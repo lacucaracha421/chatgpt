@@ -1,11 +1,11 @@
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { MangaSpineBitmap } from "./MangaSpineBitmap";
-import { requestSpineBitmap, type SpineBitmap } from "./mangaSpineBitmaps";
+import { peekSpineBitmap, requestSpineBitmap, type SpineBitmap } from "./mangaSpineBitmaps";
 import { SpineBitmapLRU, spineBitmapKey, type SpineBitmapSpec } from "./mangaSpineBitmapCache";
 
-vi.mock("./mangaSpineBitmaps", () => ({ requestSpineBitmap: vi.fn(() => () => {}) }));
-afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.clearAllMocks(); });
+vi.mock("./mangaSpineBitmaps", () => ({ peekSpineBitmap: vi.fn(() => undefined), requestSpineBitmap: vi.fn(() => () => {}) }));
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.clearAllMocks(); vi.mocked(peekSpineBitmap).mockReturnValue(undefined); });
 const spec: SpineBitmapSpec = {
   id: "volume", art: "cover-64", scan: null, ink: "#45423e", title: "제목", author: "작가", publisher: "출판사", number: 1,
   width: 15, height: 200, print: 15.4, scale: 1, dpr: 1.25, zoom: 1, privacy: false, opacity: 1, focus: .4,
@@ -104,4 +104,39 @@ it("decodes the actual slot again when returning to a previous print after a sou
   expect(view.getByText("Printed fallback")).toBeTruthy();
   await act(async () => { fireEvent.load(image); });
   expect(view.queryByText("Printed fallback")).toBeNull();
+});
+
+it("reuses a cached bitmap immediately on remount without mounting the pending DOM print or queueing a job", async () => {
+  vi.mocked(peekSpineBitmap).mockReturnValue({ url: "blob:cached", bytes: 100, ratio: null });
+  const view = render(<MangaSpineBitmap spec={spec}><span>Printed fallback</span></MangaSpineBitmap>);
+  const image = view.container.querySelector("img")!;
+  expect(image.getAttribute("src")).toBe("blob:cached");
+  expect(view.queryByText("Printed fallback")).toBeNull();
+  expect(requestSpineBitmap).not.toHaveBeenCalled();
+  image.decode = vi.fn().mockResolvedValue(undefined);
+  await act(async () => { fireEvent.load(image); });
+  expect(image.style.visibility).not.toBe("hidden");
+});
+
+it("shares one IntersectionObserver across many uncached spines", () => {
+  const constructed = vi.fn();
+  const observed = vi.fn();
+  const disconnected = vi.fn();
+  vi.stubGlobal("IntersectionObserver", class {
+    constructor() { constructed(); }
+    observe(element: Element) { observed(element); }
+    unobserve() {}
+    disconnect() { disconnected(); }
+  });
+  try {
+    const view = render(<div>
+      <button type="button"><MangaSpineBitmap spec={{ ...spec, id: "v1" }}><span>1</span></MangaSpineBitmap></button>
+      <button type="button"><MangaSpineBitmap spec={{ ...spec, id: "v2" }}><span>2</span></MangaSpineBitmap></button>
+      <button type="button"><MangaSpineBitmap spec={{ ...spec, id: "v3" }}><span>3</span></MangaSpineBitmap></button>
+    </div>);
+    expect(constructed).toHaveBeenCalledTimes(1);
+    expect(observed).toHaveBeenCalledTimes(3);
+    view.unmount();
+    expect(disconnected).toHaveBeenCalledTimes(1);
+  } finally { vi.unstubAllGlobals(); }
 });

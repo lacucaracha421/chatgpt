@@ -27,9 +27,9 @@
 /* Shelf height derives from this width; a scrollbar must not feed back into the row size. */
 .collection-browser__list-scroll { overflow: auto; flex: 1; min-height: 0; padding: 0 var(--space-3) var(--space-4); }
 .collection-list { display: grid; position: relative; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: var(--space-4) var(--space-4); padding: var(--space-4) var(--space-6) var(--space-8); }
-.collection-list__cell { min-width: 0; position: relative; }
+.collection-list__cell { min-width: 0; position: relative; contain: layout style; }
 .collection-list__cell .collection-card { width: 100%; }
-.collection-list__plank { display: none; }
+.collection-list__plank { display: none; contain: layout style; }
 .collection-card__light { display: none; }
 /* A shelf card is as wide as its case's front cover (capped at the column), so the title under it and the
    picked title's plate line up with the book instead of spanning the column. The light case keeps the

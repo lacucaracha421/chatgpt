@@ -78,7 +78,7 @@ impl Library {
     /// `MAX_CAPTURES_PER_SYNC`건까지 순차적으로 수집한다. 성공한 캡처만 원격에서
     /// imported로 표시한다. 방향은 클라우드 → 로컬이며 `cloud_sync_queue`(로컬 →
     /// 클라우드)와 상태를 공유하지 않는다.
-    pub(crate) fn sync_next_cloud_capture(&self, on_ingested: &dyn Fn(&IngestOutcome)) -> Result<CloudCaptureSyncResult, LibraryError> {
+    pub(crate) fn sync_next_cloud_capture(&self, on_ingested: &(dyn Fn(&IngestOutcome) + Sync)) -> Result<CloudCaptureSyncResult, LibraryError> {
         self.ensure_cloud_send()?;
         if !self.cloud_capture_enabled()? {
             // The metadata replica remains independent of receiving captures.
@@ -100,7 +100,7 @@ impl Library {
         result
     }
 
-    fn sync_configured_cloud_capture(&self, on_ingested: &dyn Fn(&IngestOutcome)) -> Result<CloudCaptureSyncResult, LibraryError> {
+    fn sync_configured_cloud_capture(&self, on_ingested: &(dyn Fn(&IngestOutcome) + Sync)) -> Result<CloudCaptureSyncResult, LibraryError> {
         self.sync_configured_cloud_capture_with(on_ingested, &crate::library::credential_broker::broker())
     }
 
@@ -111,7 +111,7 @@ impl Library {
     /// locking a real desktop keyring.
     pub(crate) fn sync_configured_cloud_capture_with<B: credential::CredentialBackend>(
         &self,
-        on_ingested: &dyn Fn(&IngestOutcome),
+        on_ingested: &(dyn Fn(&IngestOutcome) + Sync),
         broker: &crate::library::credential_broker::CredentialBroker<B>,
     ) -> Result<CloudCaptureSyncResult, LibraryError> {
         self.ensure_cloud_send()?;
@@ -148,7 +148,7 @@ impl Library {
         &self,
         client: &CloudClient,
         token: &str,
-        on_ingested: &dyn Fn(&IngestOutcome),
+        on_ingested: &(dyn Fn(&IngestOutcome) + Sync),
     ) -> Result<CloudCaptureSyncResult, LibraryError> {
         self.ensure_send_to(client.base())?;
         client.ensure_send()?;
@@ -417,12 +417,12 @@ impl Library {
         &self,
         client: &CloudClient,
         token: &str,
-        on_ingested: &dyn Fn(&IngestOutcome),
+        on_ingested: &(dyn Fn(&IngestOutcome) + Sync),
     ) -> Result<CloudCaptureSyncResult, LibraryError> {
         self.ensure_send_to(client.base())?;
         client.ensure_send()?;
-        // 한 번의 폴에서 상한까지 계속 소진한다. 실패한 캡처는 건너뛰고 다음
-        // 캡처로 진행하므로 한 건의 오류가 이후 캡처를 막지 않는다.
+        // 한 번의 폴에서 상한까지 소진한다. 로컬 상태/커서 선별 후 다운로드·디코드·ACK는
+        // 제한된 워커 풀로 병렬 처리하고, 한 건의 오류가 이후 캡처를 막지 않게 한다.
         let endpoint = client.capture_endpoint();
         let cursor: Option<String> = self.connection()?.query_row(
             "SELECT after_id FROM cloud_capture_poll_cursor WHERE endpoint=?1", [endpoint], |r| r.get(0)).optional()?;
@@ -436,9 +436,13 @@ impl Library {
             // now: most polls of an idle inbox would otherwise cost two requests.
             self.connection()?.execute("DELETE FROM cloud_capture_poll_cursor WHERE endpoint=?1", [endpoint])?;
         }
+        enum CaptureWork {
+            AckOnly(RemoteCapture),
+            Consume(RemoteCapture),
+        }
         let mut result = CloudCaptureSyncResult::default();
+        let mut work_items: Vec<CaptureWork> = Vec::new();
         for payload in captures {
-            activity.progress(result.attempted as u64, Some(total), None);
             if !self.cloud_capture_enabled()? { break; }
             if result.attempted >= Self::MAX_CAPTURES_PER_SYNC as u32 {
                 break;
@@ -469,62 +473,149 @@ impl Library {
             let now = chrono::Utc::now().timestamp();
             let deferred: bool = self.connection()?.query_row("SELECT EXISTS(SELECT 1 FROM cloud_capture_retry WHERE endpoint=?1 AND capture_id=?2 AND retry_after>?3)", rusqlite::params![endpoint,capture.id,now], |r| r.get(0))?;
             if deferred && !self.cloud_capture_imported(&capture.id)? { continue; }
+            let already_imported = self.cloud_capture_imported(&capture.id)?;
             // ACK-only retries are cheap and must remain immediately retryable.
-            if !self.cloud_capture_imported(&capture.id)? {
+            if !already_imported {
                 self.connection()?.execute("INSERT INTO cloud_capture_retry(endpoint,capture_id,retry_after) VALUES(?1,?2,?3) ON CONFLICT(endpoint,capture_id) DO UPDATE SET retry_after=excluded.retry_after", rusqlite::params![endpoint,capture.id,now+60])?;
             }
             result.attempted += 1;
-            if self.cloud_capture_imported(&capture.id)? {
-                // 이전 실행에서 로컬 수집은 끝났지만 acknowledge가 유실된 케이스.
-                if capture.image_text.is_some() {
-                    let asset_id: Option<String> = self
-                        .connection()?
-                        .query_row(
-                            "SELECT asset_id FROM cloud_capture_imports WHERE capture_id=?1",
-                            [&capture.id],
-                            |row| row.get(0),
-                        )
-                        .optional()?
-                        .flatten();
-                    if let Some(id) = asset_id {
-                        self.store_capture_image_text(&id, capture.image_text.as_ref());
-                    }
-                }
-                let imported_at = chrono::Utc::now().to_rfc3339();
-                match client.acknowledge_capture_imported(&capture.id, token, &imported_at)
-                    .and_then(|_| self.mark_cloud_capture_acknowledged(&capture.id)) {
-                    Ok(()) => result.acknowledged += 1,
-                    Err(error) => { result.failed += 1; eprintln!("cloud capture {} ACK: {error}", capture.id); }
-                }
-                continue;
-            }
-            match self.consume_cloud_capture(client, token, &capture, on_ingested) {
-                Ok(outcome) => match outcome {
-                    ConsumedCapture::Added { video } => {
-                        result.acknowledged += 1;
-                        result.added += 1;
-                        if video {
-                            result.video_added += 1;
-                        }
-                    }
-                    ConsumedCapture::ExactDuplicate { classification_changed } => {
-                        result.acknowledged += 1;
-                        if classification_changed {
-                            result.classification_changed += 1;
-                        }
-                    }
-                    ConsumedCapture::ReviewPending => result.review_pending += 1,
-                },
-                Err(error) => {
-                    // 한 건의 실패가 이후 캡처를 막지 않는다. 재시도 가능
-                    // 오류라도 다음 캡처로 넘어가고, 문제의 원인은 로그로 남긴다.
-                    result.failed += 1;
-                    eprintln!("cloud capture {}: {error}", capture.id);
-                }
+            if already_imported {
+                work_items.push(CaptureWork::AckOnly(capture));
+            } else {
+                work_items.push(CaptureWork::Consume(capture));
             }
         }
+        // Two captures of the same media/source in one poll must apply in arrival order
+        // so later metadata, image_text, or classification updates win deterministically.
+        let mut prev_by_source = std::collections::HashMap::<String, usize>::new();
+        let mut prev_by_object = std::collections::HashMap::<String, usize>::new();
+        let mut depends_on = Vec::<Option<usize>>::with_capacity(work_items.len());
+        for (i, item) in work_items.iter().enumerate() {
+            let cap = match item {
+                CaptureWork::AckOnly(c) | CaptureWork::Consume(c) => c,
+            };
+            let dep_s = cap
+                .source_url
+                .as_ref()
+                .and_then(|url| prev_by_source.insert(url.clone(), i));
+            let dep_o = prev_by_object.insert(cap.object_key.clone(), i);
+            depends_on.push(dep_s.into_iter().chain(dep_o).max());
+        }
+        let finished: Vec<(std::sync::Mutex<bool>, std::sync::Condvar)> = (0..work_items.len())
+            .map(|_| (std::sync::Mutex::new(false), std::sync::Condvar::new()))
+            .collect();
+        struct MarkFinished<'a>(&'a (std::sync::Mutex<bool>, std::sync::Condvar));
+        impl Drop for MarkFinished<'_> {
+            fn drop(&mut self) {
+                let mut done = self.0 .0.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                *done = true;
+                self.0 .1.notify_all();
+            }
+        }
+        let workers = if crate::workload::is_restricted() { 2 } else { 4 }.min(work_items.len());
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let done_count = std::sync::atomic::AtomicU64::new(u64::from(result.review_pending));
+        let summary = std::sync::Mutex::new(result);
+        let activity_lock = std::sync::Mutex::new(activity);
+        let run_worker = || {
+            loop {
+                let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(item) = work_items.get(index) else { break };
+                let _mark = MarkFinished(&finished[index]);
+                if let Some(prev) = depends_on[index] {
+                    let mut guard = finished[prev]
+                        .0
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    while !*guard {
+                        guard = finished[prev]
+                            .1
+                            .wait(guard)
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    }
+                }
+                if !self.cloud_capture_enabled().unwrap_or(false) {
+                    continue;
+                }
+                match item {
+                    CaptureWork::AckOnly(capture) => {
+                        if capture.image_text.is_some() {
+                            if let Ok(Some(id)) = self
+                                .connection()
+                                .and_then(|conn| {
+                                    conn.query_row(
+                                        "SELECT asset_id FROM cloud_capture_imports WHERE capture_id=?1",
+                                        [&capture.id],
+                                        |row| row.get::<_, Option<String>>(0),
+                                    )
+                                    .optional()
+                                    .map(|v| v.flatten())
+                                    .map_err(Into::into)
+                                })
+                            {
+                                self.store_capture_image_text(&id, capture.image_text.as_ref());
+                            }
+                        }
+                        let imported_at = chrono::Utc::now().to_rfc3339();
+                        let ack = client
+                            .acknowledge_capture_imported(&capture.id, token, &imported_at)
+                            .and_then(|_| self.mark_cloud_capture_acknowledged(&capture.id));
+                        let mut guard = summary.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                        match ack {
+                            Ok(()) => guard.acknowledged += 1,
+                            Err(error) => {
+                                guard.failed += 1;
+                                eprintln!("cloud capture {} ACK: {error}", capture.id);
+                            }
+                        }
+                    }
+                    CaptureWork::Consume(capture) => {
+                        let outcome = self.consume_cloud_capture(client, token, capture, on_ingested);
+                        let mut guard = summary.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                        match outcome {
+                            Ok(ConsumedCapture::Added { video }) => {
+                                guard.acknowledged += 1;
+                                guard.added += 1;
+                                if video {
+                                    guard.video_added += 1;
+                                }
+                            }
+                            Ok(ConsumedCapture::ExactDuplicate { classification_changed }) => {
+                                guard.acknowledged += 1;
+                                if classification_changed {
+                                    guard.classification_changed += 1;
+                                }
+                            }
+                            Ok(ConsumedCapture::ReviewPending) => guard.review_pending += 1,
+                            Err(error) => {
+                                // 한 건의 실패가 이후 캡처를 막지 않는다. 재시도 가능
+                                // 오류라도 다음 캡처로 넘어가고, 문제의 원인은 로그로 남긴다.
+                                guard.failed += 1;
+                                eprintln!("cloud capture {}: {error}", capture.id);
+                            }
+                        }
+                    }
+                }
+                let done = done_count.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+                if let Ok(act) = activity_lock.lock() {
+                    act.progress(done, Some(total), None);
+                }
+            }
+        };
+        if workers <= 1 {
+            run_worker();
+        } else {
+            std::thread::scope(|scope| {
+                for _ in 0..workers {
+                    scope.spawn(run_worker);
+                }
+            });
+        }
+        let result = summary.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner);
         self.connection()?.execute("DELETE FROM cloud_capture_retry WHERE retry_after <= ?1", [chrono::Utc::now().timestamp()])?;
-        activity.progress(result.attempted as u64, Some(total), None);
+        if let Ok(act) = activity_lock.lock() {
+            act.progress(result.attempted as u64, Some(total), None);
+        }
         Ok(result)
         })
     }
@@ -534,7 +625,7 @@ impl Library {
         client: &CloudClient,
         token: &str,
         capture: &RemoteCapture,
-        on_ingested: &dyn Fn(&IngestOutcome),
+        on_ingested: &(dyn Fn(&IngestOutcome) + Sync),
     ) -> Result<ConsumedCapture, LibraryError> {
         let maximum_bytes = match capture.media_kind {
             RemoteCaptureKind::Image | RemoteCaptureKind::AnimatedGif => MAX_CAPTURE_IMAGE_BYTES,

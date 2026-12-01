@@ -93,10 +93,14 @@ fn pdq_for(image: &DynamicImage) -> Result<([u8; 32], u8), LibraryError> {
 }
 
 pub(crate) fn hamming_distance(left: &[u8; 32], right: &[u8; 32]) -> u32 {
-    left.iter()
-        .zip(right)
-        .map(|(left, right)| (left ^ right).count_ones())
-        .sum()
+    let mut total = 0u32;
+    for chunk in 0..4 {
+        let offset = chunk * 8;
+        let a = u64::from_ne_bytes(left[offset..offset + 8].try_into().unwrap());
+        let b = u64::from_ne_bytes(right[offset..offset + 8].try_into().unwrap());
+        total += (a ^ b).count_ones();
+    }
+    total
 }
 
 pub(crate) fn minimum_distance(left: &ImageFingerprint, right: &ImageFingerprint) -> u32 {

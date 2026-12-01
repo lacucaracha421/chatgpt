@@ -6,11 +6,13 @@ import "./mangaShelf.css";
 import { MangaBitmapScale } from "./work/MangaSpineBitmap";
 import { noteMangaShelfScroll } from "./work/mangaSpineBitmaps";
 
-const Shelf = memo(function Shelf<W extends { id: string }>({ runs, index, ready, near, renderRun }: {
-  runs: MangaShelfRun<W>[]; index: number; ready: Set<string>; near: boolean;
+const EMPTY_READY = new Set<string>();
+
+const Shelf = memo(function Shelf<W extends { id: string }>({ runs, index, ready, near, promoted, renderRun }: {
+  runs: MangaShelfRun<W>[]; index: number; ready: Set<string>; near: boolean; promoted: boolean;
   renderRun(run: MangaShelfRun<W>, near: boolean): ReactNode;
 }) {
-  return <div className="manga-shelf-row" data-mounted={near || undefined} role="group" aria-label={`${index + 1}번째 선반`}>
+  return <div className="manga-shelf-row" data-mounted={near || undefined} data-promoted={promoted || undefined} role="group" aria-label={`${index + 1}번째 선반`}>
     <div className="manga-shelf-row__board"><ShelfMaterial /></div>
     <div className="manga-shelf-row__runs">
       {near && runs.map(run => <div key={`${run.work.id}:${run.start}`} className="manga-shelf-row__slot" style={{ width: run.width }}>
@@ -19,7 +21,7 @@ const Shelf = memo(function Shelf<W extends { id: string }>({ runs, index, ready
     </div>
   </div>;
 }) as <W extends { id: string }>(props: {
-  runs: MangaShelfRun<W>[]; index: number; ready: Set<string>; near: boolean;
+  runs: MangaShelfRun<W>[]; index: number; ready: Set<string>; near: boolean; promoted: boolean;
   renderRun(run: MangaShelfRun<W>, near: boolean): ReactNode;
 }) => ReactNode;
 
@@ -256,6 +258,6 @@ export function PackedMangaShelves<W extends { id: string }>({ items, identity, 
     }
   }, [active, state, identity, rowWindow, rows, ready, prepare, estimate, completion]);
   return <MangaBitmapScale.Provider value={bitmapScale}><div ref={host} className="manga-shelf-list" role="group" aria-label={label} style={{ ...mangaShelfStyle(tablet), "--manga-spine-scale": scale, overflowAnchor: "none" } as CSSProperties}>
-    {view.rows.map((runs, index) => <Shelf key={index} runs={runs} index={index} ready={published.get(index)?.ready ?? view.ready} near={published.has(index)} renderRun={renderRun} />)}
+    {view.rows.map((runs, index) => <Shelf key={index} runs={runs} index={index} ready={published.get(index)?.ready ?? EMPTY_READY} near={published.has(index)} promoted={published.has(index) && index >= rowWindow.start && index <= rowWindow.end} renderRun={renderRun} />)}
   </div></MangaBitmapScale.Provider>;
 }

@@ -24,9 +24,9 @@ impl Drop for PreparedAssetDrag {
 }
 
 impl PreparedAssetDrag {
-    /// URI recipients may finish GTK DnD before their asynchronous file copy ends.
+    /// Drop targets such as browsers may finish DnD before asynchronously reading/uploading the file.
     /// Library startup already removes abandoned drag staging directories.
-    #[cfg(target_os = "linux")]
+    #[cfg(any(windows, target_os = "linux"))]
     pub(crate) fn retain_for_external_copy(mut self) { self.retain = true; }
 }
 
@@ -178,10 +178,10 @@ fn unique_file_name(name: &str, used: &mut BTreeSet<String>) -> String {
 }
 
 fn link_or_copy(source: &Path, destination: &Path) -> Result<(), LibraryError> {
-    // URI recipients may open/edit the staging file directly. Do not alias originals.
-    #[cfg(target_os = "linux")]
+    // External drop targets may read or edit the retained staging file directly. Do not alias originals.
+    #[cfg(any(windows, target_os = "linux"))]
     fs::copy(source, destination).map_err(drag_error)?;
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     if fs::hard_link(source, destination).is_err() {
         fs::copy(source, destination).map_err(drag_error)?;
     }
@@ -313,9 +313,9 @@ fn insert_asset(
     ).unwrap();
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(windows, target_os = "linux"))]
 #[test]
-fn linux_drag_retains_independent_copy_until_next_library_open() {
+fn drag_retains_independent_copy_until_next_library_open() {
     let temp = tempfile::tempdir().unwrap();
     let library = Library::open(temp.path()).unwrap();
     insert_asset(&library, "a", "토와 #1.png", "assets/a.png", "thumbnails/a.webp", "normal");

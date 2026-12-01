@@ -8,7 +8,7 @@
   --bk-lip-hi: rgba(255, 242, 224, .20);
   --bk-grain: rgba(255, 240, 220, .035);
   --bk-shadow: rgba(0, 0, 0, .62);
-  --bk-print-grain: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='96' height='96'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='96' height='96' filter='url(%23n)'/></svg>");
+  --bk-print-grain: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgAgAAAAAcoT2JAAABK0lEQVR42gEgAd/+AGFSyUKvezfZAL3kK762zecCAE14fXj8KUz0AB7etKIvzrcSABcH2gEuJ4P+AIlZZrFsiKLTALGbWyUIPVg8AAwjV8Mhc4c6AECzrS6+zWQIAEq0gjTjDSUlAF8dXqP3z7LmAF87avx9KXcRABTvHNTsL9CxAGpmMIRmJjQGAAlCmDyI2qbGAKb5J4jZAt5mACxBoOrt3hftAJPW8MyAlypeAB/lbZ1QLJ5lAAOf8F0SOtUUAFuqG4GGNjYgAAuK1Klmn8vHAFDbFZq6oXLWAAXMH992HIKjAOZMVxhSLLeQAPcwKzz+hDACAFR1qq7GzxA1APHFV1pdrPo4ANT6DHX3I7Z9ACvxkNvOgrAAANXxLRidf5/QAIGNnngdT8cpZI97oaNYVpEAAAAASUVORK5CYII=");
 }
 
 /* Each board anchors one static wall/plank assembly. The 16px plank fits in the existing footer. */

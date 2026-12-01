@@ -1,7 +1,7 @@
 /* One shared wall/plank per packed row; work runs own books and a printed paper label. */
 .manga-shelf-list { display: flex; flex-direction: column; padding: var(--space-4) 0 var(--space-8); }
-/* PC isolation measured p95 100 -> 75ms with row promotion. Only the retained mount window owns layers. */
-.manga-shelf-row[data-mounted] { will-change: transform; }
+/* PC isolation measured p95 100 -> 75ms with row promotion. Only the active near window owns GPU layers, not the full retained band. */
+.manga-shelf-row[data-promoted] { will-change: transform; }
 /* Light, grain and ownership fading are already baked into this single surface. */
 .manga-spine img.manga-spine-bitmap { position: absolute; inset: 0; width: calc(var(--spine-width) * var(--manga-spine-scale, 1)); height: 100%; object-fit: fill; transition: none; }
 .manga-shelf-row { content-visibility: auto; contain-intrinsic-size: auto calc(var(--manga-height, 200.2px) * var(--manga-spine-scale, 1) + 72px); position: relative; min-width: 0; height: calc(var(--manga-height, 200.2px) * var(--manga-spine-scale, 1) + 72px); flex: none; overflow-clip-margin: 8px; }

@@ -1270,24 +1270,68 @@ impl Library {
         self.release_resolved_local_conflicts()?;
         let candidates = self.pending_materializations(restricted)?;
         if !candidates.is_empty() {
-        crate::activities::Job::run("server-downloads", "server_downloads", "파일 내려받기", None, |activity| {
-        let total = candidates.len() as u64;
-        for (index, raw) in candidates.into_iter().enumerate() {
-            activity.progress(index as u64, None, Some(format!("{}개 남음", total - index as u64)));
-            if crate::workload::is_restricted() && index >= 5 { break; }
-            let p: AssetProjection =
-                serde_json::from_str(&raw).map_err(|_| LibraryError::InvalidCloudResponse)?;
-            let outcome = self.materialize_asset(client, token, &p);
-            match outcome {
-                Ok(()) => result.materialized += 1,
-                Err(error) => {
-                    result.materialization_failures += 1;
-                    self.record_materialization_failure(&p, &error, chrono::Utc::now())?;
+            let projections: Vec<AssetProjection> = candidates
+                .into_iter()
+                .map(|raw| {
+                    serde_json::from_str(&raw).map_err(|_| LibraryError::InvalidCloudResponse)
+                })
+                .collect::<Result<_, _>>()?;
+            crate::activities::Job::run("server-downloads", "server_downloads", "파일 내려받기", None, |activity| {
+                let total = projections.len() as u64;
+                let workers = if restricted { 2 } else { 4 }.min(projections.len());
+                let next = std::sync::atomic::AtomicUsize::new(0);
+                let completed = std::sync::atomic::AtomicUsize::new(0);
+                let state = std::sync::Mutex::new((0u64, 0u64, Option::<LibraryError>::None));
+                let activity_lock = std::sync::Mutex::new(activity);
+                let run_worker = || {
+                    loop {
+                        let index = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        if index >= projections.len()
+                            || (crate::workload::is_restricted() && index >= 5)
+                        {
+                            break;
+                        }
+                        if state.lock().unwrap_or_else(std::sync::PoisonError::into_inner).2.is_some() {
+                            break;
+                        }
+                        let p = &projections[index];
+                        let outcome = self.materialize_asset(client, token, p);
+                        let done = completed.fetch_add(1, std::sync::atomic::Ordering::Relaxed) as u64 + 1;
+                        if let Ok(guard) = activity_lock.lock() {
+                            guard.progress(done, None, Some(format!("{}개 남음", total.saturating_sub(done))));
+                        }
+                        match outcome {
+                            Ok(()) => {
+                                state.lock().unwrap_or_else(std::sync::PoisonError::into_inner).0 += 1;
+                            }
+                            Err(error) => {
+                                if let Err(record_err) = self.record_materialization_failure(p, &error, chrono::Utc::now()) {
+                                    let mut s = state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+                                    if s.2.is_none() { s.2 = Some(record_err); }
+                                    break;
+                                }
+                                state.lock().unwrap_or_else(std::sync::PoisonError::into_inner).1 += 1;
+                            }
+                        }
+                    }
+                };
+                if workers <= 1 {
+                    run_worker();
+                } else {
+                    std::thread::scope(|scope| {
+                        for _ in 0..workers {
+                            scope.spawn(run_worker);
+                        }
+                    });
                 }
-            }
-        }
-        Ok::<_, LibraryError>(())
-        })?;
+                let (materialized, failures, fatal) = state.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner);
+                result.materialized += materialized as u32;
+                result.materialization_failures += failures as u32;
+                if let Some(error) = fatal {
+                    return Err(error);
+                }
+                Ok::<_, LibraryError>(())
+            })?;
         }
         self.fetch_missing_asset_image_text(client, token, restricted)?;
         Ok(())

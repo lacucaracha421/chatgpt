@@ -2,11 +2,16 @@ import { drawMangaSpine } from "./drawMangaSpine";
 import { SpineBitmapLRU, spineBitmapKey, type SpineBitmapSpec } from "./mangaSpineBitmapCache";
 
 export type SpineBitmap = { url: string; bytes: number; ratio: number | null };
-const cache = new SpineBitmapLRU<SpineBitmap>(48 * 1024 * 1024, value => URL.revokeObjectURL(value.url));
+const cache = new SpineBitmapLRU<SpineBitmap>(96 * 1024 * 1024, value => URL.revokeObjectURL(value.url));
 type Consumer = { priority(): number; done(value: SpineBitmap): void; failed?(): void };
 type Job = { key: string; spec: SpineBitmapSpec; consumers: Set<Consumer> };
 const jobs = new Map<string, Job>();
 let running = false, scheduled = false, scrollUntil = 0;
+
+/** Synchronous LRU lookup so revisiting cached shelves skips mounting pending DOM print faces. */
+export function peekSpineBitmap(spec: SpineBitmapSpec): SpineBitmap | undefined {
+  return cache.get(spineBitmapKey(spec));
+}
 
 /** Only a timestamp: the shelf scroll handler never writes styles. */
 export function noteMangaShelfScroll() { scrollUntil = performance.now() + 100; }
@@ -20,20 +25,21 @@ function loadImage(url: string): Promise<HTMLImageElement> {
   });
 }
 
-// The same SVG noise as --bk-print-grain; loaded once, not one filter per printed spine.
+// The same pre-baked static grayscale noise as --bk-print-grain; loaded once with no SVG filter pass.
 let grain: Promise<HTMLImageElement> | undefined;
-const printGrain = () => grain ??= loadImage("data:image/svg+xml," + encodeURIComponent("<svg xmlns='http://www.w3.org/2000/svg' width='96' height='96'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2' stitchTiles='stitch'/><feColorMatrix type='saturate' values='0'/></filter><rect width='96' height='96' filter='url(#n)'/></svg>"));
+const printGrain = () => grain ??= loadImage("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgAgAAAAAcoT2JAAABK0lEQVR42gEgAd/+AGFSyUKvezfZAL3kK762zecCAE14fXj8KUz0AB7etKIvzrcSABcH2gEuJ4P+AIlZZrFsiKLTALGbWyUIPVg8AAwjV8Mhc4c6AECzrS6+zWQIAEq0gjTjDSUlAF8dXqP3z7LmAF87avx9KXcRABTvHNTsL9CxAGpmMIRmJjQGAAlCmDyI2qbGAKb5J4jZAt5mACxBoOrt3hftAJPW8MyAlypeAB/lbZ1QLJ5lAAOf8F0SOtUUAFuqG4GGNjYgAAuK1Klmn8vHAFDbFZq6oXLWAAXMH992HIKjAOZMVxhSLLeQAPcwKzz+hDACAFR1qq7GzxA1APHFV1pdrPo4ANT6DHX3I7Z9ACvxkNvOgrAAANXxLRidf5/QAIGNnngdT8cpZI97oaNYVpEAAAAASUVORK5CYII=");
 
-/** Idle slices only, never during a wheel gesture. */
+/** Idle slices only, never during a wheel gesture or tight frame deadline. */
 function idle(task: () => void) {
   const attempt = () => {
     const delay = scrollUntil - performance.now();
     if (delay > 0) { window.setTimeout(attempt, delay); return; }
     if (typeof window.requestIdleCallback === "function") {
-      window.requestIdleCallback(() => {
+      window.requestIdleCallback(deadline => {
         if (performance.now() < scrollUntil) { window.setTimeout(attempt, 16); return; }
+        if (!deadline.didTimeout && deadline.timeRemaining() < 3) { window.setTimeout(attempt, 16); return; }
         task();
-      });
+      }, { timeout: 120 });
     } else window.setTimeout(() => { if (performance.now() < scrollUntil) attempt(); else task(); }, 16);
   };
   attempt();
@@ -80,8 +86,8 @@ async function renderBatch(batch: Job[]) {
   const finishing: Promise<void>[] = [];
   while (next < loaded.length) {
     await new Promise<void>(resolve => idle(() => {
-      // Draw as many as this slice allows (at least one), never a long task.
-      const until = performance.now() + 10;
+      // Draw as many as fit within a 120Hz-safe slice (at least one), never a long task.
+      const until = performance.now() + 4;
       do { finishing.push(finish(loaded[next++])); } while (next < loaded.length && performance.now() < until);
       resolve();
     }));

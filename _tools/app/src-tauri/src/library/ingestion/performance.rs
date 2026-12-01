@@ -59,7 +59,7 @@ fn ingestion_batch_performance() {
         .ok()
         .and_then(|s| s.parse().ok())
         .unwrap_or(1);
-    assert!((1..=3).contains(&workers));
+    assert!((1..=8).contains(&workers));
     // Repeat with fresh databases/files, keeping the same generated source bytes.
     for round in 0..2 {
         let library = Library::open(temp.path().join(format!("library-{round}"))).unwrap();

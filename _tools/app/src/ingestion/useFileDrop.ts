@@ -35,8 +35,10 @@ type UseFileDropOptions = {
   enabled: boolean;
   classificationId: string | null;
   libraryRoot?: string | null;
+  concurrency?: number;
   ingestMedia: LibraryGateway["ingestMedia"];
   onIngested?: (result: IngestOutcome) => void;
+  onBatchFinished?: () => void;
   onFatalError?: (message: string) => void;
   onNativeDragEvent?: (event: NativeFileDropEvent, disposition: NativeFileDragDisposition) => void;
 };
@@ -141,8 +143,10 @@ export function useFileDrop(options: UseFileDropOptions): FileDropState {
           }
         };
         // Keep other drops queued and bound CPU/decode load within this batch.
-        await Promise.all(Array.from({ length: Math.min(3, paths.length) }, ingestNext));
+        const workers = Math.max(1, Math.min(optionsRef.current.concurrency ?? 3, paths.length));
+        await Promise.all(Array.from({ length: workers }, ingestNext));
         if (!active) return;
+        optionsRef.current.onBatchFinished?.();
         workContexts.current.set(workId, { classificationId: destination, failedPaths });
         setWorks((current) => current.map((work) => work.id === workId
           ? { ...work, completed: paths.length, failures, status: failures.length > 0 ? "failed" : "completed" }

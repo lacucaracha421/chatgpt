@@ -295,6 +295,8 @@ pub struct Library {
     volume_import_lock: Arc<Mutex<()>>,
     // ponytail: one database handle at a time; use a read/write lock if reads become a bottleneck.
     database_lock: Arc<Mutex<()>>,
+    assets_version: Arc<std::sync::atomic::AtomicU64>,
+    fingerprint_cache: Arc<Mutex<similarity::FingerprintCache>>,
     asset_count_cache: Arc<asset_count_cache::AssetCountCache>,
     artist_style_inputs: Arc<artist_style::InputsMemo>,
     // Lock-free read connections for the media protocol's per-request row lookups.
@@ -344,6 +346,8 @@ pub struct Library {
     machine_settings_path: Arc<RwLock<Option<PathBuf>>>,
     sync_hold_session: Arc<sync_hold::Session>,
     pub(crate) new_ingests: Arc<Mutex<std::collections::BTreeSet<String>>>,
+    new_ingests_gen: Arc<std::sync::atomic::AtomicU64>,
+    new_ingests_flushed: Arc<Mutex<u64>>,
     pub(crate) replication_lock: Arc<Mutex<()>>,
     pub(crate) collection_publication_defer: Arc<Mutex<crate::cloud::auto_publication::Deferral>>,
     pub(crate) publication_inputs: Arc<crate::cloud::auto_publication::Inputs>,
@@ -450,6 +454,8 @@ impl Library {
             manga_scan_lock: Arc::new(Mutex::new(())),
             volume_import_lock: Arc::new(Mutex::new(())),
             database_lock: Arc::new(Mutex::new(())),
+            assets_version: Arc::default(),
+            fingerprint_cache: Arc::default(),
             asset_count_cache: Arc::default(),
             artist_style_inputs: Arc::default(),
             media_reads: Arc::default(),
@@ -478,6 +484,8 @@ impl Library {
             machine_settings_path: Arc::default(),
             sync_hold_session: sync_hold::process_session(),
             new_ingests: Arc::default(),
+            new_ingests_gen: Arc::default(),
+            new_ingests_flushed: Arc::default(),
             replication_lock: Arc::default(),
             collection_publication_defer: Arc::default(),
             publication_inputs: Arc::default(),
@@ -533,18 +541,43 @@ impl Library {
     }
 
     pub(crate) fn remember_new_ingest(&self, id: &str, pending: bool) {
-        let mut ids = self
-            .new_ingests
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if pending {
-            ids.insert(id.to_owned());
-        } else {
-            ids.remove(id);
-        }
+        let target_gen = {
+            let mut ids = self
+                .new_ingests
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if pending {
+                ids.insert(id.to_owned());
+            } else {
+                ids.remove(id);
+            }
+            self.new_ingests_gen
+                .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
+                + 1
+        };
         if let (Some(path), Ok(library_id)) = (self.machine_settings_path(), self.library_id()) {
-            if let Err(error) = machine_settings::set_new_ingests(&path, &library_id, ids.clone()) {
+            let mut flushed = self
+                .new_ingests_flushed
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if *flushed >= target_gen {
+                return;
+            }
+            let (snapshot, snapshot_gen) = {
+                let ids = self
+                    .new_ingests
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                (
+                    ids.clone(),
+                    self.new_ingests_gen
+                        .load(std::sync::atomic::Ordering::Acquire),
+                )
+            };
+            if let Err(error) = machine_settings::set_new_ingests(&path, &library_id, snapshot) {
                 eprintln!("new ingest settings: {error}");
+            } else {
+                *flushed = snapshot_gen;
             }
         }
     }
@@ -625,8 +658,12 @@ impl Library {
         let character_changes = self.character_changes.clone();
         let asset_count_cache = self.asset_count_cache.clone();
         let artist_style_inputs = self.artist_style_inputs.clone();
+        let assets_version = self.assets_version.clone();
         connection.update_hook(Some(
             move |_: rusqlite::hooks::Action, _: &str, table: &str, _: i64| {
+                if table == "assets" {
+                    assets_version.fetch_add(1, std::sync::atomic::Ordering::Release);
+                }
                 artist_style_inputs.changed();
                 publication_inputs.changed_table(table);
                 character_changes.changed_table(table);
@@ -661,6 +698,7 @@ impl Library {
         ))?;
         let asset_count_cache = self.asset_count_cache.clone();
         let artist_style_inputs = self.artist_style_inputs.clone();
+        let assets_version = self.assets_version.clone();
         connection.authorizer(Some(move |context: rusqlite::hooks::AuthContext<'_>| {
             // The update hook omits WITHOUT ROWID tables and truncate-optimized
             // deletes. Also invalidate at write preparation: database_lock prevents
@@ -669,6 +707,9 @@ impl Library {
                 rusqlite::hooks::AuthAction::Insert { table_name }
                 | rusqlite::hooks::AuthAction::Delete { table_name }
                 | rusqlite::hooks::AuthAction::Update { table_name, .. } => {
+                    if table_name == "assets" {
+                        assets_version.fetch_add(1, std::sync::atomic::Ordering::Release);
+                    }
                     artist_style_inputs.changed();
                     asset_count_cache.changed_table(table_name);
                 }

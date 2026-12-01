@@ -39,7 +39,7 @@ const MAX_IMAGE_PIXELS: u64 = 200_000_000;
 const THUMBNAIL_BOUND: u32 = 360;
 const THUMBNAIL_WEBP_QUALITY: f32 = 85.0;
 
-mod thumbnail_decode;
+pub(super) mod thumbnail_decode;
 
 #[cfg(test)]
 mod concurrency_tests;
@@ -87,15 +87,21 @@ impl Library {
         request.creator_url = normalized.creator_url;
         let collected_at = normalize_collected_at(request.collected_at.as_deref())?;
         request.collected_at = Some(collected_at.clone());
-        // Direct drops can prepare private staging files independently. Cloud
-        // materialization and the other import paths retain their original gate.
-        let _ingestion_guard =
-            (identity.is_some() || request.import_source != ImportSource::Direct).then(|| {
-                self.ingestion_lock
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-            });
         let kind = ingest_kind(&request.source_path)?;
+        // Image drops, browser-extension bursts and cloud materializations prepare
+        // private staging files, decode and thumbnails in parallel, serializing only
+        // the brief lookup + atomic rename + DB commit section.
+        let parallel_preparation = matches!(kind, IngestKind::Image)
+            && (identity.is_some()
+                || matches!(
+                    request.import_source,
+                    ImportSource::Direct | ImportSource::BrowserExtension
+                ));
+        let _ingestion_guard = (!parallel_preparation).then(|| {
+            self.ingestion_lock
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+        });
         let source_metadata = fs::metadata(&request.source_path)
             .map_err(|source| read_source_error(&request.source_path, source))?;
         if !source_metadata.is_file() {
@@ -120,7 +126,9 @@ impl Library {
                 .map(|value| value.to_rfc3339())
         };
 
-        self.validate_classification(request.classification_id.as_deref())?;
+        if !parallel_preparation {
+            self.validate_classification(request.classification_id.as_deref())?;
+        }
 
         let staging_directory = self.root().join("assets").join(".staging");
         fs::create_dir_all(&staging_directory).map_err(|source| LibraryError::WriteAsset {
@@ -147,15 +155,14 @@ impl Library {
                 return Err(LibraryError::DuplicateOriginalCorrupt);
             }
         }
-        if identity.is_none() && request.import_source == ImportSource::BrowserExtension {
+        if !parallel_preparation
+            && identity.is_none()
+            && request.import_source == ImportSource::BrowserExtension
+        {
             // A legacy inbox replay is not a new user save. Deleted server-owned
             // content can only return through a newer normal authority projection.
-            let deleted: bool = self.connection()?.query_row(
-                "SELECT EXISTS(SELECT 1 FROM asset_authority_state WHERE sha256=? AND lifecycle<>'normal')",
-                [&content_hash],
-                |row| row.get(0),
-            )?;
-            if deleted {
+            let connection = self.connection()?;
+            if is_deleted_authority_on(&connection, &content_hash)? {
                 return Err(LibraryError::AssetAuthorityRejected {
                     status: 409,
                     code: "captureRequiresExplicitSave".into(),
@@ -174,6 +181,7 @@ impl Library {
                 original_modified_at,
                 collected_at,
                 identity,
+                parallel_preparation,
             ),
             IngestKind::Video(extension) => self.ingest_video(
                 request,
@@ -189,6 +197,7 @@ impl Library {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn ingest_image(
         &self,
         request: IngestMediaRequest,
@@ -199,14 +208,8 @@ impl Library {
         original_modified_at: Option<String>,
         collected_at: String,
         identity: Option<&super::asset_authority::MaterializationIdentity>,
+        parallel_preparation: bool,
     ) -> Result<IngestOutcome, LibraryError> {
-        #[cfg(test)]
-        let phase = performance::Phase::start("inspect");
-        let (format, _, _) = inspect_image(pending.owned_file(&staging_path)?)?;
-        #[cfg(test)]
-        drop(phase);
-        let parallel_preparation =
-            identity.is_none() && request.import_source == ImportSource::Direct;
         let ingestion_guard = parallel_preparation.then(|| {
             self.ingestion_lock
                 .lock()
@@ -216,25 +219,36 @@ impl Library {
         let pending = pending;
         #[cfg(test)]
         let phase = performance::Phase::start("exact_lookup");
-        let existing_asset_id = self.find_asset_by_hash(&content_hash)?;
+        let existing_asset_id = {
+            let connection = self.connection()?;
+            if parallel_preparation {
+                validate_classification_on(&connection, request.classification_id.as_deref())?;
+                if identity.is_none()
+                    && request.import_source == ImportSource::BrowserExtension
+                    && is_deleted_authority_on(&connection, &content_hash)?
+                {
+                    return Err(LibraryError::AssetAuthorityRejected {
+                        status: 409,
+                        code: "captureRequiresExplicitSave".into(),
+                    });
+                }
+            }
+            find_asset_by_hash_on(&connection, &content_hash)?
+        };
         #[cfg(test)]
         drop(phase);
         if let Some(existing_asset_id) = existing_asset_id {
-            if let Some(identity) = identity {
-                if existing_asset_id != identity.asset_id { return Err(LibraryError::InvalidCloudResponse); }
-                let path:String=self.connection()?.query_row("SELECT relative_path FROM assets WHERE id=?",[&existing_asset_id],|r|r.get(0))?;
-                let mut original=self.open_library_media(&path)?.file;
-                let mut hasher=Sha256::new();let mut buffer=[0u8;64*1024];
-                loop {let size=original.read(&mut buffer).map_err(|source|read_source_error(&self.root().join(&path),source))?;if size==0{break;}hasher.update(&buffer[..size]);}
-                if hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect::<String>()!=identity.sha256 {return Err(LibraryError::DuplicateOriginalCorrupt);}
-                let mut db=self.connection()?;let tx=db.transaction()?;
-                super::asset_authority::mark_materialized(&tx, &existing_asset_id)?;tx.commit()?;
-                return Ok(IngestOutcome::ExactDuplicate {existing_asset_id,classification_changed:false,metadata_changed:false});
-            }
-            return self.finish_exact_duplicate(existing_asset_id, &request);
+            return self.finish_existing_asset(existing_asset_id, &request, identity);
         }
         run_after_duplicate_hook(self.root());
         drop(ingestion_guard);
+
+        #[cfg(test)]
+        let phase = performance::Phase::start("inspect");
+        let (format, _, _) = inspect_image(pending.owned_file(&staging_path)?)?;
+        #[cfg(test)]
+        drop(phase);
+
         let skip_similarity = identity.is_some()
             || matches!(
                 request.import_source,
@@ -257,119 +271,208 @@ impl Library {
         #[cfg(test)]
         drop(phase);
 
-        let _ingestion_guard = parallel_preparation.then(|| {
-            self.ingestion_lock
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-        });
-        let mut pending = pending;
-        // Another prepared file may have committed while decoding. Keep this
-        // decision, similarity lookup and publication in the same critical section
-        // so identical bytes cannot publish twice and batch neighbours see each other.
-        if parallel_preparation {
-            #[cfg(test)]
-            let phase = performance::Phase::start("exact_lookup");
-            let existing_asset_id = self.find_asset_by_hash(&content_hash)?;
-            #[cfg(test)]
-            drop(phase);
-            if let Some(existing_asset_id) = existing_asset_id {
-                return self.finish_exact_duplicate(existing_asset_id, &request);
-            }
-        }
-        #[cfg(test)]
-        let phase = performance::Phase::start("similarity_lookup");
-        let similar = perceptual_hash
-            .as_ref()
-            .map(|fingerprint| self.find_similar_asset(fingerprint, (width, height)))
-            .transpose()?
-            .flatten();
-        #[cfg(test)]
-        drop(phase);
-
         let prefix = &content_hash[..2];
         let thumbnail_relative_path = format!("thumbnails/{prefix}/{content_hash}.webp");
         let thumbnail_path = self.root().join(&thumbnail_relative_path);
         create_parent_directory(&thumbnail_path)?;
-        #[cfg(test)]
-        let phase = performance::Phase::start("thumbnail_install");
-        self.install_thumbnail(
-            &encoded,
-            &thumbnail_path,
-            &thumbnail_relative_path,
-            &mut pending,
-        )?;
-        #[cfg(test)]
-        drop(phase);
-
         let relative_path = format!(
             "assets/{prefix}/{content_hash}.{}",
             extension_for(format).expect("inspect_image only returns supported formats")
         );
         let asset_path = self.root().join(&relative_path);
         create_parent_directory(&asset_path)?;
-        #[cfg(test)]
-        let phase = performance::Phase::start("install");
-        install_staged_asset(&staging_path, &asset_path, &mut pending)?;
-        #[cfg(test)]
-        drop(phase);
 
-        let asset = AssetSummary {
-            content_rating: None,
-            id: identity.map(|value| value.asset_id.clone()).unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
-            title: None,
-            original_name: original_name(&request.source_path),
-            relative_path,
-            thumbnail_relative_path: Some(thumbnail_relative_path),
-            byte_size,
-            width,
-            height,
-            collected_at,
-            favorite: false,
-            source_url: request.source_url.clone(),
-            source_published_at: request.source_published_at.clone(),
-            creator_name: request.creator_name.clone(),
-            creator_handle: request.creator_handle.clone(),
-            creator_url: request.creator_url.clone(),
-            import_source: Some(request.import_source),
-            import_batch_id: Some(request.import_batch_id.clone()),
-            original_modified_at,
-            media: if format == ImageFormat::Gif {
-                MediaSummary::Gif
-            } else {
-                MediaSummary::Image
-            },
-        };
-        let registration = similar.map_or(Registration::Normal, |candidate| Registration::Review {
-            existing_asset_id: candidate.asset_id,
-            distance: candidate.distance,
-            review_id: uuid::Uuid::new_v4().to_string(),
-        });
-        #[cfg(test)]
-        let phase = performance::Phase::start("register");
-        let auto_kept = self.register_asset(
-            &asset,
-            &content_hash,
-            perceptual_hash,
-            format,
-            request.classification_id.as_deref(),
-            &registration,
-            identity.is_some(),
-        )?;
-        #[cfg(test)]
-        drop(phase);
+        // Perform durability flushes outside `ingestion_lock` so concurrent workers
+        // overlap disk syncs and only enter the critical section for metadata renames + DB commit.
+        sync_staged_file(&staging_path, &pending)?;
+        let prepared_thumbnail = prepare_thumbnail_file(&encoded, &thumbnail_path)?;
 
-        pending.commit();
-        if let Some(kept) = auto_kept {
-            return Ok(IngestOutcome::Added {
-                asset: self.get_asset(&kept)?,
+        let (outcome, remember_id) = {
+            let _ingestion_guard = parallel_preparation.then(|| {
+                self.ingestion_lock
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
             });
+            let mut pending = pending;
+            let mut connection = self.connection()?;
+            // Another prepared file may have committed while decoding. Keep this
+            // decision, similarity lookup and publication in the same critical section
+            // so identical bytes cannot publish twice and batch neighbours see each other.
+            if parallel_preparation {
+                if identity.is_none()
+                    && request.import_source == ImportSource::BrowserExtension
+                    && is_deleted_authority_on(&connection, &content_hash)?
+                {
+                    return Err(LibraryError::AssetAuthorityRejected {
+                        status: 409,
+                        code: "captureRequiresExplicitSave".into(),
+                    });
+                }
+                #[cfg(test)]
+                let phase = performance::Phase::start("exact_lookup");
+                let existing_asset_id = find_asset_by_hash_on(&connection, &content_hash)?;
+                #[cfg(test)]
+                drop(phase);
+                if let Some(existing_asset_id) = existing_asset_id {
+                    drop(connection);
+                    return self.finish_existing_asset(existing_asset_id, &request, identity);
+                }
+            }
+            #[cfg(test)]
+            let phase = performance::Phase::start("similarity_lookup");
+            let similar = perceptual_hash
+                .as_ref()
+                .map(|fingerprint| {
+                    self.find_similar_asset_on(&connection, fingerprint, (width, height))
+                })
+                .transpose()?
+                .flatten();
+            #[cfg(test)]
+            drop(phase);
+
+            #[cfg(test)]
+            let phase = performance::Phase::start("thumbnail_install");
+            install_prepared_thumbnail(
+                prepared_thumbnail,
+                &encoded,
+                &thumbnail_path,
+                &thumbnail_relative_path,
+                &connection,
+                &mut pending,
+            )?;
+            #[cfg(test)]
+            drop(phase);
+
+            #[cfg(test)]
+            let phase = performance::Phase::start("install");
+            install_staged_asset(&staging_path, &asset_path, &mut pending)?;
+            #[cfg(test)]
+            drop(phase);
+
+            let asset = AssetSummary {
+                content_rating: None,
+                id: identity
+                    .map(|value| value.asset_id.clone())
+                    .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
+                title: None,
+                original_name: original_name(&request.source_path),
+                relative_path,
+                thumbnail_relative_path: Some(thumbnail_relative_path),
+                byte_size,
+                width,
+                height,
+                collected_at,
+                favorite: false,
+                source_url: request.source_url.clone(),
+                source_published_at: request.source_published_at.clone(),
+                creator_name: request.creator_name.clone(),
+                creator_handle: request.creator_handle.clone(),
+                creator_url: request.creator_url.clone(),
+                import_source: Some(request.import_source),
+                import_batch_id: Some(request.import_batch_id.clone()),
+                original_modified_at,
+                media: if format == ImageFormat::Gif {
+                    MediaSummary::Gif
+                } else {
+                    MediaSummary::Image
+                },
+            };
+            let registration = similar.map_or(Registration::Normal, |candidate| Registration::Review {
+                existing_asset_id: candidate.asset_id,
+                distance: candidate.distance,
+                review_id: uuid::Uuid::new_v4().to_string(),
+            });
+            #[cfg(test)]
+            let phase = performance::Phase::start("register");
+            let auto_kept = self.register_asset_on(
+                &mut connection,
+                &asset,
+                &content_hash,
+                perceptual_hash,
+                format,
+                request.classification_id.as_deref(),
+                &registration,
+                identity.is_some(),
+            )?;
+            #[cfg(test)]
+            drop(phase);
+
+            pending.commit();
+            drop(connection);
+            let remember_id = identity
+                .is_none()
+                .then(|| auto_kept.clone().unwrap_or_else(|| asset.id.clone()));
+            let outcome = if let Some(kept) = auto_kept {
+                IngestOutcome::Added {
+                    asset: self.get_asset(&kept)?,
+                }
+            } else {
+                match registration {
+                    Registration::Normal => IngestOutcome::Added { asset },
+                    Registration::Review { review_id, .. } => {
+                        IngestOutcome::ReviewPending { review_id }
+                    }
+                }
+            };
+            (outcome, remember_id)
+        };
+
+        if let Some(id) = remember_id {
+            self.remember_new_ingest(&id, true);
         }
-        Ok(match registration {
-            Registration::Normal => IngestOutcome::Added { asset },
-            Registration::Review { review_id, .. } => IngestOutcome::ReviewPending { review_id },
-        })
+        Ok(outcome)
     }
 
+    fn finish_existing_asset(
+        &self,
+        existing_asset_id: String,
+        request: &IngestMediaRequest,
+        identity: Option<&super::asset_authority::MaterializationIdentity>,
+    ) -> Result<IngestOutcome, LibraryError> {
+        if let Some(identity) = identity {
+            if existing_asset_id != identity.asset_id {
+                return Err(LibraryError::InvalidCloudResponse);
+            }
+            let path: String = self.connection()?.query_row(
+                "SELECT relative_path FROM assets WHERE id=?",
+                [&existing_asset_id],
+                |r| r.get(0),
+            )?;
+            let mut original = self.open_library_media(&path)?.file;
+            let mut hasher = Sha256::new();
+            let mut buffer = [0u8; 64 * 1024];
+            loop {
+                let size = original
+                    .read(&mut buffer)
+                    .map_err(|source| read_source_error(&self.root().join(&path), source))?;
+                if size == 0 {
+                    break;
+                }
+                hasher.update(&buffer[..size]);
+            }
+            if hasher
+                .finalize()
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>()
+                != identity.sha256
+            {
+                return Err(LibraryError::DuplicateOriginalCorrupt);
+            }
+            let mut db = self.connection()?;
+            let tx = db.transaction()?;
+            super::asset_authority::mark_materialized(&tx, &existing_asset_id)?;
+            tx.commit()?;
+            return Ok(IngestOutcome::ExactDuplicate {
+                existing_asset_id,
+                classification_changed: false,
+                metadata_changed: false,
+            });
+        }
+        self.finish_exact_duplicate(existing_asset_id, request)
+    }
+
+    #[cfg(test)]
     fn install_thumbnail(
         &self,
         encoded: &[u8],
@@ -377,47 +480,9 @@ impl Library {
         relative: &str,
         pending: &mut PendingFiles,
     ) -> Result<(), LibraryError> {
-        // Never expose the final name before decoding/encoding and disk writes finish.
-        let error = |source| LibraryError::WriteAsset {
-            path: path.to_path_buf(),
-            source,
-        };
-        let mut temporary =
-            tempfile::NamedTempFile::new_in(path.parent().expect("thumbnail parent"))
-                .map_err(error)?;
-        temporary.write_all(encoded).map_err(error)?;
-        temporary.as_file().sync_all().map_err(error)?;
-
-        if let Ok(metadata) = fs::symlink_metadata(path) {
-            // A crash after publication but before DB commit can leave a complete
-            // thumbnail. Reuse only an exact match; never overwrite foreign bytes.
-            if metadata.file_type().is_file() && metadata.len() == encoded.len() as u64
-                && fs::read(path).map_err(error)? == encoded {
-                return Ok(());
-            }
-            if metadata.file_type().is_file() && metadata.len() == 0 {
-                // Recover only an unregistered, empty artifact from an interrupted old
-                // writer. Preserve the artifact and verify its identity after claiming it.
-                let referenced: bool = self.connection()?.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM assets WHERE thumbnail_relative_path = ?1)",
-                    [relative], |row| row.get(0),
-                )?;
-                if !referenced {
-                    let file = File::open(path).map_err(error)?;
-                    let identity = FileIdentity::from_file(&file).map_err(error)?;
-                    drop(file);
-                    let quarantine = path.with_file_name(format!(".{}.orphan", uuid::Uuid::new_v4()));
-                    rename_no_replace(path, &quarantine).map_err(error)?;
-                    if !identity.matches_path(&quarantine) || fs::metadata(&quarantine).map_err(error)?.len() != 0 {
-                        restore_unverified_file(&quarantine, path).map_err(error)?;
-                        return Err(error(io::Error::new(io::ErrorKind::AlreadyExists, "thumbnail changed during recovery")));
-                    }
-                }
-            }
-        }
-        let file = temporary.persist_noclobber(path).map_err(|failure| error(failure.error))?;
-        pending.track_created(path.to_path_buf(), &file)?;
-        Ok(())
+        let prepared = prepare_thumbnail_file(encoded, path)?;
+        let connection = self.connection()?;
+        install_prepared_thumbnail(prepared, encoded, path, relative, &connection, pending)
     }
 
     #[allow(clippy::too_many_arguments)] // Mirrors the image path; a context type would only move these one-shot values.
@@ -433,26 +498,9 @@ impl Library {
         collected_at: String,
         identity: Option<&super::asset_authority::MaterializationIdentity>,
     ) -> Result<IngestOutcome, LibraryError> {
-        let _ingestion_guard =
-            (identity.is_none() && request.import_source == ImportSource::Direct).then(|| {
-                self.ingestion_lock
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-            });
         let mut pending = pending;
         if let Some(existing_asset_id) = self.find_asset_by_hash(&content_hash)? {
-            if let Some(identity) = identity {
-                if existing_asset_id != identity.asset_id { return Err(LibraryError::InvalidCloudResponse); }
-                let path:String=self.connection()?.query_row("SELECT relative_path FROM assets WHERE id=?",[&existing_asset_id],|r|r.get(0))?;
-                let mut original=self.open_library_media(&path)?.file;
-                let mut hasher=Sha256::new();let mut buffer=[0u8;64*1024];
-                loop {let size=original.read(&mut buffer).map_err(|source|read_source_error(&self.root().join(&path),source))?;if size==0{break;}hasher.update(&buffer[..size]);}
-                if hasher.finalize().iter().map(|byte| format!("{byte:02x}")).collect::<String>()!=identity.sha256 {return Err(LibraryError::DuplicateOriginalCorrupt);}
-                let mut db=self.connection()?;let tx=db.transaction()?;
-                super::asset_authority::mark_materialized(&tx, &existing_asset_id)?;tx.commit()?;
-                return Ok(IngestOutcome::ExactDuplicate {existing_asset_id,classification_changed:false,metadata_changed:false});
-            }
-            return self.finish_exact_duplicate(existing_asset_id, &request);
+            return self.finish_existing_asset(existing_asset_id, &request, identity);
         }
         run_after_duplicate_hook(self.root());
         let probe = run_video_probe(&staging_path, extension)?;
@@ -460,6 +508,7 @@ impl Library {
         let relative_path = format!("assets/{prefix}/{content_hash}.{extension}");
         let asset_path = self.root().join(&relative_path);
         create_parent_directory(&asset_path)?;
+        sync_staged_file(&staging_path, &pending)?;
         install_staged_asset(&staging_path, &asset_path, &mut pending)?;
 
         let asset = AssetSummary {
@@ -598,32 +647,18 @@ impl Library {
             return Ok(());
         };
         let connection = self.connection()?;
-        let exists: bool = connection.query_row(
-            "SELECT EXISTS(SELECT 1 FROM classification_entries WHERE id = ?1)",
-            [classification_id],
-            |row| row.get(0),
-        )?;
-        if exists {
-            Ok(())
-        } else {
-            Err(LibraryError::ClassificationNotFound)
-        }
+        validate_classification_on(&connection, Some(classification_id))
     }
 
     fn find_asset_by_hash(&self, content_hash: &str) -> Result<Option<String>, LibraryError> {
         let connection = self.connection()?;
-        connection
-            .query_row(
-                "SELECT id FROM assets WHERE content_hash = ?1",
-                [content_hash],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(Into::into)
+        find_asset_by_hash_on(&connection, content_hash)
     }
 
-    fn register_asset(
+    #[allow(clippy::too_many_arguments)]
+    fn register_asset_on(
         &self,
+        connection: &mut rusqlite::Connection,
         asset: &AssetSummary,
         content_hash: &str,
         perceptual_hash: Option<ImageFingerprint>,
@@ -632,7 +667,9 @@ impl Library {
         registration: &Registration,
         materialized: bool,
     ) -> Result<Option<String>, LibraryError> {
-        let mut connection = self.connection()?;
+        let pre_commit_version = self
+            .assets_version
+            .load(std::sync::atomic::Ordering::Acquire);
         let transaction = connection.transaction()?;
         let status = match registration {
             Registration::Normal => "normal",
@@ -734,11 +771,17 @@ impl Library {
             None
         };
         transaction.commit()?;
-        self.publication_inputs.signal(&[10, 11]);
-        drop(connection);
-        if !materialized {
-            self.remember_new_ingest(auto_kept.as_deref().unwrap_or(&asset.id), true);
+        if matches!(registration, Registration::Normal) && auto_kept.is_none() {
+            self.record_ingested_fingerprint(
+                pre_commit_version,
+                &asset.id,
+                &asset.collected_at,
+                perceptual_hash,
+                asset.width,
+                asset.height,
+            );
         }
+        self.publication_inputs.signal(&[10, 11]);
         Ok(auto_kept)
     }
 
@@ -1011,41 +1054,150 @@ fn create_new_asset_file(path: &Path) -> Result<File, LibraryError> {
         })
 }
 
+fn validate_classification_on(
+    connection: &rusqlite::Connection,
+    classification_id: Option<&str>,
+) -> Result<(), LibraryError> {
+    let Some(classification_id) = classification_id else {
+        return Ok(());
+    };
+    let exists: bool = connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM classification_entries WHERE id = ?1)",
+        [classification_id],
+        |row| row.get(0),
+    )?;
+    if exists {
+        Ok(())
+    } else {
+        Err(LibraryError::ClassificationNotFound)
+    }
+}
+
+fn find_asset_by_hash_on(
+    connection: &rusqlite::Connection,
+    content_hash: &str,
+) -> Result<Option<String>, LibraryError> {
+    connection
+        .query_row(
+            "SELECT id FROM assets WHERE content_hash = ?1",
+            [content_hash],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(Into::into)
+}
+
+fn is_deleted_authority_on(
+    connection: &rusqlite::Connection,
+    content_hash: &str,
+) -> Result<bool, LibraryError> {
+    connection
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM asset_authority_state WHERE sha256=? AND lifecycle<>'normal')",
+            [content_hash],
+            |row| row.get(0),
+        )
+        .map_err(Into::into)
+}
+
+fn sync_staged_file(staging_path: &Path, pending: &PendingFiles) -> Result<(), LibraryError> {
+    pending
+        .owned_file(staging_path)?
+        .sync_all()
+        .map_err(|source| LibraryError::WriteAsset {
+            path: staging_path.to_path_buf(),
+            source,
+        })
+}
+
+fn prepare_thumbnail_file(
+    encoded: &[u8],
+    path: &Path,
+) -> Result<tempfile::NamedTempFile, LibraryError> {
+    let error = |source| LibraryError::WriteAsset {
+        path: path.to_path_buf(),
+        source,
+    };
+    let mut temporary =
+        tempfile::NamedTempFile::new_in(path.parent().expect("thumbnail parent")).map_err(error)?;
+    temporary.write_all(encoded).map_err(error)?;
+    temporary.as_file().sync_all().map_err(error)?;
+    Ok(temporary)
+}
+
+fn install_prepared_thumbnail(
+    temporary: tempfile::NamedTempFile,
+    encoded: &[u8],
+    path: &Path,
+    relative: &str,
+    connection: &rusqlite::Connection,
+    pending: &mut PendingFiles,
+) -> Result<(), LibraryError> {
+    // Never expose the final name before decoding/encoding and disk writes finish.
+    let error = |source| LibraryError::WriteAsset {
+        path: path.to_path_buf(),
+        source,
+    };
+    let temporary = match temporary.persist_noclobber(path) {
+        Ok(file) => {
+            pending.track_created(path.to_path_buf(), &file)?;
+            return Ok(());
+        }
+        Err(failure) if failure.error.kind() == io::ErrorKind::AlreadyExists => failure.file,
+        Err(failure) => return Err(error(failure.error)),
+    };
+
+    if let Ok(metadata) = fs::symlink_metadata(path) {
+        // A crash after publication but before DB commit can leave a complete
+        // thumbnail. Reuse only an exact match; never overwrite foreign bytes.
+        if metadata.file_type().is_file()
+            && metadata.len() == encoded.len() as u64
+            && fs::read(path).map_err(error)? == encoded
+        {
+            return Ok(());
+        }
+        if metadata.file_type().is_file() && metadata.len() == 0 {
+            // Recover only an unregistered, empty artifact from an interrupted old
+            // writer. Preserve the artifact and verify its identity after claiming it.
+            let referenced: bool = connection.query_row(
+                "SELECT EXISTS(SELECT 1 FROM assets WHERE thumbnail_relative_path = ?1)",
+                [relative],
+                |row| row.get(0),
+            )?;
+            if !referenced {
+                let file = File::open(path).map_err(error)?;
+                let identity = FileIdentity::from_file(&file).map_err(error)?;
+                drop(file);
+                let quarantine = path.with_file_name(format!(".{}.orphan", uuid::Uuid::new_v4()));
+                rename_no_replace(path, &quarantine).map_err(error)?;
+                if !identity.matches_path(&quarantine)
+                    || fs::metadata(&quarantine).map_err(error)?.len() != 0
+                {
+                    restore_unverified_file(&quarantine, path).map_err(error)?;
+                    return Err(error(io::Error::new(
+                        io::ErrorKind::AlreadyExists,
+                        "thumbnail changed during recovery",
+                    )));
+                }
+            }
+        }
+    }
+    let file = temporary
+        .persist_noclobber(path)
+        .map_err(|failure| error(failure.error))?;
+    pending.track_created(path.to_path_buf(), &file)?;
+    Ok(())
+}
+
 fn install_staged_asset(
     staging_path: &Path,
     asset_path: &Path,
     pending: &mut PendingFiles,
 ) -> Result<(), LibraryError> {
-    let mut staging = pending.owned_file(staging_path)?;
-    staging
-        .seek(SeekFrom::Start(0))
-        .map_err(|source| LibraryError::WriteAsset {
-            path: staging_path.to_path_buf(),
-            source,
-        })?;
-    let mut asset = tempfile::NamedTempFile::new_in(asset_path.parent().expect("asset parent"))
-        .map_err(|source| LibraryError::WriteAsset { path: asset_path.to_path_buf(), source })?;
-    io::copy(&mut staging, &mut asset).map_err(|source| LibraryError::WriteAsset {
-        path: asset_path.to_path_buf(),
-        source,
-    })?;
-    asset.as_file().sync_all().map_err(|source| LibraryError::WriteAsset {
-        path: asset_path.to_path_buf(),
-        source,
-    })?;
-    // A complete unregistered original from an interrupted DB commit is safe to
-    // reuse only if every byte matches the owned staged input.
-    let identical = fs::symlink_metadata(asset_path).ok().filter(|metadata| metadata.file_type().is_file())
-        .is_some_and(|metadata| metadata.len() == asset.as_file().metadata().map(|m| m.len()).unwrap_or(u64::MAX))
-        && same_file_contents(asset.as_file(), asset_path)?;
-    if !identical {
-        let asset = asset.persist_noclobber(asset_path).map_err(|error| LibraryError::WriteAsset {
-            path: asset_path.to_path_buf(), source: error.error,
-        })?;
-        pending.track_created(asset_path.to_path_buf(), &asset)?;
-    }
-    drop(staging);
-    pending.remove_owned(staging_path)
+    // Both paths live under `assets/` on the same volume, and `staging_path` is
+    // already synced before entering `ingestion_lock`, so an atomic no-replace rename
+    // avoids a second full file copy and fsync inside the critical section.
+    pending.move_staged(staging_path, asset_path)
 }
 
 fn same_file_contents(expected: &File, path: &Path) -> Result<bool, LibraryError> {
@@ -1171,6 +1323,74 @@ impl PendingFiles {
             })
     }
 
+    fn move_staged(&mut self, staging_path: &Path, asset_path: &Path) -> Result<(), LibraryError> {
+        let index = self
+            .files
+            .iter()
+            .position(|pending_file| pending_file.path == staging_path)
+            .ok_or_else(|| LibraryError::WriteAsset {
+                path: staging_path.to_path_buf(),
+                source: io::Error::new(io::ErrorKind::NotFound, "owned pending file not found"),
+            })?;
+        if !self.files[index].identity.matches_path(staging_path) {
+            return Err(LibraryError::WriteAsset {
+                path: staging_path.to_path_buf(),
+                source: io::Error::new(
+                    io::ErrorKind::AlreadyExists,
+                    "staging path was replaced before installation",
+                ),
+            });
+        }
+        // Release our open handle before renaming (required on Windows NTFS).
+        let staging_file = self.files[index].file.take();
+        let staging_len = staging_file
+            .as_ref()
+            .and_then(|file| file.metadata().ok())
+            .map(|metadata| metadata.len());
+        drop(staging_file);
+        match rename_no_replace(staging_path, asset_path) {
+            Ok(()) => {
+                // Same-volume atomic rename preserves FileIdentity; rollback still cleans up `asset_path`.
+                self.files[index].path = asset_path.to_path_buf();
+                Ok(())
+            }
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                // A complete unregistered original from an interrupted DB commit is safe to
+                // reuse only if every byte matches the owned staged input.
+                let staging_file = File::open(staging_path).map_err(|source| {
+                    LibraryError::WriteAsset {
+                        path: staging_path.to_path_buf(),
+                        source,
+                    }
+                })?;
+                let expected_len = staging_len.unwrap_or_else(|| {
+                    staging_file
+                        .metadata()
+                        .map(|metadata| metadata.len())
+                        .unwrap_or(u64::MAX)
+                });
+                let identical = fs::symlink_metadata(asset_path)
+                    .ok()
+                    .filter(|metadata| metadata.file_type().is_file())
+                    .is_some_and(|metadata| metadata.len() == expected_len)
+                    && same_file_contents(&staging_file, asset_path)?;
+                drop(staging_file);
+                if identical {
+                    self.remove_owned(staging_path)
+                } else {
+                    Err(LibraryError::WriteAsset {
+                        path: asset_path.to_path_buf(),
+                        source: error,
+                    })
+                }
+            }
+            Err(source) => Err(LibraryError::WriteAsset {
+                path: asset_path.to_path_buf(),
+                source,
+            }),
+        }
+    }
+
     fn remove_owned(&mut self, path: &Path) -> Result<(), LibraryError> {
         let index = self
             .files
@@ -1253,7 +1473,16 @@ fn restore_unverified_file(quarantine_path: &Path, original_path: &Path) -> io::
 
 #[cfg(windows)]
 fn rename_no_replace(from: &Path, to: &Path) -> io::Result<()> {
-    fs::rename(from, to)
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
+    let from_wide: Vec<u16> = from.as_os_str().encode_wide().chain(Some(0)).collect();
+    let to_wide: Vec<u16> = to.as_os_str().encode_wide().chain(Some(0)).collect();
+    // SAFETY: both pointers are valid NUL-terminated UTF-16 paths; flags=0 refuses to overwrite an existing target.
+    if unsafe { MoveFileExW(from_wide.as_ptr(), to_wide.as_ptr(), 0) } != 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
 }
 
 #[cfg(test)]

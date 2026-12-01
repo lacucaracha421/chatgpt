@@ -2032,14 +2032,19 @@ pub fn start_asset_drag(
             &window,
             drag::DragItem::Files(files),
             drag::Image::File(preview),
-            move |_result, _cursor| {
+            move |drag_result, _cursor| {
                 let _ = callback_window.emit("asset-drag://ended", ended_asset_ids.clone());
-                drop(
-                    callback_cleanup
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner)
-                        .take(),
-                );
+                if let Some(prepared) = callback_cleanup
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .take()
+                {
+                    if matches!(drag_result, drag::DragResult::Dropped) {
+                        // Browsers and other async drop targets read dropped files after
+                        // DoDragDrop returns; Library::open cleans up `.drag-out`.
+                        prepared.retain_for_external_copy();
+                    }
+                }
             },
             drag::Options {
                 mode: drag::DragMode::Copy,

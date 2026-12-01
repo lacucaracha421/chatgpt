@@ -75,8 +75,10 @@ export function shelfRowRatio(type: CollectionType | undefined): number | null {
   const size = type === "av" ? CASE_MM.av : type === "movie" ? workCaseSize("film") : null;
   return size ? size.width / size.height : null;
 }
-// Half a viewport keeps scrolling prepared without decoding a second screen on entry.
+// Half a viewport keeps scrolling prepared without decoding a second screen on entry;
+// a wider exit band prevents unmount/remount thrashing on small scroll reversals.
 const SHELF_OVERSCAN_VIEWPORTS = .5;
+const SHELF_EXIT_OVERSCAN_VIEWPORTS = 1;
 
 /** Flat, keyed cells retain shelf geometry even while their cases are outside the window. */
 export function CollectionList<T extends ShelfItem>({ items, view, render, label, onPick, showcase = false, windowRows = false, pickedId, restoredFocusId, groups: customGroups }: {
@@ -144,23 +146,48 @@ export function CollectionList<T extends ShelfItem>({ items, view, render, label
     const cells = (showcase ? positions.map((_, index) => ({ row: index + 1, index })) : rowStarts).map(({ row, index }) => ({ row,
       cell: element.querySelector<HTMLElement>(`[data-list-index="${index}"]`)! }));
     let lastGeometry: number[] | null = null;
+    let cachedLayout: number[] | null = null;
+    let cachedRects: { row: number; top: number; bottom: number; left: number; right: number }[] = [];
+    let currentNear = new Set<number>();
     const measure = () => {
       if (root.clientHeight <= 0) return;
+      const scrollTop = root.scrollTop, scrollLeft = element.scrollLeft;
       const top = root.getBoundingClientRect().top + root.clientTop;
       const bounds = element.getBoundingClientRect();
       // Cell shells have fixed track heights. Parent updates often leave all geometry unchanged;
       // avoid rereading every row then, while still noticing a moved list or restored scroll.
-      const geometry = [top, root.scrollTop, root.clientHeight, bounds.top, bounds.left, bounds.width, bounds.height, element.scrollLeft];
+      const geometry = [top, scrollTop, root.clientHeight, bounds.top, bounds.left, bounds.width, bounds.height, scrollLeft];
       if (lastGeometry && geometry.every((value, index) => value === lastGeometry![index])) return;
       lastGeometry = geometry;
-      const overscan = root.clientHeight * SHELF_OVERSCAN_VIEWPORTS;
-      const horizontalMargin = element.clientWidth * SHELF_OVERSCAN_VIEWPORTS;
-      const next = new Set(cells.filter(({ cell }) => {
-        const rect = cell.getBoundingClientRect();
-        const verticallyNear = rect.bottom >= top - overscan && rect.top <= top + root.clientHeight + overscan;
-        if (!showcase) return verticallyNear;
-        return verticallyNear && rect.right >= bounds.left - horizontalMargin && rect.left <= bounds.right + horizontalMargin;
-      }).map(({ row }) => row));
+      // Row positions relative to scroll origin stay constant while the list's own layout is unchanged,
+      // so scrolling computes visible rows without per-row getBoundingClientRect() reflows.
+      const layout = [bounds.top + scrollTop, bounds.left + scrollLeft, bounds.width, bounds.height];
+      if (!cachedLayout || !layout.every((value, index) => value === cachedLayout![index])) {
+        cachedLayout = layout;
+        cachedRects = cells.map(({ row, cell }) => {
+          const rect = cell.getBoundingClientRect();
+          return { row, top: rect.top + scrollTop, bottom: rect.bottom + scrollTop, left: rect.left + scrollLeft, right: rect.right + scrollLeft };
+        });
+      }
+      const enterOverscan = root.clientHeight * SHELF_OVERSCAN_VIEWPORTS;
+      const exitOverscan = root.clientHeight * SHELF_EXIT_OVERSCAN_VIEWPORTS;
+      const enterHorizontal = element.clientWidth * SHELF_OVERSCAN_VIEWPORTS;
+      const exitHorizontal = element.clientWidth * SHELF_EXIT_OVERSCAN_VIEWPORTS;
+      const next = new Set<number>();
+      for (const rect of cachedRects) {
+        const held = currentNear.has(rect.row);
+        const overscan = held ? exitOverscan : enterOverscan;
+        const rectTop = rect.top - scrollTop, rectBottom = rect.bottom - scrollTop;
+        const verticallyNear = rectBottom >= top - overscan && rectTop <= top + root.clientHeight + overscan;
+        if (!verticallyNear) continue;
+        if (showcase) {
+          const horizontalMargin = held ? exitHorizontal : enterHorizontal;
+          const rectLeft = rect.left - scrollLeft, rectRight = rect.right - scrollLeft;
+          if (rectRight < bounds.left - horizontalMargin || rectLeft > bounds.right + horizontalMargin) continue;
+        }
+        next.add(rect.row);
+      }
+      currentNear = next;
       setNearRows(current => current.size === next.size && [...next].every(row => current.has(row)) ? current : next);
     };
     measureWindow.current = measure;

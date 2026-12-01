@@ -752,3 +752,43 @@ it("passes image and supported video paths through the same media gateway", asyn
     "C:\\media\\clip.mov",
   ]);
 });
+
+it("uses custom concurrency and invokes onBatchFinished once a drop batch settles", async () => {
+  let drop: ((paths: string[]) => void) | undefined;
+  const pending = Array.from({ length: 6 }, () => deferred<IngestOutcome>());
+  let active = 0;
+  let maxActive = 0;
+  const ingestMedia = vi.fn(async (input: IngestMediaInput) => {
+    active += 1;
+    maxActive = Math.max(maxActive, active);
+    try {
+      return await pending[Number(input.sourcePath)].promise;
+    } finally {
+      active -= 1;
+    }
+  });
+  const onBatchFinished = vi.fn();
+  const subscribe: DropSubscriber = async (handler) => {
+    drop = (paths) => handler({ type: "drop", paths, position: { x: 0, y: 0 } });
+    return () => undefined;
+  };
+  renderHook(() => useFileDrop({
+    enabled: true,
+    subscribe,
+    classificationId: null,
+    concurrency: 5,
+    ingestMedia,
+    onBatchFinished,
+  }));
+  await waitFor(() => expect(drop).toBeDefined());
+  act(() => drop?.(["0", "1", "2", "3", "4", "5"]));
+  await waitFor(() => expect(ingestMedia).toHaveBeenCalledTimes(5));
+  expect(maxActive).toBe(5);
+  expect(onBatchFinished).not.toHaveBeenCalled();
+
+  for (const item of pending) {
+    act(() => item.resolve({ status: "added", asset: fixtureAsset }));
+  }
+  await waitFor(() => expect(onBatchFinished).toHaveBeenCalledTimes(1));
+  expect(maxActive).toBe(5);
+});

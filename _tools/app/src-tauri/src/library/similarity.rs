@@ -747,7 +747,25 @@ impl Library {
         }
         Ok(())
     }
+}
 
+#[derive(Debug)]
+pub(super) struct FingerprintEntry {
+    pub(super) id: String,
+    pub(super) collected_at: String,
+    pub(super) fingerprint: ImageFingerprint,
+    pub(super) width: u32,
+    pub(super) height: u32,
+}
+
+#[derive(Debug, Default)]
+pub(super) struct FingerprintCache {
+    version: u64,
+    loaded: bool,
+    entries: Vec<FingerprintEntry>,
+}
+
+impl Library {
     pub(crate) fn find_similar_asset(
         &self,
         target: &ImageFingerprint,
@@ -757,41 +775,114 @@ impl Library {
             return Ok(None);
         }
         let connection = self.connection()?;
-        let mut statement = connection.prepare(
-            "SELECT id, perceptual_hash, perceptual_hash_quality, width, height
-             FROM assets
-             WHERE status = 'normal'
-               AND media_kind IN ('image', 'gif')
-               AND perceptual_hash IS NOT NULL
-               AND perceptual_hash_quality >= ?1
-             ORDER BY collected_at, id",
-        )?;
-        let rows = statement.query_map([PDQ_QUALITY_MIN], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, Vec<u8>>(1)?,
-                row.get::<_, u8>(2)?,
-                row.get::<_, u32>(3)?,
-                row.get::<_, u32>(4)?,
-            ))
-        })?;
-        let mut best: Option<SimilarAssetCandidate> = None;
-        for row in rows {
-            let (asset_id, bytes, quality, width, height) = row?;
-            let stored = ImageFingerprint::from_stored_bytes(&bytes, quality)?;
-            if !dimensions_are_compatible(target_dimensions, (width, height)) {
+        self.find_similar_asset_on(&connection, target, target_dimensions)
+    }
+
+    pub(super) fn find_similar_asset_on(
+        &self,
+        connection: &Connection,
+        target: &ImageFingerprint,
+        target_dimensions: (u32, u32),
+    ) -> Result<Option<SimilarAssetCandidate>, LibraryError> {
+        if target.quality < PDQ_QUALITY_MIN {
+            return Ok(None);
+        }
+        let version = self
+            .assets_version
+            .load(std::sync::atomic::Ordering::Acquire);
+        let mut cache = self
+            .fingerprint_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !cache.loaded || cache.version != version {
+            let mut statement = connection.prepare(
+                "SELECT id, collected_at, perceptual_hash, perceptual_hash_quality, width, height
+                 FROM assets
+                 WHERE status = 'normal'
+                   AND media_kind IN ('image', 'gif')
+                   AND perceptual_hash IS NOT NULL
+                   AND perceptual_hash_quality >= ?1
+                 ORDER BY collected_at, id",
+            )?;
+            let rows = statement.query_map([PDQ_QUALITY_MIN], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, Vec<u8>>(2)?,
+                    row.get::<_, u8>(3)?,
+                    row.get::<_, u32>(4)?,
+                    row.get::<_, u32>(5)?,
+                ))
+            })?;
+            let mut entries = Vec::new();
+            for row in rows {
+                let (id, collected_at, bytes, quality, width, height) = row?;
+                let fingerprint = ImageFingerprint::from_stored_bytes(&bytes, quality)?;
+                entries.push(FingerprintEntry {
+                    id,
+                    collected_at,
+                    fingerprint,
+                    width,
+                    height,
+                });
+            }
+            cache.entries = entries;
+            cache.version = version;
+            cache.loaded = true;
+        }
+        let mut best: Option<(&FingerprintEntry, u32)> = None;
+        for entry in &cache.entries {
+            if !dimensions_are_compatible(target_dimensions, (entry.width, entry.height)) {
                 continue;
             }
-            let distance = minimum_distance(target, &stored);
+            let distance = minimum_distance(target, &entry.fingerprint);
             if distance <= PDQ_DISTANCE_MAX
-                && best
-                    .as_ref()
-                    .is_none_or(|candidate| distance < candidate.distance)
+                && best.is_none_or(|(current, best_distance)| {
+                    distance < best_distance
+                        || (distance == best_distance
+                            && (&entry.collected_at, &entry.id)
+                                < (&current.collected_at, &current.id))
+                })
             {
-                best = Some(SimilarAssetCandidate { asset_id, distance });
+                best = Some((entry, distance));
             }
         }
-        Ok(best)
+        Ok(best.map(|(entry, distance)| SimilarAssetCandidate {
+            asset_id: entry.id.clone(),
+            distance,
+        }))
+    }
+
+    /// Incrementally keeps the fingerprint cache warm after a normal image insert
+    /// committed under `database_lock`, avoiding a full reload on the next image in a batch.
+    pub(super) fn record_ingested_fingerprint(
+        &self,
+        pre_commit_version: u64,
+        id: &str,
+        collected_at: &str,
+        fingerprint: Option<ImageFingerprint>,
+        width: u32,
+        height: u32,
+    ) {
+        let mut cache = self
+            .fingerprint_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !cache.loaded || cache.version != pre_commit_version {
+            return;
+        }
+        if let Some(fingerprint) = fingerprint.filter(|fp| fp.quality >= PDQ_QUALITY_MIN) {
+            cache.entries.push(FingerprintEntry {
+                id: id.to_owned(),
+                collected_at: collected_at.to_owned(),
+                fingerprint,
+                width,
+                height,
+            });
+        }
+        cache.version = self
+            .assets_version
+            .load(std::sync::atomic::Ordering::Acquire);
     }
 }
 
@@ -1423,6 +1514,12 @@ pub(super) fn decode_image_for_fingerprint(
     let reader = ImageReader::new(BufReader::new(file))
         .with_guessed_format()
         .map_err(|_| LibraryError::UnsupportedImage)?;
+    if reader.format() == Some(image::ImageFormat::WebP) {
+        let image = super::ingestion::thumbnail_decode::decode_webp(reader.into_inner())?;
+        #[cfg(test)]
+        drop(decode_phase);
+        return Ok(image);
+    }
     let mut decoder = reader
         .into_decoder()
         .map_err(|_| LibraryError::UnsupportedImage)?;

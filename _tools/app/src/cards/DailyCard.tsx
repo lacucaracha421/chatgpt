@@ -109,7 +109,7 @@ export function DailyCard({ client, cards: { snapshot, error, pending, refresh, 
   };
   const best = (last?.cards.some(card => card.kept) ? last.cards.filter(card => card.kept) : last?.cards)?.reduce<CardData | null>((current, card) => !current || tierRank(card.tier) > tierRank(current.tier) ? card : current, null);
   const pack = state?.unopened[0];
-  const albumLabel = state ? `앨범 ${state.albumSummary.cards}/${state.albumSummary.total}` : "앨범";
+  const albumLabel = state ? `앨범 ${state.albumSummary.cards}` : "앨범";
   const goAlbum = () => { setSession(null); onAlbum?.(); };
   const start = () => { if (pack) setSession({ packId: pack.id, cover }); };
   const nextPack = state && <small>{`${displayTime(state.nextResetAt)} 새 팩 증정`}</small>;

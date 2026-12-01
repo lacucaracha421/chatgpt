@@ -8,7 +8,7 @@
 .collection-case.is-open .floor-shadow { width: calc(var(--cw) * 2.05); }
 .collection-case .floor-shadow { transition: width 560ms var(--ease-standard); }
 .collection-case .kase { --u: calc(var(--ch) / 340); --ry: 32deg; --open: 0; --gloss: 50%; --d: calc(var(--cd) / 2); --t: 2px;
-  --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .05 0'/%3E%3C/filter%3E%3Crect width='120' height='120' filter='url(%23n)'/%3E%3C/svg%3E");
+  --grain: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACAAAAAgAgMAAAAOFJJnAAAADFBMVEX////////////////1pQ5zAAAABHRSTlMABQoQUgBcnwAAAStJREFUeNoBIAHf/gBGok95tzzNqgCsNImsDwH19wCRFmURmv5pDABIxL6EWNhD4gBuLLMt5vwGKwAOLsMcWdI1XADx9Z/spBMFOwCGm5+muB0RrwApIm9SFqdeQgBSRF/fBMbUJQBZr5lwOjVnEADVFoCD1BZ9fQBDkA5lML1AXAD+aRGoKxQVuADoBUTgHAUNqQDZFepO9MO81QAoULAcnW3BrABbAox340geuQDyFdNFCWKSzwAnGnQJkoCypgAMzozIuzvllAD/dyVbFXGe4AASqqE/f88QLAB6+4f2URKmpQDFUlgvWbP8DAAnESw6iAxDIAAyfuLPk6rKGwCiXrVJNhugWgCDOGgYDpC+cACU8q31tnv9DQCTHtnlhiqDhwAD1X4/UmcvHKspdKa5kS6VAAAAAElFTkSuQmCC");
   position: relative; width: var(--cw); height: var(--ch); transform-style: preserve-3d;
   transform: rotateX(-5deg) rotateY(var(--ry)) translateX(calc(var(--open) * (var(--cw) + var(--cd)) * .5)); cursor: grab; touch-action: none; }
 .collection-case .kase:active { cursor: grabbing; }

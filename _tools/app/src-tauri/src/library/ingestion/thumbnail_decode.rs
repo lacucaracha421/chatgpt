@@ -4,7 +4,7 @@ use image::{codecs::webp::WebPDecoder, DynamicImage, ImageDecoder};
 
 use super::{LibraryError, MAX_IMAGE_BYTES};
 
-pub(super) fn decode_webp(mut reader: impl BufRead + Seek) -> Result<DynamicImage, LibraryError> {
+pub(in crate::library) fn decode_webp(mut reader: impl BufRead + Seek) -> Result<DynamicImage, LibraryError> {
     // Keep image's metadata parsing and animated first-frame compositing. The existing
     // libwebp dependency decodes static pixels faster, with the same fancy upsampling.
     let mut decoder = WebPDecoder::new(&mut reader).map_err(|_| LibraryError::UnsupportedImage)?;

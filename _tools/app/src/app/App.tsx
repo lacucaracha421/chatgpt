@@ -336,11 +336,36 @@ function LibraryWorkspace({ libraryRoot, subscribeDrops, startAssetDrag, subscri
       setTrashRead({ gateway, root: libraryRoot });
     }
   }, [gateway, libraryRoot]);
+  const membershipRefreshRef = useRef({ running: false, dirty: false, active: true });
+  const membershipFnsRef = useRef({ refreshClassifications, refreshAlbums, refreshTrashCount });
+  membershipFnsRef.current = { refreshClassifications, refreshAlbums, refreshTrashCount };
+  useEffect(() => {
+    membershipRefreshRef.current.active = true;
+    return () => { membershipRefreshRef.current.active = false; };
+  }, []);
   const refreshMembershipCounts = useCallback(() => {
-    void refreshClassifications();
-    void refreshAlbums();
-    void refreshTrashCount();
-  }, [refreshClassifications, refreshAlbums, refreshTrashCount]);
+    const state = membershipRefreshRef.current;
+    if (state.running) {
+      state.dirty = true;
+      return;
+    }
+    state.running = true;
+    void (async () => {
+      try {
+        do {
+          state.dirty = false;
+          const fns = membershipFnsRef.current;
+          await Promise.allSettled([
+            fns.refreshClassifications(),
+            fns.refreshAlbums(),
+            fns.refreshTrashCount(),
+          ]);
+        } while (state.dirty && state.active);
+      } finally {
+        state.running = false;
+      }
+    })();
+  }, []);
   const refreshCharacterViews = useCallback(() => {
     characterHub.refresh();
     refreshMembershipCounts();
@@ -356,20 +381,67 @@ function LibraryWorkspace({ libraryRoot, subscribeDrops, startAssetDrag, subscri
     if (change.membershipChanged) void refreshClassifications();
   }, [characterHub.refresh, characterHub.seriesAnalysed, refreshClassifications]);
   const characterAutomation = useCharacterAutomation(refreshAutomaticCharacterViews);
-  const handleIngested = useCallback((result: IngestOutcome) => {
-    if (result.status === "added" || (result.status === "exact_duplicate" && result.classificationChanged)) {
+  const ingestRefreshRef = useRef({
+    assets: false,
+    video: false,
+    review: false,
+    timer: null as number | null,
+    lastFlush: 0,
+  });
+  const flushIngestedRefresh = useCallback(() => {
+    const pending = ingestRefreshRef.current;
+    if (pending.timer !== null) {
+      window.clearTimeout(pending.timer);
+      pending.timer = null;
+    }
+    if (!pending.assets && !pending.video && !pending.review) return;
+    const { assets, video, review } = pending;
+    pending.assets = false;
+    pending.video = false;
+    pending.review = false;
+    pending.lastFlush = Date.now();
+    if (assets) {
       setAssetRefresh((current) => current + 1);
       refreshMembershipCounts();
+    }
+    if (video) setVideoPreparationTrigger((current) => current + 1);
+    if (review) void refreshReviewCount();
+  }, [refreshReviewCount, refreshMembershipCounts]);
+  useEffect(() => () => {
+    const pending = ingestRefreshRef.current;
+    if (pending.timer !== null) {
+      window.clearTimeout(pending.timer);
+      pending.timer = null;
+    }
+    pending.assets = false;
+    pending.video = false;
+    pending.review = false;
+  }, [libraryRoot]);
+  const handleIngested = useCallback((result: IngestOutcome) => {
+    const pending = ingestRefreshRef.current;
+    if (result.status === "added" || (result.status === "exact_duplicate" && result.classificationChanged)) {
+      pending.assets = true;
     }
     if (
       result.status === "added"
       && result.asset.media.kind === "video"
       && result.asset.media.preparationState !== "ready"
     ) {
-      setVideoPreparationTrigger((current) => current + 1);
+      pending.video = true;
     }
-    if (result.status === "review_pending") void refreshReviewCount();
-  }, [refreshReviewCount, refreshMembershipCounts]);
+    if (result.status === "review_pending") pending.review = true;
+    if (!pending.assets && !pending.video && !pending.review) return;
+    // Coalesce burst ingests (multi-file drops, rapid extension saves) so the gallery
+    // and sidebar counts do not fire redundant SQLite reloads on every single image.
+    const elapsed = Date.now() - pending.lastFlush;
+    if (elapsed >= 250) {
+      if (pending.timer === null) {
+        pending.timer = window.setTimeout(flushIngestedRefresh, 120);
+      }
+    } else if (pending.timer === null) {
+      pending.timer = window.setTimeout(flushIngestedRefresh, 250 - elapsed);
+    }
+  }, [flushIngestedRefresh]);
   const handleCloudCaptureSync = useCallback((result: CloudCaptureSyncResult) => {
     if (result.added > 0 || result.classificationChanged > 0) {
       setAssetRefresh((current) => current + 1);
@@ -425,15 +497,20 @@ function LibraryWorkspace({ libraryRoot, subscribeDrops, startAssetDrag, subscri
     }
     setDragTarget(target);
   }
+  const dropConcurrency = workload.restricted
+    ? 2
+    : Math.min(6, Math.max(4, Math.floor((typeof navigator !== "undefined" ? navigator.hardwareConcurrency || 8 : 8) / 2)));
   const dropState = useFileDrop({
     subscribe: subscribeDrops,
     enabled: dropEnabled,
     classificationId: dropClassificationId,
     libraryRoot,
+    concurrency: dropConcurrency,
     ingestMedia: async (request) => {
       return gateway.ingestMedia(request);
     },
     onIngested: handleIngested,
+    onBatchFinished: flushIngestedRefresh,
     onFatalError: setMessage,
     onNativeDragEvent: handleNativeDragEvent,
   });

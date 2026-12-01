@@ -48,7 +48,7 @@ it("shows the server pack, cover, bonus and album totals; restores focus on clos
   const opener = screen.getByRole("button", { name: "오늘의 카드 팩 열기" }); opener.focus(); fireEvent.click(opener);
   expect(screen.getByRole("dialog", { name: "오늘의 카드" })).toHaveClass("ui-dialog--fullscreen");
   expect(api.open).not.toHaveBeenCalled(); fireEvent.click(screen.getByRole("button", { name: "닫기" })); await settle(500);
-  expect(opener).toHaveFocus(); fireEvent.click(screen.getByRole("button", { name: "앨범 1/3" })); expect(album).toHaveBeenCalledOnce();
+  expect(opener).toHaveFocus(); fireEvent.click(screen.getByRole("button", { name: "앨범 1" })); expect(album).toHaveBeenCalledOnce();
 });
 
 it("shows the stored result of the newest pack without any open request", async () => {

@@ -56,7 +56,7 @@ it('shows the pack, remaining count, bonus note, reset time and the album total'
   expect(screen.getByText('오늘 50장 저장 · 보너스 팩')).toBeTruthy();
   expect(screen.getByText(/^\d\d:\d\d 새 팩 증정$/)).toBeTruthy();
   expect(api.art).toHaveBeenCalledWith('cover1');
-  fireEvent.click(screen.getByRole('button', {name: '앨범 1/3'}));
+  fireEvent.click(screen.getByRole('button', {name: '앨범 1'}));
   expect(album).toHaveBeenCalledOnce();
 });
 
