@@ -31,12 +31,13 @@ import json
 import os
 import sys
 import time
+from collections import deque
 from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageFilter, ImageOps
 
-MODEL_ID = "toonout-1"
+MODEL_ID = "toonout-2"
 SIZE = 1024
 MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
 STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
@@ -46,6 +47,13 @@ WEBP_QUALITIES = (90, 82, 72)
 EDGE_BAND = 3          # pixels from the edge that get decontaminated
 FILL_STEPS = 12        # pixels transparent RGB is grown from the foreground
 MIN_ALPHA = 0.2        # lowest coverage divided by when removing the background colour
+MIN_COMPONENT_RATIO = 0.12  # detached pieces smaller than this share of the main subject are dropped
+MAX_OPAQUE_COVERAGE = 0.80  # above this, background removal effectively failed
+MIN_OPAQUE_COVERAGE = 0.05  # below this, the subject was lost
+
+
+class CutoutUnsuitableError(ValueError):
+    """Raised when the model output is unsuitable for a card cutout (full-art fallback)."""
 
 
 def load_rgb(path):
@@ -170,11 +178,74 @@ def encode(rgba):
     raise ValueError("cutout does not fit in 2 MiB")
 
 
-def compose(image, mask, limit=MAX_EDGE):
+def clean_fragments(alpha):
+    """Drops small detached islands (text lettering, speech bubbles, specks) outside the main subject."""
+    height, width = alpha.shape
+    if height < 8 or width < 8:
+        return alpha
+    step = max(1, max(height, width) // 256)
+    small = alpha[::step, ::step] > 128
+    sh, sw = small.shape
+    labels = np.zeros((sh, sw), dtype=np.int32)
+    sizes = [0]
+    current = 0
+    for y in range(sh):
+        for x in range(sw):
+            if small[y, x] and labels[y, x] == 0:
+                current += 1
+                queue = deque([(y, x)])
+                labels[y, x] = current
+                count = 0
+                while queue:
+                    cy, cx = queue.popleft()
+                    count += 1
+                    for dy, dx in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+                        ny, nx = cy + dy, cx + dx
+                        if 0 <= ny < sh and 0 <= nx < sw and small[ny, nx] and labels[ny, nx] == 0:
+                            labels[ny, nx] = current
+                            queue.append((ny, nx))
+                sizes.append(count)
+    if current <= 1:
+        return alpha
+    largest = max(sizes[1:])
+    threshold = max(4, int(largest * MIN_COMPONENT_RATIO))
+    keep_ids = {idx for idx in range(1, current + 1) if sizes[idx] >= threshold}
+    if len(keep_ids) == current:
+        return alpha
+    keep_small = np.isin(labels, list(keep_ids)).astype(np.uint8) * 255
+    # Dilate slightly at low-res before upsampling so genuine soft anti-aliased hair edges stay intact.
+    keep_img = Image.fromarray(keep_small, mode="L").filter(ImageFilter.MaxFilter(5))
+    keep_full = np.asarray(keep_img.resize((width, height), Image.BILINEAR), dtype=np.float32) / 255.0
+    return np.clip(alpha.astype(np.float32) * keep_full + 0.5, 0, 255).astype(np.uint8)
+
+
+def assess_quality(alpha):
+    """Returns (usable, reason) for whether an alpha mask is a genuine cutout."""
+    mask = alpha > 128
+    coverage = float(mask.mean())
+    if coverage < MIN_OPAQUE_COVERAGE:
+        return False, "empty_cutout"
+    height, width = alpha.shape
+    band = max(1, min(4, round(min(height, width) * 0.015)))
+    top = float(mask[:band, :].mean())
+    bottom = float(mask[-band:, :].mean())
+    left = float(mask[:, :band].mean())
+    right = float(mask[:, -band:].mean())
+    blocked = sum(1 for edge in (top, bottom, left, right) if edge > 0.65)
+    if coverage > MAX_OPAQUE_COVERAGE or blocked >= 3 or (coverage > 0.68 and blocked >= 2 and top > 0.45):
+        return False, "background_not_removed"
+    return True, None
+
+
+def compose(image, mask, limit=MAX_EDGE, validate=True):
     """Final RGBA cutout of `image` (RGB) from the model's `mask`."""
     size = fit_size(image.size, limit)
     resized = image if size == image.size else image.resize(size, Image.LANCZOS)
-    alpha = mask_to_alpha(mask, size)
+    alpha = clean_fragments(mask_to_alpha(mask, size))
+    if validate:
+        usable, reason = assess_quality(alpha)
+        if not usable:
+            raise CutoutUnsuitableError(reason)
     rgb = np.asarray(resized, dtype=np.uint8)
     rgb = fill_transparent(decontaminate(rgb, alpha), alpha)
     out = np.dstack([rgb, alpha])
@@ -255,6 +326,9 @@ def handle(cutter, request):
     try:
         result = cutter.cut(request["src"], request["dstStem"])
         return {"type": "result", "id": request.get("id"), "ok": True, **result}
+    except CutoutUnsuitableError as error:
+        return {"type": "result", "id": request.get("id"), "ok": False, "skipped": True,
+                "error": str(error)[:300]}
     except Exception as error:  # noqa: BLE001 - reported to the owner, which decides to retry
         return {"type": "result", "id": request.get("id"), "ok": False,
                 "error": f"{type(error).__name__}: {error}"[:300]}

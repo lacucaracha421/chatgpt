@@ -136,7 +136,7 @@ mod tests {
         let (root, cache) = cache();
         assert_eq!(
             cache.stem("art-1"),
-            root.path().join("toonout-1").join("art-1")
+            root.path().join("toonout-2").join("art-1")
         );
         assert!(cache.find("art-1").is_none());
         std::fs::write(cache.dir().join("art-1.webp"), b"webp").unwrap();

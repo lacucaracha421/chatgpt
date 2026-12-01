@@ -30,6 +30,7 @@ from home_publications import Digest, Strict, bounded_body, fail, text
 PREFIX = "/v1/cards"
 MAX_BODY_BYTES = 4096
 MAX_CUTOUT_BYTES = 2 * 1024 * 1024
+CURRENT_CUTOUT_MODEL = "toonout-2"
 KEEP_DAYS = 7
 TICKET_SECONDS = 300
 KST = timezone(timedelta(hours=9))
@@ -72,6 +73,9 @@ CREATE TABLE IF NOT EXISTS card_cutouts(
  content_type TEXT NOT NULL, object_key TEXT NOT NULL, model TEXT NOT NULL,
  state TEXT NOT NULL CHECK(state IN ('uploading','ready')), created_at TEXT NOT NULL,
  ready_at TEXT);
+CREATE TABLE IF NOT EXISTS card_cutout_skips(
+ asset_id TEXT PRIMARY KEY, model TEXT NOT NULL, reason TEXT NOT NULL,
+ created_at TEXT NOT NULL);
 """
 
 
@@ -111,7 +115,12 @@ class PrepareBody(Strict):
     sha256: Digest
     sizeBytes: int = Field(gt=0, le=MAX_CUTOUT_BYTES)
     contentType: Literal["image/webp", "image/png"]
-    model: Literal["toonout-1"]
+    model: Literal["toonout-1", "toonout-2"]
+
+
+class SkipBody(Strict):
+    model: Literal["toonout-2"]
+    reason: text(128)
 
 
 def _now():
@@ -656,14 +665,19 @@ def register(app, get_db, require_client, require_publisher, *, storage, bucket,
             if db.execute("SELECT 1 FROM visible_assets WHERE id=? AND " + IMAGE_SQL, [body.assetId]).fetchone() is None:
                 fail(404, "cardArtUnavailable", "Card art is unavailable.")
             row = db.execute("SELECT * FROM card_cutouts WHERE asset_id=?", [body.assetId]).fetchone()
-            if row and (row["sha256"], row["size_bytes"], row["content_type"], row["model"]) != (
+            upgrading = row is not None and row["model"] != body.model and body.model == CURRENT_CUTOUT_MODEL
+            if row and not upgrading and (row["sha256"], row["size_bytes"], row["content_type"], row["model"]) != (
                     body.sha256, body.sizeBytes, body.contentType, body.model):
                 # A prepared/ready immutable object cannot be replaced underneath a signed PUT or HEAD.
                 fail(409, "cutoutConflict", "A different cutout is already registered for this asset.")
-            if row and row["state"] == "ready":
+            if row and not upgrading and row["state"] == "ready":
                 return {"assetId": body.assetId, "state": "ready", "upload": None}
-            db.execute("INSERT OR IGNORE INTO card_cutouts VALUES(?,?,?,?,?,?, 'uploading',?,NULL)",
-                       [body.assetId, body.sha256, body.sizeBytes, body.contentType, key, body.model, _iso(_now())])
+            if upgrading:
+                db.execute("INSERT OR REPLACE INTO card_cutouts VALUES(?,?,?,?,?,?, 'uploading',?,NULL)",
+                           [body.assetId, body.sha256, body.sizeBytes, body.contentType, key, body.model, _iso(_now())])
+            else:
+                db.execute("INSERT OR IGNORE INTO card_cutouts VALUES(?,?,?,?,?,?, 'uploading',?,NULL)",
+                           [body.assetId, body.sha256, body.sizeBytes, body.contentType, key, body.model, _iso(_now())])
             db.commit()
         url = presign_put(key, body.contentType, TICKET_SECONDS, content_length=body.sizeBytes)
         return {"assetId": body.assetId, "state": "uploading", "upload": {
@@ -699,10 +713,31 @@ def register(app, get_db, require_client, require_publisher, *, storage, bucket,
             db.execute("BEGIN IMMEDIATE")
             changed = db.execute("UPDATE card_cutouts SET state='ready',ready_at=? "
                                  "WHERE asset_id=? AND state='uploading'", [_iso(_now()), asset_id]).rowcount
+            db.execute("DELETE FROM card_cutout_skips WHERE asset_id=?", [asset_id])
             if changed:
                 _bump(db)
             db.commit()
         return {"assetId": asset_id, "state": "ready"}
+
+    def skip_cutout(asset_id, body):
+        _asset_id(asset_id)
+        with get_db() as db:
+            db.execute("BEGIN IMMEDIATE")
+            asset_visibility.install(db)
+            if db.execute("SELECT 1 FROM visible_assets WHERE id=? AND " + IMAGE_SQL, [asset_id]).fetchone() is None:
+                fail(404, "cardArtUnavailable", "Card art is unavailable.")
+            db.execute("INSERT OR REPLACE INTO card_cutout_skips VALUES(?,?,?,?)",
+                       [asset_id, body.model, body.reason, _iso(_now())])
+            db.execute("DELETE FROM card_cutouts WHERE asset_id=?", [asset_id])
+            _bump(db)
+            db.commit()
+        return {"assetId": asset_id, "state": "skipped", "model": body.model}
+
+    @app.post(PREFIX + "/cutouts/{asset_id}/skip")
+    async def skip_route(asset_id: str, request: Request, authorization: str | None = Header(default=None)):
+        await run_in_threadpool(require_publisher, authorization)
+        body = await _body(request, SkipBody)
+        return await run_in_threadpool(skip_cutout, asset_id, body)
 
     @app.get(PREFIX + "/cutout-candidates")
     def candidates(authorization: str | None = Header(default=None)):
@@ -716,8 +751,9 @@ def register(app, get_db, require_client, require_publisher, *, storage, bucket,
             wanted = list(dict.fromkeys(wanted))
             usable = {r[0] for r in db.execute(
                 "SELECT v.id FROM visible_assets v WHERE v." + IMAGE_SQL + " AND v.id IN (SELECT value FROM json_each(?)) "
-                "AND NOT EXISTS (SELECT 1 FROM card_cutouts c WHERE c.asset_id=v.id AND c.state='ready')",
-                [json.dumps(wanted)])}
+                "AND NOT EXISTS (SELECT 1 FROM card_cutouts c WHERE c.asset_id=v.id AND c.state='ready' AND c.model=?) "
+                "AND NOT EXISTS (SELECT 1 FROM card_cutout_skips s WHERE s.asset_id=v.id AND s.model=?)",
+                [json.dumps(wanted), CURRENT_CUTOUT_MODEL, CURRENT_CUTOUT_MODEL])}
         return {"assetIds": [asset_id for asset_id in wanted if asset_id in usable]}
 
     def art_allowed(db, asset_id):

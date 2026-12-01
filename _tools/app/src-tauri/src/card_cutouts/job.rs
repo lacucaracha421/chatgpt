@@ -15,6 +15,7 @@ pub(crate) const BATCH: usize = 10;
 const RETRY_FIRST: Duration = Duration::from_secs(60);
 const RETRY_MAX: Duration = Duration::from_secs(6 * 3600);
 const NOT_LOCAL_RECHECK: Duration = Duration::from_secs(30 * 60);
+const UNSUITABLE_RECHECK: Duration = Duration::from_secs(24 * 3600);
 pub(crate) const IDLE_WAIT: Duration = Duration::from_secs(10 * 60);
 pub(crate) const CLOSED_WAIT: Duration = Duration::from_secs(60);
 pub(crate) const MORE_WAIT: Duration = Duration::from_secs(2);
@@ -107,6 +108,8 @@ pub(crate) enum Made {
     Cached,
     /// The image is on the server but not in this PC's library.
     NotLocal,
+    /// Background removal did not isolate a clean subject; leave the card on full art.
+    Unsuitable(String),
 }
 
 pub(crate) enum Report {
@@ -134,6 +137,7 @@ pub(crate) trait Env {
     /// (the implementation shows that progress itself).
     fn make(&mut self, id: &str) -> Result<Made, JobError>;
     fn upload(&mut self, id: &str) -> Result<(), JobError>;
+    fn skip(&mut self, id: &str, reason: &str) -> Result<(), JobError>;
     fn report(&mut self, report: Report);
 }
 
@@ -141,6 +145,7 @@ pub(crate) trait Env {
 pub(crate) struct State {
     failures: HashMap<String, (u32, Instant)>,
     not_local: HashMap<String, Instant>,
+    unsuitable: HashMap<String, Instant>,
     fatal: Option<(u32, Instant)>,
     /// Images known to be waiting, so a closed gate can say how many.
     pub pending: u64,
@@ -165,6 +170,7 @@ impl State {
     fn waiting(&self, id: &str, now: Instant) -> bool {
         self.failures.get(id).is_some_and(|(_, at)| *at > now)
             || self.not_local.get(id).is_some_and(|at| *at > now)
+            || self.unsuitable.get(id).is_some_and(|at| *at > now)
     }
 
     fn fail(&mut self, id: &str, now: Instant) {
@@ -201,6 +207,12 @@ impl State {
     }
 }
 
+enum ItemOutcome {
+    Uploaded,
+    NotLocal,
+    Unsuitable,
+}
+
 pub(crate) fn run_pass(env: &mut dyn Env, state: &mut State) -> Pass {
     if let Gate::Closed { reason, visible } = env.gate() {
         if visible && state.pending > 0 {
@@ -224,6 +236,7 @@ pub(crate) fn run_pass(env: &mut dyn Env, state: &mut State) -> Pass {
     state.fatal = None;
     state.failures.retain(|id, _| ids.contains(id));
     state.not_local.retain(|id, _| ids.contains(id));
+    state.unsuitable.retain(|id, _| ids.contains(id));
     let ready: Vec<&String> = ids.iter().filter(|id| !state.waiting(id, now)).collect();
     state.pending = ready.len() as u64;
     if ready.is_empty() {
@@ -245,23 +258,37 @@ pub(crate) fn run_pass(env: &mut dyn Env, state: &mut State) -> Pass {
             if !env.is_cached(id) {
                 match env.make(id)? {
                     Made::Cached => {}
-                    Made::NotLocal => return Ok(false),
+                    Made::NotLocal => return Ok(ItemOutcome::NotLocal),
+                    Made::Unsuitable(reason) => {
+                        match env.skip(id, &reason) {
+                            Ok(()) => {}
+                            Err(error) if error.kind == Kind::Fatal => return Err(error),
+                            Err(_) => {}
+                        }
+                        return Ok(ItemOutcome::Unsuitable);
+                    }
                 }
             }
-            env.upload(id).map(|()| true)
+            env.upload(id).map(|()| ItemOutcome::Uploaded)
         })();
         handled += 1;
         match outcome {
-            Ok(true) => {
+            Ok(ItemOutcome::Uploaded) => {
                 done += 1;
                 state.failures.remove(id.as_str());
                 state.pending = state.pending.saturating_sub(1);
                 env.report(Report::Running { done, total });
             }
-            Ok(false) => {
+            Ok(ItemOutcome::NotLocal) => {
                 state
                     .not_local
                     .insert((*id).clone(), env.now() + NOT_LOCAL_RECHECK);
+                state.pending = state.pending.saturating_sub(1);
+            }
+            Ok(ItemOutcome::Unsuitable) => {
+                state
+                    .unsuitable
+                    .insert((*id).clone(), env.now() + UNSUITABLE_RECHECK);
                 state.pending = state.pending.saturating_sub(1);
             }
             Err(error) if error.kind == Kind::Fatal => {
@@ -309,6 +336,7 @@ mod tests {
         ids: Result<Vec<String>, String>,
         cached: HashSet<String>,
         not_local: HashSet<String>,
+        unsuitable: HashSet<String>,
         broken: HashSet<String>,
         upload_fail: HashSet<String>,
         fatal_upload: bool,
@@ -324,6 +352,7 @@ mod tests {
                 ids: Ok(ids.iter().map(|s| s.to_string()).collect()),
                 cached: HashSet::new(),
                 not_local: HashSet::new(),
+                unsuitable: HashSet::new(),
                 broken: HashSet::new(),
                 upload_fail: HashSet::new(),
                 fatal_upload: false,
@@ -352,6 +381,9 @@ mod tests {
             if self.not_local.contains(id) {
                 return Ok(Made::NotLocal);
             }
+            if self.unsuitable.contains(id) {
+                return Ok(Made::Unsuitable("background_not_removed".into()));
+            }
             if self.broken.contains(id) {
                 return Err(JobError::asset("boom"));
             }
@@ -367,6 +399,13 @@ mod tests {
                 return Err(JobError::asset("offline"));
             }
             // The server stops listing what it now has.
+            if let Ok(ids) = &mut self.ids {
+                ids.retain(|candidate| candidate != id);
+            }
+            Ok(())
+        }
+        fn skip(&mut self, id: &str, reason: &str) -> Result<(), JobError> {
+            self.log.push(format!("skip {id} {reason}"));
             if let Ok(ids) = &mut self.ids {
                 ids.retain(|candidate| candidate != id);
             }
@@ -608,6 +647,26 @@ mod tests {
         env.clock += NOT_LOCAL_RECHECK + Duration::from_secs(1);
         run_pass(&mut env, &mut state);
         assert!(env.log.contains(&"make gone".to_string()));
+    }
+
+    #[test]
+    fn unsuitable_art_is_skipped_quietly_without_counting_as_a_failure() {
+        let mut env = Fake::new(&["busy-bg", "clean"]);
+        env.unsuitable.insert("busy-bg".into());
+        let mut state = State::default();
+        assert_eq!(
+            run_pass(&mut env, &mut state),
+            Pass::Worked {
+                done: 1,
+                failed: 0,
+                more: false
+            }
+        );
+        assert_eq!(state.failed_count(), 0);
+        assert!(!env.log.contains(&"upload busy-bg".to_string()));
+        env.log.clear();
+        assert_eq!(run_pass(&mut env, &mut state), Pass::Idle);
+        assert!(!env.log.contains(&"make busy-bg".to_string()));
     }
 
     #[test]

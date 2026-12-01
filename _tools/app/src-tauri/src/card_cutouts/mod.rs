@@ -414,6 +414,7 @@ impl Env for RealEnv {
                     .adopt(id, &cut.file)
                     .map(|_| Made::Cached)
                     .map_err(|e| JobError::asset(e.to_string())),
+                Err(worker::WorkerError::Unsuitable(why)) => Ok(Made::Unsuitable(why)),
                 Err(worker::WorkerError::Image(why)) => Err(JobError::asset(why)),
                 Err(worker::WorkerError::Interrupted) => {
                     self.worker = None;
@@ -428,6 +429,26 @@ impl Env for RealEnv {
         })();
         let _ = std::fs::remove_file(&source);
         result
+    }
+
+    fn skip(&mut self, id: &str, reason: &str) -> Result<(), JobError> {
+        let session = self
+            .session
+            .as_ref()
+            .ok_or_else(|| JobError::fatal("서버 연결을 확인해 주세요."))?;
+        match session
+            .client
+            .skip_card_cutout(id, reason, &session.token.expose())
+        {
+            Ok(()) => Ok(()),
+            Err(LibraryError::CloudUnauthorized) => {
+                Err(JobError::fatal("서버 게시 토큰을 확인해 주세요."))
+            }
+            Err(error) => {
+                eprintln!("card cutouts: skip failed: {error}");
+                Err(JobError::asset(error.to_string()))
+            }
+        }
     }
 
     fn upload(&mut self, id: &str) -> Result<(), JobError> {

@@ -8,7 +8,7 @@ use crate::library::error::LibraryError;
 use serde_json::{json, Value};
 
 /// The model id the server accepts (`PrepareBody.model`); it is also part of the local cache key.
-pub(crate) const MODEL_ID: &str = "toonout-1";
+pub(crate) const MODEL_ID: &str = "toonout-2";
 pub(crate) const MAX_CUTOUT_BYTES: u64 = 2 * 1024 * 1024;
 const CANDIDATE_LIMIT: usize = 512 * 1024;
 const MAX_CANDIDATES: usize = 2000;
@@ -191,6 +191,39 @@ impl CloudClient {
         }
         Ok(())
     }
+
+    /// `POST /v1/cards/cutouts/{asset_id}/skip` (publisher): marks art unsuitable for cutouts and
+    /// clears any outdated cutout stored on the server so clients stay on full art.
+    pub(crate) fn skip_card_cutout(
+        &self,
+        asset_id: &str,
+        reason: &str,
+        token: &str,
+    ) -> Result<(), LibraryError> {
+        if !valid_id(asset_id) {
+            return Err(LibraryError::InvalidCloudResponse);
+        }
+        let reason: String = reason.trim().chars().take(128).collect();
+        let reason = if reason.is_empty() {
+            "unsuitable"
+        } else {
+            reason.as_str()
+        };
+        let body = serde_json::to_vec(&json!({ "model": MODEL_ID, "reason": reason }))
+            .map_err(|_| LibraryError::InvalidCloudResponse)?;
+        let mut response = self
+            .agent
+            .post(self.endpoint(&format!("/v1/cards/cutouts/{asset_id}/skip"))?)
+            .header("Authorization", bearer(token)?)
+            .content_type("application/json")
+            .send(&body)
+            .map_err(map_registration_error)?;
+        let reply = read_json_bounded::<Value>(&mut response, REPLY_LIMIT)?;
+        if reply.get("state").and_then(Value::as_str) != Some("skipped") {
+            return Err(LibraryError::InvalidCloudResponse);
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -223,7 +256,7 @@ mod tests {
     #[test]
     fn prepare_body_is_exact_and_bounded() {
         let body = prepare_body(&spec()).unwrap();
-        assert_eq!(body["model"], "toonout-1");
+        assert_eq!(body["model"], "toonout-2");
         assert_eq!(body["sizeBytes"], 5);
         for bad in [
             UploadSpec {
@@ -316,7 +349,7 @@ mod tests {
         assert!(text[0]
             .to_lowercase()
             .contains("authorization: bearer publisher-secret"));
-        assert!(text[0].contains("\"model\":\"toonout-1\""));
+        assert!(text[0].contains("\"model\":\"toonout-2\""));
         assert!(text[1].starts_with("PUT /put"));
         assert!(text[1].to_lowercase().contains("content-type: image/webp"));
         assert!(text[1].to_lowercase().contains("content-length: 5"));

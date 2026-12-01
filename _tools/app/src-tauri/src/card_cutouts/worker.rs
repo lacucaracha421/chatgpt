@@ -30,6 +30,8 @@ pub(crate) struct Cut {
 pub(crate) enum WorkerError {
     /// The caller asked to stop (workload gate closed or app exit); the child was killed.
     Interrupted,
+    /// The image is unsuitable for a cutout (e.g. background could not be separated); keep full art.
+    Unsuitable(String),
     /// This image could not be cut; the worker is still fine.
     Image(String),
     /// The process died, answered nonsense or timed out; it must be restarted.
@@ -40,7 +42,7 @@ impl std::fmt::Display for WorkerError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Interrupted => f.write_str("중단됨"),
-            Self::Image(why) | Self::Broken(why) => f.write_str(why),
+            Self::Unsuitable(why) | Self::Image(why) | Self::Broken(why) => f.write_str(why),
         }
     }
 }
@@ -52,14 +54,16 @@ pub(crate) fn parse_result(value: &Value, id: &str) -> Result<Cut, WorkerError> 
         return Err(broken("unexpected message"));
     }
     if value["ok"] != true {
-        return Err(WorkerError::Image(
-            value["error"]
-                .as_str()
-                .unwrap_or("누끼를 만들지 못했습니다")
-                .chars()
-                .take(300)
-                .collect(),
-        ));
+        let reason: String = value["error"]
+            .as_str()
+            .unwrap_or("누끼를 만들지 못했습니다")
+            .chars()
+            .take(300)
+            .collect();
+        if value["skipped"] == true {
+            return Err(WorkerError::Unsuitable(reason));
+        }
+        return Err(WorkerError::Image(reason));
     }
     let text = |key: &str| value[key].as_str().ok_or_else(|| broken(key));
     let number = |key: &str| value[key].as_u64().ok_or_else(|| broken(key));
@@ -247,6 +251,11 @@ mod tests {
         assert_eq!(
             parse_result(&failed, "a1"),
             Err(WorkerError::Image("UnidentifiedImageError: x".into()))
+        );
+        let skipped = json!({"type":"result","id":"a1","ok":false,"skipped":true,"error":"background_not_removed"});
+        assert_eq!(
+            parse_result(&skipped, "a1"),
+            Err(WorkerError::Unsuitable("background_not_removed".into()))
         );
         assert!(matches!(
             parse_result(&ok(), "other"),

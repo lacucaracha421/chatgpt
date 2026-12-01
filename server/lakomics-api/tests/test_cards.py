@@ -89,7 +89,12 @@ class CardRoutes(HomeFixture):
     def prepare(self, headers=None, **extra):
         return self.client.post(PREFIX + "/cutouts/prepare", headers=self.publisher if headers is None else headers,
             json={"assetId": "art1", "sha256": SHA, "sizeBytes": 10, "contentType": "image/webp",
-                  "model": "toonout-1", **extra})
+                  "model": cards.CURRENT_CUTOUT_MODEL, **extra})
+
+    def skip_cutout(self, asset="art1", reason="background_not_removed", headers=None, **extra):
+        return self.client.post(PREFIX + f"/cutouts/{asset}/skip",
+                                headers=self.publisher if headers is None else headers,
+                                json={"model": cards.CURRENT_CUTOUT_MODEL, "reason": reason, **extra})
 
     def complete(self, asset="art1", headers=None):
         return self.client.post(PREFIX + f"/cutouts/{asset}/complete",
@@ -632,6 +637,26 @@ class CardRoutes(HomeFixture):
             wanted = cards.medium_wanted(db, "all")
             self.assertEqual(wanted[0], "art3")
             self.assertEqual(set(wanted), {"art3"} | {r[0] for r in db.execute("SELECT art_asset_id FROM card_album")})
+
+    def test_toonout1_cutout_reenters_candidates_upgrades_and_skip_removes_stale_cutout(self):
+        self.fixed_open(tiers=["ssr", "ur", "lr", "sr", "n"])
+        self.ok(self.prepare(model="toonout-1"))
+        self.ok(self.complete())
+        # Old model is ready, so it still re-enters candidates for toonout-2.
+        self.assertEqual(self.candidates(), {"assetIds": ["art1"]})
+        # Upgrading to toonout-2 replaces the old cutout and clears candidates.
+        new_sha = "b" * 64
+        self.ok(self.prepare(sha256=new_sha, model="toonout-2"))
+        self.ok(self.complete())
+        self.assertEqual(self.candidates(), {"assetIds": []})
+        # A stale toonout-1 client cannot downgrade a toonout-2 cutout.
+        self.assertEqual(self.prepare(sha256=SHA, model="toonout-1").status_code, 409)
+        # Skipping removes any stored cutout and keeps the asset out of candidates.
+        self.ok(self.skip_cutout())
+        self.assertEqual(self.candidates(), {"assetIds": []})
+        self.assertEqual(self.ticket().status_code, 404)
+        album = self.ok(self.album())["cards"]
+        self.assertEqual([c["cutout"] for c in album if c["tier"] == "ssr"], [None])
 
     def test_cutout_size_mismatch_conflict_missing_and_storage_failure(self):
         self.ok(self.prepare())

@@ -151,6 +151,27 @@ class CardCutoutTests(unittest.TestCase):
         self.assertFalse(card_cutout.handle(failing, {"type": "cutout", "id": "y", "src": str(self.source()),
                                                       "dstStem": str(self.root / "y")})["ok"])
 
+    def test_clean_fragments_drops_detached_specks_and_keeps_main_subject(self):
+        alpha = np.zeros((200, 200), dtype=np.uint8)
+        alpha[40:180, 60:140] = 255   # main subject (140x80 = 11200 px)
+        alpha[6:18, 6:28] = 255       # stray top-left text fragment (12x22 = 264 px < 12%)
+        cleaned = card_cutout.clean_fragments(alpha)
+        self.assertEqual(int(cleaned[100, 100]), 255)
+        self.assertEqual(int(cleaned[10, 14]), 0)
+
+    def test_unsuitable_cutouts_are_marked_skipped_instead_of_saved(self):
+        class SolidSession(FakeSession):
+            def run(self, names, feed):
+                return [np.ones((1, 1, card_cutout.SIZE, card_cutout.SIZE), dtype=np.float32)]
+
+        cutter = card_cutout.Cutter(None, session=SolidSession(), provider_name="CPUExecutionProvider")
+        out_stem = self.root / "solid"
+        reply = card_cutout.handle(cutter, {"type": "cutout", "id": "u1", "src": str(self.source()),
+                                            "dstStem": str(out_stem)})
+        self.assertEqual((reply["ok"], reply.get("skipped"), reply["error"]),
+                         (False, True, "background_not_removed"))
+        self.assertFalse(Path(f"{out_stem}.webp").exists())
+
     def test_serve_speaks_ndjson_and_stops_on_shutdown(self):
         cutter = card_cutout.Cutter(None, session=FakeSession(), provider_name="CPUExecutionProvider")
         lines = [json.dumps({"type": "cutout", "id": "s1", "src": str(self.source()), "dstStem": str(self.root / "s1")}),
@@ -162,7 +183,7 @@ class CardCutoutTests(unittest.TestCase):
             card_cutout.serve(cutter, lines)
         replies = [json.loads(line) for line in out.getvalue().splitlines()]
         self.assertEqual([r["type"] for r in replies], ["ready", "result", "result"])
-        self.assertEqual((replies[0]["model"], replies[1]["ok"], replies[2]["ok"]), ("toonout-1", True, False))
+        self.assertEqual((replies[0]["model"], replies[1]["ok"], replies[2]["ok"]), ("toonout-2", True, False))
 
 
 if __name__ == "__main__":

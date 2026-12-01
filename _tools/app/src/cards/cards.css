@@ -550,723 +550,251 @@
 }
 
 :where(.lkm-cards) .face {
-
- position: absolute; inset: 0; border-radius: 4.5cqw; overflow: hidden; isolation: isolate; -webkit-backface-visibility: hidden; backface-visibility: hidden;
-  box-shadow: 0 2cqw 6cqw rgba(0, 0, 0, .55), 0 .5cqw 1.2cqw rgba(0, 0, 0, .35); font-family: var(--f-ui); 
-
+  position: absolute; inset: 0; border-radius: 3.6cqw; overflow: hidden; isolation: isolate; -webkit-backface-visibility: hidden; backface-visibility: hidden;
+  box-shadow: 0 2cqw 6cqw rgba(0, 0, 0, .55), 0 .5cqw 1.2cqw rgba(0, 0, 0, .35); font-family: var(--f-ui);
 }
 :where(.lkm-cards) .back {
-
- transform: rotateY(180deg); 
-
+  transform: rotateY(180deg);
 }
 :where(.lkm-cards) .face > * {
-
- position: absolute; 
-
+  position: absolute;
 }
 :where(.lkm-cards) .f-plate > * {
-
- position: absolute; 
-
+  position: absolute;
 }
 /* The print plate (PERF-20261018): every face is laid out at the 630 x 880 print size and scaled to the
    card as one picture, so text, numbers and offsets keep their proportions at any card width. A small
-   card can no longer meet a browser minimum font size (Android WebView raises text under 8 px), which
-   pushed COST, Count and the side print out of their slots. Its cqw resolve against the 630 px plate. */
+   card can no longer meet a browser minimum font size (Android WebView raises text under 8 px). Its cqw
+   resolve against the 630 px plate (1cqw = 6.3px). */
 :where(.lkm-cards) .f-plate {
-
- left: calc(50% - 315px); top: calc(50% - 440px); width: 630px; height: 880px; container-type: inline-size; border-radius: 28.35px;
-  scale: tan(atan2(100cqw, 630px)); 
-
+  left: calc(50% - 315px); top: calc(50% - 440px); width: 630px; height: 880px; container-type: inline-size; border-radius: 22.7px; overflow: hidden;
+  scale: tan(atan2(100cqw, 630px));
 }
+@property --dx { syntax: '<number>'; inherits: true; initial-value: 0; }
+@property --dy { syntax: '<number>'; inherits: true; initial-value: 0; }
 :where(.lkm-cards) .card {
-
- --wt: 3.8cqw; --wx: 3.8cqw; --wh: 113.2cqw; --wbm: 22.68cqw; --c1: #ffb08a; --c2: #c92a4a; 
-
-}
-:where(.lkm-cards) .front {
-
- --ink: #261f15; --ink2: #5d5140;
-  --p-fill: rgba(250, 245, 232, .94); --p-line: linear-gradient(135deg, #5e4d33, #a08a60 45%, #5e4d33); --p-ink: #261f15; --p-ink2: #5d5140;
-  --nb-fill: linear-gradient(180deg, #fbf6e8, #e9dfc6); --nb-line: linear-gradient(135deg, #5e4d33, #a08a60 45%, #5e4d33); --nb-ink: #241c12;
-  --ring: linear-gradient(135deg, #6e5634, #e6d3a8 40%, #8a7048 70%, #d9c497); --tr-ink: #4a3f2e; --vc-ink: #5a4c36;
-  background: #15131c; color: var(--ink); 
-
-}
-:where(.lkm-cards) .f-bg {
-
- inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: var(--bgpos, 50% 50%); display: block; 
-
-}
-:where(.lkm-cards) .f-sheen {
-
- inset: 0; pointer-events: none; opacity: 0; -webkit-mask-image: var(--lum, none); mask-image: var(--lum, none); -webkit-mask-size: 100% 100%; mask-size: 100% 100%; 
-
-}
-:where(.lkm-cards) .f-shade {
-
- top: var(--wt); left: var(--wx); right: var(--wx); height: var(--wh); pointer-events: none; box-shadow: inset 0 0 1.8cqw rgba(0, 0, 0, .4); 
-
-}
-:where(.lkm-cards) .f-frame {
-
- inset: 0; padding: var(--wt) var(--wx) var(--wbm); border-radius: inherit; pointer-events: none; background-size: 100% 100%;
-  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); 
-
-}
-:where(.lkm-cards) .f-frame::after {
-
- content: ""; position: absolute; inset: 0; opacity: 0; pointer-events: none; 
-
-}
-:where(.lkm-cards) .f-glit {
-
- inset: 0; width: 100%; height: 100%; pointer-events: none; mix-blend-mode: screen; mix-blend-mode: plus-lighter; 
-
-}
-:where(.lkm-cards) .f-glare {
-
- inset: 0; pointer-events: none; border-radius: inherit; mix-blend-mode: soft-light; opacity: calc(var(--o) * .75);
-  background: radial-gradient(circle at var(--mx) var(--my), rgba(255, 255, 255, .6) 0%, rgba(255, 255, 255, .2) 22%, transparent 50%); 
-
-}
-:where(.lkm-cards) .f-subjwrap {
-
- inset: 0; pointer-events: none; clip-path: inset(var(--wt) var(--wx) var(--wbm) var(--wx)); 
-
-}
-:where(.lkm-cards) .f-subj {
-
- position: absolute; left: var(--sx, 0%); top: var(--sy, 0%); width: var(--sw, 100%); height: auto; max-width: none; display: block; opacity: 1; mix-blend-mode: normal;
-  -webkit-mask-image: var(--sfade, none); mask-image: var(--sfade, none); 
-
-}
-:where(.lkm-cards) .card[data-subj="0"] .f-subjwrap {
-
- display: none; 
-
-}
-:where(.lkm-cards) .f-cost, :where(.lkm-cards) .f-dup {
-
- display: grid; place-items: center; border-radius: 50%; border: .8cqw solid transparent; color: #fff;
-  background: radial-gradient(circle at 40% 32%, #3d3756 0%, #1b1828 70%) padding-box, var(--ring) border-box;
-  box-shadow: 0 .4cqw .9cqw rgba(0, 0, 0, .5), inset 0 0 0 .35cqw color-mix(in srgb, var(--c2) 70%, transparent); text-shadow: 0 .2cqw .3cqw rgba(0, 0, 0, .6); 
-
-}
-:where(.lkm-cards) .f-cost {
-
- left: 5.4cqw; top: 5.6cqw; width: 13cqw; height: 13cqw; 
-
-}
-:where(.lkm-cards) .f-dup {
-
- left: 8.6cqw; top: 19.4cqw; width: 8.6cqw; height: 8.6cqw; 
-
-}
-.lkm-cards {
-
- --num-font: "Oswald", "Arial Narrow", "Roboto Condensed", Impact, sans-serif; --num-w: 700; --cap: .83; 
-
-}
-:where(.lkm-cards) .num {
-
- display: block; font-family: var(--num-font); font-weight: var(--num-w); font-style: normal; line-height: 1; letter-spacing: 0; font-variant-numeric: tabular-nums;
-  text-box: trim-both cap alphabetic; 
-
-}
-:where(.lkm-cards) .f-cost .num {
-
- font-size: calc(7.3cqw / var(--cap)); 
-
-}
-:where(.lkm-cards) .f-dup .num {
-
- font-size: calc(4.6cqw / var(--cap)); 
-
-}
-:where(.lkm-cards) .f-dup.two .num {
-
- font-size: calc(3.5cqw / var(--cap)); letter-spacing: -.02em; 
-
-}
-:where(.lkm-cards) .f-cost::before, :where(.lkm-cards) .f-dup::before {
-
- position: absolute; left: 50%; top: -1.25cqw; transform: translateX(-50%); padding: .25cqw 1.1cqw .2cqw; border-radius: .6cqw; white-space: nowrap;
-  font-family: var(--num-font); font-weight: var(--num-w); font-size: 1.85cqw; line-height: 1.05; letter-spacing: .06em; color: #fff;
-  background: linear-gradient(180deg, var(--c1), var(--c2)); box-shadow: 0 0 0 .2cqw rgba(0, 0, 0, .35); text-shadow: 0 .1cqw .2cqw rgba(0, 0, 0, .5); 
-
-}
-:where(.lkm-cards) .f-cost::before {
-
- content: "COST"; 
-
-}
-:where(.lkm-cards) .f-dup::before {
-
- content: "Count"; top: -1.35cqw; font-size: 1.6cqw; letter-spacing: .03em; 
-
-}
-:where(.lkm-cards) .f-power {
-
- right: 6cqw; top: 4.6cqw; display: flex; align-items: flex-end; gap: .5cqw; color: #fff; line-height: 1;
-  text-shadow: 0 0 .25cqw #000, 0 0 .25cqw #000, 0 0 .6cqw rgba(0, 0, 0, .7), 0 .3cqw .7cqw rgba(0, 0, 0, .55); 
-
-}
-:where(.lkm-cards) .f-power b.num {
-
- font-size: calc(7.4cqw / var(--cap)); 
-
-}
-:where(.lkm-cards) .pw-tail {
-
- display: flex; flex-direction: column; align-items: flex-end; gap: .7cqw; 
-
-}
-:where(.lkm-cards) .pw-tail i {
-
- font-family: var(--num-font); font-weight: var(--num-w); font-style: normal; font-size: 2.3cqw; line-height: 1; letter-spacing: .08em; text-box: trim-both cap alphabetic; 
-
-}
-:where(.lkm-cards) .pw-tail small.num {
-
- font-size: calc(3.9cqw / var(--cap)); 
-
-}
-:where(.lkm-cards) .f-gem {
-
- right: 6cqw; top: 14.6cqw; display: flex; align-items: center; gap: 1cqw; 
-
-}
-:where(.lkm-cards) .f-type {
-
- width: 7.2cqw; height: 7.2cqw; border-radius: 50%; display: grid; place-items: center;
-  background: radial-gradient(circle at 35% 30%, #fff 0%, var(--c1) 35%, var(--c2) 100%); box-shadow: 0 0 0 .45cqw rgba(255, 255, 255, .6), 0 0 0 .8cqw rgba(0, 0, 0, .4), inset 0 -.6cqw 1cqw rgba(0, 0, 0, .25); 
-
-}
-:where(.lkm-cards) .f-type svg {
-
- width: 4.4cqw; height: 4.4cqw; fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 .2cqw .3cqw rgba(0, 0, 0, .35)); 
-
-}
-:where(.lkm-cards) .f-heart {
-
- width: 4.6cqw; height: 4.6cqw; border-radius: 50%; display: grid; place-items: center; background: radial-gradient(circle at 38% 30%, #ffe1e4 0%, #ff5a6a 30%, #b3122c 70%, #5a0612);
-  box-shadow: 0 0 0 .3cqw rgba(255, 255, 255, .6), 0 0 0 .55cqw rgba(0, 0, 0, .4); 
-
-}
-:where(.lkm-cards) .f-heart svg {
-
- width: 2.6cqw; height: 2.6cqw; fill: rgba(255, 255, 255, .9); 
-
-}
-:where(.lkm-cards) .f-fx {
-
- left: 5.4cqw; right: 5.4cqw; bottom: 23.8cqw; padding: 1.8cqw 2.4cqw; display: flex; flex-direction: column; gap: 1.1cqw; isolation: isolate; color: var(--p-ink); 
-
-}
-:where(.lkm-cards) .f-fx::before, :where(.lkm-cards) .f-fx::after {
-
- content: ""; position: absolute; inset: 0; z-index: -2; --c: 2cqw;
-  clip-path: polygon(var(--c) 0, calc(100% - var(--c)) 0, 100% var(--c), 100% calc(100% - var(--c)), calc(100% - var(--c)) 100%, var(--c) 100%, 0 calc(100% - var(--c)), 0 var(--c)); 
-
-}
-:where(.lkm-cards) .f-fx::before {
-
- background: var(--p-line); 
-
-}
-:where(.lkm-cards) .f-fx::after {
-
- inset: .3cqw; --c: 1.85cqw; z-index: -1; background: var(--p-fill); 
-
-}
-:where(.lkm-cards) .fx {
-
- display: flex; align-items: flex-start; gap: 1.4cqw; font-size: 2.65cqw; line-height: 1.4; word-break: keep-all; 
-
-}
-:where(.lkm-cards) .fx .kw {
-
- flex: none; padding: .35cqw 1.7cqw .45cqw; font-size: 2.2cqw; font-weight: 800; color: #fff; white-space: nowrap; letter-spacing: -.01em;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--c1) 55%, var(--c2)), var(--c2)); text-shadow: 0 .1cqw .25cqw rgba(0, 0, 0, .55);
-  clip-path: polygon(1cqw 0, calc(100% - 1cqw) 0, 100% 50%, calc(100% - 1cqw) 100%, 1cqw 100%, 0 50%); 
-
-}
-:where(.lkm-cards) .fx b {
-
- font-weight: 800; 
-
-}
-:where(.lkm-cards) .fx .tx {
-
- padding-top: .1cqw; 
-
-}
-:where(.lkm-cards) .f-nb {
-
- left: 5.4cqw; right: 5.4cqw; top: 117.6cqw; height: 10.4cqw; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 1.6cqw; padding: 0 2.2cqw 0 1.1cqw; isolation: isolate; color: var(--nb-ink); 
-
-}
-:where(.lkm-cards) .f-nb::before, :where(.lkm-cards) .f-nb::after {
-
- content: ""; position: absolute; inset: 0; z-index: -2; --c: 2.2cqw;
-  clip-path: polygon(var(--c) 0, calc(100% - var(--c)) 0, 100% var(--c), 100% calc(100% - var(--c)), calc(100% - var(--c)) 100%, var(--c) 100%, 0 calc(100% - var(--c)), 0 var(--c)); 
-
-}
-:where(.lkm-cards) .f-nb::before {
-
- background: var(--nb-line); filter: drop-shadow(0 .3cqw .5cqw rgba(0, 0, 0, .35)); 
-
-}
-:where(.lkm-cards) .f-nb::after {
-
- inset: .35cqw; --c: 2cqw; z-index: -1; background: var(--nb-fill); 
-
-}
-:where(.lkm-cards) .nb-lv {
-
- display: inline-flex; align-items: baseline; gap: .2cqw; padding: .9cqw 1.6cqw 1cqw 1.8cqw; color: #fff; font-weight: 800; font-size: 4.6cqw; line-height: 1; font-variant-numeric: tabular-nums;
-  background: linear-gradient(180deg, color-mix(in srgb, var(--c2) 70%, #000), color-mix(in srgb, var(--c2) 45%, #000)); box-shadow: inset 0 0 0 .25cqw rgba(255, 255, 255, .3);
-  clip-path: polygon(1.2cqw 0, 100% 0, 100% 100%, 1.2cqw 100%, 0 calc(100% - 1.2cqw), 0 1.2cqw); text-shadow: 0 .15cqw .3cqw rgba(0, 0, 0, .5); 
-
-}
-:where(.lkm-cards) .nb-lv i {
-
- font-style: normal; font-size: 2.4cqw; 
-
-}
-:where(.lkm-cards) .nb-lv .num {
-
- display: inline-block; font-size: calc(3.7cqw / var(--cap)); 
-
-}
-:where(.lkm-cards) .f-title {
-
- justify-self: center; max-width: 100%; font-size: 5.6cqw; font-weight: 800; letter-spacing: -.035em; white-space: nowrap; line-height: 1.25; padding: .3cqw 0; transform: scaleX(.92); 
-
-}
-:where(.lkm-cards) .nb-no {
-
- display: flex; flex-direction: column; align-items: flex-end; gap: .4cqw; font-size: 2.1cqw; font-weight: 800; letter-spacing: .03em; line-height: 1; font-variant-numeric: tabular-nums; 
-
-}
-:where(.lkm-cards) .f-rar {
-
- display: inline-flex; align-items: center; gap: .4cqw; font-weight: 800; letter-spacing: .06em; 
-
-}
-:where(.lkm-cards) .f-rar svg {
-
- width: 2.3cqw; height: 2.3cqw; fill: currentColor; 
-
-}
-:where(.lkm-cards) .f-traits {
-
- left: 7cqw; right: 7cqw; top: 129.2cqw; display: flex; align-items: center; justify-content: flex-end; gap: 1.2cqw; font-size: 2.05cqw; font-weight: 700; color: var(--tr-ink); white-space: nowrap; 
-
-}
-:where(.lkm-cards) .f-traits .t + .t::before {
-
- content: ""; display: inline-block; width: .14cqw; height: 1.8cqw; margin-right: 1.2cqw; vertical-align: -.25cqw; background: currentColor; opacity: .5; 
-
-}
-:where(.lkm-cards) .f-traits .f-serial {
-
- margin-right: auto; padding: 0 .9cqw; border-radius: .5cqw; box-shadow: inset 0 0 0 .2cqw currentColor; font-variant-numeric: tabular-nums; 
-
-}
-:where(.lkm-cards) .f-vc {
-
- right: 1.55cqw; top: 46cqw; writing-mode: vertical-rl; font-size: 1.5cqw; line-height: 1; letter-spacing: .05em; color: var(--vc-ink); white-space: nowrap; font-weight: 600; 
-
-}
-:where(.lkm-cards) .card .f-title.metal {
-
- color: transparent; -webkit-background-clip: text; background-clip: text;
-  background-image: linear-gradient(100deg, transparent 38%, rgba(255, 255, 255, .95) 50%, transparent 62%), var(--metal);
-  background-size: 260% 100%, 100% 100%; background-repeat: no-repeat; background-position: calc(115% - var(--mx) * 1.3) 0, 0 0;
-  filter: drop-shadow(0 0 .15cqw rgba(0, 0, 0, .9)) drop-shadow(0 .2cqw .2cqw rgba(0, 0, 0, .45)); 
-
-}
-:where(.lkm-cards) .card {
-
- --gold: linear-gradient(180deg, #fff8dc 0%, #f7d77e 28%, #a8711c 50%, #e7bd5c 68%, #fff0bb 100%);
-  --silver: linear-gradient(180deg, #ffffff 0%, #e6ebf1 28%, #7f8a9c 50%, #d3d9e3 68%, #ffffff 100%);
-  --prism: linear-gradient(180deg, #ffffff 0%, #ffe6f2 24%, #8f9bc4 50%, #d8fff0 70%, #fff7e0 100%); 
-
-}
-@property --dx {
-
- syntax: '<number>'; inherits: true; initial-value: 0; 
-
-}
-@property --dy {
-
- syntax: '<number>'; inherits: true; initial-value: 0; 
-
-}
-:where(.lkm-cards) .card {
-
- transition: --mx .6s var(--ease), --my .6s var(--ease), --rx .7s var(--ease), --ry .7s var(--ease), --o .6s var(--ease), --ang .6s var(--ease), --dx .7s var(--ease), --dy .7s var(--ease); 
-
+  transition: --mx .6s var(--ease), --my .6s var(--ease), --rx .7s var(--ease), --ry .7s var(--ease), --o .6s var(--ease), --ang .6s var(--ease), --dx .7s var(--ease), --dy .7s var(--ease);
 }
 :where(.lkm-cards) .card.active {
-
- transition: --mx .07s linear, --my .07s linear, --rx .1s linear, --ry .1s linear, --o .2s linear, --ang .07s linear, --dx .1s linear, --dy .1s linear; 
-
+  transition: --mx .07s linear, --my .07s linear, --rx .1s linear, --ry .1s linear, --o .2s linear, --ang .07s linear, --dx .1s linear, --dy .1s linear;
 }
-:where(.lkm-cards) .f-etch, :where(.lkm-cards) .f-rainbow, :where(.lkm-cards) .f-depth, :where(.lkm-cards) .f-motes {
 
- inset: 0; pointer-events: none; border-radius: inherit; opacity: 0; 
-
+/* Gallery Print front face (2026-11-27 illustration-centered redesign) */
+:where(.lkm-cards) .front {
+  background: #121318; color: #f1f3f6;
 }
-:where(.lkm-cards) .f-motes, :where(.lkm-cards) .f-depth {
-
- overflow: hidden; 
-
+:where(.lkm-cards) .f-clip {
+  inset: 0; border-radius: 3.6cqw; overflow: hidden; background: #121318;
 }
-:where(.lkm-cards) .f-ser2 {
-
- display: none; 
-
+:where(.lkm-cards) .f-clip > *,
+:where(.lkm-cards) .f-win > * {
+  position: absolute;
 }
-:where(.lkm-cards) .card .f-rar svg {
-
- fill: url(#swSsr); 
-
+:where(.lkm-cards) .f-win {
+  inset: 0; overflow: hidden;
 }
-:where(.lkm-cards) .card[data-tier="n"] .f-rar svg {
-
- fill: currentColor; 
-
+:where(.lkm-cards) .f-bg {
+  inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 24%; display: block;
 }
-:where(.lkm-cards) .card[data-tier="ssr"] .f-rar svg, :where(.lkm-cards) .card[data-tier="ur"] .f-rar svg, :where(.lkm-cards) .card[data-tier="lr"] .f-rar svg {
-
- fill: url(#swUr); 
-
+:where(.lkm-cards) .card[data-samebg="0"] .f-bg {
+  scale: 1.05; translate: calc(var(--dx) * -1.4cqw) calc(var(--dy) * -1cqw);
 }
-:where(.lkm-cards) .card[data-tier="n"] {
-
- --wt: 2.4cqw; --wx: 2.4cqw; --wh: 114.6cqw; 
-
+:where(.lkm-cards) .card[data-samebg="1"] .f-bg {
+  scale: none; translate: none;
 }
-:where(.lkm-cards) .card[data-tier="n"] .front {
-
- --p-line: linear-gradient(135deg, #a9a59b, #f6f3ec 45%, #b8b4aa 70%, #e9e5dc); --nb-line: linear-gradient(135deg, #a9a59b, #f6f3ec 45%, #b8b4aa 70%, #e9e5dc);
-  --ring: linear-gradient(135deg, #9a968c, #ffffff 40%, #b3afa5 70%, #ecE8df); 
-
+:where(.lkm-cards) .f-paper {
+  inset: 0; pointer-events: none; opacity: .55; background: var(--tex-paper) 0 0 / 28cqw 28cqw; mix-blend-mode: overlay;
 }
-:where(.lkm-cards) .card[data-tier="n"] .f-glare {
-
- opacity: calc((var(--o) - .5) * 1.1); mix-blend-mode: soft-light; 
-
+:where(.lkm-cards) .f-sheen {
+  inset: 0; pointer-events: none; opacity: 0; -webkit-mask-image: var(--lum, none); mask-image: var(--lum, none); -webkit-mask-size: 100% 100%; mask-size: 100% 100%;
 }
-:where(.lkm-cards) .card[data-tier="r"] .front {
-
- --p-fill: rgba(247, 248, 250, .94); --p-line: linear-gradient(135deg, #5f6772, #f3f5f7 40%, #7d8590 65%, #dfe3e7); --p-ink: #1e232a;
-  --nb-fill: linear-gradient(180deg, #ffffff, #d5dae0); --nb-line: linear-gradient(135deg, #5f6772, #f3f5f7 40%, #7d8590 65%, #dfe3e7); --nb-ink: #1c2128;
-  --ring: linear-gradient(135deg, #5f6772, #ffffff 40%, #8a929c 70%, #e6e9ed); --tr-ink: #3c434d; --vc-ink: #4b525c; 
-
-}
-:where(.lkm-cards) .card[data-tier="r"] .f-sheen {
-
- opacity: calc(.2 + var(--o) * .45); mix-blend-mode: color-dodge; filter: saturate(.75) brightness(.72);
-  clip-path: inset(var(--wt) var(--wx) var(--wbm) var(--wx));
-  background: linear-gradient(var(--ang), #ffb3d0, #ffe6a8, #b3f5d8, #b0d4ff, #d6c2ff, #ffb3d0); background-size: 220% 220%; background-position: var(--mx) var(--my); 
-
-}
-:where(.lkm-cards) .card[data-tier="sr"] {
-
- --band: linear-gradient(135deg, #8d949c 0%, #f4f6f8 18%, #a8afb7 34%, #ffffff 50%, #8f969e 66%, #e6e9ec 84%, #7d848c 100%); 
-
-}
-:where(.lkm-cards) .card[data-tier="sr"] .front {
-
- --p-fill: rgba(244, 246, 250, .94); --p-line: linear-gradient(135deg, #7d848c, #ffffff 40%, #9aa1aa 65%, #eef0f2); --p-ink: #1b2027;
-  --nb-fill: linear-gradient(180deg, #f4f6f9, #c9ced6); --nb-line: linear-gradient(135deg, #5d646c, #ffffff 45%, #7d848c); --nb-ink: #2c333d;
-  --ring: linear-gradient(135deg, #8d949c, #ffffff 40%, #a8afb7 70%, #eef0f2); --tr-ink: #e9edf2; --vc-ink: #3b414a; 
-
-}
-:where(.lkm-cards) .card[data-tier="sr"] .f-frame {
-
- background: var(--band); box-shadow: inset 0 0 0 .25cqw rgba(0, 0, 0, .35), inset .5cqw .5cqw .7cqw rgba(255, 255, 255, .6), inset -.5cqw -.5cqw .8cqw rgba(0, 0, 0, .4); 
-
-}
-:where(.lkm-cards) .card[data-tier="sr"] .f-frame::after {
-
- opacity: calc(var(--o) * .8); mix-blend-mode: overlay; background: radial-gradient(circle at var(--mx) var(--my), #fff, transparent 40%); 
-
-}
-:where(.lkm-cards) .card[data-tier="sr"] .f-traits {
-
- text-shadow: 0 0 .25cqw #000, 0 0 .5cqw rgba(0, 0, 0, .8); 
-
-}
-:where(.lkm-cards) .card[data-tier="sr"] .f-rainbow {
-
- opacity: calc(.16 + var(--o) * .38); mix-blend-mode: color-dodge; filter: saturate(.85) brightness(.75);
-  background: linear-gradient(115deg, transparent 18%, #ff9ac8 30%, #ffe79a 38%, #9affd2 46%, #9ad0ff 54%, #d0a8ff 62%, transparent 74%);
-  background-size: 280% 280%; background-position: var(--mx) var(--my); 
-
-}
-:where(.lkm-cards) .card .f-title.emboss {
-
- color: #3a414c; text-shadow: 0 -.18cqw 0 rgba(0, 0, 0, .45), 0 .22cqw 0 rgba(255, 255, 255, .95); 
-
-}
-:where(.lkm-cards) .fa {
-
- --wt: 0cqw; --wx: 0cqw; --wbm: 0cqw; --wh: 139.68cqw; 
-
-}
-:where(.lkm-cards) .fa .f-shade {
-
- display: none; 
-
-}
-:where(.lkm-cards) .fa .f-subj {
-
- filter: drop-shadow(0 1cqw 1.2cqw rgba(0, 0, 0, .45)); 
-
-}
-:where(.lkm-cards) .fa .front {
-
- --p-fill: rgba(10, 10, 20, .62); --p-ink: #ffffff; --tr-ink: #ffffff; 
-
-}
-:where(.lkm-cards) .fa .f-fx {
-
- padding: 0 .4cqw; gap: .9cqw; 
-
-}
-:where(.lkm-cards) .fa .f-fx::before, :where(.lkm-cards) .fa .f-fx::after {
-
- display: none; 
-
-}
-:where(.lkm-cards) .fa .fx {
-
- position: relative; isolation: isolate; color: #fff; 
-
-}
-:where(.lkm-cards) .fa .fx .tx {
-
- font-weight: 700; text-shadow: 0 0 .2cqw #000, 0 0 .2cqw #000, .12cqw .12cqw 0 #000, -.12cqw -.12cqw 0 #000, .12cqw -.12cqw 0 #000, -.12cqw .12cqw 0 #000, 0 .3cqw .7cqw rgba(0, 0, 0, .7); 
-
-}
-:where(.lkm-cards) .fa .fx .kw {
-
- box-shadow: none; filter: drop-shadow(0 0 .2cqw rgba(0, 0, 0, .9)); 
-
-}
-:where(.lkm-cards) .fa .f-traits {
-
- text-shadow: 0 0 .25cqw #000, 0 0 .5cqw rgba(0, 0, 0, .8); 
-
-}
-:where(.lkm-cards) .card[data-samebg="1"] .f-subj, :where(.lkm-cards) .card[data-samebg="1"] .f-bg {
-
- translate: none !important; scale: none !important; 
-
-}
-:where(.lkm-cards) .fa .f-subj {
-
- translate: calc(var(--dx) * 2.2cqw) calc(var(--dy) * 1.4cqw); 
-
-}
-:where(.lkm-cards) .fa .f-bg {
-
- translate: calc(var(--dx) * -1cqw) calc(var(--dy) * -.7cqw); scale: 1.04; 
-
-}
-:where(.lkm-cards) .card[data-tier="ssr"] {
-
- --band: linear-gradient(135deg, #d9c49a 0%, #fff8e8 22%, #ecd9ae 42%, #fffdf6 58%, #d6bf92 82%, #fbf0d6 100%); 
-
-}
-:where(.lkm-cards) .card[data-tier="ssr"] .f-frame {
-
- display: none; 
-
-}
-:where(.lkm-cards) .card[data-tier="ssr"] .f-subjwrap {
-
- clip-path: inset(0 round 4.5cqw); 
-
-}
-:where(.lkm-cards) .card[data-tier="ssr"] .front {
-
- --nb-fill: var(--band); --nb-line: linear-gradient(135deg, #b89a5e, #fff4d8 50%, #b89a5e); --nb-ink: #2a2214;
-  --ring: linear-gradient(135deg, #a8916a, #fff4dc 40%, #c8b088 70%, #f2e2bf); --vc-ink: #fff; 
-
-}
-:where(.lkm-cards) .card[data-tier="ssr"] .f-etch {
-
- opacity: calc(.35 + var(--o) * .55); mix-blend-mode: overlay;
-  background: radial-gradient(circle at var(--mx) var(--my), #fff 0%, rgba(255, 255, 255, .45) 30%, rgba(255, 255, 255, .14) 65%);
+:where(.lkm-cards) .f-etch {
+  inset: 0; pointer-events: none; opacity: 0; mix-blend-mode: overlay;
+  background: radial-gradient(circle at var(--mx) var(--my), #fff8e0 0%, rgba(255, 224, 150, .42) 32%, rgba(255, 215, 130, .12) 66%);
   -webkit-mask: var(--tex-etch) 0 0 / 2.4cqw 2.4cqw, var(--lum, linear-gradient(#000, #000)) 0 0 / 100% 100%; -webkit-mask-composite: source-in;
-  mask: var(--tex-etch) 0 0 / 2.4cqw 2.4cqw, var(--lum, linear-gradient(#000, #000)) 0 0 / 100% 100%; mask-composite: intersect; 
-
+  mask: var(--tex-etch) 0 0 / 2.4cqw 2.4cqw, var(--lum, linear-gradient(#000, #000)) 0 0 / 100% 100%; mask-composite: intersect;
 }
-:where(.lkm-cards) .card[data-tier="ssr"] .f-sheen {
-
- opacity: calc(.1 + var(--o) * .22); mix-blend-mode: color-dodge; filter: saturate(.6) brightness(.8);
-  background: linear-gradient(var(--ang), #ffb3d0, #ffe6a8, #b3f5d8, #b0d4ff, #d6c2ff, #ffb3d0); background-size: 220% 220%; background-position: var(--mx) var(--my); 
-
+:where(.lkm-cards) .f-scrim {
+  left: 0; right: 0; bottom: 0; height: 46cqw; pointer-events: none;
+  background: linear-gradient(180deg, transparent 0%, rgba(10, 11, 16, .22) 34%, rgba(8, 9, 14, .78) 76%, rgba(6, 7, 11, .92) 100%);
 }
-:where(.lkm-cards) .card[data-tier="ssr"] .f-nb::after, :where(.lkm-cards) .card[data-tier="ur"] .f-nb::after, :where(.lkm-cards) .card[data-tier="lr"] .f-nb::after {
-
-
-  background: linear-gradient(100deg, transparent 36%, rgba(255, 255, 255, .85) 50%, transparent 64%) calc(115% - var(--mx) * 1.3) 0 / 260% 100% no-repeat, var(--nb-fill); 
-
+:where(.lkm-cards) .f-glare {
+  inset: 0; pointer-events: none; border-radius: inherit; mix-blend-mode: soft-light; opacity: calc(var(--o) * .76);
+  background: radial-gradient(circle at var(--mx) var(--my), rgba(255, 255, 255, .62) 0%, rgba(255, 255, 255, .18) 26%, transparent 56%);
 }
-:where(.lkm-cards) .card[data-tier="ur"] {
-
- --band: linear-gradient(135deg, #d39a2c 0%, #ffeeb8 18%, #f6c855 36%, #fffaea 50%, #eebb45 66%, #ffe9a6 82%, #c88a22 100%); 
-
+:where(.lkm-cards) .f-rim {
+  inset: 0; border-radius: 3.6cqw; pointer-events: none; box-shadow: inset 0 0 0 .16cqw rgba(255, 255, 255, .14);
 }
-:where(.lkm-cards) .card[data-tier="ur"] .front {
-
- --p-fill: rgba(22, 13, 2, .6); --nb-fill: var(--band); --nb-line: linear-gradient(135deg, #b07a1c, #fff0c0 50%, #b07a1c); --nb-ink: #2a1a04;
-  --ring: linear-gradient(135deg, #c88a22, #fff0c0 35%, #f0b83e 60%, #ffe9a6 85%); --vc-ink: #fff3cf; 
-
+:where(.lkm-cards) .f-filigree {
+  inset: 0; width: 100%; height: 100%; pointer-events: none;
 }
-:where(.lkm-cards) .card[data-tier="ur"] .f-frame {
-
- padding: 1.3cqw; background: var(--band); 
-
-}
-:where(.lkm-cards) .card[data-tier="ur"] .f-frame::after {
-
- opacity: var(--o); mix-blend-mode: overlay; background: radial-gradient(circle at var(--mx) var(--my), #fff, transparent 40%); 
-
-}
-:where(.lkm-cards) .card[data-tier="ur"] .f-etch {
-
- opacity: calc(.55 + var(--o) * .45); mix-blend-mode: overlay;
-  background: radial-gradient(circle at var(--mx) var(--my), #fff8dc 0%, #f3c65a 30%, #b07818 70%);
-  -webkit-mask: var(--tex-etch) 0 0 / 2.4cqw 2.4cqw, var(--lum, linear-gradient(#000, #000)) 0 0 / 100% 100%; -webkit-mask-composite: source-in;
-  mask: var(--tex-etch) 0 0 / 2.4cqw 2.4cqw, var(--lum, linear-gradient(#000, #000)) 0 0 / 100% 100%; mask-composite: intersect; 
-
-}
-:where(.lkm-cards) .card[data-tier="ur"] .f-sheen {
-
- opacity: calc(.15 + var(--o) * .45); mix-blend-mode: soft-light; background: radial-gradient(circle at var(--mx) var(--my), rgba(255, 226, 150, .9), rgba(255, 190, 90, .3) 40%, transparent 70%); 
-
-}
-:where(.lkm-cards) .card[data-tier="ur"] .front, :where(.lkm-cards) .card[data-tier="lr"] .front {
-
- overflow: visible; 
-
-}
-:where(.lkm-cards) .card[data-tier="ur"] .front .f-bg, :where(.lkm-cards) .card[data-tier="lr"] .front .f-bg, :where(.lkm-cards) .card[data-tier="ur"] .f-sheen, :where(.lkm-cards) .card[data-tier="lr"] .f-sheen, :where(.lkm-cards) .card[data-tier="ur"] .f-glit, :where(.lkm-cards) .card[data-tier="lr"] .f-glit {
-
- border-radius: inherit; 
-
-}
-:where(.lkm-cards) .card[data-tier="ur"] .f-bg, :where(.lkm-cards) .card[data-tier="lr"] .f-bg {
-
- clip-path: inset(0 round 4.5cqw); 
-
-}
-:where(.lkm-cards) .card[data-tier="ur"] .f-subjwrap, :where(.lkm-cards) .card[data-tier="lr"] .f-subjwrap {
-
- /* Stored cutouts can contain source lettering and panel lines. Only the
-    central crest may leave the frame; keep every other edge inside it.
-    Inset corner diagonals also keep ink inside the rounded card corners. */
- clip-path: polygon(0 4.5cqw, 4.5cqw 0, 40% 0, 40% -12cqw, 60% -12cqw, 60% 0, calc(100% - 4.5cqw) 0, 100% 4.5cqw, 100% calc(100% - 4.5cqw), calc(100% - 4.5cqw) 100%, 4.5cqw 100%, 0 calc(100% - 4.5cqw));
-
-}
-:where(.lkm-cards) .card[data-tier="ur"][data-cut="1"] .f-subj, :where(.lkm-cards) .card[data-tier="lr"][data-cut="1"] .f-subj {
-
- translate: calc(var(--dx) * 2.6cqw) calc(-8cqw + var(--dy) * 1.6cqw); 
-
-}
-:where(.lkm-cards) .card[data-tier="lr"] {
-
- --band: linear-gradient(135deg, #d8a845 0%, #fff3cc 18%, #f3cf6e 34%, #fffdf2 50%, #ecc25a 66%, #fff0bf 84%, #cf9c38 100%); 
-
-}
-:where(.lkm-cards) .card[data-tier="lr"] .front {
-
- --p-fill: rgba(14, 10, 4, .6); --nb-fill: var(--band); --nb-line: linear-gradient(135deg, #b8862a, #fff4cf 50%, #b8862a); --nb-ink: #241804;
-  --ring: linear-gradient(135deg, #cf9c38, #fff3cc 35%, #f3cf6e 60%, #fff0bf 85%); --vc-ink: #fff3cf; 
-
-}
-:where(.lkm-cards) .card[data-tier="lr"] .f-frame {
-
- padding: 0; -webkit-mask: none; mask: none; background: var(--lr-frame) center / 100% 100% no-repeat; box-shadow: none; 
-
-}
-:where(.lkm-cards) .card[data-tier="lr"] .f-frame::after {
-
- opacity: calc(var(--o) * .9); mix-blend-mode: overlay; background: radial-gradient(circle at var(--mx) var(--my), #fff, transparent 40%); 
-
-}
-:where(.lkm-cards) .card[data-tier="lr"] .f-etch {
-
- opacity: calc(.4 + var(--o) * .45); mix-blend-mode: overlay;
-  background: radial-gradient(circle at var(--mx) var(--my), #fffbe8 0%, #f3d27a 35%, #c9a04a 70%);
-  -webkit-mask: var(--tex-etch) 0 0 / 2.4cqw 2.4cqw, var(--lum, linear-gradient(#000, #000)) 0 0 / 100% 100%; -webkit-mask-composite: source-in;
-  mask: var(--tex-etch) 0 0 / 2.4cqw 2.4cqw, var(--lum, linear-gradient(#000, #000)) 0 0 / 100% 100%; mask-composite: intersect; 
-
-}
-:where(.lkm-cards) .card[data-tier="lr"] .f-sheen {
-
- opacity: calc(.1 + var(--o) * .28); mix-blend-mode: color-dodge; filter: saturate(.6) brightness(.8);
-  background: linear-gradient(var(--ang), #ffd6a8, #fff3c0, #d8f5d0, #c8dcff, #f0d0ff, #ffd6a8); background-size: 220% 220%; background-position: var(--mx) var(--my); 
-
-}
-:where(.lkm-cards) .card[data-tier="lr"] .f-depth {
-
- opacity: 1; translate: calc(var(--dx) * 1.2cqw) calc(var(--dy) * .8cqw);
-  background: radial-gradient(42% 30% at 50% 36%, rgba(255, 232, 170, .55), rgba(255, 210, 120, .18) 55%, transparent 75%); mix-blend-mode: screen; 
-
-}
-:where(.lkm-cards) .card[data-tier="lr"][data-cut="0"] .f-depth {
-
- translate: none; mix-blend-mode: screen;
-  background: radial-gradient(80% 70% at 50% 46%, transparent 58%, rgba(255, 214, 130, .22) 82%, rgba(255, 226, 160, .42) 100%); 
-
-}
-:where(.lkm-cards) .card[data-tier="lr"][data-cut="0"] .f-sheen {
-
- opacity: calc(.04 + var(--o) * .14); 
-
-}
-:where(.lkm-cards) .card[data-tier="lr"] .f-motes {
-
- opacity: 1; 
-
+:where(.lkm-cards) .f-motes {
+  inset: 0; pointer-events: none; overflow: hidden; border-radius: 3.6cqw;
 }
 :where(.lkm-cards) .f-motes i {
-
- position: absolute; width: 1.1cqw; height: 1.1cqw; border-radius: 50%; background: radial-gradient(circle, #fff 0%, #ffe6a0 40%, transparent 70%);
-  opacity: 0; animation: lkm-mote var(--d, 9s) linear var(--w, 0s) infinite; 
-
+  position: absolute; width: 1.1cqw; height: 1.1cqw; border-radius: 50%; background: radial-gradient(circle, #fff 0%, #ffe6a0 45%, transparent 72%);
+  opacity: 0; animation: lkm-mote var(--d, 8s) linear var(--w, 0s) infinite;
 }
 @keyframes lkm-mote {
-
- 0% { transform: translateY(0); opacity: 0; } 15% { opacity: .9; } 80% { opacity: .55; } 100% { transform: translateY(-46cqw); opacity: 0; } 
-
+  0% { transform: translateY(0); opacity: 0; }
+  18% { opacity: .88; }
+  80% { opacity: .45; }
+  100% { transform: translateY(-44cqw); opacity: 0; }
 }
-:where(.lkm-cards) .card[data-tier="lr"] .f-serial {
 
- display: none; 
-
+/* Cutout subject layer & safe pop-out */
+:where(.lkm-cards) .f-subjwrap {
+  inset: 0; border-radius: 3.6cqw; overflow: hidden; pointer-events: none;
 }
-:where(.lkm-cards) .card[data-tier="lr"] .f-ser2 {
-
- display: block; left: 7cqw; top: 128.9cqw; padding: .5cqw 1.6cqw .55cqw; border-radius: 1cqw; white-space: nowrap;
-  font-family: var(--num-font); font-weight: var(--num-w); font-size: 2.3cqw; line-height: 1; letter-spacing: .08em; color: #2a1a04;
-  background: var(--band); box-shadow: 0 0 0 .3cqw #2a1a04, 0 .5cqw 1cqw rgba(0, 0, 0, .5); z-index: 1; 
-
+:where(.lkm-cards) .f-subj {
+  position: absolute; left: var(--sx, 0cqw); top: var(--sy, 0cqw); width: var(--sw, 100cqw); height: var(--sh, 139.68cqw); max-width: none; display: block;
+  filter: drop-shadow(0 1.8cqw 2.4cqw rgba(0, 0, 0, .48));
+  translate: calc(var(--dx) * 2.4cqw) calc(var(--dy) * 1.5cqw);
 }
-:where(.lkm-cards) .card[data-tier="lr"] .f-rar {
+:where(.lkm-cards) .card[data-subj="0"] .f-subjwrap { display: none; }
+:where(.lkm-cards) .card[data-pop="1"] .front,
+:where(.lkm-cards) .card[data-pop="1"] .f-plate { overflow: visible; }
+:where(.lkm-cards) .card[data-pop="1"] .f-subjwrap {
+  overflow: visible;
+  clip-path: inset(-11.5cqw 0 0 0 round 0 0 3.6cqw 3.6cqw);
+}
+:where(.lkm-cards) .card[data-pop="1"] .f-subj {
+  translate: calc(var(--dx) * 2.8cqw) calc(-5cqw + var(--dy) * 1.6cqw);
+}
 
- padding: .25cqw .8cqw; border-radius: .6cqw; background: linear-gradient(180deg, #3a2a08, #120c02); box-shadow: 0 0 0 .25cqw #e8c46a; color: #f3d27a; 
+/* Tiered editorial matte (N / R / SR) */
+:where(.lkm-cards) .card[data-tier="n"] { --mat-bg: linear-gradient(165deg, #252527 0%, #1d1e20 55%, #17181a 100%); --mat-line: rgba(221, 216, 202, .22); --mat-ink: #ebe7dc; --mat-sub: #b5b0a6; --tier-col: #bfb9ac; --pip-col: #8c887e; }
+:where(.lkm-cards) .card[data-tier="r"] { --mat-bg: linear-gradient(155deg, #292e36 0%, #1e232a 55%, #171b22 100%); --mat-line: rgba(208, 220, 238, .36); --mat-ink: #f1f5fa; --mat-sub: #b2bfd2; --tier-col: #d4e0f2; --pip-col: #c9d7ec; }
+:where(.lkm-cards) .card[data-tier="sr"] { --mat-bg: linear-gradient(145deg, #252b44 0%, #191d32 52%, #121526 100%); --mat-line: rgba(182, 198, 255, .46); --mat-ink: #f4f6ff; --mat-sub: #b4bfe0; --tier-col: #c6d4ff; --pip-col: #a9bfff; }
 
+:where(.lkm-cards) .card[data-tier="n"] .f-clip,
+:where(.lkm-cards) .card[data-tier="r"] .f-clip,
+:where(.lkm-cards) .card[data-tier="sr"] .f-clip {
+  background: var(--mat-bg);
+}
+:where(.lkm-cards) .card[data-tier="n"] .f-win,
+:where(.lkm-cards) .card[data-tier="r"] .f-win,
+:where(.lkm-cards) .card[data-tier="sr"] .f-win {
+  top: 3.8cqw; left: 3.8cqw; right: 3.8cqw; bottom: 21.9cqw; border-radius: .95cqw;
+  box-shadow: 0 0 0 .16cqw var(--mat-line), 0 1.2cqw 3cqw rgba(0, 0, 0, .35);
+}
+
+/* Tiered sheen, etch & border progression */
+:where(.lkm-cards) .card[data-tier="n"] .f-glare {
+  opacity: calc((var(--o) - .35) * .9);
+}
+:where(.lkm-cards) .card[data-tier="r"] .f-rim {
+  box-shadow: inset 0 0 0 .24cqw rgba(212, 226, 245, .46), inset 0 0 0 1.2cqw rgba(255, 255, 255, .04);
+}
+:where(.lkm-cards) .card[data-tier="r"] .f-sheen {
+  opacity: calc(.16 + var(--o) * .36); mix-blend-mode: color-dodge;
+  background: linear-gradient(var(--ang), transparent 22%, rgba(205, 225, 255, .65) 45%, rgba(255, 255, 255, .85) 50%, rgba(190, 220, 255, .55) 56%, transparent 76%);
+  background-size: 240% 240%; background-position: var(--mx) var(--my);
+}
+:where(.lkm-cards) .card[data-tier="sr"] .f-rim {
+  box-shadow: inset 0 0 0 .32cqw rgba(182, 202, 255, .66), inset 0 0 0 1.5cqw rgba(130, 155, 240, .08);
+}
+:where(.lkm-cards) .card[data-tier="sr"] .f-sheen {
+  opacity: calc(.22 + var(--o) * .45); mix-blend-mode: color-dodge; filter: saturate(.82) brightness(.78);
+  background: linear-gradient(118deg, transparent 18%, #ff9ac8 32%, #ffe79a 40%, #9affd2 48%, #9ad0ff 56%, #d0a8ff 64%, transparent 78%);
+  background-size: 260% 260%; background-position: var(--mx) var(--my);
+}
+:where(.lkm-cards) .card[data-tier="ssr"] { --pip-col: #f0d7a0; }
+:where(.lkm-cards) .card[data-tier="ssr"] .f-rim {
+  box-shadow: inset 0 0 0 .24cqw rgba(244, 225, 184, .48);
+}
+:where(.lkm-cards) .card[data-tier="ssr"] .f-etch {
+  opacity: calc(.28 + var(--o) * .42);
+}
+:where(.lkm-cards) .card[data-tier="ssr"] .f-sheen {
+  opacity: calc(.14 + var(--o) * .28); mix-blend-mode: color-dodge; filter: saturate(.65) brightness(.75);
+  background: linear-gradient(var(--ang), #ffb3d0, #ffe6a8, #b3f5d8, #b0d4ff, #d6c2ff, #ffb3d0);
+  background-size: 220% 220%; background-position: var(--mx) var(--my);
+}
+:where(.lkm-cards) .card[data-tier="ur"] { --pip-col: #f4c44e; }
+:where(.lkm-cards) .card[data-tier="ur"] .f-rim {
+  box-shadow: inset 0 0 0 .48cqw rgba(245, 204, 108, .85), inset 0 0 0 1.7cqw rgba(245, 204, 108, .14);
+}
+:where(.lkm-cards) .card[data-tier="ur"] .f-etch {
+  opacity: calc(.44 + var(--o) * .44);
+}
+:where(.lkm-cards) .card[data-tier="ur"] .f-sheen {
+  opacity: calc(.18 + var(--o) * .40); mix-blend-mode: soft-light;
+  background: radial-gradient(circle at var(--mx) var(--my), rgba(255, 232, 165, .95), rgba(245, 190, 85, .35) 38%, transparent 70%);
+}
+:where(.lkm-cards) .card[data-tier="lr"] { --pip-col: #ffe799; }
+:where(.lkm-cards) .card[data-tier="lr"] .f-rim {
+  box-shadow: inset 0 0 0 .64cqw rgba(252, 222, 138, .95), inset 0 0 0 2cqw rgba(255, 226, 145, .18);
+}
+:where(.lkm-cards) .card[data-tier="lr"] .f-etch {
+  opacity: calc(.46 + var(--o) * .44);
+}
+:where(.lkm-cards) .card[data-tier="lr"] .f-sheen {
+  opacity: calc(.18 + var(--o) * .36); mix-blend-mode: color-dodge; filter: saturate(.72) brightness(.8);
+  background: linear-gradient(var(--ang), #ffd6a8, #fff3c0, #d8f5d0, #c8dcff, #f0d0ff, #ffd6a8);
+  background-size: 240% 240%; background-position: var(--mx) var(--my);
+}
+
+/* Gallery Print footer nameplate */
+:where(.lkm-cards) .f-foot {
+  left: 3.8cqw; right: 3.8cqw; bottom: 4.1cqw; height: 14.6cqw; padding-top: 1.6cqw;
+  display: flex; align-items: center; justify-content: space-between; gap: 2.5cqw;
+  border-top: .16cqw solid var(--mat-line, rgba(255, 255, 255, .24));
+  pointer-events: none;
+}
+:where(.lkm-cards) .fa .f-foot {
+  left: 6cqw; right: 6cqw; bottom: 6cqw; height: auto; padding-top: 2.5cqw; align-items: flex-end;
+}
+:where(.lkm-cards) .card[data-tier="ur"] .f-foot { border-top-color: rgba(245, 204, 108, .55); }
+:where(.lkm-cards) .card[data-tier="lr"] .f-foot { border-top-color: rgba(255, 224, 140, .75); }
+
+:where(.lkm-cards) .f-titles {
+  min-width: 0; display: flex; flex-direction: column; gap: .95cqw;
+}
+:where(.lkm-cards) .f-name {
+  font-size: 6cqw; font-weight: 700; letter-spacing: -.03em; line-height: 1.12;
+  color: var(--mat-ink, #fff); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+:where(.lkm-cards) .fa .f-name { text-shadow: 0 .3cqw 2.2cqw rgba(0, 0, 0, .78); }
+:where(.lkm-cards) .card[data-tier="lr"] .f-name {
+  background: linear-gradient(180deg, #fffdf4 0%, #f8dc8c 65%, #d6a442 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 .3cqw 1.2cqw rgba(0, 0, 0, .85));
+}
+:where(.lkm-cards) .f-series {
+  font-size: 3.15cqw; font-weight: 500; letter-spacing: .01em; line-height: 1.2;
+  color: var(--mat-sub, rgba(242, 245, 250, .88)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+:where(.lkm-cards) .fa .f-series { text-shadow: 0 .16cqw 1.2cqw rgba(0, 0, 0, .65); }
+
+:where(.lkm-cards) .f-rank {
+  flex: none; display: flex; flex-direction: column; align-items: flex-end; gap: .95cqw;
+}
+:where(.lkm-cards) .f-tier {
+  font-family: "Cinzel", "Times New Roman", serif; font-size: 4.45cqw; font-weight: 700; letter-spacing: .12em; line-height: 1;
+  color: var(--tier-col, #fff);
+}
+:where(.lkm-cards) .card[data-tier="ssr"] .f-tier { color: #f6e7c4; text-shadow: 0 .3cqw 1.5cqw rgba(0, 0, 0, .7); }
+:where(.lkm-cards) .card[data-tier="ur"] .f-tier {
+  background: linear-gradient(180deg, #fff7d6 0%, #f3c453 55%, #b87e1c 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 .3cqw 1cqw rgba(0, 0, 0, .85));
+}
+:where(.lkm-cards) .card[data-tier="lr"] .f-tier {
+  font-size: 5.05cqw;
+  background: linear-gradient(180deg, #ffffff 0%, #ffe69a 45%, #d99f32 100%);
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  filter: drop-shadow(0 .3cqw 1.2cqw rgba(0, 0, 0, .9));
+}
+:where(.lkm-cards) .f-serial {
+  font-family: var(--f-ui); font-variant-numeric: tabular-nums; font-size: 2.38cqw; font-weight: 600; letter-spacing: .1em; line-height: 1;
+  color: rgba(255, 240, 200, .86); text-shadow: 0 .16cqw .8cqw rgba(0, 0, 0, .8);
+}
+:where(.lkm-cards) .f-pips {
+  display: flex; gap: .64cqw; align-items: center; color: var(--pip-col, #bfb9ac);
+}
+:where(.lkm-cards) .f-pips i {
+  display: block; width: 1.25cqw; height: 1.25cqw; transform: rotate(45deg); background: currentColor; opacity: .85;
 }
 :where(.lkm-cards) .card.down .back {
 
@@ -1345,7 +873,7 @@
  background: conic-gradient(from 0deg, transparent 0deg, #fff 30deg, #ffcf5a 60deg, transparent 100deg, #ffb3d0 150deg, transparent 180deg, #fff 210deg, #ffcf5a 240deg, transparent 280deg, #b8f0ff 330deg, transparent 360deg); 
 
 }
-:where(.lkm-cards) .card.down.hover[data-tier="sr"] .back.card.down.hover[data-tier="sr"] .back {
+:where(.lkm-cards) .card.down.hover[data-tier="sr"] .back {
 
  box-shadow: 0 0 0 .6cqw rgba(228, 236, 255, .95), 0 0 5cqw 1cqw rgba(200, 214, 255, .45), 0 2cqw 6cqw rgba(0, 0, 0, .55); 
 
