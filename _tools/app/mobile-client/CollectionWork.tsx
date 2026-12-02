@@ -6,7 +6,7 @@ import {useWorkSurfaceReady} from "../src/collections/work/useWorkSurfaceReady";
 import {WorkZoomObject, WorkZoomProvider, WorkZoomStage} from '../src/collections/work/WorkZoom';
 import {WorkBackdrop} from '../src/collections/work/WorkBackdrop';
 import {useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode} from 'react';
-import {ViewfinderCircleIcon, ChevronLeftIcon, ChevronRightIcon} from '@heroicons/react/24/outline';
+import {BookOpenIcon, ViewfinderCircleIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon} from '@heroicons/react/24/outline';
 import {CaseInside, CollectionCase} from '../src/collections/case/CollectionCase';
 import {playCaseSound} from '../src/collections/case/caseSounds';
 import type {StageBox} from '../src/collections/case/fitCaseStage';
@@ -255,13 +255,14 @@ export function MangaWork({item, revision, active, privacy, volumes, owned, late
     setSlots(current => next === 0 ? [incoming, current[1]] : [current[0], incoming]);
   }, [incoming, shown, metadataOnly, slots, painted]);
   const [reset, setReset] = useState(0);
+  const [shelfOpen, setShelfOpen] = useState(true);
   const [entered, setEntered] = useState(false);
   if (!visible) return <Skeleton className="tablet-work__skeleton" label="작품을 불러오는 중"/>;
   const waiting = !incoming || visible !== incoming;
-  return <WorkZoomProvider workId={visible.item.id} reset={reset}><article className="tablet-work tablet-work--manga" style={{...mangaShelfStyle(true), position: 'relative'}} aria-label="만화 작품 화면" aria-busy={waiting || !entered} inert={waiting || undefined}>
+  return <WorkZoomProvider workId={visible.item.id} reset={reset}><article className={`tablet-work tablet-work--manga${shelfOpen ? '' : ' tablet-work--no-shelf'}`} style={{...mangaShelfStyle(true), position: 'relative'}} aria-label="만화 작품 화면" aria-busy={waiting || !entered} inert={waiting || undefined}>
     {slots.map((slot, index) => slot && <div key={index} data-work-pending={index !== painted && slot === incoming ? '' : undefined} aria-hidden={index !== painted} inert={index !== painted || waiting || undefined}
       style={index === painted ? undefined : {position: 'absolute', inset: 0, visibility: 'hidden', pointerEvents: 'none'}}>
-      <MangaWorkSurface shown={index === painted ? visible : slot} privacy={privacy} reset={reset} onReset={() => setReset(value => value + 1)} onPick={setWanted} onEnlarge={onEnlarge} onReady={() => {
+      <MangaWorkSurface shown={index === painted ? visible : slot} privacy={privacy} shelfOpen={shelfOpen} onToggleShelf={() => setShelfOpen(value => !value)} onShowShelf={() => setShelfOpen(true)} reset={reset} onReset={() => setReset(value => value + 1)} onPick={setWanted} onEnlarge={onEnlarge} onReady={() => {
         if (index === painted) setEntered(true);
         if (index !== painted && slot === requestedSurface.current) setPainted(index as 0 | 1);
       }}/>
@@ -269,7 +270,7 @@ export function MangaWork({item, revision, active, privacy, volumes, owned, late
   </article></WorkZoomProvider>;
 }
 
-function MangaWorkSurface({shown, privacy, reset, onReset, onPick, onEnlarge, onReady}: {shown: MangaShown; privacy: boolean; reset: number; onReset(): void; onPick(id: string): void; onEnlarge(id: string): void; onReady(): void}) {
+function MangaWorkSurface({shown, privacy, shelfOpen, onToggleShelf, onShowShelf, reset, onReset, onPick, onEnlarge, onReady}: {shown: MangaShown; privacy: boolean; shelfOpen: boolean; onToggleShelf(): void; onShowShelf(): void; reset: number; onReset(): void; onPick(id: string): void; onEnlarge(id: string): void; onReady(): void}) {
   const {item, manga} = shown;
   const volume = manga.volumes.find(volume => volume.id === manga.activeVolumeId);
   const index = manga.volumes.findIndex(volume => volume.id === manga.activeVolumeId);
@@ -284,9 +285,13 @@ function MangaWorkSurface({shown, privacy, reset, onReset, onPick, onEnlarge, on
         {manga.volumes.length
           ? <MangaStage manga={manga} privacy={privacy} title={item.name} author={item.author ?? null} frontReset={reset} coverUrl={id => id === volume?.coverArtworkId ? shown.book : null} onPick={onPick} onReady={() => ready('object')}/>
           : <WorkZoomStage className="work-stage manga-work-stage"><WorkZoomObject><MangaBook key={shown.book} src={shown.book} title={item.name} author={item.author ?? null} volumeNumber={null} volumeTitle={item.name} focus={null} privacy={privacy} frontReset={reset} onReady={() => ready('object')}/></WorkZoomObject></WorkZoomStage>}
-        <Button className="tablet-work__front" size="icon" variant="ghost" aria-label="정면으로" onClick={onReset}><ViewfinderCircleIcon aria-hidden="true"/></Button>
+        <div className="tablet-work__stage-actions">
+          <Button className={`tablet-work__shelf-toggle${shelfOpen ? ' is-on' : ''}`} size="icon" variant="ghost" aria-label={shelfOpen ? '책장 숨기기' : '책장 보기'} aria-pressed={shelfOpen} onClick={onToggleShelf}><BookOpenIcon aria-hidden="true"/></Button>
+          <Button className="tablet-work__front" size="icon" variant="ghost" aria-label="정면으로" onClick={onReset}><ViewfinderCircleIcon aria-hidden="true"/></Button>
+        </div>
+        {!shelfOpen && <button type="button" className="tablet-work__shelf-reveal" aria-label="책장 꺼내기" onClick={onShowShelf}><ChevronUpIcon aria-hidden="true"/><span>책장</span></button>}
       </div>
-      <MangaBookcase key={item.id} title={item.name} author={item.author} publisher={item.publisher} touchTargets manga={manga} privacy={privacy} coverUrl={id => shown.spines[id] ?? null} onPick={onPick} onEnlarge={id => {
+      <MangaBookcase key={item.id} hidden={!shelfOpen} title={item.name} author={item.author} publisher={item.publisher} touchTargets manga={manga} privacy={privacy} coverUrl={id => shown.spines[id] ?? null} onPick={onPick} onEnlarge={id => {
         // The cover viewer stays shut in privacy mode, and so does the book sound.
         if (!privacy) playCaseSound('book', 'open');
         onEnlarge(id);

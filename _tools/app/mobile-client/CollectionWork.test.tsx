@@ -368,6 +368,18 @@ it('opens a manga volume with a book sound, but not in privacy mode', () => {
   expect(play).toHaveBeenCalledTimes(1);
 });
 
+it('hides and restores the manga bookcase on the tablet work screen', () => {
+  artwork.urls = {c1: '/one', c2: '/two'};
+  const {container} = render(<MangaWork {...props}/>);
+  expect(container.querySelector('.manga-bookcase')).not.toHaveAttribute('aria-hidden', 'true');
+  fireEvent.click(screen.getByRole('button', {name: '책장 숨기기'}));
+  expect(container.querySelector('.tablet-work--no-shelf')).not.toBeNull();
+  expect(container.querySelector('.manga-bookcase')).toHaveAttribute('aria-hidden', 'true');
+  fireEvent.click(screen.getByRole('button', {name: '책장 꺼내기'}));
+  expect(container.querySelector('.tablet-work--no-shelf')).toBeNull();
+  expect(container.querySelector('.manga-bookcase')).not.toHaveAttribute('aria-hidden', 'true');
+});
+
 it('uses a per-work credit name inside the AV case and the display rule otherwise',()=>{
  const item:CollectionDetail={...manga,type:'av',av:{genres:[],people:[{id:'p',name:'日本名',nameJa:'日本名',stashdbProfile:{name:'Roman Name'},creditName:'작품 속 이름',role:'performer',order:0},{id:'q',name:'別名',nameJa:'別名',stashdbProfile:{name:'Other Roman'},role:'performer',order:1}]}};
  const {container}=render(<CaseWork item={item} revision="credit" active privacy={false} position={1} total={1} score={()=>null} record={()=>[]} onStep={vi.fn()} info={()=>null}/>);
