@@ -3,7 +3,7 @@ import {performerName} from "../av/performerName";
 import {useWorkSurfaceReady} from "./useWorkSurfaceReady";
 import { WorkZoomObject, WorkZoomProvider, WorkZoomStage } from "./WorkZoom";
 import { WorkBackdrop } from "./WorkBackdrop";
-import { ArrowLeftIcon, ChevronLeftIcon, ChevronRightIcon, EllipsisHorizontalIcon, InformationCircleIcon, PencilIcon, SparklesIcon, ViewfinderCircleIcon } from "@heroicons/react/24/outline";
+import { ArrowLeftIcon, BookOpenIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon, EllipsisHorizontalIcon, InformationCircleIcon, PencilIcon, SparklesIcon, ViewfinderCircleIcon } from "@heroicons/react/24/outline";
 import { SparklesIcon as SparklesSolidIcon } from "@heroicons/react/24/solid";
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AreaVisible } from "../../shared/motion/AreaSwitch";
@@ -49,6 +49,7 @@ export function CollectionWorkScreen({ data, pending, actions }: { data: Collect
   const [slots, setSlots] = useState<[CollectionWorkData | null, CollectionWorkData | null]>([data, null]);
   const [active, setActive] = useState<0 | 1>(0);
   const [info, setInfo] = useState(true);
+  const [shelfOpen, setShelfOpen] = useState(true);
   const [reset, setReset] = useState(0);
   const requested = useRef(data); requested.current = data;
   const metadataOnly = samePresentation(slots[active]!, data);
@@ -80,17 +81,18 @@ export function CollectionWorkScreen({ data, pending, actions }: { data: Collect
       <Button className="asset-viewer__vbtn" size="icon" variant="ghost" aria-label="편집" disabled={waiting} onClick={() => actions.onEdit(visible.collection)}><PencilIcon /></Button>
       <Menu label="작품 관리" disabled={waiting} trigger={<EllipsisHorizontalIcon />} items={actions.onManage(visible)} />
       <Button className="asset-viewer__vbtn" size="icon" variant="ghost" aria-label="정면으로" onClick={() => setReset(value => value + 1)}><ViewfinderCircleIcon aria-hidden="true" /></Button>
+      {visible.manga && <Button className={`asset-viewer__vbtn${shelfOpen ? " asset-viewer__vbtn--on" : ""}`} size="icon" variant="ghost" aria-label={shelfOpen ? "책장 숨기기" : "책장 보기"} aria-description={shelfOpen ? "책장 숨기기" : "책장 보기"} aria-pressed={shelfOpen} onClick={() => setShelfOpen(value => !value)}><BookOpenIcon aria-hidden="true" /></Button>}
       <Button className="asset-viewer__vbtn" size="icon" variant="ghost" aria-label="정보" aria-pressed={info} onClick={() => setInfo(value => !value)}><InformationCircleIcon /></Button>
     </header>
-    {slots.map((slot, index) => slot && <div key={index} className={`work-surface${info ? " work-surface--info" : ""}`} style={{ ...mangaShelfStyle(false), ...(index === active ? {} : { visibility: "hidden", pointerEvents: "none" }) }} inert={index !== active || waiting} aria-hidden={index !== active}>
-      <WorkSurface data={index === active ? visible : slot} active={index === active} privacy={privacy} info={info} reset={reset} actions={actions} onReady={() => {
+    {slots.map((slot, index) => slot && <div key={index} className={`work-surface${info ? " work-surface--info" : ""}${slot.manga && !shelfOpen ? " work-surface--no-shelf" : ""}`} style={{ ...mangaShelfStyle(false), ...(index === active ? {} : { visibility: "hidden", pointerEvents: "none" }) }} inert={index !== active || waiting} aria-hidden={index !== active}>
+      <WorkSurface data={index === active ? visible : slot} active={index === active} privacy={privacy} info={info} shelfOpen={shelfOpen} onShowShelf={() => setShelfOpen(true)} reset={reset} actions={actions} onReady={() => {
         if (index === active) setEntered(true);
         else if (slot === requested.current) { setEntered(true); setActive(index as 0 | 1); root.current?.focus({ preventScroll: true }); }
       }} />
     </div>)}
   </article></WorkZoomProvider>;
 }
-function WorkSurface({ data, active, privacy, info, reset, actions, onReady }: { data: CollectionWorkData; active: boolean; privacy: boolean; info: boolean; reset: number; actions: WorkActions; onReady(): void }) {
+function WorkSurface({ data, active, privacy, info, shelfOpen, onShowShelf, reset, actions, onReady }: { data: CollectionWorkData; active: boolean; privacy: boolean; info: boolean; shelfOpen: boolean; onShowShelf(): void; reset: number; actions: WorkActions; onReady(): void }) {
   const stage = useRef<HTMLDivElement>(null);
   const [stageBox, setStageBox] = useState<StageBox>();
   useLayoutEffect(() => {
@@ -133,11 +135,11 @@ function WorkSurface({ data, active, privacy, info, reset, actions, onReady }: {
   return <>
     {coverSrc && <div className={`work-cover-band${data.collection.type === "av" ? " work-cover-band--av" : ""}${info ? " work-cover-band--info" : ""}`}><WorkBackdrop key={coverSrc} src={coverSrc} onReady={() => ready("backdrop")} /></div>}
     {heroSrc && <HeroBand src={heroSrc} manga={Boolean(data.manga)} readable onReady={() => ready("hero")} />}
-    {data.manga ? <><MangaStage manga={data.manga} privacy={privacy} title={data.collection.name} author={data.collection.author} frontReset={reset} onPick={id => actions.onPickVolume?.(id)} onReady={() => ready("object")} /><MangaBookcase key={data.collection.id} title={data.collection.name} author={data.collection.author} publisher={data.collection.publisher} onReady={() => ready("strip")} manga={data.manga} privacy={privacy} onPick={id => actions.onPickVolume?.(id)} onEnlarge={actions.onEnlargeManga && (volumeId => {
+    {data.manga ? <><MangaStage manga={data.manga} privacy={privacy} title={data.collection.name} author={data.collection.author} frontReset={reset} onPick={id => actions.onPickVolume?.(id)} onReady={() => ready("object")} /><MangaBookcase key={data.collection.id} hidden={!shelfOpen} title={data.collection.name} author={data.collection.author} publisher={data.collection.publisher} onReady={() => ready("strip")} manga={data.manga} privacy={privacy} onPick={id => actions.onPickVolume?.(id)} onEnlarge={actions.onEnlargeManga && (volumeId => {
       // The volume viewer opens only on a volume with a cover; the book sound goes with it.
       if (data.manga?.volumes.some(volume => volume.id === volumeId && volume.coverArtworkId)) playCaseSound("book", "open");
       actions.onEnlargeManga?.(volumeId);
-    })} /></> : <>
+    })} />{!shelfOpen && <button type="button" className="work-shelf-reveal" aria-label="책장 꺼내기" onClick={onShowShelf}><ChevronUpIcon aria-hidden="true" /><span>책장</span></button>}</> : <>
     <WorkZoomStage stageRef={stage} className={`work-stage${workStripShown(data.collection.type === "av", data.artworks.length) ? "" : " work-stage--no-strip"}`} enabled={isObject || mode === "flat"} onEmptyClick={() => { if (mode !== "case" || picked !== "case") pick("case"); }}>
       <WorkZoomObject>
       <div style={isObject ? undefined : { position: "absolute", inset: 0, visibility: "hidden", pointerEvents: "none" }} className="work-case-slot" inert={!isObject} aria-hidden={!isObject}>

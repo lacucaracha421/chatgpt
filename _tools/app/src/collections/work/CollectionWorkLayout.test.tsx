@@ -47,3 +47,22 @@ it('gives the PC object the freed strip height, including with the information d
   stage.classList.add('work-stage--no-strip');
   expect(getComputedStyle(stage).bottom).toBe('0px');
 });
+
+it("keeps CollectionWorkScreen fixed and its dock pinned to the right even if asset-viewer.css loads later", () => {
+  const style = document.createElement("style");
+  style.dataset.layoutTest = "";
+  style.textContent = shared + css("../../assets/asset-viewer.css");
+  document.head.append(style);
+  const { container } = render(
+    <article className="collection-work asset-viewer asset-viewer--docked">
+      <div className="work-surface work-surface--info">
+        <aside className="asset-viewer__dock work-dock" />
+      </div>
+    </article>,
+  );
+  const frame = getComputedStyle(container.querySelector(".collection-work")!);
+  const dock = getComputedStyle(container.querySelector(".work-dock")!);
+  expect(frame.position).toBe("fixed");
+  expect(dock.position).toBe("absolute");
+  expect(dock.getPropertyValue("inset")).toBe("0 0 0 auto");
+});

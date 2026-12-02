@@ -64,7 +64,7 @@ function printZoom(): number {
     return Number.isFinite(ratio) && Math.abs(ratio - 1) > .03 ? Math.min(2, Math.max(.5, 1 / ratio)) : 1;
   } catch { return 1; }
 }
-export function MangaBookcase({ manga, privacy, coverUrl = workArtworkThumbnailUrl, list = false, touchTargets = false, label = "권별 책장", title = "", author = null, publisher = null, onPick, onEnlarge, onReady, onPull, pullPending = false, useBack = useShelfBack, range, seriesKey, seriesScan = false }: { seriesScan?: boolean; seriesKey?: string; range?: { start: number; count: number }; pullPending?: boolean; onPull?(id: string): void; useBack?: MangaShelfBack; manga: MangaWorkData; privacy: boolean; coverUrl?(artworkId: string): string | null; list?: boolean; touchTargets?: boolean; label?: string; title?: string; author?: string | null; publisher?: string | null; onPick(id: string): void; onEnlarge?(volumeId: string): void; onReady?(): void }) {
+export function MangaBookcase({ manga, privacy, coverUrl = workArtworkThumbnailUrl, list = false, hidden = false, touchTargets = false, label = "권별 책장", title = "", author = null, publisher = null, onPick, onEnlarge, onReady, onPull, pullPending = false, useBack = useShelfBack, range, seriesKey, seriesScan = false }: { hidden?: boolean; seriesScan?: boolean; seriesKey?: string; range?: { start: number; count: number }; pullPending?: boolean; onPull?(id: string): void; useBack?: MangaShelfBack; manga: MangaWorkData; privacy: boolean; coverUrl?(artworkId: string): string | null; list?: boolean; touchTargets?: boolean; label?: string; title?: string; author?: string | null; publisher?: string | null; onPick(id: string): void; onEnlarge?(volumeId: string): void; onReady?(): void }) {
   const volumes = useMemo(() => range ? manga.volumes.slice(range.start, range.start + range.count) : manga.volumes, [manga.volumes, range?.start, range?.count]);
   const viewport = useRef<HTMLDivElement>(null);
   const [zoom] = useState(() => list && !touchTargets ? 1 : printZoom());
@@ -235,7 +235,7 @@ export function MangaBookcase({ manga, privacy, coverUrl = workArtworkThumbnailU
   }} style={mangaShelfStyle(touchTargets)} onPointerDown={pointerDown} onPointerMove={touchTargets ? moved : undefined} onPointerUp={touchTargets ? pointerUp : undefined}
     onScrollCapture={touchTargets ? () => { if (tap.current) tap.current.moved = true; } : undefined}
     onPointerCancel={touchTargets ? () => { tap.current = null; } : undefined}
-    onClickCapture={touchTargets ? event => { if (!(event.target as Element).closest(".manga-shelf-out") && suppressClick.current && event.detail !== 0) { event.preventDefault(); event.stopPropagation(); } suppressClick.current = false; } : undefined} onClick={event => { if (!touchTargets && !(event.target as Element).closest("button, .manga-shelf-out")) dismiss(); }} className={list ? "manga-bookcase manga-bookcase--list" : "work-strip manga-bookcase"} role="group" aria-label={label}>
+    onClickCapture={touchTargets ? event => { if (!(event.target as Element).closest(".manga-shelf-out") && suppressClick.current && event.detail !== 0) { event.preventDefault(); event.stopPropagation(); } suppressClick.current = false; } : undefined} onClick={event => { if (!touchTargets && !(event.target as Element).closest("button, .manga-shelf-out")) dismiss(); }} className={list ? "manga-bookcase manga-bookcase--list" : "work-strip manga-bookcase"} role="group" aria-label={label} inert={hidden || undefined} aria-hidden={hidden || undefined}>
     {list ? <div className="home-shelf__track manga-shelf-run__track">{books}</div> : <ShelfScroller releaseAtEdges previousLabel="책장 왼쪽 보기" nextLabel="책장 오른쪽 보기">{books}</ShelfScroller>}
     {out && outVolume && <MangaPullOut pending={pullPending} key={out.id} volume={outVolume} viewport={viewport} privacy={privacy} src={outVolume.coverArtworkId ? coverUrl(outVolume.coverArtworkId) : null} title={title} author={author} publisher={publisher} ink={ink} tablet={touchTargets} zoom={zoom} focus={manga.focuses.find(item => item.volumeId === out.id && item.coverArtworkId === outVolume.coverArtworkId)?.focusX ?? null} owned={manga.ownedNumbers === null ? null : manga.ownedNumbers.includes(outVolume.volumeNumber)} leaving={out.leaving} onPaint={() => {
       setPainted(true);
@@ -248,14 +248,19 @@ export function MangaBookcase({ manga, privacy, coverUrl = workArtworkThumbnailU
 }
 // The PC media protocol grants CORS to the app origin only when asked, so the series colour can be sampled.
 const appMedia = (src: string) => src.startsWith("http://lakomics.localhost/") || src.startsWith("lakomics://");
+// Remember decoded spine scan aspect ratios across volume-slot swaps so clicking a book never
+// flashes the nominal width and shrinks back over the 360ms width transition.
+const spineScanRatioCache = new Map<string, number>();
 const Spine = memo(function Spine({ bitmap = false, zoom = 1, title, author, publisher, ink, tablet, onSample, onScanSample, volume, latest, picked, privacy, focus, owned, src, onPick, onEnlarge, onImageLoad, onImageError, loadImages = true, out = false, decorative = false }: { bitmap?: boolean; zoom?: number; loadImages?: boolean; out?: boolean; decorative?: boolean; title: string; author: string | null; publisher: string | null; ink: string; tablet: boolean; onSample?(image: HTMLImageElement): void; onScanSample?(image: HTMLImageElement): void; volume: CollectionVolume; latest: boolean; picked: boolean; privacy: boolean; focus: number | null; owned: boolean | null; src: string | null; onPick(id: string): void; onEnlarge?(id: string): void; onImageLoad?(key: string, event: import("react").SyntheticEvent<HTMLImageElement>): void; onImageError?(key: string, src: string): void }) {
   const size = mangaPixels(volume.id, MANGA_PX_PER_MM[tablet ? "tablet" : "pc"]);
   // Print sizes follow the nominal thickness, so one run shows the same text on every volume.
   const print = MANGA_MM.spine * MANGA_PX_PER_MM[tablet ? "tablet" : "pc"];
   const sideSrc = !privacy && volume.spineScan?.side ? mangaSpineScanUrl(volume.spineScan.side) : null;
+  const cachedRatio = sideSrc ? spineScanRatioCache.get(sideSrc) : undefined;
   const [scan, setScan] = useState<{ src: string; ratio: number } | null>(null);
   const scanned = Boolean(sideSrc && scan?.src === sideSrc);
-  const spineWidth = scanned ? mangaScanWidth(size.height, scan!.ratio) : size.spine;
+  const effectiveRatio = scan?.src === sideSrc ? scan.ratio : cachedRatio;
+  const spineWidth = sideSrc && effectiveRatio ? mangaScanWidth(size.height, effectiveRatio) : size.spine;
   const [artRatio, setArtRatio] = useState(128 / 182);
   const latin = !/[\u1100-\u11ff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/u.test(title);
   const titleHeight = size.height * .73 - print * 4.95;
@@ -287,7 +292,9 @@ const Spine = memo(function Spine({ bitmap = false, zoom = 1, title, author, pub
         <span className="manga-print-publisher"><span style={publisherFont < 3 ? { visibility: "hidden" } : undefined}>{publisher}</span></span>
       </>}
       {sideSrc && <span className={`manga-scan${scanned ? " is-decoded" : ""}`}><ScanImage src={sideSrc} onDecoded={element => {
-        setScan({ src: sideSrc, ratio: element.naturalWidth / element.naturalHeight });
+        const ratio = element.naturalWidth / element.naturalHeight;
+        spineScanRatioCache.set(sideSrc, ratio);
+        setScan({ src: sideSrc, ratio });
         onScanSample?.(element);
       }} /></span>}
       <span className="collection-spine-light" />
@@ -295,14 +302,20 @@ const Spine = memo(function Spine({ bitmap = false, zoom = 1, title, author, pub
   const Tag = decorative ? "span" : "button";
   return <Tag type={decorative ? undefined : "button"} className={`manga-spine${sideSrc ? " manga-spine--scanned" : ""}${missing ? " manga-spine--missing" : ""}${volume.releaseStatus === "upcoming" ? " manga-spine--upcoming" : ""}`} aria-hidden={decorative || undefined} aria-label={decorative ? undefined : `${volumeLabel(volume)} 보기`} aria-description={description} aria-pressed={picked} data-volume-id={decorative ? undefined : volume.id} data-out={out || undefined} onClick={decorative ? undefined : () => onPick(volume.id)} onDoubleClick={decorative || !onEnlarge ? undefined : () => onEnlarge(volume.id)} style={{ "--spine-width": `${spineWidth}px`, "--print-nominal": `${print}px`, "--spine-ink": ink, "--number-mix": `${mangaVolumeHash(volume.id) % 13}%`, "--title-font": `${titleFont}px`, "--label-font": `${labelFont}px`, "--author-font": `${authorFont}px`, "--publisher-font": `${publisherFont}px` } as CSSProperties}>
     {/* Printed parts stay in place while the art and series ink arrive. */}
-    {latest && !decorative && <span className="manga-latest-label">최신</span>}
+    {latest && !decorative && (
+      <span className="manga-latest-label" role="img" aria-label="최신" aria-description="최신 출간">
+        <svg width="8" height="6" viewBox="0 0 8 6" aria-hidden="true">
+          <path d="M4 6L0 0h8z" fill="currentColor" />
+        </svg>
+      </span>
+    )}
     {bitmap && !decorative ? <MangaSpineBitmap paperWhilePending={false} spec={{
       id: volume.id, art: loadImages ? src : null, scan: sideSrc, ink, title, author, publisher,
       number: volume.volumeNumber, width: size.spine, height: size.height, print, scale: 1, dpr: 1, zoom,
       privacy, opacity: volume.releaseStatus === "upcoming" ? .16 : missing ? .3 : 1,
       focus, numberMix: mangaVolumeHash(volume.id) % 13, titleFont, labelFont, authorFont, publisherFont,
       font: '"Pretendard Variable", "Pretendard", "Yu Gothic UI", "Meiryo", "Segoe UI", "Malgun Gothic", sans-serif',
-    }} onReady={ratio => { if (sideSrc && ratio) setScan(previous => previous?.src === sideSrc && previous.ratio === ratio ? previous : { src: sideSrc, ratio }); }}>{printFace}</MangaSpineBitmap> : printFace}
+    }} onReady={ratio => { if (sideSrc && ratio) { spineScanRatioCache.set(sideSrc, ratio); setScan(previous => previous?.src === sideSrc && previous.ratio === ratio ? previous : { src: sideSrc, ratio }); } }}>{printFace}</MangaSpineBitmap> : printFace}
     {picked && !decorative && <span className="manga-picked-number">{volume.volumeNumber}</span>}
     {volume.releaseStatus === "upcoming" && !picked && !decorative && <span className="manga-upcoming-date">{displayDate(volume.localReleaseDate)}</span>}
   </Tag>;

@@ -1,5 +1,5 @@
 /* The immersive frame reuses AssetViewer's shared viewer classes and controls. */
-.collection-work { position: fixed; inset: 0; z-index: var(--z-dialog-overlay); }
+.collection-work, .collection-work.asset-viewer { position: fixed; inset: 0; z-index: var(--z-dialog-overlay); }
 .collection-work .asset-viewer__topbar { z-index: 5; }
 .collection-work .asset-viewer__title { flex: 0 1 auto; }
 .collection-work .asset-viewer__title strong { max-width: 100%; }
@@ -46,7 +46,7 @@
 .work-strip-art .work-strip-pic { width: 96px; }
 .work-strip-tile[aria-pressed="true"] { color: var(--color-text); font-weight: 600; }
 .work-strip-tile[aria-pressed="true"] .work-strip-pic { outline: 2px solid var(--color-accent); outline-offset: 1px; }
-.work-dock { position: absolute; inset: 0 0 0 auto; width: 340px; }
+.work-dock, .asset-viewer__dock.work-dock { position: absolute; inset: 0 0 0 auto; width: 340px; }
 .work-dock .asset-viewer__dock-body { padding-top: var(--space-4); }
 .work-info { display: flex; flex-direction: column; gap: var(--space-6); }
 .work-dock .manga-connections__choices { grid-template-columns: minmax(0, 1fr); }
@@ -83,7 +83,7 @@
 @media (max-width: 900px) {
   .work-cover-band--info { right: 280px; }
   .work-surface--info .work-stage, .work-surface--info .work-strip { right: 280px; }
-  .work-dock { width: 280px; }
+  .work-dock, .asset-viewer__dock.work-dock { width: 280px; }
   .work-stage .asset-viewer__edge { width: 48px; }
   .work-strip { justify-content: flex-start; }
 }
@@ -108,7 +108,15 @@
 .work-owned-stepper b { min-width: var(--space-6); text-align: center; font-weight: 500; }
 .collection-ownership--work { display: flex; flex-direction: column; gap: var(--space-2); }
 .work-own-row .ui-choice { display: flex; gap: var(--space-3); }
-.manga-work-stage.work-stage { bottom: calc(var(--manga-height, 200.2px) * var(--manga-spine-scale, 1) + 64px); }
+.manga-work-stage.work-stage { bottom: calc(var(--manga-height, 200.2px) * var(--manga-spine-scale, 1) + 64px); transition: bottom 220ms var(--ease-sheet); }
+.work-surface--no-shelf .manga-work-stage.work-stage,
+.work-surface--no-shelf .work-cover-band,
+.work-surface--no-shelf .work-hero-band--manga { bottom: 0; }
+.work-shelf-reveal { position: absolute; left: 0; right: 0; bottom: var(--space-3); z-index: 3; width: fit-content; margin: 0 auto; display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 12px; border: 1px solid var(--color-border-strong); border-radius: var(--radius-control); background: rgba(22, 23, 24, 0.84); color: var(--color-muted); font-size: var(--type-meta); cursor: pointer; transition: color 120ms var(--ease-standard), background-color 120ms var(--ease-standard), border-color 120ms var(--ease-standard); }
+.work-shelf-reveal:hover { color: var(--color-text); background: var(--color-surface-hover); border-color: var(--color-muted); }
+.work-shelf-reveal svg { width: 14px; height: 14px; }
+.work-surface--info .work-shelf-reveal { right: 340px; }
+@media (max-width: 900px) { .work-surface--info .work-shelf-reveal { right: 280px; } }
 /* The approved book is one physical object, scaled with its material and spine type. */
 .manga-work-book { --bh: 560px; --bd: 34px; --bw: calc(var(--bh) * var(--ratio)); position: absolute; inset: var(--space-4) 96px var(--space-8); }
 /* Keep the snapshot outside the preserve-3d book, with object-sized bounds. */
@@ -148,7 +156,8 @@
 .manga-cover-empty { color: var(--color-faint); }
 /* Approved real-proportion books, printed spines and the shared shelf material. */
 /* Fixed-width spines scroll sideways in the shared ShelfScroller (wheel, drag, swipe; no visible bar); the track holds the padding so the labels above and below stay inside it. */
-.manga-bookcase.work-strip { height: calc(var(--manga-height, 200.2px) * var(--manga-spine-scale, 1) + 64px); padding: 0; display: block; overflow: hidden; }
+.manga-bookcase.work-strip { height: calc(var(--manga-height, 200.2px) * var(--manga-spine-scale, 1) + 64px); padding: 0; display: block; overflow: hidden; transition: transform 220ms var(--ease-sheet), opacity 180ms var(--ease-standard), visibility 0s; }
+.work-surface--no-shelf .manga-bookcase.work-strip { transform: translateY(100%); opacity: 0; pointer-events: none; visibility: hidden; transition: transform 220ms var(--ease-sheet), opacity 180ms var(--ease-standard), visibility 0s linear 220ms; }
 .manga-bookcase .home-shelf { display: block; height: 100%; margin: 0; padding: 0; overflow: visible; }
 .manga-bookcase .home-shelf__track { box-sizing: border-box; height: 100%; gap: 0; padding: var(--space-8); overflow-y: hidden; touch-action: pan-x pan-y; }
 .manga-bookcase-board { position: relative; flex: 1 0 auto; width: max-content; min-width: 0; height: calc(var(--manga-height, 200.2px) * var(--manga-spine-scale, 1)); }
@@ -181,8 +190,12 @@
 @media (prefers-reduced-motion: reduce) { .manga-spine-strip > :not(.collection-spine-light) { transition: none; } }
 .manga-spine--upcoming { color: var(--color-faint); }
 .manga-upcoming-date { position: absolute; top: calc(100% + var(--space-2)); left: 50%; transform: translateX(-50%); font-size: var(--type-meta); line-height: var(--line-meta); white-space: nowrap; }
-.manga-latest-label { position: absolute; bottom: calc(100% + var(--space-1)); left: 50%; transform: translateX(-50%); font-size: var(--type-meta); line-height: var(--line-meta); color: var(--color-muted); white-space: nowrap; }
-.manga-spine[aria-pressed="true"] .manga-latest-label { bottom: calc(100% + var(--space-2)); }
+.manga-latest-label { position: absolute; bottom: calc(100% + 5px); left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; justify-content: center; width: 8px; height: 6px; color: var(--color-accent); pointer-events: none; }
+.manga-latest-label svg { display: block; width: 8px; height: 6px; }
+.manga-spine[aria-pressed="true"] .manga-latest-label { bottom: calc(100% + 7px); }
+@media (prefers-reduced-motion: reduce) {
+  .manga-work-stage.work-stage, .manga-bookcase.work-strip, .work-surface--no-shelf .manga-bookcase.work-strip { transition: none; }
+}
 @media (max-width: 900px) { .manga-work-book { left: var(--space-4); right: var(--space-4); } }
 
 .collection-case .slip .work-stars, .collection-case .slip .work-star > span { color: var(--color-on-accent); }

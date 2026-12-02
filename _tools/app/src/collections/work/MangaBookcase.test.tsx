@@ -36,19 +36,19 @@ describe("printed-spine bookcase",()=>{
     expect(wheel()).toBe(false);
   });
 
-  it("labels only the latest Korean release and preserves its unowned look", () => {
+  it("marks only the latest Korean release with a compact symbol and preserves its unowned look", () => {
     const view = render(<MangaBookcase manga={{ ...manga, latestKoreanVolume: 2 }} privacy={false} onPick={() => undefined} />);
     const latest = screen.getByRole("button", { name: "2권 보기" });
     expect(latest).toHaveClass("manga-spine--missing");
-    expect(within(latest).getByText("최신")).toBeInTheDocument();
-    expect(screen.getAllByText("최신")).toHaveLength(1);
-    expect(screen.getByRole("button", { name: "3권 보기" })).not.toHaveTextContent("최신");
+    expect(within(latest).getByRole("img", { name: "최신" })).toBeInTheDocument();
+    expect(screen.getAllByRole("img", { name: "최신" })).toHaveLength(1);
+    expect(within(screen.getByRole("button", { name: "3권 보기" })).queryByRole("img", { name: "최신" })).toBeNull();
     view.rerender(<MangaBookcase manga={{ ...manga, latestKoreanVolume: 2, activeVolumeId: "v2" }} privacy={false} onPick={() => undefined} />);
     expect(latest).toHaveAttribute("aria-pressed", "true");
     expect(latest).toHaveClass("manga-spine--missing");
-    expect(within(latest).getByText("최신")).toBeInTheDocument();
+    expect(within(latest).getByRole("img", { name: "최신" })).toBeInTheDocument();
     view.rerender(<MangaBookcase manga={manga} privacy={false} onPick={() => undefined} />);
-    expect(screen.queryByText("최신")).toBeNull();
+    expect(screen.queryByRole("img", { name: "최신" })).toBeNull();
   });
   it("uses the centre fallback and clamps the cut to the cover edges",()=>{
     expect(stripPosition(null,85,20)).toBe(50);

@@ -88,4 +88,15 @@ describe("bookstore scans", () => {
     expect(scan(document.body, side)).toBeNull(); expect(scan(document.body, back)).toBeNull();
     expect(document.querySelector(".paperback-front .case-mask")).not.toBeNull();
   });
+  it("preserves scanned spine width immediately on remount so switching volumes never stretches spines", async () => {
+    const first = render(<MangaBookcase manga={manga} privacy={false} onPick={() => {}} />);
+    await decode(scan(first.container, side));
+    const settledWidth = first.container.querySelector<HTMLElement>("button[data-volume-id]")!.style.getPropertyValue("--spine-width");
+    first.unmount();
+
+    // A fresh slot mount (like clicking another volume in CollectionWorkScreen) keeps the exact scanned width before decode finishes.
+    const second = render(<MangaBookcase manga={manga} privacy={false} onPick={() => {}} />);
+    const remountedWidth = second.container.querySelector<HTMLElement>("button[data-volume-id]")!.style.getPropertyValue("--spine-width");
+    expect(remountedWidth).toBe(settledWidth);
+  });
 });

@@ -20,7 +20,6 @@ import {
   useState,
   type CSSProperties,
 } from "react";
-import "../assets/asset-viewer.css";
 import { archiveMediaUrl, archiveThumbnailUrl } from "../assets/mediaUrl";
 import { popToggle } from "../shared/motion/togglePop";
 import { Button } from "../shared/ui/Button";
@@ -47,7 +46,6 @@ import {
   type VideoPlayerAsset,
   type VideoPlayerHandle,
 } from "../video/VideoPlayer";
-import "../video/video-player.css";
 import { formatBytes, formatDurationMs } from "./format";
 import type { ArchiveItem } from "./types";
 

@@ -461,6 +461,21 @@ it("rotates the focused manga book while screen arrows change volumes, and the f
   expect(actions.onStep).toHaveBeenCalledWith(-1);
 });
 
+it("hides and restores the manga bookcase from the top bar and bottom handle", async () => {
+  const first = value();
+  const manga = { volumes: [{ id: "v1", volumeNumber: 1, editionIndex: 0, displayLabel: "1", coverArtworkId: "cover", localReleaseDate: null, isbn13: null, releaseStatus: null }], activeVolumeId: "v1", editionIndex: 0, focuses: [], ownedNumbers: null, scope: "", revision: "", ownership: null, management: null };
+  const { container } = view({ ...first, collection: { ...fixtureWork, type: "manga", author: "작가" }, manga });
+
+  expect(screen.getByRole("group", { name: "권별 책장" })).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "책장 숨기기" }));
+  expect(container.querySelector(".work-surface")).toHaveClass("work-surface--no-shelf");
+  expect(screen.queryByRole("group", { name: "권별 책장" })).toBeNull();
+
+  await userEvent.click(screen.getByRole("button", { name: "책장 꺼내기" }));
+  expect(container.querySelector(".work-surface")).not.toHaveClass("work-surface--no-shelf");
+  expect(screen.getByRole("group", { name: "권별 책장" })).toBeInTheDocument();
+});
+
 it("reuses an already decoded hero when a surface is reused for another work with the same art", async () => {
   const base = { ...value(), collection: { ...fixtureWork, selectedHeroArtworkId: "shared-hero" } };
   const actions = callbacks(); const { container, rerender } = view(base, actions);
