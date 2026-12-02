@@ -580,6 +580,22 @@ Status: `PAUSED` — paused by the user on 2026-10-17 because natural-language s
 - **Caption lane (implemented 2026-10-10, `6e8e6adf`; real captioning, live PUT and tablet display unverified):** `nl-search-runtime/nl_caption.py` (Qwen3-VL-8B NF4; bounded per night: `--limit 2000 --max-seconds 3600`; seeded from the 9,103 trial captions in `captions.jsonl`; dry run found 258 images missing) runs before `nl_index.py` in `nl-index-nightly.ps1` (failure does not block indexing); the export gains a `captions` table; the PC imports it and `library/caption_publication.rs` (migration 0126) publishes on the autoTags lane in digest-acknowledged batches of ~1,000 rows, ≤4 requests per tick, explicit deletions, 6 h re-verification. Server route `GET /v1/library/search/description?q=` (Hangul-pair BM25, character-name dictionary, 60 % vocabulary gate with a force flag) and the tablet find-sheet strip/result state ("그래도 가장 비슷한 그림 보기") are in `d1ac6a17`; until captions are published the tablet shows "아직 준비 중".
 - **Later:** inspector description and image-type filter from the captions; precise-mode setting in Settings; laptop query side, needing a smaller text model (the query worker holds about 4.1 GB RAM because the SigLIP text tower is fp32; new images need the main PC to index them); video.
 
+<a id="theme-cassettepunk-001"></a>
+## THEME-CASSETTEPUNK-001 — ARC Raiders × Starfield Cassettepunk dark theme (2026-12-02)
+
+Status: `HOLD` — design direction explored and recorded by user request on 2026-12-02; implementation deferred until later.
+
+- **Chosen dark base:** **Warm Cast-Iron (`웜 주철`)** — warm neutral dark without blue cast so Asset Gallery artworks and videos keep accurate colors during long desktop sessions, paired with inverted Vintage Cream surfaces/text and ARC Raiders × Starfield industrial controls (no frosted-glass pill docks, purple/pink gradients, or soft SaaS cards).
+- **Reference palette & token roles:**
+  - **Base surfaces:** background `#141311`, chassis `#1a1815`, panel `#22201c`, recessed well `#0e0d0b`, borders `#322f28` / `#4b463c`.
+  - **Inverted Vintage Cream (`#f2f0dc`, dimmed `#cbc7b3`; muted `#9a9486`, faint `#666156`):** primary text and active tab / selection slabs (inverted from light-card background to dark-mode foreground/active fill).
+  - **Burnt Cassette Orange (`#e5612c` / `#f4723e`):** primary actions, today's date badge, `오늘의 픽`, active viewfinder focus.
+  - **Petrol Teal (`#1e92ad` / `#116278`):** `전송` (Transfer), sync status, secondary telemetry/counts.
+  - **Ochre / Mustard (`#e5b53e`):** new-release highlights and thin 4-color retro-futurist stripe (`Cream · Ochre · Orange · Teal`).
+- **Open choices before implementation:**
+  - Decide whether to keep the existing left icon rail or switch to a top channel bar (and apply the theme PC-first, then tablet in the same round per `DESIGN.md` §12).
+  - Update `DESIGN.md` and `docs/agents/pc-design-reference.md` alongside token/control/chrome implementation when started.
+
 ## Removed as done (2026-10-18)
 
 Moved to the [2026-10-18 checkpoint](lakomics-completed.md#closure-checkpoint--2026-10-18--home-cards-tablet-structure-and-performance): `HOME-CAL-001`, `HOME-REDESIGN-001`, `TABLET-STRUCT-001`, `FOLDER-NAV-001`, `SIM-ORIGINAL-001`, `CARD-GACHA-001` delivery, `CHAR-CONTAINER-001`, `COLLECTOR-TABLET-001`, `USER-FEEDBACK-20261009`, PERF-20261018 items 2–5 and related AV/catalog/reference fixes. Card performance measurement, conditional spine sharpness and other documented residuals remain active.
