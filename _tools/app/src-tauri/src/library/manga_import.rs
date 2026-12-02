@@ -116,6 +116,10 @@ fn trash_archive(path: &Path) -> Result<(), String> {
 fn trash_archive(_path: &Path) -> Result<(), String> {
     Err("archive trash is unsupported on this platform".into())
 }
+pub(crate) fn trash_path(path: &Path) -> Result<(), String> {
+    trash_archive(path)
+}
+
 pub(super) fn is_link(metadata: &fs::Metadata) -> bool {
     #[cfg(windows)]
     {

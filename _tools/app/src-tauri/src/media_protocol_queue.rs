@@ -46,7 +46,7 @@ fn route_class(path: &str) -> Option<Class> {
         .next()
         .unwrap_or("");
     Some(match route {
-        "thumbnail" | "trash-thumbnail" | "vault-thumbnail" | "scrub-frame" => {
+        "thumbnail" | "trash-thumbnail" | "vault-thumbnail" | "scrub-frame" | "archive-thumb" => {
             Class::AssetThumbnail
         }
         "work-artwork-thumbnail"

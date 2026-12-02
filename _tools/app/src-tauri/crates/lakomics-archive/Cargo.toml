@@ -1,0 +1,19 @@
+[package]
+name = "lakomics-archive"
+version = "0.1.0"
+edition = "2021"
+
+[lib]
+name = "lakomics_archive"
+
+[dependencies]
+chrono = { version = "0.4.45", features = ["serde"] }
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "gif", "webp"] }
+rusqlite = { version = "0.40.1", features = ["bundled", "backup", "hooks"] }
+serde = { version = "1", features = ["derive"] }
+sha2 = "0.11.0"
+uuid = { version = "1.24.0", features = ["v4", "serde"] }
+webp = { version = "0.3.1", default-features = false }
+
+[dev-dependencies]
+tempfile = "3.27.0"

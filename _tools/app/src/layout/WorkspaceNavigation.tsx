@@ -25,11 +25,12 @@ import { ChromeSettingsDock, ChromeTarget } from "./WorkspaceChrome";
 import { useWorkspaceChrome, type ChromeMeta } from "./WorkspaceChromeContext";
 import { clampSidebarWidth, MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH } from "./sidebarWidth";
 
-export function workspaceArea(view: AssetView): "home" | "assets" | "collections" | "manga" | "notes" | "exchange" | "private_vault" | "manage" {
+export function workspaceArea(view: AssetView): "home" | "assets" | "collections" | "manga" | "archive" | "notes" | "exchange" | "private_vault" | "manage" {
   if (view.kind === "home") return "home";
   if (view.kind === "notes") return "notes";
   if (view.kind === "exchange") return "exchange";
   if (view.kind === "private_vault") return "private_vault";
+  if (view.kind === "archive") return "archive";
   if (view.kind === "collections" || view.kind === "collection") return "collections";
   if (view.kind === "manga") return "manga";
   if (view.kind === "settings" || view.kind === "trash" || view.kind === "similarity_review") return "manage";
@@ -45,12 +46,13 @@ export function hasWorkspaceIndex(view: AssetView, collections: CollectionSummar
   const workViewer = view.kind === "collection" && ["game", "movie", "av", "manga"].includes(collections.find(item => item.id === view.collectionId)?.type ?? "");
   return view.kind !== "collections" && !workViewer && !emptyIndex;
 }
-type RailArea = "home" | "assets" | "collections" | "manga" | "notes" | "exchange" | "private_vault";
+type RailArea = "home" | "assets" | "collections" | "manga" | "archive" | "notes" | "exchange" | "private_vault";
 const RAIL_AREAS: { key: RailArea; label: string; Icon: IconGlyph }[] = [
   { key: "home", label: "홈", Icon: AREA_ICONS.home },
   { key: "assets", label: "에셋", Icon: AREA_ICONS.assets },
   { key: "collections", label: "컬렉션", Icon: AREA_ICONS.collections },
   { key: "manga", label: "망가", Icon: AREA_ICONS.manga },
+  { key: "archive", label: "서고", Icon: AREA_ICONS.archive },
   { key: "notes", label: "메모", Icon: AREA_ICONS.notes },
   { key: "exchange", label: "전송", Icon: AREA_ICONS.exchange },
 ];
@@ -92,7 +94,7 @@ export function WorkspaceNavigation({ view, requestedView = view, settling = fal
   // A note opened from Home is not where the 메모 rail entry returns to.
   if (!quickAssetView) history.current[requestedArea] = requestedView.kind === "notes" && requestedView.noteId ? { kind: "notes" } : requestedView;
   const resize = useRef<{ id: number; x: number; width: number } | null>(null);
-  const areaName = { home: "홈", assets: "에셋", collections: "컬렉션", manga: "망가", notes:"메모", exchange: "전송", private_vault: "비밀", manage: "더보기" }[area];
+  const areaName = { home: "홈", assets: "에셋", collections: "컬렉션", manga: "망가", archive: "서고", notes:"메모", exchange: "전송", private_vault: "비밀", manage: "더보기" }[area];
   const artistView = isArtistView(view);
   const areaTitle = view.kind === "settings" ? "설정" : area === "manage" ? "더보기" : areaName;
   const canToggleIndex = area === "manga" && chrome != null;
@@ -131,7 +133,7 @@ export function WorkspaceNavigation({ view, requestedView = view, settling = fal
       return;
     }
     if (next === requestedArea && !quickAssetView) return;
-    onNavigate(history.current[next] ?? (next === "collections" ? { kind: "collections", typeFilter: collectionType, showcase: false } : next === "manga" ? { kind: "manga" } : next === "home" ? { kind: "home" } : next === "notes" ? { kind: "notes" } : next === "exchange" ? { kind: "exchange" } : next === "private_vault" ? { kind: "private_vault" } : { kind: "classification", classificationId: null }));
+    onNavigate(history.current[next] ?? (next === "collections" ? { kind: "collections", typeFilter: collectionType, showcase: false } : next === "manga" ? { kind: "manga" } : next === "archive" ? { kind: "archive" } : next === "home" ? { kind: "home" } : next === "notes" ? { kind: "notes" } : next === "exchange" ? { kind: "exchange" } : next === "private_vault" ? { kind: "private_vault" } : { kind: "classification", classificationId: null }));
   };
   const entries = useNavigationEntries({ view, onNavigate, reviewCount, unsortedCount, trashCount, privateVaultAvailable, privateVaultActivity: vaultImportText, onImportFiles });
   // 메모, 전송 and 비밀 are on the rail; the palette still finds them by name.
@@ -156,6 +158,7 @@ export function WorkspaceNavigation({ view, requestedView = view, settling = fal
     { id: "assets", group: "go" as const, label: "에셋", icon: <AREA_ICONS.assets />, run: () => onNavigate({ kind: "classification", classificationId: null }) },
     { id: "collections", group: "go" as const, label: "컬렉션", icon: <AREA_ICONS.collections />, run: () => onNavigate({ kind: "collections", typeFilter: collectionType, showcase: false }) },
     { id: "manga", group: "go" as const, label: "망가", icon: <AREA_ICONS.manga />, run: () => onNavigate({ kind: "manga" }) },
+    { id: "archive", group: "go" as const, label: "서고", keywords: ["로컬 폴더", "외부 폴더", "영상", "아카이브"], icon: <AREA_ICONS.archive />, run: () => onNavigate({ kind: "archive" }) },
     ...entries];
   paletteEntries.push(
     { id: "release-calendar", group: "go", label: "발매 캘린더", icon: <AREA_ICONS.collections />, run: () => onNavigate({ kind: "collections", typeFilter: collectionType === "movie" ? "movie" : "game", showcase: false, releaseCalendar: true }) },
@@ -245,7 +248,7 @@ export function WorkspaceNavigation({ view, requestedView = view, settling = fal
     <div className="workspace-index-slot" data-state={hideIndex || indexHiddenByUser ? "closed" : "open"} inert={hideIndex || indexHiddenByUser || chrome?.pending || undefined} aria-hidden={hideIndex || indexHiddenByUser || undefined} style={{ "--workspace-index-width": `${width}px` } as CSSProperties}>
       <div ref={indexClip} className="workspace-index-clip" hidden={indexClosed} style={{opacity: !indexClosed && settling && (previousClosed.current || indexEntrance.current) ? 0 : undefined}}>{indexContent.current}</div>
     </div>
-    <CommandPalette context={{ tab: area === "manage" || area === "exchange" || area === "private_vault" ? "menu" : area, workType: view.kind === "collection" ? collections.find(work => work.id === view.collectionId)?.type : collectionType }} open={paletteOpen} onClose={() => setPaletteOpen(false)} entries={paletteEntries} recentKey={find.recentKey} loading={find.loading} error={find.error} search={paletteSearch} descriptionSearch={descriptionSearch} findPlaces={(query) => placeEntries(places, query, view, onNavigate)} findTags={findTags} fallbackFocus={() => paletteButton.current} />
+    <CommandPalette context={{ tab: area === "manage" || area === "exchange" || area === "private_vault" || area === "archive" ? "menu" : area, workType: view.kind === "collection" ? collections.find(work => work.id === view.collectionId)?.type : collectionType }} open={paletteOpen} onClose={() => setPaletteOpen(false)} entries={paletteEntries} recentKey={find.recentKey} loading={find.loading} error={find.error} search={paletteSearch} descriptionSearch={descriptionSearch} findPlaces={(query) => placeEntries(places, query, view, onNavigate)} findTags={findTags} fallbackFocus={() => paletteButton.current} />
   </div>;
 }
 

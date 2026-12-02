@@ -6,22 +6,24 @@ edition = "2021"
 default-run = "lakomics"
 
 [workspace]
-members = ["crates/artist-style-math"]
+members = ["crates/artist-style-math", "crates/lakomics-archive"]
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [lib]
 # The `_lib` suffix may seem redundant but it is necessary
 # to make the lib name unique and wouldn't conflict with the bin name.
-# This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
+# This seems to be only an issue on Windows, see https://github.com/cargo-lang/cargo/issues/8519
+# Desktop-only (Windows/Linux): staticlib/cdylib are unused and would duplicate ~400 MB of archives per build.
 name = "app_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
+crate-type = ["rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
 artist-style-math = { path = "crates/artist-style-math" }
+lakomics-archive = { path = "crates/lakomics-archive" }
 tauri = { version = "2", features = ["devtools", "tray-icon"] }
 tokio = { version = "1", features = ["sync"] }
 tauri-plugin-opener = "2"
@@ -95,5 +97,16 @@ opt-level = 3
 
 # Release rebuilds reuse unchanged code (user 2026-10-06): the single app crate otherwise
 # recompiles and re-optimizes from scratch on every release build.
+# Keep workspace glue at opt-level = 2 + lto = "off" (skips ThinLTO across 256 CGUs and
+# avoids embedding unused LLVM bitcode into libapp_lib.rlib) while keeping third-party
+# media/SQLite/crypto dependencies and local math code at full opt-level = 3.
 [profile.release]
+opt-level = 2
+lto = "off"
 incremental = true
+
+[profile.release.package."*"]
+opt-level = 3
+
+[profile.release.package.artist-style-math]
+opt-level = 3

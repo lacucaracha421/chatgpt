@@ -1,4 +1,5 @@
 mod activities;
+mod archive;
 mod brave_link;
 mod card_cutouts;
 mod catalog_source;
@@ -798,6 +799,25 @@ pub fn run() {
             commands::list_collection_cover_focus,
             commands::start_collection_cover_focus,
             commands::sync_mangadex_volume_covers,
+            commands::archive::archive_list_roots,
+            commands::archive::archive_add_root,
+            commands::archive::archive_rename_root,
+            commands::archive::archive_remove_root,
+            commands::archive::archive_scan_root,
+            commands::archive::archive_list_root_folders,
+            commands::archive::archive_list_tags,
+            commands::archive::archive_query_listing,
+            commands::archive::archive_probe_video_items,
+            commands::archive::archive_set_items_favorite,
+            commands::archive::archive_set_folder_favorite,
+            commands::archive::archive_update_item_playback,
+            commands::archive::archive_set_items_tags,
+            commands::archive::archive_set_folder_tags,
+            commands::archive::archive_trash_entries,
+            commands::archive::archive_import_to_library,
+            commands::archive::archive_open_external,
+            commands::archive::archive_reveal_item,
+            commands::archive::archive_reveal_folder,
         ]))
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

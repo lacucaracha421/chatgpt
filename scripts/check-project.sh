@@ -32,7 +32,7 @@ run_check 'PC Vitest' "$app_dir" pc-vitest npm test -- --maxWorkers=2
 run_check 'Tablet Vitest' "$app_dir" tablet-vitest npm run mobile:test -- --maxWorkers=2
 run_check 'PC TypeScript' "$app_dir" pc-tsc ./node_modules/.bin/tsc --noEmit
 run_check 'Tablet TypeScript' "$app_dir" tablet-tsc ./node_modules/.bin/tsc -p tsconfig.mobile.json --noEmit
-run_check 'Rust lib tests' "$app_dir/src-tauri" rust cargo test --lib
+run_check 'Rust lib tests' "$app_dir/src-tauri" rust cargo test --workspace --lib
 server_python=${SERVER_PYTHON:-"$repo_root/server/lakomics-api/.venv/bin/python"}
 run_check 'Server unittest' "$repo_root/server/lakomics-api" server "$server_python" -m unittest discover -s tests
 run_check 'Perf kit Node' "$repo_root" perf node --test --test-isolation=none _tools/app/scripts/native-check/perf.test.mjs _tools/app/scripts/perf/report.test.mjs

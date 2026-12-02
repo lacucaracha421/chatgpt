@@ -108,6 +108,7 @@ const mangaTab = preloadableTab(() => import("../manga/MangaBrowser").then((modu
 const MangaBrowser = mangaTab.View;
 const MangaViewer = lazy(() => import("../manga/MangaViewer").then((module) => ({ default: module.MangaViewer })));
 const ExternalVaultBrowser = lazy(() => import("../external-vault/ExternalVaultBrowser").then((module) => ({ default: module.ExternalVaultBrowser })));
+const ArchiveBrowser = lazy(() => import("../archive/ArchiveBrowser").then((module) => ({ default: module.ArchiveBrowser })));
 const tabPreloads = [notesTab.preload, exchangeTab.preload, settingsTab.preload, collectionTab.preload, mangaTab.preload,
   trashTab.preload, similarityTab.preload];
 
@@ -926,6 +927,14 @@ function LibraryWorkspace({ libraryRoot, subscribeDrops, startAssetDrag, subscri
                     refreshVersion={assetRefresh} onNavigate={(next) => navigateView(next, { fromHome: true })} onOpenAsset={(assetId) => void openExisting(assetId, { fromHome: true })}
                     onQueuesRequested={() => void refreshUnsortedCount().catch(() => undefined)}
                     characters={characterHub.targets} classifications={entries} linksRequest={view.links ? view : undefined} />
+                ) : view.kind === "archive" ? (
+                  <ArchiveBrowser
+                    privacyMode={preferences.privacyMode}
+                    onAssetsImported={() => {
+                      setAssetRefresh((current) => current + 1);
+                      void refreshMembershipCounts();
+                    }}
+                  />
                 ) : view.kind === "notes" ? <NotesView key={view.noteId ?? "notes"} noteId={view.noteId} /> : view.kind === "exchange" ? <ExchangeView /> : view.kind === "trash" ? <TrashBrowser onCountChange={setTrashCount} /> : view.kind === "settings" ? (
                   <SettingsView
                     restoring={maintenance === "restore"}
@@ -1075,7 +1084,7 @@ function DeferredViewFallback() {
 
 function workspaceSwitchKey(view: AssetView) { return view.kind === "collection" ? "collection-work" : workspaceArea(view); }
 
-const RETAINED_AREAS = ["home", "assets", "collections", "manga"] as const;
+const RETAINED_AREAS = ["home", "assets", "collections", "manga", "archive"] as const;
 const NO_RETAINED_AREAS: readonly string[] = [];
 
 /** Prepare chrome for the requested scope while the shell still paints the outgoing scope. */

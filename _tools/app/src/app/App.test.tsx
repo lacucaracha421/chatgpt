@@ -655,7 +655,7 @@ describe("App", () => {
     })));
     expect(screen.getByRole("button", { name: "전체" })).toHaveAttribute("aria-current", "page");
     const rail = screen.getByRole("navigation", { name: "주요 영역" });
-    expect(within(rail).getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent)).toEqual(["홈", "에셋", "컬렉션", "망가", "메모", "전송", "찾기", expect.stringMatching(/^더보기/)]);
+    expect(within(rail).getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent)).toEqual(["홈", "에셋", "컬렉션", "망가", "서고", "메모", "전송", "찾기", expect.stringMatching(/^더보기/)]);
     expect(screen.queryByRole("navigation", { name: "빠른 보기" })).not.toBeInTheDocument();
 
     await openManagementItem("미분류");

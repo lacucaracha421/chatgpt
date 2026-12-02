@@ -165,7 +165,7 @@ pub mod legacy_package_migration;
 mod lock;
 pub(crate) mod machine_settings;
 pub mod sync_hold;
-mod manga;
+pub(crate) mod manga;
 pub(crate) mod manga_spine_scans;
 pub mod manga_index;
 pub(crate) mod manga_index_sync;
@@ -206,7 +206,7 @@ pub(crate) mod tmdb;
 mod tmdb_flow;
 mod staging_cleanup;
 mod trash;
-mod video_media;
+pub(crate) mod video_media;
 pub(crate) mod video_similarity;
 pub(crate) mod work_artwork;
 

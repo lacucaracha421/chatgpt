@@ -197,16 +197,18 @@ it("keeps the toggle usable when localStorage reads and writes fail", async () =
   expect(screen.queryByRole("complementary", { name: "탐색 인덱스" })).not.toBeInTheDocument();
 });
 
-it("keeps 홈, 에셋, 컬렉션, 망가, 메모 and 전송 in the rail, 비밀 while its USB is attached, then 찾기 and 더보기", async () => {
+it("keeps 홈, 에셋, 컬렉션, 망가, 서고, 메모 and 전송 in the rail, 비밀 while its USB is attached, then 찾기 and 더보기", async () => {
   const onNavigate = vi.fn();
   render(<WorkspaceNavigation {...baseProps} view={assetsView} onNavigate={onNavigate} privateVaultAvailable />);
   const rail = screen.getByRole("navigation", { name: "주요 영역" });
   expect(within(rail).getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent))
-    .toEqual(["홈", "에셋", "컬렉션", "망가", "메모", "전송", "비밀", "찾기", "더보기"]);
+    .toEqual(["홈", "에셋", "컬렉션", "망가", "서고", "메모", "전송", "비밀", "찾기", "더보기"]);
   expect(within(rail).getByRole("button", { name: "찾기" })).toHaveAttribute("aria-keyshortcuts", "Control+Q");
   expect(screen.getByRole("button", { name: "전체" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "작가" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "앨범" })).toBeInTheDocument();
+  await userEvent.click(within(rail).getByRole("button", { name: "서고" }));
+  expect(onNavigate).toHaveBeenLastCalledWith({ kind: "archive" });
   await userEvent.click(within(rail).getByRole("button", { name: "메모" }));
   expect(onNavigate).toHaveBeenLastCalledWith({ kind: "notes" });
   await userEvent.click(within(rail).getByRole("button", { name: "전송" }));

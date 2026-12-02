@@ -395,6 +395,9 @@ pub(crate) fn media_response_with_range(
     if let Some((variant, item_id)) = parse_encrypted_vault_path(path) {
         return encrypted_vault_response(library, method, &item_id, variant, range_header);
     }
+    if let Some((is_thumb, item_id)) = parse_archive_path(path) {
+        return archive_response(library, method, &item_id, is_thumb, range_header);
+    }
     if method != Method::GET {
         return empty_response(StatusCode::METHOD_NOT_ALLOWED);
     }
@@ -1161,6 +1164,97 @@ fn empty_response(status: StatusCode) -> Response<Vec<u8>> {
         .status(status)
         .body(Vec::new())
         .expect("static empty response is valid")
+}
+
+/// `/archive-thumb/<item_id>` and `/archive-media/<item_id>`: local external-archive
+/// media routes resolved exclusively from `.cache/archive.sqlite` and bounded strictly
+/// within each registered root folder.
+fn parse_archive_path(path: &str) -> Option<(bool, String)> {
+    let mut segments = path.strip_prefix('/')?.split('/');
+    let is_thumb = match segments.next()? {
+        "archive-thumb" => true,
+        "archive-media" => false,
+        _ => return None,
+    };
+    let item_id = segments.next()?.to_owned();
+    if segments.next().is_some() {
+        return None;
+    }
+    Some((is_thumb, item_id))
+}
+
+fn archive_response(
+    library: Option<&Library>,
+    method: &Method,
+    item_id: &str,
+    is_thumb: bool,
+    range_header: Option<&str>,
+) -> Response<Vec<u8>> {
+    if uuid::Uuid::parse_str(item_id).is_err() {
+        return empty_response(StatusCode::BAD_REQUEST);
+    }
+    let Some(library) = library else {
+        return empty_response(StatusCode::NOT_FOUND);
+    };
+    if is_thumb {
+        if method != Method::GET {
+            return empty_response(StatusCode::METHOD_NOT_ALLOWED);
+        }
+        return match crate::archive::load_or_generate_thumbnail(library.root(), item_id) {
+            Ok(bytes) => {
+                let mime = if bytes.starts_with(&[0xFF, 0xD8]) {
+                    "image/jpeg"
+                } else {
+                    "image/webp"
+                };
+                Response::builder()
+                    .status(StatusCode::OK)
+                    .header(CONTENT_TYPE, mime)
+                    .header(CONTENT_LENGTH, bytes.len().to_string())
+                    .header(CACHE_CONTROL, IMMUTABLE_CACHE_CONTROL)
+                    .body(bytes)
+                    .expect("archive thumbnail response is valid")
+            }
+            Err(_) => empty_response(StatusCode::NOT_FOUND),
+        };
+    }
+
+    if method != Method::GET && method != Method::HEAD {
+        return empty_response(StatusCode::METHOD_NOT_ALLOWED);
+    }
+
+    let (mut media, media_kind) = match crate::archive::resolve_item_media(library.root(), item_id)
+    {
+        Ok(found) => found,
+        Err(_) => return empty_response(StatusCode::NOT_FOUND),
+    };
+
+    if method == Method::HEAD {
+        return Response::builder()
+            .status(StatusCode::OK)
+            .header(CONTENT_TYPE, media.mime)
+            .header(ACCEPT_RANGES, "bytes")
+            .header(CONTENT_LENGTH, media.length.to_string())
+            .body(Vec::new())
+            .expect("archive head response is valid");
+    }
+
+    if media_kind == "video" || range_header.is_some() {
+        return playback_response(media, range_header.or(Some("bytes=0-")));
+    }
+
+    let mut bytes = Vec::with_capacity(media.length as usize);
+    if media.file.read_to_end(&mut bytes).is_err() {
+        return empty_response(StatusCode::INTERNAL_SERVER_ERROR);
+    }
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(CONTENT_TYPE, media.mime)
+        .header(ACCEPT_RANGES, "bytes")
+        .header(CONTENT_LENGTH, media.length.to_string())
+        .header(CACHE_CONTROL, "private, max-age=3600")
+        .body(bytes)
+        .expect("archive media response is valid")
 }
 
 #[cfg(test)]

@@ -1,5 +1,5 @@
 import {
-  ArrowsRightLeftIcon, BookOpenIcon, Cog6ToothIcon, DocumentTextIcon, HomeIcon, LockClosedIcon, PhotoIcon, RectangleStackIcon, UserIcon,
+  ArchiveBoxIcon, ArrowsRightLeftIcon, BookOpenIcon, Cog6ToothIcon, DocumentTextIcon, HomeIcon, LockClosedIcon, PhotoIcon, RectangleStackIcon, UserIcon,
 } from "@heroicons/react/24/outline";
 import type { IconGlyph } from "./IconButton";
 
@@ -12,6 +12,7 @@ export const AREA_ICONS = {
   assets: PhotoIcon,
   collections: RectangleStackIcon,
   manga: BookOpenIcon,
+  archive: ArchiveBoxIcon,
   notes: DocumentTextIcon,
   private_vault: LockClosedIcon,
   exchange: ArrowsRightLeftIcon,

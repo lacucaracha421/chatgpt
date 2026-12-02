@@ -129,6 +129,38 @@ pub(crate) fn render_video_frame_webp(
     )
 }
 
+/// Fast keyframe-seek JPEG thumbnail for external Archive videos: avoids `ffprobe` and slow
+/// single-threaded `libwebp` encoding so dense video folders fill in rapidly.
+pub(crate) fn render_video_frame_jpeg(
+    source: &Path,
+    seek_ms: u64,
+) -> Result<Vec<u8>, LibraryError> {
+    let seek = ffmpeg_seek_seconds(seek_ms);
+    run_tool(
+        "ffmpeg",
+        [
+            "-v".into(),
+            "error".into(),
+            "-noaccurate_seek".into(),
+            "-ss".into(),
+            seek.into(),
+            "-i".into(),
+            source.as_os_str().to_owned(),
+            "-frames:v".into(),
+            "1".into(),
+            "-vf".into(),
+            "scale=400:400:force_original_aspect_ratio=decrease".into(),
+            "-c:v".into(),
+            "mjpeg".into(),
+            "-q:v".into(),
+            "5".into(),
+            "-f".into(),
+            "image2pipe".into(),
+            "-".into(),
+        ],
+    )
+}
+
 /// Prefix of a user-chosen video thumbnail inside `video-media/<asset id>/`. It lives next to
 /// `poster.webp` (kept, so interrupted-preparation checks and re-preparation still work) and
 /// inside the directory trash purge removes. Each choice gets a new file name, because the

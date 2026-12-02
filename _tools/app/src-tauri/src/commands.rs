@@ -74,6 +74,7 @@ pub(crate) mod favorite_characters;
 pub(crate) mod clipboard_image;
 pub(crate) mod home_media;
 pub(crate) mod launchbox;
+pub(crate) mod archive;
 
 #[tauri::command]
 pub async fn asset_image_text(

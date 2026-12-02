@@ -2439,6 +2439,7 @@ dependencies = [
  "httparse",
  "icu_normalizer",
  "image 0.25.10",
+ "lakomics-archive",
  "libc",
  "pdqhash",
  "quick-xml",
@@ -2469,6 +2470,20 @@ dependencies = [
  "windows-sys 0.61.2",
  "zeroize",
  "zip",
+]
+
+[[package]]
+name = "lakomics-archive"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "image 0.25.10",
+ "rusqlite",
+ "serde",
+ "sha2 0.11.0",
+ "tempfile",
+ "uuid",
+ "webp",
 ]
 
 [[package]]

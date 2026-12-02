@@ -118,6 +118,15 @@ export function mangadexCoverPreviewUrl(mangaId: string, fileName: string): stri
   return `${mediaOrigin()}/mangadex-cover-preview/${encodeURIComponent(mangaId)}/${encodeURIComponent(fileName)}`;
 }
 
+/** Local-only external Archive (서고) thumbnail and streaming media routes. */
+export function archiveThumbnailUrl(itemId: string): string {
+  return `${mediaOrigin()}/archive-thumb/${encodeURIComponent(itemId)}`;
+}
+
+export function archiveMediaUrl(itemId: string): string {
+  return `${mediaOrigin()}/archive-media/${encodeURIComponent(itemId)}`;
+}
+
 export function igdbImagePreviewUrl(imageId: string, size: "cover" | "hero"): string {
   return `${mediaOrigin()}/igdb-image-preview/${size}/${encodeURIComponent(imageId)}${size === "hero" ? "?fit=contain" : ""}`;
 }

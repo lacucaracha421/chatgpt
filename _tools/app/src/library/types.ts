@@ -483,6 +483,7 @@ export type AssetView =
   | { kind: "notes"; noteId?: string }
   | { kind: "exchange" }
   | { kind: "private_vault" }
+  | { kind: "archive" }
   | { kind: "settings"; section?: "frequent" | "autoJobs" | "display" | "library" | "connection" | "catalog" | "vault" | "advanced" }
   | { kind: "manga" }
   | { kind: "collections"; typeFilter: CollectionType; showcase: boolean; releaseProvider?: CollectionUpdateProvider; releaseCalendar?: boolean; kakaoReview?: boolean }

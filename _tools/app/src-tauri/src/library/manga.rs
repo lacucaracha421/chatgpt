@@ -17,7 +17,7 @@ use super::Library;
 const THUMB_DIR: &str = ".lakomics-thumbs";
 
 #[path = "manga_import.rs"]
-mod manga_import;
+pub(crate) mod manga_import;
 
 /// The manga root for this computer. With machine settings configured, a
 /// machine-local entry wins; otherwise the legacy shared value is adopted (and
