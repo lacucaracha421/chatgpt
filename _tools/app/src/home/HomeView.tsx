@@ -1,3 +1,4 @@
+import { BookOpenIcon, FilmIcon, PlayCircleIcon } from "@heroicons/react/24/outline";
 import { lazy, Suspense, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { AreaPainted, AreaRequested, AreaVisible } from "../shared/motion/AreaSwitch";
 import { useAuthoritySyncHealth, useCloudSyncStatus } from "../app/useCloudProblems";
@@ -25,6 +26,9 @@ import { displayDate } from "../shared/displayDate";
 import { AssetStableImage as StableImage } from "../privacy/AssetImage";
 import { Skeleton } from "../shared/ui/Skeleton";
 import { Button } from "../shared/ui/Button";
+import { SectionLabel } from "../shared/ui/SectionLabel";
+import type { TodayPickMode } from "./todayPick/todayPickModel";
+import "./todayPick/todayPick.css";
 import { localBoundaries, newlyReleasedRows, weekdayLabel, upcomingRows, type ReleaseRow, type UpcomingRow } from "./homeModel";
 import { attentionRows } from "./homeAttentionModel";
 import { HomeToday } from "./HomeAttention";
@@ -48,6 +52,7 @@ import "./home.css";
 
 const ConfirmList = lazy(() => import("../characters/ConfirmList").then((module) => ({ default: module.ConfirmList })));
 const CatalogReviewDialog = lazy(() => import("../manga/CatalogReviewDialog").then((module) => ({ default: module.CatalogReviewDialog })));
+const TodayPickView = lazy(() => import("./todayPick/TodayPickView").then((module) => ({ default: module.TodayPickView })));
 
 const native = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 type Dialog = ({ kind: "confirm" } & ConfirmScope) | { kind: "duplicates" };
@@ -91,6 +96,7 @@ export type HomeViewProps = {
 
 export function HomeView({ collections, collectionsReady = true, overviewReady = true, reviewCount, unsortedCount, trashCount, refreshVersion = 0, onNavigate, onOpenAsset, onQueuesRequested, notes, confirmSource, confirmApi = taggerDecisionApi, characters = [], classifications = [], now = () => new Date(), avLinkApi, exchange, subscribeDrops, pickFiles, linksRequest }: HomeViewProps) {
   const [cardAlbum, setCardAlbum] = useState(false);
+  const [todayPickMode, setTodayPickMode] = useState<TodayPickMode | null>(null);
   const [linksView, setLinksView] = useState(() => Boolean(linksRequest));
   const panelRef = useRef<HTMLElement>(null);
   useEffect(() => { if (linksRequest) setLinksView(true); }, [linksRequest]);
@@ -409,6 +415,9 @@ export function HomeView({ collections, collectionsReady = true, overviewReady =
   useLaunchReady(!firstLoad, launchHost);
 
   if (linksView) return <HomeLinkVault key={root} expanded store={store} root={root} onBack={() => setLinksView(false)} onOpenNotes={() => onNavigate({ kind: 'notes' })} />;
+  if (todayPickMode) return <Suspense fallback={null}>
+    <TodayPickView initialMode={todayPickMode} classifications={classifications} onBack={() => setTodayPickMode(null)} />
+  </Suspense>;
   if (cardAlbum) return <CardAlbum onBack={() => setCardAlbum(false)} onOpenAsset={onOpenAsset} onCharacter={id => {
     const target = characters.find(character => character.id === id);
     setCardAlbum(false);
@@ -475,6 +484,20 @@ export function HomeView({ collections, collectionsReady = true, overviewReady =
         <HomeDailyCard key={root} root={root} active={active} onAlbum={() => setCardAlbum(true)} />
         <HomeTransfer enabled={active && visible} store={exchange} subscribeDrops={subscribeDrops} pickFiles={pickFiles} onOpenDetail={() => onNavigate({ kind: 'exchange' })} />
       </div>}
+      {!firstLoad && !privacyMode && <section className="home-today-pick-entry" aria-label="오늘의 픽">
+        <SectionLabel title="오늘의 픽" />
+        <div className="home-today-pick-entry__row">
+          <button type="button" className="home-today-pick-entry__btn" onClick={() => setTodayPickMode("manga")}>
+            <BookOpenIcon aria-hidden="true" />망가
+          </button>
+          <button type="button" className="home-today-pick-entry__btn" onClick={() => setTodayPickMode("video")}>
+            <FilmIcon aria-hidden="true" />비디오
+          </button>
+          <button type="button" className="home-today-pick-entry__btn" onClick={() => setTodayPickMode("shorts")}>
+            <PlayCircleIcon aria-hidden="true" />쇼츠
+          </button>
+        </div>
+      </section>}
       {!firstLoad && todayRows.length > 0 && <HomeToday rows={todayRows} animate={false} onOpen={row => {
         if (row.noteId) onNavigate({ kind: 'notes', noteId: row.noteId });
         else if (row.key.startsWith('connection:')) { const problem = problems.find(p => `connection:${p.key}` === row.key); if (problem) onNavigate(problem.view); }

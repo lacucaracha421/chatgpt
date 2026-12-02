@@ -4,7 +4,8 @@ import { pcPerfEnabled, pcFolderReady, pcFolderScope } from "../shared/pcPerfLog
 import { useCoalescedRefreshVersion } from "../shared/useCoalescedRefreshVersion";
 import { libraryContextHandlers } from "./libraryContextItems";
 import { bindMenuItems, imageActionDefs, uniqueSources } from "../shared/contextActions";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { AreaPainted } from "../shared/motion/AreaSwitch";
 import { FolderIcon, FunnelIcon } from "@heroicons/react/24/outline";
 import { ASSET_PAGE_SIZE } from "../library/constants";
 import { useLibrary } from "../library/LibraryContext";
@@ -135,6 +136,16 @@ export function AssetBrowser({ durationFilter = "all", onDurationFilterChange, c
   const [selection, setSelection] = useState<SelectionState>(emptySelection);
   const viewerOriginRect = useRef<TileRect | undefined>(undefined);
   const [viewerAssetId, setViewerAssetId] = useState<string | null>(null);
+  const areaPainted = useContext(AreaPainted);
+  const wasAreaPaintedRef = useRef(areaPainted);
+  useEffect(() => {
+    // Closing a Home-opened viewer switches away via AreaSwitch; once this area finishes hiding,
+    // clear viewerAssetId so the hidden AssetViewer (and any playing video/Radix modal) unmounts cleanly.
+    if (wasAreaPaintedRef.current && !areaPainted && viewerAssetId !== null) {
+      setViewerAssetId(null);
+    }
+    wasAreaPaintedRef.current = areaPainted;
+  }, [areaPainted, viewerAssetId]);
   const [inspectorOpen, setInspectorOpen] = useInfoPanelPreference();
   const [batchPending, setBatchPending] = useState(false);
   const [undoAssetIds, setUndoAssetIds] = useState<string[] | null>(null);

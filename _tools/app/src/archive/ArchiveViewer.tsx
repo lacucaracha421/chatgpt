@@ -81,11 +81,11 @@ type Props = {
   onIndexChange: (nextIndex: number) => void;
   onClose: () => void;
   onToggleFavorite: (item: ArchiveItem) => void;
-  onEditTags: (item: ArchiveItem) => void;
-  onImportToLibrary: (item: ArchiveItem) => void;
+  onEditTags?: (item: ArchiveItem) => void;
+  onImportToLibrary?: (item: ArchiveItem) => void;
   onOpenExternal: (item: ArchiveItem) => void;
   onRevealItem: (item: ArchiveItem) => void;
-  onRequestTrash: (item: ArchiveItem) => void;
+  onRequestTrash?: (item: ArchiveItem) => void;
   onSavePlayback: (itemId: string, resumeMs: number | null, markOpened: boolean) => void;
   onVideoDurationKnown?: (
     itemId: string,
@@ -455,7 +455,7 @@ export function ArchiveViewer({
           onToggleFavorite(item);
           return;
         }
-        if (plain && event.key === "Delete") {
+        if (plain && event.key === "Delete" && onRequestTrash) {
           event.preventDefault();
           onRequestTrash(item);
         }
@@ -566,26 +566,30 @@ export function ArchiveViewer({
                 ref={favoriteButtonRef}
                 onClick={() => onToggleFavorite(item)}
               />
-              <Button
-                className={`asset-viewer__vbtn${item.tags.length > 0 ? " asset-viewer__vbtn--on" : ""}`}
-                size="icon"
-                variant="ghost"
-                aria-label="태그 편집"
-                aria-description={item.tags.length > 0 ? `태그 ${item.tags.length}개` : "태그 편집"}
-                onClick={() => onEditTags(item)}
-              >
-                <TagIcon aria-hidden="true" />
-              </Button>
-              <Button
-                className="asset-viewer__vbtn"
-                size="icon"
-                variant="ghost"
-                aria-label="에셋으로 복사"
-                aria-description="에셋 라이브러리로 복사"
-                onClick={() => onImportToLibrary(item)}
-              >
-                <ArrowDownTrayIcon aria-hidden="true" />
-              </Button>
+              {onEditTags && (
+                <Button
+                  className={`asset-viewer__vbtn${item.tags.length > 0 ? " asset-viewer__vbtn--on" : ""}`}
+                  size="icon"
+                  variant="ghost"
+                  aria-label="태그 편집"
+                  aria-description={item.tags.length > 0 ? `태그 ${item.tags.length}개` : "태그 편집"}
+                  onClick={() => onEditTags(item)}
+                >
+                  <TagIcon aria-hidden="true" />
+                </Button>
+              )}
+              {onImportToLibrary && (
+                <Button
+                  className="asset-viewer__vbtn"
+                  size="icon"
+                  variant="ghost"
+                  aria-label="에셋으로 복사"
+                  aria-description="에셋 라이브러리로 복사"
+                  onClick={() => onImportToLibrary(item)}
+                >
+                  <ArrowDownTrayIcon aria-hidden="true" />
+                </Button>
+              )}
               <Button
                 className="asset-viewer__vbtn"
                 size="icon"
@@ -606,16 +610,18 @@ export function ArchiveViewer({
               >
                 <ArrowTopRightOnSquareIcon aria-hidden="true" />
               </Button>
-              <Button
-                className="asset-viewer__vbtn"
-                size="icon"
-                variant="danger"
-                aria-label="휴지통으로 이동"
-                aria-description="OS 휴지통으로 이동"
-                onClick={() => onRequestTrash(item)}
-              >
-                <TrashIcon aria-hidden="true" />
-              </Button>
+              {onRequestTrash && (
+                <Button
+                  className="asset-viewer__vbtn"
+                  size="icon"
+                  variant="danger"
+                  aria-label="휴지통으로 이동"
+                  aria-description="OS 휴지통으로 이동"
+                  onClick={() => onRequestTrash(item)}
+                >
+                  <TrashIcon aria-hidden="true" />
+                </Button>
+              )}
               <Button
                 className="asset-viewer__vbtn"
                 size="icon"
