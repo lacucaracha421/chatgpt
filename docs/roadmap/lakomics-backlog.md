@@ -581,20 +581,14 @@ Status: `PAUSED` — paused by the user on 2026-10-17 because natural-language s
 - **Later:** inspector description and image-type filter from the captions; precise-mode setting in Settings; laptop query side, needing a smaller text model (the query worker holds about 4.1 GB RAM because the SigLIP text tower is fp32; new images need the main PC to index them); video.
 
 <a id="theme-cassettepunk-001"></a>
-## THEME-CASSETTEPUNK-001 — ARC Raiders × Starfield Cassettepunk dark theme (2026-12-02)
+## THEME-CASSETTEPUNK-001 — Pure Charcoal Cassettepunk theme & Top Deck shell (2026-12-02)
 
-Status: `HOLD` — design direction explored and recorded by user request on 2026-12-02; implementation deferred until later.
+Status: `HOLD` — finalized design rule established on 2026-12-02 in [docs/agents/theme-cassettepunk-spec.md](../agents/theme-cassettepunk-spec.md); implementation deferred until requested.
 
-- **Chosen dark base:** **Warm Cast-Iron (`웜 주철`)** — warm neutral dark without blue cast so Asset Gallery artworks and videos keep accurate colors during long desktop sessions, paired with inverted Vintage Cream surfaces/text and ARC Raiders × Starfield industrial controls (no frosted-glass pill docks, purple/pink gradients, or soft SaaS cards).
-- **Reference palette & token roles:**
-  - **Base surfaces:** background `#141311`, chassis `#1a1815`, panel `#22201c`, recessed well `#0e0d0b`, borders `#322f28` / `#4b463c`.
-  - **Inverted Vintage Cream (`#f2f0dc`, dimmed `#cbc7b3`; muted `#9a9486`, faint `#666156`):** primary text and active tab / selection slabs (inverted from light-card background to dark-mode foreground/active fill).
-  - **Burnt Cassette Orange (`#e5612c` / `#f4723e`):** primary actions, today's date badge, `오늘의 픽`, active viewfinder focus.
-  - **Petrol Teal (`#1e92ad` / `#116278`):** `전송` (Transfer), sync status, secondary telemetry/counts.
-  - **Ochre / Mustard (`#e5b53e`):** new-release highlights and thin 4-color retro-futurist stripe (`Cream · Ochre · Orange · Teal`).
-- **Open choices before implementation:**
-  - Decide whether to keep the existing left icon rail or switch to a top channel bar (and apply the theme PC-first, then tablet in the same round per `DESIGN.md` §12).
-  - Update `DESIGN.md` and `docs/agents/pc-design-reference.md` alongside token/control/chrome implementation when started.
+- **Approved direction (2026-12-02):** **Pure Charcoal (`#161616` / `#1d1d1d` / `#101010`, 0% hue cast)** dark base (superseded the earlier Warm Cast-Iron draft because brown/orange cast in the dark base caused eye strain), **Top Deck** horizontal channel navigation (`01 홈`..`07 전송` + conditional `USB 비밀`, `찾기 Ctrl+Q`, `더보기`), and **Balanced (`균형`)** hardware finish.
+- **Color & craft summary:** 85% Pure Charcoal neutral surfaces, 10% Inverted Vintage Cream (`#f0eee3`) primary text and active tab slabs, 5% functional signal pigments — Burnt Cassette Orange (`#e3602d`), Calibrated Petrol Teal (`#2ba1bc` / `#14667a`), Warm Ochre (`#dfb346`). Single `3px` 4-color cassette datum ribbon at window top; whisper-quiet `#202020` calendar grid lines (`border: 0` reset on cell buttons, top Cream bar on selected day); borderless gallery tiles with hover/selection viewfinder brackets.
+- **Minimal-text / signal-first rule:** Minimize explanatory copy and chrome labels — the user already knows the app. Keep text strictly for essential content/ambiguous actions; communicate status, states, and routine controls via color, LED pips, and geometric symbols.
+- **Rollout scope (when started):** Apply tokens, tactile keycap controls, Top Deck shell, and quiet calendar/gallery rules PC-first (`_tools/app/src/`), bring Android tablet (`_tools/app/mobile-client/`) along in the same round with touch/portrait nav adaptation (`DESIGN.md` §12), and fold the final implemented changes into `DESIGN.md` and `docs/agents/pc-design-reference.md`.
 
 ## Removed as done (2026-10-18)
 

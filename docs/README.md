@@ -23,7 +23,7 @@ Read applicable repository instructions and only the references needed for the t
 Separate implemented facts from authority to change them:
 
 1. Current code, migrations, schemas and contracts define the inspected implementation.
-2. [Repository instructions](../AGENTS.md), [domain vocabulary](../CONTEXT.md) and [design language](../DESIGN.md) define repository and product rules. `DESIGN.md` §12 is the shared PC/tablet foundation; PC design comes first.
+2. [Repository instructions](../AGENTS.md), [domain vocabulary](../CONTEXT.md), [design language](../DESIGN.md) and the approved target theme rule [Pure Charcoal Cassettepunk](agents/theme-cassettepunk-spec.md) define repository and product rules. `DESIGN.md` §12 is the shared PC/tablet foundation; PC design comes first.
 3. [Accepted ADRs](adr/README.md) define architecture constraints. Proposed ADRs, including ADR-0037, remain proposals within their stated scope.
 4. [PC design](agents/pc-design-reference.md), [Works presentation](agents/works-viewer-design.md) and relevant subsystem contracts define stable intent. Dated implementation sections are evidence for their recorded checkpoint.
 5. The [backlog](roadmap/lakomics-backlog.md) records intended work; the [completed ledger](roadmap/lakomics-completed.md) and Git history record closure and provenance.
