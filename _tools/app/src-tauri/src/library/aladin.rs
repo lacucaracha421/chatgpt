@@ -63,13 +63,14 @@ static COMPLETION_SUFFIX: LazyLock<Regex> =
 static PART_MARK: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[\(\[]\s*(?:상|중|하)(?:권)?\s*[\)\]]\s*$").unwrap());
 static RANGE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\d+\s*[~∼～〜]\s*\d+|\d+\s*권?\s*[-–—]\s*\d+\s*권|\d+\s*[-–—]\s*\d+\s*$|전\s*\d+\s*권").unwrap()
+    Regex::new(r"\d+\s*[~∼～〜]\s*\d+|\d+\s*권?\s*[-–—]\s*\d+\s*권|\d+\s*[-–—]\s*\d+\s*[*＊]?\s*$|전\s*\d+\s*권").unwrap()
 });
-static VOLUME_PATTERNS: LazyLock<[Regex; 3]> = LazyLock::new(|| {
+static VOLUME_PATTERNS: LazyLock<[Regex; 4]> = LazyLock::new(|| {
     [
-        r"(?i)(?:\s|^)(?:제\s*)?(\d+)\s*권\s*$",
-        r"(?i)(?:\s|^)(?:vol(?:ume)?\.?)\s*(\d+)\s*$",
-        r"(?:\s|-)(\d+)\s*$",
+        r"(?i)(?:\s|^)(?:제\s*)?(\d+)\s*권\s*[*＊]?\s*$",
+        r"(?i)(?:\s|^)(?:vol(?:ume)?\.?)\s*(\d+)\s*[*＊]?\s*$",
+        r"(?:\s|-)(\d+)\s*[*＊]?\s*$",
+        r"\s*\(\s*([0-9]{1,3})\s*권?\s*\)\s*[*＊]?\s*$",
     ]
     .map(|pattern| Regex::new(pattern).unwrap())
 });
@@ -77,6 +78,12 @@ static VOLUME_PATTERNS: LazyLock<[Regex; 3]> = LazyLock::new(|| {
 /// ("죠죠의 기묘한 모험 제6부 64: 스톤 오션(Stone Ocean)(1)"); the base keeps no part, subtitle or counter.
 static SUBTITLED_VOLUME: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(.+?)\s+(?:제\s*[0-9]+\s*부\s+)?([0-9]{1,3})\s*:\s*\S").unwrap()
+});
+/// `<base> <N> (<subtitle>)`: volume number followed by a parenthesized subtitle that is not a
+/// series marker ("신세기 에반게리온 10 (눈물)"). Checked after `VOLUME_PATTERNS` so titles ending
+/// in a number plus a parenthesized volume ("모브 사이코 100 (1)") read `(1)`.
+static PAREN_SUBTITLED_VOLUME: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(.+?)\s+([0-9]{1,3})(?:\s*권)?\s*\(([^()]+)\)\s*[*＊]?\s*$").unwrap()
 });
 
 /// Words that make a whole token a non-volume product. Compared on tokens (runs of
@@ -222,6 +229,23 @@ pub(crate) fn classify_product(title: &str) -> ProductKind {
             volume_number,
             base_title,
         });
+    }
+    if let Some(captures) = PAREN_SUBTITLED_VOLUME.captures(&cleaned) {
+        let note = captures[3].trim();
+        if !note.is_empty() && !is_series_note(note) {
+            let volume_number = captures[2]
+                .parse::<i64>()
+                .ok()
+                .filter(|number| (1..=999).contains(number));
+            let base_title = captures[1].trim_end_matches([' ', '-', '.']).trim().to_owned();
+            return match volume_number {
+                Some(volume_number) if !base_title.is_empty() => ProductKind::Volume(ParsedVolumeProduct {
+                    volume_number,
+                    base_title,
+                }),
+                _ => ProductKind::Excluded,
+            };
+        }
     }
     ProductKind::Unnumbered(cleaned)
 }

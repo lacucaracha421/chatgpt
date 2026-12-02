@@ -470,15 +470,21 @@ _EDITION_SUFFIX = re.compile(
     + r")[^\]]*\]|(?:(?:초회|초판)\s*)?(?:" + _EDITION_WORDS + r"))\s*\Z", re.IGNORECASE)
 _COMPLETION_SUFFIX = re.compile(r"\s*[\(\[]\s*완결\s*[\)\]]\s*\Z")
 _PART_MARK = re.compile(r"[\(\[]\s*(?:상|중|하)(?:권)?\s*[\)\]]\s*\Z")
-_RANGE = re.compile(r"\d+\s*[~∼～〜]\s*\d+|\d+\s*권?\s*[-–—]\s*\d+\s*권|\d+\s*[-–—]\s*\d+\s*\Z|전\s*\d+\s*권")
+_RANGE = re.compile(
+    r"\d+\s*[~∼～〜]\s*\d+|\d+\s*권?\s*[-–—]\s*\d+\s*권|\d+\s*[-–—]\s*\d+\s*[*＊]?\s*\Z|전\s*\d+\s*권")
 _VOLUME_PATTERNS = (
-    re.compile(r"(?:\s|^)(?:제\s*)?(\d+)\s*권\s*\Z", re.IGNORECASE),
-    re.compile(r"(?:\s|^)(?:vol(?:ume)?\.?)\s*(\d+)\s*\Z", re.IGNORECASE),
-    re.compile(r"(?:\s|-)(\d+)\s*\Z"),
+    re.compile(r"(?:\s|^)(?:제\s*)?(\d+)\s*권\s*[*＊]?\s*\Z", re.IGNORECASE),
+    re.compile(r"(?:\s|^)(?:vol(?:ume)?\.?)\s*(\d+)\s*[*＊]?\s*\Z", re.IGNORECASE),
+    re.compile(r"(?:\s|-)(\d+)\s*[*＊]?\s*\Z"),
+    re.compile(r"\s*\(\s*([0-9]{1,3})\s*권?\s*\)\s*[*＊]?\s*\Z"),
 )
 # "<base> [제M부 ]<N>: <subtitle>": the volume number sits before a colon and a subtitle
 # ("죠죠의 기묘한 모험 제6부 64: 스톤 오션(Stone Ocean)(1)"); base never keeps the part, subtitle or counter.
 _SUBTITLED_VOLUME = re.compile(r"\A(.+?)\s+(?:제\s*[0-9]+\s*부\s+)?([0-9]{1,3})\s*:\s*\S")
+# "<base> <N> (<subtitle>)": volume number followed by a parenthesized subtitle that is not a
+# series marker ("신세기 에반게리온 10 (눈물)"). Checked after _VOLUME_PATTERNS so "모브 사이코 100 (1)"
+# reads (1) as the volume.
+_PAREN_SUBTITLED_VOLUME = re.compile(r"\A(.+?)\s+([0-9]{1,3})(?:\s*권)?\s*\(([^()]+)\)\s*[*＊]?\s*\Z")
 # Whole-token exclusions (never substrings: "소설가의" is not "소설"); see aladin.rs.
 _EXCLUDED_TOKENS = frozenset((
     "소설", "소설판", "소설책", "노벨", "라이트노벨", "화집", "화보집", "설정집", "팬북", "아트북",
@@ -574,6 +580,13 @@ def classify_product(title):
             return None
         base = cleaned[:match.start()].rstrip(" -.").strip()
         return (number, base) if base else None
+    paren = _PAREN_SUBTITLED_VOLUME.match(cleaned)
+    if paren is not None:
+        note = paren.group(3).strip()
+        if note and not _SERIES_NOTE.search(note):
+            number = int(paren.group(2))
+            base = paren.group(1).rstrip(" -.").strip()
+            return (number, base) if 1 <= number <= 999 and base else None
     return (0, cleaned)
 
 

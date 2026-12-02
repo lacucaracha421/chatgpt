@@ -30,7 +30,14 @@
     {"id": "jo-80", "title": "죠죠의 기묘한 모험 제6부 80: 스톤 오션(Stone Ocean)(17)", "author": "아라키 히로히코", "publisher": "문학동네", "isbn13": "9780000000180", "date": null},
     {"id": "jo-a10", "title": "죠죠의 기묘한 모험 10: 선혈의 비눗방울", "author": "아라키 히로히코", "publisher": "애니북스", "isbn13": "9780000000210", "date": null},
     {"id": "lion-1", "title": "죠죠리온 1: 어서 오세요, 모리오초에", "author": "아라키 히로히코", "publisher": "문학동네", "isbn13": "9780000000301", "date": null},
-    {"id": "lion-10", "title": "죠죠리온 10: 로카카카 나무를 쫓아라!", "author": "아라키 히로히코", "publisher": "문학동네", "isbn13": "9780000000310", "date": null}
+    {"id": "lion-10", "title": "죠죠리온 10: 로카카카 나무를 쫓아라!", "author": "아라키 히로히코", "publisher": "문학동네", "isbn13": "9780000000310", "date": null},
+    {"id": "ranma-1", "title": "란마 1/2(1)(완전판)", "author": "타카하시 루미코", "publisher": "서울미디어코믹스(서울문화사)", "isbn13": "9788953216860", "date": null},
+    {"id": "ranma-2", "title": "란마 1/2(2)(완전판)", "author": "타카하시 루미코", "publisher": "서울미디어코믹스(서울문화사)", "isbn13": "9788953216877", "date": null},
+    {"id": "live-2", "title": "りぶねす 2*", "author": "堂本裕貴／著", "publisher": "講談社コミック", "isbn13": "9784063954241", "date": null},
+    {"id": "live-4", "title": "りぶねす 4*", "author": "堂本 裕貴 著", "publisher": "講談社コミック", "isbn13": "9784063956566", "date": null},
+    {"id": "eva-9", "title": "신세기 에반게리온. 9", "author": "Gainax, Khara", "publisher": "대원씨아이", "isbn13": "9788925200651", "date": null},
+    {"id": "eva-10", "title": "신세기 에반게리온 10 (눈물)", "author": "Gainax, Khara", "publisher": "대원씨아이", "isbn13": "9788925200668", "date": null},
+    {"id": "eva-11", "title": "신세기 에반게리온. 11", "author": "Gainax, Khara", "publisher": "대원씨아이", "isbn13": "9788925266503", "date": null}
   ],
   "groups": [
     {"title": "Series (1부)", "author": "작가", "publisher": "출판", "fingerprint": "aa37bc1dbaaf25fe5e8895497e233471df533ee2c85792985ca81350b1691b73", "volumes": [[1, "part-0"]], "ignored": 0},
@@ -44,9 +51,12 @@
     {"title": "Series (시즌)", "author": "작가", "publisher": "출판", "fingerprint": "b681a0979b69dd321ae75477ff6cfcc8e0c0b0ddf43ef64f3b277c0a3a0e9458", "volumes": [[1, "part-4"]], "ignored": 0},
     {"title": "Series (신장판)", "author": "작가", "publisher": "출판", "fingerprint": "b42ed05a884fbd597ed95aa91125ecf1d3d03a5ef46cb676bd0aaf1874abcb92", "volumes": [[1, "part-8"]], "ignored": 0},
     {"title": "Series (외전)", "author": "작가", "publisher": "출판", "fingerprint": "1de844e730b9002ca5d881113cdc71dd1b09c84dc7fa31ad4c42291d52e89428", "volumes": [[1, "part-3"]], "ignored": 0},
+    {"title": "りぶねす", "author": "堂本裕貴／著", "publisher": "講談社コミック", "fingerprint": "a23e074b16dd9d738a638a82f50bb6cab4bd0d105f83fe6fd02cdd2964c22d44", "volumes": [[2, "live-2"], [4, "live-4"]], "ignored": 0},
+    {"title": "란마 1/2", "author": "타카하시 루미코", "publisher": "서울미디어코믹스(서울문화사)", "fingerprint": "f862cfdc85a4ff6284456a185f901415ae4d9dea6fa0a0635a8740f121ea7ff3", "volumes": [[1, "ranma-1"], [2, "ranma-2"]], "ignored": 0},
     {"title": "마법 소녀를", "author": "작가", "publisher": "에이템포", "fingerprint": "2225cd8404fa48d51b61f1658428c7d27f3f0da581e8b7df437ff47f008d4053", "volumes": [[1, "m1"], [2, "m2"]], "ignored": 1},
     {"title": "별의 아이", "author": "작가", "publisher": "출판", "fingerprint": "bc3f0d7e2a47bd78d2382f3f745dc02e7ebca9a39af9912b0620dc8b2f339378", "volumes": [[1, "o1"]], "ignored": 0},
     {"title": "봇치·더·록!", "author": "하마지 아키", "publisher": "학산문화사", "fingerprint": "ab4cddbcc0af4dcd5295c8f3e26f8966251b920f271624f029b4009ab53e350c", "volumes": [[1, "b1"], [2, "b2"]], "ignored": 0},
+    {"title": "신세기 에반게리온", "author": "Gainax, Khara", "publisher": "대원씨아이", "fingerprint": "469e65dee00335ebe169d07f582abe88af99ea115eeb289b75477bd859bec29e", "volumes": [[9, "eva-9"], [10, "eva-10"], [11, "eva-11"]], "ignored": 0},
     {"title": "위치 워치", "author": "시노하라 켄타", "publisher": "(주)서울문화사", "fingerprint": "87f813738c4c66000eaa6a9d34a0280e2f9a03973ea02804284fd1302528bf2f", "volumes": [[1, "w1"], [2, "w2"]], "ignored": 0},
     {"title": "죠죠리온", "author": "아라키 히로히코", "publisher": "문학동네", "fingerprint": "966142066b402b4e010a59d86e2cff596826ca84a49b0032a0618886aa3a16d1", "volumes": [[1, "lion-1"], [10, "lion-10"]], "ignored": 0},
     {"title": "죠죠의 기묘한 모험", "author": "아라키 히로히코", "publisher": "문학동네", "fingerprint": "a505d92bdd7380d3662ff004d55d0794f4fd9146e95816268e380082a1438573", "volumes": [[10, "jo-10"], [18, "jo-18"], [28, "jo-28"], [47, "jo-47"], [64, "jo-64"], [80, "jo-80"]], "ignored": 0},

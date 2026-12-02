@@ -98,6 +98,26 @@
     {"title": "던전밥 0: 부제", "kind": "excluded"},
     {"title": "던전밥 3: 1~5", "kind": "excluded"},
     {"title": "던전밥 소설 3: 부제", "kind": "excluded"},
-    {"title": "던전밥 1.5: 부제", "kind": "excluded"}
+    {"title": "던전밥 1.5: 부제", "kind": "excluded"},
+    {"title": "란마 1/2(2)(완전판)", "kind": "volume", "volume": 2, "base": "란마 1/2"},
+    {"title": "란마 1/2(32)(완전판)", "kind": "volume", "volume": 32, "base": "란마 1/2"},
+    {"title": "란마 1/2 (1권)", "kind": "volume", "volume": 1, "base": "란마 1/2"},
+    {"title": "모브 사이코 100 (1)", "kind": "volume", "volume": 1, "base": "모브 사이코 100"},
+    {"title": "작품명 (2024)", "kind": "unnumbered", "volume": 0, "base": "작품명 (2024)"},
+    {"title": "작품명 (0)", "kind": "excluded"},
+    {"title": "(2)", "kind": "excluded"},
+    {"title": "りぶねす 4*", "kind": "volume", "volume": 4, "base": "りぶねす"},
+    {"title": "木曜日のフルット 1*", "kind": "volume", "volume": 1, "base": "木曜日のフルット"},
+    {"title": "던전밥 4* (특장판)", "kind": "volume", "volume": 4, "base": "던전밥"},
+    {"title": "던전밥 1-5*", "kind": "excluded"},
+    {"title": "신세기 에반게리온 10 (눈물)", "kind": "volume", "volume": 10, "base": "신세기 에반게리온"},
+    {"title": "신세기 에반게리온. 10 (눈물)", "kind": "volume", "volume": 10, "base": "신세기 에반게리온"},
+    {"title": "신세기 에반게리온 10권 (눈물)", "kind": "volume", "volume": 10, "base": "신세기 에반게리온"},
+    {"title": "신세기 에반게리온 10 (눈물) (특별판)", "kind": "volume", "volume": 10, "base": "신세기 에반게리온"},
+    {"title": "신세기 에반게리온 10 (신장판)", "kind": "unnumbered", "volume": 0, "base": "신세기 에반게리온 10 (신장판)"},
+    {"title": "체인소맨 1 (2부)", "kind": "unnumbered", "volume": 0, "base": "체인소맨 1 (2부)"},
+    {"title": "란마 1/2 (부제)", "kind": "unnumbered", "volume": 0, "base": "란마 1/2 (부제)"},
+    {"title": "스파이 패밀리 2024 (부제)", "kind": "unnumbered", "volume": 0, "base": "스파이 패밀리 2024 (부제)"},
+    {"title": "던전밥 0 (부제)", "kind": "excluded"}
   ]
 }
