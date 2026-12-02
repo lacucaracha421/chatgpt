@@ -357,11 +357,14 @@ CATALOG_CACHE_TTL_SECONDS = 60
 CATALOG_CACHE_MAX_BYTES = 32 * 1024 * 1024
 CATALOG_CACHE_MAX_ENTRIES = 128
 CATALOG_CURSOR_MAX = 9223372036854775807
-from threading import Lock as _CatalogCacheLock
+from threading import Event as _CatalogEvent, Lock as _CatalogCacheLock, Thread as _CatalogThread
 
 # Dict insertion order is the LRU order; hits move to the end without renewing TTL.
 _catalog_cache: dict[str, tuple[float, int, bytes]] = {}
 _catalog_cache_lock = _CatalogCacheLock()
+_catalog_stream_inflight: dict[str, "_CatalogGalleryStream"] = {}
+CATALOG_STREAM_TIMEOUT_SECONDS = 15
+CATALOG_STREAM_INITIAL_DEFAULT = 20
 
 
 def _catalog_cache_expire(now: float) -> None:
@@ -377,6 +380,7 @@ def _catalog_fetch_once(url: str) -> tuple[int, bytes]:
     command = [
         "curl",
         "--silent",
+        "--compressed",
         "--show-error",
         "--location",
         "--max-redirs",
@@ -483,6 +487,176 @@ def _catalog_cached_get(url: str) -> Response:
     return Response(content=body, status_code=200, media_type="text/html")
 
 
+class _CatalogGalleryStream:
+    """In-flight streaming gallery HTML fetch that surfaces early pages while finishing into cache."""
+
+    def __init__(self, url: str, target_initial: int):
+        self.url = url
+        self.target_initial = max(1, target_initial)
+        self.prefix_ready = _CatalogEvent()
+        self.done = _CatalogEvent()
+        self.prefix_pages: list[dict] | None = None
+        self.full_pages: list[dict] | None = None
+        self.error: HTTPException | None = None
+
+
+def _catalog_cache_store(url: str, started: float, status: int, body: bytes) -> None:
+    with _catalog_cache_lock:
+        finished = time.monotonic()
+        _catalog_cache_expire(finished)
+        if (finished - started < CATALOG_CACHE_TTL_SECONDS
+                and len(body) <= CATALOG_CACHE_MAX_BYTES and CATALOG_CACHE_MAX_ENTRIES > 0):
+            _catalog_cache.pop(url, None)
+            _catalog_cache[url] = (started, status, body)
+            total = sum(len(entry[2]) for entry in _catalog_cache.values())
+            while total > CATALOG_CACHE_MAX_BYTES or len(_catalog_cache) > CATALOG_CACHE_MAX_ENTRIES:
+                oldest = next(iter(_catalog_cache))
+                total -= len(_catalog_cache.pop(oldest)[2])
+
+
+def _catalog_http_error(status: int, body: bytes) -> HTTPException:
+    if status == 0:
+        return HTTPException(status_code=502, detail="k-hentai temporarily unavailable (DNS/connect/timeout)")
+    if status >= 500:
+        return HTTPException(status_code=502, detail=f"k-hentai unreachable (upstream status {status})")
+    if status == 404:
+        return HTTPException(status_code=404, detail="work not found on k-hentai")
+    if status in (403, 429, 451):
+        return HTTPException(status_code=502, detail=f"k-hentai rejected the request (upstream status {status})")
+    if status != 200 or not body:
+        return HTTPException(status_code=502, detail=f"k-hentai returned HTTP {status} with no content")
+    return HTTPException(status_code=502, detail="k-hentai response too large")
+
+
+def _run_gallery_stream(stream: _CatalogGalleryStream) -> None:
+    from mobile_catalog import parse_reader_pages, parse_reader_pages_prefix
+
+    marker = b"\nLAKOMICS_HTTP_STATUS:"
+    started = time.monotonic()
+    command = [
+        "curl",
+        "--silent",
+        "--compressed",
+        "--show-error",
+        "--location",
+        "--max-redirs",
+        "3",
+        "--connect-timeout",
+        str(CATALOG_TIMEOUT_SECONDS),
+        "--max-time",
+        str(CATALOG_STREAM_TIMEOUT_SECONDS),
+        "--max-filesize",
+        str(CATALOG_MAX_BODY_BYTES + 1),
+        "--doh-url",
+        CATALOG_DOH_URL,
+        "--header",
+        f"User-Agent: {CATALOG_UA}",
+        "--header",
+        f"Accept-Language: {CATALOG_ACCEPT_LANGUAGE}",
+        "--header",
+        "Accept: text/html,application/json;q=0.9,*/*;q=0.8",
+        "--output",
+        "-",
+        "--write-out",
+        marker.decode() + "%{http_code}",
+        stream.url,
+    ]
+    proc = None
+    try:
+        proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        assert proc.stdout is not None
+        buf = bytearray()
+        cap = CATALOG_MAX_BODY_BYTES + len(marker) + 16
+        while True:
+            chunk = proc.stdout.read(8192)
+            if not chunk:
+                break
+            buf.extend(chunk)
+            if len(buf) > cap:
+                proc.kill()
+                stream.error = HTTPException(status_code=502, detail="k-hentai response too large")
+                return
+            if stream.prefix_pages is None and b"const gallery" in buf.lower():
+                pages, closed = parse_reader_pages_prefix(buf.decode("utf-8", errors="ignore"), stream.target_initial)
+                if pages and (closed or len(pages) >= stream.target_initial):
+                    stream.prefix_pages = pages
+                    stream.prefix_ready.set()
+        returncode = proc.wait(timeout=CATALOG_STREAM_TIMEOUT_SECONDS + 1)
+        raw = bytes(buf)
+        body, separator, status_bytes = raw.rpartition(marker)
+        if not separator:
+            stream.error = _catalog_http_error(0, b"")
+            return
+        try:
+            status = int(status_bytes)
+        except ValueError:
+            stream.error = _catalog_http_error(0, b"")
+            return
+        if len(body) > CATALOG_MAX_BODY_BYTES:
+            stream.error = HTTPException(status_code=502, detail="k-hentai response too large")
+            return
+        if returncode != 0:
+            stream.error = _catalog_http_error(0, b"")
+            return
+        if status != 200 or not body:
+            stream.error = _catalog_http_error(status, body)
+            return
+        _catalog_cache_store(stream.url, started, status, body)
+        stream.full_pages = parse_reader_pages(body.decode("utf-8"))
+    except HTTPException as exc:
+        if proc is not None and proc.poll() is None:
+            proc.kill()
+        stream.error = exc
+    except Exception:
+        if proc is not None and proc.poll() is None:
+            proc.kill()
+        stream.error = HTTPException(status_code=502, detail="k-hentai temporarily unavailable (DNS/connect/timeout)")
+    finally:
+        with _catalog_cache_lock:
+            if _catalog_stream_inflight.get(stream.url) is stream:
+                del _catalog_stream_inflight[stream.url]
+        stream.prefix_ready.set()
+        stream.done.set()
+
+
+def _catalog_stream_gallery(work_id: int, initial_pages: int | None = None) -> tuple[list[dict], bool]:
+    """Return ``(pages, complete)`` for a k-hentai gallery, surfacing early pages while streaming."""
+    from mobile_catalog import parse_reader_pages
+
+    url = f"{KHENTAI_ORIGIN}/r/{work_id}"
+    now = time.monotonic()
+    with _catalog_cache_lock:
+        _catalog_cache_expire(now)
+        cached = _catalog_cache.pop(url, None)
+        if cached is not None:
+            _catalog_cache[url] = cached
+            _, _, body = cached
+            return parse_reader_pages(body.decode("utf-8")), True
+        stream = _catalog_stream_inflight.get(url)
+        if stream is None:
+            target = initial_pages if initial_pages is not None else CATALOG_STREAM_INITIAL_DEFAULT
+            stream = _CatalogGalleryStream(url, target)
+            _catalog_stream_inflight[url] = stream
+            _CatalogThread(target=_run_gallery_stream, args=(stream,), daemon=True).start()
+    wait_limit = CATALOG_STREAM_TIMEOUT_SECONDS + 2
+    if initial_pages is not None:
+        stream.prefix_ready.wait(wait_limit)
+        if stream.done.is_set():
+            if stream.error is not None:
+                raise stream.error
+            if stream.full_pages is not None:
+                return stream.full_pages, True
+            raise HTTPException(status_code=502, detail="Catalog pages are unavailable")
+        if stream.prefix_pages:
+            return stream.prefix_pages[:initial_pages], False
+    stream.done.wait(wait_limit)
+    if stream.error is not None:
+        raise stream.error
+    if stream.full_pages is not None:
+        return stream.full_pages, True
+    raise HTTPException(status_code=502, detail="k-hentai temporarily unavailable (DNS/connect/timeout)")
+
+
 
 
 @app.get("/v1/catalog/search-page")
@@ -523,6 +697,21 @@ def catalog_gallery(work_id: int, authorization: str | None = Header(default=Non
     if work_id <= 0:
         raise HTTPException(status_code=400, detail="work id must be a positive id")
     return _catalog_cached_get(f"{KHENTAI_ORIGIN}/r/{work_id}")
+
+
+@app.get("/v1/catalog/gallery/{work_id}/pages")
+def catalog_gallery_pages(
+    work_id: int,
+    initial: int | None = None,
+    authorization: str | None = Header(default=None),
+):
+    require_auth(authorization)
+    if work_id <= 0:
+        raise HTTPException(status_code=400, detail="work id must be a positive id")
+    if initial is not None and not 1 <= initial <= 100:
+        raise HTTPException(status_code=400, detail="initial must be between 1 and 100")
+    pages, complete = _catalog_stream_gallery(work_id, initial)
+    return {"workId": str(work_id), "complete": complete, "pages": pages}
 
 
 # --- Mobile Capture Inbox v1 -----------------------------------------------
@@ -894,6 +1083,7 @@ startup_mobile_catalog = register_mobile_catalog(
     lambda work_id: _catalog_cached_get(f"{KHENTAI_ORIGIN}/r/{work_id}").body.decode("utf-8"),
     refresh_fetcher=_catalog_refresh_page,
     require_client=require_client, require_publisher=require_publisher,
+    gallery_prefix_fetcher=_catalog_stream_gallery,
 )
 
 # Manga Catalog duplicate-edition candidates (PC-published) and shared review decisions.

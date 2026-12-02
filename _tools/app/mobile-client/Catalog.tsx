@@ -54,6 +54,13 @@ function lruSet<K,V>(map:Map<K,V>,key:K,value:V,limit:number){map.delete(key);ma
 /** The one background reader-manifest request for the currently selected work. */
 type ReaderPrefetch={cacheKey:string;owner:string;controller:AbortController;promise:Promise<CatalogReaderManifest>};
 function readerCacheKey(item:Pick<CatalogItem,'provider'|'providerWorkId'>,revision:string,filterKey:string){return `${revision}:${filterKey}:${item.provider}:${item.providerWorkId}`;}
+const PROGRESSIVE_THRESHOLD_PAGES=24;
+const PROGRESSIVE_INITIAL_PAGES=20;
+const HOT_SORT_OPTIONS=[
+  {value:'hotDay' as const,label:'오늘',ariaLabel:'오늘 인기'},
+  {value:'hotWeek' as const,label:'주간',ariaLabel:'주간 인기'},
+  {value:'hotMonth' as const,label:'월간',ariaLabel:'월간 인기'},
+];
 
 /** Covers readied before a replacing list commits: the portrait first screen. */
 const FIRST_SCREEN_COVERS=12;
@@ -350,34 +357,35 @@ function CatalogContent({active,visible=active,prefetch=false,paused,backRef,end
     return()=>controller.abort();
   },[selected?.groupId,detailContext,detailRevision,editionCursor,active,paused,detailRefresh,detailFilterKey]);
   useEffect(()=>{
-    // The detail page is already open, so the reader manifest can be fetched while the
-    // user decides. This is manifest-only: page bytes stay demand-driven. It waits for
-    // the settled list identity so a request is not issued for a context that the
-    // capability decision is about to invalidate.
-    if(privacy||!active||paused||!listReady||!selected||!detail||!detailContext||!detailRevision||reader)return;
+    // Start fetching the reader manifest as soon as a work is opened (in parallel with detail).
+    // For long works, request the initial prefix so the reader can open immediately.
+    if(privacy||!active||paused||!listReady||!selected||!detailContext||!detailRevision||reader)return;
     const owner=readerOwner,revision=detailRevision,cacheKey=readerCacheKey(selected,revision,detailFilterKey);
     if(readerPrefetch.current?.cacheKey===cacheKey&&readerPrefetch.current.owner===owner)return;
     readerPrefetch.current?.controller.abort();readerPrefetch.current=null;
     if(lruGet(readerCache.current,cacheKey))return;
     const controller=new AbortController();
-    const promise=api<CatalogReaderManifest>(catalogReaderPath(selected,detailContext),controller.signal);
+    const initial=selected.fileCount>PROGRESSIVE_THRESHOLD_PAGES?PROGRESSIVE_INITIAL_PAGES:undefined;
+    const promise=api<CatalogReaderManifest>(catalogReaderPath(selected,detailContext,initial),controller.signal);
     readerPrefetch.current={cacheKey,owner,controller,promise};
     // A transport that ignores abort must still be unable to publish stale work.
     void promise.then(result=>{
       if(controller.signal.aborted||currentReaderOwner.current!==owner||result.publicationRevision!==revision||result.provider!==selected.provider||result.providerWorkId!==selected.providerWorkId)return;
-      lruSet(readerCache.current,cacheKey,result,24);
+      if(result.complete!==false)lruSet(readerCache.current,cacheKey,result,24);
     }).catch(()=>{/* Background work stays invisible; the 읽기 action is the retry path. */}).finally(()=>{if(readerPrefetch.current?.controller===controller)readerPrefetch.current=null;});
   // Identity keys, so a bookmark toggle (a new `selected`/`detail` copy) does not re-request it.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[privacy,active,paused,listReady,selectedKey,!!detail,detailContext,detailRevision,reader,readerOwner,detailFilterKey]);
+  },[privacy,active,paused,listReady,selectedKey,detailContext,detailRevision,reader,readerOwner,detailFilterKey]);
 
-  function closeReader(){readerRequest.current?.abort();readerRequest.current=null;setReaderBusy(false);setReader(null);}
+  const readerCompleteRequest=useRef<AbortController|null>(null);
+  function closeReader(){readerRequest.current?.abort();readerRequest.current=null;readerCompleteRequest.current?.abort();readerCompleteRequest.current=null;setReaderBusy(false);setReader(null);}
   useEffect(()=>{if(privacy){closeReader();readerPrefetch.current?.controller.abort();readerPrefetch.current=null;}},[privacy]);
   const loadReader=(force=false)=>{
     if(!force)beginScreenTiming('catalog.reader','open');
     if(privacy||!active||paused||!selected||!detailContext||!detailRevision)return;const owner=readerOwner;const cacheKey=readerCacheKey(selected,detailRevision,detailFilterKey);
     if(!force){const cached=lruGet(readerCache.current,cacheKey);if(cached){setReader(cached);setReaderError('');return;}}
-    readerRequest.current?.abort();const controller=new AbortController();readerRequest.current=controller;setReaderBusy(true);setReaderError('');
+    readerRequest.current?.abort();readerCompleteRequest.current?.abort();readerCompleteRequest.current=null;
+    const controller=new AbortController();readerRequest.current=controller;setReaderBusy(true);setReaderError('');
     // An explicit Read adopts the request that is already in flight for this exact
     // publication/work/context instead of asking the server for a second copy. A forced
     // refresh discards that request and asks the server for a fresh manifest.
@@ -385,9 +393,24 @@ function CatalogContent({active,visible=active,prefetch=false,paused,backRef,end
     // A forced refresh must not adopt the background request, and the background request
     // must not publish itself after the user asked for fresh data.
     if(running&&!reusable){running.controller.abort();readerPrefetch.current=null;}
-    const request=reusable?reusable.promise:api<CatalogReaderManifest>(catalogReaderPath(selected,detailContext),controller.signal);
+    const initial=!force&&selected.fileCount>PROGRESSIVE_THRESHOLD_PAGES?PROGRESSIVE_INITIAL_PAGES:undefined;
+    const request=reusable?reusable.promise:api<CatalogReaderManifest>(catalogReaderPath(selected,detailContext,initial),controller.signal);
+    const workRef=selected,knownTotal=detail?.fileCount??selected.fileCount;
     void request.then(result=>{
-      if(controller.signal.aborted||currentReaderOwner.current!==owner||result.publicationRevision!==detailRevision||result.provider!==selected.provider||result.providerWorkId!==selected.providerWorkId)return;lruSet(readerCache.current,cacheKey,result,24);setReader(result);
+      if(controller.signal.aborted||currentReaderOwner.current!==owner||result.publicationRevision!==detailRevision||result.provider!==workRef.provider||result.providerWorkId!==workRef.providerWorkId)return;
+      if(result.complete!==false){
+        lruSet(readerCache.current,cacheKey,result,24);
+        setReader(result);
+        return;
+      }
+      setReader({...result,totalPages:Math.max(result.pages.length,knownTotal)});
+      // Join the already-running server stream to upgrade silently to the full page list.
+      const follow=new AbortController();readerCompleteRequest.current=follow;
+      void api<CatalogReaderManifest>(catalogReaderPath(workRef,detailContext),follow.signal).then(full=>{
+        if(follow.signal.aborted||currentReaderOwner.current!==owner||full.publicationRevision!==detailRevision||full.provider!==workRef.provider||full.providerWorkId!==workRef.providerWorkId)return;
+        lruSet(readerCache.current,cacheKey,{...full,complete:true},24);
+        setReader(current=>current&&current.provider===full.provider&&current.providerWorkId===full.providerWorkId?{...full,complete:true}:current);
+      }).catch(()=>{/* Retry/refresh inside reader handles recovery if completion fails. */}).finally(()=>{if(readerCompleteRequest.current===follow)readerCompleteRequest.current=null;});
     }).catch(reason=>{if(!controller.signal.aborted)setReaderError(catalogError(reason)||errorText(reason));}).finally(()=>{if(readerRequest.current===controller){readerRequest.current=null;setReaderBusy(false);}});
   };
   function visibleEditionBookmark(item:CatalogEditions['items'][number]){
@@ -588,6 +611,7 @@ function CatalogContent({active,visible=active,prefetch=false,paused,backRef,end
     <div className="catalog-content" style={{display:selected?'none':undefined}}>
       {searching?<TopBarSearch title="카탈로그" search={localFind} menu={refreshMenu} loading={(source==='somi'||busy||refreshState.sending||refreshState.running)&&'카탈로그 불러오는 중'} onClose={closeSearch}>{searchForm}</TopBarSearch>
       :<TopBar barRef={sources.barRef} loading={(source==='somi'||busy||refreshState.sending||refreshState.running)&&'카탈로그 불러오는 중'} title={<>{sources.title('카탈로그')}{page?.countStatus==='ready'&&page.totalCount!=null&&<span className="numeric muted catalog-total">{displayCount(page.totalCount)}</span>}</>}
+        itemAction={!bookmarkScope&&!indexFilter&&!query.text?<SegmentedControl className="catalog-topbar-quick" label="인기 정렬" options={HOT_SORT_OPTIONS} value={catalogQuery.sort as 'hotDay'|'hotWeek'|'hotMonth'} onChange={value=>{if(query.sort!==value)change({sort:value});}}/>:undefined}
         search={localFind} menu={refreshMenu}/>}
       {!searching&&sources.shade}
       <div ref={list} className="catalog-scroll" onScroll={event=>{scroll.current=event.currentTarget.scrollTop;if(nearEnd(event.currentTarget))loadMore();}}>

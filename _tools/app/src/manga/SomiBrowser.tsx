@@ -13,6 +13,7 @@ import { BookmarkToggle } from "../shared/ui/BookmarkToggle";
 import { Button } from "../shared/ui/Button";
 import { EmptyState } from "../shared/ui/EmptyState";
 import { Menu } from "../shared/ui/Menu";
+import { SegmentedControl } from "../shared/ui/SegmentedControl";
 import { Toast } from "../shared/ui/Toast";
 import { useAutoDismiss } from "../shared/ui/useAutoDismiss";
 import { useDelayedBusy } from "../shared/useDelayedBusy";
@@ -350,6 +351,9 @@ export function SomiBrowser({ active, requested, onReady, onSourceChange, bookma
   const search = { scope: "소미", label: "소미 검색", query, onApply: (text: string) => apply(text) };
   return <section className="manga-browser online-catalog" aria-label="소미 망가">
     {active && <MangaToolbar source={source} onSourceChange={onSourceChange} countLabel={countLabel}
+      quickFilter={loggedIn && !bookmarked
+        ? <SegmentedControl className="manga-toolbar__quick-switch" label="소미 기간" options={periods} value={String(days ?? "all")} onChange={value => { if (value === "all") apply(query, sort, null); else apply(query, "votes", Number(value)); }} />
+        : undefined}
       controls={(bookmarkSwitch || loggedIn) && <>{bookmarkSwitch}{loggedIn && <MangaViewMenu choices={[
         { label: "정렬", value: sort, options: bookmarked ? [{ value: "added", label: "추가순" }, ...sorts] : sorts, onChange: value => apply(query, value as SomiSort) },
         { label: "기간", value: String(days ?? "all"), options: periods, onChange: value => { if (value === "all") apply(query, sort, null); else apply(query, "votes", Number(value)); } },

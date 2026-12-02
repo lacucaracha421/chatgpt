@@ -3286,6 +3286,7 @@ fn resolved_gallery_from_cache_or_source(
             identity: CatalogWorkIdentity::khentai(work_id),
             page_count: manifest.pages.len() as u32,
             page_urls: manifest.pages.into_iter().map(|page| page.url).collect(),
+            complete: true,
         });
     }
     let pages = crate::library::remote_gallery::fetch_khentai_gallery(work_id, source)?;
@@ -3299,12 +3300,14 @@ fn resolved_gallery_from_cache_or_source(
         identity: CatalogWorkIdentity::khentai(work_id),
         page_count,
         page_urls,
+        complete: true,
     })
 }
 
 #[tauri::command]
 pub async fn resolve_online_catalog_work(
     identity: CatalogWorkIdentity,
+    initial_pages: Option<u32>,
     state: State<'_, AppState>,
 ) -> Result<ResolvedGallery, CommandError> {
     let work_id = identity.khentai_numeric_id()?;
@@ -3314,10 +3317,57 @@ pub async fn resolve_online_catalog_work(
         .cloud_sync_config()
         .ok()
         .and_then(|config| config.api_base_url);
+    let initial = initial_pages.filter(|count| (1..=100).contains(count));
     tauri::async_runtime::spawn_blocking(move || -> Result<ResolvedGallery, LibraryError> {
         match vps_base_url.as_deref() {
             Some(base_url) => {
+                if let Some(manifest) =
+                    crate::library::remote_gallery::load_valid_manifest(&root, work_id)?
+                {
+                    return Ok(ResolvedGallery {
+                        identity: CatalogWorkIdentity::khentai(work_id),
+                        page_count: manifest.pages.len() as u32,
+                        page_urls: manifest.pages.into_iter().map(|page| page.url).collect(),
+                        complete: true,
+                    });
+                }
                 let client = crate::catalog_source::VpsCatalogSource::new(base_url)?;
+                if let Some(limit) = initial {
+                    if let Ok((pages, complete)) = client.fetch_gallery_pages(work_id, Some(limit)) {
+                        let page_count = pages.len() as u32;
+                        let page_urls = pages.iter().map(|page| page.url.clone()).collect();
+                        if complete {
+                            crate::library::remote_gallery::write_manifest(
+                                &root,
+                                &crate::library::remote_gallery::RemoteGalleryManifest::khentai(
+                                    work_id, pages,
+                                ),
+                            )?;
+                        }
+                        return Ok(ResolvedGallery {
+                            identity: CatalogWorkIdentity::khentai(work_id),
+                            page_count,
+                            page_urls,
+                            complete,
+                        });
+                    }
+                }
+                if let Ok((pages, true)) = client.fetch_gallery_pages(work_id, None) {
+                    let page_count = pages.len() as u32;
+                    let page_urls = pages.iter().map(|page| page.url.clone()).collect();
+                    crate::library::remote_gallery::write_manifest(
+                        &root,
+                        &crate::library::remote_gallery::RemoteGalleryManifest::khentai(
+                            work_id, pages,
+                        ),
+                    )?;
+                    return Ok(ResolvedGallery {
+                        identity: CatalogWorkIdentity::khentai(work_id),
+                        page_count,
+                        page_urls,
+                        complete: true,
+                    });
+                }
                 resolved_gallery_from_cache_or_source(&root, work_id, &client)
             }
             None => {
@@ -3334,6 +3384,7 @@ pub async fn resolve_online_catalog_work(
                     identity: CatalogWorkIdentity::khentai(work_id),
                     page_count,
                     page_urls,
+                    complete: true,
                 })
             }
         }

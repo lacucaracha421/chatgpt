@@ -38,11 +38,43 @@ LIBRARY_HEADER = "X-Lakomics-Library-Id"
 LIBRARY_ID_PATTERN = re.compile(r"^[0-9a-f]{32}$")
 HEX_DIGEST_PATTERN = re.compile(r"^[0-9a-f]{64}$")
 READER_PATTERN = re.compile(r"(?is)const\s+gallery\s*=\s*(\{.*?\});\s*</script>")
+READER_FILES_START = re.compile(r'(?is)const\s+gallery\s*=\s*\{.*?"files"\s*:\s*\[')
 
 def status_signal(db):
     """The ``publicationRevision`` ``/status`` reports, for ``/v1/sync/status`` ``signals.catalog``."""
     current = replica.current(db)
     return current["revision"] if current else None
+
+
+def _parse_reader_entry(entry, index):
+    image = entry.get("image") if isinstance(entry, dict) else None
+    if image is None:
+        return None
+    if not isinstance(image, dict) or not isinstance(image.get("url"), str) or len(image["url"]) > 16384:
+        replica.fail(502, "Catalog pages are unavailable")
+    try:
+        url = urlsplit(image["url"])
+        host = (url.hostname or "").lower()
+        if url.scheme != "https" or url.username or url.password or url.fragment or url.port not in (None, 443) or not (host == "siam-cdn.net" or host.endswith(".siam-cdn.net")):
+            replica.fail(502, "Catalog pages are unavailable")
+    except ValueError:
+        replica.fail(502, "Catalog pages are unavailable")
+    width, height = image.get("width"), image.get("height")
+    if width is not None and (type(width) is not int or not 1 <= width <= 50000):
+        replica.fail(502, "Catalog pages are unavailable")
+    if height is not None and (type(height) is not int or not 1 <= height <= 50000):
+        replica.fail(502, "Catalog pages are unavailable")
+    name = entry.get("name") if isinstance(entry, dict) else None
+    if not isinstance(name, str) or len(name) > 1000:
+        name = None
+    expires = None
+    raw_expiry = parse_qs(url.query).get("expires", [None])[0]
+    if raw_expiry is not None:
+        try:
+            expires = int(raw_expiry)
+        except (TypeError, ValueError):
+            expires = None
+    return {"index": index, "url": image["url"], "name": name, "width": width, "height": height, "expiresAt": expires}
 
 
 def parse_reader_pages(html):
@@ -60,37 +92,48 @@ def parse_reader_pages(html):
         replica.fail(502, "Catalog pages are unavailable")
     pages = []
     for entry in files:
-        image = entry.get("image") if isinstance(entry, dict) else None
-        if image is None:
-            continue
-        if not isinstance(image, dict) or not isinstance(image.get("url"), str) or len(image["url"]) > 16384:
-            replica.fail(502, "Catalog pages are unavailable")
-        try:
-            url = urlsplit(image["url"])
-            host = (url.hostname or "").lower()
-            if url.scheme != "https" or url.username or url.password or url.fragment or url.port not in (None, 443) or not (host == "siam-cdn.net" or host.endswith(".siam-cdn.net")):
-                replica.fail(502, "Catalog pages are unavailable")
-        except ValueError:
-            replica.fail(502, "Catalog pages are unavailable")
-        width, height = image.get("width"), image.get("height")
-        if width is not None and (type(width) is not int or not 1 <= width <= 50000):
-            replica.fail(502, "Catalog pages are unavailable")
-        if height is not None and (type(height) is not int or not 1 <= height <= 50000):
-            replica.fail(502, "Catalog pages are unavailable")
-        name = entry.get("name") if isinstance(entry, dict) else None
-        if not isinstance(name, str) or len(name) > 1000:
-            name = None
-        expires = None
-        raw_expiry = parse_qs(url.query).get("expires", [None])[0]
-        if raw_expiry is not None:
-            try:
-                expires = int(raw_expiry)
-            except (TypeError, ValueError):
-                expires = None
-        pages.append({"index": len(pages), "url": image["url"], "name": name, "width": width, "height": height, "expiresAt": expires})
+        parsed = _parse_reader_entry(entry, len(pages))
+        if parsed is not None:
+            pages.append(parsed)
     if not pages:
         replica.fail(502, "Catalog pages are unavailable")
     return pages
+
+
+def parse_reader_pages_prefix(html_chunk, limit):
+    """Incrementally decode up to ``limit`` validated pages from a partial gallery HTML stream.
+
+    Returns ``(pages, closed)`` where ``closed`` is True when the ``files`` JSON array closed
+    cleanly within ``html_chunk`` (so the caller already has all pages).
+    """
+    if not isinstance(html_chunk, str) or limit < 1:
+        return [], False
+    match = READER_FILES_START.search(html_chunk)
+    if not match:
+        return [], False
+    decoder = json.JSONDecoder()
+    pos = match.end()
+    length = len(html_chunk)
+    pages = []
+    while pos < length and len(pages) < limit:
+        while pos < length and html_chunk[pos] in " \t\r\n,":
+            pos += 1
+        if pos >= length:
+            break
+        if html_chunk[pos] == "]":
+            return pages, True
+        try:
+            entry, next_pos = decoder.raw_decode(html_chunk, pos)
+        except ValueError:
+            # Truncated mid-entry at the current stream boundary; wait for more bytes.
+            break
+        parsed = _parse_reader_entry(entry, len(pages))
+        if parsed is not None:
+            pages.append(parsed)
+        pos = next_pos
+    while pos < length and html_chunk[pos] in " \t\r\n,":
+        pos += 1
+    return pages, pos < length and html_chunk[pos] == "]"
 
 def normalize(params):
     allowed = {"provider", "language", "text", "sort", "scope", "revealBlocked", "limit", "categories", "excludedTags", "searchMode"}
@@ -183,7 +226,8 @@ def provider_work_id(value):
 
 
 def register_mobile_catalog(app, get_db, require_auth, artifact_root, secret, gallery_fetcher=None,
-                            refresh_fetcher=None, require_client=None, require_publisher=None):
+                            refresh_fetcher=None, require_client=None, require_publisher=None,
+                            gallery_prefix_fetcher=None):
     # The pruner derives its retention floor from this module's token TTL.
     import prune_catalog_artifacts as pruning
 
@@ -678,9 +722,11 @@ def register_mobile_catalog(app, get_db, require_auth, artifact_root, secret, ga
             unavailable(exc)
 
     @app.get(PREFIX + "/works/{provider}/{work_id}/reader")
-    def reader(provider: str, work_id: str, context: str, authorization: str | None = Header(default=None)):
+    def reader(provider: str, work_id: str, context: str, initial: int | None = None, authorization: str | None = Header(default=None)):
         require_client(authorization)
         if provider != "kHentai" or not re.fullmatch("[1-9][0-9]{0,18}", work_id) or int(work_id) > 9223372036854775807:
+            replica.fail(400)
+        if initial is not None and not 1 <= initial <= 100:
             replica.fail(400)
         payload = decode(context, "context")
         authority = catalog_bookmarks.load(get_db)
@@ -693,16 +739,20 @@ def register_mobile_catalog(app, get_db, require_auth, artifact_root, secret, ga
                 revision = publication["revision"]
         except sqlite3.Error as exc:
             unavailable(exc)
-        if gallery_fetcher is None:
+        if gallery_fetcher is None and gallery_prefix_fetcher is None:
             replica.fail(503, "Catalog reader is unavailable")
         try:
-            pages = parse_reader_pages(gallery_fetcher(int(work_id)))
+            if gallery_prefix_fetcher is not None:
+                pages, complete = gallery_prefix_fetcher(int(work_id), initial)
+            else:
+                pages = parse_reader_pages(gallery_fetcher(int(work_id)))
+                complete = True
         except HTTPException:
             raise
         except Exception as exc:
             raise HTTPException(502, "Catalog pages are unavailable") from exc
         expiries = [page["expiresAt"] for page in pages if page["expiresAt"] is not None]
-        return {"publicationRevision": revision, "provider": provider, "providerWorkId": work_id, "pages": pages, "manifestExpiresAt": min(expiries) if expiries else None}
+        return {"publicationRevision": revision, "provider": provider, "providerWorkId": work_id, "pages": pages, "manifestExpiresAt": min(expiries) if expiries else None, "complete": complete}
 
     @app.get(PREFIX + "/groups/{provider}/{group_id}/editions")
     def group(provider: str, group_id: str, context: str, cursor: str | None = None, authorization: str | None = Header(default=None)):

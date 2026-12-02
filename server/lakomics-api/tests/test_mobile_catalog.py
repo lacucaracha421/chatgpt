@@ -244,6 +244,35 @@ class MobileCatalogApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 502)
         self.assertEqual(response.json()["detail"], "k-hentai temporarily unavailable (DNS/connect/timeout)")
 
+    def test_parse_reader_pages_prefix_decodes_early_stream_chunks(self):
+        import mobile_catalog as mc
+
+        partial = (
+            '<html><script>const gallery = {"files":['
+            '{"name":"01.webp","image":{"url":"https://img.siam-cdn.net/1.webp?expires=1800000000","width":1000,"height":1400}},'
+            '{"name":"02.webp","image":{"url":"https://img.siam-cdn.net/2.webp?expires=1800000000","width":1000,"height":1400}},'
+            '{"name":"03.webp","image":{"url":"https://img.siam-cdn.net/3.we'
+        )
+        pages, closed = mc.parse_reader_pages_prefix(partial, 2)
+        self.assertEqual([p["index"] for p in pages], [0, 1])
+        self.assertFalse(closed)
+
+        pages_more, closed_more = mc.parse_reader_pages_prefix(partial, 5)
+        self.assertEqual([p["index"] for p in pages_more], [0, 1])
+        self.assertFalse(closed_more)
+
+        closed_html = (
+            '<script>const gallery = {"files":['
+            '{"name":"01.webp","image":{"url":"https://img.siam-cdn.net/1.webp"}}]};</script>'
+        )
+        pages_full, is_closed = mc.parse_reader_pages_prefix(closed_html, 20)
+        self.assertEqual(len(pages_full), 1)
+        self.assertTrue(is_closed)
+
+        evil_html = '<script>const gallery = {"files":[{"image":{"url":"https://evil.example/1.webp"}},'
+        with self.assertRaises(HTTPException):
+            mc.parse_reader_pages_prefix(evil_html, 2)
+
     def test_detail_editions_hide_excluded_manual_selection_and_keep_alias(self):
         self.publish()
         page = self.search(language="korean").json()

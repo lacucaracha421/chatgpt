@@ -338,6 +338,7 @@ export type CatalogWorkIdentity = {
 export type ResolvedGallery = CatalogWorkIdentity & {
   pageCount: number;
   pageUrls: string[];
+  complete?: boolean;
 };
 
 export type RemoteReadingProgress = CatalogWorkIdentity & {
@@ -1636,7 +1637,7 @@ export interface LibraryGateway {
   cloudBackfillRetryFailed(): Promise<CloudBackfillRetryReport>;
   cloudBackfillSetControlState?(state: CloudBackfillControlState): Promise<CloudBackfillControlState>;
   cloudBackfillReconcile?(): Promise<CloudBackfillReconcileReport>;
-  resolveOnlineCatalogWork(identity: CatalogWorkIdentity): Promise<ResolvedGallery>;
+  resolveOnlineCatalogWork(identity: CatalogWorkIdentity, initialPages?: number): Promise<ResolvedGallery>;
   getRemoteReadingProgress(identity: CatalogWorkIdentity): Promise<RemoteReadingProgress | null>;
   saveRemoteReadingProgress(progress: RemoteReadingProgress): Promise<void>;
   setAvFavorite?(personId: string, favorite: boolean): Promise<void>;

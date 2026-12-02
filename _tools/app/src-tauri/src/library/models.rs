@@ -1316,6 +1316,7 @@ pub struct ResolvedGallery {
     pub identity: super::catalog_provider::CatalogWorkIdentity,
     pub page_count: u32,
     pub page_urls: Vec<String>,
+    pub complete: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]

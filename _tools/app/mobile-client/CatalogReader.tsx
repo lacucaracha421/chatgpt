@@ -47,7 +47,8 @@ export function CatalogReader(props: Parameters<typeof CatalogReaderContent>[0])
 
 function CatalogReaderContent({manifest,title,onClose,onRefresh,refreshing,bookmark,initialPage=1,onPage,refreshable=true}:{manifest:CatalogReaderManifest;title:string;onClose():void;onRefresh():void;refreshing:boolean;bookmark?:{desired:boolean;pending:boolean;disabled:boolean;failure:string;toggle():void};initialPage?:number;onPage?(page:number):void;refreshable?:boolean}){
   const bookmarkBusy=useDelayedBusy(!!bookmark?.pending);
-  const initial=Math.max(0,Math.min(manifest.pages.length-1,initialPage-1));
+  const totalPages=Math.max(manifest.pages.length,manifest.totalPages??0);
+  const initial=Math.max(0,Math.min(Math.max(totalPages,1)-1,initialPage-1));
   const [current,setCurrent]=useState(initial),[chrome,setChrome]=useState(false),[transform,setTransform]=useState<Transform>({scale:1,x:0,y:0});
   const [target,setTarget]=useState(initial);
   const savedPage=useRef(initial);
@@ -63,22 +64,23 @@ function CatalogReaderContent({manifest,title,onClose,onRefresh,refreshing,bookm
   const landscape=bounds.width>bounds.height;
   const targetStart=landscape&&target>0?target-(target%2===0?1:0):target;
   const targetPages=manifest.pages.slice(targetStart,targetStart+(landscape&&targetStart>0?2:1));
-  useEffect(()=>{if(targetPages.every(page=>ready[page.index]))setCurrent(target);},[target,landscape,ready,manifest.pages]);
+  useEffect(()=>{if(targetPages.length>0&&targetPages.every(page=>ready[page.index]))setCurrent(target);},[target,landscape,ready,manifest.pages]);
   const start=landscape&&current>0?current-(current%2===0?1:0):current;
   const shown=manifest.pages.slice(start,start+(landscape&&start>0?2:1));
   const pageRatio=(page:CatalogReaderPage)=>ready[page.index]||(page.width&&page.height?page.width/page.height:2/3);
-  const blankCover=landscape&&start===0;
-  const spreadRatio=shown.reduce((sum,page)=>sum+pageRatio(page),0)+(blankCover?pageRatio(shown[0]):0);
+  const blankCover=landscape&&start===0&&shown.length>0;
+  const spreadRatio=shown.reduce((sum,page)=>sum+pageRatio(page),0)+(blankCover?pageRatio(shown[0]):0)||2/3;
   const spreadWidth=Math.min(bounds.width,bounds.height*spreadRatio);
   // Navigation and page labels follow the requested page, not the one still on screen while it loads.
   const next=landscape?(targetStart===0?1:targetStart+2):target+1;
   const previous=landscape?(targetStart<=1?0:targetStart-2):target-1;
-  const pageLabel=targetPages.length>1?`${targetStart+1}–${targetStart+2}`:targetStart+1;
+  const targetSpan=landscape&&targetStart>0&&targetStart+1<totalPages?2:1;
+  const pageLabel=targetSpan>1?`${targetStart+1}–${targetStart+2}`:targetStart+1;
   const stage=useRef<HTMLDivElement>(null),autoRefresh=useRef(false);
   const bindStage=useCallback((node:HTMLDivElement|null)=>{stage.current=node;setStageElement(node);},[]);
   const gesture=useRef({points:new Map<number,{x:number;y:number}>(),startX:0,startY:0,distance:0,scale:1,lastX:0,lastY:0,moved:false,pinched:false});
   const refreshOnce=()=>{if(refreshable&&!autoRefresh.current){autoRefresh.current=true;onRefresh();}};
-  const change=(next:number)=>{if(next>=0&&next<manifest.pages.length){setTarget(next);setTransform({scale:1,x:0,y:0});}};
+  const change=(next:number)=>{if(next>=0&&next<totalPages){setTarget(next);setTransform({scale:1,x:0,y:0});}};
   const distance=()=>{const [a,b]=[...gesture.current.points.values()];return a&&b?Math.hypot(a.x-b.x,a.y-b.y):0;};
   const clamp=(scale:number,x:number,y:number)=>{
     const rect=stage.current?.getBoundingClientRect();if(!rect)return {scale,x,y};
@@ -86,7 +88,7 @@ function CatalogReaderContent({manifest,title,onClose,onRefresh,refreshing,bookm
     return fitTransform(scale,x,y,rect.width,rect.height,aspect);
   };
   useEffect(()=>{if(!stageElement)return;const update=()=>{if(stageElement.clientWidth&&stageElement.clientHeight)setBounds({width:stageElement.clientWidth,height:stageElement.clientHeight});};update();if(!window.ResizeObserver)return;const observer=new ResizeObserver(update);observer.observe(stageElement);return()=>observer.disconnect();},[stageElement]);
-  useEffect(()=>{if(current>=manifest.pages.length)setCurrent(Math.max(0,manifest.pages.length-1));},[current,manifest.pages.length]);
+  useEffect(()=>{if(current>=totalPages)setCurrent(Math.max(0,totalPages-1));},[current,totalPages]);
   useEffect(()=>{setTransform({scale:1,x:0,y:0});gesture.current.points.clear();},[current,landscape,manifest.providerWorkId]);
   useEffect(()=>{if(!chrome||scrubbing||controlsFocused)return;const timer=setTimeout(()=>setChrome(false),3500);return()=>clearTimeout(timer);},[chrome,scrubbing,controlsFocused]);
   const pool=manifest.pages.filter(page=>shown.some(p=>p.index===page.index)||(page.index>=Math.max(0,targetStart-2)&&page.index<=targetStart+targetPages.length+1));
@@ -128,9 +130,9 @@ function CatalogReaderContent({manifest,title,onClose,onRefresh,refreshing,bookm
       {menuOpen&&<ActionSheet target={{thumb:<BookOpenIcon/>,name:title}} items={[{id:'refresh-pages',label:'페이지 주소 갱신',icon:'refresh',disabled:refreshing,run:onRefresh}]} onClose={()=>setMenuOpen(false)}/>}
       {transform.scale>1&&<div className="catalog-reader-zoom-reset"><IconButton label="화면에 맞추기" icon={MagnifyingGlassMinusIcon} onClick={()=>setTransform({scale:1,x:0,y:0})}/></div>}
       <footer className="catalog-reader-footer" onPointerDownCapture={()=>setControlsFocused(false)} onKeyDownCapture={()=>{setControlsFocused(true);setChrome(true);}} onFocusCapture={event=>{setControlsFocused(event.target.matches(':focus-visible'));setChrome(true);}} onBlurCapture={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null))setControlsFocused(false);}}>
-        <ReaderControlBar page={target+1} pageLabel={pageLabel} total={manifest.pages.length} direction="rtl"
+        <ReaderControlBar page={target+1} pageLabel={pageLabel} total={totalPages} direction="rtl"
           onPageChange={page=>change(page-1)} onNext={()=>change(next)} onPrevious={()=>change(previous)}
-          nextDisabled={next>=manifest.pages.length} previousDisabled={target===0}
+          nextDisabled={next>=totalPages} previousDisabled={target===0}
           onScrubbingChange={active=>{setScrubbing(active);if(active)setChrome(true);}}/>
       </footer>
     </div>

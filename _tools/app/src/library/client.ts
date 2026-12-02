@@ -486,8 +486,8 @@ export const libraryGateway: LibraryGateway & DesktopHomeDataGateway = {
     invoke<CloudBackfillControlState>("cloud_backfill_set_control_state", { state }),
   cloudBackfillReconcile: () =>
     invoke<CloudBackfillReconcileReport>("cloud_backfill_reconcile"),
-  resolveOnlineCatalogWork: (identity) =>
-    invoke<ResolvedGallery>("resolve_online_catalog_work", { identity }),
+  resolveOnlineCatalogWork: (identity, initialPages) =>
+    invoke<ResolvedGallery>("resolve_online_catalog_work", initialPages != null ? { identity, initialPages } : { identity }),
   getRemoteReadingProgress: (identity) =>
     invoke<RemoteReadingProgress | null>("get_remote_reading_progress", { identity }),
   saveRemoteReadingProgress: (progress) =>

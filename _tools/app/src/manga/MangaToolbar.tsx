@@ -34,9 +34,9 @@ export function MangaViewMenu({ choices }: { choices: MangaViewChoice[] }) {
       selected: choice.value === option.value, onSelect: () => choice.onChange(option.value) })))} />;
 }
 
-export function MangaToolbar({ source, onSourceChange, countLabel, filterToken, controls, refreshedAt, actions, chrome, ariaLabel = "망가 도구" }: {
+export function MangaToolbar({ source, onSourceChange, countLabel, filterToken, quickFilter, controls, refreshedAt, actions, chrome, ariaLabel = "망가 도구" }: {
   source: MangaSource; onSourceChange: (source: MangaSource) => void; localCount?: number; bookmarkCount?: number;
-  countLabel?: string; filterToken?: ReactNode; controls?: ReactNode; refreshedAt?: string | null;
+  countLabel?: string; filterToken?: ReactNode; quickFilter?: ReactNode; controls?: ReactNode; refreshedAt?: string | null;
   actions?: ReactNode; chrome?: ViewChromeSpec; ariaLabel?: string;
 }) {
   const workspace = useWorkspaceChrome();
@@ -48,6 +48,7 @@ export function MangaToolbar({ source, onSourceChange, countLabel, filterToken, 
       {filterToken}
       {countLabel && <span className="manga-toolbar__count">{countLabel}</span>}
       <div className="manga-toolbar__refresh">
+        {quickFilter}
         {refreshedAt && <time dateTime={refreshedAt}>갱신 {displayDateTime(refreshedAt, new Date(), { withTime: true })}</time>}
         {actions}
       </div>

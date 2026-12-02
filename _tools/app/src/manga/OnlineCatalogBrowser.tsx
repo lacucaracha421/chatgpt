@@ -34,6 +34,7 @@ import type {
 } from "../library/types";
 import { Button } from "../shared/ui/Button";
 import { EmptyState } from "../shared/ui/EmptyState";
+import { SegmentedControl } from "../shared/ui/SegmentedControl";
 import { Toast } from "../shared/ui/Toast";
 import { useAutoDismiss } from "../shared/ui/useAutoDismiss";
 import { PageViewer } from "./PageViewer";
@@ -57,6 +58,13 @@ const CATALOG_PAGE_SIZE = 48;
 const VIEW_CACHE_LIMIT = 12;
 const READER_CACHE_LIMIT = 24;
 const DETAIL_READER_PREFETCH_MS = 250;
+const PROGRESSIVE_THRESHOLD_PAGES = 24;
+const PROGRESSIVE_INITIAL_PAGES = 20;
+const HOT_SORT_OPTIONS = [
+  { value: "hotDay" as const, label: "오늘", ariaLabel: "오늘 인기" },
+  { value: "hotWeek" as const, label: "주간", ariaLabel: "주간 인기" },
+  { value: "hotMonth" as const, label: "월간", ariaLabel: "월간 인기" },
+];
 
 type CatalogView = { indexQuery: string; text: string; sort: CatalogSort; scope: CatalogScope; revealBlocked: boolean; language: CatalogLanguage };
 /** Every page loaded so far for one view, in order, without repeating a group. */
@@ -172,6 +180,7 @@ export function OnlineCatalogBrowser({ indexFilter = null, onClearIndexFilter, o
     provider: CatalogWorkIdentity["provider"];
     providerWorkId: string;
     pageCount: number;
+    totalPages?: number;
     pageUrls: string[];
     initialPage: number;
     artist: string | null;
@@ -688,7 +697,7 @@ export function OnlineCatalogBrowser({ indexFilter = null, onClearIndexFilter, o
     await readWork(detail, detail.tagGroups.find(group => group.namespace === "artist")?.values.join(" · ") || null);
   }
 
-  async function readWork(work: CatalogWorkIdentity & { title: string }, artist: string | null, opener?: HTMLButtonElement) {
+  async function readWork(work: CatalogWorkIdentity & { title: string; fileCount?: number }, artist: string | null, opener?: HTMLButtonElement) {
     detailRequest.current += 1;
     editionRequest.current += 1;
     const request = ++readRequest.current;
@@ -707,14 +716,37 @@ export function OnlineCatalogBrowser({ indexFilter = null, onClearIndexFilter, o
     }
     const running = readerPrefetch.current?.key === key ? readerPrefetch.current : null;
     if (!running) cancelReaderPrefetch();
+    const useInitial = !running && (work.fileCount ?? 0) > PROGRESSIVE_THRESHOLD_PAGES;
     setOpeningWorkKey(opener ? key : null);
     setReading(true);
     try {
-      const gallery = await (running ? running.promise : gateway.resolveOnlineCatalogWork(identity));
+      const gallery = await (running
+        ? running.promise
+        : useInitial
+          ? gateway.resolveOnlineCatalogWork(identity, PROGRESSIVE_INITIAL_PAGES)
+          : gateway.resolveOnlineCatalogWork(identity));
       if (!mounted.current || request !== readRequest.current) return;
-      lruSet(readerCache.current, key, gallery, READER_CACHE_LIMIT);
+      const isComplete = gallery.complete !== false;
+      if (isComplete) {
+        lruSet(readerCache.current, key, gallery, READER_CACHE_LIMIT);
+      }
       setDetailOpen(false);
-      setViewer({ title: work.title, ...gallery, initialPage: 1, artist });
+      setViewer({
+        title: work.title,
+        ...gallery,
+        totalPages: isComplete ? gallery.pageUrls.length : Math.max(gallery.pageUrls.length, work.fileCount ?? 0),
+        initialPage: 1,
+        artist,
+      });
+      if (!isComplete) {
+        void gateway.resolveOnlineCatalogWork(identity).then((full) => {
+          if (!mounted.current) return;
+          lruSet(readerCache.current, key, { ...full, complete: true }, READER_CACHE_LIMIT);
+          setViewer((current) => current && catalogIdentityKey(current) === key
+            ? { ...current, pageUrls: full.pageUrls, pageCount: full.pageCount, totalPages: full.pageUrls.length }
+            : current);
+        }).catch(() => { /* Retry button inside PageViewer handles recovery if completion fails. */ });
+      }
     } catch (error) {
       if (mounted.current && request === readRequest.current) {
         setMessage(commandErrorMessage(error, "온라인 작품을 열지 못했습니다"));
@@ -898,6 +930,9 @@ export function OnlineCatalogBrowser({ indexFilter = null, onClearIndexFilter, o
   return <section className="manga-browser online-catalog" aria-label="온라인 망가">
     {active && <MangaToolbar source={toolbarSource ?? requestedSource ?? scope} onSourceChange={selectSource} localCount={localCount} bookmarkCount={bookmarkCount ?? knownBookmarkCount}
       filterToken={<MangaIndexToken filter={indexFilter} onClear={() => onClearIndexFilter?.()} />}
+      quickFilter={status?.installed && scope === "all" && !indexFilter && !appliedQuery
+        ? <SegmentedControl className="manga-toolbar__quick-switch" label="인기 정렬" options={HOT_SORT_OPTIONS} value={sort as "hotDay" | "hotWeek" | "hotMonth"} onChange={(next) => { setSort(next); void search(appliedQuery, next, scope); }} />
+        : undefined}
       countLabel={showCounting ? "결과 수 계산 중…" : totalCount !== null ? `${totalCount.toLocaleString()}${appliedQuery || indexFilter ? "개 결과" : "개 작품"}` : countError ? "결과 수 확인 실패" : undefined}
       controls={bookmarkSwitch || catalogControls ? <>{bookmarkSwitch}{catalogControls}</> : undefined} refreshedAt={refreshedAt ?? latestUpdate}
       ariaLabel="온라인 망가 도구" actions={catalogMenu} chrome={{
@@ -990,6 +1025,7 @@ export function OnlineCatalogBrowser({ indexFilter = null, onClearIndexFilter, o
     {viewer && <PageViewer
       title={viewer.title}
       pageUrls={viewer.pageUrls}
+      totalPages={viewer.totalPages}
       initialPage={viewer.initialPage}
       artist={viewer.artist}
       bookmark={viewerBookmark}

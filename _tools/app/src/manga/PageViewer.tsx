@@ -25,6 +25,8 @@ type ReaderBookmark = {
 type PageViewerProps = {
   title: string;
   pageUrls: string[];
+  /** Known total pages when `pageUrls` is still streaming in progressively. */
+  totalPages?: number;
   initialPage: number;
   /** 로컬, or the online catalog's name. */
   artist?: string | null;
@@ -55,9 +57,9 @@ export function PageViewer(props: PageViewerProps) {
   return privacyMode ? <Skeleton className="privacy-mask manga-reader__mask" label="비공개 모드" /> : <PageViewerContent {...props}/>;
 }
 
-function PageViewerContent({ title, pageUrls, initialPage, artist, bookmark, onPageChange, onClose, actions, onRetryPage }: PageViewerProps) {
+function PageViewerContent({ title, pageUrls, totalPages, initialPage, artist, bookmark, onPageChange, onClose, actions, onRetryPage }: PageViewerProps) {
   const privacyMode = useCatalogMasked();
-  const pageCount = pageUrls.length;
+  const pageCount = Math.max(pageUrls.length, totalPages ?? 0);
   const [page, setPage] = useState(() => Math.max(1, Math.min(pageCount, initialPage)));
   const [retryingPages, setRetryingPages] = useState<Set<number>>(() => new Set());
   async function retryPage(value: number) {
@@ -269,8 +271,12 @@ function PageViewerContent({ title, pageUrls, initialPage, artist, bookmark, onP
     if (privacyMode) {
       return <ReaderPageBox key={value} ratio={ratio}><Skeleton className="privacy-mask manga-reader__mask" label="비공개 모드" /></ReaderPageBox>;
     }
-    const pageKey = `${value}:${pageUrls[value - 1] ?? ""}`;
-    return <ReaderPage key={pageKey} src={pageUrls[value - 1] ?? ""} alt={`${title} ${value}페이지`} ratio={ratio}
+    const src = pageUrls[value - 1];
+    if (!src) {
+      return <ReaderPageBox key={value} ratio={ratio}><BusyLabel busy><span>{value}페이지 준비 중…</span></BusyLabel></ReaderPageBox>;
+    }
+    const pageKey = `${value}:${src}`;
+    return <ReaderPage key={pageKey} src={src} alt={`${title} ${value}페이지`} ratio={ratio}
       onRatio={(next) => recordRatio(value, next)} onSettled={() => markSettled(pageKey)} onError={() => markFailed(value)} />;
   };
 
@@ -322,8 +328,8 @@ function PageViewerContent({ title, pageUrls, initialPage, artist, bookmark, onP
               {pages.map(renderPage)}
             </div>
           </ReaderSpread>
-          {!privacyMode && pages.every(value => failedPages.has(value) || settledKeys.has(`${value}:${pageUrls[value - 1] ?? ""}`))
-            && preloadPages.filter((value) => !failedPages.has(value)).map((value) => <img key={`preload-${value}`} className="manga-viewer__preload" src={pageUrls[value - 1]} alt="" fetchPriority="low" decoding="async" referrerPolicy="no-referrer" aria-hidden="true"
+          {!privacyMode && pages.every(value => failedPages.has(value) || (Boolean(pageUrls[value - 1]) && settledKeys.has(`${value}:${pageUrls[value - 1] ?? ""}`)))
+            && preloadPages.filter((value) => !failedPages.has(value) && Boolean(pageUrls[value - 1])).map((value) => <img key={`preload-${value}`} className="manga-viewer__preload" src={pageUrls[value - 1]} alt="" fetchPriority="low" decoding="async" referrerPolicy="no-referrer" aria-hidden="true"
               onLoad={(event) => {
                 const image = event.currentTarget;
                 if (image.naturalWidth > 0 && image.naturalHeight > 0) recordRatio(value, image.naturalWidth / image.naturalHeight);
@@ -399,7 +405,7 @@ function PageViewerContent({ title, pageUrls, initialPage, artist, bookmark, onP
               aria-current={current ? "true" : undefined}
               onClick={() => jumpTo(value)}
             >
-              {privacyMode || failedPages.has(value)
+              {privacyMode || failedPages.has(value) || !pageUrls[value - 1]
                 ? <span className="manga-viewer__overview-placeholder" aria-hidden="true">{value}</span>
                 : <img className="manga-viewer__overview-thumb" src={pageUrls[value - 1]} alt="" loading="lazy" referrerPolicy="no-referrer" draggable={false} />}
               <span className="manga-viewer__overview-number" aria-hidden="true">{value}</span>

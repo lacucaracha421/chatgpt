@@ -170,6 +170,58 @@ impl VpsCatalogSource {
         self.get(&format!("/v1/catalog/gallery/{work_id}"), token)
     }
 
+    /// 스트리밍 초반 페이지 응답 (`/v1/catalog/gallery/{work_id}/pages?initial=N`).
+    pub(crate) fn fetch_gallery_pages(
+        &self,
+        work_id: u64,
+        initial_pages: Option<u32>,
+    ) -> Result<(Vec<crate::library::remote_gallery::RemotePageDescriptor>, bool), LibraryError> {
+        let token = crate::library::credential::read_cloud_api_token_os()?;
+        let path = match initial_pages {
+            Some(count) => format!("/v1/catalog/gallery/{work_id}/pages?initial={count}"),
+            None => format!("/v1/catalog/gallery/{work_id}/pages"),
+        };
+        let raw = self.get(&path, token.expose())?;
+        #[derive(serde::Deserialize)]
+        struct WirePage {
+            url: String,
+            name: Option<String>,
+            width: Option<u32>,
+            height: Option<u32>,
+            #[serde(rename = "expiresAt")]
+            expires_at: Option<i64>,
+        }
+        #[derive(serde::Deserialize)]
+        struct WirePages {
+            complete: bool,
+            pages: Vec<WirePage>,
+        }
+        let parsed: WirePages =
+            serde_json::from_str(&raw).map_err(|_| LibraryError::InvalidRemoteGallery)?;
+        let mut pages = Vec::with_capacity(parsed.pages.len());
+        for entry in parsed.pages {
+            let url = url::Url::parse(&entry.url).map_err(|_| LibraryError::InvalidRemoteGallery)?;
+            if url.scheme() != "https"
+                || !url
+                    .host_str()
+                    .is_some_and(|host| host == "siam-cdn.net" || host.ends_with(".siam-cdn.net"))
+            {
+                return Err(LibraryError::InvalidRemoteGallery);
+            }
+            pages.push(crate::library::remote_gallery::RemotePageDescriptor {
+                url: entry.url,
+                name: entry.name.filter(|name| name.len() <= 1_000),
+                width: entry.width,
+                height: entry.height,
+                expires_at: entry.expires_at,
+            });
+        }
+        if pages.is_empty() {
+            return Err(LibraryError::InvalidRemoteGallery);
+        }
+        Ok((pages, parsed.complete))
+    }
+
     /// VPS 카탈로그 API의 검색 페이지 경로. VPS 계약은 `/v1/catalog/search-page`
     /// + 숫자 `cursor` 뿐이고, k-hentai 업스트림 경로(`/ajax/search?...`)는 VPS가
     /// 내부적으로 번역한다. PC는 업스트림 URL을 몰라도 된다.

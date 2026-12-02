@@ -20,7 +20,7 @@ export type CatalogDetail = {provider:'kHentai';providerWorkId:string;title:stri
 /** `representativePending`: a tablet representative choice the PC has not applied yet (PC 반영 대기). */
 export type CatalogEditions = {publicationRevision:string;groupId:string;selectedProviderWorkId:string|null;items:CatalogWork[];nextCursor:string|null;totalCount:number;representativePending?:boolean};
 export type CatalogReaderPage = {index:number;url:string;name:string|null;width:number|null;height:number|null;expiresAt:number|null};
-export type CatalogReaderManifest = {publicationRevision:string;provider:'kHentai'|'somi';providerWorkId:string;pages:CatalogReaderPage[];manifestExpiresAt:number|null};
+export type CatalogReaderManifest = {publicationRevision:string;provider:'kHentai'|'somi';providerWorkId:string;pages:CatalogReaderPage[];manifestExpiresAt:number|null;complete?:boolean;totalPages?:number};
 
 /** The catalog capability this client needs before it can send device filters. */
 export const DISPLAY_PREFERENCES_VERSION = 1;
@@ -132,7 +132,7 @@ export function catalogPathIssue(query:CatalogQuery,options:{searchMode:boolean}
 }
 export function catalogDetailPath(item:Pick<CatalogWork,'provider'|'providerWorkId'>,context:string){return `/v1/mobile-catalog/works/${item.provider}/${encodeURIComponent(item.providerWorkId)}?${new URLSearchParams({context})}`;}
 export function catalogEditionsPath(groupId:string,context:string,cursor:string|null){return `/v1/mobile-catalog/groups/kHentai/${encodeURIComponent(groupId)}/editions?${new URLSearchParams({context,...(cursor?{cursor}:{})})}`;}
-export function catalogReaderPath(item:Pick<CatalogWork,'provider'|'providerWorkId'>,context:string){return `/v1/mobile-catalog/works/${item.provider}/${encodeURIComponent(item.providerWorkId)}/reader?${new URLSearchParams({context})}`;}
+export function catalogReaderPath(item:Pick<CatalogWork,'provider'|'providerWorkId'>,context:string,initial?:number){return `/v1/mobile-catalog/works/${item.provider}/${encodeURIComponent(item.providerWorkId)}/reader?${new URLSearchParams({context,...(initial!=null?{initial:String(initial)}:{})})}`;}
 export function catalogTagQuery(namespace:string,value:string){return `${namespace}:"${value.replace(/\\/g,'\\\\').replace(/"/g,'\\"')}"`;}
 export function catalogError(reason:unknown){
   const status=(reason as {status?:number})?.status;

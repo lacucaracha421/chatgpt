@@ -148,6 +148,9 @@
 @container manga-toolbar (max-width: 464px) { .view-toolbar:has(.chrome-query) .manga-toolbar__refresh time { display: none; } }
 @container manga-toolbar (max-width: 364px) { .view-toolbar:has(.chrome-query) .manga-toolbar__count { display: none; } }
 .manga-toolbar__refresh { margin-left: auto; order: 1; }
+.manga-toolbar__quick-switch { height: var(--control-height-compact); flex: none; }
+.manga-toolbar__quick-switch .ui-segmented__cell { padding: 0 10px; font-size: var(--type-meta); }
+@container manga-toolbar (max-width: 560px) { .manga-toolbar__refresh time { display: none; } }
 .view-toolbar:has(.manga-toolbar__refresh) .chrome-context-status { margin-left: 0; }
 .view-toolbar:has(.manga-toolbar__refresh) .view-toolbar__actions { order: 2; }
 .manga-section-bar { container: manga-section / inline-size; }
