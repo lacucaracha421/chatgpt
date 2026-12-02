@@ -21,6 +21,7 @@ import { AssetViewer } from "../assets/AssetViewer";
 import { AssetInspector } from "../assets/AssetInspector";
 import { AssetInfoPanel } from "../assets/AssetInfoPanel";
 import { AssetToolbar } from "../assets/AssetToolbar";
+import { useDateGrouping } from "../assets/galleryDateGrouping";
 import { useInfoPanelPreference } from "../assets/useInfoPanelPreference";
 import { CharacterAssignToast, markAssignedTiles, type CharacterAssignNoticeState } from "../assets/characterAssignNotice";
 import { AssignArtistDialog } from "../artists/AssignArtistDialog";
@@ -222,6 +223,7 @@ export function SeriesBrowser({ requestedAsset, onRequestedAssetHandled, clearSe
   const [picking, setPicking] = useState<Picking | null>(null);
   // The 정보 dock as in plain folders: its open state is this device's preference, shared with them.
   const [inspectorOpen, setInspectorOpen] = useInfoPanelPreference();
+  const [dateGrouping] = useDateGrouping();
   const viewerOriginRect = useRef<TileRect | undefined>(undefined);
   const [characterNotice, setCharacterNotice] = useState<CharacterAssignNoticeState | null>(null);
   const characterNoticeId = useRef(0);
@@ -822,8 +824,8 @@ export function SeriesBrowser({ requestedAsset, onRequestedAssetHandled, clearSe
   useEffect(() => {
     if (!pcPerfEnabled() || loading || shelfLoading || pageScope !== scope || error) return;
     return pcFolderReady(pcFolderScope({ kind: "classification", classificationId: series.classificationId, characterId: targetId, characterGroupId: groupId }), host.current,
-      () => galleryFirstScreen(host.current, page.items, { layout: galleryLayout, groupDates: !shelfShown }).length, targetId || groupId ? "character" : "series");
-  }, [loading, shelfLoading, pageScope, scope, error, series.classificationId, targetId, groupId, page.items, galleryLayout, shelfShown]);
+      () => galleryFirstScreen(host.current, page.items, { layout: galleryLayout, groupDates: dateGrouping && !shelfShown }).length, targetId || groupId ? "character" : "series");
+  }, [loading, shelfLoading, pageScope, scope, error, series.classificationId, targetId, groupId, page.items, galleryLayout, shelfShown, dateGrouping]);
   useEffect(() => {
     if (!preparedPage || preparedPage.scope !== scope || preparedPage.token !== generation.current || shelfLoading) return;
     let active = true;
@@ -962,7 +964,7 @@ export function SeriesBrowser({ requestedAsset, onRequestedAssetHandled, clearSe
         {error && <p className="character-message" role="alert">{error}<Button size="sm" onClick={() => { pickerPages.current.clear(); setReload(v => v + 1); }}>다시 시도</Button></p>}
         {!loading && !error && !page.items.length && filtered && <EmptyState className="series-gallery__empty" icon={FunnelIcon} title={viewFilterEmptyTitle(mediaFilter, aspectFilter)} hint={`${viewFilterLabel(mediaFilter, aspectFilter)} 보는 중`} action={<Button size="sm" variant="ghost" onClick={() => { setMediaFilter("all"); setAspectFilter("all"); }}>필터 초기화</Button>} />}
         {!loading && !error && !page.items.length && !filtered && <EmptyState className="series-gallery__empty" title={picking ? "선택할 수 있는 이미지가 없습니다" : currentExtras ? "기타에 이미지가 없습니다" : current ? "이 캐릭터의 이미지가 없습니다" : currentGroup ? "이 그룹에 연결된 이미지가 없습니다" : seriesGalleryView === "all" ? "이 시리즈에 이미지가 없습니다" : excludedOnly ? "제외한 이미지가 없습니다" : "미분류 이미지가 없습니다"} />}
-      </>} layout={galleryLayout} groupDates={!shelfShown && (sorted === "newest" || sorted === "oldest")} favoritesView={sorted === "favorites"} infoOpen={inspectorOpen} scrubberHidden={viewer !== null} items={page.items} scopeKey={pageScope ?? undefined} navigationScopeKey={pageScope?.replace(/:series-(unclassified|all|excluded):/, ':series:')} totalCount={page.totalCount} metadataVisible={metadataVisible} privacyMode={privacyMode} targetRowHeight={thumbnailRowHeight}
+      </>} layout={galleryLayout} groupDates={dateGrouping && !shelfShown && (sorted === "newest" || sorted === "oldest")} favoritesView={sorted === "favorites"} infoOpen={inspectorOpen} scrubberHidden={viewer !== null} items={page.items} scopeKey={pageScope ?? undefined} navigationScopeKey={pageScope?.replace(/:series-(unclassified|all|excluded):/, ':series:')} totalCount={page.totalCount} metadataVisible={metadataVisible} privacyMode={privacyMode} targetRowHeight={thumbnailRowHeight}
         captionLabel={picking && picking.kind !== "hero" ? asset => page.unavailableReferenceIds?.includes(asset.id) ? "원본 없음 · 선택 불가" : null : undefined}
         selectedAssetIds={picking ? new Set(picking.ids) : selection.ids} focusAssetId={picking ? null : selection.focusId} contextTargetId={picking ? null : contextTarget.targetId}
         hasNextPage={Boolean(page.nextCursor) && !loading && !error && pageScope === scope} onLoadNextPage={() => void load(page.nextCursor)}

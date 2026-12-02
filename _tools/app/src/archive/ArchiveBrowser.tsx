@@ -844,14 +844,9 @@ export function ArchiveBrowser({ api = tauriArchiveApi, privacyMode = false, onA
       plainTitle
     );
 
-  const activeFilterParts: string[] = [];
-  if (location.scope === "folder" && recursive) activeFilterParts.push("하위 포함");
-  if (mediaKind === "image") activeFilterParts.push("이미지");
-  if (mediaKind === "video") activeFilterParts.push("영상");
-  const filterLabel = activeFilterParts.join(" · ");
+  const filterLabel = location.scope === "folder" && recursive ? "하위 포함" : "";
 
   const clearAllFilters = () => {
-    setMediaKind("all");
     setRecursive(false);
   };
 
@@ -865,28 +860,17 @@ export function ArchiveBrowser({ api = tauriArchiveApi, privacyMode = false, onA
       max={8}
       onPerRowChange={(perRow) => updateViewPrefs({ perRow })}
       leading={
-        <>
-          {location.scope === "folder" && (
-            <ViewOptionsSection title="범위">
-              <SegmentedControl
-                label="범위"
-                options={SCOPE_OPTIONS}
-                value={recursive ? "recursive" : "direct"}
-                onChange={(v) => setRecursive(v === "recursive")}
-                fullWidth
-              />
-            </ViewOptionsSection>
-          )}
-          <ViewOptionsSection title="종류">
+        location.scope === "folder" ? (
+          <ViewOptionsSection title="범위">
             <SegmentedControl
-              label="종류"
-              options={MEDIA_OPTIONS}
-              value={mediaKind}
-              onChange={setMediaKind}
+              label="범위"
+              options={SCOPE_OPTIONS}
+              value={recursive ? "recursive" : "direct"}
+              onChange={(v) => setRecursive(v === "recursive")}
               fullWidth
             />
           </ViewOptionsSection>
-        </>
+        ) : undefined
       }
     >
       {location.scope !== "recent" && (
@@ -962,6 +946,13 @@ export function ArchiveBrowser({ api = tauriArchiveApi, privacyMode = false, onA
         }
         trailingAction={
           <div className="asset-toolbar__controls">
+            <SegmentedControl
+              className="asset-toolbar__media-switch"
+              label="종류"
+              options={MEDIA_OPTIONS}
+              value={mediaKind}
+              onChange={setMediaKind}
+            />
             <Button
               type="button"
               variant="quiet"

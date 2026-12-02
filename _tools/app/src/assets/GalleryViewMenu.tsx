@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { ViewOptionsMenu } from "../shared/ui/ViewOptionsMenu";
 import { ViewOptionsSection } from "../shared/ui/ViewOptionsSection";
 import { useGalleryCount } from "./galleryCount";
+import { useDateGrouping } from "./galleryDateGrouping";
 import { Switch } from "../shared/ui/Switch";
 import { SegmentedControl } from "../shared/ui/SegmentedControl";
 import { Button } from "../shared/ui/Button";
@@ -63,6 +64,7 @@ export function GalleryViewMenu({
 }: GalleryViewMenuProps) {
   const {privacyMode,setPrivacyMode,nsfwFilter,setNsfwFilter} = usePrivacy();
   const [perRow, setPerRow] = useGalleryCount(thumbnailRowHeight);
+  const [dateGrouping, setDateGrouping] = useDateGrouping();
   return <ViewOptionsMenu
     layout={galleryLayout} options={[{ value: "masonry", label: "폭포수" }, { value: "justified", label: "같은 높이" }]}
     onLayoutChange={value => onGalleryLayoutChange?.(value)} perRow={perRow} min={3} max={12} onPerRowChange={setPerRow}
@@ -83,6 +85,7 @@ export function GalleryViewMenu({
         <SegmentedControl label="길이" options={DURATION_OPTIONS} value={durationFilter} onChange={onDurationFilterChange} fullWidth />
       </ViewOptionsSection>}
       <ViewOptionsSection title="표시">
+        <Switch label="날짜 구분" checked={dateGrouping} onChange={event => setDateGrouping(event.target.checked)} />
         <Switch label="비공개 모드" checked={privacyMode} onChange={event => setPrivacyMode(event.target.checked)} />
         <Switch label="NSFW 필터" title="전연령 이미지만 보여요" checked={nsfwFilter} onChange={event => setNsfwFilter(event.target.checked)} />
         {onInspectorOpenChange && <Switch label="정보" checked={Boolean(inspectorOpen)} disabled={!inspectorAvailable} onChange={(event) => onInspectorOpenChange(event.target.checked)} />}

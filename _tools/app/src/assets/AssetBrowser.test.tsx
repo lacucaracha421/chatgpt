@@ -266,24 +266,28 @@ describe("AssetBrowser", () => {
     render(<DurationBrowser />);
     await screen.findByRole("option", { name: "asset-0.png" });
     await user.click(screen.getByRole("button", { name: "보기" }));
-    await user.click(screen.getByRole("radio", { name: "30초–1분" }));
+    await user.click(screen.getByRole("radio", { name: "~1분" }));
     await waitFor(() => expect(gateway.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ durationMsMin: 30_000, durationMsMax: 60_000, after: null })));
-    await user.click(screen.getByRole("radio", { name: "이미지" }));
-    expect(screen.queryByRole("radiogroup", { name: "길이" })).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await user.click(within(screen.getByRole("radiogroup", { name: "종류" })).getByRole("radio", { name: "이미지" }));
     await waitFor(() => {
       const query = vi.mocked(gateway.listAssets).mock.lastCall![0];
       expect(query.mediaKind).toBe("images");
       expect(query.durationMsMin).toBeUndefined();
       expect(query.durationMsMax).toBeUndefined();
     });
-    await user.click(screen.getByRole("radio", { name: "영상" }));
+    await user.click(screen.getByRole("button", { name: "보기" }));
+    expect(screen.queryByRole("radiogroup", { name: "길이" })).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    await user.click(within(screen.getByRole("radiogroup", { name: "종류" })).getByRole("radio", { name: "영상" }));
+    await user.click(screen.getByRole("button", { name: "보기" }));
     expect(within(screen.getByRole("radiogroup", { name: "길이" })).getByRole("radio", { name: "전체" })).toHaveAttribute("aria-checked", "true");
-    await user.click(screen.getByRole("radio", { name: "5분 이상" }));
+    await user.click(screen.getByRole("radio", { name: "5분+" }));
     await user.keyboard("{Escape}");
     await user.click(screen.getByRole("button", { name: "필터 초기화" }));
     await waitFor(() => {
       const query = vi.mocked(gateway.listAssets).mock.lastCall![0];
-      expect(query.mediaKind).toBeNull();
+      expect(query.mediaKind).toBe("videos");
       expect(query.durationMsMin).toBeUndefined();
     });
   });
@@ -310,13 +314,13 @@ describe("AssetBrowser", () => {
     const { rerender } = render(renderView({ kind: "classification", classificationId: null }));
 
     await screen.findByRole("option", { name: "asset-0.png" });
-    await user.click(screen.getByRole("button", { name: "보기" }));
-    await user.click(await screen.findByRole("radio", { name: "이미지" }));
+    await user.click(within(screen.getByRole("radiogroup", { name: "종류" })).getByRole("radio", { name: "이미지" }));
     await waitFor(() => expect(gateway.listAssets).toHaveBeenLastCalledWith(
       expect.objectContaining({ mediaKind: "images", aspectRatio: null, after: null, aroundDate: null }),
     ));
     expect(await screen.findByRole("option", { name: "asset-0.png" })).toHaveAttribute("aria-selected", "false");
 
+    await user.click(screen.getByRole("button", { name: "보기" }));
     await user.click(within(screen.getByRole("radiogroup", { name: "비율" })).getByRole("radio", { name: "세로형" }));
     await user.keyboard("{Escape}");
     await waitFor(() => expect(gateway.listAssets).toHaveBeenLastCalledWith(

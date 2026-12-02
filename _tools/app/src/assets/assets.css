@@ -44,6 +44,8 @@
 .asset-toolbar__controls { margin-left: auto; }
 .asset-toolbar__title-count { margin-left: var(--space-2); color: var(--color-muted); font-size: var(--text-sm); font-weight: 400; }
 .asset-toolbar__controls > *, .series-header-actions > * { flex: none; }
+.asset-toolbar__media-switch { height: var(--control-height-compact); margin-right: var(--space-1); }
+.asset-toolbar__media-switch .ui-segmented__cell { padding: 0 10px; font-size: var(--type-meta); }
 .asset-toolbar__quiet-menu { display: inline-flex; align-items: center; gap: var(--space-1); white-space: nowrap; }
 .asset-toolbar__quiet-menu svg { width: var(--icon-sm); height: var(--icon-sm); }
 
