@@ -463,17 +463,12 @@ export function HomeView({ collections, collectionsReady = true, overviewReady =
     <div className="home-scroll"><div className="home-content home-pc-layout" aria-busy={firstLoad}>
       <div className="home-media-column">
         {firstLoad ? <div className="home-media-waiting"><Skeleton label="홈 미디어" /><BusyLabel busy>홈 불러오는 중</BusyLabel></div> : <>
-          <div className="home-month-layout"><div className="home-month-split">
+          <div className="home-month-layout">
             <HomeMonth month={month} today={today} at={at} selected={selected} days={days} totals={totals} hideAmounts={privacyMode} earlier={unplaced}
               onMonth={next => setShown(previous => ({ month: next, selected: previous.selected }))} onSelect={choose}
               onToday={() => setShown({ month: null, selected: null })} onOpenCalendar={() => onNavigate(calendarView())}
               onEnterPanel={() => panelRef.current?.querySelector<HTMLElement>('textarea')?.focus()} />
-            <div className="home-day-slot">
-              <HomeDay date={selected} today={today} releases={dayReleases} savedCount={daySaved} hideAmounts={privacyMode} store={store} ledger={ledger}
-                notesUnavailable={notesUnavailable} syncing={notesState.syncing} memo={dayMemo} memoNote={memoNote} entries={dayEntries} allEntries={ledgerRecords} payments={dayPayments} panelRef={panelRef}
-                onToday={() => setShown({ month: null, selected: null })} onOpenSaved={() => onNavigate({ kind: 'classification', classificationId: null })} onOpenNotes={() => onNavigate({ kind: 'notes' })} />
-            </div>
-          </div></div>
+          </div>
           {savedDaysError && <p role="status">저장한 이미지 수를 확인할 수 없습니다 <Button variant="quiet" onClick={() => setSavedDaysRetry(value => value + 1)}>다시 시도</Button></p>}
           {shelfFailed && <p role="status">신간을 확인할 수 없습니다 <Button variant="quiet" onClick={retryShelf}>다시 시도</Button></p>}
         </>}
@@ -505,6 +500,11 @@ export function HomeView({ collections, collectionsReady = true, overviewReady =
         else todos.find(todo => todo.key === row.key)?.open();
       }} />}
       {reviewUnknown.some(row => row.failed) && <p role="status">검토 수를 확인할 수 없습니다 <Button variant="quiet" onClick={retryOverview}>다시 시도</Button></p>}
+      {!firstLoad && <div className="home-day-slot">
+        <HomeDay date={selected} today={today} releases={dayReleases} savedCount={daySaved} hideAmounts={privacyMode} store={store} ledger={ledger}
+          notesUnavailable={notesUnavailable} syncing={notesState.syncing} memo={dayMemo} memoNote={memoNote} entries={dayEntries} allEntries={ledgerRecords} payments={dayPayments} panelRef={panelRef}
+          onToday={() => setShown({ month: null, selected: null })} onOpenSaved={() => onNavigate({ kind: 'classification', classificationId: null })} onOpenNotes={() => onNavigate({ kind: 'notes' })} />
+      </div>}
       {!firstLoad && <HomeQuickMemo store={store} root={root} onOpenNotes={() => onNavigate({ kind: 'notes' })} />}
       </div>
     </div></div>

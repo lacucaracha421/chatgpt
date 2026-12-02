@@ -21,11 +21,11 @@ textarea.ui-text-input.home-qmemo__text:focus { box-shadow:none; }
 .home-slot__empty { flex:1; min-height:120px; display:grid; place-items:center; background:var(--color-surface); border-radius:var(--radius-control); }
 .home-slot__empty .ui-empty-state--inline { margin:0; padding:0; }
 
-/* 오늘의 카드 and 전송 share the column's first row; the drop tile takes the rest of the width and the card's height. */
-.home-day-column .home-day-pair { display:grid; grid-template-columns:auto minmax(0,1fr); gap:var(--space-6); align-items:stretch; }
+/* 오늘의 카드 and compact square 전송 button sit side by side without stretching across the column. */
+.home-day-column .home-day-pair { display:grid; grid-template-columns:auto auto; justify-content:start; gap:var(--space-4); align-items:start; }
 .home-day-pair > .home-attention-section { min-width:0; display:flex; flex-direction:column; }
 /* Both labels take the height of 전송's 상세 link so their lines sit level. */
 .home-day-pair .ui-section-label { min-height:24px; }
-.home-day-pair .home-drop { flex:1; height:auto; min-height:88px; }
-/* 빠른 메모 keeps a short box (user 2026-10-18) instead of filling the column. */
-.home-day-column textarea.ui-text-input.home-qmemo__text { flex:none; height:128px; min-height:0; }
+.home-day-pair .home-drop { flex:none; width:88px; height:88px; min-height:88px; padding:var(--space-2); border:1px solid var(--color-border); border-radius:var(--radius-sm); }
+/* 빠른 메모 fills remaining vertical height in the unified right panel, with a sensible floor when stacked. */
+.home-day-column textarea.ui-text-input.home-qmemo__text { flex:1 1 auto; height:auto; min-height:112px; }

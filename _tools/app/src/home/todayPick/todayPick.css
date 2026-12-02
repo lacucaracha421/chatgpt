@@ -9,16 +9,16 @@
 .home-today-pick-entry__row {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-2);
+  gap: 6px;
 }
 
 .home-today-pick-entry__btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: var(--space-compact);
-  height: 32px;
-  padding: 0 var(--space-2);
+  gap: 4px;
+  height: 28px;
+  padding: 0 var(--space-compact);
   border: var(--border-width) solid var(--color-border);
   border-radius: 0;
   background: var(--color-surface);

@@ -2,20 +2,10 @@
    homeAttention.css and the shared ledger rows of notes/ledger/ledger.css. */
 
 /* ---------- Layout ----------
-   The day panel sits beside the grid when the left column is wide (a maximised 1920 window), under it otherwise.
-   It is always there: it shows today until another day is chosen. */
+   Calendar owns the left column; the day panel sits in the unified right panel so every desktop width stays balanced. */
 .home-month-layout { container-type:inline-size; container-name:homemonth; min-width:0; }
-.home-media-column > .home-month-layout { flex:1; }
-.home-month-split { display:flex; flex-direction:column; gap:var(--space-6); min-width:0; }
-.home-day-slot { min-width:0; }
-@container homemonth (min-width:1100px) {
-  .home-month-split { display:grid; grid-template-columns:minmax(0,1fr) 340px; gap:var(--space-6); align-items:stretch; }
-  /* The panel scrolls inside its own column instead of making the grid's row taller. */
-  .home-day-slot { position:relative; }
-  .home-day-slot > .home-day { position:absolute; inset:0; overflow:auto; border-left:1px solid var(--color-border); padding-left:var(--space-6); }
-  /* The panel never scrolls sideways; the right padding keeps a focus ring of the full-width buttons from being cut. */
-  .home-day-slot > .home-day { overflow-x:hidden; padding-right:var(--space-1); }
-}
+.home-media-column > .home-month-layout { flex:1; display:flex; flex-direction:column; }
+.home-day-slot { min-width:0; padding-top:var(--space-3); border-top:1px solid var(--color-border); }
 
 /* ---------- Head: month title, ‹ 오늘 ›, the month's money, the release calendar link ---------- */
 .home-month { display:flex; flex-direction:column; gap:var(--space-3); min-width:0; }
@@ -36,7 +26,7 @@
   --cal-line:#2e3135; --cal-sun:#f97770; --cal-sat:#6aa7f4; --cal-selected:#e8eaed;
   --cal-new:#f8d14f; --cal-new-detail:#5a4a12; --cal-release:#385064; --cal-pay:#3a3e44; --cal-memo:#34503f; --cal-heat:#7f95b5;
   --cal-chip-text:13px; --cal-chip-line:18px; --cal-chip-height:20px;
-  --cal-today-size:26px; --cal-cell-height:132px;
+  --cal-today-size:26px; --cal-cell-height:clamp(88px, calc((100vh - 154px) / 6), 168px);
   grid-auto-rows:auto; gap:0; border-top:1px solid var(--cal-line);
 }
 .home-cal__row { display:contents; }
@@ -120,20 +110,14 @@
 .home-mask { letter-spacing:2px; color:var(--color-faint); font-weight:400; }
 
 /* ---------- Day panel ---------- */
-.home-day { display:flex; flex-direction:column; gap:var(--space-4); min-width:0; min-height:0; }
-.home-day__head { display:flex; align-items:center; gap:var(--space-2); min-height:var(--control-height); }
+.home-day { display:flex; flex-direction:column; gap:var(--space-3); min-width:0; min-height:0; }
+.home-day__head { display:flex; align-items:center; gap:var(--space-2); min-height:var(--control-height-sm); }
 .home-day__title { margin:0; font-size:var(--type-body); font-weight:600; line-height:var(--line-ui); white-space:nowrap; }
 .home-day__title span { color:var(--color-muted); font-weight:400; }
 .home-day__head .home-link { margin-left:auto; }
-.home-day__body { display:flex; flex-direction:column; gap:var(--space-6); min-width:0; }
-.home-day__col { display:flex; flex-direction:column; gap:var(--space-6); min-width:0; }
+.home-day__body { display:flex; flex-direction:column; gap:var(--space-4); min-width:0; }
+.home-day__col { display:flex; flex-direction:column; gap:var(--space-4); min-width:0; }
 .home-day__col:empty { display:none; }
-/* Under the grid on a wide window the panel is wide: 발매·이미지 | 메모 | 가계부 side by side.
-   Narrower (the 960 px window) the three would be ~130 px columns, so they stay stacked. */
-@container homemonth (min-width:820px) and (max-width:1099px) {
-  .home-day__body { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.2fr); gap:var(--space-8); align-items:start; }
-  .home-day__col:empty { display:flex; }
-}
 .home-day .home-arrival-cover { width:32px; height:44px; }
 /* The kind icon leads the title; the title itself may use two lines. */
 .home-day__release-name { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; overflow:hidden; overflow-wrap:anywhere; }

@@ -2,13 +2,20 @@
 .home-view .numeric { font-family:var(--font-numeric); font-variant-numeric:tabular-nums; }
 .home-title-date { color:var(--color-muted); white-space:nowrap; font-size:var(--type-meta); }
 .home-scroll { flex:1; min-height:0; overflow:auto; scrollbar-gutter:stable; container-type:inline-size; container-name:home; }
-.home-content { padding:var(--space-4) var(--space-4) var(--space-6); }
-/* The calendar and tools share a row with the card and attention column. */
-.home-pc-layout { --home-pc-gap:calc(var(--space-8) + var(--space-2)); min-height:100%; box-sizing:border-box; display:grid; /* The right column (오늘의 카드, 오늘 할 것) stops at 400px, so a maximized window gives the rest to the calendar. */ grid-template-columns:minmax(0,1fr) minmax(0,min(400px, calc((100% - var(--home-pc-gap)) / 2.4))); gap:var(--home-pc-gap); align-items:stretch; }
-.home-media-column, .home-day-column { min-width:0; display:flex; flex-direction:column; gap:var(--space-6); }
+.home-content { padding:var(--space-3) var(--space-4) var(--space-4); }
+/* Balanced 2-column desktop Home: spacious calendar on the left, slim compact tools + day panel + quick memo on the right. */
+.home-pc-layout { --home-pc-gap:var(--space-4); min-height:100%; box-sizing:border-box; display:grid; grid-template-columns:minmax(0,1fr) minmax(264px, min(312px, 28%)); gap:var(--home-pc-gap); align-items:stretch; }
+.home-media-column { min-width:0; display:flex; flex-direction:column; gap:var(--space-4); }
+.home-day-column { min-width:0; display:flex; flex-direction:column; gap:var(--space-4); border-left:1px solid var(--color-border); padding-left:var(--space-4); }
 .home-media-waiting { flex:1; min-height:520px; color:var(--color-muted); font-size:var(--type-meta); }
 .home-media-waiting > .ui-skeleton { height:100%; }
 .home-day-column > .home-attention-section { flex:none; }
+.home-day-column > .home-qmemo { flex:1 1 auto; display:flex; flex-direction:column; min-height:144px; }
+/* Compact 오늘 할 것 (확인 등) rows inside the slim right column. */
+.home-day-column .home-attention-row { min-height:28px; padding:4px 6px; gap:var(--space-2); }
+.home-day-column .home-attention-copy > span { font-size:13px; line-height:18px; }
+.home-day-column .home-attention-value { font-size:var(--type-meta); }
+.home-day-column .home-attention-mark { width:14px; font-size:12px; }
 
 .home-release-grid { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); grid-template-rows:repeat(2,auto); gap:var(--space-4) var(--space-3); }
 .home-release-tile { min-width:0; display:flex; flex-direction:column; gap:var(--space-2); padding:0; border:0; background:transparent; color:var(--color-text); font:inherit; text-align:left; cursor:pointer; }
@@ -20,8 +27,8 @@
 .home-release-tile b { font-size:var(--type-meta); line-height:var(--line-meta); font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .home-release-tile .ui-badge { border-radius:0; }
 
-@container home (max-width:1000px) { .home-pc-layout { --home-pc-gap:var(--space-6); } .home-release-grid { grid-template-columns:repeat(4,minmax(0,1fr)); } }
-@container home (max-width:700px) { .home-pc-layout { grid-template-columns:minmax(0,1fr); } .home-day-column { min-height:420px; } }
+@container home (max-width:960px) { .home-pc-layout { --home-pc-gap:var(--space-3); grid-template-columns:minmax(0,1fr) minmax(248px, 34%); } .home-day-column { padding-left:var(--space-3); } .home-release-grid { grid-template-columns:repeat(4,minmax(0,1fr)); } }
+@container home (max-width:780px) { .home-pc-layout { grid-template-columns:minmax(0,1fr); } .home-day-column { border-left:0; padding-left:0; border-top:1px solid var(--color-border); padding-top:var(--space-4); min-height:0; } .home-day-column > .home-qmemo { flex:none; min-height:0; } }
 
 /* A quiet text link in a section label's actions (전송 상세, 이후 N개, 전체). */
 .home-link { display:inline-flex; align-items:center; gap:var(--space-1); height:24px; padding:0 var(--space-1); border:0; border-radius:var(--radius-control); background:none; color:var(--color-muted); font:inherit; font-size:var(--type-meta); white-space:nowrap; cursor:pointer; transition:background-color 90ms var(--ease-standard), color 90ms var(--ease-standard); }
