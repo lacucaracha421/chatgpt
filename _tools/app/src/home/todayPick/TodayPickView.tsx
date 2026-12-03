@@ -181,7 +181,7 @@ function VideoPickCard({
     <article className="tp-card" onPointerEnter={startHover} onPointerLeave={stopHover}>
       <button
         type="button"
-        className="tp-card__open tp-card__open--video"
+        className="tp-card__open tp-card__open--video ui-reticle"
         aria-label={`${item.title} 재생`}
         onClick={() => {
           stopHover();
@@ -1185,7 +1185,7 @@ export function TodayPickView({
                         <article className="tp-card" key={item.key}>
                           <button
                             type="button"
-                            className="tp-card__open tp-card__open--manga"
+                            className="tp-card__open tp-card__open--manga ui-reticle"
                             aria-label={`${item.work.title} 읽기`}
                             disabled={openingMangaKey !== null}
                             onClick={() => void openMangaWork(item)}

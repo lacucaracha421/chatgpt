@@ -21,13 +21,13 @@ export function MorePanel({ entries, current = false, onOpenChange }: { entries:
     title="더보기"
     anchor="rail"
     showHeader={false}
-    trigger={<button type="button" className="workspace-rail__item" aria-label={label} aria-description={activity} title={activity}
+    trigger={<button type="button" className="workspace-rail__item workspace-deck__tool" aria-label={label} aria-description={activity} title={activity ?? label}
       aria-current={current ? "page" : undefined}>
       <span className="workspace-rail__icon">
         <EllipsisHorizontalIcon aria-hidden="true" />
-        {queueTotal > 0 && <CountBadge variant="corner" className="workspace-rail__count" aria-hidden="true" value={queueTotal} max={99} />}
+        {queueTotal > 0 && <CountBadge variant="orange" className="workspace-rail__count" aria-hidden="true" value={queueTotal} max={99} />}
       </span>
-      <span>더보기</span>
+      <span className="sr-only">더보기</span>
       {activity && <span className="workspace-rail__activity" aria-hidden="true" />}
     </button>}
   >

@@ -3,12 +3,12 @@
 
 /* ---------- Layout ----------
    Calendar owns the left column; the day panel sits in the unified right panel so every desktop width stays balanced. */
-.home-month-layout { container-type:inline-size; container-name:homemonth; min-width:0; }
-.home-media-column > .home-month-layout { flex:1; display:flex; flex-direction:column; }
-.home-day-slot { min-width:0; padding-top:var(--space-3); border-top:1px solid var(--color-border); }
+.home-month-layout { container-type:inline-size; container-name:homemonth; min-width:0; min-height:0; }
+.home-media-column > .home-month-layout { flex:1; min-height:0; display:flex; flex-direction:column; }
+.home-day-slot { flex:0 1 auto; min-width:0; min-height:0; max-height:38%; overflow-y:auto; padding-top:var(--space-2); border-top:1px solid var(--color-border); }
 
 /* ---------- Head: month title, ‹ 오늘 ›, the month's money, the release calendar link ---------- */
-.home-month { display:flex; flex-direction:column; gap:var(--space-3); min-width:0; }
+.home-month { flex:1; min-height:0; display:flex; flex-direction:column; gap:var(--space-2); min-width:0; }
 .home-month__head { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-2) var(--space-4); min-height:var(--control-height); }
 .home-month__title { margin:0; min-width:4.5em; font-size:var(--type-title); font-weight:600; line-height:1.2; white-space:nowrap; font-variant-numeric:tabular-nums; }
 .home-month__nav { display:inline-flex; align-items:center; gap:var(--space-1); }
@@ -20,51 +20,59 @@
 .home-month__totals dd { margin:0; color:var(--color-text); font-size:var(--type-body); font-weight:600; }
 .home-month__totals > div + div dd { color:var(--color-muted); font-weight:400; }
 
-/* ---------- Classic calendar: approved calendar-only palette, Sunday first ---------- */
+/* ---------- Classic calendar: Pure Charcoal Cassettepunk quiet grid, Sunday first ---------- */
 .home-cal--month {
-  --cal-ink:#f5f6f7; --cal-ink-on:#17181a; --cal-muted:#a9aeb5; --cal-soft:#cdd1d6;
-  --cal-line:#2e3135; --cal-sun:#f97770; --cal-sat:#6aa7f4; --cal-selected:#e8eaed;
-  --cal-new:#f8d14f; --cal-new-detail:#5a4a12; --cal-release:#385064; --cal-pay:#3a3e44; --cal-memo:#34503f; --cal-heat:#7f95b5;
-  --cal-chip-text:13px; --cal-chip-line:18px; --cal-chip-height:20px;
-  --cal-today-size:26px; --cal-cell-height:clamp(88px, calc((100vh - 154px) / 6), 168px);
-  grid-auto-rows:auto; gap:0; border-top:1px solid var(--cal-line);
+  --cal-ink:var(--color-text); --cal-ink-on:var(--color-on-accent); --cal-muted:var(--color-muted); --cal-soft:var(--color-text-secondary);
+  --cal-line:var(--color-cal-grid); --cal-sun:#e57364; --cal-sat:#68abc4; --cal-selected:var(--color-accent);
+  --cal-new:var(--color-signal-ochre-tint); --cal-new-detail:var(--color-signal-ochre); --cal-release:var(--color-signal-teal-tint); --cal-pay:var(--color-panel); --cal-memo:var(--color-signal-moss-tint); --cal-heat:var(--color-signal-teal);
+  --cal-chip-text:12px; --cal-chip-line:18px; --cal-chip-height:20px;
+  --cal-today-size:24px;
+  flex:1; min-height:0;
+  grid-template-rows:auto repeat(6, minmax(0, 1fr)); gap:0;
+  background:var(--color-cal-bg);
+  border:1px solid var(--color-border);
+  border-radius:var(--radius-control);
+  box-shadow:var(--shadow-recessed);
+  overflow:hidden;
 }
 .home-cal__row { display:contents; }
-.home-cal--month .home-cal__weekday { padding:var(--space-2); border-bottom:1px solid var(--cal-line); color:var(--cal-muted); font-size:var(--type-meta); font-weight:600; line-height:var(--line-meta); text-align:left; }
+.home-cal--month .home-cal__weekday { padding:var(--space-2); background:var(--color-panel); border-bottom:1px solid var(--color-border); color:var(--cal-muted); font-size:var(--type-meta); font-weight:600; line-height:var(--line-meta); text-align:left; }
 .home-cal--month .home-cal__weekday[data-dow="0"] { color:var(--cal-sun); }
 .home-cal--month .home-cal__weekday[data-dow="6"] { color:var(--cal-sat); }
-.home-cal--month .home-cal__day { position:relative; display:flex; flex-direction:column; gap:var(--space-1); min-width:0; min-height:0; height:var(--cal-cell-height); box-sizing:border-box; width:100%; margin:0; padding:var(--space-1); overflow:hidden;
-  border:0; border-bottom:1px solid var(--cal-line); border-left:1px solid var(--cal-line); border-radius:0;
-  background:var(--cal-wash, transparent); color:var(--cal-ink); font:inherit; text-align:left; cursor:pointer; transition:background-color 90ms var(--ease-standard); }
+.home-cal--month .home-cal__day { position:relative; display:flex; flex-direction:column; gap:var(--space-1); min-width:0; min-height:0; height:100%; box-sizing:border-box; width:100%; margin:0; padding:var(--space-1); overflow:hidden;
+  border:0; border-bottom:1px solid var(--cal-line); border-left:1px solid var(--cal-line); border-radius:0; appearance:none;
+  background:var(--cal-wash, var(--color-cal-bg)); color:var(--cal-ink); font:inherit; text-align:left; cursor:pointer; transition:background-color 90ms var(--ease-standard); }
 .home-cal--month .home-cal__day[data-dow="0"] { border-left:0; }
-@media (hover:hover) { .home-cal--month .home-cal__day:hover:not([aria-selected="true"]) { background:color-mix(in srgb, var(--color-surface-hover) 70%, var(--cal-wash, var(--color-bg))); } }
+.home-cal--month .home-cal__day[data-tense="today"] { background:linear-gradient(180deg, rgba(227, 96, 45, 0.055) 0%, rgba(227, 96, 45, 0.01) 100%), var(--color-cal-bg); }
+@media (hover:hover) { .home-cal--month .home-cal__day:hover:not([aria-selected="true"]) { background:color-mix(in srgb, var(--color-surface-hover) 55%, var(--cal-wash, var(--color-cal-bg))); } }
 .home-cal--month .home-cal__day:active:not([aria-selected="true"]) { background:var(--color-surface-pressed); }
 .home-cal--month .home-cal__day:focus-visible { outline:var(--focus-width) solid var(--color-focus); outline-offset:-3px; z-index:2; }
-.home-cal--month .home-cal__day[aria-selected="true"]::after { content:""; position:absolute; inset:0; border:2px solid var(--cal-selected); pointer-events:none; }
+.home-cal--month .home-cal__day[aria-selected="true"] { background:var(--color-panel); z-index:1; }
+.home-cal--month .home-cal__day[aria-selected="true"]::after { content:""; position:absolute; inset:0; box-shadow:inset 0 2px 0 var(--cal-selected), inset 0 0 0 1px rgba(240, 238, 227, 0.22); pointer-events:none; }
 
-/* Date and holiday share the top row. Today is the calendar's one round mark. */
+/* Date and holiday share the top row. Today carries the Burnt Orange machined tag. */
 .home-cal--month .home-cal__head { display:flex; flex:none; justify-content:flex-start; align-items:center; gap:var(--space-1); min-width:0; min-height:var(--cal-today-size); padding:0 0 0 2px; }
-.home-cal--month .home-cal__day .home-cal__date { display:inline-grid; flex:none; place-items:center; min-width:var(--cal-today-size); height:var(--cal-today-size); padding:0 2px; box-sizing:border-box; border-radius:50%; background:transparent;
-  font-size:var(--type-body); font-weight:600; line-height:1; font-variant-numeric:tabular-nums; color:var(--cal-ink); }
+.home-cal--month .home-cal__day .home-cal__date { display:inline-grid; flex:none; place-items:center; min-width:var(--cal-today-size); height:var(--cal-today-size); padding:0 4px; box-sizing:border-box; border-radius:var(--radius-mark); background:transparent;
+  font-family:var(--font-mono); font-size:var(--type-meta); font-weight:600; line-height:1; font-variant-numeric:tabular-nums; color:var(--cal-soft); }
 .home-cal--month .home-cal__day[data-dow="6"] .home-cal__date { color:var(--cal-sat); }
 .home-cal--month .home-cal__day[data-dow="0"] .home-cal__date,
 .home-cal--month .home-cal__day[data-holiday] .home-cal__date { color:var(--cal-sun); }
-.home-cal--month .home-cal__day[data-tense="today"] .home-cal__date { background:var(--cal-ink); color:var(--cal-ink-on); font-weight:700; }
+.home-cal--month .home-cal__day[data-tense="today"] .home-cal__date { background:var(--color-signal-orange); color:var(--cal-ink-on); font-weight:700; }
 .home-cal__holiday { min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; color:var(--cal-sun); font-size:var(--type-meta); line-height:var(--line-meta); }
 
-/* Each entry occupies one line. Four or more entries become two chips and +N. */
+/* Each entry occupies one line with a 2px left-edge pigment bar. */
 .home-cal__chips { display:flex; flex:none; flex-direction:column; gap:2px; min-width:0; }
-.home-cal__chip { display:flex; align-items:center; gap:4px; min-width:0; height:var(--cal-chip-height); padding:0 var(--space-1); border-radius:var(--radius-mark);
+.home-cal__chip { display:flex; align-items:center; gap:4px; min-width:0; height:var(--cal-chip-height); padding:0 var(--space-1); border-radius:var(--radius-mark); border-left:2px solid var(--color-signal-teal);
   background:var(--cal-release); color:var(--cal-ink); font-size:var(--cal-chip-text); font-weight:500; line-height:var(--cal-chip-line); white-space:nowrap; }
 .home-cal__chip-title { min-width:0; overflow:hidden; text-overflow:ellipsis; }
 .home-cal__chip-detail { flex:none; color:inherit; font-weight:400; font-variant-numeric:tabular-nums; }
-.home-cal__chip[data-new] { background:var(--cal-new); color:var(--cal-ink-on); font-weight:600; }
+.home-cal__chip[data-new] { border-left-color:var(--color-signal-ochre); background:var(--cal-new); color:#f4e2af; font-weight:600; }
 .home-cal__chip[data-new] .home-cal__chip-detail { color:var(--cal-new-detail); }
 /* A charge has the release chip's shape (one line, a face, no outline) on a neutral face. */
-.home-cal__chip--pay { background:var(--cal-pay); color:var(--cal-soft); font-weight:400; }
+.home-cal__chip--pay { border-left-color:var(--color-muted); background:var(--cal-pay); color:var(--cal-soft); font-family:var(--font-mono); font-weight:400; }
 .home-cal__chip--pay svg { flex:none; width:12px; height:12px; }
 /* The day memo's first line, as a plan bar on its own face. */
-.home-cal__chip--memo { background:var(--cal-memo); color:var(--cal-ink); font-weight:500; }
+.home-cal__chip--memo { border-left-color:var(--color-signal-moss); background:var(--cal-memo); color:#cfe8d8; font-weight:500; }
 .home-cal__chip--memo svg { flex:none; width:12px; height:12px; }
 .home-cal__more { padding:0 var(--space-1); color:var(--cal-soft); font-size:var(--type-meta); font-weight:600; line-height:16px; font-variant-numeric:tabular-nums; }
 .home-cal__foot { display:flex; align-items:center; gap:var(--space-1); min-width:0; margin-top:auto; min-height:var(--line-meta); padding:0 2px; color:var(--cal-muted); font-size:var(--type-meta); line-height:var(--line-meta); font-variant-numeric:tabular-nums; }
@@ -110,13 +118,13 @@
 .home-mask { letter-spacing:2px; color:var(--color-faint); font-weight:400; }
 
 /* ---------- Day panel ---------- */
-.home-day { display:flex; flex-direction:column; gap:var(--space-3); min-width:0; min-height:0; }
+.home-day { display:flex; flex-direction:column; gap:var(--space-2); min-width:0; min-height:0; }
 .home-day__head { display:flex; align-items:center; gap:var(--space-2); min-height:var(--control-height-sm); }
 .home-day__title { margin:0; font-size:var(--type-body); font-weight:600; line-height:var(--line-ui); white-space:nowrap; }
 .home-day__title span { color:var(--color-muted); font-weight:400; }
 .home-day__head .home-link { margin-left:auto; }
-.home-day__body { display:flex; flex-direction:column; gap:var(--space-4); min-width:0; }
-.home-day__col { display:flex; flex-direction:column; gap:var(--space-4); min-width:0; }
+.home-day__body { display:flex; flex-direction:column; gap:var(--space-2); min-width:0; }
+.home-day__col { display:flex; flex-direction:column; gap:var(--space-2); min-width:0; }
 .home-day__col:empty { display:none; }
 .home-day .home-arrival-cover { width:32px; height:44px; }
 /* The kind icon leads the title; the title itself may use two lines. */
@@ -124,10 +132,9 @@
 .home-day .home-kind { color:var(--color-faint); }
 .home-day__saved > svg:last-child { flex:none; width:16px; height:16px; color:var(--color-faint); }
 .home-day__saved .home-attention-mark > svg { width:16px; height:16px; }
-/* One short note: the 빠른 메모 text area, shorter. */
-/* It rests at one line while empty and opens to the full box on focus or once it holds text. */
-textarea.ui-text-input.home-day__memo { display:block; width:100%; height:auto; min-height:calc(1.7em + var(--space-3) * 2); resize:none; margin:0; padding:var(--space-3); line-height:1.7; transition:min-height 140ms var(--ease-standard); }
-textarea.ui-text-input.home-day__memo:where(:focus, :not(:placeholder-shown)) { min-height:96px; }
+/* Compact day memo: single line at rest, gently opens on focus or when holding text. */
+textarea.ui-text-input.home-day__memo { display:block; width:100%; height:auto; min-height:36px; resize:none; margin:0; padding:var(--space-2) var(--space-3); line-height:1.45; transition:min-height 140ms var(--ease-standard); }
+textarea.ui-text-input.home-day__memo:where(:focus, :not(:placeholder-shown)) { min-height:64px; }
 textarea.ui-text-input.home-day__memo:focus { box-shadow:none; }
 /* Ledger: the 가계부's own rows and quick entry; subscription charges are read-only rows. */
 .home-day .ledger-items { margin:0; }

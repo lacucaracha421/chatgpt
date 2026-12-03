@@ -862,6 +862,17 @@ function LibraryWorkspace({ libraryRoot, subscribeDrops, startAssetDrag, subscri
               privateVaultAvailable={privateVaultVisible}
               collections={collections}
               places={{ classifications: entries, albums, characters: characterHub.targets, characterGroups: characterHub.groups }}
+              windowTail={<>
+                <LightweightModeIndicator />
+                <CloudStatusCenter gateway={gateway} libraryRoot={libraryRoot} characterAutomation={characterAutomation} progress={dropState.progress} similarityIndex={similarityIndex}
+                  browserStatus={browserStatus} dropEnabled={dropEnabled}
+                  works={[...dropState.works, ...nativeDragWorks, ...metadataImportWorks, ...(videoPreparation.work ? [videoPreparation.work] : [])]}
+                  retryWork={retryWork} dismissWork={dismissWork} openExisting={(assetId) => void openExisting(assetId)}
+                  reviewCount={reviewCount} unsortedCount={unsortedCount}
+                  onOpenChange={(open) => { if (open) void refreshUnsortedCount().catch(() => undefined); }}
+                  onNavigate={navigateView} />
+                <WindowControls />
+              </>}
               assetNavigation={<ClassificationSidebar embedded characters={characterHub.targets} characterGroups={characterHub.groups}
               entries={entries}
               albums={albums}
@@ -903,16 +914,7 @@ function LibraryWorkspace({ libraryRoot, subscribeDrops, startAssetDrag, subscri
           }
           content={
             <div className="workspace-content">
-              <div className="workspace-titlebar" data-tauri-drag-region="deep"><ChromeTarget name="header" className="workspace-titlebar__context" />
-                <LightweightModeIndicator />
-                <CloudStatusCenter gateway={gateway} libraryRoot={libraryRoot} characterAutomation={characterAutomation} progress={dropState.progress} similarityIndex={similarityIndex}
-                  browserStatus={browserStatus} dropEnabled={dropEnabled}
-                  works={[...dropState.works, ...nativeDragWorks, ...metadataImportWorks, ...(videoPreparation.work ? [videoPreparation.work] : [])]}
-                  retryWork={retryWork} dismissWork={dismissWork} openExisting={(assetId) => void openExisting(assetId)}
-                  reviewCount={reviewCount} unsortedCount={unsortedCount}
-                  onOpenChange={(open) => { if (open) void refreshUnsortedCount().catch(() => undefined); }}
-                  onNavigate={navigateView} />
-                <WindowControls /></div>
+              <div className="workspace-titlebar" data-tauri-drag-region="deep"><ChromeTarget name="header" className="workspace-titlebar__context" /></div>
             <div className="library-content">
               <section className="library-content__browser" aria-label="자산 내용">
                 <MotionScope><WorkspaceAreaSwitch view={view} shownView={shownView.current} hidden={workload.hidden} collections={collections} sidebarWidth={sidebarWidth} onShown={(destination) => { setShownArea(destination); pcTabShown(destination); }} onSettlingChange={setAreaSettling} ready={(host, area) => (area !== "collections" || (collectionsRead?.gateway === gateway && collectionsRead.root === libraryRoot)) && (area !== "assets" || !homeAsset || !requestedAsset || Boolean(host.querySelector(".asset-viewer"))) && viewReady(host)}><Suspense fallback={<DeferredViewFallback />}>

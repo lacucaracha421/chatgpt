@@ -1,6 +1,6 @@
 import type { ButtonHTMLAttributes, PropsWithChildren, Ref } from "react";
 
-type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "quiet";
+type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "quiet" | "orange" | "teal";
 type ButtonSize = "sm" | "md" | "icon";
 
 type SharedButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "className"> & {

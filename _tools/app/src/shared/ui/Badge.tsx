@@ -5,7 +5,7 @@ import { displayCount } from "../displayDate";
  * plain · accent (NEW) · danger · count (a number on a tab, row or menu) ·
  * scrim (over media: video length, `+15`, page counts) · corner (a count pinned to an icon's corner).
  */
-type BadgeVariant = "plain" | "accent" | "danger" | "count" | "scrim" | "corner";
+type BadgeVariant = "plain" | "accent" | "danger" | "count" | "scrim" | "corner" | "orange" | "teal" | "ochre";
 type BadgeIcon = ComponentType<SVGProps<SVGSVGElement>>;
 
 type BadgeBaseProps = Omit<HTMLAttributes<HTMLSpanElement>, "aria-label" | "children" | "className" | "role"> & {
@@ -35,7 +35,7 @@ type CountBadgeProps = Omit<BadgeBaseProps, "variant"> & {
   /** Above this the badge reads `99+`; omit to show every count. */
   max?: number;
   unit?: string;
-  variant?: "count" | "corner" | "scrim" | "accent";
+  variant?: "count" | "corner" | "scrim" | "accent" | "orange" | "teal" | "ochre";
   "aria-label"?: string;
 };
 

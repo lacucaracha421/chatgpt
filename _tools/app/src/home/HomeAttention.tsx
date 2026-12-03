@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
 import { SectionLabel } from '../shared/ui/SectionLabel';
 import { Badge } from '../shared/ui/Badge';
 import { DDay } from '../shared/ui/DDay';
+import { SignalDot } from '../shared/ui/SignalDot';
 import { displayDate } from '../shared/displayDate';
 import type { AttentionRow } from './homeAttentionModel';
 import { daysAfter } from './homeModel';
@@ -40,7 +41,7 @@ export function HomeSection({ title, count, unit, onOpen, actions, children }: {
 }
 /** `formatValue` lets a client swap the trailing value; the row layout and mark stay shared. */
 export function HomeToday({ rows, onOpen, loading, animate = true, formatValue }: { rows: AttentionRow[]; onOpen(row: AttentionRow): void; loading?: ReactNode; animate?: boolean; formatValue?(row: AttentionRow): ReactNode }) {
-  const items: Item[] = rows.map(row => ({ key: row.key, content: <button type="button" className="home-attention-row" data-problem={row.problem || undefined} disabled={row.disabled} onClick={() => onOpen(row)}><span className="home-attention-mark" aria-hidden="true">{row.problem ? '!' : '□'}</span><span className="home-attention-copy"><span>{row.label}</span>{row.secondary && <small>{row.secondary}</small>}</span>{row.days !== undefined ? <DDay days={row.days} /> : row.value && <span className="home-attention-value numeric">{formatValue ? formatValue(row) : row.value}</span>}</button> }));
+  const items: Item[] = rows.map(row => ({ key: row.key, content: <button type="button" className="home-attention-row" data-problem={row.problem || undefined} disabled={row.disabled} onClick={() => onOpen(row)}><span className="home-attention-mark" aria-hidden="true"><SignalDot tone={row.problem ? 'danger' : row.days !== undefined ? 'ochre' : 'orange'} /></span><span className="home-attention-copy"><span>{row.label}</span>{row.secondary && <small>{row.secondary}</small>}</span>{row.days !== undefined ? <DDay days={row.days} /> : row.value && <span className="home-attention-value numeric">{formatValue ? formatValue(row) : row.value}</span>}</button> }));
   if (!rows.length) items.push({ key: 'empty', content: loading ?? <EmptyState inline className="home-attention-empty" title="오늘 할 것이 없습니다" /> });
   return <HomeSection title="오늘 할 것" count={rows.length}>{animate ? <HomePresence items={items} /> : items.map(item => <div key={item.key}>{item.content}</div>)}</HomeSection>;
 }

@@ -4,6 +4,7 @@ import type { IconGlyph } from "../shared/ui/IconButton";
 import { SidebarCloseIcon } from "../shared/ui/SidebarIcons";
 import { Button } from "../shared/ui/Button";
 import { CountBadge } from "../shared/ui/Badge";
+import { DatumRibbon } from "../shared/ui/DatumRibbon";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { EASE_STANDARD, reducedMotion } from "../shared/motion/curves";
 import lakomicsMark from "../brand/lakomics-mark.svg?no-inline";
@@ -77,9 +78,11 @@ type Props = {
   /** Folders, albums and characters the 찾기 palette matches by name. */
   places?: PlaceSources;
   collections?: CollectionSummary[];
+  /** Right-edge window status and native window controls rendered inside the unified Top Deck bar. */
+  windowTail?: ReactNode;
 };
 
-export function WorkspaceNavigation({ view, requestedView = view, settling = false, collectionType, width, onWidthChange, onNavigate, assetNavigation, reviewCount, trashCount, unsortedCount = null, onQueuesRequested, privateVaultAvailable = false, onImportFiles, places, collections = [] }: Props) {
+export function WorkspaceNavigation({ view, requestedView = view, settling = false, collectionType, width, onWidthChange, onNavigate, assetNavigation, reviewCount, trashCount, unsortedCount = null, onQueuesRequested, privateVaultAvailable = false, onImportFiles, places, collections = [], windowTail }: Props) {
   const chrome = useWorkspaceChrome();
   const vaultImport = useVaultImportJob().job;
   const vaultExport = useVaultExportJob();
@@ -227,24 +230,43 @@ export function WorkspaceNavigation({ view, requestedView = view, settling = fal
       />
     </aside>;
   return <div className="workspace-navigation">
-    <nav className="workspace-rail" aria-label="주요 영역">
-      <span className="workspace-mark"><img src={lakomicsMark} alt="Lakomics" width="32" height="32" /></span>
-      {railAreas.map(({ key, label, Icon }) => {
-        const count = key === "exchange" ? exchangeCount : 0;
-        const activity = key === "private_vault" ? vaultImportText : undefined;
-        return <button key={key} type="button" className="workspace-rail__item" aria-current={requestedArea === key ? "page" : undefined}
-          aria-description={count > 0 ? `받은 파일 ${count}개` : activity} onClick={() => enterArea(key)}>
-          <span className="workspace-rail__icon"><Icon aria-hidden="true" />{count > 0 && <CountBadge variant="corner" className="workspace-rail__count" aria-hidden="true" value={count} max={99} />}</span>
-          <span>{label}</span>{activity && <span className="workspace-rail__activity" aria-hidden="true" />}</button>;
-      })}
-      <div className="workspace-rail__tail">
-        <button ref={paletteButton} type="button" className="workspace-rail__item" aria-label="찾기" aria-keyshortcuts="Control+Q"
-          aria-description={searchInfo ? `${searchInfo.scope}에서 검색하거나 이름으로 이동 (Ctrl+Q)` : "이름으로 이동하거나 명령 실행 (Ctrl+Q)"} onClick={openPalette}>
-          <MagnifyingGlassIcon aria-hidden="true" /><span>찾기</span><kbd className="workspace-rail__hint" aria-hidden="true">Ctrl Q</kbd>
-        </button>
-        <MorePanel entries={moreEntries} current={requestedArea === "manage"} onOpenChange={(open) => { if (open) queuesRequested.current?.(); }} />
+    <header className="workspace-top-deck" data-tauri-drag-region="deep">
+      <DatumRibbon />
+      <div className="workspace-top-deck__row" data-tauri-drag-region="deep">
+        <nav className="workspace-rail" aria-label="주요 영역" data-tauri-drag-region="deep">
+          <span className="workspace-mark" data-tauri-drag-region="deep">
+            <img src={lakomicsMark} alt="Lakomics" width="22" height="22" />
+            <span className="workspace-mark__word" aria-hidden="true">LAKOMICS</span>
+          </span>
+          <div className="workspace-deck__channels">
+            {railAreas.map(({ key, label }, index) => {
+              const count = key === "exchange" ? exchangeCount : 0;
+              const activity = key === "private_vault" ? vaultImportText : undefined;
+              const code = key === "private_vault" ? "USB" : String(index + 1).padStart(2, "0");
+              return <button key={key} type="button" className="workspace-rail__item"
+                data-code={code}
+                data-vault={key === "private_vault" ? "" : undefined}
+                aria-current={requestedArea === key ? "page" : undefined}
+                aria-description={count > 0 ? `받은 파일 ${count}개` : activity}
+                onClick={() => enterArea(key)}>
+                <span>{label}</span>
+                {count > 0 && <CountBadge variant="teal" className="workspace-rail__count" aria-hidden="true" value={count} max={99} />}
+                {activity && <span className="workspace-rail__activity" aria-hidden="true" />}
+              </button>;
+            })}
+          </div>
+          <div className="workspace-rail__tail">
+            <button ref={paletteButton} type="button" className="workspace-rail__item workspace-deck__find" aria-label="찾기" aria-keyshortcuts="Control+Q"
+              aria-description={searchInfo ? `${searchInfo.scope}에서 검색하거나 이름으로 이동 (Ctrl+Q)` : "이름으로 이동하거나 명령 실행 (Ctrl+Q)"} onClick={openPalette}>
+              <MagnifyingGlassIcon aria-hidden="true" />
+              <kbd className="workspace-rail__hint" aria-hidden="true">Ctrl Q</kbd>
+            </button>
+            <MorePanel entries={moreEntries} current={requestedArea === "manage"} onOpenChange={(open) => { if (open) queuesRequested.current?.(); }} />
+          </div>
+        </nav>
+        {windowTail && <div className="workspace-deck__window-tail">{windowTail}</div>}
       </div>
-    </nav>
+    </header>
     <div className="workspace-index-slot" data-state={hideIndex || indexHiddenByUser ? "closed" : "open"} inert={hideIndex || indexHiddenByUser || chrome?.pending || undefined} aria-hidden={hideIndex || indexHiddenByUser || undefined} style={{ "--workspace-index-width": `${width}px` } as CSSProperties}>
       <div ref={indexClip} className="workspace-index-clip" hidden={indexClosed} style={{opacity: !indexClosed && settling && (previousClosed.current || indexEntrance.current) ? 0 : undefined}}>{indexContent.current}</div>
     </div>

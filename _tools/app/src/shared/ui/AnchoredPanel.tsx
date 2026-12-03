@@ -51,9 +51,14 @@ export function AnchoredPanel({ open, onOpenChange, trigger, title, description,
       const height = viewport?.height ?? window.innerHeight;
       const offsetX = viewport?.offsetLeft ?? 0;
       const offsetY = viewport?.offsetTop ?? 0;
-      const left = Math.max(offsetX + EDGE, Math.min(side.right + GAP, offsetX + width - panelWidth - EDGE));
-      const top = Math.max(offsetY + EDGE, Math.min(triggerRect.bottom - panelHeight, offsetY + height - panelHeight - EDGE));
-      setPosition({ left, top, visibility: "visible", transformOrigin: `${Math.max(0, Math.min(panelWidth, triggerRect.right - left))}px ${Math.max(0, Math.min(panelHeight, triggerRect.top + triggerRect.height / 2 - top))}px` });
+      const horizontalRail = anchor === "rail" && side.width > side.height;
+      const left = horizontalRail
+        ? Math.max(offsetX + EDGE, Math.min(triggerRect.right - panelWidth, offsetX + width - panelWidth - EDGE))
+        : Math.max(offsetX + EDGE, Math.min(side.right + GAP, offsetX + width - panelWidth - EDGE));
+      const top = horizontalRail
+        ? Math.max(offsetY + EDGE, Math.min(triggerRect.bottom + GAP, offsetY + height - panelHeight - EDGE))
+        : Math.max(offsetY + EDGE, Math.min(triggerRect.bottom - panelHeight, offsetY + height - panelHeight - EDGE));
+      setPosition({ left, top, visibility: "visible", transformOrigin: `${Math.max(0, Math.min(panelWidth, triggerRect.right - left))}px ${horizontalRail ? 0 : Math.max(0, Math.min(panelHeight, triggerRect.top + triggerRect.height / 2 - top))}px` });
     };
     positionPanel();
     const observer = new ResizeObserver(positionPanel);

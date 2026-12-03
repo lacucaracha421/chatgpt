@@ -138,7 +138,7 @@ describe('Home attention', () => {
     // The subscription charge stays visible by name; its amount is hidden everywhere, 오늘 할 것 included.
     expect(within(cell('2026-09-26')).getByText(/넷플릭스/)).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/13,500/);
-    expect(within(dayPanel()).getAllByLabelText('금액 숨김').length).toBeGreaterThan(0);
+    expect(screen.getAllByLabelText('금액 숨김').length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: /구독 이번 달 ••••/ })).toBeTruthy();
     expect(load).toHaveBeenCalledOnce();
     expect(gateway.listAssetDateBuckets).toHaveBeenCalledTimes(2);
@@ -220,7 +220,7 @@ describe('Home attention', () => {
     gateway.getHomeOverview.mockResolvedValue(overview({ total: 48213, today: 10, week: 41 }, { capturesPending: 3 }, { tagger: { total: 7, recommendation: 7, veto: 0 } }));
     const { onNavigate } = renderHome({ characters: 7, props: { unsortedCount: 27, reviewCount: 2 } });
     const today = await screen.findByRole('region', { name: '오늘 할 것' });
-    await waitFor(() => expect(within(today).getAllByRole('button').map(b => b.textContent)).toEqual(['□미분류 에셋27', '□유사 이미지 검토2쌍', '□처리 대기3', '□확인7']));
+    await waitFor(() => expect(within(today).getAllByRole('button').map(b => b.textContent)).toEqual(['미분류 에셋27', '유사 이미지 검토2쌍', '처리 대기3', '확인7']));
     fireEvent.click(within(today).getByRole('button', { name: /미분류 에셋/ }));
     expect(onNavigate).toHaveBeenCalledWith({ kind: 'unsorted' });
     fireEvent.click(within(today).getByRole('button', { name: /유사 이미지 검토/ }));
@@ -241,7 +241,7 @@ describe('Home attention', () => {
     const today = await screen.findByRole('region', { name: '오늘 할 것' });
     await waitFor(() => expect(within(today).getAllByRole('button')).toHaveLength(4));
     const buttons = within(today).getAllByRole('button');
-    expect(buttons.map(b => b.textContent)).toEqual(['□구독 이번 달 ₩17,000다음 결제 D-2 · Netflix1개', '□Netflix 무료 끝남9.28 · ₩17,000부터 결제D-2', '□미분류 에셋1', '□피드백남은 항목 1개1']);
+    expect(buttons.map(b => b.textContent)).toEqual(['구독 이번 달 ₩17,000다음 결제 D-2 · Netflix1개', 'Netflix 무료 끝남9.28 · ₩17,000부터 결제D-2', '미분류 에셋1', '피드백남은 항목 1개1']);
     fireEvent.click(buttons[3]!); expect(onNavigate).toHaveBeenCalledWith({ kind: 'notes', noteId: 'todo' });
   });
   it('shows connection failures only, using the problem wording rather than a last-success time', async () => {
@@ -665,60 +665,17 @@ describe("Home day panel", () => {
     expect(within(dayPanel()).getByRole("textbox", { name: "9월 24일 메모" })).toHaveValue("서점 가기");
   });
 
-  it("adds, edits and deletes a ledger row of the chosen day with the 가계부's own quick entry", async () => {
-    const user = userEvent.setup();
-    const { store, saves } = await liveStore();
-    renderHome({ props: { notes: store } });
-    await calendarRegion();
-    await pickDay("2026-09-25");
-    const quick = within(dayPanel()).getByRole("textbox", { name: "이날 지출 빠른 입력" });
-    await user.type(quick, "점심 8000{Enter}");
-    const monthSave = () => { const list = saves.filter(save => save.type === "ledger-month"); return list[list.length - 1]; };
-    await waitFor(() => expect(monthSave()?.entries).toHaveLength(1));
-    expect(monthSave()).toMatchObject({ month: "2026-09", entries: [{ date: "2026-09-25", amount: 8000, name: "점심" }] });
-    const row = await within(dayPanel()).findByRole("button", { name: /점심/ });
-    expect(row).toHaveTextContent("₩8,000");
-    await waitFor(() => expect(cell("2026-09-25")).toHaveAccessibleName(/지출 8,000원/));
-    expect(within(document.querySelector(".home-month__totals")!).getByText("₩8,000")).toBeTruthy();
-
-    await user.click(row);
-    const form = within(dayPanel()).getByRole("group", { name: "기록 고치기" });
-    const amount = within(form).getByRole("textbox", { name: "금액" });
-    await user.clear(amount);
-    await user.type(amount, "9500{Enter}");
-    await waitFor(() => expect(monthSave()?.entries[0].amount).toBe(9500));
-
-    await user.click(await within(dayPanel()).findByRole("button", { name: /점심/ }));
-    await user.click(within(dayPanel()).getByRole("button", { name: "삭제" }));
-    await waitFor(() => expect(monthSave()?.entries).toHaveLength(0));
-    const undo = await screen.findByRole("button", { name: "되돌리기" });
-    await user.click(undo);
-    await waitFor(() => expect(monthSave()?.entries).toHaveLength(1));
-    expect(monthSave()?.entries[0]).toMatchObject({ name: "점심", amount: 9500 });
-  });
-
-  it("lists unconfirmed subscription charges of the day read-only and counts them in the day total", async () => {
+  it("keeps the PC day panel compact without the date heading, ledger, subscriptions, or wishlist", async () => {
     const { store } = await liveStore();
     renderHome({ props: { notes: store } });
     await calendarRegion();
     await pickDay("2026-09-28");
-    const charge = within(dayPanel()).getByRole("group", { name: "클로드 결제 예정" });
-    expect(charge).toHaveTextContent("고정·구독 자동");
-    expect(charge).toHaveTextContent("₩159,000");
-    expect(within(dayPanel()).getByLabelText("하루 합계")).toHaveTextContent("₩159,000");
-    expect(within(dayPanel()).queryByRole("button", { name: /클로드/ })).toBeNull();
-    expect(within(document.querySelector(".home-month__totals")!).getByText("₩159,000")).toBeTruthy();
-  });
-
-  it("keeps privacy-mode rows read-only so the edit form never shows an amount", async () => {
-    const entry = { id: "e1", date: "2026-09-26", amount: 8000, name: "점심", createdAt: iso(9) };
-    const { store } = await liveStore([ledgerNote, note("m-2026-09", { type: "ledger-month", ledger: "L", month: "2026-09", entries: [entry], archived: true, pinned: false })]);
-    renderHome({ props: { notes: store }, privacy: true });
-    await calendarRegion();
-    expect(within(dayPanel()).getByRole("group", { name: "점심" })).toBeTruthy();
-    expect(within(dayPanel()).queryByRole("button", { name: /점심/ })).toBeNull();
-    expect(dayPanel().textContent).not.toMatch(/8,000/);
-    expect(cell("2026-09-26")).not.toHaveAccessibleName(/8,000/);
+    const panel = dayPanel();
+    expect(panel.querySelector(".home-day__head")).toBeNull();
+    expect(within(panel).queryByRole("region", { name: "가계부" })).toBeNull();
+    expect(within(panel).queryByRole("region", { name: "모든 구독" })).toBeNull();
+    expect(within(panel).queryByRole("region", { name: "사고 싶은 것" })).toBeNull();
+    expect(within(panel).getByRole("textbox", { name: "9월 28일 메모" })).toBeTruthy();
   });
 
   it("keeps kind icons in the day panel while the month chips show titles only", async () => {
@@ -733,97 +690,6 @@ describe("Home day panel", () => {
     expect(within(row).getByRole("img", { name: "게임" })).toBeTruthy();
     expect(within(row).queryByText("게임")).toBeNull();
     expect(within(within(dayPanel()).getByRole("button", { name: /새 영화/ })).getByRole("img", { name: "영화" })).toBeTruthy();
-  });
-
-  describe("모든 구독 and 사고 싶은 것", () => {
-    const planned = [
-      { id: "p1", name: "기계식 키보드", amount: 120000, month: null, memo: "", dropped: false, order: "a" },
-      { id: "p2", name: "이미 산 것", amount: 5000, month: "2026-09", memo: "", dropped: false, order: "b" },
-      { id: "p3", name: "안 사기로 한 것", amount: 9000, month: null, memo: "", dropped: true, order: "c" },
-    ];
-    const bought = { id: "e1", date: "2026-09-20", amount: 5000, name: "이미 산 것", planned: "p2", createdAt: iso(9) };
-    const withLists = () => [note("L", { type: "ledger", title: "가계부", pinned: true, planned, recurring: ledgerNoteRecurring }), note("m-2026-09", { type: "ledger-month", ledger: "L", month: "2026-09", entries: [bought], archived: true, pinned: false })];
-    const ledgerNoteRecurring = [{ id: "claude", name: "클로드", amount: 159000, every: 1, unit: "month" as const, start: "2026-01-28", until: null, trial: false, memo: "", order: "a" }];
-    const fold = (name: string) => within(dayPanel()).getByRole("button", { name: new RegExp(name) });
-    const rowsOf = (name: string) => within(dayPanel()).getByRole("region", { name }).querySelector<HTMLElement>(".home-fold")!;
-
-    it("starts folded with counts, opens to the rows (bought and dropped things left out) and keeps the choice on this device", async () => {
-      const first = renderHome({ notes: withLists() });
-      await calendarRegion();
-      await waitFor(() => expect(fold("모든 구독")).toBeTruthy());
-      expect(fold("모든 구독")).toHaveAttribute("aria-expanded", "false");
-      expect(fold("모든 구독")).toHaveTextContent("1");
-      expect(fold("사고 싶은 것")).toHaveAttribute("aria-expanded", "false");
-      expect(fold("사고 싶은 것")).toHaveTextContent("1");
-      expect(rowsOf("모든 구독")).toHaveAttribute("inert");
-      fireEvent.click(fold("모든 구독"));
-      expect(fold("모든 구독")).toHaveAttribute("aria-expanded", "true");
-      expect(rowsOf("모든 구독")).not.toHaveAttribute("inert");
-      expect(within(rowsOf("모든 구독")).getByText("클로드")).toBeTruthy();
-      expect(rowsOf("모든 구독")).toHaveTextContent("₩159,000");
-      fireEvent.click(fold("사고 싶은 것"));
-      expect(within(rowsOf("사고 싶은 것")).getByText("기계식 키보드")).toBeTruthy();
-      expect(rowsOf("사고 싶은 것")).not.toHaveTextContent("이미 산 것");
-      expect(rowsOf("사고 싶은 것")).not.toHaveTextContent("안 사기로 한 것");
-      // Another day and another start both keep the two choices.
-      await pickDay("2026-09-28");
-      expect(fold("모든 구독")).toHaveAttribute("aria-expanded", "true");
-      first.view.unmount();
-      renderHome({ notes: withLists() });
-      await calendarRegion();
-      await waitFor(() => expect(fold("모든 구독")).toHaveAttribute("aria-expanded", "true"));
-      fireEvent.click(fold("모든 구독"));
-      expect(fold("모든 구독")).toHaveAttribute("aria-expanded", "false");
-      expect(fold("사고 싶은 것")).toHaveAttribute("aria-expanded", "true");
-    });
-
-    it("adds a thing to buy right in the opened section: it shows at once, the count follows and the ledger note keeps it", async () => {
-      localStorage.setItem("lakomics.home.dayFolds.v1", JSON.stringify({ subscriptions: false, wishes: true }));
-      const user = userEvent.setup();
-      const { store, saves } = await liveStore(withLists());
-      renderHome({ props: { notes: store } });
-      await calendarRegion();
-      await waitFor(() => expect(fold("사고 싶은 것")).toBeTruthy());
-      const quick = within(rowsOf("사고 싶은 것")).getByRole("textbox", { name: "사고 싶은 것 빠른 입력" });
-      expect(quick).toHaveAttribute("placeholder", "예: 키보드 120000");
-      expect(quick).not.toHaveFocus();
-      await user.type(quick, "무선 마우스 45,000{Enter}");
-      await waitFor(() => expect(within(rowsOf("사고 싶은 것")).getByText("무선 마우스")).toBeTruthy());
-      expect(rowsOf("사고 싶은 것")).toHaveTextContent("₩45,000");
-      expect(fold("사고 싶은 것")).toHaveTextContent("2");
-      expect(quick).toHaveValue("");
-      const ledgerSave = saves.filter(save => save.type === "ledger").pop();
-      expect(ledgerSave?.planned).toHaveLength(4);
-      expect(ledgerSave?.planned[3]).toMatchObject({ name: "무선 마우스", amount: 45000, month: null, dropped: false });
-      // A name alone is kept without a price.
-      await user.type(quick, "독서대{Enter}");
-      await waitFor(() => expect(within(rowsOf("사고 싶은 것")).getByText("독서대")).toBeTruthy());
-      expect(fold("사고 싶은 것")).toHaveTextContent("3");
-      expect(within(rowsOf("사고 싶은 것")).getByText("독서대").closest(".ledger-entry__main")).not.toHaveTextContent("₩");
-    });
-
-    it("hides the amount of a thing added in privacy mode", async () => {
-      localStorage.setItem("lakomics.home.dayFolds.v1", JSON.stringify({ subscriptions: false, wishes: true }));
-      const user = userEvent.setup();
-      const { store } = await liveStore(withLists());
-      renderHome({ props: { notes: store }, privacy: true });
-      await calendarRegion();
-      await waitFor(() => expect(fold("사고 싶은 것")).toBeTruthy());
-      await user.type(within(rowsOf("사고 싶은 것")).getByRole("textbox", { name: "사고 싶은 것 빠른 입력" }), "모니터 300000{Enter}");
-      await waitFor(() => expect(within(rowsOf("사고 싶은 것")).getByText("모니터")).toBeTruthy());
-      expect(rowsOf("사고 싶은 것").textContent).not.toMatch(/300,000/);
-    });
-
-    it("hides the amounts of both lists in privacy mode but keeps the names", async () => {
-      localStorage.setItem("lakomics.home.dayFolds.v1", JSON.stringify({ subscriptions: true, wishes: true }));
-      renderHome({ notes: withLists(), privacy: true });
-      await calendarRegion();
-      await waitFor(() => expect(fold("모든 구독")).toBeTruthy());
-      expect(rowsOf("모든 구독")).toHaveTextContent("클로드");
-      expect(rowsOf("사고 싶은 것")).toHaveTextContent("기계식 키보드");
-      expect(rowsOf("모든 구독").textContent).not.toMatch(/159,000/);
-      expect(rowsOf("사고 싶은 것").textContent).not.toMatch(/120,000/);
-    });
   });
 
   it("opens 링크 보관 from a request of 더보기 or 찾기", async () => {

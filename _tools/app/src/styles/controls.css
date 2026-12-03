@@ -57,6 +57,24 @@
   color: var(--color-danger);
 }
 
+.ui-badge--orange {
+  background: var(--color-signal-orange-tint);
+  color: var(--color-signal-orange-hover);
+  font-family: var(--font-mono);
+}
+
+.ui-badge--teal {
+  background: var(--color-signal-teal-tint);
+  color: var(--color-signal-teal);
+  font-family: var(--font-mono);
+}
+
+.ui-badge--ochre {
+  background: var(--color-signal-ochre-tint);
+  color: var(--color-signal-ochre);
+  font-family: var(--font-mono);
+}
+
 .ui-section-label {
   display: flex;
   align-items: center;
@@ -274,14 +292,15 @@ input[type="checkbox"].ui-switch:checked {
   height: var(--control-height);
   padding: 0 var(--space-3);
   gap: var(--space-2);
-  border: 0;
+  border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-control);
-  background: var(--color-surface);
+  background: var(--color-well);
   color: var(--color-text);
+  box-shadow: var(--shadow-recessed);
   font-size: var(--type-body);
   font-family: var(--font-ui);
   line-height: 1;
-  transition: box-shadow var(--motion-standard) var(--ease-standard), background-color var(--motion-standard) var(--ease-standard);
+  transition: border-color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-standard) var(--ease-standard), background-color var(--motion-standard) var(--ease-standard);
 }
 
 div.ui-text-input,
@@ -322,14 +341,14 @@ select.ui-text-input {
 }
 
 .ui-text-input:hover {
-  background: var(--color-surface-hover);
+  border-color: var(--color-border-strong);
 }
 
 .ui-text-input:focus,
 .ui-text-input:focus-within {
   outline: none;
-  border-radius: var(--radius-control) var(--radius-control) 0 0;
-  box-shadow: inset 0 -2px 0 var(--color-focus);
+  border-color: var(--color-accent);
+  box-shadow: var(--shadow-recessed);
 }
 
 .ui-text-input[aria-invalid="true"],
@@ -474,10 +493,11 @@ select.ui-text-input {
   align-items: stretch;
   box-sizing: border-box;
   height: var(--control-height);
-  padding: var(--space-1);
-  border: 0;
+  padding: 2px;
+  border: var(--border-width) solid var(--color-border);
   border-radius: var(--radius-control);
-  background: var(--color-surface);
+  background: var(--color-well);
+  box-shadow: var(--shadow-recessed);
   touch-action: pan-y;
 }
 
@@ -512,12 +532,12 @@ select.ui-text-input {
 
 .ui-segmented__thumb {
   position: absolute;
-  top: var(--space-1);
-  bottom: var(--space-1);
+  top: 2px;
+  bottom: 2px;
   z-index: 0;
   border-radius: var(--radius-mark);
   background: var(--color-accent);
-  box-shadow: 3px 3px 0 -1px var(--color-surface), 3px 3px 0 0 var(--color-selection-echo);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
   pointer-events: none;
   transition: left var(--motion-medium) var(--ease-standard), width var(--motion-medium) var(--ease-standard), transform var(--motion-micro) var(--ease-standard), box-shadow var(--motion-micro) var(--ease-standard);
 }
@@ -532,8 +552,8 @@ select.ui-text-input {
 }
 
 .ui-segmented__thumb--pressed {
-  transform: scale(1.04);
-  box-shadow: 3px 3px 0 -1px var(--color-surface), 3px 3px 0 0 var(--color-selection-echo), 0 2px 5px rgba(0, 0, 0, .22);
+  transform: scale(1.02);
+  box-shadow: 0 2px 5px rgba(0, 0, 0, .35);
 }
 
 .ui-segmented__thumb--dragging {
@@ -970,3 +990,114 @@ select.ui-text-input {
 /* Compact, borderless view tabs inside a section bar. */
 .ui-tabs.ui-tabs--inline { gap: var(--space-4); border-bottom: 0; }
 .ui-tabs--inline .ui-tabs__tab { height: var(--control-height-compact); padding: 0 var(--space-1); }
+
+/* =====================================================================
+   Pure Charcoal Cassettepunk Reusable Hardware Primitives
+   (theme-cassettepunk-spec.md)
+   ===================================================================== */
+
+/* 1. Single 3px anodized 4-color Cassette Datum Ribbon (window top edge only). */
+.ui-datum-ribbon {
+  display: flex;
+  flex: none;
+  height: 3px;
+  width: 100%;
+  background: var(--color-well);
+}
+.ui-datum-ribbon__cream { flex: 3.4; background: var(--color-accent); opacity: 0.85; }
+.ui-datum-ribbon__ochre { flex: 0.9; background: var(--color-signal-ochre); }
+.ui-datum-ribbon__orange { flex: 1.3; background: var(--color-signal-orange); }
+.ui-datum-ribbon__teal { flex: 1.3; background: var(--color-signal-teal); }
+
+/* 2. SignalDot: 6px hardware LED indicator for minimal-text status cues. */
+.ui-signal-dot {
+  display: inline-block;
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-faint);
+}
+.ui-signal-dot--orange { background: var(--color-signal-orange); box-shadow: 0 0 6px rgba(227, 96, 45, 0.5); }
+.ui-signal-dot--teal { background: var(--color-signal-teal); box-shadow: 0 0 6px rgba(43, 161, 188, 0.5); }
+.ui-signal-dot--ochre { background: var(--color-signal-ochre); }
+.ui-signal-dot--moss { background: var(--color-signal-moss); }
+.ui-signal-dot--danger { background: var(--color-danger); }
+.ui-signal-dot--muted { background: var(--color-faint); }
+
+/* 3. RecessedBay: machined #101010 slot container with optional corner registration brackets. */
+.ui-recessed-bay {
+  position: relative;
+  background: var(--color-well);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-recessed);
+  transition: border-color var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard);
+}
+.ui-recessed-bay--corners::before,
+.ui-recessed-bay--corners::after {
+  content: "";
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  border-style: solid;
+  border-color: var(--color-border-hover);
+  opacity: 0.8;
+  pointer-events: none;
+}
+.ui-recessed-bay--corners::before { top: 4px; left: 4px; border-width: 1.5px 0 0 1.5px; }
+.ui-recessed-bay--corners::after { bottom: 4px; right: 4px; border-width: 0 1.5px 1.5px 0; }
+.ui-recessed-bay--teal.ui-recessed-bay--corners::before,
+.ui-recessed-bay--teal.ui-recessed-bay--corners::after { border-color: var(--color-signal-teal); }
+.ui-recessed-bay--orange.ui-recessed-bay--corners::before,
+.ui-recessed-bay--orange.ui-recessed-bay--corners::after { border-color: var(--color-signal-orange); }
+.ui-recessed-bay--cream.ui-recessed-bay--corners::before,
+.ui-recessed-bay--cream.ui-recessed-bay--corners::after { border-color: var(--color-accent); }
+.ui-recessed-bay--teal[data-active="true"],
+.ui-recessed-bay--teal:hover { border-color: var(--color-signal-teal); }
+.ui-recessed-bay--orange[data-active="true"],
+.ui-recessed-bay--orange:hover { border-color: var(--color-signal-orange); }
+
+/* 4. ViewfinderFrame reticle utility: invisible at rest, snaps cleanly on hover or selection. */
+.ui-reticle {
+  position: relative;
+}
+.ui-reticle::before,
+.ui-reticle::after {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity var(--motion-fast) var(--ease-standard);
+  z-index: 3;
+}
+.ui-reticle::before {
+  background:
+    linear-gradient(var(--color-accent), var(--color-accent)) top left / 10px 2px no-repeat,
+    linear-gradient(var(--color-accent), var(--color-accent)) top left / 2px 10px no-repeat,
+    linear-gradient(var(--color-accent), var(--color-accent)) top right / 10px 2px no-repeat,
+    linear-gradient(var(--color-accent), var(--color-accent)) top right / 2px 10px no-repeat;
+}
+.ui-reticle::after {
+  background:
+    linear-gradient(var(--color-accent), var(--color-accent)) bottom left / 10px 2px no-repeat,
+    linear-gradient(var(--color-accent), var(--color-accent)) bottom left / 2px 10px no-repeat,
+    linear-gradient(var(--color-accent), var(--color-accent)) bottom right / 10px 2px no-repeat,
+    linear-gradient(var(--color-accent), var(--color-accent)) bottom right / 2px 10px no-repeat;
+}
+@media (hover: hover) {
+  .ui-reticle:hover::before,
+  .ui-reticle:hover::after { opacity: 1; }
+}
+.ui-reticle[aria-selected="true"]::before,
+.ui-reticle[aria-selected="true"]::after,
+.ui-reticle[data-selected="true"]::before,
+.ui-reticle[data-selected="true"]::after {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-recessed-bay,
+  .ui-reticle::before,
+  .ui-reticle::after { transition: none; }
+}

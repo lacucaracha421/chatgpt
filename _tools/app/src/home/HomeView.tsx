@@ -8,7 +8,6 @@ import { collectionCoverUrl } from "../collections/collectionCover";
 import { useAvLinkPendingCount, type AvLinkApi } from "../collections/AvLinkInbox";
 import { groupInbox, localDay } from "../collections/releaseCaption";
 import { useReleaseData } from "../collections/releaseData";
-import { ViewToolbar } from "../layout/ViewToolbar";
 import { useLibrary } from "../library/LibraryContext";
 import type { AssetView, ClassificationEntry, CollectionSummary, HomeOverview, ReleaseCalendar, ReleaseTitle, ReleaseWishlistItem } from "../library/types";
 import type { CharacterTarget } from "../characters/api";
@@ -29,7 +28,7 @@ import { Button } from "../shared/ui/Button";
 import { SectionLabel } from "../shared/ui/SectionLabel";
 import type { TodayPickMode } from "./todayPick/todayPickModel";
 import "./todayPick/todayPick.css";
-import { localBoundaries, newlyReleasedRows, weekdayLabel, upcomingRows, type ReleaseRow, type UpcomingRow } from "./homeModel";
+import { localBoundaries, newlyReleasedRows, upcomingRows, type ReleaseRow, type UpcomingRow } from "./homeModel";
 import { attentionRows } from "./homeAttentionModel";
 import { HomeToday } from "./HomeAttention";
 import { useHomeVisit } from "./useHomeVisit";
@@ -459,7 +458,6 @@ export function HomeView({ collections, collectionsReady = true, overviewReady =
       panel.scrollIntoView({ block: 'nearest', behavior: window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   };
   return <div className="home-view" ref={launchHost}>
-    <ViewToolbar title="홈" titleContent={<span className="home-title-date"><span className="numeric">{displayDate(at, at)}</span> {weekdayLabel(at)}</span>} />
     <div className="home-scroll"><div className="home-content home-pc-layout" aria-busy={firstLoad}>
       <div className="home-media-column">
         {firstLoad ? <div className="home-media-waiting"><Skeleton label="홈 미디어" /><BusyLabel busy>홈 불러오는 중</BusyLabel></div> : <>

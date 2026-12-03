@@ -9,26 +9,31 @@
 .home-today-pick-entry__row {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 6px;
+  gap: 2px;
+  padding: 2px;
+  background: var(--color-well);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-recessed);
 }
 
 .home-today-pick-entry__btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  height: 28px;
-  padding: 0 var(--space-compact);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 0;
-  background: var(--color-surface);
-  color: var(--color-text);
+  gap: var(--space-1);
+  height: var(--control-height-sm);
+  padding: 0 var(--space-2);
+  border: var(--border-width) solid transparent;
+  border-radius: var(--radius-mark);
+  background: transparent;
+  color: var(--color-text-secondary);
   font: inherit;
   font-size: var(--type-meta);
-  font-weight: 500;
+  font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 90ms var(--ease-standard), border-color 90ms var(--ease-standard);
+  transition: background-color 90ms var(--ease-standard), border-color 90ms var(--ease-standard), color 90ms var(--ease-standard);
 }
 
 .home-today-pick-entry__btn > svg {
@@ -40,8 +45,19 @@
 
 @media (hover: hover) {
   .home-today-pick-entry__btn:hover {
-    background: var(--color-surface-hover);
+    background: var(--color-control);
     border-color: var(--color-border-strong);
+    color: var(--color-text);
+  }
+  .home-today-pick-entry__btn:hover > svg {
+    color: var(--color-text);
+  }
+  .home-today-pick-entry__btn:last-child:hover {
+    border-color: var(--color-signal-orange);
+    color: var(--color-signal-orange-hover);
+  }
+  .home-today-pick-entry__btn:last-child:hover > svg {
+    color: var(--color-signal-orange-hover);
   }
 }
 
@@ -69,22 +85,27 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
+  padding: 2px;
   margin-left: var(--space-3);
+  background: var(--color-well);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-recessed);
 }
 
 .tp-mode-tab {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-compact);
+  gap: var(--space-1);
   height: var(--control-height-sm);
   padding: 0 var(--space-3);
   border: 0;
-  border-radius: 0;
+  border-radius: var(--radius-mark);
   background: transparent;
   color: var(--color-muted);
   font: inherit;
   font-size: var(--type-meta);
-  font-weight: 500;
+  font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
   transition: background-color 90ms var(--ease-standard), color 90ms var(--ease-standard);
@@ -98,17 +119,25 @@
 .tp-mode-tab.is-active {
   background: var(--color-accent);
   color: var(--color-on-accent);
-  font-weight: 600;
-  box-shadow: var(--selection-echo);
+  font-weight: 700;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.6);
+}
+
+.tp-mode-tab:last-child.is-active {
+  background: var(--color-signal-orange);
+  color: var(--color-on-accent);
 }
 
 @media (hover: hover) {
   .tp-mode-tab:not(.is-active):hover {
-    background: var(--color-surface-hover);
+    background: var(--color-control);
     color: var(--color-text);
   }
   .tp-mode-tab.is-active:hover {
     background: var(--color-accent-hover);
+  }
+  .tp-mode-tab:last-child.is-active:hover {
+    background: var(--color-signal-orange-hover);
   }
 }
 
@@ -159,19 +188,20 @@
 .tp-reroll-btn {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-compact);
+  gap: var(--space-1);
   height: var(--control-height-sm);
   padding: 0 var(--space-3);
-  border: var(--border-width) solid var(--color-border-strong);
-  border-radius: 0;
-  background: var(--color-surface);
-  color: var(--color-text);
+  border: var(--border-width) solid var(--color-signal-orange-hover);
+  border-radius: var(--radius-control);
+  background: var(--color-signal-orange);
+  color: var(--color-on-accent);
+  box-shadow: inset 0 1px 0 rgba(255, 220, 200, 0.32), 0 1px 0 rgba(0, 0, 0, 0.7);
   font: inherit;
   font-size: var(--type-meta);
-  font-weight: 500;
+  font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
-  transition: background-color 90ms var(--ease-standard), border-color 90ms var(--ease-standard);
+  transition: background-color 90ms var(--ease-standard), transform 55ms var(--ease-standard);
 }
 
 .tp-reroll-btn > svg {

@@ -6,6 +6,7 @@ import { claimNativeDrop } from "../ingestion/dropClaims";
 import { subscribeToTauriDrops, type DropSubscriber } from "../ingestion/useFileDrop";
 import { commandErrorMessage } from "../library/errorMessage";
 import { SectionLabel } from "../shared/ui/SectionLabel";
+import { SignalDot } from "../shared/ui/SignalDot";
 import { recentTransfers, type TransferLine } from "./homeTransferModel";
 import { TransferMark, transferTone, type TransferTone } from "./TransferMark";
 import "./homeTools.css";
@@ -97,7 +98,8 @@ export function HomeTransfer({ enabled, onOpenDetail, store = exchangeStore, sub
   return <section ref={tile} className="home-attention-section home-tool home-transfer" aria-label="전송" data-over={over && canSend ? "" : undefined}>
     <SectionLabel title="전송" actions={<button type="button" className="home-link" onClick={onOpenDetail}>상세<ChevronRightIcon aria-hidden="true" /></button>} />
     <div className="home-tool__body">
-      <button type="button" className="home-drop transfer-tile" disabled={!canSend} aria-label={label} title={label} onClick={() => void choose()}>
+      <button type="button" className="home-drop transfer-tile ui-recessed-bay ui-recessed-bay--teal ui-recessed-bay--corners" data-active={over && canSend ? "true" : undefined} disabled={!canSend} aria-label={label} title={label} onClick={() => void choose()}>
+        <SignalDot className="home-drop__led" tone={tone === "failed" ? "danger" : tone === "moving" || tone === "waiting" ? "orange" : canSend ? "teal" : "muted"} />
         <TransferMark tone={tone} settled={snapshot !== EMPTY_EXCHANGE} note={tone === "failed" ? "보내지 못했습니다" : undefined} />
       </button>
       {error && <p className="transfer-alert" role="alert">{error}</p>}

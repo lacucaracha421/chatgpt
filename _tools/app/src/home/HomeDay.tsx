@@ -1,26 +1,22 @@
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ArrowPathRoundedSquareIcon, ChevronRightIcon, PhotoIcon } from "@heroicons/react/24/outline";
 import type { Note, NotesStore } from "../notes/store";
 import { DAY_MEMO_MAX_CHARS, writeDayMemo } from "../notes/dayMemo";
 import { displayDate } from "../shared/displayDate";
-import { amountText } from "../notes/ledger/input";
-import { sortEntries, type LedgerEntry, type Planned } from "../notes/ledger/model";
+import type { LedgerEntry, Planned } from "../notes/ledger/model";
 import { ledgerWriter } from "../notes/ledger/entryWrites";
 import { parseWishEntry } from "../notes/ledger/presentation";
-import { EntryForm } from "../notes/ledger/LedgerView";
 import { QuickEntry } from "../notes/ledger/LedgerContents";
 import { Badge } from "../shared/ui/Badge";
 import { Button } from "../shared/ui/Button";
 import { DDay } from "../shared/ui/DDay";
 import { EmptyState } from "../shared/ui/EmptyState";
 import { SectionLabel } from "../shared/ui/SectionLabel";
-import { Toast } from "../shared/ui/Toast";
-import { useAutoDismiss } from "../shared/ui/useAutoDismiss";
 import type { PaymentEvent } from "./homeCalendarModel";
 import { HomePresence } from "./HomeAttention";
 import { daysAfter } from "./homeModel";
 import { ledgerLists, type MonthRelease, type SubscriptionRow } from "./homeMonthModel";
-import { useDayFolds, type DayFold, type DayFolds } from "./homeDayFolds";
+import type { DayFold, DayFolds } from "./homeDayFolds";
 import { ReleaseKindMark, volumeDetail } from "./ReleaseKindMark";
 import { holidayOn } from "./koreanHolidays";
 import { Money } from "./HomeMonth";
@@ -107,77 +103,6 @@ export function DayChargeRow({ payment, hideAmounts }: { payment: PaymentEvent; 
     <span className="ledger-entry__tag">{payment.kind === "trialEnd" ? "무료 끝남" : "고정·구독 자동"}</span>
     <span className="ledger-entry__amount">{payment.kind === "trialEnd" ? null : <Money amount={payment.amount} hidden={hideAmounts} symbol />}</span>
   </span></div>;
-}
-
-type LedgerProps = {
-  date: string;
-  store: NotesStore | null;
-  /** The ledger Home writes to; null when the notes have none. */
-  ledger: Note | null;
-  unavailable: boolean;
-  entries: LedgerEntry[];
-  payments: PaymentEvent[];
-  hideAmounts: boolean;
-  onOpenNotes(): void;
-};
-
-/** The day's 가계부 rows with the 가계부's own quick entry and edit form; unconfirmed subscription charges are read-only. */
-function DayLedger({ date, store, ledger, unavailable, entries, payments, hideAmounts, onOpenNotes }: LedgerProps) {
-  const [error, setError] = useState<string | null>(null);
-  const [editing, setEditing] = useState<string | null>(null);
-  const [fresh, setFresh] = useState<string | null>(null);
-  const [undo, setUndo] = useState<LedgerEntry | null>(null);
-  const dismissUndo = useCallback(() => setUndo(null), []);
-  useAutoDismiss(undo ? undo.id : null, dismissUndo);
-  const writer = useMemo(() => store && ledger ? ledgerWriter(store, ledger.id, setError) : null, [store, ledger?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (!fresh) return;
-    const timer = window.setTimeout(() => setFresh(null), 1500);
-    return () => window.clearTimeout(timer);
-  }, [fresh]);
-
-  const rows = sortEntries(entries);
-  const charges = payments.filter(payment => payment.kind === "charge");
-  const total = rows.filter(entry => !entry.in).reduce((sum, entry) => sum + entry.amount, 0) + charges.reduce((sum, payment) => sum + payment.amount, 0);
-  const entryContent = (entry: LedgerEntry) => {
-    if (editing === entry.id && writer) return <EntryForm label="기록 고치기" submitLabel="저장" month={date.slice(0, 7)}
-      initial={{ date: entry.date, amount: amountText(entry.amount), name: entry.name, in: !!entry.in }}
-      onSubmit={async draft => { if (!await writer.updateEntry(entry, draft)) return false; setEditing(null); return true; }}
-      onCancel={() => setEditing(null)}
-      onDelete={() => { if (writer.removeEntry(entry.id)) { setEditing(null); setUndo(entry); } }} />;
-    const inner = <EntryRowParts entry={entry} hideAmounts={hideAmounts} />;
-    // The edit form would show the amount, so privacy mode keeps the row read-only.
-    return hideAmounts || !writer ? <span className="ledger-entry__main" role="group" aria-label={entry.name || "기록"}>{inner}</span>
-      : <button type="button" className="ledger-entry__main" onClick={() => setEditing(entry.id)}>{inner}</button>;
-  };
-  const items = [
-    ...rows.map(entry => ({ key: entry.id, content: <div className="ledger-entry" data-fresh={fresh === entry.id ? "" : undefined}>{entryContent(entry)}</div> })),
-    ...payments.map(payment => ({ key: `charge:${payment.key}`, content: <DayChargeRow payment={payment} hideAmounts={hideAmounts} /> })),
-  ];
-  return <section className="home-attention-section" aria-label="가계부">
-    <SectionLabel title="가계부" actions={items.length > 0 && !unavailable ? <span className="home-day__sum" aria-label="하루 합계"><Money amount={total} hidden={hideAmounts} symbol /></span> : undefined} />
-    <div>
-      {unavailable ? <div className="home-qmemo__status" role="status">
-        <span>메모를 열어야 쓸 수 있습니다</span>
-        <Button variant="quiet" size="sm" onClick={onOpenNotes}>메모 열기</Button>
-      </div> : !ledger ? <div className="home-qmemo__status" role="status">
-        <span>가계부가 없습니다</span>
-        <Button variant="quiet" size="sm" onClick={onOpenNotes}>메모에서 만들기</Button>
-      </div> : <>
-        {items.length ? <div className="ledger-items home-day__rows"><HomePresence items={items} /></div>
-          : <EmptyState inline className="ledger-empty" title="기록 없음" />}
-        {error && <p className="ledger-problem" role="alert">{error}</p>}
-        <QuickEntry label="이날 지출 빠른 입력" onSave={async draft => {
-          if (!writer) return false;
-          const id = crypto.randomUUID();
-          const ok = await writer.addEntry({ ...draft, date, in: false }, { id });
-          if (ok) setFresh(id);
-          return ok;
-        }} />
-      </>}
-    </div>
-    {undo && writer && <Toast actionLabel="되돌리기" onAction={() => { void writer.restoreEntry(undo); setUndo(null); }} onDismiss={dismissUndo}>기록을 지웠습니다</Toast>}
-  </section>;
 }
 
 type FoldProps = { title: string; count: number; open: boolean; onToggle(): void; children: ReactNode };
@@ -274,19 +199,13 @@ export type HomeDayProps = {
   onOpenNotes(): void;
 };
 
-/** The day panel: always shown, today first. Its content is keyed by the date, so choosing another day swaps it in one step. */
-export function HomeDay({ date, today, releases, savedCount, hideAmounts, store, ledger, notesUnavailable, syncing, memo, memoNote, entries, allEntries, payments, panelRef, memoDelay = DAY_MEMO_SAVE_DELAY, onToday, onOpenSaved, onOpenNotes }: HomeDayProps) {
+/** Compact PC day panel: keeps only the chosen day's saved count, releases, and day memo so the right column matches the calendar's height. */
+export function HomeDay({ date, today, releases, savedCount, store, notesUnavailable, syncing, memo, memoNote, panelRef, memoDelay = DAY_MEMO_SAVE_DELAY, onOpenSaved, onOpenNotes }: HomeDayProps) {
   const weekday = SHORT_WEEKDAYS[new Date(`${date}T12:00:00`).getDay()];
   const holiday = holidayOn(date);
-  const isToday = date === today;
-  const [folds, toggleFold] = useDayFolds();
   return <aside className="home-day" aria-label={`${Number(date.slice(5, 7))}월 ${Number(date.slice(8))}일 (${weekday})${holiday ? ` ${holiday}` : ""}`} ref={panelRef}>
-    <header className="home-day__head">
-      <h3 className="home-day__title">{Number(date.slice(5, 7))}월 {Number(date.slice(8))}일 <span>({weekday}){holiday && ` ${holiday}`}</span></h3>
-      {isToday ? <Badge variant="accent" className="ui-dday">오늘</Badge> : <button type="button" className="home-link" onClick={onToday}>오늘로</button>}
-    </header>
     <div className="home-day__body" key={date}>
-      <div className="home-day__col">
+      {(savedCount > 0 || releases.length > 0) && <div className="home-day__col">
         {savedCount > 0 && <button type="button" className="home-attention-row home-day__saved" onClick={onOpenSaved}>
           <span className="home-attention-mark" aria-hidden="true"><PhotoIcon /></span>
           <span className="home-attention-copy"><span>저장한 이미지</span></span>
@@ -294,13 +213,9 @@ export function HomeDay({ date, today, releases, savedCount, hideAmounts, store,
           <ChevronRightIcon aria-hidden="true" />
         </button>}
         <DayReleases releases={releases} today={today} />
-      </div>
+      </div>}
       <div className="home-day__col">
         <DayMemo date={date} store={store} saved={memo} conflict={memoNote?.conflict ? memoNote : null} unavailable={notesUnavailable} syncing={syncing} onOpenNotes={onOpenNotes} delay={memoDelay} />
-      </div>
-      <div className="home-day__col">
-        <DayLedger date={date} store={store} ledger={ledger} unavailable={notesUnavailable} entries={entries} payments={payments} hideAmounts={hideAmounts} onOpenNotes={onOpenNotes} />
-        {ledger && !notesUnavailable && <DayLedgerLists store={store} ledger={ledger} allEntries={allEntries} today={today} hideAmounts={hideAmounts} folds={folds} onToggle={toggleFold} />}
       </div>
     </div>
   </aside>;
