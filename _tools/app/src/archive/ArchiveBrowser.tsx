@@ -1196,7 +1196,7 @@ export function ArchiveBrowser({ api = tauriArchiveApi, privacyMode = false, onA
                   return (
                     <ContextMenu key={folder.id} items={folderMenu}>
                       <article className="archive-folder-tile">
-                        <div className="archive-folder-tile__frame">
+                        <div className="archive-folder-tile__frame ui-reticle">
                           <button
                             type="button"
                             className="archive-folder-tile__cover"
@@ -1339,7 +1339,7 @@ export function ArchiveBrowser({ api = tauriArchiveApi, privacyMode = false, onA
                   return (
                     <ContextMenu key={item.id} items={itemMenu}>
                       <article className={`archive-tile${selected ? " is-selected" : ""}`}>
-                        <div className="archive-tile__frame" style={{ aspectRatio: `${ratio}` }}>
+                        <div className="archive-tile__frame ui-reticle" data-selected={selected ? "true" : undefined} style={{ aspectRatio: `${ratio}` }}>
                           <button
                             type="button"
                             className="archive-tile__media"
