@@ -37,6 +37,7 @@
   flex: 1;
   min-height: 0;
   padding: 0;
+  background: var(--color-well);
   /* Vertical only, with a reserved gutter: a hover effect on a cover must never toggle a
      scrollbar and shift the grid (2026-09-28). */
   overflow: hidden auto;
@@ -115,11 +116,11 @@
 .manga-card__body:disabled { cursor: wait; opacity: 1; }
 .manga-card__body:focus-visible { outline: none; }
 .manga-card__body:focus-visible .manga-card__frame { outline: var(--focus-width) solid var(--color-focus); outline-offset: 2px; }
-.manga-card__frame { position: relative; display: block; width: 100%; aspect-ratio: 148 / 208; border-radius: var(--radius-mark); background: var(--color-surface); }
+.manga-card__frame { position: relative; display: block; width: 100%; aspect-ratio: 148 / 208; border-radius: var(--radius-mark); background: var(--color-well); }
 .manga-card__cover { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
-.manga-cover { position: relative; overflow: hidden; background: var(--color-surface); }
+.manga-cover { position: relative; overflow: hidden; background: var(--color-well); }
 .manga-cover__image { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: inherit; }
-.manga-card__pages { position: absolute; right: var(--space-1); bottom: var(--space-1); pointer-events: none; }
+.manga-card__pages { position: absolute; right: var(--space-1); bottom: var(--space-1); pointer-events: none; font-family: var(--font-mono); border: 1px solid rgba(240, 238, 227, 0.14); }
 .manga-card--gone .manga-card__cover, .manga-card--gone .manga-card__title { opacity: 0.52; }
 .manga-card__title { display: -webkit-box; height: 2.7em; margin-top: var(--space-2); overflow: hidden; font-size: var(--type-body); font-weight: 500; line-height: 1.35; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .manga-card__artist { display: block; min-height: 1.5em; margin-top: var(--space-1); overflow: hidden; color: var(--color-faint); font-size: var(--type-meta); line-height: 1.5; white-space: nowrap; text-overflow: ellipsis; }
@@ -128,6 +129,8 @@
 .manga-card__bookmark.ui-bookmark-corner { opacity: 0; }
 .manga-card:hover .manga-card__bookmark.ui-bookmark-corner, .manga-card:focus-within .manga-card__bookmark.ui-bookmark-corner,
 .manga-card__bookmark.ui-bookmark-corner[aria-pressed="true"], .manga-card__bookmark.ui-bookmark-corner[data-saved-edition], .manga-card__bookmark.ui-bookmark-corner:disabled { opacity: 1; }
+.manga-card__bookmark.ui-bookmark-corner[aria-pressed="true"],
+.manga-card__bookmark.ui-bookmark-corner[aria-pressed="true"]:hover:not(:disabled) { color: var(--color-signal-ochre); }
 .manga-card__bookmark.ui-bookmark-corner[data-saved-edition]:not([aria-pressed="true"]) { color: var(--color-muted); }
 .manga-card__bookmark.ui-bookmark-corner[data-saved-edition] svg { fill: currentColor; }
 .manga-card__bookmark.ui-bookmark-corner:disabled { cursor: wait; }
@@ -149,7 +152,7 @@
 @container manga-toolbar (max-width: 364px) { .view-toolbar:has(.chrome-query) .manga-toolbar__count { display: none; } }
 .manga-toolbar__refresh { margin-left: auto; order: 1; }
 .manga-toolbar__quick-switch { height: var(--control-height-compact); flex: none; }
-.manga-toolbar__quick-switch .ui-segmented__cell { padding: 0 10px; font-size: var(--type-meta); }
+.manga-toolbar__quick-switch .ui-segmented__cell { padding: 0 var(--space-2); font-size: var(--type-meta); }
 @container manga-toolbar (max-width: 560px) { .manga-toolbar__refresh time { display: none; } }
 .view-toolbar:has(.manga-toolbar__refresh) .chrome-context-status { margin-left: 0; }
 .view-toolbar:has(.manga-toolbar__refresh) .view-toolbar__actions { order: 2; }

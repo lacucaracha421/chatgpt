@@ -12,7 +12,7 @@
 
 /* One performer. The whole card opens the existing performer page (AvPerformerPage / tablet AvPerformerScreen). */
 .performer-card { container-type: inline-size; display: grid; align-content: start; gap: var(--space-3); min-width: 0; padding: 0; border: 0; background: none; color: var(--color-text); font: inherit; text-align: left; cursor: pointer; }
-.performer-card__portrait { position: relative; display: block; width: 100%; aspect-ratio: 3 / 4; overflow: hidden; border-radius: var(--radius-tile); background: linear-gradient(160deg, #34373a, #222527); transition: filter var(--motion-fast) var(--ease-standard); }
+.performer-card__portrait { position: relative; display: block; width: 100%; aspect-ratio: 3 / 4; overflow: hidden; border-radius: var(--radius-tile); background: linear-gradient(160deg, #1d1d1d, #121212); transition: filter var(--motion-fast) var(--ease-standard); }
 /* No portrait (or privacy mode): AvPortrait's own initial, sized to the card. */
 .performer-card__portrait.is-initial { display: grid; place-items: center; color: var(--color-muted); font-size: 30cqw; font-weight: 500; line-height: 1; box-shadow: inset 0 0 0 1px rgb(255 255 255 / 8%); }
 .performer-card:hover .performer-card__portrait { filter: brightness(1.08); }
@@ -39,7 +39,7 @@
 
 /* 즐겨찾기: the performer page's favourite button in its on state (solid StarIcon, --color-accent), shown as a
    still mark right after the name. A mark only: it does not reorder the grid or toggle from the card. */
-.performer-card__favorite { flex: none; width: 14px; height: 14px; align-self: center; fill: var(--color-accent); stroke: none; }
+.performer-card__favorite { flex: none; width: 14px; height: 14px; align-self: center; fill: var(--color-signal-ochre); stroke: none; }
 
 /* 보기 → 정렬 → 기준: one radio row per criterion, in the menu-item look (current = 600 + 5px accent square at
    the right, DESIGN.md §12 Floating surfaces). Shared by the PC menu and the tablet sheet; the tablet rows take
@@ -49,7 +49,7 @@
 .performer-sort__row:hover { background: var(--color-surface-hover); }
 .performer-sort__row span { flex: 1; }
 .performer-sort__row[aria-checked="true"] { font-weight: 600; }
-.performer-sort__row[aria-checked="true"]::after { content: ""; flex: none; width: var(--menu-mark-size, 5px); height: var(--menu-mark-size, 5px); margin-right: calc((16px - var(--menu-mark-size, 5px)) / 2); border-radius: var(--radius-mark); background: var(--color-accent); }
+.performer-sort__row[aria-checked="true"]::after { content: ""; flex: none; width: var(--menu-mark-size); height: var(--menu-mark-size); margin-right: calc((16px - var(--menu-mark-size)) / 2); border-radius: var(--radius-mark); background: var(--color-accent); }
 
 @media (prefers-reduced-motion: reduce) { .performer-card__portrait { transition: none; } }
 

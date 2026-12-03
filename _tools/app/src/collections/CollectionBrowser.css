@@ -3,8 +3,8 @@
 .collection-shortcuts .ui-button { gap: var(--space-2); white-space: nowrap; }
 .collection-shortcuts .ui-button[aria-pressed="true"] { color: var(--color-accent); background: var(--color-filter-selected); }
 .collection-shortcuts svg { flex: none; width: 16px; height: 16px; stroke-width: 1.5; }
-.collection-shortcuts__count { color: var(--color-faint); font-family: var(--font-numeric); font-size: var(--type-meta); font-variant-numeric: tabular-nums; }
-.collection-shortcuts__count.is-new { color: var(--color-accent); font-weight: 600; }
+.collection-shortcuts__count { color: var(--color-faint); font-family: var(--font-mono); font-size: var(--type-meta); font-variant-numeric: tabular-nums; }
+.collection-shortcuts__count.is-new { color: var(--color-signal-ochre); font-weight: 700; }
 /* Reserve the same space for the divider and either menu, including an empty showcase. */
 .collection-shortcuts__end-slot { display: flex; flex: none; align-items: center; gap: var(--space-1); min-width: 7rem; }
 .collection-shortcuts__divider { flex: none; width: 1px; height: 16px; margin-inline: var(--space-2); background: var(--color-border); }
@@ -25,7 +25,7 @@
 @media (prefers-reduced-motion: reduce) { .collection-filter-chip { animation: none; } }
 
 /* Shelf height derives from this width; a scrollbar must not feed back into the row size. */
-.collection-browser__list-scroll { overflow: auto; flex: 1; min-height: 0; padding: 0 var(--space-3) var(--space-4); }
+.collection-browser__list-scroll { overflow: auto; flex: 1; min-height: 0; padding: 0 var(--space-3) var(--space-4); background: var(--color-well); }
 .collection-list { display: grid; position: relative; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: var(--space-4) var(--space-4); padding: var(--space-4) var(--space-6) var(--space-8); }
 .collection-list__cell { min-width: 0; position: relative; contain: layout style; }
 .collection-list__cell .collection-card { width: 100%; }
@@ -48,11 +48,11 @@
    The selector also wins over the tablet's one-line card names, so both clients share it. */
 .collection-list--shelf .collection-card .collection-card__name { overflow: hidden; white-space: normal; text-overflow: ellipsis; -webkit-box-orient: vertical; -webkit-line-clamp: 2; word-break: keep-all; overflow-wrap: anywhere;
   font-size: var(--type-body); line-height: var(--line-ui); font-weight: 400; color: var(--color-text); }
-.collection-list--shelf .collection-card[aria-selected="true"] .collection-card__meta { top: calc(var(--case-height) + 24px + var(--space-1)); left: calc(var(--space-2) * -1); right: calc(var(--space-2) * -1); z-index: 3; padding: var(--space-1) var(--space-2); background: var(--color-surface); border-radius: var(--radius-tile); }
+.collection-list--shelf .collection-card[aria-selected="true"] .collection-card__meta { top: calc(var(--case-height) + 24px + var(--space-1)); left: calc(var(--space-2) * -1); right: calc(var(--space-2) * -1); z-index: 3; padding: var(--space-1) var(--space-2); background: var(--color-panel); border: 1px solid var(--color-border-strong); border-radius: var(--radius-mark); box-shadow: inset 0 1px 0 var(--bevel-catchlight); }
 .collection-list--shelf .collection-card[aria-selected="true"] .collection-card__name { font-weight: 600; }
 .collection-list--shelf .collection-list__plank { display: block; pointer-events: none; align-self: start; position: relative; height: 36px; margin-top: calc(var(--case-height) - 12px); margin-left: calc(var(--space-6) * -1); margin-right: calc(var(--space-6) * -1); }
-.collection-list__plank::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 25px; clip-path: polygon(16px 0, calc(100% - 16px) 0, 100% 100%, 0 100%); background: linear-gradient(180deg, color-mix(in srgb, var(--color-text) 4%, var(--color-bg)), color-mix(in srgb, var(--color-text) 15%, var(--color-bg))); }
-.collection-list__plank::after { content: ""; position: absolute; left: 0; right: 0; top: 25px; height: 10px; border-radius: 0 0 2px 2px; background: linear-gradient(180deg, color-mix(in srgb, var(--color-text) 38%, var(--color-bg)) 0 1px, color-mix(in srgb, var(--color-text) 19%, var(--color-bg)) 1px, color-mix(in srgb, var(--color-text) 9%, var(--color-bg))); box-shadow: 0 16px 20px -8px rgba(0,0,0,.7); }
+.collection-list__plank::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 25px; clip-path: polygon(16px 0, calc(100% - 16px) 0, 100% 100%, 0 100%); background: linear-gradient(180deg, #111111, #1e1e1e); }
+.collection-list__plank::after { content: ""; position: absolute; left: 0; right: 0; top: 25px; height: 10px; border-radius: 0 0 2px 2px; background: linear-gradient(180deg, rgba(240, 238, 227, 0.14) 0 1px, #2c2c2c 1px, #1c1c1c); box-shadow: 0 16px 20px -8px rgba(0,0,0,.78); }
 .collection-list--grid .collection-card__object { width: 100%; }
 .collection-toolbar__count { font-size: var(--type-meta); color: var(--color-muted); font-variant-numeric: tabular-nums; }
 .collection-toolbar__controls { display: flex; align-items: center; gap: var(--space-2); margin-left: auto; }
@@ -65,7 +65,7 @@
 .collection-browser__list-scroll > .ui-section-bar { margin-inline: calc(-1 * var(--space-3)); }
 /* Match the native scrollbar gutter (shared-base.css) without changing the scrubber host. */
 .collection-browser__list-scroll.scrubber-scroll-host > .ui-section-bar { margin-inline-end: calc(-1 * var(--space-3) + var(--space-2)); }
-.collection-browser__showcase-scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; }
+.collection-browser__showcase-scroll { flex: 1; min-height: 0; overflow: auto; scrollbar-gutter: stable; background: var(--color-well); }
 .collection-exhibition > .ui-section-drop-slot { margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-3)) var(--space-2); }
 
 /* 격자 for games, AV and manga: the front cover alone, flat, standing on the bottom of the row's cover band.

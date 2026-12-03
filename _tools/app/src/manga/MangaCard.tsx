@@ -38,7 +38,7 @@ export function MangaCard({ title, displayTitle = title, artist, pageCount, cove
       if (event.detail <= 1 || !onRead) onOpen(event.currentTarget);
     }} onDoubleClick={onRead ? event => onRead(event.currentTarget) : undefined}>
       <span className="manga-card__frame ui-selectable-media" aria-selected={selected ?? false}>
-        <MangaCover src={coverUrl} title={title} privacyMode={privacyMode} className="manga-card__cover" reportBusy={false} />
+        <MangaCover src={coverUrl} title={title} privacyMode={privacyMode} className="manga-card__cover ui-reticle" reportBusy={false} />
         <Badge variant="scrim" className="manga-card__pages">{pageCount}p</Badge>
         {selected && <span className="ui-selection-check" aria-hidden="true" />}
       </span>
