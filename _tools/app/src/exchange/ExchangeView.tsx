@@ -9,6 +9,8 @@ import { ArrowsUpDownIcon, CheckIcon, ComputerDesktopIcon, DevicePhoneMobileIcon
 import { ViewToolbar } from "../layout/ViewToolbar";
 import { AnchoredPanel } from "../shared/ui/AnchoredPanel";
 import { Button } from "../shared/ui/Button";
+import { RecessedBay } from "../shared/ui/RecessedBay";
+import { SignalDot, type SignalTone } from "../shared/ui/SignalDot";
 import { formatBytes } from "../assets/assetMetadata";
 import { commandErrorMessage } from "../library/errorMessage";
 import { subscribeToTauriDrops, type DropSubscriber } from "../ingestion/useFileDrop";
@@ -327,6 +329,7 @@ export function ExchangeView({ store = exchangeStore, pickFiles = pickWithDialog
   const all = items(snapshot);
   const showConnecting = useDelayedBusy(availability.state === "starting");
   const statusText = showConnecting ? "연결 중…" : availability.state === "held" ? "받기만 · 파일 교환 보류" : availability.state === "ready" ? (snapshot.selfName ? `이 PC · ${snapshot.selfName}` : "연결됨") : availability.state === "starting" ? "" : availability.state === "offline" ? "서버에 연결할 수 없음 — 자동 재시도" : "사용할 수 없음";
+  const statusTone: SignalTone = availability.state === "ready" ? "teal" : availability.state === "held" ? "ochre" : availability.state === "offline" || availability.state === "unavailable" ? "orange" : "muted";
   const navigation = <div className="exchange-index">
     <div className="exchange-index-body">
       <SectionLabel className="workspace-section-label" title="기기" />
@@ -368,7 +371,7 @@ export function ExchangeView({ store = exchangeStore, pickFiles = pickWithDialog
     ? { title: receivedOnly ? `${peer}에게서 받은 파일 없음` : `${withParticle(peer, "과", "와")} 주고받은 파일 없음`, text: "주고받은 파일 시간순 기록 · 트레이 상태에서도 다운로드/Lakomics에 자동 저장" }
     : { title: "받을 기기 없음", text: "태블릿에서 전송 화면을 한 번 열면 여기에 표시" };
   return <div className={`exchange-workspace${dragging !== null ? " is-drop-target" : ""}`}>
-    <ViewToolbar title={chosen?.name ?? "전송"} chrome={{ navigation, status: <span className="exchange-status" role="status">{statusText}</span> }} />
+    <ViewToolbar title={chosen?.name ?? "전송"} chrome={{ navigation, status: <span className="exchange-status" role="status">{statusText && <SignalDot tone={statusTone} />}{statusText}</span> }} />
     {availability.state === "unavailable" && <div className="exchange-notice" role="alert">
       <p>{availability.message ?? "보내기/받기를 쓸 수 없습니다."}</p>
       {availability.needsToken && <TokenForm store={store} configured={snapshot.tokenConfigured} onError={setError} />}
@@ -391,10 +394,10 @@ export function ExchangeView({ store = exchangeStore, pickFiles = pickWithDialog
       <Button onClick={() => void choose(pickFolder)}><FolderIcon aria-hidden="true" />폴더 보내기</Button>
       <Button variant="primary" onClick={() => void choose(pickFiles)}><PaperClipIcon aria-hidden="true" />파일 보내기</Button>
     </footer>}
-    {dragging !== null && <div className="exchange-drop-veil" aria-hidden="true">
+    {dragging !== null && <RecessedBay tone="teal" corners active className="exchange-drop-veil" aria-hidden="true">
       <strong>{chosen ? `놓으면 ${withTowardParticle(peer)} 보냅니다` : "받을 기기가 없어 보낼 수 없습니다"}</strong>
       {dragging > 0 && <span>항목 {displayCount(dragging, "개")} · 폴더는 zip 하나로</span>}
-    </div>}
+    </RecessedBay>}
   </div>;
 }
 

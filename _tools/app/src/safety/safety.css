@@ -18,8 +18,9 @@
   justify-content: space-between;
   gap: var(--space-4);
   padding: var(--space-3);
+  background: var(--color-panel);
   border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
 }
 
 .safety-dialog__item > div,

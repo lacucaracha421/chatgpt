@@ -12,7 +12,7 @@
 .auto-job .settings-view__status > .auto-job__text { overflow: hidden; text-overflow: ellipsis; }
 .auto-job > .auto-job__cadence, .auto-job > .auto-job__next {
   grid-column: 2; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: var(--type-meta); line-height: var(--line-meta);
+  font-family: var(--font-mono); font-size: var(--type-meta); line-height: var(--line-meta);
 }
 .auto-job > .auto-job__cadence { grid-row: 1; color: var(--color-muted); }
 .auto-job > .auto-job__next { grid-row: 2; margin-top: var(--space-1); color: var(--color-faint); }
@@ -26,7 +26,7 @@
 .auto-job__interval:hover { background: var(--color-surface-hover); color: var(--color-text); }
 .auto-job__interval svg { width: 12px; height: 12px; }
 /* Progress: the status panel's 48×4 grey bar, only when the total is known. Never accent. */
-.auto-job__bar { flex: none; width: 48px; height: 4px; background: var(--color-border); overflow: hidden; }
+.auto-job__bar { flex: none; width: 48px; height: 4px; border: 1px solid var(--color-border); background: var(--color-well); overflow: hidden; }
 .auto-job__bar > i { display: block; height: 100%; background: var(--color-muted); transition: width 200ms var(--ease-standard); }
 /* Waiting (절약 모드, 꺼짐, 설정 필요): the cadence line names the reason, in the normal muted colour. */
 .auto-job[data-state="off"] > dt { color: var(--color-muted); }

@@ -18,7 +18,7 @@
   flex-direction: column;
   gap: var(--space-1);
   padding: var(--space-3) var(--space-2);
-  background: var(--color-surface);
+  background: var(--color-sidebar);
   border-right: var(--border-width) solid var(--color-border);
 }
 
@@ -31,7 +31,7 @@
   color: var(--color-muted);
   background: transparent;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
 }
 
 .settings-view__section-button:hover:not(:disabled) {
@@ -39,16 +39,18 @@
   background: var(--color-surface-hover);
 }
 
-.settings-view__section-button[aria-current="page"] {
-  color: var(--color-text);
-  background: var(--color-surface-hover);
+.settings-view__section-button[aria-current="page"],
+.settings-view__section-button[aria-current="page"]:hover:not(:disabled) {
+  color: var(--color-on-accent);
+  background: var(--color-accent);
+  font-weight: 600;
 }
 
 .settings-view__section-button[aria-current="page"]::before {
   position: absolute;
-  inset: var(--space-2) auto var(--space-2) 0;
-  width: 2px;
-  background: var(--color-accent);
+  inset: var(--space-1) auto var(--space-1) 0;
+  width: 3px;
+  background: var(--color-signal-orange);
   content: "";
 }
 
@@ -99,9 +101,11 @@
   height: var(--control-height-md);
   padding: 0 var(--space-3);
   color: var(--color-text);
-  background: var(--color-surface-raised);
+  font-family: var(--font-mono);
+  background: var(--color-well);
   border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-recessed);
 }
 
 .settings-view__property {
@@ -158,9 +162,10 @@
 .extension-pairing {
   width: min(100%, 320px);
   margin: var(--space-3) 0;
-  background: var(--color-surface);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-sm);
+  background: var(--color-panel);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  box-shadow: inset 0 1px 0 var(--bevel-catchlight);
 }
 
 .extension-pairing__header {
@@ -189,7 +194,8 @@
 
 .settings-view__path {
   word-break: break-all;
-  font-size: var(--text-sm);
+  font-family: var(--font-mono);
+  font-size: var(--type-meta);
   font-variant-numeric: tabular-nums;
 }
 
@@ -290,9 +296,10 @@
   display: grid;
   gap: var(--space-2);
   padding: var(--space-3);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  background: var(--color-panel);
+  box-shadow: inset 0 1px 0 var(--bevel-catchlight);
 }
 
 .cloud-backfill__headline,
@@ -379,10 +386,11 @@
 
 .settings-view__table kbd {
   padding: 0 var(--space-1);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: color-mix(in srgb, var(--color-bg) 60%, transparent);
-  font-family: inherit;
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-mark);
+  background: var(--color-well);
+  font-family: var(--font-mono);
+  font-size: var(--type-meta);
 }
 
 /* 캐릭터 인식 상태: read-only numbers per character, one table per series. */
@@ -399,7 +407,7 @@
   .settings-view__body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .settings-view__navigation { flex-direction: row; overflow-x: auto; padding: var(--space-1) var(--space-2); border-right: 0; border-bottom: var(--border-width) solid var(--color-border); }
   .settings-view__section-button { width: auto; white-space: nowrap; }
-  .settings-view__section-button[aria-current="page"]::before { inset: auto var(--space-2) 0; width: auto; height: 2px; }
+  .settings-view__section-button[aria-current="page"]::before { inset: auto var(--space-1) 0; width: auto; height: 3px; }
   .settings-view__content { padding: var(--space-3); }
   .settings-view__property { grid-template-columns: minmax(112px, 0.4fr) minmax(0, 1fr); }
   .settings-view__property > .ui-button { grid-column: 2; justify-self: start; }
@@ -434,9 +442,9 @@
   padding: 0 var(--space-1) 0 var(--space-2);
   color: var(--color-text);
   font-size: var(--type-meta);
-  background: var(--color-surface-raised);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-sm);
+  background: var(--color-control);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-control);
   animation: settings-chip-in 180ms var(--ease-out) both;
 }
 

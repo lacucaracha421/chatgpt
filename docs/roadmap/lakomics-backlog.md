@@ -583,12 +583,17 @@ Status: `PAUSED` — paused by the user on 2026-10-17 because natural-language s
 <a id="theme-cassettepunk-001"></a>
 ## THEME-CASSETTEPUNK-001 — Pure Charcoal Cassettepunk theme & Top Deck shell (2026-12-02)
 
-Status: `HOLD` — finalized design rule established on 2026-12-02 in [docs/agents/theme-cassettepunk-spec.md](../agents/theme-cassettepunk-spec.md); implementation deferred until requested.
+Status: `IN_PROGRESS` — **PC rollout complete (2026-12-03, Rounds 1–4)** per [docs/agents/theme-cassettepunk-spec.md](../agents/theme-cassettepunk-spec.md); **Android tablet parity (`_tools/app/mobile-client/`) deferred** until requested.
 
 - **Approved direction (2026-12-02):** **Pure Charcoal (`#161616` / `#1d1d1d` / `#101010`, 0% hue cast)** dark base (superseded the earlier Warm Cast-Iron draft because brown/orange cast in the dark base caused eye strain), **Top Deck** horizontal channel navigation (`01 홈`..`07 전송` + conditional `USB 비밀`, `찾기 Ctrl+Q`, `더보기`), and **Balanced (`균형`)** hardware finish.
-- **Color & craft summary:** 85% Pure Charcoal neutral surfaces, 10% Inverted Vintage Cream (`#f0eee3`) primary text and active tab slabs, 5% functional signal pigments — Burnt Cassette Orange (`#e3602d`), Calibrated Petrol Teal (`#2ba1bc` / `#14667a`), Warm Ochre (`#dfb346`). Single `3px` 4-color cassette datum ribbon at window top; whisper-quiet `#202020` calendar grid lines (`border: 0` reset on cell buttons, top Cream bar on selected day); borderless gallery tiles with hover/selection viewfinder brackets.
-- **Minimal-text / signal-first rule:** Minimize explanatory copy and chrome labels — the user already knows the app. Keep text strictly for essential content/ambiguous actions; communicate status, states, and routine controls via color, LED pips, and geometric symbols.
-- **Rollout scope (when started):** Apply tokens, tactile keycap controls, Top Deck shell, and quiet calendar/gallery rules PC-first (`_tools/app/src/`), bring Android tablet (`_tools/app/mobile-client/`) along in the same round with touch/portrait nav adaptation (`DESIGN.md` §12), and fold the final implemented changes into `DESIGN.md` and `docs/agents/pc-design-reference.md`.
+- **Completed on PC (2026-12-03):**
+  - **Round 1 (`a2e96aa0`):** Core Pure Charcoal tokens & tactile keycap controls (`tokens.css`, `controls.css`, `shared-base.css`, `chrome.css`), reusable primitives (`DatumRibbon`, `SignalDot`, `RecessedBay`, `.ui-reticle`), Top Deck shell, and fit-height Home screen (no outer scroll on desktop, no secondary Home date toolbar, compact right column, quiet `#202020` calendar grid, `TodayPickView`).
+  - **Round 2 (`80a88b5c`):** Exact 50% window-center Top Deck channel alignment (`>= 1180px`), plus `#101010` optical media wells and `.ui-reticle` hover/selection brackets across `에셋`, `서고`, and USB `비밀` (Warm Ochre vault accents).
+  - **Round 3 (`9fa601ee`):** `컬렉션` (`#101010` well, matte charcoal shelf planks, Warm Ochre NEW/favorite accents) and `망가` (`#101010` cover well, `.ui-reticle` hover brackets, monospace page badges, Warm Ochre bookmarks).
+  - **Round 4 (2026-12-03):** `메모` (raised `#1d1d1d` cards, Burnt Orange selection, Warm Ochre pins, Petrol Teal sync indicators, recessed inputs), `전송` (`SignalDot` status, `RecessedBay` teal drop veil, Petrol Teal progress/done marks), `유사 검토` (`#101010` comparison wells, Burnt Orange deciding clue & wipe knob hover, Petrol Teal scan bar), `휴지통` (panel cards, `#101010` thumbnail wells, Burnt Orange selection), and `설정` (`#121212` rail, Inverted Vintage Cream active slab + Burnt Orange notch, recessed token/kbd controls).
+- **Remaining (deferred to a later session):**
+  - **Android tablet parity (`_tools/app/mobile-client/`):** Verify shared Pure Charcoal tokens/controls inherited from `tokens.css`/`controls.css`, align tablet-specific surfaces/navigation/day sheet (`TabletDaySheet`, portrait touch ergonomics per `DESIGN.md` §12), and build/verify the Android APK on Galaxy Tab S11.
+  - **Cleanup note:** Unrelated pre-existing `designFoundation.test.ts` warning (`_tools/app/src/collections/work/collectionWork.css offScaleSpacing: 1`) remains untouched outside theme scope.
 
 ## Removed as done (2026-10-18)
 

@@ -1,7 +1,7 @@
 # Lakomics Design Theme Rule — Pure Charcoal Cassettepunk
 
-> Status: **Approved target theme rule (2026-12-02)** — tracked for implementation under [`THEME-CASSETTEPUNK-001`](../roadmap/lakomics-backlog.md#theme-cassettepunk-001).
-> Scope: governs the next full-app visual theme across Lakomics PC (canonical) and Android tablet (`DESIGN.md` §12 shared palette/controls, with touch/portrait navigation adaptation). Existing implemented screens keep their current code until the theme rollout begins; any new theme implementation or screen redesign targeting this theme MUST follow this rule verbatim.
+> Status: **Active PC theme (implemented 2026-12-03)** — Android tablet parity deferred and tracked under [`THEME-CASSETTEPUNK-001`](../roadmap/lakomics-backlog.md#theme-cassettepunk-001).
+> Scope: governs Lakomics PC (canonical, fully rolled out across Rounds 1–4) and the planned Android tablet parity pass (`DESIGN.md` §12 shared palette/controls, with touch/portrait navigation adaptation). Any new screen or UI edit on PC MUST follow this rule verbatim.
 
 ---
 
@@ -81,13 +81,14 @@ PC transitions from the legacy left area rail to a unified **Top Deck** shell to
 1. **Single 3px Cassette Datum Ribbon:** sits across the top window edge (`Cream 3.4fr · Ochre 0.9fr · Orange 1.3fr · Teal 1.3fr`). Never duplicated elsewhere.
 2. **Single 46px Top Deck Header (`#1d1d1d`):**
    - **Left:** Cassette reel emblem + `LAKOMICS` wordmark (returns to Home).
-   - **Center (Recessed Channel Deck, `#101010`):** Holds all real top-level areas in one horizontal mechanical bar:
+   - **Center (Recessed Channel Deck, `#101010`):** Centered at exact 50% of the window width (`>= 1180px`, fallback auto-margin below `1180px`), holding all real top-level areas in one horizontal mechanical bar:
      `01 홈` · `02 에셋` · `03 컬렉션` · `04 망가` · `05 서고` · `06 메모` · `07 전송` (+ conditional `USB 비밀` in Ochre when the USB vault is mounted).
-     - Active tab renders as a solid **Vintage Cream (`#f0eee3`) slab** with `#141414` bold text and **Burnt Orange** index (`01`..`07`).
+     - Active tab renders as a solid **Vintage Cream (`#f0eee3`) slab** with `#141414` bold text and **Burnt Orange** index (`01`..`07`, rendered via `data-code` CSS pseudo-element so accessible button labels remain clean Korean names).
      - Unseen received-file count on `전송` renders as a compact Petrol Teal badge.
    - **Right Tail:**
      - `찾기` recessed trigger displaying `Ctrl Q` keycap (opens the Command Palette; `Ctrl+Q` remains global).
-     - `더보기` keycap button (orange pip when review queues > 0) opening a crisp popover for `유사 이미지 검토`, `미분류`, `아티스트`, `링크 보관`, `휴지통`, `설정`, and `절약 모드`.
+     - `더보기` keycap button (orange pip when review queues > 0) opening a crisp drop-down popover for `유사 이미지 검토`, `미분류`, `아티스트`, `링크 보관`, `휴지통`, `설정`, and `절약 모드`.
+     - Lightweight mode badge, Cloud status center, and native window controls integrated as a right-aligned sibling outside `<nav aria-label="주요 영역">`.
 3. **Contextual Sidebars:** Only areas that own deep trees/lists (`에셋`, `망가`, `서고`, `메모`, `설정`) render a left index sidebar (`#1d1d1d`, right seam `#282828`). `홈`, `컬렉션`, `전송`, and `비밀` use full horizontal width.
 4. **Tablet Parity (`DESIGN.md` §12):** Android tablet shares the exact Pure Charcoal palette, Cream active slabs, signal pigments, and control styling; navigation adapts to portrait touch ergonomics (bottom/top compact nav + pull-down section shade) rather than cramming 8 desktop tabs into a narrow phone/portrait bar.
 
@@ -115,17 +116,28 @@ The user already knows the program's structure and workflows. **Write text ONLY 
 - **Geometry:** `2px` radius on chips/badges/media frames, `3px` on buttons/inputs/containers. Zero pill buttons.
 - **Keycap Buttons:** Raised `#262626` plate, `1px` `#3b3b3b` border, top `1px` catchlight, `1px` bottom shadow lip, and physical `translateY(1px)` press detent.
 - **Mechanical Segmented Selectors:** Recessed `#101010` trough holding flush equal-width buttons; selected option turns into a crisp **Cream** slab (or **Burnt Orange** for hot modes such as `쇼츠`).
-- **Home 2-Column Balance & Quiet Calendar:**
+- **Home 2-Column Balance, Fit-Height Viewport & Quiet Calendar:**
+  - Desktop Home (`> 780px`) fits 100% of the viewport height with no outer page scroll (`overflow: hidden` and equal `repeat(6, minmax(0, 1fr))` calendar rows) and omits the secondary `ViewToolbar` date strip below the Top Deck.
   - Left column: spacious month calendar with `#121212` cells and `#202020` internal hairlines (always reset `border: 0` on `<button>` cells so native borders never leak).
   - Selected day: `#1f1f1f` surface + `2px` top Cream bar + subtle `rgba(240, 238, 227, 0.22)` outline — never a bright white 4-sided box.
   - Today cell: Burnt Orange date chip (`#e3602d` with `#141414` bold numerals) + ultra-subtle `5.5%` top orange wash.
-  - Right column (`264–312px` slim panel): `오늘의 카드` + compact `88×88` recessed `전송` drop bay (upload symbol, Petrol Teal corner registration marks, and status LED dot — no verbose instruction text) → `오늘의 픽` 3-segment selector → compact `오늘 할 것` rows (color pip + short label + tabular count) → unified selected-day panel → `빠른 메모` recessed textarea filling remaining height.
-- **Media Galleries (`에셋`, `서고`, `비밀`):**
+  - Right column (`264–312px` slim panel, matched cleanly to calendar height): `오늘의 카드` + compact `88×88` recessed `전송` drop bay (`RecessedBay`, Petrol Teal corner registration marks, and `SignalDot` LED — no verbose instruction text) → `오늘의 픽` 3-segment selector → compact `오늘 할 것` rows (`SignalDot` + short label + tabular count) → selected-day memo & releases (PC Home omits the redundant date header, ledger, all-subscriptions, and wishlist sections while keeping their exports in `HomeDay.tsx` for the tablet day sheet) → `빠른 메모` recessed textarea filling remaining height.
+- **Shared Hardware Primitives (`_tools/app/src/shared/ui/` & `controls.css`):**
+  - `DatumRibbon` — single `3px` 4-color strip at the window top edge.
+  - `SignalDot` — `6px` LED status indicator (`orange`, `teal`, `ochre`, `moss`, `danger`, `muted`) used in Home attention/transfer, Exchange status, and Top Deck indicators.
+  - `RecessedBay` — `#101010` recessed hardware slot with optional diagonal corner brackets (`HomeTransfer` drop bay, `ExchangeView` drag-drop veil).
+  - `.ui-reticle` — corner viewfinder brackets (`⌜ ⌝ ⌞ ⌟`) invisible at rest, appearing on hover (Cream) and selection (Burnt Orange) across Assets, Archive, Vault, and Manga covers.
+- **Media Galleries (`에셋`, `서고`, `비밀`, `망가`):**
   - Canvas sits on `#101010` neutral well.
   - Artwork tiles stay **clean and borderless at rest** (no captions cluttering the image unless required by view mode).
   - Precision **corner viewfinder brackets (`⌜ ⌝ ⌞ ⌟`)** appear ONLY on hover (Cream) or selection (Burnt Orange).
 - **Collections (`컬렉션`):**
-  - Preserve real-proportion physical manga/game/movie/AV shelves (`DESIGN.md` §8), resting on matte charcoal shelves (`#111111 → #1e1e1e`, ledge `#2c2c2c`) so printed cover/spine colors stand out with zero color cast.
+  - Preserve real-proportion physical manga/game/movie/AV shelves (`DESIGN.md` §8), resting on matte charcoal shelves (`#111111 → #1e1e1e`, ledge `#2c2c2c`) inside a `#101010` well so printed cover/spine colors stand out with zero color cast.
+- **Utility & Secondary Workspaces (`메모`, `전송`, `유사 검토`, `휴지통`, `설정`):**
+  - `메모`: raised `#1d1d1d` note cards with Burnt Orange selection, Warm Ochre pins, Petrol Teal sync indicators, and `#101010` recessed key/PIN/secret inputs.
+  - `전송`: Petrol Teal transfer bars, delivered marks, `SignalDot` connection status, and `RecessedBay` teal drop veil.
+  - `유사 검토` & `휴지통`: `#101010` optical comparison/thumbnail wells, Burnt Orange deciding clue chevron & card selection, Petrol Teal scan progress.
+  - `설정`: `#121212` side rail with Inverted Vintage Cream active slab + `3px` Burnt Orange left notch, `#101010` recessed token inputs and `<kbd>` keycaps.
 - **Zero-Flash & Reduced Motion:** Preserve Lakomics's strict no-flash/no-pop-in media rules; keep control transitions crisp (`50–90ms`) and respect `prefers-reduced-motion`.
 
 ---

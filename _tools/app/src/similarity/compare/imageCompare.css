@@ -1,6 +1,6 @@
 /* Shared A/B image comparison (PC and tablet). Sizes come from tokens: --touch-target and
    --control-height-compact are 32 / 28 on the PC and 44 / 36 on the tablet. */
-.image-compare__surface { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--color-sidebar); touch-action: none; user-select: none; -webkit-user-select: none; }
+.image-compare__surface { position: relative; min-width: 0; min-height: 0; overflow: hidden; background: var(--color-well); border: 1px solid var(--color-border); touch-action: none; user-select: none; -webkit-user-select: none; }
 .image-compare__surface[data-zoomed] { cursor: grab; }
 .image-compare__surface[data-zoomed]:active { cursor: grabbing; }
 .image-compare__surface:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
@@ -20,7 +20,8 @@
 /* The wipe divider: a full-height grab strip one touch target wide, with a 2px line and a square knob. */
 .image-compare__divider { position: absolute; top: 0; bottom: 0; width: var(--touch-target); margin-left: calc(var(--touch-target) / -2); display: flex; align-items: center; justify-content: center; cursor: ew-resize; touch-action: none; outline: none; pointer-events: auto; }
 .image-compare__divider::before { content: ""; position: absolute; top: 0; bottom: 0; left: 50%; width: 2px; margin-left: -1px; background: var(--color-text); box-shadow: 0 0 0 1px rgb(0 0 0 / 35%); }
-.image-compare__knob { position: relative; display: grid; place-items: center; width: var(--control-height-compact); height: var(--control-height-compact); border: 1px solid var(--color-border-strong); border-radius: var(--radius-mark); background: var(--color-cover-scrim); color: var(--color-text); }
+.image-compare__knob { position: relative; display: grid; place-items: center; width: var(--control-height-compact); height: var(--control-height-compact); border: 1px solid var(--color-border-strong); border-radius: var(--radius-mark); background: var(--color-panel); box-shadow: var(--shadow-bevel); color: var(--color-text); }
+.image-compare__divider:hover .image-compare__knob { border-color: var(--color-signal-orange); color: var(--color-signal-orange); }
 .image-compare__knob svg { width: var(--badge-icon); height: var(--badge-icon); }
 .image-compare__divider:focus-visible .image-compare__knob { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 
