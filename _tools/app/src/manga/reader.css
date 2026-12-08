@@ -97,8 +97,9 @@
   color: var(--color-muted);
   font-size: var(--type-body);
   text-align: center;
-  background: var(--color-surface);
-  border-radius: var(--radius-tile);
+  background: var(--color-panel);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-control);
 }
 
 /* Each half of the screen turns a page; the chevron sits at the outer edge. */
@@ -124,6 +125,7 @@
   left: 0;
   display: flex;
   background: var(--color-viewer-bg);
+  border-top: 1px solid var(--color-border);
   align-items: stretch;
   justify-content: center;
   box-sizing: border-box;

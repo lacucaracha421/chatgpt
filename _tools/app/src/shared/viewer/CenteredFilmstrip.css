@@ -14,7 +14,7 @@
 .centered-filmstrip__rail { position: absolute; left: 50%; bottom: 8px; height: var(--filmstrip-height); will-change: transform; }
 .centered-filmstrip__item {
   position: absolute; top: 0; height: var(--filmstrip-height); padding: 0; border: 0; border-radius: 2px;
-  background: var(--color-surface); opacity: .5; transition: opacity 140ms var(--ease-standard);
+  background: var(--color-well); opacity: .5; transition: opacity 140ms var(--ease-standard);
 }
 .centered-filmstrip__item.is-current { opacity: 1; }
 .centered-filmstrip__item img, .centered-filmstrip__placeholder { display: block; width: 100%; height: 100%; object-fit: contain; }
