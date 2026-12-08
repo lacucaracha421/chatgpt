@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, onTestFinished, vi } from "vitest";
 import { LibraryProvider } from "../library/LibraryContext";
 import type { AssetSummary, ClassificationEntry, LibraryGateway } from "../library/types";
-import { AssetViewer, VIEWER_CHROME_IDLE_MS } from "./AssetViewer";
+import { ASSET_OPENED_DWELL_MS, AssetViewer, VIEWER_CHROME_IDLE_MS, VIEWER_PREVIEW_MAX_EDGE } from "./AssetViewer";
 import { AssetInfoPanel } from "./AssetInfoPanel";
 import type { AssetImageText } from "../library/types";
 import { readFileSync } from "node:fs";
@@ -973,5 +973,67 @@ it("offers 이 프레임을 썸네일로 on a video and passes the current playb
     const surface = container.ownerDocument.querySelector("[data-viewer-media]");
     if (surface) fireEvent.contextMenu(surface);
     expect(screen.queryByRole("menuitem", { name: "이 프레임을 썸네일로" })).not.toBeInTheDocument();
+  }
+});
+
+it("warms 3 images ahead in the active navigation direction plus 1 behind", () => {
+  const items = Array.from({ length: 7 }, (_, i) => asset(`a${i}`, `a${i}.png`));
+  const { rerender } = render(<AssetViewer items={items} activeId="a2" onActiveIdChange={vi.fn()} onClose={vi.fn()} />);
+  fireEvent.load(screen.getByRole("img", { name: "a2.png" }));
+  const forwardSrcs = Array.from(document.querySelectorAll<HTMLImageElement>(".asset-viewer__media")).map(img => img.getAttribute("src"));
+  expect(forwardSrcs).toEqual(expect.arrayContaining([
+    "http://lakomics.localhost/asset/a2",
+    "http://lakomics.localhost/asset/a3",
+    "http://lakomics.localhost/asset/a1",
+    "http://lakomics.localhost/asset/a4",
+    "http://lakomics.localhost/asset/a5",
+  ]));
+  expect(forwardSrcs).toHaveLength(5);
+
+  // Step backward to a1 (already preloaded) and verify lookahead flips backward.
+  fireEvent.load(document.querySelector('.asset-viewer__media[src$="/asset/a1"]')!);
+  rerender(<AssetViewer items={items} activeId="a1" onActiveIdChange={vi.fn()} onClose={vi.fn()} />);
+  const backwardSrcs = Array.from(document.querySelectorAll<HTMLImageElement>(".asset-viewer__media")).map(img => img.getAttribute("src"));
+  expect(backwardSrcs).toEqual(expect.arrayContaining([
+    "http://lakomics.localhost/asset/a1",
+    "http://lakomics.localhost/asset/a0",
+    "http://lakomics.localhost/asset/a2",
+  ]));
+  expect(backwardSrcs).not.toContain("http://lakomics.localhost/asset/a5");
+});
+
+it("loads a 2560px preview for oversized images unzoomed and upgrades to the original on zoom", () => {
+  const big = { ...asset("big", "big.png"), width: 4000, height: 3000 };
+  const small = { ...asset("small", "small.png"), width: 1920, height: 1080 };
+  render(<AssetViewer items={[big, small]} activeId="big" onActiveIdChange={vi.fn()} onClose={vi.fn()} />);
+  const initial = screen.getByRole("img", { name: "big.png" });
+  expect(initial).toHaveAttribute("src", `http://lakomics.localhost/preview/big/${VIEWER_PREVIEW_MAX_EDGE}`);
+  fireEvent.load(initial);
+  expect(document.querySelector('.asset-viewer__media[src="http://lakomics.localhost/asset/small"]')).toBeInTheDocument();
+
+  const stage = document.querySelector(".asset-viewer__stage")!;
+  act(() => { stage.dispatchEvent(new WheelEvent("wheel", { deltaY: -200, ctrlKey: true, bubbles: true, cancelable: true })); });
+  const upgrading = document.querySelector<HTMLImageElement>('.asset-viewer__media[src="http://lakomics.localhost/asset/big"]')!;
+  expect(upgrading).toBeInTheDocument();
+  fireEvent.load(upgrading);
+  expect(screen.getByRole("img", { name: "big.png" })).toBe(upgrading);
+});
+
+it("debounces onAssetOpened so rapid stepping skips intermediate assets", () => {
+  vi.useFakeTimers();
+  try {
+    const onAssetOpened = vi.fn();
+    const items = [asset("a", "a.png"), asset("b", "b.png"), asset("c", "c.png")];
+    const { rerender } = render(<AssetViewer items={items} activeId="a" onActiveIdChange={vi.fn()} onClose={vi.fn()} onAssetOpened={onAssetOpened} />);
+    act(() => vi.advanceTimersByTime(ASSET_OPENED_DWELL_MS - 100));
+    rerender(<AssetViewer items={items} activeId="b" onActiveIdChange={vi.fn()} onClose={vi.fn()} onAssetOpened={onAssetOpened} />);
+    act(() => vi.advanceTimersByTime(ASSET_OPENED_DWELL_MS - 100));
+    rerender(<AssetViewer items={items} activeId="c" onActiveIdChange={vi.fn()} onClose={vi.fn()} onAssetOpened={onAssetOpened} />);
+    expect(onAssetOpened).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(ASSET_OPENED_DWELL_MS));
+    expect(onAssetOpened).toHaveBeenCalledTimes(1);
+    expect(onAssetOpened).toHaveBeenCalledWith(expect.objectContaining({ id: "c" }));
+  } finally {
+    vi.useRealTimers();
   }
 });

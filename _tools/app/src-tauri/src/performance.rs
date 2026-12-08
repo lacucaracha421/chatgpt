@@ -32,7 +32,7 @@ impl Profile {
         Budgets {
             similarity_workers: if main { 4 } else { 2 },
             similarity_auto_assets: if main { 32 } else { 16 },
-            media_slots: if main { [4, 4, 2] } else { [2, 2, 2] },
+            media_slots: if main { [4, 4, 4] } else { [2, 2, 2] },
             preview_cache_bytes: if main { 128 * 1024 * 1024 } else { 64 * 1024 * 1024 },
             s36_intra_threads: if main { 4 } else { 2 },
             s36_inter_threads: 1,
@@ -90,7 +90,7 @@ mod tests {
             reference_cache_bytes: 64 * 1024 * 1024, inbox_success_seconds: 3600, live_book_fps: 30,
         });
         assert_eq!(Profile::Main.budgets(), Budgets {
-            similarity_workers: 4, similarity_auto_assets: 32, media_slots: [4, 4, 2],
+            similarity_workers: 4, similarity_auto_assets: 32, media_slots: [4, 4, 4],
             preview_cache_bytes: 128 * 1024 * 1024, s36_intra_threads: 4, s36_inter_threads: 1,
             reference_cache_bytes: 128 * 1024 * 1024, inbox_success_seconds: 300, live_book_fps: 60,
         });

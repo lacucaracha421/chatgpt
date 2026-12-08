@@ -709,7 +709,7 @@
         std::fs::write(library.root().join("assets/image.png"), b"asset bytes").unwrap();
         let original = media_response(Some(&library), &Method::GET, &format!("/asset/{ASSET_ID}"));
         assert_eq!(original.status(), StatusCode::OK);
-        assert_eq!(cache_control(&original), None);
+        assert_eq!(cache_control(&original), Some("private, max-age=300"));
     }
 
     fn preview_library(width: u32, height: u32) -> (tempfile::TempDir, Library, Vec<u8>) {
@@ -743,7 +743,7 @@
         assert_eq!(default.headers()[CONTENT_TYPE], "image/jpeg");
         assert_eq!(dimensions(default.body()), (1600, 1067));
         assert!(default.body().len() < original.len());
-        assert_eq!(cache_control(&default), Some("private, max-age=60"));
+        assert_eq!(cache_control(&default), Some("private, max-age=300"));
         let wide = media_response(Some(&library), &Method::GET, &format!("/preview/{ASSET_ID}/1280"));
         assert_eq!(dimensions(wide.body()), (1280, 853));
         // The requested edge is clamped to 640..2560.
@@ -761,7 +761,7 @@
         let small = media_response(Some(&library), &Method::GET, &format!("/preview/{ASSET_ID}"));
         assert_eq!(small.status(), StatusCode::OK);
         assert_eq!(small.body(), &original);
-        assert_eq!(cache_control(&small), None);
+        assert_eq!(cache_control(&small), Some("private, max-age=300"));
 
         insert_asset_with_status(&library, TRASH_ID, "assets/trash.jpg", "thumbnails/t.webp", "trash");
         for (path, status) in [

@@ -27,6 +27,7 @@ import { artistHandle } from "../artists/format";
 import { useAssetArtist } from "../artists/artistStore";
 import type { ArtistSummary } from "../artists/types";
 import { useOptionalLibrary } from "../library/LibraryContext";
+import { useMediaViewChanged } from "../library/mediaViewChanged";
 import type { AssetSummary, ClassificationEntry } from "../library/types";
 import { breadcrumbPath } from "../shared/breadcrumb";
 import { displayDate, displayTime } from "../shared/displayDate";
@@ -40,13 +41,31 @@ import { StableImage } from "../shared/ui/StableImage";
 import { popToggle } from "../shared/motion/togglePop";
 import { pcViewerClosed, pcViewerOpened } from "../shared/pcPerfLog";
 import { VIDEO_SEEK_STEP_SECONDS, VideoPlayer, type VideoPlayerHandle } from "../video/VideoPlayer";
-import { assetThumbnailUrl, assetUrl } from "./mediaUrl";
+import { assetPreviewUrl, assetThumbnailUrl, assetUrl } from "./mediaUrl";
 
 /** An overlay (top bar, arrows, film strip) fades out after this much pointer idle time inside its zone. */
 export const VIEWER_CHROME_IDLE_MS = 1_200;
 export const VIEWER_MAX_ZOOM = 8;
+/** Images larger than this long edge load a 2560px preview unzoomed and upgrade to the original on zoom. */
+export const VIEWER_PREVIEW_MAX_EDGE = 2_560;
+/** Wait briefly before recording open telemetry so rapid arrow stepping skips SQLite writes. */
+export const ASSET_OPENED_DWELL_MS = 300;
 const WHEEL_STEP_DELTA = 40;
 const WHEEL_STEP_COOLDOWN_MS = 180;
+
+function viewerImageSrc(item: AssetSummary, preferOriginal = false): string {
+  if (preferOriginal) return assetUrl(item.id);
+  if (item.originalName.toLowerCase().endsWith(".gif")) return assetUrl(item.id);
+  const maxDimension = Math.max(item.width ?? 0, item.height ?? 0);
+  if (maxDimension <= VIEWER_PREVIEW_MAX_EDGE) return assetUrl(item.id);
+  const stageMax = typeof window !== "undefined" ? Math.max(window.innerWidth, window.innerHeight) : 0;
+  if (stageMax > VIEWER_PREVIEW_MAX_EDGE) return assetUrl(item.id);
+  return assetPreviewUrl(item.id, VIEWER_PREVIEW_MAX_EDGE);
+}
+
+function matchesViewerImageSrc(src: string | undefined, assetId: string): boolean {
+  return src === assetUrl(assetId) || src === assetPreviewUrl(assetId, VIEWER_PREVIEW_MAX_EDGE);
+}
 
 type AssetViewerProps = {
   originRect?: TileRect;
@@ -103,7 +122,17 @@ export function AssetViewer({
   const masked = useAssetMasks();
   const {nsfwFilter}=usePrivacy();
   const privacyMode = masked(asset, requestedPrivacy);
-  const motion = useViewerMotion(activeId, onClose, originRect, asset?.width && asset?.height ? asset.width / asset.height : 1, !privacyMode && activeId ? assetUrl(activeId) : undefined, activeId, privacyMode, asset?.media.kind === "image" ? asset.width ?? undefined : undefined);
+  const [originalUnlockedFor, setOriginalUnlockedFor] = useState<string | null>(null);
+  const prevIndexRef = useRef(index);
+  const directionRef = useRef<1 | -1>(1);
+  if (index >= 0 && prevIndexRef.current >= 0 && index !== prevIndexRef.current) {
+    directionRef.current = index > prevIndexRef.current ? 1 : -1;
+  }
+  prevIndexRef.current = index;
+  const currentImageSrc = asset && asset.media.kind === "image"
+    ? viewerImageSrc(asset, originalUnlockedFor === asset.id)
+    : undefined;
+  const motion = useViewerMotion(activeId, onClose, originRect, asset?.width && asset?.height ? asset.width / asset.height : 1, !privacyMode && activeId ? currentImageSrc : undefined, activeId, privacyMode, asset?.media.kind === "image" ? asset.width ?? undefined : undefined);
   const [videoPlaying, setVideoPlaying] = useState(false);
   const reportVideoPlayback = useContext(VideoPlaybackContext);
   useEffect(() => {
@@ -173,11 +202,12 @@ export function AssetViewer({
   const keyboardFocusRef = useRef(false);
   const [zones, setZones] = useState<ViewerZoneSet>(NO_VIEWER_ZONES);
   const viewerOpen = Boolean(asset);
+  useMediaViewChanged(asset?.id, viewerOpen);
   const total = totalCount != null && Number.isFinite(totalCount) && totalCount >= items.length ? totalCount : items.length;
   const showFilmstrip = Boolean(asset && items.length > 1);
   const textEligible = Boolean(asset?.media.kind === "image" && !privacyMode && !imageFailed);
   const displayed = useDisplayedImage(stageElement);
-  const displayedAsset = items.find(item => assetUrl(item.id) === displayed?.src);
+  const displayedAsset = items.find(item => matchesViewerImageSrc(displayed?.src, item.id));
   const { entries: textEntries, pending: textPending } = useImageText(textEligible ? asset.id : null, library?.gateway);
   const textEntry = displayedAsset ? textEntries[displayedAsset.id] : undefined;
   const textBusy = textEligible && Boolean(textEntry?.busy || (displayedAsset?.id === asset.id && textPending));
@@ -270,6 +300,7 @@ export function AssetViewer({
     setImageFailed(false);
     setReplacementFailed(false);
     setVideoPlaying(false);
+    setOriginalUnlockedFor(null);
     setZoom(current => current.scale === 1 && current.x === 0 && current.y === 0 ? current : { scale: 1, x: 0, y: 0 });
   }, [asset?.id]);
 
@@ -311,18 +342,27 @@ export function AssetViewer({
       return;
     }
     if (openedAssetIds.current.has(asset.id)) return;
-    openedAssetIds.current.add(asset.id);
-    try {
-      void Promise.resolve(onAssetOpened?.(asset)).catch(() => undefined);
-    } catch {
-      // Activity telemetry must never disrupt the viewer.
-    }
+    const timer = window.setTimeout(() => {
+      if (openedAssetIds.current.has(asset.id)) return;
+      openedAssetIds.current.add(asset.id);
+      try {
+        void Promise.resolve(onAssetOpened?.(asset)).catch(() => undefined);
+      } catch {
+        // Activity telemetry must never disrupt the viewer.
+      }
+    }, ASSET_OPENED_DWELL_MS);
+    return () => window.clearTimeout(timer);
   }, [asset, onAssetOpened]);
 
   if (!asset) return null;
 
   const previous = items[index - 1];
   const next = items[index + 1];
+  const direction = directionRef.current;
+  const prefetchSources = [direction, -direction, direction * 2, direction * 3]
+    .map((offset) => items[index + offset])
+    .filter((candidate): candidate is AssetSummary => Boolean(candidate && candidate.media.kind === "image" && !masked(candidate, requestedPrivacy)))
+    .map((candidate) => viewerImageSrc(candidate, false));
   const move = (target: AssetSummary | undefined) => { if (target) onActiveIdChange(target.id); };
   const seekable = asset.media.kind === "video" && !privacyMode;
   const filmstripVisible = showFilmstrip && !videoPlaying && (zones.bottom || seekable);
@@ -362,6 +402,7 @@ export function AssetViewer({
         const ratio = scale / current.scale;
         return { scale, x: px - (px - current.x) * ratio, y: py - (py - current.y) * ratio };
       });
+      if (event.deltaY < 0) setOriginalUnlockedFor(asset.id);
       return;
     }
     handleWheel(event);
@@ -499,10 +540,10 @@ export function AssetViewer({
             ? <VideoPlayer ref={videoPlayerRef} key={asset.id} poster={assetThumbnailUrl(asset)} loop mediaEvents={{onDurationChange: (event) => { const seconds = event.currentTarget.duration; if (Number.isFinite(seconds) && seconds > 0) onVideoDurationKnown?.(asset, Math.round(seconds * 1_000)); }, onPlay: () => setVideoPlaying(true), onPause: () => { setVideoPlaying(false); revealChrome(); }, onEnded: () => { setVideoPlaying(false); revealChrome(); }}} asset={asset as AssetSummary & { media: Extract<AssetSummary["media"], { kind: "video" }> }} />
             : imageFailed
               ? <EmptyState title="이미지를 불러오지 못했습니다">다른 자산으로 이동하면 자동으로 다시 시도합니다.</EmptyState>
-              : <StableImage key={String(nsfwFilter)} perfName="viewer" prefetchSrc={next?.media.kind === "image" && !masked(next, requestedPrivacy) ? assetUrl(next.id) : undefined} prefetchSecondarySrc={previous?.media.kind === "image" && !masked(previous, requestedPrivacy) ? assetUrl(previous.id) : undefined} className={`asset-viewer__media${textPanning ? " asset-viewer__media--panning" : ""}`} style={zoom.scale > 1 ? { transform: `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})` } : undefined} src={assetUrl(asset.id)} alt={asset.title || asset.originalName} draggable={false} onError={() => setImageFailed(true)} onPreloadError={() => setReplacementFailed(true)} />}
+              : <StableImage key={String(nsfwFilter)} perfName="viewer" prefetchSources={prefetchSources} className={`asset-viewer__media${textPanning ? " asset-viewer__media--panning" : ""}`} style={zoom.scale > 1 ? { transform: `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})` } : undefined} src={currentImageSrc ?? assetUrl(asset.id)} alt={asset.title || asset.originalName} draggable={false} onError={() => setImageFailed(true)} onPreloadError={() => setReplacementFailed(true)} />}
         </div>
         </ViewerMediaContextMenu>
-        {hasText && displayed && <ImageTextNotes ref={notesRef} key={displayed.src} lines={lines} selected={selectedLine} open={textOpen} interactive={textCurrent} onSelect={selectText} rect={displayed.rect} zoom={zoom} panning={textPanning || textGesture} animatePan={textPanning} />}
+        {hasText && displayed && <ImageTextNotes ref={notesRef} key={displayedAsset?.id ?? displayed.src} lines={lines} selected={selectedLine} open={textOpen} interactive={textCurrent} onSelect={selectText} rect={displayed.rect} zoom={zoom} panning={textPanning || textGesture} animatePan={textPanning} />}
         {replacementFailed && <div className="asset-viewer__load-error" role="status">이미지를 불러오지 못했습니다. 다른 자산으로 이동하면 다시 시도합니다.</div>}
       </div>
       {infoOpen && renderInfo && <aside className="asset-viewer__dock" role="complementary" aria-label="자산 정보">

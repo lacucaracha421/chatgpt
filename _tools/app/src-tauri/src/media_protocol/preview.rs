@@ -30,11 +30,12 @@ const MAX_MAX: u32 = 2560;
 const CACHE_ENTRIES: usize = 48;
 const CACHE_BYTES: usize = 128 * 1024 * 1024;
 const JPEG_QUALITY: u8 = 82;
+const HIGH_JPEG_QUALITY: u8 = 90;
 /// Beyond this the decode would take seconds and hundreds of MB; serve the original instead.
 const MAX_DECODE_PIXELS: u64 = 150_000_000;
 /// The server-side copy is exact for the file's current bytes (its key holds size and mtime);
-/// the short WebView lifetime only keeps back-and-forth flipping off the protocol.
-const PREVIEW_CACHE_CONTROL: &str = "private, max-age=60";
+/// the short WebView lifetime keeps back-and-forth viewer flipping off the protocol.
+const PREVIEW_CACHE_CONTROL: &str = "private, max-age=300";
 
 /// `/preview/<id>` or `/preview/<id>/<max>`: the id as written and the clamped long edge.
 pub(super) fn parse(path: &str) -> Option<(String, u32)> {
@@ -176,6 +177,9 @@ pub(super) enum Made {
 /// `None` when the file cannot be decoded here (the caller then serves the original).
 pub(super) fn make(bytes: &[u8], max: u32) -> Option<Made> {
     use image::ImageDecoder;
+    if is_animated_webp(bytes) {
+        return Some(Made::Original);
+    }
     let reader = image::ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .ok()?;
@@ -215,7 +219,12 @@ pub(super) fn make(bytes: &[u8], max: u32) -> Option<Made> {
         });
     }
     let rgb = small.into_rgb8();
-    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, JPEG_QUALITY)
+    let quality = if max >= 2048 {
+        HIGH_JPEG_QUALITY
+    } else {
+        JPEG_QUALITY
+    };
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, quality)
         .encode(
             rgb.as_raw(),
             rgb.width(),
@@ -227,6 +236,15 @@ pub(super) fn make(bytes: &[u8], max: u32) -> Option<Made> {
         bytes: out,
         mime: "image/jpeg",
     })
+}
+
+fn is_animated_webp(bytes: &[u8]) -> bool {
+    // RIFF....WEBPVP8X<size:4><flags:1> where bit 1 (0x02) marks animated WebP.
+    bytes.len() >= 21
+        && &bytes[0..4] == b"RIFF"
+        && &bytes[8..12] == b"WEBP"
+        && &bytes[12..16] == b"VP8X"
+        && (bytes[20] & 0x02) != 0
 }
 
 fn previewable(mime: &str) -> bool {
@@ -309,8 +327,12 @@ pub(super) fn serve(
             return ok(scaled, mime, Some(PREVIEW_CACHE_CONTROL));
         }
     }
-    // Small, undecodable or non-previewable: the original, exactly as `/asset/` serves it.
-    ok(bytes, media.mime, None)
+    // Small, undecodable or non-previewable: the original, with the same short cache policy as `/asset/`.
+    ok(
+        bytes,
+        media.mime,
+        (media.length > 0).then_some(PREVIEW_CACHE_CONTROL),
+    )
 }
 
 #[cfg(test)]

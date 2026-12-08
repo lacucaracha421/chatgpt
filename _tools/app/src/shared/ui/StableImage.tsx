@@ -14,6 +14,8 @@ type StableImageProps = Omit<ImgHTMLAttributes<HTMLImageElement>, "src" | "alt">
   prefetchSrc?: string;
   /** A second adjacent source, using one extra DOM slot only when needed. */
   prefetchSecondarySrc?: string;
+  /** Ordered adjacent sources to decode into spare DOM slots once the current image is ready. */
+  prefetchSources?: readonly string[];
   /** Opt-in native-kit tracing; absent in ordinary image surfaces. */
   perfName?: string;
   /**
@@ -34,7 +36,7 @@ type Slot = { src: string; alt: string; ready?: boolean; decoded?: boolean; fail
  * once ready. Showing the element that did the loading matters on the PC (WebKitGTK), which does not
  * reliably reuse a preloaded `lakomics://` image for a fresh <img>, so swapping `src` flashed blank.
  */
-export function StableImage({ src, alt, onPreloadError, prefetchSrc, prefetchSecondarySrc, perfName, decodeFirst = true, respectReducedMotion = false, ...props }: StableImageProps) {
+export function StableImage({ src, alt, onPreloadError, prefetchSrc, prefetchSecondarySrc, prefetchSources, perfName, decodeFirst = true, respectReducedMotion = false, ...props }: StableImageProps) {
   const [slots, setSlots] = useState<(Slot | null)[]>([{ src, alt }, null]);
   const [active, setActive] = useState(0);
   const appeared = useRef(false);
@@ -73,23 +75,36 @@ export function StableImage({ src, alt, onPreloadError, prefetchSrc, prefetchSec
     return trace.current?.afterPaint("visible");
   }, [active, src, slots]);
 
+  const rawPrefetch = prefetchSources ?? [prefetchSrc, prefetchSecondarySrc];
+  const prefetchKey = rawPrefetch.filter((target): target is string => Boolean(target) && target !== src).join("\0");
+
   useEffect(() => {
+    const targets = prefetchKey ? Array.from(new Set(prefetchKey.split("\0"))) : [];
     const current = slots[active];
     if (current?.src === src) {
       let updated = current.alt === alt ? slots : replaceSlot(slots, active, { ...current, alt });
       if (current.ready) {
-        const targets = [prefetchSrc, prefetchSecondarySrc].filter((target): target is string => Boolean(target) && target !== src);
         for (const target of targets) {
           if (updated.some(slot => slot?.src === target)) continue;
           const spare = updated.findIndex((slot, index) => index !== active && !targets.includes(slot?.src ?? ""));
           updated = replaceSlot(updated, spare < 0 ? updated.length : spare, { src: target, alt: "" });
+        }
+        const maxLiveSlots = Math.max(3, targets.length + 1);
+        let liveCount = updated.filter(Boolean).length;
+        if (liveCount > maxLiveSlots) {
+          for (let index = updated.length - 1; index >= 0 && liveCount > maxLiveSlots; index--) {
+            const slot = updated[index];
+            if (index === active || !slot || targets.includes(slot.src)) continue;
+            updated = clearSlot(updated, index);
+            liveCount--;
+          }
         }
       }
       if (updated !== slots) setSlots(updated);
       return;
     }
     const existing = slots.findIndex(slot => slot?.src === src);
-    const other = existing >= 0 ? existing : slots.findIndex((_, index) => index !== active);
+    const other = existing >= 0 ? existing : pickSpareSlot(slots, active, targets);
     const next = slots[other];
     if (next?.src === src) {
       if (next.alt !== alt) setSlots((previous) => replaceSlot(previous, other, { ...next, alt }));
@@ -98,7 +113,7 @@ export function StableImage({ src, alt, onPreloadError, prefetchSrc, prefetchSec
       return;
     }
     setSlots((previous) => replaceSlot(previous, other, { src, alt }));
-  }, [active, alt, slots, src, prefetchSrc, prefetchSecondarySrc, onPreloadError]);
+  }, [active, alt, slots, src, prefetchKey, onPreloadError]);
 
   const loaded = (index: number, event: SyntheticEvent<HTMLImageElement>) => {
     const loadedSrc = slots[index]?.src;
@@ -172,4 +187,21 @@ function replaceSlot(slots: (Slot | null)[], index: number, slot: Slot): (Slot |
   const updated = [...slots];
   updated[index] = slot;
   return updated;
+}
+
+function clearSlot(slots: (Slot | null)[], index: number): (Slot | null)[] {
+  const updated = [...slots];
+  updated[index] = null;
+  return updated;
+}
+
+function pickSpareSlot(slots: (Slot | null)[], active: number, targets: readonly string[]): number {
+  const empty = slots.findIndex((slot, index) => index !== active && slot === null);
+  if (empty >= 0) return empty;
+  const unused = slots.findIndex((slot, index) => index !== active && slot !== null && !targets.includes(slot.src));
+  if (unused >= 0) return unused;
+  for (let index = slots.length - 1; index >= 0; index--) {
+    if (index !== active) return index;
+  }
+  return slots.length;
 }

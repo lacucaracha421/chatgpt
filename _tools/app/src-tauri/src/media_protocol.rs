@@ -605,7 +605,7 @@ pub(crate) fn media_response_with_range(
             playback_response(media, range_header)
         }
         Ok((mut media, current_revision)) => {
-            let mut bytes = Vec::new();
+            let mut bytes = Vec::with_capacity(usize::try_from(media.length).unwrap_or(0));
             let read =
                 crate::media_protocol_timing::stage(crate::media_protocol_timing::Stage::FileRead);
             let result = media.file.read_to_end(&mut bytes);
@@ -1011,6 +1011,7 @@ fn library_media_cache_control(
             }
         }
         (MediaVariant::Thumbnail, None) => Some("no-store"),
+        (MediaVariant::Asset, None) if length > 0 => Some(ASSET_CACHE_CONTROL),
         (MediaVariant::WorkArtworkSpine | MediaVariant::WorkArtworkThumbnail, _) => {
             Some(PREVIEW_CACHE_CONTROL)
         }
@@ -1018,6 +1019,7 @@ fn library_media_cache_control(
     }
 }
 
+const ASSET_CACHE_CONTROL: &str = "private, max-age=300";
 const IMMUTABLE_CACHE_CONTROL: &str = "private, max-age=31536000, immutable";
 
 fn is_single_file_name(value: &str) -> bool {

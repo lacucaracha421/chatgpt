@@ -173,8 +173,10 @@ impl Library {
                 Ok(Some(text))
             }
             None => {
-                self.connection()?
-                    .execute("DELETE FROM asset_image_text WHERE asset_id=?1", [asset_id])?;
+                if self.asset_image_text(asset_id)?.is_some() {
+                    self.connection()?
+                        .execute("DELETE FROM asset_image_text WHERE asset_id=?1", [asset_id])?;
+                }
                 Ok(None)
             }
         }

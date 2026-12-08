@@ -252,3 +252,14 @@ it("promotes either decoded neighbour's existing DOM slot and keeps it painted d
   expect(screen.getByRole("img")).toHaveAttribute("src", "/e");
   expect(container.querySelectorAll("img")).toHaveLength(3);
 });
+
+it("preloads multiple ordered prefetchSources and prunes excess slots when targets shrink", () => {
+  const { container, rerender } = render(<StableImage src="/a" alt="A" prefetchSources={["/b", "/c", "/d"]} />);
+  fireEvent.load(screen.getByRole("img"));
+  expect(container.querySelectorAll("img")).toHaveLength(4);
+  const c = container.querySelector('img[src="/c"]')!;
+  fireEvent.load(c);
+  rerender(<StableImage src="/c" alt="C" prefetchSources={["/d"]} />);
+  expect(screen.getByRole("img", { name: "C" })).toBe(c);
+  expect(container.querySelectorAll("img")).toHaveLength(3);
+});
