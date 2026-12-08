@@ -650,13 +650,21 @@ select.ui-text-input {
   background: transparent;
 }
 
-.ui-section-bar > .ui-segmented {
+.ui-section-bar > .ui-segmented,
+.view-toolbar .ui-segmented {
   flex: 0 1 auto;
   min-width: 0;
   max-width: 100%;
-  height: var(--control-height-compact);
+  height: var(--control-height-sm);
   overflow-x: auto;
   scrollbar-width: none;
+}
+
+.ui-section-bar > .ui-segmented .ui-segmented__cell,
+.view-toolbar .ui-segmented .ui-segmented__cell {
+  padding: 0 var(--space-2);
+  font-size: var(--type-meta);
+  font-weight: 600;
 }
 
 .ui-section-bar:has(> .ui-section-bar__extra) { flex-wrap: wrap; }
