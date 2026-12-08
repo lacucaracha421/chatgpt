@@ -65,7 +65,7 @@ impl SeriesGalleryFilter {
 }
 /// Per-character and per-group Asset counts for the folder tree, using the same
 /// membership rules as opening that character or group without filters.
-#[derive(Debug, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SidebarCounts {
     pub targets: std::collections::HashMap<String, u64>,
@@ -80,6 +80,108 @@ pub struct BrowsePage {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub unavailable_reference_ids: Vec<String>,
 }
+
+/// Scope-driven series "all" gallery rows (`id, collected_at`), avoiding a full `assets` scan.
+const SERIES_ALL_SCOPE_SQL: &str = r#"WITH RECURSIVE
+scope(id) AS (
+    SELECT id FROM classification_entries WHERE id=?1
+    UNION SELECT c.id FROM classification_entries c JOIN scope s ON c.parent_id=s.id
+), scoped_assets(asset_id) AS MATERIALIZED (
+    SELECT DISTINCT ac.asset_id FROM scope s CROSS JOIN asset_classifications ac ON ac.classification_id=s.id
+)
+SELECT a.id,a.collected_at
+FROM scoped_assets sa CROSS JOIN assets a ON a.id=sa.asset_id
+WHERE a.status='normal' AND a.import_source IS NOT 'favorite_cover'"#;
+
+/// Scope-driven series "unclassified" gallery rows (`id, collected_at`): drives from the series'
+/// folder subtree and materializes the series' assigned asset set once per query instead of
+/// probing every normal asset in the library.
+const SERIES_UNCLASSIFIED_SCOPE_SQL: &str = r#"WITH RECURSIVE
+scope(id) AS (
+    SELECT id FROM classification_entries WHERE id=?1
+    UNION SELECT c.id FROM classification_entries c JOIN scope s ON c.parent_id=s.id
+), nested_series_scope(id) AS (
+    SELECT s.classification_id FROM character_series s JOIN scope p ON p.id=s.classification_id WHERE s.classification_id<>?1
+    UNION SELECT c.id FROM classification_entries c JOIN nested_series_scope s ON c.parent_id=s.id
+), series_targets(id) AS MATERIALIZED (
+    SELECT id FROM character_targets WHERE series_classification_id=?1
+), series_assigned(asset_id) AS MATERIALIZED (
+    SELECT d.asset_id FROM series_targets t CROSS JOIN character_decisions d ON d.target_id=t.id
+    WHERE d.asset_id IS NOT NULL AND d.decision='accepted'
+      AND NOT EXISTS(
+        SELECT 1 FROM character_decisions newer
+        WHERE newer.target_id=d.target_id AND newer.source_asset_id=d.source_asset_id
+          AND newer.sequence>d.sequence
+      )
+    UNION SELECT r.asset_id FROM series_targets t CROSS JOIN character_references r ON r.target_id=t.id WHERE r.asset_id IS NOT NULL
+    UNION SELECT r.asset_id FROM series_targets t CROSS JOIN character_learned_references r ON r.target_id=t.id
+), excluded_folders(id) AS MATERIALIZED (
+    SELECT id FROM character_excluded_folders
+), scoped_assets(asset_id) AS MATERIALIZED (
+    SELECT DISTINCT ac.asset_id FROM scope s CROSS JOIN asset_classifications ac ON ac.classification_id=s.id
+)
+SELECT a.id,a.collected_at
+FROM scoped_assets sa CROSS JOIN assets a ON a.id=sa.asset_id
+WHERE a.status='normal' AND a.import_source IS NOT 'favorite_cover'
+  AND a.id NOT IN (SELECT asset_id FROM series_assigned)
+  AND NOT EXISTS(SELECT 1 FROM asset_classifications ac WHERE ac.asset_id=a.id AND ac.classification_id IN (SELECT id FROM excluded_folders))
+  AND NOT EXISTS(SELECT 1 FROM character_series_asset_exclusions x WHERE x.series_id=?1 AND x.asset_id=a.id)
+  AND NOT EXISTS(SELECT 1 FROM asset_classifications ac WHERE ac.asset_id=a.id AND ac.classification_id IN (SELECT id FROM nested_series_scope))"#;
+
+const SERIES_ALL_GALLERY_SQL: &str = r#"WITH RECURSIVE
+scope(id) AS (
+    SELECT id FROM classification_entries WHERE id=?1
+    UNION SELECT c.id FROM classification_entries c JOIN scope s ON c.parent_id=s.id
+), scoped_assets(asset_id) AS MATERIALIZED (
+    SELECT DISTINCT ac.asset_id FROM scope s CROSS JOIN asset_classifications ac ON ac.classification_id=s.id
+), eligible(id,collected_at) AS (
+    SELECT a.id,a.collected_at
+    FROM scoped_assets sa CROSS JOIN assets a ON a.id=sa.asset_id
+    WHERE a.status='normal' AND a.import_source IS NOT 'favorite_cover'
+), ranked(id,collected_at,total_count) AS (
+    SELECT id,collected_at,COUNT(*) OVER() FROM eligible
+)
+SELECT id,collected_at,total_count FROM ranked
+WHERE (?2 IS NULL OR (collected_at,id)<(?2,?3))
+ORDER BY collected_at DESC,id DESC LIMIT ?4"#;
+
+const SERIES_UNCLASSIFIED_GALLERY_SQL: &str = r#"WITH RECURSIVE
+scope(id) AS (
+    SELECT id FROM classification_entries WHERE id=?1
+    UNION SELECT c.id FROM classification_entries c JOIN scope s ON c.parent_id=s.id
+), nested_series_scope(id) AS (
+    SELECT s.classification_id FROM character_series s JOIN scope p ON p.id=s.classification_id WHERE s.classification_id<>?1
+    UNION SELECT c.id FROM classification_entries c JOIN nested_series_scope s ON c.parent_id=s.id
+), series_targets(id) AS MATERIALIZED (
+    SELECT id FROM character_targets WHERE series_classification_id=?1
+), series_assigned(asset_id) AS MATERIALIZED (
+    SELECT d.asset_id FROM series_targets t CROSS JOIN character_decisions d ON d.target_id=t.id
+    WHERE d.asset_id IS NOT NULL AND d.decision='accepted'
+      AND NOT EXISTS(
+        SELECT 1 FROM character_decisions newer
+        WHERE newer.target_id=d.target_id AND newer.source_asset_id=d.source_asset_id
+          AND newer.sequence>d.sequence
+      )
+    UNION SELECT r.asset_id FROM series_targets t CROSS JOIN character_references r ON r.target_id=t.id WHERE r.asset_id IS NOT NULL
+    UNION SELECT r.asset_id FROM series_targets t CROSS JOIN character_learned_references r ON r.target_id=t.id
+), excluded_folders(id) AS MATERIALIZED (
+    SELECT id FROM character_excluded_folders
+), scoped_assets(asset_id) AS MATERIALIZED (
+    SELECT DISTINCT ac.asset_id FROM scope s CROSS JOIN asset_classifications ac ON ac.classification_id=s.id
+), eligible(id,collected_at) AS (
+    SELECT a.id,a.collected_at
+    FROM scoped_assets sa CROSS JOIN assets a ON a.id=sa.asset_id
+    WHERE a.status='normal' AND a.import_source IS NOT 'favorite_cover'
+      AND a.id NOT IN (SELECT asset_id FROM series_assigned)
+      AND NOT EXISTS(SELECT 1 FROM asset_classifications ac WHERE ac.asset_id=a.id AND ac.classification_id IN (SELECT id FROM excluded_folders))
+      AND NOT EXISTS(SELECT 1 FROM character_series_asset_exclusions x WHERE x.series_id=?1 AND x.asset_id=a.id)
+      AND NOT EXISTS(SELECT 1 FROM asset_classifications ac WHERE ac.asset_id=a.id AND ac.classification_id IN (SELECT id FROM nested_series_scope))
+), ranked(id,collected_at,total_count) AS (
+    SELECT id,collected_at,COUNT(*) OVER() FROM eligible
+)
+SELECT id,collected_at,total_count FROM ranked
+WHERE (?2 IS NULL OR (collected_at,id)<(?2,?3))
+ORDER BY collected_at DESC,id DESC LIMIT ?4"#;
 
 pub(crate) const SERIES_GALLERY_SCOPE: &str = "WITH RECURSIVE scope(id) AS (SELECT id FROM classification_entries WHERE id=?1 UNION SELECT c.id FROM classification_entries c JOIN scope s ON c.parent_id=s.id),
               nested_series_scope(id) AS (SELECT s.classification_id FROM character_series s JOIN scope p ON p.id=s.classification_id WHERE s.classification_id<>?1 UNION SELECT c.id FROM classification_entries c JOIN nested_series_scope s ON c.parent_id=s.id),
@@ -273,9 +375,26 @@ fn sidebar_counts_in(connection: &Connection) -> Result<SidebarCounts> {
 }
 
 impl Library {
+    /// Computed once per change of its inputs (see `character_changes`); concurrent calls
+    /// share the cached result without re-acquiring the library lock.
     pub fn character_sidebar_counts(&self) -> Result<SidebarCounts> {
-        let connection = self.connection()?;
-        sidebar_counts_in(&connection)
+        let mut cached = self
+            .character_changes
+            .sidebar_counts
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let generation = self.character_changes.sidebar_counts_generation();
+        if let Some((key, counts)) = cached.as_ref() {
+            if *key == generation {
+                return Ok(counts.clone());
+            }
+        }
+        let counts = {
+            let connection = self.connection()?;
+            sidebar_counts_in(&connection)?
+        };
+        *cached = Some((generation, counts.clone()));
+        Ok(counts)
     }
     pub fn character_series(&self) -> Result<Vec<Series>> {
         let connection = self.connection()?;
@@ -444,6 +563,52 @@ impl Library {
                     )?
                     .collect::<std::result::Result<Vec<_>, _>>()?;
                 (ids, total)
+            } else if target_id.is_none()
+                && (all
+                    || matches!(
+                        query.series_filter,
+                        Some(SeriesGalleryFilter::All | SeriesGalleryFilter::Unclassified)
+                    ))
+            {
+                let is_all = all || matches!(query.series_filter, Some(SeriesGalleryFilter::All));
+                let (gallery_sql, scope_sql) = if is_all {
+                    (SERIES_ALL_GALLERY_SQL, SERIES_ALL_SCOPE_SQL)
+                } else {
+                    (SERIES_UNCLASSIFIED_GALLERY_SQL, SERIES_UNCLASSIFIED_SCOPE_SQL)
+                };
+                let rows = connection
+                    .prepare(gallery_sql)?
+                    .query_map(
+                        params![
+                            query.series_id,
+                            cursor.as_ref().map(|c| &c.0),
+                            cursor.as_ref().map(|c| &c.1),
+                            (query.limit + 1) as i64
+                        ],
+                        |r| {
+                            Ok((
+                                r.get::<_, String>(0)?,
+                                r.get::<_, String>(1)?,
+                                r.get::<_, i64>(2)?,
+                            ))
+                        },
+                    )?
+                    .collect::<std::result::Result<Vec<_>, _>>()?;
+                let total = match rows.first() {
+                    Some((_, _, total)) => *total,
+                    None if cursor.is_none() => 0,
+                    None => connection.query_row(
+                        &format!("SELECT COUNT(*) FROM ({scope_sql})"),
+                        params![query.series_id],
+                        |r| r.get(0),
+                    )?,
+                };
+                (
+                    rows.into_iter()
+                        .map(|(id, collected_at, _)| (id, collected_at))
+                        .collect::<Vec<_>>(),
+                    total,
+                )
             } else {
                 let total: i64 = connection.query_row(
                     &format!("SELECT COUNT(*) FROM ({gallery_scope})"),
@@ -594,6 +759,10 @@ impl Library {
                 TARGET_SCOPE_SQL.as_str(),
                 vec![text(&query.series_id), text(target_id)],
             )
+        } else if query.all || matches!(query.series_filter, Some(SeriesGalleryFilter::All)) {
+            (SERIES_ALL_SCOPE_SQL, vec![text(&query.series_id)])
+        } else if matches!(query.series_filter, Some(SeriesGalleryFilter::Unclassified)) {
+            (SERIES_UNCLASSIFIED_SCOPE_SQL, vec![text(&query.series_id)])
         } else {
             (
                 SERIES_GALLERY_SCOPE,

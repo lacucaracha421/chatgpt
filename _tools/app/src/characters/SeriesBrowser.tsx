@@ -141,17 +141,43 @@ export function seriesFolderBrowseView(sort: AssetSort) {
 }
 /** Last pending 확인 count per series, shown on re-entry until the fresh count lands. */
 const lastConfirmCounts = new Map<string, number>();
+const PREFETCH_THUMBNAIL_COUNT = 12;
+function warmBrowseThumbnails(promise: Promise<CharacterBrowsePage>, privacyMode?: boolean) {
+  if (privacyMode) return;
+  void promise.then(page => {
+    const urls = page.items.slice(0, PREFETCH_THUMBNAIL_COUNT).filter(tileHasThumbnail).map(tileThumbnailUrl);
+    if (urls.length) void preloadImages(urls, READY_CAP_MS);
+  }, () => undefined);
+}
+
+/**
+ * Hover prefetch of a character or character-group gallery: starts the exact `browse` read
+ * `SeriesBrowser.load()` will consume and warms the first viewport thumbnails into browser cache.
+ */
+export function prefetchCharacterBrowse(
+  seriesId: string,
+  { targetId = null, groupId = null, view, privacyMode }: { targetId?: string | null; groupId?: string | null; view?: CharacterBrowseView; privacyMode?: boolean },
+  hubApi: Pick<CharacterHubApi, "browse"> = characterHubApi,
+): Promise<unknown>[] {
+  const query = { seriesId, targetId, groupId, all: false, after: null, limit: 100, ...(view ? { view } : {}) };
+  const read = prefetchRead(hubApi, "browse", query, () => hubApi.browse(query), seriesId);
+  warmBrowseThumbnails(read, privacyMode);
+  return [read];
+}
+
 /**
  * Hover prefetch of a series overview: the reads its switch makes (the first page in `load` and the
  * excluded-count and folder reads below), with the same arguments, so the switch takes them.
  * Auxiliary confirmation and readiness reads start after the swap.
  */
-export function prefetchSeriesOverview(seriesId: string, hubApi: Pick<CharacterHubApi, "browse" | "excludedAssets" | "seriesFolders"> = characterHubApi, _confirm: Pick<ConfirmSources, "counts"> = confirmSources, options?: { view?: CharacterBrowseView; gateway: LibraryGateway; scope: string; version: number; seriesRevisions?: SeriesRevisions }): Promise<unknown>[] {
+export function prefetchSeriesOverview(seriesId: string, hubApi: Pick<CharacterHubApi, "browse" | "excludedAssets" | "seriesFolders"> = characterHubApi, _confirm: Pick<ConfirmSources, "counts"> = confirmSources, options?: { view?: CharacterBrowseView; gateway: LibraryGateway; scope: string; version: number; seriesRevisions?: SeriesRevisions; privacyMode?: boolean }): Promise<unknown>[] {
   const query = { seriesId, targetId: null, groupId: null, seriesFilter: "unclassified" as const, all: false, after: null, limit: 100, ...(options?.view ? { view: options.view } : {}) };
+  const browseRead = prefetchRead(hubApi, "browse", query, () => hubApi.browse(query), seriesId);
+  warmBrowseThumbnails(browseRead, options?.privacyMode);
   return [
     ...(options ? [prefetchCharacterSuggestions(characterDefinitionRevision(options.gateway, options.scope, options.version), options.scope, undefined, options.seriesRevisions), readSeriesSidebarCounts(options.gateway, options.scope, characterDefinitionRevision(options.gateway, options.scope, options.version), options.seriesRevisions && { id: seriesId, revisions: options.seriesRevisions })] : []),
     // Tagged with the series: analysing it drops only these reads (invalidateFolderPrefetch(seriesId)).
-    prefetchRead(hubApi, "browse", query, () => hubApi.browse(query), seriesId),
+    browseRead,
     prefetchRead(hubApi, "excludedAssets", [seriesId, null, 1], () => hubApi.excludedAssets(seriesId, null, 1), seriesId),
     prefetchRead(hubApi, "seriesFolders", seriesId, () => hubApi.seriesFolders(seriesId), seriesId),
   ];
@@ -314,7 +340,8 @@ export function SeriesBrowser({ requestedAsset, onRequestedAssetHandled, clearSe
   const [saveJump, setSaveJump] = useState<{ assetId: string; key: number } | null>(null);
   const extrasForSuggestions = currentExtras ? current : !targetId ? shelfExtras : undefined;
   const extrasSuggestions = useExtrasSuggestions(extrasForSuggestions?.id ?? null, refreshVersion + reload + analysisRevision, extrasApi);
-  const extrasPreviews = useExtrasPreviews(series.classificationId, shelfExtras?.id ?? null, refreshVersion + reload + analysisRevision, hubApi);
+  // Skip hidden-shelf 기타 mosaic reads while viewing an individual character gallery.
+  const extrasPreviews = useExtrasPreviews(series.classificationId, !targetId ? (shelfExtras?.id ?? null) : null, refreshVersion + reload + analysisRevision, hubApi);
   const seriesGalleryView = seriesGalleryState.seriesId === series.classificationId ? seriesGalleryState.view : "unclassified";
   const excludedOnly = seriesGalleryView === "excluded";
   const seriesGalleryViews = legacyExcludedCount > 0
@@ -901,7 +928,7 @@ export function SeriesBrowser({ requestedAsset, onRequestedAssetHandled, clearSe
       <AssetGallery {...(!picking ? galleryDrag : {})} intro={<>
         {!picking && current && <div className="series-character-folder-head"><div className="folder-shelf__label character-group-heading"><span>이미지</span><span className="character-group-heading__count">{page.totalCount.toLocaleString("ko-KR")}</span></div></div>}
         {!picking && !excludedOnly && <SeriesShelf hidden={Boolean(current)} scope={`${library?.root ?? ""}:${series.classificationId}:${currentGroup?.id ?? ""}`} privacyKey={String(privacyMode)} ready={!shelfLoading && (Boolean(currentGroup) || (!staleFolders && (!folderLoading || Boolean(cachedFolders))) || Boolean(folderError))}>
-          <CharacterGroups key={`${library?.root ?? ""}:${series.classificationId}`} seriesId={series.classificationId} members={members} groups={groups.filter(group => group.seriesId === series.classificationId)} activeGroupId={(currentGroup ?? extrasOnlyGroup)?.id} privacyMode={privacyMode} memberCounts={memberCounts} extrasPreviewApi={hubApi} extrasPreviewVersion={refreshVersion + reload + analysisRevision}
+          <CharacterGroups key={`${library?.root ?? ""}:${series.classificationId}`} seriesId={series.classificationId} members={members} groups={groups.filter(group => group.seriesId === series.classificationId)} activeGroupId={(currentGroup ?? extrasOnlyGroup)?.id} privacyMode={privacyMode} memberCounts={memberCounts} extrasPreviewApi={!current ? hubApi : undefined} extrasPreviewVersion={refreshVersion + reload + analysisRevision}
             onOpenGroup={id => onNavigate({ kind: "classification", classificationId: series.classificationId, ...(id ? { characterGroupId: id } : {}) })}
             onGroupsChanged={onChanged} onReorderGroups={onReorderGroups} onReorderCharacters={onReorderCharacters} suggestionCount={currentGroup ? 0 : seriesSuggestions.length}
             extrasCard={shelfExtras ? <ExtrasCard count={characterCounts[shelfExtras.id]} previews={extrasPreviews} privacyMode={privacyMode} suggestions={extrasSuggestions}
@@ -930,7 +957,7 @@ export function SeriesBrowser({ requestedAsset, onRequestedAssetHandled, clearSe
                 ...shelf.menuItems(target, busy),
                 { id: "move-series", label: "다른 시리즈로 이동…", disabled: busy, onSelect: () => setMovingTarget(target) },
               ]}><article className="series-character folder-shelf__card" {...shelf.cardProps(target.id)}>
-              <button className="series-character__open" aria-label={`${target.displayName} 열기`} aria-description={description || undefined} onClick={() => onNavigate({ kind: "classification", classificationId: series.classificationId, characterId: target.id })}>
+              <button className="series-character__open" aria-label={`${target.displayName} 열기`} aria-description={description || undefined} {...folderIntent({ kind: "classification", classificationId: series.classificationId, characterId: target.id })} onClick={() => onNavigate({ kind: "classification", classificationId: series.classificationId, characterId: target.id })}>
                 {privacyMode ? <span className="series-character__placeholder privacy-mask" aria-label="비공개 모드"/> : characterCardImage(target) ? <StableImage draggable={false} loading="lazy" src={characterCardImage(target)!} alt="" /> : <span className="series-character__placeholder"><UserIcon aria-hidden="true" />대표 이미지</span>}
                 <strong><UserIcon className="folder-shelf__icon" aria-hidden="true" /><span className="series-character__name">{target.displayName}</span></strong>
                 <small className="folder-shelf__meta" aria-hidden={memberCounts[target.id] === undefined || undefined}>{memberCounts[target.id] === undefined ? null : `${memberCounts[target.id]!.toLocaleString("ko-KR")}장`}</small>

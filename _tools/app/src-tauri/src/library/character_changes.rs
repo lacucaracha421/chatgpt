@@ -55,17 +55,33 @@ const SHADOW_REVIEW_INPUT_TABLES: &[&str] = &[
     "character_decisions",
 ];
 
+/// Rowid tables read by `character_sidebar_counts`.
+const SIDEBAR_COUNTS_INPUT_TABLES: &[&str] = &[
+    "assets",
+    "asset_classifications",
+    "classification_entries",
+    "character_targets",
+    "character_groups",
+    "character_group_members",
+    "character_decisions",
+    "character_references",
+    "character_learned_references",
+];
+
 #[derive(Debug, Default)]
 pub(crate) struct CharacterChanges {
     definitions: AtomicU64,
     suggestion_inputs: AtomicU64,
     shadow_review_inputs: AtomicU64,
+    sidebar_counts_inputs: AtomicU64,
     /// Cache and single flight of the S36 review lists.
     pub(super) shadow_review: super::character_shadow_review::ReviewCache,
     series_activity: Mutex<BTreeMap<String, u64>>,
     /// Single flight and cache of the suggestion list: (input generation, minimum, rows).
     pub(super) suggestions:
         Mutex<Option<(u64, usize, Vec<super::character_suggestions::Suggestion>)>>,
+    /// Single flight and cache of `character_sidebar_counts`: (input generation, counts).
+    pub(super) sidebar_counts: Mutex<Option<(u64, super::character_hub::SidebarCounts)>>,
 }
 
 impl CharacterChanges {
@@ -78,6 +94,9 @@ impl CharacterChanges {
         }
         if SHADOW_REVIEW_INPUT_TABLES.contains(&table) {
             self.shadow_review_inputs.fetch_add(1, Ordering::AcqRel);
+        }
+        if SIDEBAR_COUNTS_INPUT_TABLES.contains(&table) {
+            self.sidebar_counts_inputs.fetch_add(1, Ordering::AcqRel);
         }
     }
 
@@ -93,6 +112,7 @@ impl CharacterChanges {
         self.definitions.fetch_add(1, Ordering::AcqRel);
         self.suggestion_inputs_changed();
         self.shadow_review_inputs.fetch_add(1, Ordering::AcqRel);
+        self.sidebar_counts_inputs.fetch_add(1, Ordering::AcqRel);
         let mut activity = self
             .series_activity
             .lock()
@@ -113,6 +133,10 @@ impl CharacterChanges {
     /// Read while holding the library connection, when no writer can be mid-transaction.
     pub(crate) fn shadow_review_generation(&self) -> u64 {
         self.shadow_review_inputs.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn sidebar_counts_generation(&self) -> u64 {
+        self.sidebar_counts_inputs.load(Ordering::Acquire)
     }
 
     /// One automatic analysis result touched these series (gallery views, member counts).

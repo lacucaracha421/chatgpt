@@ -14,6 +14,7 @@ import { commandErrorMessage } from "../library/errorMessage";
 import { groupMemberImage, groupPreviewMembers } from "./shelfImages";
 import type { CharacterTarget } from "./api";
 import { FolderShelf } from "../assets/FolderShelf";
+import { useFolderPrefetchIntent } from "../assets/folderPrefetch";
 import { characterExtrasApi } from "./extrasApi";
 import { useExtrasPreviews } from "./ExtrasCard";
 import type { CharacterHubApi } from "./hubApi";
@@ -372,6 +373,7 @@ export function CharacterGroups({ seriesId, members, groups: providedGroups, act
 const GROUP_MOSAIC_SLOTS = 4;
 
 function CharacterGroupCard({ seriesId, group, members, extrasPreviewApi, extrasPreviewVersion, memberCounts, privacyMode, intoFace, orderItems, onOpen, onEdit }: { intoFace: boolean; orderItems: ContextMenuItem[]; seriesId: string; group: Group; extrasPreviewApi?: Pick<CharacterHubApi, "browse">; extrasPreviewVersion: number; members: CharacterTarget[]; memberCounts: Record<string, number | undefined>; privacyMode: boolean; onOpen: () => void; onEdit: () => void }) {
+  const folderIntent = useFolderPrefetchIntent();
   const { groupMembers, previews } = groupPreviewMembers(group, members);
   // Members first; the free slots (if any) are filled with the group's own 기타 images. At most one read per card and refresh.
   const wantsExtras = Boolean(extrasPreviewApi && group.extrasTargetId && previews.length < GROUP_MOSAIC_SLOTS);
@@ -384,7 +386,7 @@ function CharacterGroupCard({ seriesId, group, members, extrasPreviewApi, extras
     return next === undefined ? sum : (sum ?? 0) + next;
   }, undefined);
   return <ContextMenu items={[...orderItems, { id: "edit-group", label: "그룹 편집", separatorBefore: true, onSelect: onEdit }]}><article className="series-character folder-shelf__card series-character--group" data-order-id={group.id} data-order-kind="group">
-    <button className="series-character__open" aria-label={`${group.name} 그룹 열기`} aria-description={`${group.targetIds.length.toLocaleString()}명${groupMembers.length ? ` · ${groupMembers.map(member => member.displayName).join(" · ")}` : ""}${group.extrasTargetId ? " · 기타" : ""}`} onClick={onOpen}>
+    <button className="series-character__open" aria-label={`${group.name} 그룹 열기`} aria-description={`${group.targetIds.length.toLocaleString()}명${groupMembers.length ? ` · ${groupMembers.map(member => member.displayName).join(" · ")}` : ""}${group.extrasTargetId ? " · 기타" : ""}`} {...folderIntent({ kind: "classification", classificationId: seriesId, characterGroupId: group.id })} onClick={onOpen}>
       <span className="character-group-card__mosaic" data-count={Math.max(1, slotCount)}>
         {previews.map(target => {
           const image = groupMemberImage(target);

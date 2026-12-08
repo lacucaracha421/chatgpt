@@ -209,18 +209,27 @@ impl Library {
         }
         let cursor: Option<(String, String)> = after.map(serde_json::from_str).transpose()?;
         let connection = self.connection()?;
+        // Drive from the series' exclusions table rather than scanning every normal asset.
         let scope = "WITH RECURSIVE scope(id) AS (SELECT id FROM classification_entries WHERE id=?1 UNION SELECT c.id FROM classification_entries c JOIN scope s ON c.parent_id=s.id)
-            SELECT a.id,a.collected_at FROM assets a WHERE a.status='normal'
-            AND EXISTS(SELECT 1 FROM asset_classifications ac WHERE ac.asset_id=a.id AND ac.classification_id IN (SELECT id FROM scope))
-            AND EXISTS(SELECT 1 FROM character_series_asset_exclusions x WHERE x.series_id=?1 AND x.asset_id=a.id)";
-        let total: i64 = connection.query_row(
-            &format!("SELECT COUNT(*) FROM ({scope})"),
-            [series_id],
-            |r| r.get(0),
-        )?;
-        let sql = format!("{scope} AND (?2 IS NULL OR (a.collected_at,a.id)<(?2,?3)) ORDER BY a.collected_at DESC,a.id DESC LIMIT ?4");
+            SELECT a.id,a.collected_at
+            FROM character_series_asset_exclusions x
+            CROSS JOIN assets a ON a.id=x.asset_id
+            WHERE x.series_id=?1 AND a.status='normal'
+            AND EXISTS(SELECT 1 FROM asset_classifications ac WHERE ac.asset_id=a.id AND ac.classification_id IN (SELECT id FROM scope))";
+        let sql = "WITH RECURSIVE scope(id) AS (SELECT id FROM classification_entries WHERE id=?1 UNION SELECT c.id FROM classification_entries c JOIN scope s ON c.parent_id=s.id),
+            eligible(id,collected_at) AS (
+                SELECT a.id,a.collected_at
+                FROM character_series_asset_exclusions x
+                CROSS JOIN assets a ON a.id=x.asset_id
+                WHERE x.series_id=?1 AND a.status='normal'
+                AND EXISTS(SELECT 1 FROM asset_classifications ac WHERE ac.asset_id=a.id AND ac.classification_id IN (SELECT id FROM scope))
+            ),
+            ranked(id,collected_at,total_count) AS (SELECT id,collected_at,COUNT(*) OVER() FROM eligible)
+            SELECT id,collected_at,total_count FROM ranked
+            WHERE (?2 IS NULL OR (collected_at,id)<(?2,?3))
+            ORDER BY collected_at DESC,id DESC LIMIT ?4";
         let rows = connection
-            .prepare(&sql)?
+            .prepare(sql)?
             .query_map(
                 params![
                     series_id,
@@ -228,9 +237,24 @@ impl Library {
                     cursor.as_ref().map(|c| &c.1),
                     (limit + 1) as i64
                 ],
-                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+                |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1)?,
+                        r.get::<_, i64>(2)?,
+                    ))
+                },
             )?
             .collect::<std::result::Result<Vec<_>, _>>()?;
+        let total = match rows.first() {
+            Some((_, _, total)) => *total,
+            None if cursor.is_none() => 0,
+            None => connection.query_row(
+                &format!("SELECT COUNT(*) FROM ({scope})"),
+                [series_id],
+                |r| r.get(0),
+            )?,
+        };
         let next_cursor = if rows.len() > limit {
             let last = &rows[limit - 1];
             Some(serde_json::to_string(&(&last.1, &last.0))?)

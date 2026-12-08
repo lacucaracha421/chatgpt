@@ -213,3 +213,23 @@ it("prefetches a series folder card after the pointer rests on it", async () => 
   } finally { vi.useRealTimers(); }
   await waitFor(() => expect(plan).toHaveBeenCalledTimes(1));
 });
+
+it("plans hover prefetch for character and group targets without duplicating reads on entry", async () => {
+  const gateway = {} as LibraryGateway;
+  const browse = vi.spyOn(characterHubApi, "browse").mockResolvedValue({ items: [asset("series-a", 0)], nextCursor: null, totalCount: 1 });
+  const series = [{ classificationId: "series-a", heroAssetId: null, autoClassify: true }];
+  const charReads = planFolderPrefetch({ kind: "classification", classificationId: "series-a", characterId: "char-1" }, {
+    current: { kind: "classification", classificationId: "series-a" }, gateway, series, classifications, sort: "newest",
+  });
+  expect(charReads).toHaveLength(1);
+  await Promise.all(charReads!);
+  expect(browse).toHaveBeenLastCalledWith({ seriesId: "series-a", targetId: "char-1", groupId: null, all: false, after: null, limit: 100 });
+
+  const groupReads = planFolderPrefetch({ kind: "classification", classificationId: "series-a", characterGroupId: "group-1" }, {
+    current: { kind: "classification", classificationId: "series-a" }, gateway, series, classifications, sort: "newest",
+    groups: [{ id: "group-1", seriesId: "series-a", name: "Group 1", revision: 1, targetIds: ["char-1"] }],
+  });
+  expect(groupReads).toHaveLength(1);
+  await Promise.all(groupReads!);
+  expect(browse).toHaveBeenLastCalledWith({ seriesId: "series-a", targetId: null, groupId: "group-1", all: false, after: null, limit: 100 });
+});

@@ -1,7 +1,8 @@
 import { CHARACTER_SUGGESTIONS_CHANGED_EVENT } from "./suggestions/client";
+import { prefetchCharacterSuggestions } from "./suggestions/CharacterSuggestions";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useOptionalLibrary } from "../library/LibraryContext";
-import { NO_SERIES_REVISIONS, publishSeriesDataRevision, type SeriesRevisions } from "./seriesMountCache";
+import { characterDefinitionRevision, NO_SERIES_REVISIONS, publishSeriesDataRevision, readSeriesSidebarCounts, seriesDataScope, type SeriesRevisions } from "./seriesMountCache";
 import { characterApi, type CharacterTarget } from "./api";
 import { characterHubApi, type CharacterGroup, type CharacterSeries } from "./hubApi";
 import { commandErrorMessage } from "../library/errorMessage";
@@ -129,5 +130,19 @@ export function useCharacterHub(refreshVersion: number) {
     }).catch(e => { if (active) setError(commandErrorMessage(e, "캐릭터 목록을 불러오지 못했습니다.")); });
     return () => { active = false; };
   }, [library?.gateway, library?.library?.root, refreshVersion, revision]);
+  useEffect(() => {
+    // Gently pre-warm the two heavy global character caches in native runtime once idle,
+    // so the very first series click does not pay cold SQLite latency.
+    if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) return;
+    const gateway = library?.gateway;
+    if (!gateway || series.length === 0) return;
+    const scope = seriesDataScope(gateway, library.library?.root);
+    const version = characterDefinitionRevision(gateway, scope, refreshVersion + revision);
+    const timer = window.setTimeout(() => {
+      void readSeriesSidebarCounts(gateway, scope, version).catch(() => undefined);
+      void prefetchCharacterSuggestions(version, scope, undefined, seriesRevisions).catch(() => undefined);
+    }, 1200);
+    return () => window.clearTimeout(timer);
+  }, [library?.gateway, library?.library?.root, series.length, refreshVersion, revision, seriesRevisions]);
   return { targets, extras, series, groups, reorderGroups, reorderCharacters, error, refresh, revision, seriesRevisions, seriesAnalysed };
 }

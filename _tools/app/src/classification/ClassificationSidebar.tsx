@@ -963,7 +963,7 @@ function TreeItem({ pinnedIds = [], onTogglePin, activeRowId, editError, editNam
           aria-selected={selected}
           aria-expanded={hasChildren ? expanded : undefined}
           tabIndex={node.entry.id === activeRowId ? 0 : -1}
-          {...(node.entry.treeKind === "classification" && !virtualEntry ? folderIntent(treeEntryView(node.entry)) : {})}
+          {...(node.entry.treeKind === "classification" ? folderIntent(treeEntryView(node.entry)) : {})}
           onClick={(event) => onViewChange(node.entry, event.detail > 0)}
           onFocus={() => onRowFocus(node.entry.id)}
           onKeyDown={(event) => {
