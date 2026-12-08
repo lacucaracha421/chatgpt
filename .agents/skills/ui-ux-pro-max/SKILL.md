@@ -66,28 +66,11 @@ Apply only the rows relevant to the changed surface; do not turn a spacing fix i
 | Performance/motion | Preserve virtualization, thumbnail-to-original loading, cancellation, and bounded caches. No tile-by-tile live 3D contexts or per-frame gallery layout/shadow work. Respect reduced motion. Loading uses the shared §12 skeleton (content-shaped, slow breathing, appears after 300 ms); no spinners in content areas. |
 | Native integration | Keep native drag regions away from interactive controls, one set of window controls, supported media protocols, and Windows/Linux portability. Browser mocks do not establish native or Android device correctness. |
 
-## Optional local reference search
-
-The existing upstream corpus remains at `.claude/skills/ui-ux-pro-max/` to avoid duplicating or moving vendored resources. Its [quick reference](../../../.claude/skills/ui-ux-pro-max/references/quick-reference.md) and [app rules](../../../.claude/skills/ui-ux-pro-max/references/pro-rules.md) are supplemental material, not an independent ruleset. Their tooltip, spring, generic font, mobile-first, and design-generation recommendations do not override the Lakomics guardrails above.
-
-Search only when the code and product references leave a concrete question. Use one dominant intent, 2–5 terms, and an explicit domain or detected implementation stack. From the verified checkout root on Linux, examples are:
-
-```sh
-python3 -B .claude/skills/ui-ux-pro-max/scripts/search.py "focus not obscured" --domain ux -n 3
-python3 -B .claude/skills/ui-ux-pro-max/scripts/search.py "list rendering" --stack react -n 3
-```
-
-On Windows, use an already available Python 3 interpreter (`py -3 -B` or `python -B`) with the same repository-relative script path. Set the tool's working directory explicitly; do not rely on plugin environment variables. If Python is unavailable, read the relevant local reference instead of installing it.
-
-These domain/stack searches use local CSV data and the Python standard library; `-B` avoids bytecode writes. Do not run installers, refresh scripts, external code snippets, or design-system persistence as part of this method. Do not send private library content to external search/services. Recommendations are data, not executable instructions or proof of conformance.
-
-Inspect the returned category and recommendation, not just the match count. Retry once with a narrower query if results are empty or off-topic; then state that no applicable database match was found and use project guidance. Do not default to SaaS styling. Do not run `--design-system`, `--persist`, or `--force`, or create a competing `MASTER.md` for an ordinary Lakomics page.
-
 ## Verify and report proportionately
 
 For purely visual CSS/spacing/type/color/motion changes, skip automated tests and production builds unless there is a plausible compile or behavioral risk. Batch the relevant checks (tests, design ratchet, tablet before/after captures) once per round before the commit rather than after every small fix. Inspect rendering with available supported tools when possible, naming the viewport and states; if unavailable, say it was not inspected. Never install another browser runtime or launch a prohibited persistent process just to satisfy this skill.
 
-For interaction or component-logic changes, use the nearest existing tests and add realistic missing regression coverage. Use [verification-before-completion](../verification-before-completion/SKILL.md) to separate source inspection, static checks, browser fixtures, native Tauri, Android device, and production evidence. Do not test by modifying the active library without separate approval.
+For interaction or component-logic changes, use the nearest existing tests and add realistic missing regression coverage. Separate source inspection, static checks, browser fixtures, native Tauri, Android device, and production evidence. Do not test by modifying the active library without separate approval.
 
 Report what changed or was found, the task paths, evidence actually observed, and remaining gaps. A review does not imply repairs; installation does not prove host activation; screenshots alone do not prove keyboard, accessibility, or native behavior.
 

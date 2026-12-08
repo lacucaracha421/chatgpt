@@ -37,9 +37,5 @@ The pinned revision records the instruction/license source reviewed for this cha
 ## Installation and maintenance
 
 - Canonical instructions: [SKILL.md](SKILL.md).
-- Claude discovery adapter: [`.claude/skills/ui-ux-pro-max/SKILL.md`](../../../.claude/skills/ui-ux-pro-max/SKILL.md). It loads the canonical instructions rather than maintaining a divergent copy.
-- Supporting resources intentionally remain under `.claude/skills/ui-ux-pro-max/`. Install/share this through the repository, not by copying only the canonical directory if optional search is needed. The instructions and product references remain usable without Python.
-- The separate pre-existing `.claude/skills/web-design-guidelines/` skill is unchanged. It is not part of this adaptation and is not automatically activated or made authoritative by it.
 - No global configuration, plugin installer, network-on-use requirement, lifecycle hook, dependency, browser runtime, app code, production-data write, or Git write was added.
 - Review upstream changes manually before porting them. Preserve local product and permission boundaries; record a new source revision and retain the license when adopting an update.
-- Confirm `ui-ux-pro-max` in the next Zed conversation's available skill catalog. Files on disk establish installation, not runtime activation or improved design outcomes.

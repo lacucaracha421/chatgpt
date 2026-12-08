@@ -44,10 +44,7 @@ Do not branch application behavior on user-editable names or machine-specific pa
 
 ## Select the method and evidence
 
-- Scope control: [ponytail](../ponytail/SKILL.md).
-- Nontrivial failures: [systematic-debugging](../systematic-debugging/SKILL.md).
-- Independent substantial tasks: [subagent-driven-development](../subagent-driven-development/SKILL.md).
-- Completion claims: [verification-before-completion](../verification-before-completion/SKILL.md).
+- Follow `AGENTS.md` for scope control, verification, and delegation, and use [ui-ux-pro-max](../ui-ux-pro-max/SKILL.md) for Lakomics UI/UX guardrails.
 
 Run npm commands from `_tools/app/` and Cargo commands from `_tools/app/src-tauri/`; inspect package scripts and installed tools before choosing exact arguments. Select the owning test, not every suite. Use `npm run tauri -- dev` from the active desktop package only when runtime execution is permitted by the host and task. Never launch the debug binary directly.
 

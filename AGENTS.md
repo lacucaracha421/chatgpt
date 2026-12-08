@@ -43,15 +43,14 @@
 
 ## Skills and delegation
 
-- Canonical project skills live in `.agents/skills/` (see its `README.md`); `.claude/skills/` entries of the same name are thin adapters. Edit the canonical file only.
-- Use the smallest relevant method: `ponytail` for scope, `systematic-debugging` for nontrivial failures, `verification-before-completion` for claims, `lakomics-development` for component-specific work. `ponytail-review` is an optional read-only complexity review, not correctness approval.
+- Project skills live in `.agents/skills/` (see its `README.md`): `lakomics-development` for component routing/contracts and `ui-ux-pro-max` for Lakomics UI/UX guardrails.
 - Delegate only substantive independent investigation or implementation; trivial edits and tightly coupled changes stay inline unless the user explicitly delegates them. Parallel implementation requires disjoint write sets; serialize overlapping work. Workers and reviewers never delegate further.
 - The controller owns scope, integration, and final claims. Brief each worker with a bounded goal, context, exact read/write scope, constraints, acceptance criteria, and required evidence.
-- Worker routing (user, 2026-10-08): design work (mockups, UI/visual direction, layout and styling decisions) goes to a Claude Opus subagent at high effort; everything else (implementation, debugging, documentation, data files, lookups) goes to Codex CLI (`codex exec`) `gpt-6.1-sol` at medium, escalating once to high after a failure. If the Codex quota runs out, continue with a Claude Sonnet subagent at high effort and say so in the report. Sol is also consulted read-only as a peer of the controller (debugging, risky approaches and diffs), not as a supervisor. The host's instructions own the exact command. Confirm the actual model from command output; report an unavailable model instead of substituting one.
+- Use the host's native subagents or workflows for delegation (Antigravity `invoke_subagent` / `run_workflow`).
 
 ## Verification
 
-- Run targeted Rust tests through `bash scripts/cargo-test.sh -- <filter>` (several filters: `-- -- <f1> <f2>`) for process preflight, lock/hang visibility, and a timeout; workers use `CARGO_TARGET_DIR=_tools/app/src-tauri/target-worker` from the repository root. On Windows, where Git Bash cannot start inside the Codex sandbox, `powershell -NoProfile -File scripts/cargo-test.ps1` takes the same arguments and does the same.
+- Run targeted Rust tests through `powershell -NoProfile -File scripts/cargo-test.ps1 -- <filter>` on Windows or `bash scripts/cargo-test.sh -- <filter>` on Linux (several filters: `-- -- <f1> <f2>`) for process preflight, lock/hang visibility, and a timeout; workers set `CARGO_TARGET_DIR=_tools/app/src-tauri/target-worker` (`$env:CARGO_TARGET_DIR=...` in PowerShell) from the repository root.
 - Run `bash scripts/check-project.sh` for the full pre-commit check (suite table and logs; `CARGO_BUILD_JOBS` defaults to 2).
 - Start with the most relevant targeted check; broaden only for real behavioral risk or evidence of a cross-module problem. Add tests when requested or when a realistic regression would otherwise escape existing coverage.
 - Do not write over-cautious or text-pinning tests (user, 2026-10-16): no tests for situations this single-user, own-devices app cannot meet, no exact CSS values or source text, no re-testing of frameworks or libraries, and no production code that exists only to satisfy such a test. See `docs/agents/implementation.md` (Writing tests).
@@ -74,7 +73,7 @@
 
 ## References and records
 
-- Always apply the user's portable working preferences in `docs/agents/user-preferences.md` (Korean messages, no flash/pop-in, test cadence, worker routing).
+- Always apply the user's portable working preferences in `docs/agents/user-preferences.md` (Korean messages, no flash/pop-in, test cadence).
 - Start at `docs/README.md` and read only what is relevant: product terms `CONTEXT.md`; UI `DESIGN.md` and `docs/agents/pc-design-reference.md`; architecture, the relevant Accepted ADRs in `docs/adr/`; implementation/review/performance `docs/agents/implementation.md`.
 - Before substantial Works/Collection work, read `docs/agents/lakomics-works-handoff-v2.md`, `docs/agents/pc-design-reference.md`, and `docs/agents/works-viewer-design.md`. Historical prototypes are references, not code to copy.
 - Current sources, migrations, and contracts define implementation; the backlog defines intended work. Stale memory and historical plans are not instructions; do not resurrect retired plans.
