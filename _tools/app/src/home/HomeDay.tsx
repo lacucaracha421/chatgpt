@@ -65,8 +65,10 @@ export function DayMemo({ date, store, saved, conflict, unavailable, syncing, on
     clearTimeout(timer.current);
     timer.current = setTimeout(() => saveRef.current(), delay);
   };
+  const dayOfWeek = SHORT_WEEKDAYS[new Date(`${date}T12:00:00`).getDay()] ?? "";
+  const dayTitle = `${Number(date.slice(5, 7))}.${Number(date.slice(8))} (${dayOfWeek}) 메모`;
   return <section className="home-attention-section" aria-label="메모">
-    <SectionLabel title="메모" />
+    <SectionLabel title={dayTitle} />
     <div>
       <textarea className="ui-text-input home-day__memo" rows={1} spellCheck={false} maxLength={DAY_MEMO_MAX_CHARS} aria-label={`${Number(date.slice(5, 7))}월 ${Number(date.slice(8))}일 메모`}
         placeholder={`${Number(date.slice(5, 7))}월 ${Number(date.slice(8))}일 메모`}

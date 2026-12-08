@@ -87,8 +87,9 @@ export function WorkspaceChromeProvider({ scope, pending = false, children }: Pr
   const findAction = useRef<(() => void) | null>(null);
   const setFindAction = useCallback((action: (() => void) | null) => { findAction.current = action; }, []);
   const openFind = useCallback(() => findAction.current?.(), []);
-  const value = useMemo(() => ({ openFind, setFindAction, scope, pending, targets, setTarget, publish, unpublish, meta, getMeta, setSearchActions, applySearch, openSearch, indexHidden, setIndexHidden }),
-    [openFind, setFindAction, scope, pending, targets, setTarget, publish, unpublish, meta, getMeta, setSearchActions, applySearch, openSearch, indexHidden, setIndexHidden]);
+  const [hiddenIndexArea, setHiddenIndexArea] = useState<string | null>(null);
+  const value = useMemo(() => ({ openFind, setFindAction, scope, pending, targets, setTarget, publish, unpublish, meta, getMeta, setSearchActions, applySearch, openSearch, indexHidden, setIndexHidden, hiddenIndexArea, setHiddenIndexArea }),
+    [openFind, setFindAction, scope, pending, targets, setTarget, publish, unpublish, meta, getMeta, setSearchActions, applySearch, openSearch, indexHidden, setIndexHidden, hiddenIndexArea]);
   return <ChromeContext.Provider value={value}><ChromePresenceContext.Provider value>{children}</ChromePresenceContext.Provider></ChromeContext.Provider>;
 }
 

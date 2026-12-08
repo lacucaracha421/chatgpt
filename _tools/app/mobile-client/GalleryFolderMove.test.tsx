@@ -22,7 +22,7 @@ beforeEach(()=>{
 afterEach(()=>{cleanup();animate.mockClear();vi.useRealTimers();vi.restoreAllMocks();vi.unstubAllGlobals();delete (HTMLElement.prototype as unknown as {animate?:unknown}).animate;});
 
 const asset=(id:string):Asset=>({id,kind:'image',preview:`data:image/png;base64,${id}`,width:600,height:800});
-const gallery=(scope:string,ids:string[],path=[scope])=><Gallery items={ids.map(asset)} folderScope={scope} folderPath={path} density={1} identity={`${scope}:${ids.join()}`} restoreScroll={0} onScroll={()=>{}} onOpen={()=>{}} onReady={()=>{}} onNearEnd={()=>{}} paused={false} vault={{label:item=>`항목 ${item.id}`}}/>;
+const gallery=(scope:string,ids:string[],path=[scope])=><Gallery items={ids.map(asset)} folderScope={scope} folderPath={path} density={1} identity={`${scope}:${ids.join()}`} restoreScroll={0} onScroll={()=>{}} onOpen={()=>{}} onReady={()=>{}} onNearEnd={()=>{}} paused={false}/>;
 const tick=(ms:number)=>act(async()=>{await vi.advanceTimersByTimeAsync(ms);});
 const host=()=>document.querySelector<HTMLElement>('.gallery-scroll')!;
 

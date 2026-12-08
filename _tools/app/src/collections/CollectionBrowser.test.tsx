@@ -212,7 +212,6 @@ describe("CollectionBrowser", () => {
       expect(onViewChange).not.toHaveBeenCalled();
       expect(document.documentElement).toHaveAttribute("data-view-swap", "back");
       expect(stage).toHaveAttribute("data-view-swap-target");
-      expect(stage.querySelector(":scope > .ui-section-bar")).toHaveAttribute("data-view-swap-still");
       act(() => transitions[0].update());
       expect(onViewChange).toHaveBeenCalledOnce();
       expect(onViewChange).toHaveBeenCalledWith({ kind: "collections", typeFilter: "game", showcase: false });
@@ -229,9 +228,9 @@ describe("CollectionBrowser", () => {
     expect(screen.queryByRole("group", { name: "컬렉션 소식" })).not.toBeInTheDocument();
     const types = screen.getByRole("radiogroup", { name: "컬렉션 유형" });
     const bar = types.closest(".ui-section-bar") as HTMLElement;
-    expect(bar).toHaveClass("ui-section-bar--inline");
-    expect(bar.parentElement).toHaveClass("collection-browser__list-scroll");
-    expect(bar.parentElement!.firstElementChild).toBe(bar);
+    const header = screen.getByRole("toolbar", { name: "컬렉션 도구" });
+    expect(bar).toHaveClass("ui-section-bar--toolbar");
+    expect(header).toContainElement(bar);
     expect(within(types).getAllByRole("radio").map(radio => radio.getAttribute("aria-label"))).toEqual(["게임", "만화", "영화", "AV"]);
     expect(within(types).getByRole("radio", { name: "게임" })).toHaveAttribute("aria-checked", "true");
     expect(within(types).getByRole("radio", { name: "만화" })).toHaveAttribute("aria-checked", "false");
@@ -240,7 +239,6 @@ describe("CollectionBrowser", () => {
     expect(screen.queryByRole("group", { name: "보기" })).not.toBeInTheDocument();
     expect(screen.queryByRole("tablist", { name: "컬렉션 유형" })).not.toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "정렬과 필터" })).not.toBeInTheDocument();
-    const header = screen.getByRole("toolbar", { name: "컬렉션 도구" });
     // Sort and rating moved into 보기; the trailing group is shortcuts | 보기.
     expect(within(bar).queryByRole("button", { name: "정렬" })).not.toBeInTheDocument();
     expect(within(bar).queryByRole("button", { name: "내 별점" })).not.toBeInTheDocument();

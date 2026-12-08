@@ -158,18 +158,26 @@ it("switches the index at once on a user toggle when view transitions are unavai
   expect(document.documentElement).not.toHaveAttribute("data-area-view-transition");
 });
 
-it("limits index toggling to manga and preserves preferences for other areas", async () => {
-  localStorage.setItem(indexHiddenKey, JSON.stringify({ assets: true, notes: true, manga: false }));
+it("allows toggling the index across assets, manga, archive and exchange while preserving other areas", async () => {
+  localStorage.setItem(indexHiddenKey, JSON.stringify({ notes: true, manga: false }));
   const user = userEvent.setup();
   const { rerender } = render(<IndexToggleWorkspace />);
   await user.click(screen.getByRole("button", { name: "사이드바 숨기기" }));
-  expect(JSON.parse(localStorage.getItem(indexHiddenKey)!)).toEqual({ assets: true, notes: true, manga: true });
-  for (const view of [assetsView, { kind: "collection", collectionId: "m1" }] as AssetView[]) {
+  expect(JSON.parse(localStorage.getItem(indexHiddenKey)!)).toEqual({ notes: true, manga: true });
+  for (const view of [assetsView, { kind: "archive" }, { kind: "exchange" }] as AssetView[]) {
     rerender(<IndexToggleWorkspace view={view} />);
     expect(screen.getByRole("complementary", { name: "탐색 인덱스" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "사이드바 숨기기" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "사이드바 보이기" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "사이드바 숨기기" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "사이드바 숨기기" }));
+    expect(screen.queryByRole("complementary", { name: "탐색 인덱스" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "사이드바 보이기" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "사이드바 보이기" }));
+    expect(screen.getByRole("complementary", { name: "탐색 인덱스" })).toBeInTheDocument();
   }
+  rerender(<IndexToggleWorkspace view={{ kind: "collection", collectionId: "m1" }} />);
+  expect(screen.getByRole("complementary", { name: "탐색 인덱스" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "사이드바 숨기기" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "사이드바 보이기" })).not.toBeInTheDocument();
   for (const view of [{ kind: "collections", typeFilter: "game", showcase: false }, { kind: "notes" }, { kind: "home" }] as AssetView[]) {
     rerender(<IndexToggleWorkspace view={view} />);
     expect(screen.queryByRole("complementary", { name: "탐색 인덱스" })).not.toBeInTheDocument();
@@ -177,7 +185,7 @@ it("limits index toggling to manga and preserves preferences for other areas", a
   }
   rerender(<IndexToggleWorkspace />);
   await user.click(screen.getByRole("button", { name: "사이드바 보이기" }));
-  expect(JSON.parse(localStorage.getItem(indexHiddenKey)!)).toEqual({ assets: true, notes: true, manga: false });
+  expect(JSON.parse(localStorage.getItem(indexHiddenKey)!)).toEqual({ notes: true, manga: false, assets: false, archive: false, exchange: false });
 });
 
 it.each(["broken", "null", "[]", '"manga"', '{"manga":"true"}'])("falls back to the closed 망가 index for invalid storage: %s", value => {
@@ -197,12 +205,12 @@ it("keeps the toggle usable when localStorage reads and writes fail", async () =
   expect(screen.queryByRole("complementary", { name: "탐색 인덱스" })).not.toBeInTheDocument();
 });
 
-it("keeps 홈, 에셋, 컬렉션, 망가, 서고, 메모 and 전송 in the rail, 비밀 while its USB is attached, then 찾기 and 더보기", async () => {
+it("keeps 홈, 에셋, 컬렉션, 망가, 서고, 메모 and 전송 in the rail, then 찾기 and 더보기", async () => {
   const onNavigate = vi.fn();
-  render(<WorkspaceNavigation {...baseProps} view={assetsView} onNavigate={onNavigate} privateVaultAvailable />);
+  render(<WorkspaceNavigation {...baseProps} view={assetsView} onNavigate={onNavigate} />);
   const rail = screen.getByRole("navigation", { name: "주요 영역" });
   expect(within(rail).getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent))
-    .toEqual(["홈", "에셋", "컬렉션", "망가", "서고", "메모", "전송", "비밀", "찾기", "더보기"]);
+    .toEqual(["홈", "에셋", "컬렉션", "망가", "서고", "메모", "전송", "찾기", "더보기"]);
   expect(within(rail).getByRole("button", { name: "찾기" })).toHaveAttribute("aria-keyshortcuts", "Control+Q");
   expect(screen.getByRole("button", { name: "전체" })).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "작가" })).toBeInTheDocument();
@@ -213,8 +221,6 @@ it("keeps 홈, 에셋, 컬렉션, 망가, 서고, 메모 and 전송 in the rail,
   expect(onNavigate).toHaveBeenLastCalledWith({ kind: "notes" });
   await userEvent.click(within(rail).getByRole("button", { name: "전송" }));
   expect(onNavigate).toHaveBeenLastCalledWith({ kind: "exchange" });
-  await userEvent.click(within(rail).getByRole("button", { name: "비밀" }));
-  expect(onNavigate).toHaveBeenLastCalledWith({ kind: "private_vault" });
 });
 
 it("keeps the three asset index destinations visible and selected across asset modes", async () => {
@@ -314,7 +320,7 @@ it("reaches every former rail and 관리 destination from 더보기 with focus r
   const onNavigate = vi.fn();
   const onQueuesRequested = vi.fn();
   render(<WorkspaceNavigation {...baseProps} view={assetsView} onNavigate={onNavigate} reviewCount={2} trashCount={3}
-    unsortedCount={0} onQueuesRequested={onQueuesRequested} privateVaultAvailable />);
+    unsortedCount={0} onQueuesRequested={onQueuesRequested} />);
 
   const trigger = screen.getByRole("button", { name: "더보기 · 유사 이미지 검토 2개" });
   trigger.focus();
@@ -365,7 +371,7 @@ it("opens the 찾기 palette with Ctrl+Q, filters by name and navigates with Ent
   await user.clear(field);
   await user.type(field, "설정");
   expect(within(palette).getAllByRole("option")[0]).toHaveTextContent("설정");
-  expect(within(palette).getByText("메뉴 3개 더 보기")).toBeVisible();
+  expect(within(palette).getByText("메뉴 2개 더 보기")).toBeVisible();
   const connectionIndex = within(palette).getAllByRole("option").findIndex(option => option.textContent === "설정 › 연결");
   for (let at = 0; at < connectionIndex; at += 1) await user.keyboard("{ArrowDown}");
   expect(within(palette).getByRole("option", { name: "설정 › 연결" })).toHaveAttribute("aria-selected", "true");
@@ -402,11 +408,11 @@ it.each([
 it("closes the palette with Escape and returns focus to the rail button", async () => {
   const user = userEvent.setup();
   const onNavigate = vi.fn();
-  render(<WorkspaceNavigation {...baseProps} view={assetsView} onNavigate={onNavigate} privateVaultAvailable />);
+  render(<WorkspaceNavigation {...baseProps} view={assetsView} onNavigate={onNavigate} />);
   const trigger = screen.getByRole("button", { name: "찾기" });
   await user.click(trigger);
-  await user.type(screen.getByRole("combobox"), "비밀");
-  expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["비밀"]);
+  await user.type(screen.getByRole("combobox"), "전송");
+  expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual(["전송"]);
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("dialog", { name: "찾기" })).not.toBeInTheDocument();
   expect(trigger).toHaveFocus();
@@ -642,13 +648,6 @@ it("limits each name group to five matches and lets it expand", async () => {
   expect(screen.getAllByRole("option").filter(option => option.textContent?.startsWith("설정 폴더"))).toHaveLength(12);
 });
 
-it("hides 비밀 from the rail while no vault USB is attached", () => {
-  render(<WorkspaceNavigation {...baseProps} view={assetsView} onNavigate={vi.fn()} />);
-  const rail = screen.getByRole("navigation", { name: "주요 영역" });
-  expect(within(rail).queryByRole("button", { name: "비밀" })).not.toBeInTheDocument();
-  expect(within(rail).getByRole("button", { name: "전송" })).toBeInTheDocument();
-});
-
 it.each([
   { kind: "collections", typeFilter: "game", showcase: false },
   { kind: "collections", typeFilter: "movie", showcase: true },
@@ -678,7 +677,7 @@ it("opens the existing find surface from a toolbar search action and keeps asset
     <ToolbarSearch />
   </WorkspaceChromeProvider>);
   const row = screen.getByRole("button", { name: "앨범 1개" });
-  expect(row.querySelector(".classification-sidebar__hover-count")).toHaveTextContent("1");
+  expect(row.querySelector(".asset-index__top-count")).toHaveTextContent("1");
   expect(screen.getByRole("button", { name: "전체" })).toHaveAttribute("aria-current", "page");
   await userEvent.click(screen.getByRole("button", { name: "에셋 검색" }));
   expect(screen.getByRole("dialog", { name: "찾기" })).toBeVisible();

@@ -19,7 +19,7 @@ const RUN = process.env.LAKOMICS_PERF === "1";
 // LAKOMICS_PERF_QUIET=1: background status reads return stable objects, so an interaction's
 // numbers exclude the idle re-renders measured separately by the idle tests.
 const QUIET = process.env.LAKOMICS_PERF_QUIET === "1";
-const gw = () => perfGateway(QUIET ? { stableVault: true, stableProgress: true } : {});
+const gw = () => perfGateway(QUIET ? { stableProgress: true } : {});
 
 const probe = vi.hoisted(() => {
   const renders: Record<string, number> = {};
@@ -231,9 +231,8 @@ describe.skipIf(!RUN)("desktop render/commit baseline (PERF-ALL-001)", () => {
   it("idle attribution: which poller causes the idle commits", async () => {
     const variants: Array<[string, Parameters<typeof perfGateway>[0], boolean]> = [
       ["all-fresh", {}, false],
-      ["vault-stable", { stableVault: true }, false],
-      ["vault+character-stable", { stableVault: true }, true],
-      ["vault+character+progress-stable", { stableVault: true, stableProgress: true }, true],
+      ["character-stable", {}, true],
+      ["character+progress-stable", { stableProgress: true }, true],
     ];
     for (const [label, options, stableCharacter] of variants) {
       probe.state.stableCharacterStatus = stableCharacter;
@@ -457,8 +456,6 @@ describe("desktop idle re-render gate (PERF-ALL-001)", () => {
     await advance(60_000);
     const idle = snapshot(gateway);
     // The character poller really ran with fresh objects; otherwise the gate proves nothing.
-    // The vault is event-driven (mount watcher), so an idle window reads its status never.
-    expect(idle.gateway.getEncryptedVaultStatus ?? 0).toBe(0);
     expect(idle.invoke.character_incremental_status).toBeGreaterThan(0);
     expect(idle.renders.AppShell ?? 0).toBeLessThanOrEqual(IDLE_GATE.rootRenders);
     expect(idle.renders["thumbnailUrlCalls"] ?? 0).toBeLessThanOrEqual(IDLE_GATE.tileRenders);

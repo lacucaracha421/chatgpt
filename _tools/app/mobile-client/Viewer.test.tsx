@@ -206,13 +206,6 @@ describe('progressive viewer',()=>{
       const again=await source();view.unmount();
       expect(again.hasAttribute('src')).toBe(false);
     });
-    it('never renews vault videos',async()=>{
-      const vault={original:(asset:Asset)=>`https://app.lakomics.local/vault/${'a'.repeat(32)}/${asset.id}`,label:(asset:Asset)=>asset.id};
-      render(<Viewer items={[{id:'v',kind:'video'}]} index={0} onIndex={()=>{}} onClose={()=>{}} vault={vault}/>);
-      const player=document.querySelector('video')!;fireEvent.loadStart(player);
-      await act(async()=>{vi.advanceTimersByTime(20000);});
-      expect(document.querySelector('video')).toBe(player);expect(player.getAttribute('src')).toContain('/vault/');expect(mocks.ticket).not.toHaveBeenCalled();
-    });
   });
   it('retains the thumbnail until original decoding completes',async()=>{
     let finish!:()=>void; mocks.decode.mockImplementation(()=>new Promise<void>(resolve=>{finish=resolve;}));
@@ -324,15 +317,6 @@ describe('progressive viewer',()=>{
       back.rerender(<Viewer items={videoItems} index={0} onIndex={()=>{}} onClose={()=>{}}/>);
       back.rerender(<Viewer items={videoItems} index={1} onIndex={()=>{}} onClose={()=>{}}/>);
       expect(document.querySelector('video')!.autoplay).toBe(false);
-    });
-    it('follows the same autoplay rule for vault videos',()=>{
-      const vault={original:(asset:Asset)=>`https://app.lakomics.local/vault/s/${asset.id}`,label:(asset:Asset)=>asset.id};
-      const view=render(<Viewer items={videoItems} index={0} onIndex={()=>{}} onClose={()=>{}} vault={vault}/>);
-      view.rerender(<Viewer items={videoItems} index={1} onIndex={()=>{}} onClose={()=>{}} vault={vault}/>);
-      expect(document.querySelector('video')!.autoplay).toBe(false);
-      cleanup();
-      render(<Viewer items={videoItems} index={1} onIndex={()=>{}} onClose={()=>{}} vault={vault}/>);
-      expect(document.querySelector('video')!.autoplay).toBe(true);
     });
     it('plays a paused video on one tap and hides the strip',()=>{
       const view=render(<Viewer items={videoItems} index={0} onIndex={()=>{}} onClose={()=>{}}/>);
@@ -589,79 +573,17 @@ describe('viewer Library Trash action',()=>{
   });
 });
 
-describe('vault source',()=>{
-  const vaultItems:Asset[]=[{id:'v1',kind:'image',preview:'https://app.lakomics.local/vault/s/t1'},{id:'v2',kind:'video'}];
-  const vault={original:(asset:Asset)=>`https://app.lakomics.local/vault/s/${asset.id}`,label:(asset:Asset)=>`제목 ${asset.id}`};
-  it('uses the vault route directly with the same chrome and no library media, timing or actions',async()=>{
-    const media=await import('./media');vi.mocked(media.invalidateTicket).mockClear();
-    const native=vi.fn();window.LakomicsNative={request:native,cancel:vi.fn()};
-    const onIndex=vi.fn();
-    const view=render(<Viewer items={vaultItems} index={0} onIndex={onIndex} onClose={()=>{}} vault={vault}/>);
-    const original=screen.getByAltText('제목 v1');
-    expect(original.getAttribute('src')).toBe('https://app.lakomics.local/vault/s/v1');
-    expect(document.querySelector('.viewer-placeholder')?.getAttribute('src')).toBe(vaultItems[0].preview);
-    fireEvent.load(original);
-    expect(document.querySelector('.viewer-placeholder')).toBeNull();
-    expect(screen.getByText('1 / 2')).toBeTruthy();expect(screen.getByText('제목 v1')).toBeTruthy();
-    for(const action of ['분류','앨범','미디어 정보','휴지통으로'])expect(screen.queryByRole('button',{name:action})).toBeNull();
-    fireEvent.click(screen.getByRole('button',{name:'다음 자산'}));
-    expect(onIndex).toHaveBeenCalledWith(1);
-    view.rerender(<Viewer items={vaultItems} index={1} onIndex={onIndex} onClose={()=>{}} vault={vault}/>);
-    const video=document.querySelector('video')!;
-    expect(video.getAttribute('src')).toBe('https://app.lakomics.local/vault/s/v2');
-    expect(video.getAttribute('controlsList')).toBe('nodownload noremoteplayback');
-    expect(video.hasAttribute('disablePictureInPicture')).toBe(true);
-    fireEvent.error(video);
-    fireEvent.click(await screen.findByRole('button',{name:'다시 시도'}));
-    expect(document.querySelector('video')?.getAttribute('src')).toBe('https://app.lakomics.local/vault/s/v2');
-    await act(async()=>{await Promise.resolve();});
-    expect(mocks.ticket).not.toHaveBeenCalled();expect(mocks.decode).not.toHaveBeenCalled();
-    expect(media.invalidateTicket).not.toHaveBeenCalled();
-    expect(native).not.toHaveBeenCalled();
-  });
-});
-
-describe('vault image arrival',()=>{
-  const vaultItems:Asset[]=[{id:'v1',kind:'image',preview:'https://app.lakomics.local/vault/s/t1'}];
-  const vault={original:(asset:Asset)=>`https://app.lakomics.local/vault/s/${asset.id}`,label:(asset:Asset)=>`제목 ${asset.id}`};
-  it.each([false,true])('crossfades the full image over the low-resolution placeholder before removing it (reduced=%s)',reduced=>{
-    vi.stubGlobal('matchMedia',vi.fn(()=>({matches:reduced,addEventListener:vi.fn(),removeEventListener:vi.fn()})));
-    try{
-      render(<Viewer items={vaultItems} index={0} onIndex={()=>{}} onClose={()=>{}} vault={vault}/>);
-      const original=screen.getByAltText('제목 v1');
-      let finish:(()=>void)|undefined;
-      const animate=vi.fn(()=>({addEventListener:(type:string,listener:()=>void)=>{if(type==='finish')finish=listener;},cancel:vi.fn()}));
-      Object.assign(original,{animate});
-      fireEvent.load(original);
-      expect(animate).toHaveBeenCalledWith([{opacity:0},{opacity:1}],expect.objectContaining({duration:reduced?120:150}));
-      expect(original.style.opacity).toBe('1');
-      // The placeholder stays under the fading image until the fade has finished.
-      expect(document.querySelector('.viewer-placeholder')).not.toBeNull();
-      act(()=>finish!());
-      expect(document.querySelector('.viewer-placeholder')).toBeNull();
-    }finally{vi.unstubAllGlobals();}
-  });
-});
-
 describe('video controls',()=>{
   // jsdom has no layout, so the guarantee is checked on the classes and on the overlay layout rules.
   const css=readFileSync('mobile-client/mobile.css','utf8');
   const overlay=css.slice(css.indexOf('@media (orientation:portrait), (max-width:999px)'));
-  it('keeps the footer out of the video controls in vault and library mode',()=>{
-    const vault={original:(asset:Asset)=>`https://app.lakomics.local/vault/s/${asset.id}`,label:(asset:Asset)=>asset.id};
-    for(const props of [{vault},{}]){
-      mocks.ticket.mockResolvedValue({url:'https://test.invalid/original-v'});
-      const view=render(<Viewer items={[{id:'v',kind:'video'}]} index={0} onIndex={()=>{}} onClose={()=>{}} {...props}/>);
-      const viewer=document.querySelector('.viewer')!,surface=viewer.querySelector('.viewer-surface')!,footer=viewer.querySelector('footer.viewer-bar');
-      expect(viewer.classList.contains('is-video')).toBe(true);
-      if (props.vault) {
-        expect(footer).toBeTruthy();
-        expect(footer!.contains(surface)).toBe(false);
-      } else {
-        expect(footer).toBeNull();
-      }
-      view.unmount();
-    }
+  it('keeps the footer out of the video controls',()=>{
+    mocks.ticket.mockResolvedValue({url:'https://test.invalid/original-v'});
+    const view=render(<Viewer items={[{id:'v',kind:'video'}]} index={0} onIndex={()=>{}} onClose={()=>{}}/>);
+    const viewer=document.querySelector('.viewer')!,footer=viewer.querySelector('footer.viewer-bar');
+    expect(viewer.classList.contains('is-video')).toBe(true);
+    expect(footer).toBeNull();
+    view.unmount();
     // Where bars otherwise overlay the media, a video viewer returns to row layout and static bars.
     expect(overlay).toMatch(/\.viewer\.is-video \{ display:grid; \}/);
     expect(overlay).toMatch(/\.viewer\.is-video \.viewer-bar \{ position:static;/);
@@ -757,8 +679,6 @@ it('drops playback controls when the strip hides and restores their grown offset
     expect(document.querySelector('.viewer-surface')).toBe(surface);
     expect(document.querySelector('video')).toBe(video);
     view.rerender(<Viewer {...props} items={[props.items[0]]}/>);
-    expect(viewer.style.getPropertyValue('--viewer-controls-offset')).toBe('0px');
-    view.rerender(<Viewer {...props} vault={{original:()=>'',label:()=>''}}/>);
     expect(viewer.style.getPropertyValue('--viewer-controls-offset')).toBe('0px');
   } finally {vi.useRealTimers();}
 });

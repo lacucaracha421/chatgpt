@@ -318,12 +318,6 @@
       "pillRadius": 0,
       "legacyToken": 0
     },
-    "_tools/app/src/external-vault/externalVault.css": {
-      "offScaleSpacing": 0,
-      "offRoleFontSize": 0,
-      "pillRadius": 0,
-      "legacyToken": 0
-    },
     "_tools/app/src/games/FaultGame.css": {
       "offScaleSpacing": 1,
       "offRoleFontSize": 1,
@@ -659,12 +653,6 @@
     "_tools/app/mobile-client/Collections.css": {
       "offScaleSpacing": 33,
       "offRoleFontSize": 22,
-      "pillRadius": 0,
-      "legacyToken": 0
-    },
-    "_tools/app/mobile-client/PrivateVault.css": {
-      "offScaleSpacing": 2,
-      "offRoleFontSize": 2,
       "pillRadius": 0,
       "legacyToken": 0
     },

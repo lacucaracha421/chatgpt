@@ -1,6 +1,6 @@
 import { AssetImage } from "../../privacy/AssetImage";
 import { FilmIcon, XMarkIcon } from "@heroicons/react/24/outline";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { formatBytes } from "../../assets/assetMetadata";
 import { thumbnailUrl } from "../../assets/mediaUrl";
 import { commandErrorMessage } from "../../library/errorMessage";
@@ -17,13 +17,13 @@ import { VideoPlayer } from "../../video/VideoPlayer";
 import { videoSimilarityApi, type VideoDecision, type VideoReview, type VideoScanProgress, type VideoSimilarityApi } from "./client";
 import "./VideoSimilarity.css";
 
-type Props = { assetIds: string[]; onClose(): void; api?: VideoSimilarityApi };
+type Props = { assetIds: string[]; onClose(): void; api?: VideoSimilarityApi; modeTabs?: ReactNode };
 const running = (scan: VideoScanProgress | null) => scan?.state === "queued" || scan?.state === "running";
 const resumable = (scan: VideoScanProgress | null) => ["paused", "cancelled", "failed"].includes(scan?.state ?? "");
 const stateLabels: Record<string, string> = { queued: "대기", running: "분석 중", paused: "일시 중지", cancelled: "중지됨", failed: "실패", completed: "완료" };
 const reasonLabels: Record<string, string> = { interrupted: "앱 종료로 중단됨", cancelled: "사용자가 중지함", timeout: "처리 시간 초과", tool_unavailable: "영상 처리 도구를 찾을 수 없음", source_changed: "원본 파일이 변경됨", processing_failed: "영상 처리 실패", database_failed: "분석 기록 저장 실패", unsupported_geometry: "지원하지 않는 화면 크기", capacity_reached: "분석 저장 한도 도달", insufficient_evidence: "비교할 프레임이 부족함" };
 
-export function VideoSimilarityPanel({ assetIds, onClose, api = videoSimilarityApi }: Props) {
+export function VideoSimilarityPanel({ assetIds, onClose, api = videoSimilarityApi, modeTabs }: Props) {
   const [scan, setScan] = useState<VideoScanProgress | null>(null);
   const [review, setReview] = useState<VideoReview | null>(null);
   const [total, setTotal] = useState(0);
@@ -155,7 +155,7 @@ export function VideoSimilarityPanel({ assetIds, onClose, api = videoSimilarityA
     }
     event.stopPropagation();
   }}>
-    <ViewToolbar title="유사 영상 검토" chrome={{ status: total > 0 ? <span>검토 대기 {total.toLocaleString()}쌍</span> : undefined }} actions={<Button size="icon" variant="ghost" aria-label="영상 검토 닫기" disabled={pending} onClick={onClose}><XMarkIcon aria-hidden="true" /></Button>} />
+    <ViewToolbar title="유사 영상 검토" titleAccessory={modeTabs} chrome={{ status: total > 0 ? <span>검토 대기 {total.toLocaleString()}쌍</span> : undefined }} actions={<Button size="icon" variant="ghost" aria-label="영상 검토 닫기" disabled={pending} onClick={onClose}><XMarkIcon aria-hidden="true" /></Button>} />
     <div className="video-similarity__scan">
       <div className="video-similarity__scan-status">
         {scan ? <>

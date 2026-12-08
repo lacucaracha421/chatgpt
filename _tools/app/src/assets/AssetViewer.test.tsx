@@ -861,7 +861,7 @@ it("does not expose translations on an NSFW cover", async () => {
   expect(document.querySelector(".image-text-section, .image-text-notes")).toBeNull();
 });
 
-it.each([{ activeId: "v" }, { mediaSource: "vault" }, { privacyMode: true }])("videos/vault/privacy have no translation UI or requests (%j)", async props => {
+it.each([{ activeId: "v" }, { privacyMode: true }])("videos/privacy have no translation UI or requests (%j)", async props => {
   const gateway = { assetImageText: vi.fn().mockResolvedValue(imageTextFixture) } as unknown as LibraryGateway;
   render(textViewer(gateway, "a", props));
   fireEvent.click(screen.getByRole("button", { name: "정보" }));
@@ -870,7 +870,7 @@ it.each([{ activeId: "v" }, { mediaSource: "vault" }, { privacyMode: true }])("v
   expect(document.querySelector(".image-text-section, .image-text-notes")).toBeNull();
 });
 
-it("warms both adjacent library images, never vault, private or video media", () => {
+it("warms both adjacent library images, never private or video media", () => {
   const items = [asset("a", "a.png"), asset("b", "b.png"), asset("c", "c.png")];
   const draw = (extra = {}) => <AssetViewer items={items} activeId="b" onActiveIdChange={vi.fn()} onClose={vi.fn()} {...extra} />;
   const { rerender } = render(draw());
@@ -880,10 +880,6 @@ it("warms both adjacent library images, never vault, private or video media", ()
   expect(document.querySelector('.asset-viewer__media[src$="/asset/c"]')).toHaveAttribute("aria-hidden", "true");
   rerender(draw({ privacyMode: true }));
   expect(document.querySelector('.asset-viewer__media')).toBeNull();
-  rerender(draw({ mediaSource: "vault" }));
-  fireEvent.load(screen.getByRole("img", { name: "b.png" }));
-  expect(document.querySelectorAll('.asset-viewer__media')).toHaveLength(1);
-  rerender(draw({ privacyMode: true }));
   rerender(draw({ items: [videoAsset("v", "v.mp4"), items[0], videoAsset("w", "w.mp4")], activeId: "a" }));
   fireEvent.load(screen.getByRole("img", { name: "a.png" }));
   expect(document.querySelectorAll('.asset-viewer__media')).toHaveLength(1);

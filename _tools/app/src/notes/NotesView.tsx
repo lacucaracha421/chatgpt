@@ -12,8 +12,8 @@ import { IconButton } from "../shared/ui/IconButton";
 import { PinIcon, PinSolidIcon } from "../shared/ui/PinIcon";
 import { Menu, type MenuItem } from "../shared/ui/Menu";
 import { SegmentedControl, type SegmentedOption } from "../shared/ui/SegmentedControl";
+import { SectionBar } from "../shared/ui/SectionBar";
 import { Skeleton } from "../shared/ui/Skeleton";
-import { useSectionDrop } from "../shared/ui/useSectionDrop";
 import { SecretEditor, SecretGate } from "./SecretNote";
 import { checklistMarkdown, labelKey, NOTE_COLORS, NOTE_LIMITS, noteColorValue, noteLimitProblem, normalizeLabel, type ChecklistItem, type NoteKind } from "./model";
 import { isSecret, NOTES_REFRESH_INTERVAL, noteKind, notesStore, PIN_REQUIRED_TEXT, type Note, type NotesStore } from "./store";
@@ -245,12 +245,11 @@ export function NotesWorkspace({store,initialNoteId}:{store:NotesStore;initialNo
   const footer=!note?null:isSecret(note)?"암호 메모 · 이 PC의 PIN으로 잠김":memoEditingMode==="todo"?`${memoTasks.filter(item=>item.done).length}/${memoTasks.length} 완료`:null;
   const pinnedNotes=scope==="all"?notes.filter(n=>n.pinned):[];
   const otherNotes=pinnedNotes.length?notes.filter(n=>!n.pinned):notes;
-  const sectionDrop=useSectionDrop({label:"메모 종류", options:kindOptions, value:kindFilter, onChange:setKindFilter, trailing:<>
+  const sectionBar=state.unlocked&&!selected&&!creatingSecret?<SectionBar placement="toolbar" label="메모 종류" options={kindOptions} value={kindFilter} onChange={setKindFilter} trailing={<>
       <Menu label="새 메모" items={newItems} trigger={<PlusIcon aria-hidden="true"/>} triggerClassName="notes-new-trigger" />
       <Menu label={viewLabel==="보기"?"보기 · 모든 메모":`보기 · ${viewLabel}`} items={viewItems} trigger={<><span>{viewLabel}</span>{viewLabel==="보기"&&<span className="notes-view-trigger__count">{notes.length.toLocaleString()}</span>}<ChevronDownIcon aria-hidden="true"/></>} triggerClassName="notes-view-trigger" />
-    </>}, state.unlocked&&!selected&&!creatingSecret);
+    </>} />:undefined;
   const board=<div ref={boardRef} className="notes-board">
-    {sectionDrop.inline}
     <div className="notes-board__items" aria-label="메모 목록">
     {pinnedNotes.length>0&&<><SectionLabel as="h2" className="workspace-section-label notes-board__label" title="고정됨" /><NoteMasonry notes={pinnedNotes} all={state.notes} selected={selected} onOpen={open}/>
       {otherNotes.length>0&&<SectionLabel as="h2" className="workspace-section-label notes-board__label" title="최근" />}</>}
@@ -311,7 +310,7 @@ export function NotesWorkspace({store,initialNoteId}:{store:NotesStore;initialNo
       if(mod&&!e.shiftKey&&key==="n"&&state.unlocked){e.preventDefault();newNote();}
       if(mod&&key==="s"){e.preventDefault();void store.sync();}
 }}>
-    <ViewToolbar sectionDrop={sectionDrop} title="메모" titleContent={editorTitle??notesSectionTitle} chrome={{search:state.unlocked?{scope:"메모",query,label:"메모 검색",placeholder:"제목, 본문, 라벨 검색",onApply:setQuery}:undefined,status:showProgress?<span className="notes-sync-progress" role="status" aria-label={state.saving?"PC에 저장 중…":"동기화 중…"}/>:undefined}}/>
+    <ViewToolbar sectionBar={sectionBar} title="메모" titleContent={editorTitle??notesSectionTitle} chrome={{search:state.unlocked?{scope:"메모",query,label:"메모 검색",placeholder:"제목, 본문, 라벨 검색",onApply:setQuery}:undefined,status:showProgress?<span className="notes-sync-progress" role="status" aria-label={state.saving?"PC에 저장 중…":"동기화 중…"}/>:undefined}}/>
     {state.error&&<div className="notes-error" role="alert"><span>{state.error}</span><Button size="sm" variant="ghost" disabled={state.syncing} onClick={()=>void (state.unlocked?store.sync():store.load())}>다시 시도</Button></div>}
     {main}
     {recoverySurface}

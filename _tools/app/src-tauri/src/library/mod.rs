@@ -151,7 +151,6 @@ pub(crate) mod collection_updates;
 pub(crate) mod server_release_checks;
 pub mod error;
 mod external_binding;
-pub(crate) mod external_vault;
 mod favorite;
 mod folder_appearance;
 pub(crate) mod home_data;
@@ -354,8 +353,6 @@ pub struct Library {
     server_calendar_refresh: Arc<Mutex<Option<std::time::Instant>>>,
     release_wishlist_authority: Arc<Mutex<()>>,
     pub(crate) character_changes: Arc<character_changes::CharacterChanges>,
-    // Encrypted Private Vault (ADR-0039): lock state, decrypted index and write serialization.
-    encrypted_vault: Arc<external_vault::EncryptedVaultRuntime>,
 }
 
 #[cfg(test)]
@@ -492,7 +489,6 @@ impl Library {
             server_calendar_refresh: Arc::default(),
             release_wishlist_authority: Arc::default(),
             character_changes: Arc::default(),
-            encrypted_vault: Arc::default(),
         };
         library.backfill_legacy_collection_kinds()?;
         library.normalize_showcase_orders()?;

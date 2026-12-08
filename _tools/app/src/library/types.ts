@@ -483,9 +483,8 @@ export type AssetView =
   /** `noteId` opens that note (from Home's pinned notes). */
   | { kind: "notes"; noteId?: string }
   | { kind: "exchange" }
-  | { kind: "private_vault" }
   | { kind: "archive" }
-  | { kind: "settings"; section?: "frequent" | "autoJobs" | "display" | "library" | "connection" | "catalog" | "vault" | "advanced" }
+  | { kind: "settings"; section?: "frequent" | "autoJobs" | "display" | "library" | "connection" | "catalog" | "advanced" }
   | { kind: "manga" }
   | { kind: "collections"; typeFilter: CollectionType; showcase: boolean; releaseProvider?: CollectionUpdateProvider; releaseCalendar?: boolean; kakaoReview?: boolean }
   | { kind: "collection"; collectionId: string; tmdbSearch?: { query: string; mediaType: "movie" | "tv" } }
@@ -953,105 +952,6 @@ export type MediaSummary =
       preparationState: VideoPreparationState;
       scrubFrameCount: number;
     };
-
-export type EncryptedVaultState = "absent" | "locked" | "unlocked";
-
-/** Encrypted Private Vault (ADR-0039). `itemCount` is set only while unlocked. */
-export type EncryptedVaultStatus = {
-  state: EncryptedVaultState;
-  vaultId: string | null;
-  root: string | null;
-  itemCount: number | null;
-  /** Items in the vault trash; set only while unlocked. */
-  trashedCount?: number | null;
-  remembered: boolean;
-  /** Opened from the backup index: permanent deletion is refused in this session. */
-  backupIndex?: boolean;
-};
-
-export type EncryptedVaultSecret = { kind: "password" | "recoveryKey"; value: string };
-
-/** Returned only by creation: the recovery key is never shown again. */
-export type CreatedEncryptedVault = { status: EncryptedVaultStatus; recoveryKey: string };
-
-export type EncryptedVaultItemKind = "image" | "video";
-
-/**
- * `trashed`: list the vault trash instead of the gallery. `folderId`: only that folder and its
- * descendants. `unfiledOnly`: only items in no folder.
- */
-export type EncryptedVaultQuery = { kind: EncryptedVaultItemKind | null; offset: number; limit: number; trashed?: boolean; folderId?: string | null; unfiledOnly?: boolean };
-
-/** A user folder of the unlocked vault; its name exists only in the encrypted index. */
-export type EncryptedVaultFolder = {
-  id: string;
-  name: string;
-  parentId: string | null;
-  createdAt: string;
-  /** Items directly in the folder, trash excluded. */
-  itemCount: number;
-  /** Items in the folder and its descendants, trash excluded. */
-  totalItemCount: number;
-};
-
-export type EncryptedVaultItem = {
-  id: string;
-  kind: EncryptedVaultItemKind;
-  byteSize: number;
-  width: number | null;
-  height: number | null;
-  title: string | null;
-  originalFileName: string;
-  importedAt: string;
-  hasThumbnail: boolean;
-  /** Changes whenever the thumbnail does; versions the thumbnail URL. */
-  thumbnailRevision?: string | null;
-  /** Set while the item is in the vault trash. */
-  trashedAt?: string | null;
-  folderId?: string | null;
-  /** Video length; null for images and for older videos not measured yet. */
-  durationMs?: number | null;
-};
-
-/** One background step that measures older vault videos missing a length. */
-export type EncryptedVaultDurationFill = { filled: { id: string; durationMs: number }[]; remaining: number };
-
-export type EncryptedVaultItemPage = { items: EncryptedVaultItem[]; totalCount: number; nextOffset: number | null };
-
-export type EncryptedVaultImportProgress = { processed: number; total: number; imported: number; skipped: number; failed: number };
-
-export type EncryptedVaultImportReport = {
-  total: number;
-  imported: number;
-  skipped: number;
-  failed: number;
-  withoutThumbnail: number;
-  legacyTitles: number;
-  legacyThumbnails: number;
-  /** `<video>_thumb.<image>` files applied as their video's thumbnail instead of separate images (always sent by the backend). */
-  sidecarThumbnails?: number;
-  /** Sidecars not stored because their video already has a different custom thumbnail (always sent by the backend). */
-  sidecarSkipped?: number;
-};
-
-/** Image items that are a video's `_thumb` sidecar, imported before the sidecar rule. `examples`: up to 5 file names. */
-export type EncryptedVaultSidecarCleanupPreview = { count: number; examples: string[] };
-
-export type EncryptedVaultSidecarCleanupResult = { movedToVideoThumbnail: number; removed: number };
-
-/** The app-level vault import (current or last of this app session). `error` is a command error code. */
-export type EncryptedVaultImportJob = {
-  id: number;
-  running: boolean;
-  progress: EncryptedVaultImportProgress;
-  report: EncryptedVaultImportReport | null;
-  error: string | null;
-};
-
-export type EncryptedVaultExportProgress = { processed: number; total: number; exported: number; failed: number };
-
-/** The app-level vault export (current or last of this app session). `error` is a command error code. */
-export type EncryptedVaultExportJob = { id: number; running: boolean; progress: EncryptedVaultExportProgress; error: string | null };
 
 export type ImportSource =
   | "direct"
@@ -1759,43 +1659,8 @@ export interface LibraryGateway {
   setKakaoPartialDismissed?(collectionId: string, dismissed: boolean): Promise<void>;
   getAssetCollections(assetId: string): Promise<string[]>;
   patchAssetCollections(patch: AssetCollectionPatch): Promise<void>;
-  getEncryptedVaultStatus?(): Promise<EncryptedVaultStatus>;
-  createEncryptedVault?(root: string, password: string, remember: boolean): Promise<CreatedEncryptedVault>;
-  unlockEncryptedVault?(secret: EncryptedVaultSecret, remember: boolean): Promise<EncryptedVaultStatus>;
-  lockEncryptedVault?(): Promise<EncryptedVaultStatus>;
-  forgetEncryptedVaultKey?(): Promise<EncryptedVaultStatus>;
-  changeEncryptedVaultPassword?(current: EncryptedVaultSecret, newPassword: string): Promise<void>;
-  importIntoEncryptedVault?(sourceFolder: string, onProgress?: (progress: EncryptedVaultImportProgress) => void): Promise<EncryptedVaultImportReport>;
-  getEncryptedVaultImportStatus?(): Promise<EncryptedVaultImportJob | null>;
-  importFilesIntoEncryptedVault?(files: string[], onProgress?: (progress: EncryptedVaultImportProgress) => void): Promise<EncryptedVaultImportReport>;
-  trashEncryptedVaultItems?(itemIds: string[]): Promise<number>;
-  restoreEncryptedVaultItems?(itemIds: string[]): Promise<number>;
-  /** Permanently deletes items that are already in the vault trash. */
-  deleteEncryptedVaultItems?(itemIds: string[]): Promise<number>;
-  emptyEncryptedVaultTrash?(): Promise<number>;
-  exportEncryptedVaultItems?(itemIds: string[], destination: string, onProgress?: (progress: EncryptedVaultExportProgress) => void): Promise<EncryptedVaultExportProgress>;
-  getEncryptedVaultExportStatus?(): Promise<EncryptedVaultExportJob | null>;
-  listEncryptedVaultItems?(query: EncryptedVaultQuery): Promise<EncryptedVaultItemPage>;
   /** "이 프레임을 썸네일로" for a library video (this PC only; the cloud keeps the previous one). */
   setVideoThumbnailFromFrame?(assetId: string, timeMs: number): Promise<AssetSummary>;
-  setEncryptedVaultTitle?(itemId: string, title: string | null): Promise<void>;
-  listEncryptedVaultFolders?(): Promise<EncryptedVaultFolder[]>;
-  /** "이 프레임을 썸네일로" for a vault video; the frame is read through the decrypting stream. */
-  setEncryptedVaultThumbnailFromFrame?(itemId: string, timeMs: number): Promise<void>;
-  /** A frame the viewer captured itself (any image bytes); re-encoded like other vault thumbnails. */
-  setEncryptedVaultThumbnailImage?(itemId: string, image: Uint8Array): Promise<void>;
-  fillEncryptedVaultVideoDurations?(): Promise<EncryptedVaultDurationFill>;
-  /** Stores lengths the viewer measured itself for videos the backend could not read. */
-  recordEncryptedVaultVideoDurations?(durations: { id: string; durationMs: number }[]): Promise<number>;
-  createEncryptedVaultFolder?(name: string, parentId: string | null): Promise<EncryptedVaultFolder>;
-  renameEncryptedVaultFolder?(folderId: string, name: string): Promise<void>;
-  moveEncryptedVaultFolder?(folderId: string, parentId: string | null): Promise<void>;
-  /** Refused while the folder has child folders; its items move to the parent folder. */
-  deleteEncryptedVaultFolder?(folderId: string): Promise<void>;
-  /** `folderId: null` takes the items out of every folder. Returns how many changed. */
-  moveEncryptedVaultItemsToFolder?(itemIds: string[], folderId: string | null): Promise<number>;
-  previewEncryptedVaultSidecarCleanup?(): Promise<EncryptedVaultSidecarCleanupPreview>;
-  applyEncryptedVaultSidecarCleanup?(): Promise<EncryptedVaultSidecarCleanupResult>;
   getMangaRoot(): Promise<string | null>;
   /** Manga root saved by another computer (e.g. the other OS) while this PC has none. */
   getOtherMachineMangaRoot?(): Promise<string | null>;

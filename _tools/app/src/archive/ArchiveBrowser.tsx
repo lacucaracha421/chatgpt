@@ -161,7 +161,6 @@ export function ArchiveBrowser({ api = tauriArchiveApi, privacyMode = false, onA
   const [scanningRootId, setScanningRootId] = useState<string | null>(null);
 
   const [viewPrefs, setViewPrefs] = useState<ArchiveViewPrefs>(loadArchiveViewPrefs);
-  const [searchOpen, setSearchOpen] = useState(false);
   const [searchDraft, setSearchDraft] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [mediaKind, setMediaKind] = useState<ArchiveMediaFilter>("all");
@@ -220,10 +219,6 @@ export function ArchiveBrowser({ api = tauriArchiveApi, privacyMode = false, onA
   // Mouse button 4 & Escape via shared BackNavigation chain (gated on active tab since 서고 is retained)
   useBackHandler(
     () => {
-      if (searchOpen && !searchQuery) {
-        setSearchOpen(false);
-        return true;
-      }
       if (selectedIds.size > 0) {
         setSelectedIds(new Set());
         return true;
@@ -260,12 +255,6 @@ export function ArchiveBrowser({ api = tauriArchiveApi, privacyMode = false, onA
     const timer = window.setTimeout(() => setSearchQuery(searchDraft.trim()), 180);
     return () => window.clearTimeout(timer);
   }, [searchDraft]);
-
-  useEffect(() => {
-    if (searchOpen) {
-      searchInputRef.current?.focus();
-    }
-  }, [searchOpen]);
 
   const showToast = useCallback((message: string, tone: "status" | "error" = "status") => {
     setToast({ message, tone });
@@ -938,6 +927,7 @@ export function ArchiveBrowser({ api = tauriArchiveApi, privacyMode = false, onA
       <ViewToolbar
         title={plainTitle}
         titleContent={titleContent}
+        sidebarArea="archive"
         ariaLabel="서고 도구"
         titleAccessory={
           <>
@@ -953,16 +943,43 @@ export function ArchiveBrowser({ api = tauriArchiveApi, privacyMode = false, onA
               value={mediaKind}
               onChange={setMediaKind}
             />
-            <Button
-              type="button"
-              variant="quiet"
-              aria-label="서고 내 검색"
-              aria-expanded={searchOpen}
-              onClick={() => setSearchOpen((prev) => !prev)}
-            >
-              <MagnifyingGlassIcon aria-hidden="true" />
-              <span>검색</span>
-            </Button>
+            <div className={`archive-inline-search${searchDraft ? " has-query" : ""}`} role="search">
+              <MagnifyingGlassIcon className="archive-inline-search__icon" aria-hidden="true" />
+              <input
+                ref={searchInputRef}
+                type="search"
+                className="archive-inline-search__input"
+                aria-label="서고 내 검색어"
+                placeholder="파일·폴더·태그 검색"
+                value={searchDraft}
+                onChange={(e) => setSearchDraft(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    e.stopPropagation();
+                    if (searchDraft) {
+                      setSearchDraft("");
+                      setSearchQuery("");
+                    } else {
+                      e.currentTarget.blur();
+                    }
+                  }
+                }}
+              />
+              {searchDraft && (
+                <button
+                  type="button"
+                  className="archive-inline-search__clear"
+                  aria-label="검색어 지우기"
+                  onClick={() => {
+                    setSearchDraft("");
+                    setSearchQuery("");
+                    searchInputRef.current?.focus();
+                  }}
+                >
+                  <XMarkIcon aria-hidden="true" />
+                </button>
+              )}
+            </div>
             {viewMenu}
           </div>
         }
@@ -984,67 +1001,15 @@ export function ArchiveBrowser({ api = tauriArchiveApi, privacyMode = false, onA
             scope: "서고",
             label: "서고 내 파일·폴더 검색",
             query: searchQuery,
+            inline: true,
             onApply: (q: string) => {
               setSearchDraft(q);
               setSearchQuery(q.trim());
-              if (q.trim()) setSearchOpen(true);
+              searchInputRef.current?.focus();
             },
           },
         }}
       />
-
-      {searchOpen && (
-        <div className="archive-search-bar" role="search">
-          <MagnifyingGlassIcon className="archive-search-bar__icon" aria-hidden="true" />
-          <input
-            ref={searchInputRef}
-            type="search"
-            className="archive-search-bar__input"
-            aria-label="서고 내 검색어"
-            placeholder="파일·폴더명 또는 태그로 찾기"
-            value={searchDraft}
-            onChange={(e) => setSearchDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Escape") {
-                e.stopPropagation();
-                if (searchDraft) {
-                  setSearchDraft("");
-                  setSearchQuery("");
-                } else {
-                  setSearchOpen(false);
-                }
-              }
-            }}
-          />
-          {searchDraft && (
-            <Button
-              type="button"
-              size="icon"
-              variant="ghost"
-              aria-label="검색어 지우기"
-              onClick={() => {
-                setSearchDraft("");
-                setSearchQuery("");
-                searchInputRef.current?.focus();
-              }}
-            >
-              <XMarkIcon aria-hidden="true" />
-            </Button>
-          )}
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            onClick={() => {
-              setSearchDraft("");
-              setSearchQuery("");
-              setSearchOpen(false);
-            }}
-          >
-            닫기
-          </Button>
-        </div>
-      )}
 
       {!listing.rootAccessible && location.scope === "folder" && (
         <div className="archive-offline-banner" role="status">

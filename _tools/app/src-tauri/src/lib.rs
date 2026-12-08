@@ -147,15 +147,6 @@ pub fn run() {
             exchange::start(app.handle().clone());
             // Card cutouts (카드 누끼 만들기): one background job, gated by the workload rules.
             card_cutouts::start(app.handle().clone(), app_state.clone());
-            // Private Vault: re-read the vault status only when drives are mounted or removed.
-            let vault_handle = app.handle().clone();
-            library::external_vault::start_mount_watcher(move || {
-                let _ = tauri::Emitter::emit(
-                    &vault_handle,
-                    library::external_vault::VAULT_MOUNTS_CHANGED_EVENT,
-                    (),
-                );
-            });
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -197,10 +188,7 @@ pub fn run() {
                 {
                     library.stop_character_scan();
                     library.stop_video_similarity_scan();
-                    // ADR-0039: drop the Private Vault key on app exit.
-                    library.lock_encrypted_vault();
                 }
-                library::external_vault::stop_mount_watcher();
                 card_cutouts::stop();
                 manga_scans::stop();
                 window.app_handle().exit(0);
@@ -405,7 +393,6 @@ pub fn run() {
             commands::open_library,
             commands::get_extension_connection,
             commands::get_internal_playback_url,
-            commands::get_internal_vault_playback_url,
             commands::inspect_metadata_import,
             commands::ensure_daily_backup,
             commands::list_metadata_backups,
@@ -755,36 +742,7 @@ pub fn run() {
             commands::import_book_collections,
             commands::inspect_legacy_package_migration,
             commands::execute_legacy_package_migration,
-            commands::encrypted_vault_status,
-            commands::create_encrypted_vault,
-            commands::unlock_encrypted_vault,
-            commands::lock_encrypted_vault,
-            commands::forget_encrypted_vault_key,
-            commands::change_encrypted_vault_password,
-            commands::import_into_encrypted_vault,
-            commands::encrypted_vault_import_status,
-            commands::list_encrypted_vault_items,
-            commands::set_encrypted_vault_title,
-            commands::list_encrypted_vault_folders,
             commands::set_video_thumbnail_from_frame,
-            commands::set_encrypted_vault_thumbnail_from_frame,
-            commands::set_encrypted_vault_thumbnail_image,
-            commands::record_encrypted_vault_video_durations,
-            commands::fill_encrypted_vault_video_durations,
-            commands::create_encrypted_vault_folder,
-            commands::rename_encrypted_vault_folder,
-            commands::move_encrypted_vault_folder,
-            commands::delete_encrypted_vault_folder,
-            commands::move_encrypted_vault_items_to_folder,
-            commands::preview_encrypted_vault_sidecar_cleanup,
-            commands::apply_encrypted_vault_sidecar_cleanup,
-            commands::import_files_into_encrypted_vault,
-            commands::trash_encrypted_vault_items,
-            commands::restore_encrypted_vault_items,
-            commands::delete_encrypted_vault_items,
-            commands::empty_encrypted_vault_trash,
-            commands::export_encrypted_vault_items,
-            commands::encrypted_vault_export_status,
             commands::get_collection_source_root,
             commands::set_collection_source_root,
             commands::list_collection_covers,

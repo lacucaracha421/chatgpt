@@ -16,10 +16,7 @@ vi.mock("../app/workloadProfile", () => ({
 }));
 
 import { dismissPublication, startPublication } from "../library/publicationJobs";
-import { resetVaultExportJob, startVaultExport } from "../external-vault/vaultExportJob";
-import { resetVaultImportJob, startVaultImport } from "../external-vault/vaultImportJob";
 import { StatusCenter, authoritySyncSummary, type StatusWork } from "./StatusCenter";
-import { WorkspaceNavigation } from "./WorkspaceNavigation";
 import { resetActivityFold } from "./ActivityList";
 async function revealJobs() { await act(async () => { await new Promise(resolve => setTimeout(resolve, 1010)); }); }
 
@@ -28,8 +25,6 @@ afterEach(() => {
   resetActivityFold();
   dismissPublication("catalog");
   dismissPublication("characters");
-  resetVaultImportJob();
-  resetVaultExportJob();
   workload.native = false;
   vi.clearAllMocks();
 });
@@ -280,54 +275,6 @@ it("carries the former work tray: import progress once, then results with their 
   expect(retryWork).toHaveBeenCalledWith("import");
   await user.click(within(tray).getByRole("button", { name: "b.png 기존 자산 열기" }));
   expect(openExisting).toHaveBeenCalledWith("asset-b");
-});
-
-it("shows a running Private Vault import on the 비밀 rail item and in the status panel", async () => {
-  const user = userEvent.setup();
-  let progress!: (value: { processed: number; total: number; imported: number; skipped: number; failed: number }) => void;
-  let finish!: (value: unknown) => void;
-  const importIntoEncryptedVault = vi.fn((_folder: string, onProgress?: typeof progress) => {
-    progress = onProgress!;
-    return new Promise((resolve) => { finish = resolve; });
-  });
-  void startVaultImport({ importIntoEncryptedVault } as any, "/home/me/photos");
-  render(<>
-    <WorkspaceNavigation view={{ kind: "notes" }} collectionType="game" width={208} onWidthChange={vi.fn()} onNavigate={vi.fn()}
-      assetNavigation={null} reviewCount={0} trashCount={0} privateVaultAvailable />
-    <StatusCenter characterAutomation={idleCharacterAutomation} progress={null} onNavigate={vi.fn()} />
-  </>);
-  act(() => progress({ processed: 7, total: 20, imported: 7, skipped: 0, failed: 0 }));
-
-  const rail = screen.getByRole("navigation", { name: "주요 영역" });
-  expect(within(rail).getByRole("button", { name: "비밀" })).toHaveAccessibleDescription("가져오는 중 7 / 20");
-  await user.click(screen.getByRole("button", { name: "상태 · 작업 1개 진행 중" }));
-  await revealJobs();
-  expect(screen.getByRole("group", { name: "진행 중" })).toHaveTextContent("비밀 보관함 가져오기7 / 20");
-
-  await act(async () => finish({ total: 20, imported: 19, skipped: 0, failed: 1, withoutThumbnail: 0, legacyTitles: 0, legacyThumbnails: 0 }));
-  expect(within(rail).getByRole("button", { name: "비밀" })).not.toHaveAccessibleDescription();
-  expect(screen.getByRole("alert")).toHaveTextContent("완료 · 가져옴 19개 · 실패 1개");
-  await user.click(screen.getByRole("button", { name: "비밀 보관함 가져오기 닫기" }));
-  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
-});
-
-it("shows a running Private Vault export in the status panel", async () => {
-  const user = userEvent.setup();
-  let progress!: (value: { processed: number; total: number; exported: number; failed: number }) => void;
-  let finish!: (value: unknown) => void;
-  const exportEncryptedVaultItems = vi.fn((_ids: string[], _folder: string, onProgress?: typeof progress) => {
-    progress = onProgress!;
-    return new Promise((resolve) => { finish = resolve; });
-  });
-  void startVaultExport({ exportEncryptedVaultItems } as any, ["a", "b"], "/home/me/out");
-  render(<StatusCenter characterAutomation={idleCharacterAutomation} progress={null} onNavigate={vi.fn()} />);
-  act(() => progress({ processed: 1, total: 2, exported: 1, failed: 0 }));
-
-  await user.click(screen.getByRole("button", { name: "상태 · 작업 1개 진행 중" }));
-  await revealJobs();
-  expect(screen.getByRole("group", { name: "진행 중" })).toHaveTextContent("비밀 보관함 내보내기1 / 2");
-  await act(async () => finish({ processed: 2, total: 2, exported: 1, failed: 1 }));
-  expect(screen.getByRole("alert")).toHaveTextContent("완료 · 내보냄 1개 · 실패 1개");
 });
 
 const domain = { blockedCount: 0, waitingCount: 0, droppedCount: 0, lastDropReason: null, lastDroppedAt: null };

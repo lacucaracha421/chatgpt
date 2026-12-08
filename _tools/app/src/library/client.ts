@@ -63,18 +63,6 @@ import type {
   MetadataBackup,
   MetadataImportPlan,
   PurgeSummary,
-  CreatedEncryptedVault,
-  EncryptedVaultExportJob,
-  EncryptedVaultExportProgress,
-  EncryptedVaultImportJob,
-  EncryptedVaultImportProgress,
-  EncryptedVaultImportReport,
-  EncryptedVaultDurationFill,
-  EncryptedVaultFolder,
-  EncryptedVaultItemPage,
-  EncryptedVaultSidecarCleanupPreview,
-  EncryptedVaultSidecarCleanupResult,
-  EncryptedVaultStatus,
   ImageSimilarityScan,
   SimilarityIndexProgress,
   SimilarityReviewPage,
@@ -679,60 +667,8 @@ export const libraryGateway: LibraryGateway & DesktopHomeDataGateway = {
     invoke<string[]>("get_asset_collections", { assetId }),
   patchAssetCollections: (patch: AssetCollectionPatch) =>
     queueCollectionMembership(() => invoke<void>("patch_asset_collections", { patch })),
-  getEncryptedVaultStatus: () => invoke<EncryptedVaultStatus>("encrypted_vault_status"),
-  createEncryptedVault: (root, password, remember) =>
-    invoke<CreatedEncryptedVault>("create_encrypted_vault", { root, password, remember }),
-  unlockEncryptedVault: (secret, remember) =>
-    invoke<EncryptedVaultStatus>("unlock_encrypted_vault", { secret, remember }),
-  lockEncryptedVault: () => invoke<EncryptedVaultStatus>("lock_encrypted_vault"),
-  forgetEncryptedVaultKey: () => invoke<EncryptedVaultStatus>("forget_encrypted_vault_key"),
-  changeEncryptedVaultPassword: (current, newPassword) =>
-    invoke<void>("change_encrypted_vault_password", { current, newPassword }),
-  importIntoEncryptedVault: (sourceFolder, onProgress) => {
-    const channel = new Channel<EncryptedVaultImportProgress>();
-    channel.onmessage = (progress) => onProgress?.(progress);
-    return invoke<EncryptedVaultImportReport>("import_into_encrypted_vault", { sourceFolder, onProgress: channel });
-  },
-  getEncryptedVaultImportStatus: () => invoke<EncryptedVaultImportJob | null>("encrypted_vault_import_status"),
-  importFilesIntoEncryptedVault: (files, onProgress) => {
-    const channel = new Channel<EncryptedVaultImportProgress>();
-    channel.onmessage = (progress) => onProgress?.(progress);
-    return invoke<EncryptedVaultImportReport>("import_files_into_encrypted_vault", { files, onProgress: channel });
-  },
-  trashEncryptedVaultItems: (itemIds) => invoke<number>("trash_encrypted_vault_items", { itemIds }),
-  restoreEncryptedVaultItems: (itemIds) => invoke<number>("restore_encrypted_vault_items", { itemIds }),
-  deleteEncryptedVaultItems: (itemIds) => invoke<number>("delete_encrypted_vault_items", { itemIds }),
-  emptyEncryptedVaultTrash: () => invoke<number>("empty_encrypted_vault_trash"),
-  exportEncryptedVaultItems: (itemIds, destination, onProgress) => {
-    const channel = new Channel<EncryptedVaultExportProgress>();
-    channel.onmessage = (progress) => onProgress?.(progress);
-    return invoke<EncryptedVaultExportProgress>("export_encrypted_vault_items", { itemIds, destination, onProgress: channel });
-  },
-  getEncryptedVaultExportStatus: () => invoke<EncryptedVaultExportJob | null>("encrypted_vault_export_status"),
-  listEncryptedVaultItems: (query) => invoke<EncryptedVaultItemPage>("list_encrypted_vault_items", { query }),
-  setEncryptedVaultTitle: (itemId, title) => invoke<void>("set_encrypted_vault_title", { itemId, title }),
-  listEncryptedVaultFolders: () => invoke<EncryptedVaultFolder[]>("list_encrypted_vault_folders"),
-  setEncryptedVaultThumbnailFromFrame: (itemId, timeMs) =>
-    invoke<void>("set_encrypted_vault_thumbnail_from_frame", { itemId, timeMs }),
-  setEncryptedVaultThumbnailImage: (itemId, image) =>
-    invoke<void>("set_encrypted_vault_thumbnail_image", { itemId, image: Array.from(image) }),
-  recordEncryptedVaultVideoDurations: (durations) =>
-    invoke<number>("record_encrypted_vault_video_durations", { durations }),
-  fillEncryptedVaultVideoDurations: () =>
-    invoke<EncryptedVaultDurationFill>("fill_encrypted_vault_video_durations"),
   setVideoThumbnailFromFrame: (assetId, timeMs) =>
     invoke<AssetSummary>("set_video_thumbnail_from_frame", { assetId, timeMs }),
-  createEncryptedVaultFolder: (name, parentId) =>
-    invoke<EncryptedVaultFolder>("create_encrypted_vault_folder", { name, parentId }),
-  renameEncryptedVaultFolder: (folderId, name) => invoke<void>("rename_encrypted_vault_folder", { folderId, name }),
-  moveEncryptedVaultFolder: (folderId, parentId) => invoke<void>("move_encrypted_vault_folder", { folderId, parentId }),
-  deleteEncryptedVaultFolder: (folderId) => invoke<void>("delete_encrypted_vault_folder", { folderId }),
-  moveEncryptedVaultItemsToFolder: (itemIds, folderId) =>
-    invoke<number>("move_encrypted_vault_items_to_folder", { itemIds, folderId }),
-  previewEncryptedVaultSidecarCleanup: () =>
-    invoke<EncryptedVaultSidecarCleanupPreview>("preview_encrypted_vault_sidecar_cleanup"),
-  applyEncryptedVaultSidecarCleanup: () =>
-    invoke<EncryptedVaultSidecarCleanupResult>("apply_encrypted_vault_sidecar_cleanup"),
   getMangaFrequentIndex: (tagLimit, artistLimit) => invoke<MangaFrequentIndex>("get_manga_frequent_index", { tagLimit, artistLimit }),
   listMangaIndexPins: () => invoke<MangaIndexIdentity[]>("list_manga_index_pins"),
   addMangaIndexPin: (identity) => invoke<void>("add_manga_index_pin", { identity }),

@@ -167,11 +167,10 @@ it('reads saved lines without coordinates without starting a surface swipe', asy
   fireEvent.click(screen.getByRole('button', {name: '번역', exact: true}));
   expect(screen.queryByRole('region', {name: '위치 없는 번역'})).toBeNull();
 });
-it('does not fetch or offer translation without the flag or for video, vault and privacy covers', async () => {
+it('does not fetch or offer translation without the flag or for video and privacy covers', async () => {
   for (const options of [
     {items: [{...items[0], has_image_text: undefined}]},
     {items: [{...items[0], kind: 'video'}]},
-    {items: [items[0]], vault: {original: () => 'https://test.invalid/vault', label: () => 'vault'}},
     {items: [items[0]], privacy: true},
   ]) {
     const view = render(<Viewer {...props} {...options} index={0}/>);

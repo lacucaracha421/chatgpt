@@ -304,28 +304,6 @@ describe("App", () => {
     expect(flush).not.toHaveBeenCalled();
   });
 
-  it("shows Secret while the encrypted vault USB is present and leaves when it disappears", async () => {
-    localStorage.setItem("lakomics.libraryPath", "C:\\Lakomics");
-    const libraryGateway = gateway();
-    const locked = { state: "locked" as const, vaultId: "vault-1", root: "/vault", itemCount: null, remembered: false };
-    libraryGateway.getEncryptedVaultStatus = vi.fn().mockResolvedValueOnce(locked).mockResolvedValueOnce({ ...locked, state: "absent", vaultId: null, root: null });
-    libraryGateway.listEncryptedVaultItems = vi.fn().mockResolvedValue({ items: [], totalCount: 0, nextOffset: null });
-    libraryGateway.unlockEncryptedVault = vi.fn();
-
-    render(<App gateway={libraryGateway} subscribeDrops={noDrops} />);
-
-    const rail = await screen.findByRole("navigation", { name: "주요 영역" });
-    await userEvent.click(await within(rail).findByRole("button", { name: "비밀" }));
-    const view = await screen.findByRole("region", { name: "비밀" });
-    expect(within(view).getByLabelText("비밀번호")).toBeVisible();
-    expect(libraryGateway.listEncryptedVaultItems).not.toHaveBeenCalled();
-
-    act(() => window.dispatchEvent(new Event("focus")));
-    await waitFor(() => expect(screen.queryByRole("region", { name: "비밀" })).not.toBeInTheDocument());
-    await waitFor(() => expect(within(rail).queryByRole("button", { name: "비밀" })).not.toBeInTheDocument());
-    expect(await screen.findByText("비밀 보관함의 연결이 끊겼습니다.")).toBeVisible();
-  });
-
   it("remounts and reloads the workspace after switching library roots", async () => {
     localStorage.setItem("lakomics.libraryPath", "C:\\Current");
     const libraryGateway = gateway();

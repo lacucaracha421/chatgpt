@@ -40,7 +40,7 @@ import { StableImage } from "../shared/ui/StableImage";
 import { popToggle } from "../shared/motion/togglePop";
 import { pcViewerClosed, pcViewerOpened } from "../shared/pcPerfLog";
 import { VIDEO_SEEK_STEP_SECONDS, VideoPlayer, type VideoPlayerHandle } from "../video/VideoPlayer";
-import { assetThumbnailUrl, assetUrl, vaultAssetUrl, vaultThumbnailUrl } from "./mediaUrl";
+import { assetThumbnailUrl, assetUrl } from "./mediaUrl";
 
 /** An overlay (top bar, arrows, film strip) fades out after this much pointer idle time inside its zone. */
 export const VIEWER_CHROME_IDLE_MS = 1_200;
@@ -57,11 +57,9 @@ type AssetViewerProps = {
   onAssetOpened?: (asset: AssetSummary) => void | Promise<void>;
   onToggleFavorite?: (asset: AssetSummary) => void;
   onTrash?: (asset: AssetSummary) => void;
-  /** Saves a copy of the asset to a chosen PC folder (Private Vault). */
+  /** Saves a copy of the asset to a chosen PC folder. */
   onExport?: (asset: AssetSummary) => void;
   privacyMode?: boolean;
-  /** `vault`: encrypted Private Vault item routes. */
-  mediaSource?: "library" | "vault";
   totalCount?: number | null;
   classifications?: ClassificationEntry[];
   renderInfo?: (asset: AssetSummary) => ReactNode;
@@ -90,7 +88,6 @@ export function AssetViewer({
   onTrash,
   onExport,
   privacyMode: requestedPrivacy = false,
-  mediaSource = "library",
   totalCount,
   classifications,
   renderInfo,
@@ -102,11 +99,11 @@ export function AssetViewer({
   const library = useOptionalLibrary();
   const index = items.findIndex((item) => item.id === activeId);
   const asset = items[index];
-  const artist = useAssetArtist(mediaSource === "library" ? asset : null);
+  const artist = useAssetArtist(asset ?? null);
   const masked = useAssetMasks();
   const {nsfwFilter}=usePrivacy();
   const privacyMode = masked(asset, requestedPrivacy);
-  const motion = useViewerMotion(activeId, onClose, originRect, asset?.width && asset?.height ? asset.width / asset.height : 1, !privacyMode && activeId ? (mediaSource === "vault" ? vaultAssetUrl(activeId) : assetUrl(activeId)) : undefined, activeId, privacyMode, asset?.media.kind === "image" ? asset.width ?? undefined : undefined);
+  const motion = useViewerMotion(activeId, onClose, originRect, asset?.width && asset?.height ? asset.width / asset.height : 1, !privacyMode && activeId ? assetUrl(activeId) : undefined, activeId, privacyMode, asset?.media.kind === "image" ? asset.width ?? undefined : undefined);
   const [videoPlaying, setVideoPlaying] = useState(false);
   const reportVideoPlayback = useContext(VideoPlaybackContext);
   useEffect(() => {
@@ -178,7 +175,7 @@ export function AssetViewer({
   const viewerOpen = Boolean(asset);
   const total = totalCount != null && Number.isFinite(totalCount) && totalCount >= items.length ? totalCount : items.length;
   const showFilmstrip = Boolean(asset && items.length > 1);
-  const textEligible = Boolean(asset?.media.kind === "image" && !privacyMode && mediaSource === "library" && !imageFailed);
+  const textEligible = Boolean(asset?.media.kind === "image" && !privacyMode && !imageFailed);
   const displayed = useDisplayedImage(stageElement);
   const displayedAsset = items.find(item => assetUrl(item.id) === displayed?.src);
   const { entries: textEntries, pending: textPending } = useImageText(textEligible ? asset.id : null, library?.gateway);
@@ -491,7 +488,7 @@ export function AssetViewer({
           </div>
           {previous && <button className="asset-viewer__edge asset-viewer__edge--left" type="button" aria-label="이전 자산" onClick={() => move(previous)} {...overlayHover("left")}><ChevronLeftIcon aria-hidden="true" /></button>}
           {next && <button className="asset-viewer__edge asset-viewer__edge--right" type="button" aria-label="다음 자산" onClick={() => move(next)} {...overlayHover("right")}><ChevronRightIcon aria-hidden="true" /></button>}
-          {showFilmstrip && <CenteredFilmstrip items={items} index={index} height={124} grown className="asset-viewer__filmstrip" {...overlayHover("bottom")} onIndex={i => onActiveIdChange(items[i].id)} onInteract={revealChrome} onInteractionChange={active => { stripActive.current = active; revealChrome(); }} renderThumbnail={(_, i) => masked(items[i], requestedPrivacy) ? <span className="centered-filmstrip__placeholder" /> : <img src={mediaSource === "vault" ? vaultThumbnailUrl(items[i].id, items[i].thumbnailRevision ?? undefined) : assetThumbnailUrl(items[i])} alt="" loading="lazy" decoding="async" draggable={false} />} />}
+          {showFilmstrip && <CenteredFilmstrip items={items} index={index} height={124} grown className="asset-viewer__filmstrip" {...overlayHover("bottom")} onIndex={i => onActiveIdChange(items[i].id)} onInteract={revealChrome} onInteractionChange={active => { stripActive.current = active; revealChrome(); }} renderThumbnail={(_, i) => masked(items[i], requestedPrivacy) ? <span className="centered-filmstrip__placeholder" /> : <img src={assetThumbnailUrl(items[i])} alt="" loading="lazy" decoding="async" draggable={false} />} />}
         </div>
         <ViewerMediaContextMenu enabled={Boolean(onSetVideoThumbnail) && asset.media.kind === "video" && !privacyMode}
           onSetThumbnail={() => onSetVideoThumbnail?.(asset, videoPlayerRef.current?.currentTimeMs() ?? 0)}>
@@ -499,10 +496,10 @@ export function AssetViewer({
         {privacyMode
           ? <Skeleton className="privacy-mask asset-viewer__media-mask" label="비공개 모드" />
           : asset.media.kind === "video"
-            ? <VideoPlayer ref={videoPlayerRef} key={asset.id} source={mediaSource} poster={mediaSource === "vault" ? vaultThumbnailUrl(asset.id, asset.thumbnailRevision ?? undefined) : assetThumbnailUrl(asset)} loop mediaEvents={{onDurationChange: (event) => { const seconds = event.currentTarget.duration; if (Number.isFinite(seconds) && seconds > 0) onVideoDurationKnown?.(asset, Math.round(seconds * 1_000)); }, onPlay: () => setVideoPlaying(true), onPause: () => { setVideoPlaying(false); revealChrome(); }, onEnded: () => { setVideoPlaying(false); revealChrome(); }}} asset={asset as AssetSummary & { media: Extract<AssetSummary["media"], { kind: "video" }> }} />
+            ? <VideoPlayer ref={videoPlayerRef} key={asset.id} poster={assetThumbnailUrl(asset)} loop mediaEvents={{onDurationChange: (event) => { const seconds = event.currentTarget.duration; if (Number.isFinite(seconds) && seconds > 0) onVideoDurationKnown?.(asset, Math.round(seconds * 1_000)); }, onPlay: () => setVideoPlaying(true), onPause: () => { setVideoPlaying(false); revealChrome(); }, onEnded: () => { setVideoPlaying(false); revealChrome(); }}} asset={asset as AssetSummary & { media: Extract<AssetSummary["media"], { kind: "video" }> }} />
             : imageFailed
               ? <EmptyState title="이미지를 불러오지 못했습니다">다른 자산으로 이동하면 자동으로 다시 시도합니다.</EmptyState>
-              : <StableImage key={String(nsfwFilter)} perfName="viewer" prefetchSrc={mediaSource === "library" && next?.media.kind === "image" && !masked(next, requestedPrivacy) ? assetUrl(next.id) : undefined} prefetchSecondarySrc={mediaSource === "library" && previous?.media.kind === "image" && !masked(previous, requestedPrivacy) ? assetUrl(previous.id) : undefined} className={`asset-viewer__media${textPanning ? " asset-viewer__media--panning" : ""}`} style={zoom.scale > 1 ? { transform: `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})` } : undefined} src={mediaSource === "vault" ? vaultAssetUrl(asset.id) : assetUrl(asset.id)} alt={asset.title || asset.originalName} draggable={false} onError={() => setImageFailed(true)} onPreloadError={() => setReplacementFailed(true)} />}
+              : <StableImage key={String(nsfwFilter)} perfName="viewer" prefetchSrc={next?.media.kind === "image" && !masked(next, requestedPrivacy) ? assetUrl(next.id) : undefined} prefetchSecondarySrc={previous?.media.kind === "image" && !masked(previous, requestedPrivacy) ? assetUrl(previous.id) : undefined} className={`asset-viewer__media${textPanning ? " asset-viewer__media--panning" : ""}`} style={zoom.scale > 1 ? { transform: `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})` } : undefined} src={assetUrl(asset.id)} alt={asset.title || asset.originalName} draggable={false} onError={() => setImageFailed(true)} onPreloadError={() => setReplacementFailed(true)} />}
         </div>
         </ViewerMediaContextMenu>
         {hasText && displayed && <ImageTextNotes ref={notesRef} key={displayed.src} lines={lines} selected={selectedLine} open={textOpen} interactive={textCurrent} onSelect={selectText} rect={displayed.rect} zoom={zoom} panning={textPanning || textGesture} animatePan={textPanning} />}

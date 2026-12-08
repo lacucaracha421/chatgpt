@@ -21,11 +21,10 @@ import { galleryRowHeight, useGalleryCount } from "./galleryCount";
 import { buildJustifiedRows } from "./justifiedRows";
 import { buildJustifiedGalleryRows, type JustifiedGalleryRow } from "./galleryRows";
 import { buildMasonryLayout, collectedDate, masonryMove, type GalleryLayout } from "./masonryLayout";
-import { assetThumbnailUrl, assetUrl, thumbnailUrl, vaultAssetUrl, vaultPlaybackUrl, vaultThumbnailUrl } from "./mediaUrl";
+import { assetThumbnailUrl, assetUrl, thumbnailUrl } from "./mediaUrl";
 import { Scrubber } from "../shared/ui/scrubber/Scrubber";
 import type { ScrubberSort } from "../shared/ui/scrubber/scrubberModel";
 import { AssetVideoTileMedia } from "./AssetVideoTileMedia";
-import { useVaultThumbnailSrc } from "./vaultThumbnailCache";
 import { useGalleryEvent } from "./useGalleryEvent";
 import "../styles/tokens.css";
 
@@ -37,8 +36,6 @@ const QUICK_PREVIEW_GAP = 8;
 const QUICK_PREVIEW_MARGIN = 12;
 const DATE_HEADING_HEIGHT = 44;
 const EMPTY_SELECTION: ReadonlySet<string> = new Set();
-/** Holds an image tile's place while its vault thumbnail loads into memory. */
-const TRANSPARENT_PIXEL = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
 
 type QuickPreviewState = { asset: AssetSummary; anchor: DOMRect; boundary: DOMRect | null };
 
@@ -65,8 +62,6 @@ type AssetGalleryProps = {
   captionLabel?: (asset: AssetSummary) => string | null;
   privacyMode?: boolean;
   thumbnailCacheKey?: string | number;
-  /** `vault`: items are encrypted Private Vault items served by the vault routes. */
-  mediaSource?: "library" | "vault";
   hasNextPage?: boolean;
   onLoadNextPage?: () => void;
   hasPreviousPage?: boolean;
@@ -95,7 +90,7 @@ type AssetGalleryProps = {
   onPointerDragEnd?: (event: React.PointerEvent<HTMLElement>) => void;
   onPointerDragCancel?: (event: React.PointerEvent<HTMLElement>) => void;
 };
-export function AssetGallery({ intro, items, layout = "justified", groupDates = true, fullDateHeadings = false, scopeKey, navigationScopeKey = scopeKey, infoOpen = false, favoritesView = false, totalCount = null, scrubberHidden = false, selectedAssetIds = EMPTY_SELECTION, focusAssetId = null, contextTargetId = null, targetRowHeight: legacyRowHeight = 180, metadataVisible: _metadataVisible = false, captionLabel, privacyMode = false, thumbnailCacheKey, mediaSource = "library", hasNextPage = false, onLoadNextPage, hasPreviousPage = false, onLoadPrevPage, onSelectionGesture, onFocusAsset, onSelectAll, onDeleteSelection, onClearSelection, onBackgroundClick = onClearSelection, onAssignCharacter, onToggleFavorite, onToggleFocusedFavorite = onToggleFavorite, onToggleInfo, onEscape, onMoveFocus, onOpen, onRetryVideo, onVideoDurationKnown, onPointerDragStart, onPointerDragMove, onPointerDragEnd, onPointerDragCancel }: AssetGalleryProps) {
+export function AssetGallery({ intro, items, layout = "justified", groupDates = true, fullDateHeadings = false, scopeKey, navigationScopeKey = scopeKey, infoOpen = false, favoritesView = false, totalCount = null, scrubberHidden = false, selectedAssetIds = EMPTY_SELECTION, focusAssetId = null, contextTargetId = null, targetRowHeight: legacyRowHeight = 180, metadataVisible: _metadataVisible = false, captionLabel, privacyMode = false, thumbnailCacheKey, hasNextPage = false, onLoadNextPage, hasPreviousPage = false, onLoadPrevPage, onSelectionGesture, onFocusAsset, onSelectAll, onDeleteSelection, onClearSelection, onBackgroundClick = onClearSelection, onAssignCharacter, onToggleFavorite, onToggleFocusedFavorite = onToggleFavorite, onToggleInfo, onEscape, onMoveFocus, onOpen, onRetryVideo, onVideoDurationKnown, onPointerDragStart, onPointerDragMove, onPointerDragEnd, onPointerDragCancel }: AssetGalleryProps) {
   const masked = useAssetMasks();
   void _metadataVisible;
   const sourceAssets = useMemo(() => new Map(items.map(asset => [asset.id, asset])), [items]);
@@ -266,7 +261,7 @@ export function AssetGallery({ intro, items, layout = "justified", groupDates = 
           });
         }
       };
-      preview.src = mediaSource === "vault" ? vaultAssetUrl(sourceAsset.id) : assetUrl(sourceAsset.id);
+      preview.src = assetUrl(sourceAsset.id);
       if (typeof preview.decode === "function") void preview.decode().then(reveal, () => undefined);
       else reveal();
     }, QUICK_PREVIEW_DELAY_MS);
@@ -416,10 +411,10 @@ export function AssetGallery({ intro, items, layout = "justified", groupDates = 
   useMediaViewChanged(scopeKey, areaVisible);
   const visitScope = useRef(folderScope);
   if (!areaVisible || visitScope.current === undefined) visitScope.current = folderScope;
-  useFirstAppearance(scrollRef, items.length, visitScope.current === folderScope, `asset-gallery:${mediaSource}`);
+  useFirstAppearance(scrollRef, items.length, visitScope.current === folderScope, "asset-gallery:library");
   // Tiles that join the same scope after a refresh fade in; paging, scope changes and revisits do not.
   const arrivals = useArrivals(scopeKey, items, asset => asset.id, { enabled: areaVisible && scopeKey !== undefined, hasNext: hasNextPage, hasPrevious: hasPreviousPage });
-  return <FolderMove scope={folderScope} queryKey={scopeKey} visible={areaVisible} privacyKey={`${privacyMode || contextPrivacy}:${nsfwFilter}:${mediaSource}`} count={items.length} host={scrollRef}><div className={`asset-gallery asset-gallery--${layout}`} data-per-row={perRow}>
+  return <FolderMove scope={folderScope} queryKey={scopeKey} visible={areaVisible} privacyKey={`${privacyMode || contextPrivacy}:${nsfwFilter}:library`} count={items.length} host={scrollRef}><div className={`asset-gallery asset-gallery--${layout}`} data-per-row={perRow}>
     <div
       ref={scrollRef}
       className="asset-gallery__scroll"
@@ -504,11 +499,11 @@ export function AssetGallery({ intro, items, layout = "justified", groupDates = 
           </div>;
         })}
         {mountedTiles.map(tile => <div key={tile.asset.id} className="asset-gallery__masonry-cell" data-gallery-cell="" data-date-label={collectedDate(tile.asset.collectedAt).label} style={{ left: tile.left, top: tile.top, width: tile.width, height: tile.height }}>
-          <AssetTile asset={sourceAssets.get(tile.asset.id)!} width={tile.width} height={tile.imageHeight} selected={selectedAssetIds.has(tile.asset.id)} hasSelection={selectedAssetIds.size > 0} focused={focusAssetId ? focusAssetId === tile.asset.id : tile.index === 0} focusVisible={(contextTargetId ?? focusAssetId) === tile.asset.id} captionLabel={captionLabel?.(tile.asset)} favoritesView={favoritesView} {...tileEvents} privacyMode={privacyMode} thumbnailCacheKey={thumbnailCacheKey} mediaSource={mediaSource} arrivals={arrivals} activePreview={activePreviewId === tile.asset.id} onRequestPreview={requestPreview} onReleasePreview={releasePreview} onRequestQuickPreview={requestQuickPreview} onCancelQuickPreview={cancelQuickPreview} />
+          <AssetTile asset={sourceAssets.get(tile.asset.id)!} width={tile.width} height={tile.imageHeight} selected={selectedAssetIds.has(tile.asset.id)} hasSelection={selectedAssetIds.size > 0} focused={focusAssetId ? focusAssetId === tile.asset.id : tile.index === 0} focusVisible={(contextTargetId ?? focusAssetId) === tile.asset.id} captionLabel={captionLabel?.(tile.asset)} favoritesView={favoritesView} {...tileEvents} privacyMode={privacyMode} thumbnailCacheKey={thumbnailCacheKey} arrivals={arrivals} activePreview={activePreviewId === tile.asset.id} onRequestPreview={requestPreview} onReleasePreview={releasePreview} onRequestQuickPreview={requestQuickPreview} onCancelQuickPreview={cancelQuickPreview} />
         </div>)}
       </div>
     </div>
-    {quickPreview && !masked(quickPreview.asset, privacyMode) && <div className="asset-gallery__quick-preview" style={quickPreviewLayout(quickPreview)}><img src={mediaSource === "vault" ? vaultAssetUrl(quickPreview.asset.id) : assetUrl(quickPreview.asset.id)} alt={`${quickPreview.asset.title || quickPreview.asset.originalName} 빠른 미리보기`} draggable={false} onError={cancelQuickPreview} /></div>}
+    {quickPreview && !masked(quickPreview.asset, privacyMode) && <div className="asset-gallery__quick-preview" style={quickPreviewLayout(quickPreview)}><img src={assetUrl(quickPreview.asset.id)} alt={`${quickPreview.asset.title || quickPreview.asset.originalName} 빠른 미리보기`} draggable={false} onError={cancelQuickPreview} /></div>}
     <Scrubber input="pointer" hidden={scrubberHidden} scrollRef={scrollRef} total={items.length} displayTotal={totalCount} sort={scrubberOrder} onSeek={seekAsset} indexAtScroll={indexAtScroll} />
   </div></FolderMove>;
 }
@@ -517,7 +512,7 @@ function isTextEditingTarget(target: EventTarget | null) {
   return target instanceof HTMLElement && Boolean(target.closest("input, textarea, select, [contenteditable='true']"));
 }
 
-const AssetTile = memo(function AssetTile({ arrivals, asset: sourceAsset, width, favoritesView, onToggleFavorite, height, selected, hasSelection, focused, focusVisible, captionLabel, privacyMode: requestedPrivacy, thumbnailCacheKey, mediaSource, activePreview, onRequestPreview, onReleasePreview, onRequestQuickPreview, onCancelQuickPreview, onRetryVideo, onVideoDurationKnown, onSelectionGesture, onFocusAsset, onOpen, onDoubleOpen, onPointerDragStart, onPointerDragMove, onPointerDragEnd, onPointerDragCancel }: { arrivals?: ArrivalTracker; asset: AssetSummary; width: number; favoritesView: boolean; onToggleFavorite?: (asset: AssetSummary) => void; height: number; selected: boolean; hasSelection: boolean; focused: boolean; focusVisible: boolean; captionLabel?: string | null; privacyMode: boolean; thumbnailCacheKey?: string | number; mediaSource: "library" | "vault"; activePreview: boolean; onRequestPreview(id: string): void; onReleasePreview(id: string): void; onRequestQuickPreview(asset: AssetSummary, trigger: HTMLElement): void; onCancelQuickPreview(): void; onRetryVideo?: AssetGalleryProps["onRetryVideo"]; onVideoDurationKnown?: AssetGalleryProps["onVideoDurationKnown"]; onSelectionGesture?: (asset: AssetSummary, gesture: SelectionGesture) => void; onFocusAsset?: (asset: AssetSummary, preserveSelection?: boolean) => void; onOpen?: (asset: AssetSummary) => void; onDoubleOpen?: (asset: AssetSummary) => void; onPointerDragStart?: (id: string, event: React.PointerEvent<HTMLElement>) => void; onPointerDragMove?: AssetGalleryProps["onPointerDragMove"]; onPointerDragEnd?: AssetGalleryProps["onPointerDragEnd"]; onPointerDragCancel?: AssetGalleryProps["onPointerDragCancel"] }) {
+const AssetTile = memo(function AssetTile({ arrivals, asset: sourceAsset, width, favoritesView, onToggleFavorite, height, selected, hasSelection, focused, focusVisible, captionLabel, privacyMode: requestedPrivacy, thumbnailCacheKey, activePreview, onRequestPreview, onReleasePreview, onRequestQuickPreview, onCancelQuickPreview, onRetryVideo, onVideoDurationKnown, onSelectionGesture, onFocusAsset, onOpen, onDoubleOpen, onPointerDragStart, onPointerDragMove, onPointerDragEnd, onPointerDragCancel }: { arrivals?: ArrivalTracker; asset: AssetSummary; width: number; favoritesView: boolean; onToggleFavorite?: (asset: AssetSummary) => void; height: number; selected: boolean; hasSelection: boolean; focused: boolean; focusVisible: boolean; captionLabel?: string | null; privacyMode: boolean; thumbnailCacheKey?: string | number; activePreview: boolean; onRequestPreview(id: string): void; onReleasePreview(id: string): void; onRequestQuickPreview(asset: AssetSummary, trigger: HTMLElement): void; onCancelQuickPreview(): void; onRetryVideo?: AssetGalleryProps["onRetryVideo"]; onVideoDurationKnown?: AssetGalleryProps["onVideoDurationKnown"]; onSelectionGesture?: (asset: AssetSummary, gesture: SelectionGesture) => void; onFocusAsset?: (asset: AssetSummary, preserveSelection?: boolean) => void; onOpen?: (asset: AssetSummary) => void; onDoubleOpen?: (asset: AssetSummary) => void; onPointerDragStart?: (id: string, event: React.PointerEvent<HTMLElement>) => void; onPointerDragMove?: AssetGalleryProps["onPointerDragMove"]; onPointerDragEnd?: AssetGalleryProps["onPointerDragEnd"]; onPointerDragCancel?: AssetGalleryProps["onPointerDragCancel"] }) {
   const masked = useAssetMasks();
   const privacyMode = masked(sourceAsset, requestedPrivacy);
   // Preserve the existing display-width asset passed to media and action handlers.
@@ -526,13 +521,12 @@ const AssetTile = memo(function AssetTile({ arrivals, asset: sourceAsset, width,
   const creatorKey = asset.creatorHandle?.replace(/^@+/, "") || asset.creatorUrl || "";
   // A caption the view supplies (the artist's own name on an artist page) wins over the account handle.
   const metadataLabel = (captionLabel ?? (creatorKey ? artistHandle({ keys: [creatorKey] }) : asset.creatorName?.trim())) ?? "";
-  const rawThumbnail = asset.media.kind === "image" || tileHasThumbnail(asset, mediaSource) ? tileThumbnailUrl(asset, thumbnailCacheKey, mediaSource) : null;
-  const thumbnail = useVaultThumbnailSrc(rawThumbnail, mediaSource === "vault" && !privacyMode);
+  const thumbnail = asset.media.kind === "image" || tileHasThumbnail(asset) ? tileThumbnailUrl(asset, thumbnailCacheKey) : null;
   const root = useRef<HTMLDivElement>(null);
   const arrival = useArrivalFade(arrivals, asset.id, root);
   return <div ref={root} role="option" data-asset-id={asset.id} data-arrival={arrival} data-focused={focusVisible ? "true" : undefined} className="asset-gallery__asset ui-selectable-media" style={{ width: asset.width, height }} aria-label={alt} aria-description={[metadataLabel, collectedDate(asset.collectedAt).full].filter(Boolean).join(" · ")} aria-selected={selected} tabIndex={focused ? 0 : -1} onFocus={event => { if (event.target === event.currentTarget) onFocusAsset?.(asset, true); }} onClick={(event) => { const gesture = { toggle: event.ctrlKey || event.metaKey, range: event.shiftKey }; if (onFocusAsset && !gesture.toggle && !gesture.range) onFocusAsset(asset); else onSelectionGesture?.(asset, gesture); }} onDoubleClick={() => onDoubleOpen?.(asset)} onKeyDown={(event) => { if (event.key === "Enter") { event.preventDefault(); onOpen?.(asset); } else if (event.key === " ") { event.preventDefault(); onSelectionGesture?.(asset, { toggle: true, range: event.shiftKey }); } }} onPointerDown={(event) => { if (event.button === 0) onPointerDragStart?.(asset.id, event); }} onPointerMove={onPointerDragMove} onPointerUp={onPointerDragEnd} onPointerCancel={onPointerDragCancel}>
     <div className="asset-gallery__image ui-reticle" style={{ height }}>
-    {privacyMode ? <Skeleton className="privacy-mask asset-gallery__media-mask" label="비공개 모드" /> : asset.media.kind === "video" ? <AssetVideoTileMedia asset={asset as AssetSummary & { media: Extract<AssetSummary["media"], { kind: "video" }> }} thumbnailSrc={thumbnail} playbackSrc={mediaSource === "vault" ? vaultPlaybackUrl(asset.id) : undefined} active={activePreview} onRequestActive={() => onRequestPreview(asset.id)} onReleaseActive={() => onReleasePreview(asset.id)} onRetry={() => onRetryVideo?.(asset)} onDurationKnown={onVideoDurationKnown ? (durationMs) => onVideoDurationKnown(asset, durationMs) : undefined} /> : <StableImage src={thumbnail ?? TRANSPARENT_PIXEL} alt={alt} width={asset.width} height={asset.height} loading="lazy" decoding="async" draggable={false} />}
+    {privacyMode ? <Skeleton className="privacy-mask asset-gallery__media-mask" label="비공개 모드" /> : asset.media.kind === "video" ? <AssetVideoTileMedia asset={asset as AssetSummary & { media: Extract<AssetSummary["media"], { kind: "video" }> }} thumbnailSrc={thumbnail} active={activePreview} onRequestActive={() => onRequestPreview(asset.id)} onReleaseActive={() => onReleasePreview(asset.id)} onRetry={() => onRetryVideo?.(asset)} onDurationKnown={onVideoDurationKnown ? (durationMs) => onVideoDurationKnown(asset, durationMs) : undefined} /> : <StableImage src={thumbnail!} alt={alt} width={asset.width} height={asset.height} loading="lazy" decoding="async" draggable={false} />}
     {asset.media.kind === "image" && !privacyMode && <button type="button" className="asset-gallery__quick-preview-trigger" aria-label={`${alt} 빠른 확대 미리보기`} onClick={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()} onPointerEnter={(event) => onRequestQuickPreview(asset, event.currentTarget)} onPointerLeave={onCancelQuickPreview} onFocus={(event) => onRequestQuickPreview(asset, event.currentTarget)} onBlur={onCancelQuickPreview} onKeyDown={(event) => { event.stopPropagation(); if (event.key === "Escape") { event.preventDefault(); onCancelQuickPreview(); } }}><MagnifyingGlassPlusIcon aria-hidden="true" /></button>}
     </div>
     {selected && <span className="ui-selection-check" aria-hidden="true" />}
@@ -541,19 +535,17 @@ const AssetTile = memo(function AssetTile({ arrivals, asset: sourceAsset, width,
 });
 
 
-export function tileThumbnailUrl(asset: AssetSummary, cacheKey?: string | number, mediaSource: "library" | "vault" = "library") {
-  // A vault item carries a revision only after its thumbnail changed, so just that tile reloads.
-  if (mediaSource === "vault") return vaultThumbnailUrl(asset.id, asset.thumbnailRevision ?? cacheKey);
+export function tileThumbnailUrl(asset: AssetSummary, cacheKey?: string | number) {
   return asset.thumbnailRevision ? assetThumbnailUrl(asset) : thumbnailUrl(asset.id, cacheKey);
 }
 
 /**
  * Whether a tile has a thumbnail to request. A library Asset's `thumbnailRevision` is null exactly
  * when the backend has none (a video without a poster), so its URL could only fail; an unknown
- * revision (undefined) and vault media are requested as before.
+ * revision (undefined) is requested as before.
  */
-export function tileHasThumbnail(asset: AssetSummary, mediaSource: "library" | "vault" = "library") {
-  return mediaSource !== "library" || asset.thumbnailRevision !== null;
+export function tileHasThumbnail(asset: AssetSummary) {
+  return asset.thumbnailRevision !== null;
 }
 
 const FIRST_SCREEN_FALLBACK = 30;

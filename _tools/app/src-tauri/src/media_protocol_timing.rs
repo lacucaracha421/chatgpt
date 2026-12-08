@@ -181,9 +181,8 @@ mod tests {
     }
 
     #[test]
-    fn excludes_remote_and_private_vault_routes() {
+    fn excludes_remote_routes() {
         for path in [
-            "/vault-thumbnail/id",
             "/remote-manga-thumbnail/id",
             "/asset/id",
             "/thumbnail-extra/id",

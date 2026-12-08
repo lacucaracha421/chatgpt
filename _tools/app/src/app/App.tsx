@@ -36,7 +36,7 @@ import {
 import { DropOverlay } from "../ingestion/DropOverlay";
 import { AppShell } from "../layout/AppShell";
 import { ChromeTarget, WorkspaceChromeProvider } from "../layout/WorkspaceChrome";
-import { hasWorkspaceIndex, WorkspaceNavigation, workspaceArea } from "../layout/WorkspaceNavigation";
+import { hasWorkspaceIndex, isIndexToggleableArea, WorkspaceNavigation, workspaceArea } from "../layout/WorkspaceNavigation";
 import { AreaPainted, AreaSwitch, MotionScope, viewReady } from "../shared/motion/AreaSwitch";
 import { ChromeContext, useWorkspaceChrome } from "../layout/WorkspaceChromeContext";
 import { LightweightModeIndicator, WindowControls } from "../layout/WindowControls";
@@ -70,9 +70,6 @@ import { useOnlineCatalogUpdate } from "./useOnlineCatalogUpdate";
 import { useCloudCaptureSync } from "./useCloudCaptureSync";
 import { useCloudBackfillSupervisor } from "./useCloudBackfillSupervisor";
 import { useReleaseWatchCheck } from "./useReleaseWatchCheck";
-import { useExternalVaultAvailability, type VaultLeaveReason } from "../external-vault/useExternalVaultAvailability";
-import { confirmLeaveVaultRecovery } from "../external-vault/vaultRecoveryGuard";
-import { reattachVaultImport } from "../external-vault/vaultImportJob";
 import { BackNavigationProvider, useBackHandler, useBackRequest } from "../shared/navigation/BackNavigation";
 import { FaultGameProvider } from "../games/FaultGame";
 
@@ -107,7 +104,6 @@ const SimilarityReviewBrowser = similarityTab.View;
 const mangaTab = preloadableTab(() => import("../manga/MangaBrowser").then((module) => ({ default: module.MangaBrowser })));
 const MangaBrowser = mangaTab.View;
 const MangaViewer = lazy(() => import("../manga/MangaViewer").then((module) => ({ default: module.MangaViewer })));
-const ExternalVaultBrowser = lazy(() => import("../external-vault/ExternalVaultBrowser").then((module) => ({ default: module.ExternalVaultBrowser })));
 const ArchiveBrowser = lazy(() => import("../archive/ArchiveBrowser").then((module) => ({ default: module.ArchiveBrowser })));
 const tabPreloads = [notesTab.preload, exchangeTab.preload, settingsTab.preload, collectionTab.preload, mangaTab.preload,
   trashTab.preload, similarityTab.preload];
@@ -228,20 +224,6 @@ function LibraryWorkspace({ libraryRoot, subscribeDrops, startAssetDrag, subscri
   }, [entries]);
   const [sidebarWidth, setSidebarWidth] = useState(preferences.sidebarWidth);
   const [message, setMessage] = useState<string | null>(null);
-  const handlePrivateVaultLeave = useCallback((reason: VaultLeaveReason) => {
-    setView((current) => current.kind === "private_vault"
-      ? { kind: "classification", classificationId: null }
-      : current);
-    setMessage(reason === "locked" ? "비밀 보관함을 잠갔습니다." : "비밀 보관함의 연결이 끊겼습니다.");
-  }, []);
-  const { status: privateVaultStatus, refresh: refreshPrivateVaultStatus, update: updatePrivateVaultStatus } = useExternalVaultAvailability({
-    gateway,
-    view,
-    onLeave: handlePrivateVaultLeave,
-  });
-  // A vault import started before a webview reload keeps running in the backend; follow it.
-  useEffect(() => { void reattachVaultImport(gateway); }, [gateway]);
-  const privateVaultVisible = Boolean(privateVaultStatus && privateVaultStatus.state !== "absent" && gateway.listEncryptedVaultItems);
   const [assetRefresh, setAssetRefresh] = useState(0);
   useEffect(() => {
     let live=true;let unlisten:(()=>void)|undefined;
@@ -474,7 +456,7 @@ function LibraryWorkspace({ libraryRoot, subscribeDrops, startAssetDrag, subscri
     onChanged: () => setAssetRefresh((current) => current + 1),
   });
   // Home takes file drops only on its 전송 tile (HomeTransfer); no drop-anywhere import to 미분류 (user 2026-10-16).
-  const dropEnabled = maintenance === null && view.kind !== "home" && view.kind !== "trash" && view.kind !== "similarity_review" && view.kind !== "settings" && view.kind !== "manga" && view.kind !== "notes" && view.kind !== "exchange" && view.kind !== "private_vault";
+  const dropEnabled = maintenance === null && view.kind !== "home" && view.kind !== "trash" && view.kind !== "similarity_review" && view.kind !== "settings" && view.kind !== "manga" && view.kind !== "notes" && view.kind !== "exchange";
   const dropClassificationId = view.kind === "classification" ? view.classificationId : null;
   function handleNativeDragEvent(event: NativeFileDropEvent, disposition: NativeFileDragDisposition) {
     const assetIds = activeNativeDragAssetIdsRef.current;
@@ -592,8 +574,6 @@ function LibraryWorkspace({ libraryRoot, subscribeDrops, startAssetDrag, subscri
   }
   function navigateView(next: AssetView, options: { fromHome?: boolean } = {}) {
     setHomeAssetLeaving(false);
-    // A vault recovery key shown once in Settings is lost if Settings closes (asks first).
-    if (view.kind === "settings" && !confirmLeaveVaultRecovery()) return;
     assetOpenRequest.current += 1;
     // Re-opening a settings section must switch to it even when the view object is unchanged.
     if (next.kind === "settings") setSettingsSectionRequest((current) => current + 1);
@@ -859,7 +839,6 @@ function LibraryWorkspace({ libraryRoot, subscribeDrops, startAssetDrag, subscri
               width={sidebarWidth} onWidthChange={setSidebarWidth} onNavigate={navigateView}
               reviewCount={reviewCount} trashCount={trashCount} onImportFiles={dropEnabled ? () => void importFiles() : undefined}
               unsortedCount={unsortedCount} onQueuesRequested={() => void refreshUnsortedCount().catch(() => undefined)}
-              privateVaultAvailable={privateVaultVisible}
               collections={collections}
               places={{ classifications: entries, albums, characters: characterHub.targets, characterGroups: characterHub.groups }}
               windowTail={<>
@@ -918,12 +897,7 @@ function LibraryWorkspace({ libraryRoot, subscribeDrops, startAssetDrag, subscri
             <div className="library-content">
               <section className="library-content__browser" aria-label="자산 내용">
                 <MotionScope><WorkspaceAreaSwitch view={view} shownView={shownView.current} hidden={workload.hidden} collections={collections} sidebarWidth={sidebarWidth} onShown={(destination) => { setShownArea(destination); pcTabShown(destination); }} onSettlingChange={setAreaSettling} ready={(host, area) => (area !== "collections" || (collectionsRead?.gateway === gateway && collectionsRead.root === libraryRoot)) && (area !== "assets" || !homeAsset || !requestedAsset || Boolean(host.querySelector(".asset-viewer"))) && viewReady(host)}><Suspense fallback={<DeferredViewFallback />}>
-                {view.kind === "private_vault" ? (
-                  privateVaultVisible && privateVaultStatus
-                    ? <ExternalVaultBrowser gateway={gateway} status={privateVaultStatus} onStatusChange={updatePrivateVaultStatus}
-                        onContentChanged={() => void refreshPrivateVaultStatus()} privacyMode={preferences.privacyMode} />
-                    : <DeferredViewFallback />
-                ) : view.kind === "home" ? (
+                {view.kind === "home" ? (
                   <HomeView collections={collections} collectionsReady={collectionsRead?.gateway === gateway && collectionsRead.root === libraryRoot} reviewCount={reviewCount} unsortedCount={unsortedCount} trashCount={trashCount}
                     overviewReady={trashRead?.gateway === gateway && trashRead.root === libraryRoot}
                     refreshVersion={assetRefresh} onNavigate={(next) => navigateView(next, { fromHome: true })} onOpenAsset={(assetId) => void openExisting(assetId, { fromHome: true })}
@@ -941,13 +915,12 @@ function LibraryWorkspace({ libraryRoot, subscribeDrops, startAssetDrag, subscri
                   <SettingsView
                     restoring={maintenance === "restore"}
                     onRestore={restoreBackup}
-                    onExit={() => { if (confirmLeaveVaultRecovery()) setView(settingsReturnViewRef.current); }}
+                    onExit={() => setView(settingsReturnViewRef.current)}
                     onImportFolder={beginMetadataImport}
                     metadataImportRunning={metadataImportWorks.some((work) => work.status === "running")}
                     onCollectionsChanged={refreshCollections}
                     onCloudCaptureSynced={handleCloudCaptureSync}
                     onRestoreCloudMetadata={restoreCloudMetadataBackup}
-                    onPrivateVaultChanged={async () => { await refreshPrivateVaultStatus(); }}
                     initialSection={view.section}
                     sectionRequest={settingsSectionRequest}
                     privacyMode={preferences.privacyMode}
@@ -1093,8 +1066,11 @@ const NO_RETAINED_AREAS: readonly string[] = [];
 function WorkspaceAreaSwitch({view, shownView, hidden, collections, sidebarWidth, onShown, onSettlingChange, ready, children}: {view: AssetView; shownView: AssetView; hidden: boolean; collections: CollectionSummary[]; sidebarWidth: number; onShown(area: string): void; onSettlingChange(settling: boolean): void; ready(host: HTMLElement, area: string): boolean; children: ReactNode}) {
   const chrome = useWorkspaceChrome();
   const area = workspaceSwitchKey(view), scope = JSON.stringify(view);
-  const indexWidth = (target: AssetView) => hasWorkspaceIndex(target, collections, chrome?.getMeta(JSON.stringify(target)) ?? null)
-    && !(workspaceArea(target) === "manga" && chrome?.indexHidden.manga) ? sidebarWidth : 0;
+  const indexWidth = (target: AssetView) => {
+    const targetArea = workspaceArea(target);
+    return hasWorkspaceIndex(target, collections, chrome?.getMeta(JSON.stringify(target)) ?? null)
+      && !(isIndexToggleableArea(targetArea) && chrome?.indexHidden[targetArea]) ? sidebarWidth : 0;
+  };
   // Rail tabs swap immediately without flashing (image -> image); keep the four main tabs
   // mounted while visible and release the inactive ones when hidden to the tray.
   // Shelf ⇄ work screen keeps the browser snapshot with the shared hero object.

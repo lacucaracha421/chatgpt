@@ -1,4 +1,4 @@
-import { FolderIcon, MagnifyingGlassIcon, PlusIcon, RectangleStackIcon } from "@heroicons/react/24/outline";
+import { MagnifyingGlassIcon, PlusIcon } from "@heroicons/react/24/outline";
 import { AREA_ICONS } from "../shared/ui/areaIcons";
 import type { IconGlyph } from "../shared/ui/IconButton";
 import { SidebarCloseIcon } from "../shared/ui/SidebarIcons";
@@ -10,8 +10,6 @@ import { EASE_STANDARD, reducedMotion } from "../shared/motion/curves";
 import lakomicsMark from "../brand/lakomics-mark.svg?no-inline";
 import type { AssetView, CollectionType, CollectionSummary } from "../library/types";
 import { useOptionalLibrary } from "../library/LibraryContext";
-import { useVaultExportJob, vaultExportProgressText } from "../external-vault/vaultExportJob";
-import { useVaultImportJob, vaultImportProgressText } from "../external-vault/vaultImportJob";
 import { ArtistIndex, isArtistView } from "../artists/ArtistIndex";
 import { useArtistOverview } from "../artists/artistStore";
 import { useFindData } from "./findData";
@@ -26,11 +24,10 @@ import { ChromeSettingsDock, ChromeTarget } from "./WorkspaceChrome";
 import { useWorkspaceChrome, type ChromeMeta } from "./WorkspaceChromeContext";
 import { clampSidebarWidth, MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH } from "./sidebarWidth";
 
-export function workspaceArea(view: AssetView): "home" | "assets" | "collections" | "manga" | "archive" | "notes" | "exchange" | "private_vault" | "manage" {
+export function workspaceArea(view: AssetView): "home" | "assets" | "collections" | "manga" | "archive" | "notes" | "exchange" | "manage" {
   if (view.kind === "home") return "home";
   if (view.kind === "notes") return "notes";
   if (view.kind === "exchange") return "exchange";
-  if (view.kind === "private_vault") return "private_vault";
   if (view.kind === "archive") return "archive";
   if (view.kind === "collections" || view.kind === "collection") return "collections";
   if (view.kind === "manga") return "manga";
@@ -47,7 +44,12 @@ export function hasWorkspaceIndex(view: AssetView, collections: CollectionSummar
   const workViewer = view.kind === "collection" && ["game", "movie", "av", "manga"].includes(collections.find(item => item.id === view.collectionId)?.type ?? "");
   return view.kind !== "collections" && !workViewer && !emptyIndex;
 }
-type RailArea = "home" | "assets" | "collections" | "manga" | "archive" | "notes" | "exchange" | "private_vault";
+/** Areas whose navigation sidebar can be collapsed and reopened from the toolbar. */
+const TOGGLEABLE_INDEX_AREAS = new Set(["assets", "manga", "archive", "exchange"]);
+export function isIndexToggleableArea(area: string): boolean {
+  return TOGGLEABLE_INDEX_AREAS.has(area);
+}
+type RailArea = "home" | "assets" | "collections" | "manga" | "archive" | "notes" | "exchange";
 const RAIL_AREAS: { key: RailArea; label: string; Icon: IconGlyph }[] = [
   { key: "home", label: "홈", Icon: AREA_ICONS.home },
   { key: "assets", label: "에셋", Icon: AREA_ICONS.assets },
@@ -73,7 +75,6 @@ type Props = {
   /** Null until read; read again whenever 더보기 or the 찾기 palette opens. */
   unsortedCount?: number | null;
   onQueuesRequested?: () => void;
-  privateVaultAvailable?: boolean;
   onImportFiles?: () => void;
   /** Folders, albums and characters the 찾기 palette matches by name. */
   places?: PlaceSources;
@@ -82,12 +83,8 @@ type Props = {
   windowTail?: ReactNode;
 };
 
-export function WorkspaceNavigation({ view, requestedView = view, settling = false, collectionType, width, onWidthChange, onNavigate, assetNavigation, reviewCount, trashCount, unsortedCount = null, onQueuesRequested, privateVaultAvailable = false, onImportFiles, places, collections = [], windowTail }: Props) {
+export function WorkspaceNavigation({ view, requestedView = view, settling = false, collectionType, width, onWidthChange, onNavigate, assetNavigation, reviewCount, trashCount, unsortedCount = null, onQueuesRequested, onImportFiles, places, collections = [], windowTail }: Props) {
   const chrome = useWorkspaceChrome();
-  const vaultImport = useVaultImportJob().job;
-  const vaultExport = useVaultExportJob();
-  const vaultImportText = vaultImport?.running ? vaultImportProgressText(vaultImport)
-    : vaultExport?.running ? vaultExportProgressText(vaultExport) : undefined;
   const area = workspaceArea(view);
   const requestedArea = workspaceArea(requestedView);
   const history = useRef<Partial<Record<ReturnType<typeof workspaceArea>, AssetView>>>({});
@@ -97,14 +94,19 @@ export function WorkspaceNavigation({ view, requestedView = view, settling = fal
   // A note opened from Home is not where the 메모 rail entry returns to.
   if (!quickAssetView) history.current[requestedArea] = requestedView.kind === "notes" && requestedView.noteId ? { kind: "notes" } : requestedView;
   const resize = useRef<{ id: number; x: number; width: number } | null>(null);
-  const areaName = { home: "홈", assets: "에셋", collections: "컬렉션", manga: "망가", archive: "서고", notes:"메모", exchange: "전송", private_vault: "비밀", manage: "더보기" }[area];
+  const areaName = { home: "홈", assets: "에셋", collections: "컬렉션", manga: "망가", archive: "서고", notes:"메모", exchange: "전송", manage: "더보기" }[area];
   const artistView = isArtistView(view);
   const areaTitle = view.kind === "settings" ? "설정" : area === "manage" ? "더보기" : areaName;
-  const canToggleIndex = area === "manga" && chrome != null;
+  const canToggleIndex = isIndexToggleableArea(area) && chrome != null;
   const hideIndex = !hasWorkspaceIndex(view, collections, chrome?.meta ?? null);
   // Hidden by the user, the index stays mounted: its search dialog and content survive and come back without reloading.
   const indexHiddenByUser = canToggleIndex && chrome.indexHidden[area] === true;
   const indexClosed = hideIndex || indexHiddenByUser;
+  const setHiddenIndexArea = chrome?.setHiddenIndexArea;
+  useLayoutEffect(() => {
+    setHiddenIndexArea?.(indexHiddenByUser && !hideIndex ? area : null);
+    return () => setHiddenIndexArea?.(null);
+  }, [setHiddenIndexArea, indexHiddenByUser, hideIndex, area]);
   const indexClip = useRef<HTMLDivElement>(null);
   const previousClosed = useRef(indexClosed);
   const indexEntrance = useRef(false);
@@ -136,14 +138,12 @@ export function WorkspaceNavigation({ view, requestedView = view, settling = fal
       return;
     }
     if (next === requestedArea && !quickAssetView) return;
-    onNavigate(history.current[next] ?? (next === "collections" ? { kind: "collections", typeFilter: collectionType, showcase: false } : next === "manga" ? { kind: "manga" } : next === "archive" ? { kind: "archive" } : next === "home" ? { kind: "home" } : next === "notes" ? { kind: "notes" } : next === "exchange" ? { kind: "exchange" } : next === "private_vault" ? { kind: "private_vault" } : { kind: "classification", classificationId: null }));
+    onNavigate(history.current[next] ?? (next === "collections" ? { kind: "collections", typeFilter: collectionType, showcase: false } : next === "manga" ? { kind: "manga" } : next === "archive" ? { kind: "archive" } : next === "home" ? { kind: "home" } : next === "notes" ? { kind: "notes" } : next === "exchange" ? { kind: "exchange" } : { kind: "classification", classificationId: null }));
   };
-  const entries = useNavigationEntries({ view, onNavigate, reviewCount, unsortedCount, trashCount, privateVaultAvailable, privateVaultActivity: vaultImportText, onImportFiles });
-  // 메모, 전송 and 비밀 are on the rail; the palette still finds them by name.
-  const moreEntries = entries.filter((entry) => entry.id !== "notes" && entry.id !== "exchange" && entry.id !== "private_vault");
+  const entries = useNavigationEntries({ view, onNavigate, reviewCount, unsortedCount, trashCount, onImportFiles });
+  // 메모 and 전송 are on the rail; the palette still finds them by name.
+  const moreEntries = entries.filter((entry) => entry.id !== "notes" && entry.id !== "exchange");
   const exchangeCount = entries.find((entry) => entry.id === "exchange")?.count ?? 0;
-  // 비밀 joins the rail only while its USB is attached.
-  const railAreas = privateVaultAvailable ? [...RAIL_AREAS, { key: "private_vault" as const, label: "비밀", Icon: AREA_ICONS.private_vault }] : RAIL_AREAS;
   const searchInfo = chrome?.meta?.search ?? null;
   const paletteSearch = searchInfo && chrome ? { info: searchInfo, apply: chrome.applySearch, open: chrome.openSearch } : null;
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -239,19 +239,16 @@ export function WorkspaceNavigation({ view, requestedView = view, settling = fal
             <span className="workspace-mark__word" aria-hidden="true">LAKOMICS</span>
           </span>
           <div className="workspace-deck__channels">
-            {railAreas.map(({ key, label }, index) => {
+            {RAIL_AREAS.map(({ key, label }, index) => {
               const count = key === "exchange" ? exchangeCount : 0;
-              const activity = key === "private_vault" ? vaultImportText : undefined;
-              const code = key === "private_vault" ? "USB" : String(index + 1).padStart(2, "0");
+              const code = String(index + 1).padStart(2, "0");
               return <button key={key} type="button" className="workspace-rail__item"
                 data-code={code}
-                data-vault={key === "private_vault" ? "" : undefined}
                 aria-current={requestedArea === key ? "page" : undefined}
-                aria-description={count > 0 ? `받은 파일 ${count}개` : activity}
+                aria-description={count > 0 ? `받은 파일 ${count}개` : undefined}
                 onClick={() => enterArea(key)}>
                 <span>{label}</span>
                 {count > 0 && <CountBadge variant="teal" className="workspace-rail__count" aria-hidden="true" value={count} max={99} />}
-                {activity && <span className="workspace-rail__activity" aria-hidden="true" />}
               </button>;
             })}
           </div>
@@ -270,7 +267,7 @@ export function WorkspaceNavigation({ view, requestedView = view, settling = fal
     <div className="workspace-index-slot" data-state={hideIndex || indexHiddenByUser ? "closed" : "open"} inert={hideIndex || indexHiddenByUser || chrome?.pending || undefined} aria-hidden={hideIndex || indexHiddenByUser || undefined} style={{ "--workspace-index-width": `${width}px` } as CSSProperties}>
       <div ref={indexClip} className="workspace-index-clip" hidden={indexClosed} style={{opacity: !indexClosed && settling && (previousClosed.current || indexEntrance.current) ? 0 : undefined}}>{indexContent.current}</div>
     </div>
-    <CommandPalette context={{ tab: area === "manage" || area === "exchange" || area === "private_vault" || area === "archive" ? "menu" : area, workType: view.kind === "collection" ? collections.find(work => work.id === view.collectionId)?.type : collectionType }} open={paletteOpen} onClose={() => setPaletteOpen(false)} entries={paletteEntries} recentKey={find.recentKey} loading={find.loading} error={find.error} search={paletteSearch} descriptionSearch={descriptionSearch} findPlaces={(query) => placeEntries(places, query, view, onNavigate)} findTags={findTags} fallbackFocus={() => paletteButton.current} />
+    <CommandPalette context={{ tab: area === "manage" || area === "exchange" || area === "archive" ? "menu" : area, workType: view.kind === "collection" ? collections.find(work => work.id === view.collectionId)?.type : collectionType }} open={paletteOpen} onClose={() => setPaletteOpen(false)} entries={paletteEntries} recentKey={find.recentKey} loading={find.loading} error={find.error} search={paletteSearch} descriptionSearch={descriptionSearch} findPlaces={(query) => placeEntries(places, query, view, onNavigate)} findTags={findTags} fallbackFocus={() => paletteButton.current} />
   </div>;
 }
 
@@ -281,26 +278,24 @@ function AssetIndexTop({ view, onNavigate, totalCount, artistCount, albumCount }
   artistCount: number | null;
   albumCount: number | null;
 }) {
-  return <nav className="classification-sidebar__pins asset-index__top" aria-label="에셋 보기">
-    <AssetIndexTopRow icon={<FolderIcon aria-hidden="true" />} label="전체" count={totalCount} selected={view.kind === "classification" && view.classificationId === null} onClick={() => onNavigate({ kind: "classification", classificationId: null })} />
-    <AssetIndexTopRow icon={<AREA_ICONS.artists aria-hidden="true" />} label="작가" count={artistCount} selected={view.kind === "artists" || view.kind === "creator"} onClick={() => onNavigate({ kind: "artists" })} />
-    <AssetIndexTopRow icon={<RectangleStackIcon aria-hidden="true" />} label="앨범" count={albumCount} selected={view.kind === "albums" || view.kind === "album"} onClick={() => onNavigate({ kind: "albums" })} />
+  return <nav className="asset-index__top" aria-label="에셋 보기">
+    <div className="asset-index__top-tray">
+      <AssetIndexTopRow label="전체" count={totalCount} selected={view.kind === "classification" && view.classificationId === null} onClick={() => onNavigate({ kind: "classification", classificationId: null })} />
+      <AssetIndexTopRow label="작가" count={artistCount} selected={view.kind === "artists" || view.kind === "creator"} onClick={() => onNavigate({ kind: "artists" })} />
+      <AssetIndexTopRow label="앨범" count={albumCount} selected={view.kind === "albums" || view.kind === "album"} onClick={() => onNavigate({ kind: "albums" })} />
+    </div>
   </nav>;
 }
 
-function AssetIndexTopRow({ icon, label, count, selected, onClick }: {
-  icon: ReactNode;
+function AssetIndexTopRow({ label, count, selected, onClick }: {
   label: string;
   count: number | null;
   selected: boolean;
   onClick: () => void;
 }) {
-  return <button type="button" className="classification-sidebar__quick-view" style={{ minHeight: "32px" }} aria-label={count === null ? label : `${label} ${formatIndexCount(count)}개`} aria-current={selected ? "page" : undefined} onClick={onClick}>
-    <span className="classification-sidebar__quick-view-surface">
-      {icon}
-      <span className="classification-sidebar__quick-view-label">{label}</span>
-      {count !== null && <span className="classification-sidebar__badge classification-sidebar__hover-count" style={{ color: "var(--color-faint)" }} aria-hidden="true">{formatIndexCount(count)}</span>}
-    </span>
+  return <button type="button" className="asset-index__top-btn" aria-label={count === null ? label : `${label} ${formatIndexCount(count)}개`} aria-current={selected ? "page" : undefined} onClick={onClick}>
+    <span className="asset-index__top-label">{label}</span>
+    {count !== null && <span className="asset-index__top-count" aria-hidden="true">{formatIndexCount(count)}</span>}
   </button>;
 }
 

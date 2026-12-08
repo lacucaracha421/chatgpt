@@ -15,7 +15,7 @@ import { type NavigationEntry } from "../shared/findEntries";
 export { NAVIGATION_GROUP_LABELS, type NavigationEntry, type NavigationEntryGroup } from "../shared/findEntries";
 
 type SettingsSection = NonNullable<Extract<AssetView, { kind: "settings" }>["section"]>;
-const SETTINGS_SECTIONS = ["frequent", "autoJobs", "display", "library", "connection", "catalog", "vault", "advanced"] as const satisfies readonly SettingsSection[];
+const SETTINGS_SECTIONS = ["frequent", "autoJobs", "display", "library", "connection", "catalog", "advanced"] as const satisfies readonly SettingsSection[];
 
 const ARTIST_KINDS: AssetView["kind"][] = ["artists", "creator"];
 const noSubscription = () => () => {};
@@ -27,8 +27,6 @@ export type NavigationEntryOptions = {
   /** Null while the count has not been read. */
   unsortedCount: number | null;
   trashCount: number;
-  privateVaultAvailable: boolean;
-  privateVaultActivity?: string;
   onImportFiles?: () => void;
 };
 
@@ -36,7 +34,7 @@ export type NavigationEntryOptions = {
  * Destinations and commands shared by the 더보기 panel and the 찾기 palette (rail items such as 메모 are filtered out of 더보기).
  * Review queues are listed first only while they have a count; otherwise they stay reachable as plain destinations.
  */
-export function useNavigationEntries({ view, onNavigate, reviewCount, unsortedCount, trashCount, privateVaultAvailable, privateVaultActivity, onImportFiles }: NavigationEntryOptions): NavigationEntry[] {
+export function useNavigationEntries({ view, onNavigate, reviewCount, unsortedCount, trashCount, onImportFiles }: NavigationEntryOptions): NavigationEntry[] {
   const workload = useWorkloadProfile();
   const received = useExchangeSnapshot().unseen;
   const root = useOptionalLibrary()?.library?.root;
@@ -55,7 +53,6 @@ export function useNavigationEntries({ view, onNavigate, reviewCount, unsortedCo
     // 링크 보관 left Home (HOME-CAL-001); this and 찾기 open its full screen.
     { id: "links", group: "go", label: "링크 보관", keywords: MORE_KEYWORDS.links, icon: <LinkIcon />, selected: view.kind === "home" && Boolean(view.links), run: go({ kind: "home", links: true }) },
     { id: "exchange", group: queued(received) ? "queue" : "go", label: MORE_LABELS.exchange, keywords: [...MORE_KEYWORDS.exchange ?? [], "태블릿"], icon: <AREA_ICONS.exchange />, count: queued(received) ? received : undefined, selected: view.kind === "exchange", run: go({ kind: "exchange" }) },
-    ...(privateVaultAvailable ? [{ id: "private_vault", group: "go" as const, label: MORE_LABELS.private_vault, keywords: MORE_KEYWORDS.private_vault, icon: <AREA_ICONS.private_vault />, activity: privateVaultActivity, selected: view.kind === "private_vault", run: go({ kind: "private_vault" }) }] : []),
     { id: "artists", group: "go", label: MORE_LABELS.artists, keywords: MORE_KEYWORDS.artists, icon: <AREA_ICONS.artists />, selected: ARTIST_KINDS.includes(view.kind), run: go({ kind: "artists" }) },
     { id: "trash", group: "go", label: MORE_LABELS.trash, icon: <TrashIcon />, count: totalTrashCount > 0 ? totalTrashCount : undefined, selected: view.kind === "trash", run: go({ kind: "trash" }) },
     { id: "settings", group: "go", label: MORE_LABELS.settings, icon: <AREA_ICONS.settings />, selected: view.kind === "settings", run: go({ kind: "settings" }) },

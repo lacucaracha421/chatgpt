@@ -18,7 +18,7 @@ type CacheStatus = {bytes:number; count:number; limit:number};
 declare const __APP_VERSION__: string | undefined;
 const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev';
 
-export function Settings({status, onStatus, onClose, onCacheCleared, onOpenVault, section}: {status: Status; onStatus(status: Status): void; onClose(): void; onCacheCleared():void; /** Only until a vault USB has been chosen; afterwards Home shows the vault icon. */ onOpenVault?():void;
+export function Settings({status, onStatus, onClose, onCacheCleared, section}: {status: Status; onStatus(status: Status): void; onClose(): void; onCacheCleared():void;
   /** A 찾기 "설정 › …" pick: that group is scrolled into view (at once when Settings opens with it). */ section?:{id:TabletSettingsSection;request:number}|null}) {
   const [endpoint, setEndpoint] = useState(status.endpoint);
   const [token, setToken] = useState('');
@@ -115,10 +115,6 @@ export function Settings({status, onStatus, onClose, onCacheCleared, onOpenVault
           />
           <ThumbnailWarmSetting/>
         </SettingsGroup>
-
-        {onOpenVault && <SettingsGroup title={SETTINGS_SECTION_LABELS.vault}>
-          <SettingsRow name="비밀 보관함" control={<Button variant="quiet" type="button" onClick={onOpenVault}>연결</Button>} />
-        </SettingsGroup>}
 
         <SettingsGroup title="정보">
           <SettingsRow name="버전" value={`${APP_VERSION} · Android`} />

@@ -1,13 +1,9 @@
 import type { ReactNode } from "react";
 import { Squares2X2Icon } from "@heroicons/react/24/outline";
-import { SidebarOpenIcon } from "../shared/ui/SidebarIcons";
 import { ViewToolbar } from "../layout/ViewToolbar";
 import type { ViewChromeSpec } from "../layout/WorkspaceChrome";
-import { useWorkspaceChrome } from "../layout/WorkspaceChromeContext";
-import { Button } from "../shared/ui/Button";
 import { Menu } from "../shared/ui/Menu";
 import { SectionBar } from "../shared/ui/SectionBar";
-import { SectionDropMount, useSectionDrop } from "../shared/ui/useSectionDrop";
 import { displayDateTime } from "../shared/displayDate";
 
 export type MangaSource = "all" | "bookmarked" | "local" | "somi";
@@ -39,20 +35,25 @@ export function MangaToolbar({ source, onSourceChange, countLabel, filterToken, 
   countLabel?: string; filterToken?: ReactNode; quickFilter?: ReactNode; controls?: ReactNode; refreshedAt?: string | null;
   actions?: ReactNode; chrome?: ViewChromeSpec; ariaLabel?: string;
 }) {
-  const workspace = useWorkspaceChrome();
-  const sectionDrop = useSectionDrop({ label: "망가 출처", className: "manga-section-bar", value: source, onChange: onSourceChange, trailing: controls, options: sourceOptions });
-  return <>
-    <ViewToolbar sectionDrop={sectionDrop} title="망가" ariaLabel={ariaLabel}
-      leadingAction={workspace?.indexHidden.manga && <Button type="button" size="icon" variant="ghost" aria-label="사이드바 보이기" onClick={() => workspace.setIndexHidden("manga", false)}><SidebarOpenIcon aria-hidden="true" /></Button>}
-      titleAccessory={<>
+  const sectionBar = <SectionBar
+    placement="toolbar"
+    label="망가 출처"
+    className="manga-section-bar"
+    value={source}
+    onChange={onSourceChange}
+    options={sourceOptions}
+    afterSwitch={<>
       {filterToken}
       {countLabel && <span className="manga-toolbar__count">{countLabel}</span>}
+    </>}
+    trailing={<>
       <div className="manga-toolbar__refresh">
         {quickFilter}
         {refreshedAt && <time dateTime={refreshedAt}>갱신 {displayDateTime(refreshedAt, new Date(), { withTime: true })}</time>}
         {actions}
       </div>
-    </>} chrome={chrome} />
-    <SectionDropMount host=".manga-browser" target=".manga-browser__content">{sectionDrop.inline}</SectionDropMount>
-  </>;
+      {controls}
+    </>}
+  />;
+  return <ViewToolbar sectionBar={sectionBar} sidebarArea="manga" title="망가" ariaLabel={ariaLabel} chrome={chrome} />;
 }

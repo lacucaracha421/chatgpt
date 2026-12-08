@@ -18,7 +18,6 @@ use crate::library::{
     igdb::{IgdbClient, IgdbImageSize},
     mangadex,
     tmdb::{TmdbClient, TmdbImageSize},
-    external_vault::{EncryptedVaultMedia, EncryptedVaultMediaVariant},
     Library, MediaVariant, MAX_WORK_ARTWORK_BYTES,
 };
 
@@ -392,9 +391,6 @@ pub(crate) fn media_response_with_range(
     path: &str,
     range_header: Option<&str>,
 ) -> Response<Vec<u8>> {
-    if let Some((variant, item_id)) = parse_encrypted_vault_path(path) {
-        return encrypted_vault_response(library, method, &item_id, variant, range_header);
-    }
     if let Some((is_thumb, item_id)) = parse_archive_path(path) {
         return archive_response(library, method, &item_id, is_thumb, range_header);
     }
@@ -604,8 +600,6 @@ pub(crate) fn media_response_with_range(
         };
     }
 
-    // Encrypted Private Vault items are served only by the `/vault-*` routes above; the
-    // shared routes never resolve them.
     match library.resolve_media_with_revision(&asset_id, variant) {
         Ok((media, _)) if matches!(variant, MediaVariant::Playback) => {
             playback_response(media, range_header)
@@ -868,99 +862,6 @@ fn playback_response(
         )
         .body(bytes)
         .expect("validated range response is valid")
-}
-
-/// `/vault-asset/<id>`, `/vault-thumbnail/<id>[/v<n>]` and `/vault-playback/<id>`: routes
-/// that only ever serve the unlocked encrypted Private Vault and never touch the disk while
-/// it is locked.
-fn parse_encrypted_vault_path(path: &str) -> Option<(EncryptedVaultMediaVariant, String)> {
-    let mut segments = path.strip_prefix('/')?.split('/');
-    let variant = match segments.next()? {
-        "vault-asset" => EncryptedVaultMediaVariant::Asset,
-        "vault-thumbnail" => EncryptedVaultMediaVariant::Thumbnail,
-        "vault-playback" => EncryptedVaultMediaVariant::Playback,
-        _ => return None,
-    };
-    let item_id = segments.next()?.to_owned();
-    if variant == EncryptedVaultMediaVariant::Thumbnail {
-        if let Some(revision) = segments.next() {
-            let number = revision.strip_prefix('v')?;
-            if number.is_empty() || !number.bytes().all(|byte| byte.is_ascii_digit()) {
-                return None;
-            }
-        }
-    }
-    (segments.next().is_none()).then_some((variant, item_id))
-}
-
-fn encrypted_vault_response(
-    library: Option<&Library>,
-    method: &Method,
-    item_id: &str,
-    variant: EncryptedVaultMediaVariant,
-    range_header: Option<&str>,
-) -> Response<Vec<u8>> {
-    if method != Method::GET {
-        return no_store(empty_response(StatusCode::METHOD_NOT_ALLOWED));
-    }
-    if uuid::Uuid::parse_str(item_id).is_err() {
-        return no_store(empty_response(StatusCode::BAD_REQUEST));
-    }
-    let Some(library) = library else {
-        return no_store(empty_response(StatusCode::NOT_FOUND));
-    };
-    match library.encrypted_vault_media(item_id, variant) {
-        Ok(media) => encrypted_vault_media_response(media, range_header),
-        Err(error) => encrypted_vault_error_response(&error),
-    }
-}
-
-fn encrypted_vault_error_response(error: &LibraryError) -> Response<Vec<u8>> {
-    no_store(empty_response(match error {
-        LibraryError::EncryptedVaultLocked => StatusCode::LOCKED,
-        LibraryError::AssetNotFound => StatusCode::NOT_FOUND,
-        _ => StatusCode::INTERNAL_SERVER_ERROR,
-    }))
-}
-
-/// Decrypts only what the response needs. Videos (and any request carrying a Range header)
-/// use the same range rules as main-library playback, including the chunk limit.
-fn encrypted_vault_media_response(
-    mut media: EncryptedVaultMedia,
-    range_header: Option<&str>,
-) -> Response<Vec<u8>> {
-    let total = media.len();
-    if range_header.is_none() && !media.video {
-        return match media.read_range(0, total) {
-            Ok(bytes) if bytes.len() as u64 == total => no_store(
-                Response::builder()
-                    .status(StatusCode::OK)
-                    .header(CONTENT_TYPE, media.mime)
-                    .header(CONTENT_LENGTH, total.to_string())
-                    .body(bytes)
-                    .expect("vault media response is valid"),
-            ),
-            _ => no_store(empty_response(StatusCode::INTERNAL_SERVER_ERROR)),
-        };
-    }
-    let Some((start, end)) = range_header.and_then(|value| parse_range(value, total)) else {
-        return no_store(range_not_satisfiable(total));
-    };
-    let end = end.min(start.saturating_add(PLAYBACK_CHUNK_LIMIT - 1));
-    let length = end - start + 1;
-    match media.read_range(start, length) {
-        Ok(bytes) if bytes.len() as u64 == length => no_store(
-            Response::builder()
-                .status(StatusCode::PARTIAL_CONTENT)
-                .header(CONTENT_TYPE, media.mime)
-                .header(ACCEPT_RANGES, "bytes")
-                .header(CONTENT_LENGTH, length.to_string())
-                .header(CONTENT_RANGE, format!("bytes {start}-{end}/{total}"))
-                .body(bytes)
-                .expect("vault range response is valid"),
-        ),
-        _ => no_store(empty_response(StatusCode::INTERNAL_SERVER_ERROR)),
-    }
 }
 
 fn no_store(mut response: Response<Vec<u8>>) -> Response<Vec<u8>> {
@@ -1261,6 +1162,4 @@ fn archive_response(
 #[path = "media_protocol_tests.rs"]
 mod tests;
 
-#[cfg(test)]
-#[path = "media_protocol_encrypted_vault_tests.rs"]
-mod encrypted_vault_tests;
+

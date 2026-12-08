@@ -6,7 +6,11 @@
   background: var(--color-bg);
 }
 
-.similarity-review__scan { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--color-border); background: var(--color-toolbar); }
+.similarity-review__subbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--color-border); background: var(--color-toolbar); }
+.similarity-review__scan { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); flex: 1 1 auto; min-width: 0; }
+.similarity-review__scan--compact { flex: 0 1 auto; margin-left: auto; }
+.similarity-review__scan--compact strong { font-size: var(--type-meta); font-weight: 500; color: var(--color-muted); }
+.similarity-review__scan--compact .similarity-review__progress { width: 160px; }
 .similarity-review__scan > div { display: grid; min-width: 0; flex: 1; gap: var(--space-1); }
 .similarity-review__scan strong { font-size: var(--type-body); font-weight: 600; line-height: var(--line-ui); }
 .similarity-review__scan span { color: var(--color-muted); font-size: var(--type-meta); font-variant-numeric: tabular-nums; }
@@ -35,7 +39,7 @@
 .similarity-review__preview > .ui-badge--scrim { position: absolute; top: var(--space-2); left: var(--space-2); }
 /* 깜빡임 / 와이프: both shared compare surfaces stack across the whole image row. */
 .similarity-review__comparison:not([data-mode="side"]) > .image-compare__surface { grid-column: 1 / -1; }
-.similarity-review__compare-tools { padding: var(--space-3) var(--space-4) 0; }
+.similarity-review__compare-tools { padding: 0; }
 .similarity-review__comparison > .similarity-clues { grid-column: 1 / -1; grid-row: 2; margin-top: var(--space-3); }
 /* The old per-panel <dl>, filename and top difference line are gone. */
 

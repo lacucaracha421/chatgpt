@@ -459,39 +459,6 @@ describe("libraryGateway revisit contract", () => {
 });
 
 
-describe("libraryGateway encrypted vault contract", () => {
-  beforeEach(() => invoke.mockClear());
-
-  it("uses stable commands and payloads for the encrypted vault", async () => {
-    await libraryGateway.getEncryptedVaultStatus!();
-    expect(invoke).toHaveBeenCalledWith("encrypted_vault_status");
-    await libraryGateway.createEncryptedVault!("/media/usb", "pw", true);
-    expect(invoke).toHaveBeenCalledWith("create_encrypted_vault", { root: "/media/usb", password: "pw", remember: true });
-    await libraryGateway.unlockEncryptedVault!({ kind: "recoveryKey", value: "ab" }, false);
-    expect(invoke).toHaveBeenCalledWith("unlock_encrypted_vault", { secret: { kind: "recoveryKey", value: "ab" }, remember: false });
-    await libraryGateway.lockEncryptedVault!();
-    expect(invoke).toHaveBeenCalledWith("lock_encrypted_vault");
-    await libraryGateway.forgetEncryptedVaultKey!();
-    expect(invoke).toHaveBeenCalledWith("forget_encrypted_vault_key");
-    await libraryGateway.changeEncryptedVaultPassword!({ kind: "password", value: "old" }, "new");
-    expect(invoke).toHaveBeenCalledWith("change_encrypted_vault_password", { current: { kind: "password", value: "old" }, newPassword: "new" });
-    const query = { kind: null, offset: 0, limit: 80 } as const;
-    await libraryGateway.listEncryptedVaultItems!(query);
-    expect(invoke).toHaveBeenCalledWith("list_encrypted_vault_items", { query });
-    await libraryGateway.setEncryptedVaultTitle!("item-1", "제목");
-    expect(invoke).toHaveBeenCalledWith("set_encrypted_vault_title", { itemId: "item-1", title: "제목" });
-    await libraryGateway.previewEncryptedVaultSidecarCleanup!();
-    expect(invoke).toHaveBeenCalledWith("preview_encrypted_vault_sidecar_cleanup");
-    await libraryGateway.applyEncryptedVaultSidecarCleanup!();
-    expect(invoke).toHaveBeenCalledWith("apply_encrypted_vault_sidecar_cleanup");
-    const onProgress = vi.fn();
-    await libraryGateway.importIntoEncryptedVault!("/home/me/old", onProgress);
-    expect(invoke).toHaveBeenCalledWith("import_into_encrypted_vault", { sourceFolder: "/home/me/old", onProgress: expect.any(Channel) });
-    invoke.mock.lastCall![1].onProgress.onmessage({ processed: 1, total: 2, imported: 1, skipped: 0, failed: 0 });
-    expect(onProgress).toHaveBeenCalledWith({ processed: 1, total: 2, imported: 1, skipped: 0, failed: 0 });
-  });
-});
-
 it("streams grouped count through Channel and sends edition requests", async () => {
   const query = { provider: "kHentai" as const, text: "love", sort: "latest" as const, scope: "all" as const, page: 0, pageSize: 48 };
   const onEvent = vi.fn();

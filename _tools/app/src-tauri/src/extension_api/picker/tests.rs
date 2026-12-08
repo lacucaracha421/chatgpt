@@ -9,9 +9,7 @@ use std::{
 
 use super::*;
 use crate::extension_api::{dispatch_with_picker, EXTENSION_ORIGIN};
-use crate::library::models::{
-    ClassificationKind, CreateClassification, EncryptedVaultItemKind, EncryptedVaultQuery,
-};
+use crate::library::models::{ClassificationKind, CreateClassification};
 
 const TOKEN: &str = "secret";
 const BEARER: Option<&str> = Some("Bearer secret");
@@ -447,7 +445,7 @@ fn picker_batch_draws_each_image_with_equal_chance_and_varies_by_seed() {
 }
 
 #[test]
-fn picker_never_serves_trash_video_vault_or_assets_with_missing_files() {
+fn picker_never_serves_trash_video_or_assets_with_missing_files() {
     let (root, library) = library();
     let pool = folder(&library, "Pool", None);
     add_asset(&library, "good", "image", "normal", "png", &[&pool]);
@@ -459,34 +457,6 @@ fn picker_never_serves_trash_video_vault_or_assets_with_missing_files() {
     add_asset(&library, "no-thumbnail", "image", "normal", "png", &[&pool]);
     fs::remove_file(root.path().join("thumbnails/no-thumbnail.webp")).unwrap();
     add_asset(&library, "document", "image", "normal", "pdf", &[&pool]);
-
-    // An encrypted-vault image and a plain private-vault index are separate stores.
-    let outside = tempfile::tempdir().unwrap();
-    let vault = outside.path().join("vault-store");
-    let source = outside.path().join("vault-source");
-    fs::create_dir(&vault).unwrap();
-    fs::create_dir(&source).unwrap();
-    let png = image::RgbImage::from_pixel(8, 8, image::Rgb([9, 90, 190]));
-    png.save(source.join("secret.png")).unwrap();
-    library
-        .create_encrypted_vault(&vault, "correct horse", false)
-        .unwrap();
-    library
-        .import_into_encrypted_vault(&source, &mut |_| {})
-        .unwrap();
-    let vault_id = library
-        .list_encrypted_vault_items(EncryptedVaultQuery {
-            kind: Some(EncryptedVaultItemKind::Image),
-            offset: 0,
-            limit: 1,
-            trashed: false,
-            folder_id: None,
-            unfiled_only: false,
-        })
-        .unwrap()
-        .items[0]
-        .id
-        .clone();
 
     for _ in 0..5 {
         let response = post_batch(
@@ -509,7 +479,6 @@ fn picker_never_serves_trash_video_vault_or_assets_with_missing_files() {
         "no-original",
         "no-thumbnail",
         "document",
-        vault_id.as_str(),
         "missing",
     ] {
         for route in ["thumbnail", "original"] {

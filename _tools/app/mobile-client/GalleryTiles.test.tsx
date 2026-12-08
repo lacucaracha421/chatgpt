@@ -110,24 +110,6 @@ it('cancels a long press after movement or gallery scroll',()=>{
  view.unmount();
 });
 
-it('vault mode keeps the tile layout but never uses the library media client',()=>{
- vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
- vi.stubGlobal('IntersectionObserver',class{constructor(private callback:(entries:{isIntersecting:boolean}[])=>void){} observe(){this.callback([{isIntersecting:true}]);} disconnect(){}});
- const spies=[vi.spyOn(media,'loadThumbnail'),vi.spyOn(media,'prefetchThumbnails'),vi.spyOn(media,'mediaTicket'),vi.spyOn(media,'invalidateTicket'),vi.spyOn(warm,'warmOriginalTickets')];
- const onReady=vi.fn();
- const items=[{id:'shaped',kind:'image',preview:'https://app.lakomics.local/vault/s/a'},{id:'bare',kind:'video'}];
- render(<Gallery items={items} vault={{label:asset=>`항목 ${asset.id}`}} density={1} identity="vault" restoreScroll={0} onScroll={()=>{}} onOpen={()=>{}} onReady={onReady} onNearEnd={()=>{}} paused={false}/>);
- const tile=screen.getByRole('button',{name:'항목 shaped'});
- expect(screen.getByRole('button',{name:'항목 bare'}).querySelector('.missing-media')).toBeTruthy();
- const image=tile.querySelector('img')!;
- Object.defineProperties(image,{naturalWidth:{value:300},naturalHeight:{value:200}});
- fireEvent.load(image);
- expect(onReady).toHaveBeenCalledWith(expect.objectContaining({id:'shaped',ratio:1.5}));
- fireEvent.error(image);
- expect(tile.querySelector('img')).toBeNull();
- for(const spy of spies)expect(spy).not.toHaveBeenCalled();
-});
-
 it('uses one duration pill and touch-only selection indicators, with quiet date counts',()=>{
  vi.stubGlobal('ResizeObserver',class{observe(){}disconnect(){}});
  const items=[{id:'one',kind:'video',preview:'data:image/png;base64,AA',width:600,height:600,duration_ms:42000,favorite:true,collected_at:'2026-09-28'}, {id:'two',kind:'image',preview:'data:image/png;base64,AA',width:600,height:600,collected_at:'2026-09-28'}];

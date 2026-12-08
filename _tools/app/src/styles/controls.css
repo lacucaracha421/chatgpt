@@ -641,6 +641,15 @@ select.ui-text-input {
   flex: none;
 }
 
+.ui-section-bar--toolbar {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border-bottom: 0;
+  background: transparent;
+}
+
 .ui-section-bar > .ui-segmented {
   flex: 0 1 auto;
   min-width: 0;

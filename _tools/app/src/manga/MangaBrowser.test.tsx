@@ -377,12 +377,11 @@ describe("MangaBrowser", () => {
     await user.click(screen.getByRole("menuitemradio", { name: "페이지 많은 순" }));
     expect(container.querySelectorAll(".manga-card__title")[0]).toHaveTextContent("T1");
     expect(screen.queryByRole("slider", { name: "카드 크기" })).not.toBeInTheDocument();
-    // The source switch is the section bar under the top bar, with the 보기 menu at its right end.
+    // The source switch and 보기 menu live together in the unified top bar.
     const titlebar = within(screen.getByTestId("shared-titlebar"));
-    expect(titlebar.queryByRole("radiogroup", { name: "망가 출처" })).not.toBeInTheDocument();
-    const bar = screen.getByRole("radiogroup", { name: "망가 출처" }).closest(".ui-section-bar") as HTMLElement;
+    const bar = titlebar.getByRole("radiogroup", { name: "망가 출처" }).closest(".ui-section-bar") as HTMLElement;
+    expect(bar).toHaveClass("ui-section-bar--toolbar");
     expect(within(bar).getByRole("button", { name: "보기" })).toBeVisible();
-    expect(titlebar.queryByRole("button", { name: "보기" })).not.toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "로컬" })).toHaveAttribute("aria-checked", "true");
   });
 

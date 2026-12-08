@@ -10,8 +10,6 @@ import { displayCount } from "../shared/displayDate";
 import { LightweightModeToggle } from "../app/WorkloadControls";
 import { nativeWorkload } from "../app/workloadProfile";
 import type { QuietCharacterAutomationState } from "../characters/useCharacterAutomation";
-import { useVaultExportJob } from "../external-vault/vaultExportJob";
-import { useVaultImportJob } from "../external-vault/vaultImportJob";
 import type { MetadataImportWork } from "../ingestion/metadataImport";
 import type { DropProgress, IngestionWork } from "../ingestion/useFileDrop";
 import { usePublicationJobs } from "../library/publicationJobs";
@@ -75,8 +73,6 @@ export function StatusCenter({
   useBackHandler(() => setOpen(false), 90, open);
   const publicationJobs = Object.values(usePublicationJobs()).filter(Boolean);
   const inbox = useAutoTagInboxStatus();
-  const vaultImport = useVaultImportJob().job;
-  const vaultExport = useVaultExportJob();
 
   const manualCharacterWork = Boolean(characterAutomation.activeWork?.cause === "manual_scan"
     && (characterAutomation.activeWork.active || characterAutomation.activeWork.freshRemaining > 0));
@@ -94,22 +90,18 @@ export function StatusCenter({
   const authority = authoritySyncSummary(authorityHealth);
 
   const activeCount = publicationJobs.filter((job) => job.running).length
-    + Number(Boolean(vaultImport?.running))
-    + Number(Boolean(vaultExport?.running))
     + Number(characterAutomation.historyRefreshActive)
     + Number(manualCharacterWork)
     + Number(libraryProgress !== null)
     + userWorks.filter((work) => work.status === "running").length;
   const problemCount = Number(Boolean(inbox.status?.error)) + publicationJobs.filter((job) => job.error).length
-    + Number(Boolean(vaultImport?.error))
-    + Number(Boolean(vaultExport?.error))
     + Number(Boolean(characterAutomation.persistentError))
     + characterFailures
     + Number(Boolean(similarityIndex?.failed || similarityIndex?.message))
     + visibleWorks.filter((work) => work.status === "failed" || (work.status === "completed" && work.failures.length > 0)).length
     + cloudProblems
     + authority.problemCount;
-  const workCount = publicationJobs.length + Number(Boolean(vaultImport)) + Number(Boolean(vaultExport))
+  const workCount = publicationJobs.length
     + Number(characterCounted) + Number(libraryVisible) + userWorks.length;
 
   const state = problemCount > 0 ? "attention" : activeCount > 0 ? "active" : workCount > 0 ? "available" : reviewCount > 0 ? "queue" : "idle";
@@ -128,7 +120,7 @@ export function StatusCenter({
 
   const go = (view: AssetView) => { setOpen(false); onNavigate(view); };
   const activities = useStatusActivities({ characterAutomation, progress, similarityIndex, works, retryWork, dismissWork,
-    openExisting: id => { setOpen(false); openExisting(id); }, cloud, publicationJobs, vaultImport, vaultExport, inbox, go });
+    openExisting: id => { setOpen(false); openExisting(id); }, cloud, publicationJobs, inbox, go });
   const queues = [
     { id: "review", label: "유사 이미지 검토", count: reviewCount, icon: <Square2StackIcon />, view: { kind: "similarity_review" } as const },
     { id: "unsorted", label: "미분류", count: unsortedCount ?? 0, icon: <InboxIcon />, view: { kind: "unsorted" } as const },

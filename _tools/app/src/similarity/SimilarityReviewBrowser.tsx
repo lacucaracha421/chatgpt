@@ -1,7 +1,7 @@
 import { BusyLabel } from "../shared/ui/BusyLabel";
 import { AssetImage } from "../privacy/AssetImage";
 import { Square2StackIcon } from "@heroicons/react/24/outline";
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { SimilarityClues } from "./SimilarityClues";
 import { assetClueSide, choiceLabel, EMPTY_CLUES, reasonSentence, sideNames, SIMILARITY_CHOICES } from "./clues";
 import { assetUrl } from "../assets/mediaUrl";
@@ -31,15 +31,13 @@ const NO_VIDEO_SELECTION: string[] = [];
 
 export function SimilarityReviewBrowser({ videoAssetIds = NO_VIDEO_SELECTION, ...props }: Props) {
   const [mode, setMode] = useState<"image" | "video">(videoAssetIds.length >= 2 ? "video" : "image");
+  const modeTabs = <Tabs label="검토 미디어" tabs={[{ value: "image", label: "이미지" }, { value: "video", label: "영상" }]} value={mode} onChange={setMode} />;
   return <div className="similarity-review-workspace">
-    <div className="similarity-review-workspace__tabs">
-      <Tabs label="검토 미디어" tabs={[{ value: "image", label: "이미지" }, { value: "video", label: "영상" }]} value={mode} onChange={setMode} />
-    </div>
-    {mode === "video" ? <VideoSimilarityPanel assetIds={videoAssetIds} onClose={props.onClose} /> : <ImageSimilarityReviewBrowser {...props} />}
+    {mode === "video" ? <VideoSimilarityPanel assetIds={videoAssetIds} onClose={props.onClose} modeTabs={modeTabs} /> : <ImageSimilarityReviewBrowser {...props} modeTabs={modeTabs} />}
   </div>;
 }
 
-function ImageSimilarityReviewBrowser({ gateway, onCountChange, onClose }: Props) {
+function ImageSimilarityReviewBrowser({ gateway, onCountChange, onClose, modeTabs }: Props & { modeTabs: ReactNode }) {
   const [review, setReview] = useState<SimilarityReviewSummary | null>(null);
   const reviewRef = useRef<SimilarityReviewSummary | null>(null);
   const [staged, setStaged] = useState<{review: SimilarityReviewSummary; count: number; generation: number} | null>(null);
@@ -176,21 +174,28 @@ function ImageSimilarityReviewBrowser({ gateway, onCountChange, onClose }: Props
     reviewRef.current = staged.review;
     setReview(staged.review); setTotalCount(staged.count); onCountChange(staged.count); setStaged(null);
   };
+  const hasScan = Boolean(gateway.startImageSimilarityScan && gateway.runImageSimilarityScanBatch);
   return <section className="similarity-review" aria-label="유사 이미지 검토" onKeyDown={(event) => event.stopPropagation()}>
     <ViewToolbar
       title="유사 이미지 검토"
+      titleAccessory={modeTabs}
       chrome={{ status: review && initialTotal > 0 ? <span>{current} / {initialTotal}</span> : undefined }}
     />
     {message && <Toast onDismiss={() => setMessage(null)}>{message}</Toast>}
-    {gateway.startImageSimilarityScan && gateway.runImageSimilarityScanBatch && <HistoricalScanStatus
-      scan={scan}
-      running={scanRunning}
-      onRun={() => void runHistoricalScan()}
-    />}
+    {(review || hasScan) && (
+      <div className="similarity-review__subbar">
+        {review && <CompareTools className="similarity-review__compare-tools" state={compare} names={names} />}
+        {hasScan && <HistoricalScanStatus
+          scan={scan}
+          running={scanRunning}
+          compact={Boolean(review)}
+          onRun={() => void runHistoricalScan()}
+        />}
+      </div>
+    )}
     {loading && !review ? <Skeleton className="similarity-review__skeleton" label="유사 이미지를 불러오는 중" /> : !review ? (
       <EmptyState icon={Square2StackIcon} title="검토할 유사 이미지 없음">새 이미지 추가 시 여기에 표시</EmptyState>
     ) : <>
-      <CompareTools className="similarity-review__compare-tools" state={compare} names={names} />
       <div className="similarity-review__pairs">
         {[review, ...(staged ? [staged.review] : [])].map(pair => <ReviewPair key={pair.id} review={pair} compare={compare} visible={pair.id === review.id} onReady={pair.id === staged?.review.id ? promote : undefined} />)}
       </div>
@@ -208,9 +213,10 @@ function ImageSimilarityReviewBrowser({ gateway, onCountChange, onClose }: Props
   </section>;
 }
 
-function HistoricalScanStatus({ scan, running, onRun }: {
+function HistoricalScanStatus({ scan, running, compact = false, onRun }: {
   scan: ImageSimilarityScan | null | undefined;
   running: boolean;
+  compact?: boolean;
   onRun(): void;
 }) {
   const detail = scan === undefined
@@ -221,17 +227,17 @@ function HistoricalScanStatus({ scan, running, onRun }: {
         ? `검사 완료 · 검토 ${scan.reviewsCreated.toLocaleString()}건 발견`
         : `${running ? "검사 중" : "일시 중지"} · ${scan.comparedPairs.toLocaleString()} / ${scan.totalPairs.toLocaleString()}쌍`;
   const action = scan && !scan.completed ? "검사 이어가기" : scan?.completed ? "다시 검사" : "기존 보관함 검사";
-  return <section className="similarity-review__scan" aria-label="기존 보관함 유사 이미지 검사">
+  return <section className={`similarity-review__scan${compact ? " similarity-review__scan--compact" : ""}`} aria-label="기존 보관함 유사 이미지 검사">
     <div>
       <strong><BusyLabel busy={scan === undefined} idle={detail}>검사 상태 확인 중</BusyLabel></strong>
-      {scan && <span>{scan.totalAssets.toLocaleString()}개 대상 · 해시 미준비 {scan.skippedAssets.toLocaleString()}개</span>}
-      {scan && scan.totalPairs > 0 && (
+      {scan && !compact && <span>{scan.totalAssets.toLocaleString()}개 대상 · 해시 미준비 {scan.skippedAssets.toLocaleString()}개</span>}
+      {scan && scan.totalPairs > 0 && (!compact || running || !scan.completed) && (
         <div className="similarity-review__progress" role="progressbar" aria-label="기존 보관함 검사 진행률" aria-valuemin={0} aria-valuemax={scan.totalPairs} aria-valuenow={scan.comparedPairs}>
           <span className="similarity-review__progress-fill" style={{ width: `${Math.min(100, Math.round((scan.comparedPairs / scan.totalPairs) * 100))}%` }} />
         </div>
       )}
     </div>
-    <Button variant="secondary" disabled={running || scan === undefined} onClick={onRun}><BusyLabel busy={!!(running)} idle={action}>검사 중</BusyLabel></Button>
+    <Button size={compact ? "sm" : undefined} variant="secondary" disabled={running || scan === undefined} onClick={onRun}><BusyLabel busy={!!(running)} idle={action}>검사 중</BusyLabel></Button>
   </section>;
 }
 

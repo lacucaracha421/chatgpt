@@ -79,7 +79,7 @@ export function HomeQuickMemo({ store, root, delay = QUICK_MEMO_SAVE_DELAY, onOp
   const unavailable = !store || !state.ready ? "loading" : !state.unlocked || state.keyringLocked ? "locked" : note && (note.concealed || note.readOnly) ? "hidden" : null;
   const shown = draft ?? note?.body ?? "";
   return <section className="home-attention-section home-tool home-qmemo" aria-label="빠른 메모">
-    <SectionLabel title="빠른 메모" />
+    <SectionLabel title="빠른 메모" actions={<button type="button" className="home-link" onClick={onOpenNotes}>메모 전체</button>} />
     <div className="home-tool__body">
       <textarea className="ui-text-input home-qmemo__text" rows={8} spellCheck={false} aria-label="빠른 메모" placeholder="빠른 메모" value={shown} disabled={unavailable !== null}
         onChange={event => change(event.target.value)} onBlur={finish} />

@@ -13,10 +13,10 @@ export function MoreButton({count, onOpen}: {count: number; onOpen(): void}) {
 }
 
 export type MoreOptions = {
-  reviewCount: number; unsortedCount: number | null; unseen: number; trashCount: number | null; vaultPresent: boolean;
+  reviewCount: number; unsortedCount: number | null; unseen: number; trashCount: number | null;
   readTrashCount?(signal:AbortSignal):Promise<number|null>;
   exchangeActivity?: string;
-  onReview(): void; onUnsorted(): void; onExchange(): void; onVault(): void; onArtists(): void; onTrash(): void; onSettings(): void;
+  onReview(): void; onUnsorted(): void; onExchange(): void; onArtists(): void; onTrash(): void; onSettings(): void;
   /** Opens the 링크 보관 sheet (it left Home, HOME-CAL-001). */
   onLinks?(): void;
 };
@@ -37,7 +37,6 @@ export function tabletMoreEntries(options: MoreOptions): NavigationEntry[] {
     {id:'review', group:queue(options.reviewCount), label:MORE_LABELS.review, icon:<Square2StackIcon/>, count:count(options.reviewCount), run:options.onReview},
     {id:'unsorted', group:queue(options.unsortedCount), label:MORE_LABELS.unsorted, icon:<InboxIcon/>, count:count(options.unsortedCount), run:options.onUnsorted},
     {id:'exchange', group:queue(options.unseen), label:MORE_LABELS.exchange, icon:<AREA_ICONS.exchange/>, count:count(options.unseen), activity:options.exchangeActivity, run:options.onExchange},
-    ...(options.vaultPresent ? [{id:'private_vault', group:'go' as const, label:MORE_LABELS.private_vault, icon:<AREA_ICONS.private_vault/>, run:options.onVault}] : []),
     {id:'artists', group:'go', label:MORE_LABELS.artists, icon:<AREA_ICONS.artists/>, run:options.onArtists},
     ...(options.onLinks ? [{id:'links', group:'go' as const, label:MORE_LABELS.links, icon:<LinkIcon/>, run:options.onLinks}] : []),
     {id:'trash', group:'go', label:MORE_LABELS.trash, icon:<TrashIcon/>, count:count(options.trashCount), run:options.onTrash},

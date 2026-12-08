@@ -5,8 +5,6 @@ import { nativeWorkload } from "../app/workloadProfile";
 import { notifyCloudBackfillSupervisor } from "../app/useCloudBackfillSupervisor";
 import { useWorkloadProfile } from "../app/workloadProfile";
 import { dismissPublication, publicationLabel, publicationProgressText, type PublicationJob } from "../library/publicationJobs";
-import { dismissVaultImport, vaultImportResultText, type VaultImportJob } from "../external-vault/vaultImportJob";
-import { dismissVaultExport, vaultExportResultText, type VaultExportJob } from "../external-vault/vaultExportJob";
 import type { AutoTagInboxStatus } from "../autotags/useAutoTagInboxStatus";
 import type { StatusCenterProps, StatusWork } from "./StatusCenter";
 import type { ActivityItem } from "./activityTimeline";
@@ -15,7 +13,7 @@ import { useActivitySections } from "./ActivityList";
 import { Button } from "../shared/ui/Button";
 
 type Inputs = Pick<StatusCenterProps, "characterAutomation" | "works" | "retryWork" | "dismissWork" | "openExisting" | "progress" | "similarityIndex" | "cloud"> & {
-  publicationJobs: PublicationJob[]; vaultImport: VaultImportJob | null; vaultExport: VaultExportJob | null;
+  publicationJobs: PublicationJob[];
   inbox: { status: AutoTagInboxStatus | null; dismiss(): void }; go: StatusCenterProps["onNavigate"];
 };
 
@@ -58,7 +56,7 @@ export function useStatusActivities(input: Inputs) {
   };
   const kinds = new Set<string>();
   const representedNative = new Set<string>();
-  const resultKinds = new Set(["publication_catalog", "publication_characters", "vault_import", "vault_export"]);
+  const resultKinds = new Set(["publication_catalog", "publication_characters"]);
   const nativeOwned = new Set(native.filter(row => ["character_fresh", "character_reconsideration", "character_history", "similarity", "cloud_upload"].includes(row.kind)).map(row => row.kind));
   const add = (row: ActivityItem) => {
     if (nativeOwned.has(row.kind)) return;
@@ -108,13 +106,6 @@ export function useStatusActivities(input: Inputs) {
     countText: job.progress.unit === "bytes" ? `${(job.progress.completed / 1048576).toFixed(1)}${job.progress.total == null ? "" : ` / ${(job.progress.total / 1048576).toFixed(1)}`} MB` : undefined,
     detail: job.running ? publicationProgressText(job.progress).split(" · ")[0] : job.message, error: job.error ? job.message : null,
     dismiss: dismissKind(`publication_${job.kind}`, () => dismissPublication(job.kind)) });
-  for (const [kind, label, job, close, result] of [
-    ["vault_import", "비밀 보관함 가져오기", input.vaultImport, dismissVaultImport, input.vaultImport && vaultImportResultText(input.vaultImport)],
-    ["vault_export", "비밀 보관함 내보내기", input.vaultExport, dismissVaultExport, input.vaultExport && vaultExportResultText(input.vaultExport)],
-  ] as const) if (job) add({ id: `local-${kind}`, kind, label,
-    state: job.error || (!job.running && (("report" in job ? job.report?.failed : job.progress?.failed) ?? 0) > 0) ? "failed" : job.running ? "running" : "done",
-    done: job.progress?.processed ?? 0, total: job.progress?.total, detail: job.running ? null : result,
-    error: job.error || (!job.running && (("report" in job ? job.report?.failed : job.progress?.failed) ?? 0) > 0 ? result : null), dismiss: dismissKind(kind, close) });
   if (input.inbox.status) add({ id: "local-inbox", kind: "nightly_import", label: "매일 자동 가져오기", state: input.inbox.status.error ? "failed" : "done", done: 0,
     detail: input.inbox.status.message, error: input.inbox.status.error ? input.inbox.status.message : null, dismiss: input.inbox.dismiss });
   const work = character.activeWork;

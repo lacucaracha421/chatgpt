@@ -46,7 +46,7 @@ fn route_class(path: &str) -> Option<Class> {
         .next()
         .unwrap_or("");
     Some(match route {
-        "thumbnail" | "trash-thumbnail" | "vault-thumbnail" | "scrub-frame" | "archive-thumb" => {
+        "thumbnail" | "trash-thumbnail" | "scrub-frame" | "archive-thumb" => {
             Class::AssetThumbnail
         }
         "work-artwork-thumbnail"
@@ -420,9 +420,5 @@ mod tests {
         assert_eq!(route_class("/thumbnail-extra/id"), Some(Class::Original));
         assert_eq!(route_class("/work-artwork/id"), Some(Class::Original));
         assert_eq!(route_class("/somi-thumb/ab"), Some(Class::Cover));
-        assert_eq!(
-            route_class("/vault-thumbnail/id/v3"),
-            Some(Class::AssetThumbnail)
-        );
     }
 }

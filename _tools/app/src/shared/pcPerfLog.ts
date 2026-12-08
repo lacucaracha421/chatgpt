@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { beginNativePhase, configurePcPerf } from "./nativePerf";
 import { viewportImages, viewportImageDecoded } from "./motion/viewportImages";
 
-export type Tab = "home" | "assets" | "collections" | "manga" | "archive" | "notes" | "exchange" | "private_vault" | "manage";
+export type Tab = "home" | "assets" | "collections" | "manga" | "archive" | "notes" | "exchange" | "manage";
 export type FolderKind = "series" | "plain" | "character" | "album" | "other";
 type Milestone = "firstReactRender" | "homeDataReady" | "homeViewportImagesReady" | "splashLeaving" | "splashEnd" | "homeFullyShown";
 type ViewerStage = "first-visible" | "full-res-decoded" | "full-res-visible";

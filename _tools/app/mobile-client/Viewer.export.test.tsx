@@ -40,10 +40,8 @@ it('allows one export at a time and cancels a running one when the viewer closes
   expect(signal.aborted).toBe(true);
 });
 
-it('offers neither action for a pending capture or in the Private Vault',()=>{
-  const {rerender}=render(<Viewer items={[{...asset,pending:true}]} index={0} onIndex={()=>{}} onClose={()=>{}}/>);
-  expect(screen.queryByRole('button',{name:'원본 저장'})).toBeNull();
-  rerender(<Viewer items={[asset]} index={0} onIndex={()=>{}} onClose={()=>{}} vault={{original:()=> 'https://vault.invalid/a',label:()=> '보관함'}}/>);
+it('offers neither action for a pending capture',()=>{
+  render(<Viewer items={[{...asset,pending:true}]} index={0} onIndex={()=>{}} onClose={()=>{}}/>);
   expect(screen.queryByRole('button',{name:'원본 저장'})).toBeNull();
   expect(screen.queryByRole('button',{name:'원본 공유'})).toBeNull();
 });

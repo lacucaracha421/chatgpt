@@ -347,10 +347,6 @@ export function ExchangeView({ store = exchangeStore, pickFiles = pickWithDialog
             })}
           </div>
         : <p className="exchange-index-value">등록된 기기 없음</p>}
-      {chosen && <>
-        <SectionLabel className="workspace-section-label" title="보기" />
-        <SegmentedControl label="보기" options={VIEW_OPTIONS} value={receivedOnly ? "received" : "all"} onChange={(value) => setReceivedOnly(value === "received")} fullWidth />
-      </>}
     </div>
     <div className="exchange-index-foot">
       <DirectReceiveBlock store={store} state={snapshot.directReceive ?? "unknown"} hasDevice={devices.length > 0} />
@@ -371,7 +367,12 @@ export function ExchangeView({ store = exchangeStore, pickFiles = pickWithDialog
     ? { title: receivedOnly ? `${peer}에게서 받은 파일 없음` : `${withParticle(peer, "과", "와")} 주고받은 파일 없음`, text: "주고받은 파일 시간순 기록 · 트레이 상태에서도 다운로드/Lakomics에 자동 저장" }
     : { title: "받을 기기 없음", text: "태블릿에서 전송 화면을 한 번 열면 여기에 표시" };
   return <div className={`exchange-workspace${dragging !== null ? " is-drop-target" : ""}`}>
-    <ViewToolbar title={chosen?.name ?? "전송"} chrome={{ navigation, status: <span className="exchange-status" role="status">{statusText && <SignalDot tone={statusTone} />}{statusText}</span> }} />
+    <ViewToolbar
+      title={chosen?.name ?? "전송"}
+      sidebarArea="exchange"
+      titleAccessory={chosen && <SegmentedControl label="보기" options={VIEW_OPTIONS} value={receivedOnly ? "received" : "all"} onChange={(value) => setReceivedOnly(value === "received")} />}
+      chrome={{ navigation, status: <span className="exchange-status" role="status">{statusText && <SignalDot tone={statusTone} />}{statusText}</span> }}
+    />
     {availability.state === "unavailable" && <div className="exchange-notice" role="alert">
       <p>{availability.message ?? "보내기/받기를 쓸 수 없습니다."}</p>
       {availability.needsToken && <TokenForm store={store} configured={snapshot.tokenConfigured} onError={setError} />}

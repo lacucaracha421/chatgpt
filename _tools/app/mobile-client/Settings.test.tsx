@@ -89,14 +89,6 @@ it('reports the declared Android source version rather than a stale literal',asy
   expect(screen.getByText(`${declared} · Android`)).toBeTruthy();
 });
 
-it('opens the USB private vault even without a cloud connection',async()=>{
-  const openVault=vi.fn();
-  render(<Settings status={{configured:false,endpoint:''}} onStatus={vi.fn()} onClose={vi.fn()} onCacheCleared={vi.fn()} onOpenVault={openVault}/>);
-  fireEvent.click(screen.getByRole('button',{name:'연결'}));
-  expect(openVault).toHaveBeenCalledOnce();
-  await screen.findByText('2.0 MB / 1 GB · 12개');
-});
-
 it('persists the independent tablet NSFW switch without changing privacy',()=>{
  localStorage.clear();
  render(<Settings status={{configured:false,endpoint:''}} onStatus={vi.fn()} onClose={vi.fn()} onCacheCleared={vi.fn()}/>);

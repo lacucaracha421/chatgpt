@@ -15,7 +15,7 @@ import {artistName,searchValues,type LibraryArtist} from './artistsModel';
 
 export const TABLET_FIND_SCOPES=FIND_SCOPES;
 /** The tablet Settings groups Find can open directly (PC-only sections such as 라이브러리 or 고급 are not registered). */
-export type TabletSettingsSection='connection'|'display'|'storage'|'vault';
+export type TabletSettingsSection='connection'|'display'|'storage';
 export type FindDestination={kind:'work';id:string}|{kind:'artist';artist:LibraryArtist}|{kind:'note';id:string}|{kind:'place';view:View}|{kind:'shortcut';shortcut:'calendar'|'releases'|'links'}|{kind:'screen';screen:'home'|'assets'|'collections'|'catalog'|'notes'|'settings'}|{kind:'tool';id:string}|{kind:'settings';section:TabletSettingsSection};
 export type TabletFindEntry=NavigationEntry&{destination:FindDestination;work?:{item:CollectionSummary;revision:string};assetId?:string;contentRating?:import("../src/shared/privacy/contentMask").ContentRating|null};
 

@@ -30,7 +30,6 @@ export type VideoPlayerMediaEvents = Partial<Pick<VideoHTMLAttributes<HTMLVideoE
 
 export type VideoPlayerProps = {
   asset: VideoPlayerAsset;
-  source?: "library" | "vault";
   resolvePlaybackUrl?: PlaybackUrlResolver;
   /** A host-owned URL. Passing `null` deliberately leaves the media waiting for its source. */
   sourceUrl?: string | null;
@@ -67,8 +66,8 @@ function desktopMediaOrigin(): string {
     : "http://lakomics.localhost";
 }
 
-const desktopPlaybackUrl = (assetId: string, vault: boolean) =>
-  `${desktopMediaOrigin()}/${vault ? "vault-playback" : "playback"}/${encodeURIComponent(assetId)}`;
+const desktopPlaybackUrl = (assetId: string) =>
+  `${desktopMediaOrigin()}/playback/${encodeURIComponent(assetId)}`;
 const desktopScrubFrameUrl: ScrubFrameUrlBuilder = (assetId, frameIndex, revision) => {
   const base = `${desktopMediaOrigin()}/scrub-frame/${encodeURIComponent(assetId)}/${frameIndex}`;
   return revision ? `${base}/v${encodeURIComponent(revision)}` : base;
@@ -78,29 +77,23 @@ const desktopInvoke = <T,>(command: string, args: Record<string, unknown>) => {
   return invoke ? Promise.resolve(invoke<T>(command, args)) : Promise.reject(new Error("Tauri IPC is unavailable"));
 };
 const resolveInternalPlaybackUrl: PlaybackUrlResolver = assetId => desktopInvoke("get_internal_playback_url", {assetId});
-const resolveInternalVaultPlaybackUrl: PlaybackUrlResolver = itemId => desktopInvoke("get_internal_vault_playback_url", {itemId});
-/**
- * `vault` plays an encrypted Private Vault item: no scrub frames, vault routes only.
- */
 export function VideoPlayer(props: VideoPlayerProps) {
   const masked=useAssetMask({contentRating:props.asset.contentRating,kind:'video'});
   return masked?<Skeleton className="privacy-mask" label="이미지 숨김"/>:<UnmaskedVideoPlayer {...props}/>;
 }
 function UnmaskedVideoPlayer(props: VideoPlayerProps) {
-  const vault = props.source === "vault";
   const hasExternalSource = Object.prototype.hasOwnProperty.call(props, "sourceUrl");
   return <VideoPlayerSurface
     {...props}
-    sourceUrl={hasExternalSource ? props.sourceUrl ?? null : desktopPlaybackUrl(props.asset.id, vault)}
-    resolvePlaybackUrl={props.resolvePlaybackUrl ?? (vault ? resolveInternalVaultPlaybackUrl : resolveInternalPlaybackUrl)}
+    sourceUrl={hasExternalSource ? props.sourceUrl ?? null : desktopPlaybackUrl(props.asset.id)}
+    resolvePlaybackUrl={props.resolvePlaybackUrl ?? resolveInternalPlaybackUrl}
     scrubFrameUrlBuilder={props.scrubFrameUrlBuilder === undefined ? desktopScrubFrameUrl : props.scrubFrameUrlBuilder}
   />;
 }
 
 /** Shared player surface. Hosts provide media/platform seams, so this export has no desktop dependency. */
 export function VideoPlayerSurface(props: VideoPlayerSurfaceProps) {
-  const {asset, source: mediaSource = "library", resolvePlaybackUrl, scrubFrameUrlBuilder: buildScrubFrameUrl = null, poster, autoPlay, loop, preload = "metadata", controlsList, disablePictureInPicture, controlsVisible: controlledControlsVisible, onControlsActivity, togglePlaybackOnMediaClick = true, mediaRef, mediaEvents, ref} = props;
-  const vault = mediaSource === "vault";
+  const {asset, resolvePlaybackUrl, scrubFrameUrlBuilder: buildScrubFrameUrl = null, poster, autoPlay, loop, preload = "metadata", controlsList, disablePictureInPicture, controlsVisible: controlledControlsVisible, onControlsActivity, togglePlaybackOnMediaClick = true, mediaRef, mediaEvents, ref} = props;
   const rootRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const [playing, setPlaying] = useState(false);
@@ -353,7 +346,7 @@ export function VideoPlayerSurface(props: VideoPlayerSurfaceProps) {
       }}
     >
       <div className="video-player__timeline-wrap">
-        {timelineAvailable && hoverRatio !== null && !vault && buildScrubFrameUrl && <img className="video-player__scrub-preview" src={buildScrubFrameUrl(asset.id, hoverFrame, asset.thumbnailRevision)} alt={`${formatTime(hoverTime)} 미리보기`} style={{ left: `${hoverRatio * 100}%` }} />}
+        {timelineAvailable && hoverRatio !== null && buildScrubFrameUrl && <img className="video-player__scrub-preview" src={buildScrubFrameUrl(asset.id, hoverFrame, asset.thumbnailRevision)} alt={`${formatTime(hoverTime)} 미리보기`} style={{ left: `${hoverRatio * 100}%` }} />}
         <input
           type="range"
           className="video-player__timeline"

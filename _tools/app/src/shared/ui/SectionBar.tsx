@@ -9,7 +9,7 @@ import { SegmentedControl, type SegmentedOption } from "./SegmentedControl";
  *   decides when it is open.
  * The bar itself lays out its sections, trailing controls and optional shortcuts; placement styling is the host's.
  */
-export type SectionBarPlacement = "pinned" | "inline" | "shade";
+export type SectionBarPlacement = "pinned" | "inline" | "shade" | "toolbar";
 
 export type SectionBarProps<T extends string> = {
   /** Accessible name of the section switch (the radiogroup). */

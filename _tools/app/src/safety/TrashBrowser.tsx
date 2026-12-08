@@ -325,9 +325,7 @@ export function TrashBrowser({ onCountChange }: { onCountChange?: (count: number
     />
     <div className="trash-browser__tabs">
       <Tabs label="휴지통 섹션" tabs={trashTabs({ assets: page?.totalCount, collections: collectionPage?.items.length, notes: notesState?.ready ? deletedNotes.length : undefined }, { collections: collectionPage?.hasMore })} value={section} onChange={chooseSection} />
-    </div>
-    <div className="trash-browser__body" inert={section !== shownSection}>
-      <div className="trash-browser__section" hidden={shownSection !== "assets"}>
+      {shownSection === "assets" && (
         <details className="trash-browser__policy" onToggle={(event) => { if (event.currentTarget.open) resetRetentionDraft(); }}>
           <summary>
             보존 설정{" "}
@@ -349,6 +347,10 @@ export function TrashBrowser({ onCountChange }: { onCountChange?: (count: number
             </div>}
           </div>
         </details>
+      )}
+    </div>
+    <div className="trash-browser__body" inert={section !== shownSection}>
+      <div className="trash-browser__section" hidden={shownSection !== "assets"}>
         {message && <Toast onDismiss={() => setMessage(null)}>{message}</Toast>}
         {loadError && <div className="trash-browser__load-error" role="alert"><span>{loadError}</span><Button disabled={mutationPending} onClick={load}>다시 시도</Button></div>}
         {page && assetItems.length > 0 && (

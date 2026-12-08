@@ -273,15 +273,6 @@
 
 .viewer-nav-a11y button { width: 1px; height: 1px; padding: 0; border: 0; }
 
-/* Vault retains the old footer affordance and does not get the library's side panel. */
-.viewer.is-vault .viewer-bar:last-of-type {
-  top: auto;
-  bottom: 0;
-  height: calc(56px + env(safe-area-inset-bottom));
-  padding: 0 12px env(safe-area-inset-bottom);
-  background: linear-gradient(transparent, #111213ee 32%, #111213ee);
-}
-
 .viewer-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .viewer.is-video { display: block; }
 .viewer.is-video .viewer-bar { position: absolute; height: calc(56px + env(safe-area-inset-top)); }

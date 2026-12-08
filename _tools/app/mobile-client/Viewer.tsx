@@ -27,7 +27,6 @@ import {ViewerFilmstrip} from './ViewerFilmstrip';
 import {filmstripControlsOffset} from '../src/shared/viewer/CenteredFilmstrip';
 import {useLikesAlbum} from './useLikesAlbum';
 import {VideoPlayerSurface} from '../src/video/VideoPlayer';
-import {contentCross, EASE_STANDARD, motionDefaults, motionTime, prefersReducedMotion} from '../src/shared/motion/curves';
 
 import {ImageTextContext} from '../src/shared/viewer/ImageTextContext';
 import {ImageTextNotes, type ImageTextNotesHandle} from '../src/shared/viewer/ImageTextNotes';
@@ -48,12 +47,6 @@ import './Viewer.css';
  * The exclusion is composed from this value alone, so it can never outlive the origin that
  * carried it: an `assetId` belongs to whichever request was formed for the asset on screen.
  */
-/**
- * Private Vault source. `original` is the native vault session route, used as-is: no tickets,
- * prepared/decoded caches, neighbour prefetch, timing logs, info panel or asset actions.
- */
-export type ViewerVaultSource = {original(asset: Asset): string; label(asset: Asset): string};
-
 export type ViewerCharacterContext = {targetId:string;name:string;libraryId:string;revision:string;protectedAssetIds:string[]};
 
 function handleLabel(handle: string): string {
@@ -78,7 +71,7 @@ export function Viewer(props: Omit<Parameters<typeof ViewerContent>[0], 'openedO
   const [privacy] = usePrivacyMode();
   const [filter]=useNsfwFilter();
   const masked=assetMasked(false,filter,props.items[props.index]);
-  const hidden = !props.vault && (privacy || !!props.privacy);
+  const hidden = privacy || !!props.privacy;
   // Only the asset the viewer was opened on may autoplay; any move inside the viewer (also through
   // a masked item, which remounts the content) ends that.
   const openedOn = useRef<string | undefined>(props.items[props.index]?.id);
@@ -87,7 +80,7 @@ export function Viewer(props: Omit<Parameters<typeof ViewerContent>[0], 'openedO
   return hidden ? <span className="privacy-mask" aria-label="비공개 모드"/> : masked ? <MaskedViewer {...props}/> : <ViewerContent key={String(filter)} {...props} openedOn={openedOn.current} textOpen={textOpen} setTextOpen={setTextOpen} textGateway={textGateway}/>;
 }
 
-function ViewerContent({items, index, onIndex, onClose,onNearEnd,backRef,endpoint,character,onCharacterExcluded,onTrash,trashNotice,totalCount,folderLabel,privacy,vault,openedOn,textOpen,setTextOpen,textGateway,classifications,onArtist,onOpenAsset}: {items: Asset[]; index: number; onIndex(index: number): void; onClose(): void;onNearEnd?():void;backRef?: React.MutableRefObject<(() => boolean) | null>;endpoint?:string;character?:ViewerCharacterContext|null;onCharacterExcluded?(receipt:ExclusionReceipt):void;
+function ViewerContent({items, index, onIndex, onClose,onNearEnd,backRef,endpoint,character,onCharacterExcluded,onTrash,trashNotice,totalCount,folderLabel,privacy,openedOn,textOpen,setTextOpen,textGateway,classifications,onArtist,onOpenAsset}: {items: Asset[]; index: number; onIndex(index: number): void; onClose(): void;onNearEnd?():void;backRef?: React.MutableRefObject<(() => boolean) | null>;endpoint?:string;character?:ViewerCharacterContext|null;onCharacterExcluded?(receipt:ExclusionReceipt):void;
   classifications?:readonly Classification[];
   onArtist?(artist:LibraryArtist):void;
   /** Same-post Assets from 정보: one already in this list is shown in place, others replace the list. */
@@ -106,18 +99,16 @@ function ViewerContent({items, index, onIndex, onClose,onNearEnd,backRef,endpoin
   /** Optional current folder path for the second line of the viewer title. */
   folderLabel?: (asset: Asset) => string | null;
   /** Privacy mode keeps the media and filmstrip as plain, non-identifying blocks. */
-  privacy?: boolean;
-  /** Private Vault mode: same gestures, chrome and video controls; no library media or actions. */
-  vault?:ViewerVaultSource}) {
+  privacy?: boolean}) {
   const asset = items[index];
-  const openFromInfo = !vault && onOpenAsset ? (group: Asset[], at: number) => {
+  const openFromInfo = onOpenAsset ? (group: Asset[], at: number) => {
     const shown = items.findIndex(item => item.id === group[at]?.id);
     if (shown >= 0) onIndex(shown); else onOpenAsset(group, at);
   } : undefined;
   const [stripGrown, setStripGrown] = useState(false);
   const [videoPlaying, setVideoPlaying] = useState(false);
   // The heart lives here, not on gallery tiles (user, 2026-10-02): one membership read per shown asset.
-  const likes = useLikesAlbum(asset ? [asset.id] : [], !vault && !!asset && !asset.pending, asset?.id);
+  const likes = useLikesAlbum(asset ? [asset.id] : [], !!asset && !asset.pending, asset?.id);
   useEffect(()=>{if(index>=items.length-3)onNearEnd?.();},[index,items.length,onNearEnd]);
   const openTap=useRef<number|undefined>(undefined);
   const tapTaken=useRef(false);
@@ -127,27 +118,8 @@ function ViewerContent({items, index, onIndex, onClose,onNearEnd,backRef,endpoin
   const prefetches=useRef(new Map<string,{controller:AbortController; ticket:ReturnType<typeof mediaTicket>; decoded:Promise<void>}>());
   useEffect(()=>()=>{for(const work of prefetches.current.values())work.controller.abort();prefetches.current.clear();},[]);
   const [decoded, setDecoded] = useState<{id: string; url: string}>();
-  const original = vault ? vault.original(asset) : decoded?.id === asset.id ? decoded.url : prepared.current.get(asset.id);
+  const original = decoded?.id === asset.id ? decoded.url : prepared.current.get(asset.id);
   const motion = useViewerMotion(asset.id, onClose, undefined, asset.width && asset.height ? asset.width / asset.height : 1, original || decoded?.url || asset.preview, original ? asset.id : decoded?.id || asset.id);
-  const [loaded, setLoaded] = useState('');
-  // The low-resolution placeholder stays under the full image until the full image has faded in.
-  const [placeholderGone, setPlaceholderGone] = useState(false);
-  const shownId = useRef(asset?.id);shownId.current = asset?.id;
-  const fullLoaded = (event: SyntheticEvent<HTMLImageElement>) => {
-    const image = event.currentTarget, id = asset.id;
-    if (placeholderGone) { setLoaded(id); return; }
-    const show = () => {
-      if (shownId.current !== id) return;
-      setLoaded(id);
-      if (typeof image.animate !== 'function') { setPlaceholderGone(true); return; }
-      const fade = image.animate([{opacity: 0}, {opacity: 1}], {duration: prefersReducedMotion() ? motionTime('--motion-micro', motionDefaults.micro) : contentCross.image, easing: EASE_STANDARD});
-      fade.addEventListener?.('finish', () => setPlaceholderGone(true));
-      fade.addEventListener?.('cancel', () => setPlaceholderGone(true));
-    };
-    // Crossfade only once the full image is decoded, so the fade itself never waits on a decode.
-    if (typeof image.decode === 'function') void image.decode().catch(() => {}).then(show);
-    else show();
-  };
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
   const [info, setInfo] = useState(false);
@@ -200,18 +172,18 @@ function ViewerContent({items, index, onIndex, onClose,onNearEnd,backRef,endpoin
   if (decoded) imageSources.current.set(decoded.url, decoded.id);
   const displayedId = displayed ? imageSources.current.get(displayed.src) : undefined;
   const displayedAsset = items.find(item => item.id === displayedId);
-  const textEligible = !vault && !privacy && asset.kind === 'image' && !!asset.has_image_text;
+  const textEligible = !privacy && asset.kind === 'image' && !!asset.has_image_text;
   const {entries: textEntries, pending: textPending} = useImageText(textEligible ? asset.id : null, textGateway);
   const textEntry = displayedId ? textEntries[displayedId] : undefined;
   const lines = textEntry?.text?.lines ?? [];
-  const hasText = !vault && !privacy && asset.kind === 'image' && !!displayedAsset?.has_image_text && lines.length > 0;
+  const hasText = !privacy && asset.kind === 'image' && !!displayedAsset?.has_image_text && lines.length > 0;
   const textCurrent = displayedId === asset.id;
   const textBusy = useDelayedBusy(textEligible && textCurrent && textPending, {delay: 400});
   const textAvailable = textEligible && (!textEntries[asset.id] || !!textEntries[asset.id].text?.lines.length);
   const [selection, setSelection] = useState<{assetId: string; line: number} | null>(null);
   const selectedLine = selection?.assetId === asset.id && textCurrent ? selection.line : null;
   useEffect(() => setSelection(null), [asset.id]);
-  const reading = !vault && info && !!textOpen;
+  const reading = info && !!textOpen;
   const halfSheet = reading && !landscape;
   const closeInfo = () => {setInfo(false);};
   const notesRef = useRef<ImageTextNotesHandle>(null);
@@ -265,11 +237,6 @@ function ViewerContent({items, index, onIndex, onClose,onNearEnd,backRef,endpoin
     return () => { window.removeEventListener('resize', update); window.removeEventListener('orientationchange', update); };
   }, []);
   useEffect(() => {
-    if (vault) {
-      // Moving to another item never brings the bars back; only direct viewer activity does.
-      timing.current = undefined; setError(''); if (asset.kind === 'video') setChrome(true); gesture.current.points.clear();
-      return () => clearTimeout(stallTimer.current);
-    }
     const controller = new AbortController();
     const fromPrepared=prepared.current.has(asset.id)&&asset.kind!=='video'&&!retry;
     const span=viewerTiming(asset.id,asset.kind,fromPrepared,openTap.current);openTap.current=undefined;
@@ -314,7 +281,6 @@ function ViewerContent({items, index, onIndex, onClose,onNearEnd,backRef,endpoin
   });
   useEffect(() => {setTransform({scale:1,x:0,y:0});}, [asset.id,asset.pending]);
   useEffect(() => {
-    if(vault)return;
     // Skip prefetching neighbours whose decode alone would take hundreds of MB (e.g. very tall pages); they still open on demand.
     const neighbours=imageNeighbours(items,index).reverse().filter(item=>!mediaMasked(item)&&(item.size_bytes==null||item.size_bytes<=8*1024*1024)&&(!item.width||!item.height||item.width*item.height<=MAX_PREFETCH_PIXELS)).slice(0,2);
     const retained=new Set([asset.id,...neighbours.map(item=>item.id)]);
@@ -337,8 +303,8 @@ function ViewerContent({items, index, onIndex, onClose,onNearEnd,backRef,endpoin
   useEffect(() => {
     if (!chrome || filmstripActive || info || albumOpen || classificationOpen || exclusion) return;
     if (asset.kind === 'video' && !videoPlaying) return;
-    const timer = setTimeout(() => setChrome(false), vault ? 4000 : asset.kind === 'video' ? 2000 : 2500); return () => clearTimeout(timer);
-  }, [chrome, chromeActivity, filmstripActive, info, albumOpen, classificationOpen, exclusion, asset.id, asset.kind, videoPlaying, vault]);
+    const timer = setTimeout(() => setChrome(false), asset.kind === 'video' ? 2000 : 2500); return () => clearTimeout(timer);
+  }, [chrome, chromeActivity, filmstripActive, info, albumOpen, classificationOpen, exclusion, asset.id, asset.kind, videoPlaying]);
   const change = (next: number) => { if (next >= 0 && next < items.length) onIndex(next); };
   const videoTap = (x: number, y: number) => {
     const element = video.current, previous = lastTap.current, now = Date.now();
@@ -354,12 +320,12 @@ function ViewerContent({items, index, onIndex, onClose,onNearEnd,backRef,endpoin
   const renewVideo = (element: HTMLVideoElement | null, intendPlay: boolean) => {
     clearTimeout(progressTimer.current);
     if(element)videoResume.current={id:asset.id,time:element.currentTime,playing:intendPlay};
-    if(!vault)invalidateTicket(asset, 'original');
+    invalidateTicket(asset, 'original');
     setRetry(value => value + 1);
   };
   /** Spends the one silent renewal of this asset; false when it was already used. */
   const autoRenew = (element: HTMLVideoElement | null) => {
-    if(vault||autoRetry.current.id!==asset.id||autoRetry.current.used)return false;
+    if(autoRetry.current.id!==asset.id||autoRetry.current.used)return false;
     autoRetry.current.used=true;
     if(element)videoEvent(asset.id,'retry',element);
     renewVideo(element,!element||!element.paused||element.autoplay);
@@ -367,7 +333,7 @@ function ViewerContent({items, index, onIndex, onClose,onNearEnd,backRef,endpoin
   };
   const loadStart = (event: SyntheticEvent<HTMLVideoElement>) => {
     track(event);
-    if(vault||!original)return;
+    if(!original)return;
     const element=event.currentTarget;
     clearTimeout(progressTimer.current);
     progressTimer.current=setTimeout(() => {
@@ -376,8 +342,7 @@ function ViewerContent({items, index, onIndex, onClose,onNearEnd,backRef,endpoin
     },PROGRESS_MS);
   };
   const waiting = () => {clearTimeout(stallTimer.current);stallTimer.current=setTimeout(() => setError('영상 연결이 지연되고 있습니다. 계속 기다리거나 다시 시도해 주세요.'),15000);};
-  // Library video element states go to the native perf log; vault playback stays unlogged.
-  const track = (event: SyntheticEvent<HTMLVideoElement>) => {if(!vault)videoEvent(asset.id, event.type as Parameters<typeof videoEvent>[1], event.currentTarget);};
+  const track = (event: SyntheticEvent<HTMLVideoElement>) => {videoEvent(asset.id, event.type as Parameters<typeof videoEvent>[1], event.currentTarget);};
   const playing = () => {clearTimeout(stallTimer.current);setError('');};
   const distance = () => { const [a, b] = [...gesture.current.points.values()]; return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0; };
   const clamp = (scale: number, x: number, y: number) => {
@@ -403,15 +368,15 @@ function ViewerContent({items, index, onIndex, onClose,onNearEnd,backRef,endpoin
       revision:character.revision,
     });
   };
-  const imageSrc = original || (!vault ? decoded?.url : undefined) || asset.preview;
-  // 저장/공유 of the original: ordinary Library Assets only (not vault media, pending captures or a privacy-masked view).
+  const imageSrc = original || decoded?.url || asset.preview;
+  // 저장/공유 of the original: ordinary Library Assets only (not pending captures or a privacy-masked view).
   const exporter = useAssetExport();
-  const exportable = !vault && !privacy && !asset.pending;
+  const exportable = !privacy && !asset.pending;
   const exportBusy = useDelayedBusy(exporter.running !== null, {delay: 400});
   const exportToast = useMotionSurface('toast');
   const exportText = exportBusy ? (exporter.running === 'save' ? '원본을 저장하는 중…' : '공유할 원본을 준비하는 중…') : exporter.notice?.text;
-  const playerAsset = {id:asset.id,title:vault?vault.label(asset):artistLabel,originalName:vault?vault.label(asset):artistLabel,thumbnailRevision:asset.thumbnail_revision,media:{durationMs:asset.duration_ms ?? 0,scrubFrameCount:0}};
-  const filmstripVisible = !halfSheet && !vault && items.length > 1 && !videoPlaying && (chrome || asset.kind === 'video');
+  const playerAsset = {id:asset.id,title:artistLabel,originalName:artistLabel,thumbnailRevision:asset.thumbnail_revision,media:{durationMs:asset.duration_ms ?? 0,scrubFrameCount:0}};
+  const filmstripVisible = !halfSheet && items.length > 1 && !videoPlaying && (chrome || asset.kind === 'video');
   return <ImageTextContext value={imageText}><Dialog open title="미디어 감상" variant="fullscreen" onClose={() => {if (!notesRef.current?.dismissCard()) motion.close();}} onKeyDown={event => {
     if (event.key === 'Escape' && notesRef.current?.dismissCard()) { event.preventDefault(); return; }
     if (event.key === 'Escape' && info) { event.preventDefault(); setInfo(false); return; }
@@ -423,16 +388,15 @@ function ViewerContent({items, index, onIndex, onClose,onNearEnd,backRef,endpoin
     if (event.key === 'ArrowRight') { event.preventDefault(); change(index + 1); }
   }}>
     <DialogDescription className="sr-only">이미지는 두 손가락으로 확대할 수 있습니다. 좌우로 밀거나 버튼을 눌러 같은 목록의 이전·다음 자산을 봅니다. 미디어 정보를 열면 그 패널이 키보드 조작을 우선합니다.</DialogDescription>
-    <div ref={motion.bind} className={`viewer ${chrome ? 'chrome-visible' : ''}${asset.kind === 'video' ? ' is-video' : ''}${videoPlaying ? ' is-playing' : ''}${vault ? ' is-vault' : ''}${info && landscape && !vault ? ' has-info-panel' : ''}${halfSheet ? ' is-reading' : ''}`} data-filmstrip-visible={filmstripVisible} style={{'--viewer-controls-offset': `${filmstripControlsOffset(132, stripGrown, filmstripVisible)}px`} as CSSProperties}>
+    <div ref={motion.bind} className={`viewer ${chrome ? 'chrome-visible' : ''}${asset.kind === 'video' ? ' is-video' : ''}${videoPlaying ? ' is-playing' : ''}${info && landscape ? ' has-info-panel' : ''}${halfSheet ? ' is-reading' : ''}`} data-filmstrip-visible={filmstripVisible} style={{'--viewer-controls-offset': `${filmstripControlsOffset(132, stripGrown, filmstripVisible)}px`} as CSSProperties}>
       <div data-viewer-backdrop className="viewer-backdrop"/>
       <div className="viewer-main">
       <header className="viewer-bar">
         <IconButton label="뷰어 닫기" icon={ArrowLeftIcon} onClick={motion.close}/>
         <span className="numeric viewer-position">{displayCount(index + 1)} / {displayCount(total)}</span>
-        {!vault&&<div className="viewer-heading"><strong>{artistLabel}</strong>{metaLabel&&<small>{metaLabel}</small>}</div>}
-        {!vault&&<span className="viewer-spacer"/>}
+        <div className="viewer-heading"><strong>{artistLabel}</strong>{metaLabel&&<small>{metaLabel}</small>}</div>
+        <span className="viewer-spacer"/>
         <div className="viewer-actions">
-          {!vault&&<>
             {textAvailable&&<ViewerAction label="번역" icon={LanguageIcon} active={!!textOpen} onClick={() => {setTextOpen?.(!textOpen);revealChrome();}}/>}
             <ViewerAction label="앨범" icon={RectangleStackIcon} active={albumOpen} onClick={() => {setInfo(false); setTextOpen?.(false);setClassificationOpen(false);setExclusion(null);setAlbumOpen(true);revealChrome();}}/>
             <ViewerAction label="분류" icon={FolderIcon} active={classificationOpen} onClick={() => {setInfo(false); setTextOpen?.(false);setAlbumOpen(false);setExclusion(null);setClassificationOpen(true);revealChrome();}}/>
@@ -442,10 +406,9 @@ function ViewerContent({items, index, onIndex, onClose,onNearEnd,backRef,endpoin
             {exportable&&<ViewerAction label="저장" name="원본 저장" icon={ArrowDownTrayIcon} disabled={exporter.running!==null} onClick={() => {revealChrome();exporter.run('save',asset);}}/>}
             {exportable&&<ViewerAction label="공유" name="원본 공유" icon={ShareIcon} disabled={exporter.running!==null} onClick={() => {revealChrome();exporter.run('share',asset);}}/>}
             {onTrash&&!asset.pending&&<ViewerAction label="휴지통으로" danger icon={TrashIcon} onClick={() => {setInfo(false); setTextOpen?.(false);setAlbumOpen(false);setClassificationOpen(false);setExclusion(null);revealChrome();onTrash(asset);}}/>}
-          </>}
         </div>
       </header>
-      <div data-viewer-media ref={bindSurface} className={`viewer-surface ${asset.kind === 'video' ? 'is-video' : ''}${vault ? ' is-vault' : ''}`} onContextMenu={vault ? event => event.preventDefault() : undefined} onPointerDown={event => {
+      <div data-viewer-media ref={bindSurface} className={`viewer-surface ${asset.kind === 'video' ? 'is-video' : ''}`} onPointerDown={event => {
         if (event.button > 0 || (info && !reading) || albumOpen || classificationOpen || exclusion) return;
         if (chrome) revealChrome();
         event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -485,7 +448,6 @@ function ViewerContent({items, index, onIndex, onClose,onNearEnd,backRef,endpoin
         {asset.kind === 'video' ? <VideoPlayerSurface
           key={retry}
           asset={playerAsset}
-          source={vault?'vault':'library'}
           sourceUrl={original ?? null}
           poster={asset.preview}
           autoPlay={videoResume.current.id===asset.id?videoResume.current.playing:openedOn===asset.id}
@@ -496,8 +458,6 @@ function ViewerContent({items, index, onIndex, onClose,onNearEnd,backRef,endpoin
           togglePlaybackOnMediaClick={false}
           scrubFrameUrlBuilder={null}
           mediaRef={videoRef}
-          controlsList={vault?'nodownload noremoteplayback':undefined}
-          disablePictureInPicture={!!vault||undefined}
           mediaEvents={{
             onPlay:() => setVideoPlaying(true),
             onPause:() => {setVideoPlaying(false);revealChrome();},
@@ -515,30 +475,24 @@ function ViewerContent({items, index, onIndex, onClose,onNearEnd,backRef,endpoin
               event.currentTarget.currentTime=Math.min(saved.time,Number.isFinite(event.currentTarget.duration)?event.currentTarget.duration:saved.time);
               if(saved.playing)void event.currentTarget.play().catch(() => {});
             },
-            onError:event => {track(event);if(original){clearTimeout(stallTimer.current);clearTimeout(progressTimer.current);if(autoRenew(event.currentTarget))return;setError(`영상을 재생하지 못했습니다. 연결 또는 지원 형식을 확인해 주세요.${vault?mediaErrorCode(event.currentTarget.error):''}`);}},
+            onError:event => {track(event);if(original){clearTimeout(stallTimer.current);clearTimeout(progressTimer.current);if(autoRenew(event.currentTarget))return;setError('영상을 재생하지 못했습니다. 연결 또는 지원 형식을 확인해 주세요.');}},
           }}
         />
-          : vault ? <>
-            {asset.preview && !placeholderGone && <img className="viewer-image viewer-placeholder" src={asset.preview} alt="" aria-hidden="true" draggable={false}/>}
-            <StableImage decodeFirst={false} className="viewer-image" src={original!} alt={vault.label(asset)} draggable={false} onLoad={fullLoaded} onError={() => setError('이미지를 표시하지 못했습니다. USB 연결과 지원 형식을 확인해 주세요.')} style={{transform:`translate(${transform.x}px, ${transform.y}px) scale(${transform.scale})`, opacity: loaded ? 1 : 0}}/>
-          </> : imageSrc ? <StableImage className="viewer-image" src={imageSrc} alt={artistLabel} draggable={false} onError={() => setError('이미지를 표시하지 못했습니다.')} onPreloadError={() => setError('이미지를 표시하지 못했습니다.')} style={{transform:`translate(${transform.x}px, ${transform.y}px) scale(${transform.scale})`}}/> : <div className="empty-inline"><BusyLabel busy={!error} idle={error ? '미리보기를 표시할 수 없습니다.' : null}>이미지 불러오는 중</BusyLabel></div>}
+          : imageSrc ? <StableImage className="viewer-image" src={imageSrc} alt={artistLabel} draggable={false} onError={() => setError('이미지를 표시하지 못했습니다.')} onPreloadError={() => setError('이미지를 표시하지 못했습니다.')} style={{transform:`translate(${transform.x}px, ${transform.y}px) scale(${transform.scale})`}}/> : <div className="empty-inline"><BusyLabel busy={!error} idle={error ? '미리보기를 표시할 수 없습니다.' : null}>이미지 불러오는 중</BusyLabel></div>}
         {hasText && displayed && <ImageTextNotes key={displayed.src} ref={notesRef} onCopy={writeClipboard} lines={lines} selected={selectedLine} open={!!textOpen} onSelect={selectText} rect={displayed.rect} zoom={transform} interactive={textCurrent} surfaceTap panning={textPanning || textGesture} animatePan={textPanning}/>}
       </div>
       {likes.error && <div className="viewer-error" role="alert"><span>{likes.error}</span></div>}
       {error && <div className="viewer-error" role="status"><span>{error}</span><Button onClick={() => {autoRetry.current={id:asset.id,used:false};renewVideo(video.current,!!video.current&&!video.current.paused);}}><ArrowPathIcon/>다시 시도</Button></div>}
-      {!vault&&<ViewerFilmstrip items={items} index={index} privacy={privacy} grown={stripGrown} onSwipeUp={() => {setStripGrown(true);revealChrome();}} onIndex={change} onInteract={revealChrome} onInteractionChange={setFilmstripActive}/>}
-      {vault&&<footer className="viewer-bar"><IconButton label="이전 자산" icon={ChevronLeftIcon} disabled={index === 0} onClick={() => change(index - 1)}/><span className="viewer-title">{vault.label(asset)}</span><IconButton label="다음 자산" icon={ChevronRightIcon} disabled={index === items.length - 1} onClick={() => change(index + 1)}/></footer>}
-      {!vault&&<nav className="viewer-nav-a11y" aria-label="자산 이동"><button type="button" aria-label="이전 자산" disabled={index === 0} onClick={() => change(index - 1)}>이전 자산</button><button type="button" aria-label="다음 자산" disabled={index === items.length - 1} onClick={() => change(index + 1)}>다음 자산</button></nav>}
+      <ViewerFilmstrip items={items} index={index} privacy={privacy} grown={stripGrown} onSwipeUp={() => {setStripGrown(true);revealChrome();}} onIndex={change} onInteract={revealChrome} onInteractionChange={setFilmstripActive}/>
+      <nav className="viewer-nav-a11y" aria-label="자산 이동"><button type="button" aria-label="이전 자산" disabled={index === 0} onClick={() => change(index - 1)}>이전 자산</button><button type="button" aria-label="다음 자산" disabled={index === items.length - 1} onClick={() => change(index + 1)}>다음 자산</button></nav>
       </div>
-      {!vault&&info&&landscape&&<aside className="viewer-info-dock" aria-label="미디어 정보"><ViewerInfo asset={asset} mediaError={error} onClose={closeInfo} classifications={classifications} onArtist={onArtist} onOpenAsset={openFromInfo}/></aside>}
-      {!vault&&<>
+      {info&&landscape&&<aside className="viewer-info-dock" aria-label="미디어 정보"><ViewerInfo asset={asset} mediaError={error} onClose={closeInfo} classifications={classifications} onArtist={onArtist} onOpenAsset={openFromInfo}/></aside>}
       <AlbumMembershipEditor assetId={asset.id} open={albumOpen} onClose={()=>setAlbumOpen(false)}/>
       <ClassificationAssignmentEditor assetId={asset.id} open={classificationOpen} onClose={()=>setClassificationOpen(false)}/>
       <CharacterExclusionEditor request={exclusion} target={exclusionKey} characterName={character?.name||'이 캐릭터'} assetLabel={asset.creator_name||asset.creator_handle||'이 자산'} onClose={()=>setExclusion(null)} onExcluded={receipt=>{setExclusion(null);onCharacterExcluded?.(receipt);}}/>
       {trashNotice}
       {exportText&&<div className="trash-snackbar viewer-export-notice" role={exporter.notice?.failed&&!exportBusy?'alert':'status'} ref={exportToast} data-state="open"><span>{exportText}</span></div>}
       {info&&!landscape&&<BottomSheet title="미디어 정보" reading={halfSheet} onClose={closeInfo}><ViewerInfo asset={asset} mediaError={error} onClose={closeInfo} classifications={classifications} onArtist={onArtist} onOpenAsset={openFromInfo}/></BottomSheet>}
-      </>}
     </div>
   </Dialog></ImageTextContext>;
 }
@@ -549,17 +503,6 @@ const PROGRESS_MS = 8000;
 const DOUBLE_TAP_MS = 300, DOUBLE_TAP_SLOP = 40;
 // About 96 MB once decoded as RGBA; larger neighbours are not prefetched.
 const MAX_PREFETCH_PIXELS = 24_000_000;
-
-/**
- * The media element's own error class for a vault video, e.g. ` (오류 2 · PIPELINE_ERROR_READ)`.
- * Only the code and Chromium's leading error name are kept: never a URL or file detail.
- */
-function mediaErrorCode(error: MediaError | null) {
-  if (!error) return '';
-  const name = /^[A-Z][A-Z0-9_]+/.exec(error.message ?? '')?.[0];
-  console.warn(`vault video error ${error.code}${name ? ` ${name}` : ''}`);
-  return ` (오류 ${error.code}${name ? ` · ${name}` : ''})`;
-}
 
 function MaskedViewer({items,index,onIndex,onClose,onNearEnd,totalCount,backRef}:Omit<Parameters<typeof ViewerContent>[0], 'textGateway'>) {
   useEffect(()=>{if(!backRef)return;backRef.current=()=>{onClose();return true;};return()=>{backRef.current=null;};},[backRef,onClose]);

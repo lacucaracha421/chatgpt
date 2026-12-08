@@ -430,7 +430,6 @@ export function dispatchPreviewCommand(command: string, args: Record<string, unk
     case "cloud_backfill_progress": return { activity: [{ direction: "capture", lastAttemptAt: "2026-09-29T06:00:00.000Z", lastSuccessAt: "2026-09-29T06:00:00.000Z", lastError: null, processed: 3, problems: 0 }], replicationEnabled: true, controlState: "idle", totalAssets: 300, queued: 0, preparing: 0, uploading: 0, committing: 0, completed: 300, failed: 0, activeWorkers: 0, lastError: null };
     case "acknowledge_authority_drops": return null;
     case "authority_sync_health": return { albums: { blockedCount: 0, waitingCount: 0, droppedCount: 0, lastDropReason: null, lastDroppedAt: null }, classifications: { blockedCount: 0, waitingCount: 0, droppedCount: 0, lastDropReason: null, lastDroppedAt: null }, assets: { rejectedCount: 0, rejectedReason: null, stopped: false }, characterExclusions: { skippedCount: 0, lastSkipReason: null, lastSkippedAt: null }, authorityPassFailure: null, assetLaneFailure: null };
-    case "encrypted_vault_status": return { state: "absent", vaultId: null, root: null, itemCount: null, trashedCount: null, remembered: false };
     case "exchange_snapshot": return { availability: { state: "ready", message: null, needsToken: false }, selfName: "Preview PC", devices: [{ deviceId: "tablet-preview", name: "Galaxy Tab Preview", kind: "tablet" }], outgoing: previewOutgoing(), incoming: [], received: [], unseen: 0, folder: "/preview/exchange", tokenConfigured: true };
     // 오늘의 카드: an opened day by default; `?cards=pack` leaves today's pack unopened.
     case "card_state": return previewCardState();
@@ -480,7 +479,6 @@ export function dispatchPreviewCommand(command: string, args: Record<string, unk
     case "get_trash_policy": return { retentionDays: 30 };
     case "prepare_pending_videos": return { processed: 0, remaining: 0, failed: 0, changedAssetIds: [] };
     case "get_internal_playback_url": return `/preview-media/playback/${encodeURIComponent(String(args.assetId ?? "preview"))}`;
-    case "get_internal_vault_playback_url": return `/preview-media/vault-playback/${encodeURIComponent(String(args.itemId ?? "preview"))}`;
     case "get_auto_tag_inbox": return { folder: "/preview/inbox", applyTaggerReview: true, last: null };
     case "list_metadata_backups": return [{ id: "backup-20260929", createdAt: "2026-09-29T02:00:00.000Z", byteSize: 1_240_000 }];
     default: return emptyCommand(command);

@@ -7,7 +7,7 @@ vi.mock("../app/workloadProfile", () => ({ nativeWorkload: () => false, useWorkl
 import { ActivityList, resetActivityFold } from "./ActivityList";
 import { useStatusActivities } from "./useStatusActivities";
 const character = { revision: 0, persistentError: null, historyRefreshActive: false, paused: false, dismissError: vi.fn(), pauseHistoryRefresh: vi.fn(), resumeHistoryRefresh: vi.fn(), setupRuntime: vi.fn() };
-const defaults = { characterAutomation: character, progress: null, publicationJobs: [], vaultImport: null, vaultExport: null, inbox: { status: null, dismiss: vi.fn() }, go: vi.fn() };
+const defaults = { characterAutomation: character, progress: null, publicationJobs: [], inbox: { status: null, dismiss: vi.fn() }, go: vi.fn() };
 function Harness({ publicationJobs = defaults.publicationJobs }: { publicationJobs?: Parameters<typeof useStatusActivities>[0]["publicationJobs"] }) {
   return <ActivityList sections={useStatusActivities({ ...defaults, publicationJobs })} />;
 }

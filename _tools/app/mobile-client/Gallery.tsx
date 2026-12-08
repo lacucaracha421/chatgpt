@@ -25,20 +25,14 @@ import {rangeAt, type SparseGallerySource} from './assetToc';
 import {galleryAnchor, galleryAnchorTop, settleGalleryImages, sparseGalleryRows, type SparseRow} from './sparseGallery';
 import {buildJustifiedGalleryRows, GALLERY_DATE_HEADING_HEIGHT, type GalleryRowAccessors, type JustifiedGalleryRow} from '../src/assets/galleryRows';
 
-/**
- * Private Vault tiles. `asset.preview` is the native vault route, used as-is: no tickets,
- * thumbnail loading/prefetch, original warming or retries through the library media client.
- */
-export type GalleryVaultSource = {label(asset: Asset): string};
-
-function Tile({arrivals, asset, index, width, height, onOpen, onReady, paused, privacy: requestedPrivacy, vault, selectionMode, selected, onSelect, onRangeStart, onToggle, onPressStart, onPressEnd}: {arrivals?: ArrivalTracker; asset: Asset; index: number; width: number; height: number; onOpen(index: number): void; onReady(asset:Asset):void; paused:boolean; privacy?:boolean; vault?:GalleryVaultSource;
+function Tile({arrivals, asset, index, width, height, onOpen, onReady, paused, privacy: requestedPrivacy, selectionMode, selected, onSelect, onRangeStart, onToggle, onPressStart, onPressEnd}: {arrivals?: ArrivalTracker; asset: Asset; index: number; width: number; height: number; onOpen(index: number): void; onReady(asset:Asset):void; paused:boolean; privacy?:boolean;
   selectionMode:boolean; selected:boolean; favoritesView:boolean; onSelect?: (id:string)=>void; onRangeStart?: (id:string, start:LongPressStart)=>void; onToggle?: (id:string)=>void; onPressStart?: (cancel:()=>void)=>void; onPressEnd?: (cancel:()=>void)=>void}) {
   const privacy=useTabletAssetMask(asset,requestedPrivacy);
   const host=useRef<HTMLButtonElement>(null), image=useRef<HTMLImageElement>(null);
   // Long press enters selection mode; the shared hook swallows the click that follows the hold.
   const press=useLongPress({enabled:!!onSelect,onLongPress:start=>{if(onRangeStart)onRangeStart(asset.id,start);else onSelect?.(asset.id);},onStart:onPressStart,onEnd:onPressEnd});
   useEffect(()=>{
-    const element=host.current;if(paused||privacy||vault||!element||!window.IntersectionObserver)return;
+    const element=host.current;if(paused||privacy||!element||!window.IntersectionObserver)return;
     let visible:AbortController|undefined;
     const observer=new IntersectionObserver(entries=>{
       if(entries.some(entry=>entry.isIntersecting)){
@@ -47,22 +41,21 @@ function Tile({arrivals, asset, index, width, height, onOpen, onReady, paused, p
     },{root:element.closest('.gallery-scroll'),rootMargin:'0px'});
     observer.observe(element);
     return()=>{observer.disconnect();visible?.abort();};
-  },[asset.id,asset.kind,asset.pending,paused,privacy,vault]);
+  },[asset.id,asset.kind,asset.pending,paused,privacy]);
   const [loadedPreview, setPreview] = useState(asset.preview);
-  const preview=loadedPreview??(vault?undefined:asset.preview);
+  const preview=loadedPreview??asset.preview;
   const shell=useRef<HTMLDivElement>(null), arrival=useArrivalFade(arrivals,asset.id,shell,!privacy&&!preview&&asset.thumbnail_available!==false);
   const [retried, setRetried] = useState(false);
   // A new thumbnail revision is a new image: it reloads while the tile keeps the old one.
   useEffect(() => {
     const controller = new AbortController();
-    if (!paused && !privacy && !vault && !asset.preview) void loadThumbnail(asset, controller.signal).then(ready => {
+    if (!paused && !privacy && !asset.preview) void loadThumbnail(asset, controller.signal).then(ready => {
       if (!controller.signal.aborted && ready.preview) {setPreview(ready.preview); onReady(ready);}
     }, () => {});
     return () => controller.abort();
-  }, [asset.id, asset.preview, asset.thumbnail_available, asset.thumbnail_revision, asset.pending, onReady, paused, privacy, vault]);
+  }, [asset.id, asset.preview, asset.thumbnail_available, asset.thumbnail_revision, asset.pending, onReady, paused, privacy]);
   const settle = () => { if (image.current) image.current.style.opacity = ""; };
   const retry = () => {
-    if (vault) {setPreview(undefined); return;}
     if (retried || asset.pending || asset.thumbnail_available === false) return;
     setRetried(true); invalidateTicket(asset, 'thumbnail');
     void mediaTicket(asset, 'thumbnail').then(t => setPreview(t.url), () => {});
@@ -70,12 +63,10 @@ function Tile({arrivals, asset, index, width, height, onOpen, onReady, paused, p
   return <div ref={shell} className="media-tile-shell" data-arrival={arrival} data-perf-image-pending={catalogPerfEnabled()&&!privacy&&!preview&&asset.thumbnail_available!==false?"true":undefined} data-gallery-cell="" style={{width,position:'relative',flexShrink:0}}><button ref={host} className="media-tile ui-selectable-media" style={{width}} onClick={press.click(() => {
     if(selectionMode){onToggle?.(asset.id);return;}
     if(!requestedPrivacy) onOpen(index);
-  })} {...press.bind} aria-label={privacy ? '비공개 모드로 이미지 숨김' : vault ? vault.label(asset) : `${asset.creator_name || asset.creator_handle || (asset.kind === 'video' ? '영상' : '이미지')}, ${dateLabel(asset)}`} aria-description={!privacy && asset.kind === "video" ? `영상 ${formatDuration(asset.duration_ms)}` : undefined} aria-selected={selectionMode&&selected?true:undefined} data-asset-id={asset.id} data-date-label={collectedDate(asset.collected_at ?? asset.created_at).label}>
+  })} {...press.bind} aria-label={privacy ? '비공개 모드로 이미지 숨김' : `${asset.creator_name || asset.creator_handle || (asset.kind === 'video' ? '영상' : '이미지')}, ${dateLabel(asset)}`} aria-description={!privacy && asset.kind === "video" ? `영상 ${formatDuration(asset.duration_ms)}` : undefined} aria-selected={selectionMode&&selected?true:undefined} data-asset-id={asset.id} data-date-label={collectedDate(asset.collected_at ?? asset.created_at).label}>
     <span className="tile-picture" style={{height}}>
       {privacy ? <span className="artist-private-tile" aria-hidden="true" /> : preview ? <StableImage ref={image} src={preview} alt="" draggable={false} onError={() => {settle(); retry();}} onLoad={event => {
         const element = event.currentTarget;
-        // A vault item without index dimensions takes its shape from the decoded thumbnail.
-        if (vault && !asset.ratio && !(asset.width && asset.height) && element.naturalWidth > 0 && element.naturalHeight > 0) onReady({...asset, ratio: element.naturalWidth / element.naturalHeight});
         void (typeof element.decode === 'function' ? element.decode() : Promise.resolve()).catch(() => {}).then(settle);
       }}/> : <PhotoIcon className="missing-media" aria-hidden="true"/>}
       {asset.kind === 'video' && width > 100 && <Badge variant="scrim" className="video-duration-pill" aria-label="영상">▶ {formatDuration(asset.duration_ms)}</Badge>}
@@ -118,7 +109,7 @@ function rowSize(row: JustifiedGalleryRow<GalleryRowItem> & {spacer?:boolean}) {
   return row.height + (row.dateHeadings?.length ? GALLERY_DATE_HEADING_HEIGHT : 0) + GALLERY_ROW_GAP;
 }
 
-export function Gallery({arrivalScope, items, density, identity, restoreScroll, onScroll, onOpen, onReady, onNearEnd, paused, privacy=false, intro, onRefresh, busy=false, stale=false, vault, scrubberHidden=false, scrubberSort, selectedIds, favoritesView=false, onSelectAsset, onToggleSelection, onReplaceSelection, onClearSelection, sparse, folderScope, hasMore=false,columns}: {sparse?:SparseGallerySource;
+export function Gallery({arrivalScope, items, density, identity, restoreScroll, onScroll, onOpen, onReady, onNearEnd, paused, privacy=false, intro, onRefresh, busy=false, stale=false, scrubberHidden=false, scrubberSort, selectedIds, favoritesView=false, onSelectAsset, onToggleSelection, onReplaceSelection, onClearSelection, sparse, folderScope, hasMore=false,columns}: {sparse?:SparseGallerySource;
   /** Fixed columns for the character profile's asset section; uses the same tiles and viewer. */columns?:number;
   /** The place, filters and sort these tiles belong to, without the load generation: items that join the same scope after a refresh fade in. Defaults to `identity`, where every identity change restarts without animation. */arrivalScope?:string;
   /** Cursor-paged lists keep their reserved tail neutral only while more items can arrive. */hasMore?:boolean;
@@ -126,18 +117,16 @@ export function Gallery({arrivalScope, items, density, identity, restoreScroll, 
   /** Unused since folder moves stopped animating (user 2026-10-05); remove together with its callers. */folderPath?:readonly string[]; items: Asset[]; density: number; identity: string; restoreScroll: number; onScroll(top: number): void; onOpen(index: number): void; onReady(asset:Asset):void; onNearEnd():void; paused:boolean;privacy?:boolean;intro?:ReactNode;onRefresh?():void;busy?:boolean;/** The items belong to the previous place and stay only until the new one commits. */stale?:boolean;
   /** Additional visibility guard for sheets owned by the parent screen. */scrubberHidden?:boolean;
   /** Optional sort metadata; the date fallback follows the existing gallery order. */scrubberSort?:ScrubberSort;
-  /** Tablet Library and character selection; absent for Revisit and vault galleries. */selectedIds?:ReadonlySet<string>; favoritesView?:boolean; onSelectAsset?(id:string):void; onToggleSelection?(id:string):void;
+  /** Tablet Library and character selection; absent for Revisit galleries. */selectedIds?:ReadonlySet<string>; favoritesView?:boolean; onSelectAsset?(id:string):void; onToggleSelection?(id:string):void;
   /** Long press then drag selects (or, from a selected tile, deselects) the run of tiles under the finger; without this a long press only selects its tile. */onReplaceSelection?(ids:ReadonlySet<string>):void;
-  /** A double tap on empty gallery space (not a tile) leaves selection mode. */onClearSelection?():void;
-  /** Private Vault mode: same layout and gestures, no library media client. */
-  vault?:GalleryVaultSource}) {
+  /** A double tap on empty gallery space (not a tile) leaves selection mode. */onClearSelection?():void}) {
   const parent = useRef<HTMLDivElement>(null);
   // Only the place an area visit opens on rises; once the visit moves to another place, even from
   // an empty one, tiles swap in one step like the PC (user 2026-10-05).
   const areaVisible = useContext(AreaVisible), entryScope = useRef(folderScope), moved = useRef(false);
   if (!areaVisible) { entryScope.current = folderScope; moved.current = false; }
   else if (folderScope !== entryScope.current) moved.current = true;
-  useFirstAppearance(parent, items.length, !paused && !stale && !moved.current, vault ? 'vault-gallery' : 'asset-gallery');
+  useFirstAppearance(parent, items.length, !paused && !stale && !moved.current, 'asset-gallery');
   const arrivals = useArrivals(arrivalScope ?? identity, items, asset => asset.id, {enabled: areaVisible && !paused && !sparse, hasNext: hasMore, hasPrevious: false});
   const activePress = useRef<(() => void)|null>(null);
   const registerPress=(cancel:()=>void)=>{activePress.current?.();activePress.current=cancel;};
@@ -313,7 +302,7 @@ export function Gallery({arrivalScope, items, density, identity, restoreScroll, 
   const lastRow = virtualRows.length ? virtualRows[virtualRows.length - 1].index : -1;
   useEffect(() => {
     const element = parent.current;
-    if (paused || privacy || vault || lastRow < 0 || !element || element.clientHeight <= 0) return;
+    if (paused || privacy || lastRow < 0 || !element || element.clientHeight <= 0) return;
     const controller = new AbortController(), ahead: Asset[] = [];
     let height = 0;
     for (let index = lastRow + 1; index < rows.length && height < element.clientHeight * 2; index++) {
@@ -322,7 +311,7 @@ export function Gallery({arrivalScope, items, density, identity, restoreScroll, 
     }
     prefetchThumbnails(ahead, controller.signal);
     return () => controller.abort();
-  }, [lastRow, rows, paused, privacy, vault]);
+  }, [lastRow, rows, paused, privacy]);
   // The loaded row boundary, not an estimated/reserved scrollHeight, owns paging.
   // This also continues loading after a response while the viewport is still beyond it.
   const checkEnd = () => {const element = parent.current; if (!sparse && !paused && element && element.clientHeight > 0 && introHeight + rowsHeight - element.scrollTop - element.clientHeight < element.clientHeight) onNearEnd();};
@@ -404,7 +393,7 @@ export function Gallery({arrivalScope, items, density, identity, restoreScroll, 
         if(row.spacer)return null;
         const hasDateHeadings = Boolean(row.dateHeadings?.length);
         const packedHeadings = row.dateHeadings && row.dateHeadings.length > 1 ? row.dateHeadings : null;
-        const renderTile = (item: GalleryRowItem) => <Tile key={item.asset.id} arrivals={arrivals} {...item} height={item.height??row.height} onOpen={onOpen} onReady={onReady} paused={paused} privacy={privacy} vault={vault} favoritesView={favoritesView} selectionMode={Boolean(onSelectAsset&&selectedIds?.size)} selected={selectedIds?.has(item.asset.id)??false} onSelect={onSelectAsset} onRangeStart={onReplaceSelection?startRange:undefined} onToggle={onToggleSelection} onPressStart={registerPress} onPressEnd={releasePress}/>;
+        const renderTile = (item: GalleryRowItem) => <Tile key={item.asset.id} arrivals={arrivals} {...item} height={item.height??row.height} onOpen={onOpen} onReady={onReady} paused={paused} privacy={privacy} favoritesView={favoritesView} selectionMode={Boolean(onSelectAsset&&selectedIds?.size)} selected={selectedIds?.has(item.asset.id)??false} onSelect={onSelectAsset} onRangeStart={onReplaceSelection?startRange:undefined} onToggle={onToggleSelection} onPressStart={registerPress} onPressEnd={releasePress}/>;
         let itemOffset = 0;
         const tileContent = packedHeadings
           ? packedHeadings.map(heading => {

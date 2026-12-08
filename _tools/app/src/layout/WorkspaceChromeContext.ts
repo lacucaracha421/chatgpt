@@ -27,6 +27,9 @@ type ChromeContextValue = {
   indexHidden: Record<string, boolean>;
   /** A user show/hide; it moves the content with the area switch's view transition (WorkspaceChrome.tsx). */
   setIndexHidden: (area: string, hidden: boolean) => void;
+  /** Current workspace area whose sidebar is hidden by the user (synced by WorkspaceNavigation). */
+  hiddenIndexArea: string | null;
+  setHiddenIndexArea: (area: string | null) => void;
 };
 
 // Keep the context identity independent of Fast Refresh component updates,

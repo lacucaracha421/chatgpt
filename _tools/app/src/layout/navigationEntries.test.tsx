@@ -18,7 +18,7 @@ vi.mock("../notes/store", () => ({ notesStore: () => ({
 afterEach(() => { cleanup(); setCollectionTrashCount("trash-count-test", 0); });
 
 it("adds only already-known collection and note counts to the shared More/Find entry", () => {
-  const { result } = renderHook(() => useNavigationEntries({ view: { kind: "trash" }, onNavigate: vi.fn(), reviewCount: 0, unsortedCount: 0, trashCount: 4, privateVaultAvailable: false }));
+  const { result } = renderHook(() => useNavigationEntries({ view: { kind: "trash" }, onNavigate: vi.fn(), reviewCount: 0, unsortedCount: 0, trashCount: 4 }));
   const count = () => result.current.find(entry => entry.id === "trash")?.count;
   expect(count()).toBe(5);
   act(() => { setCollectionTrashCount("trash-count-test", 2); });
@@ -30,7 +30,7 @@ it("adds only already-known collection and note counts to the shared More/Find e
 
 it("offers 링크 보관 in the shared More/Find entries and opens Home's full screen", () => {
   const onNavigate = vi.fn();
-  const { result } = renderHook(() => useNavigationEntries({ view: { kind: "home" }, onNavigate, reviewCount: 0, unsortedCount: 0, trashCount: 0, privateVaultAvailable: false }));
+  const { result } = renderHook(() => useNavigationEntries({ view: { kind: "home" }, onNavigate, reviewCount: 0, unsortedCount: 0, trashCount: 0 }));
   const entry = result.current.find(item => item.id === "links");
   expect(entry).toMatchObject({ group: "go", label: "링크 보관", selected: false });
   entry!.run();

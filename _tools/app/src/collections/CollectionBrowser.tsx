@@ -31,7 +31,7 @@ import { bindMenuItems, collectionActionDefs } from "../shared/contextActions";
 import { Dialog } from "../shared/ui/Dialog";
 import { EmptyState } from "../shared/ui/EmptyState";
 import { Menu } from "../shared/ui/Menu";
-import { useSectionDrop } from "../shared/ui/useSectionDrop";
+import { SectionBar } from "../shared/ui/SectionBar";
 import { Toast } from "../shared/ui/Toast";
 import { useAutoDismiss } from "../shared/ui/useAutoDismiss";
 import { useCollectionCoverPerf } from "./collectionPerf";
@@ -262,7 +262,7 @@ export function CollectionBrowser({
     if (patch.view === "performers" && !gridData.entries) { setPendingPerformers(true); return; }
     setPendingPerformers(false);
     const stage = stageRef.current;
-    swapSegment(typeSwap, { forward: patch.view ? patch.view === "performers" : undefined, target: stage, still: stage?.querySelector<HTMLElement>(":scope > .ui-section-bar"), commit: () => patchPerformerView(patch) });
+    swapSegment(typeSwap, { forward: patch.view ? patch.view === "performers" : undefined, target: stage, commit: () => patchPerformerView(patch) });
   };
   useEffect(() => { if (pendingPerformers && gridData.entries && avLibrary) changePerformerView({ view: "performers" }); }, [pendingPerformers, gridData.entries, avLibrary]);
   const openGridPerformer = (id: string) => {
@@ -293,8 +293,7 @@ export function CollectionBrowser({
     // A type switch moves the list in from the side of the chosen type (the shared view swap);
     // the section bar stays still. The old list stays painted until the new one commits.
     const stage = stageRef.current;
-    swapSegment(typeSwap, { forward: TYPES.indexOf(next) >= TYPES.indexOf(typeFilter), target: stage,
-      still: stage?.querySelector<HTMLElement>(":scope > .ui-section-bar"), commit });
+    swapSegment(typeSwap, { forward: TYPES.indexOf(next) >= TYPES.indexOf(typeFilter), target: stage, commit });
   }
 
   function setShowcase(next: boolean) {
@@ -488,7 +487,23 @@ export function CollectionBrowser({
     </span>}
   </div> : undefined;
 
-  const sectionDrop = useSectionDrop({ label: "컬렉션 유형", options: typeOptions, value: typeFilter, onChange: setTypeFilter, afterSwitch: avLibrary ? <PerformerViewSwitch value={performerView.view} onChange={view=>changePerformerView({view})}/> : undefined, trailing: <>{shortcuts}<div className="collection-shortcuts__end-slot">{viewControls && <><span className="collection-shortcuts__divider" aria-hidden="true" />{viewControls}</>}</div></> }, !inbox && !(charactersOpen && charactersReady), "컬렉션", performerGrid ? sectionLabel : undefined);
+  const sectionBar = !inbox && !(charactersOpen && charactersReady) ? (
+    <SectionBar
+      placement="toolbar"
+      label="컬렉션 유형"
+      options={typeOptions}
+      value={typeFilter}
+      onChange={setTypeFilter}
+      afterSwitch={<>
+        {avLibrary && <PerformerViewSwitch value={performerView.view} onChange={view => changePerformerView({ view })} />}
+        <span className="collection-toolbar__count" aria-label={performerGrid ? `배우 ${gridEntries.length}명` : `작품 ${visible.length.toLocaleString()}개`}>{(performerGrid ? gridEntries.length : visible.length).toLocaleString()}</span>
+        {toolbarControls}
+        <BusyLabel busy={pendingPerformers && !gridData.error}>배우 확인 중</BusyLabel>
+        <BusyLabel busy={charactersOpen && !charactersReady} delay={400}>캐릭터 확인 중</BusyLabel>
+      </>}
+      trailing={<>{shortcuts}<div className="collection-shortcuts__end-slot">{viewControls && <><span className="collection-shortcuts__divider" aria-hidden="true" />{viewControls}</>}</div></>}
+    />
+  ) : undefined;
 
   const chrome: ViewChromeSpec = {
     actions: collectionActions,
@@ -512,10 +527,9 @@ export function CollectionBrowser({
 
   return (
     <section className="collection-browser" aria-label="컬렉션">
-      {!kakaoReviewOpen && (!releaseProvider || releaseCalendar) && <ViewToolbar sectionDrop={sectionDrop}
+      {!kakaoReviewOpen && (!releaseProvider || releaseCalendar) && <ViewToolbar sectionBar={sectionBar}
         title={releaseCalendar ? "발매 캘린더" : releaseProvider ? "신간" : showcase ? `${sectionLabel} 쇼케이스` : `${sectionLabel} 컬렉션`}
         titleContent={releaseCalendar ? "발매 캘린더" : releaseProvider ? "신간" : showcase ? `${sectionLabel} 쇼케이스` : sectionLabel}
-        titleAccessory={<>{!inbox && <span className="collection-toolbar__count" aria-label={performerGrid ? `배우 ${gridEntries.length}명` : `작품 ${visible.length.toLocaleString()}개`}>{(performerGrid ? gridEntries.length : visible.length).toLocaleString()}</span>}{toolbarControls}<BusyLabel busy={pendingPerformers && !gridData.error}>배우 확인 중</BusyLabel><BusyLabel busy={charactersOpen && !charactersReady} delay={400}>캐릭터 확인 중</BusyLabel></>}
         ariaLabel="컬렉션 도구"
         leadingAction={libraryView ? undefined : <Button size="icon" variant="ghost" aria-label="컬렉션으로 돌아가기" onClick={inbox ? closeInbox : () => setShowcase(false)}><ArrowLeftIcon aria-hidden="true" /></Button>}
         chrome={chrome}
@@ -545,12 +559,10 @@ export function CollectionBrowser({
           {releaseCalendar && <ReleaseCalendarView query={libraryState.query} onWishlistChange={loadWishlistUnread}
             onOpenSettings={() => onViewChange({ kind: "settings", section: "connection" })} />}
           {!inbox && showcase && visible.length > 0 && <div ref={stageRef} className="collection-browser__list-scroll" tabIndex={0} data-cover-scroll-root="" onScroll={rememberStageScroll} {...shelfPutDown}>
-            {sectionDrop.inline}
             <CollectionList items={visible} windowRows pickedId={pickedId} restoredFocusId={navigationMemory?.get(scope)?.focusId} view={{ ...viewSettings, layout: "shelf", grouping: "sort" }} render={renderCollection} label={`${sectionLabel} 쇼케이스`} onPick={setPickedId} />
           </div>}
-          {!inbox && showcase && visible.length === 0 && <div className="collection-browser__showcase-scroll">{sectionDrop.inline}<div className="collection-browser__empty"><EmptyState title="쇼케이스에 컬렉션 없음">라이브러리에서 쇼케이스에 추가한 컬렉션이 여기에 표시됩니다.</EmptyState></div></div>}
+          {!inbox && showcase && visible.length === 0 && <div className="collection-browser__showcase-scroll"><div className="collection-browser__empty"><EmptyState title="쇼케이스에 컬렉션 없음">라이브러리에서 쇼케이스에 추가한 컬렉션이 여기에 표시됩니다.</EmptyState></div></div>}
           {!inbox && !showcase && <div ref={stageRef} className="collection-browser__list-scroll" tabIndex={0} data-cover-scroll-root="" onScroll={rememberStageScroll} {...shelfPutDown}>
-            {sectionDrop.inline}
             {gridData.error && (performerGrid || pendingPerformers) && <p role="alert">{gridData.error}<Button variant="ghost" onClick={gridData.retry}>다시 시도</Button></p>}
             {!performerGrid && leading}
             {performerGrid ? gridData.entries ? <PerformerGrid entries={gridEntries} sort={performerView.sort} columns={performerView.columns} onOpen={openGridPerformer} renderPortrait={({person})=><AvPortrait portrait={person.portrait} name={performerName(person).primary} size="performer" stable/>}/> : <BusyLabel busy>배우 확인 중</BusyLabel>

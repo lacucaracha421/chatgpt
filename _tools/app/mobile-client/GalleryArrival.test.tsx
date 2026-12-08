@@ -20,7 +20,7 @@ afterEach(()=>{cleanup();vi.useRealTimers();vi.unstubAllGlobals();delete (HTMLEl
 
 const asset=(id:string):Asset=>({id,kind:'image',preview:`data:image/png;base64,${id}`,width:600,height:800});
 const tile=(id:string)=>document.querySelector(`[data-asset-id="${id}"]`) as HTMLElement;
-const gallery=(items:Asset[],identity='all',stale=false)=><Gallery items={items} density={1} identity={identity} restoreScroll={0} onScroll={()=>{}} onOpen={()=>{}} onReady={()=>{}} onNearEnd={()=>{}} paused={false} stale={stale} vault={{label:item=>`항목 ${item.id}`}}/>;
+const gallery=(items:Asset[],identity='all',stale=false)=><Gallery items={items} density={1} identity={identity} restoreScroll={0} onScroll={()=>{}} onOpen={()=>{}} onReady={()=>{}} onNearEnd={()=>{}} paused={false} stale={stale}/>;
 const tileAnimations=(id:string)=>animate.mock.calls.filter(([element])=>element===tile(id));
 async function load(id:string){fireEvent.load(tile(id).querySelector('img')!);await act(async()=>{});}
 /** The PC rule (user 2026-10-05): a thumbnail that decodes after its tile is shown fades in over 150 ms, in place. */

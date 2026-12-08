@@ -5,7 +5,7 @@ import { usePrivacy } from "../privacy/PrivacyContext";
 import { displayDate, displayDateTime } from "../shared/displayDate";
 import { getVersion } from "@tauri-apps/api/app";
 import { open } from "@tauri-apps/plugin-dialog";
-import { StarIcon, ArrowPathIcon, ComputerDesktopIcon, FolderIcon, LinkIcon, GlobeAltIcon, LockClosedIcon, WrenchIcon } from "@heroicons/react/24/outline";
+import { StarIcon, ArrowPathIcon, ComputerDesktopIcon, FolderIcon, LinkIcon, GlobeAltIcon, WrenchIcon } from "@heroicons/react/24/outline";
 import { useEffect, useRef, useState, type ComponentType } from "react";
 import { Badge } from "../shared/ui/Badge";
 import { Button } from "../shared/ui/Button";
@@ -25,9 +25,7 @@ import { useLibrary } from "../library/LibraryContext";
 import type { CatalogStatus, CloudCaptureSettings, CloudCaptureSyncResult, CloudLibraryRestoreReport, ExtensionConnection, ExtensionPairingLink, MetadataBackup } from "../library/types";
 import { formatBytes } from "../assets/assetMetadata";
 import { notifyCloudBackfillSupervisor } from "../app/useCloudBackfillSupervisor";
-import { confirmLeaveVaultRecovery, vaultRecoveryPending } from "../external-vault/vaultRecoveryGuard";
 import { modalDialogOpen } from "../layout/modalDialog";
-import { VaultSettings } from "../external-vault/VaultSettings";
 import { AutoTagSettings } from "../autotags/AutoTagSettings";
 import { TaggerReviewSettings } from "../autotags/TaggerReviewSettings";
 import { CharacterAutomationSettings } from "./CharacterAutomationSettings";
@@ -56,7 +54,6 @@ type SettingsViewProps = {
   onCollectionsChanged?: () => void;
   onCloudCaptureSynced?: (result: CloudCaptureSyncResult) => void;
   onRestoreCloudMetadata?: () => Promise<CloudLibraryRestoreReport>;
-  onPrivateVaultChanged?: () => void | Promise<void>;
   initialSection?: SettingsSection;
   sectionRequest?: number;
   privacyMode?: boolean;
@@ -66,7 +63,7 @@ type SettingsViewProps = {
   appZoomError?: string | null;
 };
 
-export type SettingsSection = "frequent" | "autoJobs" | "display" | "library" | "connection" | "catalog" | "vault" | "advanced";
+export type SettingsSection = "frequent" | "autoJobs" | "display" | "library" | "connection" | "catalog" | "advanced";
 const SECTIONS: { id: SettingsSection; label: string; Icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }> }[] = [
   { id: "frequent", label: "자주 쓰는 것", Icon: StarIcon },
   { id: "autoJobs", label: "자동 작업", Icon: ArrowPathIcon },
@@ -74,7 +71,6 @@ const SECTIONS: { id: SettingsSection; label: string; Icon: ComponentType<{ clas
   { id: "library", label: "라이브러리", Icon: FolderIcon },
   { id: "connection", label: "연결", Icon: LinkIcon },
   { id: "catalog", label: "카탈로그", Icon: GlobeAltIcon },
-  { id: "vault", label: "보관함", Icon: LockClosedIcon },
   { id: "advanced", label: "고급", Icon: WrenchIcon },
 ];
 const METADATA_IMPORT_FOLDER_KEY = "lakomics.metadataImportFolder";
@@ -87,7 +83,7 @@ const SHORTCUTS = [
   ["Enter", "선택·적용"], ["Shift + 클릭", "반대 선택"], ["← / →", "이전·다음"],
 ] as const;
 
-export function SettingsView({ restoring, onRestore, onExit, onImportFolder, metadataImportRunning = false, onCloudCaptureSynced = () => undefined, onRestoreCloudMetadata, onPrivateVaultChanged, initialSection, sectionRequest, privacyMode = false, onPrivacyModeChange = () => undefined, appZoom = 100, onAppZoomChange = () => undefined, appZoomError = null }: SettingsViewProps) {
+export function SettingsView({ restoring, onRestore, onExit, onImportFolder, metadataImportRunning = false, onCloudCaptureSynced = () => undefined, onRestoreCloudMetadata, initialSection, sectionRequest, privacyMode = false, onPrivacyModeChange = () => undefined, appZoom = 100, onAppZoomChange = () => undefined, appZoomError = null }: SettingsViewProps) {
   const {nsfwFilter,setNsfwFilter} = usePrivacy();
   const [caseSounds, setCaseSounds] = useCaseSounds();
   const workspace = useWorkspaceChrome();
@@ -256,7 +252,7 @@ export function SettingsView({ restoring, onRestore, onExit, onImportFolder, met
 
   useEffect(() => {
     const cancel = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || pending || vaultRecoveryPending()) return;
+      if (event.key !== "Escape" || pending) return;
       const target = event.target;
       const editing = target instanceof HTMLElement && (target.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName));
       if (event.defaultPrevented || event.isComposing || editing || modalDialogOpen()) return;
@@ -462,7 +458,6 @@ export function SettingsView({ restoring, onRestore, onExit, onImportFolder, met
   }
 
   function openSection(next: SettingsSection) {
-    if (next !== section && !confirmLeaveVaultRecovery()) return;
     setSection(next); setNotice(null);
   }
 
@@ -582,12 +577,6 @@ export function SettingsView({ restoring, onRestore, onExit, onImportFolder, met
           <SettingsGroup title="이미지 캐시">
             <SimpleRow name="이미지 캐시" control={!catalogCacheConfirming ? <Button size="sm" variant="secondary" disabled={catalogCacheBusy} onClick={() => setCatalogCacheConfirming(true)}>캐시 지우기</Button> : <span className="settings-view__control-pair"><Button size="sm" variant="quiet" onClick={() => setCatalogCacheConfirming(false)}>취소</Button><Button size="sm" variant="danger" disabled={catalogCacheBusy} onClick={() => void clearCatalogCache()}>삭제 확인</Button></span>} />
             {catalogCacheMessage && <p className="settings-view__status">{catalogCacheMessage}</p>}
-          </SettingsGroup>
-        </div>}
-        {section === "vault" && <div className="settings-view__section">
-          <header className="settings-view__header"><h2>보관함</h2></header>
-          <SettingsGroup title="비밀 보관함" help="비밀번호 분실 시 유일한 복구 수단 · 보관함 생성 시 1회만 표시">
-            <VaultSettings onChanged={onPrivateVaultChanged} onSaved={setNotice} />
           </SettingsGroup>
         </div>}
         {section === "advanced" && <div className="settings-view__section">

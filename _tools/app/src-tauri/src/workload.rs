@@ -416,7 +416,6 @@ pub(crate) fn workload_quit(app: tauri::AppHandle) {
     if let Some(library) = app.state::<crate::commands::AppState>().current_library() {
         library.stop_character_scan();
         library.stop_video_similarity_scan();
-        library.lock_encrypted_vault();
     }
     crate::card_cutouts::stop();
     app.exit(0);
@@ -510,9 +509,6 @@ pub(crate) fn close_to_tray(app: &tauri::AppHandle) -> bool {
     let hide = state.tray_available && state.settings.close_to_tray;
     drop(state);
     if hide {
-        if let Some(library) = app.state::<crate::commands::AppState>().current_library() {
-            library.lock_encrypted_vault();
-        }
         if let Some(window) = app.get_webview_window("main") {
             if window.hide().is_err() {
                 return false;

@@ -61,7 +61,7 @@ function listAssetsPaged(query: { after?: { token: string } | null; limit?: numb
 }
 
 /** `stable*`: return one cached object instead of a fresh one (attribution runs only). */
-export type PerfGatewayOptions = { stableVault?: boolean; stableProgress?: boolean };
+export type PerfGatewayOptions = { stableProgress?: boolean };
 
 export function perfGateway(options: PerfGatewayOptions = {}): LibraryGateway {
   const summary = { root: "C:\\Lakomics" };
@@ -136,7 +136,6 @@ export function perfGateway(options: PerfGatewayOptions = {}): LibraryGateway {
     takeUnreadReleaseChanges: vi.fn().mockResolvedValue([]), listUnreadReleaseChanges: vi.fn().mockResolvedValue([]),
     runDueReleaseWatch: vi.fn().mockResolvedValue({ checked: 0, changedCollections: 0, skipped: 0, stopReason: null }),
     // Optional desktop methods the real client (`library/client.ts`) provides and polls.
-    getEncryptedVaultStatus: (options.stableVault ? cached : fresh)(() => ({ state: "absent" as const, vaultId: null, root: null, itemCount: null, remembered: false })),
     similarityReviewInboundStatus: fresh(() => ({ applied: 0 })),
     authoritySyncHealth: fresh(() => ({
       albums: { blockedCount: 0, waitingCount: 0, droppedCount: 0, lastDropReason: null, lastDroppedAt: null },

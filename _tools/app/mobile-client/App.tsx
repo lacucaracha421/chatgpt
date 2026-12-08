@@ -17,9 +17,8 @@ import {descriptionMeta} from './descriptionSearch';
 import {tabletFindEntries,useFindWorks,useFindNoteTitles,type FindDestination,type TabletSettingsSection} from './findData';
 import {NotesStore} from '../src/notes/store';
 import {mobileNotesRequest} from './notesTransport';
-import {PrivateVault} from './PrivateVault';
 import {ReleaseCalendar} from './ReleaseCalendar';
-import {onVisible,visibleInterval} from './useVisibleInterval';
+import {onVisible} from './useVisibleInterval';
 import {fetchAssetFilterVersion, fetchListGeneration, pageGenerationOf, ASSET_LIST_CHANGED_EVENT} from './listGeneration';
 import {HeaderTools} from './HeaderTools';
 import {Notes} from './Notes';
@@ -167,8 +166,6 @@ export function App() {
   const [homeWork,setHomeWork]=useState<{id:string;key:number}|null>(null);
   const catalogBack = useRef<(()=>boolean)|null>(null);
   const [librarySegment,setLibrarySegment]=useState<LibrarySegment>('folders');
-  const [vaultOpen,setVaultOpen]=useState(false);
-  const [vaultPresent,setVaultPresent]=useState(false),[vaultSelected,setVaultSelected]=useState(true);
   // 보내기/받기: a utility screen opened from the Home header or an arrival toast.
   const [exchangeOpen,setExchangeOpen]=useState(false);
   const exchangeBack=useRef<(()=>boolean)|null>(null);
@@ -178,7 +175,6 @@ export function App() {
   const [artistsOpen,setArtistsOpen]=useState(false),[artistSelection,setArtistSelection]=useState<LibraryArtist|null>(null),[calendarOpen,setCalendarOpen]=useState(false),[calendarKind,setCalendarKind]=useState<'game'|'movie'|undefined>();
   const calendarBack=useRef<(()=>boolean)|null>(null);
   const artistsBack=useRef<(()=>boolean)|null>(null);
-  const vaultBack=useRef<(()=>boolean)|null>(null);
   const viewerBack = useRef<(()=>boolean)|null>(null);
   const [status, setStatus] = useState<Status>(() => adoptConnection(readLocalStatus()));
   const [connectionRevision,setConnectionRevision] = useState(0);
@@ -311,7 +307,7 @@ export function App() {
   const loadInFlight = useRef(false), loadInterrupted = useRef(false);
   const secondaryAt = useRef(0), secondaryPending = useRef(false), capturesRef = useRef<Asset[] | null>(captures);
   capturesRef.current = captures;
-  const latest = useRef({moreOpen, findOpen, page, viewer, settings, status, area, viewSettings, filterVersion, fault, similarity, review, reviewOverview, vaultOpen, exchangeOpen, cardAlbumOpen, artistsOpen, calendarOpen, selectionSize:selectedIds.size, classificationBatchOpen:!!classificationBatchIds, albumBatchOpen, assetInfo}); latest.current = {moreOpen, findOpen, calendarOpen, page, viewer, settings, status, area, viewSettings, filterVersion, fault, similarity, review, reviewOverview, vaultOpen, exchangeOpen, cardAlbumOpen, artistsOpen, selectionSize:selectedIds.size, classificationBatchOpen:!!classificationBatchIds, albumBatchOpen, assetInfo};
+  const latest = useRef({moreOpen, findOpen, page, viewer, settings, status, area, viewSettings, filterVersion, fault, similarity, review, reviewOverview, exchangeOpen, cardAlbumOpen, artistsOpen, calendarOpen, selectionSize:selectedIds.size, classificationBatchOpen:!!classificationBatchIds, albumBatchOpen, assetInfo}); latest.current = {moreOpen, findOpen, calendarOpen, page, viewer, settings, status, area, viewSettings, filterVersion, fault, similarity, review, reviewOverview, exchangeOpen, cardAlbumOpen, artistsOpen, selectionSize:selectedIds.size, classificationBatchOpen:!!classificationBatchIds, albumBatchOpen, assetInfo};
   const clearSelection=useCallback(()=>{selectAllRequest.current?.abort();selectAllRequest.current=null;setSelectAllBusy(false);setSelectAllNotice('');setSelectAllTotal(null);setClassificationBatchIds(null);setAssetInfo(null);setSelectedIds(new Set());},[]);
   useEffect(()=>{if(!selectedIds.size)setSelectAllTotal(null);},[selectedIds.size]);
   const replaceSelection=useCallback((ids:ReadonlySet<string>)=>setSelectedIds(new Set(ids)),[]);
@@ -656,14 +652,6 @@ export function App() {
   // Warm every thumbnail into the native cache while the app is open on an unmetered link.
   useEffect(() => status.configured ? startThumbnailWarm(status.endpoint) : undefined, [status.configured, status.endpoint]);
   useEffect(() => status.configured ? startCollectionWarm(status.endpoint) : undefined, [status.configured, status.endpoint]);
-  // Home shows a vault shortcut only while the chosen USB with a vault is attached.
-  const onHome=status.configured&&area==='assets'&&page.view.tab==='home'&&!vaultOpen;
-  useEffect(()=>{
-    if(!onHome)return;
-    let live=true;
-    const stop=visibleInterval(()=>{void native<{present:boolean;selected:boolean}>('vaultState').then(state=>{if(live){setVaultPresent(!!state.present);setVaultSelected(!!state.selected);}},()=>{if(live)setVaultPresent(false);});},10_000,true);
-    return()=>{live=false;stop();};
-  },[onHome]);
   useEffect(() => { void native<Status>('status').then(next=>setStatus(adoptConnection(next))).catch(reason => setError(errorText(reason))).finally(() => setChecking(false)); return () => {gate.current.cancel(); secondaryGate.current.cancel();}; }, []);
   useEffect(() => {
     if (!status.configured) return;
@@ -798,7 +786,6 @@ export function App() {
       // Transient navigation sheets consume Back before their originating view.
       if (state.moreOpen) setMoreOpen(false);
       else if (state.findOpen) setFindOpen(false);
-      else if (state.vaultOpen) {if(!vaultBack.current?.())setVaultOpen(false);}
       else if (state.fault) setFault(null);
       else if (state.exchangeOpen) {if (!exchangeBack.current?.()) setExchangeOpen(false);}
       else if (state.cardAlbumOpen) {if (!cardAlbumBack.current?.()) setCardAlbumOpen(false);}
@@ -1114,7 +1101,7 @@ export function App() {
   const reviewLibrary=characterReviewLibrary(characterIndex);
   const closeReview=()=>{setReview(null);setReviewClosed(n=>n+1);};
   const paused=moreOpen||area!=='assets'||settings||!!viewer||!!fault||similarity||!!review||reviewOverview||trash.open||exchangeOpen||cardAlbumOpen||artistsOpen||calendarOpen;
-  const areaPrewarm=useAreaPrewarm(status.endpoint,status.configured&&!checking&&!busy&&!paused&&!privacyMode&&!nsfwFilter&&!vaultOpen&&!findOpen&&!assetSearchOpen&&!viewSettings,appRef);
+  const areaPrewarm=useAreaPrewarm(status.endpoint,status.configured&&!checking&&!busy&&!paused&&!privacyMode&&!nsfwFilter&&!findOpen&&!assetSearchOpen&&!viewSettings,appRef);
   const exchangeSending=sendingSummary(exchange.snapshot);
   const exchangeUnseen=exchange.snapshot?.unseen ?? 0;
   const intro=<>{rankedServer&&plainFolder&&!!childEntries.length&&<FolderScope direct={currentEntry?.asset_count} total={currentEntry?.total_asset_count} subtree={subtreeOf(filters)} onChange={applySubtree}/>}{!!childEntries.length&&!subtreeShown&&<section className="folder-intro"><FolderCards strip subtree={rankedServer} items={childEntries} entries={entries} characters={characterIndex} paused={paused} revision={indexRevision+1} onSelect={select} onActions={folderAuthority?setFolderSheet:undefined}/></section>}{page.view.album&&albumTree&&albumTree.albums.some(album=>album.parentId===page.view.album?.id&&album.id!==page.view.album?.id)&&<section className="folder-intro"><h2>하위 앨범</h2><Albums key={`${albumTree.libraryId}:${albumTree.epoch}:${page.view.album.id}`} tree={albumTree} parentId={page.view.album.id} paused={paused} revision={indexRevision+1} onSelect={select}/></section>}{!page.items.length&&!busy&&<EmptyState icon={RectangleStackIcon} title={hasActiveFilters(page.filters)?viewFilterEmptyTitle(page.filters.media,page.filters.aspect,page.filters.duration):childEntries.length&&!subtreeShown?'이 폴더에 바로 들어 있는 이미지가 없습니다':'아직 자산이 없습니다'} hint={hasActiveFilters(page.filters)?`${viewFilterLabel(page.filters.media,page.filters.aspect,page.filters.duration)} 보는 중`:undefined} action={hasActiveFilters(page.filters)?<Button variant="ghost" onClick={clearFilters}>필터 초기화</Button>:undefined}/>}</>;
@@ -1247,12 +1234,12 @@ export function App() {
   const [screenMenu,setScreenMenu]=useState<ScreenMenu>();
   const [findSearch,setFindSearch]=useState<ScreenFind>();
   const [assetSearchDraft,setAssetSearchDraft]=useState('');
-  const moreOptions={reviewCount,unsortedCount,unseen:exchangeUnseen,trashCount:null,readTrashCount:(signal:AbortSignal)=>readTabletTrashCount(status.endpoint,findStore,signal),vaultPresent,exchangeActivity:exchangeSending?'보내는 중':undefined,
+  const moreOptions={reviewCount,unsortedCount,unseen:exchangeUnseen,trashCount:null,readTrashCount:(signal:AbortSignal)=>readTabletTrashCount(status.endpoint,findStore,signal),exchangeActivity:exchangeSending?'보내는 중':undefined,
     onReview:()=>setSimilarity(true),onUnsorted:()=>{const view:View={tab:'library',unclassified:true,title:'미분류'};fromHome(view);select(view);},
-    onExchange:()=>setExchangeOpen(true),onVault:()=>setVaultOpen(true),onArtists:()=>{closeArtists();fromHome(LIBRARY);setLibrarySegment('artists');openRoot();},
+    onExchange:()=>setExchangeOpen(true),onArtists:()=>{closeArtists();fromHome(LIBRARY);setLibrarySegment('artists');openRoot();},
     onTrash:()=>trash.setOpen(true),onSettings:()=>setSettings(true),onLinks:()=>setLinksOpen(true)};
   const findTools=tabletMoreEntries(moreOptions);
-  const findEntries=tabletFindEntries({works:findWorks.works,artists:searchArtists.artists,notes:findNotes.notes,folders:entries,albums:albumTree,tools:findTools,settingsSections:['connection','display','storage',...(vaultSelected?[]:['vault' as const])],navigate:findNavigate});
+  const findEntries=tabletFindEntries({works:findWorks.works,artists:searchArtists.artists,notes:findNotes.notes,folders:entries,albums:albumTree,tools:findTools,settingsSections:['connection','display','storage'],navigate:findNavigate});
   const appHeader=<header className="app-header"><div className="home-brand"><Mark/>{!status.configured&&<span>LAKOMICS</span>}</div><div id="context-location"/><div className="header-actions"><div id="context-tools"/>{demo&&<span className="demo-label">디자인 미리보기</span>}{status.configured&&area==='assets'&&page.view.tab==='home'&&nsfwFilter&&<span className="privacy-pill" aria-label="NSFW 필터 켜짐">NSFW 필터</span>}{status.configured&&area==='assets'&&page.view.tab==='home'&&privacyMode&&<span className="privacy-pill" aria-label="비공개 모드 켜짐">비공개</span>}{status.configured&&area==='assets'&&page.view.tab==='home'&&<TopBarActions/>}</div><BarProgress label={status.configured&&area==='assets'&&page.view.tab==='home'&&busy&&'목록 불러오는 중'}/></header>;
   const homeAreaNode=<>{!artistsCovered&&appHeader}<main className="library-main">
     <HeaderTools active={area==='assets'&&page.view.tab==='home'} target="context-location"><div className="gallery-heading"><h2>{page.view.title}</h2></div></HeaderTools>
@@ -1332,8 +1319,7 @@ export function App() {
     {folderSheet&&folderAuthority&&<FolderActionSheet folder={folderSheet} entries={entries} pinned={pins.ids.includes(folderSheet.id)} onPin={()=>{void pins.toggle(folderSheet.id).then(failure=>{if(failure)setClassificationNotice(failure);});}} onClose={()=>setFolderSheet(null)} onManage={mode=>setFolderManagement({folder:folderSheet,mode})}/>}
     {albumManagementOpen&&albumTree&&currentAlbum&&<AlbumManagement tree={albumTree} album={currentAlbum} onClose={()=>setAlbumManagementOpen(false)} onDeleted={albumRoot}/>}
     {selectionActions.notice&&!selectedIds.size&&<div className="trash-snackbar" role="alert">{selectionActions.notice}</div>}
-    {vaultOpen && <PrivateVault density={density} onClose={()=>setVaultOpen(false)} backRef={vaultBack}/>}
-    {settings && <div className="settings-layer" ref={settingsLayer}><Settings section={settingsSection} onOpenVault={vaultSelected?undefined:()=>{setSettings(false);setVaultOpen(true);}} onCacheCleared={() => {clearMediaCache(); resetWarmProgress(); viewCache.current.clear(); setPage(current => ({...current,items:current.items.map(({preview,...asset}) => asset)}));}} status={status} onStatus={updateStatus} onClose={() => setSettings(false)}/></div>}
+    {settings && <div className="settings-layer" ref={settingsLayer}><Settings section={settingsSection} onCacheCleared={() => {clearMediaCache(); resetWarmProgress(); viewCache.current.clear(); setPage(current => ({...current,items:current.items.map(({preview,...asset}) => asset)}));}} status={status} onStatus={updateStatus} onClose={() => setSettings(false)}/></div>}
     {fault && !privacyMode && !nsfwFilter && <div className="tablet-layer is-fault" ref={faultLayer}><FaultGame items={fault} onClose={() => setFault(null)}/></div>}
     {similarity && <div className="tablet-layer" ref={similarityLayer}><SimilarityReview backRef={similarityBack} onClose={()=>{setSimilarity(false);setSimilarityClosed(n=>n+1);}}/></div>}
     {reviewOverview && reviewLibrary && <div className="tablet-layer" ref={reviewOverviewLayer}><CharacterReviewOverview libraryId={reviewLibrary} characters={characterIndex} refreshKey={`${characterIndex?.revision}:${reviewClosed}`} paused={!!review} backRef={overviewBack} onOpen={setReview} onClose={() => setReviewOverview(false)}/></div>}
@@ -1348,6 +1334,6 @@ export function App() {
     {exchangeOpen && status.configured && <div className="tablet-layer" ref={exchangeLayer}><Exchange snapshot={exchange.snapshot} onSnapshot={exchange.setSnapshot} backRef={exchangeBack} onClose={()=>setExchangeOpen(false)}/></div>}
     {cardAlbumOpen && status.configured && <div className="tablet-layer" ref={cardAlbumLayer}><TabletCardAlbum backRef={cardAlbumBack} onClose={()=>setCardAlbumOpen(false)} onOpenAsset={id=>setLinkedDestination({kind:'asset',id})} onCharacter={id=>setLinkedDestination({kind:'character',id})}/></div>}
     {linkedDestination && <LinkedLibraryDestination target={linkedDestination} endpoint={status.endpoint} classifications={classifications} knownAssets={page.items} onClose={()=>setLinkedDestination(null)}/>}
-    {exchange.toast && status.configured && !viewer && !fault && !vaultOpen && <div className="exchange-toast" role="status" key={exchange.toast.key} ref={exchangeToast} data-state="open"><span>{exchange.toast.text}</span><Button variant="ghost" onClick={()=>{exchange.dismissToast();setExchangeOpen(true);}}>보기</Button></div>}
+    {exchange.toast && status.configured && !viewer && !fault && <div className="exchange-toast" role="status" key={exchange.toast.key} ref={exchangeToast} data-state="open"><span>{exchange.toast.text}</span><Button variant="ghost" onClick={()=>{exchange.dismissToast();setExchangeOpen(true);}}>보기</Button></div>}
   </div></MotionScope></MoreContext.Provider></FindContext.Provider></RecentDestinationsContext.Provider>;
 }

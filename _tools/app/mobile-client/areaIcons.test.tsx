@@ -9,7 +9,7 @@ import type {Note} from '../src/notes/store';
 const iconOf=(entry:{icon?:unknown})=>isValidElement(entry.icon)?entry.icon.type:null;
 
 it('gives each area one icon from the shared map on both clients (DESIGN "Icons and rows")',()=>{
-  expect(AREA_ICONS).toMatchObject({home:expect.anything(),assets:expect.anything(),collections:expect.anything(),manga:expect.anything(),notes:expect.anything(),private_vault:expect.anything(),exchange:expect.anything(),artists:expect.anything(),settings:expect.anything()});
+  expect(AREA_ICONS).toMatchObject({home:expect.anything(),assets:expect.anything(),collections:expect.anything(),manga:expect.anything(),notes:expect.anything(),exchange:expect.anything(),artists:expect.anything(),settings:expect.anything()});
   expect(new Set(Object.values(AREA_ICONS)).size).toBe(Object.keys(AREA_ICONS).length);
 });
 

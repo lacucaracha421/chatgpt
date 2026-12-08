@@ -29,13 +29,12 @@ it("creates, edits, pins and trashes without a separate trash destination",async
   await waitFor(()=>expect(store.snapshot().saving).toBe(false));
   expect(store.snapshot().notes[0]).toMatchObject({title:"읽을 책",body:"내일 2장 읽기",deleted:true,pinned:true});
 });
-it("keeps the kind filter and the new/view menus in the section bar under the top bar",async()=>{
+it("keeps the kind filter and the new/view menus in the unified toolbar",async()=>{
   const store=new NotesStore((async()=>({unlocked:true,notes:[],lastSyncedAt:null})) as NotesRequest);surface(store);
   const kinds=await screen.findByRole("radiogroup",{name:"메모 종류"});
   const bar=kinds.closest(".ui-section-bar") as HTMLElement;
-  expect(bar).toHaveClass("ui-section-bar--inline");
-  expect(bar.parentElement).toHaveClass("notes-board");
-  expect(bar.parentElement!.firstElementChild).toBe(bar);
+  expect(bar).toHaveClass("ui-section-bar--toolbar");
+  expect(screen.getByRole("toolbar")).toContainElement(bar);
   expect(bar.querySelector(".ui-section-bar__trailing")).toContainElement(screen.getByRole("button",{name:"새 메모"}));
   expect(bar.querySelector(".ui-section-bar__trailing")).toContainElement(screen.getByRole("button",{name:/보기/}));
 });

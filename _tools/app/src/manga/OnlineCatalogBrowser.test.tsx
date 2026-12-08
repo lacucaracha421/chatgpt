@@ -471,13 +471,12 @@ describe("OnlineCatalogBrowser", () => {
     expect(within(index).queryByRole("checkbox", { name: "숨긴 결과 표시" })).not.toBeInTheDocument();
     expect(within(index).queryByRole("radiogroup")).not.toBeInTheDocument();
     expect(within(bar).getByRole("radio", { name: "카탈로그" })).toBeVisible();
-    expect(within(screen.getByTestId("shared-titlebar")).queryByRole("radiogroup", { name: "망가 출처" })).not.toBeInTheDocument();
+    expect(within(screen.getByTestId("shared-titlebar")).getByRole("radiogroup", { name: "망가 출처" })).toBeVisible();
     expect(within(screen.getByTestId("shared-titlebar")).getByRole("radiogroup", { name: "인기 정렬" })).toBeVisible();
     expect(within(screen.getByTestId("shared-titlebar")).getByRole("heading", { name: "망가" })).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "창 닫기" })).toHaveLength(1);
     expect(screen.getByTestId("shared-titlebar")).toContainElement(screen.getByRole("toolbar"));
     expect(within(bar).getByRole("button", { name: "보기" })).toBeVisible();
-    expect(within(screen.getByTestId("shared-titlebar")).queryByRole("button", { name: "보기" })).not.toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: "온라인 만화 검색" })).not.toBeInTheDocument();
     await user.click(within(index).getByRole("button", { name: "온라인 만화 검색" }));
     const input = await screen.findByRole("combobox", { name: "온라인 만화 검색" });

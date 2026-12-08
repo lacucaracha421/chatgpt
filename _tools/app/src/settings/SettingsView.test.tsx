@@ -31,7 +31,6 @@ function createGateway(overrides: Partial<LibraryGateway> = {}) {
     getExtensionConnection: vi.fn().mockResolvedValue({ baseUrl: "http://127.0.0.1:47631", token: "extension-token", status: "ready" }),
     releaseCalendar: { calendar: vi.fn().mockResolvedValue({ rangeStart: "", rangeEnd: "", entries: [], sources: [{ provider: "igdb", fetchedAt: "2026-09-29T03:00:00Z", attemptedAt: null, errorCode: null, due: false }, { provider: "tmdb", fetchedAt: "2026-09-29T03:00:00Z", attemptedAt: null, errorCode: null, due: false }, { provider: "tmdb_tv", fetchedAt: "2026-09-29T03:00:00Z", attemptedAt: null, errorCode: null, due: false }] }), refreshNow: vi.fn() },
     listMetadataBackups: vi.fn().mockResolvedValue([{ id: "backup-1", kind: "daily", createdAt: "2026-09-28T00:00:00Z", byteSize: 128 }]),
-    getEncryptedVaultStatus: vi.fn().mockResolvedValue({ state: "absent", vaultId: null, root: null, itemCount: null, remembered: false }),
     ...overrides,
   } as unknown as LibraryGateway;
 }
@@ -142,8 +141,8 @@ it("re-applies a repeated section request and exits on Esc", async () => {
   const onExit = vi.fn();
   const view = renderSettings(gateway, { initialSection: "display", sectionRequest: 1, onExit });
   expect(await within(screen.getByRole("toolbar")).findByRole("heading", { name: "화면" })).toBeInTheDocument();
-  view.rerender(<LibraryProvider gateway={gateway}><SettingsView restoring={false} onRestore={vi.fn()} onExit={onExit} initialSection="vault" sectionRequest={2} /></LibraryProvider>);
-  expect(await within(screen.getByRole("toolbar")).findByRole("heading", { name: "보관함" })).toBeInTheDocument();
+  view.rerender(<LibraryProvider gateway={gateway}><SettingsView restoring={false} onRestore={vi.fn()} onExit={onExit} initialSection="catalog" sectionRequest={2} /></LibraryProvider>);
+  expect(await within(screen.getByRole("toolbar")).findByRole("heading", { name: "카탈로그" })).toBeInTheDocument();
   await userEvent.keyboard("{Escape}");
   expect(onExit).toHaveBeenCalledTimes(1);
 });
@@ -251,27 +250,6 @@ it("shows an error with 다시 시도 when the backup list does not answer", asy
     await userEvent.click(screen.getByRole("button", { name: "다시 시도" }));
     expect(await screen.findByRole("button", { name: "이 시점으로 복구" })).toBeInTheDocument();
   } finally { vi.useRealTimers(); }
-});
-
-it("keeps vault creation and recovery-key confirmation", async () => {
-  const absent = { state: "absent" as const, vaultId: null, root: null, itemCount: null, remembered: false };
-  const unlocked = { state: "unlocked" as const, vaultId: "vault-1", root: "/media/usb", itemCount: 0, remembered: true };
-  const gateway = createGateway({
-    getEncryptedVaultStatus: vi.fn().mockResolvedValue(absent),
-    createEncryptedVault: vi.fn().mockResolvedValue({ status: unlocked, recoveryKey: "ab".repeat(32) }),
-  });
-  vi.mocked(open).mockResolvedValue("/media/usb" as never);
-  renderSettings(gateway, { initialSection: "vault" });
-  await userEvent.click(await screen.findByRole("button", { name: "새 보관함 만들기" }));
-  await userEvent.click(screen.getByRole("button", { name: "보관할 폴더 선택" }));
-  await userEvent.type(screen.getByLabelText("비밀번호"), "pw");
-  await userEvent.type(screen.getByLabelText("비밀번호 확인"), "pw");
-  await userEvent.click(screen.getByRole("button", { name: "만들기" }));
-  expect(await screen.findByRole("group", { name: "비밀 보관함 복구키" })).toBeInTheDocument();
-  const recovery = screen.getByRole("group", { name: "비밀 보관함 복구키" });
-  await userEvent.click(within(recovery).getByRole("checkbox", { name: "복구키를 안전한 곳에 보관했습니다" }));
-  await userEvent.click(within(recovery).getByRole("button", { name: "계속" }));
-  expect(await screen.findByText("/media/usb")).toBeInTheDocument();
 });
 
 it("opens the existing pairing card in QR mode", async () => {
