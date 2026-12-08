@@ -5,12 +5,12 @@
   --color-well: #101010;
   --color-cal-bg: #121212;
   --color-cal-grid: #202020;
+  --color-sidebar: #131313;
   --color-bg: #161616;
-  --color-sidebar: #1d1d1d;
-  --color-toolbar: #1d1d1d;
+  --color-toolbar: #191919;
   --color-panel: #1d1d1d;
   --color-surface: #1d1d1d;
-  --color-surface-elevated: #262626;
+  --color-surface-elevated: #232323;
   --color-surface-raised: var(--color-surface-elevated);
   --color-surface-hover: #262626;
   --color-surface-pressed: #131313;
@@ -23,8 +23,8 @@
   --color-selection-context-hover: rgba(240, 238, 227, 0.2);
   --color-selection-context-text: #f0eee3;
   --color-selection-echo: rgba(240, 238, 227, 0.32);
-  --selection-echo: 3px 3px 0 -1px var(--color-sidebar), 3px 3px 0 0 var(--color-selection-echo);
-  --selection-echo-surface: 3px 3px 0 -1px var(--color-surface), 3px 3px 0 0 var(--color-selection-echo);
+  --selection-echo: none;
+  --selection-echo-surface: none;
   --selection-cursor-size: 5px;
   /* The current choice in a menu (DESIGN.md section 12). */
   --menu-mark-size: 5px;
@@ -71,7 +71,7 @@
   --color-border-hover: #545454;
   --color-danger: #df574c;
   --color-success: #5ca67a;
-  --color-focus: #7db1ff;
+  --color-focus: #e3602d;
   --bevel-catchlight: rgba(240, 238, 227, 0.055);
   --bevel-catchlight-hi: rgba(240, 238, 227, 0.11);
   --shadow-recessed: inset 0 1px 3px rgba(0, 0, 0, 0.5);
@@ -103,13 +103,13 @@
   --line-title: 26px;
   --line-title-large: 32px;
   --radius-tile: 2px;
-  --radius-sm: 4px;
+  --radius-sm: 3px;
   --radius-selection: 2px;
-  --radius-md: 8px;
+  --radius-md: 3px;
   --radius-media: 0;
   --radius-mark: 2px;
-  --radius-control: 4px;
-  --radius-dialog: 8px;
+  --radius-control: 3px;
+  --radius-dialog: 4px;
   --border-width: 1px;
   --focus-width: 2px;
   --control-height-sm: 28px;
@@ -182,17 +182,17 @@
   --z-window-resize: 1400;
   --video-progress-height: 6px;
   --video-overlay-bg: rgba(7, 10, 15, 0.72);
-  --shadow-floating: 0 1px 3px rgba(0, 0, 0, 0.24), 0 8px 20px rgba(0, 0, 0, 0.3);
-  --shadow-dialog: 0 3px 10px rgba(0, 0, 0, 0.26), 0 18px 48px rgba(0, 0, 0, 0.38);
-  --inset-light: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --shadow-floating: 0 2px 6px rgba(0, 0, 0, 0.42), 0 12px 28px rgba(0, 0, 0, 0.52);
+  --shadow-dialog: 0 6px 18px rgba(0, 0, 0, 0.5), 0 24px 56px rgba(0, 0, 0, 0.68);
+  --inset-light: inset 0 1px 0 var(--bevel-catchlight);
   --font-spine: "Noto Sans KR", var(--font-ui);
   --font-ui: "Pretendard Variable", "Pretendard", "Yu Gothic UI", "Meiryo", "Segoe UI", "Malgun Gothic", sans-serif;
   /* Numbers use Pretendard too (user, 2026-09-29); numeric roles keep tabular figures. */
   --font-numeric: var(--font-ui);
   --font-ja: "Yu Gothic UI", "Meiryo", sans-serif;
   --font-mono: "Cascadia Mono", "Consolas", monospace;
-  --bevel-light: #2b2f35;
-  --bevel-dark: #0c0e11;
+  --bevel-light: #353535;
+  --bevel-dark: #0b0b0b;
   /* Shared Works cover geometry; cast shadows are reserved for detail. */
   --work-page-edge: color-mix(in srgb, var(--color-text) 7%, var(--color-surface));
   --work-cover-edge: 3px;
@@ -205,7 +205,7 @@
   --work-package-height: 9.8rem;
 }
 
-:root { --asset-selection-tint: rgb(36 125 137 / 55%); }
+:root { --asset-selection-tint: rgba(227, 96, 45, 0.22); }
 
 /* springLinear(.32, 1) and springLinear(.46, .88), sampled at 41 points. */
 @supports (transition-timing-function: linear(0, 1)) {

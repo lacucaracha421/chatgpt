@@ -326,10 +326,10 @@ input:disabled {
   scrollbar-gutter: stable;
   padding: var(--space-5);
   color: var(--color-text);
-  background: var(--color-surface-raised);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-dialog);
+  background: var(--color-panel);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-dialog);
+  box-shadow: var(--shadow-dialog), inset 0 1px 0 var(--bevel-catchlight-hi);
   transform: none;
 }
 
@@ -535,9 +535,10 @@ input:disabled {
   min-height: var(--control-height-form);
   padding: 0 var(--space-2);
   color: var(--color-text);
-  background: var(--color-bg);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-sm);
+  background: var(--color-well);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-recessed);
   font: inherit;
   transition:
     background-color var(--motion-fast) var(--ease-standard),
@@ -585,10 +586,10 @@ textarea:focus-visible {
   display: grid;
   min-width: 10rem;
   padding: var(--space-1);
-  background: var(--color-surface);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: var(--radius-sm);
-  box-shadow: var(--shadow-floating);
+  background: var(--color-panel);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-floating), inset 0 1px 0 var(--bevel-catchlight-hi);
   outline: none;
 }
 

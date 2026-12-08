@@ -209,10 +209,10 @@
 
 .view-toolbar .ui-slider input::-webkit-slider-runnable-track {
   height: 6px;
-  background: var(--color-bg);
-  border: var(--border-width) solid var(--color-border);
+  background: var(--color-well);
+  border: var(--border-width) solid var(--color-border-strong);
   border-radius: 1px;
-  box-shadow: inset 0 1px 0 var(--bevel-dark), inset 0 -1px 0 var(--bevel-light);
+  box-shadow: var(--shadow-recessed);
 }
 
 .view-toolbar .ui-slider input::-webkit-slider-thumb {
@@ -220,28 +220,28 @@
   height: 16px;
   margin-top: -6px;
   appearance: none;
-  background: var(--color-surface-hover);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 1px;
-  box-shadow: inset 0 1px 0 var(--bevel-light), inset 0 -1px 0 var(--bevel-dark);
+  background: var(--color-control);
+  border: var(--border-width) solid var(--color-border-hover);
+  border-radius: var(--radius-mark);
+  box-shadow: var(--shadow-keycap);
 }
 
 .view-toolbar .ui-slider input::-moz-range-track {
   height: 6px;
-  background: var(--color-bg);
-  border: var(--border-width) solid var(--color-border);
+  background: var(--color-well);
+  border: var(--border-width) solid var(--color-border-strong);
   border-radius: 1px;
-  box-shadow: inset 0 1px 0 var(--bevel-dark), inset 0 -1px 0 var(--bevel-light);
+  box-shadow: var(--shadow-recessed);
 }
 
 .view-toolbar .ui-slider input::-moz-range-thumb {
   width: 12px;
   height: 16px;
   appearance: none;
-  background: var(--color-surface-hover);
-  border: var(--border-width) solid var(--color-border);
-  border-radius: 1px;
-  box-shadow: inset 0 1px 0 var(--bevel-light), inset 0 -1px 0 var(--bevel-dark);
+  background: var(--color-control);
+  border: var(--border-width) solid var(--color-border-hover);
+  border-radius: var(--radius-mark);
+  box-shadow: var(--shadow-keycap);
 }
 
 .view-toolbar .ui-menu__trigger {

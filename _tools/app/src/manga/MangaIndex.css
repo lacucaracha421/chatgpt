@@ -20,7 +20,7 @@
 .manga-index__vanished input { accent-color: var(--color-accent); }
 .manga-index-token { display: inline-flex; align-items: center; gap: var(--space-1); padding: var(--space-1) var(--space-2); border-radius: var(--radius-mark); color: var(--color-filter-text); background: var(--color-filter-selected); font-size: var(--type-meta); white-space: nowrap; }
 .manga-index-token button { border: 0; background: transparent; color: var(--color-muted); cursor: pointer; font: inherit; }
-.manga-index .classification-sidebar__quick-view[aria-current="page"] > .classification-sidebar__quick-view-surface::after { content: ""; position: absolute; right: var(--space-1); top: 50%; transform: translateY(-50%); width: var(--selection-mark-size); height: var(--selection-mark-size); background: var(--color-on-accent); }
+.manga-index .classification-sidebar__quick-view[aria-current="page"] > .classification-sidebar__quick-view-surface::after { display: none; }
 
-/* Folder rows: keep the count clear of the selected row's square mark. */
-.manga-index > .classification-sidebar__quick-view .classification-sidebar__quick-view-surface { padding-right: var(--space-6); }
+/* Folder rows: keep spacing balanced when selected. */
+.manga-index > .classification-sidebar__quick-view .classification-sidebar__quick-view-surface { padding-right: var(--space-3); }

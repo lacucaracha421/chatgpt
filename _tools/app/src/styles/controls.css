@@ -26,12 +26,15 @@
 .ui-badge--count {
   min-width: var(--badge-height);
   padding-inline: var(--space-1);
+  border: 1px solid var(--color-border);
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
 .ui-badge--accent {
   background: var(--color-accent);
   color: var(--color-on-accent);
+  border-color: transparent;
 }
 
 .ui-badge--scrim {
@@ -46,8 +49,10 @@
   min-width: var(--badge-corner-height);
   height: var(--badge-corner-height);
   padding: 0 var(--space-1);
-  background: var(--color-surface-elevated);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-control);
   color: var(--color-text);
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
@@ -95,9 +100,10 @@
 .ui-section-label::before {
   content: "";
   flex: none;
-  width: 5px;
-  height: 5px;
-  background: var(--color-section-mark);
+  width: 3px;
+  height: 10px;
+  border-radius: 1px;
+  background: var(--color-border-hover);
 }
 
 .ui-section-label__title {
@@ -115,6 +121,7 @@
 .ui-section-label__count {
   flex: none;
   color: var(--color-faint);
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 
@@ -671,15 +678,25 @@ select.ui-text-input {
   cursor: pointer;
 }
 
-/* Selection is weight and colour only: no coloured edge stripes (DESIGN.md section 12). */
 .ui-tabs__tab[aria-selected="true"] {
   color: var(--color-text);
   font-weight: 600;
 }
 
+.ui-tabs__tab[aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  background: var(--color-signal-orange);
+}
+
 .ui-tabs__count {
   margin-left: var(--space-1);
   color: var(--color-faint);
+  font-family: var(--font-mono);
   font-size: var(--type-meta);
 }
 
@@ -733,23 +750,17 @@ select.ui-text-input {
   }
 }
 
-/* Floating surfaces draw the NieR corner brackets as inset backgrounds because dialogs and anchored panels clip anything outside their box. */
+/* Floating surfaces use Cassettepunk machined hardware housings (crisp bevel + top catchlight). */
 .ui-menu.ui-menu,
 .ui-anchored-panel.ui-anchored-panel,
 .ui-overlay-panel.ui-overlay-panel,
 .command-palette.command-palette,
 .ui-dialog.ui-dialog.ui-dialog:not(.ui-dialog--fullscreen):not(:has(.classification-index)):not(:has(>.library-sheet)) {
-  border-radius: 0;
-  background-image:
-    linear-gradient(var(--color-accent), var(--color-accent)),
-    linear-gradient(var(--color-accent), var(--color-accent)),
-    linear-gradient(var(--color-accent), var(--color-accent)),
-    linear-gradient(var(--color-accent), var(--color-accent));
-  background-repeat: no-repeat;
-  /* Drawn just inside the 1px border (a border paints over border-box backgrounds). */
-  background-size: 8px 2px, 2px 8px, 8px 2px, 2px 8px;
-  background-position: left top, left top, right bottom, right bottom;
-  background-origin: padding-box;
+  border-radius: var(--radius-dialog);
+  border-color: var(--color-border-strong);
+  background-color: var(--color-panel);
+  background-image: none;
+  box-shadow: var(--shadow-floating), inset 0 1px 0 var(--bevel-catchlight-hi);
 }
 
 .ui-overlay-panel {
@@ -763,9 +774,10 @@ select.ui-text-input {
   min-width: 0;
   flex-direction: column;
   overflow: hidden;
-  border: var(--border-width) solid var(--color-border);
-  background-color: var(--color-sidebar);
-  box-shadow: var(--shadow-floating);
+  border: var(--border-width) solid var(--color-border-strong);
+  border-radius: var(--radius-dialog);
+  background-color: var(--color-panel);
+  box-shadow: var(--shadow-floating), inset 0 1px 0 var(--bevel-catchlight-hi);
   opacity: 1;
   transform: translateX(0);
   transition: transform var(--motion-medium) var(--ease-standard), opacity var(--motion-medium) var(--ease-standard);
@@ -870,8 +882,8 @@ select.ui-text-input {
    `<span class="ui-selection-check">` inside it while selected. Drawn ABOVE the picture:
    a 3px accent ring, a hairline of the page colour inside it, and the teal selection tint. */
 :root { --selection-check-size: 22px; }
-.ui-selectable-media[aria-selected="true"]::after { position: absolute; z-index: 3; inset: 0; content: ""; border-radius: inherit; box-shadow: inset 0 0 0 3px var(--color-accent), inset 0 0 0 4px color-mix(in srgb, var(--color-bg) 78%, transparent); background: var(--asset-selection-tint); pointer-events: none; }
-.ui-selection-check { position: absolute; z-index: 4; top: 0; left: 0; display: grid; place-items: center; width: var(--selection-check-size); height: var(--selection-check-size); color: var(--color-on-accent); background: var(--color-accent); border-radius: 0 0 var(--radius-control) 0; box-shadow: 1px 1px 0 color-mix(in srgb, var(--color-bg) 62%, transparent); pointer-events: none; font: 700 calc(var(--selection-check-size) * 0.6) / 1 var(--font-ui); }
+.ui-selectable-media[aria-selected="true"]::after { position: absolute; z-index: 3; inset: 0; content: ""; border-radius: inherit; box-shadow: inset 0 0 0 2px var(--color-signal-orange), inset 0 0 0 3px color-mix(in srgb, var(--color-well) 78%, transparent); background: var(--asset-selection-tint); pointer-events: none; }
+.ui-selection-check { position: absolute; z-index: 4; top: 0; left: 0; display: grid; place-items: center; width: var(--selection-check-size); height: var(--selection-check-size); color: var(--color-on-accent); background: var(--color-signal-orange); border-radius: 0 0 var(--radius-control) 0; box-shadow: 1px 1px 0 color-mix(in srgb, var(--color-well) 70%, transparent); pointer-events: none; font: 700 calc(var(--selection-check-size) * 0.6) / 1 var(--font-ui); }
 .ui-selection-check::after { content: "\2713"; }
 
 /* 보기 (PC menu and tablet sheet): labelled sections (5px square + hairline), 24 between sections, 8 inside. */
@@ -965,9 +977,9 @@ select.ui-text-input {
 }
 .ui-bookmark-corner.ui-button:focus-visible { outline: var(--focus-width, 2px) solid var(--color-focus); outline-offset: -2px; }
 
-.ui-filter-chip { min-height: var(--control-height); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-control); background: transparent; color: var(--color-muted); font: inherit; font-size: var(--type-body); cursor: pointer; }
-.ui-filter-chip[aria-pressed="true"] { background: var(--color-filter-selected); color: var(--color-filter-text); font-weight: 600; }
-.ui-filter-chip:hover:not(:disabled) { background: var(--color-surface-hover); }
+.ui-filter-chip { min-height: var(--control-height); padding: 0 var(--space-2); border: 1px solid transparent; border-radius: var(--radius-control); background: transparent; color: var(--color-muted); font: inherit; font-size: var(--type-body); cursor: pointer; }
+.ui-filter-chip[aria-pressed="true"] { border-color: var(--color-border-strong); background: var(--color-control); box-shadow: var(--shadow-keycap); color: var(--color-text); font-weight: 600; }
+.ui-filter-chip:hover:not(:disabled) { background: var(--color-surface-hover); color: var(--color-text); }
 .ui-filter-chip:active:not(:disabled) { background: var(--color-surface-pressed); }
 .ui-filter-chip:focus-visible { outline: var(--focus-width) solid var(--color-focus); outline-offset: var(--focus-width); }
 .ui-filter-chip:disabled { opacity: .5; cursor: default; }
@@ -978,7 +990,7 @@ select.ui-text-input {
 
 .ui-empty-state__heading { display: flex; align-items: center; justify-content: center; gap: var(--space-2); }
 
-.ui-active-filter { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; height: var(--control-height-compact); padding: 0 var(--space-1) 0 var(--space-2); border-radius: var(--radius-control); background: var(--color-filter-selected); color: var(--color-filter-text); font-size: var(--type-body); font-weight: 600; white-space: nowrap; animation: ui-active-filter-in var(--motion-small) var(--ease-standard) both; }
+.ui-active-filter { display: inline-flex; align-items: center; gap: var(--space-1); flex: none; height: var(--control-height-compact); padding: 0 var(--space-1) 0 var(--space-2); border: 1px solid var(--color-border-strong); border-radius: var(--radius-control); background: var(--color-control); box-shadow: var(--shadow-keycap); color: var(--color-text); font-size: var(--type-body); font-weight: 600; white-space: nowrap; animation: ui-active-filter-in var(--motion-small) var(--ease-standard) both; }
 .ui-active-filter > svg { width: var(--icon-sm); height: var(--icon-sm); flex: none; color: var(--color-muted); }
 .ui-active-filter__clear { display: grid; place-items: center; width: var(--badge-height); height: var(--badge-height); padding: 0; border: 0; border-radius: var(--radius-mark); background: transparent; color: var(--color-muted); cursor: pointer; }
 .ui-active-filter__clear:hover { background: var(--color-filter-hover); color: var(--color-filter-text); }

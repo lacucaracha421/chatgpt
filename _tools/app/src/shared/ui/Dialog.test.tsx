@@ -45,8 +45,8 @@ it("uses an opaque fullscreen surface so workspace text cannot show through", ()
   const root = window.getComputedStyle(document.documentElement);
 
   expect(dialog).toHaveClass("ui-dialog--fullscreen");
-  expect(root.getPropertyValue("--color-viewer-bg").trim()).toBe("#070a0f");
-  expect(root.getPropertyValue("--color-overlay").trim()).toContain("0.82");
+  expect(root.getPropertyValue("--color-viewer-bg").trim()).toBe("#0b0b0b");
+  expect(root.getPropertyValue("--color-overlay").trim()).toContain("0.84");
 });
 
 it("layers shared dialog content above its overlay and application content", async () => {
