@@ -7,19 +7,19 @@
 .character-suggestions__bar > p { margin: 0; }
 .character-suggestions__bar .ui-choice { font-size: var(--type-body); color: var(--color-muted); }
 .character-suggestions__bar .ui-button--quiet .numeric { color: var(--color-text); }
-.character-suggestions select, .character-suggestion-dialog select { appearance: none; -webkit-appearance: none; color: var(--color-text); background: var(--color-bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23a8a49a' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 8px center; border: 1px solid var(--color-border); border-radius: var(--radius-control); min-height: var(--control-height); font: inherit; padding: var(--space-1) var(--space-6) var(--space-1) var(--space-2); max-width: 100%; }
-.character-suggestions .character-suggestions__bar select { height: var(--control-height); min-height: var(--control-height); padding: 0 var(--space-6) 0 var(--space-3); border: 0; border-radius: var(--radius-control); background-color: var(--color-surface); color-scheme: dark; }
+.character-suggestions select, .character-suggestion-dialog select { appearance: none; -webkit-appearance: none; color: var(--color-text); background: var(--color-well) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23a8a49a' stroke-width='2'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 8px center; border: 1px solid var(--color-border-strong); border-radius: var(--radius-control); box-shadow: var(--shadow-recessed); min-height: var(--control-height); font: inherit; padding: var(--space-1) var(--space-6) var(--space-1) var(--space-2); max-width: 100%; }
+.character-suggestions .character-suggestions__bar select { height: var(--control-height); min-height: var(--control-height); padding: 0 var(--space-6) 0 var(--space-3); border: 1px solid var(--color-border-strong); border-radius: var(--radius-control); background-color: var(--color-well); color-scheme: dark; }
 .character-suggestions select:disabled, .character-suggestion-dialog select:disabled { color: var(--color-muted); opacity: 1; cursor: default; }
 .character-suggestion-dialog option { background: var(--color-bg); color: var(--color-text); }
 .character-suggestions__space { flex: 1; }
 .character-suggestion-count, .character-suggestion-location { display: grid; gap: var(--space-1); min-width: 0; font-size: var(--type-meta); }
 .character-suggestion-count b { font-weight: 400; }.character-suggestion-count .numeric { font-size: var(--type-number); }
 .character-suggestion-samples { display: flex; gap: var(--space-1); margin: var(--space-2) 0; }
-.character-suggestion-samples > span, .character-suggestion-samples > small { width: 40px; height: 56px; background: var(--color-surface); flex: none; }
+.character-suggestion-samples > span, .character-suggestion-samples > small { width: 40px; height: 56px; background: var(--color-well); flex: none; }
 .character-suggestion-samples img { width: 100%; height: 100%; object-fit: cover; }
 .character-suggestion-samples > small { display: grid; place-items: center; border: 1px solid var(--color-border); background: transparent; color: var(--color-muted); }
 .character-suggestion-actions { display: flex; flex-wrap: wrap; gap: var(--space-1); align-items: center; }
-.character-suggestion-warning { color: var(--color-warning, #c9a55e) !important; }
+.character-suggestion-warning { color: var(--color-signal-ochre) !important; }
 .character-suggestion-tile { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: var(--space-1); min-width: 0; border: 0; background: transparent; color: var(--color-muted); padding: 0; text-align: left; cursor: pointer; font: inherit; }
 .character-suggestion-tile__mosaic { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: var(--space-1); padding: var(--space-1); border: 1px dashed var(--color-border-strong); aspect-ratio: 3 / 4; width: 100%; overflow: hidden; }
 /* The collage owns dimming from its first paint; an image arrival fade cannot override it. */
@@ -50,11 +50,11 @@
 .character-suggestion-preview__image img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .character-suggestion-preview__controls { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: var(--space-2); font-size: var(--type-meta); }
 .character-suggestion-image__solo { position: absolute; top: var(--space-1); right: var(--space-1); padding: 1px var(--space-1); background: var(--color-overlay); font-size: var(--type-meta); }
-.character-suggestion-image { position: relative; width: 100%; aspect-ratio: 3 / 4; display: block; padding: 0; overflow: hidden; border: 1px solid transparent; border-radius: var(--radius-media); background: var(--color-surface); cursor: pointer; color: var(--color-text); }
+.character-suggestion-image { position: relative; width: 100%; aspect-ratio: 3 / 4; display: block; padding: 0; overflow: hidden; border: 1px solid transparent; border-radius: var(--radius-media); background: var(--color-well); cursor: pointer; color: var(--color-text); }
 .character-suggestion-image:disabled { cursor: default; }
 .character-suggestion-image img { display: block; width: 100%; height: 100%; object-fit: cover; }
-.character-suggestion-image--selected { border-color: var(--color-accent); }
-.character-suggestion-image b { position: absolute; top: 0; left: 0; z-index: 1; background: var(--color-accent); color: var(--color-on-accent); padding: 1px var(--space-1); font-size: var(--type-meta); }
+.character-suggestion-image--selected { border-color: var(--color-signal-orange); }
+.character-suggestion-image b { position: absolute; top: 0; left: 0; z-index: 1; background: var(--color-signal-orange); color: var(--color-on-accent); padding: 1px var(--space-1); font-family: var(--font-mono); font-size: var(--type-meta); }
 .character-suggestion-image__score, .character-suggestion-image__outside { position: absolute; bottom: var(--space-1); right: var(--space-1); z-index: 1; }.character-suggestion-image__outside { right: auto; left: var(--space-1); padding: 0 var(--space-1); font-size: var(--type-meta); background: var(--color-overlay); }
 .character-suggestion-dialog__footer { display: flex; align-items: center; gap: var(--space-2); border-top: 1px solid var(--color-border); padding-top: var(--space-3); }.character-suggestion-dialog__footer p { flex: 1; font-size: var(--type-meta); }
 .character-suggestion-targets { overflow: auto; max-height: 40vh; }.character-suggestion-targets > label { display: flex; align-items: center; gap: var(--space-3); padding: var(--space-2); }.character-suggestion-targets small { display: block; }
@@ -68,10 +68,10 @@
 .character-suggestions__group > .ui-section-label small { font-size: var(--type-meta); color: var(--color-faint); }
 .character-suggestion-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--space-4); }
 .character-suggestion-card-skeleton { height: 220px; border-radius: var(--radius-control); }
-.character-suggestion-card { position: relative; display: flex; flex-direction: column; min-width: 0; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-control); }
-.character-suggestion-card:hover { background: var(--color-surface-hover); }
-.character-suggestion-card__media { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-1); aspect-ratio: 9 / 4; overflow: hidden; border-radius: var(--radius-control) var(--radius-control) 0 0; }
-.character-suggestion-card__thumb { position: relative; min-width: 0; background: var(--color-surface-elevated); }
+.character-suggestion-card { position: relative; display: flex; flex-direction: column; min-width: 0; background: var(--color-panel); border: 1px solid var(--color-border-strong); border-radius: var(--radius-control); box-shadow: inset 0 1px 0 var(--bevel-catchlight); }
+.character-suggestion-card:hover { background: var(--color-control); }
+.character-suggestion-card__media { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-1); aspect-ratio: 9 / 4; overflow: hidden; border-radius: var(--radius-control) var(--radius-control) 0 0; background: var(--color-well); }
+.character-suggestion-card__thumb { position: relative; min-width: 0; background: var(--color-well); }
 .character-suggestion-card__thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .character-suggestion-card__thumb .ui-badge { position: absolute; right: var(--space-1); bottom: var(--space-1); }
 .character-suggestion-card__body { display: flex; flex-direction: column; flex: 1; gap: var(--space-2); padding: var(--space-3) var(--space-4) var(--space-4); }

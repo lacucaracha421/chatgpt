@@ -16,42 +16,43 @@
 .auto-tags__group-label:hover { color: var(--color-muted); }
 .auto-tags__group-label svg { width: 11px; height: 11px; align-self: center; }
 
-.auto-tag { position: relative; display: inline-flex; align-items: center; height: 24px; border: 0; border-radius: var(--radius-control); background: var(--color-surface); color: var(--color-text); font-size: var(--type-meta); white-space: nowrap; }
+.auto-tag { position: relative; display: inline-flex; align-items: center; height: 24px; border: 1px solid var(--color-border); border-radius: var(--radius-mark); background: var(--color-well); color: var(--color-text); font-size: var(--type-meta); white-space: nowrap; }
 .auto-tag__label { display: inline-flex; align-items: center; gap: var(--space-1); height: 100%; padding: 0 var(--space-2); border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .auto-tag__label:focus-visible { outline: var(--focus-width) solid var(--color-focus); outline-offset: 1px; }
 .auto-tag--common { color: var(--color-faint); }
-.auto-tag--character { color: var(--color-accent); }
+.auto-tag--character { color: var(--color-signal-ochre); }
 .auto-tag__guess { padding-left: var(--space-1); color: var(--color-muted); font-size: var(--type-meta); line-height: 12px; }
 /* User-added: a small dot carries the extra cue. */
-.auto-tag--added .auto-tag__label::after { content: ""; width: 4px; height: 4px; background: var(--color-muted); }
-.auto-tag--active { background: var(--color-filter-selected); }
-.auto-tag:hover { background: var(--color-surface-hover); }
+.auto-tag--added .auto-tag__label::after { content: ""; width: 4px; height: 4px; border-radius: 50%; background: var(--color-signal-teal); }
+.auto-tag--active { background: var(--color-accent); border-color: var(--color-accent); color: var(--color-on-accent); font-weight: 600; }
+.auto-tag:hover:not(.auto-tag--active) { background: var(--color-control); border-color: var(--color-border-strong); }
 /* ✕ floats on the chip's corner so hovering never changes the chip width or reflows the row. */
 .auto-tag__remove { position: absolute; z-index: 1; top: -6px; right: -6px; display: grid; width: 16px; height: 16px; place-items: center; padding: 0; border: 0; border-radius: var(--radius-mark); background: var(--color-surface-pressed); color: var(--color-text); cursor: pointer; opacity: 0; pointer-events: none; transition: opacity var(--motion-fast) var(--ease-standard); }
 .auto-tag__remove:hover { background: var(--color-danger); color: var(--color-on-accent); }
 .auto-tag__remove svg { width: 10px; height: 10px; stroke-width: 2.5; }
 .auto-tag:hover .auto-tag__remove, .auto-tag:focus-within .auto-tag__remove { opacity: 1; pointer-events: auto; }
 .auto-tag__remove:focus-visible { outline: var(--focus-width) solid var(--color-focus); }
-.auto-tag__card { position: absolute; left: -1px; top: calc(100% + 4px); z-index: 2; display: grid; gap: var(--space-1); padding: var(--space-1) var(--space-2); border: 1px solid var(--color-border-strong); border-radius: var(--radius-media); background: var(--color-viewer-bg); box-shadow: var(--shadow-floating); color: var(--color-text); font-size: var(--type-meta); line-height: 1.45; white-space: nowrap; }
+.auto-tag__card { position: absolute; left: -1px; top: calc(100% + 4px); z-index: 2; display: grid; gap: var(--space-1); padding: var(--space-1) var(--space-2); border: 1px solid var(--color-border-strong); border-radius: var(--radius-control); background: var(--color-panel); box-shadow: var(--shadow-floating), inset 0 1px 0 var(--bevel-catchlight); color: var(--color-text); font-size: var(--type-meta); line-height: 1.45; white-space: nowrap; }
 .auto-tag__card small { color: var(--color-muted); font-size: var(--type-meta); }
 .auto-tag__card button { padding: 0; border: 0; background: transparent; color: var(--color-accent); font: inherit; text-align: left; cursor: pointer; }
 
 .auto-tags__adder { position: relative; margin-bottom: var(--space-2); }
-.auto-tags__field { display: flex; align-items: center; gap: var(--space-2); height: var(--control-height-compact); padding: 0 var(--space-1) 0 var(--space-2); border: 1px solid var(--color-focus); border-radius: var(--radius-control); background: var(--color-control); color: var(--color-muted); }
+.auto-tags__field { display: flex; align-items: center; gap: var(--space-2); height: var(--control-height-compact); padding: 0 var(--space-1) 0 var(--space-2); border: 1px solid var(--color-focus); border-radius: var(--radius-control); background: var(--color-well); box-shadow: var(--shadow-recessed); color: var(--color-muted); }
 .auto-tags__field svg { width: 14px; height: 14px; flex: none; }
 .auto-tags__field input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--color-text); font: inherit; font-size: var(--type-meta); }
 .auto-tags__field-close { display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; background: transparent; color: var(--color-muted); cursor: pointer; }
-.auto-tags__matches { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 3; padding: var(--space-1); border: 1px solid var(--color-border-strong); border-radius: var(--radius-media); background: var(--color-surface-elevated); box-shadow: var(--shadow-floating); }
-.auto-tags__match { display: flex; align-items: center; gap: var(--space-2); height: 32px; padding: 0 var(--space-2); border-radius: var(--radius-control); font-size: var(--type-meta); white-space: nowrap; cursor: pointer; }
-.auto-tags__match[aria-selected="true"] { background: var(--color-surface-hover); }
+.auto-tags__matches { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 3; padding: var(--space-1); border: 1px solid var(--color-border-strong); border-radius: var(--radius-dialog); background: var(--color-panel); box-shadow: var(--shadow-floating), inset 0 1px 0 var(--bevel-catchlight-hi); }
+.auto-tags__match { display: flex; align-items: center; gap: var(--space-2); height: 32px; padding: 0 var(--space-2); border-radius: var(--radius-mark); font-size: var(--type-meta); white-space: nowrap; cursor: pointer; }
+.auto-tags__match[aria-selected="true"] { background: var(--color-accent); color: var(--color-on-accent); font-weight: 600; }
+.auto-tags__match[aria-selected="true"] :is(.auto-tags__match-en, .auto-tags__match-count) { color: inherit; opacity: 0.72; }
 .auto-tags__match > span:first-child { overflow: hidden; text-overflow: ellipsis; }
 .auto-tags__match-en { overflow: hidden; text-overflow: ellipsis; color: var(--color-muted); font-size: var(--type-meta); }
-.auto-tags__match-count { margin-left: auto; color: var(--color-muted); font: 500 var(--type-meta) var(--font-numeric); font-variant-numeric: tabular-nums; }
+.auto-tags__match-count { margin-left: auto; color: var(--color-muted); font: 500 var(--type-meta) var(--font-mono); font-variant-numeric: tabular-nums; }
 .auto-tags__empty { margin: var(--space-1) 0 0; padding: 0; }
 
 /* Header filter badges on the 에셋 screen. */
 .auto-tag-filters { display: flex; align-items: center; gap: var(--space-2); min-width: 0; overflow: hidden; }
-.auto-tag-filter { display: inline-flex; align-items: center; gap: var(--space-1); height: 26px; padding: 0 var(--space-1) 0 0; border: 1px solid var(--color-filter-border); border-radius: var(--radius-control); background: var(--color-filter-selected); color: var(--color-filter-text); font-size: var(--type-meta); white-space: nowrap; min-width: 0; }
+.auto-tag-filter { display: inline-flex; align-items: center; gap: var(--space-1); height: 26px; padding: 0 var(--space-1) 0 0; border: 1px solid var(--color-border-strong); border-radius: var(--radius-control); background: var(--color-control); box-shadow: var(--shadow-keycap); color: var(--color-text); font-size: var(--type-meta); white-space: nowrap; min-width: 0; }
 .auto-tag-filter--excluded { background: transparent; border-style: dashed; color: var(--color-muted); }
 .auto-tag-filter--excluded .auto-tag-filter__label { text-decoration: line-through; text-decoration-color: var(--color-muted); }
 .auto-tag-filter__mode { display: grid; place-items: center; width: 22px; height: 100%; padding: 0; border: 0; background: transparent; color: var(--color-muted); font: 600 var(--type-meta) var(--font-ui); cursor: pointer; }

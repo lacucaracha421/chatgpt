@@ -5,7 +5,7 @@
 .av-performer-page__manage { margin-left: auto; }
 .av-performer-page__body { display: grid; grid-template-columns: 360px minmax(0, 1fr); flex: 1; min-height: 0; }
 .av-performer-page__header { position: sticky; top: 0; display: grid; grid-auto-rows: max-content; align-content: start; gap: var(--space-4); min-width: 0; padding: var(--space-6); overflow: auto; scrollbar-gutter: stable; border-right: 1px solid var(--color-border); background: var(--color-sidebar); }
-.av-performer-page__portrait { position: relative; width: 100%; aspect-ratio: 4 / 5; overflow: hidden; border-radius: var(--radius-mark); background: var(--color-surface); }
+.av-performer-page__portrait { position: relative; width: 100%; aspect-ratio: 4 / 5; overflow: hidden; border-radius: var(--radius-mark); background: var(--color-well); }
 .av-performer-page__portrait .av-portrait { width: 100%; height: 100%; border-radius: 0; }
 .av-performer-page__portrait-change.ui-button { position: absolute; right: var(--space-2); bottom: var(--space-2); background: var(--color-cover-scrim); color: var(--color-text); font-size: var(--type-meta); gap: var(--space-1); }
 .av-performer-page__portrait-change.ui-button { opacity: 0; transition: opacity 160ms ease; }
@@ -34,8 +34,8 @@
 .av-performer-page__controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); margin-left: auto; }
 .av-performer-page__work { color: var(--color-text); text-align: left; }
 .av-performer-page__code { display: block; min-width: 0; }
-.av-performer-page__code b { display: block; font-size: var(--type-meta); line-height: var(--line-meta); font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.av-performer-page__date { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-muted); font-size: var(--type-meta); line-height: var(--line-meta); }
+.av-performer-page__code b { display: block; font-family: var(--font-mono); font-size: var(--type-meta); line-height: var(--line-meta); font-weight: 600; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.av-performer-page__date { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-muted); font-family: var(--font-mono); font-size: var(--type-meta); line-height: var(--line-meta); }
 .av-performer-page__related { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: var(--space-8); margin-top: var(--space-6); }
 .av-performer-page__related section { min-width: 0; }
 .av-performer-page__co { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); margin-top: var(--space-3); }
