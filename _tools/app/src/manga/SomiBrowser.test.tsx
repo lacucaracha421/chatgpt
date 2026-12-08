@@ -307,3 +307,19 @@ it("removes gone posts from the board in place and marks gone bookmarks without 
   expect(screen.getByText("삭제됨")).toBeVisible();
   expect(gateway.somiFillCovers).not.toHaveBeenCalled();
 });
+
+it("pauses idle status polling once collection is complete and resumes on manual sync", async () => {
+  vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+  const { gateway } = setup(loggedIn);
+  await screen.findByRole("button", { name: "소미 작품 읽기" });
+  gateway.somiStatus.mockClear();
+  await act(async () => { await vi.advanceTimersByTimeAsync(6000); });
+  expect(gateway.somiStatus).not.toHaveBeenCalled();
+
+  gateway.somiStatus.mockResolvedValue({ ...loggedIn, syncing: true });
+  await userEvent.click(screen.getByRole("button", { name: "소미 더보기" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "새 글 확인" }));
+  await waitFor(() => expect(gateway.somiSyncNow).toHaveBeenCalledWith(false));
+  await act(async () => { await vi.advanceTimersByTimeAsync(2000); });
+  expect(gateway.somiStatus).toHaveBeenCalledWith(false);
+});

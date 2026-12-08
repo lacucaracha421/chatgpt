@@ -23,6 +23,7 @@ import { MangaCover, MangaSkeletonGrid } from "./MangaCard";
 import { MangaToolbar, MangaViewMenu, type MangaSource } from "./MangaToolbar";
 import { PageViewer } from "./PageViewer";
 
+const SOMI_SAVE_PAGE_THROTTLE_MS = 300;
 const sorts = [
   { value: "new", label: "최신순" }, { value: "old", label: "오래된순" },
   { value: "votes", label: "추천순" }, { value: "views", label: "조회순" }, { value: "comments", label: "댓글순" },
@@ -82,11 +83,48 @@ export function SomiBrowser({ active, requested, onReady, onSourceChange, bookma
   const readyRef = useRef(onReady); readyRef.current = onReady;
   const requestedRef = useRef(requested); requestedRef.current = requested;
   const releaseImages = useRef<(() => void) | null>(null);
+  const resumePollingRef = useRef<(() => void) | null>(null);
+  const savePageRef = useRef<{ timer: number | null; lastSentAt: number; pending: { id: string; page: number } | null }>({
+    timer: null,
+    lastSentAt: -Infinity,
+    pending: null,
+  });
+  const sendSavePage = useCallback((id: string, page: number) => {
+    savePageRef.current.lastSentAt = performance.now();
+    void gateway.somiSavePage?.(id, page).catch(() => setMessage("읽던 위치를 저장하지 못했습니다"));
+  }, [gateway]);
+  const flushSavePage = useCallback(() => {
+    const state = savePageRef.current;
+    if (state.timer !== null) {
+      window.clearTimeout(state.timer);
+      state.timer = null;
+    }
+    const pending = state.pending;
+    state.pending = null;
+    if (pending) sendSavePage(pending.id, pending.page);
+  }, [sendSavePage]);
+  const scheduleSavePage = useCallback((id: string, page: number) => {
+    const state = savePageRef.current;
+    const now = performance.now();
+    if (state.timer === null && now - state.lastSentAt >= SOMI_SAVE_PAGE_THROTTLE_MS) {
+      state.pending = null;
+      sendSavePage(id, page);
+      return;
+    }
+    state.pending = { id, page };
+    if (state.timer !== null) window.clearTimeout(state.timer);
+    state.timer = window.setTimeout(() => {
+      state.timer = null;
+      const pending = state.pending;
+      state.pending = null;
+      if (pending) sendSavePage(pending.id, pending.page);
+    }, SOMI_SAVE_PAGE_THROTTLE_MS);
+  }, [sendSavePage]);
   const showCollecting = useDelayedBusy(Boolean(status?.loggedIn && status.syncing && !status.complete));
   const optionsRef = useRef({ query, sort, days, bookmarked }); optionsRef.current = { query, sort, days, bookmarked };
   useAutoDismiss(message, setMessage);
-  useEffect(() => { alive.current = true; return () => { alive.current = false; generation.current++; releaseImages.current?.(); }; }, []);
-  useEffect(() => { if (!requested) setViewer(null); }, [requested]);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; generation.current++; releaseImages.current?.(); flushSavePage(); }; }, [flushSavePage]);
+  useEffect(() => { if (!requested) { flushSavePage(); setViewer(null); } }, [requested, flushSavePage]);
   useLayoutEffect(() => {
     if (requested && currentRef.current?.bookmarked === bookmarked) readyRef.current();
   }, [requested, bookmarked]);
@@ -218,6 +256,18 @@ export function SomiBrowser({ active, requested, onReady, onSourceChange, bookma
   useEffect(() => {
     if (!requested || !gateway.somiStatus) return;
     let cancelled = false, polling = false, collect = true;
+    let timer: number | null = null;
+    const stopTimer = () => {
+      if (timer !== null) {
+        window.clearInterval(timer);
+        timer = null;
+      }
+    };
+    const startTimer = () => {
+      if (!cancelled && timer === null) {
+        timer = window.setInterval(() => void refresh(), 2000);
+      }
+    };
     const refresh = async () => {
       if (polling || loggingOut.current) return; polling = true;
       const epoch = sessionEpoch.current;
@@ -227,6 +277,8 @@ export function SomiBrowser({ active, requested, onReady, onSourceChange, bookma
         const previous = statusRef.current;
         const { query, sort, days, bookmarked } = optionsRef.current;
         statusRef.current = next; setStatus(next); setLoadError(false);
+        if (!next.loggedIn || next.syncing || !next.complete) startTimer();
+        else stopTimer();
         if (!next.loggedIn) { clearSession(); setStatus(next); statusRef.current = next; readyRef.current(); }
         else if (!previous?.loggedIn || !currentRef.current || ((previous.collected !== next.collected || (previous.syncing && !next.syncing)) && currentRef.current.result.items.length <= 60)) {
           if (!busy.current) void load(query, sort, days);
@@ -246,11 +298,16 @@ export function SomiBrowser({ active, requested, onReady, onSourceChange, bookma
         }
       } finally { polling = false; }
     };
+    resumePollingRef.current = startTimer;
     void refresh();
-    const timer = window.setInterval(() => void refresh(), 2000);
     const onFocus = () => { collect = true; void refresh(); };
     window.addEventListener("focus", onFocus);
-    return () => { cancelled = true; window.clearInterval(timer); window.removeEventListener("focus", onFocus); };
+    return () => {
+      cancelled = true;
+      resumePollingRef.current = null;
+      stopTimer();
+      window.removeEventListener("focus", onFocus);
+    };
   }, [requested, gateway, load, clearSession]);
 
   function apply(text: string, order = sort, period = days) {
@@ -305,6 +362,7 @@ export function SomiBrowser({ active, requested, onReady, onSourceChange, bookma
       if (!alive.current || !statusRef.current?.loggedIn) return;
       setStatus(previous => previous ? { ...previous, syncing: true, syncError: null } : previous);
       statusRef.current = { ...statusRef.current, syncing: true, syncError: null };
+      resumePollingRef.current?.();
     } catch (error) {
       if (String(error).includes("SOMI_LOGIN_REQUIRED")) clearSession();
       else setMessage("목차를 모으지 못했습니다");
@@ -331,7 +389,7 @@ export function SomiBrowser({ active, requested, onReady, onSourceChange, bookma
       }
     } finally { bookmarkBusy.current.delete(id); if (alive.current) setBookmarkPending(new Set(bookmarkBusy.current)); }
   }
-  const closeViewer = useCallback(() => { setViewer(null); void gateway.somiSyncState?.(true).catch(() => {}); }, [gateway]);
+  const closeViewer = useCallback(() => { flushSavePage(); setViewer(null); void gateway.somiSyncState?.(true).catch(() => {}); }, [flushSavePage, gateway]);
   const loggedIn = Boolean(status?.loggedIn);
   useEffect(() => {
     if (!requested || !loggedIn || !gateway.somiSyncState) return;
@@ -393,7 +451,7 @@ export function SomiBrowser({ active, requested, onReady, onSourceChange, bookma
     <Scrubber input="pointer" scrollRef={gridScroll} total={current?.result.items.length ?? 0} sort={{ kind: "fallback" }} hidden={!active || !loggedIn || Boolean(viewer)} onEndReached={more && !moreFailed ? loadMore : undefined} />
     {viewer && <PageViewer title={viewer.title} artist={viewer.writer} pageUrls={viewer.pageUrls} initialPage={viewer.initialPage}
       bookmark={{ bookmarked: viewer.bookmarked, disabled: bookmarkPending.has(viewer.id), onToggle: () => void toggleBookmark(viewer.id, viewer.bookmarked) }}
-      onClose={closeViewer} onPageChange={page => { void gateway.somiSavePage?.(viewer.id, page).catch(() => setMessage("읽던 위치를 저장하지 못했습니다")); }}
+      onClose={closeViewer} onPageChange={page => scheduleSavePage(viewer.id, page)}
       onRetryPage={async () => {
         try { const next = await gateway.somiOpenPost!(viewer.id); if (statusRef.current?.loggedIn) setViewer(old => old?.id === viewer.id ? { ...next, id: viewer.id, bookmarked: old.bookmarked } : old); }
         catch (error) { if (String(error).includes("SOMI_LOGIN_REQUIRED")) clearSession(); setMessage(errorText(error)); throw error; }

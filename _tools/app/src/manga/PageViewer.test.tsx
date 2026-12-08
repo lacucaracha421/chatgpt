@@ -765,4 +765,20 @@ describe("PageViewer", () => {
     expect(pending.querySelector(".manga-reader__placeholder")).not.toBeNull();
     expect(pending.querySelector(".manga-reader__page")).toHaveStyle({ "--reader-page-ratio": "0.5" });
   });
+
+  it("flips preload lookahead backward when stepping backward", async () => {
+    const user = userEvent.setup();
+    render(<PageViewer
+      title="Remote"
+      pageUrls={Array.from({ length: 10 }, (_, index) => `page-${index + 1}`)}
+      initialPage={8}
+      onPageChange={vi.fn()}
+      onClose={vi.fn()}
+    />);
+
+    await user.keyboard("{ArrowLeft}");
+    expect(position()).toBe("7 / 10");
+    expect(Array.from(document.querySelectorAll(".manga-viewer__preload"), (image) => image.getAttribute("src")))
+      .toEqual(["page-8", "page-6", "page-5", "page-4", "page-3", "page-2"]);
+  });
 });

@@ -825,17 +825,20 @@ impl Library {
     }
 
     pub fn manga_cover(&self, series_id: &str) -> Result<MediaResponse, LibraryError> {
-        let connection = self.connection()?;
-        let root = manga::manga_root(self, &connection)?.ok_or(LibraryError::MangaRootNotSet)?;
-        let thumb_relative: Option<String> = connection
-            .query_row(
-                "SELECT thumbnail_relative_path FROM manga_series WHERE id = ?1",
-                [series_id],
-                |row| row.get(0),
-            )
-            .optional()?
-            .flatten();
-        let thumb_relative = thumb_relative.ok_or(LibraryError::MangaSeriesNotFound)?;
+        let (root, thumb_relative) = self.read_without_lock(|connection| {
+            let root =
+                manga::manga_root(self, connection)?.ok_or(LibraryError::MangaRootNotSet)?;
+            let thumb_relative: Option<String> = connection
+                .query_row(
+                    "SELECT thumbnail_relative_path FROM manga_series WHERE id = ?1",
+                    [series_id],
+                    |row| row.get(0),
+                )
+                .optional()?
+                .flatten();
+            let thumb_relative = thumb_relative.ok_or(LibraryError::MangaSeriesNotFound)?;
+            Ok((root, thumb_relative))
+        })?;
         let manga_root = Path::new(&root);
         self.open_manga_media(
             manga_root,
@@ -848,24 +851,25 @@ impl Library {
         series_id: &str,
         page_index: u32,
     ) -> Result<MediaResponse, LibraryError> {
-        let connection = self.connection()?;
-        let root = manga::manga_root(self, &connection)?.ok_or(LibraryError::MangaRootNotSet)?;
-        let (relative_path, page_count): (String, i64) = connection
-            .query_row(
-                "SELECT relative_path, page_count FROM manga_series WHERE id = ?1",
-                [series_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()?
-            .ok_or(LibraryError::MangaSeriesNotFound)?;
+        let (root, relative_path, page_count) = self.read_without_lock(|connection| {
+            let root =
+                manga::manga_root(self, connection)?.ok_or(LibraryError::MangaRootNotSet)?;
+            let (relative_path, page_count): (String, i64) = connection
+                .query_row(
+                    "SELECT relative_path, page_count FROM manga_series WHERE id = ?1",
+                    [series_id],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .optional()?
+                .ok_or(LibraryError::MangaSeriesNotFound)?;
+            Ok((root, relative_path, page_count))
+        })?;
         if page_index == 0 || page_index as i64 > page_count {
             return Err(LibraryError::MangaSeriesNotFound);
         }
         let manga_root = Path::new(&root);
         let folder = manga_root.join(relative_path);
-        let pages = manga::list_page_files(&folder)?;
-        let file_name = pages
-            .get(page_index as usize - 1)
+        let file_name = manga::cached_page_file(&folder, page_index as usize - 1)?
             .ok_or(LibraryError::MangaSeriesNotFound)?;
         self.open_manga_media(manga_root, folder.join(file_name))
     }

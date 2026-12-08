@@ -2,6 +2,7 @@ import { BusyLabel } from "../shared/ui/BusyLabel";
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode, type PointerEvent, type WheelEvent } from "react";
 import { ArrowLeftIcon, BookOpenIcon, ChevronLeftIcon, ChevronRightIcon, Cog6ToothIcon, Squares2X2Icon, XMarkIcon } from "@heroicons/react/24/outline";
 import { VIEWER_CHROME_IDLE_MS } from "../assets/AssetViewer";
+import { useMediaViewChanged } from "../library/mediaViewChanged";
 import { useCatalogMasked } from "../privacy/catalogMask";
 import { loadUiPreferences, saveUiPreferences } from "../preferences/uiPreferences";
 import type { MangaViewerGap, MangaViewerMargin } from "../preferences/uiPreferences";
@@ -61,6 +62,13 @@ function PageViewerContent({ title, pageUrls, totalPages, initialPage, artist, b
   const privacyMode = useCatalogMasked();
   const pageCount = Math.max(pageUrls.length, totalPages ?? 0);
   const [page, setPage] = useState(() => Math.max(1, Math.min(pageCount, initialPage)));
+  useMediaViewChanged(String(page), !privacyMode);
+  const prevPageRef = useRef(page);
+  const navDirectionRef = useRef<1 | -1>(1);
+  if (page !== prevPageRef.current) {
+    navDirectionRef.current = page > prevPageRef.current ? 1 : -1;
+    prevPageRef.current = page;
+  }
   const [retryingPages, setRetryingPages] = useState<Set<number>>(() => new Set());
   async function retryPage(value: number) {
     if (retryingPages.has(value)) return;
@@ -197,10 +205,24 @@ function PageViewerContent({ title, pageUrls, totalPages, initialPage, artist, b
     : page > 1
       ? [page - 1]
       : [];
-  const preloadPages = [...new Set([
-    ...prevViewPages,
-    ...Array.from({ length: 5 }, (_, index) => page + index + 1).filter((value) => value <= pageCount),
-  ])].filter((value) => !currentSpread.has(value));
+  const nextViewPages = spread
+    ? spreadForPage(nextSpreadStart(page, pageCount, coverSingle), pageCount, coverSingle)
+    : page < pageCount
+      ? [page + 1]
+      : [];
+  const firstInSpread = logicalSpread[0] ?? page;
+  const navDirection = navDirectionRef.current;
+  const preloadPages = [...new Set(
+    navDirection === 1
+      ? [
+          ...prevViewPages,
+          ...Array.from({ length: 5 }, (_, index) => page + index + 1).filter((value) => value <= pageCount),
+        ]
+      : [
+          ...nextViewPages,
+          ...Array.from({ length: 5 }, (_, index) => firstInSpread - index - 1).filter((value) => value >= 1),
+        ],
+  )].filter((value) => !currentSpread.has(value));
   const position = logicalSpread.length === 2 ? `${logicalSpread[0]}-${logicalSpread[1]}` : `${logicalSpread[0]}`;
   const subtitle = artist?.trim();
 
@@ -333,6 +355,7 @@ function PageViewerContent({ title, pageUrls, totalPages, initialPage, artist, b
               onLoad={(event) => {
                 const image = event.currentTarget;
                 if (image.naturalWidth > 0 && image.naturalHeight > 0) recordRatio(value, image.naturalWidth / image.naturalHeight);
+                if (typeof image.decode === "function") void image.decode().catch(() => undefined);
                 markSettled(`${value}:${pageUrls[value - 1] ?? ""}`);
               }} />)}
         </div>

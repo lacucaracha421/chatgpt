@@ -506,12 +506,18 @@ pub(crate) fn media_response_with_range(
             return empty_response(StatusCode::NOT_FOUND);
         };
         return match crate::library::remote_media::load_remote_page(library.root(), work_id, page) {
-            Ok(media) => Response::builder()
-                .status(StatusCode::OK)
-                .header(CONTENT_TYPE, media.mime)
-                .header(CONTENT_LENGTH, media.bytes.len().to_string())
-                .body(media.bytes)
-                .expect("remote media response is valid"),
+            Ok(media) => {
+                let mut response = Response::builder()
+                    .status(StatusCode::OK)
+                    .header(CONTENT_TYPE, media.mime)
+                    .header(CONTENT_LENGTH, media.bytes.len().to_string());
+                if !media.bytes.is_empty() {
+                    response = response.header(CACHE_CONTROL, ASSET_CACHE_CONTROL);
+                }
+                response
+                    .body(media.bytes)
+                    .expect("remote media response is valid")
+            }
             Err(LibraryError::MediaNotFound) => empty_response(StatusCode::NOT_FOUND),
             Err(_) => empty_response(StatusCode::BAD_GATEWAY),
         };
@@ -1011,7 +1017,11 @@ fn library_media_cache_control(
             }
         }
         (MediaVariant::Thumbnail, None) => Some("no-store"),
-        (MediaVariant::Asset, None) if length > 0 => Some(ASSET_CACHE_CONTROL),
+        (MediaVariant::Asset | MediaVariant::MangaCover | MediaVariant::MangaPage(_), None)
+            if length > 0 =>
+        {
+            Some(ASSET_CACHE_CONTROL)
+        }
         (MediaVariant::WorkArtworkSpine | MediaVariant::WorkArtworkThumbnail, _) => {
             Some(PREVIEW_CACHE_CONTROL)
         }

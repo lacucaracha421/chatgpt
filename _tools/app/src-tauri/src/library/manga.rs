@@ -1,6 +1,9 @@
 use std::{
+    collections::{HashMap, HashSet, VecDeque},
     fs,
     path::{Path, PathBuf},
+    sync::{Mutex, OnceLock},
+    time::UNIX_EPOCH,
 };
 
 use rusqlite::OptionalExtension;
@@ -144,6 +147,7 @@ where
 
     repair_legacy_recovery_source_paths(library)?;
 
+    let snapshot = ScanSnapshot::load(library)?;
     let mut changed: u64 = 0;
     let entries = fs::read_dir(&root_path).map_err(|source| LibraryError::ReadMedia {
         path: root_path.clone(),
@@ -157,12 +161,14 @@ where
         if folder_name == THUMB_DIR {
             continue;
         }
-        if scan_series_folder(
+        if scan_series_folder_with_snapshot(
             library,
             &root_path,
             &folder_name,
             &thumb_dir,
             &mut thumbnail,
+            cfg!(windows),
+            Some(&snapshot),
         )? {
             changed += 1;
         }
@@ -279,6 +285,83 @@ pub(crate) fn repair_legacy_recovery_source_paths(library: &Library) -> Result<(
     Ok(())
 }
 
+type ExistingSeriesRow = (
+    String,
+    String,
+    i64,
+    String,
+    String,
+    String,
+    String,
+    Option<String>,
+);
+
+struct ScanSnapshot {
+    recovered_paths: HashSet<String>,
+    by_exact: HashMap<String, ExistingSeriesRow>,
+    by_folded: HashMap<String, ExistingSeriesRow>,
+}
+
+impl ScanSnapshot {
+    fn load(library: &Library) -> Result<Self, LibraryError> {
+        let connection = library.connection()?;
+        let mut recovered_paths = HashSet::new();
+        {
+            let mut statement = connection.prepare(
+                "SELECT source_relative_path FROM manga_catalog_recovery_links
+                 WHERE source_relative_path IS NOT NULL",
+            )?;
+            let rows = statement.query_map([], |row| row.get::<_, String>(0))?;
+            for row in rows {
+                recovered_paths.insert(row?);
+            }
+        }
+        let mut by_exact = HashMap::new();
+        let mut by_folded = HashMap::new();
+        {
+            let mut statement = connection.prepare(
+                "SELECT id, relative_path, page_count, thumbnail_relative_path, modified_at,
+                        title, author, gallery_id FROM manga_series",
+            )?;
+            let rows = statement.query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, String>(4)?,
+                    row.get::<_, String>(5)?,
+                    row.get::<_, String>(6)?,
+                    row.get::<_, Option<String>>(7)?,
+                ))
+            })?;
+            for row in rows {
+                let row = row?;
+                by_folded
+                    .entry(row.1.to_lowercase())
+                    .or_insert_with(|| row.clone());
+                by_exact.insert(row.1.clone(), row);
+            }
+        }
+        Ok(Self {
+            recovered_paths,
+            by_exact,
+            by_folded,
+        })
+    }
+
+    fn find(&self, relative_path: &str, case_insensitive: bool) -> Option<ExistingSeriesRow> {
+        if let Some(row) = self.by_exact.get(relative_path) {
+            return Some(row.clone());
+        }
+        if case_insensitive {
+            self.by_folded.get(&relative_path.to_lowercase()).cloned()
+        } else {
+            None
+        }
+    }
+}
+
 fn scan_series_folder<F>(
     library: &Library,
     root: &Path,
@@ -289,16 +372,18 @@ fn scan_series_folder<F>(
 where
     F: FnMut(&Path, &Path) -> Result<(), LibraryError>,
 {
-    scan_series_folder_for_platform(
+    scan_series_folder_with_snapshot(
         library,
         root,
         relative_path,
         thumb_dir,
         thumbnail,
         cfg!(windows),
+        None,
     )
 }
 
+#[cfg(test)]
 fn scan_series_folder_for_platform<F>(
     library: &Library,
     root: &Path,
@@ -310,95 +395,145 @@ fn scan_series_folder_for_platform<F>(
 where
     F: FnMut(&Path, &Path) -> Result<(), LibraryError>,
 {
-    let recovered = {
-        let connection = library.connection()?;
-        let recovered: bool = connection.query_row(
-            "SELECT EXISTS(SELECT 1 FROM manga_catalog_recovery_links WHERE source_relative_path = ?1)",
-            [relative_path],
-            |row| row.get(0),
-        )?;
-        if recovered {
-            connection.execute(
-                "DELETE FROM manga_series WHERE relative_path = ?1",
-                [relative_path],
-            )?;
+    scan_series_folder_with_snapshot(
+        library,
+        root,
+        relative_path,
+        thumb_dir,
+        thumbnail,
+        case_insensitive,
+        None,
+    )
+}
+
+fn scan_series_folder_with_snapshot<F>(
+    library: &Library,
+    root: &Path,
+    relative_path: &str,
+    thumb_dir: &Path,
+    thumbnail: &mut F,
+    case_insensitive: bool,
+    snapshot: Option<&ScanSnapshot>,
+) -> Result<bool, LibraryError>
+where
+    F: FnMut(&Path, &Path) -> Result<(), LibraryError>,
+{
+    let recovered = match snapshot {
+        Some(snap) => {
+            if snap.recovered_paths.contains(relative_path) {
+                if snap.by_exact.contains_key(relative_path) {
+                    let connection = library.connection()?;
+                    connection.execute(
+                        "DELETE FROM manga_series WHERE relative_path = ?1",
+                        [relative_path],
+                    )?;
+                }
+                true
+            } else {
+                false
+            }
         }
-        recovered
+        None => {
+            let connection = library.connection()?;
+            let recovered: bool = connection.query_row(
+                "SELECT EXISTS(SELECT 1 FROM manga_catalog_recovery_links WHERE source_relative_path = ?1)",
+                [relative_path],
+                |row| row.get(0),
+            )?;
+            if recovered {
+                connection.execute(
+                    "DELETE FROM manga_series WHERE relative_path = ?1",
+                    [relative_path],
+                )?;
+            }
+            recovered
+        }
     };
     if recovered {
         return Ok(false);
     }
 
     let folder = root.join(relative_path);
-    let (title, author, gallery_id) = parse_series_metadata(&folder, relative_path);
-    let page_files = list_page_files(&folder)?;
-    let page_count = page_files.len();
-    if page_count == 0 {
-        return Ok(false); // 빈 폴더는 스킵
-    }
     let modified_at = fs::metadata(&folder)
         .and_then(|metadata| metadata.modified())
         .map_err(|source| LibraryError::ReadMedia {
             path: folder.clone(),
             source,
         })?
-        .duration_since(std::time::UNIX_EPOCH)
+        .duration_since(UNIX_EPOCH)
         .map(|duration| {
             chrono::DateTime::from_timestamp(duration.as_secs() as i64, duration.subsec_nanos())
                 .expect("folder mtime is representable as RFC3339")
                 .to_rfc3339()
         })
         .unwrap_or_else(|_| chrono::Utc::now().to_rfc3339());
+    let (title, author, gallery_id) = parse_series_metadata(&folder, relative_path);
 
-    let existing = {
-        let connection = library.connection()?;
-        let read_row = |row: &rusqlite::Row<'_>| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, i64>(2)?,
-                row.get::<_, String>(3)?,
-                row.get::<_, String>(4)?,
-                row.get::<_, String>(5)?,
-                row.get::<_, String>(6)?,
-                row.get::<_, Option<String>>(7)?,
-            ))
-        };
-        let columns = "SELECT id, relative_path, page_count, thumbnail_relative_path, modified_at,
-                              title, author, gallery_id FROM manga_series";
-        let exact = connection
-            .query_row(
-                &format!("{columns} WHERE relative_path = ?1"),
-                [relative_path],
-                read_row,
-            )
-            .optional()?;
-        if exact.is_some() || !case_insensitive {
-            exact
-        } else {
-            // SQLite NOCASE is ASCII-only; Windows folder names may use Unicode.
-            let folded = relative_path.to_lowercase();
-            let mut statement = connection.prepare(columns)?;
-            let rows = statement.query_map([], read_row)?;
-            let mut found = None;
-            for row in rows {
-                let row = row?;
-                if row.1.to_lowercase() == folded {
-                    found = Some(row);
-                    break;
+    let existing = match snapshot {
+        Some(snap) => snap.find(relative_path, case_insensitive),
+        None => {
+            let connection = library.connection()?;
+            let read_row = |row: &rusqlite::Row<'_>| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, i64>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, String>(4)?,
+                    row.get::<_, String>(5)?,
+                    row.get::<_, String>(6)?,
+                    row.get::<_, Option<String>>(7)?,
+                ))
+            };
+            let columns = "SELECT id, relative_path, page_count, thumbnail_relative_path, modified_at,
+                                  title, author, gallery_id FROM manga_series";
+            let exact = connection
+                .query_row(
+                    &format!("{columns} WHERE relative_path = ?1"),
+                    [relative_path],
+                    read_row,
+                )
+                .optional()?;
+            if exact.is_some() || !case_insensitive {
+                exact
+            } else {
+                // SQLite NOCASE is ASCII-only; Windows folder names may use Unicode.
+                let folded = relative_path.to_lowercase();
+                let mut statement = connection.prepare(columns)?;
+                let rows = statement.query_map([], read_row)?;
+                let mut found = None;
+                for row in rows {
+                    let row = row?;
+                    if row.1.to_lowercase() == folded {
+                        found = Some(row);
+                        break;
+                    }
                 }
+                found
             }
-            found
         }
     };
-    let unchanged = existing.as_ref().is_some_and(|(_, path, count, thumb, stored, old_title, old_author, old_gallery)| {
-        path == relative_path && *count as usize == page_count
-            && fs::exists(thumb_dir.join(thumb)).unwrap_or(false)
-            && *stored == modified_at && *old_title == title && *old_author == author
-            && *old_gallery == gallery_id
-    });
+    // Skip re-enumerating every page file in the folder when folder mtime, info.txt
+    // metadata, and thumbnail are all unchanged.
+    let unchanged = existing.as_ref().is_some_and(
+        |(_, path, count, thumb, stored, old_title, old_author, old_gallery)| {
+            path == relative_path
+                && *count > 0
+                && fs::exists(thumb_dir.join(thumb)).unwrap_or(false)
+                && *stored == modified_at
+                && *old_title == title
+                && *old_author == author
+                && *old_gallery == gallery_id
+        },
+    );
     if unchanged {
         return Ok(false);
+    }
+
+    let page_files = list_page_files(&folder)?;
+    let page_count = page_files.len();
+    if page_count == 0 {
+        return Ok(false); // 빈 폴더는 스킵
     }
 
     let series_id = match existing {
@@ -514,6 +649,78 @@ pub(crate) fn list_page_files(folder: &Path) -> Result<Vec<String>, LibraryError
     // Directory enumeration order differs between filesystems; break numeric ties by name.
     pages.sort();
     Ok(pages.into_iter().map(|(_, name)| name).collect())
+}
+
+const PAGE_LIST_CACHE_ENTRIES: usize = 16;
+
+struct PageListCache {
+    entries: HashMap<PathBuf, (u128, Vec<String>)>,
+    order: VecDeque<PathBuf>,
+}
+
+impl PageListCache {
+    fn new() -> Self {
+        Self {
+            entries: HashMap::new(),
+            order: VecDeque::new(),
+        }
+    }
+
+    fn get(&mut self, folder: &Path, modified_ns: u128, page_index: usize) -> Option<Option<String>> {
+        let (stored_ns, pages) = self.entries.get(folder)?;
+        if *stored_ns != modified_ns {
+            return None;
+        }
+        let found = pages.get(page_index).cloned();
+        self.order.retain(|candidate| candidate != folder);
+        self.order.push_back(folder.to_path_buf());
+        Some(found)
+    }
+
+    fn insert(&mut self, folder: PathBuf, modified_ns: u128, pages: Vec<String>) {
+        self.order.retain(|candidate| candidate != &folder);
+        while self.entries.len() >= PAGE_LIST_CACHE_ENTRIES {
+            let Some(oldest) = self.order.pop_front() else {
+                break;
+            };
+            self.entries.remove(&oldest);
+        }
+        self.order.push_back(folder.clone());
+        self.entries.insert(folder, (modified_ns, pages));
+    }
+}
+
+fn page_list_cache() -> &'static Mutex<PageListCache> {
+    static CACHE: OnceLock<Mutex<PageListCache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(PageListCache::new()))
+}
+
+/// Resolve one page filename from a bounded in-memory directory listing cache keyed by
+/// `(folder, folder_mtime_ns)`, avoiding a full `read_dir` + `symlink_metadata` scan on every page turn.
+pub(crate) fn cached_page_file(
+    folder: &Path,
+    page_index: usize,
+) -> Result<Option<String>, LibraryError> {
+    let modified_ns = fs::metadata(folder)
+        .and_then(|metadata| metadata.modified())
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map(|duration| duration.as_nanos());
+    if let Some(modified_ns) = modified_ns {
+        if let Ok(mut cache) = page_list_cache().lock() {
+            if let Some(found) = cache.get(folder, modified_ns, page_index) {
+                return Ok(found);
+            }
+        }
+    }
+    let pages = list_page_files(folder)?;
+    let found = pages.get(page_index).cloned();
+    if let Some(modified_ns) = modified_ns {
+        if let Ok(mut cache) = page_list_cache().lock() {
+            cache.insert(folder.to_path_buf(), modified_ns, pages);
+        }
+    }
+    Ok(found)
 }
 
 fn thumbnail_atomically<F>(

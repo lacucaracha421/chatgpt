@@ -1080,6 +1080,7 @@
         );
         assert_eq!(cover.status(), StatusCode::OK);
         assert_eq!(cover.headers()[CONTENT_TYPE], "image/webp");
+        assert_eq!(cache_control(&cover), Some("private, max-age=300"));
 
         for page in [1, 2] {
             let response = media_response(
@@ -1089,6 +1090,7 @@
             );
             assert_eq!(response.status(), StatusCode::OK);
             assert_eq!(response.headers()[CONTENT_TYPE], "image/png");
+            assert_eq!(cache_control(&response), Some("private, max-age=300"));
         }
 
         for page in [0, 3, 999] {
