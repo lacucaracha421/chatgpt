@@ -522,6 +522,7 @@ it("switches the index and header together with ready content and cancels pendin
   const home = document.querySelector<HTMLElement>(".home-view")!;
   const header = document.querySelector<HTMLElement>('[data-chrome-slot="header"]')!;
   const homeTitle = header.textContent;
+  const homeToolbar = header.querySelector(".view-toolbar");
   const read = gateway.listAssets;
   let release!: () => void;
   const pending = new Promise<void>(resolve => { release = resolve; });
@@ -532,7 +533,7 @@ it("switches the index and header together with ready content and cancels pendin
   expect(home).toBeVisible();
   expect(document.querySelector(".workspace-index")).toBeNull();
   expect(header.textContent).toBe(homeTitle);
-  expect(header.querySelectorAll(".view-toolbar")).toHaveLength(1);
+  expect(header.querySelector(".view-toolbar")).toBe(homeToolbar);
   expect(header).toHaveAttribute("inert");
   // The pending view prepares at the final width without moving the painted shell.
   expect(document.querySelector<HTMLElement>('[data-motion-view="assets"]')?.style.width).toBe("calc(100% - 208px)");
@@ -559,7 +560,7 @@ it("switches the index and header together with ready content and cancels pendin
   expect(screen.queryByRole("complementary", { name: "탐색 인덱스" })).toBeNull();
   expect(home).toBeVisible();
   expect(header.textContent).toBe(homeTitle);
-  expect(header.querySelectorAll(".view-toolbar")).toHaveLength(1);
+  expect(header.querySelector(".view-toolbar")).toBe(homeToolbar);
 });
 
 it("swaps rail tabs immediately with content, index and header together without snapshots or cross-fades", async () => {

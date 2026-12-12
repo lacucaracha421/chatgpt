@@ -296,6 +296,7 @@
         );
         assert_eq!(source.status(), StatusCode::OK);
         assert_eq!(source.headers()[CONTENT_TYPE], "image/webp");
+        assert_eq!(cache_control(&source), Some("no-cache"));
 
         let cover = media_response(
             Some(&library),
@@ -306,6 +307,7 @@
         );
         assert_eq!(cover.status(), StatusCode::OK);
         assert_eq!(cover.headers()[CONTENT_TYPE], "image/webp");
+        assert_eq!(cache_control(&cover), Some("no-cache"));
     }
 
     #[test]
@@ -390,6 +392,7 @@
 
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.headers()[CONTENT_TYPE], "image/png");
+        assert_eq!(cache_control(&response), Some("private, max-age=300"));
         assert_eq!(response.body(), &artwork_bytes);
 
         let cold_started = std::time::Instant::now();

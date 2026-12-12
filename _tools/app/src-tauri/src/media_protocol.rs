@@ -391,6 +391,23 @@ pub(crate) fn media_response_with_range(
     path: &str,
     range_header: Option<&str>,
 ) -> Response<Vec<u8>> {
+    if path.starts_with("/archive-preview/") {
+        if method != Method::GET {
+            return empty_response(StatusCode::METHOD_NOT_ALLOWED);
+        }
+        let Some((item_id, max)) = preview::parse_with_prefix(path, "/archive-preview/") else {
+            return empty_response(StatusCode::BAD_REQUEST);
+        };
+        let Some(library) = library else {
+            return empty_response(StatusCode::NOT_FOUND);
+        };
+        return match crate::archive::resolve_item_media(library.root(), &item_id) {
+            Ok((media, media_kind)) if media_kind == "image" => {
+                preview::response_for_media("archive", &item_id, max, media)
+            }
+            _ => empty_response(StatusCode::NOT_FOUND),
+        };
+    }
     if let Some((is_thumb, item_id)) = parse_archive_path(path) {
         return archive_response(library, method, &item_id, is_thumb, range_header);
     }
@@ -579,16 +596,21 @@ pub(crate) fn media_response_with_range(
         _ => None,
     };
     if let Some(collection_media) = collection_media {
+        // External files can change without their collection ID or filename changing.
         return match collection_media {
             Ok(mut media) => {
-                let mut bytes = Vec::new();
+                let mut bytes = Vec::with_capacity(usize::try_from(media.length).unwrap_or(0));
                 if media.file.read_to_end(&mut bytes).is_err() {
                     return empty_response(StatusCode::INTERNAL_SERVER_ERROR);
                 }
-                Response::builder()
+                let mut response = Response::builder()
                     .status(StatusCode::OK)
                     .header(CONTENT_TYPE, media.mime)
-                    .header(CONTENT_LENGTH, media.length.to_string())
+                    .header(CONTENT_LENGTH, media.length.to_string());
+                if !bytes.is_empty() {
+                    response = response.header(CACHE_CONTROL, "no-cache");
+                }
+                response
                     .body(bytes)
                     .expect("static media response is valid")
             }
@@ -1017,11 +1039,13 @@ fn library_media_cache_control(
             }
         }
         (MediaVariant::Thumbnail, None) => Some("no-store"),
-        (MediaVariant::Asset | MediaVariant::MangaCover | MediaVariant::MangaPage(_), None)
-            if length > 0 =>
-        {
-            Some(ASSET_CACHE_CONTROL)
-        }
+        (
+            MediaVariant::Asset
+            | MediaVariant::MangaCover
+            | MediaVariant::MangaPage(_)
+            | MediaVariant::WorkArtwork,
+            None,
+        ) if length > 0 => Some(ASSET_CACHE_CONTROL),
         (MediaVariant::WorkArtworkSpine | MediaVariant::WorkArtworkThumbnail, _) => {
             Some(PREVIEW_CACHE_CONTROL)
         }

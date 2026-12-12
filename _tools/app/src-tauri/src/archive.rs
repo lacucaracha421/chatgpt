@@ -180,6 +180,25 @@ mod tests {
             "private, max-age=3600"
         );
 
+        let preview_img_res = crate::media_protocol::media_response_with_range(
+            Some(&library),
+            &Method::GET,
+            &format!("/archive-preview/{}/2560", pic.id),
+            None,
+        );
+        assert_eq!(preview_img_res.status(), StatusCode::OK);
+        assert_eq!(
+            preview_img_res.headers().get("cache-control").unwrap(),
+            "private, max-age=300"
+        );
+        let preview_video_res = crate::media_protocol::media_response_with_range(
+            Some(&library),
+            &Method::GET,
+            &format!("/archive-preview/{}/2560", clip.id),
+            None,
+        );
+        assert_eq!(preview_video_res.status(), StatusCode::NOT_FOUND);
+
         let head_res = crate::media_protocol::media_response_with_range(
             Some(&library),
             &Method::HEAD,

@@ -4,7 +4,7 @@ use std::{
     sync::{Condvar, Mutex, OnceLock},
 };
 
-use image::{codecs::jpeg::JpegEncoder, imageops::FilterType};
+use image::codecs::jpeg::JpegEncoder;
 
 use super::{
     actions::resolve_safe_path,
@@ -154,7 +154,7 @@ fn generate_image_thumb(
     let orig_w = img.width() as i64;
     let orig_h = img.height() as i64;
     let resized = if img.width().max(img.height()) > THUMB_MAX_EDGE {
-        img.resize(THUMB_MAX_EDGE, THUMB_MAX_EDGE, FilterType::Triangle)
+        img.thumbnail(THUMB_MAX_EDGE, THUMB_MAX_EDGE)
     } else {
         img
     };

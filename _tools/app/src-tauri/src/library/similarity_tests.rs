@@ -416,9 +416,17 @@
         .unwrap();
         let outcomes = std::thread::scope(|scope| {
             let library = &fixture.library;
-            let first = scope.spawn(|| library.index_missing_similarity_hashes().unwrap());
-            let second = scope.spawn(|| library.index_missing_similarity_hashes().unwrap());
-            [first.join().unwrap(), second.join().unwrap()]
+            let first = scope.spawn(|| library.index_missing_similarity_hashes());
+            let second = scope.spawn(|| library.index_missing_similarity_hashes());
+            let results = [first.join().unwrap(), second.join().unwrap()];
+            assert!(results.iter().any(Result::is_ok));
+            // The job gate can reject a concurrent caller. Retry after the owner finishes.
+            results.map(|result| match result {
+                Err(crate::library::LibraryError::AutoJobBusy) => {
+                    library.index_missing_similarity_hashes().unwrap()
+                }
+                other => other.unwrap(),
+            })
         });
         assert_eq!(
             outcomes

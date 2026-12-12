@@ -39,7 +39,11 @@ const PREVIEW_CACHE_CONTROL: &str = "private, max-age=300";
 
 /// `/preview/<id>` or `/preview/<id>/<max>`: the id as written and the clamped long edge.
 pub(super) fn parse(path: &str) -> Option<(String, u32)> {
-    let mut segments = path.strip_prefix("/preview/")?.split('/');
+    parse_with_prefix(path, "/preview/")
+}
+
+pub(super) fn parse_with_prefix(path: &str, prefix: &str) -> Option<(String, u32)> {
+    let mut segments = path.strip_prefix(prefix)?.split('/');
     let id = segments.next()?;
     if uuid::Uuid::parse_str(id).is_err() {
         return None;
@@ -273,6 +277,15 @@ pub(super) fn response(library: &Library, asset_id: &str, max: u32) -> Response<
     serve(shared_cache(), library, asset_id, max)
 }
 
+pub(super) fn response_for_media(
+    cache_namespace: &str,
+    item_id: &str,
+    max: u32,
+    media: crate::library::MediaResponse,
+) -> Response<Vec<u8>> {
+    serve_media(shared_cache(), format!("{cache_namespace}:{item_id}"), max, media)
+}
+
 /// Same access rules as `/asset/<id>`: only a normal or review image Asset resolves; trash,
 /// video, unknown ids and missing files answer exactly as the original route does.
 pub(super) fn serve(
@@ -281,7 +294,7 @@ pub(super) fn serve(
     asset_id: &str,
     max: u32,
 ) -> Response<Vec<u8>> {
-    let mut media = match library.resolve_media_with_revision(asset_id, MediaVariant::Asset) {
+    let media = match library.resolve_media_with_revision(asset_id, MediaVariant::Asset) {
         Ok((media, _)) => media,
         Err(
             LibraryError::AssetNotFound
@@ -294,8 +307,17 @@ pub(super) fn serve(
         ) => return status(StatusCode::NOT_FOUND),
         Err(_) => return status(StatusCode::INTERNAL_SERVER_ERROR),
     };
+    serve_media(cache, asset_id.to_owned(), max, media)
+}
+
+fn serve_media(
+    cache: &Mutex<Lru>,
+    cache_id: String,
+    max: u32,
+    mut media: crate::library::MediaResponse,
+) -> Response<Vec<u8>> {
     let key = Key {
-        asset_id: asset_id.to_owned(),
+        asset_id: cache_id,
         max,
         length: media.length,
         modified_ns: media

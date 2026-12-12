@@ -184,7 +184,7 @@ describe("ArchiveBrowser", () => {
     expect(await screen.findByText(/OS 휴지통으로 이동할까요/)).toBeInTheDocument();
     expect(api.trashEntries).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole("button", { name: "휴지통으로 이동" }));
+    await user.click(screen.getByRole("button", { name: "휴지통으로" }));
     await waitFor(() => {
       expect(api.trashEntries).toHaveBeenCalledWith(["item-vid"], []);
     });
@@ -381,6 +381,26 @@ describe("ArchiveBrowser", () => {
     await waitFor(() => {
       const imgs = Array.from(document.querySelectorAll<HTMLImageElement>("img.asset-viewer__media"));
       expect(imgs.some((el) => el.getAttribute("src")?.includes("img-2"))).toBe(true);
+    });
+  });
+
+  it("loads a 2560px preview for oversized archive images unzoomed and upgrades to the original on zoom", async () => {
+    const user = userEvent.setup();
+    const big: ArchiveItem = { ...SAMPLE_ITEMS[1], id: "img-big", fileName: "big.jpg", relPath: "big.jpg", width: 4200, height: 2800 };
+    const api = createMockApi({
+      queryListing: vi.fn(async () => ({ folders: [], items: [big], totalItems: 1, rootAccessible: true })),
+    });
+    renderArchive(api);
+
+    await user.click(await screen.findByRole("button", { name: "big.jpg 열기" }));
+    const initial = await screen.findByRole("img", { name: "big.jpg" });
+    expect(initial).toHaveAttribute("src", "http://lakomics.localhost/archive-preview/img-big/2560?v=1700000000000-5000000");
+    fireEvent.load(initial);
+
+    const stage = document.querySelector(".asset-viewer__stage")!;
+    fireEvent(stage, new WheelEvent("wheel", { deltaY: -200, ctrlKey: true, bubbles: true, cancelable: true }));
+    await waitFor(() => {
+      expect(document.querySelector('img.asset-viewer__media[src="http://lakomics.localhost/archive-media/img-big"]')).toBeInTheDocument();
     });
   });
 });

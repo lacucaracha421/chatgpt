@@ -784,18 +784,20 @@ impl Library {
         collection_id: &str,
         file_name: Option<&str>,
     ) -> Result<(PathBuf, PathBuf), LibraryError> {
-        let connection = self.connection()?;
-        let root =
-            collection_source_root(&connection, self.root())?.ok_or(LibraryError::CollectionSourceRootNotSet)?;
-        let source_path: Option<String> = connection
-            .query_row(
-                "SELECT source_path FROM collections WHERE id = ?1",
-                [collection_id],
-                |row| row.get(0),
-            )
-            .optional()?
-            .ok_or(LibraryError::CollectionNotFound)?;
-        let source_path = source_path.ok_or(LibraryError::CollectionSourcePathNotSet)?;
+        let (root, source_path) = self.read_without_lock(|connection| {
+            let root = collection_source_root(connection, self.root())?
+                .ok_or(LibraryError::CollectionSourceRootNotSet)?;
+            let source_path: Option<String> = connection
+                .query_row(
+                    "SELECT source_path FROM collections WHERE id = ?1",
+                    [collection_id],
+                    |row| row.get(0),
+                )
+                .optional()?
+                .ok_or(LibraryError::CollectionNotFound)?;
+            let source_path = source_path.ok_or(LibraryError::CollectionSourcePathNotSet)?;
+            Ok((root, source_path))
+        })?;
         let source_root = PathBuf::from(&root);
         let collection_dir = resolve_collection_dir(&root, &source_path);
         let image_path = match file_name {

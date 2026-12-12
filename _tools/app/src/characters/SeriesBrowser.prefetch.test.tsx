@@ -133,8 +133,8 @@ it("matches the retained 보기 filters when prefetching a sibling series", asyn
   render(tree(true));
   await screen.findByRole("option", { name: "series-a 0.webp" });
   const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: "보기" }));
   await user.click(within(screen.getByRole("radiogroup", { name: "종류" })).getByRole("radio", { name: "영상" }));
+  await user.click(screen.getByRole("button", { name: "보기" }));
   await user.click(within(screen.getByRole("radiogroup", { name: "비율" })).getByRole("radio", { name: "세로형" }));
   const expectedView = { sort: "oldest", randomPivot: null, mediaKind: "videos", aspectRatio: "portrait" };
   await waitFor(() => expect(browse.mock.lastCall?.[0].view).toEqual(expectedView));

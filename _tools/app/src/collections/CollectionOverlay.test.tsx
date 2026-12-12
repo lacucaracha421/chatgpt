@@ -120,10 +120,10 @@ it("uses the shared Korean release board for the manga bookcase's latest unowned
     id: `v${volumeNumber}`, volumeNumber, editionIndex: 0, displayLabel: String(volumeNumber), coverArtworkId: null,
     localReleaseDate: null, isbn13: null, releaseStatus: null,
   }))) });
-  const latest = await screen.findByText("최신");
+  const latest = await screen.findByRole("img", { name: "최신" });
   expect(latest.closest("button")).toHaveAccessibleName("2권 보기");
   await waitFor(() => expect(latest.closest("button")).toHaveClass("manga-spine--missing"));
-  expect(screen.getAllByText("최신")).toHaveLength(1);
+  expect(screen.getAllByRole("img", { name: "최신" })).toHaveLength(1);
   expect(api.releaseBoard).toHaveBeenCalledOnce();
 });
 

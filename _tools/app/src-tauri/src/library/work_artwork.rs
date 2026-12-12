@@ -543,15 +543,16 @@ impl Library {
     }
 
     pub fn resolve_work_artwork(&self, artwork_id: &str) -> Result<MediaResponse, LibraryError> {
-        let relative_path = self
-            .connection()?
-            .query_row(
-                "SELECT relative_path FROM collection_work_artworks WHERE id = ?1",
-                [artwork_id],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()?
-            .ok_or(LibraryError::MediaNotFound)?;
+        let relative_path = self.read_without_lock(|connection| {
+            connection
+                .query_row(
+                    "SELECT relative_path FROM collection_work_artworks WHERE id = ?1",
+                    [artwork_id],
+                    |row| row.get::<_, String>(0),
+                )
+                .optional()?
+                .ok_or(LibraryError::MediaNotFound)
+        })?;
         self.open_library_media(&relative_path)
     }
 
@@ -574,16 +575,17 @@ impl Library {
         if uuid::Uuid::parse_str(artwork_id).is_err() && !is_authority_source_artwork_id(artwork_id) {
             return Err(LibraryError::MediaNotFound);
         }
-        let (collection_id, relative_path) = self
-            .connection()?
-            .query_row(
-                "SELECT collection_id, relative_path
-                 FROM collection_work_artworks WHERE id = ?1",
-                [artwork_id],
-                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
-            )
-            .optional()?
-            .ok_or(LibraryError::MediaNotFound)?;
+        let (collection_id, relative_path) = self.read_without_lock(|connection| {
+            connection
+                .query_row(
+                    "SELECT collection_id, relative_path
+                     FROM collection_work_artworks WHERE id = ?1",
+                    [artwork_id],
+                    |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+                )
+                .optional()?
+                .ok_or(LibraryError::MediaNotFound)
+        })?;
         let cached = work_artwork_thumbnail_relative_path(&collection_id, artwork_id);
         let spine_relative = cached.replace(".webp", ".spine.webp");
         if spine && self.root().join(&spine_relative).exists() {

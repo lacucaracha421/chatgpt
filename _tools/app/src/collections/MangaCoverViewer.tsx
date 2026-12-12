@@ -1,9 +1,11 @@
 import { ChevronLeftIcon, ChevronRightIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import * as RadixDialog from "@radix-ui/react-dialog";
-import { useEffect, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { workArtworkUrl, workArtworkThumbnailUrl } from "../assets/mediaUrl";
+import { useMediaViewChanged } from "../library/mediaViewChanged";
 import type { CollectionVolume } from "../library/types";
 import { usePrivacy } from "../privacy/PrivacyContext";
+import { preloadImages } from "../shared/motion/viewportImages";
 import { Skeleton } from "../shared/ui/Skeleton";
 import { useBackHandler } from "../shared/navigation/BackNavigation";
 import { CoverViewerDragStrip } from "./CoverViewerDragStrip";
@@ -27,6 +29,25 @@ export function MangaCoverViewer({ workTitle, volumes, activeVolumeId, onActiveV
   const [flat, setFlat] = useState(false);
   const activeIndex = volumes.findIndex(volume => volume.id === activeVolumeId);
   const active = volumes[activeIndex];
+  const prevIndexRef = useRef(activeIndex);
+  const directionRef = useRef<1 | -1>(1);
+  if (activeIndex >= 0 && prevIndexRef.current >= 0 && activeIndex !== prevIndexRef.current) {
+    directionRef.current = activeIndex > prevIndexRef.current ? 1 : -1;
+  }
+  prevIndexRef.current = activeIndex;
+  useMediaViewChanged(active?.coverArtworkId, Boolean(active && !privacyMode));
+  const direction = directionRef.current;
+  const prefetchKey = !active || privacyMode
+    ? ""
+    : [direction, -direction, direction * 2, direction * 3]
+        .map(offset => volumes[activeIndex + offset]?.coverArtworkId)
+        .filter((id): id is string => Boolean(id && id !== active.coverArtworkId))
+        .map(id => workArtworkUrl(id))
+        .join("\0");
+  useEffect(() => {
+    if (!prefetchKey) return;
+    void preloadImages(prefetchKey.split("\0"), 1_500);
+  }, [prefetchKey]);
   useBackHandler(onClose, 100, Boolean(active));
   if (!active || privacyMode) return null;
   const first = Math.max(0, Math.min(volumes.length - 7, activeIndex - 3));

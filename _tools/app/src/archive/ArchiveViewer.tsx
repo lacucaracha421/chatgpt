@@ -20,7 +20,8 @@ import {
   useState,
   type CSSProperties,
 } from "react";
-import { archiveMediaUrl, archiveThumbnailUrl } from "../assets/mediaUrl";
+import { archiveMediaUrl, archivePreviewUrl, archiveThumbnailUrl } from "../assets/mediaUrl";
+import { useMediaViewChanged } from "../library/mediaViewChanged";
 import { popToggle } from "../shared/motion/togglePop";
 import { Button } from "../shared/ui/Button";
 import { Dialog } from "../shared/ui/Dialog";
@@ -51,9 +52,25 @@ import type { ArchiveItem } from "./types";
 
 const VIEWER_CHROME_IDLE_MS = 1_200;
 const VIEWER_MAX_ZOOM = 8;
+export const ARCHIVE_PREVIEW_MAX_EDGE = 2_560;
+export const ARCHIVE_OPENED_DWELL_MS = 300;
 const WHEEL_STEP_DELTA = 40;
 const WHEEL_STEP_COOLDOWN_MS = 180;
 const FILMSTRIP_HEIGHT = 124;
+
+function archiveImageSrc(entry: ArchiveItem, preferOriginal = false): string {
+  if (preferOriginal) return archiveMediaUrl(entry.id);
+  if (entry.extension.toLowerCase() === "gif" || entry.fileName.toLowerCase().endsWith(".gif")) {
+    return archiveMediaUrl(entry.id);
+  }
+  const hasKnownDims = entry.width != null && entry.height != null && entry.width > 0 && entry.height > 0;
+  if (hasKnownDims && Math.max(entry.width!, entry.height!) <= ARCHIVE_PREVIEW_MAX_EDGE) {
+    return archiveMediaUrl(entry.id);
+  }
+  const stageMax = typeof window !== "undefined" ? Math.max(window.innerWidth, window.innerHeight) : 0;
+  if (stageMax > ARCHIVE_PREVIEW_MAX_EDGE) return archiveMediaUrl(entry.id);
+  return `${archivePreviewUrl(entry.id, ARCHIVE_PREVIEW_MAX_EDGE)}?v=${entry.mtimeMs}-${entry.byteSize}`;
+}
 
 // Stable module-level reference so VideoPlayerSurface never reloads <video> on re-renders.
 const resolveArchivePlaybackUrl = async (itemId: string) => archiveMediaUrl(itemId);
@@ -140,6 +157,14 @@ export function ArchiveViewer({
   const [imageFailed, setImageFailed] = useState(false);
   const [replacementFailed, setReplacementFailed] = useState(false);
   const [resumedNoticeMs, setResumedNoticeMs] = useState<number | null>(null);
+  const [originalUnlockedFor, setOriginalUnlockedFor] = useState<string | null>(null);
+  const prevIndexRef = useRef(index);
+  const directionRef = useRef<1 | -1>(1);
+  if (index >= 0 && prevIndexRef.current >= 0 && index !== prevIndexRef.current) {
+    directionRef.current = index > prevIndexRef.current ? 1 : -1;
+  }
+  prevIndexRef.current = index;
+  useMediaViewChanged(item?.id, Boolean(item));
 
   // Ctrl+wheel image zoom & drag pan (matching AssetViewer)
   const [zoom, setZoom] = useState({ scale: 1, x: 0, y: 0 });
@@ -248,7 +273,7 @@ export function ArchiveViewer({
     [items.length, index, onIndexChange],
   );
 
-  // Reset per-item state and record open telemetry
+  // Reset per-item state and record open telemetry after a short dwell so rapid arrow stepping skips DB writes.
   useEffect(() => {
     if (!item) return;
     setVideoError(false);
@@ -256,6 +281,7 @@ export function ArchiveViewer({
     setReplacementFailed(false);
     setVideoPlaying(false);
     setResumedNoticeMs(null);
+    setOriginalUnlockedFor(null);
     setZoom((current) => (current.scale === 1 && current.x === 0 && current.y === 0 ? current : { scale: 1, x: 0, y: 0 }));
     if (panFrameRef.current !== null) window.cancelAnimationFrame(panFrameRef.current);
     panFrameRef.current = null;
@@ -263,8 +289,12 @@ export function ArchiveViewer({
     panRef.current = null;
     resumeAppliedForRef.current = null;
     lastSavedRef.current = { itemId: item.id, ms: item.resumeMs };
-    onSavePlayback(item.id, null, true);
+    const openedItemId = item.id;
+    const openTimer = window.setTimeout(() => {
+      onSavePlayback(openedItemId, null, true);
+    }, ARCHIVE_OPENED_DWELL_MS);
     return () => {
+      window.clearTimeout(openTimer);
       flushResumeRef.current();
     };
   }, [item?.id]);
@@ -312,13 +342,20 @@ export function ArchiveViewer({
 
   if (!item) return null;
 
-  const previous = items[index - 1];
-  const next = items[index + 1];
+  const direction = directionRef.current;
+  const prefetchSources = privacyMode
+    ? []
+    : [direction, -direction, direction * 2, direction * 3]
+        .map((offset) => items[index + offset])
+        .filter((candidate): candidate is ArchiveItem => Boolean(candidate && candidate.mediaKind === "image"))
+        .map((candidate) => archiveImageSrc(candidate, false));
   const total =
     totalCount != null && Number.isFinite(totalCount) && totalCount >= items.length
       ? totalCount
       : items.length;
   const mediaUrl = archiveMediaUrl(item.id);
+  const currentImageSrc =
+    item.mediaKind === "image" ? archiveImageSrc(item, originalUnlockedFor === item.id) : mediaUrl;
   const seekable = item.mediaKind === "video" && !privacyMode && !videoError;
   const zoomable = item.mediaKind === "image" && !privacyMode && !imageFailed;
   const filmstripVisible = showFilmstrip && !videoPlaying && (zones.bottom || seekable);
@@ -359,6 +396,7 @@ export function ArchiveViewer({
         const ratio = scale / current.scale;
         return { scale, x: px - (px - current.x) * ratio, y: py - (py - current.y) * ratio };
       });
+      if (event.deltaY < 0) setOriginalUnlockedFor(item.id);
       return;
     }
     if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
@@ -615,8 +653,7 @@ export function ArchiveViewer({
                   className="asset-viewer__vbtn"
                   size="icon"
                   variant="danger"
-                  aria-label="휴지통으로 이동"
-                  aria-description="OS 휴지통으로 이동"
+                  aria-label="OS 휴지통으로"
                   onClick={() => onRequestTrash(item)}
                 >
                   <TrashIcon aria-hidden="true" />
@@ -745,16 +782,13 @@ export function ArchiveViewer({
             ) : (
               <StableImage
                 className="asset-viewer__media"
-                prefetchSrc={next?.mediaKind === "image" && !privacyMode ? archiveMediaUrl(next.id) : undefined}
-                prefetchSecondarySrc={
-                  previous?.mediaKind === "image" && !privacyMode ? archiveMediaUrl(previous.id) : undefined
-                }
+                prefetchSources={prefetchSources}
                 style={
                   zoom.scale > 1
                     ? { transform: `translate(${zoom.x}px, ${zoom.y}px) scale(${zoom.scale})` }
                     : undefined
                 }
-                src={mediaUrl}
+                src={currentImageSrc}
                 alt={item.fileName}
                 draggable={false}
                 onError={() => setImageFailed(true)}

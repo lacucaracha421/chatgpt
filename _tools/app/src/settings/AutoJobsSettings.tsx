@@ -34,7 +34,7 @@ const JOBS: Record<AutoJobId, JobDefinition> = {
   characters: { name: "캐릭터 자동 분류", group: "분석", cadence: "새 이미지가 들어오면", action: "지금 실행", busy: "분류 중…", result: n => `${count(n)}장 분류` },
   similarity: { name: "유사 이미지 준비", group: "분석", cadence: "새 이미지가 들어오면", action: "지금 실행", busy: "준비 중…", result: n => `이미지 ${count(n)}장` },
   videos: { name: "영상 미리보기 준비", group: "준비", cadence: "새 영상이 들어오면", action: "지금 실행", busy: "준비 중…", result: n => `영상 ${count(n)}개` },
-  mangaSpines: { name: "만화 책등 스캔 받기", group: "준비", cadence: "새 권이 들어오면", action: "지금 받기", busy: "받는 중…", result: n => `${count(n)}권 받음` },
+  mangaSpines: { name: "만화 책등 스캔 받기", group: "준비", cadence: "새 권이 들어오면", action: "책등 받기", busy: "받는 중…", result: n => `${count(n)}권 받음` },
   cardCutouts: { name: "카드 누끼 만들기", group: "준비", cadence: "새 카드가 들어오면", action: "지금 만들기", busy: "만드는 중…", result: n => `카드 ${count(n)}장` },
   cloudBackfill: { name: "클라우드 동기화", group: "준비", cadence: "바뀌면 바로", action: "지금 동기화", busy: "동기화 중…", result: n => `올림 ${count(n)}개` },
   backup: { name: "관리 정보 백업", group: "정리", cadence: "매일", action: "지금 백업", busy: "백업 중…", result: formatBytes },

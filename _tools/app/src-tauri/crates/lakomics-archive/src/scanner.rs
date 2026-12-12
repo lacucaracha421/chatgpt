@@ -517,6 +517,9 @@ pub fn scan_root(conn: &mut Connection, root_id: &str) -> Result<ArchiveScanRepo
     )
     .map_err(|e| e.to_string())?;
     tx.commit().map_err(|e| e.to_string())?;
+    if relinked > 0 || removed > 0 || updated > 0 {
+        super::actions::invalidate_media_path_cache();
+    }
 
     Ok(ArchiveScanReport {
         root_id: root_id.to_string(),

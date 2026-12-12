@@ -1,7 +1,8 @@
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet, VecDeque},
     fs::{self, File},
     path::{Component, Path, PathBuf},
+    sync::{Mutex, OnceLock},
 };
 
 use rusqlite::OptionalExtension;
@@ -56,7 +57,91 @@ pub fn resolve_safe_path(root_path: &Path, rel_path: &str) -> Result<PathBuf, St
     Ok(canonical)
 }
 
+const MEDIA_PATH_CACHE_ENTRIES: usize = 128;
+
+#[derive(Clone)]
+struct CachedMediaPath {
+    abs_path: PathBuf,
+    media_kind: String,
+    mime: &'static str,
+}
+
+struct MediaPathCache {
+    entries: HashMap<(PathBuf, String), CachedMediaPath>,
+    order: VecDeque<(PathBuf, String)>,
+}
+
+impl MediaPathCache {
+    fn new() -> Self {
+        Self {
+            entries: HashMap::new(),
+            order: VecDeque::new(),
+        }
+    }
+
+    fn get(&mut self, key: &(PathBuf, String)) -> Option<CachedMediaPath> {
+        let entry = self.entries.get(key)?.clone();
+        self.order.retain(|candidate| candidate != key);
+        self.order.push_back(key.clone());
+        Some(entry)
+    }
+
+    fn insert(&mut self, key: (PathBuf, String), value: CachedMediaPath) {
+        self.order.retain(|candidate| candidate != &key);
+        while self.entries.len() >= MEDIA_PATH_CACHE_ENTRIES {
+            let Some(oldest) = self.order.pop_front() else {
+                break;
+            };
+            self.entries.remove(&oldest);
+        }
+        self.order.push_back(key.clone());
+        self.entries.insert(key, value);
+    }
+
+    fn remove(&mut self, key: &(PathBuf, String)) {
+        self.entries.remove(key);
+        self.order.retain(|candidate| candidate != key);
+    }
+
+    fn clear(&mut self) {
+        self.entries.clear();
+        self.order.clear();
+    }
+}
+
+fn media_path_cache() -> &'static Mutex<MediaPathCache> {
+    static CACHE: OnceLock<Mutex<MediaPathCache>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(MediaPathCache::new()))
+}
+
+pub(crate) fn invalidate_media_path_cache() {
+    if let Ok(mut cache) = media_path_cache().lock() {
+        cache.clear();
+    }
+}
+
 pub fn resolve_item_media(library_root: &Path, item_id: &str) -> Result<ArchiveMediaFile, String> {
+    let cache_key = (library_root.to_path_buf(), item_id.to_owned());
+    let cached = media_path_cache()
+        .lock()
+        .ok()
+        .and_then(|mut cache| cache.get(&cache_key));
+    if let Some(entry) = cached {
+        if let Ok(file) = File::open(&entry.abs_path) {
+            if let Ok(meta) = file.metadata() {
+                return Ok(ArchiveMediaFile {
+                    file,
+                    length: meta.len(),
+                    mime: entry.mime,
+                    media_kind: entry.media_kind,
+                });
+            }
+        }
+        if let Ok(mut cache) = media_path_cache().lock() {
+            cache.remove(&cache_key);
+        }
+    }
+
     let conn = open_archive_db(library_root)?;
     let row: Option<(String, String, String, String)> = conn
         .query_row(
@@ -77,6 +162,16 @@ pub fn resolve_item_media(library_root: &Path, item_id: &str) -> Result<ArchiveM
     let file = File::open(&abs_path).map_err(|_| "not_found".to_string())?;
     let length = file.metadata().map_err(|_| "not_found".to_string())?.len();
     let mime = mime_for_extension(&extension);
+    if let Ok(mut cache) = media_path_cache().lock() {
+        cache.insert(
+            cache_key,
+            CachedMediaPath {
+                abs_path,
+                media_kind: media_kind.clone(),
+                mime,
+            },
+        );
+    }
     Ok(ArchiveMediaFile {
         file,
         length,
@@ -238,6 +333,9 @@ where
     }
 
     let _ = cleanup_unused_tags(&conn);
+    if trashed_items > 0 || trashed_folders > 0 {
+        invalidate_media_path_cache();
+    }
     for root_id in touched_roots {
         let _ = scan_root(&mut conn, &root_id);
     }

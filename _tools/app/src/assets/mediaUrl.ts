@@ -113,6 +113,16 @@ export function archiveMediaUrl(itemId: string): string {
   return `${mediaOrigin()}/archive-media/${encodeURIComponent(itemId)}`;
 }
 
+/**
+ * A screen-size copy of an Archive image (long edge at most `maxEdge`, 640..2560), made in memory
+ * by the media protocol for fast left/right browsing. Images already within `maxEdge` return their
+ * original bytes untouched.
+ */
+export function archivePreviewUrl(itemId: string, maxEdge?: number): string {
+  const base = `${mediaOrigin()}/archive-preview/${encodeURIComponent(itemId)}`;
+  return maxEdge === undefined ? base : `${base}/${Math.round(maxEdge)}`;
+}
+
 export function igdbImagePreviewUrl(imageId: string, size: "cover" | "hero"): string {
   return `${mediaOrigin()}/igdb-image-preview/${size}/${encodeURIComponent(imageId)}${size === "hero" ? "?fit=contain" : ""}`;
 }

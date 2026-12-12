@@ -338,8 +338,10 @@ pub fn remove_root(conn: &Connection, library_root: &Path, root_id: &str) -> Res
     let _ = cleanup_unused_tags(conn);
     let thumbs_dir = archive_thumbs_dir(library_root);
     for id in item_ids {
+        let _ = fs::remove_file(thumbs_dir.join(format!("{id}.jpg")));
         let _ = fs::remove_file(thumbs_dir.join(format!("{id}.webp")));
     }
+    super::actions::invalidate_media_path_cache();
     Ok(())
 }
 
@@ -472,7 +474,15 @@ pub fn list_tags(conn: &Connection) -> Result<Vec<ArchiveTagCount>, String> {
 pub fn query_listing(conn: &Connection, query: &ArchiveQuery) -> Result<ArchiveListing, String> {
     let scope = query.scope.as_deref().unwrap_or("folder");
     let root_accessible = match query.root_id.as_deref() {
-        Some(rid) => get_root(conn, rid)?.map(|r| r.accessible).unwrap_or(false),
+        Some(rid) => conn
+            .query_row(
+                "SELECT root_path FROM archive_roots WHERE id = ?1",
+                [rid],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?
+            .is_some_and(|root_path| Path::new(&root_path).is_dir()),
         None => true,
     };
     let search_needle = query

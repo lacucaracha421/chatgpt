@@ -1147,7 +1147,7 @@ export function ArchiveBrowser({ api = tauriArchiveApi, privacyMode = false, onA
                     },
                     {
                       id: "trash",
-                      label: "OS 휴지통으로 이동",
+                      label: "OS 휴지통으로",
                       destructive: true,
                       separatorBefore: true,
                       onSelect: () =>
@@ -1289,7 +1289,7 @@ export function ArchiveBrowser({ api = tauriArchiveApi, privacyMode = false, onA
                     },
                     {
                       id: "trash",
-                      label: "OS 휴지통으로 이동",
+                      label: "OS 휴지통으로",
                       destructive: true,
                       separatorBefore: true,
                       onSelect: () =>
@@ -1490,7 +1490,7 @@ export function ArchiveBrowser({ api = tauriArchiveApi, privacyMode = false, onA
 
       <Dialog
         open={trashTarget !== null}
-        title="OS 휴지통으로 이동"
+        title="OS 휴지통으로"
         onClose={() => setTrashTarget(null)}
       >
         <div className="archive-dialog-body">
@@ -1498,14 +1498,14 @@ export function ArchiveBrowser({ api = tauriArchiveApi, privacyMode = false, onA
             <strong>{trashTarget?.summary}</strong>을(를) OS 휴지통으로 이동할까요?
           </p>
           <p className="archive-dialog-hint">
-            원본 파일이 실제 휴지통으로 이동되며, 필요 시 Windows 휴지통에서 복원할 수 있습니다. 영구 삭제는 수행하지 않습니다.
+            원본 파일이 실제 휴지통으로 이동되며, 필요하면 시스템 휴지통에서 복원할 수 있습니다. 영구 삭제는 수행하지 않습니다.
           </p>
           <div className="archive-dialog-actions">
             <Button type="button" variant="ghost" onClick={() => setTrashTarget(null)}>
               취소
             </Button>
             <Button type="button" variant="danger" disabled={busyAction} onClick={() => void handleConfirmTrash()}>
-              휴지통으로 이동
+              휴지통으로
             </Button>
           </div>
         </div>

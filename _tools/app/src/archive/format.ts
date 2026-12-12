@@ -1,3 +1,4 @@
+import { localDay } from "../shared/displayDate";
 import type { ArchiveFolder } from "./types";
 
 export function formatBytes(bytes: number): string {
@@ -27,10 +28,7 @@ export function formatShortDate(ms: number | null | undefined): string {
   if (!ms || ms <= 0) return "";
   const d = new Date(ms);
   if (Number.isNaN(d.getTime())) return "";
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${y}.${m}.${day}`;
+  return localDay(d).split("-").join(".");
 }
 
 export type FolderTreeNode = {

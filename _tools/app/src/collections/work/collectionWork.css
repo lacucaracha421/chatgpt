@@ -112,7 +112,7 @@
 .work-surface--no-shelf .manga-work-stage.work-stage,
 .work-surface--no-shelf .work-cover-band,
 .work-surface--no-shelf .work-hero-band--manga { bottom: 0; }
-.work-shelf-reveal { position: absolute; left: 0; right: 0; bottom: var(--space-3); z-index: 3; width: fit-content; margin: 0 auto; display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 12px; border: 1px solid var(--color-border-strong); border-radius: var(--radius-control); background: rgba(22, 23, 24, 0.84); color: var(--color-muted); font-size: var(--type-meta); cursor: pointer; transition: color 120ms var(--ease-standard), background-color 120ms var(--ease-standard), border-color 120ms var(--ease-standard); }
+.work-shelf-reveal { position: absolute; left: 0; right: 0; bottom: var(--space-3); z-index: 3; width: fit-content; margin: 0 auto; display: inline-flex; align-items: center; gap: var(--space-1); height: 28px; padding: 0 12px; border: 1px solid var(--color-border-strong); border-radius: var(--radius-control); background: rgba(22, 23, 24, 0.84); color: var(--color-muted); font-size: var(--type-meta); cursor: pointer; transition: color 120ms var(--ease-standard), background-color 120ms var(--ease-standard), border-color 120ms var(--ease-standard); }
 .work-shelf-reveal:hover { color: var(--color-text); background: var(--color-surface-hover); border-color: var(--color-muted); }
 .work-shelf-reveal svg { width: 14px; height: 14px; }
 .work-surface--info .work-shelf-reveal { right: 340px; }

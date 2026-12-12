@@ -887,7 +887,7 @@ fn catalog_duplicate_pass_through_the_real_client_uploads_and_reports() {
     let base = format!("http://{}", server.server_addr());
     let serve = std::thread::spawn(move || {
         let mut seen = Vec::new();
-        for _ in 0..3 {
+        while seen.len() < 3 {
             let mut request = server
                 .recv_timeout(std::time::Duration::from_secs(10))
                 .unwrap()
@@ -900,6 +900,14 @@ fn catalog_duplicate_pass_through_the_real_client_uploads_and_reports() {
                 .find(|h| h.field.equiv("Authorization"))
                 .map(|h| h.value.to_string());
             let url = request.url().to_string();
+            // The same pass can poll representative choices before uploading candidates.
+            if url.starts_with("/v1/mobile-catalog/representatives/pending?") {
+                let empty = serde_json::json!({
+                    "lastSequence": 0, "acknowledgedThrough": 0, "hasMore": false, "items": []
+                });
+                request.respond(tiny_http::Response::from_string(empty.to_string())).unwrap();
+                continue;
+            }
             let response = if url.starts_with("/v1/mobile-catalog/duplicates/decisions?after=0") {
                 page(0, &[entry(1, "7", "8", "notDuplicate")])
             } else if url == "/v1/mobile-catalog/duplicates/candidates" {

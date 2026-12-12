@@ -164,14 +164,12 @@ async function mount(targetId?: string, pendingOnly = false, groups: CharacterGr
   return {api,targets,showTargets,browse,confirmSource,navigate,changed,hubApi,onGalleryLayoutChange,onMetadataVisibleChange,onPrivacyModeChange,onThumbnailRowHeightChange,navigateToCharacter,navigateToGroup};
 }
 
-it.each(["group", "character"])("keeps the active kind chip when opening a %s and resets the empty gallery", async destination => {
+it.each(["group", "character"])("keeps the selected media kind when opening a %s and resets the empty gallery", async destination => {
   const mounted = await mount(undefined, false, destination === "group" ? [{ id: "duo", seriesId: "series", name: "선도부", revision: 1, targetIds: ["hina", "kisaki"] }] : []);
   await screen.findByRole("option", { name: "이미지 5.webp" });
   mounted.browse.mockImplementation(async query => ({ items: query.view?.mediaKind === "videos" ? [] : fixtureAssets.slice(5), nextCursor: null, totalCount: query.view?.mediaKind === "videos" ? 0 : 13 }));
   const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: "보기" }));
   await user.click(within(screen.getByRole("radiogroup", { name: "종류" })).getByRole("radio", { name: "영상" }));
-  await user.keyboard("{Escape}");
   await screen.findByRole("heading", { name: "영상 없음" });
   mounted.navigate.mockImplementation(view => {
     if (view.characterGroupId) mounted.navigateToGroup(view.characterGroupId);
@@ -182,25 +180,23 @@ it.each(["group", "character"])("keeps the active kind chip when opening a %s an
     ...(destination === "group" ? { groupId: "duo" } : { targetId: "hina" }),
     view: expect.objectContaining({ mediaKind: "videos" }),
   })));
-  expect(screen.getByRole("group", { name: "보기 필터" })).toHaveTextContent("영상만");
+  expect(within(screen.getByRole("radiogroup", { name: "종류" })).getByRole("radio", { name: "영상" })).toBeChecked();
   const empty = (await screen.findByRole("heading", { name: "영상 없음" })).closest("section")!;
   expect(within(empty).getByText("영상만 보는 중")).toBeVisible();
   await user.click(within(empty).getByRole("button", { name: "필터 초기화" }));
   expect(await screen.findByRole("option", { name: "이미지 5.webp" })).toBeVisible();
   expect(mounted.browse.mock.lastCall![0]).not.toHaveProperty("view");
-  expect(screen.queryByRole("group", { name: "보기 필터" })).not.toBeInTheDocument();
+  expect(within(screen.getByRole("radiogroup", { name: "종류" })).getByRole("radio", { name: "전체" })).toBeChecked();
 });
 
-it("hides the retained view filter chip while picking references", async () => {
+it("hides the media switch while picking references", async () => {
   await mount("hina");
   const user = userEvent.setup();
-  await user.click(await screen.findByRole("button", { name: "보기" }));
   await user.click(within(screen.getByRole("radiogroup", { name: "종류" })).getByRole("radio", { name: "영상" }));
-  await user.keyboard("{Escape}");
-  expect(screen.getByRole("group", { name: "보기 필터" })).toHaveTextContent("영상만");
+  await waitFor(() => expect(within(screen.getByRole("radiogroup", { name: "종류" })).getByRole("radio", { name: "영상" })).toBeChecked());
   await openReferencePicker(user);
   await screen.findByRole("button", { name: "완료" });
-  expect(screen.queryByRole("group", { name: "보기 필터" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("radiogroup", { name: "종류" })).not.toBeInTheDocument();
 });
 
 it("shows an inner series after characters and before ordinary folders without an exclusion menu", async () => {
@@ -251,7 +247,7 @@ it("swaps 미분류 and 전체 in one quiet step once the new page is ready", as
   let ready: (() => void) | undefined;
   vi.spyOn(viewportImages, "preloadImages").mockImplementation(() => new Promise<void>(resolve => { ready = resolve; }));
   mounted.browse.mockResolvedValue({ items: Array.from({ length: 113 }, (_, index) => ({ ...fixtureAssets[index % fixtureAssets.length], id: `all-${index}` })), nextCursor: null, totalCount: 113 });
-  await userEvent.click(screen.getByRole("radio", { name: "전체" }));
+  await userEvent.click(within(screen.getByRole("radiogroup", { name: "시리즈 이미지 필터" })).getByRole("radio", { name: "전체" }));
   await waitFor(() => expect(ready).toBeDefined());
   // The old page and its count stay until the new first screen is ready.
   expect(scroller.scrollTop).toBe(80);
@@ -323,13 +319,13 @@ it("offers a plain folder's 보기 options in a series folder and sends them wit
   await screen.findByRole("option", { name: "이미지 5.webp" });
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: "보기" }));
-  // 미분류/전체 stays above the series gallery, so the menu starts with 종류.
-  expect(viewSections()).toEqual(["종류", "배치", "정렬", "비율", "표시"]);
+  expect(viewSections()).toEqual(["배치", "정렬", "비율", "표시"]);
   const sortGroup = within(screen.getByRole("radiogroup", { name: "정렬" }));
   expect(sortGroup.getAllByRole("radio")).toHaveLength(4);
   for (const name of ["최신순", "오래된순", "좋아요순", "랜덤"]) expect(sortGroup.getByRole("radio", { name })).toBeInTheDocument();
-  expect(screen.getAllByRole("switch").map(item => item.getAttribute("aria-label"))).toEqual(["비공개 모드", "NSFW 필터", "정보"]);
+  expect(screen.getAllByRole("switch").map(item => item.getAttribute("aria-label"))).toEqual(["날짜 구분", "비공개 모드", "NSFW 필터", "정보"]);
   await user.click(within(screen.getByRole("radiogroup", { name: "종류" })).getByRole("radio", { name: "영상" }));
+  await user.click(screen.getByRole("button", { name: "보기" }));
   await waitFor(() => expect(browse).toHaveBeenLastCalledWith(expect.objectContaining({ targetId: null, seriesFilter: "unclassified",
     view: { sort: "newest", randomPivot: null, mediaKind: "videos", aspectRatio: null } })));
   await user.click(within(screen.getByRole("radiogroup", { name: "정렬" })).getByRole("radio", { name: "좋아요순" }));
@@ -341,7 +337,7 @@ it("offers sort, kind and ratio in a character folder and reshuffles a random ch
     view: expect.objectContaining({ sort: "random", randomPivot: expect.any(String), mediaKind: null, aspectRatio: null }) })));
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "보기" }));
-  expect(viewSections()).toEqual(["종류", "배치", "정렬", "비율", "표시"]);
+  expect(viewSections()).toEqual(["배치", "정렬", "비율", "표시"]);
   const pivot = browse.mock.lastCall![0].view.randomPivot;
   await user.click(screen.getByRole("button", { name: "다시 섞기" }));
   await waitFor(() => expect(browse.mock.lastCall![0].view.randomPivot).not.toBe(pivot));

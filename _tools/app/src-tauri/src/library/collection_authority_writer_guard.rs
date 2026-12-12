@@ -249,6 +249,7 @@ const ROUTED_FUNCTIONS: &[(&str, &str)] = &[
     ),
     ("library/aladin_flow.rs", "reconcile_source"),
     ("library/aladin_flow.rs", "retire_moved_sources"),
+    ("library/aladin_flow.rs", "retire_empty_range_slots"),
     ("library/av_artwork.rs", "apply_av_artwork"),
     ("library/av_detail.rs", "save_av_person_memo"),
     ("library/av_portrait.rs", "set_av_portrait_crop"),
@@ -312,6 +313,9 @@ fn function_range(source: &str, name: &str) -> std::ops::Range<usize> {
 
 fn remaining_source(file: &str, source: &str) -> String {
     if ![
+        "auto_jobs.rs",
+        "library/authority_pass.rs",
+        "library/manga_spine_scans.rs",
         "library/collection_binding_sync.rs",
         "library/collection_release_sync.rs",
     ]
@@ -366,8 +370,10 @@ fn remaining_source(file: &str, source: &str) -> String {
         assert!(reason.starts_with("batch ") || reason.starts_with("local-only (stays)"));
         ranges.push(function_range(source, name));
     }
-    // Explicit local-only embedded fixtures in the two formerly exempt files.
+    // Exclude the embedded test modules while scanning the production code in each file.
     for marker in [
+        "#[cfg(test)]\nmod manga_spine_tests {",
+        "#[cfg(test)]\r\nmod manga_spine_tests {",
         "#[cfg(test)]\nmod tests {",
         "#[cfg(test)]\r\nmod tests {",
         "#[cfg(test)]\npub(crate) mod tests {",

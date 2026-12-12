@@ -22,7 +22,9 @@ export function performerAge(person: GridPerson, now = new Date()): string {
   if (typeof birth !== 'string' || !/^\d{4}(?:-\d{2}(?:-\d{2})?)?$/.test(birth)) return '';
   const [year,month,day] = birth.split('-').map(Number);
   if (!month || !day) return `${year}년생`;
-  const age = now.getFullYear() - year - (now.getMonth()+1 < month || now.getMonth()+1 === month && now.getDate() < day ? 1 : 0);
+  const birthMonth = month - 1;
+  const beforeBirthday = now.getMonth() < birthMonth || (now.getMonth() === birthMonth && now.getDate() < day);
+  const age = now.getFullYear() - year - (beforeBirthday ? 1 : 0);
   return age >= 0 ? `만 ${age}세` : '';
 }
 export function performerMeasurements(person: GridPerson) {

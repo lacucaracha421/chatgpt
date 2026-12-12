@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { LibraryProvider } from "../library/LibraryContext";
@@ -127,7 +127,7 @@ it("keeps the outgoing scroll position through publication of the next filter pa
   fireEvent.scroll(scroller);
   const page = deferred<{ items: typeof fixtureAssets; nextCursor: null; totalCount: number }>();
   browse.mockReturnValue(page.promise);
-  await userEvent.click(screen.getByRole("radio", { name: "전체" }));
+  await userEvent.click(within(screen.getByRole("radiogroup", { name: "시리즈 이미지 필터" })).getByRole("radio", { name: "전체" }));
   expect(scroller.scrollTop).toBe(300);
   expect(container.querySelector(".series-gallery")?.closest("[inert]")).not.toBeNull();
   const items = Array.from({ length: 120 }, (_, index) => ({ ...fixtureAssets[index % fixtureAssets.length], id: `all-${index}` }));
