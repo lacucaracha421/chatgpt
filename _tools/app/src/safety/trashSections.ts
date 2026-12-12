@@ -36,7 +36,13 @@ export function rememberTrashSection(section: TrashSection) {
   try { localStorage.setItem(TRASH_SECTION_STORAGE_KEY, section); } catch { /* Storage may be unavailable. */ }
 }
 
-export function trashExpiry(purgeAt: string, now = new Date()): string {
+export function trashExpiryInfo(purgeAt: string, now = new Date()) {
   const days = daysUntil(purgeAt, now);
-  return days !== null && days > 0 ? `${displayCount(days)}일 후 영구 삭제` : "곧 영구 삭제";
+  return days !== null && days > 0
+    ? { label: `${displayCount(days)}일 후 영구 삭제`, imminent: false }
+    : { label: "곧 영구 삭제", imminent: true };
+}
+
+export function trashExpiry(purgeAt: string, now = new Date()): string {
+  return trashExpiryInfo(purgeAt, now).label;
 }

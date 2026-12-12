@@ -194,7 +194,14 @@
 .manga-spine--upcoming .manga-spine-strip > :not(.collection-spine-light) { opacity: .16; }
 @media (prefers-reduced-motion: reduce) { .manga-spine-strip > :not(.collection-spine-light) { transition: none; } }
 .manga-spine--upcoming { color: var(--color-faint); }
-.manga-upcoming-date { position: absolute; top: calc(100% + var(--space-2)); left: 50%; transform: translateX(-50%); font-size: var(--type-meta); line-height: var(--line-meta); white-space: nowrap; }
+.manga-upcoming-date {
+  position: absolute; top: 0; z-index: 2; pointer-events: none;
+  display: flex; align-content: flex-start; justify-content: flex-end; flex-wrap: wrap; column-gap: var(--space-1);
+  max-width: 100%; height: var(--line-meta); overflow: hidden; white-space: nowrap;
+  color: var(--color-muted); font-size: var(--type-meta); line-height: var(--line-meta);
+}
+.work-strip .manga-upcoming-date { left: 50%; transform: translateX(-50%); }
+.manga-upcoming-date > span + span { color: var(--color-faint); }
 .manga-latest-label { position: absolute; bottom: calc(100% + 5px); left: 50%; transform: translateX(-50%); display: inline-flex; align-items: center; justify-content: center; width: 8px; height: 6px; color: var(--color-accent); pointer-events: none; }
 .manga-latest-label svg { display: block; width: 8px; height: 6px; }
 .manga-spine[aria-pressed="true"] .manga-latest-label { bottom: calc(100% + 7px); }

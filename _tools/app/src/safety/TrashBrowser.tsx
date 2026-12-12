@@ -24,7 +24,7 @@ import { Tabs } from "../shared/ui/Tabs";
 import { Badge } from "../shared/ui/Badge";
 import { KIND_LABEL } from "../collections/collectionFormat";
 import { notesStore, type NotesStore } from "../notes/store";
-import { deletedTrashNotes, rememberedTrashSection, rememberTrashSection, trashNotesNewestFirst, trashTabs, trashExpiry, TRASH_EMPTY, type TrashSection } from "./trashSections";
+import { deletedTrashNotes, rememberedTrashSection, rememberTrashSection, trashNotesNewestFirst, trashTabs, trashExpiryInfo, TRASH_EMPTY, type TrashSection } from "./trashSections";
 import { setCollectionTrashCount } from "./trashCounts";
 import { StableImage } from "../shared/ui/StableImage";
 
@@ -385,7 +385,7 @@ export function TrashBrowser({ onCountChange }: { onCountChange?: (count: number
                   <div className="trash-browser__copy">
                     <strong>{name}</strong>
                     <span>옮긴 날 {localDate(trashedAt)}</span>
-                    <span>{purgeAt ? trashExpiry(purgeAt) : "자동 삭제 안 함"}</span>
+                    <span>{purgeAt ? <TrashExpiry purgeAt={purgeAt} /> : "자동 삭제 안 함"}</span>
                   </div>
                   <Button size="sm" variant="secondary" disabled={mutationPending} onClick={() => void restore(asset.id)}>복원</Button>
                 </div>
@@ -399,7 +399,7 @@ export function TrashBrowser({ onCountChange }: { onCountChange?: (count: number
         {collectionError && <div className="trash-browser__load-error" role="alert"><span>{collectionError}</span><Button onClick={loadCollections}>다시 시도</Button></div>}
         {collectionLoading && !collectionPage ? <TrashSkeleton /> : !collectionPage ? null : !visibleCollectionItems.length ? <EmptyState icon={TrashIcon} title={TRASH_EMPTY} /> : <ul className="trash-browser__list" aria-label="휴지통 작품">{visibleCollectionItems.map(item => <li className="trash-browser__item" key={item.workId}>
           <TrashWorkCover gateway={gateway} workId={item.workId} name={item.name} hidden={privacyMode} />
-          <div className="trash-browser__copy"><strong>{item.name}</strong><span>{KIND_LABEL[item.type]} · {trashExpiry(item.purgeAt)}</span></div>
+          <div className="trash-browser__copy"><strong>{item.name}</strong><span>{KIND_LABEL[item.type]} · <TrashExpiry purgeAt={item.purgeAt} /></span></div>
           {item.restorePending && <Badge>대기</Badge>}
           <Button size="sm" variant="secondary" disabled={item.restorePending} aria-label={`${item.name} 복원`} onClick={() => void restoreWork(item)}>복원</Button>
         </li>)}</ul>}
@@ -429,6 +429,11 @@ function TrashWorkCover({ gateway, workId, name, hidden }: { gateway: LibraryGat
 
 function TrashAssetSkeleton() {
   return <div className="trash-browser__grid" aria-label="휴지통을 불러오는 중">{[0, 1, 2, 3].map(index => <div className="trash-browser__card" key={index}><Skeleton className="trash-browser__card-media-skeleton" label={null} /><div className="trash-browser__card-body"><Skeleton className="trash-browser__copy-skeleton" label={null} /><Skeleton className="trash-browser__restore-skeleton" label={null} /></div></div>)}</div>;
+}
+
+function TrashExpiry({ purgeAt }: { purgeAt: string }) {
+  const { label, imminent } = trashExpiryInfo(purgeAt);
+  return imminent ? <Badge variant="danger">{label}</Badge> : label;
 }
 
 function TrashSkeleton() {

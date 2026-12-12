@@ -9,6 +9,22 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 const volumes=[1,2,3].map(n=>({id:`v${n}`,volumeNumber:n,editionIndex:0,displayLabel:String(n),coverArtworkId:`a${n}`,localReleaseDate:n===3?"2026-12-01":null,isbn13:null,releaseStatus:n===3?"upcoming" as const:"released" as const}));
 const manga:MangaWorkData={volumes,activeVolumeId:"v1",editionIndex:0,focuses:[],ownedNumbers:[1],scope:"",revision:"",ownership:null,management:null};
 describe("printed-spine bookcase",()=>{
+  it("shows one upcoming date per shelf run and follows the volume under the pointer or keyboard focus", () => {
+    const next = { ...volumes[1], releaseStatus: "upcoming" as const, localReleaseDate: "2026-11-01" };
+    const shelf = { ...manga, activeVolumeId: null, volumes: [volumes[0], next, volumes[2]] };
+    render(<MangaBookcase list manga={shelf} privacy={false} onPick={() => undefined} />);
+    const earlier = displayDate(next.localReleaseDate);
+    const later = displayDate(volumes[2].localReleaseDate);
+    expect(screen.getByText(earlier)).toBeInTheDocument();
+    expect(screen.queryByText(later)).toBeNull();
+    fireEvent.pointerOver(screen.getByRole("button", { name: "3권 보기" }), { pointerType: "mouse" });
+    expect(screen.getByText(later)).toBeInTheDocument();
+    expect(screen.queryByText(earlier)).toBeNull();
+    fireEvent.focus(screen.getByRole("button", { name: "2권 보기" }));
+    expect(screen.getByText(earlier)).toBeInTheDocument();
+    expect(screen.queryByText(later)).toBeNull();
+  });
+
   it("renders only the old and new picked spine when the selected volume changes", () => {
     const measure = vi.spyOn(dimensions, "mangaPixels");
     const many = Array.from({ length: 115 }, (_, index) => ({ ...volumes[0], id: `m${index}`, volumeNumber: index + 1, displayLabel: String(index + 1) }));

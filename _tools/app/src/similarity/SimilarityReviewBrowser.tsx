@@ -1,7 +1,7 @@
 import { BusyLabel } from "../shared/ui/BusyLabel";
 import { AssetImage } from "../privacy/AssetImage";
 import { Square2StackIcon } from "@heroicons/react/24/outline";
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { SimilarityClues } from "./SimilarityClues";
 import { assetClueSide, choiceLabel, EMPTY_CLUES, reasonSentence, sideNames, SIMILARITY_CHOICES } from "./clues";
 import { assetUrl } from "../assets/mediaUrl";
@@ -9,6 +9,7 @@ import { commandErrorMessage } from "../library/errorMessage";
 import type { ImageSimilarityScan, LibraryGateway, SimilarityDecision, SimilarityReviewAsset, SimilarityReviewSummary } from "../library/types";
 import { ViewToolbar } from "../layout/ViewToolbar";
 import { useAssetMask, usePrivacy } from "../privacy/PrivacyContext";
+import { Badge } from "../shared/ui/Badge";
 import { Button } from "../shared/ui/Button";
 import { EmptyState } from "../shared/ui/EmptyState";
 import { Skeleton } from "../shared/ui/Skeleton";
@@ -28,6 +29,11 @@ type Props = {
 };
 
 const NO_VIDEO_SELECTION: string[] = [];
+const INCOMING_EFFECTS: Record<SimilarityDecision, string | null> = {
+  keep_existing: "새 이미지 영구 삭제",
+  replace_existing: "기존 이미지 휴지통 이동",
+  keep_both: null,
+};
 
 export function SimilarityReviewBrowser({ videoAssetIds = NO_VIDEO_SELECTION, ...props }: Props) {
   const [mode, setMode] = useState<"image" | "video">(videoAssetIds.length >= 2 ? "video" : "image");
@@ -38,6 +44,7 @@ export function SimilarityReviewBrowser({ videoAssetIds = NO_VIDEO_SELECTION, ..
 }
 
 function ImageSimilarityReviewBrowser({ gateway, onCountChange, onClose, modeTabs }: Props & { modeTabs: ReactNode }) {
+  const effectId = useId();
   const [review, setReview] = useState<SimilarityReviewSummary | null>(null);
   const reviewRef = useRef<SimilarityReviewSummary | null>(null);
   const [staged, setStaged] = useState<{review: SimilarityReviewSummary; count: number; generation: number} | null>(null);
@@ -210,12 +217,20 @@ function ImageSimilarityReviewBrowser({ gateway, onCountChange, onClose, modeTab
       </div>
       <footer className="similarity-review__actions">
         {review.clues !== undefined && sides && <p className="similarity-review__reason" data-none={!review.reason || undefined}>{reasonSentence(review.reason ?? null, review.clues ?? EMPTY_CLUES, names, [...sides])}</p>}
-        <p className="similarity-review__action-hint">{review.historical
-          ? "미선택 이미지 → 휴지통 이동 · 결정 전 원본 유지"
-          : "기존 유지 시 새 이미지 영구 삭제 · 교체 시 기존 이미지 휴지통 이동"}</p>
+        {review.historical && <p className="similarity-review__action-hint">미선택 이미지 → 휴지통 이동 · 결정 전 원본 유지</p>}
         <div className="similarity-review__buttons">{SIMILARITY_CHOICES.map(choice => {
           const primary = (choice.decision === "keep_existing" && recommended === "a") || (choice.decision === "replace_existing" && recommended === "b");
-          return <Button key={choice.decision} variant={primary ? "primary" : "secondary"} aria-description={primary ? "권장" : undefined} disabled={pending || loading || !!staged} onClick={() => void decide(choice.decision)}>{choiceLabel(choice.decision, review.historical)}</Button>;
+          const effect = review.historical ? null : INCOMING_EFFECTS[choice.decision];
+          const id = `${effectId}-${choice.decision}`;
+          return <div key={choice.decision} className="similarity-review__choice">
+            {effect && <span id={id} className="similarity-review__effect">
+              {primary && <span className="sr-only">권장. </span>}
+              {choice.decision === "keep_existing" ? <Badge variant="danger">{effect}</Badge> : effect}
+            </span>}
+            <Button variant={primary ? "primary" : "secondary"} aria-description={primary ? "권장" : undefined}
+              aria-describedby={effect ? id : undefined} disabled={pending || loading || !!staged}
+              onClick={() => void decide(choice.decision)}>{choiceLabel(choice.decision, review.historical)}</Button>
+          </div>;
         })}</div>
       </footer>
     </>}

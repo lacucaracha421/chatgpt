@@ -272,9 +272,10 @@ export function NotesWorkspace({store,initialNoteId}:{store:NotesStore;initialNo
   const footer=!note?null:isSecret(note)?"암호 메모 · 이 PC의 PIN으로 잠김":memoEditingMode==="todo"?`${memoTasks.filter(item=>item.done).length}/${memoTasks.length} 완료`:null;
   const pinnedNotes=scope==="all"?notes.filter(n=>n.pinned):[];
   const otherNotes=pinnedNotes.length?notes.filter(n=>!n.pinned):notes;
-  const sectionBar=state.unlocked&&!selected&&!creatingSecret?<SectionBar placement="toolbar" label="메모 종류" options={kindOptions} value={kindFilter} onChange={setKindFilter} trailing={<>
+  const sectionBar=state.unlocked&&!selected&&!creatingSecret?<SectionBar placement="toolbar" label="메모 종류" options={kindOptions} value={kindFilter} onChange={setKindFilter}
+    afterSwitch={<span className="notes-result-count">{notes.length.toLocaleString()}개</span>} trailing={<>
       <Menu label="새 메모" items={newItems} trigger={<PlusIcon aria-hidden="true"/>} triggerClassName="notes-new-trigger" />
-      <Menu label={indexed?"메모 관리":viewLabel==="보기"?"보기 · 모든 메모":`보기 · ${viewLabel}`} items={viewItems} trigger={<><span ref={viewLabelRef}>{viewLabel}</span>{(indexed||viewLabel==="보기")&&<span className="notes-view-trigger__count">{notes.length.toLocaleString()}</span>}<ChevronDownIcon aria-hidden="true"/></>} triggerClassName="notes-view-trigger" />
+      <Menu label={indexed?"메모 관리":viewLabel==="보기"?"보기 · 모든 메모":`보기 · ${viewLabel}`} items={viewItems} trigger={<><span ref={viewLabelRef}>{viewLabel}</span><ChevronDownIcon aria-hidden="true"/></>} triggerClassName="notes-view-trigger" />
     </>} />:undefined;
   const board=<div ref={boardRef} className="notes-board">
     <div className="notes-board__items" aria-label="메모 목록">

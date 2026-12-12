@@ -12,7 +12,7 @@
 .manga-shelf-run { position: relative; }
 .manga-shelf-row__shelf, .manga-shelf-row__waiting { height: calc(var(--manga-height, 200.2px) * var(--manga-spine-scale, 1)); }
 /* Book widths may settle after a scan decodes. They fit inside the reserved run without moving rows. */
-.manga-bookcase--list { height: 100%; min-width: 0; overflow: visible; }
+.manga-bookcase--list { position: relative; height: 100%; min-width: 0; overflow: visible; }
 .manga-bookcase.manga-bookcase--list .manga-shelf-run__track { box-sizing: border-box; display: block; height: 100%; width: 100%; padding: 0; overflow: visible; touch-action: pan-y; }
 .manga-bookcase--list .manga-bookcase-board { width: 100%; height: 100%; }
 .manga-bookcase--list .manga-bookcase-spines { justify-content: flex-start; min-width: 0; }
@@ -25,6 +25,8 @@
 @media (hover: hover) { .manga-shelf-row__label:hover > span { text-decoration: underline; text-underline-offset: 3px; } }
 .manga-shelf-row__label:focus-visible { outline: var(--focus-width) solid var(--color-focus); outline-offset: var(--focus-width); }
 .manga-shelf-run .manga-picked-number, .manga-shelf-run .manga-upcoming-date { top: auto; bottom: calc(100% + var(--space-1)); }
+.manga-shelf-run .manga-upcoming-date { right: 0; }
+.manga-bookcase--list:has(> .manga-upcoming-date) .manga-picked-number { visibility: hidden; }
 [data-design="graphite"] .manga-shelf-row .manga-shelf-row__label { padding-inline: 0; }
 @media (pointer: coarse) { .manga-shelf-row__label { min-height: 44px; } }
 [data-design="graphite"] .manga-spine:focus-visible {
