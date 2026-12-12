@@ -23,6 +23,8 @@ it('never announces a quick pull refresh',()=>{
 it('leaves scrolling, horizontal swipes, mouse input, short pulls and cancelled touches alone',()=>{
  const refresh=vi.fn();render(<Harness refresh={refresh}/>);const host=screen.getByTestId('scroll');
  host.scrollTop=20;pull(host);fireEvent.touchEnd(host);host.scrollTop=0;
+ const info=host.appendChild(document.createElement('section'));info.scrollTop=45;
+ const text=info.appendChild(document.createElement('p'));pull(text);fireEvent.touchEnd(text);
  pull(host,140,20);fireEvent.touchEnd(host);pull(host,0,50);fireEvent.touchEnd(host);
  pull(host);fireEvent.touchCancel(host);fireEvent.touchEnd(host);
  fireEvent.mouseDown(host,{clientY:0});fireEvent.mouseMove(host,{clientY:200});fireEvent.mouseUp(host);

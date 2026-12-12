@@ -78,6 +78,42 @@ body[data-design="graphite"] .ui-segmented__cell[data-segmented-active="true"] .
   color: var(--color-text);
 }
 
+/* Catalog and Collection covers share captions. The 3D case casts its own shadow. */
+.mobile-collections[data-design="graphite"] .tablet-miniature { display: block; }
+body[data-design="graphite"] .section-tool {
+  color: var(--color-text-secondary);
+  border-radius: var(--radius-control);
+}
+body[data-design="graphite"] .section-tool.is-selected {
+  color: var(--color-text);
+  background: var(--color-selected);
+}
+body[data-design="graphite"] .catalog-card .catalog-cover,
+.mobile-collections[data-design="graphite"] .collection-tile > .collection-art {
+  border-radius: var(--radius-mark);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 12%);
+}
+body[data-design="graphite"] .catalog-card strong,
+.mobile-collections[data-design="graphite"] :is(.collection-title, .collection-card__name) {
+  font-size: var(--type-label);
+  line-height: 1.35;
+  letter-spacing: -.015em;
+}
+body[data-design="graphite"] .catalog-card > span,
+.mobile-collections[data-design="graphite"] .collection-credit {
+  max-width: 100%;
+  color: var(--color-muted);
+  font-size: var(--type-meta);
+}
+.mobile-collections[data-design="graphite"] .collection-card-meta { max-width: 100%; }
+.mobile-collections[data-design="graphite"] .collection-score svg { color: var(--color-signal-ochre); }
+@media (orientation: portrait) {
+  .mobile-collections[data-design="graphite"] .section-bar-row > .ui-segmented .ui-segmented__cell {
+    flex-basis: 64px;
+    min-width: 64px;
+  }
+}
+
 /* Assets */
 .library-main[data-design="graphite"] .library-folder .home-cover-group,
 .library-main[data-design="graphite"] .all-covers {

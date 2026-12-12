@@ -31,10 +31,10 @@ export function WorkInfo({ visible, collection, av, related, tmdb, record = defa
     ...(related.label ? [{ name: "같은 레이블", items: related.label.items }] : []),
   ] : [];
   return <div className="work-info">
-    <WorkRecordEditor visible={visible} collection={collection} record={record} onSave={onSave} />
     <section><SectionLabel title="작품 정보" /><CaseFacts rows={withProductCodeCopy(workFacts(collection, av), av?.productCode, onCopyCode)} />
       <CaseFacts rows={moreWorkFacts(collection, av, tmdb?.series ?? null)} />
     </section>
+    <WorkRecordEditor visible={visible} collection={collection} record={record} onSave={onSave} />
     {collection.type === "movie" && collection.overview?.trim() && <section aria-label="개요"><SectionLabel title="개요" /><p className="work-overview">{collection.overview}</p></section>}
     {collection.type === "movie" && (tmdb?.series ? <SeriesSeasons key={collection.id} series={tmdb.series} /> : tmdb?.mediaType !== "tv" && tmdb?.film ? <FilmDetails key={collection.id} film={tmdb.film} onOpenCollection={onOpenCollection} /> : null)}
     {av && av.people.length > 0 && <section><SectionLabel title="출연 · 감독" /><div className="work-people">{av.people.map(person => <Button key={`${person.role}/${person.id}`} variant="ghost" onClick={() => onOpenPerson(person.id)} className="work-person"><AvPortrait portrait={person.portrait} name={performerName(person).primary} size={40} /><span><b>{performerName(person).primary}</b>{performerName(person).secondary && <small lang="ja">{performerName(person).secondary}</small>}<small>{person.role === "director" ? "감독" : performerWorkCount(person.workCount)}</small>{distinctCreditName(person) && <small>{distinctCreditName(person)}</small>}</span></Button>)}</div></section>}

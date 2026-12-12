@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { MangaBookcase, type MangaWorkData } from "./MangaBookcase";
+import { MangaStage, MangaBookcase, type MangaWorkData } from "./MangaBookcase";
 import { sampleMangaSpineColor } from "./mangaSpineColor";
 
 vi.mock("./mangaSpineColor", () => ({ useMangaSpineInk: () => null, mangaSpineColor: () => "#45423e", sampleMangaSpineColor: vi.fn(() => "#123456") }));
@@ -17,6 +17,22 @@ async function decode(image: HTMLImageElement) {
   await act(async () => { fireEvent.load(image); });
 }
 describe("bookstore scans", () => {
+  it("waits for both real faces on the large book, falls back on a failed back and masks them in private", async () => {
+    const props = { manga, title: "Series", author: null, onPick: vi.fn(), onReady: vi.fn() };
+    const view = render(<MangaStage {...props} privacy={false} />);
+    const book = screen.getByRole("group", { name: "책" });
+    expect(scan(book, back).closest(".manga-bb-back")).toBeTruthy();
+    expect(scan(book, side).closest(".manga-bb-spine")).toBeTruthy();
+    await decode(book.querySelector<HTMLImageElement>(".manga-bb-front img")!);
+    await decode(scan(book, side));
+    expect(props.onReady).not.toHaveBeenCalled();
+    fireEvent.error(scan(book, back));
+    expect(props.onReady).not.toHaveBeenCalled();
+    await decode(book.querySelector<HTMLImageElement>(".manga-back-picture img")!);
+    expect(props.onReady).toHaveBeenCalled();
+    view.rerender(<MangaStage {...props} privacy />);
+    expect(view.container.querySelector("img")).toBeNull();
+  });
   it("uses tablet cache URLs on the pulled-out book after a touch tap", async () => {
     const cacheSide = "https://appassets.androidplatform.net/cache/side.jpg";
     const cacheBack = "https://appassets.androidplatform.net/cache/back.jpg";

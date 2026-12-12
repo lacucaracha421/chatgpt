@@ -1,6 +1,9 @@
 import { readFileSync } from "node:fs";
 import { act, cleanup, fireEvent, render } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { useState } from "react";
+import { AreaPainted, AreaRequested } from "../shared/motion/AreaSwitch";
+import { collectionHero } from "./collectionHero";
 import { LightCase } from "./case/LightCase";
 import { MangaBookcase, type MangaWorkData } from "./work/MangaBookcase";
 
@@ -133,6 +136,41 @@ it("caps preparation and cancels an unpainted pick without hiding the spine", ()
   expect(document.querySelector(".manga-shelf-out")).toHaveClass("is-leaving");
   act(() => vi.advanceTimersByTime(440));
   expect(button).not.toHaveAttribute("data-out");
+});
+
+it("hands the pulled book to its own work, then restores the spine in the retained list", () => {
+  motion(true);
+  function Shelf({ painted }: { painted: boolean }) {
+    const [requested, setRequested] = useState(true);
+    return <AreaPainted.Provider value={painted}><AreaRequested.Provider value={requested}>
+      <section className="manga-shelf-run">
+        <MangaBookcase list manga={{ ...manga, activeVolumeId: "v1" }} privacy onPick={vi.fn()} onEnlarge={() => setRequested(false)} />
+        <button className="manga-shelf-row__label" data-collection-id="w1" />
+      </section>
+    </AreaRequested.Provider></AreaPainted.Provider>;
+  }
+  const view = render(<Shelf painted />);
+  const spine = view.container.querySelector<HTMLElement>("[data-volume-id]")!;
+  fireEvent.click(spine);
+  const book = document.querySelector(".manga-shelf-out .collection-case-object");
+  expect(book).toBeInTheDocument();
+  fireEvent.click(document.querySelector(".manga-shelf-out__open")!);
+  expect(collectionHero("collections", view.container, "w1")).toBe(book);
+  expect(collectionHero("collections", view.container, "w2")).toBeNull();
+  expect(book?.closest(".manga-shelf-out")).toHaveAttribute("inert");
+  view.rerender(<Shelf painted={false} />);
+  expect(book).not.toBeInTheDocument();
+  expect(spine).not.toHaveAttribute("data-out");
+  expect(collectionHero("collections", view.container, "w1")).toBe(spine.querySelector(".manga-spine-strip"));
+});
+
+it("returns from the visible work after stepping past a retained surface", () => {
+  const { container } = render(<>
+    <div className="work-surface" data-collection-id="old" aria-hidden="true"><div className="manga-book-object" /></div>
+    <div className="work-surface" data-collection-id="new"><div className="work-case-slot"><div className="collection-case-object" /></div></div>
+  </>);
+  expect(collectionHero("collection-work", container, "new")).toBe(container.querySelector(".collection-case-object"));
+  expect(collectionHero("collection-work", container, "old")).toBeNull();
 });
 
 it("opens a held book by click, suppresses the end of a drag, and permits a later tap", () => {

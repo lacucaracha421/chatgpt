@@ -1,7 +1,8 @@
 import { ArrowDownTrayIcon, ArrowLeftIcon, MagnifyingGlassIcon, PlusIcon, SparklesIcon, CalendarDaysIcon, BellIcon, XMarkIcon, UserGroupIcon, Squares2X2Icon } from "@heroicons/react/24/outline";
 import { SparklesIcon as SparklesSolidIcon, StarIcon as StarSolidIcon } from "@heroicons/react/24/solid";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { collectionSourceThumbnailUrl, thumbnailUrl, workArtworkThumbnailUrl } from "../assets/mediaUrl";
+import { collectionCoverUrl } from "./collectionCover";
+export { collectionCoverUrl } from "./collectionCover";
 import { useLibrary } from "../library/LibraryContext";
 import { commandErrorMessage } from "../library/errorMessage";
 import type { AssetView, CollectionSummary, CollectionType, CollectionUpdateProvider, CollectionVolumeRangeInput, CreateCollection, ReleaseInboxItem, UpdateCollection } from "../library/types";
@@ -45,7 +46,7 @@ import { TmdbMovieDialog } from "./TmdbMovieDialog";
 import { CollectionReleases } from "./CollectionReleases";
 import { KakaoReviewScreen, useKakaoReviews } from "./KakaoReviewScreen";
 import { kakaoReviewSegment } from "./kakaoReviewModel";
-import { LinkIcon } from "@heroicons/react/24/outline";
+import { BookOpenIcon, FilmIcon, VideoCameraIcon, PuzzlePieceIcon, LinkIcon, RectangleStackIcon, ViewColumnsIcon } from "@heroicons/react/24/outline";
 import { ReleaseCalendarView } from "./ReleaseCalendarView";
 import { groupInbox, localDay } from "./releaseCaption";
 import { useReleaseData } from "./releaseData";
@@ -70,10 +71,12 @@ import { PERFORMER_SORTS, performerDirections, performerSortLabel, sortPerformer
 import { AvPortrait } from "./av/AvPortrait";
 import { useBackHandler } from "../shared/navigation/BackNavigation";
 import "./CollectionBrowser.css";
+import "./collectionGraphite.css";
 import "./work/collectionWork.css";
 import "../styles/collectionSpines.css";
 
 const TYPE_LABEL: Record<CollectionType, string> = KIND_LABEL;
+const typeIcons = { game: PuzzlePieceIcon, manga: BookOpenIcon, movie: FilmIcon, av: VideoCameraIcon };
 const TYPES: CollectionType[] = ["game", "manga", "movie", "av"];
 /** One shared empty list, so a card without release events keeps the same prop and stays memoised. */
 const NO_INBOX: ReleaseInboxItem[] = [];
@@ -106,17 +109,6 @@ type CollectionBrowserProps = {
   /** AV details: the 배우 grouping's credits and the performer page it opens. */
   avApi?: AvGateway;
 };
-
-/** The card cover: the chosen work artwork, else the media-vault cover asset, else the source preview. */
-export function collectionCoverUrl(collection: CollectionSummary): string | null {
-  return collection.selectedWorkArtworkId
-    ? workArtworkThumbnailUrl(collection.selectedWorkArtworkId)
-    : collection.coverAssetId
-      ? thumbnailUrl(collection.coverAssetId)
-      : collection.sourcePath
-        ? collectionSourceThumbnailUrl(collection.id)
-        : null;
-}
 
 /**
  * The Collections browser. The section bar under the top bar holds the types with the shortcuts, then one
@@ -434,11 +426,16 @@ export function CollectionBrowser({
     </Button>}
     {typeFilter === "manga" && unlinkedCount > 0 && <Button variant="quiet" size="sm" aria-label={`연결 점검 ${unlinkedCount}`} onClick={() => { closeCharacters(); setKakaoReviewOpen(true); }}><LinkIcon aria-hidden="true" /><span className="collection-shortcuts__label">연결 점검</span><span className="collection-shortcuts__count">{unlinkedCount}</span></Button>}
   </div>;
+  const counts = useMemo(() => {
+    const totals = { game: 0, manga: 0, movie: 0, av: 0 };
+    for (const item of collections) if (!showcase || item.showcase) totals[item.type]++;
+    return totals;
+  }, [collections, showcase]);
   const typeOptions = TYPES.map(value => ({ value, label: TYPE_LABEL[value] }));
 
-  const sectionRow = <div className="collection-browser__section collection-browser__section--all">
+  const sectionRow = workspace && libraryState.rating === "all" ? null : <div className="collection-browser__section collection-browser__section--all">
     {/* The count is shown once, beside the title in the top bar. */}
-    <h3>{filtered ? "검색 결과" : "전체"}</h3>
+    {!workspace && <h3>{filtered ? "검색 결과" : "전체"}</h3>}
     {libraryState.rating !== "all" && <button type="button" className="collection-filter-chip" aria-label="내 별점 필터 빼기" onClick={() => patchLibraryState({ rating: "all" })}>
       <StarSolidIcon className="collection-filter-chip__star" aria-hidden="true" /><span>내 별점 {ratingLabel(libraryState.rating)}</span>
       <span className="collection-filter-chip__x"><XMarkIcon aria-hidden="true" /></span>
@@ -487,25 +484,36 @@ export function CollectionBrowser({
     </span>}
   </div> : undefined;
 
-  const sectionBar = !inbox && !(charactersOpen && charactersReady) ? (
-    <SectionBar
-      placement="toolbar"
-      label="컬렉션 유형"
-      options={typeOptions}
-      value={typeFilter}
-      onChange={setTypeFilter}
-      afterSwitch={<>
+  const summary = <>
         {avLibrary && <PerformerViewSwitch value={performerView.view} onChange={view => changePerformerView({ view })} />}
         <span className="collection-toolbar__count" aria-label={performerGrid ? `배우 ${gridEntries.length}명` : `작품 ${visible.length.toLocaleString()}개`}>{(performerGrid ? gridEntries.length : visible.length).toLocaleString()}</span>
         {toolbarControls}
         <BusyLabel busy={pendingPerformers && !gridData.error}>배우 확인 중</BusyLabel>
         <BusyLabel busy={charactersOpen && !charactersReady} delay={400}>캐릭터 확인 중</BusyLabel>
-      </>}
+  </>;
+  const sectionBar = !workspace && !inbox && !(charactersOpen && charactersReady) ? (
+    <SectionBar placement="toolbar" label="컬렉션 유형" options={typeOptions} value={typeFilter} onChange={setTypeFilter}
+      afterSwitch={summary}
       trailing={<>{shortcuts}<div className="collection-shortcuts__end-slot">{viewControls && <><span className="collection-shortcuts__divider" aria-hidden="true" />{viewControls}</>}</div></>}
     />
   ) : undefined;
 
   const chrome: ViewChromeSpec = {
+    navigation: <nav className="collection-index" aria-label="컬렉션 탐색">
+      <div className="workspace-group-label">분류</div>
+      <div role="radiogroup" aria-label="컬렉션 유형">
+        {typeOptions.map(({ value, label }) => {
+          const Icon = typeIcons[value];
+          return <label key={value} className="collection-index__type">
+            <input type="radio" name="collection-type" checked={typeFilter === value}
+              aria-label={label} onChange={() => setTypeFilter(value)} />
+            <Icon aria-hidden="true" />{label}<span aria-hidden="true">{counts[value].toLocaleString()}</span>
+          </label>;
+        })}
+      </div>
+      <div className="workspace-group-label">둘러보기</div>
+      {shortcuts}
+    </nav>,
     actions: collectionActions,
     summary: performerGrid ? `${PERFORMER_SORTS.find(option=>option.value===performerView.sort)!.label} ${performerDirections(performerView.sort).find(option=>option.value===performerView.direction)!.label}` : `${sortLabel(libraryState.sort, libraryState.direction)}${libraryState.rating !== "all" ? ` · 내 별점 ${ratingLabel(libraryState.rating)}` : ""}`,
     search: showcase ? undefined : { scope: releaseCalendar ? "발매 캘린더" : releaseProvider ? "신간" : `${sectionLabel} 컬렉션`, query: libraryState.query, label: performerGrid ? "배우 이름 검색" : "제목 검색", placeholder: performerGrid ? "배우 이름 검색" : "작품 제목 검색", onApply: (query) => patchLibraryState({ query }) },
@@ -526,11 +534,20 @@ export function CollectionBrowser({
     collections={collections} shortcuts={shortcuts} onBack={closeCharacters} onNavigate={onViewChange} onWork={work => openCollection(work, collections)} onRefreshCatalog={favoriteCatalog.refresh} />;
 
   return (
-    <section className="collection-browser" aria-label="컬렉션">
+    <section className="collection-browser" data-design="graphite" aria-label="컬렉션">
       {!kakaoReviewOpen && (!releaseProvider || releaseCalendar) && <ViewToolbar sectionBar={sectionBar}
         title={releaseCalendar ? "발매 캘린더" : releaseProvider ? "신간" : showcase ? `${sectionLabel} 쇼케이스` : `${sectionLabel} 컬렉션`}
         titleContent={releaseCalendar ? "발매 캘린더" : releaseProvider ? "신간" : showcase ? `${sectionLabel} 쇼케이스` : sectionLabel}
         ariaLabel="컬렉션 도구"
+        titleAccessory={workspace && !inbox ? summary : undefined}
+        trailingAction={workspace && libraryView ? <div className="collection-arrange">
+          {!performerGrid && <div role="group" aria-label="작품 배치">
+            {([["grid", "격자", Squares2X2Icon], ["shelf", "선반", RectangleStackIcon], ["bookcase", "책장", ViewColumnsIcon]] as const).map(([layout, label, Icon]) =>
+              <Button key={layout} variant="ghost" size="icon" title={label} aria-label={label} aria-pressed={viewLayout === layout}
+                onClick={() => patchViewSettings({ layout })}><Icon aria-hidden="true" /></Button>)}
+          </div>}
+          {viewControls}
+        </div> : undefined}
         leadingAction={libraryView ? undefined : <Button size="icon" variant="ghost" aria-label="컬렉션으로 돌아가기" onClick={inbox ? closeInbox : () => setShowcase(false)}><ArrowLeftIcon aria-hidden="true" /></Button>}
         chrome={chrome}
       />}

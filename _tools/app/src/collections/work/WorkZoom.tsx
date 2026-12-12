@@ -4,21 +4,20 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 export type WorkGesture = "pending" | "turn" | "scroll" | null;
 /** A one-finger drag chooses its axis once it has moved this far (CSS px); the rest of the gesture stays on that axis. */
 const AXIS_LOCK_PX = 10;
-type ZoomState = { zoom: number; session: string; change(factor: number): void; blocked: RefObject<boolean>; gesture: RefObject<WorkGesture> };
+type ZoomState = { zoom: number; workId: string; change(factor: number): void; blocked: RefObject<boolean>; gesture: RefObject<WorkGesture> };
 const ZoomContext = createContext<ZoomState | null>(null);
 export function useWorkTurnBlocked() { return useContext(ZoomContext)?.blocked; }
 /** The object waits for a touch drag to choose "turn" before it follows the finger; null outside a zoom stage. */
 export function useWorkTurnGesture() { return useContext(ZoomContext)?.gesture; }
 
 /** The work owns zoom, so changing volumes or presentation slots keeps the same scale. */
-export function WorkZoomProvider({ workId, reset, children }: { workId: string; reset: number; children: ReactNode }) {
+export function WorkZoomProvider({ workId, children }: { workId: string; children: ReactNode }) {
   const [zoom, setZoom] = useState(1);
   const blocked = useRef(false);
   const gesture = useRef<WorkGesture>(null);
-  useLayoutEffect(() => { setZoom(1); blocked.current = false; gesture.current = null; }, [workId, reset]);
-  const session = useMemo(() => JSON.stringify([workId, reset]), [workId, reset]);
+  useLayoutEffect(() => { setZoom(1); blocked.current = false; gesture.current = null; }, [workId]);
   const change = useCallback((factor: number) => setZoom(value => Math.min(2.5, Math.max(.6, value * factor))), []);
-  const value = useMemo(() => ({ zoom, blocked, gesture, session, change }), [zoom, session, change]);
+  const value = useMemo(() => ({ zoom, blocked, gesture, workId, change }), [zoom, workId, change]);
   return <ZoomContext.Provider value={value}>{children}</ZoomContext.Provider>;
 }
 
@@ -47,7 +46,7 @@ export function WorkZoomStage({ enabled = true, stageRef, onEmptyClick, children
     touches.current.clear(); distance.current = null; pinched.current = false; suppressClick.current = false; scroll.current = null; clickStart.current = null;
     if (model) model.gesture.current = null;
     return () => { if (pinched.current && latest.current) latest.current.blocked.current = false; };
-  }, [model?.session, enabled]);
+  }, [model?.workId, enabled]);
   useEffect(() => {
     const stage = node.current;
     if (!stage || !enabled) return;

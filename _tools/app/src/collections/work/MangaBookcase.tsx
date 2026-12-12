@@ -1,11 +1,12 @@
 import { createPortal } from "react-dom";
+import { AreaPainted, AreaRequested } from "../../shared/motion/AreaSwitch";
 import { useBackHandler } from "../../shared/navigation/BackNavigation";
 import { CollectionCase } from "../case/CollectionCase";
 import { stageForCaseHeight } from "../case/fitCaseStage";
 import "../SpineShelf.css";
 import "./mangaPullOut.css";
 import { WorkZoomObject, WorkZoomStage } from "./WorkZoom";
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode, type RefObject } from "react";
+import { memo, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode, type RefObject } from "react";
 import { ChevronLeftIcon, ChevronRightIcon } from "@heroicons/react/24/outline";
 import { displayDate } from "../../shared/displayDate";
 import type { CollectionVolume, CollectionCoverFocus } from "../../library/types";
@@ -14,7 +15,7 @@ import { StableImage } from "../../shared/ui/StableImage";
 import { ShelfScroller } from "../../shared/ui/ShelfScroller";
 import { useWorkImageReady } from "./useWorkImageReady";
 import { useSpineImages } from "./useSpineImages";
-import { MangaBook } from "./MangaBook";
+import { MangaBook, type BookTurn } from "./MangaBook";
 import { stripPosition } from "./coverStrip";
 import { volumeLabel } from "../collectionFormat";
 import { ShelfMaterial } from "../ShelfMaterial";
@@ -26,14 +27,17 @@ import { MangaSpineBitmap } from "./MangaSpineBitmap";
 export type MangaWorkData = { volumes: CollectionVolume[]; activeVolumeId: string | null; editionIndex: number; latestKoreanVolume?: number | null; focuses: CollectionCoverFocus[]; ownedNumbers: number[] | null; scope: string; revision: string; ownership: ReactNode; management: ReactNode };
 export function editionName(index: number) { return index === 0 ? "기본판" : `대체판 ${index}`; }
 /** `coverUrl` resolves a volume cover's full image; each client passes its own (default: the PC's local artwork). */
-export function MangaStage({ manga, privacy, title, author, frontReset, coverUrl = workArtworkUrl, onPick, onReady }: { manga: MangaWorkData; privacy: boolean; title: string; author: string | null; frontReset: number; coverUrl?(artworkId: string): string | null; onPick(id: string): void; onReady(): void }) {
+export function MangaStage({ manga, privacy, title, author, painted, turn, coverUrl = workArtworkUrl, onPick, onReady }: { manga: MangaWorkData; privacy: boolean; title: string; author: string | null; painted?: boolean; turn?: BookTurn; coverUrl?(artworkId: string): string | null; onPick(id: string): void; onReady(): void }) {
   const active = manga.volumes.find(volume => volume.id === manga.activeVolumeId);
   const index = manga.volumes.findIndex(volume => volume.id === active?.id);
   const src = active?.coverArtworkId ? coverUrl(active.coverArtworkId) : null;
+  const scans = privacy ? null : active?.spineScan;
+  const sideScan = scans?.side ? mangaSpineScanUrl(scans.side) : null;
+  const backScan = scans?.back ? mangaSpineScanUrl(scans.back) : null;
   const focus = manga.focuses.find(item => item.volumeId === active?.id && item.coverArtworkId === active?.coverArtworkId)?.focusX ?? null;
   return <WorkZoomStage className="work-stage manga-work-stage">
     <WorkZoomObject>
-    <MangaBook src={src} title={title} author={author} volumeNumber={active?.volumeNumber ?? null} volumeTitle={active ? volumeLabel(active) : ""} isbn13={active?.isbn13} localReleaseDate={active?.localReleaseDate} contents={active?.contents} price={active?.price} publisher={active?.publisher} focus={focus} privacy={privacy} frontReset={frontReset} onReady={onReady} />
+    <MangaBook key={JSON.stringify([active?.id, src, sideScan, backScan])} sideScan={sideScan} backScan={backScan} src={src} title={title} author={author} volumeNumber={active?.volumeNumber ?? null} volumeTitle={active ? volumeLabel(active) : ""} isbn13={active?.isbn13} localReleaseDate={active?.localReleaseDate} contents={active?.contents} price={active?.price} publisher={active?.publisher} focus={focus} privacy={privacy} painted={painted} turn={turn} onReady={onReady} />
     </WorkZoomObject>
     {/* Wide edges belong to the immersive work viewer, separate from ownership controls. */}
     <button className="asset-viewer__edge asset-viewer__edge--left" aria-label="이전 권" disabled={index <= 0} onClick={() => onPick(manga.volumes[index - 1].id)}><ChevronLeftIcon /></button>
@@ -68,7 +72,10 @@ export function MangaBookcase({ manga, privacy, coverUrl = workArtworkThumbnailU
   const volumes = useMemo(() => range ? manga.volumes.slice(range.start, range.start + range.count) : manga.volumes, [manga.volumes, range?.start, range?.count]);
   const viewport = useRef<HTMLDivElement>(null);
   const [zoom] = useState(() => list && !touchTargets ? 1 : printZoom());
-  const [out, setOut] = useState<{ id: string; leaving: boolean } | null>(null);
+  const portalId = useId();
+  const areaPainted = useContext(AreaPainted);
+  const areaRequested = useContext(AreaRequested);
+  const [out, setOut] = useState<{ id: string; leaving: boolean; opening?: boolean } | null>(null);
   const [painted, setPainted] = useState(false);
   const pendingPick = useRef<string | null>(null);
   const keyboardPick = useRef(false);
@@ -77,14 +84,24 @@ export function MangaBookcase({ manga, privacy, coverUrl = workArtworkThumbnailU
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches || !painted) { setOut(null); setPainted(false); }
     else setOut(value => value && !value.leaving ? { ...value, leaving: true } : value);
   };
-  useBack(dismiss, Boolean(out && !out.leaving));
+  // React batches opening the work with switching areas. Keep the body portal in
+  // the old snapshot only, then release it even if the list stays mounted.
+  useLayoutEffect(() => {
+    if (out && (!areaPainted || (out.opening && areaRequested))) {
+      pendingPick.current = null;
+      keyboardPick.current = false;
+      setOut(null);
+      setPainted(false);
+    }
+  }, [areaPainted, areaRequested, out]);
+  useBack(dismiss, Boolean(areaRequested && out && !out.leaving));
   const choose = (id: string) => {
     // The work screen's bookcase is a volume picker: a click switches to that volume at once.
     if (!list) { onPick(id); return; }
     if (out?.id === id && !out.leaving) {
       if (keyboardPick.current && painted) {
         keyboardPick.current = false;
-        document.querySelector<HTMLElement>(".manga-shelf-out:not(.is-leaving) .kase")?.focus({preventScroll: true});
+        document.getElementById(portalId)?.querySelector<HTMLElement>(".kase")?.focus({preventScroll: true});
       }
       return;
     }
@@ -108,7 +125,7 @@ export function MangaBookcase({ manga, privacy, coverUrl = workArtworkThumbnailU
     }
   }, [out]);
   useEffect(() => {
-    if (!out) return;
+    if (!out || !areaRequested) return;
     const elsewhere = (event: Event) => {
       const target = event.target as Element;
       if (target.closest?.(".manga-shelf-out") || viewport.current?.contains(target)) return;
@@ -124,7 +141,7 @@ export function MangaBookcase({ manga, privacy, coverUrl = workArtworkThumbnailU
     window.addEventListener("keydown", escape, true);
     window.addEventListener("manga-shelf-pick", otherPick);
     return () => { document.removeEventListener("click", elsewhere); window.removeEventListener("keydown", escape, true); window.removeEventListener("manga-shelf-pick", otherPick); };
-  }, [out, painted]);
+  }, [out, painted, areaRequested]);
   useEffect(() => { if (out && !manga.volumes.some(volume => volume.id === out.id)) { setOut(null); setPainted(false); } }, [manga.volumes, out]);
   const previousSelection = useRef(manga.activeVolumeId);
   useEffect(() => {
@@ -220,14 +237,15 @@ export function MangaBookcase({ manga, privacy, coverUrl = workArtworkThumbnailU
   const handlers = useRef({ choose, onEnlarge }); handlers.current = { choose, onEnlarge };
   const pickSpine = useCallback((id: string) => handlers.current.choose(id), []);
   const enlargeSpine = useCallback((id: string) => {
-    setOut(null); setPainted(false); handlers.current.onEnlarge?.(id);
+    setOut(current => current?.id === id ? { ...current, opening: true } : current);
+    handlers.current.onEnlarge?.(id);
   }, []);
   const outVolume = manga.volumes.find(volume => volume.id === out?.id);
   const books = <div className="manga-bookcase-board" style={zoom === 1 ? undefined : { "--print-zoom": zoom } as CSSProperties}><div className="manga-bookcase-spines">
     {volumes.map(volume => <Spine key={volume.id} bitmap={list} zoom={zoom} title={title} author={author} publisher={volume.publisher ?? publisher} ink={ink} tablet={touchTargets} onSample={!scanVolume && !seriesScan && volume.id === firstOwned?.id ? sampleCover : undefined} onScanSample={volume.id === scanVolume?.id ? sampleCover : undefined} onImageLoad={onReady ? images.loaded : undefined} onImageError={onReady ? images.failed : undefined} volume={volume} latest={volume.volumeNumber === manga.latestKoreanVolume} out={out?.id === volume.id && painted} picked={manga.activeVolumeId === volume.id} privacy={privacy} focus={focuses.get(volume.id) ?? null} owned={ownedNumbers === null ? null : ownedNumbers.has(volume.volumeNumber)} src={covers.get(volume.id) ?? null} loadImages={needsImage(volume.id)} onPick={pickSpine} onEnlarge={onEnlarge ? enlargeSpine : undefined} />)}
     {!manga.volumes.length && <span className="manga-cover-empty">이 판본의 표지가 없습니다.</span>}
   </div>{!list && <ShelfMaterial />}</div>;
-  return <div ref={viewport} onKeyDown={event => {
+  return <div ref={viewport} data-pull-id={out ? portalId : undefined} onKeyDown={event => {
     const spine = (event.target as Element).closest<HTMLElement>("button[data-volume-id]");
     if (!spine || (event.key !== "Enter" && event.key !== " ")) return;
     event.preventDefault(); event.stopPropagation(); keyboardPick.current = true;
@@ -237,13 +255,16 @@ export function MangaBookcase({ manga, privacy, coverUrl = workArtworkThumbnailU
     onPointerCancel={touchTargets ? () => { tap.current = null; } : undefined}
     onClickCapture={touchTargets ? event => { if (!(event.target as Element).closest(".manga-shelf-out") && suppressClick.current && event.detail !== 0) { event.preventDefault(); event.stopPropagation(); } suppressClick.current = false; } : undefined} onClick={event => { if (!touchTargets && !(event.target as Element).closest("button, .manga-shelf-out")) dismiss(); }} className={list ? "manga-bookcase manga-bookcase--list" : "work-strip manga-bookcase"} role="group" aria-label={label} inert={hidden || undefined} aria-hidden={hidden || undefined}>
     {list ? <div className="home-shelf__track manga-shelf-run__track">{books}</div> : <ShelfScroller releaseAtEdges previousLabel="책장 왼쪽 보기" nextLabel="책장 오른쪽 보기">{books}</ShelfScroller>}
-    {out && outVolume && <MangaPullOut pending={pullPending} key={out.id} volume={outVolume} viewport={viewport} privacy={privacy} src={outVolume.coverArtworkId ? coverUrl(outVolume.coverArtworkId) : null} title={title} author={author} publisher={publisher} ink={ink} tablet={touchTargets} zoom={zoom} focus={manga.focuses.find(item => item.volumeId === out.id && item.coverArtworkId === outVolume.coverArtworkId)?.focusX ?? null} owned={manga.ownedNumbers === null ? null : manga.ownedNumbers.includes(outVolume.volumeNumber)} leaving={out.leaving} onPaint={() => {
+    {areaPainted && out && outVolume && <MangaPullOut portalId={portalId} interactive={areaRequested} pending={pullPending} key={out.id} volume={outVolume} viewport={viewport} privacy={privacy} src={outVolume.coverArtworkId ? coverUrl(outVolume.coverArtworkId) : null} title={title} author={author} publisher={publisher} ink={ink} tablet={touchTargets} zoom={zoom} focus={manga.focuses.find(item => item.volumeId === out.id && item.coverArtworkId === outVolume.coverArtworkId)?.focusX ?? null} owned={manga.ownedNumbers === null ? null : manga.ownedNumbers.includes(outVolume.volumeNumber)} leaving={out.leaving} onPaint={() => {
       setPainted(true);
-      if (keyboardPick.current && !out.leaving) {
+      if (areaRequested && keyboardPick.current && !out.leaving) {
         keyboardPick.current = false;
-        document.querySelector<HTMLElement>(".manga-shelf-out:not(.is-leaving) .kase")?.focus({preventScroll: true});
+        document.getElementById(portalId)?.querySelector<HTMLElement>(".kase")?.focus({preventScroll: true});
       }
-    }} onOpen={() => { setOut(null); setPainted(false); if (list && onEnlarge) onEnlarge(out.id); else onPick(out.id); }} />}
+    }} onOpen={() => {
+      if (list && onEnlarge) enlargeSpine(out.id);
+      else { setOut(null); setPainted(false); onPick(out.id); }
+    }} />}
   </div>;
 }
 // The PC media protocol grants CORS to the app origin only when asked, so the series colour can be sampled.
@@ -332,7 +353,8 @@ function ScanImage({ src, onDecoded }: { src: string; onDecoded(image: HTMLImage
 }
 
 /** The case shelf's animation and rotation host, with paperback faces and the shelf's own print. */
-function MangaPullOut({ volume, viewport, privacy, src, title, author, publisher, ink, tablet, zoom, focus, owned, leaving, pending, onPaint, onOpen }: {
+function MangaPullOut({ portalId, interactive, volume, viewport, privacy, src, title, author, publisher, ink, tablet, zoom, focus, owned, leaving, pending, onPaint, onOpen }: {
+  portalId: string; interactive: boolean;
   volume: CollectionVolume; viewport: RefObject<HTMLDivElement | null>; privacy: boolean; src: string | null;
   title: string; author: string | null; publisher: string | null; ink: string; tablet: boolean; zoom: number;
   focus: number | null; owned: boolean | null; leaving: boolean; pending: boolean; onPaint(): void; onOpen(): void;
@@ -347,6 +369,7 @@ function MangaPullOut({ volume, viewport, privacy, src, title, author, publisher
   const [paintedSide, setPaintedSide] = useState<string | null>(null);
   const spineReady = !side || paintedSide === side;
   const [pulled, setPulled] = useState(false);
+  const actionRoom = tablet ? 64 : 52;
   const size = mangaPixels(volume.id, MANGA_PX_PER_MM[tablet ? "tablet" : "pc"]);
   useLayoutEffect(() => {
     const measure = () => {
@@ -368,6 +391,7 @@ function MangaPullOut({ volume, viewport, privacy, src, title, author, publisher
         // A pulled book follows its spine without rendering React on page scroll.
         host.current.style.left = `${next.left}px`;
         host.current.style.top = `${next.top}px`;
+        host.current.toggleAttribute("data-action-below", next.top < actionRoom);
       } else setPose(next);
     };
     measure();
@@ -387,7 +411,7 @@ function MangaPullOut({ volume, viewport, privacy, src, title, author, publisher
       window.removeEventListener("scroll", scroll, true); window.removeEventListener("resize", measure); observer?.disconnect();
       if (frame !== null) cancelAnimationFrame(frame);
     };
-  }, [volume.id, volume.spineScan?.side, viewport, size.height, size.spine, size.width]);
+  }, [volume.id, volume.spineScan?.side, viewport, size.height, size.spine, size.width, actionRoom]);
   useEffect(() => {
     const timer = setTimeout(() => setPainted(true), 350);
     return () => clearTimeout(timer);
@@ -403,10 +427,13 @@ function MangaPullOut({ volume, viewport, privacy, src, title, author, publisher
   const print = <span className="manga-shelf-out__print" style={{ width: size.spine, height: size.height, transform: `scale(${520 / size.height})`, "--manga-height": `${size.height}px`, "--manga-spine-scale": 1, "--print-zoom": zoom } as CSSProperties}>
     <Spine decorative title={title} author={author} publisher={volume.publisher ?? publisher} ink={ink} tablet={tablet} volume={volume} latest={false} picked={false} privacy={privacy} focus={focus} owned={owned} src={src} onPick={() => undefined} onScanSample={() => setPaintedSide(side ?? null)} onImageLoad={() => undefined} onImageError={() => undefined} />
   </span>;
-  return createPortal(<div ref={host} className={`spine-shelf__out manga-shelf-out${!painted ? " is-preparing" : leaving ? " is-leaving" : pulled ? "" : " is-pulling"}`} role="group" aria-label={`${volumeLabel(volume)} 꺼낸 책`}
+  return createPortal(<div ref={host} data-action-below={pose.top < actionRoom ? "" : undefined} id={portalId} inert={!interactive} data-pull-volume={volume.id} className={`spine-shelf__out manga-shelf-out${!painted ? " is-preparing" : leaving ? " is-leaving" : pulled ? "" : " is-pulling"}`} role="group" aria-label={`${volumeLabel(volume)} 꺼낸 책`}
     onClick={event => event.stopPropagation()} onPointerDown={event => event.stopPropagation()} onPointerUp={event => event.stopPropagation()}
     onAnimationEnd={event => { if (event.target === event.currentTarget && event.animationName === "spine-out-pull") setPulled(true); }}
     style={{ position: "fixed", left: pose.left, top: pose.top, bottom: "auto", "--out-w": `${pose.width}px`, "--out-h": `${pose.height}px`, "--out-depth": `${pose.depth}px`, "--lift": "12px", "--from": pose.from, "--paper-ink": ink, "--shadow-edge": pose.depth / (520 * size.width / size.height * .92) } as CSSProperties}>
+    <button type="button" className="manga-shelf-out__open" onClick={onOpen}>
+      {!privacy && <span>{volumeLabel(volume)}</span>} 크게 보기 <span aria-hidden="true">↑</span>
+    </button>
     <CollectionCase data={{ title, platform: "book", privacy, front: src, back: volume.spineScan?.back ? mangaSpineScanUrl(volume.spineScan.back) : null, posterRatio: size.width / size.height }} paperbackSpine={print} open={false} stageBox={stageForCaseHeight(pose.height)} onOpenChange={onOpen} onReady={() => setFacesReady(faceKey)} />
   </div>, document.body);
 }

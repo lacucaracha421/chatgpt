@@ -44,7 +44,7 @@
    (CollectionCase). The empty slot stays, so nothing reflows. The spine hides at once and shows again only when the
    case is back, because the edge-on 3D case starts and ends exactly over it. */
 .spine[data-out] .spine__case { opacity: 0; transition: none; }
-.spine[data-out]::before { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, rgba(255, 240, 220, .10), transparent 2px, transparent calc(100% - 2px), rgba(255, 240, 220, .06)), linear-gradient(rgba(0, 0, 0, .55), rgba(0, 0, 0, .8)); }
+.spine[data-out]::before { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(90deg, rgba(255, 255, 255, .10), transparent 2px, transparent calc(100% - 2px), rgba(255, 255, 255, .06)), linear-gradient(rgba(0, 0, 0, .55), rgba(0, 0, 0, .8)); }
 /* Laid out while its faces decode, but not shown; the spine is still on the shelf. */
 .spine-shelf__out.is-preparing { opacity: 0; pointer-events: none; }
 .spine-shelf__row.is-holding { z-index: 2; }

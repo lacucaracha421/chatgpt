@@ -124,10 +124,12 @@ function onDisc(root: Element, x: number, y: number) {
   return dx * dx + dy * dy <= 1;
 }
 
-export function CollectionCase({ data, open, onOpenChange, frontReset = 0, inside, note, backContent, onReady, large = false, stageBox, sound, initialAngle = 28, onDiscHold, paperbackSpine }: {
+export function CollectionCase({ data, open, onOpenChange, inside, note, backContent, onReady, readyKey, large = false, stageBox, sound, initialAngle = 28, onDiscHold, paperbackSpine }: {
+  /** A reused case must signal each work even when privacy hides every image. */
+  readyKey?: string;
   /** A closed paperback uses the shelf's own print and paper edges in this same rotation host. */
   paperbackSpine?: ReactNode;
-  data: CaseData; open: boolean; onOpenChange(open: boolean): void; frontReset?: number;
+  data: CaseData; open: boolean; onOpenChange(open: boolean): void;
   inside?: ReactNode; note?: ReactNode; backContent?: CaseBackContent; onReady?(): void; large?: boolean; stageBox?: StageBox;
   /** Only the work screen's case sounds; shelves and previews stay silent. */
   sound?: CaseSoundCue;
@@ -144,7 +146,6 @@ export function CollectionCase({ data, open, onOpenChange, frontReset = 0, insid
   const [ratio, setRatio] = useState(.71);
   const [loadedFront, setLoadedFront] = useState<string | null>(null);
   const savedAngle = useRef(initialAngle);
-  const lastReset = useRef(frontReset);
   const drag = useRef<{ pointer: number; x: number; angle: number; moved: boolean } | null>(null);
   const [dragging, setDragging] = useState(false);
   const suppressBookClick = useRef(false);
@@ -186,13 +187,12 @@ export function CollectionCase({ data, open, onOpenChange, frontReset = 0, insid
     return () => clearTimeout(timer);
   }, [unfolding, open]);
   const sources = { front: data.privacy ? null : data.front, back: data.privacy ? null : data.back ?? null, spine: data.privacy ? null : data.spine ?? null };
-  const signature = JSON.stringify(sources);
+  const signature = readyKey ?? JSON.stringify(sources);
   const ready = useRef({ signature, notified: false });
   if (ready.current.signature !== signature) ready.current = { signature, notified: false };
   const images = useWorkImageReady(sources, () => {
     if (!ready.current.notified && onReady) { ready.current.notified = true; onReady(); }
   });
-  useEffect(() => { setAngle(0); if (lastReset.current !== frontReset) savedAngle.current = 0; lastReset.current = frontReset; drag.current = null; setDragging(false); }, [frontReset]);
   useEffect(() => {
     if (open) { savedAngle.current = angle; setAngle(-10); }
     else setAngle(savedAngle.current);

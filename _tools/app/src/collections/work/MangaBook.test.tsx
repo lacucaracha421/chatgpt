@@ -9,7 +9,7 @@ import { WorkBackdrop } from "./WorkBackdrop";
 import { readFileSync } from "node:fs";
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
-const props = { src: "/cover", title: "위치 WATCH", author: "작가 이름", volumeNumber: 2, volumeTitle: "2권", focus: null, privacy: false, frontReset: 0, onReady: vi.fn() };
+const props = { src: "/cover", title: "위치 WATCH", author: "작가 이름", volumeNumber: 2, volumeTitle: "2권", focus: null, privacy: false, onReady: vi.fn() };
 describe("turnable manga book", () => {
   it("feeds the rendered rotation an angle without colliding with registered card properties", () => {
     const css = readFileSync("src/collections/work/collectionWork.css", "utf8");
@@ -30,10 +30,10 @@ describe("turnable manga book", () => {
   it("forwards PC volume metadata through the shared stage, with tablet fields optional", () => {
     const volume = { id: "v2", volumeNumber: 2, editionIndex: 0, displayLabel: "2", coverArtworkId: null, localReleaseDate: "2026-10-04", isbn13: "9780306406157", releaseStatus: null, contents: "Volume copy", price: 12000, publisher: "Publisher" };
     const manga: MangaWorkData = { volumes: [volume], activeVolumeId: "v2", editionIndex: 0, focuses: [], ownedNumbers: null, scope: "", revision: "", ownership: null, management: null };
-    const view = render(<MangaStage manga={manga} privacy={false} title="Series" author="Shinohara Kenta" frontReset={0} onPick={vi.fn()} onReady={vi.fn()} />);
+    const view = render(<MangaStage manga={manga} privacy={false} title="Series" author="Shinohara Kenta" onPick={vi.fn()} onReady={vi.fn()} />);
     const back = () => view.container.querySelector(".manga-bb-back")!;
     expect(back()).toHaveTextContent("Volume copy"); expect(back()).toHaveTextContent("값 12,000원"); expect(back()).toHaveTextContent("Publisher");
-    view.rerender(<MangaStage manga={{ ...manga, volumes: [{ ...volume, contents: undefined, price: undefined, publisher: undefined }] }} privacy={false} title="Series" author="Shinohara Kenta" frontReset={0} onPick={vi.fn()} onReady={vi.fn()} />);
+    view.rerender(<MangaStage manga={{ ...manga, volumes: [{ ...volume, contents: undefined, price: undefined, publisher: undefined }] }} privacy={false} title="Series" author="Shinohara Kenta" onPick={vi.fn()} onReady={vi.fn()} />);
     expect(back()).toHaveTextContent("ISBN 9780306406157"); expect(back()).toHaveTextContent(displayDate("2026-10-04"));
     expect(back().querySelector(".manga-back-synopsis")).toBeNull(); expect(back().querySelector(".manga-back-price")).toBeNull();
   });
@@ -63,7 +63,7 @@ describe("turnable manga book", () => {
     await act(async () => fireEvent.load(next)); expect(next).toHaveClass('is-painted'); expect(old).not.toHaveClass('is-painted');
   });
   it("pinches without turning, stays blocked until both fingers lift, then supports a new single-finger drag", () => {
-    const { container } = render(<WorkZoomProvider workId="manga" reset={0}><WorkZoomStage><WorkZoomObject><MangaBook {...props}/></WorkZoomObject></WorkZoomStage></WorkZoomProvider>);
+    const { container } = render(<WorkZoomProvider workId="manga"><WorkZoomStage><WorkZoomObject><MangaBook {...props}/></WorkZoomObject></WorkZoomStage></WorkZoomProvider>);
     const book = screen.getByRole('group', { name: '책' });
     fireEvent.pointerDown(book, { pointerType: 'touch', button: 0, pointerId: 1, clientX: 100, clientY: 100 });
     fireEvent.pointerDown(book, { pointerType: 'touch', button: 0, pointerId: 2, clientX: 200, clientY: 100 });
@@ -78,7 +78,7 @@ describe("turnable manga book", () => {
     fireEvent.pointerMove(book, { pointerType: 'touch', pointerId: 3, clientX: 150, clientY: 100 });
     expect(book).toHaveAttribute('data-angle', '30');
   });
-  it("rests facing front, rotates in 15 degree steps, and resets by Home or the front action", () => {
+  it("rests facing front, rotates in 15 degree steps, and returns to the front with Home and when the slot is reused", () => {
     const view = render(<MangaBook {...props} />); const book = screen.getByRole("group", { name: "책" });
     expect(book).toHaveAttribute("data-angle", "0");
     fireEvent.keyDown(book, { key: "ArrowRight" }); expect(book).toHaveAttribute("data-angle", "15");
@@ -86,7 +86,8 @@ describe("turnable manga book", () => {
     fireEvent.keyDown(book, { key: "ArrowLeft" }); expect(book).toHaveAttribute("data-angle", "-15");
     fireEvent.keyDown(book, { key: "Home" }); expect(book).toHaveAttribute("data-angle", "0");
     fireEvent.keyDown(book, { key: "ArrowRight" });
-    view.rerender(<MangaBook {...props} frontReset={1} />); expect(book).toHaveAttribute("data-angle", "0");
+    view.rerender(<MangaBook {...props} painted={false} />);
+    view.rerender(<MangaBook {...props} painted />); expect(book).toHaveAttribute("data-angle", "0");
   });
   it("rotates through the back by drag, stops on release, and never toggles on a click", () => {
     render(<MangaBook {...props} />); const book = screen.getByRole("group", { name: "책" });

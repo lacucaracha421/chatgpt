@@ -3,7 +3,10 @@
 .collection-light-case { --face-height: min(var(--case-height), calc((var(--cell-width) + var(--space-4)) / var(--case-ratio))); --W: calc(var(--face-height) * var(--case-ratio)); --d: max(8px, calc(var(--face-height) * .08)); --cd: var(--d); --lead: calc(var(--d) * .6); position: relative; display: block; height: var(--case-height); perspective: 480px; perspective-origin: 35% 30%; }
 /* The floor shadow is painted as a single soft radial gradient (no blur filter or blurred box-shadow per case). */
 .collection-light-case::after { content: ""; position: absolute; left: calc(var(--lead) - var(--W) * .18); top: calc(var(--case-height) - 10px); width: calc(var(--W) * 1.38); height: calc(22px + var(--face-height) * .12); background: radial-gradient(ellipse 48% 36% at 50% 34%, rgba(0, 0, 0, .74) 0%, rgba(0, 0, 0, .42) 48%, rgba(0, 0, 0, .16) 76%, transparent 100%); border-radius: 50%; pointer-events: none; transition: transform 360ms var(--ease-sheet), opacity 360ms var(--ease-sheet); }
-.collection-light-case[data-front]::after { opacity: .45; transform: translateX(calc(var(--lead) * -1)) scaleX(1.08); }
+[data-design="graphite"] .collection-light-case { --cast-opacity: .42; }
+:root[data-theme="dark"] [data-design="graphite"] .collection-light-case { --cast-opacity: .84; }
+.collection-light-case::after { opacity: var(--cast-opacity, 1); }
+.collection-light-case[data-front]::after { opacity: calc(var(--cast-opacity, 1) * .45); transform: translateX(calc(var(--lead) * -1)) scaleX(1.08); }
 .collection-light-case .cs-box { position: absolute; z-index: 1; left: var(--lead); top: calc(var(--case-height) - var(--face-height)); width: var(--W); height: var(--face-height); transform-style: preserve-3d; transform-origin: 0 100%; transform: rotateX(-6deg) rotateY(34deg); transition: transform 360ms var(--ease-sheet); }
 /* The selected case lifts toward the viewer (PC and tablet); its will-change lives in collectionShelfRules.css. */
 .collection-light-case[data-front] .cs-box { transform: translateX(calc(var(--lead) * -1)) translateY(-6px) translateZ(34px) rotateX(0deg) rotateY(0deg); }

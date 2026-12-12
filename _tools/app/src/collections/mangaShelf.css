@@ -1,4 +1,4 @@
-/* One shared wall/plank per packed row; work runs own books and a printed paper label. */
+/* One shared wall/plank per packed row; work runs own books and a title. */
 .manga-shelf-list { display: flex; flex-direction: column; padding: var(--space-4) 0 var(--space-8); }
 /* PC isolation measured p95 100 -> 75ms with row promotion. Only the active near window owns GPU layers, not the full retained band. */
 .manga-shelf-row[data-promoted] { will-change: transform; }
@@ -19,9 +19,17 @@
 .manga-bookcase--list .manga-spine { flex: 0 1 auto; min-width: 0; }
 .manga-bookcase--list .manga-spine-strip { width: 100%; }
 .manga-bookcase--list .manga-cover-empty { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; align-self: center; font-size: var(--type-meta); }
-/* The label overlaps the plank front; its touch area extends below the paper. */
-.manga-shelf-row__label { position: relative; z-index: 2; display: flex; align-items: flex-start; box-sizing: border-box; width: 100%; min-width: 0; min-height: 32px; margin-top: var(--space-1); padding: 0; border: 0; border-radius: 0; background: transparent; color: #242421; font: inherit; font-size: var(--type-meta); line-height: var(--line-meta); text-align: left; cursor: pointer; }
-.manga-shelf-row__label > span { display: block; box-sizing: border-box; width: 100%; overflow: hidden; padding: 0 var(--space-1); background: #e7e2d7; text-overflow: ellipsis; white-space: nowrap; }
+/* Keep the full title target below the shelf edge. */
+.manga-shelf-row__label { position: relative; z-index: 2; display: flex; align-items: flex-start; box-sizing: border-box; width: 100%; min-width: 0; min-height: 32px; margin-top: var(--space-1); padding: 0; border: 0; border-radius: 0; background: transparent; color: var(--color-text); font: inherit; font-size: var(--type-label, var(--type-meta)); font-weight: 550; line-height: var(--line-meta); text-align: left; cursor: pointer; }
+.manga-shelf-row__label > span { display: block; box-sizing: border-box; width: 100%; overflow: hidden; padding: var(--space-1) 0 0; text-overflow: ellipsis; white-space: nowrap; }
+@media (hover: hover) { .manga-shelf-row__label:hover > span { text-decoration: underline; text-underline-offset: 3px; } }
 .manga-shelf-row__label:focus-visible { outline: var(--focus-width) solid var(--color-focus); outline-offset: var(--focus-width); }
 .manga-shelf-run .manga-picked-number, .manga-shelf-run .manga-upcoming-date { top: auto; bottom: calc(100% + var(--space-1)); }
+[data-design="graphite"] .manga-shelf-row .manga-shelf-row__label { padding-inline: 0; }
 @media (pointer: coarse) { .manga-shelf-row__label { min-height: 44px; } }
+[data-design="graphite"] .manga-spine:focus-visible {
+  z-index: 3;
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--color-bg);
+}

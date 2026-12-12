@@ -6,14 +6,28 @@
   --case-contact: rgba(0, 0, 0, .85);
   --case-contact-spread: rgba(0, 0, 0, .5);
 }
+/* The studio reflects a neutral light. Artwork and dark walls absorb more of it. */
+[data-design="graphite"] .collection-case {
+  --case-contact: rgb(26 25 28 / 41%);
+  --case-contact-spread: rgb(26 25 28 / 14%);
+}
+:root[data-theme="dark"] [data-design="graphite"] .collection-case,
+[data-design="graphite"][data-stage="artwork"] .collection-case {
+  --case-contact: rgb(0 0 0 / 78%);
+  --case-contact-spread: rgb(0 0 0 / 40%);
+}
+[data-design="graphite"] .collection-case .floor-shadow {
+  transform: translateX(-45%) rotate(-3deg);
+  filter: blur(8px);
+}
 .collection-light-case .cs-front { border-radius: var(--case-front-radius); }
 .collection-light-case .ins { position: absolute; inset: var(--case-rim) var(--case-rim) var(--case-rim) 0; overflow: hidden; border-radius: 0 2px 2px 0; display: block; background: var(--color-surface); }
 .collection-light-case .cs-spine .ins { inset: var(--case-rim) 0; border-radius: 0; }
 .collection-light-case .ins.bare, .collection-light-case .ins.full { background: transparent; }
 .collection-case .k-front::after, .collection-light-case .cs-front::after {
   content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
-  background: linear-gradient(104deg, rgba(255, 255, 255, 0) 38%, rgba(255, 255, 255, .2) 47%, rgba(255, 255, 255, .05) 53%, rgba(255, 255, 255, 0) 60%) var(--gloss) 0 / 260% 100% no-repeat,
-    linear-gradient(90deg, rgba(0, 0, 0, .34), rgba(0, 0, 0, 0) 5%, rgba(255, 255, 255, .1) 6.5%, rgba(0, 0, 0, 0) 9%);
+  background: linear-gradient(104deg, rgba(255, 255, 255, 0) 38%, rgba(255, 255, 255, .14) 47%, rgba(255, 255, 255, .05) 53%, rgba(255, 255, 255, 0) 60%) var(--gloss) 0 / 260% 100% no-repeat,
+    linear-gradient(90deg, rgba(0, 0, 0, .23), rgba(0, 0, 0, 0) 5%, rgba(255, 255, 255, .1) 6.5%, rgba(0, 0, 0, 0) 9%);
 }
 .collection-case .k-spine::after, .collection-light-case .cs-spine::after {
   content: ""; position: absolute; inset: 0; pointer-events: none;

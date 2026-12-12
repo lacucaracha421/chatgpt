@@ -1,7 +1,7 @@
 /* The floating book lives outside the horizontal track and content-visibility rows. */
 .manga-shelf-out { z-index: var(--z-dialog-content, 1120); }
 .manga-spine[data-out] .manga-spine-strip { visibility: hidden; }
-.manga-spine[data-out]::before { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(255,240,220,.1), transparent 2px), linear-gradient(rgba(0,0,0,.55), rgba(0,0,0,.8)); }
+.manga-spine[data-out]::before { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, rgba(255,255,255,.1), transparent 2px), linear-gradient(rgba(0,0,0,.55), rgba(0,0,0,.8)); }
 .collection-case--paperback .kase > span { border-radius: 1px; overflow: hidden; }
 .collection-case--paperback .paperback-front { inset: 0; transform: translateZ(calc(var(--cd) / 2)); background: #f4f1e9; }
 .collection-case--paperback .paperback-back { inset: 0; transform: rotateY(180deg) translateZ(calc(var(--cd) / 2)); background: color-mix(in srgb, var(--paper-ink), #f4f1e9 85%); }
@@ -13,3 +13,38 @@
 .collection-case--paperback .cv { display: block; width: 100%; height: 100%; object-fit: fill; }
 .manga-shelf-out__print { display: block; transform-origin: 0 0; }
 .manga-shelf-out__print .manga-spine { display: block; }
+
+/* The pulled book is portalled outside the themed panel. Keep the action legible
+   over both artwork and studio backgrounds without covering the printed face. */
+.manga-shelf-out__open {
+  position: absolute;
+  z-index: 1;
+  bottom: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  min-height: 34px;
+  padding: var(--graphite-gap-compact) 12px;
+  border: 1px solid rgb(255 255 255 / 20%);
+  border-radius: 8px;
+  background: rgb(38 38 42 / 95%);
+  color: white;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 20%);
+  font: 550 var(--graphite-label-size) var(--font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.manga-shelf-out[data-action-below] .manga-shelf-out__open { top: calc(100% + 12px); bottom: auto; }
+.manga-shelf-out__open > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+.manga-shelf-out__open:hover { background: #151518; }
+.manga-shelf-out__open:focus-visible { outline: 2px solid white; box-shadow: 0 0 0 4px #202024; }
+.manga-shelf-out:is(.is-preparing, .is-leaving) .manga-shelf-out__open { visibility: hidden; }
+@media (prefers-reduced-motion: no-preference) {
+  .manga-shelf-out.is-pulling .manga-shelf-out__open { visibility: hidden; }
+}
+@media (pointer: coarse) {
+  .manga-shelf-out__open { min-height: 44px; }
+}

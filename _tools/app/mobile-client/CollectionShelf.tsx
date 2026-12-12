@@ -1,4 +1,5 @@
 import {memo, useCallback, useLayoutEffect, useRef, useState, type ReactNode} from 'react';
+import {WorkShelf} from '../src/collections/work/WorkShelf';
 import {LightCase} from '../src/collections/case/LightCase';
 import {workCasePlatform, type CaseData} from '../src/collections/case/CollectionCase';
 import {PerRowControl} from '../src/shared/ui/PerRowControl';
@@ -96,19 +97,36 @@ const ShelfObject = memo(LightCase, (before, after) => before.selected === after
 export function ShelfTile({item, revision, active, privacy, picked, extra, onTap, onActions}: {item: CollectionSummary; revision: string; active: boolean; privacy: boolean; picked: boolean;
   /** More meta under the title (the performer page's date and 이 작품). */extra?: ReactNode; onTap(id: string): void;
   /** Long press opens the work's action sheet. */onActions?(id: string): void}) {
-  const host = useRef<HTMLButtonElement>(null);
   const press = useLongPress({enabled: !!onActions, onLongPress: () => onActions?.(item.id)});
+  return <button type="button" className="collection-card collection-cover-cell" data-collection-id={item.id} aria-selected={picked} aria-label={item.name} {...press.bind} onClick={press.click(() => onTap(item.id))}>
+    <TabletCase item={item} revision={revision} active={active} privacy={privacy} picked={picked} className="collection-card__light"/>
+    <span className="collection-card__meta"><span className="collection-card__name">{item.name}</span>{extra && <span className="collection-card__extra">{extra}</span>}</span>
+  </button>;
+}
+
+export function TabletWorkShelf({items, order, currentId, label, revision, active, privacy, onChoose}: {
+  items: readonly CollectionSummary[]; order: readonly string[]; currentId: string; label: string;
+  revision: string; active: boolean; privacy: boolean; onChoose(id: string): void;
+}) {
+  const byId = new Map(items.map(item => [item.id, item]));
+  const works = order.map(id => byId.get(id)).filter((item): item is CollectionSummary => !!item);
+  if (works.length < 2 || !byId.has(currentId)) return null;
+  return <WorkShelf items={works} currentId={currentId} label={label} privacy={privacy} onChoose={onChoose}
+    renderCase={(item, picked) => <TabletCase item={item} revision={revision} active={active} privacy={privacy} picked={picked}/>}/>;
+}
+
+function TabletCase({item, revision, active, privacy, picked, className}: {
+  item: CollectionSummary; revision: string; active: boolean; privacy: boolean; picked: boolean; className?: string;
+}) {
+  const host = useRef<HTMLSpanElement>(null);
   const cover = collectionCover(item);
   const front = useCoverUrl(item, cover, revision, active && !privacy, host);
   // Keep front tickets first; the shared case holds both faces until the spine
   // is ready too (or the readiness cap admits a neutral missing face).
   const spineId = item.type === 'manga' ? null : item.spineArtworkId;
   const spine = useCoverUrl(item, spineId, revision, active && !privacy && !!spineId && (front !== null || (!cover && !item.coverAssetId)), host);
-  return <button ref={host} type="button" className="collection-card collection-cover-cell" data-collection-id={item.id} aria-selected={picked} aria-label={item.name} {...press.bind} onClick={press.click(() => onTap(item.id))}>
-    <span className="collection-card__light"><ShelfObject data={workCaseData(item, {front, spine: spineId ? spine : null}, privacy)} selected={picked}
-      frontPending={!privacy && !!(cover || item.coverAssetId) && !front} spinePending={!privacy && !!spineId && !spine}/></span>
-    <span className="collection-card__meta"><span className="collection-card__name">{item.name}</span>{extra && <span className="collection-card__extra">{extra}</span>}</span>
-  </button>;
+  return <span ref={host} className={className ?? "tablet-miniature"}><ShelfObject data={workCaseData(item, {front, spine: spineId ? spine : null}, privacy)} selected={picked}
+      frontPending={!privacy && !!(cover || item.coverAssetId) && !front} spinePending={!privacy && !!spineId && !spine}/></span>;
 }
 
 /** 보기: the same choices as the PC menu (배치, 한 줄에 N개), as a bottom sheet. */

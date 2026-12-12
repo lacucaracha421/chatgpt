@@ -81,7 +81,7 @@ it('closes only an open case from empty stage layers, preserves closed rotation/
   expect(object).toHaveAttribute('aria-expanded', 'false');
 });
 describe("merged work screen", () => {
-  it("zooms smoothly with fractional wheel deltas, clamps, resets both pose and zoom, and leaves outside scrolling alone", () => {
+  it("zooms with fractional wheel deltas, clamps, resets on work change, and leaves outside scrolling alone", () => {
     const first = value(); const actions = callbacks(); const { container, rerender } = view(first, actions);
     const stage = container.querySelector('.work-stage')!;
     const zoom = () => Number(container.querySelector('.work-zoom-object')!.getAttribute('data-zoom'));
@@ -91,10 +91,6 @@ describe("merged work screen", () => {
     fireEvent.wheel(stage, { deltaY: 100000 }); expect(zoom()).toBe(.6);
     const outside = new WheelEvent('wheel', { deltaY: 100, bubbles: true, cancelable: true });
     fireEvent(screen.getByRole('complementary'), outside); expect(outside.defaultPrevented).toBe(false);
-    fireEvent.keyDown(screen.getByRole('group', { name: '케이스' }), { key: 'ArrowRight' });
-    fireEvent.click(screen.getByRole('button', { name: '정면으로' }));
-    expect(zoom()).toBe(1); expect(screen.getByRole('group', { name: '케이스' })).toHaveAttribute('data-angle', '0');
-    fireEvent.wheel(stage, { deltaY: -100 });
     const next = { ...first, collection: { ...first.collection, id: 'another' }, case: { ...first.case, front: null } };
     rerender(<PrivacyProvider privacyMode={false} setPrivacyMode={vi.fn()}><CollectionWorkScreen data={next} pending={false} actions={actions}/></PrivacyProvider>);
     expect([...container.querySelectorAll('.work-zoom-object')].every(node => node.getAttribute('data-zoom') === '1')).toBe(true);
@@ -114,6 +110,20 @@ describe("merged work screen", () => {
     fireEvent(stage, wheel); expect(wheel.defaultPrevented).toBe(false); expect(object.getAttribute('data-zoom')).toBe(flatZoom);
     expect(container.querySelector('.work-backdrop')).toBeNull();
   });
+  it("can switch through three private cases even when the shelf reuses a surface", async () => {
+    const base = value();
+    const actions = callbacks();
+    function work(id: string) {
+      const data = { ...base, collection: { ...base.collection, id, name: id }, case: { ...base.case, title: id, privacy: true } };
+      return <PrivacyProvider privacyMode setPrivacyMode={vi.fn()}><CollectionWorkScreen data={data} pending={false} actions={actions}/></PrivacyProvider>;
+    }
+    const { rerender } = render(work("첫 작품"));
+    for (const title of ["두 번째 작품", "세 번째 작품"]) {
+      await act(async () => rerender(work(title)));
+      expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(title);
+    }
+  });
+
   it("updates metadata in the painted surface without busy states or slot swaps", async () => {
     const first = { ...value(), record: { status: "playing", ownedPlatform: "PC", myScore: 3.5, memo: "메모" } };
     const actions = callbacks(); const { container, rerender } = view(first, actions);
@@ -231,7 +241,16 @@ describe("merged work screen", () => {
     const manga = {volumes,activeVolumeId:"v1",editionIndex:0,focuses:[],ownedNumbers:[1],scope:"",revision:"",ownership:null,management:null};
     const one:CollectionWorkData={...first,collection:{...fixtureWork,type:"manga"},case:{...first.case,front:"http://lakomics.localhost/work-artwork/art-1"},manga,position:1,total:2};
     const two:CollectionWorkData={...one,case:{...one.case,front:"http://lakomics.localhost/work-artwork/art-2"},manga:{...manga,activeVolumeId:"v2"},position:2};
-    const actions=callbacks(); const {container,rerender}=view(one,actions); const root=screen.getByRole("article",{name:"만화 작품 화면"});
+    const actions={...callbacks(),onPickVolume:vi.fn()}; const {container,rerender}=view(one,actions); const root=screen.getByRole("article",{name:"만화 작품 화면"});
+    const book = screen.getByRole("group", { name: "책" });
+    fireEvent.pointerDown(book, { button: 0, pointerId: 1, clientX: 300 });
+    fireEvent.pointerMove(book, { pointerId: 1, clientX: 50 });
+    fireEvent.pointerUp(book, { pointerId: 1 });
+    fireEvent.click(screen.getByRole("button", { name: "앞표지 보기" }));
+    expect(book).toHaveAttribute("data-angle", "0");
+    fireEvent.click(screen.getByRole("button", { name: "뒤표지 보기" }));
+    fireEvent.click(screen.getByRole("button", { name: "2권 표지 선택" }));
+    expect(actions.onPickVolume).toHaveBeenCalledWith("v2");
     const painted=container.querySelector('.manga-bb-front img');
     const oldBackdrop = container.querySelector<HTMLImageElement>('.work-backdrop img')!;
     expect(oldBackdrop.src).toBe((painted as HTMLImageElement).src);
@@ -259,14 +278,11 @@ describe("merged work screen", () => {
     await act(async () => backdropDecode());
     expect(screen.getByRole("article")).toBe(root);
     expect(screen.getByRole("heading", { name: "게임 하나 2권" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "뒤표지 보기" })).toBeInTheDocument();
     expect(root.querySelector(".asset-viewer__position")).toBeNull();
     expect(incoming).toBeVisible();
     expect([...container.querySelectorAll('.work-zoom-object')].every(node => node.getAttribute('data-zoom') === volumeZoom)).toBe(true);
     expect(newBackdrop).toHaveClass('is-painted'); expect(newBackdrop).toBeVisible(); expect(oldBackdrop).not.toBeVisible();
-    fireEvent.keyDown(screen.getByRole('group', { name: '책' }), { key: 'ArrowRight' });
-    fireEvent.click(screen.getByRole('button', { name: '정면으로' }));
-    expect(screen.getByRole('group', { name: '책' })).toHaveAttribute('data-angle', '0');
-    expect([...container.querySelectorAll('.work-zoom-object')].every(node => node.getAttribute('data-zoom') === '1')).toBe(true);
     rerender(<PrivacyProvider privacyMode setPrivacyMode={vi.fn()}><CollectionWorkScreen data={{...two, case: {...two.case, privacy: true}}} pending={false} actions={actions}/></PrivacyProvider>);
     expect(container.querySelector('.work-backdrop')).toBeNull();
     fireEvent.keyDown(root,{key:"ArrowLeft"}); expect(actions.onStep).toHaveBeenCalledWith(-1);
@@ -331,7 +347,7 @@ it("opens the film form with a disc case, booklet facts and film record options"
   expect(screen.getByRole("article", { name: "영화 작품 화면" })).toBeInTheDocument();
   expect(container.querySelector(".asset-viewer__title small")).toHaveTextContent("감독 이름 · 9.1");
   expect(container.querySelector(".asset-viewer__position")).toBeNull();
-  for (const name of ["목록으로", "쇼케이스", "편집", "작품 관리", "정면으로", "정보"]) expect(screen.getByRole("button", { name })).toBeInTheDocument();
+  for (const name of ["목록으로", "쇼케이스", "편집", "작품 관리", "정보"]) expect(screen.getByRole("button", { name })).toBeInTheDocument();
   fireEvent.keyDown(screen.getByRole("group", { name: "케이스" }), { key: "Enter" });
   expect(container.querySelector(".disc")).not.toBeNull();
   expect(container.querySelector(".cart-slot")).toBeNull();
@@ -448,7 +464,7 @@ describe("hero art band", () => {
   });
 });
 
-it("rotates the focused manga book while screen arrows change volumes, and the front button resets it", async () => {
+it("rotates the focused manga book, returns to the front with Home and navigates with screen arrows", () => {
   const first = value();
   const manga = { volumes: [{ id: "v1", volumeNumber: 1, editionIndex: 0, displayLabel: "1", coverArtworkId: "cover", localReleaseDate: null, isbn13: null, releaseStatus: null }], activeVolumeId: "v1", editionIndex: 0, focuses: [], ownedNumbers: null, scope: "", revision: "", ownership: null, management: null };
   const { actions } = view({ ...first, collection: { ...fixtureWork, type: "manga", author: "작가" }, manga });
@@ -456,7 +472,7 @@ it("rotates the focused manga book while screen arrows change volumes, and the f
   fireEvent.keyDown(book, { key: "ArrowRight" });
   expect(book).toHaveAttribute("data-angle", "15"); expect(actions.onStep).not.toHaveBeenCalled();
   fireEvent.click(book); expect(book).toHaveAttribute("data-angle", "15");
-  await userEvent.click(screen.getByRole("button", { name: "정면으로" })); expect(book).toHaveAttribute("data-angle", "0");
+  fireEvent.keyDown(book, { key: "Home" }); expect(book).toHaveAttribute("data-angle", "0");
   const root = screen.getByRole("article"); root.focus(); fireEvent.keyDown(root, { key: "ArrowLeft" });
   expect(actions.onStep).toHaveBeenCalledWith(-1);
 });
@@ -647,4 +663,23 @@ describe("AV disc long press", () => {
     expect(openCase(value(false), actions)).toBeNull();
     expect(actions.onOpenJable).not.toHaveBeenCalled();
   });
+});
+
+it("returns from focus to the same open case and artwork background without closing the work", async () => {
+  const { actions, container } = view();
+  const user = userEvent.setup();
+  const object = screen.getByRole("group", { name: "케이스" });
+  expect(screen.getByRole("button", { name: "스튜디오" })).toHaveAttribute("aria-pressed", "true");
+  fireEvent.click(screen.getByRole("button", { name: "아트워크" }));
+  expect(container.querySelector(".work-backdrop img")).toHaveAttribute("src", "/front");
+  await user.click(object);
+  fireEvent.click(screen.getByRole("button", { name: "집중 감상" }));
+  expect(screen.queryByRole("complementary")).toBeNull();
+  fireEvent.keyDown(screen.getByRole("article"), { key: "Escape" });
+  expect(actions.onClose).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "집중 감상" })).toHaveFocus();
+  expect(screen.getByRole("button", { name: "아트워크" })).toHaveAttribute("aria-pressed", "true");
+  expect(object).toHaveAttribute("aria-expanded", "true");
+  await user.click(object);
+  expect(object).toHaveAttribute("aria-expanded", "false");
 });

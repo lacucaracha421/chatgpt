@@ -633,7 +633,9 @@ describe("App", () => {
     })));
     expect(screen.getByRole("button", { name: "전체" })).toHaveAttribute("aria-current", "page");
     const rail = screen.getByRole("navigation", { name: "주요 영역" });
-    expect(within(rail).getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent)).toEqual(["홈", "에셋", "컬렉션", "망가", "서고", "메모", "전송", "찾기", expect.stringMatching(/^더보기/)]);
+    for (const name of ["홈", "에셋", "컬렉션", "망가", "서고", "메모", "전송", "찾기", /^더보기/]) {
+      expect(within(rail).getByRole("button", { name })).toBeVisible();
+    }
     expect(screen.queryByRole("navigation", { name: "빠른 보기" })).not.toBeInTheDocument();
 
     await openManagementItem("미분류");
@@ -1714,12 +1716,12 @@ describe("App", () => {
     const user = userEvent.setup();
     render(<App gateway={libraryGateway} selectFolder={vi.fn()} subscribeDrops={noDrops} />);
     await user.click(await screen.findByRole("button", { name: "컬렉션" }));
-    expect(screen.queryByRole("complementary", { name: "탐색 인덱스" })).not.toBeInTheDocument();
-    // The full-width list keeps its sections and view controls together.
+    expect(await screen.findByRole("navigation", { name: "컬렉션 탐색" })).toBeVisible();
+    // The library keeps its view controls when the type selection moves into the sidebar.
     expect(await screen.findByRole("button", { name: "보기" })).toBeVisible();
     expect(screen.queryByRole("button", { name: /^정렬/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^내 별점/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "게임" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("radio", { name: "게임" })).toBeChecked();
     expect(screen.queryByRole("button", { name: "라이브러리" })).not.toBeInTheDocument();
     // Plain title search still lives in the 찾기 palette.
     expect(screen.queryByRole("button", { name: "제목 검색" })).not.toBeInTheDocument();
@@ -1783,12 +1785,12 @@ describe("App", () => {
     await user.dblClick(await screen.findByRole("button", { name: /^던전밥/ }));
     await user.click(await screen.findByRole("button", { name: "컬렉션으로 돌아가기" }));
 
-    expect(await screen.findByRole("radio", { name: "만화" })).toHaveAttribute("aria-checked", "true");
+    expect(await screen.findByRole("radio", { name: "만화" })).toBeChecked();
     expect(screen.getByRole("button", { name: /^던전밥/ })).toBeInTheDocument();
     await user.dblClick(screen.getByRole("button", { name: /^던전밥/ }));
     await screen.findByRole("button", { name: "컬렉션으로 돌아가기" });
     fireEvent.mouseUp(window, { button: 3 });
-    expect(await screen.findByRole("radio", { name: "만화" })).toHaveAttribute("aria-checked", "true");
+    expect(await screen.findByRole("radio", { name: "만화" })).toBeChecked();
     expect(screen.getByRole("button", { name: /^던전밥/ })).toBeInTheDocument();
   });
 
@@ -1836,13 +1838,13 @@ describe("App", () => {
     const user = userEvent.setup();
     render(<App gateway={libraryGateway} selectFolder={vi.fn()} subscribeDrops={noDrops} />);
     await user.click(await screen.findByRole("button", { name: "컬렉션" }));
-    expect(screen.queryByRole("complementary", { name: "탐색 인덱스" })).not.toBeInTheDocument();
+    expect(await screen.findByRole("navigation", { name: "컬렉션 탐색" })).toBeVisible();
     await user.click(await screen.findByRole("button", { name: "쇼케이스" }));
     expect(await screen.findByRole("heading", { name: "게임 쇼케이스" })).toBeInTheDocument();
     await user.dblClick(await screen.findByText("Showcase Game"));
     await user.click(await screen.findByRole("button", { name: "목록으로" }));
     expect(await screen.findByRole("heading", { name: "게임 쇼케이스" })).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "게임" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("radio", { name: "게임" })).toBeChecked();
   });
 
 });

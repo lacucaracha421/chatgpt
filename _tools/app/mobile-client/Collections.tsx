@@ -18,7 +18,7 @@ import {moreWorkFacts, workFacts} from '../src/collections/work/workFacts';
 import {withProductCodeCopy} from '../src/collections/work/ProductCodeCopy';
 import {writeClipboard} from './ViewerInfo';
 import {latestKoreanRelease} from '../src/collections/releaseCaption';
-import {ShelfTile, ShelfViewSheet, ShelfViewSection, useShelfColumns, useShelfViews} from './CollectionShelf';
+import {TabletWorkShelf, ShelfTile, ShelfViewSheet, ShelfViewSection, useShelfColumns, useShelfViews} from './CollectionShelf';
 import {useShelfPutDown} from '../src/collections/useShelfPutDown';
 import {CaseWork, MangaWork, sharedVolume} from './CollectionWork';
 import {TabletMangaShelf} from './CollectionMangaShelf';
@@ -617,7 +617,8 @@ export function Collections({active,prefetch=false,paused,backRef,request,onRetu
   const changeFilters=(next:Filters)=>{if(next.sort===filters.sort&&next.direction===filters.direction&&next.rating===filters.rating)return;listScroll.current=0;if(listRef.current)listRef.current.scrollTop=0;setFiltersByType(current=>({...current,[type]:next}));};
   /** Opens a work; `from` is the list it was opened in, which a swipe on the work steps through. */
   const openWork=(id:string,from?:string[],at?:{volumeId:string;edition:number}|null)=>{beginScreenTiming('collection.work','open');if(listRef.current&&!overlayOpen&&!performer)listScroll.current=listRef.current.scrollTop;setSheet(null);setOrder(from?.includes(id)?from:[id]);setOpenedVolume(at?{id,volumeId:at.volumeId}:null);if(at)setEdition(at.edition);setSelected(id);};
-  const stepWork=(offset:-1|1)=>{const index=order.indexOf(selected??''),next=order[index+offset];if(index<0||!next)return;stepping.current=true;setSelected(next);};
+  const chooseWork=(id:string)=>{if(id!==selected){stepping.current=true;setSelected(id);}};
+  const stepWork=(offset:-1|1)=>{const index=order.indexOf(selected??''),next=order[index+offset];if(index>=0&&next)chooseWork(next);};
   /** On the shelf a first tap turns the case to the front; a tap on the picked case opens it. */
   const workActions=(work:CollectionSummary,revision:string)=>setWorkSheet({work,revision});
   const tapWork=(items:CollectionSummary[])=>(id:string)=>{if(picked===id)openWork(id,items.map(work=>work.id));else setPicked(id);};
@@ -781,9 +782,12 @@ export function Collections({active,prefetch=false,paused,backRef,request,onRetu
       :item.type==='manga'
         ?<MangaWork key={item.id} item={item} revision={detail!.revision} active={active&&!paused} privacy={privacyMode} volumes={editionVolumesShared} owned={ownedOf(item,edition)} initialVolumeId={openedVolume?.id===item.id?openedVolume.volumeId:null}
           latestKorean={latestKoreanRelease(releaseBoardEntry(item,ownedOf,watching),edition,today)} onEnlarge={id=>{if(!privacyMode)setCoverIndex(volumes.findIndex(volume=>volume.id===id)+1);}} info={mangaInfo}/>
-        :<CaseWork item={item} portraitSources={main.items} revision={detail!.revision} active={active&&!paused} privacy={privacyMode} position={Math.max(1,order.indexOf(item.id)+1)} total={Math.max(1,order.length)} score={visibleScore} record={visibleRecord} onStep={stepWork} info={workInfo}/>}</>}</div>
+        :<CaseWork item={item} portraitSources={main.items} revision={detail!.revision} active={active&&!paused} privacy={privacyMode} position={Math.max(1,order.indexOf(item.id)+1)} total={Math.max(1,order.length)} score={visibleScore} record={visibleRecord} onStep={stepWork} info={workInfo}
+          shelf={(item.type==='game'||item.type==='movie')&&order.length>1?currentId=><TabletWorkShelf items={showcaseAll?showcaseItems:listedWorks}
+            order={order} currentId={currentId} label={`${labels[item.type]} 선반`} revision={showcaseAll?showcasePage?.revision??'':revision}
+            active={active&&!paused} privacy={privacyMode} onChoose={chooseWork}/>:undefined}/>}</>}</div>
     </>;
-  return <ArtworkMemoryContext.Provider value={artworks}><section ref={sectionRef} className={`mobile-collections ${selected?'has-detail':''}`} style={{display:active?undefined:'none'}} aria-label="컬렉션">
+  return <ArtworkMemoryContext.Provider value={artworks}><section ref={sectionRef} data-design="graphite" className={`mobile-collections ${selected?'has-detail':''}`} style={{display:active?undefined:'none'}} aria-label="컬렉션">
     {item&&edits.authority.identity&&<WorkManage key={item.id} item={item} confirmed={detail!.item} items={[...main.items,...showcaseItems]} avRetry={avRetry} authority={edits.authority} status={providerStatus} active={active&&!paused} entityRevision={detail?.item.id===item.id?detail.entityRevision:null}
       refreshing={edits.authority.acknowledgements.some(row=>row.command.workId===item.id&&(row.acceptedAt??0)>(detail?.readAt??0))} searchKind={searchKind} sheet={manage} onSheet={sheet=>{setAvRetry(undefined);setSearchKind('movie');setManage(sheet);}} onForm={setWorkForm} onDeleted={onDeleted}/>}
     {workSheet&&<CollectionActionSheet work={workSheet.work} revision={workSheet.revision} privacy={privacyMode} showcase={edits.visible(workSheet.work.id,'showcase',workSheet.work.showcase).value} canEdit={!!edits.authority.identity} canShowcase={edits.supported}

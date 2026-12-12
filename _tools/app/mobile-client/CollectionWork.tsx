@@ -6,13 +6,13 @@ import {useWorkSurfaceReady} from "../src/collections/work/useWorkSurfaceReady";
 import {WorkZoomObject, WorkZoomProvider, WorkZoomStage} from '../src/collections/work/WorkZoom';
 import {WorkBackdrop} from '../src/collections/work/WorkBackdrop';
 import {useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode} from 'react';
-import {BookOpenIcon, ViewfinderCircleIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon} from '@heroicons/react/24/outline';
+import {BookOpenIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon} from '@heroicons/react/24/outline';
 import {CaseInside, CollectionCase} from '../src/collections/case/CollectionCase';
 import {playCaseSound} from '../src/collections/case/caseSounds';
 import type {StageBox} from '../src/collections/case/fitCaseStage';
 import {FlatJacket, HeroBand, WorkStrip, heroArtwork, workStripShown} from '../src/collections/work/WorkStage';
 import {MangaBookcase, MangaStage, type MangaWorkData} from '../src/collections/work/MangaBookcase';
-import {MangaBook} from '../src/collections/work/MangaBook';
+import {MangaBook, useBookTurn} from '../src/collections/work/MangaBook';
 import {backFacts, insideFacts} from '../src/collections/work/workFacts';
 import {CaseScore} from '../src/collections/case/CaseInside';
 import {PersonPortrait} from './AvCollections';
@@ -26,6 +26,8 @@ import {collectionCover, coverFocuses, type CollectionDetail, type CollectionSum
 import {workCaseData} from './CollectionShelf';
 import {workRecordFacts} from './CollectionPersonal';
 import './collectionShelf.css';
+import {ExhibitAction, ExhibitControls, VolumeCovers, useExhibit} from '../src/collections/work/WorkExhibit';
+import {useAndroidBack} from './cards/useAndroidBack';
 
 /** Artwork kinds that are the object itself; the strip lists the rest (screenshots, art). */
 const OBJECT_KINDS = ['cover', 'spine', 'back', 'volume_cover'];
@@ -101,6 +103,7 @@ type CaseWorkProps = {
   item: CollectionDetail; revision: string; active: boolean; privacy: boolean; position: number; total: number;
   /** Published works resolve portrait crops owned by a different work, as in AvCast. */
   portraitSources?: CollectionSummary[];
+  shelf?(currentId: string): ReactNode;
   /** My rating as shown, including queued edits. */
   score(item: CollectionDetail): number | null;
   /** Status and device as shown, including queued edits; published values by default. */
@@ -130,7 +133,6 @@ export function CaseWork(props: CaseWorkProps) {
   const requested = useRef(incoming); requested.current = incoming;
   const metadataOnly = shown?.item.id === item.id && incoming && shown.urls === incoming.urls;
   const visible = metadataOnly ? incoming : shown;
-  const [reset, setReset] = useState(0);
   const [entered, setEntered] = useState(false);
   useEffect(() => {
     if (!incoming || shown === incoming) return;
@@ -138,13 +140,19 @@ export function CaseWork(props: CaseWorkProps) {
     if (slots[next] === incoming) return;
     setSlots(current => next === 0 ? [incoming, current[1]] : [current[0], incoming]);
   }, [incoming, shown, metadataOnly, painted, slots]);
+  const view = useExhibit(privacy, Boolean(visible?.urls.hero || visible?.urls.front));
+  useAndroidBack(() => view.setFocus(false), active && view.focus);
   if (!visible) return <Skeleton className="tablet-work__skeleton" label="작품을 불러오는 중"/>;
   const waiting = !incoming || visible !== incoming;
+  const hasArtStrip = workStripShown(visible.item.type === 'av',
+    visible.item.artworks.filter(art => !OBJECT_KINDS.includes(art.kind) && art.id !== heroArtwork(visible.item)).length);
+  const showShelf = Boolean(props.shelf && (!hasArtStrip || !view.showArtStrip));
   const label = visible.item.type === 'av' ? 'AV 작품 화면' : visible.item.type === 'movie' ? '영화 작품 화면' : '게임 작품 화면';
-  return <WorkZoomProvider workId={visible.item.id} reset={reset}><article className="tablet-work" style={{position: 'relative'}} aria-label={label} aria-busy={waiting || !entered} inert={waiting || undefined}>
-    {slots.map((slot, index) => slot && <div key={index} data-work-pending={index !== painted && slot === incoming ? '' : undefined} aria-hidden={index !== painted} inert={index !== painted || waiting || undefined}
+  return <WorkZoomProvider workId={visible.item.id}><article data-design="graphite" data-stage={view.stage} data-shelf={showShelf ? "" : undefined} data-focus={view.focus || undefined} className="tablet-work" style={{position: 'relative'}} aria-label={label} aria-busy={waiting || !entered} inert={waiting || undefined}>
+    <ExhibitControls view={view} canSwitchStrip={!!props.shelf && hasArtStrip}/>
+    {slots.map((slot, index) => slot && <div className="tablet-work__surface" key={index} data-work-pending={index !== painted && slot === incoming ? '' : undefined} aria-hidden={index !== painted} inert={index !== painted || waiting || undefined}
       style={index === painted ? undefined : {position: 'absolute', inset: 0, visibility: 'hidden', pointerEvents: 'none'}}>
-      <CaseWorkSurface {...props} shown={index === painted ? visible : slot} current={index === painted} reset={reset} onReset={() => setReset(value => value + 1)} onReady={() => {
+      <CaseWorkSurface {...props} shelf={showShelf ? props.shelf : undefined} artBackdrop={view.stage === "artwork"} shown={index === painted ? visible : slot} current={index === painted} onReady={() => {
         if (index === painted) setEntered(true);
         if (index !== painted && slot === requested.current) setPainted(index as 0 | 1);
       }}/>
@@ -152,7 +160,7 @@ export function CaseWork(props: CaseWorkProps) {
   </article></WorkZoomProvider>;
 }
 
-function CaseWorkSurface({shown, current, active, privacy, score, record = workRecordFacts, portraitSources, onStep, info, reset, onReset, onReady}: CaseWorkProps & {shown: Shown; /** The painted slot; only its case plays sounds. */current: boolean; reset: number; onReset(): void; onReady(): void}) {
+function CaseWorkSurface({shown, shelf, artBackdrop, current, active, privacy, score, record = workRecordFacts, portraitSources, onStep, info, onReady}: CaseWorkProps & {shown: Shown; artBackdrop: boolean; /** The painted slot; only its case plays sounds. */current: boolean; onReady(): void}) {
   const [stage, stageBox] = useStageBox(true);
   const [mode, setMode] = useState('case'), [picked, setPicked] = useState('case');
   // Counts the user's moves that visibly open or close the case; each one plays its case sound (as on the PC).
@@ -182,10 +190,11 @@ function CaseWorkSurface({shown, current, active, privacy, score, record = workR
     <div className="tablet-work__frame" style={{"--work-strip-height": workStripShown(work.type === 'av', strip.length) ? '76px' : '0px'} as CSSProperties}>
       {!privacy && shown.urls.hero && <HeroBand src={shown.urls.hero} manga={false} readable onReady={() => ready('hero')}/>}
       <WorkZoomStage stageRef={stage} className="work-stage tablet-work__stage" enabled={isObject || mode === 'flat'} onEmptyClick={() => { if (mode !== 'case' || picked !== 'case') pick('case'); }}>
+        {artBackdrop && work.type !== 'av' && !privacy && !shown.urls.hero && <WorkBackdrop src={data.front}/>}
         {work.type === 'av' && !privacy && <WorkBackdrop key={data.front} src={data.front} onReady={() => ready('backdrop')}/>}
         <WorkZoomObject>
         <div className="work-case-slot" style={isObject ? undefined : {...hidden, position: 'absolute', inset: 0}} inert={!isObject || undefined} aria-hidden={!isObject}>
-          <CollectionCase key={work.id} data={data} large stageBox={stageBox} open={mode === 'open'} sound={current ? {turn: caseTurn, work: work.id} : undefined} onOpenChange={open => pick(open ? 'open' : 'case')} frontReset={reset}
+          <CollectionCase key={work.id} data={data} large stageBox={stageBox} open={mode === 'open'} sound={current ? {turn: caseTurn, work: work.id} : undefined} onOpenChange={open => pick(open ? 'open' : 'case')}
             backContent={{hero: shown.urls.hero, overview: work.overview,
               screenshots: work.artworks.filter(art => art.kind === 'screenshot').slice(0, 3).map(art => shown.urls[`thumb:${art.id}`] ?? (art.id === heroArtwork(work) ? shown.urls.hero : null)).filter((url): url is string => Boolean(url)),
               facts: backFacts(work, work.av ?? null),
@@ -199,16 +208,19 @@ function CaseWorkSurface({shown, current, active, privacy, score, record = workR
           <FlatJacket key={work.id} data={data} stageBox={stageBox} onReady={() => { flatReady.current = true; if (picked === 'flat') setMode('flat'); }}/>
         </div>}
         </WorkZoomObject>
-        {!isObject && mode !== 'flat' && art.urls.art && <div className="work-art"><StableImage src={art.urls.art} alt={`${data.title} 아트워크`} draggable={false}/></div>}
+        {!privacy && !isObject && mode !== 'flat' && art.urls.art && <div className="work-art"><StableImage src={art.urls.art} alt={`${data.title} 아트워크`} draggable={false}/></div>}
         <StageEdges previous={shown.position > 1} next={shown.position < shown.total} onStep={onStep}/>
-        <Button className="tablet-work__front" size="icon" variant="ghost" aria-label="정면으로" onClick={onReset}><ViewfinderCircleIcon aria-hidden="true"/></Button>
       </WorkZoomStage>
       <WorkStrip av={work.type === 'av'} mode={picked} frontThumbnailUrl={data.front} artworks={strip} privacy={privacy} thumbnailUrl={id => shown.urls[`thumb:${id}`] ?? null} onReady={() => ready('strip')} onPick={pick}/>
+      {shelf && <div className="work-shelf-frame">{current && shelf(work.id)}</div>}
     </div>
-    <header className="tablet-work__identity">
-      <h1>{data.title}</h1>
-    </header>
-    <div className="tablet-work__info">{info(work)}</div>
+    <div className="tablet-work__info">
+      <header className="tablet-work__identity">
+        <h1>{data.title}</h1>
+        {work.originalTitle && work.originalTitle !== data.title && <small>{work.originalTitle}</small>}
+      </header>
+      {info(work)}
+    </div>
   </>;
 }
 
@@ -254,15 +266,18 @@ export function MangaWork({item, revision, active, privacy, volumes, owned, late
     if (slots[next] === incoming) return;
     setSlots(current => next === 0 ? [incoming, current[1]] : [current[0], incoming]);
   }, [incoming, shown, metadataOnly, slots, painted]);
-  const [reset, setReset] = useState(0);
-  const [shelfOpen, setShelfOpen] = useState(true);
+  const [showShelf, setShelfOpen] = useState(true);
+  const view = useExhibit(privacy, Boolean(visible?.hero || visible?.book));
+  useAndroidBack(() => view.setFocus(false), active && view.focus);
+  const shelfOpen = showShelf && !view.focus;
   const [entered, setEntered] = useState(false);
   if (!visible) return <Skeleton className="tablet-work__skeleton" label="작품을 불러오는 중"/>;
   const waiting = !incoming || visible !== incoming;
-  return <WorkZoomProvider workId={visible.item.id} reset={reset}><article className={`tablet-work tablet-work--manga${shelfOpen ? '' : ' tablet-work--no-shelf'}`} style={{...mangaShelfStyle(true), position: 'relative'}} aria-label="만화 작품 화면" aria-busy={waiting || !entered} inert={waiting || undefined}>
-    {slots.map((slot, index) => slot && <div key={index} data-work-pending={index !== painted && slot === incoming ? '' : undefined} aria-hidden={index !== painted} inert={index !== painted || waiting || undefined}
+  return <WorkZoomProvider workId={visible.item.id}><article data-design="graphite" data-stage={view.stage} data-focus={view.focus || undefined} className={`tablet-work tablet-work--manga${shelfOpen ? '' : ' tablet-work--no-shelf'}`} style={{...mangaShelfStyle(true), position: 'relative'}} aria-label="만화 작품 화면" aria-busy={waiting || !entered} inert={waiting || undefined}>
+    <ExhibitControls view={view}/>
+    {slots.map((slot, index) => slot && <div className="tablet-work__surface" key={index} data-work-pending={index !== painted && slot === incoming ? '' : undefined} aria-hidden={index !== painted} inert={index !== painted || waiting || undefined}
       style={index === painted ? undefined : {position: 'absolute', inset: 0, visibility: 'hidden', pointerEvents: 'none'}}>
-      <MangaWorkSurface shown={index === painted ? visible : slot} privacy={privacy} shelfOpen={shelfOpen} onToggleShelf={() => setShelfOpen(value => !value)} onShowShelf={() => setShelfOpen(true)} reset={reset} onReset={() => setReset(value => value + 1)} onPick={setWanted} onEnlarge={onEnlarge} onReady={() => {
+      <MangaWorkSurface painted={index === painted} shown={index === painted ? visible : slot} privacy={privacy} shelfOpen={shelfOpen} onToggleShelf={() => setShelfOpen(value => !value)} onShowShelf={() => setShelfOpen(true)} onPick={setWanted} onEnlarge={onEnlarge} onReady={() => {
         if (index === painted) setEntered(true);
         if (index !== painted && slot === requestedSurface.current) setPainted(index as 0 | 1);
       }}/>
@@ -270,8 +285,9 @@ export function MangaWork({item, revision, active, privacy, volumes, owned, late
   </article></WorkZoomProvider>;
 }
 
-function MangaWorkSurface({shown, privacy, shelfOpen, onToggleShelf, onShowShelf, reset, onReset, onPick, onEnlarge, onReady}: {shown: MangaShown; privacy: boolean; shelfOpen: boolean; onToggleShelf(): void; onShowShelf(): void; reset: number; onReset(): void; onPick(id: string): void; onEnlarge(id: string): void; onReady(): void}) {
+function MangaWorkSurface({painted, shown, privacy, shelfOpen, onToggleShelf, onShowShelf, onPick, onEnlarge, onReady}: {painted: boolean; shown: MangaShown; privacy: boolean; shelfOpen: boolean; onToggleShelf(): void; onShowShelf(): void; onPick(id: string): void; onEnlarge(id: string): void; onReady(): void}) {
   const {item, manga} = shown;
+  const bookTurn = useBookTurn();
   const volume = manga.volumes.find(volume => volume.id === manga.activeVolumeId);
   const index = manga.volumes.findIndex(volume => volume.id === manga.activeVolumeId);
   const swipe = useSwipe(offset => { const next = manga.volumes[(index < 0 ? 0 : index) + offset]; if (next) onPick(next.id); });
@@ -283,12 +299,9 @@ function MangaWorkSurface({shown, privacy, shelfOpen, onToggleShelf, onShowShelf
       <div className="tablet-work__manga-stage" {...swipe}>
         {!privacy && <WorkBackdrop key={shown.book} src={shown.book} onReady={() => ready('backdrop')}/>}
         {manga.volumes.length
-          ? <MangaStage manga={manga} privacy={privacy} title={item.name} author={item.author ?? null} frontReset={reset} coverUrl={id => id === volume?.coverArtworkId ? shown.book : null} onPick={onPick} onReady={() => ready('object')}/>
-          : <WorkZoomStage className="work-stage manga-work-stage"><WorkZoomObject><MangaBook key={shown.book} src={shown.book} title={item.name} author={item.author ?? null} volumeNumber={null} volumeTitle={item.name} focus={null} privacy={privacy} frontReset={reset} onReady={() => ready('object')}/></WorkZoomObject></WorkZoomStage>}
-        <div className="tablet-work__stage-actions">
-          <Button className={`tablet-work__shelf-toggle${shelfOpen ? ' is-on' : ''}`} size="icon" variant="ghost" aria-label={shelfOpen ? '책장 숨기기' : '책장 보기'} aria-pressed={shelfOpen} onClick={onToggleShelf}><BookOpenIcon aria-hidden="true"/></Button>
-          <Button className="tablet-work__front" size="icon" variant="ghost" aria-label="정면으로" onClick={onReset}><ViewfinderCircleIcon aria-hidden="true"/></Button>
-        </div>
+          ? <MangaStage manga={manga} privacy={privacy} title={item.name} author={item.author ?? null} painted={painted} turn={bookTurn} coverUrl={id => id === volume?.coverArtworkId ? shown.book : null} onPick={onPick} onReady={() => ready('object')}/>
+          : <WorkZoomStage className="work-stage manga-work-stage"><WorkZoomObject><MangaBook key={shown.book} src={shown.book} title={item.name} author={item.author ?? null} volumeNumber={null} volumeTitle={item.name} focus={null} privacy={privacy} painted={painted} turn={bookTurn} onReady={() => ready('object')}/></WorkZoomObject></WorkZoomStage>}
+        <Button className={`tablet-work__shelf-toggle${shelfOpen ? ' is-on' : ''}`} size="icon" variant="ghost" aria-label={shelfOpen ? '책장 숨기기' : '책장 보기'} aria-pressed={shelfOpen} onClick={onToggleShelf}><BookOpenIcon aria-hidden="true"/></Button>
         {!shelfOpen && <button type="button" className="tablet-work__shelf-reveal" aria-label="책장 꺼내기" onClick={onShowShelf}><ChevronUpIcon aria-hidden="true"/><span>책장</span></button>}
       </div>
       <MangaBookcase key={item.id} hidden={!shelfOpen} title={item.name} author={item.author} publisher={item.publisher} touchTargets manga={manga} privacy={privacy} coverUrl={id => shown.spines[id] ?? null} onPick={onPick} onEnlarge={id => {
@@ -297,6 +310,10 @@ function MangaWorkSurface({shown, privacy, shelfOpen, onToggleShelf, onShowShelf
         onEnlarge(id);
       }} onReady={() => ready('strip')}/>
     </div>
-    <div className="tablet-work__info">{shown.info}</div>
+    <div className="tablet-work__info">
+      <ExhibitAction book={bookTurn}/>
+      {!privacy && <VolumeCovers manga={manga} thumbnail={id => shown.spines[id] ?? null} onPick={onPick}/>}
+      {shown.info}
+    </div>
   </>;
 }

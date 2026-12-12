@@ -43,7 +43,13 @@ export function CollectionWorkOverlay({ collection, collections, listOrder, init
   const [reload, setReload] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const changedRef = useRef(onChanged); changedRef.current = onChanged;
-  const order = (listOrder?.includes(collection.id) ? listOrder : collections.filter(item => item.type === collection.type).map(item => item.id)).filter(id => collections.some(item => item.id === id));
+  const shelfItems = useMemo(() => {
+    const candidates = collections.filter(item => item.type === collection.type);
+    if (!listOrder?.includes(collection.id)) return candidates;
+    const byId = new Map(candidates.map(item => [item.id, item]));
+    return listOrder.map(id => byId.get(id)).filter((item): item is CollectionSummary => !!item);
+  }, [collection.id, collection.type, collections, listOrder]);
+  const order = shelfItems.map(item => item.id);
   const orderKey = order.join("|");
   useEffect(() => {
     if (!personal.ready) return;
@@ -173,7 +179,7 @@ export function CollectionWorkOverlay({ collection, collections, listOrder, init
   };
   // Editors retain their exact target even if a route request changes behind them.
   return <>
-    {screenData ? <CollectionWorkScreen data={screenData} pending={screenData.collection.id !== collection.id} actions={actions} /> : <div className="work-loading">{!error && <Skeleton label="작품 화면" />}<Button onClick={onExit}>닫기</Button></div>}
+    {screenData ? <CollectionWorkScreen data={screenData} shelfItems={shelfItems} pending={screenData.collection.id !== collection.id} actions={actions} /> : <div className="work-loading">{!error && <Skeleton label="작품 화면" />}<Button onClick={onExit}>닫기</Button></div>}
     {error && <div className="work-error" role="alert">{error} <Button size="sm" onClick={() => setReload(value => value + 1)}>다시 시도</Button></div>}
     {panel?.kind === "edit" && <CollectionEditDialog open mode={{ kind: "edit", collection: panel.data.collection }} onClose={() => setPanel(null)} onSubmit={async input => { await gateway.updateCollection(panel.data.collection.id, input as UpdateCollection); await onChanged(); setReload(value => value + 1); }} />}
     {tmdbPanel && <TmdbMovieDialog open target={tmdbPanel} onClose={() => setTmdbPanel(null)} onOpenSettings={() => { setTmdbPanel(null); onOpenSettings(); }} onApplied={async () => { setTmdbPanel(null); await mutate(async () => undefined); }} />}

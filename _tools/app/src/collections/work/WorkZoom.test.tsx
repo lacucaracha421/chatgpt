@@ -14,21 +14,21 @@ it("keeps zoom consumers stable on parent renders and updates them when zoom cha
     observe(useWorkTurnBlocked());
     return null;
   });
-  const { rerender } = render(<WorkZoomProvider workId="w" reset={0}><WorkZoomStage data-testid="stage"><WorkZoomObject><Consumer /></WorkZoomObject></WorkZoomStage></WorkZoomProvider>);
+  const { rerender } = render(<WorkZoomProvider workId="w"><WorkZoomStage data-testid="stage"><WorkZoomObject><Consumer /></WorkZoomObject></WorkZoomStage></WorkZoomProvider>);
   observe.mockClear();
-  rerender(<WorkZoomProvider workId="w" reset={0}><WorkZoomStage data-testid="stage"><WorkZoomObject><Consumer /></WorkZoomObject></WorkZoomStage></WorkZoomProvider>);
+  rerender(<WorkZoomProvider workId="w"><WorkZoomStage data-testid="stage"><WorkZoomObject><Consumer /></WorkZoomObject></WorkZoomStage></WorkZoomProvider>);
   expect(observe).not.toHaveBeenCalled();
   fireEvent.wheel(screen.getByTestId("stage"), { deltaY: -100 });
   expect(Number(document.querySelector<HTMLElement>(".work-zoom-object")!.dataset.zoom)).toBeGreaterThan(1);
   expect(observe).toHaveBeenCalledTimes(1);
-  rerender(<WorkZoomProvider workId="other" reset={0}><WorkZoomObject><Consumer /></WorkZoomObject></WorkZoomProvider>);
+  rerender(<WorkZoomProvider workId="other"><WorkZoomObject><Consumer /></WorkZoomObject></WorkZoomProvider>);
   expect(document.querySelector<HTMLElement>(".work-zoom-object")!.dataset.zoom).toBe("1");
 });
 
 it("lets a one-finger vertical drag on the stage scroll the page instead of turning the object", () => {
   const onTurn = vi.fn();
   render(<div data-testid="page" style={{ overflowY: "auto" }}>
-    <WorkZoomProvider workId="w" reset={0}><WorkZoomStage data-testid="stage"><WorkZoomObject><Turner onTurn={onTurn} /></WorkZoomObject></WorkZoomStage></WorkZoomProvider>
+    <WorkZoomProvider workId="w"><WorkZoomStage data-testid="stage"><WorkZoomObject><Turner onTurn={onTurn} /></WorkZoomObject></WorkZoomStage></WorkZoomProvider>
   </div>);
   const page = screen.getByTestId("page");
   Object.defineProperty(page, "scrollHeight", { value: 2000 });

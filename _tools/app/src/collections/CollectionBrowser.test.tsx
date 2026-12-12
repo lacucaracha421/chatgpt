@@ -100,6 +100,7 @@ function renderBrowser(props: {
   render(
     <WorkspaceChromeProvider scope="collections-test">
       <div className="workspace-titlebar"><ChromeTarget name="header" /></div>
+      <ChromeTarget name="navigation" />
       <SearchProbe />
       <Harness />
     </WorkspaceChromeProvider>,
@@ -208,7 +209,7 @@ describe("CollectionBrowser", () => {
       renderBrowser({ collections: [sample], typeFilter: "manga", showcase: false, onViewChange });
       const stage = document.querySelector(".collection-browser__list-scroll") as HTMLElement;
       fireEvent.click(within(screen.getByRole("radiogroup", { name: "컬렉션 유형" })).getByRole("radio", { name: "게임" }));
-      // Nothing commits before the browser holds the old frame; the list moves, its section bar stays.
+      // Nothing commits before the browser holds the old frame; the list moves, its sidebar stays.
       expect(onViewChange).not.toHaveBeenCalled();
       expect(document.documentElement).toHaveAttribute("data-view-swap", "back");
       expect(stage).toHaveAttribute("data-view-swap-target");
@@ -221,28 +222,31 @@ describe("CollectionBrowser", () => {
     } finally { Reflect.deleteProperty(document, "startViewTransition"); }
   });
 
-  it("puts the types in the section bar with one 보기 menu at its right end", async () => {
+  it("places type choices in navigation and list actions in the toolbar", async () => {
     const defaults = createDefaultCollectionLibraryState();
     renderBrowser({ collections: [sample], typeFilter: "game", showcase: false, libraryState: defaults.game });
     expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "컬렉션 소식" })).not.toBeInTheDocument();
     const types = screen.getByRole("radiogroup", { name: "컬렉션 유형" });
-    const bar = types.closest(".ui-section-bar") as HTMLElement;
+    const navigation = screen.getByRole("navigation", { name: "컬렉션 탐색" });
     const header = screen.getByRole("toolbar", { name: "컬렉션 도구" });
-    expect(bar).toHaveClass("ui-section-bar--toolbar");
-    expect(header).toContainElement(bar);
+    expect(navigation).toContainElement(types);
+    expect(within(header).getByRole("heading", { name: "게임" })).toBeVisible();
+    expect(within(header).getByLabelText("작품 1개")).toBeVisible();
+    expect(within(header).getByRole("button", { name: "새 컬렉션" })).toBeVisible();
+    const layout = within(header).getByRole("group", { name: "작품 배치" });
+    expect(within(layout).getByRole("button", { name: "선반" })).toHaveAttribute("aria-pressed", "true");
     expect(within(types).getAllByRole("radio").map(radio => radio.getAttribute("aria-label"))).toEqual(["게임", "만화", "영화", "AV"]);
-    expect(within(types).getByRole("radio", { name: "게임" })).toHaveAttribute("aria-checked", "true");
-    expect(within(types).getByRole("radio", { name: "만화" })).toHaveAttribute("aria-checked", "false");
+    expect(within(types).getByRole("radio", { name: "게임" })).toBeChecked();
+    expect(within(types).getByRole("radio", { name: "만화" })).not.toBeChecked();
     // No Library/Showcase mode, no header tabs, no chips over the grid.
     expect(screen.queryByRole("button", { name: "라이브러리" })).not.toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "보기" })).not.toBeInTheDocument();
     expect(screen.queryByRole("tablist", { name: "컬렉션 유형" })).not.toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "정렬과 필터" })).not.toBeInTheDocument();
-    // Sort and rating moved into 보기; the trailing group is shortcuts | 보기.
-    expect(within(bar).queryByRole("button", { name: "정렬" })).not.toBeInTheDocument();
-    expect(within(bar).queryByRole("button", { name: "내 별점" })).not.toBeInTheDocument();
-    expect(within(bar).getByRole("button", { name: "보기" })).toBeVisible();
+    // Sort and rating are available through the toolbar's 보기 menu.
+    expect(within(header).queryByRole("button", { name: "내 별점" })).not.toBeInTheDocument();
+    expect(within(header).getByRole("button", { name: "보기" })).toBeVisible();
     expect(within(header).queryByRole("button", { name: "정렬" })).not.toBeInTheDocument();
     // The top bar keeps an icon-only search; the ⋯ 작품 관리 button is gone.
     const search = within(header).getByRole("button", { name: "컬렉션 검색" });
@@ -250,7 +254,7 @@ describe("CollectionBrowser", () => {
     expect(search).toHaveTextContent("");
     expect(within(header).queryByRole("button", { name: "작품 관리" })).not.toBeInTheDocument();
     expect(screen.getByTestId("search-label")).toHaveTextContent("제목 검색");
-    await userEvent.click(within(bar).getByRole("button", { name: "보기" }));
+    await userEvent.click(within(header).getByRole("button", { name: "보기" }));
     const rating = screen.getByRole("slider", { name: "내 별점" });
     expect(rating).toHaveValue("0"); expect(rating).toHaveAttribute("aria-valuetext", "전체");
     expect(rating).toHaveAttribute("min", "0"); expect(rating).toHaveAttribute("max", "10");
@@ -258,7 +262,7 @@ describe("CollectionBrowser", () => {
 
   });
 
-  it("shows no count on the AV section and the ledger only in the AV library", async () => {
+  it("counts AV works in navigation and shows the ledger only in the AV library", async () => {
     const avLinkApi = {
       listInbox: vi.fn().mockResolvedValue([{ id: "inbox-1", requestId: "request-1", productCode: "SSIS-001", normalizedCode: "SSIS-001", sourceUrl: null,
         receivedAt: "2026-09-27T05:02:00Z", status: "fetching", attempts: 1, lastError: null, fetchedAt: null, collectionId: null, collectionName: null }]),
@@ -266,7 +270,7 @@ describe("CollectionBrowser", () => {
     } as unknown as AvLinkApi;
     renderBrowser({ collections: [], typeFilter: "game", showcase: false, avLinkApi });
     const av = await screen.findByRole("radio", { name: "AV" });
-    expect(av.querySelector(".ui-segmented__label")).toHaveTextContent(/^AV$/);
+    expect(av.closest("label")).toHaveTextContent(/^AV0$/);
     expect(screen.queryByRole("region", { name: "받은 품번" })).not.toBeInTheDocument();
     cleanup();
 
@@ -460,9 +464,9 @@ describe("CollectionBrowser", () => {
     await user.click(screen.getByRole("button", { name: "보기" }));
     fireEvent.change(screen.getByRole("slider", { name: "내 별점" }), { target: { value: "8" } });
     await user.keyboard("{Escape}");
-    const chip = screen.getByRole("button", { name: "내 별점 필터 빼기" });
+    const chip = within(screen.getByRole("region", { name: "컬렉션" })).getByRole("button", { name: "내 별점 필터 빼기" });
     expect(chip).toHaveTextContent("내 별점 4.0");
-    expect(chip.closest(".collection-browser__section")).toHaveTextContent("검색 결과");
+    expect(within(screen.getByRole("toolbar", { name: "컬렉션 도구" })).getByLabelText("작품 1개")).toBeVisible();
     expect(screen.queryByRole("button", { name: /Astral Chain/ })).not.toBeInTheDocument();
     await user.click(chip);
     expect(onLibraryStateChange).toHaveBeenLastCalledWith(expect.objectContaining({ rating: "all" }));
@@ -487,7 +491,7 @@ describe("CollectionBrowser", () => {
     expect(screen.queryByRole("button", { name: "Kakao" })).not.toBeInTheDocument();
   });
 
-  it("puts one 신간 shortcut in the second row and opens the existing 한국 정발 view", async () => {
+  it("puts one 신간 shortcut in the sidebar and opens the existing 한국 정발 view", async () => {
     const onViewChange = vi.fn();
     const tracking = { ...trackingWith([event("m1", "1", 1, null), event("m1", "2", 2, null), event("m2", "3", 1, null), event("off", "passive", 1, null)]), releaseBoard: vi.fn().mockResolvedValue([board("m1", 0, []), board("m2", 0, []), board("off", 0, [], null, false)]) };
     renderBrowser({ collections: [{ ...manga, unreadReleaseCount: 2 }, { ...manga, id: "m2", unreadReleaseCount: 1 }, { ...manga, id: "off", unreadReleaseCount: 99 }], typeFilter: "manga", showcase: false, tracking, onViewChange });
@@ -496,7 +500,7 @@ describe("CollectionBrowser", () => {
     expect(entry).toHaveTextContent("신간3");
     expect(entry.querySelector(".is-new")).toHaveTextContent("3");
     expect(entry).not.toHaveAttribute("aria-current");
-    expect(shortcuts.closest(".ui-section-bar__trailing")?.parentElement).toBe(screen.getByRole("radiogroup", { name: "컬렉션 유형" }).parentElement);
+    expect(screen.getByRole("navigation", { name: "컬렉션 탐색" })).toContainElement(shortcuts);
     await userEvent.setup().click(entry);
     expect(onViewChange).toHaveBeenLastCalledWith({ kind: "collections", typeFilter: "manga", showcase: false, releaseProvider: "kakao" });
   });
@@ -519,20 +523,18 @@ describe("CollectionBrowser", () => {
     cleanup();
     renderBrowser({ collections: [], typeFilter, showcase: false, calendarApi, releaseCalendar: true });
     expect(await screen.findByRole("region", { name: "발매 캘린더" })).toBeInTheDocument();
-    expect(screen.queryByRole("group", { name: "컬렉션 바로가기" })).not.toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "컬렉션 탐색" })).toContainElement(screen.getByRole("group", { name: "컬렉션 바로가기" }));
     expect(screen.queryByRole("button", { name: "정렬" })).not.toBeInTheDocument();
   });
 
-  it.each(["game", "movie", "manga", "av"] as const)("shows only the %s shortcuts, in the right group with quiet zero counts and a Showcase toggle", async typeFilter => {
+  it.each(["game", "movie", "manga", "av"] as const)("shows only the %s shortcuts in navigation with quiet zero counts and a Showcase toggle", async typeFilter => {
     const onViewChange = vi.fn();
     renderBrowser({ collections: [{ ...sample, type: typeFilter, showcase: true }], typeFilter, showcase: false, onViewChange });
     const shortcuts = screen.getByRole("group", { name: "컬렉션 바로가기" });
-    expect(shortcuts.closest(".ui-section-bar__trailing")).not.toBeNull();
-    expect(document.querySelector(".ui-section-bar__extra")).toBeNull();
-    const endSlot = shortcuts.nextElementSibling;
-    expect(endSlot).toHaveClass("collection-shortcuts__end-slot");
-    expect(endSlot?.firstElementChild).toHaveClass("collection-shortcuts__divider");
-    expect(endSlot?.lastElementChild).toHaveTextContent("보기");
+    const navigation = screen.getByRole("navigation", { name: "컬렉션 탐색" });
+    expect(navigation).toContainElement(shortcuts);
+    expect(within(navigation).queryByRole("button", { name: "보기" })).not.toBeInTheDocument();
+    expect(within(screen.getByRole("toolbar", { name: "컬렉션 도구" })).getByRole("button", { name: "보기" })).toBeVisible();
     expect(within(shortcuts).getAllByRole("button").map(button => button.getAttribute("aria-label"))).toEqual(typeFilter === "av" ? ["쇼케이스", "캐릭터"] : ["쇼케이스", "캐릭터", typeFilter === "manga" ? "신간 보기" : "발매 캘린더 보기"]);
     expect(shortcuts.querySelector(".is-new, .ui-segmented__thumb, [aria-checked], [aria-current]")).toBeNull();
     const showcase = within(shortcuts).getByRole("button", { name: "쇼케이스" });
@@ -561,7 +563,7 @@ describe("CollectionBrowser", () => {
     expect(await screen.findByRole("button", { name: "새로고침" })).toBeInTheDocument();
     expect(await screen.findByText("신간 알림 켠 만화 없음")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "신간" })).toBeInTheDocument();
-    expect(screen.queryByRole("group", { name: "컬렉션 바로가기" })).not.toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "컬렉션 탐색" })).toContainElement(screen.getByRole("group", { name: "컬렉션 바로가기" }));
     expect(screen.getByRole("button", { name: "새 컬렉션" })).toBeInTheDocument();
     expect(screen.queryByRole("combobox", { name: "정렬" })).not.toBeInTheDocument();
   });
@@ -709,7 +711,8 @@ describe("CollectionBrowser", () => {
     await userEvent.click(screen.getByRole("button", { name: "쇼케이스" }));
     expect(onViewChange).toHaveBeenLastCalledWith({ kind: "collections", typeFilter: "game", showcase: true });
     expect(onLibraryStateChange).not.toHaveBeenCalled();
-    expect(screen.getByRole("heading", { name: "전체" })).toHaveTextContent(/^전체$/);
+    expect(screen.queryByRole("heading", { name: "전체" })).not.toBeInTheDocument();
+    expect(within(screen.getByRole("toolbar", { name: "컬렉션 도구" })).getByLabelText("작품 2개")).toBeVisible();
   });
 
   it("keeps the Showcase count independent of library search and rating", async () => {
@@ -933,7 +936,7 @@ describe("CollectionBrowser", () => {
     renderBrowser({ collections: [sample, manga], typeFilter: "game", showcase: false, onViewChange });
     const types = within(screen.getByRole("radiogroup", { name: "컬렉션 유형" }));
     expect(types.queryByRole("radio", { name: "전체" })).not.toBeInTheDocument();
-    expect(types.getByRole("radio", { name: "게임" })).toHaveAttribute("aria-checked", "true");
+    expect(types.getByRole("radio", { name: "게임" })).toBeChecked();
     expect(screen.getByText("Astral Chain")).toBeInTheDocument();
     expect(screen.queryByText("던전밥")).not.toBeInTheDocument();
     await userEvent.setup().click(types.getByRole("radio", { name: "만화" }));
@@ -950,7 +953,7 @@ describe("CollectionBrowser", () => {
     const onViewChange = vi.fn();
     renderBrowser({ collections: [{ ...sample, showcase: true }], typeFilter: "game", showcase: true, onViewChange });
     // A drill-down, not a mode: the type section stays current and the library controls step aside.
-    expect(screen.getByRole("radio", { name: "게임" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("radio", { name: "게임" })).toBeChecked();
     expect(screen.queryByRole("combobox", { name: "정렬" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "정렬" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "컬렉션으로 돌아가기" }));

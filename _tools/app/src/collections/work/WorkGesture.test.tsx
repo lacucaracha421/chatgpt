@@ -9,7 +9,7 @@ const data: CaseData = { title: "게임", front: "/front", platform: "sw2", publ
 /** The work screen's one-finger gesture: the stage picks turn or scroll once, and the other never happens in that gesture. */
 function setup() {
   render(<div data-testid="page" style={{ overflowY: "auto" }}>
-    <WorkZoomProvider workId="w" reset={0}><WorkZoomStage><WorkZoomObject><CollectionCase data={data} open={false} onOpenChange={() => {}} /></WorkZoomObject></WorkZoomStage></WorkZoomProvider>
+    <WorkZoomProvider workId="w"><WorkZoomStage><WorkZoomObject><CollectionCase data={data} open={false} onOpenChange={() => {}} /></WorkZoomObject></WorkZoomStage></WorkZoomProvider>
   </div>);
   const page = screen.getByTestId("page");
   Object.defineProperty(page, "scrollHeight", { value: 2000 });

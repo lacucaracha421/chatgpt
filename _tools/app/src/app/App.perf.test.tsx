@@ -580,7 +580,7 @@ it("swaps rail tabs immediately with content, index and header together without 
     const header = document.querySelector<HTMLElement>('[data-chrome-slot="header"]')!;
     const slot = document.querySelector<HTMLElement>('.workspace-index-slot')!;
     let assetsView: HTMLElement | null = null;
-    for (const [to, label, index] of [['assets', '에셋', 'open'], ['collections', '컬렉션', 'closed'], ['assets', '에셋', 'open']] as const) {
+    for (const [to, label, index] of [['assets', '에셋', 'open'], ['collections', '컬렉션', 'open'], ['assets', '에셋', 'open']] as const) {
       const oldHeader = header.textContent;
       animate.mockClear();
       await act(async () => { fireEvent.click(within(screen.getByRole("navigation", {name: "주요 영역"})).getByRole("button", {name: label})); });

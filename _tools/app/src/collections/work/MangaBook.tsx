@@ -62,14 +62,35 @@ export function MangaSpineFace({ title, author, volumeNumber, illustration, illu
   </span>;
 }
 
+export function useBookTurn() {
+  const [request, setRequest] = useState(0);
+  const [isBack, setBack] = useState(false);
+  return { request, isBack, setBack, flip: () => setRequest(value => value + 1) };
+}
+export type BookTurn = ReturnType<typeof useBookTurn>;
+
+// Target the opposite face without unwinding previous full turns.
+function fromFront(angle: number) {
+  const offset = angle % 360;
+  return Math.abs(offset) > 180 ? offset - Math.sign(offset) * 360 : offset;
+}
+function flipAngle(angle: number) {
+  const front = angle - fromFront(angle);
+  if (Math.abs(angle - front) > 90) return front;
+  return front + (angle < front ? -180 : 180);
+}
+
 // The work surface retains the old book until every visible face of this one decodes.
-export function MangaBook({ src, title, author, volumeNumber, volumeTitle, focus, privacy, frontReset, onReady, ...back }: MangaBackData & {
+export function MangaBook({ src, title, author, volumeNumber, volumeTitle, focus, privacy, painted = true, turn, sideScan, backScan, onReady, ...back }: MangaBackData & {
   src: string | null; title: string; author: string | null; volumeNumber: number | null; volumeTitle: string;
-  focus: number | null; privacy: boolean; frontReset: number; onReady(): void;
+  focus: number | null; privacy: boolean; painted?: boolean; turn?: BookTurn; sideScan?: string | null; backScan?: string | null; onReady(): void;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const illustration = useRef<HTMLSpanElement>(null);
-  const [angle, setAngle] = useState(0);
+  const lastFlip = useRef(turn?.request);
+  // The binding is on the right of a Japanese paperback. Home still squares the cover.
+  const restingAngle = !privacy && sideScan ? -26 : 0;
+  const [angle, setAngle] = useState(restingAngle);
   const blocked = useWorkTurnBlocked();
   const gesture = useWorkTurnGesture();
   const [dragging, setDragging] = useState(false);
@@ -86,14 +107,33 @@ export function MangaBook({ src, title, author, volumeNumber, volumeTitle, focus
     drag.current = null; setDragging(false);
     if (liveAngle.current !== null) { setAngle(liveAngle.current); liveAngle.current = null; }
   };
+  const [failed, setFailed] = useState<Partial<Record<"back" | "illustration", string>>>({});
+  const scannedBack = !privacy && failed.back !== backScan && backScan;
+  const scannedSide = !privacy && failed.illustration !== sideScan && sideScan;
   const presentation = JSON.stringify([src, privacy]);
   const settled = useRef({ presentation, generation: 0, faces: new Set<string>() });
   if (settled.current.presentation !== presentation) settled.current = { presentation, generation: settled.current.generation + 1, faces: new Set<string>() };
   const generation = settled.current.generation;
   const ready = useRef(onReady); ready.current = onReady;
-  const sourcesReady = privacy || !src || ["front", "back", "illustration"].every(face => settled.current.faces.has(face));
+  function allReady() {
+    const { faces } = settled.current;
+    return privacy || ((!src || faces.has("front"))
+      && (!(src || scannedBack) || faces.has("back"))
+      && (!(src || scannedSide) || faces.has("illustration")));
+  }
+  const sourcesReady = allReady();
   useEffect(() => { if (sourcesReady) ready.current(); });
-  useEffect(() => { setAngle(0); drag.current = null; setDragging(false); }, [frontReset, src, title, volumeNumber]);
+  useLayoutEffect(() => {
+    if (lastFlip.current === turn?.request) return;
+    lastFlip.current = turn?.request;
+    setAngle(flipAngle); drag.current = null; liveAngle.current = null; setDragging(false);
+  }, [turn?.request]);
+  useLayoutEffect(() => {
+    setAngle(restingAngle); drag.current = null; liveAngle.current = null; setDragging(false);
+  }, [painted, src, title, volumeNumber, restingAngle]);
+  const backFacing = Math.abs(fromFront(angle)) > 90;
+  const setBack = turn?.setBack;
+  useLayoutEffect(() => { setBack?.(backFacing); }, [backFacing, setBack]);
   useLayoutEffect(() => {
     const node = host.current; if (!node) return;
     const measure = () => {
@@ -114,29 +154,40 @@ export function MangaBook({ src, title, author, volumeNumber, volumeTitle, focus
     measure();
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
     observer?.observe(node); return () => observer?.disconnect();
-  }, [privacy, title, author, volumeNumber]);
+  }, [privacy, title, author, volumeNumber, scannedSide]);
   function settle(face: string) {
     if (settled.current.generation !== generation) return;
     settled.current.faces.add(face);
     // Publish readiness after the sampled colour commits with the decoded faces.
-    if (["front", "back", "illustration"].every(item => settled.current.faces.has(item))) setSettledVersion(value => value + 1);
+    if (allReady()) setSettledVersion(value => value + 1);
   }
-  function cover(face: string) {
+  function cover(face: "front" | "back" | "illustration", scan?: string) {
     if (privacy) return <span className="privacy-mask" aria-label="비공개 모드" />;
-    if (!src) return null;
-    return <img src={src} alt={face === "front" ? `${volumeTitle || title} 표지` : ""} draggable={false}
-      style={face === "illustration" ? { objectPosition: `${stripPosition(focus, cut.height * ratio, cut.width)}% 30%` } : undefined}
+    const url = scan ?? src;
+    if (!url) return null;
+    function fail(image: HTMLImageElement) {
+      if (settled.current.generation !== generation) return;
+      if (scan) {
+        // Replace an unavailable scan with the original printed face and wait for its picture.
+        setFailed(previous => ({ ...previous, [face]: scan }));
+        return;
+      }
+      image.style.visibility = "hidden";
+      settle(face);
+    }
+    return <img src={url} alt={face === "front" ? `${volumeTitle || title} 표지` : ""} draggable={false}
+      style={!scan && face === "illustration" ? { objectPosition: `${stripPosition(focus, cut.height * ratio, cut.width)}% 30%` } : undefined}
       onLoad={async event => {
         const image = event.currentTarget;
         if (face === "front" && image.naturalWidth && image.naturalHeight) setRatio(image.naturalWidth / image.naturalHeight);
         let decoded = true;
         try { await image.decode?.(); } catch { decoded = false; }
-        if (settled.current.generation !== generation || image.getAttribute("src") !== src || !image.isConnected) return;
-        if (face === "front") setBackColor({ src, color: decoded ? coverAverageColor(image) : MANGA_BACK_COLOR });
-        if (decoded) image.style.removeProperty("visibility");
-        else image.style.visibility = "hidden";
+        if (settled.current.generation !== generation || image.getAttribute("src") !== url || !image.isConnected) return;
+        if (!decoded) { fail(image); return; }
+        if (face === "front" && !scannedBack) setBackColor({ src, color: coverAverageColor(image) });
+        image.style.removeProperty("visibility");
         settle(face);
-      }} onError={event => { event.currentTarget.style.visibility = "hidden"; settle(face); }} />;
+      }} onError={event => fail(event.currentTarget)} />;
   }
   // Keep angles continuous so a drag through the back never eases around the long way.
   // A turned book comes closer under perspective, so leave headroom (0.88) for it to stay inside the stage.
@@ -176,8 +227,8 @@ export function MangaBook({ src, title, author, volumeNumber, volumeTitle, focus
         else return;
         event.preventDefault(); event.stopPropagation();
       }}>
-      <span className="manga-bb-back">{privacy ? <span className="privacy-mask" aria-label="비공개 모드" /> : <MangaBack {...back} title={title} volumeNumber={volumeNumber} color={backColor.src === src ? backColor.color : MANGA_BACK_COLOR} picture={cover("back")} />}</span>
-      <span className="manga-bb-spine">{privacy ? <span className="privacy-mask" aria-label="비공개 모드" /> : <MangaSpineFace title={title} author={author} volumeNumber={volumeNumber} illustration={cover("illustration")} illustrationRef={illustration} />}</span>
+      <span className="manga-bb-back">{privacy ? <span className="privacy-mask" aria-label="비공개 모드" /> : scannedBack ? cover("back", scannedBack) : <MangaBack {...back} title={title} volumeNumber={volumeNumber} color={backColor.src === src ? backColor.color : MANGA_BACK_COLOR} picture={cover("back")} />}</span>
+      <span className="manga-bb-spine">{privacy ? <span className="privacy-mask" aria-label="비공개 모드" /> : scannedSide ? cover("illustration", scannedSide) : <MangaSpineFace title={title} author={author} volumeNumber={volumeNumber} illustration={cover("illustration")} illustrationRef={illustration} />}</span>
       <span className="manga-bb-pages" aria-hidden="true" /><span className="manga-bb-top" aria-hidden="true" />
       <span className="manga-bb-front">{cover("front")}{!privacy && !src && <span className="manga-cover-empty">표지가 없습니다.</span>}</span>
     </div>

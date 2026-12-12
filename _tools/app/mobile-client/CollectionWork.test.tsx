@@ -158,7 +158,7 @@ it.each(['av', 'game', 'movie'] as const)('uses only the AV jacket front as a ba
   expect(view.container.querySelector('.work-backdrop')).toBeNull();
 });
 
-it('pinches the shared book without rotation or volume swipe, resumes one-finger turning, and resets both through 정면으로', async () => {
+it('pinches the shared book without rotation or volume swipe, resumes one-finger turning, and resets zoom when the next work appears', async () => {
   artwork.urls = {c1: '/one', c2: '/two'};
   const view = render(<MangaWork {...props}/>);
   const book = screen.getByRole('group', {name: '책'});
@@ -178,11 +178,10 @@ it('pinches the shared book without rotation or volume swipe, resumes one-finger
   fireEvent.pointerMove(book, {...touch, pointerId: 3, clientX: 150});
   fireEvent.pointerUp(book, {...touch, pointerId: 3, clientX: 150});
   expect(book.getAttribute('data-angle')).toBe('30');
-  fireEvent.click(screen.getByRole('button', {name: '정면으로'}));
-  expect(zoom()).toBe(1); expect(book.getAttribute('data-angle')).toBe('0');
-  fireEvent.wheel(view.container.querySelector('.work-stage')!, {deltaY: -100});
+  fireEvent.keyDown(book, {key: 'Home'});
+  expect(book.getAttribute('data-angle')).toBe('0');
   view.rerender(<MangaWork {...props} item={{...manga, id: 'another'}}/>);
-  expect(zoom()).toBeGreaterThan(1);
+  expect(zoom()).toBe(.6);
   await act(async () => view.container.querySelectorAll('[data-work-pending] img').forEach(image => fireEvent.load(image)));
   expect(zoom()).toBe(1);
 });
@@ -211,7 +210,7 @@ it('switches a manga volume on a spine click, keeping the book, backdrop and she
   view.rerender(<MangaWork {...props} privacy/>); expect(view.container.querySelector('.work-backdrop')).toBeNull();
 });
 
-it('pinches a case without opening or turning it, resets, and uses the AV jacket backdrop', () => {
+it('pinches a case without opening or turning it, then turns it while zoomed over the AV jacket backdrop', () => {
   artwork.urls = {cover: '/cover'};
   const item: CollectionDetail = {...manga, id: 'av', type: 'av', selectedWorkArtworkId: 'cover'};
   const onStep = vi.fn(); const view = render(<CaseWork item={item} revision="r1" active privacy={false} position={1} total={2} score={() => null} onStep={onStep} info={() => null}/>);
@@ -225,8 +224,14 @@ it('pinches a case without opening or turning it, resets, and uses the AV jacket
   fireEvent.pointerUp(object, {...touch, pointerId: 2, clientX: 400});
   expect(object.getAttribute('data-angle')).toBe(angle); expect(object.getAttribute('aria-expanded')).toBe('false'); expect(onStep).not.toHaveBeenCalled();
   expect(view.container.querySelector('.work-zoom-object')!.getAttribute('data-zoom')).toBe('1.5');
-  fireEvent.click(screen.getByRole('button', {name: '정면으로'}));
-  expect(view.container.querySelector('.work-zoom-object')!.getAttribute('data-zoom')).toBe('1'); expect(object.getAttribute('data-angle')).toBe('0');
+  fireEvent.pointerDown(object, {...touch, pointerId: 3, clientX: 100});
+  fireEvent.pointerMove(object, {...touch, pointerId: 3, clientX: 160});
+  fireEvent.pointerUp(object, {...touch, pointerId: 3, clientX: 160});
+  expect(object.getAttribute('data-angle')).not.toBe(angle);
+  expect(object.getAttribute('aria-expanded')).toBe('false');
+  fireEvent.keyDown(object, {key: 'Home'});
+  expect(object.getAttribute('data-angle')).toBe('0');
+  expect(view.container.querySelector('.work-zoom-object')!.getAttribute('data-zoom')).toBe('1.5');
   expect(view.container.querySelector('.work-backdrop img')?.getAttribute('src')).toBe('/cover');
 });
 
@@ -405,4 +410,20 @@ it('puts a pulled list volume back on Android Back without opening the viewer', 
     expect(onPick).toHaveBeenCalledTimes(1);
     expect(onEnlarge).not.toHaveBeenCalled();
   } finally { vi.useRealTimers(); }
+});
+
+it('returns from focused viewing on Android Back without losing the turned book', () => {
+  const back = 'https://appassets.androidplatform.net/cache/back.jpg';
+  artwork.urls = {c1: '/one', c2: '/two', back};
+  render(<MangaWork {...props} volumes={[{...volumes[0], spineScan: {side: null, back: 'back'}}, volumes[1]]}/>);
+  fireEvent.click(screen.getByRole('button', {name: '뒤표지 보기'}));
+  expect(screen.getByRole('group', {name: '책'}).querySelector('.manga-bb-back img')).toHaveAttribute('src', back);
+  fireEvent.click(screen.getByRole('button', {name: '집중 감상'}));
+  expect(screen.getByRole('button', {name: '집중 감상 종료'})).toBeInTheDocument();
+  fireEvent(window, new Event('lakomics-back'));
+  expect(screen.getByRole('button', {name: '집중 감상'})).toBeInTheDocument();
+  const book = screen.getByRole('group', {name: '책'});
+  expect(book).toHaveAttribute('data-angle', '180');
+  fireEvent.click(screen.getByRole('button', {name: '앞표지 보기'}));
+  expect(book).toHaveAttribute('data-angle', '0');
 });

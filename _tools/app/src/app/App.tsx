@@ -1,3 +1,4 @@
+import { ChevronLeftIcon, PlusIcon } from "@heroicons/react/24/outline";
 import { pcPerfEnabled, pcNavigation, pcFolderScope, pcTabShown, pcStartupRead } from "../shared/pcPerfLog";
 import {listen} from "@tauri-apps/api/event";
 import { useWorkloadProfile } from "./workloadProfile";
@@ -36,7 +37,7 @@ import {
 import { DropOverlay } from "../ingestion/DropOverlay";
 import { AppShell } from "../layout/AppShell";
 import { ChromeTarget, WorkspaceChromeProvider } from "../layout/WorkspaceChrome";
-import { hasWorkspaceIndex, isIndexToggleableArea, WorkspaceNavigation, workspaceArea } from "../layout/WorkspaceNavigation";
+import { WorkspaceNavigation, workspaceArea } from "../layout/WorkspaceNavigation";
 import { AreaPainted, AreaSwitch, MotionScope, viewReady } from "../shared/motion/AreaSwitch";
 import { ChromeContext, useWorkspaceChrome } from "../layout/WorkspaceChromeContext";
 import { LightweightModeIndicator, WindowControls } from "../layout/WindowControls";
@@ -456,7 +457,7 @@ function LibraryWorkspace({ libraryRoot, subscribeDrops, startAssetDrag, subscri
     retry: gateway.retryVideoPreparation,
     onChanged: () => setAssetRefresh((current) => current + 1),
   });
-  // Home takes file drops only on its 전송 tile (HomeTransfer); no drop-anywhere import to 미분류 (user 2026-10-16).
+  // Home does not import dropped files. File transfers belong to the exchange view.
   const dropEnabled = maintenance === null && view.kind !== "home" && view.kind !== "trash" && view.kind !== "similarity_review" && view.kind !== "settings" && view.kind !== "manga" && view.kind !== "notes" && view.kind !== "exchange";
   const dropClassificationId = view.kind === "classification" ? view.classificationId : null;
   function handleNativeDragEvent(event: NativeFileDropEvent, disposition: NativeFileDragDisposition) {
@@ -827,6 +828,19 @@ function LibraryWorkspace({ libraryRoot, subscribeDrops, startAssetDrag, subscri
     }
   }
 
+  // Match the painted workspace during an area swap, including a viewer opened from Home.
+  const navigationView = homeAsset || homeAssetLeaving ? HOME_VIEW : shownView.current;
+  const windowTail = <>
+    <LightweightModeIndicator />
+    <CloudStatusCenter gateway={gateway} libraryRoot={libraryRoot} characterAutomation={characterAutomation} progress={dropState.progress} similarityIndex={similarityIndex}
+      browserStatus={browserStatus} dropEnabled={dropEnabled}
+      works={[...dropState.works, ...nativeDragWorks, ...metadataImportWorks, ...(videoPreparation.work ? [videoPreparation.work] : [])]}
+      retryWork={retryWork} dismissWork={dismissWork} openExisting={(assetId) => void openExisting(assetId)}
+      reviewCount={reviewCount} unsortedCount={unsortedCount}
+      onOpenChange={(open) => { if (open) void refreshUnsortedCount().catch(() => undefined); }}
+      onNavigate={navigateView} />
+    <WindowControls />
+  </>;
   return (
     <PrivacyProvider gateway={gateway} libraryKey={libraryRoot} ratingRevision={assetRefresh} nsfwFilter={preferences.nsfwFilter} setNsfwFilter={setNsfwFilter} privacyMode={preferences.privacyMode} setPrivacyMode={setPrivacyMode}>
       <VideoPlaybackContext.Provider value={setViewerVideoPlaying}>
@@ -835,25 +849,14 @@ function LibraryWorkspace({ libraryRoot, subscribeDrops, startAssetDrag, subscri
       <WorkMemoProvider hideTitles={preferences.privacyMode || preferences.nsfwFilter}>
       <div className="library-workspace" data-privacy-mode={preferences.privacyMode ? "true" : undefined} inert={maintenance !== null ? true : undefined}>
         <WorkspaceChromeProvider scope={JSON.stringify(shownView.current)} pending={area !== shownArea}>
-        <AppShell
+        <AppShell graphite
           sidebar={
-            <WorkspaceNavigation view={homeAsset || homeAssetLeaving ? HOME_VIEW : shownView.current} requestedView={homeAsset || homeAssetLeaving ? HOME_VIEW : view} settling={areaSettling} collectionType={preferences.collectionType}
+            <WorkspaceNavigation view={navigationView} requestedView={homeAsset || homeAssetLeaving ? HOME_VIEW : view} settling={areaSettling} collectionType={preferences.collectionType}
               width={sidebarWidth} onWidthChange={setSidebarWidth} onNavigate={navigateView}
               reviewCount={reviewCount} trashCount={trashCount} onImportFiles={dropEnabled ? () => void importFiles() : undefined}
               unsortedCount={unsortedCount} onQueuesRequested={() => void refreshUnsortedCount().catch(() => undefined)}
               collections={collections}
               places={{ classifications: entries, albums, characters: characterHub.targets, characterGroups: characterHub.groups }}
-              windowTail={<>
-                <LightweightModeIndicator />
-                <CloudStatusCenter gateway={gateway} libraryRoot={libraryRoot} characterAutomation={characterAutomation} progress={dropState.progress} similarityIndex={similarityIndex}
-                  browserStatus={browserStatus} dropEnabled={dropEnabled}
-                  works={[...dropState.works, ...nativeDragWorks, ...metadataImportWorks, ...(videoPreparation.work ? [videoPreparation.work] : [])]}
-                  retryWork={retryWork} dismissWork={dismissWork} openExisting={(assetId) => void openExisting(assetId)}
-                  reviewCount={reviewCount} unsortedCount={unsortedCount}
-                  onOpenChange={(open) => { if (open) void refreshUnsortedCount().catch(() => undefined); }}
-                  onNavigate={navigateView} />
-                <WindowControls />
-              </>}
               assetNavigation={<ClassificationSidebar embedded characters={characterHub.targets} characterGroups={characterHub.groups}
               entries={entries}
               albums={albums}
@@ -895,10 +898,21 @@ function LibraryWorkspace({ libraryRoot, subscribeDrops, startAssetDrag, subscri
           }
           content={
             <div className="workspace-content">
-              <div className="workspace-titlebar" data-tauri-drag-region="deep"><ChromeTarget name="header" className="workspace-titlebar__context" /></div>
+              <div className="workspace-titlebar" data-tauri-drag-region="deep">
+                {(viewHistoryRef.current.length > 0 || homeReturnRef.current) &&
+                  <button type="button" className="graphite-back" aria-label="뒤로 가기" onClick={() => navigateBack()}><ChevronLeftIcon aria-hidden="true" /></button>}
+                <ChromeTarget name="header" className="workspace-titlebar__context" />
+                <div className="workspace-deck__window-tail">
+                  <ChromeTarget name="search" />
+                  <ChromeTarget name="actions" />
+                  {workspaceArea(navigationView) === "assets" && dropEnabled &&
+                    <button type="button" className="graphite-import" aria-label="파일 가져오기" onClick={() => void importFiles()}><PlusIcon aria-hidden="true" /></button>}
+                  {windowTail}
+                </div>
+              </div>
             <div className="library-content">
               <section className="library-content__browser" aria-label="자산 내용">
-                <MotionScope><WorkspaceAreaSwitch view={view} shownView={shownView.current} hidden={workload.hidden} collections={collections} sidebarWidth={sidebarWidth} onShown={(destination) => { setShownArea(destination); pcTabShown(destination); }} onSettlingChange={setAreaSettling} ready={(host, area) => (area !== "collections" || (collectionsRead?.gateway === gateway && collectionsRead.root === libraryRoot)) && (area !== "assets" || !homeAsset || !requestedAsset || Boolean(host.querySelector(".asset-viewer"))) && viewReady(host)}><Suspense fallback={<DeferredViewFallback />}>
+                <MotionScope><WorkspaceAreaSwitch view={view} shownView={shownView.current} hidden={workload.hidden} sidebarWidth={sidebarWidth} onShown={(destination) => { setShownArea(destination); pcTabShown(destination); }} onSettlingChange={setAreaSettling} ready={(host, area) => (area !== "collections" || (collectionsRead?.gateway === gateway && collectionsRead.root === libraryRoot)) && (area !== "assets" || !homeAsset || !requestedAsset || Boolean(host.querySelector(".asset-viewer"))) && viewReady(host)}><Suspense fallback={<DeferredViewFallback />}>
                 {view.kind === "home" ? (
                   <HomeView collections={collections} collectionsReady={collectionsRead?.gateway === gateway && collectionsRead.root === libraryRoot} reviewCount={reviewCount} unsortedCount={unsortedCount} trashCount={trashCount}
                     overviewReady={trashRead?.gateway === gateway && trashRead.root === libraryRoot}
@@ -1066,16 +1080,11 @@ const RETAINED_AREAS = ["home", "assets", "collections", "manga", "archive"] as 
 const NO_RETAINED_AREAS: readonly string[] = [];
 
 /** Prepare chrome for the requested scope while the shell still paints the outgoing scope. */
-function WorkspaceAreaSwitch({view, shownView, hidden, collections, sidebarWidth, onShown, onSettlingChange, ready, children}: {view: AssetView; shownView: AssetView; hidden: boolean; collections: CollectionSummary[]; sidebarWidth: number; onShown(area: string): void; onSettlingChange(settling: boolean): void; ready(host: HTMLElement, area: string): boolean; children: ReactNode}) {
+function WorkspaceAreaSwitch({view, shownView, hidden, sidebarWidth, onShown, onSettlingChange, ready, children}: {view: AssetView; shownView: AssetView; hidden: boolean; sidebarWidth: number; onShown(area: string): void; onSettlingChange(settling: boolean): void; ready(host: HTMLElement, area: string): boolean; children: ReactNode}) {
   const chrome = useWorkspaceChrome();
   const area = workspaceSwitchKey(view), scope = JSON.stringify(view);
-  const indexWidth = (target: AssetView) => {
-    const targetArea = workspaceArea(target);
-    return hasWorkspaceIndex(target, collections, chrome?.getMeta(JSON.stringify(target)) ?? null)
-      && !(isIndexToggleableArea(targetArea) && chrome?.indexHidden[targetArea]) ? sidebarWidth : 0;
-  };
-  // Rail tabs swap immediately without flashing (image -> image); keep the four main tabs
-  // mounted while visible and release the inactive ones when hidden to the tray.
+  const indexWidth = (target: AssetView) => chrome?.indexHidden[workspaceArea(target)] ? 52 : sidebarWidth;
+  // Release inactive areas when the app is hidden to the tray.
   // Shelf ⇄ work screen keeps the browser snapshot with the shared hero object.
   const workSwap = new Set([area, workspaceSwitchKey(shownView)]).size === 2 && [area, workspaceSwitchKey(shownView)].every(key => key === "collections" || key === "collection-work");
   const heroId = view.kind === "collection" ? view.collectionId : shownView.kind === "collection" ? shownView.collectionId : null;

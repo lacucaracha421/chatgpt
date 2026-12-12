@@ -27,7 +27,15 @@ export function usePullToRefresh(host:RefObject<HTMLElement|null>,refresh:(()=>v
     const element=host.current;if(!element)return;
     let start:{x:number;y:number}|null=null,dy=0;
     const reset=()=>{start=null;dy=0;setDistance(0);};
-    const begin=(event:TouchEvent)=>{reset();if(!current.current.refresh||current.current.busy||current.current.paused||element.scrollTop>0||event.touches.length!==1)return;start={x:event.touches[0].clientX,y:event.touches[0].clientY};};
+    const begin=(event:TouchEvent)=>{
+      reset();
+      if(!current.current.refresh||current.current.busy||current.current.paused||element.scrollTop>0||event.touches.length!==1)return;
+      // A nested pane that started below its top keeps this gesture until release.
+      for(let node=event.target instanceof Element?event.target:null;node&&node!==element;node=node.parentElement){
+        if(node.scrollTop>0)return;
+      }
+      start={x:event.touches[0].clientX,y:event.touches[0].clientY};
+    };
     const move=(event:TouchEvent)=>{
       if(!start)return;if(owned?.current){reset();return;}if(event.touches.length!==1||element.scrollTop>0){reset();return;}
       const touch=event.touches[0],y=touch.clientY-start.y,x=Math.abs(touch.clientX-start.x);
