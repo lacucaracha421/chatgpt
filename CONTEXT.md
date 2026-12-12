@@ -14,6 +14,9 @@ _Avoid_: 데이터베이스, 저장 폴더
 라이브러리 내부에서 앱만 자산 파일의 경로와 생명주기를 변경하는 관리 방식이다. 사용자 폴더와 드래그해서 넣고 빼는 동작은 양쪽 원본을 유지하는 복사다.
 _Avoid_: 일반 이미지 폴더, 파일 정리 폴더
 
+**서고 (Archive)**:
+A PC browser for linked external folders. It indexes files in place and stores its own tags and playback history. Disconnecting a root clears those records and leaves the source files intact. Import into the Media Vault is a separate action. The retired USB Private Vault is documented in [ADR 0039](docs/adr/0039-lakomics-encrypted-private-vault.md).
+
 **자산 (Asset)**:
 라이브러리가 관리하는 이미지, GIF, 영상, 오디오 등의 개별 파일이다. 작품에 연결될 수도 있고 독립적으로 존재할 수도 있다.
 _Avoid_: 항목, 콘텐츠, 파일 아이템

@@ -69,7 +69,7 @@ Lakomics uses a **Pure Charcoal Cassettepunk** aesthetic inspired by **ARC Raide
 | --- | --- | --- |
 | **Burnt Cassette Orange** | `#e3602d` / `#f0713f` / `rgba(227,96,45,0.13)` | Primary CTA, Today date badge, `오늘의 픽` (hot/NSFW mode), active item marker, pending review pip |
 | **Calibrated Petrol Teal** | `#2ba1bc` (text/LED) · `#14667a` (button fill) / `rgba(43,161,188,0.13)` | `전송` (Transfer), VPS/cloud sync LED & badges, secondary telemetry/counts. Lifted from `#0d6f89` so dark-mode contrast reaches `>= 6.0:1`. |
-| **Warm Ochre** | `#dfb346` / `rgba(223,179,70,0.13)` | `신간` (NEW releases), bookmarks/stars, `오늘의 카드` highlight, conditional USB `비밀` vault tab |
+| **Warm Ochre** | `#dfb346` / `rgba(223,179,70,0.13)` | `신간` (NEW releases), bookmarks/stars, `오늘의 카드` highlight |
 | **Weekend / Utility** | Sun `#e57364` · Sat `#68abc4` · Memo `#5ca67a` · Danger `#df574c` | Harmonized low-glare calendar weekends, memo indicators, destructive actions |
 
 ---
@@ -79,17 +79,17 @@ Lakomics uses a **Pure Charcoal Cassettepunk** aesthetic inspired by **ARC Raide
 PC transitions from the legacy left area rail to a unified **Top Deck** shell to maximize horizontal space for the Home calendar, Asset gallery, Collection bookshelves, and Archive browser:
 
 1. **Single 3px Cassette Datum Ribbon:** sits across the top window edge (`Cream 3.4fr · Ochre 0.9fr · Orange 1.3fr · Teal 1.3fr`). Never duplicated elsewhere.
-2. **Single 46px Top Deck Header (`#1d1d1d`):**
-   - **Left:** Cassette reel emblem + `LAKOMICS` wordmark (returns to Home).
+2. **Single Top Deck row using `--chrome-titlebar-height` (44px, `#1d1d1d`):**
+   - **Left:** Cassette reel emblem + `LAKOMICS` wordmark (brand mark). Use the 홈 channel to return Home.
    - **Center (Recessed Channel Deck, `#101010`):** Centered at exact 50% of the window width (`>= 1180px`, fallback auto-margin below `1180px`), holding all real top-level areas in one horizontal mechanical bar:
-     `01 홈` · `02 에셋` · `03 컬렉션` · `04 망가` · `05 서고` · `06 메모` · `07 전송` (+ conditional `USB 비밀` in Ochre when the USB vault is mounted).
+     `01 홈` · `02 에셋` · `03 컬렉션` · `04 망가` · `05 서고` · `06 메모` · `07 전송`.
      - Active tab renders as a solid **Vintage Cream (`#f0eee3`) slab** with `#141414` bold text and **Burnt Orange** index (`01`..`07`, rendered via `data-code` CSS pseudo-element so accessible button labels remain clean Korean names).
      - Unseen received-file count on `전송` renders as a compact Petrol Teal badge.
    - **Right Tail:**
      - `찾기` recessed trigger displaying `Ctrl Q` keycap (opens the Command Palette; `Ctrl+Q` remains global).
-     - `더보기` keycap button (orange pip when review queues > 0) opening a crisp drop-down popover for `유사 이미지 검토`, `미분류`, `아티스트`, `링크 보관`, `휴지통`, `설정`, and `절약 모드`.
+     - `더보기` keycap button (indicator for pending similarity review) opening a crisp drop-down popover for `유사 이미지 검토`, `미분류`, `링크 보관`, `작가`, `휴지통` and `설정`. Use 찾기 for the 절약 모드 command.
      - Lightweight mode badge, Cloud status center, and native window controls integrated as a right-aligned sibling outside `<nav aria-label="주요 영역">`.
-3. **Contextual Sidebars:** Only areas that own deep trees/lists (`에셋`, `망가`, `서고`, `메모`, `설정`) render a left index sidebar (`#1d1d1d`, right seam `#282828`). `홈`, `컬렉션`, `전송`, and `비밀` use full horizontal width.
+3. **Contextual Sidebars:** Only areas that own deep trees/lists (`에셋`, `망가`, `서고`, `메모`, `설정`) render a left index sidebar (`#1d1d1d`, right seam `#282828`). `홈`, `컬렉션` and `전송` use full horizontal width.
 4. **Tablet Parity (`DESIGN.md` §12):** Android tablet shares the exact Pure Charcoal palette, Cream active slabs, signal pigments, and control styling; navigation adapts to portrait touch ergonomics (bottom/top compact nav + pull-down section shade) rather than cramming 8 desktop tabs into a narrow phone/portrait bar.
 
 ---
@@ -102,11 +102,11 @@ The user already knows the program's structure and workflows. **Write text ONLY 
 - **Color & symbols over words:**
   - Sync / connection / ready state → **Petrol Teal LED dot** (or subtle state color) rather than verbose `"동기화 완료"` / `"SYNC OK"` / `"READY"` banners.
   - Pending review / attention / hot mode → **Burnt Orange dot, badge count, or bar** rather than multi-word warning labels.
-  - New releases / bookmarks / USB vault → **Warm Ochre mark / star / lock symbol**.
+  - New releases and bookmarks use a **Warm Ochre mark or star**.
   - Routine controls (transfer bay, view switch, sort, privacy mask, refresh) → crisp **geometric icon** or a single concise word at most; keep `aria-label` / hover tooltip only for disambiguation when needed.
 - **Typography dual-voice (where text IS required):**
   - **Korean/Latin content & essential labels:** `Pretendard` (with offline bundled fonts and `Malgun Gothic` / system fallback).
-  - **Numbers & compact codes:** Tabular monospace (`Cascadia Mono`, `JetBrains Mono`, `Consolas`, `font-variant-numeric: tabular-nums`) strictly for numeric counts, dates, durations, amounts, and shortcut keys (`Ctrl Q`).
+  - **Numbers & compact codes:** Use the shared `--font-numeric` role for ordinary numbers. Use `--font-mono` for instrument details such as the numbered Top Deck channels and shortcut keycaps.
   - Never uppercase user-created folder, album, or work names.
 
 ---
@@ -126,8 +126,8 @@ The user already knows the program's structure and workflows. **Write text ONLY 
   - `DatumRibbon` — single `3px` 4-color strip at the window top edge.
   - `SignalDot` — `6px` LED status indicator (`orange`, `teal`, `ochre`, `moss`, `danger`, `muted`) used in Home attention/transfer, Exchange status, and Top Deck indicators.
   - `RecessedBay` — `#101010` recessed hardware slot with optional diagonal corner brackets (`HomeTransfer` drop bay, `ExchangeView` drag-drop veil).
-  - `.ui-reticle` — corner viewfinder brackets (`⌜ ⌝ ⌞ ⌟`) invisible at rest, appearing on hover (Cream) and selection (Burnt Orange) across Assets, Archive, Vault, and Manga covers.
-- **Media Galleries (`에셋`, `서고`, `비밀`, `망가`):**
+  - `.ui-reticle` — corner viewfinder brackets (`⌜ ⌝ ⌞ ⌟`) invisible at rest, appearing on hover (Cream) and selection (Burnt Orange) across Assets, Archive and Manga covers.
+- **Media Galleries (`에셋`, `서고`, `망가`):**
   - Canvas sits on `#101010` neutral well.
   - Artwork tiles stay **clean and borderless at rest** (no captions cluttering the image unless required by view mode).
   - Precision **corner viewfinder brackets (`⌜ ⌝ ⌞ ⌟`)** appear ONLY on hover (Cream) or selection (Burnt Orange).
@@ -144,4 +144,4 @@ The user already knows the program's structure and workflows. **Write text ONLY 
 
 ## 6. Reference Prototype
 
-- Approved interactive full-tabs specimen (session artifact): `lakomics-full-tabs-cast-iron.html` (Pure Charcoal default, Top Deck, Balanced finish, covering `홈`, `오늘의 픽`, `에셋`, `컬렉션`, `망가`, `서고`, `메모/가계부`, `전송`, `비밀`, `찾기 Ctrl+Q`, and `더보기`).
+- Historical specimen including the retired USB tab (session artifact): `lakomics-full-tabs-cast-iron.html` (Pure Charcoal default, Top Deck, Balanced finish, covering `홈`, `오늘의 픽`, `에셋`, `컬렉션`, `망가`, `서고`, `메모/가계부`, `전송`, `비밀`, `찾기 Ctrl+Q`, and `더보기`).

@@ -11,6 +11,10 @@ This package lives at `_tools/app/` relative to the repository root (path checke
 running npm commands; historical `app/` paths below describe earlier checkouts.
 
 The pinned baselines are Node.js 24.19.0, npm 12.0.2, and Rust 1.98.0.
+The existing Windows setup uses Node.js 26.10.0 with npm 11.19.1. The engine
+ranges also allow that combination and subsequent releases in those major lines.
+Keep the pinned versions for reproducible dependency updates. Use the existing
+lockfile for checks and report the actual runtime when investigating differences.
 Windows uses WebView2 and Windows build prerequisites. Linux uses GTK 3 and
 WebKitGTK 4.1; follow the [Linux setup guide](../../docs/operations/linux-desktop.md)
 for distribution packages, system FFmpeg/ffprobe, filesystem requirements, and
@@ -40,11 +44,11 @@ cargo fmt --all --check
 cargo clippy --all-targets --all-features -- -D warnings
 ```
 
-From the repository root, use `bash scripts/cargo-test.sh -- <filter>` for targeted Rust tests, or `powershell -NoProfile -File scripts/cargo-test.ps1 -- <filter>` in the Windows sandbox. Use `bash scripts/check-project.sh` for the full pre-commit check.
+From the repository root, use `bash scripts/cargo-test.sh -- <filter>` for targeted Rust tests, or `pwsh -NoProfile -File scripts/cargo-test.ps1 -- <filter>` in the Windows sandbox. Use `pwsh -NoProfile -File scripts/check-project.ps1` on Windows or `bash scripts/check-project.sh` on Linux for the full pre-commit check.
 
 ## Current daily-use behavior
 
-- Lakomics starts on **Home**, with the month calendar, day memo/ledger and daily cards/Transfer. Main areas are Assets, Collections, Manga and Notes; More/Find reach secondary tools.
+- Lakomics starts on **Home**, with the month calendar, day memo/ledger and daily cards/Transfer. The Top Deck also opens Assets, Collections, Manga, Archive, Notes and Transfer. More and Find reach secondary tools.
 - Asset browsing offers date-grouped waterfall and equal-height rows, image-only tiles, newest/oldest/Like/random sorting and preview density. See [the PC design reference](../../docs/agents/pc-design-reference.md) for navigation and the remembered information dock.
 - Click to select one asset, Ctrl-click to toggle, Shift-click for a loaded range, and Ctrl+A to select only currently loaded assets. Escape clears selection; arrow keys move focus; Delete moves the selection to Trash.
 - Double-click or press Enter to open the full-screen viewer. Left and Right move through the currently loaded order, and Escape closes the viewer.

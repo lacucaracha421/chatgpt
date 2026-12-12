@@ -1,5 +1,7 @@
 # Lakomics Agent Guidelines
 
+This is the shared entry point for Codex, Gemini and other hosts. Read the nearest component instructions as well. Keep host-specific entry files as pointers so a handoff uses the same rules.
+
 ## Scope and authority
 
 - Follow host/system instructions, the current request, and applicable repository instructions. Skills provide methods, not permissions or mandatory process gates.
@@ -46,12 +48,13 @@
 - Project skills live in `.agents/skills/` (see its `README.md`): `lakomics-development` for component routing/contracts and `ui-ux-pro-max` for Lakomics UI/UX guardrails.
 - Delegate only substantive independent investigation or implementation; trivial edits and tightly coupled changes stay inline unless the user explicitly delegates them. Parallel implementation requires disjoint write sets; serialize overlapping work. Workers and reviewers never delegate further.
 - The controller owns scope, integration, and final claims. Brief each worker with a bounded goal, context, exact read/write scope, constraints, acceptance criteria, and required evidence.
-- Use the host's native subagents or workflows for delegation (Antigravity `invoke_subagent` / `run_workflow`).
+- Use the current host’s supported delegation tools only when permitted. If unavailable, work inline and state the review scope. On handoff, identify the current revision, existing edits, checks performed and outstanding decisions.
+- For PC screens, follow the [active theme and Top Deck](docs/agents/theme-cassettepunk-spec.md) and current shared tokens over older examples in skills or references. Legacy left-rail layouts, retired font suggestions and USB Private Vault screens are historical. The tablet theme rollout remains tracked separately.
 
 ## Verification
 
-- Run targeted Rust tests through `powershell -NoProfile -File scripts/cargo-test.ps1 -- <filter>` on Windows or `bash scripts/cargo-test.sh -- <filter>` on Linux (several filters: `-- -- <f1> <f2>`) for process preflight, lock/hang visibility, and a timeout; workers set `CARGO_TARGET_DIR=_tools/app/src-tauri/target-worker` (`$env:CARGO_TARGET_DIR=...` in PowerShell) from the repository root.
-- Run `bash scripts/check-project.sh` for the full pre-commit check (suite table and logs; `CARGO_BUILD_JOBS` defaults to 2).
+- Run targeted Rust tests through `pwsh -NoProfile -File scripts/cargo-test.ps1 -- <filter>` on Windows or `bash scripts/cargo-test.sh -- <filter>` on Linux (several filters: `-- -- <f1> <f2>`) for process preflight, lock/hang visibility, and a timeout; workers set `CARGO_TARGET_DIR=_tools/app/src-tauri/target-worker` (`$env:CARGO_TARGET_DIR=...` in PowerShell) from the repository root.
+- Run `pwsh -NoProfile -File scripts/check-project.ps1` on Windows or `bash scripts/check-project.sh` on Linux for the full pre-commit check (suite table and logs; `CARGO_BUILD_JOBS` defaults to 2).
 - Start with the most relevant targeted check; broaden only for real behavioral risk or evidence of a cross-module problem. Add tests when requested or when a realistic regression would otherwise escape existing coverage.
 - Do not write over-cautious or text-pinning tests (user, 2026-10-16): no tests for situations this single-user, own-devices app cannot meet, no exact CSS values or source text, no re-testing of frameworks or libraries, and no production code that exists only to satisfy such a test. See `docs/agents/implementation.md` (Writing tests).
 - Before reporting a code change, review its actual diff for bugs; a worker's or your own summary is not a review. Use a separate reviewer when risk warrants and tools allow; otherwise disclose that the review was inline.

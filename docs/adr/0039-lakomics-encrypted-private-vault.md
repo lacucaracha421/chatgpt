@@ -1,6 +1,6 @@
 # Lakomics encrypts the Private Vault itself
 
-Status: Accepted; amended 2026-09-24 (Android access via OTG, see the amendment at the end)
+Status: Retired for current product work. Commit `62f5b02d` removed PC support and the tablet UI. This record preserves the former design and Android amendment. Remaining migrations, Android classes and fixtures do not establish a supported screen or authorize data cleanup.
 
 Supersedes: the "Lakomics does not encrypt or unlock containers" rule of `docs/archive/superpowers/specs/2026-09-13-private-vault-design.md` (LONG-003). The rest of that spec (desktop-only, never in the main library, cloud or Android) still applies unless changed below.
 

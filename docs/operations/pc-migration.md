@@ -53,5 +53,5 @@ For authorized development verification, follow the
 [server test guide](../../server/lakomics-api/tests/README.md), owning-package
 frontend checks and the repository-root Rust wrapper:
 `bash scripts/cargo-test.sh -- <filter>` or
-`powershell -NoProfile -File scripts/cargo-test.ps1 -- <filter>` on Windows.
-Use `bash scripts/check-project.sh` for the full pre-commit check when required.
+`pwsh -NoProfile -File scripts/cargo-test.ps1 -- <filter>` on Windows.
+Use `pwsh -NoProfile -File scripts/check-project.ps1` on Windows or `bash scripts/check-project.sh` on Linux for the full pre-commit check when required.

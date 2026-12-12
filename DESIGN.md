@@ -1,6 +1,6 @@
 # Lakomics Design Language
 
-> Status: current visual and interaction rules for the Lakomics PC and Android tablet on Windows and Linux. 2026-09-06의 Lab 06 콘텐츠 방향과 Chrome 03b 실제 개편을 통합한 기준이다.
+> Current PC navigation follows the Top Deck. Earlier Chrome 03b screen studies remain historical references.
 > 상세 구현 기준은 `docs/agents/pc-design-reference.md`를 따른다. 매체별 Works 문법은 `docs/agents/works-viewer-design.md`를 따른다.
 > Spacing, type, radius, colour roles and shared controls for **both PC and the Android tablet** are defined in section 12 (Foundation, decided 2026-09-28); where an older line below disagrees, section 12 wins.
 > **Active PC visual theme rule (implemented 2026-12-03; Android tablet parity tracked under `THEME-CASSETTEPUNK-001`):** [Pure Charcoal Cassettepunk (`docs/agents/theme-cassettepunk-spec.md`)](docs/agents/theme-cassettepunk-spec.md) — Pure Charcoal neutral dark base (`#161616`), centered Top Deck navigation, Balanced finish, Vintage Cream active slabs, Burnt Orange / Calibrated Petrol Teal / Warm Ochre functional accents, reusable hardware primitives (`DatumRibbon`, `SignalDot`, `RecessedBay`, `.ui-reticle`), and minimal-text signal-first chrome. Follow that specification for all PC UI work and the deferred tablet parity pass.
@@ -29,10 +29,9 @@ Lakomics는 Windows와 Linux PC, Android tablet에서 장시간 사용하는 개
 
 ## 3. PC shell
 
-PC의 기본 shell은 **Chrome 03b B 좌측 중심 구조**다.
+Use the [Top Deck](docs/agents/theme-cassettepunk-spec.md#3-shell--navigation-architecture-top-deck) for PC navigation. Its channels are 홈, 에셋, 컬렉션, 망가, 서고, 메모 and 전송. The selected channel keeps its cream slab when a section inside the area changes. Use `--font-mono` for the channel codes.
 
-- 가장 왼쪽은 에셋·컬렉션·망가 같은 큰 영역을 바꾸는 좁은 area rail이다.
-- Next to the area rail is the contextual index: Classification and Albums for Assets and the matching browsing context for Manga. Collections use the full content width without a sidebar; 쇼케이스 and 발매 캘린더 (manga: 신간) sit in the section bar's one row (see Collections shortcuts below) and open the existing PC views. Collection types, Asset kinds, Manga sources and Notes kinds use the shared section bar. Collections have no Library/Showcase mode. Manga can hide its sidebar from its header and restore it from the top bar; remember the choice per area and keep catalog search reachable.
+- Use the contextual index for Asset classifications and Albums, Manga sources and Archive folders. Collections use the full content width without a sidebar; 쇼케이스 and 발매 캘린더 (manga: 신간) sit in the section bar's one row (see Collections shortcuts below) and open the existing PC views. Collection types, Asset kinds, Manga sources and Notes kinds use the shared section bar. Collections have no Library/Showcase mode. Manga can hide its sidebar from its header and restore it from the top bar; remember the choice per area and keep catalog search reachable.
 - **Section bar (user, 2026-10-01):** the shared bar sits at the start of the list and scrolls away on both PC and tablet. Once off screen, the top-bar title reads `<area> · <section> ⌄`. On PC, resting the pointer on the top bar for 150 ms drops the bar below it; it closes 300 ms after the pointer leaves both the top bar and the section bar. Clicking the title toggles it. Sort/view controls remain at the bar's right. Merging the section bar into the top bar as one row was considered and declined; scroll-direction auto-hide remains rejected.
 - **Tablet shade (user, 2026-10-01):** pull down the top bar or tap its title to reveal the section bar; picking a section or scrolling the list closes it. The pull-down shade is retained without bounce. Collections shortcuts (쇼케이스, 발매 캘린더 / 신간) are icon + count buttons in the same row (see Collections shortcuts below; this replaced the former second shortcut row on 2026-10-02) and travel with the bar in the shade; on PC they open existing views rather than tablet overlays. References: `docs/prototypes/section-bar-20261001/README.md` and `docs/prototypes/collection-shortcuts-20261001/README.md`.
 - **Collections shortcuts (amended 2026-10-22):** one section-bar row on PC and tablet: type tabs, 쇼케이스, 캐릭터 (no count), and 발매 캘린더 or 신간 where supported. A single 보기 menu owns sort, personal-rating filter, layout and density/spine size. This supersedes the second shortcut row and separate sort/rating controls.
@@ -42,7 +41,7 @@ PC의 기본 shell은 **Chrome 03b B 좌측 중심 구조**다.
 - 화면별 정렬·필터·관리 기능은 그 문맥에 가장 가까운 인덱스나 임시 surface에 둔다. 빈 toolbar를 유지하기 위해 기능을 복제하지 않는다.
 - 창 제어는 한 곳에만 둔다. 입력·메뉴·슬라이더가 native drag region으로 오인되지 않아야 한다.
 - **Top bar (2026-10-02):** no square mark before any screen title. Index section labels and selection marks retain their own roles.
-- **더보기:** bottom-align the menu beside its rail button, without a header or close button; outside click and Escape close it.
+- Anchor 더보기 to its Top Deck trigger. Outside click and Escape close the panel.
 - **찾기 (Ctrl+Q):** Rank names by the current area: Assets prioritizes characters/folders/Albums, tags and artists; Collections prioritizes Works (current type first); Manga prioritizes manga Works; Notes prioritizes notes; the menu area prioritizes menus. Keep scope chips and five-item recent history. An empty query shows supported screen search, attention actions and recent items. See [Find priority](docs/prototypes/find-priority-20261013/README.md).
 
 <a id="home-accepted-2026-10-02"></a>
@@ -68,7 +67,7 @@ PC의 기본 shell은 **Chrome 03b B 좌측 중심 구조**다.
 ## 5. Typography와 색
 
 - Font (2026-09-28, replaces SUIT + Barlow): Pretendard for Korean and Latin text on PC and tablet. Japanese keeps Yu Gothic UI/Meiryo as fallback.
-- All numbers use Pretendard (user, 2026-09-29; Rajdhani retired): large standalone numbers take the `number` type role, and every numeric role uses tabular figures.
+- Ordinary UI numbers use Pretendard (user, 2026-09-29; Rajdhani retired): large standalone numbers take the `number` type role, and every numeric role uses tabular figures.
 - 폰트 파일과 라이선스를 앱에 포함해 오프라인에서도 표시한다. Segoe UI/Malgun Gothic은 폴백으로 유지한다.
 - Type sizes follow the four roles in section 12 (PC title 20 · body 15 · meta 12 · number 24). The 2026-09-08 sizes 13/16/18 are legacy and are removed as screens migrate.
 - 설정 → 일반의 앱 전체 배율은 80·90·100·110·125·150%를 지원하며 기본값은 100%다. WebView 배율로 모든 UI와 미디어를 함께 조절하고, 이 PC의 UI 설정에 저장해 다음 실행에도 적용한다.
@@ -81,7 +80,7 @@ PC의 기본 shell은 **Chrome 03b B 좌측 중심 구조**다.
 선택의 역할을 구분한다.
 
 - **Current location / slab**: the most specific navigation location uses `--color-sidebar-selection` / `--color-accent` with `--color-on-accent`, square corners, and `--selection-echo` (`--selection-echo-surface` on the standalone Settings surface). A selected row carries its own small dark mark (`--selection-mark-size`) at the right end; never add a separate ivory square to the left of or outside the row. Retain existing inner markers such as Classification tree icons. Blurred/decorative selection shadows remain banned.
-- **Parent context / tint**: when a parent level and a more specific child are both current, only the child keeps the slab. The parent (the area rail, Notes scopes) uses `--color-selection-context` with `--color-selection-context-text`; hover uses `--color-selection-context-hover`; no echo or mark. Collection type, `신간`, `발매 캘린더` and update-provider destinations remain slabs.
+- **Parent context / tint**: when a parent level and a more specific child are both current, only the child keeps the slab. Within a screen the parent (for example, a Notes scope) uses `--color-selection-context` with `--color-selection-context-text`; hover uses `--color-selection-context-hover`; no echo or mark. Collection type, `신간`, `발매 캘린더` and update-provider destinations remain slabs.
 - **Index section labels**: follow §12's faint `meta` role and add a 5px square (`--color-section-mark`) followed by a fading 1px hairline (`--section-label-rule`).
 - **복수 선택 필터**: 중성 회색 면, 반복 사각 표식 없음. 누런/올리브 selection은 사용하지 않는다.
 - **Asset selection (2026-10-02):** use the shared selected-image treatment and a check only on selected tiles. Do not show a select circle, including on hover (`f901c437` supersedes the first calm-grid mockup). Keep keyboard focus separate from selection.
@@ -161,7 +160,7 @@ Reference: [accepted calm Asset grid](docs/prototypes/assets-calm-20261002/READM
 - 모든 곳에 아이보리/베이지를 칠해 NieR 테마처럼 만들기.
 - fake retro, scanline, 기계 HUD, 과도한 Persona식 장식.
 - media 비율을 희생하는 획일적 crop.
-- 한 기능을 rail/index/topbar에 중복 노출.
+- Avoid duplicate actions across the Top Deck, local index and content header.
 - prototype 수치·가상 데이터·임시 레이블을 production contract로 하드코딩.
 
 디자인 판단이 애매하면 **alignment, hierarchy, state clarity, media visibility**를 장식보다 우선한다.
@@ -235,7 +234,7 @@ Leave out text the screen does not need: explanations, captions that restate wha
 | Meaning | Wording | Not |
 | --- | --- | --- |
 | Move to the trash (restorable) | 휴지통으로 | 삭제, 버리기, 휴지통으로 이동/보내기, 메모를 휴지통으로 |
-| Delete for good (inside 휴지통, 비밀 보관함) | 영구 삭제, 휴지통 비우기 | 삭제 alone for a trashed item |
+| Delete for good (inside 휴지통) | 영구 삭제, 휴지통 비우기 | 삭제 alone for a trashed item |
 | Bring an item back from the trash (assets, collections, memos) | 복원; the countdown reads `N일 후 영구 삭제` | 되살리기, 영구 삭제까지 N일 |
 | The user's own score | 내 별점 (average: 내 별점 평균) | 평점, 별점, 내 평점, 내 점수; provider scores keep `IGDB 평점` / `TMDB 평점` / `외부 평점` |
 | Pin | 고정 / 고정 해제 (state 고정됨) | 핀, 즐겨찾기 for pins |

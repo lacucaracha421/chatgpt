@@ -1,5 +1,7 @@
 # Lakomics Backlog
 
+2026-12-12 — [USB Private Vault follow-ups retired](lakomics-completed.md#usb-retirement) after `62f5b02d`. Historical theme rounds describe the screens at that time. Tablet theme parity remains open.
+
 Living source of truth for **active** Lakomics work only. Completed and superseded records live in [lakomics-completed.md](lakomics-completed.md).
 
 Amended 2026-10-22 at `2e8db984`: current member-run/favourite-character/picker source scope reconciled; three commit-backed DONE entries transferred with old anchors retained. The 2026-10-18 reconciliation below remains dated evidence. No new runtime/device/deployment check.
@@ -284,10 +286,6 @@ Status: `PARTIAL` — 2026-10-10 (`431e7721`): shuffled-order vitest failures tr
 - Rust `thumbnail_maintenance::tests::apply_limit_is_resumable_and_skips_completed_files` failed repeatedly inside the Codex sandbox but passes in a normal shell (2026-10-05); find the sandbox-sensitive dependency (filesystem/timing) before trusting either result.
 
 
-## VAULT-ENC-001 — Residual audit claims
-
-Status: `TODO` — low priority; kept when the vault's acceptance line was closed 2026-10-05 (ADR-0039). Original scan-error title/thumbnail preservation, full-image cache headers and per-tile-probe audit survivors are (unverified 2026-10-10); recheck the rewritten path only.
-
 <a id="ai-jev-002--jev-for-text-candidate-decisions-idea"></a>
 ## AI-JEV-002 — Text candidate decisions
 
@@ -444,11 +442,6 @@ Retained user decisions: PC first/tablet in the same round; one-time people reco
 
 AV jacket preference, cover review, wrap/spine fallbacks and director retirement are recorded in the [2026-10-18 checkpoint](lakomics-completed.md#closure-checkpoint--2026-10-18--home-cards-tablet-structure-and-performance). Remaining polish: none open; the committed link-label cleanup (`a3797fff`) and recorded inbox dismissal are in the [latest checkpoint](lakomics-completed.md#closure-checkpoint--2026-10-13--pc-feedback-jobs-reference-editor-and-resize). Arbitrary tablet portrait crop remains the residual scope in item 3.
 
-
-## USER-REQ-20261007 — Tablet 더보기 and one combined 휴지통
-
-Status: `PARTIAL` — delivered sections are accepted under the unmentioned-check rule; encrypted-vault placement is still unresolved. PC `1d2ff4bd`, tablet `90d7b557` / 0.9.41 implement Home 더보기 matching supported PC destinations, one asset/Collection/Notes 휴지통 and removal of scattered Library/Collection/rail entries. Those delivered checks are closed; see the [2026-10-18 checkpoint](lakomics-completed.md#closure-checkpoint--2026-10-18--home-cards-tablet-structure-and-performance). Preserve asset restore/empty/retention on PC, tablet restore-only and authority restoreWork.
-Encrypted-vault trash placement/unlock was requested for confirmation during design; the current shared trash tabs contain only assets/Collections/Notes (`trashSections.ts`). That part is not verified as implemented or explicitly dropped (unverified 2026-10-10); retain the placement decision.
 
 ## USER-FEEDBACK-20261005 — Requests of 2026-10-05
 

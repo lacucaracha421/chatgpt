@@ -30,7 +30,7 @@ Every data view follows `DESIGN.md` §12 "No flash on change". Check it when bui
 - A skeleton appears only on a screen's first load. Images swap through `StableImage` (the element that loaded the next image is the one shown); hide a loading element with inline style, never the `hidden` attribute. Video seeks hold the last good frame.
 - No fade or slide on content switches.
 - `src/shared/noFlash.test.ts` ratchets the patterns that caused past flashes (resets to empty, `<img hidden>`); a new occurrence fails. A deliberate reset (a different screen's first load, unmount) carries a `no-flash-ok: <reason>` comment on the same line. Lower the baseline with `UPDATE_NOFLASH_BASELINE=1` when a count goes down.
-- WebKitGTK (the PC app) shows flashes that Chrome and jsdom hide; say so when a change was not seen in the native app.
+- The native views use WebView2 on Windows and WebKitGTK on Linux. Report which view was inspected. Browser and jsdom checks can miss native flashes.
 
 ## Module 설계
 
@@ -89,21 +89,18 @@ Still write tests for real risks this project has hit: data loss and crash-safe 
 
 ## Project health commands
 
-Run targeted Rust tests through `bash scripts/cargo-test.sh -- <filter>` (several filters: `-- -- <f1> <f2>`) for process preflight, lock/hang visibility, and a timeout; workers use `CARGO_TARGET_DIR=_tools/app/src-tauri/target-worker` from the repository root. On Windows, where Git Bash cannot start inside the Codex sandbox, `powershell -NoProfile -File scripts/cargo-test.ps1` takes the same arguments and does the same.
+From the repository root use the command for the current platform.
 
-From the repository root, run `bash scripts/check-project.sh` before a batch delivery.
-It runs PC and tablet Vitest, both TypeScript checks, `cargo test --lib`, server
-unittest discovery, the performance kit Node tests, and collector tests from their
-owning packages. Suites run sequentially and continue after failures; the final
-table shows every exit result, duration, total time, and the temporary log directory.
-The command exits nonzero if any suite fails and warns below 20 GiB of free disk space.
-Each suite has a 900-second limit (`CHECK_TIMEOUT_SECONDS` overrides it); a timeout
-is reported as a failure. The script requires Bash and GNU coreutils.
-`CARGO_BUILD_JOBS` defaults to `2`; `SERVER_PYTHON` can select an existing interpreter
-instead of `server/lakomics-api/.venv/bin/python`. Install prerequisites separately;
-this command does not install packages, create a commit, or start the app. The results
-cover the current working tree, including concurrent edits, and do not establish
-native, Windows, Android device, or production acceptance.
+| Scope | Windows (PowerShell 7.2+) | Linux (Bash and GNU coreutils) |
+| --- | --- | --- |
+| Targeted Rust | `pwsh -NoProfile -File scripts/cargo-test.ps1 -- <filter>` | `bash scripts/cargo-test.sh -- <filter>` |
+| Full project | `pwsh -NoProfile -File scripts/check-project.ps1` | `bash scripts/check-project.sh` |
+
+The targeted wrappers check concurrent processes, report lock waits and slow tests, and enforce a timeout. Pass multiple filters after `-- --`. See `AGENTS.md` for the worker target directory and verification cadence.
+
+The full runners execute PC and tablet Vitest, both TypeScript checks, workspace Rust library tests, server discovery, performance kit tests and collector tests. They continue after a failed suite, print exit codes and durations, and return a nonzero exit code on failure. Logs are in the printed directory. On Windows the full runner keeps stdout and stderr separately in the ignored `.tmp/check-project/` directory. Targeted Rust logs go to `.tmp/cargo-test/`. Linux uses the system temporary directory. In PowerShell 7, `./scripts/check-project.ps1 -Suite perf,collector` selects only those groups. A subset provides evidence only for those groups.
+
+The default timeout is 900 seconds per group (`CHECK_TIMEOUT_SECONDS`). Both runners warn below 20 GiB free and default to two Cargo jobs. Set `SERVER_PYTHON` to override the server interpreter under `server/lakomics-api/.venv` (`Scripts/python.exe` on Windows, `bin/python` on Linux). They use installed dependencies and the working tree, including current edits. Native UI, device and production checks need separate evidence.
 
 Run `bash scripts/clean-build-caches.sh` to preview reclaimable Rust build caches;
 add `--apply` only when ready to delete the listed directories. It accepts only the

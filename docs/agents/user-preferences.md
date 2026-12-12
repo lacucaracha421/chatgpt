@@ -14,7 +14,7 @@ Status: current. Portable preferences the user stated in earlier sessions, for a
 
 ## Runs and verification
 
-- Keep test runs short: compile check plus the directly related tests for small fixes; no tests for purely visual edits. Run the full desktop suite and `npm run mobile:test` once per batch **before every commit** — scoped checks alone have broken the other client before.
+- Keep test runs short: compile check plus the directly related tests for small fixes; no tests for purely visual edits. For code batches run the full project check in `AGENTS.md` once before committing. It covers both desktop and tablet. Purely visual changes follow the rendering rule in `AGENTS.md`.
 - No over-cautious tests (2026-10-16): skip tests for situations this app cannot meet, exact CSS/source-text pins, and framework re-tests; see `docs/agents/implementation.md` (Writing tests).
 - Do not start a release build after every fix; build when the user asks or a batch is ready to try.
 - Watch long background jobs (builds, test suites, workers) for errors and report failures immediately; never mask an exit code.

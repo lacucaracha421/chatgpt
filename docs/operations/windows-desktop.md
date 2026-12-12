@@ -1,6 +1,15 @@
 # Windows desktop development
 
-Sandbox clarification — 2026-10-22: ordinary interactive development may use Git Bash, but Git Bash cannot start in this Codex sandbox. Use `powershell -NoProfile` and `powershell -NoProfile -File scripts/cargo-test.ps1 -- <filter>` from the repository root for targeted Rust checks. Do not substitute `pwsh`. WSL is an available setup, not a documentation-audit requirement; use the [server test guide](../../server/lakomics-api/tests/README.md) for existing native environments and restricted-runner limits. No WSL/service/dependency setup was performed here.
+## Checks from the repository root
+
+Use PowerShell 7.2 or later (`pwsh`) for the scripts below. In the December 2026 Windows session, Git Bash failed during initialization and Windows PowerShell 5.1 could not authorize the script. PowerShell 7 ran the targeted Rust tests and Vitest workers ran normally. Preserve host security settings.
+
+```powershell
+pwsh -NoProfile -File scripts/cargo-test.ps1 -- -p lakomics-archive --lib
+pwsh -NoProfile -File scripts/check-project.ps1
+```
+
+For a subset, run `./scripts/check-project.ps1 -Suite pc-tsc,tablet-tsc` inside PowerShell 7. The full command runs all eight groups. See [verification and log handling](../agents/implementation.md#project-health-commands). The ignored `.tmp/check-project/` and `.tmp/cargo-test/` directories retain logs across shell sessions. Use `npm.cmd` in PowerShell to avoid shell-specific script resolution.
 
 The main development PC runs Windows 11 since the 2026-10-04 move from Linux. This page records how
 work is done there; the application itself is the same React/Vite + Tauri app as on Linux
@@ -15,12 +24,8 @@ work is done there; the application itself is the same React/Vite + Tauri app as
 
 ## Shells and Git
 
-- Use Git Bash for Git, commit messages (heredocs) and POSIX scripts. Global `core.autocrlf=false`,
-  `core.eol=lf`, and the repository's `.gitattributes` (`* text=auto eol=lf`, `.bat`/`.cmd` CRLF) keep
-  the working tree LF. Tools that write CRLF (some editors, agents) must be normalized before commit.
-- PowerShell is for Windows administration. Windows PowerShell 5.1 writes a BOM and mangles
-  here-strings passed to native executables; prefer Git Bash for anything that feeds files or
-  multi-line text to a program.
+- Run Git directly in PowerShell. Use Git Bash for POSIX scripts where the host supports it.
+- Use UTF-8 without a BOM for source and documentation. When piping Korean text to a native executable set `$OutputEncoding = [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)` in the current session. Follow the line endings in `.gitattributes`.
 - `ssh` to the Cloud API host works from Windows OpenSSH (PowerShell); Git Bash's `ssh` has no known
   host entry for it. Tailscale SSH periodically asks for a browser check, which the user approves in
   their own terminal.
@@ -39,34 +44,29 @@ work is done there; the application itself is the same React/Vite + Tauri app as
 - Rust formatting rules from `AGENTS.md` apply unchanged (`rustfmt` per changed file, never write-mode
   `cargo fmt`).
 
-## Server tests (WSL)
+## Server tests
 
-The Cloud API suite runs in WSL (`Ubuntu-26.04`) with a dedicated virtual environment:
+The Windows runner uses `server/lakomics-api/.venv/Scripts/python.exe`. Set `SERVER_PYTHON` to the absolute path of another prepared interpreter if needed. A focused check from `server/lakomics-api` is `.\.venv\Scripts\python.exe -B -m unittest tests.test_asset_search_performance`. Large benchmarks are opt-in.
 
-```sh
-wsl -d Ubuntu-26.04 -- bash -lc 'cd /mnt/v/chatgpt/server/lakomics-api && ~/venvs/lakomics-api/bin/python -m unittest discover -s tests'
-```
+On 2026-12-12 the Windows sandbox denied a hard link in the server's temporary catalog fixture (`os.link`, WinError 5, `tests.test_manga_index`). A targeted reproduction is `.\.venv\Scripts\python.exe -B -m unittest -f tests.test_manga_index`. Rust artwork imports can fall back to a copy when hard links fail. A test expecting subsequent edits to propagate through a link may therefore fail in this session. Check each traceback before assigning the same cause to other failures. Keep the original checks and host restrictions in place.
 
-Known Windows-only failure: `test_media_thumbnail_encode … test_no_kind_leaves_a_partial_file_behind_on_an_unsupported_source`
-(Pillow/codec environment; exit 7 instead of 4). The Windows Python has no server packages by design.
-Codex workers cannot start WSL or Vitest's worker processes inside their sandbox (`spawn EPERM`); the
-controller runs those suites.
+For an existing WSL environment, the [server test guide](../../server/lakomics-api/tests/README.md) applies in the Linux checkout or mounted repository. Windows and WSL may have different codec support. Report the interpreter used and any failures separately.
 
 ## Android builds
 
-`ANDROID_SDK_ROOT`/`JAVA_HOME` are not set globally and `adb` is not on PATH; pass paths explicitly.
-Always rebuild the bundled frontend first — `android/build.py` packs whatever is in `android/assets`,
-and a stale bundle once shipped an APK with the previous version's screens:
+Locate the SDK and Java installation explicitly if they are absent from PATH. A sandbox may redirect `LOCALAPPDATA`. Verify the SDK location against the user profile before assuming it is missing.
+From the repository root in PowerShell 7, verify the local paths before building. Rebuild the frontend first because `android/build.py` packages the existing contents of `android/assets`.
 
-```sh
-cd _tools/app && npm run mobile:build && cd ../..
-PYTHON="$(cygpath -w "$(which python)")" python android/build.py \
-  --sdk-root C:/Users/laku/AppData/Local/Android/Sdk \
-  --java-home "C:/Program Files/Eclipse Adoptium/jdk-21.0.12.101-hotspot"
+```powershell
+$env:PYTHON = (Get-Command python.exe).Source
+$sdk = Join-Path $env:USERPROFILE 'AppData/Local/Android/Sdk'
+$jdk = 'C:/Program Files/Eclipse Adoptium/jdk-21.0.12.101-hotspot'
+Push-Location -LiteralPath _tools/app
+try {
+    npm.cmd run mobile:build
+    if ($LASTEXITCODE) { throw 'Mobile frontend build failed' }
+} finally { Pop-Location }
+& $env:PYTHON android/build.py --sdk-root $sdk --java-home $jdk
 ```
 
-`PYTHON` must point at the real interpreter because host tests call `python3`, which is only a Store
-stub on Windows. The signing keystore is the ignored `android/build/debug.keystore`. Install over
-Tailscale with `%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe` (`adb connect <tablet>:<port>`; the
-wireless-debugging port changes, ask the user). In Git Bash, prefix adb calls that take device paths
-with `MSYS_NO_PATHCONV=1`.
+The ignored local signing keystore is `android/build/debug.keystore`. For an authorized device check, use `platform-tools/adb.exe` under the verified SDK root. The wireless debugging port can change.

@@ -4,6 +4,10 @@ Start with the [repository overview](../README.md) for the product and applicati
 This map was reconciled on 2026-10-22 against `2e8db984`; it routes readers to retained
 references without renewing their dated acceptance or deployment evidence.
 
+On 2026-12-12 the PC navigation, Archive, retired USB interface and Windows checks were reviewed against `efdac804` and the working tree. Older dates still apply to other sections.
+
+For a new session, start with [AGENTS.md](../AGENTS.md). It also lists repository-local development and design tools.
+
 ## Start by task
 
 | Task | References |
@@ -13,6 +17,7 @@ references without renewing their dated acceptance or deployment evidence.
 | Browser capture, translation and picker | [Active Companion collector](../extension-list/README.md), [Cloud Capture](agents/cloud-capture.md) |
 | Cloud and domain authority | [Capture and sync](agents/cloud-capture.md), [authority product decisions](research/server-authority-v2-product-decisions-20260915.md), [ADR index](adr/README.md) |
 | Works and AV | [Product boundaries](agents/lakomics-works-handoff-v2.md), [presentation](agents/works-viewer-design.md), [server inbox](research/av-inbox-server-20261009.md), [person profiles](research/av-person-profile-edit-20261009.md) |
+| Archive (서고) | [Product scope](../README.md#archive-서고-pc-only), [desktop viewer](../_tools/app/src/archive/), [native index](../_tools/app/src-tauri/crates/lakomics-archive/) |
 | Assets and characters | [PC design](agents/pc-design-reference.md), [quiet classification](research/character-classification-quiet-workflow-design-20260911.md), [mobile character contract](agents/mobile-character-contract.md) |
 | Notes and ledger | [Accepted design](../DESIGN.md#notes-and-ledger-accepted-2026-10-02), [retained ledger contract](research/budget-notes-design-20260925.md) |
 | Performance or recovery | [Measurement method](agents/implementation.md#performance-work), [catalog troubleshooting](agents/catalog-troubleshooting.md), [PC migration and recovery](operations/pc-migration.md) |
@@ -46,8 +51,8 @@ Research is scoped evidence or design input, not runtime activation or an execut
 
 Use the current [Windows](operations/windows-desktop.md), [Linux](operations/linux-desktop.md)
 and [migration](operations/pc-migration.md) guides for commands and recovery boundaries.
-The [PowerShell Rust-test wrapper](../scripts/cargo-test.ps1) is available when Git Bash
-cannot start in the Windows sandbox.
+Windows uses PowerShell 7.2+ for [targeted Rust tests](../scripts/cargo-test.ps1)
+and [full project checks](../scripts/check-project.ps1).
 
 Measurement kits: [native desktop](../_tools/app/scripts/native-check/README.md),
 [frontend](../_tools/app/scripts/perf/README.md), [Android device](../android/tools/PERFORMANCE.md)

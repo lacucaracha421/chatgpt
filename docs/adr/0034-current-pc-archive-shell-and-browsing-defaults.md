@@ -1,6 +1,6 @@
 # ADR 0034 — Current PC archive shell and browsing defaults
 
-**Status:** Accepted
+**Status:** Accepted with amendments. The [Top Deck](../agents/theme-cassettepunk-spec.md) supersedes the left rail. Follow [DESIGN.md](../../DESIGN.md) for current controls and tooltip rules. The original decisions below record the earlier design.
 
 **Supersedes:**
 - `0013-justified-row-asset-gallery.md` as the exclusive/default PC Asset layout decision;

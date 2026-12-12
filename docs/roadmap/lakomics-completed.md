@@ -2,6 +2,14 @@
 
 This is the archive for completed, superseded, and historical Lakomics work. It is **not** a second backlog. New executable work belongs only in [lakomics-backlog.md](lakomics-backlog.md).
 
+<a id="usb-retirement"></a>
+## USB Private Vault retirement (2026-12-08)
+
+Commit `62f5b02d` removed the desktop implementation and tablet UI. This supersedes older follow-ups in this ledger.
+
+- **VAULT-ENC-001** — The residual scan-error, cache header and tile-probe audit applied to the removed browser. Retired without claiming those checks passed.
+- **USER-REQ-20261007** — The combined Assets, Collections and Notes Trash was delivered in `1d2ff4bd` and `90d7b557`. The remaining question about encrypted Trash placement no longer applies. Preserve PC restore, empty and retention controls, tablet restore and server authority.
+
 <a id="source-checkpoint--2026-10-22"></a>
 ## Source checkpoint — 2026-10-22
 

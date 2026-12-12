@@ -26,7 +26,9 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 # Cargo runs in the crate, but worker paths are normally supplied relative to the caller.
 # Windows PowerShell 5.1 (.NET Framework) has no GetFullPath(path, base); resolve against the current directory by hand.
 if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR = [IO.Path]::GetFullPath([IO.Path]::Combine((Get-Location).Path, $env:CARGO_TARGET_DIR)) }
-$log = Join-Path ([IO.Path]::GetTempPath()) ("lakomics-cargo-test.{0}.log" -f [IO.Path]::GetRandomFileName())
+$logDirectory = Join-Path $repoRoot '.tmp/cargo-test'
+[IO.Directory]::CreateDirectory($logDirectory) | Out-Null
+$log = Join-Path $logDirectory ("lakomics-cargo-test.{0}.log" -f [IO.Path]::GetRandomFileName())
 New-Item -ItemType File -Path $log | Out-Null
 "Log: $log"
 

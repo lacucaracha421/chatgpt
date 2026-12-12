@@ -3,7 +3,7 @@
 Current presentation amendment — 2026-10-22 (`2e8db984`): any second shortcut row or separate sort/rating controls below is superseded by the single row and 보기 menu. Manga/game/AV support spine shelves alongside flat cover grids, shared shelf pull-out/turn, zoom and optional sounds. Manga spine size is adjustable. Games support Switch, Switch 2, PS4, PS5 and PC with matching marks/spines; older unmarked-case prescriptions below are historical. Physical paperback parameters/budgets apply to that renderer, not every shelf. The former design-direction logs are retained in [the archive](../archive/agents/approved-design-direction.md) and [chrome archive](../archive/agents/approved-chrome-direction.md).
 
 > Status: current PC visual/interaction reference. The Android tablet shares the `DESIGN.md` §12 Foundation; PC is canonical and tablet differences are limited to touch, portrait layout and gestures.
-> Baseline: Lab 06 content direction + Chrome 03b B left-centric shell, integrated by commit `2d7bac2`, then refined by PC-UI-001 and PC-DECLUTTER-001.
+> The [PC theme](theme-cassettepunk-spec.md) controls navigation, color and surface treatment. Use the shared foundation in `DESIGN.md` for control behavior.
 > `DESIGN.md` is the short constitution; this file holds implementation-level design contracts. Product terms come from `CONTEXT.md`; feature behavior lives in its subsystem reference (Works: `lakomics-works-handoff-v2.md` and `works-viewer-design.md`; characters: `docs/research/character-classification-quiet-workflow-design-20260911.md`). Verification history lives in `docs/roadmap/lakomics-completed.md`.
 > Colors are named by their `_tools/app/src/styles/tokens.css` custom properties; read values there rather than copying hex literals.
 
@@ -19,34 +19,21 @@ Lakomics is a **media-first personal archive**, not a dashboard, launcher, strea
 
 The visual system is dark-neutral, square/rectilinear, low-radius, line-icon heavy, and border-led rather than card-led.
 
-Typography (user-approved 2026-09-28, replaces the 2026-09-06 SUIT + Barlow pairing): Pretendard for Korean and Latin UI, creator names and all numbers (Rajdhani retired 2026-09-29); numbers use tabular figures, large standalone ones the `number` role in `DESIGN.md` section 12. Keep the Japanese fallback. Numeric roles use tabular figures; dates and information-panel times use the meta size. Fonts and OFL notices are bundled for offline use (`styles/fonts.css`, `--font-ui`, `--font-numeric`).
+Typography (user-approved 2026-09-28, replaces the 2026-09-06 SUIT + Barlow pairing): Pretendard for Korean and Latin UI, creator names and ordinary numbers (Rajdhani retired 2026-09-29); numbers use tabular figures, large standalone ones the `number` role in `DESIGN.md` section 12. Keep the Japanese fallback and use `--font-mono` for the Top Deck codes. Numeric roles use tabular figures; dates and information-panel times use the meta size. Fonts and OFL notices are bundled for offline use (`styles/fonts.css`, `--font-ui`, `--font-numeric`).
 
-## 3. Chrome 03b shell
+## 3. Top Deck and contextual navigation
 
-```text
-┌──────┬──────────────────────┬──────────────────────────────────┐
-│ area │ contextual index     │ thin title/window region         │
-│ rail │                      ├──────────────────────────────────┤
-│      │ current-area nav     │ current location / transient     │
-│      │ folders / albums     │ state, then media content        │
-│      │ types / source       │                                  │
-│      ├──────────────────────┤                                  │
-│      │ contextual controls  │                                  │
-└──────┴──────────────────────┴──────────────────────────────────┘
-```
+Use one horizontal Top Deck for 홈, 에셋, 컬렉션, 망가, 서고, 메모 and 전송. The active channel keeps the cream slab. Keep the received-file count on 전송, the review indicator on 더보기 and the status center beside the window controls.
 
-### Area rail
-
-- Areas start with 홈, 에셋, 컬렉션, 망가, 메모, 전송 (plus 비밀 when the private vault is available). The tail holds `찾기` (the command/search palette, `Ctrl+Q`; it replaced `Ctrl+K` / `Ctrl+F` on 2026-10-05) and `더보기`, a panel listing pending queues (유사 검토, 미분류, 전송 when they have items) and destinations (작가, 다시보기, 통계, 휴지통, 설정). The `더보기` badge counts only pending similarity review; 전송 shows its own received-file count. The area order and the `작가` entry follow `layout/WorkspaceNavigation.tsx` and `layout/navigationEntries.tsx`.
-- More opens beside its rail button, bottom-aligned, without a header or close button; outside click or Escape dismisses it.
-- Work, sync and error status live in the titlebar status center beside the window controls, not as rail buttons.
-- The rail is narrow and visually weaker than the contextual index; its current area uses the parent-context tint (§7).
+- Open 찾기 with Ctrl+Q. Anchor 더보기 to its trigger and dismiss it on outside click or Escape. Use `layout/WorkspaceNavigation.tsx` and `layout/navigationEntries.tsx` for the current destinations.
+- The CSS name `workspace-rail` survives on the horizontal navigation. Keep the left column available for the current area's own index.
 - Switching areas preserves the owning screen state where the code supports it rather than resetting for visual neatness.
 
 ### Contextual index
 
 - **Assets**: broad scopes, Classification tree, Album tree, folder counts and user appearance.
 - **Collections** (amended 2026-10-22): no sidebar; one section-bar row holds types, 쇼케이스, 캐릭터 (no count), and 신간 / 발매 캘린더 where supported. One 보기 menu owns sort, personal-rating filter, layout and density/spine size. Open Works own their facts, personal state and management actions.
+- **Archive** (서고): show connected external roots and folders. Preserve the distinction between disconnecting a root and deleting files.
 - **Manga**: local/online/catalog context and controls owned by the corresponding browser. Hide the sidebar from its header and restore it from the top bar, remembering the choice per area; hiding it must leave catalog search reachable.
 - Do not merge a user Classification named “만화”, Collection type `manga`, local Manga Root, and Online Catalog into one concept (`CONTEXT.md`).
 
@@ -81,7 +68,7 @@ The Asset toolbar holds the title, search and 보기. Sort and tile size are ins
 
 Search is not the dominant daily action, so it has no persistent input.
 
-- The rail 찾기 palette (`Ctrl+Q`, including from a text field) searches names from data already on the device. Rank names by the current area: Assets prioritizes characters/folders/Albums, tags and artists; Collections prioritizes Works (current type first); Manga prioritizes manga Works; Notes prioritizes notes; the menu area prioritizes menus. Keep scope chips and five-item recent history. The current screen’s own search appears first where supported; an empty query shows attention actions and recent items. Tablet shares the cross-name Find contract.
+- The Top Deck 찾기 palette (`Ctrl+Q`, including from a text field) searches names from data already on the device. Rank names by the current area: Assets prioritizes characters/folders/Albums, tags and artists; Collections prioritizes Works (current type first); Manga prioritizes manga Works; Notes prioritizes notes; the menu area prioritizes menus. Keep scope chips and five-item recent history. The current screen’s own search appears first where supported; an empty query shows attention actions and recent items. Tablet shares the cross-name Find contract.
 - An applied query stays visible as a query badge in the view header with a direct `검색 해제` (the palette offers it too). Dismissing the palette never clears an applied query.
 - Online Catalog keeps its own search surface with suggestions/autocomplete and language/scope semantics.
 - Assets have no general text-search query contract. Do not fake one or add a new index/search engine for symmetry.
@@ -109,7 +96,7 @@ Asset selection is intentionally quieter than navigation selection.
 - Keep tile geometry stable when selection changes; do not add a caption or decorative outer frame.
 - Heart state is membership in the designated 마음에 들어요 album, which cannot be deleted. The role is stored, not inferred from an arbitrary same-named album. A tile heart acts only on that tile, independent of multi-selection.
 - Keyboard focus stays independently visible.
-- Multi-selection actions use the existing selection bar/context flow without shifting the rail, index or header.
+- Multi-selection actions use the existing selection bar/context flow without shifting the Top Deck, index or header.
 
 ## 7. Selection and control states
 
@@ -118,7 +105,7 @@ Asset selection is intentionally quieter than navigation selection.
 - **Slab — most specific current location.** Background `--color-sidebar-selection` / `--color-accent`, text `--color-on-accent`, radius 0, box shadow `--selection-echo` (`--selection-echo-surface` on the standalone Settings surface). Applies to classification rows, quick views, pins, index links (Collection types, 신간, 발매 캘린더, 더보기 lists), update-provider destinations and Settings sections. Slab hover stays ivory (`--color-accent-hover`).
 - **Selected-row mark.** A selected index/list row is the ivory slab with its own small dark square (`--selection-mark-size`, `currentColor`) at the right end. Never add a separate small ivory square cursor to the left of or outside the row; it duplicates that mark (user, 2026-09-26). `--selection-cursor-offset` has no consumer; `--selection-cursor-size` survives only as the section-label mark size. Classification tree rows keep their folder icon and inner treatment.
 - **Echo.** A hard 1px `--color-selection-echo` line offset 3px right/down; the double shadow masks the interior with the panel background so only the right/bottom outline shows. Blurred or decorative selection shadows remain banned.
-- **Tint — parent context (N4 parent-tint rule).** When a parent level and a more specific child are both current, only the most specific keeps the slab; the parent uses `--color-selection-context` with `--color-selection-context-text`, hover `--color-selection-context-hover`, and no echo or mark. Current users: the area rail, Notes scopes and the ledger segments. Never show two slabs for different levels of the same hierarchy.
+- **Tint — parent context (N4 parent-tint rule).** When a parent level and a more specific child are both current, only the most specific keeps the slab; the parent uses `--color-selection-context` with `--color-selection-context-text`, hover `--color-selection-context-hover`, and no echo or mark. Apply this within Notes scopes and ledger segments. The Top Deck keeps its selected channel. Never show two slabs for different levels of the same hierarchy.
 - **Cards.** A selected card (e.g. a Notes card) keeps its layout and uses only a 1px `--color-accent` outline, without the 3px echo or a slab fill.
 - **Index section labels.** `.workspace-section-label` and index `.chrome-settings-group > legend` use the §12 faint `meta` role and show a small square (`--color-section-mark`) before the text and a 1px fading hairline (`--section-label-rule`) filling the width.
 
@@ -197,7 +184,7 @@ Wheel on PC and pinch on tablet zoom the object from 0.6× to 2.5×; retain drag
 - Do not fill the bottom bar with asset counts or generic “drag files here” text just because space exists.
 - Show real ingestion/progress/error state when it matters (status center).
 - Empty state: use a faint 32px icon and one line; add a button only when there is a real next step.
-- Avoid repeating area names, subtitles and counts already evident from the rail/index/content.
+- Avoid repeating area names, subtitles and counts already evident from the Top Deck, index or content.
 
 ### Home, memo and ledger
 
@@ -219,7 +206,7 @@ Keep state with the feature that owns it; the shell relocates controls and prese
 
 | Responsibility | Current entry points (`_tools/app/src/`) |
 | --- | --- |
-| Shell / area rail / contextual index | `layout/WorkspaceChrome.tsx`, `WorkspaceNavigation.tsx`, `MorePanel.tsx`, `navigationEntries.tsx`, `ViewToolbar.tsx`, `WindowControls.tsx` |
+| Shell / Top Deck / contextual index | `layout/WorkspaceChrome.tsx`, `WorkspaceNavigation.tsx`, `MorePanel.tsx`, `navigationEntries.tsx`, `ViewToolbar.tsx`, `WindowControls.tsx` |
 | Status center | `layout/StatusCenter.tsx` |
 | Search | `layout/CommandPalette.tsx`, `ChromeSearch.tsx`, `SearchSurface.tsx` (Online Catalog), owning browser query state |
 | Anchored settings / floating UI | `shared/ui/AnchoredPanel.tsx`, `Menu.tsx`, `ContextMenu.tsx` |

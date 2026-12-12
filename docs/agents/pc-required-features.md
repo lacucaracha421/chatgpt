@@ -13,7 +13,7 @@ no native, device or live-server check was performed in this pass.
 - Classification folder move/delete and deep tree reorganization. Tablet can create/rename child folders and edit icons/colors.
 - Artist merge/detach, auto-tag management, similarity computation and review application, catalog baseline publication and duplicate-edition application.
 - Local file/folder import, manga folder/ZIP/CBZ import, local manga access and native drag-out; original video derivatives/transcoding and local analysis jobs.
-- Private Vault creation/write management; tablet can read an attached vault through Android storage access.
+- Archive (서고) root management, local indexing and playback of linked external files.
 - Local jacket import/cropping and local/Wikimedia portrait tools. Arbitrary tablet portrait crop remains [AV-AUTHORITY-001](../roadmap/lakomics-backlog.md#av-authority-001--av-acceptance-and-remaining-profile-polish).
 - Metadata backup/recovery tools, subject to authority-aware fencing: adopted server authority refuses whole-database snapshot restore. See [PC migration](../operations/pc-migration.md).
 

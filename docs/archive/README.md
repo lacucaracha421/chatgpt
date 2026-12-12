@@ -7,6 +7,10 @@ Use the [current documentation map](../README.md), [Windows](../operations/windo
 [Linux](../operations/linux-desktop.md) and [migration guide](../operations/pc-migration.md)
 for current guidance, and the [backlog](../roadmap/lakomics-backlog.md) for pending work.
 
+## Retired mobile prototype
+
+The [former Pages workflow](mobile-pages.yml) copied the removed root `mobile/` tree. It is retained here as history, outside GitHub Actions. The [Android build](../../android/README.md) packages the current client.
+
 ## Index
 
 Moved on 2026-10-22 from audited revision `2e8db984`: 108 classification units,

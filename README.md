@@ -14,15 +14,16 @@ through the Cloud API, and a browser collector saves media while browsing.
 | Cloud API | Serve shared library reads, authoritative changes, captures, releases, cards, and transfers | FastAPI server and object storage | [Cloud reference](docs/agents/cloud-capture.md) |
 | Browser collector | Capture media, translate text/images, process YouTube subtitles, and insert library images into Arca Live posts | Chromium MV3; desktop browsers and supported Android extension browsers | [Lakomics Companion](extension-list/README.md) |
 
-This guide describes reachable features in the source checked on 2026-10-22 at `2e8db984`,
-not installed-client versions or a new live-service/device verification.
+The original inventory covers source at `2e8db984` (2026-10-22). Navigation, Archive
+and Private Vault status were reconciled against `efdac804` on 2026-12-12.
+Installed clients and deployed services may differ.
 Features are for **PC and tablet** unless marked otherwise. Connection,
 publication, provider credentials, or a running PC may be required as stated.
 
 ### Find your way
 
-- Open Home (홈), Assets (에셋), Collections (컬렉션), Manga (망가, PC), Catalog (카탈로그, tablet), and Notes (메모) from main navigation.
-- Open Transfer (전송), Artists (작가), Unsorted (미분류), Similarity Review (유사 검토), Trash (휴지통), and Settings (설정) from their entries or More (더보기).
+- On PC, the Top Deck opens 홈, 에셋, 컬렉션, 망가, 서고, 메모 and 전송. Use 찾기 (Ctrl+Q) or 더보기 for other destinations.
+- On the tablet, use 카탈로그 for online manga and 더보기 for additional destinations.
 - Use Find (찾기) to jump to a Work, folder, character, tag, artist, note, menu, or settings section by name, with Korean initial-consonant matching.
 - Search the current area from its search control, or narrow Find results with its scope choices.
 - Return through the current area's history; PC Escape/mouse Back and Android Back close the foremost surface before leaving its screen.
@@ -30,6 +31,13 @@ publication, provider credentials, or a running PC may be required as stated.
 See [product vocabulary](CONTEXT.md): an Asset is a managed media file; a
 classification folder organizes it; an Album is a manually assembled list;
 a Collection represents a Work. Online Catalog is a separate browsing area.
+
+## Archive (서고, PC only)
+
+Connect an external folder to browse images and videos in place. Disconnecting it removes
+its Archive index, tags and playback history. The original files stay on disk.
+The USB Private Vault interface was retired in `62f5b02d`. The managed Media Vault
+for imported Assets remains in use.
 
 ## Home (홈)
 
@@ -344,7 +352,6 @@ read its older PC-authority descriptions alongside current domain contracts.
 - Cache cloud media, enable thumbnail prefetch, inspect usage, and clear cached media in Settings.
 - Select media through the read-only DocumentsProvider or supported Android Photo Picker integration; recipient compatibility varies.
 - Save temporary images through the device flow without permanent ingestion.
-- Unlock an attached encrypted vault through Android folder access and browse folders/media independently of cloud caching.
 - Configure connection/device transfer credentials, privacy/NSFW options, and storage controls in tablet Settings.
 
 See [Android setup and limitations](android/README.md). The tablet collector
@@ -405,15 +412,12 @@ See the [collector guide](extension-list/README.md) for gestures and pairing.
 - Enable Saving mode (절약 모드) manually or after configured PC inactivity to reduce heavy work, then return gradually to normal.
 - Inspect running/queued imports, media preparation, character work, and synchronization in the PC Work panel (작업).
 
-### Trash, backups, and private vault
+### Trash and backups
 
 - Open combined Trash (휴지통) for Assets, Collections, and Notes and restore records of the selected kind.
 - Set PC Asset Trash retention, disable automatic deletion, or explicitly empty Asset Trash.
 - Metadata recovery does not replace missing originals. Full-database snapshot restore is fenced after server authority adoption; use only the recovery actions available for the active library and follow the [migration guide](docs/operations/pc-migration.md).
 - Inspect server recovery points and available replica/replication repair controls in PC advanced settings; snapshot controls may be unavailable under active authority.
-- Create/open an encrypted Private Vault (비밀 보관함), manage password/recovery setup, and lock it independently of Privacy mode — PC-only setup.
-- Import vault images/videos/folders, organize folders, export media, and manage vault Trash — PC-only management.
-- Browse/view an unlocked attached vault on tablet; it is separate from normal Assets and Notes.
 
 ### Statistics and optional play
 
@@ -446,9 +450,8 @@ npm run tauri -- dev
 ```
 
 The current desktop package and shared mobile frontend are under `_tools/app/`.
-From the repository root, use `bash scripts/check-project.sh` for the full check
-and `bash scripts/cargo-test.sh -- <filter>` for targeted Rust tests; on Windows,
-`powershell -NoProfile -File scripts/cargo-test.ps1 -- <filter>` is the sandbox alternative.
+Run the [project checks](docs/agents/implementation.md#project-health-commands) from the repository root.
+Use `pwsh -NoProfile -File scripts/check-project.ps1` on Windows or `bash scripts/check-project.sh` on Linux.
 
 Use a disposable library for development verification. Read [AGENTS.md](AGENTS.md)
 for repository workflow and production-library boundaries. Android uses its own
