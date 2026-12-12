@@ -1,0 +1,129 @@
+/* Shared by the PC workspace, tablet and detached book controls. */
+:root {
+  --graphite-gap-icon: 5px;
+  --graphite-gap-compact: 6px;
+  --graphite-inset-tool: 7px;
+  --graphite-inset-row: 10px;
+  --graphite-inset-group: 14px;
+  --graphite-inset-page: 18px;
+  --graphite-inset-page-max: 30px;
+  --graphite-label-size: 13px;
+}
+
+/* Retained screens opt in individually. Radix mounts menus outside the app shell. */
+[data-design="graphite"],
+:where(body:has(.app-shell[data-design="graphite"])) :is(.ui-menu, .ui-anchored-panel) {
+  color-scheme: light;
+  --color-bg: #fff;
+  --color-sidebar: #f3f3f4;
+  --color-panel: #f8f8fa;
+  --color-surface: #f6f6f7;
+  --color-surface-elevated: #fff;
+  --color-surface-hover: #ebebed;
+  --color-surface-pressed: #dedee1;
+  --color-control: #ededf0;
+  --color-control-hover: #e3e3e6;
+  --color-control-pressed: #d8d8dc;
+  --color-selected: #e1e1e4;
+  --color-text: #1d1d20;
+  --color-text-secondary: #46464d;
+  --color-muted: #62626c;
+  --color-faint: #74747d;
+  --color-accent: #505057;
+  --color-on-accent: #fff;
+  --color-accent-hover: #424248;
+  --color-accent-pressed: #303036;
+  --color-border: #e5e5e8;
+  --color-border-strong: #d9d9dd;
+  --color-border-hover: #b7b7bd;
+  --color-signal-orange: #b74919;
+  --color-signal-violet: #9051db;
+  --color-signal-teal: #147084;
+  --color-signal-ochre: #c47600;
+  --color-signal-moss: #128459;
+  --color-success: #087e5b;
+  --color-danger: #bd3131;
+  --color-heart: #df3935;
+  --color-overlay: rgb(16 16 20 / 30%);
+  --shadow-floating: 0 2px 4px rgb(0 0 0 / 5%), 0 10px 28px rgb(0 0 0 / 13%);
+  --shadow-dialog: 0 16px 52px rgb(0 0 0 / 21%);
+  --color-well: var(--color-panel);
+  --color-toolbar: var(--color-bg);
+  --color-cal-bg: var(--color-bg);
+  --color-cal-grid: var(--color-border);
+  --color-surface-raised: var(--color-surface-elevated);
+  --color-text-muted: var(--color-muted);
+  --color-sidebar-hover: var(--color-surface-hover);
+  --color-sidebar-connector: var(--color-border-strong);
+  --color-sidebar-selection: var(--color-accent);
+  --color-selection-context: var(--color-selected);
+  --color-selection-context-text: var(--color-text);
+  --color-selection-context-hover: var(--color-control-hover);
+  --color-selection-echo: var(--color-accent);
+  --color-filter-selected: var(--color-selected);
+  --color-filter-text: var(--color-text);
+  --color-filter-border: var(--color-border-strong);
+  --color-filter-hover: var(--color-control-hover);
+  --color-filter-hover-border: var(--color-border-hover);
+  --color-focus: var(--color-accent);
+  --asset-selection-tint: color-mix(in srgb, var(--color-accent) 14%, transparent);
+  --color-section-mark: transparent;
+  --section-label-rule: none;
+  --bevel-catchlight: transparent;
+  --bevel-catchlight-hi: transparent;
+  --shadow-keycap: none;
+  --shadow-recessed: none;
+  --type-caption: 11px;
+  --type-label: var(--graphite-label-size);
+  --type-body: 14px;
+  --type-heading: 16px;
+  --radius-tile: 3px;
+  --radius-control: 7px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-dialog: 12px;
+  --radius-mark: 5px;
+  --radius-selection: 6px;
+  --toolbar-height: 52px;
+  --chrome-context-height: var(--toolbar-height);
+  --inspector-width: clamp(260px, 21vw, 340px);
+  color: var(--color-text);
+}
+
+:root[data-theme="dark"] [data-design="graphite"],
+:root[data-theme="dark"] :where(body:has(.app-shell[data-design="graphite"])) :is(.ui-menu, .ui-anchored-panel) {
+  color-scheme: dark;
+  --color-bg: #1d1d20;
+  --color-sidebar: #27272b;
+  --color-panel: #242428;
+  --color-surface: #2a2a2e;
+  --color-surface-elevated: #333338;
+  --color-surface-hover: #343439;
+  --color-surface-pressed: #404047;
+  --color-control: #35353a;
+  --color-control-hover: #414146;
+  --color-control-pressed: #4b4b52;
+  --color-selected: #424248;
+  --color-text: #f5f5f7;
+  --color-text-secondary: #d6d6dc;
+  --color-muted: #b0b0b8;
+  --color-faint: #a0a0aa;
+  --color-accent: #d4d4da;
+  --color-on-accent: #1c1c20;
+  --color-accent-hover: #eaeaef;
+  --color-accent-pressed: #b9b9c0;
+  --color-border: #36363a;
+  --color-border-strong: #44444a;
+  --color-border-hover: #626268;
+  --color-signal-orange: #ff935b;
+  --color-signal-violet: #bf93ff;
+  --color-signal-teal: #59c8df;
+  --color-signal-ochre: #ffb642;
+  --color-signal-moss: #67c799;
+  --color-success: #5acc9d;
+  --color-danger: #ff807b;
+  --color-heart: #ff5e58;
+  --color-overlay: rgb(0 0 0 / 54%);
+  --shadow-floating: 0 10px 28px rgb(0 0 0 / 37%);
+  --shadow-dialog: 0 16px 52px rgb(0 0 0 / 52%);
+}

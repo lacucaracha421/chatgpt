@@ -1,4 +1,5 @@
-import { MagnifyingGlassIcon, PlusIcon } from "@heroicons/react/24/outline";
+import { MagnifyingGlassIcon, PlusIcon, MoonIcon, SunIcon, Squares2X2Icon, FolderIcon, UserIcon, Square2StackIcon } from "@heroicons/react/24/outline";
+import { BookOpenIcon } from "@heroicons/react/24/solid";
 import { AREA_ICONS } from "../shared/ui/areaIcons";
 import type { IconGlyph } from "../shared/ui/IconButton";
 import { SidebarCloseIcon } from "../shared/ui/SidebarIcons";
@@ -12,6 +13,7 @@ import type { AssetView, CollectionType, CollectionSummary } from "../library/ty
 import { useOptionalLibrary } from "../library/LibraryContext";
 import { ArtistIndex, isArtistView } from "../artists/ArtistIndex";
 import { useArtistOverview } from "../artists/artistStore";
+import { useGraphite } from "./AppShell";
 import { useFindData } from "./findData";
 import { rememberRecent } from "./findModel";
 import { CommandPalette } from "./CommandPalette";
@@ -50,12 +52,15 @@ export function isIndexToggleableArea(area: string): boolean {
   return TOGGLEABLE_INDEX_AREAS.has(area);
 }
 type RailArea = "home" | "assets" | "collections" | "manga" | "archive" | "notes" | "exchange";
-const RAIL_AREAS: { key: RailArea; label: string; Icon: IconGlyph }[] = [
+type AreaButton = { key: RailArea; label: string; Icon: IconGlyph };
+const LIBRARY_AREAS: AreaButton[] = [
   { key: "home", label: "홈", Icon: AREA_ICONS.home },
   { key: "assets", label: "에셋", Icon: AREA_ICONS.assets },
   { key: "collections", label: "컬렉션", Icon: AREA_ICONS.collections },
   { key: "manga", label: "망가", Icon: AREA_ICONS.manga },
   { key: "archive", label: "서고", Icon: AREA_ICONS.archive },
+];
+const TOOL_AREAS: AreaButton[] = [
   { key: "notes", label: "메모", Icon: AREA_ICONS.notes },
   { key: "exchange", label: "전송", Icon: AREA_ICONS.exchange },
 ];
@@ -84,6 +89,7 @@ type Props = {
 };
 
 export function WorkspaceNavigation({ view, requestedView = view, settling = false, collectionType, width, onWidthChange, onNavigate, assetNavigation, reviewCount, trashCount, unsortedCount = null, onQueuesRequested, onImportFiles, places, collections = [], windowTail }: Props) {
+  const graphite = useGraphite();
   const chrome = useWorkspaceChrome();
   const area = workspaceArea(view);
   const requestedArea = workspaceArea(requestedView);
@@ -97,8 +103,8 @@ export function WorkspaceNavigation({ view, requestedView = view, settling = fal
   const areaName = { home: "홈", assets: "에셋", collections: "컬렉션", manga: "망가", archive: "서고", notes:"메모", exchange: "전송", manage: "더보기" }[area];
   const artistView = isArtistView(view);
   const areaTitle = view.kind === "settings" ? "설정" : area === "manage" ? "더보기" : areaName;
-  const canToggleIndex = isIndexToggleableArea(area) && chrome != null;
-  const hideIndex = !hasWorkspaceIndex(view, collections, chrome?.meta ?? null);
+  const canToggleIndex = (graphite || isIndexToggleableArea(area)) && chrome != null;
+  const hideIndex = !graphite && !hasWorkspaceIndex(view, collections, chrome?.meta ?? null);
   // Hidden by the user, the index stays mounted: its search dialog and content survive and come back without reloading.
   const indexHiddenByUser = canToggleIndex && chrome.indexHidden[area] === true;
   const indexClosed = hideIndex || indexHiddenByUser;
@@ -198,7 +204,7 @@ export function WorkspaceNavigation({ view, requestedView = view, settling = fal
     return () => window.removeEventListener("keydown", shortcut);
   }, []);
   if (!hideIndex) indexContent.current = <aside className="workspace-index" inert={chrome?.pending || indexHiddenByUser || undefined} style={{ "--workspace-index-width": `${width}px` } as CSSProperties} aria-label="탐색 인덱스">
-      <header className="workspace-index__head" aria-label={areaName} data-tauri-drag-region="deep">
+      {!graphite && <header className="workspace-index__head" aria-label={areaName} data-tauri-drag-region="deep">
         <span className="workspace-index__title" aria-hidden="true">{areaTitle}</span>
         <div className="workspace-index__head-actions">
           {canToggleIndex && <Button type="button" size="icon" variant="ghost" aria-label="사이드바 숨기기" onClick={() => chrome.setIndexHidden(area, true)}><SidebarCloseIcon aria-hidden="true" /></Button>}
@@ -206,9 +212,9 @@ export function WorkspaceNavigation({ view, requestedView = view, settling = fal
           <ChromeTarget name="actions" />
           {area === "assets" && !chrome?.meta?.actions && onImportFiles && <button type="button" className="ui-button ui-button--icon ui-button--ghost" aria-label="파일 가져오기" aria-description="선택한 파일을 라이브러리로 가져오기" onClick={onImportFiles}><PlusIcon aria-hidden="true" /></button>}
         </div>
-      </header>
+      </header>}
+      {area === "assets" && <AssetIndexTop graphite={graphite} unsortedCount={unsortedCount} view={view} onNavigate={onNavigate} totalCount={assetTotalCount} artistCount={artistOverview?.main ?? null} albumCount={places?.albums.length ?? null} />}
       <div className="workspace-index__scroll">
-        {area === "assets" && <AssetIndexTop view={view} onNavigate={onNavigate} totalCount={assetTotalCount} artistCount={artistOverview?.main ?? null} albumCount={places?.albums.length ?? null} />}
         <div hidden={area !== "assets" || artistView} className="workspace-index__assets">{assetNavigation}</div>
         {artistView && <ArtistIndex view={view} onNavigate={onNavigate} />}
         <ChromeTarget name="navigation" className="workspace-index__view-navigation" />
@@ -229,37 +235,72 @@ export function WorkspaceNavigation({ view, requestedView = view, settling = fal
         }}
       />
     </aside>;
-  return <div className="workspace-navigation">
-    <header className="workspace-top-deck" data-tauri-drag-region="deep">
-      <DatumRibbon />
-      <div className="workspace-top-deck__row" data-tauri-drag-region="deep">
-        <nav className="workspace-rail" aria-label="주요 영역" data-tauri-drag-region="deep">
-          <span className="workspace-mark" data-tauri-drag-region="deep">
-            <img src={lakomicsMark} alt="Lakomics" width="22" height="22" />
-            <span className="workspace-mark__word" aria-hidden="true">LAKOMICS</span>
-          </span>
-          <div className="workspace-deck__channels">
-            {RAIL_AREAS.map(({ key, label }, index) => {
-              const count = key === "exchange" ? exchangeCount : 0;
-              const code = String(index + 1).padStart(2, "0");
-              return <button key={key} type="button" className="workspace-rail__item"
-                data-code={code}
-                aria-current={requestedArea === key ? "page" : undefined}
-                aria-description={count > 0 ? `받은 파일 ${count}개` : undefined}
-                onClick={() => enterArea(key)}>
-                <span>{label}</span>
-                {count > 0 && <CountBadge variant="teal" className="workspace-rail__count" aria-hidden="true" value={count} max={99} />}
-              </button>;
-            })}
-          </div>
-          <div className="workspace-rail__tail">
-            <button ref={paletteButton} type="button" className="workspace-rail__item workspace-deck__find" aria-label="찾기" aria-keyshortcuts="Control+Q"
-              aria-description={searchInfo ? `${searchInfo.scope}에서 검색하거나 이름으로 이동 (Ctrl+Q)` : "이름으로 이동하거나 명령 실행 (Ctrl+Q)"} onClick={openPalette}>
-              <MagnifyingGlassIcon aria-hidden="true" />
-              <kbd className="workspace-rail__hint" aria-hidden="true">Ctrl Q</kbd>
-            </button>
-            <MorePanel entries={moreEntries} current={requestedArea === "manage"} onOpenChange={(open) => { if (open) queuesRequested.current?.(); }} />
-          </div>
+  const [dark, setDark] = useState(() => document.documentElement.dataset.theme === "dark");
+  const toggleTheme = () => {
+    document.documentElement.dataset.theme = dark ? "light" : "dark";
+    setDark(!dark);
+  };
+  const railButton = ({ key, label, Icon }: AreaButton) =>
+    <button key={key} type="button" className="graphite-channel" aria-label={label} title={label}
+      aria-current={requestedArea === key ? "page" : undefined} onClick={() => enterArea(key)}>
+      <Icon aria-hidden="true" />
+      <span>{label}</span>
+      {key === "exchange" && exchangeCount > 0 && <CountBadge variant="teal" value={exchangeCount} max={99} />}
+    </button>;
+  const more = <MorePanel entries={moreEntries} current={requestedArea === "manage"} onOpenChange={(open) => { if (open) queuesRequested.current?.(); }} />;
+  return <div className="workspace-navigation" data-collapsed={graphite && indexHiddenByUser || undefined}
+    style={graphite ? { "--workspace-index-width": `${width}px` } as CSSProperties : undefined}>
+    <header className={graphite ? "graphite-top" : "workspace-top-deck"} data-tauri-drag-region="deep">
+      {!graphite && <DatumRibbon />}
+      <div className={graphite ? undefined : "workspace-top-deck__row"} data-tauri-drag-region="deep">
+        <nav className={graphite ? "graphite-nav" : "workspace-rail"} aria-label="주요 영역" data-tauri-drag-region="deep">
+          {graphite ? <>
+            <div className="graphite-primary">
+              <div className="graphite-brand" data-tauri-drag-region="deep">
+                <BookOpenIcon aria-hidden="true" />
+                <strong>Lakomics</strong>
+                {canToggleIndex && !indexHiddenByUser && <Button type="button" size="icon" variant="ghost" aria-label="사이드바 숨기기" onClick={() => chrome.setIndexHidden(area, true)}><SidebarCloseIcon aria-hidden="true" /></Button>}
+              </div>
+              <button ref={paletteButton} type="button" className="graphite-search" aria-label="찾기" aria-keyshortcuts="Control+Q" title="통합 검색 (Ctrl Q)" onClick={openPalette}>
+                <MagnifyingGlassIcon aria-hidden="true" /><span>통합 검색</span><kbd>Ctrl Q</kbd>
+              </button>
+              <div className="graphite-areas">{LIBRARY_AREAS.map(railButton)}</div>
+            </div>
+            <div className="graphite-secondary">
+              {TOOL_AREAS.map(railButton)}
+              <button type="button" aria-label={dark ? "라이트 모드" : "다크 모드"} title={dark ? "라이트 모드" : "다크 모드"} onClick={toggleTheme}>
+                {dark ? <SunIcon aria-hidden="true" /> : <MoonIcon aria-hidden="true" />}
+              </button>
+              {more}
+            </div>
+          </> : <>
+            <span className="workspace-mark" data-tauri-drag-region="deep">
+              <img src={lakomicsMark} alt="Lakomics" width="22" height="22" />
+              <span className="workspace-mark__word" aria-hidden="true">LAKOMICS</span>
+            </span>
+            <div className="workspace-deck__channels">
+              {[...LIBRARY_AREAS, ...TOOL_AREAS].map(({ key, label }, index) => {
+                const count = key === "exchange" ? exchangeCount : 0;
+                const code = String(index + 1).padStart(2, "0");
+                return <button key={key} type="button" className="workspace-rail__item"
+                  data-code={code}
+                  aria-current={requestedArea === key ? "page" : undefined}
+                  aria-description={count > 0 ? `받은 파일 ${count}개` : undefined}
+                  onClick={() => enterArea(key)}>
+                  <span>{label}</span>
+                  {count > 0 && <CountBadge variant="teal" className="workspace-rail__count" aria-hidden="true" value={count} max={99} />}
+                </button>;
+              })}
+            </div>
+            <div className="workspace-rail__tail">
+              <button ref={paletteButton} type="button" className="workspace-rail__item workspace-deck__find" aria-label="찾기" aria-keyshortcuts="Control+Q"
+                aria-description={searchInfo ? `${searchInfo.scope}에서 검색하거나 이름으로 이동 (Ctrl+Q)` : "이름으로 이동하거나 명령 실행 (Ctrl+Q)"} onClick={openPalette}>
+                <MagnifyingGlassIcon aria-hidden="true" />
+                <kbd className="workspace-rail__hint" aria-hidden="true">Ctrl Q</kbd>
+              </button>
+              {more}
+            </div>
+          </>}
         </nav>
         {windowTail && <div className="workspace-deck__window-tail">{windowTail}</div>}
       </div>
@@ -271,7 +312,9 @@ export function WorkspaceNavigation({ view, requestedView = view, settling = fal
   </div>;
 }
 
-function AssetIndexTop({ view, onNavigate, totalCount, artistCount, albumCount }: {
+function AssetIndexTop({ graphite, unsortedCount, view, onNavigate, totalCount, artistCount, albumCount }: {
+  graphite: boolean;
+  unsortedCount: number | null;
   view: AssetView;
   onNavigate: (view: AssetView) => void;
   totalCount: number | null;
@@ -280,20 +323,23 @@ function AssetIndexTop({ view, onNavigate, totalCount, artistCount, albumCount }
 }) {
   return <nav className="asset-index__top" aria-label="에셋 보기">
     <div className="asset-index__top-tray">
-      <AssetIndexTopRow label="전체" count={totalCount} selected={view.kind === "classification" && view.classificationId === null} onClick={() => onNavigate({ kind: "classification", classificationId: null })} />
-      <AssetIndexTopRow label="작가" count={artistCount} selected={view.kind === "artists" || view.kind === "creator"} onClick={() => onNavigate({ kind: "artists" })} />
-      <AssetIndexTopRow label="앨범" count={albumCount} selected={view.kind === "albums" || view.kind === "album"} onClick={() => onNavigate({ kind: "albums" })} />
+      <AssetIndexTopRow Icon={graphite ? Squares2X2Icon : undefined} label="전체" count={totalCount} selected={view.kind === "classification" && view.classificationId === null} onClick={() => onNavigate({ kind: "classification", classificationId: null })} />
+      <AssetIndexTopRow Icon={graphite ? UserIcon : undefined} label="작가" count={artistCount} selected={view.kind === "artists" || view.kind === "creator"} onClick={() => onNavigate({ kind: "artists" })} />
+      <AssetIndexTopRow Icon={graphite ? Square2StackIcon : undefined} label="앨범" count={albumCount} selected={view.kind === "albums" || view.kind === "album"} onClick={() => onNavigate({ kind: "albums" })} />
+      {graphite && <AssetIndexTopRow Icon={FolderIcon} label="미분류" count={unsortedCount} selected={view.kind === "unsorted"} onClick={() => onNavigate({ kind: "unsorted" })} />}
     </div>
   </nav>;
 }
 
-function AssetIndexTopRow({ label, count, selected, onClick }: {
+function AssetIndexTopRow({ Icon, label, count, selected, onClick }: {
+  Icon?: IconGlyph;
   label: string;
   count: number | null;
   selected: boolean;
   onClick: () => void;
 }) {
   return <button type="button" className="asset-index__top-btn" aria-label={count === null ? label : `${label} ${formatIndexCount(count)}개`} aria-current={selected ? "page" : undefined} onClick={onClick}>
+    {Icon && <Icon aria-hidden="true" />}
     <span className="asset-index__top-label">{label}</span>
     {count !== null && <span className="asset-index__top-count" aria-hidden="true">{formatIndexCount(count)}</span>}
   </button>;

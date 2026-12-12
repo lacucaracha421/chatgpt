@@ -1,2 +1,8 @@
 /* The tablet entry links the shared launch splash styles through this file (Vite root is mobile-client). */
 @import "../src/shared/launch/launchSplash.css";
+
+/* The static launch cover paints before the module loads the shared palette. */
+body[data-design="graphite"] .launch-splash {
+  background: var(--color-bg, #1d1d20);
+  color: var(--color-accent, #d4d4da);
+}

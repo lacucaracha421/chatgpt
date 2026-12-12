@@ -1,3 +1,4 @@
+import { useGraphite } from "./AppShell";
 import { Skeleton } from "../shared/ui/Skeleton";
 import { EmptyState } from "../shared/ui/EmptyState";
 import { SectionLabel } from "../shared/ui/SectionLabel";
@@ -76,6 +77,7 @@ export function CommandPalette({ context = { tab: "home" }, open, onClose, entri
   const [expanded, setExpanded] = useState<NavigationEntryGroup[]>([]);
   const [recentIds, setRecentIds] = useState<string[]>([]);
   const [query, setQuery] = useState("");
+  const design = useGraphite() ? "graphite" : undefined;
   // Hangul composition in progress: the 내용 검색 preview waits for the syllable to finish.
   const [composing, setComposing] = useState(false);
   // Tracked by id: when a queue count arrives an entry can move between groups, and the highlight must follow it.
@@ -168,8 +170,8 @@ export function CommandPalette({ context = { tab: "home" }, open, onClose, entri
   let index = -1;
   return <RadixDialog.Root open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
     <RadixDialog.Portal>
-      <RadixDialog.Overlay ref={scrimRef} className="ui-dialog__overlay command-palette__overlay" />
-      <RadixDialog.Content ref={surfaceRef} className="command-palette" aria-describedby={`${id}-hint`}
+      <RadixDialog.Overlay data-design={design} ref={scrimRef} className="ui-dialog__overlay command-palette__overlay" />
+      <RadixDialog.Content data-design={design} ref={surfaceRef} className="command-palette" aria-describedby={`${id}-hint`}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
           // A row may have opened another dialog (the view's search editor); leave focus there.

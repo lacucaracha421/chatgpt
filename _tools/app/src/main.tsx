@@ -9,6 +9,7 @@ import { LaunchSplash, releaseLaunchSplash } from "./shared/launch/LaunchSplash"
 import "./styles/tokens.css";
 import "./styles/global.css";
 import "./styles/controls.css";
+import "./styles/graphite.css";
 
 initInputModality();
 void initPcPerfLog();

@@ -1,6 +1,8 @@
 @import "./fonts.css";
+@import "./graphite-tokens.css";
 
-:root {
+/* The immersive viewer keeps its media palette when opened from a light surface. */
+:root, .app-shell[data-design="graphite"] .asset-viewer:not([data-design="graphite"]) {
   /* Pure Charcoal 4-step physical elevation ladder (0% hue cast — theme-cassettepunk-spec.md) */
   --color-well: #101010;
   --color-cal-bg: #121212;

@@ -1,0 +1,77 @@
+/* Body also hosts the shared dialogs outside the retained tab views. */
+body[data-design="graphite"],
+.library-main[data-design="graphite"] { background: var(--color-bg); }
+[data-design="graphite"] {
+  --mobile-header: 56px;
+  --type-title: 20px;
+  --type-label: 15px;
+  --type-body: 17px;
+  --type-meta: 13px;
+}
+.app-header[data-design="graphite"],
+body[data-design="graphite"] :is(.top-bar, .exchange-bar) {
+  background: var(--color-toolbar);
+  border-bottom-color: var(--color-border);
+  padding-right: var(--space-2);
+}
+.app-header[data-design="graphite"] .home-brand,
+body[data-design="graphite"] .top-bar__brand { color: var(--color-text); }
+.app-header[data-design="graphite"] .top-bar__slots button,
+body[data-design="graphite"] :is(.top-bar, .exchange-bar) .ui-button--icon {
+  color: var(--color-text-secondary);
+  border-radius: 50%;
+}
+[data-design="graphite"] .top-bar__slots button svg,
+body[data-design="graphite"] :is(.top-bar, .exchange-bar) > .ui-button--icon svg {
+  width: 21px;
+  height: 21px;
+  stroke-width: 1.75;
+}
+body[data-design="graphite"] .ui-section-label::before { display: none; }
+body[data-design="graphite"] .ui-section-label__rule { background: transparent; }
+body[data-design="graphite"] .ui-section-label__title {
+  color: var(--color-text);
+  font-size: var(--type-heading);
+  font-weight: 600;
+}
+
+/* Keep the reserved strip below the tabs for the scrubber and gesture navigation. */
+.bottom-nav[data-design="graphite"] {
+  background: var(--color-sidebar);
+  box-shadow: 0 8px var(--color-sidebar);
+  gap: var(--space-2);
+}
+.bottom-nav[data-design="graphite"] button {
+  color: var(--color-muted);
+  border-radius: var(--radius-control);
+  font-size: var(--type-label);
+  gap: var(--space-2);
+}
+.bottom-nav[data-design="graphite"] button.active {
+  background: var(--color-selected);
+  color: var(--color-text);
+  font-weight: 600;
+}
+.bottom-nav[data-design="graphite"] button.active::after { content: none; }
+.bottom-nav[data-design="graphite"] button.active svg { stroke-width: 2; }
+.bottom-nav[data-design="graphite"] button:active { background: var(--color-control-pressed); }
+@media (orientation: portrait), (max-width: 999px) {
+  .bottom-nav[data-design="graphite"] { gap: var(--space-1); }
+  .bottom-nav[data-design="graphite"] button { gap: var(--space-1); font-size: var(--type-meta); padding-inline: 0; }
+}
+
+/* The segment thumb still moves inside the same 44 px touch rows. */
+body[data-design="graphite"] .ui-segmented {
+  background: var(--color-control);
+  border-color: transparent;
+  box-shadow: none;
+}
+body[data-design="graphite"] .ui-segmented__thumb {
+  background: var(--color-bg);
+  border-radius: calc(var(--radius-control) - 2px);
+  box-shadow: 0 0 0 1px var(--color-border), 0 1px 2px var(--color-border);
+}
+body[data-design="graphite"] .ui-segmented__cell[data-segmented-active="true"],
+body[data-design="graphite"] .ui-segmented__cell[data-segmented-active="true"] .ui-segmented__count {
+  color: var(--color-text);
+}
