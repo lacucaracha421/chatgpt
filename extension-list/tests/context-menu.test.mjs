@@ -42,15 +42,11 @@ test('frames use the outermost ancestor host and hide whole-tab page save', () =
   assert.equal(f.model.items({}, {inFrame:true}).some(row=>row.id==='page.saveAs'),false);
   assert.equal(f.model.items({linkUrl:'http://example.test'}, {clipboard:false}).some(row=>row.id==='link.copy'),false); f.close();
 });
-test('trusted touch entry opens one menu and respects exclusions', () => {
+test('touch keeps the native context menu', () => {
   const f=fixture('<a href="https://example.test/link">Link</a>'), target=f.doc.querySelector('a');
   const controller=f.w.LakomicsContextMenu.createController({doc:f.doc,win:f.w,css,send:async()=>({ok:true})});
-  assert.equal(controller.openTouch(trusted(target,{pointerType:'touch',button:0})),true);
-  assert.equal(controller.current.surface.node.dataset.touch,'true');
-  controller.openTouch(trusted(target,{pointerType:'touch',button:0}));
-  assert.equal(f.doc.querySelectorAll('lakomics-menu').length,1);
-  controller.update({excludedHosts:['example.test']});
   assert.equal(controller.openTouch(trusted(target,{pointerType:'touch',button:0})),false);
+  assert.equal(controller.current,null);
   controller.destroy();f.close();
 });
 test('frame controller mounts within its document, hides page save, and uses top-host exclusions', () => {
@@ -96,7 +92,7 @@ test('selection/image/link combinations group correctly; picture, poster, and em
   assert.deepEqual(list(f,c).map(item=>item.id),['translate.ko.inline','translate.ja.copy','translate.en.copy','edit.copy','image.translate','image.lakomics','link.openTab','link.copy','link.saveAs','image.save','image.saveAs','image.copyUrl','image.openTab']);
   f.w.getSelection().removeAllRanges(); assert.equal(f.model.snapshot(f.doc.querySelector('picture'),f.doc,f.w).imageUrl,image.src);
   assert.equal(f.model.snapshot(f.doc.querySelector('video'),f.doc,f.w).posterUrl,'https://site.test/poster.png');
-  const empty=list(f,f.model.snapshot(f.doc.body,f.doc,f.w));assert.deepEqual(empty.map(item=>item.id),['page.translate','page.saveAs','nav.back','nav.forward','nav.reload']);assert.equal(empty.find(item=>item.id==='nav.forward').disabled,true);f.close();
+  const empty=list(f,f.model.snapshot(f.doc.body,f.doc,f.w));assert.deepEqual(empty.map(item=>item.id),['page.translate','page.googleTranslate','page.saveAs','nav.back','nav.forward','nav.reload']);assert.equal(empty.find(item=>item.id==='nav.forward').disabled,true);f.close();
 });
 test('bypass is strict for untrusted/defaultPrevented/Shift/gesture/picker/disabled/excluded sites and own UI',()=>{
   const f=fixture(); const event=trusted(f.doc.body);
@@ -122,7 +118,11 @@ test('bubble window ownership respects site menu; keyboard navigation includes d
   controller.keydown(trusted(session.menu,{key:'ArrowDown'}));assert.equal(session.index,0);
   controller.keydown(trusted(session.menu,{key:'End'}));assert.equal(session.items[session.index].id,'nav.reload');
   controller.keydown(trusted(session.menu,{key:'ArrowDown'}));assert.equal(session.index,0);
-  controller.keydown(trusted(session.menu,{key:'Home'}));controller.keydown(trusted(session.menu,{key:'ArrowDown'}));controller.keydown(trusted(session.menu,{key:'ArrowDown'}));assert.equal(session.items[session.index].disabled,true);
+  controller.keydown(trusted(session.menu,{key:'Home'}));
+  const disabledIndex=session.items.findIndex(item=>item.disabled);
+  assert.ok(disabledIndex>=0);
+  for(let i=0;i<disabledIndex;i++) controller.keydown(trusted(session.menu,{key:'ArrowDown'}));
+  assert.equal(session.index,disabledIndex);
   controller.keydown(trusted(session.menu,{key:'Enter'}));assert.equal(controller.current,session);
   controller.keydown(trusted(session.menu,{key:'Escape'}));assert.equal(controller.current,null);assert.equal(f.doc.activeElement,focus);
   controller.open(trusted(focus,{key:'ContextMenu'}),true);assert.equal(controller.current.index,0);controller.keydown(trusted(controller.current.menu,{key:'Tab'}));assert.equal(controller.current,null);

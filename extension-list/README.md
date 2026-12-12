@@ -89,10 +89,8 @@ never submits a post. Desktop tries the configured PC picker connection first,
 then the paired server; tablet uses the server relay. PC-only changes must be
 published before server browsing can show them. Pairing/connection setup is in options.
 
-On touch devices, a 500 ms hold on links or an already existing selection opens
-the menu; images keep the save picker and two-finger translation stays unchanged.
-The first text-selection gesture and selection handles stay native. Movement,
-scrolling, pointer cancellation, focus loss, or a second finger cancels the hold.
+On touch devices, links and selected text keep the browser's native actions.
+Holding an image opens the save picker. The custom context menu is desktop-only.
 
 Order: Lakomics actions first (translation, 표지 찾기), then the browser group
 (복사, 잘라내기/붙여넣기/모두 선택 in fields, link and image actions, 다른 이름으로

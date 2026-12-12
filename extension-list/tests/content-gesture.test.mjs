@@ -62,7 +62,7 @@ test('HTTP and inherited frame image candidates retain the local image picker co
   }
 });
 
-test('non-image touch holds open a menu, cancel on movement/scroll/multitouch and consume duplicate events', async () => {
+test('non-image touch holds leave links to the browser', async () => {
   const opens=[], f=fixture({canTranslateTouch:()=>true,openTouch:event=>{opens.push(event);return true;}});
   await f.advance(0);
   const link=f.w.document.createElement('a');link.href='https://example.test/link';link.textContent='Link';f.w.document.body.append(link);
@@ -70,26 +70,21 @@ test('non-image touch holds open a menu, cancel on movement/scroll/multitouch an
     const event=new f.w.MouseEvent(type,{bubbles:true,cancelable:true,clientX:x,clientY:40});
     Object.defineProperties(event,{pointerType:{value:'touch'},pointerId:{value:id}});link.dispatchEvent(event);return event;
   }
-  pointer('pointerdown');await f.advance(499);assert.equal(opens.length,0);
-  await f.advance(1);assert.equal(opens.length,1);assert.equal(opens[0].clientX,40);
-  pointer('pointerup');
-  const own=f.w.document.createElement('lakomics-menu');f.w.document.body.append(own);
-  const releaseClick=new f.w.MouseEvent('click',{bubbles:true,cancelable:true});own.dispatchEvent(releaseClick);assert.equal(releaseClick.defaultPrevented,true);
-  for(const type of ['click','contextmenu']) { const event=new f.w.MouseEvent(type,{bubbles:true,cancelable:true});link.dispatchEvent(event);assert.equal(event.defaultPrevented,true); }
-  assert.equal(opens.length,1);assert.equal(f.mounts.length,0);
-  pointer('pointerdown');pointer('pointermove',60);await f.advance(501);pointer('pointerup',60);assert.equal(opens.length,1);
-  pointer('pointerdown');f.w.document.dispatchEvent(new f.w.Event('scroll'));await f.advance(501);pointer('pointerup');assert.equal(opens.length,1);
-  pointer('pointerdown');pointer('pointerdown',40,12);await f.advance(501);pointer('pointerup');pointer('pointerup',40,12);assert.equal(opens.length,1);
+  assert.equal(pointer('pointerdown').defaultPrevented,false);
+  await f.advance(501);
+  assert.equal(pointer('pointerup').defaultPrevented,false);
+  assert.equal(opens.length,0);
+  assert.equal(f.mounts.length,0);
   f.close();
 });
-test('existing selected text opens a touch menu while image hold still opens the save picker', async () => {
+test('existing text selection stays native while image hold opens the save picker', async () => {
   const opens=[], f=fixture({canTranslateTouch:()=>true,openTouch:event=>{opens.push(event);return true;}});
   await f.advance(0);
   const p=f.w.document.createElement('p');p.textContent='Selected text';f.w.document.body.append(p);
   const range=f.w.document.createRange();range.selectNodeContents(p);f.w.getSelection().addRange(range);
   function pointer(type) { const event=new f.w.MouseEvent(type,{bubbles:true,cancelable:true,clientX:40,clientY:40});Object.defineProperties(event,{pointerType:{value:'touch'},pointerId:{value:12}});p.dispatchEvent(event); }
-  pointer('pointerdown');await f.advance(500);assert.equal(opens.length,1);assert.equal(f.w.getSelection().toString(),'Selected text');pointer('pointerup');
-  f.pointer('pointerdown','touch');await f.advance(501);assert.equal(f.mounts.length,1);assert.equal(opens.length,1);f.pointer('pointerup','touch');f.close();
+  pointer('pointerdown');await f.advance(500);assert.equal(opens.length,0);assert.equal(f.w.getSelection().toString(),'Selected text');pointer('pointerup');
+  f.pointer('pointerdown','touch');await f.advance(501);assert.equal(f.mounts.length,1);assert.equal(opens.length,0);f.pointer('pointerup','touch');f.close();
 });
 test('Shift right-click bypasses capture suppression while the collector is active',async()=>{
   const f=fixture();f.pointer('pointerdown','touch');await f.advance(501);

@@ -1531,6 +1531,9 @@
     }
     localObserver = new MutationObserver(scheduleUiCheck);
     if (button.parentNode) localObserver.observe(button.parentNode, { childList: true });
+    // Mobile YouTube replaces the controls row itself when the player changes state.
+    const mobileControls = button.closest("player-top-controls");
+    if (mobileControls) localObserver.observe(mobileControls, { childList: true });
     const player = getPlayer();
     if (player) localObserver.observe(player, { childList: true });
   }
