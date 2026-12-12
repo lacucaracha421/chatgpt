@@ -670,12 +670,12 @@ it("assigns multiple checked characters in one batch and clears only on success"
   const picker = await screen.findByRole("listbox", { name: "캐릭터에 넣기" });
   fireEvent.click(within(picker).getByRole("option", { name: /히나/ }), { ctrlKey: true });
   fireEvent.click(within(picker).getByRole("option", { name: /키사키/ }), { ctrlKey: true });
-  await user.click(within(picker).getByRole("button", { name: "2명에게 넣기" }));
+  await user.click(screen.getByRole("button", { name: "2명에게 넣기" }));
   await screen.findByText("저장 실패");
   expect(within(picker).getByRole("option", { name: /히나/ })).toHaveAttribute("aria-selected", "true");
   expect(within(selectionBar).getByText("1개 선택")).toBeInTheDocument();
   batch.mockResolvedValueOnce(2);
-  await user.click(within(picker).getByRole("button", { name: "2명에게 넣기" }));
+  await user.click(screen.getByRole("button", { name: "2명에게 넣기" }));
   await waitFor(() => expect(screen.queryByRole("listbox", { name: "캐릭터에 넣기" })).not.toBeInTheDocument());
   expect(batch).toHaveBeenLastCalledWith([
     expect.objectContaining({ targetId: "hina", assetIds: ["image-5"], decision: "accepted" }),
@@ -689,7 +689,8 @@ it("keeps character assignment collapsed and filters the list on demand", async 
   await user.keyboard("c");
   const picker = await screen.findByRole("listbox", { name: "캐릭터에 넣기" });
   expect(screen.getByRole("button", { name: "블루 아카이브 범위 빼기" })).toBeVisible();
-  const search = within(picker).getByRole("searchbox", { name: "캐릭터 찾기" });
+  const search = screen.getByRole("searchbox", { name: "캐릭터 찾기" });
+  expect(search).toHaveAttribute("aria-controls", picker.id);
   await user.type(search, "키사");
   expect(within(picker).getAllByRole("option", { name: /키사키/ })[0]).toBeInTheDocument();
   expect(within(picker).queryByRole("option", { name: /히나/ })).not.toBeInTheDocument();

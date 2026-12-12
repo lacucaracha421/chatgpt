@@ -383,12 +383,12 @@
     // ------------------------------------------------------------------ status
     function label(j) {
       const busy = j.active > 0 || j.ready.length > 0, count = `${j.done}개` + (j.failed ? ` · 실패 ${j.failed}` : "") + (j.spend ? " · " + spendText(j.spend) : "");
-      const toggle = { label: j.hidden ? "번역 보기" : "원문만 보기", onClick: () => setHidden(!j.hidden) };
+      const toggle = { key: "toggle", label: j.hidden ? "번역 보기" : "원문만 보기", onClick: () => setHidden(!j.hidden) };
       const actions = [toggle];
-      if (j.failed && !j.hidden) actions.unshift({ label: "다시 시도", onClick: () => retryAll(j) });
+      if (j.failed && !j.hidden) actions.unshift({ key: "retry", label: "다시 시도", onClick: () => retryAll(j) });
       if (j.halted) return { text: j.haltCode === "api_key_missing" ? "API 키가 필요해요" : "번역을 멈췄어요", count, actions, finished: true };
       if (j.hidden) return { text: "원문 표시 중", count, actions, finished: true };
-      if (j.capped) return { text: "번역 한도에 도달했어요", count, actions: [{ label: "계속 번역", onClick: () => more(j) }, ...actions], finished: true };
+      if (j.capped) return { text: "번역 한도에 도달했어요", count, actions: [{ key: "more", label: "계속 번역", onClick: () => more(j) }, ...actions], finished: true };
       if (busy) return { text: j.engine === "google" ? "Google 번역 중…" : "페이지 번역 중…", count, actions, finished: false, pending: true };
       return { text: j.idle.size ? "번역 완료 · 스크롤하면 이어서 번역해요" : "번역 완료", count, actions, finished: true };
     }

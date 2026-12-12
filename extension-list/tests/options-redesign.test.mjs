@@ -156,6 +156,26 @@ test('all destructive actions require confirmation, focus cancel, Esc/outside/id
   }
 });
 
+test('server subtitle deletion stays confirmed while pending and has no detached retry after a partial failure', async t => {
+  let finish;
+  const f = await fixture(t, { paired: true, send: message => {
+    if (message.type === 'youtube:clearServerCache') return new Promise(resolve => { finish = resolve; });
+  } });
+  const trigger = f.$('youtube-clear-server'), panel = f.$('confirm-youtube-clear-server');
+  const cancel = panel.querySelector('[data-cancel]'), commit = panel.querySelector('[data-commit]');
+  trigger.click(); commit.click(); await f.advance(500);
+  assert.equal(cancel.disabled, true);
+  f.w.document.dispatchEvent(new f.w.KeyboardEvent('keydown', {key: 'Escape'}));
+  assert.equal(trigger.getAttribute('aria-expanded'), 'true');
+  finish({ok: false, localCleared: true}); await f.advance(600);
+  assert.match(panel.querySelector('.confirm-error').textContent, /브라우저.*지움.*서버.*실패/);
+  cancel.click();
+  assert.equal(f.$('storage-status').querySelector('button'), null);
+  trigger.click();
+  assert.equal(f.messages.filter(m => m.type === 'youtube:clearServerCache').length, 1);
+  assert.equal(f.w.document.activeElement, cancel);
+});
+
 test('empty key saves do nothing; explicit save and confirmed key clear update provider indicators without returning keys', async t => {
   const f = await fixture(t); f.fire('translation-key-form','submit'); await drain(); assert.equal(f.calls.length,0);
   f.input('translation-anthropic-key','new-secret'); f.fire('translation-anthropic-key-form','submit'); await drain();

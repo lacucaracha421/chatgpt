@@ -61,6 +61,26 @@ export function useCloudProblems(gateway: LibraryGateway, libraryRoot: string) {
 
 const AUTHORITY_REFRESH_EVENTS = [ASSET_LIFECYCLE_CHANGED_EVENT, ALBUM_AUTHORITY_CHANGED_EVENT, CLASSIFICATION_AUTHORITY_CHANGED_EVENT];
 
+const scheduledHealthReads = new WeakMap<LibraryGateway, Map<string, Promise<AuthoritySyncHealth>>>();
+
+// One Asset change notifies all three domains and several mounted consumers.
+// Share only until dispatch, so a change during an in-flight read gets fresh data.
+function scheduleHealthRead(gateway: LibraryGateway, root: string) {
+  let roots = scheduledHealthReads.get(gateway);
+  if (!roots) {
+    roots = new Map();
+    scheduledHealthReads.set(gateway, roots);
+  }
+  const scheduled = roots.get(root);
+  if (scheduled) return scheduled;
+  const read = Promise.resolve().then(() => {
+    roots.delete(root);
+    return gateway.authoritySyncHealth!();
+  });
+  roots.set(root, read);
+  return read;
+}
+
 /**
  * Local server-sync health (blocked, waiting, dropped intents and failing lanes). Read on
  * mount, on `refresh` (the status panel opening) and after authority changes; the command
@@ -72,10 +92,10 @@ export function useAuthoritySyncHealth(gateway: LibraryGateway, libraryRoot: str
   const refresh = useCallback(() => {
     if (!gateway.authoritySyncHealth) return;
     const id = ++request.current;
-    return Promise.resolve().then(() => gateway.authoritySyncHealth!()).then(next => {
+    return scheduleHealthRead(gateway, libraryRoot).then(next => {
       if (id === request.current) setHealth(next);
     }).catch(() => undefined);
-  }, [gateway]);
+  }, [gateway, libraryRoot]);
   useEffect(() => {
     setHealth(null);
     if (!gateway.authoritySyncHealth) return;

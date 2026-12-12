@@ -72,6 +72,8 @@ export function CharacterAssignPicker({ assetIds, targets, groups, classificatio
   const [groupOpen, setGroupOpen] = useState<Record<string, boolean>>({});
   const [searchFolded, setSearchFolded] = useState<string[]>([]);
   const foldIdPrefix = useId();
+  const listId = `${foldIdPrefix}-options`;
+  const optionId = (key: string) => `${foldIdPrefix}-option-${encodeURIComponent(key)}`;
   const targetById = useMemo(() => new Map(targets.map(target => [target.id, target])), [targets]);
   const seriesName = (target: CharacterTarget) => classifications.find(entry => entry.id === target.seriesClassificationId)?.name ?? "시리즈 없음";
   const activeScopeName = activeScopeId ? classifications.find(entry => entry.id === activeScopeId)?.name ?? "시리즈" : null;
@@ -171,9 +173,10 @@ export function CharacterAssignPicker({ assetIds, targets, groups, classificatio
   };
   const renderRow = (row: PickerRow) => {
     const checked = checkedIds.includes(row.target.id);
-    return <button key={row.key} type="button" role="option" aria-selected={checked} aria-label={[shownName(row.target), row.context, row.right].filter(Boolean).join(" · ")}
+    return <button key={row.key} id={optionId(row.key)} type="button" role="option" aria-selected={checked} aria-label={[shownName(row.target), row.context, row.right].filter(Boolean).join(" · ")}
       className={`character-assign-picker__row${row.indented ? " character-assign-picker__row--indented" : ""}`}
       data-highlighted={highlightKey === row.key || undefined}
+      onFocus={() => setHighlightKey(row.key)}
       onPointerMove={() => setHighlightKey(row.key)}
       onClick={event => {
         if (event.ctrlKey || event.metaKey) toggleChecked(row.target.id);
@@ -187,33 +190,46 @@ export function CharacterAssignPicker({ assetIds, targets, groups, classificatio
   };
   const clearScope = () => { setActiveScopeId(null); setConfirmTargets(null); setMessage(null); };
   const keyDown = (event: React.KeyboardEvent) => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(); return; }
+    const search = event.target instanceof HTMLInputElement;
+    const option = event.target instanceof HTMLElement ? event.target.closest('[role="option"]') : null;
+    if (!search && !option) return;
     if (event.key === "ArrowDown" || event.key === "ArrowUp") {
       event.preventDefault();
-      const current = visibleRows.findIndex(row => row.key === highlightKey);
+      const current = visibleRows.findIndex(row => option ? optionId(row.key) === option.id : row.key === highlightKey);
       const delta = event.key === "ArrowDown" ? 1 : -1;
       const next = current < 0 ? 0 : Math.max(0, Math.min(visibleRows.length - 1, current + delta));
-      setHighlightKey(visibleRows[next]?.key ?? null);
+      const row = visibleRows[next];
+      if (row) {
+        const button = document.getElementById(optionId(row.key));
+        if (search) {
+          setHighlightKey(row.key);
+          button?.scrollIntoView?.({ block: "nearest" });
+        } else button?.focus();
+      }
       return;
     }
-    if (event.key === "Enter") {
+    // Outside the search field native button activation follows keyboard focus.
+    if (search && event.key === "Enter") {
       const row = visibleRows.find(item => item.key === highlightKey);
       if (row) { event.preventDefault(); void assign([row.target]); }
     }
   };
   const checkedTargets = checkedIds.flatMap(id => targetById.get(id) ?? extraById.get(id) ?? []);
 
-  return <div className="character-assign-picker ui-menu" role="listbox" aria-label="캐릭터에 넣기" aria-multiselectable="true" onKeyDown={keyDown} onClick={event => event.stopPropagation()}>
+  return <div className="character-assign-picker ui-menu" onKeyDown={keyDown} onClick={event => event.stopPropagation()}>
     <div className="character-assign-picker__search ui-text-input">
       <MagnifyingGlassIcon aria-hidden="true" />
       {activeScopeId && <button type="button" className="character-assign-picker__scope" aria-label={`${activeScopeName} 범위 빼기`} onMouseDown={event => event.preventDefault()} onClick={clearScope}>
         <span>{activeScopeName}</span><XMarkIcon aria-hidden="true" />
       </button>}
       <input autoFocus type="search" role="searchbox" aria-label="캐릭터 찾기" placeholder="캐릭터 찾기" value={query}
+        aria-controls={listId} aria-activedescendant={highlightKey ? optionId(highlightKey) : undefined}
         onChange={event => { setQuery(event.target.value); setSearchFolded([]); setConfirmTargets(null); setMessage(null); }}
         onKeyDown={event => { if (event.key === "Backspace" && !query && activeScopeId) { event.preventDefault(); clearScope(); } }} autoComplete="off" />
     </div>
-    <div className="character-assign-picker__scroll" data-native-scrollbar="true">
+    <div id={listId} className="character-assign-picker__scroll" data-native-scrollbar="true" role="listbox" aria-label="캐릭터에 넣기" aria-multiselectable="true">
       {!scopedNoMatch && filteredRecommended.length > 0 && <PickerSection label="추천">{filteredRecommended.map(row => renderRow(row.target.id === currentTargetId ? { ...row, current: true, right: "현재" } : row))}</PickerSection>}
       {!scopedNoMatch && filteredRecent.length > 0 && <PickerSection label="최근">{filteredRecent.map(row => renderRow(row.target.id === currentTargetId ? { ...row, current: true, right: "현재" } : row))}</PickerSection>}
       {!scopedNoMatch && scopedSeries.map(section => <PickerSection key={section.id} label={section.name}>
@@ -222,9 +238,7 @@ export function CharacterAssignPicker({ assetIds, targets, groups, classificatio
           const foldId = `${foldIdPrefix}-group-${group.id}`;
           return <div key={group.id} className="character-assign-picker__group" role="group" aria-label={group.name}>
             <button type="button" className="character-assign-picker__group-header" aria-expanded={open} aria-controls={foldId}
-              onClick={() => toggleGroup(group)}
-              // Enter and Space toggle this header; the list's Enter-to-assign must not take them.
-              onKeyDown={event => { if (event.key === "Enter" || event.key === " ") event.stopPropagation(); }}>
+              onClick={() => toggleGroup(group)}>
               <span className="character-assign-picker__group-name">{group.name}</span>
               <span className="character-assign-picker__group-count">{displayCount(group.characterCount, "명")}</span>
               <ChevronDownIcon className="character-assign-picker__group-chevron" aria-hidden="true" />

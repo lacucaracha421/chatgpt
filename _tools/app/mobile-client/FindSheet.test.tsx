@@ -1,4 +1,5 @@
 import {cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {FindSheet} from './FindSheet';
 import {tabletFindEntries,type TabletFindEntry} from './findData';
@@ -42,6 +43,18 @@ it('focuses the field, shares group limits and expands; all seven scope chips st
   fireEvent.click(screen.getByRole('button',{name:'메모',exact:true}));await waitFor(()=>expect(screen.getAllByRole('option')).toHaveLength(1));
   expect(screen.getByRole('option').textContent).toBe('별과 메모');
   expect(screen.queryByRole('button',{name:'명령',exact:true})).toBeNull();
+});
+it('moves the announced result with arrows and lets Tab skip results to group expansion',async()=>{
+  const user=userEvent.setup();
+  show();type('별과');
+  const more=await screen.findByRole('button',{name:'작품 2개 더 보기'});
+  const field=screen.getByRole('combobox');
+  await user.keyboard('{ArrowDown}');
+  expect(document.activeElement).toBe(field);
+  expect(document.getElementById(field.getAttribute('aria-activedescendant')!)).toBe(screen.getAllByRole('option')[1]);
+  within(screen.getByRole('group',{name:'찾기 범위'})).getAllByRole('button').at(-1)!.focus();
+  await user.tab();
+  expect(document.activeElement).toBe(more);
 });
 it('picks with Enter, closes, and persists only five deduplicated identifiers per device',async()=>{
   const navigate=vi.fn(),close=vi.fn();show({entries:entries(8,navigate),onClose:close});type('별과 2');

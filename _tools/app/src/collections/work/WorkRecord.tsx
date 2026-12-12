@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { StarIcon } from "@heroicons/react/24/outline";
 import { ChevronDownIcon } from "@heroicons/react/24/outline";
 import type { CollectionSummary, CollectionRecordEdit, CollectionWorkRecord } from "../../library/types";
 import { displayDate } from "../../shared/displayDate";
+import { useWorkMemoSession } from "./WorkMemoSession";
+import { Button } from "../../shared/ui/Button";
 import { Menu } from "../../shared/ui/Menu";
-import { TextInput } from "../../shared/ui/TextInput";
 import { SectionLabel } from "../../shared/ui/SectionLabel";
 import { Toast } from "../../shared/ui/Toast";
 import { casePlatform, type CasePlatform } from "../case/CollectionCase";
@@ -39,81 +40,93 @@ export function RecordStars({ score, onChange, disabled = false }: { score: numb
     })}
   </span>;
 }
-export function WorkRecordEditor({ collection, record, onSave }: { collection: CollectionSummary; record: CollectionWorkRecord; onSave(edit: CollectionRecordEdit): Promise<CollectionWorkRecord> }) {
+type RecordProps = { visible?: boolean; collection: CollectionSummary; record: CollectionWorkRecord; onSave(edit: CollectionRecordEdit): Promise<CollectionWorkRecord> };
+
+export function WorkRecordEditor(props: RecordProps) {
+  return <WorkRecordForm key={props.collection.id} {...props} />;
+}
+
+function WorkRecordForm({ collection, record, onSave, visible = true }: RecordProps) {
+  const id = collection.id;
+  const session = useWorkMemoSession();
   const [draft, setDraft] = useState(record);
-  const [feedback, setFeedback] = useState<{ message: string; failed: boolean } | null>(null);
+  const [memo, setMemo] = useState(() => session.get(id));
+  const [feedback, setFeedback] = useState<{ message: string; retry?: CollectionRecordEdit } | null>(null);
   const [busy, setBusy] = useState(false);
-  const memoDirty = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const queue = useRef(Promise.resolve());
-  const pendingSaves = useRef(0);
-  const pendingEdits = useRef(new Map<CollectionRecordEdit["field"], CollectionRecordEdit>());
+  const unsent = useRef<string | null>(null);
   const confirmed = useRef(record);
-  const retry = useRef<CollectionRecordEdit | null>(null);
-  const target = useRef(collection.id); target.current = collection.id;
-  const memoValue = useRef(record.memo);
+  const pending = useRef<CollectionRecordEdit | null>(null);
   const saveRef = useRef(onSave); saveRef.current = onSave;
-  useEffect(() => {
-    if (pendingSaves.current === 0) confirmed.current = record;
-    setDraft(current => ({ ...record, ...Object.fromEntries([...pendingEdits.current.values()].map(edit => [edit.field, edit.value])), memo: memoDirty.current ? current.memo : record.memo }));
+  useLayoutEffect(() => {
+    if (!pending.current) confirmed.current = record;
+    const edit = pending.current;
+    setDraft(edit ? { ...record, [edit.field]: edit.value } : record);
   }, [record]);
-  useEffect(() => {
-    const id = collection.id;
-    memoDirty.current = false; memoValue.current = record.memo; confirmed.current = record; pendingEdits.current.clear(); setDraft(record); setFeedback(null);
-    return () => {
-      // Only flush an unsent draft, behind any earlier write. Never let a close
-      // submit the new memo ahead of an older in-flight save of the same field.
-      if (timer.current) {
-        clearTimeout(timer.current); timer.current = null;
-        const value = memoValue.current;
-        queue.current = queue.current.then(async () => { await onSave({ field: "memo", value }); }).catch(() => undefined);
-      }
-      if (target.current === id) memoDirty.current = false;
-    };
-  }, [collection.id]); // The cleanup retains the exact work/save callback it opened with.
-  function save(edit: CollectionRecordEdit) {
-    const id = collection.id;
-    const operation = saveRef.current;
-    pendingSaves.current += 1;
-    if (edit.field === "memo" && !memoDirty.current) { memoDirty.current = true; memoValue.current = edit.value; }
-    pendingEdits.current.set(edit.field, edit);
-    setDraft(current => ({ ...current, [edit.field]: edit.value }));
-    setBusy(true); setFeedback(null); retry.current = edit;
-    queue.current = queue.current.then(async () => {
-      try {
-        const next = await operation(edit);
-        if (target.current !== id) return;
-        confirmed.current = next;
-        if (pendingEdits.current.get(edit.field) === edit) pendingEdits.current.delete(edit.field);
-        if (edit.field === "memo" && memoValue.current === edit.value) memoDirty.current = false;
-        setDraft(current => ({ ...next, ...Object.fromEntries([...pendingEdits.current.values()].map(pending => [pending.field, pending.value])), memo: memoDirty.current ? current.memo : next.memo }));
-        retry.current = null; setFeedback({ message: "저장됨", failed: false });
-      } catch (reason) {
-        if (target.current === id) {
-          if (pendingEdits.current.get(edit.field) === edit) {
-            pendingEdits.current.delete(edit.field);
-            if (edit.field !== "memo" || memoValue.current === edit.value) {
-              if (edit.field === "memo") { memoDirty.current = false; memoValue.current = confirmed.current.memo; }
-              setDraft(current => ({ ...current, [edit.field]: confirmed.current[edit.field] }));
-            }
-          }
-          setFeedback({ message: reason instanceof Error ? reason.message : "기록을 저장하지 못했습니다.", failed: true });
-        }
-      } finally { pendingSaves.current -= 1; if (target.current === id) setBusy(pendingSaves.current > 0); }
+  useLayoutEffect(() => {
+    if (!visible) return;
+    const stop = session.watch(id, (next, saved) => {
+      if (timer.current) return;
+      setMemo(next);
+      if (saved) {
+        confirmed.current = saved;
+        const edit = pending.current;
+        setDraft(edit ? { ...saved, [edit.field]: edit.value } : saved);
+        setFeedback({ message: "저장됨" });
+      } else if (next) setFeedback(null);
     });
+    return () => {
+      stop();
+      if (timer.current) {
+        clearTimeout(timer.current);
+        timer.current = null;
+        void session.write(collection, { field: "memo", value: unsent.current }, saveRef.current);
+      }
+    };
+  }, [id, session, visible]);
+
+  async function save(edit: CollectionRecordEdit) {
+    pending.current = edit;
+    setDraft(current => ({ ...current, [edit.field]: edit.value }));
+    setBusy(true); setFeedback(null);
+    try {
+      const next = await session.write(collection, edit, onSave);
+      confirmed.current = next;
+      setDraft(next);
+      setFeedback({ message: "저장됨" });
+    } catch (reason) {
+      setDraft(confirmed.current);
+      setFeedback({ message: reason instanceof Error ? reason.message : "기록을 저장하지 못했습니다.", retry: edit });
+    } finally {
+      pending.current = null;
+      setBusy(false);
+    }
+  }
+  function flushMemo() {
+    if (!timer.current) return;
+    clearTimeout(timer.current);
+    timer.current = null;
+    void session.write(collection, { field: "memo", value: unsent.current }, saveRef.current);
   }
   function editMemo(value: string) {
-    memoDirty.current = true; memoValue.current = value || null;
-    setDraft(current => ({ ...current, memo: value }));
+    unsent.current = value || null;
+    setMemo({ name: collection.name, value: unsent.current, failed: false });
+    setFeedback(null);
     if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => { timer.current = null; save({ field: "memo", value: value || null }); }, 600);
+    timer.current = setTimeout(flushMemo, 600);
   }
   const ownedLabel = ownedPlatformLabel(draft.ownedPlatform);
   return <section className="work-record"><SectionLabel title="내 기록" /><dl>
     <div><dt>들인 날</dt><dd>{displayDate(collection.createdAt)}</dd></div>
-    <div><dt>상태</dt><dd><Menu label="상태" triggerClassName="work-record-menu" disabled={busy} trigger={<>{statusLabel(collection.type, draft.status)}<ChevronDownIcon /></>} items={[["", "미입력"], ...(recordStates[collection.type] ?? [])].map(([id, label]) => ({ id, label, group: "status", selected: (draft.status ?? "") === id, onSelect: () => { setDraft(current => ({ ...current, status: id || null })); save({ field: "status", value: id || null }); } }))} /></dd></div>
-    <div><dt>내 별점</dt><dd><RecordStars score={draft.myScore} disabled={busy} onChange={value => { setDraft(current => ({ ...current, myScore: value })); save({ field: "myScore", value }); }} /></dd></div>
-    {collection.type === "game" && <div><dt>기기</dt><dd><Menu label="소유 기기" disabled={busy} triggerClassName="work-record-menu" trigger={<>{ownedLabel ?? "미입력"}<ChevronDownIcon /></>} items={["", ...OWNED_PLATFORMS].map(value => ({ id: value, label: value || "미입력", group: "platform", selected: (ownedLabel ?? "") === value, onSelect: () => { setDraft(current => ({ ...current, ownedPlatform: value || null })); save({ field: "ownedPlatform", value: value || null }); } }))} /></dd></div>}
-    <div><dt>메모</dt><dd><TextInput aria-label="메모" className="work-record-memo" placeholder="메모 남기기" value={draft.memo ?? ""} onChange={event => editMemo(event.target.value)} onBlur={() => { if (timer.current) { clearTimeout(timer.current); timer.current = null; save({ field: "memo", value: memoValue.current || null }); } }} /></dd></div>
-  </dl>{feedback && <Toast tone={feedback.failed ? "error" : "status"} onDismiss={() => setFeedback(null)} actionLabel={feedback.failed ? "다시 시도" : undefined} onAction={feedback.failed ? () => { if (retry.current) save(retry.current); } : undefined}>{feedback.message}</Toast>}</section>;
+    <div><dt>상태</dt><dd><Menu label="상태" triggerClassName="work-record-menu" disabled={busy} trigger={<>{statusLabel(collection.type, draft.status)}<ChevronDownIcon /></>} items={[["", "미입력"], ...(recordStates[collection.type] ?? [])].map(([id, label]) => ({ id, label, group: "status", selected: (draft.status ?? "") === id, onSelect: () => { void save({ field: "status", value: id || null }); } }))} /></dd></div>
+    <div><dt>내 별점</dt><dd><RecordStars score={draft.myScore} disabled={busy} onChange={value => { void save({ field: "myScore", value }); }} /></dd></div>
+    {collection.type === "game" && <div><dt>기기</dt><dd><Menu label="소유 기기" disabled={busy} triggerClassName="work-record-menu" trigger={<>{ownedLabel ?? "미입력"}<ChevronDownIcon /></>} items={["", ...OWNED_PLATFORMS].map(value => ({ id: value, label: value || "미입력", group: "platform", selected: (ownedLabel ?? "") === value, onSelect: () => { void save({ field: "ownedPlatform", value: value || null }); } }))} /></dd></div>}
+    <div><dt>메모</dt><dd>
+      <textarea aria-label="메모" className="ui-text-input work-record-memo" rows={3} placeholder="메모 남기기"
+        value={(memo ? memo.value : draft.memo) ?? ""} onChange={event => editMemo(event.target.value)} onBlur={flushMemo} />
+      {memo?.failed && <span className="work-record-retry" role="alert">메모 저장 실패 · 앱을 닫으면 초안이 사라집니다.
+        <Button size="sm" onClick={() => void session.write(collection, { field: "memo", value: memo.value }, onSave)}>다시 시도</Button>
+      </span>}
+    </dd></div>
+  </dl>{feedback && <Toast tone={feedback.retry ? "error" : "status"} onDismiss={() => setFeedback(null)} actionLabel={feedback.retry ? "다시 시도" : undefined} onAction={feedback.retry ? () => { if (feedback.retry) void save(feedback.retry); } : undefined}>{feedback.message}</Toast>}</section>;
 }

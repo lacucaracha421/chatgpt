@@ -1,4 +1,4 @@
-import type { AutoJobId, AutoJobStatus, AssetQuery, AssetSummary, CollectionSummary, ReleaseTitle, MangaIndexIdentity } from "../library/types.ts";
+import type { AutoJobId, AutoJobStatus, AssetQuery, AssetSummary, CollectionSummary, ReleaseTitle, MangaIndexIdentity, SimilarityReviewSummary } from "../library/types.ts";
 import type { ArtistSummary } from "../artists/types.ts";
 import { PREVIEW_CHARACTER_SERIES_ID, previewCharacterBrowse, previewCharacterGroups, previewCharacterSuggestions, previewCharacterSidebarCounts, previewCharacterTargets, previewConfirmCounts, previewExtrasSuggestions, previewS36Readiness, previewShadowReviewPage, previewShadowReviewSummary, previewTaggerCounts, previewTaggerReviewItems, previewUnregisterPreview } from "./characterFixtures.ts";
 
@@ -44,6 +44,13 @@ export const previewAssets: AssetSummary[] = Array.from({ length: 300 }, (_, ind
     thumbnailRevision: `preview-${number}`,
   };
 });
+
+const reviewSide = (index: number) => ({ asset: previewAssets[index]!, format: "jpg", classifications: [] });
+let previewReviews: SimilarityReviewSummary[] = [0, 2].map(index => ({
+  id: `preview-review-${index}`, distance: index + 1, historical: false,
+  recommendedAssetId: previewAssets[index + 1]!.id,
+  existing: reviewSide(index), candidate: reviewSide(index + 1),
+}));
 
 export const previewClassifications = [
   { id: "class-game", kind: "root", name: "게임", parentId: null, iconKey: "game", colorKey: "violet", assetCount: 0, totalAssetCount: 126 },
@@ -472,7 +479,18 @@ export function dispatchPreviewCommand(command: string, args: Record<string, unk
     case "character_sidebar_counts": return previewCharacterSidebarCounts();
     case "index_missing_similarity_hashes": return { remaining: 0, failed: 0 };
     case "get_image_similarity_scan": return null;
-    case "list_similarity_reviews": return { items: [], nextCursor: null, totalCount: 2 };
+    case "archive_list_roots":
+    case "archive_list_tags": return [];
+    case "list_similarity_reviews": {
+      const start = Number((args.after as { token: string } | null)?.token ?? 0);
+      const end = start + Number(args.limit ?? previewReviews.length);
+      return { items: previewReviews.slice(start, end), nextCursor: end < previewReviews.length ? { token: String(end) } : null, totalCount: previewReviews.length };
+    }
+    case "decide_similarity_review": {
+      const { reviewId } = args.request as { reviewId: string };
+      previewReviews = previewReviews.filter(review => review.id !== reviewId);
+      return;
+    }
     case "similarity_review_inbound_status": return { applied: 0 };
     case "list_trash": return { items: previewAutoJobs.find(job => job.id === "trash")!.pending ? previewAssets.slice(0, 2).map(asset => ({ asset, trashedAt: new Date(Date.now() - 40 * 86400000).toISOString(), purgeAt: new Date(Date.now() - 10 * 86400000).toISOString() })) : [], nextCursor: null, totalCount: 41 + (previewAutoJobs.find(job => job.id === "trash")!.pending ?? 0), totalBytes: 8_400_000 };
     case "purge_expired_trash": return { deletedCount: 0, failedAssetIds: [] };

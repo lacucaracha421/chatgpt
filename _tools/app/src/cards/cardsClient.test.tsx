@@ -110,12 +110,16 @@ it("persists a UUID before opening and reuses it after a failed tear", async () 
   expect(document.querySelector(".pack-opening")).toHaveAttribute("data-phase", "results");
 });
 
-it("starts the open on drag start, waits for the server before dealing, and bypasses reveal for already-opened", async () => {
+it("charges no cancelled tear, opens on a tap and waits for the already-opened result", async () => {
   reduced = false; const { api } = apiFixture(); const cards = await displayCards(api, result().cards, "pack");
   let resolve!: (value: { cards: typeof cards; alreadyOpened: boolean }) => void;
   const load = vi.fn(() => new Promise<{ cards: typeof cards; alreadyOpened: boolean }>(done => { resolve = done; }));
   render(<PackOpening cover={{ imageUrls: [] }} loadDraw={load} onClose={vi.fn()} />);
   const grip = screen.getByRole("button", { name: /팩 뜯기/ }); fireEvent.pointerDown(grip, { pointerId: 1, clientX: 0 });
+  fireEvent.pointerCancel(grip, { pointerId: 1 });
+  expect(load).not.toHaveBeenCalled();
+  fireEvent.pointerDown(grip, { pointerId: 2, clientX: 10, clientY: 10 });
+  fireEvent.pointerUp(grip, { pointerId: 2, clientX: 10, clientY: 10 });
   expect(load).toHaveBeenCalledOnce(); expect(document.querySelectorAll(".pack-opening__slot")).toHaveLength(0);
   fireEvent.keyDown(grip, { key: "Enter" }); await settle(399); expect(screen.queryByText("팩을 여는 중")).not.toBeInTheDocument();
   await settle(1); expect(screen.getByText("팩을 여는 중")).toBeInTheDocument();

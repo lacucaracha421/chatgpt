@@ -20,9 +20,9 @@ export function workRecord(collection: CollectionSummary, record = defaultRecord
 export function insideRecord(collection: CollectionSummary, record: CollectionWorkRecord): Fact[] {
   return workRecord(collection, record).filter(([label]) => label !== "들인 날").map(([label, value]) => [label, label === "내 별점" ? <CaseScore score={record.myScore} /> : value]);
 }
-export function WorkInfo({ collection, av, related, tmdb, record = defaultRecord(collection), onSave, onOpenPerson, onOpenCollection, onCopyCode }: {
+export function WorkInfo({ visible, collection, av, related, tmdb, record = defaultRecord(collection), onSave, onOpenPerson, onOpenCollection, onCopyCode }: {
   collection: CollectionSummary; av: AvDetails | null; related: AvRelated | null; tmdb?: TmdbConnection | null;
-  record?: CollectionWorkRecord; onSave(edit: CollectionRecordEdit): Promise<CollectionWorkRecord>;
+  visible?: boolean; record?: CollectionWorkRecord; onSave(edit: CollectionRecordEdit): Promise<CollectionWorkRecord>;
   onOpenPerson(id: string): void; onOpenCollection?(id: string): void; onCopyCode(code: string): Promise<unknown> | void;
 }) {
   const groups = related ? [
@@ -31,7 +31,7 @@ export function WorkInfo({ collection, av, related, tmdb, record = defaultRecord
     ...(related.label ? [{ name: "같은 레이블", items: related.label.items }] : []),
   ] : [];
   return <div className="work-info">
-    <WorkRecordEditor collection={collection} record={record} onSave={onSave} />
+    <WorkRecordEditor visible={visible} collection={collection} record={record} onSave={onSave} />
     <section><SectionLabel title="작품 정보" /><CaseFacts rows={withProductCodeCopy(workFacts(collection, av), av?.productCode, onCopyCode)} />
       <CaseFacts rows={moreWorkFacts(collection, av, tmdb?.series ?? null)} />
     </section>

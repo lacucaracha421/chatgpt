@@ -714,6 +714,10 @@ describe('tablet Home day sheet', () => {
     expect(sheet.getByLabelText('하루 합계').textContent).toBe('₩250,000');
     fireEvent.click(sheet.getByRole('button', {name: /마트/}));
     fireEvent.click(await screen.findByRole('button', {name: '삭제'}));
+    const prompt = within(await screen.findByRole('dialog', {name: '가계부 기록 삭제'}));
+    expect(prompt.getByText(/마트.*250,000/)).toBeTruthy();
+    expect(saves.some(saved => saved.id === 'month')).toBe(false);
+    fireEvent.click(prompt.getByRole('button', {name: '삭제 확인'}));
     await waitFor(() => expect(saves.some(saved => saved.id === 'month' && saved.entries?.length === 0)).toBe(true));
     await waitFor(() => expect(sheet.getByText('기록 없음')).toBeTruthy());
   });

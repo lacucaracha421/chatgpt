@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { Button } from '../../shared/ui/Button';
+import { Dialog } from '../../shared/ui/Dialog';
 import { Field, TextInput } from '../../shared/ui/TextInput';
 import { SegmentedControl } from '../../shared/ui/SegmentedControl';
 import { displayDate } from '../../shared/displayDate';
@@ -11,6 +12,24 @@ import { cancellationDate, priceChange, shiftDateMonths, trialMonths } from './p
 type Saved = boolean | Promise<boolean>;
 export type RecurringChanges = Partial<Recurring>;
 export type PlanChanges = Partial<Planned>;
+
+/** Confirm the saved item, even when the user has made unsaved changes in its editor. */
+export function LedgerDeleteButton({ title, description, className, disabled, onConfirm }: {
+  title: string; description: string; className?: string; disabled?: boolean; onConfirm(): void;
+}) {
+  const [open, setOpen] = useState(false);
+  return <>
+    <Button variant="ghost" className={className} disabled={disabled} onClick={() => setOpen(true)}>삭제</Button>
+    {open && <Dialog open title={title} onClose={() => setOpen(false)} onKeyDown={event => event.stopPropagation()}>
+      <p>{description}</p>
+      <p>이 항목을 삭제할까요? 삭제한 항목은 되돌릴 수 없습니다.</p>
+      <div className="ui-dialog__actions">
+        <Button onClick={() => setOpen(false)}>취소</Button>
+        <Button variant="danger" disabled={disabled} onClick={() => { setOpen(false); onConfirm(); }}>삭제 확인</Button>
+      </div>
+    </Dialog>}
+  </>;
+}
 
 /** Optional slice-A fields enter the patch only when the user changes that control. */
 export function RecurringEditor({ initial, today = localToday(), onSave, onClose, onDelete, error }: {
@@ -73,7 +92,10 @@ export function RecurringEditor({ initial, today = localToday(), onSave, onClose
     {until && <p className="ledger-price-history">{displayDate(until)}부터 결제 없음</p>}
     <Field label="메모"><TextInput value={memo} placeholder="선택" maxLength={LEDGER_LIMITS.memoChars} onChange={e => setMemo(e.target.value)} /></Field>
     {(problem || error) && <p className="ledger-problem" role="alert">{problem || error}</p>}
-    <div className="ledger-editor-actions">{onDelete && <Button variant="ghost" disabled={busy} onClick={async () => { if (await onDelete()) onClose(); }}>삭제</Button>}<Button variant="ghost" onClick={onClose}>닫기</Button><Button variant="primary" disabled={busy} onClick={() => void save()}>저장</Button></div>
+    <div className="ledger-editor-actions">
+      {initial && onDelete && <LedgerDeleteButton title="구독 삭제" description={`${initial.name} · ${won(initial.amount)}`} disabled={busy} onConfirm={async () => { if (await onDelete()) onClose(); }} />}
+      <Button variant="ghost" onClick={onClose}>닫기</Button><Button variant="primary" disabled={busy} onClick={() => void save()}>저장</Button>
+    </div>
   </div>;
 }
 
@@ -102,6 +124,9 @@ export function PlanEditor({ initial, month, onSave, onClose, onDelete, error }:
     <Field label="목표 달"><TextInput type="month" value={when} onChange={e => setWhen(e.target.value)} /></Field><Button size="sm" variant="quiet" onClick={() => setWhen('')}>언젠가</Button>
     <Field label="메모"><TextInput value={memo} maxLength={500} onChange={e => setMemo(e.target.value)} /></Field>
     {(problem || error) && <p className="ledger-problem" role="alert">{problem || error}</p>}
-    <div className="ledger-editor-actions">{onDelete && <Button variant="ghost" disabled={busy} onClick={async () => { if (await onDelete()) onClose(); }}>삭제</Button>}{initial && <Button variant="ghost" disabled={busy} onClick={() => void save(!initial.dropped)}>{initial.dropped ? '다시 사기로' : '안 사기로 함'}</Button>}<Button variant="ghost" onClick={onClose}>닫기</Button><Button variant="primary" disabled={busy} onClick={() => void save()}>저장</Button></div>
+    <div className="ledger-editor-actions">
+      {initial && onDelete && <LedgerDeleteButton title="구매 계획 삭제" description={`${initial.name} · ${won(initial.amount)}`} disabled={busy} onConfirm={async () => { if (await onDelete()) onClose(); }} />}
+      {initial && <Button variant="ghost" disabled={busy} onClick={() => void save(!initial.dropped)}>{initial.dropped ? '다시 사기로' : '안 사기로 함'}</Button>}<Button variant="ghost" onClick={onClose}>닫기</Button><Button variant="primary" disabled={busy} onClick={() => void save()}>저장</Button>
+    </div>
   </div>;
 }

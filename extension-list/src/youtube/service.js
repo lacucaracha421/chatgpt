@@ -528,7 +528,8 @@ async function getCached(videoId, meta = null) {
      if (message.type === "youtube:clearCache") return await clearCache();
      if (message.type === "youtube:clearServerCache") {
        await clearCache();
-       return await globalThis.LakomicsYouTube.serverCache.clear();
+       const remote = await globalThis.LakomicsYouTube.serverCache.clear().catch(() => ({ ok: false, code: "server_unavailable" }));
+       return remote.ok ? remote : { ...remote, localCleared: true };
      }
      if (message.type === "youtube:asr" && page) return await globalThis.LakomicsYouTube.localAsr.handle(message);
      if (message.type === "youtube:process" && page && validProcess(message)) return await runProcess(message, sender);

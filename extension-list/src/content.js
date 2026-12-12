@@ -433,8 +433,17 @@
     return { ...api, method: api.ok ? "api" : "api_fallback", domStatus: dom.status };
   }
 
+  function toastLayer() {
+    let layer = document.querySelector(".lakomics-list-toasts");
+    if (!layer) { layer = document.createElement("div"); layer.className = "lakomics-list-toasts"; document.documentElement.append(layer); }
+    // Keep the existing viewport anchor while overriding popover UA insets.
+    layer.style.right = "auto"; layer.style.bottom = "auto";
+    globalThis.LakomicsContextSurfaces?.revealAboveNotes(layer);
+    return layer;
+  }
+
   if (globalThis.__LAKOMICS_TEST__) {
-    globalThis.LakomicsListContent = { createInvocationGate, createSessionState, createSessionWatcher, temporaryIntent, temporaryAvailable, plainCandidate, shouldSuppressNativeContext, openingClickDisposition, runtimeTimeoutMs, saveResultMessage, saveFailureMessage, temporaryFailureMessage, normalizePostId, findTweetArticle, autoLikePost, favoriteTweetViaWebApi, TOUCH_LONG_PRESS_MS, MOUSE_OPEN_DELAY_MS, SESSION_WATCH_INTERVAL_MS };
+    globalThis.LakomicsListContent = { createInvocationGate, createSessionState, createSessionWatcher, temporaryIntent, temporaryAvailable, plainCandidate, shouldSuppressNativeContext, openingClickDisposition, runtimeTimeoutMs, saveResultMessage, saveFailureMessage, temporaryFailureMessage, toastLayer, normalizePostId, findTweetArticle, autoLikePost, favoriteTweetViaWebApi, TOUCH_LONG_PRESS_MS, MOUSE_OPEN_DELAY_MS, SESSION_WATCH_INTERVAL_MS };
     return;
   }
 
@@ -454,7 +463,7 @@
     let suppressClickTimer = null;
     let toast = null, toastTimer = null;
     let statusSequence = 0;
-    let saveToast = null, saveToastTimer = null, pendingSaves = 0;
+    let saveToast = null, saveToastTimer = null, pendingSaves = 0, saveNumber = 0;
     let gestureTarget = null;
     let touchGuardRestore = [];
     const touchPointers = new Map();
@@ -794,7 +803,7 @@
       });
     }
 
-    function submitSave({ payload, candidate, autoLike }) {
+    function submitSave({ payload, candidate, autoLike, number = ++saveNumber }) {
       const folder = payload.classificationPath.at(-1) || "";
       pendingSaves += 1; showSaveStatus({ kind: "pending", label: "저장 중" });
       void runtimeMessage({ type: "collector:save", payload }).then(async (result) => {
@@ -804,15 +813,17 @@
           // page navigated meanwhile, and it is never resubmitted.
           globalThis.LakomicsXGalleryRuntime?.markSaved?.(payload.candidate.mediaUrl, { status: result.status, postId: candidate.postId, mediaIndex: candidate.mediaIndex, sourceUrl: candidate.sourceUrl, author: candidate.author });
           const like = autoLike ? await autoLikePost({ postId: candidate.postId }).catch(() => ({ ok: false })) : null;
+          const outcome = saveResultMessage(result);
           status = {
-            kind: "success", label: result.status === "duplicate" ? `이미 있음 · ${folder}` : folder, like: like ? like.ok : null,
-            detail: `${saveResultMessage(result)} · ${payload.classificationPath.join(" › ")}${like ? (like.ok ? " · 좋아요 완료" : " · 좋아요 실패") : ""}`,
+            kind: "success", label: `${outcome} · ${folder}`, like: like ? like.ok : null,
+            detail: `${outcome} · ${payload.classificationPath.join(" › ")}${like ? (like.ok ? " · 좋아요 완료" : " · 좋아요 실패") : ""}`,
           };
         } else {
-          const reason = saveFailureMessage(result);
+          const reason = saveFailureMessage(result), destination = payload.classificationPath.join(" › ");
+          const item = [`저장 #${number}`, candidate.filename || candidate.author].filter(Boolean).join(" · ");
           status = {
-            kind: "error", label: `${reason.split(" · ")[0]} · ${folder}`, detail: `${reason} · ${payload.classificationPath.join(" › ")}`,
-            retry: saveRetryable(result) ? () => submitSave({ payload, candidate, autoLike }) : null,
+            kind: "error", label: `${reason} · ${destination} · ${item}`,
+            retry: saveRetryable(result) ? () => submitSave({ payload, candidate, autoLike, number }) : null,
           };
         }
         pendingSaves -= 1;
@@ -833,22 +844,51 @@
       return icon;
     }
 
-    function toastLayer() {
-      let layer = document.querySelector(".lakomics-list-toasts");
-      if (!layer) { layer = document.createElement("div"); layer.className = "lakomics-list-toasts"; document.documentElement.append(layer); }
-      // Keep the existing viewport anchor while overriding popover UA insets.
-      layer.style.right = "auto"; layer.style.bottom = "auto";
-      globalThis.LakomicsContextSurfaces?.revealAboveNotes(layer);
-      return layer;
+    // Keep each failed capture and its own retry alive for the current document.
+    // Subsequent progress and success messages share a separate transient slot.
+    function showSaveFailure(label, retry) {
+      const layer = toastLayer();
+      let list = layer.querySelector(".lakomics-save-failures");
+      if (!list) {
+        list = document.createElement("div"); list.className = "lakomics-save-failures";
+        list.setAttribute("role", "group"); list.setAttribute("aria-label", "저장 실패 목록");
+        layer.append(list);
+      }
+      const row = document.createElement("div"); row.className = "lakomics-list-toast save actionable error";
+      row.setAttribute("role", "status"); row.setAttribute("aria-label", label);
+      const text = document.createElement("span"); text.className = "lakomics-save-text"; text.textContent = label;
+      row.append(saveIcon("error"), text);
+      function addAction(name, action) {
+        const button = document.createElement("button"); button.type = "button"; button.setAttribute("aria-description", label);
+        button.setAttribute("aria-label", name);
+        if (action) button.append(saveIcon("retry"));
+        button.append(name);
+        button.onclick = () => {
+          if (!row.isConnected) return;
+          const next = row.nextElementSibling || row.previousElementSibling;
+          if (next && row.contains(document.activeElement)) {
+            const buttons = next.querySelectorAll("button");
+            buttons[action ? 0 : buttons.length - 1].focus();
+          }
+          row.remove();
+          if (!list.childElementCount) list.remove();
+          action?.();
+        };
+        row.append(button);
+      }
+      if (retry) addAction("다시 시도", retry);
+      addAction("닫기");
+      list.append(row);
     }
 
-    // Save outcomes outlive the menu session, so they use their own compact toast
-    // that ending a session does not clear: an icon, the destination folder, and a
-    // spinner chip while other saves are still running. The full wording stays in
-    // the accessible label.
     function showSaveStatus({ kind, label, detail = label, like = null, retry = null }) {
       if (saveToastTimer !== null) clearTimeout(saveToastTimer);
-      saveToastTimer = null; saveToast?.remove();
+      saveToastTimer = null; saveToast?.remove(); saveToast = null;
+      if (kind === "error") {
+        showSaveFailure(label, retry);
+        if (!pendingSaves) return;
+        kind = "pending"; label = detail = "저장 중";
+      }
       saveToast = document.createElement("div"); saveToast.className = `lakomics-list-toast save ${kind}`;
       saveToast.setAttribute("role", "status");
       // While pending, the spinner is the icon and a chip shows the count once several
@@ -864,14 +904,8 @@
         chip.append(document.createTextNode(String(chipCount)));
         saveToast.append(chip);
       }
-      if (retry) {
-        const button = document.createElement("button"); button.type = "button"; button.setAttribute("aria-label", "다시 시도");
-        button.append(saveIcon("retry"), document.createTextNode("재시도"));
-        button.onclick = () => { if (saveToastTimer !== null) clearTimeout(saveToastTimer); saveToastTimer = null; saveToast?.remove(); saveToast = null; retry(); };
-        saveToast.classList.add("actionable"); saveToast.append(button);
-      }
-      toastLayer().append(saveToast);
-      const current = saveToast, durationMs = kind === "pending" ? null : kind === "error" ? 9000 : 1800;
+      toastLayer().prepend(saveToast);
+      const current = saveToast, durationMs = kind === "pending" ? null : 3000;
       if (durationMs !== null) saveToastTimer = setTimeout(() => {
         if (saveToast !== current) return;
         saveToast.remove(); saveToast = null; saveToastTimer = null;

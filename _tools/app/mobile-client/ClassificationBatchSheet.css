@@ -10,6 +10,12 @@
   max-height: 45dvh;
   overflow-y: auto;
 }
+.classification-batch-sheet .classification-failures {
+  max-height: 25dvh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  padding-inline-start: var(--space-4);
+}
 .mobile-app .asset-selection-bar .ui-button {
   min-height: var(--touch-target);
   min-width: var(--touch-target);

@@ -1967,7 +1967,9 @@ describe("plain-folder character picker", () => {
       fireEvent.click(tile);
       fireEvent.keyDown(tile, { key: "c" });
     }
-    return screen.findByRole("listbox", { name: "캐릭터에 넣기" });
+    const results = await screen.findByRole("listbox", { name: "캐릭터에 넣기" });
+    expect(screen.getByRole("searchbox", { name: "캐릭터 찾기" })).toHaveAttribute("aria-controls", results.id);
+    return results;
   }
 
   it.each(["selection", "keyboard"] as const)("scopes the %s picker to the nearest series and assigns the extras-only group's 기타", async source => {
@@ -1978,7 +1980,7 @@ describe("plain-folder character picker", () => {
     const gateway = createGateway({ items: [asset(0)], nextCursor: null });
     renderBrowser(gateway, { ...characterProps, classifications: folders, view: { kind: "classification", classificationId: "plain" }, onCharactersChanged: changed });
     const picker = await openPicker(source);
-    expect(within(picker).getByRole("button", { name: "기타 만화 범위 빼기" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "기타 만화 범위 빼기" })).toBeVisible();
     expect(within(picker).queryByRole("option", { name: /다른 캐릭터/ })).not.toBeInTheDocument();
     expect(within(picker).getAllByRole("option", { name: /^기타 ·/ })).toHaveLength(2);
     const group = within(picker).getByRole("group", { name: "야니네코" });
@@ -2009,7 +2011,7 @@ describe("plain-folder character picker", () => {
     vi.spyOn(characterApi, "characterAssignSuggestions").mockResolvedValue([]);
     renderBrowser(createGateway({ items: [asset(0)], nextCursor: null }), { ...characterProps, classifications, view });
     const picker = await openPicker("selection");
-    expect(within(picker).queryByRole("button", { name: /범위 빼기/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /범위 빼기/ })).not.toBeInTheDocument();
     expect(within(picker).queryByRole("option", { name: /^기타 ·/ })).not.toBeInTheDocument();
     expect(within(picker).getByRole("option", { name: /다른 캐릭터/ })).toBeInTheDocument();
     expect(within(picker).getByRole("option", { name: /히나/ })).toBeInTheDocument();

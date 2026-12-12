@@ -21,6 +21,8 @@ For a new session, start with [AGENTS.md](../AGENTS.md). It also lists repositor
 | Assets and characters | [PC design](agents/pc-design-reference.md), [quiet classification](research/character-classification-quiet-workflow-design-20260911.md), [mobile character contract](agents/mobile-character-contract.md) |
 | Notes and ledger | [Accepted design](../DESIGN.md#notes-and-ledger-accepted-2026-10-02), [retained ledger contract](research/budget-notes-design-20260925.md) |
 | Performance or recovery | [Measurement method](agents/implementation.md#performance-work), [catalog troubleshooting](agents/catalog-troubleshooting.md), [PC migration and recovery](operations/pc-migration.md) |
+| Product audit | [Experience and reliability audit, 2026-12-12](research/lakomics-experience-audit-20261212.md) |
+| UI and UX inspection | [120 task checks and public references](agents/ui-ux-audit.md) and [inspection results, 2026-12-12](research/lakomics-ui-ux-audit-20261212.md) |
 
 ## Product, design and architecture
 

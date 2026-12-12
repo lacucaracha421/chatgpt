@@ -467,6 +467,27 @@ describe('progressive viewer',()=>{
 });
 
 describe('tablet immersive viewer chrome',()=>{
+  it('zooms with toolbar taps, pans without switching assets, then lets a swipe advance once fitted',async()=>{
+    const onIndex=vi.fn();
+    render(<Viewer items={items} index={0} onIndex={onIndex} onClose={()=>{}}/>);
+    await showOriginal('a');
+    const surface=document.querySelector<HTMLElement>('.viewer-surface')!;
+    const drag=()=>{
+      fireEvent.pointerDown(surface,{pointerId:1,button:0,clientX:420,clientY:300});
+      fireEvent.pointerMove(surface,{pointerId:1,clientX:180,clientY:300});
+      fireEvent.pointerUp(surface,{pointerId:1,clientX:180,clientY:300});
+    };
+    const zoom=screen.getByRole('button',{name:'확대'});
+    fireEvent.click(zoom);fireEvent.click(zoom);
+    fireEvent.click(screen.getByRole('button',{name:'축소'}));
+    drag();
+    expect(onIndex).not.toHaveBeenCalled();
+    expect(surface.querySelector('img')!.style.transform).toContain('scale(1.5)');
+    fireEvent.click(screen.getByRole('button',{name:'화면에 맞추기'}));
+    drag();
+    expect(onIndex).toHaveBeenCalledWith(1);
+  });
+
   it('shows the position, handle-first title, date and optional folder path',()=>{
     const current:Asset={...items[0],creator_name:'Display Name',creator_handle:'maker',collected_at:'2026-09-29T07:20:00'};
     render(<Viewer items={[current,items[1]]} index={0} totalCount={9453} folderLabel={()=>'작가 / 스케치'} onIndex={()=>{}} onClose={()=>{}}/>);

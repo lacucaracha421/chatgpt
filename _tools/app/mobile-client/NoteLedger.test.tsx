@@ -86,6 +86,18 @@ it('keeps the screen and prevents duplicate saves while the month id is pending'
 it('retains entry sheets on limit errors and preserves Korean composition',async()=>{
  serve([text,{...ledger,recurring:[],planned:[]},monthNote('2026-09',Array.from({length:300},(_,i)=>entry(`f${i}`,'2026-09-25',1000,'마트')))]);renderNotes();await openLedger();fireEvent.click(screen.getByRole('button',{name:'기록'}));const s=await sheet();const field=s.getByPlaceholderText('이름 (선택)');act(()=>field.focus());fireEvent.compositionStart(field);fireEvent.input(field,{target:{value:'ㅎ'},isComposing:true});fireEvent.keyDown(field,{key:'Enter'});expect(document.activeElement).toBe(field);fireEvent.compositionEnd(field);fireEvent.click(s.getByRole('button',{name:'1'}));fireEvent.click(s.getByRole('button',{name:'저장'}));expect((await s.findByRole('alert')).textContent).toContain('300개');expect(screen.getByRole('dialog')).toBeTruthy();expect(saves()).toHaveLength(0);
 });
+it('Android Back cancels a subscription deletion before closing the editor and keeps its draft',async()=>{
+ renderNotes();await openLedger();openSub('월세');
+ const editor=await sheet();
+ fireEvent.change(editor.getByLabelText('이름'),{target:{value:'집세'}});
+ fireEvent.click(editor.getByRole('button',{name:'삭제'}));
+ const prompt=within(await screen.findByRole('dialog',{name:'구독 삭제'}));
+ expect(prompt.getByText(/월세.*800,000/)).toBeTruthy();
+ fireEvent(window,new Event('lakomics-back'));
+ expect(screen.queryByRole('dialog',{name:'구독 삭제'})).toBeNull();
+ expect((await sheet()).getByDisplayValue('집세')).toBeTruthy();
+ expect(saves()).toHaveLength(0);
+});
 it('Back closes the sheet before leaving the ledger',async()=>{
  const backRef:{current:(()=>boolean)|null}={current:null};renderNotes(backRef);await openLedger();fireEvent.click(screen.getByRole('button',{name:'기록'}));await screen.findByRole('dialog');act(()=>{expect(backRef.current?.()).toBe(true);});await waitFor(()=>expect(screen.queryByRole('dialog')).toBeNull());expect(screen.getByRole('heading',{name:'구독'})).toBeTruthy();act(()=>{expect(backRef.current?.()).toBe(true);});await waitFor(()=>expect(screen.queryByRole('heading',{name:'구독'})).toBeNull());
 });

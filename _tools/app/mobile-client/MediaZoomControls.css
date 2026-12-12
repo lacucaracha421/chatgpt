@@ -1,0 +1,15 @@
+.media-zoom-controls {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
+.media-zoom-controls .ui-button,
+.viewer-nav-a11y .ui-button {
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+}
+
+.media-zoom-controls .ui-button[aria-disabled="true"] { opacity: 0.5; }

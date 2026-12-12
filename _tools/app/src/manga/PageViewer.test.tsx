@@ -235,7 +235,7 @@ describe("PageViewer", () => {
     } finally { vi.useRealTimers(); }
   });
 
-  it("blocks Tab without revealing chrome and preserves the slider's native arrow keys", async () => {
+  it("reveals controls during Tab traversal and preserves the slider's native arrow keys", async () => {
     const user = userEvent.setup();
     const props = viewerProps();
     render(<PageViewer {...props} />);
@@ -243,14 +243,15 @@ describe("PageViewer", () => {
     const slider = screen.getByRole("slider");
     act(() => slider.focus());
     await user.tab();
-    expect(slider).toHaveFocus();
+    expect(slider).not.toHaveFocus();
+    expect(reader).toHaveAttribute("data-chrome-visible", "true");
     await user.tab({ shift: true });
     expect(slider).toHaveFocus();
-    expect(fireEvent.keyDown(slider, { key: "Tab" })).toBe(false);
     expect(fireEvent.keyDown(slider, { key: "ArrowLeft" })).toBe(true);
     expect(props.onPageChange).not.toHaveBeenCalled();
     fireEvent.change(slider, { target: { value: "3" } });
     expect(props.onPageChange).toHaveBeenLastCalledWith(3);
+    fireEvent.pointerDown(reader);
     expect(reader).toHaveAttribute("data-chrome-visible", "false");
   });
 

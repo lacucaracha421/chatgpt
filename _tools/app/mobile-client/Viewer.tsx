@@ -24,6 +24,7 @@ import {usePrivacyMode} from './privacyMode';
 import {StableImage} from '../src/shared/ui/StableImage';
 import {useViewerMotion} from '../src/shared/viewer/useViewerMotion';
 import {ViewerFilmstrip} from './ViewerFilmstrip';
+import {MediaZoomControls} from './MediaZoomControls';
 import {filmstripControlsOffset} from '../src/shared/viewer/CenteredFilmstrip';
 import {useLikesAlbum} from './useLikesAlbum';
 import {VideoPlayerSurface} from '../src/video/VideoPlayer';
@@ -377,7 +378,7 @@ function ViewerContent({items, index, onIndex, onClose,onNearEnd,backRef,endpoin
   const exportText = exportBusy ? (exporter.running === 'save' ? '원본을 저장하는 중…' : '공유할 원본을 준비하는 중…') : exporter.notice?.text;
   const playerAsset = {id:asset.id,title:artistLabel,originalName:artistLabel,thumbnailRevision:asset.thumbnail_revision,media:{durationMs:asset.duration_ms ?? 0,scrubFrameCount:0}};
   const filmstripVisible = !halfSheet && items.length > 1 && !videoPlaying && (chrome || asset.kind === 'video');
-  return <ImageTextContext value={imageText}><Dialog open title="미디어 감상" variant="fullscreen" onClose={() => {if (!notesRef.current?.dismissCard()) motion.close();}} onKeyDown={event => {
+  return <ImageTextContext value={imageText}><Dialog open title="미디어 감상" variant="fullscreen" openFocus="surface" onClose={() => {if (!notesRef.current?.dismissCard()) motion.close();}} onKeyDown={event => {
     if (event.key === 'Escape' && notesRef.current?.dismissCard()) { event.preventDefault(); return; }
     if (event.key === 'Escape' && info) { event.preventDefault(); setInfo(false); return; }
     if (event.target instanceof HTMLVideoElement || (event.target instanceof HTMLElement && event.target.closest('.video-player'))) return;
@@ -387,7 +388,7 @@ function ViewerContent({items, index, onIndex, onClose,onNearEnd,backRef,endpoin
     if (event.key === 'ArrowLeft') { event.preventDefault(); change(index - 1); }
     if (event.key === 'ArrowRight') { event.preventDefault(); change(index + 1); }
   }}>
-    <DialogDescription className="sr-only">이미지는 두 손가락으로 확대할 수 있습니다. 좌우로 밀거나 버튼을 눌러 같은 목록의 이전·다음 자산을 봅니다. 미디어 정보를 열면 그 패널이 키보드 조작을 우선합니다.</DialogDescription>
+    <DialogDescription className="sr-only">이미지는 상단 버튼이나 두 손가락으로 확대할 수 있습니다. 좌우로 밀거나 버튼을 눌러 같은 목록의 이전·다음 자산을 봅니다. 미디어 정보를 열면 그 패널이 키보드 조작을 우선합니다.</DialogDescription>
     <div ref={motion.bind} className={`viewer ${chrome ? 'chrome-visible' : ''}${asset.kind === 'video' ? ' is-video' : ''}${videoPlaying ? ' is-playing' : ''}${info && landscape ? ' has-info-panel' : ''}${halfSheet ? ' is-reading' : ''}`} data-filmstrip-visible={filmstripVisible} style={{'--viewer-controls-offset': `${filmstripControlsOffset(132, stripGrown, filmstripVisible)}px`} as CSSProperties}>
       <div data-viewer-backdrop className="viewer-backdrop"/>
       <div className="viewer-main">
@@ -396,6 +397,10 @@ function ViewerContent({items, index, onIndex, onClose,onNearEnd,backRef,endpoin
         <span className="numeric viewer-position">{displayCount(index + 1)} / {displayCount(total)}</span>
         <div className="viewer-heading"><strong>{artistLabel}</strong>{metaLabel&&<small>{metaLabel}</small>}</div>
         <span className="viewer-spacer"/>
+        {asset.kind !== 'video' && imageSrc && <MediaZoomControls scale={transform.scale} onZoom={scale => {
+          revealChrome();
+          setTransform(current => clamp(scale, current.x, current.y));
+        }}/>}
         <div className="viewer-actions">
             {textAvailable&&<ViewerAction label="번역" icon={LanguageIcon} active={!!textOpen} onClick={() => {setTextOpen?.(!textOpen);revealChrome();}}/>}
             <ViewerAction label="앨범" icon={RectangleStackIcon} active={albumOpen} onClick={() => {setInfo(false); setTextOpen?.(false);setClassificationOpen(false);setExclusion(null);setAlbumOpen(true);revealChrome();}}/>
@@ -484,7 +489,10 @@ function ViewerContent({items, index, onIndex, onClose,onNearEnd,backRef,endpoin
       {likes.error && <div className="viewer-error" role="alert"><span>{likes.error}</span></div>}
       {error && <div className="viewer-error" role="status"><span>{error}</span><Button onClick={() => {autoRetry.current={id:asset.id,used:false};renewVideo(video.current,!!video.current&&!video.current.paused);}}><ArrowPathIcon/>다시 시도</Button></div>}
       <ViewerFilmstrip items={items} index={index} privacy={privacy} grown={stripGrown} onSwipeUp={() => {setStripGrown(true);revealChrome();}} onIndex={change} onInteract={revealChrome} onInteractionChange={setFilmstripActive}/>
-      <nav className="viewer-nav-a11y" aria-label="자산 이동"><button type="button" aria-label="이전 자산" disabled={index === 0} onClick={() => change(index - 1)}>이전 자산</button><button type="button" aria-label="다음 자산" disabled={index === items.length - 1} onClick={() => change(index + 1)}>다음 자산</button></nav>
+      <nav className="viewer-nav-a11y" aria-label="자산 이동">
+        <IconButton label="이전 자산" icon={ChevronLeftIcon} disabled={index === 0} onClick={() => change(index - 1)}/>
+        <IconButton label="다음 자산" icon={ChevronRightIcon} disabled={index === items.length - 1} onClick={() => change(index + 1)}/>
+      </nav>
       </div>
       {info&&landscape&&<aside className="viewer-info-dock" aria-label="미디어 정보"><ViewerInfo asset={asset} mediaError={error} onClose={closeInfo} classifications={classifications} onArtist={onArtist} onOpenAsset={openFromInfo}/></aside>}
       <AlbumMembershipEditor assetId={asset.id} open={albumOpen} onClose={()=>setAlbumOpen(false)}/>

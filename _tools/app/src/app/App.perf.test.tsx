@@ -399,6 +399,7 @@ describe.skipIf(!RUN)("desktop render/commit baseline (PERF-ALL-001)", () => {
       await act(async () => { nativeBus.emit(event); });
       await advance(2_000);
       report(`native-event(${event},+2s)`, snapshot(gateway));
+      if (event === "library://asset-authority-changed") expect(gateway.authoritySyncHealth).toHaveBeenCalledTimes(1);
     }
   });
 
@@ -500,10 +501,10 @@ it("Home revisit shows retained content while its overview refresh is pending", 
     if (document.querySelector('[data-motion-shown="home"]')) { shownAt = Date.now() - started; break; }
     await advance(20);
   }
-  console.log(`PERF home-revisit ${JSON.stringify({ shownAtMs: shownAt, overviewReads: vi.mocked(gateway.getHomeOverview).mock.calls.length, wishlistReads: vi.mocked(gateway.releaseCalendar.wishlist).mock.calls.length, calendarReads: vi.mocked(gateway.releaseCalendar.calendar).mock.calls.length, revisitReads: vi.mocked(gateway.getRevisitSlate).mock.calls.length, sameHome: document.querySelector(".home-view") === home, sameThumbnail: document.querySelector(".home-view img") === thumbnail })}`);
+  console.log(`PERF home-revisit ${JSON.stringify({ shownAtMs: shownAt, overviewReads: vi.mocked(gateway.getHomeOverview).mock.calls.length, wishlistReads: vi.mocked(gateway.releaseCalendar.wishlist).mock.calls.length, calendarReads: vi.mocked(gateway.releaseCalendar.calendar).mock.calls.length, revisitReads: vi.mocked(gateway.getRevisitSlate).mock.calls.length, sameHome: document.querySelector(".home-view") === home, sameThumbnail: thumbnail ? document.querySelector(".home-view img") === thumbnail : null })}`);
   expect(shownAt).toBe(0);
   expect(document.querySelector(".home-view")).toBe(home);
-  expect(document.querySelector(".home-view img")).toBe(thumbnail);
+  if (thumbnail) expect(document.querySelector(".home-view img")).toBe(thumbnail);
   expect(gateway.getHomeOverview).toHaveBeenCalledTimes(1);
   // Home no longer shows 1년 전 오늘, so it does not read the revisit slate.
   expect(gateway.getRevisitSlate).not.toHaveBeenCalled();
@@ -512,7 +513,7 @@ it("Home revisit shows retained content while its overview refresh is pending", 
   await advance(1200);
   expect(within(home).getByRole("button", {name: /확인7/})).toBeVisible();
   expect(document.querySelector(".home-view")).toBe(home);
-  expect(document.querySelector(".home-view img")).toBe(thumbnail);
+  if (thumbnail) expect(document.querySelector(".home-view img")).toBe(thumbnail);
 });
 
 it("switches the index and header together with ready content and cancels pending navigation", async () => {

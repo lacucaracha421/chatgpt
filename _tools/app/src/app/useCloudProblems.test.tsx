@@ -54,3 +54,19 @@ it("reads server sync health on mount, on refresh and after authority changes", 
   window.dispatchEvent(new Event(ASSET_LIFECYCLE_CHANGED_EVENT));
   expect(authoritySyncHealth).toHaveBeenCalledTimes(3);
 });
+
+it("shows a change received during a health read even when the older reply arrives last", async () => {
+  const blocked = { albums: { blockedCount: 1 } } as AuthoritySyncHealth;
+  const cleared = { albums: { blockedCount: 0 } } as AuthoritySyncHealth;
+  let finish!: (value: AuthoritySyncHealth) => void;
+  const authoritySyncHealth = vi.fn().mockResolvedValue(cleared)
+    .mockImplementationOnce(() => new Promise<AuthoritySyncHealth>(resolve => { finish = resolve; }));
+  const gateway = { authoritySyncHealth } as unknown as LibraryGateway;
+  const { result, unmount } = renderHook(() => useAuthoritySyncHealth(gateway, "test"));
+  await act(async () => {});
+  await act(async () => { window.dispatchEvent(new Event(ASSET_LIFECYCLE_CHANGED_EVENT)); });
+  expect(result.current.health).toBe(cleared);
+  await act(async () => finish(blocked));
+  expect(result.current.health).toBe(cleared);
+  unmount();
+});

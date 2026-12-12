@@ -44,6 +44,7 @@ import { useMediaViewChanged } from "../library/mediaViewChanged";
 import { libraryGateway } from "../library/client";
 import { commandErrorMessage } from "../library/errorMessage";
 import { LibraryProvider, useLibrary } from "../library/LibraryContext";
+import { WorkMemoProvider } from "../collections/work/WorkMemoSession";
 import {
   LibrarySetup,
   selectLibraryFolder,
@@ -831,6 +832,7 @@ function LibraryWorkspace({ libraryRoot, subscribeDrops, startAssetDrag, subscri
       <VideoPlaybackContext.Provider value={setViewerVideoPlaying}>
       <FaultGameProvider>
       <FolderPrefetchContext.Provider value={folderPrefetchPlan}>
+      <WorkMemoProvider hideTitles={preferences.privacyMode || preferences.nsfwFilter}>
       <div className="library-workspace" data-privacy-mode={preferences.privacyMode ? "true" : undefined} inert={maintenance !== null ? true : undefined}>
         <WorkspaceChromeProvider scope={JSON.stringify(shownView.current)} pending={area !== shownArea}>
         <AppShell
@@ -1045,6 +1047,7 @@ function LibraryWorkspace({ libraryRoot, subscribeDrops, startAssetDrag, subscri
       </div>
       <DropOverlay over={dropState.over} destinationName={entries.find((entry) => entry.id === dropClassificationId)?.name ?? "미분류"} />
       <DragLayer state={dragState} />
+      </WorkMemoProvider>
       </FolderPrefetchContext.Provider>
       {mangaViewer && <Suspense fallback={null}><MangaViewer seriesId={mangaViewer.seriesId} title={mangaViewer.title} pageCount={mangaViewer.pageCount} galleryId={mangaViewer.galleryId} artist={mangaViewer.artist} onClose={() => setMangaViewer(null)} /></Suspense>}
       </FaultGameProvider>

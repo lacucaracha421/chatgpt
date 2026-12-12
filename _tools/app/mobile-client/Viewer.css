@@ -46,6 +46,7 @@
 
 .viewer-bar {
   position: absolute;
+  container-type: inline-size;
   z-index: 4;
   top: 0;
   right: 0;
@@ -67,7 +68,7 @@
 }
 
 .chrome-visible .viewer-bar,
-.viewer-bar:focus-within {
+.viewer-bar:has(:focus-visible) {
   visibility: visible;
   opacity: 1;
   pointer-events: auto;
@@ -255,7 +256,7 @@
 .viewer-filmstrip.centered-filmstrip { bottom: calc(12px + env(safe-area-inset-bottom)); opacity: 0; pointer-events: none; }
 .viewer[data-filmstrip-visible="true"] .viewer-filmstrip { opacity: 1; pointer-events: auto; }
 .viewer[data-filmstrip-visible="false"] .viewer-filmstrip { visibility: hidden; }
-.viewer.is-playing .viewer-bar { opacity: 0; pointer-events: none; }
+.viewer.is-playing .viewer-bar:not(:has(:focus-visible)) { opacity: 0; pointer-events: none; }
 .viewer-backdrop { position: absolute; inset: 0; background: var(--color-viewer-bg, #101112); pointer-events: none; }
 /* Closing zooms the whole media surface back into its tile. The video controls sit at the bottom of that
    full-screen box, outside the letterboxed picture, so they would trail into the tile below it: hide them with the chrome. */
@@ -264,14 +265,24 @@
 .viewer-nav-a11y {
   position: absolute;
   z-index: 6;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
+  top: calc(64px + env(safe-area-inset-top));
+  left: 12px;
+  display: flex;
+  opacity: 0;
+  pointer-events: none;
+  background: var(--color-bg);
 }
 
-.viewer-nav-a11y button { width: 1px; height: 1px; padding: 0; border: 0; }
+.viewer-nav-a11y:focus-within { opacity: 1; pointer-events: auto; }
+
+@container (max-width: 720px) {
+  .viewer-bar .media-zoom-controls {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 12px;
+    background: var(--color-bg);
+  }
+}
 
 .viewer-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .viewer.is-video { display: block; }

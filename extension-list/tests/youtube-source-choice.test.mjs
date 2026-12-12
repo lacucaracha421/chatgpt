@@ -109,6 +109,31 @@ async function mount(t, { tracks = [ja("asr")], health = "up", stored = {}, mobi
     fire: (ms) => { const timer = timers.find((item) => item.ms === ms); assert.ok(timer, `a ${ms} ms timer`); timers.splice(timers.indexOf(timer), 1); timer.fn(); } };
 }
 
+test("unfinished subtitles leave a visible retry on the AI button after the status disappears", async t => {
+  let first = true;
+  const h = await mount(t, { processReply() {
+    const partialFailure = first;
+    first = false;
+    return { ok: true, partialFailure, cues: [cue(0, 1000, "자막")] };
+  } });
+  const button = h.doc.createElement("button");
+  button.innerHTML = '<span class="lakomics-yt-icon">AI</span>';
+  h.doc.querySelector('.ytp-right-controls').append(button);
+  h.hook.setButton(button);
+  Object.assign(h.hook.state, { status: "idle", cues: null, complete: false });
+  await h.hook.onButtonClick(h.event());
+  assert.equal(h.ui.toast().getAttribute("role"), "status");
+  assert.equal(h.ui.toast().getAttribute("aria-live"), "polite");
+  h.fire(6000);
+  assert.equal(h.ui.toastShown(), false);
+  assert.match(button.textContent, /재시도/);
+  assert.match(button.getAttribute("aria-label"), /재시도/);
+  await h.hook.onButtonClick(h.event());
+  assert.equal(h.processes().length, 2);
+  assert.equal(h.hook.state.partialFailure, false);
+  assert.equal(button.textContent, "AI");
+});
+
 // ---------------------------------------------------------------- when the choice is shown
 
 test("choice: a Japanese video without a human track, with the server up, turns the prompt into two buttons", async (t) => {

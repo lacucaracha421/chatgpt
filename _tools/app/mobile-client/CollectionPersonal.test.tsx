@@ -13,6 +13,7 @@ vi.mock('./transport',async()=>{
 vi.mock('./media',()=>({mediaTicket:vi.fn()}));
 import {ApiError} from './transport';
 import {Collections} from './Collections';
+import {CollectionPersonal, type PersonalEdits} from './CollectionPersonal';
 import {readCollectionEdit, readCollectionEdits} from './collectionEditOutbox';
 
 const LIBRARY='e'.repeat(32);
@@ -119,6 +120,48 @@ it('shows the memo for manga beside the overview and edits it with a counter',as
   fireEvent.click(within(sheet).getByRole('button',{name:'저장'}));
   await waitFor(()=>expect(commands()[0]).toMatchObject({field:'memo',value:'새 메모',expected:'PC 메모'}));
   await waitFor(()=>expect(within(memoSection()).getByText('새 메모')).toBeTruthy());
+});
+
+it('keeps a changed work memo through Back and an unsuccessful local save until the retry succeeds',async()=>{
+  await openDetail();
+  fireEvent.click(within(memoSection()).getByRole('button',{name:'편집'}));
+  const box=await screen.findByRole('textbox',{name:'내 메모'});
+  fireEvent.change(box,{target:{value:'태블릿 초안'}});
+  fireEvent(window,new Event('lakomics-back'));
+  fireEvent.click(screen.getByRole('button',{name:'계속 편집'}));
+  const storage=vi.spyOn(Storage.prototype,'setItem').mockImplementation(()=>{throw new DOMException('full','QuotaExceededError');});
+  fireEvent.click(screen.getByRole('button',{name:'저장'}));
+  expect(within(screen.getByRole('dialog',{name:'내 메모'})).getByRole('alert')).toBeTruthy();
+  expect(screen.getByRole('textbox',{name:'내 메모'})).toHaveProperty('value','태블릿 초안');
+  expect(commands()).toHaveLength(0);
+  storage.mockRestore();
+  fireEvent.click(screen.getByRole('button',{name:'저장'}));
+  await waitFor(()=>expect(commands()[0]).toMatchObject({field:'memo',value:'태블릿 초안'}));
+  expect(screen.queryByRole('dialog',{name:'내 메모'})).toBeNull();
+});
+
+it.each([
+  {sheet:'memo', label:'내 메모', typed:'태블릿 초안', field:'memo', value:'태블릿 초안', expected:base.description},
+  {sheet:'owned-0', label:'소장 권수', typed:'5', field:'ownedVolumes', value:{editionIndex:0,count:5}, expected:{editionIndex:0,count:3}},
+] as const)('keeps the original PC value when a cached work refreshes during a $field edit',({sheet,label,typed,field,value,expected})=>{
+  const close=vi.fn(), edit=vi.fn().mockReturnValue(true);
+  const edits:PersonalEdits={supported:true,trackingSupported:true,recordSupported:true,failure:'',notice:'',
+    visible:(_id,_field,value)=>({value,pending:false,conflict:null}),edit:vi.fn(),resolveConflict:vi.fn()};
+  const cached={...base,ownedVolumes:[{editionIndex:0,count:3}]};
+  const view=render(<CollectionPersonal item={cached} sheet={sheet} onSheet={close} edits={edits}/>);
+  fireEvent.change(screen.getByRole('textbox',{name:label}),{target:{value:typed}});
+  const fresh={...base,description:'PC에서 수정',ownedVolumes:[{editionIndex:0,count:4}]};
+  view.rerender(<CollectionPersonal item={fresh} sheet={sheet} onSheet={close} edits={{...edits,edit}}/>);
+  if(field==='ownedVolumes'){
+    edit.mockReturnValueOnce(false);
+    fireEvent.click(screen.getByRole('button',{name:'저장'}));
+    expect(close).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toBeTruthy();
+    expect(screen.getByRole('textbox',{name:label})).toHaveProperty('value',typed);
+  }
+  fireEvent.click(screen.getByRole('button',{name:'저장'}));
+  expect(edit).toHaveBeenLastCalledWith(base.id,field,value,expected);
+  expect(close).toHaveBeenCalledWith(null);
 });
 
 it('asks about a memo the PC changed meanwhile, then overwrites',async()=>{

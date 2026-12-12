@@ -8,6 +8,7 @@ import { useLibrary } from "../library/LibraryContext";
 import { ViewToolbar } from "../layout/ViewToolbar";
 import { Button } from "../shared/ui/Button";
 import { Checkbox } from "../shared/ui/Checkbox";
+import { Dialog } from "../shared/ui/Dialog";
 import { IconButton } from "../shared/ui/IconButton";
 import { PinIcon, PinSolidIcon } from "../shared/ui/PinIcon";
 import { Menu, type MenuItem } from "../shared/ui/Menu";
@@ -108,6 +109,7 @@ export function NotesWorkspace({store,initialNoteId}:{store:NotesStore;initialNo
   const [creatingSecret,setCreatingSecret]=useState(false);const [keyringBusy,setKeyringBusy]=useState(false);
   const titleRef=useRef<HTMLInputElement>(null);
   const boardRef=useRef<HTMLDivElement>(null);const listScrollTop=useRef(0);const [recoveryOpen,setRecoveryOpen]=useState(false);
+  const viewLabelRef = useRef<HTMLSpanElement>(null);
   const [editing,setEditing]=useState(false);
   const editTimer=useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(()=>()=>clearTimeout(editTimer.current),[]);
@@ -165,7 +167,7 @@ export function NotesWorkspace({store,initialNoteId}:{store:NotesStore;initialNo
   const open=useCallback((id:string)=>{listScrollTop.current=boardRef.current?.scrollTop??0;setCreatingSecret(false);setSelected(id);setLimitError(null);},[]);
   /** Closes the editor panel (or the ledger screen) and returns focus to the note's card. */
   function close(){const id=selected;select(null);if(id)requestAnimationFrame(()=>{if(boardRef.current)boardRef.current.scrollTop=listScrollTop.current;document.querySelector<HTMLElement>(`.notes-card[data-note-id="${CSS.escape(id)}"]`)?.focus();});}
-  useBackHandler(()=>{if(recoveryOpen){setRecoveryOpen(false);return true;}close();return true;},10,!!selected||creatingSecret||recoveryOpen);
+  useBackHandler(()=>{close();return true;},10,!!selected||creatingSecret);
   function newNote(kind:NoteKind="text"){
     if(kind==="secret"&&!revealed){setScope("all");setLabel(null);setQuery("");setSelected(null);setCreatingSecret(true);return;}
     setScope("all");setLabel(null);setQuery("");select(store.create(kind));
@@ -228,7 +230,11 @@ export function NotesWorkspace({store,initialNoteId}:{store:NotesStore;initialNo
     {id:"backup-heading",label:"백업",disabled:true,onSelect:()=>{}},
     {id:"backup-export",label:"암호화 백업 저장",disabled:backupBusy||state.syncing||state.saving,onSelect:()=>void backup("export")},
     {id:"backup-import",label:"백업에서 메모 추가",disabled:backupBusy||state.syncing||state.saving,onSelect:()=>void backup("import")},
-    {id:"backup-recovery",label:"복구키 보기",onSelect:()=>setRecoveryOpen(true)},
+    {id:"backup-recovery",label:"복구키 보기",onSelect:()=>{
+      // The selected menu item disappears. Let Dialog remember the permanent trigger.
+      viewLabelRef.current?.closest("button")?.focus({preventScroll:true});
+      setRecoveryOpen(true);
+    }},
   ];
   const viewLabel=label?`라벨: ${label}`:scope==="all"?"보기":({pinned:"고정",archive:"보관함",trash:"휴지통"} as const)[scope];
   const body=!note?null:isSecret(note)&&state.secretLocked&&!note.redacted?<SecretGate key={`resume-${note.id}`} store={store} onOpened={()=>store.resumeSecretSaves()}/>
@@ -247,7 +253,7 @@ export function NotesWorkspace({store,initialNoteId}:{store:NotesStore;initialNo
   const otherNotes=pinnedNotes.length?notes.filter(n=>!n.pinned):notes;
   const sectionBar=state.unlocked&&!selected&&!creatingSecret?<SectionBar placement="toolbar" label="메모 종류" options={kindOptions} value={kindFilter} onChange={setKindFilter} trailing={<>
       <Menu label="새 메모" items={newItems} trigger={<PlusIcon aria-hidden="true"/>} triggerClassName="notes-new-trigger" />
-      <Menu label={viewLabel==="보기"?"보기 · 모든 메모":`보기 · ${viewLabel}`} items={viewItems} trigger={<><span>{viewLabel}</span>{viewLabel==="보기"&&<span className="notes-view-trigger__count">{notes.length.toLocaleString()}</span>}<ChevronDownIcon aria-hidden="true"/></>} triggerClassName="notes-view-trigger" />
+      <Menu label={viewLabel==="보기"?"보기 · 모든 메모":`보기 · ${viewLabel}`} items={viewItems} trigger={<><span ref={viewLabelRef}>{viewLabel}</span>{viewLabel==="보기"&&<span className="notes-view-trigger__count">{notes.length.toLocaleString()}</span>}<ChevronDownIcon aria-hidden="true"/></>} triggerClassName="notes-view-trigger" />
     </>} />:undefined;
   const board=<div ref={boardRef} className="notes-board">
     <div className="notes-board__items" aria-label="메모 목록">
@@ -301,9 +307,21 @@ export function NotesWorkspace({store,initialNoteId}:{store:NotesStore;initialNo
     :selected&&editor?<div className="notes-main notes-main--editor">{editor}</div>
     :secretCreation?<div className="notes-main notes-main--editor">{secretCreation}</div>
     :listView;
-  const recoverySurface=recoveryOpen?<div className="notes-recovery-backdrop" role="presentation"><section className="notes-recovery-surface" role="dialog" aria-modal="true" aria-label="복구키"><div className="notes-recovery-surface__head"><h2>복구키</h2><Button variant="quiet" onClick={()=>setRecoveryOpen(false)}>닫기</Button></div><RecoveryKeyReveal store={store}/></section></div>:null;
-  return <div className="notes-workspace" onBlur={e=>{if(e.target.matches(".notes-title,.memo-item-text,.memo-body-text"))void store.flush();}} onKeyDownCapture={e=>{if(e.key!=="Escape"||e.nativeEvent.isComposing||e.keyCode===229||(!selected&&!creatingSecret)||(e.target as HTMLElement).matches?.(".memo-rename")||document.querySelector('[data-state="open"], [role="dialog"]'))return;e.preventDefault();e.stopPropagation();close();}} onKeyDown={e=>{if(e.nativeEvent.isComposing||e.keyCode===229)return;const mod=e.ctrlKey||e.metaKey;const key=e.key.toLowerCase();
+  const recoverySurface = recoveryOpen && <Dialog open title="복구키" onClose={() => setRecoveryOpen(false)}>
+    <div className="notes-recovery-surface"><RecoveryKeyReveal store={store} /></div>
+    <div className="ui-dialog__actions"><Button variant="quiet" onClick={() => setRecoveryOpen(false)}>닫기</Button></div>
+  </Dialog>;
+  return <div className="notes-workspace" onBlur={e=>{if(e.target.matches(".notes-title,.memo-item-text,.memo-body-text"))void store.flush();}} onKeyDown={e=>{
+      if (e.defaultPrevented || e.nativeEvent.isComposing || e.keyCode === 229 || recoveryOpen) return;
+      const mod=e.ctrlKey||e.metaKey;const key=e.key.toLowerCase();
       const target=e.target as HTMLElement;
+      // Inline ledger editors handle Escape first, before the surrounding note.
+      if (e.key === "Escape" && (selected || creatingSecret) && !target.matches(".memo-rename") && !document.querySelector('[data-state="open"], [role="dialog"]')) {
+        e.preventDefault();
+        e.stopPropagation();
+        close();
+        return;
+      }
       const undoTarget=target.matches?.(".notes-title,.memo-item-text,.memo-body-text,.memo-rename")&&!target.closest(".notes-secret");
       if(mod&&undoTarget&&key==="z"&&!e.shiftKey){if(noteUndo.undo()){e.preventDefault();e.stopPropagation();}}
       else if(mod&&undoTarget&&((key==="z"&&e.shiftKey)||key==="y")){if(noteUndo.redo()){e.preventDefault();e.stopPropagation();}}

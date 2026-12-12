@@ -51,7 +51,7 @@ export function TrashLayer({endpoint, store, known, onRestored, onClose, backRef
     setAssets(current => current.ready === ready && current.count === count ? current : {ready, count});
     if (count !== undefined) setTabletTrashCount(endpoint, 'assets', count);
   }, [endpoint]);
-  return <section className="trash-overlay trash-browser-tablet" role="dialog" aria-modal="true" aria-label="휴지통">
+  return <section className="trash-overlay trash-browser-tablet">
     <header className="trash-bar"><IconButton label="휴지통 닫기" icon={ArrowLeftIcon} onClick={onClose}/><h1>휴지통</h1></header>
     <Tabs label="휴지통 섹션" tabs={trashTabs({assets:assets.ready ? assets.count : undefined, collections:trash.available ? trash.items.length : undefined, notes:notes.ready ? deletedTrashNotes(notes.notes).length : undefined}, {collections:trash.hasMore})} value={section} onChange={next => {setSection(next); rememberTrashSection(next);}}/>
     <div className="trash-sections" inert={section !== shown}>

@@ -123,6 +123,16 @@ it('groups pinned notes and leaves trash navigation to the unified screen',async
  act(()=>{expect(backRef.current?.()).toBe(true);});
  await screen.findByText('고정한 메모');expect(backRef.current?.()).toBe(false);
 });
+it('clears an empty type filter within pinned notes without leaving that scope',async()=>{
+ mock.native.mockImplementation(state([note,pinned]));
+ render(<Notes active backRef={{current:null}}/>);await screen.findByText('고정한 메모');
+ fireEvent.click(screen.getByRole('button',{name:'보기'}));
+ fireEvent.click(within(await screen.findByRole('dialog')).getByRole('radio',{name:'고정'}));
+ fireEvent.click(within(screen.getByRole('radiogroup',{name:'메모 종류'})).getByRole('radio',{name:'암호'}));
+ fireEvent.click(screen.getByRole('button',{name:'필터 해제'}));
+ expect(screen.getByText('고정한 메모')).toBeTruthy();
+ expect(screen.queryByText('제목')).toBeNull();
+});
 it('creates notes from the section bar plus button and moves an open note to the trash',async()=>{
  render(<Notes active backRef={{current:null}}/>);await screen.findByText('제목');
  fireEvent.click(screen.getByRole('button',{name:'새 메모'}));

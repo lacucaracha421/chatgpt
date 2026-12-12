@@ -5,7 +5,7 @@
    Calendar owns the left column; the day panel sits in the unified right panel so every desktop width stays balanced. */
 .home-month-layout { container-type:inline-size; container-name:homemonth; min-width:0; min-height:0; }
 .home-media-column > .home-month-layout { flex:1; min-height:0; display:flex; flex-direction:column; }
-.home-day-slot { flex:0 1 auto; min-width:0; min-height:0; max-height:38%; overflow-y:auto; padding-top:var(--space-2); border-top:1px solid var(--color-border); }
+.home-day-slot { flex:none; min-width:0; max-height:38%; overflow-y:auto; padding-top:var(--space-2); border-top:1px solid var(--color-border); }
 
 /* ---------- Head: month title, ‹ 오늘 ›, the month's money, the release calendar link ---------- */
 .home-month { flex:1; min-height:0; display:flex; flex-direction:column; gap:var(--space-2); min-width:0; }

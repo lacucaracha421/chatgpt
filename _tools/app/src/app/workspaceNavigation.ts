@@ -28,6 +28,7 @@ export function initialWorkspaceView(): AssetView {
     case "calendar": return { kind: "collections", typeFilter: "game", showcase: false, releaseCalendar: true };
     case "manga":
     case "manga-catalog": return { kind: "manga" };
+    case "archive": return { kind: "archive" };
     case "notes": return { kind: "notes" };
     case "settings": return { kind: "settings", section: "frequent" };
     default: return { kind: "home" };

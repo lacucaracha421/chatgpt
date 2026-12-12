@@ -36,7 +36,8 @@ import {useLibraryTrash} from './useLibraryTrash';
 import {useSimilarityReviewBackgroundFlush} from './useSimilarityReview';
 import {useDuplicateDecisionFlush} from './CatalogDuplicates';
 import type {ViewerCharacterContext} from './Viewer';
-import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
+import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject} from 'react';
+import * as RadixDialog from '@radix-ui/react-dialog';
 import {RectangleStackIcon, ChevronRightIcon, PlayIcon, Squares2X2Icon} from '@heroicons/react/24/outline';
 import {AREA_ICONS} from '../src/shared/ui/areaIcons';
 import {Exchange} from './Exchange';
@@ -141,11 +142,32 @@ async function readPage(view:View,cursor:string|null,filters:AssetFiltersValue,s
 }
 function store(key: string, value: unknown) { try {localStorage.setItem(key, JSON.stringify(value));} catch { /* Optional device preference. */ } }
 type HomeOrigin = {area:'collections'|'notes'|'catalog'} | {area:'library';entry:string;scroll:number};
-type Committed = Page & AssetTocPage & {generation:string|null; view: View; cursor: string | null; previous: (string | null)[]; version: number; restoreScroll: number; filters: AssetFiltersValue};
+type Committed = Page & AssetTocPage & {generation:string|null; view: View; cursor: string | null; previous: (string | null)[]; version: number; restoreScroll: number; restoredFromCache?:boolean; filters: AssetFiltersValue};
 /** Owner of the gallery's kind switch in the shared view swap. */
 const KIND_SWAP={};
 /** A favorites or shuffled list has no dates to scrub by. */
 const RANKED_SCRUBBER={kind:'fallback'} as const;
+
+/** Keep the existing full-screen layer and route Escape through the same nested Back handlers as Android. */
+function ModalLayer({title, opener, children}: {title:string; opener:RefObject<HTMLElement|null>; children:ReactNode}) {
+  const motion=useMotionSurface('layer');
+  return <RadixDialog.Root open>
+    <RadixDialog.Content className="tablet-layer" ref={motion} aria-describedby={undefined}
+      onEscapeKeyDown={event=>{
+        event.preventDefault();
+        if(!event.isComposing&&event.keyCode!==229) window.dispatchEvent(new Event('lakomics-back'));
+      }}
+      onCloseAutoFocus={event=>{
+        event.preventDefault();
+        // The transfer arrival toast vanishes when opened. Return to the active tab in that case.
+        const target=opener.current?.isConnected ? opener.current : document.querySelector<HTMLElement>('.mobile-app .bottom-nav button[aria-current="page"]');
+        target?.focus({preventScroll:true});
+      }}>
+      <RadixDialog.Title className="sr-only">{title}</RadixDialog.Title>
+      {children}
+    </RadixDialog.Content>
+  </RadixDialog.Root>;
+}
 
 export function App() {
   startupMark('firstReactRenderMs');
@@ -302,6 +324,7 @@ export function App() {
   const searchItems=useMemo(()=>assetSuggestions(entries,characterIndex,albumTree,searchArtists.artists),[entries,characterIndex,albumTree,searchArtists.artists]);
   const albumTreeRef=useRef(albumTree);albumTreeRef.current=albumTree;
   const appRef=useRef<HTMLDivElement>(null),mainRef=useRef<HTMLElement>(null);
+  const layerOpener=useRef<HTMLElement|null>(null);
   const scroll = useRef(0), gate = useRef(new RequestGate()), secondaryGate = useRef(new RequestGate());
   // A page load cut off by the status/load effect's cleanup is started again; otherwise its bar stays until a tab switch.
   const loadInFlight = useRef(false), loadInterrupted = useRef(false);
@@ -393,10 +416,14 @@ export function App() {
       // never validated against the filter version below.
       const synthetic = !!view.characters;
       const firstGeneration = observedGeneration.current;
-      const tocRequest = supportsAssetToc(view) && cursor===null ? readAssetToc(view,nextFilters,request.signal) : undefined;
+      const key = `${viewKey(view, nextFilters)}:${cursor}`;
+      const wantsToc = supportsAssetToc(view) && cursor===null;
+      // On return, validate the cached page before starting two reads we may discard.
+      // A first visit or forced refresh still starts both reads in parallel.
+      const checkCache = !fresh && !!viewCache.current.get(key)?.generation;
+      let tocRequest = wantsToc && !checkCache ? readAssetToc(view,nextFilters,request.signal) : undefined;
       const firstRead = tocRequest ? readPage(view,cursor,nextFilters,request.signal) : undefined;
       void firstRead?.catch(()=>{});
-      const key = `${viewKey(view, nextFilters)}:${cursor}`;
       let generation: string|null = null;
       let cached: Committed|undefined;
       let response: Page|undefined;
@@ -421,6 +448,10 @@ export function App() {
         if (generation !== null && generation !== observedGeneration.current) {viewCache.current.clear(); observedGeneration.current = generation;}
         const candidate = fresh ? undefined : viewCache.current.get(key);
         cached = generation && candidate?.generation === generation ? candidate : undefined;
+        // Month boundaries depend on the local offset as well as the list version.
+        if (wantsToc && !tocRequest && cached?.assetRanges?.toc.utcOffsetMinutes !== -new Date().getTimezoneOffset()) {
+          tocRequest = readAssetToc(view,nextFilters,request.signal);
+        }
         // A legacy page started before the generation probe cannot inherit a newer snapshot.
         const optimistic = firstRead && (!generation || generation===firstGeneration) ? firstRead : undefined;
         response = synthetic ? {items:[],has_more:false,next_cursor:null} : cached ?? await (optimistic ?? readPage(view,cursor,nextFilters,request.signal));
@@ -462,7 +493,7 @@ export function App() {
         if (!gate.current.current(request.id)) return;
         scroll.current = restored;
         setFilters(nextFilters);
-        setPage({ ...response, items, view, cursor, previous, restoreScroll:restored, generation, version:request.id, filters:nextFilters, tocRequest, ...(cached?.assetRanges?{assetRanges:cached.assetRanges}:{}) });
+        setPage({ ...response, items, view, cursor, previous, restoreScroll:restored, restoredFromCache:!!cached, generation, version:request.id, filters:nextFilters, tocRequest, ...(cached?.assetRanges?{assetRanges:cached.assetRanges}:{}) });
       };
       if (kindSwitch) {
         const order = (media: AssetFiltersValue['media']) => MEDIA_SECTIONS.findIndex(section => section.value === media);
@@ -575,9 +606,17 @@ export function App() {
     const key = `${viewKey(page.view, page.filters)}:${page.cursor}`;
     viewCache.current.delete(key); viewCache.current.set(key,{...page,restoreScroll:scroll.current});
     if (viewCache.current.size > 4) viewCache.current.delete(viewCache.current.keys().next().value!);
-    // Prefetch the next page of the same filtered query, so appended pages keep the
-    // filter set rather than reverting to an unfiltered continuation.
-    if (!page.assetRanges && page.view.tab === 'library' && !page.view.root && page.has_more && page.next_cursor) void nextPage(page.view,page.next_cursor,page.filters).catch(() => {});
+    // A month index loads ranges on demand and discards cursor prefetches.
+    // Wait only for speculative work. Scrolling can still request the next page immediately.
+    const cursor = page.next_cursor;
+    if (page.assetRanges || page.view.tab !== 'library' || page.view.root || !page.has_more || !cursor) return;
+    const prefetch = () => { void nextPage(page.view,cursor,page.filters).catch(() => {}); };
+    if (!page.tocRequest) { prefetch(); return; }
+    let active = true;
+    void page.tocRequest.then(toc => {
+      if (active && !toc && gate.current.current(page.version)) prefetch();
+    });
+    return () => { active = false; };
   }, [page, nextPage]);
   const append = useCallback(async () => {
     const current = latest.current.page;
@@ -1201,7 +1240,7 @@ export function App() {
   // Full-screen layers are pushed in from the right over the page and pop back the same way; the
   // page beneath stays put. Artists replaces the page only once it has covered it.
   const searchLayer=useMotionSurface('layer'),calendarLayer=useMotionSurface('layer'),artistsLayer=useMotionSurface('layer'),settingsLayer=useMotionSurface('layer');
-  const faultLayer=useMotionSurface('layer'),similarityLayer=useMotionSurface('layer'),reviewOverviewLayer=useMotionSurface('layer'),reviewLayer=useMotionSurface('layer'),trashLayer=useMotionSurface('layer'),exchangeLayer=useMotionSurface('layer'),cardAlbumLayer=useMotionSurface('layer');
+  const faultLayer=useMotionSurface('layer'),reviewOverviewLayer=useMotionSurface('layer'),reviewLayer=useMotionSurface('layer'),cardAlbumLayer=useMotionSurface('layer');
   const classificationToast=useMotionSurface('toast'),exchangeToast=useMotionSurface('toast');
   const artistsCovered=useLayerCovered(artistsOpen);
   const selectionBar=<SelectionBar selectedCount={selectedIds.size} batchPending={selectionActions.busy||albumBatchOpen||!!classificationBatchIds} onAddToAlbum={openAlbumBatch} onTrash={trash.available?()=>void selectionActions.run('trash'):undefined} characterLabel="분류" characterIcon={FolderArrowDownIcon} characterOpen={!!classificationBatchIds} onCharacterToggle={()=>{if(selectedIds.size)setClassificationBatchIds([...selectedIds]);}} characterPicker={classificationBatchIds?<ClassificationBatchSheet assetIds={classificationBatchIds} onClose={closeClassificationBatch} onBusyChange={value=>{classificationBatchBusy.current=value;}} onComplete={setClassificationNotice}/>:undefined} extraActions={<>{selectedAsset&&<Button size="sm" variant="ghost" aria-label="정보" disabled={selectionActions.busy} onClick={()=>setAssetInfo(selectedAsset)}><InformationCircleIcon aria-hidden="true"/><span className="asset-selection-bar__label">정보</span></Button>}{page.view.album&&<Button size="sm" variant="ghost" aria-label="이 앨범에서 빼기" disabled={selectionActions.busy||albumBatchOpen||!!classificationBatchIds} onClick={()=>void selectionActions.run('remove')}><MinusCircleIcon aria-hidden="true"/><span className="asset-selection-bar__label">앨범에서 빼기</span></Button>}<span className="selection-action-notice" role={selectionActions.notice||selectAllNotice?'alert':'status'}><BusyLabel delay={400} busy={selectionActions.busy} idle={selectionActions.notice||selectAllNotice}>선택 작업 처리 중 {selectionActions.progress.done}/{selectionActions.progress.total}</BusyLabel></span></>} onMore={()=>setImageSheet(true)} onSelectAll={selectionGallery?selectAll:undefined} allSelected={allSelected} selectAllBusy={selectAllBusy} onClearSelection={()=>{if(!selectionActions.busy)clearSelection();}}/>;
@@ -1212,7 +1251,7 @@ export function App() {
             covers and position at once instead of rebuilding them. */}
         <LibraryRoot onDrawer={openDrawer} onFolderActions={folderAuthority?setFolderSheet:undefined} onCreateRoot={folderAuthority?()=>setFolderManagement({folder:null,mode:'create'}):undefined} endpoint={status.endpoint} onSearchFocus={()=>setSearchListsRequested(true)} onSearchSelect={chooseSearchScope} key={`root:${status.endpoint}`} active={rootShown} entries={entries} characters={characterIndex} items={rootPage.current.items} total={rootPage.current.total} paused={paused||!rootShown} busy={busy} revision={indexRevision+1} onSelect={select} onOpenArtist={openArtist} onRefresh={refresh} albumTree={albumTree} albumError={albumError} albumLoading={albumLoading} segment={librarySegment} onSegment={setLibrarySegment} subtree={rankedServer} restoreScroll={page.restoreScroll} onScroll={top=>{scroll.current=top;}} similarity={{enabled:true,refreshKey:similarityClosed,scope:status.endpoint,onOpen:()=>setSimilarity(true)}}/>
         {page.view.characters || page.view.root ? null : page.view.tab === 'home' ? null : <>
-        <Gallery arrivalScope={viewKey(page.view,page.filters)} hasMore={page.has_more} stale={busy} sparse={sparse} privacy={privacyMode} folderScope={viewKey(page.view)} folderPath={folderPath} items={selectionVisibleItems} scrubberSort={isRankedSort(sortOf(page.filters))?RANKED_SCRUBBER:undefined} intro={<>{scopeChips}{filterable?<>{kindShade.inline}{intro}</>:descriptionIntro??intro}</>} onRefresh={refresh} busy={busy} density={density} identity={`${viewKey(page.view,page.filters)}:${page.cursor}:${page.version}`} restoreScroll={page.restoreScroll} onScroll={top=>{scroll.current=top;}} onOpen={index=>openCurrent(index,selectionVisibleItems)} onReady={thumbnailReady} onNearEnd={nearEnd} paused={paused} scrubberHidden={viewSettings} selectedIds={selectionGallery?selectedIds:undefined} onSelectAsset={selectionGallery?selectAsset:undefined} onToggleSelection={selectionGallery?toggleSelectedAsset:undefined} onReplaceSelection={selectionGallery?replaceSelection:undefined} onClearSelection={clearSelection}/>
+        <Gallery restoredFromCache={page.restoredFromCache} arrivalScope={viewKey(page.view,page.filters)} hasMore={page.has_more} stale={busy} sparse={sparse} privacy={privacyMode} folderScope={viewKey(page.view)} folderPath={folderPath} items={selectionVisibleItems} scrubberSort={isRankedSort(sortOf(page.filters))?RANKED_SCRUBBER:undefined} intro={<>{scopeChips}{filterable?<>{kindShade.inline}{intro}</>:descriptionIntro??intro}</>} onRefresh={refresh} busy={busy} density={density} identity={`${viewKey(page.view,page.filters)}:${page.cursor}:${page.version}`} restoreScroll={page.restoreScroll} onScroll={top=>{scroll.current=top;}} onOpen={index=>openCurrent(index,selectionVisibleItems)} onReady={thumbnailReady} onNearEnd={nearEnd} paused={paused} scrubberHidden={viewSettings} selectedIds={selectionGallery?selectedIds:undefined} onSelectAsset={selectionGallery?selectAsset:undefined} onToggleSelection={selectionGallery?toggleSelectedAsset:undefined} onReplaceSelection={selectionGallery?replaceSelection:undefined} onClearSelection={clearSelection}/>
         {selectionGallery&&selectionBar}
         <LoadingLine label={loadingMore&&'다음 자산을 불러오는 중'} className="is-bottom"/>
         </>}
@@ -1291,7 +1330,11 @@ export function App() {
     else if(motionTab==='home'||motionTab==='collections'||motionTab==='catalog'||motionTab==='notes')screenReady(motionTab,host,error&&motionTab==='home'?'error':'ok');
   });
 
-  return <RecentDestinationsContext.Provider value={recentDestinations}><FindContext.Provider value={search=>{setFindSearch(search);setFindOpen(true);}}><MoreContext.Provider value={{options:moreOptions,open:menu=>{setScreenMenu(menu);beginScreenTiming('more','open');setMoreOpen(true);}}}><MotionScope key={status.endpoint}><div className="mobile-app" ref={appRef}>
+  return <RecentDestinationsContext.Provider value={recentDestinations}><FindContext.Provider value={search=>{setFindSearch(search);setFindOpen(true);}}><MoreContext.Provider value={{options:moreOptions,open:menu=>{setScreenMenu(menu);beginScreenTiming('more','open');setMoreOpen(true);}}}><MotionScope key={status.endpoint}><div className="mobile-app" ref={appRef} onClickCapture={event=>{
+    // Rows in transient More/Find sheets disappear when the destination opens.
+    const trigger=event.target instanceof Element ? event.target.closest('button') : null;
+    if(trigger && !trigger.closest('[role="dialog"]')) layerOpener.current=trigger;
+  }}>
     {/* Every configured area except Home draws its own title bar. */}
     {!status.configured&&appHeader}
     {status.configured ? <div className="app-body" data-active-tab={area==='assets'?page.view.tab:area} data-layer-covered={artistsCovered||undefined}>
@@ -1319,9 +1362,9 @@ export function App() {
     {folderSheet&&folderAuthority&&<FolderActionSheet folder={folderSheet} entries={entries} pinned={pins.ids.includes(folderSheet.id)} onPin={()=>{void pins.toggle(folderSheet.id).then(failure=>{if(failure)setClassificationNotice(failure);});}} onClose={()=>setFolderSheet(null)} onManage={mode=>setFolderManagement({folder:folderSheet,mode})}/>}
     {albumManagementOpen&&albumTree&&currentAlbum&&<AlbumManagement tree={albumTree} album={currentAlbum} onClose={()=>setAlbumManagementOpen(false)} onDeleted={albumRoot}/>}
     {selectionActions.notice&&!selectedIds.size&&<div className="trash-snackbar" role="alert">{selectionActions.notice}</div>}
-    {settings && <div className="settings-layer" ref={settingsLayer}><Settings section={settingsSection} onCacheCleared={() => {clearMediaCache(); resetWarmProgress(); viewCache.current.clear(); setPage(current => ({...current,items:current.items.map(({preview,...asset}) => asset)}));}} status={status} onStatus={updateStatus} onClose={() => setSettings(false)}/></div>}
+    {settings && <div className="settings-layer" ref={settingsLayer}><Settings section={settingsSection} transfers={exchange.snapshot} onReviewTransfers={()=>setExchangeOpen(true)} onCacheCleared={() => {clearMediaCache(); resetWarmProgress(); viewCache.current.clear(); setPage(current => ({...current,items:current.items.map(({preview,...asset}) => asset)}));}} status={status} onStatus={updateStatus} onClose={() => setSettings(false)}/></div>}
     {fault && !privacyMode && !nsfwFilter && <div className="tablet-layer is-fault" ref={faultLayer}><FaultGame items={fault} onClose={() => setFault(null)}/></div>}
-    {similarity && <div className="tablet-layer" ref={similarityLayer}><SimilarityReview backRef={similarityBack} onClose={()=>{setSimilarity(false);setSimilarityClosed(n=>n+1);}}/></div>}
+    {similarity && <ModalLayer title="유사 이미지 검토" opener={layerOpener}><SimilarityReview backRef={similarityBack} onClose={()=>{setSimilarity(false);setSimilarityClosed(n=>n+1);}}/></ModalLayer>}
     {reviewOverview && reviewLibrary && <div className="tablet-layer" ref={reviewOverviewLayer}><CharacterReviewOverview libraryId={reviewLibrary} characters={characterIndex} refreshKey={`${characterIndex?.revision}:${reviewClosed}`} paused={!!review} backRef={overviewBack} onOpen={setReview} onClose={() => setReviewOverview(false)}/></div>}
     {review && reviewLibrary && <div className="tablet-layer" ref={reviewLayer}><CharacterReview key={review.target?.id??(review.series?`series:${review.series.id}`:'all')} libraryId={reviewLibrary} target={review.target} series={review.series} serverSeries={review.serverSeries} backRef={reviewBack} onClose={closeReview}/></div>}
     {imageSheet&&selectedIds.size>0&&<ImageActionSheet assets={[...new Map([...(characterSelection?characterItems.current:[...visibleItems,...(sparse?.ranges.flatMap(range=>range.items)??[])])].map(asset=>[asset.id,asset])).values()].filter(asset=>selectedIds.has(asset.id))}
@@ -1329,9 +1372,9 @@ export function App() {
       onAlbum={openAlbumBatch} onRemoveFromAlbum={()=>void selectionActions.run('remove')} onInfo={selectedAsset?()=>setAssetInfo(selectedAsset):undefined} onTrash={trash.available?()=>void selectionActions.run('trash'):undefined} onClose={()=>setImageSheet(false)}/>}
     {assetInfo && <AssetInfoSheet asset={assetInfo} onClose={()=>setAssetInfo(null)} classifications={classifications} onArtist={artist=>setLinkedDestination({kind:'artist',artist})} onOpenAsset={(items,index)=>{setAssetInfo(null);markViewerOpen();setViewer({items,index});}}/>}
     {viewer && <Viewer classifications={classifications} onArtist={artist=>setLinkedDestination({kind:'artist',artist})} onOpenAsset={(items,index)=>setViewer({items,index})} totalCount={viewer.source==='library'?libraryTotal:undefined} onNearEnd={viewer.source==='library'?nearEnd:viewer.source==='character'?characterNearEnd:undefined} backRef={viewerBack} endpoint={status.endpoint} character={viewer.character} onCharacterExcluded={characterExcluded} items={viewer.items} index={viewer.index} onIndex={index => {setViewer({...viewer,index});}} onClose={() => setViewer(null)} onTrash={trash.available&&!viewer.pending?asset=>{void trash.trash(asset,viewer.index);}:undefined} trashNotice={trash.snackbar}/>}
-    {trash.open && <div className="tablet-layer" ref={trashLayer}><TrashLayer endpoint={status.endpoint} store={findStore} key={status.endpoint} backRef={trash.backRef} known={trash.known} onRestored={trash.restored} onClose={() => trash.setOpen(false)}/></div>}
+    {trash.open && <ModalLayer title="휴지통" opener={layerOpener}><TrashLayer endpoint={status.endpoint} store={findStore} key={status.endpoint} backRef={trash.backRef} known={trash.known} onRestored={trash.restored} onClose={() => trash.setOpen(false)}/></ModalLayer>}
     {!viewer && trash.snackbar}
-    {exchangeOpen && status.configured && <div className="tablet-layer" ref={exchangeLayer}><Exchange snapshot={exchange.snapshot} onSnapshot={exchange.setSnapshot} backRef={exchangeBack} onClose={()=>setExchangeOpen(false)}/></div>}
+    {exchangeOpen && status.configured && <ModalLayer title="전송" opener={layerOpener}><Exchange snapshot={exchange.snapshot} onSnapshot={exchange.setSnapshot} backRef={exchangeBack} onClose={()=>setExchangeOpen(false)}/></ModalLayer>}
     {cardAlbumOpen && status.configured && <div className="tablet-layer" ref={cardAlbumLayer}><TabletCardAlbum backRef={cardAlbumBack} onClose={()=>setCardAlbumOpen(false)} onOpenAsset={id=>setLinkedDestination({kind:'asset',id})} onCharacter={id=>setLinkedDestination({kind:'character',id})}/></div>}
     {linkedDestination && <LinkedLibraryDestination target={linkedDestination} endpoint={status.endpoint} classifications={classifications} knownAssets={page.items} onClose={()=>setLinkedDestination(null)}/>}
     {exchange.toast && status.configured && !viewer && !fault && <div className="exchange-toast" role="status" key={exchange.toast.key} ref={exchangeToast} data-state="open"><span>{exchange.toast.text}</span><Button variant="ghost" onClick={()=>{exchange.dismissToast();setExchangeOpen(true);}}>보기</Button></div>}

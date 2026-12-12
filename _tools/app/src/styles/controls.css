@@ -210,7 +210,7 @@
 .ui-empty-state--inline {
   margin: 0;
   padding: var(--space-3) 0;
-  color: var(--color-faint);
+  color: var(--color-muted);
   font: 400 var(--type-meta) / 1.4 var(--font-ui);
 }
 
@@ -424,7 +424,7 @@ select.ui-text-input {
   grid-column: 1;
   grid-row: 2;
   min-width: 0;
-  color: var(--color-faint);
+  color: var(--color-muted);
   font-size: var(--type-meta);
 }
 

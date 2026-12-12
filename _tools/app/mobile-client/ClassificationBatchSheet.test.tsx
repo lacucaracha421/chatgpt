@@ -32,15 +32,20 @@ describe('ClassificationBatchSheet',()=>{
     expect(mocks.native.mock.calls.filter(([op])=>op==='classificationAssignmentSet')).toHaveLength(0);
     expect(callbacks.onClose).not.toHaveBeenCalled();
   });
-  it('reports per-asset failures, refreshes once and reports partial success',async()=>{
+  it('reports partial success and retries only the failed selection in place',async()=>{
     const changed=vi.fn();window.addEventListener(ASSET_LIST_CHANGED_EVENT,changed);
     try{
-      mocks.native.mockImplementation((op:string,p:{assetId:string;assetIds:string[];classificationId:string|null})=>op==='classificationAssignmentSetMany'?Promise.resolve(many(p.assetIds,{b:{ok:false,message:'분류 저장 실패'}})):Promise.resolve(state(p.assetId,'old')));
+      let fail=true;
+      mocks.native.mockImplementation((op:string,p:{assetId:string;assetIds:string[];classificationId:string|null})=>op==='classificationAssignmentSetMany'?Promise.resolve(many(p.assetIds,fail?{b:{ok:false,message:'분류 저장 실패'}}:{})):Promise.resolve(state(p.assetId,'old')));
       const callbacks=props(['a','b','c']);render(<ClassificationBatchSheet {...callbacks}/>);
       fireEvent.click(await screen.findByRole('radio',{name:'게임'}));fireEvent.click(screen.getByRole('button',{name:'적용'}));
       await waitFor(()=>expect(callbacks.onComplete).toHaveBeenCalledWith('2/3개 분류 변경 · 1개 실패'));
       expect(screen.getByText(/분류 저장 실패/)).toBeTruthy();expect(changed).toHaveBeenCalledOnce();
       expect(setMany()).toHaveLength(1);
+      fail=false;
+      fireEvent.click(screen.getByRole('button',{name:'다시 시도'}));
+      await waitFor(()=>expect(callbacks.onComplete).toHaveBeenLastCalledWith('3/3개 분류 변경'));
+      expect(setMany()[1]).toEqual({assetIds:['b'],classificationId:'new'});
     }finally{window.removeEventListener(ASSET_LIST_CHANGED_EVENT,changed);}
   });
   it('treats a failed native call as a failure of that request only and keeps reporting',async()=>{

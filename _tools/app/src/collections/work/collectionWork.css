@@ -91,8 +91,13 @@
 .work-record-menu svg { width: var(--icon-sm); height: var(--icon-sm); color: var(--color-faint); }
 /* Saving locks choices without dimming the text that remains painted. */
 .work-record button:disabled { opacity: 1; }
-.work-record-memo.ui-text-input { width: 100%; padding: 0; border-color: transparent; background: transparent; min-height: var(--control-height-compact); }
+.work-record-memo.ui-text-input {
+  display: block; width: 100%; padding: 0; border-color: transparent; background: transparent;
+  height: auto; min-height: var(--control-height-compact); max-height: 10lh; field-sizing: content;
+  line-height: 1.5; overflow-wrap: anywhere; resize: vertical;
+}
 .work-record-memo.ui-text-input:focus { border-color: var(--color-focus); }
+.work-record-retry { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); color: var(--color-text); white-space: normal; }
 .work-stars { display: inline-flex; gap: var(--space-1); color: var(--color-muted); }
 /* A rating star is a screen-specific personal-record control, not a text button. */
 .work-stars .work-star { position: relative; width: var(--icon-sm); height: var(--control-height-compact); display: grid; align-items: center; padding: 0; }

@@ -64,6 +64,7 @@ type SettingsViewProps = {
 };
 
 export type SettingsSection = "frequent" | "autoJobs" | "display" | "library" | "connection" | "catalog" | "advanced";
+type ConnectionAction = "sync" | "qr" | "pc" | "copy";
 const SECTIONS: { id: SettingsSection; label: string; Icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }> }[] = [
   { id: "frequent", label: "자주 쓰는 것", Icon: StarIcon },
   { id: "autoJobs", label: "자동 작업", Icon: ArrowPathIcon },
@@ -106,6 +107,9 @@ export function SettingsView({ restoring, onRestore, onExit, onImportFolder, met
   const [switchingLibrary, setSwitchingLibrary] = useState(false);
   const [extensionConnection, setExtensionConnection] = useState<ExtensionConnection | null>(null);
   const [extensionError, setExtensionError] = useState<string | null>(null);
+  const [extensionRetry, setExtensionRetry] = useState(0);
+  const [extensionLoading, setExtensionLoading] = useState(false);
+  const [connectionResult, setConnectionResult] = useState<{ action: ConnectionAction; message: string; failed?: boolean } | null>(null);
   const [cloudSettings, setCloudSettings] = useState<CloudCaptureSettings | null>(null);
   const [cloudApiBaseUrl, setCloudApiBaseUrl] = useState("");
   const [cloudToken, setCloudToken] = useState("");
@@ -185,6 +189,7 @@ export function SettingsView({ restoring, onRestore, onExit, onImportFolder, met
   const autoJobs = useAutoJobs(gateway, section === "autoJobs", library?.root);
   useAutoDismiss(notice, setNotice);
   useAutoDismiss(cloudMessage, setCloudMessage);
+  useAutoDismiss(connectionResult && !connectionResult.failed ? connectionResult.message : null, setConnectionResult);
   useAutoDismiss(catalogCacheMessage, setCatalogCacheMessage);
 
   const pending = restoring || submitting || switchingLibrary || cloudBusy || catalogBusy || catalogCacheBusy || catalogRestoreBusy || kakaoBusy || igdbBusy || tmdbBusy || stashdbBusy;
@@ -212,11 +217,13 @@ export function SettingsView({ restoring, onRestore, onExit, onImportFolder, met
     let active = true;
     setExtensionConnection(null); setExtensionError(null);
     const request = gateway.getExtensionConnection?.();
+    setExtensionLoading(Boolean(request));
     if (!request || typeof (request as Promise<ExtensionConnection | null>).then !== "function") return () => { active = false; };
     void request.then(next => { if (active) setExtensionConnection(next); })
-      .catch(cause => { if (active) setExtensionError(commandErrorMessage(cause, "확장 프로그램 연결 정보를 불러오지 못했습니다.")); });
+      .catch(() => { if (active) setExtensionError("브라우저 확장 연결 정보를 불러오지 못했습니다."); })
+      .finally(() => { if (active) setExtensionLoading(false); });
     return () => { active = false; };
-  }, [gateway, section]);
+  }, [gateway, section, extensionRetry]);
 
   useEffect(() => {
     if (section !== "connection") return;
@@ -306,26 +313,32 @@ export function SettingsView({ restoring, onRestore, onExit, onImportFolder, met
 
   async function copyExtensionToken() {
     if (!extensionConnection?.token) return;
+    setExtensionError(null);
     try { await navigator.clipboard.writeText(extensionConnection.token); setNotice("연결 키를 복사했습니다"); }
-    catch (cause) { setExtensionError(commandErrorMessage(cause, "연결 키를 복사하지 못했습니다.")); }
+    catch { setExtensionError("연결 키를 복사하지 못했습니다."); }
   }
 
   async function createPairing(mode: "pc" | "qr") {
     if (cloudBusy || !gateway.createExtensionPairing) return;
-    setCloudBusy(true); setCloudError(null);
+    setCloudBusy(true); setConnectionResult(null);
     try {
       const next = await gateway.createExtensionPairing();
       setPairing(next); setPairingMode(mode);
-      try { if (mode === "pc") { await navigator.clipboard.writeText(next.pairingUrl); setCloudMessage("연결 링크를 복사했습니다"); } else setCloudMessage("QR을 만들었습니다"); }
-      catch { setCloudMessage("연결 링크를 만들었습니다"); }
-    } catch (cause) { setCloudError(commandErrorMessage(cause, "연결 링크를 만들지 못했습니다.")); }
+      if (mode === "pc") await copyPairing(next);
+    } catch {
+      setConnectionResult({ action: mode, failed: true, message: mode === "pc" ? "PC 연결 링크를 만들지 못했습니다." : "태블릿 연결 QR을 만들지 못했습니다." });
+    }
     finally { setCloudBusy(false); }
   }
 
-  async function copyPairing() {
-    if (!pairing) return;
-    try { await navigator.clipboard.writeText(pairing.pairingUrl); setCloudMessage("연결 링크를 복사했습니다"); }
-    catch (cause) { setCloudError(commandErrorMessage(cause, "연결 링크를 복사하지 못했습니다.")); }
+  async function copyPairing(link = pairing) {
+    if (!link) return;
+    try {
+      await navigator.clipboard.writeText(link.pairingUrl);
+      setConnectionResult({ action: "copy", message: "연결 링크를 복사했습니다." });
+    } catch {
+      setConnectionResult({ action: "copy", failed: true, message: "연결 링크를 복사하지 못했습니다. 링크 복사를 다시 누르세요." });
+    }
   }
 
   async function saveCloudSettings(enabled = cloudSettings?.enabled ?? false, captureEnabled = cloudSettings?.captureEnabled ?? cloudSettings?.enabled ?? false, saveAddress = false) {
@@ -380,9 +393,13 @@ export function SettingsView({ restoring, onRestore, onExit, onImportFolder, met
 
   async function syncCloudNow() {
     if (cloudBusy) return;
-    setCloudBusy(true); setCloudError(null);
-    try { const result = await gateway.runDueCloudCaptureSync(); onCloudCaptureSynced(result); setCloudMessage(`동기화 완료 · 추가 ${result.added} · 검토 ${result.reviewPending} · 실패 ${result.failed}`); }
-    catch (cause) { setCloudError(commandErrorMessage(cause, "클라우드 동기화에 실패했습니다.")); }
+    setCloudBusy(true); setConnectionResult(null);
+    try {
+      const result = await gateway.runDueCloudCaptureSync();
+      onCloudCaptureSynced(result);
+      setConnectionResult({ action: "sync", failed: result.failed > 0, message: `동기화 결과 · 추가 ${result.added} · 검토 ${result.reviewPending} · 실패 ${result.failed}` });
+    }
+    catch { setConnectionResult({ action: "sync", failed: true, message: "서버와 동기화하지 못했습니다." }); }
     finally { setCloudBusy(false); }
   }
 
@@ -467,6 +484,33 @@ export function SettingsView({ restoring, onRestore, onExit, onImportFolder, met
   </nav>;
   const serverRow = connectionRows.find(row => row.key === "server");
   const tabletRow = connectionRows.find(row => row.key === "tablet");
+  const connectionFeedback = (action: ConnectionAction) => {
+    if (connectionResult?.action !== action) return null;
+    if (!connectionResult.failed) return <p className="settings-view__confirmation" role="status">{connectionResult.message}</p>;
+    return <div className="settings-view__row-message" role="alert">
+      {connectionResult.message} {action !== "copy" && <Button size="sm" variant="quiet" disabled={cloudBusy}
+        onClick={() => void (action === "sync" ? syncCloudNow() : createPairing(action))}>다시 시도</Button>}
+    </div>;
+  };
+  const deviceRows = <>
+    <SimpleRow name="태블릿" status={tabletRow ? `전송 · ${tabletRow.value}` : "전송 사용 불가"}
+      control={<Button size="sm" variant={section === "frequent" ? "quiet" : "secondary"} disabled={cloudBusy || !gateway.createExtensionPairing} onClick={() => void createPairing("qr")}>QR 연결</Button>} />
+    {connectionFeedback("qr")}
+    <SimpleRow name="브라우저 확장"
+      status={<BusyLabel busy={extensionLoading} idle={extensionConnection?.status === "ready" ? section === "frequent" ? "PC 연결 준비됨" : extensionConnection.baseUrl : "사용 불가"}>확인 중…</BusyLabel>}
+      tone={extensionConnection?.status === "ready" ? "ok" : extensionLoading ? undefined : "off"}
+      control={<span className="settings-view__control-pair">
+        {section === "connection" && <Button size="sm" variant="quiet" disabled={!extensionConnection?.token} onClick={() => void copyExtensionToken()}>키 복사</Button>}
+        <Button size="sm" variant={section === "frequent" ? "quiet" : "secondary"} disabled={cloudBusy || !gateway.createExtensionPairing} onClick={() => void createPairing("pc")}>PC 연결</Button>
+      </span>} />
+    {extensionError && <div className="settings-view__row-message" role="alert">{extensionError} <Button size="sm" variant="quiet"
+      onClick={() => extensionConnection?.token ? void copyExtensionToken() : setExtensionRetry(value => value + 1)}>다시 시도</Button></div>}
+    {connectionFeedback("pc")}
+    {pairing && <>
+      <ExtensionPairingQr value={pairing} mode={pairingMode} onCopy={copyPairing} onRefresh={() => void createPairing(pairingMode)} onClose={() => setPairing(null)} />
+      {connectionFeedback("copy")}
+    </>}
+  </>;
 
   return <section className="settings-view" aria-label="설정">
     <ViewToolbar title={sectionLabel} titleContent={workspace ? sectionLabel : undefined} chrome={{ navigation }} />
@@ -483,9 +527,8 @@ export function SettingsView({ restoring, onRestore, onExit, onImportFolder, met
           </SettingsGroup>
           <SettingsGroup title="동기화">
             <SimpleRow name="서버" status={<BusyLabel busy={!serverRow} idle={serverRow && <ServerStatus row={serverRow} />}>확인 중…</BusyLabel>} control={<Button size="sm" variant="quiet" disabled={cloudBusy || !cloudSettings?.apiBaseUrl || !cloudSettings?.tokenConfigured} onClick={() => void syncCloudNow()}>지금 동기화</Button>} />
-            <SimpleRow name="태블릿" status={tabletRow ? `전송 · ${tabletRow.value}` : "전송 사용 불가"} control={<Button size="sm" variant="quiet" disabled={cloudBusy} onClick={() => void createPairing("qr")}>QR 연결</Button>} />
-            <SimpleRow name="브라우저 확장" status={<BusyLabel busy={!extensionConnection} idle={extensionConnection && (extensionConnection.status === "ready" ? "PC 연결 준비됨" : "사용 불가")}>확인 중…</BusyLabel>} tone={extensionConnection?.status === "ready" ? "ok" : extensionConnection ? "off" : undefined} control={<Button size="sm" variant="quiet" disabled={cloudBusy} onClick={() => void createPairing("pc")}>PC 연결</Button>} />
-            {pairing && <ExtensionPairingQr value={pairing} mode={pairingMode} onCopy={copyPairing} onRefresh={() => void createPairing(pairingMode)} onClose={() => setPairing(null)} />}
+            {connectionFeedback("sync")}
+            {deviceRows}
           </SettingsGroup>
           <SettingsGroup title="갱신">
             <SimpleRow name="자동 작업" status={<AutoJobsSummary jobs={autoJobs.jobs} />} control={<Button size="sm" variant="quiet" onClick={() => openSection("autoJobs")}>자동 작업 ›</Button>} />
@@ -530,7 +573,7 @@ export function SettingsView({ restoring, onRestore, onExit, onImportFolder, met
         </div>}
         {section === "connection" && <div className="settings-view__section">
           <header className="settings-view__header"><h2>연결</h2></header>
-          {(extensionError || cloudError || kakaoError || igdbError || tmdbError || stashdbError) && <Toast tone="error" onDismiss={() => { setExtensionError(null); setCloudError(null); setKakaoError(null); setIgdbError(null); setTmdbError(null); setStashdbError(null); }}>{tmdbError ?? "연결 설정을 처리하지 못했습니다."}</Toast>}
+          {(cloudError || kakaoError || igdbError || tmdbError || stashdbError) && <Toast tone="error" onDismiss={() => { setCloudError(null); setKakaoError(null); setIgdbError(null); setTmdbError(null); setStashdbError(null); }}>{tmdbError ?? "연결 설정을 처리하지 못했습니다."}</Toast>}
           <SettingsGroup title="서버" help="서버 주소·연결 키: 태블릿·확장 수신용 · 송신 키: 이 PC 업로드용">
             <SimpleRow name="주소" control={<TextInput className="settings-view__server-address" aria-label="서버 주소" type="url" value={cloudApiBaseUrl} placeholder="http://100.x.x.x:32146" onChange={event => setCloudApiBaseUrl(event.target.value)} onBlur={() => void saveCloudSettings(undefined, undefined, true)} onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); void saveCloudSettings(undefined, undefined, true); } }} />} />
             <SimpleRow name="연결 키" status={cloudSettings?.tokenConfigured ? "설정됨" : "없음"} control={<span className="settings-view__control-pair"><Badge>{cloudSettings?.tokenConfigured ? "설정됨" : "없음"}</Badge>{!editingCloudToken && <Button size="sm" variant="quiet" onClick={() => setEditingCloudToken(true)}>{cloudSettings?.tokenConfigured ? "바꾸기" : "입력"}</Button>}{cloudSettings?.tokenConfigured && !editingCloudToken && <Button size="sm" variant="quiet" className="settings-view__danger-action" onClick={() => setConfirmingCloudTokenDelete(true)}>삭제</Button>}</span>} />
@@ -552,9 +595,7 @@ export function SettingsView({ restoring, onRestore, onExit, onImportFolder, met
             </CloudBackfillSettings>
           </SettingsGroup>
           <SettingsGroup title="기기">
-            <SimpleRow name="태블릿" status={tabletRow ? `전송 · ${tabletRow.value}` : "전송 사용 불가"} control={<Button size="sm" variant="secondary" onClick={() => void createPairing("qr")}>QR 연결</Button>} />
-            <SimpleRow name="브라우저 확장" status={<BusyLabel busy={!extensionConnection} idle={extensionConnection?.baseUrl}>확인 중…</BusyLabel>} control={<span className="settings-view__control-pair"><Button size="sm" variant="quiet" disabled={!extensionConnection?.token} onClick={() => void copyExtensionToken()}>키 복사</Button><Button size="sm" variant="secondary" onClick={() => void createPairing("pc")}>PC 연결</Button></span>} />
-            {pairing && <ExtensionPairingQr value={pairing} mode={pairingMode} onCopy={copyPairing} onRefresh={() => void createPairing(pairingMode)} onClose={() => setPairing(null)} />}
+            {deviceRows}
           </SettingsGroup>
           <SettingsGroup title="작품 정보 서비스">
             <CredentialRow name="카카오 책 검색" configured={kakaoConfigured} editing={editingKakao} value={kakaoKey} busy={kakaoBusy} onEdit={() => setEditingKakao(true)} onChange={setKakaoKey} onSave={() => void saveCredential("kakao")} onCancel={() => { setEditingKakao(false); setKakaoKey(""); }} confirmDelete={confirmingKakaoDelete} onDelete={() => setConfirmingKakaoDelete(true)} onCancelDelete={() => setConfirmingKakaoDelete(false)} onConfirmDelete={() => void deleteCredential("kakao")} />

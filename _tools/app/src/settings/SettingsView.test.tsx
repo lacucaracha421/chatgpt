@@ -252,6 +252,28 @@ it("shows an error with 다시 시도 when the backup list does not answer", asy
   } finally { vi.useRealTimers(); }
 });
 
+it("retries a failed QR connection from Frequent without switching settings sections", async () => {
+  const createExtensionPairing = vi.fn().mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({ pairingUrl: "https://cloud.test/pair#token", expiresAt: "2099-01-01T00:00:00Z" });
+  renderSettings(createGateway({ createExtensionPairing }), { initialSection: "frequent" });
+  await userEvent.click(await screen.findByRole("button", { name: "QR 연결" }));
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("태블릿 연결 QR");
+  await userEvent.click(within(alert).getByRole("button", { name: "다시 시도" }));
+  expect(await screen.findByRole("region", { name: "확장 연결 QR" })).toBeInTheDocument();
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(createExtensionPairing).toHaveBeenCalledTimes(2);
+});
+
+it("reports sync results in the Frequent section that launched the request", async () => {
+  const runDueCloudCaptureSync = vi.fn().mockResolvedValue({ added: 2, reviewPending: 1, failed: 0 });
+  renderSettings(createGateway({ runDueCloudCaptureSync }), { initialSection: "frequent" });
+  const sync = await screen.findByRole("button", { name: "지금 동기화" });
+  await waitFor(() => expect(sync).toBeEnabled());
+  await userEvent.click(sync);
+  expect(await screen.findByText(/추가 2 · 검토 1 · 실패 0/)).toBeInTheDocument();
+});
+
 it("opens the existing pairing card in QR mode", async () => {
   const gateway = createGateway({ createExtensionPairing: vi.fn().mockResolvedValue({ pairingUrl: "https://cloud.test/pair#token", expiresAt: "2099-01-01T00:00:00Z" }) });
   renderSettings(gateway, { initialSection: "connection" });

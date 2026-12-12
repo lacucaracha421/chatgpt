@@ -111,6 +111,11 @@ export function VideoPlayerSurface(props: VideoPlayerSurfaceProps) {
   const freezeRef = useRef<HTMLCanvasElement>(null);
   const cancelFrameRef = useRef<(() => void) | null>(null);
   const [frameShown, setFrameShown] = useState(false);
+  const [playbackFailed, setPlaybackFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const retryRef = useRef<{ id: string; source: string | null; time: number; play: boolean } | null>(null);
+  const playRequested = useRef(false);
+  const hostHandlesErrors = Boolean(mediaEvents?.onError);
   const [frozen, setFrozen] = useState(false);
   const frozenRef = useRef(false);
   const controlsVisible = controlledControlsVisible ?? localControlsVisible;
@@ -154,9 +159,24 @@ export function VideoPlayerSurface(props: VideoPlayerSurfaceProps) {
     return clearIdleTimer;
   }, [clearIdleTimer, controlledControlsVisible, scheduleIdle]);
 
+  const requestPlay = useCallback((video: HTMLVideoElement) => {
+    const source = video.getAttribute("src");
+    playRequested.current = true;
+    void video.play().catch(reason => {
+      if (!hostHandlesErrors && reason?.name !== "AbortError" && source && video.getAttribute("src") === source) {
+        setPlaybackFailed(true);
+      }
+    });
+  }, [hostHandlesErrors]);
+
   useEffect(() => {
+    const retry = retryRef.current;
+    const resume = retry?.id === asset.id && retry.source === props.sourceUrl ? retry : null;
+    retryRef.current = null;
+    playRequested.current = resume?.play ?? false;
+    setPlaybackFailed(false);
     setPlaying(false);
-    setCurrentTime(0);
+    setCurrentTime(resume?.time ?? 0);
     setDuration(asset.media.durationMs / 1_000);
     setHoverRatio(null);
     setLocalControlsVisible(true);
@@ -166,6 +186,9 @@ export function VideoPlayerSurface(props: VideoPlayerSurfaceProps) {
     const video = videoRef.current;
     const fallback = props.sourceUrl ?? undefined;
     let active = true;
+    const restorePosition = () => {
+      if (video && resume && resume.time > 0) video.currentTime = resume.time;
+    };
     const applySource = (next: string | undefined) => {
       if (!active) return;
       cancelFrameRef.current?.();
@@ -175,7 +198,9 @@ export function VideoPlayerSurface(props: VideoPlayerSurfaceProps) {
       if (video) {
         if (next) {
           if (video.getAttribute("src") !== next) video.src = next;
-          cancelFrameRef.current = waitForVideoFrame(video, 0, () => setFrameShown(true));
+          if (resume?.time) video.addEventListener("loadedmetadata", restorePosition, { once: true });
+          cancelFrameRef.current = waitForVideoFrame(video, resume?.time ?? 0, () => setFrameShown(true));
+          if (resume?.play) requestPlay(video);
         }
         else video.removeAttribute("src");
       }
@@ -184,7 +209,9 @@ export function VideoPlayerSurface(props: VideoPlayerSurfaceProps) {
     // there the player uses the app's authenticated local HTTP playback URL instead.
     if (fallback?.startsWith("lakomics:")) {
       video?.removeAttribute("src");
-      if (resolvePlaybackUrl) void resolvePlaybackUrl(asset.id).then(applySource).catch(() => undefined);
+      if (resolvePlaybackUrl) void resolvePlaybackUrl(asset.id).then(applySource).catch(() => {
+        if (active && !hostHandlesErrors) setPlaybackFailed(true);
+      });
     } else {
       applySource(fallback);
     }
@@ -192,11 +219,12 @@ export function VideoPlayerSurface(props: VideoPlayerSurfaceProps) {
       active = false;
       cancelFrameRef.current?.();
       if (!video) return;
+      video.removeEventListener("loadedmetadata", restorePosition);
       video.pause();
       video.removeAttribute("src");
       video.load();
     };
-  }, [asset.id, props.sourceUrl, resolvePlaybackUrl]);
+  }, [asset.id, props.sourceUrl, resolvePlaybackUrl, attempt, hostHandlesErrors, requestPlay]);
 
   const releaseFrame = useCallback(() => {
     frozenRef.current = false;
@@ -241,7 +269,7 @@ export function VideoPlayerSurface(props: VideoPlayerSurfaceProps) {
   const togglePlayback = () => {
     const video = videoRef.current;
     if (!video) return;
-    if (video.paused) void video.play().catch(() => undefined);
+    if (video.paused) requestPlay(video);
     else video.pause();
   };
   const title = asset.title || asset.originalName;
@@ -305,16 +333,25 @@ export function VideoPlayerSurface(props: VideoPlayerSurfaceProps) {
       onLoadStart={mediaEvents?.onLoadStart}
       onWaiting={mediaEvents?.onWaiting}
       onStalled={mediaEvents?.onStalled}
-      onPlaying={mediaEvents?.onPlaying}
+      onPlaying={event => { setPlaybackFailed(false); mediaEvents?.onPlaying?.(event); }}
       onCanPlay={mediaEvents?.onCanPlay}
       onSuspend={mediaEvents?.onSuspend}
       onAbort={mediaEvents?.onAbort}
       onEmptied={mediaEvents?.onEmptied}
-      onError={mediaEvents?.onError}
+      onError={mediaEvents?.onError ?? (event => {
+        if (!event.currentTarget.hasAttribute("src")) return;
+        setPlaying(false);
+        setPlaybackFailed(true);
+      })}
       onLoadedMetadata={mediaEvents?.onLoadedMetadata}
-      onPlay={(event) => { setPlaying(true); mediaEvents?.onPlay?.(event); }}
-      onPause={(event) => { setPlaying(false); mediaEvents?.onPause?.(event); }}
+      onPlay={(event) => { playRequested.current = true; setPlaying(true); mediaEvents?.onPlay?.(event); }}
+      onPause={(event) => {
+        if (!event.currentTarget.error && !playbackFailed) playRequested.current = false;
+        setPlaying(false);
+        mediaEvents?.onPause?.(event);
+      }}
       onEnded={(event) => {
+        playRequested.current = false;
         setPlaying(false);
         mediaEvents?.onEnded?.(event);
       }}
@@ -331,6 +368,17 @@ export function VideoPlayerSurface(props: VideoPlayerSurfaceProps) {
     />
     {poster && !frameShown && <img className="video-player__freeze" src={poster} alt="" aria-hidden="true" style={{background: "var(--color-bg)"}} />}
     <canvas ref={freezeRef} className="video-player__freeze" aria-hidden="true" style={{display: frozen ? undefined : "none"}} />
+    {playbackFailed && <div className="video-player__error" role="alert">
+      영상을 재생하지 못했습니다.
+      <Button size="sm" onClick={() => {
+        rootRef.current?.focus({ preventScroll: true });
+        retryRef.current = {
+          id: asset.id, source: props.sourceUrl,
+          time: videoRef.current?.currentTime || currentTime, play: playRequested.current,
+        };
+        setAttempt(value => value + 1);
+      }}>다시 시도</Button>
+    </div>}
     <div
       className="video-player__controls"
       aria-hidden={!controlsVisible}

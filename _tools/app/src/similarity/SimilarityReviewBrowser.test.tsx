@@ -11,6 +11,25 @@ vi.mock("./video/VideoSimilarityPanel", () => ({ VideoSimilarityPanel: () => <se
 
 afterEach(cleanup);
 
+it("distinguishes a failed list from an empty queue and retries only the read after a saved decision", async () => {
+  const gateway = reviewGateway();
+  vi.mocked(gateway.listSimilarityReviews)
+    .mockRejectedValueOnce(new Error("failed read"))
+    .mockResolvedValueOnce(reviewPage([review("first")], 1))
+    .mockRejectedValueOnce(new Error("failed refresh"))
+    .mockResolvedValueOnce(reviewPage([], 0));
+  render(<SimilarityReviewBrowser gateway={gateway} onCountChange={vi.fn()} onClose={vi.fn()} />);
+  await screen.findByRole("alert");
+  expect(screen.queryByText("검토할 유사 이미지 없음")).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "다시 시도" }));
+  await userEvent.click(await screen.findByRole("button", { name: "둘 다 보관" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("선택은 저장");
+  expect(screen.queryByRole("button", { name: "둘 다 보관" })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "다시 시도" }));
+  expect(await screen.findByText("검토할 유사 이미지 없음")).toBeInTheDocument();
+  expect(gateway.decideSimilarityReview).toHaveBeenCalledTimes(1);
+});
+
 it("does not publish a late image decision result after switching to video", async () => {
   const gateway = reviewGateway();
   vi.mocked(gateway.listSimilarityReviews).mockResolvedValue(reviewPage([review("review-1")], 1));

@@ -223,7 +223,7 @@ export function SimilarityReview({onClose, backRef}: {onClose(): void; backRef: 
     : pending > 0 ? ` · PC 반영 대기 ${pending}` : '';
   const lastUndo = undo[undo.length - 1];
   const ready = state.phase === 'ready' && state.ready;
-  return <div className="similarity-overlay" role="dialog" aria-modal="true" aria-label="유사 이미지 검토">
+  return <div className="similarity-overlay">
     <header className="review-bar">
       <IconButton label="검토 닫기" icon={ArrowLeftIcon} onClick={onClose}/>
       <div className="review-title"><h1>유사 이미지 검토</h1>

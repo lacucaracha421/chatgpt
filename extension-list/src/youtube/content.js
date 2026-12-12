@@ -9,7 +9,7 @@
   const TOAST_MS = 4000;
   const NO_CAPTIONS = "이 영상에는 자막이 없어요";
   const PREFETCH_DELAY_MS = 2000;
-  const PARTIAL_FAILURE_TEXT = "일부 구간은 정리하지 못했어요 — 다시 누르면 재시도해요";
+  const PARTIAL_FAILURE_TEXT = "일부 구간은 정리하지 못했어요. 플레이어에서 재시도를 눌러 주세요.";
   const RETRANSLATE_PROMPT = "이 영상 다시 번역 — 한 번 더 누르면 시작";
   const RETRANSLATE_PARTIAL_TEXT = "일부 구간을 다시 번역하지 못해서 이전 자막을 그대로 두었어요";
   const RETRANSLATE_MS = 4000; // how long the prompt waits for the second press
@@ -1020,12 +1020,17 @@
       if (settings && settings.parentNode) settings.parentNode.insertBefore(button, settings);
       else controls.appendChild(button);
     }
+    ensureToast();
     renderButton();
   }
 
   function renderButton() {
     if (!button) return;
     const busy = state.status === "processing" && state.busyVisible;
+    const retry = state.partialFailure && state.status !== "processing";
+    const icon = button.querySelector(".lakomics-yt-icon"), label = retry ? "재시도" : "AI";
+    if (icon && icon.textContent !== label) icon.textContent = label;
+    button.classList.toggle("lakomics-yt-retry", retry);
     button.classList.toggle("lakomics-yt-on", isActive());
     button.classList.toggle("lakomics-yt-busy", busy);
     button.classList.toggle("lakomics-yt-ready", Boolean(state.cues && !state.showClean && state.status !== "processing"));
@@ -1039,6 +1044,8 @@
         const verb = p && p.mode && p.mode.startsWith("translate") ? "번역" : "정리";
         tip = p ? `AI ${verb} 중…${p.total ? ` ${p.done}/${p.total}` : ""}` : "AI 자막 만드는 중…";
       }
+    } else if (retry) {
+      tip = "AI 자막 실패 구간 재시도";
     } else if (state.status === "error") {
       tip = state.error;
     } else if (state.cues) {
@@ -1049,26 +1056,36 @@
     button.setAttribute("aria-label", tip);
   }
 
-  // ms = 0 keeps the message up until it is replaced or hidden.
-  function showToast(text, ms = TOAST_MS) {
+  function ensureToast() {
     const player = getPlayer();
-    if (!player) return;
-    if (!toast || !toast.isConnected) {
+    if (!player) return false;
+    if (!toast || !toast.isConnected || toast.parentNode !== player) {
+      toast?.remove();
       toast = document.createElement("div");
       toast.id = "lakomics-yt-toast";
+      toast.role = "status";
+      toast.ariaAtomic = "true";
       player.appendChild(toast);
     }
+    return true;
+  }
+
+  // Leave stage counters visible without announcing each incremental update.
+  function showToast(text, ms = TOAST_MS) {
+    if (!ensureToast()) return;
+    toast.ariaLive = ms > 0 ? "polite" : "off";
+    toast.ariaHidden = "false";
     toast.textContent = text;
     // Force a style flush so the fade-in transition runs on first show.
     void toast.offsetWidth;
     toast.classList.add("lakomics-yt-show");
     clearTimeout(toastTimer);
-    if (ms > 0) toastTimer = setTimeout(() => toast.classList.remove("lakomics-yt-show"), ms);
+    if (ms > 0) toastTimer = setTimeout(hideToast, ms);
   }
 
   function hideToast() {
     clearTimeout(toastTimer);
-    if (toast) toast.classList.remove("lakomics-yt-show");
+    if (toast) { toast.classList.remove("lakomics-yt-show"); toast.ariaHidden = "true"; }
   }
 
   // While processing, the current stage stays on screen (after the busy delay).
@@ -1465,9 +1482,8 @@
   function resetForVideo(videoId) {
     state.token += 1;
     clearTimeout(state.busyTimer);
-    clearTimeout(toastTimer);
     clearRetranslate();
-    if (toast) toast.classList.remove("lakomics-yt-show");
+    hideToast();
     state.videoId = videoId;
     state.status = "idle";
     state.cues = null;

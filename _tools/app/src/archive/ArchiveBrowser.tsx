@@ -20,6 +20,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -55,6 +56,7 @@ import type {
   ArchiveItem,
   ArchiveListing,
   ArchiveMediaFilter,
+  ArchiveQuery,
   ArchiveRoot,
   ArchiveSortDirection,
   ArchiveSortKey,
@@ -156,6 +158,8 @@ export function ArchiveBrowser({ api = tauriArchiveApi, privacyMode = false, onA
   const [tags, setTags] = useState<ArchiveTagCount[]>([]);
   const [location, setLocation] = useState<ArchiveLocation>({ scope: "favorites" });
   const [listing, setListing] = useState<ArchiveListing>(EMPTY_LISTING);
+  const [listedQuery, setListedQuery] = useState<ArchiveQuery | null>(null);
+  const [listingError, setListingError] = useState<string | null>(null);
   const [loadingListing, setLoadingListing] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [scanningRootId, setScanningRootId] = useState<string | null>(null);
@@ -312,26 +316,41 @@ export function ArchiveBrowser({ api = tauriArchiveApi, privacyMode = false, onA
     [api, loadRootTree, loadTags, showToast],
   );
 
+  const query = useMemo<ArchiveQuery>(() => ({
+    scope: location.scope,
+    rootId: location.scope === "folder" ? location.rootId : null,
+    folderRelPath: location.scope === "folder" ? location.folderRelPath : null,
+    recursive: location.scope === "folder" ? recursive : false,
+    mediaKind,
+    search: searchQuery || null,
+    tag: location.scope === "tag" ? location.tag : null,
+    sort: location.scope === "recent" ? "recent" : sort,
+    direction: location.scope === "recent" ? "desc" : direction,
+    limit: PAGE_SIZE,
+  }), [location, recursive, mediaKind, searchQuery, sort, direction]);
+  const activeQuery = useRef(query);
+  useLayoutEffect(() => { activeQuery.current = query; }, [query]);
+  const listingCurrent = listedQuery === query;
+
   const fetchListing = useCallback(
     async (offset = 0, append = false) => {
+      // A delayed scan or mutation refreshes the folder now on screen. A page only belongs to its original query.
+      const requested = activeQuery.current;
+      if (append && requested !== query) return;
       const seq = ++requestSeq.current;
       if (append) setLoadingMore(true);
       else setLoadingListing(true);
       try {
-        const result = await api.queryListing({
-          scope: location.scope,
-          rootId: location.scope === "folder" ? location.rootId : null,
-          folderRelPath: location.scope === "folder" ? location.folderRelPath : null,
-          recursive: location.scope === "folder" ? recursive : false,
-          mediaKind,
-          search: searchQuery || null,
-          tag: location.scope === "tag" ? location.tag : null,
-          sort: location.scope === "recent" ? "recent" : sort,
-          direction: location.scope === "recent" ? "desc" : direction,
-          limit: PAGE_SIZE,
-          offset,
+        const result = await api.queryListing({ ...requested, offset });
+        if (seq !== requestSeq.current || activeQuery.current !== requested) return;
+        setListingError(null);
+        setListedQuery(requested);
+        // A refresh can return just page one or remove an unfavorited item.
+        if (!append) setSelectedIds((previous) => {
+          if (!previous.size) return previous;
+          const retained = new Set(result.items.filter((item) => previous.has(item.id)).map((item) => item.id));
+          return retained.size === previous.size ? previous : retained;
         });
-        if (seq !== requestSeq.current) return;
         setListing((prev) =>
           append
             ? {
@@ -342,8 +361,14 @@ export function ArchiveBrowser({ api = tauriArchiveApi, privacyMode = false, onA
             : result,
         );
       } catch (err) {
-        if (seq === requestSeq.current) {
-          showToast(commandErrorMessage(err, "항목을 불러오지 못했습니다."), "error");
+        if (seq === requestSeq.current && activeQuery.current === requested) {
+          const message = commandErrorMessage(err, "항목을 불러오지 못했습니다.");
+          if (append) showToast(message, "error");
+          else {
+            setListingError(message);
+            setSelectedIds(new Set());
+            setViewerIndex(null);
+          }
         }
       } finally {
         if (seq === requestSeq.current) {
@@ -352,7 +377,7 @@ export function ArchiveBrowser({ api = tauriArchiveApi, privacyMode = false, onA
         }
       }
     },
-    [api, location, recursive, mediaKind, searchQuery, sort, direction, showToast],
+    [api, query, showToast],
   );
 
   // Backfill missing video durations in the background so thumbnails show `▶ 05:20` instead of `▶ MP4`
@@ -505,18 +530,19 @@ export function ArchiveBrowser({ api = tauriArchiveApi, privacyMode = false, onA
   // Re-query when navigation/filter/sort changes
   useEffect(() => {
     if (!rootsLoaded) return;
+    setListingError(null);
+    setSelectedIds(new Set());
+    setViewerIndex(null);
     if (roots.length === 0) {
       setListing(EMPTY_LISTING);
       return;
     }
-    setSelectedIds(new Set());
-    setViewerIndex(null);
     if (contentRef.current) contentRef.current.scrollTop = 0;
     void fetchListing(0, false);
   }, [rootsLoaded, roots.length, fetchListing]);
 
   // Automatic infinite scroll when nearing the bottom of the grid
-  const hasMoreItems = listing.items.length < listing.totalItems;
+  const hasMoreItems = listingCurrent && !listingError && listing.items.length < listing.totalItems;
   useEffect(() => {
     if (!hasMoreItems || loadingMore || loadingListing) return;
     const sentinel = loadMoreRef.current;
@@ -1011,7 +1037,7 @@ export function ArchiveBrowser({ api = tauriArchiveApi, privacyMode = false, onA
         }}
       />
 
-      {!listing.rootAccessible && location.scope === "folder" && (
+      {listingCurrent && !listingError && !listing.rootAccessible && location.scope === "folder" && (
         <div className="archive-offline-banner" role="status">
           <ExclamationTriangleIcon aria-hidden="true" />
           <span>
@@ -1020,7 +1046,7 @@ export function ArchiveBrowser({ api = tauriArchiveApi, privacyMode = false, onA
         </div>
       )}
 
-      {selectedArray.length > 0 && (
+      {listingCurrent && selectedArray.length > 0 && (
         <div className="archive-selection-bar" role="region" aria-label="선택된 항목 작업">
           <div className="archive-selection-bar__group">
             <strong className="archive-selection-bar__count">{selectedArray.length}개 선택됨</strong>
@@ -1030,7 +1056,7 @@ export function ArchiveBrowser({ api = tauriArchiveApi, privacyMode = false, onA
               variant="ghost"
               onClick={() => setSelectedIds(new Set(listing.items.map((it) => it.id)))}
             >
-              모두 선택
+              {hasMoreItems ? `불러온 ${listing.items.length.toLocaleString("ko-KR")}개 선택` : "모두 선택"}
             </Button>
             <Button type="button" size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>
               해제
@@ -1088,7 +1114,12 @@ export function ArchiveBrowser({ api = tauriArchiveApi, privacyMode = false, onA
         </div>
       )}
 
-      {rootsLoaded && roots.length === 0 ? (
+      {listingError && roots.length > 0 ? (
+        <div className="archive-content">
+          <EmptyState role="alert" icon={ExclamationTriangleIcon} title={listingError}
+            action={<Button disabled={loadingListing} onClick={() => void fetchListing()}>다시 시도</Button>} />
+        </div>
+      ) : rootsLoaded && roots.length === 0 ? (
         <div className="archive-content">
           <EmptyState
             icon={ArchiveBoxIcon}
@@ -1106,7 +1137,8 @@ export function ArchiveBrowser({ api = tauriArchiveApi, privacyMode = false, onA
         <div
           ref={contentRef}
           className="archive-content"
-          inert={loadingListing && listing.items.length === 0 && listing.folders.length === 0 ? true : undefined}
+          inert={!listingCurrent || undefined}
+          aria-busy={loadingListing}
         >
           {showFolderCards && (
             <section className="archive-section" aria-label="하위 폴더">
@@ -1385,7 +1417,7 @@ export function ArchiveBrowser({ api = tauriArchiveApi, privacyMode = false, onA
             </section>
           ) : (
             !showFolderCards &&
-            !loadingListing && (
+            listingCurrent && !loadingListing && (
               <EmptyState
                 icon={searchQuery ? MagnifyingGlassIcon : FolderIcon}
                 title={searchQuery ? "검색 결과 없음" : "표시할 항목이 없습니다"}
@@ -1404,7 +1436,7 @@ export function ArchiveBrowser({ api = tauriArchiveApi, privacyMode = false, onA
         </div>
       )}
 
-      {viewerIndex !== null && listing.items[viewerIndex] && (
+      {listingCurrent && viewerIndex !== null && listing.items[viewerIndex] && (
         <ArchiveViewer
           items={listing.items}
           index={viewerIndex}

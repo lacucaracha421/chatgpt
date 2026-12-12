@@ -1,7 +1,9 @@
 import { useDelayedBusy } from "../src/shared/useDelayedBusy";
 import { BusyLabel } from "../src/shared/ui/BusyLabel";
 import {useEffect, useLayoutEffect, useRef, useState} from 'react';
-import {Button, Field, SegmentedControl, SettingsGroup, SettingsRow, Switch, TextInput} from './ui';
+import {Button, Dialog, DialogDescription, Field, SegmentedControl, SettingsGroup, SettingsRow, Switch, TextInput} from './ui';
+import {ACTIVE_STATES, type ExchangeSnapshot} from './exchangeModel';
+import {useAndroidBack} from './cards/useAndroidBack';
 import {TopBar} from './TopBar';
 import {errorText, native} from './transport';
 import type {Status} from './types';
@@ -18,7 +20,8 @@ type CacheStatus = {bytes:number; count:number; limit:number};
 declare const __APP_VERSION__: string | undefined;
 const APP_VERSION = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev';
 
-export function Settings({status, onStatus, onClose, onCacheCleared, section}: {status: Status; onStatus(status: Status): void; onClose(): void; onCacheCleared():void;
+export function Settings({status, onStatus, onClose, onCacheCleared, section, transfers, onReviewTransfers}: {status: Status; onStatus(status: Status): void; onClose(): void; onCacheCleared():void;
+  transfers?: ExchangeSnapshot | null; onReviewTransfers?(): void;
   /** A 찾기 "설정 › …" pick: that group is scrolled into view (at once when Settings opens with it). */ section?:{id:TabletSettingsSection;request:number}|null}) {
   const [endpoint, setEndpoint] = useState(status.endpoint);
   const [token, setToken] = useState('');
@@ -27,9 +30,16 @@ export function Settings({status, onStatus, onClose, onCacheCleared, section}: {
   const [privacyMode, setPrivacyMode] = usePrivacyMode();
   const [caseSounds, setCaseSounds] = useCaseSounds();
   const [editing, setEditing] = useState(!status.configured);
+  const [confirmation, setConfirmation] = useState<'disconnect' | 'replace' | null>(null);
+  useAndroidBack(() => setConfirmation(null), !!confirmation);
+  // Only local rows carry retryable. Failed server history does not belong to the queue.
+  const pending = confirmation && transfers?.incoming && transfers.outgoing
+    ? [...transfers.incoming, ...transfers.outgoing].filter(row => ACTIVE_STATES.has(row.state) || row.state === 'failed' && row.retryable === true).length
+    : null;
   const [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [cache, setCache] = useState<CacheStatus>(), [cacheBusy,setCacheBusy] = useState(false), [cacheMessage,setCacheMessage] = useState('');
   const [cacheMessageTone, setCacheMessageTone] = useState<'ok'|'off'|undefined>();
+  const [cacheAttempt, setCacheAttempt] = useState(0);
 
   useEffect(() => {
     const controller=new AbortController();
@@ -40,13 +50,20 @@ export function Settings({status, onStatus, onClose, onCacheCleared, section}: {
       }
     });
     return () => controller.abort();
-  }, []);
+  }, [cacheAttempt]);
 
   const connect = () => {
     setBusy(true); setError('');
     void native<Status>('configure', {endpoint:endpoint.trim(), token:token.trim(), allowPrivateHttp:privateHttp}).then(result => {
       setToken(''); setEditing(false); onStatus(result); onClose();
     }).catch(reason => setError(errorText(reason))).finally(() => setBusy(false));
+  };
+
+  const confirmChange = () => {
+    setConfirmation(null);
+    if (confirmation === 'replace') return connect();
+    setBusy(true); setError('');
+    void native<Status>('disconnect').then(result => {onStatus(result); setEditing(true); onClose();}).catch(reason => setError(errorText(reason))).finally(() => setBusy(false));
   };
 
   const scroller = useRef<HTMLElement>(null), opened = useRef(false);
@@ -57,8 +74,9 @@ export function Settings({status, onStatus, onClose, onCacheCleared, section}: {
     opened.current = true;
   }, [section?.id, section?.request]);
 
-  const showCacheCheck = useDelayedBusy(!cache);
-  const cacheValue = showCacheCheck ? '사용량 확인 중…' : cache ? `${(cache.bytes/1024/1024).toFixed(1)} MB / ${(cache.limit/1024/1024/1024).toFixed(0)} GB · ${(cache.count ?? 0).toLocaleString('ko-KR')}개` : '';
+  const cacheReadFailed = !cache && cacheMessageTone === 'off';
+  const showCacheCheck = useDelayedBusy(!cache && !cacheReadFailed);
+  const cacheValue = cache ? `${(cache.bytes/1024/1024).toFixed(1)} MB / ${(cache.limit/1024/1024/1024).toFixed(0)} GB · ${(cache.count ?? 0).toLocaleString('ko-KR')}개` : showCacheCheck && !cacheReadFailed ? '사용량 확인 중…' : '';
 
   return <div className="settings-screen">
     <TopBar back={{label:'홈으로', onClick:onClose}} title="설정" />
@@ -72,13 +90,10 @@ export function Settings({status, onStatus, onClose, onCacheCleared, section}: {
             tone={status.configured ? 'ok' : 'off'}
             control={status.configured ? <span className="settings-view__control-pair">
               <Button variant="quiet" type="button" aria-expanded={editing} onClick={() => setEditing(value => !value)}>{editing ? '연결 변경 취소' : '연결 변경'}</Button>
-              <Button variant="quiet" type="button" disabled={busy} onClick={() => {
-                setBusy(true); setError('');
-                void native<Status>('disconnect').then(result => {onStatus(result); setEditing(true); onClose();}).catch(reason => setError(errorText(reason))).finally(() => setBusy(false));
-              }}>연결 해제</Button>
+              <Button variant="quiet" type="button" disabled={busy} onClick={() => setConfirmation('disconnect')}>연결 해제</Button>
             </span> : undefined}
           />
-          {editing && <form className="settings-screen__inline-edit" onSubmit={event => {event.preventDefault(); connect();}}>
+          {editing && <form className="settings-screen__inline-edit" onSubmit={event => {event.preventDefault(); if (status.configured) setConfirmation('replace'); else connect();}}>
             <div className="settings-screen__form-fields">
               <Field label="서버 주소">
                 <TextInput type="url" required value={endpoint} autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="https://your-server.example" onChange={event => setEndpoint(event.target.value)} />
@@ -106,9 +121,11 @@ export function Settings({status, onStatus, onClose, onCacheCleared, section}: {
           <SettingsRow
             name="미디어 캐시"
             value={cacheValue}
-            status={cacheMessage || undefined}
+            status={cacheMessage && <span role={cacheMessageTone === 'off' ? 'alert' : 'status'}>{cacheMessage}</span>}
             tone={cacheMessageTone}
-            control={<Button variant="quiet" type="button" disabled={busy || cacheBusy || !cache} onClick={() => {
+            control={cacheReadFailed ? <Button variant="quiet" type="button" disabled={busy} onClick={() => {
+              setCacheMessage(''); setCacheMessageTone(undefined); setCacheAttempt(attempt => attempt + 1);
+            }}>다시 시도</Button> : <Button variant="quiet" type="button" disabled={busy || cacheBusy || !cache} onClick={() => {
               setCacheBusy(true); setCacheMessage(''); setCacheMessageTone(undefined);
               void native<CacheStatus>('clearCache').then(result => {setCache(result);onCacheCleared();setCacheMessage('미디어 캐시를 지웠습니다.');setCacheMessageTone('ok');}).catch(reason => {setCacheMessage(errorText(reason));setCacheMessageTone('off');}).finally(() => setCacheBusy(false));
             }}><BusyLabel busy={!!(cacheBusy)} idle={'캐시 지우기'}>지우는 중…</BusyLabel></Button>}
@@ -121,6 +138,17 @@ export function Settings({status, onStatus, onClose, onCacheCleared, section}: {
         </SettingsGroup>
       </div>
     </main>
+    {confirmation && <Dialog open title={confirmation === 'disconnect' ? '서버 연결을 해제할까요?' : '서버 연결을 변경할까요?'} onClose={() => setConfirmation(null)}>
+      <DialogDescription>
+        {pending == null ? '남은 전송 건수를 확인할 수 없습니다.' : `진행 중이거나 대기 중인 전송이 ${pending.toLocaleString('ko-KR')}건 있습니다.`}
+        {' '}진행 중인 전송이 중단되고 이 기기의 전송 대기 목록과 미디어 캐시가 지워집니다. 원본 파일은 유지됩니다.
+      </DialogDescription>
+      <div className="ui-dialog__actions">
+        <Button onClick={() => setConfirmation(null)}>취소</Button>
+        {onReviewTransfers && pending !== 0 && <Button onClick={() => { setConfirmation(null); onReviewTransfers(); }}>전송 확인</Button>}
+        <Button variant="danger" onClick={confirmChange}>{confirmation === 'disconnect' ? '연결 해제' : '연결 변경'}</Button>
+      </div>
+    </Dialog>}
   </div>;
 }
 

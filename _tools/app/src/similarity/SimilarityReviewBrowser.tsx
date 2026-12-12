@@ -44,6 +44,7 @@ function ImageSimilarityReviewBrowser({ gateway, onCountChange, onClose, modeTab
   const [totalCount, setTotalCount] = useState(0);
   const [initialTotal, setInitialTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [listError, setListError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [scan, setScan] = useState<ImageSimilarityScan | null | undefined>(undefined);
   const [scanRunning, setScanRunning] = useState(false);
@@ -59,7 +60,7 @@ function ImageSimilarityReviewBrowser({ gateway, onCountChange, onClose, modeTab
   const mountedRef = useRef(false);
   const compare = useImageCompare(review?.id);
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (afterDecision = false) => {
     const generation = ++generationRef.current;
     setLoading(true);
     setStaged(null);
@@ -67,6 +68,7 @@ function ImageSimilarityReviewBrowser({ gateway, onCountChange, onClose, modeTab
     try {
       const page = await gateway.listSimilarityReviews({ after: null, limit: 1 });
       if (generation !== generationRef.current) return;
+      setListError(null);
       const next = page.items[0] ?? null;
       if (reviewRef.current && next && next.id !== reviewRef.current.id) {
         setStaged({ review: next, count: page.totalCount, generation });
@@ -80,7 +82,11 @@ function ImageSimilarityReviewBrowser({ gateway, onCountChange, onClose, modeTab
       onCountChange(page.totalCount);
     } catch (error) {
       if (generation === generationRef.current) {
-        setMessage(commandErrorMessage(error, "유사 이미지 검토 목록을 불러오지 못했습니다."));
+        // A committed decision cannot be submitted again when fetching its successor fails.
+        reviewRef.current = null;
+        setReview(null);
+        setListError(afterDecision ? "선택은 저장했지만 다음 검토 목록을 불러오지 못했습니다." :
+          commandErrorMessage(error, "유사 이미지 검토 목록을 불러오지 못했습니다."));
       }
     } finally {
       if (generation === generationRef.current) setLoading(false);
@@ -133,7 +139,7 @@ function ImageSimilarityReviewBrowser({ gateway, onCountChange, onClose, modeTab
     try {
       await gateway.decideSimilarityReview({ reviewId: review.id, decision });
       if (!mountedRef.current) return;
-      await load();
+      await load(true);
     } catch (error) {
       if (mountedRef.current) setMessage(commandErrorMessage(error, "선택을 저장하지 못했습니다."));
     } finally {
@@ -193,7 +199,10 @@ function ImageSimilarityReviewBrowser({ gateway, onCountChange, onClose, modeTab
         />}
       </div>
     )}
-    {loading && !review ? <Skeleton className="similarity-review__skeleton" label="유사 이미지를 불러오는 중" /> : !review ? (
+    {listError ? (
+      <EmptyState role="alert" title={listError}
+        action={<Button disabled={loading} onClick={() => void load()}>다시 시도</Button>} />
+    ) : loading && !review ? <Skeleton className="similarity-review__skeleton" label="유사 이미지를 불러오는 중" /> : !review ? (
       <EmptyState icon={Square2StackIcon} title="검토할 유사 이미지 없음">새 이미지 추가 시 여기에 표시</EmptyState>
     ) : <>
       <div className="similarity-review__pairs">

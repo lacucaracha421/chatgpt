@@ -1,8 +1,9 @@
 import { BusyLabel } from "../src/shared/ui/BusyLabel";
 import {screenReady} from './perf';
 import {catalogPerfEnabled} from './catalogPerf';
-import {useCallback,useLayoutEffect,useEffect,useRef,useState} from 'react';
-import {ArrowLeftIcon,BookOpenIcon,EllipsisHorizontalIcon,MagnifyingGlassMinusIcon} from '@heroicons/react/24/outline';
+import {useCallback,useLayoutEffect,useEffect,useRef,useState,type FocusEvent} from 'react';
+import {ArrowLeftIcon,BookOpenIcon,EllipsisHorizontalIcon} from '@heroicons/react/24/outline';
+import {MediaZoomControls} from './MediaZoomControls';
 import {Dialog,DialogDescription,IconButton,Button} from './ui';
 import {decodeImage} from './media';
 import {catalogImageTicket} from './catalogMedia';
@@ -54,6 +55,7 @@ function CatalogReaderContent({manifest,title,onClose,onRefresh,refreshing,bookm
   const savedPage=useRef(initial);
   useEffect(()=>{if(savedPage.current!==current){savedPage.current=current;onPage?.(current+1);}},[current,onPage]);
   const [scrubbing,setScrubbing]=useState(false),[controlsFocused,setControlsFocused]=useState(false),[menuOpen,setMenuOpen]=useState(false);
+  const keyboardFocus=useRef(false);
   const [attempt,setAttempt]=useState(0),[failedPages,setFailedPages]=useState<number[]>([]);
   const [ready,setReady]=useState<Record<number,number>>({});
   const pageReady=useCallback((index:number,ratio:number)=>setReady(old=>old[index]===ratio?old:{...old,[index]:ratio}),[]);
@@ -90,12 +92,19 @@ function CatalogReaderContent({manifest,title,onClose,onRefresh,refreshing,bookm
   useEffect(()=>{if(!stageElement)return;const update=()=>{if(stageElement.clientWidth&&stageElement.clientHeight)setBounds({width:stageElement.clientWidth,height:stageElement.clientHeight});};update();if(!window.ResizeObserver)return;const observer=new ResizeObserver(update);observer.observe(stageElement);return()=>observer.disconnect();},[stageElement]);
   useEffect(()=>{if(current>=totalPages)setCurrent(Math.max(0,totalPages-1));},[current,totalPages]);
   useEffect(()=>{setTransform({scale:1,x:0,y:0});gesture.current.points.clear();},[current,landscape,manifest.providerWorkId]);
-  useEffect(()=>{if(!chrome||scrubbing||controlsFocused)return;const timer=setTimeout(()=>setChrome(false),3500);return()=>clearTimeout(timer);},[chrome,scrubbing,controlsFocused]);
+  useEffect(()=>{if(!chrome||scrubbing||controlsFocused)return;const timer=setTimeout(()=>setChrome(false),3500);return()=>clearTimeout(timer);},[chrome,scrubbing,controlsFocused,transform.scale]);
+  const barFocus = {
+    onPointerDownCapture:()=>{keyboardFocus.current=false;setControlsFocused(false);},
+    onKeyDownCapture:()=>{setControlsFocused(true);setChrome(true);},
+    onFocusCapture:(event:FocusEvent<HTMLElement>)=>{setControlsFocused(keyboardFocus.current||event.target.matches(':focus-visible'));setChrome(true);},
+    onBlurCapture:(event:FocusEvent<HTMLElement>)=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null))setControlsFocused(false);},
+  };
   const pool=manifest.pages.filter(page=>shown.some(p=>p.index===page.index)||(page.index>=Math.max(0,targetStart-2)&&page.index<=targetStart+targetPages.length+1));
-  return <Dialog open title="만화 읽기" variant="fullscreen" onClose={onClose} onKeyDown={event=>{
+  return <Dialog open title="만화 읽기" variant="fullscreen" openFocus="surface" onClose={onClose} onKeyDown={event=>{
+    if(event.key==='Tab')keyboardFocus.current=true;
     if(event.target instanceof HTMLInputElement||transform.scale>1)return;if(event.key==='ArrowLeft'){event.preventDefault();change(next);}if(event.key==='ArrowRight'){event.preventDefault();change(previous);}
   }}>
-    <DialogDescription className="sr-only">세로는 한 페이지, 가로는 오른쪽에서 왼쪽으로 두 페이지를 붙여 표시합니다. 첫 표지는 오른쪽, 왼쪽은 빈 페이지입니다. 두 손가락으로 확대하고 확대하지 않은 상태에서 좌우로 넘깁니다. 화면 왼쪽을 탭하면 다음 페이지, 오른쪽을 탭하면 이전 페이지로 넘어가고, 가운데를 탭하면 정보 표시가 나타납니다.</DialogDescription>
+    <DialogDescription className="sr-only">세로는 한 페이지, 가로는 오른쪽에서 왼쪽으로 두 페이지를 붙여 표시합니다. 첫 표지는 오른쪽, 왼쪽은 빈 페이지입니다. 상단 버튼이나 두 손가락으로 확대하고 확대하지 않은 상태에서 좌우로 넘깁니다. 화면 왼쪽을 탭하면 다음 페이지, 오른쪽을 탭하면 이전 페이지로 넘어가고, 가운데를 탭하면 정보 표시가 나타납니다.</DialogDescription>
     <div className={`catalog-reader ${chrome?'chrome-visible':''}`}>
       <div ref={bindStage} className="catalog-reader-stage" aria-label="만화 페이지" onPointerDown={event=>{
         if(event.button>0)return;event.currentTarget.setPointerCapture?.(event.pointerId);const g=gesture.current;g.points.set(event.pointerId,{x:event.clientX,y:event.clientY});
@@ -126,10 +135,15 @@ function CatalogReaderContent({manifest,title,onClose,onRefresh,refreshing,bookm
         </div>
         <BusyLabel busy={target!==current&&!targetPages.some(page=>failedPages.includes(page.index))} idle={target!==current&&targetPages.some(page=>failedPages.includes(page.index))&&<span className="reader-loading-next" role="status"><Button size="sm" onClick={()=>{setFailedPages([]);setAttempt(n=>n+1);}}>다시 시도</Button></span>}><span className="reader-loading-next" role="status">{`${target+1}페이지 준비 중…`}</span></BusyLabel>
       </div>
-      <header className="catalog-reader-bar"><IconButton label="읽기 닫기" icon={ArrowLeftIcon} onClick={onClose}/><div><strong>{title}</strong>{bookmark&&<span className="catalog-reader-bookmark-status" role={bookmark.failure?'alert':'status'}>{bookmark.failure||(bookmarkBusy?'저장 대기':'')}</span>}</div>{bookmark&&<BookmarkToggle label={bookmark.desired?'북마크 해제':'북마크'} bookmarked={bookmark.desired} disabled={bookmark.disabled} aria-busy={bookmark.pending} onClick={bookmark.toggle}/>}<IconButton label="읽기 메뉴" icon={EllipsisHorizontalIcon} onClick={()=>setMenuOpen(true)}/></header>
+      <header className="catalog-reader-bar" {...barFocus}>
+        <IconButton label="읽기 닫기" icon={ArrowLeftIcon} onClick={onClose}/>
+        <div><strong>{title}</strong>{bookmark&&<span className="catalog-reader-bookmark-status" role={bookmark.failure?'alert':'status'}>{bookmark.failure||(bookmarkBusy?'저장 대기':'')}</span>}</div>
+        <MediaZoomControls scale={transform.scale} onZoom={scale=>setTransform(current=>clamp(scale,current.x,current.y))}/>
+        {bookmark&&<BookmarkToggle label={bookmark.desired?'북마크 해제':'북마크'} bookmarked={bookmark.desired} disabled={bookmark.disabled} aria-busy={bookmark.pending} onClick={bookmark.toggle}/>}
+        <IconButton label="읽기 메뉴" icon={EllipsisHorizontalIcon} onClick={()=>setMenuOpen(true)}/>
+      </header>
       {menuOpen&&<ActionSheet target={{thumb:<BookOpenIcon/>,name:title}} items={[{id:'refresh-pages',label:'페이지 주소 갱신',icon:'refresh',disabled:refreshing,run:onRefresh}]} onClose={()=>setMenuOpen(false)}/>}
-      {transform.scale>1&&<div className="catalog-reader-zoom-reset"><IconButton label="화면에 맞추기" icon={MagnifyingGlassMinusIcon} onClick={()=>setTransform({scale:1,x:0,y:0})}/></div>}
-      <footer className="catalog-reader-footer" onPointerDownCapture={()=>setControlsFocused(false)} onKeyDownCapture={()=>{setControlsFocused(true);setChrome(true);}} onFocusCapture={event=>{setControlsFocused(event.target.matches(':focus-visible'));setChrome(true);}} onBlurCapture={event=>{if(!event.currentTarget.contains(event.relatedTarget as Node|null))setControlsFocused(false);}}>
+      <footer className="catalog-reader-footer" {...barFocus}>
         <ReaderControlBar page={target+1} pageLabel={pageLabel} total={totalPages} direction="rtl"
           onPageChange={page=>change(page-1)} onNext={()=>change(next)} onPrevious={()=>change(previous)}
           nextDisabled={next>=totalPages} previousDisabled={target===0}

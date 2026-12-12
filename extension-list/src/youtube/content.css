@@ -35,6 +35,11 @@
   transition: background-color 0.2s ease, color 0.2s ease;
 }
 
+#lakomics-yt-button.lakomics-yt-retry .lakomics-yt-icon {
+  font-size: 12px;
+  padding-inline: 3px;
+}
+
 #lakomics-yt-button.lakomics-yt-ready .lakomics-yt-icon {
   background: linear-gradient(to top, rgba(255, 255, 255, 0.65) 50%, transparent 50%);
 }

@@ -108,19 +108,20 @@ export function useCollectionEdits({active, onSettled}: {active: boolean; onSett
 
   const edit = useCallback((collectionId: string, field: CollectionEditField, value: CollectionEditValue, authoritative: CollectionEditValue) => {
     try {
-      if (authority.identity) { authority.edit(collectionId, field, value, authoritative); setNotice(''); return; }
+      if (authority.identity) { authority.edit(collectionId, field, value, authoritative); setNotice(''); return true; }
       if (!library.current) throw new Error(SAVE_FAILED);
       commitCollectionEdit(collectionId, field, value, authoritative, library.current);
     } catch (error) {
       // Not stored, so not queued: say so instead of showing it as 전송 대기.
       setNotice(errorText(error));
       setIntents(readCollectionEdits());
-      return;
+      return false;
     }
     setIntents(readCollectionEdits());
     setFailure('');
     setNotice('');
     void flush();
+    return true;
   }, [flush, authority.identity, authority.enqueue]);
 
   const resolveConflict = useCallback((collectionId: string, field: CollectionEditField, choice: 'overwrite' | 'discard') => {

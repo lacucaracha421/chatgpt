@@ -87,6 +87,7 @@ describe('recent folders in the 분류 batch sheet',()=>{
     fireEvent.click(screen.getByRole('button',{name:'다시 시도'}));
     await waitFor(()=>expect(document.querySelector('.is-done')).toBeTruthy());
     expect(setMany()).toHaveLength(2);
+    expect(setMany()[1]).toEqual({assetIds:['b'],classificationId:'genshin'});
     await waitFor(()=>expect(callbacks.onClose).toHaveBeenCalledOnce(),{timeout:2500});
   });
 });

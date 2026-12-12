@@ -11,7 +11,7 @@ import { ledgerSaveProblem, ledgerWriter, orderAfter, type EntryDraft } from "./
 import { amountText, dotDate, formatAmountInput, parseAmount, parseDay, weekday } from "./input";
 import { Dialog } from "../../shared/ui/Dialog";
 import { LedgerContents, QuickEntry } from "./LedgerContents";
-import { RecurringEditor, PlanEditor, type RecurringChanges, type PlanChanges } from "./LedgerEditors";
+import { LedgerDeleteButton, RecurringEditor, PlanEditor, type RecurringChanges, type PlanChanges } from "./LedgerEditors";
 import "./ledger.css";
 export { ledgerCard } from "./card";
 
@@ -78,7 +78,8 @@ export function EntryForm({ label, month, initial, submitLabel = "추가", link,
       <input className="ledger-input ledger-entry-form__name" aria-label="이름" placeholder="이름 (선택)" autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />
       <Button variant="primary" onClick={() => void submit()}>{submitLabel}</Button>
       {onCancel && <Button variant="ghost" onClick={onCancel}>취소</Button>}
-      {onDelete && <Button variant="ghost" onClick={onDelete}>삭제</Button>}
+      {onDelete && <LedgerDeleteButton title="가계부 기록 삭제"
+        description={`${initial.date} · ${initial.name || (initial.in ? "들어온 돈" : "나간 돈")} · ₩${initial.amount}`} onConfirm={onDelete} />}
     </div>
     {link && <p className="ledger-link">계획 “{link}”과 연결해 기록합니다 <button type="button" className="ledger-text-button" onClick={onUnlink}>연결 제거</button></p>}
     {problem && <p className="ledger-problem" role="alert">{problem}</p>}
@@ -145,6 +146,8 @@ function LedgerScreen({ store, ledger, notes, today, actions, children }: { stor
   const currentMonth = today.slice(0, 7);
   const [month, setMonth] = useState(currentMonth);
   const [incomeOpen, setIncomeOpen] = useState(false);
+  const incomeTrigger = useRef<HTMLButtonElement>(null);
+  const canceledRow = useRef<string | null>(null);
   const [editingEntry, setEditingEntry] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<string | null>(null);
   const chargeSaving = useRef(false);
@@ -219,11 +222,17 @@ function LedgerScreen({ store, ledger, notes, today, actions, children }: { stor
     for (const charge of summary.pastCharges) at(charge.date).charges.push(charge);
     return [...grouped.entries()].sort(([a], [b]) => b.localeCompare(a));
   }, [summary]);
+  // These two inline forms replace their trigger. Restore it once the same row remounts.
+  const restoreRowFocus = (key: string) => (button: HTMLButtonElement | null) => {
+    if (!button || canceledRow.current !== key) return;
+    canceledRow.current = null;
+    button.focus();
+  };
   const entryRow = (e: LedgerEntry) => <li key={e.id} className={`ledger-entry${forkedEntries.has(e.id) ? " is-forked" : ""}`}>
     {editingEntry === e.id
       ? <EntryForm label="기록 고치기" submitLabel="저장" month={month} initial={{ date: e.date, amount: amountText(e.amount), name: e.name, in: !!e.in }}
-          onSubmit={(d) => updateEntry(e, d)} onCancel={() => setEditingEntry(null)} onDelete={() => { editContaining(e.id, (list) => list.filter((x) => x.id !== e.id)); setEditingEntry(null); }} />
-      : <button type="button" className="ledger-entry__main" onClick={() => setEditingEntry(e.id)}>
+          onSubmit={(d) => updateEntry(e, d)} onCancel={() => { canceledRow.current = e.id; setEditingEntry(null); }} onDelete={() => { editContaining(e.id, (list) => list.filter((x) => x.id !== e.id)); setEditingEntry(null); }} />
+      : <button type="button" ref={restoreRowFocus(e.id)} className="ledger-entry__main" onClick={() => setEditingEntry(e.id)}>
           <span className="ledger-entry__icon" aria-hidden="true">{e.recurring ? <ArrowPathRoundedSquareIcon /> : e.in ? "+" : null}</span>
           <span className="ledger-entry__name">{e.name || (e.in ? "들어온 돈" : "이름 없음")}</span>
           <span className="ledger-entry__tag">{e.recurring ? (e.amount === 0 ? "이번 달 건너뜀" : "고정·구독 확정") : e.planned ? "계획" : e.in ? "들어온 돈" : ""}</span>
@@ -233,8 +242,8 @@ function LedgerScreen({ store, ledger, notes, today, actions, children }: { stor
   </li>;
   const chargeRow = (c: Charge) => { const key = `${c.recurring.id}\n${c.date}`; return <li key={key} className="ledger-entry is-derived">
     {confirming === key
-      ? <ChargeForm charge={c} busy={chargeBusy} onCancel={() => setConfirming(null)} onConfirm={amount => confirmCharge(c, amount)} />
-      : <button type="button" className="ledger-entry__main" onClick={() => setConfirming(key)}>
+      ? <ChargeForm charge={c} busy={chargeBusy} onCancel={() => { canceledRow.current = key; setConfirming(null); }} onConfirm={amount => confirmCharge(c, amount)} />
+      : <button type="button" ref={restoreRowFocus(key)} className="ledger-entry__main" onClick={() => setConfirming(key)}>
           <span className="ledger-entry__icon" aria-hidden="true"><ArrowPathRoundedSquareIcon /></span>
           <span className="ledger-entry__name">{c.recurring.name}</span>
           <span className="ledger-entry__tag">고정·구독 자동</span>
@@ -258,9 +267,9 @@ function LedgerScreen({ store, ledger, notes, today, actions, children }: { stor
     <div className="ledger-page">
       <div className="ledger-monthrow"><Button size="icon" variant="ghost" aria-label="이전 달" onClick={() => setMonth(addMonths(month, -1))}><ChevronLeftIcon /></Button><h2>{monthLabel(month)}</h2><Button size="icon" variant="ghost" aria-label="다음 달" onClick={() => setMonth(addMonths(month, 1))}><ChevronRightIcon /></Button>
         {month !== currentMonth && <Button size="sm" variant="quiet" onClick={() => setMonth(currentMonth)}>이번 달로</Button>}<span className="ledger-spacer" />
-        <Button size="sm" variant="quiet" onClick={() => setIncomeOpen(!incomeOpen)}>{base === null ? '예산 정하기' : `예산 ${won(base)}${summary.incomeDate ? ` · ${Number(summary.incomeDate.slice(8))}일` : ''}`}</Button>{actions}
+        <Button ref={incomeTrigger} size="sm" variant="quiet" aria-expanded={incomeOpen} onClick={() => setIncomeOpen(!incomeOpen)}>{base === null ? '예산 정하기' : `예산 ${won(base)}${summary.incomeDate ? ` · ${Number(summary.incomeDate.slice(8))}일` : ''}`}</Button>{actions}
       </div>
-      {incomeOpen && <IncomeForm key={month} month={month} ledgerIncome={ledger.income ?? null} override={override} incomeDay={ledger.incomeDay ?? null} onSave={(income, only, day) => void saveIncome(income, only, day)} onCancel={() => setIncomeOpen(false)} />}
+      {incomeOpen && <IncomeForm key={month} month={month} ledgerIncome={ledger.income ?? null} override={override} incomeDay={ledger.incomeDay ?? null} onSave={(income, only, day) => void saveIncome(income, only, day)} onCancel={() => { setIncomeOpen(false); incomeTrigger.current?.focus(); }} />}
       {error && !editingRec && !editingPlan && <p className="ledger-problem" role="alert">{error}</p>}
       <LedgerContents ledger={ledger} summary={summary} all={entries} today={today} spending={spending}
         quickInput={<QuickEntry onSave={d => addEntry({ ...d, date: today, in: false })} />}

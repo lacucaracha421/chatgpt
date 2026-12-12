@@ -61,6 +61,20 @@ it("advances only after a successful persisted decision", async () => {
   expect(await screen.findByRole("heading", { name: "검토할 유사 영상 없음" })).toBeInTheDocument();
 });
 
+it("refreshes the list without resubmitting an accepted pair when the next read fails", async () => {
+  const client = api();
+  vi.mocked(client.list).mockResolvedValueOnce({ items: [pair()], totalCount: 1, nextCursor: null })
+    .mockRejectedValueOnce(new Error("failed read"))
+    .mockResolvedValue({ items: [], totalCount: 0, nextCursor: null });
+  render(<VideoSimilarityPanel assetIds={[]} api={client} onClose={vi.fn()} />);
+  fireEvent.click(await screen.findByRole("button", { name: "둘 다 보관" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("선택은 저장");
+  expect(screen.queryByRole("button", { name: "둘 다 보관" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "목록 새로고침" }));
+  expect(await screen.findByText("검토할 유사 영상 없음")).toBeInTheDocument();
+  expect(client.decide).toHaveBeenCalledTimes(1);
+});
+
 it("unmounts both players when privacy is enabled", async () => {
   const client = api();
   const view = (privacyMode: boolean) => <PrivacyProvider privacyMode={privacyMode} setPrivacyMode={vi.fn()}><VideoSimilarityPanel assetIds={[]} api={client} onClose={vi.fn()} /></PrivacyProvider>;

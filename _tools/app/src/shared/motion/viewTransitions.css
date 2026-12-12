@@ -1,7 +1,9 @@
-/* Only desktop area swaps opt in; each snapshot has one index and one content/header. */
+/* Only an index toggle needs separate pane snapshots. Naming workspace-content
+   creates a stacking context that puts the fixed work viewer below the Top Deck
+   for a frame. Keep the viewer and chrome together in the root snapshot. */
 html[data-area-view-transition] * { view-transition-name: none !important; }
-html[data-area-view-transition] .library-workspace .workspace-index-slot[data-state="open"] { view-transition-name: index !important; }
-html[data-area-view-transition] .library-workspace .workspace-content { view-transition-name: main !important; }
+html[data-area-view-transition="index"] .library-workspace .workspace-index-slot[data-state="open"] { view-transition-name: index !important; }
+html[data-area-view-transition="index"] .library-workspace .workspace-content { view-transition-name: main !important; }
 
 html[data-area-view-transition]::view-transition { pointer-events: none; }
 html[data-area-view-transition]::view-transition-group(root),
@@ -22,22 +24,27 @@ html[data-area-view-transition]::view-transition-new(index) {
   html[data-area-view-transition]::view-transition-new(*) { animation-duration: 120ms; }
 }
 
-/* Shelf item -> work screen (and back): one shared object morphs its box from the shelf spot to the
-   stage on the gentle spring while its two images cross-fade quickly, so it reads as one object.
-   The rest of the page does not blend two layouts: the old page leaves fast, the new one fades in. */
+/* Match both root fades so their combined opacity stays constant behind the moving cover. */
+html[data-area-view-transition="hero"]::view-transition-old(root),
+html[data-area-view-transition="hero"]::view-transition-new(root),
+html[data-area-view-transition="hero"]::view-transition-group(root) { animation-duration: 180ms; }
 html[data-area-view-transition="hero"] [data-view-hero] { view-transition-name: work-hero !important; }
 html[data-area-view-transition="hero"]::view-transition-group(work-hero) { animation-duration: 340ms; animation-timing-function: var(--spring-gentle, cubic-bezier(.2,0,0,1)); }
 html[data-area-view-transition="hero"]::view-transition-old(work-hero),
-html[data-area-view-transition="hero"]::view-transition-new(work-hero) { animation-duration: 120ms; animation-timing-function: cubic-bezier(.2,0,0,1); }
-html[data-area-view-transition="hero"]::view-transition-old(root),
-html[data-area-view-transition="hero"]::view-transition-old(main),
-html[data-area-view-transition="hero"]::view-transition-old(index) { animation-duration: 90ms; }
-html[data-area-view-transition="hero"]::view-transition-new(root),
-html[data-area-view-transition="hero"]::view-transition-new(main),
-html[data-area-view-transition="hero"]::view-transition-new(index),
-html[data-area-view-transition="hero"]::view-transition-group(root),
-html[data-area-view-transition="hero"]::view-transition-group(main),
-html[data-area-view-transition="hero"]::view-transition-group(index) { animation-duration: 180ms; }
+html[data-area-view-transition="hero"]::view-transition-new(work-hero) {
+  block-size: 100%;
+  object-fit: contain;
+  animation-duration: 120ms;
+  animation-timing-function: cubic-bezier(.2,0,0,1);
+}
+/* After the swap the named element belongs to the destination. Keep the detailed
+   case while it shrinks, then blend in the thumbnail near its place on the shelf. */
+html[data-area-view-transition="hero"]:has(.collection-card [data-view-hero])::view-transition-old(work-hero),
+html[data-area-view-transition="hero"]:has(.collection-card [data-view-hero])::view-transition-new(work-hero) {
+  animation-delay: 240ms;
+  animation-duration: 100ms;
+  animation-fill-mode: both;
+}
 
 /* 망가 sidebar show/hide (user, 2026-10-05): the same transition as an area switch, but only the content's place
    and width change. Stretching both content frames to the moving box scaled them differently and they ghosted;

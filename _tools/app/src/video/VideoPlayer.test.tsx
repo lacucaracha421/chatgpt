@@ -42,6 +42,33 @@ afterEach(() => {
 });
 
 describe("VideoPlayer", () => {
+  it("offers a fresh playback source after the first frame fails", async () => {
+    const resolve = vi.fn().mockResolvedValueOnce("http://localhost/first").mockResolvedValue("http://localhost/retry");
+    const { container } = render(<VideoPlayer asset={videoAsset()} poster="poster.webp" sourceUrl="lakomics://video" resolvePlaybackUrl={resolve} />);
+    const video = container.querySelector("video")!;
+    await waitFor(() => expect(video).toHaveAttribute("src", "http://localhost/first"));
+    fireEvent.error(video);
+    expect(screen.getByRole("alert")).toHaveTextContent("재생하지 못했습니다");
+    fireEvent.click(screen.getByRole("button", { name: "다시 시도" }));
+    await waitFor(() => expect(video).toHaveAttribute("src", "http://localhost/retry"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(video.play).not.toHaveBeenCalled();
+  });
+
+  it("retries a rejected play request at the position the user chose", async () => {
+    const { container } = render(<VideoPlayer asset={videoAsset()} />);
+    const video = container.querySelector("video")!;
+    vi.mocked(video.play).mockRejectedValueOnce(new Error("offline"));
+    video.currentTime = 12;
+    fireEvent.click(screen.getByRole("button", { name: "재생" }));
+    fireEvent.click(await screen.findByRole("button", { name: "다시 시도" }));
+    video.currentTime = 0;
+    fireEvent.loadedMetadata(video);
+    expect(video.currentTime).toBe(12);
+    expect(video.play).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("reveals once after startup paint and never restores the poster on playback, loops or host updates", () => {
     vi.useFakeTimers();
     const { container, rerender } = render(<VideoPlayer asset={videoAsset()} poster="poster.webp" loop />);

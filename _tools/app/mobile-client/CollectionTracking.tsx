@@ -81,10 +81,10 @@ export function ReleaseWatchAction({item, edits, onReason}: {item: CollectionDet
 /** The owned-count editor: large −/+ steps, a number field for a jump, and 0 / 전체 shortcuts. */
 export function OwnedSheet({item, edition, edits, onClose}: {item: CollectionDetail; edition: number; edits: PersonalEdits; onClose(): void}) {
   const stripWheel=useHorizontalWheel();
-  const authoritative: OwnedVolumesValue = {editionIndex: edition, count: publishedCount(item, edition)};
-  const shown = edits.visible<OwnedVolumesValue>(item.id, 'ownedVolumes', authoritative).value.count;
+  const [expected] = useState<OwnedVolumesValue>(() => ({editionIndex: edition, count: publishedCount(item, edition)}));
   const total = editionVolumes(item.volumes, edition).length;
-  const [draft, setDraft] = useState(String(shown ?? 0));
+  const [draft, setDraft] = useState(() => String(edits.visible(item.id, 'ownedVolumes', expected).value.count ?? 0));
+  const [failed, setFailed] = useState(false);
   const parsed = /^\d{1,4}$/.test(draft) ? Number(draft) : NaN;
   const valid = Number.isInteger(parsed) && parsed <= MAX_OWNED_COUNT;
   const count = valid ? parsed : 0;
@@ -102,7 +102,8 @@ export function OwnedSheet({item, edition, edits, onClose}: {item: CollectionDet
         {total > 0 && <button type="button" className={`filter-chip${valid && count === total ? ' selected' : ''}`} onClick={() => setDraft(String(total))}>전체 {total}권</button>}
       </div>
       {!valid && <p className="collection-memo-counter is-over" role="alert">0–{MAX_OWNED_COUNT.toLocaleString()}권 사이로 적어 주세요.</p>}
-      <Button variant="primary" disabled={!valid} onClick={() => { edits.edit(item.id, 'ownedVolumes', {editionIndex: edition, count}, authoritative); onClose(); }}>저장</Button>
+      {failed && <p role="alert">기기에 저장하지 못했습니다. 소장 권수를 확인하고 다시 저장해 주세요.</p>}
+      <Button variant="primary" disabled={!valid} onClick={() => { if (edits.edit(item.id, 'ownedVolumes', {editionIndex: edition, count}, expected)) onClose(); else setFailed(true); }}>저장</Button>
       <Button variant="ghost" onClick={onClose}>취소</Button>
     </div>
   </Dialog>;

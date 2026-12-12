@@ -420,8 +420,9 @@ describe('delete and 휴지통', () => {
   const openTrash = async () => {
     localStorage.setItem(TRASH_SECTION_STORAGE_KEY, 'collections');
     const store=new NotesStore(async <T,>() => ({unlocked:true,notes:[]} as T));
-    render(<TrashLayer endpoint="https://test.example" store={store} known={new Map()} onRestored={()=>{}} onClose={()=>{}} backRef={{current:null}}/>);
-    const screenLayer=screen.getByRole('dialog',{name:'휴지통'});
+    // App owns the dialog and focus. This fixture mounts only the trash contents.
+    const {container:screenLayer}=render(<TrashLayer endpoint="https://test.example" store={store} known={new Map()} onRestored={()=>{}} onClose={()=>{}} backRef={{current:null}}/>);
+    expect(within(screenLayer).getByRole('heading',{level:1,name:'휴지통'})).toBeTruthy();
     await act(async()=>{});
     return screenLayer;
   };

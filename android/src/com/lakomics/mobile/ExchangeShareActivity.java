@@ -23,8 +23,8 @@ import java.util.concurrent.Executors;
  * uploads the shared files through {@link ExchangeService}.
  *
  * The sending app's read grant is reliable only while this activity lives, so the upload is
- * started here and the sheet stays open with visible progress until every file is on the
- * server; it then closes itself. Nothing continues after the process is gone.
+ * started here and the sheet stays open with visible progress until each file reaches the
+ * receiver or the server. Nothing continues after the process is gone.
  */
 public final class ExchangeShareActivity extends Activity {
     private static final int TEXT = Color.rgb(221, 220, 206), MUTED = Color.rgb(150, 150, 140), ACCENT = Color.rgb(212, 255, 74),
@@ -80,7 +80,6 @@ public final class ExchangeShareActivity extends Activity {
         send = new Button(this);
         send.setText("보내기");
         send.setEnabled(false);
-        send.setOnClickListener(v -> start());
         actions.addView(close);
         actions.addView(send);
         sheet.addView(actions);
@@ -88,10 +87,9 @@ public final class ExchangeShareActivity extends Activity {
         getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
         if (getWindow() != null) getWindow().setLayout(Math.min(getResources().getDisplayMetrics().widthPixels - dp(32), dp(520)), WindowManager.LayoutParams.WRAP_CONTENT);
         if (uris.isEmpty()) { status.setText("보낼 파일이 없습니다."); return; }
-        status.setText("받는 기기를 확인하는 중…");
         // Provider queries can be slow (another app's process); keep them off the UI thread.
         worker.execute(() -> { String text = summaryText(); runOnUiThread(() -> { if (!destroyed) summary.setText(text); }); });
-        worker.execute(this::loadDevices);
+        checkDevices();
     }
 
     @Override protected void onResume() { super.onResume(); exchange.setForeground(true); exchange.addListener(listener); }
@@ -157,20 +155,35 @@ public final class ExchangeShareActivity extends Activity {
         return unit == 0 ? value + " B" : String.format(Locale.ROOT, size >= 100 ? "%.0f %s" : "%.1f %s", size, units[unit]);
     }
 
+    // Keep the sender's original URI grants alive. Retrying lookup must never start a batch.
+    private void checkDevices() {
+        send.setEnabled(false);
+        status.setTextColor(MUTED);
+        status.setText("받는 기기를 확인하는 중…");
+        worker.execute(this::loadDevices);
+    }
+
+    private void lookupFailed(String reason) {
+        fail(reason);
+        send.setText("다시 시도");
+        send.setOnClickListener(v -> checkDevices());
+        send.setEnabled(true);
+    }
+
     private void loadDevices() {
         try {
             JSONObject state = exchange.refreshNow();
             runOnUiThread(() -> devices(state));
         } catch (Exception e) {
             String code = ExchangeService.failureCode(e);
-            runOnUiThread(() -> { if (!destroyed) fail(message(code)); });
+            runOnUiThread(() -> { if (!destroyed) lookupFailed(message(code)); });
         }
     }
 
     private void devices(JSONObject state) {
         if (destroyed) return;
         String code = state.optString("code");
-        if (!code.isEmpty()) { fail(message(code)); return; }
+        if (!code.isEmpty()) { lookupFailed(message(code)); return; }
         JSONArray devices = state.optJSONArray("devices");
         List<String> names = new ArrayList<>();
         targets.clear();
@@ -180,10 +193,12 @@ public final class ExchangeShareActivity extends Activity {
             targets.add(device.optString("deviceId"));
             names.add(device.optString("name") + ("pc".equals(device.optString("kind")) ? " (PC)" : ""));
         }
-        if (targets.isEmpty()) { fail("등록된 PC가 없습니다. PC의 Lakomics에서 보내기/받기를 한 번 열어 주세요."); return; }
+        if (targets.isEmpty()) { lookupFailed("등록된 PC가 없습니다. PC의 Lakomics에서 전송을 한 번 열어 주세요."); return; }
         ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, names);
         target.setAdapter(adapter);
         status.setText("");
+        send.setText("보내기");
+        send.setOnClickListener(v -> start());
         send.setEnabled(true);
     }
 
@@ -218,7 +233,7 @@ public final class ExchangeShareActivity extends Activity {
         JSONArray rows = state.optJSONArray("outgoing");
         if (rows == null) return;
         long total = 0, done = 0;
-        int count = 0, finished = 0, failed = 0;
+        int count = 0, ready = 0, delivered = 0, failed = 0, cancelled = 0, retrying = 0;
         String failure = "";
         for (int i = 0; i < rows.length(); i++) {
             JSONObject row = rows.optJSONObject(i);
@@ -227,31 +242,43 @@ public final class ExchangeShareActivity extends Activity {
             String rowState = row.optString("state");
             long size = Math.max(0, row.optLong("sizeBytes"));
             total += size;
-            if (Arrays.asList("ready", "delivered").contains(rowState)) { finished++; done += size; }
+            if ("ready".equals(rowState)) { ready++; done += size; }
+            else if ("delivered".equals(rowState)) { delivered++; done += size; }
+            else if ("cancelled".equals(rowState)) cancelled++;
             else if ("uploading".equals(rowState)) done += Math.min(size, row.optLong("bytes"));
+            else if ("failed".equals(rowState) && row.optBoolean("autoRetryPending")) retrying++;
             else if ("failed".equals(rowState)) {
                 failed++;
                 failure = message(row.optString("code"));
             }
         }
         if (count == 0) return;
+        int finished = ready + delivered;
+        int terminal = finished + failed + cancelled;
+        String issues = (failed > 0 ? " · 실패 " + failed + "개" : "") + (cancelled > 0 ? " · 취소 " + cancelled + "개" : "");
         progress.setProgress(total > 0 ? (int) (done * 1000 / total) : 0);
         if (finished == count) {
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             status.setTextColor(ACCENT);
-            status.setText("보냈습니다. PC가 받으면 서버에서 삭제됩니다.");
+            if (delivered == count) status.setText("받는 기기에 전달했습니다.");
+            else if (ready == count) status.setText("보냈습니다. PC가 받으면 서버에서 삭제됩니다.");
+            else status.setText("전달 완료 " + delivered + "개 · 서버에서 수신 대기 " + ready + "개");
             status.postDelayed(() -> { if (!destroyed) finish(); }, 1500);
-        } else if (failed > 0 && failed + finished == count) {
-            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-            status.setTextColor(DANGER);
-            status.setText(failed + "개를 보내지 못했습니다: " + failure + "\nLakomics의 보내기/받기 화면에서 다시 시도할 수 있습니다.");
+        } else if (retrying > 0 && retrying + terminal == count) {
+            status.setTextColor(MUTED);
+            status.setText(retrying + "개 자동 재시도 대기" + issues);
+        } else if (terminal == count) {
+            fail("보내기 완료 " + finished + "개" + issues + (failed > 0 ? "\n" + failure : "")
+                    + "\nLakomics의 전송 화면에서 확인해 주세요.");
         } else {
             status.setTextColor(MUTED);
-            status.setText((finished + 1) + " / " + count + " 업로드 중 · " + bytes(done) + " / " + bytes(total) + (failed > 0 ? " · 재시도 대기 " + failed : ""));
+            status.setText((terminal + 1) + " / " + count + " 전송 중 · " + bytes(done) + " / " + bytes(total)
+                    + (retrying > 0 ? " · 재시도 대기 " + retrying + "개" : "") + issues);
         }
     }
 
     private void fail(String message) {
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         progress.setVisibility(View.GONE);
         status.setTextColor(DANGER);
         status.setText(message);
@@ -273,7 +300,7 @@ public final class ExchangeShareActivity extends Activity {
             case "targetDeviceUnknown": return "받는 기기가 등록 해제됨";
             case "sourceUnavailable": return "원본 파일을 읽을 수 없음";
             case "emptySource": return "빈 파일 (0 B)이라 보내지 않음";
-            case "network": case "server": case "storageUnavailable": return "서버에 연결할 수 없음 — 자동 재시도";
+            case "network": case "server": case "storageUnavailable": return "서버에 연결할 수 없습니다.";
             default: return "보내지 못했습니다";
         }
     }

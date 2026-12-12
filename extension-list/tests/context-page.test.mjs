@@ -507,13 +507,16 @@ test('the status appears after 400 ms or at the end, counts blocks, and offers t
   assert.equal(label(), '번역 숨기기');
   f.status().box.querySelector('.act').click();
   assert.equal(f.actions.pageState(), 'on', 'an untrusted click does nothing');
+  f.status().box.querySelector('.act').focus();
   f.user(() => f.status().box.querySelector('.act').click());
   assert.equal(f.actions.pageState(), 'hidden');
   assert.equal(label(), '번역 보기');
   assert.equal(f.status().box.querySelector('span').textContent, '원문 표시 중');
   assert.equal(f.status().box.querySelector('.act').textContent, '번역 보기');
+  assert.equal(f.status().box.getRootNode().activeElement, f.status().box.querySelector('.act'));
   f.user(() => f.status().box.querySelector('.act').click());
   assert.equal(f.actions.pageState(), 'on');
+  assert.equal(f.status().box.getRootNode().activeElement, f.status().box.querySelector('.act'));
   const host = f.status().host;
   assert.equal(host.getAttribute('popover'), 'manual');
   assert.equal(host.style.top, '16px');

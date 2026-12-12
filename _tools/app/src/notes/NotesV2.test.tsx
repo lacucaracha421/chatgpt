@@ -44,6 +44,36 @@ function surface(store: NotesStore) {
 const last = <T,>(list: T[]) => list[list.length - 1];
 const settle = (store: NotesStore) => waitFor(() => expect(store.snapshot().saving).toBe(false));
 
+it("cancels the budget editor with Escape without leaving the ledger", async () => {
+  const user = userEvent.setup();
+  const fake = backend([base("budget", { title: "가계부", type: "ledger", income: 50000, recurring: [], planned: [] })]);
+  surface(new NotesStore(fake.request));
+  await user.click(await screen.findByRole("button", { name: /가계부/ }));
+  await user.click(screen.getByRole("button", { name: /^예산/ }));
+  await user.click(screen.getByRole("textbox", { name: "매달 수입" }));
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("group", { name: "수입 고치기" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: /^예산/ })).toHaveFocus();
+});
+
+it("contains recovery dialog focus and returns it to the View menu without revealing the key", async () => {
+  const user = userEvent.setup();
+  const fake = backend([base("메모")]);
+  surface(new NotesStore(fake.request));
+  const opener = await screen.findByRole("button", { name: /보기 · 모든 메모/ });
+  await user.click(opener);
+  await user.click(await screen.findByRole("menuitem", { name: "복구키 보기" }));
+  const dialog = await screen.findByRole("dialog", { name: "복구키" });
+  await waitFor(() => expect(dialog).toContainElement(document.activeElement as HTMLElement));
+  await user.tab({ shift: true });
+  expect(dialog).toContainElement(document.activeElement as HTMLElement);
+  await user.tab();
+  expect(dialog).toContainElement(document.activeElement as HTMLElement);
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(opener).toHaveFocus());
+  expect(fake.calls.some(call => call.op === "recoveryKey")).toBe(false);
+});
+
 it("opens mixed notes as a plain body without Markdown, then rewrites only the toggled task after switching mode", async () => {
   const fake = backend([base("할 일", { body: "# 오늘\n- [ ] 우유\n- [ ] 빵\n\n설명" })]);
   const store = new NotesStore(fake.request); surface(store);

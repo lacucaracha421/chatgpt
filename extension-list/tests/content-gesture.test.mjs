@@ -488,11 +488,34 @@ test('a save that completed before departure keeps its side effects and is not r
   await f.advance(1);
   const done = f.w.document.querySelector('.lakomics-list-toast.save.success');
   assert.match(done.getAttribute('aria-label'), /서버 저장됨/);
-  assert.equal(done.textContent, '게임');
+  assert.match(done.textContent, /서버 저장됨.*PC 수신 대기.*게임/);
   assert.deepEqual(saved.map(([url]) => url), ['https://example.test/image.jpg']);
   assert.equal(f.requests.filter(request => request.type === 'collector:save').length, 1);
   assert.equal(f.mounts[0]._view.disposed, 1);
   f.close();
+});
+
+test('the visible capture receipt distinguishes new, pending duplicate and imported duplicate', async () => {
+  const f = fixture();
+  try {
+    let result;
+    f.w.chrome.runtime.sendMessage = (message, callback) => {
+      if (message.type === 'collector:save') callback(result);
+      else f.w.setTimeout(() => callback(f.w.lakomicsStateReply({})), 0);
+    };
+    for (const [status, captureStatus, wording] of [
+      ['captured', 'pending', /저장됨.*PC 수신 대기/],
+      ['duplicate', 'pending', /이미 있음.*PC 수신 대기/],
+      ['duplicate', 'imported', /이미 있음.*PC 반영 완료/],
+    ]) {
+      result = {ok:true, status, captureStatus};
+      f.pointer('pointerdown'); f.pointer('pointermove', 'mouse', 60); await f.advance(251);
+      f.pointer('pointerup');
+      const menu = f.mounts.at(-1);
+      menu.onClose(await menu.onSave('games')); await f.advance(400);
+      assert.match(f.w.document.querySelector('.save.success').textContent, wording);
+    }
+  } finally { f.close(); }
 });
 
 test('a delayed save callback cannot report into a reopened session', async () => {
@@ -547,20 +570,49 @@ test('background saves count concurrently, retry resubmits once, and permanent f
   const options = f.mounts[0];
   await options.onSave('games'); await options.onSave('games');
   const status = () => f.w.document.querySelector('.lakomics-list-toast.save');
+  const failure = () => f.w.document.querySelector('.lakomics-list-toast.save.error');
   assert.equal(status().querySelector('.lakomics-save-chip').textContent, '2');
   replies[0]({ ok: false, code: 'offline' }); await f.advance(1);
-  assert.equal(status().querySelector('button').getAttribute('aria-label'), '다시 시도');
-  status().querySelector('button').click(); await f.advance(1);
+  assert.equal(failure().querySelector('button').getAttribute('aria-label'), '다시 시도');
+  failure().querySelector('button').click(); await f.advance(1);
   assert.equal(f.requests.filter(request => request.type === 'collector:save').length, 3);
   assert.deepEqual(f.requests.filter(request => request.type === 'collector:save').map(request => request.payload.classificationId), ['games', 'games', 'games']);
   replies[1]({ ok: true, status: 'captured', captureStatus: 'pending' }); await f.advance(1);
   assert.match(status().getAttribute('aria-label'), /서버 저장됨 · PC 수신 대기 · 게임 · 남은 저장 1개/);
-  assert.equal(status().querySelector('.lakomics-save-text').textContent, '게임');
+  assert.match(status().querySelector('.lakomics-save-text').textContent, /PC 수신 대기.*게임/);
   assert.equal(status().querySelector('.lakomics-save-chip').textContent, '1');
   replies[2]({ ok: false, code: 'revoked' }); await f.advance(1);
   assert.match(status().textContent, /다시 연결 필요 · 게임/);
-  assert.equal(status().querySelector('button'), null);
+  assert.equal(failure().querySelector('[aria-label="다시 시도"]'), null);
+  failure().querySelector('[aria-label="닫기"]').click();
+  assert.equal(failure(), null);
   f.close();
+});
+
+test('a later save cannot erase a failure or change its original destination on retry', async () => {
+  const f = fixture(), jobs = [];
+  try {
+    f.w.LakomicsClassificationTree.createModel = () => ({ path: id => [{ name: id === 'games' ? '게임' : '영화' }] });
+    f.w.chrome.runtime.sendMessage = (message, callback) => {
+      if (message.type === 'collector:save') jobs.push({ payload: message.payload, callback });
+      else f.w.setTimeout(() => callback(f.w.lakomicsStateReply({})), 0);
+    };
+    for (const folder of ['games', 'films']) {
+      f.pointer('pointerdown'); f.pointer('pointermove', 'mouse', 60); await f.advance(251);
+      f.pointer('pointerup');
+      const menu = f.mounts.at(-1);
+      menu.onClose(await menu.onSave(folder)); await f.advance(400);
+    }
+    jobs[0].callback({ok:false, code:'offline'}); await f.advance(100);
+    jobs[1].callback({ok:true, status:'captured', captureStatus:'pending'}); await f.advance(1);
+    assert.match(f.w.document.querySelector('.save.success').textContent, /영화/);
+    await f.advance(10000);
+    const failure = f.w.document.querySelector('.save.error');
+    assert.match(failure.textContent, /게임/);
+    failure.querySelector('[aria-label="다시 시도"]').click();
+    assert.deepEqual(jobs[2].payload, jobs[0].payload);
+    assert.equal(failure.isConnected, false);
+  } finally { f.close(); }
 });
 
 // Drives a press on an arbitrary element, with a candidate finder that, like the

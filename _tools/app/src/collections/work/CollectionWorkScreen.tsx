@@ -171,7 +171,7 @@ function WorkSurface({ data, active, privacy, info, shelfOpen, onShowShelf, rese
     </WorkZoomStage>
     <WorkStrip onReady={() => ready("strip")} av={data.collection.type === "av"} mode={picked} frontThumbnailUrl={caseData.front} artworks={data.artworks} privacy={privacy} onPick={pick} />
     </>}
-    <aside className="asset-viewer__dock work-dock" aria-label="작품 정보" style={info ? undefined : { visibility: "hidden", pointerEvents: "none" }} aria-hidden={!info} inert={!info}><div className="asset-viewer__dock-body">{data.manga?.ownership}<WorkInfo collection={data.collection} av={data.av} related={data.related} tmdb={data.tmdb} record={record}
+    <aside className="asset-viewer__dock work-dock" aria-label="작품 정보" style={info ? undefined : { visibility: "hidden", pointerEvents: "none" }} aria-hidden={!info} inert={!info}><div className="asset-viewer__dock-body">{data.manga?.ownership}<WorkInfo visible={active && info} collection={data.collection} av={data.av} related={data.related} tmdb={data.tmdb} record={record}
       onSave={edit => actions.onSave(data.collection, edit)} onOpenPerson={actions.onOpenPerson} onOpenCollection={actions.onOpenCollection} onCopyCode={code => actions.onCopyCode(code)} />{data.manga?.management}</div></aside>
   </>;
 }

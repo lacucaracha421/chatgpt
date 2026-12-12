@@ -234,6 +234,7 @@ export function Notes({active,backRef,request,onReturnHome,onHomeEntryGone,findS
   const filterable=listed.filter(n=>(trash?n.deleted:!n.deleted&&(scope==='archive'?!!n.archived:!n.archived))&&(scope!=='pinned'||n.pinned)&&(trash||!label||(n.labels??[]).some(l=>labelKey(l)===labelKey(label)))&&noteMatches(n,trash?'':query));
   const kindOptions=[{value:'all' as const,label:'전체'},...NOTE_KIND_DEFINITIONS.filter(([value])=>value!=='checklist').map(([value,label])=>({value,label}))];
   const visible=sortNotes(filterable.filter(n=>kindFilter==='all'||(noteKind(n)==='checklist'?'text':noteKind(n))===kindFilter));
+  const filtered=kindFilter!=='all'||(!trash&&!!(query||label));
   // The kinds are the list's first row; scrolled away, the top bar pulls them down.
   const kinds=useSectionShade<NoteKindFilter>({label:'메모 종류',options:kindOptions,value:kindFilter,onChange:setKindFilter,trailing:<><SectionTool label="새 메모" icon={PlusIcon} onClick={()=>setSheet('new')}/><SectionTool label="보기" icon={Squares2X2Icon} onClick={()=>setSheet('view')}/></>},{active:active&&state.ready&&state.unlocked&&!editing});
   const pinned=scope!=='all'?[]:visible.filter(n=>n.pinned),recent=scope!=='all'?visible:visible.filter(n=>!n.pinned);
@@ -304,7 +305,9 @@ export function Notes({active,backRef,request,onReturnHome,onHomeEntryGone,findS
         {label&&<div className="notes-search-result"><span>라벨 · {label}</span><Button size="sm" variant="quiet" onClick={()=>setLabel(null)}>라벨 해제</Button></div>}
         {pinned.length>0&&<><SectionLabel as="h2" className="notes-board__label" title="고정됨"/><div className="notes-grid">{pinned.map(card)}</div></>}
         {recent.length>0&&<>{pinned.length>0&&<SectionLabel as="h2" className="notes-board__label" title="최근"/>}<div className="notes-grid">{recent.map(card)}</div></>}
-        {!visible.length&&<EmptyState title={trash?'휴지통이 비어 있습니다':scope==='archive'?'보관한 메모가 없습니다':query?'검색 결과 없음':label?'찾는 메모가 없습니다':'아직 메모가 없습니다'} hint={scope==='all'&&!query&&!label&&'+ 버튼으로 첫 메모를 써 보세요.'}/>}
+        {!visible.length&&(filtered
+          ? <EmptyState title={!trash&&query?'검색 결과 없음':'조건에 맞는 메모가 없습니다'} action={<Button variant="quiet" onClick={()=>{setKindFilter('all');setQuery('');setLabel(null);}}>필터 해제</Button>}/>
+          : <EmptyState title={trash?'휴지통이 비어 있습니다':scope==='archive'?'보관한 메모가 없습니다':scope==='pinned'?'고정한 메모가 없습니다':'아직 메모가 없습니다'} hint={scope==='all'&&'+ 버튼으로 첫 메모를 써 보세요.'}/>)}
         {!!state.unreadable&&<p className="hint" role="status">읽을 수 없는 메모 {state.unreadable}개는 목록에서 뺐습니다.</p>}
         <Scrubber scrollRef={list} total={visible.length} sort={scrubberSort} hidden={!active||!!note||sheet!==null}/>
       </div>

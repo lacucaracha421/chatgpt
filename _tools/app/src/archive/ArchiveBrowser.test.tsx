@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useDesktopInteractions } from "../app/useDesktopInteractions";
@@ -140,6 +140,22 @@ function renderArchive(api: ArchiveApi, privacyMode = false) {
 }
 
 describe("ArchiveBrowser", () => {
+  it("retires stale file actions after a failed folder change and retries the requested folder", async () => {
+    const user = userEvent.setup();
+    const api = createMockApi();
+    renderArchive(api);
+    await screen.findByRole("button", { name: "movie.mkv 열기" });
+    vi.mocked(api.queryListing)
+      .mockRejectedValueOnce(new Error("목록을 불러오지 못했습니다."))
+      .mockResolvedValueOnce({ folders: [], items: [SAMPLE_ITEMS[1]], totalItems: 1, rootAccessible: true });
+    await user.click(screen.getByRole("button", { name: "EventA 폴더 열기" }));
+    await screen.findByRole("alert");
+    expect(screen.queryByRole("button", { name: "movie.mkv 열기" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "다시 시도" }));
+    expect(api.queryListing).toHaveBeenLastCalledWith(expect.objectContaining({ folderRelPath: "Sets/EventA", offset: 0 }));
+    expect(await screen.findByRole("button", { name: "photo.jpg 열기" })).toBeInTheDocument();
+  });
+
   it("renders folder cover tiles and toggles recursive view via the shared 보기 menu", async () => {
     const user = userEvent.setup();
     const api = createMockApi();
@@ -170,6 +186,35 @@ describe("ArchiveBrowser", () => {
 
     await user.click(openBtn);
     expect(await screen.findByText(/프라이버시 모드가 켜져 있어/)).toBeInTheDocument();
+  });
+
+  it("limits the selection offer to loaded items before the last page", async () => {
+    const api = createMockApi({
+      queryListing: vi.fn(async () => ({ folders: [], items: SAMPLE_ITEMS, totalItems: 3, rootAccessible: true })),
+    });
+    renderArchive(api);
+    fireEvent.click(await screen.findByRole("button", { name: "movie.mkv 열기" }), { ctrlKey: true });
+    await userEvent.click(screen.getByRole("button", { name: "불러온 2개 선택" }));
+    expect(screen.getByText("2개 선택됨")).toBeInTheDocument();
+  });
+
+  it("keeps batch actions limited to selected files still listed after a favorites refresh", async () => {
+    const user = userEvent.setup();
+    const api = createMockApi({
+      queryListing: vi.fn(async ({ offset }: ArchiveQuery) => ({
+        folders: [], items: [SAMPLE_ITEMS[offset ? 1 : 0]], totalItems: 2, rootAccessible: true,
+      })),
+    });
+    renderArchive(api);
+    fireEvent.click(await screen.findByRole("button", { name: "movie.mkv 열기" }), { ctrlKey: true });
+    await user.click(screen.getByRole("button", { name: /더 보기/ }));
+    await user.click(await screen.findByRole("button", { name: "photo.jpg 열기" }));
+    const actions = within(screen.getByRole("region", { name: "선택된 항목 작업" }));
+    await user.click(actions.getByRole("button", { name: "즐겨찾기" }));
+    expect(api.setItemsFavorite).toHaveBeenCalledWith(["item-vid", "item-img"], true);
+    await screen.findByText("1개 선택됨");
+    await user.click(actions.getByRole("button", { name: "에셋으로 복사" }));
+    expect(api.importToLibrary).toHaveBeenCalledWith(["item-vid"]);
   });
 
   it("selects with Ctrl+click and confirms before moving items to OS Recycle Bin", async () => {

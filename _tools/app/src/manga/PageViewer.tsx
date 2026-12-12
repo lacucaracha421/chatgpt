@@ -319,7 +319,7 @@ function PageViewerContent({ title, pageUrls, totalPages, initialPage, artist, b
   };
 
   return <Dialog open variant="fullscreen" title={title} onClose={overviewOpen ? closeOverview : onClose} onKeyDown={(event) => {
-    if (event.key === "Tab" && !overviewOpen) { event.preventDefault(); return; }
+    if (event.key === "Tab" && !overviewOpen) { chrome.setKeyboardVisible(true); return; }
     // The page scrubber moves with its own arrow keys.
     if (event.target instanceof HTMLInputElement) return;
     const advance = arrowAdvance(event.key, direction);
@@ -337,6 +337,7 @@ function PageViewerContent({ title, pageUrls, totalPages, initialPage, artist, b
       data-chrome-visible={chrome.visible}
       onWheel={turnWithWheel}
       ref={chrome.readerRef}
+      onPointerDownCapture={() => chrome.setKeyboardVisible(false)}
       onPointerMove={chrome.move}
       onPointerLeave={chrome.leave}
     >
@@ -440,9 +441,10 @@ function PageViewerContent({ title, pageUrls, totalPages, initialPage, artist, b
   </Dialog>;
 }
 
-/** Bars follow the pointer's edge bands, except during scrubbing or an open chrome popup. */
+/** Keep the toolbar visible for keyboard traversal until pointer input takes over. */
 function useIdleChrome() {
   const [pointerVisible, setPointerVisible] = useState(false);
+  const [keyboardVisible, setKeyboardVisible] = useState(false);
   const [scrubbing, setScrubbing] = useState(false);
   const [popupOpen, setPopupOpen] = useState(false);
   const readerRef = useRef<HTMLDivElement>(null);
@@ -494,5 +496,5 @@ function useIdleChrome() {
       .some(bar => inside(bar.getBoundingClientRect()));
     setPointerVisible(inBand || ((pointerVisible || scrubbing || popupOpen) && overBar));
   };
-  return { visible: pointerVisible || scrubbing || popupOpen, cursorIdle, move, leave, readerRef, ref: setChromeElement, scrubbing, setScrubbing };
+  return { visible: keyboardVisible || pointerVisible || scrubbing || popupOpen, setKeyboardVisible, cursorIdle, move, leave, readerRef, ref: setChromeElement, scrubbing, setScrubbing };
 }

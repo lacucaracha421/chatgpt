@@ -65,9 +65,9 @@
 .notes-conflict{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .notes-labels{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:0 0 14px}
 .notes-label-chip{display:inline-flex;align-items:center;gap:var(--space-1);min-height:var(--control-height-compact);padding:0 var(--space-1) 0 var(--space-3);border:0;border-radius:var(--radius-control);background:var(--color-surface-elevated);font-size:var(--type-meta)}
-.notes-label-chip button{display:grid;place-items:center;width:32px;height:32px;border:0;background:transparent;color:var(--color-muted)}
+.notes-label-chip button{display:grid;place-items:center;flex:none;width:var(--touch-target);height:var(--touch-target);border:0;background:transparent;color:var(--color-muted)}
 .notes-label-chip button svg{width:14px;height:14px}
-.notes-label-add{display:inline-flex;align-items:center;gap:var(--space-1);min-height:var(--control-height-compact);padding:0 var(--space-3);border:0;border-radius:var(--radius-control);background:var(--color-surface-elevated);color:var(--color-muted);font:inherit;font-size:var(--type-meta)}
+.notes-label-add{display:inline-flex;align-items:center;gap:var(--space-1);min-height:var(--touch-target);padding:0 var(--space-3);border:0;border-radius:var(--radius-control);background:var(--color-surface-elevated);color:var(--color-muted);font:inherit;font-size:var(--type-meta)}
 .notes-label-add svg{width:14px;height:14px}
 .notes-editor .notes-label-input{font-size:var(--type-body);font-weight:400;min-height:var(--control-height);padding:0 var(--space-3);border:0;border-radius:var(--radius-control);background:var(--color-surface);box-shadow:inset 0 -2px 0 var(--color-focus);width:10em}
 /* Secret notes still use this add-row control. */

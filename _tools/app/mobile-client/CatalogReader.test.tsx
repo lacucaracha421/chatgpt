@@ -1,4 +1,5 @@
 import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {CatalogReader} from './CatalogReader';
 import type {CatalogReaderManifest} from './catalogModel';
@@ -22,6 +23,26 @@ beforeEach(()=>{localStorage.clear();
   mocks.decode.mockResolvedValue({naturalWidth:600,naturalHeight:900});
 });
 afterEach(()=>{cleanup();vi.useRealTimers();vi.unstubAllGlobals();});
+
+it('keeps a keyboard-focused header visible through idle and zooms the spread without a pinch',async()=>{
+  await open();
+  vi.useFakeTimers({shouldAdvanceTime:true});
+  const user=userEvent.setup();
+  await user.tab();
+  expect(document.activeElement).toBe(screen.getByRole('button',{name:'읽기 닫기'}));
+  act(()=>{vi.advanceTimersByTime(4000);});
+  expect(document.querySelector('.catalog-reader')?.classList.contains('chrome-visible')).toBe(true);
+  await user.tab();
+  expect(document.activeElement).toBe(screen.getByRole('button',{name:'확대'}));
+  await user.keyboard('{Enter}');
+  const spread=document.querySelector<HTMLElement>('.catalog-reader-spread')!;
+  expect(spread.style.transform).toContain('scale(1.5)');
+  await user.tab({shift:true});
+  expect(document.activeElement).toBe(screen.getByRole('button',{name:'화면에 맞추기'}));
+  await user.keyboard(' ');
+  expect(spread.style.transform).toContain('scale(1)');
+  expect(visiblePages()).toEqual([0]);
+});
 
 it('toggles the shared bookmark without leaving the reader or changing its page',async()=>{
   const toggle=vi.fn(),close=vi.fn();

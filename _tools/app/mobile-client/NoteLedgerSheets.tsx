@@ -6,7 +6,9 @@ import {Button,Dialog,DialogDescription,IconButton} from './ui';
 import {addDays,localToday} from '../src/notes/ledger/cycle';
 import {LEDGER_LIMITS,monthLabel,won,type LedgerEntry,type Planned,type Recurring} from '../src/notes/ledger/model';
 import {matchesKoreanSearch} from '../src/shared/koreanSearch';
-import {RecurringEditor,PlanEditor} from '../src/notes/ledger/LedgerEditors';
+import {LedgerDeleteButton,RecurringEditor,PlanEditor} from '../src/notes/ledger/LedgerEditors';
+import {BackNavigationProvider,useBackRequest} from '../src/shared/navigation/BackNavigation';
+import {useAndroidBack} from './cards/useAndroidBack';
 import {dotDate} from '../src/notes/ledger/input';
 
 /**
@@ -28,11 +30,17 @@ const digitsOf=(amount:number|null|undefined)=>amount?String(amount):'';
 export const longDate=(date:string)=>displayDate(date);
 
 type Saved=boolean|Promise<boolean>;
+/** Let the shared dialogs unwind one at a time, including a delete prompt over the editor. */
+function SheetBack() {
+  const requestBack=useBackRequest();
+  useAndroidBack(requestBack);
+  return null;
+}
 /** The screen's save problem (limit or size); the sheet stays open with the typed input. */
 function Sheet({title,onClose,className,error,children}:{title:string;onClose():void;className?:string;error?:string|null;children:ReactNode}) {
-  return <Dialog open title={title} onClose={onClose}><DialogDescription className="sr-only">내용을 고친 뒤 저장하세요.</DialogDescription>
+  return <BackNavigationProvider><SheetBack/><Dialog open title={title} onClose={onClose}><DialogDescription className="sr-only">내용을 고친 뒤 저장하세요.</DialogDescription>
     <div className={`library-sheet ledger-sheet${className?` ${className}`:''}`}><span className="ledger-sheet__close"><IconButton label="닫기" icon={XMarkIcon} onClick={onClose}/></span>{error&&<p className="notes-limit" role="alert">{error}</p>}{children}</div>
-  </Dialog>;
+  </Dialog></BackNavigationProvider>;
 }
 function AmountDisplay({digits,label}:{digits:string;label:string}) {
   return <output className="ledger-amount" aria-label={label}><span className="ledger-won">₩</span><span className="numeric">{won(amountOf(digits)).slice(1)}</span><i aria-hidden="true"/></output>;
@@ -87,7 +95,8 @@ export function EntrySheet({initial,names,error,onSave,onDelete,onClose}:{initia
     </div></div>
     <Keypad onKey={key=>setDigits(value=>pressKey(value,key))}/>
     <div className="ledger-sheet__actions">
-      {editing&&onDelete?<Button variant="ghost" className="is-danger" onClick={onDelete}>삭제</Button>
+      {editing&&onDelete?<LedgerDeleteButton className="is-danger" title="가계부 기록 삭제" disabled={busy}
+        description={`${initial.date} · ${initial.name||(initial.in?'들어온 돈':'나간 돈')} · ${won(initial.amount??0)}`} onConfirm={onDelete}/>
         :!linked&&<Button disabled={!canSave} onClick={()=>void save(true)}>저장하고 하나 더</Button>}
       <Button variant="primary" disabled={!canSave} onClick={()=>void save(false)}>저장</Button>
     </div>

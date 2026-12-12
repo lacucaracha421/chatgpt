@@ -38,6 +38,14 @@ it('uses the screen gutter, ignores hidden widths and does not paginate or save 
   view.rerender(<Gallery {...props}/>);
   expect(props.onNearEnd).toHaveBeenCalledTimes(1);
 });
+it('keeps the saved offset when a returning gallery first measures its available width',()=>{
+  vi.stubGlobal('ResizeObserver',class{observe(){}unobserve(){}disconnect(){}});
+  vi.spyOn(Element.prototype,'clientWidth','get').mockReturnValue(720);
+  const items=Array.from({length:40},(_,i)=>({id:String(i),kind:'image' as const,width:480,height:480,preview:'blob:'+i}));
+  render(<Gallery restoredFromCache items={items} density={1} identity="library" restoreScroll={1400}
+    onScroll={vi.fn()} onOpen={vi.fn()} onReady={vi.fn()} onNearEnd={vi.fn()} paused={false}/>);
+  expect(screen.getByLabelText('자산 목록').scrollTop).toBe(1400);
+});
 it('restores an asynchronously returned cached scroll position without requiring another navigation',()=>{
   vi.stubGlobal('ResizeObserver',class{observe(){}unobserve(){}disconnect(){}});
   const props={items:[],density:1,identity:'series:one',restoreScroll:0,onScroll:vi.fn(),onOpen:vi.fn(),onReady:vi.fn(),onNearEnd:vi.fn(),paused:false};

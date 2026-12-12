@@ -115,7 +115,7 @@ export function Exchange({snapshot, onSnapshot, backRef, onClose}: {
   const peerName = target?.name ?? '';
   const receiveNote = '받은 파일은 앱이 열려 있을 때 다운로드/Lakomics 폴더에 저장됩니다.';
 
-  return <div className="exchange-overlay" role="dialog" aria-modal="true" aria-label="전송">
+  return <div className="exchange-overlay">
     <header className="exchange-bar">
       <IconButton label="전송 닫기" icon={ArrowLeftIcon} onClick={onClose}/>
       <div className="exchange-title">

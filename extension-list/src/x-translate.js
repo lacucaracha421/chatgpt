@@ -750,14 +750,22 @@
         setNotice("번역 설정 저장 실패", "warning");
       }
     };
-    shadow.getElementById("clear").onclick = async event => {
-      if (event?.isTrusted !== true) return;
+    // Background translations can update the general status while this request is in flight.
+    const clear = shadow.getElementById("clear"), cacheStatus = document.createElement("p");
+    cacheStatus.className = "status"; cacheStatus.setAttribute("role", "status");
+    clear.closest(".actions").after(cacheStatus);
+    clear.onclick = async event => {
+      if (event?.isTrusted !== true || clear.getAttribute("aria-disabled") === "true") return;
+      clear.setAttribute("aria-disabled", "true");
+      cacheStatus.textContent = "";
       const result = await send({ type: "translation:clear" });
+      clear.removeAttribute("aria-disabled");
+      clear.textContent = result?.ok ? "캐시 비우기" : "캐시 비우기 재시도";
       if (result?.ok) {
         reset();
-        setNotice("캐시를 비웠습니다", "");
+        cacheStatus.textContent = "캐시를 비웠습니다";
         if (enabled && hasApiKey && !blocked) scan();
-      }
+      } else cacheStatus.textContent = "X 번역 캐시를 비우지 못했습니다. 다시 시도해 주세요.";
     };
     shadow.getElementById("settings").onclick = () => void send({ type: "settings:open" });
     document.addEventListener("pointerdown", event => {

@@ -164,15 +164,22 @@
         get closed() { return surface.closed === true; },
         show(label, { pending = false, count = "", actions = [] } = {}) {
           if (surface.closed) return;
+          const focused = surface.root.activeElement?.dataset.action;
           box.replaceChildren(); box.className = "toastA status" + (pending ? " pending" : ""); box.setAttribute("role", "status");
           const text = doc.createElement("span"); text.textContent = label; box.append(text);
           if (count) { const node = doc.createElement("span"); node.className = "pv"; node.textContent = count; box.append(node); }
-          for (const { label: name, onClick } of actions) {
-            const button = doc.createElement("button"); button.className = "act"; button.textContent = name;
+          for (const { key, label: name, onClick } of actions) {
+            const button = doc.createElement("button"); button.className = "act"; button.textContent = name; button.dataset.action = key;
             button.addEventListener("click", event => { if (event.isTrusted === true) onClick(event); }); box.append(button);
           }
           const close = doc.createElement("button"); close.className = "act x"; close.setAttribute("aria-label", "닫기"); close.append(icon(doc, "close")); close.addEventListener("click", event => { if (event.isTrusted === true) api.close(); }); box.append(close);
+          close.dataset.action = "close";
           reveal(surface); reposition();
+          if (focused) {
+            const buttons = Array.from(box.querySelectorAll("button"));
+            const next = buttons.find(button => button.dataset.action === focused) || buttons.find(button => button.dataset.action === "toggle") || close;
+            next.focus({ preventScroll: true });
+          }
         },
         close(ms = 130) { remove(surface, box, ms); win.removeEventListener("resize", reposition); },
       };

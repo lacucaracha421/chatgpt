@@ -219,6 +219,16 @@ test('server cache validates the shared contract bounds and removes unknown fiel
   assert.equal(validate({ ...entry(), token: TOKEN }).token, undefined);
 });
 
+test('a failed server clear reports the local deletion that already finished', async t => {
+  const h = setup(t);
+  h.stored['lakomics:youtube:subs:old'] = entry();
+  h.serve(async () => response(503, {}));
+  const result = await h.send({ type: 'youtube:clearServerCache' }, OPTIONS);
+  assert.equal(h.stored['lakomics:youtube:subs:old'], undefined);
+  assert.equal(result.ok, false);
+  assert.equal(result.localCleared, true);
+});
+
 test('clearing both caches deletes the paired library with worker auth and preserves X settings', async t => {
   const h = setup(t);
   h.stored['lakomics:youtube:subs:old'] = entry();

@@ -28,6 +28,7 @@ export function VideoSimilarityPanel({ assetIds, onClose, api = videoSimilarityA
   const [review, setReview] = useState<VideoReview | null>(null);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [listError, setListError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const generation = useRef(0);
@@ -41,23 +42,28 @@ export function VideoSimilarityPanel({ assetIds, onClose, api = videoSimilarityA
     setScan(next);
   }, []);
 
-  const load = useCallback(async (epoch: number) => {
+  const load = useCallback(async (epoch: number, afterDecision = false) => {
     const operation = ++listOperation.current;
-    const page = await api.list();
-    if (generation.current !== epoch || operation !== listOperation.current) return;
-    setReview(page.items[0] ?? null);
-    setTotal(page.totalCount);
+    try {
+      const page = await api.list();
+      if (generation.current !== epoch || operation !== listOperation.current) return;
+      setListError(null);
+      setReview(page.items[0] ?? null);
+      setTotal(page.totalCount);
+    } catch (error) {
+      if (generation.current !== epoch || operation !== listOperation.current) return;
+      setReview(null);
+      setTotal(0);
+      setListError(afterDecision ? "선택은 저장했지만 다음 검토 목록을 불러오지 못했습니다." :
+        commandErrorMessage(error, "영상 검토 목록을 불러오지 못했습니다."));
+    }
     setLoading(false);
   }, [api]);
 
   useEffect(() => {
     const epoch = ++generation.current;
     setLoading(true);
-    void load(epoch).catch((error: unknown) => {
-      if (generation.current !== epoch) return;
-      setMessage(commandErrorMessage(error, "영상 검토 목록을 불러오지 못했습니다."));
-      setLoading(false);
-    });
+    void load(epoch);
     const operation = scanOperation.current;
     void api.latest().then((next) => {
       if (next && generation.current === epoch && operation === scanOperation.current) acceptScan(next);
@@ -140,7 +146,7 @@ export function VideoSimilarityPanel({ assetIds, onClose, api = videoSimilarityA
           ? "원본 영상 확인 중단·시간 초과 · 검토 유지됨 · 다시 시도 필요"
           : message);
       }
-      await load(epoch);
+      await load(epoch, true);
     });
   }
 
@@ -175,7 +181,8 @@ export function VideoSimilarityPanel({ assetIds, onClose, api = videoSimilarityA
       </div>
     </div>
     {message && <Toast onDismiss={() => setMessage(null)}>{message}</Toast>}
-    {loading ? <Skeleton className="similarity-review__skeleton" label="유사 영상을 불러오는 중" /> : !review ? <EmptyState icon={FilmIcon} title="검토할 유사 영상 없음">보관함에서 영상 2–100개 선택 후 비교</EmptyState> : <>
+    {listError ? <EmptyState role="alert" title={listError} hint="목록 새로고침으로 다시 시도하세요." /> :
+      loading ? <Skeleton className="similarity-review__skeleton" label="유사 영상을 불러오는 중" /> : !review ? <EmptyState icon={FilmIcon} title="검토할 유사 영상 없음">보관함에서 영상 2–100개 선택 후 비교</EmptyState> : <>
       <div className="video-similarity__body">
         <div className="video-similarity__comparison">
           <VideoAssetPanel

@@ -59,6 +59,20 @@ it("focuses search, supports Korean initial search and assigns the highlighted s
   expect(screen.getAllByRole("option").map(row => row.textContent)).toEqual([expect.stringContaining("페른")]);
 });
 
+it("assigns the option reached by Tab even if a different row is highlighted", async () => {
+  const user = userEvent.setup();
+  const assign = vi.fn();
+  render(<CharacterAssignPicker assetIds={["a"]} targets={targets.slice(0, 2)} groups={[]} classifications={series} counts={counts} privacyMode
+    onAssign={assign} onClose={vi.fn()} loadSuggestions={async () => []} />);
+  await user.tab();
+  await user.tab();
+  expect(screen.getByRole("option", { name: /^요시미/ })).toHaveFocus();
+  fireEvent.pointerMove(screen.getByRole("option", { name: /^카즈사/ }));
+  await user.keyboard("{Enter}");
+  expect(assign).toHaveBeenCalledTimes(1);
+  expect(assign).toHaveBeenCalledWith([targets[1]]);
+});
+
 it("checks several characters with Ctrl click, confirms a cross-series move, and enforces the 200 pair limit", async () => {
   const assign = vi.fn().mockResolvedValue(undefined);
   const manyAssets = Array.from({ length: 101 }, (_, index) => `asset-${index}`);

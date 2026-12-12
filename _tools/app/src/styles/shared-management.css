@@ -81,7 +81,7 @@
 .settings-view__path {
   grid-column: 1;
   grid-row: 2;
-  color: var(--color-faint);
+  color: var(--color-muted);
   font-size: var(--type-meta);
   min-width: 0;
 }

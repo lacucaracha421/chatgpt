@@ -3,6 +3,7 @@ import {SparklesIcon, StarIcon} from '@heroicons/react/24/outline';
 import {SparklesIcon as SparklesSolid} from '@heroicons/react/24/solid';
 import {Button, Dialog, DialogDescription, IconButton, SectionLabel} from './ui';
 import {BottomSheet} from './BottomSheet';
+import {useAndroidBack} from './cards/useAndroidBack';
 import {MEMO_LIMIT, memoLength, type CollectionEditField, type CollectionEditValue} from './collectionEditOutbox';
 import {OWNED_PLATFORMS, ownedPlatformLabel, recordStates, statusLabel} from '../src/collections/work/WorkRecord';
 import type {CollectionDetail, CollectionSummary} from './collectionModel';
@@ -21,7 +22,8 @@ export type PersonalEdits = {
   failure: string;
   /** A short message about an edit that was not kept. */
   notice: string;
-  edit(collectionId: string, field: CollectionEditField, value: CollectionEditValue, authoritative: CollectionEditValue): void;
+  /** True once the edit is kept on this device, including queued edits. */
+  edit(collectionId: string, field: CollectionEditField, value: CollectionEditValue, authoritative: CollectionEditValue): boolean;
   resolveConflict(collectionId: string, field: CollectionEditField, choice: 'overwrite' | 'discard'): void;
   visible<T extends CollectionEditValue>(collectionId: string, field: CollectionEditField, authoritative: T): Visible<T>;
 };
@@ -152,8 +154,8 @@ export function CollectionPersonal({item, edits, sheet, onSheet}: {item: Collect
         {['', ...OWNED_PLATFORMS].map(value => <button key={value} className="sheet-option" role="radio" aria-checked={(ownedPlatformLabel(platform.value) ?? '') === value} onClick={() => { edits.edit(item.id, 'ownedPlatform', value || null, publishedPlatform(item)); onSheet(null); }}>{value || '미입력'}<span className="radio-dot"/></button>)}
       </div>
     </BottomSheet>}
-    {ownedEdition !== null && item.type === 'manga' && <OwnedSheet key={ownedEdition} item={item} edition={ownedEdition} edits={edits} onClose={() => onSheet(null)}/>}
-    {sheet === 'memo' && <MemoSheet initial={memo.value ?? ''} onClose={() => onSheet(null)} onSave={value => { edits.edit(item.id, 'memo', value, item.description ?? null); onSheet(null); }}/>}
+    {ownedEdition !== null && item.type === 'manga' && <OwnedSheet key={`${item.id}:${ownedEdition}`} item={item} edition={ownedEdition} edits={edits} onClose={() => onSheet(null)}/>}
+    {sheet === 'memo' && <MemoSheet key={item.id} initial={memo.value ?? ''} authoritative={item.description ?? null} onClose={() => onSheet(null)} onSave={(value, expected) => edits.edit(item.id, 'memo', value, expected)}/>}
     {sheet === 'conflict' && memo.conflict && <Dialog open title="PC에서 메모가 바뀌었습니다" onClose={() => onSheet(null)}><DialogDescription className="collection-sheet-label">내 메모를 보내기 전에 PC에서 메모가 바뀌었습니다. 어느 쪽을 남길지 골라 주세요.</DialogDescription>
       <div className="library-sheet collection-memo-choice">
         <p className="collection-sheet-label">PC 메모</p><p className="collection-memo-text">{typeof memo.conflict.current === 'string' && memo.conflict.current ? memo.conflict.current : '(메모 없음)'}</p>
@@ -166,16 +168,30 @@ export function CollectionPersonal({item, edits, sheet, onSheet}: {item: Collect
   </>;
 }
 
-function MemoSheet({initial, onClose, onSave}: {initial: string; onClose(): void; onSave(value: string): void}) {
+function MemoSheet({initial, authoritative, onClose, onSave}: {initial: string; authoritative: string | null; onClose(): void; onSave(value: string, expected: string | null): boolean}) {
+  // A cached work can refresh while typing. Keep the PC value the draft started from.
+  const [{original, expected}] = useState(() => ({original: initial, expected: authoritative}));
   const [draft, setDraft] = useState(initial);
+  const [failed, setFailed] = useState(false);
+  const [confirmDiscard, setConfirmDiscard] = useState(false);
+  const dismiss = () => draft === original ? onClose() : setConfirmDiscard(true);
+  useAndroidBack(() => confirmDiscard ? setConfirmDiscard(false) : dismiss());
   const length = memoLength(draft.trim());
   const over = length > MEMO_LIMIT;
-  return <Dialog open title="내 메모" onClose={onClose}><DialogDescription className="sr-only">이 작품에 대한 메모를 씁니다. PC와 함께 씁니다.</DialogDescription>
+  return <Dialog open title="내 메모" onClose={dismiss}><DialogDescription className="sr-only">이 작품에 대한 메모를 씁니다. PC와 함께 씁니다.</DialogDescription>
     <div className="library-sheet collection-memo-sheet">
       <textarea aria-label="내 메모" value={draft} onChange={event => setDraft(event.target.value)} rows={8}/>
       <p className={`collection-memo-counter numeric${over ? ' is-over' : ''}`} aria-live="polite">{length.toLocaleString()} / {MEMO_LIMIT.toLocaleString()}</p>
-      <Button variant="primary" disabled={over} onClick={() => onSave(draft)}>저장</Button>
-      <Button variant="ghost" onClick={onClose}>취소</Button>
+      {failed && <p role="alert">기기에 저장하지 못했습니다. 내용을 확인하고 다시 저장해 주세요.</p>}
+      <Button variant="primary" disabled={over} onClick={() => { if (onSave(draft, expected)) onClose(); else setFailed(true); }}>저장</Button>
+      <Button variant="ghost" onClick={dismiss}>취소</Button>
     </div>
+    {confirmDiscard && <Dialog open title="수정한 메모를 버릴까요?" onClose={() => setConfirmDiscard(false)}>
+      <DialogDescription>저장하지 않은 내용이 사라집니다.</DialogDescription>
+      <div className="ui-dialog__actions">
+        <Button onClick={() => setConfirmDiscard(false)}>계속 편집</Button>
+        <Button variant="danger" onClick={onClose}>버리기</Button>
+      </div>
+    </Dialog>}
   </Dialog>;
 }

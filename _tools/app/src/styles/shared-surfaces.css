@@ -50,8 +50,8 @@
   --classification-row-height: var(--sidebar-tree-row-height);
   --classification-selection-height: var(--sidebar-selection-height);
   --classification-depth-step: var(--sidebar-depth-step);
-  --classification-row-start: var(--space-1);
-  --classification-toggle-size: 16px;
+  --classification-row-start: 0px;
+  --classification-toggle-size: var(--space-6);
   --classification-triangle-height: var(--sidebar-triangle-height);
   --classification-triangle-width: 6px;
   --classification-triangle-clearance: var(--sidebar-triangle-clearance);
@@ -299,7 +299,7 @@
   width: 100%;
   min-height: var(--classification-row-height);
   gap: var(--space-1);
-  padding-left: var(--space-1);
+  padding-left: var(--classification-row-start);
   padding-right: 2px;
   background: transparent;
 }

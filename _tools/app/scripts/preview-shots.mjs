@@ -7,7 +7,7 @@ import path from "node:path";
 const baseUrl = "http://127.0.0.1:1430";
 const views = [
   "home", "assets", "assets-folder", "artists", "albums", "collections",
-  "collection-detail", "calendar", "manga", "manga-catalog", "notes", "settings",
+  "collection-detail", "calendar", "manga", "manga-catalog", "archive", "notes", "settings",
 ];
 const outputDir = fileURLToPath(new URL("../../../.tmp/preview-shots/", import.meta.url));
 const repoRoot = fileURLToPath(new URL("../../../", import.meta.url));

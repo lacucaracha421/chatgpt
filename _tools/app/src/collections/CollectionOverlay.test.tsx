@@ -876,7 +876,9 @@ describe("CollectionOverlay movie detail flow", () => {
 it.each([false, true])("omits manga description sections with sidebar=%s", async (sidebar) => {
   renderOverlay({}, vi.fn(), vi.fn(), {...collection, description:"English manga description", overview:"English manga overview"}, vi.fn(), sidebar);
   expect(await screen.findByRole("article", {name:"만화 작품 화면"})).toBeInTheDocument();
-  expect(screen.queryByText("English manga description")).toBeNull();
+  // description stores the personal memo. It belongs only in the editable record.
+  expect(screen.getByRole("textbox", { name: "메모" })).toHaveValue("English manga description");
+  expect(screen.queryByText("English manga description", { ignore: "textarea" })).toBeNull();
   expect(screen.queryByText("English manga overview")).toBeNull();
 });
 

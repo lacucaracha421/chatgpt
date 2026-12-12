@@ -91,6 +91,8 @@ it("springs back a short drag, ignores cancellation flicks, and completes a thre
   expect(opened).not.toHaveBeenCalled(); expect(pack.style.getPropertyValue("--tear")).toBe("0");
   pointer(grip, "pointerdown", 0, 500); pointer(grip, "pointermove", 70, 1000);
   pointer(grip, "pointercancel", 70, 1001);
+  expect(opened).not.toHaveBeenCalled();
+  pointer(grip, "pointerdown", 0, 1200); pointer(grip, "pointermove", 70, 1510); pointer(grip, "pointerup", 70, 1520);
   expect(opened).toHaveBeenCalledTimes(1); expect(pack.style.getPropertyValue("--tear")).toBe("1");
 });
 

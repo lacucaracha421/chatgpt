@@ -354,8 +354,12 @@
       if (s.popover) return; s.popover = true; s.query = ""; s.cursor = 0;
       s.expanded = new Set([...s.expanded, ...scopeAncestors()]);
       ui.folderBtn.setAttribute("aria-expanded", "true");
-      ui.searchInput = h(doc, "input", { type: "text", placeholder: "폴더·캐릭터 찾기", "aria-label": "폴더·캐릭터 찾기", autocomplete: "off", spellcheck: "false", oninput: () => { s.query = ui.searchInput.value; s.cursor = 0; renderTree({ reveal: true }); } });
-      ui.tree = h(doc, "div", { class: "tree", role: "tree", "aria-label": "폴더와 캐릭터" });
+      ui.tree = h(doc, "div", { id: "picker-scopes", class: "tree", role: "tree", "aria-label": "폴더와 캐릭터" });
+      ui.searchInput = h(doc, "input", {
+        type: "text", placeholder: "폴더·캐릭터 찾기", "aria-label": "폴더·캐릭터 찾기", autocomplete: "off", spellcheck: "false",
+        role: "combobox", "aria-expanded": "true", "aria-haspopup": "tree", "aria-controls": ui.tree.id, "aria-autocomplete": "list",
+        oninput: () => { s.query = ui.searchInput.value; s.cursor = 0; renderTree({ reveal: true }); },
+      });
       ui.pop = h(doc, "div", { class: "pop", role: "dialog", "aria-label": "폴더·캐릭터 고르기" }, h(doc, "label", { class: "search" }, icon(doc, "search"), ui.searchInput), ui.tree);
       win.addEventListener("keydown", popoverKey, true);
       ui.lk.append(ui.pop); renderTree({ reveal: true }); ui.searchInput.focus();
@@ -371,7 +375,12 @@
       s.cursor = Math.max(0, Math.min(rows.length - 1, s.cursor)); s.rows = rows;
       const top = ui.tree.scrollTop;
       ui.tree.replaceChildren();
-      if (!rows.length) { ui.tree.append(h(doc, "div", { class: "none" }, s.folders.length ? "찾는 폴더·캐릭터가 없음" : "폴더 없음")); return; }
+      if (!rows.length) {
+        ui.searchInput.removeAttribute("aria-activedescendant");
+        ui.tree.append(h(doc, "div", { class: "none", role: "status" }, s.folders.length ? "찾는 폴더·캐릭터가 없음" : "폴더 없음"));
+        return;
+      }
+      let active;
       rows.forEach((row, index) => {
         if (row.section === "pinned" && (index === 0 || rows[index - 1].section !== "pinned"))
           ui.tree.append(h(doc, "div", { class: "tree-section", role: "presentation" }, "고정"));
@@ -386,10 +395,13 @@
           icon(doc, row.kind, "ic ki"),
           h(doc, "span", { class: "nm" + (row.secondary ? " two" : "") }, label, row.secondary ? h(doc, "small", { class: "sec" }, row.secondary) : null),
           h(doc, "span", { class: "n" }, Model.formatCount(count)), mine ? h(doc, "span", { class: "cur", "aria-hidden": "true" }) : null);
+        line.id = "picker-scope-" + index;
+        if (index === s.cursor) active = line;
         ui.tree.append(line);
       });
       ui.tree.scrollTop = top;
-      if (reveal) ui.tree.querySelector(".kf")?.scrollIntoView?.({ block: "nearest" });
+      ui.searchInput.setAttribute("aria-activedescendant", active.id);
+      if (reveal) active.scrollIntoView?.({ block: "nearest" });
     }
     function toggleBranch(id) {
       if (s.expanded.has(id)) s.expanded.delete(id); else s.expanded.add(id);
@@ -417,12 +429,12 @@
           : row.kind === "group" || !rows.some(r => r.kind === "group" && r.entry.id === row.entry.groupId) ? ["folder", row.entry.seriesId] : ["group", row.entry.groupId];
         if (parent) { s.cursor = Math.max(0, rows.findIndex(r => r.section !== "pinned" && r.kind === parent[0] && r.entry.id === parent[1])); renderTree({ reveal: true }); }
       }
-      else if (key === "Enter" && row) { stop(); chooseScope(row.kind, row.entry.id); }
+      else if (key === "Enter" && row) { stop(); chooseScope(row.kind, row.entry.id, { refocus: true }); }
       else if (key !== "Escape") event.stopPropagation();
     }
-    async function chooseScope(kind, id) {
-      closePopover({ refocus: false });
+    async function chooseScope(kind, id, { refocus = false } = {}) {
       setScope(kind, id); s.allSeen = false; saveView(); renderPath(); renderScope();
+      closePopover({ refocus });
       await loadBatch({ initial: !s.hasGrid });
     }
     async function setInclude(value) {

@@ -33,16 +33,17 @@
     }
     output.replaceChildren(...nodes);
   }
-  async function delayedBusy(output, action, done = "저장됨") {
+  async function delayedBusy(output, action, done = "저장됨", confirmedFailure = null) {
     const previous = statuses.get(output);
     if (previous) { clearTimeout(previous.busy); clearTimeout(previous.finish); clearTimeout(previous.fade); }
-    const record = { shown: output.textContent === "저장 중" ? previous?.shown ?? null : null };
+    const busyText = confirmedFailure ? "처리 중" : "저장 중";
+    const record = { shown: output.textContent === busyText ? previous?.shown ?? null : null };
     statuses.set(output, record);
     if (record.shown == null) output.replaceChildren();
     output.classList.remove("bad", "fade");
     record.busy = setTimeout(() => {
       if (statuses.get(output) !== record) return;
-      record.shown ??= Date.now(); output.textContent = "저장 중";
+      record.shown ??= Date.now(); output.textContent = busyText;
     }, 400);
     let result;
     try { result = await action(); if (!result?.ok) throw new Error("save_failed"); }
@@ -55,6 +56,9 @@
         const text = result.pending ? "오프라인" : typeof done === "function" ? done(result) : done;
         status(output, text);
         if (!result.pending) record.fade = setTimeout(() => output.classList.add("fade"), 2000);
+      } else if (confirmedFailure) {
+        // Only the open, action-specific confirmation can retry a destructive action.
+        status(output, confirmedFailure(result), true);
       } else status(output, result.code === "revoked" ? "다시 연결 ·" : "저장 실패 ·", true, () => void delayedBusy(output, action, done));
     };
     const wait = record.shown == null ? 0 : Math.max(0, 600 - (Date.now() - record.shown));
@@ -162,7 +166,7 @@
   // Confirm panels are inert while collapsed, so their controls are never tab stops.
   let activeConfirm = null, activeHelp = null;
   function closeConfirm(restore = false) {
-    if (!activeConfirm) return;
+    if (!activeConfirm || activeConfirm.pending) return;
     const current = activeConfirm; activeConfirm = null; clearTimeout(current.timer);
     current.panel.classList.remove("open"); current.panel.inert = true; current.panel.setAttribute("aria-hidden", "true");
     current.trigger.setAttribute("aria-expanded", "false");
@@ -172,7 +176,7 @@
     clearTimeout(current.timer);
     current.timer = setTimeout(() => { if (!current.pending && activeConfirm === current) closeConfirm(); }, 10000);
   }
-  function confirm(id, question, consequence, verb, output, action, done) {
+  function confirm(id, question, consequence, verb, output, action, done, failure = () => "작업 실패 · 다시 시도해 주세요") {
     const trigger = $(id), panel = document.createElement("div");
     panel.id = "confirm-" + id; panel.className = "confirm"; panel.inert = true; panel.setAttribute("aria-hidden", "true");
     const inner = document.createElement("div"), box = document.createElement("div"); box.className = "confirm-box";
@@ -199,17 +203,20 @@
     panel.addEventListener("keydown", () => armConfirm(current));
     const perform = async () => {
       if (current.pending) return { ok: false };
-      current.pending = true; commit.disabled = true; clearTimeout(current.timer);
+      current.pending = true; commit.disabled = cancel.disabled = true; clearTimeout(current.timer);
+      box.setAttribute("aria-busy", "true"); error.textContent = "";
       let result;
       try { result = await action(); } catch { result = { ok: false }; }
-      current.pending = false; commit.disabled = false;
+      current.pending = false; commit.disabled = cancel.disabled = false;
+      box.setAttribute("aria-busy", "false");
       if (result?.ok) { if (activeConfirm === current) closeConfirm(true); }
       else if (activeConfirm === current) {
-        error.textContent = "실패 · 다시 시도해 주세요"; commit.textContent = "다시 시도"; armConfirm(current);
+        error.textContent = failure(result); commit.textContent = "다시 시도"; armConfirm(current);
+        cancel.focus({ preventScroll: true });
       }
       return result;
     };
-    commit.onclick = () => { if (!current.pending) return delayedBusy(output, perform, done); };
+    commit.onclick = () => { if (activeConfirm === current && !current.pending) return delayedBusy(output, perform, done, failure); };
   }
   function closeHelp(restore = false) {
     if (!activeHelp) return;
@@ -537,7 +544,9 @@
   }, "사용량 기록 지움");
   confirm("translation-clear", "X 번역 캐시를 비울까요?", "열린 X 탭의 번역도 사라지고 다시 번역합니다. 키와 사전은 그대로.", "비우기", $("storage-status"), () => send({ type: "translation:clear" }), "X 번역 캐시 비움");
   confirm("youtube-clear", "이 브라우저의 자막을 지울까요?", "다음에 볼 때 다시 만듭니다(서버에 있으면 서버에서 받아 옵니다).", "지우기", $("storage-status"), () => send({ type: "youtube:clearCache" }), "이 브라우저 자막 지움");
-  confirm("youtube-clear-server", "서버의 자막을 모두 지울까요?", "다른 브라우저와 기기도 다시 만들어야 합니다. 되돌릴 수 없습니다.", "모두 지우기", $("storage-status"), () => send({ type: "youtube:clearServerCache" }), "서버 자막 지움");
+  confirm("youtube-clear-server", "이 브라우저와 서버의 자막을 모두 지울까요?", "다른 브라우저와 기기도 다시 만들어야 합니다. 되돌릴 수 없습니다.", "모두 지우기", $("storage-status"),
+    () => send({ type: "youtube:clearServerCache" }), "이 브라우저와 서버 자막 지움",
+    result => result?.localCleared ? "이 브라우저 자막 지움 · 서버 삭제 확인 실패" : "브라우저와 서버 자막 삭제 결과를 확인하지 못했습니다");
   confirm("disconnect", "연결을 해제할까요?", "이 브라우저의 숨긴 폴더와 폴더 배치도 지워집니다. 다시 연결하면 서버에서 돌아옵니다.", "연결 해제", $("pair-status"), async () => {
     const result = await send({ type: "disconnect" }); if (result?.ok) { state = null; await load(); } return result;
   }, "연결 해제됨");

@@ -1098,7 +1098,9 @@ for (const topLayer of [true, false]) test(`save host, errors and notices stay a
   for (const name of ['classification-tree', 'arc-collector']) f.w.eval(await readFile(new URL(`../src/${name}.js`, import.meta.url), 'utf8'));
   const content = await readFile(new URL('../src/content.js', import.meta.url), 'utf8');
   // Run the actual content toast host creation, independent of collector startup.
-  const toastLayer = f.w.eval(`(${content.slice(content.indexOf('function toastLayer()'), content.indexOf('// Save outcomes outlive'))})`);
+  f.w.__LAKOMICS_TEST__ = true;
+  f.w.eval(content);
+  const { toastLayer } = f.w.LakomicsListContent;
   const saveToastHost = toastLayer();
   const surfaces = f.w.LakomicsContextSurfaces.createSurfaces({doc: f.doc, win: f.w, css});
   const warning = surfaces.toast(origin, f.img); warning.show('서버 원본 수신 실패', {error: true});

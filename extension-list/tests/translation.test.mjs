@@ -577,6 +577,28 @@ test('translator uses a compact floating icon popover and themed translation car
   assert.equal(card.querySelector('a').textContent,'#test'); assert.match(w.document.head.textContent,/29,\s*155,\s*240/); w.close();
 });
 
+test('X cache clear reports a failure inside the translation panel and lets the user retry', async t => {
+  const dom = new JSDOM('<body></body>', {url:'https://x.com',runScripts:'outside-only',pretendToBeVisual:true});
+  const w = dom.window, clock = fakeTimers(w);
+  t.after(() => w.close());
+  w.IntersectionObserver = translationObserver(w);
+  let attempts = 0;
+  w.chrome = {runtime:{sendMessage(message,callback) {
+    if (message.type === 'translation:clear') callback({ok: ++attempts > 1});
+    else callback({ok:true,enabled:false,hasApiKey:true});
+  }},storage:{onChanged:{addListener(){}}}};
+  w.eval(content); await clock.advance(50);
+  const root = w.document.getElementById('lakomics-translation-controls').shadowRoot;
+  root.getElementById('translator-button').click();
+  const clear = root.getElementById('clear'), panel = root.getElementById('translator-popover');
+  await clear.onclick({isTrusted:true});
+  assert.match(panel.textContent, /캐시를 비우지 못/);
+  assert.match(clear.textContent, /재시도/);
+  await clear.onclick({isTrusted:true});
+  assert.match(panel.textContent, /캐시를 비웠/);
+  assert.equal(attempts, 2);
+});
+
 test('rate limit honors Retry-After and retries without invalidating the key',async()=>{
   let attempts=0;
   const f=fixture(legacy,async()=>++attempts===1

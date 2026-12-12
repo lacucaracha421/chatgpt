@@ -193,6 +193,15 @@ it('keeps content and duplicate-submit protection while a month id is pending', 
   await waitFor(() => expect(field).toHaveValue('')); await settle(slow);
   expect(last(fake.saves()).entries.filter((e: LedgerEntry) => e.name === '점심')).toHaveLength(1); await settle(store);
 });
+it('returns focus to the same expense row when its inline edit is canceled', async () => {
+  await openLedger([ledgerNote(), monthNote('2026-09', september)]);
+  const row = () => section('지출').getByRole('button', { name: /편의점/ });
+  fireEvent.click(row());
+  const edit = within(screen.getByRole('group', { name: '기록 고치기' }));
+  edit.getByLabelText('금액').focus();
+  fireEvent.click(edit.getByRole('button', { name: '취소' }));
+  expect(row()).toHaveFocus();
+});
 it('keeps entry editing and its planned reference', async () => {
   const { fake, store } = await openLedger([ledgerNote(), monthNote('2026-09', september)]);
   fireEvent.click(section('지출').getByRole('button', { name: /접이식 우산/ }));
@@ -243,6 +252,19 @@ it.each(['실제 금액으로 확정', '이번 달은 건너뜀'])('checks fresh
   await settle(store);
   expect(store.snapshot().notes.flatMap(n => n.entries ?? []).filter(e => e.recurring?.id === 'r')).toHaveLength(1);
 });
+it('confirms the saved amount before removing only the chosen entry', async () => {
+  const { store } = await openLedger([ledgerNote({ recurring: [], planned: [] }), monthNote('2026-09', september.slice(0, 2))]);
+  fireEvent.click(screen.getByRole('button', { name: /점심 김치찌개/ }));
+  fireEvent.click(screen.getByRole('button', { name: '삭제' }));
+  expect(screen.getByRole('dialog', { name: '가계부 기록 삭제' })).toHaveTextContent('점심 김치찌개 · ₩9,500');
+  fireEvent.click(details().getByRole('button', { name: '취소' }));
+  expect(store.snapshot().notes.find(n => n.id === 'm-2026-09')?.entries).toHaveLength(2);
+  fireEvent.click(screen.getByRole('button', { name: '삭제' }));
+  fireEvent.click(details().getByRole('button', { name: '삭제 확인' }));
+  await settle(store);
+  expect(store.snapshot().notes.find(n => n.id === 'm-2026-09')?.entries).toEqual([september[1]]);
+});
+
 it('reopens dropped plans from a folded list, restores them, and can delete them', async () => {
   const { store } = await openLedger([ledgerNote({ recurring: [], planned: [plan('p', '텐트', 300000, null)] })]);
   fireEvent.click(section('사고 싶은 것').getByRole('button', { name: /텐트/ }));
@@ -263,6 +285,7 @@ it('reopens dropped plans from a folded list, restores them, and can delete them
   fireEvent.click(screen.getByText('안 사기로 한 것 1'));
   fireEvent.click(screen.getByRole('button', { name: /텐트/ }));
   fireEvent.click(details().getByRole('button', { name: '삭제' }));
+  fireEvent.click(within(screen.getByRole('dialog', { name: '구매 계획 삭제' })).getByRole('button', { name: '삭제 확인' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(store.snapshot().notes.find(n => n.id === 'L')?.planned).toEqual([]);
   await settle(store);

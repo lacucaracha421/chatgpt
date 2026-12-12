@@ -55,7 +55,7 @@
 }
 .similarity-review__reason { grid-column: 1; margin: 0; font-size: var(--type-body); line-height: var(--line-ui); color: var(--color-text); }
 .similarity-review__reason[data-none] { color: var(--color-muted); }
-.similarity-review__action-hint { grid-column: 1; margin: 0; font-size: var(--type-meta); line-height: var(--line-meta); color: var(--color-faint); text-align: left; }
+.similarity-review__action-hint { grid-column: 1; margin: 0; font-size: var(--type-meta); line-height: var(--line-meta); color: var(--color-muted); text-align: left; }
 .similarity-review__buttons { grid-column: 2; grid-row: 1 / span 2; display: flex; gap: var(--space-2); }
 
 .similarity-review__skeleton { min-height: var(--gallery-target-row-height); }

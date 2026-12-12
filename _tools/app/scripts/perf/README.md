@@ -189,8 +189,11 @@ scenario means zero calls. Missing scenarios are never counted as a performance 
 - `gateway` / `invoke`: mock method/native command counts, not network request or SQL
   counts. Poll responses use fresh objects, mirroring IPC serialization.
 - `profilerActualMs`: diagnostic React render work in jsdom, not interaction latency.
-- `thumbnail-scroll-back`: revisioned image mounts, distinct URLs and unversioned
-  mounts, in JSON. This auxiliary gate has no commit snapshot.
+- `home-first-entry` and `home-revisit` report Home reads separately. The revisit
+  includes simulated time until shown and whether the Home element was retained.
+  With no initial image, thumbnail retention is unavailable (`null` in JSON).
+- `thumbnail-scroll-back` reports revisioned image mounts, distinct URLs and
+  unversioned mounts. These three scenarios have no commit snapshots.
 
 Scenarios use a fixed date, fake time, 1,000 generated assets (paged using the actual
 requested limit), 60 collections, a synthetic note, and an uninstalled online catalog.

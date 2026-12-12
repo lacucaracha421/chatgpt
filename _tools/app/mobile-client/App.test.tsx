@@ -98,6 +98,7 @@ it('drops old index reads on an explicit reconfiguration even when the endpoint 
   fireEvent.click(screen.getByRole('button',{name:'설정',exact:true}));
   fireEvent.click(screen.getByRole('button',{name:'연결 변경'}));
   await act(async()=>fireEvent.submit(screen.getByRole('button',{name:'연결 확인하고 저장'}).closest('form')!));
+  await act(async()=>fireEvent.click(within(screen.getByRole('dialog')).getByRole('button',{name:'연결 변경'})));
   expect(mocks.native.mock.calls.some(([op])=>op==='configure')).toBe(true);
   expect(old.every(read=>read.signal.aborted)).toBe(true);
   for(const path of paths)expect(reads.filter(read=>read.path===path&&!read.signal.aborted)).toHaveLength(1);
@@ -207,6 +208,48 @@ describe('asset TOC list wiring',()=>{
     await act(async()=>{resolveToc(table());});
     await waitFor(()=>expect(screen.getByLabelText('자산 목록').getAttribute('data-toc-total')).toBe('4'));
   });
+  it('reuses an unchanged gallery and month index on return, then reloads both after a library change',async()=>{
+    const original=mocks.api.getMockImplementation()!;
+    let generation=G, pages=0, indexes=0, continuations=0;
+    mocks.api.mockImplementation(async(path:string)=>{
+      if(path==='/v1/library/list-generation')return {generation,filterVersion:1};
+      const url=new URL(path,'https://test');
+      if(url.pathname!=='/v1/library/assets')return original(path);
+      if(url.searchParams.has('toc')){
+        indexes++;
+        return {...table(generation),utcOffsetMinutes:Number(url.searchParams.get('utcOffsetMinutes'))};
+      }
+      if(url.searchParams.has('cursor')){
+        continuations++;
+        return {items:generation===G?b:a,has_more:false,next_cursor:null,listGeneration:generation};
+      }
+      pages++;
+      return {items:generation===G?a:b,has_more:true,next_cursor:'bucket-b',listGeneration:generation};
+    });
+    render(<App/>);
+    const open=async(tile:string)=>{
+      fireEvent.click(await screen.findByRole('button',{name:/모든 에셋/}));
+      await screen.findByText(tile);
+      await waitFor(()=>expect(screen.getByLabelText('자산 목록').getAttribute('data-toc-total')).toBe('4'));
+    };
+    const back=async()=>{
+      act(()=>{window.dispatchEvent(new Event('lakomics-back'));});
+      await screen.findByRole('button',{name:/모든 에셋/});
+    };
+    await open('tile-a1');
+    fireEvent.click(screen.getByRole('button',{name:'seek bucket'}));
+    await screen.findByText('tile-b1');
+    expect(continuations).toBe(1);
+    await back();
+    const first={pages,indexes};
+    await open('tile-a1');
+    expect({pages,indexes}).toEqual(first);
+    expect(screen.getByText('tile-b1')).toBeTruthy();
+    await back();
+    generation=G2;
+    await open('tile-b1');
+    expect({pages,indexes}).toEqual({pages:first.pages+1,indexes:first.indexes+1});
+  });
   it('refetches TOC and first page after a changed seek generation while retaining current content',async()=>{
     const original=mocks.api.getMockImplementation()!;let generation=G,firstReads=0,tocReads=0;
     let refreshPage!:(value:unknown)=>void,refreshToc!:(value:unknown)=>void;
@@ -315,12 +358,15 @@ it('opens the unified trash from More and returns to the unchanged Home on Back'
   expect(within(header as HTMLElement).getByRole('button',{name:'더보기'})).toBeTruthy();
   expect(within(header as HTMLElement).getByRole('button',{name:'찾기'})).toBeTruthy();
   expect(within(header as HTMLElement).queryByRole('button',{name:/연결 및 설정|전송|비밀 보관함/})).toBeNull();
-  fireEvent.click(screen.getByRole('button',{name:'더보기'}));
+  const opener=screen.getByRole('button',{name:'더보기'});
+  fireEvent.click(opener);
   fireEvent.click(screen.getByRole('button',{name:'휴지통'}));
   const layer=await screen.findByRole('dialog',{name:'휴지통'});
+  await waitFor(()=>expect(layer.contains(document.activeElement)).toBe(true));
   expect(within(layer).getAllByRole('tab').map(tab=>tab.textContent)).toEqual(['에셋','컬렉션','메모']);
   act(()=>window.dispatchEvent(new Event('lakomics-back')));
   await waitFor(()=>expect(screen.queryByRole('dialog',{name:'휴지통'})).toBeNull());
+  await waitFor(()=>expect(document.activeElement).toBe(opener));
   expect(screen.getByRole('button',{name:'전체 보기'})).toBeTruthy();
   expect(screen.getByRole('button',{name:'홈'}).getAttribute('aria-current')).toBe('page');
 });
@@ -342,6 +388,20 @@ it('shows unseen transfers in More and opens the exchange screen', async () => {
   expect(screenLayer.closest('.tablet-layer')?.getAttribute('data-motion')).toBe('layer');
   act(() => {window.dispatchEvent(new Event('lakomics-back'));});
   await waitFor(() => expect(screen.queryByRole('dialog', {name: '전송'})).toBeNull());
+});
+it('returns focus to the active tab when a transfer arrival toast has been dismissed', async () => {
+  const snapshot=exchangeSnapshot();
+  mocks.native.mockImplementation(async (op:string)=>op==='exchangeState'||op==='exchangeVisible'?snapshot:{configured:true,endpoint:'https://example.invalid'});
+  render(<App/>);
+  await screen.findByRole('heading',{name:'에셋'});
+  const tab=within(screen.getByRole('navigation',{name:'주요 탐색'})).getByRole('button',{name:'에셋'});
+  fireEvent(window,new CustomEvent('lakomics-exchange-arrived',{detail:{count:1,fromKind:'pc',fromName:'PC'}}));
+  const toast=(await screen.findByText('PC에서 파일 1개')).parentElement!;
+  fireEvent.click(within(toast).getByRole('button',{name:'보기'}));
+  const dialog=await screen.findByRole('dialog',{name:'전송'});
+  await waitFor(()=>expect(dialog.contains(document.activeElement)).toBe(true));
+  fireEvent(window,new Event('lakomics-back'));
+  await waitFor(()=>expect(document.activeElement).toBe(tab));
 });
 it('shows outgoing transfer activity in More without a queue count', async () => {
   const snapshot = exchangeSnapshot({outgoing: [{transferId: 'tx1', batchId: 'b1', fileName: '스케치.zip', sizeBytes: 100, bytes: 62, peer: 'pc', peerId: 'pc', state: 'uploading', code: '', createdAt: '2026-09-25T10:00:00Z'}]});

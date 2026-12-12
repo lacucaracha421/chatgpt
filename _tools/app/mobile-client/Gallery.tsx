@@ -109,7 +109,9 @@ function rowSize(row: JustifiedGalleryRow<GalleryRowItem> & {spacer?:boolean}) {
   return row.height + (row.dateHeadings?.length ? GALLERY_DATE_HEADING_HEIGHT : 0) + GALLERY_ROW_GAP;
 }
 
-export function Gallery({arrivalScope, items, density, identity, restoreScroll, onScroll, onOpen, onReady, onNearEnd, paused, privacy=false, intro, onRefresh, busy=false, stale=false, scrubberHidden=false, scrubberSort, selectedIds, favoritesView=false, onSelectAsset, onToggleSelection, onReplaceSelection, onClearSelection, sparse, folderScope, hasMore=false,columns}: {sparse?:SparseGallerySource;
+export function Gallery({restoredFromCache=false, arrivalScope, items, density, identity, restoreScroll, onScroll, onOpen, onReady, onNearEnd, paused, privacy=false, intro, onRefresh, busy=false, stale=false, scrubberHidden=false, scrubberSort, selectedIds, favoritesView=false, onSelectAsset, onToggleSelection, onReplaceSelection, onClearSelection, sparse, folderScope, hasMore=false,columns}: {sparse?:SparseGallerySource;
+  /** Keep the screen transition without replaying the first batch on a verified return. */
+  restoredFromCache?:boolean;
   /** Fixed columns for the character profile's asset section; uses the same tiles and viewer. */columns?:number;
   /** The place, filters and sort these tiles belong to, without the load generation: items that join the same scope after a refresh fade in. Defaults to `identity`, where every identity change restarts without animation. */arrivalScope?:string;
   /** Cursor-paged lists keep their reserved tail neutral only while more items can arrive. */hasMore?:boolean;
@@ -123,7 +125,7 @@ export function Gallery({arrivalScope, items, density, identity, restoreScroll, 
   const parent = useRef<HTMLDivElement>(null);
   // Only the place an area visit opens on rises; once the visit moves to another place, even from
   // an empty one, tiles swap in one step like the PC (user 2026-10-05).
-  const areaVisible = useContext(AreaVisible), entryScope = useRef(folderScope), moved = useRef(false);
+  const areaVisible = useContext(AreaVisible), entryScope = useRef(folderScope), moved = useRef(restoredFromCache);
   if (!areaVisible) { entryScope.current = folderScope; moved.current = false; }
   else if (folderScope !== entryScope.current) moved.current = true;
   useFirstAppearance(parent, items.length, !paused && !stale && !moved.current, 'asset-gallery');
@@ -142,7 +144,8 @@ export function Gallery({arrivalScope, items, density, identity, restoreScroll, 
     const measure=()=>{if(parent.current?.clientWidth)setIntroHeight(element.getBoundingClientRect().height);};
     measure();const observer=new ResizeObserver(measure);observer.observe(element);return()=>observer.disconnect();
   },[intro!=null]);
-  const [width, setWidth] = useState(600);
+  const [measuredWidth, setWidth] = useState<number>();
+  const width = measuredWidth ?? 600;
   const sort = useMemo<ScrubberSort>(() => sparse ? {kind:'toc',totalCount:sparse.toc.totalCount,buckets:sparse.toc.buckets} : scrubberSort ?? {kind:'date',values:items.map(asset => asset.collected_at ?? asset.created_at)}, [items, scrubberSort, sparse?.toc]);
   const rows = useMemo<SparseRow<GalleryRowItem>[]>(() => {
     const target=rowHeight(density,width);
@@ -259,16 +262,20 @@ export function Gallery({arrivalScope, items, density, identity, restoreScroll, 
   const indexAtScroll=useCallback(()=>galleryAnchor(rows,(parent.current?.scrollTop??0)-introHeight,rowSize)?.index??0,[rows,introHeight]);
   // A cached character page may arrive after its navigation identity committed.
   const restoredScope=useRef({identity,folderScope});
+  // A saved offset belongs to the measured layout. Anchoring a row from the
+  // provisional width would move the reader to a different image on return.
+  const waitingForWidth = restoreScroll > 0 && measuredWidth === undefined;
   useLayoutEffect(() => {
-    const before=restoredScope.current;restoredScope.current={identity,folderScope};
     const scroll=parent.current;if(!scroll)return;
+    if (waitingForWidth && scroll.clientWidth > 0) return;
+    const before=restoredScope.current;restoredScope.current={identity,folderScope};
     const segment=before.identity!==identity&&folderScope!==undefined&&before.folderScope===folderScope;
     const top=segment?Math.min(restoreScroll,Math.max(0,introHeight+virtualizer.getTotalSize()-scroll.clientHeight)):restoreScroll;
     // Publish the restored/clamped offset before the new view-transition snapshot. Waiting
     // for a native scroll event leaves virtual rows at the previous list's offset for a frame.
     moveViewport(top);
     if(segment)onScroll(scroll.scrollTop);
-  }, [identity, restoreScroll]);
+  }, [identity, restoreScroll, waitingForWidth]);
   useLayoutEffect(() => {
     const element = parent.current; if (!element) return;
     // A retained tab reports zero width under display:none, not a new gallery layout.
