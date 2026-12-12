@@ -78,6 +78,30 @@ body[data-design="graphite"] .ui-segmented__cell[data-segmented-active="true"] .
   color: var(--color-text);
 }
 
+/* More, Settings and sheets opened from the library use the same surfaces. */
+body[data-design="graphite"] .ui-dialog__overlay { background: var(--color-overlay); }
+body[data-design="graphite"] .ui-dialog:has(> .library-sheet) {
+  border-radius: var(--radius-dialog) var(--radius-dialog) 0 0;
+}
+body[data-design="graphite"] .tablet-more .workspace-index-link { border-radius: var(--radius-control); }
+body[data-design="graphite"] .settings-screen__content { margin-inline: auto; }
+
+/* Keep reader page backgrounds dark. Only the controls follow the toolbar. */
+body[data-design="graphite"] :is(.catalog-reader-bar, .catalog-reader-footer, .reader-loading-next) {
+  background: color-mix(in srgb, var(--color-toolbar) 93%, transparent);
+}
+body[data-design="graphite"] :is(.catalog-suggestions, .catalog-scroll > .catalog-banner) {
+  box-shadow: var(--shadow-floating);
+}
+body[data-design="graphite"] .catalog-switch { background: var(--color-control); }
+
+/* Transfers */
+body[data-design="graphite"] .exchange-bubble { border-radius: var(--radius-dialog); }
+body[data-design="graphite"] .exchange-bubble[data-error="true"] {
+  border-color: color-mix(in srgb, var(--color-danger) 55%, transparent);
+}
+body[data-design="graphite"] .exchange-dot[data-live="true"] { background: var(--color-success); }
+
 /* Catalog and Collection covers share captions. The 3D case casts its own shadow. */
 .mobile-collections[data-design="graphite"] .tablet-miniature { display: block; }
 body[data-design="graphite"] .section-tool {

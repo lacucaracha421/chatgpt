@@ -1,6 +1,7 @@
 import { BusyLabel } from "../shared/ui/BusyLabel";
 import { useEffect, useRef, useState } from "react";
-import { FolderIcon } from "@heroicons/react/24/outline";
+import { FolderIcon, TagIcon, UserIcon } from "@heroicons/react/24/outline";
+import { useGraphite } from "../layout/AppShell";
 import { useLibrary } from "../library/LibraryContext";
 import { commandErrorMessage } from "../library/errorMessage";
 import type { MangaFrequentIndex, MangaIndexEntry, MangaIndexIdentity, MangaLocalIndex } from "../library/types";
@@ -27,6 +28,7 @@ type Props = {
 };
 export function MangaIndex({ source, filter, onFilter, folder, onFolder, localCount, revision, onLocalIndex, onPurge }: Props) {
   const { gateway } = useLibrary();
+  const graphite = useGraphite();
   const [frequent, setFrequent] = useState<MangaFrequentIndex | null>(null);
   const [pins, setPins] = useState<MangaIndexIdentity[]>([]);
   const [local, setLocal] = useState<MangaLocalIndex | null>(null);
@@ -84,11 +86,12 @@ export function MangaIndex({ source, filter, onFilter, folder, onFolder, localCo
     finally { setPinBusy(null); }
   }
   function row(entry: MangaIndexIdentity, count: number, pinned: boolean) {
+    const Icon = entry.kind === "tag" ? TagIcon : UserIcon;
     const key = mangaIndexKey(entry);
     const active = filter !== null && mangaIndexKey(filter) === key;
     return <div key={key} className={`manga-index__row${pinned ? " manga-index__row--pinned" : ""}`}>
       <button type="button" className="classification-sidebar__quick-view" aria-label={`${entry.label} ${count}`} aria-current={active ? "page" : undefined} onClick={() => onFilter(active ? null : entry)}>
-        <span className="classification-sidebar__quick-view-surface"><span className="classification-sidebar__quick-view-label">{entry.label}</span><span className="manga-index__count">{count}</span></span>
+        <span className="classification-sidebar__quick-view-surface">{graphite && <Icon aria-hidden="true" />}<span className="classification-sidebar__quick-view-label">{entry.label}</span><span className="manga-index__count">{count}</span></span>
       </button>
       <IconButton className="manga-index__pin" label={`${entry.label} ${pinned ? "고정 해제" : "고정"}`} icon={PinIcon} activeIcon={PinSolidIcon} active={pinned} disabled={pinBusy !== null} onClick={() => void togglePin(entry)} />
     </div>;
@@ -152,5 +155,5 @@ export function MangaIndex({ source, filter, onFilter, folder, onFolder, localCo
   </nav>;
 }
 export function MangaIndexToken({ filter, onClear }: { filter: MangaIndexIdentity | null; onClear: () => void }) {
-  return filter ? <span className="manga-index-token">{filter.label}<button type="button" aria-label={`${filter.label} 필터 빼기`} onClick={onClear}>×</button></span> : null;
+  return filter ? <span className="manga-index-token"><span title={filter.label}>{filter.label}</span><button type="button" aria-label={`${filter.label} 필터 빼기`} onClick={onClear}>×</button></span> : null;
 }

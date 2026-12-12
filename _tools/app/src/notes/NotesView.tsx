@@ -3,8 +3,10 @@ import { SectionLabel } from "../shared/ui/SectionLabel";
 import { useDelayedBusy } from "../shared/useDelayedBusy";
 import { displayDateTime, displayTime } from "../shared/displayDate";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
-import { ArrowLeftIcon, ArrowUturnLeftIcon, ChevronDownIcon, DocumentTextIcon, EllipsisHorizontalIcon, LockClosedIcon, PlusIcon, TrashIcon } from "@heroicons/react/24/outline";
+import { ArchiveBoxIcon, ArrowLeftIcon, ArrowUturnLeftIcon, ChevronDownIcon, DocumentTextIcon, EllipsisHorizontalIcon, LockClosedIcon, PlusIcon, TagIcon, TrashIcon } from "@heroicons/react/24/outline";
 import { useLibrary } from "../library/LibraryContext";
+import { useGraphite } from "../layout/AppShell";
+import { useWorkspaceChrome } from "../layout/WorkspaceChromeContext";
 import { ViewToolbar } from "../layout/ViewToolbar";
 import { Button } from "../shared/ui/Button";
 import { Checkbox } from "../shared/ui/Checkbox";
@@ -104,6 +106,8 @@ function KeyringLocked({ store, busy }: { store: NotesStore; busy: boolean }) {
 /** `noteId` opens that note on arrival (Home's pinned notes). */
 export function NotesView({noteId}:{noteId?:string}={}){const {library}=useLibrary();return library?<NotesWorkspace key={library.root} store={notesStore(library.root)} initialNoteId={noteId}/>:null;}
 export function NotesWorkspace({store,initialNoteId}:{store:NotesStore;initialNoteId?:string}){
+  const chrome = useWorkspaceChrome();
+  const indexed = useGraphite() && !!chrome && !chrome.indexHidden.notes;
   const state=useSyncExternalStore(store.subscribe,store.snapshot);
   const [selected,setSelected]=useState<string|null>(initialNoteId??null);const [query,setQuery]=useState("");const [scope,setScope]=useState<Scope>("all");const [label,setLabel]=useState<string|null>(null);const [kindFilter,setKindFilter]=useState<NoteKindFilter>("all");
   const [creatingSecret,setCreatingSecret]=useState(false);const [keyringBusy,setKeyringBusy]=useState(false);
@@ -219,13 +223,30 @@ export function NotesWorkspace({store,initialNoteId}:{store:NotesStore;initialNo
     trash:state.notes.filter(n=>n.deleted&&!hiddenMonths.has(n.id)).length,
   };
   const menuCount=(value:number)=><span className="notes-view-menu-count" aria-hidden="true">{value.toLocaleString()}</span>;
-  const viewItems:MenuItem[]=[
-    syncItem,
+  const scopeItems: MenuItem[] = [
     {id:"scope-all",label:"모든 메모",selected:scope==="all"&&!label,icon:menuCount(scopeCounts.all),onSelect:()=>{setScope("all");setLabel(null);}},
     {id:"scope-pinned",label:"고정",selected:scope==="pinned"&&!label,icon:menuCount(scopeCounts.pinned),onSelect:()=>{setScope("pinned");setLabel(null);}},
     {id:"scope-archive",label:"보관함",selected:scope==="archive"&&!label,icon:menuCount(scopeCounts.archive),onSelect:()=>{setScope("archive");setLabel(null);}},
-    {id:"labels-heading",label:"라벨",disabled:true,onSelect:()=>{}},
-    ...allLabels.map((entry):MenuItem=>({id:`label-${labelKey(entry.label)}`,label:entry.label,selected:!!label&&labelKey(label)===labelKey(entry.label),icon:menuCount(entry.count),onSelect:()=>{setLabel(entry.label);if(scope==="trash"||scope==="pinned")setScope("all");}})),
+  ];
+  const labelItems = allLabels.map((entry):MenuItem=>({id:`label-${labelKey(entry.label)}`,label:entry.label,selected:!!label&&labelKey(label)===labelKey(entry.label),icon:menuCount(entry.count),onSelect:()=>{setLabel(entry.label);if(scope==="trash"||scope==="pinned")setScope("all");}}));
+  const navigation = indexed && state.unlocked ? <nav aria-label="메모 탐색" className="notes-index">
+    <div className="workspace-group-label">메모</div>
+    {scopeItems.map(item => {
+      const Icon = item.id === "scope-all" ? DocumentTextIcon : item.id === "scope-pinned" ? PinIcon : ArchiveBoxIcon;
+      return <button key={item.id} type="button" className="workspace-link" aria-current={item.selected ? "page" : undefined}
+        onClick={() => { select(null); item.onSelect(); }}>
+        <Icon aria-hidden="true"/><span>{item.label}</span>{item.icon}
+      </button>;
+    })}
+    {labelItems.length > 0 && <div className="workspace-group-label">라벨</div>}
+    {labelItems.map(item => <button key={item.id} type="button" className="workspace-link" aria-pressed={item.selected}
+      onClick={() => { select(null); if (item.selected) setLabel(null); else item.onSelect(); }}>
+      <TagIcon aria-hidden="true"/><span title={item.label}>{item.label}</span>{item.icon}
+    </button>)}
+  </nav> : undefined;
+  const viewItems:MenuItem[]=[
+    syncItem,
+    ...(!indexed ? [...scopeItems, {id:"labels-heading",label:"라벨",disabled:true,onSelect:()=>{}}, ...labelItems] : []),
     ...(label?[{id:"label-clear",label:"라벨 해제",onSelect:()=>setLabel(null)}]:[]),
     {id:"backup-heading",label:"백업",disabled:true,onSelect:()=>{}},
     {id:"backup-export",label:"암호화 백업 저장",disabled:backupBusy||state.syncing||state.saving,onSelect:()=>void backup("export")},
@@ -236,7 +257,7 @@ export function NotesWorkspace({store,initialNoteId}:{store:NotesStore;initialNo
       setRecoveryOpen(true);
     }},
   ];
-  const viewLabel=label?`라벨: ${label}`:scope==="all"?"보기":({pinned:"고정",archive:"보관함",trash:"휴지통"} as const)[scope];
+  const viewLabel=indexed?"관리":label?`라벨: ${label}`:scope==="all"?"보기":({pinned:"고정",archive:"보관함",trash:"휴지통"} as const)[scope];
   const body=!note?null:isSecret(note)&&state.secretLocked&&!note.redacted?<SecretGate key={`resume-${note.id}`} store={store} onOpened={()=>store.resumeSecretSaves()}/>
     :isSecret(note)?(note.redacted?<SecretGate key={note.id} store={store} onOpened={()=>void store.refresh()}/>
       :<SecretEditor fields={note.fields??[]} memo={note.memo??""} readOnly={!editable} onChange={change=>edit(change)}/>)
@@ -253,7 +274,7 @@ export function NotesWorkspace({store,initialNoteId}:{store:NotesStore;initialNo
   const otherNotes=pinnedNotes.length?notes.filter(n=>!n.pinned):notes;
   const sectionBar=state.unlocked&&!selected&&!creatingSecret?<SectionBar placement="toolbar" label="메모 종류" options={kindOptions} value={kindFilter} onChange={setKindFilter} trailing={<>
       <Menu label="새 메모" items={newItems} trigger={<PlusIcon aria-hidden="true"/>} triggerClassName="notes-new-trigger" />
-      <Menu label={viewLabel==="보기"?"보기 · 모든 메모":`보기 · ${viewLabel}`} items={viewItems} trigger={<><span ref={viewLabelRef}>{viewLabel}</span>{viewLabel==="보기"&&<span className="notes-view-trigger__count">{notes.length.toLocaleString()}</span>}<ChevronDownIcon aria-hidden="true"/></>} triggerClassName="notes-view-trigger" />
+      <Menu label={indexed?"메모 관리":viewLabel==="보기"?"보기 · 모든 메모":`보기 · ${viewLabel}`} items={viewItems} trigger={<><span ref={viewLabelRef}>{viewLabel}</span>{(indexed||viewLabel==="보기")&&<span className="notes-view-trigger__count">{notes.length.toLocaleString()}</span>}<ChevronDownIcon aria-hidden="true"/></>} triggerClassName="notes-view-trigger" />
     </>} />:undefined;
   const board=<div ref={boardRef} className="notes-board">
     <div className="notes-board__items" aria-label="메모 목록">
@@ -328,7 +349,7 @@ export function NotesWorkspace({store,initialNoteId}:{store:NotesStore;initialNo
       if(mod&&!e.shiftKey&&key==="n"&&state.unlocked){e.preventDefault();newNote();}
       if(mod&&key==="s"){e.preventDefault();void store.sync();}
 }}>
-    <ViewToolbar sectionBar={sectionBar} title="메모" titleContent={editorTitle??notesSectionTitle} chrome={{search:state.unlocked?{scope:"메모",query,label:"메모 검색",placeholder:"제목, 본문, 라벨 검색",onApply:setQuery}:undefined,status:showProgress?<span className="notes-sync-progress" role="status" aria-label={state.saving?"PC에 저장 중…":"동기화 중…"}/>:undefined}}/>
+    <ViewToolbar sectionBar={sectionBar} title="메모" titleContent={editorTitle??notesSectionTitle} chrome={{navigation,search:state.unlocked?{scope:"메모",query,label:"메모 검색",placeholder:"제목, 본문, 라벨 검색",onApply:setQuery}:undefined,status:showProgress?<span className="notes-sync-progress" role="status" aria-label={state.saving?"PC에 저장 중…":"동기화 중…"}/>:undefined}}/>
     {state.error&&<div className="notes-error" role="alert"><span>{state.error}</span><Button size="sm" variant="ghost" disabled={state.syncing} onClick={()=>void (state.unlocked?store.sync():store.load())}>다시 시도</Button></div>}
     {main}
     {recoverySurface}

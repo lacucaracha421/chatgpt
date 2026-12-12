@@ -828,3 +828,59 @@
   from { transform: rotate(0deg); }
   to { transform: rotate(360deg); }
 }
+
+/* Navigation and the header are portalled to separate parts of the desktop shell. */
+.app-shell[data-design="graphite"] {
+  .archive-sidebar {
+    padding: 0;
+    font-size: var(--type-label);
+    --color-sidebar-selection: var(--color-selected);
+  }
+  .archive-sidebar__nav-row, .archive-sidebar__tree-row {
+    border-radius: var(--radius-control);
+  }
+  .archive-sidebar__nav-row[aria-current="page"],
+  .archive-sidebar__tree-row[data-selected="true"],
+  .archive-sidebar__tag[aria-current="page"] {
+    background: var(--color-selected);
+    color: var(--color-text);
+    font-weight: 600;
+  }
+  .archive-sidebar__tree-row[data-selected="true"] :is(.archive-sidebar__tree-btn, .archive-sidebar__chevron, .archive-sidebar__icon:not(.is-offline)) {
+    color: inherit;
+  }
+  .archive-sidebar__tree-row[data-selected="true"] .archive-sidebar__icon.is-offline { color: var(--color-danger); }
+  .archive-sidebar__tree-row[data-selected="true"] .archive-sidebar__count { color: var(--color-muted); }
+  .archive-sidebar__nav-row[aria-current="page"]::after,
+  .archive-sidebar__tree-row[data-selected="true"]::after { content: none; }
+
+  /* Leave room for the path and view menu when the sidebar is wide. */
+  .view-toolbar:has(.archive-toolbar) { container: archive-toolbar / inline-size; }
+  .archive-title-crumbs { max-width: 100%; }
+  .archive-title-crumbs__item:last-child { flex-shrink: .5; }
+  .archive-toolbar { flex-shrink: 0; }
+  .archive-toolbar .archive-inline-search {
+    width: clamp(96px, 24cqi, 212px);
+    height: 30px;
+    background: var(--color-control);
+    border-color: transparent;
+  }
+  .archive-inline-search:focus-within { border-color: var(--color-focus); }
+  .archive-inline-search__input { font-size: var(--type-label); }
+
+  @container archive-toolbar (width < 500px) {
+    .archive-toolbar .asset-toolbar__media-switch .ui-segmented__cell { padding-inline: var(--space-1); }
+    .archive-inline-search__icon { display: none; }
+  }
+
+  .archive-browser, .archive-content { background: var(--color-bg); }
+  .archive-folder-tile__frame { border-radius: var(--radius-control); }
+  .archive-folder-tile__name { font-size: var(--type-label); }
+  .archive-folder-tile__meta { font-family: var(--font-ui); color: var(--color-muted); }
+  .archive-tile__frame { border-radius: var(--radius-tile); }
+  .archive-tile.is-selected .archive-tile__frame {
+    outline: 3px solid var(--color-accent);
+    outline-offset: -3px;
+  }
+  .archive-duration-badge, .archive-tile__heart { color: white; }
+}

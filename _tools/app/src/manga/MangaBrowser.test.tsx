@@ -5,6 +5,7 @@ import { LibraryProvider } from "../library/LibraryContext";
 import type { LibraryGateway, MangaSeries, SomiPost } from "../library/types";
 import { MangaBrowser } from "./MangaBrowser";
 import { ChromeSettingsDock, ChromeTarget, WorkspaceChromeProvider } from "../layout/WorkspaceChrome";
+import { AppShell } from "../layout/AppShell";
 import { WindowControls } from "../layout/WindowControls";
 import { useWorkspaceChrome } from "../layout/WorkspaceChromeContext";
 import type { NativeFileDropEvent } from "../ingestion/useFileDrop";
@@ -54,6 +55,27 @@ const series: MangaSeries[] = [
 ];
 
 describe("MangaBrowser", () => {
+  it("keeps source navigation available when the sidebar opens and shares local search and management", async () => {
+    const gateway = createGateway({ root: "C:\\manga", series });
+    render(<LibraryProvider gateway={gateway}>
+      <WorkspaceChromeProvider scope="manga">
+        <AppShell graphite sidebar={<aside><ChromeTarget name="navigation" /></aside>}
+          content={<><ChromeTarget name="header" /><MangaBrowser /><SearchProbe /></>} />
+      </WorkspaceChromeProvider>
+    </LibraryProvider>);
+    const user = userEvent.setup();
+    const bar = await screen.findByRole("toolbar", { name: "온라인 망가 도구" });
+    expect(within(bar).getByRole("radio", { name: "카탈로그" })).toBeChecked();
+    await user.click(within(bar).getByRole("button", { name: "사이드바 보이기" }));
+    const sidebar = within(screen.getByRole("complementary"));
+    await user.click(await sidebar.findByRole("radio", { name: "로컬" }));
+    expect(await screen.findByText("T1")).toBeVisible();
+    expect(sidebar.getByRole("radio", { name: "로컬" })).toBeChecked();
+    expect(screen.getByRole("button", { name: "망가 관리" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "팔레트 검색 b" }));
+    await waitFor(() => expect(screen.queryByText("T1")).not.toBeInTheDocument());
+    expect(screen.getByText("T2")).toBeVisible();
+  });
   it("opens Somi bookmarks inside bookmarks, remembers the choice and reuses catalog cards", async () => {
     const gateway = createGateway({ root: null, series: [] });
     gateway.getOnlineCatalogStatus = vi.fn().mockResolvedValue({ installed: true, workCount: 1 });

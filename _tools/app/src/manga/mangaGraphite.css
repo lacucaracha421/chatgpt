@@ -1,0 +1,95 @@
+/* The source list and the retained folders or tags share the navigation slot. */
+.app-shell[data-design="graphite"] {
+  .workspace-index__view-navigation:has(> .manga-sources) { display: flex; flex-direction: column; }
+  .manga-sources {
+    order: -1;
+    display: grid;
+    gap: 2px;
+    padding-bottom: var(--space-2);
+    border-bottom: 1px solid var(--color-border-strong);
+  }
+  .manga-sources label {
+    display: flex;
+    position: relative;
+    align-items: center;
+    gap: var(--space-2);
+    height: 32px;
+    padding-inline: var(--graphite-inset-row);
+    border-radius: var(--radius-control);
+    cursor: pointer;
+  }
+  .manga-sources input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; margin: 0; cursor: pointer; }
+  .manga-sources label:has(:focus-visible) { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+  .manga-sources label:hover { background: var(--color-sidebar-hover); }
+  .manga-sources label:has(:checked) { background: var(--color-selected); color: var(--color-text); font-weight: 600; }
+  .manga-sources svg, .manga-index .classification-sidebar__quick-view-surface svg {
+    width: 17px; height: 17px; color: var(--color-text-secondary);
+  }
+  .manga-index {
+    --color-sidebar-selection: var(--color-selected);
+    --color-on-accent: var(--color-text);
+    --sidebar-quick-row-height: 32px;
+    --sidebar-selection-height: 32px;
+    padding: 0;
+  }
+  .manga-index .classification-sidebar__quick-view { font: inherit; cursor: pointer; }
+  .manga-index .classification-sidebar__quick-view-surface { padding-left: var(--graphite-inset-row); border-radius: var(--radius-control); box-shadow: none; }
+  .manga-index .ui-section-label { margin: var(--graphite-inset-group) 12px 4px; font-size: var(--type-caption); font-weight: 600; color: var(--color-muted); }
+  :is(.manga-index, .manga-detail) .ui-section-label::before { display: none; }
+  .manga-index .manga-index__count { color: var(--color-muted); font-size: var(--type-meta); font-weight: 450; }
+  .manga-index__row .manga-index__pin { right: 6px; }
+  .manga-index__more, .manga-index__note { margin-inline: var(--graphite-inset-row); color: var(--color-muted); }
+
+  .manga-toolbar__tools { display: flex; align-items: center; margin-left: auto; flex: none; gap: var(--space-1); }
+  .view-toolbar:has(.manga-toolbar__refresh) .ui-segmented {
+    height: 30px; background: var(--color-control); border: 0; border-radius: 8px; box-shadow: none;
+  }
+  .view-toolbar:has(.manga-toolbar__refresh) .ui-segmented__cell { font-weight: 500; padding-inline: var(--graphite-inset-row); }
+  .view-toolbar:has(.manga-toolbar__refresh) .ui-segmented__thumb {
+    background: var(--color-surface-elevated); border-radius: 6px; box-shadow: 0 1px 3px rgb(0 0 0 / 14%);
+  }
+  .view-toolbar:has(.manga-toolbar__refresh) .ui-segmented__cell[data-segmented-active="true"] {
+    color: var(--color-text); font-weight: 600;
+  }
+  .manga-section-bar > .ui-segmented .ui-segmented__cell { font-size: var(--type-label); }
+  .manga-toolbar__refresh .ui-menu__trigger { color: var(--color-text-secondary); border: 0; background: transparent; padding: var(--graphite-gap-compact); }
+  .manga-toolbar__refresh .ui-menu__trigger:is(:hover, [data-state="open"]) { background: var(--color-surface-hover); }
+  .manga-toolbar__refresh .ui-menu__trigger svg { width: 18px; height: 18px; }
+  .manga-index-token { min-width: 0; max-width: min(200px, 24cqw); }
+  .manga-index-token > span { overflow: hidden; text-overflow: ellipsis; }
+  .manga-index-token > button { flex: none; padding: 0 4px; color: var(--color-text); }
+  .manga-toolbar__refresh time { font-size: var(--type-caption); }
+  .manga-browser__content { background: var(--color-bg); }
+  .manga-grid { padding-inline: clamp(16px, 2vw, var(--graphite-inset-page-max)); column-gap: clamp(16px, 1.6vw, 24px); }
+  .manga-grid:not(.manga-grid--more) { padding-top: var(--graphite-inset-page); }
+  .manga-card__frame { border-radius: 6px; box-shadow: 0 1px 3px rgb(0 0 0 / 14%); }
+  .manga-card__cover.ui-reticle::before, .manga-card__cover.ui-reticle::after { display: none; }
+  .manga-card__body:hover:not(:disabled) .manga-card__frame { outline: 1px solid var(--color-border-hover); }
+  .manga-card__pages { font: 500 var(--type-caption) var(--font-ui); color: white; border: 0; }
+  .manga-card__title { font-size: var(--type-label); font-weight: 600; }
+  .manga-card__artist { color: var(--color-muted); width: 100%; }
+  .manga-card__menu .ui-menu__trigger { background: var(--color-surface-elevated); box-shadow: var(--shadow-floating); }
+  .manga-card__menu:has([data-state="open"]) { opacity: 1; }
+  .manga-browser__recovery { max-height: 48%; overflow-y: auto; overscroll-behavior: contain; }
+  .manga-browser__recovery-actions { flex-wrap: wrap; }
+  .online-catalog__sync-summary:empty { display: none; }
+  .online-catalog__sync-status[role="alert"] { color: var(--color-danger); white-space: normal; overflow-wrap: anywhere; }
+  .manga-detail__identity h2 { font-size: var(--type-heading); letter-spacing: -.02em; }
+  .manga-detail .ui-section-label { color: var(--color-text); font-size: var(--type-label); font-weight: 600; }
+  .manga-detail__edition[aria-pressed="true"] .manga-detail__edition-cover { outline-color: var(--color-accent); }
+}
+
+/* Keep the source switch available with a collapsed sidebar. Popularity and period
+   shortcuts are also selectable from the persistent view menu. */
+@container manga-toolbar (max-width: 720px) {
+  .app-shell[data-design="graphite"] .manga-toolbar__refresh time { display: none; }
+}
+@container manga-toolbar (max-width: 570px) {
+  .app-shell[data-design="graphite"] .manga-toolbar__count { display: none; }
+  .app-shell[data-design="graphite"] .manga-section-bar .manga-toolbar__quick-switch { display: none; }
+  .app-shell[data-design="graphite"] .view-toolbar:has(.manga-toolbar__refresh) .ui-segmented__cell { padding-inline: var(--graphite-gap-compact); }
+}
+@container manga-toolbar (max-width: 430px) {
+  .app-shell[data-design="graphite"] .manga-toolbar__tools .manga-toolbar__quick-switch { display: none; }
+  .app-shell[data-design="graphite"] .manga-toolbar__tools .asset-toolbar__quiet-menu > span { display: none; }
+}

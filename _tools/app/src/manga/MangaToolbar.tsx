@@ -1,16 +1,35 @@
-import type { ReactNode } from "react";
-import { Squares2X2Icon } from "@heroicons/react/24/outline";
+import { useId, type ReactNode } from "react";
+import { BookmarkIcon, BookOpenIcon, FolderIcon, GlobeAltIcon, Squares2X2Icon } from "@heroicons/react/24/outline";
+import { useGraphite } from "../layout/AppShell";
+import { useWorkspaceChrome } from "../layout/WorkspaceChromeContext";
 import { ViewToolbar } from "../layout/ViewToolbar";
 import type { ViewChromeSpec } from "../layout/WorkspaceChrome";
 import { Menu } from "../shared/ui/Menu";
 import { SectionBar } from "../shared/ui/SectionBar";
 import { displayDateTime } from "../shared/displayDate";
+import "./mangaGraphite.css";
 
 export type MangaSource = "all" | "bookmarked" | "local" | "somi";
 const sourceOptions = [
   { value: "all" as const, label: "카탈로그" }, { value: "bookmarked" as const, label: "북마크" }, { value: "local" as const, label: "로컬" },
   { value: "somi" as const, label: "소미" },
 ];
+
+const sourceIcons = { all: GlobeAltIcon, bookmarked: BookmarkIcon, local: FolderIcon, somi: BookOpenIcon };
+
+function MangaSources({ source, onChange }: { source: MangaSource; onChange(source: MangaSource): void }) {
+  const group = useId();
+  return <div className="manga-sources" role="radiogroup" aria-label="망가 출처">
+    <div className="workspace-group-label">망가</div>
+    {sourceOptions.map(({ value, label }) => {
+      const Icon = sourceIcons[value];
+      return <label key={value}>
+        <input type="radio" name={group} checked={source === value} onChange={() => onChange(value)} />
+        <Icon aria-hidden="true" />{label}
+      </label>;
+    })}
+  </div>;
+}
 
 /** The source switch as the section bar under the top bar; the 보기 menu sits at its right end. */
 export function MangaSourceControl({ value, onChange, trailing }: {
@@ -35,25 +54,25 @@ export function MangaToolbar({ source, onSourceChange, countLabel, filterToken, 
   countLabel?: string; filterToken?: ReactNode; quickFilter?: ReactNode; controls?: ReactNode; refreshedAt?: string | null;
   actions?: ReactNode; chrome?: ViewChromeSpec; ariaLabel?: string;
 }) {
-  const sectionBar = <SectionBar
-    placement="toolbar"
-    label="망가 출처"
-    className="manga-section-bar"
-    value={source}
-    onChange={onSourceChange}
-    options={sourceOptions}
-    afterSwitch={<>
-      {filterToken}
-      {countLabel && <span className="manga-toolbar__count">{countLabel}</span>}
-    </>}
-    trailing={<>
-      <div className="manga-toolbar__refresh">
-        {quickFilter}
-        {refreshedAt && <time dateTime={refreshedAt}>갱신 {displayDateTime(refreshedAt, new Date(), { withTime: true })}</time>}
-        {actions}
-      </div>
-      {controls}
-    </>}
-  />;
+  const workspace = useWorkspaceChrome();
+  const graphite = useGraphite();
+  const summary = <>{filterToken}{countLabel && <span className="manga-toolbar__count">{countLabel}</span>}</>;
+  const tools = <>
+    <div className="manga-toolbar__refresh">
+      {quickFilter}
+      {refreshedAt && <time dateTime={refreshedAt}>갱신 {displayDateTime(refreshedAt, new Date(), { withTime: true })}</time>}
+      {actions}
+    </div>
+    {controls}
+  </>;
+  // Keep each source's own change handler, including the catalog's reader/detail cleanup.
+  if (graphite && chrome && workspace?.targets.navigation && !workspace.indexHidden.manga) {
+    const title = sourceOptions.find(option => option.value === source)!.label;
+    return <ViewToolbar sidebarArea="manga" title={title} ariaLabel={ariaLabel} titleAccessory={summary}
+      trailingAction={<div className="manga-toolbar__tools">{tools}</div>}
+      chrome={{ ...chrome, navigation: <><MangaSources source={source} onChange={onSourceChange} />{chrome.navigation}</> }} />;
+  }
+  const sectionBar = <SectionBar placement="toolbar" label="망가 출처" className="manga-section-bar"
+    value={source} onChange={onSourceChange} options={sourceOptions} afterSwitch={summary} trailing={tools} />;
   return <ViewToolbar sectionBar={sectionBar} sidebarArea="manga" title="망가" ariaLabel={ariaLabel} chrome={chrome} />;
 }

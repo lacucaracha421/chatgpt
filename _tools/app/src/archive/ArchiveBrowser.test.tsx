@@ -125,13 +125,14 @@ function DesktopBackBridge() {
   return null;
 }
 
-function renderArchive(api: ArchiveApi, privacyMode = false) {
+function renderArchive(api: ArchiveApi, privacyMode = false, withSidebar = false) {
   return render(
     <PrivacyProvider privacyMode={privacyMode} setPrivacyMode={vi.fn()} nsfwFilter={false} setNsfwFilter={vi.fn()}>
       <BackNavigationProvider>
         <DesktopBackBridge />
         <WorkspaceChromeProvider scope="archive">
           <ChromeTarget name="header" />
+          {withSidebar && <><ChromeTarget name="navigation" /><ChromeTarget name="actions" /></>}
           <ArchiveBrowser api={api} privacyMode={privacyMode} />
         </WorkspaceChromeProvider>
       </BackNavigationProvider>
@@ -140,6 +141,20 @@ function renderArchive(api: ArchiveApi, privacyMode = false) {
 }
 
 describe("ArchiveBrowser", () => {
+  it("keeps the folder picker and toolbar search connected to sidebar navigation", async () => {
+    const user = userEvent.setup();
+    const api = createMockApi({ pickDirectory: vi.fn(async () => null) });
+    renderArchive(api, false, true);
+    const sidebar = within(await screen.findByRole("navigation", { name: "서고 탐색" }));
+    await user.click(await sidebar.findByText("EventA"));
+    await user.type(screen.getByRole("searchbox", { name: "서고 내 검색어" }), "photo");
+    await waitFor(() => expect(api.queryListing).toHaveBeenLastCalledWith(
+      expect.objectContaining({ rootId: "root-1", folderRelPath: "Sets/EventA", search: "photo" }),
+    ));
+    await user.click(screen.getByRole("button", { name: "서고 폴더 추가" }));
+    expect(api.pickDirectory).toHaveBeenCalledOnce();
+  });
+
   it("retires stale file actions after a failed folder change and retries the requested folder", async () => {
     const user = userEvent.setup();
     const api = createMockApi();
