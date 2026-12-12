@@ -107,7 +107,8 @@ function KeyringLocked({ store, busy }: { store: NotesStore; busy: boolean }) {
 export function NotesView({noteId}:{noteId?:string}={}){const {library}=useLibrary();return library?<NotesWorkspace key={library.root} store={notesStore(library.root)} initialNoteId={noteId}/>:null;}
 export function NotesWorkspace({store,initialNoteId}:{store:NotesStore;initialNoteId?:string}){
   const chrome = useWorkspaceChrome();
-  const indexed = useGraphite() && !!chrome && !chrome.indexHidden.notes;
+  const graphite = useGraphite() && !!chrome;
+  const indexed = graphite && !chrome.indexHidden.notes;
   const state=useSyncExternalStore(store.subscribe,store.snapshot);
   const [selected,setSelected]=useState<string|null>(initialNoteId??null);const [query,setQuery]=useState("");const [scope,setScope]=useState<Scope>("all");const [label,setLabel]=useState<string|null>(null);const [kindFilter,setKindFilter]=useState<NoteKindFilter>("all");
   const [creatingSecret,setCreatingSecret]=useState(false);const [keyringBusy,setKeyringBusy]=useState(false);
@@ -272,10 +273,11 @@ export function NotesWorkspace({store,initialNoteId}:{store:NotesStore;initialNo
   const footer=!note?null:isSecret(note)?"암호 메모 · 이 PC의 PIN으로 잠김":memoEditingMode==="todo"?`${memoTasks.filter(item=>item.done).length}/${memoTasks.length} 완료`:null;
   const pinnedNotes=scope==="all"?notes.filter(n=>n.pinned):[];
   const otherNotes=pinnedNotes.length?notes.filter(n=>!n.pinned):notes;
-  const sectionBar=state.unlocked&&!selected&&!creatingSecret?<SectionBar placement="toolbar" label="메모 종류" options={kindOptions} value={kindFilter} onChange={setKindFilter}
-    afterSwitch={<span className="notes-result-count">{notes.length.toLocaleString()}개</span>} trailing={<>
-      <Menu label="새 메모" items={newItems} trigger={<PlusIcon aria-hidden="true"/>} triggerClassName="notes-new-trigger" />
+  const resultCount = <span className="notes-result-count">{notes.length.toLocaleString()}개</span>;
+  const sectionBar=state.unlocked&&!selected&&!creatingSecret?<SectionBar placement="toolbar" className="notes-toolbar" label="메모 종류" options={kindOptions} value={kindFilter} onChange={setKindFilter}
+    afterSwitch={graphite ? undefined : resultCount} trailing={<>
       <Menu label={indexed?"메모 관리":viewLabel==="보기"?"보기 · 모든 메모":`보기 · ${viewLabel}`} items={viewItems} trigger={<><span ref={viewLabelRef}>{viewLabel}</span><ChevronDownIcon aria-hidden="true"/></>} triggerClassName="notes-view-trigger" />
+      <Menu label="새 메모" items={newItems} trigger={<PlusIcon aria-hidden="true"/>} triggerClassName="notes-new-trigger" />
     </>} />:undefined;
   const board=<div ref={boardRef} className="notes-board">
     <div className="notes-board__items" aria-label="메모 목록">
@@ -350,7 +352,11 @@ export function NotesWorkspace({store,initialNoteId}:{store:NotesStore;initialNo
       if(mod&&!e.shiftKey&&key==="n"&&state.unlocked){e.preventDefault();newNote();}
       if(mod&&key==="s"){e.preventDefault();void store.sync();}
 }}>
-    <ViewToolbar sectionBar={sectionBar} title="메모" titleContent={editorTitle??notesSectionTitle} chrome={{navigation,search:state.unlocked?{scope:"메모",query,label:"메모 검색",placeholder:"제목, 본문, 라벨 검색",onApply:setQuery}:undefined,status:showProgress?<span className="notes-sync-progress" role="status" aria-label={state.saving?"PC에 저장 중…":"동기화 중…"}/>:undefined}}/>
+    <ViewToolbar title="메모" titleContent={editorTitle??notesSectionTitle}
+      sectionBar={graphite ? undefined : sectionBar}
+      titleAccessory={graphite && sectionBar && resultCount}
+      trailingAction={graphite ? sectionBar : undefined}
+      chrome={{navigation,search:state.unlocked?{scope:"메모",query,label:"메모 검색",placeholder:"제목, 본문, 라벨 검색",onApply:setQuery}:undefined,status:showProgress?<span className="notes-sync-progress" role="status" aria-label={state.saving?"PC에 저장 중…":"동기화 중…"}/>:undefined}}/>
     {state.error&&<div className="notes-error" role="alert"><span>{state.error}</span><Button size="sm" variant="ghost" disabled={state.syncing} onClick={()=>void (state.unlocked?store.sync():store.load())}>다시 시도</Button></div>}
     {main}
     {recoverySurface}

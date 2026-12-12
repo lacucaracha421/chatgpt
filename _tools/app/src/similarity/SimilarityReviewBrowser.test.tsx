@@ -1,13 +1,17 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { LibraryGateway, SimilarityReviewSummary } from "../library/types";
 import { assetUrl } from "../assets/mediaUrl";
+import { AppShell } from "../layout/AppShell";
 import { PrivacyProvider } from "../privacy/PrivacyContext";
 import { SimilarityReviewBrowser } from "./SimilarityReviewBrowser";
 import { SIMILARITY_REVIEW_CHANGED_EVENT } from "./useSimilarityReviewInbound";
 
-vi.mock("./video/VideoSimilarityPanel", () => ({ VideoSimilarityPanel: () => <section aria-label="영상 검토 테스트" /> }));
+vi.mock("./video/VideoSimilarityPanel", () => ({
+  VideoSimilarityPanel: ({ modeTabs }: { modeTabs?: ReactNode }) => <section aria-label="영상 검토 테스트">{modeTabs}</section>,
+}));
 
 afterEach(cleanup);
 
@@ -43,6 +47,21 @@ it("does not publish a late image decision result after switching to video", asy
   expect(gateway.listSimilarityReviews).toHaveBeenCalledOnce();
   expect(onCountChange).toHaveBeenCalledOnce();
   expect(screen.getByRole("region", { name: "영상 검토 테스트" })).toBeInTheDocument();
+});
+
+it("keeps keyboard focus on the Graphite media selector across panel changes", async () => {
+  const user = userEvent.setup();
+  const gateway = reviewGateway();
+  vi.mocked(gateway.listSimilarityReviews).mockResolvedValue(reviewPage([], 0));
+  render(<AppShell graphite sidebar={null} content={
+    <SimilarityReviewBrowser gateway={gateway} onCountChange={vi.fn()} onClose={vi.fn()} />
+  } />);
+
+  screen.getByRole("radio", { name: "이미지", checked: true }).focus();
+  await user.keyboard("{ArrowRight}");
+  expect(screen.getByRole("radio", { name: "영상", checked: true })).toHaveFocus();
+  await user.keyboard("{ArrowLeft}");
+  expect(screen.getByRole("radio", { name: "이미지", checked: true })).toHaveFocus();
 });
 
 it("shows both public assets and advances after a successful decision", async () => {

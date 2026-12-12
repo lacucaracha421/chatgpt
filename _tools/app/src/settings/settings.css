@@ -417,7 +417,8 @@
 }
 
 
-/* The cap select repeats the row name: keep its label for screen readers only. */
+/* These selects repeat the row name. Keep their labels available to screen readers. */
+.settings-view__display .ui-select > span,
 .claude-settings .ui-select > span {
   position: absolute;
   width: 1px;

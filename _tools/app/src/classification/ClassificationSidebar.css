@@ -14,3 +14,13 @@
   background: var(--color-selection-context);
   color: var(--color-selection-context-text);
 }
+
+.app-shell[data-design="graphite"] .classification-sidebar--embedded {
+  .classification-sidebar__tree-row[aria-selected="true"] > .classification-sidebar__tree-surface,
+  .classification-sidebar__pin[aria-current="page"] {
+    background: var(--color-selected);
+    color: var(--color-text);
+    border-color: transparent;
+    box-shadow: none;
+  }
+}

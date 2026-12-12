@@ -10,7 +10,7 @@ import {useAppendArrivals,useLevelMotion} from './motion';
 import {swapSegment,type ViewSwap} from '../src/shared/motion/viewSwap';
 import {BookmarkToggle} from '../src/shared/ui/BookmarkToggle';
 import {catalogDisplayTitle} from '../src/manga/catalogDisplayTitle';
-import {BookOpenIcon,MagnifyingGlassIcon,FunnelIcon,Squares2X2Icon,XMarkIcon} from '@heroicons/react/24/outline';
+import {BookOpenIcon,MagnifyingGlassIcon,FunnelIcon,AdjustmentsHorizontalIcon,XMarkIcon} from '@heroicons/react/24/outline';
 import {BookmarkIcon as BookmarkSolidIcon} from '@heroicons/react/24/solid';
 import {TopBar,TopBarSearch} from './TopBar';
 import {ArrowPathIcon} from '@heroicons/react/24/outline';
@@ -569,7 +569,7 @@ function CatalogContent({active,visible=active,prefetch=false,paused,backRef,end
   const SORTS:Record<CatalogQuery['sort'],string>={latest:'최신순',bookmarkAdded:BOOKMARK_SORT_OPTIONS[1].label,views:'조회순',hotDay:'오늘 인기',hotWeek:'이번 주 인기',hotMonth:'이번 달 인기'};
   const bookmarkScope=query.scope==='bookmarked';
   const viewControls=<div className="ui-segmented ui-segmented--full-width catalog-view-controls" role="group" aria-label="카탈로그 보기">
-    <button type="button" className="ui-segmented__cell" aria-haspopup="dialog" aria-label="보기" onClick={()=>setSheet('view')}><Squares2X2Icon aria-hidden="true"/>보기</button>
+    <button type="button" className="ui-segmented__cell" aria-haspopup="dialog" aria-label="보기" onClick={()=>setSheet('view')}><AdjustmentsHorizontalIcon aria-hidden="true"/>보기</button>
     <button type="button" className={`ui-segmented__cell${filterCount?' is-active':''}`} aria-haspopup="dialog" aria-label={filterCount?`필터 ${filterCount}개 적용`:defaultTags?`필터, 기본 회피 태그 ${defaultTags}개`:'필터'} disabled={!active} onClick={openSettings}><FunnelIcon aria-hidden="true"/>필터{filterCount>0?<span className="catalog-view-count numeric">{filterCount}</span>:defaultTags>0&&<span className="catalog-view-default">기본</span>}</button>
   </div>;
   // 카탈로그 · 북마크 is the list's first row; scrolled away, the top bar pulls it down.

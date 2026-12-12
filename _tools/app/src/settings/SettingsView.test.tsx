@@ -39,6 +39,22 @@ function renderSettings(gateway: LibraryGateway, props: Partial<React.ComponentP
   return render(<LibraryProvider gateway={gateway}><SettingsView restoring={false} onRestore={vi.fn()} onExit={vi.fn()} {...props} /></LibraryProvider>);
 }
 
+it("shows the current workspace theme in display settings and applies a change immediately", async () => {
+  const root = document.documentElement;
+  const originalTheme = root.dataset.theme;
+  try {
+    root.dataset.theme = "dark";
+    renderSettings(createGateway(), { initialSection: "display" });
+    const theme = screen.getByRole("combobox", { name: "테마" });
+    expect(theme).toHaveDisplayValue("다크 모드");
+    await userEvent.selectOptions(theme, "라이트 모드");
+    expect(root.dataset.theme).toBe("light");
+  } finally {
+    if (originalTheme === undefined) delete root.dataset.theme;
+    else root.dataset.theme = originalTheme;
+  }
+});
+
 it("includes the animation setting in the display group and saves it", async () => {
   vi.mocked(invoke).mockResolvedValueOnce({ selected: "system", active: "system" });
   renderSettings(createGateway(), { initialSection: "display" });

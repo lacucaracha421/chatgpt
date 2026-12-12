@@ -7,7 +7,7 @@ import {performerName} from "../src/collections/av/performerName";
 import {hasProfileMetadata, ownsProfile, profileExpected, type ProfileExpected, type ProfileChanges} from "../src/collections/av/personProfileFields";
 import {optimisticPersonProfile, personProfileCommand} from "./collectionCommandOutbox";
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {ArrowsUpDownIcon, CameraIcon, EllipsisHorizontalIcon, PencilIcon, Squares2X2Icon, StarIcon} from '@heroicons/react/24/outline';
+import {ArrowsUpDownIcon, CameraIcon, EllipsisHorizontalIcon, PencilIcon, AdjustmentsHorizontalIcon, StarIcon} from '@heroicons/react/24/outline';
 import {StarIcon as StarSolidIcon} from '@heroicons/react/24/solid';
 import {CollectionList} from '../src/collections/CollectionList';
 import {ProfileRows, ProfileLinks} from '../src/collections/av/AvPerformerProfile';
@@ -301,7 +301,7 @@ export function AvPerformerScreen({personId, currentId, active, privacy, perRow,
         <div className="tablet-performer__controls">
           <SegmentedControl label="역할" value={role} onChange={setRole} options={[{value: 'all', label: '전체'}, {value: 'solo', label: '단독'}, {value: 'joint', label: '공동 출연'}]}/>
           <IconButton label="정렬" icon={ArrowsUpDownIcon} onClick={onSort}/>
-          <IconButton label="보기" icon={Squares2X2Icon} onClick={onView}/>
+          <IconButton label="보기" icon={AdjustmentsHorizontalIcon} onClick={onView}/>
         </div>
       </div>
       <CollectionList items={shown} view={{layout: 'shelf', perRow, grouping: 'sort'}} label="배우 작품 선반" onPick={setPicked} windowRows pickedId={picked}

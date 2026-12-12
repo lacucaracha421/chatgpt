@@ -6,7 +6,7 @@ import {TopBar} from './TopBar';
 import {MoreSheet,type ScreenMenuEntry} from './MoreSheet';
 import {useSectionShade} from './SectionShade';
 import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore,type CSSProperties,type MutableRefObject} from 'react';
-import {TagIcon,ArchiveBoxIcon,ArrowPathIcon,DocumentTextIcon,EyeIcon,EyeSlashIcon,KeyIcon,LockClosedIcon,Squares2X2Icon,PlusIcon,TrashIcon,WalletIcon,XMarkIcon} from '@heroicons/react/24/outline';
+import {TagIcon,ArchiveBoxIcon,ArrowPathIcon,DocumentTextIcon,EyeIcon,EyeSlashIcon,KeyIcon,LockClosedIcon,AdjustmentsHorizontalIcon,PlusIcon,TrashIcon,WalletIcon,XMarkIcon} from '@heroicons/react/24/outline';
 import {PinIcon,PinSolidIcon} from '../src/shared/ui/PinIcon';
 import {Button,EmptyState,IconButton,SectionLabel,SegmentedControl} from './ui';
 import {SectionTool} from './SectionTool';
@@ -236,7 +236,7 @@ export function Notes({active,backRef,request,onReturnHome,onHomeEntryGone,findS
   const visible=sortNotes(filterable.filter(n=>kindFilter==='all'||(noteKind(n)==='checklist'?'text':noteKind(n))===kindFilter));
   const filtered=kindFilter!=='all'||(!trash&&!!(query||label));
   // The kinds are the list's first row; scrolled away, the top bar pulls them down.
-  const kinds=useSectionShade<NoteKindFilter>({label:'메모 종류',options:kindOptions,value:kindFilter,onChange:setKindFilter,trailing:<><SectionTool label="새 메모" icon={PlusIcon} onClick={()=>setSheet('new')}/><SectionTool label="보기" icon={Squares2X2Icon} onClick={()=>setSheet('view')}/></>},{active:active&&state.ready&&state.unlocked&&!editing});
+  const kinds=useSectionShade<NoteKindFilter>({label:'메모 종류',options:kindOptions,value:kindFilter,onChange:setKindFilter,trailing:<><SectionTool label="보기" icon={AdjustmentsHorizontalIcon} onClick={()=>setSheet('view')}/><SectionTool label="새 메모" icon={PlusIcon} onClick={()=>setSheet('new')}/></>},{active:active&&state.ready&&state.unlocked&&!editing});
   const pinned=scope!=='all'?[]:visible.filter(n=>n.pinned),recent=scope!=='all'?visible:visible.filter(n=>!n.pinned);
   const trashed=listed.filter(n=>n.deleted).length,archived=listed.filter(n=>!n.deleted&&n.archived).length;
   // Local saves remain immediate; an open editor only announces errors.

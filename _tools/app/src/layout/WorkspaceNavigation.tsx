@@ -1,4 +1,4 @@
-import { MagnifyingGlassIcon, PlusIcon, MoonIcon, SunIcon, Squares2X2Icon, FolderIcon, UserIcon, Square2StackIcon } from "@heroicons/react/24/outline";
+import { MagnifyingGlassIcon, PlusIcon, Squares2X2Icon, FolderIcon, UserIcon, Square2StackIcon } from "@heroicons/react/24/outline";
 import { BookOpenIcon } from "@heroicons/react/24/solid";
 import { AREA_ICONS } from "../shared/ui/areaIcons";
 import type { IconGlyph } from "../shared/ui/IconButton";
@@ -235,11 +235,6 @@ export function WorkspaceNavigation({ view, requestedView = view, settling = fal
         }}
       />
     </aside>;
-  const [dark, setDark] = useState(() => document.documentElement.dataset.theme === "dark");
-  const toggleTheme = () => {
-    document.documentElement.dataset.theme = dark ? "light" : "dark";
-    setDark(!dark);
-  };
   const railButton = ({ key, label, Icon }: AreaButton) =>
     <button key={key} type="button" className="graphite-channel" aria-label={label} title={label}
       aria-current={requestedArea === key ? "page" : undefined} onClick={() => enterArea(key)}>
@@ -268,9 +263,6 @@ export function WorkspaceNavigation({ view, requestedView = view, settling = fal
             </div>
             <div className="graphite-secondary">
               {TOOL_AREAS.map(railButton)}
-              <button type="button" aria-label={dark ? "라이트 모드" : "다크 모드"} title={dark ? "라이트 모드" : "다크 모드"} onClick={toggleTheme}>
-                {dark ? <SunIcon aria-hidden="true" /> : <MoonIcon aria-hidden="true" />}
-              </button>
               {more}
             </div>
           </> : <>

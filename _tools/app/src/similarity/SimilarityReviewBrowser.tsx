@@ -7,11 +7,13 @@ import { assetClueSide, choiceLabel, EMPTY_CLUES, reasonSentence, sideNames, SIM
 import { assetUrl } from "../assets/mediaUrl";
 import { commandErrorMessage } from "../library/errorMessage";
 import type { ImageSimilarityScan, LibraryGateway, SimilarityDecision, SimilarityReviewAsset, SimilarityReviewSummary } from "../library/types";
+import { useGraphite } from "../layout/AppShell";
 import { ViewToolbar } from "../layout/ViewToolbar";
 import { useAssetMask, usePrivacy } from "../privacy/PrivacyContext";
 import { Badge } from "../shared/ui/Badge";
 import { Button } from "../shared/ui/Button";
 import { EmptyState } from "../shared/ui/EmptyState";
+import { SegmentedControl } from "../shared/ui/SegmentedControl";
 import { Skeleton } from "../shared/ui/Skeleton";
 import { Tabs } from "../shared/ui/Tabs";
 import { Toast } from "../shared/ui/Toast";
@@ -20,6 +22,7 @@ import { VideoSimilarityPanel } from "./video/VideoSimilarityPanel";
 import { SIMILARITY_REVIEW_CHANGED_EVENT } from "./useSimilarityReviewInbound";
 import { CompareTools, ImageCompare, useImageCompare, type CompareImage, type CompareSurfaceState } from "./compare/ImageCompare";
 import { FIT } from "./compare/compareView";
+import { REVIEW_TITLE } from "./reviewLabels";
 
 type Props = {
   gateway: LibraryGateway;
@@ -29,6 +32,7 @@ type Props = {
 };
 
 const NO_VIDEO_SELECTION: string[] = [];
+const REVIEW_MODES = [{ value: "image", label: "이미지" }, { value: "video", label: "영상" }] as const;
 const INCOMING_EFFECTS: Record<SimilarityDecision, string | null> = {
   keep_existing: "새 이미지 영구 삭제",
   replace_existing: "기존 이미지 휴지통 이동",
@@ -37,13 +41,25 @@ const INCOMING_EFFECTS: Record<SimilarityDecision, string | null> = {
 
 export function SimilarityReviewBrowser({ videoAssetIds = NO_VIDEO_SELECTION, ...props }: Props) {
   const [mode, setMode] = useState<"image" | "video">(videoAssetIds.length >= 2 ? "video" : "image");
-  const modeTabs = <Tabs label="검토 미디어" tabs={[{ value: "image", label: "이미지" }, { value: "video", label: "영상" }]} value={mode} onChange={setMode} />;
+  // Each panel mounts its own toolbar. Keep arrow navigation on the new selector after switching.
+  const restoreFocus = useRef(false);
+  const modeTabs = useGraphite() ? <div className="similarity-review__mode" ref={node => {
+    if (!node || !restoreFocus.current) return;
+    restoreFocus.current = false;
+    node.querySelector<HTMLButtonElement>('[role="radio"][aria-checked="true"]')?.focus({ preventScroll: true });
+  }}>
+    <SegmentedControl label="검토 미디어" options={REVIEW_MODES} value={mode} onChange={next => {
+      restoreFocus.current = next !== mode;
+      setMode(next);
+    }} />
+  </div> : <Tabs label="검토 미디어" tabs={REVIEW_MODES} value={mode} onChange={setMode} />;
   return <div className="similarity-review-workspace">
     {mode === "video" ? <VideoSimilarityPanel assetIds={videoAssetIds} onClose={props.onClose} modeTabs={modeTabs} /> : <ImageSimilarityReviewBrowser {...props} modeTabs={modeTabs} />}
   </div>;
 }
 
 function ImageSimilarityReviewBrowser({ gateway, onCountChange, onClose, modeTabs }: Props & { modeTabs: ReactNode }) {
+  const graphite = useGraphite();
   const effectId = useId();
   const [review, setReview] = useState<SimilarityReviewSummary | null>(null);
   const reviewRef = useRef<SimilarityReviewSummary | null>(null);
@@ -188,11 +204,13 @@ function ImageSimilarityReviewBrowser({ gateway, onCountChange, onClose, modeTab
     setReview(staged.review); setTotalCount(staged.count); onCountChange(staged.count); setStaged(null);
   };
   const hasScan = Boolean(gateway.startImageSimilarityScan && gateway.runImageSimilarityScanBatch);
+  const position = review && initialTotal > 0 ? <span className="view-toolbar__count">{current} / {initialTotal}</span> : undefined;
   return <section className="similarity-review" aria-label="유사 이미지 검토" onKeyDown={(event) => event.stopPropagation()}>
     <ViewToolbar
-      title="유사 이미지 검토"
-      titleAccessory={modeTabs}
-      chrome={{ status: review && initialTotal > 0 ? <span>{current} / {initialTotal}</span> : undefined }}
+      title={graphite ? REVIEW_TITLE : "유사 이미지 검토"}
+      titleAccessory={graphite ? position : modeTabs}
+      trailingAction={graphite ? modeTabs : undefined}
+      chrome={{ status: graphite ? undefined : position }}
     />
     {message && <Toast onDismiss={() => setMessage(null)}>{message}</Toast>}
     {(review || hasScan) && (

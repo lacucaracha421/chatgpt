@@ -1,5 +1,6 @@
 import { useId, type ReactNode } from "react";
-import { BookmarkIcon, BookOpenIcon, FolderIcon, GlobeAltIcon, Squares2X2Icon } from "@heroicons/react/24/outline";
+import { BookmarkIcon, BookOpenIcon, FolderIcon, GlobeAltIcon } from "@heroicons/react/24/outline";
+import { ViewOptionsLabel } from "../shared/ui/ViewOptionsMenu";
 import { useGraphite } from "../layout/AppShell";
 import { useWorkspaceChrome } from "../layout/WorkspaceChromeContext";
 import { ViewToolbar } from "../layout/ViewToolbar";
@@ -44,7 +45,7 @@ export type MangaViewChoice = { label: string; value: string; options: readonly 
 /** 보기 for 망가, the same trigger as the Asset and Collections 보기: each choice is a labelled group of options. */
 export function MangaViewMenu({ choices }: { choices: MangaViewChoice[] }) {
   return <Menu label="보기" align="end" triggerClassName="asset-toolbar__quiet-menu" groupLabels
-    trigger={<><Squares2X2Icon aria-hidden="true" /><span>보기</span></>}
+    trigger={<ViewOptionsLabel />}
     items={choices.flatMap(choice => choice.options.map(option => ({ id: `${choice.label}:${option.value}`, label: option.label, group: choice.label,
       selected: choice.value === option.value, onSelect: () => choice.onChange(option.value) })))} />;
 }
@@ -65,14 +66,15 @@ export function MangaToolbar({ source, onSourceChange, countLabel, filterToken, 
     </div>
     {controls}
   </>;
-  // Keep each source's own change handler, including the catalog's reader/detail cleanup.
-  if (graphite && chrome && workspace?.targets.navigation && !workspace.indexHidden.manga) {
-    const title = sourceOptions.find(option => option.value === source)!.label;
-    return <ViewToolbar sidebarArea="manga" title={title} ariaLabel={ariaLabel} titleAccessory={summary}
-      trailingAction={<div className="manga-toolbar__tools">{tools}</div>}
-      chrome={{ ...chrome, navigation: <><MangaSources source={source} onChange={onSourceChange} />{chrome.navigation}</> }} />;
-  }
-  const sectionBar = <SectionBar placement="toolbar" label="망가 출처" className="manga-section-bar"
-    value={source} onChange={onSourceChange} options={sourceOptions} afterSwitch={summary} trailing={tools} />;
-  return <ViewToolbar sectionBar={sectionBar} sidebarArea="manga" title="망가" ariaLabel={ariaLabel} chrome={chrome} />;
+  // In Graphite only the source selector moves when the sidebar closes. Keep
+  // filters and the query together, ahead of the same right-aligned controls.
+  const inSidebar = graphite && chrome && workspace?.targets.navigation && !workspace.indexHidden.manga;
+  const sectionBar = !inSidebar && <SectionBar placement="toolbar" label="망가 출처" className="manga-section-bar"
+    value={source} onChange={onSourceChange} options={sourceOptions}
+    afterSwitch={!graphite && summary} trailing={!graphite && tools} />;
+  return <ViewToolbar sectionBar={sectionBar} sidebarArea="manga" ariaLabel={ariaLabel}
+    title={inSidebar ? sourceOptions.find(option => option.value === source)!.label : "망가"}
+    titleAccessory={graphite && summary}
+    trailingAction={graphite && <div className="manga-toolbar__tools">{tools}</div>}
+    chrome={inSidebar ? { ...chrome, navigation: <><MangaSources source={source} onChange={onSourceChange} />{chrome.navigation}</> } : chrome} />;
 }

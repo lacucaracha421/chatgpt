@@ -73,6 +73,15 @@ body[data-design="graphite"] .ui-segmented__thumb {
   border-radius: calc(var(--radius-control) - 2px);
   box-shadow: 0 0 0 1px var(--color-border), 0 1px 2px var(--color-border);
 }
+body[data-design="graphite"] .ui-section-bar > .ui-segmented .ui-segmented__cell {
+  color: var(--color-text-secondary);
+  font-size: var(--type-label);
+  font-weight: 500;
+}
+body[data-design="graphite"] .ui-section-bar > .ui-segmented .ui-segmented__cell[data-segmented-active="true"] {
+  color: var(--color-text);
+  font-weight: 600;
+}
 body[data-design="graphite"] .ui-segmented__cell[data-segmented-active="true"],
 body[data-design="graphite"] .ui-segmented__cell[data-segmented-active="true"] .ui-segmented__count {
   color: var(--color-text);

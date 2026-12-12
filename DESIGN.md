@@ -1,9 +1,9 @@
 # Lakomics Design Language
 
-> Current PC navigation follows the Top Deck. Earlier Chrome 03b screen studies remain historical references.
+> [Graphite workspace](docs/agents/graphite-workspace.md) is the current PC design reference for navigation, typography, spacing and controls. Graphite uses the shared foundation in section 12 with its own role tokens and tablet sizing.
 > 상세 구현 기준은 `docs/agents/pc-design-reference.md`를 따른다. 매체별 Works 문법은 `docs/agents/works-viewer-design.md`를 따른다.
 > Spacing, type, radius, colour roles and shared controls for **both PC and the Android tablet** are defined in section 12 (Foundation, decided 2026-09-28); where an older line below disagrees, section 12 wins.
-> **Active PC visual theme rule (implemented 2026-12-03; Android tablet parity tracked under `THEME-CASSETTEPUNK-001`):** [Pure Charcoal Cassettepunk (`docs/agents/theme-cassettepunk-spec.md`)](docs/agents/theme-cassettepunk-spec.md) — Pure Charcoal neutral dark base (`#161616`), centered Top Deck navigation, Balanced finish, Vintage Cream active slabs, Burnt Orange / Calibrated Petrol Teal / Warm Ochre functional accents, reusable hardware primitives (`DatumRibbon`, `SignalDot`, `RecessedBay`, `.ui-reticle`), and minimal-text signal-first chrome. Follow that specification for all PC UI work and the deferred tablet parity pass.
+> Previous PC examples using the Top Deck and [Cassettepunk surfaces](docs/agents/theme-cassettepunk-spec.md) apply only to retained screens outside Graphite.
 
 Lakomics는 Windows와 Linux PC, Android tablet에서 장시간 사용하는 개인 미디어 아카이브다. 이미지·영상과 작품이 화면의 주인공이며, 앱 chrome은 자료를 찾고 정리하고 다시 감상하기 위한 조용한 도구여야 한다.
 
@@ -29,7 +29,7 @@ Lakomics는 Windows와 Linux PC, Android tablet에서 장시간 사용하는 개
 
 ## 3. PC shell
 
-Use the [Top Deck](docs/agents/theme-cassettepunk-spec.md#3-shell--navigation-architecture-top-deck) for PC navigation. Its channels are 홈, 에셋, 컬렉션, 망가, 서고, 메모 and 전송. The selected channel keeps its cream slab when a section inside the area changes. Use `--font-mono` for the channel codes.
+Graphite uses a collapsible navigation sidebar with 홈, 에셋, 컬렉션, 망가 and 서고, followed by the active index and a bottom row of tools including 메모 and 전송. The shared title row holds contextual actions. Follow the [Graphite toolbar rules](docs/agents/graphite-workspace.md#toolbar). The older shell notes below document the prior layout.
 
 - Use the contextual index for Asset classifications and Albums, Manga sources and Archive folders. Collections use the full content width without a sidebar; 쇼케이스 and 발매 캘린더 (manga: 신간) sit in the section bar's one row (see Collections shortcuts below) and open the existing PC views. Collection types, Asset kinds, Manga sources and Notes kinds use the shared section bar. Collections have no Library/Showcase mode. Manga can hide its sidebar from its header and restore it from the top bar; remember the choice per area and keep catalog search reachable.
 - **Section bar (user, 2026-10-01):** the shared bar sits at the start of the list and scrolls away on both PC and tablet. Once off screen, the top-bar title reads `<area> · <section> ⌄`. On PC, resting the pointer on the top bar for 150 ms drops the bar below it; it closes 300 ms after the pointer leaves both the top bar and the section bar. Clicking the title toggles it. Sort/view controls remain at the bar's right. Merging the section bar into the top bar as one row was considered and declined; scroll-direction auto-hide remains rejected.

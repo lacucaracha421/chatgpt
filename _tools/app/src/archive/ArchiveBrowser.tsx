@@ -971,6 +971,7 @@ export function ArchiveBrowser({ api = tauriArchiveApi, privacyMode = false, onA
               value={mediaKind}
               onChange={setMediaKind}
             />
+            {viewMenu}
             <div className={`archive-inline-search${searchDraft ? " has-query" : ""}`} role="search">
               <MagnifyingGlassIcon className="archive-inline-search__icon" aria-hidden="true" />
               <input
@@ -1008,7 +1009,6 @@ export function ArchiveBrowser({ api = tauriArchiveApi, privacyMode = false, onA
                 </button>
               )}
             </div>
-            {viewMenu}
           </div>
         }
         chrome={{

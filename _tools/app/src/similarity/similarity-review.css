@@ -41,7 +41,16 @@
 .similarity-review__comparison:not([data-mode="side"]) > .image-compare__surface { grid-column: 1 / -1; }
 .similarity-review__compare-tools { padding: 0; }
 .similarity-review__comparison > .similarity-clues { grid-column: 1 / -1; grid-row: 2; margin-top: var(--space-3); }
-/* The old per-panel <dl>, filename and top difference line are gone. */
+
+.similarity-review__mode { display: flex; margin-left: auto; }
+/* Keep the two previews over their table columns even at the compact window breakpoints. */
+.app-shell[data-design="graphite"] .similarity-review .similarity-review__comparison {
+  grid-template-columns: minmax(0, 1fr) var(--clue-label-width) minmax(0, 1fr);
+  column-gap: 0;
+}
+.app-shell[data-design="graphite"] .similarity-review__comparison > .similarity-clues {
+  --clue-label-width: inherit;
+}
 
 .similarity-review__actions {
   display: grid;

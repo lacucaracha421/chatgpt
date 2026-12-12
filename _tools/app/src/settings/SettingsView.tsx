@@ -535,9 +535,14 @@ export function SettingsView({ restoring, onRestore, onExit, onImportFolder, met
           </SettingsGroup>
         </div>}
         {section === "autoJobs" && <AutoJobsSettings gateway={gateway} model={autoJobs} onConfigure={openSection} privacyMode={privacyMode} />}
-        {section === "display" && <div className="settings-view__section">
+        {section === "display" && <div className="settings-view__section settings-view__display">
           <header className="settings-view__header"><h2>화면</h2></header>
           <SettingsGroup title="화면">
+            <SimpleRow name="테마" control={<Select label="테마" defaultValue={document.documentElement.dataset.theme ?? "dark"}
+              onChange={event => { document.documentElement.dataset.theme = event.currentTarget.value; }}>
+              <option value="light">라이트 모드</option>
+              <option value="dark">다크 모드</option>
+            </Select>} />
             <SimpleRow name="화면 배율" control={<span className="settings-view__control-pair"><Select label="화면 배율" value={appZoom} onChange={event => onAppZoomChange(Number(event.target.value))}>{APP_ZOOM_LEVELS.map(level => <option key={level} value={level}>{level}%</option>)}</Select><Button size="sm" variant="quiet" disabled={appZoom === 100} onClick={() => onAppZoomChange(100)}>100%</Button></span>} />
             {appZoomError && <p className="settings-view__row-message" role="alert">{appZoomError}</p>}
             <AnimationSettings />

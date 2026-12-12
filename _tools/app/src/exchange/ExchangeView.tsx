@@ -370,7 +370,7 @@ export function ExchangeView({ store = exchangeStore, pickFiles = pickWithDialog
     <ViewToolbar
       title={chosen?.name ?? "전송"}
       sidebarArea="exchange"
-      titleAccessory={chosen && <SegmentedControl label="보기" options={VIEW_OPTIONS} value={receivedOnly ? "received" : "all"} onChange={(value) => setReceivedOnly(value === "received")} />}
+      trailingAction={chosen && <SegmentedControl label="보기" options={VIEW_OPTIONS} value={receivedOnly ? "received" : "all"} onChange={(value) => setReceivedOnly(value === "received")} />}
       chrome={{ navigation, status: <span className="exchange-status" role="status">{statusText && <SignalDot tone={statusTone} />}{statusText}</span> }}
     />
     {availability.state === "unavailable" && <div className="exchange-notice" role="alert">

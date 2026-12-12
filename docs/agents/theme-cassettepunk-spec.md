@@ -1,7 +1,7 @@
 # Lakomics Design Theme Rule — Pure Charcoal Cassettepunk
 
-> Status: **Active PC theme (implemented 2026-12-03)** — Android tablet parity deferred and tracked under [`THEME-CASSETTEPUNK-001`](../roadmap/lakomics-backlog.md#theme-cassettepunk-001).
-> Scope: governs Lakomics PC (canonical, fully rolled out across Rounds 1–4) and the planned Android tablet parity pass (`DESIGN.md` §12 shared palette/controls, with touch/portrait navigation adaptation). Any new screen or UI edit on PC MUST follow this rule verbatim.
+> This record describes the PC theme introduced on 2026-12-03. On Graphite screens follow the [Graphite workspace](graphite-workspace.md), approved 2026-12-13.
+> The guidance below is retained for earlier layouts. The tablet uses the shared components and its own touch sizing.
 
 ---
 

@@ -12,7 +12,7 @@ import {invalidSearchChoices} from './assetSearchModel';
 import type {LibraryCrumb} from './LibraryHeader';
 import {usePublicationCheck} from './usePublicationCheck';
 import {useCallback,useEffect,useId,useLayoutEffect,useRef,useState,type MutableRefObject,type ReactNode} from 'react';
-import {ChevronUpIcon,FolderIcon,InformationCircleIcon,PhotoIcon,Squares2X2Icon,UserGroupIcon,UserIcon} from '@heroicons/react/24/outline';
+import {ChevronUpIcon,FolderIcon,InformationCircleIcon,PhotoIcon,AdjustmentsHorizontalIcon,UserGroupIcon,UserIcon} from '@heroicons/react/24/outline';
 import {BottomSheet} from './BottomSheet';
 import {TopBar} from './TopBar';
 import {useSectionShade} from './SectionShade';
@@ -493,7 +493,7 @@ export function CharacterBrowser({review,classifications=[],onOpenFolder,search,
     {index?.ready&&!busy&&!error&&(!where.node&&!children.length||where.node&&page?.items.length===0)&&<EmptyState title={where.node?(activeFilterLabel?viewFilterEmptyTitle(visibleFilters.media,visibleFilters.aspect,visibleFilters.duration):node?.kind==='series'&&where.filter==='unclassified'?'미분류 이미지가 없습니다':'이 보기에 자산이 없습니다'):'등록된 시리즈가 없습니다'} hint={activeFilterLabel?`${activeFilterLabel} 보는 중`:undefined} action={activeFilterLabel?<Button variant="ghost" onClick={clearFilters}>필터 초기화</Button>:undefined}/>}
   </>;
   // 종류 is the gallery's first row; scrolled away, the current crumb names it and the bar pulls down.
-  const characterTools=<SectionTool label="보기" icon={Squares2X2Icon} onClick={()=>onOptions(page?.items??[])}/>;
+  const characterTools=<SectionTool label="보기" icon={AdjustmentsHorizontalIcon} onClick={()=>onOptions(page?.items??[])}/>;
   const kindShade=useSectionShade<AssetMediaFilter>({label:'종류',options:MEDIA_SECTIONS,value:where.filters.media,onChange:applyMedia,trailing:characterTools},{active:active&&!paused&&!!where.node});
   const breadcrumbNodes=node?[...ancestors,node]:[];
   const characterHeader=<TopBar barRef={where.node?kindShade.barRef:undefined} className="library-header asset-topbar character-header" back={{label:'뒤로',onClick:goUp}} crumbs={breadcrumbNodes.length>1?<nav className="library-breadcrumb" aria-label="현재 위치">{breadcrumbNodes.slice(0,-1).map(item=><span key={item.id}><button onClick={()=>enterInside({node:item.id,filter:defaultCharacterFilter(item.id,index)})}>{characterNodeName(item)}</button></span>)}</nav>:undefined} title={node?kindShade.title(characterNodeName(node)):'시리즈'} titleAccessory={node&&activeFilterLabel&&<ActiveFilterChip label={activeFilterLabel} onClear={clearFilters}/>} search={onSearch?{scope:'에셋',run:query=>onSearch(query)}:undefined} loading={(busy||hostBusy)&&'캐릭터 보기 불러오는 중'}/>;

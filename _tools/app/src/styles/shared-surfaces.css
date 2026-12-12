@@ -168,6 +168,11 @@
   white-space: normal;
 }
 
+.ui-toast > .ui-button {
+  flex: none;
+  white-space: nowrap;
+}
+
 .ui-toggle input {
   appearance: none;
   display: grid;

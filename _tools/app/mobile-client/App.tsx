@@ -38,7 +38,7 @@ import {useDuplicateDecisionFlush} from './CatalogDuplicates';
 import type {ViewerCharacterContext} from './Viewer';
 import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject} from 'react';
 import * as RadixDialog from '@radix-ui/react-dialog';
-import {RectangleStackIcon, ChevronRightIcon, PlayIcon, Squares2X2Icon} from '@heroicons/react/24/outline';
+import {RectangleStackIcon, ChevronRightIcon, PlayIcon, AdjustmentsHorizontalIcon, Squares2X2Icon} from '@heroicons/react/24/outline';
 import {AREA_ICONS} from '../src/shared/ui/areaIcons';
 import {Exchange} from './Exchange';
 import {TabletCardAlbum} from './cards/TabletCardAlbum';
@@ -1058,7 +1058,7 @@ export function App() {
   },[status.endpoint,status.configured,connectionRevision,indexRevision]);
   const filterable = area==='assets' && page.view.tab==='library' && !page.view.root && !page.view.characters && !page.view.revisit && !page.view.description;
   // 종류 (전체 · 이미지 · 영상) is the gallery's first row; scrolled away, the top bar pulls it down.
-  const assetTools=<SectionTool label="보기" icon={Squares2X2Icon} onClick={()=>{setOptionsScope(page.view.album?page.items:[]);setViewSettings(true);}}/>;
+  const assetTools=<SectionTool label="보기" icon={AdjustmentsHorizontalIcon} onClick={()=>{setOptionsScope(page.view.album?page.items:[]);setViewSettings(true);}}/>;
   // 최근 folders: the tablet's own history of folders the user stayed in, opened an image in or filed images into.
   // 고정: the folder pins shared with the PC. Pinned folders are not repeated under 최근.
   const pins = useTabletFolderPins(status.configured, status.endpoint);

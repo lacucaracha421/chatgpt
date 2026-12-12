@@ -5,6 +5,7 @@ import { formatBytes } from "../../assets/assetMetadata";
 import { thumbnailUrl } from "../../assets/mediaUrl";
 import { commandErrorMessage } from "../../library/errorMessage";
 import type { AssetSummary } from "../../library/types";
+import { useGraphite } from "../../layout/AppShell";
 import { ViewToolbar } from "../../layout/ViewToolbar";
 import { usePrivacy } from "../../privacy/PrivacyContext";
 import { displayDuration } from "../../shared/displayDate";
@@ -14,6 +15,7 @@ import { EmptyState } from "../../shared/ui/EmptyState";
 import { Skeleton } from "../../shared/ui/Skeleton";
 import { Toast } from "../../shared/ui/Toast";
 import { VideoPlayer } from "../../video/VideoPlayer";
+import { REVIEW_TITLE } from "../reviewLabels";
 import { videoSimilarityApi, type VideoDecision, type VideoReview, type VideoScanProgress, type VideoSimilarityApi } from "./client";
 import "./VideoSimilarity.css";
 
@@ -24,6 +26,7 @@ const stateLabels: Record<string, string> = { queued: "대기", running: "분석
 const reasonLabels: Record<string, string> = { interrupted: "앱 종료로 중단됨", cancelled: "사용자가 중지함", timeout: "처리 시간 초과", tool_unavailable: "영상 처리 도구를 찾을 수 없음", source_changed: "원본 파일이 변경됨", processing_failed: "영상 처리 실패", database_failed: "분석 기록 저장 실패", unsupported_geometry: "지원하지 않는 화면 크기", capacity_reached: "분석 저장 한도 도달", insufficient_evidence: "비교할 프레임이 부족함" };
 
 export function VideoSimilarityPanel({ assetIds, onClose, api = videoSimilarityApi, modeTabs }: Props) {
+  const graphite = useGraphite();
   const [scan, setScan] = useState<VideoScanProgress | null>(null);
   const [review, setReview] = useState<VideoReview | null>(null);
   const [total, setTotal] = useState(0);
@@ -153,6 +156,7 @@ export function VideoSimilarityPanel({ assetIds, onClose, api = videoSimilarityA
   const processed = scan ? scan.completed + scan.failed + scan.skipped : 0;
   const leftPixels = review ? review.left.width * review.left.height : 0;
   const rightPixels = review ? review.right.width * review.right.height : 0;
+  const queueSize = total > 0 ? <span className="view-toolbar__count">검토 대기 {total.toLocaleString()}쌍</span> : undefined;
 
   return <section className="similarity-review video-similarity" aria-label="유사 영상 검토" onKeyDown={(event) => {
     if (event.key === "Escape" && !event.defaultPrevented && !pendingRef.current) {
@@ -161,7 +165,11 @@ export function VideoSimilarityPanel({ assetIds, onClose, api = videoSimilarityA
     }
     event.stopPropagation();
   }}>
-    <ViewToolbar title="유사 영상 검토" titleAccessory={modeTabs} chrome={{ status: total > 0 ? <span>검토 대기 {total.toLocaleString()}쌍</span> : undefined }} actions={<Button size="icon" variant="ghost" aria-label="영상 검토 닫기" disabled={pending} onClick={onClose}><XMarkIcon aria-hidden="true" /></Button>} />
+    <ViewToolbar title={graphite ? REVIEW_TITLE : "유사 영상 검토"}
+      titleAccessory={graphite ? queueSize : modeTabs}
+      trailingAction={graphite ? modeTabs : undefined}
+      chrome={{ status: graphite ? undefined : queueSize }}
+      actions={<Button size="icon" variant="ghost" aria-label="영상 검토 닫기" disabled={pending} onClick={onClose}><XMarkIcon aria-hidden="true" /></Button>} />
     <div className="video-similarity__scan">
       <div className="video-similarity__scan-status">
         {scan ? <>

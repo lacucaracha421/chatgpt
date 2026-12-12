@@ -1,10 +1,11 @@
-import type { ReactNode } from "react";
+import { ChevronLeftIcon } from "@heroicons/react/24/outline";
+import { useContext, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "../shared/ui/Button";
 import { SidebarOpenIcon } from "../shared/ui/SidebarIcons";
 import { WindowControls } from "./WindowControls";
 import { ChromeContribution, type ViewChromeSpec } from "./WorkspaceChrome";
-import { useWorkspaceChrome } from "./WorkspaceChromeContext";
+import { HistoryBackContext, useWorkspaceChrome } from "./WorkspaceChromeContext";
 import { ChromeQueryBadge } from "./ChromeSearch";
 
 import type { SectionDrop } from "../shared/ui/useSectionDrop";
@@ -16,7 +17,9 @@ type ViewToolbarProps = {
   sidebarArea?: string;
   title: string;
   titleContent?: ReactNode;
+  /** Local navigation takes the history button's place. Badges go in titlePrefix. */
   leadingAction?: ReactNode;
+  titlePrefix?: ReactNode;
   titleAccessory?: ReactNode;
   trailingAction?: ReactNode;
   ariaLabel?: string;
@@ -25,22 +28,26 @@ type ViewToolbarProps = {
   chrome?: ViewChromeSpec;
 };
 
-export function ViewToolbar({ title, titleContent, leadingAction, titleAccessory, trailingAction, ariaLabel, children, actions, chrome, sectionDrop, sectionBar, sidebarArea }: ViewToolbarProps) {
+export function ViewToolbar({ title, titleContent, leadingAction, titlePrefix, titleAccessory, trailingAction, ariaLabel, children, actions, chrome, sectionDrop, sectionBar, sidebarArea }: ViewToolbarProps) {
   const workspace = useWorkspaceChrome();
+  const historyBack = useContext(HistoryBackContext);
+  const historyButton = !leadingAction && workspace?.targets.header && historyBack
+    ? <button type="button" className="graphite-back" aria-label="뒤로 가기" onClick={() => historyBack()}><ChevronLeftIcon aria-hidden="true" /></button>
+    : null;
   const reopenArea = workspace
     ? (workspace.hiddenIndexArea ?? (sidebarArea && workspace.indexHidden[sidebarArea] ? sidebarArea : null))
     : null;
   const reopenButton = reopenArea && workspace
     ? <Button type="button" size="icon" variant="ghost" aria-label="사이드바 보이기" onClick={() => workspace.setIndexHidden(reopenArea, false)}><SidebarOpenIcon aria-hidden="true" /></Button>
     : null;
+  const leading = <>{historyButton}{reopenButton}{leadingAction}{titlePrefix}</>;
   const place = (header: ReactNode) => workspace?.targets.header ? createPortal(header, workspace.targets.header) : header;
   if (workspace && chrome) {
     return <>
       <ChromeContribution title={title} spec={chrome} />
       {sectionDrop?.overlay}
       {place(<header ref={sectionDrop?.barRef} className={`view-toolbar view-toolbar--context${sectionBar ? " view-toolbar--with-sections" : ""}`} role="toolbar" aria-label={ariaLabel} data-tauri-drag-region="deep">
-        {reopenButton}
-        {leadingAction}
+        {leading}
         <h2 className={sectionBar ? "view-toolbar__title--sr" : undefined} aria-description={title}>{sectionDrop ? sectionDrop.title(titleContent ?? title, sectionDrop.area ?? title) : titleContent ?? title}</h2>
         {sectionBar}
         {titleAccessory}
@@ -53,8 +60,7 @@ export function ViewToolbar({ title, titleContent, leadingAction, titleAccessory
   }
   return <>{sectionDrop?.overlay}{place(
     <header ref={sectionDrop?.barRef} className={`view-toolbar${sectionBar ? " view-toolbar--with-sections" : ""}`} role="toolbar" aria-label={ariaLabel} data-tauri-drag-region="deep">
-      {reopenButton}
-      {leadingAction}
+      {leading}
       <h2 className={sectionBar ? "view-toolbar__title--sr" : undefined}>{sectionDrop ? sectionDrop.title(titleContent ?? title, sectionDrop.area ?? title) : titleContent ?? title}</h2>
       {sectionBar}
       {titleAccessory}

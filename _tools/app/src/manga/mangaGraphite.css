@@ -40,25 +40,17 @@
   .manga-index__row .manga-index__pin { right: 6px; }
   .manga-index__more, .manga-index__note { margin-inline: var(--graphite-inset-row); color: var(--color-muted); }
 
+  .manga-section-bar.ui-section-bar--toolbar { display: contents; }
+  .manga-section-bar.ui-section-bar--toolbar > .ui-segmented { flex: none; }
   .manga-toolbar__tools { display: flex; align-items: center; margin-left: auto; flex: none; gap: var(--space-1); }
-  .view-toolbar:has(.manga-toolbar__refresh) .ui-segmented {
-    height: 30px; background: var(--color-control); border: 0; border-radius: 8px; box-shadow: none;
-  }
-  .view-toolbar:has(.manga-toolbar__refresh) .ui-segmented__cell { font-weight: 500; padding-inline: var(--graphite-inset-row); }
-  .view-toolbar:has(.manga-toolbar__refresh) .ui-segmented__thumb {
-    background: var(--color-surface-elevated); border-radius: 6px; box-shadow: 0 1px 3px rgb(0 0 0 / 14%);
-  }
-  .view-toolbar:has(.manga-toolbar__refresh) .ui-segmented__cell[data-segmented-active="true"] {
-    color: var(--color-text); font-weight: 600;
-  }
-  .manga-section-bar > .ui-segmented .ui-segmented__cell { font-size: var(--type-label); }
+  .manga-toolbar__refresh:empty { display: none; }
+  .view-toolbar:has(.manga-toolbar__tools) .chrome-context-status:has(.chrome-query) { min-width: 96px; }
   .manga-toolbar__refresh .ui-menu__trigger { color: var(--color-text-secondary); border: 0; background: transparent; padding: var(--graphite-gap-compact); }
   .manga-toolbar__refresh .ui-menu__trigger:is(:hover, [data-state="open"]) { background: var(--color-surface-hover); }
   .manga-toolbar__refresh .ui-menu__trigger svg { width: 18px; height: 18px; }
   .manga-index-token { min-width: 0; max-width: min(200px, 24cqw); }
   .manga-index-token > span { overflow: hidden; text-overflow: ellipsis; }
   .manga-index-token > button { flex: none; padding: 0 4px; color: var(--color-text); }
-  .manga-toolbar__refresh time { font-size: var(--type-caption); }
   .manga-browser__content { background: var(--color-bg); }
   .manga-grid { padding-inline: clamp(16px, 2vw, var(--graphite-inset-page-max)); column-gap: clamp(16px, 1.6vw, 24px); }
   .manga-grid:not(.manga-grid--more) { padding-top: var(--graphite-inset-page); }
@@ -83,11 +75,14 @@
    shortcuts are also selectable from the persistent view menu. */
 @container manga-toolbar (max-width: 720px) {
   .app-shell[data-design="graphite"] .manga-toolbar__refresh time { display: none; }
+  .app-shell[data-design="graphite"] .view-toolbar--with-sections:has(.chrome-query) .manga-toolbar__quick-switch { display: none; }
 }
 @container manga-toolbar (max-width: 570px) {
-  .app-shell[data-design="graphite"] .manga-toolbar__count { display: none; }
-  .app-shell[data-design="graphite"] .manga-section-bar .manga-toolbar__quick-switch { display: none; }
   .app-shell[data-design="graphite"] .view-toolbar:has(.manga-toolbar__refresh) .ui-segmented__cell { padding-inline: var(--graphite-gap-compact); }
+  .app-shell[data-design="graphite"] .view-toolbar:has(.chrome-query, .manga-section-bar) .manga-toolbar__quick-switch { display: none; }
+}
+@container manga-toolbar (max-width: 480px) {
+  .app-shell[data-design="graphite"] .manga-toolbar__count { display: none; }
 }
 @container manga-toolbar (max-width: 430px) {
   .app-shell[data-design="graphite"] .manga-toolbar__tools .manga-toolbar__quick-switch { display: none; }

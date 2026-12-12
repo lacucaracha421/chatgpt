@@ -36,6 +36,8 @@ type ChromeContextValue = {
 // including consumers loaded later through React.lazy.
 export const ChromeContext = createContext<ChromeContextValue | null>(null);
 export const useWorkspaceChrome = () => useContext(ChromeContext);
+/** The active toolbar can fall back to history if it has no back action of its own. */
+export const HistoryBackContext = createContext<(() => void) | null>(null);
 /** Whether a workspace chrome is present, without re-rendering when the view's published chrome changes. */
 export const ChromePresenceContext = createContext(false);
 export const useInWorkspaceChrome = () => useContext(ChromePresenceContext);

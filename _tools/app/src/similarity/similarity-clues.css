@@ -33,6 +33,14 @@
 .clue-none { color: var(--color-faint); }
 .similarity-clues .numeric { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
 
+/* Keep facts centered under the two previews. Portrait tablet previews stack. */
+[data-design="graphite"] .similarity-clues :is(.numeric, .clue-handle) { font-family: var(--font-ui); }
+[data-design="graphite"] .similarity-clues .clue-value { font-size: var(--type-meta); }
+.app-shell[data-design="graphite"] .similarity-clues :is(.clue-side, .clue-value) { text-align: center; }
+@media (orientation: landscape) and (min-width: 700px) {
+  body[data-design="graphite"] .similarity-clues :is(.clue-side, .clue-value) { text-align: center; }
+}
+
 /* The clue that decided the recommendation: a face on the row (no stripe), its label at text colour. */
 .similarity-clues tr[data-deciding] > * { background: var(--color-panel); }
 .similarity-clues tr[data-deciding] .clue-label { color: var(--color-text); }

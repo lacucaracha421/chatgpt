@@ -861,7 +861,7 @@
   .archive-toolbar { flex-shrink: 0; }
   .archive-toolbar .archive-inline-search {
     width: clamp(96px, 24cqi, 212px);
-    height: 30px;
+    height: var(--control-height-sm);
     background: var(--color-control);
     border-color: transparent;
   }

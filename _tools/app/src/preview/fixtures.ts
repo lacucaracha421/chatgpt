@@ -481,6 +481,7 @@ export function dispatchPreviewCommand(command: string, args: Record<string, unk
     case "get_image_similarity_scan": return null;
     case "archive_list_roots":
     case "archive_list_tags": return [];
+    case "list_video_similarity_reviews": return { items: [], nextCursor: null, totalCount: 0 };
     case "list_similarity_reviews": {
       const start = Number((args.after as { token: string } | null)?.token ?? 0);
       const end = start + Number(args.limit ?? previewReviews.length);
