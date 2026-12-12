@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, type KeyboardEvent, type ReactNode } from "react";
-import { ArrowPathRoundedSquareIcon, ChevronLeftIcon, ChevronRightIcon, DocumentTextIcon, WalletIcon } from "@heroicons/react/24/outline";
+import { ArrowPathRoundedSquareIcon, ChevronLeftIcon, ChevronRightIcon, DocumentTextIcon, EyeIcon, EyeSlashIcon, WalletIcon } from "@heroicons/react/24/outline";
 import { Button } from "../shared/ui/Button";
 import { Menu } from "../shared/ui/Menu";
 import { displayCount, displayDate } from "../shared/displayDate";
@@ -40,6 +40,10 @@ type Props = {
   hideAmounts: boolean;
   /** False on the tablet: charge amounts stay in the day sheet, the cell shows the name only. */
   chargeAmounts?: boolean;
+  /** The desktop workspace hosts the navigation in its title bar. */
+  renderToolbar?: (navigation: ReactNode) => ReactNode;
+  agenda?: boolean;
+  onToggleAmounts?: () => void;
   /** NEW releases the shown grid cannot place (undated or outside the six weeks). */
   earlier: MonthRelease[];
   onMonth(month: string): void;
@@ -56,7 +60,7 @@ function fitChips(chips: ReactNode[]) {
   return <>{chips.slice(0, 2)}<span className="home-cal__more numeric">+{chips.length - 2}</span></>;
 }
 
-function Cell({ day, heat, selected, tabbable, hideAmounts, chargeAmounts }: { day: MonthDay<MonthRelease>; heat: number; selected: boolean; tabbable: boolean; hideAmounts: boolean; chargeAmounts: boolean }) {
+function Cell({ day, heat, selected, tabbable, hideAmounts, chargeAmounts, desktop, agenda }: { day: MonthDay<MonthRelease>; heat: number; selected: boolean; tabbable: boolean; hideAmounts: boolean; chargeAmounts: boolean; desktop: boolean; agenda: boolean }) {
   // A charge is a release-shaped chip: name, then the amount (or 무료 끝남) on the same line.
   const chargeDetail = (payment: MonthDay<MonthRelease>["payments"][number]) => chargeAmounts || payment.kind === "trialEnd";
   const chips = [
@@ -65,7 +69,9 @@ function Cell({ day, heat, selected, tabbable, hideAmounts, chargeAmounts }: { d
       <DocumentTextIcon />
       <span className="home-cal__chip-title">{day.memo}</span>
     </span>] : []),
-    ...day.releases.map(release => <span key={`release:${release.key}`} className="home-cal__chip" data-new={release.fresh ? "" : undefined}>
+    ...day.releases.map((release, index) => <span key={`release:${release.key}`} className="home-cal__chip home-cal__chip--release" data-new={release.fresh ? "" : undefined}>
+      {desktop && release.cover && (agenda || (index === 0 && day.releases.length + day.payments.length <= 2))
+        && <span className="home-cal__cover">{release.cover}</span>}
       <span className="home-cal__chip-title">{releaseDisplayTitle(release.name)}</span>
       {volumeDetail(release.detail) && <span className="home-cal__chip-detail">{volumeDetail(release.detail)}</span>}
     </span>),
@@ -84,18 +90,20 @@ function Cell({ day, heat, selected, tabbable, hideAmounts, chargeAmounts }: { d
     day.payments.length ? `결제 예정 ${day.payments.length}개` : "",
     day.hasMemo ? "메모 있음" : "",
     day.spent && !hideAmounts ? `지출 ${displayCount(day.spent, "원")}` : "",
+    ...(agenda ? [day.memo, ...day.releases.map(release => release.name), ...day.payments.map(payment => payment.name)] : []),
   ].filter(Boolean).join(", ");
   // Each first of a month carries the month; the rest only the day.
-  const head = day.day === 1 ? `${Number(day.date.slice(5, 7))}.1` : String(day.day);
-  return <button type="button" role="gridcell" className="home-cal__day" data-day={day.date} data-tense={day.tense} data-heat={heat || undefined}
+  const head = agenda ? `${day.day}일 ${weekdayName(day.date)}` : !desktop && day.day === 1 ? `${Number(day.date.slice(5, 7))}.1` : String(day.day);
+  return <button type="button" role={agenda ? undefined : "gridcell"} className="home-cal__day" data-day={day.date} data-tense={day.tense} data-heat={heat || undefined}
     data-dow={new Date(`${day.date}T12:00:00Z`).getUTCDay()} data-holiday={day.holiday ? "" : undefined}
-    data-outside={day.inMonth ? undefined : ""} aria-selected={selected} aria-label={label} tabIndex={tabbable ? 0 : -1}>
+    data-outside={day.inMonth ? undefined : ""} aria-selected={agenda ? undefined : selected} aria-pressed={agenda ? selected : undefined} aria-label={label} tabIndex={agenda || tabbable ? 0 : -1}>
     <span className="home-cal__head" aria-hidden="true">
+      {desktop && !agenda && !day.inMonth && day.day === 1 && <span className="home-cal__outside-month">{Number(day.date.slice(5, 7))}월</span>}
       <span className="home-cal__date numeric" aria-hidden="true">{head}</span>
       {day.holiday && <span className="home-cal__holiday">{day.holiday}</span>}
     </span>
     <span className="home-cal__chips" aria-hidden="true">
-      {fitChips(chips)}
+      {agenda ? chips : fitChips(chips)}
     </span>
     {day.spent > 0 && <span className="home-cal__foot" aria-hidden="true">
       <span className="home-cal__spent"><WalletIcon /><CellMoney amount={day.spent} hidden={hideAmounts} /></span>
@@ -103,7 +111,7 @@ function Cell({ day, heat, selected, tabbable, hideAmounts, chargeAmounts }: { d
   </button>;
 }
 
-export function HomeMonth({ month, today, at, selected, days, totals, hideAmounts, chargeAmounts = true, earlier, onMonth, onSelect, onToday, onOpenCalendar, onEnterPanel }: Props) {
+export function HomeMonth({ month, today, at, selected, days, totals, hideAmounts, chargeAmounts = true, earlier, onMonth, onSelect, onToday, onOpenCalendar, onEnterPanel, renderToolbar, agenda = false, onToggleAmounts }: Props) {
   const grid = useRef<HTMLDivElement>(null);
   const focusAfterMove = useRef(false);
   const title = monthTitle(month, today);
@@ -132,34 +140,41 @@ export function HomeMonth({ month, today, at, selected, days, totals, hideAmount
 
   const heatOf = useMemo(() => savedHeat(days.map(day => day.savedCount)), [days]);
   const rows = Array.from({ length: days.length / 7 }, (_, index) => days.slice(index * 7, index * 7 + 7));
+  const navigation = <span className="home-month__nav">
+    <Button size="icon" variant="ghost" aria-label="이전 달" onClick={() => onMonth(shiftMonth(month, -1))}><ChevronLeftIcon aria-hidden="true" /></Button>
+    <Button variant="quiet" disabled={atToday} onClick={onToday}>오늘</Button>
+    <Button size="icon" variant="ghost" aria-label="다음 달" onClick={() => onMonth(shiftMonth(month, 1))}><ChevronRightIcon aria-hidden="true" /></Button>
+  </span>;
+  const events = agenda ? days.filter(day => day.inMonth && (day.releases.length || day.memo || day.payments.length || day.spent || day.holiday)) : [];
+  const cell = (day: MonthDay<MonthRelease>) => <Cell key={day.date} day={day} heat={heatOf(day.savedCount)} selected={day.date === selected}
+    tabbable={day.date === tabbableDate} hideAmounts={hideAmounts} chargeAmounts={chargeAmounts} desktop={!!renderToolbar} agenda={agenda} />;
   return <section className="home-month" aria-label="달력">
+    {renderToolbar?.(navigation)}
     <div className="home-month__head">
-      <h2 className="home-month__title numeric">{title}</h2>
-      <span className="home-month__nav">
-        <Button size="icon" variant="ghost" aria-label="이전 달" onClick={() => onMonth(shiftMonth(month, -1))}><ChevronLeftIcon aria-hidden="true" /></Button>
-        <Button variant="quiet" disabled={atToday} onClick={onToday}>오늘</Button>
-        <Button size="icon" variant="ghost" aria-label="다음 달" onClick={() => onMonth(shiftMonth(month, 1))}><ChevronRightIcon aria-hidden="true" /></Button>
-      </span>
-      <span className="home-month__spacer" />
+      {!renderToolbar && <><h2 className="home-month__title numeric">{title}</h2>{navigation}<span className="home-month__spacer" /></>}
+      {totals && onToggleAmounts && <Button size="icon" variant="ghost" aria-label={hideAmounts ? "금액 표시" : "금액 숨기기"} onClick={onToggleAmounts}>
+        {hideAmounts ? <EyeSlashIcon aria-hidden="true" /> : <EyeIcon aria-hidden="true" />}
+      </Button>}
       {totals && <dl className="home-month__totals" aria-label={`${title} 가계부`}>
         <div><dt>쓴 돈</dt><dd><Money amount={totals.spent} hidden={hideAmounts} symbol /></dd></div>
         {totals.planned > 0 && <div><dt>예정</dt><dd><Money amount={totals.planned} hidden={hideAmounts} symbol /></dd></div>}
       </dl>}
+      {renderToolbar && <span className="home-month__spacer" />}
       {earlier.length > 0 && <Menu label={`지난 NEW ${earlier.length}개`} triggerClassName="home-link" align="end"
         items={earlier.map(entry => ({ id: entry.key, label: [releaseDisplayTitle(entry.name), entry.date ? displayDate(entry.date, at) : "", entry.detail].filter(Boolean).join(" · "), onSelect: entry.onOpen }))}
         trigger={<>지난 NEW <span className="numeric">{earlier.length}개</span></>} />}
       <button type="button" className="home-link" onClick={onOpenCalendar}>발매 캘린더<ChevronRightIcon aria-hidden="true" /></button>
     </div>
-    <div ref={grid} className="home-cal home-cal--month" role="grid" aria-label={title} onKeyDown={keys} onClick={event => {
+    <div ref={grid} className={agenda ? "home-cal--agenda" : "home-cal home-cal--month"} role={agenda ? "group" : "grid"} aria-label={title} onKeyDown={agenda ? undefined : keys} onClick={event => {
       const date = (event.target as HTMLElement).closest<HTMLElement>("[data-day]")?.dataset.day;
       if (date) onSelect(date);
     }}>
-      <div role="row" className="home-cal__row">
+      {agenda ? (events.length ? events.map(cell) : <p role="status">이달에 표시할 일정이 없어요.</p>) : <><div role="row" className="home-cal__row">
         {WEEKDAYS.map((weekday, index) => <span key={weekday} role="columnheader" className="home-cal__weekday" data-dow={index}>{weekday}</span>)}
       </div>
       {rows.map(row => <div key={row[0]!.date} role="row" className="home-cal__row">
-        {row.map(day => <Cell key={day.date} day={day} heat={heatOf(day.savedCount)} selected={day.date === selected} tabbable={day.date === tabbableDate} hideAmounts={hideAmounts} chargeAmounts={chargeAmounts} />)}
-      </div>)}
+        {row.map(cell)}
+      </div>)}</>}
     </div>
   </section>;
 }

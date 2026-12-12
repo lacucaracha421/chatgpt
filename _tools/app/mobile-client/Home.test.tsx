@@ -54,7 +54,7 @@ type Server = {savedDays?: (path: string) => unknown; upcoming: unknown; avPick:
 let server: Server;
 let notes: Note[];
 
-const exchange = (sending = false): ExchangeSnapshot => ({configured: true, tokenConfigured: true, receiveSupported: true, deviceId: 'tablet', deviceName: '태블릿', code: '', devices: [{deviceId: 'pc', name: '작업실 PC', kind: 'pc', lastSeenAt: '2026-09-25T11:29:00Z'}], incoming: [{transferId: 'rx1', batchId: 'b', fileName: '받은 표지.jpg', sizeBytes: 100, bytes: 100, peer: 'pc', peerId: 'pc', state: 'saved', code: '', createdAt: '2026-09-25T11:00:00Z'}], unseen: 1, outgoing: sending ? [{transferId: 'tx1', batchId: 'b2', fileName: '스케치.zip', sizeBytes: 100, bytes: 62, peer: 'pc', peerId: 'pc', state: 'uploading', code: '', createdAt: '2026-09-25T10:00:00Z'}] : []});
+const exchange = (): ExchangeSnapshot => ({configured: true, tokenConfigured: true, receiveSupported: true, deviceId: 'tablet', deviceName: '태블릿', code: '', devices: [{deviceId: 'pc', name: '작업실 PC', kind: 'pc', lastSeenAt: '2026-09-25T11:29:00Z'}], incoming: [{transferId: 'rx1', batchId: 'b', fileName: '받은 표지.jpg', sizeBytes: 100, bytes: 100, peer: 'pc', peerId: 'pc', state: 'saved', code: '', createdAt: '2026-09-25T11:00:00Z'}], unseen: 1, outgoing: []});
 const note = (id: string, values: Partial<Note>): Note => ({id, title: '', body: '', pinned: true, deleted: false, createdAt: '2026-09-01T00:00:00Z', updatedAt: '2026-09-01T00:00:00Z', localRevision: 1, pending: false, conflict: false, ...values});
 const pinnedNotes = (): Note[] => [note('shop', {type: 'checklist', title: 'Todo', items: [{id: '1', text: '**우유**', checked: true, order: 'a'}, {id: '2', text: '계란', checked: false, order: 'b'}, {id: '3', text: '두부', checked: true, order: 'c'}]}), note('ledger', {type: 'ledger', title: '가계부', income: 1000000, recurring: [], planned: []}), note('month', {type: 'ledger-month', pinned: false, archived: true, ledger: 'ledger', month: '2026-09', income: null, entries: [{id: 'e1', date: '2026-09-10', amount: 250000, name: '마트', createdAt: '2026-09-10T00:00:00Z'}]})];
 /** The month grid's cell of a date, and the day sheet a double tap on it opens. */
@@ -74,7 +74,7 @@ beforeEach(() => {
   notes = pinnedNotes(); server = {offline: false, summary: {total: 1500, images: 1200, videos: 300, collections: {game: 10, manga: 20, movie: 30, av: 40}, addedToday: 12, addedThisWeek: 80, unclassified: 7, todayStart: '2026-09-25T00:00:00Z', weekStart: '2026-09-22T00:00:00Z', listGeneration: 'a'.repeat(64)}, upcoming: {version: 1, revision: 2, entries: [upcomingEntry], wishlist: [upcomingEntry], pending: []}, avPick: {version: 1, pick: {personId: 'p1', name: '라라', workCount: 12, cover: null, latestWork: {code: 'LW-1', title: '최근 작품', date: '2026-09-24'}}}, artists: {artists: [{id: 'ranzu', label: 'Ranzu', main: true, assetCount: 38, coverAssetIds: ['r1']}]}};
   mocks.loadThumbnail.mockImplementation(async (asset: Asset) => ({...asset, preview: `blob:${asset.id}`}));
   mocks.mediaTicket.mockImplementation(async (asset: Asset, variant: string) => ({url: `https://img.example/${asset.id}/${variant}`}));
-  mocks.native.mockImplementation(async (op: string) => op === 'notesState' ? {unlocked: true, notes, lastSyncedAt: null} : op === 'exchangeThumbnail' ? {url: 'blob:received'} : {url: 'https://example.invalid/cover', expires_in: 300});
+  mocks.native.mockImplementation(async (op: string) => op === 'notesState' ? {unlocked: true, notes, lastSyncedAt: null} : {url: 'https://example.invalid/cover', expires_in: 300});
   mocks.api.mockImplementation(async (path: string, _signal?: AbortSignal, body?: unknown, method?: string) => {
     if (server.offline) throw new ApiError('서버에 연결할 수 없습니다. 주소와 네트워크를 확인해 주세요.', null, null);
     if (path.startsWith('/v1/library/similarity/review')) return {ready: true, counts: {open: 6}};
@@ -216,7 +216,7 @@ it('shows the kept shelf before paging finishes and converges to the refreshed s
     expect(screen.getByRole('status', {name: '홈 미디어'})).toBeTruthy();
   });
 
-  it('stacks the PC parts in order: month, card with 오늘 할 것, transfer with memo; none of the removed sections, 링크 보관 included', async () => {
+  it('keeps the month, tasks, card and memo on Home without a second transfer panel', async () => {
     server.upcoming = {version:1, entries:[upcomingEntry], wishlist:[upcomingEntry]};
     render(<Home {...props({captures:[item('pending')]})}/>);
     const today = await screen.findByRole('region', {name:'오늘 할 것'});
@@ -226,12 +226,7 @@ it('shows the kept shelf before paging finishes and converges to the refreshed s
       expect(tasks[index].textContent).toContain(label);
     }
     await monthRegion();
-    expect(screen.getAllByRole('region').map(r => r.getAttribute('aria-label'))).toEqual(['달력','오늘의 카드','전송','오늘 할 것','빠른 메모']);
-    const layout = document.querySelector('.home-tablet-layout')!;
-    const pairs = [...layout.querySelectorAll(':scope > .home-tablet-pair')];
-    expect(pairs).toHaveLength(2);
-    expect(within(pairs[0] as HTMLElement).getAllByRole('region').map(r => r.getAttribute('aria-label'))).toEqual(['오늘의 카드','전송']);
-    expect(within(pairs[1] as HTMLElement).getAllByRole('region').map(r => r.getAttribute('aria-label'))).toEqual(['오늘 할 것','빠른 메모']);
+    expect(screen.getAllByRole('region').map(r => r.getAttribute('aria-label'))).toEqual(['달력','오늘 할 것','오늘의 카드','빠른 메모']);
     for (const name of ['1년 전 오늘','오늘의 한 장','지금 하는 중','2주 안에 발매','자산 현황','AV 배우','작가','메모','검토','이어지는 시리즈']) expect(screen.queryByRole('region',{name})).toBeNull();
     expect(mocks.api.mock.calls.some(([path]) => ['/v1/home/av-pick','/v1/library/artists'].includes(path) || path.startsWith('/v1/library/revisit') || path.startsWith('/v1/albums/'))).toBe(false);
     expect(mocks.native.mock.calls.some(([op]) => op === 'albumTree')).toBe(false);
@@ -244,7 +239,7 @@ it('shows the kept shelf before paging finishes and converges to the refreshed s
     await act(async () => {localStorage.setItem(PRIVACY_MODE_KEY, '1'); window.dispatchEvent(new Event(PRIVACY_MODE_EVENT));});
     expect(screen.getByRole('region', {name:'오늘의 카드'}).getAttribute('data-privacy')).toBe('true');
   });
-  it('keeps an empty 오늘 할 것 beside the card when every attention source is empty', async () => {
+  it('keeps the card and empty state when every attention source is empty', async () => {
     notes=[]; server.summary={...(server.summary as object),unclassified:0};
     const read=mocks.api.getMockImplementation()!;
     mocks.api.mockImplementation((path,...args)=> {
@@ -253,11 +248,9 @@ it('shows the kept shelf before paging finishes and converges to the refreshed s
       return read(path,...args);
     });
     render(<Home {...props()}/>);
-    // The card keeps its half; an empty 오늘 할 것 shows its empty line beside it.
     await monthRegion();
     expect(screen.getByRole('region', {name:/오늘 할 것/}).textContent).toContain('오늘 할 것이 없습니다');
     expect(screen.getByRole('region', {name:'오늘의 카드'})).toBeTruthy();
-    expect(document.querySelector('.home-tablet-pair.is-single')).toBeNull();
   });
   it.each(['2026-09-24', '2026-09-25'])('never marks an unwished Korean calendar movie NEW on %s, including a saved pending arrival', async date => {
     const key = 'lakomics.home.visit.v1:https://a.example';
@@ -836,26 +829,10 @@ describe('tablet Home tools and the 링크 보관 sheet', () => {
     fireEvent.click(await screen.findByRole('button', {name: /첫 글(?!.*(복사|삭제)$)/}));
     await waitFor(() => expect(mocks.native).toHaveBeenCalledWith('openExternal', {url: 'https://a.example/1'}));
   });
-  it('sends files to the PC through the exchange picker and shows the newest send on the icon alone', async () => {
-    const p = props({exchange: exchange(true)}); render(<Home {...p}/>);
-    const send = await screen.findByRole('button', {name: /PC로 파일 보내기/});
-    expect(send.getAttribute('aria-label')).toBe('스케치.zip 업로드 중 · PC로 파일 보내기');
-    expect(screen.queryByRole('list', {name: '최근 보낸 파일'})).toBeNull();
-    fireEvent.click(send);
-    await waitFor(() => expect(mocks.native).toHaveBeenCalledWith('exchangeSend', {toDevice: 'pc'}));
-    fireEvent.click(screen.getByRole('button', {name: /^상세/})); expect(p.onExchange).toHaveBeenCalled();
-  });
-  it('cannot send while the exchange is not set up and says why', async () => {
-    render(<Home {...props({exchange: {...exchange(), tokenConfigured: false}})}/>);
-    const send = await screen.findByRole('button', {name: /토큰/});
-    expect((send as HTMLButtonElement).disabled).toBe(true);
-    expect(mocks.native.mock.calls.some(([op]) => op === 'exchangeSend')).toBe(false);
-  });
-  it('shows a failed pick as a message', async () => {
-    mocks.native.mockImplementation(async (op: string) => { if (op === 'exchangeSend') throw new Error('파일을 읽지 못했습니다'); return op === 'notesState' ? {unlocked: true, notes, lastSyncedAt: null} : {url: 'https://example.invalid/cover', expires_in: 300}; });
-    render(<Home {...props({exchange: exchange()})}/>);
-    fireEvent.click(await screen.findByRole('button', {name: 'PC로 파일 보내기'}));
-    expect((await screen.findByRole('alert')).textContent).toContain('파일을 읽지 못했습니다');
-    expect(screen.getByRole('button', {name: /보내지 못했습니다: 파일을 읽지 못했습니다/})).toBeTruthy();
+  it('opens exchange from a PC connection warning in today’s tasks', async () => {
+    const p = props({exchange: {...exchange(), tokenConfigured: false, code: 'tokenMissing'}});
+    render(<Home {...p}/>);
+    fireEvent.click(await screen.findByRole('button', {name: /PC 연결/}));
+    expect(p.onExchange).toHaveBeenCalledOnce();
   });
 });

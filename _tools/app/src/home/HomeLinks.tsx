@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { ArrowLeftIcon, EllipsisHorizontalIcon, LinkIcon } from "@heroicons/react/24/outline";
+import { ArrowLeftIcon, EllipsisHorizontalIcon, LinkIcon, PhotoIcon } from "@heroicons/react/24/outline";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { NotesStore } from "../notes/store";
 import { usePrivacy } from "../privacy/PrivacyContext";
@@ -12,6 +12,8 @@ import { SegmentedControl } from "../shared/ui/SegmentedControl";
 import { Menu } from "../shared/ui/Menu";
 import { StableImage } from "../shared/ui/StableImage";
 import { ViewToolbar } from "../layout/ViewToolbar";
+import { useGraphite } from "../layout/AppShell";
+import { useWorkspaceChrome } from "../layout/WorkspaceChromeContext";
 import { useDelayedBusy } from "../shared/useDelayedBusy";
 import { domain, findLinksNote, keepLink, linkTime, linkUrl, needsLinkTitle, newLinksNote, parseLinks, readLinksId, serializeLinks, sessionLinkPreview, withLinkPreview, writeLinksId, type KeptLink, type LinkPreview } from "./links";
 import "./homeTools.css";
@@ -42,6 +44,8 @@ export function HomeLinks({ store, root, onOpenNotes, expanded = false, onOpen, 
   useEffect(() => () => { void store?.finish(); }, [store]);
   const [input, setInput] = useState("");
   const [filter, setFilter] = useState<"all" | "images">("all");
+  const chrome = useWorkspaceChrome();
+  const indexed = useGraphite() && expanded && !!chrome && !chrome.indexHidden.home;
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(0);
   const [imports, setImports] = useState<Set<string>>(new Set());
@@ -116,10 +120,21 @@ export function HomeLinks({ store, root, onOpenNotes, expanded = false, onOpen, 
     // The body captures edits from other devices; never replace a title added while awaiting a preview.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [api, disabled, note?.id, note?.body, root, store, expanded, filter]);
+  const filters = [
+    { value: "all", label: "전체", count: links.length, Icon: LinkIcon },
+    { value: "images", label: "이미지 있음", count: links.filter(link => link.imageUrl).length, Icon: PhotoIcon },
+  ] as const;
+  const navigation = indexed ? <nav aria-label="링크 필터" className="links-index">
+    <div className="workspace-group-label">링크 보관</div>
+    {filters.map(({ value, label, count, Icon }) => <button key={value} type="button" className="workspace-link"
+      aria-pressed={filter === value} onClick={() => setFilter(value)}>
+      <Icon aria-hidden="true"/><span>{label}</span><span className="numeric">{count.toLocaleString()}</span>
+    </button>)}
+  </nav> : undefined;
   const body = <div className={expanded ? "home-links-view" : "home-tool__body"} onDragOver={event => { if (!disabled && (event.dataTransfer.types.includes("text/uri-list") || event.dataTransfer.types.includes("text/plain"))) { event.preventDefault(); event.stopPropagation(); } }}
     onDrop={event => { const text = event.dataTransfer.getData("text/uri-list").split(/\r?\n/).find(line => line && !line.startsWith("#")) || event.dataTransfer.getData("text/plain"); if (text) { event.preventDefault(); event.stopPropagation(); void add(text); } }}>
     <div className="home-links__bar">
-      {expanded && <SegmentedControl label="링크 필터" value={filter} onChange={setFilter} options={[{ value: "all", label: "전체", count: links.length }, { value: "images", label: "이미지 있음", count: links.filter(link => link.imageUrl).length }]} />}
+      {expanded && !indexed && <SegmentedControl label="링크 필터" value={filter} onChange={setFilter} options={filters} />}
       <form className="home-links__input" onSubmit={event => { event.preventDefault(); void add(input); }}>
         <LinkIcon className="home-links__icon" aria-hidden="true" />
         <TextInput aria-label="URL 붙여넣기" placeholder={expanded ? "URL 붙여넣기 · 끌어 놓기" : "URL 붙여넣기"} value={input} disabled={disabled} onChange={event => setInput(event.target.value)}
@@ -150,7 +165,7 @@ export function HomeLinks({ store, root, onOpenNotes, expanded = false, onOpen, 
     {!disabled && !shown.length && <EmptyState inline title={filter === "images" ? "이미지가 있는 링크가 없습니다" : "보관할 URL을 붙여넣어 주세요"} />}
     <div className="home-links__feedback" role="status">{error ?? state.error ?? (delayedBusy ? "링크 작업 중" : "")}</div>
   </div>;
-  return expanded ? <div className="home-view home-links-screen"><ViewToolbar title="링크 보관" leadingAction={<Button variant="quiet" onClick={onBack}><ArrowLeftIcon aria-hidden="true" />홈</Button>} titleAccessory={<span className="numeric">{links.length}</span>} /><div className="home-scroll">{body}</div></div>
+  return expanded ? <div className="home-view home-links-screen"><ViewToolbar title="링크 보관" chrome={{ navigation }} leadingAction={<Button variant="quiet" onClick={onBack}><ArrowLeftIcon aria-hidden="true" />홈</Button>} titleAccessory={<span className="numeric">{links.length}</span>} /><div className="home-scroll">{body}</div></div>
     : <section className="home-attention-section home-tool home-links" aria-label="링크 보관"><SectionLabel title="링크 보관" actions={<Button variant="quiet" size="sm" onClick={onOpen}>전체</Button>} />{body}</section>;
 }
 

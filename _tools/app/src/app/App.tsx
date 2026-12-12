@@ -904,7 +904,7 @@ function LibraryWorkspace({ libraryRoot, subscribeDrops, startAssetDrag, subscri
                     overviewReady={trashRead?.gateway === gateway && trashRead.root === libraryRoot}
                     refreshVersion={assetRefresh} onNavigate={(next) => navigateView(next, { fromHome: true })} onOpenAsset={(assetId) => void openExisting(assetId, { fromHome: true })}
                     onQueuesRequested={() => void refreshUnsortedCount().catch(() => undefined)}
-                    characters={characterHub.targets} classifications={entries} linksRequest={view.links ? view : undefined} />
+                    characters={characterHub.targets} classifications={entries} onCloseLinks={view.links ? () => navigateBack(HOME_VIEW) : undefined} />
                 ) : view.kind === "archive" ? (
                   <ArchiveBrowser
                     privacyMode={preferences.privacyMode}

@@ -42,8 +42,7 @@ it("shows the server pack, cover, bonus and album totals; restores focus on clos
   const { api } = apiFixture(state({ bonusGranted: true })), album = vi.fn();
   render(<HomeDailyCard api={api} onAlbum={album} root="library" />); await settle();
   expect(screen.getByText("남은 팩 1")).toBeInTheDocument();
-  expect(screen.getByText("오늘 50장 저장 · 보너스 팩")).toBeInTheDocument();
-  expect(screen.getByText(/^\d\d:\d\d 새 팩 증정$/)).toBeInTheDocument();
+  expect(screen.getByText("보너스 팩 지급")).toBeInTheDocument();
   expect(api.art).toHaveBeenCalledWith("cover1", false);
   const opener = screen.getByRole("button", { name: "오늘의 카드 팩 열기" }); opener.focus(); fireEvent.click(opener);
   expect(screen.getByRole("dialog", { name: "오늘의 카드" })).toHaveClass("ui-dialog--fullscreen");
@@ -56,9 +55,9 @@ it("shows the stored result of the newest pack without any open request", async 
   render(<HomeDailyCard api={api} root="library" />); await settle();
   expect(screen.queryByText("남은 팩 없음")).toBeNull();
   expect(screen.getByRole("img", { name: /LR 서버 카드 4/ })).toBeInTheDocument();
-  expect(screen.getByText("07:35 새 팩 증정")).toBeInTheDocument();
+  expect(screen.queryByText(/07:35/)).toBeNull();
   expect(screen.queryByText("LR · 서버 카드 4")).toBeNull();
-  expect(screen.queryByText("오늘 50장 저장 · 보너스 팩")).toBeNull();
+  expect(screen.queryByText("보너스 팩 지급")).toBeNull();
   expect(screen.queryByRole("button", { name: "결과 보기" })).toBeNull();
   expect(screen.getAllByRole("button")).toHaveLength(1);
   expect(api.open).not.toHaveBeenCalled();
@@ -269,7 +268,7 @@ it("starts the keep step with nothing selected; a click lifts and marks a card, 
   expect(boxes()).toHaveLength(5); boxes().forEach(box => expect(box).toHaveAttribute("aria-checked", "false"));
   expect(slots().every(slot => slot.dataset.selected === "false")).toBe(true);
   expect(screen.queryByText("선택됨")).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "앨범에 넣기 (0장)" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "넣지 않고 완료" })).toBeEnabled();
   expect(screen.getByRole("button", { name: "나중에" })).toBeEnabled();
   fireEvent.click(slots()[1]);
   expect(slots()[1]).toHaveAttribute("data-selected", "true"); expect(boxes()[1]).toHaveAttribute("aria-checked", "true");
@@ -278,7 +277,7 @@ it("starts the keep step with nothing selected; a click lifts and marks a card, 
   expect(screen.getByRole("button", { name: "앨범에 넣기 (1장)" })).toBeEnabled();
   fireEvent.click(slots()[1]);
   expect(slots()[1]).toHaveAttribute("data-selected", "false"); expect(screen.queryByText("선택됨")).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "앨범에 넣기 (0장)" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "넣지 않고 완료" })).toBeEnabled();
   fireEvent.click(boxes()[2]);  // the mark itself toggles exactly once, not twice through the card
   expect(slots()[2]).toHaveAttribute("data-selected", "true");
   expect(api.keep).not.toHaveBeenCalled();
@@ -294,6 +293,19 @@ it("toggles the focused card with Space and Enter", async () => {
   await user.keyboard("{Enter}");
   expect(boxes()[3]).toHaveAttribute("aria-checked", "false");
   await user.keyboard("{Enter}"); expect(screen.getByRole("button", { name: "앨범에 넣기 (1장)" })).toBeEnabled();
+});
+
+it("finishes without keeping any cards and reopens the result read-only while the pending list refreshes", async () => {
+  const { api } = apiFixture();
+  vi.mocked(api.state).mockResolvedValueOnce(state()).mockResolvedValue(state({ unopened: [], pendingKeep: [waitingPack] }));
+  await tearToResults(api);
+  fireEvent.click(screen.getByRole("button", { name: "넣지 않고 완료" })); await settle(500);
+  expect(api.keep).toHaveBeenCalledWith(waitingPack.packId, expect.any(String), []);
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "오늘의 결과 보기" })); await settle(500);
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  expect(screen.queryByText("앨범에 넣음")).not.toBeInTheDocument();
 });
 
 it("keeps only the selected slots, with a stored operation id, and then shows what entered the album", async () => {
@@ -397,7 +409,7 @@ it("shows a pack another device already decided without the keep step", async ()
   vi.mocked(api.pack).mockResolvedValue(decided([0, 2]));
   saveResult("library", result(true));
   render(<HomeDailyCard api={api} root="library" />); await settle();
-  fireEvent.click(screen.getByRole("button", { name: "정리 안 한 팩 1" })); await settle(500);
+  fireEvent.click(screen.getByRole("button", { name: "정리할 팩 1개" })); await settle(500);
   expect(screen.queryByRole("checkbox")).not.toBeInTheDocument(); expect(screen.queryByRole("button", { name: /앨범에 넣기/ })).not.toBeInTheDocument();
   expect(document.querySelectorAll(".pack-opening__pick--saved")).toHaveLength(2);
 });
@@ -405,7 +417,7 @@ it("shows a pack another device already decided without the keep step", async ()
 it("does not offer the keep step for a stored result that is no longer waiting", async () => {
   saveResult("library", result()); const { api } = apiFixture(state({ unopened: [], pendingKeep: [] }));
   render(<HomeDailyCard api={api} root="library" />); await settle();
-  expect(screen.queryByRole("button", { name: /정리 안 한 팩/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /정리할 팩/ })).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "오늘의 결과 보기" })); await settle();
   expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
 });
@@ -414,7 +426,7 @@ it("keeps an older undecided pack reachable once no sealed pack is left", async 
   saveResult("library", result()); const older = { ...waitingPack, packId: "d-20261014", openedAt: "2026-10-14T01:00:00Z" };
   const { api } = apiFixture(state({ unopened: [], pendingKeep: [older, waitingPack] }));
   render(<HomeDailyCard api={api} root="library" />); await settle();
-  fireEvent.click(screen.getByRole("button", { name: "정리 안 한 팩 2" })); await settle(500);
+  fireEvent.click(screen.getByRole("button", { name: "정리할 팩 2개" })); await settle(500);
   expect(api.pack).toHaveBeenCalledWith("d-20261014");
   expect(screen.getAllByRole("checkbox")).toHaveLength(5);
 });

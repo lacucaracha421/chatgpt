@@ -1,11 +1,11 @@
-/* Tablet Home (HOME-REDESIGN-001): one column of the PC's parts, in the order of the PC's layout A. */
+/* Keep one scrolling surface for the calendar and tools in either orientation. */
 .home-tablet-layout { min-height:100%; display:flex; flex-direction:column; gap:var(--space-8); }
-.home-tablet-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-6); align-items:start; }
+.home-tablet-tools { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-6); align-items:start; min-width:0; }
 .home-tablet-card, .home-tablet-today { min-width:0; }
-/* 오늘의 카드 beside 전송 as on the PC (user 2026-10-18): the card takes only its own width, the send tile the rest and the card's height. */
-.home-tablet-pair.is-card { grid-template-columns:auto minmax(0,1fr); align-items:stretch; }
-.home-tablet-pair.is-card > .home-attention-section { min-width:0; display:flex; flex-direction:column; }
-.home-tablet-pair.is-card .ui-section-label { min-height:24px; }
+.home-tablet-tools .home-qmemo { grid-column:1 / -1; }
+@media (max-width:639px) {
+  .home-tablet-tools { grid-template-columns:minmax(0,1fr); }
+}
 
 /* Month calendar (HOME-CAL-001): the PC month grid with touch-sized controls; a sideways swipe pages months. */
 .home-tablet-month { touch-action:pan-y; }
@@ -30,8 +30,7 @@
 .home-day-sheet .ui-section-label--collapsible { min-height:48px; }
 .home-day-sheet textarea.ui-text-input.home-day__memo { min-height:112px; font-size:var(--type-body); }
 
-/* 전송 and 빠른 메모 side by side; 링크 보관 (its sheet) shares the link rows. */
-/* 빠른 메모 keeps a short box (user 2026-10-18). */
+/* The memo spans the width below the tools in portrait. */
 .home-attention-mobile textarea.ui-text-input.home-qmemo__text { flex:none; height:152px; min-height:0; font-size:var(--type-body); }
 .home-attention-mobile .home-qmemo__status .ui-button, .home-tab-links__status .ui-button { min-height:44px; }
 .home-tab-links__input { display:flex; align-items:center; gap:var(--space-2); background:var(--color-surface); border-radius:var(--radius-control); }
@@ -49,6 +48,3 @@
 .home-tab-links__row .home-tab-link { flex:1; min-width:0; }
 .home-tab-links__actions { display:flex; }
 .home-tab-links__actions .ui-button { min-height:44px; min-width:44px; }
-
-/* 전송: one tile with the shared TransferMark; 상세 keeps the list. */
-.home-tab-transfer__send { display:flex; flex-direction:column; align-items:center; justify-content:center; flex:1; width:100%; min-height:88px; padding:var(--space-3); border:0; border-radius:var(--radius-control); background:var(--color-surface); color:var(--color-text); font:inherit; }

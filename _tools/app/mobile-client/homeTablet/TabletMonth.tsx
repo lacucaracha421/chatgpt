@@ -32,7 +32,7 @@ export function TabletMonth({onOpenDay, ...props}: Omit<ComponentProps<typeof Ho
     const dx = end.clientX - start.x, dy = end.clientY - start.y;
     if (Math.abs(dx) >= SWIPE_DISTANCE && Math.abs(dx) > Math.abs(dy) * 1.5) onMonth(shiftMonth(month, dx < 0 ? 1 : -1));
   };
-  return <div className="home-tablet-month" onClick={onClick}
+  return <div className="home-tablet-month home-view--workspace" onClick={onClick}
     onTouchStart={event => { const point = event.touches[0]; touch.current = point ? {x: point.clientX, y: point.clientY} : null; }}
     onTouchEnd={onTouchEnd} onTouchCancel={() => { touch.current = null; }}>
     <HomeMonth {...props} chargeAmounts={false} onEnterPanel={onOpenDay} />

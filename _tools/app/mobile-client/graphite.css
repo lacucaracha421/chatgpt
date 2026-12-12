@@ -1,3 +1,5 @@
+@import "../src/home/homeWorkspace.css";
+
 /* Body also hosts the shared dialogs outside the retained tab views. */
 body[data-design="graphite"],
 .library-main[data-design="graphite"] { background: var(--color-bg); }
@@ -74,4 +76,119 @@ body[data-design="graphite"] .ui-segmented__thumb {
 body[data-design="graphite"] .ui-segmented__cell[data-segmented-active="true"],
 body[data-design="graphite"] .ui-segmented__cell[data-segmented-active="true"] .ui-segmented__count {
   color: var(--color-text);
+}
+
+/* Assets */
+.library-main[data-design="graphite"] .library-folder .home-cover-group,
+.library-main[data-design="graphite"] .all-covers {
+  border-radius: var(--radius-tile);
+  box-shadow: 0 0 0 1px var(--color-border);
+}
+.library-main[data-design="graphite"] :is(.home-cover-group, .all-covers) .home-cover { border-radius: 0; }
+.library-main[data-design="graphite"] .folder-caption strong,
+.library-main[data-design="graphite"] .result-name strong { font-weight: 600; font-size: var(--type-label); }
+.library-main[data-design="graphite"] .folder-caption .numeric,
+.library-main[data-design="graphite"] .library-all .numeric { font-size: var(--type-meta); }
+.library-main[data-design="graphite"] .gallery-date-heading__day {
+  color: var(--color-text);
+  font: 600 var(--type-label) / var(--gallery-date-heading-height) var(--font-ui);
+  font-variant-numeric: tabular-nums;
+}
+.library-main[data-design="graphite"] .gallery-date-heading__weekday { color: var(--color-muted); }
+.library-main[data-design="graphite"] .gallery-date-heading__count { margin-left: auto; }
+
+/* Home keeps one scroller for pull-to-refresh and restoring the selected day. */
+.library-main[data-design="graphite"] .home-attention-mobile { padding: 0; }
+.library-main[data-design="graphite"] .home-tablet-layout { gap: 0; }
+.library-main[data-design="graphite"] .home-tablet-month {
+  min-width: 0;
+  padding: var(--space-2) var(--mobile-gutter) var(--space-4);
+}
+.library-main[data-design="graphite"] .home-month__head {
+  order: 0;
+  padding: 0 0 var(--space-2);
+  gap: var(--space-1) var(--space-3);
+}
+.library-main[data-design="graphite"] .home-month__head .ui-button { margin-left: 0; }
+.library-main[data-design="graphite"] .home-month__totals dt,
+.library-main[data-design="graphite"] .home-month__head .home-link { font-size: var(--type-meta); }
+.library-main[data-design="graphite"] .home-month__nav {
+  background: var(--color-control);
+  border-radius: var(--radius-control);
+  gap: 0;
+}
+.library-main[data-design="graphite"] .home-month__nav .ui-button {
+  background: transparent;
+  color: var(--color-text);
+  border: 0;
+  box-shadow: none;
+  min-height: var(--touch-target);
+}
+.library-main[data-design="graphite"] .home-month__nav .ui-button:active:not(:disabled) {
+  background: var(--color-control-pressed);
+}
+/* The month scrolls with the page. Reserve enough room for all three chip
+   lines and the spending footer, even when the keyboard shortens the screen. */
+.library-main[data-design="graphite"] .home-cal--month {
+  --cal-chip-height: 20px;
+  --cal-cell-height: clamp(84px, calc((100dvh - 248px) / 6), 134px);
+  container: none;
+  flex: 1 0 auto;
+  grid-template-rows: auto repeat(6, minmax(auto, 1fr));
+}
+.library-main[data-design="graphite"] .home-cal--month .home-cal__day {
+  min-height: var(--cal-cell-height);
+  padding: var(--space-1);
+  gap: 2px;
+}
+.library-main[data-design="graphite"] .home-cal--month .home-cal__chips { gap: 2px; }
+.library-main[data-design="graphite"] .home-cal__day:has(.home-cal__chips > :nth-child(2)) { min-height: max(var(--cal-cell-height), 102px); }
+.library-main[data-design="graphite"] .home-cal__day:has(.home-cal__chips > :nth-child(3)) { min-height: max(var(--cal-cell-height), 124px); }
+.library-main[data-design="graphite"] .home-cal--month .home-cal__day[data-heat]:not([aria-selected="true"]) {
+  background: var(--cal-wash, var(--color-bg));
+}
+.library-main[data-design="graphite"] .home-cal__foot { margin-top: auto; }
+.library-main[data-design="graphite"] .home-tablet-tools {
+  padding: var(--space-4) var(--mobile-gutter);
+  border-top: 1px solid var(--color-border);
+  gap: var(--space-4);
+}
+.library-main[data-design="graphite"] .home-link { min-height: var(--touch-target); }
+.library-main[data-design="graphite"] .home-attention-section { gap: var(--space-2); }
+.library-main[data-design="graphite"] .home-attention-row { padding-inline: 0; }
+.library-main[data-design="graphite"] .home-tablet-today .ui-section-label__title { color: var(--home-task-ink); }
+.library-main[data-design="graphite"] .home-tablet-tools .home-qmemo .ui-section-label__title { color: var(--home-memo-ink); }
+.library-main[data-design="graphite"] textarea.ui-text-input.home-qmemo__text {
+  background: var(--home-memo-surface, var(--color-bg));
+  border: 1px solid var(--color-border-strong);
+  box-shadow: none;
+}
+.library-main[data-design="graphite"] textarea.ui-text-input.home-qmemo__text:focus {
+  border-color: var(--color-focus);
+}
+
+/* Wide tablets place the existing tools beside the month. Keep the same DOM
+   order, swipe gesture and double tap to open a day's sheet in both layouts. */
+@media (min-width: 1100px) and (orientation: landscape) {
+  .library-main[data-design="graphite"] .home-tablet-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(310px, 28vw, 364px);
+  }
+  .library-main[data-design="graphite"] .home-tablet-tools {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto 1fr;
+    align-items: stretch;
+    padding: var(--space-4);
+    background: var(--home-panel);
+    border-top: 0;
+    border-left: 1px solid var(--color-border-strong);
+  }
+  .library-main[data-design="graphite"] .home-tablet-tools > * + * {
+    border-top: 1px solid var(--color-border);
+    padding-top: var(--space-3);
+  }
+  .library-main[data-design="graphite"] textarea.ui-text-input.home-qmemo__text {
+    flex: 1 0 116px;
+    height: auto;
+  }
 }

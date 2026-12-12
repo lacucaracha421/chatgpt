@@ -196,7 +196,6 @@ export type HomeDayProps = {
   payments: PaymentEvent[];
   panelRef: RefObject<HTMLElement | null>;
   memoDelay?: number;
-  onToday(): void;
   onOpenSaved(): void;
   onOpenNotes(): void;
 };
@@ -208,13 +207,13 @@ export function HomeDay({ date, today, releases, savedCount, store, notesUnavail
   return <aside className="home-day" aria-label={`${Number(date.slice(5, 7))}월 ${Number(date.slice(8))}일 (${weekday})${holiday ? ` ${holiday}` : ""}`} ref={panelRef}>
     <div className="home-day__body" key={date}>
       {(savedCount > 0 || releases.length > 0) && <div className="home-day__col">
+        <DayReleases releases={releases} today={today} />
         {savedCount > 0 && <button type="button" className="home-attention-row home-day__saved" onClick={onOpenSaved}>
           <span className="home-attention-mark" aria-hidden="true"><PhotoIcon /></span>
           <span className="home-attention-copy"><span>저장한 이미지</span></span>
           <span className="home-attention-value numeric">{savedCount.toLocaleString()}장</span>
           <ChevronRightIcon aria-hidden="true" />
         </button>}
-        <DayReleases releases={releases} today={today} />
       </div>}
       <div className="home-day__col">
         <DayMemo date={date} store={store} saved={memo} conflict={memoNote?.conflict ? memoNote : null} unavailable={notesUnavailable} syncing={syncing} onOpenNotes={onOpenNotes} delay={memoDelay} />

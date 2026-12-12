@@ -17,7 +17,8 @@ const noCards: readonly CardData[] = [];
 export interface KeepActions {
   /**
    * Sends the chosen server slots and returns the pack as the server decided it (kept flags,
-   * serials). `refused`: the pack was already decided elsewhere or its keep window had closed.
+   * serials). An empty list finishes the pack without adding cards. `refused`: the pack was
+   * already decided elsewhere or its keep window had closed.
    */
   onKeep: (slots: number[]) => Promise<{ cards: readonly CardData[]; refused?: KeepRefusal }>;
   /** Leaves the pack undecided; it stays listed as waiting for a decision. */
@@ -45,7 +46,7 @@ export function PackOpening({ cards: suppliedCards = noCards, cover, onClose, lo
   const [undecided, setUndecided] = useState(suppliedUndecided);
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const [saved, setSaved] = useState<ReadonlySet<string>>(() => new Set());
-  const [saving, setSaving] = useState(false), [keepError, setKeepError] = useState(false), [refused, setRefused] = useState<KeepRefusal>();
+  const [saving, setSaving] = useState(false), [keepError, setKeepError] = useState<string | null>(null), [refused, setRefused] = useState<KeepRefusal>();
   const stage = useRef<HTMLDivElement>(null), wrapper = useRef<HTMLDivElement>(null), stack = useRef<HTMLDivElement>(null), grid = useRef<HTMLDivElement>(null);
   const [burst, setBurst] = useState(false);
   const cutinRoot = useRef<HTMLDivElement>(null), cutinDim = useRef<HTMLDivElement>(null), cutinCard = useRef<HTMLDivElement>(null), cutinBanner = useRef<HTMLSpanElement>(null);
@@ -227,27 +228,36 @@ export function PackOpening({ cards: suppliedCards = noCards, cover, onClose, lo
   };
   const canReveal = phase === "reveal" && !revealingAll;
   const picking = !!keep && undecided && phase === "results";
+  const keepNone = selected.size === 0;
   const toggle = (id: string) => {
     if (!picking || saving) return;
+    setKeepError(null);
     setSelected(previous => { const next = new Set(previous); if (!next.delete(id)) next.add(id); return next; });
   };
   const saveSelection = async () => {
-    if (!keep || saving || selected.size === 0) return;
+    if (!keep || !picking || saving) return;
     const slots = cards.flatMap((card, index) => selected.has(card.id) ? [card.slot ?? index] : []);
-    setSaving(true); setKeepError(false);
+    setSaving(true); setKeepError(null);
     try {
       const next = await keep.onKeep(slots);
       if (!mounted.current) return;
       // The server's kept flags, not the local selection: a retried keep answers with the first decision.
-      setLoaded(next.cards); setSaved(new Set(next.cards.filter(card => card.kept).map(card => card.id)));
+      const kept = next.cards.filter(card => card.kept);
+      if (keepNone && !next.refused && kept.length === 0) { onClose(); return; }
+      setLoaded(next.cards); setSaved(new Set(kept.map(card => card.id)));
       setRefused(next.refused); setUndecided(false);
-    } catch { if (mounted.current) setKeepError(true); }
+    } catch { if (mounted.current) setKeepError(keepNone ? "팩 정리를 완료하지 못했습니다. 다시 시도해 주세요." : "앨범에 넣지 못했습니다. 다시 시도해 주세요."); }
     finally { if (mounted.current) setSaving(false); }
   };
   const inAlbum = (card: CardData) => !picking && phase === "results" && (!!card.kept || saved.has(card.id));
+  const discoveries = cards.filter(card => card.isNew).length;
   const resultText = refused === "expired" ? "정리할 수 있는 기간이 지나 앨범에 넣지 못했습니다"
     : refused === "decided" ? `이미 정리된 팩입니다${saved.size ? ` · 앨범에 ${saved.size}장` : ""}`
-    : saved.size ? `앨범에 ${saved.size}장을 넣었습니다` : `공개 완료 · ${cards.length}장 · ${cards.filter(card => card.isNew).length}장 새로 발견`;
+    : saved.size ? `앨범에 ${saved.size}장을 넣었습니다` : `공개 완료 · ${cards.length}장 · ${discoveries}장 새로 발견`;
+  const status = phase === "pack" ? "윗 띠를 누르거나 오른쪽으로 밀어서 뜯기 · Enter로 뜯기"
+    : phase === "opening" ? "팩에서 카드를 꺼냅니다"
+    : phase === "results" ? (picking ? "앨범에 넣을 카드를 고르세요. 완료하면 다시 고를 수 없어요." : resultText)
+    : bestWaiting ? "마지막 한 장은 직접 뒤집어 보세요" : "카드를 눌러 뒤집기 · 모두 공개는 가장 좋은 카드 한 장을 남겨 둡니다";
   return <div className="lkm-cards pack-opening" style={printVariables} data-phase={phase} data-reduced-motion={reduced}>
     <div className="pack-opening__toolbar"><span>오늘의 카드</span><div>{phase !== "pack" && phase !== "results" && <Button onClick={skip}>건너뛰기</Button>}{onAlbum && phase === "results" && <Button onClick={onAlbum}>앨범</Button>}<Button onClick={onClose}>닫기</Button></div></div>
     <div className="pack-opening__stage" ref={stage}>
@@ -270,9 +280,22 @@ export function PackOpening({ cards: suppliedCards = noCards, cover, onClose, lo
         <div className="cutin-banner"><span ref={cutinBanner} style={{ opacity: 0 }}><small>LR · 별빛 한정{cutin.serial ? ` · ${cutin.serial}` : ""}</small><b>{cutin.characterName}</b></span></div>
       </div>}
     </div>
-    <div className="pack-opening__footer">{error && <p role="alert">팩을 열지 못했습니다. 다시 시도해 주세요.</p>}{keepError && <p role="alert">앨범에 넣지 못했습니다. 다시 시도해 주세요.</p>}<p role="status"><BusyLabel busy={pending || saving} delay={400} idle={phase === "pack" ? "윗 띠를 누르거나 오른쪽으로 밀어서 뜯기 · Enter로 뜯기" : phase === "opening" ? "팩에서 카드를 꺼냅니다" : phase === "results" ? (picking ? `앨범에 넣을 카드를 눌러 고르세요 · ${resultText}` : resultText) : bestWaiting ? "마지막 한 장은 직접 뒤집어 보세요" : "카드를 눌러 뒤집기 · 모두 공개는 가장 좋은 카드 한 장을 남겨 둡니다"}>{saving ? "앨범에 넣는 중" : "팩을 여는 중"}</BusyLabel></p>
-      {phase === "results" && <div className="pack-opening__results" aria-label="등급별 결과">{[...cardTiers].reverse().map(tier => { const count = cards.filter(card => card.tier === tier).length; return count ? <span key={tier}>{tier.toUpperCase()} {count}장</span> : null; })}</div>}
-      {picking && <div className="pack-opening__keep"><Button variant="primary" disabled={selected.size === 0 || saving} onClick={() => { void saveSelection(); }}>{`앨범에 넣기 (${selected.size}장)`}</Button><Button disabled={saving} onClick={keep!.onLater}>나중에</Button></div>}
+    <div className="pack-opening__footer">
+      {error && <p role="alert">팩을 열지 못했습니다. 다시 시도해 주세요.</p>}
+      {keepError && <p role="alert">{keepError}</p>}
+      <p role="status"><BusyLabel busy={pending || saving} delay={400} idle={status}>
+        {saving ? (keepNone ? "팩 정리 중" : "앨범에 넣는 중") : "팩을 여는 중"}
+      </BusyLabel></p>
+      {phase === "results" && <div className="pack-opening__results" aria-label="등급별 결과">
+        {picking && discoveries > 0 && <span>{discoveries}장 새로 발견</span>}
+        {[...cardTiers].reverse().map(tier => { const count = cards.filter(card => card.tier === tier).length; return count ? <span key={tier}>{tier.toUpperCase()} {count}장</span> : null; })}
+      </div>}
+      {picking && <div className="pack-opening__keep">
+        <Button variant={keepNone ? "secondary" : "primary"} disabled={saving} onClick={() => { void saveSelection(); }}>
+          {keepNone ? "넣지 않고 완료" : `앨범에 넣기 (${selected.size}장)`}
+        </Button>
+        <Button disabled={saving} onClick={keep.onLater}>나중에</Button>
+      </div>}
       {phase === "reveal" && cards.length - revealed.size > 1 && <Button disabled={revealingAll} onClick={() => { void all(); }}>모두 공개</Button>}
     </div>
   </div>;

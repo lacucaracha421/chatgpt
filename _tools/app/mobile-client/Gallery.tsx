@@ -85,8 +85,6 @@ const observeShownRect = (instance: Virtualizer<HTMLDivElement, Element>, callba
   observeElementRect(instance, rect => { if (rect.width > 0 && rect.height > 0) callback(rect); });
 /** Keep a bounded row cushion so a fast fling still paints neutral tiles while thumbs arrive. */
 export const GALLERY_ROW_OVERSCAN = 8;
-const GALLERY_TILE_GAP = 10;
-const GALLERY_ROW_GAP = GALLERY_TILE_GAP;
 /** Range selection scrolls the list while the finger is this close to its top or bottom edge, up to this many px per frame at the edge. */
 const RANGE_EDGE = 96, RANGE_SPEED = 14;
 /** A typical tile is about three-quarters as wide as it is tall; the static placeholder pattern uses it for its column count. */
@@ -104,12 +102,8 @@ const mobileGalleryRowAccessors: GalleryRowAccessors<Asset, GalleryRowItem> = {
   })),
 };
 
-function rowSize(row: JustifiedGalleryRow<GalleryRowItem> & {spacer?:boolean}) {
-  if(row.spacer)return row.height;
-  return row.height + (row.dateHeadings?.length ? GALLERY_DATE_HEADING_HEIGHT : 0) + GALLERY_ROW_GAP;
-}
-
-export function Gallery({restoredFromCache=false, arrivalScope, items, density, identity, restoreScroll, onScroll, onOpen, onReady, onNearEnd, paused, privacy=false, intro, onRefresh, busy=false, stale=false, scrubberHidden=false, scrubberSort, selectedIds, favoritesView=false, onSelectAsset, onToggleSelection, onReplaceSelection, onClearSelection, sparse, folderScope, hasMore=false,columns}: {sparse?:SparseGallerySource;
+export function Gallery({tileGap=10, restoredFromCache=false, arrivalScope, items, density, identity, restoreScroll, onScroll, onOpen, onReady, onNearEnd, paused, privacy=false, intro, onRefresh, busy=false, stale=false, scrubberHidden=false, scrubberSort, selectedIds, favoritesView=false, onSelectAsset, onToggleSelection, onReplaceSelection, onClearSelection, sparse, folderScope, hasMore=false,columns}: {sparse?:SparseGallerySource;
+  /** One gap for tile placement, sparse rows, placeholders and scroll anchors. */tileGap?:number;
   /** Keep the screen transition without replaying the first batch on a verified return. */
   restoredFromCache?:boolean;
   /** Fixed columns for the character profile's asset section; uses the same tiles and viewer. */columns?:number;
@@ -146,30 +140,34 @@ export function Gallery({restoredFromCache=false, arrivalScope, items, density, 
   },[intro!=null]);
   const [measuredWidth, setWidth] = useState<number>();
   const width = measuredWidth ?? 600;
+  const rowSize = useCallback((row: JustifiedGalleryRow<GalleryRowItem> & {spacer?:boolean}) => {
+    if(row.spacer)return row.height;
+    return row.height + (row.dateHeadings?.length ? GALLERY_DATE_HEADING_HEIGHT : 0) + tileGap;
+  }, [tileGap]);
   const sort = useMemo<ScrubberSort>(() => sparse ? {kind:'toc',totalCount:sparse.toc.totalCount,buckets:sparse.toc.buckets} : scrubberSort ?? {kind:'date',values:items.map(asset => asset.collected_at ?? asset.created_at)}, [items, scrubberSort, sparse?.toc]);
   const rows = useMemo<SparseRow<GalleryRowItem>[]>(() => {
     const target=rowHeight(density,width);
     if(columns&&!sparse){
-      const cell=(width-GALLERY_TILE_GAP*(columns-1))/columns,rows:SparseRow<GalleryRowItem>[]=[];
+      const cell=(width-tileGap*(columns-1))/columns,rows:SparseRow<GalleryRowItem>[]=[];
       for(let start=0;start<items.length;start+=columns){
         const assets=items.slice(start,start+columns),height=Math.max(...assets.map(asset=>cell/ratio(asset)));
         rows.push({height,items:assets.map((asset,index)=>({asset,index:start+index,width:cell,height:cell/ratio(asset)})),startIndex:start,count:assets.length,key:assets[0].id});
       }
       return rows;
     }
-    if(!sparse)return buildJustifiedGalleryRows(items,width,target,GALLERY_TILE_GAP,sort.kind==='date',false,mobileGalleryRowAccessors).map(row=>({...row,startIndex:row.items[0]?.index??0,count:row.items.length,key:row.items[0]?.asset.id??'empty'}));
+    if(!sparse)return buildJustifiedGalleryRows(items,width,target,tileGap,sort.kind==='date',false,mobileGalleryRowAccessors).map(row=>({...row,startIndex:row.items[0]?.index??0,count:row.items.length,key:row.items[0]?.asset.id??'empty'}));
     const visible=new Map(items.map((asset,index)=>[asset.id,{asset,index}]));
     return sparseGalleryRows(sparse,(start)=>{
       const range=sparse.ranges.find(range=>range.startIndex===start)!;
       const positions=new Map(range.items.map((asset,index)=>[asset.id,start+index]));
       const assets=range.items.flatMap(asset=>visible.has(asset.id)?[visible.get(asset.id)!.asset]:[]);
-      return buildJustifiedGalleryRows(assets,width,target,GALLERY_TILE_GAP,true,false,mobileGalleryRowAccessors).map(row=>{
+      return buildJustifiedGalleryRows(assets,width,target,tileGap,true,false,mobileGalleryRowAccessors).map(row=>{
         const packed=row.items.map(item=>({...item,index:visible.get(item.asset.id)!.index,globalIndex:positions.get(item.asset.id)!}));
         return {...row,items:packed,startIndex:packed[0]?.globalIndex??start,count:packed.length?(packed[packed.length-1].globalIndex!-packed[0].globalIndex!+1):0,key:packed[0]?.asset.id??`empty:${start}`};
       });
-    },rowSize,(target+GALLERY_ROW_GAP)/Math.max(1,width/target));
-  }, [items, width, density, sort.kind, sparse?.ranges,sparse?.toc,columns]);
-  const rowsHeight=useMemo(()=>rows.reduce((height,row)=>height+rowSize(row),0),[rows]);
+    },rowSize,(target+tileGap)/Math.max(1,width/target));
+  }, [items, width, density, sort.kind, sparse?.ranges,sparse?.toc,columns,tileGap,rowSize]);
+  const rowsHeight=useMemo(()=>rows.reduce((height,row)=>height+rowSize(row),0),[rows,rowSize]);
   const pagedExtent=useRef({identity,height:0});
   const seekController=useRef<AbortController|null>(null),backgroundController=useRef<AbortController|null>(null);
   const [destination,setDestination]=useState<{index:number;controller:AbortController}|null>(null);
@@ -180,7 +178,7 @@ export function Gallery({restoredFromCache=false, arrivalScope, items, density, 
     const result:number[]=[];let height=0;
     for(let i=first;i<rows.length&&!rows[i].spacer&&height<(parent.current?.clientHeight||1000)+rowHeight(density,width);i++){result.push(i);height+=rowSize(rows[i]);}
     return result;
-  },[destination,rows,density,width]);
+  },[destination,rows,density,width,rowSize]);
   const oldRows = useRef(rows);
   const rowsIdentity=useRef(identity);
   const offsetPublisher=useRef<((offset:number,scrolling:boolean)=>void)|null>(null);
@@ -212,7 +210,7 @@ export function Gallery({restoredFromCache=false, arrivalScope, items, density, 
     }
     oldRows.current = rows;
     rowsIdentity.current=identity;
-  }, [rows, virtualizer, introHeight, identity]);
+  }, [rows, virtualizer, introHeight, identity,rowSize]);
   useEffect(()=>{
     seekController.current?.abort();backgroundController.current?.abort();setDestination(null);
     return()=>{seekController.current?.abort();backgroundController.current?.abort();};
@@ -224,7 +222,7 @@ export function Gallery({restoredFromCache=false, arrivalScope, items, density, 
     if(!sparse)return;
     // Publish rows offscreen first. Current tiles remain mounted until their destination decodes.
     const screenAssets=(assets:Asset[],startIndex:number)=>{
-      const packed=buildJustifiedGalleryRows(assets,width,rowHeight(density,width),GALLERY_TILE_GAP,true,false,mobileGalleryRowAccessors);
+      const packed=buildJustifiedGalleryRows(assets,width,rowHeight(density,width),tileGap,true,false,mobileGalleryRowAccessors);
       const first=packed.findIndex(row=>row.items.some(item=>item.index===index-startIndex));
       const selected:Asset[]=[];let height=0;
       for(let i=Math.max(0,first);i<packed.length&&height<(parent.current?.clientHeight||1000)+rowHeight(density,width);i++){selected.push(...packed[i].items.map(item=>item.asset));height+=rowSize(packed[i]);}
@@ -241,7 +239,7 @@ export function Gallery({restoredFromCache=false, arrivalScope, items, density, 
       if(loaded&&!controller.signal.aborted)setDestination({index,controller});
       else if(!controller.signal.aborted){controller.abort();setGapRetry(value=>value+1);}
     });
-  },[sparse,density,width,privacy]);
+  },[sparse,density,width,privacy,tileGap,rowSize]);
   useEffect(()=>{
     if(!destination || !destinationRows.length || destination.controller.signal.aborted)return;
     const scroll=parent.current;if(!scroll)return;
@@ -258,8 +256,8 @@ export function Gallery({restoredFromCache=false, arrivalScope, items, density, 
       destination.controller.abort();setDestination(null);
     });
     return()=>{live=false;};
-  },[destination,destinationRows,rows,introHeight,onScroll]);
-  const indexAtScroll=useCallback(()=>galleryAnchor(rows,(parent.current?.scrollTop??0)-introHeight,rowSize)?.index??0,[rows,introHeight]);
+  },[destination,destinationRows,rows,introHeight,onScroll,rowSize]);
+  const indexAtScroll=useCallback(()=>galleryAnchor(rows,(parent.current?.scrollTop??0)-introHeight,rowSize)?.index??0,[rows,introHeight,rowSize]);
   // A cached character page may arrive after its navigation identity committed.
   const restoredScope=useRef({identity,folderScope});
   // A saved offset belongs to the measured layout. Anchoring a row from the
@@ -299,13 +297,13 @@ export function Gallery({restoredFromCache=false, arrivalScope, items, density, 
     pagedExtent.current.height=Math.max(pagedExtent.current.height,viewportTop-introHeight+viewportHeight);
   const canvasHeight=Math.max(reportedHeight,sparse?0:pagedExtent.current.height);
   const target=rowHeight(density,width);
-  const placeholderColumns=columns??Math.max(1,Math.round((width+GALLERY_TILE_GAP)/(target*GALLERY_PLACEHOLDER_ASPECT+GALLERY_TILE_GAP)));
-  const tileWidth=(width-GALLERY_TILE_GAP*(placeholderColumns-1))/placeholderColumns;
+  const placeholderColumns=columns??Math.max(1,Math.round((width+tileGap)/(target*GALLERY_PLACEHOLDER_ASPECT+tileGap)));
+  const tileWidth=(width-tileGap*(placeholderColumns-1))/placeholderColumns;
   // The background exists even when momentum moves beyond every mounted virtual row.
   // No offset-dependent placeholder DOM or scroll state is needed to paint it.
   const canvasStyle:CSSProperties & Record<string,string|number>={height:canvasHeight,
-    '--gallery-placeholder-height':`${target}px`, '--gallery-placeholder-pitch':`${target+GALLERY_ROW_GAP}px`,
-    '--gallery-placeholder-width':`${tileWidth}px`, '--gallery-placeholder-column-pitch':`${tileWidth+GALLERY_TILE_GAP}px`};
+    '--gallery-placeholder-height':`${target}px`, '--gallery-placeholder-pitch':`${target+tileGap}px`,
+    '--gallery-placeholder-width':`${tileWidth}px`, '--gallery-placeholder-column-pitch':`${tileWidth+tileGap}px`};
   const lastRow = virtualRows.length ? virtualRows[virtualRows.length - 1].index : -1;
   useEffect(() => {
     const element = parent.current;
@@ -318,7 +316,7 @@ export function Gallery({restoredFromCache=false, arrivalScope, items, density, 
     }
     prefetchThumbnails(ahead, controller.signal);
     return () => controller.abort();
-  }, [lastRow, rows, paused, privacy]);
+  }, [lastRow, rows, paused, privacy,rowSize]);
   // The loaded row boundary, not an estimated/reserved scrollHeight, owns paging.
   // This also continues loading after a response while the viewport is still beyond it.
   const checkEnd = () => {const element = parent.current; if (!sparse && !paused && element && element.clientHeight > 0 && introHeight + rowsHeight - element.scrollTop - element.clientHeight < element.clientHeight) onNearEnd();};
@@ -406,7 +404,7 @@ export function Gallery({restoredFromCache=false, arrivalScope, items, density, 
           ? packedHeadings.map(heading => {
             const start = itemOffset;
             itemOffset += heading.count;
-            return <div key={`${heading.label}-${heading.left}`} className="gallery-row-segment" style={{width: heading.width, gap: GALLERY_TILE_GAP}}>{row.items.slice(start, start + heading.count).map(renderTile)}</div>;
+            return <div key={`${heading.label}-${heading.left}`} className="gallery-row-segment" style={{width: heading.width, gap: tileGap}}>{row.items.slice(start, start + heading.count).map(renderTile)}</div>;
           })
           : row.items.map(renderTile);
         return <div className="gallery-justified-unit" data-gallery-row={row.key} inert={destinationRows.includes(virtual.index)||undefined} key={virtual.key} style={{height: rowSize(row), transform: `translateY(${virtual.start-introHeight}px)`}}>
@@ -415,7 +413,7 @@ export function Gallery({restoredFromCache=false, arrivalScope, items, density, 
             {heading.weekday && <span className="gallery-date-heading__weekday">{heading.weekday}</span>}
             {heading.count > 1 && <span className="gallery-date-heading__count">{heading.count.toLocaleString()}</span>}
           </div>)}
-          <div className="gallery-row" style={{top: hasDateHeadings ? GALLERY_DATE_HEADING_HEIGHT : 0, height: row.height, gap: packedHeadings ? GALLERY_TILE_GAP * 4 : GALLERY_TILE_GAP}}>{tileContent}</div>
+          <div className="gallery-row" style={{top: hasDateHeadings ? GALLERY_DATE_HEADING_HEIGHT : 0, height: row.height, gap: packedHeadings ? tileGap * 4 : tileGap}}>{tileContent}</div>
         </div>;
       })}
     </div>

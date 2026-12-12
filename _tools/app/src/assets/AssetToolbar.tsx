@@ -1,6 +1,7 @@
 import type { AssetDurationFilter } from "../shared/assetDurationFilter";
 import { usePrivacy } from "../privacy/PrivacyContext";
-import { ArrowsUpDownIcon } from "@heroicons/react/24/outline";
+import { useGraphite } from "../layout/AppShell";
+import { ArrowsUpDownIcon, ViewColumnsIcon } from "@heroicons/react/24/outline";
 import { useContext, type MouseEvent, type ReactNode } from "react";
 import { ActiveFilterChip } from "../shared/ui/ActiveFilterChip";
 import { SegmentedControl } from "../shared/ui/SegmentedControl";
@@ -66,6 +67,7 @@ export function AssetToolbar({
   scopeControl, scopeHelp, galleryLayout = "masonry", onGalleryLayoutChange, view: rawView, classifications, albums, collections = [], sort, mediaFilter, aspectFilter, durationFilter = "all", onDurationFilterChange, metadataVisible, privacyMode, thumbnailRowHeight,
   onSortChange, onMediaFilterChange, onAspectFilterChange, onMetadataVisibleChange, onPrivacyModeChange, onThumbnailRowHeightChange, onReshuffle, inspectorOpen = false, inspectorAvailable = false, onInspectorOpenChange, title, titleAccessory, trailingAccessory, titleLeading, titleContent, status, actions, ariaLabel = "자산 도구",
 }: AssetToolbarProps) {
+  const graphite = useGraphite();
   const {nsfwFilter} = usePrivacy();
   void metadataVisible;
   void onMetadataVisibleChange;
@@ -101,7 +103,12 @@ export function AssetToolbar({
       inspectorOpen={inspectorOpen} inspectorAvailable={inspectorAvailable} onInspectorOpenChange={onInspectorOpenChange} />;
 
   return <>
-    <ViewToolbar title={location} titleContent={titleContent} actions={actions} ariaLabel={ariaLabel} leadingAction={titleLeading} titleAccessory={<>{registration}{titleAccessory}{hiddenFilterLabel && <ActiveFilterChip label={hiddenFilterLabel} onClear={clearViewFilters} />}{nonDefaultSort && <ActiveFilterChip label={nonDefaultSort} groupLabel="보기 정렬" clearLabel="정렬 초기화" icon={<ArrowsUpDownIcon aria-hidden="true" />} onClear={clearSort} />}</>} trailingAction={<div className="asset-toolbar__controls" ref={element => { element?.querySelector(".asset-toolbar__quiet-menu")?.setAttribute("aria-description", summary); }}>{trailingAccessory}{showMediaSwitch && onMediaFilterChange && <SegmentedControl className="asset-toolbar__media-switch" label="종류" options={MEDIA_OPTIONS} value={mediaFilter} onChange={onMediaFilterChange} />}{viewControls}</div>} chrome={{
+    <ViewToolbar title={location} titleContent={titleContent} actions={actions} ariaLabel={ariaLabel} leadingAction={titleLeading} titleAccessory={<>{registration}{titleAccessory}{hiddenFilterLabel && <ActiveFilterChip label={hiddenFilterLabel} onClear={clearViewFilters} />}{nonDefaultSort && <ActiveFilterChip label={nonDefaultSort} groupLabel="보기 정렬" clearLabel="정렬 초기화" icon={<ArrowsUpDownIcon aria-hidden="true" />} onClear={clearSort} />}</>} trailingAction={<div className="asset-toolbar__controls" ref={element => { element?.querySelector(".asset-toolbar__quiet-menu")?.setAttribute("aria-description", summary); }}>{trailingAccessory}{showMediaSwitch && onMediaFilterChange && <SegmentedControl className="asset-toolbar__media-switch" label="종류" options={MEDIA_OPTIONS} value={mediaFilter} onChange={onMediaFilterChange} />}{viewControls}
+        {graphite && inspectorAvailable && onInspectorOpenChange &&
+          <button className="asset-toolbar__info" type="button" aria-label="에셋 정보" title="에셋 정보 (I)" aria-pressed={inspectorOpen} onClick={() => onInspectorOpenChange(!inspectorOpen)}>
+            <ViewColumnsIcon aria-hidden="true" />
+          </button>}
+      </div>} chrome={{
       summary,
       status: privacyMode || nsfwFilter || status ? <>{status}{(privacyMode || nsfwFilter) && <span>{[privacyMode ? "비공개 모드" : "", nsfwFilter ? "NSFW 필터" : ""].filter(Boolean).join(" · ")}</span>}</> : undefined,
     }} />

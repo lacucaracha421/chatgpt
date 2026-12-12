@@ -48,13 +48,12 @@ async function openPack(api: TabletCardsApi) {
   fireEvent.keyDown(screen.getByRole('button', {name: /팩 뜯기/}), {key: 'Enter'}); await settle(500);
 }
 
-it('shows the pack, remaining count, bonus note, reset time and the album total', async () => {
+it('shows the pack, remaining count, bonus note and the album total', async () => {
   const api = apiFixture(state({bonusGranted: true})), album = vi.fn();
   show(api, {onOpenAlbum: album}); await settle();
   expect(screen.getByRole('region', {name: '오늘의 카드'})).toBeTruthy();
   expect(screen.getByText('남은 팩 1')).toBeTruthy();
-  expect(screen.getByText('오늘 50장 저장 · 보너스 팩')).toBeTruthy();
-  expect(screen.getByText(/^\d\d:\d\d 새 팩 증정$/)).toBeTruthy();
+  expect(screen.getByText('보너스 팩 지급')).toBeTruthy();
   expect(api.art).toHaveBeenCalledWith('cover1');
   fireEvent.click(screen.getByRole('button', {name: '앨범 1'}));
   expect(album).toHaveBeenCalledOnce();
@@ -84,8 +83,7 @@ it('tears, draws once with a stored retry key, and reuses that key after a faile
 
 it('starts the keep step with nothing selected; tapping a card marks it and keep sends only that slot', async () => {
   const api = apiFixture(); await openPack(api);
-  const keepButton = screen.getByRole('button', {name: '앨범에 넣기 (0장)'});
-  expect((keepButton as HTMLButtonElement).disabled).toBe(true);
+  expect((screen.getByRole('button', {name: '넣지 않고 완료'}) as HTMLButtonElement).disabled).toBe(false);
   expect(screen.queryAllByRole('checkbox', {checked: true})).toHaveLength(0);
   const slots = [...document.querySelectorAll<HTMLElement>('.pack-opening__slot')];
   expect(slots).toHaveLength(5);
@@ -133,13 +131,12 @@ it('shows a pack another device already decided instead of asking to retry the k
 });
 
 it('shows the stored result of the newest pack without any open request and replays it as results', async () => {
-  saveResult('tablet', {...result(), packId: 'b-20261015'}); const api = apiFixture(state({unopened: [], bonusGranted: true, nextResetAt: new Date(2026, 9, 16, 7, 35).toISOString()}));
+  saveResult('tablet', {...result(), packId: 'b-20261015'}); const api = apiFixture(state({unopened: [], bonusGranted: true}));
   show(api); await settle();
   expect(screen.queryByText('남은 팩 없음')).toBeNull();
   expect(screen.getByRole('img', {name: /LR 서버 카드 4/})).toBeTruthy();
   expect(screen.queryByText('LR · 서버 카드 4')).toBeNull();
-  expect(screen.getByText('07:35 새 팩 증정')).toBeTruthy();
-  expect(screen.queryByText('오늘 50장 저장 · 보너스 팩')).toBeNull();
+  expect(screen.queryByText('보너스 팩 지급')).toBeNull();
   expect(screen.queryByRole('button', {name: '결과 보기'})).toBeNull();
   expect(within(screen.getByRole('region', {name: '오늘의 카드'})).getAllByRole('button')).toHaveLength(2);
   expect(api.open).not.toHaveBeenCalled();
@@ -160,15 +157,17 @@ it('recovers a pack opened on another device and shows it as already opened', as
   expect(screen.queryByRole('button', {name: '카드 뒤집기'})).toBeNull();
 });
 
-it('lists packs waiting for a decision and reopens one at the keep step', async () => {
+it('reopens a pending pack and lets the player finish without adding cards', async () => {
   const waiting = [{packId: 'd-20261014', openedAt: '2026-10-14T01:00:00Z', expiresAt: '2026-10-21T01:00:00Z'}];
   const api = apiFixture(state({pendingKeep: waiting}));
   vi.mocked(api.open).mockResolvedValue(result(true));
   show(api); await settle();
-  fireEvent.click(screen.getByRole('button', {name: '정리 안 한 팩 1'})); await settle();
+  fireEvent.click(screen.getByRole('button', {name: '정리할 팩 1개'})); await settle();
   expect(api.pack).toHaveBeenCalledWith('d-20261014');
   expect(document.querySelector('.pack-opening')?.getAttribute('data-phase')).toBe('results');
-  expect((screen.getByRole('button', {name: '앨범에 넣기 (0장)'}) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', {name: '넣지 않고 완료'})); await settle(500);
+  expect(api.keep).toHaveBeenCalledWith('d-20261014', expect.any(String), []);
+  expect(screen.queryByRole('dialog')).toBeNull();
 });
 
 it('opens today’s undecided result by tapping the card when no packs remain', async () => {
@@ -176,10 +175,10 @@ it('opens today’s undecided result by tapping the card when no packs remain', 
   const pendingKeep = [{packId: 'd-20261015', openedAt: '2026-10-15T01:00:00Z', expiresAt: '2026-10-22T01:00:00Z'}];
   const api = apiFixture(state({unopened: [], pendingKeep}));
   show(api); await settle();
-  expect(screen.queryByRole('button', {name: '정리 안 한 팩 1'})).toBeNull();
+  expect(screen.queryByRole('button', {name: '정리할 팩 1개'})).toBeNull();
   fireEvent.click(screen.getByRole('button', {name: '오늘의 결과 보기'})); await settle();
   expect(screen.getAllByRole('checkbox')).toHaveLength(5);
-  expect((screen.getByRole('button', {name: '앨범에 넣기 (0장)'}) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole('button', {name: '넣지 않고 완료'})).toBeTruthy();
   expect(api.open).not.toHaveBeenCalled();
 });
 
@@ -188,7 +187,7 @@ it('keeps an older undecided pack reachable once no sealed pack is left', async 
   const pendingKeep = [{packId: 'd-20261014', openedAt: '2026-10-14T01:00:00Z', expiresAt: '2026-10-21T01:00:00Z'}, {packId: 'd-20261015', openedAt: '2026-10-15T01:00:00Z', expiresAt: '2026-10-22T01:00:00Z'}];
   const api = apiFixture(state({unopened: [], pendingKeep}));
   show(api); await settle();
-  fireEvent.click(screen.getByRole('button', {name: '정리 안 한 팩 2'})); await settle();
+  fireEvent.click(screen.getByRole('button', {name: '정리할 팩 2개'})); await settle();
   expect(api.pack).toHaveBeenCalledWith('d-20261014');
   expect(screen.getAllByRole('checkbox')).toHaveLength(5);
 });
@@ -199,7 +198,7 @@ it('says so when a waiting pack cannot be loaded, and retries', async () => {
   vi.mocked(api.open).mockResolvedValue(result(true));
   vi.mocked(api.pack).mockRejectedValueOnce(new Error('offline'));
   show(api); await settle();
-  fireEvent.click(screen.getByRole('button', {name: '정리 안 한 팩 1'})); await settle();
+  fireEvent.click(screen.getByRole('button', {name: '정리할 팩 1개'})); await settle();
   expect(screen.getByRole('alert').textContent).toContain('정리 안 한 팩을 불러오지 못했습니다');
   fireEvent.click(screen.getByRole('button', {name: '다시 시도'})); await settle();
   expect(screen.queryByRole('alert')).toBeNull();

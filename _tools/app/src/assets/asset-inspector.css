@@ -284,3 +284,205 @@
   overflow-wrap: anywhere;
 }
 
+/* The dock shares the gallery's height. Leave the viewer's overlay and inline
+   inspectors on their own layouts. */
+.app-shell[data-design="graphite"] .asset-browser__workspace[data-info-open="true"] {
+  grid-template-columns: minmax(0, 1fr) min(var(--inspector-width), 42%);
+}
+
+.app-shell[data-design="graphite"] .asset-inspector--docked {
+  padding: calc(var(--space-4) + var(--space-1)) var(--space-4) var(--space-6);
+  background: var(--color-panel);
+  border-left: 1px solid var(--color-border);
+  color: var(--color-text);
+  font-size: var(--type-label);
+  line-height: 1.4;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.app-shell[data-design="graphite"] .asset-inspector--docked .asset-inspector__header {
+  align-items: start;
+  margin-bottom: var(--space-4);
+}
+
+.app-shell[data-design="graphite"] .asset-inspector__header h2 {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+  font-size: var(--type-title);
+  font-weight: 670;
+  letter-spacing: -.035em;
+  line-height: 1.25;
+  user-select: text;
+}
+
+.app-shell[data-design="graphite"] .asset-inspector--docked .ui-button--icon {
+  flex: none;
+  color: var(--color-muted);
+}
+
+.app-shell[data-design="graphite"] .asset-inspector__quick-actions {
+  display: flex;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+}
+
+.app-shell[data-design="graphite"] .asset-inspector__quick-actions .ui-button {
+  height: var(--control-height);
+  font-size: var(--type-label);
+  font-weight: 570;
+  border-radius: var(--radius-control);
+  border: 0;
+  box-shadow: none;
+}
+
+.app-shell[data-design="graphite"] .asset-inspector__quick-actions .ui-button--primary {
+  flex: 1;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.app-shell[data-design="graphite"] .asset-inspector__quick-actions .ui-button--primary:hover {
+  background: var(--color-accent-hover);
+}
+
+.app-shell[data-design="graphite"] .asset-inspector__quick-actions .ui-button--icon {
+  width: 35px;
+  background: var(--color-surface-hover);
+  color: var(--color-text);
+}
+
+.app-shell[data-design="graphite"] .asset-inspector__quick-actions .ui-button--icon:hover {
+  background: var(--color-border);
+}
+
+.app-shell[data-design="graphite"] .asset-inspector__quick-actions [aria-pressed="true"] svg {
+  color: var(--color-heart);
+  fill: currentColor;
+}
+
+.app-shell[data-design="graphite"] .asset-inspector--docked .asset-info-panel {
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.app-shell[data-design="graphite"] .asset-inspector--docked .asset-info-panel__artist {
+  gap: 2px;
+}
+
+.app-shell[data-design="graphite"] .asset-inspector--docked .artist-name {
+  font-size: var(--type-body);
+  font-weight: 620;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.app-shell[data-design="graphite"] .asset-inspector--docked :is(.asset-info-panel__artist-link, .asset-inspector__link) {
+  color: var(--color-accent);
+  font-size: var(--type-label);
+}
+
+.app-shell[data-design="graphite"] .asset-inspector--docked :is(.asset-info-panel__record, .asset-inspector__collection-info, .asset-info-panel > .asset-inspector__section) {
+  min-width: 0;
+  margin: 0;
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-border);
+}
+
+.app-shell[data-design="graphite"] .asset-inspector--docked [data-info-section="tags"]:empty {
+  display: none;
+}
+
+.app-shell[data-design="graphite"] .asset-inspector--docked :is(.ui-section-label, .auto-tags__toggle) {
+  color: var(--color-text);
+  font-size: var(--type-label);
+  font-weight: 640;
+}
+
+.app-shell[data-design="graphite"] .asset-inspector--docked .ui-section-label {
+  margin: 0 0 var(--space-3);
+}
+
+.app-shell[data-design="graphite"] .asset-inspector--docked .ui-section-label::before,
+.app-shell[data-design="graphite"] .asset-inspector--docked .ui-section-label__rule {
+  display: none;
+}
+
+.app-shell[data-design="graphite"] .asset-inspector--docked :is(.asset-info-panel__facts-list, .asset-inspector__collection-info dl) {
+  gap: var(--space-3);
+  font-size: var(--type-label);
+}
+
+.app-shell[data-design="graphite"] .asset-inspector--docked dl > div {
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-3);
+  min-height: 0;
+  border: 0;
+}
+
+.app-shell[data-design="graphite"] .asset-inspector--docked dt {
+  color: var(--color-muted);
+}
+
+.app-shell[data-design="graphite"] .asset-inspector--docked dl dd {
+  padding-block: 0;
+  text-align: end;
+  font-weight: 500;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.app-shell[data-design="graphite"] .asset-inspector--docked .asset-inspector__source {
+  justify-content: flex-end;
+  white-space: nowrap;
+}
+
+.app-shell[data-design="graphite"] .asset-inspector--docked .asset-inspector__source .ui-button {
+  margin: 0;
+}
+
+.app-shell[data-design="graphite"] .asset-inspector--docked .asset-inspector__metadata-editor {
+  margin: 0;
+  gap: var(--space-3);
+}
+
+.app-shell[data-design="graphite"] .asset-inspector--docked .asset-inspector__metadata-editor input {
+  background: var(--color-bg);
+  font-size: var(--type-label);
+  border-radius: var(--radius-control);
+}
+
+.app-shell[data-design="graphite"] .asset-inspector--docked .asset-inspector__source-group-item {
+  border-radius: var(--radius-mark);
+}
+
+.app-shell[data-design="graphite"] .asset-inspector--docked .asset-inspector__source-group-item[aria-current="true"] {
+  outline-color: var(--color-accent);
+}
+
+.app-shell[data-design="graphite"] .asset-inspector--docked .auto-tags__chips {
+  gap: var(--space-2);
+}
+
+.app-shell[data-design="graphite"] .asset-inspector--docked .auto-tag {
+  max-width: 100%;
+  height: auto;
+  min-height: var(--space-6);
+  border-radius: var(--radius-mark);
+  font-size: var(--type-meta);
+}
+
+.app-shell[data-design="graphite"] .asset-inspector--docked .auto-tag:not(.auto-tag--active, :hover) {
+  border-color: transparent;
+  background: var(--color-surface-hover);
+}
+
+.app-shell[data-design="graphite"] .asset-inspector--docked .auto-tag__label {
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

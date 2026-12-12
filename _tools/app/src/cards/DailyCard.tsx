@@ -1,6 +1,5 @@
 import { ChevronRightIcon } from "@heroicons/react/24/outline";
 import { useEffect, useRef, useState } from "react";
-import { displayTime } from "../shared/displayDate";
 import { Button } from "../shared/ui/Button";
 import { BusyLabel } from "../shared/ui/BusyLabel";
 import { Dialog } from "../shared/ui/Dialog";
@@ -95,7 +94,8 @@ export function DailyCard({ client, cards: { snapshot, error, pending, refresh, 
       return { cards, refused };
     } catch (failure) { refresh(); throw failure; }
   };
-  const waiting = state?.pendingKeep ?? [];
+  // The decision can arrive before the refreshed list, especially when an empty keep closes the pack.
+  const waiting = (state?.pendingKeep ?? []).filter(item => item.packId !== last?.result.packId || isUndecided(last.result));
   /** Reopens an opened pack that was left undecided, here or on another device. */
   const resume = async () => {
     const id = waiting[0]?.packId;
@@ -112,31 +112,31 @@ export function DailyCard({ client, cards: { snapshot, error, pending, refresh, 
   const albumLabel = state ? `앨범 ${state.albumSummary.cards}` : "앨범";
   const goAlbum = () => { setSession(null); onAlbum?.(); };
   const start = () => { if (pack) setSession({ packId: pack.id, cover }); };
-  const nextPack = state && <small>{`${displayTime(state.nextResetAt)} 새 팩 증정`}</small>;
-  // Compact (user 2026-10-18): the column is as wide as the card, beside 전송; the album link sits under the card.
   const album = onAlbum && <button type="button" className="home-link home-daily-card__album" onClick={goAlbum}>{albumLabel}<ChevronRightIcon aria-hidden="true" /></button>;
   // Without a sealed pack it is still offered for an undecided pack the result card does not already reopen, so an older one stays reachable until it expires.
-  const resumeButton = waiting.length > 0 && <Button variant="quiet" size="sm" onClick={() => { void resume(); }}>{`정리 안 한 팩 ${waiting.length}`}</Button>;
+  const resumeButton = waiting.length > 0 && <button type="button" className="home-link home-daily-card__resume" onClick={() => { void resume(); }}>
+    {`정리할 팩 ${waiting.length}개`}<ChevronRightIcon aria-hidden="true" />
+  </button>;
   const opening = session && <PackOpening key={session.packId} cover={session.cover} cards={session.cards} initialResults={!!session.cards} undecided={session.undecided}
     loadDraw={session.cards ? undefined : () => open(session.packId)} keep={{ onKeep: slots => keepPack(session.packId, slots), onLater: () => setSession(null) }}
     onClose={() => setSession(null)} onAlbum={onAlbum ? goAlbum : undefined} />;
   return <section className={`home-attention-section home-daily-card${touch ? " home-daily-card--touch" : ""}`} aria-label="오늘의 카드">
-    <SectionLabel title="오늘의 카드" />
+    <SectionLabel title="오늘의 카드" actions={album} />
     <div className="home-daily-card__body">
-      {!snapshot ? <div className="home-daily-card__loading"><BusyLabel busy={pending} delay={400}>{"불러오는 중"}</BusyLabel>{pending && <Skeleton className="daily-card-skeleton" label="오늘의 카드" />}{album}</div> : !pack ? <div className="daily-card-result">
+      {!snapshot ? <div className="home-daily-card__loading">{pending && <Skeleton className="daily-card-skeleton" label="오늘의 카드" />}<BusyLabel busy={pending} delay={400}>{"불러오는 중"}</BusyLabel></div> : !pack ? <div className="daily-card-result">
         <div className="daily-card-result__art">{best && last && <button type="button" className="daily-card-result__button" aria-label="오늘의 결과 보기" onClick={() => setSession({ packId: last.result.packId, cover, cards: last.cards, undecided: waiting.some(item => item.packId === last.result.packId) })}>
           <TradingCard card={best} />
         </button>}</div>
-        <div className="home-daily-card__meta">{nextPack}{waiting.some(item => item.packId !== last?.result.packId) && resumeButton}{album}</div>
+        {waiting.some(item => item.packId !== last?.result.packId) && resumeButton}
       </div> : <>
         <div className="daily-card-stage__art"><button type="button" className="card-demo-preview__button" aria-label="오늘의 카드 팩 열기" onClick={start}><span aria-hidden="true" inert><BoosterPack cover={cover} disabled /></span></button></div>
         <div className="daily-card-stage__copy">
-          <Button size={touch ? "md" : "sm"} onClick={start}>뜯기</Button>
-          <small>{`남은 팩 ${state!.unopened.length}`}</small>
+          <div className="daily-card-stage__open">
+            <Button size={touch ? "md" : "sm"} onClick={start}>뜯기</Button>
+            <small>{`남은 팩 ${state!.unopened.length}`}</small>
+          </div>
           {resumeButton}
-          {state?.bonusGranted && <small>오늘 50장 저장 · 보너스 팩</small>}
-          {nextPack}
-          {album}
+          {state?.bonusGranted && <small title={`오늘 ${state.bonusThreshold}장 저장`}>보너스 팩 지급</small>}
         </div>
       </>}
     </div>

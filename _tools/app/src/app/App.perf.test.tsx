@@ -524,6 +524,9 @@ it("switches the index and header together with ready content and cancels pendin
   const header = document.querySelector<HTMLElement>('[data-chrome-slot="header"]')!;
   const homeTitle = header.textContent;
   const homeToolbar = header.querySelector(".view-toolbar");
+  const index = screen.getByRole("complementary", { name: "탐색 인덱스" });
+  const homeIndex = within(index).getByRole("button", { name: "발매 캘린더" });
+  const calendar = within(home).getByRole("grid");
   const read = gateway.listAssets;
   let release!: () => void;
   const pending = new Promise<void>(resolve => { release = resolve; });
@@ -532,13 +535,14 @@ it("switches the index and header together with ready content and cancels pendin
   await navigate("에셋");
   await advance(100);
   expect(home).toBeVisible();
-  expect(document.querySelector(".workspace-index")).toBeNull();
+  expect(homeIndex).toBeVisible();
+  expect(index).toHaveAttribute("inert");
   expect(header.textContent).toBe(homeTitle);
   expect(header.querySelector(".view-toolbar")).toBe(homeToolbar);
   expect(header).toHaveAttribute("inert");
-  // The pending view prepares at the final width without moving the painted shell.
-  expect(document.querySelector<HTMLElement>('[data-motion-view="assets"]')?.style.width).toBe("calc(100% - 208px)");
-  expect(document.querySelector(".workspace-index-slot")).toHaveAttribute("data-state", "closed");
+  // Both screens reserve the same sidebar. Preparing Assets must not shrink the incoming view.
+  expect(document.querySelector<HTMLElement>('[data-motion-view="assets"]')?.style.width).toBe("");
+  expect(document.querySelector(".workspace-index-slot")).toHaveAttribute("data-state", "open");
   await navigate("홈");
   expect(home).toBeVisible();
   expect(header).not.toHaveAttribute("inert");
@@ -554,14 +558,14 @@ it("switches the index and header together with ready content and cancels pendin
   expect(header.textContent).not.toBe(homeTitle);
   expect(header.querySelectorAll(".view-toolbar")).toHaveLength(1);
   await navigate("홈");
-  // The index disappears at the swap and keeps its DOM for a later visit.
-  expect(document.querySelector(".workspace-index-slot")).toHaveAttribute("data-state", "closed");
-  expect(document.querySelector(".workspace-index-slot")).toHaveAttribute("inert");
-  expect(document.querySelector(".workspace-index-clip")).not.toBeVisible();
-  expect(screen.queryByRole("complementary", { name: "탐색 인덱스" })).toBeNull();
-  expect(home).toBeVisible();
+  // Returning to Home restores its shortcuts in the same sidebar.
+  expect(index).not.toHaveAttribute("inert");
+  expect(within(index).getByRole("button", { name: "발매 캘린더" })).toBeVisible();
+  expect(within(index).queryByRole("navigation", { name: "에셋 보기" })).toBeNull();
+  // The header portal is remounted only after a completed swap. The calendar itself stays mounted.
+  expect(calendar).toBeVisible();
   expect(header.textContent).toBe(homeTitle);
-  expect(header.querySelector(".view-toolbar")).toBe(homeToolbar);
+  expect(within(header).getByRole("toolbar", { name: "달력 도구" })).toBeVisible();
 });
 
 it("swaps rail tabs immediately with content, index and header together without snapshots or cross-fades", async () => {

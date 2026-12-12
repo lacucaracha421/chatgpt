@@ -134,7 +134,8 @@ describe('Home attention', () => {
     await act(async () => finish([{ date: '2026-09-26', count: 12 }]));
     const calendar = await calendarRegion();
     expect(cell('2026-09-26')).toHaveAccessibleName(/저장 12장/);
-    expect(cell('2026-09-26').textContent).not.toMatch(/12장/);
+    expect(within(cell('2026-09-26')).queryByText(/^12장?$/)).toBeNull();
+    expect(within(dayPanel()).getByRole('button', { name: /저장한 이미지.*12장/ })).toBeVisible();
     // The subscription charge stays visible by name; its amount is hidden everywhere, 오늘 할 것 included.
     expect(within(cell('2026-09-26')).getByText(/넷플릭스/)).toBeTruthy();
     expect(document.body.textContent).not.toMatch(/13,500/);
@@ -185,7 +186,7 @@ describe('Home attention', () => {
     expect(screen.queryByRole('button', { name: /중복 판본/ })).toBeNull();
     expect(gateway.getCatalogReviewCount).not.toHaveBeenCalled();
   });
-  it('holds the first layout until the first reads arrive, then shows the month, the day panel, the tools in the right column and no 링크 보관, and opens the release calendar', async () => {
+  it('waits for the first reads, keeps quick memo in navigation when the day panel closes, and opens the release calendar', async () => {
     let finish!: (value: HomeOverview) => void;
     gateway.getHomeOverview.mockReturnValueOnce(new Promise<HomeOverview>(resolve => { finish = resolve; }));
     gateway.releaseCalendar.wishlist.mockResolvedValue([title('a', '오늘 발매', 'game', '2026-09-26'), title('b', '내일 발매', 'game', '2026-09-27')]);
@@ -196,14 +197,11 @@ describe('Home attention', () => {
     await act(async () => finish(overview({ total: 1, today: 0, week: 0 })));
     const calendar = await calendarRegion();
     expect(view.container.querySelector('.home-pc-layout')?.getAttribute('aria-busy')).toBe('false');
-    for (const name of ['전송', '빠른 메모', '오늘의 카드']) expect(screen.getByRole('region', { name })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '앨범' })).toBeTruthy();
+    const card = screen.getByRole('region', { name: '오늘의 카드' });
+    expect(within(card).getByRole('button', { name: '앨범' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: '전송' })).toBeNull();
     // 링크 보관 left Home; 더보기 and 찾기 open it.
     expect(screen.queryByRole('region', { name: '링크 보관' })).toBeNull();
-    // Right column order: 오늘의 카드, 전송, 빠른 메모.
-    const column = view.container.querySelector('.home-day-column')!;
-    const order = [...column.querySelectorAll('section[aria-label]')].map(section => section.getAttribute('aria-label')).filter(name => ['오늘의 카드', '오늘 할 것', '전송', '빠른 메모'].includes(name!));
-    expect(order).toEqual(['오늘의 카드', '전송', '빠른 메모']);
     // 지금 하는 중, 오늘의 그림 and 1년 전 오늘 are no longer on Home, and their reads are not made.
     for (const name of [/지금 하는 중/, /오늘의 그림/, /1년 전 오늘/]) expect(screen.queryByRole('region', { name })).toBeNull();
     expect(gateway.getHomeMedia).not.toHaveBeenCalled();
@@ -211,10 +209,15 @@ describe('Home attention', () => {
     // The panel shows today first; tomorrow's release sits on its cell.
     expect(within(dayPanel()).getByText('오늘 발매')).toBeTruthy();
     expect(within(calendar).getByText('내일 발매')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '날짜 패널' }));
+    expect(card).not.toBeVisible();
+    const navigation = view.container.querySelector<HTMLElement>('[data-chrome-slot="navigation"]')!;
+    const memo = within(navigation).getByRole('textbox', { name: '빠른 메모' });
+    expect(memo).toBeVisible();
+    fireEvent.click(within(navigation).getByRole('button', { name: '메모 전체' }));
+    expect(onNavigate).toHaveBeenCalledWith({ kind: 'notes' });
     fireEvent.click(within(calendar).getByRole('button', { name: /발매 캘린더/ }));
     expect(onNavigate).toHaveBeenCalledWith({ kind: 'collections', typeFilter: 'game', showcase: false, releaseCalendar: true });
-    fireEvent.click(screen.getByRole('button', { name: /상세/ }));
-    expect(onNavigate).toHaveBeenCalledWith({ kind: 'exchange' });
   });
   it('orders nonzero reviews, routes them, and removes the old Home sections', async () => {
     gateway.getHomeOverview.mockResolvedValue(overview({ total: 48213, today: 10, week: 41 }, { capturesPending: 3 }, { tagger: { total: 7, recommendation: 7, veto: 0 } }));
@@ -301,9 +304,27 @@ describe('Home attention', () => {
     expect(within(cell('2026-11-05')).getByText('더 나중 작품')).toBeTruthy();
     await waitFor(() => expect(gateway.listAssetDateBuckets).toHaveBeenCalledTimes(reads + 2));
     expect(cell('2026-10-04')).toHaveAttribute('aria-selected', 'true');
-    fireEvent.click(within(region).getByRole('button', { name: '오늘' }));
+    fireEvent.click(screen.getByRole('button', { name: '오늘' }));
     expect(within(region).getByRole('heading', { name: '9월' })).toBeTruthy();
     expect(cell('2026-09-26')).toHaveAttribute('aria-selected', 'true');
+  });
+  it('omits days with only saved images from the agenda and reopens the selected event day from the grid', async () => {
+    gateway.releaseCalendar.wishlist.mockResolvedValue([title('game', '일요일 발매작', 'game', '2026-09-27')]);
+    gateway.listAssetDateBuckets.mockResolvedValue([{ date: '2026-09-22', count: 3 }]);
+    renderHome();
+    const calendar = within(await calendarRegion());
+    expect(cell('2026-09-22')).toHaveAccessibleName(/저장 3장/);
+    fireEvent.click(screen.getByRole('button', { name: '일정 목록' }));
+    expect(calendar.queryByRole('button', { name: /9월 22일/ })).toBeNull();
+    fireEvent.click(calendar.getByRole('button', { name: /9월 27일.*일요일 발매작/ }));
+    expect(within(dayPanel()).getByText('일요일 발매작')).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '날짜 패널' }));
+    fireEvent.click(screen.getByRole('button', { name: '월간 달력' }));
+    const chosen = cell('2026-09-27');
+    expect(chosen).toHaveAttribute('aria-selected', 'true');
+    chosen.focus();
+    fireEvent.keyDown(chosen, { key: 'Enter' });
+    expect(within(dayPanel()).getByRole('textbox', { name: '9월 27일 메모' })).toHaveFocus();
   });
   it('moves the selection with the arrow keys and pages the month when it leaves it', async () => {
     const user = userEvent.setup();
@@ -693,8 +714,11 @@ describe("Home day panel", () => {
   });
 
   it("opens 링크 보관 from a request of 더보기 or 찾기", async () => {
-    const view = renderHome({ props: { linksRequest: {} } });
+    const onCloseLinks = vi.fn();
+    const view = renderHome({ props: { onCloseLinks } });
     expect(await screen.findByRole("textbox", { name: "URL 붙여넣기" })).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "홈" }));
+    expect(onCloseLinks).toHaveBeenCalledOnce();
     view.view.unmount();
   });
 });
