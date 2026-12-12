@@ -1,17 +1,15 @@
-import { ChevronRightIcon } from "@heroicons/react/24/outline";
+import { ArchiveBoxIcon } from "@heroicons/react/24/outline";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../shared/ui/Button";
 import { BusyLabel } from "../shared/ui/BusyLabel";
 import { Dialog } from "../shared/ui/Dialog";
-import { SectionLabel } from "../shared/ui/SectionLabel";
 import { Skeleton } from "../shared/ui/Skeleton";
 import type { CardState, OpenResult, ServerCard } from "./api";
 import { BoosterPack } from "./BoosterPack";
 import { keepOrRead } from "./keep";
 import { finishOperation, isUndecided, operationId, readResult, saveResult } from "./packStore";
 import { PackOpening } from "./PackOpening";
-import { TradingCard } from "./TradingCard";
-import { tierRank, type CardData, type PackCover } from "./types";
+import type { CardData, PackCover } from "./types";
 import "./dailyCard.css";
 
 /** The pack commands and card art of one client (the PC's Tauri bridge or the tablet's server calls). */
@@ -30,13 +28,18 @@ export interface DailyCardState {
 interface Session { packId: string; cover: PackCover; cards?: CardData[]; undecided?: boolean }
 const noBack = (_close: () => void, _open: boolean) => undefined;
 
-/**
- * 오늘의 카드 on Home, PC and tablet alike: the sealed pack, what is still waiting, and the last result.
- * Tapping the pack (or 뜯기) opens the full-screen pack opening; the picked cards go to the album with the
- * keep step. `touch` gives the tablet its touch-size buttons; `useBack` lets the tablet's Back close the opening.
- */
-export function DailyCard({ client, cards: { snapshot, error, pending, refresh, retry }, root, onAlbum, touch = false, useBack = noBack, openingClassName }: {
-  client: DailyCardClient; cards: DailyCardState; root: string; onAlbum?: () => void;
+function PackButton({ cover, label, opened = false, onClick }: {
+  cover: PackCover; label: string; opened?: boolean; onClick: () => void;
+}) {
+  return <button type="button" className="daily-card-pack" data-opened={opened || undefined}
+    aria-label={label} title={label} onClick={onClick}>
+    <span aria-hidden="true" inert><BoosterPack cover={cover} disabled /></span>
+  </button>;
+}
+
+/** Home presents the wrapper. A sealed pack draws once and an opened one replays its stored result. */
+export function DailyCard({ client, cards: { snapshot, error, pending, refresh, retry }, root, onAlbum, albumInSidebar = false, touch = false, useBack = noBack, openingClassName }: {
+  client: DailyCardClient; cards: DailyCardState; root: string; onAlbum?: () => void; albumInSidebar?: boolean;
   touch?: boolean; useBack?: (close: () => void, open: boolean) => void; openingClassName?: string;
 }) {
   const [session, setSession] = useState<Session | null>(null), [resumeFailed, setResumeFailed] = useState(false);
@@ -96,9 +99,11 @@ export function DailyCard({ client, cards: { snapshot, error, pending, refresh, 
   };
   // The decision can arrive before the refreshed list, especially when an empty keep closes the pack.
   const waiting = (state?.pendingKeep ?? []).filter(item => item.packId !== last?.result.packId || isUndecided(last.result));
-  /** Reopens an opened pack that was left undecided, here or on another device. */
+  const pack = state?.unopened[0];
+  // Keep older deferred decisions reachable even when the newest result is already on this device.
+  const deferred = waiting.find(item => pack || item.packId !== last?.result.packId);
   const resume = async () => {
-    const id = waiting[0]?.packId;
+    const id = deferred?.packId;
     if (!id) return;
     setResumeFailed(false);
     try {
@@ -107,38 +112,21 @@ export function DailyCard({ client, cards: { snapshot, error, pending, refresh, 
       if (!isUndecided(result)) refresh();
     } catch { if (mounted.current) setResumeFailed(true); }
   };
-  const best = (last?.cards.some(card => card.kept) ? last.cards.filter(card => card.kept) : last?.cards)?.reduce<CardData | null>((current, card) => !current || tierRank(card.tier) > tierRank(current.tier) ? card : current, null);
-  const pack = state?.unopened[0];
-  const albumLabel = state ? `앨범 ${state.albumSummary.cards}` : "앨범";
   const goAlbum = () => { setSession(null); onAlbum?.(); };
-  const start = () => { if (pack) setSession({ packId: pack.id, cover }); };
-  const album = onAlbum && <button type="button" className="home-link home-daily-card__album" onClick={goAlbum}>{albumLabel}<ChevronRightIcon aria-hidden="true" /></button>;
-  // Without a sealed pack it is still offered for an undecided pack the result card does not already reopen, so an older one stays reachable until it expires.
-  const resumeButton = waiting.length > 0 && <button type="button" className="home-link home-daily-card__resume" onClick={() => { void resume(); }}>
-    {`정리할 팩 ${waiting.length}개`}<ChevronRightIcon aria-hidden="true" />
-  </button>;
   const opening = session && <PackOpening key={session.packId} cover={session.cover} cards={session.cards} initialResults={!!session.cards} undecided={session.undecided}
-    loadDraw={session.cards ? undefined : () => open(session.packId)} keep={{ onKeep: slots => keepPack(session.packId, slots), onLater: () => setSession(null) }}
+    autoOpen={!session.cards} loadDraw={session.cards ? undefined : () => open(session.packId)} keep={{ onKeep: slots => keepPack(session.packId, slots), onLater: () => setSession(null) }}
     onClose={() => setSession(null)} onAlbum={onAlbum ? goAlbum : undefined} />;
   return <section className={`home-attention-section home-daily-card${touch ? " home-daily-card--touch" : ""}`} aria-label="오늘의 카드">
-    <SectionLabel title="오늘의 카드" actions={album} />
     <div className="home-daily-card__body">
-      {!snapshot ? <div className="home-daily-card__loading">{pending && <Skeleton className="daily-card-skeleton" label="오늘의 카드" />}<BusyLabel busy={pending} delay={400}>{"불러오는 중"}</BusyLabel></div> : !pack ? <div className="daily-card-result">
-        <div className="daily-card-result__art">{best && last && <button type="button" className="daily-card-result__button" aria-label="오늘의 결과 보기" onClick={() => setSession({ packId: last.result.packId, cover, cards: last.cards, undecided: waiting.some(item => item.packId === last.result.packId) })}>
-          <TradingCard card={best} />
-        </button>}</div>
-        {waiting.some(item => item.packId !== last?.result.packId) && resumeButton}
-      </div> : <>
-        <div className="daily-card-stage__art"><button type="button" className="card-demo-preview__button" aria-label="오늘의 카드 팩 열기" onClick={start}><span aria-hidden="true" inert><BoosterPack cover={cover} disabled /></span></button></div>
-        <div className="daily-card-stage__copy">
-          <div className="daily-card-stage__open">
-            <Button size={touch ? "md" : "sm"} onClick={start}>뜯기</Button>
-            <small>{`남은 팩 ${state!.unopened.length}`}</small>
-          </div>
-          {resumeButton}
-          {state?.bonusGranted && <small title={`오늘 ${state.bonusThreshold}장 저장`}>보너스 팩 지급</small>}
-        </div>
-      </>}
+      {!snapshot ? <div className="home-daily-card__loading">{pending && <Skeleton className="daily-card-skeleton" label="오늘의 카드" />}<BusyLabel busy={pending} delay={400}>불러오는 중</BusyLabel></div>
+        : pack ? <PackButton label="오늘의 카드 팩 열기" cover={cover} onClick={() => setSession({ packId: pack.id, cover })} />
+        : last && !deferred && <PackButton label="오늘의 결과 보기" cover={cover} opened onClick={() => setSession({
+          packId: last.result.packId, cover, cards: last.cards, undecided: waiting.some(item => item.packId === last.result.packId),
+        })} />}
+      {deferred && <PackButton label={`정리할 팩 ${waiting.length}개`} cover={cover} opened onClick={() => { void resume(); }} />}
+      {onAlbum && !albumInSidebar && <button type="button" className="home-daily-card__album" aria-label="앨범" title="카드 앨범" onClick={goAlbum}>
+        <ArchiveBoxIcon aria-hidden="true" />
+      </button>}
     </div>
     {resumeFailed && <p role="alert" className="daily-card-error">정리 안 한 팩을 불러오지 못했습니다. <Button variant="quiet" onClick={() => { void resume(); }}>다시 시도</Button></p>}
     {error && <p role="alert" className="daily-card-error">카드를 불러오지 못했습니다. <Button variant="quiet" onClick={retry}>다시 시도</Button></p>}

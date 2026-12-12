@@ -24,10 +24,10 @@ export interface KeepActions {
   /** Leaves the pack undecided; it stays listed as waiting for a decision. */
   onLater: () => void;
 }
-export function PackOpening({ cards: suppliedCards = noCards, cover, onClose, loadDraw, initialResults = false, onAlbum, keep, undecided: suppliedUndecided = false }: {
+export function PackOpening({ cards: suppliedCards = noCards, cover, onClose, loadDraw, autoOpen = false, initialResults = false, onAlbum, keep, undecided: suppliedUndecided = false }: {
   cards?: readonly CardData[]; cover: PackCover; onClose: () => void;
   loadDraw?: () => Promise<{ cards: readonly CardData[]; alreadyOpened: boolean; undecided?: boolean }>;
-  initialResults?: boolean; onAlbum?: () => void;
+  autoOpen?: boolean; initialResults?: boolean; onAlbum?: () => void;
   keep?: KeepActions; undecided?: boolean;
 }) {
   const [loaded, setLoaded] = useState<readonly CardData[] | null>(null);
@@ -254,14 +254,15 @@ export function PackOpening({ cards: suppliedCards = noCards, cover, onClose, lo
   const resultText = refused === "expired" ? "정리할 수 있는 기간이 지나 앨범에 넣지 못했습니다"
     : refused === "decided" ? `이미 정리된 팩입니다${saved.size ? ` · 앨범에 ${saved.size}장` : ""}`
     : saved.size ? `앨범에 ${saved.size}장을 넣었습니다` : `공개 완료 · ${cards.length}장 · ${discoveries}장 새로 발견`;
-  const status = phase === "pack" ? "윗 띠를 누르거나 오른쪽으로 밀어서 뜯기 · Enter로 뜯기"
+  const automatic = autoOpen && attempt === 0;
+  const status = phase === "pack" ? (automatic ? "" : "윗 띠를 누르거나 오른쪽으로 밀어서 뜯기 · Enter로 뜯기")
     : phase === "opening" ? "팩에서 카드를 꺼냅니다"
     : phase === "results" ? (picking ? "앨범에 넣을 카드를 고르세요. 완료하면 다시 고를 수 없어요." : resultText)
     : bestWaiting ? "마지막 한 장은 직접 뒤집어 보세요" : "카드를 눌러 뒤집기 · 모두 공개는 가장 좋은 카드 한 장을 남겨 둡니다";
   return <div className="lkm-cards pack-opening" style={printVariables} data-phase={phase} data-reduced-motion={reduced}>
     <div className="pack-opening__toolbar"><span>오늘의 카드</span><div>{phase !== "pack" && phase !== "results" && <Button onClick={skip}>건너뛰기</Button>}{onAlbum && phase === "results" && <Button onClick={onAlbum}>앨범</Button>}<Button onClick={onClose}>닫기</Button></div></div>
     <div className="pack-opening__stage" ref={stage}>
-      {(phase === "pack" || phase === "opening") && <div className="pack-opening__wrapper" ref={wrapper}><BoosterPack resetToken={attempt} cover={cover} cardCount={5} onOpened={tear} disabled={phase === "opening" || (pending && committed.current)} /></div>}
+      {(phase === "pack" || phase === "opening") && <div className="pack-opening__wrapper" ref={wrapper}><BoosterPack resetToken={attempt} cover={cover} cardCount={5} autoOpen={automatic} onOpened={tear} disabled={phase === "opening" || (pending && committed.current)} /></div>}
       {phase === "opening" && <div className="pack-opening__stack" ref={stack}><i /><i /><CardBack /></div>}
       <div ref={grid} className="pack-opening__grid" style={{ visibility: phase === "pack" || phase === "opening" ? "hidden" : "visible" }}>
         {cards.map(card => <div className="pack-opening__slot" key={card.id} data-pickable={picking || undefined} data-selected={picking ? selected.has(card.id) : undefined}

@@ -12,12 +12,13 @@ export interface BoosterPackProps {
   cover?: PackCover;
   cardCount?: number;
   onOpened?: () => void;
+  autoOpen?: boolean;
   resetToken?: number;
   disabled?: boolean;
 }
 const emptyCover: PackCover = { imageUrls: [] };
 
-export function BoosterPack({ cover: suppliedCover = emptyCover, cardCount = 5, onOpened, resetToken = 0, disabled = false }: BoosterPackProps) {
+export function BoosterPack({ cover: suppliedCover = emptyCover, cardCount = 5, onOpened, autoOpen = false, resetToken = 0, disabled = false }: BoosterPackProps) {
   const { privacyMode, nsfwFilter, ratings, requestRating } = usePrivacy();
   useEffect(() => { suppliedCover.assetIds?.forEach(requestRating); }, [suppliedCover, requestRating]);
   const maskCover = privacyMode || (nsfwFilter && (!suppliedCover.assetIds?.length || suppliedCover.assetIds.some(id => assetMasked(false, true, { contentRating: ratings.get(id) }))));
@@ -45,6 +46,8 @@ export function BoosterPack({ cover: suppliedCover = emptyCover, cardCount = 5, 
     opened.current = true; drag.current = null;
     root.current!.classList.remove("drag", "hov", "active"); root.current!.classList.add("auto", "torn"); root.current!.style.setProperty("--tear", "1"); onOpened?.();
   };
+  // Home already received the user's click. Use the same tear as a manual gesture.
+  useEffect(() => { if (autoOpen) open(); }, [autoOpen]);
   const cancel = () => { if (opened.current) return; drag.current = null; root.current!.classList.remove("drag"); root.current!.style.setProperty("--tear", "0"); };
   const down = (event: PointerEvent<HTMLDivElement>) => {
     if (opened.current || disabled || drag.current || (event.button !== 0 && event.pointerType === "mouse")) return;
@@ -80,6 +83,6 @@ export function BoosterPack({ cover: suppliedCover = emptyCover, cardCount = 5, 
       onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); } }} onPointerDown={down} onPointerMove={move}
       onPointerUp={release} onClick={event => { if (event.detail === 0) open(); }}
       onPointerCancel={cancel} onLostPointerCapture={() => { if (drag.current) cancel(); }} />
-    {!disabled && <p className="pk-hint" aria-hidden="true"><b>›</b>누르거나 밀어서 뜯기</p>}
+    {!disabled && !autoOpen && <p className="pk-hint" aria-hidden="true"><b>›</b>누르거나 밀어서 뜯기</p>}
   </div></div>;
 }

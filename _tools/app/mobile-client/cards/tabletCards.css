@@ -1,13 +1,8 @@
 /* 오늘의 카드 and the card album on the tablet (CARD-GACHA-001). The card, pack and opening pieces are the PC's own (src/cards); this file only sizes them for touch. */
 
 /* ---- Home slot ---- */
-/* Leave room for actions next to the pack even on a narrow side panel. */
-.home-daily-card--touch .daily-card-result .daily-card-result__art { width:88px; }
-.home-daily-card--touch .daily-card-stage__art { width:76px; }
-.home-daily-card--touch .daily-card-stage__art .card-demo-preview__button,
-.home-daily-card--touch .daily-card-stage__copy .ui-button,
-.home-daily-card--touch .home-link.home-daily-card__album { min-height:var(--touch-target); }
-.home-daily-card--touch .daily-card-skeleton { width:88px; height:123px; }
+.home-daily-card--touch { --daily-pack-width: 76px; }
+.home-daily-card--touch .home-daily-card__album { width:var(--touch-target); height:var(--touch-target); }
 
 /* ---- Full-screen pack opening and the album: a finger is the pointer ---- */
 .tablet-cards { display:flex; flex-direction:column; flex:1; min-height:0; height:100%; }

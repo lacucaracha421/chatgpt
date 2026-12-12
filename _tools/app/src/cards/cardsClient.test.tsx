@@ -38,23 +38,25 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-it("shows the server pack, cover, bonus and album totals; restores focus on close", async () => {
+it("opens the Home pack on the first click and restores focus on close", async () => {
+  reduced = false;
   const { api } = apiFixture(state({ bonusGranted: true })), album = vi.fn();
   render(<HomeDailyCard api={api} onAlbum={album} root="library" />); await settle();
-  expect(screen.getByText("남은 팩 1")).toBeInTheDocument();
-  expect(screen.getByText("보너스 팩 지급")).toBeInTheDocument();
+  expect(api.open).not.toHaveBeenCalled();
   expect(api.art).toHaveBeenCalledWith("cover1", false);
   const opener = screen.getByRole("button", { name: "오늘의 카드 팩 열기" }); opener.focus(); fireEvent.click(opener);
   expect(screen.getByRole("dialog", { name: "오늘의 카드" })).toHaveClass("ui-dialog--fullscreen");
-  expect(api.open).not.toHaveBeenCalled(); fireEvent.click(screen.getByRole("button", { name: "닫기" })); await settle(500);
-  expect(opener).toHaveFocus(); fireEvent.click(screen.getByRole("button", { name: "앨범 1" })); expect(album).toHaveBeenCalledOnce();
+  await settle(); expect(api.open).toHaveBeenCalledOnce();
+  expect(screen.getByRole("button", { name: "건너뛰기" })).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: "닫기" })); await settle(500);
+  expect(opener).toHaveFocus(); fireEvent.click(screen.getByRole("button", { name: "앨범" })); expect(album).toHaveBeenCalledOnce();
 });
 
 it("shows the stored result of the newest pack without any open request", async () => {
   saveResult("library", {...result(), packId: "b-20261015"}); const { api } = apiFixture(state({ unopened: [], bonusGranted: true, nextResetAt: new Date(2026, 9, 16, 7, 35).toISOString() }));
   render(<HomeDailyCard api={api} root="library" />); await settle();
   expect(screen.queryByText("남은 팩 없음")).toBeNull();
-  expect(screen.getByRole("img", { name: /LR 서버 카드 4/ })).toBeInTheDocument();
+  expect(screen.queryByRole("img", { name: /서버 카드/ })).toBeNull();
   expect(screen.queryByText(/07:35/)).toBeNull();
   expect(screen.queryByText("LR · 서버 카드 4")).toBeNull();
   expect(screen.queryByText("보너스 팩 지급")).toBeNull();
@@ -78,7 +80,7 @@ it("recovers a pack opened on another device and replays it without the reveal",
   vi.mocked(api.open).mockResolvedValue(result(true));
   render(<HomeDailyCard api={api} root="library" />); await settle();
   expect(screen.queryByText("남은 팩 없음")).toBeNull();
-  expect(screen.getByRole("img", { name: /LR 서버 카드 4/ })).toBeInTheDocument();
+  expect(screen.queryByRole("img", { name: /서버 카드/ })).toBeNull();
   expect(api.open).toHaveBeenCalledOnce();
   fireEvent.click(screen.getByRole("button", { name: "오늘의 결과 보기" })); await settle();
   expect(document.querySelector(".pack-opening")).toHaveAttribute("data-phase", "results"); expect(api.open).toHaveBeenCalledOnce();
@@ -89,16 +91,15 @@ it("retains content on refresh error and retries; busy text waits 400 ms", async
   let reject!: (reason: unknown) => void;
   vi.mocked(api.state).mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
   act(change); await settle(399);
-  expect(screen.getByText("남은 팩 1")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "오늘의 카드 팩 열기" })).toBeInTheDocument();
   await act(async () => reject(new Error("offline"))); expect(screen.getByRole("alert")).toHaveTextContent("카드를 불러오지 못했습니다");
-  expect(screen.getByText("남은 팩 1")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "오늘의 카드 팩 열기" })).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "다시 시도" })); await settle(); expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 });
 
 it("persists a UUID before opening and reuses it after a failed tear", async () => {
   const { api } = apiFixture(); vi.mocked(api.open).mockRejectedValueOnce(new Error("offline"));
-  render(<HomeDailyCard api={api} root="library" />); await settle(); fireEvent.click(screen.getByRole("button", { name: "뜯기" }));
-  fireEvent.keyDown(screen.getByRole("button", { name: /팩 뜯기/ }), { key: "Enter" }); await settle();
+  render(<HomeDailyCard api={api} root="library" />); await settle(); fireEvent.click(screen.getByRole("button", { name: "오늘의 카드 팩 열기" })); await settle();
   expect(screen.getByRole("alert")).toHaveTextContent("팩을 열지 못했습니다");
   expect(document.querySelector(".pack.torn")).toBeNull();
   const firstId = vi.mocked(api.open).mock.calls[0][1]; expect(firstId).toBe(operationId("library", "d-20261015"));
@@ -256,8 +257,7 @@ it("does not cache a failed art lookup, so a later view can try again", async ()
 const waitingPack = { packId: "d-20261015", openedAt: "2026-10-15T01:00:00Z", expiresAt: "2026-10-22T01:00:00Z" };
 const tearToResults = async (api: CardsApi) => {
   render(<HomeDailyCard api={api} root="library" />); await settle();
-  fireEvent.click(screen.getByRole("button", { name: "뜯기" }));
-  fireEvent.keyDown(screen.getByRole("button", { name: /팩 뜯기/ }), { key: "Enter" }); await settle(500);
+  fireEvent.click(screen.getByRole("button", { name: "오늘의 카드 팩 열기" })); await settle(500);
 };
 const boxes = () => screen.getAllByRole("checkbox");
 const slots = () => [...document.querySelectorAll<HTMLElement>(".pack-opening__slot")];

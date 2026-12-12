@@ -535,7 +535,7 @@ export function HomeView({ collections, collectionsReady = true, overviewReady =
           </button>
         </div>
       </section>}
-      {!firstLoad && <HomeDailyCard key={root} root={root} active={active} onAlbum={() => setCardAlbum(true)} />}
+      {!firstLoad && <HomeDailyCard key={root} root={root} active={active} albumInSidebar={!!workspace} onAlbum={() => setCardAlbum(true)} />}
       </div>
     </div></div>
     {dialogs}

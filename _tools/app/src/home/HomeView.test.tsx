@@ -198,7 +198,7 @@ describe('Home attention', () => {
     const calendar = await calendarRegion();
     expect(view.container.querySelector('.home-pc-layout')?.getAttribute('aria-busy')).toBe('false');
     const card = screen.getByRole('region', { name: '오늘의 카드' });
-    expect(within(card).getByRole('button', { name: '앨범' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '카드 앨범' })).toBeVisible();
     expect(screen.queryByRole('region', { name: '전송' })).toBeNull();
     // 링크 보관 left Home; 더보기 and 찾기 open it.
     expect(screen.queryByRole('region', { name: '링크 보관' })).toBeNull();
