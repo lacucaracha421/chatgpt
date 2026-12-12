@@ -45,7 +45,7 @@ import {displayDate} from '../src/shared/displayDate';
 import {beginScreenTiming,screenReady} from './perf';
 import {afterDecode,arrive,useAppendArrivals,useCardArrival,useLevelMotion,type CardArrival} from './motion';
 import {cancelSegmentSwap,swapSegment} from '../src/shared/motion/viewSwap';
-import {BellIcon, CalendarDaysIcon, SparklesIcon, ChevronLeftIcon, ChevronRightIcon, MagnifyingGlassIcon, RectangleStackIcon, Squares2X2Icon, UserGroupIcon,  XMarkIcon} from '@heroicons/react/24/outline';
+import {BellIcon, CalendarDaysIcon, SparklesIcon, ChevronLeftIcon, ChevronRightIcon, MagnifyingGlassIcon, RectangleStackIcon, AdjustmentsHorizontalIcon, UserGroupIcon,  XMarkIcon} from '@heroicons/react/24/outline';
 import {SparklesIcon as SparklesSolidIcon, StarIcon as StarSolid} from '@heroicons/react/24/solid';
 import {Button, Dialog, DialogDescription, EmptyState, IconButton, SectionLabel} from './ui';
 import {BottomSheet} from './BottomSheet';
@@ -677,7 +677,7 @@ export function Collections({active,prefetch=false,paused,backRef,request,onRetu
     <SectionTool label="캐릭터" icon={UserGroupIcon} selected={favoritesOpen} onClick={()=>setFavoritesOpen(open=>!open)}/>
     {(calendarShortcut||newsShortcut)&&<div className="collection-shortcuts" role="group" aria-label="컬렉션 바로가기">{calendarShortcut}{newsShortcut}{newsShortcut&&shortcutSizer}</div>}
     <span className="section-tools-divider" aria-hidden="true"/>
-    <SectionTool label="보기" icon={Squares2X2Icon} onClick={()=>setSheet('view')}/>
+    <SectionTool label="보기" icon={AdjustmentsHorizontalIcon} onClick={()=>setSheet('view')}/>
     {edits.authority.identity&&<SectionTool label="새 작품" icon={PlusIcon} onClick={()=>setWorkForm({mode:'create',type})}/>}
   </>},{active:live&&!selected&&!overlayOpen&&!performer});
   // Search lives in the shared bar: a magnifier that opens the field, kept open while a query is set.
@@ -730,7 +730,7 @@ export function Collections({active,prefetch=false,paused,backRef,request,onRetu
     // 쇼케이스 stays on the turned-case shelf; the spine 책장 is the library's view of games and AV.
     const own=viewOf(kind),order=items.map(work=>work.id);
     const settings=inShowcase&&own.layout==='bookcase'&&(kind==='game'||kind==='av'||kind==='movie')?{...own,layout:'shelf' as const}:own;
-    if(settings.layout==='shelf')return <CollectionList items={items} groups={groups} view={{layout:'shelf',perRow:columns(settings.perRow,16),grouping:showcaseAll?'sort':settings.grouping??'sort'}} label={label} onPick={setPicked} windowRows pickedId={picked}
+    if(settings.layout==='shelf')return <CollectionList items={items} groups={groups} showcase={inShowcase?'fixed':false} view={{layout:'shelf',perRow:columns(settings.perRow,16),grouping:inShowcase?'sort':settings.grouping??'sort'}} label={label} onPick={setPicked} windowRows pickedId={picked}
       render={work=><ShelfTile item={card(work)} revision={workRevision} active={visible} privacy={privacyMode} picked={picked===work.id} onTap={tapWork(items)} onActions={()=>workActions(work,workRevision)}/>}/>;
     // A grouped 격자 stands the same flat covers in the shared list, under the group headings.
     if(settings.layout==='grid'&&groups)return <CollectionList items={items} groups={groups} view={{layout:'grid',perRow:columns(settings.perRow),grouping:'sort'}} label={label} onPick={setPicked}

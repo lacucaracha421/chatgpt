@@ -91,16 +91,7 @@ const waitForEntry=async(unread?:string)=>{
   return button;
 };
 const emptyEntry=()=>within(shortcuts()).findByRole('button',{name:'신간'});
-/** A ledger row's cells: 소장, the chips of the volumes not owned, 날짜 and 상태. */
-const ledger=(row:HTMLElement)=>({
-  owned:row.querySelector('.collection-releases__owned')!.textContent,
-  chips:[...row.querySelectorAll('.collection-releases__chips > *')].map(chip=>chip.textContent),
-  date:row.querySelector('.collection-releases__date')!.textContent,
-  state:row.querySelector('.collection-releases__state > div')!.textContent,
-});
 const workRow=(name:string)=>screen.findByRole('row',{name});
-/** The plain notification lines of a work no ledger row lists. */
-const notices=(name:string)=>screen.getByRole('region',{name}).querySelector('span.numeric')!.textContent;
 async function openReleases(backRef?:{current:(()=>boolean)|null}){
   const view=renderTab(backRef);
   selectManga();
@@ -166,29 +157,41 @@ it('lists watched works as ledger rows with their unowned Korean volumes, new on
   await openReleases();
   expect(screen.getByRole('dialog',{name:'신간'})).toBeTruthy();
   expect(tab('한국 정발').getAttribute('aria-checked')).toBe('true');
-  // The volume counts above the ledger: new, out but not owned, pre-registered.
-  expect(screen.getByLabelText('권별 집계').textContent).toBe('1새로 나옴2나왔지만 아직 없음2발매 예정');
-  expect(ledger(await workRow('밤의 도서관'))).toEqual({owned:'1–3 권',chips:['4권','5권 10.10','+1'],date:'10.10',state:'NEW'});
-  expect(ledger(await workRow('바다의 시간'))).toEqual({owned:'기록 없음',chips:['1권','2권'],date:'9.20',state:'NEW'});
-  expect((await workRow('바다의 시간')).querySelector('[data-chip-kind="new"]')!.textContent).toBe('2권');
+  const counts=screen.getByLabelText('권별 집계');
+  expect(counts.textContent).toMatch(/미소장\s*3권/);
+  expect(counts.textContent).toMatch(/발매 예정\s*2권/);
+  const night=await workRow('밤의 도서관');
+  expect(night.textContent).toContain('3권까지 소장');
+  expect(within(night).getByLabelText('새 알림 1개')).toBeTruthy();
+  expect(within(night).getByText('4권')).toBeTruthy();
+  expect(within(night).getByText('5권')).toBeTruthy();
+  expect(night.textContent).toContain('10월 10일 발매 예정');
+  expect(night.textContent).toContain('D-15');
+  expect(within(night).getByText('6권')).toBeTruthy();
+  expect(night.textContent).toContain('발매일 미정');
+  const sea=await workRow('바다의 시간');
+  expect(sea.textContent).toContain('소장 기록 없음');
+  expect(sea.querySelector('[data-chip-kind="new"]')?.textContent).toContain('2권');
   // Unread first, by date; fully owned and watch-off works are not rows.
   expect(workOrder()).toEqual(['밤의 도서관','바다의 시간']);
   // The watch-off work's unread event still has a place, as a plain notification.
   const passive = screen.getByRole('region',{name:'조용한 숲'});
-  expect(passive.textContent).toContain('2권 새로 나옴');
-  expect(within(passive).queryByText('NEW')).toBeNull();
+  expect(passive.textContent).toContain('2권 새로 나옴 · 10.1');
+  expect(passive.textContent).toContain('한국 정발');
+  expect(within(passive).queryByLabelText(/새 알림/)).toBeNull();
   expect(within(passive).queryByRole('button',{name:'조용한 숲 확인'})).toBeNull();
 });
 
 it('shows how far the Japanese edition is ahead, newly found volumes marked',async()=>{
   await openReleases();
-  expect(tab('일본').querySelector('.ui-segmented__count')!.textContent).toBe('2');
-  expect(tab('한국 정발').querySelector('.ui-segmented__count')!.textContent).toBe('2');
-  fireEvent.click(tab('일본'));
+  expect(screen.getByRole('radio',{name:'한국 정발 2'})).toBeTruthy();
+  fireEvent.click(screen.getByRole('radio',{name:'일본 2'}));
   const full=await workRow('가득 찬 서가');
-  expect(ledger(full).state).toBe('NEW한국보다 2권 앞섬');
-  expect(full.querySelector('[data-chip-kind="new"]')!.textContent).toBe('4권');
-  expect(ledger(await workRow('밤의 도서관')).state).toBe('NEW한국보다 3권 앞섬');
+  expect(full.textContent).toContain('한국보다 2권 앞섬');
+  expect(full.querySelector('[data-chip-kind="new"]')?.textContent).toContain('4권');
+  const night=await workRow('밤의 도서관');
+  expect(night.textContent).toContain('9권까지 발매');
+  expect(night.textContent).toContain('한국보다 3권 앞섬');
   expect(workOrder()).toEqual(['가득 찬 서가','밤의 도서관']);
 });
 
@@ -206,7 +209,7 @@ it('keeps passive events only for 30 days, without counting unknown works or ret
   expect(acks()).toEqual([]);
 });
 
-it('clears NEW immediately, keeps other buttons and row positions, and masks stale re-reads',async()=>{
+it('clears the unread mark immediately, keeps other buttons and row positions, and masks stale re-reads',async()=>{
   await openReleases();
   const original=mocks.api.getMockImplementation()!;
   let finish!: (value: unknown)=>void;
@@ -218,7 +221,7 @@ it('clears NEW immediately, keeps other buttons and row positions, and masks sta
   expect(screen.queryByRole('button',{name:'밤의 도서관 확인'})).toBeNull();
   expect((screen.getByRole('button',{name:'바다의 시간 확인'}) as HTMLButtonElement).disabled).toBe(false);
   expect(workOrder()).toEqual(before);
-  expect(ledger(await workRow('밤의 도서관')).state).not.toContain('NEW');
+  expect(within(await workRow('밤의 도서관')).queryByLabelText(/새 알림/)).toBeNull();
   act(()=>commitReleases({...old,events:[...old.events,{...events[0],eventId:'later'}]}));
   expect(releaseStore.current.events.map(item=>item.eventId)).toEqual(['e2','e3','e4','later']);
   await act(async()=>finish({acknowledged:['e1'],alreadyRead:[],missing:[],revision:2}));
@@ -243,12 +246,14 @@ it('restores only failed confirmations while another work succeeds',async()=>{
   expect(screen.queryByRole('button',{name:'바다의 시간 확인'})).toBeNull();
 });
 
-it('confirms one work with all three kinds and keeps its release information',async()=>{
+it('confirms one work and keeps its released volumes visible',async()=>{
   await openReleases();
   fireEvent.click(screen.getByRole('button',{name:'바다의 시간 확인'}));
-  await waitFor(async()=>expect(ledger(await workRow('바다의 시간')).state).toBe('미보유 2'));
+  await waitFor(()=>expect(acks()).toHaveLength(1));
   expect(acks()).toEqual([{version:1,operationId:expect.any(String),eventIds:['e2']}]);
-  expect(ledger(await workRow('바다의 시간')).chips).toEqual(['1권','2권']);
+  const sea=await workRow('바다의 시간');
+  expect(sea.textContent).toContain('1–2권');
+  expect(sea.querySelector('[data-chip-kind="new"]')).toBeNull();
   expect(screen.queryByRole('button',{name:'바다의 시간 확인'})).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'신간 닫기'}));
   await waitForEntry('2');
@@ -258,12 +263,13 @@ it('confirms only watched events by exact ID, the passive information staying',a
   await openReleases();
   fireEvent.click(screen.getByRole('button',{name:'모두 확인'}));
   const dialog=await screen.findByRole('dialog',{name:'모두 확인할까요?'});
+  expect(dialog.textContent).toContain('한국 정발과 일본의 새 알림 3개');
   fireEvent.click(within(dialog).getByRole('button',{name:'모두 확인'}));
   await waitFor(()=>expect((screen.getByRole('button',{name:'모두 확인'}) as HTMLButtonElement).disabled).toBe(true));
   expect(acks()).toEqual([{version:1,operationId:expect.any(String),eventIds:['e1','e2','e3']}]);
   expect(events.map(item=>item.eventId)).toEqual(['e4']);
-  expect(ledger(await workRow('밤의 도서관')).chips).toEqual(['4권','5권 10.10','+1']);
-  expect(screen.queryByText('NEW')).toBeNull();
+  expect((await workRow('밤의 도서관')).textContent).toContain('10월 10일 발매 예정');
+  expect(screen.queryByLabelText(/새 알림 \d+개/)).toBeNull();
   expect(screen.getByRole('region',{name:'조용한 숲'})).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'신간 닫기'}));
   expect((await emptyEntry()).querySelector('.collection-shortcuts__count')).toBeNull();
@@ -283,7 +289,11 @@ it('opens a work, and a queued owned-count change updates the list when Back ret
   act(()=>{expect(backRef.current!()).toBe(true);});
   const night=await workRow('밤의 도서관');
   expect(screen.getByRole('dialog',{name:'신간'})).toBeTruthy();
-  expect(ledger(night)).toMatchObject({owned:'1–5 권',chips:['6권 미정']});
+  expect(night.textContent).toContain('5권까지 소장');
+  expect(within(night).getByText('6권')).toBeTruthy();
+  expect(night.textContent).toContain('발매일 미정');
+  expect(night.textContent).not.toContain('10월 10일 발매 예정');
+  expect(acks()).toEqual([]);
 });
 
 it('says the PC needs an update when no release schedule is published, still listing notifications',async()=>{
@@ -292,8 +302,8 @@ it('says the PC needs an update when no release schedule is published, still lis
   selectManga();
   fireEvent.click(await waitForEntry('3'));
   expect((await screen.findByRole('note')).textContent).toBe(SCHEDULE_ABSENT_NOTE);
-  await screen.findByRole('region',{name:'밤의 도서관'});
-  expect(notices('밤의 도서관')).toBe('5권 새로 나옴 · 10.10');
+  const notice=await screen.findByRole('region',{name:'밤의 도서관'});
+  expect(notice.textContent).toContain('5권 새로 나옴 · 10.10');
   expect(screen.queryByRole('table')).toBeNull();
   expect(screen.queryByText('신간 알림을 켠 만화가 없습니다')).toBeNull();
 });
@@ -384,7 +394,7 @@ it('reopens the 신간 screen from what it read, reading again only after the pu
   };
   const calls=mocks.api.mock.calls.length;
   // Shown at once from the kept copy, without a single request.
-  expect(ledger(await reopen()).chips).toEqual(['4권','5권 10.10','+1']);
+  expect((await reopen()).textContent).toContain('10월 10일 발매 예정');
   expect(mocks.api.mock.calls.length).toBe(calls);
   // The PC publishes: the status check sees a new revision, and the next show reads once.
   const gridReads=()=>mocks.api.mock.calls.filter(([path])=>String(path).startsWith('/v1/collections?')&&String(path).includes('type=manga')&&String(path).includes('showcase=false')&&String(path).includes('sort=media_date')).length,grid=gridReads();
@@ -409,7 +419,7 @@ it('uses a shelf Home already read for this publication, reading only the unread
   expect(shelfReads()).toBe(1);
   const view=render(<Collections active paused={false} backRef={{current:null}} request={{kind:'releases',key:1}}/>);
   // Home's 신간 tile opens the screen directly.
-  expect(ledger(await workRow('밤의 도서관')).chips).toEqual(['4권','5권 10.10','+1']);
+  expect((await workRow('밤의 도서관')).textContent).toContain('10월 10일 발매 예정');
   expect(shelfReads()).toBe(1);
   expect(releaseReads().filter(path=>new URLSearchParams(path.split('?')[1]).get('limit')==='100')).toHaveLength(1);
   // Home's 발매 예정 row opens one work's detail.

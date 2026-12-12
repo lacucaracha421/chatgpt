@@ -80,12 +80,21 @@ export function shelfRowRatio(type: CollectionType | undefined): number | null {
 const SHELF_OVERSCAN_VIEWPORTS = .5;
 const SHELF_EXIT_OVERSCAN_VIEWPORTS = 1;
 
+// Give the front of each case room to turn, then balance short exhibitions across rows.
+function galleryColumns(count: number, width: number, gap: number) {
+  const capacity = Math.max(1, Math.min(8, Math.floor((width + gap) / (124 + gap))));
+  const rows = Math.max(1, Math.ceil(count / capacity));
+  return Math.max(1, Math.ceil(count / rows));
+}
+
 /** Flat, keyed cells retain shelf geometry even while their cases are outside the window. */
 export function CollectionList<T extends ShelfItem>({ items, view, render, label, onPick, showcase = false, windowRows = false, pickedId, restoredFocusId, groups: customGroups }: {
   items: T[]; view: CollectionViewSettings; render(item: T): ReactNode; label: string;
   /** Replaces the type's own grouping, on the shelf and the grid alike (not with `showcase`). */
   groups?: CollectionListGroup<T>[];
-  onPick(id: string): void; showcase?: boolean;
+  onPick(id: string): void;
+  /** A horizontal rail (true), or a full exhibition with automatic or user-selected columns. */
+  showcase?: boolean | "auto" | "fixed";
   /** Opt in to vertical rows, or visible columns for a single-plank showcase. */
   windowRows?: boolean; pickedId?: string | null; restoredFocusId?: string | null;
 }) {
@@ -104,16 +113,28 @@ export function CollectionList<T extends ShelfItem>({ items, view, render, label
       setMetrics(current => current.width === next.width && current.gap === next.gap && current.padding === next.padding ? current : next);
     };
     measure();
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
-    observer?.observe(element); return () => observer?.disconnect();
+    // Changing columns changes the observed height. Keep the initial layout synchronous,
+    // then coalesce resize notifications outside the observer's own delivery cycle.
+    let frame = 0;
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => {
+      if (!frame) frame = requestAnimationFrame(() => { frame = 0; measure(); });
+    });
+    observer?.observe(element);
+    return () => { observer?.disconnect(); if (frame) cancelAnimationFrame(frame); };
   }, []);
   const shelf = view.layout === "shelf";
+  const gallery = showcase === "auto" || showcase === "fixed";
+  const singleRow = showcase === true;
   // Preserve the chosen density at a 1280px window (including the 64px area rail).
   const referenceWidth = 1280 - 64 - metrics.padding;
-  const perRow = shelf ? Math.max(view.perRow, Math.floor((metrics.width - metrics.padding + metrics.gap) / ((referenceWidth + metrics.gap) / view.perRow))) : view.perRow;
-  const cellWidth = Math.max(1, (metrics.width - metrics.padding - metrics.gap * (perRow - 1)) / perRow);
+  const available = metrics.width - metrics.padding;
+  const perRow = showcase === "auto" ? galleryColumns(items.length, available, metrics.gap)
+    : showcase === "fixed" ? view.perRow
+    : shelf ? Math.max(view.perRow, Math.floor((available + metrics.gap) / ((referenceWidth + metrics.gap) / view.perRow))) : view.perRow;
+  const trackWidth = Math.max(1, (available - metrics.gap * (perRow - 1)) / perRow);
+  const cellWidth = gallery ? Math.min(256, trackWidth) : trackWidth;
   // Approved shelf geometry reserves the turned cover and the 22px spine.
-  const height = Math.min(300, Math.max(1, (cellWidth - 13) / (.8 * (2 / 3))));
+  const height = gallery ? Math.min(344, cellWidth / .76) : Math.min(300, Math.max(1, (cellWidth - 13) / (.8 * (2 / 3))));
   const rowRatio = shelf ? shelfRowRatio(items[0]?.type) : null;
   const grouping = view.grouping;
   const windowed = windowRows && shelf;
@@ -127,14 +148,16 @@ export function CollectionList<T extends ShelfItem>({ items, view, render, label
     for (const group of groups) {
       if (group.label) row++;
       group.items.forEach((_, index) => {
-        const itemRow = showcase ? row : row + Math.floor(index / perRow);
-        if (index % perRow === 0 && (!showcase || index === 0)) rowStarts.push({ row: itemRow, index: positions.length });
-        positions.push({ row: itemRow, column: showcase ? index : index % perRow });
+        const itemRow = singleRow ? row : row + Math.floor(index / perRow);
+        if (index % perRow === 0 && (!singleRow || index === 0)) rowStarts.push({ row: itemRow, index: positions.length });
+        const remaining = group.items.length - (index - index % perRow);
+        const offset = gallery ? Math.max(0, perRow - remaining) / 2 : 0;
+        positions.push({ row: itemRow, column: singleRow ? index : index % perRow + offset });
       });
       row += Math.ceil(group.items.length / perRow);
     }
     return { groups, positions, ordered, rowStarts };
-  }, [items, shelf, showcase, grouping, perRow, customGroups]);
+  }, [items, shelf, showcase, grouping, perRow, customGroups, singleRow, gallery]);
 
   useLayoutEffect(() => {
     if (!windowed) return;
@@ -143,7 +166,7 @@ export function CollectionList<T extends ShelfItem>({ items, view, render, label
     if (!element || !root) return;
     // Empty cell wrappers have exactly the card height. Read actual grid positions so group
     // headings, padding, resize and a folded Showcase need no estimated offsets.
-    const cells = (showcase ? positions.map((_, index) => ({ row: index + 1, index })) : rowStarts).map(({ row, index }) => ({ row,
+    const cells = (singleRow ? positions.map((_, index) => ({ row: index + 1, index })) : rowStarts).map(({ row, index }) => ({ row,
       cell: element.querySelector<HTMLElement>(`[data-list-index="${index}"]`)! }));
     let lastGeometry: number[] | null = null;
     let cachedLayout: number[] | null = null;
@@ -180,7 +203,7 @@ export function CollectionList<T extends ShelfItem>({ items, view, render, label
         const rectTop = rect.top - scrollTop, rectBottom = rect.bottom - scrollTop;
         const verticallyNear = rectBottom >= top - overscan && rectTop <= top + root.clientHeight + overscan;
         if (!verticallyNear) continue;
-        if (showcase) {
+        if (singleRow) {
           const horizontalMargin = held ? exitHorizontal : enterHorizontal;
           const rectLeft = rect.left - scrollLeft, rectRight = rect.right - scrollLeft;
           if (rectRight < bounds.left - horizontalMargin || rectLeft > bounds.right + horizontalMargin) continue;
@@ -195,17 +218,17 @@ export function CollectionList<T extends ShelfItem>({ items, view, render, label
     const frame = requestAnimationFrame(() => flushSync(measure));
     const onScroll = () => flushSync(measure);
     root.addEventListener("scroll", onScroll, { passive: true });
-    if (showcase) element.addEventListener("scroll", onScroll, { passive: true });
+    if (singleRow) element.addEventListener("scroll", onScroll, { passive: true });
     const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => flushSync(measure));
     observer?.observe(root); observer?.observe(element);
     return () => { measureWindow.current = null; cancelAnimationFrame(frame); root.removeEventListener("scroll", onScroll); element.removeEventListener("scroll", onScroll); observer?.disconnect(); };
-  }, [windowed, rowStarts, positions, showcase, height]);
+  }, [windowed, rowStarts, positions, singleRow, height]);
   // Also measure after parent renders that move the list without resizing it (Showcase fold).
   useLayoutEffect(() => { measureWindow.current?.(); });
 
   const pinnedRows = useMemo(() => new Set(windowed ? ordered.flatMap((item, index) =>
-    item.id === pickedId || item.id === focusedId || item.id === restoredFocusId ? [showcase ? index + 1 : positions[index].row] : []) : []),
-  [windowed, ordered, positions, showcase, pickedId, focusedId, restoredFocusId]);
+    item.id === pickedId || item.id === focusedId || item.id === restoredFocusId ? [singleRow ? index + 1 : positions[index].row] : []) : []),
+  [windowed, ordered, positions, singleRow, pickedId, focusedId, restoredFocusId]);
   // Width-only measurements update the CSS geometry without drawing every case again.
   const children = useMemo(() => {
     const children: ReactNode[] = [];
@@ -214,20 +237,22 @@ export function CollectionList<T extends ShelfItem>({ items, view, render, label
       if (group.label) children.push(<div key={`group:${group.key}`} className="collection-list__group" style={{ gridRow: row++, gridColumn: "1 / -1" }}>{group.heading ?? <SectionLabel title={group.label} count={group.items.length} />}</div>);
       group.items.forEach(item => {
         const position = positions[itemIndex];
-        const windowKey = showcase ? itemIndex + 1 : position.row;
+        const windowKey = singleRow ? itemIndex + 1 : position.row;
         children.push(<div key={customGroups ? `${group.key}/${item.id}` : item.id} className="collection-list__cell" data-list-index={itemIndex++}
-          style={{ gridRow: position.row, gridColumn: position.column + 1, height: windowed ? "calc(var(--case-height) + 80px)" : undefined }}>
+          style={{ gridRow: position.row, gridColumn: Math.floor(position.column) + 1,
+            insetInlineStart: position.column % 1 ? "calc((100% + var(--gallery-gap)) / 2)" : undefined,
+            height: windowed ? "calc(var(--case-height) + 80px)" : undefined }}>
           {!windowed || nearRows.has(windowKey) || pinnedRows.has(windowKey) ? render(item) : null}
         </div>);
       });
-      for (let index = 0; index < (showcase ? Math.min(1, group.items.length) : Math.ceil(group.items.length / perRow)); index++) {
-        children.push(<div key={`plank:${group.key}:${index}`} className="collection-list__plank" aria-hidden="true" style={{ gridRow: row + index, gridColumn: showcase ? `1 / ${Math.max(perRow, group.items.length) + 1}` : "1 / -1" }} />);
+      for (let index = 0; index < (singleRow ? Math.min(1, group.items.length) : Math.ceil(group.items.length / perRow)); index++) {
+        children.push(<div key={`plank:${group.key}:${index}`} className="collection-list__plank" aria-hidden="true" style={{ gridRow: row + index, gridColumn: singleRow ? `1 / ${Math.max(perRow, group.items.length) + 1}` : "1 / -1" }} />);
       }
       row += Math.ceil(group.items.length / perRow);
     }
     return children;
-  }, [groups, positions, perRow, showcase, render, windowed, nearRows, pinnedRows, customGroups]);
-  return <div ref={ref} className={`collection-list collection-list--${shelf ? "shelf" : "grid"}${showcase ? " collection-list--showcase" : ""}${rowRatio ? " collection-list--fitted" : ""}`} role="group" aria-label={label}
+  }, [groups, positions, perRow, singleRow, render, windowed, nearRows, pinnedRows, customGroups]);
+  return <div ref={ref} className={`collection-list collection-list--${shelf ? "shelf" : "grid"}${singleRow ? " collection-list--showcase" : ""}${gallery ? " collection-list--gallery" : ""}${rowRatio ? " collection-list--fitted" : ""}`} role="group" aria-label={label}
     data-per-row={perRow} style={{ "--columns": perRow, "--cell-width": `${cellWidth}px`, "--case-reserve": `${height}px`, ...(rowRatio ? { "--row-ratio": rowRatio.toFixed(4) } : {}) } as CSSProperties}
     onFocusCapture={event => {
       const card = (event.target as HTMLElement).closest<HTMLElement>("[data-collection-id]");

@@ -1,12 +1,11 @@
 import {useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode} from 'react';
 import {BellIcon, RectangleStackIcon} from '@heroicons/react/24/outline';
-import {japanReleaseLedger, koreanReleaseLedger, releaseLedgerCounts, type ReleaseLedgerRow} from '../src/collections/releaseLedger';
-import {groupInbox, releaseLine} from '../src/collections/releaseCaption';
-import {displayCount, displayDate, displayDateTime} from '../src/shared/displayDate';
+import {japanReleaseLedger, koreanReleaseLedger} from '../src/collections/releaseLedger';
+import {ReleaseLedgerView, ReleaseNotices} from '../src/collections/ReleaseLedgerView';
+import {groupInbox} from '../src/collections/releaseCaption';
+import {displayDateTime} from '../src/shared/displayDate';
 import type {CollectionSummary as SharedSummary} from '../src/library/types';
-// The PC ledger's stylesheet; `collectionShelf.css` sizes its rows and cover for the tablet.
-import '../src/collections/collectionReleases.css';
-import {Badge, Button, Dialog, DialogDescription, EmptyState, SegmentedControl, Skeleton} from './ui';
+import {Button, Dialog, DialogDescription, EmptyState, SegmentedControl, Skeleton} from './ui';
 import {usePullToRefresh} from './usePullToRefresh';
 import {cancelSegmentSwap, swapSegment} from '../src/shared/motion/viewSwap';
 import {useFirstAppearance} from '../src/shared/motion/useFirstAppearance';
@@ -22,12 +21,8 @@ type Region = 'kr' | 'jp';
 export const SCHEDULE_ABSENT_NOTE = 'PC 앱을 업데이트하면 권별 발매 정보가 보여요';
 
 /**
- * The 신간 screen as the PC's dense ledger: one row per watched work (cover, 작품, 소장, the
- * volumes not owned, 날짜, 상태), with the volume counts above. The rows, their order, chips and
- * status words are the PC's shared rules (`releaseLedger.ts`), fed with the published release
- * schedule in the PC's board shape. 한국 정발 lists Kakao volumes beyond the owned count; 일본 the
- * MangaDex volumes ahead of it. 확인 marks a work's events read on the server (the PC follows) and
- * the information stays. Owned counts come from `ownedOf`, which includes queued tracking edits.
+ * The shared 신간 ledger reads the published schedule with any queued tracking edits applied.
+ * 확인 marks the work's events read on the server and keeps its release information visible.
  */
 export function CollectionReleases({active, refresh, revision: listRevision, onRevision, onOpen, cover, ownedOf, watching}: {
   active: boolean;
@@ -118,7 +113,6 @@ export function CollectionReleases({active, refresh, revision: listRevision, onR
     order.current = {shelf, region: shownRegion, signature, ids: ordered.map(row => row.work.id)};
   const positions = new Map(order.current.ids.map((id, index) => [id, index]));
   const rows = [...ordered].sort((a, b) => (positions.get(a.work.id) ?? Infinity) - (positions.get(b.work.id) ?? Infinity));
-  const volumeCounts = releaseLedgerCounts(rows);
   // A work either tab lists keeps its notifications there; the rest are listed plainly below.
   const shown = new Set([...korean, ...japan].map(row => row.work.id));
   const unmatched = [...groupInbox(actionable.filter(event => !shown.has(event.collectionId)).map(releaseInboxItem)).entries()];
@@ -127,7 +121,8 @@ export function CollectionReleases({active, refresh, revision: listRevision, onR
   const checkedAt = works.map(work => work.releaseSchedule?.[shownRegion === 'kr' ? 'kakao' : 'mangadex']?.checkedAt).filter((value): value is string => !!value).sort().reverse()[0];
   const scrubberSort=useMemo(()=>({kind:'date' as const,values:actionable.map(event=>event.detectedAt)}),[data.events, signature]);
   const revision = shelf?.revision ?? '';
-  const workOf = (id: string) => works.find(work => work.id === id);
+  const worksById = new Map(works.map(work => [work.id, work]));
+  const renderCover = (id: string, name: string) => cover(worksById.get(id), revision, name);
   // 한국 정발 ⇄ 일본 is a category switch: the shown ledger stays until the other region's first
   // covers are decoded (capped like the gallery's first viewport), then the shared view swap moves
   // it in from the side of the chosen region while the region bar stays still.
@@ -152,31 +147,6 @@ export function CollectionReleases({active, refresh, revision: listRevision, onR
   useFirstAppearance(scroller, rows.length, active && data.loaded, 'collection-releases', '.collection-releases__ledger tbody tr', visit.current.count);
 
   const confirmButton = (id: string, name: string) => <Button variant="ghost" size="sm" className="collection-release-action" aria-label={`${name} 확인`} onClick={event => { event.stopPropagation(); void acknowledge(actionable.filter(item => item.collectionId === id)); }}>확인</Button>;
-  // The PC ledger's row (`src/collections/CollectionReleases.tsx`) with its stylesheet; the tablet sizes it.
-  const row = (entry: ReleaseLedgerRow) => {
-    const work = entry.work as unknown as CollectionSummary;
-    const chips = entry.chips.slice(0, 2);
-    const fresh = entry.chips.find(chip => chip.kind === 'new');
-    if (fresh && !chips.includes(fresh)) chips[1] = fresh;
-    return <tr key={work.id} aria-label={work.name} onClick={() => onOpen(work.id)}>
-      <td><span className="collection-releases__cover">{cover(work, revision, work.name)}</span></td>
-      <td className="collection-releases__name"><button type="button" onClick={event => { event.stopPropagation(); onOpen(work.id); }}><strong className="collection-releases__work-title">{work.name}</strong></button></td>
-      <td className="collection-releases__owned">{entry.owned === null ? '기록 없음' : entry.owned === 0 ? '0권' : entry.owned === 1 ? '1권' : `1–${displayCount(entry.owned)} 권`}</td>
-      <td><div className="collection-releases__chips" aria-label={`${work.name} ${shownRegion === 'jp' ? '일본' : '정발'} 권`}>
-        {chips.map(chip => chip.kind === 'upcoming'
-          ? <span key={chip.volumeNumber} className="collection-releases__upcoming" data-chip-kind={chip.kind}><span>{chip.label}</span></span>
-          : <Badge key={chip.volumeNumber} variant={chip.kind === 'new' ? 'accent' : 'plain'} data-chip-kind={chip.kind}><span>{chip.label}</span></Badge>)}
-        {entry.chips.length > 2 && <Badge aria-label={`추가 ${entry.chips.length - 2}권`}>+{entry.chips.length - 2}</Badge>}
-        {!entry.chips.length && <span className="collection-releases__muted">—</span>}
-      </div></td>
-      <td className="collection-releases__date">{entry.date ? displayDate(entry.date) : '—'}</td>
-      <td><div className="collection-releases__state"><div>
-        {entry.status === 'NEW' ? <Badge variant="accent" aria-label={`새 알림 ${entry.items.length}개`}>NEW</Badge> : <span className={entry.status.startsWith('D-') || entry.status === '오늘' ? 'collection-releases__soon' : 'collection-releases__muted'}>{entry.status}</span>}
-        {entry.ahead && <small>{entry.ahead}</small>}
-      </div>{entry.items.length > 0 && confirmButton(work.id, work.name)}</div></td>
-    </tr>;
-  };
-
   return <div ref={scroller} className="collection-scroll collection-releases" style={{display: active ? undefined : 'none'}}>
     {pull}
     <div className="release-ledger__bar">
@@ -195,40 +165,18 @@ export function CollectionReleases({active, refresh, revision: listRevision, onR
     {status.busy && !data.loaded && <Skeleton className="collection-releases__skeleton-row" label="신간 정보를 불러오는 중" />}
     {data.loaded && shelf && !shelf.ready && <EmptyState icon={RectangleStackIcon} title="컬렉션이 아직 공유되지 않았습니다" />}
     {absent && <p className="collection-tracking-reason collection-release-note" role="note">{SCHEDULE_ABSENT_NOTE}</p>}
-    {data.loaded && !absent && rows.length > 0 && <div className="collection-releases__counts" aria-label="권별 집계">
-      <span><strong>{displayCount(volumeCounts.fresh)}</strong>새로 나옴</span>
-      <span><strong>{displayCount(volumeCounts.unowned)}</strong>나왔지만 아직 없음</span>
-      <span><strong>{displayCount(volumeCounts.upcoming)}</strong>발매 예정</span>
-    </div>}
     {data.loaded && shelf?.ready && !absent && !watched.length && !others.length && !unmatched.length && <EmptyState icon={BellIcon} title="신간 알림을 켠 만화가 없습니다" />}
     {data.loaded && !absent && watched.length > 0 && !rows.length && <EmptyState icon={BellIcon} title={shownRegion === 'jp' ? '일본 발매 정보가 없습니다' : '소장하지 않은 정발 권이 없습니다'} />}
-    {rows.length > 0 && <table className="collection-releases__ledger" aria-label={`${shownRegion === 'jp' ? '일본' : '한국 정발'} 신간`}>
-      <colgroup><col className="collection-releases__cover-col"/><col className="collection-releases__title-col"/><col className="collection-releases__owned-col"/><col/><col className="collection-releases__date-col"/><col className="collection-releases__state-col"/></colgroup>
-      <thead><tr><th aria-label="표지"/><th scope="col">작품</th><th scope="col">소장</th><th scope="col">안 가진 권</th><th scope="col">날짜</th><th scope="col">상태</th></tr></thead>
-      <tbody>{rows.map(row)}</tbody>
-    </table>}
-
-    {data.loaded && unmatched.length > 0 && <>
-      <h3 className="collection-releases__others">{shown.size ? '그 밖의 새 알림' : '새 알림'}</h3>
-      {unmatched.map(([id, items]) => <div key={id} className="collection-releases__other" role="region" aria-label={items[0]!.collectionName}>
-        <button type="button" onClick={() => onOpen(id)}><span className="collection-releases__cover">{cover(workOf(id), revision, items[0]!.collectionName)}</span>{items[0]!.collectionName}</button>
-        <span className="numeric">{items.map(releaseLine).join(' · ')}</span>
-        <Badge variant="accent" aria-label={`새 알림 ${items.length}개`}>NEW</Badge>
-        {confirmButton(id, items[0]!.collectionName)}
-      </div>)}
-    </>}
-
-    {data.loaded && others.length > 0 && <>
-      <h3 className="collection-releases__others">다른 작품 신간</h3>
-      {others.map(([id, items]) => <div key={id} className="collection-releases__other" role="region" aria-label={items[0]!.collectionName}>
-        <button type="button" onClick={() => onOpen(id)}><span className="collection-releases__cover">{cover(workOf(id), revision, items[0]!.collectionName)}</span>{items[0]!.collectionName}</button>
-        <span>{[...new Set(items.map(item => item.event.volumeNumber))].map(volume => `${displayCount(volume)}권 새로 나옴`).join(' · ')}</span>
-      </div>)}
-    </>}
+    {rows.length > 0 && <ReleaseLedgerView rows={rows} region={shownRegion} today={today}
+      renderCover={renderCover} onOpen={onOpen} renderConfirm={confirmButton} />}
+    {data.loaded && unmatched.length > 0 && <ReleaseNotices groups={unmatched} heading={shown.size ? '그 밖의 새 알림' : '새 알림'}
+      renderCover={renderCover} onOpen={onOpen} renderConfirm={confirmButton} />}
+    {data.loaded && others.length > 0 && <ReleaseNotices groups={others} heading="다른 작품 신간"
+      renderCover={renderCover} onOpen={onOpen} />}
 
     <Scrubber scrollRef={scroller} total={actionable.length} sort={scrubberSort} hidden={!active||!data.loaded||confirmAll}/>
 
-    {confirmAll && <Dialog open title="모두 확인할까요?" onClose={() => setConfirmAll(false)}><DialogDescription className="collection-sheet-label">새 알림 {unread.toLocaleString()}개를 읽음으로 바꿉니다. 발매 정보는 그대로 남고, PC에서도 읽음으로 바뀝니다.</DialogDescription>
+    {confirmAll && <Dialog open title="모두 확인할까요?" onClose={() => setConfirmAll(false)}><DialogDescription className="collection-sheet-label">한국 정발과 일본의 새 알림 {unread.toLocaleString()}개를 모두 읽음으로 바꿉니다. PC에도 반영되며 발매 정보는 그대로 남습니다.</DialogDescription>
       <div className="library-sheet collection-memo-choice">
         <Button variant="primary" onClick={() => { setConfirmAll(false); void acknowledge(actionable); }}>모두 확인</Button>
         <Button variant="ghost" onClick={() => setConfirmAll(false)}>취소</Button>

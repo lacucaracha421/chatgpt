@@ -68,10 +68,12 @@ it("uses the same Japanese ledger with edition ownership and a quiet ahead note"
   expect(rows[0]).toMatchObject({ owned: 3, ahead: "한국보다 3권 앞섬", status: "NEW", date: null, chips: [{ label: "4권", kind: "plain" }, { label: "5권", kind: "new" }] });
   const { props, wrap } = setup();
   render(wrap(<CollectionReleases {...props} provider="mangadex" collections={[work("日本")]} data={{ board: new Map([["日本", jp]]), inbox: [notice("日本", 5, "mangadex")] }} />));
-  expect(within(screen.getByRole("row", { name: "日本" })).getAllByRole("cell")[5]).toHaveTextContent("한국보다 3권 앞섬");
+  const row = screen.getByRole("row", { name: "日本" });
+  expect(row).toHaveTextContent("5권까지 발매");
+  expect(row).toHaveTextContent("한국보다 3권 앞섬");
 });
 
-it("renders one shared toolbar, volume counts, chip kinds, dates and status cells", () => {
+it("shows released volumes separately from upcoming dates, including works with both", () => {
   const { props, wrap } = setup({ runUpdates: vi.fn() });
   render(wrap(<CollectionReleases {...props} />));
   expect(screen.getAllByRole("toolbar")).toHaveLength(1);
@@ -82,15 +84,17 @@ it("renders one shared toolbar, volume counts, chip kinds, dates and status cell
   expect(screen.getByRole("button", { name: "새로고침" })).toHaveAttribute("aria-description", "15:20 확인");
   expect(screen.queryByRole("button", { name: "저장" })).not.toBeInTheDocument();
   const counts = screen.getByLabelText("권별 집계");
-  expect(counts).toHaveTextContent("1새로 나옴3나왔지만 아직 없음3발매 예정");
+  expect(counts).toHaveTextContent("미소장 4권");
+  expect(counts).toHaveTextContent("발매 예정 3권");
   const fresh = screen.getByRole("row", { name: "새 권" });
-  expect(within(fresh).getByText("1–23 권")).toBeInTheDocument();
-  expect(within(fresh).getByText("24권").parentElement).toHaveClass("ui-badge--accent");
-  expect(within(fresh).getByText("25권 2027.1.5").parentElement).toHaveAttribute("data-chip-kind", "upcoming");
-  expect(within(screen.getByRole("row", { name: "지난 미보유" })).getByText("4권").parentElement).toHaveClass("ui-badge--plain");
+  expect(fresh).toHaveTextContent("23권까지 소장");
+  expect(within(fresh).getByLabelText("새 권 정발 권")).toHaveTextContent(/^24권$/);
+  expect(fresh).toHaveTextContent("25권");
+  expect(fresh).toHaveTextContent("2027년 1월 5일 발매 예정");
+  expect(screen.getByRole("row", { name: "지난 미보유" })).toHaveTextContent("4–6권");
   expect(screen.getByText("D-1")).toBeInTheDocument();
   expect(screen.getByText("D-22")).toBeInTheDocument();
-  expect(screen.getByText("미보유 3")).toBeInTheDocument();
+  expect(screen.getByText("8월 19일 발매")).toBeInTheDocument();
 });
 
 it("opens the work from any row cell and by keyboard, while confirmation stays separate", async () => {
@@ -118,7 +122,7 @@ it("keeps the previous ledger, covers and counts inert while refreshing, then sw
   view.rerender(wrap(<CollectionReleases {...props} collections={[]} data={null} loading coverUrl={() => "/cover-a"} />));
   expect(screen.getByRole("table")).toBe(table);
   expect(screen.getByRole("row", { name: "새 권" })).toBe(row);
-  expect(screen.getByLabelText("권별 집계")).toHaveTextContent("1새로 나옴3나왔지만 아직 없음3발매 예정");
+  expect(screen.getByLabelText("권별 집계")).toHaveTextContent("미소장 4권");
   expect(row.closest(".collection-releases__body")).toHaveAttribute("inert");
   expect(screen.queryByText("소장하지 않은 정발 권 없음")).not.toBeInTheDocument();
   expect(screen.queryByLabelText("신간 읽는 중")).not.toBeInTheDocument();
@@ -188,6 +192,7 @@ it("clears NEW immediately without a reload, leaves other actions usable and sur
   const other = screen.getByRole("row", { name: "지난 미보유" });
   await userEvent.click(screen.getByRole("button", { name: "새 권 확인" }));
   expect(within(screen.getByRole("row", { name: "새 권" })).queryByText("NEW")).not.toBeInTheDocument();
+  expect(screen.getByLabelText("권별 집계")).toHaveTextContent("미소장 4권");
   expect(within(other).getByRole("button", { name: "지난 미보유 확인" })).toBeEnabled();
   expect(screen.getAllByRole("row")).toEqual(rows);
   expect(api.listInbox).toHaveBeenCalledTimes(1);
@@ -199,27 +204,23 @@ it("clears NEW immediately without a reload, leaves other actions usable and sur
   expect(within(screen.getByRole("row", { name: "새 권" })).queryByText("NEW")).not.toBeInTheDocument();
 });
 
-it("shows +N instead of scrolling when volume chips exceed the two-chip limit", () => {
+it("groups consecutive released volumes without filling gaps in the schedule", () => {
   const { props, wrap } = setup();
-  const volumes: [number, string | null, "released" | "upcoming" | null][] = [1, 2, 3, 4, 5].map(number => [number, "2026-09-01", "released"]);
+  const volumes: [number, string | null, "released" | "upcoming" | null][] = [1, 2, 4, 5].map(number => [number, "2026-09-01", "released"]);
   const releaseData = { board: new Map([["many", entry("many", 0, volumes)]]), inbox: [] };
-  const view = render(wrap(<CollectionReleases {...props} collections={[work("many")]} data={releaseData} />));
+  render(wrap(<CollectionReleases {...props} collections={[work("many")]} data={releaseData} />));
   const chips = screen.getByLabelText("many 정발 권");
-  expect(chips.querySelectorAll("[data-chip-kind]")).toHaveLength(2);
-  expect(within(chips).getByLabelText("추가 3권")).toHaveTextContent("+3");
-  expect(within(chips).queryByText("3권")).not.toBeInTheDocument();
-  view.rerender(wrap(<CollectionReleases {...props} collections={[work("many")]} data={{ board: new Map([["many", entry("many", 3, volumes)]]), inbox: [] }} />));
-  expect(screen.getByLabelText("many 정발 권").querySelectorAll("[data-chip-kind]")).toHaveLength(2);
-  expect(screen.queryByText(/^\+\d+$/)).not.toBeInTheDocument();
+  expect(within(chips).getByText("1–2권")).toBeInTheDocument();
+  expect(within(chips).getByText("4–5권")).toBeInTheDocument();
 });
 
-it("keeps a new volume visible when earlier unowned chips overflow", () => {
+it("distinguishes a new volume from earlier unowned volumes", () => {
   const { props, wrap } = setup();
   const volumes: [number, string | null, "released" | "upcoming" | null][] = [1, 2, 3, 4, 5].map(number => [number, "2026-09-01", "released"]);
   render(wrap(<CollectionReleases {...props} collections={[work("many")]} data={{ board: new Map([["many", entry("many", 0, volumes)]]), inbox: [notice("many", 5)] }} />));
   const chips = screen.getByLabelText("many 정발 권");
   expect(within(chips).getByText("5권").parentElement).toHaveAttribute("data-chip-kind", "new");
-  expect(within(chips).getByLabelText("추가 3권")).toHaveTextContent("+3");
+  expect(within(chips).getByText("1–4권")).toBeInTheDocument();
 });
 
 const checkStatus = (over: Partial<CollectionUpdateStatus> = {}): CollectionUpdateStatus => ({

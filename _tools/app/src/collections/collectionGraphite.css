@@ -58,12 +58,24 @@
 .collection-arrange > [role="group"] { border-right: 1px solid var(--color-border); padding-right: var(--space-2); }
 .collection-arrange .ui-button[aria-pressed="true"] { background: var(--color-selected); color: var(--color-text); }
 .collection-arrange .ui-button svg { width: 17px; height: 17px; }
+.app-shell[data-design="graphite"] .collection-arrange {
+  flex: none;
+  gap: var(--graphite-gap-compact);
+  .ui-button[aria-pressed="true"] svg { stroke-width: 2; }
+}
 .collection-browser[data-design="graphite"] {
   color: var(--color-text);
   background: var(--color-bg);
   .collection-browser__list-scroll { background: var(--color-bg); padding: 0 var(--space-2) var(--space-4); }
+  .collection-browser__stage--showcase .collection-browser__list-scroll {
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    background: radial-gradient(ellipse at 50% 8%, var(--color-surface), transparent 80%), var(--color-bg);
+  }
+  .collection-list--gallery { flex: none; margin-block: auto; }
   .collection-browser__section--all { border: 0; padding-left: var(--space-4); }
-  .collection-list { padding: var(--space-6) var(--space-4) var(--space-8); }
+  .collection-list:where(:not(.collection-list--gallery)) { padding: var(--space-6) var(--space-4) var(--space-8); }
   .collection-list__group .ui-section-label__title { font: 630 var(--type-body) var(--font-ui); letter-spacing: -.015em; }
   .collection-list__group .ui-section-label::before, .collection-list__group .ui-section-label__rule { display: none; }
   .collection-list--grid { gap: var(--space-6) var(--space-4); }
@@ -99,6 +111,6 @@
   .collection-list--grid .collection-card__credit { font-size: var(--type-meta); }
   .collection-card__credit:empty { display: none; }
 }
-@container (max-width: 530px) {
+@container collection-toolbar (max-width: 530px) {
   .collection-arrange > [role="group"] { display: none; }
 }

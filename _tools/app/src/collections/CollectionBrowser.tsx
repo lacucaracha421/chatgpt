@@ -5,15 +5,17 @@ import { collectionCoverUrl } from "./collectionCover";
 export { collectionCoverUrl } from "./collectionCover";
 import { useLibrary } from "../library/LibraryContext";
 import { commandErrorMessage } from "../library/errorMessage";
-import type { AssetView, CollectionSummary, CollectionType, CollectionUpdateProvider, CollectionVolumeRangeInput, CreateCollection, ReleaseInboxItem, UpdateCollection } from "../library/types";
+import type { AssetView, ClassificationEntry, CollectionSummary, CollectionType, CollectionUpdateProvider, CollectionVolumeRangeInput, CreateCollection, ReleaseInboxItem, UpdateCollection } from "../library/types";
+import type { CharacterTarget } from "../characters/api";
 import type { ViewChromeSpec } from "../layout/WorkspaceChrome";
+import { useGraphite } from "../layout/AppShell";
 import { ViewToolbar } from "../layout/ViewToolbar";
 import { useInWorkspaceChrome } from "../layout/WorkspaceChromeContext";
 import { Scrubber } from "../shared/ui/scrubber/Scrubber";
 import type { ScrubberSort } from "../shared/ui/scrubber/scrubberModel";
 import { useScrubberList } from "../shared/ui/scrubber/useScrubberList";
 import { Button } from "../shared/ui/Button";
-import { ViewOptionsMenu } from "../shared/ui/ViewOptionsMenu";
+import { ViewOptionsLabel, ViewOptionsMenu } from "../shared/ui/ViewOptionsMenu";
 import { ViewOptionsSection } from "../shared/ui/ViewOptionsSection";
 import { BusyLabel } from "../shared/ui/BusyLabel";
 import { CollectionRatingSection, CollectionSortSection, SpineSizeRow } from "./CollectionViewSections";
@@ -78,6 +80,11 @@ import "../styles/collectionSpines.css";
 const TYPE_LABEL: Record<CollectionType, string> = KIND_LABEL;
 const typeIcons = { game: PuzzlePieceIcon, manga: BookOpenIcon, movie: FilmIcon, av: VideoCameraIcon };
 const TYPES: CollectionType[] = ["game", "manga", "movie", "av"];
+const LAYOUTS = [
+  { value: "grid", label: "격자", Icon: Squares2X2Icon },
+  { value: "shelf", label: "선반", Icon: RectangleStackIcon },
+  { value: "bookcase", label: "책장", Icon: ViewColumnsIcon },
+] as const;
 /** One shared empty list, so a card without release events keeps the same prop and stays memoised. */
 const NO_INBOX: ReleaseInboxItem[] = [];
 /** Shelves whose first appearance has played this session; revisits, sorts and filters do not animate. */
@@ -98,6 +105,8 @@ type CollectionBrowserProps = {
   kakaoReview?: boolean;
   navigationMemory?: CollectionNavigationMemory;
   collections: CollectionSummary[];
+  characterTargets?: CharacterTarget[];
+  classifications?: ClassificationEntry[];
   typeFilter: CollectionType;
   showcase: boolean;
   onViewChange: (next: AssetView) => void;
@@ -121,6 +130,8 @@ export function CollectionBrowser({
   kakaoReview = false,
   navigationMemory,
   collections,
+  characterTargets,
+  classifications,
   typeFilter,
   showcase,
   onViewChange,
@@ -134,8 +145,9 @@ export function CollectionBrowser({
   const { gateway, library } = useLibrary();
   const favorites = useFavoriteCharacters(gateway, library?.root ?? "");
   const [charactersOpen, setCharactersOpen] = useState(() => favoritePlaces.get(library?.root ?? "")?.open ?? false);
-  const favoriteCatalog = useFavoriteCatalog(gateway, library?.root ?? "", favorites.document?.entries, charactersOpen);
+  const favoriteCatalog = useFavoriteCatalog(gateway, library?.root ?? "", favorites.document?.entries, charactersOpen, characterTargets, classifications);
   const charactersReady = Boolean(favorites.document && favoriteCatalog.data);
+  const showingCharacters = charactersOpen && charactersReady;
   const closeCharacters = () => {
     const root = library?.root ?? "";
     favoritePlaces.set(root, { open: false, scope: "all", detail: null, scrollTop: 0 });
@@ -143,6 +155,8 @@ export function CollectionBrowser({
   };
   // Presence only: the chrome's published title changes with every type switch, and re-rendering the whole list for it cost a frame.
   const workspace = useInWorkspaceChrome();
+  const graphite = useGraphite() && workspace;
+  const layoutShortcuts = useRef<HTMLDivElement>(null);
   const spineBatch = useLaunchBoxSpineBatch(gateway, library?.root ?? "");
   useAutoDismiss(spineBatch.message, spineBatch.dismiss);
   const [viewSettings, patchViewSettings] = useCollectionView(typeFilter);
@@ -182,13 +196,17 @@ export function CollectionBrowser({
   const closeInbox = () => onViewChange({ kind: "collections", typeFilter, showcase });
   const calendarApi = gateway.releaseCalendar;
   const openCalendar = () => { closeCharacters(); onViewChange({ kind: "collections", typeFilter, showcase: false, releaseCalendar: true }); };
-  // Unread 관심 목록 events for the 발매 캘린더 row; re-read after the view changes the wishlist.
-  const [wishlistUnread, setWishlistUnread] = useState(0);
-  const loadWishlistUnread = useCallback(() => {
-    if (!calendarApi) return;
-    void calendarApi.wishlist().then(items => setWishlistUnread(items.reduce((sum, item) => sum + item.unread.length, 0)), () => undefined);
-  }, [calendarApi]);
-  useEffect(loadWishlistUnread, [loadWishlistUnread]);
+  // The calendar reports the count from its own reads, including edits and server events.
+  const [unreadCount, setUnreadCount] = useState<number | null>(null);
+  const wishlistUnread = unreadCount ?? 0;
+  useEffect(() => {
+    if (!calendarApi || releaseCalendar || unreadCount !== null) return;
+    let active = true;
+    void calendarApi.wishlist().then(items => {
+      if (active) setUnreadCount(items.reduce((sum, item) => sum + item.unread.length, 0));
+    }, () => undefined);
+    return () => { active = false; };
+  }, [calendarApi, releaseCalendar, unreadCount]);
   const libraryStateRef = useRef(libraryState);
   libraryStateRef.current = libraryState;
   useAutoDismiss(message, setMessage);
@@ -416,11 +434,11 @@ export function CollectionBrowser({
     }}>
       <UserGroupIcon aria-hidden="true" /><span className="collection-shortcuts__label">캐릭터</span>
     </Button>
-    {(typeFilter === "game" || typeFilter === "movie") && <Button variant="quiet" size="sm"
+    {(typeFilter === "game" || typeFilter === "movie") && <Button variant="quiet" size="sm" aria-pressed={releaseCalendar && !charactersOpen}
       aria-label={wishlistUnread > 0 ? `발매 캘린더 보기, 관심 목록 새 알림 ${wishlistUnread.toLocaleString()}개` : "발매 캘린더 보기"} onClick={openCalendar}>
       <CalendarDaysIcon aria-hidden="true" /><span className="collection-shortcuts__label">발매 캘린더</span>{wishlistUnread > 0 && <span className="collection-shortcuts__count is-new" aria-hidden="true">{wishlistUnread.toLocaleString()}</span>}
     </Button>}
-    {typeFilter === "manga" && <Button variant="quiet" size="sm"
+    {typeFilter === "manga" && (!releaseProvider || showingCharacters) && <Button variant="quiet" size="sm"
       aria-label={unreadTotal > 0 ? `신간 보기, 새 알림 ${unreadTotal.toLocaleString()}개` : "신간 보기"} onClick={() => openInbox("kakao")}>
       <BellIcon aria-hidden="true" /><span className="collection-shortcuts__label">신간</span>{unreadTotal > 0 && <span className="collection-shortcuts__count is-new" aria-hidden="true">{unreadTotal.toLocaleString()}</span>}
     </Button>}
@@ -461,7 +479,12 @@ export function CollectionBrowser({
   // AV groups by performer on 선반 and 격자; its 책장 packs each work once, so it offers no grouping.
   const groupable = typeFilter === "game" || typeFilter === "movie" || (typeFilter === "av" && viewSettings.layout !== "bookcase");
   // 보기, in the shared order (DESIGN.md §12): 내 별점 → 배치 → 정렬 → 관리.
-  const viewControls = libraryView && performerGrid ? <Menu label="보기" align="end" triggerClassName="asset-toolbar__quiet-menu" trigger={<><Squares2X2Icon aria-hidden="true"/><span>보기</span></>} contentClassName="ui-view-options" content={<div className="ui-view-options__content" onKeyDown={event=>event.stopPropagation()}><PerformerViewOptions value={performerView} onChange={changePerformerView}/></div>}/> : libraryView ? <ViewOptionsMenu layout={viewSettings.layout} options={[{ value: "grid", label: "격자" }, { value: "shelf", label: "선반" }, ...(hasBookcase(typeFilter) ? [{ value: "bookcase" as const, label: "책장" }] : [])]}
+  const layouts = LAYOUTS.filter(({ value }) => value !== "bookcase" || hasBookcase(typeFilter));
+  const viewControls = libraryView && performerGrid ? <Menu label="보기" align="end" triggerClassName="asset-toolbar__quiet-menu"
+    trigger={<ViewOptionsLabel />} contentClassName="ui-view-options"
+    content={<div className="ui-view-options__content" onKeyDown={event => event.stopPropagation()}>
+      <PerformerViewOptions value={performerView} onChange={changePerformerView} />
+    </div>} /> : libraryView ? <ViewOptionsMenu layout={viewSettings.layout} options={layouts} layoutShortcuts={graphite ? layoutShortcuts : undefined}
     onLayoutChange={layout => patchViewSettings({ layout })} perRow={viewSettings.perRow} min={5} max={12} onPerRowChange={perRow => patchViewSettings({ perRow })}
     sizeControl={spineBookcase || mangaBookcase ? <SpineSizeRow value={viewSettings.spineSize ?? "normal"} av={typeFilter === "av" || typeFilter === "movie"} onChange={spineSize => patchViewSettings({ spineSize })} /> : undefined}
     leading={<CollectionRatingSection rating={libraryState.rating} onChange={rating => patchLibraryState({ rating })} />}>
@@ -469,12 +492,14 @@ export function CollectionBrowser({
       movie={typeFilter === "movie"} av={typeFilter === "av"} grouping={groupable ? viewSettings.grouping : undefined} onGroupingChange={groupable ? grouping => patchViewSettings({ grouping }) : undefined} />
     {manageSection}
   </ViewOptionsMenu> : undefined;
-  const toolbarControls = libraryView ? <div className="collection-toolbar__controls">
-    <Menu label="컬렉션 검색" align="end" trigger={<MagnifyingGlassIcon aria-hidden="true" />}
-      content={<div className="collection-toolbar__rating" onKeyDown={event => event.stopPropagation()}>
-        <TextInput type="search" aria-label={performerGrid ? "배우 이름 검색" : "제목 검색"} placeholder={performerGrid ? "배우 이름 검색" : "작품 제목 검색"} autoFocus value={libraryState.query} onChange={event => patchLibraryState({ query: event.target.value })} />
-      </div>} />
-    {typeFilter === "game" && spineBatch.running && <span className="collection-toolbar__spine-progress">
+  const collectionSearch = <Menu label="컬렉션 검색" align="end" trigger={<MagnifyingGlassIcon aria-hidden="true" />}
+    content={<div className="collection-toolbar__rating" onKeyDown={event => event.stopPropagation()}>
+      <TextInput type="search" aria-label={performerGrid ? "배우 이름 검색" : "제목 검색"} placeholder={performerGrid ? "배우 이름 검색" : "작품 제목 검색"} autoFocus value={libraryState.query} onChange={event => patchLibraryState({ query: event.target.value })} />
+    </div>} />;
+  const showSpineProgress = typeFilter === "game" && spineBatch.running;
+  const toolbarControls = libraryView && (!graphite || showSpineProgress) ? <div className="collection-toolbar__controls">
+    {!graphite && collectionSearch}
+    {showSpineProgress && <span className="collection-toolbar__spine-progress">
       <span role="status" className="collection-toolbar__spine-status">
         <span className="collection-toolbar__spine-spinner" aria-hidden="true" />
         <span className="collection-toolbar__spine-phase">{spineBatch.phase}{" "}</span>
@@ -484,14 +509,16 @@ export function CollectionBrowser({
     </span>}
   </div> : undefined;
 
+  const performerSwitch = avLibrary && <PerformerViewSwitch value={performerView.view} onChange={view => changePerformerView({ view })} />;
   const summary = <>
-        {avLibrary && <PerformerViewSwitch value={performerView.view} onChange={view => changePerformerView({ view })} />}
+        {!graphite && performerSwitch}
         <span className="collection-toolbar__count" aria-label={performerGrid ? `배우 ${gridEntries.length}명` : `작품 ${visible.length.toLocaleString()}개`}>{(performerGrid ? gridEntries.length : visible.length).toLocaleString()}</span>
+        {graphite && performerSwitch}
         {toolbarControls}
         <BusyLabel busy={pendingPerformers && !gridData.error}>배우 확인 중</BusyLabel>
         <BusyLabel busy={charactersOpen && !charactersReady} delay={400}>캐릭터 확인 중</BusyLabel>
   </>;
-  const sectionBar = !workspace && !inbox && !(charactersOpen && charactersReady) ? (
+  const sectionBar = !workspace && !inbox && !showingCharacters ? (
     <SectionBar placement="toolbar" label="컬렉션 유형" options={typeOptions} value={typeFilter} onChange={setTypeFilter}
       afterSwitch={summary}
       trailing={<>{shortcuts}<div className="collection-shortcuts__end-slot">{viewControls && <><span className="collection-shortcuts__divider" aria-hidden="true" />{viewControls}</>}</div></>}
@@ -530,7 +557,7 @@ export function CollectionBrowser({
   const scrubberList = spineBookcase ? { onSeek: spineSeek, indexAtScroll: spineIndexAtScroll } : listScrubber;
   const shelfPutDown = useShelfPutDown(() => { setPickedId(null); setMangaPick(null); });
 
-  if (charactersOpen && charactersReady) return <FavoriteCharactersView root={library?.root ?? ""} state={favorites} catalog={favoriteCatalog.data} catalogError={favoriteCatalog.error}
+  if (showingCharacters) return <FavoriteCharactersView root={library?.root ?? ""} state={favorites} catalog={favoriteCatalog.data} catalogError={favoriteCatalog.error}
     collections={collections} shortcuts={shortcuts} onBack={closeCharacters} onNavigate={onViewChange} onWork={work => openCollection(work, collections)} onRefreshCatalog={favoriteCatalog.refresh} />;
 
   return (
@@ -541,12 +568,13 @@ export function CollectionBrowser({
         ariaLabel="컬렉션 도구"
         titleAccessory={workspace && !inbox ? summary : undefined}
         trailingAction={workspace && libraryView ? <div className="collection-arrange">
-          {!performerGrid && <div role="group" aria-label="작품 배치">
-            {([["grid", "격자", Squares2X2Icon], ["shelf", "선반", RectangleStackIcon], ["bookcase", "책장", ViewColumnsIcon]] as const).map(([layout, label, Icon]) =>
+          {!performerGrid && <div ref={layoutShortcuts} role="group" aria-label="작품 배치">
+            {layouts.map(({ value: layout, label, Icon }) =>
               <Button key={layout} variant="ghost" size="icon" title={label} aria-label={label} aria-pressed={viewLayout === layout}
                 onClick={() => patchViewSettings({ layout })}><Icon aria-hidden="true" /></Button>)}
           </div>}
           {viewControls}
+          {graphite && collectionSearch}
         </div> : undefined}
         leadingAction={libraryView ? undefined : <Button size="icon" variant="ghost" aria-label="컬렉션으로 돌아가기" onClick={inbox ? closeInbox : () => setShowcase(false)}><ArrowLeftIcon aria-hidden="true" /></Button>}
         chrome={chrome}
@@ -573,10 +601,10 @@ export function CollectionBrowser({
           {kakaoReviewOpen && <KakaoReviewScreen collections={collections} data={kakaoReviews} coverUrl={collectionCoverUrl} onBack={() => setKakaoReviewOpen(false)} onChanged={onChanged} />}
           {releaseProvider && !releaseCalendar && <CollectionReleases chrome={chrome} onBack={closeInbox} provider={releaseProvider} collections={collections} data={releases.data} loading={releases.loading} error={releases.error}
             query={libraryState.query} coverUrl={collectionCoverUrl} onOpen={collectionId => onViewChange({ kind: "collection", collectionId })} onChanged={onChanged} onProviderChange={openInbox} />}
-          {releaseCalendar && <ReleaseCalendarView query={libraryState.query} onWishlistChange={loadWishlistUnread}
+          {releaseCalendar && <ReleaseCalendarView query={libraryState.query} onWishlistChange={setUnreadCount}
             onOpenSettings={() => onViewChange({ kind: "settings", section: "connection" })} />}
           {!inbox && showcase && visible.length > 0 && <div ref={stageRef} className="collection-browser__list-scroll" tabIndex={0} data-cover-scroll-root="" onScroll={rememberStageScroll} {...shelfPutDown}>
-            <CollectionList items={visible} windowRows pickedId={pickedId} restoredFocusId={navigationMemory?.get(scope)?.focusId} view={{ ...viewSettings, layout: "shelf", grouping: "sort" }} render={renderCollection} label={`${sectionLabel} 쇼케이스`} onPick={setPickedId} />
+            <CollectionList items={visible} showcase="auto" windowRows pickedId={pickedId} restoredFocusId={navigationMemory?.get(scope)?.focusId} view={{ ...viewSettings, layout: "shelf", grouping: "sort" }} render={renderCollection} label={`${sectionLabel} 쇼케이스`} onPick={setPickedId} />
           </div>}
           {!inbox && showcase && visible.length === 0 && <div className="collection-browser__showcase-scroll"><div className="collection-browser__empty"><EmptyState title="쇼케이스에 컬렉션 없음">라이브러리에서 쇼케이스에 추가한 컬렉션이 여기에 표시됩니다.</EmptyState></div></div>}
           {!inbox && !showcase && <div ref={stageRef} className="collection-browser__list-scroll" tabIndex={0} data-cover-scroll-root="" onScroll={rememberStageScroll} {...shelfPutDown}>

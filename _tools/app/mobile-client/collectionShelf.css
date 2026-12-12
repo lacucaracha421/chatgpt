@@ -5,6 +5,12 @@
 
 /* Shelf and grid views: the PC list grid inside the tablet scroller, whose gutter already pads it. */
 .mobile-collections .collection-list { padding: var(--space-4) 0 var(--space-6); }
+/* The tablet scroller already has gutters. Keep the gap used by shelfColumns. */
+.mobile-collections[data-design="graphite"] .collection-list--gallery {
+  --gallery-gap: var(--space-4);
+  --gallery-inset: var(--space-3);
+  padding-block-start: var(--space-6);
+}
 .mobile-collections .collection-list--shelf .collection-list__plank { margin-left: calc(var(--mobile-gutter) * -1); margin-right: calc(var(--mobile-gutter) * -1); }
 .mobile-collections .collection-list--showcase { margin: 0 calc(var(--mobile-gutter) * -1); padding-inline: var(--mobile-gutter); scrollbar-width: none; }
 .mobile-collections .collection-list--showcase::-webkit-scrollbar { display: none; }
@@ -95,20 +101,14 @@
 .tablet-work-related section { display: flex; flex-direction: column; gap: var(--space-1); margin-top: var(--space-3); }
 .tablet-work-related .ui-button { justify-content: flex-start; }
 
-/* 신간: the PC ledger (collectionReleases.css) in the tablet scroller; rows with a cover take the two-line height. */
-.release-ledger__bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-top: var(--space-1); }
+/* The shared 신간 ledger sits directly in the tablet's scrolling overlay. */
+.release-ledger__bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); margin-block: var(--space-1) var(--space-4); }
 .release-ledger__bar .collection-segments { flex: 0 0 auto; width: max-content; margin-top: 0; }
-.mobile-collections .collection-releases__counts { margin: var(--space-6) 0 var(--space-4); flex-wrap: wrap; gap: var(--space-2) var(--space-6); }
-.mobile-collections .collection-releases__ledger td { height: var(--row-height-2); }
-.mobile-collections .collection-releases__cover-col { width: 48px; }
-.mobile-collections .collection-releases__cover { width: 32px; height: 46px; }
+.mobile-collections .collection-releases :is(.collection-release-action, .collection-releases-all) { min-height: var(--touch-target); }
 .mobile-collections .collection-releases__cover .collection-art { height: 100%; aspect-ratio: auto; border-radius: var(--radius-mark); }
 .mobile-collections .collection-releases__cover .collection-art-placeholder span { display: none; }
-.mobile-collections .collection-releases__name > button { display: block; max-width: 100%; min-height: var(--touch-target); padding: 0; overflow: hidden; color: var(--color-text); text-align: left; text-overflow: ellipsis; white-space: nowrap; background: none; border: 0; font: inherit; font-size: var(--type-body); }
-.mobile-collections .collection-releases__ledger tbody tr:hover { background: transparent; }
-.mobile-collections .collection-releases__ledger tbody tr:active { background: var(--color-surface-pressed); }
-.mobile-collections .collection-releases__other { min-height: var(--row-height-2); }
-.mobile-collections .collection-releases__other > button { display: flex; align-items: center; gap: var(--space-3); min-width: 0; min-height: var(--touch-target); padding: 0; color: var(--color-text); text-align: left; background: none; border: 0; font: inherit; }
+.mobile-collections :is(.collection-releases__ledger tbody tr, .collection-releases__other):hover { background: transparent; }
+.mobile-collections :is(.collection-releases__ledger tbody tr, .collection-releases__other):active { background: var(--color-surface-pressed); }
 
 /* AV 배우 묶기: the shared performer heading (performerGroupHeading.css) at the tablet's two-line row height. */
 .mobile-collections .performer-group-heading { min-height: var(--row-height-2); }

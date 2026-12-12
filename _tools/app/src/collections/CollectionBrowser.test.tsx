@@ -17,6 +17,7 @@ import { readFileSync } from "node:fs";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LibraryProvider } from "../library/LibraryContext";
+import { AppShell } from "../layout/AppShell";
 import { ChromeTarget, WorkspaceChromeProvider } from "../layout/WorkspaceChrome";
 import { useWorkspaceChrome } from "../layout/WorkspaceChromeContext";
 import type { LaunchBoxSpineBatchRequest, LaunchBoxSpineProgress, CollectionSummary, CollectionTrackingGateway, CollectionUpdateProvider, LibraryGateway, ReleaseBoardEntry, ReleaseInboxItem, ReleaseCalendarGateway } from "../library/types";
@@ -65,6 +66,7 @@ const sample: CollectionSummary = {
 };
 
 function renderBrowser(props: {
+  graphite?: boolean;
   collections: CollectionSummary[];
   typeFilter: CollectionSummary["type"];
   showcase: boolean;
@@ -102,7 +104,7 @@ function renderBrowser(props: {
       <div className="workspace-titlebar"><ChromeTarget name="header" /></div>
       <ChromeTarget name="navigation" />
       <SearchProbe />
-      <Harness />
+      {props.graphite ? <AppShell graphite sidebar={null} content={<Harness />} /> : <Harness />}
     </WorkspaceChromeProvider>,
   );
   return gateway;
@@ -224,7 +226,7 @@ describe("CollectionBrowser", () => {
 
   it("places type choices in navigation and list actions in the toolbar", async () => {
     const defaults = createDefaultCollectionLibraryState();
-    renderBrowser({ collections: [sample], typeFilter: "game", showcase: false, libraryState: defaults.game });
+    renderBrowser({ graphite: true, collections: [sample], typeFilter: "game", showcase: false, libraryState: defaults.game });
     expect(screen.queryByRole("complementary")).not.toBeInTheDocument();
     expect(screen.queryByRole("group", { name: "컬렉션 소식" })).not.toBeInTheDocument();
     const types = screen.getByRole("radiogroup", { name: "컬렉션 유형" });
@@ -255,6 +257,8 @@ describe("CollectionBrowser", () => {
     expect(within(header).queryByRole("button", { name: "작품 관리" })).not.toBeInTheDocument();
     expect(screen.getByTestId("search-label")).toHaveTextContent("제목 검색");
     await userEvent.click(within(header).getByRole("button", { name: "보기" }));
+    expect(screen.queryByRole("radiogroup", { name: "배치" })).not.toBeInTheDocument();
+    expect(screen.getByRole("slider", { name: "한 줄에" })).toBeVisible();
     const rating = screen.getByRole("slider", { name: "내 별점" });
     expect(rating).toHaveValue("0"); expect(rating).toHaveAttribute("aria-valuetext", "전체");
     expect(rating).toHaveAttribute("min", "0"); expect(rating).toHaveAttribute("max", "10");
@@ -616,11 +620,12 @@ describe("CollectionBrowser", () => {
     const collections = [{ ...manga, id: "a", name: "가 작품" }, { ...manga, id: "b", name: "나 작품" }, { ...manga, id: "c", name: "다 작품" }];
     renderBrowser({ collections, typeFilter: "manga", showcase: false, tracking, onViewChange, releaseProvider: "kakao" });
     const segments = screen.getByRole("radiogroup", { name: "신간 지역" });
+    expect(within(screen.getByRole("group", { name: "컬렉션 바로가기" })).queryByRole("button", { name: /^신간 보기/ })).not.toBeInTheDocument();
     expect(within(segments).getByRole("radio", { name: /한국 정발/ })).toHaveAttribute("aria-checked", "true");
     const group = await screen.findByRole("row", { name: "가 작품" });
-    expect(within(group).getByText("1–2 권")).toBeInTheDocument();
+    expect(within(group).getByText("2권까지 소장")).toBeInTheDocument();
     expect(within(group).getByText("3권").parentElement).toHaveAttribute("data-chip-kind", "new");
-    expect(within(group).getByText(`4권 ${year + 1}.10.10`).parentElement).toHaveAttribute("data-chip-kind", "upcoming");
+    expect(within(group).getByText(`${year + 1}년 10월 10일 발매 예정`)).toBeInTheDocument();
     expect(within(group).getByLabelText("새 알림 1개")).toHaveTextContent("NEW");
     await userEvent.setup().click(within(group).getByText("3권"));
     expect(onViewChange).toHaveBeenLastCalledWith({ kind: "collection", collectionId: "a" });
@@ -635,7 +640,7 @@ describe("CollectionBrowser", () => {
     const japan = await screen.findByRole("row", { name: "나 작품" });
     expect(within(japan).getByText("9권")).toBeInTheDocument();
     expect(within(japan).getByText("한국보다 6권 앞섬")).toBeInTheDocument();
-    expect(within(japan).getByLabelText("나 작품 일본 권")).toHaveTextContent("4권9권+4");
+    expect(within(japan).getByLabelText("나 작품 일본 권")).toHaveTextContent("4–8권9권");
     expect(screen.getByRole("row", { name: "가 작품" })).toHaveTextContent("한국보다 2권 앞섬");
     // Reopening with the same Collection list reuses the shared data instead of reading again.
     expect(tracking.releaseBoard).toHaveBeenCalledTimes(1);
@@ -725,10 +730,13 @@ describe("CollectionBrowser", () => {
   });
 
   it("searches titles from the list toolbar", async () => {
-    renderBrowser({ collections: [sample, { ...sample, id: "other", name: "다른 작품" }], typeFilter: "game", showcase: false });
+    renderBrowser({ graphite: true, collections: [sample, { ...sample, id: "other", name: "다른 작품" }], typeFilter: "game", showcase: false });
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "컬렉션 검색" }));
-    await user.type(screen.getByRole("searchbox", { name: "제목 검색" }), "Astral");
+    const trigger = screen.getByRole("button", { name: "컬렉션 검색" });
+    await user.click(trigger);
+    expect(screen.getByRole("searchbox", { name: "제목 검색" })).toHaveFocus();
+    await user.keyboard("Astral{Escape}");
+    await waitFor(() => expect(trigger).toHaveFocus());
     expect(screen.getByRole("button", { name: /Astral Chain/ })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /다른 작품/ })).not.toBeInTheDocument();
   });

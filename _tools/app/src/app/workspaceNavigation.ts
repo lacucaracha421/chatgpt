@@ -1,5 +1,29 @@
 import type { AssetView } from "../library/types";
 
+type CollectionView = Extract<AssetView, { kind: "collections" }>;
+
+function collectionLevel(view: CollectionView) {
+  if (view.releaseCalendar || view.releaseProvider || view.kakaoReview) return 2;
+  return view.showcase ? 1 : 0;
+}
+
+/** A local return closes a section, even if its media type changed while it was open. */
+export function recordCollectionNavigation(history: AssetView[], current: CollectionView, next: CollectionView) {
+  const level = collectionLevel(next);
+  if (collectionLevel(current) <= level) {
+    history.push(current);
+    return;
+  }
+  let previous = history[history.length - 1];
+  while (previous?.kind === "collections" && collectionLevel(previous) > level) {
+    history.pop();
+    previous = history[history.length - 1];
+  }
+  if (previous?.kind === "collections" && previous.typeFilter === next.typeFilter && collectionLevel(previous) === level) {
+    history.pop();
+  }
+}
+
 export function backNavigationTab(view: AssetView): string {
   switch (view.kind) {
     // The 작가 hub is an asset quick view: back from it returns to the folder it was opened from.

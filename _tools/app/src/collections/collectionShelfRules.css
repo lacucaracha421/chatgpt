@@ -75,3 +75,60 @@
    case-face fit (LightCase.css). The tablet applies its own face fit in collectionShelf.css. */
 .collection-list { --case-height: var(--case-reserve); }
 .collection-list--fitted { --case-height: min(var(--case-reserve), calc((var(--cell-width) + var(--space-4)) / var(--row-ratio))); }
+
+/* Showcase uses the same cases, with lower viewing angles and a thin ledge under each row. */
+[data-design="graphite"] .collection-list.collection-list--gallery {
+  --gallery-gap: clamp(20px, 2vw, 36px);
+  --gallery-inset: clamp(24px, 3vw, 56px);
+  grid-template-columns: repeat(var(--columns), var(--cell-width));
+  justify-content: center;
+  column-gap: var(--gallery-gap);
+  row-gap: var(--space-6);
+  padding: 52px var(--gallery-inset) var(--space-6);
+  isolation: isolate;
+
+  .collection-list__cell { display: flex; justify-content: center; }
+  .collection-card { align-items: center; }
+  .collection-light-case {
+    perspective: 920px;
+    perspective-origin: center 38%;
+    --face-height: min(var(--case-height), calc(var(--cell-width) / (var(--case-ratio) + .048)));
+  }
+  .collection-light-case:not([data-front]) .cs-box { transform: rotateX(-3deg) rotateY(21deg); }
+  .collection-light-case::after {
+    top: calc(var(--case-height) - 6px);
+    left: calc(var(--W) * -.1);
+    width: calc(var(--W) * 1.21);
+    height: 19px;
+  }
+  .collection-list__plank {
+    display: block;
+    height: 23px;
+    margin: calc(var(--case-height) - 10px) calc(var(--gallery-gap) * -.65) 0;
+  }
+  .collection-list__plank::before {
+    height: 20px;
+    background: linear-gradient(to bottom, transparent, var(--color-border) 95%);
+    clip-path: polygon(12px 0, calc(100% - 12px) 0, 100% 100%, 0 100%);
+  }
+  .collection-list__plank::after {
+    top: 20px;
+    height: 4px;
+    border-radius: 1px 1px 3px 3px;
+    background: linear-gradient(to bottom, var(--color-border-strong), var(--color-control) 1px, var(--color-surface));
+    box-shadow: 0 1px 2px #0003, 0 5px 10px -2px #0002;
+  }
+  .collection-card .collection-card__meta { top: calc(var(--case-height) + 27px); }
+  .collection-card .collection-card__name {
+    font-size: var(--type-body);
+    font-weight: 500;
+    color: var(--color-text-secondary);
+    text-wrap: balance;
+  }
+  .collection-card[aria-selected="true"] .collection-card__meta::after { display: none; }
+}
+
+:root[data-theme="dark"] [data-design="graphite"] .collection-list--gallery .collection-list__plank::after {
+  background: linear-gradient(to bottom, #ffffff30, #ffffff0d 1px, #0003), var(--color-control);
+  box-shadow: 0 1px 2px #0008, 0 7px 13px -2px #0006;
+}

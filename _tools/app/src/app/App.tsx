@@ -1,4 +1,4 @@
-import { ChevronLeftIcon, PlusIcon } from "@heroicons/react/24/outline";
+import { PlusIcon } from "@heroicons/react/24/outline";
 import { pcPerfEnabled, pcNavigation, pcFolderScope, pcTabShown, pcStartupRead } from "../shared/pcPerfLog";
 import {listen} from "@tauri-apps/api/event";
 import { useWorkloadProfile } from "./workloadProfile";
@@ -39,7 +39,7 @@ import { AppShell } from "../layout/AppShell";
 import { ChromeTarget, WorkspaceChromeProvider } from "../layout/WorkspaceChrome";
 import { WorkspaceNavigation, workspaceArea } from "../layout/WorkspaceNavigation";
 import { AreaPainted, AreaSwitch, MotionScope, viewReady } from "../shared/motion/AreaSwitch";
-import { ChromeContext, useWorkspaceChrome } from "../layout/WorkspaceChromeContext";
+import { ChromeContext, HistoryBackContext, useWorkspaceChrome } from "../layout/WorkspaceChromeContext";
 import { LightweightModeIndicator, WindowControls } from "../layout/WindowControls";
 import { useMediaViewChanged } from "../library/mediaViewChanged";
 import { libraryGateway } from "../library/client";
@@ -76,7 +76,7 @@ import { BackNavigationProvider, useBackHandler, useBackRequest } from "../share
 import { FaultGameProvider } from "../games/FaultGame";
 
 import { CloudStatusCenter } from "./CloudStatusCenter";
-import { backNavigationTab, initialWorkspaceView } from "./workspaceNavigation";
+import { backNavigationTab, initialWorkspaceView, recordCollectionNavigation } from "./workspaceNavigation";
 import { nativeDropClientPoint, outsideViewport, sameAssetIds, sidebarTargetAt, swallowNextClick, type SidebarDropTarget } from "./workspaceDragTargets";
 import { subscribeToExtensionIngest, useExtensionIngest, useNativeDragEnd, useWorkspaceAuthorityEvents, useWorkspaceShortcuts, type ExtensionIngestListener } from "./useWorkspaceEvents";
 import { useMetadataImport } from "./useMetadataImport";
@@ -586,6 +586,7 @@ function LibraryWorkspace({ libraryRoot, subscribeDrops, startAssetDrag, subscri
     measureNavigation(next);
     // A new 내용 검색 (or 그래도 보기) replaces the current one, so searches never stack in history.
     if (view.kind === "description_search" && next.kind === "description_search") { /* replace */ }
+    else if (view.kind === "collections" && next.kind === "collections") recordCollectionNavigation(viewHistoryRef.current, view, next);
     else if (backNavigationTab(next) === backNavigationTab(view)) viewHistoryRef.current.push(view);
     else {
       viewHistoryRef.current = [];
@@ -849,6 +850,7 @@ function LibraryWorkspace({ libraryRoot, subscribeDrops, startAssetDrag, subscri
       <WorkMemoProvider hideTitles={preferences.privacyMode || preferences.nsfwFilter}>
       <div className="library-workspace" data-privacy-mode={preferences.privacyMode ? "true" : undefined} inert={maintenance !== null ? true : undefined}>
         <WorkspaceChromeProvider scope={JSON.stringify(shownView.current)} pending={area !== shownArea}>
+        <HistoryBackContext.Provider value={viewHistoryRef.current.length > 0 || homeReturnRef.current ? navigateBack : null}>
         <AppShell graphite
           sidebar={
             <WorkspaceNavigation view={navigationView} requestedView={homeAsset || homeAssetLeaving ? HOME_VIEW : view} settling={areaSettling} collectionType={preferences.collectionType}
@@ -899,8 +901,6 @@ function LibraryWorkspace({ libraryRoot, subscribeDrops, startAssetDrag, subscri
           content={
             <div className="workspace-content">
               <div className="workspace-titlebar" data-tauri-drag-region="deep">
-                {(viewHistoryRef.current.length > 0 || homeReturnRef.current) &&
-                  <button type="button" className="graphite-back" aria-label="뒤로 가기" onClick={() => navigateBack()}><ChevronLeftIcon aria-hidden="true" /></button>}
                 <ChromeTarget name="header" className="workspace-titlebar__context" />
                 <div className="workspace-deck__window-tail">
                   <ChromeTarget name="search" />
@@ -981,6 +981,8 @@ function LibraryWorkspace({ libraryRoot, subscribeDrops, startAssetDrag, subscri
                   />
                 ) : view.kind === "collections" ? (
                   <CollectionBrowser
+                    characterTargets={characterHub.error ? undefined : characterHub.targets}
+                    classifications={entries}
                     releaseProvider={view.kind === "collections" ? view.releaseProvider : undefined}
                     releaseCalendar={view.kind === "collections" ? view.releaseCalendar : undefined}
                     kakaoReview={view.kind === "collections" ? view.kakaoReview : undefined}
@@ -1057,6 +1059,7 @@ function LibraryWorkspace({ libraryRoot, subscribeDrops, startAssetDrag, subscri
             </div>
           }
         />
+        </HistoryBackContext.Provider>
         </WorkspaceChromeProvider>
       </div>
       <DropOverlay over={dropState.over} destinationName={entries.find((entry) => entry.id === dropClassificationId)?.name ?? "미분류"} />

@@ -35,26 +35,29 @@ it("uses the same caption anchor for every column at counts 5 through 12", () =>
 
 it("retains shelf geometry while hidden and measures real window resizes", () => {
   let width = 1200;
+  vi.useFakeTimers();
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => width);
   let resize!: ResizeObserverCallback;
   vi.stubGlobal("ResizeObserver", class {
     constructor(callback: ResizeObserverCallback) { resize = callback; }
     observe() {} disconnect() {}
   });
+  const resizeTo = (next: number) => act(() => {
+    width = next;
+    resize([], {} as ResizeObserver);
+    vi.advanceTimersToNextFrame();
+  });
   try {
     const { container } = render(<CollectionList items={works} view={{ layout: "shelf", perRow: 8, grouping: "sort" }} label="작품" onPick={() => undefined} render={drawCase} />);
     const list = container.querySelector<HTMLElement>(".collection-list")!;
     const before = list.style.cssText;
-    width = 0;
-    act(() => resize([], {} as ResizeObserver));
+    resizeTo(0);
     expect(list.style.cssText).toBe(before);
-    width = 1200;
-    act(() => resize([], {} as ResizeObserver));
+    resizeTo(1200);
     expect(list.style.cssText).toBe(before);
-    width = 1400;
-    act(() => resize([], {} as ResizeObserver));
+    resizeTo(1400);
     expect(list.style.cssText).not.toBe(before);
-  } finally { vi.unstubAllGlobals(); }
+  } finally { vi.useRealTimers(); vi.unstubAllGlobals(); }
 });
 it("persists layout and count independently for each collection type", () => {
   const { result, rerender, unmount } = renderHook(({ type }: { type: CollectionType }) => useCollectionView(type), { initialProps: { type: "game" as CollectionType } });

@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import * as bookmarks from "../shared/ui/BookmarkToggle";
 import { LibraryProvider } from "../library/LibraryContext";
 import type { LibraryGateway, ReleaseCalendar, ReleaseCalendarGateway, ReleaseTitle, ReleaseWishlistItem } from "../library/types";
 import { groupReleaseDays, groupReleases, releaseCalendarStart, releaseDateLabel, releaseEventLine, releaseTokenLabel } from "./releaseCalendarFormat";
@@ -286,6 +287,26 @@ describe("release calendar wording", () => {
 });
 
 describe("ReleaseCalendarView", () => {
+  it("shows later dates without scrolling and keeps every card on an unchanged background read", async () => {
+    const entries = Array.from({ length: 30 }, (_, index) => ({
+      ...title(`igdb:${index}`, `Game ${index}`, `2026-10-${String(index + 1).padStart(2, "0")}`, "exact"),
+      watched: false,
+    }));
+    const api = gateway(calendar(entries));
+    api.calendar = vi.fn(async () => calendar(structuredClone(entries)));
+    api.wishlist = vi.fn(async () => []);
+    let notify!: () => void;
+    api.subscribeChanged = handler => { notify = handler; return () => {}; };
+    const cards = vi.spyOn(bookmarks, "BookmarkToggle");
+    try {
+      mount(api);
+      await screen.findByText("Game 29");
+      await act(async () => notify());
+      expect(api.calendar).toHaveBeenCalledTimes(2);
+      expect(cards).toHaveBeenCalledTimes(entries.length);
+    } finally { cards.mockRestore(); }
+  });
+
   it("shows the past week first, folded and oldest first, and keeps its wishlist controls working", async () => {
     vi.setSystemTime(new Date(2026, 9, 3, 0, 30));
     const entries = [
@@ -337,10 +358,11 @@ describe("ReleaseCalendarView", () => {
     const watchButton = screen.getByRole("button", { name: "기다리는 게임 관심 목록에 추가" });
     expect(watchButton.closest(".release-calendar__cover")).not.toBeNull();
 
+    changed.mockClear();
     await userEvent.click(watchButton);
     await waitFor(() => expect(api.add).toHaveBeenCalledWith("igdb:1"));
     expect(await screen.findByRole("button", { name: "기다리는 게임 관심 목록에서 빼기" })).toHaveAttribute("aria-pressed", "true");
-    expect(changed).toHaveBeenCalled();
+    expect(changed).toHaveBeenCalledWith(0);
 
     await userEvent.click(screen.getByRole("button", { name: "관심 1", pressed: false }));
     expect(screen.queryByText("개봉 영화")).not.toBeInTheDocument();

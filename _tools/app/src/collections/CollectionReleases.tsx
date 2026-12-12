@@ -2,7 +2,7 @@ import { useDelayedBusy } from "../shared/useDelayedBusy";
 import { ArrowLeftIcon, ArrowPathIcon, BookOpenIcon } from "@heroicons/react/24/outline";
 import { ViewToolbar } from "../layout/ViewToolbar";
 import type { ViewChromeSpec } from "../layout/WorkspaceChrome";
-import { displayCount, displayDate, displayDateTime } from "../shared/displayDate";
+import { displayDateTime } from "../shared/displayDate";
 import { Skeleton } from "../shared/ui/Skeleton";
 import { StableImage } from "../shared/ui/StableImage";
 import { useEffect, useRef, useState } from "react";
@@ -11,15 +11,14 @@ import { useLibrary } from "../library/LibraryContext";
 import { commandErrorMessage } from "../library/errorMessage";
 import type { CollectionSummary, CollectionUpdateFailure, CollectionUpdateProvider, CollectionUpdateStatus, ReleaseInboxItem } from "../library/types";
 import { usePrivacy } from "../privacy/PrivacyContext";
-import { Badge } from "../shared/ui/Badge";
 import { Button } from "../shared/ui/Button";
 import { Dialog } from "../shared/ui/Dialog";
 import { EmptyState } from "../shared/ui/EmptyState";
 import { SegmentedControl } from "../shared/ui/SegmentedControl";
-import { groupInbox, localDay, releaseLine } from "./releaseCaption";
-import { japanReleaseLedger, koreanReleaseLedger, releaseLedgerCounts, type ReleaseLedgerRow } from "./releaseLedger";
+import { groupInbox, localDay } from "./releaseCaption";
+import { japanReleaseLedger, koreanReleaseLedger } from "./releaseLedger";
+import { ReleaseLedgerView, ReleaseNotices } from "./ReleaseLedgerView";
 import { acknowledgeReleaseItems, type ReleaseData } from "./releaseData";
-import "./collectionReleases.css";
 import { createKoreanMatcher } from "../shared/koreanSearch";
 
 /** Follow the server's check after 새로고침: at most this many status reads, one every 1.5 s. */
@@ -119,7 +118,6 @@ export function CollectionReleases({ provider, chrome, onBack, collections, data
   }
   const positions = new Map(rowOrder.current.ids.map((id, index) => [id, index]));
   const rows = [...orderedRows].sort((a, b) => (positions.get(a.work.id) ?? Infinity) - (positions.get(b.work.id) ?? Infinity));
-  const counts = releaseLedgerCounts(rows);
   const checkedAt = status?.finishedAt ?? [...board.values()].map(entry => entry.releaseSchedule[provider]?.checkedAt).filter((value): value is string => !!value).sort().reverse()[0];
   const unmatched = [...groupInbox(actionable.filter(item => !shown.has(item.collectionId) && matchesQuery(item.collectionName))).entries()];
   const cutoff = new Date();
@@ -190,45 +188,25 @@ export function CollectionReleases({ provider, chrome, onBack, collections, data
     finally { setWorking(null); }
   }
 
-  const cover = (work: CollectionSummary | undefined) => {
+  const renderCover = (id: string) => {
+    const work = byId.get(id);
     const url = work && !privacyMode ? coverUrl(work) : null;
-    return <span className="collection-releases__cover">{url ? <StableImage src={url} alt="" loading="lazy" decoding="async" draggable={false} /> : <span aria-hidden="true" />}</span>;
+    return url ? <StableImage src={url} alt="" loading="lazy" decoding="async" draggable={false} /> : null;
   };
   const showChecking = useDelayedBusy(working === "check");
-  const confirm = (name: string, items: ReleaseInboxItem[]) => <Button size="sm" variant="quiet" disabled={busy} aria-label={`${name} 확인`} onClick={event => { event.stopPropagation(); if (!loading) void acknowledge(items); }}>확인</Button>;
-  const renderRow = (row: ReleaseLedgerRow) => {
-    const chips = row.chips.slice(0, 2);
-    const fresh = row.chips.find(chip => chip.kind === "new");
-    if (fresh && !chips.includes(fresh)) chips[1] = fresh;
-    return <tr key={row.work.id} aria-label={row.work.name} onClick={() => { if (!loading) onOpen(row.work.id); }}>
-    <td>{cover(row.work)}</td>
-    <td className="collection-releases__name"><Button variant="quiet" size="sm" data-collection-id={row.work.id} onClick={event => { event.stopPropagation(); if (!loading) onOpen(row.work.id); }}><strong className="collection-releases__work-title">{row.work.name}</strong></Button></td>
-    <td className="collection-releases__owned">{row.owned === null ? "기록 없음" : row.owned === 0 ? "0권" : row.owned === 1 ? "1권" : `1–${displayCount(row.owned)} 권`}</td>
-    <td><div className="collection-releases__chips" aria-label={`${row.work.name} ${provider === "mangadex" ? "일본" : "정발"} 권`}>
-      {chips.map(chip => chip.kind === "upcoming"
-        // Upcoming volumes are a dated ledger cell with a line cue; released volumes use shared badges.
-        ? <span key={chip.volumeNumber} className="collection-releases__upcoming" data-chip-kind={chip.kind}><span>{chip.label}</span></span>
-        : <Badge key={chip.volumeNumber} variant={chip.kind === "new" ? "accent" : "plain"} data-chip-kind={chip.kind}><span>{chip.label}</span></Badge>)}
-      {row.chips.length > 2 && <Badge aria-label={`추가 ${row.chips.length - 2}권`}>+{row.chips.length - 2}</Badge>}
-      {!row.chips.length && <span className="collection-releases__muted">—</span>}
-    </div></td>
-    <td className="collection-releases__date">{row.date ? displayDate(row.date) : "—"}</td>
-    <td><div className="collection-releases__state"><div>
-      {row.status === "NEW" ? <Badge variant="accent" aria-label={`새 알림 ${row.items.length}개`}>NEW</Badge> : <span className={row.status.startsWith("D-") || row.status === "오늘" ? "collection-releases__soon" : "collection-releases__muted"}>{row.status}</span>}
-      {row.ahead && <small>{row.ahead}</small>}
-    </div>{row.items.length > 0 && confirm(row.work.name, row.items)}</div></td>
-  </tr>;
-  };
+  const openWork = (id: string) => { if (!loading) onOpen(id); };
+  const renderConfirm = (_id: string, name: string, items: ReleaseInboxItem[]) => <Button size="sm" variant="quiet" disabled={busy}
+    aria-label={`${name} 확인`} onClick={event => { event.stopPropagation(); void acknowledge(items); }}>확인</Button>;
 
   return <section className="collection-releases" aria-label="신간">
     <ViewToolbar title="신간" titleContent={<span className="collection-releases__heading">신간</span>} ariaLabel="컬렉션 도구" chrome={chrome}
       leadingAction={onBack ? <Button variant="ghost" size="icon" aria-label="컬렉션으로 돌아가기" onClick={onBack}><ArrowLeftIcon aria-hidden="true" /></Button> : undefined}
-      titleAccessory={<><span className="collection-toolbar__count">{displayCount(rows.length + unmatched.length)}</span><div className="collection-releases__actions">
+      titleAccessory={<div className="collection-releases__actions">
         <SegmentedControl label="신간 지역" options={[{ value: "kakao", label: "한국 정발", count: korean.length }, { value: "mangadex", label: "일본", count: japan.length }]} value={provider} onChange={onProviderChange} />
         {checkedAt && <span className="collection-releases__checked">{displayDateTime(checkedAt)} 확인</span>}
         {api?.runUpdates && <Button size="sm" variant="quiet" aria-label={showChecking ? "처리 중…" : waiting ? "재시도 대기" : "새로고침"} aria-description={checkedAt ? `${displayDateTime(checkedAt)} 확인` : undefined} disabled={busy || waiting || restricted || loading} onClick={() => void check()}><ArrowPathIcon aria-hidden="true" /></Button>}
         <Button size="sm" variant="quiet" disabled={busy || loading || actionable.length === 0} onClick={() => setConfirmAll(true)}>모두 확인</Button>
-      </div></>}
+      </div>}
     />
     {status && (status.busy || status.remaining > 0 || status.stopReason || status.lastFailure) && <div className="collection-releases__status" role="status">
       <span>{provider === "mangadex" ? "MangaDex" : "Kakao"} 확인 {status.checked}개 · 남음 {status.remaining}개{status.failed > 0 ? ` · 실패 ${status.failed}회` : ""}{status.finishedAt ? ` · 완료 ${displayDateTime(status.finishedAt, new Date(), { withTime: true })}` : ""}</span>
@@ -239,38 +217,18 @@ export function CollectionReleases({ provider, chrome, onBack, collections, data
     {Boolean(error) && !data && <p className="collection-releases__error" role="alert">{commandErrorMessage(error, "신간 정보를 불러오지 못했습니다.")}</p>}
     <div className="collection-releases__body" inert={loading || undefined} aria-busy={loading}>
       {!shownData && loading && <Skeleton className="collection-releases__skeleton" label="신간 읽는 중" />}
-      {shownData && <div className="collection-releases__counts" aria-label="권별 집계">
-        <span><strong>{displayCount(counts.fresh)}</strong>새로 나옴</span>
-        <span><strong>{displayCount(counts.unowned)}</strong>나왔지만 아직 없음</span>
-        <span><strong>{displayCount(counts.upcoming)}</strong>발매 예정</span>
-      </div>}
-      {shownData && rows.length > 0 && <table className="collection-releases__ledger" aria-label={`${provider === "mangadex" ? "일본" : "한국 정발"} 신간`}>
-        <colgroup><col className="collection-releases__cover-col" /><col className="collection-releases__title-col" /><col className="collection-releases__owned-col" /><col /><col className="collection-releases__date-col" /><col className="collection-releases__state-col" /></colgroup>
-        <thead><tr><th aria-label="표지" /><th scope="col">작품</th><th scope="col">소장</th><th scope="col">안 가진 권</th><th scope="col">날짜</th><th scope="col">상태</th></tr></thead>
-        <tbody>{rows.map(renderRow)}</tbody>
-      </table>}
+      {shownData && rows.length > 0 && <ReleaseLedgerView rows={rows} region={provider === "mangadex" ? "jp" : "kr"} today={today}
+        renderCover={renderCover} onOpen={openWork} renderConfirm={renderConfirm} />}
       {shownData && !loading && !watched.length && !others.length && !unmatched.length && <EmptyState icon={BookOpenIcon} title="신간 알림 켠 만화 없음" />}
       {shownData && !loading && watched.length > 0 && !rows.length && <EmptyState icon={BookOpenIcon} title={provider === "mangadex" ? "일본 발매 정보 없음" : "소장하지 않은 정발 권 없음"} />}
-      {shownData && unmatched.length > 0 && <>
-        <h3 className="collection-releases__others">{shown.size ? "그 밖의 새 알림" : "새 알림"}</h3>
-        {unmatched.map(([id, items]) => <div key={id} className="collection-releases__other" role="region" aria-label={items[0]!.collectionName}>
-          <Button variant="quiet" size="sm" onClick={() => { if (!loading) onOpen(id); }}>{cover(byId.get(id))}{items[0]!.collectionName}</Button>
-          <span>{items.map(releaseLine).join(" · ")}</span>
-          <Badge variant="accent" aria-label={`새 알림 ${items.length}개`}>NEW</Badge>
-          {confirm(items[0]!.collectionName, items)}
-        </div>)}
-      </>}
-      {shownData && others.length > 0 && <>
-        <h3 className="collection-releases__others">다른 작품 신간</h3>
-        {others.map(([id, items]) => <div key={id} className="collection-releases__other" role="region" aria-label={items[0]!.collectionName} onClick={() => { if (!loading) onOpen(id); }}>
-          <Button variant="quiet" size="sm" onClick={event => { event.stopPropagation(); if (!loading) onOpen(id); }}>{cover(byId.get(id))}{items[0]!.collectionName}</Button>
-          <span>{[...new Set(items.map(item => item.event.volumeNumber))].map(volume => `${displayCount(volume)}권 새로 나옴`).join(" · ")}</span>
-        </div>)}
-      </>}
+      {shownData && unmatched.length > 0 && <ReleaseNotices groups={unmatched} heading={shown.size ? "그 밖의 새 알림" : "새 알림"}
+        renderCover={renderCover} onOpen={openWork} renderConfirm={renderConfirm} />}
+      {shownData && others.length > 0 && <ReleaseNotices groups={others} heading="다른 작품 신간"
+        renderCover={renderCover} onOpen={openWork} />}
     </div>
     {confirmAll && <Dialog open title="모두 확인할까요?" onClose={() => setConfirmAll(false)}>
       <div className="collection-releases__dialog">
-        <p>새 알림 {actionable.length.toLocaleString()}개를 읽음으로 바꿉니다. 발매 정보는 그대로 남습니다.</p>
+        <p>한국 정발과 일본의 새 알림 {actionable.length.toLocaleString()}개를 모두 읽음으로 바꿉니다. 발매 정보는 그대로 남습니다.</p>
         <div className="ui-dialog__actions">
           <Button onClick={() => setConfirmAll(false)}>취소</Button>
           <Button variant="primary" disabled={loading || busy} onClick={() => { setConfirmAll(false); void acknowledge(actionable); }}>모두 확인</Button>

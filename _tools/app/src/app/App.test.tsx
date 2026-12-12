@@ -1845,6 +1845,14 @@ describe("App", () => {
     await user.click(await screen.findByRole("button", { name: "목록으로" }));
     expect(await screen.findByRole("heading", { name: "게임 쇼케이스" })).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "게임" })).toBeChecked();
+    await user.click(screen.getByRole("radio", { name: "영화" }));
+    expect(await screen.findByRole("heading", { name: "영화 쇼케이스" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "뒤로 가기" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "컬렉션으로 돌아가기" }));
+    expect(screen.getByRole("radio", { name: "영화" })).toBeChecked();
+    await user.click(screen.getByRole("button", { name: "뒤로 가기" }));
+    expect(screen.getByRole("radio", { name: "게임" })).toBeChecked();
+    expect(screen.queryByRole("button", { name: "컬렉션으로 돌아가기" })).toBeNull();
   });
 
 });

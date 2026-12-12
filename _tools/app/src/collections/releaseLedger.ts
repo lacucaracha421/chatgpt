@@ -10,6 +10,7 @@ export type ReleaseLedgerRow = {
   date: string | null;
   status: string;
   ahead: string | null;
+  latest?: number;
   items: ReleaseInboxItem[];
 };
 
@@ -58,7 +59,7 @@ export function japanReleaseLedger(works: CollectionSummary[], board: Map<string
       const edition = schedule.volumes.find(volume => volume.volumeNumber === volumeNumber)?.editionIndex ?? latestEdition;
       return Number.isInteger(volumeNumber) && volumeNumber > (ownedFor(edition) ?? 0);
     }).sort((a, b) => a - b).map(volumeNumber => ({ volumeNumber, date: null, released: true, upcoming: false, fresh: fresh.has(volumeNumber) }));
-    return ledgerRow(row.work, owned, volumes, items, today, row.ahead);
+    return { ...ledgerRow(row.work, owned, volumes, items, today, row.ahead), latest: row.latest };
   }));
 }
 
