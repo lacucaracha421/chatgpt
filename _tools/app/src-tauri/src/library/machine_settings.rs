@@ -264,6 +264,17 @@ mod tests {
 pub(crate) fn workload(path: &Path) -> Result<crate::workload::Settings, LibraryError> {
     Ok(read_file(path)?.workload)
 }
+pub(crate) fn desktop_pet(path: &Path) -> Result<crate::desktop_pet::Settings, LibraryError> {
+    let mut file = read_file(path)?;
+    Ok(file.extra.remove("desktopPet").and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default())
+}
+
+pub(crate) fn set_desktop_pet(path: &Path, settings: &crate::desktop_pet::Settings) -> Result<(), LibraryError> {
+    let _guard = FILE_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut file = read_file(path)?;
+    file.extra.insert("desktopPet".into(), serde_json::json!(settings));
+    write_file(path, &file)
+}
 pub(crate) fn motion(path: &Path) -> Result<crate::motion::Preference, LibraryError> {
     Ok(read_file(path)?.motion)
 }

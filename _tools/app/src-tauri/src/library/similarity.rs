@@ -766,6 +766,7 @@ pub(super) struct FingerprintCache {
 }
 
 impl Library {
+    #[cfg(test)]
     pub(crate) fn find_similar_asset(
         &self,
         target: &ImageFingerprint,

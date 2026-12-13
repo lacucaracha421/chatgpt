@@ -321,9 +321,11 @@ pub(crate) enum CredentialError {
     /// The store exists but cannot serve this request (for example a session-only
     /// collection). Kept unconditional rather than Linux-only so the backend contract,
     /// and the broker built on it, are identical on every platform.
+    #[cfg_attr(all(not(target_os = "linux"), not(test)), allow(dead_code))]
     Unavailable,
     /// The store is present but locked. On Linux this is the Secret Service collection
     /// being locked, which a background reader must never try to unlock.
+    #[cfg_attr(all(not(target_os = "linux"), not(test)), allow(dead_code))]
     Locked,
 }
 

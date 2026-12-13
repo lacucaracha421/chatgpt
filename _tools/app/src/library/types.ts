@@ -484,7 +484,7 @@ export type AssetView =
   | { kind: "notes"; noteId?: string }
   | { kind: "exchange" }
   | { kind: "archive" }
-  | { kind: "settings"; section?: "frequent" | "autoJobs" | "display" | "library" | "connection" | "catalog" | "advanced" }
+  | { kind: "settings"; section?: "frequent" | "autoJobs" | "display" | "pet" | "library" | "connection" | "catalog" | "advanced" }
   | { kind: "manga" }
   | { kind: "collections"; typeFilter: CollectionType; showcase: boolean; releaseProvider?: CollectionUpdateProvider; releaseCalendar?: boolean; kakaoReview?: boolean }
   | { kind: "collection"; collectionId: string; tmdbSearch?: { query: string; mediaType: "movie" | "tv" } }

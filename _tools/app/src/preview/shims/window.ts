@@ -11,6 +11,8 @@ const currentWindow = {
   isFullscreen: async () => false,
   isResizable: async () => false,
   onResized: async (_handler: () => void) => () => undefined,
+  onMoved: async (_handler: () => void) => () => undefined,
+  startDragging: noop,
   onCloseRequested: async (_handler: (event: { preventDefault(): void }) => void) => () => undefined,
 };
 

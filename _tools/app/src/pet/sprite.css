@@ -1,0 +1,19 @@
+.pet-sprite {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  aspect-ratio: 192 / 208;
+  pointer-events: none;
+  user-select: none;
+}
+
+.pet-sprite img {
+  display: block;
+  position: absolute;
+  left: var(--pet-x, 0%);
+  width: 800%;
+  height: auto;
+  max-width: none;
+  max-height: none;
+  image-rendering: pixelated;
+}

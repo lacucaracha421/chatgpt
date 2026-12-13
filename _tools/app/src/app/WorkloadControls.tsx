@@ -67,8 +67,8 @@ export function WorkloadControls() {
         </Select>
       </dd>
     </dl>
-    <p className="settings-view__row-message">메인 PC: CPU·메모리 추가 사용 · 재시작 후 적용 (절약 모드 우선)</p>
-    {performance.ready && performance.selected !== performance.active && <p className="settings-view__row-message" role="status">재시작 후 적용 · 현재 {performance.active === "main" ? "메인 PC" : "노트북"}</p>}
+    <p className="settings-view__status">메인 PC: CPU·메모리 추가 사용 · 재시작 후 적용 (절약 모드 우선)</p>
+    {performance.ready && performance.selected !== performance.active && <p className="settings-view__status" role="status">재시작 후 적용 · 현재 {performance.active === "main" ? "메인 PC" : "노트북"}</p>}
     {performance.error && <p className="settings-view__row-message" role="alert">{performance.error}</p>}
     <dl className="settings-view__property">
       <dt>절약 모드</dt>

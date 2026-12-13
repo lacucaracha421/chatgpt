@@ -290,7 +290,7 @@ mod tests {
     /// Manual accuracy/timing probe: `LAKOMICS_AV_JACKET=<file> cargo test --release --lib
     /// av_link::spine::tests::probe_real_jacket -- --ignored --nocapture`.
     #[test]
-    #[ignore]
+    #[ignore = "manual probe requiring LAKOMICS_AV_JACKET"]
     fn probe_real_jacket() {
         let path = std::env::var("LAKOMICS_AV_JACKET").expect("LAKOMICS_AV_JACKET");
         for path in path.split(';') {

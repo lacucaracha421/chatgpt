@@ -332,7 +332,7 @@ fn broadcast(app: &tauri::AppHandle) {
         .profile();
     let _ = app.emit("workload://changed", profile.clone());
     if let Some(menu) = app.try_state::<TrayMenu>() {
-        let _ = menu.0.set_text(if profile.settings.lightweight {
+        let _ = menu.light.set_text(if profile.settings.lightweight {
             "절약 모드 끄기"
         } else {
             "절약 모드 켜기"
@@ -429,7 +429,21 @@ pub(crate) fn workload_close_window(app: tauri::AppHandle) {
         workload_quit(app);
     }
 }
-struct TrayMenu(MenuItem<tauri::Wry>);
+struct TrayMenu {
+    light: MenuItem<tauri::Wry>,
+    pet: MenuItem<tauri::Wry>,
+}
+
+pub(crate) fn set_pet_menu(app: &tauri::AppHandle, enabled: bool) {
+    if let Some(menu) = app.try_state::<TrayMenu>() {
+        let _ = menu.pet.set_text(if enabled {
+            "바탕화면 펫 끄기"
+        } else {
+            "바탕화면 펫 켜기"
+        });
+    }
+}
+
 /// The tray's "받은 파일 N개 — 폴더 열기" entry, inserted only while N > 0. Only
 /// touched on the main thread, so `shown` needs no lock.
 struct ReceivedEntry {
@@ -546,15 +560,18 @@ pub(crate) fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Er
         true,
         None::<&str>,
     )?;
+    let pet_item =
+        MenuItem::with_id(app, "desktop-pet", "바탕화면 펫 켜기", true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "workload-quit", "종료", true, None::<&str>)?;
     let received_item =
         MenuItem::with_id(app, "exchange-received", "받은 파일", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open_item, &light_item, &quit_item])?;
+    let menu = Menu::with_items(app, &[&open_item, &pet_item, &light_item, &quit_item])?;
     let mut builder = TrayIconBuilder::with_id("main-tray")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id.as_ref() {
             "workload-open" => open(app),
+            "desktop-pet" => crate::pet_window::request_toggle(app),
             // Off the main thread: it takes the exchange state lock.
             "exchange-received" => {
                 let app = app.clone();
@@ -600,7 +617,10 @@ pub(crate) fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Er
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .tray_available = true;
-            app.manage(TrayMenu(light_item));
+            app.manage(TrayMenu {
+                light: light_item,
+                pet: pet_item,
+            });
             app.manage(ReceivedEntry {
                 menu,
                 item: received_item,

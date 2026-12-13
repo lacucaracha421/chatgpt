@@ -5,7 +5,7 @@ import { usePrivacy } from "../privacy/PrivacyContext";
 import { displayDate, displayDateTime } from "../shared/displayDate";
 import { getVersion } from "@tauri-apps/api/app";
 import { open } from "@tauri-apps/plugin-dialog";
-import { StarIcon, ArrowPathIcon, ComputerDesktopIcon, FolderIcon, LinkIcon, GlobeAltIcon, WrenchIcon } from "@heroicons/react/24/outline";
+import { StarIcon, ArrowPathIcon, ComputerDesktopIcon, FaceSmileIcon, FolderIcon, LinkIcon, GlobeAltIcon, WrenchIcon } from "@heroicons/react/24/outline";
 import { useEffect, useRef, useState, type ComponentType } from "react";
 import { Badge } from "../shared/ui/Badge";
 import { Button } from "../shared/ui/Button";
@@ -42,6 +42,7 @@ import { useCaseSounds } from "../preferences/caseSoundPreference";
 import { SettingsGroup, SettingsRow, StatusWord } from "../shared/ui/SettingsRow";
 import { ConfirmLine, CredentialRow, InlineEdit } from "./CredentialRow";
 import { AnimationSettings } from "./AnimationSettings";
+import { DesktopPetSettings } from "../pet/DesktopPetSettings";
 import { AutoJobsSettings, AutoJobsSummary, useAutoJobs } from "./AutoJobsSettings";
 
 type SettingsViewProps = {
@@ -62,12 +63,13 @@ type SettingsViewProps = {
   appZoomError?: string | null;
 };
 
-export type SettingsSection = "frequent" | "autoJobs" | "display" | "library" | "connection" | "catalog" | "advanced";
+export type SettingsSection = "frequent" | "autoJobs" | "display" | "pet" | "library" | "connection" | "catalog" | "advanced";
 type ConnectionAction = "sync" | "qr" | "pc" | "copy";
 const SECTIONS: { id: SettingsSection; label: string; Icon: ComponentType<{ className?: string; "aria-hidden"?: boolean }> }[] = [
   { id: "frequent", label: "자주 쓰는 것", Icon: StarIcon },
   { id: "autoJobs", label: "자동 작업", Icon: ArrowPathIcon },
   { id: "display", label: "화면", Icon: ComputerDesktopIcon },
+  { id: "pet", label: "바탕화면 펫", Icon: FaceSmileIcon },
   { id: "library", label: "라이브러리", Icon: FolderIcon },
   { id: "connection", label: "연결", Icon: LinkIcon },
   { id: "catalog", label: "카탈로그", Icon: GlobeAltIcon },
@@ -493,14 +495,14 @@ export function SettingsView({ restoring, onRestore, onExit, onImportFolder, met
   };
   const deviceRows = <>
     <SimpleRow name="태블릿" status={tabletRow ? `전송 · ${tabletRow.value}` : "전송 사용 불가"}
-      control={<Button size="sm" variant={section === "frequent" ? "quiet" : "secondary"} disabled={cloudBusy || !gateway.createExtensionPairing} onClick={() => void createPairing("qr")}>QR 연결</Button>} />
+      control={<Button size="sm" variant="secondary" disabled={cloudBusy || !gateway.createExtensionPairing} onClick={() => void createPairing("qr")}>QR 연결</Button>} />
     {connectionFeedback("qr")}
     <SimpleRow name="브라우저 확장"
       status={<BusyLabel busy={extensionLoading} idle={extensionConnection?.status === "ready" ? section === "frequent" ? "PC 연결 준비됨" : extensionConnection.baseUrl : "사용 불가"}>확인 중…</BusyLabel>}
       tone={extensionConnection?.status === "ready" ? "ok" : extensionLoading ? undefined : "off"}
       control={<span className="settings-view__control-pair">
         {section === "connection" && <Button size="sm" variant="quiet" disabled={!extensionConnection?.token} onClick={() => void copyExtensionToken()}>키 복사</Button>}
-        <Button size="sm" variant={section === "frequent" ? "quiet" : "secondary"} disabled={cloudBusy || !gateway.createExtensionPairing} onClick={() => void createPairing("pc")}>PC 연결</Button>
+        <Button size="sm" variant="secondary" disabled={cloudBusy || !gateway.createExtensionPairing} onClick={() => void createPairing("pc")}>PC 연결</Button>
       </span>} />
     {extensionError && <div className="settings-view__row-message" role="alert">{extensionError} <Button size="sm" variant="quiet"
       onClick={() => extensionConnection?.token ? void copyExtensionToken() : setExtensionRetry(value => value + 1)}>다시 시도</Button></div>}
@@ -525,7 +527,7 @@ export function SettingsView({ restoring, onRestore, onExit, onImportFolder, met
             <LightweightModeRow />
           </SettingsGroup>
           <SettingsGroup title="동기화">
-            <SimpleRow name="서버" status={<BusyLabel busy={!serverRow} idle={serverRow && <ServerStatus row={serverRow} />}>확인 중…</BusyLabel>} control={<Button size="sm" variant="quiet" disabled={cloudBusy || !cloudSettings?.apiBaseUrl || !cloudSettings?.tokenConfigured} onClick={() => void syncCloudNow()}>지금 동기화</Button>} />
+            <SimpleRow name="서버" status={<BusyLabel busy={!serverRow} idle={serverRow && <ServerStatus row={serverRow} />}>확인 중…</BusyLabel>} control={<Button size="sm" variant="secondary" disabled={cloudBusy || !cloudSettings?.apiBaseUrl || !cloudSettings?.tokenConfigured} onClick={() => void syncCloudNow()}>지금 동기화</Button>} />
             {connectionFeedback("sync")}
             {deviceRows}
           </SettingsGroup>
@@ -534,6 +536,7 @@ export function SettingsView({ restoring, onRestore, onExit, onImportFolder, met
           </SettingsGroup>
         </div>}
         {section === "autoJobs" && <AutoJobsSettings gateway={gateway} model={autoJobs} onConfigure={openSection} privacyMode={privacyMode} />}
+        {section === "pet" && <DesktopPetSettings />}
         {section === "display" && <div className="settings-view__section settings-view__display">
           <header className="settings-view__header"><h2>화면</h2></header>
           <SettingsGroup title="화면">
@@ -542,7 +545,7 @@ export function SettingsView({ restoring, onRestore, onExit, onImportFolder, met
               <option value="light">라이트 모드</option>
               <option value="dark">다크 모드</option>
             </Select>} />
-            <SimpleRow name="화면 배율" control={<span className="settings-view__control-pair"><Select label="화면 배율" value={appZoom} onChange={event => onAppZoomChange(Number(event.target.value))}>{APP_ZOOM_LEVELS.map(level => <option key={level} value={level}>{level}%</option>)}</Select><Button size="sm" variant="quiet" disabled={appZoom === 100} onClick={() => onAppZoomChange(100)}>100%</Button></span>} />
+            <SimpleRow name="화면 배율" control={<span className="settings-view__control-pair"><Select label="화면 배율" value={appZoom} onChange={event => onAppZoomChange(Number(event.target.value))}>{APP_ZOOM_LEVELS.map(level => <option key={level} value={level}>{level}%</option>)}</Select>{appZoom !== 100 && <Button size="sm" variant="quiet" onClick={() => onAppZoomChange(100)}>100%</Button>}</span>} />
             {appZoomError && <p className="settings-view__row-message" role="alert">{appZoomError}</p>}
             <AnimationSettings />
             <SimpleRow name="비공개 모드" control={<Switch aria-label="비공개 모드" checked={privacyMode} onChange={event => onPrivacyModeChange(event.target.checked)} />} />

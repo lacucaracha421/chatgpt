@@ -10,6 +10,7 @@ export default defineConfig(async ({ mode }) => {
   return {
     plugins: [react(), ...(preview ? [(await import("./src/preview/mediaPlugin.ts")).previewMediaPlugin()] : [])],
     define: { __LAKOMICS_PREVIEW__: preview ? "true" : "false" },
+    build: { rolldownOptions: { input: { main: "index.html", pet: "pet.html" } } },
     resolve: preview ? {
       alias: {
         "@tauri-apps/api/core": "/src/preview/shims/core.ts",

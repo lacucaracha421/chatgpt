@@ -17,6 +17,9 @@ mod http_agent;
 pub mod library;
 pub mod perf_log;
 mod performance;
+mod desktop_pet;
+mod pet_archive;
+mod pet_window;
 mod motion;
 mod window_size;
 mod webview_memory;
@@ -64,6 +67,7 @@ pub fn run() {
                 media_protocol::set_preview_disk_cache(cache.join("provider-previews-v1"));
             }
             workload::setup(app.handle())?;
+            desktop_pet::setup(app.handle());
             single_instance::listen(instance_event, app.handle());
             activities::setup(app.handle());
             if let Some(window) = app.get_webview_window("main") {
@@ -287,6 +291,11 @@ pub fn run() {
             auto_jobs::stop_auto_job,
             manga_scans::manga_spine_scan_progress,
             activities::activity_snapshot,
+            desktop_pet::desktop_pet_settings,
+            pet_window::desktop_pet_ready,
+            pet_archive::desktop_pet_list,
+            pet_archive::desktop_pet_sheet,
+            pet_archive::import_desktop_pet,
             brave_link::open_in_brave,
             link_preview::home_link_preview,
             link_preview::home_link_thumbnail,
@@ -355,6 +364,8 @@ pub fn run() {
             commands::auto_tags::set_auto_tag_inbox,
             commands::auto_tags::run_auto_tag_inbox_now,
             commands::tagger_review::tagger_review_items,
+            commands::character_suggestions::discover_characters,
+            commands::character_suggestions::register_discovery,
             commands::character_suggestions::character_suggestions,
             commands::character_suggestions::character_suggestion_detail,
             commands::character_suggestions::ignored_character_suggestions,
@@ -364,8 +375,6 @@ pub fn run() {
             commands::tagger_review::preview_tagger_review,
             commands::tagger_review::apply_tagger_review,
             commands::artists::list_artist_style_suggestions,
-            commands::character_suggestions::discover_characters,
-            commands::character_suggestions::register_discovery,
             commands::artists::artist_style_suggestion,
             commands::artists::dismiss_artist_style_suggestion,
             commands::artists::import_artist_style_features,

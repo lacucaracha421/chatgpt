@@ -523,7 +523,7 @@ fn the_asset_filter_combines_included_and_excluded_tags_in_every_sort() {
 /// Timing probe on a library-sized synthetic set (≈9k assets, ≈480k tag rows).
 /// Run with `cargo test --lib auto_tags_scale_probe -- --ignored --nocapture`.
 #[test]
-#[ignore]
+#[ignore = "synthetic 9,000-asset scale benchmark; run explicitly"]
 fn auto_tags_scale_probe() {
     use std::time::Instant;
     const ASSETS: usize = 9_000;
@@ -634,7 +634,7 @@ fn auto_tags_scale_probe() {
 /// assets are the file's asset ids. Never point it at a real library.
 /// Run with `AUTO_TAGS_PROBE_FILE=<file> cargo test --lib auto_tags_real_file_probe -- --ignored --nocapture`.
 #[test]
-#[ignore]
+#[ignore = "real-file probe requiring AUTO_TAGS_PROBE_FILE"]
 fn auto_tags_real_file_probe() {
     use std::time::Instant;
     let Ok(file) = std::env::var("AUTO_TAGS_PROBE_FILE") else {

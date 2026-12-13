@@ -218,7 +218,10 @@ pub(super) fn serve<S: LanSink>(
     Ok(())
 }
 
-pub(in crate::exchange) fn start<S: LanSink>(identity: &Identity, sink: Arc<S>) -> io::Result<()> {
+pub(in crate::exchange) fn start(
+    identity: &Identity,
+    sink: Arc<super::sink::DirectSink>,
+) -> io::Result<()> {
     let verifier_sink = sink.clone();
     let config = Arc::new(
         tls::server(
