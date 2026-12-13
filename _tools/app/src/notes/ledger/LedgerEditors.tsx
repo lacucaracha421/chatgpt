@@ -6,12 +6,11 @@ import { SegmentedControl } from '../../shared/ui/SegmentedControl';
 import { displayDate } from '../../shared/displayDate';
 import { localToday } from './cycle';
 import { amountText, parseAmount } from './input';
-import { isDate, isMonth, LEDGER_LIMITS, won, type Planned, type Recurring, type LedgerUnit } from './model';
+import { isDate, LEDGER_LIMITS, won, type Recurring, type LedgerUnit } from './model';
 import { cancellationDate, priceChange, shiftDateMonths, trialMonths } from './presentation';
 
 type Saved = boolean | Promise<boolean>;
 export type RecurringChanges = Partial<Recurring>;
-export type PlanChanges = Partial<Planned>;
 
 /** Confirm the saved item, even when the user has made unsaved changes in its editor. */
 export function LedgerDeleteButton({ title, description, className, disabled, onConfirm }: {
@@ -72,7 +71,7 @@ export function RecurringEditor({ initial, today = localToday(), onSave, onClose
   return <div className="ledger-editor" onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }} onKeyDown={e => {
     if (e.key === 'Enter' && (e.target as HTMLElement).tagName === 'INPUT' && !e.nativeEvent.isComposing && e.keyCode !== 229 && !composing.current) { e.preventDefault(); void save(); }
   }}>
-    <Field label="이름"><TextInput value={name} placeholder="넷플릭스, 월세, 보험…" onChange={e => setName(e.target.value)} /></Field>
+    <Field label="이름"><TextInput value={name} placeholder="넷플릭스, 유튜브 프리미엄, iCloud…" onChange={e => setName(e.target.value)} /></Field>
     <div className="ledger-editor-field"><span>주기</span><SegmentedControl label="주기" value={cycle} options={[{ value: 'monthly', label: '매달' }, { value: 'months', label: 'N달마다' }, { value: 'yearly', label: '1년' }, ...(cycle === 'legacy' ? [{ value: 'legacy', label: `${every}${unit === 'week' ? '주' : '년'}마다` }] : [])]} onChange={v => {
       if (v === cycle || v === 'legacy') return;
       setUnit(v === 'yearly' ? 'year' : 'month'); setEvery(v === 'months' ? '3' : '1');
@@ -95,38 +94,6 @@ export function RecurringEditor({ initial, today = localToday(), onSave, onClose
     <div className="ledger-editor-actions">
       {initial && onDelete && <LedgerDeleteButton title="구독 삭제" description={`${initial.name} · ${won(initial.amount)}`} disabled={busy} onConfirm={async () => { if (await onDelete()) onClose(); }} />}
       <Button variant="ghost" onClick={onClose}>닫기</Button><Button variant="primary" disabled={busy} onClick={() => void save()}>저장</Button>
-    </div>
-  </div>;
-}
-
-export function PlanEditor({ initial, month, onSave, onClose, onDelete, error }: { initial?: Planned | null; month: string; onSave(changes: PlanChanges): Saved; onClose(): void; onDelete?(): Saved; error?: string | null }) {
-  const [name, setName] = useState(initial?.name ?? ''), [amount, setAmount] = useState(amountText(initial?.amount ?? 0)), [when, setWhen] = useState(initial ? initial.month ?? '' : month), [memo, setMemo] = useState(initial?.memo ?? '');
-  const [where, setWhere] = useState(initial?.where ?? ''), [priority, setPriority] = useState(String(initial?.priority ?? 1)), [whereChanged, setWhereChanged] = useState(false), [priorityChanged, setPriorityChanged] = useState(false);
-  const [problem, setProblem] = useState(''), [busy, setBusy] = useState(false);
-  const lock = useRef(false), composing = useRef(false);
-  async function save(dropped = initial?.dropped ?? false) {
-    if (lock.current || composing.current) return;
-    const parsed = parseAmount(amount);
-    if (!parsed || parsed.in) { setProblem('가격은 0 이상의 정수로 적어 주세요.'); return; }
-    if (!name.trim() || Array.from(name.trim()).length > 100 || (when && !isMonth(when)) || Array.from(where).length > 100) { setProblem('이름, 가격, 구매처와 달을 확인해 주세요.'); return; }
-    const patch: PlanChanges = { name: name.trim(), amount: parsed.amount, month: when || null, memo, dropped };
-    if (whereChanged) patch.where = where;
-    if (priorityChanged) patch.priority = Number(priority);
-    if (initial) for (const key of Object.keys(patch)) if (patch[key] === initial[key]) delete patch[key];
-    lock.current = true; setBusy(true); setProblem('');
-    try { if (await onSave(patch)) onClose(); } finally { lock.current = false; setBusy(false); }
-  }
-  return <div className="ledger-editor" onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; }}>
-    <Field label="이름"><TextInput value={name} placeholder="사고 싶은 것" onChange={e => setName(e.target.value)} /></Field>
-    <Field label="가격"><TextInput inputMode="numeric" value={amount} onChange={e => setAmount(e.target.value)} /></Field>
-    <Field label="구매처"><TextInput value={where} onChange={e => { setWhere(e.target.value); setWhereChanged(true); }} /></Field>
-    <Field label="우선순위"><select className="ui-text-input" value={priority} onChange={e => { setPriority(e.target.value); setPriorityChanged(true); }}><option value="0">없음</option><option value="1">★</option><option value="2">★★</option></select></Field>
-    <Field label="목표 달"><TextInput type="month" value={when} onChange={e => setWhen(e.target.value)} /></Field><Button size="sm" variant="quiet" onClick={() => setWhen('')}>언젠가</Button>
-    <Field label="메모"><TextInput value={memo} maxLength={500} onChange={e => setMemo(e.target.value)} /></Field>
-    {(problem || error) && <p className="ledger-problem" role="alert">{problem || error}</p>}
-    <div className="ledger-editor-actions">
-      {initial && onDelete && <LedgerDeleteButton title="구매 계획 삭제" description={`${initial.name} · ${won(initial.amount)}`} disabled={busy} onConfirm={async () => { if (await onDelete()) onClose(); }} />}
-      {initial && <Button variant="ghost" disabled={busy} onClick={() => void save(!initial.dropped)}>{initial.dropped ? '다시 사기로' : '안 사기로 함'}</Button>}<Button variant="ghost" onClick={onClose}>닫기</Button><Button variant="primary" disabled={busy} onClick={() => void save()}>저장</Button>
     </div>
   </div>;
 }

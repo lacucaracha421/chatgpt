@@ -2,7 +2,7 @@ import { ddayLabel, displayDate } from '../shared/displayDate';
 import { checklistMarkdown } from '../notes/model';
 import { memoItems, memoMode, parseMemo } from '../notes/memo/memoModel';
 import { LEDGER, won } from '../notes/ledger/model';
-import { nextCharge } from '../notes/ledger/cycle';
+import { addDays, nextCharge } from '../notes/ledger/cycle';
 import { ledgerEntries, monthNotesOf, monthSummary, reminders } from '../notes/ledger/summary';
 import type { Note } from '../notes/store';
 import { daysAfter } from './homeModel';
@@ -27,10 +27,15 @@ export function attentionRows(notes: Note[], reviews: ReviewCount[], connections
     rows.push({ key: 'subscriptions', label: `구독 이번 달 ${money(total)}`, secondary: next ? `다음 결제 ${ddayLabel(daysAfter(next.date, today)) ?? displayDate(next.date, new Date(`${today}T12:00:00`))} · ${next.name}` : '다음 결제 없음', value: `${subscribed.reduce((n, l) => n + (l.recurring?.length ?? 0), 0)}개`, noteId: next?.noteId ?? subscribed[0]!.id });
   }
   // Confirmed or skipped charges (month-note entries) are no longer reminders.
-  const notices = ledgers.flatMap(n => reminders(n, today, ledgerEntries(monthNotesOf(notes, n.id)))
-    // Trial end and its first charge share one reminder.
-    .filter(e => e.kind !== 'charge' || !n.recurring?.find(r => r.id === e.recurring.id && r.trial && r.start === e.date))
-    .map(e => ({ key: `reminder:${n.id}:${e.recurring.id}:${e.date}`, label: `${e.recurring.name} ${e.kind === 'trialEnd' ? '무료 끝남' : '결제'}`, secondary: `${displayDate(e.date, new Date(`${today}T12:00:00`))} · ${money(e.amount)}${e.kind === 'trialEnd' ? '부터 결제' : ''}`, days: daysAfter(e.date, today), noteId: n.id })));
+  const notices = ledgers.flatMap(n => [
+    ...reminders(n, today, ledgerEntries(monthNotesOf(notes, n.id)))
+      // Trial end and its first charge share one reminder.
+      .filter(e => e.kind !== 'charge' || !n.recurring?.find(r => r.id === e.recurring.id && r.trial && r.start === e.date))
+      .map(e => ({ key: `reminder:${n.id}:${e.recurring.id}:${e.date}`, label: `${e.recurring.name} ${e.kind === 'trialEnd' ? '무료 끝남' : '결제'}`, secondary: `${displayDate(e.date, new Date(`${today}T12:00:00`))} · ${money(e.amount)}${e.kind === 'trialEnd' ? '부터 결제' : ''}`, days: daysAfter(e.date, today), noteId: n.id })),
+    ...(n.recurring ?? [])
+      .filter(r => r.until && r.until >= today && r.remindDays != null && today >= addDays(r.until, -r.remindDays))
+      .map(r => ({ key: `expiry:${n.id}:${r.id}:${r.until}`, label: `${r.name} 구독 만료`, secondary: `${displayDate(r.until!, new Date(`${today}T12:00:00`))}까지 사용`, days: daysAfter(r.until!, today), noteId: n.id })),
+  ]);
   rows.push(...notices.sort((a, b) => a.days - b.days || a.key.localeCompare(b.key)));
   rows.push(...reviews.filter(r => r.count !== null && r.count > 0).sort((a, b) => reviewOrder.indexOf(a.key) - reviewOrder.indexOf(b.key)).map(r => ({ key: r.key, label: r.label, value: `${r.count!.toLocaleString()}${r.unit ?? ''}` })));
   rows.push(...visible.filter(n => n.pinned && n.type !== LEDGER).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).flatMap(n => {

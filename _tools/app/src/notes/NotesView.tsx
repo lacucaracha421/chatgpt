@@ -206,7 +206,7 @@ export function NotesWorkspace({store,initialNoteId}:{store:NotesStore;initialNo
   const syncTime=state.lastSyncedAt?displayTime(state.lastSyncedAt):"";
   const syncItem:MenuItem={id:"sync",label:`지금 동기화${syncTime?` · ${syncTime}`:""}`,disabled:state.syncing||state.saving,onSelect:()=>void store.sync()};
   const showProgress=useDelayedBusy(state.unlocked&&!editing&&!state.error&&(state.saving||state.syncing));
-  const newItems:MenuItem[]=[{id:"text",label:"메모",onSelect:()=>newNote("text")},{id:"secret",label:"암호 메모",onSelect:()=>newNote("secret")},{id:"ledger",label:"가계부",onSelect:openLedger}];
+  const newItems:MenuItem[]=[{id:"text",label:"메모",onSelect:()=>newNote("text")},{id:"secret",label:"암호 메모",onSelect:()=>newNote("secret")},{id:"ledger",label:"구독",onSelect:openLedger}];
   const colorItems:MenuItem[]=note?[{id:"none",label:"기본",group:"color",selected:!noteColorValue(note.color),onSelect:()=>edit({color:null})},...NOTE_COLORS.map(c=>({id:c.key,label:c.label,group:"color",selected:note.color===c.key,icon:<span className="notes-swatch" style={{background:c.value}} aria-hidden="true"/>,onSelect:()=>edit({color:c.key})}))]:[];
   // Archive sits in the ⋯ menu next to 휴지통, away from the everyday actions.
   const moreItems:MenuItem[]=note&&!trash?[
@@ -242,13 +242,17 @@ export function NotesWorkspace({store,initialNoteId}:{store:NotesStore;initialNo
     {labelItems.length > 0 && <div className="workspace-group-label">라벨</div>}
     {labelItems.map(item => <button key={item.id} type="button" className="workspace-link" aria-pressed={item.selected}
       onClick={() => { select(null); if (item.selected) setLabel(null); else item.onSelect(); }}>
-      <TagIcon aria-hidden="true"/><span title={item.label}>{item.label}</span>{item.icon}
+      <TagIcon aria-hidden="true"/><span>{item.label}</span>{item.icon}
     </button>)}
   </nav> : undefined;
   const viewItems:MenuItem[]=[
     syncItem,
-    ...(!indexed ? [...scopeItems, {id:"labels-heading",label:"라벨",disabled:true,onSelect:()=>{}}, ...labelItems] : []),
-    ...(label?[{id:"label-clear",label:"라벨 해제",onSelect:()=>setLabel(null)}]:[]),
+    ...(!indexed ? [
+      ...scopeItems,
+      {id:"labels-heading",label:"라벨",disabled:true,onSelect:()=>{}},
+      ...labelItems,
+      ...(label?[{id:"label-clear",label:"라벨 해제",onSelect:()=>setLabel(null)}]:[]),
+    ] : []),
     {id:"backup-heading",label:"백업",disabled:true,onSelect:()=>{}},
     {id:"backup-export",label:"암호화 백업 저장",disabled:backupBusy||state.syncing||state.saving,onSelect:()=>void backup("export")},
     {id:"backup-import",label:"백업에서 메모 추가",disabled:backupBusy||state.syncing||state.saving,onSelect:()=>void backup("import")},

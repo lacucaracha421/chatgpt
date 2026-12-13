@@ -6,7 +6,7 @@ import {TopBar} from './TopBar';
 import {MoreSheet,type ScreenMenuEntry} from './MoreSheet';
 import {useSectionShade} from './SectionShade';
 import {useCallback,useEffect,useLayoutEffect,useMemo,useRef,useState,useSyncExternalStore,type CSSProperties,type MutableRefObject} from 'react';
-import {TagIcon,ArchiveBoxIcon,ArrowPathIcon,DocumentTextIcon,EyeIcon,EyeSlashIcon,KeyIcon,LockClosedIcon,AdjustmentsHorizontalIcon,PlusIcon,TrashIcon,WalletIcon,XMarkIcon} from '@heroicons/react/24/outline';
+import {TagIcon,ArchiveBoxIcon,ArrowPathIcon,ArrowPathRoundedSquareIcon,DocumentTextIcon,EyeIcon,EyeSlashIcon,KeyIcon,LockClosedIcon,AdjustmentsHorizontalIcon,PlusIcon,TrashIcon,XMarkIcon} from '@heroicons/react/24/outline';
 import {PinIcon,PinSolidIcon} from '../src/shared/ui/PinIcon';
 import {Button,EmptyState,IconButton,SectionLabel,SegmentedControl} from './ui';
 import {SectionTool} from './SectionTool';
@@ -315,7 +315,7 @@ export function Notes({active,backRef,request,onReturnHome,onHomeEntryGone,findS
     {sheet==='new'&&<BottomSheet title="새 메모" onClose={()=>setSheet(null)}>
       <button className="sheet-option" onClick={()=>newNote('text')}><DocumentTextIcon aria-hidden="true"/>메모</button>
       <button className="sheet-option" onClick={()=>newNote('secret')}><LockClosedIcon aria-hidden="true"/>암호 메모</button>
-      <button className="sheet-option" onClick={openLedger}><WalletIcon aria-hidden="true"/>가계부</button>
+      <button className="sheet-option" onClick={openLedger}><ArrowPathRoundedSquareIcon aria-hidden="true"/>구독</button>
     </BottomSheet>}
     {sheet==='view'&&<BottomSheet title="보기" onClose={()=>setSheet(null)}><div className="ui-view-options__content">
       <ViewOptionsSection title="보기"><div role="radiogroup" aria-label="메모 범위">{([['all','모든 메모'],['pinned','고정'],['archive','보관함'],['trash','휴지통']] as const).map(([value,title])=><button key={value} className="sheet-option" role="radio" aria-checked={scope===value&&!label} onClick={()=>{setScope(value);setLabel(null);setSheet(null);}}>{title}<span className="radio-dot"/></button>)}</div></ViewOptionsSection>

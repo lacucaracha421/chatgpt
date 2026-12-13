@@ -1,4 +1,4 @@
-import { EyeSlashIcon, LockClosedIcon, WalletIcon } from "@heroicons/react/24/outline";
+import { ArrowPathRoundedSquareIcon, EyeSlashIcon, LockClosedIcon } from "@heroicons/react/24/outline";
 import { byOrder, checklistMarkdown, noteColorValue } from "./model";
 import { isSecret, type Note } from "./store";
 import { LEDGER } from "./ledger/model";
@@ -72,7 +72,7 @@ export function NoteCard({ note, notes, selected = false, onOpen, style }: NoteC
     style={{ ...style, ...(color ? { "--note-tint": color } : {}) } as CSSProperties} aria-current={selected ? "true" : undefined} onClick={() => onOpen(note.id)}>
     <span className={`notes-card__title${title ? "" : " is-untitled"}`}>
       {isSecret(note) && <LockClosedIcon aria-label="암호 메모" />}
-      {note.type === LEDGER && <WalletIcon aria-hidden="true" />}
+      {note.type === LEDGER && <ArrowPathRoundedSquareIcon aria-hidden="true" />}
       <span className="notes-card__title-text">{title || "제목 없는 메모"}</span>
       {note.conflictCopy && <span className="notes-copy-mark">사본</span>}
       {note.conflict && <span className="notes-conflict-mark" aria-description="충돌 확인 필요">!</span>}

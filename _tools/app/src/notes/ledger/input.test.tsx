@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { formatAmountInput, parseAmount } from './input';
-import { PlanEditor, RecurringEditor } from './LedgerEditors';
+import { RecurringEditor } from './LedgerEditors';
 
 afterEach(cleanup);
 it.each(['10,000.00', '-10000', '10,00', '1e3', '1000000000000'])('rejects malformed or out-of-range amounts without sanitizing them: %s', text => {
@@ -14,11 +14,9 @@ it('accepts integer prices and preserves the entry income shorthand', () => {
   expect(parseAmount(' +10,000 ')).toEqual({ amount: 10000, in: true });
   expect(formatAmountInput('10000')).toBe('10,000');
 });
-it.each(['recurring', 'plan'])('rejects pasted decimals/negatives in the %s editor with a short explanation', async kind => {
+it('rejects pasted decimals/negatives in the recurring editor with a short explanation', async () => {
   const save = vi.fn().mockResolvedValue(true);
-  render(kind === 'recurring'
-    ? <RecurringEditor today="2026-10-02" onSave={save} onClose={() => {}} />
-    : <PlanEditor month="2026-10" onSave={save} onClose={() => {}} />);
+  render(<RecurringEditor today="2026-10-02" onSave={save} onClose={() => {}} />);
   fireEvent.change(screen.getByLabelText('이름'), { target: { value: '테스트' } });
   for (const value of ['10,000.00', '-10000']) {
     fireEvent.change(screen.getByLabelText('가격'), { target: { value } });

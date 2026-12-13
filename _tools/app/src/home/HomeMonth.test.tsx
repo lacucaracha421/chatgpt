@@ -52,9 +52,9 @@ it("limits a busy day to the first two releases and the remaining entry count", 
   expect(cell.getAttribute("aria-label")).toContain("결제 예정 1개");
 });
 
-it("hides both charge and spending amounts in privacy mode", () => {
+it("hides charge amounts in privacy mode", () => {
   const { cell } = show([], true);
   expect(cell.textContent).not.toMatch(/1,000|8,000/);
   expect(cell.getAttribute("aria-label")).not.toContain("8,000");
-  expect(within(cell).getAllByText("••••")).toHaveLength(2);
+  expect(within(cell).getAllByText("••••")).toHaveLength(1);
 });

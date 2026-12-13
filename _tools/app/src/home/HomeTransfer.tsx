@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { ChevronRightIcon } from "@heroicons/react/24/outline";
 import { nativeDropClientPoint } from "../app/workspaceDragTargets";
 import { EMPTY_EXCHANGE, exchangeStore, useExchangeSnapshot, type ExchangeStore } from "../exchange/exchangeStore";
@@ -13,8 +14,7 @@ import "./homeTools.css";
 
 export type PickFiles = () => Promise<string[] | null>;
 const pickWithDialog: PickFiles = async () => {
-  const { open } = await import("@tauri-apps/plugin-dialog");
-  const picked = await open({ multiple: true, directory: false, title: "보낼 파일" });
+  const picked = await openDialog({ multiple: true, directory: false, title: "보낼 파일" });
   return picked ? (Array.isArray(picked) ? picked : [picked]) : null;
 };
 

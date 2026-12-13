@@ -44,16 +44,16 @@ function surface(store: NotesStore) {
 const last = <T,>(list: T[]) => list[list.length - 1];
 const settle = (store: NotesStore) => waitFor(() => expect(store.snapshot().saving).toBe(false));
 
-it("cancels the budget editor with Escape without leaving the ledger", async () => {
+it("cancels the subscription editor dialog with Escape without leaving the note", async () => {
   const user = userEvent.setup();
-  const fake = backend([base("budget", { title: "가계부", type: "ledger", income: 50000, recurring: [], planned: [] })]);
+  const fake = backend([base("budget", { title: "구독", type: "ledger", income: 50000, recurring: [], planned: [] })]);
   surface(new NotesStore(fake.request));
-  await user.click(await screen.findByRole("button", { name: /가계부/ }));
-  await user.click(screen.getByRole("button", { name: /^예산/ }));
-  await user.click(screen.getByRole("textbox", { name: "매달 수입" }));
+  await user.click(await screen.findByRole("button", { name: /구독/ }));
+  await user.click(screen.getByRole("button", { name: "구독 추가" }));
+  expect(await screen.findByRole("dialog", { name: "구독 추가" })).toBeInTheDocument();
   await user.keyboard("{Escape}");
-  expect(screen.queryByRole("group", { name: "수입 고치기" })).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: /^예산/ })).toHaveFocus();
+  expect(screen.queryByRole("dialog", { name: "구독 추가" })).not.toBeInTheDocument();
+  expect(screen.getByRole("region", { name: "구독" })).toBeInTheDocument();
 });
 
 it("contains recovery dialog focus and returns it to the View menu without revealing the key", async () => {
@@ -110,18 +110,18 @@ it("filters kinds in the top chips and scopes and labels in the 보기 menu", as
   const fake = backend([
     base("memo", { title: "메모", body: "일반", labels: ["업무"] }),
     base("todo", { title: "체크", type: "checklist", items: [] }),
-    base("budget", { title: "가계부", type: "ledger", pinned: true, income: null, recurring: [], planned: [] }),
+    base("budget", { title: "구독", type: "ledger", pinned: true, income: null, recurring: [], planned: [] }),
     base("secret", { title: "암호", type: "secret", fields: [], memo: "" }),
     base("archived", { title: "보관", body: "오래된 메모", archived: true }),
   ]);
   const store = new NotesStore(fake.request); surface(store);
   const list = () => within(screen.getByLabelText("메모 목록"));
-  expect(await screen.findByRole("radio", { name: "가계부" })).toBeInTheDocument();
+  expect(await screen.findByRole("radio", { name: "구독" })).toBeInTheDocument();
   expect(screen.getByRole("radio", { name: "암호" })).toBeInTheDocument();
   await userEvent.click(screen.getByRole("radio", { name: "메모" }));
   expect(list().getByRole("button", { name: /체크/ })).toBeInTheDocument();
   expect(list().getByRole("button", { name: /메모 일반/ })).toBeInTheDocument();
-  expect(list().queryByRole("button", {name:/가계부/})).not.toBeInTheDocument();
+  expect(list().queryByRole("button", {name:/구독/})).not.toBeInTheDocument();
   expect(screen.queryByRole("radio",{name:"체크리스트"})).not.toBeInTheDocument();
   await userEvent.click(screen.getByRole("radio", { name: "전체" }));
   await userEvent.click(screen.getByRole("button", { name: /보기/ }));

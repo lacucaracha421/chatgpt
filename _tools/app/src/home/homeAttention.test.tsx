@@ -29,6 +29,10 @@ describe('shared attention rows', () => {
     expect(rows.filter(r=>r.days!==undefined)).toHaveLength(1);
     expect(rows[1]).toMatchObject({label:'구독 무료 끝남',days:0});
   });
+  it('surfaces upcoming scheduled subscription expiration within the reminder window', () => {
+    const rows = attentionRows([note('ledger',{type:'ledger',recurring:[recurring({start:'2026-01-01',until:'2026-11-01',remindDays:3})]})],[],[],today);
+    expect(rows.find(r=>r.key.startsWith('expiry:'))).toMatchObject({label:'구독 구독 만료',secondary:'11.1까지 사용',days:2});
+  });
   it('has no subscription row without subscriptions; excludes done, unpinned, archived, concealed and deleted notes', () => {
     expect(attentionRows([note('ledger',{type:'ledger',recurring:[]}),note('done',{body:'- [x] 끝'}),note('unpinned',{pinned:false,body:'- [ ] 남음'}),note('archive',{archived:true,body:'- [ ] 남음'}),note('hidden',{concealed:true,body:'- [ ] 남음'}),note('trash',{deleted:true,body:'- [ ] 남음'})],[],[],today)).toEqual([]);
   });

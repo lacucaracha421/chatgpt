@@ -108,7 +108,7 @@ it('puts the note kinds and creation/view actions first without a body search',a
  const kinds=screen.getByRole('radiogroup',{name:'메모 종류'}).closest('.notes-scroll > .ui-section-bar--inline') as HTMLElement;
  expect(kinds).toBeTruthy();
  expect(screen.queryByLabelText('메모 검색')).toBeNull();
- expect([...kinds.querySelectorAll('.ui-section-bar__trailing button')].map(button=>button.getAttribute('aria-label'))).toEqual(['새 메모','보기']);
+ expect([...kinds.querySelectorAll('.ui-section-bar__trailing button')].map(button=>button.getAttribute('aria-label'))).toEqual(['보기','새 메모']);
 });
 it('groups pinned notes and leaves trash navigation to the unified screen',async()=>{
  mock.native.mockImplementation(state([note,pinned,trashed]));
@@ -496,12 +496,12 @@ it('offers the PC kinds and new menu with checklist counted as memo',async()=>{
  mock.native.mockImplementation(state([note,checklist,secret]));
  render(<Notes active backRef={{current:null}}/>);await screen.findByText('장보기');
  const kinds=within(screen.getByRole('radiogroup',{name:'메모 종류'}));
- expect(kinds.getAllByRole('radio').map(radio=>radio.getAttribute('aria-label'))).toEqual(['전체','메모','가계부','암호']);
+ expect(kinds.getAllByRole('radio').map(radio=>radio.getAttribute('aria-label'))).toEqual(['전체','메모','구독','암호']);
  fireEvent.click(kinds.getByRole('radio',{name:'메모'}));
  expect(screen.getByText('장보기')).toBeTruthy();expect(screen.getByText('제목')).toBeTruthy();expect(screen.queryByText('암호 계정')).toBeNull();
  fireEvent.click(screen.getByRole('button',{name:'새 메모'}));
  const sheet=within(await screen.findByRole('dialog'));
- expect(sheet.getByRole('button',{name:'메모'})).toBeTruthy();expect(sheet.getByRole('button',{name:'암호 메모'})).toBeTruthy();expect(sheet.getByRole('button',{name:'가계부'})).toBeTruthy();expect(sheet.queryByRole('button',{name:'체크리스트'})).toBeNull();
+ expect(sheet.getByRole('button',{name:'메모'})).toBeTruthy();expect(sheet.getByRole('button',{name:'암호 메모'})).toBeTruthy();expect(sheet.getByRole('button',{name:'구독'})).toBeTruthy();expect(sheet.queryByRole('button',{name:'체크리스트'})).toBeNull();
 });
 it('clears the retired quick-section preferences when Notes starts, even while locked',async()=>{
   localStorage.setItem('lakomics.notes.quickSection.v1.'+note.id,JSON.stringify(['private section',0]));

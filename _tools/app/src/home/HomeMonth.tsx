@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, type KeyboardEvent, type ReactNode } from "react";
-import { ArrowPathRoundedSquareIcon, ChevronLeftIcon, ChevronRightIcon, DocumentTextIcon, EyeIcon, EyeSlashIcon, WalletIcon } from "@heroicons/react/24/outline";
+import { ArrowPathRoundedSquareIcon, ChevronLeftIcon, ChevronRightIcon, DocumentTextIcon, EyeIcon, EyeSlashIcon } from "@heroicons/react/24/outline";
 import { Button } from "../shared/ui/Button";
 import { Menu } from "../shared/ui/Menu";
 import { displayCount, displayDate } from "../shared/displayDate";
@@ -49,7 +49,7 @@ type Props = {
   onMonth(month: string): void;
   onSelect(date: string): void;
   onToday(): void;
-  onOpenCalendar(): void;
+  onOpenCalendar?: () => void;
   /** Enter on a day moves focus into the day panel (the tablet opens that day instead). */
   onEnterPanel(date: string): void;
 };
@@ -89,7 +89,6 @@ function Cell({ day, heat, selected, tabbable, hideAmounts, chargeAmounts, deskt
     day.savedCount ? `저장 ${day.savedCount.toLocaleString()}장` : "",
     day.payments.length ? `결제 예정 ${day.payments.length}개` : "",
     day.hasMemo ? "메모 있음" : "",
-    day.spent && !hideAmounts ? `지출 ${displayCount(day.spent, "원")}` : "",
     ...(agenda ? [day.memo, ...day.releases.map(release => release.name), ...day.payments.map(payment => payment.name)] : []),
   ].filter(Boolean).join(", ");
   // Each first of a month carries the month; the rest only the day.
@@ -105,9 +104,6 @@ function Cell({ day, heat, selected, tabbable, hideAmounts, chargeAmounts, deskt
     <span className="home-cal__chips" aria-hidden="true">
       {agenda ? chips : fitChips(chips)}
     </span>
-    {day.spent > 0 && <span className="home-cal__foot" aria-hidden="true">
-      <span className="home-cal__spent"><WalletIcon /><CellMoney amount={day.spent} hidden={hideAmounts} /></span>
-    </span>}
   </button>;
 }
 
@@ -145,7 +141,7 @@ export function HomeMonth({ month, today, at, selected, days, totals, hideAmount
     <Button variant="quiet" disabled={atToday} onClick={onToday}>오늘</Button>
     <Button size="icon" variant="ghost" aria-label="다음 달" onClick={() => onMonth(shiftMonth(month, 1))}><ChevronRightIcon aria-hidden="true" /></Button>
   </span>;
-  const events = agenda ? days.filter(day => day.inMonth && (day.releases.length || day.memo || day.payments.length || day.spent || day.holiday)) : [];
+  const events = agenda ? days.filter(day => day.inMonth && (day.releases.length || day.memo || day.payments.length || day.holiday)) : [];
   const cell = (day: MonthDay<MonthRelease>) => <Cell key={day.date} day={day} heat={heatOf(day.savedCount)} selected={day.date === selected}
     tabbable={day.date === tabbableDate} hideAmounts={hideAmounts} chargeAmounts={chargeAmounts} desktop={!!renderToolbar} agenda={agenda} />;
   return <section className="home-month" aria-label="달력">
@@ -155,15 +151,14 @@ export function HomeMonth({ month, today, at, selected, days, totals, hideAmount
       {totals && onToggleAmounts && <Button size="icon" variant="ghost" aria-label={hideAmounts ? "금액 표시" : "금액 숨기기"} onClick={onToggleAmounts}>
         {hideAmounts ? <EyeSlashIcon aria-hidden="true" /> : <EyeIcon aria-hidden="true" />}
       </Button>}
-      {totals && <dl className="home-month__totals" aria-label={`${title} 가계부`}>
-        <div><dt>쓴 돈</dt><dd><Money amount={totals.spent} hidden={hideAmounts} symbol /></dd></div>
-        {totals.planned > 0 && <div><dt>예정</dt><dd><Money amount={totals.planned} hidden={hideAmounts} symbol /></dd></div>}
+      {totals && <dl className="home-month__totals" aria-label={`${title} 구독`}>
+        <div><dt>구독 예정</dt><dd><Money amount={totals.planned} hidden={hideAmounts} symbol /></dd></div>
       </dl>}
       {renderToolbar && <span className="home-month__spacer" />}
       {earlier.length > 0 && <Menu label={`지난 NEW ${earlier.length}개`} triggerClassName="home-link" align="end"
         items={earlier.map(entry => ({ id: entry.key, label: [releaseDisplayTitle(entry.name), entry.date ? displayDate(entry.date, at) : "", entry.detail].filter(Boolean).join(" · "), onSelect: entry.onOpen }))}
         trigger={<>지난 NEW <span className="numeric">{earlier.length}개</span></>} />}
-      <button type="button" className="home-link" onClick={onOpenCalendar}>발매 캘린더<ChevronRightIcon aria-hidden="true" /></button>
+      {onOpenCalendar && <button type="button" className="home-link" onClick={onOpenCalendar}>발매 캘린더<ChevronRightIcon aria-hidden="true" /></button>}
     </div>
     <div ref={grid} className={agenda ? "home-cal--agenda" : "home-cal home-cal--month"} role={agenda ? "group" : "grid"} aria-label={title} onKeyDown={agenda ? undefined : keys} onClick={event => {
       const date = (event.target as HTMLElement).closest<HTMLElement>("[data-day]")?.dataset.day;

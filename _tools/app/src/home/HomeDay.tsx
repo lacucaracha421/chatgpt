@@ -3,17 +3,13 @@ import { ArrowPathRoundedSquareIcon, ChevronRightIcon, PhotoIcon } from "@heroic
 import type { Note, NotesStore } from "../notes/store";
 import { DAY_MEMO_MAX_CHARS, writeDayMemo } from "../notes/dayMemo";
 import { displayDate } from "../shared/displayDate";
-import type { LedgerEntry, Planned } from "../notes/ledger/model";
-import { ledgerWriter } from "../notes/ledger/entryWrites";
-import { parseWishEntry } from "../notes/ledger/presentation";
-import { QuickEntry } from "../notes/ledger/LedgerContents";
+import type { LedgerEntry } from "../notes/ledger/model";
 import { Badge } from "../shared/ui/Badge";
 import { Button } from "../shared/ui/Button";
 import { DDay } from "../shared/ui/DDay";
 import { EmptyState } from "../shared/ui/EmptyState";
 import { SectionLabel } from "../shared/ui/SectionLabel";
 import type { PaymentEvent } from "./homeCalendarModel";
-import { HomePresence } from "./HomeAttention";
 import { daysAfter } from "./homeModel";
 import { ledgerLists, type MonthRelease, type SubscriptionRow } from "./homeMonthModel";
 import type { DayFold, DayFolds } from "./homeDayFolds";
@@ -120,17 +116,9 @@ function DayFoldSection({ title, count, open, onToggle, children }: FoldProps) {
 
 export type DayListsProps = { store: NotesStore | null; ledger: Note; allEntries: LedgerEntry[]; today: string; hideAmounts: boolean; folds: DayFolds; onToggle(fold: DayFold): void };
 
-/** Under the 가계부: every running subscription (read-only) and the things to buy, which can be added here (other edits stay in the 가계부 note). */
-export function DayLedgerLists({ store, ledger, allEntries, today, hideAmounts, folds, onToggle }: DayListsProps) {
-  const { subscriptions, wishes } = useMemo(() => ledgerLists(ledger, allEntries, today), [ledger, allEntries, today]);
-  const [error, setError] = useState<string | null>(null);
-  const [fresh, setFresh] = useState<string | null>(null);
-  const writer = useMemo(() => store ? ledgerWriter(store, ledger.id, setError) : null, [store, ledger.id]);
-  useEffect(() => {
-    if (!fresh) return;
-    const timer = window.setTimeout(() => setFresh(null), 1500);
-    return () => window.clearTimeout(timer);
-  }, [fresh]);
+/** Running subscriptions in the day sheet (read-only; edits stay in 메모 › 구독). */
+export function DayLedgerLists({ ledger, allEntries, today, hideAmounts, folds, onToggle }: DayListsProps) {
+  const { subscriptions } = useMemo(() => ledgerLists(ledger, allEntries, today), [ledger, allEntries, today]);
   const now = new Date(`${today}T12:00:00`);
   const subscriptionRow = ({ item, next }: SubscriptionRow) => <div key={item.id} className="ledger-entry is-derived"><span className="ledger-entry__main">
     <span className="ledger-entry__icon" aria-hidden="true"><ArrowPathRoundedSquareIcon /></span>
@@ -138,30 +126,9 @@ export function DayLedgerLists({ store, ledger, allEntries, today, hideAmounts, 
     <span className="ledger-entry__tag">{next ? displayDate(next.date, now) : item.until ? `${displayDate(item.until, now)}까지` : "결제 없음"}</span>
     <span className="ledger-entry__amount"><Money amount={next?.amount ?? item.amount} hidden={hideAmounts} symbol /></span>
   </span></div>;
-  const when = (plan: Planned) => plan.month ? `${plan.month.slice(0, 4) === today.slice(0, 4) ? "" : `${plan.month.slice(0, 4)}년 `}${Number(plan.month.slice(5))}월` : "언젠가";
-  const wishRow = (plan: Planned) => <div className="ledger-entry is-derived" data-fresh={fresh === plan.id ? "" : undefined}><span className="ledger-entry__main">
-    <span className="ledger-entry__name">{plan.name}</span>
-    <span className="ledger-entry__tag">{[plan.where, when(plan)].filter(Boolean).join(" · ")}</span>
-    <span className="ledger-entry__amount">{plan.amount > 0 && <Money amount={plan.amount} hidden={hideAmounts} symbol />}</span>
-  </span></div>;
-  const addWish = async (draft: { name: string; amount: number }) => {
-    if (!writer) return false;
-    const before = new Set((ledger.planned ?? []).map(plan => plan.id));
-    if (!writer.addPlan(draft)) return false;
-    const added = store?.snapshot().notes.find(note => note.id === ledger.id)?.planned?.find(plan => !before.has(plan.id));
-    if (added) setFresh(added.id);
-    return true;
-  };
-  return <>
-    <DayFoldSection title="모든 구독" count={subscriptions.length} open={folds.subscriptions} onToggle={() => onToggle("subscriptions")}>
-      {subscriptions.length ? <div className="ledger-items">{subscriptions.map(subscriptionRow)}</div> : <EmptyState inline className="ledger-empty" title="구독 없음" />}
-    </DayFoldSection>
-    <DayFoldSection title="사고 싶은 것" count={wishes.length} open={folds.wishes} onToggle={() => onToggle("wishes")}>
-      {wishes.length ? <div className="ledger-items"><HomePresence items={wishes.map(plan => ({ key: plan.id, content: wishRow(plan) }))} /></div> : <EmptyState inline className="ledger-empty" title="사고 싶은 것 없음" />}
-      {error && <p className="ledger-problem" role="alert">{error}</p>}
-      <QuickEntry label="사고 싶은 것 빠른 입력" placeholder="예: 키보드 120000" hint="이름을 적어 주세요. 금액은 뒤에 붙입니다. 예: 키보드 120000" parse={parseWishEntry} onSave={async draft => addWish(draft)} />
-    </DayFoldSection>
-  </>;
+  return <DayFoldSection title="모든 구독" count={subscriptions.length} open={folds.subscriptions} onToggle={() => onToggle("subscriptions")}>
+    {subscriptions.length ? <div className="ledger-items">{subscriptions.map(subscriptionRow)}</div> : <EmptyState inline className="ledger-empty" title="구독 없음" />}
+  </DayFoldSection>;
 }
 
 /** The day's releases as the Home release rows (shared with the tablet day sheet); nothing when there are none. */

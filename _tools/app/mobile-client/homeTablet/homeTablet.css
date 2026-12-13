@@ -24,8 +24,7 @@
 .home-day-sheet__title > span:not(.ui-badge) { color:var(--color-muted); font-weight:400; }
 .home-day-sheet .home-arrival-row { min-height:64px; }
 .home-day-sheet .ledger-entry__main { min-height:48px; }
-.home-day-sheet .ledger-quick .ui-button, .home-day-sheet .home-qmemo__status .ui-button { min-height:44px; }
-.home-day-sheet .ledger-quick .ui-text-input { min-height:44px; font-size:var(--type-body); }
+.home-day-sheet .home-qmemo__status .ui-button { min-height:44px; }
 .home-day-sheet .home-day__add { width:100%; justify-content:flex-start; min-height:48px; }
 .home-day-sheet .ui-section-label--collapsible { min-height:48px; }
 .home-day-sheet textarea.ui-text-input.home-day__memo { min-height:112px; font-size:var(--type-body); }

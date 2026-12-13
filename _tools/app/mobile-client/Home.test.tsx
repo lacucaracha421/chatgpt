@@ -540,7 +540,7 @@ describe('tablet Home month calendar', () => {
     const sheet = within(await openDay('2026-09-27'));
     const charge = sheet.getByRole('group', {name: '넷플릭스 결제 예정'});
     expect(charge.textContent).toContain('고정·구독 자동');
-    expect(sheet.getByLabelText('하루 합계').textContent).toBe('₩17,000');
+    expect(sheet.getByLabelText('구독 합계').textContent).toBe('₩17,000');
     expect(sheet.queryByRole('button', {name: /넷플릭스/})).toBeNull();
   });
   it('opens the release calendar from the header', async () => {
@@ -665,9 +665,9 @@ describe('tablet Home day sheet', () => {
     render(<Home {...props()}/>);
     const sheet = within(await openDay('2026-09-24'));
     expect(sheet.getByRole('region', {name: '메모'})).toBeTruthy();
-    expect(sheet.getByRole('region', {name: '가계부'})).toBeTruthy();
     expect(sheet.getByRole('region', {name: '모든 구독'})).toBeTruthy();
-    expect(sheet.getByRole('region', {name: '사고 싶은 것'})).toBeTruthy();
+    expect(sheet.queryByRole('region', {name: '가계부'})).toBeNull();
+    expect(sheet.queryByRole('region', {name: '사고 싶은 것'})).toBeNull();
     expect(cell('2026-09-24').getAttribute('aria-selected')).toBe('true');
     fireEvent.click(sheet.getByRole('button', {name: '닫기'}));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -698,54 +698,17 @@ describe('tablet Home day sheet', () => {
     await waitFor(() => expect(within(cell('2026-09-24')).getByText('PC에서 쓴 메모', {ignore: false})).toBeTruthy());
     expect(mocks.native).toHaveBeenCalledWith('notesSync', expect.anything());
   });
-  it('lists the day\'s entries with the day total, and an entry opens the 가계부 sheet where it can be removed', async () => {
-    const saves = notesBackend();
-    render(<Home {...props()}/>);
-    await monthRegion();
-    await waitFor(() => expect(cell('2026-09-10').getAttribute('aria-label')).toContain('지출 250,000원'));
-    const sheet = within(await openDay('2026-09-10'));
-    expect(sheet.getByLabelText('하루 합계').textContent).toBe('₩250,000');
-    fireEvent.click(sheet.getByRole('button', {name: /마트/}));
-    fireEvent.click(await screen.findByRole('button', {name: '삭제'}));
-    const prompt = within(await screen.findByRole('dialog', {name: '가계부 기록 삭제'}));
-    expect(prompt.getByText(/마트.*250,000/)).toBeTruthy();
-    expect(saves.some(saved => saved.id === 'month')).toBe(false);
-    fireEvent.click(prompt.getByRole('button', {name: '삭제 확인'}));
-    await waitFor(() => expect(saves.some(saved => saved.id === 'month' && saved.entries?.length === 0)).toBe(true));
-    await waitFor(() => expect(sheet.getByText('기록 없음')).toBeTruthy());
-  });
-  it('adds a spending line to the tapped day with the 가계부 quick input', async () => {
-    const saves = notesBackend();
-    render(<Home {...props()}/>);
-    await monthRegion();
-    const sheet = within(await openDay('2026-09-25'));
-    fireEvent.change(await sheet.findByRole('textbox', {name: '이날 지출 빠른 입력'}), {target: {value: '점심 8000'}});
-    fireEvent.click(within(sheet.getByRole('region', {name: '가계부'})).getByRole('button', {name: '추가'}));
-    await waitFor(() => expect(saves.some(saved => saved.id === 'month' && saved.entries?.some(entry => entry.date === '2026-09-25' && entry.amount === 8000 && entry.name === '점심'))).toBe(true));
-    expect(await sheet.findByText('점심')).toBeTruthy();
-  });
-  it('adds something to buy in place from the folded list', async () => {
-    const saves = notesBackend();
-    render(<Home {...props()}/>);
-    await monthRegion();
-    const sheet = within(await openDay('2026-09-25'));
-    fireEvent.click(sheet.getByRole('button', {name: /^사고 싶은 것/}));
-    fireEvent.change(await sheet.findByRole('textbox', {name: '사고 싶은 것 빠른 입력'}), {target: {value: '키보드 120000'}});
-    fireEvent.click(within(sheet.getByRole('region', {name: '사고 싶은 것'})).getByRole('button', {name: '추가'}));
-    await waitFor(() => expect(saves.some(saved => saved.id === 'ledger' && saved.planned?.some(plan => plan.name === '키보드' && plan.amount === 120000))).toBe(true));
-  });
-  it('hides amounts in privacy mode but keeps names and the memo, and leaves entries read-only', async () => {
+  it('hides subscription amounts in privacy mode while keeping names and the memo', async () => {
+    notes = [note('ledger', {type: 'ledger', title: '구독', pinned: true, income: null, recurring: [{id: 'r', name: '넷플릭스', amount: 17000, every: 1, unit: 'month', start: '2026-08-27', trial: false, until: null, remindDays: 0, memo: '', order: 'a'}], planned: []})];
     localStorage.setItem(PRIVACY_MODE_KEY, '1');
     render(<Home {...props()}/>);
     await monthRegion();
-    const sheet = within(await openDay('2026-09-10'));
-    const row = await sheet.findByRole('group', {name: '마트'});
-    expect(row.textContent).toContain('마트');
-    expect(row.textContent).not.toContain('250,000');
+    const sheet = within(await openDay('2026-09-27'));
+    const row = await sheet.findByRole('group', {name: '넷플릭스 결제 예정'});
+    expect(row.textContent).toContain('넷플릭스');
+    expect(row.textContent).not.toContain('17,000');
     expect(within(row).getByLabelText('금액 숨김')).toBeTruthy();
-    expect(sheet.queryByRole('button', {name: /마트/})).toBeNull();
-    expect(cell('2026-09-10').getAttribute('aria-label')).not.toContain('250,000');
-    expect(sheet.getByRole('textbox', {name: '9월 10일 메모'})).toBeTruthy();
+    expect(sheet.getByRole('textbox', {name: '9월 27일 메모'})).toBeTruthy();
   });
 });
 

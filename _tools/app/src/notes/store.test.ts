@@ -77,7 +77,7 @@ it("creates a pinned ledger and hidden month notes and sends only ledger fields"
   const request=vi.fn(async(op:string,input:any)=>{if(op==="ledgerMonthId")return{id:monthId};if(op==="save"){saves.push(input);return{...note,...input,localRevision:1,pending:true};}return{unlocked:true,notes:[],lastSyncedAt:null};}) as NotesRequest;
   const store=new NotesStore(request);await store.load();
   const ledgerId=store.create("ledger");await vi.advanceTimersByTimeAsync(0);
-  expect(saves[0]).toEqual({id:ledgerId,expectedRevision:0,pinned:true,deleted:false,archived:false,type:"ledger",title:"가계부",color:null,labels:[],income:null,recurring:[],planned:[]});
+  expect(saves[0]).toEqual({id:ledgerId,expectedRevision:0,pinned:true,deleted:false,archived:false,type:"ledger",title:"구독",color:null,labels:[],income:null,recurring:[],planned:[]});
   expect(await store.ledgerMonth(ledgerId,"2026-09")).toBe(monthId);await vi.advanceTimersByTimeAsync(0);
   expect(request).toHaveBeenCalledWith("ledgerMonthId",{ledger:ledgerId,month:"2026-09"});
   expect(saves[1]).toMatchObject({id:monthId,type:"ledger-month",title:"가계부 2026년 9월",ledger:ledgerId,month:"2026-09",income:null,entries:[],archived:true});

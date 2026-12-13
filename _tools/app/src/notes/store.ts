@@ -127,8 +127,8 @@ export class NotesStore {
     const now=new Date().toISOString();
     const note:Note={id:crypto.randomUUID(),title:"",body:"",pinned:false,deleted:false,createdAt:now,updatedAt:now,localRevision:0,pending:true,conflict:false,
       ...(kind==="checklist"?{type:kind,items:[]}:kind==="secret"?{type:kind,fields:[],memo:""}
-        // A ledger is created pinned (design §3); its months live in hidden month notes.
-        :kind===LEDGER?{type:kind,title:"가계부",pinned:true,income:null,recurring:[],planned:[]}:{})};
+        // A subscription note is created pinned; its months live in hidden month notes.
+        :kind===LEDGER?{type:kind,title:"구독",pinned:true,income:null,recurring:[],planned:[]}:{})};
     this.edit(note);return note.id;
   }
   /**
