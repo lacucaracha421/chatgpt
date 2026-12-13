@@ -25,7 +25,7 @@ fn tagger_unlink_keeps_single_model_evidence_from_another_link() {
     explicitly_link(&c, &target.id, "wrong").unwrap();
     explicitly_link(&c, &target.id, "right").unwrap();
     evidence(&c, "asset-5", "pixai", "wrong");
-    evidence(&c, "asset-5", "canary", "right");
+    evidence(&c, "asset-5", "pixai", "right");
     candidate(&c, &target.id, "asset-5", "recommendation");
     drop(c);
     assert_eq!(f.library.character_tagger_tags(&target.id).unwrap().linked.iter().find(|t| t.tag == "wrong").unwrap().pending_recommendations, 0);

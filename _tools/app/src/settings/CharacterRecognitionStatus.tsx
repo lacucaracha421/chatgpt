@@ -42,7 +42,7 @@ async function readStatus(listClassifications: () => Promise<ClassificationEntry
 export const RECOGNITION_HELP = [
   "캐릭터별 인식 방식과 확인 기록 표시 · 기존 이미지 사전 분석 실행",
   `인식 방식(기본/학습)은 캐릭터별 자동 전환 · 학습 인식 조건: 확인 ${READY_REVIEWED}건, 맞음 예시 ${READY_EXAMPLES}장, 오판 허용치(5%, 최소 1건) 이내 · 새 이미지부터 적용`,
-  "확인 기록 = 직접 판정(맞음·아님) + 자동 태그 2종 85% 이상 일치분(자동) · 맞음 예시는 직접 판정만 집계",
+  "확인 기록 = 직접 판정(맞음·아님) + 외형 인식과 이름 태그가 85% 이상으로 일치한 건(자동) · 맞음 예시는 직접 판정만 집계",
   "정확도 표는 누적 기록 기준 (향후 정확도 보장 안 됨)",
 ] as const;
 
@@ -50,8 +50,7 @@ const percent = (value: number | null) => value === null ? "—" : `${value}%`;
 
 /**
  * 설정 › 고급 › 캐릭터 인식 상태: read-only numbers per character (which recognition is in use, 확인 판단,
- * 맞음 예시, 틀림 / 허용) and the overall accuracy, plus the controls of the 학습 인식 준비 work. Model code names
- * (PixAI, canary, B36, S36) stay out of the screen; the explanations live behind the group's ⓘ (RECOGNITION_HELP).
+ * 맞음 예시, 틀림 / 허용) and the overall accuracy, plus the controls of the 학습 인식 준비 work. Model names stay out of the screen; the explanations live behind the group's ⓘ (RECOGNITION_HELP).
  */
 export function CharacterRecognitionStatus({ disabled = false }: { disabled?: boolean }) {
   const { gateway } = useLibrary();

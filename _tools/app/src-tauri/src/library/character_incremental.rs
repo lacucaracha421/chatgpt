@@ -4,6 +4,7 @@ use super::character_autotag;
 use super::{
     character_autotag::{Context, Job, Prediction, ReviewState},
     character_scan::{same_person, ScanResult},
+    character_shadow_queue as shadow_queue,
     character_sources::Source,
     character_worker::{RuntimeConfig, BASELINE},
     characters::{Error, Result},
@@ -45,6 +46,7 @@ pub(crate) fn is_queue_table(table: &str) -> bool {
         table,
         "character_autotag_jobs"
             | "character_autotag_control"
+            | "character_shadow_jobs"
             | "character_reference_refreshes"
             | "character_reference_refresh_items"
             | "character_reference_reinforcement_queue"
@@ -202,7 +204,6 @@ pub(super) struct Engine {
     next_config: Option<RuntimeConfig>,
     prepared_references: Option<Arc<PreparedReferences>>,
     training: Option<AugmentationTraining>,
-    shadow: std::collections::VecDeque<super::character_shadow::Pending>,
     /// Assets already checked by the S36 catch-up in this run.
     s36_checked: BTreeSet<String>,
     last_fresh_attempt: Option<Instant>,
@@ -249,6 +250,8 @@ pub struct Status {
     active_work: ActiveWork,
     history_refreshes: Vec<super::character_reference_refresh::ReferenceRefreshProgress>,
     persistent_error: Option<String>,
+    #[serde(skip)]
+    shadow: shadow_queue::Counts,
 }
 impl Library {
     fn publish_character_activities(&self) {
@@ -273,19 +276,57 @@ impl Library {
                 if status.paused { Some("일시 정지됨".into()) } else if crate::workload::is_restricted() { Some("절약 모드".into()) } else { None },
                 (refresh.state == "failed").then(|| "캐릭터에서 다시 갱신해 주세요".into()));
         }
-        let (preparing, scoring) = {
-            let engine = self.character_incremental.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            (engine.training.as_ref().is_some_and(|training| !training.ready), engine.shadow.len())
+        let (preparing, scoring_enabled) = {
+            let engine = self
+                .character_incremental
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            (
+                engine.training.as_ref().is_some_and(|training| !training.ready),
+                engine.config.as_ref().is_some_and(|config| config.shadow_model.is_some()),
+            )
         };
         let reason = if status.paused { Some("일시 정지됨".into()) }
             else if crate::workload::is_restricted() { Some("절약 모드".into()) } else { None };
         for (key, kind, label, pending, detail) in [
-            ("character-augmentation", "character_augmentation", "보조 인식 준비", preparing, None),
-            ("character-shadow", "character_shadow", "학습 인식 점수", scoring > 0, Some(format!("{scoring}개 남음"))),
+            (
+                "character-augmentation",
+                "character_augmentation",
+                "보조 인식 준비",
+                preparing,
+                None,
+            ),
+            (
+                "character-shadow",
+                "character_shadow",
+                "학습 인식 점수",
+                status.shadow.remaining > 0,
+                Some(status.shadow.detail()),
+            ),
         ] {
             if pending {
-                crate::activities::report(key, kind, label, "queued", 0, None, detail, Some("character"), reason.clone(), None);
-            } else { crate::activities::finish(key, None); }
+                let paused = if kind == "character_shadow" && !scoring_enabled {
+                    Some("학습 인식 꺼짐".into())
+                } else if !status.automation_enabled {
+                    Some("일시 정지됨".into())
+                } else {
+                    reason.clone()
+                };
+                crate::activities::report(
+                    key,
+                    kind,
+                    label,
+                    if paused.is_some() { "paused" } else { "queued" },
+                    0,
+                    None,
+                    detail,
+                    Some("character"),
+                    paused,
+                    None,
+                );
+            } else {
+                crate::activities::finish(key, None);
+            }
         }
         self.publish_shadow_backfill_activity(false);
     }
@@ -310,7 +351,6 @@ impl Library {
         }
         if engine.config.as_ref() != Some(&config) {
             engine.training = None;
-            engine.shadow.clear();
         }
         engine.config = Some(config.clone());
         engine.next_config = None;
@@ -467,6 +507,7 @@ impl Library {
             active_work,
             history_refreshes,
             persistent_error,
+            shadow: shadow_queue::counts(&c)?,
         })
     }
     /// Measurement entry for `perf_probe` only: starts the native owner from the saved
@@ -598,7 +639,7 @@ impl Library {
                     if crate::workload::is_restricted() {
                         return Ok(false);
                     }
-                    if self.advance_character_shadow(&config, stop.clone()) {
+                    if self.advance_character_shadow(&config, stop.clone())? {
                         return Ok(true);
                     }
                     if crate::workload::is_restricted() {
@@ -610,10 +651,7 @@ impl Library {
                     if crate::workload::is_restricted() {
                         return Ok(false);
                     }
-                    // Claude's automatic judgment of the open 확인 pairs: last, so it only
-                    // runs when everything else is idle (and never in saver mode).
-                    if self.advance_character_members(&stop) { return Ok(true); }
-                    return Ok(self.advance_character_claude(&stop));
+                    return Ok(false);
                 };
                 if self.supersede_invalid_reference_refresh_job(&job)? {
                     return Ok(true);
@@ -634,13 +672,8 @@ impl Library {
                     e.compared = 0;
                 }
                 crate::auto_jobs::owner_started(self, "characters");
-                let mut job_config = config.clone();
-                if crate::workload::is_restricted() {
-                    job_config.augmentation_model = None;
-                    job_config.shadow_model = None;
-                }
                 self.publish_character_activities();
-                let outcome = self.compare_incremental_asset(&job, &job_config, stop.clone());
+                let outcome = self.compare_incremental_asset(&job, &config, stop.clone());
                 if !crate::auto_jobs::manual_active(self, "characters") {
                     crate::auto_jobs::finish_owner(self, "characters", outcome.is_ok(), 1);
                 } else {
@@ -735,7 +768,8 @@ impl Library {
         )
     }
     fn next_character_retry_at(&self, restricted: bool, now_ms: i64) -> Result<Option<Instant>> {
-        let next: Option<i64> = self.connection()?.query_row(
+        let c = self.connection()?;
+        let next: Option<i64> = c.query_row(
             &format!("SELECT MIN(retry_at) FROM character_autotag_jobs j
              WHERE state='pending'
                AND NOT EXISTS(SELECT 1 FROM character_autotag_control WHERE singleton=1 AND paused=1)
@@ -748,7 +782,18 @@ impl Library {
             [restricted],
             |row| row.get(0),
         )?;
-        Ok(next.map(|at| {
+        let scoring: Option<i64> = if restricted {
+            None
+        } else {
+            c.query_row(
+                "SELECT MIN(retry_at) FROM character_shadow_jobs
+                 WHERE attempts>0 AND retry_at>?1 AND EXISTS(SELECT 1 FROM character_autotag_control
+                   WHERE singleton=1 AND paused=0 AND reference_refresh_paused=0)",
+                [now_ms / 1000],
+                |r| r.get(0),
+            )?
+        };
+        Ok(next.into_iter().chain(scoring).min().map(|at| {
             let wait_ms = at.saturating_mul(1000).saturating_sub(now_ms).max(0);
             Instant::now() + Duration::from_millis(wait_ms as u64)
         }))
@@ -759,6 +804,17 @@ impl Library {
         config: &RuntimeConfig,
         stop: Arc<AtomicBool>,
     ) -> Result<()> {
+        // Power saving defers S36 work but must not disable its durable handoff.
+        let queue_scoring = config.shadow_model.is_some();
+        let mut lightweight;
+        let config = if crate::workload::is_restricted() {
+            lightweight = config.clone();
+            lightweight.augmentation_model = None;
+            lightweight.shadow_model = None;
+            &lightweight
+        } else {
+            config
+        };
         let total_started = Instant::now();
         // Empty rosters require no model process and still get a durable checkpoint.
         let initial = {
@@ -943,6 +999,7 @@ impl Library {
         // Borrow separately: an optional worker failure resets the child but
         // cannot discard the already completed native comparisons.
         let augmentation = if !crate::workload::is_restricted()
+            && ready["visualModel"] != "s36"
             && config.augmentation_model.is_some()
             && ready["augmentationAvailable"] == true
         {
@@ -988,18 +1045,11 @@ impl Library {
                     .values()
                     .all(|source| source.check_identity(self).is_ok())
         });
-        // Without S36 scoring (off, no model, power saving) nobody could place a character
-        // 학습 인식 owns, so then 기본 인식 keeps classifying all of them.
-        let learning = if config.shadow_model.is_some() {
-            let ids = context
-                .targets
-                .iter()
-                .map(|t| t.id.clone())
-                .collect::<Vec<_>>();
-            self.learning_targets(&tx, &ids)
-        } else {
-            Default::default()
-        };
+        // Reference comparisons provide crops and review evidence only. Never feed
+        // S36 distances to the retired automatic thresholds, even on power saving.
+        let learning = super::character_shadow_review::LearningTargets::of(
+            context.targets.iter().map(|t| t.id.clone()),
+        );
         self.finalize_incremental_augmented(
             &tx,
             job,
@@ -1020,31 +1070,11 @@ impl Library {
         if stop.load(Ordering::Acquire) {
             return Err(Error::Stale);
         }
-        let shadow = if !crate::workload::is_restricted() && config.shadow_model.is_some() {
-            match super::character_shadow::observe(&tx, job, &predictions) {
-                Ok(pending) => Some(pending),
-                Err(error) => {
-                    eprintln!("S36 shadow observation skipped: {error}");
-                    None
-                }
-            }
-        } else {
-            None
-        };
-        tx.commit()?;
-        // Publication is complete. Shadow scoring/cache writes never participate
-        // in its transaction or return a failure to the native queue.
-        if let Some(pending) = shadow {
-            let mut engine = self
-                .character_incremental
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if engine.shadow.len() < 256 {
-                engine.shadow.push_back(pending);
-            } else {
-                eprintln!("S36 shadow skipped: pending observation budget reached");
-            }
+        if queue_scoring {
+            let pending = super::character_shadow::observe(&tx, job, &predictions)?;
+            shadow_queue::enqueue(&tx, &pending, Some(job.generation))?;
         }
+        tx.commit()?;
         if std::env::var_os("LAKOMICS_CHARACTER_PROFILE").as_deref()
             == Some(std::ffi::OsStr::new("1"))
         {
@@ -1204,46 +1234,61 @@ impl Library {
         }))
     }
 
-    fn advance_character_shadow(&self, config: &RuntimeConfig, stop: Arc<AtomicBool>) -> bool {
-        if config.shadow_model.is_none() || !self.augmentation_idle_allowed(&stop).unwrap_or(false)
-        {
-            return false;
+    fn advance_character_shadow(
+        &self,
+        config: &RuntimeConfig,
+        stop: Arc<AtomicBool>,
+    ) -> Result<bool> {
+        if config.shadow_model.is_none() || crate::workload::is_restricted() {
+            return Ok(false);
         }
-        let pending = self
-            .character_incremental
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .shadow
-            .pop_front();
-        // Observations live in memory, so a restart or a settings change drops them.
-        // Characters 학습 인식 places depend on the score for their membership: recover recent images.
-        // The catch-up reads the learning overview and reference rosters; it waits for the
-        // launch grace (the owner loop wakes when it ends) so Home's first reads are not
-        // competing with it.
-        let pending = pending.or_else(|| {
-            if !crate::workload::startup_background_ready() {
-                return None;
+        let next = {
+            let c = self.connection()?;
+            if !Self::augmentation_idle_allowed_on(&c, &stop)? {
+                return Ok(false);
             }
-            self.s36_catch_up(config).unwrap_or_else(|error| {
-                eprintln!("S36 catch-up skipped: {error}");
+            shadow_queue::next(&c)?
+        };
+        let Some(work) = next else {
+            // Legacy repair is separate from the unbounded durable queue. Never
+            // use a score-cache hit to acknowledge an unfinished placement.
+            if !crate::workload::startup_background_ready() {
+                return Ok(false);
+            }
+            let Some(pending) = self.s36_catch_up(config).unwrap_or_else(|error| {
+                eprintln!("S36 legacy repair unavailable: {error}");
                 None
-            })
-        });
-        let Some(pending) = pending else { return false };
-        let mut activity = crate::activities::Job::start("character-shadow", "character_shadow", "학습 인식 점수", Some("character"));
-        let remaining = self.character_incremental.lock().unwrap_or_else(std::sync::PoisonError::into_inner).shadow.len();
-        activity.progress(0, None, Some(format!("{}개 남음", remaining + 1)));
-        let result = self.score_character_shadow(pending, config, stop.clone());
-        activity.progress(0, None, Some(format!("{remaining}개 남음")));
-        if !self.augmentation_idle_allowed(&stop).unwrap_or(false) && result.is_err() {
-            activity.defer(if crate::workload::is_restricted() { Some("절약 모드".into()) } else { None });
-        } else if result.is_ok() && remaining > 0 {
-            activity.defer(None);
-        } else { activity.complete(&result); }
-        if let Err(error) = result {
-            eprintln!("S36 shadow scoring skipped: {error}");
+            }) else {
+                return Ok(false);
+            };
+            shadow_queue::enqueue(&*self.connection()?, &pending, None)?;
+            return Ok(true);
+        };
+        if work.pending.outcomes.is_empty() {
+            work.finish(&*self.connection()?)?;
+            return Ok(true);
         }
-        true
+        let mut activity = crate::activities::Job::start(
+            "character-shadow",
+            "character_shadow",
+            "학습 인식 점수",
+            Some("character"),
+        );
+        let counts = shadow_queue::counts(&*self.connection()?)?;
+        activity.progress(0, None, Some(counts.detail()));
+        let result = self.score_character_shadow(&work, config, stop.clone());
+        if let Err(error) = &result {
+            if !crate::workload::is_restricted() && self.augmentation_idle_allowed(&stop)? {
+                work.retry(&*self.connection()?, error)?;
+                eprintln!("S36 scoring deferred for retry: {error}");
+            }
+            activity.defer(None);
+        } else if counts.remaining > 1 {
+            activity.defer(None);
+        } else {
+            activity.complete(&result);
+        }
+        Ok(true)
     }
 
     /// One recently completed image of a series with a character 학습 인식 places that has no
@@ -1265,8 +1310,10 @@ impl Library {
             let c = self.connection()?;
             let recent = c
                 .prepare(
-                    "SELECT asset_id FROM character_autotag_jobs
-                     WHERE state='completed' AND updated_at>=?1 ORDER BY updated_at DESC LIMIT 500",
+                    "SELECT j.asset_id FROM character_autotag_jobs j
+                     WHERE j.state='completed' AND j.updated_at>=?1
+                       AND NOT EXISTS(SELECT 1 FROM character_shadow_jobs q WHERE q.asset_id=j.asset_id)
+                     ORDER BY j.updated_at DESC LIMIT 500",
                 )?
                 .query_map([&cutoff], |r| r.get::<_, String>(0))?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -1362,10 +1409,14 @@ impl Library {
     }
 
     pub(super) fn augmentation_idle_allowed(&self, stop: &AtomicBool) -> Result<bool> {
+        Self::augmentation_idle_allowed_on(&*self.connection()?, stop)
+    }
+
+    fn augmentation_idle_allowed_on(c: &rusqlite::Connection, stop: &AtomicBool) -> Result<bool> {
         if stop.load(Ordering::Acquire) {
             return Ok(false);
         }
-        Ok(self.connection()?.query_row(
+        Ok(c.query_row(
             &format!("SELECT NOT paused AND NOT reference_refresh_paused
                 AND NOT EXISTS(SELECT 1 FROM character_autotag_jobs WHERE state='processing')
                 AND NOT EXISTS(SELECT 1 FROM character_autotag_jobs j WHERE state='pending' AND {})
@@ -1570,7 +1621,7 @@ impl Library {
         augmentation: Option<&Value>,
         learning: &super::character_shadow_review::LearningTargets,
     ) -> Result<()> {
-        // Characters 학습 인식 places get no B36 or augmentation membership here; S36 decides
+        // The primary worker reserves automatic placement for S36. It decides
         // them after scoring (see `character_shadow::publish_s36`).
         let selectable = predictions
             .iter()
@@ -1585,7 +1636,7 @@ impl Library {
         }
         // Only agreement recommendations may proceed to the existing automatic rule.
         let blocked = tx.prepare("SELECT target_id FROM character_tagger_candidates WHERE asset_id=?1 AND asset_hash=?2
-            AND NOT (reason='recommendation' AND pixai_score>=0.85 AND canary_score>=0.85)")?
+            AND NOT (reason='recommendation' AND pixai_score>=0.85)")?
             .query_map(params![job.asset_id,job.content_hash], |r| r.get::<_,String>(0))?
             .collect::<std::result::Result<Vec<_>,_>>()?;
         for id in blocked {

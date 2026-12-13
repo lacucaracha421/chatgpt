@@ -286,7 +286,7 @@ fn suggestion_series_uses_descendants_and_largest_count_or_none() {
     drop(c);
     let rows = f.library.character_suggestions(None).unwrap();
     assert_eq!(rows[0].series_id.as_ref(), Some(&f.series));
-    assert_eq!((rows[0].inside_count, rows[0].both_count), (6, 7));
+    assert_eq!((rows[0].inside_count, rows[0].pixai_count), (6, 7));
     f.library
         .connection()
         .unwrap()

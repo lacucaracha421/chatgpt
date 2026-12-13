@@ -175,18 +175,18 @@ describe("character suggestions", () => {
     expect(suggestionName(suggestion.tag)).toBe("이졸데");
     expect(suggestionName("unknown_person_(a_series)")).toBe("unknown person (a series)");
   });
-  it("shows groups, one-tagger markers and filters with five images by default", async () => {
+  it("shows groups, PixAI markers and filters with five images by default", async () => {
     const client = api();
-    vi.mocked(client.list).mockResolvedValue([suggestion, { ...suggestion, tag: "canary_character", seriesId: null, seriesName: null, bothCount: 0, pixaiCount: 0, canaryCount: 8, insideCount: 0 }]);
+    vi.mocked(client.list).mockResolvedValue([suggestion, { ...suggestion, tag: "solo_character", seriesId: null, seriesName: null, bothCount: 0, pixaiCount: 8, canaryCount: 0, insideCount: 0 }]);
     render(<CharacterSuggestionsOverview version={0} privacyMode={false} api={client} />);
     expect(await screen.findByText("이졸데")).toBeInTheDocument();
     expect(client.list).toHaveBeenCalledWith(5);
-    const canary = screen.getByRole("article", { name: "canary character" });
-    expect(within(canary).getByText("불확실 8")).toBeInTheDocument();
-    expect(within(canary).queryByText(/^확실/)).not.toBeInTheDocument();
+    const solo = screen.getByRole("article", { name: "solo character" });
+    expect(within(solo).getByText("PixAI")).toBeInTheDocument();
+    expect(within(solo).queryByText(/^확실/)).not.toBeInTheDocument();
     expect(screen.getByRole("region", { name: "시리즈 폴더 없음" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("checkbox", { name: "시리즈 폴더 안에 있는 것만" }));
-    expect(screen.queryByText("canary character")).not.toBeInTheDocument();
+    expect(screen.queryByText("solo character")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("checkbox", { name: "시리즈 폴더 안에 있는 것만" }));
     fireEvent.change(screen.getByRole("combobox", { name: "최소 이미지 수" }), { target: { value: "10" } });
     await waitFor(() => expect(client.list).toHaveBeenLastCalledWith(10));
@@ -327,8 +327,7 @@ describe("character suggestions", () => {
     expect(within(card).getByText("isolde_(reverse:1999)")).toBeInTheDocument();
     expect(card.querySelectorAll(".character-suggestion-card__thumb img")).toHaveLength(3);
     expect(within(card).getByText("+5")).toBeInTheDocument();
-    expect(within(card).getByText("확실 6")).toBeInTheDocument();
-    expect(within(card).getByText("불확실 2")).toBeInTheDocument();
+    expect(within(card).getByText("PixAI")).toBeInTheDocument();
     expect(within(card).getByText("리버스 폴더에 7장, 다른 곳에 1장")).toBeInTheDocument();
     const outside = screen.getByRole("article", { name: "outside character" });
     expect(within(outside).queryByText(/^불확실/)).not.toBeInTheDocument();

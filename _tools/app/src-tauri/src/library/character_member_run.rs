@@ -190,55 +190,6 @@ fn excluded_folders_in(c: &Connection) -> Result<Vec<ExcludedFolder>> {
 }
 
 impl Library {
-    pub fn member_recommendations(
-        &self,
-    ) -> Result<Vec<super::super::character_shadow_review::ShadowReviewItem>> {
-        let rows=self.connection()?.prepare("SELECT p.asset_id,p.asset_hash,p.target_id,a.original_name,a.width,a.height FROM character_member_pending p JOIN assets a ON a.id=p.asset_id ORDER BY p.target_id,p.asset_id")?
-            .query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,u32>(4)?,r.get::<_,u32>(5)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
-        let ids = rows
-            .iter()
-            .map(|r| r.2.clone())
-            .collect::<BTreeSet<_>>()
-            .into_iter()
-            .collect::<Vec<_>>();
-        let targets = self
-            .character_targets_unlocked(&ids)?
-            .into_iter()
-            .map(|t| (t.id.clone(), t))
-            .collect::<BTreeMap<_, _>>();
-        Ok(rows
-            .into_iter()
-            .filter_map(
-                |(asset_id, content_hash, id, original_name, width, height)| {
-                    let t = targets.get(&id)?;
-                    Some(super::super::character_shadow_review::ShadowReviewItem {
-                        asset_id,
-                        content_hash,
-                        original_name,
-                        width,
-                        height,
-                        target_id: id,
-                        target_name: t.display_name.clone(),
-                        target_fingerprint: t.fingerprint.clone(),
-                        reference_asset_ids: t
-                            .references
-                            .iter()
-                            .filter(|r| r.status == "ready")
-                            .take(2)
-                            .filter_map(|r| r.asset_id.clone())
-                            .collect(),
-                        verdict: "recommended".into(),
-                        origin: "claude".into(),
-                        knn3: None,
-                        native_outcome: "none".into(),
-                        scored_at: String::new(),
-                        folded: false,
-                    })
-                },
-            )
-            .collect())
-    }
-
     /// Fills the exclusion list once, the first time the "기타" root exists. Later edits
     /// (including emptying the list) set the flag too, so they are never overwritten.
     pub(super) fn member_exclusions_seed(&self) -> Result<()> {

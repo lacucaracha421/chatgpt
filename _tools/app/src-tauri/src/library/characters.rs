@@ -20,6 +20,8 @@ pub enum Error {
     Io(#[from] std::io::Error),
     #[error("{0}")]
     Worker(String),
+    #[error("캐릭터 분석 응답이 너무 큽니다.")]
+    WorkerResponseTooLarge,
     #[error("캐릭터를 찾을 수 없습니다.")]
     NotFound,
     #[error("캐릭터 설정이 바뀌었습니다. 새로고침 후 다시 시도해 주세요.")]
@@ -1504,7 +1506,7 @@ impl Library {
              JOIN character_target_tagger_tags mapping ON mapping.tag=score.tag
              JOIN character_targets t ON t.id=mapping.target_id
              WHERE t.enabled=1 AND t.role='character' AND t.series_classification_id IS NOT NULL
-               AND score.score>={CHARACTER_ASSIGN_SCORE}
+               AND score.source='pixai' AND score.score>={CHARACTER_ASSIGN_SCORE}
                AND NOT EXISTS(
                    SELECT 1 FROM asset_classifications ac
                    JOIN character_excluded_folders excluded ON excluded.id=ac.classification_id

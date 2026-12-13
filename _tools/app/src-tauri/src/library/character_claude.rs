@@ -623,26 +623,7 @@ enum Flow {
     Transient,
 }
 
-/// Pairs whose newest decision is one Claude made (accepted or rejected). The review lists
-/// leave them out. `pairs` is a JSON array of `[target_id, source_asset_id]`.
-pub(super) fn settled_pairs(c: &Connection, pairs: &str) -> Result<BTreeSet<(String, String)>> {
-    Ok(c.prepare(
-        "SELECT json_extract(requested.value,'$[0]'),json_extract(requested.value,'$[1]')
-         FROM json_each(?1) requested
-         JOIN character_decisions d ON d.sequence=(
-              SELECT x.sequence FROM character_decisions x
-              WHERE x.target_id=json_extract(requested.value,'$[0]')
-                AND x.source_asset_id=json_extract(requested.value,'$[1]')
-              ORDER BY x.sequence DESC LIMIT 1)
-         WHERE d.origin='automatic' AND d.decision IN ('accepted','rejected')
-           AND json_valid(d.reference_snapshot)
-           AND COALESCE(json_extract(d.reference_snapshot,'$.prediction.engine'),'')='claude'",
-    )?
-    .query_map([pairs], |row| {
-        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-    })?
-    .collect::<std::result::Result<_, _>>()?)
-}
+use super::character_history::settled_pairs;
 
 fn load_opinion(
     c: &Connection,

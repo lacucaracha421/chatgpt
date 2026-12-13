@@ -19,6 +19,7 @@ import { useAutoDismiss } from "../../shared/ui/useAutoDismiss";
 import { SuggestionDialog } from "./SuggestionDialog";
 import { suggestionApi, suggestionName, type IgnoredTag, type Suggestion, type SuggestionApi, type SuggestionResult } from "./client";
 import { readSuggestionFilters, SUGGESTION_MINIMUMS, writeSuggestionFilters } from "./suggestionFilters";
+import { VisualDiscovery } from "./VisualDiscovery";
 import "./CharacterSuggestions.css";
 
 // Shared browsing filters: remembered on this device and independent of library data.
@@ -96,10 +97,11 @@ export function useCharacterSuggestions(version: number, api: SuggestionApi = su
 }
 export type SuggestionState = ReturnType<typeof useCharacterSuggestions>;
 
-export function CharacterSuggestionsOverview({ version, privacyMode, api = suggestionApi, onCount, onSaved }: {
+export function CharacterSuggestionsOverview({ version, privacyMode, api = suggestionApi, onCount, onSaved, onDiscoverySaved }: {
   version: number; privacyMode: boolean; api?: SuggestionApi; onCount?: (count: number) => void;
   /** Called after a registration or merge is stored: its images just entered 확인, so the host list must read again. */
   onSaved?: (result: SuggestionResult) => void;
+  onDiscoverySaved?: () => void;
 }) {
   const state = useCharacterSuggestions(version, api);
   const [collapsed, setCollapsed] = useState(false);
@@ -119,6 +121,7 @@ export function CharacterSuggestionsOverview({ version, privacyMode, api = sugge
         <AnchoredPanel open={helpOpen} onOpenChange={setHelpOpen} title="새 캐릭터 제안" trigger={<Button size="icon" variant="ghost" aria-label="새 캐릭터 제안 도움말"><InformationCircleIcon aria-hidden="true" /></Button>}>
           <p>자동 태그에서 감지된 미등록 캐릭터 · 자동 등록 안 함 · 등록 시 해당 이미지를 확인 목록에 추가</p>
         </AnchoredPanel></h3>
+      {!privacyMode && onDiscoverySaved && <VisualDiscovery onSaved={() => { state.refresh(); onDiscoverySaved(); }} />}
       {!collapsed && <>
         <span className="character-suggestions__space" />
         <select aria-label="최소 이미지 수" value={state.filters.minimum} onChange={event => state.setFilters({ ...state.filters, minimum: Number(event.target.value) })}>{SUGGESTION_MINIMUMS.map(value => <option key={value} value={value}>{value}장 이상</option>)}</select>
@@ -167,7 +170,6 @@ function SuggestionCard({ suggestion: row, privacyMode, disabled, onRegister, on
   suggestion: Suggestion; privacyMode: boolean; disabled: boolean; onRegister(): void; onMerge(): void; onIgnore(): void; onPostpone(): void;
 }) {
   const name = suggestionName(row.tag);
-  const sure = row.bothCount, unsure = row.imageCount - row.bothCount;
   return <article className="character-suggestion-card" aria-label={name}>
     <div className="character-suggestion-card__media" aria-label="표본 이미지">
       {Array.from({ length: FOLDER_PICTURES }, (_, slot) => {
@@ -180,7 +182,7 @@ function SuggestionCard({ suggestion: row, privacyMode, disabled, onRegister, on
     </div>
     <div className="character-suggestion-card__body">
       <div className="character-suggestion-card__name"><b>{name}</b><small title={row.tag}>{row.tag}</small></div>
-      <div className="character-suggestion-card__count"><b><span className="numeric">{row.imageCount}</span>장</b>{sure > 0 && <Badge>확실 {sure}</Badge>}{unsure > 0 && <Badge>불확실 {unsure}</Badge>}</div>
+      <div className="character-suggestion-card__count"><b><span className="numeric">{row.imageCount}</span>장</b><Badge>PixAI</Badge></div>
       <p className="character-suggestion-card__where">{suggestionFolderSentence(row)}</p>
       <div className="character-suggestion-card__actions">
         <Button disabled={disabled} onClick={onRegister}>캐릭터로 등록</Button>
@@ -202,7 +204,7 @@ export function CharacterSuggestionTile({ suggestion, state, privacyMode, onChan
     <AnchoredPanel open={open} onOpenChange={setOpen} title={suggestionName(suggestion.tag)} description={suggestion.tag}
       trigger={<button type="button" className="character-suggestion-tile" aria-label={`${suggestionName(suggestion.tag)} 제안 ${suggestion.imageCount}장`}>
         <span className="character-suggestion-tile__mosaic character-suggestion-tile__mosaic--suggestion">{!privacyMode && suggestion.sampleAssetIds.map(id => <AssetImage key={id} draggable={false} loading="lazy" src={thumbnailUrl(id, suggestion.sampleThumbnailRevisions?.[id])} alt="" />)}</span>
-        <span className="character-suggestion-tile__flag">제안</span><b>{suggestionName(suggestion.tag)}</b><small>{suggestion.imageCount}장 · 확실 {suggestion.bothCount} · 불확실 {suggestion.imageCount - suggestion.bothCount}</small>
+        <span className="character-suggestion-tile__flag">제안</span><b>{suggestionName(suggestion.tag)}</b><small>{suggestion.imageCount}장 · PixAI</small>
       </button>}
       footer={<SuggestionActions disabled={state.busy} onRegister={() => edit("register")} onMerge={() => edit("merge")} onIgnore={() => { setOpen(false); void state.ignore(suggestion.tag, true); }} onPostpone={() => state.postpone(suggestion.tag)} />}>
       <SuggestionCounts suggestion={suggestion} /><Samples suggestion={suggestion} privacyMode={privacyMode} /><Location suggestion={suggestion} />
@@ -212,7 +214,7 @@ export function CharacterSuggestionTile({ suggestion, state, privacyMode, onChan
 }
 
 function SuggestionCounts({ suggestion: row }: { suggestion: Suggestion }) {
-  return <div className="character-suggestion-count"><b><span className="numeric">{row.imageCount}</span>장</b><small>확실 {row.bothCount} · 불확실 {row.imageCount - row.bothCount}</small></div>;
+  return <div className="character-suggestion-count"><b><span className="numeric">{row.imageCount}</span>장</b><small>PixAI</small></div>;
 }
 function Samples({ suggestion, privacyMode }: { suggestion: Suggestion; privacyMode: boolean }) {
   return <div className="character-suggestion-samples" aria-label="표본 이미지">{suggestion.sampleAssetIds.map(id => <span key={id}>{!privacyMode && <AssetImage loading="lazy" draggable={false} src={thumbnailUrl(id, suggestion.sampleThumbnailRevisions?.[id])} alt="" />}</span>)}{suggestion.imageCount > 4 && <small>+{suggestion.imageCount - 4}</small>}</div>;

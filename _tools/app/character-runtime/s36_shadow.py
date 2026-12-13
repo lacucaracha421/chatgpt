@@ -13,10 +13,11 @@ from collections import OrderedDict
 import numpy as np
 
 from character_augmentation import S36FeatureCache
-from character_encoder import effective_feature_id, load_feature, validate
-from feature_cache import compatible_feature_caches, extraction_fingerprint, FeatureCache
+from character_encoder import effective_feature_id, load_feature
 from runtime import sha256
 from s36_scoring import knn, unit
+from local_identity import trial
+from anime_head import add_matches, additional_vectors
 
 
 def check_cancel(cancelled):
@@ -25,44 +26,24 @@ def check_cancel(cancelled):
 
 
 def extract_query(model, request, cancelled=lambda: False):
-    """Reuse S36 cache and the existing B36 geometry; never run another detector."""
+    """Reuse the primary scan, or extract a missing explicit history query."""
     check_cancel(cancelled)
-    h, path = request["hash"], Path(request["path"])
     if request["mediaKind"] != "image":
         return None
-    if sha256(path) != h:
+    if sha256(Path(request["path"])) != request["hash"]:
         raise ValueError("Shadow source hash changed")
-    # Native queue has already extracted this image. Pure read: a missing B36
-    # checkpoint abstains, it does not rerun detection or populate B36 caches.
-    reader = FeatureCache.__new__(FeatureCache)
-    computed = extraction_fingerprint()
-    models = getattr(model, "models", None)
-    compatible = compatible_feature_caches(models, computed) if models is not None else []
-    base = None
-    for identity in [computed, *compatible]:
-        base = reader._read(Path(model.cache_root) / identity / (h + ".npz"), h)
-        if base is not None:
-            break
-    if base is None or base.fallback:
-        return None
     cache = S36FeatureCache(model.cache_root, cleanup=False, models=getattr(model, "models", None))
-    # Refuse redirected cache writes, including same-library symlinks.
-    for directory in [Path(model.cache_root), *Path(model.cache_root).parents, cache.root.parent, cache.root, cache.path(h)]:
-        if directory.is_symlink():
-            raise ValueError("S36 cache path must not contain symlinks")
-    feature = cache.read(h, base.boxes)
+    h = request["hash"]
+    feature = cached_feature(cache, h, allow_fallback=True)
     if feature is None:
-        feature = validate(model.encoder_for().extract(path, h, base.boxes))
-        if feature.content_hash != h or feature.fallback or list(feature.boxes) != list(base.boxes):
-            raise ValueError("S36 geometry differs from native query")
-        if sha256(path) != h:
-            raise ValueError("Shadow source changed during extraction")
+        feature = model.encoder_for().extract(Path(request["path"]), h)
         check_cancel(cancelled)
         cache.write(feature)
-    return feature
+    return None if feature.fallback else feature
 
 
-def score(data, features, query_hash, now, cancelled=lambda: False, groups=None, crops=None):
+def score(data, features, query_hash, now, cancelled=lambda: False, groups=None, crops=None, local=None,
+          heads=None):
     # The calibration's group, reference resolution and witness implementation,
     # not a second approximate scorer. Import lazily: baseline never depends on it.
     from replay_eval import Replay, duplicate_groups, time_ns
@@ -76,6 +57,9 @@ def score(data, features, query_hash, now, cancelled=lambda: False, groups=None,
     # Replay.run handles simultaneous labels without feeding them into each other.
     replay.run([], sorted(events, key=lambda row: (row["time"], row["sequence"])), cancelled=cancelled)
     replay.release(now)
+    if local is not None:
+        local.update(trial(replay, [query_hash], cancelled)[0])
+        add_matches(replay, query_hash, heads, local, cancelled)
     query = features.get(query_hash)
     result = {}
     for target in data["targets"]:
@@ -92,7 +76,7 @@ def score(data, features, query_hash, now, cancelled=lambda: False, groups=None,
     return result
 
 
-def cached_feature(cache, h):
+def cached_feature(cache, h, *, allow_fallback=False):
     path = cache.path(h)
     if any(p.is_symlink() for p in [path, *path.parents]):
         raise ValueError("S36 cache path must not contain symlinks")
@@ -100,7 +84,7 @@ def cached_feature(cache, h):
         feature = load_feature(path, h, expected_feature_id=cache.identity)
     except (OSError, ValueError, KeyError, EOFError, zipfile.BadZipFile):
         return None
-    return None if feature.fallback else feature
+    return None if feature.fallback and not allow_fallback else feature
 
 
 def handle(model, request, cancelled=lambda: False):
@@ -155,12 +139,18 @@ def handle(model, request, cancelled=lambda: False):
         model.shadow_groups = (group_key, groups)
     else:
         groups = saved[1]
-    crops = {}
-    scores = score(data, features, request["hash"], time_ns(request["scoredAt"]), cancelled, groups=groups, crops=crops)
+    crops, local = {}, {}
+    heads = additional_vectors(model, request, query, cancelled)
+    scores = score(data, features, request["hash"], time_ns(request["scoredAt"]), cancelled,
+                   groups=groups, crops=crops, local=local, heads=heads)
+    if query is not None:
+        from haruka_review import add_review
+        add_review(model, request, data, local, cancelled)
+        check_cancel(cancelled)
     return {"type": "s36_shadow_result", "assetId": request["assetId"],
             "queryAvailable": query is not None and not query.fallback,
             "contentHash": request["hash"], "featureId": identity,
-            "scores": scores, "crops": crops}
+            "scores": scores, "crops": crops, "localVisual": local}
 
 
 MAX_BATCH_QUERIES = 32
@@ -206,7 +196,8 @@ class GalleryFeatures:
         return entry[1]
 
 
-def score_batch(data, features, query_hashes, now, cancelled=lambda: False, groups=None):
+def score_batch(data, features, query_hashes, now, cancelled=lambda: False, groups=None, local=None,
+                heads=None):
     """Replay once, retaining query-dependent reference resolution and float order."""
     from replay_eval import Replay, duplicate_groups, time_ns
     check_cancel(cancelled)
@@ -217,6 +208,11 @@ def score_batch(data, features, query_hashes, now, cancelled=lambda: False, grou
               if row["origin"] == "manual" and time_ns(row["created_at"]) < now]
     replay.run([], sorted(events, key=lambda row: (row["time"], row["sequence"])), cancelled=cancelled)
     replay.release(now)
+    if local is not None:
+        local.extend(trial(replay, query_hashes, cancelled))
+        if heads:
+            for h, row in zip(query_hashes, local):
+                add_matches(replay, h, heads.get(h), row, cancelled)
     positives, reference_groups = {}, {}
     for target in data["targets"]:
         check_cancel(cancelled)
@@ -298,10 +294,17 @@ def handle_batch(model, request, cancelled=lambda: False):
         model.shadow_groups = (group_key, groups)
     else:
         groups = saved[1]
+    local = []
+    heads = {}
+    if not request["cachedOnly"]:
+        for q in queries:
+            check_cancel(cancelled)
+            heads[q["hash"]] = additional_vectors(model, q, features.get(q["hash"]), cancelled)
     scores = score_batch(data, features, [q["hash"] for q in queries],
-                         time_ns(request["scoredAt"]), cancelled, groups)
+                         time_ns(request["scoredAt"]), cancelled, groups, local, heads)
     check_cancel(cancelled)
     return {"type": "s36_shadow_batch_result", "results": [
         {"type": "s36_shadow_result", "assetId": q["assetId"], "contentHash": q["hash"],
-         "featureId": identity, "queryAvailable": q["hash"] in features, "scores": value}
-        for q, value in zip(queries, scores)]}
+         "featureId": identity, "queryAvailable": q["hash"] in features, "scores": value,
+         "localVisual": evidence}
+        for q, value, evidence in zip(queries, scores, local)]}

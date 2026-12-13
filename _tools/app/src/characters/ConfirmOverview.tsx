@@ -46,6 +46,7 @@ export function ConfirmOverview({ targets, seriesName, version, restricted, priv
   const [error, setError] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
   const [selected, setSelected] = useState(ALL);
+  const [verificationCount, setVerificationCount] = useState<number | null>(null);
   const [suggestionCount, setSuggestionCount] = useState(0);
   const targetsRef = useRef(targets);
   targetsRef.current = targets;
@@ -54,6 +55,9 @@ export function ConfirmOverview({ targets, seriesName, version, restricted, priv
     if (restricted) return;
     let live = true;
     setReading(true); setError(null);
+    void sources.shadow.page({ mode: "verification", offset: 0, limit: 1 }).then(page => {
+      if (live) setVerificationCount(page.summary.recommended.pending);
+    }).catch(() => { if (live) setVerificationCount(null); });
     readConfirmItems(sources, {}, targetsRef.current, () => live).then(read => {
       if (!live || !read) return;
       if (read.failed.length === CONFIRM_KINDS.length) { setError("확인 목록을 읽지 못했습니다."); return; }
@@ -132,7 +136,11 @@ export function ConfirmOverview({ targets, seriesName, version, restricted, priv
       chrome={{ navigation: index }} />
     <div className="crv-scroll">
       <div className="crv-page">
-        {!restricted && <CharacterSuggestionsOverview version={version} privacyMode={privacyMode} onCount={setSuggestionCount} onSaved={() => setRetry(value => value + 1)} />}
+        {!restricted && <div className="crv-notice">
+          <Button size="sm" onClick={() => onOpen({ verification: true })}>추가 확정 검증{verificationCount !== null && ` ${verificationCount.toLocaleString()}건`}</Button>
+          <p>개인 학습과 인물별 비교로 새로 찾은 후보예요. 직접 확인한 뒤에만 분류해요.</p>
+        </div>}
+        {!restricted && <CharacterSuggestionsOverview version={version} privacyMode={privacyMode} onCount={setSuggestionCount} onDiscoverySaved={() => setRetry(value => value + 1)} onSaved={() => setRetry(value => value + 1)} />}
         {tallies && !restricted && !error && totals.total > 0 && <div className="crv-summary">
           <span className="crv-count crv-count--lg numeric">{totals.total.toLocaleString()}<small>건</small></span>
           <span className="crv-summary__t">{groups.length.toLocaleString()}개 시리즈 · {new Set(groups.flatMap(group => [...group.characters, ...group.folded].map(character => character.targetId))).size.toLocaleString()}명

@@ -217,11 +217,7 @@ struct Pair {
 // model's maximum over ALL mapped tags. Unprocessed assets are never negative evidence.
 const PAIRS_SQL: &str = r#"
 WITH seeds AS (
- -- Only an automatic acceptance can be vetoed; only a high PixAI score can
- -- become a recommendation. Avoid the target-by-entire-library cross product.
- SELECT target_id,source_asset_id asset_id FROM character_decisions
- WHERE decision='accepted' AND origin='automatic'
- UNION
+ -- A single name can suggest a review, never veto a placement.
  SELECT m.target_id,s.asset_id FROM asset_tagger_character_scores s
  JOIN character_target_tagger_tags m ON m.tag=s.tag
  WHERE s.source='pixai' AND s.score>=0.85
@@ -229,31 +225,23 @@ WITH seeds AS (
  SELECT t.id,t.display_name,t.series_classification_id,c.name
  FROM character_targets t JOIN classification_entries c ON c.id=t.series_classification_id
  WHERE t.role='character' AND EXISTS(SELECT 1 FROM character_target_tagger_tags m JOIN tagger_character_vocabulary v ON v.tag=m.tag WHERE m.target_id=t.id AND v.source='pixai')
- AND EXISTS(SELECT 1 FROM character_target_tagger_tags m JOIN tagger_character_vocabulary v ON v.tag=m.tag WHERE m.target_id=t.id AND v.source='canary')
 ), scored AS (
  SELECT t.*,a.id asset_id,a.content_hash,
  COALESCE((SELECT MAX(s.score) FROM character_target_tagger_tags m JOIN asset_tagger_character_scores s ON s.tag=m.tag AND s.asset_id=a.id AND s.source='pixai' WHERE m.target_id=t.id),0) pixai,
- COALESCE((SELECT MAX(s.score) FROM character_target_tagger_tags m JOIN asset_tagger_character_scores s ON s.tag=m.tag AND s.asset_id=a.id AND s.source='canary' WHERE m.target_id=t.id),0) canary,
+ 0.0 canary,
  (SELECT MAX(d.sequence) FROM character_decisions d WHERE d.target_id=t.id AND d.source_asset_id=a.id) seq
  FROM seeds seed CROSS JOIN known t ON t.id=seed.target_id
  CROSS JOIN assets a ON a.id=seed.asset_id
  JOIN asset_tagger_coverage p ON p.asset_id=seed.asset_id AND p.source='pixai'
- JOIN asset_tagger_coverage w ON w.asset_id=p.asset_id AND w.source='canary'
  WHERE p.source='pixai' AND a.status='normal' AND a.media_kind='image'
  AND NOT EXISTS(SELECT 1 FROM character_tagger_candidates q WHERE q.target_id=t.id AND q.asset_id=a.id AND q.asset_hash=a.content_hash)
  AND NOT EXISTS(SELECT 1 FROM character_series_asset_exclusions x WHERE x.series_id=t.series_classification_id AND x.asset_id=a.id)
  AND NOT EXISTS(SELECT 1 FROM asset_classifications ac JOIN character_excluded_folders f ON f.id=ac.classification_id WHERE ac.asset_id=a.id)
 )
 SELECT s.id,s.display_name,s.series_classification_id,s.name,s.asset_id,s.content_hash,s.pixai,s.canary,s.seq,
- CASE WHEN s.pixai<0.3 AND s.canary<0.3 THEN
-   CASE WHEN EXISTS(SELECT 1 FROM character_references r WHERE r.target_id=s.id AND r.asset_id=s.asset_id)
-     OR EXISTS(SELECT 1 FROM character_learned_references r WHERE r.target_id=s.id AND r.asset_id=s.asset_id AND r.provenance<>'automatic')
-   THEN 'skipped_reference' ELSE 'veto' END
- ELSE 'recommendation' END
- FROM scored s LEFT JOIN character_decisions d ON d.sequence=s.seq
- WHERE (s.pixai<0.3 AND s.canary<0.3 AND d.decision='accepted' AND d.origin='automatic' AND d.asset_hash=s.content_hash
-     AND NOT (json_valid(d.reference_snapshot) AND COALESCE(json_extract(d.reference_snapshot,'$.prediction.engine'),'')='claude'))
- OR (s.pixai>=0.85 AND s.canary>=0.85 AND s.seq IS NULL
+ 'recommendation'
+ FROM scored s
+ WHERE (s.pixai>=0.85 AND s.seq IS NULL
      AND NOT EXISTS(SELECT 1 FROM character_references r WHERE r.target_id=s.id AND r.asset_id=s.asset_id)
      AND NOT EXISTS(SELECT 1 FROM character_learned_references r WHERE r.target_id=s.id AND r.asset_id=s.asset_id))
  ORDER BY s.id,s.asset_id
@@ -323,7 +311,7 @@ fn preview_in(c: &Connection) -> Result<(Preview, Vec<Pair>, Vec<Pair>)> {
         }
     }
     let mut hash = Sha256::new();
-    hash.update(b"tagger-review-v1:0.3:0.85");
+    hash.update(b"pixai-review-v2:0.85");
     hash.update(super::library_id_on(c)?.as_bytes());
     hash.update(serde_json::to_vec(&(
         &veto,
@@ -334,11 +322,11 @@ fn preview_in(c: &Connection) -> Result<(Preview, Vec<Pair>, Vec<Pair>)> {
     // thresholds, renamed mappings, reference changes and decisions on other pairs
     // must not authorize application of an older preview. These are metadata reads.
     for sql in [
-        "SELECT json_array(asset_id,source,tag,score) FROM asset_tagger_character_scores ORDER BY asset_id,source,tag",
-        "SELECT json_array(asset_id,source) FROM asset_tagger_coverage ORDER BY asset_id,source",
-        "SELECT json_array(source,tag) FROM tagger_character_vocabulary ORDER BY source,tag",
+        "SELECT json_array(asset_id,source,tag,score) FROM asset_tagger_character_scores WHERE source='pixai' ORDER BY asset_id,source,tag",
+        "SELECT json_array(asset_id,source) FROM asset_tagger_coverage WHERE source='pixai' ORDER BY asset_id,source",
+        "SELECT json_array(source,tag) FROM tagger_character_vocabulary WHERE source='pixai' ORDER BY source,tag",
         "SELECT json_array(target_id,tag) FROM character_target_tagger_tags ORDER BY target_id,tag",
-        "SELECT json_array(target_id,asset_id,asset_hash,reason,pixai_score,canary_score) FROM character_tagger_candidates ORDER BY target_id,asset_id",
+        "SELECT json_array(target_id,asset_id,asset_hash,reason,pixai_score) FROM character_tagger_candidates ORDER BY target_id,asset_id",
         "SELECT json_array(id,revision,display_name,series_classification_id,enabled) FROM character_targets ORDER BY id",
         "SELECT json_array(target_id,asset_id,asset_hash) FROM character_references ORDER BY target_id,slot",
         "SELECT json_array(target_id,asset_id,asset_hash,provenance) FROM character_learned_references ORDER BY target_id,asset_id",

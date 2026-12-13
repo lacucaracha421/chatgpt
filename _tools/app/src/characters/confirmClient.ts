@@ -5,7 +5,7 @@ import { shadowItemKey, shadowReviewApi, type ShadowReviewApi, type ShadowReview
 import type { TaggerReviewItem } from "./taggerReviewClient";
 
 /** The scope a 확인 list opens on: everything, one series, or one character (a character knows its series). */
-export type ConfirmScope = { series?: { id: string; name: string }; target?: { id: string; name: string } };
+export type ConfirmScope = { verification?: boolean; series?: { id: string; name: string }; target?: { id: string; name: string } };
 
 /** Pending items of the one list, each (character, image) pair once under its highest kind: the cheap count behind a series' "확인 N" and Home's total. */
 export type ConfirmKindCounts = { recognition: number; tag: number; recheck: number };
@@ -37,7 +37,7 @@ export async function readShadowList(api: Pick<ShadowReviewApi, "page">, mode: S
   const items: ShadowReviewItem[] = [];
   let offset: number | null = 0;
   while (offset !== null) {
-    const page = await api.page({ offset, limit: PAGE, ...(mode === "doubtful" ? { mode } : {}), ...(seriesId ? { seriesId } : {}) });
+    const page = await api.page({ offset, limit: PAGE, ...(mode !== "candidates" ? { mode } : {}), ...(seriesId ? { seriesId } : {}) });
     if (!isLive()) return null;
     let fresh = 0;
     for (const item of page.items ?? []) {
@@ -77,6 +77,12 @@ export async function readConfirmItems(sources: ConfirmSources, scope: ConfirmSc
     try { return await read(); } catch { if (!failed.includes(kind)) failed.push(kind); return empty; }
   };
   const seriesId = scope.series?.id;
+  if (scope.verification) {
+    const rows = await attempt("recognition", () => readShadowList(sources.shadow, "verification", seriesId, isLive), []);
+    if (!isLive() || rows === null) return null;
+    const candidates = rows.filter(item => item.localHint === "personal" || item.localHint === "perPerson" || item.localHint === "bothChecks");
+    return { items: mergeConfirmItems({ tagger: [], candidates, doubtful: [], targets }), folded: [], failed };
+  }
   const [tagger, candidates, doubtful, members] = await Promise.all([
     attempt<readonly TaggerReviewItem[]>("tag", () => sources.tagger(), []),
     attempt<ShadowReviewItem[] | null>("recognition", () => readShadowList(sources.shadow, "candidates", seriesId, isLive), []),

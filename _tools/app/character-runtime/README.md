@@ -11,6 +11,168 @@ classification membership. Product scope enforcement belongs to the Rust
 native owner: the selected classification's recursive subtree, with a separate
 character relation. Do not expose this path-based protocol to the renderer or HTTP.
 
+## Desktop recognition
+
+The scan worker requires the pinned S36 encoder and the existing character
+detector. It ignores root-level B36 weights and uses the validated S36 cache
+for both references and queries. Manual regions retain the detector identity.
+A new scan fingerprint prevents reuse of old comparison results. Legacy
+offline commands and historical records can still refer to retired models.
+
+PixAI is the only scheduled name tagger. The v1.0 export takes the manifest,
+target mapping, PixAI backfill and daily chunks. Old dual-source imports can
+still be read. Only PixAI contributes to current suggestions and name agreement.
+A weak or missing name cannot revoke membership. Claude is not scheduled.
+
+### Optional Haruka review
+
+Place `haruka.onnx` and `haruka-tags.json` in the configured `augmentation`
+directory or next to `haruka_review.py`. Use the ONNX file and metadata from
+[the pinned revision](https://huggingface.co/KaraKaraWitch/haruka-tagger/tree/a65f3de8a32da3a40eec6b41bd45b47ad1a1e7be).
+To reproduce the compact UTF-8 index from the parsed metadata `meta`, use
+
+```python
+tags = {name: int(i) for i, name in meta["idx_to_tag"].items()
+        if meta["tag_to_category"][name] == "character"}
+Path("haruka-tags.json").write_bytes(json.dumps(tags, separators=(",", ":"), sort_keys=True).encode())
+```
+
+The runtime verifies both digests locally. For live image queries with a mapped
+name, a logistic estimate from manual history and current PixAI scores selects
+uncertain pairs (0.30 to below 0.95) or close visual matches (distance at most
+0.16 with PixAI below 0.30 and estimate below 0.95). One pass covers all
+eligible names. Haruka scores of at least 0.35 can add a review candidate.
+They never change the S36 verdict, learning counts or placement. Missing
+resources skip this pass. Batch history and cache-only requests do not run it.
+
+### Personal review evidence
+
+The single and batch S36 workers attach `localVisual` evidence for targets with
+at least three independent, manually confirmed single-person examples. Each
+source group contributes once. The query group, conflicting groups, automatic
+labels and cleared examples are excluded. Once three manual rejection groups
+exist, each rejected image supplies its closest person per query crop. The
+positive and negative distances are compared on that same crop. The best
+positive crop and the best margin crop are recorded separately.
+
+The PC stores this evidence in `local_visual_v1` in the disposable S36 cache.
+Existing scores need no migration. The review reader joins the current PixAI
+scores after scope and manual filters, including when tagging finishes later.
+It marks agreement only for a strong name, a close visual match, an uncontested
+crop and a positive margin on that crop. Missing tags are unknown. Older scores
+can rank by tag and distance until a normal scoring pass adds feedback evidence.
+Visual evidence reflects the manual history at scoring time.
+
+### Additional match verification
+
+The desktop verification queue is a separate read of `local_visual_v1`.
+Neither check changes a canonical score, verdict, automatic placement or
+readiness count. Only an explicit user decision enters manual history. The
+worker recomputes evidence from available history at scoring time. Old cache
+rows without verification evidence stay out until a normal scan or an
+explicit existing-image analysis scores them again.
+
+* Personal learning fits a balanced ridge classifier on unit S36 vectors from
+  at least five independent single-person acceptances and five single-person
+  rejections. The query group is excluded. The class midpoint centers the
+  data and the regularization coefficient is one. A score of at least 0.5
+  requires a positive-gallery distance at most 0.12.
+* Multi-person comparison requires five positive groups, at least two peers,
+  a distance at most 0.16 and a median peer lead of at least 0.07. With three
+  or more single-person rejections the positive neighbors must be closer.
+  The reader requires a current PixAI score of at least 0.98 for a linked name.
+* Both checks require a lead of at least 0.02 over competing characters on
+  the same person, including overlapping detections. The review reader uses
+  the existing 100 prior manual rejection gate and checks previous decisions.
+  A pair meeting both rules is shown once with its selected person box.
+
+### Optional Anime Head pass
+
+The PC worker looks for `head_detect_v2.0_m_yv11.onnx` in the configured
+`augmentation` directory or alongside `anime_head.py`. The optional model is
+[pinned to this revision](https://huggingface.co/deepghs/anime_head_detection/tree/06604feee81983792a57c21081e539c0ae229833/head_detect_v2.0_m_yv11)
+and verified by SHA-256. The app never downloads it. Without the file the
+ordinary recognition path stays available.
+
+Only source-backed single-region queries run the second pass. Two or more
+heads trigger S36 on separate head and shoulder crops. Each crop can suggest
+one target with at least three independent examples, distance at most 0.16
+and a lead of at least 0.02 over the next eligible target. Each target gets
+at most one review row. Extra vectors remain in memory and never replace the
+canonical gallery, scores or publication verdict. Cached-only queries never
+open source files. The reader requires matching hash, policy and scoring
+time, so old scores do not need a migration or a historical rescan.
+
+Run the offline comparison from this directory with the character Python environment.
+
+```text
+python -B local_identity_eval.py --database PATH_TO_SNAPSHOT --features S36_HASH_DIRECTORY
+```
+
+This reads SQLite and existing S36 vectors only. It prints aggregate counts,
+including a separate low or absent PixAI subset. Compare positive-distance
+and rejection-margin rankings on the same pairs. Gallery events must predate
+the first human judgment of a pair. Final human labels, current tag mappings
+and source groups are retrospective. These counts measure ranking on known
+examples. They cannot estimate precision on unreviewed automatic placements.
+Before changing placement, sample new arrivals independently of the review
+queue, including images without proposals and characters without tag links.
+
+## Visual discovery for unnamed characters
+
+In the desktop review overview, start a scan from the new character suggestions
+header. The native reader supplies only eligible images inside registered series.
+It excludes assigned images, references, completed reviews, excluded folders and
+assets, and strong tags linked to a known target. The worker has no database
+connection. It reads validated S36 features and can encode missing entries from
+temporary hash-checked source copies without filling the production cache.
+
+Within each series, newest first in windows of 2,048 images, use a single detected
+person from one representative per post or near-duplicate group. Merge the closest
+pairs up to distance 0.10 only if all cross-distances stay at or below 0.14.
+Groups have 2–200 images and show central examples first. This can fragment one
+identity or miss characters seen only in crowds, one source, or separate windows.
+A group can also depict a character already registered under another name.
+
+When a group is selected, the full sibling list starts with its closest match.
+Rank all remaining groups in the same series, including across clustering windows,
+by S36 distance between normalized group means. Only the first three within 0.13
+receive a recommendation badge. A group can rank first without earning a badge.
+Switching groups resets the horizontal list to the beginning. The library's group
+membership and the left list order are unchanged. The user can select several
+groups and submit one name. The selection alternates
+between groups so reference slots include multiple appearances. Image exclusions
+persist while switching groups in the current scan. Starting a new scan resets
+the selection. Each chosen group must contribute at least one image, with at
+most 200 images in total.
+
+Discovery is read-only. After the user reviews the selection and submits a name,
+the native transaction rechecks scope, assignment and content hashes, creates
+the character, records the selected images and saves up to eight references.
+Fewer than five references leave the character manual. No history sweep runs.
+
+Run the label-blind evaluation from this directory with a database snapshot and
+its matching S36 feature directory. Run development before fixing the thresholds
+and keep the held-out series out of that decision.
+
+```text
+python -B character_discovery_eval.py --database SNAPSHOT --features HASH_DIRECTORY --split development
+python -B character_discovery_eval.py --database SNAPSHOT --features HASH_DIRECTORY --split heldout
+```
+
+The evaluation uses current single-character manual assignments with matching
+hashes. Names are not inputs to clustering. It reports clean groups, correct
+within-group pairs, possible same-character pairs and image coverage. The
+noStrongTag subset is clustered separately without any name score at or above
+0.85. For the deployed thresholds, splitPairs counts distinct pairs of pure
+groups with the same identity. relatedPairs counts unique suggested pairs in
+either direction. correctRelated is their intersection. suggestedSplitGroups
+counts split groups that have at least one correct outgoing suggestion.
+The previous and nearest metrics compare first hits, top-three hits and the sum
+of one-based positions of the first correct match on these same split groups,
+including those without a strong recommendation.
+These measures do not establish ground truth for live unnamed groups.
+
 ## Standalone learned classifier
 
 [CLASSIFIER.md](CLASSIFIER.md) documents the opt-in S36 plus per-character learned
@@ -41,12 +203,8 @@ previous behavior. `LAKOMICS_CHARACTER_AUGMENTATION_MODEL` still overrides these
 fields; the UI explains this and locks changes while that override is present.
 The path must point to the pinned S36 ONNX weights (SHA256
 `484ad463f569ab95308cf47e91ba358b01c40bc53289b90b950b94fcde7f2628`).
-Keep S36 in its `augmentation` subdirectory: do not replace the B36
-`<configured models>/model_feat.onnx`. The app does not download or install weights;
-local provisioning is separate from activation. Settings and activation change
-only through an explicit user action. Re-running native runtime setup resets this opt-in.
-An empty environment override disables it; a missing, corrupt, or incompatible
-optional model leaves native classification working.
+Keep S36 under `augmentation/model_feat.onnx`. A missing encoder stops
+the primary scanner. No weights are downloaded by the app.
 
 Heads are built locally from current manual labels and seed references, not from
 experimental CV fold artifacts or previous automatic acceptances. Unknown
@@ -368,7 +526,7 @@ receipt match; missing/malformed receipts retain the computed identity. Fingerpr
 computation, policy and thresholds are unchanged. Rerun verification after the
 runtime changes; do not copy another machine's receipt as verification.
 
-The primary native classifier remains B36. `baseline.json` and manual region
+The current desktop scanner uses S36. `baseline.json` and manual region
 bindings are unchanged. S36 `feature_id` now hashes only the encoder's contract,
 image validation, session setup, detector crop selection and extraction AST,
 plus pinned S36 weights and the baseline extraction identity (including Python,
@@ -438,23 +596,23 @@ the previous values are kept under `revision.previous` in the policy file.
 
 ## S36 shadow scoring (stage 2d)
 
-Settings → General → **S36 시험 채점** records scores without changing native
-classification, membership, recommendations or publication. It defaults on when
-the pinned model is available; `s36_shadow_disabled` in machine-local
-`character-runtime.json` defaults to false for legacy files. Model resolution
-uses augmentation's saved/default/environment path (including its empty override),
-but the switches are independent. No score counter is queried by this panel.
+The S36 scoring switch controls personal scoring and the associated automatic
+placements. Turning it off leaves reference inspection available and does not
+reactivate the old classifier. The model defaults to the configured
+`augmentation/model_feat.onnx`.
 Missing/malformed `s36_policy.json` or a runtime `feature_id` mismatch refuses
 shadow scoring, with no policy fallback.
 
-Only completed incremental queries and their evaluated targets enter a disposable
-in-memory queue (256 images). Native jobs, history refresh and augmentation warm-up
-have priority. The same worker/encoder runs shadow at idle; there is no second
-model, detector or historical sweep. New work/pause requests cooperative
-cancellation at 100 ms polling intervals, preserving the resident augmenter;
-one in-flight extraction may finish before acknowledgement. Existing stop,
-deadline and thread limits apply. Overflow, restart and errors can lose shadow
-observations; errors are logged and never fail/retry native jobs.
+When S36 is enabled, each completed incremental query with an evaluated roster
+stores its outcomes in `character_shadow_jobs` in the same library transaction
+as its native predictions. One owner handles due images in order. Native jobs,
+history refresh and augmentation warm-up have priority. Power saving, pause,
+preemption and restart leave the job pending. Replacing or cancelling the parent
+generation invalidates its job. The owner removes a job in the transaction that
+publishes its S36 result, including a valid no-match. A cache write on its own
+never completes a job. Failed jobs stay visible in the activity count and retry
+after 5, 30, 120 and 600 seconds, then every 30 minutes. No automatic acceptance
+thresholds or manual decision protections change.
 
 Only the query can extract S36 features, reusing validated native crop geometry
 and `.cache/characters/s36-augmentation-v1/<feature_id>/<hash>.npz`. Non-images,
@@ -479,12 +637,12 @@ Settings → Advanced → Character recognition status → **기존 이미지도
 explicitly queues historical scoring on the same idle worker, in roster batches
 of at most 32 images. It reuses S36 query features when present; a missing query
 feature now uses the live GPU-capable extractor with an immutable source snapshot
-and existing B36 crop geometry. Missing geometry and whole-image fallback still
-abstain, and galleries are never extracted by this operation. It preserves manual
+and the pinned detector. Whole-image fallbacks still abstain, and galleries are never extracted by this operation. It preserves manual
 pair decisions, series/target opt-outs, pause, saver mode and cancellation. Progress
 appears in the settings row and the existing activity list. This only prepares
-scores; it does not publish automatic memberships. Automatic restart catch-up is
-limited to 500 completed jobs from the last 14 days, not a policy-version backfill.
+scores without publishing automatic memberships. The separate legacy repair pass
+checks up to 500 completed jobs from the last 14 days for missing scores. Neither
+limit applies to pending jobs from the durable queue.
 
 The report CLI reads only this cache and an existing `replay_dataset.py export`
 JSON, never the library DB. It prints JSON and optionally creates an output outside
@@ -503,29 +661,14 @@ real-library native runtime, actual model inference and Windows remain unverifie
 
 ## S36 publication per character (stage 3)
 
-Each character is placed automatically by exactly one recognizer at a time: B36
-(기본 인식) or S36 (학습 인식). There is no setting and no selector: the library derives
-it from the character's judgments every time it matters (`character_shadow_review.rs`,
-`readiness_status`). S36 places a character when at least 30 automatic S36 candidates
-were judged after scoring, at least 50 manual acceptances exist and the wrong ones
-(rejections of those candidates) do not exceed `max(1, floor(5% of judged))`. Beyond the
-allowance the character is B36's again, and it returns once the numbers are within it.
-Manual-only and switched-off characters, 기타 buckets and extras are never placed. The
-same rule is checked in both languages against `src/characters/learningRule.fixture.json`.
-Ownership changes only affect new placements; nothing already placed is moved or removed.
+For a mapped character, automatic placement requires an automatic S36
+verdict plus a PixAI reading of at least 0.85 for a linked name. The live
+worker rechecks identity, coverage, scope and previous decisions. It selects
+one winner per person. Applying tagger review also reconciles late PixAI
+readings against current cached automatic verdicts. Unmapped characters can
+use S36 alone once their existing learning criteria are met. Disabling S36
+scoring suppresses live placement. Earlier user decisions take precedence.
 
-For a character S36 places, the native queue still runs B36 but publishes no B36 or
-augmentation membership for it. After the image's S36 shadow score is recorded (idle
-time, live queue and explicit historical refresh only — never the cached backfill), an
-`automatic` verdict under `s36_policy.json` becomes an automatic acceptance with
-`prediction.engine = "s36"`, policy version, feature id, knn3 and the rejection count
-in its evidence. Any earlier decision for the pair (manual, automatic or cleared),
-changed content or a target outside the automatic scope publishes nothing. A closer
-character that S36 does not place yet still wins its person crop, and when B36 already
-placed another character on the same person (or the crops cannot tell) the pair is left
-as an open candidate for a person: the recognizers are never ranked automatically. S36
-places nothing while `S36 시험 채점` is off or the model is unavailable, and then no
-character counts as S36's, so B36 keeps classifying; the queue is never blocked.
 `학습 인식이 넣은 것 되돌리기` (설정 › 고급 › 캐릭터 인식 상태) clears a series' S36-made
 acceptances that nobody has judged since, through the ordinary manual decision path. The
 review screen adds a `기존 자동 분류 점검` tab listing automatic acceptances whose S36

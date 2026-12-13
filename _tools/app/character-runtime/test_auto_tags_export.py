@@ -1,5 +1,6 @@
 import json
 import sqlite3
+from contextlib import closing
 import tempfile
 import unittest
 from pathlib import Path
@@ -62,7 +63,7 @@ class AutoTagsExportTest(unittest.TestCase):
             export(root / "pixai", root / "pixai.csv", "pixai-v1.0", out,
                    manifest_path=root / "manifest.json", canary_backfill=root / "canary",
                    canary_tags=root / "canary.csv", target_tags=root / "targets.json")
-            with sqlite3.connect(out) as c:
+            with closing(sqlite3.connect(out)) as c:
                 self.assertEqual(dict(c.execute("SELECT tag,category FROM vocabulary")),
                                  dict(v for v in read_vocabulary(root / "pixai.csv") if v))
                 self.assertEqual({r[0] for r in c.execute("SELECT tag FROM asset_tags")},

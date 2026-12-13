@@ -12,8 +12,9 @@ from PIL import Image, PngImagePlugin
 from reference_regions import compare_bound, compare_bound_delta, inspect_references, resolve_references
 from reference_curation import curate_references
 from runtime import rgb
-from feature_cache import ReferenceBundles, FeatureCache, runtime_fingerprint, extraction_fingerprint, compatible_feature_caches
+from feature_cache import ReferenceBundles, FeatureCache, runtime_fingerprint
 from runtime import BASELINE, FINGERPRINT, Runtime
+
 
 MAX_REQUEST_BYTES = 128 * 1024
 
@@ -85,13 +86,47 @@ def runtime_arguments(argv=None):
     parser.add_argument("--models", type=Path, required=True)
     parser.add_argument("--cache", type=Path, required=True)
     parser.add_argument("--gpu", action="store_true", help="Use DirectML when available")
-    # Optional native-ready augmentation. No flag means no import at all.
+    # Optional per-series learning on the same encoder.
     parser.add_argument("--augmentation-model", type=Path)
     parser.add_argument("--s36-intra-threads", type=int, choices=(2, 4), default=2)
     parser.add_argument("--s36-inter-threads", type=int, choices=(1,), default=1)
     parser.add_argument("--reference-cache-bytes", type=int,
                         choices=(64 * 1024 * 1024, 128 * 1024 * 1024), default=64 * 1024 * 1024)
     return parser.parse_args(argv)
+
+
+class CosineMetric:
+    def run(self, outputs, inputs):
+        from s36_scoring import unit, distance
+        rows = unit(inputs["input"])
+        return [distance(rows, rows)]
+
+
+class S36Runtime(Runtime):
+    def __init__(self, encoder):
+        self.encoder = encoder
+        self.metric = CosineMetric()
+        self.max_metric_vectors = 0
+
+    def extract(self, path):
+        return self.encoder.extract(path)
+
+
+class PrimaryCache(FeatureCache):
+    """Use the same validated S36 entries for reference selection and learning."""
+    def __init__(self, root, engine, models):
+        from character_augmentation import S36FeatureCache
+        self.store = S36FeatureCache(root, models=models)
+        self.root, self.engine = self.store.root, engine
+        self.legacy_roots = []
+        self.hits = self.misses = 0
+
+    def _read(self, path, digest):
+        from s36_shadow import cached_feature
+        return cached_feature(self.store, digest, allow_fallback=True)
+
+    def _write(self, destination, feature):
+        self.store.write(feature)
 
 
 def configured_encoder(args):
@@ -113,14 +148,12 @@ def main():
     shadow_cancel = threading.Event()
     threading.Thread(target=read_requests, args=(inbox, shadow_cancel), daemon=True).start()
     try:
-        if args.gpu:
-            from gpu_providers import create_runtime
-            engine = create_runtime(args.models, gpu=True)
-        else:
-            engine = Runtime(args.models)
+        # The reference crop contract stays stable. Never read legacy feature vectors.
+        primary = args.augmentation_model or args.models / "augmentation" / "model_feat.onnx"
+        encoder = configured_encoder(argparse.Namespace(**{**vars(args), "augmentation_model": primary}))
+        engine = S36Runtime(encoder)
+        cache = PrimaryCache(args.cache, engine, args.models)
         fingerprint = runtime_fingerprint()
-        feature_fingerprint = extraction_fingerprint()
-        cache = FeatureCache(args.cache, engine, feature_fingerprint, compatible_feature_caches(args.models, feature_fingerprint))
     except Exception as error:
         emit({"type": "startup_error", "error": str(error)})
         return 1
@@ -133,7 +166,7 @@ def main():
             import character_augmentation
             augmenter, _ = character_augmentation.augmenter(args.models, args.augmentation_model,
                                                             args.cache, engine, cache,
-                                                            encoder_factory=lambda: configured_encoder(args))
+                                                            encoder_factory=lambda: encoder)
             augmentation_available = augmenter is not None
             if augmenter is None:
                 augmenter = character_augmentation.Unavailable("model_unavailable")
@@ -147,7 +180,7 @@ def main():
         except Exception:
             pass
     emit({"type": "ready", "baselineFingerprint": FINGERPRINT,
-          "runtimeFingerprint": fingerprint, "augmentationAvailable": augmentation_available,
+          "visualModel": "s36", "runtimeFingerprint": fingerprint, "augmentationAvailable": augmentation_available,
           "s36FeatureId": shadow_feature_id})
     timings = None
     if os.environ.get("LAKOMICS_CHARACTER_PROFILE") == "1":

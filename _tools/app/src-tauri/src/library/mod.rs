@@ -59,7 +59,10 @@ pub(crate) mod catalog_update;
 mod catalog_visibility;
 mod character_augmentation;
 pub mod character_autotag;
-pub mod character_claude;
+// The retired inference implementation is compiled only for historical fixtures.
+#[cfg(test)]
+mod character_claude;
+mod character_history;
 pub(crate) mod character_changes;
 pub mod character_conversion;
 pub mod character_extras;
@@ -90,6 +93,7 @@ pub mod character_series_unregister;
 pub mod character_subfolder_cleanup;
 mod character_shadow;
 pub mod character_shadow_backfill;
+mod character_shadow_queue;
 pub mod character_shadow_review;
 #[cfg(test)]
 mod character_recognition_plan;
@@ -145,6 +149,7 @@ pub(crate) mod caption_publication;
 pub(crate) mod auto_tags;
 #[cfg(test)]
 mod auto_tags_tests;
+pub(crate) mod character_discovery;
 pub(crate) mod character_suggestions;
 pub mod collection_tracking;
 pub(crate) mod collection_updates;
@@ -336,6 +341,7 @@ pub struct Library {
     character_wake: Arc<character_incremental::Wake>,
     character_worker_pool: Arc<character_worker::Pool>,
     character_shadow_backfill: Arc<Mutex<character_shadow_backfill::State>>,
+    #[cfg(test)]
     character_claude: Arc<Mutex<character_claude::State>>,
     video_similarity_scan: Arc<Mutex<video_similarity::ScanState>>,
     igdb_token_cache: igdb::IgdbTokenCache,
@@ -473,6 +479,7 @@ impl Library {
             character_incremental: Arc::default(),
             character_wake: Arc::default(),
             character_shadow_backfill: Arc::default(),
+            #[cfg(test)]
             character_claude: Arc::default(),
             character_worker_pool: Arc::default(),
             video_similarity_scan: Arc::default(),

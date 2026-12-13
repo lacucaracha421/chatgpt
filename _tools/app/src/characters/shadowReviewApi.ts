@@ -14,6 +14,9 @@ export type ShadowReviewItem = {
   verdict: "automatic" | "recommended" | "none";
   origin: "live" | "backfill" | "claude";
   knn3: number | null;
+  /** PC review order only. Never a decision or a calibrated probability. */
+  localHint?: "agreement" | "name" | "similar" | "head" | "haruka" | "personal" | "perPerson" | "bothChecks" | "feedback" | "review" | "later";
+  verificationBox?: [number, number, number, number];
   nativeOutcome: string;
   scoredAt: string;
   /** An 인식 추천 of a character far from 학습 인식: the 확인 overview folds it and the counts leave it out. */
@@ -27,7 +30,7 @@ export type ShadowReviewPage = { items: ShadowReviewItem[]; nextOffset: number |
 export type ShadowReviewPendingTarget = { targetId: string; targetName: string; automatic: number; recommended: number };
 export type ShadowReviewPendingSummary = { automatic: number; recommended: number; targets: ShadowReviewPendingTarget[] };
 /** `doubtful`: existing automatic acceptances that S36 does not support. */
-export type ShadowReviewMode = "candidates" | "doubtful";
+export type ShadowReviewMode = "candidates" | "doubtful" | "verification";
 /** `seriesId`: only that series' characters, items and counts alike; omitted = all series. */
 export type ShadowReviewQuery = { offset: number; limit: number; mode?: ShadowReviewMode; seriesId?: string };
 

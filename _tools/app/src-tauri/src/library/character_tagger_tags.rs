@@ -30,13 +30,13 @@ pub struct TagLinks {
 const UNSUPPORTED: &str = "
  q.target_id=?1 AND q.reason='recommendation'
  AND (EXISTS(SELECT 1 FROM asset_tagger_character_scores s
-             WHERE s.asset_id=q.asset_id AND s.tag=?2 AND s.score>=0.85)
+             WHERE s.asset_id=q.asset_id AND s.tag=?2 AND s.source='pixai' AND s.score>=0.85)
       OR NOT EXISTS(SELECT 1 FROM character_target_tagger_tags m
                     WHERE m.target_id=?1 AND m.tag<>?2))
  AND NOT EXISTS(SELECT 1 FROM character_target_tagger_tags m
           JOIN asset_tagger_character_scores s ON s.tag=m.tag
           WHERE m.target_id=?1 AND m.tag<>?2 AND s.asset_id=q.asset_id
-          AND s.score>=0.85)";
+          AND s.source='pixai' AND s.score>=0.85)";
 
 fn pending_count(c: &Connection, target: &str, tag: &str) -> Result<u64> {
     Ok(c.query_row(

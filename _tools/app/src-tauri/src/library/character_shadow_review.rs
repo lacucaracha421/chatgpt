@@ -5,6 +5,9 @@
 //! manual decision path (`record_character_decisions`). The write-side reconciliation
 //! publishes agreed pairs through ordinary automatic acceptance; review reads stay read-only
 //! and shadow rows never become learning examples.
+#[path = "character_local.rs"]
+mod local;
+pub use local::LocalHint;
 use super::auto_tags::CHARACTER_MIN_SCORE;
 use super::{
     characters::{Error, Result},
@@ -113,6 +116,10 @@ pub struct ShadowReviewItem {
     /// 확인 overview folds it, the counts and the tablet feed leave it out. Always false in the
     /// `doubtful` list.
     pub folded: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub local_hint: Option<LocalHint>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub verification_box: Option<[f64; 4]>,
 }
 
 #[derive(Debug, Default, Clone, Serialize, PartialEq)]
@@ -193,6 +200,7 @@ pub struct ConfirmCounts {
 
 #[derive(Debug, Clone)]
 struct ShadowRow {
+    visual: Option<local::Visual>,
     asset_id: String,
     content_hash: String,
     target_id: String,
@@ -276,6 +284,14 @@ fn shadow_rows(root: &Path, doubtful: bool) -> Result<Option<(String, Vec<Shadow
 
 /// [`shadow_rows`] over an already open cache connection.
 fn rows_of_cache(c: &Connection, doubtful: bool) -> Result<Option<(String, Vec<ShadowRow>)>> {
+    read_score_rows(c, doubtful, false)
+}
+
+fn read_score_rows(
+    c: &Connection,
+    doubtful: bool,
+    verification: bool,
+) -> Result<Option<(String, Vec<ShadowRow>)>> {
     shadow_read_phase();
     let origin = if super::character_shadow::cache_has_origin(c)? {
         "origin"
@@ -292,14 +308,59 @@ fn rows_of_cache(c: &Connection, doubtful: bool) -> Result<Option<(String, Vec<S
     else {
         return Ok(None);
     };
-    let mut rows = c
-        .prepare(&format!(
-            "SELECT asset_id,content_hash,target_id,knn3,verdict,native_outcome,scored_at,{origin} FROM scores
-             WHERE policy_version=?1 AND verdict IN {}",
+    let visual = if !doubtful && c.query_row(
+        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='local_visual_v1')",
+        [], |r| r.get::<_, bool>(0),
+    )? {
+        "(SELECT v.evidence FROM local_visual_v1 v WHERE v.asset_id=scores.asset_id
+          AND v.target_id=scores.target_id AND v.policy_version=scores.policy_version
+          AND v.content_hash=scores.content_hash AND v.scored_at=scores.scored_at)"
+    } else {
+        "NULL"
+    };
+    // A head match can add a review item only. Keep the original verdict and body
+    // distance in scores for publication, learning readiness and doubtful placements.
+    let head_rows = if visual == "NULL" {
+        String::new()
+    } else {
+        format!(
+            "UNION ALL
+             SELECT s.asset_id,s.content_hash,s.target_id,json_extract(v.evidence,'$.headDistance'),
+                    'recommended',s.native_outcome,s.scored_at,{origin},v.evidence
+             FROM local_visual_v1 v JOIN scores s
+             USING(asset_id,target_id,policy_version,content_hash,scored_at)
+             WHERE v.policy_version=?1 AND s.verdict IN ('none','abstain')
+               AND CASE WHEN json_valid(v.evidence)
+                   THEN json_extract(v.evidence,'$.headDistance') BETWEEN 0 AND 0.16
+                     OR json_extract(v.evidence,'$.harukaScore') BETWEEN 0.35 AND 1
+                   ELSE 0 END"
+        )
+    };
+    let sql = if verification {
+        if visual == "NULL" {
+            return Ok(None);
+        }
+        format!(
+            "SELECT s.asset_id,s.content_hash,s.target_id,s.knn3,s.verdict,s.native_outcome,
+                    s.scored_at,{origin},v.evidence
+             FROM local_visual_v1 v JOIN scores s
+             USING(asset_id,target_id,policy_version,content_hash,scored_at)
+             WHERE v.policy_version=?1 AND s.prior_manual_rejections>=100
+               AND CASE WHEN json_valid(v.evidence)
+                   THEN json_type(v.evidence,'$.verification')='object' ELSE 0 END"
+        )
+    } else {
+        format!(
+            "SELECT asset_id,content_hash,target_id,knn3,verdict,native_outcome,scored_at,{origin},{visual} FROM scores
+             WHERE policy_version=?1 AND verdict IN {} {head_rows}",
             if doubtful { "('recommended','none')" } else { "('automatic','recommended')" }
-        ))?
+        )
+    };
+    let mut rows = c
+        .prepare(&sql)?
         .query_map([&version], |r| {
             Ok(ShadowRow {
+                visual: r.get::<_, Option<String>>(8)?.and_then(|s| serde_json::from_str(&s).ok()),
                 asset_id: r.get(0)?,
                 content_hash: r.get(1)?,
                 target_id: r.get(2)?,
@@ -500,7 +561,7 @@ fn retain_in_character_scope(reader: &impl ReviewRead, rows: &mut Vec<ShadowRow>
     Ok(())
 }
 
-/// [`super::character_claude::settled_pairs`] in batches of rows.
+/// [`super::character_history::settled_pairs`] in batches of rows.
 fn settled_pairs(
     reader: &impl ReviewRead,
     rows: &[ShadowRow],
@@ -508,7 +569,7 @@ fn settled_pairs(
     let mut settled = BTreeSet::new();
     for batch in rows.chunks(READ_BATCH_ROWS) {
         let pairs = row_pairs_json(batch)?;
-        settled.extend(reader.read(|c| super::character_claude::settled_pairs(c, &pairs))?);
+        settled.extend(reader.read(|c| super::character_history::settled_pairs(c, &pairs))?);
     }
     Ok(settled)
 }
@@ -594,6 +655,7 @@ struct ListKey {
 /// item when its character exists and is enabled.
 #[derive(Debug)]
 struct PendingRow {
+    local: Option<local::Rank>,
     row: ShadowRow,
     original_name: String,
     width: u32,
@@ -831,12 +893,16 @@ fn prepare_read(
         }
         target_ids.insert(row.target_id.clone());
         prepared.pending.push(PendingRow {
+            local: None,
             original_name: original_name.clone(),
             width: u32::try_from(*width).unwrap_or(0),
             height: u32::try_from(*height).unwrap_or(0),
             folded: !doubtful && policy.far.contains(&row.target_id),
             row,
         });
+    }
+    if !doubtful {
+        local::prioritize(c, &mut prepared.pending)?;
     }
     prepared.target_ids = target_ids.into_iter().collect();
     Ok(prepared)
@@ -871,6 +937,8 @@ fn assemble(
             }
         }
         items.push(ShadowReviewItem {
+            local_hint: pending.local.map(|r| r.hint),
+            verification_box: local::verification_box(pending),
             asset_id: row.asset_id.clone(),
             content_hash: row.content_hash.clone(),
             original_name: pending.original_name.clone(),
@@ -909,7 +977,8 @@ fn page_of(all: &ShadowReviewItems, query: &ShadowReviewQuery) -> ShadowReviewPa
 }
 
 fn validate_page_query(query: &ShadowReviewQuery) -> Result<bool> {
-    let doubtful = shadow_review_mode(query.mode.as_deref())?;
+    let doubtful = query.mode.as_deref() != Some("verification")
+        && shadow_review_mode(query.mode.as_deref())?;
     if query.limit == 0 || query.limit > MAX_PAGE {
         return Err(Error::Invalid("한 번에 1~200개 항목을 불러올 수 있습니다."));
     }
@@ -1278,11 +1347,31 @@ impl Library {
         agreed_pairs_of(c, cache.as_ref(), pairs)
     }
 
+    fn verification_page(&self, query: &ShadowReviewQuery) -> Result<ShadowReviewPage> {
+        let cache = open_shadow_cache(&self.root)?;
+        let rows = match cache.as_ref() {
+            Some(c) => read_score_rows(c, false, true)?.map(Arc::new),
+            None => None,
+        };
+        let mut prepared = prepare_read(
+            self, cache.as_ref(), rows.as_ref(), false, query.series_id.as_deref(),
+        )?;
+        local::select_verification(self, &mut prepared.pending)?;
+        let ids = prepared.pending.iter().map(|p| p.row.target_id.clone())
+            .collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>();
+        let targets = self.review_targets(&ids)?;
+        prepared.judged = ShadowReviewSummary::default();
+        Ok(page_of(&assemble(&prepared, false, &targets), query))
+    }
+
     pub fn character_shadow_review_page(
         &self,
         query: ShadowReviewQuery,
     ) -> Result<ShadowReviewPage> {
         let doubtful = validate_page_query(&query)?;
+        if query.mode.as_deref() == Some("verification") {
+            return self.verification_page(&query);
+        }
         let all = self.shadow_review_list(doubtful, query.series_id.as_deref())?;
         Ok(page_of(&all, &query))
     }
@@ -1295,6 +1384,9 @@ impl Library {
         query: ShadowReviewQuery,
     ) -> Result<ShadowReviewPage> {
         let doubtful = validate_page_query(&query)?;
+        if query.mode.as_deref() == Some("verification") {
+            return self.verification_page(&query);
+        }
         let rows = shadow_rows(&self.root, doubtful)?.map(Arc::new);
         let cache = open_shadow_cache(&self.root)?;
         let c = self.connection()?;
@@ -1499,7 +1591,7 @@ pub const fn allowed_wrong(reviewed: u32) -> u32 {
     }
 }
 
-/// The one rule that decides, per character, between 기본 인식 (B36) and 학습 인식 (S36):
+/// Eligibility for S36 placement when a character lacks a PixAI name:
 /// at least [`READY_REVIEWED`] judged, at least [`READY_EXAMPLES`] examples and no more
 /// wrong than [`allowed_wrong`]. It is evaluated from the current numbers every time, so a
 /// character steps back when the allowance is exceeded and returns once within it again.
@@ -1524,7 +1616,6 @@ impl LearningTargets {
     pub(super) fn is_empty(&self) -> bool {
         self.0.is_empty()
     }
-    #[cfg(test)]
     pub(super) fn of<I: IntoIterator<Item = String>>(ids: I) -> Self {
         Self(ids.into_iter().collect())
     }
@@ -1572,16 +1663,11 @@ pub(super) enum Auto {
     Full,
 }
 
-/// What the two automatic taggers (PixAI and canary) say about the images of one character.
-/// "Sure" is [`CHARACTER_MIN_SCORE`] (the app's 확실 line); a tagger reads a character when
-/// its best score over the tags linked to that character is sure. Only characters that have
-/// linked tags in both taggers' vocabularies get signals.
+/// Compare S36 automatic verdicts with strong PixAI names. Multiple aliases
+/// of one character are a single reading. Missing tags are never rejections.
 #[derive(Debug, Default)]
 struct TaggerSignals {
-    /// Both taggers read this character: an independent 맞음.
     agree: BTreeSet<String>,
-    /// Both taggers read one other character of the same series, and neither reads this one:
-    /// an independent 아님. An image this character is also read on is never in here.
     disagree: BTreeSet<String>,
 }
 
@@ -1597,10 +1683,7 @@ fn tagger_signals(
                AND t.role='character' AND t.series_classification_id IS NOT NULL
                AND EXISTS(SELECT 1 FROM character_target_tagger_tags m
                           JOIN tagger_character_vocabulary v ON v.tag=m.tag
-                          WHERE m.target_id=t.id AND v.source='pixai')
-               AND EXISTS(SELECT 1 FROM character_target_tagger_tags m
-                          JOIN tagger_character_vocabulary v ON v.tag=m.tag
-                          WHERE m.target_id=t.id AND v.source='canary')",
+                          WHERE m.target_id=t.id AND v.source='pixai')",
         )?
         .query_map([&ids], |r| {
             Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
@@ -1622,9 +1705,7 @@ fn tagger_signals(
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?)
     })?;
-    // How many taggers read each (character, image): 2 is both. The grouping is per
-    // character, so a few characters per borrow give the same rows as one big query.
-    let mut reads = HashMap::<String, HashMap<String, u32>>::new();
+    let mut reads = HashMap::<String, BTreeSet<String>>::new();
     let peer_list = peers.iter().map(|(id, _)| id).collect::<Vec<_>>();
     for batch in peer_list.chunks(READ_BATCH_TARGETS) {
         let peer_ids = serde_json::to_string(batch)?;
@@ -1633,51 +1714,42 @@ fn tagger_signals(
                 // CROSS JOIN fixes the order: from the characters' few tags to the readings of
                 // each tag. Left to itself the planner starts at every Asset and took ~100 ms
                 // per batch on a 10k-Asset library.
-                "SELECT m.target_id,s.asset_id,COUNT(DISTINCT s.source)
+                "SELECT DISTINCT m.target_id,s.asset_id
                  FROM character_target_tagger_tags m
-                 CROSS JOIN asset_tagger_character_scores s ON s.tag=m.tag AND s.score>=?2
+                 CROSS JOIN asset_tagger_character_scores s ON s.tag=m.tag AND s.source='pixai' AND s.score>=?2
+                 CROSS JOIN asset_tagger_coverage seen ON seen.asset_id=s.asset_id AND seen.source=s.source
                  CROSS JOIN assets a ON a.id=s.asset_id AND a.status='normal' AND a.media_kind='image'
-                 WHERE m.target_id IN (SELECT value FROM json_each(?1))
-                 GROUP BY m.target_id,s.asset_id",
+                 WHERE m.target_id IN (SELECT value FROM json_each(?1))",
             )?
             .query_map(params![peer_ids, CHARACTER_MIN_SCORE], |r| {
-                Ok((
-                    r.get::<_, String>(0)?,
-                    r.get::<_, String>(1)?,
-                    r.get::<_, u32>(2)?,
-                ))
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
             })?
             .collect::<std::result::Result<Vec<_>, _>>()?)
         })?;
-        for (target, asset, sources) in readings {
-            reads.entry(target).or_default().insert(asset, sources);
+        for (target, asset) in readings {
+            reads.entry(target).or_default().insert(asset);
         }
     }
-    // Per series: the images some character is read on by both taggers, and which characters.
     let mut sure = HashMap::<&str, HashMap<&str, Vec<&str>>>::new();
     for (peer, series) in &peers {
-        for (asset, sources) in reads.get(peer).into_iter().flatten() {
-            if *sources >= 2 {
-                sure.entry(series)
-                    .or_default()
-                    .entry(asset)
-                    .or_default()
-                    .push(peer);
-            }
+        for asset in reads.get(peer).into_iter().flatten() {
+            sure.entry(series)
+                .or_default()
+                .entry(asset)
+                .or_default()
+                .push(peer);
         }
     }
     let mut result = HashMap::new();
     for (target, series) in &known {
         let own = reads.get(target);
-        let mut signals = TaggerSignals::default();
-        for (asset, sources) in own.into_iter().flatten() {
-            if *sources >= 2 {
-                signals.agree.insert(asset.clone());
-            }
-        }
+        let mut signals = TaggerSignals {
+            agree: own.cloned().unwrap_or_default(),
+            ..Default::default()
+        };
         for (asset, owners) in sure.get(series.as_str()).into_iter().flatten() {
             if owners.iter().any(|owner| *owner != target.as_str())
-                && !own.is_some_and(|own| own.contains_key(*asset))
+                && !own.is_some_and(|own| own.contains(*asset))
             {
                 signals.disagree.insert((*asset).to_owned());
             }
@@ -1731,8 +1803,8 @@ fn readiness_row(
 /// A candidate is a pair (character, image) the newest policy scored `automatic`. It is judged
 /// - by a person when the newest manual decision (not `cleared`) came after that scoring; wrong
 ///   when the decision is a rejection;
-/// - otherwise by the taggers ([`TaggerSignals`]): correct when both read the character, wrong
-///   when both read another character of its series and neither reads this one. A newest manual
+/// - otherwise by PixAI ([`TaggerSignals`]): correct when it reads the character, wrong
+///   when it reads another character of its series without this one. A newest manual
 ///   rejection blocks an agreement, and a manual acceptance blocks a disagreement.
 ///
 /// A pair is judged once, a person's judgment first. Examples are manual acceptances only. Pairs

@@ -658,6 +658,8 @@
                 origin_counts.pending += 1;
             }
             page.items.push(ShadowReviewItem {
+                local_hint: None,
+                verification_box: None,
                 asset_id: row.asset_id,
                 content_hash: row.content_hash,
                 original_name,
@@ -1712,8 +1714,8 @@
                 &f,
                 asset,
                 "toki_tag",
-                Some(0.85),
-                Some(if asset == "one-tagger" { 0.849 } else { 0.999 }),
+                Some(if asset == "one-tagger" { 0.849 } else { 0.85 }),
+                Some(0.999),
             );
             let c = f.library.connection().unwrap();
             c.execute(
@@ -1748,7 +1750,7 @@
                 // hook must reconcile them even when there is nothing new to apply.
                 for asset in ["agreed-1", "agreed-2", "one-tagger", "stale-hash"] {
                     c.execute(
-                        "INSERT INTO character_tagger_candidates SELECT ?1,id,content_hash,'recommendation',0.85,?3,'now' FROM assets WHERE id=?2",
+                        "INSERT INTO character_tagger_candidates SELECT ?1,id,content_hash,'recommendation',?3,0.999,'now' FROM assets WHERE id=?2",
                         params![target.id, asset, if asset == "one-tagger" { 0.849 } else { 0.999 }],
                     ).unwrap();
                 }
@@ -1852,7 +1854,7 @@
     }
 
     #[test]
-    fn agreed_pairs_applied_as_new_recommendations_remain_subject_to_tagger_veto() {
+    fn a_later_low_pixai_score_does_not_undo_an_agreed_placement() {
         let f = Fixture::new();
         let target = f.ready("Toki");
         link_tag(&f, &target, "toki_tag");
@@ -1869,26 +1871,9 @@
         );
         tagger_reads(&f, "agreed", "toki_tag", Some(0.29), Some(0.29));
         let preview = f.library.preview_tagger_review().unwrap();
-        assert_eq!(preview.veto.count, 1);
-        f.library
-            .apply_tagger_review(&preview.preview_token)
-            .unwrap();
-        assert!(f
-            .library
-            .character_relations_for_asset("agreed")
-            .unwrap()
-            .is_empty());
-        // A later agreement cannot undo that veto automatically.
-        tagger_reads(&f, "agreed", "toki_tag", Some(0.99), Some(0.99));
-        let preview = f.library.preview_tagger_review().unwrap();
-        f.library
-            .apply_tagger_review(&preview.preview_token)
-            .unwrap();
-        assert!(f
-            .library
-            .character_relations_for_asset("agreed")
-            .unwrap()
-            .is_empty());
+        assert_eq!(preview.veto.count, 0);
+        f.library.apply_tagger_review(&preview.preview_token).unwrap();
+        assert_eq!(f.library.character_relations_for_asset("agreed").unwrap(), [target.id]);
     }
 
     #[test]
@@ -1902,9 +1887,8 @@
         for id in ["x1", "x2", "x3", "x4", "x5", "x6", "x7"] {
             candidate(&f, &here, id);
         }
-        // x1: both read Here. x2: only one tagger does, so nothing is judged. x3: both read the
-        // other character and neither reads Here. x4: both read the other one, but one tagger also
-        // reads Here, which is no disagreement.
+        // x1, x2 and x4 have strong PixAI support, regardless of old Canary scores.
+        // x3 reads only the other name.
         tagger_reads(&f, "x1", "here_tag", Some(0.9), Some(0.95));
         tagger_reads(&f, "x2", "here_tag", Some(0.9), Some(0.5));
         tagger_reads(&f, "x3", "other_tag", Some(0.9), Some(0.9));
@@ -1922,12 +1906,11 @@
         decide(&f, &here, "x5", DecisionKind::Rejected);
         decide(&f, &here, "x6", DecisionKind::Accepted);
         decide(&f, &here, "x7", DecisionKind::Accepted);
-        // Judged: x1 by the taggers (correct), x3 by the taggers (wrong), x5 by a person (wrong),
-        // x6 and x7 by a person. x8 stays unjudged: 0.84 is below the 확실 line.
+        // Four PixAI judgments (x3 wrong) and three manual judgments (x5 wrong).
         // Examples are the two acceptances (x6, x7).
         assert_eq!(
             numbers(&f, &here),
-            (5, 2, 2, 1, 2, "collecting".to_string())
+            (7, 4, 2, 1, 2, "collecting".to_string())
         );
         // Without the taggers the rule counts the people's three alone.
         let c = f.library.connection().unwrap();
@@ -1944,7 +1927,7 @@
             numbers(&f, &untagged),
             (0, 0, 0, 0, 0, "collecting".to_string())
         );
-        // A character that only one tagger knows (no vocabulary for the other) gets none either.
+        // PixAI vocabulary alone is enough to flag a different name on an S36 match.
         let lonely = f.ready("Lonely");
         {
             let c = f.library.connection().unwrap();
@@ -1962,7 +1945,7 @@
         candidate(&f, &lonely, "x3");
         assert_eq!(
             numbers(&f, &lonely),
-            (0, 0, 0, 0, 0, "collecting".to_string())
+            (1, 1, 1, 1, 0, "collecting".to_string())
         );
         // The other character was never scored by S36 here, so it has nothing to judge either.
         assert_eq!(
@@ -1989,7 +1972,7 @@
         }
         // One image a person has to look at: only one tagger reads it.
         candidate(&f, &here, "look");
-        tagger_reads(&f, "look", "here_tag", Some(0.95), Some(0.2));
+        tagger_reads(&f, "look", "here_tag", Some(0.2), Some(0.95));
         let learning = || {
             let c = f.library.connection().unwrap();
             f.library
@@ -2266,6 +2249,106 @@
             .collect();
         insert(f.temp.path(), &rows);
         (f, target)
+    }
+
+    #[test]
+    fn local_review_reorders_existing_candidates_when_pixai_arrives_without_placing_them() {
+        let (f, target) = cached_review_fixture();
+        link_tag(&f, &target, "cached_tag");
+        let before = page(&f, 0, 50);
+        let last = &before.items.last().unwrap().asset_id;
+        tagger_reads(&f, last, "cached_tag", Some(0.96), None);
+        let after = page(&f, 0, 50);
+        assert_eq!(after.items.len(), before.items.len());
+        assert_eq!(&after.items[0].asset_id, last);
+        assert_eq!(after.items[0].local_hint, Some(LocalHint::Name));
+        assert_eq!(after.summary, before.summary);
+        assert_eq!(after.items[0].native_outcome, "none");
+    }
+
+    #[test]
+    fn verification_keeps_new_matches_separate_and_checks_current_tags_and_decisions() {
+        let f = Fixture::new();
+        let target = f.ready("Check");
+        link_tag(&f, &target, "check_tag");
+        let at = "2026-09-23T01:00:00Z";
+        for id in ["personal", "multiple"] {
+            series_asset(&f, id);
+            insert(f.temp.path(), &[(id, &target.id, "none", 0.3, "v1", "none", at)]);
+            let c = Connection::open(f.temp.path().join(".cache/characters/s36_shadow.sqlite")).unwrap();
+            let visual = serde_json::json!({"distance":0.09,"crop":0,"marginCrop":0,
+                "positiveGroups":5,"negativeGroups":5,"contested":false,
+                "verification":{"personal":id == "personal","multiple":id == "multiple","box":[0,0,3,1]}});
+            c.execute(
+                "INSERT INTO local_visual_v1 SELECT asset_id,target_id,policy_version,content_hash,
+                        scored_at,?1 FROM scores WHERE asset_id=?2",
+                params![visual.to_string(), id],
+            ).unwrap();
+        }
+        let read = || f.library.character_shadow_review_page(ShadowReviewQuery {
+            offset: 0, limit: 20, mode: Some("verification".into()), series_id: None,
+        }).unwrap().items;
+        let items = read();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].local_hint, Some(LocalHint::Personal));
+        assert_eq!(items[0].verification_box, Some([0.0, 0.0, 1.0, 0.5]));
+        tagger_reads(&f, "multiple", "check_tag", Some(0.99), None);
+        assert_eq!(read().len(), 2);
+        assert!(page(&f, 0, 20).items.is_empty());
+        assert!(f.library.character_relations_for_asset("multiple").unwrap().is_empty());
+        decide(&f, &target, "personal", DecisionKind::Rejected);
+        let items = read();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].local_hint, Some(LocalHint::PerPerson));
+    }
+
+    #[test]
+    fn haruka_adds_a_review_without_a_personal_gallery_or_automatic_verdict() {
+        let f = Fixture::new();
+        let target = f.ready("Name match");
+        series_asset(&f, "missed");
+        let at = "2026-09-23T01:00:00Z";
+        insert(f.temp.path(), &[("missed", &target.id, "none", 0.42, "v1", "none", at)]);
+        let c = Connection::open(f.temp.path().join(".cache/characters/s36_shadow.sqlite")).unwrap();
+        let visual = serde_json::json!({"distance":1.0,"crop":0,"marginCrop":0,
+            "positiveGroups":0,"negativeGroups":0,"contested":false,"harukaScore":0.93});
+        c.execute(
+            "INSERT INTO local_visual_v1 SELECT asset_id,target_id,policy_version,content_hash,
+                    scored_at,?1 FROM scores",
+            [visual.to_string()],
+        ).unwrap();
+        let review = page(&f, 0, 50);
+        assert_eq!(review.items.len(), 1);
+        assert_eq!(review.items[0].local_hint, Some(LocalHint::Haruka));
+        assert_eq!(review.items[0].verdict, "recommended");
+        assert!(review.items[0].knn3.is_none());
+        assert!(f.library.character_relations_for_asset("missed").unwrap().is_empty());
+    }
+
+    #[test]
+    fn local_review_adds_current_head_match_without_changing_the_body_verdict() {
+        let f = Fixture::new();
+        let target = f.ready("Head match");
+        let at = "2026-09-23T01:00:00Z";
+        series_asset(&f, "merged");
+        insert(f.temp.path(), &[("merged", &target.id, "none", 0.38, "v1", "none", at)]);
+        let c = Connection::open(f.temp.path().join(".cache/characters/s36_shadow.sqlite")).unwrap();
+        let visual = serde_json::json!({"distance":0.33,"crop":0,"marginCrop":0,
+            "positiveGroups":4,"negativeGroups":0,"contested":false,"headDistance":0.11});
+        c.execute(
+            "INSERT INTO local_visual_v1 SELECT asset_id,target_id,policy_version,content_hash,
+                    scored_at,?1 FROM scores",
+            [visual.to_string()],
+        ).unwrap();
+        let review = page(&f, 0, 50);
+        assert_eq!(review.items.len(), 1);
+        assert_eq!(review.items[0].local_hint, Some(LocalHint::Head));
+        assert_eq!(review.items[0].verdict, "recommended");
+        assert_eq!(review.items[0].knn3, Some(0.11));
+        let stored: String = c.query_row("SELECT verdict FROM scores", [], |r| r.get(0)).unwrap();
+        assert_eq!(stored, "none");
+        c.execute("UPDATE scores SET scored_at='2026-09-23T02:00:00Z'", []).unwrap();
+        assert!(page(&f, 0, 50).items.is_empty());
     }
 
     fn summary_fixture() -> (Fixture, Target) {

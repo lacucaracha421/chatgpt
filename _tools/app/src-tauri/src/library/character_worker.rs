@@ -619,8 +619,9 @@ impl Worker {
                         )));
                         break;
                     }
-                    Ok(_) if line.len() as u64 > MAX_MESSAGE || line.last() != Some(&b'\n') => {
-                        Err(Error::Worker("캐릭터 worker 응답 크기/형식 오류".into()))
+                    Ok(_) if line.len() as u64 > MAX_MESSAGE => Err(Error::WorkerResponseTooLarge),
+                    Ok(_) if line.last() != Some(&b'\n') => {
+                        Err(Error::Worker("캐릭터 worker 응답이 중간에 끊겼습니다.".into()))
                     }
                     Ok(_) => serde_json::from_slice(&line).map_err(Error::from),
                     Err(error) => Err(error.into()),

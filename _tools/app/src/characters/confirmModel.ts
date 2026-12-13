@@ -32,6 +32,7 @@ export type ConfirmItem = {
   /** Present when 기본/학습 인식 brought the image up: "doubtful" is a placement 학습 인식 does not support. */
   recognition: { verdict: ShadowReviewItem["verdict"]; doubtful: boolean; placed: boolean } | null;
   referenceAssetIds: string[];
+  localHint?: ShadowReviewItem["localHint"];
   /** The person-box 기본 인식 found; only the tag list carries it. */
   crop: ConfirmCrop | null;
   /** The tag list read the image's folder placement separately, so a 맞음 may have to move it. */
@@ -51,8 +52,8 @@ export function confirmCounts(items: readonly Pick<ConfirmItem, "kind">[]): Conf
   return counts;
 }
 
-/** Whole-image evidence of the tagger projection: 확실 when both automatic tags read the name firmly. */
-const tagsSure = (item: TaggerReviewItem) => item.evidence.pixaiScore >= SURE && item.evidence.canaryScore >= SURE;
+/** Whole-image evidence of the tagger projection: 확실 when PixAI reads the name firmly. */
+const tagsSure = (item: TaggerReviewItem) => item.evidence.pixaiScore >= SURE;
 
 function referencesOf(target: CharacterTarget | undefined): string[] {
   return target?.references.flatMap(reference => reference.status === "ready" && reference.assetId ? [reference.assetId] : []).slice(0, 4) ?? [];
@@ -85,6 +86,8 @@ export function mergeConfirmItems({ tagger, candidates, doubtful, targets }: Mer
   const addShadow = (item: ShadowReviewItem, isDoubtful: boolean) => {
     const key = confirmKey(item.targetId, item.assetId);
     const row = merged.get(key) ?? base(item);
+    if (item.localHint) row.localHint = item.localHint;
+    if (item.verificationBox) row.crop = { box: item.verificationBox, distance: item.knn3 ?? 1 };
     row.recognition = { verdict: item.verdict, doubtful: isDoubtful, placed: item.nativeOutcome === "accepted_automatic" };
     row.targetFingerprint = item.targetFingerprint;
     if (item.referenceAssetIds.length) row.referenceAssetIds = item.referenceAssetIds;
@@ -200,6 +203,14 @@ export function keyRange(order: readonly string[], from: string | null, to: stri
 /** Why the image is listed, in plain words: its kind, any other source that brought it up, and 확실/불확실. */
 export function reasonBadges(item: ConfirmItem): string[] {
   const badges = [confirmKindLabel[item.kind]];
+  if (item.kind === "recognition" && item.localHint) {
+    const label = {
+      personal: "개인 학습", perPerson: "인물별 비교", bothChecks: "두 방식 일치",
+      agreement: "이름과 외형 일치", name: "이름 일치", similar: "외형 유사",
+      head: "머리 영역 유사", haruka: "Haruka 후보", feedback: "이전 판단 반영", review: "", later: "오답 사례와 유사",
+    }[item.localHint];
+    if (label) badges.push(label);
+  }
   if (item.kind === "recheck" && item.recognition && !item.recognition.doubtful) badges.push(confirmKindLabel.recognition);
   if (item.kind !== "tag" && item.tags && item.tags.reason !== "veto") badges.push(confirmKindLabel.tag);
   // 확실/불확실 is how firmly the tags read the name; a doubted placement says why in its note instead.

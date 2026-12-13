@@ -278,7 +278,7 @@ it("shows an image both the tags and the recognition bring up once, with both re
   const badges = within(document.querySelector<HTMLElement>(".confirm-grid__badges")!);
   expect(badges.getByText("인식 추천")).toBeInTheDocument();
   expect(badges.getByText("태그 추천")).toBeInTheDocument();
-  expect(badges.getByText("자동 태그 불확실")).toBeInTheDocument();
+  expect(badges.getByText("자동 태그 확실")).toBeInTheDocument();
   expect(screen.getByRole("tab", { name: /전체\s*1/ })).toBeInTheDocument();
 });
 
@@ -959,4 +959,27 @@ it("ignores clicks on tiles while the apply is running", async () => {
   expect(screen.getByText(/표시됨/)).toHaveTextContent("아님 0장 표시됨");
   finish();
   expect(await screen.findByRole("heading", { name: "확인할 항목이 없습니다" })).toBeInTheDocument();
+});
+
+it("keeps extra matches separate, shows the person and saves only the user's judgments", async () => {
+  const sources = confirmSourceFor({
+    candidates: [shadowItem("ordinary", "hina", "히나")],
+    verification: [
+      shadowItem("extra", "hina", "히나", { verdict: "recommended", localHint: "bothChecks", verificationBox: [0.1, 0.2, 0.7, 0.9] }),
+      shadowItem("next", "kisaki", "키사키", { verdict: "recommended", localHint: "personal" }),
+    ],
+  });
+  const { decisions } = singleFixture({}, { verification: true }, { sources, targets });
+  const user = userEvent.setup();
+  expect(await screen.findByLabelText("확인 정보")).toHaveTextContent("두 방식 일치");
+  expect(screen.getByLabelText("히나 감지 영역")).toBeInTheDocument();
+  expect(sources.tagger).not.toHaveBeenCalled();
+  expect(decisions.decideBatch).not.toHaveBeenCalled();
+  await user.keyboard("{ArrowRight}");
+  expect(screen.getByLabelText("확인 정보")).toHaveTextContent("개인 학습");
+  await user.keyboard("{ArrowLeft}");
+  expect(await screen.findByText("추가 확정 검증 완료")).toBeInTheDocument();
+  await waitFor(() => expect(decisions.decideBatch).toHaveBeenCalledWith([
+    request("hina", "extra", "accepted"), request("kisaki", "next", "rejected"),
+  ]));
 });

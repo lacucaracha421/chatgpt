@@ -163,90 +163,27 @@ fn reference_region(f: &Fixture, t: &Target) {
 }
 
 #[test]
-fn tagger_veto_clears_only_automatic_membership_and_publishes_review() {
+fn low_pixai_keeps_membership_and_prior_vetoes_remain_reviewable() {
     let f = Fixture::new();
     let t = f.ready("A");
     signals(&f, &t, 0.0, 0.2);
     automatic(&f, &t);
-    // Only known automatic provenance authorizes reference removal.
-    f.library.connection().unwrap().execute("INSERT INTO character_learned_references(target_id,asset_id,asset_hash,created_at,provenance) SELECT ?1,id,content_hash,'old','automatic' FROM assets WHERE id='asset-5'",[&t.id]).unwrap();
     reference_region(&f, &t);
-    let editor = f.library.get_character_target(&t.id).unwrap();
-    let editor_ids = editor
-        .references
-        .iter()
-        .chain(&editor.learned_references)
-        .filter_map(|r| r.asset_id.clone())
-        .collect::<Vec<_>>();
-    let before: i64 = f
-        .library
-        .connection()
-        .unwrap()
-        .query_row(
-            "SELECT generation FROM mobile_publication_state WHERE kind='characters'",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
     let p = f.library.preview_tagger_review().unwrap();
-    assert_eq!((p.veto.count, p.recommend.count), (1, 0));
-    assert_eq!(p.veto.targets[0].sample_asset_ids, vec!["asset-5"]);
-    assert_eq!(
-        f.library.character_relations_for_asset("asset-5").unwrap(),
-        vec![t.id.clone()],
-        "preview is read-only"
-    );
+    assert_eq!((p.veto.count, p.recommend.count), (0, 0));
     f.library.apply_tagger_review(&p.preview_token).unwrap();
-    let after = f.library.get_character_target(&t.id).unwrap();
-    assert_eq!(after.revision, editor.revision + 1);
-    // Learned reference edits retain the anchor-derived fingerprint, just like
-    // exclude_character_reference; revision protects the settings save.
-    assert_eq!(after.fingerprint, editor.fingerprint);
-    assert!(matches!(
-        f.library
-            .save_character_settings(settings(&editor, editor_ids), false),
-        Err(Error::Stale)
-    ));
-    assert!(f
-        .library
-        .character_relations_for_asset("asset-5")
-        .unwrap()
-        .is_empty());
-    let c = f.library.connection().unwrap();
-    assert_eq!(c.query_row("SELECT COUNT(*) FROM character_reference_regions WHERE target_id=?1 AND asset_id='asset-5'", [&t.id], |r| r.get::<_,i64>(0)).unwrap(), 0);
-    let (decision,origin,source):(String,String,String)=c.query_row("SELECT decision,origin,json_extract(reference_snapshot,'$.source') FROM character_decisions ORDER BY sequence DESC LIMIT 1",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).unwrap();
-    assert_eq!(
-        (decision.as_str(), origin.as_str(), source.as_str()),
-        ("cleared", "automatic", "tagger")
-    );
-    assert_eq!(
-        c.query_row(
-            "SELECT COUNT(*) FROM character_learned_references WHERE asset_id='asset-5'",
-            [],
-            |r| r.get::<_, i64>(0)
-        )
-        .unwrap(),
-        0
-    );
-    assert_eq!(
-        c.query_row(
-            "SELECT classification_id FROM asset_classifications WHERE asset_id='asset-5'",
-            [],
-            |r| r.get::<_, String>(0)
-        )
-        .unwrap(),
-        f.series
-    );
-    assert!(
-        c.query_row(
-            "SELECT generation FROM mobile_publication_state WHERE kind='characters'",
-            [],
-            |r| r.get::<_, i64>(0)
-        )
-        .unwrap()
-            > before
-    );
-    drop(c);
+    assert_eq!(f.library.character_relations_for_asset("asset-5").unwrap(), [t.id.clone()]);
+
+    // Simulate an already saved veto from a previous installation.
+    f.library.connection().unwrap().execute(
+        "INSERT INTO character_decisions(target_id,asset_id,source_asset_id,asset_hash,decision,target_fingerprint,reference_snapshot,origin,created_at)
+         SELECT ?1,id,id,content_hash,'cleared',?2,'{}','automatic','now' FROM assets WHERE id='asset-5'",
+        params![t.id,t.fingerprint],
+    ).unwrap();
+    f.library.connection().unwrap().execute(
+        "INSERT INTO character_tagger_candidates SELECT ?1,id,content_hash,'veto',0.0,0.2,'now' FROM assets WHERE id='asset-5'",
+        [&t.id],
+    ).unwrap();
     for target in [true, false] {
         let page = review(&f, &t, target);
         assert_eq!(page["rows"][0]["asset"]["id"], "asset-5");
@@ -313,7 +250,7 @@ fn fast_counts_equal_the_paged_review_projection() {
         )
         .unwrap();
     let preview = f.library.preview_tagger_review().unwrap();
-    assert_eq!((preview.veto.count, preview.recommend.count), (1, 1));
+    assert_eq!((preview.veto.count, preview.recommend.count), (0, 1));
     f.library
         .apply_tagger_review(&preview.preview_token)
         .unwrap();
@@ -323,9 +260,9 @@ fn fast_counts_equal_the_paged_review_projection() {
     assert_eq!(
         fast,
         TaggerReviewCounts {
-            total: 2,
+            total: 1,
             recommendation: 1,
-            veto: 1,
+            veto: 0,
         }
     );
     assert_eq!(
@@ -486,7 +423,7 @@ fn tagger_recommendation_never_overrides_any_decision() {
 }
 
 #[test]
-fn tagger_preview_token_binds_inputs_and_apply_rolls_back_both_sets() {
+fn tagger_preview_binds_pixai_and_failed_apply_preserves_membership() {
     let f = Fixture::new();
     let t = f.ready("A");
     signals(&f, &t, 0.2, 0.2);
@@ -500,7 +437,7 @@ fn tagger_preview_token_binds_inputs_and_apply_rolls_back_both_sets() {
         )
         .unwrap();
     let p = f.library.preview_tagger_review().unwrap();
-    assert_eq!((p.veto.count, p.recommend.count), (1, 1));
+    assert_eq!((p.veto.count, p.recommend.count), (0, 1));
     f.library
         .connection()
         .unwrap()
@@ -514,7 +451,7 @@ fn tagger_preview_token_binds_inputs_and_apply_rolls_back_both_sets() {
         Err(Error::Stale)
     ));
     let p = f.library.preview_tagger_review().unwrap();
-    // Fault after the veto write must also roll back its decision and membership change.
+    // A failed recommendation write must leave membership untouched.
     f.library.connection().unwrap().execute_batch("CREATE TRIGGER fail_tagger_test BEFORE INSERT ON character_tagger_candidates WHEN NEW.reason='recommendation' BEGIN SELECT RAISE(ABORT,'fixture failure'); END;").unwrap();
     assert!(f.library.apply_tagger_review(&p.preview_token).is_err());
     assert_eq!(
@@ -679,11 +616,9 @@ fn tagger_veto_skips_user_references_without_partial_changes() {
             .unwrap();
         drop(c);
         let p = f.library.preview_tagger_review().unwrap();
-        assert_eq!((p.veto.count, p.skipped_references.count), (0, 1), "{path}");
-        assert_eq!(p.skipped_references.targets[0].target_id, t.id);
-        assert_eq!(p.skipped_references.sample_asset_ids, vec!["asset-5"]);
+        assert_eq!((p.veto.count, p.skipped_references.count), (0, 0), "{path}");
         let applied = f.library.apply_tagger_review(&p.preview_token).unwrap();
-        assert_eq!(applied.skipped_references.count, 1);
+        assert_eq!(applied.skipped_references.count, 0);
         assert_eq!(
             f.library.character_relations_for_asset("asset-5").unwrap(),
             vec![t.id.clone()]
@@ -737,7 +672,7 @@ fn tagger_reference_confirmation_protects_existing_automatic_rows_and_invalidate
         c.execute("INSERT INTO character_learned_references(target_id,asset_id,asset_hash,created_at,provenance) SELECT ?1,id,content_hash,'old','automatic' FROM assets WHERE id='asset-5'", [&t.id]).unwrap();
         drop(c);
         let p = f.library.preview_tagger_review().unwrap();
-        assert_eq!(p.veto.count, 1);
+        assert_eq!(p.veto.count, 0);
         match path {
             "settings" => {
                 let ids = f.refs.iter().cloned().chain(["asset-5".into()]).collect();
@@ -785,7 +720,7 @@ fn tagger_reference_confirmation_protects_existing_automatic_rows_and_invalidate
             "{path}"
         );
         let p = f.library.preview_tagger_review().unwrap();
-        assert_eq!((p.veto.count, p.skipped_references.count), (0, 1));
+        assert_eq!((p.veto.count, p.skipped_references.count), (0, 0));
     }
 }
 

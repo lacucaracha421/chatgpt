@@ -48,9 +48,10 @@ fn auto_tag_inbox_imports_applies_once_and_skips_unchanged() {
     let last = &first.settings.last.as_ref().unwrap()[FILES[0]];
     assert_eq!(last.error, None);
     assert_eq!(last.imported["taggedAssets"], 1);
-    assert_eq!(last.tagger.as_ref().unwrap().veto, 1);
+    assert_eq!(last.tagger.as_ref().unwrap().veto, 0);
     let c = f.library.connection().unwrap();
     let count: i64 = c.query_row("SELECT COUNT(*) FROM character_decisions", [], |r| r.get(0)).unwrap();
+    assert_eq!(count, 1, "low PixAI scores must preserve the original acceptance");
     drop(c);
     assert!(f.library.run_auto_tag_inbox().unwrap().processed.is_empty());
     Connection::open(f.temp.path().join(FILES[0])).unwrap().execute("INSERT INTO meta VALUES('padding',?1)", ["x".repeat(10000)]).unwrap();

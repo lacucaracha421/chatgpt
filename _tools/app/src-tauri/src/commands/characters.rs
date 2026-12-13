@@ -466,7 +466,7 @@ impl From<Error> for CommandError {
             Error::Stale => "character_stale",
             Error::NotFound => "character_not_found",
             Error::Invalid(_) | Error::InvalidMessage(_) => "invalid_character_request",
-            Error::Worker(_) => "character_runtime_failed",
+            Error::Worker(_) | Error::WorkerResponseTooLarge => "character_runtime_failed",
             Error::InboundTargetNotFound => "character_inbound_exclusion_target_missing",
             Error::InboundAssetChanged => "character_inbound_exclusion_asset_changed",
             Error::InboundProtectedReference => "character_inbound_exclusion_protected_reference",
@@ -1238,98 +1238,6 @@ pub async fn apply_character_subfolder_cleanup(
     .map_err(Into::into)
 }
 
-// -- Claude judges the easy 확인 recommendations (CHAR-CLAUDE-001) -------------------------
-
-/// Whether an Anthropic API key is stored. The key itself is never returned.
-#[tauri::command]
-pub async fn claude_credential_status(
-) -> Result<crate::library::credential::ClaudeCredentialStatus, CommandError> {
-    tauri::async_runtime::spawn_blocking(|| {
-        crate::library::credential::claude_credential_status().map_err(CommandError::from)
-    })
-    .await
-    .map_err(|_| super::background_task_error())?
-}
-
-/// Stores the key (trimmed; empty or malformed is refused) and lets the run look again.
-#[tauri::command]
-pub async fn set_claude_credential(
-    key: String,
-    state: State<'_, AppState>,
-) -> Result<crate::library::credential::ClaudeCredentialStatus, CommandError> {
-    let library = state.current_library();
-    tauri::async_runtime::spawn_blocking(move || {
-        let status = crate::library::credential::set_claude_credentials_os(&key)
-            .map_err(CommandError::from)?;
-        if let Some(library) = library {
-            library.claude_poke();
-        }
-        Ok(status)
-    })
-    .await
-    .map_err(|_| super::background_task_error())?
-}
-
-#[tauri::command]
-pub async fn delete_claude_credential(
-    state: State<'_, AppState>,
-) -> Result<crate::library::credential::ClaudeCredentialStatus, CommandError> {
-    let library = state.current_library();
-    tauri::async_runtime::spawn_blocking(move || {
-        let status =
-            crate::library::credential::delete_claude_credentials_os().map_err(CommandError::from)?;
-        if let Some(library) = library {
-            library.claude_poke();
-        }
-        Ok(status)
-    })
-    .await
-    .map_err(|_| super::background_task_error())?
-}
-
-#[tauri::command]
-pub async fn claude_settings(
-    state: State<'_, AppState>,
-) -> Result<crate::library::character_claude::ClaudeSettings, CommandError> {
-    let library = current_required(state)?;
-    tauri::async_runtime::spawn_blocking(move || library.claude_settings())
-        .await
-        .map_err(|_| super::background_task_error())?
-        .map_err(Into::into)
-}
-
-#[tauri::command]
-pub async fn set_claude_settings(
-    enabled: bool,
-    monthly_cap_usd: f64,
-    state: State<'_, AppState>,
-) -> Result<crate::library::character_claude::ClaudeSettings, CommandError> {
-    let library = current_required(state)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        library.set_claude_settings(enabled, monthly_cap_usd)
-    })
-    .await
-    .map_err(|_| super::background_task_error())?
-    .map_err(Into::into)
-}
-
-/// The run's state and this month's figures, for the settings screen.
-#[tauri::command]
-pub async fn claude_status(
-    state: State<'_, AppState>,
-) -> Result<crate::library::character_claude::ClaudeStatus, CommandError> {
-    let library = current_required(state)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let key_present = crate::library::credential::claude_credential_status()
-            .map(|status| status.configured)
-            .unwrap_or(false);
-        library.claude_status(key_present)
-    })
-    .await
-    .map_err(|_| super::background_task_error())?
-    .map_err(Into::into)
-}
-
 #[tauri::command]
 pub async fn character_reference_reinforcement(
     target_id: String,
@@ -1393,31 +1301,7 @@ pub async fn character_registration_preview(request: crate::library::character_c
     tauri::async_runtime::spawn_blocking(move || library.character_registration_preview(request)).await.map_err(|_| super::background_task_error())?.map_err(Into::into)
 }
 
-#[tauri::command]
-pub async fn claude_member_status(state: State<'_, AppState>) -> Result<crate::library::character_claude::member_run::MemberStatus,CommandError> {
-    let library=current_required(state)?;
-    tauri::async_runtime::spawn_blocking(move || library.member_status()).await.map_err(|_|super::background_task_error())?.map_err(Into::into)
-}
-#[tauri::command]
-pub async fn claude_member_plan(state: State<'_, AppState>) -> Result<crate::library::character_claude::member_run::MemberStatus,CommandError> {
-    let library=current_required(state)?;
-    tauri::async_runtime::spawn_blocking(move || library.member_plan()).await.map_err(|_|super::background_task_error())?.map_err(Into::into)
-}
-#[tauri::command]
-pub async fn claude_member_control(action:String,cap_usd:Option<f64>,plan_id:Option<String>,ongoing_enabled:Option<bool>,state: State<'_, AppState>) -> Result<crate::library::character_claude::member_run::MemberStatus,CommandError> {
-    let library=current_required(state)?;
-    tauri::async_runtime::spawn_blocking(move || library.member_control(&action,cap_usd,plan_id.as_deref(),ongoing_enabled)).await.map_err(|_|super::background_task_error())?.map_err(Into::into)
-}
-#[tauri::command]
-pub async fn claude_member_excluded_folders(state: State<'_, AppState>) -> Result<Vec<crate::library::character_claude::member_run::ExcludedFolder>,CommandError> {
-    let library=current_required(state)?;
-    tauri::async_runtime::spawn_blocking(move || library.member_excluded_folders()).await.map_err(|_|super::background_task_error())?.map_err(Into::into)
-}
-#[tauri::command]
-pub async fn claude_member_set_excluded_folders(ids:Vec<String>,state: State<'_, AppState>) -> Result<Vec<crate::library::character_claude::member_run::ExcludedFolder>,CommandError> {
-    let library=current_required(state)?;
-    tauri::async_runtime::spawn_blocking(move || library.set_member_excluded_folders(&ids)).await.map_err(|_|super::background_task_error())?.map_err(Into::into)
-}
+/// Existing recommendations remain readable after retiring external inference.
 #[tauri::command]
 pub async fn claude_member_recommendations(state: State<'_, AppState>) -> Result<Vec<crate::library::character_shadow_review::ShadowReviewItem>,CommandError> {
     let library=current_required(state)?;

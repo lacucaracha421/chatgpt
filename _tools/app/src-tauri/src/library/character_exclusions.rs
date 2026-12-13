@@ -506,6 +506,7 @@ fn map_character_exclusion_error(error: super::characters::Error) -> LibraryErro
         | Error::Invalid(_)
         | Error::InvalidMessage(_)
         | Error::Stale
-        | Error::Worker(_) => LibraryError::InvalidCloudResponse,
+        | Error::Worker(_)
+        | Error::WorkerResponseTooLarge => LibraryError::InvalidCloudResponse,
     }
 }

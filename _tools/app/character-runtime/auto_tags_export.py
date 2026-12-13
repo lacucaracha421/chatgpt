@@ -1,11 +1,9 @@
-"""Export PixAI tags and optional dual-tagger review signals to import SQLite.
+"""Export PixAI tags and optional character review signals to import SQLite.
 
 Legacy v0.9: --backfill DIR --tags CSV --model pixai-v0.9 --out FILE
 v1.0: --backfill ~/.cache/lakomics-oss/hfjob/out/pixai-lib \
       --tags ~/.cache/lakomics-oss/pixai10/v10_tags.csv --model pixai-v1.0 \
       --manifest ~/.cache/lakomics-oss/pixai10/manifest.json \
-      --canary-backfill ~/.cache/lakomics-oss/hfjob/out/canary-lib \
-      --canary-tags ~/.cache/lakomics-oss/canary/model/selected_tags.csv \
       --target-tags ~/.cache/lakomics-oss/hfjob/maps/target_tags.json --out FILE
 
 Never opens the library. Import remains a full replacement, not an incremental merge:
@@ -102,9 +100,12 @@ def export(backfill: Path, tags_csv: Path, model: str, out: Path,
            daily: Path | None = None, canary_daily: Path | None = None) -> dict:
     if not 0 < min_score <= 1 or (limit_chunks is not None and limit_chunks < 1):
         raise ValueError("invalid threshold or chunk limit")
-    extension = any(p is not None for p in (canary_backfill, canary_tags, target_tags))
-    if extension and not all(p is not None for p in (manifest_path, canary_backfill, canary_tags, target_tags)):
-        raise ValueError("dual-tagger export requires manifest, canary inputs and target tags")
+    extension = target_tags is not None
+    legacy_pair = canary_backfill is not None or canary_tags is not None or canary_daily is not None
+    if extension and manifest_path is None:
+        raise ValueError("character export requires a manifest")
+    if legacy_pair and not (extension and canary_backfill and canary_tags):
+        raise ValueError("incomplete legacy import")
     manifest = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path else None
     if manifest is not None and not isinstance(manifest, dict):
         raise ValueError("manifest must map pack indices to asset ids")
@@ -158,11 +159,11 @@ def export(backfill: Path, tags_csv: Path, model: str, out: Path,
                 if not isinstance(target, str) or not target or not isinstance(tags, list) or not all(isinstance(t, str) and t.strip() for t in tags):
                     raise ValueError("invalid target tag mapping")
                 connection.executemany("INSERT OR IGNORE INTO target_tags VALUES (?,?)", [(target, t) for t in tags])
-            for source, paths, vocab in [
-                ("pixai", chunks, vocabulary),
-                ("canary", sorted(canary_backfill.glob("chunk_*.npz"))[:limit_chunks] + sorted(canary_daily_chunks),
-                 read_vocabulary(canary_tags)),
-            ]:
+            sources = [("pixai", chunks, vocabulary)]
+            if legacy_pair:
+                sources.append(("canary", sorted(canary_backfill.glob("chunk_*.npz"))[:limit_chunks]
+                                + sorted(canary_daily_chunks), read_vocabulary(canary_tags)))
+            for source, paths, vocab in sources:
                 if not paths:
                     raise ValueError(f"no chunks for {source}")
                 connection.executemany("INSERT OR IGNORE INTO tagger_vocabulary VALUES (?,?)",

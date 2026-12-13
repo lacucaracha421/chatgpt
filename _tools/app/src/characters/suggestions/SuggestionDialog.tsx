@@ -66,7 +66,7 @@ export function SuggestionDialog({ suggestion, mode, privacyMode, api, onClose, 
   const candidateCount = candidateImages.length;
   // Every suggested image can be a reference; those outside the series folder move in on saving.
   const choosableImages = [...(detail?.images ?? [])].sort((a, b) =>
-    Number(b.insideSeries) - Number(a.insideSeries) || Number(b.solo) - Number(a.solo) || Math.max(b.pixaiScore, b.canaryScore) - Math.max(a.pixaiScore, a.canaryScore) || a.assetId.localeCompare(b.assetId));
+    Number(b.insideSeries) - Number(a.insideSeries) || Number(b.solo) - Number(a.solo) || b.pixaiScore - a.pixaiScore || a.assetId.localeCompare(b.assetId));
   const replacements = choosableImages.filter(image => !references.includes(image.assetId));
   const movingIn = references.filter(id => detail?.images.some(image => image.assetId === id && !image.insideSeries)).length;
   const preview = choosableImages.find(image => image.assetId === previewId);
@@ -169,11 +169,11 @@ export function SuggestionDialog({ suggestion, mode, privacyMode, api, onClose, 
 function ImageChoice({ image, privacyMode, selected = false, index, disabled, onClick }: {
   image: SuggestionImage; privacyMode: boolean; selected?: boolean; index?: number; disabled: boolean; onClick(): void;
 }) {
-  const both = image.pixaiScore >= .85 && image.canaryScore >= .85;
+  const strong = image.pixaiScore >= .85;
   return <button type="button" className={`character-suggestion-image${selected ? " character-suggestion-image--selected" : ""}`} disabled={disabled} aria-pressed={selected} aria-label={`${image.assetId} 크게 보기`} onClick={onClick}>
     {!privacyMode && <AssetImage draggable={false} src={thumbnailUrl(image.assetId)} alt="" loading="lazy" />}
     {index && <b>{index}</b>}{image.solo && <span className="character-suggestion-image__solo">단독</span>}{!image.insideSeries && <span className="character-suggestion-image__outside">밖</span>}
-    <Badge variant="scrim" className="character-suggestion-image__score" title={`PixAI ${image.pixaiScore.toFixed(3)} · canary ${image.canaryScore.toFixed(3)}`}>{both ? "확실" : "불확실"}</Badge>
+    <Badge variant="scrim" className="character-suggestion-image__score" title={`PixAI ${image.pixaiScore.toFixed(3)}`}>{strong ? "확실" : "불확실"}</Badge>
   </button>;
 }
 
@@ -209,7 +209,7 @@ function ImagePreview({ image, privacyMode, selected, canAdd, onMove, onToggle, 
     </div>
     <div className="character-suggestion-preview__controls">
       <Button aria-label="이전 이미지" onClick={() => onMove(-1)}>←</Button>
-      <span>{image.solo && "단독 · "}<Badge title={`PixAI ${image.pixaiScore.toFixed(2)} · canary ${image.canaryScore.toFixed(2)}`}>{image.pixaiScore >= .85 && image.canaryScore >= .85 ? "확실" : "불확실"}</Badge></span>
+      <span>{image.solo && "단독 · "}<Badge title={`PixAI ${image.pixaiScore.toFixed(2)}`}>{image.pixaiScore >= .85 ? "확실" : "불확실"}</Badge></span>
       <Button aria-label="다음 이미지" onClick={() => onMove(1)}>→</Button>
       <Button disabled={!selected && !canAdd} onClick={onToggle}>{selected ? "레퍼런스에서 제거" : "레퍼런스로"}</Button>
       <Button onClick={onClose}>미리보기 닫기</Button>

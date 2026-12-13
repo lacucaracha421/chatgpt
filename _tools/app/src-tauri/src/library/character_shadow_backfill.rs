@@ -15,9 +15,14 @@ use std::{
         atomic::{AtomicBool, Ordering},
         Arc,
     },
+    time::{Duration, Instant},
 };
 
 const BATCH_SIZE: usize = 32;
+// Each query returns scores and local evidence for the entire roster. Leave
+// space for per-image fields and variable evidence under the 256 KiB line cap.
+const BATCH_PAIRS: usize = 480;
+const CACHE_RETRY_WINDOW: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -34,12 +39,15 @@ pub struct Status {
 pub(super) struct State {
     status: Status,
     pending: VecDeque<Pending>,
+    retry_limit: Option<usize>,
     cancel: Arc<AtomicBool>,
 }
 
-fn take_batch(pending: &mut VecDeque<Pending>) -> Vec<Pending> {
+fn take_batch(pending: &mut VecDeque<Pending>, limit: usize) -> Vec<Pending> {
+    let targets = pending.front().map_or(1, |p| p.outcomes.len().max(1));
+    let limit = limit.min((BATCH_PAIRS / targets).max(1));
     let mut batch = Vec::new();
-    while batch.len() < BATCH_SIZE {
+    while batch.len() < limit {
         let Some(next) = pending.front() else {
             break;
         };
@@ -52,6 +60,26 @@ fn take_batch(pending: &mut VecDeque<Pending>) -> Vec<Pending> {
         batch.push(pending.pop_front().unwrap());
     }
     batch
+}
+
+// Keep the short SQLite timeout used by live scoring. A history write can
+// outlast a concurrent review read without holding the cancel/status lock
+// during backoff or repeating inference for the batch.
+fn retry_cache_write(mut attempt: impl FnMut() -> Result<bool>) -> Result<bool> {
+    let deadline = Instant::now() + CACHE_RETRY_WINDOW;
+    loop {
+        match attempt() {
+            Err(Error::Db(error))
+                if matches!(
+                    error.sqlite_error_code(),
+                    Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked)
+                ) && Instant::now() < deadline =>
+            {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            other => return other,
+        }
+    }
 }
 
 impl Library {
@@ -228,7 +256,8 @@ impl Library {
             if !state.status.running || state.status.preparing {
                 return false;
             }
-            let pending = take_batch(&mut state.pending);
+            let limit = state.retry_limit.unwrap_or(BATCH_SIZE);
+            let pending = take_batch(&mut state.pending, limit);
             if pending.is_empty() {
                 return false;
             }
@@ -262,10 +291,17 @@ impl Library {
             self.publish_shadow_backfill_activity(false);
             return true;
         }
+        // An oversized line is rejected before any response is published.
+        // The pool drops that worker. Retry in order on a fresh idle turn.
+        let split = matches!(result, Err(Error::WorkerResponseTooLarge)) && pending.len() > 1;
+        if split {
+            state.retry_limit = Some(pending.len() / 2);
+        }
         match result {
             Ok(()) => {}
             Err(_)
-                if crate::workload::is_restricted()
+                if split
+                    || crate::workload::is_restricted()
                     || !self.augmentation_idle_allowed(&stop).unwrap_or(false) =>
             {
                 for item in pending.into_iter().skip(completed).rev() {
@@ -425,32 +461,38 @@ impl Library {
             if let Some(pending) = pending {
                 let response = results.next().ok_or(Error::Stale)?;
                 if response["queryAvailable"] == true {
-                    if let Some(source) = sources.get(&pending.asset_id) {
-                        source.verify(self)?;
-                    }
-                    // Fence cancel/restart and recheck manual scope for every image.
-                    let state = self
-                        .character_shadow_backfill
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    if cancel.load(Ordering::Acquire) {
-                        return Err(Error::Stale);
-                    }
-                    if self
-                        .character_shadow_candidate(&pending.asset_id)?
-                        .is_some_and(|p| {
-                            p.content_hash == pending.content_hash && p.outcomes == pending.outcomes
-                        })
-                    {
+                    scored = retry_cache_write(|| {
+                        if !allowed()? {
+                            return Err(Error::Stale);
+                        }
+                        if let Some(source) = sources.get(&pending.asset_id) {
+                            source.verify(self)?;
+                        }
+                        // Fence cancel/restart and recheck scope on every attempt.
+                        let _state = self
+                            .character_shadow_backfill
+                            .lock()
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        if cancel.load(Ordering::Acquire) {
+                            return Err(Error::Stale);
+                        }
+                        if !self
+                            .character_shadow_candidate(&pending.asset_id)?
+                            .is_some_and(|p| {
+                                p.content_hash == pending.content_hash
+                                    && p.outcomes == pending.outcomes
+                            })
+                        {
+                            return Ok(false);
+                        }
                         if cache.is_none() {
                             cache = Some(Cache::open(&self.root)?);
                         }
                         cache.as_mut().unwrap().record_origin(
                             &pending, &policy, &response, rejections, at, "backfill",
                         )?;
-                        scored = true;
-                    }
-                    drop(state);
+                        Ok(true)
+                    })?;
                 }
             }
             progress(scored);
@@ -504,6 +546,60 @@ mod tests {
     }
 
     #[test]
+    fn character_shadow_backfill_retries_commit_after_review_reader_releases_lock() {
+        let temp = tempfile::tempdir().unwrap();
+        let policy: Policy =
+            serde_json::from_str(include_str!("../../../character-runtime/s36_policy.json"))
+                .unwrap();
+        let mut cache = Cache::open(temp.path()).unwrap();
+        let reader =
+            rusqlite::Connection::open(temp.path().join(".cache/characters/s36_shadow.sqlite"))
+                .unwrap();
+        reader
+            .execute_batch("BEGIN; SELECT COUNT(*) FROM scores;")
+            .unwrap();
+        let pending = Pending {
+            asset_id: "image".into(),
+            content_hash: "a".repeat(64),
+            relative_path: "unused".into(),
+            outcomes: BTreeMap::from([("target".into(), "none".into())]),
+            native_at: "2026-01-01T00:00:00Z".into(),
+        };
+        let response = json!({
+            "type":"s36_shadow_result", "assetId":pending.asset_id,
+            "contentHash":pending.content_hash, "featureId":policy.feature_id,
+            "scores":{"target":0.1}, "localVisual":{"target":{"distance":0.1}}
+        });
+        let mut attempts = 0;
+        retry_cache_write(|| {
+            attempts += 1;
+            let result = cache.record_origin(
+                &pending,
+                &policy,
+                &response,
+                100,
+                &pending.native_at,
+                "backfill",
+            );
+            if attempts == 1 {
+                reader.execute_batch("COMMIT").unwrap();
+            }
+            result.map(|_| true)
+        })
+        .unwrap();
+        assert_eq!(attempts, 2);
+        let count: i64 = reader
+            .query_row(
+                "SELECT COUNT(*) FROM scores JOIN local_visual_v1
+             USING(asset_id,target_id,policy_version,content_hash,scored_at)",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 1);
+    }
+
+    #[test]
     fn character_shadow_backfill_batch_boundaries_preserve_rosters_and_order() {
         let make = |index, target: &str| Pending {
             asset_id: format!("asset-{index}"),
@@ -514,15 +610,38 @@ mod tests {
         };
         let mut queue: VecDeque<_> = (0..BATCH_SIZE + 1).map(|i| make(i, "series-a")).collect();
         queue.push_back(make(BATCH_SIZE + 1, "series-b"));
-        assert_eq!(take_batch(&mut queue).len(), BATCH_SIZE);
-        let remainder = take_batch(&mut queue);
+        assert_eq!(take_batch(&mut queue, BATCH_SIZE).len(), BATCH_SIZE);
+        let remainder = take_batch(&mut queue, BATCH_SIZE);
         assert_eq!(remainder.len(), 1);
         assert_eq!(remainder[0].asset_id, format!("asset-{BATCH_SIZE}"));
         assert_eq!(
-            take_batch(&mut queue)[0].outcomes.keys().next().unwrap(),
+            take_batch(&mut queue, BATCH_SIZE)[0]
+                .outcomes
+                .keys()
+                .next()
+                .unwrap(),
             "series-b"
         );
-        assert!(take_batch(&mut queue).is_empty());
+        assert!(take_batch(&mut queue, BATCH_SIZE).is_empty());
+
+        // A full 32-image batch of 35 characters exceeded the worker line cap.
+        for i in 0..32 {
+            let mut image = make(i, "series-c");
+            image.outcomes = (0..35)
+                .map(|n| (format!("target-{n}"), "none".into()))
+                .collect();
+            queue.push_back(image);
+        }
+        let mut seen = Vec::new();
+        while !queue.is_empty() {
+            let batch = take_batch(&mut queue, BATCH_SIZE);
+            assert!(!batch.is_empty() && batch.len() * 35 <= BATCH_PAIRS);
+            seen.extend(batch.into_iter().map(|p| p.asset_id));
+        }
+        assert_eq!(
+            seen,
+            (0..32).map(|i| format!("asset-{i}")).collect::<Vec<_>>()
+        );
     }
 
     #[test]
@@ -553,6 +672,10 @@ for line in sys.stdin:
     results = [{{'type':'s36_shadow_result','assetId':q['assetId'],'contentHash':q['hash'],
                 'featureId':request['featureId'],'queryAvailable':True,
                 'scores':{{t:0.1 for t in request['targets']}}}} for q in queries]
+    if queries[0]['assetId'] == 'batch-32' and len(queries) == 32:
+        # Simulate a second roster with unusually large per-person evidence.
+        for result in results:
+            result['localVisual'] = {{'detail':'x' * 8500}}
     print(json.dumps({{'type':'s36_shadow_batch_result','results':results}}), flush=True)
 "#, baseline=json!(super::super::character_worker::BASELINE), identity=json!(policy.feature_id), log=json!(log))).unwrap();
         {
@@ -618,7 +741,18 @@ for line in sys.stdin:
         assert!(f
             .library
             .advance_character_shadow_backfill(&cfg, Arc::default()));
-        assert_eq!(f.library.character_shadow_backfill_status().scored, 64);
+        // The oversized reply publishes nothing. The fresh worker gets the
+        // same uncommitted queries in two smaller batches.
+        assert_eq!(f.library.character_shadow_backfill_status().scored, 32);
+        for expected in [48, 64] {
+            assert!(f
+                .library
+                .advance_character_shadow_backfill(&cfg, Arc::default()));
+            assert_eq!(
+                f.library.character_shadow_backfill_status().scored,
+                expected
+            );
+        }
         assert!(f
             .library
             .advance_character_shadow_backfill(&cfg, Arc::default()));
@@ -630,8 +764,12 @@ for line in sys.stdin:
             .lines()
             .map(|line| serde_json::from_str(line).unwrap())
             .collect();
-        assert_eq!(requests.len(), 2);
-        assert!(requests.iter().all(|r| r["count"] == 32 && r["at"] == at));
+        let sizes: Vec<_> = requests
+            .iter()
+            .map(|r| r["count"].as_u64().unwrap())
+            .collect();
+        assert_eq!(sizes, [32, 32, 16, 16]);
+        assert!(requests.iter().all(|r| r["at"] == at));
         assert_ne!(requests[0]["snapshot"], requests[1]["snapshot"]);
         let cache =
             rusqlite::Connection::open(f.temp.path().join(".cache/characters/s36_shadow.sqlite"))

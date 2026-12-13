@@ -321,10 +321,10 @@ impl Library {
         let mut statement = connection.prepare(
             "SELECT s.tag,s.asset_id,
                     MAX(CASE WHEN s.source='pixai' THEN s.score ELSE 0 END),
-                    MAX(CASE WHEN s.source='canary' THEN s.score ELSE 0 END)
+                    0.0
              FROM character_relations r
              JOIN assets a ON a.id=r.asset_id AND a.status='normal' AND a.media_kind='image'
-             JOIN asset_tagger_character_scores s ON s.asset_id=r.asset_id
+             JOIN asset_tagger_character_scores s ON s.source='pixai' AND s.asset_id=r.asset_id
              WHERE r.target_id=?1 AND s.score>=?2
                AND NOT EXISTS(SELECT 1 FROM character_target_tagger_tags t WHERE t.tag=s.tag)
                AND NOT EXISTS(SELECT 1 FROM character_suggestion_ignored_tags i WHERE i.tag=s.tag)
@@ -559,7 +559,7 @@ impl Library {
         let linked_tag = match &request.tag {
             Some(tag) => {
                 let available: bool = tx.query_row(
-                    "SELECT EXISTS(SELECT 1 FROM tagger_character_vocabulary WHERE tag=?1)
+                    "SELECT EXISTS(SELECT 1 FROM tagger_character_vocabulary WHERE source='pixai' AND tag=?1)
                      AND NOT EXISTS(SELECT 1 FROM character_target_tagger_tags WHERE tag=?1)
                      AND NOT EXISTS(SELECT 1 FROM character_suggestion_ignored_tags WHERE tag=?1)",
                     [tag],

@@ -170,12 +170,17 @@ const judgedCounts = { automatic: { accepted: 290, rejected: 12 }, recommended: 
 export function previewShadowReviewPage(query: { offset?: number; limit?: number; mode?: string; seriesId?: string }, assets: readonly AssetSummary[]) {
   const doubtful = query.mode === "doubtful";
   const inSeries = !query.seriesId || query.seriesId === PREVIEW_CHARACTER_SERIES_ID;
-  const all = !inSeries ? [] : doubtful
+  const verification = query.mode === "verification";
+  const all = !inSeries ? [] : verification
+    ? candidatePairs.slice(0, 3).map((pair, i) => ({
+      ...shadowItem(pair, "recommended", 0.08, "none", assets),
+      localHint: ["personal", "perPerson", "bothChecks"][i], verificationBox: [0.15, 0.2, 0.72, 0.8],
+    })) : doubtful
     ? doubtfulPairs.map(pair => shadowItem(pair, "none", null, "accepted_automatic", assets))
     : candidatePairs.map(pair => shadowItem(pair, pair.verdict, pair.knn3, "none", assets));
   const offset = query.offset ?? 0, limit = query.limit ?? 40;
   const zero = { pending: 0, accepted: 0, rejected: 0 };
-  const pending = (verdict: "automatic" | "recommended") => candidatePairs.filter(pair => inSeries && pair.verdict === verdict).length;
+  const pending = (verdict: "automatic" | "recommended") => verification ? (verdict === "recommended" ? all.length : 0) : candidatePairs.filter(pair => inSeries && pair.verdict === verdict).length;
   const tiers = { automatic: { pending: doubtful ? 0 : pending("automatic"), ...judgedCounts.automatic }, recommended: { pending: doubtful ? 0 : pending("recommended"), ...judgedCounts.recommended } };
   return {
     items: all.slice(offset, offset + limit), nextOffset: offset + limit < all.length ? offset + limit : null, policyVersion: "s36-knn3-v2",

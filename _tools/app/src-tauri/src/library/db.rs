@@ -4,7 +4,7 @@ use rusqlite::Connection;
 
 use super::{backup, error::LibraryError};
 
-pub(crate) const SCHEMA_VERSION: i64 = 142;
+pub(crate) const SCHEMA_VERSION: i64 = 143;
 
 #[cfg(test)]
 #[path = "db_character_folder_perf_migration_tests.rs"]
@@ -19,6 +19,8 @@ mod character_claude_migration_tests;
 /// whenever a later migration adds objects.
 #[cfg(test)]
 pub(crate) const UNDO_AFTER_102: &str = "
+    DROP TRIGGER IF EXISTS character_shadow_invalidate;
+    DROP TABLE IF EXISTS character_shadow_jobs;
     DROP INDEX IF EXISTS auto_jobs_similarity_pending;
     DROP INDEX IF EXISTS auto_jobs_similarity_failed;
     DROP INDEX IF EXISTS auto_jobs_trash_expired;
@@ -859,6 +861,10 @@ fn migrate_to_latest(connection: &mut Connection, version: i64) -> Result<(), Li
         if version < 142 {
             transaction
                 .execute_batch(include_str!("../../migrations/0142_manga_spine_sources.sql"))?;
+        }
+        if version < 143 {
+            transaction
+                .execute_batch(include_str!("../../migrations/0143_character_shadow_jobs.sql"))?;
         }
         // Validate before commit so a failed migration leaves the old DB intact.
         if transaction

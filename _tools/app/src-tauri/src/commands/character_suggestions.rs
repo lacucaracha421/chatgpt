@@ -2,7 +2,47 @@ use super::{current_required, AppState, CommandError};
 use crate::library::character_suggestions::{
     IgnoredTag, MergeSuggestion, RegisterSuggestion, Suggestion, SuggestionDetail, SuggestionResult,
 };
+use crate::library::{
+    character_discovery::{Discovery, Registration},
+    characters::Target,
+};
 use tauri::State;
+
+#[tauri::command]
+pub async fn discover_characters(
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Discovery, CommandError> {
+    let library = current_required(state)?;
+    let (script, settings) = super::characters::runtime_paths(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let config =
+            crate::library::character_worker::RuntimeConfig::configured(script, &settings)?;
+        library.discover_characters(config)
+    })
+    .await
+    .map_err(|_| super::background_task_error())?
+    .map_err(Into::into)
+}
+
+#[tauri::command]
+pub async fn register_discovery(
+    request: Registration,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Target, CommandError> {
+    let library = current_required(state)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let target = library.register_discovery(request)?;
+        if target.ready && !target.manual_only {
+            super::characters::start_incremental_if_configured(&app, &library);
+        }
+        Ok::<_, crate::library::characters::Error>(target)
+    })
+    .await
+    .map_err(|_| super::background_task_error())?
+    .map_err(Into::into)
+}
 
 #[tauri::command]
 pub async fn character_suggestions(

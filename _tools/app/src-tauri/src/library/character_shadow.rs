@@ -1,4 +1,4 @@
-//! Disposable observations. Nothing in native classification reads this cache.
+//! S36 scoring and placement. The local visual trial only affects review order.
 use super::{
     character_autotag::{Job, Prediction},
     characters::{Error, Result},
@@ -156,8 +156,7 @@ pub(super) struct Pending {
     pub native_at: String,
 }
 
-/// Called inside the final native transaction, after its unchanged publication.
-/// Only SELECTs; failure of observation must never roll back the native result.
+/// Capture the original outcomes in the same transaction as the durable job.
 pub(super) fn observe(c: &Connection, job: &Job, predictions: &[Prediction]) -> Result<Pending> {
     let mut outcomes = BTreeMap::new();
     for p in predictions {
@@ -191,6 +190,25 @@ pub(super) fn snapshot(c: &Connection, pending: &Pending) -> Result<(Value, u64)
     if targets.len() != pending.outcomes.len() {
         return Err(Error::Stale);
     }
+    let mut names = BTreeMap::<String, Vec<String>>::new();
+    let mut pixai = BTreeMap::<String, f64>::new();
+    let mut mappings = c.prepare(
+        "SELECT m.target_id,m.tag,s.score FROM character_target_tagger_tags m
+         LEFT JOIN asset_tagger_character_scores s ON s.tag=m.tag AND s.asset_id=?2
+           AND s.source='pixai' AND EXISTS(SELECT 1 FROM asset_tagger_coverage a
+              WHERE a.asset_id=s.asset_id AND a.source='pixai')
+         WHERE m.target_id IN (SELECT value FROM json_each(?1))",
+    )?;
+    let mut rows = mappings.query(params![ids, pending.asset_id])?;
+    while let Some(row) = rows.next()? {
+        let target: String = row.get(0)?;
+        if let Some(score) = row.get::<_, Option<f64>>(2)? {
+            let best = pixai.entry(target.clone()).or_default();
+            *best = best.max(score);
+        }
+        names.entry(target).or_default().push(row.get(1)?);
+    }
+    let local_query = json!({"hash": pending.content_hash, "names": names, "pixai": pixai});
     let references = c.prepare("SELECT r.target_id,r.asset_hash,'anchor',NULL FROM character_references r JOIN assets a ON a.id=r.asset_id AND a.content_hash=r.asset_hash AND a.status='normal' AND a.media_kind='image' WHERE r.target_id IN (SELECT value FROM json_each(?1)) UNION ALL SELECT r.target_id,r.asset_hash,'learned',r.created_at FROM character_learned_references r JOIN assets a ON a.id=r.asset_id AND a.content_hash=r.asset_hash AND a.status='normal' AND a.media_kind='image' WHERE r.target_id IN (SELECT value FROM json_each(?1))")?
         .query_map([&ids], |r| Ok(json!({"target_id":r.get::<_,String>(0)?,"asset_hash":r.get::<_,String>(1)?,"kind":r.get::<_,String>(2)?,"created_at":r.get::<_,Option<String>>(3)?})))?
         .collect::<std::result::Result<Vec<_>,_>>()?;
@@ -238,7 +256,7 @@ pub(super) fn snapshot(c: &Connection, pending: &Pending) -> Result<(Value, u64)
         |r| r.get::<_, i64>(0),
     )? as u64;
     Ok((
-        json!({"targets":targets,"references":references,"regions":regions,"decisions":decisions,"images":images,"policy":super::character_augmentation::policy()}),
+        json!({"localQuery":local_query,"targets":targets,"references":references,"regions":regions,"decisions":decisions,"images":images,"policy":super::character_augmentation::policy()}),
         rejections,
     ))
 }
@@ -342,6 +360,13 @@ impl Cache {
         if !cache_has_origin(&tx)? {
             tx.execute_batch("ALTER TABLE scores ADD COLUMN origin TEXT NOT NULL DEFAULT 'live'; PRAGMA user_version=1;")?;
         }
+        // Separate from scores so older workers and placement rules keep their contract.
+        tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS local_visual_v1 (
+             asset_id TEXT NOT NULL, target_id TEXT NOT NULL, policy_version TEXT NOT NULL,
+             content_hash TEXT NOT NULL, scored_at TEXT NOT NULL, evidence TEXT NOT NULL,
+             PRIMARY KEY(asset_id,target_id,policy_version))",
+        )?;
         // Finds the newest policy without reading every score (see `character_shadow_review`).
         tx.execute_batch(
             "CREATE INDEX IF NOT EXISTS scores_by_time ON scores(scored_at, policy_version)",
@@ -400,10 +425,26 @@ impl Cache {
         for (target, &score) in &parsed {
             let peers = peer_scores_for(target, &parsed, None);
             let verdict = policy.verdict_with_peers(score, &peers, rejections);
-            tx.execute("INSERT INTO scores(asset_id,content_hash,target_id,knn3,verdict,policy_version,feature_id,native_outcome,native_at,scored_at,prior_manual_rejections,origin) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)
+            let recorded = tx.execute("INSERT INTO scores(asset_id,content_hash,target_id,knn3,verdict,policy_version,feature_id,native_outcome,native_at,scored_at,prior_manual_rejections,origin) VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12)
             ON CONFLICT(asset_id,target_id,policy_version) DO UPDATE SET content_hash=excluded.content_hash,knn3=excluded.knn3,verdict=excluded.verdict,feature_id=excluded.feature_id,native_outcome=excluded.native_outcome,native_at=excluded.native_at,scored_at=excluded.scored_at,prior_manual_rejections=excluded.prior_manual_rejections,origin=excluded.origin
             WHERE NOT (excluded.origin='backfill' AND scores.origin='live' AND julianday(scores.scored_at)>=julianday(excluded.scored_at))",
                 params![pending.asset_id,pending.content_hash,target,score,verdict,policy.version,policy.feature_id,pending.outcomes[target],pending.native_at,at,rejections as i64,origin])?;
+            if recorded == 1 {
+                if let Some(evidence) = response["localVisual"].get(target).filter(|v| v.is_object()) {
+                    tx.execute(
+                        "INSERT OR REPLACE INTO local_visual_v1
+                         (asset_id,target_id,policy_version,content_hash,scored_at,evidence)
+                         VALUES(?1,?2,?3,?4,?5,?6)",
+                        params![pending.asset_id, target, policy.version, pending.content_hash,
+                                at, evidence.to_string()],
+                    )?;
+                } else {
+                    tx.execute(
+                        "DELETE FROM local_visual_v1 WHERE asset_id=?1 AND target_id=?2 AND policy_version=?3",
+                        params![pending.asset_id, target, policy.version],
+                    )?;
+                }
+            }
         }
         tx.commit()?;
         Ok(())
@@ -413,11 +454,12 @@ impl Cache {
 impl Library {
     pub(super) fn score_character_shadow(
         &self,
-        pending: Pending,
+        work: &super::character_shadow_queue::Work,
         config: &super::character_worker::RuntimeConfig,
         stop: std::sync::Arc<std::sync::atomic::AtomicBool>,
     ) -> Result<()> {
         use std::io::Write;
+        let pending = &work.pending;
         let cache = self.root.join(".cache/characters");
         let ready =
             self.character_worker_pool
@@ -434,7 +476,7 @@ impl Library {
         let (snapshot, rejections, at) = {
             let mut c = self.connection()?;
             let tx = c.transaction()?;
-            let (snapshot, rejections) = snapshot(&tx, &pending)?;
+            let (snapshot, rejections) = snapshot(&tx, pending)?;
             (snapshot, rejections, chrono::Utc::now().to_rfc3339())
         };
         let mut file = tempfile::NamedTempFile::new()?;
@@ -457,13 +499,19 @@ impl Library {
             )));
         }
         source.verify(self)?;
-        Cache::open(&self.root)?.record(&pending, &policy, &response, rejections, &at)?;
-        let learning = {
-            let c = self.connection()?;
-            let ids = pending.outcomes.keys().cloned().collect::<Vec<_>>();
-            self.learning_targets(&c, &ids)
-        };
-        let published = self.publish_s36(&pending, &policy, &response, rejections, &learning)?;
+        let mut c = self.connection()?;
+        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        // A newer generation cancels this result. Any error before commit,
+        // including a busy cache, leaves the original work available.
+        if !work.finish(&tx)? {
+            return Ok(());
+        }
+        Cache::open(&self.root)?.record(pending, &policy, &response, rejections, &at)?;
+        let ids = pending.outcomes.keys().cloned().collect::<Vec<_>>();
+        let learning = self.learning_targets(&tx, &ids);
+        let published =
+            self.publish_s36_in(&tx, pending, &policy, &response, rejections, &learning)?;
+        tx.commit()?;
         if published > 0 {
             eprintln!(
                 "S36 automatic classification: {published} for {}",
@@ -519,12 +567,7 @@ impl Library {
         Ok(cleared)
     }
 
-    /// Stage 3. For a character 학습 인식 places (see `LearningTargets`), an automatic verdict
-    /// becomes an automatic acceptance. Any earlier decision for the pair (manual, automatic
-    /// or cleared) wins, and scope and content are rechecked in this write transaction.
-    ///
-    /// Nothing is settled between the two recognizers: when 기본 인식 already placed another
-    /// character on the same person, the pair stays an open 인식 추천 for a person to decide.
+    #[cfg(test)]
     pub(super) fn publish_s36(
         &self,
         pending: &Pending,
@@ -533,12 +576,29 @@ impl Library {
         rejections: u64,
         learning: &super::character_shadow_review::LearningTargets,
     ) -> Result<usize> {
-        if learning.is_empty() {
-            return Ok(0);
-        }
-        let scores = response["scores"].as_object().ok_or(Error::Stale)?;
         let mut c = self.connection()?;
         let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let count = self.publish_s36_in(&tx, pending, policy, response, rejections, learning)?;
+        tx.commit()?;
+        Ok(count)
+    }
+
+    /// Stage 3. For a character 학습 인식 places (see `LearningTargets`), an automatic verdict
+    /// becomes an automatic acceptance. Any earlier decision for the pair (manual, automatic
+    /// or cleared) wins, and scope and content are rechecked in this write transaction.
+    ///
+    /// Nothing is settled between the two recognizers: when 기본 인식 already placed another
+    /// character on the same person, the pair stays an open 인식 추천 for a person to decide.
+    fn publish_s36_in(
+        &self,
+        tx: &Connection,
+        pending: &Pending,
+        policy: &Policy,
+        response: &Value,
+        rejections: u64,
+        learning: &super::character_shadow_review::LearningTargets,
+    ) -> Result<usize> {
+        let scores = response["scores"].as_object().ok_or(Error::Stale)?;
         let current: Option<String> = tx
             .query_row(
                 "SELECT content_hash FROM assets WHERE id=?1 AND status='normal' AND media_kind='image'",
@@ -555,7 +615,7 @@ impl Library {
         // already-judged ones still take part, so they can block a look-alike, but only
         // open pairs of characters it places are written.
         let crops = response["crops"].as_object();
-        let autotag_targets = self.character_autotag_targets(&tx, &pending.asset_id)?;
+        let autotag_targets = self.character_autotag_targets(tx, &pending.asset_id)?;
         let parsed_scores: BTreeMap<String, Option<f64>> = scores
             .iter()
             .map(|(id, val)| (id.clone(), val.as_f64().filter(|v| v.is_finite())))
@@ -587,22 +647,35 @@ impl Library {
             }
         }
         for (score, target) in winners.into_values() {
-            // A closer character that 학습 인식 does not place yet still wins its person.
-            if !learning.owns(&target.id) {
+            // Check current links again under the write lock. Characters without a
+            // known PixAI name can still use their established manual gallery.
+            let (linked, matched): (bool, bool) = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM character_target_tagger_tags m
+                    JOIN tagger_character_vocabulary v ON v.tag=m.tag AND v.source='pixai'
+                    WHERE m.target_id=?1),
+                 EXISTS(SELECT 1 FROM character_target_tagger_tags m
+                    JOIN tagger_character_vocabulary v ON v.tag=m.tag AND v.source='pixai'
+                    JOIN asset_tagger_character_scores s ON s.tag=m.tag AND s.source='pixai'
+                    JOIN asset_tagger_coverage a ON a.asset_id=s.asset_id AND a.source=s.source
+                    WHERE m.target_id=?1 AND s.asset_id=?2 AND s.score>=?3)",
+                params![target.id, pending.asset_id, super::auto_tags::CHARACTER_MIN_SCORE],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            if !matched && (linked || !learning.owns(&target.id)) {
                 continue;
             }
-            // As in B36, only agreement recommendations may reach automatic acceptance.
+            // Only strong PixAI recommendations may reach automatic acceptance.
             let earlier: bool = tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM character_decisions WHERE target_id=?1 AND source_asset_id=?2)
                  OR EXISTS(SELECT 1 FROM character_tagger_candidates WHERE target_id=?1 AND asset_id=?2 AND asset_hash=?3
-                           AND NOT (reason='recommendation' AND pixai_score>=0.85 AND canary_score>=0.85))",
+                           AND NOT (reason='recommendation' AND pixai_score>=0.85))",
                 params![target.id, pending.asset_id, pending.content_hash],
                 |r| r.get(0),
             )?;
             if earlier {
                 continue;
             }
-            if placed_by_base_on_same_person(&tx, &pending.asset_id, &target.id, crops)? {
+            if placed_by_base_on_same_person(tx, &pending.asset_id, &target.id, crops)? {
                 continue;
             }
             let mut snapshot = json!({
@@ -614,6 +687,7 @@ impl Library {
                     "knn3": score,
                     "priorManualRejections": rejections,
                     "automaticScope": true,
+                    "taggerAgreement": matched,
                 },
                 "references": target.usable_references().collect::<Vec<_>>(),
             });
@@ -626,7 +700,7 @@ impl Library {
                 snapshot["prediction"]["queryCrop"] = json!(crop);
             }
             self.accept_s36_in(
-                &tx,
+                tx,
                 &target,
                 &pending.asset_id,
                 &pending.content_hash,
@@ -634,7 +708,6 @@ impl Library {
             )?;
             published += 1;
         }
-        tx.commit()?;
         Ok(published)
     }
 
@@ -772,9 +845,17 @@ mod tests {
                 .unwrap();
         let mut response = json!({"type":"s36_shadow_result","assetId":pending.asset_id,"contentHash":pending.content_hash,"featureId":p.feature_id,"scores":{target.id.clone():0.1}});
         let mut cache = Cache::open(f.temp.path()).unwrap();
+        response["localVisual"] = json!({target.id.clone(): {"distance":0.08,"crop":0,
+            "margin":0.07,"marginCrop":0,"positiveGroups":4,"negativeGroups":3,"contested":false}});
         cache.record(&pending, &p, &response, 100, "first").unwrap();
+        let visual_count = |c: &Connection| {
+            c.query_row("SELECT COUNT(*) FROM local_visual_v1", [], |r| r.get::<_, i64>(0)).unwrap()
+        };
+        assert_eq!(visual_count(&cache.0), 1);
+        response["localVisual"] = Value::Null;
         response["scores"][&target.id] = Value::Null;
         cache.record(&pending, &p, &response, 99, "second").unwrap();
+        assert_eq!(visual_count(&cache.0), 0);
         let row: (i64, String, String) = cache
             .0
             .query_row("SELECT COUNT(*),verdict,scored_at FROM scores", [], |r| {
@@ -928,6 +1009,32 @@ mod tests {
                "featureId":"a".repeat(64),"queryAvailable":true,"scores":{target: score}})
     }
     #[test]
+    fn live_pixai_and_s36_can_place_before_personal_learning() {
+        let (f, target, policy, pending) = s36_fixture();
+        super::super::tagger_review::tests::signals(&f, &target, 0.92, 0.0);
+        let mut result = response(&pending, &target.id, 0.05);
+        result["localVisual"] = json!({target.id.clone(): {"harukaScore": 0.99}});
+        let publish = || {
+            f.library
+                .publish_s36(&pending, &policy, &result, 100, &LearningTargets::default())
+                .unwrap()
+        };
+        let c = f.library.connection().unwrap();
+        let (data, _) = snapshot(&c, &pending).unwrap();
+        assert_eq!(data["localQuery"]["pixai"][&target.id], 0.92);
+        c.execute("UPDATE asset_tagger_character_scores SET score=0.12 WHERE source='pixai'", [])
+            .unwrap();
+        drop(c);
+        assert_eq!(publish(), 0);
+        f.library
+            .connection()
+            .unwrap()
+            .execute("UPDATE asset_tagger_character_scores SET score=0.92 WHERE source='pixai'", [])
+            .unwrap();
+        assert_eq!(publish(), 1);
+    }
+
+    #[test]
     fn s36_publication_tagger_agreement_requires_automatic_verdict() {
         let (f, target, policy, pending) = s36_fixture();
         let s36 = LearningTargets::of([target.id.clone()]);
@@ -936,7 +1043,7 @@ mod tests {
             ("recommendation", 0.9, 0.9, 0.11, 100, false),
             ("recommendation", 0.9, 0.9, 0.9, 100, false),
             ("recommendation", 0.9, 0.9, 0.05, 99, false),
-            ("recommendation", 0.9, 0.849, 0.05, 100, false),
+            ("recommendation", 0.9, 0.0, 0.05, 100, true),
             ("recommendation", 0.849, 0.9, 0.05, 100, false),
             ("veto", 0.2, 0.2, 0.05, 100, false),
             ("veto", 0.9, 0.9, 0.05, 100, false),

@@ -10,7 +10,6 @@ import numpy as np
 
 from character_augmentation import S36FeatureCache
 from character_encoder import feature_id
-from feature_cache import extraction_fingerprint
 from replay_eval import Features, Replay, duplicate_groups, time_ns
 from s36_shadow import handle, score, score_batch, GalleryFeatures, MAX_BATCH_QUERIES
 from holdout_rules import current_policy
@@ -30,6 +29,82 @@ def dataset():
 
 
 class ShadowTests(unittest.TestCase):
+    def test_two_heads_add_review_evidence_without_replacing_body_or_publication_scores(self):
+        data = dataset()
+        data["targets"].append({"id": "other", "series_id": "s", "enabled": True})
+        images = {}
+        for i, c in enumerate("abcdef"):
+            images[c*64] = feature(c*64, i//3)
+            data["decisions"].append({
+                "target_id": "t" if i < 3 else "other", "asset_hash": c*64,
+                "origin": "manual", "sequence": i+1, "decision": "accepted",
+                "created_at": "2026-01-01T00:00:00Z",
+            })
+        h = "7"*64
+        images[h] = feature(h, 0)
+        heads = feature(h, 0, 1).vectors
+        now = time_ns("2026-02-01T00:00:00Z")
+        before = score(data, images, h, now)
+        local, batch = {}, []
+        self.assertEqual(score(data, images, h, now, local=local, heads=heads), before)
+        self.assertEqual(score_batch(data, images, [h], now, local=batch, heads={h: heads}), [before])
+        self.assertEqual(batch, [local])
+        self.assertEqual(local["other"]["headDistance"], 0.)
+        self.assertEqual(local["other"]["distance"], .5)
+        self.assertEqual(len(images[h].vectors), 1)
+
+    def test_local_feedback_is_per_person_and_excludes_query_relatives(self):
+        data = dataset()
+        images = {c*64: feature(c*64, axis) for c, axis in zip("abcdefg", [0,0,0,1,1,1,0])}
+        images["q"*64] = feature("q"*64, 1, 0)
+        for i, h in enumerate(images):
+            data["decisions"].append({
+                "target_id": "t", "asset_hash": h, "origin": "manual", "sequence": i,
+                "decision": "accepted" if i < 3 else "rejected",
+                "created_at": "2026-01-01T00:00:00Z",
+            })
+        now = time_ns("2026-02-01T00:00:00Z")
+        groups = {"g"*64: "q"*64}
+        live, batch = {}, []
+        original = score(data, images, "q"*64, now, groups=groups, local=live)
+        self.assertEqual(score_batch(data, images, ["q"*64], now, groups=groups, local=batch), [original])
+        self.assertEqual(batch, [live])
+        self.assertEqual(live["t"]["negativeGroups"], 3)
+        self.assertEqual(live["t"]["marginCrop"], 1)
+        self.assertGreater(live["t"]["margin"], 0)
+        data["decisions"][5]["decision"] = "cleared"
+        latest = {}
+        score(data, images, "q"*64, now, groups=groups, local=latest)
+        self.assertIsNone(latest["t"]["margin"])
+
+    def test_personal_and_multi_person_checks_do_not_change_canonical_scores(self):
+        data = dataset()
+        data["references"] = []
+        images = {"q"*64: feature("q"*64, 0, 1)}
+        for target, axis in (("t", 0), ("second", 1), ("other", 2)):
+            if target != "t":
+                data["targets"].append({"id": target, "series_id": "s", "enabled": True})
+            for i in range(10):
+                h = hashlib.sha256(f"{target}{i}".encode()).hexdigest()
+                images[h] = feature(h, axis if i < 5 else 3)
+                data["decisions"].append({
+                    "sequence": len(data["decisions"])+1, "target_id": target,
+                    "asset_hash": h, "origin": "manual",
+                    "decision": "accepted" if i < 5 else "rejected",
+                    "created_at": "2026-01-01T00:00:00Z",
+                })
+        now = time_ns("2026-02-01T00:00:00Z")
+        baseline = score(data, images, "q"*64, now, groups={})
+        live, batch = {}, []
+        self.assertEqual(score(data, images, "q"*64, now, groups={}, local=live), baseline)
+        self.assertEqual(score_batch(data, images, ["q"*64], now, groups={}, local=batch), [baseline])
+        self.assertEqual(batch, [live])
+        self.assertEqual(live["t"]["verification"], {
+            "personal": True, "multiple": True, "box": [0, 0, 16, 16],
+        })
+        self.assertEqual(live["second"]["verification"]["box"], [20, 0, 36, 16])
+        self.assertNotIn("verification", live["other"])
+
     def test_matches_calibration_witness_one_vote_per_image_and_knn3(self):
         data = dataset()
         data["decisions"] = [{"sequence": 1, "target_id": "t", "asset_hash": "b"*64,
@@ -70,9 +145,8 @@ class ShadowTests(unittest.TestCase):
             path = root / "image.png"; path.write_bytes(b"fixture-source")
             h = hashlib.sha256(path.read_bytes()).hexdigest()
             cache = root / ".cache/characters"
-            b36 = cache / extraction_fingerprint(); b36.mkdir(parents=True)
             base = feature(h, 0)
-            np.savez(b36 / (h+".npz"), content_hash=h, boxes=np.asarray(base.boxes), vectors=base.vectors, fallback=False)
+            S36FeatureCache(cache, cleanup=False).write(base)
             encoder = Mock(); encoder.extract.return_value = base
             model = SimpleNamespace(cache_root=cache, encoder_for=Mock(return_value=encoder))
             S36FeatureCache(cache, cleanup=False).write(feature("a"*64, 0))
@@ -84,14 +158,15 @@ class ShadowTests(unittest.TestCase):
             self.assertEqual(first["type"], "s36_shadow_result")
             self.assertEqual(first["scores"], {"t": 0.0})
             self.assertEqual(handle(model, request), first)
-            encoder.extract.assert_called_once()
-            model.encoder_for.assert_called_once()
+            encoder.extract.assert_not_called()
+            model.encoder_for.assert_not_called()
             with self.assertRaisesRegex(ValueError, "identity"):
                 handle(model, {**request, "featureId": "f"*64})
             with self.assertRaisesRegex(ValueError, "roster"):
                 handle(model, {**request, "targets": ["foreign"]})
             self.assertIsNone(handle(model, {**request, "mediaKind": "video"})["scores"]["t"])
-            np.savez(b36 / (h+".npz"), content_hash=h, boxes=np.empty((0,4),dtype=np.int32), vectors=base.vectors, fallback=True)
+            base.fallback, base.boxes = True, []
+            S36FeatureCache(cache, cleanup=False).write(base)
             self.assertIsNone(handle(model, request)["scores"]["t"])
             # The complete request never opens any database.
             with patch("sqlite3.connect", side_effect=AssertionError("DB forbidden")):
@@ -111,8 +186,8 @@ class ShadowTests(unittest.TestCase):
                  patch.object(scan_worker.sys, "stdin", Mock()), \
                  patch.object(scan_worker.threading, "Thread"), \
                  patch.object(scan_worker.queue, "Queue", return_value=inbox), \
-                 patch.object(scan_worker, "Runtime"), \
-                 patch.object(scan_worker, "FeatureCache", return_value=cache), \
+                 patch.object(scan_worker, "configured_encoder"), \
+                 patch.object(scan_worker, "PrimaryCache", return_value=cache), \
                  patch.object(scan_worker, "emit") as emit, \
                  patch("character_augmentation.augmenter", return_value=(Mock(), None)), \
                  patch("s36_shadow.handle", side_effect=ValueError("fixture failure") if fail else None, return_value=response):
@@ -308,16 +383,12 @@ class ShadowTests(unittest.TestCase):
                 handle(model, {**request, "queries": queries})
                 self.assertLessEqual(model.shadow_features.bytes, 1)
 
-    def test_history_batch_extracts_only_missing_queries_using_native_geometry(self):
-        from feature_cache import FeatureCache
+    def test_history_batch_extracts_only_missing_s36_queries(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             cache = S36FeatureCache(root / "cache", cleanup=False)
             cache.write(feature("a"*64, 0))
             cache.write(feature("c"*64, 0))
-            native = FeatureCache.__new__(FeatureCache)
-            native.root = root / "cache" / extraction_fingerprint()
-            native.root.mkdir(parents=True)
             queries = [{"assetId": "cached", "hash": "c"*64}]
             for name in ("missing", "fallback", "no-geometry"):
                 path = root / name
@@ -325,13 +396,15 @@ class ShadowTests(unittest.TestCase):
                 h = hashlib.sha256(name.encode()).hexdigest()
                 queries.append({"assetId": name, "hash": h,
                                 "path": str(path), "mediaKind": "image"})
-                if name != "no-geometry":
-                    base = feature(h, 0)
-                    if name == "fallback":
-                        base.fallback = True; base.boxes = []
-                    native._write(native.root / (h + ".npz"), base)
+                if name == "no-geometry":
+                    queries[-1].pop("path")
+            def extract(path, h):
+                result = feature(h, 0)
+                if path.name == "fallback":
+                    result.fallback, result.boxes = True, []
+                return result
             encoder = Mock()
-            encoder.extract.side_effect = lambda path, h, boxes: feature(h, 0)
+            encoder.extract.side_effect = extract
             model = SimpleNamespace(cache_root=root / "cache", encoder_for=Mock(return_value=encoder))
             snapshot = root / "snapshot.json"
             snapshot.write_text(json.dumps(dataset()))
@@ -345,11 +418,10 @@ class ShadowTests(unittest.TestCase):
             result = handle(model, request)["results"]
             self.assertEqual([r["queryAvailable"] for r in result], [True, True, False, False])
             self.assertEqual([r["scores"]["t"] for r in result], [0, 0, None, None])
-            encoder.extract.assert_called_once()
-            self.assertEqual(encoder.extract.call_args.args[2], [(0, 0, 16, 16)])
-            # A repeat uses the newly written S36 cache, including resident invalidation.
+            self.assertEqual(encoder.extract.call_count, 2)
+            # A repeat uses the newly written S36 cache, including fallback.
             self.assertEqual(handle(model, request)["results"], result)
-            encoder.extract.assert_called_once()
+            self.assertEqual(encoder.extract.call_count, 2)
             with self.assertRaisesRegex(ValueError, "preempted"):
                 handle(model, request, cancelled=lambda: True)
 

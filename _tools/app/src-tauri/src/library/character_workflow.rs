@@ -35,6 +35,14 @@ pub struct CharacterReviewCompletionRequest {
 
 impl Library {
     pub fn create_manual_character(&self, request: ManualCharacterRequest) -> Result<Target> {
+        self.create_character_from_images(request, None)
+    }
+
+    pub(super) fn create_character_from_images(
+        &self,
+        request: ManualCharacterRequest,
+        discovery: Option<&[super::character_discovery::Example]>,
+    ) -> Result<Target> {
         let ids = request.asset_ids.into_iter().collect::<BTreeSet<_>>();
         let name = request.display_name.trim();
         if ids.is_empty() || ids.len() > 200 || name.is_empty() {
@@ -60,14 +68,36 @@ impl Library {
         if duplicate {
             return Err(Error::Invalid("같은 이름의 캐릭터가 이미 있습니다."));
         }
+        if let Some(images) = discovery {
+            super::character_discovery::validate_selection(
+                &transaction,
+                &request.series_id,
+                images,
+            )?;
+        }
         for asset_id in &ids {
             // Choosing a child series from a container moves only the explicit
             // selection, atomically with creation, and never enrolls rechecks.
             let from_container: bool = transaction.query_row("WITH RECURSIVE tree(root,id) AS (SELECT classification_id,classification_id FROM classification_containers UNION ALL SELECT tree.root,e.id FROM tree JOIN classification_entries e ON e.parent_id=tree.id) SELECT EXISTS(SELECT 1 FROM tree a JOIN tree b ON a.root=b.root JOIN asset_classifications ac ON ac.classification_id=b.id WHERE a.id=?1 AND ac.asset_id=?2)", params![request.series_id,asset_id], |r|r.get(0))?;
-            if from_container && character_hub::candidate_media_mode(&transaction, &request.series_id, asset_id, false, true).is_err() {
-                Self::set_asset_classification_cause_in(&transaction, &super::models::SetAssetClassification {
-                    asset_ids: vec![asset_id.clone()], classification_id: Some(request.series_id.clone()),
-                }, super::character_autotag::Cause::AutomaticFinalization)?;
+            if discovery.is_none()
+                && from_container
+                && character_hub::candidate_media_mode(
+                    &transaction,
+                    &request.series_id,
+                    asset_id,
+                    false,
+                    true,
+                )
+                .is_err()
+            {
+                Self::set_asset_classification_cause_in(
+                    &transaction,
+                    &super::models::SetAssetClassification {
+                        asset_ids: vec![asset_id.clone()],
+                        classification_id: Some(request.series_id.clone()),
+                    },
+                    super::character_autotag::Cause::AutomaticFinalization,
+                )?;
             }
             character_hub::candidate_media_mode(
                 &transaction,
@@ -77,12 +107,18 @@ impl Library {
                 true,
             )?;
         }
-        let thumbnail: Option<String> =
-            ids.iter().find_map(|asset_id| {
-                transaction.query_row(
-                "SELECT id FROM assets WHERE id=?1 AND status='normal' AND media_kind='image'",
-                [asset_id], |r| r.get(0),
-            ).ok()
+        let thumbnail: Option<String> = discovery
+            .and_then(|items| items.first().map(|image| image.asset_id.clone()))
+            .or_else(|| {
+                ids.iter().find_map(|asset_id| {
+                    transaction
+                        .query_row(
+                            "SELECT id FROM assets WHERE id=?1 AND status='normal' AND media_kind='image'",
+                            [asset_id],
+                            |r| r.get(0),
+                        )
+                        .ok()
+                })
             });
         let id = uuid::Uuid::new_v4().to_string();
         let now = chrono::Utc::now().to_rfc3339();
@@ -107,7 +143,21 @@ impl Library {
                 scan_id: None,
             },
         )?;
-        let result = self.read_character_target(&transaction, &id)?;
+        let mut result = self.read_character_target(&transaction, &id)?;
+        if let Some(images) = discovery {
+            let references = images
+                .iter()
+                .take(8)
+                .map(|i| i.asset_id.clone())
+                .collect::<Vec<_>>();
+            result = self.replace_character_references_selection_in(
+                &transaction,
+                &id,
+                result.revision,
+                &references,
+                true,
+            )?;
+        }
         transaction.commit()?;
         Ok(result)
     }

@@ -19,10 +19,10 @@ scope(series_id,id) AS (
 pairs AS MATERIALIZED (
  SELECT evidence.tag,evidence.asset_id,
  MAX(CASE WHEN evidence.source='pixai' THEN evidence.score ELSE 0 END) AS pixai,
- MAX(CASE WHEN evidence.source='canary' THEN evidence.score ELSE 0 END) AS canary
+ 0.0 AS canary
  FROM asset_tagger_character_scores evidence INDEXED BY tagger_scores_suggestion_threshold
  CROSS JOIN assets a ON a.id=evidence.asset_id AND a.status='normal' AND a.media_kind='image'
- WHERE evidence.score>=0.85
+ WHERE evidence.source='pixai' AND evidence.score>=0.85
  AND NOT EXISTS(SELECT 1 FROM asset_classifications ac JOIN character_excluded_folders x ON x.id=ac.classification_id WHERE ac.asset_id=evidence.asset_id)
  AND EXISTS(SELECT 1 FROM tagger_character_vocabulary v WHERE v.source=evidence.source AND v.tag=evidence.tag)
  AND NOT EXISTS(SELECT 1 FROM character_target_tagger_tags t WHERE t.tag=evidence.tag)
@@ -30,11 +30,11 @@ pairs AS MATERIALIZED (
  GROUP BY evidence.tag,evidence.asset_id
 ),
 ranked AS (
- SELECT *,ROW_NUMBER() OVER(PARTITION BY tag ORDER BY MAX(pixai,canary) DESC,asset_id) AS rank FROM pairs
+ SELECT *,ROW_NUMBER() OVER(PARTITION BY tag ORDER BY pixai DESC,asset_id) AS rank FROM pairs
 ),
 counts AS (
- SELECT tag,COUNT(*) AS images,SUM(pixai>=0.85 AND canary>=0.85) AS both_count,
- SUM(pixai>=0.85) AS pixai_count,SUM(canary>=0.85) AS canary_count,
+ SELECT tag,COUNT(*) AS images,0 AS both_count,
+ SUM(pixai>=0.85) AS pixai_count,0 AS canary_count,
  json_group_array(asset_id) FILTER(WHERE rank<=4) AS samples
  FROM ranked GROUP BY tag HAVING COUNT(*)>=?1
 ),
@@ -186,7 +186,7 @@ fn list_in_sql(c: &Connection, minimum: usize, sql: &str) -> Result<Vec<Suggesti
 
 fn ensure_available(c: &Connection, tag: &str) -> Result<()> {
     let available: bool = c.query_row(
-        "SELECT EXISTS(SELECT 1 FROM tagger_character_vocabulary WHERE tag=?1)
+        "SELECT EXISTS(SELECT 1 FROM tagger_character_vocabulary WHERE source='pixai' AND tag=?1)
          AND NOT EXISTS(SELECT 1 FROM character_target_tagger_tags WHERE tag=?1)
          AND NOT EXISTS(SELECT 1 FROM character_suggestion_ignored_tags WHERE tag=?1)",
         [tag],
@@ -211,12 +211,12 @@ fn detail_in(c: &Connection, tag: &str, series: Option<&str>) -> Result<Suggesti
         )
         SELECT a.id,a.content_hash,
           MAX(CASE WHEN s.source='pixai' THEN s.score ELSE 0 END),
-          MAX(CASE WHEN s.source='canary' THEN s.score ELSE 0 END),
+          0.0,
           EXISTS(SELECT 1 FROM asset_classifications ac JOIN scope ON scope.id=ac.classification_id WHERE ac.asset_id=a.id),
           EXISTS(SELECT 1 FROM assets asset WHERE asset.id=a.id {solo_filter}) AS solo
         FROM asset_tagger_character_scores s
         JOIN assets a ON a.id=s.asset_id AND a.status='normal' AND a.media_kind='image'
-        WHERE s.tag=?1
+        WHERE s.source='pixai' AND s.tag=?1
           AND NOT EXISTS(SELECT 1 FROM asset_classifications ac JOIN character_excluded_folders x ON x.id=ac.classification_id WHERE ac.asset_id=a.id)
         GROUP BY a.id
         HAVING MAX(s.score)>=0.85 ORDER BY solo DESC,MAX(s.score) DESC,a.id"
@@ -390,7 +390,7 @@ impl Library {
         let c = self.connection()?;
         if ignored {
             let known: bool = c.query_row(
-                "SELECT EXISTS(SELECT 1 FROM tagger_character_vocabulary WHERE tag=?1)",
+                "SELECT EXISTS(SELECT 1 FROM tagger_character_vocabulary WHERE source='pixai' AND tag=?1)",
                 [tag],
                 |r| r.get(0),
             )?;

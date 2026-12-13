@@ -2330,19 +2330,48 @@ fn character_shadow_queue_publication_is_unchanged_on_off_and_failure() {
             serde_json::from_str::<Value>(&prediction).unwrap()["state"],
             "recommended"
         );
-        let changes = c.total_changes();
         drop(c);
         assert!(f
             .library
             .character_relations_for_asset("asset-5")
             .unwrap()
             .is_empty());
-        let queued = f.library.character_incremental.lock().unwrap().shadow.len();
+        let queued = f
+            .library
+            .character_incremental_status()
+            .unwrap()
+            .shadow
+            .remaining;
         assert_eq!(queued, usize::from(mode != "off"));
+        // Interrupt a score write with another SQLite writer. Restart with
+        // a real, persisted retry and no in-memory engine or worker.
+        let mut f = f;
+        if mode == "on" {
+            let _cache = crate::library::character_shadow::Cache::open(f.temp.path()).unwrap();
+            let blocker = rusqlite::Connection::open(
+                f.temp.path().join(".cache/characters/s36_shadow.sqlite"),
+            )
+            .unwrap();
+            blocker.execute_batch("BEGIN IMMEDIATE").unwrap();
+            assert!(f
+                .library
+                .advance_character_shadow(&config, Arc::default())
+                .unwrap());
+            blocker.execute_batch("ROLLBACK").unwrap();
+            let counts = f.library.character_incremental_status().unwrap().shadow;
+            assert_eq!((counts.remaining, counts.failed), (1, 1));
+            drop(f.library);
+            f.library = Library::open(f.temp.path()).unwrap();
+            let c = f.library.connection().unwrap();
+            assert!(shadow_queue::next(&c).unwrap().is_none());
+            c.execute("UPDATE character_shadow_jobs SET retry_at=0", [])
+                .unwrap();
+        }
         if mode != "off" {
             assert!(f
                 .library
-                .advance_character_shadow(&config, Arc::new(AtomicBool::new(false))));
+                .advance_character_shadow(&config, Arc::new(AtomicBool::new(false)))
+                .unwrap());
             assert!(f
                 .library
                 .character_incremental
@@ -2367,17 +2396,15 @@ fn character_shadow_queue_publication_is_unchanged_on_off_and_failure() {
                 .lines()
                 .filter(|line| *line == "start")
                 .count(),
-            1,
-            "shadow refusal must preserve the native session"
+            if mode == "on" { 2 } else { 1 },
+            "only the simulated restart should start a new worker"
         );
         let c = f.library.connection().unwrap();
         let after:(String,String,i64,i64)=c.query_row("SELECT state,review_state,(SELECT COUNT(*) FROM character_autotag_predictions),(SELECT COUNT(*) FROM character_decisions) FROM character_autotag_jobs WHERE asset_id='asset-5'",[],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).unwrap();
         assert_eq!(before, after);
-        assert_eq!(
-            c.total_changes(),
-            changes,
-            "shadow must issue no library SQL writes"
-        );
+        let jobs = shadow_queue::counts(&c).unwrap();
+        let expected = usize::from(mode == "failure");
+        assert_eq!((jobs.remaining, jobs.failed), (expected, expected));
         let after_prediction: String = c
             .query_row(
                 "SELECT result_json FROM character_autotag_predictions WHERE target_id=?1",
@@ -2857,33 +2884,15 @@ fn broad_folder_rule_is_off_by_default_and_hides_without_deleting() {
 
 #[test]
 fn tagger_pending_blocks_native_automatic_pass_and_manual_reaccept_sticks() {
-    use crate::library::tagger_review::tests::{automatic, signals};
-    for veto in [false, true] {
+    for reason in ["veto", "recommendation"] {
         let f = Fixture::new();
         let t = f.ready("Tagger");
         add_learned_reference(&f, &t.id);
-        signals(
-            &f,
-            &t,
-            if veto { 0.2 } else { 0.9 },
-            if veto { 0.2 } else { 0.9 },
-        );
-        if veto {
-            automatic(&f, &t);
-        }
-        let p = f.library.preview_tagger_review().unwrap();
-        f.library.apply_tagger_review(&p.preview_token).unwrap();
-        // Registration also queues one-tagger recommendations; those remain blocked.
-        if !veto {
-            f.library
-                .connection()
-                .unwrap()
-                .execute(
-                    "UPDATE character_tagger_candidates SET canary_score=0.2 WHERE target_id=?1",
-                    [&t.id],
-                )
-                .unwrap();
-        }
+        // Older pending rows remain visible but a Canary-only match cannot approve them.
+        f.library.connection().unwrap().execute(
+            "INSERT INTO character_tagger_candidates SELECT ?1,id,content_hash,?2,0.2,0.9,'now' FROM assets WHERE id='asset-5'",
+            params![t.id, reason],
+        ).unwrap();
         for manual in [false, true] {
             if manual {
                 let t = f.library.get_character_target(&t.id).unwrap();
@@ -3021,7 +3030,7 @@ fn tagger_agreement_requires_native_acceptance_and_preserves_manual_rejection() 
             .unwrap();
         tx.commit().unwrap();
         drop(c);
-        let accepted = pixai >= 0.85 && canary >= 0.85 && native_accepts && !manual_reject;
+        let accepted = pixai >= 0.85 && native_accepts && !manual_reject;
         assert_eq!(
             !f.library
                 .character_relations_for_asset("asset-5")
@@ -3160,4 +3169,74 @@ fn s36_catch_up_skips_scored_references_and_reuses_the_score_cache() {
         0,
         "a series without a learning character must not resolve references even without a cached score"
     );
+}
+
+#[test]
+fn character_shadow_queue_bulk_restart_and_replacement() {
+    let f = Fixture::new();
+    let target = f.ready("Bulk");
+    {
+        let mut c = f.library.connection().unwrap();
+        let tx = c.transaction().unwrap();
+        for i in 0..600 {
+            let id = format!("bulk-{i}");
+            let hash = format!("{i:064x}");
+            tx.execute(
+                "INSERT INTO assets(id,content_hash,media_kind,original_name,relative_path,
+                    thumbnail_relative_path,byte_size,width,height,collected_at,status)
+                 VALUES(?1,?2,'image',?1,?1,?1,1,1,1,'2026-01-01','normal')",
+                params![id, hash],
+            )
+            .unwrap();
+            tx.execute(
+                "INSERT INTO character_autotag_jobs(asset_id,generation,content_hash,relative_path,
+                    classification_ids,state,review_state,updated_at)
+                 VALUES(?1,1,?2,?1,'[]','completed','unresolved','2026-01-01')",
+                params![id, hash],
+            )
+            .unwrap();
+            let pending = crate::library::character_shadow::Pending {
+                asset_id: id.clone(),
+                relative_path: id,
+                native_at: "2026-01-01".into(),
+                content_hash: hash,
+                outcomes: BTreeMap::from([(target.id.clone(), "recommended".into())]),
+            };
+            shadow_queue::enqueue(&tx, &pending, Some(1)).unwrap();
+        }
+        tx.commit().unwrap();
+        // A crash between calculation and placement rolls back the acknowledgement.
+        let tx = c.transaction().unwrap();
+        let interrupted = shadow_queue::next(&tx).unwrap().unwrap();
+        assert!(interrupted.finish(&tx).unwrap());
+        tx.rollback().unwrap();
+    }
+    drop(f.library);
+    let library = Library::open(f.temp.path()).unwrap();
+    let mut c = library.connection().unwrap();
+    let tx = c.transaction().unwrap();
+    assert_eq!(shadow_queue::counts(&tx).unwrap().remaining, 600);
+    let old = shadow_queue::next(&tx).unwrap().unwrap();
+    assert_eq!(old.pending.asset_id, "bulk-0");
+    tx.execute(
+        "UPDATE character_autotag_jobs SET generation=2,state='pending' WHERE asset_id='bulk-0'",
+        [],
+    )
+    .unwrap();
+    tx.execute(
+        "UPDATE character_autotag_jobs SET state='completed' WHERE asset_id='bulk-0'",
+        [],
+    )
+    .unwrap();
+    shadow_queue::enqueue(&tx, &old.pending, Some(2)).unwrap();
+    assert!(!old.finish(&tx).unwrap());
+    let mut seen = BTreeSet::new();
+    while let Some(work) = shadow_queue::next(&tx).unwrap() {
+        assert_eq!(work.pending.outcomes[&target.id], "recommended");
+        assert!(seen.insert(work.pending.asset_id.clone()));
+        assert!(work.finish(&tx).unwrap());
+    }
+    assert_eq!(seen.len(), 600);
+    assert_eq!(shadow_queue::counts(&tx).unwrap().remaining, 0);
+    tx.commit().unwrap();
 }

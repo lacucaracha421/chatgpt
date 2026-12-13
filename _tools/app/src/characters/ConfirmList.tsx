@@ -73,7 +73,8 @@ const decisionText = (decision: Decision) => decision === "rejected" ? "아님" 
 export function ConfirmList({ scope, targets, classifications, privacyMode = false, onClose, onChanged, sources = confirmSources, decisions = taggerDecisionApi }: Props) {
   const [activeScope, setActiveScope] = useState(scope);
   const [switchTo, setSwitchTo] = useState<ConfirmScope | null>(null);
-  const [overview] = useState(() => getConfirmOverviewRead(sources));
+  const verification = !!scope?.verification;
+  const [overview] = useState(() => verification ? undefined : getConfirmOverviewRead(sources));
   const [items, setItems] = useState<ConfirmItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [loaded, setLoaded] = useState(false);
@@ -140,9 +141,10 @@ export function ConfirmList({ scope, targets, classifications, privacyMode = fal
   }
 
   const readScope = useMemo<ConfirmScope>(() => ({
+    ...(verification ? { verification: true } : {}),
     ...(requestedScope?.series ? { series: requestedScope.series } : {}),
     ...(requestedScope?.target ? { target: requestedScope.target } : {}),
-  }), [requestedScope?.series?.id, requestedScope?.target?.id, requestedScope?.series?.name, requestedScope?.target?.name]);
+  }), [verification, requestedScope?.series?.id, requestedScope?.target?.id, requestedScope?.series?.name, requestedScope?.target?.name]);
 
   // Old content stays until the new read lands; marks and the open image keep their place across a reload.
   useEffect(() => {
@@ -460,7 +462,7 @@ export function ConfirmList({ scope, targets, classifications, privacyMode = fal
   const sameImage = current ? [...judged.current.values()].filter(j => j.item.assetId === current.assetId && j.item.targetId !== current.targetId) : [];
   const scopeName = [activeScope?.series?.name, activeScope?.target?.name].filter(Boolean).join(" › ");
   const session = [...judged.current.values()];
-  const scopedJudgments = session.filter(({ item }) => targetId ? item.targetId === targetId : seriesId ? item.seriesId === seriesId : false);
+  const scopedJudgments = verification ? session : session.filter(({ item }) => targetId ? item.targetId === targetId : seriesId ? item.seriesId === seriesId : false);
   const done = loaded && items.length === 0 && failed.length === 0 && scopedJudgments.length > 0;
   const accepted = scopedJudgments.filter(judgment => judgment.decision !== "rejected").length;
   const rejected = scopedJudgments.length - accepted;
@@ -515,13 +517,14 @@ export function ConfirmList({ scope, targets, classifications, privacyMode = fal
     });
   }
   const tabs: (ConfirmKind | "all")[] = ["all", ...CONFIRM_KINDS.filter(candidate => counts[candidate] > 0)];
-  const allFailed = failed.length === CONFIRM_KINDS.length;
+  const allFailed = verification ? failed.length > 0 : failed.length === CONFIRM_KINDS.length;
+  const heading = verification ? "추가 확정 검증" : "확인";
   const markedCount = markedShown.length;
   const applyLabel = markedCount === 0 ? "모두 맞음" : restCount === 0 ? `아님 ${markedCount.toLocaleString()}장 처리` : `아님 ${markedCount.toLocaleString()}장 빼고 나머지 맞음`;
   const intro = !gridSeen.current;
   useEffect(() => { if (!zooming && ordered.length > 0) gridSeen.current = true; }, [zooming, ordered.length]);
 
-  return <Dialog open variant="fullscreen" title="확인" onClose={close}
+  return <Dialog open variant="fullscreen" title={heading} onClose={close}
     onKeyDown={event => {
       if (bulkAsk || switchTo || event.nativeEvent.isComposing) return;
       if (event.altKey || event.ctrlKey || event.metaKey) return;
@@ -541,15 +544,16 @@ export function ConfirmList({ scope, targets, classifications, privacyMode = fal
       else if (key === "arrowdown" || key === "s") { event.preventDefault(); skip(); }
       else if (key === "f" && current) { event.preventDefault(); setOriginalKey(current.key); }
     }}>
-    <section className="confirm-list" aria-label="확인">
+    <section className="confirm-list" aria-label={heading}>
       <header className="confirm-list__header">
-        <h2>확인</h2>
+        <h2>{heading}</h2>
         {scopeName && <small className="confirm-list__scope">{scopeName}</small>}
+        {verification ? <small className="confirm-list__scope" aria-live="polite">맞음 {accepted} · 아님 {rejected}</small> :
         <div className="confirm-list__tabs" role="tablist" aria-label="확인 종류">
           {tabs.map(tab => <button key={tab} type="button" role="tab" aria-selected={activeKind === tab} disabled={busy} onClick={() => chooseKind(tab)}>
             {tab === "all" ? "전체" : confirmKindLabel[tab]} <span className="numeric">{counts[tab === "all" ? "total" : tab].toLocaleString()}</span>
           </button>)}
-        </div>
+        </div>}
         <span className="confirm-list__remaining" aria-live="polite">남은 항목 <b className="numeric">{(activeKind === "all" ? counts.total : counts[activeKind]).toLocaleString()}</b></span>
         <Button size="icon" variant="ghost" aria-label="확인 닫기" onClick={close}><XMarkIcon aria-hidden="true" /></Button>
       </header>
@@ -620,7 +624,7 @@ export function ConfirmList({ scope, targets, classifications, privacyMode = fal
               ? null
               : <div className="confirm-list__empty">
                 <div className="confirm-list__empty-block" aria-busy={switchTo !== null || undefined}>
-                  <h3>{done ? `${activeScope?.target?.name ?? activeScope?.series?.name} 확인 끝` : "확인할 항목이 없습니다"}</h3>
+                  <h3>{done ? verification ? "추가 확정 검증 완료" : `${activeScope?.target?.name ?? activeScope?.series?.name} 확인 끝` : "확인할 항목이 없습니다"}</h3>
                   {done ? <>
                     <p className="confirm-list__meta numeric">맞음 {accepted.toLocaleString()} · 아님 {rejected.toLocaleString()}</p>
                     {!nextCharacter && <p className="confirm-list__empty-copy">{overview && overview.failed.length === 0 ? "모두 확인했습니다" : "이 범위의 확인을 마쳤습니다"}</p>}
@@ -631,7 +635,7 @@ export function ConfirmList({ scope, targets, classifications, privacyMode = fal
                       {nextCharacter && <Button disabled={busy} onClick={close}>닫기 <kbd>Esc</kbd></Button>}
                     </div>
                   </> : <>
-                    <p className="confirm-list__empty-copy">새 이미지 분석 시 여기에 표시</p>
+                    <p className="confirm-list__empty-copy">{verification ? "새 이미지를 분석할 때 추가 후보가 생기면 여기에 표시해요." : "새 이미지 분석 시 여기에 표시"}</p>
                     <Button size="sm" disabled={loading} onClick={retry}>새로고침</Button>
                   </>}
                   {last && <Button size="sm" variant="ghost" disabled={busy || switchTo !== null} onClick={() => void undo()}>되돌리기: {last.item.targetName} {decisionText(last.decision)} <kbd>Z</kbd></Button>}
@@ -671,6 +675,9 @@ function failedNames(failed: BulkResult["failed"]): string {
 }
 
 function reasonNote(item: ConfirmItem): string | null {
+  if (item.localHint === "bothChecks") return "개인 학습과 인물별 비교가 같은 캐릭터를 골랐어요.";
+  if (item.localHint === "personal") return "이전에 맞음·아님으로 판단한 이미지에서 배운 특징과 일치해요.";
+  if (item.localHint === "perPerson") return "표시된 인물의 외형과 PixAI가 찾은 이름이 일치해요.";
   if (item.kind === "recheck") {
     return item.recognition?.doubtful
       ? `${item.targetName} 자동 분류 · 학습 인식 불일치 (틀리면 '아님')`

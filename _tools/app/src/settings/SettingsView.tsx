@@ -41,7 +41,6 @@ import { APP_ZOOM_LEVELS } from "../preferences/uiPreferences";
 import { useCaseSounds } from "../preferences/caseSoundPreference";
 import { SettingsGroup, SettingsRow, StatusWord } from "../shared/ui/SettingsRow";
 import { ConfirmLine, CredentialRow, InlineEdit } from "./CredentialRow";
-import { ClaudeSettings } from "./ClaudeSettings";
 import { AnimationSettings } from "./AnimationSettings";
 import { AutoJobsSettings, AutoJobsSummary, useAutoJobs } from "./AutoJobsSettings";
 
@@ -563,11 +562,8 @@ export function SettingsView({ restoring, onRestore, onExit, onImportFolder, met
             {mangaRootError && <p className="settings-view__row-message" role="alert">{mangaRootError}</p>}
             {libraryError && <p className="settings-view__row-message" role="alert">{libraryError}</p>}
           </SettingsGroup>
-          <SettingsGroup title="캐릭터" help="새·대기 이미지 자동 분류 · 넓은 폴더 인식은 상위 폴더 바로 아래 이미지까지 포함">
+          <SettingsGroup title="캐릭터" help="넓은 폴더 인식은 상위 폴더 바로 아래 이미지까지 포함합니다. PC에서 이름과 외형, 이전 판단을 비교해 인식 추천 순서를 정합니다. 이 비교로 자동 등록하지는 않습니다.">
             {library ? <CharacterAutomationSettings disabled={pending} onBusyChange={() => undefined} /> : <p className="settings-view__status">라이브러리 없음</p>}
-          </SettingsGroup>
-          <SettingsGroup title="Claude" help="확인 목록 후보를 레퍼런스와 비교해 자동 판정 · 애매한 항목만 남김 (이미지·레퍼런스 Anthropic 전송)">
-            {library ? <ClaudeSettings disabled={pending} /> : <p className="settings-view__status">라이브러리 없음</p>}
           </SettingsGroup>
           <SettingsGroup title="자동 태그" help="자동 태그만 갱신 · 직접 입력한 태그는 유지">
             {library ? <AutoTagSettings disabled={pending} /> : <p className="settings-view__status">라이브러리 없음</p>}

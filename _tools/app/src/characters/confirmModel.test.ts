@@ -28,7 +28,7 @@ it("merges the lists, one item per character and image, under the highest kind",
   ]);
   expect(confirmCounts(items)).toEqual({ recognition: 2, tag: 1, recheck: 3, total: 6 });
   expect(items[0]!.tags).toEqual({ reason: "recommendation", sure: true });
-  expect(items.find(item => item.assetId === "c")!.tags).toEqual({ reason: "recommendation", sure: false });
+  expect(items.find(item => item.assetId === "c")!.tags).toEqual({ reason: "recommendation", sure: true });
   // References come from the recognition list when it has them, else from the character.
   expect(items.find(item => item.assetId === "c")!.referenceAssetIds).toEqual([]);
   expect(items.find(item => item.assetId === "b")!.referenceAssetIds).toEqual(["r1", "r2", "r3", "r4"]);
