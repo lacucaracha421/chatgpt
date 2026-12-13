@@ -1,6 +1,6 @@
 # Lakomics Companion
 
-Current source: **3.5.64**, checked on 2026-10-22 at `2e8db984`. This identifies source, not a newly reloaded or installed browser build.
+Current source: **3.5.72**. See the manifest for the version to reload.
 
 The active extension is `extension-list/`. Load this directory as the unpacked
 extension. After updating it, reload the extension and the collecting page so the
@@ -58,27 +58,27 @@ once. Older servers returning 404 retain local behavior and the legacy profile
 order synchronization. The new server module must be registered separately;
 installing this extension alone does not activate the endpoint.
 
-## Right-click menu (Lakomics Companion 3.5)
+## Image translation and browser menus
 
-The extension is named Lakomics Companion. A plain right click on an HTTP(S) page
-opens the Lakomics menu (a closed Shadow DOM host in the top layer; ContextMenu or
-Shift+F10 opens it from the keyboard). Shift+right click always opens Chrome's
-own menu, as do pages with their own menu, an armed or open collector gesture,
-excluded sites and the disabled switch. Options has a "우클릭 메뉴" section with
-an enable switch (default on), one excluded host per line and the Shift hint.
+On desktop, right-click an image and choose 이미지 번역 from the browser menu.
+Lakomics never replaces that menu or intercepts its keyboard shortcuts. Sites that
+block the browser menu retain their own behavior. On desktop and touch devices,
+the collector also supports dragging its center outward on an image. Translation
+from the browser menu works without a paired collector. The native selection
+command 표지 찾기 remains available on HTTPS pages.
 
-Version 3.5.35 also installs the menu in child frames, including inherited
-about:blank/srcdoc documents. Exclusions follow the top page host; page save is
-available only in the top frame and captures the whole tab. Each frame owns its
-menu, translation, and picker surfaces, positioned within its viewport.
+Settings show one section at a time. 이미지 번역 has its own switch, model,
+background and excluded sites. The former menu switch and priority list are
+ignored. Existing site exclusions still apply, including to subdomains and
+frames of the excluded top page. On excluded sites the browser command can
+remain visible but does not send an image. An absent model key opens the
+corresponding input in 번역 공통. The worker holds the keys.
 
-Videos and audio offer usable HTTP(S) addresses; blob/MediaSource addresses are
-hidden. Videos also offer poster and current-frame PNG downloads. CORS/DRM
-restrictions show a Korean explanation. Saving a canvas frame to Lakomics still
-needs an image-byte upload API: the existing capture API accepts remote HTTPS
-URLs only. The menu explains this limitation instead of sending unusable data.
-HTTP image translation and Lakomics collection explain the HTTPS-original
-requirement; direct clipboard actions are hidden without the Clipboard API.
+For unpacked installs on Windows, the source folder must be readable when the
+browser starts. If the checkout lives on a virtual drive that mounts after login,
+fully exit and reopen the browser after the drive is ready before trying to
+load the same directory again. A different unpacked path may have a different
+extension ID and separate local settings.
 
 Arca Live picker (`arca.live/b/*/write*` only): the toolbar button beside
 "이미지 업로드" or Alt+Shift+L opens a docked desktop panel or portrait tablet
@@ -89,34 +89,7 @@ never submits a post. Desktop tries the configured PC picker connection first,
 then the paired server; tablet uses the server relay. PC-only changes must be
 published before server browsing can show them. Pairing/connection setup is in options.
 
-On touch devices, links and selected text keep the browser's native actions.
-Holding an image opens the save picker. The custom context menu is desktop-only.
-
-Order: Lakomics actions first (translation, 표지 찾기), then the browser group
-(복사, 잘라내기/붙여넣기/모두 선택 in fields, link and image actions, 다른 이름으로
-저장, 뒤로/앞으로/새로고침). Copy is not forced to the top and there is no Google
-search item. 표지 찾기 appears only when the selection holds a product code and
-sends it straight to Lakomics (the same `av-send` path as the page button), then
-shows a toast. The menu fades in over 80 ms (opacity only) like Chrome's native
-menu and closes instantly; result blocks and toasts keep their own motion, and
-`prefers-reduced-motion` disables the animations.
-
-Translation uses the existing OpenRouter/Anthropic/Neuralwatt settings (`translation:context`
-requests; page scripts never see keys). 한국어로 번역 shows a result block below the
-selected paragraph, 일본어/영어로 번역해서 복사 copies through an offscreen
-document, and 일본어/영어/한국어로 바꾸기 replaces the selection in a field with
-one undo step. Image, link and page "다른 이름으로 저장" use
-`chrome.downloads` with `saveAs`; page saving uses `chrome.pageCapture`.
-
-In 3.5.10, the arc collector returns to saving only; a single-finger 500 ms media
-hold still opens it. For translation, land two touch pointers within 150 ms and
-hold both still for 350 ms after the second lands (at most 10 px movement each).
-The midpoint resolves through the normal save candidate finder: an image opens
-image-text translation; elsewhere, including video, toggles page-body translation
-with the right-click menu's state and setup rules. A second finger cancels a pending
-single-finger hold. Movement, early release, a late second finger or a third finger
-cancels translation without taking over browser pinch/scroll gestures. Disabled,
-excluded and extension-owned UI are bypassed. Missing API keys open settings.
+Holding an image on touch devices opens the save picker.
 The image popover has a 저장 button beside 모두 복사 when the collector can save
 that image. It opens the same folder/temporary-save picker at the image centre,
 temporarily fades and disables the popover while the picker is open, then restores
@@ -131,7 +104,7 @@ image translation also close it).
 이미지 글자 번역 (`translation:image`): the worker fetches the image (https only,
 redirects followed, 8 MB, `image/*`; an auth/CORS failure falls back to the
 already loaded `<img>` drawn on a canvas by the page), shrinks the long edge to
-1568 px as JPEG, and asks the vision-capable "이미지 글자 번역 모델" (options; Claude
+1568 px as JPEG, and asks the vision-capable image model (options; Claude
 or Gemini, plus Neuralwatt DeepSeek V4.1 Flash; default Sonnet 5.5) for `{lines:[{original, korean}]}`. The result
 opens in a popover beside the image with a skeleton after 400 ms, the original
 under each Korean line, 모두 복사, Escape/close, and a 다시 시도 on failure.
@@ -146,33 +119,14 @@ long lists scroll while the header and footer remain visible. On desktop,
 before dragging it follows the image and closes when the image leaves view.
 Positioned image notes default to paper-colour covers, with centred horizontal
 Korean and light text on dark backgrounds. The translation-cover option in the
-context-menu section switches between paper and the previous card style on the next render. Covers
+이미지 번역 section switches between paper and the previous card style on the next render. Covers
 stay on their own text boxes; all labels paint above all covers. The worker samples
 the prepared image's dominant background colour; older results or sampling failures
 use white. Saving still uses the existing original/Korean/box whitelist, so the
 optional in-memory `paper` field does not change the saved translation contract.
 Results are cached in memory per image URL and model for the tab session.
 
-페이지 번역 (`translation:page`, 3.5.28): Google-Translate-style in-place translation of
-the whole visible page (navigation, buttons, captions and comments included; code,
-fields, scripts, hidden text, Korean text, `translate="no"` and our own UI are left
-alone). Each block is sent as one sentence, and a block with several text nodes
-carries `⟦1⟧…⟦/1⟧` markers so the answer is written back node by node and links and
-inline formatting stay. The worker checks that every marker comes back once and in
-order (one corrective request); the page checks again and otherwise asks for the
-block as plain text and puts it into its longest text node. Turning the translation
-off restores the exact original text (kept per text node); the stored translation
-returns without the model. A MutationObserver (300 ms debounce, own writes ignored)
-translates later additions and changes; routes inside a single-page app keep the job
-going. Work is lazy: in or near the viewport first, the rest as the user scrolls,
-three requests at a time, identical texts once, a soft limit of 800 blocks before
-"계속 번역", and the shared translation cache plus an in-page memory avoid asking
-twice. Hovering a translated block for 400 ms (or a 450 ms touch press) shows its
-original in a small floating note. A short per-block fade (110 ms, none with reduced
-motion) marks new text. The options page (우클릭 메뉴 → 페이지 번역 방식) can switch back
-to the earlier "원문 아래에 보기" cards (body text only). A status chip at the top right
-shows the progress and toggles 원문만 보기 / 번역 보기; the menu item switches to
-번역 숨기기 / 번역 보기 while a translation exists. Leaving the page ends the job.
+## Translation usage
 
 사용량 (`src/usage.js`, 3.5.29): every paid AI call is logged in `chrome.storage.local`
 (`lakomics:usage:v1`) by feature (X 번역, 우클릭 번역, 페이지 번역, 이미지 글자, 유튜브 자막),
@@ -181,17 +135,9 @@ list-price table (Haiku 5.5, Sonnet 5.5). Neuralwatt cost uses prompt/completion
 and verified 2026-10-21 rates for DeepSeek V4 Flash and V4.1 Flash. OpenRouter cost comes from
 `usage.cost` in its answer (requested with `usage: { include: true }`); a call whose cost is
 unknown shows as "비용 모름". Calls that were billed but rejected and retried are counted too.
-The log keeps per-day totals for 400 days and the last 50 jobs (one page translation run, one
-image, one right-click translation, one YouTube video, X auto translation per day). Writes
-are serialized and coalesced (1.5 s). The earlier YouTube running total
-(`lakomics:youtube:usage:total`) is folded in once as "기록 시작 전 유튜브". The options page
-has a 사용량 section (오늘 / 이번 달 / 전체 per feature, recent jobs, 사용량 기록 지우기); the
-page translation status chip shows what the run cost so far.
-
-New permissions: `clipboardRead`, `clipboardWrite`, `pageCapture`, `offscreen`.
-The Chrome context-menu entry "표지 찾기" (Shift+right click) now sends the code
-instead of opening a lookup page. The X translation card uses the same block
-style as the menu result (no coloured stripe, faint tint, header with close).
+The log retains daily totals for 400 days and the latest 50 jobs. Older
+selection and page translation entries remain visible when they have usage.
+The 사용량 section shows costs and tokens for today, this month and all time.
 
 ## AV code sending (3.0.0.44 / 3.0.0-alpha.44)
 

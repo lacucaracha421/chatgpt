@@ -1,4 +1,6 @@
-# Right-click menu coverage audit
+# Right-click menu coverage audit (historical)
+
+The custom menu and priority hosts were retired in 3.5.72. See the [current guide](../README.md#image-translation-and-browser-menus).
 
 Code-level audit for COLLECTOR-MENU-SCOPE-001, 2026-10-16. No live site,
 installed-browser, PDF runtime, or tablet acceptance was performed.

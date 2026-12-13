@@ -8,8 +8,8 @@
   const scroll = (node, block = "start") => node.scrollIntoView?.({ block, behavior: reduced() ? "auto" : "smooth" });
   let state = null, preview = null, busy = false, translation = {}, youtube = {}, desiredAutoLike = null;
   let loadGeneration = 0;
-  let context = { enabled: true, excludedHosts: [] };
-  const contextKey = "lakomics:context-menu:v1";
+  let imageOptions = { imageEnabled: true, excludedHosts: [] };
+  const imageSettingsKey = "lakomics:context-menu:v1";
   const queues = new Map(), statuses = new WeakMap();
   const desiredTranslation = new Map(), desiredYoutube = new Map();
 
@@ -244,7 +244,7 @@
   const hasKey = p => Boolean(p === "gemini" ? translation.hasGeminiKey : p === "neuralwatt" ? translation.hasNeuralwattKey : p === "anthropic" ? translation.hasAnthropicKey : translation.hasOpenRouterKey);
   const providerLabel = p => p === "gemini" ? "Google Gemini" : p === "neuralwatt" ? "Neuralwatt" : p === "anthropic" ? "Anthropic" : "OpenRouter";
   const PROVIDERS = ["openrouter", "gemini", "anthropic", "neuralwatt"];
-  function goKey(p) { const field = $(keyId(p)); scroll(field.closest(".key"), "center"); field.focus({ preventScroll: true }); }
+  function goKey(p) { showSection($("translation-section")); const field = $(keyId(p)); scroll(field.closest(".key"), "center"); field.focus({ preventScroll: true }); }
   function keyMeta(id, p, visible = true, prefix = "") {
     const node = $(id); node.hidden = !visible; node.replaceChildren();
     if (!visible) return;
@@ -269,11 +269,11 @@
     $(id).replaceChildren(...children); $(id).value = selected || "";
   }
   function relationships() {
-    const x = provider(translation.model), cm = provider(translation.contextModel || translation.model), image = provider(translation.imageModel);
+    const x = provider(translation.model), image = provider(translation.imageModel);
     const yt = ytProvider($("youtube-model")?.value || youtube.model);
     keyMeta("translation-model-key-meta", x);
     keyMeta("translation-fallback-key-meta", provider(translation.fallbackModel), Boolean(translation.fallbackModel));
-    keyMeta("context-menu-model-key-meta", cm); keyMeta("context-menu-image-model-key-meta", image);
+    keyMeta("image-model-key-meta", image, imageOptions.imageEnabled);
     keyMeta("translation-enabled-key-meta", x, $("translation-enabled").checked && !hasKey(x));
     keyMeta("youtube-enabled-key-meta", yt, $("youtube-enabled").checked && !hasKey(yt), `${providerLabel(yt)} `);
     keyMeta("youtube-model-key-meta", yt);
@@ -282,17 +282,15 @@
     const uses = [
       ["X 번역", x, $("translation-enabled").checked],
       ["보조 모델", translation.fallbackModel ? provider(translation.fallbackModel) : null, $("translation-enabled").checked],
-      ["우클릭 번역", cm, context.enabled], ["페이지 번역", cm, context.enabled],
-      ["이미지 글자 번역", image, context.enabled], ["YouTube 자막", yt, $("youtube-enabled").checked],
+      ["이미지 번역", image, imageOptions.imageEnabled], ["YouTube 자막", yt, $("youtube-enabled").checked],
     ];
     let needed = false;
     for (const p of PROVIDERS) {
-      const id = keyId(p), present = hasKey(p), relevant = uses.filter(([,key]) => key === p);
-      const missing = relevant.filter(([, ,enabled]) => enabled);
+      const id = keyId(p), present = hasKey(p), relevant = uses.filter(([,key,enabled]) => key === p && enabled);
       const stateNode = $(id + "-state"); stateNode.textContent = present ? "✓ 저장됨" : "없음"; stateNode.classList.toggle("miss", !present);
-      const useNode = $(id + "-uses"), required = !present && missing.length > 0;
+      const useNode = $(id + "-uses"), required = !present && relevant.length > 0;
       useNode.hidden = relevant.length === 0; useNode.classList.toggle("need-key", required);
-      useNode.textContent = (required ? "필요: " : "사용: ") + (required ? missing : relevant).map(([name]) => name).join(" · ");
+      useNode.textContent = (required ? "필요: " : "사용: ") + relevant.map(([name]) => name).join(" · ");
       needed ||= required; $(id + "-clear").hidden = !present;
       $(id + "-save").classList.toggle("primary", !present);
       $(id).placeholder = present ? "새 키로 바꾸기" : providerLabel(p) + " API 키";
@@ -303,12 +301,11 @@
     translation = { ...translation, ...result };
     for (const [key, desired] of desiredTranslation) translation[key] = desired.value;
     $("translation-enabled").checked = Boolean(translation.enabled);
-    const models = translation.models || [], label = models.find(m => m.id === translation.model)?.label || "";
+    const models = translation.models || [];
     grouped("translation-model", models, translation.model);
     grouped("translation-fallback", models.filter(m => m.id !== translation.model), translation.fallbackModel, "사용 안 함");
-    grouped("context-menu-model", models, translation.contextModel, `X 번역과 같게 (${label})`);
-    grouped("context-menu-image-model", translation.imageModels || [], translation.imageModel);
-    $("context-menu-image-cover").value = translation.imageCover === "card" ? "card" : "paper";
+    grouped("image-model", translation.imageModels || [], translation.imageModel);
+    $("image-cover").value = translation.imageCover === "card" ? "card" : "paper";
     dictionaryEditor.receive((translation.userTerms || []).map(term => `${term.source} = ${term.korean}`).join("\n"));
     $("translation-dictionary-status").textContent = `${(translation.userTerms || []).length}개`;
     relationships();
@@ -333,7 +330,7 @@
       return result;
     }), done);
   }
-  for (const [id, key, out] of [["translation-model", "model", "x-status"], ["translation-fallback", "fallbackModel", "x-status"], ["context-menu-model", "contextModel", "context-menu-status"], ["context-menu-image-model", "imageModel", "context-menu-status"], ["context-menu-image-cover", "imageCover", "context-menu-status"]]) {
+  for (const [id, key, out] of [["translation-model", "model", "x-status"], ["translation-fallback", "fallbackModel", "x-status"], ["image-model", "imageModel", "image-status"], ["image-cover", "imageCover", "image-status"]]) {
     $(id).onchange = () => {
       translation[key] = $(id).value; relationships();
       return updateTranslation({ [key]: $(id).value }, out, key === "model" ? "저장됨 · 번역 캐시 비움" : "저장됨");
@@ -389,35 +386,23 @@
   }
   function validation(id, message) {
     const node = $(id); node.setAttribute("aria-invalid", String(Boolean(message))); node.classList.toggle("err", Boolean(message));
-    $(id === "translation-dictionary" ? "translation-dictionary-error" : id === "context-menu-priority" ? "context-menu-priority-error" : "context-menu-error").textContent = message;
+    $(id === "translation-dictionary" ? "translation-dictionary-error" : "image-error").textContent = message;
   }
   const hostRe = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/;
   function hosts(raw) {
     const lines = raw.split(/\r?\n/).map(text => text.trim().toLowerCase().replace(/\.$/, ""));
     return { bad: lines.findIndex(host => host && !hostRe.test(host)), values: [...new Set(lines.filter(Boolean))] };
   }
-  const contextEditor = textEditor("context-menu-excluded", "context-menu-form", async (raw, blur, write) => {
+  const exclusionEditor = textEditor("image-excluded", "image-form", async (raw, blur, write) => {
     const parsed = hosts(raw);
-    if (blur) validation("context-menu-excluded", parsed.bad < 0 ? "" : `${parsed.bad + 1}번째 줄: 주소 대신 호스트만`);
+    if (blur) validation("image-excluded", parsed.bad < 0 ? "" : `${parsed.bad + 1}번째 줄: 주소 대신 호스트만`);
     if (parsed.bad >= 0) return { ok: false };
-    if (!write) { contextEditor.normalized(raw, parsed.values.join("\n")); return { ok: true }; }
-    return delayedBusy($("context-menu-status"), () => queued("context", async () => {
-      await chrome.storage.local.set({ [contextKey]: { ...context, excludedHosts: parsed.values } });
-      context.excludedHosts = parsed.values; $("context-menu-count").textContent = `${parsed.values.length}개`;
-      if (blur) contextEditor.normalized(raw, parsed.values.join("\n"));
-      contextEditor.committed(raw); return { ok: true };
-    }));
-  });
-  const priorityEditor = textEditor("context-menu-priority", "context-menu-priority-form", async (raw, blur, write) => {
-    const parsed = hosts(raw);
-    if (blur) validation("context-menu-priority", parsed.bad < 0 ? "" : `${parsed.bad + 1}번째 줄: 주소 대신 호스트만`);
-    if (parsed.bad >= 0) return { ok: false };
-    if (!write) { priorityEditor.normalized(raw, parsed.values.join("\n")); return { ok: true }; }
-    return delayedBusy($("context-menu-status"), () => queued("context", async () => {
-      await chrome.storage.local.set({ [contextKey]: { ...context, priorityHosts: parsed.values } });
-      context.priorityHosts = parsed.values;
-      if (blur) priorityEditor.normalized(raw, parsed.values.join("\n"));
-      priorityEditor.committed(raw); return { ok: true };
+    if (!write) { exclusionEditor.normalized(raw, parsed.values.join("\n")); return { ok: true }; }
+    return delayedBusy($("image-status"), () => queued("image", async () => {
+      await chrome.storage.local.set({ [imageSettingsKey]: { ...imageOptions, excludedHosts: parsed.values } });
+      imageOptions.excludedHosts = parsed.values; $("image-count").textContent = `${parsed.values.length}개`;
+      if (blur) exclusionEditor.normalized(raw, parsed.values.join("\n"));
+      exclusionEditor.committed(raw); return { ok: true };
     }));
   });
   const dictionaryEditor = textEditor("translation-dictionary", "translation-dictionary-form", async (raw, blur, write) => {
@@ -441,26 +426,19 @@
       return result;
     }), "저장됨 · 번역 캐시 비움");
   });
-  $("context-menu-enabled").onchange = () => {
-    const enabled = $("context-menu-enabled").checked; context.enabled = enabled; relationships();
-    return delayedBusy($("context-menu-status"), () => queued("context", async () => {
-      await chrome.storage.local.set({ [contextKey]: { ...context, enabled } }); return { ok: true };
+  $("image-enabled").onchange = () => {
+    const enabled = $("image-enabled").checked; imageOptions.imageEnabled = enabled; relationships();
+    return delayedBusy($("image-status"), () => queued("image", async () => {
+      await chrome.storage.local.set({ [imageSettingsKey]: { ...imageOptions, imageEnabled: enabled } }); return { ok: true };
     }));
   };
-  $("context-menu-page-mode").onchange = () => {
-    const pageMode = $("context-menu-page-mode").value === "below" ? "below" : "replace"; context.pageMode = pageMode;
-    return delayedBusy($("context-menu-status"), () => queued("context", async () => {
-      await chrome.storage.local.set({ [contextKey]: { ...context, pageMode } }); return { ok: true };
-    }));
-  };
-  async function contextSettings() {
+  async function imageSettings() {
     if (!chrome.storage?.local) return;
-    const stored = await chrome.storage.local.get([contextKey]), value = stored[contextKey];
-    context = { enabled: value?.enabled !== false, excludedHosts: Array.isArray(value?.excludedHosts) ? value.excludedHosts : [], ...(value?.pageMode ? { pageMode: value.pageMode === "below" ? "below" : "replace" } : {}) };
-    if (Array.isArray(value?.priorityHosts)) context.priorityHosts = value.priorityHosts;
-    priorityEditor.receive((context.priorityHosts || []).join("\n"));
-    $("context-menu-enabled").checked = context.enabled; $("context-menu-page-mode").value = context.pageMode || "replace"; contextEditor.receive(context.excludedHosts.join("\n"));
-    $("context-menu-count").textContent = `${context.excludedHosts.length}개`; relationships();
+    const stored = await chrome.storage.local.get([imageSettingsKey]), value = stored[imageSettingsKey];
+    imageOptions = { ...value, imageEnabled: value?.imageEnabled !== false, excludedHosts: Array.isArray(value?.excludedHosts) ? value.excludedHosts : [] };
+    $("image-enabled").checked = imageOptions.imageEnabled;
+    exclusionEditor.receive(imageOptions.excludedHosts.join("\n"));
+    $("image-count").textContent = `${imageOptions.excludedHosts.length}개`; relationships();
   }
   const youtubeChecks = ["enabled", "translate", "localAsr", "speakerColors", "speakers", "glossarySonnet", "showOriginal", "rolling"];
   const youtubeSelects = ["model", "register", "fontScale", "position"];
@@ -523,7 +501,9 @@
     const request = ++usageRender;
     const data = usageApi.summarize(await usageApi.load());
     if (request !== usageRender) return;
-    const rows = usageApi.FEATURES.map(feature => usageRow(usageApi.FEATURE_LABELS[feature], [data.rows[feature].today, data.rows[feature].month, data.rows[feature].total]));
+    const rows = usageApi.FEATURES
+      .filter(feature => !["context", "page"].includes(feature) || data.rows[feature].total.requests)
+      .map(feature => usageRow(usageApi.FEATURE_LABELS[feature], [data.rows[feature].today, data.rows[feature].month, data.rows[feature].total]));
     if (data.legacy) rows.push(usageRow("기록 시작 전 유튜브", [null, null, data.legacy], "legacy"));
     rows.push(usageRow("합계", [data.all.today, data.all.month, data.all.total], "sum"));
     $("usage-rows").replaceChildren(...rows);
@@ -570,40 +550,49 @@
   }, "동기화함");
   $("pin-add").onclick = () => { const id = $("pin-candidate").value; if (id && state) return patch(() => ({ pinnedClassificationIds: [...new Set([...state.profile.pinnedClassificationIds, id])] })); };
   $("auto-like").onchange = () => patch({ preferences: { autoLikeOnSave: $("auto-like").checked } });
-  $("collect-go-pair").onclick = () => { scroll($("pair-section")); $("pairing").focus({ preventScroll: true }); };
+  $("collect-go-pair").onclick = () => { showSection($("pair-section")); scroll($("pair-section")); $("pairing").focus({ preventScroll: true }); };
   $("download-settings").onclick = async () => {
     try { await chrome.tabs.create({ url: "chrome://settings/downloads" }); }
     catch { $("download-settings").hidden = true; }
   };
   $("version").textContent = chrome.runtime.getManifest?.().version || "";
   const links = [...document.querySelectorAll(".op-nav a")], sections = links.map(link => $(link.getAttribute("href").slice(1)));
-  function current(index) { links.forEach((link, i) => i === index ? link.setAttribute("aria-current", "location") : link.removeAttribute("aria-current")); }
+  function showSection(active) {
+    closeHelp();
+    closeConfirm();
+    sections.forEach((section, i) => {
+      section.hidden = section !== active;
+      if (section === active) links[i].setAttribute("aria-current", "location");
+      else links[i].removeAttribute("aria-current");
+    });
+  }
   links.forEach((link, i) => link.onclick = event => {
-    event.preventDefault(); scroll(sections[i]); sections[i].querySelector("h2").focus({ preventScroll: true }); current(i);
+    event.preventDefault();
+    showSection(sections[i]);
+    if (window.scrollY > 0) scroll(document.body);
+    sections[i].querySelector("h2").focus({ preventScroll: true });
   });
-  function spy() {
-    let index = 0; sections.forEach((section, i) => { if (section.getBoundingClientRect().top <= 32) index = i; });
-    if (window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2) index = sections.length - 1;
-    current(index);
-  }
-  if (window.IntersectionObserver) {
-    const observer = new IntersectionObserver(spy, { rootMargin: "-16px 0px -70% 0px" }); sections.forEach(section => observer.observe(section));
-  }
-  window.addEventListener("scroll", spy, { passive: true });
-  const flush = () => { void dictionaryEditor.flush(); void contextEditor.flush(); };
+  const initialSection = sections.find(section => "#" + section.id === location.hash);
+  showSection(initialSection || (location.hash === "#image-key" ? $("translation-section") : sections[0]));
+  const flush = () => { void dictionaryEditor.flush(); void exclusionEditor.flush(); };
   window.addEventListener("pagehide", flush);
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flush(); });
   chrome.storage?.onChanged?.addListener((changes, area) => {
     if (area !== "local") return;
     // Never use raw key-bearing storage documents to render the page.
     if (changes["lakomics:translation:v1"]) void queued("translation", translationSettings).catch(() => {});
-    if (changes[contextKey]) void queued("context", contextSettings).catch(() => {});
+    if (changes[imageSettingsKey]) void queued("image", imageSettings).catch(() => {});
     if (usageApi && Object.keys(changes).some(usageApi.isUsageKey)) void renderUsage().catch(() => {});
     if (Object.keys(changes).some(key => key.startsWith("lakomics:youtube:settings:"))) void queued("youtube", youtubeSettings).catch(() => {});
   });
   const reveal = () => document.body.classList.add("ready"), cap = setTimeout(reveal, 300);
   const initialTranslation = translationSettings().catch(() => status($("translation-status"), "번역 설정을 불러오지 못했습니다", true));
   void initialTranslation.then(() => {
+    if (location.hash === "#image-key") {
+      goKey(provider(translation.imageModel));
+      history.replaceState(null, "", location.pathname);
+      return;
+    }
     if (location.hash !== "#translation-section") return;
     scroll($("translation-section"));
     const neededProvider = PROVIDERS.find(p => $(keyId(p) + "-uses")?.classList.contains("need-key"));
@@ -613,7 +602,7 @@
   });
   const initial = [load().catch(() => status($("pair-status"), "연결 설정을 불러오지 못했습니다", true)),
     initialTranslation,
-    contextSettings().catch(() => status($("context-menu-status"), "설정을 불러오지 못했습니다", true)),
+    imageSettings().catch(() => status($("image-status"), "설정을 불러오지 못했습니다", true)),
     youtubeSettings().catch(() => status($("youtube-status"), "자막 설정을 불러오지 못했습니다", true)),
     renderUsage().catch(() => status($("usage-status"), "사용량을 불러오지 못했습니다", true))];
   void Promise.all(initial).then(() => {

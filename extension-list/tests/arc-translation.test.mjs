@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { JSDOM } from '../../_tools/app/node_modules/jsdom/lib/api.js';
 
-const names = ['classification-tree', 'arc-collector', 'context-menu/model', 'context-menu/surfaces', 'context-menu/image', 'context-menu/actions', 'context-menu/menu', 'content'];
+const names = ['classification-tree', 'arc-collector', 'context-menu/model', 'context-menu/surfaces', 'context-menu/image', 'context-menu/menu', 'content'];
 const sources = await Promise.all(names.map(name => readFile(new URL(`../src/${name}.js`, import.meta.url), 'utf8')));
 const flush = async () => { for (let i = 0; i < 24; i++) await Promise.resolve(); };
 

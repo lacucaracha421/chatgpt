@@ -27,7 +27,6 @@ test('collection uses the arc menu and keeps the list editor out of content page
   assert.equal(manifest.name, 'Lakomics Companion');
   assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
   assert.equal('version_name' in manifest, false);
-  assert.match(manifest.description, /right-click menu/);
   assert.match(manifest.description, /YouTube/);
 });
 
@@ -57,7 +56,7 @@ test('hotlink image headers use existing host access without cookie or broad DNR
 test('permanent saves remain server-only while temporary PC saves allow downloads', async () => {
   const manifest = JSON.parse(await readFile(new URL('../manifest.json', import.meta.url), 'utf8'));
   assert.ok(manifest.permissions.includes('downloads'));
-  for (const permission of ['clipboardRead', 'clipboardWrite', 'pageCapture', 'offscreen']) assert.ok(manifest.permissions.includes(permission));
+  for (const permission of ['clipboardWrite', 'offscreen']) assert.ok(manifest.permissions.includes(permission));
 
   const saveSource = await readFile(new URL('../src/save-client.js', import.meta.url), 'utf8');
   assert.equal(saveSource.includes('chrome.downloads'), false);

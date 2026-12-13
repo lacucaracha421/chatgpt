@@ -447,7 +447,7 @@ test('options: the usage section shows features by today, this month and all tim
   assert.deepEqual(cells('X 번역'), ['-', '-', '-']);
   assert.deepEqual(cells('기록 시작 전 유튜브'), ['-', '-', '$0.0003입력 2.0k / 출력 200']);
   assert.deepEqual([...page.$('usage-rows').querySelectorAll('th')].map(th => th.textContent),
-    ['X 번역', '우클릭 번역', '페이지 번역', '이미지 글자', '유튜브 자막', '기록 시작 전 유튜브', '합계']);
+    ['X 번역', '페이지 번역', '이미지 글자', '유튜브 자막', '기록 시작 전 유튜브', '합계']);
   const jobs = [...page.$('usage-jobs').querySelectorAll('li')];
   assert.equal(jobs.length, 1);
   assert.equal(jobs[0].querySelector('.jk').textContent, '페이지 번역');

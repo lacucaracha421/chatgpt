@@ -7,6 +7,8 @@ importScripts("picker/model.js", "picker/background.js");
   "use strict";
   const AV_LOOKUP_MENU_ID = "lakomics-av-lookup";
   const AV_SEND_MENU_ID = "lakomics-av-send";
+  const IMAGE_MENU_ID = "lakomics-translate-image";
+  const IMAGE_SETTINGS = "lakomics:context-menu:v1";
   let ownedConnection = null, ownedCache = new Map();
 
   async function avOwned(values) {
@@ -242,6 +244,13 @@ importScripts("picker/model.js", "picker/background.js");
     else run();
   }
 
+  function syncImageMenu(settings) {
+    chrome.contextMenus?.update?.(IMAGE_MENU_ID, { visible: settings?.imageEnabled !== false }, () => void chrome.runtime.lastError);
+  }
+  chrome.storage?.onChanged?.addListener((changes, area) => {
+    if (area === "local" && changes[IMAGE_SETTINGS]) syncImageMenu(changes[IMAGE_SETTINGS].newValue);
+  });
+
   chrome.runtime.onStartup?.addListener(() => {
     afterStartup(() => globalThis.LakomicsProfileStore.flush()
       .then(() => globalThis.LakomicsProfileStore.refresh({ forceMenuSettings: true })));
@@ -249,11 +258,23 @@ importScripts("picker/model.js", "picker/background.js");
 
   chrome.runtime.onInstalled?.addListener(() => {
     afterStartup(() => globalThis.LakomicsProfileStore.refresh({ forceMenuSettings: true }));
+    chrome.contextMenus?.create?.({
+      id: IMAGE_MENU_ID, title: "이미지 번역", contexts: ["image"],
+      documentUrlPatterns: ["https://*/*", "http://*/*"],
+    }, () => {
+      void chrome.runtime.lastError;
+      chrome.storage?.local?.get([IMAGE_SETTINGS]).then(stored => syncImageMenu(stored[IMAGE_SETTINGS]));
+    });
     chrome.contextMenus?.remove?.(AV_LOOKUP_MENU_ID, () => void chrome.runtime.lastError);
     if (chrome.contextMenus?.create) chrome.contextMenus.create({ id: AV_SEND_MENU_ID, title: "표지 찾기: “%s”", contexts: ["selection"], documentUrlPatterns: ["https://*/*"] }, () => void chrome.runtime.lastError);
   });
 
   chrome.contextMenus?.onClicked?.addListener((info, tab) => {
+    if (info?.menuItemId === IMAGE_MENU_ID && Number.isInteger(tab?.id) && info.srcUrl) {
+      chrome.tabs.sendMessage(tab.id, { type: "image:translate", srcUrl: info.srcUrl },
+        { frameId: info.frameId ?? 0 }, () => void chrome.runtime.lastError);
+      return;
+    }
     if (info?.menuItemId === AV_SEND_MENU_ID || info?.menuItemId === AV_LOOKUP_MENU_ID) return sendAvSelection(info, tab);
     return undefined;
   });

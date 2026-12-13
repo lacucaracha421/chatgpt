@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.5.72 — 2026-12-14
+
+- Keep the browser menu and offer image translation directly on images.
+- Keep the collector gesture and site exclusions. Remove clipboard read and page capture permissions.
+- Show one settings section at a time and link missing image keys to the selected provider.
+
 ## 3.5.71 — 2026-10-31
 
 - Keep folder search open and visible above the mobile keyboard in the Arca picker.

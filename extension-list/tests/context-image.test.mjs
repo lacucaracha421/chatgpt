@@ -1912,16 +1912,13 @@ test('options lists only vision-capable models for 이미지 글자 번역 and s
   const settings = {ok: true, enabled: false, model: models[0].id, models, contextModel: '', imageModel: 'anthropic:claude-haiku-5-5', imageModels: models.filter(item => item.id !== 'google/gemma-4-26b-a4b-it'), userTerms: []};
   w.chrome = {storage: {local: {async get() { return {}; }, async set() {}}}, runtime: {async sendMessage(message) { sent.push(message); if (message.type === 'translation:settings') return settings; if (message.type === 'translation:update') return {...settings, ...message}; return {ok: false}; }}};
   w.eval(optionsSource); await new Promise(resolve => setTimeout(resolve, 20));
-  const select = w.document.getElementById('context-menu-image-model');
+  const select = w.document.getElementById('image-model');
   assert.deepEqual([...select.options].map(option => option.value), ['google/gemini-3.1-flash-lite', 'anthropic:claude-haiku-5-5', 'anthropic:claude-sonnet-5-5']);
   assert.equal(select.value, 'anthropic:claude-haiku-5-5');
-  assert.match(w.document.getElementById('help-context-menu-model').textContent, /작은 글씨나 세로쓰기가 잘 안 읽히면 이미지 모델도 Sonnet 5\.5로/);
-  assert.equal(w.document.getElementById('help-context-menu-model').hidden, true);
-  assert.match(w.document.querySelector('label[for="context-menu-image-model"]').textContent, /이미지 글자 번역 모델/);
   select.value = 'anthropic:claude-sonnet-5-5'; select.dispatchEvent(new w.Event('change'));
   await new Promise(resolve => setTimeout(resolve, 20));
   assert.deepEqual(plain(sent.find(message => message.type === 'translation:update')), {type: 'translation:update', imageModel: 'anthropic:claude-sonnet-5-5'});
-  const cover = w.document.getElementById('context-menu-image-cover');
+  const cover = w.document.getElementById('image-cover');
   assert.equal(cover.value, 'paper');
   cover.value = 'card'; cover.dispatchEvent(new w.Event('change'));
   await new Promise(resolve => setTimeout(resolve, 20));
@@ -1930,10 +1927,11 @@ test('options lists only vision-capable models for 이미지 글자 번역 and s
   w.close();
 });
 
-test('manifest loads the image and page modules before the actions in both collector bundles', async () => {
+test('manifest loads the image module before its controller in both collector bundles', async () => {
   const manifest = JSON.parse(await readFile(new URL('../manifest.json', import.meta.url), 'utf8'));
   for (const bundle of manifest.content_scripts.filter(entry => entry.js?.includes('src/content.js'))) {
-    for (const file of ['image', 'page']) assert.ok(bundle.js.indexOf(`src/context-menu/${file}.js`) > bundle.js.indexOf('src/context-menu/surfaces.js') && bundle.js.indexOf(`src/context-menu/${file}.js`) < bundle.js.indexOf('src/context-menu/actions.js'), file);
+    const image = bundle.js.indexOf('src/context-menu/image.js');
+    assert.ok(image > bundle.js.indexOf('src/context-menu/surfaces.js') && image < bundle.js.indexOf('src/context-menu/menu.js'));
   }
   const background = await readFile(new URL('../src/background.js', import.meta.url), 'utf8');
   assert.ok(background.indexOf('translation/image.js') > background.indexOf('translation/deadline.js') && background.indexOf('translation/image.js') < background.indexOf('translate-service.js'));

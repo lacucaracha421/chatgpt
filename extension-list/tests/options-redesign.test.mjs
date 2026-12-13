@@ -26,10 +26,9 @@ function clock(w) {
 const models = [{id:'google/flash',label:'Flash'}, {id:'anthropic:sonnet',label:'Sonnet'}];
 async function fixture(t, options = {}) {
   const dom = new JSDOM(html, {url:'https://extension.test/options/options.html'+(options.hash || ''), runScripts:'outside-only'});
-  const w = dom.window; t.after(() => w.close()); const advance = clock(w), messages = [], writes = [], tabs = [], scrolls = [], observers = [];
+  const w = dom.window; t.after(() => w.close()); const advance = clock(w), messages = [], writes = [], tabs = [], scrolls = [];
   w.matchMedia = () => ({matches:Boolean(options.reduce)});
   w.Element.prototype.scrollIntoView = function(value) { scrolls.push({id:this.id, ...value}); };
-  w.IntersectionObserver = class { constructor(fn, opts) { observers.push({fn, opts, nodes:[]}); } observe(node) { observers.at(-1).nodes.push(node); } };
   let trans = {ok:true, enabled:true, model:models[0].id, fallbackModel:'', contextModel:'', imageModel:models[1].id,
     models, imageModels:models, userTerms:[], hasOpenRouterKey:true, hasAnthropicKey:false, ...options.translation};
   let yt = {enabled:true, model:'claude-haiku-5-5', translate:true, register:'auto', speakers:false, glossarySonnet:false, fontScale:1, position:'default', showOriginal:false, rolling:true};
@@ -62,15 +61,15 @@ async function fixture(t, options = {}) {
   const fire = (id, type, props = {}) => $(id).dispatchEvent(new w.Event(type, {bubbles:true,cancelable:true,...props}));
   const input = (id, value) => { $(id).value = value; fire(id,'input'); };
   const change = async (id, value) => { if (typeof value === 'boolean') $(id).checked = value; else $(id).value = value; fire(id,'change'); await drain(); };
-  return {w,$,advance,messages,writes,tabs,scrolls,observers,calls,memory,fire,input,change,
+  return {w,$,advance,messages,writes,tabs,scrolls,calls,memory,fire,input,change,
     external:async (changes) => { onChanged(changes,'local'); await drain(); },
     trans:change => { trans = {...trans,...change}; }, yt:change => { yt = {...yt,...change}; }};
 }
 
 test('eight section landmarks keep every mapped id, labels, status slots, fonts and responsive foundations', async t => {
   const f = await fixture(t); const sections = [...f.w.document.querySelectorAll('main > .sec')];
-  assert.deepEqual(sections.map(s => s.querySelector('h2').textContent), ['연결','수집','번역 공통','X 번역','YouTube 자막','우클릭 메뉴','사용량','저장공간']);
-  const ids = 'state-label state-dot pair-section pair-status pair-help pair-form pairing origin refresh disconnect order-section sync-status order-editor hidden-count hidden-empty hidden-folders pin-section pins pin-candidate pin-add preference-section auto-like temporary-section context-menu-section context-menu-status context-menu-enabled context-menu-model context-menu-image-model context-menu-form context-menu-excluded context-menu-help translation-section translation-status translation-model translation-fallback translation-enabled translation-key-form translation-key translation-anthropic-key-form translation-anthropic-key translation-clear youtube-section youtube-status youtube-enabled youtube-model youtube-translate youtube-register youtube-speakers youtube-glossarySonnet youtube-fontScale youtube-position youtube-showOriginal youtube-rolling youtube-clear youtube-clear-server translation-dictionary-section translation-dictionary-form translation-dictionary translation-dictionary-status'.split(' ');
+  assert.deepEqual(sections.map(s => s.querySelector('h2').textContent), ['연결','수집','번역 공통','이미지 번역','X 번역','YouTube 자막','사용량','저장공간']);
+  const ids = 'state-label state-dot pair-section pair-status pair-help pair-form pairing origin refresh disconnect order-section sync-status order-editor hidden-count hidden-empty hidden-folders pin-section pins pin-candidate pin-add preference-section auto-like temporary-section image-section image-status image-enabled image-cover image-model image-form image-excluded image-help translation-section translation-status translation-model translation-fallback translation-enabled translation-key-form translation-key translation-anthropic-key-form translation-anthropic-key translation-clear youtube-section youtube-status youtube-enabled youtube-model youtube-translate youtube-register youtube-speakers youtube-glossarySonnet youtube-fontScale youtube-position youtube-showOriginal youtube-rolling youtube-clear youtube-clear-server translation-dictionary-section translation-dictionary-form translation-dictionary translation-dictionary-status'.split(' ');
   for (const id of ids) assert.ok(f.$(id), id);
   assert.equal(new Set([...f.w.document.querySelectorAll('[id]')].map(n=>n.id)).size, f.w.document.querySelectorAll('[id]').length);
   for (const s of sections) { assert.equal(s.querySelectorAll('.sec-head output').length,1); assert.equal(s.getAttribute('aria-labelledby'),s.querySelector('h2').id); }
@@ -80,7 +79,7 @@ test('eight section landmarks keep every mapped id, labels, status slots, fonts 
   assert.equal(f.$('translation-dictionary-section').closest('.sec').id,'translation-section');
   for (const input of f.w.document.querySelectorAll('input[type=checkbox]')) assert.equal(input.getAttribute('role'),'switch');
   for (const control of f.w.document.querySelectorAll('input,select,textarea')) assert.ok(f.w.document.querySelector(`label[for="${control.id}"]`) || control.hasAttribute('aria-label'), control.id);
-  assert.equal(f.$('context-menu-form').querySelector('button'), null); assert.equal(f.$('translation-dictionary-form').querySelector('button'), null);
+  assert.equal(f.$('image-form').querySelector('button'), null); assert.equal(f.$('translation-dictionary-form').querySelector('button'), null);
   assert.doesNotMatch(css, /PretendardVariable\.woff2/);
   assert.doesNotMatch(css, /SUIT|Barlow|border-left/); assert.match(css, /@media \(min-width:760px\)/);
   assert.match(css, /prefers-color-scheme: dark/); assert.match(css, /pointer:coarse/); assert.match(css,/forced-colors:active/);
@@ -88,11 +87,11 @@ test('eight section landmarks keep every mapped id, labels, status slots, fonts 
 });
 
 test('textareas debounce for 800ms, preserve focused text, normalize only on blur and flush on pagehide', async t => {
-  const f = await fixture(t); f.$('context-menu-excluded').focus();
-  f.input('context-menu-excluded',' Example.COM\nexample.com'); await f.advance(799); assert.equal(f.writes.length,0);
-  f.input('context-menu-excluded',' Example.COM\nexample.com\nsub.test'); await f.advance(799); assert.equal(f.writes.length,0);
-  await f.advance(1); assert.equal(f.writes.length,1); assert.equal(f.$('context-menu-excluded').value,' Example.COM\nexample.com\nsub.test');
-  f.$('context-menu-excluded').blur(); await drain(); assert.equal(f.$('context-menu-excluded').value,'example.com\nsub.test'); assert.equal(f.writes.length,1);
+  const f = await fixture(t); f.$('image-excluded').focus();
+  f.input('image-excluded',' Example.COM\nexample.com'); await f.advance(799); assert.equal(f.writes.length,0);
+  f.input('image-excluded',' Example.COM\nexample.com\nsub.test'); await f.advance(799); assert.equal(f.writes.length,0);
+  await f.advance(1); assert.equal(f.writes.length,1); assert.equal(f.$('image-excluded').value,' Example.COM\nexample.com\nsub.test');
+  f.$('image-excluded').blur(); await drain(); assert.equal(f.$('image-excluded').value,'example.com\nsub.test'); assert.equal(f.writes.length,1);
   f.$('translation-dictionary').focus(); f.input('translation-dictionary',' Apple -> 사과 '); await f.advance(800);
   assert.equal(f.calls.at(-1).userTerms[0].source,'Apple'); assert.equal(f.$('translation-dictionary').value,' Apple -> 사과 ');
   f.$('translation-dictionary').blur(); await drain(); assert.equal(f.$('translation-dictionary').value,'Apple = 사과');
@@ -101,18 +100,18 @@ test('textareas debounce for 800ms, preserve focused text, normalize only on blu
 });
 
 test('invalid hosts never save, retain line numbers including blanks; dictionary keeps unreadable lines and saves only parsed terms', async t => {
-  const f = await fixture(t); f.$('context-menu-excluded').focus(); f.input('context-menu-excluded','ok.test\n\nhttps://bad.test/path');
-  await f.advance(800); assert.equal(f.writes.length,0); assert.equal(f.$('context-menu-error').textContent,'');
-  f.$('context-menu-excluded').blur(); await drain(); assert.match(f.$('context-menu-error').textContent,/3번째 줄/);
-  assert.equal(f.$('context-menu-excluded').getAttribute('aria-invalid'),'true'); assert.equal(f.writes.length,0);
-  await f.change('context-menu-enabled',false); assert.deepEqual(f.memory['lakomics:context-menu:v1'].excludedHosts,[]);
+  const f = await fixture(t); f.$('image-excluded').focus(); f.input('image-excluded','ok.test\n\nhttps://bad.test/path');
+  await f.advance(800); assert.equal(f.writes.length,0); assert.equal(f.$('image-error').textContent,'');
+  f.$('image-excluded').blur(); await drain(); assert.match(f.$('image-error').textContent,/3번째 줄/);
+  assert.equal(f.$('image-excluded').getAttribute('aria-invalid'),'true'); assert.equal(f.writes.length,0);
+  await f.change('image-enabled',false); assert.deepEqual(f.memory['lakomics:context-menu:v1'].excludedHosts,[]);
   f.$('translation-dictionary').focus(); f.input('translation-dictionary','Apple = 사과\nunreadable'); await f.advance(800);
   assert.equal(f.calls.at(-1).userTerms.length,1); f.$('translation-dictionary').blur(); await drain();
   assert.match(f.$('translation-dictionary-error').textContent,/1줄을 읽지 못/); assert.equal(f.$('translation-dictionary').value,'Apple = 사과\nunreadable');
 });
 
 test('visibility hidden and Ctrl+Enter flush without needing a save button', async t => {
-  const f = await fixture(t); f.input('context-menu-excluded','hidden.test');
+  const f = await fixture(t); f.input('image-excluded','hidden.test');
   Object.defineProperty(f.w.document,'visibilityState',{configurable:true,value:'hidden'});
   f.w.document.dispatchEvent(new f.w.Event('visibilitychange')); await drain(); assert.equal(f.writes.length,1);
   f.input('translation-dictionary','Cat = 고양이'); f.$('translation-dictionary').dispatchEvent(new f.w.KeyboardEvent('keydown',{key:'Enter',ctrlKey:true,bubbles:true,cancelable:true}));
@@ -187,23 +186,23 @@ test('empty key saves do nothing; explicit save and confirmed key clear update p
   assert.match(f.$('translation-anthropic-key-state').textContent,/없음/); assert.equal(f.$('translation-anthropic-key-clear').hidden,true); assert.equal(f.$('nav-key-needed').hidden,false);
 });
 
-test('provider groups and links follow model choices in both directions, including inherited context model and enabled features', async t => {
+test('provider groups and links follow model choices in both directions, including enabled features', async t => {
   const f = await fixture(t);
   assert.deepEqual([...f.$('translation-model').querySelectorAll('optgroup')].map(n=>n.label),['OpenRouter','Anthropic']);
-  assert.match(f.$('translation-model').options[1].textContent,/키 필요/); assert.match(f.$('translation-anthropic-key-uses').textContent,/필요:.*이미지 글자 번역.*YouTube/);
-  assert.equal(f.$('context-menu-model').options[0].textContent,'X 번역과 같게 (Flash)');
-  f.$('context-menu-image-model-key-meta').querySelector('button').click(); assert.equal(f.w.document.activeElement.id,'translation-anthropic-key');
+  assert.match(f.$('translation-model').options[1].textContent,/키 필요/); assert.match(f.$('translation-anthropic-key-uses').textContent,/필요:.*이미지 번역.*YouTube/);
+  f.$('image-model-key-meta').querySelector('button').click(); assert.equal(f.w.document.activeElement.id,'translation-anthropic-key');
   await f.change('translation-model',models[1].id); assert.match(f.$('translation-enabled-key-meta').textContent,/API 키 필요/);
-  assert.match(f.$('context-menu-model-key-meta').textContent,/API 키 필요/); assert.match(f.$('translation-anthropic-key-uses').textContent,/X 번역/);
-  await f.change('translation-enabled',false); await f.change('youtube-enabled',false); await f.change('context-menu-enabled',false);
+  assert.match(f.$('translation-anthropic-key-uses').textContent,/X 번역/);
+  await f.change('translation-enabled',false); await f.change('youtube-enabled',false); await f.change('image-enabled',false);
   assert.equal(f.$('nav-key-needed').hidden,true);
 });
 
-test('jump list scrolls/focuses without hash writes, deep link focuses missing key then removes its hash, scroll spy observes all sections', async t => {
+test('section navigation shows one panel and deep links focus the missing key', async t => {
   const f = await fixture(t,{hash:'#translation-section',reduce:true}); assert.equal(f.w.location.hash,''); assert.equal(f.w.document.activeElement.id,'translation-anthropic-key');
   const link = f.w.document.querySelector('a[href="#youtube-section"]'); link.click();
-  assert.equal(f.w.location.hash,''); assert.equal(f.w.document.activeElement.id,'youtube-section-heading'); assert.equal(f.scrolls.at(-1).behavior,'auto');
-  assert.equal(link.getAttribute('aria-current'),'location'); assert.equal(f.observers[0].nodes.length,8); assert.equal(f.observers[0].opts.rootMargin,'-16px 0px -70% 0px');
+  assert.equal(f.w.location.hash,''); assert.equal(f.w.document.activeElement.id,'youtube-section-heading');
+  assert.equal(link.getAttribute('aria-current'),'location');
+  assert.deepEqual([...f.w.document.querySelectorAll('main > section:not([hidden])')].map(s=>s.id), ['youtube-section']);
 });
 
 test('download settings uses Chrome tab API and quietly hides unsupported action; preview reflects all display settings', async t => {
@@ -220,14 +219,14 @@ test('external storage changes refresh settings without overwriting a focused or
   const f = await fixture(t); f.$('translation-dictionary').focus(); f.input('translation-dictionary','unsaved text');
   f.trans({enabled:false,userTerms:[{source:'external',korean:'외부'}]}); await f.external({'lakomics:translation:v1':{newValue:{apiKey:'never render'}}});
   assert.equal(f.$('translation-enabled').checked,false); assert.equal(f.$('translation-dictionary').value,'unsaved text'); assert.equal(f.w.document.body.textContent.includes('never render'),false);
-  f.memory['lakomics:context-menu:v1']={enabled:false,excludedHosts:['external.test']}; await f.external({'lakomics:context-menu:v1':{newValue:f.memory['lakomics:context-menu:v1']}});
-  assert.equal(f.$('context-menu-enabled').checked,false); assert.equal(f.$('context-menu-excluded').value,'external.test');
+  f.memory['lakomics:context-menu:v1']={imageEnabled:false,excludedHosts:['external.test']}; await f.external({'lakomics:context-menu:v1':{newValue:f.memory['lakomics:context-menu:v1']}});
+  assert.equal(f.$('image-enabled').checked,false); assert.equal(f.$('image-excluded').value,'external.test');
   f.yt({position:'raised',fontScale:1.15,showOriginal:true}); await f.external({'lakomics:youtube:settings:position':{newValue:'raised'}});
   assert.equal(f.$('youtube-preview').classList.contains('raised'),true); assert.equal(f.$('youtube-preview').style.getPropertyValue('--fs'),'1.15');
 });
 
 test('help is click-only, closes outside or on Escape with focus return', async t => {
-  const f = await fixture(t), button = f.w.document.querySelector('[data-help="help-context-menu-model"]'), panel = f.$('help-context-menu-model');
+  const f = await fixture(t), button = f.w.document.querySelector('[data-help="help-translation-dictionary"]'), panel = f.$('help-translation-dictionary');
   button.dispatchEvent(new f.w.Event('mouseover')); assert.equal(panel.hidden,true); button.click(); assert.equal(panel.hidden,false); assert.equal(button.getAttribute('aria-expanded'),'true');
   f.w.document.dispatchEvent(new f.w.KeyboardEvent('keydown',{key:'Escape'})); assert.equal(panel.hidden,true); assert.equal(f.w.document.activeElement,button);
   button.click(); f.w.document.body.dispatchEvent(new f.w.Event('pointerdown',{bubbles:true})); assert.equal(panel.hidden,true);

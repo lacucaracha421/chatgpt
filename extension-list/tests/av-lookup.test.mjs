@@ -64,7 +64,7 @@ function backgroundFixture() {
   let contextMenuClick;
   let installed;
   let messageListener;
-  const createdMenu = [];
+  const createdMenu = [], frameMessages = [];
   const tabs = [];
   const sends = [];
   const lookup = loadLookup();
@@ -85,19 +85,28 @@ function backgroundFixture() {
         create(details) { createdMenu.push(details); },
         onClicked: { addListener(listener) { contextMenuClick = listener; } },
       },
-      tabs: { create: async details => { tabs.push(details); return { id: tabs.length }; }, sendMessage(id, message, options, callback) { callback?.(); } },
+      tabs: { create: async details => { tabs.push(details); return { id: tabs.length }; }, sendMessage(id, message, options, callback) { frameMessages.push({id,message,options}); callback?.(); } },
     },
   };
   vm.runInNewContext(backgroundSource, context);
-  return { context, createdMenu, tabs, sends, get contextMenuClick() { return contextMenuClick; }, get installed() { return installed; }, dispatch(message, sender) {
+  return { context, createdMenu, frameMessages, tabs, sends, get contextMenuClick() { return contextMenuClick; }, get installed() { return installed; }, dispatch(message, sender) {
     return new Promise(resolve => messageListener(message, sender, resolve));
   } };
 }
 
+test('native image menu addresses the clicked frame only', async () => {
+  const f = backgroundFixture();
+  await f.installed();
+  const menu = f.createdMenu.find(item => item.contexts.includes('image'));
+  const srcUrl = 'https://example.test/photo.jpg';
+  f.contextMenuClick({ menuItemId: menu.id, srcUrl, frameId: 7 }, { id: 12 });
+  assert.deepEqual(plain(f.frameMessages), [{id:12,message:{type:'image:translate',srcUrl},options:{frameId:7}}]);
+});
+
 test('native context menu keeps one cover item and sends recognized codes straight to Lakomics', async () => {
   const fixture = backgroundFixture();
   await fixture.installed();
-  assert.deepEqual(plain(fixture.createdMenu), [{ id: 'lakomics-av-send', title: '표지 찾기: “%s”', contexts: ['selection'], documentUrlPatterns: ['https://*/*'] }]);
+  assert.deepEqual(plain(fixture.createdMenu.filter(item=>item.contexts.includes('selection'))), [{ id: 'lakomics-av-send', title: '표지 찾기: “%s”', contexts: ['selection'], documentUrlPatterns: ['https://*/*'] }]);
 
   const result = await fixture.contextMenuClick(
     { menuItemId: 'lakomics-av-send', selectionText: 'ssis123', pageUrl: 'https://example.test/work' },

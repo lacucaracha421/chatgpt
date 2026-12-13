@@ -68,6 +68,7 @@
   }
 
   function runtimeTimeoutMs(message) {
+    if (message?.type === "translation:image") return 45_000;
     if (message?.type !== "collector:save") return 15_000;
     return message?.payload?.candidate?.type === "video" ? 310_000 : 70_000;
   }
@@ -468,18 +469,16 @@
     let touchGuardRestore = [];
     const touchPointers = new Map();
 
-    // Preload the local shadow stylesheet before taking ownership of a right click.
-    // Failure leaves Chrome's native menu available.
+    // Image translation shares the save picker but can run without a paired collector.
     if (globalThis.LakomicsContextMenu) {
       void Promise.all([
         fetch(chrome.runtime.getURL("src/context-menu/menu.css")).then(response => { if (!response.ok) throw new Error("menu style unavailable"); return response.text(); }),
         chrome.storage.local.get([globalThis.LakomicsContextModel.SETTINGS]),
       ]).then(([css, stored]) => {
         const controller = globalThis.LakomicsContextMenu.createController({
-          css, initialSettings: stored[globalThis.LakomicsContextModel.SETTINGS], watchSession: createSessionWatcher,
+          css, send: runtimeMessage, initialSettings: stored[globalThis.LakomicsContextModel.SETTINGS], watchSession: createSessionWatcher,
           collector: {
-            controls: event => Boolean(globalThis.LakomicsContextModel.mediaAt(event.target)) && (startsOnPlayerControl(event, { type: "video" }) || startsOnNativeMediaControls(event)),
-            state: () => ({ phase: gate.phase, picker: Boolean(picker) }), findCandidate,
+            findCandidate,
             open: async (candidate, origin, input = "mouse", lifecycle = {}) => {
               if (!candidate || gate.phase !== "idle" || picker) return;
               const id = Symbol("context-menu-save");
@@ -755,7 +754,7 @@
       const candidate = plainCandidate(session.candidate);
       const android = /Android/i.test(navigator.userAgent);
       const temporary = temporaryIntent(candidate);
-      const translatableImage = Boolean(contextController?.translateImage) && session.candidate?.type === "image"
+      const translatableImage = Boolean(contextController?.translateImage) && contextController.allowed?.() !== false && session.candidate?.type === "image"
         && session.candidate.element?.tagName === "IMG" && Boolean(candidate.mediaUrl) && !candidate.mediaUrl.startsWith("http:");
       picker = globalThis.LakomicsArcCollector.mount({
         entries: state.classifications.entries,
