@@ -1,12 +1,10 @@
 import { ArrowLeftIcon } from "@heroicons/react/24/outline";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { collectionCoverUrl, workArtworkUrl } from "../assets/mediaUrl";
+import { workArtworkUrl } from "../assets/mediaUrl";
 import { useLibrary } from "../library/LibraryContext";
 import { commandErrorMessage } from "../library/errorMessage";
-import type { BookConnection, CollectionCover, CollectionSummary, CollectionVolume, CollectionVolumeRangeInput, CreateCollection, MangaDexConnection, ReleaseWatchEvent, ReleaseWatchStatus, UpdateCollection, VolumeImportProgress, VolumeOwnership } from "../library/types";
+import type { BookConnection, CollectionSummary, CollectionVolume, CollectionVolumeRangeInput, CreateCollection, MangaDexConnection, ReleaseWatchEvent, ReleaseWatchStatus, UpdateCollection, VolumeImportProgress, VolumeOwnership } from "../library/types";
 import { ViewToolbar } from "../layout/ViewToolbar";
-import { useWorkspaceChrome } from "../layout/WorkspaceChromeContext";
-import { CollectionSidebarSection } from "./CollectionSidebarSection";
 import { usePrivacy } from "../privacy/PrivacyContext";
 import { Button } from "../shared/ui/Button";
 import { Dialog } from "../shared/ui/Dialog";
@@ -14,8 +12,6 @@ import { EmptyState } from "../shared/ui/EmptyState";
 import { useBackHandler, useBackNavigationContext } from "../shared/navigation/BackNavigation";
 import { Skeleton } from "../shared/ui/Skeleton";
 import { Toast } from "../shared/ui/Toast";
-import { CollectionCoverGrid } from "./CollectionCoverGrid";
-import { CollectionInfoPanel } from "./CollectionInfoPanel";
 import { CollectionEditDialog, type CollectionEditMode } from "./CollectionEditDialog";
 import { CollectionVolumeGrid, CollectionEditionSelector } from "./CollectionVolumeGrid";
 import { MangaCoverViewer } from "./MangaCoverViewer";
@@ -49,14 +45,12 @@ type CollectionOverlayProps = {
 export function CollectionOverlay(props: CollectionOverlayProps) {
   const collection = props.collections.find(item => item.id === props.collectionId);
   if (collection && (collection.type === "game" || collection.type === "av" || collection.type === "movie")) return <CollectionWorkOverlay collection={collection} collections={props.collections} listOrder={props.listOrder} initialTmdbSearch={props.initialTmdbSearch} onTmdbSearchConsumed={props.onTmdbSearchConsumed} onExit={props.onExit} onChanged={props.onChanged} onOpenSettings={props.onOpenSettings} onOpenCollection={props.onOpenCollection} />;
-  return <LegacyCollectionOverlay {...props} />;
+  return <MangaCollectionOverlay {...props} />;
 }
 
-function LegacyCollectionOverlay({ collectionId, collections, onExit, onChanged, onOpenCollection }: CollectionOverlayProps) {
-  const sidebar = Boolean(useWorkspaceChrome());
+function MangaCollectionOverlay({ collectionId, collections, onExit, onChanged, onOpenCollection }: CollectionOverlayProps) {
   const { gateway, library } = useLibrary();
   const { privacyMode } = usePrivacy();
-  const [covers, setCovers] = useState<CollectionCover[] | null>(null);
   const [volumes, setVolumes] = useState<CollectionVolume[] | null>(null);
   const scanRevision = useMangaScanRevision(gateway, volumes);
   const scanRefreshSeen = useRef(0);
@@ -72,10 +66,8 @@ function LegacyCollectionOverlay({ collectionId, collections, onExit, onChanged,
   const [ownership, setOwnership] = useState<{ id: string; rows: VolumeOwnership[] } | null>(null);
   const lastMangaData = useRef<CollectionWorkData | null>(null);
   const [volumeImport, setVolumeImport] = useState<VolumeImportProgress | null>(null);
-  const [selectedFileName, setSelectedFileName] = useState<string | null>(null);
   const [selectedVolumeId, setSelectedVolumeId] = useState<string | null>(null);
   const [viewerVolumeId, setViewerVolumeId] = useState<string | null>(null);
-  const [shelfFilter, setShelfFilter] = useState<number | null>(null);
   const [editionIndex, setEditionIndex] = useState(0);
   const [mangaDexConnection, setMangaDexConnection] = useState<MangaDexConnection | null | undefined>(undefined);
   const [kakaoConnection, setBookConnection] = useState<BookConnection | null | undefined>(undefined);
@@ -106,15 +98,11 @@ function LegacyCollectionOverlay({ collectionId, collections, onExit, onChanged,
   }, [onChanged]);
 
   const collection = collections.find((candidate) => candidate.id === collectionId);
-  const hasCollection = Boolean(collection);
   const isManga = collection?.type === "manga";
   const releases = useReleaseData(gateway.collectionTracking, collections, Boolean(isManga));
   const personal = useWorkRecord(isManga ? collection : undefined);
   const focus = useCoverFocus(isManga && volumesCollectionId === collectionId ? collectionId : null, volumes);
-  const isGame = collection?.type === "game";
-  const isAv = collection?.type === "av";
   const hasBookConnection = Boolean(kakaoConnection);
-  const selectedCover = covers?.find((cover) => cover.fileName === selectedFileName) ?? null;
   const viewerVolumes = useMemo(
     () => (volumes ?? [])
       .filter((volume): volume is CollectionVolume & { coverArtworkId: string } => (
@@ -123,24 +111,6 @@ function LegacyCollectionOverlay({ collectionId, collections, onExit, onChanged,
       .sort((left, right) => left.volumeNumber - right.volumeNumber),
     [editionIndex, volumes],
   );
-
-  useEffect(() => {
-    if (!hasCollection || isManga || isGame || isAv) {
-      setCovers([]);
-      setSelectedFileName(null);
-      return;
-    }
-    let active = true;
-    void gateway.listCollectionCovers(collectionId).then(
-      (next) => {
-        if (!active) return;
-        setCovers(next);
-        setSelectedFileName(next[0]?.fileName ?? null);
-      },
-      () => { if (active) setCovers([]); },
-    );
-    return () => { active = false; };
-  }, [gateway, collectionId, hasCollection, isGame, isManga, isAv]);
 
   useEffect(() => {
     if (!isManga || !releases.data) return;
@@ -258,15 +228,6 @@ function LegacyCollectionOverlay({ collectionId, collections, onExit, onChanged,
     window.addEventListener("keydown", exit);
     return () => window.removeEventListener("keydown", exit);
   }, [backNavigation, canExit, onExit]);
-
-  const heroUrl = useMemo(
-    () => selectedCover
-      ? collectionCoverUrl(collectionId, selectedCover.fileName)
-      : collection?.selectedWorkArtworkId
-        ? workArtworkUrl(collection.selectedWorkArtworkId)
-        : null,
-    [collection, collectionId, selectedCover],
-  );
 
   async function submitEdit(input: CreateCollection | UpdateCollection) {
     if (editMode?.kind !== "edit") return;
@@ -429,59 +390,10 @@ function LegacyCollectionOverlay({ collectionId, collections, onExit, onChanged,
         onOpenPerson: () => undefined, onOpenCollection, onCopyCode: () => undefined,
         onManage: () => [
           { id: "volumes", label: "권별 표지 · 소장", onSelect: () => setVolumeGridOpen(true) },
-          { id: "mangadex", label: "MangaDex 연결 · 가져오기", onSelect: () => setImportOpen(true) },
-          { id: "mangadex-refresh", label: "MangaDex 새로고침", disabled: !mangaDexConnection || refreshing, onSelect: () => void refresh() },
-          { id: "kakao", label: "Kakao 연결", onSelect: () => setKakaoOpen(true) },
-          { id: "kakao-refresh", label: "국내 발매 정보 새로고침", disabled: !kakaoConnection || kakaoRefreshing, onSelect: () => void refreshKakao() },
           { id: "focus", label: "책등 초점 다시 찾기", onSelect: focus.retry },
           { id: "delete", label: "휴지통으로", destructive: true, onSelect: () => setDeleteOpen(true) },
         ],
       }} /> : <div className="work-loading"><Skeleton label={volumeImport ? `표지 ${volumeImport.imported}/${volumeImport.total} 가져오는 중…` : "만화 작품 화면"} /><Button onClick={onExit}>닫기</Button></div>)}
-      {!isManga && <>
-      {sidebar && collection && !isAv && <CollectionSidebarSection>
-        <h2 className="collection-detail-sidebar__title">{collection.name}</h2>
-        <CollectionInfoPanel collection={collection} compact />
-      </CollectionSidebarSection>}
-      <ViewToolbar
-        title={collection?.name ?? "컬렉션"}
-        ariaLabel="컬렉션 표지 도구"
-        leadingAction={<>
-          <Button size="icon" variant="ghost" aria-label="컬렉션으로 돌아가기" onClick={onExit}>
-            <ArrowLeftIcon aria-hidden="true" />
-          </Button>
-        </>}
-      />
-      {message && <Toast onDismiss={() => setMessage(null)}>{message}</Toast>}
-      <div className="collection-overlay__body">
-        <div className="collection-overlay__hero">
-          {covers === null || privacyMode ? (
-            <Skeleton className="collection-overlay__hero-skeleton" label="표지를 불러오는 중" />
-          ) : heroUrl ? (
-            <img
-              key={heroUrl}
-              src={heroUrl}
-              alt={selectedCover?.volumeLabel ?? collection?.name ?? ""}
-              draggable={false}
-            />
-          ) : (
-            <span className="collection-overlay__hero-empty">표지가 없습니다.</span>
-          )}
-        </div>
-        <div className="collection-overlay__details">
-          {collection && <CollectionInfoPanel collection={collection} />}
-        </div>
-      </div>
-      {covers !== null && (
-        <CollectionCoverGrid
-          collectionId={collectionId}
-          covers={covers}
-          selectedFileName={selectedFileName}
-          shelfFilter={shelfFilter}
-          onShelfFilterChange={setShelfFilter}
-          onSelect={setSelectedFileName}
-        />
-      )}
-      </>}
       {isManga && message && <Toast onDismiss={() => setMessage(null)}>{message}</Toast>}
       {volumeGridOpen && <Dialog open title="권별 표지 · 소장" onClose={() => setVolumeGridOpen(false)}><CollectionVolumeGrid volumes={volumes ?? []} selectedVolumeId={selectedVolumeId} editionIndex={editionIndex} onEditionIndexChange={selectEdition} onSelect={id => { setSelectedVolumeId(id); setVolumeGridOpen(false); }} /></Dialog>}
       {viewerVolumeId && viewerVolumes.some((volume) => volume.id === viewerVolumeId) && (

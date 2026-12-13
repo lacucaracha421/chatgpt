@@ -366,7 +366,6 @@ function PageViewerContent({ title, pageUrls, totalPages, initialPage, artist, b
             onPointerMove={event => { chrome.move(event); event.stopPropagation(); }}
             onPointerUp={event => event.stopPropagation()}
             onPointerCancel={event => event.stopPropagation()}>
-            <Button className="asset-viewer__vbtn" size="icon" variant="ghost" aria-label="뒤로" onClick={onClose}><ArrowLeftIcon aria-hidden="true" /></Button>
             <span className="asset-viewer__title">
               <strong>{title}</strong>
               {subtitle && <small>{subtitle}</small>}

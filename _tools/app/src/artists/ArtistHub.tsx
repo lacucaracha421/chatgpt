@@ -24,6 +24,7 @@ import { useAutoDismiss } from "../shared/ui/useAutoDismiss";
 import { EllipsisHorizontalIcon, InformationCircleIcon } from "@heroicons/react/24/outline";
 import { AnchoredPanel } from "../shared/ui/AnchoredPanel";
 import { FolderSearchPicker } from "../classification/FolderSearchPicker";
+import { ArtistThumb, ThumbStrip } from "./ArtistThumb";
 import { ArtistCollage } from "./ArtistCollage";
 import { artistHandle } from "./format";
 import { ArrowPathIcon, CheckIcon, ChevronRightIcon, Cog6ToothIcon, MagnifyingGlassIcon, MergeIcon, PinIcon, PinSolidIcon, XMarkIcon } from "./artistIcons";
@@ -40,23 +41,6 @@ const hubScroll = new Map<ArtistHubSection, number>();
 const MAIN_ROWS_STEP = 2;
 let mainRows = MAIN_ROWS_STEP;
 const formatCount = (value: number) => value.toLocaleString("ko-KR");
-
-export function ArtistThumb({ assetId, privacyMode, className = "artist-thumb" }: { assetId?: string; privacyMode: boolean; className?: string }) {
-  return <span className={className} aria-hidden="true">
-    {assetId && !privacyMode && <AssetImage src={thumbnailUrl(assetId)} alt="" loading="lazy" decoding="async" draggable={false} />}
-  </span>;
-}
-
-/** A row of thumbnails at one height, each in its own aspect ratio; overflow is clipped. */
-export function ThumbStrip({ assetIds, privacyMode, label, onOpen }: { assetIds: string[]; privacyMode: boolean; label: string; onOpen?: (assetId: string) => void }) {
-  return <div className="artist-strip" aria-label={label}>
-    {assetIds.map((assetId) => onOpen
-      ? <button key={assetId} type="button" className="artist-strip__item" aria-label={`${label} 이미지 열기`} onClick={() => onOpen(assetId)}>
-        {!privacyMode && <AssetImage src={thumbnailUrl(assetId)} alt="" loading="lazy" decoding="async" draggable={false} />}
-      </button>
-      : <span key={assetId} className="artist-strip__item">{!privacyMode && <AssetImage src={thumbnailUrl(assetId)} alt="" loading="lazy" decoding="async" draggable={false} />}</span>)}
-  </div>;
-}
 
 /** `129장 · 최근 저장 9.12`; an artist that is main only by recent saves shows those instead. */
 function metaLine(artist: ArtistSummary, rule?: ArtistSettings) {
@@ -248,7 +232,7 @@ function ArtistCard({ artist, rule, privacyMode, onNavigate }: { artist: ArtistS
       {/* Hover tools sit on the image corner so the caption and grid never shift. */}
       <span className="artist-card__tools">
         <IconButton className="artist-card__tool" label={artist.pinned ? `${artist.label} 고정 해제` : `${artist.label} 고정`} icon={PinIcon} activeIcon={PinSolidIcon} active={artist.pinned} onClick={handlePin} />
-        <Menu label={`${artist.label} 더보기`} triggerClassName="artist-card__tool" trigger={<EllipsisHorizontalIcon aria-hidden="true" />} items={artistMenuItems(artist, onNavigate, gateway)} />
+        <Menu label={`${artist.label} 더보기`} triggerClassName="artist-card__tool" trigger={<EllipsisHorizontalIcon aria-hidden="true" />} items={artistMenuItems(artist, onNavigate, gateway, false)} />
       </span>
       <div className="artist-card__caption">
         <div className="artist-card__line">
@@ -343,11 +327,12 @@ function TodaySection({ onNavigate, privacyMode }: { onNavigate: Navigate; priva
 }
 
 /** Actions shared by artist tiles (right-click and ⋯): 고정, 이름 바꾸기, 다른 작가와 합치기, 숨기기. */
-function artistMenuItems(artist: ArtistSummary, onNavigate: Navigate, gateway: ReturnType<typeof useArtistGateway>) {
+function artistMenuItems(artist: ArtistSummary, onNavigate: Navigate, gateway: ReturnType<typeof useArtistGateway>, includePin = true) {
   const flag = (flags: { pinned?: boolean; hidden?: boolean }) => { if (gateway) void gateway.setFlags(artist.id, flags).then(invalidateArtists, () => undefined); };
   const openEditor = () => onNavigate({ kind: "creator", creatorKey: artist.id, edit: true });
   return bindMenuItems(artistActionDefs({ pinned: artist.pinned, hidden: artist.hidden }), {
-    pin: () => flag({ pinned: !artist.pinned }), rename: openEditor, merge: openEditor, hide: () => flag({ hidden: !artist.hidden }),
+    ...(includePin ? { pin: () => flag({ pinned: !artist.pinned }) } : {}),
+    rename: openEditor, merge: openEditor, hide: () => flag({ hidden: !artist.hidden }),
   });
 }
 

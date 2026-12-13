@@ -45,7 +45,7 @@ import { MangaDetail } from "./MangaDetail";
 import { OverlayPanel } from "../shared/ui/OverlayPanel";
 import { catalogIdentityKey, catalogIdentityOf } from "./catalogIdentity";
 import { MangaSkeletonGrid } from "./MangaCard";
-import { MangaToolbar, MangaViewMenu, type MangaSource } from "./MangaToolbar";
+import { MangaToolbar, MangaViewMenu, useElementVisible, type MangaSource } from "./MangaToolbar";
 import { MangaIndexToken } from "./MangaIndex";
 import { mangaIndexQuery, withMangaIndexQuery } from "./mangaIndexModel";
 import type { MangaIndexIdentity } from "../library/types";
@@ -826,6 +826,8 @@ export function OnlineCatalogBrowser({ indexFilter = null, onClearIndexFilter, o
     setScope(next); setSort(nextSort);
     void search(query.trim(), nextSort, next);
   }
+  const showHotQuickFilter = Boolean(status?.installed && scope === "all" && !indexFilter && !appliedQuery);
+  const hotSwitch = useElementVisible(active && showHotQuickFilter);
   const catalogControls = status?.installed ? <MangaViewMenu choices={[
     { label: "언어", value: language, options: [{ value: "korean", label: "한국어" }, { value: "japanese", label: "일본어" }], onChange: next => {
       const nextLanguage = next as typeof language;
@@ -834,7 +836,10 @@ export function OnlineCatalogBrowser({ indexFilter = null, onClearIndexFilter, o
       void search(query.trim(), sort, scope, revealBlocked, nextLanguage);
     } },
     { label: "정렬", value: sort, options: scope === "bookmarked" ? BOOKMARK_SORT_OPTIONS : [
-      { value: "latest", label: "최신순" }, { value: "views", label: "조회순" }, { value: "hotDay", label: "오늘 인기" }, { value: "hotWeek", label: "주간 인기" }, { value: "hotMonth", label: "월간 인기" },
+      { value: "latest", label: "최신순" }, { value: "views", label: "조회순" },
+      ...(!hotSwitch.visible ? [
+        { value: "hotDay", label: "오늘 인기" }, { value: "hotWeek", label: "주간 인기" }, { value: "hotMonth", label: "월간 인기" },
+      ] : []),
     ], onChange: next => {
       const nextSort = next as typeof sort;
       if (scope === "bookmarked") { setBookmarkSort(nextSort as BookmarkSort); writeBookmarkSort(nextSort as BookmarkSort); }
@@ -928,13 +933,13 @@ export function OnlineCatalogBrowser({ indexFilter = null, onClearIndexFilter, o
   const scrubberSort = useMemo<ScrubberSort>(() => results && displayedView.current?.sort === "latest"
     ? {kind: "date", values: results.works.map(work => work.posted)} : {kind: "fallback"}, [results]);
   return <section className="manga-browser online-catalog" aria-label="온라인 망가">
-    {active && <MangaToolbar source={toolbarSource ?? requestedSource ?? scope} onSourceChange={selectSource} localCount={localCount} bookmarkCount={bookmarkCount ?? knownBookmarkCount}
+    {active && <MangaToolbar source={toolbarSource ?? requestedSource ?? scope} onSourceChange={selectSource} bookmarkSwitch={bookmarkSwitch} localCount={localCount} bookmarkCount={bookmarkCount ?? knownBookmarkCount}
       filterToken={<MangaIndexToken filter={indexFilter} onClear={() => onClearIndexFilter?.()} />}
-      quickFilter={status?.installed && scope === "all" && !indexFilter && !appliedQuery
-        ? <SegmentedControl className="manga-toolbar__quick-switch" label="인기 정렬" options={HOT_SORT_OPTIONS} value={sort as "hotDay" | "hotWeek" | "hotMonth"} onChange={(next) => { setSort(next); void search(appliedQuery, next, scope); }} />
+      quickFilter={showHotQuickFilter
+        ? <div ref={hotSwitch.ref} className="manga-toolbar__quick-switch"><SegmentedControl label="인기 정렬" options={HOT_SORT_OPTIONS} value={sort as "hotDay" | "hotWeek" | "hotMonth"} onChange={(next) => { setSort(next); void search(appliedQuery, next, scope); }} /></div>
         : undefined}
       countLabel={showCounting ? "결과 수 계산 중…" : totalCount !== null ? `${totalCount.toLocaleString()}${appliedQuery || indexFilter ? "개 결과" : "개 작품"}` : countError ? "결과 수 확인 실패" : undefined}
-      controls={bookmarkSwitch || catalogControls ? <>{bookmarkSwitch}{catalogControls}</> : undefined} refreshedAt={refreshedAt ?? latestUpdate}
+      controls={catalogControls} refreshedAt={refreshedAt ?? latestUpdate}
       ariaLabel="온라인 망가 도구" actions={catalogMenu} chrome={{
         summary: `${catalogSortLabel(sort)} · ${language === "korean" ? "한국어" : "일본어"}${revealBlocked ? " · 숨김 포함" : ""}`,
         status: <ChromeQueryBadge search={{ scope: "온라인 카탈로그", label: "온라인 만화 검색", query: appliedQuery, onApply: (text) => { setQuery(text); void search(text); } }} />,

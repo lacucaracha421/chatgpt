@@ -1,5 +1,4 @@
 import {
-  ArrowPathIcon,
   ArrowTopRightOnSquareIcon,
   ChevronDownIcon,
   ChevronUpIcon,
@@ -37,7 +36,6 @@ type TodayPickShortsProps = {
   onToggleFavorite: (item: TodayPickVideoItem) => void;
   onOpenViewer: (item: TodayPickVideoItem) => void;
   onExclude: (item: TodayPickVideoItem) => void;
-  onReshuffle: () => void;
   onNeedMore: () => void;
 };
 
@@ -60,7 +58,6 @@ export function TodayPickShorts({
   onToggleFavorite,
   onOpenViewer,
   onExclude,
-  onReshuffle,
   onNeedMore,
 }: TodayPickShortsProps) {
   const safeIndex = Math.max(0, Math.min(index, Math.max(0, items.length - 1)));
@@ -339,25 +336,12 @@ export function TodayPickShorts({
               );
             })}
 
-            {/* Top-left minimal NSFW pill + mute hint */}
+            {/* Top-left minimal source badge */}
             <div className="tp-shorts__top-hud">
               <span className="tp-shorts__live-pill">
                 <span className="tp-shorts__live-dot" aria-hidden="true" />
                 {sourceBadge}
               </span>
-              {muted && (
-                <button
-                  type="button"
-                  className="tp-shorts__mute-pill"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    onMutedChange(false);
-                  }}
-                >
-                  <SpeakerXMarkIcon aria-hidden="true" />
-                  소리 켜기
-                </button>
-              )}
             </div>
 
             {paused && (
@@ -476,18 +460,6 @@ export function TodayPickShorts({
                 <ArrowTopRightOnSquareIcon aria-hidden="true" />
               </span>
               <span className="tp-shorts__orb-label">뷰어</span>
-            </button>
-
-            <button
-              type="button"
-              className="tp-shorts__orb"
-              aria-label="쇼츠 다시 셔플"
-              onClick={onReshuffle}
-            >
-              <span className="tp-shorts__orb-circle">
-                <ArrowPathIcon aria-hidden="true" />
-              </span>
-              <span className="tp-shorts__orb-label">셔플</span>
             </button>
 
             <button

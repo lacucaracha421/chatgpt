@@ -35,6 +35,7 @@ type GalleryViewMenuProps = {
   onGalleryLayoutChange?: (layout: "masonry" | "justified") => void;
   thumbnailRowHeight: number;
   onThumbnailRowHeightChange: (value: number) => void;
+  hideThumbnailSize?: boolean;
   aspectFilter?: AssetAspectFilter;
   onAspectFilterChange?: (value: AssetAspectFilter) => void;
   durationFilter?: AssetDurationFilter;
@@ -54,6 +55,7 @@ export function GalleryViewMenu({
   onGalleryLayoutChange,
   thumbnailRowHeight,
   onThumbnailRowHeightChange: _onThumbnailRowHeightChange,
+  hideThumbnailSize = false,
   aspectFilter = "all",
   onAspectFilterChange,
   durationFilter = "all",
@@ -67,7 +69,7 @@ export function GalleryViewMenu({
   const [dateGrouping, setDateGrouping] = useDateGrouping();
   return <ViewOptionsMenu
     layout={galleryLayout} options={[{ value: "masonry", label: "폭포수" }, { value: "justified", label: "같은 높이" }]}
-    onLayoutChange={value => onGalleryLayoutChange?.(value)} perRow={perRow} min={3} max={12} onPerRowChange={setPerRow}
+    onLayoutChange={value => onGalleryLayoutChange?.(value)} perRow={perRow} min={3} max={12} onPerRowChange={setPerRow} hideSize={hideThumbnailSize}
     leading={<>
       {scopeControl && <ViewOptionsSection title="범위" actions={scopeHelp}>{scopeControl}</ViewOptionsSection>}
       {onMediaFilterChange && <ViewOptionsSection title="종류">

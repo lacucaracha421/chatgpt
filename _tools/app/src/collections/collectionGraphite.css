@@ -48,7 +48,8 @@
 }
 .collection-index .collection-shortcuts__label { display: inline; }
 .collection-index__type:hover, .collection-index .collection-shortcuts .ui-button:hover { background: var(--color-sidebar-hover); }
-.collection-index__type:has(:checked), .collection-index .collection-shortcuts .ui-button[aria-pressed="true"] {
+.collection-index:not(:has(.collection-shortcuts .ui-button[aria-pressed="true"])) .collection-index__type:has(:checked),
+.collection-index .collection-shortcuts .ui-button[aria-pressed="true"] {
   background: var(--color-selected);
   font-weight: 600;
   color: var(--color-text);

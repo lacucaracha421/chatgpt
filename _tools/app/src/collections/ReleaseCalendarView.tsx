@@ -314,8 +314,8 @@ const CalendarBody = memo(function CalendarBody({ entries, wishlist, today, kind
     {entries && groups.length === 0 && (watchOnly
       ? <EmptyCalendarState title="관심 목록 비어 있음" icon={BookmarkOutlineIcon} />
       : needle ? <EmptyCalendarState title="검색 결과 없음" icon={MagnifyingGlassIcon} /> : <EmptyCalendarState title="6개월 안의 발매 정보 없음" icon={CalendarDaysIcon} />)}
-    {groups.map(group => { const folded = group.key === "recent" && !recentOpen; return <section key={group.key} className={`release-calendar__month${group.key === "recent" ? " is-recent" : ""}`} aria-label={group.label}>
-      <SectionLabel as="h3" title={releaseGroupHeading(group.label, referenceYear)} count={group.items.length}
+    {groups.map(group => { const folded = group.key === "recent" && !recentOpen; const heading = releaseGroupHeading(group.label, referenceYear); return <section key={group.key} className={`release-calendar__month${group.key === "recent" ? " is-recent" : ""}`} aria-label={group.label}>
+      <SectionLabel as="h3" title={heading} count={group.items.length}
         actions={group.key === "recent" ? <Button size="sm" variant="ghost" aria-expanded={recentOpen} onClick={() => setRecentOpen(open => !open)}>{recentOpen ? "접기" : "펼치기"}</Button> : undefined} />
       {!folded && <div className="release-calendar__days">
         {groupReleaseDays(group.items).map(day => {
@@ -324,7 +324,7 @@ const CalendarBody = memo(function CalendarBody({ entries, wishlist, today, kind
           const eager = coverCount < FIRST_COVERS;
           coverCount += day.length;
           return <CalendarDay key={`${first.date ?? "tbd"}:${first.precision}:${first.id}`} day={day} eager={eager}
-            referenceYear={referenceYear} pending={pending} toggle={toggle} acknowledge={acknowledge} />;
+            groupHeading={heading} referenceYear={referenceYear} pending={pending} toggle={toggle} acknowledge={acknowledge} />;
         })}
       </div>}
     </section>; })}
@@ -335,10 +335,11 @@ const CalendarBody = memo(function CalendarBody({ entries, wishlist, today, kind
 type CalendarDayProps = Pick<CalendarBodyProps, "pending" | "toggle" | "acknowledge"> & {
   day: Tile[];
   eager: boolean;
+  groupHeading: string;
   referenceYear: number;
 };
 
-function CalendarDay({ day, eager, referenceYear, pending, toggle, acknowledge }: CalendarDayProps) {
+function CalendarDay({ day, eager, groupHeading, referenceYear, pending, toggle, acknowledge }: CalendarDayProps) {
   const { privacyMode } = usePrivacy();
   const ready = useDeferredValue(true, eager);
   const style = { "--day-span": Math.min(day.length, DAY_SPAN_MAX) } as CSSProperties;
@@ -348,11 +349,12 @@ function CalendarDay({ day, eager, referenceYear, pending, toggle, acknowledge }
   const first = day[0]!;
   const dDay = first.released === true || first.precision !== "exact" ? null : daysUntil(first.date);
   const label = releaseDateLabel(first.date, first.precision, referenceYear);
+  const showDateRow = label !== groupHeading || dDay !== null;
   return <section className="release-calendar__day" style={style} aria-label={label}>
-    <div className="release-calendar__date-row">
+    {showDateRow && <div className="release-calendar__date-row">
       <span className="release-calendar__date">{label}</span>
       <DDay as="text" days={dDay} />
-    </div>
+    </div>}
     <ul className="release-calendar__grid">
       {day.map(tile => {
         const url = privacyMode ? null : coverUrl(tile);

@@ -20,7 +20,7 @@ import { useDelayedBusy } from "../shared/useDelayedBusy";
 import { waitForViewportImages, revealTogether } from "../shared/motion/viewportImages";
 import { Scrubber } from "../shared/ui/scrubber/Scrubber";
 import { MangaCover, MangaSkeletonGrid } from "./MangaCard";
-import { MangaToolbar, MangaViewMenu, type MangaSource } from "./MangaToolbar";
+import { MangaToolbar, MangaViewMenu, useElementVisible, type MangaSource } from "./MangaToolbar";
 import { PageViewer } from "./PageViewer";
 
 const SOMI_SAVE_PAGE_THROTTLE_MS = 300;
@@ -407,15 +407,17 @@ export function SomiBrowser({ active, requested, onReady, onSourceChange, bookma
   }, [requested, loggedIn, gateway, load]);
   const countLabel = loggedIn ? !status!.complete && showCollecting ? `목차 모으는 중 ${status!.collected.toLocaleString()} / ${status!.total?.toLocaleString() ?? "…"}` : `${(current?.result.total ?? status!.collected).toLocaleString()}개 작품` : undefined;
   const search = { scope: "소미", label: "소미 검색", query, onApply: (text: string) => apply(text) };
+  const showPeriodQuickFilter = loggedIn && !bookmarked;
+  const periodSwitch = useElementVisible(active && showPeriodQuickFilter);
   return <section className="manga-browser online-catalog" aria-label="소미 망가">
-    {active && <MangaToolbar source={source} onSourceChange={onSourceChange} countLabel={countLabel}
-      quickFilter={loggedIn && !bookmarked
-        ? <SegmentedControl className="manga-toolbar__quick-switch" label="소미 기간" options={periods} value={String(days ?? "all")} onChange={value => { if (value === "all") apply(query, sort, null); else apply(query, "votes", Number(value)); }} />
+    {active && <MangaToolbar source={source} onSourceChange={onSourceChange} bookmarkSwitch={bookmarkSwitch} countLabel={countLabel}
+      quickFilter={showPeriodQuickFilter
+        ? <div ref={periodSwitch.ref} className="manga-toolbar__quick-switch"><SegmentedControl label="소미 기간" options={periods} value={String(days ?? "all")} onChange={value => { if (value === "all") apply(query, sort, null); else apply(query, "votes", Number(value)); }} /></div>
         : undefined}
-      controls={(bookmarkSwitch || loggedIn) && <>{bookmarkSwitch}{loggedIn && <MangaViewMenu choices={[
+      controls={loggedIn ? <MangaViewMenu choices={[
         { label: "정렬", value: sort, options: bookmarked ? [{ value: "added", label: "추가순" }, ...sorts] : sorts, onChange: value => apply(query, value as SomiSort) },
-        { label: "기간", value: String(days ?? "all"), options: periods, onChange: value => { if (value === "all") apply(query, sort, null); else apply(query, "votes", Number(value)); } },
-      ]} />}</>}
+        ...(!periodSwitch.visible ? [{ label: "기간", value: String(days ?? "all"), options: periods, onChange: (value: string) => { if (value === "all") apply(query, sort, null); else apply(query, "votes", Number(value)); } }] : []),
+      ]} /> : undefined}
       actions={loggedIn && <Menu label="소미 더보기" trigger={<EllipsisHorizontalIcon aria-hidden="true" />} items={[
         { id: "account", label: `@${status!.handle}`, disabled: true, onSelect: () => {} },
         { id: "sync", label: "새 글 확인", disabled: status!.syncing, onSelect: () => void syncNow(false) },

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { commandErrorMessage } from "../library/errorMessage";
 import { Button } from "../shared/ui/Button";
 import { Dialog } from "../shared/ui/Dialog";
-import { ArtistThumb } from "./ArtistHub";
+import { ArtistThumb } from "./ArtistThumb";
 import { artistHandle } from "./format";
 import { CheckIcon, MagnifyingGlassIcon, PlusIcon } from "./artistIcons";
 import { invalidateArtists, useArtistGateway, useArtistRead } from "./artistStore";

@@ -10,11 +10,13 @@ export function ViewOptionsLabel() {
 }
 
 /** 보기: `leading` sections (what is shown) come first, then 배치 with 한 줄에 N개, then `children`. */
-export function ViewOptionsMenu<T extends string>({ layout, options, onLayoutChange, layoutShortcuts, perRow, min, max, onPerRowChange, sizeControl, leading, children }: {
+export function ViewOptionsMenu<T extends string>({ layout, options, onLayoutChange, layoutShortcuts, perRow, min, max, onPerRowChange, hideSize = false, sizeControl, leading, children }: {
   layout: T; options: { value: T; label: string }[]; onLayoutChange(value: T): void;
   /** Keep the layout picker in the menu only when the toolbar has no visible shortcuts. */
   layoutShortcuts?: RefObject<HTMLElement | null>;
   perRow: number; min: number; max: number; onPerRowChange(value: number): void;
+  /** Hide 한 줄에 N개 when another always-visible size control (e.g. bottom zoom slider) owns it. */
+  hideSize?: boolean;
   /** Shown in place of 한 줄에 N개 (the game and AV 책장 sizes its spines instead). */sizeControl?: ReactNode; leading?: ReactNode; children?: ReactNode;
 }) {
   const [shortcutsVisible, setShortcutsVisible] = useState(false);
@@ -34,7 +36,7 @@ export function ViewOptionsMenu<T extends string>({ layout, options, onLayoutCha
       {leading}
       <ViewOptionsSection title="배치">
         {!(layoutShortcuts && shortcutsVisible) && <SegmentedControl label="배치" options={options} value={layout} onChange={onLayoutChange} fullWidth />}
-        {sizeControl ?? <PerRowControl value={perRow} min={min} max={max} onChange={onPerRowChange} />}
+        {sizeControl ?? (!hideSize && <PerRowControl value={perRow} min={min} max={max} onChange={onPerRowChange} />)}
       </ViewOptionsSection>
       {children}
     </div>} />;

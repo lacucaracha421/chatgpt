@@ -635,7 +635,7 @@ function textViewer(gateway: LibraryGateway, activeId: string | null = "a", extr
   return <LibraryProvider gateway={gateway}><AssetViewer items={[asset("a", "a.png"), asset("b", "b.png"), videoAsset("v", "v.mp4")]} activeId={activeId} onActiveIdChange={vi.fn()} onClose={vi.fn()} renderInfo={item => <AssetInfoPanel assets={[item]} preview={false} />} {...extra} /></LibraryProvider>;
 }
 
-it.each(["Escape", "감상 화면 닫기", "뒤로"])("hides all translation overlays as soon as %s starts the viewer exit", async (trigger) => {
+it.each(["Escape", "감상 화면 닫기"])("hides all translation overlays as soon as %s starts the viewer exit", async (trigger) => {
   const style = document.createElement("style");
   style.textContent = readFileSync("src/shared/viewer/image-text.css", "utf8").replace(/@import[^;]+;/g, "");
   document.head.append(style);

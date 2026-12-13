@@ -138,8 +138,8 @@ it("moves folded characters to one bottom section, keeps counted totals, and tog
   const folded = within(learning).getByRole("button", { name: "백합 › 키사키 확인 2건" });
   await user.click(folded);
   expect(onOpen).toHaveBeenLastCalledWith({ series: { id: "series", name: "백합" }, target: { id: "kisaki", name: "키사키" } });
-  // Rows stay grouped at the bottom; wider review entry points include their items.
-  expect(screen.getAllByRole("button", { name: "백합 전체 확인 3건" })).toHaveLength(2);
+  // Rows stay grouped at the bottom; the main series header already offers whole-series review.
+  expect(screen.getAllByRole("button", { name: "백합 전체 확인 3건" })).toHaveLength(1);
   await user.click(toggle);
   expect(toggle).toHaveAttribute("aria-expanded", "false");
   expect(within(learning).queryByRole("button", { name: /키사키/ })).toBeNull();

@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { LibraryProvider } from "../library/LibraryContext";
@@ -54,10 +54,13 @@ it("keeps board and bookmark sort, period and mounted lists independent without 
     <SomiBrowser active requested bookmarked={bookmarked} onReady={onReady} onSourceChange={onSourceChange} />
   </LibraryProvider>);
   await screen.findByRole("button", { name: "소미 작품 읽기" });
+  const periodGroup = () => within(screen.getByRole("radiogroup", { name: "소미 기간" }));
   await userEvent.click(screen.getByRole("button", { name: "보기" }));
   expect(screen.queryByText("표시")).not.toBeInTheDocument();
   expect(screen.queryByRole("menuitemradio", { name: "추가순" })).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole("menuitemradio", { name: "1개월" }));
+  expect(screen.queryByRole("menuitemradio", { name: "1개월" })).not.toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  await userEvent.click(periodGroup().getByRole("radio", { name: "1개월" }));
   await waitFor(() => expect(gateway.somiSearch).toHaveBeenLastCalledWith("", "votes", 1, 30, false));
   await userEvent.click(screen.getByRole("button", { name: "보기" }));
   await userEvent.click(screen.getByRole("menuitemradio", { name: "조회순" }));
@@ -69,15 +72,16 @@ it("keeps board and bookmark sort, period and mounted lists independent without 
   const bookmarkCard = screen.getByRole("button", { name: "소미 작품 읽기" });
   await userEvent.click(screen.getByRole("button", { name: "보기" }));
   expect(screen.getByRole("menuitemradio", { name: "추가순" })).toHaveAttribute("aria-checked", "true");
+  expect(screen.getByRole("menuitemradio", { name: "1개월" })).toBeInTheDocument();
   await userEvent.click(screen.getByRole("menuitemradio", { name: "오래된순" }));
   await waitFor(() => expect(gateway.somiSearch).toHaveBeenLastCalledWith("", "old", 1, null, true));
   await waitFor(() => expect(screen.getByRole("button", { name: "소미 작품 읽기" })).not.toBe(bookmarkCard));
   const sortedBookmark = screen.getByRole("button", { name: "소미 작품 읽기" });
   show(false);
   expect(screen.getByRole("button", { name: "소미 작품 읽기" })).toBe(boardCard);
+  expect(periodGroup().getByRole("radio", { name: "1개월" })).toHaveAttribute("aria-checked", "true");
   await userEvent.click(screen.getByRole("button", { name: "보기" }));
   expect(screen.getByRole("menuitemradio", { name: "조회순" })).toHaveAttribute("aria-checked", "true");
-  expect(screen.getByRole("menuitemradio", { name: "1개월" })).toHaveAttribute("aria-checked", "true");
   await userEvent.keyboard("{Escape}");
   show(true);
   expect(screen.getByRole("button", { name: "소미 작품 읽기" })).toBe(sortedBookmark);
@@ -208,14 +212,13 @@ it("clears cards immediately on logout and ignores an outstanding list answer", 
 it("sorts by votes when a period is chosen and still lets the sort change within it", async () => {
   const { gateway } = setup(loggedIn);
   await screen.findByRole("button", { name: "소미 작품 읽기" });
-  await userEvent.click(screen.getByRole("button", { name: "보기" }));
-  await userEvent.click(screen.getByRole("menuitemradio", { name: "3개월" }));
+  const periodGroup = within(screen.getByRole("radiogroup", { name: "소미 기간" }));
+  await userEvent.click(periodGroup.getByRole("radio", { name: "3개월" }));
   await waitFor(() => expect(gateway.somiSearch).toHaveBeenLastCalledWith("", "votes", 1, 90, false));
   await userEvent.click(screen.getByRole("button", { name: "보기" }));
   await userEvent.click(screen.getByRole("menuitemradio", { name: "조회순" }));
   await waitFor(() => expect(gateway.somiSearch).toHaveBeenLastCalledWith("", "views", 1, 90, false));
-  await userEvent.click(screen.getByRole("button", { name: "보기" }));
-  await userEvent.click(screen.getByRole("menuitemradio", { name: "전체" }));
+  await userEvent.click(periodGroup.getByRole("radio", { name: "전체" }));
   await waitFor(() => expect(gateway.somiSearch).toHaveBeenLastCalledWith("", "views", 1, null, false));
 });
 it("keeps the old list while a new sort is pending and sends search text without namespaces", async () => {
@@ -236,8 +239,7 @@ it("shows the new period while cover filling never resolves", async () => {
   await screen.findByRole("button", { name: "소미 작품 읽기" });
   gateway.somiFillCovers.mockImplementation(() => new Promise(() => {}));
   gateway.somiSearch.mockResolvedValue({ items: [{ ...post, id: "month", title: "이번 달 작품", coverKey: "ab".repeat(32) }], total: 1 });
-  await userEvent.click(screen.getByRole("button", { name: "보기" }));
-  await userEvent.click(screen.getByRole("menuitemradio", { name: "1개월" }));
+  await userEvent.click(within(screen.getByRole("radiogroup", { name: "소미 기간" })).getByRole("radio", { name: "1개월" }));
   expect(await screen.findByRole("button", { name: "이번 달 작품 읽기" })).toBeVisible();
   await waitFor(() => expect(gateway.somiFillCovers).toHaveBeenCalledWith(["month"]));
   expect(screen.queryByRole("button", { name: "소미 작품 읽기" })).not.toBeInTheDocument();

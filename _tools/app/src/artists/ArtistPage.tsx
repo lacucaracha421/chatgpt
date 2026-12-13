@@ -11,7 +11,7 @@ import { displayDate } from "../shared/displayDate";
 import { Button } from "../shared/ui/Button";
 import { IconButton } from "../shared/ui/IconButton";
 import { Toggle } from "../shared/ui/Toggle";
-import { ArtistThumb, ThumbStrip } from "./ArtistHub";
+import { ArtistThumb, ThumbStrip } from "./ArtistThumb";
 import { artistHandle } from "./format";
 import { CheckIcon, MagnifyingGlassIcon, MergeIcon, PencilIcon, PinIcon, PinSolidIcon, PlayIcon, SparklesIcon, XMarkIcon } from "./artistIcons";
 import { invalidateArtists, localDateAndOffset, useArtistGateway, useArtistOverview, useArtistRead, useArtistRevision, useArtistsChanged } from "./artistStore";
@@ -297,7 +297,6 @@ export function ArtistEditPanel({ detail, privacyMode, onClose, onNavigate }: { 
   const gateway = useArtistGateway();
   const { summary } = detail;
   const [name, setName] = useState(summary.displayName ?? "");
-  const [pinned, setPinned] = useState(summary.pinned);
   const [hidden, setHidden] = useState(summary.hidden);
   const [reposter, setReposter] = useState(summary.reposter);
   const [search, setSearch] = useState("");
@@ -321,8 +320,7 @@ export function ArtistEditPanel({ detail, privacyMode, onClose, onNavigate }: { 
     let id = summary.id;
     const nextName = name.trim() || null;
     if (nextName !== summary.displayName) id = await gateway.setDisplayName(id, nextName);
-    if (pinned !== summary.pinned || hidden !== summary.hidden || reposter !== summary.reposter) id = await gateway.setFlags(id, {
-      ...(pinned !== summary.pinned ? { pinned } : {}),
+    if (hidden !== summary.hidden || reposter !== summary.reposter) id = await gateway.setFlags(id, {
       ...(hidden !== summary.hidden ? { hidden } : {}),
       ...(reposter !== summary.reposter ? { reposter } : {}),
     });
@@ -379,7 +377,6 @@ export function ArtistEditPanel({ detail, privacyMode, onClose, onNavigate }: { 
       </ul>
 
       <div className="artist-edit__flags">
-        <Toggle checked={pinned} onChange={(event) => setPinned(event.target.checked)}>고정</Toggle>
         <Toggle checked={hidden} onChange={(event) => setHidden(event.target.checked)}>숨기기</Toggle>
       </div>
       <div className="artist-edit__reposter">

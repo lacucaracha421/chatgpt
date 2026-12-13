@@ -153,18 +153,16 @@ export function AvPerformerPage({ personId, currentCollectionId, api, onBack, on
     try { const value = await api.resolvePersonProfileConflict?.(personId, operationId, overwrite); if (value && request.current === generation) { profileReadVersion.current++; setProfileState({id: personId, value}); } }
     catch (reason) { if (request.current === generation) setError(avError(reason)); }
   };
+  const manageItems = [
+    ...(api.mergePeople && api.listPerformerCredits && api.refreshPersonProfileState ? [{id: "merge", label: "다른 배우와 합치기", onSelect: () => setMergeOpen(true), disabled: stale || !profilePerson?.mergeSupported || !!profilePerson?.mergePending || !!profilePerson?.mergeConflicts?.length}] : []),
+    ...(onOpenSettings ? [{ id: "settings", label: "설정", onSelect: onOpenSettings }] : []),
+  ];
   const markProps = {person, onSave: saveProfile, onEdit: () => setProfileEditing(true), disabled: profileRefused};
   return <article className="av-performer-page" aria-label="AV 배우 상세">
     <div className="av-performer-page__topline" data-tauri-drag-region="deep">
       <Button size="icon" variant="ghost" aria-label="작품으로 돌아가기" onClick={onBack}><ArrowLeftIcon aria-hidden="true" /></Button>
       <span>AV › 배우</span>
-      <Menu label="배우 관리" align="end" triggerClassName="av-performer-page__manage" trigger={<EllipsisHorizontalIcon aria-hidden="true" />} items={[
-        { id: "portrait", label: "사진 바꾸기", onSelect: () => setPickerOpen(true), disabled: stale },
-        ...(profileEditable ? [{id: "profile", label: "프로필 편집", onSelect: () => setProfileEditing(true), disabled: profileRefused}] : []),
-        { id: "memo", label: "메모 편집", onSelect: () => { setMemo(page.person.memo ?? ""); setMemoEditing(true); }, disabled: stale },
-        ...(api.mergePeople && api.listPerformerCredits && api.refreshPersonProfileState ? [{id: "merge", label: "다른 배우와 합치기", onSelect: () => setMergeOpen(true), disabled: stale || !profilePerson?.mergeSupported || !!profilePerson?.mergePending || !!profilePerson?.mergeConflicts?.length}] : []),
-        ...(onOpenSettings ? [{ id: "settings", label: "설정", onSelect: onOpenSettings }] : []),
-      ]} />
+      {manageItems.length > 0 && <Menu label="배우 관리" align="end" triggerClassName="av-performer-page__manage" trigger={<EllipsisHorizontalIcon aria-hidden="true" />} items={manageItems} />}
     </div>
     <BusyLabel busy={!!profilePerson?.profilePending} delay={400}><p className="av-profile__quiet" role="status">대기</p></BusyLabel>
     <BusyLabel busy={!!profilePerson?.mergePending}><p role="status">배우 합치기 대기</p></BusyLabel>

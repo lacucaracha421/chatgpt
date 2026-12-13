@@ -107,32 +107,16 @@ it("stays quiet when idle, closes on Escape and returns focus to the indicator",
   expect(trigger).toHaveFocus();
 });
 
-it("lists only non-empty review queues with real counts and navigates to them", async () => {
+it("reports open state changes and leaves review queues to 더보기", async () => {
   const user = userEvent.setup();
-  const onNavigate = vi.fn();
   const onOpenChange = vi.fn();
-  const { rerender } = render(<StatusCenter characterAutomation={idleCharacterAutomation} progress={null}
-    reviewCount={0} unsortedCount={0} onNavigate={onNavigate} onOpenChange={onOpenChange} />);
+  render(<StatusCenter characterAutomation={idleCharacterAutomation} progress={null}
+    onNavigate={vi.fn()} onOpenChange={onOpenChange} />);
   await user.click(screen.getByRole("button", { name: "상태" }));
   expect(onOpenChange).toHaveBeenLastCalledWith(true);
   expect(screen.queryByRole("region", { name: "확인할 것" })).not.toBeInTheDocument();
-
-  rerender(<StatusCenter characterAutomation={idleCharacterAutomation} progress={null}
-    reviewCount={12} unsortedCount={248} onNavigate={onNavigate} onOpenChange={onOpenChange} />);
-  const queues = screen.getByRole("region", { name: "확인할 것" });
-  expect(within(queues).getByRole("button", { name: /유사 이미지 검토/ })).toHaveTextContent("12");
-  await user.click(within(queues).getByRole("button", { name: /미분류/ }));
-  expect(onNavigate).toHaveBeenLastCalledWith({ kind: "unsorted" });
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "상태 · 유사 이미지 검토 12개 대기" })).toHaveAttribute("data-state-tone", "queue");
-
-  rerender(<StatusCenter characterAutomation={idleCharacterAutomation} progress={null}
-    reviewCount={3} unsortedCount={0} onNavigate={onNavigate} onOpenChange={onOpenChange} />);
-  await user.click(screen.getByRole("button", { name: /^상태/ }));
-  const onlyReview = screen.getByRole("region", { name: "확인할 것" });
-  expect(within(onlyReview).queryByRole("button", { name: /미분류/ })).not.toBeInTheDocument();
-  await user.click(within(onlyReview).getByRole("button", { name: /유사 이미지 검토/ }));
-  expect(onNavigate).toHaveBeenLastCalledWith({ kind: "similarity_review" });
+  await user.keyboard("{Escape}");
+  expect(onOpenChange).toHaveBeenLastCalledWith(false);
 });
 
 it("shows sync problems as the indicator's problem state and opens cloud settings", async () => {

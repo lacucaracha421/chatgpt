@@ -57,7 +57,7 @@ export function WorkShelf<T extends { id: string; name: string }>({ items, curre
           const item = items[index];
           const selected = current === index;
           return <button key={key} type="button" className="work-shelf__case" style={{ left: start, width: size }}
-            aria-current={selected} title={item.name} aria-label={item.name}
+            aria-current={selected} aria-label={item.name}
             onClick={() => { if (!selected) onChoose(item.id); }}>
             {renderCase(item, selected)}
             <span className="work-shelf__title">{item.name}</span>

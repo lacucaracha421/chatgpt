@@ -649,7 +649,7 @@ describe("PageViewer", () => {
     expect(document.querySelector(".asset-viewer__title strong")).toHaveTextContent("Remote");
     expect(document.querySelector(".asset-viewer__title small")).toHaveTextContent(/^tatsuwaipu$/);
     expect(screen.getAllByText("4 / 6")).toHaveLength(1);
-    for (const name of ["뒤로", "두 쪽 보기", "페이지 목록", "읽기 설정", "망가 뷰어 닫기"]) expect(screen.getByRole("button", { name })).toBeVisible();
+    for (const name of ["두 쪽 보기", "페이지 목록", "읽기 설정", "망가 뷰어 닫기"]) expect(screen.getByRole("button", { name })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "북마크" }));
     expect(onToggle).toHaveBeenCalledOnce();
     unmount();

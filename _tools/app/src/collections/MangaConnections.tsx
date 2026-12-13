@@ -44,7 +44,7 @@ export function MangaConnections({ mangaDex, kakao, mangaDexBusy, kakaoBusy, onC
       <div className="manga-connections__row">
         <span className="manga-connections__name">MangaDex</span>
         <span className="manga-connections__state">{mangaDex ? <>연결됨<small>{synced(mangaDex.lastSyncedAt)}</small></> : "미연결"}</span>
-        {mangaDex ? <Button size="sm" variant="ghost" aria-label="MangaDex 새로고침" disabled={mangaDexBusy} onClick={onRefreshMangaDex}><BusyLabel busy={!!(mangaDexBusy)} idle={"새로고침"}>새로고침 중…</BusyLabel></Button> : <Button size="sm" variant="ghost" aria-label="MangaDex 연결" disabled={mangaDexBusy} onClick={onConnectMangaDex}>연결</Button>}
+        {mangaDex ? <><Button size="sm" variant="ghost" aria-label="MangaDex 새로고침" disabled={mangaDexBusy} onClick={onRefreshMangaDex}><BusyLabel busy={!!(mangaDexBusy)} idle={"새로고침"}>새로고침 중…</BusyLabel></Button><Button size="sm" variant="ghost" aria-label="MangaDex 다시 연결" disabled={mangaDexBusy} onClick={onConnectMangaDex}>다시 연결</Button></> : <Button size="sm" variant="ghost" aria-label="MangaDex 연결" disabled={mangaDexBusy} onClick={onConnectMangaDex}>연결</Button>}
       </div>
       <div className="manga-connections__row">
         <span className="manga-connections__name">카카오</span>
@@ -67,6 +67,7 @@ export function MangaConnections({ mangaDex, kakao, mangaDexBusy, kakaoBusy, onC
         <span className="manga-connections__name">MangaDex</span>
         <span className="manga-connections__state">연결됨<small>{synced(mangaDex.lastSyncedAt)}</small></span>
         <Button size="sm" variant="ghost" aria-label="MangaDex 새로고침" disabled={mangaDexBusy} onClick={onRefreshMangaDex}><BusyLabel busy={!!(mangaDexBusy)} idle={"새로고침"}>새로고침 중…</BusyLabel></Button>
+        <Button size="sm" variant="ghost" aria-label="MangaDex 다시 연결" disabled={mangaDexBusy} onClick={onConnectMangaDex}>다시 연결</Button>
       </div>
       <div className="manga-connections__row">
         <span className="manga-connections__name">카카오</span>
@@ -85,6 +86,7 @@ export function MangaConnections({ mangaDex, kakao, mangaDexBusy, kakaoBusy, onC
       <CheckIcon aria-hidden="true" />
       <span className="manga-connections__text"><strong>{name} 연결됨</strong><small>{GAINS[provider]}</small></span>
       <Button size="sm" variant="ghost" aria-label={`${name} 새로고침`} disabled={busy} onClick={provider === "mangadex" ? onRefreshMangaDex : onRefreshKakao}><BusyLabel busy={!!(busy)} idle={"새로고침"}>새로고침 중…</BusyLabel></Button>
+      <Button size="sm" variant="ghost" aria-label={`${name} 다시 연결`} disabled={busy} onClick={provider === "mangadex" ? onConnectMangaDex : onConnectKakao}>다시 연결</Button>
     </div>;
     const primary = provider === "kakao";
     const label = `${name} 연결`;

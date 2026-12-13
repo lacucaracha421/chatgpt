@@ -260,9 +260,10 @@ describe("CollectionOverlay MangaDex flow", () => {
     expect(within(work).getByRole("heading", { name: target.name })).toBeInTheDocument();
     expect(within(work).getByRole("complementary", { name: "작품 정보" })).toBeInTheDocument();
     const label = "작품 관리";
-    await user.click(within(work).getByRole("button", { name: label }));
-    await user.click(await screen.findByRole("menuitem", { name: "쇼케이스에 추가" }));
+    await user.click(within(work).getByRole("button", { name: "쇼케이스" }));
     expect(gateway.setCollectionShowcase).toHaveBeenCalledWith(target.id, true);
+    await user.click(within(work).getByRole("button", { name: label }));
+    expect(screen.queryByRole("menuitem", { name: /쇼케이스/ })).toBeNull();
     expect(screen.getAllByRole("button", { name: label })).toHaveLength(1);
     expect(document.querySelector(".collection-overlay__manga-aside")).toBeNull();
   });
@@ -527,7 +528,8 @@ describe("CollectionOverlay MangaDex flow", () => {
     await user.click(screen.getByRole("button",{name:"쇼케이스"}));
     await waitFor(()=>expect(gateway.setCollectionShowcase).toHaveBeenCalledWith("collection-1",true));
     await openProviderMenu(user);
-    for(const name of ["권별 표지 · 소장","MangaDex 연결 · 가져오기","MangaDex 새로고침","Kakao 연결","국내 발매 정보 새로고침","책등 초점 다시 찾기","휴지통으로"]) expect(screen.getByRole("menuitem",{name})).toBeInTheDocument();
+    for(const name of ["권별 표지 · 소장","책등 초점 다시 찾기","휴지통으로"]) expect(screen.getByRole("menuitem",{name})).toBeInTheDocument();
+    for(const name of ["MangaDex 연결 · 가져오기","MangaDex 새로고침","Kakao 연결","국내 발매 정보 새로고침"]) expect(screen.queryByRole("menuitem",{name})).toBeNull();
     expect(onChanged).toHaveBeenCalledTimes(2);
   });
 
@@ -667,9 +669,11 @@ describe("CollectionOverlay game detail flow", () => {
     renderOverlay({}, undefined, undefined, gameCollection);
     await waitFor(() => expect(screen.getByRole("button", { name: "작품 관리" })).toBeEnabled());
 
+    expect(screen.getByRole("button", { name: "편집" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "쇼케이스" })).toBeEnabled();
     await user.click(await screen.findByRole("button", { name: "작품 관리" }));
-    expect(screen.getByRole("menuitem", { name: "컬렉션 편집" })).toBeInTheDocument();
-    expect(screen.getByRole("menuitem", { name: "쇼케이스에 추가" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: "컬렉션 편집" })).toBeNull();
+    expect(screen.queryByRole("menuitem", { name: "쇼케이스에 추가" })).toBeNull();
     expect(screen.getByRole("menuitem", { name: "휴지통으로" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "IGDB 새로고침" })).toBeInTheDocument();
     expect(screen.getByRole("menuitem", { name: "표지·hero 변경" })).toBeInTheDocument();
@@ -891,7 +895,7 @@ it("keeps film editing, Showcase and confirmed delete reachable in the work scre
   await user.click(screen.getByRole("button", { name: "쇼케이스" }));
   await waitFor(() => expect(gateway.setCollectionShowcase).toHaveBeenCalledWith(movieCollection.id, true));
   await user.click(screen.getByRole("button", { name: "작품 관리" }));
-  expect(screen.getByRole("menuitem", { name: "컬렉션 편집" })).toBeInTheDocument();
+  expect(screen.queryByRole("menuitem", { name: "컬렉션 편집" })).toBeNull();
   await user.click(screen.getByRole("menuitem", { name: "휴지통으로" }));
   const dialog = screen.getByRole("dialog", { name: "휴지통으로" });
   expect(gateway.deleteCollection).not.toHaveBeenCalled();

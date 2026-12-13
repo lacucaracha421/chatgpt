@@ -258,7 +258,7 @@ describe("TodayPickView", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "실사 긴 영상 재생" }));
     await waitFor(() => expect(screen.getByRole("dialog", { name: "실사 긴 영상" })).toBeTruthy());
-    fireEvent.click(screen.getByRole("button", { name: "뒤로" }));
+    fireEvent.click(screen.getByRole("button", { name: "감상 화면 닫기" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "실사 긴 영상" })).toBeNull());
     expect(document.body.style.pointerEvents).not.toBe("none");
 

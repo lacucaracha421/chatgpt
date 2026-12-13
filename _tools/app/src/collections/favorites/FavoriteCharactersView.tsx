@@ -184,15 +184,15 @@ export function FavoriteCharactersView({ root, state, catalog, catalogError, col
   const menu = (chosen: CharacterTarget, ordering = true) => {
     const index = visible.findIndex(item => item.id === chosen.id);
     return [
-      { id: "cover", label: "대표 이미지 바꾸기", disabled: opening || state.busy, onSelect: () => void openPage(chosen, "cover") },
-      ...(!isManualFavorite(chosen.id) ? [{ id: "folder", label: "에셋 폴더 열기", onSelect: () => folder(chosen) }] : []),
       ...(ordering ? [
+        { id: "cover", label: "대표 이미지 바꾸기", disabled: opening || state.busy, onSelect: () => void openPage(chosen, "cover") },
+        ...(!isManualFavorite(chosen.id) ? [{ id: "folder", label: "에셋 폴더 열기", onSelect: () => folder(chosen) }] : []),
         { id: "forward", label: "앞으로", disabled: index <= 0 || state.busy, onSelect: () => move(chosen.id, "prev") },
         { id: "backward", label: "뒤로", disabled: index === visible.length - 1 || state.busy, onSelect: () => move(chosen.id, "next") },
         { id: "first", label: "맨 앞으로", disabled: index <= 0 || state.busy, onSelect: () => move(chosen.id, "first") },
         { id: "last", label: "맨 뒤로", disabled: index === visible.length - 1 || state.busy, onSelect: () => move(chosen.id, "last") },
       ] : []),
-      { id: "remove", label: "캐릭터 목록에서 빼기", separatorBefore: true, disabled: state.busy, onSelect: () => { void change([{ op: "remove", ids: [chosen.id] }]).then(saved => { if (saved && detail?.id === chosen.id) { setDetail(null); setEditing(false); } }); } },
+      { id: "remove", label: "캐릭터 목록에서 빼기", separatorBefore: ordering, disabled: state.busy, onSelect: () => { void change([{ op: "remove", ids: [chosen.id] }]).then(saved => { if (saved && detail?.id === chosen.id) { setDetail(null); setEditing(false); } }); } },
     ];
   };
   const add = catalog && <Menu label="캐릭터 추가" open={adding} onOpenChange={setAdding} align="end" triggerClassName="asset-toolbar__quiet-menu" trigger={<><PlusIcon aria-hidden="true" />추가</>} contentClassName="favorite-add-menu" content={<FavoriteAddPicker catalog={catalog} entries={entries} busy={state.busy} onClose={() => setAdding(false)} onAdd={ids => change([{ op: "add", ids }])} onCreate={async name => {

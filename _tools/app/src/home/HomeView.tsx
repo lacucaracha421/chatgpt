@@ -477,7 +477,7 @@ export function HomeView({ collections, collectionsReady = true, overviewReady =
     <button type="button" className="workspace-link" onClick={go(calendarView())}><CalendarDaysIcon aria-hidden="true" /><span>발매 캘린더</span></button>
     <button type="button" className="workspace-link" onClick={go({ kind: "collections", typeFilter: "manga", showcase: false, releaseProvider: "kakao" })}><BookOpenIcon aria-hidden="true" /><span>신간</span></button>
     <button type="button" className="workspace-link" onClick={() => setCardAlbum(true)}><ArchiveBoxIcon aria-hidden="true" /><span>카드 앨범</span></button>
-    <HomeQuickMemo store={store} root={root} onOpenNotes={() => onNavigate({ kind: 'notes' })} />
+    <HomeQuickMemo store={store} root={root} showAllLink={!workspace} onOpenNotes={() => onNavigate({ kind: 'notes' })} />
   </div>;
   return <div className={workspace ? "home-view home-view--workspace" : "home-view"} ref={launchHost}>
     <div className="home-scroll"><div className="home-content home-pc-layout" data-inspector={inspector} aria-busy={firstLoad}>
@@ -497,7 +497,7 @@ export function HomeView({ collections, collectionsReady = true, overviewReady =
                   <Button size="icon" variant="ghost" aria-label="날짜 패널" aria-expanded={inspector} onClick={() => setInspector(old => !old)}><ViewColumnsIcon aria-hidden="true" /></Button>
                 </div>} /> : undefined}
               onMonth={next => setShown(previous => ({ month: next, selected: previous.selected }))} onSelect={choose}
-              onToday={() => setShown({ month: null, selected: null })} onOpenCalendar={() => onNavigate(calendarView())}
+              onToday={() => setShown({ month: null, selected: null })} onOpenCalendar={workspace && !workspace.indexHidden.home ? undefined : () => onNavigate(calendarView())}
               onEnterPanel={openDayMemo} />
           </div>
           {savedDaysError && <p role="status">저장한 이미지 수를 확인할 수 없습니다 <Button variant="quiet" onClick={() => setSavedDaysRetry(value => value + 1)}>다시 시도</Button></p>}

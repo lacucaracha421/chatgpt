@@ -1,7 +1,7 @@
 import { useAutoTagInboxStatus } from "../autotags/useAutoTagInboxStatus";
 import { SectionLabel } from "../shared/ui/SectionLabel";
 import * as RadixDialog from "@radix-ui/react-dialog";
-import { ChartBarIcon, ChevronRightIcon, InboxIcon, Square2StackIcon, XMarkIcon } from "@heroicons/react/24/outline";
+import { ChartBarIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "../shared/ui/Button";
 import type { AssetBrowserStatus } from "../assets/AssetBrowser";
@@ -18,6 +18,7 @@ import { useBackHandler } from "../shared/navigation/BackNavigation";
 import type { SimilarityIndexState } from "../similarity/useSimilarityIndex";
 import { ActivityList } from "./ActivityList";
 import { useStatusActivities } from "./useStatusActivities";
+import { usePublishPetActivity } from "../pet/activity";
 import "./StatusCenter.css";
 
 export type StatusWork = IngestionWork | MetadataImportWork;
@@ -36,9 +37,6 @@ export type StatusCenterProps = {
   /** Local server-sync health; null until read or when the gateway has none. */
   authorityHealth?: AuthoritySyncHealth | null;
   onAcknowledgeAuthorityDrops?: () => Promise<void>;
-  reviewCount?: number;
-  /** Null until the count has been read; it is refreshed whenever the panel opens. */
-  unsortedCount?: number | null;
   onOpenChange?: (open: boolean) => void;
   onNavigate: (view: AssetView) => void;
   /** The 연결 block; `go` closes the panel and navigates. */
@@ -49,7 +47,7 @@ const noop = () => undefined;
 
 /**
  * One titlebar status indicator and panel: sync state, running and finished work,
- * non-empty review queues and the instant lightweight-mode switch.
+ * connections and the instant lightweight-mode switch.
  */
 export function StatusCenter({
   characterAutomation,
@@ -62,8 +60,6 @@ export function StatusCenter({
   cloud,
   authorityHealth = null,
   onAcknowledgeAuthorityDrops,
-  reviewCount = 0,
-  unsortedCount = null,
   onOpenChange,
   onNavigate,
   connections,
@@ -104,27 +100,23 @@ export function StatusCenter({
   const workCount = publicationJobs.length
     + Number(characterCounted) + Number(libraryVisible) + userWorks.length;
 
-  const state = problemCount > 0 ? "attention" : activeCount > 0 ? "active" : workCount > 0 ? "available" : reviewCount > 0 ? "queue" : "idle";
-  const text = { attention: `문제 ${problemCount}`, active: `작업 ${activeCount}`, available: `결과 ${workCount}`, queue: `유사 ${reviewCount}`, idle: "상태" }[state];
+  const state = problemCount > 0 ? "attention" : activeCount > 0 ? "active" : workCount > 0 ? "available" : "idle";
+  const text = { attention: `문제 ${problemCount}`, active: `작업 ${activeCount}`, available: `결과 ${workCount}`, idle: "상태" }[state];
   const label = {
     attention: `상태 · 문제 ${problemCount}개`,
     active: `상태 · 작업 ${activeCount}개 진행 중`,
     available: `상태 · 결과 ${workCount}개`,
-    queue: `상태 · 유사 이미지 검토 ${reviewCount}개 대기`,
     idle: "상태",
   }[state];
-  const description = [
-    state !== "active" && activeCount > 0 ? `작업 ${activeCount}개 진행 중` : null,
-    state !== "queue" && reviewCount > 0 ? `유사 이미지 검토 ${reviewCount}개 대기` : null,
-  ].filter(Boolean).join(" · ") || undefined;
+  const description = state !== "active" && activeCount > 0 ? `작업 ${activeCount}개 진행 중` : undefined;
 
   const go = (view: AssetView) => { setOpen(false); onNavigate(view); };
   const activities = useStatusActivities({ characterAutomation, progress, similarityIndex, works, retryWork, dismissWork,
     openExisting: id => { setOpen(false); openExisting(id); }, cloud, publicationJobs, inbox, go });
-  const queues = [
-    { id: "review", label: "유사 이미지 검토", count: reviewCount, icon: <Square2StackIcon />, view: { kind: "similarity_review" } as const },
-    { id: "unsorted", label: "미분류", count: unsortedCount ?? 0, icon: <InboxIcon />, view: { kind: "unsorted" } as const },
-  ].filter((queue) => queue.count > 0);
+  // Match the visible activity list's delay. A quick save or a queued job shouldn't interrupt idle.
+  usePublishPetActivity(activities.running.length ? "working"
+    : activities.waiting.some(item => item.state === "paused") ? "waiting"
+    : activities.problems.length ? "failed" : "idle");
 
   return <RadixDialog.Root modal={false} open={open} onOpenChange={setOpen}>
     <RadixDialog.Trigger asChild>
@@ -147,14 +139,6 @@ export function StatusCenter({
           <StatusBlock title="작업">
             <ActivityList sections={activities} />
           </StatusBlock>
-          {queues.length > 0 && <StatusBlock title="확인할 것">
-            {queues.map((queue) => <button key={queue.id} type="button" className="status-center__queue" onClick={() => go(queue.view)}>
-              <span className="status-center__queue-icon" aria-hidden="true">{queue.icon}</span>
-              <span className="status-center__queue-label">{queue.label}</span>
-              <span className="status-center__queue-count">{queue.count.toLocaleString()}</span>
-              <ChevronRightIcon aria-hidden="true" className="status-center__queue-arrow" />
-            </button>)}
-          </StatusBlock>}
           <LightweightBlock />
         </div>
       </RadixDialog.Content>

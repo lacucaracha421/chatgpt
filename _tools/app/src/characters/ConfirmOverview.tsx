@@ -194,7 +194,7 @@ function FoldedCharacters({ groups, privacyMode, open, onToggle, onOpen }: { gro
       <div className="ui-fold__inner">
         {groups.map(group => <section key={seriesKey(group)} className="crv-folded__series" aria-label={group.seriesName}>
           <h3>{group.seriesName}</h3>
-          {group.seriesId && <Button size="sm" variant="ghost" className="crv-group__open" aria-label={`${group.seriesName} 전체 확인 ${reviewCount(group)}건`}
+          {group.seriesId && group.counts.total === 0 && <Button size="sm" variant="ghost" className="crv-group__open" aria-label={`${group.seriesName} 전체 확인 ${reviewCount(group)}건`}
             onClick={() => onOpen({ series: { id: group.seriesId!, name: group.seriesName } })}>시리즈 전체 확인<ChevronRightIcon aria-hidden="true" /></Button>}
           <div className="crv-characters">
             {group.folded.map(character => <CharacterRow key={character.targetId} group={group} character={character} privacyMode={privacyMode} onOpen={onOpen} />)}

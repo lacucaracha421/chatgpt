@@ -824,7 +824,6 @@ export function ArchiveBrowser({ api = tauriArchiveApi, privacyMode = false, onA
         <button
           type="button"
           className="archive-title-crumbs__btn"
-          title={activeRoot.name}
           onClick={() =>
             navigateLocation({
               scope: "folder",
@@ -843,7 +842,6 @@ export function ArchiveBrowser({ api = tauriArchiveApi, privacyMode = false, onA
             <button
               type="button"
               className="archive-title-crumbs__btn"
-              title={seg.label}
               onClick={() =>
                 navigateLocation({
                   scope: "folder",
@@ -1019,7 +1017,6 @@ export function ArchiveBrowser({ api = tauriArchiveApi, privacyMode = false, onA
               size="icon"
               variant="ghost"
               aria-label="서고 폴더 추가"
-              title="서고 폴더 추가"
               aria-description="외부 폴더를 서고에 연결"
               onClick={() => void handleAddRoot()}
             >

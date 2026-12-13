@@ -26,7 +26,7 @@ export function MorePanel({ entries, current = false, onOpenChange }: { entries:
     title="더보기"
     anchor="rail"
     showHeader={false}
-    trigger={<button type="button" className="workspace-rail__item workspace-deck__tool" aria-label={label} aria-description={activity} title={activity ?? label}
+    trigger={<button type="button" className="workspace-rail__item workspace-deck__tool" aria-label={label} aria-description={activity}
       aria-current={current ? "page" : undefined}>
       <span className="workspace-rail__icon">
         <EllipsisHorizontalIcon aria-hidden="true" />

@@ -9,6 +9,7 @@ import { usePrivacy } from "../privacy/PrivacyContext";
 import { Button } from "../shared/ui/Button";
 import { PhotoIcon, PlusIcon } from "@heroicons/react/24/outline";
 import { ViewToolbar } from "../layout/ViewToolbar";
+import { useWorkspaceChrome } from "../layout/WorkspaceChromeContext";
 import "./albumOverview.css";
 
 type AlbumOverviewProps = {
@@ -21,6 +22,7 @@ type AlbumOverviewProps = {
 export function AlbumOverview({ albums, onNavigate, onCreateAlbum, onChanged }: AlbumOverviewProps) {
   const { gateway } = useLibrary();
   const { privacyMode } = usePrivacy();
+  const workspace = useWorkspaceChrome();
   const topLevelAlbums = useMemo(() => albums.filter((album) => album.parentId === null), [albums]);
   const [visibleAlbumIds, setVisibleAlbumIds] = useState<Set<string>>(() => new Set());
   const host = useRef<HTMLElement>(null);
@@ -36,10 +38,11 @@ export function AlbumOverview({ albums, onNavigate, onCreateAlbum, onChanged }: 
   const markVisible = useCallback((albumId: string) => {
     setVisibleAlbumIds((current) => current.has(albumId) ? current : new Set(current).add(albumId));
   }, []);
+  const createInSidebar = Boolean(workspace && !workspace.indexHidden.assets);
   const createButton = <Button type="button" size="sm" variant="quiet" onClick={requestCreate}><PlusIcon aria-hidden="true" />새 앨범</Button>;
 
   return <section ref={host} className="album-overview" aria-label="앨범">
-    <ViewToolbar title="앨범" titleAccessory={<span className="album-overview__toolbar-count">{albums.length.toLocaleString("ko-KR")}</span>} ariaLabel="앨범 도구" actions={createButton} chrome={{ status: createButton }} />
+    <ViewToolbar title="앨범" titleAccessory={<span className="album-overview__toolbar-count">{albums.length.toLocaleString("ko-KR")}</span>} ariaLabel="앨범 도구" actions={createButton} chrome={{ status: createInSidebar ? undefined : createButton }} />
     {topLevelAlbums.length > 0 ? <div className="album-overview__grid">
       {topLevelAlbums.map((album) => <AlbumCard key={album.id} album={album} subAlbumCount={albums.filter((candidate) => candidate.parentId === album.id).length} covers={covers[album.id] ?? []} privacyMode={privacyMode} onVisible={markVisible} onNavigate={onNavigate} />)}
     </div> : <EmptyState icon={PhotoIcon} title="앨범 없음" action={<Button type="button" size="sm" onClick={requestCreate}><PlusIcon aria-hidden="true" />새 앨범</Button>} />}

@@ -180,7 +180,7 @@ export function AvPerformerProfile({ personId, api, onOpenSettings, displayName,
     {profile?.syncIssue && <p className="av-profile__quiet" role="status">StashDB 변경을 반영하지 못했습니다. 동기화 상태에서 충돌 또는 실패를 확인해 주세요.</p>}
     {profile?.pending && <p className="av-profile__quiet" role="status">StashDB 변경을 서버에 반영할 예정입니다.</p>}
     {status?.routed && profile?.status === "matched" && !profile.stashdbId && <p className="av-profile__quiet">StashDB 배우를 검색에서 다시 선택해 주세요.</p>}
-    {status?.routed && (!profile || profile.status === "none") && configured && status.supported !== false && <Button size="sm" variant="quiet" disabled={!actionable || busy} onClick={() => void refresh(true)}>StashDB 배우 찾기</Button>}
+    {status?.routed && (!profile || (profile.status === "none" && (profile.pending || profile.syncIssue))) && configured && status.supported !== false && <Button size="sm" variant="quiet" disabled={!actionable || busy} onClick={() => void refresh(true)}>StashDB 배우 찾기</Button>}
     {profile?.status === "matched" && <>
       {!compact && aliases.length > 0 && <p className="av-profile__aliases">{aliases.slice(0, 3).join(" · ")}</p>}
       {!hideRows && !renderRows && <ProfileRows profile={profile} />}

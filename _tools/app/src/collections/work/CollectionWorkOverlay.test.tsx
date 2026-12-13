@@ -213,8 +213,11 @@ describe("Collection work open path", () => {
   });
   it("keeps AV information editing, artwork selection, performers, Showcase and delete reachable", async () => {
     const { Harness, api, gateway } = fixtures("av"); render(<Harness />); const user = userEvent.setup(); await user.dblClick(screen.getByRole("button", { name: /^가 작품/ }));
-    await user.click(await screen.findByRole("button", { name: "작품 관리" }));
-    for (const label of ["컬렉션 편집", "AV 정보 편집", "표지 앞면·책등·뒷면", "쇼케이스에 추가", "휴지통으로"]) expect(screen.getByRole("menuitem", { name: label })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "편집" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "쇼케이스" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "작품 관리" }));
+    for (const label of ["AV 정보 편집", "표지 앞면·책등·뒷면", "휴지통으로"]) expect(screen.getByRole("menuitem", { name: label })).toBeInTheDocument();
+    for (const label of ["컬렉션 편집", "쇼케이스에 추가"]) expect(screen.queryByRole("menuitem", { name: label })).toBeNull();
     await user.click(screen.getByRole("menuitem", { name: "AV 정보 편집" })); expect(screen.getByRole("dialog", { name: "AV 정보 편집" })).toBeInTheDocument(); await user.keyboard("{Escape}");
     await user.click(screen.getByRole("button", { name: "작품 관리" })); await user.click(screen.getByRole("menuitem", { name: "표지 앞면·책등·뒷면" })); expect(screen.getByRole("dialog", { name: "표지 앞면·책등·뒷면" })).toBeInTheDocument(); await user.keyboard("{Escape}");
     await user.click(screen.getByRole("button", { name: /배우.*내 작품/ })); expect(await screen.findByRole("article", { name: "AV 배우 상세" })).toBeInTheDocument(); expect(api.getPerformer).toHaveBeenCalledWith("person"); await user.keyboard("{Escape}");

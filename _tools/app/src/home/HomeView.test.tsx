@@ -214,9 +214,9 @@ describe('Home attention', () => {
     const navigation = view.container.querySelector<HTMLElement>('[data-chrome-slot="navigation"]')!;
     const memo = within(navigation).getByRole('textbox', { name: '빠른 메모' });
     expect(memo).toBeVisible();
-    fireEvent.click(within(navigation).getByRole('button', { name: '메모 전체' }));
-    expect(onNavigate).toHaveBeenCalledWith({ kind: 'notes' });
-    fireEvent.click(within(calendar).getByRole('button', { name: /발매 캘린더/ }));
+    expect(within(navigation).queryByRole('button', { name: '메모 전체' })).toBeNull();
+    expect(within(calendar).queryByRole('button', { name: /발매 캘린더/ })).toBeNull();
+    fireEvent.click(within(navigation).getByRole('button', { name: '발매 캘린더' }));
     expect(onNavigate).toHaveBeenCalledWith({ kind: 'collections', typeFilter: 'game', showcase: false, releaseCalendar: true });
   });
   it('orders nonzero reviews, routes them, and removes the old Home sections', async () => {

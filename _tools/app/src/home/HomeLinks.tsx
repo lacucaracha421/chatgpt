@@ -156,7 +156,6 @@ export function HomeLinks({ store, root, onOpenNotes, expanded = false, onOpen, 
           {expanded && <Menu label={`${link.title} 더보기`} trigger={<EllipsisHorizontalIcon className="home-links__icon" aria-hidden="true" />} items={[
             { id: "open", label: "열기", onSelect: () => action(() => api.open(link.url)) },
             { id: "copy", label: "복사", onSelect: () => action(() => api.copy(link.url)) },
-            { id: "import", label: "이미지를 에셋으로", disabled: disabled || !link.imageUrl || imports.has(link.url) || !!link.imported, onSelect: () => void importImages(link) },
             { id: "delete", label: "삭제", destructive: true, disabled, onSelect: () => { mutate(current => current.filter(row => row.url !== link.url)); } },
           ]} />}
         </div>

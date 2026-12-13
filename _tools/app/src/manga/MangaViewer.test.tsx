@@ -64,7 +64,7 @@ describe("MangaViewer", () => {
     fireEvent.pointerMove(reader, { clientX: 500, clientY: 20 });
     expect(reader).toHaveAttribute("data-chrome-visible", "true");
     expect(screen.getByText("tatsuwaipu")).toBeVisible();
-    for (const name of ["뒤로", "두 쪽 보기", "페이지 목록", "읽기 설정", "망가 뷰어 닫기"]) expect(screen.getByRole("button", { name })).toBeVisible();
+    for (const name of ["두 쪽 보기", "페이지 목록", "읽기 설정", "망가 뷰어 닫기"]) expect(screen.getByRole("button", { name })).toBeVisible();
     expect(screen.getByRole("slider", { name: "페이지 위치" })).toHaveValue("1");
     expect(screen.queryByRole("button", { name: "북마크" })).not.toBeInTheDocument();
   });

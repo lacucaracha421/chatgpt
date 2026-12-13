@@ -1322,7 +1322,6 @@ export function TodayPickView({
                   onToggleFavorite={(item) => void toggleVideoFavorite(item)}
                   onOpenViewer={openVideoViewer}
                   onExclude={excludeShortItem}
-                  onReshuffle={reshuffleShorts}
                   onNeedMore={appendMoreShorts}
                 />
               )

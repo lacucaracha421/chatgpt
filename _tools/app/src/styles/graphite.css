@@ -61,28 +61,46 @@
     font-variant-numeric: tabular-nums;
   }
   /* A segment's hit area lines up with the adjacent buttons inside the track. */
-  :is(.workspace-titlebar, .similarity-review__subbar) .ui-segmented {
+  .ui-segmented {
+    border-color: var(--color-border);
+    background: var(--color-surface);
+    box-shadow: none;
+  }
+  :is(.workspace-titlebar, .similarity-review__subbar, .release-calendar__top-row) .ui-segmented {
     height: calc(var(--control-height-sm) + 2 * (2px + var(--border-width)));
     border-color: transparent;
     background: transparent;
     box-shadow: none;
   }
-  :is(.workspace-titlebar, .similarity-review__subbar) .ui-segmented__thumb {
+  .ui-segmented__thumb {
     border-radius: var(--radius-control);
     background: var(--color-selected);
     box-shadow: none;
   }
-  :is(.workspace-titlebar, .similarity-review__subbar) .ui-segmented__cell {
+  .ui-segmented__cell {
     color: var(--color-text-secondary);
     padding-inline: var(--space-2);
     font-size: var(--type-label);
     font-weight: 500;
   }
-  :is(.workspace-titlebar, .similarity-review__subbar) .ui-segmented__cell[data-segmented-active="true"] {
+  .ui-segmented__cell[data-segmented-active="true"] {
     color: var(--color-text);
     font-weight: 600;
   }
-  .workspace-titlebar .ui-segmented__cell .ui-segmented__count { color: var(--color-muted); }
+  .ui-segmented__cell .ui-segmented__count,
+  .ui-segmented__cell[data-segmented-active="true"] .ui-segmented__count {
+    color: var(--color-muted);
+    opacity: 1;
+  }
+  .ui-section-label::before,
+  .ui-section-label__rule { display: none; }
+  .release-calendar__top-row { border-bottom: 1px solid var(--color-border); }
+  .release-calendar__filter.is-selected {
+    background: var(--color-selected);
+    color: var(--color-text);
+    box-shadow: none;
+  }
+  .release-calendar__body { background: var(--color-bg); }
   .workspace-index .more-panel__count {
     font-family: var(--font-ui);
     font-size: var(--type-meta);
@@ -157,10 +175,10 @@
     flex-direction: column;
     justify-content: center;
     gap: calc(var(--graphite-gap-compact) / 2);
-    height: 50px;
+    height: 46px;
     padding: 0;
-    font-size: var(--type-meta);
-    line-height: 16px;
+    font-size: var(--type-caption);
+    line-height: 14px;
     color: var(--color-text-secondary);
   }
   .graphite-areas svg { width: 18px; height: 18px; }
@@ -242,7 +260,7 @@
   @container (width < 168px) {
     .graphite-secondary .graphite-channel > span:not(.ui-badge) { display: none; }
   }
-  @container (width < 196px) {
+  @container (width < 172px) {
     .graphite-areas button span { display: none; }
     .graphite-areas button { height: 32px; }
   }
@@ -285,3 +303,27 @@
   .command-palette__foot kbd { font-family: var(--font-ui); }
 }
 .command-palette__overlay[data-design="graphite"] { background: var(--color-overlay); }
+
+:where(body:has(.app-shell[data-design="graphite"])) :is(.ui-menu, .ui-anchored-panel) {
+  .ui-section-label::before,
+  .ui-section-label__rule { display: none; }
+  .ui-segmented {
+    border-color: var(--color-border);
+    background: var(--color-surface);
+    box-shadow: none;
+  }
+  .ui-segmented__thumb {
+    border-radius: var(--radius-control);
+    background: var(--color-selected);
+    box-shadow: none;
+  }
+  .ui-segmented__cell {
+    color: var(--color-text-secondary);
+    font-size: var(--type-label);
+    font-weight: 500;
+  }
+  .ui-segmented__cell[data-segmented-active="true"] {
+    color: var(--color-text);
+    font-weight: 600;
+  }
+}

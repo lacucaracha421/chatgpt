@@ -2,7 +2,6 @@ import { VideoPlaybackContext } from "../video/useVideoPreparation";
 import { useAssetMasks, usePrivacy } from "../privacy/PrivacyContext";
 import {
   ArrowDownTrayIcon,
-  ArrowLeftIcon,
   ArrowTopRightOnSquareIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -511,7 +510,6 @@ export function AssetViewer({
             onPointerMove={event => event.stopPropagation()}
             onPointerUp={event => event.stopPropagation()}
             onPointerCancel={event => event.stopPropagation()}>
-            <Button className="asset-viewer__vbtn" size="icon" variant="ghost" aria-label="뒤로" onClick={motion.close}><ArrowLeftIcon aria-hidden="true" /></Button>
             <span className="asset-viewer__position"><b>{index + 1}</b> / {total.toLocaleString("ko-KR")}</span>
             <span className="asset-viewer__title">
               <strong>{artistLabel}</strong>

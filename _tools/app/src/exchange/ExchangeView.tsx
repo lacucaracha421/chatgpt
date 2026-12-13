@@ -1,3 +1,4 @@
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { EmptyState } from "../shared/ui/EmptyState";
 import { SectionLabel } from "../shared/ui/SectionLabel";
 import { SegmentedControl } from "../shared/ui/SegmentedControl";
@@ -27,8 +28,7 @@ const VIEW_OPTIONS = [{ value: "all", label: "전체" }, { value: "received", la
 export type FilePicker = () => Promise<string[] | null>;
 
 const pickWithDialog = (directory: boolean): FilePicker => async () => {
-  const { open } = await import("@tauri-apps/plugin-dialog");
-  const picked = await open({ multiple: !directory, directory, title: directory ? "보낼 폴더" : "보낼 파일" });
+  const picked = await openDialog({ multiple: !directory, directory, title: directory ? "보낼 폴더" : "보낼 파일" });
   return picked ? (Array.isArray(picked) ? picked : [picked]) : null;
 };
 

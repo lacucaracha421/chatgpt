@@ -48,6 +48,7 @@ export function hasWorkspaceIndex(view: AssetView, collections: CollectionSummar
 }
 /** Areas whose navigation sidebar can be collapsed and reopened from the toolbar. */
 const TOGGLEABLE_INDEX_AREAS = new Set(["assets", "manga", "archive", "exchange"]);
+const UNSET_GATEWAY = Symbol("unset");
 export function isIndexToggleableArea(area: string): boolean {
   return TOGGLEABLE_INDEX_AREAS.has(area);
 }
@@ -181,6 +182,13 @@ export function WorkspaceNavigation({ view, requestedView = view, settling = fal
   const paletteButton = useRef<HTMLButtonElement>(null);
   const queuesRequested = useRef(onQueuesRequested);
   queuesRequested.current = onQueuesRequested;
+  const unsortedRequestedFor = useRef<typeof libraryGateway | symbol>(UNSET_GATEWAY);
+  useEffect(() => {
+    if (!graphite || area !== "assets" || unsortedCount !== null) return;
+    if (unsortedRequestedFor.current === libraryGateway) return;
+    unsortedRequestedFor.current = libraryGateway;
+    queuesRequested.current?.();
+  }, [graphite, area, unsortedCount, libraryGateway]);
   const openPalette = useCallback(() => { setPaletteOpen(true); queuesRequested.current?.(); }, []);
   const setFindAction = chrome?.setFindAction;
   useEffect(() => { setFindAction?.(openPalette); return () => setFindAction?.(null); }, [setFindAction, openPalette]);
@@ -236,7 +244,7 @@ export function WorkspaceNavigation({ view, requestedView = view, settling = fal
       />
     </aside>;
   const railButton = ({ key, label, Icon }: AreaButton) =>
-    <button key={key} type="button" className="graphite-channel" aria-label={label} title={label}
+    <button key={key} type="button" className="graphite-channel" aria-label={label}
       aria-current={requestedArea === key ? "page" : undefined} onClick={() => enterArea(key)}>
       <Icon aria-hidden="true" />
       <span>{label}</span>
@@ -256,7 +264,7 @@ export function WorkspaceNavigation({ view, requestedView = view, settling = fal
                 <strong>Lakomics</strong>
                 {canToggleIndex && !indexHiddenByUser && <Button type="button" size="icon" variant="ghost" aria-label="사이드바 숨기기" onClick={() => chrome.setIndexHidden(area, true)}><SidebarCloseIcon aria-hidden="true" /></Button>}
               </div>
-              <button ref={paletteButton} type="button" className="graphite-search" aria-label="찾기" aria-keyshortcuts="Control+Q" title="통합 검색 (Ctrl Q)" onClick={openPalette}>
+              <button ref={paletteButton} type="button" className="graphite-search" aria-label="찾기" aria-keyshortcuts="Control+Q" onClick={openPalette}>
                 <MagnifyingGlassIcon aria-hidden="true" /><span>통합 검색</span><kbd>Ctrl Q</kbd>
               </button>
               <div className="graphite-areas">{LIBRARY_AREAS.map(railButton)}</div>

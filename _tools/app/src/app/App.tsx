@@ -1,6 +1,7 @@
 import { PlusIcon } from "@heroicons/react/24/outline";
 import { pcPerfEnabled, pcNavigation, pcFolderScope, pcTabShown, pcStartupRead } from "../shared/pcPerfLog";
-import {listen} from "@tauri-apps/api/event";
+import { listen } from "@tauri-apps/api/event";
+import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { useWorkloadProfile } from "./workloadProfile";
 import {ASSET_LIFECYCLE_CHANGED_EVENT, useAssetAuthoritySync} from './useAssetAuthoritySync';
 import {useMobilePublications} from './useMobilePublications';
@@ -503,8 +504,7 @@ function LibraryWorkspace({ libraryRoot, subscribeDrops, startAssetDrag, subscri
   async function importFiles() {
     const destination = dropClassificationId;
     try {
-      const { open } = await import("@tauri-apps/plugin-dialog");
-      const paths = await open({ multiple: true, directory: false, title: "라이브러리로 가져올 파일" });
+      const paths = await openDialog({ multiple: true, directory: false, title: "라이브러리로 가져올 파일" });
       if (paths) dropState.importPaths(Array.isArray(paths) ? paths : [paths], destination);
     } catch (error) { setMessage(commandErrorMessage(error, "가져올 파일을 선택하지 못했습니다.")); }
   }
@@ -837,8 +837,6 @@ function LibraryWorkspace({ libraryRoot, subscribeDrops, startAssetDrag, subscri
       browserStatus={browserStatus} dropEnabled={dropEnabled}
       works={[...dropState.works, ...nativeDragWorks, ...metadataImportWorks, ...(videoPreparation.work ? [videoPreparation.work] : [])]}
       retryWork={retryWork} dismissWork={dismissWork} openExisting={(assetId) => void openExisting(assetId)}
-      reviewCount={reviewCount} unsortedCount={unsortedCount}
-      onOpenChange={(open) => { if (open) void refreshUnsortedCount().catch(() => undefined); }}
       onNavigate={navigateView} />
     <WindowControls />
   </>;

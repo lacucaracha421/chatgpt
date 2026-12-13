@@ -68,7 +68,10 @@ describe("MangaBrowser", () => {
     expect(within(bar).getByRole("radio", { name: "카탈로그" })).toBeChecked();
     await user.click(within(bar).getByRole("button", { name: "사이드바 보이기" }));
     const sidebar = within(screen.getByRole("complementary"));
-    await user.click(await sidebar.findByRole("radio", { name: "로컬" }));
+    await user.click(await sidebar.findByRole("radio", { name: "북마크" }));
+    expect(await sidebar.findByRole("radiogroup", { name: "북마크 출처" })).toBeVisible();
+    expect(within(bar).queryByRole("radiogroup", { name: "북마크 출처" })).toBeNull();
+    await user.click(sidebar.getByRole("radio", { name: "로컬" }));
     expect(await screen.findByText("T1")).toBeVisible();
     expect(sidebar.getByRole("radio", { name: "로컬" })).toBeChecked();
     expect(screen.getByRole("button", { name: "망가 관리" })).toBeVisible();

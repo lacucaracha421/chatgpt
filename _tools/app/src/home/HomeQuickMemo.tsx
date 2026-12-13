@@ -17,13 +17,15 @@ type Props = {
   delay?: number;
   /** Opens the 메모 tab (to set the notes up, or to read a hidden note). */
   onOpenNotes: () => void;
+  /** Shows the header "메모 전체" shortcut; omitted when the workspace rail already shows 메모. */
+  showAllLink?: boolean;
 };
 
 /**
  * One text note, "빠른 메모", edited in place. The text saves by itself through the notes store, which owns
  * revisions and edit collisions; the 메모 tab shows the same note.
  */
-export function HomeQuickMemo({ store, root, delay = QUICK_MEMO_SAVE_DELAY, onOpenNotes }: Props) {
+export function HomeQuickMemo({ store, root, delay = QUICK_MEMO_SAVE_DELAY, onOpenNotes, showAllLink = true }: Props) {
   const state = useSyncExternalStore(store?.subscribe ?? noopSubscribe, store?.snapshot ?? emptySnapshot);
   const savedId = useRef<{ root: string; id: string | null }>({ root, id: readQuickMemoId(root) });
   if (savedId.current.root !== root) savedId.current = { root, id: readQuickMemoId(root) };
@@ -79,7 +81,7 @@ export function HomeQuickMemo({ store, root, delay = QUICK_MEMO_SAVE_DELAY, onOp
   const unavailable = !store || !state.ready ? "loading" : !state.unlocked || state.keyringLocked ? "locked" : note && (note.concealed || note.readOnly) ? "hidden" : null;
   const shown = draft ?? note?.body ?? "";
   return <section className="home-attention-section home-tool home-qmemo" aria-label="빠른 메모">
-    <SectionLabel title="빠른 메모" actions={<button type="button" className="home-link" onClick={onOpenNotes}>메모 전체</button>} />
+    <SectionLabel title="빠른 메모" actions={showAllLink && unavailable !== "locked" && unavailable !== "hidden" ? <button type="button" className="home-link" onClick={onOpenNotes}>메모 전체</button> : undefined} />
     <div className="home-tool__body">
       <textarea className="ui-text-input home-qmemo__text" rows={8} spellCheck={false} aria-label="빠른 메모" placeholder="빠른 메모" value={shown} disabled={unavailable !== null}
         onChange={event => change(event.target.value)} onBlur={finish} />

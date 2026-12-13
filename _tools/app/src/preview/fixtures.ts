@@ -151,7 +151,7 @@ function release(id: string, kind: ReleaseTitle["kind"], title: string, provider
 const previewNotes = [
   { id: "note-checklist", title: "이번 주 정리", body: "", pinned: true, deleted: false, createdAt: "2026-09-22T09:00:00.000Z", updatedAt: "2026-09-29T08:10:00.000Z", localRevision: 3, pending: false, conflict: false, type: "checklist", color: "mint", labels: ["정리"], archived: false, items: [{ id: "c1", text: "새 컬렉션 표지 고르기", checked: true, order: "1" }, { id: "c2", text: "작가 미상 이미지 확인", checked: false, order: "2" }, { id: "c3", text: "태블릿으로 읽을 만화 보내기", checked: false, order: "3" }] },
   { id: "note-text", title: "가을에 보고 싶은 것", body: "비 오는 날의 영화\n짧은 단편 만화\n따뜻한 색감의 일러스트", pinned: true, deleted: false, createdAt: "2026-09-18T09:00:00.000Z", updatedAt: "2026-09-28T15:20:00.000Z", localRevision: 2, pending: false, conflict: false, type: "text", color: "amber", labels: ["목록"], archived: false },
-  { id: "note-ledger", title: "취미 가계부", body: "", pinned: true, deleted: false, createdAt: "2026-09-01T09:00:00.000Z", updatedAt: "2026-09-29T07:30:00.000Z", localRevision: 5, pending: false, conflict: false, type: "ledger", color: "blue", labels: ["예산"], archived: false, income: 350000, incomeDay: 1, recurring: [{ id: "r1", name: "이미지 서비스 구독", amount: 12900, every: 1, unit: "month", start: "2026-01-05", trial: false, until: null, memo: "", order: "1" }], planned: [{ id: "p1", name: "단행본 세트", amount: 45000, month: "2026-10", memo: "", dropped: false, order: "1" }] },
+  { id: "note-ledger", title: "구독 관리", body: "", pinned: true, deleted: false, createdAt: "2026-09-01T09:00:00.000Z", updatedAt: "2026-09-29T07:30:00.000Z", localRevision: 5, pending: false, conflict: false, type: "ledger", color: "blue", labels: ["구독"], archived: false, income: null, incomeDay: null, recurring: [{ id: "r1", name: "이미지 서비스 구독", amount: 12900, every: 1, unit: "month", start: "2026-01-05", trial: false, until: null, memo: "", order: "1" }, { id: "r2", name: "클라우드 스토리지", amount: 3300, every: 1, unit: "month", start: "2026-02-20", trial: false, until: "2026-12-20", remindDays: 7, memo: "", order: "2" }], planned: [] },
 ];
 
 const unknownCommands = new Set<string>();
@@ -247,9 +247,17 @@ function settlePreviewJobs() {
   }
 }
 
+let previewPet = { enabled: false, petId: "kim-pine", size: 192, followLakomics: true, motions: {} };
 export function dispatchPreviewCommand(command: string, args: Record<string, unknown>): unknown {
   settlePreviewJobs();
   switch (command) {
+    case "desktop_pet_list": return [];
+    case "desktop_pet_settings": {
+      const patch = args.patch as Partial<typeof previewPet>;
+      previewPet = { ...previewPet, ...patch, motions: { ...previewPet.motions, ...patch?.motions } };
+      return previewPet;
+    }
+    case "desktop_pet_ready": return;
     case "auto_jobs_status": return previewAutoJobs.map(job => previewLightweight && ["launchbox", "characters", "similarity", "videos", "cardCutouts"].includes(job.id) && job.state === "idle" ? { ...job, state: "waiting", waitingReason: "lightweight" } : { ...job });
     case "run_auto_job": {
       const job = previewAutoJobs.find(item => item.id === args.id)!;

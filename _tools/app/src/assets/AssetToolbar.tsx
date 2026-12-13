@@ -40,6 +40,7 @@ type AssetToolbarProps = {
   onMetadataVisibleChange: (value: boolean) => void;
   onPrivacyModeChange: (value: boolean) => void;
   onThumbnailRowHeightChange: (value: number) => void;
+  hideThumbnailSize?: boolean;
   collections?: CollectionSummary[];
   onReshuffle: () => void;
   inspectorOpen?: boolean;
@@ -65,7 +66,7 @@ type AssetToolbarProps = {
 // 선택 작업은 SelectionBar(갤러리 위 고정 바)에서 수행한다.
 export function AssetToolbar({
   scopeControl, scopeHelp, galleryLayout = "masonry", onGalleryLayoutChange, view: rawView, classifications, albums, collections = [], sort, mediaFilter, aspectFilter, durationFilter = "all", onDurationFilterChange, metadataVisible, privacyMode, thumbnailRowHeight,
-  onSortChange, onMediaFilterChange, onAspectFilterChange, onMetadataVisibleChange, onPrivacyModeChange, onThumbnailRowHeightChange, onReshuffle, inspectorOpen = false, inspectorAvailable = false, onInspectorOpenChange, title, titleAccessory, trailingAccessory, titleLeading, titleContent, status, actions, ariaLabel = "자산 도구",
+  onSortChange, onMediaFilterChange, onAspectFilterChange, onMetadataVisibleChange, onPrivacyModeChange, onThumbnailRowHeightChange, hideThumbnailSize = false, onReshuffle, inspectorOpen = false, inspectorAvailable = false, onInspectorOpenChange, title, titleAccessory, trailingAccessory, titleLeading, titleContent, status, actions, ariaLabel = "자산 도구",
 }: AssetToolbarProps) {
   const graphite = useGraphite();
   const {nsfwFilter} = usePrivacy();
@@ -95,17 +96,18 @@ export function AssetToolbar({
   const sortLabel = ranked ? "관련도순" : ({ newest: "최신순", oldest: "오래된순", favorites: "좋아요순", random: "랜덤" } as const)[sort];
   const nonDefaultSort = !ranked && Boolean(onSortChange) && sort !== "newest" ? sortLabel : null;
   const summary = [sortLabel, galleryLayout === "masonry" ? "폭포수" : "같은 높이", fullFilterLabel, privacyMode ? "비공개" : "", nsfwFilter ? "NSFW 필터" : ""].filter(Boolean).join(" · ");
+  const showInspectorButton = Boolean(graphite && inspectorAvailable && onInspectorOpenChange);
   const viewControls = <GalleryViewMenu scopeControl={scopeControl} scopeHelp={scopeHelp} galleryLayout={galleryLayout} onGalleryLayoutChange={onGalleryLayoutChange} sort={sort} onSortChange={ranked ? undefined : onSortChange} onReshuffle={onReshuffle}
       mediaFilter={filterable ? mediaFilter : undefined}
-      thumbnailRowHeight={thumbnailRowHeight} onThumbnailRowHeightChange={onThumbnailRowHeightChange}
+      thumbnailRowHeight={thumbnailRowHeight} onThumbnailRowHeightChange={onThumbnailRowHeightChange} hideThumbnailSize={hideThumbnailSize}
       aspectFilter={filterable ? aspectFilter : undefined} onAspectFilterChange={filterable ? onAspectFilterChange : undefined}
       durationFilter={durationFilter} onDurationFilterChange={filterable ? onDurationFilterChange : undefined}
-      inspectorOpen={inspectorOpen} inspectorAvailable={inspectorAvailable} onInspectorOpenChange={onInspectorOpenChange} />;
+      inspectorOpen={inspectorOpen} inspectorAvailable={inspectorAvailable} onInspectorOpenChange={showInspectorButton ? undefined : onInspectorOpenChange} />;
 
   return <>
     <ViewToolbar title={location} titleContent={titleContent} actions={actions} ariaLabel={ariaLabel} titlePrefix={titleLeading} titleAccessory={<>{registration}{titleAccessory}{hiddenFilterLabel && <ActiveFilterChip label={hiddenFilterLabel} onClear={clearViewFilters} />}{nonDefaultSort && <ActiveFilterChip label={nonDefaultSort} groupLabel="보기 정렬" clearLabel="정렬 초기화" icon={<ArrowsUpDownIcon aria-hidden="true" />} onClear={clearSort} />}</>} trailingAction={<div className="asset-toolbar__controls" ref={element => { element?.querySelector(".asset-toolbar__quiet-menu")?.setAttribute("aria-description", summary); }}>{trailingAccessory}{showMediaSwitch && onMediaFilterChange && <SegmentedControl className="asset-toolbar__media-switch" label="종류" options={MEDIA_OPTIONS} value={mediaFilter} onChange={onMediaFilterChange} />}{viewControls}
-        {graphite && inspectorAvailable && onInspectorOpenChange &&
-          <button className="asset-toolbar__info" type="button" aria-label="에셋 정보" title="에셋 정보 (I)" aria-pressed={inspectorOpen} onClick={() => onInspectorOpenChange(!inspectorOpen)}>
+        {showInspectorButton && onInspectorOpenChange &&
+          <button className="asset-toolbar__info" type="button" aria-label="에셋 정보" aria-keyshortcuts="I" aria-pressed={inspectorOpen} onClick={() => onInspectorOpenChange(!inspectorOpen)}>
             <ViewColumnsIcon aria-hidden="true" />
           </button>}
       </div>} chrome={{
