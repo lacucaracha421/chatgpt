@@ -6,7 +6,7 @@ import {afterEach, expect, it, vi} from 'vitest';
 import {FolderShelf} from './FolderCards';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
-it('uses the shared wheel latch and touch containment in the tablet folder strip', () => {
+it('keeps a new wheel gesture inside the tablet folder strip at the edge', () => {
   vi.stubGlobal('matchMedia', vi.fn(() => ({matches:true})));
   const {container} = render(<FolderShelf label="폴더" cards={[<button key="one">캐릭터</button>]}/>);
   const strip = container.querySelector<HTMLElement>('.home-shelf__track')!;
@@ -21,6 +21,6 @@ it('uses the shared wheel latch and touch containment in the tablet folder strip
   expect(send(0)).toBe(true);
   expect(strip.scrollLeft).toBe(600);
   expect(send(100)).toBe(true);
-  expect(send(400)).toBe(false);
+  expect(send(400)).toBe(true);
   expect(strip.style.overscrollBehaviorX).toBe('contain');
 });
