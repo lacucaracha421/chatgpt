@@ -25,7 +25,7 @@ def check_cancel(cancelled):
         raise ValueError("Shadow scoring preempted")
 
 
-def extract_query(model, request, cancelled=lambda: False):
+def extract_query(model, request, cancelled=lambda: False, *, keep_fallback=False):
     """Reuse the primary scan, or extract a missing explicit history query."""
     check_cancel(cancelled)
     if request["mediaKind"] != "image":
@@ -39,11 +39,11 @@ def extract_query(model, request, cancelled=lambda: False):
         feature = model.encoder_for().extract(Path(request["path"]), h)
         check_cancel(cancelled)
         cache.write(feature)
-    return None if feature.fallback else feature
+    return None if feature.fallback and not keep_fallback else feature
 
 
 def score(data, features, query_hash, now, cancelled=lambda: False, groups=None, crops=None, local=None,
-          heads=None):
+          heads=None, fallback=None):
     # The calibration's group, reference resolution and witness implementation,
     # not a second approximate scorer. Import lazily: baseline never depends on it.
     from replay_eval import Replay, duplicate_groups, time_ns
@@ -57,14 +57,16 @@ def score(data, features, query_hash, now, cancelled=lambda: False, groups=None,
     # Replay.run handles simultaneous labels without feeding them into each other.
     replay.run([], sorted(events, key=lambda row: (row["time"], row["sequence"])), cancelled=cancelled)
     replay.release(now)
-    if local is not None:
+    if local is not None and fallback is None:
         local.update(trial(replay, [query_hash], cancelled)[0])
-        add_matches(replay, query_hash, heads, local, cancelled)
     query = features.get(query_hash)
+    review = {} if local is not None and heads is not None else None
     result = {}
     for target in data["targets"]:
         check_cancel(cancelled)
         positive, _, _ = replay.gallery(target["id"], query_hash, now)
+        if review is not None:
+            review[target["id"]] = positive
         if query is not None and not query.fallback and positive:
             per_crop = knn(query.vectors, np.stack(list(positive.values())))
             result[target["id"]] = float(per_crop.min())
@@ -73,6 +75,10 @@ def score(data, features, query_hash, now, cancelled=lambda: False, groups=None,
                 crops[target["id"]] = int(np.argmin(per_crop))
         else:
             result[target["id"]] = None
+    if review is not None:
+        whole = fallback is not None and len(heads) == 0
+        vectors = unit(fallback.vectors) if whole else heads
+        add_matches(review, groups, vectors, local, cancelled, whole=whole)
     return result
 
 
@@ -122,7 +128,10 @@ def handle(model, request, cancelled=lambda: False):
         # Pure cache read: no image decode, detector, encoder or cache writes.
         query = cached_feature(cache, request["hash"])
     else:
-        query = extract_query(model, request, cancelled)
+        query = extract_query(model, request, cancelled, keep_fallback=True)
+    fallback = query if query is not None and query.fallback else None
+    if fallback is not None:
+        query = None
     if query is not None:
         query.vectors = unit(query.vectors)
         features[request["hash"]] = query
@@ -140,9 +149,9 @@ def handle(model, request, cancelled=lambda: False):
     else:
         groups = saved[1]
     crops, local = {}, {}
-    heads = additional_vectors(model, request, query, cancelled)
+    heads = additional_vectors(model, request, fallback if fallback is not None else query, cancelled)
     scores = score(data, features, request["hash"], time_ns(request["scoredAt"]), cancelled,
-                   groups=groups, crops=crops, local=local, heads=heads)
+                   groups=groups, crops=crops, local=local, heads=heads, fallback=fallback)
     if query is not None:
         from haruka_review import add_review
         add_review(model, request, data, local, cancelled)
@@ -210,9 +219,6 @@ def score_batch(data, features, query_hashes, now, cancelled=lambda: False, grou
     replay.release(now)
     if local is not None:
         local.extend(trial(replay, query_hashes, cancelled))
-        if heads:
-            for h, row in zip(query_hashes, local):
-                add_matches(replay, h, heads.get(h), row, cancelled)
     positives, reference_groups = {}, {}
     for target in data["targets"]:
         check_cancel(cancelled)
@@ -220,9 +226,11 @@ def score_batch(data, features, query_hashes, now, cancelled=lambda: False, grou
         reference_groups[t] = {groups.get(r["asset_hash"], r["asset_hash"])
                                for r in data["references"] if r["target_id"] == t}
     results = []
-    for h in query_hashes:
+    for index, h in enumerate(query_hashes):
         check_cancel(cancelled)
         query, result = features.get(h), {}
+        vectors = heads.get(h) if heads and local is not None else None
+        review = {} if vectors is not None else None
         group = groups.get(h, h)
         for target in data["targets"]:
             check_cancel(cancelled)
@@ -237,8 +245,12 @@ def score_batch(data, features, query_hashes, now, cancelled=lambda: False, grou
                     positives[t] = replay.gallery(t, None, now)[0]
                 positive = {key: v for key, v in positives[t].items()
                             if groups.get(key, key) != group}
+            if review is not None:
+                review[t] = positive
             result[t] = (float(knn(query.vectors, np.stack(list(positive.values()))).min())
                          if query is not None and not query.fallback and positive else None)
+        if review is not None:
+            add_matches(review, groups, vectors, local[index], cancelled)
         results.append(result)
     return results
 

@@ -388,7 +388,6 @@ it("never offers asset text search in the palette", async () => {
   await user.type(screen.getByRole("combobox"), "sunset");
   expect(screen.queryAllByRole("option")).toHaveLength(0);
   expect(screen.getByText("검색 결과 없음")).toBeVisible();
-  expect(screen.getByRole("combobox")).toHaveAttribute("placeholder", "캐릭터, 폴더, 태그 찾기");
   expect(screen.queryByText("이 화면은 검색이 없어 이름으로 이동만 합니다")).not.toBeInTheDocument();
 });
 
@@ -442,7 +441,7 @@ it("does not open the palette over a modal dialog but does over a non-modal pane
   const { rerender } = render(<><div role="dialog" aria-label="표지 감상" /><WorkspaceNavigation {...baseProps} view={assetsView} onNavigate={vi.fn()} /></>);
   await user.keyboard("{Control>}q{/Control}");
   expect(screen.queryByRole("dialog", { name: "찾기" })).not.toBeInTheDocument();
-  rerender(<><div role="dialog" aria-modal="true" aria-label="FAULT" /><WorkspaceNavigation {...baseProps} view={assetsView} onNavigate={vi.fn()} /></>);
+  rerender(<><div role="dialog" aria-modal="true" aria-label="미리보기" /><WorkspaceNavigation {...baseProps} view={assetsView} onNavigate={vi.fn()} /></>);
   await user.keyboard("{Control>}q{/Control}");
   expect(screen.queryByRole("dialog", { name: "찾기" })).not.toBeInTheDocument();
   rerender(<><div role="dialog" aria-modal="false" aria-label="상태" /><WorkspaceNavigation {...baseProps} view={assetsView} onNavigate={vi.fn()} /></>);
@@ -615,7 +614,7 @@ it("finds folders, albums and characters by name with their path and opens them"
   expect(onNavigate).toHaveBeenLastCalledWith({ kind: "classification", classificationId: "zzz", characterId: "ellen" });
 });
 
-it("shows a grouped character's group in its palette path", async () => {
+it("opens a group, its member and its own extras by qualified name", async () => {
   const user = userEvent.setup();
   const onNavigate = vi.fn();
   const places = {
@@ -624,14 +623,23 @@ it("shows a grouped character's group in its palette path", async () => {
       { id: "zzz", kind: "tag" as const, name: "젠레스", parentId: "game", iconKey: null, colorKey: null },
     ],
     albums: [],
+    extras: [{ id: "etc", seriesClassificationId: "zzz", extrasGroupId: "aod" }],
     characters: [{ id: "miyabi", displayName: "미야비", seriesClassificationId: "zzz" }],
     characterGroups: [{ id: "aod", name: "AOD", seriesId: "zzz", targetIds: ["miyabi"] }],
   };
   render(<WorkspaceNavigation {...baseProps} view={assetsView} onNavigate={onNavigate} places={places} />);
   await user.click(screen.getByRole("button", { name: "찾기" }));
-  await user.type(screen.getByRole("combobox"), "미야비");
+  await user.type(screen.getByRole("combobox"), "젠레스 미야비");
   await user.click(screen.getByRole("option", { name: "미야비 · 게임 › 젠레스 › AOD" }));
   expect(onNavigate).toHaveBeenLastCalledWith({ kind: "classification", classificationId: "zzz", characterId: "miyabi" });
+  await user.keyboard("{Control>}q{/Control}");
+  await user.type(screen.getByRole("combobox"), "젠레스 AOD");
+  await user.keyboard("{Enter}");
+  expect(onNavigate).toHaveBeenLastCalledWith({ kind: "classification", classificationId: "zzz", characterGroupId: "aod" });
+  await user.keyboard("{Control>}q{/Control}");
+  await user.type(screen.getByRole("combobox"), "AOD 기타");
+  await user.keyboard("{Enter}");
+  expect(onNavigate).toHaveBeenLastCalledWith({ kind: "classification", classificationId: "zzz", characterId: "etc" });
 });
 
 it("limits each name group to five matches and lets it expand", async () => {

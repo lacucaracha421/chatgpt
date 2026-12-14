@@ -25,7 +25,7 @@ function Layered({open, onPage}: {open: boolean; onPage?: () => void}) {
   const layer = useMotionSurface('layer');
   return <div>
     <button onClick={onPage}>page</button>
-    {open && <div className="settings-layer" ref={layer}><button>inside</button><iframe className="fault-frame" title="game" src="about:blank"/></div>}
+    {open && <div className="settings-layer" ref={layer}><button>inside</button><iframe className="embedded-frame" title="game" src="about:blank"/></div>}
   </div>;
 }
 
@@ -64,7 +64,7 @@ describe('full-screen layers', () => {
     expect(ghost.getAttribute('aria-hidden')).toBe('true');
     // A copied frame would load the game again; its box stays empty instead.
     expect(ghost.querySelector('iframe')).toBeNull();
-    expect(ghost.querySelector('div.fault-frame')).not.toBeNull();
+    expect(ghost.querySelector('div.embedded-frame')).not.toBeNull();
     // The page beneath takes input during the exit.
     const page = screen.getByRole('button', {name: 'page'});
     expect(page.closest('[inert]')).toBeNull();

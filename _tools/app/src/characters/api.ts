@@ -114,8 +114,8 @@ export type ReviewPage = { rows: ReviewRow[]; nextCursor: string | null };
 export type ReviewFilter = "all" | "recommended" | "unmatched" | "multiple" | "confirmed" | "pending" | "error" | "rejected";
 export type ReviewQuery = { seriesId: string; targetId: string | null; filter: ReviewFilter; after: string | null; limit: number };
 export type DecisionKind = "accepted" | "rejected" | "cleared";
-/** `accepted_wrong_region` is stored as `accepted` (membership) but never used as learning evidence. */
-export type DecisionRequestKind = DecisionKind | "accepted_wrong_region";
+/** Membership-only decisions preserve the learning opt-out in the reference snapshot. */
+export type DecisionRequestKind = DecisionKind | "accepted_wrong_region" | "classification_excluded";
 export type DecisionRequest = { targetId: string; expectedFingerprint: string; assetIds: string[]; decision: DecisionRequestKind; baselineFingerprint: string | null; scanId: string | null };
 export type Decision = { origin?: "manual" | "automatic"; sequence: number; assetId: string | null; sourceAssetId: string; decision: DecisionKind; createdAt: string; referenceSnapshot: string; targetFingerprint: string; baselineFingerprint: string | null };
 export type CharacterMoveTarget = { targetId: string; expectedFingerprint: string };
@@ -136,7 +136,7 @@ export interface CharacterApi {
   acknowledgeReferenceReinforcement?(targetId: string, runId: string): Promise<null>;
   targets(): Promise<CharacterTarget[]>;
   save(request: TargetDraft, strictSelection?: boolean): Promise<CharacterTarget>;
-  saveSettings(request: CharacterSettingsDraft, strictSelection?: boolean): Promise<CharacterTarget>;
+  saveSettings(request: CharacterSettingsDraft, strictSelection?: boolean, groupId?: string): Promise<CharacterTarget>;
   refs(targetId: string, expectedRevision: number, assetIds: string[], strictSelection?: boolean): Promise<CharacterTarget>;
   learnReferences?(targetId: string, expectedRevision: number, assetIds: string[]): Promise<CharacterTarget>;
   excludeReference?(targetId: string, expectedRevision: number, assetId: string): Promise<CharacterTarget>;
@@ -160,7 +160,7 @@ export const characterApi: CharacterApi = {
   acknowledgeReferenceReinforcement: (targetId, runId) => invoke("acknowledge_reference_reinforcement", { targetId, runId }),
   targets: () => invoke("list_character_targets"),
   save: (request, strictSelection = false) => invoke("save_character_target", { request, strictSelection }),
-  saveSettings: (request, strictSelection = false) => invoke("save_character_settings", { request, strictSelection }),
+  saveSettings: (request, strictSelection = false, groupId) => invoke("save_character_settings", { request, strictSelection, ...(groupId ? { groupId } : {}) }),
   refs: (targetId, expectedRevision, assetIds, strictSelection = false) => invoke("replace_character_references", { targetId, expectedRevision, assetIds, strictSelection }),
   learnReferences: (targetId, expectedRevision, assetIds) => invoke("add_character_learned_references", { targetId, expectedRevision, assetIds }),
   excludeReference: (targetId, expectedRevision, assetId) => invoke("exclude_character_reference", { targetId, expectedRevision, assetId }),
@@ -189,8 +189,8 @@ export function moveTaggerReviewAssetsToCharacter(targetId: string, expectedFing
   return invoke("move_assets_to_character", { targetId, expectedFingerprint, assetIds, learning, taggerReview: true });
 }
 
-export function moveAssetsToCharacters(targets: CharacterMoveTarget[], assetIds: string[]): Promise<number> {
-  return invoke("move_assets_to_characters", { targets, assetIds });
+export function moveAssetsToCharacters(targets: CharacterMoveTarget[], assetIds: string[], replace?: CharacterMoveTarget): Promise<number> {
+  return invoke("move_assets_to_characters", { targets, assetIds, ...(replace ? { replace } : {}) });
 }
 
 export function characterAssignSuggestions(assetIds: string[]): Promise<CharacterAssignSuggestion[]> {

@@ -33,22 +33,22 @@ function mount(options: { scoring?: boolean; backfill?: Partial<typeof idle> } =
 
 beforeEach(() => localStorage.clear());
 
-it("shows the recognition in use, the judgment numbers and the overall accuracy, with raw model names only here", async () => {
+it("shows eligibility, judgments and accuracy without model names", async () => {
   mount();
   const table = await screen.findByRole("table", { name: "젠레스 캐릭터 인식 상태" });
   const rows = within(table).getAllByRole("row").slice(1).map(row => [...row.querySelectorAll("th, td")].map(cell => cell.textContent));
   expect(rows).toEqual([
-    ["수나", "학습 인식", "74 / 30", "126 / 50", "0 / 3"],
-    ["시시아", "기본 인식", "36 / 30 (자동 12)", "62 / 50", "3 / 1 (자동 2)"],
+    ["수나", "기준 충족", "74", "126", "0 / 3"],
+    ["시시아", "오판 초과", "36 (자동 12)", "62", "3 / 1 (자동 2)"],
   ]);
-  const accuracy = screen.getByRole("table", { name: "확인 판단 정확도" });
+  const accuracy = screen.getByRole("table", { name: "판정 기록 정확도" });
   expect(within(accuracy).getByRole("row", { name: /자동 후보/ })).toHaveTextContent("30229096%");
   expect(within(accuracy).getByRole("row", { name: /추천 후보/ })).toHaveTextContent("825972%");
   expect(within(accuracy).getByRole("row", { name: /학습 인식이 넣은 것 다시 봄/ })).toHaveTextContent("716997%");
   expect(screen.queryByText(/PixAI|canary|B36|S36/)).toBeNull();
 });
 
-it("offers the preparation controls of 학습 인식 준비: start for existing images, and stop while it runs", async () => {
+it("offers the appearance analysis controls: start for existing images, and stop while it runs", async () => {
   const { start, cancel } = mount();
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "기존 이미지 분석" }));
@@ -60,7 +60,7 @@ it("offers the preparation controls of 학습 인식 준비: start for existing 
 
 it("says when the preparation is off and offers to turn it on", async () => {
   mount({ scoring: false });
-  expect(await screen.findByText(/꺼짐 · 학습 인식 후보 미생성/)).toBeInTheDocument();
+  expect(await screen.findByText(/꺼짐 · 외형 비교 후보 미생성/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "켜기" })).toBeInTheDocument();
 });
 

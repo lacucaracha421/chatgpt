@@ -42,7 +42,7 @@
   .workspace-deck__window-tail > [data-chrome-slot]:empty { display: none; }
   .workspace-deck__window-tail .window-controls { border-left: 0; margin: 0; padding: 0; }
   .workspace-deck__window-tail .window-controls__button { width: 36px; }
-  :is(.workspace-titlebar, .similarity-review__subbar) :is(.ui-button, .ui-menu__trigger, .graphite-back, .graphite-import, .asset-toolbar__info) {
+  :is(.workspace-titlebar, .similarity-review__subbar) :is(.ui-button, .ui-menu__trigger, .graphite-back, .asset-toolbar__info) {
     min-height: var(--control-height-sm);
     height: var(--control-height-sm);
     border-radius: var(--radius-control);
@@ -51,7 +51,7 @@
     font-weight: 500;
     white-space: nowrap;
   }
-  .workspace-titlebar :is(.ui-button--icon, .graphite-back, .graphite-import, .asset-toolbar__info) {
+  .workspace-titlebar :is(.ui-button--icon, .graphite-back, .asset-toolbar__info) {
     flex: none;
     width: var(--control-height-icon);
     padding: 0;
@@ -114,7 +114,7 @@
   }
   .workspace-titlebar .home-workspace-tools { margin-left: auto; }
   .workspace-titlebar__context > .view-toolbar:has(> .graphite-back:first-child) { padding-left: 0; }
-  .graphite-back, .graphite-import, .graphite-secondary button {
+  .graphite-back, .graphite-secondary button {
     display: grid;
     place-items: center;
     position: relative;
@@ -127,8 +127,9 @@
     border: 0;
     box-shadow: none;
   }
-  :is(.graphite-back, .graphite-import, .graphite-secondary button):hover { background: var(--color-surface-hover); }
-  :is(.graphite-back, .graphite-import) svg { width: 18px; height: 18px; }
+  :is(.graphite-back, .graphite-secondary button):hover { background: var(--color-surface-hover); }
+  .graphite-back { margin-right: var(--space-2); background: var(--color-surface); border: 1px solid var(--color-border); }
+  .graphite-back svg { width: 18px; height: 18px; stroke-width: 2; }
   .graphite-top, .graphite-top > div, .graphite-nav { display: contents; }
   .graphite-primary { container-type: inline-size; margin: 0 8px; padding-bottom: 8px; border-bottom: 1px solid var(--color-border-strong); }
   .graphite-brand { display: flex; gap: 8px; height: var(--toolbar-height); align-items: center; padding: 0 4px 0 8px; }
@@ -248,16 +249,19 @@
   }
   .graphite-secondary .graphite-channel[aria-current="page"],
   .graphite-secondary .workspace-deck__tool[aria-current="page"] { color: var(--color-text); background: var(--color-selected); }
-  @container (width >= 168px) {
+  .graphite-secondary .status-center__trigger[aria-expanded="true"] { background: var(--color-selected); }
+  .graphite-secondary .status-center__trigger[data-state-tone="attention"] { color: var(--color-danger); }
+  @container (width >= 186px) {
     .graphite-secondary .graphite-channel {
       display: flex;
-      width: auto;
-      gap: var(--graphite-gap-icon);
-      padding: 0 var(--graphite-inset-tool);
+      justify-content: center;
+      flex: 1 1 0;
+      max-width: 64px;
+      gap: var(--space-1);
       font-size: var(--type-meta);
     }
   }
-  @container (width < 168px) {
+  @container (width < 186px) {
     .graphite-secondary .graphite-channel > span:not(.ui-badge) { display: none; }
   }
   @container (width < 172px) {

@@ -627,7 +627,7 @@ export function SettingsView({ restoring, onRestore, onExit, onImportFolder, met
         {section === "advanced" && <div className="settings-view__section">
           <header className="settings-view__header"><h2>고급</h2></header>
           <SettingsGroup title="캐릭터 인식 상태" help={RECOGNITION_HELP}>
-            <SimpleRow name="캐릭터별 상태" status="인식 · 확인 판단 · 맞음 예시 · 틀림 / 허용" control={<Button size="sm" variant="secondary" aria-expanded={recognitionStatusOpen} onClick={() => setRecognitionStatusOpen(open => !open)}>{recognitionStatusOpen ? "닫기" : "보기"}</Button>} />
+            <SimpleRow name="캐릭터별 상태" status="외형 단독 기준 · 판정 수 · 맞음 예시 · 오판 수" control={<Button size="sm" variant="secondary" aria-expanded={recognitionStatusOpen} onClick={() => setRecognitionStatusOpen(open => !open)}>{recognitionStatusOpen ? "닫기" : "보기"}</Button>} />
             {recognitionStatusOpen && <CharacterRecognitionStatus disabled={pending} />}
           </SettingsGroup>
           <SettingsGroup title="동기화 점검·복구">

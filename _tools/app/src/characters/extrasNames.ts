@@ -1,6 +1,7 @@
 import type { CharacterTarget } from "./api";
 import type { ExtrasSuggestion } from "./extrasApi";
 import namesData from "./taggerNamesKo.json";
+import { modelName } from "./modelNames";
 
 const names: Record<string, { ko: string; sure: boolean }> = namesData;
 
@@ -11,6 +12,8 @@ const names: Record<string, { ko: string; sure: boolean }> = namesData;
 export function extrasTagName(tag: string): { name: string; sure: boolean } {
   const entry = names[tag];
   if (entry?.ko) return { name: entry.ko, sure: entry.sure };
+  const translated = modelName(tag);
+  if (translated) return { name: translated.name, sure: false };
   // No entry: a readable form of the tag ("lawrence_(series)" becomes "lawrence").
   const name = tag.replace(/_\([^)]*\)$/, "").replace(/_/g, " ").trim();
   return { name: name || tag, sure: false };

@@ -105,6 +105,7 @@ def main():
         raise ValueError("S36 feature identity mismatch")
     directory = args.cache / "s36-augmentation-v1" / identity
     encoder = None
+    name_pass = None
     rows = []
     series = []
     for line in sys.stdin:
@@ -137,9 +138,44 @@ def main():
             reply["usable"] = len(ids)
             vectors = np.stack([rows[i][3] for i in ids]) if ids else []
             groups = cluster(vectors)
+            ranking_groups = groups
+            if request.get("named"):
+                from discovery_names import NamePass, combine
+                print(json.dumps(dict(count=len(rows), representatives=ids)), flush=True)
+                blocked = set(json.loads(sys.stdin.readline())["startNames"])
+                try:
+                    if name_pass is None:
+                        name_pass = NamePass(args.models, args.cache)
+                except (OSError, ValueError):
+                    print(json.dumps({"nameError": True}), flush=True)
+                    return
+                hints = []
+                skipped = 0
+                for start in range(0, len(ids), 8):
+                    batch = ids[start:start+8]
+                    print(json.dumps({"need": batch}), flush=True)
+                    samples = json.loads(sys.stdin.readline())["nameRows"]
+                    for i, sample in zip(batch, samples, strict=True):
+                        try:
+                            hints.append(name_pass.classify(rows[i][0], sample, blocked))
+                        except (OSError, ValueError):
+                            hints.append(None)
+                            skipped += 1
+                groups, details = combine(vectors, groups, hints)
+                # Name-only additions must not pull a visual cluster toward an
+                # unrelated sibling. Rank new groups by their checked examples.
+                ranking_groups = ranking_groups.copy()
+                for group, detail in zip(groups, details):
+                    if detail["named"]:
+                        core = [j for j in group if j not in detail["review"]]
+                        ranking_groups.append(core or group)
+                for detail in details:
+                    for key in ("extras", "review"):
+                        detail[key] = [ids[j] for j in detail[key]]
+                reply.update(details=details, skipped=skipped)
             reply["groups"] = [[ids[j] for j in group] for group in groups]
             if groups:
-                series.append(group_centers(vectors, groups))
+                series.append(group_centers(vectors, ranking_groups))
             rows.clear()
         print(json.dumps(reply), flush=True)
 

@@ -2,7 +2,6 @@
   "duplicateExports": [
     "mobile-client/App.tsx#App",
     "mobile-client/CollectionReleases.tsx#CollectionReleases",
-    "mobile-client/FaultGame.tsx#loadFaultPhotos",
     "mobile-client/FilmDetails.tsx#FilmDetails",
     "mobile-client/FolderCards.tsx#FolderShelf",
     "mobile-client/NoteSecret.tsx#REVEAL_MS",

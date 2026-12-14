@@ -35,14 +35,24 @@ pub struct CharacterReviewCompletionRequest {
 
 impl Library {
     pub fn create_manual_character(&self, request: ManualCharacterRequest) -> Result<Target> {
-        self.create_character_from_images(request, None)
+        self.create_character_from_images(request, None, None)
+    }
+
+    pub fn create_manual_character_in_group(
+        &self,
+        request: ManualCharacterRequest,
+        group_id: &str,
+    ) -> Result<Target> {
+        self.create_character_from_images(request, None, Some(group_id))
     }
 
     pub(super) fn create_character_from_images(
         &self,
         request: ManualCharacterRequest,
-        discovery: Option<&[super::character_discovery::Example]>,
+        discovery_request: Option<(&[super::character_discovery::Example], Option<&str>)>,
+        group_id: Option<&str>,
     ) -> Result<Target> {
+        let discovery = discovery_request.map(|(images, _)| images);
         let ids = request.asset_ids.into_iter().collect::<BTreeSet<_>>();
         let name = request.display_name.trim();
         if ids.is_empty() || ids.len() > 200 || name.is_empty() {
@@ -73,6 +83,7 @@ impl Library {
                 &transaction,
                 &request.series_id,
                 images,
+                None,
             )?;
         }
         for asset_id in &ids {
@@ -158,7 +169,16 @@ impl Library {
                 true,
             )?;
         }
+        if let Some(group_id) = group_id {
+            super::character_groups::add_new_member(&transaction, group_id, &request.series_id, &id)?;
+        }
+        if let Some((_, Some(tag))) = discovery_request {
+            super::character_discovery::remember(&transaction, &id, tag)?;
+        }
         transaction.commit()?;
+        if discovery_request.is_some() {
+            self.character_changes.suggestion_inputs_changed();
+        }
         Ok(result)
     }
 
@@ -348,6 +368,34 @@ mod tests {
             .unwrap()
             .execute("DELETE FROM character_autotag_reconsideration", [])
             .unwrap();
+    }
+
+    #[test]
+    fn creating_in_a_group_preserves_members_and_rolls_back_a_stale_choice() {
+        let f = Fixture::new();
+        register_series(&f);
+        let first = f.ready("First");
+        f.library
+            .save_character_group(crate::library::character_groups::GroupDraft {
+                id: None,
+                series_id: f.series.clone(),
+                expected_revision: None,
+                name: "Group".into(),
+                target_ids: vec![first.id.clone()],
+                delete: false,
+            })
+            .unwrap();
+        let request = || ManualCharacterRequest {
+            series_id: f.series.clone(),
+            display_name: "New member".into(),
+            asset_ids: vec!["asset-5".into()],
+        };
+        assert!(f.library.create_manual_character_in_group(request(), "gone").is_err());
+        let group_id = f.library.character_groups(&f.series).unwrap().remove(0).id;
+        let created = f.library.create_manual_character_in_group(request(), &group_id).unwrap();
+        let members = &f.library.character_groups(&f.series).unwrap()[0].target_ids;
+        assert!(members.contains(&first.id) && members.contains(&created.id));
+        assert_eq!(f.library.character_relations_for_asset("asset-5").unwrap(), vec![created.id]);
     }
 
     #[test]

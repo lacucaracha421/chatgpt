@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactElement, type R
 import { AnchoredPanel } from "../shared/ui/AnchoredPanel";
 import { Button } from "../shared/ui/Button";
 import { SegmentedControl, type SegmentedOption } from "../shared/ui/SegmentedControl";
-import { ShelfBridgeContext, ShelfScroller, type ShelfBridge } from "../shared/ui/ShelfScroller";
+import { ShelfBridgeContext, ShelfScroller, useFolderShelfHost, type ShelfBridge } from "../shared/ui/ShelfScroller";
 import { ContextMenu } from "../shared/ui/ContextMenu";
 import { Toast } from "../shared/ui/Toast";
 import { ShelfDrag, type ShelfDragHost } from "../shared/shelfDrag";
@@ -31,7 +31,7 @@ type FolderShelfProps = {
 };
 
 export function FolderShelf({ label, cards, accessory, ariaLabel, className, labelClassName, appearanceKey = "classification-folder-shelf", entrance = true, reorder }: FolderShelfProps) {
-  const host = useRef<HTMLElement>(null);
+  const host = useFolderShelfHost();
   useFirstAppearance(host, cards.length, entrance, appearanceKey, ".folder-shelf__card");
   const shelfClassName = ["folder-shelf", className].filter(Boolean).join(" ");
   const sectionLabelClassName = ["ui-section-label", "folder-shelf__label", labelClassName].filter(Boolean).join(" ");
@@ -121,6 +121,7 @@ function FolderShelfReorder({ reorder, cards }: { reorder: FolderReorder; cards:
 export type FolderFilterOption<T extends string> = SegmentedOption<T>;
 
 type FolderFilterControlProps<T extends string> = {
+  series?: boolean;
   label: string;
   options: readonly FolderFilterOption<T>[];
   value: T;
@@ -128,27 +129,33 @@ type FolderFilterControlProps<T extends string> = {
   className?: string;
 };
 
-export function FolderFilterControl<T extends string>({ label, options, value, onChange, className }: FolderFilterControlProps<T>) {
+export function FolderFilterControl<T extends string>({ label, options, value, onChange, className, series = true }: FolderFilterControlProps<T>) {
   return <div className={["folder-filter", className].filter(Boolean).join(" ")}>
     <SegmentedControl label={label} options={options} value={value} onChange={onChange} />
-    <FolderFilterHelp />
+    <FolderFilterHelp series={series} />
   </div>;
 }
 
-/** The ⓘ explaining 미분류 and 전체; `inLabel` sizes it for the end of a section label (the 보기 범위 section). */
-export function FolderFilterHelp({ inLabel = false }: { inLabel?: boolean }) {
+/** Explains the visible scope filters for folders and series. */
+export function FolderFilterHelp({ inLabel = false, series = false }: { inLabel?: boolean; series?: boolean }) {
   const [open, setOpen] = useState(false);
   return <AnchoredPanel
     open={open}
     onOpenChange={setOpen}
-    title="미분류와 전체"
+    title={series ? "시리즈 보기 범위" : "폴더 보기 범위"}
     trigger={inLabel
-      ? <button type="button" className="ui-section-label__open" aria-label="미분류와 전체 설명"><InformationCircleIcon aria-hidden="true" /></button>
-      : <Button size="icon" variant="ghost" aria-label="미분류와 전체 설명"><InformationCircleIcon aria-hidden="true" /></Button>}
+      ? <button type="button" className="ui-section-label__open" aria-label={series ? "시리즈 보기 범위 설명" : "폴더 보기 범위 설명"}><InformationCircleIcon aria-hidden="true" /></button>
+      : <Button size="icon" variant="ghost" aria-label={series ? "시리즈 보기 범위 설명" : "폴더 보기 범위 설명"}><InformationCircleIcon aria-hidden="true" /></Button>}
   >
     <div className="folder-filter__explanation">
-      <p><strong>미분류</strong>: 이 폴더에 바로 들어 있고 아직 캐릭터나 하위 폴더에 없는 이미지</p>
-      <p><strong>전체</strong>: 캐릭터와 하위 폴더까지 모두</p>
+      {series ? <>
+        <p><strong>전체</strong>에는 시리즈와 하위 폴더의 이미지가 모두 보여요.</p>
+        <p><strong>미정리</strong>에는 아직 캐릭터를 지정하거나 기타에 넣지 않은 이미지가 보여요.</p>
+        <p><strong>기타</strong>에서는 이 시리즈와 각 그룹의 기타에 넣은 이미지를 모아 볼 수 있어요.</p>
+      </> : <>
+      <p><strong>이 폴더만</strong>은 이 폴더에 직접 넣은 이미지를 보여줘요.</p>
+      <p><strong>전체</strong>는 하위 폴더의 이미지까지 모두 보여줘요.</p>
+      </>}
     </div>
   </AnchoredPanel>;
 }

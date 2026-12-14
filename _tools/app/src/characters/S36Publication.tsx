@@ -1,5 +1,5 @@
 import { BusyLabel } from "../shared/ui/BusyLabel";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Button } from "../shared/ui/Button";
 import { Dialog } from "../shared/ui/Dialog";
@@ -66,27 +66,4 @@ export function S36ClearControl({ seriesId, seriesName, disabled, onChanged, api
       </div>
     </Dialog>}
   </div>;
-}
-
-/** Readiness of every character in one series, refreshed when judgments change. */
-export function useS36Readiness(seriesId: string, refreshKey: unknown, api: S36PublicationApi = s36PublicationApi, enabled = true) {
-  const [readiness, setReadiness] = useState<Map<string, S36Readiness>>(new Map());
-  useEffect(() => {
-    if (!enabled) return;
-    let alive = true;
-    void api.readiness(seriesId).then(rows => { if (alive) setReadiness(new Map(rows.map(row => [row.targetId, row]))); }).catch(() => { if (alive) setReadiness(new Map()); });
-    return () => { alive = false; };
-  }, [api, seriesId, refreshKey, enabled]);
-  return readiness;
-}
-
-/** Short card line: which recognition places the character, and the numbers behind it. */
-export function readinessLabel(r: S36Readiness): string {
-  const auto = r.reviewedAuto ? ` (자동 ${r.reviewedAuto})` : "";
-  switch (r.status) {
-    case "learning": return `학습 인식 · 확인 판단 ${r.reviewed}${auto} · 틀림 ${r.wrong} / 허용 ${r.allowed}`;
-    case "hold": return `기본 인식 · 확인 판단 ${r.reviewed}${auto} · 틀림 ${r.wrong} / 허용 ${r.allowed}`;
-    // Mistakes already made count against the switch, so a preparing character shows them too.
-    default: return `학습 인식 준비 · 확인 판단 ${Math.min(r.reviewed, READY_REVIEWED)}/${READY_REVIEWED}${auto} · 맞음 예시 ${Math.min(r.examples, READY_EXAMPLES)}/${READY_EXAMPLES}${r.wrong > 0 ? ` · 틀림 ${r.wrong} / 허용 ${r.allowed}` : ""}`;
-  }
 }

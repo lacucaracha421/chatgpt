@@ -29,6 +29,7 @@ type Props = {
   onClose: () => void;
   scopeSeriesId?: string;
   currentTargetId?: string;
+  replaceName?: string;
   onCreate?: (name: string) => void | Promise<void>;
   loadSuggestions?: (assetIds: string[]) => Promise<CharacterAssignSuggestion[]>;
   /**
@@ -59,8 +60,9 @@ type PickerRow = {
   current?: boolean;
 };
 
-export function CharacterAssignPicker({ assetIds, targets, groups, classifications, counts, privacyMode, busy = false, onAssign, onClose, scopeSeriesId, currentTargetId, onCreate, loadSuggestions = characterAssignSuggestions, extras, ensureExtras = characterExtrasApi.ensure }: Props) {
+export function CharacterAssignPicker({ assetIds, targets, groups, classifications, counts, privacyMode, busy = false, onAssign, onClose, scopeSeriesId, currentTargetId, replaceName, onCreate, loadSuggestions = characterAssignSuggestions, extras, ensureExtras = characterExtrasApi.ensure }: Props) {
   const [query, setQuery] = useState("");
+  const [creating, setCreating] = useState(false);
   const [activeScopeId, setActiveScopeId] = useState<string | null>(scopeSeriesId ?? null);
   const [suggestions, setSuggestions] = useState<CharacterAssignSuggestion[]>([]);
   const [recentIds, setRecentIds] = useState(loadRecentIds);
@@ -141,14 +143,19 @@ export function CharacterAssignPicker({ assetIds, targets, groups, classificatio
     if (!visibleRows.some(row => row.key === highlightKey)) setHighlightKey(visibleRows[0]?.key ?? null);
   }, [highlightKey, query, visibleRows.map(row => row.key).join("\n")]);
 
-  const assign = async (chosen: CharacterTarget[]) => {
+  const assign = async (chosen: CharacterTarget[], confirmed = false) => {
     if (busy || chosen.length === 0) return;
+    if (replaceName && (chosen.length !== 1 || chosen[0].id === currentTargetId)) {
+      setConfirmTargets(null);
+      setMessage("옮길 곳을 한 곳만 선택해 주세요.");
+      return;
+    }
     if (assetIds.length * chosen.length > 200) {
       setMessage("이미지 수 × 캐릭터 수는 한 번에 200개까지 지정할 수 있습니다.");
       return;
     }
     const distinctSeries = new Set(chosen.map(target => target.seriesClassificationId));
-    if (chosen.length > 1 && distinctSeries.size > 1 && confirmTargets === null) {
+    if ((replaceName || (chosen.length > 1 && distinctSeries.size > 1)) && !confirmed) {
       setConfirmTargets(chosen);
       setMessage(null);
       return;
@@ -161,6 +168,7 @@ export function CharacterAssignPicker({ assetIds, targets, groups, classificatio
       await onAssign(resolved);
     } catch (reason) {
       if (resolved === chosen) setMessage(reason instanceof Error && reason.message ? reason.message : "기타를 만들지 못했습니다.");
+      setConfirmTargets(null);
       return;
     }
     const nextRecent = rememberRecentIds(resolved.filter(target => target.role !== "extras").map(target => target.id), recentIds);
@@ -168,22 +176,24 @@ export function CharacterAssignPicker({ assetIds, targets, groups, classificatio
     onClose();
   };
   const toggleChecked = (id: string) => {
+    if (replaceName) return;
     setConfirmTargets(null); setMessage(null);
     setCheckedIds(current => current.includes(id) ? current.filter(value => value !== id) : [...current, id]);
   };
   const renderRow = (row: PickerRow) => {
     const checked = checkedIds.includes(row.target.id);
-    return <button key={row.key} id={optionId(row.key)} type="button" role="option" aria-selected={checked} aria-label={[shownName(row.target), row.context, row.right].filter(Boolean).join(" · ")}
+    const scope = row.target.role === "extras" ? (row.target.extrasGroupId ? "그룹" : "시리즈") : undefined;
+    return <button key={row.key} id={optionId(row.key)} type="button" role="option" aria-selected={checked} aria-label={[shownName(row.target), scope, row.context, row.right].filter(Boolean).join(" · ")}
       className={`character-assign-picker__row${row.indented ? " character-assign-picker__row--indented" : ""}`}
       data-highlighted={highlightKey === row.key || undefined}
       onFocus={() => setHighlightKey(row.key)}
       onPointerMove={() => setHighlightKey(row.key)}
       onClick={event => {
-        if (event.ctrlKey || event.metaKey) toggleChecked(row.target.id);
+        if (!replaceName && (event.ctrlKey || event.metaKey)) toggleChecked(row.target.id);
         else void assign([row.target]);
       }}>
       <CharacterThumbnail target={row.target} privacyMode={privacyMode} />
-      <span className="character-assign-picker__name">{shownName(row.target)}{row.context && <small>{row.context}</small>}</span>
+      <span className="character-assign-picker__name">{shownName(row.target)}{scope && <small>{scope}</small>}{row.context && <small>{row.context}</small>}</span>
       {row.current ? <span className="character-assign-picker__current">현재</span> : <span className="character-assign-picker__count">{row.right}</span>}
       {checked && <CheckIcon className="character-assign-picker__check" aria-hidden="true" />}
     </button>;
@@ -218,6 +228,22 @@ export function CharacterAssignPicker({ assetIds, targets, groups, classificatio
   };
   const checkedTargets = checkedIds.flatMap(id => targetById.get(id) ?? extraById.get(id) ?? []);
 
+  if (creating && onCreate) return <div className="character-assign-picker ui-menu" onClick={event => event.stopPropagation()}>
+    <form className="character-assign-picker__quick" onKeyDown={event => {
+      event.stopPropagation();
+      if (event.key === "Escape" && !event.nativeEvent.isComposing) { event.preventDefault(); setCreating(false); }
+    }} onSubmit={event => { event.preventDefault(); if (!busy && query.trim()) void onCreate(query.trim()); }}>
+      <strong>새 캐릭터 · 선택한 이미지 {assetIds.length}장</strong>
+      <input className="ui-text-input" autoFocus aria-label="새 캐릭터 이름" placeholder="캐릭터 이름" value={query}
+        disabled={busy} onChange={event => setQuery(event.target.value)} />
+      <div>
+        <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setCreating(false)}>뒤로</Button>
+        <Button type="submit" size="sm" variant="primary" disabled={busy || !query.trim()}>만들기</Button>
+      </div>
+    </form>
+  </div>;
+  const destination = confirmTargets?.[0];
+  const destinationGroup = destination?.extrasGroupId ? groups.find(group => group.id === destination.extrasGroupId) : null;
   return <div className="character-assign-picker ui-menu" onKeyDown={keyDown} onClick={event => event.stopPropagation()}>
     <div className="character-assign-picker__search ui-text-input">
       <MagnifyingGlassIcon aria-hidden="true" />
@@ -229,7 +255,10 @@ export function CharacterAssignPicker({ assetIds, targets, groups, classificatio
         onChange={event => { setQuery(event.target.value); setSearchFolded([]); setConfirmTargets(null); setMessage(null); }}
         onKeyDown={event => { if (event.key === "Backspace" && !query && activeScopeId) { event.preventDefault(); clearScope(); } }} autoComplete="off" />
     </div>
-    <div id={listId} className="character-assign-picker__scroll" data-native-scrollbar="true" role="listbox" aria-label="캐릭터에 넣기" aria-multiselectable="true">
+    {onCreate && !query.trim() && <button type="button" disabled={busy || assetIds.length > 200} className="character-assign-picker__create" onClick={() => setCreating(true)}>
+      <span className="character-assign-picker__create-icon"><PlusIcon aria-hidden="true" /></span>선택한 이미지로 캐릭터 만들기
+    </button>}
+    <div id={listId} className="character-assign-picker__scroll" data-native-scrollbar="true" role="listbox" aria-label="캐릭터에 넣기" aria-multiselectable={!replaceName}>
       {!scopedNoMatch && filteredRecommended.length > 0 && <PickerSection label="추천">{filteredRecommended.map(row => renderRow(row.target.id === currentTargetId ? { ...row, current: true, right: "현재" } : row))}</PickerSection>}
       {!scopedNoMatch && filteredRecent.length > 0 && <PickerSection label="최근">{filteredRecent.map(row => renderRow(row.target.id === currentTargetId ? { ...row, current: true, right: "현재" } : row))}</PickerSection>}
       {!scopedNoMatch && scopedSeries.map(section => <PickerSection key={section.id} label={section.name}>
@@ -267,11 +296,13 @@ export function CharacterAssignPicker({ assetIds, targets, groups, classificatio
       <span className="character-assign-picker__all-series-icon"><Squares2X2Icon aria-hidden="true" /></span><span>모든 시리즈</span><ChevronRightIcon aria-hidden="true" />
     </button>}
     {(message || confirmTargets) && <div className="character-assign-picker__message" role="status">
-      {message ?? "시리즈가 다른 캐릭터 — 첫 캐릭터의 시리즈 폴더로 옮김"}
-      {confirmTargets && <Button size="sm" onClick={() => { const chosen = confirmTargets; setConfirmTargets(null); void assign(chosen); }}>계속 넣기</Button>}
+      {message ?? (replaceName && destination
+        ? `${assetIds.length}장 · ${replaceName} → ${seriesName(destination)} / ${destinationGroup ? destinationGroup.name + " / " : ""}${shownName(destination)}${destination.seriesClassificationId !== scopeSeriesId ? " · 폴더도 이동" : ""}`
+        : "시리즈가 다른 캐릭터 — 첫 캐릭터의 시리즈 폴더로 옮김")}
+      {confirmTargets && <Button size="sm" onClick={() => { const chosen = confirmTargets; setConfirmTargets(null); void assign(chosen, true); }}>{replaceName ? "옮기기" : "계속 넣기"}</Button>}
     </div>}
     {checkedTargets.length > 0 && <Button className="character-assign-picker__apply" size="sm" disabled={busy} onClick={() => void assign(checkedTargets)}>{checkedTargets.length.toLocaleString("ko-KR")}명에게 넣기</Button>}
-    <div className="character-assign-picker__meta">누르면 바로 넣기 · Ctrl+클릭 여러 명 · 시리즈 폴더로 옮김</div>
+    <div className="character-assign-picker__meta">{replaceName ? `${replaceName}에서 빼고 옮길 곳 선택` : currentTargetId ? "현재 연결 유지 · Ctrl+클릭 여러 명 · 다른 시리즈는 폴더 이동" : "누르면 바로 넣기 · Ctrl+클릭 여러 명 · 시리즈 폴더로 옮김"}</div>
   </div>;
 }
 

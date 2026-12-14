@@ -16,6 +16,7 @@ import numpy as np
 import onnxruntime as ort
 
 from runtime import BASELINE
+from holdout_dataset import learning_decision_sql
 
 
 def parse_args():
@@ -111,11 +112,11 @@ class Evaluator:
 
     @staticmethod
     def labels(connection, target_id):
-        sql = """SELECT d.source_asset_id,d.decision,a.content_hash
+        sql = f"""SELECT d.source_asset_id,d.decision,a.content_hash
             FROM character_decisions d JOIN assets a ON a.id=d.source_asset_id
             WHERE d.target_id=?1 AND d.origin='manual'
               AND a.status='normal' AND a.media_kind='image'
-              AND d.decision IN ('accepted','rejected')
+              AND {learning_decision_sql(connection)} IN ('accepted','rejected')
               AND NOT EXISTS(SELECT 1 FROM character_decisions newer
                 WHERE newer.target_id=d.target_id
                   AND newer.source_asset_id=d.source_asset_id

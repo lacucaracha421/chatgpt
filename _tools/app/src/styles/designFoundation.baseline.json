@@ -318,12 +318,6 @@
       "pillRadius": 0,
       "legacyToken": 0
     },
-    "_tools/app/src/games/FaultGame.css": {
-      "offScaleSpacing": 1,
-      "offRoleFontSize": 1,
-      "pillRadius": 0,
-      "legacyToken": 0
-    },
     "_tools/app/src/home/characterReview.css": {
       "offScaleSpacing": 0,
       "offRoleFontSize": 0,
@@ -754,12 +748,6 @@
     },
     "_tools/app/mobile-client/exchange.css": {
       "offScaleSpacing": 0,
-      "offRoleFontSize": 0,
-      "pillRadius": 0,
-      "legacyToken": 0
-    },
-    "_tools/app/mobile-client/fault.css": {
-      "offScaleSpacing": 1,
       "offRoleFontSize": 0,
       "pillRadius": 0,
       "legacyToken": 0

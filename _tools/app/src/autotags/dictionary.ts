@@ -40,6 +40,12 @@ export const AUTO_TAG_DICTIONARY: ReadonlyMap<string, { ko: string; group: AutoT
 
 /** Korean names for series qualifiers of character tags, e.g. `vertin_(reverse:1999)`. */
 export const SERIES_LABELS: Readonly<Record<string, string>> = {
+  "euphoria_(clockup)": "Euphoria", "kanan-sama_wa_akumade_choroi": "카난 님은 초보 악마",
+  keroro_gunsou: "개구리 중사 케로로", kung_fu_panda: "쿵푸팬더", manemane_nichinichi: "마네마네 니치니치",
+  "noa-senpai_wa_tomodachi.": "노아 선배는 친구.", ruridragon: "루리 드래곤", slay_the_spire: "슬레이 더 스파이어",
+  stellar_blade: "스텔라 블레이드", super_no_ura_de_yani_suu_futari: "슈퍼 뒤에서 담배 피우는 두 사람",
+  tengoku_daimakyou: "천국대마경", the_incredibles: "인크레더블", "tomo-chan_wa_onna_no_ko": "토모 짱은 여자아이!",
+  witch_watch: "위치 워치",
   blue_archive: "블루 아카이브", zenless_zone_zero: "젠레스 존 제로", wuthering_waves: "명조", "reverse:1999": "리버스:1999",
   chainsaw_man: "체인소 맨", girls_band_cry: "걸즈 밴드 크라이", nikke: "니케", "goddess_of_victory:_nikke": "니케",
   genshin_impact: "원신", "honkai:_star_rail": "붕괴: 스타레일", honkai_impact: "붕괴3rd", honkai_impact_3rd: "붕괴3rd",

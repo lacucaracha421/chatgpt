@@ -45,7 +45,7 @@ const tags: AssetAutoTags = { hasConfirmedCharacter: false, tags: [
 it("shows the guessed character above 출처 and the grouped list below it", async () => {
   renderInspector(tagGateway(tags));
   const highlights = await screen.findByRole("region", { name: "주요 태그" });
-  expect(within(highlights).getByRole("button", { name: /Vertin · 리버스:1999\s*추정/ })).toBeVisible();
+  expect(within(highlights).getByRole("button", { name: /버틴 · 리버스:1999\s*추정/ })).toBeVisible();
   const list = screen.getByRole("region", { name: "자동 태그" });
   // The tag list starts closed.
   expect(within(list).queryByRole("button", { name: /인물·외모/ })).toBeNull();
@@ -63,7 +63,7 @@ it("omits 주요 태그 when the asset has a confirmed character", async () => {
   renderInspector(tagGateway({ ...tags, hasConfirmedCharacter: true }));
   await screen.findByRole("region", { name: "자동 태그" });
   expect(screen.queryByRole("region", { name: "주요 태그" })).not.toBeInTheDocument();
-  expect(screen.queryByText(/Vertin/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/버틴/)).not.toBeInTheDocument();
 });
 
 it("applies a chip as an 에셋 filter and removes a tag with undo", async () => {

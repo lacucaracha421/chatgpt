@@ -38,7 +38,7 @@ import {useDuplicateDecisionFlush} from './CatalogDuplicates';
 import type {ViewerCharacterContext} from './Viewer';
 import {useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject} from 'react';
 import * as RadixDialog from '@radix-ui/react-dialog';
-import {RectangleStackIcon, ChevronRightIcon, PlayIcon, AdjustmentsHorizontalIcon, Squares2X2Icon} from '@heroicons/react/24/outline';
+import {RectangleStackIcon, ChevronRightIcon, AdjustmentsHorizontalIcon, Squares2X2Icon} from '@heroicons/react/24/outline';
 import {AREA_ICONS} from '../src/shared/ui/areaIcons';
 import {Exchange} from './Exchange';
 import {TabletCardAlbum} from './cards/TabletCardAlbum';
@@ -80,6 +80,7 @@ import {AlbumBatchSheet} from './AlbumBatchSheet';
 import {RecentDestinationsContext,useTabletRecentAlbums} from './recentDestinationHistory';
 import {AlbumManagement} from './AlbumManagement';
 import {FolderManagement,type FolderChange} from './FolderManagement';
+import {BrowseFilters} from '../src/shared/ui/BrowseLayout';
 import {FolderScope} from './FolderScope';
 import {FolderActionSheet} from './FolderActions';
 import {ImageActionSheet} from './ImageActions';
@@ -104,8 +105,6 @@ import {Settings} from './Settings';
 import {Artists} from './Artists';
 import type {LibraryArtist} from './artistsModel';
 import {CharacterBrowser} from './CharacterBrowser';
-import {FaultGame} from './FaultGame';
-import {faultCandidates} from '../src/games/fault/host';
 import {useLayerCovered,useLevelMotion,useScrollMemory} from './motion';
 import {swapSegment} from '../src/shared/motion/viewSwap';
 import {IMAGE_READY_CAP_MS} from '../src/shared/motion/viewportImages';
@@ -244,9 +243,6 @@ export function App() {
   const [viewSettings, setViewSettings] = useState(false);
   // A character scope may supply local view options through this host; filters stay in its top bar.
   const [optionsHost, setOptionsHost] = useState<HTMLDivElement|null>(null);
-  // The album or character scope the options sheet was opened from, and the FAULT game launched from it.
-  const [optionsScope, setOptionsScope] = useState<Asset[]>([]);
-  const [fault, setFault] = useState<Asset[] | null>(null);
   // The committed query's filters. Owned here rather than inside a gallery so that a
   // filter change is an ordinary navigation: it commits a new page and Back returns to
   // the previous view instead of silently mutating the one on screen.
@@ -331,7 +327,7 @@ export function App() {
   const loadInFlight = useRef(false), loadInterrupted = useRef(false);
   const secondaryAt = useRef(0), secondaryPending = useRef(false), capturesRef = useRef<Asset[] | null>(captures);
   capturesRef.current = captures;
-  const latest = useRef({moreOpen, findOpen, page, viewer, settings, status, area, viewSettings, filterVersion, fault, similarity, review, reviewOverview, exchangeOpen, cardAlbumOpen, artistsOpen, calendarOpen, selectionSize:selectedIds.size, classificationBatchOpen:!!classificationBatchIds, albumBatchOpen, assetInfo}); latest.current = {moreOpen, findOpen, calendarOpen, page, viewer, settings, status, area, viewSettings, filterVersion, fault, similarity, review, reviewOverview, exchangeOpen, cardAlbumOpen, artistsOpen, selectionSize:selectedIds.size, classificationBatchOpen:!!classificationBatchIds, albumBatchOpen, assetInfo};
+  const latest = useRef({moreOpen, findOpen, page, viewer, settings, status, area, viewSettings, filterVersion, similarity, review, reviewOverview, exchangeOpen, cardAlbumOpen, artistsOpen, calendarOpen, selectionSize:selectedIds.size, classificationBatchOpen:!!classificationBatchIds, albumBatchOpen, assetInfo}); latest.current = {moreOpen, findOpen, calendarOpen, page, viewer, settings, status, area, viewSettings, filterVersion, similarity, review, reviewOverview, exchangeOpen, cardAlbumOpen, artistsOpen, selectionSize:selectedIds.size, classificationBatchOpen:!!classificationBatchIds, albumBatchOpen, assetInfo};
   const clearSelection=useCallback(()=>{selectAllRequest.current?.abort();selectAllRequest.current=null;setSelectAllBusy(false);setSelectAllNotice('');setSelectAllTotal(null);setClassificationBatchIds(null);setAssetInfo(null);setSelectedIds(new Set());},[]);
   useEffect(()=>{if(!selectedIds.size)setSelectAllTotal(null);},[selectedIds.size]);
   const replaceSelection=useCallback((ids:ReadonlySet<string>)=>setSelectedIds(new Set(ids)),[]);
@@ -826,7 +822,6 @@ export function App() {
       // Transient navigation sheets consume Back before their originating view.
       if (state.moreOpen) setMoreOpen(false);
       else if (state.findOpen) setFindOpen(false);
-      else if (state.fault) setFault(null);
       else if (state.exchangeOpen) {if (!exchangeBack.current?.()) setExchangeOpen(false);}
       else if (state.cardAlbumOpen) {if (!cardAlbumBack.current?.()) setCardAlbumOpen(false);}
       else if (state.similarity) {if (!similarityBack.current?.()) setSimilarity(false);}
@@ -1058,7 +1053,7 @@ export function App() {
   },[status.endpoint,status.configured,connectionRevision,indexRevision]);
   const filterable = area==='assets' && page.view.tab==='library' && !page.view.root && !page.view.characters && !page.view.revisit && !page.view.description;
   // 종류 (전체 · 이미지 · 영상) is the gallery's first row; scrolled away, the top bar pulls it down.
-  const assetTools=<SectionTool label="보기" icon={AdjustmentsHorizontalIcon} onClick={()=>{setOptionsScope(page.view.album?page.items:[]);setViewSettings(true);}}/>;
+  const assetTools=<SectionTool label="보기" icon={AdjustmentsHorizontalIcon} onClick={()=>{setViewSettings(true);}}/>;
   // 최근 folders: the tablet's own history of folders the user stayed in, opened an image in or filed images into.
   // 고정: the folder pins shared with the PC. Pinned folders are not repeated under 최근.
   const pins = useTabletFolderPins(status.configured, status.endpoint);
@@ -1140,11 +1135,16 @@ export function App() {
   const reviewCount=useSimilarityReviewCount(status.configured&&!similarity,similarityClosed,status.endpoint)??0;
   const reviewLibrary=characterReviewLibrary(characterIndex);
   const closeReview=()=>{setReview(null);setReviewClosed(n=>n+1);};
-  const paused=moreOpen||area!=='assets'||settings||!!viewer||!!fault||similarity||!!review||reviewOverview||trash.open||exchangeOpen||cardAlbumOpen||artistsOpen||calendarOpen;
+  const paused=moreOpen||area!=='assets'||settings||!!viewer||similarity||!!review||reviewOverview||trash.open||exchangeOpen||cardAlbumOpen||artistsOpen||calendarOpen;
   const areaPrewarm=useAreaPrewarm(status.endpoint,status.configured&&!checking&&!busy&&!paused&&!privacyMode&&!nsfwFilter&&!findOpen&&!assetSearchOpen&&!viewSettings,appRef);
   const exchangeSending=sendingSummary(exchange.snapshot);
   const exchangeUnseen=exchange.snapshot?.unseen ?? 0;
-  const intro=<>{rankedServer&&plainFolder&&!!childEntries.length&&<FolderScope direct={currentEntry?.asset_count} total={currentEntry?.total_asset_count} subtree={subtreeOf(filters)} onChange={applySubtree}/>}{!!childEntries.length&&!subtreeShown&&<section className="folder-intro"><FolderCards strip subtree={rankedServer} items={childEntries} entries={entries} characters={characterIndex} paused={paused} revision={indexRevision+1} onSelect={select} onActions={folderAuthority?setFolderSheet:undefined}/></section>}{page.view.album&&albumTree&&albumTree.albums.some(album=>album.parentId===page.view.album?.id&&album.id!==page.view.album?.id)&&<section className="folder-intro"><h2>하위 앨범</h2><Albums key={`${albumTree.libraryId}:${albumTree.epoch}:${page.view.album.id}`} tree={albumTree} parentId={page.view.album.id} paused={paused} revision={indexRevision+1} onSelect={select}/></section>}{!page.items.length&&!busy&&<EmptyState icon={RectangleStackIcon} title={hasActiveFilters(page.filters)?viewFilterEmptyTitle(page.filters.media,page.filters.aspect,page.filters.duration):childEntries.length&&!subtreeShown?'이 폴더에 바로 들어 있는 이미지가 없습니다':'아직 자산이 없습니다'} hint={hasActiveFilters(page.filters)?`${viewFilterLabel(page.filters.media,page.filters.aspect,page.filters.duration)} 보는 중`:undefined} action={hasActiveFilters(page.filters)?<Button variant="ghost" onClick={clearFilters}>필터 초기화</Button>:undefined}/>}</>;
+  const intro=<>
+    {!!childEntries.length&&<section className="folder-intro"><FolderCards strip subtree={rankedServer} items={childEntries} entries={entries} characters={characterIndex} paused={paused} revision={indexRevision+1} onSelect={select} onActions={folderAuthority?setFolderSheet:undefined}/></section>}
+    {filterable&&plainFolder&&<BrowseFilters media={kindShade.inline}>
+      {rankedServer&&!!childEntries.length&&<FolderScope direct={currentEntry?.asset_count} total={currentEntry?.total_asset_count} subtree={subtreeOf(filters)} onChange={applySubtree}/>}
+    </BrowseFilters>}
+    {page.view.album&&albumTree&&albumTree.albums.some(album=>album.parentId===page.view.album?.id&&album.id!==page.view.album?.id)&&<section className="folder-intro"><h2>하위 앨범</h2><Albums key={`${albumTree.libraryId}:${albumTree.epoch}:${page.view.album.id}`} tree={albumTree} parentId={page.view.album.id} paused={paused} revision={indexRevision+1} onSelect={select}/></section>}{!page.items.length&&!busy&&<EmptyState icon={RectangleStackIcon} title={hasActiveFilters(page.filters)?viewFilterEmptyTitle(page.filters.media,page.filters.aspect,page.filters.duration):childEntries.length&&!subtreeShown?'이 폴더에 바로 들어 있는 이미지가 없습니다':'아직 자산이 없습니다'} hint={hasActiveFilters(page.filters)?`${viewFilterLabel(page.filters.media,page.filters.aspect,page.filters.duration)} 보는 중`:undefined} action={hasActiveFilters(page.filters)?<Button variant="ghost" onClick={clearFilters}>필터 초기화</Button>:undefined}/>}</>;
   // A drill-down level is a committed Library place; its depth decides the entrance direction.
   // Home, other tabs and filter changes are not levels, so they never slide.
   const levelDepth=(view:View)=>{
@@ -1241,7 +1241,7 @@ export function App() {
   // Full-screen layers are pushed in from the right over the page and pop back the same way; the
   // page beneath stays put. Artists replaces the page only once it has covered it.
   const searchLayer=useMotionSurface('layer'),calendarLayer=useMotionSurface('layer'),artistsLayer=useMotionSurface('layer'),settingsLayer=useMotionSurface('layer');
-  const faultLayer=useMotionSurface('layer'),reviewOverviewLayer=useMotionSurface('layer'),reviewLayer=useMotionSurface('layer'),cardAlbumLayer=useMotionSurface('layer');
+  const reviewOverviewLayer=useMotionSurface('layer'),reviewLayer=useMotionSurface('layer'),cardAlbumLayer=useMotionSurface('layer');
   const classificationToast=useMotionSurface('toast'),exchangeToast=useMotionSurface('toast');
   const artistsCovered=useLayerCovered(artistsOpen);
   const selectionBar=<SelectionBar selectedCount={selectedIds.size} batchPending={selectionActions.busy||albumBatchOpen||!!classificationBatchIds} onAddToAlbum={openAlbumBatch} onTrash={trash.available?()=>void selectionActions.run('trash'):undefined} characterLabel="분류" characterIcon={FolderArrowDownIcon} characterOpen={!!classificationBatchIds} onCharacterToggle={()=>{if(selectedIds.size)setClassificationBatchIds([...selectedIds]);}} characterPicker={classificationBatchIds?<ClassificationBatchSheet assetIds={classificationBatchIds} onClose={closeClassificationBatch} onBusyChange={value=>{classificationBatchBusy.current=value;}} onComplete={setClassificationNotice}/>:undefined} extraActions={<>{selectedAsset&&<Button size="sm" variant="ghost" aria-label="정보" disabled={selectionActions.busy} onClick={()=>setAssetInfo(selectedAsset)}><InformationCircleIcon aria-hidden="true"/><span className="asset-selection-bar__label">정보</span></Button>}{page.view.album&&<Button size="sm" variant="ghost" aria-label="이 앨범에서 빼기" disabled={selectionActions.busy||albumBatchOpen||!!classificationBatchIds} onClick={()=>void selectionActions.run('remove')}><MinusCircleIcon aria-hidden="true"/><span className="asset-selection-bar__label">앨범에서 빼기</span></Button>}<span className="selection-action-notice" role={selectionActions.notice||selectAllNotice?'alert':'status'}><BusyLabel delay={400} busy={selectionActions.busy} idle={selectionActions.notice||selectAllNotice}>선택 작업 처리 중 {selectionActions.progress.done}/{selectionActions.progress.total}</BusyLabel></span></>} onMore={()=>setImageSheet(true)} onSelectAll={selectionGallery?selectAll:undefined} allSelected={allSelected} selectAllBusy={selectAllBusy} onClearSelection={()=>{if(!selectionActions.busy)clearSelection();}}/>;
@@ -1252,11 +1252,11 @@ export function App() {
             covers and position at once instead of rebuilding them. */}
         <LibraryRoot onDrawer={openDrawer} onFolderActions={folderAuthority?setFolderSheet:undefined} onCreateRoot={folderAuthority?()=>setFolderManagement({folder:null,mode:'create'}):undefined} endpoint={status.endpoint} onSearchFocus={()=>setSearchListsRequested(true)} onSearchSelect={chooseSearchScope} key={`root:${status.endpoint}`} active={rootShown} entries={entries} characters={characterIndex} items={rootPage.current.items} total={rootPage.current.total} paused={paused||!rootShown} busy={busy} revision={indexRevision+1} onSelect={select} onOpenArtist={openArtist} onRefresh={refresh} albumTree={albumTree} albumError={albumError} albumLoading={albumLoading} segment={librarySegment} onSegment={setLibrarySegment} subtree={rankedServer} restoreScroll={page.restoreScroll} onScroll={top=>{scroll.current=top;}} similarity={{enabled:true,refreshKey:similarityClosed,scope:status.endpoint,onOpen:()=>setSimilarity(true)}}/>
         {page.view.characters || page.view.root ? null : page.view.tab === 'home' ? null : <>
-        <Gallery tileGap={4} restoredFromCache={page.restoredFromCache} arrivalScope={viewKey(page.view,page.filters)} hasMore={page.has_more} stale={busy} sparse={sparse} privacy={privacyMode} folderScope={viewKey(page.view)} folderPath={folderPath} items={selectionVisibleItems} scrubberSort={isRankedSort(sortOf(page.filters))?RANKED_SCRUBBER:undefined} intro={<>{scopeChips}{filterable?<>{kindShade.inline}{intro}</>:descriptionIntro??intro}</>} onRefresh={refresh} busy={busy} density={density} identity={`${viewKey(page.view,page.filters)}:${page.cursor}:${page.version}`} restoreScroll={page.restoreScroll} onScroll={top=>{scroll.current=top;}} onOpen={index=>openCurrent(index,selectionVisibleItems)} onReady={thumbnailReady} onNearEnd={nearEnd} paused={paused} scrubberHidden={viewSettings} selectedIds={selectionGallery?selectedIds:undefined} onSelectAsset={selectionGallery?selectAsset:undefined} onToggleSelection={selectionGallery?toggleSelectedAsset:undefined} onReplaceSelection={selectionGallery?replaceSelection:undefined} onClearSelection={clearSelection}/>
+        <Gallery tileGap={4} restoredFromCache={page.restoredFromCache} arrivalScope={viewKey(page.view,page.filters)} hasMore={page.has_more} stale={busy} sparse={sparse} privacy={privacyMode} folderScope={viewKey(page.view)} folderPath={folderPath} items={selectionVisibleItems} scrubberSort={isRankedSort(sortOf(page.filters))?RANKED_SCRUBBER:undefined} intro={<>{scopeChips}{filterable?<>{!plainFolder&&kindShade.inline}{intro}</>:descriptionIntro??intro}</>} onRefresh={refresh} busy={busy} density={density} identity={`${viewKey(page.view,page.filters)}:${page.cursor}:${page.version}`} restoreScroll={page.restoreScroll} onScroll={top=>{scroll.current=top;}} onOpen={index=>openCurrent(index,selectionVisibleItems)} onReady={thumbnailReady} onNearEnd={nearEnd} paused={paused} scrubberHidden={viewSettings} selectedIds={selectionGallery?selectedIds:undefined} onSelectAsset={selectionGallery?selectAsset:undefined} onToggleSelection={selectionGallery?toggleSelectedAsset:undefined} onReplaceSelection={selectionGallery?replaceSelection:undefined} onClearSelection={clearSelection}/>
         {selectionGallery&&selectionBar}
         <LoadingLine label={loadingMore&&'다음 자산을 불러오는 중'} className="is-bottom"/>
         </>}
-        {charactersVisited && <CharacterBrowser classifications={entries} onOpenFolder={classification=>select({tab:'library',classification,title:entries.find(entry=>entry.id===classification)?.name??''})} hiddenIds={trash.hidden} search={page.view.search} onSearch={query=>{openAssetSearch();setAssetSearchDraft(query??'');}} onInvalidSearch={(invalid)=>{const view=removeViewSearch(page.view,invalid);setSearchChips(previous=>previous.filter(chip=>!invalid.some(item=>assetSearchKey(item)===assetSearchKey(chipName(chip)))));setSearchNotice('사용할 수 없는 검색 조건을 지웠습니다.');void load(view,null,[],0,true,page.filters);}} scopeChips={scopeChips} hostBusy={busy} optionsHost={optionsHost} onCloseOptions={()=>setViewSettings(false)} entryKey={characterEntry} crumbs={characterCrumbs} onOptions={items=>{setOptionsScope(items);setViewSettings(true);}} onLocation={setFocusedCharacter} initialNode={page.view.characterNode} key={status.endpoint} active={area==='assets'&&!!page.view.characters} paused={settings||!!viewer||!!fault} density={density} refreshKey={page.view.characters?page.version:0} onOpen={(items,index,character)=>{markViewerOpen();if(items[index]?.kind==='image')recent.recordCurrent();setViewer({items,index,character,source:'character'});}} backRef={characterBack} onExit={exitCharacters}
+        {charactersVisited && <CharacterBrowser classifications={entries} onOpenFolder={classification=>select({tab:'library',classification,title:entries.find(entry=>entry.id===classification)?.name??''})} hiddenIds={trash.hidden} search={page.view.search} onSearch={query=>{openAssetSearch();setAssetSearchDraft(query??'');}} onInvalidSearch={(invalid)=>{const view=removeViewSearch(page.view,invalid);setSearchChips(previous=>previous.filter(chip=>!invalid.some(item=>assetSearchKey(item)===assetSearchKey(chipName(chip)))));setSearchNotice('사용할 수 없는 검색 조건을 지웠습니다.');void load(view,null,[],0,true,page.filters);}} scopeChips={scopeChips} hostBusy={busy} optionsHost={optionsHost} onCloseOptions={()=>setViewSettings(false)} entryKey={characterEntry} crumbs={characterCrumbs} onOptions={()=>setViewSettings(true)} onLocation={setFocusedCharacter} initialNode={page.view.characterNode} key={status.endpoint} active={area==='assets'&&!!page.view.characters} paused={settings||!!viewer} density={density} refreshKey={page.view.characters?page.version:0} onOpen={(items,index,character)=>{markViewerOpen();if(items[index]?.kind==='image')recent.recordCurrent();setViewer({items,index,character,source:'character'});}} backRef={characterBack} onExit={exitCharacters}
           selection={characterSelection?{ids:selectedIds,onSelect:selectAsset,onToggle:toggleSelectedAsset,onClear:clearSelection,onReplace:replaceSelection}:undefined} onItems={characterItemsChanged} moreRef={characterMore}
           review={reviewLibrary?{enabled:true,refreshKey:`${characterIndex?.revision}:${reviewClosed}`,onOpen:setReview}:undefined}/>}
         {characterSelection&&selectionBar}
@@ -1352,7 +1352,6 @@ export function App() {
       {filterable&&<AssetViewSections value={filters} onChange={applyFilters} sorts={rankedServer&&!page.view.album?RANKED_ASSET_SORTS:ASSET_SORTS} onSort={applySort} onShuffle={reshuffle}/>}
       <div className="view-options-host" ref={setOptionsHost}/>
       <ViewOptionsSection title="타일 크기"><StepSlider className="view-options-density" label="타일 크기" count={DENSITIES.length} index={densityIndex(density)} defaultIndex={densityIndex(DEFAULT_DENSITY)} valueText={index=>DENSITIES[index]} onChange={index=>{const next=densityOf(index);setDensity(next);store('lakomics.mobile.density',next);}}/></ViewOptionsSection>
-      {!privacyMode&&!nsfwFilter&&faultCandidates(optionsScope).length>0&&<button className="sheet-option" onClick={()=>{setViewSettings(false);setFault(optionsScope);}}>FAULT로 플레이<PlayIcon aria-hidden="true" width={18} height={18}/></button>}
     </div></BottomSheet>}
     {classificationNotice&&<div className="exchange-toast" role="status" ref={classificationToast} data-state="open"><span>{classificationNotice}</span><Button variant="ghost" onClick={()=>setClassificationNotice('')}>닫기</Button></div>}
     {albumBatchOpen&&<AlbumBatchSheet assetIds={albumBatchAssetIds} open onClose={closeAlbumBatch} onComplete={clearSelection} onPartial={failedIds=>setSelectedIds(new Set(failedIds))}/>}
@@ -1364,7 +1363,6 @@ export function App() {
     {albumManagementOpen&&albumTree&&currentAlbum&&<AlbumManagement tree={albumTree} album={currentAlbum} onClose={()=>setAlbumManagementOpen(false)} onDeleted={albumRoot}/>}
     {selectionActions.notice&&!selectedIds.size&&<div className="trash-snackbar" role="alert">{selectionActions.notice}</div>}
     {settings && <div className="settings-layer" ref={settingsLayer}><Settings section={settingsSection} transfers={exchange.snapshot} onReviewTransfers={()=>setExchangeOpen(true)} onCacheCleared={() => {clearMediaCache(); resetWarmProgress(); viewCache.current.clear(); setPage(current => ({...current,items:current.items.map(({preview,...asset}) => asset)}));}} status={status} onStatus={updateStatus} onClose={() => setSettings(false)}/></div>}
-    {fault && !privacyMode && !nsfwFilter && <div className="tablet-layer is-fault" ref={faultLayer}><FaultGame items={fault} onClose={() => setFault(null)}/></div>}
     {similarity && <ModalLayer title="유사 이미지 검토" opener={layerOpener}><SimilarityReview backRef={similarityBack} onClose={()=>{setSimilarity(false);setSimilarityClosed(n=>n+1);}}/></ModalLayer>}
     {reviewOverview && reviewLibrary && <div className="tablet-layer" ref={reviewOverviewLayer}><CharacterReviewOverview libraryId={reviewLibrary} characters={characterIndex} refreshKey={`${characterIndex?.revision}:${reviewClosed}`} paused={!!review} backRef={overviewBack} onOpen={setReview} onClose={() => setReviewOverview(false)}/></div>}
     {review && reviewLibrary && <div className="tablet-layer" ref={reviewLayer}><CharacterReview key={review.target?.id??(review.series?`series:${review.series.id}`:'all')} libraryId={reviewLibrary} target={review.target} series={review.series} serverSeries={review.serverSeries} backRef={reviewBack} onClose={closeReview}/></div>}
@@ -1378,6 +1376,6 @@ export function App() {
     {exchangeOpen && status.configured && <ModalLayer title="전송" opener={layerOpener}><Exchange snapshot={exchange.snapshot} onSnapshot={exchange.setSnapshot} backRef={exchangeBack} onClose={()=>setExchangeOpen(false)}/></ModalLayer>}
     {cardAlbumOpen && status.configured && <div className="tablet-layer" ref={cardAlbumLayer}><TabletCardAlbum backRef={cardAlbumBack} onClose={()=>setCardAlbumOpen(false)} onOpenAsset={id=>setLinkedDestination({kind:'asset',id})} onCharacter={id=>setLinkedDestination({kind:'character',id})}/></div>}
     {linkedDestination && <LinkedLibraryDestination target={linkedDestination} endpoint={status.endpoint} classifications={classifications} knownAssets={page.items} onClose={()=>setLinkedDestination(null)}/>}
-    {exchange.toast && status.configured && !viewer && !fault && <div className="exchange-toast" role="status" key={exchange.toast.key} ref={exchangeToast} data-state="open"><span>{exchange.toast.text}</span><Button variant="ghost" onClick={()=>{exchange.dismissToast();setExchangeOpen(true);}}>보기</Button></div>}
+    {exchange.toast && status.configured && !viewer && <div className="exchange-toast" role="status" key={exchange.toast.key} ref={exchangeToast} data-state="open"><span>{exchange.toast.text}</span><Button variant="ghost" onClick={()=>{exchange.dismissToast();setExchangeOpen(true);}}>보기</Button></div>}
   </div></MotionScope></MoreContext.Provider></FindContext.Provider></RecentDestinationsContext.Provider>;
 }

@@ -63,7 +63,9 @@ const LOOKUP_AT_ONCE = 8;
  */
 const FLUSH_AT = 5;
 const FLUSH_IDLE_MS = 1000;
-const decisionText = (decision: Decision) => decision === "rejected" ? "아님" : decision === "accepted" ? "맞음" : "맞음 · 위치 틀림";
+const decisionText = (decision: Decision) => ({
+  accepted: "맞음", rejected: "아님", classification_excluded: "분류 제외", accepted_wrong_region: "맞음 · 위치 틀림",
+})[decision];
 
 /**
  * 확인 opens one candidate at a time. In 모아 보기, a click marks one 아님; the apply button stores 아님 for
@@ -464,8 +466,10 @@ export function ConfirmList({ scope, targets, classifications, privacyMode = fal
   const session = [...judged.current.values()];
   const scopedJudgments = verification ? session : session.filter(({ item }) => targetId ? item.targetId === targetId : seriesId ? item.seriesId === seriesId : false);
   const done = loaded && items.length === 0 && failed.length === 0 && scopedJudgments.length > 0;
-  const accepted = scopedJudgments.filter(judgment => judgment.decision !== "rejected").length;
-  const rejected = scopedJudgments.length - accepted;
+  const excluded = scopedJudgments.filter(judgment => judgment.decision === "classification_excluded").length;
+  const rejected = scopedJudgments.filter(judgment => judgment.decision === "rejected").length;
+  const accepted = scopedJudgments.length - rejected - excluded;
+  const tally = `맞음 ${accepted.toLocaleString()} · 아님 ${rejected.toLocaleString()}${excluded ? ` · 분류 제외 ${excluded.toLocaleString()}` : ""}`;
   const overviewGroups = useMemo(() => overview ? confirmGroups(tallyConfirm(overview.items), targets,
     id => classifications.find(entry => entry.id === id)?.name, tallyConfirm(overview.folded)) : [], [overview, targets, classifications]);
   const pendingCounts = new Map<string, number>();
@@ -540,6 +544,7 @@ export function ConfirmList({ scope, targets, classifications, privacyMode = fal
       if (!zooming) return;
       if (key === "arrowright" || key === "d") { event.preventDefault(); void judge("accepted"); }
       else if (key === "arrowleft" || key === "a") { event.preventDefault(); void judge("rejected"); }
+      else if (key === "x") { event.preventDefault(); if (!event.repeat) judge("classification_excluded"); }
       else if (key === "arrowup" || key === "w") { event.preventDefault(); void judge("accepted_wrong_region"); }
       else if (key === "arrowdown" || key === "s") { event.preventDefault(); skip(); }
       else if (key === "f" && current) { event.preventDefault(); setOriginalKey(current.key); }
@@ -548,7 +553,7 @@ export function ConfirmList({ scope, targets, classifications, privacyMode = fal
       <header className="confirm-list__header">
         <h2>{heading}</h2>
         {scopeName && <small className="confirm-list__scope">{scopeName}</small>}
-        {verification ? <small className="confirm-list__scope" aria-live="polite">맞음 {accepted} · 아님 {rejected}</small> :
+        {verification ? <small className="confirm-list__scope" aria-live="polite">{tally}</small> :
         <div className="confirm-list__tabs" role="tablist" aria-label="확인 종류">
           {tabs.map(tab => <button key={tab} type="button" role="tab" aria-selected={activeKind === tab} disabled={busy} onClick={() => chooseKind(tab)}>
             {tab === "all" ? "전체" : confirmKindLabel[tab]} <span className="numeric">{counts[tab === "all" ? "total" : tab].toLocaleString()}</span>
@@ -584,11 +589,12 @@ export function ConfirmList({ scope, targets, classifications, privacyMode = fal
           {originalKey !== current.key && <p className="confirm-list__meta">빠르게 보도록 화질을 낮춰 표시합니다. 이미지를 누르거나 <kbd>F</kbd>를 누르면 원본을 봅니다.</p>}
           <div className="confirm-list__actions">
             <Button variant="primary" disabled={busy} onClick={() => void judge("accepted")}>맞음 <kbd>→</kbd><kbd>D</kbd></Button>
-            <Button disabled={busy} onClick={() => void judge("rejected")}>아님 <kbd>←</kbd><kbd>A</kbd></Button>
+            <Button disabled={busy} onClick={() => void judge("rejected")}>아님 · 다른 캐릭터 <kbd>←</kbd><kbd>A</kbd></Button>
+            <Button disabled={busy} onClick={() => judge("classification_excluded")}>맞지만 분류 제외 <kbd>X</kbd></Button>
             {current.crop && <Button disabled={busy} onClick={() => void judge("accepted_wrong_region")}>맞음 · 위치 틀림 <kbd>↑</kbd><kbd>W</kbd></Button>}
             <Button variant="ghost" disabled={busy || !next} onClick={skip}>건너뛰기 <kbd>↓</kbd><kbd>S</kbd></Button>
           </div>
-          <p className="confirm-list__meta">아님 = {current.targetName}에서 빼고 다시 넣지 않음</p>
+          <p className="confirm-list__meta">분류 제외를 누르면 이 캐릭터에서만 빼고 다시 추천하지 않아요. 오답으로 학습하지 않아요.</p>
           {last && <Button className="confirm-list__undo" size="sm" variant="ghost" disabled={busy} onClick={() => void undo()}>되돌리기: {last.item.targetName} {decisionText(last.decision)} <kbd>Z</kbd></Button>}
           {decisionError && <p className="character-message" role="alert">{decisionError}</p>}
         </aside>}
@@ -626,7 +632,7 @@ export function ConfirmList({ scope, targets, classifications, privacyMode = fal
                 <div className="confirm-list__empty-block" aria-busy={switchTo !== null || undefined}>
                   <h3>{done ? verification ? "추가 확정 검증 완료" : `${activeScope?.target?.name ?? activeScope?.series?.name} 확인 끝` : "확인할 항목이 없습니다"}</h3>
                   {done ? <>
-                    <p className="confirm-list__meta numeric">맞음 {accepted.toLocaleString()} · 아님 {rejected.toLocaleString()}</p>
+                    <p className="confirm-list__meta numeric">{tally}</p>
                     {!nextCharacter && <p className="confirm-list__empty-copy">{overview && overview.failed.length === 0 ? "모두 확인했습니다" : "이 범위의 확인을 마쳤습니다"}</p>}
                     <div className="confirm-list__empty-actions">
                       <Button data-confirm-continue variant="primary" disabled={busy || loading || switchTo !== null} onClick={continueReview}>

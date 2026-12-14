@@ -4,6 +4,7 @@
  */
 import { AUTO_TAG_DICTIONARY, CHARACTER_SERIES, COMMON_TAGS, HIDDEN_TAGS, SERIES_LABELS, type AutoTagDisplayGroup } from "./dictionary";
 import type { AssetAutoTag, AssetAutoTags, AutoTagCategory, AutoTagVocabularyEntry } from "./types";
+import { modelName } from "../characters/modelNames";
 
 /** A machine character tag is shown (as 추정) only this confident and only without a confirmed character. */
 export const CHARACTER_MIN_SCORE = 0.85;
@@ -70,7 +71,7 @@ export function characterSeries(tag: string): string | null {
 }
 
 export function characterName(tag: string) {
-  return prettifyName(splitQualifiers(tag).base);
+  return modelName(tag)?.name ?? prettifyName(splitQualifiers(tag).base);
 }
 
 /** Korean label when the dictionary has one; otherwise the Danbooru name with spaces. */

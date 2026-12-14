@@ -55,14 +55,18 @@ export function previewCharacterSidebarCounts() {
   };
 }
 
+export const previewRelations = (assetId: string) => [...imagesByTarget].filter(([, ids]) => ids.includes(assetId)).map(([id]) => id);
+
 export function previewCharacterBrowse(args: Record<string, unknown>, assets: readonly AssetSummary[]) {
-  const query = (args.query ?? {}) as { targetId?: string | null; groupId?: string | null };
+  const query = (args.query ?? {}) as { targetId?: string | null; groupId?: string | null; seriesFilter?: string; all?: boolean };
   let ids: string[];
   if (query.targetId) ids = imagesByTarget.get(query.targetId) ?? [];
   else if (query.groupId) {
     const group = previewCharacterGroups.find(item => item.id === query.groupId);
     ids = [...(group?.targetIds ?? []), ...(group?.extrasTargetId ? [group.extrasTargetId] : [])].flatMap(id => imagesByTarget.get(id) ?? []);
-  } else ids = unclassified;
+  } else if (query.seriesFilter === "extras") ids = seeds.filter(seed => seed.extras).flatMap(seed => imagesByTarget.get(seed.id) ?? []);
+  else if (query.all) ids = [...new Set([...unclassified, ...Array.from(imagesByTarget.values()).flat()])];
+  else ids = unclassified;
   const byId = new Map(assets.map(asset => [asset.id, asset]));
   const items = ids.flatMap(id => byId.get(id) ?? []);
   return { items, nextCursor: null, totalCount: items.length, unavailableReferenceIds: [] };

@@ -28,6 +28,9 @@ export type NavigationEntry = {
   count?: number;
   workType?: "game" | "manga" | "movie" | "av";
   placeKind?: "character" | "folder" | "album";
+  /** Parent names qualify a place search without making every child a hit for its parent alone. */
+  placePath?: string[];
+  inCurrentSeries?: boolean;
   /** Extra names the palette also matches, e.g. an English term or a longer Korean name. */
   keywords?: string[];
   /** Background activity for this destination. */

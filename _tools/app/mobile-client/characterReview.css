@@ -1,4 +1,4 @@
-/* Full-screen character-candidate review. Covers the app like the FAULT overlay. */
+/* Full-screen character-candidate review. */
 .review-overlay { position:fixed; inset:0; z-index:180; display:flex; flex-direction:column; background:var(--color-bg); color:var(--color-text); padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom); overflow:hidden; }
 .review-bar { display:flex; align-items:center; gap:var(--space-2); min-height:56px; padding:0 var(--mobile-gutter, 16px) 0 var(--space-1); }
 .review-title { min-width:0; flex:1; }

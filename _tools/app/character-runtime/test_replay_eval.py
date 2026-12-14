@@ -1,4 +1,5 @@
 """Synthetic chronology, leakage isolation and immutable I/O regressions."""
+from contextlib import closing
 import hashlib
 import json
 from pathlib import Path
@@ -225,7 +226,7 @@ class ReplayTests(unittest.TestCase):
             library = root / "library"
             library.mkdir()
             db = library / "library.sqlite"
-            with sqlite3.connect(db) as c:
+            with closing(sqlite3.connect(db)) as c, c:
                 c.execute("CREATE TABLE sample(value)")
                 c.execute("INSERT INTO sample VALUES (1)")
             original = db.read_bytes()

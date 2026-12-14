@@ -1,7 +1,5 @@
-import { PlusIcon } from "@heroicons/react/24/outline";
 import { pcPerfEnabled, pcNavigation, pcFolderScope, pcTabShown, pcStartupRead } from "../shared/pcPerfLog";
 import { listen } from "@tauri-apps/api/event";
-import { open as openDialog } from "@tauri-apps/plugin-dialog";
 import { useWorkloadProfile } from "./workloadProfile";
 import {ASSET_LIFECYCLE_CHANGED_EVENT, useAssetAuthoritySync} from './useAssetAuthoritySync';
 import {useMobilePublications} from './useMobilePublications';
@@ -14,6 +12,7 @@ import {
 import { useCharacterAutomation, type AutomaticCharacterChange } from "../characters/useCharacterAutomation";
 import { useCharacterHub } from "../characters/useCharacterHub";
 import { movedGroupIds } from "../characters/groupOrder";
+import { ShelfDropContext } from "../assets/BrowseHeader";
 import { CharacterFolderContent } from "../characters/CharacterFolderContent";
 import { HomeAssetDestination } from "../home/HomeAssetDestination";
 import { applyInitialCountOrder, reorderFolders, withFolderSiblingOrder } from "../classification/folderOrder";
@@ -74,7 +73,6 @@ import { useCloudCaptureSync } from "./useCloudCaptureSync";
 import { useCloudBackfillSupervisor } from "./useCloudBackfillSupervisor";
 import { useReleaseWatchCheck } from "./useReleaseWatchCheck";
 import { BackNavigationProvider, useBackHandler, useBackRequest } from "../shared/navigation/BackNavigation";
-import { FaultGameProvider } from "../games/FaultGame";
 
 import { CloudStatusCenter } from "./CloudStatusCenter";
 import { backNavigationTab, initialWorkspaceView, recordCollectionNavigation } from "./workspaceNavigation";
@@ -501,14 +499,6 @@ function LibraryWorkspace({ libraryRoot, subscribeDrops, startAssetDrag, subscri
     onNativeDragEvent: handleNativeDragEvent,
   });
 
-  async function importFiles() {
-    const destination = dropClassificationId;
-    try {
-      const paths = await openDialog({ multiple: true, directory: false, title: "라이브러리로 가져올 파일" });
-      if (paths) dropState.importPaths(Array.isArray(paths) ? paths : [paths], destination);
-    } catch (error) { setMessage(commandErrorMessage(error, "가져올 파일을 선택하지 못했습니다.")); }
-  }
-
   const { metadataImportWorks, setMetadataImportWorks, beginMetadataImport } = useMetadataImport(gateway, refreshClassifications, refreshReviewCount, setAssetRefresh);
   useAutoDismiss(message, setMessage);
 
@@ -723,27 +713,38 @@ function LibraryWorkspace({ libraryRoot, subscribeDrops, startAssetDrag, subscri
     transitionDrag({ type: "finish" });
     setDragTarget(null);
     event.currentTarget.releasePointerCapture?.(event.pointerId);
-    if (current.phase === "dragging" && current.payload.kind === "character-group") swallowNextClick();
+    if (current.phase === "dragging" && (current.payload.kind === "character-group" || target?.shelf)) swallowNextClick();
     if (!target?.valid || current.phase !== "dragging") return;
     void performInternalDrop(current.payload, target);
   }
 
   useEffect(() => {
-    if (dragState.phase !== "dragging" || dragTarget?.position !== "inside" || !dragTarget.valid) return;
+    if (dragState.phase !== "dragging" || dragTarget?.position !== "inside" || !dragTarget.valid || dragTarget.shelf) return;
     const target = dragTarget;
     const timer = window.setTimeout(() => setPreferences((current) => {
       const key = target.kind === "album" ? "expandedAlbumIds" : "expandedClassificationIds";
       return current[key].includes(target.entryId) ? current : { ...current, [key]: [...current[key], target.entryId] };
     }), 600);
     return () => window.clearTimeout(timer);
-  }, [dragState.phase, dragTarget?.kind, dragTarget?.entryId, dragTarget?.position, dragTarget?.valid]);
+  }, [dragState.phase, dragTarget?.kind, dragTarget?.entryId, dragTarget?.position, dragTarget?.valid, dragTarget?.shelf]);
 
   useEffect(() => {
     if (dragState.phase !== "dragging") return;
     const timer = window.setInterval(() => {
       const state = dragStateRef.current;
       if (state.phase !== "dragging") return;
-      const scroller = document.elementFromPoint?.(state.x, state.y)?.closest<HTMLElement>(".workspace-index__scroll");
+      const hit = document.elementFromPoint?.(state.x, state.y);
+      const track = state.payload.kind === "assets" && hit?.closest(".browse-shelf .home-shelf")?.querySelector<HTMLElement>(".home-shelf__track");
+      if (track && track.scrollWidth > track.clientWidth) {
+        const rect = track.getBoundingClientRect();
+        const delta = state.x < rect.left + 36 ? -10 : state.x > rect.right - 36 ? 10 : 0;
+        if (delta) {
+          track.scrollLeft += delta;
+          setDragTarget(sidebarTargetAt(state.x, state.y, state.payload, entries, albums));
+        }
+        return;
+      }
+      const scroller = hit?.closest<HTMLElement>(".workspace-index__scroll");
       if (!scroller) return;
       const rect = scroller.getBoundingClientRect();
       const edge = 36;
@@ -769,6 +770,11 @@ function LibraryWorkspace({ libraryRoot, subscribeDrops, startAssetDrag, subscri
     }
     try {
       if (payload.kind === "assets") {
+        const series = target.shelf && entries.find(entry => entry.id === target.entryId);
+        if (target.shelf && (!series || !characterHub.series.some(item => item.classificationId === series.id))) {
+          setMessage("시리즈를 찾지 못해 이동하지 않았어요.");
+          return;
+        }
         if (target.kind === "album") {
           await gateway.patchAssetAlbums({ assetIds: payload.assetIds, addAlbumIds: [target.entryId], removeAlbumIds: [] });
         } else {
@@ -776,6 +782,11 @@ function LibraryWorkspace({ libraryRoot, subscribeDrops, startAssetDrag, subscri
         }
         setAssetRefresh((current) => current + 1);
         refreshMembershipCounts();
+        if (series) {
+          setClearAssetSelectionRequest(value => value + 1);
+          setMessage(`${payload.assetIds.length}개 자산을 ‘${series.name}’ 시리즈로 이동했어요.`);
+          return;
+        }
         setMessage(`${payload.assetIds.length}개 자산을 ${target.kind === "album" ? "앨범에 추가" : "폴더로 이동"}했습니다.`);
         return;
       }
@@ -831,19 +842,16 @@ function LibraryWorkspace({ libraryRoot, subscribeDrops, startAssetDrag, subscri
 
   // Match the painted workspace during an area swap, including a viewer opened from Home.
   const navigationView = homeAsset || homeAssetLeaving ? HOME_VIEW : shownView.current;
-  const windowTail = <>
-    <LightweightModeIndicator />
+  const statusCenter = (
     <CloudStatusCenter gateway={gateway} libraryRoot={libraryRoot} characterAutomation={characterAutomation} progress={dropState.progress} similarityIndex={similarityIndex}
       browserStatus={browserStatus} dropEnabled={dropEnabled}
       works={[...dropState.works, ...nativeDragWorks, ...metadataImportWorks, ...(videoPreparation.work ? [videoPreparation.work] : [])]}
       retryWork={retryWork} dismissWork={dismissWork} openExisting={(assetId) => void openExisting(assetId)}
       onNavigate={navigateView} />
-    <WindowControls />
-  </>;
+  );
   return (
     <PrivacyProvider gateway={gateway} libraryKey={libraryRoot} ratingRevision={assetRefresh} nsfwFilter={preferences.nsfwFilter} setNsfwFilter={setNsfwFilter} privacyMode={preferences.privacyMode} setPrivacyMode={setPrivacyMode}>
       <VideoPlaybackContext.Provider value={setViewerVideoPlaying}>
-      <FaultGameProvider>
       <FolderPrefetchContext.Provider value={folderPrefetchPlan}>
       <WorkMemoProvider hideTitles={preferences.privacyMode || preferences.nsfwFilter}>
       <div className="library-workspace" data-privacy-mode={preferences.privacyMode ? "true" : undefined} inert={maintenance !== null ? true : undefined}>
@@ -853,10 +861,10 @@ function LibraryWorkspace({ libraryRoot, subscribeDrops, startAssetDrag, subscri
           sidebar={
             <WorkspaceNavigation view={navigationView} requestedView={homeAsset || homeAssetLeaving ? HOME_VIEW : view} settling={areaSettling} collectionType={preferences.collectionType}
               width={sidebarWidth} onWidthChange={setSidebarWidth} onNavigate={navigateView}
-              reviewCount={reviewCount} trashCount={trashCount} onImportFiles={dropEnabled ? () => void importFiles() : undefined}
+              statusCenter={statusCenter} reviewCount={reviewCount} trashCount={trashCount}
               unsortedCount={unsortedCount} onQueuesRequested={() => void refreshUnsortedCount().catch(() => undefined)}
               collections={collections}
-              places={{ classifications: entries, albums, characters: characterHub.targets, characterGroups: characterHub.groups }}
+              places={{ classifications: entries, albums, series: characterHub.series, extras: characterHub.extras, characters: characterHub.targets, characterGroups: characterHub.groups }}
               assetNavigation={<ClassificationSidebar embedded characters={characterHub.targets} characterGroups={characterHub.groups}
               entries={entries}
               albums={albums}
@@ -888,7 +896,7 @@ function LibraryWorkspace({ libraryRoot, subscribeDrops, startAssetDrag, subscri
               onAlbumsChanged={() => void refreshAlbums()}
               reviewCount={reviewCount}
               trashCount={trashCount}
-              dragTarget={dragTarget}
+              dragTarget={dragTarget?.shelf ? null : dragTarget}
               onPointerDragStart={startPointerDrag}
               onPointerDragMove={movePointerDrag}
               onPointerDragEnd={finishPointerDrag}
@@ -903,9 +911,8 @@ function LibraryWorkspace({ libraryRoot, subscribeDrops, startAssetDrag, subscri
                 <div className="workspace-deck__window-tail">
                   <ChromeTarget name="search" />
                   <ChromeTarget name="actions" />
-                  {workspaceArea(navigationView) === "assets" && dropEnabled &&
-                    <button type="button" className="graphite-import" aria-label="파일 가져오기" onClick={() => void importFiles()}><PlusIcon aria-hidden="true" /></button>}
-                  {windowTail}
+                  <LightweightModeIndicator />
+                  <WindowControls />
                 </div>
               </div>
             <div className="library-content">
@@ -1000,6 +1007,7 @@ function LibraryWorkspace({ libraryRoot, subscribeDrops, startAssetDrag, subscri
                   <ArtistHub view={view} onNavigate={navigateView} privacyMode={preferences.privacyMode} />
                 ) : (
                   <HomeAssetDestination active={homeAsset || homeAssetLeaving} onExit={homeAsset && requestedAsset ? leaveHomeAsset : undefined}>
+                  <ShelfDropContext.Provider value={dragTarget?.shelf ? dragTarget.entryId : null}>
                   <CharacterFolderContent albums={albums} sort={preferences.assetSort} onSortChange={(assetSort: AssetSort) => updatePreferences({ assetSort })} requestedAsset={requestedAsset} onRequestedAssetHandled={() => setRequestedAsset(null)} view={view} hub={{ ...characterHub, refresh: refreshCharacterViews }} groupEditRequest={groupEditRequest} onGroupEditRequestHandled={() => setGroupEditRequest(null)} clearSelectionRequest={clearAssetSelectionRequest} galleryDrag={{ onPointerDragStart: startPointerDrag, onPointerDragMove: movePointerDrag, onPointerDragEnd: finishPointerDrag, onPointerDragCancel: cancelPointerDrag }} classifications={entries} galleryLayout={preferences.galleryLayout} onGalleryLayoutChange={(galleryLayout) => updatePreferences({ galleryLayout })} privacyMode={preferences.privacyMode} onPrivacyModeChange={(privacyMode) => updatePreferences({ privacyMode })} metadataVisible={preferences.metadataVisible} onMetadataVisibleChange={(metadataVisible) => updatePreferences({ metadataVisible })} thumbnailRowHeight={preferences.thumbnailRowHeight} onThumbnailRowHeightChange={(thumbnailRowHeight) => updatePreferences({ thumbnailRowHeight })} refreshVersion={assetRefresh} onNavigate={navigateView} onAssetsChanged={() => { setAssetRefresh(value => value + 1); refreshCharacterViews(); }} onReviewVideos={(assetIds) => { setVideoReviewAssetIds(assetIds); navigateView({ kind: "similarity_review" }); }} onMembershipChanged={refreshMembershipCounts} classificationOrderIds={preferences.classificationOrderIds} onReorderFolders={reorderShelfFolders}>
                   <AssetBrowser
                     navigationMemory={assetNavigationMemory.current}
@@ -1048,6 +1056,7 @@ function LibraryWorkspace({ libraryRoot, subscribeDrops, startAssetDrag, subscri
                     }}
                   />
                   </CharacterFolderContent>
+                  </ShelfDropContext.Provider>
                   </HomeAssetDestination>
                 )}
                 </Suspense></WorkspaceAreaSwitch></MotionScope>
@@ -1061,11 +1070,12 @@ function LibraryWorkspace({ libraryRoot, subscribeDrops, startAssetDrag, subscri
         </WorkspaceChromeProvider>
       </div>
       <DropOverlay over={dropState.over} destinationName={entries.find((entry) => entry.id === dropClassificationId)?.name ?? "미분류"} />
-      <DragLayer state={dragState} />
+      <DragLayer state={dragState} destination={!dragTarget?.valid ? undefined
+        : dragTarget.shelf ? `‘${entries.find(entry => entry.id === dragTarget.entryId)?.name}’ 시리즈로 이동`
+        : dragTarget.kind === "album" ? "앨범에 추가" : "폴더로 이동"} />
       </WorkMemoProvider>
       </FolderPrefetchContext.Provider>
       {mangaViewer && <Suspense fallback={null}><MangaViewer seriesId={mangaViewer.seriesId} title={mangaViewer.title} pageCount={mangaViewer.pageCount} galleryId={mangaViewer.galleryId} artist={mangaViewer.artist} onClose={() => setMangaViewer(null)} /></Suspense>}
-      </FaultGameProvider>
       </VideoPlaybackContext.Provider>
     </PrivacyProvider>
   );

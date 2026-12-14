@@ -1,6 +1,6 @@
 import type { AutoJobId, AutoJobStatus, AssetQuery, AssetSummary, CollectionSummary, ReleaseTitle, MangaIndexIdentity, SimilarityReviewSummary } from "../library/types.ts";
 import type { ArtistSummary } from "../artists/types.ts";
-import { PREVIEW_CHARACTER_SERIES_ID, previewCharacterBrowse, previewCharacterGroups, previewCharacterSuggestions, previewCharacterSidebarCounts, previewCharacterTargets, previewConfirmCounts, previewExtrasSuggestions, previewS36Readiness, previewShadowReviewPage, previewShadowReviewSummary, previewTaggerCounts, previewTaggerReviewItems, previewUnregisterPreview } from "./characterFixtures.ts";
+import { previewRelations, PREVIEW_CHARACTER_SERIES_ID, previewCharacterBrowse, previewCharacterGroups, previewCharacterSuggestions, previewCharacterSidebarCounts, previewCharacterTargets, previewConfirmCounts, previewExtrasSuggestions, previewS36Readiness, previewShadowReviewPage, previewShadowReviewSummary, previewTaggerCounts, previewTaggerReviewItems, previewUnregisterPreview } from "./characterFixtures.ts";
 
 export const PREVIEW_FIXTURE_MARKER = "lakomics-preview-fixture-20260929";
 
@@ -472,12 +472,15 @@ export function dispatchPreviewCommand(command: string, args: Record<string, unk
     case "character_s36_readiness": return args.seriesId === PREVIEW_CHARACTER_SERIES_ID ? previewS36Readiness() : [];
     case "character_s36_publication": return { scoringEnabled: true };
     case "tagger_review_items": return previewTaggerReviewItems(previewAssets);
+    case "claude_member_recommendations": return [];
     case "character_confirm_counts": return previewConfirmCounts(args.seriesId as string | null | undefined);
     case "character_shadow_backfill_status": return { running: false, preparing: false, total: 0, scored: 0, skipped: 0, cancelled: false, error: null };
     case "character_review_inbound_status": return { applied: 0 };
     case "character_extras": return previewCharacterTargets.filter(item => item.role === "extras").map(item => ({ targetId: item.id, seriesId: PREVIEW_CHARACTER_SERIES_ID, groupId: item.extrasGroupId, name: item.displayName }));
     case "character_extras_suggestions": return previewExtrasSuggestions(String(args.targetId ?? ""));
     case "character_series_unregister_preview": return previewUnregisterPreview(String(args.seriesId ?? PREVIEW_CHARACTER_SERIES_ID));
+    case "series_header_counts": return ["all", "unclassified", "extras"].map(seriesFilter => previewCharacterBrowse({ query: { seriesFilter, all: seriesFilter === "all" } }, previewAssets).totalCount);
+    case "character_relations_for_asset": return previewRelations(String(args.assetId));
     case "browse_character_assets": return previewCharacterBrowse(args, previewAssets);
     case "character_series_excluded_assets": return { items: [], nextCursor: null, totalCount: 0 };
     case "promote_character_extras": return { target: { ...previewCharacterTargets[0]!, id: "t-new", displayName: String((args.request as { displayName?: string } | undefined)?.displayName ?? "와이즈"), role: "character", revision: 1 }, movedCount: ((args.request as { assetIds?: string[] } | undefined)?.assetIds ?? []).length, referenceCount: ((args.request as { referenceAssetIds?: string[] } | undefined)?.referenceAssetIds ?? []).length, recognition: true };

@@ -82,7 +82,7 @@ async function mount(options: Options = {}) {
 it("shows the 기타 card last among the character cards with the strongest suggestion in Korean", async () => {
   const { navigate } = await mount({ suggestions: { "extras-series": [suggestion(loaded.slice(0, 6).map(a => a.id))] } });
   const shelf = await screen.findByLabelText("캐릭터와 일반 폴더", {}, { timeout: 3000 }).catch(() => screen.findByLabelText("등록 캐릭터"));
-  const buttons = within(shelf).getAllByRole("button").map(button => button.getAttribute("aria-label")).filter(label => !label?.endsWith("편집"));
+  const buttons = within(shelf).getAllByRole("button").map(button => button.getAttribute("aria-label")).filter(label => label?.endsWith("열기"));
   // 그룹 → 그룹 밖 캐릭터 → 기타 (the suggestion line sits on the card, after it in the DOM).
   expect(buttons.slice(0, 3)).toEqual(["가방팟 그룹 열기", "키사키 열기", "기타 열기"]);
   expect(await screen.findByRole("button", { name: "아바라이 렌지 6장 캐릭터로" })).toHaveTextContent("아바라이 렌지 6장 · 캐릭터로");
@@ -123,8 +123,18 @@ it("shows no 기타 card until a bucket exists", async () => {
 it("puts the group's own 기타 after its members on the group screen", async () => {
   await mount({ groupId: "band" });
   const shelf = await screen.findByLabelText("가방팟 그룹 캐릭터");
-  const names = within(shelf).getAllByRole("button").map(button => button.getAttribute("aria-label"));
+  const names = within(shelf).getAllByRole("button", { name: /열기$|편집$/ }).map(button => button.getAttribute("aria-label"));
   expect(names).toEqual(["히나 열기", "히나 편집", "기타 열기"]);
+});
+
+it("keeps the group’s own extras beside its members when switching from a character", async () => {
+  const { navigate, open } = await mount({ targetId: "hina" });
+  fireEvent.click(await screen.findByRole("button", { name: "기타" }));
+  expect(navigate).toHaveBeenCalledWith({ kind: "classification", classificationId: "series", characterId: "extras-group" });
+  open("extras-group");
+  expect(await screen.findByRole("button", { name: "기타", pressed: true })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "그룹 전체" }));
+  expect(navigate).toHaveBeenLastCalledWith({ kind: "classification", classificationId: "series", characterGroupId: "band" });
 });
 
 it("opens a 기타 as a gallery titled 기타 with 캐릭터로 and without character controls", async () => {
@@ -251,9 +261,8 @@ it("adds selected images to a 기타 through the picker, creating the bucket on 
   await user.click(within(await screen.findByRole("toolbar", { name: "선택 작업" })).getByRole("button", { name: "캐릭터 지정" }));
   // One 기타 row for the group, one (the last) for the series.
   const picker = await screen.findByRole("listbox", { name: "캐릭터에 넣기" });
-  const rows = await within(picker).findAllByRole("option", { name: /^기타/ });
-  expect(rows).toHaveLength(2);
-  await user.click(rows[1]!);
+  expect(within(picker).getByRole("option", { name: /^기타 · 그룹/ })).toBeVisible();
+  await user.click(within(picker).getByRole("option", { name: /^기타 · 시리즈/ }));
   await waitFor(() => expect(extrasApi.ensure).toHaveBeenCalledWith("series", null));
   await waitFor(() => expect(decideBatch).toHaveBeenCalledWith([expect.objectContaining({ targetId: "extras-ensured", decision: "accepted", assetIds: [loaded[0].id] })]));
   await waitFor(() => expect(changed).toHaveBeenCalled());

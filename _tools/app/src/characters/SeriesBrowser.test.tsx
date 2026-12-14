@@ -7,6 +7,7 @@ import * as tauriCore from "@tauri-apps/api/core";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SeriesBrowser } from "./SeriesBrowser";
+import { CHARACTER_ASSIGN_RECENT_KEY } from "./CharacterAssignPicker";
 import { draftReferenceRegions, type ReferenceRegion, type CharacterTarget } from "./api";
 import { createCharacterFixture, fixtureAssets, fixtureClassifications } from "./characterFixtures";
 import { LibraryProvider } from "../library/LibraryContext";
@@ -15,8 +16,6 @@ import { type CharacterGroup, type CharacterHubApi, type SeriesFolder } from "./
 import { ChromeSettingsDock, WorkspaceChromeProvider } from "../layout/WorkspaceChrome";
 import { confirmSourceFor, shadowItem } from "./confirmTestKit";
 import { s36PublicationApi } from "./S36Publication";
-import { FaultGameProvider } from "../games/FaultGame";
-import { PrivacyProvider } from "../privacy/PrivacyContext";
 import { suggestionApi } from "./suggestions/client";
 import * as suggestionComponents from "./suggestions/CharacterSuggestions";
 
@@ -37,7 +36,7 @@ async function openReferencePicker(user: ReturnType<typeof userEvent.setup>) {
 async function selectTile(name: string) { fireEvent.click(await screen.findByRole("option", { name }), { ctrlKey: true }); }
 
 beforeEach(() => { Object.defineProperties(HTMLElement.prototype, { clientWidth: { configurable:true,get:()=>850 },clientHeight:{configurable:true,get:()=>650} }); });
-afterEach(() => { cleanup(); vi.mocked(tauriCore.invoke).mockReset(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); localStorage.removeItem(CHARACTER_ASSIGN_RECENT_KEY); vi.mocked(tauriCore.invoke).mockReset(); vi.restoreAllMocks(); });
 
 it.each([undefined, "group"])("orders characters inside their visible band from the card menu and refreshes shared data: %s", async groupId => {
   const { changed } = await mount(undefined, false, groupId ? [{ id: groupId, name: "Group", seriesId: "series", revision: 1, targetIds: ["kisaki", "hina"] }] : [], groupId);
@@ -136,7 +135,7 @@ it("keeps missing-original status across picker pages and refreshes it on retry"
   expect(screen.getByRole("option", { name: "이미지 5.webp" })).toHaveAttribute("aria-selected", "true");
 });
 
-async function mount(targetId?: string, pendingOnly = false, groups: CharacterGroup[] = [], groupId?: string, withChrome = false, legacy?: { sort?: AssetSort; onSortChange?: (sort: AssetSort) => void; targetOverrides?: Partial<CharacterTarget>; seriesAutoClassify?: boolean; excludedCount?: number; targetEnabled?: boolean; folders?: SeriesFolder[];  privacyMode?: boolean; sourceUrl?: string; candidates?: number; shadowItems?: string[]; fault?: boolean; gateway?: Partial<LibraryGateway>; inspect?: (seriesId: string, targetId: string | null, assetIds: string[], regions?: Record<string, unknown>) => Promise<unknown[]> }) {
+async function mount(targetId?: string, pendingOnly = false, groups: CharacterGroup[] = [], groupId?: string, withChrome = false, legacy?: { sort?: AssetSort; onSortChange?: (sort: AssetSort) => void; targetOverrides?: Partial<CharacterTarget>; seriesAutoClassify?: boolean; excludedCount?: number; targetEnabled?: boolean; folders?: SeriesFolder[];  privacyMode?: boolean; sourceUrl?: string; candidates?: number; shadowItems?: string[]; gateway?: Partial<LibraryGateway>; inspect?: (seriesId: string, targetId: string | null, assetIds: string[], regions?: Record<string, unknown>) => Promise<unknown[]> }) {
   const api=createCharacterFixture(), sourceTargets=await api.targets();
   const targets = sourceTargets.map(target => target.id === (targetId ?? "hina") ? {
     ...target,
@@ -157,7 +156,7 @@ async function mount(targetId?: string, pendingOnly = false, groups: CharacterGr
   const gateway={listAssets:vi.fn().mockResolvedValue({items:fixtureAssets,nextCursor:null}),openLibrary:vi.fn(),...legacy?.gateway} as unknown as LibraryGateway;
   const browser=<SeriesBrowser targetId={targetId} groupId={groupId} series={{classificationId:"series",heroAssetId:null,autoClassify:legacy?.seriesAutoClassify ?? true}} targets={targets} groups={groups} classifications={[...fixtureClassifications, {id:"machines",name:"기체",kind:"tag",parentId:"series",iconKey:null,colorKey:null}]} galleryLayout="masonry" onGalleryLayoutChange={onGalleryLayoutChange} sort={legacy?.sort} onSortChange={legacy?.onSortChange} privacyMode={legacy?.privacyMode ?? false} onPrivacyModeChange={onPrivacyModeChange} metadataVisible onMetadataVisibleChange={onMetadataVisibleChange} thumbnailRowHeight={180} onThumbnailRowHeightChange={onThumbnailRowHeightChange} refreshVersion={0} onNavigate={navigate} onChanged={changed} api={api} hubApi={hubApi} confirmSource={confirmSource} />;
   const content = withChrome ? <WorkspaceChromeProvider scope="series"><div className="workspace-navigation"><aside className="workspace-index"><ChromeSettingsDock /></aside>{browser}</div></WorkspaceChromeProvider> : browser;
-  const rendered = render(<LibraryProvider gateway={gateway}>{legacy?.fault ? <PrivacyProvider privacyMode={false} setPrivacyMode={() => undefined}><FaultGameProvider>{content}</FaultGameProvider></PrivacyProvider> : content}</LibraryProvider>);
+  const rendered = render(<LibraryProvider gateway={gateway}>{content}</LibraryProvider>);
   const navigateToCharacter = (id?: string) => rendered.rerender(<LibraryProvider gateway={gateway}>{cloneElement(browser, { targetId: id })}</LibraryProvider>);
   const navigateToGroup = (id: string) => rendered.rerender(<LibraryProvider gateway={gateway}>{cloneElement(browser, { groupId: id })}</LibraryProvider>);
   const showTargets = (next: CharacterTarget[]) => rendered.rerender(<LibraryProvider gateway={gateway}>{cloneElement(browser, { targets: next })}</LibraryProvider>);
@@ -220,20 +219,20 @@ it("keeps the character screen until the returning folder page and shelf thumbna
   const shelfImage = screen.getByRole("button", { name: "히나 열기" }).querySelector("img");
   mounted.browse.mockResolvedValue({ items: [fixtureAssets[0]], nextCursor: null, totalCount: 24 });
   mounted.navigateToCharacter("hina");
-  await waitFor(() => expect(document.querySelector('.character-group-heading__count')).toHaveTextContent('24'));
+  await waitFor(() => expect(within(screen.getByRole('toolbar', { name: '시리즈 도구' })).getByText('24장')).toHaveTextContent('24'));
   let resolveFolder!: (page: { items: typeof fixtureAssets; nextCursor: null; totalCount: number }) => void;
   mounted.browse.mockImplementationOnce(() => new Promise(resolve => { resolveFolder = resolve; }));
   let decoded!: () => void;
   const preload = vi.spyOn(viewportImages, "preloadImages").mockImplementationOnce(() => new Promise<void>(resolve => { decoded = resolve; }));
   mounted.navigateToCharacter();
   expect(screen.queryByRole("radiogroup", { name: "시리즈 이미지 필터" })).toBeNull();
-  expect(document.querySelector('.character-group-heading__count')).toHaveTextContent('24');
+  expect(within(screen.getByRole('toolbar', { name: '시리즈 도구' })).getByText('24장')).toHaveTextContent('24');
   await act(async () => resolveFolder({ items: [fixtureAssets[5]], nextCursor: null, totalCount: 21 }));
   await waitFor(() => expect(preload).toHaveBeenCalled());
   expect(screen.queryByRole("radiogroup", { name: "시리즈 이미지 필터" })).toBeNull();
   expect(document.querySelector('[data-asset-id]')).toHaveAttribute('data-asset-id', fixtureAssets[0].id);
   await act(async () => decoded());
-  expect(await screen.findByRole("radio", { name: "미분류 21" })).toBeInTheDocument();
+  expect(await screen.findByRole("radio", { name: "전체 21" })).toBeInTheDocument();
   expect(document.querySelector('[data-asset-id]')).toHaveAttribute('data-asset-id', fixtureAssets[5].id);
   expect(screen.getByRole("button", { name: "히나 열기" }).querySelector("img")).toBe(shelfImage);
 });
@@ -247,21 +246,21 @@ it("swaps 미분류 and 전체 in one quiet step once the new page is ready", as
   let ready: (() => void) | undefined;
   vi.spyOn(viewportImages, "preloadImages").mockImplementation(() => new Promise<void>(resolve => { ready = resolve; }));
   mounted.browse.mockResolvedValue({ items: Array.from({ length: 113 }, (_, index) => ({ ...fixtureAssets[index % fixtureAssets.length], id: `all-${index}` })), nextCursor: null, totalCount: 113 });
-  await userEvent.click(within(screen.getByRole("radiogroup", { name: "시리즈 이미지 필터" })).getByRole("radio", { name: "전체" }));
+  await userEvent.click(within(screen.getByRole("radiogroup", { name: "시리즈 이미지 필터" })).getByRole("radio", { name: "미정리" }));
   await waitFor(() => expect(ready).toBeDefined());
   // The old page and its count stay until the new first screen is ready.
   expect(scroller.scrollTop).toBe(80);
-  expect(screen.getByRole("radio", { name: "미분류 13" })).toHaveAttribute('aria-checked', 'true');
+  expect(screen.getByRole("radio", { name: "전체 13" })).toHaveAttribute('aria-checked', 'true');
   await act(async () => { ready!(); ready = undefined; });
-  expect(screen.getByRole("radio", { name: "전체 113" })).toHaveAttribute('aria-checked', 'true');
+  expect(screen.getByRole("radio", { name: "미정리 113" })).toHaveAttribute('aria-checked', 'true');
   expect(scroller.scrollTop).toBe(80);
   expect(document.querySelector('.asset-gallery__folder-snapshot')).toBeNull();
   mounted.browse.mockResolvedValue({ items: [fixtureAssets[5]], nextCursor: null, totalCount: 1 });
-  await userEvent.click(screen.getByRole("radio", { name: "미분류" }));
-  expect(screen.getByRole("radio", { name: "전체 113" })).toHaveAttribute('aria-checked', 'true');
+  await userEvent.click(within(screen.getByRole("radiogroup", { name: "시리즈 이미지 필터" })).getByRole("radio", { name: "전체" }));
+  expect(screen.getByRole("radio", { name: "미정리 113" })).toHaveAttribute('aria-checked', 'true');
   await waitFor(() => expect(ready).toBeDefined());
   await act(async () => { ready!(); ready = undefined; });
-  expect(screen.getByRole("radio", { name: "미분류 1" })).toHaveAttribute('aria-checked', 'true');
+  expect(screen.getByRole("radio", { name: "전체 1" })).toHaveAttribute('aria-checked', 'true');
   expect(scroller.scrollTop).toBe(0);
   expect(swap).not.toHaveBeenCalled();
 });
@@ -326,7 +325,7 @@ it("offers a plain folder's 보기 options in a series folder and sends them wit
   expect(screen.getAllByRole("switch").map(item => item.getAttribute("aria-label"))).toEqual(["날짜 구분", "비공개 모드", "NSFW 필터", "정보"]);
   await user.click(within(screen.getByRole("radiogroup", { name: "종류" })).getByRole("radio", { name: "영상" }));
   await user.click(screen.getByRole("button", { name: "보기" }));
-  await waitFor(() => expect(browse).toHaveBeenLastCalledWith(expect.objectContaining({ targetId: null, seriesFilter: "unclassified",
+  await waitFor(() => expect(browse).toHaveBeenLastCalledWith(expect.objectContaining({ targetId: null, seriesFilter: "all",
     view: { sort: "newest", randomPivot: null, mediaKind: "videos", aspectRatio: null } })));
   await user.click(within(screen.getByRole("radiogroup", { name: "정렬" })).getByRole("radio", { name: "좋아요순" }));
   expect(onSortChange).toHaveBeenCalledWith("favorites");
@@ -353,13 +352,13 @@ it("opens a character relation from its card without changing classifications",a
   const {navigate,browse}=await mount(); const user=userEvent.setup();
   await user.click(await screen.findByRole("button",{name:"히나 열기"}));
   expect(navigate).toHaveBeenCalledWith({kind:"classification",classificationId:"series",characterId:"hina"});
-  expect(browse).toHaveBeenCalledWith(expect.objectContaining({targetId:null,all:false}));
+  expect(browse).toHaveBeenCalledWith(expect.objectContaining({targetId:null,all:true}));
 });
 it("keeps normal series browsing free of review and exclusion work", async () => {
   await mount();
   const filters = await screen.findByRole("radiogroup", { name: "시리즈 이미지 필터" });
-  expect(within(filters).getByRole("radio", { name: "미분류 13" })).toBeInTheDocument();
-  expect(within(filters).getByRole("radio", { name: "전체" })).toBeInTheDocument();
+  expect(within(filters).getByRole("radio", { name: "전체 13" })).toBeInTheDocument();
+  expect(within(filters).getByRole("radio", { name: "미정리" })).toBeInTheDocument();
   expect(within(filters).queryByRole("radio", { name: "제외한 이미지" })).not.toBeInTheDocument();
   await selectTile("이미지 5.webp");
   const selectionBar = screen.getByRole("toolbar", { name: "선택 작업" });
@@ -379,7 +378,10 @@ it("renders characters, suggestions, and folders in one shelf with the label act
   const shelf = await screen.findByRole("region", { name: "캐릭터와 일반 폴더" });
   expect(within(shelf).getByRole("button", { name: "히나 열기" })).toBeInTheDocument();
   expect(within(shelf).getByRole("button", { name: "기체 폴더 열기" })).toBeInTheDocument();
-  expect(within(shelf).getByRole("button", { name: /제안 16장/ })).toBeInTheDocument();
+  expect(within(shelf).queryByRole("button", { name: /제안 16장/ })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "정리하기" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "미정리 이미지 보기" }));
+  expect(await screen.findByRole("button", { name: /제안 16장/ })).toBeInTheDocument();
   expect(within(shelf).getByText("제안")).toBeInTheDocument();
   expect(within(shelf).queryByRole("navigation", { name: "캐릭터·폴더 페이지" })).not.toBeInTheDocument();
   expect(screen.getByRole("radiogroup", { name: "시리즈 이미지 필터" })).toBeInTheDocument();
@@ -395,6 +397,8 @@ it("keeps suggestion nodes, images and render counts stable when folder icons ar
   const { browse } = await mount(undefined, false, [
     { id: "group", name: "그룹", seriesId: "series", revision: 1, targetIds: ["kisaki"] },
   ], undefined, false, { folders: [{ classificationId: "machines", thumbnailAssetId: "asset-5" }] });
+  await userEvent.click(await screen.findByRole("button", { name: "정리하기" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "미정리 이미지 보기" }));
   const suggestion = await screen.findByRole("button", { name: /제안 16장/ });
   const images = [...suggestion.querySelectorAll("img")];
   const sources = images.map(image => image.src);
@@ -515,7 +519,8 @@ it("selects in the existing gallery and preserves the editor draft",async()=>{
 });
 it("filters a new character's selection even when all is requested",async()=>{
   const {browse}=await mount(); const user=userEvent.setup();
-  await user.click(await screen.findByRole("button",{name:"캐릭터 만들기"}));
+  await user.click(await screen.findByRole("button",{name:"추가"}));
+  await user.click(await screen.findByRole("menuitem",{name:"캐릭터 만들기"}));
   let panel=await screen.findByRole("dialog",{name:"새 캐릭터"});
   await user.type(within(panel).getByLabelText("캐릭터 이름"),"아루");
   await user.click(within(panel).getByRole("button",{name:"대표 이미지 선택"}));
@@ -530,7 +535,8 @@ it("filters a new character's selection even when all is requested",async()=>{
 
 it("reuses one candidate snapshot for thumbnail and reference picking",async()=>{
   const {browse}=await mount(); const user=userEvent.setup();
-  await user.click(await screen.findByRole("button",{name:"캐릭터 만들기"}));
+  await user.click(await screen.findByRole("button",{name:"추가"}));
+  await user.click(await screen.findByRole("menuitem",{name:"캐릭터 만들기"}));
   let panel=await screen.findByRole("dialog",{name:"새 캐릭터"});
   await user.type(within(panel).getByLabelText("캐릭터 이름"),"아루");
   await user.click(within(panel).getByRole("button",{name:"대표 이미지 선택"}));
@@ -545,12 +551,12 @@ it("reuses one candidate snapshot for thumbnail and reference picking",async()=>
   expect(candidateCalls()).toBe(1);
 });
 
-it("keeps the series header to a quiet create icon and one overflow for cover and group setup",async()=>{
+it("keeps the series header to a visible create action and one overflow for cover and group setup",async()=>{
   await mount(undefined,false,[],undefined,true);
   const user=userEvent.setup();
   const toolbar=screen.getByRole("toolbar",{name:"시리즈 도구"});
-  const create=within(toolbar).getByRole("button",{name:"캐릭터 만들기"});
-  expect(create).toHaveTextContent("");
+  const create=within(toolbar).getByRole("button",{name:"추가"});
+  expect(create).toBeVisible();
   expect(screen.queryByRole("button",{name:"그룹 만들기"})).not.toBeInTheDocument();
   expect(within(toolbar).queryByRole("button",{name:"새로고침"})).not.toBeInTheDocument();
   expect(within(toolbar).queryByRole("button",{name:"히어로 이미지 선택"})).not.toBeInTheDocument();
@@ -566,34 +572,17 @@ it("keeps the series header to a quiet create icon and one overflow for cover an
   await user.click(screen.getByRole("menuitem",{name:"시리즈 표지 선택"}));
   expect(screen.getByRole("region",{name:"갤러리 이미지 선택"})).toBeVisible();
   await user.click(screen.getByRole("button",{name:"취소"}));
-  await user.click(within(toolbar).getByRole("button",{name:"캐릭터 만들기"}));
+  await user.click(await screen.findByRole("button",{name:"추가"}));
+  await user.click(await screen.findByRole("menuitem",{name:"캐릭터 만들기"}));
   expect(await screen.findByRole("dialog",{name:"새 캐릭터"})).toBeVisible();
 });
 
-it("creates a group from the series overflow",async()=>{
+it("creates a group from Add",async()=>{
   await mount();
   const user=userEvent.setup();
-  await user.click(await screen.findByRole("button",{name:"시리즈 더보기"}));
+  await user.click(await screen.findByRole("button",{name:"추가"}));
   await user.click(await screen.findByRole("menuitem",{name:"그룹 만들기"}));
   expect(await screen.findByRole("dialog",{name:"캐릭터 그룹 만들기"})).toBeVisible();
-});
-
-it("shows compact name-only tiles without a warning mark; a fallback to basic recognition is told in the description",async()=>{
-  vi.spyOn(s36PublicationApi, "get").mockResolvedValue({ scoringEnabled: true });
-  vi.spyOn(s36PublicationApi, "readiness").mockResolvedValue([{ targetId: "hina", reviewed: 30, wrong: 2, allowed: 1, examples: 60, status: "hold" }]);
-  await mount();
-  const hina=await screen.findByRole("button",{name:"히나 열기"});
-  await waitFor(()=>expect(hina).toHaveAttribute("aria-description", expect.stringMatching(/^기본 인식으로 돌아감 · .*기본 인식 · 확인 판단 30 · 틀림 2/)));
-  expect(hina.querySelector(".series-character__warning")).toBeNull();
-  expect(hina.querySelector("small")).toBeEmptyDOMElement();
-  expect(hina.querySelector("small")).toHaveAttribute("aria-hidden", "true");
-  expect(screen.queryByText(/기본 인식/)).not.toBeInTheDocument();
-  const kisaki=screen.getByRole("button",{name:"키사키 열기"});
-  expect(kisaki.querySelector(".series-character__warning")).toBeNull();
-
-  cleanup();
-  await mount("hina");
-  expect(await screen.findByText("기본 인식 · 확인 판단 30 · 틀림 2", { exact: false })).not.toHaveClass("series-character-status--warning");
 });
 
 it("keeps character selection in place without a persistent refresh button",async()=>{
@@ -632,6 +621,38 @@ it("keeps manual refresh available from the gallery context menu",async()=>{
   expect(screen.queryByRole("toolbar", { name: "선택 작업" })).not.toBeInTheDocument();
 });
 
+it("defaults a new character to the open group and saves that choice", async () => {
+  const { api } = await mount(undefined, false, [{ id: "duo", name: "선도부", seriesId: "series", revision: 1, targetIds: ["hina"] }], "duo");
+  const save = vi.spyOn(api, "saveSettings");
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "추가" }));
+  await user.click(await screen.findByRole("menuitem", { name: "캐릭터 만들기" }));
+  const panel = within(await screen.findByRole("dialog", { name: "새 캐릭터" }));
+  expect(panel.getByRole("combobox", { name: "소속 그룹" })).toHaveValue("duo");
+  await user.type(panel.getByLabelText("캐릭터 이름"), "아코");
+  await user.click(panel.getByRole("button", { name: "캐릭터 만들기" }));
+  await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ displayName: "아코" }), true, "duo"));
+});
+
+it("removes only the chosen person's link from the focused image in the series inspector", async () => {
+  vi.mocked(tauriCore.invoke).mockImplementation((async (command: string) =>
+    command === "character_relations_for_asset" ? ["hina", "kisaki"] : []) as typeof tauriCore.invoke);
+  const { api } = await mount();
+  const decide = vi.spyOn(api, "decide");
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("option", { name: "이미지 5.webp" }));
+  if (!screen.queryByRole("region", { name: "이미지 분류" })) {
+    fireEvent.keyDown(screen.getByRole("option", { name: "이미지 5.webp" }), { key: "i" });
+  }
+  const panel = within(await screen.findByRole("region", { name: "이미지 분류" }));
+  const row = await panel.findByRole("group", { name: "키사키" });
+  await user.click(within(row).getByRole("button", { name: "지정 해제" }));
+  await waitFor(() => expect(decide).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    targetId: "kisaki", decision: "classification_excluded", assetIds: ["image-5"],
+  })));
+  await user.click(screen.getByRole("button", { name: "정보 닫기" }));
+});
+
 it("creates an underfilled character as manual management",async()=>{
   const first=await mount(); const user=userEvent.setup();
   const manual={...(await first.api.targets())[0],id:"manual",displayName:"단역",manualOnly:true,ready:false,references:[]};
@@ -639,9 +660,9 @@ it("creates an underfilled character as manual management",async()=>{
   await selectTile("이미지 5.webp");
   const selectionBar=screen.getByRole("toolbar",{name:"선택 작업"});
   await user.click(within(selectionBar).getByRole("button",{name:"캐릭터 지정"}));
-  const search=await screen.findByRole("searchbox",{name:"캐릭터 찾기"});
-  await user.type(search,"단역");
-  await user.click(screen.getByRole("button",{name:'블루 아카이브에 “단역” 만들기'}));
+  await user.click(await screen.findByRole("button",{name:"선택한 이미지로 캐릭터 만들기"}));
+  await user.type(screen.getByRole("textbox",{name:"새 캐릭터 이름"}),"단역");
+  await user.click(screen.getByRole("button",{name:"만들기"}));
   await waitFor(()=>expect(first.hubApi.createManualCharacter).toHaveBeenCalledWith({seriesId:"series",displayName:"단역",assetIds:["image-5"]}));
   expect(first.navigate).toHaveBeenCalledWith({kind:"classification",classificationId:"series",characterId:"manual"});
 });
@@ -656,8 +677,24 @@ it("keeps character selection in the header without review status",async()=>{
   expect(within(selectionBar).getByText("1개 선택")).toBeInTheDocument();
   expect(document.querySelector(".series-gallery .series-selection")).toBeNull();
   await user.click(within(selectionBar).getByRole("button",{name:"이 캐릭터에서 빼기"}));
-  await waitFor(()=>expect(decide).toHaveBeenCalledWith(expect.objectContaining({targetId:"hina",assetIds:["image-5"],decision:"rejected"})));
+  await waitFor(()=>expect(decide).toHaveBeenCalledWith(expect.objectContaining({targetId:"hina",assetIds:["image-5"],decision:"classification_excluded"})));
   expect(screen.queryByText("1개 선택")).not.toBeInTheDocument();
+});
+
+it("previews a correction before replacing just the current character", async () => {
+  const user = userEvent.setup();
+  const invoke = vi.mocked(tauriCore.invoke).mockResolvedValue(undefined);
+  await mount("hina");
+  await selectTile("이미지 5.webp");
+  await user.click(screen.getByRole("button", { name: "오분류 수정" }));
+  await user.click((await screen.findAllByRole("option", { name: /키사키/ }))[0]);
+  expect(invoke.mock.calls.some(([command]) => command === "move_assets_to_characters")).toBe(false);
+  await user.click(screen.getByRole("button", { name: "옮기기" }));
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("move_assets_to_characters", {
+    replace: expect.objectContaining({ targetId: "hina" }),
+    targets: [expect.objectContaining({ targetId: "kisaki" })],
+    assetIds: ["image-5"],
+  }));
 });
 
 it("assigns multiple checked characters in one batch and clears only on success", async () => {
@@ -1208,6 +1245,8 @@ it("opens the 확인 list from the series count line, not the series overflow", 
   // The duplicate entries are gone: no S36 시험 채점 확인, no separate 확인 item in the overflow.
   expect(screen.queryByRole("menuitem", { name: "확인" })).not.toBeInTheDocument();
   await user.keyboard("{Escape}");
+  await user.click(await screen.findByRole("button", { name: "정리하기" }));
+  await user.click(await screen.findByRole("menuitem", { name: "미정리 이미지 보기" }));
   await user.click(await screen.findByRole("button", { name: "확인 1" }));
   const dialog = await screen.findByRole("dialog", { name: "확인" });
   expect(await within(dialog).findByRole("button", { name: "히나 · a1.png" })).toBeInTheDocument();
@@ -1221,6 +1260,8 @@ it("shows waiting items as a quiet action on the series count line, not a banner
   vi.spyOn(s36PublicationApi, "readiness").mockResolvedValue([]);
   const { confirmSource } = await mount(undefined, false, [], undefined, false, { candidates: 37, shadowItems: ["a1"] });
   const user = userEvent.setup();
+  await userEvent.click(await screen.findByRole("button", { name: "정리하기" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "미정리 이미지 보기" }));
   const review = await screen.findByRole("button", { name: "확인 37" });
   expect(confirmSource.counts).toHaveBeenCalledWith("series");
   expect(review).not.toHaveClass("ui-button--primary");
@@ -1249,6 +1290,8 @@ it("shows 확인 on a series that does not use 학습 인식 too, so judgments c
   vi.spyOn(s36PublicationApi, "get").mockResolvedValue({ scoringEnabled: true });
   vi.spyOn(s36PublicationApi, "readiness").mockResolvedValue([]);
   const { confirmSource } = await mount(undefined, false, [], undefined, false, { candidates: 37 });
+  await userEvent.click(await screen.findByRole("button", { name: "정리하기" }));
+  await userEvent.click(await screen.findByRole("menuitem", { name: "미정리 이미지 보기" }));
   expect(await screen.findByRole("button", { name: "확인 37" })).toBeInTheDocument();
   expect(confirmSource.counts).toHaveBeenCalledWith("series");
 });
@@ -1259,17 +1302,17 @@ it("hides 확인 when nothing waits", async () => {
   expect(screen.queryByRole("button", { name: /확인 [0-9]/ })).not.toBeInTheDocument();
 });
 
-it("moves FAULT into the series overflow and offers no recognition selector", async () => {
+it("keeps the series overflow focused on series management", async () => {
   vi.spyOn(s36PublicationApi, "get").mockResolvedValue({ scoringEnabled: true });
   vi.spyOn(s36PublicationApi, "readiness").mockResolvedValue([]);
-  await mount(undefined, false, [], undefined, false, { fault: true });
+  await mount();
   const user = userEvent.setup();
   const toolbar = screen.getByRole("toolbar", { name: "시리즈 도구" });
   await screen.findByRole("option", { name: "이미지 5.webp" });
   expect(within(toolbar).queryByRole("button", { name: "이 묶음으로 플레이" })).not.toBeInTheDocument();
   expect(screen.queryByRole("status", { name: /S36/ })).not.toBeInTheDocument();
   await user.click(within(toolbar).getByRole("button", { name: "시리즈 더보기" }));
-  expect(await screen.findByRole("menuitem", { name: "FAULT로 플레이" })).toBeInTheDocument();
+  expect(await screen.findByRole("menuitem", { name: "시리즈 표지 선택" })).toBeInTheDocument();
   expect(screen.queryByRole("menuitem", { name: "확인" })).not.toBeInTheDocument();
   // Each character is placed by 기본 인식 or 학습 인식 by itself: nothing to choose per series.
   expect(screen.queryByRole("menuitem", { name: "학습 인식 설정" })).not.toBeInTheDocument();
@@ -1348,7 +1391,7 @@ it("offers 이 캐릭터에서 빼기 in the viewer opened from a character, but
   }
   expect(screen.getByRole("button", { name: "정보" })).toBeInTheDocument();
   await userEvent.click(exclude);
-  await waitFor(() => expect(decide).toHaveBeenCalledWith(expect.objectContaining({ targetId: "hina", assetIds: ["image-5"], decision: "rejected" })));
+  await waitFor(() => expect(decide).toHaveBeenCalledWith(expect.objectContaining({ targetId: "hina", assetIds: ["image-5"], decision: "classification_excluded" })));
   cleanup();
   await mount("hina", false, [], undefined, false, { targetOverrides: { references: [{ slot: 0, assetId: "image-5", assetHash: "hash-image-5", status: "ready" }] } });
   await userEvent.dblClick(await screen.findByRole("option", { name: "이미지 5.webp" }));

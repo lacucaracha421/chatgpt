@@ -52,12 +52,14 @@ impl BrowseView {
 pub enum SeriesGalleryFilter {
     Unclassified,
     NeedsReview,
+    Extras,
     All,
 }
 impl SeriesGalleryFilter {
     fn stored(self) -> &'static str {
         match self {
             Self::Unclassified => "unclassified",
+            Self::Extras => "extras",
             Self::NeedsReview => "needs_review",
             Self::All => "all",
         }
@@ -195,6 +197,9 @@ pub(crate) const SERIES_GALLERY_SCOPE: &str = "WITH RECURSIVE scope(id) AS (SELE
                 OR EXISTS(SELECT 1 FROM character_learned_references r WHERE r.asset_id=a.id AND r.target_id=?2)))
                 OR (?2 IS NULL AND (
                   ?3 OR ?4='all'
+                  OR (?4='extras' AND EXISTS(
+                    SELECT 1 FROM character_relations r JOIN character_targets t ON t.id=r.target_id
+                    WHERE r.asset_id=a.id AND t.series_classification_id=?1 AND t.role='extras'))
                   OR ((?4 IS NULL OR ?4='needs_review') AND EXISTS(SELECT 1 FROM character_tagger_pending q WHERE q.asset_id=a.id AND q.series_id=?1))
                   OR ((?4 IS NULL OR ?4='needs_review') AND EXISTS(
                     SELECT 1 FROM character_autotag_jobs j WHERE j.asset_id=a.id AND j.state='completed' AND j.review_state='partially_resolved'
@@ -430,6 +435,23 @@ impl Library {
           params![request.classification_id,request.hero_asset_id,request.auto_classify])?;
         Ok(request)
     }
+    pub fn series_header_counts(&self, series_id: &str) -> Result<[i64; 3]> {
+        let connection = self.connection()?;
+        // Reuse the gallery predicates. Count distinct images, including group extras.
+        let sql = format!(
+            "SELECT (SELECT COUNT(*) FROM ({SERIES_ALL_SCOPE_SQL})),
+                    (SELECT COUNT(*) FROM ({SERIES_UNCLASSIFIED_SCOPE_SQL})),
+                    (SELECT COUNT(*) FROM ({SERIES_GALLERY_SCOPE} AND a.id IN (
+                        SELECT r.asset_id FROM character_targets t
+                        CROSS JOIN character_relations r ON r.target_id=t.id
+                        WHERE t.series_classification_id=?1 AND t.role='extras'
+                    )))"
+        );
+        Ok(connection.query_row(&sql, params![series_id, Value::Null, false, "extras"], |row| {
+            Ok([row.get(0)?, row.get(1)?, row.get(2)?])
+        })?)
+    }
+
     pub fn browse_character_assets(&self, query: BrowseQuery) -> Result<BrowsePage> {
         self.validate_browse_query(&query)?;
         let cursor: Option<(String, String)> = query
@@ -1218,6 +1240,7 @@ mod tests {
             .browse_character_assets(query(SeriesGalleryFilter::Unclassified, false))
             .unwrap();
         assert!(unclassified.items.is_empty());
+        assert_eq!(f.library.series_header_counts(&f.series).unwrap(), [6, 0, 0]);
         let needs_review = f
             .library
             .browse_character_assets(query(SeriesGalleryFilter::NeedsReview, false))

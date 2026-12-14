@@ -142,7 +142,7 @@ it('keeps the root grid and uses the PC style shelf for child folders',()=>{
  view.rerender(<FolderCards items={folders.slice(0,2)} entries={folders} paused revision={1} strip onSelect={()=>{}}/>);
  const shelf=view.container.querySelector('.folder-shelf') as HTMLElement;
  expect(shelf).toBeTruthy();
- expect(shelf.querySelector('h3')?.textContent).toBe('폴더 2');
+ expect(shelf.querySelector('h3')?.textContent).toContain('폴더 2');
  const shelfCards=shelf.querySelectorAll('.folder-shelf__card-open');expect(shelfCards).toHaveLength(2);
  expect(shelfCards[0].textContent).toContain('Parent');expect(shelfCards[0].textContent).toContain('1장');
  expect(shelfCards[1].textContent).toContain('Plain');expect(shelfCards[1].textContent).toContain('0장');

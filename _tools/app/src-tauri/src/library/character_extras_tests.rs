@@ -641,6 +641,7 @@ fn counts_include_extras_and_the_parent_unclassified_view_leaves_them_out() {
     put(&f, &group_extras, &["x-1", "x-2"], DecisionKind::Accepted).unwrap();
     put(&f, &series_extras, &["asset-5"], DecisionKind::Accepted).unwrap();
     let counts = f.library.character_sidebar_counts().unwrap();
+    assert_eq!(f.library.series_header_counts(&f.series).unwrap(), [9, 1, 3]);
     assert_eq!(counts.targets[&group_extras.id], 2);
     assert_eq!(counts.targets[&series_extras.id], 1);
     // The group counts its member's images and its 기타.

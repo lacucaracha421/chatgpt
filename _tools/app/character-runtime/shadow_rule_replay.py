@@ -16,6 +16,7 @@ import random
 import sqlite3
 from collections import Counter, defaultdict
 from pathlib import Path
+from holdout_dataset import learning_decision_sql
 
 
 RECOMMENDATION_THRESHOLD = 0.21323118981474148
@@ -35,7 +36,7 @@ def parse_args():
 
 def load(connection):
     """Latest non-superseded prediction per (target, asset), joined to human labels."""
-    sql = """
+    sql = f"""
     WITH latest AS (
       SELECT p.target_id, e.asset_id, p.result_json,
              ROW_NUMBER() OVER (
@@ -47,17 +48,17 @@ def load(connection):
         ON j.asset_id = e.asset_id AND j.source_generation = e.source_generation
       WHERE j.state <> 'superseded'
     ), label AS (
-      SELECT d.target_id, d.source_asset_id, d.decision,
+      SELECT d.target_id, d.source_asset_id, {learning_decision_sql(connection)} AS decision,
              ROW_NUMBER() OVER (
                PARTITION BY d.target_id, d.source_asset_id
                ORDER BY d.sequence DESC) AS rank
       FROM character_decisions d
-      WHERE d.origin = 'manual' AND d.decision IN ('accepted', 'rejected')
+      WHERE d.origin = 'manual'
     )
     SELECT l.target_id, l.source_asset_id, l.decision, latest.result_json
     FROM label l JOIN latest
       ON latest.target_id = l.target_id AND latest.asset_id = l.source_asset_id
-    WHERE l.rank = 1 AND latest.rank = 1
+    WHERE l.rank = 1 AND latest.rank = 1 AND l.decision IN ('accepted', 'rejected')
     """
     rows = []
     for target_id, asset_id, decision, raw in connection.execute(sql):

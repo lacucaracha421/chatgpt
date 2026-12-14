@@ -432,6 +432,9 @@ pub enum DecisionKind {
     /// person box shown for it was another person. The row is membership only: no learning
     /// path (S36 witnesses, training labels, reference suggestions) reads it as evidence.
     AcceptedWrongRegion,
+    /// The identity is correct but the image does not belong in this character's
+    /// collection. Block the pair like a rejection without teaching a negative.
+    ClassificationExcluded,
     Rejected,
     Cleared,
 }
@@ -439,14 +442,13 @@ impl DecisionKind {
     fn stored(self) -> &'static str {
         match self {
             Self::Accepted | Self::AcceptedWrongRegion => "accepted",
-            Self::Rejected => "rejected",
+            Self::Rejected | Self::ClassificationExcluded => "rejected",
             Self::Cleared => "cleared",
         }
     }
 }
 
-/// SQL predicate on a `character_decisions` row aliased `alias`: a membership-only
-/// acceptance (`DecisionKind::AcceptedWrongRegion`), which must never become learning evidence.
+/// Membership-only decisions never supply positive or negative learning evidence.
 pub(super) fn learning_disabled_sql(alias: &str) -> String {
     format!("COALESCE(json_extract({alias}.reference_snapshot,'$.learningDisabled'),0)=1")
 }
@@ -745,6 +747,18 @@ impl Library {
         request: CharacterSettingsDraft,
         strict: bool,
     ) -> Result<Target> {
+        self.save_character_settings_in_group(request, strict, None)
+    }
+
+    pub fn save_character_settings_in_group(
+        &self,
+        request: CharacterSettingsDraft,
+        strict: bool,
+        group_id: Option<&str>,
+    ) -> Result<Target> {
+        if group_id.is_some() && request.target.id.is_some() {
+            return Err(Error::Stale);
+        }
         let mut connection = self.connection()?;
         let transaction = connection.transaction()?;
         let manual_on_create =
@@ -780,6 +794,14 @@ impl Library {
             )?;
         }
         let result = self.read_character_target(&transaction, &result.id)?;
+        if let Some(group_id) = group_id {
+            super::character_groups::add_new_member(
+                &transaction,
+                group_id,
+                result.series_classification_id.as_deref().ok_or(Error::Stale)?,
+                &result.id,
+            )?;
+        }
         transaction.commit()?;
         Ok(result)
     }
@@ -1286,6 +1308,66 @@ impl Library {
         )
     }
 
+    /// Correct one mistaken membership. Same-series edits keep the original folder;
+    /// cross-series corrections use the normal move checks in the same transaction.
+    pub fn correct_character_assignment(
+        &self,
+        source: CharacterMoveTarget,
+        destination: CharacterMoveTarget,
+        asset_ids: Vec<String>,
+    ) -> Result<u64> {
+        if source.target_id == destination.target_id {
+            return Err(Error::Invalid("다른 캐릭터를 선택해 주세요."));
+        }
+        let mut connection = self.connection()?;
+        let tx = connection.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let from = self.read_character_target(&tx, &source.target_id)?;
+        let to = self.read_character_target(&tx, &destination.target_id)?;
+        if from.fingerprint != source.expected_fingerprint
+            || to.fingerprint != destination.expected_fingerprint
+        {
+            return Err(Error::Stale);
+        }
+        let ids: Vec<_> = asset_ids.into_iter().collect::<BTreeSet<_>>().into_iter().collect();
+        if ids.is_empty() || ids.len() > 200 {
+            return Err(Error::Invalid("한 번에 1~200개 자산을 선택해 주세요."));
+        }
+        for id in &ids {
+            let editable: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM character_relations WHERE target_id=?1 AND asset_id=?2)
+                 AND NOT EXISTS(SELECT 1 FROM character_references WHERE target_id=?1 AND asset_id=?2)
+                 AND NOT EXISTS(SELECT 1 FROM character_learned_references WHERE target_id=?1 AND asset_id=?2)",
+                params![from.id, id],
+                |row| row.get(0),
+            )?;
+            if !editable {
+                return Err(Error::Invalid("연결이 변경됐거나 참조 이미지가 포함돼 있어요. 다시 확인해 주세요."));
+            }
+        }
+        let count = ids.len() as u64;
+        let request = |target: CharacterMoveTarget, decision| DecisionRequest {
+            target_id: target.target_id,
+            expected_fingerprint: target.expected_fingerprint,
+            asset_ids: ids.clone(),
+            decision,
+            baseline_fingerprint: None,
+            scan_id: None,
+        };
+        let removal = if from.is_extras() {
+            DecisionKind::Cleared
+        } else {
+            DecisionKind::Rejected
+        };
+        self.write_character_decisions(&tx, request(source, removal))?;
+        if from.series_classification_id == to.series_classification_id {
+            self.write_character_decisions(&tx, request(destination, DecisionKind::Accepted))?;
+        } else {
+            self.move_assets_to_characters_in(&tx, vec![destination], ids, DecisionKind::Accepted, false)?;
+        }
+        tx.commit()?;
+        Ok(count)
+    }
+
     pub fn move_assets_to_character_without_learning(
         &self,
         target_id: String,
@@ -1600,6 +1682,9 @@ impl Library {
                 "영역이 틀린 이미지는 직접 확인으로 저장해 주세요.",
             ));
         }
+        if request.decision == DecisionKind::ClassificationExcluded && request.scan_id.is_some() {
+            return Err(Error::Invalid("분류 제외는 직접 확인으로 저장해 주세요."));
+        }
         let target = self.read_character_target(&transaction, &request.target_id)?;
         if target.fingerprint != request.expected_fingerprint {
             return Err(Error::Stale);
@@ -1643,7 +1728,7 @@ impl Library {
         let now = chrono::Utc::now().to_rfc3339();
         let mut changed = 0;
         for asset_id in ids {
-            let tagger_rejection = request.decision == DecisionKind::Rejected && transaction.query_row(
+            let tagger_rejection = request.decision.stored() == "rejected" && transaction.query_row(
                 "SELECT EXISTS(SELECT 1 FROM character_tagger_pending WHERE target_id=?1 AND asset_id=?2)",
                 params![target.id,asset_id], |r| r.get::<_,bool>(0),
             )?;
@@ -1691,7 +1776,11 @@ impl Library {
                 .optional()?;
             // Repeating a person's own decision changes nothing. Confirming an automatic
             // or legacy unknown acceptance is new evidence: it becomes a manual decision.
-            let learning_disabled = request.decision == DecisionKind::AcceptedWrongRegion;
+            let reason = match request.decision {
+                DecisionKind::AcceptedWrongRegion => Some("wrong_region"),
+                DecisionKind::ClassificationExcluded => Some("classification_excluded"),
+                _ => None,
+            };
             if previous
                 .as_ref()
                 .is_some_and(|(decision, origin, snapshot)| {
@@ -1699,14 +1788,14 @@ impl Library {
                         .is_ok_and(|value| value["learningDisabled"] == true);
                     decision == request.decision.stored()
                         && origin == "manual"
-                        && prior_disabled == learning_disabled
+                        && prior_disabled == reason.is_some()
                 })
             {
                 super::character_autotag::refresh_character_review_state(transaction, asset_id)?;
                 continue;
             }
-            let snapshot = if learning_disabled {
-                serde_json::json!({"reason": "wrong_region", "learningDisabled": true,
+            let snapshot = if let Some(reason) = reason {
+                serde_json::json!({"reason": reason, "learningDisabled": true,
                     "references": target.references})
                 .to_string()
             } else {

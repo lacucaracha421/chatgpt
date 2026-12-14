@@ -21,7 +21,7 @@ const TAB_ORDER: Record<FindTab, NavigationEntryGroup[]> = {
 };
 export function allowsSceneSearch(tab: FindTab) { return naturalLanguageSearchEnabled && (tab === "assets" || tab === "home"); }
 export function findPlaceholder(tab: FindTab) {
-  return { assets: "캐릭터, 폴더, 태그 찾기", collections: "작품 찾기", manga: "망가 제목 찾기", notes: "메모 찾기", home: "작품, 캐릭터, 폴더, 태그 찾기", menu: "메뉴, 작품, 폴더 찾기" }[tab];
+  return { assets: "시리즈, 그룹, 캐릭터, 폴더, 태그 찾기", collections: "작품 찾기", manga: "망가 제목 찾기", notes: "메모 찾기", home: "작품, 캐릭터, 폴더, 태그 찾기", menu: "메뉴, 작품, 폴더 찾기" }[tab];
 }
 function normalizedGroup(group: NavigationEntryGroup): NavigationEntryGroup {
   return ["go", "action", "settings", "queue"].includes(group) ? "menu" : group;
@@ -34,10 +34,28 @@ export function entryScope(entry: NavigationEntry): FindScope {
   if (entry.group === "tag") return "태그";
   return entry.group === "content" ? "전체" : "메뉴";
 }
+export function createEntryMatcher(query: string) {
+  const matches = createKoreanMatcher(query);
+  return (entry: NavigationEntry) => {
+    const names = [entry.label, ...(entry.keywords ?? [])];
+    if (matches(names)) return true;
+    const path = entry.placePath;
+    if (!path?.length || matches(path)) return false;
+    return matches([...path, ...names, path.join("") + entry.label]);
+  };
+}
+
 /** Literal name/alias matches are strong; substring and Korean initials remain weak. */
 export function nameMatchRank(entry: NavigationEntry, query: string): number {
   const needle = normalizeSearchText(query);
-  return Math.min(3, ...[entry.label, ...(entry.keywords ?? [])].map(field => {
+  const path = entry.placePath ?? [];
+  const names = [entry.label, ...(entry.keywords ?? [])];
+  if (path.length && !matchesKoreanSearch(names, query)) {
+    // A qualified destination such as "젠레스 벨" should open ahead of a scene search.
+    if (path.some((_, i) => normalizeSearchText(path.slice(i).join("") + entry.label) === needle)) return 0;
+    return 2;
+  }
+  return Math.min(3, ...names.map(field => {
     const value = normalizeSearchText(field);
     if (value === needle) return 0;
     if (value.startsWith(needle)) return 1;
@@ -67,8 +85,8 @@ export function findGroups(entries: NavigationEntry[], query: string, scope: Fin
     });
   }
   const order = TAB_ORDER[context.tab];
-  const matcher = createKoreanMatcher(typed);
-  const visible = entries.filter(entry => accepts(entry) && (entry.group === "search" || entry.group === "content" || matcher([entry.label, ...(entry.keywords ?? [])])));
+  const matcher = createEntryMatcher(typed);
+  const visible = entries.filter(entry => accepts(entry) && (entry.group === "search" || entry.group === "content" || matcher(entry)));
   const rank = new Map(visible.map(entry => [entry.id, nameMatchRank(entry, typed)]));
   const groupRank = (entry: NavigationEntry) => {
     // Only manga works occupy Manga's first priority; other work types follow its menu.
@@ -83,6 +101,7 @@ export function findGroups(entries: NavigationEntry[], query: string, scope: Fin
       || (context.tab === "collections" && a.group === "work" && b.group === "work" && context.workType ? Number(b.workType === context.workType) - Number(a.workType === context.workType) : 0)
       || rank.get(a.id)! - rank.get(b.id)!
       || (context.tab === "assets" && sameName && a.group === "place" && b.group === "place" ? placeOrder(a) - placeOrder(b) : 0)
+      || (sameName ? Number(!!b.inCurrentSeries) - Number(!!a.inCurrentSeries) : 0)
       || ((recentRank(a) === recentRank(b)) ? 0 : recentRank(a) < recentRank(b) ? -1 : 1)
       || (b.count ?? 0) - (a.count ?? 0)
       || a.label.length - b.label.length

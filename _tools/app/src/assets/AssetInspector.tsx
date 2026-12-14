@@ -19,10 +19,11 @@ type Props = {
   privacyMode?: boolean;
   onAutoTagFilterApplied?: () => void;
   onOpenArtist?: (artistId: string) => void;
+  classificationActions?: React.ReactNode;
   presentation?: "overlay" | "inline" | "docked";
 };
 
-export function AssetInspector({ presentation = "inline", open, onOpenChange, onToggleFavorite, ...panelProps }: Props) {
+export function AssetInspector({ presentation = "inline", open, onOpenChange, onToggleFavorite, classificationActions, ...panelProps }: Props) {
   // Closing usually clears the selection too; keep the last assets on screen while the panel slides out
   // instead of flashing the empty state.
   const lastAssets = useRef(panelProps.assets);
@@ -75,6 +76,7 @@ export function AssetInspector({ presentation = "inline", open, onOpenChange, on
           <HeartIcon aria-hidden="true" />
         </Button>}
       </div>}
+      {open && classificationActions}
       {(open || contentMounted) && <AssetInfoPanel {...panelProps} assets={assets} preview={!graphite || !panelProps.onOpenAsset} />}
     </aside>
   </div>;

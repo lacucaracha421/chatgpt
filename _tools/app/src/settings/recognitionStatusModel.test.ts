@@ -19,7 +19,7 @@ it("shares the rule's numbers with the library: same thresholds, and every fixtu
   for (const { c, id } of cases) {
     const row = byId.get(id)!;
     expect([row.judged, row.examples, row.wrong, row.allowed]).toEqual([c.judged, c.examples, c.wrong, c.allowed]);
-    expect(row.recognition).toBe(c.status === "learning" ? "학습 인식" : "기본 인식");
+    expect(row.recognition).toBe(c.status === "learning" ? "기준 충족" : c.status === "hold" ? "오판 초과" : "기록 부족");
     expect(row.collecting).toBe(c.status === "collecting");
     // 5% of the judgments rounded down, at least one: the figure shown beside the wrong count.
     expect(c.allowed).toBe(Math.max(1, Math.floor(c.judged * 0.05)));
@@ -35,25 +35,25 @@ it("lists each character with the recognition in use and its numbers", () => {
   const [series] = recognitionSeries(targets, rows, enabled, id => id === "zzz" ? "젠레스" : undefined);
   expect(series!.seriesName).toBe("젠레스");
   expect(series!.rows.map(row => [row.name, row.recognition, row.judged, row.examples, row.wrong, row.allowed])).toEqual([
-    ["수나", "학습 인식", 74, 126, 0, 3],
-    ["남궁우", "학습 인식", 44, 97, 2, 2],
-    ["시시아", "기본 인식", 36, 62, 3, 1],
+    ["수나", "기준 충족", 74, 126, 0, 3],
+    ["남궁우", "기준 충족", 44, 97, 2, 2],
+    ["시시아", "오판 초과", 36, 62, 3, 1],
     ["수동이", "수동", 0, 0, 0, 1],
   ]);
   expect(series!.rows.map(row => row.collecting)).toEqual([false, false, false, true]);
   expect(series!.learning).toBe(2);
 });
 
-it("shows 기본 인식 for everyone while the 학습 인식 preparation is off, since nothing is placed by it then", () => {
+it("shows when scoring is disabled", () => {
   const rows = new Map([readiness("a", 74, 0, 3, 126, "learning")].map(row => [row.targetId, row]));
   const [series] = recognitionSeries([target("a", "에이")], rows, { scoringEnabled: false }, () => undefined);
-  expect(series!.rows[0]!.recognition).toBe("기본 인식");
+  expect(series!.rows[0]!.recognition).toBe("꺼짐");
   expect(series!.learning).toBe(0);
 });
 
-it("uses 기본 인식 where nothing has been judged yet", () => {
+it("shows insufficient evidence when nothing has been judged yet", () => {
   const [series] = recognitionSeries([target("a", "에이")], new Map(), enabled, () => undefined);
-  expect(series!.rows[0]!.recognition).toBe("기본 인식");
+  expect(series!.rows[0]!.recognition).toBe("기록 부족");
   expect(series!.seriesName).toBe("시리즈 없음");
 });
 
@@ -80,7 +80,7 @@ it("keeps the automatic judgments apart from the people's: the totals follow the
     expect(row.judged).toBe(c.judged);
     expect(row.wrong).toBe(c.wrong);
     expect(c.allowed).toBe(Math.max(1, Math.floor(c.judged * 0.05)));
-    expect(row.recognition).toBe(c.status === "learning" ? "학습 인식" : "기본 인식");
+    expect(row.recognition).toBe(c.status === "learning" ? "기준 충족" : c.status === "hold" ? "오판 초과" : "기록 부족");
     // Examples are the people's acceptances alone, so the automatic judgments never lift them.
     expect(c.status === "learning").toBe(c.judged >= rule.readyReviewed && c.examples >= rule.readyExamples && c.wrong <= c.allowed);
   }

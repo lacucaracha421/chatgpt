@@ -172,7 +172,7 @@ it('shows every portrait child in one scroll strip and collapses it without repl
   const asset=screen.getByText('asset-1');
   const reads=mocks.api.mock.calls.length;
   strip.scrollLeft=320;
-  const toggle=screen.getByRole('button',{name:'캐릭터 폴더 접기'});
+  const toggle=screen.getByRole('button',{name:'캐릭터 접기'});
   const controlled=document.getElementById(toggle.getAttribute('aria-controls')!);
   expect(controlled).toBeTruthy();
   expect(toggle.getAttribute('aria-expanded')).toBe('true');
@@ -188,11 +188,11 @@ it('shows every portrait child in one scroll strip and collapses it without repl
   expect(backRef.current?.()).toBe(false);
   view.rerender(<CharacterBrowser {...props} initialNode="series:s" paused/>);
   view.rerender(<CharacterBrowser {...props} initialNode="series:s"/>);
-  fireEvent.click(screen.getByRole('button',{name:'캐릭터 폴더 펼치기'}));
+  fireEvent.click(screen.getByRole('button',{name:'캐릭터 펼치기'}));
   expect(controlled?.hidden).toBe(false);expect(strip.scrollLeft).toBe(320);
   fireEvent.click(screen.getByRole('button',{name:'Extra 8'}));
   await screen.findByRole('heading',{name:'Extra 8'});
-  expect(screen.queryByRole('button',{name:'캐릭터 폴더 접기'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'캐릭터 접기'})).toBeNull();
   act(()=>{expect(backRef.current?.()).toBe(true);});
   await screen.findByRole('heading',{name:'Series'});
 });
@@ -214,9 +214,9 @@ it('only requests nearby strip covers and retains loaded previews through foldin
   await act(async()=>{observed.get(first)!(true);});
   expect(mocks.loadThumbnail).toHaveBeenCalledTimes(1);
   const image=first.querySelector('img');expect(image).toBeTruthy();
-  fireEvent.click(screen.getByRole('button',{name:'캐릭터 폴더 접기'}));
+  fireEvent.click(screen.getByRole('button',{name:'캐릭터 접기'}));
   act(()=>{observed.get(first)!(false);});
-  fireEvent.click(screen.getByRole('button',{name:'캐릭터 폴더 펼치기'}));
+  fireEvent.click(screen.getByRole('button',{name:'캐릭터 펼치기'}));
   await act(async()=>{observed.get(first)!(true);});
   expect(first.querySelector('img')).toBe(image);
   expect(mocks.loadThumbnail).toHaveBeenCalledTimes(1);
@@ -238,16 +238,16 @@ it('keeps a loaded character folder thumbnail when the published revision change
 
 it('keeps series filters usable while folded and offers folding inside a group',async()=>{
   render(<CharacterBrowser {...props} initialNode="series:s"/>);
-  fireEvent.click(await screen.findByRole('button',{name:'캐릭터 폴더 접기'}));
-  fireEvent.click(screen.getByRole('radio',{name:/미분류/}));
+  fireEvent.click(await screen.findByRole('button',{name:'캐릭터 접기'}));
+  fireEvent.click(screen.getByRole('radio',{name:/미정리/}));
   await waitFor(()=>expect(mocks.api.mock.calls.some(([path])=>path.includes('filter=unclassified'))).toBe(true));
-  expect(screen.getByRole('radio',{name:/미분류/}).getAttribute('aria-checked')).toBe('true');
-  expect(screen.getByRole('button',{name:'캐릭터 폴더 펼치기'}).getAttribute('aria-expanded')).toBe('false');
-  fireEvent.click(screen.getByRole('button',{name:'캐릭터 폴더 펼치기'}));
+  expect(screen.getByRole('radio',{name:/미정리/}).getAttribute('aria-checked')).toBe('true');
+  expect(screen.getByRole('button',{name:'캐릭터 펼치기'}).getAttribute('aria-expanded')).toBe('false');
+  fireEvent.click(screen.getByRole('button',{name:'캐릭터 펼치기'}));
   fireEvent.click(screen.getByRole('button',{name:'Group · 2장'}));
   await screen.findByRole('heading',{name:'Group'});
-  expect(screen.queryByRole('radio',{name:/미분류/})).toBeNull();
-  expect(screen.getByRole('button',{name:'캐릭터 폴더 접기'})).toBeTruthy();
+  expect(screen.queryByRole('radio',{name:/미정리/})).toBeNull();
+  expect(screen.getByRole('button',{name:'캐릭터 접기'})).toBeTruthy();
   expect(screen.getByRole('button',{name:'Character · 2장'})).toBeTruthy();
   expect(screen.getByText('asset-1')).toBeTruthy();
 });
@@ -260,13 +260,13 @@ it('keeps the same shelf available when rotating from a folded portrait strip',a
   many.nodes.push(...Array.from({length:9},(_,i)=>node('character',`extra-${i}`,`Extra ${i}`,'series:s')));
   mocks.api.mockImplementation(async(path:string)=>path.endsWith('/characters')?many:page());
   render(<CharacterBrowser {...props} initialNode="series:s"/>);
-  fireEvent.click(await screen.findByRole('button',{name:'캐릭터 폴더 접기'}));
+  fireEvent.click(await screen.findByRole('button',{name:'캐릭터 접기'}));
   act(()=>{media.matches=true;rotate();});
-  expect(screen.getByRole('button',{name:'캐릭터 폴더 펼치기'})).toBeTruthy();
+  expect(screen.getByRole('button',{name:'캐릭터 펼치기'})).toBeTruthy();
   expect(screen.queryByRole('button',{name:'Extra 8'})).toBeNull();
   act(()=>{media.matches=false;rotate();});
-  expect(screen.getByRole('button',{name:'캐릭터 폴더 펼치기'})).toBeTruthy();
-  fireEvent.click(screen.getByRole('button',{name:'캐릭터 폴더 펼치기'}));
+  expect(screen.getByRole('button',{name:'캐릭터 펼치기'})).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'캐릭터 펼치기'}));
   expect(screen.getByRole('button',{name:'Group · 2장'})).toBeTruthy();
   expect(screen.getByRole('button',{name:'Extra 8'})).toBeTruthy();
 });
@@ -275,16 +275,16 @@ it('rejects a late page after changing the series filter',async()=>{
   let finish!:(p:CharacterPage)=>void;
   mocks.api.mockImplementation((path:string)=>{
     if(path.endsWith('/characters'))return Promise.resolve(structuredClone(index));
-    // A series opens on its default 미분류, whose page is held back here.
-    if(path.includes('filter=unclassified'))return new Promise(resolve=>{finish=resolve;});
+    // A series opens on its default 전체, whose page is held back here.
+    if(path.includes('filter=all'))return new Promise(resolve=>{finish=resolve;});
     return Promise.resolve(page([]));
   });
   render(<CharacterBrowser {...props}/>);
   fireEvent.click(await screen.findByRole('button',{name:'Series · 2장'}));
   await waitFor(()=>expect(finish).toBeDefined());
-  expect(screen.getByRole('radio',{name:/미분류/}).getAttribute('aria-checked')).toBe('true');
-  fireEvent.click(within(screen.getByRole('radiogroup',{name:'이미지 범위'})).getByRole('radio',{name:/전체/}));
-  await screen.findByText('이 보기에 자산이 없습니다');
+  expect(within(screen.getByRole('radiogroup',{name:'이미지 범위'})).getByRole('radio',{name:/전체/}).getAttribute('aria-checked')).toBe('true');
+  fireEvent.click(within(screen.getByRole('radiogroup',{name:'이미지 범위'})).getByRole('radio',{name:/미정리/}));
+  await screen.findByText('미정리 이미지가 없습니다');
   await act(async()=>finish(page(['late'])));
   expect(screen.queryByText('late')).toBeNull();
 });
@@ -328,8 +328,10 @@ it('declines Back for a directly opened folder but steps up from drilled-down no
 it('does not invent a parent after filtering a directly opened series',async()=>{
   render(<CharacterBrowser {...props} initialNode="series:s"/>);
   await screen.findByRole('heading',{name:'Series'});
-  fireEvent.click(screen.getByRole('radio',{name:/미분류/}));
+  fireEvent.click(screen.getByRole('radio',{name:/미정리/}));
   await waitFor(()=>expect(mocks.api.mock.calls.some(([path])=>path.includes('filter=unclassified'))).toBe(true));
+  act(()=>{expect(backRef.current?.()).toBe(true);});
+  await waitFor(()=>expect(screen.getByRole('radio',{name:/미정리/}).getAttribute('aria-checked')).toBe('false'));
   expect(backRef.current?.()).toBe(false);
 });
 
@@ -401,31 +403,31 @@ it('keeps an internal level on tab return but resets an explicit re-entry to its
   expect(backRef.current?.()).toBe(false);
 });
 
-it('hands the visible scope items to the options menu so the host can offer FAULT',async()=>{
+it('opens view options both at the root and in a series',async()=>{
   const onOptions=vi.fn();
   render(<CharacterBrowser {...props} onOptions={onOptions}/>);
-  fireEvent.click(screen.getByRole('button',{name:'보기'}));expect(onOptions).toHaveBeenLastCalledWith([]);
+  fireEvent.click(screen.getByRole('button',{name:'보기'}));expect(onOptions).toHaveBeenLastCalledWith();
   fireEvent.click(await screen.findByRole('button',{name:'Series · 2장'}));await screen.findByText('asset-2');
-  fireEvent.click(screen.getByRole('button',{name:'보기'}));expect(onOptions).toHaveBeenLastCalledWith(page().items);
+  fireEvent.click(screen.getByRole('button',{name:'보기'}));expect(onOptions).toHaveBeenLastCalledWith();
 });
 
-it('offers 미분류 and 전체 이미지 only, opens a series on 미분류, and keeps 보기 quiet',async()=>{
+it('offers 미정리 and 전체 이미지 only, opens a series on 전체, and keeps 보기 quiet',async()=>{
   render(<CharacterBrowser {...props} initialNode="series:s" optionsHost={null}/>);
   await screen.findByRole('heading',{name:'Series'});
-  await waitFor(()=>expect(mocks.api.mock.calls.some(([path])=>String(path).includes('node=series%3As')&&String(path).includes('filter=unclassified'))).toBe(true));
+  await waitFor(()=>expect(mocks.api.mock.calls.some(([path])=>String(path).includes('node=series%3As')&&String(path).includes('filter=all'))).toBe(true));
   expect(mocks.api.mock.calls.some(([path])=>String(path).includes('filter=needs_review'))).toBe(false);
   expect(screen.queryByRole('button',{name:'추가 확인'})).toBeNull();
-  expect([...screen.getByRole('radiogroup',{name:'이미지 범위'}).querySelectorAll('.ui-segmented__label > span:first-child')].map(b=>b.textContent)).toEqual(['미분류','전체']);
+  expect([...screen.getByRole('radiogroup',{name:'이미지 범위'}).querySelectorAll('.ui-segmented__label > span:first-child')].map(b=>b.textContent)).toEqual(['전체','미정리']);
   expect(screen.queryByRole('group',{name:'자산 필터'})).toBeNull();
   const options=()=>screen.getByRole('button',{name:'보기'});
   expect(options().classList.contains('is-changed')).toBe(false);
-  fireEvent.click(within(screen.getByRole('radiogroup',{name:'이미지 범위'})).getByRole('radio',{name:/전체/}));
-  await waitFor(()=>expect(mocks.api.mock.calls.some(([path])=>String(path).includes('filter=all'))).toBe(true));
+  fireEvent.click(within(screen.getByRole('radiogroup',{name:'이미지 범위'})).getByRole('radio',{name:/미정리/}));
+  await waitFor(()=>expect(mocks.api.mock.calls.some(([path])=>String(path).includes('filter=unclassified'))).toBe(true));
   expect(options().classList.contains('is-changed')).toBe(false);
   expect(options().textContent).not.toContain('1');
-  // Back resets the series to its default 미분류 before leaving.
+  // Back resets the series to its default 전체 before leaving.
   let consumed=false;act(()=>{consumed=backRef.current?.()??false;});expect(consumed).toBe(true);
-  await waitFor(()=>expect(screen.getByRole('radio',{name:/미분류/}).getAttribute('aria-checked')).toBe('true'));
+  await waitFor(()=>expect(within(screen.getByRole('radiogroup',{name:'이미지 범위'})).getByRole('radio',{name:/전체/}).getAttribute('aria-checked')).toBe('true'));
   expect(options().classList.contains('is-changed')).toBe(false);
 });
 it('hosts character view filters and sorting in the shared view sheet without toolbar filters',async()=>{
@@ -446,15 +448,16 @@ it('hosts character view filters and sorting in the shared view sheet without to
 it('opens the image range explanation from the info button',async()=>{
   render(<CharacterBrowser {...props} initialNode="series:s"/>);
   await screen.findByRole('radiogroup',{name:'이미지 범위'});
-  fireEvent.click(screen.getByRole('button',{name:'미분류와 전체 설명'}));
-  const sheet=await screen.findByRole('dialog',{name:'미분류와 전체'});
-  expect(within(sheet).getByText(/이 폴더에 바로 들어 있고 아직 캐릭터나 하위 폴더에 없는 이미지/)).toBeTruthy();
-  expect(within(sheet).getByText(/캐릭터와 하위 폴더까지 모두/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'시리즈 보기 범위 설명'}));
+  const sheet=await screen.findByRole('dialog',{name:'시리즈 보기 범위'});
+  expect(within(sheet).getByText(/캐릭터를 지정하거나 보관할 이미지/)).toBeTruthy();
+  expect(within(sheet).getByText(/시리즈와 하위 폴더의 이미지가 모두/)).toBeTruthy();
 });
 it('uses the series unclassified empty state',async()=>{
   mocks.api.mockImplementation(async(path:string)=>path.endsWith('/characters')?structuredClone(index):page([]));
   render(<CharacterBrowser {...props} initialNode="series:s"/>);
-  expect(await screen.findByText('미분류 이미지가 없습니다')).toBeTruthy();
+  fireEvent.click(await screen.findByRole('radio',{name:/미정리/}));
+  expect(await screen.findByText('미정리 이미지가 없습니다')).toBeTruthy();
 });
 it("enters another folder without showing the last visit's tiles while the new page loads",async()=>{
   let finish!:(result:CharacterPage)=>void;
@@ -481,19 +484,19 @@ it('keeps the committed gallery page while a series filter replacement is pendin
   mocks.api.mockImplementation((path:string)=>{
     if(path.endsWith('/characters'))return Promise.resolve(structuredClone(index));
     if(path.includes('toc=1'))return Promise.resolve({});
-    if(path.includes('filter=all'))return new Promise(resolve=>{finish=resolve;});
+    if(path.includes('filter=unclassified'))return new Promise(resolve=>{finish=resolve;});
     return Promise.resolve(page(['old']));
   });
   render(<CharacterBrowser {...props} initialNode="series:s"/>);
   await screen.findByText('old');
-  fireEvent.click(within(screen.getByRole('radiogroup',{name:'이미지 범위'})).getByRole('radio',{name:/전체/}));
+  fireEvent.click(within(screen.getByRole('radiogroup',{name:'이미지 범위'})).getByRole('radio',{name:/미정리/}));
   expect(screen.getByText('old')).toBeTruthy();
   await waitFor(()=>expect(finish).toBeDefined());
   expect(screen.getByLabelText('character gallery').getAttribute('data-stale')).toBe('true');
   await act(async()=>finish(page([])));
   await waitFor(()=>expect(screen.queryByText('old')).toBeNull());
   expect(screen.getByLabelText('character gallery').getAttribute('data-stale')).toBeNull();
-  expect(screen.getByText('이 보기에 자산이 없습니다')).toBeTruthy();
+  expect(screen.getByText('미정리 이미지가 없습니다')).toBeTruthy();
 });
 
 it('keeps each character header with its own images when returning and opening a sibling',async()=>{
@@ -552,7 +555,7 @@ it('shows a scope or filter load only as the line in the top bar, never inside t
   await inBar();
   hold=false;await act(async()=>held.splice(0).forEach(resolve=>resolve(page(['a1']))));
   await waitFor(()=>expect(screen.queryByRole('status',{name:'캐릭터 보기 불러오는 중'})).toBeNull());
-  hold=true;fireEvent.click(within(screen.getByRole('radiogroup',{name:'이미지 범위'})).getByRole('radio',{name:/전체/}));
+  hold=true;fireEvent.click(within(screen.getByRole('radiogroup',{name:'이미지 범위'})).getByRole('radio',{name:/미정리/}));
   await inBar();
 });
 

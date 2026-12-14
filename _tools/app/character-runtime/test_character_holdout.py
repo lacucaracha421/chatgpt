@@ -182,6 +182,15 @@ class DatasetTests(unittest.TestCase):
         self.c.execute("INSERT INTO character_decisions(target_id,source_asset_id,asset_hash,decision,origin,created_at) VALUES('hero','cleared',?,'cleared','manual','2026-09-14T00:00:00Z')", (digest("cleared"),))
         self.assertEqual(self.freeze()["dataset"]["rows"], [])
 
+    def test_excluding_a_cameo_retires_an_earlier_label_without_creating_a_negative(self):
+        add(self.c, "cameo")
+        self.c.execute("ALTER TABLE character_decisions ADD COLUMN reference_snapshot TEXT")
+        self.c.execute("""INSERT INTO character_decisions
+            (target_id,source_asset_id,asset_hash,decision,origin,created_at,reference_snapshot)
+            VALUES('hero','cameo',?,'rejected','manual','2026-09-14T00:00:00Z',?)""",
+            (digest("cameo"), json.dumps({"reason": "classification_excluded", "learningDisabled": True})))
+        self.assertEqual(self.freeze()["dataset"]["rows"], [])
+
     def test_predictions_after_feedback_and_changed_content_are_excluded(self):
         add(self.c, "late"); add(self.c, "changed")
         self.c.execute("UPDATE character_autotag_evidence SET created_at='2026-09-14T00:00:00Z' WHERE asset_id='late'")

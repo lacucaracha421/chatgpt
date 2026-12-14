@@ -64,7 +64,7 @@ it('gives folder cards the first-batch entrance on the first visit only, then sw
   await screen.findByRole('button',{name:'Group · 2장'});
   // Moving inside the browser swaps the shelf without animation (user 2026-10-05).
   expect(cardRise('Group')).toBe(false);
-  // The series opens on an empty 미분류 page; entering the group keeps the series shelf on screen
+  // The series opens on an empty 전체 page; entering the group keeps the series shelf on screen
   // (never a blank or half-built shelf) until the group's page has committed.
   animate.mockClear();
   fireEvent.click(screen.getByRole('button',{name:'Group · 2장'}));
@@ -161,13 +161,13 @@ it('swaps series segments through the shared motion without moving folders or re
     return page(Array.from({length:80},(_,i)=>`${path.includes('filter=all')?'all':'unclassified'}-${i}`));
   });
   render(<CharacterBrowser {...props} initialNode="series:s"/>);
-  await waitFor(()=>expect(document.querySelector('[data-asset-id="unclassified-0"]')).not.toBeNull());
+  await waitFor(()=>expect(document.querySelector('[data-asset-id="all-0"]')).not.toBeNull());
   const scroll=document.querySelector<HTMLElement>('.gallery-scroll')!;
   Object.defineProperty(scroll,'clientHeight',{configurable:true,value:300});
   scroll.scrollTop=800;fireEvent.scroll(scroll);
   animate.mockClear();
-  fireEvent.click(within(screen.getByRole('radiogroup',{name:'이미지 범위'})).getByRole('radio',{name:/전체/}));
-  await waitFor(()=>expect(document.querySelector('[data-asset-id="all-0"]')).not.toBeNull());
+  fireEvent.click(within(screen.getByRole('radiogroup',{name:'이미지 범위'})).getByRole('radio',{name:/미정리/}));
+  await waitFor(()=>expect(document.querySelector('[data-asset-id="unclassified-0"]')).not.toBeNull());
   expect(scroll.scrollTop).toBe(800);
   expect(scroll.dataset.folderMove).toBeUndefined();
   expect(scroll.querySelector('.asset-gallery__folder-snapshot')).toBeNull();
@@ -204,7 +204,7 @@ it('keeps a character and its chrome until the cached series images decode, reus
   await act(async()=>{decode();});
   await waitFor(()=>expect(document.querySelector('[data-asset-id="series-return"]')).not.toBeNull());
   expect(screen.getByRole('heading',{name:'Series'})).toBeTruthy();
-  expect(screen.getByRole('radio',{name:'미분류 0'})).toBeTruthy();
+  expect(screen.getByRole('radio',{name:'미정리 0'})).toBeTruthy();
   expect(screen.getByRole('button',{name:'Character · 1장'})).toBe(card);
   expect(card.querySelector('img')).toBe(cover);
 });
@@ -222,18 +222,18 @@ it('uses a single segment snapshot with a stationary control, and drops a supers
     return page([path.includes('filter=all')?'snapshot-all':'snapshot-unclassified']);
   });
   render(<CharacterBrowser {...props} initialNode="series:s"/>);
-  await waitFor(()=>expect(document.querySelector('[data-asset-id="snapshot-unclassified"]')).not.toBeNull());
-  fireEvent.click(within(screen.getByRole('radiogroup',{name:'이미지 범위'})).getByRole('radio',{name:/전체/}));
+  await waitFor(()=>expect(document.querySelector('[data-asset-id="snapshot-all"]')).not.toBeNull());
+  fireEvent.click(within(screen.getByRole('radiogroup',{name:'이미지 범위'})).getByRole('radio',{name:/미정리/}));
   await waitFor(()=>expect(callbacks).toHaveLength(1));
   expect(document.documentElement.dataset.viewSwap).toBe('forward');
   expect(document.querySelector('.gallery-scroll')?.hasAttribute('data-view-swap-target')).toBe(true);
   expect(document.querySelector('.character-filters')?.hasAttribute('data-view-swap-still')).toBe(true);
-  expect(document.querySelector('[data-asset-id="snapshot-all"]')).toBeNull();
+  expect(document.querySelector('[data-asset-id="snapshot-unclassified"]')).toBeNull();
   // Back changes the requested range before the browser has taken its new snapshot.
   fireEvent.click(screen.getByRole('button',{name:'뒤로'}));
   await waitFor(()=>expect(skipTransition).toHaveBeenCalled());
   await act(async()=>{callbacks[0]();finished.resolve();});
-  expect(document.querySelector('[data-asset-id="snapshot-all"]')).toBeNull();
-  expect(document.querySelector('[data-asset-id="snapshot-unclassified"]')).not.toBeNull();
+  expect(document.querySelector('[data-asset-id="snapshot-unclassified"]')).toBeNull();
+  expect(document.querySelector('[data-asset-id="snapshot-all"]')).not.toBeNull();
   expect(document.documentElement.hasAttribute('data-view-swap')).toBe(false);
 });

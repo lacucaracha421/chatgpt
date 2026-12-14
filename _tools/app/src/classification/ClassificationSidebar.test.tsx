@@ -495,13 +495,13 @@ describe("ClassificationSidebar", () => {
     const quickViews = screen.getByRole("navigation", { name: "빠른 보기" });
     expect(within(quickViews).getAllByRole("button").map((button) => button.textContent)).toEqual([
       "전체",
-      "미분류",
+      "정리함",
       "작가",
       "망가",
       "컬렉션",
     ]);
 
-    await user.click(screen.getByRole("button", { name: "미분류" }));
+    await user.click(within(quickViews).getByRole("button", { name: "정리함" }));
     await user.click(screen.getByRole("button", { name: "작가" }));
     await user.click(screen.getByRole("button", { name: "전체" }));
 

@@ -60,7 +60,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
-async function mount() {
+async function mount(organize = false) {
   const api = createCharacterFixture();
   const browse = vi.fn(async (query: { seriesId: string }) => ({ items: pages[query.seriesId.slice("series-".length)], nextCursor: "next", totalCount: 400 }));
   const hubApi = {
@@ -70,7 +70,7 @@ async function mount() {
   const confirmSource = confirmSourceFor();
   const preloads: string[][] = [];
   vi.spyOn(viewportImages, "preloadImages").mockImplementation(async urls => { preloads.push([...urls]); });
-  const tree = (series: string) => <LibraryProvider gateway={{} as LibraryGateway}><SeriesBrowser
+  const tree = (series: string) => <LibraryProvider gateway={{} as LibraryGateway}><SeriesBrowser organize={organize}
     series={{ classificationId: series, heroAssetId: null, autoClassify: true }} targets={targets} groups={groups}
     classifications={classifications} galleryLayout="justified" privacyMode={false} metadataVisible thumbnailRowHeight={180} refreshVersion={0}
     onGalleryLayoutChange={() => undefined} onPrivacyModeChange={() => undefined} onMetadataVisibleChange={() => undefined}
@@ -116,7 +116,7 @@ it("never requests a thumbnail for a video that has none", async () => {
 });
 
 it("shows every strip card and suggestion sample under its revisioned URL", async () => {
-  const { switchTo } = await mount();
+  const { switchTo } = await mount(true);
   await switchTo("series-b", "b 0.webp");
   await waitFor(() => expect(shelfImages()).toContain(thumbnailUrl("b-folder-cover-1", "91")));
   const images = shelfImages();

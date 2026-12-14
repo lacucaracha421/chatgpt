@@ -256,6 +256,43 @@ fn character_move_accepts_an_asset_from_an_unrelated_folder() {
 }
 
 #[test]
+fn character_move_corrects_only_the_mistake_and_rolls_back_a_failed_destination() {
+    let f = Fixture::new();
+    f.library
+        .save_character_series(crate::library::character_hub::Series {
+            classification_id: f.series.clone(),
+            hero_asset_id: None,
+            auto_classify: true,
+        })
+        .unwrap();
+    let wrong = f.target("Wrong");
+    let other = f.ready_in_series("Other", &f.series);
+    let right = f.ready_in_series("Right", &f.series);
+    let extras = f.library.ensure_character_extras(&f.series, None).unwrap();
+    let link = |target: &Target| CharacterMoveTarget {
+        target_id: target.id.clone(),
+        expected_fingerprint: target.fingerprint.clone(),
+    };
+    let correct = |to: &Target| {
+        f.library.correct_character_assignment(
+            link(&wrong),
+            link(to),
+            vec!["asset-5".into()],
+        )
+    };
+    for target in [&wrong, &other] {
+        f.decide(target, &["asset-5"], DecisionKind::Accepted).unwrap();
+    }
+    // The other person still belongs, so the unnamed bucket must reject the move.
+    assert!(correct(&extras).is_err());
+    assert!(f.library.character_relations_for_asset("asset-5").unwrap().contains(&wrong.id));
+    assert_eq!(correct(&right).unwrap(), 1);
+    let members = f.library.character_relations_for_asset("asset-5").unwrap();
+    assert_eq!(members.len(), 2);
+    assert!(members.contains(&other.id) && members.contains(&right.id));
+}
+
+#[test]
 fn character_move_uses_the_first_series_and_accepts_cross_series_targets() {
     let f = Fixture::new();
     let first = f.target("First series target");

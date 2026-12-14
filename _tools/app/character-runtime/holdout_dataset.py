@@ -45,6 +45,14 @@ def open_readonly(path: Path):
         connection.close()
 
 
+def learning_decision_sql(connection):
+    """Keep chronology while retiring superseded labels in offline evaluations."""
+    if not any(row[1] == "reference_snapshot" for row in connection.execute("PRAGMA table_info(character_decisions)")):
+        return "d.decision"
+    return """CASE WHEN json_extract(d.reference_snapshot,'$.learningDisabled')=1
+                   THEN 'cleared' ELSE d.decision END"""
+
+
 def records(connection, sql, parameters=()):
     cursor = connection.execute(sql, parameters)
     names = [column[0] for column in cursor.description]
@@ -117,7 +125,9 @@ def build_dataset(connection, cutoff: str, *, near_distance: int = 30,
         "SELECT id,content_hash,status,media_kind,perceptual_hash,perceptual_hash_quality FROM assets")}
     targets = {row["id"]: row for row in records(connection,
         "SELECT id,series_classification_id,display_name FROM character_targets")}
-    decisions = records(connection, "SELECT sequence,target_id,source_asset_id,asset_hash,decision,origin,created_at FROM character_decisions ORDER BY sequence")
+    decisions = records(connection, f"""SELECT sequence,target_id,source_asset_id,asset_hash,
+        {learning_decision_sql(connection)} AS decision,origin,created_at
+        FROM character_decisions d ORDER BY sequence""")
     latest, first_manual, histories = {}, {}, defaultdict(list)
     excluded = Counter()
     for row in decisions:

@@ -36,7 +36,8 @@ export function AnchoredPanel({ open, onOpenChange, trigger, title, description,
     const content = contentNode;
     if (!triggerNode || !content) return;
     const navigation = triggerNode.closest<HTMLElement>(".workspace-navigation");
-    const index = (anchor === "rail" ? triggerNode.closest<HTMLElement>(".workspace-rail") : null)
+    // The sidebar stays visible when its inner index is collapsed.
+    const index = (anchor === "rail" ? triggerNode.closest<HTMLElement>(".workspace-rail") ?? navigation : null)
       ?? triggerNode.closest<HTMLElement>(".workspace-index")
       ?? navigation?.querySelector<HTMLElement>(".workspace-index")
       ?? triggerNode;

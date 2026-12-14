@@ -59,7 +59,7 @@ function ReferenceThumb({ assetId, region, privacyMode }: { assetId: string; reg
  * Character panel body. References and their crops come first; automation state is
  * one line; rarely used settings sit in one closed disclosure. Saving is the host's footer.
  */
-export function CharacterRegistry({ draft, target, seriesId, libraryKey, privacyMode, busy, error, api, inspection, jumpRequest, reinforcement, onUndoReinforcement, automationStatus, management, onChange, onPick, onOpenReference, onRecommendReferences }: {
+export function CharacterRegistry({ draft, target, seriesId, libraryKey, privacyMode, busy, error, api, inspection, jumpRequest, reinforcement, onUndoReinforcement, management, onChange, onPick, onOpenReference, onRecommendReferences }: {
   draft: CharacterEditorDraft; target: CharacterTarget | null; seriesId?: string; libraryKey?: string; privacyMode: boolean; busy: boolean; error: string | null;
   api?: Pick<CharacterApi, "inspectReferenceRegions"> & Partial<Pick<CharacterApi, "targets" | "decide">>;
   inspection?: ReferenceRegionInspection;
@@ -69,8 +69,7 @@ export function CharacterRegistry({ draft, target, seriesId, libraryKey, privacy
   reinforcement?: ReferenceReinforcementState;
   onUndoReinforcement?: () => void;
   /** S36 state for this character, appended to the automation line. */
-  automationStatus?: string | null;
-  /** Host-owned rare actions (history refresh, conversion, S36 exclusion, FAULT) shown under 관리. */
+  /** Host-owned rare actions (history refresh, conversion, S36 exclusion) shown under 관리. */
   management?: ReactNode;
   onOpenReference?: (assetId: string) => void;
   onRecommendReferences?: () => void;
@@ -172,7 +171,7 @@ export function CharacterRegistry({ draft, target, seriesId, libraryKey, privacy
         onChange={referenceRegions => onChange({ ...draft, referenceRegions })} />}
     </section>
     {target && <div className="character-registry__automation">
-      <span>{target.manualOnly ? "수동" : draft.enabled ? "자동 인식 켜짐" : "자동 인식 꺼짐"}{automationStatus ? ` · ${automationStatus}` : ""}</span>
+      <span>{target.manualOnly ? "수동" : draft.enabled ? "자동 인식 켜짐" : "자동 인식 꺼짐"}</span>
       {!target.manualOnly && !draft.enabled && <Button size="sm" variant="ghost" disabled={busy} onClick={() => onChange({ ...draft, enabled: true })}>자동 인식 켜기</Button>}
     </div>}
     <details className="character-registry__section" open={!target ? true : undefined}>

@@ -169,17 +169,17 @@ describe('sorting a list',()=>{
 });
 
 describe('folder subtree',()=>{
-  it('shows the 미분류 / 전체 switch with both counts for a folder that has subfolders',async()=>{
+  it('shows the 전체 / 이 폴더만 switch with both counts for a folder that has subfolders',async()=>{
     render(<App/>);await openFolder(/^부모/);
     const scope=screen.getByRole('radiogroup',{name:'이미지 범위'});
-    const [direct,all]=within(scope).getAllByRole('radio');
-    expect(direct.getAttribute('aria-label')).toBe('미분류 2');expect(all.getAttribute('aria-label')).toBe('전체 9');
+    const [all,direct]=within(scope).getAllByRole('radio');
+    expect(direct.getAttribute('aria-label')).toBe('이 폴더만 2');expect(all.getAttribute('aria-label')).toBe('전체 9');
     expect(direct.getAttribute('aria-checked')).toBe('true');
     expect(params(lastPagePath()).has('subtree')).toBe(false);
-    // The subfolder shelf is there in 미분류.
+    // The subfolder shelf is visible in the direct view.
     expect(screen.getByRole('button',{name:/^자식/})).toBeTruthy();
   });
-  it('lists the folder with everything below it in 전체 and hides the shelf, as the PC does',async()=>{
+  it('lists the folder with everything below it in 전체 and keeps the shelf, as the PC does',async()=>{
     render(<App/>);await openFolder(/^부모/);
     const direct=screen.getByLabelText('자산 목록').getAttribute('data-identity');
     fireEvent.click(within(screen.getByRole('radiogroup',{name:'이미지 범위'})).getByRole('radio',{name:'전체 9'}));
@@ -187,12 +187,12 @@ describe('folder subtree',()=>{
     const query=params(lastPagePath());
     expect(query.get('subtree')).toBe('1');expect(query.getAll('classification_id')).toEqual(['p']);expect(query.has('cursor')).toBe(false);
     expect(screen.getByLabelText('자산 목록').getAttribute('data-identity')).not.toBe(direct);
-    expect(screen.queryByRole('button',{name:/^자식/})).toBeNull();
+    expect(screen.getByRole('button',{name:/^자식/})).toBeTruthy();
     expect(within(screen.getByRole('radiogroup',{name:'이미지 범위'})).getByRole('radio',{name:'전체 9'}).getAttribute('aria-checked')).toBe('true');
     // The header count follows the mode.
     expect(document.body.textContent).toContain('9');
     // And back.
-    fireEvent.click(within(screen.getByRole('radiogroup',{name:'이미지 범위'})).getByRole('radio',{name:'미분류 2'}));
+    fireEvent.click(within(screen.getByRole('radiogroup',{name:'이미지 범위'})).getByRole('radio',{name:'이 폴더만 2'}));
     await screen.findByText('tile-p1');
     expect(params(lastPagePath()).has('subtree')).toBe(false);
     expect(screen.getByRole('button',{name:/^자식/})).toBeTruthy();

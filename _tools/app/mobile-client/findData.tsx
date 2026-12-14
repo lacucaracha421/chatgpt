@@ -33,7 +33,13 @@ export function tabletFindEntries({works,artists,notes,folders,albums,tools=[],s
     ...works.map(work=>entry(`work-${work.item.id}`,'work',work.item.name,{kind:'work',id:work.item.id},{workType:work.item.type,keywords:work.item.originalTitle?[work.item.originalTitle]:[],context:FIND_WORK_TYPE_LABEL[work.item.type],icon:<AREA_ICONS.collections/>,work})),
     ...artists.filter(artist=>!artist.hidden).map(artist=>entry(`artist-${artist.id}`,'artist',artistName(artist),{kind:'artist',artist},{count:artist.assetCount,keywords:searchValues(artist),icon:<AREA_ICONS.artists/>,avatar:true,assetId:artist.coverAssetIds[0],contentRating:artist.coverContentRatings?.[artist.coverAssetIds[0]]??null})),
     ...notes.filter(note=>!note.deleted&&note.type!=='ledger-month'&&!isDayMemoNote(note)).map(note=>entry(`note-${note.id}`,'note',note.title.trim()||'제목 없는 메모',{kind:'note',id:note.id},{icon:<AREA_ICONS.notes/>})),
-    ...folders.map(folder=>entry(`place-folder-${folder.id}`,'place',folder.name,{kind:'place',view:entryView(folder)},{placeKind:folder.characterKind==='character'?'character':'folder',count:folder.asset_count,context:ancestorsOf(folders,folder.id).map(parent=>parent.name).join(' › ')||'폴더',icon:<FolderIcon/>})),
+    ...folders.map(folder=>{
+      const path=ancestorsOf(folders,folder.id).map(parent=>parent.name);
+      const kind=folder.characterExtras?null:folder.characterKind==='character'?'캐릭터':folder.characterKind==='group'?'그룹':folder.characterNode&&!folder.characterKind?'시리즈':null;
+      return entry(`place-folder-${folder.id}`,'place',folder.name,{kind:'place',view:entryView(folder)},{
+        placeKind:folder.characterKind==='character'?'character':'folder',count:folder.asset_count,placePath:path,
+        keywords:kind?[kind+' '+folder.name]:undefined,context:path.join(' › ')||'폴더',icon:<FolderIcon/>});
+    }),
     ...(albums?.adopted?albums.albums.map(album=>entry(`place-album-${album.id}`,'place',album.name,{kind:'place',view:albumView(albums,album)},{context:'앨범',icon:<RectangleStackIcon/>})):[]),
     ...tools.filter(tool=>tool.id!=='links'&&tool.id!=='settings').map(tool=>entry(tool.id,tool.group,tool.label,{kind:'tool',id:tool.id},{icon:tool.icon,count:tool.count,activity:tool.activity,keywords:MORE_KEYWORDS[tool.id]})),
     ...settingsSections.map(section=>entry(`settings-${section}`,'settings',`설정 › ${SETTINGS_SECTION_LABELS[section]}`,{kind:'settings',section},{icon:<AREA_ICONS.settings/>})),

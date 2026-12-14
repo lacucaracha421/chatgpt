@@ -87,6 +87,32 @@ fn group_extras_has_images(connection: &Connection, group_id: &str) -> Result<bo
     )?)
 }
 
+/// Append to the current membership inside the creation transaction.
+pub(super) fn add_new_member(
+    connection: &Connection,
+    group_id: &str,
+    series_id: &str,
+    target_id: &str,
+) -> Result<()> {
+    let mut group = groups_in(connection, Some(series_id))?
+        .into_iter()
+        .find(|group| group.id == group_id)
+        .ok_or(Error::Stale)?;
+    group.target_ids.push(target_id.to_owned());
+    save_character_group_in(
+        connection,
+        GroupDraft {
+            id: Some(group.id),
+            series_id: group.series_id,
+            expected_revision: Some(group.revision),
+            name: group.name,
+            target_ids: group.target_ids,
+            delete: false,
+        },
+    )?;
+    Ok(())
+}
+
 pub(super) fn save_character_group_in(
     connection: &Connection,
     draft: GroupDraft,

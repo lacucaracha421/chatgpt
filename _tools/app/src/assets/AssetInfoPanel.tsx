@@ -8,6 +8,7 @@ import { artistHandle } from "../artists/format";
 import { invalidateArtists, useAssetArtist } from "../artists/artistStore";
 import type { ArtistStyleSuggestion } from "../artists/types";
 import { AutoTagHighlights, AutoTagList, useAssetAutoTags } from "../autotags/AutoTagSections";
+import { IdentityHint } from "../characters/suggestions/IdentityHint";
 import { commandErrorMessage } from "../library/errorMessage";
 import { useLibrary } from "../library/LibraryContext";
 import type { AssetSummary, ClassificationEntry, CollectionSummary } from "../library/types";
@@ -198,7 +199,12 @@ export function AssetInfoPanel({
       <SectionLabel as="h3" title="같은 게시물" count={sourceGroup.length} />
       <div className="asset-inspector__source-group-strip">{sourceGroup.map((sibling) => <button key={sibling.id} type="button" className="asset-inspector__source-group-item" aria-label={`${sibling.title || sibling.originalName} 같은 게시물에서 열기`} aria-current={sibling.id === asset.id ? "true" : undefined} onClick={() => onOpenAsset?.(sibling)}>{!masked(sibling, requestedPrivacy) && <img src={assetThumbnailUrl(sibling)} alt="" loading="lazy" decoding="async" draggable={false} />}</button>)}</div>
     </section>}
-    <section className="asset-inspector__section" data-info-section="tags"><AutoTagHighlights state={autoTags.state} /><AutoTagList state={autoTags.state} /></section>
+    <section className="asset-inspector__section" data-info-section="tags">
+      <AutoTagHighlights state={autoTags.state} />
+      {!privacyMode && asset.media.kind === "image" && "__TAURI_INTERNALS__" in window &&
+        <IdentityHint assetIds={[asset.id]} />}
+      <AutoTagList state={autoTags.state} />
+    </section>
     {currentCollection && <CollectionInfo collection={currentCollection} />}
     {styleSuggestion && !styleSuggestionHidden && <AssetStyleSuggestionBox suggestion={styleSuggestion} privacyMode={privacyMode} pending={styleSuggestionPending} error={styleSuggestionError} onOpen={(id) => { void gateway.getAsset(id).then((item) => onOpenAsset?.(item), () => undefined); }} onAssign={() => void (async () => { if (!gateway.artists || styleSuggestionPending) return; setStyleSuggestionPending(true); setStyleSuggestionError(null); try { await gateway.artists.assignAssets([asset.id], { artistId: styleSuggestion.artist.id }); setStyleSuggestionHidden(true); invalidateArtists(); } catch (error) { setStyleSuggestionError(commandErrorMessage(error, "작가를 지정하지 못했습니다.")); } finally { setStyleSuggestionPending(false); } })()} onDismiss={() => void (async () => { if (!gateway.artists || styleSuggestionPending) return; setStyleSuggestionPending(true); setStyleSuggestionError(null); try { await gateway.artists.dismissStyleSuggestion([asset.id], styleSuggestion.artist.id); setStyleSuggestionHidden(true); invalidateArtists(); } catch (error) { setStyleSuggestionError(commandErrorMessage(error, "추천을 제외하지 못했습니다.")); } finally { setStyleSuggestionPending(false); } })()} />}
     {copyError && <Toast tone="error" onDismiss={() => setCopyError(null)}>{copyError}</Toast>}

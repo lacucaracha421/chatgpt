@@ -1,7 +1,8 @@
 import { useAutoTagInboxStatus } from "../autotags/useAutoTagInboxStatus";
 import { SectionLabel } from "../shared/ui/SectionLabel";
-import * as RadixDialog from "@radix-ui/react-dialog";
-import { ChartBarIcon, XMarkIcon } from "@heroicons/react/24/outline";
+import { AnchoredPanel } from "../shared/ui/AnchoredPanel";
+import { CountBadge } from "../shared/ui/Badge";
+import { ChartBarIcon } from "@heroicons/react/24/outline";
 import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "../shared/ui/Button";
 import type { AssetBrowserStatus } from "../assets/AssetBrowser";
@@ -14,7 +15,6 @@ import type { MetadataImportWork } from "../ingestion/metadataImport";
 import type { DropProgress, IngestionWork } from "../ingestion/useFileDrop";
 import { usePublicationJobs } from "../library/publicationJobs";
 import type { AssetView, AuthoritySyncHealth } from "../library/types";
-import { useBackHandler } from "../shared/navigation/BackNavigation";
 import type { SimilarityIndexState } from "../similarity/useSimilarityIndex";
 import { ActivityList } from "./ActivityList";
 import { useStatusActivities } from "./useStatusActivities";
@@ -66,7 +66,6 @@ export function StatusCenter({
 }: StatusCenterProps) {
   const [open, setOpenState] = useState(false);
   const setOpen = (next: boolean) => { setOpenState(next); onOpenChange?.(next); };
-  useBackHandler(() => setOpen(false), 90, open);
   const publicationJobs = Object.values(usePublicationJobs()).filter(Boolean);
   const inbox = useAutoTagInboxStatus();
 
@@ -101,7 +100,8 @@ export function StatusCenter({
     + Number(characterCounted) + Number(libraryVisible) + userWorks.length;
 
   const state = problemCount > 0 ? "attention" : activeCount > 0 ? "active" : workCount > 0 ? "available" : "idle";
-  const text = { attention: `문제 ${problemCount}`, active: `작업 ${activeCount}`, available: `결과 ${workCount}`, idle: "상태" }[state];
+  const text = { attention: "문제", active: "작업", available: "결과", idle: "상태" }[state];
+  const count = { attention: problemCount, active: activeCount, available: workCount, idle: 0 }[state];
   const label = {
     attention: `상태 · 문제 ${problemCount}개`,
     active: `상태 · 작업 ${activeCount}개 진행 중`,
@@ -118,32 +118,23 @@ export function StatusCenter({
     : activities.waiting.some(item => item.state === "paused") ? "waiting"
     : activities.problems.length ? "failed" : "idle");
 
-  return <RadixDialog.Root modal={false} open={open} onOpenChange={setOpen}>
-    <RadixDialog.Trigger asChild>
-      <button type="button" className="status-center__trigger" data-state-tone={state} aria-label={label} aria-description={description}>
-        {state === "active" ? <span className="status-center__spinner" aria-hidden="true" /> : <ChartBarIcon aria-hidden="true" />}
-        <span className="status-center__trigger-text">{text}</span>
-      </button>
-    </RadixDialog.Trigger>
-    <RadixDialog.Portal>
-      <RadixDialog.Content className="ui-anchored-panel status-center__panel" aria-modal={false} aria-describedby={undefined}
-        onEscapeKeyDown={(event) => { event.preventDefault(); event.stopPropagation(); setOpen(false); }}>
-        <div className="ui-anchored-panel__head">
-          <RadixDialog.Title>상태</RadixDialog.Title>
-          <RadixDialog.Close className="ui-button ui-button--icon ui-button--ghost" aria-label="상태 닫기"><XMarkIcon aria-hidden="true" /></RadixDialog.Close>
-        </div>
-        <div className="ui-anchored-panel__body status-center__body">
-          {cloud && <SyncBlock cloud={cloud} onOpenSettings={() => go({ kind: "settings", section: "connection" })} />}
-          <AuthoritySyncBlock summary={authority} onAcknowledge={onAcknowledgeAuthorityDrops} />
-          {connections?.(go)}
-          <StatusBlock title="작업">
-            <ActivityList sections={activities} />
-          </StatusBlock>
-          <LightweightBlock />
-        </div>
-      </RadixDialog.Content>
-    </RadixDialog.Portal>
-  </RadixDialog.Root>;
+  return <AnchoredPanel open={open} onOpenChange={setOpen} title="상태" anchor="rail"
+    trigger={<button type="button" className="graphite-channel status-center__trigger" data-state-tone={state} aria-label={label} aria-description={description}>
+      {state === "active" ? <i className="status-center__spinner" aria-hidden="true" /> : <ChartBarIcon aria-hidden="true" />}
+      <span>{text} </span>
+      {count > 0 && <CountBadge aria-hidden="true" variant={state === "attention" ? "orange" : "teal"} value={count} max={99} />}
+    </button>}
+  >
+    <div className="status-center__body">
+      {cloud && <SyncBlock cloud={cloud} onOpenSettings={() => go({ kind: "settings", section: "connection" })} />}
+      <AuthoritySyncBlock summary={authority} onAcknowledge={onAcknowledgeAuthorityDrops} />
+      {connections?.(go)}
+      <StatusBlock title="작업">
+        <ActivityList sections={activities} />
+      </StatusBlock>
+      <LightweightBlock />
+    </div>
+  </AnchoredPanel>;
 }
 
 function StatusBlock({ title, children }: { title: string; children: ReactNode }) {

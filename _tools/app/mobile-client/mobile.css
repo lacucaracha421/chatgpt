@@ -73,9 +73,8 @@ h1,h2,h3,p { margin:0; }
 .app-body:has(> .artists-layer) { position:relative; }
 .artists-layer { position:absolute; inset:0; z-index:35; display:flex; flex-direction:column; min-width:0; min-height:0; background:var(--color-bg); }
 .app-body[data-layer-covered] > .motion-stage { display:none; }
-/* Full-screen layers owned by a component (trash, similarity, transfer, FAULT) move through this wrapper. */
+/* Full-screen layers owned by a component (trash, similarity, transfer) move through this wrapper. */
 .tablet-layer { position:fixed; inset:0; z-index:180; }
-.tablet-layer.is-fault { z-index:200; }
 /* Home carries its own header inside its area view; the Home content takes the rest. */
 .motion-stage__view > .app-header { flex:none; }
 .motion-stage__view > .app-header + .library-main { height:auto; flex:1; min-height:0; }
@@ -162,7 +161,7 @@ h1,h2,h3,p { margin:0; }
 .welcome p { color:var(--color-muted); font-size:15px; line-height:1.9; }
 .welcome>.ui-button { margin-top:8px; min-width:230px; justify-content:space-between; }
 .welcome-footer { position:absolute; bottom:30px; font-size:10px; letter-spacing:3px; color:var(--color-muted); }.welcome-footer span { padding:0 15px; }
-/* Dialogs sit above the full-screen tablet layers (180) so a viewer opened from one is not hidden under it; toasts (190) and the fault layer (200) stay on top. */
+/* Dialogs sit above the full-screen tablet layers (180) so a viewer opened from one is not hidden under it; toasts (190) stay on top. */
 .ui-dialog__overlay { position:fixed; inset:0; background:#0009; z-index:185; }
 .ui-dialog { position:fixed; z-index:186; top:50%; left:50%; transform:translate(-50%,-50%); background:var(--color-sidebar); border:1px solid var(--color-border); border-radius:var(--radius-sm); width:min(540px,calc(100vw - 32px)); max-height:calc(100dvh - 48px); padding:24px; overflow:auto; box-shadow:var(--shadow-dialog); }
 .ui-dialog__title { font-size:21px; font-weight:500; margin:4px 0 12px; }

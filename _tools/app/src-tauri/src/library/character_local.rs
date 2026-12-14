@@ -15,6 +15,7 @@ pub(super) struct Visual {
     negative_groups: usize,
     contested: bool,
     head_distance: Option<f64>,
+    pub(super) whole_distance: Option<f64>,
     haruka_score: Option<f64>,
     verification: Option<Verification>,
 }
@@ -37,6 +38,7 @@ pub enum LocalHint {
     Name,
     Similar,
     Head,
+    WholeImage,
     Haruka,
     Feedback,
     Review,
@@ -63,7 +65,9 @@ fn rank(pixai: Option<f64>, visual: Option<Visual>, prior: Option<f64>) -> Optio
         .and_then(|v| v.margin);
     let supported = visual.is_some_and(|v| !v.contested && v.crop == v.margin_crop)
         && margin.is_some_and(|m| m > 0.0);
-    let (hint, strength) = if let Some(p) = pixai.filter(|p| *p >= 0.85) {
+    let (hint, strength) = if let Some(d) = visual.and_then(|v| v.whole_distance) {
+        (LocalHint::WholeImage, -d)
+    } else if let Some(p) = pixai.filter(|p| *p >= 0.85) {
         (
             if close && supported {
                 LocalHint::Agreement
@@ -219,6 +223,7 @@ mod tests {
             negative_groups: 3,
             contested: false,
             head_distance: None,
+            whole_distance: None,
             haruka_score: None,
             verification: None,
         };

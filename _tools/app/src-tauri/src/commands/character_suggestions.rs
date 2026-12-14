@@ -9,7 +9,26 @@ use crate::library::{
 use tauri::State;
 
 #[tauri::command]
+pub async fn identity_hint(
+    asset_ids: Vec<String>,
+    app: tauri::AppHandle,
+    state: State<'_, AppState>,
+) -> Result<Option<crate::library::identity_hint::Hint>, CommandError> {
+    let library = current_required(state)?;
+    let (script, settings) = super::characters::runtime_paths(&app)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let config =
+            crate::library::character_worker::RuntimeConfig::configured(script, &settings)?;
+        library.identity_hint(config, &asset_ids)
+    })
+    .await
+    .map_err(|_| super::background_task_error())?
+    .map_err(Into::into)
+}
+
+#[tauri::command]
 pub async fn discover_characters(
+    with_names: Option<bool>,
     app: tauri::AppHandle,
     state: State<'_, AppState>,
 ) -> Result<Discovery, CommandError> {
@@ -18,7 +37,7 @@ pub async fn discover_characters(
     tauri::async_runtime::spawn_blocking(move || {
         let config =
             crate::library::character_worker::RuntimeConfig::configured(script, &settings)?;
-        library.discover_characters(config)
+        library.discover_characters(config, with_names.unwrap_or_default())
     })
     .await
     .map_err(|_| super::background_task_error())?

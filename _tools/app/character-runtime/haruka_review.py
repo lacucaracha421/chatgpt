@@ -61,7 +61,7 @@ def _infer(model, path):
         opts.intra_op_num_threads = 3
         opts.add_session_config_entry("session.intra_op.allow_spinning", "0")
         providers = ["CPUExecutionProvider"]
-        if "DmlExecutionProvider" in model.encoder_for().feature.get_providers():
+        if hasattr(model, "encoder_for") and "DmlExecutionProvider" in model.encoder_for().feature.get_providers():
             providers.insert(0, "DmlExecutionProvider")
         model.haruka = ort.InferenceSession(str(weights), sess_options=opts, providers=providers)
     with Image.open(path) as source:

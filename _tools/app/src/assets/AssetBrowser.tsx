@@ -3,10 +3,12 @@ import { useAssetContextTarget } from "./useAssetContextTarget";
 import { pcPerfEnabled, pcFolderReady, pcFolderScope } from "../shared/pcPerfLog";
 import { useCoalescedRefreshVersion } from "../shared/useCoalescedRefreshVersion";
 import { libraryContextHandlers } from "./libraryContextItems";
+import { MoveToFolder } from "./MoveToFolder";
+import { AssetOrganizer } from "../characters/AssetOrganizer";
 import { bindMenuItems, imageActionDefs, uniqueSources } from "../shared/contextActions";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AreaPainted } from "../shared/motion/AreaSwitch";
-import { FolderIcon, FunnelIcon } from "@heroicons/react/24/outline";
+import { FolderIcon, FunnelIcon, UserGroupIcon } from "@heroicons/react/24/outline";
 import { ASSET_PAGE_SIZE } from "../library/constants";
 import { useLibrary } from "../library/LibraryContext";
 import { commandErrorMessage } from "../library/errorMessage";
@@ -37,7 +39,7 @@ import { AssetInfoPanel } from "./AssetInfoPanel";
 import { AssetInspector } from "./AssetInspector";
 import { useGraphite } from "../layout/AppShell";
 import { GalleryStatus } from "./GalleryStatus";
-import { AssetToolbar } from "./AssetToolbar";
+import { AssetToolbar, MEDIA_OPTIONS } from "./AssetToolbar";
 import { visibleTileRect, type TileRect } from "../shared/viewer/useViewerMotion";
 import { AssetViewer } from "./AssetViewer";
 import { CharacterAssignToast, markAssignedTiles, type CharacterAssignNoticeState } from "./characterAssignNotice";
@@ -53,9 +55,10 @@ import { moveAssetsToCharacters, type CharacterTarget } from "../characters/api"
 import { characterHubApi, type CharacterGroup, type CharacterHubApi, type CharacterSeries } from "../characters/hubApi";
 import { applySelectionGesture, emptySelection, focusAsset, moveSelectionFocus, reconcileSelection, selectAllLoaded, type SelectionGesture, type SelectionState } from "./selection";
 import { sortFolders } from "../classification/buildTree";
-import { FolderFilterHelp, FolderShelf } from "./FolderShelf";
+import { FolderFilterControl, FolderShelf } from "./FolderShelf";
 import { SegmentedControl } from "../shared/ui/SegmentedControl";
-import { SectionLabel } from "../shared/ui/SectionLabel";
+import { BrowsePath, ShelfDropContext } from "./BrowseHeader";
+import { BrowseFilters, ShelfTools } from "../shared/ui/BrowseLayout";
 import { descriptionSearchError, searchDescription } from "./descriptionSearch";
 import { prefetchedRead, publishAssetFolderFilters } from "./folderPrefetch";
 import type { AutoTagFilter } from "../autotags/types";
@@ -182,12 +185,13 @@ export function AssetBrowser({ durationFilter = "all", onDurationFilterChange, c
   const folderChildren = useMemo(() => plainFolderId
     ? sortFolders(classifications.filter(entry => entry.parentId === plainFolderId), classificationOrderIds)
     : [], [classifications, plainFolderId, classificationOrderIds]);
-  const folderEntry = plainFolderId ? classifications.find(entry => entry.id === plainFolderId) : undefined;
-  const shelfFolders = useMemo(() => {
-    if (!folderEntry?.isContainer) return folderChildren;
-    const registered = new Set(characterSeries.map(series => series.classificationId));
-    return folderChildren.filter(entry => registered.has(entry.id));
-  }, [folderEntry?.isContainer, folderChildren, characterSeries]);
+  const folderEntry = creationFolder;
+  const folderParent = folderEntry?.parentId ? classifications.find(entry => entry.id === folderEntry.parentId) : undefined;
+  const registered = useMemo(() => new Set(characterSeries.map(series => series.classificationId)), [characterSeries]);
+  const shelfFolders = folderEntry?.isContainer ? folderChildren.filter(entry => registered.has(entry.id)) : folderChildren;
+  const shelfLabel = folderEntry?.isContainer ? "시리즈" : "폴더";
+  const shelfDropId = useContext(ShelfDropContext);
+  const [folded, setFolded] = useState(false);
   const directOnly = directOnlyState.folderId === plainFolderId ? directOnlyState.value : true;
   const folderChildrenKey = folderChildren.map(entry => entry.id).sort().join(",");
   const [, updateFolderThumbnails] = useState(0);
@@ -642,33 +646,38 @@ export function AssetBrowser({ durationFilter = "all", onDurationFilterChange, c
     <Button variant="quiet" size="sm" onClick={onExitDescriptionSearch}>검색 해제</Button>
   </span>;
   const showNewest = () => { setPage(null); pageRef.current = null; setNewAssetsAvailable(false); refresh(); }; // no-flash-ok: 처음부터 보기 is an explicit restart
-  const folderShelfIntro = plainFolderId && directOnly && shelfFolders.length > 0 ? <>
-    <FolderShelf
-      label={`${folderEntry?.isContainer ? "시리즈" : "폴더"} ${shelfFolders.length.toLocaleString()}`}
+  const folderShelfIntro = view.kind === "unsorted" ? <AssetOrganizer folderlessCount={totalAssets}
+    series={characterSeries} classifications={classifications} targets={characterTargets} extras={characterExtras}
+    privacyMode={privacyMode} version={refreshVersion} onNavigate={onViewChange}
+    onChanged={() => { refresh(); onCharactersChanged(); }} />
+    : folderEntry && plainFolderId ? <>
+    {shelfFolders.length > 0 && <FolderShelf
+      className="browse-shelf"
+      accessory={<ShelfTools label={shelfLabel} folded={folded} setFolded={setFolded} />}
+      label={`${shelfLabel} ${shelfFolders.length.toLocaleString()}`}
       ariaLabel="하위 폴더"
       appearanceKey="classification-folders"
       entrance={false}
       reorder={onReorderFolders && shelfFolders.length === folderChildren.length ? { ids: shelfFolders.map(child => child.id), names: Object.fromEntries(shelfFolders.map(child => [child.id, child.name])), onReorder: ids => onReorderFolders(plainFolderId, ids) } : undefined}
-      cards={shelfFolders.map(child => <article className="folder-shelf__card" key={child.id} data-order-id={child.id} data-order-kind="folder">
-        <button type="button" className="folder-shelf__card-open" aria-label={`${child.name} 폴더 열기`} onClick={() => onViewChange?.({ kind: "classification", classificationId: child.id })}>
+      cards={shelfFolders.map(child => <article className="folder-shelf__card" key={child.id}
+        data-series-drop-id={registered.has(child.id) ? child.id : undefined}
+        data-drop-state={shelfDropId === child.id ? "valid" : undefined} data-order-id={child.id} data-order-kind="folder">
+        <button type="button" className="folder-shelf__card-open" aria-label={`${child.name} ${registered.has(child.id) ? "시리즈" : "폴더"} 열기`} onClick={() => onViewChange?.({ kind: "classification", classificationId: child.id })}>
           {folderThumbnails.get(child.id) && !privacyMode
             ? <StableImage draggable={false} loading="lazy" src={thumbnailUrl(folderThumbnails.get(child.id)!)} alt="" />
             : <span className="folder-shelf__placeholder"><FolderIcon aria-hidden="true" />{privacyMode ? "비공개 폴더" : folderThumbnails.get(child.id) === null ? "폴더 이미지 없음" : ""}</span>}
-          <strong><FolderIcon className="folder-shelf__icon" aria-hidden="true" /><span className="folder-shelf__name">{child.name}</span></strong>
-          {(child.totalAssetCount ?? child.assetCount) !== undefined && <small>{(child.totalAssetCount ?? child.assetCount)!.toLocaleString("ko-KR")}장</small>}
+          <strong>{registered.has(child.id) ? <UserGroupIcon className="folder-shelf__icon" aria-hidden="true" /> : <FolderIcon className="folder-shelf__icon" aria-hidden="true" />}<span className="folder-shelf__name">{child.name}</span></strong>
+          {(child.totalAssetCount ?? child.assetCount) !== undefined && <small className="folder-shelf__meta">{(child.totalAssetCount ?? child.assetCount)!.toLocaleString("ko-KR")}장</small>}
         </button>
       </article>)}
-    />
-    {/* The grid below is the folder's own images; name it with its count, like the shelf above (user 2026-10-15). */}
-    {folderEntry?.assetCount !== undefined && <SectionLabel className="asset-browser__direct-label" title="미분류" count={folderEntry.assetCount} unit="장" />}
+    />}
+    <BrowseFilters media={<SegmentedControl label="종류" options={MEDIA_OPTIONS} value={mediaFilter} onChange={changeMediaFilter} />}>
+      {folderChildren.length > 0 && <FolderFilterControl series={false} label="폴더 이미지 필터"
+        options={[{ value: "all", label: "전체", count: folderEntry.totalAssetCount }, { value: "direct", label: "이 폴더만", count: folderEntry.assetCount }]}
+        value={directOnly ? "direct" : "all"}
+        onChange={value => setDirectOnlyState({ folderId: plainFolderId, value: value === "direct" })} />}
+    </BrowseFilters>
   </> : null;
-  const folderFilterControl = plainFolderId && folderChildren.length > 0 ? <SegmentedControl
-      label="폴더 이미지 필터"
-      options={[{ value: "direct", label: "미분류", count: folderEntry?.assetCount }, { value: "all", label: "전체", count: folderEntry?.totalAssetCount }]}
-      value={directOnly ? "direct" : "all"}
-      onChange={value => setDirectOnlyState({ folderId: plainFolderId, value: value === "direct" })}
-      fullWidth
-    /> : null;
   // Outside the gallery (loading, empty, error) the shelf needs the gallery's own side padding.
   // Same padding as the gallery scroll area (layout-dependent gap + scrollbar lane), so the shelf does
   // not shift when the view moves between a loading/empty state and the gallery.
@@ -677,7 +686,7 @@ export function AssetBrowser({ durationFilter = "all", onDurationFilterChange, c
   const noMatchQuery = visiblePage?.noMatchQuery;
   const directOnlyEmpty = plainFolderId !== null && folderChildren.length > 0 && directOnly;
   const [dateGrouping] = useDateGrouping();
-  const perfGroupDates = dateGrouping && descriptionQuery === null && !folderShelfIntro && (visiblePage?.sort === "newest" || visiblePage?.sort === "oldest");
+  const perfGroupDates = dateGrouping && descriptionQuery === null && view.kind !== "unsorted" && !(directOnly && shelfFolders.length) && (visiblePage?.sort === "newest" || visiblePage?.sort === "oldest");
   useEffect(() => {
     if (!pcPerfEnabled() || !activePage || firstLoading) return;
     return pcFolderReady(pcFolderScope(view), perfHostRef.current, () => galleryFirstScreen(perfHostRef.current, visibleItems, {
@@ -697,7 +706,7 @@ export function AssetBrowser({ durationFilter = "all", onDurationFilterChange, c
       : visibleItems.length === 0
         ? directOnlyEmpty
           ? <>{folderHead}<EmptyState title="이 폴더에 바로 들어 있는 이미지가 없습니다">하위 폴더와 캐릭터의 이미지는 전체에서 볼 수 있어요.<Button onClick={() => setDirectOnlyState({ folderId: plainFolderId, value: false })}>전체 보기</Button></EmptyState></>
-          : <>{folderHead}<EmptyState title={view.kind === "album" ? "이 앨범에 자산 없음" : view.kind === "collection" ? "이 컬렉션에 자산 없음" : "자산 없음"}>{view.kind === "album" ? "원하는 자산을 이 앨범에 추가하세요." : view.kind === "collection" ? "원하는 자산을 이 컬렉션에 추가하세요." : "여기에 이미지와 영상 파일을 놓아 추가하세요."}</EmptyState></>
+          : <>{folderHead}<EmptyState title={view.kind === "unsorted" ? "폴더 정리 완료" : view.kind === "album" ? "이 앨범에 자산 없음" : view.kind === "collection" ? "이 컬렉션에 자산 없음" : "자산 없음"}>{view.kind === "unsorted" ? "모든 에셋에 폴더가 지정됐어요." : view.kind === "album" ? "원하는 자산을 이 앨범에 추가하세요." : view.kind === "collection" ? "원하는 자산을 이 컬렉션에 추가하세요." : "여기에 이미지와 영상 파일을 놓아 추가하세요."}</EmptyState></>
       : <ContextMenu items={contextItems} onOpenChange={contextTarget.onOpenChange}><div onContextMenu={contextTarget.onContextMenu} onKeyDown={contextTarget.onKeyDown} onPointerDownCapture={contextTarget.onPointerDownCapture} ref={resultsRef} data-search-results="" className="asset-browser__results" aria-busy={firstLoading && !visiblePage} inert={!activePage ? true : undefined}><AssetGallery scrubberHidden={viewerAssetId !== null} layout={galleryLayout} intro={<>{artistScope?.intro}{folderShelfIntro}</>} infoOpen={inspectorOpen} favoritesView={sort === "favorites" && descriptionQuery === null} groupDates={perfGroupDates} items={visibleItems} scopeKey={visiblePage?.queryKey} folderPath={galleryFolderPath} totalCount={styleSuggestionsOnly ? styleSuggestionAssets?.totalImages ?? null : visiblePage?.totalCount ?? null} selectedAssetIds={selection.ids} focusAssetId={selection.focusId} contextTargetId={contextTarget.targetId} targetRowHeight={thumbnailRowHeight} metadataVisible={metadataVisible} privacyMode={privacyMode} hasNextPage={Boolean(activePage && tailCursor !== null)} onLoadNextPage={loadNextPage} hasPreviousPage={Boolean(activePage && headCursor !== null)} onLoadPrevPage={loadPrevPage} onSelectionGesture={selectWithGesture} onFocusAsset={focusAssetOnly} onSelectAll={selectAll} onDeleteSelection={trashSelection} onClearSelection={clearSelection} onBackgroundClick={() => { clearSelection(); setInspectorOpen(false); }} onAssignCharacter={openCharacterPicker} onToggleFavorite={toggleFavorite} onToggleFocusedFavorite={toggleFocusedFavorite} onToggleInfo={() => setInspectorOpen((open) => !open)} onEscape={() => { if (inspectorOpen) setInspectorOpen(false); else clearSelection(); }} onMoveFocus={moveFocus} onOpen={openGalleryItem} onRetryVideo={(asset) => void gateway.retryVideoPreparation(asset.id).then(() => gateway.preparePendingVideos(1)).then(refresh).catch((error) => setMessage(commandErrorMessage(error, "미리보기 준비를 다시 시작하지 못했습니다.")))} onPointerDragStart={onPointerDragStart} onPointerDragMove={onPointerDragMove} onPointerDragEnd={onPointerDragEnd} onPointerDragCancel={onPointerDragCancel} /></div></ContextMenu>;
   // One step, no shift: while the artist intro is still the placeholder, the screen already painted stays as it was
   // (inert, same element, so nothing remounts); with nothing painted yet, the loading skeleton shows instead of
@@ -706,12 +715,15 @@ export function AssetBrowser({ durationFilter = "all", onDurationFilterChange, c
   const paintedResults = useRef<ReactNode>(null);
   if (!introPending) paintedResults.current = assetResults;
   const shownResults = introPending ? paintedResults.current ?? <>{folderHead}<Skeleton className="asset-browser__skeleton" label="자산을 불러오는 중" /></> : assetResults;
-  return <section ref={perfHostRef} className="asset-browser" aria-label="저장소" onKeyDown={event => {
+  return <section ref={perfHostRef} className="asset-browser browse-layout" data-folded={folded} aria-label="저장소" onKeyDown={event => {
     if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.key.toLowerCase() !== "i" || (event.target as HTMLElement).closest("input, textarea, select, [contenteditable='true']")) return;
     event.preventDefault(); setInspectorOpen(open => !open);
   }}>
     {newCharacter && creationFolder && <NewManualCharacter {...newCharacter} series={classifications.find(entry => entry.id === scopeSeriesId) ?? creationFolder} entries={classifications} onClose={() => setNewCharacter(null)} onSaved={target => { setNewCharacter(null); setCharacterOpen(false); clearSelection(); onCharactersChanged(); onMembershipChanged(); refresh(); onViewChange?.({ kind: "classification", classificationId: target.seriesClassificationId!, characterId: target.id }); }} />}
-    {<AssetToolbar title={descriptionQuery ?? artistScope?.title ?? (graphite && view.kind === "classification" && view.classificationId === null ? "모든 에셋" : undefined)} titleLeading={descriptionQuery !== null ? <Badge>이미지 내용</Badge> : undefined} scopeControl={folderFilterControl} scopeHelp={folderFilterControl ? <FolderFilterHelp inLabel /> : undefined} titleAccessory={descriptionQuery !== null ? descriptionAccessory : <>{folderEntry?.isContainer && <Badge>분류함</Badge>}{artistScope?.accessory}<AutoTagFilterBadges resultCount={activePage?.totalCount ?? null} /></>} galleryLayout={galleryLayout} onGalleryLayoutChange={onGalleryLayoutChange} view={view} classifications={classifications} albums={albums} collections={collections} sort={sort} mediaFilter={mediaFilter} aspectFilter={aspectFilter} durationFilter={durationFilter} onDurationFilterChange={onDurationFilterChange ? changeDurationFilter : undefined} metadataVisible={metadataVisible} privacyMode={privacyMode} onPrivacyModeChange={onPrivacyModeChange} thumbnailRowHeight={thumbnailRowHeight} hideThumbnailSize={graphite} onSortChange={onSortChange} onMediaFilterChange={changeMediaFilter} onAspectFilterChange={changeAspectFilter} onMetadataVisibleChange={onMetadataVisibleChange} onThumbnailRowHeightChange={onThumbnailRowHeightChange} onReshuffle={reshuffle} inspectorOpen={inspectorOpen} inspectorAvailable onInspectorOpenChange={setInspectorOpen} />}
+    {<AssetToolbar separateMediaFilter={!!folderEntry} titleContent={folderEntry && <BrowsePath name={folderEntry.name}
+      count={directOnly ? folderEntry.assetCount : folderEntry.totalAssetCount}
+      parents={[folderParent && { name: folderParent.name, secondary: true, onOpen: () => onViewChange?.({ kind: "classification", classificationId: folderParent.id }) }]} />}
+      title={descriptionQuery ?? artistScope?.title ?? (graphite && view.kind === "classification" && view.classificationId === null ? "모든 에셋" : undefined)} titleLeading={descriptionQuery !== null ? <Badge>이미지 내용</Badge> : undefined} titleAccessory={descriptionQuery !== null ? descriptionAccessory : <>{artistScope?.accessory}<AutoTagFilterBadges resultCount={activePage?.totalCount ?? null} /></>} galleryLayout={galleryLayout} onGalleryLayoutChange={onGalleryLayoutChange} view={view} classifications={classifications} albums={albums} collections={collections} sort={sort} mediaFilter={mediaFilter} aspectFilter={aspectFilter} durationFilter={durationFilter} onDurationFilterChange={onDurationFilterChange ? changeDurationFilter : undefined} metadataVisible={metadataVisible} privacyMode={privacyMode} onPrivacyModeChange={onPrivacyModeChange} thumbnailRowHeight={thumbnailRowHeight} hideThumbnailSize={graphite} onSortChange={onSortChange} onMediaFilterChange={changeMediaFilter} onAspectFilterChange={changeAspectFilter} onMetadataVisibleChange={onMetadataVisibleChange} onThumbnailRowHeightChange={onThumbnailRowHeightChange} onReshuffle={reshuffle} inspectorOpen={inspectorOpen} inspectorAvailable onInspectorOpenChange={setInspectorOpen} />}
     {newAssetsAvailable && <div role="status">새 자료가 있습니다. <Button size="sm" onClick={showNewest}>처음부터 보기</Button></div>}
     {message && <Toast actionLabel={undoAssetIds ? "되돌리기" : undefined} onAction={undoAssetIds ? undoTrash : undefined} actionDisabled={batchPending} onDismiss={() => dismissMessage(null)}>{message}</Toast>}
     {characterNotice && <CharacterAssignToast notice={characterNotice} privacyMode={privacyMode} busy={batchPending} onDismiss={() => setCharacterNotice(null)} onOpen={() => {
@@ -726,7 +738,10 @@ export function AssetBrowser({ durationFilter = "all", onDurationFilterChange, c
         {graphite && <GalleryStatus total={viewerTotalCount} selected={selectedIds.length} thumbnailRowHeight={thumbnailRowHeight}
           onOpen={activePage && focusedAsset ? () => openGalleryItem(focusedAsset) : undefined} />}
         {artistScope?.panel}
-        <SelectionBar view={view} onAssignArtist={gateway.artists ? () => setAssignOpen(true) : undefined} selectedCount={selectedIds.length} batchPending={batchPending} characterOpen={characterOpen} onCharacterToggle={toggleCharacterPicker} characterPicker={<CharacterAssignPicker assetIds={[...selectedIds]} targets={characterTargets} extras={seriesExtras} ensureExtras={characterExtrasApi.ensure} scopeSeriesId={scopeSeriesId} groups={characterGroups} classifications={classifications} counts={characterCounts} privacyMode={privacyMode} busy={batchPending} onCreate={creationFolder ? name => setNewCharacter({ name, assetIds: [...selectedIds] }) : undefined} onAssign={assignCharacters} onClose={() => setCharacterOpen(false)} />} onRemoveFromCollection={() => removeFromCollection()} onSetCover={() => selectedIds[0] && setCover(selectedIds[0])} onTrash={trashSelection} onClearSelection={clearSelection} />
+        <SelectionBar view={view} extraActions={(view.kind === "classification" || view.kind === "unsorted") &&
+          <MoveToFolder ids={selectedIds} folders={classifications} disabled={batchPending} onMoved={label => {
+            clearSelection(); setMessage(label); setUndoAssetIds(null); refresh(); onCharactersChanged();
+          }} />} onAssignArtist={gateway.artists ? () => setAssignOpen(true) : undefined} selectedCount={selectedIds.length} batchPending={batchPending} characterOpen={characterOpen} onCharacterToggle={toggleCharacterPicker} characterPicker={<CharacterAssignPicker assetIds={[...selectedIds]} targets={characterTargets} extras={seriesExtras} ensureExtras={characterExtrasApi.ensure} scopeSeriesId={scopeSeriesId} groups={characterGroups} classifications={classifications} counts={characterCounts} privacyMode={privacyMode} busy={batchPending} onCreate={creationFolder ? name => setNewCharacter({ name, assetIds: [...selectedIds] }) : undefined} onAssign={assignCharacters} onClose={() => setCharacterOpen(false)} />} onRemoveFromCollection={() => removeFromCollection()} onSetCover={() => selectedIds[0] && setCover(selectedIds[0])} onTrash={trashSelection} onClearSelection={clearSelection} />
         {currentNextError && <div className="asset-browser__next-error"><Toast tone="error">{currentNextError}</Toast><Button onClick={() => loadNextPage(true)}>다시 시도</Button></div>}
         {currentPrevError && <div className="asset-browser__next-error"><Toast tone="error">{currentPrevError}</Toast><Button onClick={() => loadPrevPage(true)}>다시 시도</Button></div>}
       </div>

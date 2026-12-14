@@ -10,6 +10,23 @@ import { useHorizontalWheel } from "./useHorizontalWheel";
 export type ShelfBridge = { locked: boolean; track: HTMLElement | null };
 export const ShelfBridgeContext = createContext<ShelfBridge | null>(null);
 
+/** Let the track pan first. Even at an edge or over the arrows, the wheel stays in the folder shelf. */
+export function useFolderShelfHost() {
+  const host = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const node = host.current;
+    if (!node) return;
+    const contain = (event: WheelEvent) => {
+      if (event.ctrlKey || event.defaultPrevented) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    node.addEventListener("wheel", contain, { passive: false });
+    return () => node.removeEventListener("wheel", contain);
+  }, []);
+  return host;
+}
+
 type ShelfScrollerProps = {
   children: ReactNode;
   previousLabel?: string;
@@ -77,7 +94,8 @@ export function ShelfScroller({ children, previousLabel = "이전 발매 예정"
       const goal = target.current;
       if (goal === null || !track.current) { frame.current = null; return; }
       const distance = goal - track.current.scrollLeft;
-      if (Math.abs(distance) < 0.5) { track.current.scrollLeft = goal; frame.current = null; target.current = null; return; }
+      // Finish before the browser rounds the remaining 22% step down to zero.
+      if (Math.abs(distance) <= 3) { track.current.scrollLeft = goal; frame.current = null; target.current = null; return; }
       track.current.scrollLeft += distance * 0.22;
       frame.current = requestAnimationFrame(step);
     };
@@ -86,7 +104,7 @@ export function ShelfScroller({ children, previousLabel = "이전 발매 예정"
   useEffect(() => stop, []);
 
   const bindWheel = useHorizontalWheel({
-    releaseAtEdges,
+    edgeBehavior: releaseAtEdges ? "release" : "gesture",
     getLeft: () => target.current ?? track.current?.scrollLeft ?? 0,
     pan: delta => easeTo((target.current ?? track.current?.scrollLeft ?? 0) + (wholeCards && cardStep.current ? Math.sign(delta) * Math.max(cardStep.current, Math.abs(delta) * 1.6) : delta * 1.6)),
   });

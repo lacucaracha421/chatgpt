@@ -29,6 +29,86 @@ def dataset():
 
 
 class ShadowTests(unittest.TestCase):
+    def test_extra_head_splits_a_merged_body_without_cropping_the_neighbors_face(self):
+        from anime_head import additional_vectors
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "source.png"
+            path.write_bytes(b"source")
+            h = hashlib.sha256(path.read_bytes()).hexdigest()
+            encoder = Mock()
+            encoder.extract.return_value = feature(h, 0, 1, 2)
+            model = SimpleNamespace(head_detector=object(), encoder_for=lambda: encoder)
+            request = {"hash": h, "path": str(path), "mediaKind": "image"}
+            heads = [(20, 5, 60, 45), (20, 50, 60, 90), (90, 30, 120, 60)]
+            with patch("anime_head.rgb", return_value=SimpleNamespace(size=(130, 100))), \
+                    patch("anime_head.detect", return_value=heads):
+                result = additional_vectors(model, request, feature(h, 0, 1), lambda: False)
+            self.assertEqual(len(result), 3)
+            upper, lower, _ = encoder.extract.call_args.args[2]
+            self.assertLessEqual(upper[3], heads[1][1])
+            self.assertGreaterEqual(upper[3], heads[0][3])
+            self.assertLessEqual(lower[1], heads[1][1])
+
+    def test_shared_witness_cannot_decide_between_two_similar_characters(self):
+        from anime_head import add_matches
+        query = feature("a"*64, 0).vectors
+        def witness(distance):
+            v = query[0].copy()
+            v[0] = 1 - 2*distance
+            v[1] = np.sqrt(1 - v[0]**2)
+            return v
+        # The same crop has two names. Its vote narrows the gap below 0.02.
+        shared = witness(.05)
+        pools = {name: {"shared": shared, **{str(i): witness(d) for i in range(3)}}
+                 for name, d in (("first", .11), ("second", .137))}
+        evidence = {}
+        add_matches(pools, {}, query, evidence, lambda: False)
+        self.assertEqual(set(evidence), {"first"})
+        self.assertAlmostEqual(evidence["first"]["headDistance"], .11, places=5)
+
+    def test_missing_body_recovers_heads_or_whole_frame_for_review_only(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            path = root / "image.png"
+            path.write_bytes(b"source")
+            h = hashlib.sha256(path.read_bytes()).hexdigest()
+            cache = S36FeatureCache(root, cleanup=False)
+            fallback = feature(h, 0)
+            fallback.fallback, fallback.boxes = True, []
+            cache.write(fallback)
+            data = dataset()
+            data["targets"].append({"id": "other", "series_id": "s", "enabled": True})
+            data["references"] = []
+            for i, c in enumerate("abcdef"):
+                cache.write(feature(c*64, i//3))
+                data["references"].append({"target_id": "t" if i < 3 else "other",
+                                           "asset_hash": c*64, "kind": "anchor"})
+            snapshot = root / "snapshot.json"
+            snapshot.write_text(json.dumps(data))
+            request = {"featureId": feature_id(), "targets": ["t", "other"],
+                       "snapshotPath": str(snapshot), "assetId": "asset", "hash": h,
+                       "path": str(path), "mediaKind": "image", "scoredAt": "2026-02-01T00:00:00Z"}
+            encoder = Mock()
+            encoder.extract.return_value = feature(h, 0, 1)
+            model = SimpleNamespace(cache_root=root, head_detector=object(),
+                                    encoder_for=Mock(return_value=encoder))
+            boxes = [(5, 5, 25, 25), (50, 5, 70, 25)]
+            with patch("anime_head.rgb", return_value=SimpleNamespace(size=(80, 60))), \
+                    patch("anime_head.detect", side_effect=[boxes, []]):
+                heads = handle(model, request)
+                whole = handle(model, request)
+            self.assertEqual({t: v["headDistance"] for t, v in heads["localVisual"].items()},
+                             {"t": 0., "other": 0.})
+            self.assertEqual(set(whole["localVisual"]), {"t"})
+            self.assertEqual(whole["localVisual"]["t"]["wholeDistance"], 0.)
+            for response in (heads, whole):
+                self.assertFalse(response["queryAvailable"])
+                self.assertEqual(response["scores"], {"t": None, "other": None})
+                self.assertEqual(response["crops"], {})
+            encoder.extract.assert_called_once()
+            model.head_detector = None
+            self.assertEqual(handle(model, request)["localVisual"], {})
+
     def test_two_heads_add_review_evidence_without_replacing_body_or_publication_scores(self):
         data = dataset()
         data["targets"].append({"id": "other", "series_id": "s", "enabled": True})

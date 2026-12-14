@@ -45,23 +45,20 @@ async function mount() {
   return { ...result, folders, counts, browse, gateway, confirmSource };
 }
 
-it("starts confirmation and readiness only after the page and shelf swap, without awaiting them", async () => {
-  const pendingReadiness = deferred<Awaited<ReturnType<typeof s36PublicationApi.readiness>>>();
-  const readiness = vi.spyOn(s36PublicationApi, "readiness").mockReturnValue(pendingReadiness.promise);
+it("defers confirmation until the page and shelf swap and skips per-character readiness", async () => {
+  const readiness = vi.spyOn(s36PublicationApi, "readiness").mockResolvedValue([]);
   const { container, folders, counts, confirmSource } = await mount();
   const confirmation = vi.spyOn(confirmSource, "counts");
   const pendingConfirmation = deferred<Awaited<ReturnType<typeof confirmSource.counts>>>();
   confirmation.mockReturnValue(pendingConfirmation.promise);
   expect(confirmation).not.toHaveBeenCalled();
-  expect(readiness).not.toHaveBeenCalled();
   await act(async () => { folders.resolve([]); });
   expect(confirmation).not.toHaveBeenCalled();
-  expect(readiness).not.toHaveBeenCalled();
   await act(async () => { counts.resolve({ targets: {} }); });
   await waitFor(() => expect(viewReady(container)).toBe(true));
-  await waitFor(() => { expect(confirmation).toHaveBeenCalledTimes(1); expect(readiness).toHaveBeenCalledTimes(1); });
+  await waitFor(() => { expect(confirmation).toHaveBeenCalledTimes(1); expect(readiness).not.toHaveBeenCalled(); });
   expect(viewReady(container)).toBe(true);
-  await act(async () => { pendingConfirmation.resolve({ recognition: 0, tag: 0, recheck: 0 }); pendingReadiness.resolve([]); });
+  await act(async () => { pendingConfirmation.resolve({ recognition: 0, tag: 0, recheck: 0 }); });
 });
 
 it("updates known character counts in place while global reads refresh in the background", async () => {
@@ -127,12 +124,12 @@ it("keeps the outgoing scroll position through publication of the next filter pa
   fireEvent.scroll(scroller);
   const page = deferred<{ items: typeof fixtureAssets; nextCursor: null; totalCount: number }>();
   browse.mockReturnValue(page.promise);
-  await userEvent.click(within(screen.getByRole("radiogroup", { name: "시리즈 이미지 필터" })).getByRole("radio", { name: "전체" }));
+  await userEvent.click(within(screen.getByRole("radiogroup", { name: "시리즈 이미지 필터" })).getByRole("radio", { name: "미정리" }));
   expect(scroller.scrollTop).toBe(300);
   expect(container.querySelector(".series-gallery")?.closest("[inert]")).not.toBeNull();
   const items = Array.from({ length: 120 }, (_, index) => ({ ...fixtureAssets[index % fixtureAssets.length], id: `all-${index}` }));
   await act(async () => { page.resolve({ items, nextCursor: null, totalCount: items.length }); });
-  await screen.findByRole("radio", { name: "전체 120" });
+  await screen.findByRole("radio", { name: "미정리 120" });
   expect(scroller.scrollTop).toBe(300);
 });
 
@@ -150,7 +147,7 @@ it.each([false, true])("switches the real series shelf only after folders, sugge
     excludedAssets: async () => ({ items: [], nextCursor: null, totalCount: 0 }) } as unknown as CharacterHubApi;
   const confirmSource = confirmSourceFor();
   const gateway = {} as LibraryGateway;
-  const element = (id: string) => <LibraryProvider gateway={gateway}><SeriesBrowser
+  const element = (id: string) => <LibraryProvider gateway={gateway}><SeriesBrowser organize
     series={{ classificationId: id, heroAssetId: null, autoClassify: true }} targets={targets}
     groups={[{ id: "next-group", seriesId: "next", name: "Next group", revision: 1, targetIds: ["next-1"] }]}
     classifications={fixtureClassifications} galleryLayout="masonry" privacyMode={false} metadataVisible thumbnailRowHeight={180} refreshVersion={id === "next" ? 1 : 0}

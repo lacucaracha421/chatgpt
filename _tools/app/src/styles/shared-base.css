@@ -372,6 +372,16 @@ input:disabled {
   width: min(56rem, calc(100vw - var(--space-6)));
 }
 
+.ui-dialog--workspace {
+  box-sizing: border-box;
+  display: flex;
+  width: min(82rem, calc(100vw - var(--space-6)));
+  height: min(52rem, calc(100vh - var(--space-6)));
+  padding: 0;
+  overflow: hidden;
+}
+
+.ui-dialog--workspace > .ui-dialog__title,
 .ui-dialog--fullscreen > .ui-dialog__title {
   position: absolute;
   width: 1px;

@@ -573,6 +573,7 @@ pub async fn save_character_target(
 #[tauri::command]
 pub async fn save_character_settings(
     request: CharacterSettingsDraft,
+    group_id: Option<String>,
     strict_selection: Option<bool>,
     app: tauri::AppHandle,
     state: State<'_, AppState>,
@@ -603,9 +604,12 @@ pub async fn save_character_settings(
                 &config,
             )?;
         }
-        library
-            .save_character_settings(request, strict_selection.unwrap_or(false))
-            .map_err(Into::into)
+        let strict = strict_selection.unwrap_or(false);
+        match group_id {
+            Some(id) => library.save_character_settings_in_group(request, strict, Some(&id)),
+            None => library.save_character_settings(request, strict),
+        }
+        .map_err(Into::into)
     })
     .await
     .map_err(|_| super::background_task_error())?
@@ -705,12 +709,20 @@ pub async fn move_assets_to_character(
 #[tauri::command]
 pub async fn move_assets_to_characters(
     targets: Vec<CharacterMoveTarget>,
+    replace: Option<CharacterMoveTarget>,
     asset_ids: Vec<String>,
     state: State<'_, AppState>,
 ) -> Result<u64, CommandError> {
     let library = current_required(state)?;
     tauri::async_runtime::spawn_blocking(move || {
-        library.move_assets_to_characters(targets, asset_ids)
+        if let Some(source) = replace {
+            let [destination] = targets.as_slice() else {
+                return Err(crate::library::characters::Error::Invalid("이동할 곳을 한 곳만 선택해 주세요."));
+            };
+            library.correct_character_assignment(source, destination.clone(), asset_ids)
+        } else {
+            library.move_assets_to_characters(targets, asset_ids)
+        }
     })
     .await
     .map_err(|_| super::background_task_error())?
@@ -779,6 +791,30 @@ pub async fn save_character_series(
         .map_err(|_| super::background_task_error())?
         .map_err(Into::into)
 }
+#[tauri::command]
+pub async fn series_header_counts(
+    series_id: String,
+    state: State<'_, AppState>,
+) -> Result<[i64; 3], CommandError> {
+    let library = current_required(state)?;
+    tauri::async_runtime::spawn_blocking(move || library.series_header_counts(&series_id))
+        .await
+        .map_err(|_| super::background_task_error())?
+        .map_err(Into::into)
+}
+
+#[tauri::command]
+pub async fn character_relations_for_asset(
+    asset_id: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<String>, CommandError> {
+    let library = current_required(state)?;
+    tauri::async_runtime::spawn_blocking(move || library.character_relations_for_asset(&asset_id))
+        .await
+        .map_err(|_| super::background_task_error())?
+        .map_err(Into::into)
+}
+
 #[tauri::command]
 pub async fn browse_character_assets(
     query: crate::library::character_hub::BrowseQuery,
@@ -1004,13 +1040,17 @@ pub async fn convert_character_to_folder(
 #[tauri::command]
 pub async fn create_manual_character(
     request: crate::library::character_workflow::ManualCharacterRequest,
+    group_id: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<crate::library::characters::Target, CommandError> {
     let library = current_required(state)?;
-    tauri::async_runtime::spawn_blocking(move || library.create_manual_character(request))
-        .await
-        .map_err(|_| super::background_task_error())?
-        .map_err(Into::into)
+    tauri::async_runtime::spawn_blocking(move || match group_id {
+        Some(id) => library.create_manual_character_in_group(request, &id),
+        None => library.create_manual_character(request),
+    })
+    .await
+    .map_err(|_| super::background_task_error())?
+    .map_err(Into::into)
 }
 
 #[tauri::command]

@@ -526,6 +526,18 @@ it("rejects alone without moving, even outside the series", async () => {
   expect(decisions.move).not.toHaveBeenCalled();
 });
 
+it("excludes a correct cameo without moving the file or counting it as wrong, and supports undo", async () => {
+  const { decisions } = singleFixture({ tags: [tagItem("cameo")], folders: { cameo: ["other"] } }, hinaScope);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: /맞지만 분류 제외/ }));
+  await stored(() => expect(decisions.decide).toHaveBeenCalledWith(request("hina", "cameo", "classification_excluded")));
+  expect(decisions.move).not.toHaveBeenCalled();
+  expect(await screen.findByText("맞음 0 · 아님 0 · 분류 제외 1")).toBeInTheDocument();
+  await user.keyboard("z");
+  await stored(() => expect(decisions.decide).toHaveBeenLastCalledWith(request("hina", "cameo", "cleared")));
+  expect(await screen.findByRole("heading", { level: 3, name: "히나?" })).toBeInTheDocument();
+});
+
 it("skips to the next image in the single view and undoes the last judgment", async () => {
   const { decisions } = await fixture({ candidates: [shadowItem("c1", "hina", "히나"), shadowItem("c2", "hina", "히나")] });
   const user = userEvent.setup();

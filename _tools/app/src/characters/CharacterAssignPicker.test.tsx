@@ -148,10 +148,10 @@ it("offers 기타 for the series and for each group, creating a missing one when
   render(<CharacterAssignPicker assetIds={["a"]} targets={targets} groups={groups} classifications={series} counts={{ ...counts, "extras-series": 12 }}
     scopeSeriesId="blue" privacyMode={false} onAssign={onAssign} onClose={vi.fn()} extras={[seriesExtras]} ensureExtras={ensureExtras}
     loadSuggestions={vi.fn().mockResolvedValue([])} />);
-  // The stored name is "<group or series> 기타"; every row says just 기타.
+  // The two destinations explain what the image will be filed under.
   const groupRows = await screen.findByRole("group", { name: "방과후 스위츠부" });
-  const groupExtras = within(groupRows).getByRole("option", { name: /^기타/ });
-  expect(screen.getByRole("option", { name: "기타 · 12" })).toBeVisible();
+  const groupExtras = within(groupRows).getByRole("option", { name: /^기타 · 그룹/ });
+  expect(screen.getByRole("option", { name: "기타 · 시리즈 · 12" })).toBeVisible();
   expect(screen.queryByText(/블루 아카이브 기타/)).not.toBeInTheDocument();
   // It is the last row of its group and of the series.
   const rows = within(groupRows).getAllByRole("option");
@@ -167,7 +167,7 @@ it("offers no 기타 rows unless the owner opts in", async () => {
   render(<CharacterAssignPicker assetIds={["a"]} targets={targets} groups={groups} classifications={series} counts={counts}
     scopeSeriesId="blue" privacyMode={false} onAssign={vi.fn()} onClose={vi.fn()} loadSuggestions={vi.fn().mockResolvedValue([])} />);
   await screen.findByRole("group", { name: "방과후 스위츠부" });
-  expect(screen.queryByRole("option", { name: /^기타/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("option", { name: /^기타 · 그룹/ })).not.toBeInTheDocument();
 });
 
 const pokemon: ClassificationEntry[] = [{ id: "pokemon", kind: "work", name: "포켓몬스터", parentId: null, iconKey: null, colorKey: null }];
@@ -258,7 +258,7 @@ it("finds another series' group that holds only a 기타 and assigns to its exis
   await user.type(screen.getByRole("searchbox", { name: "캐릭터 찾기" }), "미호요");
   expect(screen.queryByText("검색 결과 없음")).not.toBeInTheDocument();
   const group = screen.getByRole("group", { name: "미호요" });
-  await user.click(within(group).getByRole("option", { name: "기타 · 5" }));
+  await user.click(within(group).getByRole("option", { name: "기타 · 그룹 · 5" }));
   await waitFor(() => expect(onAssign).toHaveBeenCalledWith([expect.objectContaining({ id: "extras-mihoyo" })]));
   expect(ensureExtras).not.toHaveBeenCalled();
 });
@@ -275,7 +275,7 @@ it("lists another series' empty group with a 기타 row that is created when cho
   // Searching inside the scope falls through to the other series' results.
   await user.type(await screen.findByRole("searchbox", { name: "캐릭터 찾기" }), "빈 그룹");
   expect(screen.getByText("기타 게임 · 폴더 옮김")).toBeVisible();
-  await user.click(screen.getByRole("option", { name: /^기타/ }));
+  await user.click(screen.getByRole("option", { name: /^기타 · 그룹/ }));
   await waitFor(() => expect(ensureExtras).toHaveBeenCalledWith("etc-game", "empty"));
   await waitFor(() => expect(onAssign).toHaveBeenCalledWith([expect.objectContaining({ id: "extras-created" })]));
 });
@@ -292,6 +292,6 @@ it("finds a group's 기타 by the group name when opened from a container such a
     loadSuggestions={vi.fn().mockResolvedValue([])} />);
   await user.type(await screen.findByRole("searchbox", { name: "캐릭터 찾기" }), "미호요");
   expect(screen.queryByText("검색 결과 없음")).not.toBeInTheDocument();
-  await user.click(screen.getAllByRole("option", { name: /^기타/ })[0]);
+  await user.click(screen.getAllByRole("option", { name: /^기타 · 그룹/ })[0]);
   await waitFor(() => expect(onAssign).toHaveBeenCalledWith([expect.objectContaining({ id: "extras-mihoyo" })]));
 });

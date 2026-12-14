@@ -1,7 +1,7 @@
 import type { AlbumEntry, ClassificationEntry } from "../library/types";
 import type { ClassificationDropTarget, InternalDragPayload } from "../shared/interaction/pointerDrag";
 
-export type SidebarDropTarget = Exclude<ClassificationDropTarget, { kind: "character" }>;
+export type SidebarDropTarget = Exclude<ClassificationDropTarget, { kind: "character" }> & { shelf?: true };
 
 /** The row without the gap its own drop mark opens above or below it (the rows part there), so the half the pointer is in does not flip while the gap opens. */
 function rowBox(element: HTMLElement) {
@@ -25,7 +25,12 @@ function groupTargetAt(x: number, y: number, payload: Extract<InternalDragPayloa
 
 export function sidebarTargetAt(x: number, y: number, payload: InternalDragPayload, entries: ClassificationEntry[], albums: AlbumEntry[]): SidebarDropTarget | null {
   if (payload.kind === "character-group") return groupTargetAt(x, y, payload);
-  const element = document.elementFromPoint?.(x, y)?.closest<HTMLElement>("[data-classification-id], [data-album-id]");
+  const element = document.elementFromPoint?.(x, y)?.closest<HTMLElement>("[data-classification-id], [data-album-id], [data-series-drop-id]");
+  const seriesId = element?.dataset.seriesDropId;
+  if (seriesId) {
+    if (payload.kind !== "assets" || element?.closest("[inert]") || !entries.some(entry => entry.id === seriesId)) return null;
+    return { kind: "classification", entryId: seriesId, position: "inside", valid: true, shelf: true };
+  }
   const kind = element?.dataset.albumId ? "album" : "classification";
   const entryId = kind === "album" ? element?.dataset.albumId : element?.dataset.classificationId;
   if (!element || !entryId) return null;

@@ -261,7 +261,7 @@ it("swaps at the cap and holds the still-loading first-screen images for one sha
   expect(animate).not.toHaveBeenCalled();
 }, 5000);
 
-it("opens a series from a plain folder only once its suggestion cards are in the shelf", async () => {
+it("opens the unsorted series view from a plain folder once its suggestion cards are ready", async () => {
   const suggestions = deferred<Awaited<ReturnType<typeof suggestionApi.list>>>();
   vi.mocked(suggestionApi.list).mockReturnValue(suggestions.promise);
   const api = createCharacterFixture(), targets = await api.targets();
@@ -270,7 +270,7 @@ it("opens a series from a plain folder only once its suggestion cards are in the
     excludedAssets: async () => ({ items: [], nextCursor: null, totalCount: 0 }) } as unknown as CharacterHubApi;
   const confirmSource = confirmSourceFor();
   const view = render(<LibraryProvider gateway={{} as LibraryGateway}><FolderKindSwitch kind="plain"><Browser name="엔필" images={[]} /></FolderKindSwitch></LibraryProvider>);
-  view.rerender(<LibraryProvider gateway={{} as LibraryGateway}><FolderKindSwitch kind="series"><SeriesBrowser
+  view.rerender(<LibraryProvider gateway={{} as LibraryGateway}><FolderKindSwitch kind="series"><SeriesBrowser organize
     series={{ classificationId: "series", heroAssetId: null, autoClassify: true }} targets={targets}
     classifications={fixtureClassifications} galleryLayout="masonry" privacyMode={false} metadataVisible thumbnailRowHeight={180} refreshVersion={0}
     onGalleryLayoutChange={() => undefined} onPrivacyModeChange={() => undefined} onMetadataVisibleChange={() => undefined}
@@ -285,5 +285,5 @@ it("opens a series from a plain folder only once its suggestion cards are in the
     bothCount: 7, canaryCount: 7, pixaiCount: 7, insideCount: 7, sampleAssetIds: ["sample-a"] }]); });
   await waitFor(() => expect(series.closest("[data-preparing]")).toBeNull());
   expect(browser("엔필")).toBeNull();
-  expect(series.querySelector(".character-suggestion-tile__mosaic")).not.toBeNull();
+  expect(screen.getByRole("button", { name: /new suggestion 제안 7장/ })).toBeVisible();
 });

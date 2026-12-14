@@ -25,7 +25,7 @@ describe("buildAutoTagView", () => {
     const tags = [model("vertin_(reverse:1999)", 0.91, "character"), model("sonetto_(reverse:1999)", 0.6, "character"), model("smile", 0.8)];
     const view = buildAutoTagView({ hasConfirmedCharacter: false, tags });
     expect(view.characters.map((chip) => chip.tag)).toEqual(["vertin_(reverse:1999)"]);
-    expect(view.characters[0]).toMatchObject({ guessed: true, label: "Vertin", group: "character" });
+    expect(view.characters[0]).toMatchObject({ guessed: true, label: "버틴", group: "character" });
     expect(view.groups[0].key).toBe("character");
     const confirmed = buildAutoTagView({ hasConfirmedCharacter: true, tags });
     expect(confirmed.characters).toEqual([]);
@@ -43,13 +43,13 @@ describe("buildAutoTagView", () => {
 
 describe("character names", () => {
   it("derives the series from the qualifier or the explicit map", () => {
-    expect(characterName("vertin_(reverse:1999)")).toBe("Vertin");
+    expect(characterName("vertin_(reverse:1999)")).toBe("버틴");
     expect(characterSeries("vertin_(reverse:1999)")).toBe("리버스:1999");
     expect(characterSeries("asuna_(blue_archive)")).toBe("블루 아카이브");
     expect(characterSeries("ellen_joe")).toBe("젠레스 존 제로");
-    expect(characterName("ellen_joe")).toBe("Ellen Joe");
+    expect(characterName("ellen_joe")).toBe("엘렌 조");
     expect(characterSeries("elysia_(herrscher_of_human:_ego)_(honkai_impact)")).toBe("붕괴3rd");
-    expect(characterName("elysia_(herrscher_of_human:_ego)_(honkai_impact)")).toBe("Elysia");
+    expect(characterName("elysia_(herrscher_of_human:_ego)_(honkai_impact)")).toBe("엘리시아");
     expect(characterSeries("kiana_kaslana_(herrscher_of_finality)")).toBe("붕괴3rd");
     expect(characterSeries("chief_(path_to_nowhere)")).toBe("Path To Nowhere");
     expect(characterSeries("unknown_person")).toBeNull();
@@ -72,7 +72,8 @@ describe("searchAutoTags", () => {
     expect(searchAutoTags(entries, "오드").map((entry) => entry.label)).toEqual(["오드아이"]);
     expect(searchAutoTags(entries, "hetero").map((entry) => entry.tag)).toEqual(["heterochromia"]);
     expect(searchAutoTags(entries, "black thigh").map((entry) => entry.tag)).toEqual(["black_thighhighs"]);
-    expect(searchAutoTags(entries, "vertin")[0]).toMatchObject({ label: "Vertin" });
+    expect(searchAutoTags(entries, "vertin")[0]).toMatchObject({ label: "버틴" });
+    expect(searchAutoTags(entries, "버틴")[0]).toMatchObject({ tag: "vertin_(reverse:1999)" });
   });
   it("skips hidden tags and, when asked, tags without assets", () => {
     expect(searchAutoTags(entries, "water")).toEqual([]);

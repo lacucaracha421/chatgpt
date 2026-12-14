@@ -347,7 +347,7 @@ export function CharacterGroups({ seriesId, members, groups: providedGroups, act
       entrance={false}
       cards={cards}
       accessory={headerAccessory}
-      className="series-characters"
+      className="series-characters browse-shelf"
       labelClassName="character-group-heading"
       ariaLabel={current ? `${current.name} 그룹 캐릭터` : folderCards?.length ? "캐릭터와 일반 폴더" : "등록 캐릭터"}
     /></ShelfBridgeContext.Provider>}

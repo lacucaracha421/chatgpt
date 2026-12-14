@@ -12,21 +12,23 @@ import { characterHubApi } from "./hubApi";
 import "./CharacterAssignPicker.css";
 
 /** The common child-series choice for registration and container conversion. */
-export function SeriesPicker({ parent, entries, onClose, onSelected }: {
+export function SeriesPicker({ parent, entries, onClose, onSelected, createOnly = false }: {
+  createOnly?: boolean;
   parent: ClassificationEntry; entries: ClassificationEntry[]; onClose(): void;
   onSelected(entry: ClassificationEntry): void | Promise<void>;
 }) {
   const { gateway } = useLibrary();
-  const [creating, setCreating] = useState(false), [name, setName] = useState("");
+  const [creating, setCreating] = useState(createOnly), [name, setName] = useState("");
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
   const [created, setCreated] = useState<ClassificationEntry | null>(null);
   const listMotion = useMotionSurface("layer"), createMotion = useMotionSurface("layer");
   const [seriesIds, setSeriesIds] = useState<string[] | null>(null);
   useEffect(() => {
+    if (createOnly) return;
     let live = true;
     void characterHubApi.series().then(series => { if (live) setSeriesIds(series.map(item => item.classificationId)); }, reason => { if (live) setError(commandErrorMessage(reason, "시리즈를 불러오지 못했습니다.")); });
     return () => { live = false; };
-  }, []);
+  }, [createOnly]);
   const choices = entries.filter(entry => entry.parentId === parent.id && !entry.isContainer && seriesIds?.includes(entry.id))
     .sort((a, b) => (b.totalAssetCount ?? b.assetCount ?? 0) - (a.totalAssetCount ?? a.assetCount ?? 0) || a.name.localeCompare(b.name, "ko"));
   async function choose(entry: ClassificationEntry) {
@@ -50,9 +52,9 @@ export function SeriesPicker({ parent, entries, onClose, onSelected }: {
     } catch (reason) { setError(commandErrorMessage(reason, "새 시리즈를 만들지 못했습니다.")); }
     finally { setBusy(false); }
   }
-  return <Dialog open title="시리즈 고르기" onClose={() => { if (!busy) onClose(); }}>
-    <p>{parent.name} 안에서 캐릭터를 둘 시리즈를 골라 주세요.</p>
-    <BusyLabel busy={seriesIds === null && !error}>시리즈 불러오는 중…</BusyLabel>
+  return <Dialog open title={createOnly ? "시리즈 만들기" : "시리즈 고르기"} onClose={() => { if (!busy) onClose(); }}>
+    <p>{createOnly ? `${parent.name} 안에 새 시리즈를 만들어요.` : `${parent.name} 안에서 캐릭터를 둘 시리즈를 골라 주세요.`}</p>
+    <BusyLabel busy={!createOnly && seriesIds === null && !error}>시리즈 불러오는 중…</BusyLabel>
     {seriesIds !== null && <div ref={listMotion} data-state="open" className="character-assign-picker__scroll" role="group" aria-label="하위 시리즈" onKeyDown={event => {
       if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
       const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>("button:not(:disabled)"));

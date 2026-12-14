@@ -1,6 +1,6 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { VisualDiscovery } from "./VisualDiscovery";
 
@@ -8,11 +8,13 @@ vi.mock("@tauri-apps/api/core", async importOriginal => ({
   ...await importOriginal<typeof import("@tauri-apps/api/core")>(), invoke: vi.fn(),
 }));
 
+afterEach(() => { vi.mocked(invoke).mockReset(); });
+
 it("registers only the checked examples under the inferred series with their original hashes", async () => {
   const images = ["a", "b", "c"].map(assetId => ({ assetId, contentHash: assetId.repeat(64) }));
   vi.mocked(invoke).mockResolvedValueOnce({
     eligible: 3, usable: 3, groups: [{ seriesId: "s", seriesName: "시리즈", images, seriesIndex: 0, nearest: [], strong: 0 }],
-  }).mockResolvedValueOnce({ displayName: "새봄", manualOnly: true });
+  }).mockImplementation(async command => command === "register_discovery" ? { displayName: "새봄", manualOnly: true } : null);
   const saved = vi.fn();
   const user = userEvent.setup();
   render(<VisualDiscovery onSaved={saved} />);
@@ -26,6 +28,55 @@ it("registers only the checked examples under the inferred series with their ori
   expect(screen.queryByRole("textbox")).toBeNull();
 });
 
+it("prepares the next group and registers the current suggestion only on confirmation", async () => {
+  const images = ["a", "b", "c", "d"].map(assetId => ({ assetId, contentHash: assetId.repeat(64) }));
+  const next = ["e", "f"].map(assetId => ({ assetId, contentHash: assetId.repeat(64) }));
+  vi.mocked(invoke).mockResolvedValueOnce({
+    eligible: 6, usable: 6, groups: [
+      { seriesId: "s", seriesName: "천국", images, seriesIndex: 0, nearest: [], strong: 0 },
+      { seriesId: "t", seriesName: "루리", images: next, seriesIndex: 0, nearest: [], strong: 0 },
+    ],
+  }).mockResolvedValueOnce({ work: "tengoku_daimakyou", character: "kiruko_(tengoku_daimakyou)" })
+    .mockResolvedValueOnce({ work: "ruridragon", character: "aoki_ruri" })
+    .mockResolvedValueOnce({ displayName: "키루코", manualOnly: true });
+  const saved = vi.fn();
+  const user = userEvent.setup();
+  render(<VisualDiscovery onSaved={saved} />);
+  await user.click(screen.getByRole("button", { name: "외형으로 찾기" }));
+  expect(await screen.findByDisplayValue("키루코")).toBeEnabled();
+  expect(screen.getByText("천국대마경")).toBeVisible();
+  expect(invoke).toHaveBeenCalledWith("identity_hint", { assetIds: ["a", "b", "c"] });
+  await waitFor(() => expect(invoke).toHaveBeenCalledWith("identity_hint", { assetIds: ["e", "f"] }));
+  expect(saved).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "확인 후 4장 등록" }));
+  expect(invoke).toHaveBeenLastCalledWith("register_discovery", {
+    request: { seriesId: "s", displayName: "키루코", images, linkTag: "kiruko_(tengoku_daimakyou)" },
+  });
+  expect(saved).toHaveBeenCalledOnce();
+  expect(screen.getByRole("textbox")).toHaveValue("아오키 루리");
+});
+
+it("drops the old suggestion when samples change and keeps edits made while waiting", async () => {
+  const images = ["a", "b", "c"].map(assetId => ({ assetId, contentHash: assetId.repeat(64) }));
+  let resolve!: (hint: unknown) => void;
+  const pending = new Promise(done => { resolve = done; });
+  vi.mocked(invoke).mockResolvedValueOnce({
+    eligible: 3, usable: 3, groups: [{ seriesId: "s", seriesName: "시리즈", images, seriesIndex: 0, nearest: [], strong: 0 }],
+  }).mockResolvedValueOnce({ work: "sky", character: "yuna_(sky)" }).mockReturnValueOnce(pending);
+  const user = userEvent.setup();
+  const saved = vi.fn();
+  render(<VisualDiscovery onSaved={saved} />);
+  await user.click(screen.getByRole("button", { name: "외형으로 찾기" }));
+  await screen.findByDisplayValue("yuna");
+  await user.click(screen.getByRole("button", { name: "2번째 이미지 선택" }));
+  expect(screen.getByRole("textbox")).toHaveValue("");
+  await waitFor(() => expect(invoke).toHaveBeenLastCalledWith("identity_hint", { assetIds: ["a", "c"] }));
+  await user.type(screen.getByRole("textbox"), "수정한 이름");
+  await act(async () => resolve({ work: "sky", character: "sora_(sky)" }));
+  expect(screen.getByRole("textbox")).toHaveValue("수정한 이름");
+  expect(saved).not.toHaveBeenCalled();
+});
+
 it("combines only chosen groups from the same series and keeps exclusions when switching groups", async () => {
   const group = (id: string, seriesId: string, seriesIndex: number, nearest: number[], strong = 0) => ({
     seriesId, seriesName: seriesId, seriesIndex, nearest, strong,
@@ -36,7 +87,7 @@ it("combines only chosen groups from the same series and keeps exclusions when s
     group("c", "Sky", 2, [1, 0]), group("d", "Sea", 0, []),
   ];
   vi.mocked(invoke).mockResolvedValueOnce({ eligible: 12, usable: 12, groups: [b, other, a, c] })
-    .mockResolvedValueOnce({ displayName: "민트", manualOnly: false });
+    .mockImplementation(async command => command === "register_discovery" ? { displayName: "민트", manualOnly: false } : null);
   const user = userEvent.setup();
   render(<VisualDiscovery onSaved={vi.fn()} />);
   await user.click(screen.getByRole("button", { name: "외형으로 찾기" }));
@@ -68,4 +119,53 @@ it("shows the closest sibling first even below the recommendation threshold and 
   expect(await screen.findByRole("button", { name: "1번째 묶음 2장 함께 등록" })).toBeEnabled();
   await user.click(screen.getByRole("button", { name: /Sky 4장/ }));
   expect(screen.getByRole("button", { name: "1번째 묶음 5장 함께 등록" })).toBeEnabled();
+});
+
+it("offers the linked character for name groups and leaves the outlier unchecked", async () => {
+  const images = ["a", "b", "c"].map(assetId => ({ assetId, contentHash: assetId.repeat(64) }));
+  const tag = "lucy_(reverse:1999)";
+  vi.mocked(invoke).mockResolvedValueOnce({ eligible: 3, usable: 3, groups: [] })
+    .mockResolvedValueOnce({ eligible: 3, usable: 3, named: true,
+      targets: [{ id: "old", name: "내 루시", seriesId: "s", revision: 4, tags: [tag] }],
+      groups: [{ seriesId: "s", seriesName: "리버스", images, seriesIndex: 0, nearest: [], strong: 0,
+        byName: true, reviewIds: ["c"], nameTag: tag }],
+    }).mockResolvedValueOnce({ work: "reverse:1999", character: null, registeredTag: tag })
+    .mockResolvedValueOnce({ id: "old", displayName: "내 루시", revision: 5 });
+  const user = userEvent.setup();
+  render(<VisualDiscovery onSaved={vi.fn()} />);
+  await user.click(screen.getByRole("button", { name: "외형으로 찾기" }));
+  await user.click(await screen.findByRole("button", { name: "이름으로 더 찾기" }));
+  expect(invoke).toHaveBeenCalledWith("discover_characters", { withNames: true });
+  expect(await screen.findByRole("button", { name: "3번째 이미지 선택" })).toHaveAttribute("aria-pressed", "false");
+  await user.click(await screen.findByRole("button", { name: "2장 추가" }));
+  expect(invoke).toHaveBeenLastCalledWith("register_discovery", {
+    request: { seriesId: "s", displayName: "내 루시", images: images.slice(0, 2), existing: { id: "old", revision: 4 } },
+  });
+});
+
+it("ranks identical tags before visual neighbours and remembers a corrected Korean name", async () => {
+  const tag = "lorelei_(reverse:1999)";
+  const groups = [0, 1, 2].map(i => ({
+    seriesId: "s", seriesName: "리버스", seriesIndex: i, nearest: [[1, 2], [2, 0], [0, 1]][i],
+    strong: 1, nameTag: i === 1 ? "melania_(reverse:1999)" : tag,
+    images: [0, 1].map(n => ({ assetId: i + "-" + n, contentHash: "h" })),
+  }));
+  vi.mocked(invoke).mockResolvedValueOnce({ eligible: 6, usable: 6, groups, named: true })
+    .mockResolvedValue({ work: "reverse:1999", character: tag });
+  const user = userEvent.setup();
+  render(<VisualDiscovery onSaved={vi.fn()} />);
+  await user.click(screen.getByRole("button", { name: "외형으로 찾기" }));
+  const pair = await screen.findByRole("button", { name: "1번째 묶음 2장 함께 등록" });
+  expect(pair).toHaveTextContent("이름 일치");
+  expect(screen.getByRole("button", { name: "2번째 묶음 2장 함께 등록" })).toHaveTextContent("추가");
+  await user.click(pair);
+  const field = await screen.findByDisplayValue("로렐라이");
+  await user.clear(field);
+  await user.type(field, "로렐라이 수정");
+  vi.mocked(invoke).mockResolvedValueOnce({ id: "created", displayName: "로렐라이 수정", revision: 1 });
+  await user.click(screen.getByRole("button", { name: "4장으로 등록" }));
+  expect(invoke).toHaveBeenLastCalledWith("register_discovery", { request: {
+    seriesId: "s", displayName: "로렐라이 수정", linkTag: tag,
+    images: [groups[0].images[0], groups[2].images[0], groups[0].images[1], groups[2].images[1]],
+  } });
 });

@@ -1,7 +1,8 @@
 import './folderCounts.css';
+import {ShelfTools} from '../src/shared/ui/BrowseLayout';
 import {Fold} from './Fold';
 import {useFirstAppearance} from '../src/shared/motion/useFirstAppearance';
-import {useEffect,useRef,useState,type ReactNode} from 'react';
+import {useEffect,useId,useRef,useState,type ReactNode} from 'react';
 import {CoverGroup} from './CoverGroup';
 import {api} from './transport';
 import {mapBounded,normalizePage} from './model';
@@ -10,7 +11,7 @@ import type {CharacterIndex} from './characterModel';
 import {entryView,folderCardCount,type Entry} from './libraryModel';
 import {CountBadge,SectionLabel} from './ui';
 import {useLongPress} from '../src/shared/useLongPress';
-import {ShelfScroller} from '../src/shared/ui/ShelfScroller';
+import {ShelfScroller,useFolderShelfHost} from '../src/shared/ui/ShelfScroller';
 import {FolderIcon,UserGroupIcon,UserIcon} from '@heroicons/react/24/outline';
 export type CharacterFolderKind='series'|'group'|'character';
 /** The character kind of a Library entry, or undefined for an ordinary asset folder. */
@@ -35,7 +36,7 @@ const KIND_NAMES:Record<CharacterFolderKind,string>={series:'캐릭터 시리즈
  */
 export function FolderShelf({label,cards,accessory,ariaLabel,className,cardsId,cardsHidden,hidden=false,appearanceKey,appearanceEnabled=true,appearanceSelector='.folder-shelf__card'}:{label:string;cards:ReactNode[];accessory?:ReactNode;ariaLabel?:string;className?:string;cardsId?:string;cardsHidden?:boolean;hidden?:boolean;appearanceKey?:string;appearanceEnabled?:boolean;
   appearanceSelector?:string}) {
-  const host=useRef<HTMLElement>(null);
+  const host=useFolderShelfHost();
   useFirstAppearance(host,cards.length,!!appearanceKey&&appearanceEnabled&&!cardsHidden&&!hidden,appearanceKey,appearanceSelector);
   return <section ref={host} style={{display:hidden?'none':undefined}} inert={hidden||undefined} aria-hidden={hidden||undefined} className={['folder-shelf',className].filter(Boolean).join(' ')} aria-label={ariaLabel??label}>
     <SectionLabel as="h3" className="folder-shelf__label" title={label} actions={accessory}/>
@@ -56,8 +57,9 @@ function ShelfFolderCard({entry,items,characters,paused,onSelect,onActions,onVis
   const count=folderCardCount(entry);
   return <article className="folder-shelf__card" ref={host}>
     <button type="button" className="folder-shelf__card-open" {...press.bind} onClick={press.click(onSelect)} aria-label={`${entry.name}${count===undefined?'':`, ${count}장`}`}>
-      <span className="folder-thumbnail"><CoverGroup items={kind?characterCovers(entry,characters):items} paused={paused||!visible}/>{count!==undefined&&<CountBadge variant="scrim" className="folder-thumbnail__count" value={count} unit="장"/>}</span>
+      <span className="folder-thumbnail"><CoverGroup items={kind?characterCovers(entry,characters):items} paused={paused||!visible}/></span>
       <strong><span className="folder-shelf__icon">{kind?<CharacterGlyph kind={kind}/>:<FolderIcon aria-hidden="true"/>}</span><span className="folder-shelf__name">{entry.name}</span></strong>
+      {count!==undefined&&<small>{count.toLocaleString()}장</small>}
     </button>
   </article>;
 }
@@ -81,8 +83,16 @@ export function FolderCards({items,entries,characters,paused,revision,onSelect,o
   const host=useRef<HTMLDivElement>(null);
   useFirstAppearance(host,items.length,!paused,"classification-folders",".library-folder");
   const {covers,onVisible}=useFolderCovers(items,paused,revision,entries,subtree);
+  const [folded,setFolded]=useState(false);
+  const stripId=useId();
+  const kind=items.every(entry=>characterKindOf(entry)==='series')?'시리즈':'폴더';
   // The gallery's strip has no entrance of its own: it arrives with the folder's quiet fade.
-  if(strip)return <FolderShelf label={`폴더 ${items.length}`} cards={items.map(entry=><ShelfFolderCard key={entry.id} entry={entry} items={covers[entry.id]??[]} characters={characters} paused={paused} onSelect={()=>onSelect(entryView(entry))} onActions={onActions&&!entry.characterNode?()=>onActions(entry):undefined} onVisible={onVisible}/>)} />;
+  if(strip)return <div className="folder-strip">
+    <FolderShelf label={`${kind} ${items.length}`} cardsId={stripId} cardsHidden={folded}
+      accessory={<ShelfTools label={kind} controls={stripId}
+        folded={folded} setFolded={setFolded}/>}
+      cards={items.map(entry=><ShelfFolderCard key={entry.id} entry={entry} items={covers[entry.id]??[]} characters={characters} paused={paused} onSelect={()=>onSelect(entryView(entry))} onActions={onActions&&!entry.characterNode?()=>onActions(entry):undefined} onVisible={onVisible}/>)} />
+  </div>;
   return <div ref={host} className={strip?'library-children':'library-folder-grid'}>{items.map(entry=><FolderCard key={entry.id} id={entry.id} name={entry.name} kind={characterKindOf(entry)} count={folderCardCount(entry)} items={entry.characterNode?characterCovers(entry,characters):covers[entry.id]??[]} paused={paused} childrenLabel={entries.some(item=>item.parent_id===entry.id)?`하위 폴더 ${entries.filter(item=>item.parent_id===entry.id).length}`:undefined} onSelect={()=>onSelect(entryView(entry))} onActions={onActions&&!entry.characterNode?()=>onActions(entry):undefined} onVisible={onVisible}/>)}</div>;
 }
 const coverDate=(asset:Asset)=>asset.collected_at??asset.created_at??'';

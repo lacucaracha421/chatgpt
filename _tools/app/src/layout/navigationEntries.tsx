@@ -1,10 +1,11 @@
 import {MORE_KEYWORDS, MORE_LABELS, SETTINGS_SECTION_LABELS} from '../shared/findEntries';
 import { REVIEW_TITLE } from "../similarity/reviewLabels";
+import { createEntryMatcher } from "../shared/findModel";
 import { matchesKoreanSearch } from "../shared/koreanSearch";
 import { nativeWorkload, updateWorkloadSettings, useWorkloadProfile } from "../app/workloadProfile";
 import type { AlbumEntry, AssetView, ClassificationEntry } from "../library/types";
 import { useExchangeSnapshot } from "../exchange/exchangeStore";
-import { ChartBarIcon, FolderIcon, InboxIcon, LinkIcon, PlusIcon, RectangleStackIcon, Square2StackIcon, TrashIcon, UserIcon } from "@heroicons/react/24/outline";
+import { ChartBarIcon, FolderIcon, InboxIcon, LinkIcon, RectangleStackIcon, Square2StackIcon, TrashIcon, UserGroupIcon, UserIcon } from "@heroicons/react/24/outline";
 import { AREA_ICONS } from "../shared/ui/areaIcons";
 import { useSyncExternalStore } from "react";
 import { useOptionalLibrary } from "../library/LibraryContext";
@@ -28,14 +29,13 @@ export type NavigationEntryOptions = {
   /** Null while the count has not been read. */
   unsortedCount: number | null;
   trashCount: number;
-  onImportFiles?: () => void;
 };
 
 /**
  * Destinations and commands shared by the 더보기 panel and the 찾기 palette (rail items such as 메모 are filtered out of 더보기).
  * Review queues are listed first only while they have a count; otherwise they stay reachable as plain destinations.
  */
-export function useNavigationEntries({ view, onNavigate, reviewCount, unsortedCount, trashCount, onImportFiles }: NavigationEntryOptions): NavigationEntry[] {
+export function useNavigationEntries({ view, onNavigate, reviewCount, unsortedCount, trashCount }: NavigationEntryOptions): NavigationEntry[] {
   const workload = useWorkloadProfile();
   const received = useExchangeSnapshot().unseen;
   const root = useOptionalLibrary()?.library?.root;
@@ -61,7 +61,6 @@ export function useNavigationEntries({ view, onNavigate, reviewCount, unsortedCo
   const queues = entries.filter((entry) => entry.group === "queue");
   const destinations = entries.filter((entry) => entry.group === "go");
   const actions: NavigationEntry[] = [
-    ...(onImportFiles ? [{ id: "import", group: "action" as const, label: "파일 가져오기", icon: <PlusIcon />, run: onImportFiles }] : []),
     ...(nativeWorkload() && workload.ready ? [{
       id: "lightweight", group: "action" as const, label: workload.lightweight ? "절약 모드 끄기" : "절약 모드 켜기", keywords: ["절약 모드"], icon: <ChartBarIcon />,
       run: () => { void updateWorkloadSettings({ lightweight: !workload.lightweight }); },
@@ -82,9 +81,11 @@ export function matchesEntry(entry: NavigationEntry, query: string) {
 export type PlaceSources = {
   classifications: ClassificationEntry[];
   albums: AlbumEntry[];
+  series?: { classificationId: string }[];
+  extras?: { id: string; seriesClassificationId: string | null; extrasGroupId?: string | null }[];
   characters?: { id: string; displayName: string; seriesClassificationId: string | null }[];
   /** Group members are hidden from the folder tree, so the palette shows the group in their path. */
-  characterGroups?: { id: string; name: string; seriesId: string; targetIds: string[] }[];
+  characterGroups?: { id: string; name: string; seriesId: string; targetIds: string[]; extrasTargetId?: string | null }[];
 };
 
 function ancestorNames<T extends { id: string; name: string; parentId: string | null }>(byId: Map<string, T>, parentId: string | null): string[] {
@@ -108,15 +109,23 @@ export function placeEntries(sources: PlaceSources | undefined, query: string, v
   if (!sources) return [];
   const folders = new Map(sources.classifications.map((entry) => [entry.id, entry]));
   const albums = new Map(sources.albums.map((entry) => [entry.id, entry]));
+  const matches = createEntryMatcher(query);
+  const seriesIds = new Set(sources.series?.map(series => series.classificationId));
+  const current = view.kind === "classification" ? view.classificationId : null;
+  const groups = sources.characterGroups ?? [];
+  const memberGroups = new Map(groups.flatMap(group => group.targetIds.map(id => [id, group] as const)));
   type Candidate = { entry: NavigationEntry; name: string };
   const candidates: Candidate[] = [];
   const add = (name: string, entry: NavigationEntry) => {
-    if (matchesKoreanSearch(name, query)) candidates.push({ name, entry });
+    if (matches(entry)) candidates.push({ name, entry });
   };
   for (const folder of sources.classifications) {
+    const isSeries = seriesIds.has(folder.id);
+    const path = ancestorNames(folders, folder.parentId);
     add(folder.name, {
-      id: `place-folder-${folder.id}`, group: "place", count: folder.assetCount, label: folder.name, icon: <FolderIcon />,
-      context: ancestorNames(folders, folder.parentId).join(" › ") || "폴더",
+      placePath: path, keywords: isSeries ? ["시리즈 " + folder.name] : undefined,
+      id: `place-folder-${folder.id}`, group: "place", count: isSeries ? folder.totalAssetCount ?? folder.assetCount : folder.assetCount, label: folder.name, icon: isSeries ? <UserGroupIcon /> : <FolderIcon />,
+      context: [...path, ...(isSeries ? ["시리즈"] : [])].join(" › ") || "폴더",
       selected: view.kind === "classification" && view.classificationId === folder.id && !view.characterId && !view.characterGroupId,
       run: () => onNavigate({ kind: "classification", classificationId: folder.id }),
     });
@@ -129,14 +138,42 @@ export function placeEntries(sources: PlaceSources | undefined, query: string, v
       run: () => onNavigate({ kind: "album", albumId: album.id }),
     });
   }
+  for (const group of groups) {
+    const series = folders.get(group.seriesId);
+    if (!series) continue;
+    const path = [...ancestorNames(folders, series.parentId), series.name];
+    add(group.name, {
+      id: `place-group-${group.id}`, group: "place", label: group.name, icon: <UserGroupIcon />,
+      placePath: path, inCurrentSeries: current === series.id, keywords: ["그룹 " + group.name],
+      context: [...path, "그룹"].join(" › "),
+      selected: view.kind === "classification" && view.characterGroupId === group.id,
+      run: () => onNavigate({ kind: "classification", classificationId: series.id, characterGroupId: group.id }),
+    });
+  }
+  for (const extra of sources.extras ?? []) {
+    const series = extra.seriesClassificationId && folders.get(extra.seriesClassificationId);
+    if (!series) continue;
+    const group = groups.find(item => item.seriesId === series.id && (item.id === extra.extrasGroupId || item.extrasTargetId === extra.id));
+    if (extra.extrasGroupId && !group) continue;
+    const solo = group && !group.targetIds.length;
+    const path = [...ancestorNames(folders, series.parentId), series.name, ...(group ? [group.name] : [])];
+    add("기타", {
+      id: `place-character-${extra.id}`, group: "place", label: "기타", icon: <FolderIcon />,
+      placePath: path, inCurrentSeries: current === series.id, context: path.join(" › "),
+      selected: view.kind === "classification" && (view.characterId === extra.id || !!solo && view.characterGroupId === group.id),
+      run: () => onNavigate({ kind: "classification", classificationId: series.id,
+        ...(solo ? { characterGroupId: group.id } : { characterId: extra.id }) }),
+    });
+  }
   for (const character of sources.characters ?? []) {
     const seriesId = character.seriesClassificationId;
     const series = seriesId ? folders.get(seriesId) : undefined;
     if (!seriesId || !series) continue;
-    const group = sources.characterGroups?.find((candidate) => candidate.seriesId === seriesId && candidate.targetIds.includes(character.id));
+    const group = memberGroups.get(character.id);
+    const path = [...ancestorNames(folders, series.parentId), series.name, ...(group?.seriesId === seriesId ? [group.name] : [])];
     add(character.displayName, {
       id: `place-character-${character.id}`, group: "place", label: character.displayName, icon: <UserIcon />,
-      context: [...ancestorNames(folders, series.parentId), series.name, ...(group ? [group.name] : [])].join(" › "),
+      placePath: path, inCurrentSeries: current === seriesId, context: path.join(" › "), keywords: ["캐릭터 " + character.displayName],
       selected: view.kind === "classification" && view.characterId === character.id,
       run: () => onNavigate({ kind: "classification", classificationId: seriesId, characterId: character.id }),
     });

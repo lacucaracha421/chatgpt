@@ -4,7 +4,7 @@ import type { DecisionRequest, DecisionRequestKind } from "./api";
 import type { ConfirmItem } from "./confirmModel";
 import { classificationIsInSeries, type TaggerDecisionApi } from "./taggerReviewClient";
 
-export type Decision = Extract<DecisionRequestKind, "accepted" | "rejected" | "accepted_wrong_region">;
+export type Decision = Exclude<DecisionRequestKind, "cleared">;
 /** `moved` judgments put the image into the character's series, which 되돌리기 cannot take back. Set once the move is stored. */
 export type Judgment = { item: ConfirmItem; decision: Decision; moved: boolean };
 export type SaveFailure = { judgment: Judgment; message: string };
@@ -28,7 +28,7 @@ export async function saveJudgments(api: TaggerDecisionApi, judgments: readonly 
   const plain: Judgment[] = [];
   for (const judgment of judgments) {
     const { item, decision } = judgment;
-    if (decision !== "rejected" && item.fromTags) {
+    if ((decision === "accepted" || decision === "accepted_wrong_region") && item.fromTags) {
       try {
         const ids = await api.classifications(item.assetId);
         if (!classificationIsInSeries(ids, item.fromTags.seriesId, classifications)) {

@@ -1,6 +1,6 @@
-import { EllipsisHorizontalIcon } from "@heroicons/react/24/outline";
+import { EllipsisHorizontalIcon, PlusIcon } from "@heroicons/react/24/outline";
 import { CharacterFolderOrganizer } from "./CharacterFolderOrganizer";
-import { FolderRegistrationContext } from "./FolderRegistrationContext";
+import { FolderAddContext, FolderRegistrationContext } from "./FolderRegistrationContext";
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { CharacterFolderGroupDialog } from "./CharacterFolderGroupDialog";
 import { folderGroupApi } from "./folderGroupApi";
@@ -8,6 +8,8 @@ import { AreaEntering, AreaVisible, AreaRequested, READY_CAP_MS, viewReady } fro
 import { revealTogether, waitForViewportImages } from "../shared/motion/viewportImages";
 import { ChromeContext, useWorkspaceChrome, type Targets } from "../layout/WorkspaceChromeContext";
 import type { AlbumEntry, AssetSort, AssetSummary, AssetView, ClassificationEntry } from "../library/types";
+import { Button } from "../shared/ui/Button";
+import { SeriesPicker } from "./SeriesPicker";
 import { Menu } from "../shared/ui/Menu";
 import { commandErrorMessage } from "../library/errorMessage";
 import type { useCharacterHub } from "./useCharacterHub";
@@ -53,6 +55,7 @@ export function CharacterFolderContent({ children, sort, onSortChange, requested
   const [busy, setBusy] = useState(false), [error, setError] = useState<string | null>(null);
   const library = useOptionalLibrary();
   const cacheScope = seriesDataScope(library?.gateway, library?.library?.root);
+  const [creatingUnder, setCreatingUnder] = useState<ClassificationEntry | null>(null);
   const [organizeCharacter, setOrganizeCharacter] = useState(false);
   const [organizeGroup, setOrganizeGroup] = useState(false);
   const [exclusions, setExclusions] = useState<{ key: string; ids: string[] } | null>(null);
@@ -80,7 +83,7 @@ export function CharacterFolderContent({ children, sort, onSortChange, requested
   }, [groupEligible, exclusionKey]);
   const canOrganizeGroup = groupEligible && exclusions?.key === exclusionKey
     && !ancestors.some(ancestorId => exclusions.ids.includes(ancestorId));
-  if (series && !folder?.isContainer && !originalScope) return <><FolderKindSwitch kind="series" cacheScope={cacheScope} seriesKey={JSON.stringify([id, view.kind === "classification" ? view.characterId : null, view.kind === "classification" ? view.characterGroupId : null])}><SeriesBrowser sort={sort} onSortChange={onSortChange} requestedAsset={requestedAsset} onRequestedAssetHandled={onRequestedAssetHandled} clearSelectionRequest={clearSelectionRequest} galleryDrag={galleryDrag} series={series} targetId={view.kind === "classification" ? view.characterId : undefined} groupId={view.kind === "classification" ? view.characterGroupId : undefined} targets={hub.targets} extras={hub.extras} groups={hub.groups} classifications={classifications} albums={albums} galleryLayout={galleryLayout} onGalleryLayoutChange={onGalleryLayoutChange} privacyMode={privacyMode} onPrivacyModeChange={onPrivacyModeChange} metadataVisible={metadataVisible} onMetadataVisibleChange={onMetadataVisibleChange} thumbnailRowHeight={thumbnailRowHeight} onThumbnailRowHeightChange={onThumbnailRowHeightChange} refreshVersion={refreshVersion + hub.revision} seriesRevisions={hub.seriesRevisions} onNavigate={onNavigate} onChanged={hub.refresh} onReviewVideos={onReviewVideos} onMembershipChanged={onMembershipChanged} groupEditRequest={groupEditRequest} onGroupEditRequestHandled={onGroupEditRequestHandled} onReorderGroups={hub.reorderGroups} onReorderCharacters={hub.reorderCharacters} classificationOrderIds={classificationOrderIds} onReorderFolders={onReorderFolders} /></FolderKindSwitch></>;
+  if (series && !folder?.isContainer && !originalScope) return <><FolderKindSwitch kind="series" cacheScope={cacheScope} seriesKey={JSON.stringify([id, view.kind === "classification" ? view.characterId : null, view.kind === "classification" ? view.characterGroupId : null])}><SeriesBrowser organize={view.kind === "classification" && view.organize} sort={sort} onSortChange={onSortChange} requestedAsset={requestedAsset} onRequestedAssetHandled={onRequestedAssetHandled} clearSelectionRequest={clearSelectionRequest} galleryDrag={galleryDrag} series={series} targetId={view.kind === "classification" ? view.characterId : undefined} groupId={view.kind === "classification" ? view.characterGroupId : undefined} targets={hub.targets} extras={hub.extras} groups={hub.groups} classifications={classifications} albums={albums} galleryLayout={galleryLayout} onGalleryLayoutChange={onGalleryLayoutChange} privacyMode={privacyMode} onPrivacyModeChange={onPrivacyModeChange} metadataVisible={metadataVisible} onMetadataVisibleChange={onMetadataVisibleChange} thumbnailRowHeight={thumbnailRowHeight} onThumbnailRowHeightChange={onThumbnailRowHeightChange} refreshVersion={refreshVersion + hub.revision} seriesRevisions={hub.seriesRevisions} onNavigate={onNavigate} onChanged={hub.refresh} onReviewVideos={onReviewVideos} onMembershipChanged={onMembershipChanged} groupEditRequest={groupEditRequest} onGroupEditRequestHandled={onGroupEditRequestHandled} onReorderGroups={hub.reorderGroups} onReorderCharacters={hub.reorderCharacters} classificationOrderIds={classificationOrderIds} onReorderFolders={onReorderFolders} /></FolderKindSwitch></>;
   async function register() {
     if (!id || busy) return;
     setBusy(true); setError(null);
@@ -88,16 +91,29 @@ export function CharacterFolderContent({ children, sort, onSortChange, requested
     catch (e) { setError(commandErrorMessage(e, "시리즈를 등록하지 못했습니다.")); }
     finally { setBusy(false); }
   }
-  return <><FolderKindSwitch kind="plain" cacheScope={cacheScope}><FolderRegistrationContext.Provider value={folder && !originalScope ? <Menu label="폴더 더보기" disabled={busy} trigger={<EllipsisHorizontalIcon aria-hidden="true" />} items={[
+  return <><FolderKindSwitch kind="plain" cacheScope={cacheScope}>
+  <FolderAddContext.Provider value={folder && !originalScope && (!folder.parentId || folder.isContainer)
+    ? <div className="series-header-actions"><Button variant="ghost" size="sm" disabled={busy} onClick={() => setCreatingUnder(folder)}>
+      <PlusIcon aria-hidden="true" />시리즈 만들기
+    </Button></div> : null}>
+  <FolderRegistrationContext.Provider value={folder && !originalScope ? <>
+    <Menu label="폴더 더보기" disabled={busy} trigger={<EllipsisHorizontalIcon aria-hidden="true" />} items={[
     ...(!folder.parentId ? [{ id: "container", label: "분류함으로 쓰기", checked: !!folder.isContainer, onSelect: () => void containerFolder.toggle(folder) }] : []),
     ...(folder.parentId && !folder.isContainer ? [{ id: "register-series", label: "시리즈로 등록", onSelect: () => void register() },
     { id: "make-character", label: "캐릭터로 만들기", onSelect: () => setOrganizeCharacter(true) }] : []),
     ...(canOrganizeGroup ? [{ id: "organize-group", label: "그룹으로 정리", onSelect: () => setOrganizeGroup(true) }] : []),
-  ]} /> : null}>
+  ]} /></> : null}>
     <div className="character-folder-content">{(error || hub.error) && <p className="character-message" role="alert">{error || hub.error}</p>}{children}{containerFolder.surface}{organizeCharacter && id && <CharacterFolderOrganizer key={id} folderId={id} classifications={classifications} targets={hub.targets} privacyMode={privacyMode} onClose={() => setOrganizeCharacter(false)} onSingleSaved={target => { setOrganizeCharacter(false); onAssetsChanged(); onNavigate({ kind: "classification", classificationId: target.seriesClassificationId!, characterId: target.id }); }} />}
     </div>
-  </FolderRegistrationContext.Provider></FolderKindSwitch>
+  </FolderRegistrationContext.Provider></FolderAddContext.Provider></FolderKindSwitch>
       {/* Keep the dialog outside the retained browser so it closes as soon as apply succeeds. */}
+      {creatingUnder && creatingUnder.id === id && <SeriesPicker createOnly parent={creatingUnder} entries={classifications}
+        onClose={() => { setCreatingUnder(null); onAssetsChanged(); }}
+        onSelected={entry => {
+          setCreatingUnder(null);
+          onAssetsChanged();
+          onNavigate({ kind: "classification", classificationId: entry.id });
+        }} />}
       {organizeGroup && id && <CharacterFolderGroupDialog key={id} folderId={id} onClose={() => setOrganizeGroup(false)} onSaved={result => {
         setOrganizeGroup(false);
         // The series is already in the hub; FolderKindSwitch keeps this folder painted until it is ready.

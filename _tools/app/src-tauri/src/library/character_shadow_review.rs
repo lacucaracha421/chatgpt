@@ -318,20 +318,22 @@ fn read_score_rows(
     } else {
         "NULL"
     };
-    // A head match can add a review item only. Keep the original verdict and body
+    // Auxiliary matches add review items only. Keep the original verdict and body
     // distance in scores for publication, learning readiness and doubtful placements.
-    let head_rows = if visual == "NULL" {
+    let extra_rows = if visual == "NULL" {
         String::new()
     } else {
         format!(
             "UNION ALL
-             SELECT s.asset_id,s.content_hash,s.target_id,json_extract(v.evidence,'$.headDistance'),
+             SELECT s.asset_id,s.content_hash,s.target_id,
+                    COALESCE(json_extract(v.evidence,'$.headDistance'),json_extract(v.evidence,'$.wholeDistance')),
                     'recommended',s.native_outcome,s.scored_at,{origin},v.evidence
              FROM local_visual_v1 v JOIN scores s
              USING(asset_id,target_id,policy_version,content_hash,scored_at)
              WHERE v.policy_version=?1 AND s.verdict IN ('none','abstain')
                AND CASE WHEN json_valid(v.evidence)
                    THEN json_extract(v.evidence,'$.headDistance') BETWEEN 0 AND 0.16
+                     OR json_extract(v.evidence,'$.wholeDistance') BETWEEN 0 AND 0.16
                      OR json_extract(v.evidence,'$.harukaScore') BETWEEN 0.35 AND 1
                    ELSE 0 END"
         )
@@ -352,7 +354,7 @@ fn read_score_rows(
     } else {
         format!(
             "SELECT asset_id,content_hash,target_id,knn3,verdict,native_outcome,scored_at,{origin},{visual} FROM scores
-             WHERE policy_version=?1 AND verdict IN {} {head_rows}",
+             WHERE policy_version=?1 AND verdict IN {} {extra_rows}",
             if doubtful { "('recommended','none')" } else { "('automatic','recommended')" }
         )
     };
@@ -408,6 +410,12 @@ const READ_BATCH_ROWS: usize = 2000;
 /// readings). Each is an indexed read of a few rows per character, so a batch stays short.
 const READ_BATCH_TARGETS: usize = 64;
 
+// Keep an exclusion as the latest decision so an older judgment cannot
+// resurface. It closes the pair without affecting recognition accuracy.
+const REVIEW_DECISION: &str = "CASE WHEN d.decision='rejected'
+    AND json_extract(d.reference_snapshot,'$.learningDisabled')=1
+    THEN 'excluded' ELSE d.decision END";
+
 fn latest_decisions(
     reader: &impl ReviewRead,
     rows: &[ShadowRow],
@@ -429,7 +437,7 @@ fn latest_decisions(
             .collect::<HashSet<_>>();
         return reader.read(|connection| {
             let mut statement = connection.prepare(&format!(
-                "SELECT d.target_id,d.source_asset_id,d.decision,d.created_at
+                "SELECT d.target_id,d.source_asset_id,{REVIEW_DECISION},d.created_at
                  FROM character_decisions d
                  WHERE {origin}
                  ORDER BY d.sequence DESC"
@@ -457,7 +465,7 @@ fn latest_decisions(
         let pairs = row_pairs_json(batch)?;
         let found = reader.read(|connection| {
             let mut statement = connection.prepare(&format!(
-                "SELECT d.target_id,d.source_asset_id,d.decision,d.created_at
+                "SELECT d.target_id,d.source_asset_id,{REVIEW_DECISION},d.created_at
                  FROM character_decisions d
                  JOIN json_each(?1) requested
                    ON d.target_id=json_extract(requested.value,'$[0]')
@@ -531,6 +539,7 @@ fn eligible_assets(
 }
 
 fn retain_in_character_scope(reader: &impl ReviewRead, rows: &mut Vec<ShadowRow>) -> Result<()> {
+    retain_supported_whole_images(reader, rows)?;
     let covered = reader.read(|connection| {
         if super::character_scope::broad_folder_scope_enabled(connection)? {
             return Ok(None);
@@ -558,6 +567,37 @@ fn retain_in_character_scope(reader: &impl ReviewRead, rows: &mut Vec<ShadowRow>
         })?);
     }
     rows.retain(|row| inside.contains(&row.asset_id));
+    Ok(())
+}
+
+/// General tags can arrive after scoring. Require affirmative single-person evidence
+/// for a whole frame, never for a detected head or the ordinary body path.
+fn retain_supported_whole_images(reader: &impl ReviewRead, rows: &mut Vec<ShadowRow>) -> Result<()> {
+    let whole = |r: &ShadowRow| r.visual.is_some_and(|v| v.whole_distance.is_some());
+    let ids: Vec<_> = rows.iter().filter(|r| whole(r)).map(|r| r.asset_id.as_str()).collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let mut allowed = HashSet::new();
+    for batch in ids.chunks(READ_BATCH_ROWS) {
+        let assets = serde_json::to_string(batch)?;
+        allowed.extend(reader.read(|c| {
+            Ok(c.prepare(
+                "SELECT a.asset_id FROM json_each(?1) j
+                 CROSS JOIN asset_tagger_coverage a ON a.asset_id=j.value AND a.source='pixai'
+                 CROSS JOIN asset_auto_tags t ON t.asset_id=a.asset_id
+                 GROUP BY a.asset_id
+                 HAVING MAX(t.tag IN ('1girl','1boy') AND t.score>=0.85)
+                    AND NOT MAX((t.tag IN ('no_humans','text_focus','text-only_page','multiple_girls',
+                              'multiple_boys','2girls','2boys','screenshot','game_screenshot')
+                              OR t.tag GLOB '*_text') AND t.score>=0.80)
+                    AND COUNT(DISTINCT CASE WHEN t.tag IN ('1girl','1boy') AND t.score>=0.5
+                                       THEN t.tag END)=1")?
+                .query_map([assets], |r| r.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?)
+        })?);
+    }
+    rows.retain(|r| !whole(r) || allowed.contains(&r.asset_id));
     Ok(())
 }
 
@@ -864,6 +904,7 @@ fn prepare_read(
         let decision = manual.get(&(row.target_id.clone(), row.asset_id.clone()));
         match decision.as_ref().map(|(d, at)| (d.as_str(), at.as_str())) {
             Some(("cleared", _)) | None => {}
+            Some(("excluded", _)) => continue,
             Some((decision, at)) => {
                 if at > row.scored_at.as_str() {
                     if decision == "accepted" {
@@ -1837,12 +1878,12 @@ fn pair_decisions(
     for batch in targets.chunks(READ_BATCH_TARGETS) {
         let ids = serde_json::to_string(batch)?;
         let found = reader.read(|c| {
-            Ok(c.prepare(
-                "SELECT d.target_id,d.source_asset_id,d.origin,d.decision,d.created_at
+            Ok(c.prepare(&format!(
+                "SELECT d.target_id,d.source_asset_id,d.origin,{REVIEW_DECISION},d.created_at
                  FROM character_decisions d
                  WHERE d.target_id IN (SELECT value FROM json_each(?1))
                  ORDER BY d.sequence DESC",
-            )?
+            ))?
             .query_map([ids], |r| {
                 Ok((
                     r.get::<_, String>(0)?,
@@ -1964,7 +2005,7 @@ fn judgments_of_read(
                 })
                 .collect::<HashMap<_, _>>();
             for (asset, (decision, at)) in &latest {
-                if scored_at(asset).is_some_and(|scored| *at > scored) {
+                if *decision != "excluded" && scored_at(asset).is_some_and(|scored| *at > scored) {
                     manual += 1;
                     manual_wrong += u32::from(*decision == "rejected");
                 }
@@ -1978,7 +2019,7 @@ fn judgments_of_read(
                         };
                         match latest.get(asset) {
                             Some((_, at)) if *at > scored => continue,
-                            Some((decision, _)) if *decision == "rejected" => continue,
+                            Some((decision, _)) if matches!(decision.as_str(), "rejected" | "excluded") => continue,
                             Some(_) if !correct => continue,
                             _ => {}
                         }

@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 import sqlite3
 
-from holdout_dataset import canonical, open_readonly, records
+from holdout_dataset import canonical, learning_decision_sql, open_readonly, records
 from holdout_rules import is_hash
 
 SCHEMA = "lakomics-feature-replay-v1"
@@ -125,8 +125,9 @@ def build_dataset(connection, library):
     regions = records(connection, "SELECT * FROM character_reference_regions ORDER BY target_id,asset_id")
     for row in regions:
         row["bounds"] = json.loads(row.pop("bounds_json"))
-    decisions = records(connection, """SELECT sequence,target_id,source_asset_id,
-        asset_hash,decision,origin,created_at FROM character_decisions ORDER BY sequence""")
+    decisions = records(connection, f"""SELECT sequence,target_id,source_asset_id,
+        asset_hash,{learning_decision_sql(connection)} AS decision,origin,created_at
+        FROM character_decisions d ORDER BY sequence""")
     scope = {
         "entries": records(connection, "SELECT id,parent_id FROM classification_entries ORDER BY id"),
         "series": records(connection, "SELECT classification_id,auto_classify FROM character_series ORDER BY classification_id"),

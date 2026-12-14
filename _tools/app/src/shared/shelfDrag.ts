@@ -161,6 +161,8 @@ export class ShelfDrag {
     clone.querySelectorAll("button").forEach(button => button.setAttribute("tabindex", "-1"));
     const ghost = document.createElement("div");
     ghost.className = "folder-shelf shelf-drag-ghost";
+    if (source.closest(".browse-shelf")) ghost.classList.add("browse-shelf");
+    clone.removeAttribute("data-series-drop-id");
     ghost.setAttribute("aria-hidden", "true");
     ghost.style.cssText = `position:fixed;left:0;top:0;width:${rect.width}px;pointer-events:none;z-index:1000;`;
     ghost.append(clone);

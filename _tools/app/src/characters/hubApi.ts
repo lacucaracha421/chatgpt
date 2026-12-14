@@ -9,7 +9,7 @@ export type CharacterGroup = { id: string; seriesId: string; name: string; revis
   extrasTargetId?: string | null };
 // referenceTargetId selects eligible reference/thumbnail images; an empty ID denotes an unsaved character.
 // Pair it with the same targetId to restrict candidates to that character folder.
-export type SeriesGalleryFilter = "unclassified" | "needs_review" | "all";
+export type SeriesGalleryFilter = "unclassified" | "extras" | "needs_review" | "all";
 /** The 보기 menu's sort and filters for a series, group or character gallery; sent only when not the default (newest, no filters). */
 export type CharacterBrowseView = { sort: AssetSort; randomPivot: string | null; mediaKind: Exclude<AssetMediaFilter, "all"> | null; aspectRatio: Exclude<AssetAspectFilter, "all"> | null };
 export type CharacterBrowseQuery = { seriesId: string; targetId: string | null; groupId?: string | null; referenceTargetId?: string; seriesFilter?: SeriesGalleryFilter; after: string | null; limit: number; all: boolean; view?: CharacterBrowseView };
@@ -44,7 +44,7 @@ export const characterHubApi = {
   reorderCharacters: (seriesId: string, groupId: string | null, targetIds: string[]): Promise<void> => invoke("reorder_character_folders", { seriesId, groupId, targetIds }),
   saveSeries: (request: CharacterSeries): Promise<CharacterSeries> => invoke("save_character_series", { request }),
   browse: ({ view, ...query }: CharacterBrowseQuery): Promise<CharacterBrowsePage> => invoke("browse_character_assets", view ? { query, view } : { query }),
-  createManualCharacter: (request: ManualCharacterRequest): Promise<import("./api").CharacterTarget> => invoke("create_manual_character", { request }),
+  createManualCharacter: (request: ManualCharacterRequest, groupId?: string): Promise<import("./api").CharacterTarget> => invoke("create_manual_character", { request, ...(groupId ? { groupId } : {}) }),
   completeReview: (request: CharacterReviewCompletionRequest): Promise<number> => invoke("complete_character_review", { request }),
   setSeriesAssetExcluded: (request: SeriesAssetExclusionRequest): Promise<number> => invoke("set_character_series_asset_excluded", { request }),
   excludedAssets: (seriesId: string, after: string | null, limit = 100): Promise<CharacterBrowsePage> => invoke("character_series_excluded_assets", { seriesId, after, limit }),

@@ -207,7 +207,7 @@ export function reasonBadges(item: ConfirmItem): string[] {
     const label = {
       personal: "개인 학습", perPerson: "인물별 비교", bothChecks: "두 방식 일치",
       agreement: "이름과 외형 일치", name: "이름 일치", similar: "외형 유사",
-      head: "머리 영역 유사", haruka: "Haruka 후보", feedback: "이전 판단 반영", review: "", later: "오답 사례와 유사",
+      head: "머리 영역 유사", wholeImage: "전체 이미지 유사", haruka: "Haruka 후보", feedback: "이전 판단 반영", review: "", later: "오답 사례와 유사",
     }[item.localHint];
     if (label) badges.push(label);
   }

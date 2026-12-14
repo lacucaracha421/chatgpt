@@ -42,7 +42,7 @@ def read_snapshot(db):
           AND a.status='normal' AND a.media_kind='image' ORDER BY d.sequence"""):
         if is_hash(h):
             events[t].append(dict(sequence=seq, origin="manual", asset_hash=h,
-                                  decision=decision, at=time_ns(at), disabled=disabled,
+                                  decision="cleared" if disabled else decision, at=time_ns(at), disabled=disabled,
                                   pixai=tags.get((t, a))))
     return images, events
 

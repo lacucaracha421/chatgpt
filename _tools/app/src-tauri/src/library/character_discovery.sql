@@ -17,7 +17,7 @@ known(asset_id) AS (
     SELECT DISTINCT s.asset_id FROM asset_tagger_character_scores s
     JOIN character_target_tagger_tags t ON t.tag=s.tag
     JOIN asset_tagger_coverage v ON v.asset_id=s.asset_id AND v.source=s.source
-    WHERE s.source='pixai' AND s.score>=0.85
+    WHERE s.source='pixai' AND s.score>=0.85 AND t.target_id IS NOT ?1
 )
 SELECT DISTINCT s.series_id,c.name,a.id,a.content_hash,a.relative_path,
        CASE WHEN length(a.perceptual_hash)=64 THEN lower(hex(substr(a.perceptual_hash,1,32))) END,

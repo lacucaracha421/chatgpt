@@ -1,4 +1,4 @@
-import { MagnifyingGlassIcon, PlusIcon, Squares2X2Icon, FolderIcon, UserIcon, Square2StackIcon } from "@heroicons/react/24/outline";
+import { MagnifyingGlassIcon, Squares2X2Icon, FolderIcon, UserIcon, Square2StackIcon } from "@heroicons/react/24/outline";
 import { BookOpenIcon } from "@heroicons/react/24/solid";
 import { AREA_ICONS } from "../shared/ui/areaIcons";
 import type { IconGlyph } from "../shared/ui/IconButton";
@@ -81,15 +81,15 @@ type Props = {
   /** Null until read; read again whenever 더보기 or the 찾기 palette opens. */
   unsortedCount?: number | null;
   onQueuesRequested?: () => void;
-  onImportFiles?: () => void;
   /** Folders, albums and characters the 찾기 palette matches by name. */
   places?: PlaceSources;
   collections?: CollectionSummary[];
-  /** Right-edge window status and native window controls rendered inside the unified Top Deck bar. */
+  statusCenter?: ReactNode;
+  /** Right-edge native window controls rendered inside the unified Top Deck bar. */
   windowTail?: ReactNode;
 };
 
-export function WorkspaceNavigation({ view, requestedView = view, settling = false, collectionType, width, onWidthChange, onNavigate, assetNavigation, reviewCount, trashCount, unsortedCount = null, onQueuesRequested, onImportFiles, places, collections = [], windowTail }: Props) {
+export function WorkspaceNavigation({ view, requestedView = view, settling = false, collectionType, width, onWidthChange, onNavigate, assetNavigation, reviewCount, trashCount, unsortedCount = null, onQueuesRequested, places, collections = [], statusCenter, windowTail }: Props) {
   const graphite = useGraphite();
   const chrome = useWorkspaceChrome();
   const area = workspaceArea(view);
@@ -147,7 +147,7 @@ export function WorkspaceNavigation({ view, requestedView = view, settling = fal
     if (next === requestedArea && !quickAssetView) return;
     onNavigate(history.current[next] ?? (next === "collections" ? { kind: "collections", typeFilter: collectionType, showcase: false } : next === "manga" ? { kind: "manga" } : next === "archive" ? { kind: "archive" } : next === "home" ? { kind: "home" } : next === "notes" ? { kind: "notes" } : next === "exchange" ? { kind: "exchange" } : { kind: "classification", classificationId: null }));
   };
-  const entries = useNavigationEntries({ view, onNavigate, reviewCount, unsortedCount, trashCount, onImportFiles });
+  const entries = useNavigationEntries({ view, onNavigate, reviewCount, unsortedCount, trashCount });
   // 메모 and 전송 are on the rail; the palette still finds them by name.
   const moreEntries = entries.filter((entry) => entry.id !== "notes" && entry.id !== "exchange");
   const exchangeCount = entries.find((entry) => entry.id === "exchange")?.count ?? 0;
@@ -159,7 +159,7 @@ export function WorkspaceNavigation({ view, requestedView = view, settling = fal
     const id = view.kind === "collection" ? `work-${view.collectionId}`
       : view.kind === "creator" ? `artist-${view.creatorKey}`
       : view.kind === "notes" && view.noteId ? `note-${view.noteId}`
-      : view.kind === "classification" && view.classificationId ? (view.characterId ? `place-character-${view.characterId}` : `place-folder-${view.classificationId}`)
+      : view.kind === "classification" && view.classificationId ? (view.characterId ? `place-character-${view.characterId}` : view.characterGroupId ? `place-group-${view.characterGroupId}` : `place-folder-${view.classificationId}`)
       : view.kind === "album" ? `place-album-${view.albumId}` : null;
     if (id) rememberRecent(find.recentKey, id);
   }, [view, find.recentKey]);
@@ -218,10 +218,9 @@ export function WorkspaceNavigation({ view, requestedView = view, settling = fal
           {canToggleIndex && <Button type="button" size="icon" variant="ghost" aria-label="사이드바 숨기기" onClick={() => chrome.setIndexHidden(area, true)}><SidebarCloseIcon aria-hidden="true" /></Button>}
           <ChromeTarget name="search" />
           <ChromeTarget name="actions" />
-          {area === "assets" && !chrome?.meta?.actions && onImportFiles && <button type="button" className="ui-button ui-button--icon ui-button--ghost" aria-label="파일 가져오기" aria-description="선택한 파일을 라이브러리로 가져오기" onClick={onImportFiles}><PlusIcon aria-hidden="true" /></button>}
         </div>
       </header>}
-      {area === "assets" && <AssetIndexTop graphite={graphite} unsortedCount={unsortedCount} view={view} onNavigate={onNavigate} totalCount={assetTotalCount} artistCount={artistOverview?.main ?? null} albumCount={places?.albums.length ?? null} />}
+      {area === "assets" && <AssetIndexTop graphite={graphite} view={view} onNavigate={onNavigate} totalCount={assetTotalCount} artistCount={artistOverview?.main ?? null} albumCount={places?.albums.length ?? null} />}
       <div className="workspace-index__scroll">
         <div hidden={area !== "assets" || artistView} className="workspace-index__assets">{assetNavigation}</div>
         {artistView && <ArtistIndex view={view} onNavigate={onNavigate} />}
@@ -271,6 +270,7 @@ export function WorkspaceNavigation({ view, requestedView = view, settling = fal
             </div>
             <div className="graphite-secondary">
               {TOOL_AREAS.map(railButton)}
+              {statusCenter}
               {more}
             </div>
           </> : <>
@@ -293,6 +293,7 @@ export function WorkspaceNavigation({ view, requestedView = view, settling = fal
               })}
             </div>
             <div className="workspace-rail__tail">
+              {statusCenter}
               <button ref={paletteButton} type="button" className="workspace-rail__item workspace-deck__find" aria-label="찾기" aria-keyshortcuts="Control+Q"
                 aria-description={searchInfo ? `${searchInfo.scope}에서 검색하거나 이름으로 이동 (Ctrl+Q)` : "이름으로 이동하거나 명령 실행 (Ctrl+Q)"} onClick={openPalette}>
                 <MagnifyingGlassIcon aria-hidden="true" />
@@ -312,9 +313,8 @@ export function WorkspaceNavigation({ view, requestedView = view, settling = fal
   </div>;
 }
 
-function AssetIndexTop({ graphite, unsortedCount, view, onNavigate, totalCount, artistCount, albumCount }: {
+function AssetIndexTop({ graphite, view, onNavigate, totalCount, artistCount, albumCount }: {
   graphite: boolean;
-  unsortedCount: number | null;
   view: AssetView;
   onNavigate: (view: AssetView) => void;
   totalCount: number | null;
@@ -326,7 +326,7 @@ function AssetIndexTop({ graphite, unsortedCount, view, onNavigate, totalCount, 
       <AssetIndexTopRow Icon={graphite ? Squares2X2Icon : undefined} label="전체" count={totalCount} selected={view.kind === "classification" && view.classificationId === null} onClick={() => onNavigate({ kind: "classification", classificationId: null })} />
       <AssetIndexTopRow Icon={graphite ? UserIcon : undefined} label="작가" count={artistCount} selected={view.kind === "artists" || view.kind === "creator"} onClick={() => onNavigate({ kind: "artists" })} />
       <AssetIndexTopRow Icon={graphite ? Square2StackIcon : undefined} label="앨범" count={albumCount} selected={view.kind === "albums" || view.kind === "album"} onClick={() => onNavigate({ kind: "albums" })} />
-      {graphite && <AssetIndexTopRow Icon={FolderIcon} label="미분류" count={unsortedCount} selected={view.kind === "unsorted"} onClick={() => onNavigate({ kind: "unsorted" })} />}
+      {graphite && <AssetIndexTopRow Icon={FolderIcon} label="정리함" count={null} selected={view.kind === "unsorted"} onClick={() => onNavigate({ kind: "unsorted" })} />}
     </div>
   </nav>;
 }

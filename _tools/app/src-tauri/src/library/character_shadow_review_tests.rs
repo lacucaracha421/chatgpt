@@ -2326,6 +2326,78 @@
     }
 
     #[test]
+    fn classification_exclusion_closes_only_this_pair_without_negative_feedback() {
+        let f = Fixture::new();
+        let target = f.ready("Mascot");
+        let other = f.ready("Main");
+        let at = "2026-09-23T01:00:00Z";
+        series_asset(&f, "scene");
+        insert(f.temp.path(), &[
+            ("scene", &target.id, "recommended", 0.12, "v1", "none", at),
+            ("scene", &other.id, "recommended", 0.11, "v1", "none", at),
+        ]);
+        decide(&f, &target, "scene", DecisionKind::ClassificationExcluded);
+        let review = page(&f, 0, 20);
+        assert_eq!(review.items.len(), 1);
+        assert_eq!(review.items[0].target_id, other.id);
+        assert_eq!(review.summary.recommended.rejected, 0);
+        assert!(f.library.character_relations_for_asset("scene").unwrap().is_empty());
+        let pending = super::super::character_shadow::Pending {
+            asset_id: "scene".into(),
+            content_hash: content_hash("scene"),
+            relative_path: "assets/scene.png".into(),
+            outcomes: [(target.id.clone(), "none".to_string())].into(),
+            native_at: at.into(),
+        };
+        let (snapshot, rejected) = super::super::character_shadow::snapshot(
+            &f.library.connection().unwrap(), &pending,
+        ).unwrap();
+        assert_eq!(rejected, 0);
+        assert_eq!(snapshot["decisions"][0]["decision"], "cleared");
+        assert!(f.library.character_s36_readiness(&f.series).unwrap()
+            .iter().all(|row| row.reviewed == 0));
+        decide(&f, &target, "scene", DecisionKind::Cleared);
+        assert_eq!(page(&f, 0, 20).items.len(), 2);
+        decide(&f, &target, "scene", DecisionKind::Rejected);
+        assert_eq!(page(&f, 0, 20).summary.recommended.rejected, 1);
+    }
+
+    #[test]
+    fn local_review_requires_current_person_tags_for_whole_images_only() {
+        let f = Fixture::new();
+        let target = f.ready("Whole frame");
+        let at = "2026-09-23T01:00:00Z";
+        for asset in ["pixel", "text"] {
+            series_asset(&f, asset);
+            insert(f.temp.path(), &[(asset, &target.id, "abstain", 0., "v1", "none", at)]);
+        }
+        let c = Connection::open(f.temp.path().join(".cache/characters/s36_shadow.sqlite")).unwrap();
+        let visual = serde_json::json!({"distance":1.0,"crop":0,"marginCrop":0,
+            "positiveGroups":4,"negativeGroups":0,"contested":false,"wholeDistance":0.15});
+        c.execute(
+            "INSERT INTO local_visual_v1 SELECT asset_id,target_id,policy_version,content_hash,
+                    scored_at,?1 FROM scores",
+            [visual.to_string()],
+        ).unwrap();
+        assert!(page(&f, 0, 50).items.is_empty());
+        f.library.connection().unwrap().execute(
+            "INSERT INTO asset_auto_tags VALUES ('pixel','1girl',0.94),
+             ('text','1girl',0.92),('text','korean_text',0.99)",
+            [],
+        ).unwrap();
+        for asset in ["pixel", "text"] {
+            tagger_reads(&f, asset, "unused", None, None);
+        }
+        let review = page(&f, 0, 50);
+        assert_eq!(review.items.len(), 1);
+        assert_eq!(review.items[0].asset_id, "pixel");
+        assert_eq!(review.items[0].local_hint, Some(LocalHint::WholeImage));
+        assert_eq!(review.items[0].verdict, "recommended");
+        assert_eq!(f.library.character_shadow_review_summary().unwrap().recommended, 1);
+        assert!(f.library.character_relations_for_asset("pixel").unwrap().is_empty());
+    }
+
+    #[test]
     fn local_review_adds_current_head_match_without_changing_the_body_verdict() {
         let f = Fixture::new();
         let target = f.ready("Head match");

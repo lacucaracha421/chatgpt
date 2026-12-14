@@ -131,3 +131,22 @@ it.each(["escape", "off-shelf"])("cancels a folder carry on %s without persistin
   // Let the carry's click suppression expire before the next test.
   act(() => vi.advanceTimersByTime(101));
 });
+
+it("keeps the wheel over the shelf from reaching the content pane, also with a strip at its end or with nothing to scroll", () => {
+  const view = render(
+    <FolderShelf label="캐릭터 2" cards={[<article key="a"><button>하나</button></article>, <article key="b"><button>둘</button></article>]} />
+  );
+  const track = view.container.querySelector<HTMLElement>(".home-shelf__track")!;
+  const wheel = (target: Element, init: WheelEventInit) => { const event = new WheelEvent("wheel", { bubbles: true, cancelable: true, ...init }); target.dispatchEvent(event); return event; };
+  // Nothing to scroll: the shelf still holds the wheel.
+  expect(wheel(track, { deltaY: 40 }).defaultPrevented).toBe(true);
+  expect(wheel(track, { deltaY: -40 }).defaultPrevented).toBe(true);
+  // A new gesture at the far end must not scroll the page.
+  Object.defineProperties(track, { clientWidth: { configurable: true, value: 200 }, scrollWidth: { configurable: true, value: 800 } });
+  track.scrollLeft = 600;
+  expect(wheel(track, { deltaY: 40 }).defaultPrevented).toBe(true);
+  // Over the label row, outside the strip.
+  expect(wheel(view.container.querySelector(".folder-shelf__label")!, { deltaY: 40 }).defaultPrevented).toBe(true);
+  // A pinch-zoom wheel is not ours.
+  expect(wheel(track, { deltaY: 40, ctrlKey: true }).defaultPrevented).toBe(false);
+});

@@ -151,6 +151,7 @@ pub(crate) mod auto_tags;
 mod auto_tags_tests;
 pub(crate) mod character_discovery;
 pub(crate) mod character_suggestions;
+pub(crate) mod identity_hint;
 pub mod collection_tracking;
 pub(crate) mod collection_updates;
 pub(crate) mod server_release_checks;

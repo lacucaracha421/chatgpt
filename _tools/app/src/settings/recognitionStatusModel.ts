@@ -2,11 +2,11 @@ import type { CharacterTarget } from "../characters/api";
 import type { S36PublicationSettings, S36Readiness } from "../characters/S36Publication";
 import type { ShadowReviewSummary, ShadowVerdictCounts } from "../characters/shadowReviewApi";
 
-export type RecognitionInUse = "기본 인식" | "학습 인식" | "수동";
+export type RecognitionEligibility = "기록 부족" | "오판 초과" | "기준 충족" | "수동" | "꺼짐" | "미확인";
 export type RecognitionRow = {
   targetId: string;
   name: string;
-  recognition: RecognitionInUse;
+  recognition: RecognitionEligibility;
   /** 확인에서 판단한 학습 인식 후보 (the readiness count of reviewed automatic candidates), people and the automatic tags together. */
   judged: number;
   /** Of `judged`, the ones the automatic tags judged by agreeing (자동). */
@@ -22,13 +22,13 @@ export type RecognitionRow = {
 };
 export type RecognitionSeries = { seriesId: string; seriesName: string; rows: RecognitionRow[]; learning: number };
 
-/**
- * Which recognition places the character's new images now. The library decides by the rule (its `status`);
- * without the 학습 인식 preparation running nobody is placed by it, so 기본 인식 keeps working.
- */
-function inUse(target: CharacterTarget, numbers: S36Readiness | undefined, settings: S36PublicationSettings | null): RecognitionInUse {
+/** This is eligibility for placement without a matching name, not a per-image verdict. */
+function eligibility(target: CharacterTarget, numbers: S36Readiness | undefined, settings: S36PublicationSettings | null): RecognitionEligibility {
   if (!target.enabled || target.manualOnly) return "수동";
-  return numbers?.status === "learning" && settings?.scoringEnabled !== false ? "학습 인식" : "기본 인식";
+  if (!settings) return "미확인";
+  if (!settings.scoringEnabled) return "꺼짐";
+  if (numbers?.status === "learning") return "기준 충족";
+  return numbers?.status === "hold" ? "오판 초과" : "기록 부족";
 }
 
 /** Characters grouped by series, each with its 판단 / 예시 / 틀림 numbers; busiest series first. */
@@ -47,10 +47,10 @@ export function recognitionSeries(
     const numbers = readiness.get(target.id);
     const judged = numbers?.reviewed ?? 0, examples = numbers?.examples ?? 0, wrong = numbers?.wrong ?? 0;
     const judgedAuto = numbers?.reviewedAuto ?? 0, wrongAuto = numbers?.wrongAuto ?? 0;
-    const recognition = inUse(target, numbers, settings);
+    const recognition = eligibility(target, numbers, settings);
     series.rows.push({ targetId: target.id, name: target.displayName, recognition, judged, judgedAuto, examples, wrong, wrongAuto, allowed: numbers?.allowed ?? 1,
       collecting: !numbers || numbers.status === "collecting" });
-    if (recognition === "학습 인식") series.learning += 1;
+    if (recognition === "기준 충족") series.learning += 1;
   }
   const result = [...bySeries.values()];
   for (const series of result) series.rows.sort((a, b) => b.judged - a.judged || b.examples - a.examples || a.name.localeCompare(b.name, "ko"));

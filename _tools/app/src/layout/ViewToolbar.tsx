@@ -1,4 +1,4 @@
-import { ChevronLeftIcon } from "@heroicons/react/24/outline";
+import { ArrowLeftIcon } from "@heroicons/react/24/outline";
 import { useContext, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "../shared/ui/Button";
@@ -32,7 +32,7 @@ export function ViewToolbar({ title, titleContent, leadingAction, titlePrefix, t
   const workspace = useWorkspaceChrome();
   const historyBack = useContext(HistoryBackContext);
   const historyButton = !leadingAction && workspace?.targets.header && historyBack
-    ? <button type="button" className="graphite-back" aria-label="뒤로 가기" onClick={() => historyBack()}><ChevronLeftIcon aria-hidden="true" /></button>
+    ? <button type="button" className="graphite-back" aria-label="뒤로 가기" onClick={() => historyBack()}><ArrowLeftIcon aria-hidden="true" /></button>
     : null;
   const reopenArea = workspace
     ? (workspace.hiddenIndexArea ?? (sidebarArea && workspace.indexHidden[sidebarArea] ? sidebarArea : null))

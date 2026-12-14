@@ -16,7 +16,7 @@ import { resetFolderPrefetch } from "./folderPrefetch";
 
 const classifications: ClassificationEntry[] = [];
 
-it("shows a container badge, its child series shelf, and the existing unclassified scope", async () => {
+it("shows only registered series and defaults to the container’s own images", async () => {
   const gateway = createGateway({ items: [asset(0)], nextCursor: null });
   const entries: ClassificationEntry[] = [
     { id: "container", kind: "root", name: "게임", parentId: null, iconKey: null, colorKey: null, isContainer: true, assetCount: 1, totalAssetCount: 4 },
@@ -27,12 +27,10 @@ it("shows a container badge, its child series shelf, and the existing unclassifi
     characterSeries: [{ classificationId: "series-child", heroAssetId: null, autoClassify: true }],
     folderShelfApi: { seriesFolders: vi.fn().mockResolvedValue([]) } });
   await screen.findByRole("option", { name: "asset-0.png" });
-  expect(screen.getByText("분류함")).toBeVisible();
   expect(screen.getByRole("heading", { name: "시리즈 1" })).toBeVisible();
-  expect(screen.getByRole("button", { name: "이환 폴더 열기" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "이환 시리즈 열기" })).toBeVisible();
   expect(screen.queryByRole("button", { name: "일반 폴더 폴더 열기" })).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "보기" }));
-  expect(screen.getByRole("radio", { name: "미분류 1" })).toHaveAttribute("aria-checked", "true");
+  expect(screen.getByRole("radio", { name: "이 폴더만 1" })).toHaveAttribute("aria-checked", "true");
   expect(screen.queryByText("정리 대기")).not.toBeInTheDocument();
 });
 
@@ -524,18 +522,17 @@ describe("AssetBrowser", () => {
     expect(onReorderFolders).toHaveBeenCalledWith("parent", ["child-b", "child-a"]);
     expect(screen.getByText("11장")).toBeVisible();
     expect(document.querySelector(".asset-gallery__date")).toBeNull();
-    await user.click(screen.getByRole("button", { name: "보기" }));
-    expect(screen.getByRole("radio", { name: "미분류 7" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("radio", { name: "이 폴더만 7" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getByRole("radio", { name: "전체 20" })).toHaveAttribute("aria-checked", "false");
-    expect(screen.getByRole("button", { name: "미분류와 전체 설명" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "미분류와 전체 설명" }));
-    expect(screen.getByRole("dialog", { name: "미분류와 전체" })).toHaveTextContent("캐릭터와 하위 폴더까지 모두");
+    expect(screen.getByRole("button", { name: "폴더 보기 범위 설명" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "폴더 보기 범위 설명" }));
+    expect(screen.getByRole("dialog", { name: "폴더 보기 범위" })).toHaveTextContent("하위 폴더의 이미지까지 모두");
 
     await user.click(screen.getByRole("radio", { name: "전체 20" }));
     await waitFor(() => expect(gateway.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({ classificationId: "parent", directOnly: false })));
-    expect(screen.queryByRole("heading", { name: "폴더 2" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "폴더 2" })).toBeVisible();
     await waitFor(() => expect(document.querySelector(".asset-gallery__date")).not.toBeNull());
-    await user.click(screen.getByRole("radio", { name: "미분류 7" }));
+    await user.click(screen.getByRole("radio", { name: "이 폴더만 7" }));
     await waitFor(() => expect(screen.getByRole("heading", { name: "폴더 2" })).toBeVisible());
   });
 
@@ -550,12 +547,11 @@ describe("AssetBrowser", () => {
     ];
     const folderShelfApi: Pick<CharacterHubApi, "seriesFolders"> = { seriesFolders: vi.fn().mockResolvedValue([]) };
     const { rerender } = renderBrowser(gateway, { view: { kind: "classification", classificationId: "folder-a" }, classifications: entries, folderShelfApi });
-    await user.click(screen.getByRole("button", { name: "보기" }));
     await user.click(await screen.findByRole("radio", { name: "전체 8" }));
     await waitFor(() => expect(gateway.listAssets).toHaveBeenCalledWith(expect.objectContaining({ classificationId: "folder-a", directOnly: false, limit: 100 })));
 
     rerender(browserElement(gateway, { view: { kind: "classification", classificationId: "folder-b" }, classifications: entries, folderShelfApi }));
-    expect(await screen.findByRole("radio", { name: "미분류 4" })).toHaveAttribute("aria-checked", "true");
+    expect(await screen.findByRole("radio", { name: "이 폴더만 4" })).toHaveAttribute("aria-checked", "true");
     await waitFor(() => expect(gateway.listAssets).toHaveBeenCalledWith(expect.objectContaining({ classificationId: "folder-b", directOnly: true, limit: 100 })));
   });
 
@@ -1958,6 +1954,18 @@ describe("plain-folder character picker", () => {
     characterGroups: [{ id: "group", name: "야니네코", seriesId: "series", revision: 1, targetIds: [], extrasTargetId: groupExtras.id }],
   };
 
+  it("moves just the selected asset to the chosen folder without dragging", async () => {
+    const user = userEvent.setup();
+    const gateway = createGateway({ items: [asset(0), asset(1)], nextCursor: null });
+    renderBrowser(gateway, { classifications: folders, view: { kind: "classification", classificationId: "plain" } });
+    fireEvent.click(await screen.findByRole("option", { name: "asset-0.png" }), { ctrlKey: true });
+    await user.click(screen.getByRole("button", { name: "폴더 이동" }));
+    await user.selectOptions(screen.getByRole("combobox", { name: "옮길 폴더" }), "other");
+    await user.click(screen.getByRole("button", { name: "옮기기" }));
+    expect(gateway.setAssetClassification).toHaveBeenCalledWith({ assetIds: [asset(0).id], classificationId: "other" });
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "폴더 이동" })).toBeNull());
+  });
+
   async function openPicker(source: "selection" | "keyboard") {
     const tile = await screen.findByRole("option", { name: "asset-0.png" });
     if (source === "selection") {
@@ -1982,9 +1990,9 @@ describe("plain-folder character picker", () => {
     const picker = await openPicker(source);
     expect(screen.getByRole("button", { name: "기타 만화 범위 빼기" })).toBeVisible();
     expect(within(picker).queryByRole("option", { name: /다른 캐릭터/ })).not.toBeInTheDocument();
-    expect(within(picker).getAllByRole("option", { name: /^기타 ·/ })).toHaveLength(2);
+    expect(within(picker).getAllByRole("option", { name: /^기타 · (그룹|시리즈) ·/ })).toHaveLength(2);
     const group = within(picker).getByRole("group", { name: "야니네코" });
-    fireEvent.click(within(group).getByRole("option", { name: /^기타 ·/ }));
+    fireEvent.click(within(group).getByRole("option", { name: /^기타 · (그룹|시리즈) ·/ }));
     await waitFor(() => expect(move).toHaveBeenCalledExactlyOnceWith([{ targetId: groupExtras.id, expectedFingerprint: groupExtras.fingerprint }], ["asset-0"]));
     expect(ensure).not.toHaveBeenCalled();
     await waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
@@ -1997,7 +2005,7 @@ describe("plain-folder character picker", () => {
     const ensure = vi.spyOn(characterExtrasApi, "ensure").mockResolvedValue(groupExtras);
     renderBrowser(createGateway({ items: [asset(0)], nextCursor: null }), { ...characterProps, characterExtras: [], classifications: folders, view: { kind: "classification", classificationId: "plain" } });
     const picker = await openPicker("selection");
-    fireEvent.click(within(within(picker).getByRole("group", { name: "야니네코" })).getByRole("option", { name: /^기타 ·/ }));
+    fireEvent.click(within(within(picker).getByRole("group", { name: "야니네코" })).getByRole("option", { name: /^기타 · (그룹|시리즈) ·/ }));
     await waitFor(() => expect(ensure).toHaveBeenCalledExactlyOnceWith("series", "group"));
     await waitFor(() => expect(move).toHaveBeenCalledExactlyOnceWith([{ targetId: groupExtras.id, expectedFingerprint: groupExtras.fingerprint }], ["asset-0"]));
   });
@@ -2012,7 +2020,7 @@ describe("plain-folder character picker", () => {
     renderBrowser(createGateway({ items: [asset(0)], nextCursor: null }), { ...characterProps, classifications, view });
     const picker = await openPicker("selection");
     expect(screen.queryByRole("button", { name: /범위 빼기/ })).not.toBeInTheDocument();
-    expect(within(picker).queryByRole("option", { name: /^기타 ·/ })).not.toBeInTheDocument();
+    expect(within(picker).queryByRole("option", { name: /^기타 · (그룹|시리즈) ·/ })).not.toBeInTheDocument();
     expect(within(picker).getByRole("option", { name: /다른 캐릭터/ })).toBeInTheDocument();
     expect(within(picker).getByRole("option", { name: /히나/ })).toBeInTheDocument();
   });

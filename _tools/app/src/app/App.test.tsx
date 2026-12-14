@@ -633,7 +633,7 @@ describe("App", () => {
     })));
     expect(screen.getByRole("button", { name: "전체" })).toHaveAttribute("aria-current", "page");
     const rail = screen.getByRole("navigation", { name: "주요 영역" });
-    for (const name of ["홈", "에셋", "컬렉션", "망가", "서고", "메모", "전송", "찾기", /^더보기/]) {
+    for (const name of ["홈", "에셋", "컬렉션", "망가", "서고", "메모", "전송", /^상태/, "찾기", /^더보기/]) {
       expect(within(rail).getByRole("button", { name })).toBeVisible();
     }
     expect(screen.queryByRole("navigation", { name: "빠른 보기" })).not.toBeInTheDocument();
@@ -1299,6 +1299,43 @@ describe("App", () => {
     expect(libraryGateway.listClassifications).toHaveBeenCalledTimes(2);
   });
 
+  it("moves only the selected assets when dropped onto a series card", async () => {
+    Object.defineProperties(HTMLElement.prototype, {
+      offsetWidth: { configurable: true, get: () => 900 },
+      clientWidth: { configurable: true, get: () => 840 },
+      offsetHeight: { configurable: true, get: () => 600 },
+      clientHeight: { configurable: true, get: () => 600 },
+    });
+    localStorage.setItem("lakomics.libraryPath", summary.root);
+    const libraryGateway = gateway();
+    vi.mocked(libraryGateway.listClassifications).mockResolvedValue([{ ...games, isContainer: true, assetCount: 3 }, blueArchive]);
+    vi.mocked(libraryGateway.listAssets).mockResolvedValue({ items: [
+      asset, { ...asset, id: "second", originalName: "second.png" }, { ...asset, id: "other", originalName: "other.png" },
+    ], nextCursor: null });
+    const previous = nativeInvoke.getMockImplementation()!;
+    nativeInvoke.mockImplementation(async command => command === "character_series"
+      ? [{ classificationId: blueArchive.id, heroAssetId: null, autoClassify: true }] as never : previous(command));
+    try {
+      render(<App gateway={libraryGateway} selectFolder={vi.fn()} subscribeDrops={noDrops} />);
+      await openAssets();
+      await userEvent.click(await screen.findByRole("treeitem", { name: games.name }));
+      const card = await screen.findByRole("button", { name: "블루 아카이브 시리즈 열기" });
+      const tile = await screen.findByRole("option", { name: "arona.png" });
+      fireEvent.click(tile, { ctrlKey: true });
+      fireEvent.click(screen.getByRole("option", { name: "second.png" }), { ctrlKey: true });
+      Object.defineProperty(document, "elementFromPoint", { configurable: true, value: () => card });
+      fireEvent.pointerDown(tile, { button: 0, pointerId: 3, clientX: 50, clientY: 300 });
+      fireEvent.pointerMove(tile, { pointerId: 3, clientX: 50, clientY: 100 });
+      fireEvent.pointerUp(tile, { pointerId: 3, clientX: 50, clientY: 100 });
+      // Complete the browser's release sequence so the drag guard consumes this click.
+      fireEvent.click(card);
+      await waitFor(() => expect(libraryGateway.setAssetClassification).toHaveBeenCalledWith({
+        assetIds: [asset.id, "second"], classificationId: blueArchive.id,
+      }));
+      expect(await screen.findByText("2개 자산을 ‘블루 아카이브’ 시리즈로 이동했어요.")).toBeVisible();
+    } finally { nativeInvoke.mockImplementation(previous); }
+  });
+
   it("assigns a gallery selection through the character picker and offers to open it", async () => {
     Object.defineProperties(HTMLElement.prototype, {
       offsetWidth: { configurable: true, get: () => 900 },
@@ -1880,17 +1917,6 @@ describe("Chrome 03b app integration", () => {
     expect(document.querySelector(".asset-gallery")).toBe(gallery);
     expect(screen.getByRole("option", { name: "arona.png" })).toHaveAttribute("aria-selected", "true");
     expect(libraryGateway.listAssets).toHaveBeenCalledTimes(calls);
-  });
-  it("sends explicitly picked files through the existing ingestion queue and destination", async () => {
-    const user = userEvent.setup(); const libraryGateway = gateway();
-    vi.mocked(libraryGateway.listClassifications).mockResolvedValue([games]);
-    vi.mocked(libraryGateway.ingestMedia).mockResolvedValue({ status: "added", asset });
-    vi.mocked(open).mockResolvedValue(["C:\\images\\picked.png"]);
-    render(<App gateway={libraryGateway} subscribeDrops={noDrops} />);
-    await openAssets();
-    await user.click(await screen.findByRole("treeitem", { name: "게임" }));
-    await user.click(screen.getByRole("button", { name: "파일 가져오기" }));
-    await waitFor(() => expect(libraryGateway.ingestMedia).toHaveBeenCalledWith(expect.objectContaining({ sourcePath: "C:\\images\\picked.png", classificationId: games.id, importSource: "direct" })));
   });
 });
 

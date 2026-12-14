@@ -4,6 +4,7 @@ import { characterHubApi, type CharacterGroup } from "../hubApi";
 import { libraryGateway } from "../../library/client";
 import type { ClassificationEntry } from "../../library/types";
 import dictionary from "./suggest-ko.json";
+import { modelName } from "../modelNames";
 
 export const CHARACTER_SUGGESTIONS_CHANGED_EVENT = "lakomics-character-suggestions-changed";
 
@@ -56,7 +57,7 @@ export const suggestionApi: SuggestionApi = {
   groups: seriesId => characterHubApi.groups(seriesId),
 };
 const names: Record<string, { ko: string; source: string; confidence: string }> = dictionary;
-export const suggestionName = (tag: string) => names[tag]?.ko ?? tag.replace(/_/g, " ");
+export const suggestionName = (tag: string) => modelName(tag)?.name ?? names[tag]?.ko ?? tag.replace(/_/g, " ");
 export function folderPath(id: string, folders: readonly ClassificationEntry[]): string {
   const parts: string[] = [], visited = new Set<string>();
   let current = folders.find(folder => folder.id === id);

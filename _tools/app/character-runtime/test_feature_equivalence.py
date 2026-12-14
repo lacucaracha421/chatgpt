@@ -335,7 +335,7 @@ def test_worker_ready_reports_effective_identity(library, monkeypatch):
     assert messages[0]["s36FeatureId"] == pinned()
 
 
-def test_live_shadow_reuses_verified_b36_and_s36_namespaces(library):
+def test_live_shadow_reuses_verified_s36_without_b36(library):
     from feature_cache import extraction_fingerprint
     from s36_shadow import extract_query
     root, models, feature = library
@@ -349,4 +349,8 @@ def test_live_shadow_reuses_verified_b36_and_s36_namespaces(library):
     assert extract_query(model, request) is not None
     assert snapshot(root) == before
     (models / "cache-compatibility.json").unlink()
-    assert extract_query(model, request) is None
+    # A retired detector receipt cannot invalidate a verified S36 body crop.
+    after = snapshot(root)
+    cached = extract_query(model, request, keep_fallback=True)
+    assert cached is not None and not cached.fallback and cached.boxes == feature.boxes
+    assert snapshot(root) == after

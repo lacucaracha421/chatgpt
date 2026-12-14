@@ -1,3 +1,6 @@
+import { BrowseAddMenu, BrowsePath, ShelfDropContext } from "../assets/BrowseHeader";
+import { BrowseFilters, ShelfTools } from "../shared/ui/BrowseLayout";
+import { useHorizontalWheel } from "../shared/ui/useHorizontalWheel";
 import { useAssetContextTarget } from "../assets/useAssetContextTarget";
 import { pcPerfEnabled, pcFolderReady, pcFolderScope } from "../shared/pcPerfLog";
 import { viewFilterEmptyTitle, viewFilterLabel } from "../shared/viewFilterLabel";
@@ -12,7 +15,7 @@ import { useCoalescedRefreshVersion } from "../shared/useCoalescedRefreshVersion
 import { cloneElement, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentProps, type ReactElement, type ReactNode } from "react";
 import { preloadImages } from "../shared/motion/viewportImages";
 import { AreaRequested, READY_CAP_MS } from "../shared/motion/AreaSwitch";
-import { ChevronRightIcon, EllipsisHorizontalIcon, FolderIcon, FunnelIcon, PencilIcon, UserGroupIcon, UserIcon, UserMinusIcon } from "@heroicons/react/24/outline";
+import { EllipsisHorizontalIcon, FolderIcon, FunnelIcon, PencilIcon, UserGroupIcon, UserIcon, UserMinusIcon } from "@heroicons/react/24/outline";
 import type { AlbumEntry, AssetAspectFilter, AssetMediaFilter, AssetSort, AssetSummary, AssetView, ClassificationEntry, LibraryGateway } from "../library/types";
 import { useLibrary } from "../library/LibraryContext";
 import { commandErrorMessage } from "../library/errorMessage";
@@ -20,7 +23,11 @@ import { AssetGallery, galleryFirstScreen, tileHasThumbnail, tileThumbnailUrl } 
 import { AssetViewer } from "../assets/AssetViewer";
 import { AssetInspector } from "../assets/AssetInspector";
 import { AssetInfoPanel } from "../assets/AssetInfoPanel";
-import { AssetToolbar } from "../assets/AssetToolbar";
+import { invoke } from "@tauri-apps/api/core";
+import { SegmentedControl } from "../shared/ui/SegmentedControl";
+import { SeriesAssetActions } from "./SeriesAssetActions";
+import { InboxIcon, PlusIcon } from "@heroicons/react/24/outline";
+import { AssetToolbar, MEDIA_OPTIONS } from "../assets/AssetToolbar";
 import { useDateGrouping } from "../assets/galleryDateGrouping";
 import { useInfoPanelPreference } from "../assets/useInfoPanelPreference";
 import { CharacterAssignToast, markAssignedTiles, type CharacterAssignNoticeState } from "../assets/characterAssignNotice";
@@ -38,8 +45,7 @@ import { useAutoDismiss } from "../shared/ui/useAutoDismiss";
 import { ContextMenu, type ContextMenuItem } from "../shared/ui/ContextMenu";
 import { AnchoredPanel } from "../shared/ui/AnchoredPanel";
 import { useBackHandler } from "../shared/navigation/BackNavigation";
-import { collectPages, faultAssets, useFaultGame, type FaultScope } from "../games/FaultGame";
-import { CharacterRegistry, characterDraft, needsFirstReferenceSetup, updateCharacterReferences, activeCharacterReferences, MAX_CHARACTER_REFERENCES, type CharacterEditorDraft } from "./CharacterRegistry";
+import { CharacterRegistry, characterDraft, needsFirstReferenceSetup, updateCharacterReferences, MAX_CHARACTER_REFERENCES, type CharacterEditorDraft } from "./CharacterRegistry";
 import { CharacterConversion } from "./CharacterConversion";
 import { CharacterTaggerTags } from "./CharacterTaggerTags";
 import { blockedSaveReferences, personChoiceCount, useReferenceRegionInspection } from "./ReferenceRegionChoices";
@@ -53,6 +59,7 @@ import { SeriesUnregisterDialog } from "./SeriesUnregisterDialog";
 import { CharacterSeriesMove } from "./CharacterSeriesMove";
 import { characterExtrasApi } from "./extrasApi";
 import { extrasTagName } from "./extrasNames";
+import { MoveToFolder } from "../assets/MoveToFolder";
 import { FolderFilterControl } from "../assets/FolderShelf";
 import { SelectionBar } from "../assets/SelectionBar";
 import { useContainerFolder } from "./ContainerFolderDialog";
@@ -62,7 +69,6 @@ import { ReferenceCandidateDialog } from "./ReferenceCandidateDialog";
 import { ConfirmList } from "./ConfirmList";
 import { confirmSources, confirmTotal, type ConfirmSources } from "./confirmClient";
 import { taggerDecisionApi, type TaggerDecisionApi } from "./taggerReviewClient";
-import { readinessLabel, useS36Readiness, type S36Readiness } from "./S36Publication";
 import { characterApi, draftReferenceRegions, moveAssetsToCharacters, type CharacterApi, type CharacterTarget } from "./api";
 import { prefetchRead, prefetchedRead, useFolderPrefetchIntent } from "../assets/folderPrefetch";
 import { characterHubApi, type CharacterBrowsePage, type CharacterBrowseView, type CharacterGroup, type CharacterHubApi, type CharacterSeries, type SeriesGalleryFilter, type SeriesFolder } from "./hubApi";
@@ -73,6 +79,7 @@ import "./SeriesBrowser.css";
 
 export type CharacterGalleryDrag = Pick<ComponentProps<typeof AssetGallery>, "onPointerDragStart" | "onPointerDragMove" | "onPointerDragEnd" | "onPointerDragCancel">;
 type Props = {
+  organize?: boolean;
   requestedAsset?: AssetSummary | null; onRequestedAssetHandled?: () => void;
   clearSelectionRequest?: number; galleryDrag?: CharacterGalleryDrag; albums?: AlbumEntry[];
   series: CharacterSeries; targetId?: string; groupId?: string; targets: CharacterTarget[];
@@ -105,17 +112,14 @@ type Props = {
   onReorderFolders?: (parentId: string, ids: string[]) => Promise<void>;
 };
 type TrashUndo = { scope: string; removed: { asset: AssetSummary; index: number }[] };
-type Editor = { target: CharacterTarget | null; draft: CharacterEditorDraft };
+type Editor = { groupId?: string; target: CharacterTarget | null; draft: CharacterEditorDraft };
 type Picking = { kind: "thumbnail" | "references" | "hero"; ids: string[]; previousAll: boolean };
 type SeriesGalleryView = SeriesGalleryFilter | "excluded";
 const ordinarySeriesGalleryViews: { value: SeriesGalleryView; label: string }[] = [
-  { value: "unclassified", label: "미분류" },
   { value: "all", label: "전체" },
+  { value: "unclassified", label: "미정리" },
+  { value: "extras", label: "기타" },
 ];
-/** Character panel trigger: a framed figure, distinct from the generic overflow squares. */
-const CharacterPanelIcon = (props: ComponentProps<"svg">) => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.25} strokeLinecap="square" strokeLinejoin="miter" {...props}>
-  <path d="M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5M10 7h4v4h-4zM7 17l2-3h6l2 3" />
-</svg>;
 /** 캐릭터로 takes 1~200 images at a time. */
 const MAX_PROMOTION_IMAGES = 200;
 const emptyPage = (): CharacterBrowsePage => ({ items: [], nextCursor: null, totalCount: 0 });
@@ -168,10 +172,10 @@ export function prefetchCharacterBrowse(
 /**
  * Hover prefetch of a series overview: the reads its switch makes (the first page in `load` and the
  * excluded-count and folder reads below), with the same arguments, so the switch takes them.
- * Auxiliary confirmation and readiness reads start after the swap.
+ * Auxiliary confirmation reads start after the swap.
  */
 export function prefetchSeriesOverview(seriesId: string, hubApi: Pick<CharacterHubApi, "browse" | "excludedAssets" | "seriesFolders"> = characterHubApi, _confirm: Pick<ConfirmSources, "counts"> = confirmSources, options?: { view?: CharacterBrowseView; gateway: LibraryGateway; scope: string; version: number; seriesRevisions?: SeriesRevisions; privacyMode?: boolean }): Promise<unknown>[] {
-  const query = { seriesId, targetId: null, groupId: null, seriesFilter: "unclassified" as const, all: false, after: null, limit: 100, ...(options?.view ? { view: options.view } : {}) };
+  const query = { seriesId, targetId: null, groupId: null, seriesFilter: "all" as const, all: true, after: null, limit: 100, ...(options?.view ? { view: options.view } : {}) };
   const browseRead = prefetchRead(hubApi, "browse", query, () => hubApi.browse(query), seriesId);
   warmBrowseThumbnails(browseRead, options?.privacyMode);
   return [
@@ -183,16 +187,7 @@ export function prefetchSeriesOverview(seriesId: string, hubApi: Pick<CharacterH
   ];
 }
 /** Status that used to sit under each character card; it now lives only in the card's description (no mark on the tile, user 2026-10-13). */
-function characterStatus(target: CharacterTarget, readiness: S36Readiness | undefined): { detail: string[]; warning: boolean } {
-  const references = activeCharacterReferences(target).length;
-  const detail = !target.enabled ? ["자동 인식 꺼짐"] : references < 6 ? [`레퍼런스 ${references}장 · 자동 확정 보류`] : [];
-  const numbers = target.enabled ? readiness : undefined;
-  if (numbers) detail.push(readinessLabel(numbers));
-  // Only a character that actually fell back to basic recognition says so; a character still preparing just shows its numbers.
-  return { detail, warning: Boolean(numbers && numbers.status === "hold" && numbers.wrong > numbers.allowed) };
-}
-
-export function SeriesBrowser({ requestedAsset, onRequestedAssetHandled, clearSelectionRequest = 0, galleryDrag, albums = [], series, targetId: requestedTargetId, groupId, targets, extras = [], groups = [], classifications, galleryLayout, onGalleryLayoutChange, sort = "newest", onSortChange, privacyMode, onPrivacyModeChange, metadataVisible, onMetadataVisibleChange, thumbnailRowHeight, onThumbnailRowHeightChange, refreshVersion, seriesRevisions = NO_SERIES_REVISIONS, onNavigate, onChanged, api = characterApi, hubApi = characterHubApi, confirmSource = confirmSources, confirmDecisions, extrasApi = characterExtrasApi, promotionApi, onReviewVideos, onMembershipChanged, groupEditRequest: requestedGroupEdit = null, onGroupEditRequestHandled, onReorderGroups, onReorderCharacters, classificationOrderIds, onReorderFolders }: Props) {
+export function SeriesBrowser({ organize, requestedAsset, onRequestedAssetHandled, clearSelectionRequest = 0, galleryDrag, albums = [], series, targetId: requestedTargetId, groupId, targets, extras = [], groups = [], classifications, galleryLayout, onGalleryLayoutChange, sort = "newest", onSortChange, privacyMode, onPrivacyModeChange, metadataVisible, onMetadataVisibleChange, thumbnailRowHeight, onThumbnailRowHeightChange, refreshVersion, seriesRevisions = NO_SERIES_REVISIONS, onNavigate, onChanged, api = characterApi, hubApi = characterHubApi, confirmSource = confirmSources, confirmDecisions, extrasApi = characterExtrasApi, promotionApi, onReviewVideos, onMembershipChanged, groupEditRequest: requestedGroupEdit = null, onGroupEditRequestHandled, onReorderGroups, onReorderCharacters, classificationOrderIds, onReorderFolders }: Props) {
   void onPrivacyModeChange;
   void onMetadataVisibleChange;
   const { gateway, library } = useLibrary();
@@ -203,7 +198,7 @@ export function SeriesBrowser({ requestedAsset, onRequestedAssetHandled, clearSe
   const suggestions = useCharacterSuggestions(refreshVersion, undefined, seriesRevisions);
   const [hiddenSuggestions, setHiddenSuggestions] = useState<string[]>([]);
   const seriesSuggestions = suggestions.rows.filter(row => row.seriesId === series.classificationId);
-  const suggestionsHidden = hiddenSuggestions.includes(series.classificationId);
+
   const [folderRead, setFolderRead] = useState<{ cache: typeof previewCache; seriesId: string; folders: SeriesFolder[] } | null>(null);
   // Keep the displayed shelf until an uncached series read settles; stale cards cannot act.
   const cachedFolders = previewCache.shelves.get(series.classificationId);
@@ -228,11 +223,13 @@ export function SeriesBrowser({ requestedAsset, onRequestedAssetHandled, clearSe
     await onReorderFolders(series.classificationId, withListedOrder(siblings.map(id => ({ id })), ids).map(entry => entry.id));
   }
   // The 확인 list opened from this series' count line, so scoped to it.
+  const [folded, setFolded] = useState(false);
+  const [counts, setCounts] = useState<{ id: string; values: number[] }>();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmCount, setConfirmCount] = useState(() => lastConfirmCounts.get(series.classificationId) ?? 0);
   const [groupCreateRequest, setGroupCreateRequest] = useState(0);
   const [groupEditRequest, setGroupEditRequest] = useState(0);
-  const [readinessVersion, setReadinessVersion] = useState(0);
+  const [confirmVersion, setConfirmVersion] = useState(0);
   const [folderError, setFolderError] = useState<string | null>(null);
   const [folderLoading, setFolderLoading] = useState(true);
   const [page, setPage] = useState<CharacterBrowsePage>(emptyPage);
@@ -245,6 +242,7 @@ export function SeriesBrowser({ requestedAsset, onRequestedAssetHandled, clearSe
   const [externalAsset, setExternalAsset] = useState<AssetSummary | null>(null), [viewer, setViewer] = useState<string | null>(null);
   const [editor, setEditor] = useState<Editor | null>(null);
   const [characterOpen, setCharacterOpen] = useState(false);
+  const [correcting, setCorrecting] = useState(false);
   const [pickFromSeries, setPickFromSeries] = useState(false);
   const [picking, setPicking] = useState<Picking | null>(null);
   // The 정보 dock as in plain folders: its open state is this device's preference, shared with them.
@@ -265,7 +263,7 @@ export function SeriesBrowser({ requestedAsset, onRequestedAssetHandled, clearSe
   const [movingTarget, setMovingTarget] = useState<CharacterTarget | null>(null);
   const [movedTarget, setMovedTarget] = useState<CharacterTarget | null>(null);
   const [referenceSuggestionTarget, setReferenceSuggestionTarget] = useState<CharacterTarget | null>(null);
-  const [seriesGalleryState, setSeriesGalleryState] = useState<{ seriesId: string; view: SeriesGalleryView }>(() => ({ seriesId: series.classificationId, view: "unclassified" }));
+  const [seriesGalleryState, setSeriesGalleryState] = useState<{ seriesId: string; view: SeriesGalleryView }>(() => ({ seriesId: series.classificationId, view: organize ? "unclassified" : "all" }));
   const [legacyExcludedCount, setLegacyExcludedCount] = useState(0);
   const [excludedLoading, setExcludedLoading] = useState(true);
   const [trashUndo, setTrashUndo] = useState<TrashUndo | null>(null);
@@ -290,15 +288,23 @@ export function SeriesBrowser({ requestedAsset, onRequestedAssetHandled, clearSe
   const [preparedPage, setPreparedPage] = useState<{ scope: string; page: CharacterBrowsePage; token: number } | null>(null);
   const painted = useRef<ReactElement<{ inert?: boolean; 'aria-busy'?: boolean; children?: ReactNode }> | null>(null);
   const host = useRef<HTMLElement>(null);
+  const memberWheel = useHorizontalWheel({ edgeBehavior: "contain" });
   const pickerPages = useRef(new Map<string, CharacterBrowsePage>());
   const returnGallery = useRef<{ scope: string; page: CharacterBrowsePage } | null>(null);
   useLayoutEffect(() => {
+    setSeriesGalleryState({ seriesId: series.classificationId, view: organize ? "unclassified" : "all" });
     setEditor(null); setPicking(null); setConverting(false); setViewer(null); setExternalAsset(null);
     setSelection(emptySelection()); setCharacterOpen(false); setConfirmOpen(false);
     setPreselect(null); setPromotionTag(null); setPromoting(false); setPromotionDone(null); setUnregistering(false); setMovingTarget(null);
     setReferenceSuggestionTarget(null); setAll(false); setTrashUndo(null); setMessage(null); setEditorError(null); setCharacterNotice(null); setAssignArtistOpen(false);
     pickerPages.current.clear(); returnGallery.current = null;
-  }, [series.classificationId]);
+  }, [series.classificationId, organize]);
+  // A click on the series breadcrumb explicitly opens All, even on a retained gallery.
+  useLayoutEffect(() => {
+    if (requested && organize === false) {
+      setSeriesGalleryState(previous => previous.view === "all" ? previous : { seriesId: series.classificationId, view: "all" });
+    }
+  }, [requested, organize, series.classificationId]);
   const seriesExtras = extras.filter(t => t.seriesClassificationId === series.classificationId);
   const members = targets.filter(t => t.seriesClassificationId === series.classificationId);
   const requestedGroup = groups.find(group => group.id === groupId && group.seriesId === series.classificationId);
@@ -315,6 +321,12 @@ export function SeriesBrowser({ requestedAsset, onRequestedAssetHandled, clearSe
   // A 기타 opens as an ordinary gallery, but has no reference, edit or recognition controls.
   const currentExtras = current?.role === "extras";
   const characterTarget = currentExtras ? undefined : current;
+  // A character inside a group shows the group in its path: series › group › character.
+  const currentCharacterGroup = current && !extrasOnlyGroup ? groups.find(group => group.seriesId === series.classificationId && (currentExtras ? group.extrasTargetId === current.id || current.extrasGroupId === group.id : group.targetIds.includes(current.id))) : undefined;
+  const seriesGroups = useMemo(() => groups.filter(group => group.seriesId === series.classificationId), [groups, series.classificationId]);
+  const activeGroup = requestedGroup ?? currentCharacterGroup;
+  const groupExtras = activeGroup && seriesExtras.find(t => t.id === activeGroup.extrasTargetId || t.extrasGroupId === activeGroup.id);
+  const groupMembers = activeGroup ? members.filter(member => activeGroup.targetIds.includes(member.id)) : [];
   const inspectionTarget = editor ? editor.target : characterTarget;
   const inspectionDraft = editor?.draft ?? characterDraft(characterTarget ?? null);
   const inspectionEnabled = Boolean((editor || characterTarget) && !inspectionTarget?.manualOnly && inspectionDraft.enabled);
@@ -342,8 +354,24 @@ export function SeriesBrowser({ requestedAsset, onRequestedAssetHandled, clearSe
   const extrasSuggestions = useExtrasSuggestions(extrasForSuggestions?.id ?? null, refreshVersion + reload + analysisRevision, extrasApi);
   // Skip hidden-shelf 기타 mosaic reads while viewing an individual character gallery.
   const extrasPreviews = useExtrasPreviews(series.classificationId, !targetId ? (shelfExtras?.id ?? null) : null, refreshVersion + reload + analysisRevision, hubApi);
-  const seriesGalleryView = seriesGalleryState.seriesId === series.classificationId ? seriesGalleryState.view : "unclassified";
+  const initialView = organize ? "unclassified" : "all";
+  const seriesGalleryView = seriesGalleryState.seriesId === series.classificationId ? seriesGalleryState.view : initialView;
+  const suggestionsHidden = seriesGalleryView !== "unclassified" || hiddenSuggestions.includes(series.classificationId);
+  function changeView(view: SeriesGalleryView) {
+    setSeriesGalleryState({ seriesId: series.classificationId, view });
+    setSelection(emptySelection());
+  }
   const excludedOnly = seriesGalleryView === "excluded";
+  const totals = counts?.id === series.classificationId ? counts.values : [];
+  useEffect(() => {
+    if (!requested) return;
+    let active = true;
+    const id = series.classificationId;
+    void invoke<number[]>("series_header_counts", { seriesId: id }).then(values => {
+      if (active && Array.isArray(values)) setCounts({ id, values });
+    }, () => { if (active) setCounts(undefined); });
+    return () => { active = false; };
+  }, [requested, series.classificationId, refreshVersion, reload, analysisRevision]);
   const seriesGalleryViews = legacyExcludedCount > 0
     ? [...ordinarySeriesGalleryViews, { value: "excluded" as const, label: "제외한 이미지" }]
     : ordinarySeriesGalleryViews;
@@ -380,7 +408,6 @@ export function SeriesBrowser({ requestedAsset, onRequestedAssetHandled, clearSe
   const scope = `${series.classificationId}:${picking ? picking.kind === "hero" ? "pick-hero" : `pick-${editor?.target?.id ?? "new"}-${pickFromSeries}` : targetId ? `character-${targetId}` : currentGroup ? `group-${currentGroup.id}` : `series-${seriesGalleryView}`}:${all}${browseView ? `|${JSON.stringify(browseView)}` : ""}`;
   const shelfLoading = !picking && !current && (sidebarLoading || (!currentGroup && ((folderLoading && !cachedFolders) || suggestions.firstLoad || excludedLoading)));
   const auxiliaryReady = pageScope === scope && !loading && !shelfLoading;
-  const readiness = useS36Readiness(series.classificationId, readinessVersion, undefined, auxiliaryReady);
   const ids = page.items.map(a => a.id);
   const selectedIds = [...selection.ids];
   const currentReferenceIds = new Set(current ? [
@@ -488,7 +515,7 @@ export function SeriesBrowser({ requestedAsset, onRequestedAssetHandled, clearSe
       })
       .catch(() => { if (active) setConfirmCount(0); });
     return () => { active = false; };
-  }, [confirmSource, series.classificationId, targetId, currentGroup?.id, Boolean(picking), readinessVersion, auxiliaryReady]);
+  }, [confirmSource, series.classificationId, targetId, currentGroup?.id, Boolean(picking), confirmVersion, auxiliaryReady]);
   useEffect(() => setSelection(emptySelection()), [clearSelectionRequest]);
   useEffect(() => { setPromotionTag(null); setPromoting(false); }, [targetId]);
   // A card's suggestion opens its 기타 with those images already selected (the person adds or removes by selecting).
@@ -522,19 +549,25 @@ export function SeriesBrowser({ requestedAsset, onRequestedAssetHandled, clearSe
     saving.current = true; setBusy(true); setError(null);
     try {
       await registrationPreview({ seriesId: series.classificationId, mode: "manual" });
-      const target = await hubApi.createManualCharacter({ seriesId: series.classificationId, displayName, assetIds: selectedIds });
+      const target = await hubApi.createManualCharacter({ seriesId: series.classificationId, displayName, assetIds: selectedIds }, ...(currentGroup ? [currentGroup.id] as const : []));
       setCharacterOpen(false); setSelection(emptySelection()); refresh();
       onNavigate({ kind: "classification", classificationId: series.classificationId, characterId: target.id });
     } catch (e) { setError(commandErrorMessage(e, "캐릭터를 만들지 못했습니다.")); }
     finally { saving.current = false; setBusy(false); }
   }
-  async function assignCharacters(chosen: CharacterTarget[], assetIds: string[] = selectedIds) {
+  async function assignCharacters(chosen: CharacterTarget[], assetIds: string[] = selectedIds, source?: CharacterTarget | null) {
     if (!chosen.length || !assetIds.length || saving.current) return;
+    const replacing = source === undefined ? correcting && characterOpen && current : source;
     saving.current = true; setBusy(true); setError(null);
     try {
       const sameSeries = chosen.filter(target => target.seriesClassificationId === series.classificationId);
       const otherSeries = chosen.filter(target => target.seriesClassificationId !== series.classificationId);
-      if (sameSeries.length) {
+      if (replacing) {
+        await moveAssetsToCharacters(
+          chosen.map(target => ({ targetId: target.id, expectedFingerprint: target.fingerprint })),
+          assetIds, { targetId: replacing.id, expectedFingerprint: replacing.fingerprint },
+        );
+      } else if (sameSeries.length) {
         // The decision batch takes at most 200 image × character pairs (kept from the old dialog).
         if (assetIds.length * sameSeries.length > 200) throw new Error("이미지 수 × 캐릭터 수는 한 번에 200개까지 지정할 수 있습니다.");
         const available = await api.targets();
@@ -545,19 +578,19 @@ export function SeriesBrowser({ requestedAsset, onRequestedAssetHandled, clearSe
         });
         await api.decideBatch(currentTargets.map(target => ({ targetId: target.id, expectedFingerprint: target.fingerprint, assetIds, decision: "accepted" as const, baselineFingerprint: null, scanId: null })));
       }
-      if (otherSeries.length) await moveAssetsToCharacters(otherSeries.map(target => ({ targetId: target.id, expectedFingerprint: target.fingerprint })), assetIds);
+      if (!replacing && otherSeries.length) await moveAssetsToCharacters(otherSeries.map(target => ({ targetId: target.id, expectedFingerprint: target.fingerprint })), assetIds);
       const first = chosen[0]!;
       const noticeTarget = first.role === "extras" ? { ...first, displayName: "기타" } : first;
       markAssignedTiles(assetIds, noticeTarget.displayName);
       setCharacterNotice({ id: ++characterNoticeId.current, count: assetIds.length, target: noticeTarget });
-      setCharacterOpen(false); if (assetIds === selectedIds) setSelection(emptySelection()); refresh();
+      setCharacterOpen(false); setCorrecting(false); if (assetIds === selectedIds || source !== undefined) setSelection(emptySelection()); refresh();
     } catch (e) {
       setError(commandErrorMessage(e, "캐릭터에 넣지 못했습니다."));
       throw e;
     } finally { saving.current = false; setBusy(false); }
   }
   function openEditor(target: CharacterTarget | null) {
-    const next = { target, draft: characterDraft(target) };
+    const next: Editor = { target, draft: characterDraft(target), groupId: target ? undefined : activeGroup?.id };
     pickerPages.current.clear(); setEditor(next); setEditorError(null);
     return next;
   }
@@ -625,7 +658,7 @@ export function SeriesBrowser({ requestedAsset, onRequestedAssetHandled, clearSe
         referenceIds: draft.references,
         // Only choices the user made here travel with the save; automatic regions
         // stay backend-owned and the field is omitted when there is nothing to send.
-        ...(Object.keys(referenceRegions).length > 0 ? { referenceRegions } : {}) }, true);
+        ...(Object.keys(referenceRegions).length > 0 ? { referenceRegions } : {}) }, true, ...(editor.groupId ? [editor.groupId] as const : []));
       setEditor(null); refresh();
     } catch (e) { setEditorError(commandErrorMessage(e, "캐릭터 설정을 저장하지 못했습니다.")); onChanged(); }
     finally { saving.current = false; setBusy(false); }
@@ -650,21 +683,10 @@ export function SeriesBrowser({ requestedAsset, onRequestedAssetHandled, clearSe
       setEditorError(commandErrorMessage(reason, "과거 이미지 갱신을 예약하지 못했습니다."));
     } finally { setBusy(false); }
   }
-  // FAULT: the character, group or series gallery offers its whole scope (read the same way as the gallery).
-  const playFault = useFaultGame();
-  const faultScope: FaultScope | null = !picking && (faultAssets(page.items).length > 0 || page.nextCursor !== null)
-    ? (signal) => collectPages((after) => !targetId && !currentGroup && excludedOnly
-      ? hubApi.excludedAssets(series.classificationId, after, 100)
-      : hubApi.browse({ seriesId: series.classificationId, targetId: targetId ?? null, groupId: currentGroup?.id ?? null,
-        ...(!targetId && !currentGroup ? { seriesFilter: seriesGalleryView as SeriesGalleryFilter, all: seriesGalleryView === "all" } : { all }), after, limit: 100,
-        ...(browseView ? { view: browseView } : {}) }), signal)
-    : null;
-  const editorTarget = editor?.target ?? null;
-  const editorS36 = editorTarget && readiness.get(editorTarget.id) ? readinessLabel(readiness.get(editorTarget.id)!) : null;
   const editorDirty = Boolean(editor && editor.target && JSON.stringify(editor.draft) !== JSON.stringify(characterDraft(editor.target)));
   const editorPanel = <AnchoredPanel open={Boolean(editor) && !picking} onOpenChange={open => { if (open) openEditor(characterTarget ?? null); else if (!picking && !busy) setEditor(null); }} title={editor?.target ? `${editor.target.displayName} · 캐릭터 정보` : "새 캐릭터"}
     trigger={characterTarget ? <Button size="icon" variant="ghost" className="character-info-trigger" aria-label="캐릭터 편집" aria-description={characterAttention ?? "캐릭터 정보 편집"}><PencilIcon aria-hidden="true" />{attentionCount > 0 && <CountBadge variant="corner" className="character-info-count" aria-hidden="true" value={attentionCount} max={99} />}</Button>
-      : <Button size="icon" variant="ghost" className="character-info-trigger" aria-label="캐릭터 만들기" aria-description="캐릭터 만들기"><CharacterPanelIcon aria-hidden="true" /></Button>}
+      : <Button size="sm" variant="ghost" aria-label="추가"><PlusIcon aria-hidden="true" />추가</Button>}
     footer={editor ? <>
       {blockedReferences.length > 0
         ? <span role="status" className="character-foot-status character-foot-status--blocking"><UserIcon aria-hidden="true" />{`레퍼런스 ${blockedReferences[0]!.number}${blockedReferences.length > 1 ? ` 외 ${blockedReferences.length - 1}장` : ""} · 인물 선택 후 저장`}</span>
@@ -672,8 +694,13 @@ export function SeriesBrowser({ requestedAsset, onRequestedAssetHandled, clearSe
       <Button size="sm" variant={editorDirty || !editor.target ? "primary" : "secondary"} disabled={busy || !editor.draft.name.trim()}
         onClick={() => blockedReferences.length > 0 ? setSaveJump(old => ({ assetId: blockedReferences[0]!.assetId, key: (old?.key ?? 0) + 1 })) : void saveEditor()}>{editor.target ? "저장" : "캐릭터 만들기"}</Button>
     </> : undefined}>
+    {editor && !editor.target && seriesGroups.length > 0 && <label className="series-group-choice">소속 그룹
+      <select disabled={busy} value={editor.groupId ?? ""} onChange={event => setEditor({ ...editor, groupId: event.target.value })}>
+        <option value="">그룹 없음</option>
+        {groups.filter(group => group.seriesId === series.classificationId).map(group => <option key={group.id} value={group.id}>{group.name}</option>)}
+      </select>
+    </label>}
     {editor && <CharacterRegistry draft={editor.draft} target={editor.target} seriesId={series.classificationId} libraryKey={library?.root ?? ""} privacyMode={privacyMode} busy={busy} error={editorError} api={api} inspection={referenceInspection} jumpRequest={saveJump} reinforcement={editor.target ? reinforcement : undefined} onUndoReinforcement={() => void undoReinforcement()}
-      automationStatus={editorS36}
       onOpenReference={assetId => void (async () => {
         try { const asset = await gateway.getAsset(assetId); setExternalAsset(asset); setViewer(assetId); }
         catch (error) { setEditorError(commandErrorMessage(error, "원본을 열지 못했습니다.")); }
@@ -763,6 +790,7 @@ export function SeriesBrowser({ requestedAsset, onRequestedAssetHandled, clearSe
   };
   const openCharacterPicker = (asset?: AssetSummary) => {
     if (picking || characterOpen) return;
+    setCorrecting(false);
     if (selectedIds.length === 0 && asset) setSelection(old => applySelectionGesture(old, ids, asset.id, { toggle: false, range: false }));
     setCharacterOpen(true);
   };
@@ -771,9 +799,9 @@ export function SeriesBrowser({ requestedAsset, onRequestedAssetHandled, clearSe
     else setSelection(old => focusAsset(old, ids, asset.id));
   };
   const openViewer = (asset: AssetSummary) => { viewerOriginRect.current = visibleTileRect(asset.id); setViewer(asset.id); };
-  // Taking an image out of a 기타 is a plain removal ("cleared"); out of a character it is 아님 (rejected).
-  const excludeFromCharacter = (assetIds: string[]) => current && void action(async () => {
-    await api.decide({ targetId: current.id, expectedFingerprint: current.fingerprint, assetIds, decision: currentExtras ? "cleared" : "rejected", baselineFingerprint: null, scanId: null });
+  // Removing an association is neutral. Only explicit corrections teach a negative.
+  const excludeFromCharacter = (assetIds: string[], source = current) => source && void action(async () => {
+    await api.decide({ targetId: source.id, expectedFingerprint: source.fingerprint, assetIds, decision: source.role === "extras" ? "cleared" : "classification_excluded", baselineFingerprint: null, scanId: null });
     setSelection(emptySelection());
   });
   const contextItems: ContextMenuItem[] = picking ? [
@@ -798,9 +826,7 @@ export function SeriesBrowser({ requestedAsset, onRequestedAssetHandled, clearSe
       trash: () => void trashAssets(contextTarget.targetIds),
     },
   );
-  const faultItem = playFault && faultScope ? [{ id: "fault", label: "FAULT로 플레이", onSelect: () => playFault(faultScope) }] : [];
   const characterMenuItems = characterTarget ? [
-    ...faultItem,
     ...(characterTarget.ready && !characterTarget.manualOnly ? [{ id: "historical-refresh", label: "과거 미분류 이미지 갱신", disabled: busy, onSelect: () => void requestHistoricalRefresh(characterTarget) }] : []),
     { id: "move-series", label: "다른 시리즈로 이동…", disabled: busy, onSelect: () => setMovingTarget(characterTarget) },
     { id: "convert-folder", label: "일반 폴더로 전환", disabled: busy, onSelect: () => { setEditor(null); setConverting(true); } },
@@ -810,27 +836,35 @@ export function SeriesBrowser({ requestedAsset, onRequestedAssetHandled, clearSe
   const containerFolder = useContainerFolder(classifications, onChanged);
   const seriesMenuItems = [
     ...(seriesFolder && !seriesFolder.parentId ? [{ id: "container", label: "분류함으로 쓰기", checked: !!seriesFolder.isContainer, onSelect: () => void containerFolder.toggle(seriesFolder) }] : []),
-    ...(!excludedOnly ? [{ id: "create-group", label: "그룹 만들기", onSelect: () => setGroupCreateRequest(v => v + 1) }] : []),
     { id: "pick-cover", label: "시리즈 표지 선택", onSelect: () => beginPick("hero") },
     ...(series.heroAssetId ? [{ id: "clear-cover", label: "시리즈 표지 해제", onSelect: () => void action(() => hubApi.saveSeries({ ...series, heroAssetId: null })) }] : []),
-    ...faultItem,
     { id: "unregister-series", label: "시리즈 등록 해제", disabled: busy, onSelect: () => setUnregistering(true) },
   ];
   // Recovery surfaces only while automation is actually off.
   const automationRecovery = !series.autoClassify ? <Button size="sm" variant="ghost" disabled={busy || Boolean(picking)} onClick={() => void action(() => hubApi.saveSeries({ ...series, autoClassify: true }))}>자동 인식 켜기</Button> : null;
   const focusedName = currentExtras ? extrasOnlyGroup?.name ?? "기타" : current?.displayName ?? currentGroup?.name;
-  // A character inside a group shows the group in its path: series › group › character.
-  const currentCharacterGroup = current && !extrasOnlyGroup ? groups.find(group => group.seriesId === series.classificationId && (currentExtras ? group.extrasTargetId === current.id : group.targetIds.includes(current.id))) : undefined;
-  const currentStatus = characterTarget ? characterStatus(characterTarget, readiness.get(characterTarget.id)) : null;
+  const parent = classifications.find(entry => entry.id === seriesFolder?.parentId);
+  const inSeries = !current && !currentGroup;
+  const displayedCount = inSeries ? totals[0] ?? (seriesGalleryView === "all" && !filtered ? page.totalCount : undefined) : page.totalCount;
+  const openRoot = () => onNavigate({ kind: "classification", classificationId: series.classificationId, organize: false });
+  function openSeriesItem(item: { id: string; group?: boolean }) {
+    onNavigate({ kind: "classification", classificationId: series.classificationId,
+      ...(item.group ? { characterGroupId: item.id } : { characterId: item.id }) });
+  }
+  const shelfDropId = useContext(ShelfDropContext);
   const candidateReview = !picking && !current && !currentGroup && confirmCount > 0
     ? <Button size="sm" variant="ghost" className="series-candidate-review" disabled={busy} aria-description="맞음 · 아님을 기다리는 이미지를 하나씩 확인" onClick={() => setConfirmOpen(true)}>확인 {confirmCount.toLocaleString()}</Button>
     : null;
   const selectionView: AssetView = { kind: "classification", classificationId: series.classificationId, ...(targetId ? { characterId: targetId } : {}), ...(currentGroup ? { characterGroupId: currentGroup.id } : {}) };
+  const correctionAction = current && !selectedReferenceCount && <Button size="sm" variant="ghost"
+    disabled={busy || selectedIds.length > 200} onClick={() => { setCorrecting(true); setCharacterOpen(true); }}>
+    {currentExtras ? "옮기기" : "오분류 수정"}
+  </Button>;
   const characterExtraActions = currentExtras
     ? <Button size="sm" variant="ghost" disabled={busy || selectedIds.length > 200} aria-description="한 번에 최대 200장" onClick={() => excludeFromCharacter(selectedIds)}>기타에서 빼기</Button>
     : characterTarget ? selectedReferenceCount > 0
     ? <Button size="sm" variant="ghost" disabled={busy} aria-description="선택에 레퍼런스가 포함되어 있습니다. 캐릭터 정보에서 먼저 해제하거나 교체해 주세요." onClick={() => openEditor(characterTarget)}>참조 설정 · {selectedReferenceCount.toLocaleString()}</Button>
-    : <Button size="sm" variant="ghost" disabled={busy || selectedIds.length > 200} aria-description="한 번에 최대 200장" onClick={() => excludeFromCharacter(selectedIds)}>이 캐릭터에서 빼기</Button>
+    : <Button size="sm" variant="ghost" disabled={busy || selectedIds.length > 200} aria-description="이 연결만 해제하고 다시 추천하지 않아요. 오답으로 학습하지 않아요." onClick={() => excludeFromCharacter(selectedIds)}>이 캐릭터에서 빼기</Button>
     : !picking && !currentGroup && excludedOnly ? <Button size="sm" variant="ghost" disabled={busy || selectedIds.length > 200} onClick={() => void action(async () => {
       await hubApi.setSeriesAssetExcluded({ seriesId: series.classificationId, assetIds: selectedIds, excluded: false });
       setSelection(emptySelection());
@@ -889,7 +923,7 @@ export function SeriesBrowser({ requestedAsset, onRequestedAssetHandled, clearSe
     const timer = window.setTimeout(open, 3000);
     return () => window.clearTimeout(timer);
   }, [movedTarget, targets]);
-  const content = <section ref={host} className="series-browser" aria-label={focusedName ?? name} aria-busy={loading || shelfLoading || (!error && pageScope !== scope)} onKeyDown={event => {
+  const content = <section ref={host} className="series-browser browse-layout" data-folded={folded} aria-label={focusedName ?? name} aria-busy={loading || shelfLoading || (!error && pageScope !== scope)} onKeyDown={event => {
     if (picking || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.key.toLowerCase() !== "i" || (event.target as HTMLElement).closest("input, textarea, select, [contenteditable='true']")) return;
     event.preventDefault(); setInspectorOpen(open => !open);
   }}>
@@ -902,16 +936,38 @@ export function SeriesBrowser({ requestedAsset, onRequestedAssetHandled, clearSe
       aspectFilter={aspectFilter} onAspectFilterChange={viewApplies ? setAspectFilter : undefined}
       inspectorOpen={inspectorOpen} inspectorAvailable onInspectorOpenChange={setInspectorOpen}
       status={automationRecovery} actions={automationRecovery} ariaLabel="시리즈 도구"
-      titleContent={focusedName ? <span className="series-breadcrumb"><button onClick={() => onNavigate({ kind: "classification", classificationId: series.classificationId })}>{name}</button><ChevronRightIcon aria-hidden="true" />{current && currentCharacterGroup && <><button onClick={() => onNavigate({ kind: "classification", classificationId: series.classificationId, characterGroupId: currentCharacterGroup.id })}>{currentCharacterGroup.name}</button><ChevronRightIcon aria-hidden="true" /></>}<span>{focusedName}</span>{(!current || currentExtras) && <small className="series-header-count">{page.totalCount.toLocaleString()}장</small>}</span> : name}
-      trailingAccessory={<div className="series-header-actions">
-        {!picking && !currentExtras && (!currentGroup || editor) && editorPanel}
-        {!picking && currentExtras && <Button size="sm" variant="primary" disabled={busy || selectedIds.length === 0 || selectedIds.length > MAX_PROMOTION_IMAGES} aria-description={selectedIds.length > MAX_PROMOTION_IMAGES ? `한 번에 ${MAX_PROMOTION_IMAGES}장까지` : selectedIds.length === 0 ? "기타에서 같은 사람의 이미지를 골라 주세요" : undefined} onClick={() => setPromoting(true)}>캐릭터로</Button>}
-        {!picking && characterTarget && <Menu label="캐릭터 더보기" disabled={busy} trigger={<EllipsisHorizontalIcon aria-hidden="true" />} items={characterMenuItems} />}
-        {!current && !currentGroup && !picking && <Menu label="시리즈 더보기" disabled={busy} trigger={<EllipsisHorizontalIcon aria-hidden="true" />} items={seriesMenuItems} />}
-        {(currentGroup ?? extrasOnlyGroup) && !picking && <Menu label="그룹 더보기" disabled={busy} trigger={<UserGroupIcon aria-hidden="true" />} items={[
+      separateMediaFilter
+      titleContent={<BrowsePath name={focusedName ?? name} count={!picking && pageScope === scope ? displayedCount : undefined} parents={[
+        parent && { name: parent.name, secondary: true, onOpen: () => onNavigate({ kind: "classification", classificationId: parent.id }) },
+        !!focusedName && { name, onOpen: openRoot },
+        current && currentCharacterGroup && { name: currentCharacterGroup.name, onOpen: () => openSeriesItem({ id: currentCharacterGroup.id, group: true }) },
+      ]} />}
+      titleAccessory={!picking && <>
+        {characterTarget && <Menu label="캐릭터 더보기" disabled={busy} trigger={<EllipsisHorizontalIcon aria-hidden="true" />} items={characterMenuItems} />}
+        {inSeries && <Menu label="시리즈 더보기" disabled={busy} trigger={<EllipsisHorizontalIcon aria-hidden="true" />} items={seriesMenuItems} />}
+        {(currentGroup ?? extrasOnlyGroup) && <Menu label="그룹 더보기" disabled={busy} trigger={<EllipsisHorizontalIcon aria-hidden="true" />} items={[
           { id: "edit-group", label: "그룹 편집", icon: <PencilIcon aria-hidden="true" />, onSelect: () => setGroupEditRequest(v => v + 1) },
-          ...faultItem,
         ]} />}
+      </>}
+      trailingAccessory={<div className="series-header-actions">
+        {!picking && <Menu label="정리하기" triggerClassName="series-organize" align="end" disabled={busy}
+          trigger={<><InboxIcon aria-hidden="true" />정리{totals[1] !== undefined && <small>{totals[1].toLocaleString()}</small>}</>}
+          items={[
+            { id: "unclassified", label: "미정리 이미지 보기", onSelect: () => inSeries ? changeView("unclassified") : onNavigate({ kind: "classification", classificationId: series.classificationId, organize: true }) },
+            ...(inSeries ? [
+              { id: "review", label: `자동 인식 결과 확인 · ${confirmCount.toLocaleString()}`, disabled: !confirmCount, onSelect: () => setConfirmOpen(true) },
+              { id: "suggestions", label: `새로 찾은 캐릭터 · ${seriesSuggestions.length}`, disabled: !seriesSuggestions.length, onSelect: () => {
+                setFolded(false); setHiddenSuggestions(ids => ids.filter(id => id !== series.classificationId)); changeView("unclassified");
+              } },
+            ] : []),
+          ]} />}
+        {!picking && (characterTarget || editor) && editorPanel}
+        {!picking && (!editor || characterTarget) && <BrowseAddMenu disabled={busy}
+          items={[
+            { id: "new", label: "캐릭터 만들기", icon: <UserIcon aria-hidden="true" />, onSelect: () => openEditor(null) },
+            ...(!excludedOnly ? [{ id: "group", label: "그룹 만들기", icon: <UserGroupIcon aria-hidden="true" />, onSelect: () => setGroupCreateRequest(v => v + 1) }] : []),
+          ]} />}
+        {!picking && currentExtras && <Button size="sm" variant="primary" disabled={busy || selectedIds.length === 0 || selectedIds.length > MAX_PROMOTION_IMAGES} aria-description={selectedIds.length > MAX_PROMOTION_IMAGES ? `한 번에 ${MAX_PROMOTION_IMAGES}장까지` : selectedIds.length === 0 ? "기타에서 같은 사람의 이미지를 골라 주세요" : undefined} onClick={() => setPromoting(true)}>캐릭터로</Button>}
       </div>} />
     {picking && <div className="series-picking" role="region" aria-label="갤러리 이미지 선택">
       <div className="series-picking__title"><strong>{picking.kind === "references" ? `레퍼런스 선택 · ${picking.ids.length}/${MAX_CHARACTER_REFERENCES}` : picking.kind === "hero" ? "히어로 이미지 선택" : "대표 이미지 선택"}</strong><small>{picking.kind === "hero" ? name : editor?.target ? `${editor.target.displayName} 소속 · 다른 캐릭터와 공유된 이미지는 제외됩니다` : "다른 캐릭터의 이미지는 제외됩니다"}</small></div>
@@ -926,11 +982,10 @@ export function SeriesBrowser({ requestedAsset, onRequestedAssetHandled, clearSe
       }
     }} onKeyDown={picking ? undefined : contextTarget.onKeyDown} onPointerDownCapture={picking ? undefined : contextTarget.onPointerDownCapture}>
       <AssetGallery {...(!picking ? galleryDrag : {})} intro={<>
-        {!picking && current && <div className="series-character-folder-head"><div className="folder-shelf__label character-group-heading"><span>이미지</span><span className="character-group-heading__count">{page.totalCount.toLocaleString("ko-KR")}</span></div></div>}
         {!picking && !excludedOnly && <SeriesShelf hidden={Boolean(current)} scope={`${library?.root ?? ""}:${series.classificationId}:${currentGroup?.id ?? ""}`} privacyKey={String(privacyMode)} ready={!shelfLoading && (Boolean(currentGroup) || (!staleFolders && (!folderLoading || Boolean(cachedFolders))) || Boolean(folderError))}>
-          <CharacterGroups key={`${library?.root ?? ""}:${series.classificationId}`} seriesId={series.classificationId} members={members} groups={groups.filter(group => group.seriesId === series.classificationId)} activeGroupId={(currentGroup ?? extrasOnlyGroup)?.id} privacyMode={privacyMode} memberCounts={memberCounts} extrasPreviewApi={!current ? hubApi : undefined} extrasPreviewVersion={refreshVersion + reload + analysisRevision}
+          <CharacterGroups key={`${library?.root ?? ""}:${series.classificationId}`} seriesId={series.classificationId} members={members} groups={seriesGroups} activeGroupId={(currentGroup ?? extrasOnlyGroup)?.id} privacyMode={privacyMode} memberCounts={memberCounts} extrasPreviewApi={!current ? hubApi : undefined} extrasPreviewVersion={refreshVersion + reload + analysisRevision}
             onOpenGroup={id => onNavigate({ kind: "classification", classificationId: series.classificationId, ...(id ? { characterGroupId: id } : {}) })}
-            onGroupsChanged={onChanged} onReorderGroups={onReorderGroups} onReorderCharacters={onReorderCharacters} suggestionCount={currentGroup ? 0 : seriesSuggestions.length}
+            onGroupsChanged={onChanged} onReorderGroups={onReorderGroups} onReorderCharacters={onReorderCharacters} suggestionCount={currentGroup || suggestionsHidden ? 0 : seriesSuggestions.length}
             extrasCard={shelfExtras ? <ExtrasCard count={characterCounts[shelfExtras.id]} previews={extrasPreviews} privacyMode={privacyMode} suggestions={extrasSuggestions}
               onOpen={() => onNavigate({ kind: "classification", classificationId: series.classificationId, characterId: shelfExtras.id })}
               onPromote={suggestion => {
@@ -938,12 +993,19 @@ export function SeriesBrowser({ requestedAsset, onRequestedAssetHandled, clearSe
                 onNavigate({ kind: "classification", classificationId: series.classificationId, characterId: shelfExtras.id });
               }} /> : undefined}
             suggestionCards={!currentGroup && !suggestionsHidden ? seriesSuggestions.map(suggestion => <CharacterSuggestionTile key={suggestion.tag} suggestion={suggestion} state={suggestions} privacyMode={privacyMode} onChanged={onChanged} />) : undefined}
-            headerAccessory={!currentGroup ? <>{candidateReview}{seriesSuggestions.length > 0 && <Button size="sm" variant="ghost" onClick={() => setHiddenSuggestions(ids => suggestionsHidden ? ids.filter(id => id !== series.classificationId) : [...ids, series.classificationId])}>{suggestionsHidden ? "제안 보기" : "제안 숨기기"}</Button>}</> : undefined} groupCreateRequest={groupCreateRequest} groupEditRequest={groupEditRequest} editGroupRequest={requestedGroupEdit} onEditGroupRequestHandled={onGroupEditRequestHandled}
+            headerAccessory={<ShelfTools label="캐릭터" folded={folded} setFolded={setFolded}>
+              {!currentGroup && seriesGalleryView === "unclassified" && <>
+                {candidateReview}
+                {seriesSuggestions.length > 0 && <Button size="sm" variant="ghost" onClick={() => setHiddenSuggestions(ids => suggestionsHidden ? ids.filter(id => id !== series.classificationId) : [...ids, series.classificationId])}>{suggestionsHidden ? "제안 보기" : "제안 숨기기"}</Button>}
+              </>}
+            </ShelfTools>} groupCreateRequest={groupCreateRequest} groupEditRequest={groupEditRequest} editGroupRequest={requestedGroupEdit} onEditGroupRequestHandled={onGroupEditRequestHandled}
             folderOrder={!staleFolders && onReorderFolders && shelfFolders.length > 1 && shelfFolders.every(({ entry }) => entry.parentId === series.classificationId)
               ? { ids: shelfFolders.map(({ entry }) => entry.id), names: Object.fromEntries(shelfFolders.map(({ entry }) => [entry.id, entry.name])), onReorder: reorderFolderBand } : undefined}
             folderCards={!staleFolders && shelfFolders.length > 0 ? shelfFolders.map(({ item, entry: folder }) => {
               const isSeries = item.isSeries === true;
-              return <article className="series-character folder-shelf__card" key={folder.id} inert={staleFolders} data-order-id={folder.id} data-order-kind="folder">
+              return <article className="series-character folder-shelf__card" key={folder.id} inert={staleFolders}
+                data-series-drop-id={isSeries ? folder.id : undefined} data-drop-state={isSeries && shelfDropId === folder.id ? "valid" : undefined}
+                data-order-id={folder.id} data-order-kind="folder">
                 <button disabled={staleFolders} className="series-character__open" aria-label={`${folder.name} ${isSeries ? "시리즈" : "폴더"} 열기`} aria-description={isSeries ? "캐릭터 시리즈" : "일반 폴더"} {...folderIntent({ kind: "classification", classificationId: folder.id })} onClick={() => onNavigate({ kind: "classification", classificationId: folder.id })}>
                   {privacyMode ? <span className="series-character__placeholder privacy-mask" aria-label="비공개 모드"/> : item.thumbnailAssetId ? <StableImage draggable={false} loading="lazy" src={folderCardImage(item)!} alt="" /> : <span className="series-character__placeholder">{isSeries ? <UserGroupIcon aria-hidden="true" /> : <FolderIcon aria-hidden="true" />}{isSeries ? "시리즈" : "일반 폴더"}</span>}
                   <strong>{isSeries ? <UserGroupIcon className="character-group-card__icon" aria-hidden="true" /> : <FolderIcon className="character-group-card__icon" aria-hidden="true" />}<span className="series-character__name">{folder.name}</span></strong>
@@ -951,13 +1013,11 @@ export function SeriesBrowser({ requestedAsset, onRequestedAssetHandled, clearSe
                 </button>
               </article>;
             }) : undefined}>{(visibleMembers, shelf) => <>{visibleMembers.map(target => {
-              const status = characterStatus(target, readiness.get(target.id));
-              const description = [...(status.warning ? ["기본 인식으로 돌아감"] : []), ...status.detail].join(" · ");
               return <ContextMenu key={target.id} items={[
                 ...shelf.menuItems(target, busy),
                 { id: "move-series", label: "다른 시리즈로 이동…", disabled: busy, onSelect: () => setMovingTarget(target) },
               ]}><article className="series-character folder-shelf__card" {...shelf.cardProps(target.id)}>
-              <button className="series-character__open" aria-label={`${target.displayName} 열기`} aria-description={description || undefined} {...folderIntent({ kind: "classification", classificationId: series.classificationId, characterId: target.id })} onClick={() => onNavigate({ kind: "classification", classificationId: series.classificationId, characterId: target.id })}>
+              <button className="series-character__open" aria-label={`${target.displayName} 열기`} {...folderIntent({ kind: "classification", classificationId: series.classificationId, characterId: target.id })} onClick={() => onNavigate({ kind: "classification", classificationId: series.classificationId, characterId: target.id })}>
                 {privacyMode ? <span className="series-character__placeholder privacy-mask" aria-label="비공개 모드"/> : characterCardImage(target) ? <StableImage draggable={false} loading="lazy" src={characterCardImage(target)!} alt="" /> : <span className="series-character__placeholder"><UserIcon aria-hidden="true" />대표 이미지</span>}
                 <strong><UserIcon className="folder-shelf__icon" aria-hidden="true" /><span className="series-character__name">{target.displayName}</span></strong>
                 <small className="folder-shelf__meta" aria-hidden={memberCounts[target.id] === undefined || undefined}>{memberCounts[target.id] === undefined ? null : `${memberCounts[target.id]!.toLocaleString("ko-KR")}장`}</small>
@@ -969,7 +1029,6 @@ export function SeriesBrowser({ requestedAsset, onRequestedAssetHandled, clearSe
         {!current && suggestions.error && <p role="alert">{suggestions.error}<Button size="sm" onClick={suggestions.refresh}>다시 시도</Button></p>}
         {!current && suggestions.message && <Toast onDismiss={suggestions.dismissMessage}>{suggestions.message}</Toast>}
         {folderError && <p className="character-message" role="alert">{folderError}<Button size="sm" onClick={() => setReload(v => v + 1)}>다시 시도</Button></p>}
-        {!picking && currentStatus && currentStatus.detail.length > 0 && <p className="series-character-status">{currentStatus.detail.join(" · ")}</p>}
         {!picking && currentExtras && extrasSuggestions.length > 0 && <div className="character-extras-suggestions" role="group" aria-label="자동 태그가 읽은 이름">
           <span>자동 태그가 읽은 이름</span>
           {extrasSuggestions.map(suggestion => <Button key={suggestion.tag} size="sm" variant="ghost" disabled={busy} aria-description="이 이름으로 읽힌 이미지를 선택합니다" onClick={() => {
@@ -980,18 +1039,27 @@ export function SeriesBrowser({ requestedAsset, onRequestedAssetHandled, clearSe
         </div>}
         {!picking && characterTarget?.description && <p className="series-description">{characterTarget.description}</p>}
         {picking && picking.kind !== "hero" && editor?.target ? <div className="series-gallery-heading"><h3>{pickFromSeries ? "시리즈에서 이미지 선택" : `${editor.target.displayName} 소속`}<small>{page.totalCount}</small></h3><Button size="sm" variant="ghost" onClick={() => setPickFromSeries(v => !v)}>{pickFromSeries ? "소속으로 돌아가기" : "시리즈에서 이미지 찾기"}</Button></div>
-          : !picking && !current && !currentGroup ? <FolderFilterControl
-            label="시리즈 이미지 필터"
-            options={seriesGalleryViews.map(filter => ({ ...filter, ...(seriesGalleryView === filter.value ? { count: page.totalCount } : {}) }))}
-            value={seriesGalleryView}
-            onChange={value => { setSeriesGalleryState({ seriesId: series.classificationId, view: value }); setSelection(emptySelection()); }}
-          />
+          : !picking ? <BrowseFilters media={viewApplies && <SegmentedControl label="종류" options={MEDIA_OPTIONS} value={mediaFilter} onChange={setMediaFilter} />}>
+            {inSeries ? <FolderFilterControl
+              label="시리즈 이미지 필터"
+              options={seriesGalleryViews.map((filter, i) => ({ ...filter, count: seriesGalleryView === filter.value && pageScope === scope ? page.totalCount : totals[i] }))}
+              value={seriesGalleryView}
+              onChange={changeView}
+            /> : activeGroup && !groupMembers.length && currentExtras ? <span aria-current="page">기타</span>
+              : activeGroup && groupMembers.length > 0 && (current || folded) && <div className="series-members" ref={memberWheel}>
+                <Button size="sm" variant="ghost" aria-pressed={Boolean(currentGroup)} onClick={() => openSeriesItem({ id: activeGroup.id, group: true })}>그룹 전체</Button>
+                {groupMembers.map(member =>
+                  <Button size="sm" variant="ghost" key={member.id} aria-pressed={member.id === current?.id} onClick={() => openSeriesItem(member)}>{member.displayName}</Button>)}
+                {groupExtras && <Button size="sm" variant="ghost" aria-pressed={current?.id === groupExtras.id}
+                  onClick={() => openSeriesItem(groupExtras)}>기타</Button>}
+              </div>}
+          </BrowseFilters>
           : picking && <div className="series-gallery-heading"><h3>{picking.kind === "hero" ? "히어로 이미지 선택" : all ? "선택 가능한 전체" : "미분류"}<small>{page.totalCount}</small></h3>{picking.kind !== "hero" && <Button size="sm" variant="ghost" aria-pressed={all} onClick={() => setAll(v => !v)}>{all ? "미분류만 보기" : "전체 보기"}</Button>}</div>}
         {picking && picking.kind !== "hero" && Boolean(page.unavailableReferenceIds?.length) && <p className="character-message" role="status">원본이 없는 이미지는 선택할 수 없습니다. 썸네일은 남아 있을 수 있습니다.</p>}
         {error && <p className="character-message" role="alert">{error}<Button size="sm" onClick={() => { pickerPages.current.clear(); setReload(v => v + 1); }}>다시 시도</Button></p>}
         {!loading && !error && !page.items.length && filtered && <EmptyState className="series-gallery__empty" icon={FunnelIcon} title={viewFilterEmptyTitle(mediaFilter, aspectFilter)} hint={`${viewFilterLabel(mediaFilter, aspectFilter)} 보는 중`} action={<Button size="sm" variant="ghost" onClick={() => { setMediaFilter("all"); setAspectFilter("all"); }}>필터 초기화</Button>} />}
-        {!loading && !error && !page.items.length && !filtered && <EmptyState className="series-gallery__empty" title={picking ? "선택할 수 있는 이미지가 없습니다" : currentExtras ? "기타에 이미지가 없습니다" : current ? "이 캐릭터의 이미지가 없습니다" : currentGroup ? "이 그룹에 연결된 이미지가 없습니다" : seriesGalleryView === "all" ? "이 시리즈에 이미지가 없습니다" : excludedOnly ? "제외한 이미지가 없습니다" : "미분류 이미지가 없습니다"} />}
-      </>} layout={galleryLayout} groupDates={dateGrouping && !shelfShown && (sorted === "newest" || sorted === "oldest")} favoritesView={sorted === "favorites"} infoOpen={inspectorOpen} scrubberHidden={viewer !== null} items={page.items} scopeKey={pageScope ?? undefined} navigationScopeKey={pageScope?.replace(/:series-(unclassified|all|excluded):/, ':series:')} totalCount={page.totalCount} metadataVisible={metadataVisible} privacyMode={privacyMode} targetRowHeight={thumbnailRowHeight}
+        {!loading && !error && !page.items.length && !filtered && <EmptyState className="series-gallery__empty" title={picking ? "선택할 수 있는 이미지가 없습니다" : currentExtras || (!current && !currentGroup && seriesGalleryView === "extras") ? "기타에 이미지가 없습니다" : current ? "이 캐릭터의 이미지가 없습니다" : currentGroup ? "이 그룹에 연결된 이미지가 없습니다" : seriesGalleryView === "all" ? "이 시리즈에 이미지가 없습니다" : excludedOnly ? "제외한 이미지가 없습니다" : "미정리 이미지가 없습니다"} />}
+      </>} layout={galleryLayout} groupDates={dateGrouping && !shelfShown && (sorted === "newest" || sorted === "oldest")} favoritesView={sorted === "favorites"} infoOpen={inspectorOpen} scrubberHidden={viewer !== null} items={page.items} scopeKey={pageScope ?? undefined} navigationScopeKey={pageScope?.replace(/:series-(unclassified|extras|all|excluded):/, ':series:')} totalCount={page.totalCount} metadataVisible={metadataVisible} privacyMode={privacyMode} targetRowHeight={thumbnailRowHeight}
         captionLabel={picking && picking.kind !== "hero" ? asset => page.unavailableReferenceIds?.includes(asset.id) ? "원본 없음 · 선택 불가" : null : undefined}
         selectedAssetIds={picking ? new Set(picking.ids) : selection.ids} focusAssetId={picking ? null : selection.focusId} contextTargetId={picking ? null : contextTarget.targetId}
         hasNextPage={Boolean(page.nextCursor) && !loading && !error && pageScope === scope} onLoadNextPage={() => void load(page.nextCursor)}
@@ -1009,17 +1077,37 @@ export function SeriesBrowser({ requestedAsset, onRequestedAssetHandled, clearSe
         selectedCount={selectedIds.length}
         batchPending={busy}
         characterOpen={characterOpen}
-        onCharacterToggle={() => characterOpen ? setCharacterOpen(false) : openCharacterPicker()}
+        onCharacterToggle={() => characterOpen && correcting ? setCorrecting(false) : characterOpen ? setCharacterOpen(false) : openCharacterPicker()}
         onAssignArtist={gateway.artists ? () => setAssignArtistOpen(true) : undefined}
-        characterPicker={<CharacterAssignPicker assetIds={selectedIds} targets={targets} extras={seriesExtras} ensureExtras={extrasApi.ensure} groups={groups} classifications={classifications} counts={characterCounts} privacyMode={privacyMode} busy={busy}
-          scopeSeriesId={series.classificationId} currentTargetId={current?.id} onCreate={!current && !currentGroup && !excludedOnly ? nameToCreate => createManualCharacter(nameToCreate) : undefined}
+        characterPicker={<CharacterAssignPicker key={correcting ? "correct" : "add"} replaceName={correcting && current ? focusedName : undefined} assetIds={selectedIds} targets={targets} extras={seriesExtras} ensureExtras={extrasApi.ensure} groups={groups} classifications={classifications} counts={characterCounts} privacyMode={privacyMode} busy={busy}
+          scopeSeriesId={series.classificationId} currentTargetId={current?.id} onCreate={!current && !excludedOnly ? nameToCreate => createManualCharacter(nameToCreate) : undefined}
           onAssign={assignCharacters} onClose={() => setCharacterOpen(false)} />}
-        extraActions={characterExtraActions}
+        extraActions={<>{correctionAction}{characterExtraActions}
+          {!current && !currentGroup && !excludedOnly && <MoveToFolder ids={selectedIds} folders={classifications} disabled={busy}
+            onMoved={label => { setSelection(emptySelection()); setTrashUndo(null); setMessage(label); refresh(); }} />}
+        </>}
         onTrash={trashSelection}
         onClearSelection={() => setSelection(emptySelection())}
       />}
     </div></ContextMenu>
-    <AssetInspector presentation="docked" assets={inspectorAssets} classifications={classifications} privacyMode={privacyMode} open={inspectorOpen} onOpenChange={setInspectorOpen} onOpenAsset={openViewer} onOpenArtist={creatorKey => onNavigate({ kind: "creator", creatorKey })} onAssetUpdated={updateAssetSummary} onAutoTagFilterApplied={() => onNavigate({ kind: "classification", classificationId: null })} />
+    <AssetInspector presentation="docked"
+      classificationActions={!picking && !excludedOnly && inspectorAssets.length === 1 && inspectorAssets.map(asset =>
+        <SeriesAssetActions key={asset.id} assetId={asset.id} revision={refreshVersion + reload + analysisRevision}
+          targets={[...members, ...seriesExtras]} current={current} busy={busy}
+          onRemove={target => excludeFromCharacter([asset.id], target)}
+          onExtras={source => void (async () => {
+            const parent = source ? groups.find(group => group.seriesId === series.classificationId && group.targetIds.includes(source.id)) : requestedGroup;
+            try {
+              const destination = seriesExtras.find(t => (t.extrasGroupId ?? null) === (parent?.id ?? null))
+                ?? await extrasApi.ensure(series.classificationId, parent?.id ?? null);
+              await assignCharacters([destination], [asset.id], source ?? null);
+            } catch (e) { setMessage(commandErrorMessage(e, "기타로 옮기지 못했습니다.")); }
+          })()}
+          picker={(source, close) => <CharacterAssignPicker assetIds={[asset.id]} targets={targets} groups={groups} classifications={classifications}
+            counts={characterCounts} privacyMode={privacyMode} busy={busy} extras={seriesExtras} ensureExtras={extrasApi.ensure}
+            scopeSeriesId={series.classificationId} currentTargetId={source?.id} replaceName={source?.displayName}
+            onAssign={chosen => assignCharacters(chosen, [asset.id], source)} onClose={close} />} />)}
+       assets={inspectorAssets} classifications={classifications} privacyMode={privacyMode} open={inspectorOpen} onOpenChange={setInspectorOpen} onOpenAsset={openViewer} onOpenArtist={creatorKey => onNavigate({ kind: "creator", creatorKey })} onAssetUpdated={updateAssetSummary} onAutoTagFilterApplied={() => onNavigate({ kind: "classification", classificationId: null })} />
     </div>
     {message && <Toast actionLabel={trashUndo ? "되돌리기" : undefined} onAction={trashUndo ? undoTrash : undefined} actionDisabled={busy} onDismiss={() => dismissMessage(null)}>{message}</Toast>}
     {characterNotice && <CharacterAssignToast notice={characterNotice} privacyMode={privacyMode} busy={busy} onDismiss={() => setCharacterNotice(null)} onOpen={() => {
@@ -1037,7 +1125,7 @@ export function SeriesBrowser({ requestedAsset, onRequestedAssetHandled, clearSe
       onSaved={() => { setReferenceSuggestionTarget(null); refresh(); }}
     />}
     {promoting && currentExtras && current && <ExtrasPromotionDialog extras={current} seriesId={series.classificationId} assetIds={selectedIds} tag={promotionTag}
-      groups={groups.filter(group => group.seriesId === series.classificationId)} privacyMode={privacyMode} api={promotionApi}
+      groups={seriesGroups} privacyMode={privacyMode} api={promotionApi}
       onClose={() => setPromoting(false)}
       onDone={outcome => { setPromoting(false); setPromotionTag(null); setSelection(emptySelection()); setPromotionDone(outcome); refresh(); }} />}
     {promotionDone && <ExtrasPromotionDone outcome={promotionDone} api={hubApi} onClose={() => setPromotionDone(null)}
@@ -1053,7 +1141,7 @@ export function SeriesBrowser({ requestedAsset, onRequestedAssetHandled, clearSe
     {movingTarget && <CharacterSeriesMove target={movingTarget} entries={classifications} onClose={() => setMovingTarget(null)}
       onMoved={moved => { setMovingTarget(null); setMovedTarget(moved); onChanged(); }} />}
     {converting && current && <CharacterConversion targetId={current.id} onClose={() => setConverting(false)} onConverted={folderId => { setConverting(false); refresh(); onNavigate({ kind: "classification", classificationId: folderId }); }} />}
-    {confirmOpen && <ConfirmList onClose={() => { setConfirmOpen(false); setReadinessVersion(v => v + 1); }} onChanged={refresh} privacyMode={privacyMode} sources={confirmSource} decisions={confirmDecisionApi}
+    {confirmOpen && <ConfirmList onClose={() => { setConfirmOpen(false); setConfirmVersion(v => v + 1); }} onChanged={refresh} privacyMode={privacyMode} sources={confirmSource} decisions={confirmDecisionApi}
       scope={{ series: { id: series.classificationId, name } }} targets={[...targets, ...extras]} classifications={classifications} />}
     <AssetViewer originRect={viewerOriginRect.current} items={viewerItems} activeId={viewer} onActiveIdChange={setViewer} onClose={() => { viewerOriginRect.current = undefined; setViewer(null); }} privacyMode={privacyMode} onAssetOpened={a => gateway.recordAssetOpened(a.id, new Date().toISOString())}
       onToggleFavorite={toggleFavorite} onTrash={trashViewerAsset}

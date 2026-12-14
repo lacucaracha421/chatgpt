@@ -45,6 +45,33 @@ eligible names. Haruka scores of at least 0.35 can add a review candidate.
 They never change the S36 verdict, learning counts or placement. Missing
 resources skip this pass. Batch history and cache-only requests do not run it.
 
+### Work and character suggestions
+
+The image inspector and visual discovery can run `haruka_suggestions.py` on
+one to three originals using the same weights. The worker compares the results
+with saved PixAI tags. A group needs a majority and no conflicting suggestions.
+Without a usable name, a work needs a Haruka score of at least 0.60 on a
+majority of examples, including when a name is hidden or disputed.
+The inspector runs on request. Visual discovery automatically checks the first
+three selected images and prepares the next group while the user reviews the
+current one. Suggested names appear only in untouched drafts. Registration
+requires confirmation and keeps the source series and checked originals.
+
+The Korean index in `src/characters/modelNamesKo.json` covers the union of
+PixAI and Haruka character tags. Exact source tags remain the identifiers.
+Translations can collide, and estimated spellings are flagged in the review.
+See `public/character-names-NOTICE.txt` for attribution and licensing.
+
+The packaged `haruka-works.json` contains copyright indices from the same
+Apache-2.0 revision linked above. Reproduce the checked bytes with
+
+```python
+works = {name: int(i) for i, name in meta["idx_to_tag"].items()
+         if meta["tag_to_category"][name] == "copyright"}
+Path("haruka-works.json").write_bytes(json.dumps(
+    works, separators=(",", ":"), sort_keys=True, ensure_ascii=False).encode())
+```
+
 ### Personal review evidence
 
 The single and batch S36 workers attach `localVisual` evidence for targets with
@@ -94,14 +121,36 @@ The PC worker looks for `head_detect_v2.0_m_yv11.onnx` in the configured
 and verified by SHA-256. The app never downloads it. Without the file the
 ordinary recognition path stays available.
 
-Only source-backed single-region queries run the second pass. Two or more
-heads trigger S36 on separate head and shoulder crops. Each crop can suggest
+For source-backed queries with one or two body regions, more heads than
+bodies trigger S36 on separate head and shoulder crops. The worker trims
+the side of a crop overlapping a neighboring head (IoU at least 0.10),
+keeping the detected head itself intact. Each crop can suggest
 one target with at least three independent examples, distance at most 0.16
 and a lead of at least 0.02 over the next eligible target. Each target gets
 at most one review row. Extra vectors remain in memory and never replace the
 canonical gallery, scores or publication verdict. Cached-only queries never
 open source files. The reader requires matching hash, policy and scoring
 time, so old scores do not need a migration or a historical rescan.
+
+Head comparisons use the same resolved references and manual witnesses as
+the body pass, with one vote per source group. When the top two names are
+too close, discard identical vectors from their shared groups for that
+comparison. Both sides still need three independent votes. The original
+winner must clear the distance and lead limits against the revised rival
+and every other candidate. This retry only affects head recommendations.
+
+When a live image has no body crop, a successful Anime Head pass can also
+recover one or more people for ordinary review. Each head competes against
+the full available roster before previously judged pairs are hidden. The
+winner needs at least three distinct source groups, distance at most 0.16
+and a lead of 0.02. Without a rival the head limit is 0.12.
+
+If the detector ran and found zero heads, one whole-frame match can enter
+review only with a rival and current PixAI coverage. The reader requires
+a strong single-person tag and suppresses text, screenshots, no-person and
+multiple-person signals. A missing detector produces no recovery. Both
+paths leave the body scores empty and cannot trigger automatic placement,
+personal verification or gallery training. History batches are unchanged.
 
 Run the offline comparison from this directory with the character Python environment.
 
@@ -134,22 +183,36 @@ Groups have 2–200 images and show central examples first. This can fragment on
 identity or miss characters seen only in crowds, one source, or separate windows.
 A group can also depict a character already registered under another name.
 
-When a group is selected, the full sibling list starts with its closest match.
+The optional name scan keeps the visual groups and considers unused single-person
+representatives in the same window. An exact name tag can extend one group or
+create a separate group of at least two. Conflicting names block extensions.
+In new or extended groups of three or more, images with no neighbor within
+distance 0.20 start unchecked. They remain visible for review. Only raw scores
+are cached by image digest under `.cache/characters/haruka-discovery-v1`.
+Inspector requests can reuse them. Change the cache version when the pinned
+weights, vocabulary, or preprocessing changes.
+
+Matching name tags come first when available, followed by visual matches.
 Rank all remaining groups in the same series, including across clustering windows,
-by S36 distance between normalized group means. Only the first three within 0.13
-receive a recommendation badge. A group can rank first without earning a badge.
+by S36 distance between normalized group means. Name-only additions do not
+change the original visual centers. New groups use their initially selected
+images when available. Only the first three within 0.13 can earn a visual
+recommendation badge. Conflicting name tags suppress the badge while keeping
+the group available for manual selection.
 Switching groups resets the horizontal list to the beginning. The library's group
 membership and the left list order are unchanged. The user can select several
 groups and submit one name. The selection alternates
 between groups so reference slots include multiple appearances. Image exclusions
-persist while switching groups in the current scan. Starting a new scan resets
-the selection. Each chosen group must contribute at least one image, with at
+persist while switching groups and expanding by name. Each chosen group
+must contribute at least one image, with at
 most 200 images in total.
 
-Discovery is read-only. After the user reviews the selection and submits a name,
-the native transaction rechecks scope, assignment and content hashes, creates
-the character, records the selected images and saves up to eight references.
-Fewer than five references leave the character manual. No history sweep runs.
+Scanning leaves library assignments unchanged. After confirmation the native
+transaction rechecks scope, assignment and content hashes. Creating a character
+saves up to eight references. Fewer than five leave the character manual.
+Appending to an existing character checks the target revision and series and
+records accepted images without replacing references. The optional name link
+is saved in the same transaction. No history sweep runs.
 
 Run the label-blind evaluation from this directory with a database snapshot and
 its matching S36 feature directory. Run development before fixing the thresholds

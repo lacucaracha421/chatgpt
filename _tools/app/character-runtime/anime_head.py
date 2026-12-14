@@ -6,7 +6,6 @@ import numpy as np
 from PIL import Image
 
 from runtime import rgb, sha256
-from local_identity import gallery
 from s36_scoring import knn, unit
 
 MODEL = "head_detect_v2.0_m_yv11.onnx"
@@ -76,9 +75,31 @@ def _shoulders(box, size):
             min(w, round(cx+.74*d)), min(h, round(cy+1.10*d)))
 
 
+def _person_crop(box, heads, size):
+    """Keep the head intact; trim context on sides occupied by another head."""
+    x, y, right, bottom = box
+    original = _shoulders(box, size)
+    a, b, c, d = original
+    for other in heads:
+        if other == box or _overlap(original, other) < .10:
+            continue
+        left, top, r, s = other
+        dx, dy = left + r - x - right, top + s - y - bottom
+        if abs(dx) > abs(dy):
+            if dx > 0:
+                c = min(c, max(right, (right + left)//2))
+            else:
+                a = max(a, min(x, (x + r)//2))
+        elif dy > 0:
+            d = min(d, max(bottom, (bottom + top)//2))
+        else:
+            b = max(b, min(y, (y + s)//2))
+    return a, b, c, d
+
+
 def additional_vectors(model, request, body, cancelled):
     """Never replace canonical boxes or persist alternative vectors in the feature cache."""
-    if (body is None or body.fallback or len(body.boxes) != 1 or request.get("cachedOnly")
+    if (body is None or len(body.boxes) > 2 or request.get("cachedOnly")
             or request.get("mediaKind") != "image" or not request.get("path") or cancelled()):
         return None
     try:
@@ -90,9 +111,13 @@ def additional_vectors(model, request, body, cancelled):
             return None
         image = rgb(path)
         heads = detect(session, image)
-        if len(heads) < 2 or cancelled():
+        if cancelled() or (not body.fallback and len(heads) <= len(body.boxes)):
             return None
-        boxes = [_shoulders(b, image.size) for b in heads]
+        if not heads:
+            # Only a successful empty detection permits whole-image review.
+            # None means the optional pass was unavailable or failed.
+            return body.vectors[:0]
+        boxes = [_person_crop(b, heads, image.size) for b in heads]
         feature = model.encoder_for().extract(path, request["hash"], boxes)
         return unit(feature.vectors)
     except Exception as error:
@@ -103,28 +128,59 @@ def additional_vectors(model, request, body, cancelled):
         return None
 
 
+def _resolve_shared_crop(vector, winner, rival):
+    """Two names using the exact same witness cannot distinguish these people."""
+    shared = {key for key in winner.keys() & rival.keys()
+              if np.array_equal(winner[key], rival[key])}
+    if not shared or min(len(winner), len(rival)) - len(shared) < 3:
+        return None
+    return tuple(float(knn(vector[None], np.stack([v for k, v in pool.items() if k not in shared]))[0])
+                 for pool in (winner, rival))
 
-def add_matches(replay, h, heads, evidence, cancelled):
-    """At most one uncontested target per head and one review row per target."""
-    if heads is None or not evidence:
-        return
-    group = replay.groups.get(h, h)
-    choices = [[] for _ in heads]
-    for target in evidence:
+
+def add_matches(positives, groups, vectors, evidence, cancelled, *, whole=False):
+    """Rank the full roster before hiding decided pairs. Never promote a runner-up."""
+    choices = [[] for _ in vectors]
+    pools = {}
+    for target, positive in positives.items():
         if cancelled():
             raise ValueError("Shadow scoring preempted")
-        positive, _ = gallery(replay.state[target], replay.features, replay.groups)
-        pool = [v for k, v in positive.items() if k != group]
-        if len(pool) < 3:
+        pool = {}
+        for key, vector in positive.items():
+            pool.setdefault(groups.get(key, key), vector)
+        if not pool:
             continue
-        for row, score in zip(choices, knn(heads, np.stack(pool))):
-            row.append((float(score), target))
-    for candidates in choices:
-        if not candidates:
+        pools[target] = pool
+        for row, distance in zip(choices, knn(vectors, np.stack(list(pool.values())))):
+            row.append((float(distance), target))
+
+    field = "wholeDistance" if whole else "headDistance"
+    for vector, row in zip(vectors, choices):
+        if not row:
             continue
-        candidates.sort()
-        distance, target = candidates[0]
-        if not 0 <= distance <= .16 or (len(candidates) > 1 and candidates[1][0] - distance < .02):
+        row.sort()
+        distance, target = row[0]
+        support = len(pools[target])
+        if support < 3 or not 0 <= distance <= .16:
             continue
-        item = evidence[target]
-        item["headDistance"] = min(distance, item.get("headDistance", 1.))
+        if len(row) < 2:
+            if whole or distance > .12:
+                continue
+        elif row[1][0] - distance < .02:
+            if whole:
+                continue
+            pair = _resolve_shared_crop(vector, pools[target], pools[row[1][1]])
+            if pair is None:
+                continue
+            distance, rival = pair
+            if len(row) > 2:
+                rival = min(rival, row[2][0])
+            if not 0 <= distance <= .16 or rival - distance < .02:
+                continue
+        # Preserve existing body and verification evidence. A head match by
+        # itself has no body distance and cannot authorize publication.
+        item = evidence.setdefault(target, {
+            "distance": 1., "crop": 0, "marginCrop": 0, "positiveGroups": support,
+            "negativeGroups": 0, "contested": False,
+        })
+        item[field] = min(distance, item.get(field, 1.))
