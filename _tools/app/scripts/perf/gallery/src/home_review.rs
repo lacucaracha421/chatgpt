@@ -23,7 +23,7 @@ fn load(root: Option<PathBuf>, label: &str, index: i32) -> Option<Page> {
             review.total,
             review.heading,
             review.detail,
-            Images::Catalog(Arc::new(items)),
+            Images::catalog(items),
             count,
         )
     } else {

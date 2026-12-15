@@ -26,7 +26,7 @@ pub struct Query {
     pub aspect: i32,
     pub sort_mode: i32,
     pub shuffle_seed: u64,
-    pub page: usize,
+    pub after: Option<String>,
 }
 
 impl Query {
@@ -189,6 +189,10 @@ pub fn page(root: &Path, q: &Query) -> Result<Page, String> {
     query(root, q, None, PAGE_SIZE)
 }
 
+pub fn reload(root: &Path, q: &Query, loaded: usize) -> Result<Page, String> {
+    query(root, q, None, loaded.max(PAGE_SIZE))
+}
+
 pub fn folder_cover(root: &Path, folder_id: String, safe_only: bool) -> Option<Item> {
     let q = Query {
         folder_id,
@@ -334,6 +338,8 @@ mod indices;
 pub use indices::{groups, sidebar_counts};
 
 pub struct Group {
+    pub icon_key: String,
+    pub color_key: String,
     pub subtitle: String,
     pub first_saved: String,
     pub last_saved: String,
@@ -344,7 +350,7 @@ pub struct Group {
     pub count: i32,
 }
 
-// A folder appears only if it or a descendant contains displayable media.
+// Keep empty destinations visible unless the rating filter restricts the index.
 // UNION deduplicates membership at each ancestor for cross-linked assets.
 pub struct FolderRow {
     pub id: String,
@@ -355,6 +361,8 @@ pub struct FolderRow {
     pub icon_key: String,
     pub color_key: String,
     pub series: bool,
+    pub pinned: bool,
+    pub container: bool,
 }
 
 pub fn folders(root: &Path, safe_only: bool) -> Result<Vec<FolderRow>, String> {
@@ -375,17 +383,21 @@ pub fn folders(root: &Path, safe_only: bool) -> Result<Vec<FolderRow>, String> {
         ), totals(folder_id,n) AS (
             SELECT folder_id,count(*) FROM memberships GROUP BY folder_id
         )
-        SELECT entry.id,entry.name,entry.parent_id,totals.n,entry.kind,
+        SELECT entry.id,entry.name,entry.parent_id,coalesce(totals.n,0),entry.kind,
                coalesce(entry.icon_key,''),coalesce(entry.color_key,''),
-               EXISTS(SELECT 1 FROM character_series s WHERE s.classification_id=entry.id)
-        FROM classification_entries AS entry JOIN totals ON totals.folder_id=entry.id
+               EXISTS(SELECT 1 FROM character_series s WHERE s.classification_id=entry.id),
+               EXISTS(SELECT 1 FROM json_each((SELECT value FROM notes_state WHERE key='pickerDisplay'),
+                            '$.pinnedClassificationIds') p WHERE p.value=entry.id),
+               EXISTS(SELECT 1 FROM classification_containers c WHERE c.classification_id=entry.id)
+        FROM classification_entries AS entry LEFT JOIN totals ON totals.folder_id=entry.id
         LEFT JOIN json_each((SELECT value FROM notes_state WHERE key='pickerDisplay'),
                             '$.classificationOrderIds') pref ON pref.value=entry.id
+        WHERE NOT ?1 OR totals.n>0
         ORDER BY entry.parent_id,pref.key IS NULL,pref.key,entry.name COLLATE NOCASE,entry.id"
     );
     let mut stmt = conn.prepare(&sql).map_err(|_| CATALOG_ERROR)?;
     let rows = stmt
-        .query_map([], |row| {
+        .query_map([safe_only], |row| {
             let parent: Option<String> = row.get(2)?;
             Ok((
                 parent.unwrap_or_default(),
@@ -394,6 +406,8 @@ pub fn folders(root: &Path, safe_only: bool) -> Result<Vec<FolderRow>, String> {
                     icon_key: row.get(5)?,
                     color_key: row.get(6)?,
                     series: row.get(7)?,
+                    pinned: row.get(8)?,
+                    container: row.get(9)?,
                     id: row.get(0)?,
                     name: row.get(1)?,
                     depth: 0,
@@ -560,8 +574,20 @@ fn query(root: &Path, q: &Query, id: Option<&str>, limit: usize) -> Result<Page,
         3 => format!("CASE WHEN asset.content_hash >= '{:016x}' THEN 0 ELSE 1 END, asset.content_hash, asset.id", q.shuffle_seed),
         _ => "asset.collected_at DESC, asset.id DESC".to_owned(),
     };
-    let offset = q.page.checked_mul(PAGE_SIZE).ok_or(CATALOG_ERROR)?;
-    // Apply the complete content-addressed path contract before LIMIT/OFFSET.
+    // The final ID breaks ties at batch boundaries. Inserting a newer item
+    // while the user is scrolling must not repeat or skip the preceding row.
+    let resume = if q.after.is_some() {
+        let key = match q.sort_mode {
+            1 => "(asset.collected_at,asset.id) > (SELECT collected_at,id FROM assets WHERE id=?5)".to_owned(),
+            2 => "(pilot_favorite,asset.collected_at,asset.id) < (SELECT EXISTS(SELECT 1 FROM asset_likes WHERE asset_id=?5),collected_at,id FROM assets WHERE id=?5)".to_owned(),
+            3 => format!("(asset.content_hash < '{0:016x}',asset.content_hash,asset.id) > (SELECT content_hash < '{0:016x}',content_hash,id FROM assets WHERE id=?5)",q.shuffle_seed),
+            _ => "(asset.collected_at,asset.id) < (SELECT collected_at,id FROM assets WHERE id=?5)".to_owned(),
+        };
+        format!(" AND {key}")
+    } else {
+        String::new()
+    };
+    // Apply the complete content-addressed path contract before LIMIT.
     // A rejected row must neither consume a page slot nor advertise another page.
     let filtered = format!(
         "SELECT {columns}
@@ -585,14 +611,14 @@ fn query(root: &Path, q: &Query, id: Option<&str>, limit: usize) -> Result<Page,
              ) SELECT asset_id FROM asset_classifications WHERE classification_id IN scope
            ))"
     );
-    let sql = format!("{filtered} ORDER BY {order} LIMIT ?4 OFFSET ?5");
+    let sql = format!("{filtered}{resume} ORDER BY {order} LIMIT ?4");
     let mut statement = conn.prepare(&sql).map_err(|_| CATALOG_ERROR)?;
     let args = params![
         id,
         q.search.trim(),
         q.favorite,
-        (if limit == PAGE_SIZE { limit + 1 } else { limit }) as i64,
-        i64::try_from(offset).map_err(|_| CATALOG_ERROR)?,
+        (limit + usize::from(limit >= PAGE_SIZE)) as i64,
+        &q.after,
         q.media_filter,
         q.aspect,
         &q.folder_id,
@@ -614,8 +640,10 @@ fn query(root: &Path, q: &Query, id: Option<&str>, limit: usize) -> Result<Page,
         .map_err(|_| CATALOG_ERROR)?;
     let more = items.len() > limit;
     items.truncate(limit);
-    let matching = if !more && (!items.is_empty() || offset == 0) {
-        Some((offset + items.len()) as i32)
+    let matching = if q.after.is_some() {
+        None
+    } else if !more {
+        Some(items.len() as i32)
     } else if q.area == 0
         && q.search.is_empty()
         && q.tags.is_empty()

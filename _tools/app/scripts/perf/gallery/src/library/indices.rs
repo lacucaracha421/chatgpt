@@ -52,11 +52,12 @@ fn albums(safe_only: bool) -> String {
             FROM memberships
         )
         SELECT {columns}, a.id AS group_id,a.name AS label,parent.name AS subtitle,
-               a.parent_id AS parent_id,r.total AS total
-        FROM ranked r JOIN albums a ON a.id=r.album_id
+               a.parent_id AS parent_id,coalesce(r.total,0) AS total,
+               coalesce(a.icon_key,'') AS icon_key,coalesce(a.color_key,'') AS color_key
+        FROM albums a LEFT JOIN ranked r ON a.id=r.album_id AND r.pos<=4
         LEFT JOIN albums parent ON parent.id=a.parent_id
-        JOIN assets AS asset ON asset.id=r.asset_id
-        WHERE r.pos<=4 ORDER BY a.parent_id,a.name COLLATE NOCASE,a.id,r.pos"
+        LEFT JOIN assets AS asset ON asset.id=r.asset_id
+        WHERE NOT {safe_only} OR r.pos IS NOT NULL ORDER BY a.parent_id,a.name COLLATE NOCASE,a.id,r.pos"
     )
 }
 
@@ -140,7 +141,7 @@ pub fn sidebar_counts(root: &Path, safe_only: bool) -> Result<[i32; 4], &'static
          ), {memberships}, {scopes}
          SELECT count(*),
              (SELECT count(DISTINCT scope_ref) FROM scoped),
-             (SELECT count(DISTINCT album_id) FROM memberships JOIN albums a ON a.id=album_id),
+             (SELECT count(*) FROM albums WHERE NOT {safe_only} OR id IN (SELECT album_id FROM memberships)),
              count(*) FILTER (WHERE NOT EXISTS (
                  SELECT 1 FROM asset_classifications link WHERE link.asset_id=eligible.id
              ))
@@ -204,7 +205,16 @@ pub fn groups(root: &Path, area: i32, safe_only: bool) -> Result<Vec<Group>, Str
                     Ok(String::new())
                 }
             };
+            let appearance = |field: &str| {
+                if area == 2 {
+                    row.get::<_, String>(field).map_err(|_| CATALOG_ERROR)
+                } else {
+                    Ok(String::new())
+                }
+            };
             bucket.push(Group {
+                icon_key: appearance("icon_key")?,
+                color_key: appearance("color_key")?,
                 first_saved: saved("first_saved")?,
                 last_saved: saved("last_saved")?,
                 id,
@@ -214,6 +224,9 @@ pub fn groups(root: &Path, area: i32, safe_only: bool) -> Result<Vec<Group>, Str
                 count: row.get("total").map_err(|_| CATALOG_ERROR)?,
                 covers: Vec::new(),
             });
+        }
+        if area == 2 && bucket.last().is_some_and(|g| g.count == 0) {
+            continue;
         }
         let cover = read_item(&root, row).map_err(|_| CATALOG_ERROR)?;
         bucket.last_mut().ok_or(CATALOG_ERROR)?.covers.push(cover);

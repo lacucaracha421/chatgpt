@@ -6,11 +6,12 @@ use super::{
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 use std::{
     cell::Cell,
+    collections::HashSet,
     path::{Path, PathBuf},
     rc::Rc,
     sync::{
-        atomic::{AtomicBool, AtomicUsize, Ordering},
-        mpsc, Arc,
+        atomic::{AtomicUsize, Ordering},
+        mpsc, Arc, Mutex,
     },
 };
 
@@ -37,7 +38,10 @@ fn read_media(
 ) -> std::io::Result<Vec<u8>> {
     let kind = if original { "asset" } else { "thumbnail" };
     match source {
-        Images::Catalog(items) => items[id].bytes(original),
+        Images::Catalog(items) => {
+            let item = items.read().unwrap()[id].clone();
+            item.bytes(original)
+        }
         Images::Sample(ids) => {
             let id = ids[id];
             if let Some(root) = root {
@@ -84,12 +88,13 @@ pub fn attach(
             }),
     );
     let (send, receive) = mpsc::channel::<(usize, usize)>();
-    let wanted: Arc<Vec<AtomicBool>> = Arc::new(
+    let wanted = Arc::new(Mutex::new(
         app.get_previews()
             .iter()
-            .map(|image| AtomicBool::new(image.size().width > 0))
-            .collect(),
-    );
+            .enumerate()
+            .filter_map(|(i, image)| (image.size().width > 0).then_some(i))
+            .collect::<HashSet<_>>(),
+    ));
     let active = Arc::downgrade(&wanted);
     let visibility = Arc::new(AtomicUsize::new(0));
     let generation = visibility.clone();
@@ -103,7 +108,8 @@ pub fn attach(
             let Some(current) = active.upgrade() else {
                 break;
             };
-            if generation.load(Ordering::Relaxed) != epoch || !current[id].load(Ordering::Relaxed) {
+            if generation.load(Ordering::Relaxed) != epoch || !current.lock().unwrap().contains(&id)
+            {
                 continue;
             }
             let result = decode(directory.as_deref(), &thumbs, id, false);
@@ -112,6 +118,9 @@ pub fn attach(
             }
             if result.is_ok() {
                 decoded += 1;
+                if id >= seen.len() {
+                    seen.resize(id + 1, false);
+                }
                 if !seen[id] {
                     seen[id] = true;
                     unique += 1;
@@ -128,7 +137,7 @@ pub fn attach(
                     }
                     app.set_unique_thumbs(unique);
                     app.set_thumb_decodes(decoded);
-                    if current[id].load(Ordering::Relaxed) {
+                    if current.lock().unwrap().contains(&id) {
                         match result {
                             Ok(buffer) => app
                                 .get_previews()
@@ -159,15 +168,21 @@ pub fn attach(
         };
         let epoch = visibility.load(Ordering::Relaxed);
         let model = app.get_previews();
-        for (id, flag) in wanted.iter().enumerate() {
-            let strip = neighbors.contains(&(id as i32));
-            let need = (strip || next.contains(&id)) && !hidden(&app, id as i32);
-            if need != flag.swap(need, Ordering::Relaxed) {
-                if need {
-                    let _ = send.send((epoch, id));
-                } else {
-                    model.set_row_data(id, Image::default());
-                }
+        // Visit only the old and new windows, even far into a long gallery.
+        let order = neighbors
+            .into_iter()
+            .map(|id| id as usize)
+            .chain(next)
+            .filter(|&id| !hidden(&app, id as i32))
+            .collect::<Vec<_>>();
+        let needed: HashSet<_> = order.iter().copied().collect();
+        let mut old = std::mem::replace(&mut *wanted.lock().unwrap(), needed.clone());
+        for id in old.difference(&needed) {
+            model.set_row_data(*id, Image::default());
+        }
+        for id in order {
+            if old.insert(id) {
+                let _ = send.send((epoch, id));
             }
         }
     });

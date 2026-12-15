@@ -5,6 +5,8 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, VecModel};
 use std::{cell::RefCell, collections::HashSet, path::PathBuf, rc::Rc, sync::Arc, time::Duration};
 
 mod editing;
+mod management;
+pub(super) mod transfer;
 
 type Targets = Vec<(String, String)>;
 
@@ -16,7 +18,11 @@ fn links(items: &Images, rows: ModelRc<i32>) -> Vec<String> {
                 .get(i as usize)
                 .filter(|&&id| id != 2)
                 .map(|&id| format!("https://example.org/art/{}", related::sample_post(id) + 1)),
-            Images::Catalog(items) => items.get(i as usize).map(|r| r.source.clone()),
+            Images::Catalog(items) => items
+                .read()
+                .unwrap()
+                .get(i as usize)
+                .map(|r| r.source.clone()),
         })
         .filter(|url| !url.is_empty() && seen.insert(url.clone()))
         .collect()
@@ -28,6 +34,8 @@ pub fn bind(app: &Trial, items: Images) {
     ui.on_asset_id(move |i| match &source {
         Images::Sample(_) => SharedString::default(),
         Images::Catalog(items) => items
+            .read()
+            .unwrap()
             .get(i as usize)
             .map(|r| r.id.as_str())
             .unwrap_or_default()
@@ -305,6 +313,8 @@ pub fn attach(
         writer: Box::new(writer),
     });
     editing::attach(app, library.clone());
+    management::attach(app, library.clone());
+    transfer::attach(app, library.clone());
     let state = Shared::default();
     let ui = app.global::<AssetActions>();
     let (weak, p) = (app.as_weak(), state.clone());

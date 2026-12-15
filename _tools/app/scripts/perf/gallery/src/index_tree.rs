@@ -175,7 +175,7 @@ pub fn attach(app: &Trial) {
 pub fn library(app: &Trial, root: PathBuf) {
     bind_covers(app, move |id, safe| {
         let item = folder_cover(&root, id, safe)?;
-        let images = Images::Catalog(Arc::new(vec![item]));
+        let images = Images::catalog(vec![item]);
         loader::decode(None, &images, 0, false).ok()
     });
 }

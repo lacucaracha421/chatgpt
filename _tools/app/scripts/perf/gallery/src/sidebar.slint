@@ -1,3 +1,4 @@
+import { TransferTarget } from "transfer.slint";
 import { Graphite } from "graphite.slint";
 import { FolderGlyph } from "series_icon.slint";
 export { FolderGlyph }
@@ -258,6 +259,9 @@ export component Sidebar inherits Rectangle {
                 x: parent.with-icon ? 30px : 6px; text: entry.name;
                 color: Graphite.ink; vertical-alignment: center; font-size: Graphite.label;
                 font-weight: parent.selected ? 600 : 400;
+            }
+            if index == 2 && !root.collapsed && !root.home && !root.works: TransferTarget {
+                key: ":choose-album"; label: "앨범 선택"; album: true;
             }
             if root.available: IndexCount {
                 x: (parent.with-icon ? 30px : 6px) + (index == 3 ? 38px : 27px);

@@ -1,9 +1,11 @@
+import { Management } from "management.slint";
+import { Transfer, TransferTarget } from "transfer.slint";
 import { Graphite } from "graphite.slint";
 import { Action } from "controls.slint";
 import { IndexRow } from "sidebar.slint";
 export struct Folder {
     name:string, id:string, depth:int, count:int,
-    series:bool, icon-key:string, color-key:string, kind:string,
+    series:bool, pinned:bool, container:bool, icon-key:string, color-key:string, kind:string,
 }
 export struct TreeRow { source: int, ancestor: int, branch: bool, folded: bool }
 export global IndexTree {
@@ -11,6 +13,7 @@ export global IndexTree {
     callback reorder(string, string, bool);
     pure callback sibling([TreeRow], int, int) -> int;
     pure callback slot-of([Folder], [int], string) -> int;
+    pure callback pins([Folder]) -> [int];
     pure callback project([Folder], [string], string) -> [TreeRow];
     pure callback branches([Folder]) -> [string];
     pure callback children([Folder], string) -> [int];
@@ -66,6 +69,7 @@ export component FolderDrag inherits TouchArea {
     pure callback branch(int) -> bool;
     pure callback siblings(int, int) -> bool;
     callback tap(int, bool);
+    callback context(int, length, length);
     callback lift(int);
     callback drop(int, int, bool);
     callback move-to(length);
@@ -115,6 +119,10 @@ export component FolderDrag inherits TouchArea {
     mouse-cursor: dragging || panning ? grabbing : on-item ? pointer : default;
     pointer-event(e) => {
         if e.kind == PointerEventKind.cancel {cancel();}
+        else if e.button == PointerEventButton.right && e.kind == PointerEventKind.down && on-item {
+            cancel();
+            context(slot, self.absolute-position.x + self.mouse-x, self.absolute-position.y + self.mouse-y);
+        }
         else if e.button == PointerEventButton.left {
             if e.kind == PointerEventKind.down && on-item {
                 start-x = self.mouse-x;
@@ -172,7 +180,15 @@ export component FolderIndex inherits Rectangle {
     private property <bool> listing: !folded;
     private property <[string]> branches: IndexTree.branches(folders);
     private property <[TreeRow]> rows: IndexTree.project(folders, closed, field.text);
-    private property <length> viewport: max(0px, self.height - Graphite.row-height);
+    private property <[int]> pins: IndexTree.pins(folders);
+    private property <length> header: pins.length == 0 || searching ? 0px : min(self.height / 3, Graphite.row-height + pins.length * stride);
+    private property <length> list-y: header + Graphite.row-height;
+    private property <length> viewport: max(0px, self.height - list-y);
+    function menu(index:int, px:length, py:length) {
+        if !Management.editable || !available {return;}
+        let f = folders[index];
+        Management.open(false,f.id,f.name,f.icon-key,f.color-key,f.pinned,f.container,px,py);
+    }
     private property <length> limit: max(0px, rows.length * stride - viewport);
     private property <length> offset: clamp(scroll, 0px, limit);
     private property <int> first: floor(offset / stride);
@@ -253,8 +269,56 @@ export component FolderIndex inherits Rectangle {
             reveal-selection();
         }
     }
+    if root.header > 0px: Rectangle {
+        y: 0px; height: root.header;
+        Text {
+            x: 20px; y: 0px; height: Graphite.row-height; text: "고정";
+            font-size: Graphite.caption; font-weight: 600; color: Graphite.muted; vertical-alignment: center;
+        }
+        pinned := Rectangle {
+            y: Graphite.row-height; height: max(0px, root.header - self.y); clip: true;
+            private property <length> limit: max(0px,root.pins.length * root.stride - self.height);
+            private property <length> scroll;
+            private property <length> offset: min(scroll,limit);
+            private property <int> first: floor(offset / root.stride);
+            for i in min(root.pins.length - pinned.first,ceil(pinned.height / root.stride) + 1): Rectangle {
+                private property <int> idx: root.pins[pinned.first + i];
+                private property <Folder> f: root.folders[idx];
+                x: 8px; y: (pinned.first + i) * root.stride - pinned.offset;
+                width: root.width - 17px; height: Graphite.row-height;
+                IndexRow {
+                    name: f.name; count: f.count; selected: f.id == root.selected; busy: !root.available;
+                    series: f.series; kind: f.kind; icon-key: f.icon-key; color-key: f.color-key;
+                    resting: press.has-hover ? Graphite.hover : transparent;
+                    activate => {root.choose(idx);}
+                    shortcut(e) => {root.handle-key(e)}
+                }
+                press := TouchArea {
+                    enabled: root.available; mouse-cursor: pointer;
+                    clicked => {root.choose(idx);}
+                    pointer-event(e) => {
+                        if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
+                            root.menu(idx,self.absolute-position.x + self.mouse-x,self.absolute-position.y + self.mouse-y);
+                        }
+                    }
+                    scroll-event(e) => {pinned.scroll = clamp(pinned.offset - e.delta-y,0px,pinned.limit);return accept;}
+                }
+                TransferTarget {
+                    key: f.id; label: f.name;
+                    active: Transfer.py >= pinned.absolute-position.y && Transfer.py < pinned.absolute-position.y + pinned.height;
+                }
+            }
+            IndexScroll { limit: pinned.limit; offset: pinned.offset; move-to(y) => {pinned.scroll = y;} }
+        }
+    }
     if !root.searching: Rectangle {
-        y: 0px; height: Graphite.row-height;
+        y: root.header; height: Graphite.row-height;
+        if Management.editable: Action {
+            x: root.width - (root.branches.length > 0 && root.listing ? 72px : 40px); width: 28px; height: 28px;
+            label: "새 폴더"; icon-only: true; icon: "M2 8H14M8 2V14"; busy: !root.available;
+            trigger => {root.folded = false; Management.open(false,"","","","",false,false,0px,0px);}
+            shortcut(e) => {root.handle-key(e)}
+        }
         Action {
             x: 8px; width: 58px; height: 28px; icon-only: true;
             label: root.folded ? "폴더 펼치기" : "폴더 접기";
@@ -350,6 +414,10 @@ export component FolderIndex inherits Rectangle {
                 }
             }
             let node = root.rows[root.cursor];
+            if e.text == Key.F10 && e.modifiers.shift {
+                root.menu(node.source,self.absolute-position.x + 60px,root.absolute-position.y + root.list-y + root.cursor * root.stride - root.offset);
+                return accept;
+            }
             if e.text == Key.DownArrow { root.point(root.cursor + 1); }
             else if e.text == Key.UpArrow { root.point(root.cursor - 1); }
             else if e.text == Key.Home { root.point(0); }
@@ -366,12 +434,12 @@ export component FolderIndex inherits Rectangle {
         }
     }
     if root.listing && (root.failed || (root.ready && root.rows.length == 0)): Text {
-        x: 20px; y: Graphite.row-height; height: Graphite.row-height; width: parent.width - 32px; overflow: elide;
+        x: 20px; y: root.list-y; height: Graphite.row-height; width: parent.width - 32px; overflow: elide;
         text: root.failed ? "폴더를 불러올 수 없어요" : root.searching ? "검색 결과가 없어요" : "표시할 폴더가 없어요";
         color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center;
     }
     if root.listing: Rectangle {
-        y: Graphite.row-height; height: root.viewport; clip: true;
+        y: root.list-y; height: root.viewport; clip: true;
         TouchArea {
             scroll-event(e) => { root.scroll = clamp(root.offset - e.delta-y,0px,root.limit); return accept; }
             for i in min(root.rows.length - root.first,ceil(root.viewport / root.stride) + 1): Rectangle {
@@ -393,6 +461,10 @@ export component FolderIndex inherits Rectangle {
                     selected: folder.id == root.selected; busy: !root.available;
                     focus-ring: !drag.dragging && (keys.has-focus || field.has-focus) && root.cursor == root.first + i;
                     activate => { root.choose(node.source); }
+                }
+                TransferTarget {
+                    x: link.x; width: link.width; key: folder.id; label: folder.name;
+                    active: Transfer.py >= root.absolute-position.y + root.list-y && Transfer.py < root.absolute-position.y + root.height;
                 }
                 if link.x >= 12px: Rectangle {
                     x: link.x - 12px; y: -1px; width: 1px; height: parent.height + 2px;
@@ -420,12 +492,13 @@ export component FolderIndex inherits Rectangle {
         }
     }
     drag := FolderDrag {
-        x: 8px; y: Graphite.row-height; width: parent.width - 17px; height: root.viewport;
+        x: 8px; y: root.list-y; width: parent.width - 17px; height: root.viewport;
         enabled: IndexTree.sortable && root.listing && root.available && !root.searching;
         stride: root.stride; count: root.rows.length; offset: root.offset; limit: root.limit;
         left(index) => {root.indent(index)}
         branch(index) => {root.rows[index].branch}
         siblings(a,b) => {root.rows[a].ancestor == root.rows[b].ancestor}
+        context(index,px,py) => {root.menu(root.rows[index].source,px,py);}
         tap(index, disclosure) => {
             if disclosure {root.toggle(index);}
             else {root.choose(root.rows[index].source);}
@@ -435,7 +508,7 @@ export component FolderIndex inherits Rectangle {
         move-to(value) => {root.scroll = value;}
     }
     if root.listing: IndexScroll {
-        y: Graphite.row-height; height: root.viewport;
+        y: root.list-y; height: root.viewport;
         limit: root.limit; offset: root.offset;
         move-to(value) => {root.scroll = value;}
     }

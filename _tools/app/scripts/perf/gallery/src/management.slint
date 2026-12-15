@@ -1,0 +1,210 @@
+import { Graphite } from "graphite.slint";
+import { Action } from "controls.slint";
+import { FolderGlyph } from "series_icon.slint";
+
+export global Management {
+    in-out property <bool> editable;
+    in-out property <bool> saving;
+    in-out property <bool> album;
+    in-out property <bool> top;
+    in-out property <bool> pinned;
+    in-out property <bool> container;
+    in-out property <string> subject;
+    in-out property <string> name;
+    in-out property <string> op;
+    in-out property <string> value;
+    in-out property <string> problem;
+    in-out property <string> icon;
+    in-out property <string> color-key;
+    in-out property <length> menu-x;
+    in-out property <length> menu-y;
+    in-out property <[string]> paths;
+    in-out property <[string]> ids;
+    callback open(bool,string,string,string,string,bool,bool,length,length);
+    callback action(string);
+    callback submit();
+    callback cancel();
+}
+
+component Appearance inherits Rectangle {
+    private property <[string]> icons: ["","folder","book","photo","film","music","star","heart","users","user",
+        "academic-cap","briefcase","home","globe","map","calendar","clock","bookmark","tag","sparkles",
+        "bolt","fire","trophy","puzzle","cube","camera","video","tv","mic","speaker",
+        "document","doc-text","archive","inbox","gift","flag","bell","moon","sun","cloud",
+        "eye","key","lock","search","brush","chat","smile","idea","rocket"];
+    private property <[string]> colors: ["","red","orange","amber","yellow","lime","green","teal","cyan","blue","indigo","purple","pink"];
+    callback shortcut(KeyEvent) -> EventResult;
+    Text { x: 0px; y: 0px; height: 24px; text: "아이콘"; color: Graphite.muted; }
+    for item[i] in icons: Action {
+        x: mod(i, 10) * 38px; y: 26px + floor(i / 10) * 36px;
+        width: 34px; height: 32px;
+        label: item == "" ? "기본 아이콘" : item; icon-only: true;
+        active: item == Management.icon; busy: Management.saving;
+        trigger => { Management.icon = item; }
+        shortcut(e) => { root.shortcut(e) }
+        if i == 0: Text { text: "기본"; font-size: Graphite.meta; color: Graphite.ink; horizontal-alignment: center; vertical-alignment: center; }
+        if i != 0: FolderGlyph { icon-key: item; color-key: Management.color-key; }
+    }
+    Text { x: 0px; y: 214px; height: 24px; text: "색상"; color: Graphite.muted; }
+    for item[i] in colors: Action {
+        x: i * 29px; y: 242px; width: 28px; height: 30px;
+        label: item == "" ? "기본 색상" : item; icon-only: true;
+        active: item == Management.color-key; busy: Management.saving;
+        trigger => { Management.color-key = item; }
+        shortcut(e) => { root.shortcut(e) }
+        if i == 0: Text { text: "기본"; font-size: Graphite.meta; color: Graphite.ink; horizontal-alignment: center; vertical-alignment: center; }
+        if i != 0: FolderGlyph { icon-key: Management.icon; color-key: item; }
+    }
+}
+
+export component ManagementLayer inherits Rectangle {
+    callback privacy();
+    private property <string> op: Management.op;
+    private property <string> noun: Management.album ? "앨범" : "폴더";
+    private property <string> child: Management.subject == "" ? "새 " + noun : "하위 " + noun + " 만들기";
+    private property <bool> naming: op == "create" || op == "rename";
+    private property <string> title: op == "create" ? child : op == "rename" ? "이름 바꾸기" : op == "move" ? noun + " 이동" :
+        op == "appearance" ? "아이콘과 색상" : op == "delete" ? noun + " 삭제" :
+        op == "container" ? "분류함으로 쓰기" : op == "uncontainer" ? "분류함 해제" : op == "pin" ? "고정" : "고정 해제";
+    private property <[string]> actions: Management.album ? ["create","rename","appearance","move","delete"] :
+        Management.top ? [Management.container ? "uncontainer" : "container",Management.pinned ? "unpin" : "pin","create","rename","appearance","move","delete"] :
+        [Management.pinned ? "unpin" : "pin","create","rename","appearance","move","delete"];
+    private property <int> cursor;
+    private property <int> choice: -1;
+    private property <length> scroll;
+    private property <bool> pinning: (op == "pin" || op == "unpin") && Management.saving;
+    background: op == "menu" || pinning ? transparent : #00000055;
+    function key(e:KeyEvent) -> EventResult {
+        if e.text == Key.F8 {privacy();return accept;}
+        if Management.saving {return accept;}
+        if e.text == Key.Escape {Management.cancel();return accept;}
+        if op == "menu" {
+            if e.text == Key.UpArrow {cursor = max(0,cursor - 1);}
+            if e.text == Key.DownArrow {cursor = min(actions.length - 1,cursor + 1);}
+            if e.text == Key.Return {Management.action(actions[cursor]);}
+            return accept;
+        }
+        if op == "move" && (e.text == Key.UpArrow || e.text == Key.DownArrow) {
+            choose(clamp(choice + (e.text == Key.DownArrow ? 1 : -1),0,Management.paths.length - 1));
+            scroll = max(0px,clamp(scroll,(choice + 1)*34px - 272px,choice*34px));
+            return accept;
+        }
+        if e.text == Key.Return && !naming {
+            if op != "move" || choice >= 0 { Management.submit(); }
+            return accept;
+        }
+        return reject;
+    }
+    function choose(index:int) {
+        choice = index;
+        Management.value = Management.ids[index];
+    }
+    init => {if !naming {keys.focus();}}
+    changed op => {if op != "" && !naming {keys.focus();}}
+    keys := FocusScope { width: 0px; key-pressed(e) => {root.key(e)} }
+    TouchArea {
+        clicked => {if !Management.saving {Management.cancel();}}
+        scroll-event(_) => {return accept;}
+    }
+    if root.op == "menu": Rectangle {
+        x: clamp(Management.menu-x,8px,root.width - self.width - 8px);
+        y: clamp(Management.menu-y,8px,root.height - self.height - 8px);
+        width: 190px; height: root.actions.length * Graphite.row-height + 48px;
+        background: Graphite.panel; border-width: 1px; border-color: Graphite.strong; border-radius: Graphite.dialog-radius;
+        drop-shadow-blur: 18px; drop-shadow-offset-y: 6px; drop-shadow-color: #0000004d;
+        TouchArea { }
+        Text { x: 14px; width: parent.width - 28px; y: 6px; height: 30px; text: Management.name; color: Graphite.muted; overflow: elide; vertical-alignment: center; }
+        for item[i] in root.actions: Rectangle {
+            x: 6px; width: parent.width - 12px;
+            y: 36px + i * Graphite.row-height + (item == "delete" ? 6px : 0px);
+            height: Graphite.row-height; border-radius: Graphite.control-radius;
+            background: root.cursor == i ? Graphite.hover : transparent;
+            accessible-role: button; accessible-label: label.text;
+            accessible-action-default => { Management.action(item); }
+            if item == "delete": Rectangle {y: -4px; height: 1px; background: Graphite.strong;}
+            label := Text {
+                x: 9px; color: item == "delete" ? Graphite.danger : Graphite.ink; vertical-alignment: center;
+                text: item == "create" ? root.child : item == "rename" ? "이름 바꾸기" : item == "move" ? root.noun + " 이동" :
+                    item == "appearance" ? "아이콘과 색상" : item == "delete" ? "삭제" : item == "pin" ? "고정" :
+                    item == "unpin" ? "고정 해제" : item == "container" ? "분류함으로 쓰기" : "분류함 해제";
+            }
+            TouchArea {mouse-cursor: pointer; moved => {root.cursor = i;} clicked => {Management.action(item);}}
+        }
+    }
+    if root.op != "menu" && !root.pinning: Rectangle {
+        width: 420px; height: root.op == "appearance" || root.op == "move" ? 442px : 222px;
+        background: Graphite.panel; border-radius: Graphite.dialog-radius; border-color: Graphite.strong; border-width: 1px;
+        TouchArea {scroll-event(_) => {return accept;}}
+        Text { x: 20px; y: 14px; height: 30px; text: root.title; color: Graphite.ink; font-size: Graphite.heading; font-weight: 600; vertical-alignment: center; }
+        Text { x: 20px; y: 48px; width: parent.width - 40px; height: 24px; text: Management.subject == "" ? "최상위" : Management.name; color: Graphite.muted; overflow: elide; }
+        if root.naming: Rectangle {
+            x: 20px; y: 78px; width: parent.width - 40px; height: 36px;
+            background: Graphite.bg; border-radius: Graphite.control-radius; border-width: 1px;
+            border-color: field.has-focus ? Graphite.focus : Graphite.strong;
+            init => {field.focus();field.select-all();}
+            TouchArea {clicked => {field.focus();}}
+            Rectangle {
+                x: 10px; width: parent.width - 20px; clip: true;
+                field := TextInput {
+                    accessible-label: root.noun + " 이름";
+                    single-line: true; text <=> Management.value; read-only: Management.saving;
+                    color: Graphite.ink; vertical-alignment: center;
+                    selection-foreground-color: Graphite.on-accent; selection-background-color: Graphite.accent;
+                    accepted => {if !Management.saving && self.preedit-text == "" {Management.submit();}}
+                    edited => {Management.problem = "";}
+                    key-pressed(e) => {
+                        if self.preedit-text != "" && (e.text == Key.Return || e.text == Key.Escape) {return accept;}
+                        return root.key(e);
+                    }
+                }
+            }
+        }
+        if root.op == "appearance": Appearance {
+            x: 20px; y: 72px; width: parent.width - 40px; height: 280px;
+            shortcut(e) => {root.key(e)}
+        }
+        if root.op == "move": choices := Rectangle {
+            x: 20px; y: 76px; width: parent.width - 40px; height: 272px; clip: true;
+            private property <int> first: floor(root.scroll / 34px);
+            TouchArea {
+                scroll-event(e) => {root.scroll = clamp(root.scroll - e.delta-y,0px,max(0px,Management.paths.length * 34px - self.height));return accept;}
+            }
+            for i in min(9,Management.paths.length - choices.first): Rectangle {
+                private property <int> slot: parent.first + i;
+                y: slot * 34px - root.scroll; height: 32px;
+                background: slot == root.choice ? Graphite.selected : hit.has-hover ? Graphite.hover : transparent;
+                border-radius: Graphite.control-radius;
+                accessible-role: button; accessible-label: Management.paths[slot];
+                accessible-action-default => {root.choose(slot);}
+                Text {x: 10px; width: parent.width - 20px; text: Management.paths[parent.slot]; color: Graphite.ink; overflow: elide; vertical-alignment: center;}
+                hit := TouchArea {
+                    mouse-cursor: pointer; clicked => {root.choose(parent.slot);}
+                    scroll-event(e) => {root.scroll = clamp(root.scroll - e.delta-y,0px,max(0px,Management.paths.length * 34px - 272px));return accept;}
+                }
+            }
+        }
+        if !root.naming && root.op != "move" && root.op != "appearance": Text {
+            x: 20px; y: 76px; width: parent.width - 40px; height: 52px; wrap: word-wrap; color: Graphite.secondary;
+            text: root.op == "delete" ? (Management.album ? "앨범만 삭제하고 에셋은 유지해요." : "에셋은 상위 폴더로 이동해요. 최상위 폴더라면 폴더 지정만 해제해요.") :
+                root.op == "container" ? "하위 시리즈를 묶는 분류함으로 바꿔요. 이 폴더의 시리즈 등록은 해제돼요." :
+                root.op == "uncontainer" ? "일반 폴더로 되돌릴까요?" : "";
+        }
+        Text {
+            x: 20px; y: parent.height - 94px; width: parent.width - 40px; height: 36px; wrap: word-wrap;
+            text: Management.problem; color: Graphite.danger; font-size: Graphite.meta;
+        }
+        Action {
+            x: parent.width - 178px; y: parent.height - 50px; width: 68px; height: 32px;
+            label: "취소"; busy: Management.saving; trigger => {Management.cancel();}
+            shortcut(e) => {root.key(e)}
+        }
+        Action {
+            x: parent.width - 102px; y: parent.height - 50px; width: 82px; height: 32px;
+            icon-only: true; label: Management.saving ? "저장 중…" : root.op == "delete" ? "삭제" : root.op == "move" ? "이동" : root.op == "create" ? "만들기" : "저장";
+            active: true; busy: Management.saving; enabled: root.op != "move" || root.choice >= 0;
+            Text { text: parent.label; color: root.op == "delete" ? Graphite.danger : Graphite.ink; vertical-alignment: center; horizontal-alignment: center; }
+            trigger => {Management.submit();}
+            shortcut(e) => {root.key(e)}
+        }
+    }
+}

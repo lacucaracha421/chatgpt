@@ -1,0 +1,149 @@
+import { Graphite } from "graphite.slint";
+import { Action } from "controls.slint";
+
+export global Transfer {
+    in-out property <bool> open;
+    in-out property <bool> dragging;
+    in-out property <bool> saving;
+    in-out property <bool> collecting;
+    in-out property <int> count;
+    in-out property <int> progress;
+    in-out property <string> problem;
+    in-out property <string> filename;
+    in-out property <length> px;
+    in-out property <length> py;
+    in-out property <string> key;
+    in-out property <string> destination;
+    in-out property <bool> album;
+    callback start([int]);
+    callback release();
+    callback offer(string);
+    callback cancel();
+    callback confirm();
+    callback preview();
+}
+
+// Captured pointer events still belong to the gallery tile. Compare logical
+// coordinates against the visible row instead of polling native handles.
+export component TransferTarget inherits Rectangle {
+    in property <bool> active: true;
+    in property <bool> album;
+    in property <string> key;
+    in property <string> label;
+    private property <bool> over: Transfer.dragging && active
+        && Transfer.px >= self.absolute-position.x && Transfer.px < self.absolute-position.x + self.width
+        && Transfer.py >= self.absolute-position.y && Transfer.py < self.absolute-position.y + self.height;
+    changed over => {
+        if over {
+            Transfer.key = key;
+            Transfer.destination = label;
+            Transfer.album = album;
+        } else if Transfer.dragging && Transfer.key == key && Transfer.album == album {
+            Transfer.key = "";
+            Transfer.destination = "";
+        }
+    }
+    border-radius: Graphite.control-radius;
+    border-color: Graphite.accent;
+    border-width: over ? 2px : 0px;
+    background: over ? Graphite.accent.with-alpha(0.13) : transparent;
+}
+
+component TransferDialog inherits Rectangle {
+    callback privacy();
+    private property <bool> importing: Transfer.filename != "";
+    private property <bool> can-preview: importing && Transfer.count == 1;
+    private property <bool> busy: Transfer.saving || Transfer.collecting;
+    private property <string> action: importing ? "가져오기" : Transfer.album ? "추가" : "이동";
+    background: #00000080;
+    function handle(e: KeyEvent, position: int) -> EventResult {
+        if e.text == Key.F8 { privacy(); return accept; }
+        if e.text == Key.Escape { Transfer.cancel(); return accept; }
+        if e.text == Key.Return && !busy { Transfer.confirm(); return accept; }
+        if e.text == Key.Tab || e.text == Key.Backtab {
+            if busy { return accept; }
+            let reverse = e.modifiers.shift || e.text == Key.Backtab;
+            let next = mod(position + (reverse ? 2 : 1), 3);
+            if next == 0 && can-preview { preview.focus(); }
+            else if next == 1 || (next == 0 && !reverse) { cancel.focus(); }
+            else { submit.focus(); }
+            return accept;
+        }
+        return reject;
+    }
+    init => {keys.focus();}
+    TouchArea {
+        clicked => { Transfer.cancel(); }
+        scroll-event(_) => { return accept; }
+    }
+    keys := FocusScope { width: 0px; key-pressed(e) => { root.handle(e, 2) } }
+    Rectangle {
+        width: 404px; height: 194px + error.height;
+        border-radius: Graphite.dialog-radius; border-color: Graphite.strong; border-width: 1px;
+        background: Graphite.surface;
+        TouchArea { scroll-event(_) => { return accept; } }
+        Text {
+            x: 20px; y: 16px; height: 26px; width: parent.width - 40px;
+            text: root.importing ? "파일 " + Transfer.count + "개 가져오기"
+                : "에셋 " + Transfer.count + "개" + (Transfer.album ? " 앨범에 추가" : " 폴더로 이동");
+            font-size: Graphite.heading; font-weight: 600; color: Graphite.ink;
+        }
+        Text {
+            x: 20px; y: 52px; height: 22px; width: parent.width - 40px;
+            text: (Transfer.album ? "앨범   " : "폴더   ") + Transfer.destination;
+            color: Graphite.ink; font-size: Graphite.body; overflow: elide;
+        }
+        Text {
+            x: 20px; y: 80px; height: 22px; width: parent.width - 40px;
+            text: root.importing ? Transfer.filename + (Transfer.count > 1 ? " 외 " + (Transfer.count - 1) + "개" : "")
+                : Transfer.album ? "기존 앨범에도 그대로 남아요." : "기존 폴더 지정은 모두 바뀌어요.";
+            color: Graphite.secondary; font-size: Graphite.label; overflow: elide;
+        }
+        Text {
+            x: 20px; y: 104px; height: 22px; width: parent.width - 40px;
+            text: root.importing ? (Transfer.saving ? Transfer.progress + " / " + Transfer.count + "개 처리"
+                : "원본 파일은 그대로 두고 라이브러리에 복사해요.") : "";
+            color: Graphite.muted; font-size: Graphite.label;
+        }
+        error := Text {
+            x: 20px; y: 128px; width: parent.width - 40px;
+            text: Transfer.problem; height: self.text == "" ? 0px : self.preferred-height + 8px;
+            wrap: word-wrap; font-size: Graphite.label; color: Graphite.danger;
+        }
+        preview := Action {
+            visible: root.can-preview; enabled: root.can-preview; busy: root.busy;
+            x: 16px; y: submit.y; width: 90px; height: submit.height;
+            label: "미리보기"; trigger => { Transfer.preview(); }
+            shortcut(e) => { root.handle(e, 0) }
+        }
+        cancel := Action {
+            busy: Transfer.saving;
+            x: submit.x - 76px; y: submit.y; width: 68px; height: submit.height;
+            label: "취소"; trigger => { Transfer.cancel(); }
+            shortcut(e) => { root.handle(e, 1) }
+        }
+        submit := Action {
+            busy: root.busy; active: true;
+            x: parent.width - self.width - 18px; y: parent.height - 50px; width: 96px; height: Graphite.row-height;
+            label: Transfer.saving ? "처리 중…" : root.action;
+            trigger => { Transfer.confirm(); }
+            shortcut(e) => { root.handle(e, 2) }
+        }
+    }
+}
+
+export component TransferLayer inherits Rectangle {
+    callback privacy();
+    if Transfer.dragging: Rectangle {
+        x: clamp(Transfer.px + 14px, 8px, root.width - self.width - 8px);
+        y: clamp(Transfer.py + 12px, 8px, root.height - self.height - 8px);
+        width: min(286px, caption.preferred-width + 24px); height: 34px;
+        background: Graphite.ink; border-radius: Graphite.control-radius;
+        caption := Text {
+            x: 12px; width: parent.width - 24px;
+            text: Transfer.count + "개" + (Transfer.key == "" ? "" : "   →   " + Transfer.destination);
+            font-size: Graphite.label; color: Graphite.bg; vertical-alignment: center; overflow: elide;
+        }
+    }
+    if Transfer.open: TransferDialog { privacy => { root.privacy(); } }
+}

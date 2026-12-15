@@ -39,6 +39,10 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
     assert!(!app.get_private_mode());
     let first_ms = start.elapsed().as_millis();
     let first_count = app.get_total();
+    let had_more = app.get_more();
+    if had_more {
+        app.invoke_choose(0, true, false);
+    }
     let days = app.get_days();
     let middle = days.row_count() / 2;
     let mut opened = 0;
@@ -79,23 +83,28 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
         assert_eq!(app.get_current(), index);
         assert!(app.get_original().size().width > 0);
         app.invoke_close_viewer();
-        assert_eq!(app.get_offset(), offset);
+        assert!((app.get_offset() - offset).abs() < 1.);
         opened += 1;
     }
-    assert_eq!(app.get_unique_thumbs(), app.get_total());
     let unique = app.get_unique_thumbs();
+    assert!(unique >= first_count);
     let mut second = 0;
-    if app.get_more() {
-        let next = Instant::now();
-        app.invoke_go_page(1);
-        ready(app, || !app.get_loading()).await;
-        println!("Hidden model readiness, ms: first {first_ms}, first thumbnail from startup {thumb_ms}, next {}",next.elapsed().as_millis());
-        assert_eq!(app.get_page(), 1);
-        second = app.get_total();
-        assert!(second > 0);
-        app.invoke_go_page(-1);
-        ready(app, || !app.get_loading()).await;
-        assert_eq!(app.get_page(), 0);
+    if had_more {
+        app.invoke_scroll_to(app.get_total_height());
+        ready(app, || app.get_total() > first_count).await;
+        second = app.get_total() - first_count;
+        assert_eq!(app.get_marked_count(), 1);
+        assert!(app.get_offset() > 0.);
+        let actions = app.global::<super::AssetActions>();
+        let ids = (0..app.get_total())
+            .map(|i| actions.invoke_asset_id(i).to_string())
+            .collect::<std::collections::HashSet<_>>();
+        assert_eq!(ids.len(), app.get_total() as usize);
+        app.invoke_open_at(first_count - 1);
+        app.invoke_go_to_position(first_count);
+        assert_eq!(app.get_current(), first_count);
+        app.invoke_close_viewer();
+        println!("Hidden model readiness, ms: first {first_ms}, first thumbnail from startup {thumb_ms}. Scroll continuation, selection and viewer passed");
     }
     app.set_media_filter(2);
     app.invoke_browse(Default::default(), false, false, 0);
@@ -253,10 +262,12 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
         let count = app.get_places_count();
         assert_eq!(totals.row_data(area as usize), Some(count));
         if let Some(group) = app.get_places().row_data(0) {
-            ready(app, || {
-                app.get_places().row_data(0).unwrap().covers.row_count() > 0
-            })
-            .await;
+            if group.count > 0 {
+                ready(app, || {
+                    app.get_places().row_data(0).unwrap().covers.row_count() > 0
+                })
+                .await;
+            }
             app.invoke_pick_group(0);
             ready(app, || !app.get_loading()).await;
             assert_eq!(

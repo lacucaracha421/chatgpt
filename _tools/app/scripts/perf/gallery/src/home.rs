@@ -51,7 +51,7 @@ fn previews(
             group_id: date.to_string(),
             ..Default::default()
         };
-        Images::Catalog(Arc::new(library::page(path, &q)?.items))
+        Images::catalog(library::page(path, &q)?.items)
     } else {
         Images::Sample(Arc::new(
             (0..1008)
@@ -69,6 +69,8 @@ fn previews(
                 .get(index)
                 .map(|id| (id.to_string(), format!("장면 {:04}", id + 1))),
             Images::Catalog(items) => items
+                .read()
+                .unwrap()
                 .get(index)
                 .map(|item| (item.id.clone(), item.title.clone())),
         }) else {

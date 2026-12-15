@@ -2,6 +2,7 @@ import { Graphite } from "graphite.slint";
 import { FolderGlyph } from "sidebar.slint";
 import { Action } from "controls.slint";
 import { Folder, IndexTree, FolderDrag } from "folder_index.slint";
+import { Transfer, TransferTarget } from "transfer.slint";
 
 export component FolderShelf inherits Rectangle {
     in property <[Folder]> folders;
@@ -172,6 +173,11 @@ export component FolderShelf inherits Rectangle {
                 hit := TouchArea {
                     enabled: root.available; mouse-cursor: pointer;
                     clicked => { root.pick(source-index); }
+                }
+                TransferTarget {
+                    key: folder.id; label: folder.name;
+                    active: root.available && Transfer.px >= root.absolute-position.x + 16px
+                        && Transfer.px < root.absolute-position.x + 16px + root.viewport;
                 }
             }
         }

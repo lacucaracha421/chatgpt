@@ -119,6 +119,7 @@ fn selection_summary(items: &Images, marked: ModelRc<i32>, masked: i32) -> Share
                 *id == 4
             }
             Images::Catalog(rows) => {
+                let rows = rows.read().unwrap();
                 let Some(row) = rows.get(index as usize) else {
                     continue;
                 };
@@ -192,7 +193,7 @@ pub fn bind(
                 app.set_facts_owner(index);
                 return;
             }
-            Images::Catalog(rows) => rows[index as usize].id.clone(),
+            Images::Catalog(rows) => rows.read().unwrap()[index as usize].id.clone(),
         };
         let Some(root) = root.clone() else {
             return;

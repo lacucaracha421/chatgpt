@@ -1,7 +1,103 @@
-//! Interactive trial window size, beside its executable in the ignored target directory.
+//! Keep window size beside the executable and the interactive library's
+//! view settings in the user's config directory across pilot builds.
 use super::Trial;
+use serde_json::{json, Value};
 use slint::{CloseRequestResponse, ComponentHandle, LogicalSize};
-use std::{env, fs, path::Path};
+use std::{
+    env, fs,
+    path::{Path, PathBuf},
+};
+
+fn view_path() -> Option<PathBuf> {
+    #[cfg(windows)]
+    let config = PathBuf::from(env::var_os("APPDATA")?);
+    #[cfg(not(windows))]
+    let config = env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .or_else(|| Some(PathBuf::from(env::var_os("HOME")?).join(".config")))?;
+    config
+        .is_absolute()
+        .then(|| config.join("com.lakomics.desktop/native-asset-view-v1.json"))
+}
+
+// Store explicit view choices only. Opening a saved day temporarily changes
+// sort and duration. Private mode, ratings and searches stay session-local.
+fn view_settings(app: &Trial) -> Value {
+    json!({
+        "columns": app.get_columns(),
+        "justified": app.get_justified(),
+        "groupDates": app.get_groups(),
+        "sort": app.get_preferred_sort(),
+        "duration": app.get_preferred_duration(),
+        "info": app.get_preferred_info(),
+        "sidebarWidth": app.get_sidebar_width().round() as i32,
+        "collapsed": app.get_collapsed()
+    })
+}
+
+fn load_view(app: &Trial, path: &Path) {
+    let Ok(bytes) = fs::read(path) else { return };
+    let Ok(view) = serde_json::from_slice::<Value>(&bytes) else {
+        return;
+    };
+    let number = |key: &str, min: i32, max: i32| {
+        i32::try_from(view[key].as_i64()?)
+            .ok()
+            .filter(|v| (min..=max).contains(v))
+    };
+    if let Some(columns) = number("columns", 3, 12) {
+        app.set_columns(columns);
+    }
+    if let Some(justified) = view["justified"].as_bool() {
+        app.set_justified(justified);
+    }
+    if let Some(groups) = view["groupDates"].as_bool() {
+        app.set_groups(groups);
+    }
+    if let Some(sort) = number("sort", 0, 3) {
+        app.set_preferred_sort(sort);
+        app.set_sort_mode(sort);
+        app.set_oldest(sort == 1);
+    }
+    if let Some(duration) = number("duration", 0, 4) {
+        app.set_preferred_duration(duration);
+        app.set_duration_filter(duration);
+    }
+    if let Some(open) = view["info"].as_bool() {
+        app.set_preferred_info(open);
+        app.set_info_open(open);
+    }
+    if let Some(width) = number("sidebarWidth", 176, 320) {
+        app.set_sidebar_width(width as f32);
+    }
+    if let Some(collapsed) = view["collapsed"].as_bool() {
+        app.set_collapsed(collapsed);
+    }
+}
+
+fn save_view(app: &Trial, path: &Path) -> std::io::Result<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let staging = path.with_extension(format!("{}.tmp", std::process::id()));
+    fs::write(&staging, view_settings(app).to_string())?;
+    fs::rename(staging, path)
+}
+
+pub fn check_view(app: &Trial, path: &Path) {
+    // Use the layout, zoom and sort chosen earlier by the desktop driver.
+    let expected = view_settings(app);
+    save_view(app, path).unwrap();
+    app.set_columns(6);
+    app.set_justified(false);
+    app.set_preferred_sort(0);
+    app.set_sort_mode(0);
+    app.set_oldest(false);
+    load_view(app, path);
+    assert_eq!(view_settings(app), expected);
+    assert!(app.get_oldest() && app.get_sort_mode() == 1);
+}
 
 fn saved_size(path: &Path) -> Option<LogicalSize> {
     let value = fs::read_to_string(path).ok()?;
@@ -12,12 +108,20 @@ fn saved_size(path: &Path) -> Option<LogicalSize> {
     ))
 }
 
-pub fn restore(app: &Trial) {
+pub fn restore(app: &Trial, library: bool) {
     let Ok(exe) = env::current_exe() else { return };
-    restore_from(app, &exe.with_file_name("gallery-window-size.txt"));
+    let view = if library { view_path() } else { None };
+    if let Some(path) = &view {
+        load_view(app, path);
+    }
+    restore_window(app, &exe.with_file_name("gallery-window-size.txt"), view);
 }
 
 pub fn restore_from(app: &Trial, path: &Path) {
+    restore_window(app, path, None);
+}
+
+fn restore_window(app: &Trial, path: &Path, view: Option<PathBuf>) {
     let size = saved_size(path).unwrap_or(LogicalSize::new(1280., 800.));
     #[cfg(windows)]
     let size = if let Some(limit) = work_area() {
@@ -35,7 +139,14 @@ pub fn restore_from(app: &Trial, path: &Path) {
     app.window().on_close_requested(move || {
         if let Some(app) = weak.upgrade() {
             save(&app, &path);
+            if let Some(path) = &view {
+                if let Err(error) = save_view(&app, path) {
+                    eprintln!("Could not save gallery view settings: {error}");
+                }
+            }
             if app.global::<super::AssetActions>().get_saving()
+                || app.global::<super::Management>().get_saving()
+                || app.global::<super::Transfer>().get_saving()
                 || app.global::<super::Metadata>().get_saving()
                 || app.global::<super::Metadata>().get_editing()
                 || app.get_folder_saving()

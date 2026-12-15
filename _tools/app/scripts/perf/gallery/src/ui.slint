@@ -23,7 +23,9 @@ import { Options, GalleryStatus } from "options.slint";
 import { TagFilters, TagFilter } from "tag_filters.slint";
 import { AssetActions, AssetBar, AssetMenu, AssetDialog } from "asset_actions.slint";
 import { FolderShelf } from "folder_shelf.slint";
-export { AssetActions, Metadata, InspectorData }
+import { Transfer, TransferLayer } from "transfer.slint";
+import { Management, ManagementLayer } from "management.slint";
+export { AssetActions, Management, Transfer, Metadata, InspectorData }
 import { Metadata, InspectorData, Inspector, Detail, Facts, PostImage, TagChip } from "inspector.slint";
 import { Palette, MatchRow } from "palette.slint";
 export { Detail, Facts, MatchRow, PostImage, TagChip, TagFilter }
@@ -35,7 +37,7 @@ export { Group }
 export struct Tile { left: length, top: length, w: length, h: length }
 
 export struct Day {
-    label: string, short-date: string, weekday: string, first: int,
+    label: string, short-date: string, weekday: string, first: int, date-count: int,
     top: length, left: length, width: length, height: length, tiles: [Tile]
 }
 
@@ -61,7 +63,7 @@ export component Trial inherits Window {
     in property <bool> can-play-drop;
     in-out property <bool> drop-video;
     callback play-drop-video(string);
-    out property <bool> can-drop: !Metadata.editing && AssetActions.op == "" && !works-open && !work-dialog && !home-open && !find-open && !private-mode && !loading && !catalog-error && current < 0 && !drop-open;
+    out property <bool> can-drop: menu-index < 0 && !options-open && Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && AssetActions.op == "" && !works-open && !work-dialog && !home-open && !find-open && !private-mode && !loading && !catalog-error && current < 0 && !drop-open;
     changed can-drop => { if (!can-drop) { hover-drop = false; } }
     public function begin-drop() {
         cancel-peek();
@@ -95,7 +97,19 @@ export component Trial inherits Window {
         return reject;
     }
     in property <int> session;
-    in property <int> page;
+    callback load-more();
+    in property <bool> extending;
+    in property <bool> tail-error;
+    in-out property <bool> pending-next;
+    out property <bool> can-extend: library && more && grid-visible && !loading && !catalog-error &&
+        !private-mode && !drop-open && subset-position < 0 && !Transfer.dragging && !Transfer.open &&
+        !Metadata.editing && Management.op == "" && AssetActions.op == "";
+    private property <bool> near-tail: current >= 0 ? current + 8 >= total : offset + grid.height * 1.5 >= limit;
+    Timer {
+        interval: 45ms;
+        running: root.can-extend && !root.extending && !root.tail-error && (root.near-tail || root.pending-next);
+        triggered => {root.load-more();}
+    }
     in property <bool> more;
     in property <bool> loading;
     in property <bool> favorite;
@@ -107,6 +121,7 @@ export component Trial inherits Window {
     in property <bool> folder-saving;
     changed allow-asset-edit => {
         Metadata.editable = allow-asset-edit;
+        Management.editable = allow-asset-edit;
         IndexTree.sortable = !library || allow-asset-edit;
     }
     in-out property <bool> keep-position;
@@ -384,6 +399,9 @@ export component Trial inherits Window {
         if !home-open || private-mode || loading || catalog-error {return;}
         leave-home();
         clear-filters();
+        info-open = false;
+        duration-filter = 0;
+        sort-mode = 0;
         tag-filters = [];
         tags-full = false;
         area = 4;
@@ -399,7 +417,7 @@ export component Trial inherits Window {
     // Area 0 is the full gallery, 1 and 2 have indices, 3 is unfiled and 4 is a saved day.
     in-out property <int> area;
     in-out property <string> group-id;
-    private property <string> group-name;
+    in-out property <string> group-name;
     in property <[Group]> places;
     in property <int> places-count;
     in property <bool> places-loading;
@@ -420,7 +438,8 @@ export component Trial inherits Window {
     in-out property <string> folder-id;
     in-out property <bool> direct-only;
     callback request-folders();
-    private property <string> folder-name;
+    in-out property <string> folder-name;
+    out property <string> transfer-folder: folder-id == "" ? "미분류" : folder-name;
     in property <[int]> sidebar-counts;
     callback request-counts();
     in property <[Detail]> details;
@@ -443,6 +462,9 @@ export component Trial inherits Window {
     in-out property <bool> groups: true;
     out property <bool> show-dates: groups && sort-mode < 2;
     in-out property <bool> info-open;
+    in-out property <int> preferred-sort;
+    in-out property <int> preferred-duration;
+    in-out property <bool> preferred-info;
     in property <[PostImage]> siblings;
     in property <[TagChip]> tags;
     in property <bool> related-failed;
@@ -547,13 +569,14 @@ export component Trial inherits Window {
             folder-name = name;
             direct-only = true;
         }
-        browse(kind == 1 ? key : "", kind == 5 && key == "likes", false, 0);
+        browse(kind == 1 ? key : "", kind == 5 && key == "likes", sort-mode == 1, 0);
     }
     in-out property <bool> options-open;
     out property <bool> reveal-info: !private-mode && !multi-info && info-index >= 0 && info-index != masked-index && info-index < details.length;
     out property <length> grid-width: grid.width;
     out property <length> grid-height: grid.height;
-    out property <bool> collapsed: sidebar.collapsed;
+    in-out property <bool> collapsed <=> sidebar.collapsed;
+    in-out property <length> sidebar-width <=> sidebar.expanded-width;
     private property <length> dock-width: info-open ? (current >= 0 ? 340px : clamp(root.width * 0.21, 260px, 340px)) : 0px;
     animate dock-width { duration: root.reduced-motion ? 0ms : 200ms; easing: ease-out; }
     function reset() {
@@ -568,16 +591,16 @@ export component Trial inherits Window {
         cancel-peek();
         toolbar.cancel-search();
         menu-index = -1;
-        info-open = false;
+        info-open = library && preferred-info;
         options-open = false;
         clear-selection();
         folder-id = "";
         folder-name = "";
         direct-only = false;
         media-filter = 0;
-        duration-filter = 0;
+        duration-filter = library ? preferred-duration : 0;
         aspect = 0;
-        sort-mode = 0;
+        sort-mode = library ? preferred-sort : 0;
         keys.focus();
     }
     public function navigate(target: int) {
@@ -592,14 +615,14 @@ export component Trial inherits Window {
         places-offset = 0px;
         overview.clear-selection();
         request-places();
-        if (!indexed) { browse("",false,false,0); }
+        if (!indexed) { browse("",false,sort-mode == 1,0); }
     }
     public function pick-group(index: int) {
         if (!indexed || private-mode || loading || index < 0 || index >= places.length) { return; }
         clear-filters();
         group-id = places[index].id;
         group-name = places[index].name;
-        browse("",false,false,0);
+        browse("",false,sort-mode == 1,0);
     }
     public function refresh-covers() {
         if (overview.visible) { overview.request-covers(); }
@@ -638,8 +661,9 @@ export component Trial inherits Window {
         request-folders();
         if indexed {request-places();}
         pending-refresh = false;
+        if overview-open {return;}
         keep-position = true;
-        browse(query,favorite,oldest,page);
+        browse(query,favorite,oldest,0);
     }
     function asset-command(op:string, i:int) {
         let batch = i < 0 || (current < 0 && marks[i]);
@@ -648,7 +672,7 @@ export component Trial inherits Window {
         keys.focus();
         if private-mode || loading || rows.length == 0 {return;}
         if op == "view" {if batch {view-marked();} else {open-at(i);}}
-        else if op == "info" {info-target = batch ? -1 : i; info-open = true;}
+        else if op == "info" {info-target = batch ? -1 : i; info-open = true; preferred-info = true;}
         else if op == "clear" {clear-selection();}
         else if op == "all" {select-page();}
         else if op == "refresh" {folders-ready = false; request-counts(); reload-assets();}
@@ -657,6 +681,7 @@ export component Trial inherits Window {
     function toggle-info() {
         info-target = -1;
         info-open = !info-open;
+        preferred-info = info-open;
         options-open = false;
         keys.focus();
     }
@@ -676,14 +701,6 @@ export component Trial inherits Window {
         if (session > 0 && self.width >= 960px && self.height >= 600px) {
             reflow(grid.width,grid.height);
             preload(day);
-        }
-    }
-    public function go-page(delta: int) {
-        if (!works-open && !work-dialog && !home-open && !overview-open && !loading && !private-mode && current < 0 && ((delta > 0 && more) || (delta < 0 && page > 0))) {
-            menu-index = -1;
-            toolbar.cancel-search();
-            browse(query, favorite, oldest, page + delta);
-            keys.focus();
         }
     }
     background: Graphite.bg;
@@ -774,7 +791,12 @@ export component Trial inherits Window {
         subset-position = 0;
         open-at(marked-indices[0]);
     }
-    function go-to-position(position: int) {
+    public function go-to-position(position: int) {
+        if position == total && current == total - 1 && can-extend {
+            pending-next = true;
+            load-more();
+            return;
+        }
         let index = page-index(position);
         if (index < 0) {return;}
         if (subset-position >= 0) { subset-position = position; }
@@ -795,6 +817,9 @@ export component Trial inherits Window {
         offset = clamp(value, 0px, limit);
     }
     public function toggle-privacy() {
+        pending-next = false;
+        Transfer.cancel();
+        if Management.op != "" { Management.cancel(); }
         if Metadata.editing {Metadata.cancel();}
         if (catalog-error) { return; }
         AssetActions.cancel();
@@ -834,6 +859,7 @@ export component Trial inherits Window {
         keys.focus();
     }
     public function open-at(index: int) {
+        pending-next = false;
         if (!works-open && !work-dialog && !home-open && !overview-open && index >= 0 && index < total && !loading && !catalog-error) {
             cancel-peek();
             menu-index = -1;
@@ -854,6 +880,7 @@ export component Trial inherits Window {
         }
     }
     public function close-viewer() {
+        pending-next = false;
         refreshed = false;
         viewer.cancel-edit();
         if (video) { play-video(false); }
@@ -873,7 +900,7 @@ export component Trial inherits Window {
     in-out property <image> peek-image;
     private property <length> anchor-x;
     private property <length> anchor-y;
-    private property <bool> can-peek: !Metadata.editing && AssetActions.op == "" && !works-open && !work-dialog && !home-open && !find-open && !overview-open && current < 0 && !private-mode && !drop-open && !loading && !catalog-error && !options-open && menu-index < 0;
+    private property <bool> can-peek: Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && AssetActions.op == "" && !works-open && !work-dialog && !home-open && !find-open && !overview-open && current < 0 && !private-mode && !drop-open && !loading && !catalog-error && !options-open && menu-index < 0;
     out property <bool> peeking: can-peek && peek-id >= 0 && peek-image.width > 0;
     callback peek(int);
     changed can-peek => { if (!can-peek) { cancel-peek(); } }
@@ -907,6 +934,8 @@ export component Trial inherits Window {
         peek-delay.restart();
     }
     public function navigate-back() {
+        if Transfer.open || Transfer.dragging {Transfer.cancel();return;}
+        if Management.op != "" {Management.cancel();return;}
         if Metadata.editing {if !Metadata.saving {Metadata.cancel();} return;}
         if AssetActions.op != "" {AssetActions.cancel();return;}
         if confirm-sync || memo-failed {dismiss-memo-prompt(); return;}
@@ -953,6 +982,11 @@ export component Trial inherits Window {
     }
     keys := FocusScope {
         key-pressed(event) => {
+            if Transfer.open || Transfer.dragging || Management.op != "" {
+                if event.text == Key.F8 { root.toggle-privacy(); }
+                else if event.text == Key.Escape { root.navigate-back(); }
+                return accept;
+            }
             if Metadata.editing {
                 if event.text == Key.F8 {root.toggle-privacy();}
                 if event.text == Key.Escape && !Metadata.saving {Metadata.cancel();}
@@ -1048,8 +1082,8 @@ export component Trial inherits Window {
                 if (event.text == "-") { root.magnify(0.8); return accept; }
             } else {
                 if (event.modifiers.control && (event.text == "f" || event.text == "F")) { toolbar.focus-search(); return accept; }
-                if (event.modifiers.control && event.text == Key.PageDown) { root.go-page(1); return accept; }
-                if (event.modifiers.control && event.text == Key.PageUp) { root.go-page(-1); return accept; }
+                if (event.modifiers.control && event.text == Key.PageDown) { root.scroll-to(root.offset + grid.height); return accept; }
+                if (event.modifiers.control && event.text == Key.PageUp) { root.scroll-to(root.offset - grid.height); return accept; }
                 if (event.text == Key.Escape) {
                     root.navigate-back();
                     return accept;
@@ -1237,8 +1271,8 @@ export component Trial inherits Window {
         safe-only: root.safe-only;
         reset-safe => {root.safe-only = false; root.browse(root.query,root.favorite,root.oldest,0); keys.focus();}
         apply(q, f, o) => { root.browse(q, f, o, 0); }
-        reset-sort => { root.sort-mode = 0; root.browse(root.query,root.favorite,false,0); keys.focus(); }
-        reset-aspect => { root.aspect = 0; root.duration-filter = 0; root.browse(root.query,root.favorite,root.oldest,0); keys.focus(); }
+        reset-sort => { root.preferred-sort = 0; root.sort-mode = 0; root.browse(root.query,root.favorite,false,0); keys.focus(); }
+        reset-aspect => { root.preferred-duration = 0; root.aspect = 0; root.duration-filter = 0; root.browse(root.query,root.favorite,root.oldest,0); keys.focus(); }
         select-media(i) => { root.media-filter = i; root.browse(root.query,root.favorite,root.oldest,0); keys.focus(); }
         info => { root.toggle-info(); }
         menu => { root.options-open = !root.options-open; keys.focus(); }
@@ -1265,13 +1299,9 @@ export component Trial inherits Window {
         count: !root.library ? root.total : root.matching-count >= 0 ? root.matching-count :
             root.sidebar-counts.length > 0 ? root.sidebar-counts[0] : -1;
     }
-    if root.library && root.grid-visible && (root.page > 0 || root.more): HorizontalLayout {
-        x: grid.x + 8px; y: root.height - 32px; height: 28px; width: 104px; spacing: 2px;
-        Action { width: 28px; label: "이전 페이지"; icon-only:true; icon:"M10 3L5 8L10 13";
-            enabled: root.page > 0 && !root.private-mode; busy: root.loading; trigger => { root.go-page(-1); } }
-        Text { text: (root.page + 1) + "쪽"; color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center; horizontal-alignment: center; }
-        Action { width: 28px; label: "다음 페이지"; icon-only:true; icon:"M6 3L11 8L6 13";
-            enabled: root.more && !root.private-mode; busy: root.loading; trigger => { root.go-page(1); } }
+    if root.can-extend && root.tail-error && root.current < 0: Action {
+        x: grid.x + 8px; y: root.height - 32px; height: 28px; width: 126px;
+        label: "다시 불러오기"; trigger => {root.load-more();}
     }
     if root.total == 0 && root.grid-visible && !root.loading && !root.catalog-error: Rectangle {
         x: grid.x; width: grid.width; y: grid.y; height: grid.height;
@@ -1280,12 +1310,12 @@ export component Trial inherits Window {
             trigger => {
                 if folder-shelf.has-children && root.direct-only {
                     root.direct-only = false; root.browse(root.query,root.favorite,root.oldest,0);
-                } else {root.reset();}
+                } else {root.preferred-duration = 0; root.reset();}
             } }
     }
     if root.area == 3 && root.grid-visible && !root.private-mode: Text {
         x: sidebar.width + 16px; y: 58px; height: 30px; color: Graphite.ink;
-        text: "폴더 미지정" + (root.page > 0 || root.more ? "" : "  ·  " + root.total + "개");
+        text: "폴더 미지정" + (root.more ? "" : "  ·  " + root.total + "개");
         vertical-alignment: center; font-size: Graphite.body; font-weight: 600;
     }
     tag-bar := TagFilters {
@@ -1328,6 +1358,7 @@ export component Trial inherits Window {
             clicked => {
                 root.clear-selection();
                 root.info-open = false;
+                root.preferred-info = false;
                 toolbar.cancel-search();
                 keys.focus();
             }
@@ -1337,7 +1368,7 @@ export component Trial inherits Window {
             private property <Day> group: root.days[root.day + n];
             x: 16px; y: 4px + group.top - root.offset;
             height: group.height;
-            if root.show-dates: Rectangle {
+            if group.date-count > 0: Rectangle {
                 x: parent.group.left; y: 0px; height: 44px; width: parent.group.width; clip: true;
                 date-label := Text {
                     x: 0px; width: min(self.preferred-width,parent.width);
@@ -1349,10 +1380,10 @@ export component Trial inherits Window {
                     visible: self.x + self.width <= parent.width;
                     text: root.days[root.day + n].weekday; color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center;
                 }
-                if root.days[root.day + n].tiles.length > 1: Text {
+                if group.date-count > 1: Text {
                     x: weekday-label.x + weekday-label.width + 9px; width: self.preferred-width;
                     visible: self.x + self.width <= parent.width;
-                    text: root.days[root.day + n].tiles.length + "개"; color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center;
+                    text: group.date-count + "개"; color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center;
                 }
             }
             for tile[i] in group.tiles: Rectangle {
@@ -1414,17 +1445,44 @@ export component Trial inherits Window {
                     accessible-action-default => { root.choose(parent.index,false,false); }
                     private property <bool> toggle;
                     private property <bool> range;
+                    private property <bool> moved-away;
+                    private property <bool> armed;
+                    private property <length> down-x;
+                    private property <length> down-y;
                     pointer-event(e) => {
                         if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
                             toggle = e.modifiers.control && !root.private-mode;
                             range = e.modifiers.shift && !root.private-mode;
+                            moved-away = false;
+                            armed = root.allow-asset-edit && !parent.masked && !toggle && !range && !root.loading;
+                            down-x = self.mouse-x;
+                            down-y = self.mouse-y;
                         }
                         if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down && !root.loading) {
                             root.open-menu(parent.index,self.absolute-position.x + self.mouse-x,self.absolute-position.y + self.mouse-y);
                         }
+                        if e.kind == PointerEventKind.cancel {
+                            if armed && moved-away {Transfer.cancel();}
+                            armed = false;
+                        } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left {
+                            if armed && moved-away {Transfer.release();}
+                            armed = false;
+                        }
                     }
-                    clicked => { toolbar.cancel-search(); root.choose(parent.index,toggle,range); keys.focus(); }
-                    double-clicked => { root.open-at(parent.index); }
+                    moved => {
+                        if armed && (moved-away || max(abs(self.mouse-x - down-x), abs(self.mouse-y - down-y)) >= 6px) {
+                            if !moved-away {
+                                moved-away = true;
+                                root.cancel-peek();
+                                keys.focus();
+                                Transfer.start(parent.checked ? root.marked-indices : [parent.index]);
+                            }
+                            Transfer.px = self.absolute-position.x + self.mouse-x;
+                            Transfer.py = self.absolute-position.y + self.mouse-y;
+                        }
+                    }
+                    clicked => { if moved-away {return;} toolbar.cancel-search(); root.choose(parent.index,toggle,range); keys.focus(); }
+                    double-clicked => { if !moved-away {root.open-at(parent.index);} }
                 }
                 Rectangle {
                     private property <int> item: parent.index;
@@ -1501,7 +1559,9 @@ export component Trial inherits Window {
     viewer := ViewerControls {
         x: 0px; y: 0px; width: root.width - root.dock-width; height: root.height;
         visible: root.current >= 0;
-        current: root.viewer-position; total: root.viewer-total; strip-on: root.strip-on;
+        current: root.viewer-position; total: root.viewer-total;
+        has-more: root.can-extend;
+        matching: root.matching-count >= 0 ? root.matching-count : root.sidebar-counts.length > 0 ? root.sidebar-counts[0] : -1; strip-on: root.strip-on;
         order: root.subset-position >= 0 ? root.marked-indices : [];
         library: root.library; hidden-item: root.hidden-item; private-mode: root.private-mode;
         masked-index: root.masked-index; video-lengths: root.video-lengths;
@@ -1585,7 +1645,11 @@ export component Trial inherits Window {
     if AssetActions.op != "" && !root.private-mode: AssetDialog {
         privacy => {root.toggle-privacy();}
     }
-    if AssetActions.message != "" && !root.private-mode && !root.home-open && !root.works-open: Rectangle {
+    if Management.op != "" && !root.private-mode: ManagementLayer {
+        privacy => {root.toggle-privacy();}
+    }
+    if !root.private-mode: TransferLayer { privacy => {root.toggle-privacy();} }
+    if AssetActions.message != "" && !Transfer.open && Management.op == "" && !root.private-mode && !root.home-open && !root.works-open: Rectangle {
         x: (parent.width - self.width)/2; y: parent.height - 142px;
         width: toast.preferred-width + (AssetActions.undo-ids.length > 0 ? 110px : 36px); height: 38px;
         background: Graphite.control; border-radius: Graphite.dialog-radius;
@@ -1608,7 +1672,13 @@ export component Trial inherits Window {
             shortcut(e) => {root.nav-key(e)}
             sort-mode <=> root.sort-mode; aspect <=> root.aspect; justified <=> root.justified;
             groups <=> root.groups; favorite: root.favorite; private-mode: root.private-mode; loading: root.loading;
-            apply(f) => { root.browse(root.query,f,root.sort-mode == 1,0); }
+            apply(f) => {
+                if root.area != 4 {
+                    root.preferred-sort = root.sort-mode;
+                    root.preferred-duration = root.duration-filter;
+                }
+                root.browse(root.query,f,root.sort-mode == 1,0);
+            }
             reshuffle => { root.reshuffle(); root.browse(root.query,root.favorite,false,0); }
             privacy => { root.toggle-privacy(); }
         }
@@ -1616,7 +1686,7 @@ export component Trial inherits Window {
     if root.hover-drop && root.can-drop: Rectangle {
         x: (root.width - self.width)/2; y: root.height - 84px; width: 336px; height: 48px;
         background: Graphite.ink; border-radius: Graphite.dialog-radius;
-        Text { text: root.can-play-drop ? "이미지나 영상 한 개를 놓으면 미리 볼 수 있어요" : "이미지 한 장을 놓으면 미리 볼 수 있어요"; color: Graphite.bg; horizontal-alignment: center; vertical-alignment: center; }
+        Text { text: root.allow-asset-edit ? "파일을 놓고 가져오기 또는 미리보기를 선택하세요" : root.can-play-drop ? "이미지나 영상 한 개를 놓으면 미리 볼 수 있어요" : "이미지 한 장을 놓으면 미리 볼 수 있어요"; color: Graphite.bg; horizontal-alignment: center; vertical-alignment: center; }
     }
     if root.drop-open: Rectangle {
         background: #111113;

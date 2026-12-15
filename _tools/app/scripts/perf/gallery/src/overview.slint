@@ -1,7 +1,7 @@
 import { Graphite } from "graphite.slint";
 import { Action } from "controls.slint";
 
-export struct Group { id: string, name: string, subtitle: string, first-saved: string, last-saved: string, count: int, depth: int, covers: [image] }
+export struct Group { id: string, icon-key: string, color-key: string, name: string, subtitle: string, first-saved: string, last-saved: string, count: int, depth: int, covers: [image] }
 
 component GroupCover inherits Rectangle {
     in property <[image]> covers;

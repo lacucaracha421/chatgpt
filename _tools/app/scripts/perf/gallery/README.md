@@ -210,7 +210,14 @@ while you browse folders or search. Use Ctrl+Q to find a folder inside
 a folded branch. The arrows by the folder heading collapse or expand
 the tree. Subfolder covers and the parent link sit above the gallery.
 Registered series have a group icon. Custom icons and colors take
-precedence in the tree.
+precedence in the tree. With the rating filter off, the index includes
+empty folders and albums.
+
+An interactive library window saves the layout, column count, date
+headings, sort, video duration, information dock and sidebar preferences
+when closing. The pilot stores them under the user's configuration
+directory in `com.lakomics.desktop/native-asset-view-v1.json`. Search,
+privacy and the rating filter remain local to the session.
 
 With asset editing enabled, drag a row to change its position among
 siblings. On the shelf, hold for 250 ms before dragging. Drag immediately
@@ -237,19 +244,18 @@ original desktop app can publish its own locally stored order again.
 - A plain click focuses an image and anchors the next range. Ctrl+click
   toggles a check, Shift+click checks a range and Ctrl+Shift+click adds
   a range. Use Space to toggle the focused item. Move with the arrow keys
-  and hold Shift to extend. Ctrl+A checks only the loaded page.
+  and hold Shift to extend. Ctrl+A checks the items loaded so far.
 - Right-click a checked item to act on the selection or any other item to
   act on it alone. Shift+F10 opens the same menu at the focused item.
-  Copy collects distinct source URLs in page order, one per line. Opening
+  Copy collects distinct source URLs in gallery order, one per line. Opening
   information for another item leaves the checks intact.
-- Choose 선택 감상 in the floating bar to browse checked images in page
+- Choose 선택 감상 in the floating bar to browse checked images in gallery
   order. Arrows, the wheel and thumbnail strip follow the same selection.
   Closing the viewer retains the checks. Clear them with Escape, the
-  close icon or a click on empty gallery space. A new page clears them.
+  close icon or a click on empty gallery space. Loading more preserves the selection.
 - Small date groups share a row when they fit in either layout. Each
   date keeps its own heading. The footer centers the total matching the
-  current view across all pages. Paging controls appear on the left only
-  when needed. F5 refreshes the gallery and its counts.
+  current view across all batches. F5 refreshes the loaded range and counts.
 - 보기 switches between masonry and equal-height rows and offers date,
   likes and random order, aspect and video duration filters, date headings,
   privacy, the general rating filter and favorites. Choose a duration to
@@ -257,7 +263,7 @@ original desktop app can publish its own locally stored order again.
   The filter chip clears both aspect and duration.
   Likes and random order suppress date breaks. A session keeps its random
   order across pages until you choose 다시 섞기. The sort and rating chips clear independently. The bottom slider sets 3 to 12 thumbnails per row.
-- Drag the right edge of the gallery to scrub through the current page.
+- Drag the right edge of the gallery to scrub through the loaded range.
   Select an item and press I to toggle the information dock. It shows the
   file, dates, folder paths, post source and eligible artist image count
   when available. Copy the source URL or choose 작가 페이지 to open the
@@ -288,7 +294,8 @@ original desktop app can publish its own locally stored order again.
   the remaining workspaces are still open.
 
 Drop one local JPEG, PNG or WebP image on the unmasked gallery to preview
-it in memory. On Windows, MP4, WebM and MKV files also open temporarily.
+it in memory. On Windows, MP4, WebM, MOV and MKV files can also open
+temporarily. In an editable gallery, choose 미리보기 in the drop prompt.
 Space pauses or resumes. M toggles sound for clips with audio. Escape or
 mouse Back closes the preview. F8 closes it and masks the gallery.
 This action does not copy files, import assets or change the catalog.
@@ -376,15 +383,28 @@ For multiple characters the first determines the series folder. The
 desktop library validates the operation and queues applicable changes
 for later sync. This pilot does not start a catalog sync service.
 
+Use the plus button next to 폴더 or 앨범 for a new root. Right-click a
+row to create a child, rename, move, change appearance or confirm deletion.
+Folder menus also support pinning and eligible top-level folders can become
+containers. Empty entries stay visible with the rating filter off.
+
+Drag checked items or one unchecked item to a folder or a subfolder cover
+to replace folder assignments. Drag to an album row to add membership,
+or onto 앨범 to choose the destination. Confirm the destination before
+saving. Dropping local files from Explorer offers an import to the current
+folder or the unfiled list. The original files stay in place. The result
+separates additions, exact duplicates, pending reviews and failures.
+
 In the information dock for one item, choose the pencil beside the artist to
 edit the source creator's name, handle and URL. Tab cycles through the
 fields and actions. Enter saves and Escape cancels. The publication date
 and assigned artist are independent of these fields. If the underlying
 creator fields changed while the form was open, reopen it before saving.
 
-- The gallery starts visible. Press F8 to hide it and F8 again to reveal it. Each page
-  contains up to 168 assets grouped by local collection date. Use Ctrl+Page
-  Down and Ctrl+Page Up or the bottom controls to change pages. The gallery
+- The gallery starts visible. Press F8 to hide it and F8 again to reveal it. The gallery
+  reads batches of 168 assets. Scrolling near the bottom or approaching the
+  last item in the viewer requests more automatically. Ctrl+Page Down and
+  Ctrl+Page Up move by one viewport. The gallery
   includes JPEG, PNG and WebP images with standard thumbnails and ready
   MP4, WebM and MOV clips with a duration and a standard or custom poster.
   Favorite covers are excluded. All ratings are visible on startup.
@@ -393,7 +413,7 @@ creator fields changed while the form was open, reopen it before saving.
 - On Windows, hover over a video for 160 ms for muted playback in the
   tile. Moving away, scrolling or pressing Escape ends the preview.
   Double-click to open the viewer. Video tiles and the filmstrip use
-  the same page and checked-item order as images.
+  the same gallery and checked-item order as images.
 - Press Ctrl+F, type part of a title, filename, creator name or handle and
   press Enter. The search covers all eligible pages. The favorites filter
   and date order apply together with the search. Clear the field to remove
@@ -409,7 +429,7 @@ creator fields changed while the form was open, reopen it before saving.
 - The separate command below checks the gallery without showing a window or
   saving any media. It visits each date on page one and opens an original
   on the first, middle and last dates when an image is available, refreshes its title, checks the offset
-  and clears the image models. It also exercises paging when available,
+  and clears the image models. It also checks continuous scrolling and viewer navigation when available,
   video and rating filters, title search, favorites and oldest first. Only aggregate results go to the
   console. The check compares the first available folder, artist and album
   against their page counts, checks cover loading and visits the unfiled page.
@@ -493,8 +513,10 @@ post navigation outside a filtered list, tag inclusion and exclusion,
 the gallery filter, context menu, thumbnail strip, empty state, layout,
 combined filters, privacy, resize and size restore. The source copy check
 uses an in-memory clipboard and leaves the system clipboard untouched.
-The check feeds a generated image through the Winit drop handler and checks paging using
-generated media. Verify a real Explorer drag separately.
+The check also exercises a generated preview and a view preference round trip.
+With `home-account`, the PC check uses a disposable catalog for folder and
+album drops, importing a generated file and creating an empty album.
+Verify a physical Explorer drag separately.
 
 ## Check restore and optional audio
 

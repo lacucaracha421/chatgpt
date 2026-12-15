@@ -110,7 +110,7 @@ impl Related {
     pub fn catalog(root: &std::path::Path, id: &str, safe_only: bool) -> Self {
         Self {
             post: library::siblings(root, id, safe_only)
-                .map(|items| (!items.is_empty()).then(|| Images::Catalog(Arc::new(items)))),
+                .map(|items| (!items.is_empty()).then(|| Images::catalog(items))),
             tags: library::tags(root, id, safe_only),
         }
     }
@@ -141,10 +141,12 @@ impl Related {
         let (page, index) = owner;
         let rows: Vec<_> = match (&post, page) {
             (Images::Catalog(group), Images::Catalog(items)) => group
+                .read()
+                .unwrap()
                 .iter()
                 .map(|row| PostImage {
                     title: row.title.as_str().into(),
-                    active: row.id == items[index].id,
+                    active: row.id == items.read().unwrap()[index].id,
                     cover: Default::default(),
                 })
                 .collect(),

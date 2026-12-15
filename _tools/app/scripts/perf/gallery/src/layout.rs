@@ -8,7 +8,17 @@ pub type Windows = Rc<RefCell<Vec<Range<usize>>>>;
 #[derive(Clone)]
 pub enum Images {
     Sample(Arc<Vec<usize>>),
-    Catalog(Arc<Vec<Item>>),
+    Catalog(Catalog),
+}
+
+// A browse session only appends rows. The viewer, sidebar and workers keep
+// their indices and share the same catalog until the query is replaced.
+pub type Catalog = Arc<std::sync::RwLock<Vec<Item>>>;
+
+impl Images {
+    pub fn catalog(items: Vec<Item>) -> Self {
+        Self::Catalog(Arc::new(std::sync::RwLock::new(items)))
+    }
 }
 
 struct Row {
@@ -94,7 +104,7 @@ fn arrange(
 ) -> (Vec<Day>, Vec<Band>, f32) {
     let tile_width = ((available + GAP) / columns as f32 - GAP).max(1.);
     let target = (tile_width / mean.max(0.25)).max(1.);
-    let header = if show_dates { DATE_HEADING } else { 0. };
+    let mut date_end = 0;
     let mut days = Vec::new();
     let mut bands: Vec<Band> = Vec::new();
     let mut first = 0;
@@ -104,16 +114,18 @@ fn arrange(
     let mut used_columns = 0;
     while first < rows.len() {
         let heading = &rows[first];
-        let end = if show_dates {
-            first
+        // Even an entire import on one day must not mount or decode every tile.
+        // Continue the date in virtual blocks, with a single heading and count.
+        let first_block = show_dates && first >= date_end;
+        if first_block {
+            date_end = first
                 + rows[first..]
                     .iter()
                     .take_while(|item| item.label == heading.label)
-                    .count()
-        } else {
-            // Limit mounted tiles when the visible list has no date breaks.
-            (first + 84).min(rows.len())
-        };
+                    .count();
+        }
+        let header = if first_block { DATE_HEADING } else { 0. };
+        let end = (first + 84).min(if show_dates { date_end } else { rows.len() });
         let group = &rows[first..end];
         let span = columns.min(group.len());
         let (mut tiles, height, width, wrap) = if equal_height {
@@ -130,7 +142,7 @@ fn arrange(
             let width = span as f32 * (tile_width + GAP) - GAP;
             (tiles, height, width, used_columns + span > columns)
         };
-        if !show_dates || wrap || bands.is_empty() {
+        if !first_block || wrap || bands.is_empty() {
             top = bottom;
             left = 0.;
             used_columns = 0;
@@ -144,6 +156,11 @@ fn arrange(
             tile.left += left;
         }
         days.push(Day {
+            date_count: if first_block {
+                (date_end - first) as i32
+            } else {
+                0
+            },
             label: heading.label.as_str().into(),
             short_date: heading.short_date.as_str().into(),
             weekday: heading.weekday.into(),
@@ -208,6 +225,8 @@ impl Images {
     fn rows(&self) -> Vec<Row> {
         match self {
             Self::Catalog(items) => items
+                .read()
+                .unwrap()
                 .iter()
                 .map(|item| Row {
                     label: item.day.replace('-', "."),
@@ -257,6 +276,13 @@ impl Images {
 }
 
 pub fn attach(app: &Trial, images: &Images) -> Windows {
+    let windows = Windows::default();
+    app.set_days(ModelRc::default());
+    rebuild(app, images, &windows);
+    windows
+}
+
+pub fn rebuild(app: &Trial, images: &Images, windows: &Windows) {
     let rows = images.rows();
     // Use the same representative aspect ratio as assets/galleryCount.ts.
     let sample = &rows[..rows.len().min(120)];
@@ -265,7 +291,6 @@ pub fn attach(app: &Trial, images: &Images) -> Windows {
         .map(|row| row.ratio.clamp(0.25, 4.))
         .sum::<f32>()
         / sample.len().max(1) as f32;
-    let windows = Windows::default();
     let ranges = windows.clone();
     let weak = app.as_weak();
     app.set_total(rows.len() as i32);
@@ -320,7 +345,5 @@ pub fn attach(app: &Trial, images: &Images) -> Windows {
         app.set_days(ModelRc::from(Rc::new(VecModel::from(days))));
         app.invoke_scroll_to(offset);
     });
-    app.set_days(ModelRc::default());
     app.invoke_reflow(app.get_grid_width(), app.get_grid_height());
-    windows
 }

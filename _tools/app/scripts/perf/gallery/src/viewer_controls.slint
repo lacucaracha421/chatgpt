@@ -57,6 +57,8 @@ export component ViewerControls inherits Rectangle {
     in property <int> current: -1;
     in property <[int]> order;
     in property <int> total;
+    in property <bool> has-more;
+    in property <int> matching;
     in property <bool> strip-on;
     in property <bool> library;
     in property <bool> private-mode;
@@ -163,7 +165,7 @@ export component ViewerControls inherits Rectangle {
         ViewerEdge {
             x: stage.width - self.width; y: 56px; height: stage.height - self.y - root.edge-bottom;
             reduced-motion: root.reduced-motion;
-            shown: root.current + 1 < root.total && !root.playing && root.pointing && stage.mouse-x >= stage.width - root.side-zone;
+            shown: (root.current + 1 < root.total || root.has-more) && !root.playing && root.pointing && stage.mouse-x >= stage.width - root.side-zone;
             navigate => { root.open(root.current + 1); }
         }
 
@@ -213,7 +215,7 @@ export component ViewerControls inherits Rectangle {
                 }
                 count := Text {
                     x: position.x + position.width + 4px; width: self.preferred-width;
-                    text: "/ " + root.total; font-size: Graphite.meta;
+                    text: "/ " + (root.has-more ? max(root.matching,root.total) : root.total); font-size: Graphite.meta;
                     color: Graphite.muted; vertical-alignment: center;
                 }
                 caption := Caption {

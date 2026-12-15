@@ -351,25 +351,28 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
     app.set_duration_filter(0);
     app.set_folder_id(Default::default());
     app.set_folders_ready(false);
-    super::gallery::library(app, root);
+    super::gallery::library(app, root.clone());
     wait_for(app, "generated edit gallery", || {
         !app.get_loading() && app.get_total() == 2
     })
     .await;
     app.set_allow_asset_edit(true);
-    wait_for(app, "two folders", || {
-        app.get_folders_ready() && app.get_folders().row_count() == 2
-    })
-    .await;
-    let first = app.get_folders().row_data(0).unwrap().id;
-    let second = app.get_folders().row_data(1).unwrap().id;
+    wait_for(app, "folders", || app.get_folders_ready()).await;
+    let folders = || {
+        app.get_folders()
+            .iter()
+            .filter(|f| f.name.starts_with("Folder "))
+            .collect::<Vec<_>>()
+    };
+    let first = folders()[0].id.clone();
+    let second = folders()[1].id.clone();
     app.global::<super::IndexTree>()
         .invoke_reorder(second.clone(), first, false);
     wait_for(app, "folder reorder", || !app.get_folder_saving()).await;
     app.set_folders_ready(false);
     app.invoke_request_folders();
     wait_for(app, "folder reload", || app.get_folders_ready()).await;
-    assert_eq!(app.get_folders().row_data(0).unwrap().id, second);
+    assert_eq!(folders()[0].id, second);
     app.set_info_open(true);
     app.invoke_choose(0, false, false);
     wait_for(app, "creator", || app.get_facts_owner() == 0).await;
@@ -406,7 +409,8 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
     delay(230).await;
     app.invoke_select_page();
     let actions = app.global::<super::AssetActions>();
-    actions.invoke_begin("album-add".into(), app.get_marked_indices());
+    super::desktop_check::drag_folder(app, (280., 155.), (40., 204.), false).await;
+    assert_eq!(actions.get_op(), "album-add");
     wait_for(app, "album picker", || !actions.get_busy()).await;
     assert!(
         actions.get_problem().is_empty(),
@@ -456,6 +460,93 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
     })
     .await;
     assert_eq!(app.get_total(), 2, "{}", actions.get_problem());
+    wait_for(app, "folder targets", || app.get_folders_ready()).await;
+    let manager = app.global::<super::Management>();
+    super::desktop_check::click(app, 76., 283., slint::platform::PointerEventButton::Right);
+    delay(60).await;
+    assert_eq!(manager.get_op(), "menu");
+    capture(app, &folder.join("folder-menu.jpg"));
+    manager.invoke_action("appearance".into());
+    delay(60).await;
+    capture(app, &folder.join("folder-appearance.jpg"));
+    press(app, Key::Escape);
+    assert!(manager.get_op().is_empty());
+    let transfer = app.global::<super::Transfer>();
+    app.invoke_select_page();
+    let row = app
+        .get_folders()
+        .iter()
+        .position(|f| f.id == second)
+        .unwrap();
+    super::desktop_check::drag_folder(app, (280., 155.), (76., 283. + row as f32 * 34.), false)
+        .await;
+    assert!(transfer.get_open() && transfer.get_count() == 2);
+    assert_eq!(transfer.get_key(), second);
+    capture(app, &folder.join("folder-drop.jpg"));
+    transfer.invoke_confirm();
+    wait_for(app, "folder drop", || {
+        !transfer.get_saving() && !app.get_loading()
+    })
+    .await;
+    assert!(!transfer.get_open(), "{}", transfer.get_problem());
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM asset_classifications WHERE classification_id=?1",
+            [second.as_str()],
+            |r| r.get::<_, i32>(0)
+        )
+        .unwrap(),
+        2
+    );
+
+    let incoming = root.join("incoming.png");
+    image::RgbImage::from_pixel(71, 71, image::Rgb([142, 50, 17]))
+        .save(&incoming)
+        .unwrap();
+    super::drop_preview::event(
+        app,
+        &slint::winit_030::winit::event::WindowEvent::DroppedFile(incoming.clone()),
+    );
+    wait_for(app, "import prompt", || {
+        transfer.get_open() && !transfer.get_collecting()
+    })
+    .await;
+    capture(app, &folder.join("import-drop.jpg"));
+    transfer.invoke_confirm();
+    wait_for(app, "file import", || {
+        !transfer.get_saving() && !app.get_loading()
+    })
+    .await;
+    assert!(!transfer.get_open(), "{}", transfer.get_problem());
+    assert!(incoming.is_file());
+    assert_eq!(app.get_total(), 3);
+    app.invoke_navigate(2);
+    wait_for(app, "album list", || !app.get_places_loading()).await;
+    manager.invoke_open(
+        true,
+        "".into(),
+        "".into(),
+        "".into(),
+        "".into(),
+        false,
+        false,
+        0.,
+        0.,
+    );
+    delay(90).await;
+    commit(app, "새 앨범");
+    capture(app, &folder.join("album-create.jpg"));
+    press(app, Key::Return);
+    wait_for(app, "album creation", || {
+        !manager.get_saving() && !app.get_places_loading()
+    })
+    .await;
+    assert!(manager.get_op().is_empty(), "{}", manager.get_problem());
+    assert!(app
+        .get_places()
+        .iter()
+        .any(|a| a.name == "새 앨범" && a.count == 0));
+    println!("Folder drag, file import and empty album creation passed");
     app.set_allow_asset_edit(false);
     println!("Temporary album assignment, Korean destination search and trash cancellation and undo passed");
 }

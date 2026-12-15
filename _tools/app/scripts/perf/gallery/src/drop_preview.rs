@@ -1,5 +1,5 @@
 //! Share the window's single Winit filter between Back and local file previews.
-use super::{library, Trial};
+use super::{library, Transfer, Trial};
 use slint::{
     winit_030::{
         winit::event::{ElementState, MouseButton, WindowEvent},
@@ -7,7 +7,7 @@ use slint::{
     },
     ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer,
 };
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 enum Preview {
     Image(SharedPixelBuffer<Rgba8Pixel>),
@@ -43,7 +43,7 @@ fn preview(path: &Path) -> Option<Preview> {
         .extension()
         .and_then(|ext| ext.to_str())
         .is_some_and(|ext| {
-            ["mp4", "webm", "mkv"]
+            ["mp4", "webm", "mkv", "mov"]
                 .iter()
                 .any(|kind| ext.eq_ignore_ascii_case(kind))
         })
@@ -90,6 +90,16 @@ pub fn event(app: &Trial, event: &WindowEvent) -> EventResult {
         }
         return EventResult::PreventDefault;
     }
+    // Winit emits one event per file for a single Explorer drop.
+    if let WindowEvent::DroppedFile(path) = event {
+        let transfer = app.global::<Transfer>();
+        if transfer.get_collecting() {
+            if let Some(file) = path.to_str() {
+                transfer.invoke_offer(file.into());
+            }
+            return EventResult::PreventDefault;
+        }
+    }
     if !app.get_can_drop() {
         return EventResult::Propagate;
     }
@@ -97,33 +107,42 @@ pub fn event(app: &Trial, event: &WindowEvent) -> EventResult {
         WindowEvent::HoveredFile(_) => app.set_hover_drop(true),
         WindowEvent::HoveredFileCancelled => app.set_hover_drop(false),
         WindowEvent::DroppedFile(path) => {
-            app.invoke_begin_drop();
-            let epoch = app.get_drop_epoch();
-            let weak = app.as_weak();
-            let path = path.clone();
-            std::thread::spawn(move || {
-                let result = preview(&path);
-                let _ = weak.upgrade_in_event_loop(move |app| {
-                    if !app.get_drop_open()
-                        || app.get_drop_epoch() != epoch
-                        || app.get_private_mode()
-                    {
-                        return;
-                    }
-                    match result {
-                        Some(Preview::Image(buf)) => app.set_dropped(Image::from_rgba8(buf)),
-                        Some(Preview::Video(path)) => {
-                            app.set_drop_video(true);
-                            app.invoke_play_drop_video(path.into());
-                        }
-                        None => app.set_drop_error(true),
-                    }
-                });
-            });
+            if app.get_allow_asset_edit() {
+                if let Some(file) = path.to_str() {
+                    app.global::<Transfer>().invoke_offer(file.into());
+                } else {
+                    // Non-Unicode paths can be previewed without a lossy conversion.
+                    show(app, path.clone());
+                }
+            } else {
+                show(app, path.clone());
+            }
         }
         _ => {}
     }
     EventResult::Propagate
+}
+
+pub(super) fn show(app: &Trial, path: PathBuf) {
+    app.invoke_begin_drop();
+    let epoch = app.get_drop_epoch();
+    let weak = app.as_weak();
+    std::thread::spawn(move || {
+        let result = preview(&path);
+        let _ = weak.upgrade_in_event_loop(move |app| {
+            if !app.get_drop_open() || app.get_drop_epoch() != epoch || app.get_private_mode() {
+                return;
+            }
+            match result {
+                Some(Preview::Image(buf)) => app.set_dropped(Image::from_rgba8(buf)),
+                Some(Preview::Video(path)) => {
+                    app.set_drop_video(true);
+                    app.invoke_play_drop_video(path.into());
+                }
+                None => app.set_drop_error(true),
+            }
+        });
+    });
 }
 
 pub fn attach(app: &Trial) {

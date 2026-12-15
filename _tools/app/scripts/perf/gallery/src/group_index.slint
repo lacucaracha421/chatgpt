@@ -1,3 +1,5 @@
+import { Management } from "management.slint";
+import { Transfer, TransferTarget } from "transfer.slint";
 import { Graphite } from "graphite.slint";
 import { IndexRow } from "sidebar.slint";
 import { IndexScroll } from "folder_index.slint";
@@ -137,6 +139,12 @@ export component GroupIndex inherits Rectangle {
                 return root.handle-key(e);
             }
         }
+        if !root.artists && Management.editable: Action {
+            x: parent.width - (root.show-search ? 28px : 58px); width: 26px; height: 26px;
+            label: "새 앨범"; icon-only: true; icon: "M2 8H14M8 2V14";
+            trigger => {root.folded = false; Management.open(true,"","","","",false,false,0px,0px);}
+            shortcut(e) => {root.handle-key(e)}
+        }
         if !root.show-search: Action {
             x: parent.width - 28px; width: 26px; height: 26px;
             label: root.placeholder; icon-only: true;
@@ -155,20 +163,46 @@ export component GroupIndex inherits Rectangle {
         }
         TouchArea {
             scroll-event(e) => { root.scroll = clamp(root.offset - e.delta-y, 0px, root.limit); return accept; }
-            for i in root.end - root.first: IndexRow {
+            for i in root.end - root.first: Rectangle {
                 private property <Group> item: root.groups[root.first + i];
                 x: 8px; y: (root.first + i) * root.stride - root.offset;
-                width: root.width - 16px;
-                name: item.name; count: item.count; depth: item.depth;
-                selected: item.id == root.selected; portrait: root.artists;
-                activate => {root.pick(root.first + i);}
-                shortcut(e) => {root.handle-key(e)}
-                if root.artists: Rectangle {
-                    x: Graphite.row-inset; width: 24px; height: 24px; border-radius: self.height / 2; clip: true;
-                    background: Graphite.panel;
-                    if item.covers.length > 0: Image {
-                        width: 100%; height: 100%; source: item.covers[0]; image-fit: cover;
+                width: root.width - 16px; height: Graphite.row-height;
+                function menu(px:length,py:length) {
+                    Management.open(true,item.id,item.name,item.icon-key,item.color-key,false,false,px,py);
+                }
+                IndexRow {
+                    name: item.name; count: item.count; depth: item.depth;
+                    icon-key: item.icon-key; color-key: item.color-key;
+                    resting: hit.has-hover ? Graphite.hover : transparent;
+                    selected: item.id == root.selected; portrait: root.artists;
+                    activate => {root.pick(root.first + i);}
+                    shortcut(e) => {
+                        if !root.artists && Management.editable && e.text == Key.F10 && e.modifiers.shift {
+                            menu(self.absolute-position.x + 60px,self.absolute-position.y);
+                            return accept;
+                        }
+                        return root.handle-key(e);
                     }
+                    if root.artists: Rectangle {
+                        x: Graphite.row-inset; width: 24px; height: 24px; border-radius: self.height / 2; clip: true;
+                        background: Graphite.panel;
+                        if item.covers.length > 0: Image {
+                            width: 100%; height: 100%; source: item.covers[0]; image-fit: cover;
+                        }
+                    }
+                }
+                hit := TouchArea {
+                    enabled: !root.artists && Management.editable; mouse-cursor: pointer;
+                    clicked => {root.pick(root.first + i);}
+                    pointer-event(e) => {
+                        if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
+                            menu(self.absolute-position.x + self.mouse-x,self.absolute-position.y + self.mouse-y);
+                        }
+                    }
+                }
+                TransferTarget {
+                    active: !root.artists && root.visible && !root.folded && Transfer.py >= list.absolute-position.y && Transfer.py < list.absolute-position.y + list.height;
+                    album: true; key: item.id; label: item.name;
                 }
             }
         }

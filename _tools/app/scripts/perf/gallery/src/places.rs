@@ -62,7 +62,7 @@ pub(super) fn catalog(
     Ok(library::groups(root, area, safe_only)?
         .into_iter()
         .map(|mut group| {
-            let pictures = Images::Catalog(Arc::new(std::mem::take(&mut group.covers)));
+            let pictures = Images::catalog(std::mem::take(&mut group.covers));
             Entry { group, pictures }
         })
         .collect())
@@ -92,6 +92,8 @@ pub(super) fn samples(area: i32, safe_only: bool) -> Vec<Entry> {
                     .collect(),
             ));
             let group = library::Group {
+                icon_key: String::new(),
+                color_key: String::new(),
                 id: name.into(),
                 name: name.into(),
                 count,
@@ -149,6 +151,8 @@ impl State {
             }
             self.filtered.push(i);
             rows.push(Group {
+                icon_key: g.icon_key.as_str().into(),
+                color_key: g.color_key.as_str().into(),
                 id: g.id.as_str().into(),
                 name: g.name.as_str().into(),
                 subtitle: g.subtitle.as_str().into(),
@@ -188,7 +192,7 @@ impl State {
             }
             let pictures = self.entries[id].pictures.clone();
             let count = match &pictures {
-                Images::Catalog(rows) => rows.len(),
+                Images::Catalog(rows) => rows.read().unwrap().len(),
                 Images::Sample(ids) => ids.len(),
             };
             let cancelled = Arc::new(AtomicBool::new(false));

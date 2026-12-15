@@ -261,6 +261,12 @@ restoration of checked items.
 
 ### Asset management in the native PC pilot
 
+As of 2026-12-16 the native gallery and viewer request successive batches
+of 168 items from the last sort key. Extending the list keeps the current
+selection, scroll anchor, viewer session and decoded images near the
+viewport. The interactive pilot saves view preferences on close, excluding
+searches, privacy and rating filters.
+
 Use Ctrl+Q to find a folder or the arrows to expand and fold branches.
 The tree honors custom icons and colors. Registered series use a group
 icon by default in the tree and on the shelf. The gallery shows
@@ -273,7 +279,11 @@ The optional `--edit-assets` switch enables confirmed changes to album
 membership, likes, folder assignment, character and artist assignments
 and trash. It also enables sibling sorting in the tree and shelf, and
 editing the source creator's name, handle and URL in the information dock.
-Sorting updates the library's picker display order. The original desktop
+Folder and album menus support creation, renaming, relocation, appearance
+and deletion. Folders also support pins and container conversion. Users can
+drag a selection to replace folder assignments or add album membership.
+A separate file drop offers preview or confirmed desktop ingestion.
+Sorting and pinning update the library's picker display settings. The original desktop
 app can republish a different order from its local preferences.
 The pilot uses the existing desktop library lease and mutation
 paths. Choosing characters can move the files into the first character’s

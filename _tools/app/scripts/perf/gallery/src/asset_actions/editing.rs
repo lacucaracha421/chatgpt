@@ -14,11 +14,11 @@ pub(super) fn editor(root: Option<PathBuf>, writer: Option<Arc<Editor>>) -> Resu
 }
 
 impl Library {
-    fn write(
+    pub(super) fn write<T: Send + 'static>(
         &self,
         app: &Trial,
-        action: impl FnOnce(&Editor) -> Result<()> + Send + 'static,
-        done: impl FnOnce(Trial, Result<()>) + 'static,
+        action: impl FnOnce(&Editor) -> Result<T> + Send + 'static,
+        done: impl FnOnce(Trial, Result<T>) + 'static,
     ) {
         let weak = app.as_weak();
         let root = self.root.clone();
@@ -115,7 +115,7 @@ fn bind_order(app: &Trial, library: Rc<Library>) {
         let to = to.to_string();
         let safe = app.get_safe_only();
         app.set_folder_saving(true);
-        library.write(
+        library.write::<()>(
             &app,
             move |editor| {
                 #[cfg(feature = "home-account")]
@@ -252,7 +252,7 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>) {
         ui.set_error(Default::default());
         ui.set_saving(true);
         let active = draft.clone();
-        library.write(
+        library.write::<()>(
             &app,
             move |editor| {
                 #[cfg(feature = "home-account")]

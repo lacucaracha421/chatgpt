@@ -27,7 +27,7 @@ pub(super) fn click(app: &Trial, x: f32, y: f32, button: PointerEventButton) {
     }
 }
 
-async fn drag_folder(app: &Trial, start: (f32, f32), end: (f32, f32), shelf: bool) {
+pub(super) async fn drag_folder(app: &Trial, start: (f32, f32), end: (f32, f32), shelf: bool) {
     let window = app.window();
     let button = PointerEventButton::Left;
     let position = LogicalPosition::new(start.0, start.1);
@@ -1295,10 +1295,6 @@ pub fn run(app: &Trial, folder: PathBuf) {
         app.set_more(true);
         delay(50).await;
         capture(app, &folder.join("narrow.jpg"));
-        let weak = app.as_weak();
-        app.on_browse(move |_, _, _, page| weak.unwrap().set_page(page));
-        click(app, 306., 582., Left);
-        assert_eq!(app.get_page(), 1);
         let size = folder.join("test-window.txt");
         window_state::save(app, &size);
         window.set_size(LogicalSize::new(1060., 650.));
@@ -1308,6 +1304,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
             app.get_view_width() < 962. && app.get_view_height() < 602.
         })
         .await;
+        window_state::check_view(app, &folder.join("test-asset-view.json"));
         assert!(!app.get_failed());
         fs::write(folder.join("complete.txt"), "Desktop trial completed\n").unwrap();
         app.hide().unwrap();

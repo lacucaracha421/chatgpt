@@ -45,7 +45,7 @@ use slint::ComponentHandle;
 use std::path::PathBuf;
 mod scenario;
 
-slint::slint! { #[edition = "1.19"] export { AssetActions, Metadata, InspectorData, Board, NoteUI, NoteTask, NoteTile, NoteScope, Finance, FinanceRow, Trial, ReviewState, AlbumCard, MangaPick, Tile, Day, Detail, Folder, TreeRow, IndexTree, Group, Facts, MatchRow, PostImage, TagChip, TagFilter, CalendarDay, DayPreview, AttentionRow, ReleaseRow, WorkTile, WorkInfo, WorkFact, MonthView, HomeAction } from "src/ui.slint"; }
+slint::slint! { #[edition = "1.19"] export { AssetActions, Management, Transfer, Metadata, InspectorData, Board, NoteUI, NoteTask, NoteTile, NoteScope, Finance, FinanceRow, Trial, ReviewState, AlbumCard, MangaPick, Tile, Day, Detail, Folder, TreeRow, IndexTree, Group, Facts, MatchRow, PostImage, TagChip, TagFilter, CalendarDay, DayPreview, AttentionRow, ReleaseRow, WorkTile, WorkInfo, WorkFact, MonthView, HomeAction } from "src/ui.slint"; }
 
 fn main() -> Result<(), slint::PlatformError> {
     let app = Trial::new()?;
@@ -80,7 +80,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let mode = mode.as_ref().and_then(|arg| arg.to_str());
     if matches!(mode, None | Some("--library" | "--fixture")) {
         inspect::bind_clipboard(&app, inspect::system_copy);
-        window_state::restore(&app);
+        window_state::restore(&app, mode == Some("--library"));
         drop_preview::attach(&app);
     } else {
         app.window().set_size(slint::LogicalSize::new(1280., 800.));

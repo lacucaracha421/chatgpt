@@ -36,7 +36,6 @@ fn current_query(
     text: &str,
     favorite: bool,
     oldest: bool,
-    page: usize,
     shuffle_seed: u64,
 ) -> Query {
     let sort_mode = match (oldest, app.get_sort_mode()) {
@@ -61,7 +60,7 @@ fn current_query(
         duration_filter: app.get_duration_filter(),
         safe_only: app.get_safe_only(),
         sort_mode,
-        page,
+        after: None,
         shuffle_seed,
     }
 }
@@ -101,8 +100,8 @@ fn display(
             }
             (Some(Images::Catalog(old)), Images::Catalog(new)) => Some(remap(
                 app,
-                old.iter().map(|r| &r.thumbnail),
-                new.iter().map(|r| &r.thumbnail),
+                old.read().unwrap().iter().map(|r| &r.thumbnail),
+                new.read().unwrap().iter().map(|r| &r.thumbnail),
             )),
             _ => None,
         }
@@ -117,6 +116,7 @@ fn display(
     app.set_keep_position(false);
     app.set_offset(0.);
     app.set_menu_index(-1);
+    let snapshot = query.clone();
     app.set_query(query.search.into());
     app.set_favorite(query.favorite);
     app.set_folder_id(query.folder_id.into());
@@ -126,14 +126,19 @@ fn display(
     app.set_displayed_safe(query.safe_only);
     app.set_sort_mode(query.sort_mode);
     app.set_oldest(query.sort_mode == 1);
-    app.set_page(query.page as i32);
+
     app.set_more(more);
+    app.set_extending(false);
+    app.set_tail_error(false);
     app.set_displayed_tags(app.get_tag_filters());
     app.set_displayed_area(query.area);
     app.set_displayed_group(query.group_id.into());
     app.set_loading(false);
     let windows = layout::attach(app, &source);
     app.invoke_clear_selection();
+    if let (Media::Catalog(root, _), Images::Catalog(items)) = (&media, &source) {
+        bind_tail(app, root.clone(), items.clone(), windows.clone(), snapshot);
+    }
     if let Some(y) = restore_offset {
         app.invoke_scroll_to(y);
     }
@@ -141,7 +146,11 @@ fn display(
     let open_index = if query.area == 4 && !preview.is_empty() && !app.get_private_mode() {
         match &source {
             Images::Sample(ids) => ids.iter().position(|id| id.to_string() == preview.as_str()),
-            Images::Catalog(items) => items.iter().position(|item| item.id == preview.as_str()),
+            Images::Catalog(items) => items
+                .read()
+                .unwrap()
+                .iter()
+                .position(|item| item.id == preview.as_str()),
         }
     } else {
         None
@@ -193,6 +202,99 @@ fn display(
     });
 }
 
+// Only extend native models owned by this session. Replacing them would
+// discard pointer capture, selected rows, active video and the original cache.
+fn append<T: Clone + 'static>(model: ModelRc<T>, values: impl Iterator<Item = T>) {
+    model
+        .as_any()
+        .downcast_ref::<VecModel<T>>()
+        .expect("gallery vector")
+        .extend(values);
+}
+
+fn bind_tail(
+    app: &Trial,
+    root: PathBuf,
+    items: layout::Catalog,
+    windows: layout::Windows,
+    query: Query,
+) {
+    let weak = app.as_weak();
+    app.on_load_more(move || {
+        let app = weak.unwrap();
+        if !app.get_can_extend() || app.get_extending() {
+            return;
+        }
+        let mut next = query.clone();
+        next.after = items.read().unwrap().last().map(|item| item.id.clone());
+        if next.after.is_none() {
+            return;
+        }
+        let root = root.clone();
+        let session = app.get_session();
+        app.set_tail_error(false);
+        app.set_extending(true);
+        let weak = app.as_weak();
+        let items = items.clone();
+        let windows = windows.clone();
+        let (tx, rx) = futures_channel::oneshot::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(library::page(&root, &next));
+        });
+        slint::spawn_local(async move {
+            let result = rx.await;
+            let Some(app) = weak.upgrade() else {
+                return;
+            };
+            if session != app.get_session() {
+                return;
+            }
+            app.set_extending(false);
+            if !app.get_can_extend() {
+                return;
+            }
+            let Ok(Ok(page)) = result else {
+                app.set_tail_error(true);
+                app.set_pending_next(false);
+                return;
+            };
+            let start = app.get_total();
+            let rows = page.items;
+            app.set_more(page.more);
+            if !rows.is_empty() {
+                append(
+                    app.get_video_lengths(),
+                    rows.iter().map(|r| {
+                        r.duration_ms
+                            .map(details::duration)
+                            .unwrap_or_default()
+                            .into()
+                    }),
+                );
+                append(app.get_likes(), rows.iter().map(|r| r.favorite));
+                append(
+                    app.get_titles(),
+                    rows.iter().map(|r| r.title.as_str().into()),
+                );
+                append(app.get_details(), rows.iter().map(details::catalog));
+                append(app.get_marks(), rows.iter().map(|_| false));
+                append(app.get_previews(), rows.iter().map(|_| Default::default()));
+                items.write().unwrap().extend(rows);
+                layout::rebuild(&app, &Images::Catalog(items), &windows);
+                app.invoke_preload(app.get_day());
+            }
+            if !page.more {
+                app.set_matching_count(app.get_total());
+            }
+            if app.get_pending_next() && app.get_current() == start - 1 && app.get_total() > start {
+                app.invoke_open_at(start);
+            }
+            app.set_pending_next(false);
+        })
+        .unwrap();
+    });
+}
+
 type Updates = Arc<Mutex<HashMap<String, library::Item>>>;
 
 enum Media {
@@ -215,6 +317,8 @@ impl Media {
         group: related::Group,
         cached: Option<ModelRc<slint::Image>>,
     ) {
+        app.set_extending(false);
+        app.set_pending_next(false);
         app.set_session(app.get_session() + 1);
         app.set_failed(false);
         let (root, fixture) = match (self, &source) {
@@ -253,11 +357,12 @@ impl Media {
             (Self::Catalog(root, updates), Images::Catalog(items)) => {
                 // Keep F5 metadata across temporary changes of viewer source.
                 let refreshed = updates.lock().unwrap();
-                let rows: Vec<_> = items
+                let data = items.read().unwrap();
+                let rows: Vec<_> = data
                     .iter()
                     .map(|item| refreshed.get(&item.id).unwrap_or(item))
                     .collect();
-                app.set_total(items.len() as i32);
+                app.set_total(data.len() as i32);
                 app.set_video_lengths(model(
                     rows.iter()
                         .map(|row| {
@@ -289,7 +394,7 @@ impl Media {
 
 // The same player owns hover, viewer, drops and Home playback. Resolve the
 // selected asset off the UI thread and hold its validated file until release.
-fn bind_catalog_video(app: &Trial, items: Arc<Vec<library::Item>>) {
+fn bind_catalog_video(app: &Trial, items: layout::Catalog) {
     let weak = app.as_weak();
     let session = app.get_session();
     let generation = Rc::new(Cell::new(0u64));
@@ -304,7 +409,7 @@ fn bind_catalog_video(app: &Trial, items: Arc<Vec<library::Item>>) {
             return;
         }
         let index = app.get_current().max(app.get_hover_video());
-        let Some(item) = items.get(index as usize).cloned() else {
+        let Some(item) = items.read().unwrap().get(index as usize).cloned() else {
             return;
         };
         if !app.get_can_play_drop() {
@@ -378,6 +483,8 @@ pub fn sample(app: &Trial, fixture: Option<PathBuf>, bench: bool) {
                 id: id.into(),
                 name: name.into(),
                 series: id == "mountains",
+                pinned: false,
+                container: false,
                 icon_key: if id == "water" { "photo" } else { "" }.into(),
                 color_key: if id == "water" { "cyan" } else { "" }.into(),
                 kind: if depth == 0 { "root" } else { "work" }.into(),
@@ -396,7 +503,7 @@ pub fn sample(app: &Trial, fixture: Option<PathBuf>, bench: bool) {
     let shuffle_seed = bind_shuffle(app);
     app.on_browse(move |text, favorite, oldest, _| {
         let app = weak.unwrap();
-        let query = current_query(&app, &text, favorite, oldest, 0, shuffle_seed.get());
+        let query = current_query(&app, &text, favorite, oldest, shuffle_seed.get());
         let mut ids = captions.search(&query, bench);
         if !query.folder_id.is_empty() {
             Arc::make_mut(&mut ids)
@@ -472,6 +579,8 @@ fn bind_folders(app: &Trial, root: PathBuf) {
                                     depth: entry.depth,
                                     count: entry.count,
                                     series: entry.series,
+                                    pinned: entry.pinned,
+                                    container: entry.container,
                                     kind: entry.kind.into(),
                                     icon_key: entry.icon_key.into(),
                                     color_key: entry.color_key.into(),
@@ -509,16 +618,14 @@ pub fn library(app: &Trial, root: PathBuf) {
         let root = root.clone();
         let weak = app.as_weak();
         let previous = previous.clone();
-        let query = current_query(
-            &app,
-            &text,
-            favorite,
-            oldest,
-            page as usize,
-            shuffle_seed.get(),
-        );
+        let query = current_query(&app, &text, favorite, oldest, shuffle_seed.get());
+        let loaded = if app.get_keep_position() {
+            app.get_total() as usize
+        } else {
+            0
+        };
         std::thread::spawn(move || {
-            let result = library::page(&root, &query);
+            let result = library::reload(&root, &query, loaded);
             let _ = weak.upgrade_in_event_loop(move |app| {
                 let page = match result {
                     Ok(p) => p,
@@ -534,10 +641,10 @@ pub fn library(app: &Trial, root: PathBuf) {
                     }
                 };
                 app.set_matching_count(page.matching.unwrap_or(-1));
-                let items = Arc::new(page.items);
+                let items = Images::catalog(page.items);
                 display(
                     &app,
-                    Images::Catalog(items),
+                    items,
                     query,
                     page.more,
                     Media::Catalog(root, Default::default()),
@@ -546,10 +653,10 @@ pub fn library(app: &Trial, root: PathBuf) {
             });
         });
     });
-    app.invoke_browse(Default::default(), false, false, 0);
+    app.invoke_browse(Default::default(), false, app.get_oldest(), 0);
 }
 
-fn bind_refresh(app: &Trial, root: PathBuf, items: Arc<Vec<library::Item>>, updates: Updates) {
+fn bind_refresh(app: &Trial, root: PathBuf, items: layout::Catalog, updates: Updates) {
     let weak = app.as_weak();
     let session = app.get_session();
     app.set_refreshing(false);
@@ -563,12 +670,16 @@ fn bind_refresh(app: &Trial, root: PathBuf, items: Arc<Vec<library::Item>>, upda
         if !visible || view.get_refreshing() {
             return;
         }
-        let Some(item) = items.get(index as usize) else {
+        let Some(id) = items
+            .read()
+            .unwrap()
+            .get(index as usize)
+            .map(|item| item.id.clone())
+        else {
             return;
         };
         view.set_refreshing(true);
         view.set_refreshed(false);
-        let id = item.id.clone();
         let root = root.clone();
         let handle = view.as_weak();
         let safe_only = view.get_safe_only();
