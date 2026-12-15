@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     character_reference_candidates::{
-        reference_set_hash, ConfirmReferenceBatch, ReferenceConfirmationMode,
+        reference_image_hash, reference_set_hash, ConfirmReferenceBatch, ReferenceConfirmationMode,
     },
     character_reference_regions::{RegionBinding, RegionBindings},
     character_sources::Source,
@@ -53,17 +53,6 @@ struct AddedReference {
     created_at: String,
 }
 
-fn fingerprint(c: &Connection, id: &str) -> Result<Option<[u8; 32]>> {
-    let (bytes, quality): (Option<Vec<u8>>, Option<i64>) = c.query_row(
-        "SELECT perceptual_hash,perceptual_hash_quality FROM assets WHERE id=?1",
-        [id],
-        |r| Ok((r.get(0)?, r.get(1)?)),
-    )?;
-    Ok(bytes
-        .filter(|v| matches!(v.len(), 32 | 64) && quality.unwrap_or(0) >= 50)
-        .and_then(|v| v[..32].try_into().ok()))
-}
-
 fn automatic(target: &Target) -> bool {
     target.enabled
         && !target.manual_only
@@ -102,7 +91,7 @@ impl Library {
             match reference
                 .asset_id
                 .as_deref()
-                .map(|id| fingerprint(c, id))
+                .map(|id| reference_image_hash(c, id))
                 .transpose()?
                 .flatten()
             {
@@ -148,7 +137,7 @@ impl Library {
                 }
                 _ => None,
             };
-            let fp = fingerprint(c, &candidate.asset_id)?;
+            let fp = reference_image_hash(c, &candidate.asset_id)?;
             let safe = complete
                 && !seen_hashes.contains(&candidate.content_hash)
                 && region.is_some()

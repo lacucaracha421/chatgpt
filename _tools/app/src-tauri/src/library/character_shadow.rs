@@ -740,7 +740,7 @@ impl Library {
              VALUES(?1,?2,?2,?3,'accepted',?4,?5,'automatic',?6)",
             params![target.id, asset_id, asset_hash, target.fingerprint, serde_json::to_string(snapshot)?, chrono::Utc::now().to_rfc3339()],
         )?;
-        // A consumed recommendation must not mask a later tagger veto in PAIRS_SQL.
+        // The accepted pair no longer belongs in the pending review queue.
         tx.execute(
             "DELETE FROM character_tagger_candidates WHERE target_id=?1 AND asset_id=?2 AND reason='recommendation'",
             params![target.id, asset_id],

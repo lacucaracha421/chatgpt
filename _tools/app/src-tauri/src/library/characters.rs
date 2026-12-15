@@ -1822,11 +1822,7 @@ impl Library {
             transaction.execute("INSERT INTO character_decisions
                 (target_id,asset_id,source_asset_id,asset_hash,decision,target_fingerprint,baseline_fingerprint,reference_snapshot,created_at)
                 VALUES(?1,?2,?2,?3,?4,?5,?6,?7,?8)", params![target.id,asset_id,hash,request.decision.stored(),target.fingerprint,request.baseline_fingerprint,snapshot,now])?;
-            transaction.execute(
-                "DELETE FROM character_review_completions WHERE asset_id=?1",
-                [asset_id],
-            )?;
-            super::character_autotag::refresh_character_review_state(transaction, asset_id)?;
+            super::character_autotag::reopen_character_review(transaction, asset_id)?;
             changed += 1;
         }
         if changed > 0 && request.decision == DecisionKind::Accepted && !target.is_extras() {
@@ -1924,11 +1920,7 @@ impl Library {
                 VALUES(?1,?2,?2,?3,?7,?4,NULL,?5,?6)",
             params![target.id, asset_id, hash, target.fingerprint, references, now, stored],
         )?;
-        transaction.execute(
-            "DELETE FROM character_review_completions WHERE asset_id=?1",
-            [asset_id],
-        )?;
-        super::character_autotag::refresh_character_review_state(transaction, asset_id)?;
+        super::character_autotag::reopen_character_review(transaction, asset_id)?;
         Ok(true)
     }
 
@@ -2096,20 +2088,33 @@ impl Library {
                 && !target.manual_only
                 && target.series_classification_id.is_some()
                 && (REFERENCE_COUNT..=MAX_REFERENCES).contains(&target.usable_references().count());
-            target.fingerprint = Sha256::digest(serde_json::to_vec(&(
+            target.fingerprint = target_fingerprint(
                 &target.id,
-                &target.series_classification_id,
+                target.series_classification_id.as_deref(),
                 target.enabled,
                 target.manual_only,
                 &target.references,
-            ))?)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect();
+            )?;
             targets.push(target);
         }
         Ok(targets)
     }
+}
+
+/// Manual decisions and the batched review list must bind the same anchor references.
+pub(super) fn target_fingerprint(
+    id: &str,
+    series: Option<&str>,
+    enabled: bool,
+    manual_only: bool,
+    references: &[Reference],
+) -> Result<String> {
+    Ok(Sha256::digest(serde_json::to_vec(&(
+        id, series, enabled, manual_only, references,
+    ))?)
+    .iter()
+    .map(|byte| format!("{byte:02x}"))
+    .collect())
 }
 
 /// The image already belongs to a real character of this series (an accepted placement, a

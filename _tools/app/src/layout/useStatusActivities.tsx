@@ -143,7 +143,7 @@ export function useStatusActivities(input: Inputs) {
   native.forEach(row => { if (kinds.has(row.kind) && !resultKinds.has(row.kind)) hiddenNative.current.add(row.id); });
   for (const row of native) {
     if (hiddenNative.current.has(row.id) || representedNative.has(row.id)) continue;
-    const saverDeferred = restricted && ["similarity", "character_reconsideration", "character_history", "reference_reinforcement", "character_claude", "character_augmentation", "character_shadow", "character_shadow_backfill"].includes(row.kind);
+    const saverDeferred = restricted && ["similarity", "character_reconsideration", "character_history", "reference_reinforcement", "character_augmentation", "character_shadow", "character_shadow_backfill"].includes(row.kind);
     rows.push({ ...row,
       label: row.kind === "character_fresh" && character.activeWork?.cause === "manual_scan" ? "수동 분석" : row.label,
       countText: row.kind.startsWith("transfer_") && row.total != null ? `${(row.done / 1048576).toFixed(1)} / ${(row.total / 1048576).toFixed(1)} MB`

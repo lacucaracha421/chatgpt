@@ -18,8 +18,7 @@ scope(series_id,id) AS (
 ),
 pairs AS MATERIALIZED (
  SELECT evidence.tag,evidence.asset_id,
- MAX(CASE WHEN evidence.source='pixai' THEN evidence.score ELSE 0 END) AS pixai,
- 0.0 AS canary
+ MAX(evidence.score) AS pixai
  FROM asset_tagger_character_scores evidence INDEXED BY tagger_scores_suggestion_threshold
  CROSS JOIN assets a ON a.id=evidence.asset_id AND a.status='normal' AND a.media_kind='image'
  WHERE evidence.source='pixai' AND evidence.score>=0.85
@@ -35,8 +34,7 @@ ranked AS (
  SELECT *,ROW_NUMBER() OVER(PARTITION BY tag ORDER BY pixai DESC,asset_id) AS rank FROM pairs
 ),
 counts AS (
- SELECT tag,COUNT(*) AS images,0 AS both_count,
- SUM(pixai>=0.85) AS pixai_count,0 AS canary_count,
+ SELECT tag,COUNT(*) AS images,
  json_group_array(asset_id) FILTER(WHERE rank<=4) AS samples
  FROM ranked GROUP BY tag HAVING COUNT(*)>=?1
 ),
@@ -49,8 +47,8 @@ folder_counts AS (
 folders AS (
  SELECT *,ROW_NUMBER() OVER(PARTITION BY tag ORDER BY inside_count DESC,series_id) AS rank FROM folder_counts
 )
-SELECT c.tag,c.images,c.both_count,c.pixai_count,c.canary_count,c.samples,
- f.series_id,e.name,COALESCE(f.inside_count,0)
+SELECT c.tag,c.images,c.samples,
+ f.series_id,e.name,COALESCE(f.inside_count,0) AS inside_count
  FROM counts c LEFT JOIN folders f ON f.tag=c.tag AND f.rank=1
  LEFT JOIN classification_entries e ON e.id=f.series_id
  ORDER BY c.images DESC,c.tag
@@ -61,9 +59,6 @@ SELECT c.tag,c.images,c.both_count,c.pixai_count,c.canary_count,c.samples,
 pub struct Suggestion {
     pub tag: String,
     pub image_count: usize,
-    pub both_count: usize,
-    pub pixai_count: usize,
-    pub canary_count: usize,
     pub sample_asset_ids: Vec<String>,
     /// Current thumbnail revisions of the samples, by Asset id (absent without a thumbnail),
     /// for cacheable thumbnail URLs.
@@ -79,7 +74,6 @@ pub struct SuggestionImage {
     pub asset_id: String,
     pub asset_hash: String,
     pub pixai_score: f64,
-    pub canary_score: f64,
     pub inside_series: bool,
     pub solo: bool,
 }
@@ -149,17 +143,14 @@ fn list_in_sql(c: &Connection, minimum: usize, sql: &str) -> Result<Vec<Suggesti
         Ok((
             Suggestion {
                 tag: r.get(0)?,
-                image_count: r.get::<_, i64>(1)? as usize,
-                both_count: r.get::<_, i64>(2)? as usize,
-                pixai_count: r.get::<_, i64>(3)? as usize,
-                canary_count: r.get::<_, i64>(4)? as usize,
+                image_count: r.get::<_, i64>("images")? as usize,
                 sample_asset_ids: Vec::new(),
                 sample_thumbnail_revisions: BTreeMap::new(),
-                series_id: r.get(6)?,
-                series_name: r.get(7)?,
-                inside_count: r.get::<_, i64>(8)? as usize,
+                series_id: r.get("series_id")?,
+                series_name: r.get("name")?,
+                inside_count: r.get::<_, i64>("inside_count")? as usize,
             },
-            r.get::<_, String>(5)?,
+            r.get::<_, String>("samples")?,
         ))
     })?;
     let mut suggestions = rows
@@ -212,8 +203,7 @@ fn detail_in(c: &Connection, tag: &str, series: Option<&str>) -> Result<Suggesti
           UNION SELECT c.id FROM classification_entries c JOIN scope s ON c.parent_id=s.id
         )
         SELECT a.id,a.content_hash,
-          MAX(CASE WHEN s.source='pixai' THEN s.score ELSE 0 END),
-          0.0,
+          MAX(s.score),
           EXISTS(SELECT 1 FROM asset_classifications ac JOIN scope ON scope.id=ac.classification_id WHERE ac.asset_id=a.id),
           EXISTS(SELECT 1 FROM assets asset WHERE asset.id=a.id {solo_filter}) AS solo
         FROM asset_tagger_character_scores s
@@ -231,9 +221,8 @@ fn detail_in(c: &Connection, tag: &str, series: Option<&str>) -> Result<Suggesti
                 asset_id: r.get(0)?,
                 asset_hash: r.get(1)?,
                 pixai_score: r.get(2)?,
-                canary_score: r.get(3)?,
-                inside_series: r.get(4)?,
-                solo: r.get(5)?,
+                inside_series: r.get(3)?,
+                solo: r.get(4)?,
             })
         })?
         .collect::<std::result::Result<Vec<_>, _>>()?;
@@ -269,7 +258,7 @@ fn queue_in(
     let mut inserted = Vec::new();
     let mut statement = c.prepare(
         "INSERT INTO character_tagger_candidates(target_id,asset_id,asset_hash,reason,pixai_score,canary_score,created_at)
-         SELECT ?1,?2,?3,'recommendation',?4,?5,?6
+         SELECT ?1,?2,?3,'recommendation',?4,0.0,?5
          WHERE NOT EXISTS(SELECT 1 FROM character_references WHERE target_id=?1 AND asset_id=?2)
          AND NOT EXISTS(SELECT 1 FROM character_learned_references WHERE target_id=?1 AND asset_id=?2)
          AND COALESCE((SELECT decision FROM character_decisions WHERE target_id=?1 AND source_asset_id=?2 ORDER BY sequence DESC LIMIT 1),'') NOT IN ('accepted','rejected')
@@ -284,7 +273,6 @@ fn queue_in(
             image.asset_id,
             image.asset_hash,
             image.pixai_score,
-            image.canary_score,
             now
         ])? > 0
         {
@@ -292,11 +280,7 @@ fn queue_in(
         }
     }
     for id in &inserted {
-        c.execute(
-            "DELETE FROM character_review_completions WHERE asset_id=?1",
-            [id],
-        )?;
-        super::character_autotag::refresh_character_review_state(c, id)?;
+        super::character_autotag::reopen_character_review(c, id)?;
     }
     Ok(inserted.len())
 }
@@ -417,7 +401,11 @@ impl Library {
             ));
         }
         if !request.include_outside {
-            if detail.images.iter().any(|i| !i.inside_series && references.contains(i.asset_id.as_str())) {
+            if detail
+                .images
+                .iter()
+                .any(|i| !i.inside_series && references.contains(i.asset_id.as_str()))
+            {
                 return Err(Error::Stale);
             }
             excluded.extend(
@@ -511,10 +499,22 @@ impl Library {
         // A new target needs fresh inference even for already-completed series jobs.
         // Keep enrollment atomic with registration and use the normal scope/pause rules.
         if target.ready && !target.manual_only {
-            let references = target.references.iter().chain(&target.learned_references).filter_map(|r|r.asset_id.as_ref()).collect::<Vec<_>>();
-            let ids = tx.prepare(super::character_containers::REGISTRATION_IMAGES)?
-                .query_map(params![target.series_classification_id, serde_json::to_string(&references)?], |r| r.get::<_,String>(0))?
-                .collect::<std::result::Result<Vec<_>,_>>()?;
+            let references = target
+                .references
+                .iter()
+                .chain(&target.learned_references)
+                .filter_map(|r| r.asset_id.as_ref())
+                .collect::<Vec<_>>();
+            let ids = tx
+                .prepare(super::character_containers::REGISTRATION_IMAGES)?
+                .query_map(
+                    params![
+                        target.series_classification_id,
+                        serde_json::to_string(&references)?
+                    ],
+                    |r| r.get::<_, String>(0),
+                )?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
             for id in ids {
                 super::character_autotag::enqueue(
                     &tx,

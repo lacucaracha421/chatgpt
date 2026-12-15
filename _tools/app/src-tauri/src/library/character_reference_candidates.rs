@@ -68,6 +68,17 @@ pub(super) fn reference_set_hash(target: &Target) -> Result<String> {
     .collect())
 }
 
+pub(super) fn reference_image_hash(c: &rusqlite::Connection, id: &str) -> Result<Option<[u8; 32]>> {
+    let (bytes, quality): (Option<Vec<u8>>, Option<i64>) = c.query_row(
+        "SELECT perceptual_hash,perceptual_hash_quality FROM assets WHERE id=?1",
+        [id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    Ok(bytes
+        .filter(|v| matches!(v.len(), 32 | 64) && quality.unwrap_or(0) >= 50)
+        .and_then(|v| v[..32].try_into().ok()))
+}
+
 fn quality_cmp(left: &Candidate, right: &Candidate) -> std::cmp::Ordering {
     right
         .quality

@@ -240,7 +240,7 @@ fn suggestion_legacy_import_preserves_links_but_replaces_machine_evidence() {
 }
 
 #[test]
-fn suggestion_threshold_counts_each_image_once_and_marks_one_tagger() {
+fn suggestion_threshold_counts_each_image_once_from_pixai() {
     let f = fixture();
     let c = f.library.connection().unwrap();
     c.execute(
@@ -257,15 +257,7 @@ fn suggestion_threshold_counts_each_image_once_and_marks_one_tagger() {
     drop(c);
     let rows = f.library.character_suggestions(None).unwrap();
     assert_eq!(rows.len(), 1);
-    assert_eq!(
-        (
-            rows[0].image_count,
-            rows[0].both_count,
-            rows[0].pixai_count,
-            rows[0].canary_count
-        ),
-        (6, 0, 6, 0)
-    );
+    assert_eq!(rows[0].image_count, 6);
     assert!(f.library.character_suggestions(Some(7)).unwrap().is_empty());
     f.library
         .trash_assets(&["asset-2".into(), "asset-3".into()])
@@ -286,7 +278,7 @@ fn suggestion_series_uses_descendants_and_largest_count_or_none() {
     drop(c);
     let rows = f.library.character_suggestions(None).unwrap();
     assert_eq!(rows[0].series_id.as_ref(), Some(&f.series));
-    assert_eq!((rows[0].inside_count, rows[0].pixai_count), (6, 7));
+    assert_eq!((rows[0].inside_count, rows[0].image_count), (6, 7));
     f.library
         .connection()
         .unwrap()
@@ -865,11 +857,16 @@ fn char_folder_perf_suggestions_golden_and_index_plan() {
     drop(query);
     // Measure the old statement without the new indexes on the very same disposable fixture.
     c.execute_batch("DROP INDEX tagger_scores_suggestion_threshold; DROP INDEX character_target_tagger_tags_by_tag;").unwrap();
-    let mut old_query = c.prepare(include_str!("character_suggestions_list.sql")).unwrap();
+    let mut old_query = c
+        .prepare(include_str!("character_suggestions_list.sql"))
+        .unwrap();
     let mut old_result = old_query.query([5]).unwrap();
     while old_result.next().unwrap().is_some() {}
     drop(old_result);
     let old_fullscan = old_query.get_status(rusqlite::StatementStatus::FullscanStep);
     eprintln!("suggestion fixture fullscan: before {old_fullscan}, after {fullscan}");
-    assert!(old_fullscan >= 2000, "the fixture must expose the old full scan: {old_fullscan}");
+    assert!(
+        old_fullscan >= 2000,
+        "the fixture must expose the old full scan: {old_fullscan}"
+    );
 }

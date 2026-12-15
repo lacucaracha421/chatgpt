@@ -5,12 +5,13 @@ scope(series_id,id) AS (
 ),
 pairs AS MATERIALIZED (
  SELECT s.tag,s.asset_id,
- MAX(CASE WHEN s.source='pixai' THEN s.score ELSE 0 END) AS pixai,
- 0.0 AS canary
+ MAX(s.score) AS pixai
  FROM asset_tagger_character_scores s
  JOIN assets a ON a.id=s.asset_id AND a.status='normal' AND a.media_kind='image'
  WHERE s.source='pixai' AND s.score>=0.85
  AND NOT EXISTS(SELECT 1 FROM asset_classifications ac JOIN character_excluded_folders x ON x.id=ac.classification_id WHERE ac.asset_id=s.asset_id)
+ AND NOT EXISTS(SELECT 1 FROM character_relations r JOIN character_targets t ON t.id=r.target_id WHERE r.asset_id=a.id AND t.role='extras')
+ AND NOT EXISTS(SELECT 1 FROM asset_auto_tag_edits e WHERE e.asset_id=a.id AND e.tag=s.tag AND e.state='removed')
  AND EXISTS(SELECT 1 FROM tagger_character_vocabulary v WHERE v.source=s.source AND v.tag=s.tag)
  AND NOT EXISTS(SELECT 1 FROM character_target_tagger_tags t WHERE t.tag=s.tag)
  AND NOT EXISTS(SELECT 1 FROM character_suggestion_ignored_tags i WHERE i.tag=s.tag)
@@ -20,8 +21,7 @@ ranked AS (
  SELECT *,ROW_NUMBER() OVER(PARTITION BY tag ORDER BY pixai DESC,asset_id) AS rank FROM pairs
 ),
 counts AS (
- SELECT tag,COUNT(*) AS images,0 AS both_count,
- SUM(pixai>=0.85) AS pixai_count,0 AS canary_count,
+ SELECT tag,COUNT(*) AS images,
  json_group_array(asset_id) FILTER(WHERE rank<=4) AS samples
  FROM ranked GROUP BY tag HAVING COUNT(*)>=?1
 ),
@@ -34,8 +34,8 @@ folder_counts AS (
 folders AS (
  SELECT *,ROW_NUMBER() OVER(PARTITION BY tag ORDER BY inside_count DESC,series_id) AS rank FROM folder_counts
 )
-SELECT c.tag,c.images,c.both_count,c.pixai_count,c.canary_count,c.samples,
- f.series_id,e.name,COALESCE(f.inside_count,0)
+SELECT c.tag,c.images,c.samples,
+ f.series_id,e.name,COALESCE(f.inside_count,0) AS inside_count
  FROM counts c LEFT JOIN folders f ON f.tag=c.tag AND f.rank=1
  LEFT JOIN classification_entries e ON e.id=f.series_id
  ORDER BY c.images DESC,c.tag

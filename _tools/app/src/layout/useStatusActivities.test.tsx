@@ -26,17 +26,17 @@ it("maps the current publication result once while retaining previous native res
   expect(recent).toHaveTextContent("이전 게시");
 });
 
-it("shares one pause between native reinforcement and Claude rows", () => {
+it("shares one pause between native reinforcement and history refresh rows", () => {
   registry.jobs = [
     { id: "reference", kind: "reference_reinforcement", label: "레퍼런스 보강", state: "running", done: 0, pauseGroup: "character", startedAt: Date.now() - 2000 },
-    { id: "claude", kind: "character_claude", label: "Claude 자동 판단", state: "queued", done: 0, total: 8, pauseGroup: "character" },
+    { id: "history", kind: "character_history", label: "과거 미분류 갱신", state: "queued", done: 0, total: 8, pauseGroup: "character" },
   ];
   render(<Harness />);
   act(() => screen.getByRole("button", { name: "레퍼런스 보강 일시 정지" }).click());
   expect(character.pauseHistoryRefresh).toHaveBeenCalledTimes(1);
   const waiting = screen.getByRole("group", { name: "대기" });
   expect(waiting).toHaveTextContent("레퍼런스 보강일시 정지됨");
-  expect(waiting).toHaveTextContent("Claude 자동 판단0 / 8 · 일시 정지됨");
+  expect(waiting).toHaveTextContent("과거 미분류 갱신0 / 8 · 일시 정지됨");
 });
 
 it("keeps a cloud problem above uploads that are still running", () => {
@@ -51,10 +51,10 @@ it("keeps a cloud problem above uploads that are still running", () => {
 
 it("keeps saver work waiting with its reason and offers the real shared pause", () => {
   registry.restricted = true;
-  registry.jobs = [{ id: "claude", kind: "character_claude", label: "Claude 자동 판단", state: "running", done: 3, total: 8, pauseGroup: "character", startedAt: Date.now() - 2000 }];
+  registry.jobs = [{ id: "history", kind: "character_history", label: "과거 미분류 갱신", state: "running", done: 3, total: 8, pauseGroup: "character", startedAt: Date.now() - 2000 }];
   render(<Harness />);
   expect(screen.queryByRole("group", { name: "진행 중" })).not.toBeInTheDocument();
   expect(screen.getByRole("group", { name: "대기" })).toHaveTextContent("3 / 8 · 절약 모드");
-  act(() => screen.getByRole("button", { name: "Claude 자동 판단 일시 정지" }).click());
+  act(() => screen.getByRole("button", { name: "과거 미분류 갱신 일시 정지" }).click());
   expect(character.pauseHistoryRefresh).toHaveBeenCalledTimes(1);
 });

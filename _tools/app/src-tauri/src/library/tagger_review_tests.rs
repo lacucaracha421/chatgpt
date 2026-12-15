@@ -170,9 +170,12 @@ fn low_pixai_keeps_membership_and_prior_vetoes_remain_reviewable() {
     automatic(&f, &t);
     reference_region(&f, &t);
     let p = f.library.preview_tagger_review().unwrap();
-    assert_eq!((p.veto.count, p.recommend.count), (0, 0));
+    assert_eq!(p.recommend.count, 0);
     f.library.apply_tagger_review(&p.preview_token).unwrap();
-    assert_eq!(f.library.character_relations_for_asset("asset-5").unwrap(), [t.id.clone()]);
+    assert_eq!(
+        f.library.character_relations_for_asset("asset-5").unwrap(),
+        [t.id.clone()]
+    );
 
     // Simulate an already saved veto from a previous installation.
     f.library.connection().unwrap().execute(
@@ -197,7 +200,10 @@ fn low_pixai_keeps_membership_and_prior_vetoes_remain_reviewable() {
         .library
         .character_review_pending(&f.series, &t.id)
         .unwrap());
-    assert_eq!(f.library.preview_tagger_review().unwrap().veto.count, 0);
+    assert_eq!(
+        f.library.preview_tagger_review().unwrap().recommend.count,
+        0
+    );
     let mut c = f.library.connection().unwrap();
     let snapshot =
         crate::cloud::characters::snapshot_from_connection(&mut c, None, &|_| {}).unwrap();
@@ -228,7 +234,10 @@ fn low_pixai_keeps_membership_and_prior_vetoes_remain_reviewable() {
         f.library.character_relations_for_asset("asset-5").unwrap(),
         vec![t.id.clone()]
     );
-    assert_eq!(f.library.preview_tagger_review().unwrap().veto.count, 0);
+    assert_eq!(
+        f.library.preview_tagger_review().unwrap().recommend.count,
+        0
+    );
     assert!(!f
         .library
         .character_review_pending(&f.series, &t.id)
@@ -250,7 +259,7 @@ fn fast_counts_equal_the_paged_review_projection() {
         )
         .unwrap();
     let preview = f.library.preview_tagger_review().unwrap();
-    assert_eq!((preview.veto.count, preview.recommend.count), (0, 1));
+    assert_eq!(preview.recommend.count, 1);
     f.library
         .apply_tagger_review(&preview.preview_token)
         .unwrap();
@@ -272,75 +281,36 @@ fn fast_counts_equal_the_paged_review_projection() {
 }
 
 #[test]
-fn tagger_veto_requires_both_known_processed_low_and_automatic() {
-    for case in [
-        "manual",
-        "pixai_boundary",
-        "canary_boundary",
-        "costume",
-        "unmapped",
-        "unknown",
-        "not_processed",
-        "reference",
-        "trash",
-    ] {
-        let f = Fixture::new();
-        let t = f.ready("A");
-        signals(&f, &t, 0.2, 0.2);
-        if case == "manual" {
-            manual(&f, &t, "asset-5", DecisionKind::Accepted);
-        } else {
-            automatic(&f, &t);
-        }
-        let c = f.library.connection().unwrap();
-        match case {
-            "pixai_boundary" => {
-                c.execute(
-                    "UPDATE asset_tagger_character_scores SET score=0.3 WHERE source='pixai'",
-                    [],
-                )
-                .unwrap();
-            }
-            "canary_boundary" => {
-                c.execute(
-                    "UPDATE asset_tagger_character_scores SET score=0.3 WHERE source='canary'",
-                    [],
-                )
-                .unwrap();
-            }
-            "costume" => {
-                c.execute("INSERT INTO asset_tagger_character_scores VALUES('asset-5','canary','alice_costume',0.9)",[]).unwrap();
-            }
-            "unmapped" => {
-                c.execute("DELETE FROM character_target_tagger_tags", [])
-                    .unwrap();
-            }
-            "unknown" => {
-                c.execute(
-                    "DELETE FROM tagger_character_vocabulary WHERE source='canary'",
-                    [],
-                )
-                .unwrap();
-            }
-            "not_processed" => {
-                c.execute("DELETE FROM asset_tagger_coverage WHERE asset_id='asset-5' AND source='canary'",[]).unwrap();
-            }
-            "reference" => {
-                c.execute("UPDATE character_references SET asset_id='asset-5',asset_hash=(SELECT content_hash FROM assets WHERE id='asset-5') WHERE target_id=?1 AND slot=0",[&t.id]).unwrap();
-            }
-            "trash" => {
-                c.execute("UPDATE assets SET status='trash' WHERE id='asset-5'", [])
-                    .unwrap();
-            }
-            _ => {}
-        };
-        drop(c);
-        assert_eq!(
-            f.library.preview_tagger_review().unwrap().veto.count,
-            0,
-            "{case}"
-        );
-    }
+fn pixai_costume_and_base_tags_count_once_per_target_and_asset() {
+    let f = Fixture::new();
+    let t = f.target("Alice");
+    signals(&f, &t, 0.85, 0.0);
+    f.library.connection().unwrap().execute(
+        "INSERT INTO asset_tagger_character_scores VALUES('asset-5','pixai','alice_costume',0.96)",
+        [],
+    ).unwrap();
+    let preview = f.library.preview_tagger_review().unwrap();
+    assert_eq!(preview.recommend.count, 2);
+    assert_eq!(
+        preview.recommend.targets[0].sample_asset_ids,
+        ["asset-5", "asset-6"]
+    );
+    let count = f
+        .library
+        .apply_imported_recommendations(&mut f.library.connection().unwrap())
+        .unwrap();
+    assert_eq!(count, preview.recommend.count);
+    let items = f.library.tagger_review_items().unwrap();
+    assert_eq!(items.len(), count);
+    assert_eq!(
+        items
+            .iter()
+            .find(|item| item.asset.id == "asset-5")
+            .unwrap()
+            .evidence
+            .pixai_score,
+        0.96
+    );
 }
 
 #[test]
@@ -437,7 +407,7 @@ fn tagger_preview_binds_pixai_and_failed_apply_preserves_membership() {
         )
         .unwrap();
     let p = f.library.preview_tagger_review().unwrap();
-    assert_eq!((p.veto.count, p.recommend.count), (0, 1));
+    assert_eq!(p.recommend.count, 1);
     f.library
         .connection()
         .unwrap()
@@ -473,21 +443,21 @@ fn tagger_preview_binds_pixai_and_failed_apply_preserves_membership() {
 }
 
 #[test]
-fn tagger_veto_and_recommendations_block_s36_then_manual_reaccept_sticks() {
+fn s36_preserves_prior_acceptances_and_respects_manual_confirmation() {
     use crate::library::{
         character_shadow::{Pending, Policy},
         character_shadow_review::LearningTargets,
     };
-    for veto in [false, true] {
+    for already_accepted in [false, true] {
         let f = Fixture::new();
         let t = f.ready("A");
         signals(
             &f,
             &t,
-            if veto { 0.2 } else { 0.9 },
-            if veto { 0.2 } else { 0.9 },
+            if already_accepted { 0.2 } else { 0.9 },
+            if already_accepted { 0.2 } else { 0.9 },
         );
-        if veto {
+        if already_accepted {
             automatic(&f, &t);
         }
         let p = f.library.preview_tagger_review().unwrap();
@@ -512,12 +482,12 @@ fn tagger_veto_and_recommendations_block_s36_then_manual_reaccept_sticks() {
         };
         let response = serde_json::json!({"scores":{&t.id:0.01}});
         let s36 = LearningTargets::of([t.id.clone()]);
-        // Vetoed pairs wait for a human; two-tagger agreement may pass S36's automatic rule.
+        // Only the new PixAI recommendation is eligible for automatic placement.
         assert_eq!(
             f.library
                 .publish_s36(&pending, &policy, &response, 100, &s36)
                 .unwrap(),
-            usize::from(!veto)
+            usize::from(!already_accepted)
         );
         manual(&f, &t, "asset-5", DecisionKind::Accepted);
         assert_eq!(
@@ -552,7 +522,7 @@ fn tagger_review_can_offer_another_character_on_a_reference_image() {
 }
 
 #[test]
-fn tagger_veto_parent_image_can_be_manually_reaccepted_after_broad_scope_is_disabled() {
+fn tagger_parent_image_can_be_manually_reaccepted_after_broad_scope_is_disabled() {
     let f = Fixture::new();
     let t = f.ready("A");
     signals(&f, &t, 0.2, 0.2);
@@ -572,11 +542,14 @@ fn tagger_veto_parent_image_can_be_manually_reaccepted_after_broad_scope_is_disa
         f.library.character_relations_for_asset("asset-5").unwrap(),
         vec![t.id]
     );
-    assert_eq!(f.library.preview_tagger_review().unwrap().veto.count, 0);
+    assert_eq!(
+        f.library.preview_tagger_review().unwrap().recommend.count,
+        0
+    );
 }
 
 #[test]
-fn tagger_veto_skips_user_references_without_partial_changes() {
+fn tagger_review_preserves_user_references_without_partial_changes() {
     for path in ["settings", "add_learned", "unknown", "anchor"] {
         let f = Fixture::new();
         let t = f.ready("A");
@@ -616,9 +589,9 @@ fn tagger_veto_skips_user_references_without_partial_changes() {
             .unwrap();
         drop(c);
         let p = f.library.preview_tagger_review().unwrap();
-        assert_eq!((p.veto.count, p.skipped_references.count), (0, 0), "{path}");
+        assert_eq!(p.recommend.count, 0, "{path}");
         let applied = f.library.apply_tagger_review(&p.preview_token).unwrap();
-        assert_eq!(applied.skipped_references.count, 0);
+        assert_eq!(applied.recommend.count, 0);
         assert_eq!(
             f.library.character_relations_for_asset("asset-5").unwrap(),
             vec![t.id.clone()]
@@ -672,7 +645,7 @@ fn tagger_reference_confirmation_protects_existing_automatic_rows_and_invalidate
         c.execute("INSERT INTO character_learned_references(target_id,asset_id,asset_hash,created_at,provenance) SELECT ?1,id,content_hash,'old','automatic' FROM assets WHERE id='asset-5'", [&t.id]).unwrap();
         drop(c);
         let p = f.library.preview_tagger_review().unwrap();
-        assert_eq!(p.veto.count, 0);
+        assert_eq!(p.recommend.count, 0);
         match path {
             "settings" => {
                 let ids = f.refs.iter().cloned().chain(["asset-5".into()]).collect();
@@ -720,7 +693,7 @@ fn tagger_reference_confirmation_protects_existing_automatic_rows_and_invalidate
             "{path}"
         );
         let p = f.library.preview_tagger_review().unwrap();
-        assert_eq!((p.veto.count, p.skipped_references.count), (0, 0));
+        assert_eq!(p.recommend.count, 0);
     }
 }
 

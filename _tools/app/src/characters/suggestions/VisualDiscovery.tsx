@@ -1,4 +1,3 @@
-import { invoke } from "@tauri-apps/api/core";
 import { CheckIcon, MagnifyingGlassPlusIcon } from "@heroicons/react/24/outline";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { assetUrl, thumbnailUrl } from "../../assets/mediaUrl";
@@ -10,14 +9,12 @@ import { Checkbox } from "../../shared/ui/Checkbox";
 import { Select } from "../../shared/ui/Select";
 import { Dialog } from "../../shared/ui/Dialog";
 import { Field, TextInput } from "../../shared/ui/TextInput";
-import type { CharacterTarget } from "../api";
-import { CHARACTER_SUGGESTIONS_CHANGED_EVENT, suggestionName } from "./client";
+import { discoveryApi, suggestionApi, suggestionName, type IgnoredTag, type SuggestionApi } from "./client";
+import { useDiscoveryResults } from "./useDiscoveryResults";
 import { DiscoveryHint } from "./IdentityHint";
 import { useDiscoveryHint } from "./identitySuggestions";
+import { groupKey, signature, pair, matchTarget, type Example, type Group, type Destination } from "./unifiedDiscovery";
 import "./VisualDiscovery.css";
-
-import { groupKey, signature, unify, pair, matchTarget, type Example, type Group, type Inbox, type Result, type Destination } from "./unifiedDiscovery";
-import type { SuggestionApi, IgnoredTag } from "./client";
 
 // Mix central examples first so each appearance can contribute to the eight reference slots.
 function interleave(groups: Example[][]) {
@@ -29,7 +26,6 @@ function interleave(groups: Example[][]) {
 }
 type Draft = { name?: string; added: string[]; showAll: boolean; destination?: string; remember?: boolean; groupId?: string };
 const toggle = (items: string[], id: string) => items.includes(id) ? items.filter(x => x !== id) : [...items, id];
-const empty: Inbox = { seeds: [], targets: [], decided: [] };
 function readLater(key: string): string[] {
   try {
     const saved = JSON.parse(localStorage.getItem(key) ?? "[]");
@@ -50,16 +46,13 @@ function DiscoverySettings({ remember, saving, onChange }: {
   </AnchoredPanel>;
 }
 
-export function VisualDiscovery({ onSaved, api, active = true, scope = "", onCount, ignored = [], onIgnore, onRestore }: {
+export function VisualDiscovery({ onSaved, api = suggestionApi, active = true, scope = "", onCount, ignored = [], onIgnore, onRestore }: {
   onSaved(): void; api?: SuggestionApi; active?: boolean; scope?: string; onCount?(n: number): void;
   ignored?: IgnoredTag[]; onIgnore?(tag: string): void; onRestore?(): void;
 }) {
   const storage = "lakomics.discovery.later.v1." + scope;
   const [later, setLater] = useState(() => readLater(storage));
   const [deferred, setDeferred] = useState(false);
-  const [inbox, setInbox] = useState<Inbox>();
-  const [scan, setScan] = useState<Result>({ groups: [] });
-  const [reading, setReading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [current, setCurrent] = useState("");
   const [error, setError] = useState("");
@@ -71,49 +64,11 @@ export function VisualDiscovery({ onSaved, api, active = true, scope = "", onCou
   const [saved, setSaved] = useState<Destination[]>([]);
   const [done, setDone] = useState<string[]>([]);
   const [folders, setFolders] = useState<Awaited<ReturnType<SuggestionApi["groups"]>>>([]);
-  const [round, setRound] = useState(0);
-  const [started, setStarted] = useState(active);
-  useEffect(() => { if (active) setStarted(true); }, [active]);
-  useEffect(() => {
-    if (!started) return;
-    let live = true;
-    const timer = setTimeout(async () => {
-      setReading(true);
-      setError("");
-      try {
-        const fast = api ? await invoke<Inbox>("discovery_inbox") : empty;
-        if (!live) return;
-        setInbox(fast);
-        let found: Result;
-        try { found = await invoke<Result>("discover_characters", { withNames: true }); }
-        catch {
-          if (!live) return;
-          found = await invoke<Result>("discover_characters", { withNames: false });
-          if (live) setError("이름 비교를 마치지 못해 태그와 외형으로 찾은 제안만 보여요.");
-        }
-        if (live) setScan(found);
-      } catch (reason) {
-        if (live) setError(commandErrorMessage(reason, "제안을 모두 불러오지 못했어요."));
-      } finally { if (live) setReading(false); }
-    }, 0);
-    return () => { live = false; clearTimeout(timer); };
-  }, [started, api, round]);
-
-  // Restoring an ignored name can bring back seeds absent from the initial query.
-  const previousIgnored = useRef(ignored);
-  useEffect(() => {
-    const restored = previousIgnored.current.some(old => !ignored.some(i => i.tag === old.tag));
-    previousIgnored.current = ignored;
-    if (!restored || !inbox || !api) return;
-    let live = true;
-    void invoke<Inbox>("discovery_inbox").then(value => { if (live) setInbox(value); },
-      reason => { if (live) setError(commandErrorMessage(reason, "되돌린 제안을 불러오지 못했어요.")); });
-    return () => { live = false; };
-  }, [ignored, inbox, api]);
-
-  const decisions = useMemo(() => new Set(inbox?.decided.map(([a,t]) => pair(a,t))), [inbox]);
-  const all = useMemo(() => unify(inbox ?? empty, scan, decisions), [inbox, scan, decisions]);
-  const destinations = useMemo(() => [...saved, ...(scan.targets ?? inbox?.targets ?? []).filter(t => !saved.some(s => s.id === t.id))], [inbox, scan, saved]);
+  const { loaded, all, decisions, targets: discovered, skipped, reading, restart } = useDiscoveryResults(active, ignored, setError);
+  const destinations = useMemo(() => {
+    const savedIds = new Set(saved.map(t => t.id));
+    return [...saved, ...(discovered ?? []).filter(t => !savedIds.has(t.id))];
+  }, [discovered, saved]);
   const [pinned, setPinned] = useState<Group>();
   const itemRef = useRef<HTMLButtonElement>(null);
   const pages = useMemo(() => {
@@ -127,7 +82,7 @@ export function VisualDiscovery({ onSaved, api, active = true, scope = "", onCou
     return [ready, held];
   }, [all, later, done, ignored, saved, deferred, pinned]);
   const [ready, held] = pages;
-  useEffect(() => { if (inbox) onCount?.(ready.length); }, [onCount, inbox, ready.length]);
+  useEffect(() => { if (loaded) onCount?.(ready.length); }, [onCount, loaded, ready.length]);
   const groups = deferred ? held : ready;
   // Keep the selection stable when a slower pass arrives. Never check newly arrived
   // images under a user who is already editing or about to press Register.
@@ -166,7 +121,7 @@ export function VisualDiscovery({ onSaved, api, active = true, scope = "", onCou
   useEffect(() => {
     let live = true;
     setFolders([]);
-    if (api && seriesId) void api.groups(seriesId).then(value => { if (live) setFolders(value); },
+    if (seriesId) void api.groups(seriesId).then(value => { if (live) setFolders(value); },
       () => { if (live) setError("그룹을 불러오지 못했어요."); });
     return () => { live = false; };
   }, [api, seriesId]);
@@ -209,18 +164,18 @@ export function VisualDiscovery({ onSaved, api, active = true, scope = "", onCou
   }
   function reload() {
     resetHints(); choose(); setDrafts({}); setSelectionEdits({}); setSaved([]); setDone([]);
-    setScan({ groups: [] }); setInbox(undefined); setRound(r => r + 1);
+    restart();
   }
   async function register() {
     if (!group || saving || !valid || !selected.length || !displayName.trim()) return;
     setSaving(true); setError(""); setNotice("");
     try {
-      const target = await invoke<CharacterTarget>("register_discovery", { request: {
+      const target = await discoveryApi.register({
         seriesId: group.seriesId, displayName: displayName.trim(), images: selected,
         ...(!existing && draft.groupId && { groupId: draft.groupId }),
         ...(existing && { existing: { id: existing.id, revision: existing.revision } }),
         ...(remember && { linkTag: tag }),
-      } });
+      });
       const tags = [...(existing?.tags ?? [])];
       if (remember && tag) tags.push(tag);
       const saved = { id: target.id, seriesId: group.seriesId, name: target.displayName, revision: target.revision, tags };
@@ -228,7 +183,6 @@ export function VisualDiscovery({ onSaved, api, active = true, scope = "", onCou
       setDone(list => [...list, ...combined.map(groupKey)]);
       choose(next);
       setNotice(target.displayName + " · " + selected.length + "장 등록 완료");
-      window.dispatchEvent(new Event(CHARACTER_SUGGESTIONS_CHANGED_EVENT));
       onSaved();
     } catch (reason) {
       setError(commandErrorMessage(reason, "등록하지 못했어요. 이미지를 확인해 주세요."));
@@ -246,9 +200,9 @@ export function VisualDiscovery({ onSaved, api, active = true, scope = "", onCou
           <Button size="sm" variant="ghost" disabled={reading || saving} onClick={reload}>다시 찾기</Button>
         </div>
         {error && <p role="alert">{error}</p>}
-        {!!scan.skipped && <small>이미지 {scan.skipped}장의 이름을 읽지 못했어요.</small>}
-        {!reading && inbox && !group && <p>{deferred ? "보류한 제안이 없어요." : "추천을 모두 확인했어요."}</p>}
-        {inbox && group && <div className="visual-discovery__workspace">
+        {!!skipped && <small>이미지 {skipped}장의 이름을 읽지 못했어요.</small>}
+        {!reading && loaded && !group && <p>{deferred ? "보류한 제안이 없어요." : "추천을 모두 확인했어요."}</p>}
+        {loaded && group && <div className="visual-discovery__workspace">
           <div className="visual-discovery__list" aria-label="캐릭터 제안">
             {groups.map((g, i) => <button type="button" key={groupKey(g)}
               ref={g === group ? itemRef : undefined}

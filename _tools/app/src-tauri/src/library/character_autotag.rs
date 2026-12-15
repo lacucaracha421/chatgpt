@@ -104,6 +104,15 @@ pub(super) fn evidence_row(
         .transpose()
 }
 
+/// A new candidate or decision invalidates an earlier "finished" mark.
+pub(super) fn reopen_character_review(connection: &Connection, asset_id: &str) -> Result<()> {
+    connection.execute(
+        "DELETE FROM character_review_completions WHERE asset_id=?1",
+        [asset_id],
+    )?;
+    refresh_character_review_state(connection, asset_id)
+}
+
 pub(super) fn refresh_character_review_state(
     connection: &Connection,
     asset_id: &str,

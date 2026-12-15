@@ -20,9 +20,6 @@ export type TaggerReviewSummary = {
 };
 export type TaggerReviewPreview = {
   previewToken: string;
-  veto: TaggerReviewSummary;
-  /** Veto pairs skipped: 참조로 쓰는 이미지라 건너뜀. */
-  skippedReferences: TaggerReviewSummary;
   recommend: TaggerReviewSummary;
 };
 /** Existing character_review_page predictions expose this as their evidence.

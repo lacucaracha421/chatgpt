@@ -282,7 +282,7 @@ it("opens the unsorted series view from a plain folder once its suggestion cards
   expect(series.closest("[data-preparing]")).not.toBeNull();
   expect(screen.getByRole("region", { name: "엔필" })).toBeInTheDocument();
   await act(async () => { suggestions.resolve([{ tag: "new_suggestion", seriesId: "series", seriesName: "Series", imageCount: 7,
-    bothCount: 7, canaryCount: 7, pixaiCount: 7, insideCount: 7, sampleAssetIds: ["sample-a"] }]); });
+    insideCount: 7, sampleAssetIds: ["sample-a"] }]); });
   await waitFor(() => expect(series.closest("[data-preparing]")).toBeNull());
   expect(browser("엔필")).toBeNull();
   expect(screen.getByRole("button", { name: /new suggestion 제안 7장/ })).toBeVisible();

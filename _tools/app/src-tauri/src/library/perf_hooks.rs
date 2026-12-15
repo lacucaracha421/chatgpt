@@ -158,11 +158,8 @@ pub fn auto_tag_import(library: &Library, path: &Path) -> Result<Value, String> 
     let import_ms = ms(phase);
     library.character_changes.suggestion_inputs_changed();
     let phase = Instant::now();
-    let preview = super::tagger_review::preview_on(&c).map_err(|e| e.to_string())?;
-    let preview_ms = ms(phase);
-    let phase = Instant::now();
-    let applied = library
-        .apply_tagger_review_on(&mut c, &preview.preview_token)
+    let recommend = library
+        .apply_imported_recommendations(&mut c)
         .map_err(|e| e.to_string())?;
     let apply_ms = ms(phase);
     drop(c);
@@ -170,7 +167,7 @@ pub fn auto_tag_import(library: &Library, path: &Path) -> Result<Value, String> 
     let held_ms = ms(held);
     drop(prepared);
     Ok(
-        json!({"summary": summary, "veto": applied.veto.count, "recommend": applied.recommend.count, "guardHeldMs": held_ms, "totalMs": ms(total), "prepareMs": prepare_ms, "importMs": import_ms, "previewMs": preview_ms, "applyMs": apply_ms}),
+        json!({"summary": summary, "veto": 0, "recommend": recommend, "guardHeldMs": held_ms, "totalMs": ms(total), "prepareMs": prepare_ms, "importMs": import_ms, "previewMs": 0, "applyMs": apply_ms}),
     )
 }
 

@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 import { suggestionApi } from "./client";
 import { VisualDiscovery } from "./VisualDiscovery";
@@ -9,11 +9,18 @@ vi.mock("@tauri-apps/api/core", async importOriginal => ({
   ...await importOriginal<typeof import("@tauri-apps/api/core")>(), invoke: vi.fn(),
 }));
 
-afterEach(() => { vi.mocked(invoke).mockReset(); });
+beforeEach(() => { vi.spyOn(suggestionApi, "groups").mockResolvedValue([]); });
+afterEach(() => { vi.restoreAllMocks(); vi.mocked(invoke).mockReset(); });
+
+function visualResults(scan: unknown) {
+  return vi.mocked(invoke)
+    .mockResolvedValueOnce({ seeds: [], targets: [], decided: [] })
+    .mockResolvedValueOnce(scan);
+}
 
 it("registers only the checked examples under the inferred series with their original hashes", async () => {
   const images = ["a", "b", "c"].map(assetId => ({ assetId, contentHash: assetId.repeat(64) }));
-  vi.mocked(invoke).mockResolvedValueOnce({
+  visualResults({
     eligible: 3, usable: 3, groups: [{ seriesId: "s", seriesName: "시리즈", images, seriesIndex: 0, nearest: [], strong: 0 }],
   }).mockImplementation(async command => command === "register_discovery" ? { displayName: "새봄", manualOnly: true } : null);
   const saved = vi.fn();
@@ -31,7 +38,7 @@ it("registers only the checked examples under the inferred series with their ori
 it("prepares the next group and registers the current suggestion only on confirmation", async () => {
   const images = ["a", "b", "c", "d"].map(assetId => ({ assetId, contentHash: assetId.repeat(64) }));
   const next = ["e", "f"].map(assetId => ({ assetId, contentHash: assetId.repeat(64) }));
-  vi.mocked(invoke).mockResolvedValueOnce({
+  visualResults({
     eligible: 6, usable: 6, groups: [
       { seriesId: "s", seriesName: "천국", images, seriesIndex: 0, nearest: [], strong: 0 },
       { seriesId: "t", seriesName: "루리", images: next, seriesIndex: 0, nearest: [], strong: 0 },
@@ -59,7 +66,7 @@ it("drops the old suggestion when samples change and keeps edits made while wait
   const images = ["a", "b", "c"].map(assetId => ({ assetId, contentHash: assetId.repeat(64) }));
   let resolve!: (hint: unknown) => void;
   const pending = new Promise(done => { resolve = done; });
-  vi.mocked(invoke).mockResolvedValueOnce({
+  visualResults({
     eligible: 3, usable: 3, groups: [{ seriesId: "s", seriesName: "시리즈", images, seriesIndex: 0, nearest: [], strong: 0 }],
   }).mockResolvedValueOnce({ work: "sky", character: "yuna_(sky)" }).mockReturnValueOnce(pending);
   const user = userEvent.setup();
@@ -84,7 +91,7 @@ it("combines only chosen groups from the same series and keeps exclusions when s
     group("a", "Sky", 0, [1, 2], 1), group("b", "Sky", 1, [0, 2]),
     group("c", "Sky", 2, [1, 0]), group("d", "Sea", 0, []),
   ];
-  vi.mocked(invoke).mockResolvedValueOnce({ eligible: 12, usable: 12, groups: [b, other, a, c] })
+  visualResults({ eligible: 12, usable: 12, groups: [b, other, a, c] })
     .mockImplementation(async command => command === "register_discovery" ? { displayName: "민트", manualOnly: false } : null);
   const user = userEvent.setup();
   render(<VisualDiscovery onSaved={vi.fn()} />);
@@ -109,7 +116,7 @@ it("shows the closest sibling first even below the recommendation threshold and 
     nearest: [[2, 1], [0, 2], [0, 1]][index],
     images: Array.from({ length: size }, (_, j) => ({ assetId: index + "-" + j, contentHash: "h" })),
   }));
-  vi.mocked(invoke).mockResolvedValueOnce({ eligible: 11, usable: 11, groups });
+  visualResults({ eligible: 11, usable: 11, groups });
   const user = userEvent.setup();
   render(<VisualDiscovery onSaved={vi.fn()} />);
   expect(await screen.findByRole("button", { name: "1번째 묶음 2장 함께 등록" })).toBeEnabled();
@@ -120,7 +127,7 @@ it("shows the closest sibling first even below the recommendation threshold and 
 it("offers the linked character for name groups and leaves the outlier unchecked", async () => {
   const images = ["a", "b", "c"].map(assetId => ({ assetId, contentHash: assetId.repeat(64) }));
   const tag = "lucy_(reverse:1999)";
-  vi.mocked(invoke).mockResolvedValueOnce({ eligible: 3, usable: 3, named: true,
+  visualResults({ eligible: 3, usable: 3, named: true,
       targets: [{ id: "old", name: "내 루시", seriesId: "s", revision: 4, tags: [tag] }],
       groups: [{ seriesId: "s", seriesName: "리버스", images, seriesIndex: 0, nearest: [], strong: 0,
         byName: true, reviewIds: ["c"], nameTag: tag }],
@@ -138,7 +145,7 @@ it("offers the linked character for name groups and leaves the outlier unchecked
 
 it("keeps name linking in settings and respects opting out before changing the destination", async () => {
   const images = [{ assetId: "a", contentHash: "h" }];
-  vi.mocked(invoke).mockResolvedValueOnce({
+  visualResults({
     groups: [{ seriesId: "s", seriesName: "리버스", nameTag: "lucy_(reverse:1999)", images, seriesIndex: 0, nearest: [], strong: 0 }],
     targets: [{ id: "old", name: "윌로우", seriesId: "s", revision: 4, tags: [] }],
   }).mockResolvedValueOnce({ id: "old", displayName: "윌로우", revision: 5 });
@@ -166,7 +173,7 @@ it("combines identical tags automatically and remembers a corrected Korean name"
     strong: 1, nameTag: i === 1 ? "melania_(reverse:1999)" : tag,
     images: [0, 1].map(n => ({ assetId: i + "-" + n, contentHash: "h" })),
   }));
-  vi.mocked(invoke).mockResolvedValueOnce({ eligible: 6, usable: 6, groups, named: true })
+  visualResults({ eligible: 6, usable: 6, groups, named: true })
     .mockResolvedValue({ work: "reverse:1999", character: tag });
   const user = userEvent.setup();
   render(<VisualDiscovery onSaved={vi.fn()} />);
@@ -195,8 +202,7 @@ it("keeps a single strong image, skips decided pairs and never checks late addit
     if (cmd === "discover_characters") return analysis;
     return null;
   });
-  const api = { ...suggestionApi, groups: vi.fn().mockResolvedValue([]) };
-  const view = (active: boolean) => <VisualDiscovery api={api} active={active} onSaved={vi.fn()} />;
+  const view = (active: boolean) => <VisualDiscovery active={active} onSaved={vi.fn()} />;
   const mounted = render(view(false));
   expect(invoke).not.toHaveBeenCalled();
   mounted.rerender(view(true));
@@ -213,10 +219,9 @@ it("keeps a single strong image, skips decided pairs and never checks late addit
 it("postpones only the reviewed set across a restart and brings it back for a new image", async () => {
   const seed = { seriesId: "s", seriesName: "리버스", tag: "lucy_(reverse:1999)", assetId: "one", contentHash: "hash", score: .99 };
   const seeds = [seed];
-  const api = { ...suggestionApi, groups: vi.fn().mockResolvedValue([]) };
   vi.mocked(invoke).mockImplementation(async cmd => cmd === "discovery_inbox"
     ? { seeds: [...seeds], targets: [], decided: [] } : { groups: [] });
-  const open = () => render(<VisualDiscovery scope="review-test" api={api} onSaved={vi.fn()} />);
+  const open = () => render(<VisualDiscovery scope="review-test" onSaved={vi.fn()} />);
   const user = userEvent.setup();
   const first = open();
   await user.click(await screen.findByRole("button", { name: "보류하기" }));

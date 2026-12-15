@@ -5,16 +5,17 @@ import { libraryGateway } from "../../library/client";
 import type { ClassificationEntry } from "../../library/types";
 import dictionary from "./suggest-ko.json";
 import { modelName } from "../modelNames";
+import type { Example, Inbox, Result } from "./unifiedDiscovery";
 
 export const CHARACTER_SUGGESTIONS_CHANGED_EVENT = "lakomics-character-suggestions-changed";
 
 export type Suggestion = {
-  tag: string; imageCount: number; bothCount: number; pixaiCount: number; canaryCount: number;
+  tag: string; imageCount: number;
   sampleAssetIds: string[]; seriesId: string | null; seriesName: string | null; insideCount: number;
   /** Current thumbnail revisions of the samples by id (absent: no thumbnail), for cacheable URLs. */
   sampleThumbnailRevisions?: Record<string, string>;
 };
-export type SuggestionImage = { assetId: string; assetHash: string; pixaiScore: number; canaryScore: number; insideSeries: boolean; solo: boolean };
+export type SuggestionImage = { assetId: string; assetHash: string; pixaiScore: number; insideSeries: boolean; solo: boolean };
 export type SuggestionDetail = { images: SuggestionImage[]; previewToken: string; referenceIds: string[] };
 export type IgnoredTag = { tag: string; ignoredAt: string };
 export type SuggestionResult = { target: CharacterTarget; queuedCount: number };
@@ -36,11 +37,23 @@ export type SuggestionApi = {
   context(): Promise<SuggestionContext>;
   groups(seriesId: string): Promise<CharacterGroup[]>;
 };
-async function mutation(command: string, request: RegisterSuggestion | MergeSuggestion): Promise<SuggestionResult> {
-  const result = await invoke<SuggestionResult>(command, { request });
+async function mutation<T = SuggestionResult>(command: string, request: RegisterSuggestion | MergeSuggestion | DiscoveryRegistration): Promise<T> {
+  const result = await invoke<T>(command, { request });
   window.dispatchEvent(new Event(CHARACTER_SUGGESTIONS_CHANGED_EVENT));
   return result;
 }
+type DiscoveryRegistration = {
+  seriesId: string; displayName: string; images: Example[];
+  existing?: Pick<CharacterTarget, "id" | "revision">;
+  groupId?: string; linkTag?: string;
+};
+
+export const discoveryApi = {
+  inbox: () => invoke<Inbox>("discovery_inbox"),
+  scan: (withNames: boolean) => invoke<Result>("discover_characters", { withNames }),
+  register: (request: DiscoveryRegistration) => mutation<CharacterTarget>("register_discovery", request),
+};
+
 export const suggestionApi: SuggestionApi = {
   previewRegistration: request => invoke("character_registration_preview", { request }),
   list: minimum => invoke("character_suggestions", { minimum }),

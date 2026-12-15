@@ -371,7 +371,7 @@ it("keeps normal series browsing free of review and exclusion work", async () =>
 
 it("renders characters, suggestions, and folders in one shelf with the label actions nearby", async () => {
   vi.spyOn(suggestionApi, "list").mockResolvedValue([{
-    tag: "new_character", imageCount: 16, bothCount: 16, pixaiCount: 16, canaryCount: 16,
+    tag: "new_character", imageCount: 16,
     sampleAssetIds: [], seriesId: "series", seriesName: "블루 아카이브", insideCount: 16,
   }]);
   await mount(undefined, false, [], undefined, false, { folders: [{ classificationId: "machines", thumbnailAssetId: "asset-5" }] });
@@ -390,7 +390,7 @@ it("renders characters, suggestions, and folders in one shelf with the label act
 
 it("keeps suggestion nodes, images and render counts stable when folder icons are hovered", async () => {
   const list = vi.spyOn(suggestionApi, "list").mockResolvedValue([{
-    tag: "new_character", imageCount: 16, bothCount: 16, pixaiCount: 16, canaryCount: 16,
+    tag: "new_character", imageCount: 16,
     sampleAssetIds: ["sample-1", "sample-2"], seriesId: "series", seriesName: "블루 아카이브", insideCount: 16,
   }]);
   const tileRender = vi.spyOn(suggestionComponents, "CharacterSuggestionTile");

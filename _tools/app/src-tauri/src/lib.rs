@@ -597,7 +597,7 @@ pub fn run() {
             commands::characters::character_shadow_review_summary,
             commands::characters::character_confirm_revision,
             commands::characters::character_confirm_counts,
-            commands::characters::claude_member_recommendations,
+            commands::characters::saved_member_recommendations,
             commands::characters::character_shadow_backfill_start,
             commands::characters::character_shadow_backfill_status,
             commands::characters::character_shadow_backfill_cancel,

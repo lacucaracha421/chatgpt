@@ -75,13 +75,13 @@ export function previewCharacterBrowse(args: Record<string, unknown>, assets: re
 /** The 기타 suggestions: the series' own reads one known name on 7 images; the Victoria group's reads an unlisted name; the 기타-only group reads one known name on 6. */
 export function previewExtrasSuggestions(targetId: string) {
   if (targetId === "x-series") {
-    return [{ tag: "wise_(zenless_zone_zero)", imageCount: 7, bothCount: 5, pixaiCount: 6, canaryCount: 6, assetIds: rangeIds([121, 127]) }];
+    return [{ tag: "wise_(zenless_zone_zero)", imageCount: 7, assetIds: rangeIds([121, 127]) }];
   }
   if (targetId === "x-group-victoria") {
-    return [{ tag: "hoshimi_miyabi_(zenless_zone_zero)", imageCount: 12, bothCount: 9, pixaiCount: 11, canaryCount: 10, assetIds: rangeIds([101, 112]) }];
+    return [{ tag: "hoshimi_miyabi_(zenless_zone_zero)", imageCount: 12, assetIds: rangeIds([101, 112]) }];
   }
   if (targetId === "x-group-trainees") {
-    return [{ tag: "nicole_demara_(zenless_zone_zero)", imageCount: 6, bothCount: 5, pixaiCount: 6, canaryCount: 5, assetIds: rangeIds([231, 236]) }];
+    return [{ tag: "nicole_demara_(zenless_zone_zero)", imageCount: 6, assetIds: rangeIds([231, 236]) }];
   }
   return [];
 }
@@ -92,18 +92,18 @@ export function previewExtrasSuggestions(targetId: string) {
  */
 export function previewCharacterSuggestions(minimum: number) {
   const samples = (first: number) => rangeIds([first, first + 3]);
-  const row = (tag: string, imageCount: number, bothCount: number, insideCount: number, first: number, seriesId: string | null, seriesName: string | null) =>
-    ({ tag, imageCount, bothCount, pixaiCount: imageCount, canaryCount: bothCount, sampleAssetIds: samples(first), seriesId, seriesName, insideCount });
+  const row = (tag: string, imageCount: number, insideCount: number, first: number, seriesId: string | null, seriesName: string | null) =>
+    ({ tag, imageCount, sampleAssetIds: samples(first), seriesId, seriesName, insideCount });
   const rows = [
-    row("blonney", 9, 0, 9, 11, PREVIEW_CHARACTER_SERIES_ID, "젠레스 존 제로"),
-    row("hornet_(hollow_knight)", 8, 8, 2, 21, PREVIEW_CHARACTER_SERIES_ID, "젠레스 존 제로"),
-    row("sophia_(reverse:1999)", 8, 5, 8, 31, PREVIEW_CHARACTER_SERIES_ID, "젠레스 존 제로"),
-    row("dairin", 9, 7, 9, 41, PREVIEW_CHARACTER_SERIES_ID, "젠레스 존 제로"),
-    row("soldier_11_(zenless_zone_zero)", 9, 4, 9, 51, "class-reverse", "리버스"),
-    row("ukinami_yuzuha", 9, 9, 9, 61, "class-reverse", "리버스"),
-    row("koharu_rika", 5, 2, 5, 71, "class-reverse", "리버스"),
-    row("belle_(swimsuit)", 8, 1, 0, 81, "class-reverse", "리버스"),
-    row("canary_only_character", 6, 0, 0, 91, null, null),
+    row("blonney", 9, 9, 11, PREVIEW_CHARACTER_SERIES_ID, "젠레스 존 제로"),
+    row("hornet_(hollow_knight)", 8, 2, 21, PREVIEW_CHARACTER_SERIES_ID, "젠레스 존 제로"),
+    row("sophia_(reverse:1999)", 8, 8, 31, PREVIEW_CHARACTER_SERIES_ID, "젠레스 존 제로"),
+    row("dairin", 9, 9, 41, PREVIEW_CHARACTER_SERIES_ID, "젠레스 존 제로"),
+    row("soldier_11_(zenless_zone_zero)", 9, 9, 51, "class-reverse", "리버스"),
+    row("ukinami_yuzuha", 9, 9, 61, "class-reverse", "리버스"),
+    row("koharu_rika", 5, 5, 71, "class-reverse", "리버스"),
+    row("belle_(swimsuit)", 8, 0, 81, "class-reverse", "리버스"),
+    row("unfiled_character", 6, 0, 91, null, null),
   ];
   return rows.filter(item => item.imageCount >= minimum);
 }

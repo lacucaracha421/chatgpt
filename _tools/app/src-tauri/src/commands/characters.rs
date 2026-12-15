@@ -1352,7 +1352,7 @@ pub async fn character_registration_preview(request: crate::library::character_c
 
 /// Existing recommendations remain readable after retiring external inference.
 #[tauri::command]
-pub async fn claude_member_recommendations(state: State<'_, AppState>) -> Result<Vec<crate::library::character_shadow_review::ShadowReviewItem>,CommandError> {
+pub async fn saved_member_recommendations(state: State<'_, AppState>) -> Result<Vec<crate::library::character_shadow_review::ShadowReviewItem>,CommandError> {
     let library=current_required(state)?;
     tauri::async_runtime::spawn_blocking(move || library.member_recommendations()).await.map_err(|_|super::background_task_error())?.map_err(Into::into)
 }

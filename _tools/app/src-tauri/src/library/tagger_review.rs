@@ -1,8 +1,5 @@
-//! Dual-tagger preview/apply, also used after an enabled machine-local inbox import.
-//! No inference jobs run here.
-//! Vetoes append an automatic `cleared` decision; the existing B36 and S36
-//! decision guards treat that as a durable stop, even after a later import.
-//! Recommendations await a person unless S36 and both taggers agree; agreed pairs are placed.
+//! PixAI can recommend an undecided pair. Only the separate agreement policy may
+//! place it automatically. Historical vetoes remain readable until a person decides.
 use super::auto_tags::CONTENT_RATING_SQL;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -46,9 +43,6 @@ pub struct Summary {
 #[serde(rename_all = "camelCase")]
 pub struct Preview {
     pub preview_token: String,
-    pub veto: Summary,
-    /// Veto pairs protected because the image is a user-picked reference.
-    pub skipped_references: Summary,
     pub recommend: Summary,
 }
 
@@ -208,43 +202,32 @@ struct Pair {
     asset_id: String,
     asset_hash: String,
     pixai: f64,
-    canary: f64,
-    decision_sequence: Option<i64>,
 }
 
-// Each model may know different costume variants. Require at least one mapped
-// character tag in EACH vocabulary and completion by BOTH models, then take each
-// model's maximum over ALL mapped tags. Unprocessed assets are never negative evidence.
+// A character may have several matching tags (for example, a costume).
+// Rank the pair once by its strongest PixAI score, before counting or applying it.
 const PAIRS_SQL: &str = r#"
 WITH seeds AS (
- -- A single name can suggest a review, never veto a placement.
- SELECT m.target_id,s.asset_id FROM asset_tagger_character_scores s
+ SELECT m.target_id,s.asset_id,MAX(s.score) AS pixai
+ FROM asset_tagger_character_scores s
  JOIN character_target_tagger_tags m ON m.tag=s.tag
  WHERE s.source='pixai' AND s.score>=0.85
-), known AS (
- SELECT t.id,t.display_name,t.series_classification_id,c.name
- FROM character_targets t JOIN classification_entries c ON c.id=t.series_classification_id
- WHERE t.role='character' AND EXISTS(SELECT 1 FROM character_target_tagger_tags m JOIN tagger_character_vocabulary v ON v.tag=m.tag WHERE m.target_id=t.id AND v.source='pixai')
-), scored AS (
- SELECT t.*,a.id asset_id,a.content_hash,
- COALESCE((SELECT MAX(s.score) FROM character_target_tagger_tags m JOIN asset_tagger_character_scores s ON s.tag=m.tag AND s.asset_id=a.id AND s.source='pixai' WHERE m.target_id=t.id),0) pixai,
- 0.0 canary,
- (SELECT MAX(d.sequence) FROM character_decisions d WHERE d.target_id=t.id AND d.source_asset_id=a.id) seq
- FROM seeds seed CROSS JOIN known t ON t.id=seed.target_id
- CROSS JOIN assets a ON a.id=seed.asset_id
+ GROUP BY m.target_id,s.asset_id
+)
+SELECT t.id,t.display_name,t.series_classification_id,c.name,a.id,a.content_hash,seed.pixai
+ FROM seeds seed
+ JOIN character_targets t ON t.id=seed.target_id AND t.role='character'
+ JOIN classification_entries c ON c.id=t.series_classification_id
+ JOIN assets a ON a.id=seed.asset_id AND a.status='normal' AND a.media_kind='image'
  JOIN asset_tagger_coverage p ON p.asset_id=seed.asset_id AND p.source='pixai'
- WHERE p.source='pixai' AND a.status='normal' AND a.media_kind='image'
+ WHERE EXISTS(SELECT 1 FROM character_target_tagger_tags m JOIN tagger_character_vocabulary v ON v.tag=m.tag WHERE m.target_id=t.id AND v.source='pixai')
  AND NOT EXISTS(SELECT 1 FROM character_tagger_candidates q WHERE q.target_id=t.id AND q.asset_id=a.id AND q.asset_hash=a.content_hash)
  AND NOT EXISTS(SELECT 1 FROM character_series_asset_exclusions x WHERE x.series_id=t.series_classification_id AND x.asset_id=a.id)
  AND NOT EXISTS(SELECT 1 FROM asset_classifications ac JOIN character_excluded_folders f ON f.id=ac.classification_id WHERE ac.asset_id=a.id)
-)
-SELECT s.id,s.display_name,s.series_classification_id,s.name,s.asset_id,s.content_hash,s.pixai,s.canary,s.seq,
- 'recommendation'
- FROM scored s
- WHERE (s.pixai>=0.85 AND s.seq IS NULL
-     AND NOT EXISTS(SELECT 1 FROM character_references r WHERE r.target_id=s.id AND r.asset_id=s.asset_id)
-     AND NOT EXISTS(SELECT 1 FROM character_learned_references r WHERE r.target_id=s.id AND r.asset_id=s.asset_id))
- ORDER BY s.id,s.asset_id
+ AND NOT EXISTS(SELECT 1 FROM character_decisions d WHERE d.target_id=t.id AND d.source_asset_id=a.id)
+ AND NOT EXISTS(SELECT 1 FROM character_references r WHERE r.target_id=t.id AND r.asset_id=a.id)
+ AND NOT EXISTS(SELECT 1 FROM character_learned_references r WHERE r.target_id=t.id AND r.asset_id=a.id)
+ ORDER BY t.id,a.id
 "#;
 
 fn summary(pairs: &[Pair]) -> Summary {
@@ -286,14 +269,10 @@ fn summary(pairs: &[Pair]) -> Summary {
     }
 }
 
-fn preview_in(c: &Connection) -> Result<(Preview, Vec<Pair>, Vec<Pair>)> {
-    let mut veto = Vec::new();
-    let mut skipped_references = Vec::new();
-    let mut recommend = Vec::new();
+fn recommendation_pairs(c: &Connection) -> Result<Vec<Pair>> {
     let mut statement = c.prepare(PAIRS_SQL)?;
-    let mut rows = statement.query([])?;
-    while let Some(row) = rows.next()? {
-        let pair = Pair {
+    let rows = statement.query_map([], |row| {
+        Ok(Pair {
             target_id: row.get(0)?,
             target_name: row.get(1)?,
             series_id: row.get(2)?,
@@ -301,23 +280,16 @@ fn preview_in(c: &Connection) -> Result<(Preview, Vec<Pair>, Vec<Pair>)> {
             asset_id: row.get(4)?,
             asset_hash: row.get(5)?,
             pixai: row.get(6)?,
-            canary: row.get(7)?,
-            decision_sequence: row.get(8)?,
-        };
-        match row.get::<_, String>(9)?.as_str() {
-            "veto" => veto.push(pair),
-            "skipped_reference" => skipped_references.push(pair),
-            _ => recommend.push(pair),
-        }
-    }
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+fn preview_in(c: &Connection, pairs: &[Pair]) -> Result<Preview> {
     let mut hash = Sha256::new();
-    hash.update(b"pixai-review-v2:0.85");
+    hash.update(b"pixai-review-v3:0.85");
     hash.update(super::library_id_on(c)?.as_bytes());
-    hash.update(serde_json::to_vec(&(
-        &veto,
-        &recommend,
-        &skipped_references,
-    ))?);
+    hash.update(serde_json::to_vec(pairs)?);
     // Also bind the inputs: equal counts/pairs after reimport, score changes below
     // thresholds, renamed mappings, reference changes and decisions on other pairs
     // must not authorize application of an older preview. These are metadata reads.
@@ -345,13 +317,10 @@ fn preview_in(c: &Connection) -> Result<(Preview, Vec<Pair>, Vec<Pair>)> {
             hash.update(value.as_bytes()); hash.update(b"\n");
         }
     }
-    let preview = Preview {
+    Ok(Preview {
         preview_token: hash.finalize().iter().map(|b| format!("{b:02x}")).collect(),
-        veto: summary(&veto),
-        skipped_references: summary(&skipped_references),
-        recommend: summary(&recommend),
-    };
-    Ok((preview, veto, recommend))
+        recommend: summary(pairs),
+    })
 }
 
 impl Library {
@@ -417,8 +386,7 @@ impl Library {
                     .get(&row.target_id)
                     .ok_or(Error::NotFound)?
                     .clone();
-                // S36 does not persist its winning crop, so every series shows the B36
-                // winner; the UI labels it B36.
+                // A saved scan can supply a crop even for an older pending pair.
                 let crop = review_crop(
                     row.scan_result.as_deref(),
                     row.asset.width,
@@ -504,16 +472,13 @@ impl Library {
         targets
             .into_iter()
             .map(|(id, (series, enabled, manual_only, references))| {
-                let fingerprint = Sha256::digest(serde_json::to_vec(&(
+                let fingerprint = super::characters::target_fingerprint(
                     &id,
-                    series,
+                    series.as_deref(),
                     enabled,
                     manual_only,
-                    references,
-                ))?)
-                .iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect();
+                    &references,
+                )?;
                 Ok((id, fingerprint))
             })
             .collect()
@@ -522,55 +487,59 @@ impl Library {
     pub fn preview_tagger_review(&self) -> Result<Preview> {
         let mut c = self.connection()?;
         let tx = c.transaction()?;
-        Ok(preview_in(&tx)?.0)
+        preview_in(&tx, &recommendation_pairs(&tx)?)
     }
 
     pub fn apply_tagger_review(&self, expected_preview_token: &str) -> Result<Preview> {
         let mut c = self.connection()?;
-        self.apply_tagger_review_on(&mut c, expected_preview_token)
-    }
-
-    pub(super) fn apply_tagger_review_on(
-        &self,
-        c: &mut Connection,
-        expected_preview_token: &str,
-    ) -> Result<Preview> {
         let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        let (preview, veto, recommend) = preview_in(&tx)?;
+        let pairs = recommendation_pairs(&tx)?;
+        let preview = preview_in(&tx, &pairs)?;
         if preview.preview_token != expected_preview_token {
             return Err(Error::Stale);
         }
-        let now = chrono::Utc::now().to_rfc3339();
-        for (pairs, reason) in [(&veto, "veto"), (&recommend, "recommendation")] {
-            for pair in pairs {
-                if reason == "veto" {
-                    // Only explicitly automatic references are disposable. Historical
-                    // and editor-selected references were excluded by the preview.
-                    let removed = tx.execute("DELETE FROM character_learned_references WHERE target_id=?1 AND asset_id=?2 AND provenance='automatic'", params![pair.target_id,pair.asset_id])?;
-                    if removed > 0 {
-                        super::character_reference_regions::prune_regions(&tx, &pair.target_id)?;
-                        tx.execute("UPDATE character_targets SET revision=revision+1,updated_at=?2 WHERE id=?1", params![pair.target_id,now])?;
-                    }
-                    let target = self.read_character_target(&tx, &pair.target_id)?;
-                    let snapshot = serde_json::json!({"source":"tagger", "reason":"veto", "previousSequence":pair.decision_sequence,
-                        "pixaiScore":pair.pixai,"canaryScore":pair.canary});
-                    tx.execute("INSERT INTO character_decisions(target_id,asset_id,source_asset_id,asset_hash,decision,target_fingerprint,reference_snapshot,origin,created_at)
-                        VALUES(?1,?2,?2,?3,'cleared',?4,?5,'automatic',?6)",
-                        params![pair.target_id,pair.asset_id,pair.asset_hash,target.fingerprint,snapshot.to_string(),now])?;
-                }
-                tx.execute("INSERT INTO character_tagger_candidates VALUES(?1,?2,?3,?4,?5,?6,?7)
-                    ON CONFLICT(target_id,asset_id) DO UPDATE SET asset_hash=excluded.asset_hash,reason=excluded.reason,pixai_score=excluded.pixai_score,canary_score=excluded.canary_score,created_at=excluded.created_at",
-                    params![pair.target_id,pair.asset_id,pair.asset_hash,reason,pair.pixai,pair.canary,now])?;
-                tx.execute(
-                    "DELETE FROM character_review_completions WHERE asset_id=?1",
-                    [&pair.asset_id],
-                )?;
-                super::character_autotag::refresh_character_review_state(&tx, &pair.asset_id)?;
-            }
-        }
-        self.publish_agreed_pairs_in(&tx)?;
+        self.apply_recommendations(&tx, &pairs)?;
         tx.commit()?;
         Ok(preview)
+    }
+
+    // No human preview intervenes during an inbox import. Read and write one snapshot.
+    pub(super) fn apply_imported_recommendations(&self, c: &mut Connection) -> Result<usize> {
+        let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let pairs = recommendation_pairs(&tx)?;
+        self.apply_recommendations(&tx, &pairs)?;
+        tx.commit()?;
+        Ok(pairs.len())
+    }
+
+    fn apply_recommendations(&self, tx: &rusqlite::Transaction<'_>, pairs: &[Pair]) -> Result<()> {
+        let now = chrono::Utc::now().to_rfc3339();
+        // The original schema requires a Canary score even for PixAI-only recommendations.
+        let mut insert = tx.prepare(
+            "INSERT INTO character_tagger_candidates
+             (target_id,asset_id,asset_hash,reason,pixai_score,canary_score,created_at)
+             VALUES(?1,?2,?3,'recommendation',?4,0.0,?5)
+             ON CONFLICT(target_id,asset_id) DO UPDATE SET
+               asset_hash=excluded.asset_hash,reason=excluded.reason,pixai_score=excluded.pixai_score,
+               canary_score=excluded.canary_score,created_at=excluded.created_at",
+        )?;
+        let mut changed = BTreeSet::new();
+        for pair in pairs {
+            insert.execute(params![
+                pair.target_id,
+                pair.asset_id,
+                pair.asset_hash,
+                pair.pixai,
+                now
+            ])?;
+            changed.insert(pair.asset_id.as_str());
+        }
+        drop(insert);
+        for asset_id in changed {
+            super::character_autotag::reopen_character_review(tx, asset_id)?;
+        }
+        self.publish_agreed_pairs_in(tx)?;
+        Ok(())
     }
 }
 
@@ -602,7 +571,3 @@ pub(super) mod tests;
 #[cfg(test)]
 #[path = "tagger_import_tests.rs"]
 mod import_tests;
-
-pub(super) fn preview_on(connection: &Connection) -> Result<Preview> {
-    Ok(preview_in(connection)?.0)
-}

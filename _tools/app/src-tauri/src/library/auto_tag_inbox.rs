@@ -228,15 +228,11 @@ impl Library {
                         ("skippedAssets".into(), summary.skipped_assets),
                     ]);
                     if result.settings.apply_tagger_review {
-                        let preview = super::tagger_review::preview_on(&connection)
+                        let recommend = self
+                            .apply_imported_recommendations(&mut connection)
                             .map_err(|e| e.to_string())?;
-                        let applied = self
-                            .apply_tagger_review_on(&mut connection, &preview.preview_token)
-                            .map_err(|e| e.to_string())?;
-                        last.tagger = Some(TaggerCounts {
-                            veto: applied.veto.count,
-                            recommend: applied.recommend.count,
-                        });
+                        // Keep old inbox reports readable. New imports never issue vetoes.
+                        last.tagger = Some(TaggerCounts { veto: 0, recommend });
                     }
                 } else if name == FILES[1] {
                     let summary = self

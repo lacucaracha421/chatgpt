@@ -1871,7 +1871,7 @@
         );
         tagger_reads(&f, "agreed", "toki_tag", Some(0.29), Some(0.29));
         let preview = f.library.preview_tagger_review().unwrap();
-        assert_eq!(preview.veto.count, 0);
+        assert_eq!(preview.recommend.count, 0);
         f.library.apply_tagger_review(&preview.preview_token).unwrap();
         assert_eq!(f.library.character_relations_for_asset("agreed").unwrap(), [target.id]);
     }

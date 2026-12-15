@@ -168,7 +168,7 @@ it.each([false, true])("switches the real series shelf only after folders, sugge
     await act(async () => { pendingFolders.resolve([]); });
     expect(visibleShelf().textContent).toBe(oldText);
     await act(async () => { pendingSuggestions.resolve([{ tag: "new_suggestion", seriesId: "next", seriesName: "Next", imageCount: 7,
-      bothCount: 7, canaryCount: 7, pixaiCount: 7, insideCount: 7, sampleAssetIds: ["sample-a", "sample-b"] }]); });
+      insideCount: 7, sampleAssetIds: ["sample-a", "sample-b"] }]); });
     expect(visibleShelf().textContent).toBe(oldText);
     const prepared = view.container.querySelector<HTMLElement>('[data-motion-view="series-shelf"][aria-hidden="true"]')!;
     expect(prepared.querySelector(".character-suggestion-tile__mosaic")).toHaveClass("character-suggestion-tile__mosaic--suggestion");

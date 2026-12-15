@@ -8,21 +8,14 @@ import { ConfirmList } from "./ConfirmList";
 import { ConfirmOverview } from "./ConfirmOverview";
 import type { ConfirmScope } from "./confirmClient";
 import { confirmSourceFor, shadowItem } from "./confirmTestKit";
-import { suggestionApi, type Suggestion } from "./suggestions/client";
+import { discoveryApi, suggestionApi, type Suggestion } from "./suggestions/client";
 import type { TaggerDecisionApi } from "./taggerReviewClient";
-
-vi.mock("@tauri-apps/api/core", async importOriginal => ({
-  ...await importOriginal<typeof import("@tauri-apps/api/core")>(),
-  invoke: vi.fn(async (command: string) => {
-    if (command === "discovery_inbox") return { seeds: [], targets: [], decided: [] };
-    if (command === "discover_characters") return { groups: [] };
-    throw new Error(command);
-  }),
-}));
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
 it("keeps the suggestion section intact while returning from a completed review", async () => {
+  vi.spyOn(discoveryApi, "inbox").mockResolvedValue({ seeds: [], targets: [], decided: [] });
+  const scan = vi.spyOn(discoveryApi, "scan").mockResolvedValue({ groups: [] });
   const list = vi.spyOn(suggestionApi, "list").mockResolvedValue([]);
   vi.spyOn(suggestionApi, "ignored").mockResolvedValue([]);
   const sources = confirmSourceFor({ candidates: [shadowItem("c1", "hina", "히나")] });
@@ -69,6 +62,7 @@ it("keeps the suggestion section intact while returning from a completed review"
   expect(empty).toBeInTheDocument();
   expect(within(section).getByRole("status")).toBeEmptyDOMElement();
   await act(async () => finish([]));
+  expect(scan).toHaveBeenCalledTimes(1);
   expect(empty).toBeInTheDocument();
   expect(within(section).getByRole("status")).toBeEmptyDOMElement();
 });

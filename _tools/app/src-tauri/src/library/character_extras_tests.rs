@@ -742,13 +742,7 @@ fn promotion_suggestions_need_five_images_read_under_one_name() {
     let s = &suggestions[0];
     assert_eq!(s.tag, "ren_(story)");
     assert_eq!(s.image_count, 5);
-    assert_eq!(s.both_count, 0);
-    assert_eq!(s.pixai_count, 5);
-    assert_eq!(s.canary_count, 0);
-    assert_eq!(
-        set(&s.asset_ids.iter().map(String::as_str).collect::<Vec<_>>()),
-        set(&["asset-0", "asset-1", "asset-2", "asset-3", "asset-4"])
-    );
+    assert_eq!(s.asset_ids, ["asset-0", "asset-1", "asset-2", "asset-3", "asset-4"]);
     // A real character is not a 기타: it has no suggestions.
     let a = f.target("A");
     assert!(f.library.character_extras_suggestions(&a.id).is_err());

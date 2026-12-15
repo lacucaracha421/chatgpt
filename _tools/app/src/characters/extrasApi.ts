@@ -9,10 +9,6 @@ export type ExtrasEntry = { targetId: string; seriesId: string; groupId: string 
 export type ExtrasSuggestion = {
   tag: string;
   imageCount: number;
-  /** Images both automatic taggers read (확실); the rest were read by one (불확실). */
-  bothCount: number;
-  pixaiCount: number;
-  canaryCount: number;
   /** The 기타 images read under this tag, strongest reading first (pre-select these). */
   assetIds: string[];
 };

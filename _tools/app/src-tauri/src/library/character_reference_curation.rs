@@ -1,17 +1,10 @@
 //! Bounded semantic curation of explicitly confirmed images.
 use super::{Library, character_sources::Source, character_worker::RuntimeConfig,
-    character_reference_candidates::{ReferenceCandidateSet, reference_set_hash},
+    character_reference_candidates::{ReferenceCandidateSet, reference_image_hash, reference_set_hash},
     character_reference_regions::RegionBinding, characters::{Error, Result}};
-use rusqlite::{Connection, params};
+use rusqlite::params;
 use serde_json::json;
 use std::sync::{Arc, atomic::AtomicBool};
-
-fn fingerprint(c: &Connection, id: &str) -> Result<Option<[u8; 32]>> {
-    let (bytes,quality): (Option<Vec<u8>>, Option<i64>) = c.query_row(
-        "SELECT perceptual_hash,perceptual_hash_quality FROM assets WHERE id=?1", [id], |r|Ok((r.get(0)?,r.get(1)?)))?;
-    Ok(bytes.filter(|v| matches!(v.len(),32|64) && quality.unwrap_or(0)>=50)
-        .and_then(|v| v[..32].try_into().ok()))
-}
 
 impl Library {
     pub fn semantic_reference_candidates(&self, target_id: &str, limit: usize, config: &RuntimeConfig) -> Result<ReferenceCandidateSet> {
@@ -31,10 +24,10 @@ impl Library {
                 let (hash,path)=super::characters::scoped_image(&c,series,id)?;
                 if hash!=reference.asset_hash {return Err(Error::Stale);}
                 anchor_inputs.push((id.clone(),hash,path,reference.region.clone()));
-                if let Some(fp)=fingerprint(&c,id)? {seen.push(fp);}
+                if let Some(fp)=reference_image_hash(&c,id)? {seen.push(fp);}
             }
             for id in &page.suggested_asset_ids {
-                if let Some(fp)=fingerprint(&c,id)? {
+                if let Some(fp)=reference_image_hash(&c,id)? {
                     // Conservative duplicate suppression belongs only to suggestions.
                     if seen.iter().any(|other| super::image_fingerprint::hamming_distance(&fp,other)<=16) {continue;}
                     seen.push(fp);

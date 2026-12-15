@@ -20,8 +20,7 @@ use super::{
 
 /// Names the automatic tags must read on this many images of a 기타 before one is suggested.
 const SUGGESTION_MIN_IMAGES: usize = 5;
-/// "Read" means the tag scored at least this on either automatic tagger (the same bar as the
-/// tag suggestions and the assignment hints); `both_count` reports how many both read (확실).
+/// Use the same PixAI threshold as the other character suggestions.
 const SUGGESTION_SCORE: f64 = 0.85;
 /// References the promotion chooses by itself: five that start recognition and some extra
 /// learned ones. A person may send an explicit list instead.
@@ -44,10 +43,6 @@ pub struct ExtrasSuggestion {
     /// The automatic tag (its readable name is the screen's job, as in tag suggestions).
     pub tag: String,
     pub image_count: usize,
-    /// Images both automatic taggers read (확실).
-    pub both_count: usize,
-    pub pixai_count: usize,
-    pub canary_count: usize,
     /// The 기타 images read under this tag, strongest reading first.
     pub asset_ids: Vec<String>,
 }
@@ -317,51 +312,31 @@ impl Library {
         if !target.is_extras() {
             return Err(Error::Invalid("기타를 선택해 주세요."));
         }
-        let mut by_tag = BTreeMap::<String, Vec<(String, f64, f64)>>::new();
+        let mut by_tag = BTreeMap::<String, Vec<String>>::new();
         let mut statement = connection.prepare(
-            "SELECT s.tag,s.asset_id,
-                    MAX(CASE WHEN s.source='pixai' THEN s.score ELSE 0 END),
-                    0.0
+            "SELECT s.tag,s.asset_id
              FROM character_relations r
              JOIN assets a ON a.id=r.asset_id AND a.status='normal' AND a.media_kind='image'
              JOIN asset_tagger_character_scores s ON s.source='pixai' AND s.asset_id=r.asset_id
              WHERE r.target_id=?1 AND s.score>=?2
                AND NOT EXISTS(SELECT 1 FROM character_target_tagger_tags t WHERE t.tag=s.tag)
                AND NOT EXISTS(SELECT 1 FROM character_suggestion_ignored_tags i WHERE i.tag=s.tag)
-             GROUP BY s.tag,s.asset_id",
+             GROUP BY s.tag,s.asset_id ORDER BY s.tag,MAX(s.score) DESC,s.asset_id",
         )?;
         let rows = statement.query_map(params![target_id, SUGGESTION_SCORE], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, f64>(2)?,
-                row.get::<_, f64>(3)?,
-            ))
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })?;
         for row in rows {
-            let (tag, asset, pixai, canary) = row?;
-            by_tag.entry(tag).or_default().push((asset, pixai, canary));
+            let (tag, asset) = row?;
+            by_tag.entry(tag).or_default().push(asset);
         }
         let mut suggestions = by_tag
             .into_iter()
             .filter(|(_, images)| images.len() >= SUGGESTION_MIN_IMAGES)
-            .map(|(tag, mut images)| {
-                images.sort_by(|a, b| {
-                    b.1.max(b.2)
-                        .total_cmp(&a.1.max(a.2))
-                        .then_with(|| a.0.cmp(&b.0))
-                });
-                ExtrasSuggestion {
-                    image_count: images.len(),
-                    both_count: images
-                        .iter()
-                        .filter(|i| i.1 >= SUGGESTION_SCORE && i.2 >= SUGGESTION_SCORE)
-                        .count(),
-                    pixai_count: images.iter().filter(|i| i.1 >= SUGGESTION_SCORE).count(),
-                    canary_count: images.iter().filter(|i| i.2 >= SUGGESTION_SCORE).count(),
-                    asset_ids: images.into_iter().map(|i| i.0).collect(),
-                    tag,
-                }
+            .map(|(tag, asset_ids)| ExtrasSuggestion {
+                image_count: asset_ids.len(),
+                asset_ids,
+                tag,
             })
             .collect::<Vec<_>>();
         suggestions.sort_by(|a, b| {

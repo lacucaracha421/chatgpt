@@ -49,7 +49,7 @@ const classifications: ClassificationEntry[] = [
   { id: "b-folder-1", name: "B 폴더 1", kind: "tag", parentId: "series-b", iconKey: null, colorKey: null },
 ];
 const suggestion = (index: number): Suggestion => ({
-  tag: `b_character_${index}`, imageCount: 9, bothCount: 9, pixaiCount: 9, canaryCount: 9, seriesId: "series-b", seriesName: "B 시리즈", insideCount: 9,
+  tag: `b_character_${index}`, imageCount: 9, seriesId: "series-b", seriesName: "B 시리즈", insideCount: 9,
   sampleAssetIds: [0, 1, 2, 3].map(sample => `b-sample-${index}-${sample}`),
   sampleThumbnailRevisions: Object.fromEntries([0, 1, 2, 3].map(sample => [`b-sample-${index}-${sample}`, `5${index}${sample}`])),
 });

@@ -31,7 +31,7 @@ const seriesExtras = extrasOf("extras-series", null);
 const groupExtras = extrasOf("extras-group", "band");
 const band: CharacterGroup = { id: "band", seriesId: "series", name: "가방팟", revision: 3, targetIds: ["hina"], extrasTargetId: "extras-group" };
 // "abarai_renji" is in the tag-name table with a sure Korean name.
-const suggestion = (assetIds: string[], tag = "abarai_renji"): ExtrasSuggestion => ({ tag, imageCount: assetIds.length, bothCount: assetIds.length, pixaiCount: assetIds.length, canaryCount: assetIds.length, assetIds });
+const suggestion = (assetIds: string[], tag = "abarai_renji"): ExtrasSuggestion => ({ tag, imageCount: assetIds.length, assetIds });
 const loaded = fixtureAssets.slice(5);
 
 type Options = {

@@ -10,7 +10,7 @@ import { suggestionName, type Suggestion, type SuggestionApi, type SuggestionDet
 import type { CharacterTarget } from "../api";
 import type { ClassificationEntry } from "../../library/types";
 
-const suggestion: Suggestion = { tag: "isolde_(reverse:1999)", imageCount: 8, bothCount: 6, pixaiCount: 8, canaryCount: 6, sampleAssetIds: ["a0", "a1", "a2", "a3"], seriesId: "series", seriesName: "리버스", insideCount: 7 };
+const suggestion: Suggestion = { tag: "isolde_(reverse:1999)", imageCount: 8, sampleAssetIds: ["a0", "a1", "a2", "a3"], seriesId: "series", seriesName: "리버스", insideCount: 7 };
 
 it("dims the suggestion collage on its first render and throughout late image fades", () => {
   const style = document.createElement("style"); style.textContent = readFileSync("src/characters/suggestions/CharacterSuggestions.css", "utf8"); document.head.append(style);
@@ -27,7 +27,7 @@ it("dims the suggestion collage on its first render and throughout late image fa
   } finally { style.remove(); }
 });
 const target: CharacterTarget = { id: "existing", displayName: "기존 캐릭터", seriesClassificationId: "series", linkedClassificationId: null, enabled: true, manualOnly: false, ready: false, references: [], revision: 2, fingerprint: "fingerprint" };
-const detail: SuggestionDetail = { previewToken: "snapshot", referenceIds: ["a4", "a0", "a1", "a2", "a3"], images: Array.from({ length: 8 }, (_, i) => ({ assetId: `a${i}`, assetHash: `h${i}`, pixaiScore: .99 - i * .01, canaryScore: i < 6 ? .9 : .2, insideSeries: i < 7, solo: i === 4 || i === 6 })) };
+const detail: SuggestionDetail = { previewToken: "snapshot", referenceIds: ["a4", "a0", "a1", "a2", "a3"], images: Array.from({ length: 8 }, (_, i) => ({ assetId: `a${i}`, assetHash: `h${i}`, pixaiScore: .99 - i * .01, insideSeries: i < 7, solo: i === 4 || i === 6 })) };
 const folders = [{ id: "series", parentId: null, name: "리버스", kind: "root", assetCount: 8, iconKey: null, colorKey: null }] as ClassificationEntry[];
 const api = (): SuggestionApi => ({ previewRegistration: vi.fn().mockResolvedValue({ imageCount: 0, otherSeries: false }), list: vi.fn().mockResolvedValue([suggestion]), detail: vi.fn().mockResolvedValue(detail), ignored: vi.fn().mockResolvedValue([]), ignore: vi.fn().mockResolvedValue(undefined), register: vi.fn().mockResolvedValue({ target, queuedCount: 3 }), merge: vi.fn().mockResolvedValue({ target, queuedCount: 8 }), context: vi.fn().mockResolvedValue({ targets: [target], folders }), groups: vi.fn().mockResolvedValue([]) });
 const dialog = (client: SuggestionApi, mode: "register" | "merge" = "register", row = suggestion, onSaved = vi.fn()) => render(<SuggestionDialog suggestion={row} mode={mode} privacyMode={false} api={client} onClose={vi.fn()} onSaved={onSaved} />);
@@ -177,7 +177,7 @@ describe("character suggestions", () => {
   });
   it("shows groups and filters with five images by default", async () => {
     const client = api();
-    vi.mocked(client.list).mockResolvedValue([suggestion, { ...suggestion, tag: "solo_character", seriesId: null, seriesName: null, bothCount: 0, pixaiCount: 8, canaryCount: 0, insideCount: 0 }]);
+    vi.mocked(client.list).mockResolvedValue([suggestion, { ...suggestion, tag: "solo_character", seriesId: null, seriesName: null, insideCount: 0 }]);
     render(<CharacterSuggestionsOverview version={0} privacyMode={false} api={client} />);
     expect(await screen.findByText("이졸데")).toBeInTheDocument();
     expect(client.list).toHaveBeenCalledWith(5);
@@ -322,7 +322,7 @@ describe("character suggestions", () => {
   }, 15000);
   it("shows the sample images, count and images outside the series", async () => {
     const client = api();
-    vi.mocked(client.list).mockResolvedValue([suggestion, { ...suggestion, tag: "outside_character", imageCount: 8, bothCount: 8, insideCount: 2 }]);
+    vi.mocked(client.list).mockResolvedValue([suggestion, { ...suggestion, tag: "outside_character", imageCount: 8, insideCount: 2 }]);
     render(<CharacterSuggestionsOverview version={0} privacyMode={false} api={client} />);
     const card = await screen.findByRole("article", { name: "이졸데" });
     expect(within(card).getByText("8장")).toBeInTheDocument();

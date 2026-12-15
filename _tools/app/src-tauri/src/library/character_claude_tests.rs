@@ -1098,7 +1098,7 @@ fn a_claude_acceptance_is_not_vetoed_again_by_the_taggers() {
     let t = f.ready("A");
     crate::library::tagger_review::tests::signals(&f, &t, 0.0, 0.2);
     crate::library::tagger_review::tests::automatic(&f, &t);
-    assert_eq!(f.library.preview_tagger_review().unwrap().veto.count, 0);
+    assert_eq!(f.library.preview_tagger_review().unwrap().recommend.count, 0);
     f.library
         .connection()
         .unwrap()
@@ -1108,7 +1108,7 @@ fn a_claude_acceptance_is_not_vetoed_again_by_the_taggers() {
         )
         .unwrap();
     let preview = f.library.preview_tagger_review().unwrap();
-    assert_eq!((preview.veto.count, preview.recommend.count), (0, 0));
+    assert_eq!(preview.recommend.count, 0);
 }
 
 // -- the run: money, keys, the network, settings -------------------------------------------

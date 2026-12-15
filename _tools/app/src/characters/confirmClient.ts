@@ -24,7 +24,7 @@ export interface ConfirmSources {
 export const confirmSources: ConfirmSources = {
   revision: () => invoke<string>("character_confirm_revision"),
   tagger: () => invoke<TaggerReviewItem[]>("tagger_review_items"),
-  members: () => invoke<ShadowReviewItem[]>("claude_member_recommendations"),
+  members: () => invoke<ShadowReviewItem[]>("saved_member_recommendations"),
   counts: seriesId => invoke<ConfirmKindCounts>("character_confirm_counts", { seriesId: seriesId ?? null }),
   shadow: shadowReviewApi,
 };
