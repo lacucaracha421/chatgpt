@@ -1,5 +1,8 @@
 //! The native asset picker and mutations share Home's exclusive desktop lease.
 //! Use the same transactions and pending authority intents as desktop commands.
+mod management;
+mod transfer;
+
 use super::MemoEditor;
 use crate::library::{
     artists::{ArtistListQuery, ArtistSummary},
