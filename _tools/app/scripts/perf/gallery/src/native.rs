@@ -2,12 +2,14 @@
 
 mod audio;
 mod bench;
+mod calendar;
 mod captions;
 mod desktop_check;
 mod details;
 mod drop_preview;
 mod find;
 mod gallery;
+mod home;
 mod inspect;
 mod layout;
 mod library;
@@ -26,7 +28,7 @@ use slint::ComponentHandle;
 use std::path::PathBuf;
 mod scenario;
 
-slint::slint! { #[edition = "1.19"] export { Trial, Tile, Day, Detail, Folder, Group, Facts, MatchRow, PostImage, TagChip, TagFilter } from "src/ui.slint"; }
+slint::slint! { #[edition = "1.19"] export { Trial, Tile, Day, Detail, Folder, Group, Facts, MatchRow, PostImage, TagChip, TagFilter, CalendarDay, DayPreview, MonthView, HomeAction } from "src/ui.slint"; }
 
 fn main() -> Result<(), slint::PlatformError> {
     let app = Trial::new()?;

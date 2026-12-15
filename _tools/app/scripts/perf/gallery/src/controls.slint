@@ -132,7 +132,7 @@ export component Toolbar inherits Rectangle {
     in property <bool> overview;
     in property <int> count;
     callback back();
-    private property <bool> indexed: area == 1 || area == 2;
+    private property <bool> indexed: area == 1 || area == 2 || area == 4;
     in property <string> folder;
     in property <bool> direct-only;
     callback scope(bool);
@@ -163,7 +163,7 @@ export component Toolbar inherits Rectangle {
     Text {
         visible: !root.input-visible;
         x: root.indexed && !root.private-mode ? 52px : 20px;
-        width: root.folder == "" ? 90px : min(250px, media-box.x - 144px) - self.x;
+        width: root.folder == "" ? 90px : root.area == 4 ? media-box.x - self.x - 8px : min(250px, media-box.x - 144px) - self.x;
         text: root.folder != "" ? root.folder : root.area == 1 ? "주요 작가" : root.area == 2 ? "앨범" : root.area == 3 ? "정리함" : root.favorite ? "좋아요" : "모든 에셋";
         font-size: 16px; font-weight: 650; color: #f5f5f7;
         vertical-alignment: center; overflow: elide;
@@ -172,7 +172,7 @@ export component Toolbar inherits Rectangle {
         x: 114px; y: 12px; width: 142px; height: 28px; label: "비공개 해제   F8"; active: true;
         trigger => { root.privacy(); }
     }
-    if !root.input-visible && root.area != 1 && root.folder != "": HorizontalLayout {
+    if !root.input-visible && root.area != 1 && root.area != 4 && root.folder != "": HorizontalLayout {
         x: min(266px, media-box.x - 140px); y: 12px; height: 28px; width: 128px;
         Action { label: root.area == 2 ? "이 앨범만" : "이 폴더만"; width: 80px; active: root.direct-only; enabled: root.available; trigger => { root.scope(true); } }
         Action { label: "전체"; width: 48px; active: !root.direct-only; enabled: root.available; trigger => { root.scope(false); } }

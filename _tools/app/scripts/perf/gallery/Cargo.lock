@@ -1535,6 +1535,7 @@ dependencies = [
 name = "gallery-trial"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "futures-channel",
  "i-slint-core",
  "image",

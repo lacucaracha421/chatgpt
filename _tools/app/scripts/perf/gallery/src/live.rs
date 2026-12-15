@@ -239,12 +239,42 @@ async fn inspect(app: &Trial, start: Instant) {
     ready(app, || !app.get_loading()).await;
     assert_eq!(app.get_area(), 3);
     println!("Unfiled first page: {} images", app.get_total());
+    app.invoke_show_home(Default::default());
+    ready(app, || !app.get_home_loading()).await;
+    assert!(!app.get_home_failed());
+    if let Some(saved) = app.get_month_view().recent.row_data(0) {
+        app.invoke_home_action(super::HomeAction::Latest, Default::default(), 0);
+        ready(app, || !app.get_day_loading()).await;
+        assert!(!app.get_day_failed() && app.get_home_previews().row_count() > 0);
+        let title = app.get_home_previews().row_data(0).unwrap().title;
+        app.invoke_home_action(super::HomeAction::Open, saved.date.clone(), 0);
+        ready(app, || {
+            !app.get_loading() && app.get_current() >= 0 && app.get_loaded() == app.get_current()
+        })
+        .await;
+        assert_eq!(
+            app.get_total(),
+            saved.count.min(super::library::PAGE_SIZE as i32)
+        );
+        assert_eq!(
+            app.get_titles()
+                .row_data(app.get_current() as usize)
+                .unwrap(),
+            title
+        );
+        app.invoke_close_viewer();
+        app.invoke_navigate_back();
+        ready(app, || app.get_home_open() && !app.get_home_loading()).await;
+        assert_eq!(app.get_month_view().date, saved.date);
+        println!("Home totals, stable preview, day page and return passed.");
+    }
     app.invoke_toggle_privacy();
     assert!(app
         .get_previews()
         .iter()
         .chain(app.get_full_images().iter())
         .all(|i| i.size().width == 0));
+    assert!(app.get_home_previews().row_count() == 0 && app.get_month_view().days.row_count() == 0);
     assert!(!app.window().is_visible());
     println!("Read-only library check passed. {} items, {} days, {} unique thumbnails decoded, {} originals opened and refreshed, privacy restored.", first_count,days.row_count(),unique,opened);
     slint::quit_event_loop().unwrap();

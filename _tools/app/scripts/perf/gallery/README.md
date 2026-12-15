@@ -14,7 +14,7 @@ The repository suite does not build or exercise this Cargo package.
 | Change | Check |
 | --- | --- |
 | Layout or styling | Inspect the affected view |
-| Gallery, inspector, search or navigation | `--desktop-check` with generated media |
+| Home, gallery, inspector, search or navigation | `--desktop-check` with generated media |
 | Keyboard composition, title editing or playback | `--pc-check` with generated media |
 | Catalog queries, eligibility or real file reads | `--library-check` on an authorized library |
 
@@ -54,6 +54,25 @@ viewer, favorites and privacy actions. Resize the gallery to change the
 number of columns while keeping the current date in view. Closing a normal
 window saves its size in `gallery-window-size.txt` beside the executable.
 
+## Home calendar
+
+Choose 홈 in the sidebar to browse local collection dates. The month grid
+starts on Sunday and shows six weeks. The list view includes days with saved
+images, holidays and today. Use the month heading to pick a year and month,
+Page Up or Page Down to change months, Home for today and End for the most
+recent saved day. Arrow keys move by day or week in the grid. The previous
+and next saved day buttons skip dates without eligible images.
+
+Open 저장한 이미지 or press Enter to browse the selected date. Click a
+preview to go directly to that image. The toolbar arrow returns to the
+calendar. Escape and mouse Back close the innermost surface first. Press I
+on Home to toggle the day panel and F8 to hide counts and previews.
+Ctrl+Q accepts saved dates such as `2026-10-30` or `10월 30일`.
+
+The generated gallery uses October 31, 2026 as today. Library mode uses the
+PC's local date. Counts include only eligible images from the trial. The
+calendar does not load notes, payments or releases.
+
 ## Graphite workspace
 
 The Windows trial opens in Assets. Use the icon by the brand to collapse
@@ -67,15 +86,15 @@ switches between folders and date navigation when grouping is enabled.
   filtered list. Press it again to return to all assets. The toolbar arrow
   also goes back. The artist feature shows the first eligible artist and
   up to three more in list order. Dates cover eligible images only.
-- Ctrl+Q opens search across Assets, folders, artists, albums, tags and supported
-  menu destinations. Use Tab to change scope, arrows to choose a result and
+- Ctrl+Q opens search across Assets, folders, artists, albums, tags, saved
+  dates and supported menu destinations. Use Tab to change scope, arrows to choose a result and
   Enter to open it. Choose the asset search row to search all eligible pages.
   Escape or mouse Back dismisses search without changing the current view.
 - Ctrl+F focuses the sidebar filter on an overview and the asset search in
   a gallery. Album galleries include children by default.
   Choose 이 앨범만 for direct membership. 정리함 lists images without a
   folder assignment. Selecting a folder there opens that folder in Assets.
-  Other workspaces and catalog edits remain unavailable.
+  Workspaces beyond Home and Assets and catalog edits remain unavailable.
 - A plain click focuses an image and anchors the next range. Ctrl+click
   toggles a check, Shift+click checks a range and Ctrl+Shift+click adds
   a range. Use Space to toggle the focused item. Move with the arrow keys
@@ -159,7 +178,8 @@ the trial refuses to create them. The synthetic fixture is optional in this mode
   against their page counts, checks cover loading and visits the unfiled page.
   It also checks details, artist search, tag counts and exact tag membership
   when available. On the first page with the initial sort it opens a sibling
-  if one is present and checks the restored selection.
+  if one is present and checks the restored selection. It also compares the
+  most recent saved day with the gallery and opens its first available preview.
   Timing covers readiness of the hidden model before presentation.
 
 ```powershell

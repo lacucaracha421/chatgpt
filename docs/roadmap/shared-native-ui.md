@@ -249,7 +249,22 @@ and compared a tag count with the filtered page. Generated media covered
 filter combinations, navigation outside a one-image result, privacy and
 restoration of checked items. No catalog edits are available.
 
-Search outside Assets and cross-workspace navigation remain incomplete.
+### Home calendar and saved days
+
+The Windows pilot links Home and Assets through a saved day. The calendar
+uses six Sunday-first weeks and eight levels of saved-image activity. Its
+list view includes active dates, holidays and today. The sidebar provides
+recent saved dates. The day panel shows the monthly total and up to nine
+previews. Ctrl+Q finds saved dates in Korean and ISO date notation.
+
+Counts and galleries share the same local date and eligibility rules.
+Opening a preview resolves the image by ID in the freshly loaded page.
+Closing the viewer returns to that date's gallery, then Back restores the
+calendar selection. Privacy clears the calendar and preview models.
+Dated holiday entries follow the existing 2026 and 2027 PC tables.
+
+Home currently covers saved images. Releases, payments, notes, daily cards
+and navigation to other workspaces remain outside the pilot.
 
 **Keep the trial on Windows.** Obtain a common presentation trace and check
 the installed client separately. Linux and tablet verification remain open.

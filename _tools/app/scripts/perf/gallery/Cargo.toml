@@ -7,7 +7,7 @@ publish = false
 [features]
 default = ["baseline"]
 baseline = ["dep:tao", "dep:wry"]
-native = ["dep:rusqlite", "dep:url", "image/png", "image/webp", "dep:slint", "dep:futures-channel", "dep:i-slint-core", "fixtures"]
+native = ["dep:chrono", "dep:rusqlite", "dep:url", "image/png", "image/webp", "dep:slint", "dep:futures-channel", "dep:i-slint-core", "fixtures"]
 fixtures = ["dep:image"]
 
 [[bin]]
@@ -26,6 +26,7 @@ path = "src/native.rs"
 required-features = ["native"]
 
 [dependencies]
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"], optional = true }
 url = { version = "2.5.8", optional = true }
 rusqlite = { version = "0.40.2", features = ["bundled"], optional = true }
 # Replay the pinned Winit backend's preedit and commit events in the input check.

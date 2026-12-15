@@ -1,4 +1,6 @@
 // Graphite roles for the standalone desktop trial. No browser style engine.
+import { HomeWorkspace, HomeLinks, HomeAction, MonthView, CalendarDay, DayPreview } from "home_workspace.slint";
+export { HomeAction, MonthView, CalendarDay, DayPreview }
 import { Sidebar } from "sidebar.slint";
 import { Options, GalleryStatus } from "options.slint";
 import { TagFilters, TagFilter } from "tag_filters.slint";
@@ -36,7 +38,7 @@ export component Trial inherits Window {
     in-out property <bool> drop-open;
     in-out property <int> drop-epoch;
     in-out property <bool> drop-error;
-    out property <bool> can-drop: !find-open && !private-mode && !loading && !catalog-error && current < 0 && !drop-open;
+    out property <bool> can-drop: !home-open && !find-open && !private-mode && !loading && !catalog-error && current < 0 && !drop-open;
     changed can-drop => { if (!can-drop) { hover-drop = false; } }
     public function begin-drop() {
         cancel-peek();
@@ -64,7 +66,53 @@ export component Trial inherits Window {
     private property <length> menu-x;
     private property <length> menu-y;
     private property <bool> strip-on: true;
-    // Area 0 is the full gallery, 1 and 2 have indices, 3 is unfiled.
+    out property <bool> home-open;
+    in property <MonthView> month-view;
+    in property <[DayPreview]> home-previews;
+    in property <bool> home-loading;
+    in property <bool> home-failed;
+    in property <bool> day-loading;
+    in property <bool> day-failed;
+    out property <bool> home-agenda: calendar.agenda;
+    out property <bool> month-picker: calendar.picker-open;
+    in-out property <string> open-preview;
+    callback home-action(HomeAction,string,int);
+    public function show-home(date:string) {
+        if (private-mode || loading || catalog-error || current >= 0 || drop-open) {return;}
+        dismiss-find();
+        cancel-peek();
+        toolbar.cancel-search();
+        options-open = false;
+        menu-index = -1;
+        home-open = true;
+        calendar.close-picker();
+        home-action(HomeAction.refresh,date,0);
+        keys.focus();
+    }
+    function leave-home() {
+        if !home-open {return;}
+        home-open = false;
+        calendar.close-picker();
+        home-action(HomeAction.refresh,"",0);
+        keys.focus();
+    }
+    public function open-saved(date:string,label:string,id:string) {
+        if !home-open || private-mode || loading || catalog-error {return;}
+        leave-home();
+        clear-filters();
+        tag-filters = [];
+        tags-full = false;
+        area = 4;
+        group-id = date;
+        group-name = label;
+        place-filter = "";
+        places-offset = 0px;
+        overview.clear-selection();
+        request-places();
+        open-preview = id;
+        browse("",false,false,0);
+    }
+    // Area 0 is the full gallery, 1 and 2 have indices, 3 is unfiled and 4 is a saved day.
     in-out property <int> area;
     in-out property <string> group-id;
     private property <string> group-name;
@@ -78,7 +126,7 @@ export component Trial inherits Window {
     out property <bool> overview-open: indexed && group-id == "";
     in property <int> displayed-area;
     in property <string> displayed-group;
-    private property <bool> grid-visible: !post-mode && !overview-open && area == displayed-area && group-id == displayed-group;
+    private property <bool> grid-visible: !home-open && !post-mode && !overview-open && area == displayed-area && group-id == displayed-group;
     callback request-places();
     callback filter-places(string);
     callback load-covers(bool, int, int);
@@ -127,7 +175,7 @@ export component Trial inherits Window {
             return;
         }
         tags-full = false;
-        if (overview-open) {navigate(0);return;}
+        if (home-open || overview-open) {navigate(0);return;}
         info-open = false;
         toolbar.cancel-search();
         browse(query,favorite,oldest,0);
@@ -144,7 +192,7 @@ export component Trial inherits Window {
     in property <int> facts-owner: -1;
     in property <bool> facts-failed;
     in property <bool> copied;
-    out property <int> facts-index: info-open && reveal-info && !loading ? selected : -1;
+    out property <int> facts-index: !home-open && info-open && reveal-info && !loading ? selected : -1;
     callback read-facts(int);
     callback copy-source();
     changed facts-index => { read-facts(facts-index); }
@@ -162,6 +210,7 @@ export component Trial inherits Window {
         options-open = false;
         menu-index = -1;
         toolbar.cancel-search();
+        calendar.close-picker();
         find-open = true;
         prepare-find(true);
         palette.begin();
@@ -177,6 +226,8 @@ export component Trial inherits Window {
         if (private-mode || loading || catalog-error) {return;}
         dismiss-find();
         if (current >= 0) { close-viewer(); }
+        if (kind == 5 && key == "home") {show-home("");return;}
+        leave-home();
         if (kind == 5 && key != "likes") {
             navigate(key == "1" ? 1 : key == "2" ? 2 : key == "3" ? 3 : 0);
             return;
@@ -229,6 +280,7 @@ export component Trial inherits Window {
     }
     public function navigate(target: int) {
         if (private-mode || loading || current >= 0 || (places-loading && area == target)) { return; }
+        leave-home();
         clear-filters();
         area = target;
         group-id = "";
@@ -280,7 +332,7 @@ export component Trial inherits Window {
         }
     }
     public function go-page(delta: int) {
-        if (!overview-open && !loading && !private-mode && current < 0 && ((delta > 0 && more) || (delta < 0 && page > 0))) {
+        if (!home-open && !overview-open && !loading && !private-mode && current < 0 && ((delta > 0 && more) || (delta < 0 && page > 0))) {
             menu-index = -1;
             toolbar.cancel-search();
             browse(query, favorite, oldest, page + delta);
@@ -386,7 +438,10 @@ export component Trial inherits Window {
         viewer.cancel-edit();
         options-open = false;
         clear-drop();
+        calendar.close-picker();
         private-mode = !private-mode;
+        open-preview = "";
+        if home-open {home-action(HomeAction.refresh,"",0);}
         privacy-changed(private-mode);
         if (indexed) { request-places(); }
         if (!private-mode && library) {request-folders();}
@@ -394,7 +449,7 @@ export component Trial inherits Window {
         keys.focus();
     }
     public function open-at(index: int) {
-        if (!overview-open && index >= 0 && index < total && !loading && !catalog-error) {
+        if (!home-open && !overview-open && index >= 0 && index < total && !loading && !catalog-error) {
             cancel-peek();
             menu-index = -1;
             toolbar.cancel-search();
@@ -432,7 +487,7 @@ export component Trial inherits Window {
     in-out property <image> peek-image;
     private property <length> anchor-x;
     private property <length> anchor-y;
-    private property <bool> can-peek: !find-open && !overview-open && current < 0 && !private-mode && !drop-open && !loading && !catalog-error && !options-open && menu-index < 0;
+    private property <bool> can-peek: !home-open && !find-open && !overview-open && current < 0 && !private-mode && !drop-open && !loading && !catalog-error && !options-open && menu-index < 0;
     out property <bool> peeking: can-peek && peek-id >= 0 && peek-image.width > 0;
     callback peek(int);
     changed can-peek => { if (!can-peek) { cancel-peek(); } }
@@ -461,6 +516,13 @@ export component Trial inherits Window {
     }
     public function navigate-back() {
         if (find-open) { dismiss-find(); }
+        else if (home-open) {
+            if (!calendar.close-picker() && !private-mode) {
+                leave-home();
+                if area == 4 {reset();}
+            }
+            keys.focus();
+        }
         else if (drop-open) { clear-drop(); }
         else if (options-open) { options-open = false; }
         else if (menu-index >= 0) { menu-index = -1; }
@@ -479,6 +541,7 @@ export component Trial inherits Window {
             refresh-covers();
         }
         else if (show-tag) {clear-tag();}
+        else if (area == 4) {show-home(group-id);}
         else if (area != 0) { reset(); }
         else { clear-selection(); }
     }
@@ -493,6 +556,10 @@ export component Trial inherits Window {
             if (event.modifiers.control && (event.text == "q" || event.text == "Q")) {
                 root.open-find();
                 return accept;
+            }
+            if root.home-open {
+                if root.private-mode {return accept;}
+                return calendar.key(event.text);
             }
             if (event.text == Key.Escape && root.peek-id >= 0) { root.cancel-peek(); return accept; }
             if (root.drop-open) {
@@ -572,10 +639,21 @@ export component Trial inherits Window {
         x: 0px; y: 0px; height: root.height; total: root.library ? -1 : 1008;
         active: root.folder-id == "" && !root.favorite && root.query == "" && root.tag-filters.length == 0; available: !root.private-mode && !root.loading;
         area: root.area; group-count: root.places-loading || root.private-mode || root.places-error ? -1 : root.places-count;
+        home: root.home-open;
+        workspace(home) => {
+            if home {root.show-home("");}
+            else if root.home-open {root.leave-home();}
+            else {root.reset();}
+        }
         navigate(i) => { root.navigate(i); }
+        if root.home-open && !root.private-mode: HomeLinks {
+            data: root.month-view;
+            select(action,date,amount) => {root.home-action(action,date,amount);keys.focus();}
+            privacy => {root.toggle-privacy();} dismiss => {root.navigate-back();}
+        }
         search => { root.open-find(); } all => { root.reset(); } toggled => { keys.focus(); }
         group-index := GroupIndex {
-            visible: root.indexed && !root.private-mode && !sidebar.collapsed;
+            visible: !root.home-open && root.indexed && !root.private-mode && !sidebar.collapsed;
             x: 0px; y: 0px; width: sidebar.width - 1px; height: parent.height;
             area: root.area; groups: root.places; selected: root.group-id;
             query: root.private-mode ? "" : root.place-filter;
@@ -591,7 +669,7 @@ export component Trial inherits Window {
             finished => {keys.focus();}
             privacy => {root.toggle-privacy();}
         }
-        if !root.indexed: Rectangle {
+        if !root.home-open && !root.indexed: Rectangle {
             Text { x: 20px; y: 0px; height: 32px; text: "폴더"; color: !root.index-dates ? #d6d6dc : #a0a0aa; font-size: 12px; vertical-alignment: center; }
             Path { x: 50px; y: 11px; width: 12px; height: 10px; viewbox-width: 12; viewbox-height: 10; stroke: #b0b0b8; stroke-width: 1.2px;
                 fill: transparent; commands: root.index-dates ? "M1 3L6 8L11 3" : "M1 7L6 2L11 7"; }
@@ -608,6 +686,8 @@ export component Trial inherits Window {
                 pick(index) => {
                     toolbar.cancel-search();
                     root.area = 0;
+                    root.group-id = "";
+                    root.group-name = "";
                     root.folder-id = root.folders[index].id;
                     root.folder-name = root.folders[index].name;
                     root.direct-only = true;
@@ -626,15 +706,16 @@ export component Trial inherits Window {
         }
     }
     toolbar := Toolbar {
+        visible: !root.home-open;
         x: sidebar.width; y: 0px; width: root.width - self.x; height: 52px;
         total: root.total; library: root.library; query: root.query; favorite: root.favorite;
         oldest: root.oldest; private-mode: root.private-mode; loading: root.loading;
         info-open: root.info-open; menu-open: root.options-open; expanded: root.maximized;
         area: root.area; overview: root.overview-open;
         count: root.places-loading || root.places-error ? -1 : root.places.length;
-        back => { root.navigate-back(); }
+        back => { if root.area == 4 {root.show-home(root.group-id);} else {root.navigate-back();} }
         global-search => {root.open-find();}
-        folder: root.private-mode ? "" : root.indexed ? root.group-name : root.folder-name;
+        folder: root.private-mode ? "" : root.indexed || root.area == 4 ? root.group-name : root.folder-name;
         direct-only: root.direct-only;
         scope(direct) => { root.direct-only = direct; root.browse(root.query,root.favorite,root.oldest,0); }
         media: root.media-filter; filtered: root.filtered;
@@ -652,7 +733,7 @@ export component Trial inherits Window {
         finished => { keys.focus(); }
     }
     overview := Overview {
-        visible: root.overview-open && !root.private-mode;
+        visible: !root.home-open && root.overview-open && !root.private-mode;
         x: sidebar.width; y: 52px; width: root.width - self.x; height: root.height - self.y;
         area: root.area; groups: root.places; loading: root.places-loading; failed: root.places-error;
         filtered: root.place-filter != ""; reduced-motion: root.reduced-motion;
@@ -939,7 +1020,7 @@ export component Trial inherits Window {
         info-open: root.info-open; info => { root.toggle-info(); }
         reduced-motion: root.reduced-motion;
     }
-    if !root.overview-open && root.dock-width > 0px: Inspector {
+    if !root.home-open && !root.overview-open && root.dock-width > 0px: Inspector {
         x: root.width - root.dock-width; y: root.current >= 0 ? 0px : 52px;
         width: clamp(root.width * 0.21, 260px, 340px); height: root.height - self.y;
         library: root.library;
@@ -1003,6 +1084,27 @@ export component Trial inherits Window {
             Action { x: root.width - 264px; y: 10px; height: 36px; width: 138px; label: "비공개 모드   F8"; trigger => { root.toggle-privacy(); } }
             Action { x: root.width - 118px; y: 10px; height: 36px; width: 100px; label: "닫기   Esc"; trigger => { root.clear-drop(); } }
         }
+    }
+    calendar := HomeWorkspace {
+        visible: root.home-open && !root.private-mode;
+        x: sidebar.width; y: 0px; width: root.width - self.x; height: root.height;
+        data: root.month-view; previews: root.home-previews;
+        loading: root.home-loading; failed: root.home-failed;
+        day-loading: root.day-loading; day-failed: root.day-failed;
+        reduced-motion: root.reduced-motion; expanded: root.maximized;
+        select(action,date,amount) => {root.home-action(action,date,amount);keys.focus();}
+        privacy => {root.toggle-privacy();}
+        dismiss => {root.navigate-back();}
+        minimize => {root.minimized = true;}
+        maximize => {root.maximized = !root.maximized;}
+        quit => {root.close();}
+        done => {keys.focus();}
+    }
+    if root.home-open && root.private-mode: Rectangle {
+        x: sidebar.width; width: parent.width - self.x; background: #1d1d20;
+        WindowMoveArea { y: 0px; height: 52px; }
+        Action { x: parent.width - 88px; y: 12px; width: 72px; height: 28px; label: "닫기"; trigger => {root.close();} }
+        Action { width: 152px; height: 36px; label: "비공개 해제   F8"; active: true; trigger => {root.toggle-privacy();} }
     }
     palette := Palette {
         x: 0px; y: 0px; width: root.width; height: root.height;

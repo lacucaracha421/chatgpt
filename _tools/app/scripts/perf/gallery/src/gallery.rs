@@ -120,8 +120,21 @@ fn display(
     app.set_loading(false);
     let windows = layout::attach(app, &source);
     app.invoke_clear_selection();
+    let preview = app.get_open_preview();
+    let open_index = if query.area == 4 && !preview.is_empty() && !app.get_private_mode() {
+        match &source {
+            Images::Sample(ids) => ids.iter().position(|id| id.to_string() == preview.as_str()),
+            Images::Catalog(items) => items.iter().position(|item| item.id == preview.as_str()),
+        }
+    } else {
+        None
+    };
+    app.set_open_preview(Default::default());
     let group = related::Group::default();
     media.bind(app, source.clone(), windows.clone(), group.clone(), cached);
+    if let Some(index) = open_index {
+        app.invoke_open_at(index as i32);
+    }
     let weak = app.as_weak();
     app.on_post_image(move |index| {
         let app = weak.unwrap();
@@ -252,6 +265,7 @@ fn sample_in_folder(id: usize, folder: &str, direct: bool) -> bool {
 }
 
 pub fn sample(app: &Trial, fixture: Option<PathBuf>, bench: bool) {
+    super::home::attach(app, None, fixture.clone());
     find::attach(app, None, fixture.clone());
     places::attach(app, None, fixture.clone());
     let captions = Captions::new();
@@ -366,6 +380,7 @@ fn bind_folders(app: &Trial, root: PathBuf) {
 pub fn library(app: &Trial, root: PathBuf) {
     app.set_library(true);
     app.set_private_mode(true);
+    super::home::attach(app, Some(root.clone()), None);
     find::attach(app, Some(root.clone()), None);
     places::attach(app, Some(root.clone()), None);
     bind_folders(app, root.clone());

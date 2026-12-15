@@ -1,0 +1,119 @@
+import { CalendarDay, Home } from "home.slint";
+import { DayPreview, HomeDay } from "home_day.slint";
+import { Action } from "controls.slint";
+export { CalendarDay, DayPreview }
+
+export enum HomeAction { refresh, choose, days, months, previous, next, latest, open, today }
+export struct MonthView {
+    date:string, year:int, month:int, heading:string, title:string, weekday:string, holiday:string,
+    days:[CalendarDay], events:[CalendarDay], recent:[CalendarDay], monthly:int, count:int,
+    selected-event:int, can-previous:bool, can-next:bool
+}
+
+export component HomeLinks inherits Rectangle {
+    in property <MonthView> data;
+    callback select(HomeAction,string,int);
+    callback privacy();
+    callback dismiss();
+    function shortcut(e: KeyEvent) -> EventResult {
+        if e.text == Key.F8 {privacy();return accept;}
+        if e.text == Key.Escape {dismiss();return accept;}
+        return reject;
+    }
+    Text { x: 20px; y: 2px; height: 28px; text: "바로가기"; font-size: 12px; color: #b0b0b8; vertical-alignment: center; }
+    for caption[i] in ["오늘", "최근 저장일"]: Action {
+        x: 8px; y: 32px + i * 32px; width: root.width - 16px; height: 30px;
+        enabled: i == 0 || root.data.recent.length > 0;
+        icon-only: true; label: caption;
+        Text { x: 12px; text: caption; color: #f5f5f7; vertical-alignment: center; }
+        trigger => { root.select(i == 0 ? HomeAction.today : HomeAction.latest,"",0); }
+        shortcut(e) => {root.shortcut(e)}
+    }
+    Rectangle { x: 8px; y: 104px; width: parent.width - 16px; height: 1px; background: #44444a; }
+    if root.data.recent.length > 0: Text {
+        x: 20px; y: 114px; height: 30px; text: "최근 저장한 날짜"; font-size: 12px; color: #b0b0b8; vertical-alignment: center;
+    }
+    for i in min(root.data.recent.length,max(0,floor((root.height - 146px)/32px))): Action {
+        private property <CalendarDay> entry: root.data.recent[i];
+        x: 8px; y: 146px + i * 32px; width: root.width - 16px; height: 30px;
+        label: entry.date + " " + entry.count + "장"; icon-only: true; active: root.data.date == entry.date;
+        Text { x: 12px; width: parent.width - 60px; text: parent.entry.date; color: #f5f5f7; overflow: elide; vertical-alignment: center; }
+        Text { x: parent.width - 55px; width: 44px; horizontal-alignment: right; text: parent.entry.count + "장"; color: #b0b0b8; font-size: 12px; vertical-alignment: center; overflow: elide; }
+        trigger => {root.select(HomeAction.choose,entry.date,0);}
+        shortcut(e) => {root.shortcut(e)}
+    }
+}
+
+export component HomeWorkspace inherits Rectangle {
+    in property <MonthView> data;
+    in property <[DayPreview]> previews;
+    in property <bool> loading;
+    in property <bool> failed;
+    in property <bool> day-loading;
+    in property <bool> day-failed;
+    in property <bool> reduced-motion;
+    in property <bool> expanded;
+    callback select(HomeAction,string,int);
+    callback privacy();
+    callback dismiss();
+    callback minimize();
+    callback maximize();
+    callback quit();
+    callback done();
+    out property <bool> agenda: month.agenda;
+    out property <bool> picker-open: month.picker-open;
+    changed data => {if agenda {month.reveal-event(data.selected-event);}}
+    changed agenda => {if agenda {month.reveal-event(data.selected-event);}}
+    public function close-picker() -> bool {return month.close-picker();}
+    public function key(text:string) -> EventResult {
+        if text == Key.Escape {dismiss();return accept;}
+        if picker-open {return reject;}
+        if text == Key.Home {select(HomeAction.today,"",0);return accept;}
+        if text == Key.End {select(HomeAction.latest,"",0);return accept;}
+        if text == Key.PageUp || text == Key.PageDown {select(HomeAction.months,"",text == Key.PageUp ? -1 : 1);return accept;}
+        if text == Key.RightArrow || text == Key.LeftArrow || text == Key.UpArrow || text == Key.DownArrow {
+            if agenda && (text == Key.UpArrow || text == Key.DownArrow) {
+                select(text == Key.UpArrow ? HomeAction.previous : HomeAction.next,"",0);
+            } else {
+                select(HomeAction.days,"",text == Key.RightArrow ? 1 : text == Key.LeftArrow ? -1 : text == Key.UpArrow ? -7 : 7);
+            }
+            return accept;
+        }
+        if text == Key.Return {
+            if data.count > 0 {select(HomeAction.open,data.date,-1);} else {month.panel = true;}
+            return accept;
+        }
+        if text == "i" || text == "I" {month.panel = !month.panel;return accept;}
+        return reject;
+    }
+    clip: true;
+    background: #1d1d20;
+    TouchArea {scroll-event(_) => {return accept;}}
+    month := Home {
+        width: parent.width; height: parent.height;
+        selected: root.data.date; days: root.data.days; events: root.data.events;
+        year: root.data.year; month: root.data.month; heading: root.data.heading;
+        loading: root.loading; failed: root.failed; reduced-motion: root.reduced-motion; expanded: root.expanded;
+        choose(date) => {root.select(HomeAction.choose,date,0);}
+        open-day(date) => {root.select(HomeAction.open,date,-1);}
+        step(delta) => {root.select(HomeAction.months,"",delta);}
+        today => {root.select(HomeAction.today,"",0);}
+        retry => {root.select(HomeAction.refresh,"",0);}
+        minimize => {root.minimize();} maximize => {root.maximize();} quit => {root.quit();}
+        privacy => {root.privacy();} dismiss => {root.dismiss();}
+        changed picker-open => {if !self.picker-open {root.done();}}
+    }
+    if month.panel-width > 0px: HomeDay {
+        x: parent.width - month.panel-width; y: 52px; height: parent.height - 52px; width: clamp(root.width * 0.29,260px,340px);
+        heading: root.data.title; weekday: root.data.weekday; holiday: root.data.holiday;
+        count: root.data.count; monthly: root.loading || root.failed ? -1 : root.data.monthly;
+        previews: root.previews; loading: root.loading || root.day-loading; failed: root.failed || root.day-failed;
+        can-previous: root.data.can-previous; can-next: root.data.can-next;
+        open-day => {root.select(HomeAction.open,root.data.date,-1);}
+        preview(i) => {root.select(HomeAction.open,root.data.date,i);}
+        previous => {root.select(HomeAction.previous,"",0);}
+        next => {root.select(HomeAction.next,"",0);}
+        retry => {root.select(HomeAction.refresh,"",0);}
+        privacy => {root.privacy();} dismiss => {root.dismiss();}
+    }
+}

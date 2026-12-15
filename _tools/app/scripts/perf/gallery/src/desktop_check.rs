@@ -106,6 +106,59 @@ pub fn run(app: &Trial, folder: PathBuf) {
         };
         wait("tiles", || app.get_thumb_decodes() >= 83).await;
         capture(app, &folder.join("gallery.jpg"));
+        click(app, 26., 114., Left);
+        wait("Home preview grid", || {
+            app.get_home_open() && app.get_home_previews().row_count() == 9
+        })
+        .await;
+        assert_eq!(app.get_month_view().count, 26);
+        assert_eq!(app.get_month_view().days.row_count(), 42);
+        capture(app, &folder.join("home.jpg"));
+        click(app, 242., 26., Left);
+        assert!(app.get_month_picker());
+        capture(app, &folder.join("month-picker.jpg"));
+        key(Key::Escape);
+        assert!(!app.get_month_picker() && app.get_home_open());
+        key(Key::PageUp);
+        assert_eq!(app.get_month_view().date, "2026-09-30");
+        key(Key::Home);
+        key(Key::LeftArrow);
+        wait("previous date previews", || {
+            app.get_month_view().date == "2026-10-30" && app.get_home_previews().row_count() == 9
+        })
+        .await;
+        click(app, 1110., 26., Left);
+        delay(90).await;
+        assert!(app.get_home_agenda());
+        capture(app, &folder.join("agenda.jpg"));
+        click(app, 1078., 26., Left);
+        let preview = app.get_home_previews().row_data(0).unwrap().title;
+        click(app, 1035., 224., Left);
+        wait("saved image in viewer", || {
+            app.get_current() == 0 && app.get_loaded() == 0
+        })
+        .await;
+        assert_eq!(app.get_titles().row_data(0).unwrap(), preview);
+        key(Key::Escape);
+        assert_eq!(app.get_group_id(), "2026-10-30");
+        assert_eq!(app.get_total(), 28);
+        delay(160).await;
+        capture(app, &folder.join("saved-day.jpg"));
+        back(app).await;
+        wait("back to selected date", || {
+            app.get_home_open() && app.get_month_view().date == "2026-10-30"
+        })
+        .await;
+        key(Key::F8);
+        delay(125).await;
+        assert!(
+            app.get_home_previews().row_count() == 0 && app.get_month_view().days.row_count() == 0
+        );
+        key(Key::F8);
+        wait("Home restored", || app.get_home_previews().row_count() == 9).await;
+        key(Key::Escape);
+        assert!(!app.get_home_open() && app.get_area() == 0 && app.get_total() == 1008);
+        println!("Home, saved date viewer, calendar return and privacy passed");
         // Hover the lens of a different tile without opening or selecting it.
         click(app, 475., 160., Left);
         let selected = app.get_selected();
@@ -391,6 +444,16 @@ pub fn run(app: &Trial, folder: PathBuf) {
         };
         held(Key::Control, &|| type_text("q"));
         assert!(app.get_find_open());
+        type_text("2026-10-29");
+        wait("find saved date", || {
+            !app.get_find_loading() && app.get_find_rows().row_data(0).is_some_and(|r| r.kind == 7)
+        })
+        .await;
+        key(Key::Return);
+        assert!(app.get_home_open() && app.get_month_view().date == "2026-10-29");
+        key(Key::Escape);
+        assert!(app.get_group_id() == artist && !app.get_home_open());
+        held(Key::Control, &|| type_text("q"));
         type_text("Lune");
         wait("artist search", || {
             !app.get_find_loading()
@@ -520,6 +583,10 @@ pub fn run(app: &Trial, folder: PathBuf) {
         wait("resize", || app.get_view_width() < 962.).await;
         delay(150).await;
         assert!(app.get_day() <= day && day < app.invoke_day_end_at(app.get_offset()));
+        app.invoke_show_home("2026-10-09".into());
+        wait("narrow Home", || app.get_home_previews().row_count() == 9).await;
+        capture(app, &folder.join("home-narrow.jpg"));
+        key(Key::Escape);
         // Show the library chrome against generated media only.
         app.set_library(true);
         app.set_more(true);

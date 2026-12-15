@@ -207,6 +207,30 @@ fn eligibility() -> String {
            AND ({CONTENT_RATING_SQL})='g'")
 }
 
+// Use the same local calendar day and eligibility as the paged gallery.
+pub fn saved_days(
+    root: &Path,
+) -> Result<std::collections::BTreeMap<chrono::NaiveDate, i32>, String> {
+    let root = local_root(root)?;
+    let (conn, _guards) = open(&root)?;
+    let eligible = eligibility();
+    let sql = format!(
+        "SELECT date(asset.collected_at,'localtime') AS saved, count(*)
+       FROM assets asset WHERE {eligible} GROUP BY saved"
+    );
+    let mut stmt = conn.prepare(&sql).map_err(|_| CATALOG_ERROR)?;
+    let rows = stmt
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, i32>(1)?))
+        })
+        .map_err(|_| CATALOG_ERROR)?;
+    rows.map(|row| {
+        let (date, count) = row.map_err(|_| CATALOG_ERROR)?;
+        Ok((date.parse().map_err(|_| CATALOG_ERROR)?, count))
+    })
+    .collect()
+}
+
 mod post;
 pub use post::siblings;
 mod tags;

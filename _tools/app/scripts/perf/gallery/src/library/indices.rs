@@ -18,6 +18,7 @@ pub(super) fn scope(q: &Query) -> Result<&'static str, &'static str> {
                 JOIN descendants d ON a.parent_id=d.id WHERE NOT ?9
               ) SELECT asset_id FROM asset_albums WHERE album_id IN descendants
             )"),
+        4 if !q.group_id.is_empty() => Ok("date(asset.collected_at,'localtime')=?10"),
         3 => Ok(
             "?10='' AND NOT EXISTS (SELECT 1 FROM asset_classifications WHERE asset_id=asset.id)",
         ),

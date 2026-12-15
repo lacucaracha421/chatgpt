@@ -37,6 +37,10 @@ pub fn matches(id: usize, q: &Query) -> bool {
         1 => artist(id) == q.group_id,
         2 => album_match(id, &q.group_id, q.direct_only),
         3 => id % 9 == 0,
+        4 => {
+            super::home::sample_saved(id)
+                && super::calendar::sample_date(id).to_string() == q.group_id
+        }
         _ => true,
     }
 }

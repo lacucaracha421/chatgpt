@@ -45,6 +45,26 @@ fn directory(root: Option<&std::path::Path>) -> Result<Vec<Target>, String> {
             });
         }
     }
+    let (dates, today) = match root {
+        Some(path) => (
+            library::saved_days(path)?,
+            chrono::Local::now().date_naive(),
+        ),
+        None => (
+            super::home::sample_counts(),
+            super::calendar::sample_date(0),
+        ),
+    };
+    for (date, count) in dates.range(..=today).rev() {
+        entries.push(Target {
+            kind: 7,
+            id: date.to_string(),
+            name: date.format("%Y년 %-m월 %-d일").to_string(),
+            detail: format!("저장일 · {date} · {}", super::calendar::weekday(*date)),
+            count: *count,
+            pictures: None,
+        });
+    }
     Ok(entries)
 }
 
@@ -108,6 +128,21 @@ impl Search {
             if key.is_empty() {
                 if self.scope != 0 || row.kind == 5 {
                     ranks.push((0, index));
+                }
+                continue;
+            }
+            if row.kind == 7 {
+                let label = compact(&row.name);
+                if row.id == key || label == tag_key {
+                    ranks.push((0, index));
+                } else if row.id.starts_with(&key) {
+                    ranks.push((1, index));
+                } else if !tag_key.is_empty()
+                    && (label.contains(&tag_key)
+                        || row.id.contains(&key)
+                        || row.detail.contains(&key))
+                {
+                    ranks.push((2, index));
                 }
                 continue;
             }
@@ -277,6 +312,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
                 ("2", "앨범"),
                 ("3", "정리함"),
                 ("likes", "좋아요"),
+                ("home", "홈 달력"),
             ] {
                 entries.push(Target {
                     kind: 5,
@@ -338,7 +374,9 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
                 search.entries[search.results[index as usize]].id.clone()
             }
         };
-        if row.kind == 6 {
+        if row.kind == 7 {
+            app.invoke_show_home(id.into());
+        } else if row.kind == 6 {
             app.invoke_apply_tag(id.into(), row.name, excluded);
         } else {
             app.invoke_visit(row.kind, id.into(), row.name);

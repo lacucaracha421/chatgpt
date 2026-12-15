@@ -1,0 +1,153 @@
+import { Action } from "controls.slint";
+
+export struct DayPreview { title: string, cover: image }
+
+component DayAction inherits Rectangle {
+    in property <string> label;
+    in property <bool> thumbnail;
+    callback activate();
+    callback shortcut(KeyEvent) -> EventResult;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { activate(); }
+    forward-focus: keys;
+    border-radius: thumbnail ? 3px : 7px;
+    clip: true;
+    background: thumbnail ? #1d1d20 : hit.pressed ? #404047 : hit.has-hover ? #343439 : transparent;
+    @children
+    Rectangle {
+        border-radius: root.border-radius;
+        border-width: keys.has-focus ? 2px : 1px;
+        border-color: keys.has-focus ? #f5f5f7 : root.thumbnail && hit.has-hover ? #d4d4da : transparent;
+    }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { root.activate(); } }
+    keys := FocusScope {
+        width: 0px;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == Key.Space) { root.activate(); return accept; }
+            root.shortcut(e)
+        }
+    }
+}
+
+export component HomeDay inherits Rectangle {
+    in property <string> heading;
+    in property <string> weekday;
+    in property <string> holiday;
+    in property <int> count;
+    in property <[DayPreview]> previews;
+    in property <bool> loading;
+    in property <bool> failed;
+    in property <int> monthly;
+    in property <bool> can-previous;
+    in property <bool> can-next;
+    callback open-day();
+    callback preview(int);
+    callback previous();
+    callback next();
+    callback retry();
+    callback privacy();
+    callback dismiss();
+
+    private property <length> inset: self.width < 280px ? 12px : 20px;
+    private property <length> inner: self.width - 2 * inset;
+    private property <length> tile: (inner - 8px) / 3;
+    private property <bool> ready: !loading && !failed;
+    private property <bool> waiting;
+    changed loading => { waiting = false; }
+    Timer { running: root.loading && !root.waiting; interval: 400ms; triggered => { root.waiting = true; } }
+    function shortcut(e: KeyEvent) -> EventResult {
+        if (e.text == Key.F8) { privacy(); return accept; }
+        if (e.text == Key.Escape) { dismiss(); return accept; }
+        return reject;
+    }
+
+    background: #2c2c30;
+    clip: true;
+    accessible-role: groupbox;
+    accessible-label: heading + " " + weekday + " " + holiday;
+    Rectangle { x: 0px; width: 1px; background: #44444a; }
+    date := Text {
+        x: root.inset; y: 16px; width: self.preferred-width; height: 30px;
+        text: root.heading; color: #f5f5f7; font-weight: 650; font-size: 20px; vertical-alignment: center;
+    }
+    Text {
+        x: date.x + date.width + 8px; y: 19px; height: 30px; width: root.width - root.inset - self.x;
+        text: root.weekday + (root.holiday == "" ? "" : " · " + root.holiday);
+        color: #b0b0b8; font-size: 12px; vertical-alignment: center; overflow: elide;
+    }
+
+    if root.count > 0: DayAction {
+        x: root.inset - 6px; y: 60px; height: 36px; width: root.inner + 12px;
+        label: "저장한 이미지 " + root.count + "장 열기";
+        activate => { root.open-day(); }
+        shortcut(e) => { root.shortcut(e) }
+        Path {
+            x: 6px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
+            stroke: #59c8df; stroke-width: 1.2px; fill: transparent;
+            commands: "M2 2.5H14Q15 2.5 15 3.5V12.5Q15 13.5 14 13.5H2Q1 13.5 1 12.5V3.5Q1 2.5 2 2.5Z M1 11L5 7L10 12 M8 10L11 7L15 11 M10 5H11";
+        }
+        Text { x: 30px; text: "저장한 이미지"; color: #f5f5f7; vertical-alignment: center; }
+        Text {
+            x: parent.width - 104px; width: 78px; text: root.count + "장";
+            color: #b0b0b8; font-size: 12px; horizontal-alignment: right; vertical-alignment: center;
+        }
+        Path {
+            x: parent.width - 18px; width: 12px; height: 12px; viewbox-width: 12; viewbox-height: 12;
+            stroke: #b0b0b8; stroke-width: 1.3px; fill: transparent; commands: "M4 2L8 6L4 10";
+        }
+    }
+    if root.ready && root.count > 0: Rectangle {
+        x: root.inset; y: 108px; width: root.inner; height: root.inner;
+        for item[i] in root.previews: DayAction {
+            x: mod(i, 3) * (root.tile + 4px); y: floor(i / 3) * (root.tile + 4px);
+            width: root.tile; height: root.tile; thumbnail: true;
+            label: (item.title == "" ? "이미지 " + (i + 1) : item.title) + " 감상";
+            activate => { root.preview(i); }
+            shortcut(e) => { root.shortcut(e) }
+            if item.cover.width > 0: Image {
+                width: parent.width; height: parent.height; source: item.cover; image-fit: cover;
+            }
+        }
+    }
+    if root.failed || root.waiting || (root.ready && root.count == 0): Text {
+        x: root.inset; y: root.count > 0 ? 110px : 62px; width: root.inner; height: 32px; color: #b0b0b8;
+        vertical-alignment: center;
+        text: root.failed ? "저장한 이미지를 확인할 수 없어요" :
+            root.waiting ? "이미지 불러오는 중…" : "이날 저장한 이미지가 없어요";
+    }
+    if root.failed: Action {
+        x: root.inset - 6px; y: root.count > 0 ? 144px : 98px; width: 76px; height: 30px;
+        label: "다시 시도"; enabled: !root.loading;
+        trigger => { root.retry(); }
+        shortcut(e) => { root.shortcut(e) }
+    }
+
+    Rectangle {
+        x: root.inset; y: root.height - 100px; width: root.inner; height: 1px; background: #44444a;
+    }
+    Text {
+        x: root.inset; y: root.height - 88px; height: 26px;
+        text: "월간 저장"; color: #b0b0b8; font-size: 12px; vertical-alignment: center;
+    }
+    Text {
+        x: root.inset; y: root.height - 88px; width: root.inner; height: 26px;
+        text: root.failed || root.monthly < 0 ? "—" : root.monthly + "장";
+        color: #f5f5f7; font-weight: 600; vertical-alignment: center; horizontal-alignment: right;
+    }
+    HorizontalLayout {
+        x: root.inset; y: root.height - 50px; height: 32px; width: root.inner; spacing: 4px;
+        Action {
+            label: "이전 저장일"; enabled: root.can-previous && !root.loading;
+            icon: "M10 3L5 8L10 13";
+            trigger => { root.previous(); }
+            shortcut(e) => { root.shortcut(e) }
+        }
+        Action {
+            label: "다음 저장일"; enabled: root.can-next && !root.loading;
+            icon: "M6 3L11 8L6 13";
+            trigger => { root.next(); }
+            shortcut(e) => { root.shortcut(e) }
+        }
+    }
+}
