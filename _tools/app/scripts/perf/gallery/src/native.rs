@@ -82,7 +82,9 @@ fn main() -> Result<(), slint::PlatformError> {
         sound.with_file_name("gallery-clip.mp4")
     };
     #[cfg(windows)]
-    let _playback = video::attach(&app, Some(clip));
+    // The two image-only probes own the rendering notifier themselves.
+    let playback =
+        (!matches!(mode, Some("--check" | "--bench"))).then(|| video::attach(&app, Some(clip)));
     #[cfg(not(windows))]
     let _playback = video::attach(&app, clip);
     gallery::sample(&app, fixture, mode == Some("--bench"));
@@ -92,7 +94,12 @@ fn main() -> Result<(), slint::PlatformError> {
         }
         Some("--check") => scenario::run(&app, args.next().expect("snapshot folder").into()),
         Some("--pc-check") => pc_check::run(&app, args.next().expect("snapshot folder").into()),
-        Some("--resume-check") => resume::run(&app, args.next().expect("snapshot folder").into()),
+        Some("--resume-check") => resume::run(
+            &app,
+            args.next().expect("snapshot folder").into(),
+            #[cfg(windows)]
+            playback.as_ref().unwrap(),
+        ),
         Some("--bench") => bench::run(&app, args.next().expect("report folder").into()),
         _ => {}
     }

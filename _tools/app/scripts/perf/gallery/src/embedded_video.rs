@@ -1,5 +1,7 @@
 //! Windows viewer and temporary file preview share Lite Play's in-process engine.
-//! Only the worker owns mpv. Frames cross into Slint one at a time.
+//! The software fallback transfers at most one pending frame to Slint.
+#[path = "gl_video.rs"]
+mod gl_video;
 use super::Trial;
 use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer, Timer, TimerMode};
 use std::{
@@ -37,9 +39,15 @@ impl Sender {
 }
 
 pub struct Playback {
+    output: gl_video::Output,
     sender: Sender,
     worker: Option<thread::JoinHandle<()>>,
     focus: Rc<Timer>,
+}
+impl Playback {
+    pub fn after_render(&self, observer: impl FnMut() + 'static) {
+        self.output.after_render(observer);
+    }
 }
 impl Drop for Playback {
     fn drop(&mut self) {
@@ -163,19 +171,21 @@ pub fn attach(app: &Trial, fixture: Option<PathBuf>) -> Playback {
     let focus = Rc::new(Timer::default());
     let active = Rc::new(Cell::new(false));
     let weak = app.as_weak();
-    let sync = sender.clone();
+    let output = gl_video::Output::attach(app, sender.clone());
+    let sync = output.clone();
     let opened = active.clone();
     app.on_sync_audio(move || {
         let app = weak.unwrap();
         if opened.get() {
-            sync.send(Command::Controls {
-                paused: app.get_paused(),
-                muted: !app.get_sound_on() || app.get_private_mode(),
-            });
+            sync.controls(
+                app.get_paused(),
+                !app.get_sound_on() || app.get_private_mode(),
+            );
         }
     });
     let weak = app.as_weak();
     let control = sender.clone();
+    let route = output.clone();
     let timer = focus.clone();
     app.set_can_play_drop(true);
     let sample_sound = app.get_has_sound();
@@ -193,7 +203,7 @@ pub fn attach(app: &Trial, fixture: Option<PathBuf>) -> Playback {
         app.set_audio_error(false);
         if let Some(path) = path.filter(|_| !app.get_private_mode()) {
             active.set(true);
-            control.send(Command::Open(id, path));
+            route.select(&app, id, Some(path));
             let weak = app.as_weak();
             timer.start(TimerMode::Repeated, Duration::from_millis(40), move || {
                 let Some(app) = weak.upgrade() else { return };
@@ -204,7 +214,7 @@ pub fn attach(app: &Trial, fixture: Option<PathBuf>) -> Playback {
                 }
             });
         } else {
-            control.send(Command::Close);
+            route.select(&app, id, None);
         }
     };
     let preview = open.clone();
@@ -213,6 +223,7 @@ pub fn attach(app: &Trial, fixture: Option<PathBuf>) -> Playback {
     });
     app.on_play_video(move |play| open(if play { fixture.clone() } else { None }));
     Playback {
+        output,
         sender,
         worker: Some(worker),
         focus,

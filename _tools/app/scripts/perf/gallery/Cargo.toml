@@ -7,7 +7,7 @@ publish = false
 [features]
 default = ["baseline"]
 baseline = ["dep:tao", "dep:wry"]
-native = ["dep:lite-image", "dep:lite-player", "dep:chrono", "dep:rusqlite", "dep:url", "image/png", "image/webp", "dep:slint", "dep:futures-channel", "dep:i-slint-core", "fixtures"]
+native = ["dep:lite-image", "dep:lite-player", "dep:glow", "dep:chrono", "dep:rusqlite", "dep:url", "image/png", "image/webp", "dep:slint", "dep:futures-channel", "dep:i-slint-core", "fixtures"]
 fixtures = ["dep:image"]
 
 [[bin]]
@@ -26,6 +26,7 @@ path = "src/native.rs"
 required-features = ["native"]
 
 [target.'cfg(windows)'.dependencies]
+glow = { version = "0.18", optional = true }
 lite-player = { path = "crates/lite-player", optional = true }
 
 [dependencies]

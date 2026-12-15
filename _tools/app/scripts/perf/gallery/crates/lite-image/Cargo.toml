@@ -8,4 +8,5 @@ publish = false
 lite-view = ["image/gif", "image/bmp", "image/ico", "image/tiff"]
 
 [dependencies]
+zune-jpeg = "0.5.5"
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }

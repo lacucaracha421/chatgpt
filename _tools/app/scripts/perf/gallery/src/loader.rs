@@ -184,7 +184,14 @@ pub fn attach(
     });
 }
 
-type Original = SharedPixelBuffer<slint::Rgba8Pixel>;
+struct Original(SharedPixelBuffer<slint::Rgba8Pixel>);
+
+impl AsMut<[u8]> for Original {
+    fn as_mut(&mut self) -> &mut [u8] {
+        self.0.make_mut_bytes()
+    }
+}
+
 type Originals = lite_image::ImageLoader<usize, Original>;
 
 // A notification is only a hint. Resolve the current cache entry on the UI
@@ -196,7 +203,7 @@ fn present(app: &Trial, loader: &Originals, id: i32) {
     }
     match loader.lookup(id as usize) {
         lite_image::ImageLookup::Ready(pixels) => {
-            let image = Image::from_rgba8((*pixels).clone());
+            let image = Image::from_rgba8(pixels.0.clone());
             if lens {
                 app.set_peek_image(image);
             } else {
@@ -219,7 +226,7 @@ fn attach_viewer(app: &Trial, root: Option<PathBuf>, source: Images, session: i3
     let weak = app.as_weak();
     let loader: Arc<Originals> = Arc::new_cyclic(|cache: &std::sync::Weak<Originals>| {
         let cache = cache.clone();
-        Originals::with_mapper(
+        Originals::with_rgba_buffers(
             128,
             move |id| read_media(root.as_deref(), &source, id, true).map_err(|e| e.to_string()),
             move |id: usize| {
@@ -234,9 +241,7 @@ fn attach_viewer(app: &Trial, root: Option<PathBuf>, source: Images, session: i3
                     }
                 });
             },
-            |rgba: image::RgbaImage| {
-                SharedPixelBuffer::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height())
-            },
+            |w, h| Original(SharedPixelBuffer::new(w, h)),
         )
     });
     let cache = loader.clone();

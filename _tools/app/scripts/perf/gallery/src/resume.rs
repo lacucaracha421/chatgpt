@@ -15,7 +15,7 @@ mod windows {
         Trial,
     };
     use i_slint_core::window::WindowInner;
-    use slint::{platform::Key, ComponentHandle, Model, RenderingState, Timer};
+    use slint::{platform::Key, ComponentHandle, Model, Timer};
     use std::{
         cell::Cell,
         ffi::c_void,
@@ -145,7 +145,7 @@ mod windows {
         assert!(scene.matches(app), "Restored {scene:?}");
     }
 
-    pub fn run(app: &Trial, folder: PathBuf) {
+    pub fn run(app: &Trial, folder: PathBuf, playback: &super::super::video::Playback) {
         std::fs::create_dir(&folder).expect("supply a new snapshot directory");
         let deadline = app.as_weak();
         Timer::single_shot(Duration::from_secs(30), move || {
@@ -159,18 +159,15 @@ mod windows {
         let pending = Rc::new(Pending::default());
         let armed = pending.clone();
         let weak = app.as_weak();
-        app.window()
-            .set_rendering_notifier(move |state, _| {
-                let Some((hwnd, scene)) = armed.get() else {
-                    return;
-                };
-                if matches!(state, RenderingState::AfterRendering) && unsafe { IsIconic(hwnd) == 0 }
-                {
-                    assert!(scene.matches(&weak.unwrap()), "First rendered {scene:?}");
-                    armed.set(None);
-                }
-            })
-            .unwrap();
+        playback.after_render(move || {
+            let Some((hwnd, scene)) = armed.get() else {
+                return;
+            };
+            if unsafe { IsIconic(hwnd) == 0 } {
+                assert!(scene.matches(&weak.unwrap()), "First rendered {scene:?}");
+                armed.set(None);
+            }
+        });
 
         let view = app.clone_strong();
         slint::spawn_local(async move {

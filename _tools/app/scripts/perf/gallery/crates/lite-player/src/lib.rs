@@ -1,4 +1,4 @@
-//! Shared Windows libmpv bindings for Lite Play and in-process software playback.
+//! Shared Windows libmpv bindings for Lite Play and in-process playback.
 mod embedded;
 pub use embedded::EmbeddedPlayer;
 
@@ -574,6 +574,10 @@ impl MpvPlayer {
     }
 
     pub fn drain_events(&self) -> Vec<MpvUpdate> {
+        self.drain_events_with(|_| {})
+    }
+
+    fn drain_events_with(&self, mut visit: impl FnMut(&MpvEvent)) -> Vec<MpvUpdate> {
         let mut out = Vec::new();
         loop {
             let ev_ptr = unsafe { (self.api.wait_event)(self.handle, 0.0) };
@@ -584,6 +588,7 @@ impl MpvPlayer {
             if ev.event_id == MPV_EVENT_NONE {
                 break;
             }
+            visit(ev);
             match ev.event_id {
                 MPV_EVENT_FILE_LOADED => out.push(MpvUpdate::FileLoaded),
                 MPV_EVENT_END_FILE => {

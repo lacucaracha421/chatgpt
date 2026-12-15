@@ -1,12 +1,15 @@
-//! A windowless player for the gallery render worker. The HWND player keeps its
+//! A windowless player for the gallery. The HWND player keeps its
 //! own device, options and loader; both use the same mpv command/event bindings.
+#[path = "embedded_gl.rs"]
+mod gl;
+
 use super::{load_sym, MpvApi, MpvHandle, MpvPlayer, MpvUpdate};
-use std::ffi::{c_int, c_void, CString};
+use std::ffi::{c_int, c_void, CStr, CString};
 use std::os::windows::ffi::OsStrExt;
 use std::path::{Component, Path, Prefix};
 use std::ptr::null_mut;
 use std::sync::Arc;
-use std::thread::{self, Thread};
+use std::thread;
 use std::time::Duration;
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::HMODULE;
@@ -102,10 +105,10 @@ fn local(path: &Path) -> bool {
     path.is_absolute() && matches!(unsafe { GetDriveTypeW(PCWSTR(drive.as_ptr())) }, 2 | 3 | 6)
 }
 
-fn initialize(api: &MpvApi, handle: *mut MpvHandle) -> Result<(), String> {
+fn initialize(api: &MpvApi, handle: *mut MpvHandle, opengl: bool) -> Result<(), String> {
     // The only input is mpv's own file stream. Force a specific libavformat
     // demuxer on load, deny nested protocols and disable mpv's auxiliary reads.
-    for (key, value) in [
+    let common = [
         ("config", "no"),
         ("load-scripts", "no"),
         ("ytdl", "no"),
@@ -120,13 +123,14 @@ fn initialize(api: &MpvApi, handle: *mut MpvHandle) -> Result<(), String> {
         ("input-default-bindings", "no"),
         ("vo", "libmpv"),
         ("keepaspect", "yes"),
-        // This host consumes CPU pixels. Avoid creating a second GPU device
-        // and reading its frames back before uploading the Slint texture.
+        // Keep decoding independent of the host's graphics device.
         ("hwdec", "no"),
         ("vd-lavc-threads", "2"),
         ("loop-file", "inf"),
         ("mute", "yes"),
-    ] {
+    ];
+    let extra = if opengl { gl::OPTIONS } else { &[] };
+    for (key, value) in common.into_iter().chain(extra.iter().copied()) {
         let name = CString::new(key).unwrap();
         let value = CString::new(value).unwrap();
         let result = unsafe { (api.set_option_string)(handle, name.as_ptr(), value.as_ptr()) };
@@ -141,31 +145,57 @@ fn initialize(api: &MpvApi, handle: *mut MpvHandle) -> Result<(), String> {
     Ok(())
 }
 
-unsafe extern "C" fn wake(worker: *mut c_void) {
-    // The worker is retained until both callbacks are removed and mpv is gone.
-    // Neither callback may re-enter mpv.
-    (*worker.cast::<Thread>()).unpark();
+struct Signal(Arc<dyn Fn() + Send + Sync>);
+
+unsafe extern "C" fn wake(signal: *mut c_void) {
+    // Both mpv callbacks may race teardown. The allocation outlives the handle.
+    let notify = &(*signal.cast::<Signal>()).0;
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| notify()));
 }
 
-/// Create and use on one dedicated thread. Raw mpv handles are not Send.
+/// Create and use on one thread. Raw mpv handles are not Send.
 pub struct EmbeddedPlayer {
     player: MpvPlayer,
     api: RenderApi,
     ctx: Context,
     loaded: bool,
     audio: bool,
-    _worker: Arc<Thread>,
+    gl: Option<gl::State>,
+    _signal: Arc<Signal>,
 }
 
 impl EmbeddedPlayer {
     pub fn new() -> Result<Self, String> {
+        let worker = thread::current();
+        Self::create(None, Arc::new(move || worker.unpark()))
+    }
+
+    /// Open a single-file player using the host's current OpenGL context.
+    /// The wake callback can run on any thread. Post a redraw without waiting
+    /// on the host or calling mpv from the callback.
+    ///
+    /// # Safety
+    /// Resolve the named GL functions correctly for this context, returning
+    /// null for unsupported functions. Keep that same context current with
+    /// default GL state during creation, poll, render_gl and destruction.
+    pub unsafe fn new_gl(
+        resolver: &dyn Fn(&CStr) -> *const c_void,
+        wake: Arc<dyn Fn() + Send + Sync>,
+    ) -> Result<Self, String> {
+        Self::create(Some(gl::Init::new(&resolver)), wake)
+    }
+
+    fn create(
+        mut init: Option<gl::Init>,
+        notify: Arc<dyn Fn() + Send + Sync>,
+    ) -> Result<Self, String> {
         let api = bundled_api()?;
         let render = RenderApi::bind(api.module.0)?;
         let handle = unsafe { (api.create)() };
         if handle.is_null() {
             return Err("mpv 생성 실패".into());
         }
-        if let Err(error) = initialize(&api, handle) {
+        if let Err(error) = initialize(&api, handle, init.is_some()) {
             unsafe { (api.terminate_destroy)(handle) };
             return Err(error);
         }
@@ -175,19 +205,24 @@ impl EmbeddedPlayer {
             active_vo: "libmpv".into(),
         };
         let mut ctx = null_mut();
+        let gl = init.as_ref().map(|_| gl::State::new(&player)).transpose()?;
+        let kind = if gl.is_some() { c"opengl" } else { c"sw" };
         let mut params = [
             Param {
                 kind: API_TYPE,
-                data: c"sw".as_ptr().cast_mut().cast(),
+                data: kind.as_ptr().cast_mut().cast(),
             },
+            init.as_mut().map_or(Param::END, |init| {
+                Param::value(gl::OPENGL_INIT_PARAMS, init)
+            }),
             Param::END,
         ];
         let result = unsafe { (render.create)(&mut ctx, handle, params.as_mut_ptr()) };
         if result < 0 || ctx.is_null() {
             return Err(format!("mpv 화면 초기화 실패 ({result})"));
         }
-        let worker = Arc::new(thread::current());
-        let ptr = Arc::as_ptr(&worker).cast_mut().cast();
+        let signal = Arc::new(Signal(notify));
+        let ptr = Arc::as_ptr(&signal).cast_mut().cast();
         unsafe {
             (player.api.set_wakeup_callback)(handle, Some(wake), ptr);
             (render.set_update)(ctx, Some(wake), ptr);
@@ -198,12 +233,15 @@ impl EmbeddedPlayer {
             ctx,
             loaded: false,
             audio: false,
-            _worker: worker,
+            gl,
+            _signal: signal,
         })
     }
 
     pub fn load_file(&mut self, path: &Path, muted: bool) -> Result<(), String> {
-        self.stop();
+        if self.gl.is_none() {
+            self.stop();
+        }
         const INVALID: &str = "로컬 MP4, WebM, MKV 동영상만 재생할 수 있어요.";
         if !local(path) {
             return Err(INVALID.into());
@@ -219,6 +257,9 @@ impl EmbeddedPlayer {
             _ => return Err(INVALID.into()),
         };
         // Never let a renamed playlist trigger auto-probing for another format.
+        if let Some(gl) = &mut self.gl {
+            return gl.load(&self.player, path.to_str().ok_or(INVALID)?, format, muted);
+        }
         if !self.player.set_prop_str("demuxer-lavf-format", format) {
             return Err(INVALID.into());
         }
@@ -230,16 +271,28 @@ impl EmbeddedPlayer {
     }
 
     pub fn set_pause(&self, paused: bool) {
-        self.player.set_pause(paused);
+        if let Some(gl) = &self.gl {
+            gl.control(&self.player, "pause", paused);
+        } else {
+            self.player.set_pause(paused);
+        }
     }
 
     pub fn set_mute(&self, muted: bool) {
-        self.player.set_mute(muted);
+        if let Some(gl) = &self.gl {
+            gl.control(&self.player, "mute", muted);
+        } else {
+            self.player.set_mute(muted);
+        }
     }
 
     pub fn stop(&mut self) {
-        self.player.command(&["stop"]);
-        self.player.drain_events();
+        if let Some(gl) = &mut self.gl {
+            gl.stop(&self.player);
+        } else {
+            self.player.command(&["stop"]);
+            self.player.drain_events();
+        }
         self.loaded = false;
         self.audio = false;
     }
@@ -253,7 +306,11 @@ impl EmbeddedPlayer {
                 .ok()
                 .filter(|&x| x > 0)
         };
-        let (Some(w), Some(h)) = (dim("dwidth"), dim("dheight")) else {
+        let dims = self
+            .gl
+            .as_ref()
+            .map_or_else(|| (dim("dwidth"), dim("dheight")), gl::State::dimensions);
+        let (Some(w), Some(h)) = dims else {
             return (1280, 720);
         };
         let scale = |x: u32| ((x as f64 * longest as f64 / w.max(h) as f64).round() as u32).max(1);
@@ -271,10 +328,22 @@ impl EmbeddedPlayer {
 
     /// Only report a queued frame, ignoring the initial renderer wakeup.
     pub fn poll(&mut self) -> Result<bool, String> {
-        for event in self.player.drain_events() {
+        let events = if let Some(gl) = &mut self.gl {
+            let events = self.player.drain_events_with(|event| gl.visit(event));
+            gl.check()?;
+            self.audio = gl.audio;
+            events
+        } else {
+            self.player.drain_events()
+        };
+        for event in events {
             match event {
                 MpvUpdate::PlaybackError(code) => return Err(format!("동영상 재생 실패 ({code})")),
                 MpvUpdate::FileLoaded => {
+                    if let Some(gl) = &self.gl {
+                        gl.check_video(&self.player)?;
+                        continue;
+                    }
                     // An audio-only MP4 would otherwise loop without a frame.
                     if self
                         .player
@@ -292,6 +361,9 @@ impl EmbeddedPlayer {
                 }
                 _ => {}
             }
+        }
+        if let Some(gl) = &self.gl {
+            self.loaded = gl.ready();
         }
         if !self.loaded || unsafe { (self.api.update)(self.ctx) } & UPDATE_FRAME == 0 {
             return Ok(false);
@@ -314,6 +386,9 @@ impl EmbeddedPlayer {
         mut stride: usize,
         bytes: &mut [u8],
     ) -> Result<(), String> {
+        if self.gl.is_some() {
+            return Err("OpenGL 출력이 필요해요.".into());
+        }
         let len = stride
             .checked_mul(height as usize)
             .ok_or("잘못된 영상 크기")?;
@@ -361,6 +436,6 @@ impl Drop for EmbeddedPlayer {
             (self.api.free)(self.ctx);
         }
         // MpvPlayer then removes the event callback and destroys the handle
-        // before the worker reference falls out of scope.
+        // before the callback allocation falls out of scope.
     }
 }

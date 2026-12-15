@@ -1,5 +1,5 @@
 //! Two-worker, target-first image cache shared by Lakomics and Lite View.
-use image::{metadata::Orientation, DynamicImage, ImageDecoder, ImageReader, RgbaImage};
+use image::{metadata::Orientation, ColorType, DynamicImage, ImageDecoder, ImageReader, RgbaImage};
 use std::{
     borrow::Borrow,
     collections::{HashMap, VecDeque},
@@ -112,6 +112,61 @@ impl<I: Send + Sync + 'static> ImageLoader<usize, I> {
 
     pub fn cached(&self, id: usize) -> bool {
         self.shared.0.lock().unwrap().cache.contains_key(&id)
+    }
+
+    /// Decode into a packed RGBA8 surface that the host can upload directly.
+    pub fn with_rgba_buffers(
+        budget_mb: usize,
+        read: impl Fn(usize) -> Result<Vec<u8>, String> + Send + Sync + 'static,
+        notify: impl Fn(usize) + Send + Sync + 'static,
+        allocate: impl Fn(u32, u32) -> I + Send + Sync + 'static,
+    ) -> Self
+    where
+        I: AsMut<[u8]>,
+    {
+        Self::start(
+            budget_mb,
+            0,
+            move |key| {
+                let raw = read(*key)?;
+                let reader = reader(&raw)?;
+                let jpeg = reader.format() == Some(image::ImageFormat::Jpeg);
+                let mut decoder = reader
+                    .into_decoder()
+                    .map_err(|e| format!("디코더 초기화 실패: {e}"))?;
+                let orientation = checked_orientation(&mut decoder)?;
+                if orientation == Orientation::NoTransforms {
+                    let (w, h) = decoder.dimensions();
+                    let size = w as usize * h as usize * 4;
+                    if decoder.color_type() == ColorType::Rgba8 {
+                        let mut output = allocate(w, h);
+                        let bytes = output.as_mut();
+                        if bytes.len() != size {
+                            return Err("이미지 버퍼 크기 불일치".into());
+                        }
+                        decoder
+                            .read_image(bytes)
+                            .map_err(|e| format!("이미지 디코딩 실패: {e}"))?;
+                        return Ok((output, size));
+                    }
+                    if jpeg && decoder.color_type() == ColorType::Rgb8 {
+                        if let Some(output) = jpeg_rgba(&raw, w, h, &allocate) {
+                            return Ok((output, size));
+                        }
+                    }
+                }
+                let rgba = oriented_rgba(decoder, orientation)?;
+                let mut output = allocate(rgba.width(), rgba.height());
+                let bytes = output.as_mut();
+                let size = bytes.len();
+                if size != rgba.as_raw().len() {
+                    return Err("이미지 버퍼 크기 불일치".into());
+                }
+                bytes.copy_from_slice(rgba.as_raw());
+                Ok((output, size))
+            },
+            move |key, _| notify(*key),
+        )
     }
 }
 
@@ -282,25 +337,75 @@ fn worker<K: Eq + Hash + Clone, I>(
 
 type TiffFallback = fn(&[u8]) -> Option<(DynamicImage, Option<Orientation>)>;
 
-fn decode_still(raw: &[u8], fallback: TiffFallback) -> Result<RgbaImage, String> {
-    let reader = ImageReader::new(Cursor::new(raw))
+fn reader(raw: &[u8]) -> Result<ImageReader<Cursor<&[u8]>>, String> {
+    ImageReader::new(Cursor::new(raw))
         .with_guessed_format()
-        .map_err(|e| format!("포맷 감지 실패: {e}"))?;
+        .map_err(|e| format!("포맷 감지 실패: {e}"))
+}
+
+// Use the same JPEG decoder as image, requesting RGBA during YCbCr conversion.
+// RGB uploads require an extra driver conversion on the Windows GL backend.
+// Keep image's normal path for other color spaces and orientation transforms.
+fn jpeg_rgba<I: AsMut<[u8]>>(
+    raw: &[u8],
+    w: u32,
+    h: u32,
+    allocate: &impl Fn(u32, u32) -> I,
+) -> Option<I> {
+    use zune_jpeg::{
+        zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions},
+        JpegDecoder,
+    };
+    let options = DecoderOptions::default()
+        .jpeg_set_out_colorspace(ColorSpace::RGBA)
+        .set_strict_mode(false)
+        .set_max_width(w as usize)
+        .set_max_height(h as usize);
+    let mut jpeg = JpegDecoder::new_with_options(ZCursor::new(raw), options);
+    jpeg.decode_headers().ok()?;
+    if jpeg.input_colorspace()? != ColorSpace::YCbCr
+        || jpeg.output_buffer_size()? != w as usize * h as usize * 4
+    {
+        return None;
+    }
+    let mut output = allocate(w, h);
+    let bytes = output.as_mut();
+    if bytes.len() != jpeg.output_buffer_size()? {
+        return None;
+    }
+    jpeg.decode_into(bytes).ok()?;
+    Some(output)
+}
+
+fn checked_orientation(decoder: &mut impl ImageDecoder) -> Result<Orientation, String> {
+    let (w, h) = decoder.dimensions();
+    if w == 0 || h == 0 || u64::from(w) * u64::from(h) > MAX_FRAME as u64 / 4 {
+        return Err("이미지 크기 제한 초과".into());
+    }
+    // Both direct reads and from_decoder bypass ImageReader::decode's output reservation.
+    image::Limits::default()
+        .reserve(decoder.total_bytes())
+        .map_err(|e| e.to_string())?;
+    Ok(decoder.orientation().unwrap_or(Orientation::NoTransforms))
+}
+
+fn oriented_rgba(
+    decoder: impl ImageDecoder,
+    orientation: Orientation,
+) -> Result<RgbaImage, String> {
+    let mut image =
+        DynamicImage::from_decoder(decoder).map_err(|e| format!("이미지 디코딩 실패: {e}"))?;
+    image.apply_orientation(orientation);
+    Ok(image.into_rgba8())
+}
+
+fn decode_still(raw: &[u8], fallback: TiffFallback) -> Result<RgbaImage, String> {
+    let reader = reader(raw)?;
     let is_tiff = reader.format() == Some(image::ImageFormat::Tiff);
     let (mut image, orientation) = match reader.into_decoder() {
         Ok(mut decoder) => {
-            let (w, h) = decoder.dimensions();
-            if w == 0 || h == 0 || u64::from(w) * u64::from(h) > MAX_FRAME as u64 / 4 {
-                return Err("이미지 크기 제한 초과".into());
-            }
-            // from_decoder bypasses ImageReader::decode's output reservation.
-            image::Limits::default()
-                .reserve(decoder.total_bytes())
-                .map_err(|e| e.to_string())?;
-            let orientation = decoder.orientation().ok();
-            let image = DynamicImage::from_decoder(decoder)
-                .map_err(|e| format!("이미지 디코딩 실패: {e}"))?;
-            (image, orientation)
+            let orientation = checked_orientation(&mut decoder)?;
+            return oriented_rgba(decoder, orientation);
         }
         Err(err) => is_tiff
             .then(|| fallback(raw))

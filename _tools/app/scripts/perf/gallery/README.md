@@ -220,10 +220,18 @@ behind. A large current image can exceed the budget. Hiding or closing
 the viewer invalidates pending decodes. Lite View supplies its own file
 and archive reader, animation support and display format.
 
-The Windows pilot uses the libmpv render API on a worker, with one pending
-frame and a 1280 px long edge. Lite Play keeps its own window and GPU
-output. Playback always starts muted. The DLL is loaded only from beside
-the pilot executable. Build both consumers after changing shared code.
+On Windows, the pilot uses libmpv to draw into one OpenGL texture in the
+Slint window. It decodes on the CPU and limits the long edge to 1280 px.
+A software worker with one pending frame handles unsupported renderers.
+Lite Play keeps its own window and output settings. Playback starts muted.
+Load the trusted DLL from beside the pilot executable. Build both consumers
+after changing shared code.
+
+For a diagnostic run set `LAKOMICS_VIDEO_TRACE=1` in the child environment
+to print the renderer, texture size and elapsed time on texture creation.
+This measures preparation inside the app. Use a visible marker to time
+presentation. Set `LAKOMICS_VIDEO_SOFTWARE=1` for the fallback check.
+Leave both variables unset for normal use.
 
 ## Browse a local library
 

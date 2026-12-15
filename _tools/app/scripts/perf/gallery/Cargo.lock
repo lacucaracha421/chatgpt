@@ -1537,6 +1537,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "futures-channel",
+ "glow",
  "i-slint-core",
  "image",
  "lite-image",
@@ -2879,6 +2880,7 @@ name = "lite-image"
 version = "0.1.0"
 dependencies = [
  "image",
+ "zune-jpeg",
 ]
 
 [[package]]
