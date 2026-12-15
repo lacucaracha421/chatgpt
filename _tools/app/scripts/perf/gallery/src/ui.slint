@@ -1,3 +1,4 @@
+import { Graphite } from "graphite.slint";
 // Graphite roles for the standalone desktop trial. No browser style engine.
 import { WorkShelf, WorkTile } from "work_shelf.slint";
 import { WorkDetails, WorkInfo, WorkFact } from "work_details.slint";
@@ -78,6 +79,7 @@ export component Trial inherits Window {
     out property <bool> work-alphabetic;
     in property <[WorkTile]> work-rows;
     in property <[int]> work-counts;
+    in property <int> work-nintendo-count;
     in property <WorkInfo> work-info;
     in property <bool> works-loading;
     in property <bool> works-failed;
@@ -430,9 +432,9 @@ export component Trial inherits Window {
             keys.focus();
         }
     }
-    background: #1d1d20;
+    background: Graphite.bg;
     default-font-family: "Pretendard";
-    default-font-size: 13px;
+    default-font-size: Graphite.label;
     in property <int> total;
     in property <bool> library;
     in property <bool> catalog-error;
@@ -511,7 +513,7 @@ export component Trial inherits Window {
     private property <length> limit: max(0px, total-height - grid.height);
     out property <int> day: days.length > 0 ? day-at(offset) : 0;
     changed day => { preload(day); }
-    private property <int> row-count: show-dates ? min(days.length, max(1, floor((self.height - 360px) / 32px))) : 0;
+    private property <int> row-count: show-dates ? min(days.length, max(1, floor((self.height - 360px) / Graphite.row-step))) : 0;
     private property <int> first-day: min(max(0, day - floor(row-count / 2)), max(0, days.length - row-count));
     private property <length> dx;
     private property <length> dy;
@@ -738,7 +740,14 @@ export component Trial inherits Window {
     }
 
 
+    function nav-key(e: KeyEvent) -> EventResult {
+        if e.text == Key.F8 {toggle-privacy();return accept;}
+        if e.text == Key.Escape {navigate-back();return accept;}
+        if e.modifiers.control && (e.text == "q" || e.text == "Q") {open-find();return accept;}
+        return reject;
+    }
     sidebar := Sidebar {
+        shortcut(e) => {root.nav-key(e)}
         x: 0px; y: 0px; height: root.height; total: root.library ? -1 : 1008;
         active: root.folder-id == "" && !root.favorite && root.query == "" && root.tag-filters.length == 0; available: !root.private-mode && !root.loading;
         area: root.area; group-count: root.places-loading || root.private-mode || root.places-error ? -1 : root.places-count;
@@ -752,21 +761,28 @@ export component Trial inherits Window {
         }
         navigate(i) => { root.navigate(i); }
         if root.works-open && !root.private-mode: Rectangle {
-            Text {x: 20px; y: 2px; height: 28px; text: "작품"; font-size: 12px; color: #b0b0b8; vertical-alignment: center;}
+            Text {x: 20px; y: 2px; height: 28px; text: "분류"; font-size: Graphite.caption; font-weight: 600; color: Graphite.muted; vertical-alignment: center;}
             for name[i] in ["전체","만화","게임","영화"]: Action {
-                x: 8px; y: 32px + i * 32px; width: parent.width - 16px; height: 30px;
+                x: 8px; y: 32px + i * Graphite.row-step; width: parent.width - 17px; height: Graphite.row-height;
                 label: name; icon-only: true; active: i == root.work-category;
-                Text {x: 12px; text: name; color: #f5f5f7; vertical-alignment: center;}
-                if root.work-counts.length > i: Text {x: parent.width - 66px; width: 54px; text: root.work-counts[i]; color: #b0b0b8; font-size: 12px; horizontal-alignment: right; vertical-alignment: center;}
+                Path {
+                    x: 12px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16; stroke: Graphite.secondary; stroke-width: 1.1px; fill: transparent;
+                    commands: i == 0 ? "M2 2H7V7H2Z M9 2H14V7H9Z M2 9H7V14H2Z M9 9H14V14H9Z" :
+                        i == 1 ? "M1 3Q4 1 8 3Q12 1 15 3V14Q12 12 8 14Q4 12 1 14Z M8 3V14" :
+                        i == 2 ? "M2 5H14L15 13H13L10 10H6L3 13H1Z M4 7H8 M6 5V9 M10 8H11 M12 6H13" :
+                        "M1 2H15V14H1Z M4 2V14 M12 2V14 M1 6H4 M1 10H4 M12 6H15 M12 10H15";
+                }
+                Text {x: 36px; text: name; font-weight: parent.active ? 600 : 400; color: Graphite.ink; vertical-alignment: center;}
+                if root.work-counts.length > i: Text {x: parent.width - 66px; width: 54px; text: root.work-counts[i]; color: Graphite.muted; font-size: Graphite.meta; horizontal-alignment: right; vertical-alignment: center;}
                 trigger => {root.choose-works(i,root.work-alphabetic);}
                 shortcut(e) => {shelf.key(e.text)}
             }
-            Rectangle { x: 8px; y: 172px; width: parent.width - 16px; height: 1px; background: #44444a; }
-            Text {x: 20px; y: 182px; height: 28px; text: "정렬"; font-size: 12px; color: #b0b0b8; vertical-alignment: center;}
+            Rectangle { x: 8px; y: 178px; width: parent.width - 16px; height: 1px; background: Graphite.strong; }
+            Text {x: 20px; y: 184px; height: 28px; text: "정렬"; font-size: Graphite.caption; font-weight: 600; color: Graphite.muted; vertical-alignment: center;}
             for name[i] in ["최근 수정순","제목순"]: Action {
-                x: 8px; y: 214px + i * 32px; width: parent.width - 16px; height: 30px;
+                x: 8px; y: 214px + i * Graphite.row-step; width: parent.width - 17px; height: Graphite.row-height;
                 label: name; icon-only: true; active: root.work-alphabetic == (i == 1);
-                Text {x: 12px; text: name; color: #f5f5f7; vertical-alignment: center;}
+                Text {x: 12px; text: name; font-weight: parent.active ? 600 : 400; color: Graphite.ink; vertical-alignment: center;}
                 trigger => {root.choose-works(root.work-category,i == 1);}
                 shortcut(e) => {shelf.key(e.text)}
             }
@@ -796,10 +812,10 @@ export component Trial inherits Window {
             privacy => {root.toggle-privacy();}
         }
         if !root.works-open && !root.home-open && !root.indexed: Rectangle {
-            Text { x: 20px; y: 0px; height: 32px; text: "폴더"; color: !root.index-dates ? #d6d6dc : #a0a0aa; font-size: 12px; vertical-alignment: center; }
-            Path { x: 50px; y: 11px; width: 12px; height: 10px; viewbox-width: 12; viewbox-height: 10; stroke: #b0b0b8; stroke-width: 1.2px;
+            Text { x: 20px; y: 0px; height: Graphite.row-height; text: "폴더"; color: Graphite.muted; font-size: Graphite.caption; font-weight: 600; vertical-alignment: center; }
+            Path { x: 50px; y: 11px; width: 12px; height: 10px; viewbox-width: 12; viewbox-height: 10; stroke: Graphite.muted; stroke-width: 1.2px;
                 fill: transparent; commands: root.index-dates ? "M1 3L6 8L11 3" : "M1 7L6 2L11 7"; }
-            TouchArea { x: 8px; y: 0px; width: 68px; height: 32px; enabled: root.show-dates; mouse-cursor: pointer;
+            TouchArea { x: 8px; y: 0px; width: 68px; height: Graphite.row-height; enabled: root.show-dates; mouse-cursor: pointer;
                 clicked => { root.index-dates = !root.index-dates; } }
             if root.show-dates: Action {
                 x: sidebar.width - 75px; y: 2px; width: 62px; height: 26px; label: "날짜"; active: root.index-dates;
@@ -807,6 +823,7 @@ export component Trial inherits Window {
             }
             if !root.private-mode && !root.index-dates: FolderIndex {
                 x: 0px; y: 32px; width: sidebar.width; height: parent.height - 32px;
+                shortcut(e) => {root.nav-key(e)}
                 folders: root.folders; ready: root.folders-ready; failed: root.folders-error;
                 selected: root.folder-id; available: !root.loading;
                 pick(index) => {
@@ -821,13 +838,15 @@ export component Trial inherits Window {
                     keys.focus();
                 }
             }
-            for i in (root.index-dates ? root.row-count : 0): Rectangle {
+            for i in (root.index-dates ? root.row-count : 0): Action {
                 private property <int> index: root.first-day + i;
-                y: 32px + i * 32px; x: 8px; width: sidebar.width - 17px; height: 30px; border-radius: 7px;
-                background: root.days[index].top == root.days[root.day].top ? #424248 : date-hit.has-hover ? #343439 : transparent;
-                Text { x: 20px; text: root.days[parent.index].label; color: #f5f5f7; vertical-alignment: center; }
-                Text { x: parent.width - 46px; width: 36px; text: root.days[parent.index].tiles.length; color: #b0b0b8; horizontal-alignment: right; vertical-alignment: center; }
-                date-hit := TouchArea { mouse-cursor: pointer; clicked => { root.scroll-to(root.days[parent.index].top); } }
+                y: 32px + i * Graphite.row-step; x: 8px; width: sidebar.width - 17px; height: Graphite.row-height;
+                active: root.days[index].top == root.days[root.day].top;
+                label: root.days[index].label; icon-only: true;
+                Text { x: 12px; width: parent.width - 66px; text: parent.label; overflow: elide; font-weight: parent.active ? 600 : 400; color: Graphite.ink; vertical-alignment: center; }
+                Text { x: parent.width - 48px; width: 36px; font-size: Graphite.meta; text: root.days[parent.index].tiles.length; color: Graphite.muted; horizontal-alignment: right; vertical-alignment: center; }
+                trigger => {root.scroll-to(root.days[index].top); keys.focus();}
+                shortcut(e) => {root.nav-key(e)}
             }
         }
     }
@@ -860,7 +879,7 @@ export component Trial inherits Window {
     }
     overview := Overview {
         visible: !root.works-open && !root.home-open && root.overview-open && !root.private-mode;
-        x: sidebar.width; y: 52px; width: root.width - self.x; height: root.height - self.y;
+        x: sidebar.width; y: Graphite.title-height; width: root.width - self.x; height: root.height - self.y;
         area: root.area; groups: root.places; loading: root.places-loading; failed: root.places-error;
         filtered: root.place-filter != ""; reduced-motion: root.reduced-motion;
         offset <=> root.places-offset;
@@ -878,18 +897,18 @@ export component Trial inherits Window {
     if root.library && root.grid-visible: HorizontalLayout {
         x: grid.x + (grid.width - self.width)/2 - 32px; y: root.height - 32px; height: 28px; width: min(228px, grid.width - 248px); spacing: 2px;
         Action { width: 42px; label: "이전"; enabled: root.page > 0 && !root.loading && !root.private-mode; trigger => { root.go-page(-1); } }
-        Text { text: (root.page + 1) + "쪽 · " + root.total + "개"; color: #b0b0b8; font-size: 12px; vertical-alignment: center; horizontal-alignment: center; }
+        Text { text: (root.page + 1) + "쪽 · " + root.total + "개"; color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center; horizontal-alignment: center; }
         Action { width: 42px; label: "다음"; enabled: root.more && !root.loading && !root.private-mode; trigger => { root.go-page(1); } }
     }
     if root.total == 0 && root.grid-visible && !root.loading && !root.catalog-error: Rectangle {
         x: grid.x; width: grid.width; y: grid.y; height: grid.height;
-        Text { y: parent.height/2 - 52px; height: 32px; text: root.area == 3 && !root.private-mode && root.query == "" && !root.favorite && root.aspect == 0 && root.media-filter == 0 ? "폴더를 지정하지 않은 이미지가 없어요" : "표시할 이미지가 없어요"; color: #d6d6dc; font-size: 16px; horizontal-alignment: center; }
+        Text { y: parent.height/2 - 52px; height: Graphite.row-height; text: root.area == 3 && !root.private-mode && root.query == "" && !root.favorite && root.aspect == 0 && root.media-filter == 0 ? "폴더를 지정하지 않은 이미지가 없어요" : "표시할 이미지가 없어요"; color: Graphite.secondary; font-size: Graphite.heading; horizontal-alignment: center; }
         Action { enabled: !root.private-mode; x: (parent.width - self.width)/2; y: parent.height/2; height: 34px; width: 124px; label: "필터 초기화"; active: true; trigger => { root.reset(); } }
     }
     if root.area == 3 && root.grid-visible && !root.private-mode: Text {
-        x: sidebar.width + 16px; y: 58px; height: 30px; color: #f5f5f7;
+        x: sidebar.width + 16px; y: 58px; height: 30px; color: Graphite.ink;
         text: "폴더 미지정" + (root.page > 0 || root.more ? "" : "  ·  " + root.total + "개");
-        vertical-alignment: center; font-size: 14px; font-weight: 600;
+        vertical-alignment: center; font-size: Graphite.body; font-weight: 600;
     }
     tag-bar := TagFilters {
         visible: root.show-tag && root.grid-visible;
@@ -937,17 +956,17 @@ export component Trial inherits Window {
                 date-label := Text {
                     x: 0px; width: min(self.preferred-width,parent.width);
                     text: root.days[root.day + n].short-date; overflow: elide;
-                    color: #f5f5f7; font-size: 14px; font-weight: 700; vertical-alignment: center;
+                    color: Graphite.ink; font-size: Graphite.body; font-weight: 600; vertical-alignment: center;
                 }
                 weekday-label := Text {
                     x: date-label.width + 7px; width: self.preferred-width;
                     visible: self.x + self.width <= parent.width;
-                    text: root.days[root.day + n].weekday; color: #b0b0b8; font-size: 12px; vertical-alignment: center;
+                    text: root.days[root.day + n].weekday; color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center;
                 }
                 if root.days[root.day + n].tiles.length > 1: Text {
                     x: weekday-label.x + weekday-label.width + 9px; width: self.preferred-width;
                     visible: self.x + self.width <= parent.width;
-                    text: root.days[root.day + n].tiles.length + "개"; color: #b0b0b8; font-size: 12px; vertical-alignment: center;
+                    text: root.days[root.day + n].tiles.length + "개"; color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center;
                 }
             }
             for tile[i] in group.tiles: Rectangle {
@@ -955,26 +974,27 @@ export component Trial inherits Window {
                 x: tile.left; y: tile.top; width: tile.w; height: tile.h;
                 // Images already fit the computed tile. A rounded clip allocates a
                 // separate offscreen surface for each visible thumbnail in FemtoVG.
-                background: #27272b;
+                background: Graphite.sidebar;
                 private property <bool> masked: root.private-mode || index == root.masked-index;
                 if !masked: Image { width: parent.width; height: parent.height; source: root.previews[parent.index]; image-fit: cover; }
-                if masked: Text { text: "비공개"; color: #b0b0b8; horizontal-alignment: center; vertical-alignment: center; }
+                if masked: Text { text: "비공개"; color: Graphite.muted; horizontal-alignment: center; vertical-alignment: center; }
                 if !masked && index == root.video-index: Rectangle {
                     x: 8px; y: parent.height - 30px; width: 54px; height: 22px;
                     background: #151517dd; border-radius: 4px;
-                    Text { text: "▶  영상"; color: #f5f5f7; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                    Text { text: "▶  영상"; color: Graphite.ink; font-size: Graphite.meta; horizontal-alignment: center; vertical-alignment: center; }
                 }
                 if !masked && root.likes[index]: Path {
                     x: parent.width - 26px; y: 9px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
                     commands: "M8 14 L2.2 8.4 C-1.2 4 4.2 -0.2 8 4.1 C11.8 -0.2 17.2 4 13.8 8.4 Z";
-                    fill: #ff5e58; stroke: #fff; stroke-width: 0.8px;
+                    fill: Graphite.heart; stroke: #fff; stroke-width: 0.8px;
                 }
                 private property <bool> checked: !root.private-mode && root.marks[index];
                 if checked: Rectangle {
-                    border-width: 3px; border-color: #d4d4da;
+                    border-width: 3px; border-color: Graphite.accent; border-radius: Graphite.tile-radius; background: #d4d4da24;
+                    Rectangle {width: parent.width - 6px; height: parent.height - 6px; border-width: 1px; border-color: Graphite.bg;}
                     Rectangle {
                         x: 0px; y: 0px; width: 22px; height: 22px;
-                        background: #ff995f; border-radius: 4px;
+                        background: Graphite.orange; border-radius: Graphite.mark-radius;
                         Path {
                             width: 14px; height: 14px; viewbox-width: 14; viewbox-height: 14;
                             stroke: #262425; stroke-width: 1.8px; fill: transparent; commands: "M2 7L5.5 10L12 3.5";
@@ -982,14 +1002,8 @@ export component Trial inherits Window {
                     }
                 }
                 if !checked && root.selected == index: Rectangle {
-                    border-width: 2px; border-color: #141418; background: #d4d4da14;
-                    for c in 4: Path {
-                        x: mod(c,2) == 1 ? parent.width - 15px : 4px;
-                        y: c < 2 ? 4px : parent.height - 15px;
-                        width: 11px; height: 11px; viewbox-width: 11; viewbox-height: 11; fill: transparent;
-                        stroke: #f5f5f7; stroke-width: 2px;
-                        commands: c == 0 ? "M1 11V1H11" : c == 1 ? "M0 1H10V11" : c == 2 ? "M1 0V10H11" : "M0 10H10V0";
-                    }
+                    border-width: 2px; border-color: Graphite.focus; border-radius: Graphite.tile-radius;
+                    Rectangle { width: parent.width - 4px; height: parent.height - 4px; border-width: 1px; border-color: Graphite.bg; border-radius: 1px; }
                 }
                 tile-hit := TouchArea {
                     mouse-cursor: pointer;
@@ -1022,9 +1036,9 @@ export component Trial inherits Window {
                     opacity: tile-hit.has-hover || quick.has-hover ? 1 : 0;
                     animate opacity { duration: root.reduced-motion ? 0ms : 90ms; }
                     x: parent.width - 28px; y: parent.height - 28px; width: 24px; height: 24px;
-                    background: quick.has-hover ? #d4d4da : #0b0b0bcc; border-radius: 4px;
+                    background: quick.has-hover ? Graphite.accent : #0b0b0bcc; border-radius: 4px;
                     Path { x: 4px; y: 4px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
-                        fill: transparent; stroke: quick.has-hover ? #1c1c20 : #fff; stroke-width: 1.2px;
+                        fill: transparent; stroke: quick.has-hover ? Graphite.on-accent : #fff; stroke-width: 1.2px;
                         commands: "M11 6.5A4.5 4.5 0 1 0 2 6.5A4.5 4.5 0 1 0 11 6.5 M10 10L14 14 M4 6.5H9 M6.5 4V9"; }
                     quick := TouchArea {
                         mouse-cursor: pointer;
@@ -1048,13 +1062,13 @@ export component Trial inherits Window {
             thumb := Rectangle {
                 width: parent.active ? 9px : 4px; height: 38px;
                 y: (parent.height - self.height) * root.offset / max(1px, root.limit);
-                background: parent.active ? #d4d4da : #787880;
+                background: parent.active ? Graphite.accent : #787880;
                 border-radius: 5px; opacity: parent.active || scroll-idle.running ? 1 : 0;
                 animate width, opacity { duration: root.reduced-motion ? 0ms : 140ms; easing: ease-out; }
             }
             if track.pressed: Rectangle {
-                x: -128px; y: thumb.y; width: 120px; height: 36px; border-radius: 7px; background: #333338;
-                Text { color: #f5f5f7; text: root.show-dates ? root.days[root.day].label : round(root.offset / max(1px,root.limit)*100) + "%";
+                x: -128px; y: thumb.y; width: 120px; height: 36px; border-radius: Graphite.control-radius; background: Graphite.raised;
+                Text { color: Graphite.ink; text: root.show-dates ? root.days[root.day].label : round(root.offset / max(1px,root.limit)*100) + "%";
                     vertical-alignment: center; horizontal-alignment: center; }
             }
             track := TouchArea {
@@ -1069,14 +1083,14 @@ export component Trial inherits Window {
     if root.marked-count > 0 && !root.private-mode && root.grid-visible && root.current < 0 && !root.loading: Rectangle {
         x: grid.x + (grid.width - self.width) / 2; y: grid.y + grid.height - 48px;
         width: min(312px,grid.width - 12px); height: 38px;
-        background: #252529; border-radius: 7px; border-width: 1px; border-color: #49494e;
+        background: Graphite.raised; border-radius: Graphite.dialog-radius; border-width: 1px; border-color: Graphite.strong;
         drop-shadow-blur: 16px; drop-shadow-offset-y: 5px; drop-shadow-color: #00000040;
         TouchArea {}
         Text {
             x: 8px; width: 86px; text: root.marked-count + "개 선택";
             font-weight: 650; color: #ff995f; horizontal-alignment: center; vertical-alignment: center;
         }
-        Rectangle { x: 97px; width: 1px; height: 16px; background: #414146; }
+        Rectangle { x: 97px; width: 1px; height: 16px; background: Graphite.control-hover; }
         Action {
             x: 103px; width: 96px; height: 30px; label: "선택 감상";
             icon: "M1 8Q8 -2 15 8Q8 18 1 8Z M6 8A2 2 0 1 0 10 8A2 2 0 1 0 6 8";
@@ -1103,7 +1117,7 @@ export component Trial inherits Window {
             height: self.width / max(0.0001, ratio);
             x: right + self.width + 12px <= parent.width ? right : max(12px, root.anchor-x - grid.x - 8px - self.width);
             y: clamp(root.anchor-y - grid.y + 12px - self.height / 2, 12px, parent.height - self.height - 12px);
-            background: #333338; border-width: 1px; border-color: #44444a; border-radius: 4px;
+            background: Graphite.raised; border-width: 1px; border-color: Graphite.strong; border-radius: 4px;
             Image { width: parent.width - 2px; height: parent.height - 2px; source: root.peek-image; image-fit: contain; }
         }
     }
@@ -1111,7 +1125,7 @@ export component Trial inherits Window {
         TouchArea { clicked => { root.menu-index = -1; } scroll-event(_) => { root.menu-index = -1; return accept; } }
         Rectangle {
             x: root.menu-x; y: root.menu-y; width: 192px; height: 120px;
-            background: #2b2b30; border-color: #46464c; border-width: 1px; border-radius: 12px;
+            background: Graphite.raised; border-color: Graphite.strong; border-width: 1px; border-radius: Graphite.dialog-radius;
             VerticalLayout {
                 padding: 8px; spacing: 2px;
                 Action { label: "뷰어에서 열기"; trigger => { root.open-at(root.menu-index); } }
@@ -1190,8 +1204,8 @@ export component Trial inherits Window {
     }
     if root.hover-drop && root.can-drop: Rectangle {
         x: (root.width - self.width)/2; y: root.height - 84px; width: 336px; height: 48px;
-        background: #f5f5f7; border-radius: 10px;
-        Text { text: "이미지 한 장을 놓으면 미리 볼 수 있어요"; color: #1d1d20; horizontal-alignment: center; vertical-alignment: center; }
+        background: Graphite.ink; border-radius: 10px;
+        Text { text: "이미지 한 장을 놓으면 미리 볼 수 있어요"; color: Graphite.bg; horizontal-alignment: center; vertical-alignment: center; }
     }
     if root.drop-open: Rectangle {
         background: #111113;
@@ -1202,16 +1216,17 @@ export component Trial inherits Window {
         }
         if root.dropped.width == 0: Text {
             text: root.drop-error ? "이 파일은 열 수 없어요. JPG, PNG, WebP 이미지를 사용해 주세요." : "이미지를 불러오는 중…";
-            color: #d6d6dc; horizontal-alignment: center; vertical-alignment: center;
+            color: Graphite.secondary; horizontal-alignment: center; vertical-alignment: center;
         }
         Rectangle {
-            y: 0px; height: 56px; background: #1d1d20;
-            Text { x: 22px; text: "임시 미리보기    ·    라이브러리에 저장되지 않아요"; color: #d6d6dc; vertical-alignment: center; }
+            y: 0px; height: 56px; background: Graphite.bg;
+            Text { x: 22px; text: "임시 미리보기    ·    라이브러리에 저장되지 않아요"; color: Graphite.secondary; vertical-alignment: center; }
             Action { x: root.width - 264px; y: 10px; height: 36px; width: 138px; label: "비공개 모드   F8"; trigger => { root.toggle-privacy(); } }
             Action { x: root.width - 118px; y: 10px; height: 36px; width: 100px; label: "닫기   Esc"; trigger => { root.clear-drop(); } }
         }
     }
     calendar := HomeWorkspace {
+        viewport-width: root.width;
         visible: root.home-open && !root.private-mode;
         x: sidebar.width; y: 0px; width: root.width - self.x; height: root.height;
         data: root.month-view; previews: root.home-previews;
@@ -1230,6 +1245,7 @@ export component Trial inherits Window {
     shelf := WorkShelf {
         visible: root.works-open && !root.private-mode;
         x: sidebar.width; y: 0px; width: parent.width - self.x; height: parent.height;
+        compact: sidebar.collapsed; nintendo-count: root.work-nintendo-count;
         rows: root.work-rows; category: root.work-category; total: root.work-rows.length;
         loading: root.works-loading; failed: root.works-failed; expanded: root.maximized;
         reduced-motion: root.reduced-motion;
@@ -1245,9 +1261,9 @@ export component Trial inherits Window {
         quit => {root.close();}
     }
     if (root.works-open || root.home-open) && root.private-mode: Rectangle {
-        x: sidebar.width; width: parent.width - self.x; background: #1d1d20;
-        WindowMoveArea { y: 0px; height: 52px; }
-        Action { x: parent.width - 88px; y: 12px; width: 72px; height: 28px; label: "닫기"; trigger => {root.close();} }
+        x: sidebar.width; width: parent.width - self.x; background: Graphite.bg;
+        WindowMoveArea { y: 0px; height: Graphite.title-height; }
+        Action { x: parent.width - 88px; y: 12px; width: 72px; height: Graphite.tool-height; label: "닫기"; trigger => {root.close();} }
         Action { width: 152px; height: 36px; label: "비공개 해제   F8"; active: true; trigger => {root.toggle-privacy();} }
     }
     schedule := ReleaseBrowser {
@@ -1269,6 +1285,7 @@ export component Trial inherits Window {
     work-view := WorkDetails {
         width: parent.width; height: parent.height;
         visible: root.work-dialog && !root.private-mode && !root.work-failed;
+        works: root.work-rows; index: root.work-index; category: root.work-category;
         info: root.work-info; loading: root.work-cover-loading || root.work-info.title == "";
         previous: root.work-index > 0;
         next: root.work-index >= 0 && root.work-index + 1 < root.work-rows.length;
@@ -1287,8 +1304,8 @@ export component Trial inherits Window {
     if root.work-dialog && root.work-failed: Rectangle {
         background: #000000ac;
         TouchArea { clicked => {root.close-work();} scroll-event(_) => {return accept;} }
-        Text {text: "작품 정보를 불러올 수 없어요"; color: #f5f5f7; horizontal-alignment: center; vertical-alignment: center;}
-        Action { y: parent.height / 2 + 32px; width: 100px; height: 32px; active: true; label: "닫기"; trigger => {root.close-work();} }
+        Text {text: "작품 정보를 불러올 수 없어요"; color: Graphite.ink; horizontal-alignment: center; vertical-alignment: center;}
+        Action { y: parent.height / 2 + 32px; width: 100px; height: Graphite.row-height; active: true; label: "닫기"; trigger => {root.close-work();} }
     }
     palette := Palette {
         x: 0px; y: 0px; width: root.width; height: root.height;
@@ -1300,15 +1317,15 @@ export component Trial inherits Window {
         privacy => {root.toggle-privacy();}
     }
     if root.catalog-error: Rectangle {
-        background: #1d1d20;
+        background: Graphite.bg;
         Text {
-            color: #f5f5f7;
+            color: Graphite.ink;
             text: "사진을 불러올 수 없어요. Lakomics에서 라이브러리를 연 뒤 다시 시도해 주세요.";
             horizontal-alignment: center; vertical-alignment: center;
         }
         TouchArea { }
-        WindowMoveArea { y: 0px; height: 52px; }
-        Action { x: root.width - 88px; y: 12px; height: 28px; width: 80px; label: "닫기"; trigger => { root.close(); } }
+        WindowMoveArea { y: 0px; height: Graphite.title-height; }
+        Action { x: root.width - 88px; y: 12px; height: Graphite.tool-height; width: 80px; label: "닫기"; trigger => { root.close(); } }
     }
     // The optional desktop probe reads just these cell centres during scrolling.
     if root.probe-step > 0: Rectangle {

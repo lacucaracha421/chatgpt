@@ -1,3 +1,4 @@
+import { Graphite, SegmentTrack } from "graphite.slint";
 // Common Graphite button for the gallery and viewer.
 export component Action inherits Rectangle {
     in property <string> label;
@@ -16,11 +17,11 @@ export component Action inherits Rectangle {
     accessible-checked: active;
     accessible-action-default => { if (enabled) { trigger(); } }
     forward-focus: keys;
-    border-radius: 7px;
-    border-width: 1px;
-    border-color: enabled && keys.has-focus ? #d4d4da : transparent;
-    background: active ? #424248 : !enabled ? transparent : hit.pressed ? #404047
-        : hit.has-hover ? #343439 : transparent;
+    border-radius: Graphite.control-radius;
+    border-width: 2px;
+    border-color: enabled && keys.has-focus ? Graphite.focus : transparent;
+    background: active ? Graphite.selected : !enabled ? transparent : hit.pressed ? Graphite.pressed
+        : hit.has-hover ? Graphite.hover : transparent;
     opacity: enabled ? 1 : 0.5;
 
     private property <length> inset: icon == "" ? 0px : icon-only ? 16px : 24px;
@@ -28,7 +29,7 @@ export component Action inherits Rectangle {
     if root.icon != "": Path {
         x: root.start; y: (root.height - 16px) / 2;
         width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
-        stroke: root.active ? #f5f5f7 : #d6d6dc;
+        stroke: root.active ? Graphite.ink : Graphite.secondary;
         stroke-width: 1.5px;
         fill: transparent;
         commands: root.icon;
@@ -37,8 +38,8 @@ export component Action inherits Rectangle {
         x: root.start + root.inset;
         width: root.icon-only ? 0px : min(self.preferred-width, root.width - root.inset - 8px);
         text: root.icon-only ? "" : root.label;
-        color: root.active ? #f5f5f7 : #d6d6dc;
-        font-size: 13px; font-weight: root.active ? 600 : 500;
+        color: root.active ? Graphite.ink : Graphite.secondary;
+        font-size: Graphite.label; font-weight: root.active ? 600 : 500;
         vertical-alignment: center;
         overflow: elide;
     }
@@ -147,17 +148,17 @@ export component Toolbar inherits Rectangle {
 
     private property <bool> available: !loading && !private-mode;
     private property <bool> input-visible: !overview && !private-mode && (requested || editing || query != "");
-    background: #1d1d20;
-    Rectangle { y: parent.height - 1px; height: 1px; background: #36363a; }
+    background: Graphite.bg;
+    Rectangle { y: parent.height - 1px; height: 1px; background: Graphite.border; }
     WindowMoveArea { x: 0px; width: media-box.x; height: 100%; }
     if root.indexed && !root.private-mode && !root.input-visible: Action {
-        x: 8px; y: 12px; width: 28px; height: 28px; label: "뒤로"; icon-only: true;
+        x: 8px; y: 12px; width: 28px; height: Graphite.tool-height; label: "뒤로"; icon-only: true;
         icon: "M7 2L1 8L7 14 M1 8H15"; enabled: !root.loading;
         trigger => { root.back(); }
     }
     if root.overview && !root.private-mode && root.count >= 0: Text {
         x: root.area == 1 ? 126px : 96px; width: 110px;
-        text: root.count + (root.area == 1 ? "명" : ""); color: #b0b0b8; font-size: 12px;
+        text: root.count + (root.area == 1 ? "명" : ""); color: Graphite.muted; font-size: Graphite.meta;
         vertical-alignment: center;
     }
     Text {
@@ -165,50 +166,51 @@ export component Toolbar inherits Rectangle {
         x: root.indexed && !root.private-mode ? 52px : 20px;
         width: root.folder == "" ? 90px : root.area == 4 ? media-box.x - self.x - 8px : min(250px, media-box.x - 144px) - self.x;
         text: root.folder != "" ? root.folder : root.area == 1 ? "주요 작가" : root.area == 2 ? "앨범" : root.area == 3 ? "정리함" : root.favorite ? "좋아요" : "모든 에셋";
-        font-size: 16px; font-weight: 650; color: #f5f5f7;
+        font-size: Graphite.heading; font-weight: 650; color: Graphite.ink;
         vertical-alignment: center; overflow: elide;
     }
     if !root.input-visible && root.private-mode: Action {
-        x: 114px; y: 12px; width: 142px; height: 28px; label: "비공개 해제   F8"; active: true;
+        x: 114px; y: 12px; width: 142px; height: Graphite.tool-height; label: "비공개 해제   F8"; active: true;
         trigger => { root.privacy(); }
     }
     if !root.input-visible && root.area != 1 && root.area != 4 && root.folder != "": HorizontalLayout {
-        x: min(266px, media-box.x - 140px); y: 12px; height: 28px; width: 128px;
+        x: min(266px, media-box.x - 140px); y: 12px; height: Graphite.tool-height; width: 128px;
         Action { label: root.area == 2 ? "이 앨범만" : "이 폴더만"; width: 80px; active: root.direct-only; enabled: root.available; trigger => { root.scope(true); } }
         Action { label: "전체"; width: 48px; active: !root.direct-only; enabled: root.available; trigger => { root.scope(false); } }
     }
     if !root.input-visible && !root.private-mode && root.folder == "" && root.filtered: Action {
-        x: 114px; y: 12px; width: 126px; height: 28px; label: root.sorting + "   ×"; active: true;
+        x: 114px; y: 12px; width: 126px; height: Graphite.tool-height; label: root.sorting + "   ×"; active: true;
         trigger => { root.reset(); }
     }
     if !root.overview && !root.input-visible && !root.private-mode && root.library && root.folder == "" && !root.filtered: Text {
-        x: 114px; width: max(0px, media-box.x - 120px); color: #b0b0b8; font-size: 12px; overflow: elide;
+        x: 114px; width: max(0px, media-box.x - 120px); color: Graphite.muted; font-size: Graphite.meta; overflow: elide;
         text: "일반 등급  ·  읽기 전용"; vertical-alignment: center;
     }
+    SegmentTrack { visible: !root.overview; x: media-box.x - 3px; y: 9px; width: media-box.width + 6px; }
     media-box := HorizontalLayout {
         visible: !root.overview;
-        x: options.x - 11px - self.width; y: 12px; width: 128px; height: 28px; spacing: 1px;
+        x: options.x - 9px - self.width; y: 12px; width: 128px; height: Graphite.tool-height; spacing: 1px;
         for name[i] in ["전체","이미지","영상"]: Action {
-            width: i == 1 ? 50px : 38px; label: name; active: root.media == i;
+            width: i == 1 ? 50px : 38px; checkable: true; label: name; active: root.media == i;
             enabled: root.available && (i != 2 || !root.library);
             trigger => { root.cancel-search(); root.select-media(i); }
         }
     }
     options := Action {
         visible: !root.overview;
-        x: root.width - 208px; y: 12px; width: 60px; height: 28px;
+        x: root.width - 208px; y: 12px; width: 60px; height: Graphite.tool-height;
         label: "보기"; active: root.menu-open;
         icon: "M2 4H14 M2 8H14 M2 12H14 M6 2V6 M11 6V10 M5 10V14";
         trigger => { root.cancel-search(); root.menu(); }
     }
     Action {
         visible: !root.overview;
-        x: root.width - 144px; y: 12px; width: 28px; height: 28px; label: "에셋 정보"; icon-only: true;
-        icon: "M1.5 2.5H14.5V13.5H1.5Z M5 3V13 M11 3V13"; active: root.info-open;
+        x: root.width - 144px; y: 12px; width: 28px; height: Graphite.tool-height; label: "에셋 정보"; icon-only: true;
+        icon: "M1.5 2.5H14.5V13.5H1.5Z M10 3V13"; active: root.info-open;
         trigger => { root.cancel-search(); root.info(); }
     }
     for value[i] in ["창 최소화",root.expanded ? "이전 크기로" : "창 최대화","창 닫기"]: Action {
-        x: root.width - 108px + i*36px; y: 12px; width: 36px; height: 28px;
+        x: root.width - 108px + i*36px; y: 12px; width: 36px; height: Graphite.tool-height;
         label: value; icon-only: true;
         icon: i == 0 ? "M3 8H13" : i == 2 ? "M3.5 3.5L12.5 12.5 M12.5 3.5L3.5 12.5" :
             root.expanded ? "M2 5H11V14H2Z M5 5V2H14V11H11" : "M3.5 3.5H12.5V12.5H3.5Z";
@@ -217,8 +219,8 @@ export component Toolbar inherits Rectangle {
     search := Rectangle {
         x: 16px; y: 9px; width: min(420px,media-box.x - 30px); height: 34px;
         visible: root.input-visible;
-        background: #2a2a2e; border-radius: 7px; border-width: 1px;
-        border-color: root.editing ? #d4d4da : focus-hit.has-hover ? #626268 : #44444a;
+        background: Graphite.surface; border-radius: Graphite.control-radius; border-width: 1px;
+        border-color: root.editing ? Graphite.accent : focus-hit.has-hover ? Graphite.border-hover : Graphite.strong;
         focus-hit := TouchArea {
             enabled: root.input-visible; mouse-cursor: text;
             clicked => { root.focus-search(); }
@@ -226,14 +228,14 @@ export component Toolbar inherits Rectangle {
         Path {
             x: 10px; y: 9px; width: 16px; height: 16px;
             viewbox-width: 16; viewbox-height: 16;
-            stroke: #b0b0b8; stroke-width: 1.5px; fill: transparent;
+            stroke: Graphite.muted; stroke-width: 1.5px; fill: transparent;
             commands: "M11.5 6.5 A5 5 0 1 0 1.5 6.5 A5 5 0 1 0 11.5 6.5 M10 10 L14.5 14.5";
         }
         Text {
             x: 34px; width: parent.width - 44px;
             visible: root.private-mode || (!root.editing && root.query == "");
             text: root.private-mode ? "검색 비공개" : "제목·파일명·작가 검색";
-            color: #b0b0b8; vertical-alignment: center; font-size: 13px;
+            color: Graphite.muted; vertical-alignment: center; font-size: Graphite.label;
         }
         Rectangle {
             x: 34px; width: parent.width - 68px;
@@ -243,9 +245,9 @@ export component Toolbar inherits Rectangle {
                 enabled: root.available;
                 text: root.committed;
                 single-line: true; accessible-label: "제목 검색";
-                color: #f5f5f7; vertical-alignment: center; font-size: 13px;
-                selection-foreground-color: #1c1c20;
-                selection-background-color: #d4d4da;
+                color: Graphite.ink; vertical-alignment: center; font-size: Graphite.label;
+                selection-foreground-color: Graphite.on-accent;
+                selection-background-color: Graphite.accent;
                 property <length> shift;
                 width: max(parent.width - 2px, self.preferred-width);
                 x: clamp(shift, parent.width - self.width - 2px, 0px);

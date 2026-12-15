@@ -1,0 +1,60 @@
+// Dark PC roles from src/styles/graphite-tokens.css and the Graphite workspace guide.
+// Use the media roles for thumbnails, never the interactive control shape.
+export global Graphite {
+    out property <color> bg: #1d1d20;
+    out property <color> sidebar: #27272b;
+    out property <color> panel: #242428;
+    out property <color> surface: #2a2a2e;
+    out property <color> raised: #333338;
+    out property <color> hover: #343439;
+    out property <color> pressed: #404047;
+    out property <color> control: #35353a;
+    out property <color> control-hover: #414146;
+    out property <color> control-pressed: #4b4b52;
+    out property <color> selected: #424248;
+    out property <color> ink: #f5f5f7;
+    out property <color> secondary: #d6d6dc;
+    out property <color> muted: #b0b0b8;
+    out property <color> faint: #a0a0aa;
+    out property <color> accent: #d4d4da;
+    out property <color> on-accent: #1c1c20;
+    out property <color> accent-hover: #eaeaef;
+    out property <color> accent-pressed: #b9b9c0;
+    out property <color> border: #36363a;
+    out property <color> strong: #44444a;
+    out property <color> border-hover: #626268;
+    out property <color> orange: #ff935b;
+    out property <color> violet: #bf93ff;
+    out property <color> teal: #59c8df;
+    out property <color> ochre: #ffb642;
+    out property <color> moss: #67c799;
+    out property <color> success: #5acc9d;
+    out property <color> danger: #ff807b;
+    out property <color> heart: #ff5e58;
+    out property <color> focus: accent;
+    out property <length> caption: 11px;
+    out property <length> meta: 12px;
+    out property <length> label: 13px;
+    out property <length> body: 14px;
+    out property <length> heading: 16px;
+    out property <length> tile-radius: 3px;
+    out property <length> mark-radius: 5px;
+    out property <length> frame-radius: 6px;
+    out property <length> control-radius: 7px;
+    out property <length> dialog-radius: 12px;
+    out property <length> tool-height: 28px;
+    out property <length> row-height: 32px;
+    out property <length> row-step: row-height + 2px;
+    out property <length> title-height: 52px;
+    out property <length> row-inset: 12px;
+}
+
+// Title bar segments use a transparent track. Floating panels use a quiet surface.
+export component SegmentTrack inherits Rectangle {
+    in property <bool> framed;
+    height: Graphite.tool-height + 6px;
+    border-radius: Graphite.control-radius;
+    border-width: 1px;
+    border-color: framed ? Graphite.border : transparent;
+    background: framed ? Graphite.surface : transparent;
+}

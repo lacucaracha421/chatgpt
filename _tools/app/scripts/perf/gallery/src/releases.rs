@@ -78,6 +78,7 @@ impl Schedule {
         let entries = self.on(date);
         if let Some(first) = entries.first() {
             day.release_count = entries.len() as i32;
+            day.release_rows = model(entries.iter().take(3).cloned());
             day.release_title = first.title.as_str().into();
             day.release_kind = first.kind.as_str().into();
         }

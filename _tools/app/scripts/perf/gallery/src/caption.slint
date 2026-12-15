@@ -1,3 +1,4 @@
+import { Graphite } from "graphite.slint";
 export component Caption inherits Rectangle {
     in property <string> value;
     out property <bool> editing: false;
@@ -25,16 +26,16 @@ export component Caption inherits Rectangle {
         }
     }
 
-    background: editing ? #2a2a2e : hit.has-hover ? #343439 : transparent;
+    background: editing ? Graphite.surface : hit.has-hover ? Graphite.hover : transparent;
     border-radius: 4px;
     border-width: 1px;
-    border-color: field.has-focus ? #d4d4da : editing ? #626268 : transparent;
+    border-color: field.has-focus ? Graphite.accent : editing ? Graphite.border-hover : transparent;
 
     Text {
         visible: !root.editing;
         x: 10px; width: parent.width - 52px;
         text: root.value;
-        color: #f5f5f7;
+        color: Graphite.ink;
         overflow: elide;
         vertical-alignment: center;
     }
@@ -42,8 +43,8 @@ export component Caption inherits Rectangle {
         x: parent.width - self.width - 10px;
         width: root.editing ? 78px : 28px;
         text: root.editing ? "Enter · Esc" : "F2";
-        color: #b0b0b8;
-        font-size: 12px;
+        color: Graphite.muted;
+        font-size: Graphite.meta;
         horizontal-alignment: right;
         vertical-alignment: center;
     }
@@ -62,9 +63,9 @@ export component Caption inherits Rectangle {
         field := TextInput {
             accessible-label: "제목";
             single-line: true;
-            color: #f5f5f7;
-            selection-background-color: #d4d4da;
-            selection-foreground-color: #1c1c20;
+            color: Graphite.ink;
+            selection-background-color: Graphite.accent;
+            selection-foreground-color: Graphite.on-accent;
             vertical-alignment: center;
             property <length> shift;
             width: max(parent.width - 2px, self.preferred-width);

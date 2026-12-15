@@ -77,6 +77,80 @@ async fn back(app: &Trial) {
     }
 }
 
+// Opt-in synthetic comparison with the shipping Graphite preview. Capture
+// at logical size so the two renderers can be compared on scaled desktops.
+async fn compare(app: &Trial, folder: &std::path::Path) {
+    let window = app.window();
+    for (width, height) in [(1120, 705), (1360, 820)] {
+        window.set_size(LogicalSize::new(width as f32, height as f32));
+        wait("reference viewport", || {
+            (app.get_view_width() - width as f32).abs() < 1.
+                && (app.get_view_height() - height as f32).abs() < 1.
+        })
+        .await;
+        let shot = |name: &str| {
+            let snap = window.take_snapshot().unwrap();
+            let pixels =
+                image::RgbaImage::from_raw(snap.width(), snap.height(), snap.as_bytes().to_vec())
+                    .unwrap();
+            image::imageops::resize(
+                &pixels,
+                width,
+                height,
+                image::imageops::FilterType::Triangle,
+            )
+            .save(folder.join(format!("{name}-{width}x{height}.png")))
+            .unwrap();
+        };
+        delay(210).await;
+        shot("assets");
+        click(app, 268., 155., PointerEventButton::Left);
+        click(app, width as f32 - 130., 26., PointerEventButton::Left);
+        wait("reference inspector", || {
+            app.get_info_open() && app.get_facts_owner() == 0
+        })
+        .await;
+        delay(240).await;
+        shot("info");
+        press(app, Key::Escape);
+        app.invoke_clear_selection();
+        app.invoke_show_home("2026-10-31".into());
+        wait("reference month", || {
+            app.get_home_previews().row_count() == 9
+        })
+        .await;
+        shot("home");
+        app.invoke_navigate_back();
+        app.invoke_show_works();
+        wait("reference shelf", || {
+            !app.get_works_loading() && app.get_work_rows().row_count() > 0
+        })
+        .await;
+        click(app, 96., 273., PointerEventButton::Left);
+        wait("reference games", || {
+            app.get_work_category() == 2
+                && app.get_work_rows().iter().all(|r| r.cover.size().width > 0)
+        })
+        .await;
+        shot("collections");
+        app.invoke_show_work(0, Default::default());
+        wait("reference work", || !app.get_work_cover_loading()).await;
+        delay(150).await;
+        shot("collection-detail");
+        click(app, 164., height as f32 - 64., PointerEventButton::Left);
+        assert_eq!(app.get_work_index(), 1);
+        app.invoke_navigate_back();
+        click(app, 96., 205., PointerEventButton::Left);
+        app.invoke_navigate_back();
+    }
+    window.set_size(LogicalSize::new(1280., 800.));
+    wait("default viewport", || {
+        (app.get_view_width() - 1280.).abs() < 1.
+    })
+    .await;
+    delay(200).await;
+}
+
 pub fn run(app: &Trial, folder: PathBuf) {
     fs::create_dir(&folder).unwrap();
     drop_preview::attach(app);
@@ -105,6 +179,9 @@ pub fn run(app: &Trial, folder: PathBuf) {
             window.dispatch_event(WindowEvent::KeyPressed { text: text.into() });
         };
         wait("tiles", || app.get_thumb_decodes() >= 83).await;
+        if std::env::var_os("LAKOMICS_COMPARE_PC").is_some() {
+            compare(app, &folder).await;
+        }
         capture(app, &folder.join("gallery.jpg"));
         click(app, 102., 114., Left);
         wait("collection covers", || {
@@ -115,7 +192,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         })
         .await;
         capture(app, &folder.join("works.jpg"));
-        click(app, 928., 26., Left);
+        click(app, 96., 239., Left);
         wait("manga grid", || {
             app.get_work_rows().row_count() > 1
                 && app
@@ -555,7 +632,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
             app.get_work_info().dates.row_count() == 3
         })
         .await;
-        click(app, 900., 250., Left);
+        click(app, 1100., 210., Left);
         assert!(app.get_home_open() && app.get_month_view().date == "2026-09-25");
         key(Key::Escape);
         held(Key::Control, &|| type_text("q"));

@@ -1,4 +1,6 @@
 //! Collection metadata, a bounded set of shelf covers and one large detail cover.
+mod projection;
+
 use super::{
     library::works::{self, Work},
     media,
@@ -23,6 +25,7 @@ pub fn catalog(root: Option<&Path>) -> Result<Vec<Work>, String> {
         return works::read(path);
     }
     let mut rows = Vec::<Work>::new();
+    let mut games = ["Nintendo Switch", "PC"].into_iter();
     for entry in Schedule::load(None)?.into_entries() {
         if rows.iter().any(|w| w.id == entry.work_id) {
             continue;
@@ -32,11 +35,44 @@ pub fn catalog(root: Option<&Path>) -> Result<Vec<Work>, String> {
             "영화" => ("감독", "박하늘", "드라마"),
             _ => ("개발사", "푸른섬 스튜디오", "어드벤처"),
         };
+        let mut facts = vec![(role.into(), author.into())];
+        if entry.kind == "게임" {
+            facts.push(("플랫폼".into(), games.next().unwrap_or("PC").into()));
+        }
+        facts.push(("장르".into(), category.into()));
         rows.push(Work{id:entry.work_id,title:entry.title,kind:entry.kind,
-            subtitle:format!("2026 · {author}"),facts:vec![(role.into(),author.into()),("장르".into(),category.into())],
+            subtitle:format!("2026 · {author}"),facts,
             description:"섬과 도시를 오가는 작은 열차. 어느 날 도착한 편지 한 통이 오래된 여행의 기억을 불러온다.".into()});
     }
     Ok(rows)
+}
+
+// Mirror CollectionList's device shelves using the same public platform field.
+fn nintendo(work: &Work) -> bool {
+    if work.kind != "게임" {
+        return false;
+    }
+    let Some((_, value)) = work.facts.iter().find(|(key, _)| key == "플랫폼") else {
+        return false;
+    };
+    let platforms = value.to_ascii_lowercase();
+    let primary = platforms.split('·').next().unwrap_or_default();
+    ["nintendo", "닌텐도", "wii", "gamecube"]
+        .iter()
+        .any(|p| platforms.contains(p))
+        || [
+            "switch",
+            "game boy",
+            "gameboy",
+            "famicom",
+            "family computer",
+            "virtual boy",
+        ]
+        .iter()
+        .any(|p| primary.contains(p))
+        || primary
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .any(|word| matches!(word, "n64" | "nes" | "snes" | "ds" | "dsi" | "3ds" | "3dsi"))
 }
 
 type Pixels = SharedPixelBuffer<Rgba8Pixel>;
@@ -72,9 +108,23 @@ fn decode(root: Option<&Path>, id: &str, max: u32) -> Option<Pixels> {
     ))
 }
 
+// Only the detailed work needs a soft backdrop. Keep a small blurred texture.
+fn backdrop(cover: &Pixels) -> Option<Pixels> {
+    let rgba =
+        image::RgbaImage::from_raw(cover.width(), cover.height(), cover.as_bytes().to_vec())?;
+    let small = image::imageops::thumbnail(&rgba, 64, 96);
+    let blur = image::imageops::blur(&small, 6.5);
+    Some(SharedPixelBuffer::clone_from_slice(
+        blur.as_raw(),
+        blur.width(),
+        blur.height(),
+    ))
+}
+
 type Cancel = Arc<AtomicBool>;
 struct Job {
     index: usize,
+    nintendo: bool,
     id: String,
     cancel: Cancel,
 }
@@ -82,7 +132,13 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
     let (tx, rx) = mpsc::channel::<Job>();
     let weak = app.as_weak();
     std::thread::spawn(move || {
-        for Job { index, id, cancel } in rx {
+        for Job {
+            index,
+            nintendo,
+            id,
+            cancel,
+        } in rx
+        {
             if cancel.load(Ordering::Relaxed) {
                 continue;
             }
@@ -90,6 +146,14 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
             if cancel.load(Ordering::Relaxed) {
                 continue;
             }
+            let projected = pixels
+                .as_ref()
+                .map(|cover| projection::project(cover, nintendo, large));
+            let bg = if large {
+                pixels.as_ref().and_then(backdrop)
+            } else {
+                None
+            };
             let _ = weak.upgrade_in_event_loop(move |app| {
                 if cancel.load(Ordering::Relaxed) || app.get_private_mode() {
                     return;
@@ -98,12 +162,15 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
                     let mut info = app.get_work_info();
                     if let Some(rgb) = pixels {
                         info.cover = Image::from_rgba8(rgb);
+                        info.projected = projected.map(Image::from_rgba8).unwrap_or_default();
+                        info.backdrop = bg.map(Image::from_rgba8).unwrap_or_default();
                     }
                     app.set_work_info(info);
                     app.set_work_cover_loading(false);
                 } else if !large && app.get_works_open() {
                     let rows = app.get_work_rows();
                     if let (Some(mut item), Some(rgb)) = (rows.row_data(index), pixels) {
+                        item.projected = projected.map(Image::from_rgba8).unwrap_or_default();
                         item.cover = Image::from_rgba8(rgb);
                         rows.set_row_data(index, item);
                     }
@@ -144,6 +211,10 @@ impl State {
             self.filtered
                 .sort_by_cached_key(|i| self.works[*i].title.to_lowercase());
         }
+        if kind == "게임" {
+            self.filtered
+                .sort_by_cached_key(|i| !nintendo(&self.works[*i]));
+        }
         let tiles = self
             .filtered
             .iter()
@@ -153,10 +224,13 @@ impl State {
                     title: w.title.as_str().into(),
                     kind: w.kind.as_str().into(),
                     subtitle: w.subtitle.as_str().into(),
+                    nintendo: nintendo(w),
+                    projected: Default::default(),
                     cover: Default::default(),
                 }
             })
             .collect::<Vec<_>>();
+        app.set_work_nintendo_count(tiles.iter().take_while(|tile| tile.nintendo).count() as i32);
         app.set_work_rows(ModelRc::from(Rc::new(VecModel::from(tiles))));
     }
     fn range(&mut self, app: &Trial, start: i32, end: i32, tx: &mpsc::Sender<Job>) {
@@ -169,6 +243,7 @@ impl State {
             flag.store(true, Ordering::Relaxed);
             if let Some(mut tile) = rows.row_data(*i) {
                 tile.cover = Default::default();
+                tile.projected = Default::default();
                 rows.set_row_data(*i, tile);
             }
             false
@@ -179,8 +254,13 @@ impl State {
             }
             let cancel = Cancel::default();
             self.active.insert(index, cancel.clone());
-            let id = self.works[self.filtered[index]].id.clone();
-            let _ = tx.send(Job { index, id, cancel });
+            let work = &self.works[self.filtered[index]];
+            let _ = tx.send(Job {
+                index,
+                nintendo: nintendo(work),
+                id: work.id.clone(),
+                cancel,
+            });
         }
     }
 }
@@ -200,17 +280,21 @@ fn present(app: &Trial, w: &Work, dates: &Schedule, tx: &mpsc::Sender<Job>, canc
         description: w.description.as_str().into(),
         facts: ModelRc::from(Rc::new(VecModel::from(facts))),
         dates: dates.work(&w.id),
+        backdrop: Image::default(),
+        projected: Image::default(),
         cover: Image::default(),
     };
     if let Ok(index) = usize::try_from(app.get_work_index()) {
         if let Some(tile) = app.get_work_rows().row_data(index) {
             info.cover = tile.cover;
+            info.projected = tile.projected;
         }
     }
     app.set_work_info(info);
     app.set_work_cover_loading(true);
     let _ = tx.send(Job {
         index: 0,
+        nintendo: nintendo(w),
         id: w.id.clone(),
         cancel,
     });
@@ -231,6 +315,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
         data.dates = Default::default();
         app.set_work_rows(Default::default());
         app.set_work_counts(Default::default());
+        app.set_work_nintendo_count(0);
         app.set_works_failed(false);
         app.set_works_loading(app.get_works_open() && !app.get_private_mode());
         if !app.get_works_loading() {

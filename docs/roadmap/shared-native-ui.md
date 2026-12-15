@@ -281,7 +281,7 @@ outside the pilot. No read receipts or catalog changes are sent.
 ### Collection grid and work details
 
 The read-only Windows browser lists manga, games and films by recent edit
-or title. It fetches covers for the visible rows and one following row.
+or title. It fetches covers for visible rows and one row on either side.
 Details show the public overview, credits, available metadata and local
 release dates. The cover can be enlarged, zoomed and panned. A dated entry
 returns to Home. Search and individual release schedules can open a work
@@ -292,6 +292,18 @@ artwork is selected, it can use the first eligible volume front or an asset
 thumbnail subject to the existing gallery eligibility check. It never
 opens external source paths or requests remote artwork. Editing, AV,
 personal notes, full manga shelves and Showcase remain outside the pilot.
+
+### Graphite screen comparison
+
+Compare the [Windows pilot](../../_tools/app/scripts/perf/gallery/README.md#graphite-workspace)
+with the desktop preview at the same logical window sizes. Both the index
+and day panel now follow the PC row and toolbar dimensions. The month grid
+shows release titles where space allows. Opening a work from the grid
+keeps adjacent covers below the full work view and puts the facts in a
+separate scrolling panel. The backdrop uses a small blurred copy of the
+local cover. The shelf groups games by device and offers a flat grid.
+Workers render a fixed perspective for the shelf and a shallower one for
+the stage. Zoom uses the original front. Interactive 3D rotation remains open.
 
 **Keep the trial on Windows.** Obtain a common presentation trace and check
 the installed client separately. Linux and tablet verification remain open.

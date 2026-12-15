@@ -1,3 +1,4 @@
+import { Graphite } from "graphite.slint";
 import { Action } from "controls.slint";
 
 export struct MatchRow { name: string, detail: string, count: int, kind: int, cover: image }
@@ -9,15 +10,15 @@ component Shortcut inherits Rectangle {
     height: 20px;
     cap := Rectangle {
         x: 0px; width: key-text.preferred-width + 10px; height: 18px;
-        background: #242428; border-color: #49494f; border-width: 1px; border-radius: 4px;
+        background: Graphite.panel; border-color: #49494f; border-width: 1px; border-radius: 4px;
         key-text := Text {
-            text: root.key-name; color: #d6d6dc; font-size: 12px;
+            text: root.key-name; color: Graphite.secondary; font-size: Graphite.meta;
             horizontal-alignment: center; vertical-alignment: center;
         }
     }
     label := Text {
         x: cap.width + 5px; width: self.preferred-width; text: root.description;
-        color: #b0b0b8; font-size: 12px; vertical-alignment: center;
+        color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center;
     }
 }
 
@@ -119,29 +120,29 @@ export component Palette inherits Rectangle {
         x: (parent.width - self.width) / 2; y: min(parent.height * 0.12, 96px);
         width: min(640px, parent.width - 32px);
         height: min(560px, parent.height - 2 * self.y, 168px + max(root.stride, root.extent));
-        border-radius: 12px; border-color: #49494f; border-width: 1px; background: #333338;
+        border-radius: Graphite.dialog-radius; border-color: #49494f; border-width: 1px; background: Graphite.raised;
         drop-shadow-blur: 28px; drop-shadow-offset-y: 12px; drop-shadow-color: #00000055;
         TouchArea { clicked => { field.focus(); } scroll-event(_) => { return accept; } }
         Rectangle {
             x: 17px; y: 13px; width: parent.width - 34px; height: 32px;
-            border-width: 1px; border-color: field.has-focus ? #d4d4da : #626268;
-            background: #242428; border-radius: 7px;
+            border-width: 1px; border-color: field.has-focus ? Graphite.accent : Graphite.border-hover;
+            background: Graphite.panel; border-radius: Graphite.control-radius;
             TouchArea { mouse-cursor: text; clicked => { field.focus(); } }
             Path {
                 x: 12px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
-                stroke: #b0b0b8; stroke-width: 1.2px; fill: transparent;
+                stroke: Graphite.muted; stroke-width: 1.2px; fill: transparent;
                 commands: "M11.5 6.5 A5 5 0 1 0 1.5 6.5 A5 5 0 1 0 11.5 6.5 M10 10 L14.5 14.5";
             }
             if field.text == "" && field.preedit-text == "": Text {
-                x: 36px; width: parent.width - 44px; text: root.prompt; font-size: 14px;
-                vertical-alignment: center; color: #b0b0b8;
+                x: 36px; width: parent.width - 44px; text: root.prompt; font-size: Graphite.body;
+                vertical-alignment: center; color: Graphite.muted;
             }
             Rectangle {
                 x: 36px; width: parent.width - 68px; clip: true;
                 field := TextInput {
                     enabled: root.visible; single-line: true; accessible-label: root.prompt;
-                    color: #f5f5f7; vertical-alignment: center; font-size: 14px;
-                    selection-foreground-color: #1c1c20; selection-background-color: #d4d4da;
+                    color: Graphite.ink; vertical-alignment: center; font-size: Graphite.body;
+                    selection-foreground-color: Graphite.on-accent; selection-background-color: Graphite.accent;
                     property <length> shift;
                     width: max(parent.width - 2px, self.preferred-width);
                     x: clamp(shift, parent.width - self.width - 2px, 0px);
@@ -176,13 +177,13 @@ export component Palette inherits Rectangle {
                     x: 0px; y: i * root.stride - root.offset; height: root.stride;
                     width: parent.width - (root.limit > 0px ? 10px : 0px);
                     private property <bool> active: i == root.cursor;
-                    background: active ? #424248 : transparent; border-radius: 7px;
+                    background: active ? Graphite.selected : transparent; border-radius: Graphite.control-radius;
                     if match.cover.width > 0: Image {
                         x: 8px; width: 32px; height: 40px; source: match.cover; image-fit: cover;
                     }
                     if match.cover.width == 0: Path {
                         x: 15px; width: 18px; height: 18px; viewbox-width: 18; viewbox-height: 18;
-                        stroke: #d6d6dc; stroke-width: 1.2px; fill: transparent;
+                        stroke: Graphite.secondary; stroke-width: 1.2px; fill: transparent;
                         commands: match.kind == 1 ? "M2 3H16V15H2Z M2 13L7 8L11 12L13 10L16 13 M13 6A1 1 0 1 1 11 6A1 1 0 1 1 13 6" :
                             match.kind == 2 ? "M2 4H7L9 6H16V15H2Z M2 8H16" :
                             match.kind == 3 ? "M12 5A3 3 0 1 1 6 5A3 3 0 1 1 12 5 M3 16V14Q3 10 9 10Q15 10 15 14V16Z" :
@@ -194,18 +195,18 @@ export component Palette inherits Rectangle {
                     }
                     Text {
                         x: 52px; y: match.detail == "" ? 17px : 7px; height: 22px;
-                        width: parent.width - 123px; color: #f5f5f7; font-size: 14px;
+                        width: parent.width - 123px; color: Graphite.ink; font-size: Graphite.body;
                         font-weight: parent.active ? 600 : 450; vertical-alignment: center;
                         text: match.name; overflow: elide;
                     }
                     if match.detail != "": Text {
                         x: 52px; y: 29px; width: parent.width - 123px; height: 19px;
-                        text: match.detail; color: #c1c1c8; font-size: 12px;
+                        text: match.detail; color: #c1c1c8; font-size: Graphite.meta;
                         vertical-alignment: center; overflow: elide;
                     }
                     if match.count >= 0: Text {
                         x: parent.width - 70px; width: 61px;
-                        text: match.count; color: #c1c1c8; font-size: 12px;
+                        text: match.count; color: #c1c1c8; font-size: Graphite.meta;
                         horizontal-alignment: right; vertical-alignment: center;
                     }
                     TouchArea {
@@ -220,7 +221,7 @@ export component Palette inherits Rectangle {
             }
             if root.rows.length == 0 || root.failed: Text {
                 x: 8px; width: parent.width - 16px; vertical-alignment: center;
-                color: #b0b0b8; font-size: 13px;
+                color: Graphite.muted; font-size: Graphite.label;
                 text: root.failed ? "검색 결과를 불러올 수 없어요" : root.loading ? "검색 중…" : "검색 결과 없음";
             }
             if root.limit > 0px: Rectangle {

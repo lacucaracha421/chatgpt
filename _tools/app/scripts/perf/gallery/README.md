@@ -89,14 +89,19 @@ covers. Opening a release never acknowledges an alert or edits the library.
 
 ## Collection browser
 
-Choose 컬렉션 to browse local manga, games and films. The sidebar lists
-counts by type and switches between recent edits and title order. Ctrl+F
+Choose 컬렉션 to browse local manga, games and films. The shelf starts
+with eight cases per row. Choose 게임 for separate 닌텐도 and PS · Xbox · PC
+shelves. Use the toolbar to switch between angled cases and a flat grid.
+The sidebar lists counts by type and switches between recent edits and
+title order. When collapsed, the type filters move to the toolbar. Ctrl+F
 opens work search and Ctrl+Q searches all destinations. A work in the
 search results opens its details. In Home, choose a release in the day
 panel and then 작품 정보 to see that work.
 
-Click a tile for details. Use Left or Right to move between works in the
-current grid. Click the front to enlarge it, use the wheel to zoom and drag
+Click a tile to open the full work view. Choose a thumbnail below the
+cover or use Left or Right to move between works in the current grid.
+Use 스튜디오 for a plain background and 아트워크 for a soft cover backdrop.
+Click the case to enlarge the original cover. Use the wheel to zoom and drag
 to pan. Escape and mouse Back dismiss one layer at a time. Selecting a
 release date opens that day on Home. F8 clears the collection and detail
 models and cancels pending covers.
@@ -108,6 +113,17 @@ legacy gacha records. Missing covers leave the title and details available.
 No changes are written to the collection.
 
 ## Graphite workspace
+
+The pilot shares PC color, typography, spacing and control roles in
+`src/graphite.slint`. Keep the 32 px sidebar rows distinct from 28 px
+toolbar actions. Use the same roles for the calendar, gallery and collection.
+
+For visual comparison, set `$env:LAKOMICS_COMPARE_PC = '1'` in a temporary
+PowerShell session before running the generated `--desktop-check` below.
+It adds PNGs of Assets, the inspector, Home, the collection and a work at
+1120 × 705 and 1360 × 820 logical pixels. Compare with the desktop preview
+at those sizes. The two fixtures have different content. Judge alignment,
+density and hierarchy separately from the particular covers and dates.
 
 The Windows trial opens in Assets. Use the icon by the brand to collapse
 the index, drag its right edge to resize it, or select a folder. A folder

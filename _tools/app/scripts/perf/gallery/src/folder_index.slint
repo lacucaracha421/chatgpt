@@ -1,4 +1,30 @@
+import { Graphite } from "graphite.slint";
+import { IndexRow } from "sidebar.slint";
 export struct Folder { name:string, id:string, depth:int, count:int }
+
+export component IndexScroll inherits Rectangle {
+    in property <length> limit;
+    in property <length> offset;
+    callback move-to(length);
+    if root.limit > 0px: Rectangle {
+        x: parent.width - 12px; width: 8px;
+        thumb := Rectangle {
+            y: (parent.height - self.height) * root.offset / root.limit;
+            width: track.has-hover || track.pressed ? 7px : 3px;
+            height: min(parent.height, max(28px, parent.height * (parent.height / (root.limit + parent.height))));
+            border-radius: self.width / 2; background: track.has-hover || track.pressed ? Graphite.accent : Graphite.border-hover;
+        }
+        track := TouchArea {
+            mouse-cursor: pointer;
+            function jump() {
+                root.move-to(clamp((self.mouse-y - thumb.height / 2) / max(1px, self.height - thumb.height), 0, 1) * root.limit);
+            }
+            pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { jump(); } }
+            moved => { if (self.pressed) { jump(); } }
+            scroll-event(e) => { root.move-to(clamp(root.offset - e.delta-y, 0px, root.limit)); return accept; }
+        }
+    }
+}
 
 // Only instantiate rows that intersect the sidebar, even for large libraries.
 export component FolderIndex inherits Rectangle {
@@ -8,38 +34,31 @@ export component FolderIndex inherits Rectangle {
     in property <bool> ready;
     in property <bool> failed;
     callback pick(int);
+    callback shortcut(KeyEvent) -> EventResult;
     private property <length> scroll;
-    private property <length> offset: clamp(scroll,0px,max(0px,folders.length * 32px - self.height));
-    private property <int> first: floor(offset / 32px);
+    private property <length> stride: Graphite.row-step;
+    private property <length> limit: max(0px, folders.length * stride - self.height);
+    private property <length> offset: clamp(scroll, 0px, limit);
+    private property <int> first: floor(offset / stride);
     clip: true;
     if root.failed || (root.ready && root.folders.length == 0): Text {
-        x: 20px; y: 0px; height: 32px; width: parent.width - 32px; overflow: elide;
+        x: 20px; y: 0px; height: Graphite.row-height; width: parent.width - 32px; overflow: elide;
         text: root.failed ? "폴더를 불러올 수 없어요" : "표시할 폴더가 없어요";
-        color: #b0b0b8; font-size: 12px; vertical-alignment: center;
+        color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center;
     }
     TouchArea {
-        scroll-event(e) => { root.scroll = clamp(root.offset - e.delta-y,0px,max(0px,root.folders.length * 32px - self.height)); return accept; }
-        for i in min(root.folders.length - root.first,ceil(root.height / 32px) + 1): Rectangle {
+        scroll-event(e) => { root.scroll = clamp(root.offset - e.delta-y,0px,root.limit); return accept; }
+        for i in min(root.folders.length - root.first,ceil(root.height / root.stride) + 1): IndexRow {
             private property <Folder> folder: root.folders[root.first + i];
-            private property <length> indent: 28px + min(3,folder.depth)*12px;
-            x: 8px; y: (root.first+i) * 32px - root.offset; width: root.width - 17px; height: 30px;
-            background: folder.id == root.selected ? #424248 : row.has-hover ? #343439 : transparent;
-            border-radius: 7px;
-            Path {
-                x: parent.indent; y: 7px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
-                commands: "M1 4Q1 2 3 2H6L8 4H13Q15 4 15 6V12Q15 14 13 14H3Q1 14 1 12Z M1 6H15";
-                stroke: #b0b0b8; stroke-width: 1.1px; fill: transparent;
-            }
-            Text { x: parent.indent + 21px; width: parent.width - self.x - 44px; text: parent.folder.name;
-                color: #f5f5f7; vertical-alignment: center; overflow: elide; }
-            Text { x: parent.width - 45px; width: 36px; text: parent.folder.count; font-size: 12px;
-                color: #b0b0b8; horizontal-alignment: right; vertical-alignment: center; }
-            row := TouchArea {
-                enabled: root.available; mouse-cursor: pointer;
-                accessible-role: button; accessible-label: parent.folder.name;
-                accessible-action-default => { if (root.available) {root.pick(root.first+i);} }
-                clicked => { root.pick(root.first+i); }
-            }
+            x: 8px; y: (root.first + i) * root.stride - root.offset; width: root.width - 17px;
+            name: folder.name; count: folder.count; depth: folder.depth;
+            selected: folder.id == root.selected; enabled: root.available;
+            activate => { root.pick(root.first + i); }
+            shortcut(e) => {root.shortcut(e)}
         }
+    }
+    IndexScroll {
+        limit: root.limit; offset: root.offset;
+        move-to(value) => {root.scroll = value;}
     }
 }

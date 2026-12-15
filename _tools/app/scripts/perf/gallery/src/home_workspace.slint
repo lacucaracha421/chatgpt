@@ -1,3 +1,4 @@
+import { Graphite } from "graphite.slint";
 import { CalendarDay, Home } from "home.slint";
 import { DayPreview, HomeDay, ReleaseRow } from "home_day.slint";
 import { Action } from "controls.slint";
@@ -23,33 +24,44 @@ export component HomeLinks inherits Rectangle {
         if e.text == Key.Escape {dismiss();return accept;}
         return reject;
     }
-    Text { x: 20px; y: 2px; height: 28px; text: "바로가기"; font-size: 12px; color: #b0b0b8; vertical-alignment: center; }
+    Text { x: 20px; y: 8px; height: 20px; text: "바로가기"; font-size: Graphite.caption; font-weight: 600; color: Graphite.muted; vertical-alignment: center; }
     for caption[i] in ["오늘", "최근 저장일"]: Action {
-        x: 8px; y: 32px + i * 32px; width: root.width - 16px; height: 30px;
+        x: 8px; y: 32px + i * Graphite.row-step; width: root.width - 16px; height: Graphite.row-height;
         enabled: i == 0 || root.data.recent.length > 0;
         icon-only: true; label: caption;
-        Text { x: 12px; text: caption; color: #f5f5f7; vertical-alignment: center; }
+        Path {
+            x: 12px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
+            stroke: Graphite.secondary; stroke-width: 1.2px; fill: transparent;
+            commands: i == 0 ? "M2 3H14V14H2Z M2 6H14 M5 1V5 M11 1V5 M5 9H7V11H5Z" :
+                "M1.5 5.5L4.5 5L4 2 M2 5.5A6.4 6.4 0 1 1 2 10 M8 4V8L11 10";
+        }
+        Text { x: 36px; text: caption; font-size: Graphite.label; font-weight: 400; color: Graphite.ink; vertical-alignment: center; }
         trigger => { root.select(i == 0 ? HomeAction.today : HomeAction.latest,"",0); }
         shortcut(e) => {root.shortcut(e)}
     }
     Action {
-        x: 8px; y: 96px; width: root.width - 16px; height: 30px; icon-only: true;
+        x: 8px; y: 100px; width: root.width - 16px; height: Graphite.row-height; icon-only: true;
         enabled: root.release-ready; label: "발매 캘린더";
-        Text {x: 12px; text: root.failed ? "발매 일정 다시 보기" : "발매 캘린더"; color: root.failed ? #ff847e : #f5f5f7; vertical-alignment: center;}
+        Path {
+            x: 12px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
+            stroke: Graphite.secondary; stroke-width: 1.2px; fill: transparent;
+            commands: "M2 3H14V14H2Z M2 6H14 M5 1V5 M11 1V5 M4 9H6 M7 9H9 M10 9H12 M4 11.5H6 M7 11.5H9";
+        }
+        Text {x: 36px; width: parent.width - 64px; overflow: elide; font-size: Graphite.label; font-weight: 400; text: root.failed ? "발매 일정 다시 보기" : "발매 캘린더"; color: root.failed ? Graphite.danger : Graphite.ink; vertical-alignment: center;}
         Path { x: parent.width - 24px; width: 14px; height: 14px; viewbox-width: 16; viewbox-height: 16;
-            stroke: #b0b0b8; stroke-width: 1.4px; fill: transparent; commands: "M6 3L11 8L6 13"; }
+            stroke: Graphite.muted; stroke-width: 1.4px; fill: transparent; commands: "M6 3L11 8L6 13"; }
         trigger => {root.browse();} shortcut(e) => {root.shortcut(e)}
     }
-    Rectangle { x: 8px; y: 136px; width: parent.width - 16px; height: 1px; background: #44444a; }
+    Rectangle { x: 8px; y: 144px; width: parent.width - 16px; height: 1px; background: Graphite.strong; }
     if root.data.recent.length > 0: Text {
-        x: 20px; y: 146px; height: 30px; text: "최근 저장한 날짜"; font-size: 12px; color: #b0b0b8; vertical-alignment: center;
+        x: 20px; y: 156px; height: 20px; text: "최근 저장한 날짜"; font-size: Graphite.caption; font-weight: 600; color: Graphite.muted; vertical-alignment: center;
     }
-    for i in min(root.data.recent.length,max(0,floor((root.height - 178px)/32px))): Action {
+    for i in min(root.data.recent.length,max(0,floor((root.height - 180px)/34px))): Action {
         private property <CalendarDay> entry: root.data.recent[i];
-        x: 8px; y: 178px + i * 32px; width: root.width - 16px; height: 30px;
+        x: 8px; y: 180px + i * Graphite.row-step; width: root.width - 16px; height: Graphite.row-height;
         label: entry.date + " " + entry.count + "장"; icon-only: true; active: root.data.date == entry.date;
-        Text { x: 12px; width: parent.width - 60px; text: parent.entry.date; color: #f5f5f7; overflow: elide; vertical-alignment: center; }
-        Text { x: parent.width - 55px; width: 44px; horizontal-alignment: right; text: parent.entry.count + "장"; color: #b0b0b8; font-size: 12px; vertical-alignment: center; overflow: elide; }
+        Text { x: 12px; width: parent.width - 60px; text: parent.entry.date; font-size: Graphite.label; font-weight: parent.active ? 600 : 400; color: Graphite.ink; overflow: elide; vertical-alignment: center; }
+        Text { x: parent.width - 55px; width: 44px; horizontal-alignment: right; text: parent.entry.count + "장"; color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center; overflow: elide; }
         trigger => {root.select(HomeAction.choose,entry.date,0);}
         shortcut(e) => {root.shortcut(e)}
     }
@@ -57,6 +69,7 @@ export component HomeLinks inherits Rectangle {
 
 export component HomeWorkspace inherits Rectangle {
     in property <MonthView> data;
+    in property <length> viewport-width;
     in property <[DayPreview]> previews;
     in property <bool> loading;
     in property <bool> failed;
@@ -100,10 +113,11 @@ export component HomeWorkspace inherits Rectangle {
         return reject;
     }
     clip: true;
-    background: #1d1d20;
+    background: Graphite.bg;
     TouchArea {scroll-event(_) => {return accept;}}
     month := Home {
         width: parent.width; height: parent.height;
+        viewport-width: root.viewport-width;
         selected: root.data.date; days: root.data.days; events: root.data.events;
         year: root.data.year; month: root.data.month; heading: root.data.heading;
         loading: root.loading; failed: root.failed; reduced-motion: root.reduced-motion; expanded: root.expanded;
@@ -117,7 +131,8 @@ export component HomeWorkspace inherits Rectangle {
         changed picker-open => {if !self.picker-open {root.done();}}
     }
     if month.panel-width > 0px: HomeDay {
-        x: parent.width - month.panel-width; y: 52px; height: parent.height - 52px; width: clamp(root.width * 0.29,260px,340px);
+        x: parent.width - month.panel-width; y: 52px; height: parent.height - 52px; width: month.day-width;
+        compact: root.width <= 960px;
         selected-date: root.data.date; reduced-motion: root.reduced-motion;
         releases: root.data.releases; release(i) => {root.release(i);}
         heading: root.data.title; weekday: root.data.weekday; holiday: root.data.holiday;

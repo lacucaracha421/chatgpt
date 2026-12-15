@@ -1,3 +1,6 @@
+import { Graphite } from "graphite.slint";
+import { IndexRow } from "sidebar.slint";
+import { IndexScroll } from "folder_index.slint";
 import { Action } from "controls.slint";
 import { Group } from "overview.slint";
 
@@ -19,7 +22,7 @@ export component GroupIndex inherits Rectangle {
     private property <bool> requested;
     private property <bool> show-search: artists || requested || editing || query != "";
     private property <bool> folded;
-    private property <length> stride: artists ? 34px : 32px;
+    private property <length> stride: Graphite.row-step;
     private property <length> scroll;
     private property <length> limit: max(0px, groups.length * stride - list.height);
     private property <length> offset: clamp(scroll, 0px, limit);
@@ -64,26 +67,26 @@ export component GroupIndex inherits Rectangle {
 
     Rectangle {
         visible: root.show-search;
-        x: 8px; y: 0px; width: root.width - 22px; height: 32px;
-        background: #242428; border-radius: 7px; border-width: 1px;
-        border-color: root.editing ? #d4d4da : focus-hit.has-hover ? #626268 : #44444a;
+        x: 8px; y: 0px; width: root.width - 17px; height: Graphite.row-height;
+        background: Graphite.panel; border-radius: Graphite.control-radius; border-width: 1px;
+        border-color: root.editing ? Graphite.accent : focus-hit.has-hover ? Graphite.border-hover : Graphite.strong;
         focus-hit := TouchArea { mouse-cursor: text; clicked => { root.focus-search(); } }
         Path {
-            x: 13px; width: 14px; height: 14px; viewbox-width: 16; viewbox-height: 16;
-            stroke: #b0b0b8; stroke-width: 1.5px; fill: transparent;
+            x: 10px; width: 14px; height: 14px; viewbox-width: 16; viewbox-height: 16;
+            stroke: Graphite.muted; stroke-width: 1.5px; fill: transparent;
             commands: "M11.5 6.5 A5 5 0 1 0 1.5 6.5 A5 5 0 1 0 11.5 6.5 M10 10 L14.5 14.5";
         }
         if !root.editing && field.text == "": Text {
-            x: 37px; width: parent.width - 44px; text: root.placeholder;
-            color: #b0b0b8; vertical-alignment: center; font-size: 13px;
+            x: 32px; width: parent.width - 44px; text: root.placeholder;
+            color: Graphite.muted; vertical-alignment: center; font-size: Graphite.label;
         }
         Rectangle {
-            x: 37px; width: parent.width - 66px; clip: true;
+            x: 32px; width: parent.width - 62px; clip: true;
             field := TextInput {
                 enabled: root.visible && root.show-search;
                 text: root.query; single-line: true; accessible-label: root.placeholder;
-                color: #f5f5f7; vertical-alignment: center; font-size: 13px;
-                selection-foreground-color: #1c1c20; selection-background-color: #d4d4da;
+                color: Graphite.ink; vertical-alignment: center; font-size: Graphite.label;
+                selection-foreground-color: Graphite.on-accent; selection-background-color: Graphite.accent;
                 property <length> shift;
                 width: max(parent.width - 2px, self.preferred-width);
                 x: clamp(shift, parent.width - self.width - 2px, 0px);
@@ -104,26 +107,35 @@ export component GroupIndex inherits Rectangle {
         }
     }
     header := Rectangle {
-        x: 8px; y: root.artists ? 49px : root.show-search ? 38px : 0px;
-        width: root.width - 17px; height: 32px;
-        border-radius: 7px;
-        background: toggle.has-hover && !root.artists ? #343439 : transparent;
+        x: 8px; y: root.show-search ? 38px : 0px;
+        width: root.width - 17px; height: Graphite.row-height;
+        border-radius: Graphite.control-radius;
+        background: root.artists ? transparent : toggle.pressed ? Graphite.pressed : toggle.has-hover ? Graphite.hover : transparent;
+        border-width: 2px; border-color: fold-keys.has-focus ? Graphite.accent : transparent;
         if !root.artists: Path {
             x: heading.x + heading.width + 9px; width: 12px; height: 12px; viewbox-width: 12; viewbox-height: 12;
             commands: root.folded ? "M2 4 L6 8 L10 4" : "M2 8 L6 4 L10 8";
-            stroke: #b0b0b8; stroke-width: 1.3px; fill: transparent;
+            stroke: Graphite.muted; stroke-width: 1.3px; fill: transparent;
         }
         heading := Text {
-            x: root.artists ? 0px : 12px; width: self.preferred-width;
+            x: 12px; width: self.preferred-width;
             text: root.query != "" ? "검색 결과" : root.artists ? "주요 작가" : "앨범";
-            color: #b0b0b8; vertical-alignment: center; font-size: 12px; font-weight: 600;
+            color: Graphite.muted; vertical-alignment: center; font-size: Graphite.caption; font-weight: 600;
         }
         toggle := TouchArea {
             x: 0px; width: parent.width - 30px;
-            enabled: !root.artists; mouse-cursor: pointer;
+            visible: !root.artists; enabled: !root.artists; mouse-cursor: pointer;
             accessible-role: button; accessible-label: root.folded ? "앨범 펼치기" : "앨범 접기";
-            accessible-action-default => { root.folded = !root.folded; }
+            accessible-expandable: true; accessible-expanded: !root.folded;
+            accessible-action-default => { if !root.artists {root.folded = !root.folded;} }
             clicked => { root.folded = !root.folded; }
+        }
+        fold-keys := FocusScope {
+            width: 0px; enabled: !root.artists && root.visible;
+            key-pressed(e) => {
+                if e.text == Key.Return || e.text == Key.Space {root.folded = !root.folded;return accept;}
+                return root.handle-key(e);
+            }
         }
         if !root.show-search: Action {
             x: parent.width - 28px; width: 26px; height: 26px;
@@ -138,66 +150,31 @@ export component GroupIndex inherits Rectangle {
         height: max(0px, root.height - self.y);
         visible: !root.folded; clip: true;
         if root.groups.length == 0 && root.query != "": Text {
-            x: 16px; y: 0px; height: 32px; width: parent.width - 32px;
-            text: "검색 결과가 없어요"; color: #b0b0b8; font-size: 12px; vertical-alignment: center;
+            x: 16px; y: 0px; height: Graphite.row-height; width: parent.width - 32px;
+            text: "검색 결과가 없어요"; color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center;
         }
         TouchArea {
             scroll-event(e) => { root.scroll = clamp(root.offset - e.delta-y, 0px, root.limit); return accept; }
-            for i in root.end - root.first: Rectangle {
+            for i in root.end - root.first: IndexRow {
                 private property <Group> item: root.groups[root.first + i];
-                private property <bool> current: item.id == root.selected;
-                private property <length> indent: 28px + min(3, item.depth) * 12px;
                 x: 8px; y: (root.first + i) * root.stride - root.offset;
-                width: root.width - 17px; height: root.stride - 2px;
-                background: current ? #424248 : hit.has-hover ? #343439 : transparent;
-                border-radius: 7px;
+                width: root.width - 17px;
+                name: item.name; count: item.count; depth: item.depth;
+                selected: item.id == root.selected; portrait: root.artists;
+                activate => {root.pick(root.first + i);}
+                shortcut(e) => {root.handle-key(e)}
                 if root.artists: Rectangle {
-                    x: 8px; width: 24px; height: 24px; border-radius: 12px; clip: true;
-                    background: #343439;
+                    x: 12px; width: 24px; height: 24px; border-radius: self.height / 2; clip: true;
+                    background: Graphite.panel;
                     if item.covers.length > 0: Image {
                         width: 100%; height: 100%; source: item.covers[0]; image-fit: cover;
                     }
                 }
-                if !root.artists: Path {
-                    x: parent.indent; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
-                    commands: "M1 4Q1 2 3 2H6L8 4H13Q15 4 15 6V12Q15 14 13 14H3Q1 14 1 12Z M1 6H15";
-                    stroke: #b0b0b8; stroke-width: 1.1px; fill: transparent;
-                }
-                Text {
-                    x: root.artists ? 40px : parent.indent + 21px; width: count.x - self.x - 6px;
-                    text: parent.item.name; color: #f5f5f7; font-size: 13px; font-weight: parent.current ? 600 : 450;
-                    vertical-alignment: center; overflow: elide;
-                }
-                count := Text {
-                    x: parent.width - self.width - 13px; width: self.preferred-width;
-                    text: parent.item.count; color: #b0b0b8; font-size: 12px; vertical-alignment: center;
-                }
-                hit := TouchArea {
-                    mouse-cursor: pointer;
-                    accessible-role: button; accessible-label: parent.item.name + " " + parent.item.count;
-                    accessible-item-selectable: true; accessible-item-selected: parent.current;
-                    accessible-action-default => { root.pick(root.first + i); }
-                    clicked => { root.pick(root.first + i); }
-                }
             }
         }
-        if root.limit > 0px: Rectangle {
-            x: parent.width - 16px; width: 10px;
-            thumb := Rectangle {
-                y: (parent.height - self.height) * root.offset / root.limit;
-                width: track.has-hover || track.pressed ? 7px : 3px;
-                height: min(parent.height, max(28px, parent.height * (parent.height / (root.limit + parent.height))));
-                border-radius: 4px; background: track.has-hover || track.pressed ? #d4d4da : #626268;
-            }
-            track := TouchArea {
-                mouse-cursor: pointer;
-                function jump() {
-                    root.scroll = clamp((self.mouse-y - thumb.height / 2) / max(1px, self.height - thumb.height), 0, 1) * root.limit;
-                }
-                pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { jump(); } }
-                moved => { if (self.pressed) { jump(); } }
-                scroll-event(e) => { root.scroll = clamp(root.offset - e.delta-y, 0px, root.limit); return accept; }
-            }
+        IndexScroll {
+            limit: root.limit; offset: root.offset;
+            move-to(value) => {root.scroll = value;}
         }
     }
 }

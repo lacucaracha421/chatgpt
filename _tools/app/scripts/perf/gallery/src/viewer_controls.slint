@@ -1,3 +1,4 @@
+import { Graphite } from "graphite.slint";
 import { Caption } from "caption.slint";
 import { Filmstrip } from "filmstrip.slint";
 
@@ -9,8 +10,8 @@ component ViewerButton inherits Rectangle {
     callback trigger();
     width: 36px;
     height: 36px;
-    border-radius: 7px;
-    background: hit.pressed ? #404047 : active ? #424248 : hit.has-hover ? #343439 : transparent;
+    border-radius: Graphite.control-radius;
+    background: hit.pressed ? Graphite.pressed : active ? Graphite.selected : hit.has-hover ? Graphite.hover : transparent;
     accessible-role: button;
     accessible-label: label;
     accessible-action-default => { trigger(); }
@@ -19,7 +20,7 @@ component ViewerButton inherits Rectangle {
         viewbox-width: 24; viewbox-height: 24;
         commands: root.icon;
         fill: transparent;
-        stroke: root.active || hit.has-hover ? #f5f5f7 : #d6d6dc;
+        stroke: root.active || hit.has-hover ? Graphite.ink : Graphite.secondary;
         stroke-width: 1.6px;
     }
     hit := TouchArea { mouse-cursor: pointer; clicked => { root.trigger(); } }
@@ -45,7 +46,7 @@ component ViewerEdge inherits TouchArea {
         x: 34px; y: (parent.height - 28px) / 2; width: 28px; height: 28px;
         viewbox-width: 24; viewbox-height: 24;
         commands: root.previous ? "M15.75 19.5 L8.25 12 L15.75 4.5" : "M8.25 4.5 L15.75 12 L8.25 19.5";
-        fill: transparent; stroke: root.has-hover ? #f5f5f7 : #ffffff8c; stroke-width: 1.8px;
+        fill: transparent; stroke: root.has-hover ? Graphite.ink : #ffffff8c; stroke-width: 1.8px;
     }
 }
 
@@ -115,7 +116,7 @@ export component ViewerControls inherits Rectangle {
     }
     if root.hidden-item || (root.video && root.video-error): Text {
         text: root.hidden-item ? "비공개" : "영상을 재생할 수 없어요";
-        color: #f5f5f7; horizontal-alignment: center; vertical-alignment: center;
+        color: Graphite.ink; horizontal-alignment: center; vertical-alignment: center;
     }
 
     stage := TouchArea {
@@ -171,7 +172,7 @@ export component ViewerControls inherits Rectangle {
         if root.video && !root.video-error: Rectangle {
             x: 16px; y: stage.height - self.height - (root.strip-visible ? 152px : 16px);
             height: 40px; width: root.has-sound ? 84px : 40px;
-            background: #0b0b0bbd; border-radius: 7px;
+            background: #0b0b0bbd; border-radius: Graphite.control-radius;
             visible: root.paused || root.near-bottom;
             ViewerButton {
                 x: 2px; y: 2px;
@@ -198,13 +199,13 @@ export component ViewerControls inherits Rectangle {
                 y: 0px; height: 56px;
                 position := Text {
                     x: 16px; width: self.preferred-width;
-                    text: root.current + 1; font-size: 12px; font-weight: 600;
-                    color: #f5f5f7; vertical-alignment: center;
+                    text: root.current + 1; font-size: Graphite.meta; font-weight: 600;
+                    color: Graphite.ink; vertical-alignment: center;
                 }
                 count := Text {
                     x: position.x + position.width + 4px; width: self.preferred-width;
-                    text: "/ " + root.total; font-size: 12px;
-                    color: #b0b0b8; vertical-alignment: center;
+                    text: "/ " + root.total; font-size: Graphite.meta;
+                    color: Graphite.muted; vertical-alignment: center;
                 }
                 caption := Caption {
                     visible: !root.hidden-item && !root.library;
@@ -222,12 +223,12 @@ export component ViewerControls inherits Rectangle {
                     Text {
                         y: root.collected == "" ? 18px : 8px; height: 20px;
                         text: root.artist == "" ? root.title : root.artist;
-                        font-weight: 600; font-size: 14px; color: #f5f5f7;
+                        font-weight: 600; font-size: Graphite.body; color: Graphite.ink;
                         overflow: elide; vertical-alignment: center;
                     }
                     Text {
                         y: 31px; height: 16px; text: root.collected;
-                        font-size: 12px; color: #b0b0b8;
+                        font-size: Graphite.meta; color: Graphite.muted;
                         overflow: elide; vertical-alignment: center;
                     }
                 }
@@ -235,10 +236,10 @@ export component ViewerControls inherits Rectangle {
                     x: top.width - self.width - 16px; width: 240px;
                     if !root.hidden-item && !root.video: Rectangle {
                         y: 10px; width: 48px; height: 36px; x: 0px;
-                        background: reset.has-hover ? #343439 : transparent; border-radius: 7px;
+                        background: reset.has-hover ? Graphite.hover : transparent; border-radius: Graphite.control-radius;
                         Text {
-                            text: round(root.zoom * 100) + "%"; font-size: 12px;
-                            color: #d6d6dc; vertical-alignment: center; horizontal-alignment: center;
+                            text: round(root.zoom * 100) + "%"; font-size: Graphite.meta;
+                            color: Graphite.secondary; vertical-alignment: center; horizontal-alignment: center;
                         }
                         reset := TouchArea {
                             accessible-role: button; accessible-label: "확대 초기화";

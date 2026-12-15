@@ -103,11 +103,7 @@ impl State {
             .cloned()
             .collect();
         let monthly = days.iter().filter(|d| d.in_month).map(|d| d.count).sum();
-        let heading = if date.year() == self.today.year() {
-            format!("{}월", date.month())
-        } else {
-            format!("{}년 {}월", date.year(), date.month())
-        };
+        let heading = format!("{}년 {}월", date.year(), date.month());
         let recent = self
             .dates
             .iter()
