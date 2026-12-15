@@ -107,12 +107,17 @@ export function monthTotals(month: string, entries: LedgerEntry[], payments: Pay
 /** The native count read takes at most 31 local days, so the six-week grid is read in three-week halves. */
 const SAVED_DAYS_PER_READ = 21;
 
+function midnight(date: string) {
+  const [year, month, day] = date.split("-").map(Number);
+  return new Date(year!, month! - 1, day!);
+}
+
+export function savedDayRange(localDate: string) {
+  return { localDate, startUtc: midnight(localDate).toISOString(), endUtc: midnight(addDays(localDate, 1)).toISOString() };
+}
+
 export function monthSavedQueries(month: string): AssetDateBucketQuery[] {
-  const midnight = (date: string) => {
-    const [year, monthNumber, day] = date.split("-").map(Number);
-    return new Date(year!, monthNumber! - 1, day!);
-  };
-  const days = gridDates(month).map(date => ({ localDate: date, startUtc: midnight(date).toISOString(), endUtc: midnight(addDays(date, 1)).toISOString() }));
+  const days = gridDates(month).map(savedDayRange);
   const offsetMinutes = -midnight(monthStart(month)).getTimezoneOffset();
   const queries: AssetDateBucketQuery[] = [];
   for (let index = 0; index < days.length; index += SAVED_DAYS_PER_READ) {

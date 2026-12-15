@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import type { AssetSort } from "../library/types";
 
 const STORAGE_KEY = "lakomics.assets.groupDates.v1";
 let transientValue: boolean | null = null;
@@ -13,6 +14,11 @@ function readDateGrouping(): boolean {
   } catch {
     return transientValue ?? true;
   }
+}
+
+/** Only chronological results keep each collection day together. */
+export function isDateSort(sort: AssetSort | null | undefined) {
+  return sort === "newest" || sort === "oldest";
 }
 
 /** Whether date-sorted Asset galleries break into per-day headings (true) or flow continuously (false). */

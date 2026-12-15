@@ -11,6 +11,16 @@
 .home-month { flex:1; min-height:0; display:flex; flex-direction:column; gap:var(--space-2); min-width:0; }
 .home-month__head { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-2) var(--space-4); min-height:var(--control-height); }
 .home-month__title { margin:0; min-width:4.5em; font-size:var(--type-title); font-weight:600; line-height:1.2; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.home-month-jump { display:inline-flex; align-items:center; gap:var(--space-1); min-height:var(--control-height); padding:0; border:0; background:none; color:inherit; font:inherit; cursor:pointer; }
+.home-month-jump svg { width:14px; height:14px; color:var(--color-muted); }
+.home-month-jump:hover svg, .home-month-jump[aria-expanded="true"] svg { color:var(--color-accent); }
+.ui-anchored-panel:has(.home-month-picker) { width:min(272px, calc(100vw - 24px)); }
+.home-month-picker { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--space-1); }
+.home-month-picker__year { display:flex; align-items:center; justify-content:space-between; grid-column:1/-1; margin-bottom:var(--space-2); }
+.home-month-picker__year label { display:flex; align-items:center; gap:var(--space-1); font-weight:600; }
+.home-month-picker__year .ui-text-input { width:5em; text-align:center; font-weight:600; font-variant-numeric:tabular-nums; }
+.home-month-picker > .ui-button { padding-inline:0; }
+.home-month-picker > .ui-button[aria-pressed="true"] { background:var(--color-selected); font-weight:600; }
 .home-month__nav { display:inline-flex; align-items:center; gap:var(--space-1); }
 .home-month__nav .ui-button--icon svg { width:16px; height:16px; }
 .home-month__spacer { flex:1; }
@@ -128,7 +138,7 @@
 .home-day__col:empty { display:none; }
 .home-day .home-arrival-cover { width:32px; height:44px; }
 /* The kind icon leads the title; the title itself may use two lines. */
-.home-day__release-name { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; overflow:hidden; overflow-wrap:anywhere; }
+.home-attention-copy > .home-day__release-name { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; white-space:normal; overflow:hidden; overflow-wrap:anywhere; }
 .home-day .home-kind { color:var(--color-faint); }
 .home-day__saved > svg:last-child { flex:none; width:16px; height:16px; color:var(--color-faint); }
 .home-day__saved .home-attention-mark > svg { width:16px; height:16px; }

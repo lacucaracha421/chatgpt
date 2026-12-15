@@ -467,7 +467,7 @@ export type AssetMediaFilter = "all" | "images" | "videos";
 export type AssetAspectFilter = "all" | "square" | "landscape" | "portrait";
 
 export type AssetView =
-  | { kind: "classification"; classificationId: string | null; characterId?: string; characterGroupId?: string; organize?: boolean }
+  | { kind: "classification"; classificationId: string | null; characterId?: string; characterGroupId?: string; organize?: boolean; savedDay?: UtcDateRange }
   | { kind: "albums" }
   | { kind: "album"; albumId: string }
   | { kind: "unsorted" }

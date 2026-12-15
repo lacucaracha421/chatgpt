@@ -1,4 +1,4 @@
-import type { AutoJobId, AutoJobStatus, AssetQuery, AssetSummary, CollectionSummary, ReleaseTitle, MangaIndexIdentity, SimilarityReviewSummary } from "../library/types.ts";
+import type { AutoJobId, AutoJobStatus, AssetDateBucketQuery, AssetQuery, AssetSummary, CollectionSummary, ReleaseTitle, MangaIndexIdentity, SimilarityReviewSummary } from "../library/types.ts";
 import type { ArtistSummary } from "../artists/types.ts";
 import { previewRelations, PREVIEW_CHARACTER_SERIES_ID, previewCharacterBrowse, previewCharacterGroups, previewCharacterSuggestions, previewCharacterSidebarCounts, previewCharacterTargets, previewConfirmCounts, previewExtrasSuggestions, previewS36Readiness, previewShadowReviewPage, previewShadowReviewSummary, previewTaggerCounts, previewTaggerReviewItems, previewUnregisterPreview } from "./characterFixtures.ts";
 
@@ -175,6 +175,7 @@ function classificationForAsset(index: number): string {
 function listAssets(args: Record<string, unknown>) {
   const query = (args.query ?? {}) as Partial<AssetQuery>;
   let items = previewAssets.filter((asset, index) => {
+    if (query.collectedRange && (asset.collectedAt < query.collectedRange.startUtc || asset.collectedAt >= query.collectedRange.endUtc)) return false;
     if (query.unclassifiedOnly && (index + 1) % 11 !== 0) return false;
     if (query.classificationId && classificationForAsset(index) !== query.classificationId) return false;
     if (query.albumId && index % previewAlbums.length !== previewAlbums.findIndex(album => album.id === query.albumId)) return false;
@@ -300,7 +301,12 @@ export function dispatchPreviewCommand(command: string, args: Record<string, unk
     case "list_assets": return listAssets(args);
     case "refresh_assets": return previewAssets.filter(asset => ((args.assetIds as string[] | undefined) ?? []).includes(asset.id));
     case "get_asset": return previewAssets.find(asset => asset.id === args.assetId) ?? previewAssets[0];
-    case "list_asset_date_buckets": return isoDays.map(date => ({ date, count: previewAssets.filter(asset => asset.collectedAt.startsWith(date)).length }));
+    case "list_asset_date_buckets": {
+      const query = args.query as AssetDateBucketQuery;
+      return (query.localDays ?? []).map(({ localDate, startUtc, endUtc }) => ({
+        date: localDate, count: previewAssets.filter(asset => asset.collectedAt >= startUtc && asset.collectedAt < endUtc && (!query.imagesOnly || asset.media.kind !== "video")).length,
+      }));
+    }
     case "list_asset_creators": return previewArtists.map(artist => ({ key: artist.keys[0], creatorName: artist.label, creatorHandle: `@${artist.keys[0]}`, creatorUrl: `https://x.com/${artist.keys[0]}`, assetCount: artist.assetCount, lastCollectedAt: artist.lastSavedAt, lastOpenedAt: artist.lastOpenedAt, recommendationScore: 0.9, coverAssetIds: artist.coverAssetIds }));
     case "list_source_group_assets": {
       const index = Math.max(0, previewAssets.findIndex(asset => asset.id === args.assetId));
@@ -466,7 +472,7 @@ export function dispatchPreviewCommand(command: string, args: Record<string, unk
       previewGroupOrder = (args.groupIds as string[] | undefined) ?? previewGroupOrder;
       return null;
     }
-    case "character_series_folders":
+    case "character_series_folders": return [];
     case "discovery_inbox": return {
       targets: [], decided: [],
       seeds: previewCharacterSuggestions(1).flatMap(row => !row.seriesId ? [] :

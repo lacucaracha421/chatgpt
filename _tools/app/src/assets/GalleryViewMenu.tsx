@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { ViewOptionsMenu } from "../shared/ui/ViewOptionsMenu";
 import { ViewOptionsSection } from "../shared/ui/ViewOptionsSection";
 import { useGalleryCount } from "./galleryCount";
-import { useDateGrouping } from "./galleryDateGrouping";
+import { isDateSort, useDateGrouping } from "./galleryDateGrouping";
 import { Switch } from "../shared/ui/Switch";
 import { SegmentedControl } from "../shared/ui/SegmentedControl";
 import { Button } from "../shared/ui/Button";
@@ -26,7 +26,8 @@ type GalleryViewMenuProps = {
   /** 범위: the folder's 미분류/전체 segment; `scopeHelp` is its ⓘ at the end of the section label. */
   scopeControl?: ReactNode;
   scopeHelp?: ReactNode;
-  sort?: AssetSort;
+  /** Null for relevance-ranked search results. */
+  sort?: AssetSort | null;
   onSortChange?: (sort: AssetSort) => void;
   onReshuffle?: () => void;
   mediaFilter?: AssetMediaFilter;
@@ -67,6 +68,7 @@ export function GalleryViewMenu({
   const {privacyMode,setPrivacyMode,nsfwFilter,setNsfwFilter} = usePrivacy();
   const [perRow, setPerRow] = useGalleryCount(thumbnailRowHeight);
   const [dateGrouping, setDateGrouping] = useDateGrouping();
+  const dateSorted = isDateSort(sort);
   return <ViewOptionsMenu
     layout={galleryLayout} options={[{ value: "masonry", label: "폭포수" }, { value: "justified", label: "같은 높이" }]}
     onLayoutChange={value => onGalleryLayoutChange?.(value)} perRow={perRow} min={3} max={12} onPerRowChange={setPerRow} hideSize={hideThumbnailSize}
@@ -76,7 +78,7 @@ export function GalleryViewMenu({
         <SegmentedControl label="종류" options={MEDIA_OPTIONS} value={mediaFilter} onChange={onMediaFilterChange} fullWidth />
       </ViewOptionsSection>}
     </>}>
-      {onSortChange && <ViewOptionsSection title="정렬">
+      {sort && onSortChange && <ViewOptionsSection title="정렬">
         <SegmentedControl label="정렬" options={SORT_OPTIONS} value={sort} onChange={onSortChange} fullWidth />
         {sort === "random" && onReshuffle && <Button variant="ghost" onClick={onReshuffle}>다시 섞기</Button>}
       </ViewOptionsSection>}
@@ -87,7 +89,9 @@ export function GalleryViewMenu({
         <SegmentedControl label="길이" options={DURATION_OPTIONS} value={durationFilter} onChange={onDurationFilterChange} fullWidth />
       </ViewOptionsSection>}
       <ViewOptionsSection title="표시">
-        <Switch label="날짜 구분" checked={dateGrouping} onChange={event => setDateGrouping(event.target.checked)} />
+        <Switch label="날짜 구분" checked={dateSorted && dateGrouping} disabled={!dateSorted}
+          description={dateSorted ? undefined : sort ? "최신순·오래된순에서 사용 가능" : "관련도순에서는 사용할 수 없어요"}
+          onChange={event => setDateGrouping(event.target.checked)} />
         <Switch label="비공개 모드" checked={privacyMode} onChange={event => setPrivacyMode(event.target.checked)} />
         <Switch label="NSFW 필터" title="전연령 이미지만 보여요" checked={nsfwFilter} onChange={event => setNsfwFilter(event.target.checked)} />
         {onInspectorOpenChange && <Switch label="정보" checked={Boolean(inspectorOpen)} disabled={!inspectorAvailable} onChange={(event) => onInspectorOpenChange(event.target.checked)} />}

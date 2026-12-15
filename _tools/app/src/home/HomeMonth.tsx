@@ -1,5 +1,7 @@
-import { useEffect, useMemo, useRef, type KeyboardEvent, type ReactNode } from "react";
-import { ArrowPathRoundedSquareIcon, ChevronLeftIcon, ChevronRightIcon, DocumentTextIcon, EyeIcon, EyeSlashIcon } from "@heroicons/react/24/outline";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { ArrowPathRoundedSquareIcon, ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, DocumentTextIcon } from "@heroicons/react/24/outline";
+import { AnchoredPanel } from "../shared/ui/AnchoredPanel";
+import { TextInput } from "../shared/ui/TextInput";
 import { Button } from "../shared/ui/Button";
 import { Menu } from "../shared/ui/Menu";
 import { displayCount, displayDate } from "../shared/displayDate";
@@ -35,15 +37,15 @@ type Props = {
   at: Date;
   selected: string;
   days: MonthDay<MonthRelease>[];
-  /** Null while the ledger cannot be read (locked); no money shows then. */
-  totals: { spent: number; planned: number } | null;
+  /** The tablet's month header shows planned charges when its ledger is available. */
+  totals?: { spent: number; planned: number } | null;
   hideAmounts: boolean;
   /** False on the tablet: charge amounts stay in the day sheet, the cell shows the name only. */
   chargeAmounts?: boolean;
   /** The desktop workspace hosts the navigation in its title bar. */
-  renderToolbar?: (navigation: ReactNode) => ReactNode;
+  renderToolbar?: (navigation: ReactNode, heading: (label: string) => ReactNode) => ReactNode;
+  pickerBack?: (close: () => void) => ReactNode;
   agenda?: boolean;
-  onToggleAmounts?: () => void;
   /** NEW releases the shown grid cannot place (undated or outside the six weeks). */
   earlier: MonthRelease[];
   onMonth(month: string): void;
@@ -107,10 +109,41 @@ function Cell({ day, heat, selected, tabbable, hideAmounts, chargeAmounts, deskt
   </button>;
 }
 
-export function HomeMonth({ month, today, at, selected, days, totals, hideAmounts, chargeAmounts = true, earlier, onMonth, onSelect, onToday, onOpenCalendar, onEnterPanel, renderToolbar, agenda = false, onToggleAmounts }: Props) {
+function MonthPicker({ month, label, onJump, pickerBack }: { month: string; label: string; onJump(month: string): void; pickerBack?: Props["pickerBack"] }) {
+  const [open, setOpen] = useState(false);
+  const [year, setYear] = useState(month.slice(0, 4));
+  const valid = /^[1-9]\d{3}$/.test(year);
+  const step = (delta: number) => setYear(String((valid ? Number(year) : Number(month.slice(0, 4))) + delta));
+  return <AnchoredPanel open={open} onOpenChange={next => { if (next) setYear(month.slice(0, 4)); setOpen(next); }}
+    anchor="below" title="연도와 월 선택" showHeader={false}
+    trigger={<button className="home-month-jump" type="button">{label}<ChevronDownIcon aria-hidden="true" /></button>}>
+    <div className="home-month-picker">
+      {pickerBack?.(() => setOpen(false))}
+      <div className="home-month-picker__year">
+        <Button size="icon" variant="ghost" aria-label="이전 해" disabled={year === "1000"} onClick={() => step(-1)}><ChevronLeftIcon aria-hidden="true" /></Button>
+        <label><TextInput aria-label="연도" inputMode="numeric" maxLength={4} value={year} onFocus={event => event.target.select()}
+          onChange={event => setYear(event.target.value.replace(/\D/g, ""))} />년</label>
+        <Button size="icon" variant="ghost" aria-label="다음 해" disabled={year === "9999"} onClick={() => step(1)}><ChevronRightIcon aria-hidden="true" /></Button>
+      </div>
+      {Array.from({ length: 12 }, (_, i) => {
+        const value = `${year}-${String(i + 1).padStart(2, "0")}`;
+        return <Button key={i} variant="quiet" disabled={!valid} aria-pressed={month === value}
+          onClick={() => { setOpen(false); onJump(value); }}>{i + 1}월</Button>;
+      })}
+    </div>
+  </AnchoredPanel>;
+}
+
+export function HomeMonth({ month, today, at, selected, days, totals, hideAmounts, chargeAmounts = true, earlier, onMonth, onSelect, onToday, onOpenCalendar, onEnterPanel, renderToolbar, pickerBack, agenda = false }: Props) {
   const grid = useRef<HTMLDivElement>(null);
   const focusAfterMove = useRef(false);
   const title = monthTitle(month, today);
+  const heading = (label: string) => <MonthPicker month={month} label={label} pickerBack={pickerBack} onJump={next => {
+    const lastDay = new Date(Number(next.slice(0, 4)), Number(next.slice(5)), 0).getDate();
+    const day = Math.min(Number(selected.slice(8)), lastDay);
+    onMonth(next);
+    onSelect(`${next}-${String(day).padStart(2, "0")}`);
+  }} />;
   const atToday = month === monthOf(today) && selected === today;
   const selectedInGrid = days.some(day => day.date === selected);
   const tabbableDate = selectedInGrid ? selected : days.find(day => day.inMonth)?.date;
@@ -144,22 +177,20 @@ export function HomeMonth({ month, today, at, selected, days, totals, hideAmount
   const events = agenda ? days.filter(day => day.inMonth && (day.releases.length || day.memo || day.payments.length || day.holiday)) : [];
   const cell = (day: MonthDay<MonthRelease>) => <Cell key={day.date} day={day} heat={heatOf(day.savedCount)} selected={day.date === selected}
     tabbable={day.date === tabbableDate} hideAmounts={hideAmounts} chargeAmounts={chargeAmounts} desktop={!!renderToolbar} agenda={agenda} />;
+  const links = <>
+    {earlier.length > 0 && <Menu label={`지난 NEW ${earlier.length}개`} triggerClassName="home-link" align="end"
+      items={earlier.map(entry => ({ id: entry.key, label: [releaseDisplayTitle(entry.name), entry.date ? displayDate(entry.date, at) : "", entry.detail].filter(Boolean).join(" · "), onSelect: entry.onOpen }))}
+      trigger={<>지난 NEW <span className="numeric">{earlier.length}개</span></>} />}
+    {onOpenCalendar && <button type="button" className="home-link" onClick={onOpenCalendar}>발매 캘린더<ChevronRightIcon aria-hidden="true" /></button>}
+  </>;
   return <section className="home-month" aria-label="달력">
-    {renderToolbar?.(navigation)}
-    <div className="home-month__head">
-      {!renderToolbar && <><h2 className="home-month__title numeric">{title}</h2>{navigation}<span className="home-month__spacer" /></>}
-      {totals && onToggleAmounts && <Button size="icon" variant="ghost" aria-label={hideAmounts ? "금액 표시" : "금액 숨기기"} onClick={onToggleAmounts}>
-        {hideAmounts ? <EyeSlashIcon aria-hidden="true" /> : <EyeIcon aria-hidden="true" />}
-      </Button>}
+    {renderToolbar ? renderToolbar(<>{links}{navigation}</>, heading) : <div className="home-month__head">
+      <h2 className="home-month__title numeric">{heading(title)}</h2>{navigation}<span className="home-month__spacer" />
       {totals && <dl className="home-month__totals" aria-label={`${title} 구독`}>
         <div><dt>구독 예정</dt><dd><Money amount={totals.planned} hidden={hideAmounts} symbol /></dd></div>
       </dl>}
-      {renderToolbar && <span className="home-month__spacer" />}
-      {earlier.length > 0 && <Menu label={`지난 NEW ${earlier.length}개`} triggerClassName="home-link" align="end"
-        items={earlier.map(entry => ({ id: entry.key, label: [releaseDisplayTitle(entry.name), entry.date ? displayDate(entry.date, at) : "", entry.detail].filter(Boolean).join(" · "), onSelect: entry.onOpen }))}
-        trigger={<>지난 NEW <span className="numeric">{earlier.length}개</span></>} />}
-      {onOpenCalendar && <button type="button" className="home-link" onClick={onOpenCalendar}>발매 캘린더<ChevronRightIcon aria-hidden="true" /></button>}
-    </div>
+      {links}
+    </div>}
     <div ref={grid} className={agenda ? "home-cal--agenda" : "home-cal home-cal--month"} role={agenda ? "group" : "grid"} aria-label={title} onKeyDown={agenda ? undefined : keys} onClick={event => {
       const date = (event.target as HTMLElement).closest<HTMLElement>("[data-day]")?.dataset.day;
       if (date) onSelect(date);

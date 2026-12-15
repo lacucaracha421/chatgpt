@@ -12,7 +12,7 @@ type AnchoredPanelProps = {
   trigger: ReactElement;
   title: string;
   description?: string;
-  anchor?: "index" | "rail";
+  anchor?: "index" | "rail" | "below";
   showHeader?: boolean;
   children: ReactNode;
   footer?: ReactNode;
@@ -52,14 +52,14 @@ export function AnchoredPanel({ open, onOpenChange, trigger, title, description,
       const height = viewport?.height ?? window.innerHeight;
       const offsetX = viewport?.offsetLeft ?? 0;
       const offsetY = viewport?.offsetTop ?? 0;
-      const horizontalRail = anchor === "rail" && side.width > side.height;
-      const left = horizontalRail
-        ? Math.max(offsetX + EDGE, Math.min(triggerRect.right - panelWidth, offsetX + width - panelWidth - EDGE))
+      const below = anchor === "below" || (anchor === "rail" && side.width > side.height);
+      const left = below
+        ? Math.max(offsetX + EDGE, Math.min(anchor === "below" ? triggerRect.left : triggerRect.right - panelWidth, offsetX + width - panelWidth - EDGE))
         : Math.max(offsetX + EDGE, Math.min(side.right + GAP, offsetX + width - panelWidth - EDGE));
-      const top = horizontalRail
+      const top = below
         ? Math.max(offsetY + EDGE, Math.min(triggerRect.bottom + GAP, offsetY + height - panelHeight - EDGE))
         : Math.max(offsetY + EDGE, Math.min(triggerRect.bottom - panelHeight, offsetY + height - panelHeight - EDGE));
-      setPosition({ left, top, visibility: "visible", transformOrigin: `${Math.max(0, Math.min(panelWidth, triggerRect.right - left))}px ${horizontalRail ? 0 : Math.max(0, Math.min(panelHeight, triggerRect.top + triggerRect.height / 2 - top))}px` });
+      setPosition({ left, top, visibility: "visible", transformOrigin: `${Math.max(0, Math.min(panelWidth, triggerRect.right - left))}px ${below ? 0 : Math.max(0, Math.min(panelHeight, triggerRect.top + triggerRect.height / 2 - top))}px` });
     };
     positionPanel();
     const observer = new ResizeObserver(positionPanel);

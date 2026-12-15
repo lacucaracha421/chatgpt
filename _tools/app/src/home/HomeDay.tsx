@@ -67,8 +67,7 @@ export function DayMemo({ date, store, saved, conflict, unavailable, syncing, on
     <SectionLabel title={dayTitle} />
     <div>
       <textarea className="ui-text-input home-day__memo" rows={1} spellCheck={false} maxLength={DAY_MEMO_MAX_CHARS} aria-label={`${Number(date.slice(5, 7))}월 ${Number(date.slice(8))}일 메모`}
-        placeholder={`${Number(date.slice(5, 7))}월 ${Number(date.slice(8))}일 메모`}
-        value={draft ?? saved} disabled={unavailable} onChange={event => change(event.target.value)} onBlur={() => { void save().finally(() => store?.finish()); }} />
+        placeholder=" " value={draft ?? saved} disabled={unavailable} onChange={event => change(event.target.value)} onBlur={() => { void save().finally(() => store?.finish()); }} />
       {unavailable && <div className="home-qmemo__status" role="status">
         <span>메모를 열어야 쓸 수 있습니다</span>
         <Button variant="quiet" size="sm" onClick={onOpenNotes}>메모 열기</Button>

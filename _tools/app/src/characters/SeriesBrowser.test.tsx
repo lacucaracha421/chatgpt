@@ -1399,10 +1399,16 @@ it("offers 이 캐릭터에서 빼기 in the viewer opened from a character, but
   expect(screen.queryByRole("button", { name: "이 캐릭터에서 빼기" })).toBeNull();
 });
 
-it("hides date headings under the series shelf and shows them in a character", async () => {
+it("applies the date switch under the series shelf and in a character", async () => {
   await mount();
   await screen.findByRole("option", { name: "이미지 5.webp" });
+  await userEvent.click(screen.getByRole("button", { name: "보기" }));
+  const dates = screen.getByRole("switch", { name: "날짜 구분" });
+  expect(document.querySelector("[data-gallery-date]")).not.toBeNull();
+  await userEvent.click(dates);
   expect(document.querySelector("[data-gallery-date]")).toBeNull();
+  await userEvent.click(dates);
+  expect(document.querySelector("[data-gallery-date]")).not.toBeNull();
   cleanup();
   await mount("hina");
   await screen.findByRole("option", { name: "이미지 5.webp" });

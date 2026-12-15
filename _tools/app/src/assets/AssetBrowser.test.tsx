@@ -210,6 +210,8 @@ describe("AssetBrowser", () => {
   });
 
   it.each<[string, AssetView, AssetSort, Partial<Record<string, unknown>>]>([
+    ["Home saved images", { kind: "classification", classificationId: null, savedDay: { localDate: "2026-09-26", startUtc: "2026-09-25T15:00:00.000Z", endUtc: "2026-09-26T15:00:00.000Z" } }, "newest",
+      { classificationId: null, directOnly: false, unclassifiedOnly: false, sort: "newest", mediaKind: "images", collectedRange: { localDate: "2026-09-26", startUtc: "2026-09-25T15:00:00.000Z", endUtc: "2026-09-26T15:00:00.000Z" } }],
     ["classification", { kind: "classification", classificationId: "tag" }, "oldest", { classificationId: "tag", directOnly: true, unclassifiedOnly: false, sort: "oldest" }],
     ["unsorted", { kind: "unsorted" }, "newest", { classificationId: null, directOnly: false, unclassifiedOnly: true, sort: "newest" }],
     ["album", { kind: "album", albumId: "album-1" }, "newest", { classificationId: null, albumId: "album-1", directOnly: false, unclassifiedOnly: false, sort: "newest" }],
@@ -237,11 +239,11 @@ describe("AssetBrowser", () => {
         albumId: null,
         collectionId: null,
         creatorKey: null,
-        ...expected,
         mediaKind: null,
         aspectRatio: null,
         randomPivot: null,
         collectedRange: null,
+        ...expected,
         after: null,
         aroundDate: null,
         limit: 100,
@@ -521,7 +523,7 @@ describe("AssetBrowser", () => {
     await act(async () => { fireEvent.keyDown(screen.getByRole("button", { name: "알파 폴더 열기" }), { key: "End", altKey: true }); });
     expect(onReorderFolders).toHaveBeenCalledWith("parent", ["child-b", "child-a"]);
     expect(screen.getByText("11장")).toBeVisible();
-    expect(document.querySelector(".asset-gallery__date")).toBeNull();
+    expect(document.querySelector(".asset-gallery__date")).not.toBeNull();
     expect(screen.getByRole("radio", { name: "이 폴더만 7" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getByRole("radio", { name: "전체 20" })).toHaveAttribute("aria-checked", "false");
     expect(screen.getByRole("button", { name: "폴더 보기 범위 설명" })).toBeInTheDocument();
@@ -1740,6 +1742,7 @@ describe("내용 검색 result state", () => {
     await user.click(within(header).getByRole("button", { name: "보기" }));
     expect(screen.getByRole("radiogroup", { name: "배치" })).toBeVisible();
     expect(screen.queryByRole("radiogroup", { name: "정렬" })).not.toBeInTheDocument();
+    expect(screen.getByRole("switch", { name: "날짜 구분" })).toBeDisabled();
   });
 
   it("reuses the palette's answer for the same query", async () => {

@@ -323,7 +323,7 @@ function AssetIndexTop({ graphite, view, onNavigate, totalCount, artistCount, al
 }) {
   return <nav className="asset-index__top" aria-label="에셋 보기">
     <div className="asset-index__top-tray">
-      <AssetIndexTopRow Icon={graphite ? Squares2X2Icon : undefined} label="전체" count={totalCount} selected={view.kind === "classification" && view.classificationId === null} onClick={() => onNavigate({ kind: "classification", classificationId: null })} />
+      <AssetIndexTopRow Icon={graphite ? Squares2X2Icon : undefined} label="전체" count={totalCount} selected={view.kind === "classification" && view.classificationId === null && !view.savedDay} onClick={() => onNavigate({ kind: "classification", classificationId: null })} />
       <AssetIndexTopRow Icon={graphite ? UserIcon : undefined} label="작가" count={artistCount} selected={view.kind === "artists" || view.kind === "creator"} onClick={() => onNavigate({ kind: "artists" })} />
       <AssetIndexTopRow Icon={graphite ? Square2StackIcon : undefined} label="앨범" count={albumCount} selected={view.kind === "albums" || view.kind === "album"} onClick={() => onNavigate({ kind: "albums" })} />
       {graphite && <AssetIndexTopRow Icon={FolderIcon} label="정리함" count={null} selected={view.kind === "unsorted"} onClick={() => onNavigate({ kind: "unsorted" })} />}

@@ -99,7 +99,7 @@ export function AssetToolbar({
   const nonDefaultSort = !ranked && Boolean(onSortChange) && sort !== "newest" ? sortLabel : null;
   const summary = [sortLabel, galleryLayout === "masonry" ? "폭포수" : "같은 높이", fullFilterLabel, privacyMode ? "비공개" : "", nsfwFilter ? "NSFW 필터" : ""].filter(Boolean).join(" · ");
   const showInspectorButton = Boolean(graphite && inspectorAvailable && onInspectorOpenChange);
-  const viewControls = <GalleryViewMenu scopeControl={scopeControl} scopeHelp={scopeHelp} galleryLayout={galleryLayout} onGalleryLayoutChange={onGalleryLayoutChange} sort={sort} onSortChange={ranked ? undefined : onSortChange} onReshuffle={onReshuffle}
+  const viewControls = <GalleryViewMenu scopeControl={scopeControl} scopeHelp={scopeHelp} galleryLayout={galleryLayout} onGalleryLayoutChange={onGalleryLayoutChange} sort={ranked ? null : sort} onSortChange={onSortChange} onReshuffle={onReshuffle}
       mediaFilter={filterable ? mediaFilter : undefined}
       thumbnailRowHeight={thumbnailRowHeight} onThumbnailRowHeightChange={onThumbnailRowHeightChange} hideThumbnailSize={hideThumbnailSize}
       aspectFilter={filterable ? aspectFilter : undefined} onAspectFilterChange={filterable ? onAspectFilterChange : undefined}

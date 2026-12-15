@@ -37,7 +37,7 @@ import { useHomeVisit } from "./useHomeVisit";
 import { HomeMonth, weekdayName } from "./HomeMonth";
 import { HomeDay } from "./HomeDay";
 import { paymentEvents } from "./homeCalendarModel";
-import { gridDates, homeLedger, monthDays, monthOf, monthSavedQueries, monthTitle, monthTotals, pastReleaseRows, type MonthRelease, type PastReleaseRow } from "./homeMonthModel";
+import { gridDates, homeLedger, monthDays, monthOf, monthSavedQueries, monthTitle, pastReleaseRows, savedDayRange, type MonthRelease, type PastReleaseRow } from "./homeMonthModel";
 import { HomeQuickMemo } from "./HomeQuickMemo";
 import { HomeDailyCard, HomeLinkVault } from "./HomeSlots";
 import { CardAlbum } from "../cards/CardAlbum";
@@ -95,7 +95,6 @@ export function HomeView({ collections, collectionsReady = true, overviewReady =
   const workspace = useWorkspaceChrome();
   const [inspector, setInspector] = useState(true);
   const [agenda, setAgenda] = useState(false);
-  const [maskMoney, setMaskMoney] = useState(false);
   const focusDayRequested = useRef(false);
   const { gateway, library } = useLibrary();
   const root = library?.root ?? "";
@@ -351,7 +350,7 @@ export function HomeView({ collections, collectionsReady = true, overviewReady =
   // can predate the first watch result and would keep "연결 안 됨" until the next overview read.
   if (!gateway.authoritySyncHealth && overview?.server?.configured && !overview.server.live && !problems.some(row => row.key === 'server')) problems.unshift({ key: 'server', label: '서버', value: '연결 안 됨', tone: 'off', view: { kind: 'settings', section: 'connection' } });
   // 중복 판본 is no longer a Home to-do (user 2026-10-16: most resolve automatically); its review stays in the catalog.
-  const todayRows = attentionRows(notesState.notes, todos, problems, today, privacyMode || maskMoney).map(row => ({ ...row,
+  const todayRows = attentionRows(notesState.notes, todos, problems, today, privacyMode).map(row => ({ ...row,
     disabled: row.key === 'pending' ? overviewLoading || fieldFailed('server') : false }));
 
   // ---- month calendar data (all derived from reads Home already holds) ----
@@ -458,7 +457,6 @@ export function HomeView({ collections, collectionsReady = true, overviewReady =
     .map(row => ({ key: row.key, kind: row.kind, date: row.date ?? '', name: row.name, detail: releaseKind(row.kind, row.volume), fresh: true, token: row.token, onOpen: () => openRelease(row) }));
   const days = monthDays(month, today, { releases: monthReleases, payments, entries: ledgerRecords, memos,
     saved: savedCounts?.root === root ? [...savedCounts.counts].map(([date, count]) => ({ date, count })) : [] });
-  const totals = ledger && !notesUnavailable ? monthTotals(month, ledgerRecords, payments) : null;
   const daySaved = selected <= today && savedCounts?.root === root ? savedCounts.counts.get(selected) ?? 0 : 0;
   const choose = (date: string) => {
     setShown(previous => ({ month: previous.month ?? month, selected: date }));
@@ -473,21 +471,24 @@ export function HomeView({ collections, collectionsReady = true, overviewReady =
     if (date !== selected) choose(date);
     setInspector(true);
   };
+  const dailyCard = <HomeDailyCard key={root} root={root} active={active} albumInSidebar={!!workspace} onAlbum={() => setCardAlbum(true)} />;
   const shortcuts = <div className="home-workspace-navigation">
     <div className="workspace-group-label">바로가기</div>
     <button type="button" className="workspace-link" onClick={go(calendarView())}><CalendarDaysIcon aria-hidden="true" /><span>발매 캘린더</span></button>
     <button type="button" className="workspace-link" onClick={go({ kind: "collections", typeFilter: "manga", showcase: false, releaseProvider: "kakao" })}><BookOpenIcon aria-hidden="true" /><span>신간</span></button>
     <button type="button" className="workspace-link" onClick={() => setCardAlbum(true)}><ArchiveBoxIcon aria-hidden="true" /><span>카드 앨범</span></button>
     <HomeQuickMemo store={store} root={root} showAllLink={!workspace} onOpenNotes={() => onNavigate({ kind: 'notes' })} />
+    {dailyCard}
   </div>;
   return <div className={workspace ? "home-view home-view--workspace" : "home-view"} ref={launchHost}>
     <div className="home-scroll"><div className="home-content home-pc-layout" data-inspector={inspector} aria-busy={firstLoad}>
       <div className="home-media-column">
         {firstLoad ? <div className="home-media-waiting"><Skeleton label="홈 미디어" /><BusyLabel busy>홈 불러오는 중</BusyLabel></div> : <>
           <div className="home-month-layout">
-            <HomeMonth month={month} today={today} at={at} selected={selected} days={days} totals={totals} hideAmounts={privacyMode || maskMoney} earlier={unplaced}
-              agenda={agenda} onToggleAmounts={workspace && !privacyMode ? () => setMaskMoney(old => !old) : undefined}
-              renderToolbar={workspace ? navigation => <ViewToolbar title={workspace.targets.header ? `${month.slice(0, 4)}년 ${Number(month.slice(5))}월` : monthTitle(month, today)}
+            <HomeMonth month={month} today={today} at={at} selected={selected} days={days} hideAmounts={privacyMode} earlier={unplaced}
+              agenda={agenda}
+              renderToolbar={workspace ? (navigation, heading) => <ViewToolbar title={monthTitle(month, today)}
+                titleContent={heading(workspace.targets.header ? `${month.slice(0, 4)}년 ${Number(month.slice(5))}월` : monthTitle(month, today))}
                 ariaLabel="달력 도구" chrome={{ navigation: shortcuts }} trailingAction={<div className="home-workspace-tools">
                   {navigation}
                   <span role="group" aria-label="캘린더 보기">
@@ -506,37 +507,39 @@ export function HomeView({ collections, collectionsReady = true, overviewReady =
         </>}
       </div>
       <div className="home-day-column" hidden={!inspector}>
-      {!firstLoad && <div className="home-day-slot">
-        {workspace && <div className="home-selected-day">
-          <h2>{Number(selected.slice(5, 7))}월 {Number(selected.slice(8))}일</h2>
-          <span>{weekdayName(selected)}</span>
-        </div>}
-        <HomeDay date={selected} today={today} releases={dayReleases} savedCount={daySaved} hideAmounts={privacyMode || maskMoney} store={store} ledger={ledger}
-          notesUnavailable={notesUnavailable} syncing={notesState.syncing} memo={dayMemo} memoNote={memoNote} entries={dayEntries} allEntries={ledgerRecords} payments={dayPayments} panelRef={panelRef}
-          onOpenSaved={() => onNavigate({ kind: 'classification', classificationId: null })} onOpenNotes={() => onNavigate({ kind: 'notes' })} />
-      </div>}
-      {!firstLoad && todayRows.length > 0 && <HomeToday rows={todayRows} animate={false} onOpen={row => {
-        if (row.noteId) onNavigate({ kind: 'notes', noteId: row.noteId });
-        else if (row.key.startsWith('connection:')) { const problem = problems.find(p => `connection:${p.key}` === row.key); if (problem) onNavigate(problem.view); }
-        else if (row.key === 'duplicates') setDialog({ kind: 'duplicates' });
-        else todos.find(todo => todo.key === row.key)?.open();
-      }} />}
-      {reviewUnknown.some(row => row.failed) && <p role="status">검토 수를 확인할 수 없습니다 <Button variant="quiet" onClick={retryOverview}>다시 시도</Button></p>}
-      {!firstLoad && !privacyMode && <section className="home-today-pick-entry" aria-label="오늘의 픽">
-        <SectionLabel title="오늘의 픽" />
-        <div className="home-today-pick-entry__row">
-          <button type="button" className="home-today-pick-entry__btn" onClick={() => setTodayPickMode("manga")}>
-            <BookOpenIcon aria-hidden="true" />망가
-          </button>
-          <button type="button" className="home-today-pick-entry__btn" onClick={() => setTodayPickMode("video")}>
-            <FilmIcon aria-hidden="true" />비디오
-          </button>
-          <button type="button" className="home-today-pick-entry__btn" onClick={() => setTodayPickMode("shorts")}>
-            <PlayCircleIcon aria-hidden="true" />쇼츠
-          </button>
+        <div className="home-day-scroll">
+          {!firstLoad && <div className="home-day-slot">
+            {workspace && <div className="home-selected-day">
+              <h2>{Number(selected.slice(5, 7))}월 {Number(selected.slice(8))}일</h2>
+              <span>{weekdayName(selected)}</span>
+            </div>}
+            <HomeDay date={selected} today={today} releases={dayReleases} savedCount={daySaved} hideAmounts={privacyMode} store={store} ledger={ledger}
+              notesUnavailable={notesUnavailable} syncing={notesState.syncing} memo={dayMemo} memoNote={memoNote} entries={dayEntries} allEntries={ledgerRecords} payments={dayPayments} panelRef={panelRef}
+              onOpenSaved={() => onNavigate({ kind: 'classification', classificationId: null, savedDay: savedDayRange(selected) })} onOpenNotes={() => onNavigate({ kind: 'notes' })} />
+          </div>}
+          {!firstLoad && todayRows.length > 0 && <HomeToday rows={todayRows} animate={false} onOpen={row => {
+            if (row.noteId) onNavigate({ kind: 'notes', noteId: row.noteId });
+            else if (row.key.startsWith('connection:')) { const problem = problems.find(p => `connection:${p.key}` === row.key); if (problem) onNavigate(problem.view); }
+            else if (row.key === 'duplicates') setDialog({ kind: 'duplicates' });
+            else todos.find(todo => todo.key === row.key)?.open();
+          }} />}
+          {reviewUnknown.some(row => row.failed) && <p role="status">검토 수를 확인할 수 없습니다 <Button variant="quiet" onClick={retryOverview}>다시 시도</Button></p>}
+          {!workspace && !firstLoad && dailyCard}
         </div>
-      </section>}
-      {!firstLoad && <HomeDailyCard key={root} root={root} active={active} albumInSidebar={!!workspace} onAlbum={() => setCardAlbum(true)} />}
+        {!firstLoad && !privacyMode && <section className="home-today-pick-entry" aria-label="오늘의 픽">
+          <SectionLabel title="오늘의 픽" />
+          <div className="home-today-pick-entry__row">
+            <button type="button" className="home-today-pick-entry__btn" onClick={() => setTodayPickMode("manga")}>
+              <BookOpenIcon aria-hidden="true" />망가
+            </button>
+            <button type="button" className="home-today-pick-entry__btn" onClick={() => setTodayPickMode("video")}>
+              <FilmIcon aria-hidden="true" />비디오
+            </button>
+            <button type="button" className="home-today-pick-entry__btn" onClick={() => setTodayPickMode("shorts")}>
+              <PlayCircleIcon aria-hidden="true" />쇼츠
+            </button>
+          </div>
+        </section>}
       </div>
     </div></div>
     {dialogs}
