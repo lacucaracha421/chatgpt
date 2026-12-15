@@ -1,13 +1,20 @@
 import { Graphite } from "graphite.slint";
 import { IndexRow } from "sidebar.slint";
 export struct Folder { name:string, id:string, depth:int, count:int }
+export struct TreeRow { source: int, ancestor: int, branch: bool, folded: bool }
+export global IndexTree {
+    pure callback project([Folder], [string]) -> [TreeRow];
+    pure callback toggle([string], string) -> [string];
+    pure callback reveal([Folder], [string], string) -> [string];
+    pure callback locate([Folder], [TreeRow], string) -> int;
+}
 
 export component IndexScroll inherits Rectangle {
     in property <length> limit;
     in property <length> offset;
     callback move-to(length);
     if root.limit > 0px: Rectangle {
-        x: parent.width - 12px; width: 8px;
+        x: parent.width - 14px; width: 8px;
         thumb := Rectangle {
             y: (parent.height - self.height) * root.offset / root.limit;
             width: track.has-hover || track.pressed ? 7px : 3px;
@@ -16,10 +23,17 @@ export component IndexScroll inherits Rectangle {
         }
         track := TouchArea {
             mouse-cursor: pointer;
+            private property <length> grip;
             function jump() {
-                root.move-to(clamp((self.mouse-y - thumb.height / 2) / max(1px, self.height - thumb.height), 0, 1) * root.limit);
+                root.move-to(clamp((self.mouse-y - grip) / max(1px, self.height - thumb.height), 0, 1) * root.limit);
             }
-            pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { jump(); } }
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+                    let offset = self.mouse-y - thumb.y;
+                    grip = offset >= 0px && offset < thumb.height ? offset : thumb.height / 2;
+                    jump();
+                }
+            }
             moved => { if (self.pressed) { jump(); } }
             scroll-event(e) => { root.move-to(clamp(root.offset - e.delta-y, 0px, root.limit)); return accept; }
         }
@@ -37,10 +51,54 @@ export component FolderIndex inherits Rectangle {
     callback shortcut(KeyEvent) -> EventResult;
     private property <length> scroll;
     private property <length> stride: Graphite.row-step;
-    private property <length> limit: max(0px, folders.length * stride - self.height);
+    private property <[string]> closed;
+    private property <[TreeRow]> rows: IndexTree.project(folders, closed);
+    private property <length> limit: max(0px, rows.length * stride - self.height);
     private property <length> offset: clamp(scroll, 0px, limit);
     private property <int> first: floor(offset / stride);
+    private property <int> cursor;
     clip: true;
+    function point(index: int) {
+        if rows.length == 0 { return; }
+        cursor = clamp(index, 0, rows.length - 1);
+        scroll = clamp(offset, max(0px, (cursor + 1) * stride - self.height), cursor * stride);
+    }
+    function toggle(index: int) {
+        if !available || index < 0 || index >= rows.length || !rows[index].branch { return; }
+        closed = IndexTree.toggle(closed, folders[rows[index].source].id);
+        point(index);
+    }
+    function reveal-selection() {
+        if selected != "" && folders.length > 0 {
+            if closed.length > 0 { closed = IndexTree.reveal(folders, closed, selected); }
+            let index = IndexTree.locate(folders, rows, selected);
+            if index >= 0 { point(index); }
+        }
+    }
+    init => { reveal-selection(); }
+    changed selected => { reveal-selection(); }
+    changed folders => { reveal-selection(); }
+    keys := FocusScope {
+        width: 0px; enabled: root.available && root.rows.length > 0;
+        changed has-focus => { if self.has-focus { root.point(root.cursor); } }
+        key-pressed(e) => {
+            if root.cursor >= root.rows.length { return reject; }
+            let node = root.rows[root.cursor];
+            if e.text == Key.DownArrow { root.point(root.cursor + 1); }
+            else if e.text == Key.UpArrow { root.point(root.cursor - 1); }
+            else if e.text == Key.Home { root.point(0); }
+            else if e.text == Key.End { root.point(root.rows.length - 1); }
+            else if e.text == Key.RightArrow {
+                if node.folded { root.toggle(root.cursor); }
+                else if node.branch { root.point(root.cursor + 1); }
+            } else if e.text == Key.LeftArrow {
+                if node.branch && !node.folded { root.toggle(root.cursor); }
+                else if node.ancestor >= 0 { root.point(node.ancestor); }
+            } else if e.text == Key.Return || e.text == Key.Space { root.pick(node.source); }
+            else { return root.shortcut(e); }
+            return accept;
+        }
+    }
     if root.failed || (root.ready && root.folders.length == 0): Text {
         x: 20px; y: 0px; height: Graphite.row-height; width: parent.width - 32px; overflow: elide;
         text: root.failed ? "폴더를 불러올 수 없어요" : "표시할 폴더가 없어요";
@@ -48,13 +106,31 @@ export component FolderIndex inherits Rectangle {
     }
     TouchArea {
         scroll-event(e) => { root.scroll = clamp(root.offset - e.delta-y,0px,root.limit); return accept; }
-        for i in min(root.folders.length - root.first,ceil(root.height / root.stride) + 1): IndexRow {
-            private property <Folder> folder: root.folders[root.first + i];
-            x: 8px; y: (root.first + i) * root.stride - root.offset; width: root.width - 17px;
-            name: folder.name; count: folder.count; depth: folder.depth;
-            selected: folder.id == root.selected; enabled: root.available;
-            activate => { root.pick(root.first + i); }
-            shortcut(e) => {root.shortcut(e)}
+        for i in min(root.rows.length - root.first,ceil(root.height / root.stride) + 1): Rectangle {
+            private property <TreeRow> node: root.rows[root.first + i];
+            private property <Folder> folder: root.folders[node.source];
+            x: 8px; y: (root.first + i) * root.stride - root.offset;
+            width: root.width - 17px; height: Graphite.row-height;
+            link := IndexRow {
+                tree: true; tab-stop: false;
+                name: folder.name; count: folder.count; depth: folder.depth;
+                selected: folder.id == root.selected; enabled: root.available;
+                focus-ring: keys.has-focus && root.cursor == root.first + i;
+                activate => { root.pick(node.source); }
+            }
+            if node.branch: TouchArea {
+                x: link.inset - 28px; width: 24px;
+                enabled: root.available; mouse-cursor: pointer;
+                accessible-role: button; accessible-expandable: true; accessible-expanded: !node.folded;
+                accessible-label: folder.name + (node.folded ? " 펼치기" : " 접기");
+                accessible-action-default => { root.toggle(root.first + i); }
+                clicked => { root.toggle(root.first + i); }
+                Path {
+                    width: 12px; height: 12px; viewbox-width: 12; viewbox-height: 12;
+                    fill: parent.has-hover || link.selected ? Graphite.ink : Graphite.muted;
+                    commands: node.folded ? "M4 2L9 6L4 10Z" : "M2 4L10 4L6 9Z";
+                }
+            }
         }
     }
     IndexScroll {

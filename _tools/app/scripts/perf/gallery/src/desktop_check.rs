@@ -433,6 +433,11 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert!(!app.get_direct_only() && app.get_total() == 756);
         delay(160).await;
         capture(app, &folder.join("folders.jpg"));
+        click(app, 20., 283., Left);
+        assert_eq!(app.get_folder_id(), "landscape");
+        click(app, 80., 317., Left);
+        assert_eq!(app.get_folder_id(), "sky");
+        click(app, 20., 283., Left);
         click(app, 38., 172., Left);
         assert_eq!(app.get_total(), 1008);
         click(app, 146., 172., Left);
@@ -717,6 +722,18 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert_eq!(app.get_current(), 1);
         wait("next image", || app.get_loaded() == 1).await;
         capture(app, &folder.join("strip.jpg"));
+        window.dispatch_event(WindowEvent::PointerPressed {
+            position: LogicalPosition::new(640., 755.),
+            button: Left,
+        });
+        point(820., 755.);
+        window.dispatch_event(WindowEvent::PointerReleased {
+            position: LogicalPosition::new(820., 755.),
+            button: Left,
+        });
+        wait("drag to previous thumbnail", || app.get_loaded() == 0).await;
+        key(Key::RightArrow);
+        wait("return after strip drag", || app.get_loaded() == 1).await;
         key(Key::Tab);
         assert!(!app.get_strip_visible());
         window.dispatch_event(WindowEvent::KeyPressed { text: "i".into() });
@@ -751,7 +768,17 @@ pub fn run(app: &Trial, folder: PathBuf) {
         click(app, 1092., 360., Left);
         click(app, 896., 276., Left);
         assert_eq!(app.get_aspect(), 1);
-        click(app, 790., 276., Left);
+        click(app, 1062., 193., Left);
+        assert_eq!(app.get_sort_mode(), 3);
+        let titles = || app.get_titles().iter().take(8).collect::<Vec<_>>();
+        let first_order = titles();
+        click(app, 1058., 158., Left);
+        assert_ne!(titles(), first_order);
+        key(Key::Escape);
+        capture(app, &folder.join("filters.jpg"));
+        click(app, 355., 26., Left);
+        assert_eq!((app.get_aspect(), app.get_sort_mode()), (0, 3));
+        click(app, 1105., 26., Left);
         click(app, 884., 193., Left);
         click(app, 1092., 440., Left);
         key(Key::Escape);

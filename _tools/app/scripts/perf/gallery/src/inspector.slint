@@ -12,6 +12,8 @@ export struct TagChip { key: string, label: string, category: string, score: flo
 component RelatedButton inherits Rectangle {
     in property <string> label;
     in property <bool> chosen;
+    in property <bool> thumbnail;
+    in property <bool> chip;
     out property <bool> focused: keys.has-focus;
     callback activate();
     callback shortcut(KeyEvent) -> EventResult;
@@ -20,13 +22,15 @@ component RelatedButton inherits Rectangle {
     accessible-label: label;
     accessible-action-default => { activate(); }
     forward-focus: keys;
-    border-radius: 3px;
-    background: hit.pressed ? Graphite.selected : hit.has-hover ? Graphite.hover : Graphite.bg;
+    border-radius: thumbnail ? Graphite.tile-radius : Graphite.control-radius;
+    background: hit.pressed ? Graphite.pressed : chip ? (hit.has-hover ? Graphite.control-hover : Graphite.hover)
+        : hit.has-hover ? Graphite.hover : thumbnail ? Graphite.bg : transparent;
     @children
     Rectangle {
-        border-radius: 3px;
+        border-radius: root.border-radius;
         border-width: root.chosen || root.focused ? 2px : 1px;
-        border-color: root.focused ? #ffffff : root.chosen ? Graphite.accent : hit.has-hover ? #7b7b83 : #3c3c42;
+        border-color: root.focused ? Graphite.focus : root.chosen ? Graphite.accent
+            : root.thumbnail && hit.has-hover ? Graphite.border-hover : transparent;
     }
     hit := TouchArea { mouse-cursor: pointer; clicked => { root.activate(); } }
     keys := FocusScope {
@@ -60,28 +64,30 @@ component TagRows inherits VerticalLayout {
     for tag[i] in root.tags: Rectangle {
         private property <bool> shown: !root.highlights || tag.guessed;
         private property <bool> first: i == 0 || root.tags[i - 1].category != tag.category;
-        height: shown ? button.y + button.height + 6px : 0px;
+        height: shown ? button.y + button.height + 8px : 0px;
         visible: shown;
         if first: Text {
             x: 0px; y: 4px; height: 24px;
             text: root.heading(tag.category); vertical-alignment: center;
             color: root.highlights ? Graphite.ink : Graphite.muted;
-            font-size: root.highlights ? 14px : 12px; font-weight: root.highlights ? 650 : 500;
+            font-size: root.highlights ? Graphite.label : Graphite.caption; font-weight: 600;
         }
         button := RelatedButton {
-            x: 0px; y: parent.first ? 32px : 0px; width: parent.width;
-            height: max(28px, name.preferred-height + 12px);
+            x: 0px; y: parent.first ? Graphite.row-height : 0px;
+            chip: true;
+            width: min(parent.width, name.preferred-width + (tag.score < 0 ? 16px : 60px));
+            height: max(Graphite.tool-height, name.preferred-height + 10px);
             label: tag.label + " 태그로 찾기";
             activate => { root.browse(i); }
             shortcut(e) => { root.shortcut(e) }
             reveal(y, h) => { root.reveal(y, h); }
             name := Text {
-                x: 9px; width: parent.width - (tag.score < 0 ? 18px : 62px);
+                x: 8px; width: parent.width - (tag.score < 0 ? 16px : 60px);
                 text: tag.label + (tag.guessed ? " · 추정" : ""); wrap: char-wrap; vertical-alignment: center;
-                font-size: Graphite.label; color: tag.category == "character" ? Graphite.ochre : Graphite.ink;
+                font-size: Graphite.meta; color: tag.category == "character" ? Graphite.ochre : Graphite.ink;
             }
             if tag.score >= 0: Text {
-                x: parent.width - 52px; width: 43px; font-size: Graphite.meta;
+                x: parent.width - 48px; width: 40px; font-size: Graphite.meta;
                 horizontal-alignment: right; vertical-alignment: center;
                 text: round(tag.score * 100) + "%"; color: Graphite.muted;
             }
@@ -96,7 +102,7 @@ component DataRow inherits Rectangle {
     Text { x: 0px; y: 6px; width: 48px; height: 18px; text: root.name; color: Graphite.muted; vertical-alignment: center; }
     data := Text {
         x: 48px; y: 6px; width: parent.width - 48px; height: parent.height - 12px;
-        text: root.value; color: Graphite.ink; font-weight: 550;
+        text: root.value; color: Graphite.ink; font-weight: 500;
         wrap: char-wrap; horizontal-alignment: right; vertical-alignment: center;
     }
 }
@@ -145,14 +151,28 @@ export component Inspector inherits Rectangle {
     changed title => { scroll = 0px; }
     changed masked => { scroll = 0px; }
 
-    background: Graphite.panel;
+    background: viewing ? Graphite.sidebar : Graphite.panel;
     TouchArea { scroll-event(_) => { return accept; } }
-    Rectangle { x: 0px; width: 1px; background: Graphite.border; }
-    Action { x: parent.width - 44px; y: 20px; height: 28px; width: 28px;
-        shortcut(e) => { root.shortcut(e) }
-        icon: "M4 4L12 12 M4 12L12 4"; label: "정보 닫기"; icon-only: true; trigger => { root.close-panel(); } }
-    Text { x: 16px; y: 16px; width: parent.width - 68px; height: 32px; font-size: 19px; font-weight: 700;
-        text: root.masked || !root.selected ? "에셋 정보" : root.title; vertical-alignment: center; color: Graphite.ink; overflow: elide; }
+    Rectangle {
+        y: 0px; height: 56px; background: Graphite.panel;
+        if root.viewing: Rectangle { y: parent.height - 1px; height: 1px; background: Graphite.border; }
+        Action {
+            width: root.viewing ? 36px : Graphite.tool-height; height: self.width;
+            x: parent.width - self.width - 16px; y: root.viewing ? 10px : 20px;
+            shortcut(e) => { root.shortcut(e) }
+            icon: "M4 4L12 12 M4 12L12 4"; label: "정보 닫기"; icon-only: true;
+            trigger => { root.close-panel(); }
+        }
+        Text {
+            x: 16px; y: root.viewing ? 0px : 12px; width: parent.width - 76px; height: parent.height - self.y;
+            font-size: root.viewing ? Graphite.meta : Graphite.heading;
+            font-weight: root.viewing ? 500 : 650;
+            text: root.viewing || !root.selected ? "정보" : root.masked ? "비공개 에셋" : root.title;
+            wrap: char-wrap; overflow: elide; vertical-alignment: center;
+            color: root.viewing ? Graphite.muted : Graphite.ink;
+        }
+    }
+    Rectangle { x: 0px; width: 1px; background: root.viewing ? Graphite.strong : Graphite.border; }
     if !root.selected || root.masked: Text {
         text: root.masked ? "비공개" : "에셋을 선택하세요"; color: Graphite.muted;
         vertical-alignment: center; horizontal-alignment: center;
@@ -166,29 +186,36 @@ export component Inspector inherits Rectangle {
             body := Rectangle {
                 x: 16px; y: -viewport.offset; width: parent.width - 32px;
                 height: filename.y + filename.height + 24px;
-                Rectangle {
-                    x: 0px; y: 8px; height: 32px; width: parent.width - 44px;
+                // In the viewer, keep the full title in the scrollable dock.
+                title-block := Text {
+                    y: 16px; width: parent.width; height: root.viewing ? self.preferred-height : 0px;
+                    visible: root.viewing; text: root.title; wrap: char-wrap;
+                    font-size: Graphite.heading; font-weight: 650; color: Graphite.ink;
+                }
+                primary := Rectangle {
+                    x: 0px; y: root.viewing ? title-block.y + title-block.height + 12px : 8px;
+                    height: Graphite.row-height; width: parent.width - 44px;
                     border-radius: Graphite.control-radius; background: hit.pressed ? Graphite.accent-pressed : hit.has-hover ? Graphite.accent-hover : Graphite.accent;
                     accessible-role: button; accessible-label: root.viewing ? "목록" : "감상";
                     accessible-action-default => { root.open(); }
                     Path { x: parent.width/2 - 23px; y: 8px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
-                        stroke: Graphite.bg; stroke-width: 1.2px; fill: transparent;
-                        commands: root.viewing ? "M2 4H14 M2 8H14 M2 12H14" : "M1 8Q8 -2 15 8Q8 18 1 8Z M6 8A2 2 0 1 0 10 8A2 2 0 1 0 6 8"; }
+                        stroke: Graphite.on-accent; stroke-width: 1.2px; fill: transparent;
+                        commands: root.viewing ? "M2 4H14 M2 8H14 M2 12H14" : root.detail.kind == "영상" ? "M4 2L13 8L4 14Z" : "M1 8Q8 -2 15 8Q8 18 1 8Z M6 8A2 2 0 1 0 10 8A2 2 0 1 0 6 8"; }
                     Text { x: parent.width/2; text: root.viewing ? "목록" : "감상"; font-weight: 600; vertical-alignment: center; color: Graphite.on-accent; }
                     hit := TouchArea { mouse-cursor: pointer; clicked => { root.open(); } }
                 }
                 Rectangle {
-                    x: parent.width - 36px; y: 8px; width: 36px; height: 32px; background: Graphite.raised; border-radius: Graphite.control-radius;
+                    x: parent.width - 36px; y: primary.y; width: 36px; height: primary.height; background: Graphite.hover; border-radius: Graphite.control-radius;
                     accessible-role: text; accessible-label: root.liked ? "좋아요 표시됨" : "좋아요 표시 없음";
                     Path { x: 10px; y: 8px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
                         commands: "M8 14 L2.2 8.4 C-1.2 4 4.2 -0.2 8 4.1 C11.8 -0.2 17.2 4 13.8 8.4 Z";
                         fill: root.liked ? Graphite.heart : transparent; stroke: root.liked ? Graphite.heart : Graphite.muted; stroke-width: 1.2px; }
                 }
                 artist := Text {
-                    x: 0px; y: 58px; width: parent.width; height: max(22px, self.preferred-height);
+                    x: 0px; y: primary.y + primary.height + 16px; width: parent.width; height: max(22px, self.preferred-height);
                     text: root.failed ? "정보를 불러올 수 없어요" : root.pending ? "" :
                         root.facts.artist-name != "" ? root.facts.artist-name : root.library ? "작가 미상" : root.detail.artist;
-                    wrap: char-wrap; vertical-alignment: center; color: Graphite.ink; font-weight: 650;
+                    wrap: char-wrap; vertical-alignment: center; color: Graphite.ink; font-size: Graphite.body; font-weight: 620;
                 }
                 account := Text {
                     x: 0px; y: artist.y + artist.height + 2px; width: parent.width; height: max(20px, self.preferred-height);
@@ -213,10 +240,10 @@ export component Inspector inherits Rectangle {
                     Text {
                         x: 48px; width: parent.width - self.x - (root.has-source ? 34px : 0px);
                         text: root.has-source ? root.facts.source-label : root.pending ? "" : "—";
-                        horizontal-alignment: right; vertical-alignment: center; overflow: elide; color: Graphite.ink; font-weight: 550;
+                        horizontal-alignment: right; vertical-alignment: center; overflow: elide; color: Graphite.ink; font-weight: 500;
                     }
                     if root.has-source: Action {
-                        x: parent.width - 26px; width: 28px; height: 28px; icon-only: true;
+                        x: parent.width - Graphite.tool-height; width: Graphite.tool-height; height: Graphite.tool-height; icon-only: true;
                         shortcut(e) => { root.shortcut(e) }
                         label: root.copied ? "출처 복사됨" : "출처 복사";
                         icon: root.copied ? "M2 8L6 12L14 4" : "M4 5H10V14H2V5H4 M6 3V2H14V11H12";
@@ -237,11 +264,11 @@ export component Inspector inherits Rectangle {
                     if same.height > 0px: Rectangle {
                         Rectangle { y: 0px; height: 1px; background: Graphite.border; }
                         Text { x: 0px; y: 14px; height: 24px; text: "같은 게시물"; color: Graphite.ink; font-weight: 650; vertical-alignment: center; }
-                        Text { x: 0px; y: 14px; width: parent.width; height: 24px; text: root.siblings.length; color: Graphite.muted; horizontal-alignment: right; vertical-alignment: center; }
+                        Text { x: 0px; y: 14px; width: parent.width; height: 24px; text: root.siblings.length; font-size: Graphite.meta; color: Graphite.muted; horizontal-alignment: right; vertical-alignment: center; }
                         for item[i] in root.siblings: RelatedButton {
                             x: mod(i, 4) * (same.cell + 4px); y: 46px + floor(i / 4) * (same.cell + 4px);
                             width: same.cell; height: same.cell; clip: true;
-                            chosen: item.active;
+                            thumbnail: true; chosen: item.active;
                             accessible-item-selectable: true;
                             accessible-item-selected: item.active;
                             label: item.title + " 같은 게시물에서 열기";
@@ -250,7 +277,7 @@ export component Inspector inherits Rectangle {
                             reveal(y, h) => { root.reveal(y, h); }
                             if item.cover.width > 0: Image { width: parent.width; height: parent.height; source: item.cover; image-fit: cover; }
                             if item.active: Rectangle {
-                                x: 0px; y: 0px; width: 16px; height: 16px; background: Graphite.accent;
+                                x: 4px; y: 4px; width: 16px; height: 16px; border-radius: Graphite.mark-radius; background: Graphite.accent;
                                 Path { x: 3px; y: 3px; width: 10px; height: 10px; viewbox-width: 10; viewbox-height: 10;
                                     commands: "M1 5L4 8L9 2"; fill: transparent; stroke: Graphite.bg; stroke-width: 1.5px; }
                             }
@@ -281,8 +308,8 @@ export component Inspector inherits Rectangle {
                             reveal(y, h) => { root.reveal(y, h); }
                             Path { x: 8px; width: 12px; height: 12px; viewbox-width: 12; viewbox-height: 12;
                                 commands: root.expanded ? "M2 4L6 8L10 4" : "M4 2L8 6L4 10"; fill: transparent; stroke: Graphite.muted; stroke-width: 1.5px; }
-                            Text { x: 26px; text: "자동 태그"; color: Graphite.accent; vertical-alignment: center; }
-                            Text { x: 0px; width: parent.width - 10px; text: root.tags.length; color: Graphite.muted;
+                            Text { x: 26px; text: "자동 태그"; color: Graphite.ink; font-weight: 600; vertical-alignment: center; }
+                            Text { x: 0px; width: parent.width - 10px; text: root.tags.length; font-size: Graphite.meta; color: Graphite.muted;
                                 horizontal-alignment: right; vertical-alignment: center; }
                         }
                     }

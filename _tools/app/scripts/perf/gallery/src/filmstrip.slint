@@ -12,6 +12,25 @@ export component Filmstrip inherits Rectangle {
     in property <int> masked-index: -1;
     in property <int> video-index: -1;
     callback open(int);
+    in-out property <bool> dragging;
+    private property <length> shift;
+    // The rail holds up to six items to either side. Only open the image
+    // under the center on release, never the items passed during a drag.
+    pure function neighbor(delta: length) -> int {
+        if delta == 0px { return current; }
+        let dir = delta > 0px ? -1 : 1;
+        let dist = abs(delta);
+        let zero = item-width(current) / 2 + 6px;
+        let one = zero + stride(current + dir);
+        let two = one + stride(current + 2 * dir);
+        let three = two + stride(current + 3 * dir);
+        let four = three + stride(current + 4 * dir);
+        let five = four + stride(current + 5 * dir);
+        let steps = dist < zero - 3px ? 0 : dist < one - 3px ? 1 :
+            dist < two - 3px ? 2 : dist < three - 3px ? 3 :
+            dist < four - 3px ? 4 : dist < five - 3px ? 5 : 6;
+        return clamp(current + steps * dir, 0, total - 1);
+    }
 
     // Match the viewer loader's six neighbors on each side. Keep the current
     // image centered even when the first or last thumbnail is in the slot.
@@ -34,7 +53,7 @@ export component Filmstrip inherits Rectangle {
     clip: true;
     TouchArea {}
     HorizontalLayout {
-        x: (root.width - root.item-width(root.current)) / 2
+        x: root.shift + (root.width - root.item-width(root.current)) / 2
             - root.stride(root.current - 1) - root.stride(root.current - 2)
             - root.stride(root.current - 3) - root.stride(root.current - 4)
             - root.stride(root.current - 5) - root.stride(root.current - 6);
@@ -44,22 +63,55 @@ export component Filmstrip inherits Rectangle {
             private property <int> index: root.first + slot;
             private property <int> asset-index: root.page-index(index);
             private property <bool> masked: root.private-mode || asset-index == root.masked-index;
-            private property <bool> active: index == root.current;
+            private property <bool> active: index == root.neighbor(root.shift);
             width: root.item-width(index);
-            border-radius: 2px;
+            border-radius: Graphite.tile-radius;
+            clip: true;
             background: Graphite.panel;
-            opacity: active ? 1 : hit.has-hover ? 0.8 : 0.5;
+            opacity: active ? 1 : hit.pressed ? 0.95 : hit.has-hover ? 0.8 : 0.5;
             if !masked && asset-index >= 0 && asset-index < root.previews.length: Image {
                 width: parent.width; height: parent.height;
                 source: root.previews[parent.asset-index]; image-fit: contain;
+            }
+            if !masked && asset-index == root.video-index: Rectangle {
+                x: 4px; y: parent.height - 24px; width: 20px; height: 20px;
+                background: #000000a8; border-radius: Graphite.mark-radius;
+                Path {
+                    x: 4px; y: 4px; width: 12px; height: 12px; viewbox-width: 12; viewbox-height: 12;
+                    commands: "M3 1L11 6L3 11Z"; fill: Graphite.ink;
+                }
             }
             if masked: Text {
                 text: "비공개"; font-size: Graphite.meta; color: Graphite.muted;
                 horizontal-alignment: center; vertical-alignment: center;
             }
             hit := TouchArea {
-                mouse-cursor: pointer;
-                clicked => { root.open(parent.index); }
+                private property <length> start;
+                private property <bool> moved-rail;
+                mouse-cursor: root.dragging ? grabbing : pointer;
+                pointer-event(e) => {
+                    if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                        start = self.absolute-position.x + self.mouse-x;
+                        moved-rail = false;
+                    } else if e.kind == PointerEventKind.up && e.button == PointerEventButton.left && root.dragging {
+                        let destination = root.neighbor(root.shift);
+                        root.shift = 0px;
+                        root.dragging = false;
+                        if destination != root.current { root.open(destination); }
+                    } else if e.kind == PointerEventKind.cancel {
+                        root.shift = 0px;
+                        root.dragging = false;
+                    }
+                }
+                moved => {
+                    let dx = self.absolute-position.x + self.mouse-x - start;
+                    if self.pressed && (moved-rail || abs(dx) >= 6px) {
+                        moved-rail = true;
+                        root.dragging = true;
+                        root.shift = (root.current == 0 && dx > 0px) || (root.current == root.total - 1 && dx < 0px) ? 0px : dx;
+                    }
+                }
+                clicked => { if !moved-rail { root.open(parent.index); } }
                 accessible-role: button;
                 accessible-label: (parent.masked ? "비공개" : parent.asset-index == root.video-index ? "영상" : "이미지") + " " + (parent.index + 1);
                 accessible-item-selectable: true;

@@ -32,8 +32,12 @@ export component TagFilters inherits Rectangle {
             private property <int> index: row * root.columns + col;
             private property <TagFilter> tag: root.filters[index];
             width: min(root.cap, max(96px, name.preferred-width + 56px));
-            border-width: 1px; border-color: #505057; border-radius: Graphite.control-radius;
-            background: tag.excluded ? transparent : #303036;
+            border-width: 1px;
+            border-color: !root.loading && toggle-label.has-hover ? Graphite.border-hover : Graphite.strong;
+            border-radius: Graphite.control-radius;
+            background: toggle-label.pressed ? Graphite.control-pressed
+                : !root.loading && toggle-label.has-hover ? Graphite.control-hover
+                : tag.excluded ? transparent : Graphite.control;
             Action {
                 x: 0px; width: 28px; height: 28px;
                 enabled: !root.loading; icon-only: true;
@@ -44,14 +48,14 @@ export component TagFilters inherits Rectangle {
             }
             name := Text {
                 x: 28px; width: parent.width - 56px;
-                text: parent.tag.label; font-size: Graphite.label; overflow: elide;
+                text: parent.tag.label; font-size: Graphite.meta; overflow: elide;
                 horizontal-alignment: center; vertical-alignment: center;
                 color: parent.tag.excluded ? Graphite.muted : Graphite.ink;
             }
             if tag.excluded: Rectangle {
                 width: min(name.width, name.preferred-width); height: 1px; background: Graphite.muted;
             }
-            TouchArea {
+            toggle-label := TouchArea {
                 x: name.x; width: name.width; enabled: !root.loading;
                 mouse-cursor: pointer; clicked => { root.toggle(parent.index); }
             }

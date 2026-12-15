@@ -7,11 +7,14 @@ component ViewerButton inherits Rectangle {
     in property <string> label;
     in property <string> icon;
     in property <bool> active;
+    in property <bool> checkable;
     callback trigger();
     width: 36px;
     height: 36px;
     border-radius: Graphite.control-radius;
-    background: hit.pressed ? Graphite.pressed : active ? Graphite.selected : hit.has-hover ? Graphite.hover : transparent;
+    background: hit.pressed ? #ffffff24 : hit.has-hover ? #ffffff14 : transparent;
+    accessible-checkable: checkable;
+    accessible-checked: active;
     accessible-role: button;
     accessible-label: label;
     accessible-action-default => { trigger(); }
@@ -20,7 +23,7 @@ component ViewerButton inherits Rectangle {
         viewbox-width: 24; viewbox-height: 24;
         commands: root.icon;
         fill: transparent;
-        stroke: root.active || hit.has-hover ? Graphite.ink : Graphite.secondary;
+        stroke: root.active ? Graphite.orange : hit.has-hover ? Graphite.ink : Graphite.muted;
         stroke-width: 1.6px;
     }
     hit := TouchArea { mouse-cursor: pointer; clicked => { root.trigger(); } }
@@ -98,7 +101,9 @@ export component ViewerControls inherits Rectangle {
     private property <bool> show-top: editing || refreshed || (!playing && pointing && stage.mouse-y <= max(96px, self.height * 0.15));
     private property <bool> near-bottom: pointing && self.height - stage.mouse-y <= max(210px, self.height * 0.15);
     private property <bool> allow-strip: current >= 0 && total > 1 && strip-on && zoom == 1 && !hidden-item;
-    out property <bool> strip-visible: allow-strip && !playing && (video || near-bottom);
+    private property <bool> dragging-strip;
+    changed allow-strip => { if !allow-strip { dragging-strip = false; } }
+    out property <bool> strip-visible: allow-strip && !playing && (video || near-bottom || dragging-strip);
     private property <length> edge-bottom: (allow-strip ? 154px : 0px) + (video ? 72px : 0px);
 
     background: #0b0b0b;
@@ -123,7 +128,7 @@ export component ViewerControls inherits Rectangle {
         private property <length> start-x;
         private property <length> start-y;
         clicked => { if (root.video) { root.paused = !root.paused; } }
-        mouse-cursor: root.zoom > 1 ? move : default;
+        mouse-cursor: root.zoom > 1 ? (self.pressed ? grabbing : grab) : default;
         pointer-event(e) => {
             if (e.kind == PointerEventKind.down) { start-x = self.mouse-x - root.dx; start-y = self.mouse-y - root.dy; }
         }
@@ -142,7 +147,9 @@ export component ViewerControls inherits Rectangle {
                     root.dx = (self.mouse-x - self.width/2) * (1 - ratio) + root.dx * ratio;
                     root.dy = (self.mouse-y - self.height/2) * (1 - ratio) + root.dy * ratio;
                 }
-            } else { root.open(root.current + (e.delta-y > 0px ? -1 : 1)); }
+            } else if (abs(e.delta-y) > abs(e.delta-x)) {
+                root.open(root.current + (e.delta-y > 0px ? -1 : 1));
+            }
             return accept;
         }
 
@@ -160,6 +167,7 @@ export component ViewerControls inherits Rectangle {
         }
 
         if root.allow-strip: Filmstrip {
+            dragging <=> root.dragging-strip;
             visible: self.opacity > 0;
             opacity: root.strip-visible ? 1 : 0;
             animate opacity { duration: root.reduced-motion ? 0ms : 200ms; easing: ease-out; }
@@ -228,15 +236,17 @@ export component ViewerControls inherits Rectangle {
                     }
                     Text {
                         y: 31px; height: 16px; text: root.collected;
-                        font-size: Graphite.meta; color: Graphite.muted;
+                        font-size: Graphite.meta; color: Graphite.faint;
                         overflow: elide; vertical-alignment: center;
                     }
                 }
                 actions := Rectangle {
-                    x: top.width - self.width - 16px; width: 240px;
-                    if !root.hidden-item && !root.video: Rectangle {
+                    private property <bool> zoomed: !root.hidden-item && !root.video && root.zoom > 1;
+                    x: top.width - self.width - 16px;
+                    width: root.hidden-item ? 84px : zoomed ? 240px : 180px;
+                    if actions.zoomed: Rectangle {
                         y: 10px; width: 48px; height: 36px; x: 0px;
-                        background: reset.has-hover ? Graphite.hover : transparent; border-radius: Graphite.control-radius;
+                        background: reset.pressed ? #ffffff24 : reset.has-hover ? #ffffff14 : transparent; border-radius: Graphite.control-radius;
                         Text {
                             text: round(root.zoom * 100) + "%"; font-size: Graphite.meta;
                             color: Graphite.secondary; vertical-alignment: center; horizontal-alignment: center;
@@ -248,24 +258,26 @@ export component ViewerControls inherits Rectangle {
                         }
                     }
                     if !root.hidden-item: ViewerButton {
-                        x: 60px; y: 10px;
+                        x: actions.width - 180px; y: 10px;
                         label: root.refreshed ? "갱신 완료" : "새로 고침";
                         icon: root.refreshed ? "M4 12 L10 18 L20 5" : "M20 11 A8 8 0 1 0 19 16 M20 4 V11 H13";
                         trigger => { root.refresh(); }
                     }
                     ViewerButton {
-                        x: 108px; y: 10px; active: root.private-mode;
+                        x: root.hidden-item ? 0px : actions.width - 132px; y: 10px;
+                        checkable: true; active: root.private-mode;
                         label: root.private-mode ? "비공개 해제" : "비공개 모드";
                         icon: root.private-mode ? "M4 4 L20 20 M9 6 Q17 4 22 12 L19 16 M5 8 L2 12 Q7 21 16 17" : "M2 12 Q12 -2 22 12 Q12 26 2 12 Z M15 12 A3 3 0 1 0 9 12 A3 3 0 1 0 15 12";
                         trigger => { root.privacy(); }
                     }
                     if !root.hidden-item: ViewerButton {
-                        x: 156px; y: 10px; label: "정보"; active: root.info-open;
+                        x: actions.width - 84px; y: 10px; label: "정보";
+                        checkable: true; active: root.info-open;
                         icon: "M21 12 A9 9 0 1 0 3 12 A9 9 0 1 0 21 12 M11 11 H12 V16 H13 M12 7 V8.5";
                         trigger => { root.info(); }
                     }
                     ViewerButton {
-                        x: 204px; y: 10px; label: "감상 화면 닫기";
+                        x: actions.width - 36px; y: 10px; label: "감상 화면 닫기";
                         icon: "M6 6 L18 18 M18 6 L6 18";
                         trigger => { root.close(); }
                     }

@@ -453,10 +453,10 @@ option for comparing direct NVIDIA interop.
 
 ### 4K HEVC playback on Windows
 
-The pilot now tries NVDEC copy mode first, then D3D11VA copy mode for
-HEVC, VP9 and AV1. The default requests one hardware decoder thread and
-keeps automatic surface allocation. H.264 continues to use the CPU.
-Explicit decoder choices and the standalone Lite Play window are unchanged.
+On 2026-12-16, the PC pilot returned to D3D11VA copy for HEVC, VP9
+and AV1 to limit memory use during playback. H.264 stays on the CPU.
+The NVDEC copy policy measured below is available with
+`--video-decoder nvdec-copy`. Standalone Lite Play is unchanged.
 
 The Windows trial used a generated 3840 × 2160 HEVC Main 8-bit clip at
 24 fps on an RTX 5070 Ti. The window was 1920 × 1200 at 150% scaling.
@@ -466,7 +466,7 @@ Medians use complete runs with the expected decoder and visible marker.
 The marker changed 23.8 to 24.2 times per second. The first display
 starts at Enter and ends with the first visible video marker.
 
-| Measurement | Previous D3D11VA copy | Current NVDEC copy |
+| Measurement | Default D3D11VA copy | Optional NVDEC copy |
 | --- | ---: | ---: |
 | First open | 290 ms | 181 ms |
 | Reopen | 260 ms | 155 ms |
@@ -477,12 +477,12 @@ starts at Enter and ends with the first visible video marker.
 | 3 s after last close, working set / private MiB | 263 / 380 | 176 / 428 |
 
 In a longer observation of two processes per build, the working set
-and private bytes at four seconds were 246 / 306 MiB previously and
-166 / 196 MiB now. By twelve seconds the previous build reached
-150 / 189 MiB and the new one held at 166 / 196 MiB. The improvement
-is in opening and early RAM recovery. Committed memory rises during
+and private bytes at four seconds were 246 / 306 MiB with D3D11VA copy
+and 166 / 196 MiB with NVDEC copy. By twelve seconds D3D11VA copy reached
+150 / 189 MiB and NVDEC copy held at 166 / 196 MiB. NVDEC copy improved
+opening time and early RAM recovery. Committed memory rises during
 playback and can take several seconds to fall. One close took 158 ms.
-Use the D3D11VA override for lower peak commit pressure. GPU memory,
+The default favors lower commit pressure during playback. GPU memory,
 other adapters, VP9, AV1 and HDR remain unmeasured.
 
 **Keep the trial on Windows.** Obtain a common presentation trace and check

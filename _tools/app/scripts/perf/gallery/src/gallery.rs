@@ -7,6 +7,7 @@ use super::{
 };
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, VecModel};
 use std::{
+    cell::Cell,
     collections::HashMap,
     hash::{BuildHasher, RandomState},
     path::PathBuf,
@@ -20,6 +21,14 @@ use std::{
 
 fn model<T: 'static + Clone>(items: Vec<T>) -> ModelRc<T> {
     ModelRc::from(Rc::new(VecModel::from(items)))
+}
+
+// A random order must survive paging and changing the view options.
+fn bind_shuffle(app: &Trial) -> Rc<Cell<u64>> {
+    let seed = Rc::new(Cell::new(RandomState::new().hash_one(0u64)));
+    let update = seed.clone();
+    app.on_reshuffle(move || update.set(RandomState::new().hash_one(0u64)));
+    seed
 }
 
 fn current_query(
@@ -298,10 +307,10 @@ pub fn sample(app: &Trial, fixture: Option<PathBuf>, bench: bool) {
     });
     let weak = app.as_weak();
     let previous = Arc::new(Mutex::new(None));
-    let shuffle_seed = RandomState::new().hash_one(0u64);
+    let shuffle_seed = bind_shuffle(app);
     app.on_browse(move |text, favorite, oldest, _| {
         let app = weak.unwrap();
-        let query = current_query(&app, &text, favorite, oldest, 0, shuffle_seed);
+        let query = current_query(&app, &text, favorite, oldest, 0, shuffle_seed.get());
         let mut ids = captions.search(&query, bench);
         if !query.folder_id.is_empty() {
             Arc::make_mut(&mut ids)
@@ -388,7 +397,7 @@ pub fn library(app: &Trial, root: PathBuf) {
     bind_folders(app, root.clone());
     let weak = app.as_weak();
     let previous = Arc::new(Mutex::new(None));
-    let shuffle_seed = RandomState::new().hash_one(0u64);
+    let shuffle_seed = bind_shuffle(app);
     app.on_browse(move |text, favorite, oldest, page| {
         let app = weak.unwrap();
         if app.get_loading() || app.get_current() >= 0 || page < 0 {
@@ -398,7 +407,14 @@ pub fn library(app: &Trial, root: PathBuf) {
         let root = root.clone();
         let weak = app.as_weak();
         let previous = previous.clone();
-        let query = current_query(&app, &text, favorite, oldest, page as usize, shuffle_seed);
+        let query = current_query(
+            &app,
+            &text,
+            favorite,
+            oldest,
+            page as usize,
+            shuffle_seed.get(),
+        );
         std::thread::spawn(move || {
             let result = library::page(&root, &query);
             let _ = weak.upgrade_in_event_loop(move |app| {

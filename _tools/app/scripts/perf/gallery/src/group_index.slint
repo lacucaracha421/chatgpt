@@ -67,9 +67,9 @@ export component GroupIndex inherits Rectangle {
 
     Rectangle {
         visible: root.show-search;
-        x: 8px; y: 0px; width: root.width - 17px; height: Graphite.row-height;
-        background: Graphite.panel; border-radius: Graphite.control-radius; border-width: 1px;
-        border-color: root.editing ? Graphite.accent : focus-hit.has-hover ? Graphite.border-hover : Graphite.strong;
+        x: 8px; y: 0px; width: root.width - 16px; height: Graphite.row-height;
+        background: Graphite.surface; border-radius: Graphite.control-radius; border-width: 1px;
+        border-color: root.editing ? Graphite.focus : focus-hit.has-hover ? Graphite.border-hover : Graphite.strong;
         focus-hit := TouchArea { mouse-cursor: text; clicked => { root.focus-search(); } }
         Path {
             x: 10px; width: 14px; height: 14px; viewbox-width: 16; viewbox-height: 16;
@@ -108,22 +108,22 @@ export component GroupIndex inherits Rectangle {
     }
     header := Rectangle {
         x: 8px; y: root.show-search ? 38px : 0px;
-        width: root.width - 17px; height: Graphite.row-height;
+        width: root.width - 16px; height: Graphite.row-height;
         border-radius: Graphite.control-radius;
         background: root.artists ? transparent : toggle.pressed ? Graphite.pressed : toggle.has-hover ? Graphite.hover : transparent;
-        border-width: 2px; border-color: fold-keys.has-focus ? Graphite.accent : transparent;
+        border-width: 2px; border-color: fold-keys.has-focus ? Graphite.focus : transparent;
         if !root.artists: Path {
             x: heading.x + heading.width + 9px; width: 12px; height: 12px; viewbox-width: 12; viewbox-height: 12;
             commands: root.folded ? "M2 4 L6 8 L10 4" : "M2 8 L6 4 L10 8";
             stroke: Graphite.muted; stroke-width: 1.3px; fill: transparent;
         }
         heading := Text {
-            x: 12px; width: self.preferred-width;
+            x: Graphite.row-inset; width: self.preferred-width;
             text: root.query != "" ? "검색 결과" : root.artists ? "주요 작가" : "앨범";
             color: Graphite.muted; vertical-alignment: center; font-size: Graphite.caption; font-weight: 600;
         }
         toggle := TouchArea {
-            x: 0px; width: parent.width - 30px;
+            x: 0px; width: parent.width - (root.show-search ? 0px : 30px);
             visible: !root.artists; enabled: !root.artists; mouse-cursor: pointer;
             accessible-role: button; accessible-label: root.folded ? "앨범 펼치기" : "앨범 접기";
             accessible-expandable: true; accessible-expanded: !root.folded;
@@ -146,11 +146,11 @@ export component GroupIndex inherits Rectangle {
         }
     }
     list := Rectangle {
-        x: 0px; y: header.y + header.height + (root.artists ? 4px : 0px);
+        x: 0px; y: header.y + header.height + 4px;
         height: max(0px, root.height - self.y);
         visible: !root.folded; clip: true;
         if root.groups.length == 0 && root.query != "": Text {
-            x: 16px; y: 0px; height: Graphite.row-height; width: parent.width - 32px;
+            x: 8px + Graphite.row-inset; y: 0px; height: Graphite.row-height; width: parent.width - 32px;
             text: "검색 결과가 없어요"; color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center;
         }
         TouchArea {
@@ -158,13 +158,13 @@ export component GroupIndex inherits Rectangle {
             for i in root.end - root.first: IndexRow {
                 private property <Group> item: root.groups[root.first + i];
                 x: 8px; y: (root.first + i) * root.stride - root.offset;
-                width: root.width - 17px;
+                width: root.width - 16px;
                 name: item.name; count: item.count; depth: item.depth;
                 selected: item.id == root.selected; portrait: root.artists;
                 activate => {root.pick(root.first + i);}
                 shortcut(e) => {root.handle-key(e)}
                 if root.artists: Rectangle {
-                    x: 12px; width: 24px; height: 24px; border-radius: self.height / 2; clip: true;
+                    x: Graphite.row-inset; width: 24px; height: 24px; border-radius: self.height / 2; clip: true;
                     background: Graphite.panel;
                     if item.covers.length > 0: Image {
                         width: 100%; height: 100%; source: item.covers[0]; image-fit: cover;

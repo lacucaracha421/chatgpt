@@ -60,7 +60,8 @@ window saves its size in `gallery-window-size.txt` beside the executable.
 
 Choose 홈 in the sidebar to browse local collection dates. The month grid
 starts on Sunday and shows six weeks. The list view includes days with saved
-images, holidays and today. Use the month heading to pick a year and month,
+images, releases, holidays and today. It lists all releases for a day even
+when the month grid only has room for a summary. Use the month heading to pick a year and month,
 Page Up or Page Down to change months, Home for today and End for the most
 recent saved day. Arrow keys move by day or week in the grid. The previous
 and next saved day buttons skip dates without eligible images.
@@ -79,7 +80,8 @@ calendar does not load notes or payments.
 
 From Home, choose 발매 캘린더. Filter by period and type. The default order
 shows today and future dates first, then past releases starting with the most
-recent. Choose a row or press Enter to open that day. A release in the day
+recent. Releases share a date heading with a countdown for future dates.
+Choose a row or press Enter to open that day. A release in the day
 panel opens the dates available for that work. The panel scrolls separately
 from the calendar and its release section can be collapsed. Escape or mouse
 Back closes the list. Ctrl+Q also accepts work titles and volume numbers.
@@ -128,7 +130,9 @@ at those sizes. The two fixtures have different content. Judge alignment,
 density and hierarchy separately from the particular covers and dates.
 
 The Windows trial opens in Assets. Use the icon by the brand to collapse
-the index, drag its right edge to resize it, or select a folder. A folder
+the index or drag its right edge to resize it. Use the arrow beside a
+folder to fold its children. With keyboard focus in the tree, use Up and
+Down to move, Left and Right to fold or expand, and Enter to select. A folder
 opens with direct members. Select 전체 next to its name to include descendants.
 Select 전체 in the sidebar to reset the location and filters. The 날짜 button
 switches between folders and date navigation when grouping is enabled.
@@ -161,7 +165,8 @@ switches between folders and date navigation when grouping is enabled.
 - 보기 switches between masonry and equal-height rows and offers date,
   likes and random order, aspect filters, date headings, privacy and likes.
   Likes and random order suppress date breaks. A session keeps its random
-  order across pages. The bottom slider sets 3 to 12 thumbnails per row.
+  order across pages until you choose 다시 섞기. The aspect and sort chips
+  clear independently. The bottom slider sets 3 to 12 thumbnails per row.
 - Drag the right edge of the gallery to scrub through the current page.
   Select an item and press I to toggle the information dock. It shows the
   file, dates, folder paths, post source and eligible artist image count
@@ -184,7 +189,8 @@ switches between folders and date navigation when grouping is enabled.
   the viewer. The Windows desktop check sends XBUTTON1 press and release
   messages to its own generated trial window.
 - Move the pointer to the viewer edges for the title, navigation and thumbnail
-  strip. Tab enables or disables the strip. Ctrl+wheel zooms at the pointer.
+  strip. Click a thumbnail or drag the strip to center a nearby image.
+  Tab enables or disables the strip. Ctrl+wheel zooms at the pointer.
   Navigate with Left and Right, then press Escape to return.
 - This build uses the Pretendard family when installed. Font bundling and
   the remaining workspaces are still open.
@@ -222,11 +228,10 @@ and archive reader, animation support and display format.
 
 On Windows, the pilot uses libmpv to draw into one OpenGL texture in the
 Slint window, limiting the long edge to 1280 px. By default, the pilot
-tries NVDEC copy mode followed by D3D11VA copy mode for HEVC, VP9 and
-AV1. H.264 stays on the CPU for faster opening. On the test PC, NVDEC
-copy mode opened 4K HEVC sooner and left a smaller working set after
-closing. It required more committed memory during playback. Use the
-D3D11VA override below to reduce that cost. See the
+requests D3D11VA copy mode for HEVC, VP9 and AV1. H.264 stays on the CPU
+for faster opening. On the test PC, optional NVDEC copy mode opened 4K
+HEVC sooner and left a smaller working set just after closing, but it
+required more committed memory during playback. See the
 [measurements](../../../../../docs/roadmap/shared-native-ui.md#4k-hevc-playback-on-windows).
 
 A software worker with one pending frame handles unsupported renderers.
@@ -236,7 +241,7 @@ Lite Play keeps its own window and output settings. Playback starts muted.
 Load the trusted DLL from beside the pilot executable. Build both consumers
 after changing shared code.
 
-To request a different decoder for all supported codecs, put one of the
+To request a different decoder policy for this launch, put one of the
 following options before `--library`, `--fixture` or a playback check.
 The option applies to this launch only. Hardware decoding can fall back
 to software on unsupported media or devices.
@@ -244,6 +249,7 @@ to software on unsupported media or devices.
 | Option | Windows playback |
 | --- | --- |
 | `--video-decoder d3d11va-copy` | Decode on the GPU and copy frames through system memory |
+| `--video-decoder nvdec-copy` | Try NVDEC copy first for HEVC, VP9 and AV1 with D3D11VA copy as fallback |
 | `--video-decoder nvdec` | Request NVIDIA decoding with CUDA and OpenGL interop |
 | `--video-decoder no` | Decode on the CPU and present with OpenGL |
 

@@ -26,6 +26,8 @@ import { Graphite } from "graphite.slint";
 component NavButton inherits Rectangle {
     in property <string> label;
     in property <bool> enabled: true;
+    in property <bool> tab-stop: true;
+    in property <bool> focus-ring;
     in property <bool> selected;
     in property <color> hover: Graphite.hover;
     in property <color> resting: transparent;
@@ -39,7 +41,7 @@ component NavButton inherits Rectangle {
     opacity: enabled || selected ? 1 : 0.5;
     border-radius: Graphite.control-radius;
     border-width: 2px;
-    border-color: keys.has-focus && enabled ? Graphite.accent : transparent;
+    border-color: (keys.has-focus || focus-ring) && enabled ? Graphite.focus : transparent;
     background: selected ? Graphite.selected : !enabled ? resting : hit.pressed ? Graphite.pressed : hit.has-hover ? hover : resting;
     @children
     hit := TouchArea {
@@ -48,7 +50,7 @@ component NavButton inherits Rectangle {
         clicked => { root.activate(); }
     }
     keys := FocusScope {
-        enabled: root.enabled;
+        enabled: root.enabled && root.tab-stop;
         width: 0px;
         key-pressed(e) => {
             if (e.text == Key.Return || e.text == Key.Space) { root.activate(); return accept; }
@@ -82,13 +84,15 @@ export component IndexRow inherits NavButton {
     in property <int> count;
     in property <int> depth;
     in property <bool> portrait;
-    private property <length> inset: min(12px + depth * 24px, max(24px, total.x - 62px));
+    in property <bool> tree;
+    out property <length> inset: min((tree ? 28px : Graphite.row-inset) + depth * 24px, max(28px, total.x - 62px));
     height: Graphite.row-height;
     label: name + " " + total.text;
     accessible-item-selectable: true;
     accessible-item-selected: self.selected;
     if !root.portrait && root.depth > 0: Rectangle {
-        x: root.inset - 16px; y: -1px; width: 1px; height: parent.height + 2px;
+        x: root.inset - (root.tree ? 40px : 16px); y: -1px; width: 1px; height: parent.height + 2px;
+        visible: self.x >= 0px;
         background: root.selected ? Graphite.border-hover : Graphite.border;
         Rectangle { x: 0px; width: 8px; height: 1px; background: parent.background; }
     }
@@ -105,7 +109,7 @@ export component IndexRow inherits NavButton {
         vertical-alignment: center; overflow: elide;
     }
     total := IndexCount {
-        x: parent.width - self.width - 12px; width: min(self.preferred-width, parent.width * 0.35);
+        x: parent.width - self.width - Graphite.row-inset; width: min(self.preferred-width, parent.width * 0.35);
         value: root.count;
     }
 }
@@ -179,7 +183,7 @@ export component Sidebar inherits Rectangle {
     }
     NavButton {
         x: 12px; y: 56px; width: root.inner - 8px; height: 30px;
-        label: "통합 검색"; enabled: root.available; resting: #313135; hover: Graphite.selected;
+        label: "통합 검색"; enabled: root.available; resting: Graphite.ink.with-alpha(0.05); hover: Graphite.selected;
         activate => { root.search(); }
         shortcut(e) => {root.shortcut(e)}
         Glyph {
@@ -202,6 +206,7 @@ export component Sidebar inherits Rectangle {
         y: 94px + (root.collapsed ? index * 34px : 0px);
         height: root.area-height; width: root.area-width;
         label: entry.name; selected: root.works ? index == 2 : root.home ? index == 0 : index == 1; enabled: index < 3 && root.available;
+        accessible-item-selectable: true; accessible-item-selected: self.selected;
         activate => { root.workspace(index); }
         shortcut(e) => {root.shortcut(e)}
         Glyph {
@@ -228,6 +233,7 @@ export component Sidebar inherits Rectangle {
             x: 8px + mod(index, 2) * (root.tray-width + 6px); y: floor(index / 2) * 32px;
             width: root.tray-width; height: 30px;
             enabled: root.available;
+            accessible-item-selectable: true; accessible-item-selected: self.selected;
             label: count >= 0 ? entry.name + " " + count + "개" : entry.name; selected: index == root.area && (index != 0 || root.active);
             private property <int> count: index == 0 ? root.total : index < 3 && self.selected ? root.group-count : -1;
             activate => { if (index == 0) { root.all(); } else { root.navigate(index); } }
@@ -239,7 +245,8 @@ export component Sidebar inherits Rectangle {
                 font-weight: parent.selected ? 600 : 400;
             }
             if count >= 0: IndexCount {
-                x: root.inner >= 232px ? 60px : 36px; width: parent.width - self.x - 6px;
+                x: root.inner >= 232px ? 60px : 36px; width: parent.width - self.x - (root.inner >= 232px ? 8px : 6px);
+                font-size: Graphite.caption;
                 value: parent.count;
             }
         }
@@ -271,7 +278,34 @@ export component Sidebar inherits Rectangle {
             text: entry.name; color: Graphite.secondary; font-size: Graphite.meta; vertical-alignment: center;
         }
     }
-    Rectangle { x: parent.width - 1px; width: 1px; background: Graphite.strong; }
+    Rectangle {
+        width: resize-keys.has-focus || grip.pressed ? 2px : 1px;
+        x: parent.width - self.width;
+        background: resize-keys.has-focus ? Graphite.focus : grip.has-hover || grip.pressed ? Graphite.border-hover : Graphite.strong;
+    }
+    function resize-to(value: length) {
+        expanded-width = clamp(value, 176px, 320px);
+    }
+    resize-keys := FocusScope {
+        enabled: !root.collapsed;
+        x: root.width - self.width; width: 6px;
+        accessible-role: slider;
+        accessible-label: "사이드바 너비";
+        accessible-value: root.expanded-width / 1px;
+        accessible-value-minimum: 176;
+        accessible-value-maximum: 320;
+        accessible-value-step: 8;
+        accessible-action-increment => { root.resize-to(root.expanded-width + 8px); }
+        accessible-action-decrement => { root.resize-to(root.expanded-width - 8px); }
+        key-pressed(e) => {
+            if e.text == Key.Home { root.resize-to(176px); }
+            else if e.text == Key.End { root.resize-to(320px); }
+            else if e.text == Key.LeftArrow { root.resize-to(root.expanded-width - 8px); }
+            else if e.text == Key.RightArrow { root.resize-to(root.expanded-width + 8px); }
+            else { return root.shortcut(e); }
+            return accept;
+        }
+    }
     grip := TouchArea {
         x: root.width - self.width; width: 6px;
         enabled: !root.collapsed;
@@ -283,7 +317,7 @@ export component Sidebar inherits Rectangle {
         }
         moved => {
             if (self.pressed) {
-                root.expanded-width = clamp(root.expanded-width + self.mouse-x - offset, 176px, 320px);
+                root.resize-to(root.expanded-width + self.mouse-x - offset);
             }
         }
     }

@@ -1,4 +1,4 @@
-import { Graphite } from "graphite.slint";
+import { Graphite, SegmentTrack } from "graphite.slint";
 import { Action } from "controls.slint";
 
 component Group inherits Rectangle {
@@ -9,12 +9,11 @@ component Group inherits Rectangle {
     callback pick(int);
     height: 60px;
     Text { x: 0px; height: 20px; y: 0px; text: root.heading; font-size: Graphite.meta; color: Graphite.faint; vertical-alignment: center; }
-    Rectangle {
-        y: 28px; height: 32px; border-radius: Graphite.control-radius; background: Graphite.surface;
-        border-width: 1px; border-color: Graphite.border;
+    SegmentTrack {
+        y: 26px; framed: true;
         for name[i] in root.names: Action {
-            y: 3px; height: 26px; width: (parent.width - 8px) / root.names.length;
-            x: 4px + i * self.width; enabled: root.enabled; active: root.selected == i;
+            y: 3px; height: Graphite.tool-height; width: (parent.width - 6px) / root.names.length;
+            x: 3px + i * self.width; checkable: true; enabled: root.enabled; active: root.selected == i;
             label: name; trigger => { root.pick(i); }
         }
     }
@@ -27,12 +26,28 @@ component Toggle inherits Rectangle {
     callback flip();
     accessible-role: checkbox; accessible-label: label; accessible-checked: active; accessible-enabled: enabled;
     accessible-action-default => { if (enabled) { flip(); } }
-    height: 40px;
-    opacity: enabled ? 1 : 0.55;
-    Text { x: 0px; text: root.label; color: Graphite.ink; vertical-alignment: center; font-weight: 550; }
+    height: Graphite.row-height;
+    in property <string> hint;
+    opacity: enabled ? 1 : 0.6;
+    border-radius: Graphite.control-radius;
+    border-width: 2px; border-color: keys.has-focus ? Graphite.focus : transparent;
+    background: !enabled ? transparent : hit.pressed ? Graphite.pressed : hit.has-hover ? Graphite.hover : transparent;
+    Text { x: 8px; text: root.label; color: Graphite.ink; vertical-alignment: center; font-size: Graphite.label; }
+    if root.hint != "": Text {
+        x: 88px; width: parent.width - 136px; text: root.hint; color: Graphite.secondary;
+        font-size: Graphite.meta; horizontal-alignment: right; vertical-alignment: center; overflow: elide;
+    }
+    keys := FocusScope {
+        enabled: root.enabled;
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == Key.Space) { root.flip(); return accept; }
+            return reject;
+        }
+    }
     Rectangle {
-        x: parent.width - 32px; width: 32px; height: 18px; border-radius: 9px;
-        background: root.active ? Graphite.accent : hit.has-hover ? Graphite.control-hover : Graphite.control;
+        x: parent.width - 40px; width: 32px; height: 18px; border-radius: 9px;
+        border-width: 1px; border-color: root.active ? Graphite.accent : Graphite.strong;
+        background: root.active ? Graphite.accent : root.enabled && hit.has-hover ? Graphite.control-hover : Graphite.control;
         Rectangle { x: root.active ? 19px : 3px; width: 10px; height: 10px; border-radius: 5px; background: root.active ? Graphite.bg : Graphite.muted; }
     }
     hit := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.flip(); } }
@@ -47,13 +62,20 @@ export component Options inherits Rectangle {
     in property <bool> private-mode;
     in property <bool> loading;
     callback apply(bool);
+    callback reshuffle();
     callback privacy();
     private property <bool> available: !private-mode && !loading;
-    background: Graphite.panel; border-color: Graphite.strong; border-width: 1px; border-radius: Graphite.dialog-radius;
+    background: Graphite.raised; border-color: Graphite.strong; border-width: 1px; border-radius: Graphite.dialog-radius;
     height: 432px; width: 400px;
     TouchArea { scroll-event(_) => { return accept; } }
     Rectangle {
         x: 20px; width: parent.width - 40px;
+        if root.sort-mode == 3: Action {
+            x: parent.width - 100px; y: 100px; width: 100px; height: Graphite.tool-height;
+            label: "다시 섞기"; enabled: root.available;
+            icon: "M1 4H4C7 4 9 12 12 12H15M12 9L15 12L12 15 M1 12H4L6 10 M10 6L12 4H15 M12 1L15 4L12 7";
+            trigger => { root.reshuffle(); }
+        }
         Group { y: 20px; heading: "배치"; names: ["폭포수", "같은 높이"]; selected: root.justified ? 1 : 0; pick(i) => { root.justified = i == 1; } }
         Group { y: 104px; heading: "정렬"; names: ["최신순", "오래된순", "좋아요순", "랜덤"];
             selected: root.sort-mode; enabled: root.available;
@@ -62,10 +84,10 @@ export component Options inherits Rectangle {
             selected: root.aspect; enabled: root.available;
             pick(i) => { root.aspect = i; root.apply(root.favorite); } }
         Text { x: 0px; y: 272px; height: 20px; text: "표시"; font-size: Graphite.meta; color: Graphite.faint; vertical-alignment: center; }
-        Toggle { y: 296px; label: "날짜 구분"; active: root.groups && root.sort-mode < 2; enabled: root.sort-mode < 2;
+        Toggle { y: 300px; hint: root.sort-mode < 2 ? "" : "최신순·오래된순에서 사용 가능"; label: "날짜 구분"; active: root.groups && root.sort-mode < 2; enabled: root.sort-mode < 2;
             flip => { root.groups = !root.groups; } }
-        Toggle { y: 336px; label: "비공개 모드"; active: root.private-mode; flip => { root.privacy(); } }
-        Toggle { y: 376px; label: "좋아요만 보기"; active: root.favorite; enabled: root.available; flip => { root.apply(!root.favorite); } }
+        Toggle { y: 340px; label: "비공개 모드"; active: root.private-mode; flip => { root.privacy(); } }
+        Toggle { y: 380px; label: "좋아요만 보기"; active: root.favorite; enabled: root.available; flip => { root.apply(!root.favorite); } }
     }
 }
 
@@ -77,17 +99,17 @@ export component GalleryStatus inherits Rectangle {
     background: Graphite.bg;
     Rectangle { y: 0px; height: 1px; background: Graphite.border; }
     Action {
-        x: 9px; y: 4px; width: 56px; height: 27px;
+        x: 9px; y: 4px; width: 56px; height: Graphite.tool-height;
         icon: "M1 8Q8 -2 15 8Q8 18 1 8Z M6 8A2 2 0 1 0 10 8A2 2 0 1 0 6 8";
         label: "감상"; enabled: root.selected; trigger => { root.open(); }
     }
-    Text { x: 70px; width: parent.width - 140px; text: root.summary; font-size: Graphite.meta; color: Graphite.muted;
+    Text { width: max(0px, parent.width - 324px); text: root.summary; font-size: Graphite.meta; color: Graphite.muted;
         horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
-    Action { x: root.width - 158px; width: 28px; height: 26px; icon: "M3 8H13"; label: "썸네일 축소"; icon-only: true;
+    Action { x: root.width - 158px; width: 28px; height: Graphite.tool-height; icon: "M3 8H13"; label: "썸네일 축소"; icon-only: true;
         enabled: root.columns < 12; trigger => { root.columns += 1; } }
     Rectangle {
         x: root.width - 126px; width: 84px; height: 7px; border-radius: 4px;
-        border-width: 1px; border-color: #88888c; background: Graphite.border;
+        border-width: 1px; border-color: Graphite.border-hover; background: Graphite.border;
         Rectangle { x: 0px; width: knob.x + 7px; background: Graphite.accent; border-radius: 4px; }
         knob := Rectangle { x: (12 - root.columns) * 70px / 9; width: 14px; height: 14px; background: Graphite.accent; border-radius: 7px; }
         TouchArea {
@@ -97,6 +119,6 @@ export component GalleryStatus inherits Rectangle {
             moved => { if (self.pressed) { adjust(); } }
         }
     }
-    Action { x: root.width - 38px; width: 28px; height: 26px; icon: "M3 8H13 M8 3V13"; label: "썸네일 확대"; icon-only: true;
+    Action { x: root.width - 38px; width: 28px; height: Graphite.tool-height; icon: "M3 8H13 M8 3V13"; label: "썸네일 확대"; icon-only: true;
         enabled: root.columns > 3; trigger => { root.columns -= 1; } }
 }

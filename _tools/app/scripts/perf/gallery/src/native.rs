@@ -10,6 +10,7 @@ mod drop_preview;
 mod find;
 mod gallery;
 mod home;
+mod index_tree;
 mod inspect;
 mod layout;
 mod library;
@@ -34,10 +35,11 @@ use slint::ComponentHandle;
 use std::path::PathBuf;
 mod scenario;
 
-slint::slint! { #[edition = "1.19"] export { Trial, Tile, Day, Detail, Folder, Group, Facts, MatchRow, PostImage, TagChip, TagFilter, CalendarDay, DayPreview, ReleaseRow, WorkTile, WorkInfo, WorkFact, MonthView, HomeAction } from "src/ui.slint"; }
+slint::slint! { #[edition = "1.19"] export { Trial, Tile, Day, Detail, Folder, TreeRow, IndexTree, Group, Facts, MatchRow, PostImage, TagChip, TagFilter, CalendarDay, DayPreview, ReleaseRow, WorkTile, WorkInfo, WorkFact, MonthView, HomeAction } from "src/ui.slint"; }
 
 fn main() -> Result<(), slint::PlatformError> {
     let app = Trial::new()?;
+    index_tree::attach(&app);
     selection::attach(&app);
     related::bind_filters(&app);
     #[cfg(windows)]
@@ -52,11 +54,12 @@ fn main() -> Result<(), slint::PlatformError> {
             .as_deref()
         {
             Some("d3d11va-copy") => lite_player::VideoDecoder::D3d11,
+            Some("nvdec-copy") => lite_player::VideoDecoder::NvdecCopy,
             Some("nvdec") => lite_player::VideoDecoder::Nvdec,
             Some("no") => lite_player::VideoDecoder::Software,
             _ => {
                 return Err(slint::PlatformError::Other(
-                    "Expected d3d11va-copy, nvdec or no after --video-decoder".into(),
+                    "Expected d3d11va-copy, nvdec-copy, nvdec or no after --video-decoder".into(),
                 ))
             }
         }

@@ -12,8 +12,8 @@ import { TagFilters, TagFilter } from "tag_filters.slint";
 import { Inspector, Detail, Facts, PostImage, TagChip } from "inspector.slint";
 import { Palette, MatchRow } from "palette.slint";
 export { Detail, Facts, MatchRow, PostImage, TagChip, TagFilter }
-import { FolderIndex, Folder } from "folder_index.slint";
-export { Folder }
+import { FolderIndex, Folder, TreeRow, IndexTree } from "folder_index.slint";
+export { Folder, TreeRow, IndexTree }
 import { Group, Overview } from "overview.slint";
 import { GroupIndex } from "group_index.slint";
 export { Group }
@@ -365,9 +365,8 @@ export component Trial inherits Window {
     out property <length> grid-width: grid.width;
     out property <length> grid-height: grid.height;
     out property <bool> collapsed: sidebar.collapsed;
-    private property <length> dock-width: info-open ? clamp(root.width * 0.21, 260px, 340px) : 0px;
+    private property <length> dock-width: info-open ? (current >= 0 ? 340px : clamp(root.width * 0.21, 260px, 340px)) : 0px;
     animate dock-width { duration: root.reduced-motion ? 0ms : 200ms; easing: ease-out; }
-    private property <bool> filtered: aspect != 0 || sort-mode != 0;
     function reset() {
         if (!private-mode && !loading && current < 0) {
             tag-filters = [];
@@ -435,6 +434,7 @@ export component Trial inherits Window {
     out property <bool> searching: toolbar.editing || group-index.editing;
     out property <bool> strip-visible: viewer.strip-visible;
     callback browse(string, bool, bool, int);
+    callback reshuffle();
     callback reflow(length, length);
     function resize-grid() {
         cancel-peek();
@@ -872,7 +872,7 @@ export component Trial inherits Window {
     }
     toolbar := Toolbar {
         visible: !root.works-open && !root.home-open;
-        x: sidebar.width; y: 0px; width: root.width - self.x; height: 52px;
+        x: sidebar.width; y: 0px; width: root.width - self.x; height: Graphite.title-height;
         total: root.total; library: root.library; query: root.query; favorite: root.favorite;
         oldest: root.oldest; private-mode: root.private-mode; loading: root.loading;
         info-open: root.info-open; menu-open: root.options-open; expanded: root.maximized;
@@ -883,11 +883,12 @@ export component Trial inherits Window {
         folder: root.private-mode ? "" : root.indexed || root.area == 4 ? root.group-name : root.folder-name;
         direct-only: root.direct-only;
         scope(direct) => { root.direct-only = direct; root.browse(root.query,root.favorite,root.oldest,0); }
-        media: root.media-filter; filtered: root.filtered;
-        sorting: root.sort-mode == 1 ? "오래된순" : root.sort-mode == 2 ? "좋아요순" : root.sort-mode == 3 ? "랜덤" :
-            root.aspect == 1 ? "정사각형" : root.aspect == 2 ? "가로형" : "세로형";
+        media: root.media-filter;
+        sorting: root.sort-mode == 1 ? "오래된순" : root.sort-mode == 2 ? "좋아요순" : root.sort-mode == 3 ? "랜덤" : "";
+        aspect-label: root.aspect == 1 ? "정사각형" : root.aspect == 2 ? "가로형" : root.aspect == 3 ? "세로형" : "";
         apply(q, f, o) => { root.browse(q, f, o, 0); }
-        reset => { if (!root.loading) {root.aspect = 0; root.sort-mode = 0; root.browse(root.query,root.favorite,false,0);} }
+        reset-sort => { root.sort-mode = 0; root.browse(root.query,root.favorite,false,0); keys.focus(); }
+        reset-aspect => { root.aspect = 0; root.browse(root.query,root.favorite,root.oldest,0); keys.focus(); }
         select-media(i) => { root.media-filter = i; root.browse(root.query,root.favorite,root.oldest,0); keys.focus(); }
         info => { root.toggle-info(); }
         menu => { root.options-open = !root.options-open; keys.focus(); }
@@ -1056,7 +1057,7 @@ export component Trial inherits Window {
                     opacity: tile-hit.has-hover || quick.has-hover ? 1 : 0;
                     animate opacity { duration: root.reduced-motion ? 0ms : 90ms; }
                     x: parent.width - 28px; y: parent.height - 28px; width: 24px; height: 24px;
-                    background: quick.has-hover ? Graphite.accent : #0b0b0bcc; border-radius: 4px;
+                    background: quick.pressed ? Graphite.accent-pressed : quick.has-hover ? Graphite.accent : #0b0b0bcc; border-radius: Graphite.control-radius;
                     Path { x: 4px; y: 4px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
                         fill: transparent; stroke: quick.has-hover ? Graphite.on-accent : #fff; stroke-width: 1.2px;
                         commands: "M11 6.5A4.5 4.5 0 1 0 2 6.5A4.5 4.5 0 1 0 11 6.5 M10 10L14 14 M4 6.5H9 M6.5 4V9"; }
@@ -1108,7 +1109,7 @@ export component Trial inherits Window {
         TouchArea {}
         Text {
             x: 8px; width: 86px; text: root.marked-count + "개 선택";
-            font-weight: 650; color: #ff995f; horizontal-alignment: center; vertical-alignment: center;
+            font-weight: 650; color: Graphite.orange; horizontal-alignment: center; vertical-alignment: center;
         }
         Rectangle { x: 97px; width: 1px; height: 16px; background: Graphite.control-hover; }
         Action {
@@ -1182,7 +1183,7 @@ export component Trial inherits Window {
     }
     if !root.works-open && !root.home-open && !root.overview-open && root.dock-width > 0px: Inspector {
         x: root.width - root.dock-width; y: root.current >= 0 ? 0px : 52px;
-        width: clamp(root.width * 0.21, 260px, 340px); height: root.height - self.y;
+        width: root.dock-width; height: root.height - self.y;
         library: root.library;
         selected: root.selected >= 0; viewing: root.current >= 0;
         masked: root.private-mode || (root.selected >= 0 && root.selected == root.masked-index);
@@ -1219,6 +1220,7 @@ export component Trial inherits Window {
             sort-mode <=> root.sort-mode; aspect <=> root.aspect; justified <=> root.justified;
             groups <=> root.groups; favorite: root.favorite; private-mode: root.private-mode; loading: root.loading;
             apply(f) => { root.browse(root.query,f,root.sort-mode == 1,0); }
+            reshuffle => { root.reshuffle(); root.browse(root.query,root.favorite,false,0); }
             privacy => { root.toggle-privacy(); }
         }
     }
