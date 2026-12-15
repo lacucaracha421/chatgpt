@@ -378,9 +378,49 @@ in the Slint window differs from the standalone GPU output. The embedded
 path showed 23.85 marker changes per second and used 0.63 CPU seconds per
 second including the gallery. In a separate two-run test, copying hardware
 decoded frames back to the CPU took about 482 ms to open and 365 MiB while
-playing. Use software decoding in this host for now. The next performance
-targets are first-frame latency and direct GPU presentation. Recheck
-privacy, focus loss, loop and Back when changing the rendering path.
+playing. That build used software decoding and a CPU output surface.
+
+### Direct GPU output on Windows
+
+The [Windows pilot](../../_tools/app/scripts/perf/gallery/README.md#shared-lite-engines)
+now presents a borrowed OpenGL texture in the Slint window. The long edge
+remains 1280 px. Decoding still runs on the CPU. The standalone Lite Play
+window continues to use its own output and decoding settings.
+
+A diagnostic trace of the first OpenGL attempt showed a 215 ms wait
+between video configuration and a missed render deadline. Waiting for
+display dimensions before accepting the first frame delayed playback.
+The renderer now accepts the first frame immediately, holding a provisional
+texture off screen until the display size arrives or another frame is ready.
+The photo loader converts ordinary YCbCr JPEGs
+directly into the final RGBA buffer. A 2400 × 3200 JPEG produced identical
+bytes in both loaders. An intermediate RGB upload path slowed navigation
+and was discarded.
+
+On a GeForce RTX 5070 Ti, we compared the previous integrated build
+(`08bb869bfc1175dc`) with the direct photo path (`e513a73ea7ab4600`)
+and the final video path (`e5652cd0e1b4e37a`, commit `f343ecd1`).
+The last change affected only first-frame presentation of video. Each
+result uses three completed runs with the same 1920 × 1200 client and
+marker probe described above. Interrupted playback was excluded. One
+interrupted OpenGL run first displayed at 192 ms. Baseline and final
+runs were collected separately in this session. Next-image timings
+pool 39 steps per build. Private memory excludes GPU allocations.
+
+| Path | First display | Next median / p95 | Private memory | After closing |
+| --- | ---: | ---: | ---: | ---: |
+| Previous photo | 62.5 ms | 20.8 / 25.4 ms | 420 MiB | 332 MiB |
+| Direct RGBA photo | 46.2 ms | 22.5 / 33.2 ms | 424 MiB | 335 MiB |
+| Previous video | 297 ms | — | 283 MiB | 205 MiB |
+| OpenGL video | 124 ms | — | 339 MiB | 264 MiB |
+
+The three OpenGL first displays took 117, 144 and 124 ms. The video
+marker changed 23.99 times per second compared with 23.96 before.
+CPU time fell from 0.457 to 0.312 seconds per second including the
+gallery. CPU time varied across runs. Video private bytes increased
+both during playback and 800 ms after closing. The working set during
+playback fell from 224 to 202 MiB. The next photo median changed by
+less than one sampling interval, but the slower steps warrant tracking.
 
 **Keep the trial on Windows.** Obtain a common presentation trace and check
 the installed client separately. Linux and tablet verification remain open.
