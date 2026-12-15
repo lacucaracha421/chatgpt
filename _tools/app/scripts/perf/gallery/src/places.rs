@@ -1,0 +1,301 @@
+//! Artist and album indices share a thumbnail worker across the sidebar and overview.
+use super::{
+    layout::Images,
+    library::{self, Query},
+    loader, Group, Trial,
+};
+use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
+use std::{
+    cell::RefCell,
+    collections::{BTreeSet, HashMap},
+    ops::Range,
+    path::PathBuf,
+    rc::Rc,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc,
+    },
+};
+
+const ARTISTS: [&str; 7] = [
+    "모래빛",
+    "새벽 우체국",
+    "Lune",
+    "초록유리",
+    "Mina K.",
+    "파도상점",
+    "Rin",
+];
+const ALBUMS: [&str; 3] = ["이번 달의 장면", "인물 레퍼런스", "푸른 색감"];
+
+pub fn artist(id: usize) -> &'static str {
+    ARTISTS[id % ARTISTS.len()]
+}
+
+pub fn matches(id: usize, q: &Query) -> bool {
+    match q.area {
+        1 => artist(id) == q.group_id,
+        2 => album_match(id, &q.group_id, q.direct_only),
+        3 => id % 9 == 0,
+        _ => true,
+    }
+}
+
+fn album_match(id: usize, name: &str, direct: bool) -> bool {
+    ALBUMS[id % ALBUMS.len()] == name || (!direct && name == ALBUMS[0] && id % 3 == 1)
+}
+
+struct Entry {
+    group: library::Group,
+    pictures: Images,
+}
+
+fn samples(area: i32) -> Vec<Entry> {
+    let names: &[&str] = if area == 1 { &ARTISTS } else { &ALBUMS };
+    names
+        .iter()
+        .map(|&name| {
+            let child = area == 2 && name == ALBUMS[1];
+            let ids: Vec<_> = (0..1008)
+                .filter(|&id| {
+                    if area == 1 {
+                        artist(id) == name
+                    } else {
+                        album_match(id, name, false)
+                    }
+                })
+                .collect();
+            let count = ids.len() as i32;
+            let pictures = Images::Sample(Arc::new(
+                ids.into_iter()
+                    .filter(|&id| id != 2 && id != 4)
+                    .take(3)
+                    .collect(),
+            ));
+            let group = library::Group {
+                id: name.into(),
+                name: name.into(),
+                count,
+                first_saved: "9.26".into(),
+                last_saved: "10.31".into(),
+                depth: i32::from(child),
+                subtitle: if child {
+                    ALBUMS[0].into()
+                } else {
+                    String::new()
+                },
+                covers: vec![],
+            };
+            Entry { group, pictures }
+        })
+        .collect()
+}
+
+struct Job {
+    index: usize,
+    pictures: Images,
+    count: usize,
+    cancelled: Arc<AtomicBool>,
+}
+
+#[derive(Default)]
+struct State {
+    entries: Vec<Entry>,
+    filtered: Vec<usize>,
+    ranges: [Range<usize>; 2],
+    pending: HashMap<usize, Arc<AtomicBool>>,
+    revision: usize,
+}
+
+impl State {
+    fn clear_visible(&mut self) {
+        for (_, flag) in self.pending.drain() {
+            flag.store(true, Ordering::Relaxed);
+        }
+        self.ranges = Default::default();
+        self.filtered.clear();
+    }
+
+    fn filter(&mut self, text: &str) -> ModelRc<Group> {
+        self.clear_visible();
+        let text = text.trim().to_lowercase();
+        let mut rows = Vec::new();
+        for (i, entry) in self.entries.iter().enumerate() {
+            let g = &entry.group;
+            if !text.is_empty()
+                && !g.name.to_lowercase().contains(&text)
+                && !g.subtitle.to_lowercase().contains(&text)
+            {
+                continue;
+            }
+            self.filtered.push(i);
+            rows.push(Group {
+                id: g.id.as_str().into(),
+                name: g.name.as_str().into(),
+                subtitle: g.subtitle.as_str().into(),
+                first_saved: g.first_saved.as_str().into(),
+                last_saved: g.last_saved.as_str().into(),
+                count: g.count,
+                depth: g.depth,
+                covers: Default::default(),
+            });
+        }
+        ModelRc::from(Rc::new(VecModel::from(rows)))
+    }
+
+    fn visible(&mut self, app: &Trial, jobs: &mpsc::Sender<Job>) {
+        let mut needed: BTreeSet<_> = self.ranges.iter().cloned().flatten().collect();
+        if app.get_area() == 1 && app.get_place_filter().is_empty() {
+            needed.extend(0..4);
+        }
+        let rows = app.get_places();
+        self.pending.retain(|i, cancelled| {
+            if needed.contains(i) {
+                return true;
+            }
+            cancelled.store(true, Ordering::Relaxed);
+            if let Some(mut row) = rows.row_data(*i) {
+                row.covers = Default::default();
+                rows.set_row_data(*i, row);
+            }
+            false
+        });
+        for index in needed {
+            let Some(&id) = self.filtered.get(index) else {
+                continue;
+            };
+            if self.pending.contains_key(&index) {
+                continue;
+            }
+            let pictures = self.entries[id].pictures.clone();
+            let count = match &pictures {
+                Images::Catalog(rows) => rows.len(),
+                Images::Sample(ids) => ids.len(),
+            };
+            let cancelled = Arc::new(AtomicBool::new(false));
+            self.pending.insert(index, cancelled.clone());
+            let _ = jobs.send(Job {
+                index,
+                pictures,
+                count,
+                cancelled,
+            });
+        }
+    }
+}
+
+fn worker(app: &Trial, fixture: Option<PathBuf>) -> mpsc::Sender<Job> {
+    let weak = app.as_weak();
+    let (tx, rx) = mpsc::channel::<Job>();
+    std::thread::spawn(move || {
+        for job in rx {
+            let mut buffers = Vec::new();
+            for i in 0..job.count {
+                if buffers.len() == 3 || job.cancelled.load(Ordering::Relaxed) {
+                    break;
+                }
+                if let Ok(rgb) = loader::decode(fixture.as_deref(), &job.pictures, i, false) {
+                    buffers.push(rgb);
+                }
+            }
+            if buffers.is_empty() {
+                continue;
+            }
+            let _ = weak.upgrade_in_event_loop(move |app| {
+                if job.cancelled.load(Ordering::Relaxed) || app.get_private_mode() {
+                    return;
+                }
+                let rows = app.get_places();
+                if let Some(mut row) = rows.row_data(job.index) {
+                    let covers: Vec<_> = buffers.into_iter().map(Image::from_rgb8).collect();
+                    row.covers = ModelRc::from(Rc::new(VecModel::from(covers)));
+                    rows.set_row_data(job.index, row);
+                }
+            });
+        }
+    });
+    tx
+}
+
+pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
+    let state = Rc::new(RefCell::new(State::default()));
+    let jobs = worker(app, fixture);
+    let weak = app.as_weak();
+    let visible = state.clone();
+    app.on_load_covers(move |sidebar, start, end| {
+        let app = weak.unwrap();
+        if app.get_private_mode() {
+            return;
+        }
+        let mut view = visible.borrow_mut();
+        view.ranges[usize::from(sidebar)] = start.max(0) as usize..end.max(0) as usize;
+        view.visible(&app, &jobs);
+    });
+    let weak = app.as_weak();
+    let filter = state.clone();
+    app.on_filter_places(move |text| {
+        let app = weak.unwrap();
+        let rows = filter.borrow_mut().filter(&text);
+        app.set_places(rows);
+        app.invoke_refresh_covers();
+    });
+    let weak = app.as_weak();
+    app.on_request_places(move || {
+        let app = weak.unwrap();
+        let area = app.get_area();
+        let load = matches!(area, 1 | 2) && !app.get_private_mode();
+        let revision = {
+            let mut view = state.borrow_mut();
+            view.clear_visible();
+            view.entries.clear();
+            view.revision += 1;
+            view.revision
+        };
+        app.set_places(Default::default());
+        app.set_places_count(0);
+        app.set_places_error(false);
+        app.set_places_loading(load);
+        if !load {
+            return;
+        }
+        let Some(root) = root.clone() else {
+            state.borrow_mut().entries = samples(area);
+            app.set_places_count(state.borrow().entries.len() as i32);
+            app.set_places_loading(false);
+            app.invoke_filter_places(app.get_place_filter());
+            return;
+        };
+        let weak = app.as_weak();
+        let state = state.clone();
+        let (tx, rx) = futures_channel::oneshot::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(library::groups(&root, area));
+        });
+        slint::spawn_local(async move {
+            let rows = rx.await.unwrap_or_else(|_| Err(String::new()));
+            if state.borrow().revision != revision {
+                return;
+            }
+            let Some(app) = weak.upgrade() else {
+                return;
+            };
+            app.set_places_loading(false);
+            match rows {
+                Ok(groups) => {
+                    app.set_places_count(groups.len() as i32);
+                    state.borrow_mut().entries = groups
+                        .into_iter()
+                        .map(|mut group| {
+                            let pictures =
+                                Images::Catalog(Arc::new(std::mem::take(&mut group.covers)));
+                            Entry { group, pictures }
+                        })
+                        .collect();
+                    app.invoke_filter_places(app.get_place_filter());
+                }
+                Err(_) => app.set_places_error(true),
+            }
+        })
+        .unwrap();
+    });
+}

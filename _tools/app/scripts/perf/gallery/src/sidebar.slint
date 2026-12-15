@@ -63,12 +63,15 @@ component Glyph inherits Path {
 
 export component Sidebar inherits Rectangle {
     in property <int> total: -1;
+    in property <int> area;
+    in property <int> group-count: -1;
     in property <bool> active;
     in property <bool> available: true;
     in-out property <bool> collapsed;
     in-out property <length> expanded-width: 208px;
     callback search();
     callback all();
+    callback navigate(int);
     callback toggled();
 
     width: collapsed ? 52px : expanded-width;
@@ -167,18 +170,20 @@ export component Sidebar inherits Rectangle {
         ]: NavButton {
             x: 8px + mod(index, 2) * (root.tray-width + 6px); y: floor(index / 2) * 32px;
             width: root.tray-width; height: 30px;
-            enabled: index == 0 && root.available;
-            label: entry.name; selected: index == 0 && root.active;
-            activate => { root.all(); }
+            enabled: root.available;
+            label: entry.name; selected: index == root.area && (index != 0 || root.active);
+            private property <int> count: index == 0 ? root.total : index < 3 && self.selected ? root.group-count : -1;
+            activate => { if (index == 0) { root.all(); } else { root.navigate(index); } }
             if root.inner >= 232px: Glyph { x: 8px; width: 16px; height: 16px; commands: entry.icon; }
             Text {
                 x: root.inner >= 232px ? 30px : 6px; text: entry.name;
                 color: #f5f5f7; vertical-alignment: center; font-size: 13px;
                 font-weight: parent.selected ? 600 : 450;
             }
-            if index == 0 && root.total >= 0: Text {
+            if count >= 0: Text {
                 x: root.inner >= 232px ? 60px : 36px; width: parent.width - self.x - 6px;
-                text: root.total >= 1000 ? floor(root.total / 1000) + "," + floor(mod(root.total,1000) / 100) + floor(mod(root.total,100) / 10) + mod(root.total,10) : root.total + ""; font-size: 11px; color: #b0b0b8;
+                text: parent.count >= 1000 ? floor(parent.count / 1000) + "," + floor(mod(parent.count,1000) / 100) + floor(mod(parent.count,100) / 10) + mod(parent.count,10) : parent.count + "";
+                font-size: 11px; color: #b0b0b8;
                 horizontal-alignment: right; vertical-alignment: center; overflow: elide;
             }
         }

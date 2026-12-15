@@ -13,6 +13,7 @@ mod live;
 mod loader;
 mod media;
 mod pc_check;
+mod places;
 mod resume;
 mod video;
 mod window_state;
@@ -21,7 +22,7 @@ use slint::ComponentHandle;
 use std::path::PathBuf;
 mod scenario;
 
-slint::slint! { #[edition = "1.19"] export { Trial, Tile, Day, Detail, Folder } from "src/ui.slint"; }
+slint::slint! { #[edition = "1.19"] export { Trial, Tile, Day, Detail, Folder, Group } from "src/ui.slint"; }
 
 fn main() -> Result<(), slint::PlatformError> {
     let app = Trial::new()?;

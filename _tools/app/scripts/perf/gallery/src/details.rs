@@ -122,7 +122,7 @@ pub fn samples(
             file.push_str(" · 0:04");
         }
         Detail {
-            artist: "Lakomics".into(),
+            artist: super::places::artist(id).into(),
             handle: "테스트 자료".into(),
             published: "—".into(),
             file: file.into(),

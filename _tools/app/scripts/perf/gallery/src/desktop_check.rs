@@ -140,6 +140,50 @@ pub fn run(app: &Trial, folder: PathBuf) {
         capture(app, &folder.join("folders.jpg"));
         click(app, 38., 172., Left);
         assert_eq!(app.get_total(), 1008);
+        click(app, 146., 172., Left);
+        let covers_ready = || app.get_places().iter().all(|g| g.covers.row_count() == 3);
+        assert!(app.get_overview_open() && app.get_places_count() == 7);
+        wait("artist covers", covers_ready).await;
+        capture(app, &folder.join("artists.jpg"));
+        click(app, 445., 235., Left);
+        assert_eq!(app.get_total(), 144);
+        assert!(!app.get_overview_open());
+        back(app).await;
+        wait("return to artists", || app.get_overview_open()).await;
+        search("lune");
+        assert_eq!(app.get_places().row_count(), 1);
+        key(Key::Return);
+        key(Key::Return);
+        assert_eq!(app.get_group_id(), "Lune");
+        key(Key::Escape);
+        assert!(app.get_overview_open() && app.get_places().row_count() == 1);
+        key(Key::F8);
+        assert!(app.get_private_mode() && app.get_places().row_count() == 0);
+        key(Key::F8);
+        assert_eq!(app.get_places().row_count(), 1);
+        click(app, 48., 205., Left);
+        assert_eq!(app.get_places_count(), 3);
+        wait("album covers", covers_ready).await;
+        capture(app, &folder.join("albums.jpg"));
+        click(app, 305., 130., Left);
+        assert_eq!(app.get_total(), 672);
+        click(app, 502., 26., Left);
+        assert!(app.get_direct_only() && app.get_total() == 336);
+        click(app, 228., 26., Left);
+        assert!(app.get_overview_open());
+        click(app, 143., 202., Left);
+        assert_eq!(app.get_total(), 112);
+        wait("unfiled thumbnails", || {
+            app.get_previews().row_data(0).unwrap().size().width > 0
+        })
+        .await;
+        delay(180).await;
+        capture(app, &folder.join("unsorted.jpg"));
+        click(app, 38., 172., Left);
+        assert_eq!(app.get_total(), 1008);
+        println!(
+            "Artist selection, filtered return, masking, album scopes and unfiled gallery passed"
+        );
         click(app, 1270., 360., Left);
         assert!(app.get_offset() > 0.);
         key(Key::Home);

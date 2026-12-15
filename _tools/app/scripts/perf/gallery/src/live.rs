@@ -119,6 +119,33 @@ async fn inspect(app: &Trial, start: Instant) {
             folders.row_count()
         );
     }
+    for area in [1, 2] {
+        let opened_index = Instant::now();
+        app.invoke_navigate(area);
+        ready(app, || !app.get_places_loading()).await;
+        assert!(!app.get_places_error());
+        let index_ms = opened_index.elapsed().as_millis();
+        let count = app.get_places_count();
+        if let Some(group) = app.get_places().row_data(0) {
+            ready(app, || {
+                app.get_places().row_data(0).unwrap().covers.row_count() > 0
+            })
+            .await;
+            app.invoke_pick_group(0);
+            ready(app, || !app.get_loading()).await;
+            assert_eq!(
+                app.get_total(),
+                group.count.min(super::library::PAGE_SIZE as i32)
+            );
+            app.invoke_navigate_back();
+            assert!(app.get_overview_open());
+        }
+        println!("Index {area}: {count} eligible groups, list ready in {index_ms} ms");
+    }
+    app.invoke_navigate(3);
+    ready(app, || !app.get_loading()).await;
+    assert_eq!(app.get_area(), 3);
+    println!("Unfiled first page: {} images", app.get_total());
     app.invoke_toggle_privacy();
     assert!(app
         .get_previews()

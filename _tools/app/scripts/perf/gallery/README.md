@@ -46,8 +46,16 @@ opens with direct members. Select 전체 next to its name to include descendants
 Select 전체 in the sidebar to reset the location and filters. The 날짜 button
 switches between folders and date navigation when grouping is enabled.
 
-- Ctrl+Q and Ctrl+F open asset search in the title row. Other workspaces
-  and actions that require catalog writes remain unavailable.
+- Choose 작가 or 앨범 to browse covers. Click a cover or a sidebar entry
+  to open its gallery. Back (mouse button 4) or Escape returns to the
+  filtered list. Press it again to return to all assets. The toolbar arrow
+  also goes back. The artist feature shows the first eligible artist and
+  up to three more in list order. Dates cover eligible images only.
+- Ctrl+Q and Ctrl+F focus the sidebar filter on an overview and the asset
+  search in a gallery. Album galleries include children by default.
+  Choose 이 앨범만 for direct membership. 정리함 lists images without a
+  folder assignment. Selecting a folder there opens that folder in Assets.
+  Other workspaces and catalog edits remain unavailable.
 - 보기 switches between masonry and equal-height rows and offers date,
   likes and random order, aspect filters, date headings, privacy and likes.
   Likes and random order suppress date breaks. A session keeps its random
@@ -103,7 +111,8 @@ the trial refuses to create them. The synthetic fixture is optional in this mode
   on the first, middle and last date, refreshes its title, checks the offset
   and clears the image models. It also exercises paging when available,
   title search, favorites and oldest first. Only aggregate results go to the
-  console. It also checks the first available folder against its count.
+  console. The check compares the first available folder, artist and album
+  against their page counts, checks cover loading and visits the unfiled page.
   Timing covers readiness of the hidden model before presentation.
 
 ```powershell
@@ -155,7 +164,8 @@ $desktop = Join-Path (Resolve-Path target).Path ("desktop-" + [guid]::NewGuid().
 if ($LASTEXITCODE -or !(Test-Path "$desktop/complete.txt")) { throw "Desktop check incomplete" }
 ```
 
-The check exercises the sidebar and folder scope, scrubber, selection dock,
+The check exercises artist search and return, album scope, unfiled assets,
+folder scope, the scrubber, selection dock,
 search field, context menu, thumbnail strip, empty state, layout, combined
 filters, privacy, resize and size restore. It feeds a generated
 image through the Winit drop handler and checks the paging control using

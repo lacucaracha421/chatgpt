@@ -3,7 +3,7 @@ use super::{
     details,
     layout::{self, Images},
     library::{self, Query},
-    loader, Folder, Trial,
+    loader, places, Folder, Trial,
 };
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, VecModel};
 use std::{
@@ -35,6 +35,8 @@ fn current_query(
         (false, mode) => mode,
     };
     Query {
+        area: app.get_area(),
+        group_id: app.get_group_id().to_string(),
         search: text.trim().into(),
         favorite,
         folder_id: app.get_folder_id().to_string(),
@@ -66,6 +68,8 @@ fn display(app: &Trial, source: Images, query: Query, more: bool, fixture: Optio
     app.set_oldest(query.sort_mode == 1);
     app.set_page(query.page as i32);
     app.set_more(more);
+    app.set_displayed_area(query.area);
+    app.set_displayed_group(query.group_id.into());
     app.set_loading(false);
     let windows = layout::attach(app, &source);
     loader::attach(app, fixture, source, windows);
@@ -82,6 +86,7 @@ fn sample_in_folder(id: usize, folder: &str, direct: bool) -> bool {
 }
 
 pub fn sample(app: &Trial, fixture: Option<PathBuf>, bench: bool) {
+    places::attach(app, None, fixture.clone());
     let captions = Captions::new();
     let weak = app.as_weak();
     app.on_request_folders(move || {
@@ -118,6 +123,9 @@ pub fn sample(app: &Trial, fixture: Option<PathBuf>, bench: bool) {
         if !query.folder_id.is_empty() {
             Arc::make_mut(&mut ids)
                 .retain(|id| sample_in_folder(*id, &query.folder_id, query.direct_only));
+        }
+        if query.area != 0 {
+            Arc::make_mut(&mut ids).retain(|id| places::matches(*id, &query));
         }
         let position = |id: usize| {
             if bench {
@@ -188,6 +196,7 @@ fn bind_folders(app: &Trial, root: PathBuf) {
 pub fn library(app: &Trial, root: PathBuf) {
     app.set_library(true);
     app.set_private_mode(true);
+    places::attach(app, Some(root.clone()), None);
     bind_folders(app, root.clone());
     let weak = app.as_weak();
     let shuffle_seed = RandomState::new().hash_one(0u64);

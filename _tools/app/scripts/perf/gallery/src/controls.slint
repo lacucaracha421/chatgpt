@@ -123,6 +123,11 @@ export component Toolbar inherits Rectangle {
     in property <bool> expanded;
     in property <int> media;
     in property <string> sorting;
+    in property <int> area;
+    in property <bool> overview;
+    in property <int> count;
+    callback back();
+    private property <bool> indexed: area == 1 || area == 2;
     in property <string> folder;
     in property <bool> direct-only;
     callback scope(bool);
@@ -136,14 +141,25 @@ export component Toolbar inherits Rectangle {
     callback reset();
 
     private property <bool> available: !loading && !private-mode;
-    private property <bool> input-visible: !private-mode && (requested || editing || query != "");
+    private property <bool> input-visible: !overview && !private-mode && (requested || editing || query != "");
     background: #1d1d20;
     Rectangle { y: parent.height - 1px; height: 1px; background: #36363a; }
     WindowMoveArea { x: 0px; width: media-box.x; height: 100%; }
+    if root.indexed && !root.private-mode && !root.input-visible: Action {
+        x: 8px; y: 12px; width: 28px; height: 28px; label: "뒤로"; icon-only: true;
+        icon: "M7 2L1 8L7 14 M1 8H15"; enabled: !root.loading;
+        trigger => { root.back(); }
+    }
+    if root.overview && !root.private-mode && root.count >= 0: Text {
+        x: root.area == 1 ? 126px : 96px; width: 110px;
+        text: root.count + (root.area == 1 ? "명" : ""); color: #b0b0b8; font-size: 12px;
+        vertical-alignment: center;
+    }
     Text {
         visible: !root.input-visible;
-        x: 20px; width: root.folder == "" ? 90px : min(230px, media-box.x - 164px);
-        text: root.folder != "" ? root.folder : root.favorite ? "좋아요" : "모든 에셋";
+        x: root.indexed && !root.private-mode ? 52px : 20px;
+        width: root.folder == "" ? 90px : min(250px, media-box.x - 144px) - self.x;
+        text: root.folder != "" ? root.folder : root.area == 1 ? "주요 작가" : root.area == 2 ? "앨범" : root.area == 3 ? "정리함" : root.favorite ? "좋아요" : "모든 에셋";
         font-size: 16px; font-weight: 650; color: #f5f5f7;
         vertical-alignment: center; overflow: elide;
     }
@@ -151,20 +167,21 @@ export component Toolbar inherits Rectangle {
         x: 114px; y: 12px; width: 142px; height: 28px; label: "비공개 해제   F8"; active: true;
         trigger => { root.privacy(); }
     }
-    if !root.input-visible && root.folder != "": HorizontalLayout {
+    if !root.input-visible && root.area != 1 && root.folder != "": HorizontalLayout {
         x: min(266px, media-box.x - 140px); y: 12px; height: 28px; width: 128px;
-        Action { label: "이 폴더만"; width: 80px; active: root.direct-only; enabled: root.available; trigger => { root.scope(true); } }
+        Action { label: root.area == 2 ? "이 앨범만" : "이 폴더만"; width: 80px; active: root.direct-only; enabled: root.available; trigger => { root.scope(true); } }
         Action { label: "전체"; width: 48px; active: !root.direct-only; enabled: root.available; trigger => { root.scope(false); } }
     }
     if !root.input-visible && !root.private-mode && root.folder == "" && root.filtered: Action {
         x: 114px; y: 12px; width: 126px; height: 28px; label: root.sorting + "   ×"; active: true;
         trigger => { root.reset(); }
     }
-    if !root.input-visible && !root.private-mode && root.library && root.folder == "" && !root.filtered: Text {
+    if !root.overview && !root.input-visible && !root.private-mode && root.library && root.folder == "" && !root.filtered: Text {
         x: 114px; width: max(0px, media-box.x - 120px); color: #b0b0b8; font-size: 12px; overflow: elide;
         text: "일반 등급  ·  읽기 전용"; vertical-alignment: center;
     }
     media-box := HorizontalLayout {
+        visible: !root.overview;
         x: options.x - 11px - self.width; y: 12px; width: 128px; height: 28px; spacing: 1px;
         for name[i] in ["전체","이미지","영상"]: Action {
             width: i == 1 ? 50px : 38px; label: name; active: root.media == i;
@@ -173,12 +190,14 @@ export component Toolbar inherits Rectangle {
         }
     }
     options := Action {
+        visible: !root.overview;
         x: root.width - 208px; y: 12px; width: 60px; height: 28px;
         label: "보기"; active: root.menu-open;
         icon: "M2 4H14 M2 8H14 M2 12H14 M6 2V6 M11 6V10 M5 10V14";
         trigger => { root.cancel-search(); root.menu(); }
     }
     Action {
+        visible: !root.overview;
         x: root.width - 144px; y: 12px; width: 28px; height: 28px; label: "에셋 정보"; icon-only: true;
         icon: "M1.5 2.5H14.5V13.5H1.5Z M5 3V13 M11 3V13"; active: root.info-open;
         trigger => { root.cancel-search(); root.info(); }

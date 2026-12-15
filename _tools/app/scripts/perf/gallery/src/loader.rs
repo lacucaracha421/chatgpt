@@ -24,7 +24,7 @@ fn allow_original(app: &Trial, id: i32) -> bool {
     (0..app.get_total()).contains(&id) && !hidden(app, id) && id != app.get_video_index()
 }
 
-fn decode(
+pub(super) fn decode(
     root: Option<&Path>,
     source: &Images,
     id: usize,

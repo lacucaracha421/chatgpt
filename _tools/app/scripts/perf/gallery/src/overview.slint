@@ -1,0 +1,247 @@
+import { Action } from "controls.slint";
+
+export struct Group { id: string, name: string, subtitle: string, first-saved: string, last-saved: string, count: int, depth: int, covers: [image] }
+
+component GroupCover inherits Rectangle {
+    in property <[image]> covers;
+    in property <bool> artists;
+    private property <length> lead: covers.length < 2 ? self.width : round((self.width - 2px) / 1px * 2 / 3) * 1px;
+    private property <length> upper: artists && covers.length == 2 ? self.height : (self.height - 2px) / 2;
+    background: #27272b;
+    // The artist pair fills both columns. Albums reserve the third cell even with two images.
+    for i in min(3, root.covers.length): Image {
+        x: i == 0 ? 0px : root.lead + 2px;
+        y: i < 2 ? 0px : root.upper + 2px;
+        width: i == 0 ? root.lead : root.width - self.x;
+        height: i == 0 ? root.height : root.upper;
+        source: root.covers[i];
+        image-fit: cover;
+    }
+}
+
+component FeaturedArtists inherits Rectangle {
+    in property <[Group]> groups;
+    callback pick(int);
+    private property <Group> artist: groups[0];
+    private property <length> gap: self.width <= 800px ? 16px : 24px;
+    private property <float> split: self.width <= 800px ? 1.1 : 1.25;
+    Text {
+        x: 0px; y: 0px; height: 40px; text: "주요 작가"; color: #b0b0b8;
+        font-size: 12px; vertical-alignment: center;
+    }
+    hero := GroupCover {
+        x: 0px; y: 48px; width: (root.width - root.gap) * root.split / (root.split + 1);
+        height: 344px; artists: true; covers: root.artist.covers; clip: true; border-radius: 5px;
+        if root.artist.count > 3: Rectangle {
+            x: parent.width - self.width - 8px; y: parent.height - 28px;
+            width: more.preferred-width + 16px; height: 20px; background: #151517df; border-radius: 5px;
+            more := Text {
+                text: "+" + (root.artist.count - 3); color: #f5f5f7; font-size: 12px;
+                horizontal-alignment: center; vertical-alignment: center;
+            }
+        }
+        TouchArea {
+            mouse-cursor: pointer; accessible-role: button; accessible-label: root.artist.name;
+            clicked => { root.pick(0); }
+            accessible-action-default => { root.pick(0); }
+        }
+    }
+    Rectangle {
+        x: hero.width + root.gap; y: hero.y; width: root.width - self.x;
+        Text { x: 0px; width: parent.width; y: 6px; height: 28px; text: root.artist.name; overflow: elide; color: #f5f5f7; font-size: 20px; font-weight: 600; }
+        Text { x: 0px; width: parent.width; y: 38px; height: 20px; text: root.artist.subtitle; overflow: elide; color: #b0b0b8; font-size: 14px; }
+        for stat[i] in [
+            { value: root.artist.count + "장", label: "모은 그림" },
+            { value: root.artist.first-saved, label: "처음 저장" },
+            { value: root.artist.last-saved, label: "최근 저장" }
+        ]: Rectangle {
+            x: i == 0 ? 0px : i == 1 ? parent.width * 0.24 : parent.width * 0.63;
+            y: 76px; width: parent.width * (i == 0 ? 0.24 : 0.37); height: 50px;
+            Text {
+                x: 0px; y: 0px; width: parent.width; height: 30px; text: stat.value; color: #f5f5f7;
+                font-size: clamp(parent.width / 6.4, 12px, 22px); font-weight: 600; overflow: elide;
+            }
+            Text { x: 0px; y: 32px; height: 18px; text: stat.label; color: #b0b0b8; font-size: 12px; }
+        }
+        Action {
+            x: 0px; y: 144px; width: 146px; height: 32px; label: "작가 페이지 열기"; active: true;
+            trigger => { root.pick(0); }
+        }
+        if root.groups.length > 1: Text {
+            x: 0px; y: 198px; height: 20px; text: "다른 작가"; color: #b0b0b8; font-size: 12px;
+        }
+        for i in min(3, root.groups.length - 1): Rectangle {
+            private property <Group> item: root.groups[i + 1];
+            y: 228px + i * 53px; height: 53px; background: row.has-hover ? #343439 : transparent;
+            Rectangle { y: 0px; height: 1px; background: #343439; }
+            GroupCover { x: 0px; y: 5px; width: 64px; height: 44px; artists: true; covers: parent.item.covers; }
+            Text {
+                x: 76px; y: 7px; width: parent.width - 104px; height: 20px; text: parent.item.name;
+                color: #f5f5f7; font-size: 14px; font-weight: 600; overflow: elide;
+            }
+            Text { x: 76px; y: 28px; height: 18px; text: parent.item.count + "장"; color: #b0b0b8; font-size: 12px; }
+            Path {
+                x: parent.width - 24px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
+                commands: "M6 3L11 8L6 13"; stroke: #b0b0b8; stroke-width: 1.2px; fill: transparent;
+            }
+            row := TouchArea {
+                mouse-cursor: pointer; accessible-role: button; accessible-label: parent.item.name;
+                clicked => { root.pick(i + 1); }
+                accessible-action-default => { root.pick(i + 1); }
+            }
+        }
+    }
+    Text { x: 0px; y: parent.height - 40px; height: 20px; text: "전체"; color: #b0b0b8; font-size: 12px; }
+    Text {
+        x: 0px; width: parent.width; y: parent.height - 40px; height: 20px; text: root.groups.length + "명";
+        color: #b0b0b8; font-size: 12px; horizontal-alignment: right;
+    }
+}
+
+export component Overview inherits Rectangle {
+    in property <int> area;
+    in property <[Group]> groups;
+    in property <bool> loading;
+    in property <bool> failed;
+    in property <bool> filtered;
+    in property <bool> reduced-motion;
+    in-out property <length> offset;
+    callback pick(int);
+    callback visible-range(int, int);
+    clip: true;
+    background: artists ? #242428 : #1d1d20;
+
+    private property <bool> artists: area == 1;
+    private property <bool> featured: artists && !filtered && groups.length > 0;
+    private property <length> margin: artists ? 24px : 16px;
+    private property <length> inset: artists ? 12px : 16px;
+    private property <length> top: inset + (featured ? 524px : 0px);
+    private property <length> available: max(1px, self.width - 2 * margin);
+    private property <int> columns: artists ? (available <= 800px ? 3 : available <= 1100px ? 4 : 5)
+        : max(1, floor((available + 16px) / 256px));
+    private property <length> span: (available + 16px) / columns;
+    private property <length> cover-height: max(1px, span - 16px) * (artists ? 1 : 0.75);
+    private property <length> gap: artists ? 16px : 24px;
+    private property <length> stride: cover-height + (artists ? 48px : 30px) + gap;
+    private property <length> limit: max(0px, top + ceil(groups.length / columns) * stride - gap + margin - self.height);
+    private property <length> position: clamp(offset, 0px, limit);
+    private property <int> cursor: -1;
+    private property <int> first: max(0, floor((position - top) / stride)) * columns;
+    private property <int> visible-end: min(groups.length, max(featured ? 4 : 0, ceil((position + self.height - top) / stride) * columns));
+    private property <int> end: min(groups.length, visible-end + columns);
+    private property <{start: int, stop: int}> range: {start: first, stop: end};
+    changed range => { request-covers(); }
+
+    public function request-covers() {
+        if (root.end > root.first) { root.visible-range(root.first, root.end); }
+    }
+    public function clear-selection() { cursor = -1; }
+    function scroll-to(value: length) { offset = clamp(value, 0px, limit); }
+    function activate(index: int) {
+        if (!loading && !failed && index >= 0 && index < groups.length) {
+            cursor = index;
+            pick(index);
+        }
+    }
+    function select(index: int) {
+        cursor = clamp(index, 0, groups.length - 1);
+        let y = top + floor(cursor / columns) * stride;
+        if (y < position + inset) { scroll-to(y - inset); }
+        else if (y + stride > position + self.height) { scroll-to(y + stride - self.height); }
+    }
+    public function handle-key(key: string) -> EventResult {
+        if (loading || failed || groups.length == 0) { return reject; }
+        let page = max(1, floor(self.height / stride)) * columns;
+        let start = cursor < first || cursor >= visible-end ? first : cursor;
+        if (key == Key.Home) { cursor = 0; scroll-to(0px); }
+        else if (key == Key.End) { select(groups.length - 1); scroll-to(limit); }
+        else if (key == Key.PageUp) { select(start - page); }
+        else if (key == Key.PageDown) { select(start + page); }
+        else if (key == Key.Return || key == Key.Space) { activate(start); }
+        else if (key == Key.LeftArrow) { select(cursor < 0 ? first : start - 1); }
+        else if (key == Key.RightArrow) { select(cursor < 0 ? first : start + 1); }
+        else if (key == Key.UpArrow) { select(cursor < 0 ? first : start - columns); }
+        else if (key == Key.DownArrow) { select(cursor < 0 ? first : start + columns); }
+        else { return reject; }
+        return accept;
+    }
+
+    if root.loading: Text {
+        text: root.artists ? "작가를 불러오는 중" : "앨범을 불러오는 중";
+        horizontal-alignment: center; vertical-alignment: center; color: #b0b0b8; font-size: 14px;
+    }
+    if root.failed || (!root.loading && root.groups.length == 0): Text {
+        text: root.failed ? (root.artists ? "작가를 불러올 수 없어요" : "앨범을 불러올 수 없어요")
+            : root.artists ? "표시할 작가가 없어요" : "표시할 앨범이 없어요";
+        horizontal-alignment: center; vertical-alignment: center; color: #d6d6dc; font-size: 16px;
+    }
+    TouchArea {
+        scroll-event(e) => { root.scroll-to(root.position - e.delta-y); return accept; }
+        if root.featured && root.position < root.top: FeaturedArtists {
+            x: root.margin; y: root.inset - root.position; width: root.available; height: root.top - root.inset;
+            groups: root.groups;
+            pick(index) => { root.activate(index); }
+        }
+        // Only instantiate the intersecting rows and one lookahead row.
+        for n in root.end - root.first: Rectangle {
+            private property <int> index: root.first + n;
+            private property <Group> item: root.groups[index];
+            x: root.margin + mod(index, root.columns) * root.span;
+            y: root.top + floor(index / root.columns) * root.stride - root.position;
+            width: root.span - 16px; height: root.stride - root.gap;
+            GroupCover {
+                x: 0px; y: 0px; width: parent.width; height: root.cover-height;
+                covers: parent.item.covers; artists: root.artists;
+            }
+            Rectangle {
+                x: -4px; y: -4px; width: parent.width + 8px; height: (root.artists ? root.cover-height : parent.height) + 8px;
+                border-width: 2px; border-color: root.cursor == parent.index ? #f5f5f7 : #787880;
+                opacity: root.cursor == parent.index || hit.has-hover ? 1 : 0;
+                animate opacity { duration: root.reduced-motion ? 0ms : 90ms; }
+            }
+            name := Text {
+                x: 0px; y: root.cover-height + 8px; height: 22px;
+                width: min(self.preferred-width, max(0px, parent.width - count.width - 8px - extra));
+                private property <length> extra: !root.artists && parent.item.subtitle != "" ? meta.width + 8px : 0px;
+                text: parent.item.name; color: #f5f5f7; font-size: 14px; font-weight: 600; overflow: elide;
+                vertical-alignment: center;
+            }
+            count := Text {
+                x: name.width + 8px; y: name.y; width: self.preferred-width; height: name.height;
+                text: parent.item.count; color: #b0b0b8; font-size: 12px; vertical-alignment: center;
+            }
+            meta := Text {
+                width: root.artists ? parent.width : min(self.preferred-width, parent.width / 2);
+                x: parent.width - self.width; y: root.artists ? name.y + name.height + 1px : name.y;
+                height: root.artists ? 17px : name.height;
+                text: parent.item.subtitle; color: #b0b0b8; font-size: 12px; overflow: elide; vertical-alignment: center;
+            }
+            hit := TouchArea {
+                enabled: !root.loading && !root.failed; mouse-cursor: pointer;
+                accessible-role: button; accessible-label: parent.item.name + " " + parent.item.count + "장";
+                accessible-action-default => { root.activate(parent.index); }
+                clicked => { root.activate(parent.index); }
+            }
+        }
+    }
+    idle := Timer { interval: 700ms; running: false; triggered => { self.running = false; } }
+    changed offset => { idle.running = true; idle.restart(); }
+    if root.limit > 0px: Rectangle {
+        x: root.width - 16px; width: 16px;
+        private property <bool> active: track.has-hover || track.pressed;
+        Rectangle {
+            width: parent.active ? 9px : 4px; height: 38px;
+            y: (parent.height - self.height) * root.position / root.limit;
+            background: parent.active ? #d4d4da : #787880;
+            border-radius: 5px; opacity: parent.active || idle.running ? 1 : 0;
+            animate width, opacity { duration: root.reduced-motion ? 0ms : 140ms; easing: ease-out; }
+        }
+        track := TouchArea {
+            mouse-cursor: pointer;
+            function jump() { root.scroll-to((self.mouse-y - 19px) / max(1px, self.height - 38px) * root.limit); }
+            pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { jump(); } }
+            moved => { if (self.pressed) { jump(); } }
+            scroll-event(e) => { root.scroll-to(root.position - e.delta-y); return accept; }
+        }
+    }
+}

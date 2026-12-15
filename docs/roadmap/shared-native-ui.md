@@ -168,10 +168,33 @@ lists controls and shortcuts. The trial stays separate from the shipping app.
   separate minimize check failed before minimization. Recheck it with the
   trial active. Audible output and a real Explorer drop remain unverified.
 
-Remaining differences include independent rows for small date groups, the
-read-only subset of the information dock, the asset-only search and the
-unavailable destinations. Continue with the artist, album and unsorted
-views, plus selection actions that work without catalog writes.
+### Artists, albums and unfiled assets
+
+The Windows trial adds two searchable indices and an unfiled gallery.
+Artist and album cards share the sidebar's selection. Back returns from a
+gallery to its filtered index. The artist feature follows list order and
+shows the first and last eligible save dates. Daily recommendations, the
+main artist threshold, pin editing and classification actions remain open.
+The trial still limits live results to eligible general images.
+
+On 2026-12-15 the bundled SQLite engine repeatedly scanned excluded assets
+when listing artists through the scope view. The index now gathers excluded
+IDs once and applies the known artist rules from migration 0111. The detail
+gallery still reads the view. Two runs per query against the same Windows
+catalog returned the same 2,444 cover candidates in the same order with
+matching group IDs, labels, accounts and counts. Query time went from
+5.091 and 5.410 seconds to 0.313 seconds in both runs. SQLite VM steps
+fell from 307,332,684 to 4,880,979. These measurements cover the read-only
+query. Display timing remains unverified.
+
+The hidden Windows check loaded 1,730 artists and two albums. The first
+gallery in each index matched its count up to the page limit. No eligible
+unfiled images were present. The generated desktop check covered a populated
+unfiled gallery, artist search and return, privacy and direct album membership.
+
+Continue with selection actions that work without catalog writes and
+compact date groups. The information dock, cross-workspace search and
+destinations outside Assets remain incomplete.
 
 **Keep the trial on Windows.** Obtain a common presentation trace and check
 the installed client separately. Linux and tablet verification remain open.
