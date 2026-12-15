@@ -305,6 +305,54 @@ local cover. The shelf groups games by device and offers a flat grid.
 Workers render a fixed perspective for the shelf and a shallower one for
 the stage. Zoom uses the original front. Interactive 3D rotation remains open.
 
+### Lite View and Lite Play comparison on Windows
+
+On 2026-12-16 the Rust pilot at `d3c3d389` and byte-identical copies of the
+local Lite releases opened the same generated files in 1920 × 1200 client
+areas at 150% scaling. The release SHA-256 prefixes were `01f06db80b547750`
+(pilot), `88038c51e4f2c68f` (Lite View) and `ef27420e733c26fa` (Lite Play).
+The gallery stayed open. Four runs per path alternated which viewer went
+first. The smaller Lite View cache was a separate four-run follow-up.
+
+| Path | First display | Next image median / p95 | Combined private memory | Increase over gallery |
+| --- | ---: | ---: | ---: | ---: |
+| Pilot image viewer | 44 ms | 25.4 / 29.5 ms | 411 MiB | 231 MiB |
+| Lite View, 512 MiB, 4 ahead / 2 behind | 292 ms | 10.7 / 15.5 ms | 814 MiB | 637 MiB |
+| Lite View, 128 MiB, 2 ahead / 1 behind | 294 ms | 11.0 / 15.5 ms | 432 MiB | 255 MiB |
+| Pilot video with FFmpeg | 113 ms | — | 296 MiB | 118 MiB |
+| Lite Play with libmpv | 734 ms | — | 384 MiB | 207 MiB |
+
+First display runs from Enter in the pilot or process launch for Lite until
+a center pixel identifies the original image or video. The JPEG marker is
+absent from the preview. Next-image times pool 13 Right presses per run
+spaced 320 ms apart over a set of 20 JPEGs at 2400 × 3200. Other figures
+are run medians. Private bytes include the gallery and helper processes at
+the end of navigation or playback. Each increase uses that run's baseline.
+These measurements exclude GPU allocations and do not establish input
+latency at the physical display. Pixel sampling ran about every 8 ms,
+so small differences fall below measurement resolution. The Windows file
+cache was not flushed between runs.
+
+The silent H.264 source was 1080p24. The pilot converted to 720p24. Lite Play
+had hardware decoding and high quality output enabled. Both showed about
+24 marker changes per second over four seconds. During playback, the pilot
+with FFmpeg used about 0.65 CPU seconds per second and Lite Play alone
+about 0.01. The CPU sample excludes GPU work and has limited timer precision.
+
+A separate test sent the target path to an existing Lite window after
+playing or viewing another file. With four handoffs of the same target,
+Lite View at 128 MiB took 41, 33, 9 and 9 ms. Lite Play took 351, 74, 91
+and 75 ms. Later handoffs can benefit from caching. Reusing a window
+also retains its process memory. With the standalone window closed, the
+gallery returned to about 176 MiB. After closing the pilot image viewer,
+private memory was still 322 MiB at 800 ms, with 170 MiB in the working
+set. This short sample cannot determine long-term retention.
+
+Plan to share the image loader and playback engine with the Lite apps.
+Start with one bounded image cache and retain Lakomics ordering, selection,
+privacy and Back behavior. Measure the embedded path before adopting it.
+The standalone launch times and memory totals include a second window.
+
 **Keep the trial on Windows.** Obtain a common presentation trace and check
 the installed client separately. Linux and tablet verification remain open.
 
