@@ -1,8 +1,10 @@
-//! Home edits only an existing, current library. Skip migrations, catalog
+//! Native Home and Assets edit only an existing, current library. Skip migrations, catalog
 //! preparation, recovery jobs and maintenance from the full desktop startup.
 use super::{backup, db, home, library_id_on, Library, LibraryLease};
 use rusqlite::Connection;
 use std::{path::Path, sync::Arc};
+
+mod assets;
 
 pub struct MemoEditor(Library);
 
