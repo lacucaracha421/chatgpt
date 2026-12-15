@@ -38,6 +38,29 @@ viewer, favorites and privacy actions. Resize the gallery to change the
 number of columns while keeping the current date in view. Closing a normal
 window saves its size in `gallery-window-size.txt` beside the executable.
 
+## Graphite workspace
+
+The Windows trial opens in Assets. Use the icon by the brand to collapse
+the index, drag its right edge to resize it, or select a folder. A folder
+opens with direct members. Select 전체 next to its name to include descendants.
+Select 전체 in the sidebar to reset the location and filters. The 날짜 button
+switches between folders and date navigation when grouping is enabled.
+
+- Ctrl+Q and Ctrl+F open asset search in the title row. Other workspaces
+  and actions that require catalog writes remain unavailable.
+- 보기 switches between masonry and equal-height rows and offers date,
+  likes and random order, aspect filters, date headings, privacy and likes.
+  Likes and random order suppress date breaks. A session keeps its random
+  order across pages. The bottom slider sets 3 to 12 thumbnails per row.
+- Drag the right edge of the gallery to scrub through the current page.
+  Select an item and press I to toggle the information dock. It shows the
+  artist, file and dates when available. F8 hides the details and folder list.
+- Move the pointer to the viewer edges for the title, navigation and thumbnail
+  strip. Tab enables or disables the strip. Ctrl+wheel zooms at the pointer.
+  Navigate with Left and Right, then press Escape to return.
+- This build uses the Pretendard family when installed. Font bundling and
+  the remaining workspaces are still open.
+
 Drop one local JPEG, PNG or WebP image on the unmasked gallery to preview
 it in memory. Escape closes the preview. F8 closes it and masks the gallery.
 This action does not copy files, import assets or change the catalog.
@@ -62,6 +85,10 @@ the trial refuses to create them. The synthetic fixture is optional in this mode
   press Enter. The search covers all eligible pages. The favorites filter
   and date order apply together with the search. Clear the field to remove
   the search term. The empty view also offers to reset all filters.
+- Folder counts include descendants and count each eligible image once.
+  The first reveal loads this index for the session. Reopen to refresh
+  the index. A folder can have no direct members and still contain images
+  in child folders.
 - The list and eligibility refresh on each page or filter request. F5 rechecks
   the current ID and reloads its title. If the record becomes unavailable
   or no longer qualifies, the session hides the images. The title editor
@@ -71,7 +98,8 @@ the trial refuses to create them. The synthetic fixture is optional in this mode
   on the first, middle and last date, refreshes its title, checks the offset
   and clears the image models. It also exercises paging when available,
   title search, favorites and oldest first. Only aggregate results go to the
-  console. Timing covers readiness of the hidden model before presentation.
+  console. It also checks the first available folder against its count.
+  Timing covers readiness of the hidden model before presentation.
 
 ```powershell
 & .\target\release\gallery-native.exe --library-check $root | Out-Host
@@ -122,8 +150,9 @@ $desktop = Join-Path (Resolve-Path target).Path ("desktop-" + [guid]::NewGuid().
 if ($LASTEXITCODE -or !(Test-Path "$desktop/complete.txt")) { throw "Desktop check incomplete" }
 ```
 
-The check exercises the search field, context menu, thumbnail strip, empty
-state, combined filters, privacy, resize and size restore. It feeds a generated
+The check exercises the sidebar and folder scope, scrubber, selection dock,
+search field, context menu, thumbnail strip, empty state, layout, combined
+filters, privacy, resize and size restore. It feeds a generated
 image through the Winit drop handler and checks the paging control using
 generated media. Verify a real Explorer drag separately.
 

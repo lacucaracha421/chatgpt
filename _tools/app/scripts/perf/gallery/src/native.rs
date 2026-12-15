@@ -4,6 +4,7 @@ mod audio;
 mod bench;
 mod captions;
 mod desktop_check;
+mod details;
 mod drop_preview;
 mod gallery;
 mod layout;
@@ -20,10 +21,12 @@ use slint::ComponentHandle;
 use std::path::PathBuf;
 mod scenario;
 
-slint::slint! { #[edition = "1.19"] export { Trial, Tile, Day } from "src/ui.slint"; }
+slint::slint! { #[edition = "1.19"] export { Trial, Tile, Day, Detail, Folder } from "src/ui.slint"; }
 
 fn main() -> Result<(), slint::PlatformError> {
     let app = Trial::new()?;
+    #[cfg(windows)]
+    app.set_reduced_motion(window_state::reduced_motion());
     let mut args = std::env::args_os().skip(1);
     let mode = args.next();
     let mode = mode.as_ref().and_then(|arg| arg.to_str());

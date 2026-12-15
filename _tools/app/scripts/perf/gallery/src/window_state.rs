@@ -50,6 +50,25 @@ pub fn save(app: &Trial, path: &Path) {
 }
 
 #[cfg(windows)]
+pub fn reduced_motion() -> bool {
+    #[link(name = "user32")]
+    extern "system" {
+        fn SystemParametersInfoW(
+            action: u32,
+            param: u32,
+            value: *mut std::ffi::c_void,
+            flags: u32,
+        ) -> i32;
+    }
+    let mut enabled = 1i32;
+    // SPI_GETCLIENTAREAANIMATION writes a BOOL into caller-owned memory.
+    unsafe {
+        SystemParametersInfoW(0x1042, 0, (&mut enabled as *mut i32).cast(), 0);
+    }
+    enabled == 0
+}
+
+#[cfg(windows)]
 fn work_area() -> Option<LogicalSize> {
     use std::ffi::c_void;
 

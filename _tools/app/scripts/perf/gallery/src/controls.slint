@@ -66,6 +66,7 @@ export component Toolbar inherits Rectangle {
     in property <bool> private-mode;
     in property <bool> favorite;
     in property <bool> oldest;
+    private property <bool> requested;
     in property <string> query;
     in property <bool> loading;
     out property <bool> editing: field.has-focus && !private-mode;
@@ -77,10 +78,11 @@ export component Toolbar inherits Rectangle {
     // while the gallery is visible, and discard unfinished edits on blur.
     private property <string> committed: private-mode ? "" : query;
     changed committed => { if (!editing) { field.text = committed; } }
-    changed editing => { if (!editing) { field.text = committed; } }
+    changed editing => { if (!editing) { requested = false; field.text = committed; } }
 
     public function focus-search() {
         if (!private-mode && !loading) {
+            requested = true;
             field.focus();
             field.select-all();
         }
@@ -115,55 +117,86 @@ export component Toolbar inherits Rectangle {
         return reject;
     }
 
-    background: #1d1d20;
+
+    in property <bool> info-open;
+    in property <bool> menu-open;
+    in property <bool> expanded;
+    in property <int> media;
+    in property <string> sorting;
+    in property <string> folder;
+    in property <bool> direct-only;
+    callback scope(bool);
+    in property <bool> filtered;
+    callback info();
+    callback menu();
+    callback select-media(int);
+    callback minimize();
+    callback maximize();
+    callback quit();
+    callback reset();
+
     private property <bool> available: !loading && !private-mode;
+    private property <bool> input-visible: !private-mode && (requested || editing || query != "");
+    background: #1d1d20;
+    Rectangle { y: parent.height - 1px; height: 1px; background: #36363a; }
+    WindowMoveArea { x: 0px; width: media-box.x; height: 100%; }
     Text {
-        x: 16px; y: 15px; height: 30px; width: favorites.x - 24px;
-        text: root.library ? "이미지" : "에셋";
-        font-size: 16px; font-weight: 650;
-        color: #f5f5f7; vertical-alignment: center;
+        visible: !root.input-visible;
+        x: 20px; width: root.folder == "" ? 90px : min(230px, media-box.x - 164px);
+        text: root.folder != "" ? root.folder : root.favorite ? "좋아요" : "모든 에셋";
+        font-size: 16px; font-weight: 650; color: #f5f5f7;
+        vertical-alignment: center; overflow: elide;
     }
-    Text {
-        x: 16px; y: 46px; height: 22px; width: favorites.x - 24px;
-        text: root.private-mode ? "비공개 모드" : root.loading ? "불러오는 중…"
-            : (root.library ? "일반 등급  ·  " : "") + root.total + "개";
-        color: #b0b0b8; font-size: 12px;
-        overflow: elide; vertical-alignment: center;
+    if !root.input-visible && root.private-mode: Action {
+        x: 114px; y: 12px; width: 142px; height: 28px; label: "비공개 해제   F8"; active: true;
+        trigger => { root.privacy(); }
     }
-    favorites := Action {
-        x: order.x - self.width - 8px; y: 29px; height: 28px; width: 98px;
-        icon: "M8 14 L2.2 8.4 C-1.2 4 4.2 -0.2 8 4.1 C11.8 -0.2 17.2 4 13.8 8.4 Z";
-        label: "즐겨찾기"; checkable: true; active: root.favorite;
-        enabled: root.available;
-        trigger => { root.submit(root.query, !root.favorite, root.oldest); }
-        shortcut(event) => { root.handle-key(event) }
+    if !root.input-visible && root.folder != "": HorizontalLayout {
+        x: min(266px, media-box.x - 140px); y: 12px; height: 28px; width: 128px;
+        Action { label: "이 폴더만"; width: 80px; active: root.direct-only; enabled: root.available; trigger => { root.scope(true); } }
+        Action { label: "전체"; width: 48px; active: !root.direct-only; enabled: root.available; trigger => { root.scope(false); } }
     }
-    order := Rectangle {
-        x: search.x - self.width - 12px; y: 26px; width: 146px; height: 34px;
-        background: #2a2a2e; border-radius: 7px;
-        border-color: #36363a; border-width: 1px;
-        Action {
-            x: 3px; y: 3px; width: 60px; height: 28px;
-            label: "최신순"; checkable: true; active: !root.oldest;
-            enabled: root.available;
-            trigger => { root.submit(root.query, root.favorite, false); }
-            shortcut(event) => { root.handle-key(event) }
+    if !root.input-visible && !root.private-mode && root.folder == "" && root.filtered: Action {
+        x: 114px; y: 12px; width: 126px; height: 28px; label: root.sorting + "   ×"; active: true;
+        trigger => { root.reset(); }
+    }
+    if !root.input-visible && !root.private-mode && root.library && root.folder == "" && !root.filtered: Text {
+        x: 114px; width: max(0px, media-box.x - 120px); color: #b0b0b8; font-size: 12px; overflow: elide;
+        text: "일반 등급  ·  읽기 전용"; vertical-alignment: center;
+    }
+    media-box := HorizontalLayout {
+        x: options.x - 11px - self.width; y: 12px; width: 128px; height: 28px; spacing: 1px;
+        for name[i] in ["전체","이미지","영상"]: Action {
+            width: i == 1 ? 50px : 38px; label: name; active: root.media == i;
+            enabled: root.available && (i != 2 || !root.library);
+            trigger => { root.cancel-search(); root.select-media(i); }
         }
-        Action {
-            x: 63px; y: 3px; width: 80px; height: 28px;
-            label: "오래된순"; checkable: true; active: root.oldest;
-            enabled: root.available;
-            trigger => { root.submit(root.query, root.favorite, true); }
-            shortcut(event) => { root.handle-key(event) }
-        }
+    }
+    options := Action {
+        x: root.width - 208px; y: 12px; width: 60px; height: 28px;
+        label: "보기"; active: root.menu-open;
+        icon: "M2 4H14 M2 8H14 M2 12H14 M6 2V6 M11 6V10 M5 10V14";
+        trigger => { root.cancel-search(); root.menu(); }
+    }
+    Action {
+        x: root.width - 144px; y: 12px; width: 28px; height: 28px; label: "에셋 정보"; icon-only: true;
+        icon: "M1.5 2.5H14.5V13.5H1.5Z M5 3V13 M11 3V13"; active: root.info-open;
+        trigger => { root.cancel-search(); root.info(); }
+    }
+    for value[i] in ["창 최소화",root.expanded ? "이전 크기로" : "창 최대화","창 닫기"]: Action {
+        x: root.width - 108px + i*36px; y: 12px; width: 36px; height: 28px;
+        label: value; icon-only: true;
+        icon: i == 0 ? "M3 8H13" : i == 2 ? "M3.5 3.5L12.5 12.5 M12.5 3.5L3.5 12.5" :
+            root.expanded ? "M2 5H11V14H2Z M5 5V2H14V11H11" : "M3.5 3.5H12.5V12.5H3.5Z";
+        trigger => { if (i == 0) {root.minimize();} else if (i == 1) {root.maximize();} else {root.quit();} }
     }
     search := Rectangle {
-        x: conceal.x - self.width - 12px; y: 26px;
-        width: clamp(root.width - 584px, 168px, 288px); height: 34px;
+        x: 16px; y: 9px; width: min(420px,media-box.x - 30px); height: 34px;
+        visible: root.input-visible;
         background: #2a2a2e; border-radius: 7px; border-width: 1px;
         border-color: root.editing ? #d4d4da : focus-hit.has-hover ? #626268 : #44444a;
         focus-hit := TouchArea {
-            enabled: root.available; mouse-cursor: text;
+            enabled: root.input-visible; mouse-cursor: text;
             clicked => { root.focus-search(); }
         }
         Path {
@@ -180,7 +213,7 @@ export component Toolbar inherits Rectangle {
         }
         Rectangle {
             x: 34px; width: parent.width - 68px;
-            visible: !root.private-mode;
+            visible: root.input-visible;
             clip: true;
             field := TextInput {
                 enabled: root.available;
@@ -210,12 +243,5 @@ export component Toolbar inherits Rectangle {
             trigger => { root.submit("", root.favorite, root.oldest); }
             shortcut(event) => { root.handle-key(event) }
         }
-    }
-    conceal := Action {
-        x: root.width - self.width - 18px; y: 29px; width: 132px; height: 28px;
-        label: root.private-mode ? "비공개 해제   F8" : "비공개 모드   F8";
-        active: root.private-mode; checkable: true;
-        trigger => { root.cancel-search(); root.privacy(); }
-        shortcut(event) => { root.handle-key(event) }
     }
 }

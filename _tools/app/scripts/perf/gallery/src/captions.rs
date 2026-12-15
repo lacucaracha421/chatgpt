@@ -1,16 +1,42 @@
 //! Session-only title changes for generated media, keyed by original ID.
-use super::Trial;
+use super::{library::Query, media, Trial};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
-use std::{cell::RefCell, rc::Rc, sync::Arc};
+use std::{
+    cell::RefCell,
+    hash::{DefaultHasher, Hash, Hasher},
+    rc::Rc,
+    sync::Arc,
+};
 
 #[derive(Default)]
 pub struct Captions {
+    aspects: Vec<i32>,
     rows: RefCell<Vec<(SharedString, Option<u32>)>>,
 }
 
 impl Captions {
     pub fn new() -> Rc<Self> {
+        // Each fixture repeats the same aspect pattern as the embedded pairs.
+        let aspects = media::PAIRS
+            .iter()
+            .map(|(_, thumb)| {
+                let (width, height) = image::ImageReader::with_format(
+                    std::io::Cursor::new(thumb),
+                    image::ImageFormat::Jpeg,
+                )
+                .into_dimensions()
+                .unwrap();
+                if width * 4 > height * 5 {
+                    2
+                } else if width * 5 < height * 4 {
+                    3
+                } else {
+                    1
+                }
+            })
+            .collect();
         Rc::new(Self {
+            aspects,
             rows: RefCell::new(
                 (1..=1008)
                     .map(|i| (format!("장면 {i:04}").into(), Some(0)))
@@ -18,20 +44,33 @@ impl Captions {
             ),
         })
     }
-    pub fn search(&self, text: &str, favorite: bool, oldest: bool) -> Arc<Vec<usize>> {
-        let text = text.to_lowercase();
+    pub fn search(&self, query: &Query, bench: bool) -> Arc<Vec<usize>> {
+        let text = query.search.to_lowercase();
         let mut ids: Vec<_> = self
             .rows
             .borrow()
             .iter()
             .enumerate()
             .filter(|(id, (title, _))| {
-                (!favorite || liked(*id)) && title.to_lowercase().contains(&text)
+                let video = !bench && *id == 4;
+                (query.media_filter == 0
+                    || (query.media_filter == 1 && !video)
+                    || (query.media_filter == 2 && video))
+                    && (query.aspect == 0 || self.aspects[*id % self.aspects.len()] == query.aspect)
+                    && (!query.favorite || liked(*id))
+                    && title.to_lowercase().contains(&text)
             })
             .map(|(id, _)| id)
             .collect();
-        if oldest {
-            ids.reverse();
+        match query.sort_mode {
+            1 => ids.reverse(),
+            2 => ids.sort_by_key(|id| !liked(*id)),
+            3 => ids.sort_by_cached_key(|id| {
+                let mut h = DefaultHasher::new();
+                (query.shuffle_seed, *id).hash(&mut h);
+                h.finish()
+            }),
+            _ => {}
         }
         Arc::new(ids)
     }

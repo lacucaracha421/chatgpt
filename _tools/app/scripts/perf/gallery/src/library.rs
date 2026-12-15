@@ -27,7 +27,12 @@ pub const PAGE_SIZE: usize = 168;
 pub struct Query {
     pub search: String,
     pub favorite: bool,
-    pub oldest: bool,
+    pub folder_id: String,
+    pub direct_only: bool,
+    pub media_filter: i32,
+    pub aspect: i32,
+    pub sort_mode: i32,
+    pub shuffle_seed: u64,
     pub page: usize,
 }
 
@@ -44,6 +49,14 @@ pub struct Item {
     pub title: String,
     pub id: String,
     pub favorite: bool,
+    pub filename: String,
+    pub byte_size: u64,
+    pub creator: String,
+    pub handle: String,
+    pub published: String,
+    pub collected: String,
+    pub import_source: String,
+    pub current_year: String,
     original: PathBuf,
     thumbnail: PathBuf,
 }
@@ -161,7 +174,7 @@ pub fn refresh(root: &Path, id: &str) -> Result<Option<Item>, String> {
     Ok(query(root, &Query::default(), Some(id))?.pop())
 }
 
-fn query(root: &Path, q: &Query, id: Option<&str>) -> Result<Vec<Item>, String> {
+fn local_root(root: &Path) -> Result<PathBuf, String> {
     if !local(root) {
         return Err(CATALOG_ERROR.into());
     }
@@ -169,13 +182,110 @@ fn query(root: &Path, q: &Query, id: Option<&str>) -> Result<Vec<Item>, String> 
     if !local(&root) {
         return Err(CATALOG_ERROR.into());
     }
+    Ok(root)
+}
+
+const EXTENSION_SQL: &str = "CASE WHEN asset.relative_path GLOB '*.jpg' THEN 'jpg'
+                     WHEN asset.relative_path GLOB '*.jpeg' THEN 'jpeg'
+                     WHEN asset.relative_path GLOB '*.png' THEN 'png'
+                     WHEN asset.relative_path GLOB '*.webp' THEN 'webp' END";
+
+fn eligibility() -> String {
+    format!("asset.status='normal' AND asset.media_kind='image'
+           AND asset.import_source IS NOT 'favorite_cover'
+           AND typeof(asset.width)='integer' AND asset.width BETWEEN 1 AND 4294967295
+           AND typeof(asset.height)='integer' AND asset.height BETWEEN 1 AND 4294967295
+           AND length(asset.content_hash)=64 AND instr(asset.content_hash, char(0))=0
+           AND asset.content_hash NOT GLOB '*[^0-9a-fA-F]*'
+           AND asset.relative_path='assets/'||substr(asset.content_hash,1,2)||'/'||asset.content_hash||'.'||({EXTENSION_SQL})
+           AND asset.thumbnail_relative_path='thumbnails/'||substr(asset.content_hash,1,2)||'/'||asset.content_hash||'.webp'
+           AND date(asset.collected_at, 'localtime') IS NOT NULL
+           AND ({CONTENT_RATING_SQL})='g'")
+}
+
+pub struct FolderEntry {
+    pub id: String,
+    pub name: String,
+    pub depth: i32,
+    pub count: i32,
+}
+
+// A folder appears only if it or a descendant contains a displayable image.
+// UNION deduplicates membership at each ancestor for cross-linked images.
+pub fn folders(root: &Path) -> Result<Vec<FolderEntry>, String> {
+    let root = local_root(root)?;
+    let (conn, _guards) = open(&root)?;
+    let eligible = eligibility();
+    let sql = format!(
+        "WITH RECURSIVE eligible(id) AS MATERIALIZED (
+            SELECT asset.id FROM assets AS asset WHERE {eligible}
+              AND EXISTS(SELECT 1 FROM asset_classifications WHERE asset_id=asset.id)
+        ), memberships(folder_id,asset_id) AS (
+            SELECT link.classification_id,link.asset_id FROM asset_classifications AS link
+            JOIN eligible ON eligible.id=link.asset_id
+            UNION
+            SELECT entry.parent_id,m.asset_id FROM memberships AS m
+            JOIN classification_entries AS entry ON entry.id=m.folder_id
+            WHERE entry.parent_id IS NOT NULL
+        ), totals(folder_id,n) AS (
+            SELECT folder_id,count(*) FROM memberships GROUP BY folder_id
+        )
+        SELECT entry.id,entry.name,entry.parent_id,totals.n
+        FROM classification_entries AS entry JOIN totals ON totals.folder_id=entry.id
+        ORDER BY entry.parent_id,entry.name COLLATE NOCASE,entry.id"
+    );
+    let mut stmt = conn.prepare(&sql).map_err(|_| CATALOG_ERROR)?;
+    let rows = stmt
+        .query_map([], |row| {
+            let parent: Option<String> = row.get(2)?;
+            Ok((
+                parent.unwrap_or_default(),
+                FolderEntry {
+                    id: row.get(0)?,
+                    name: row.get(1)?,
+                    depth: 0,
+                    count: row.get(3)?,
+                },
+            ))
+        })
+        .map_err(|_| CATALOG_ERROR)?;
+    let mut children = std::collections::HashMap::<String, Vec<FolderEntry>>::new();
+    for row in rows {
+        let (parent, entry) = row.map_err(|_| CATALOG_ERROR)?;
+        children.entry(parent).or_default().push(entry);
+    }
+    let mut stack = children.remove("").unwrap_or_default();
+    stack.reverse();
+    let mut result = Vec::new();
+    while let Some(entry) = stack.pop() {
+        if let Some(nested) = children.remove(&entry.id) {
+            for mut child in nested.into_iter().rev() {
+                child.depth = entry.depth + 1;
+                stack.push(child);
+            }
+        }
+        result.push(entry);
+    }
+    Ok(result)
+}
+
+fn query(root: &Path, q: &Query, id: Option<&str>) -> Result<Vec<Item>, String> {
+    let root = local_root(root)?;
+    let eligible = eligibility();
     let (conn, _guards) = open(&root)?;
     let scope = if id.is_some() {
         "asset.id=?1"
     } else {
         "?1 IS NULL"
     };
-    let direction = if q.oldest { "ASC" } else { "DESC" };
+    // Match the PC's hash pivot for random order. The session keeps the same
+    // pivot across pages and uses the ID as a deterministic final tie breaker.
+    let order = match q.sort_mode {
+        1 => "asset.collected_at ASC, asset.id ASC".to_owned(),
+        2 => "pilot_favorite DESC, asset.collected_at DESC, asset.id DESC".to_owned(),
+        3 => format!("CASE WHEN asset.content_hash >= '{:016x}' THEN 0 ELSE 1 END, asset.content_hash, asset.id", q.shuffle_seed),
+        _ => "asset.collected_at DESC, asset.id DESC".to_owned(),
+    };
     let offset = q.page.checked_mul(PAGE_SIZE).ok_or(CATALOG_ERROR)?;
     // Apply the complete content-addressed path contract before LIMIT/OFFSET.
     // A rejected row must neither consume a page slot nor advertise another page.
@@ -183,28 +293,34 @@ fn query(root: &Path, q: &Query, id: Option<&str>) -> Result<Vec<Item>, String> 
         "SELECT date(asset.collected_at, 'localtime'), asset.width, asset.height,
                 coalesce(nullif(asset.title,''), asset.original_name), asset.id,
                 asset.content_hash,
-                CASE WHEN asset.relative_path GLOB '*.jpg' THEN 'jpg'
-                     WHEN asset.relative_path GLOB '*.jpeg' THEN 'jpeg'
-                     WHEN asset.relative_path GLOB '*.png' THEN 'png'
-                     WHEN asset.relative_path GLOB '*.webp' THEN 'webp' END AS pilot_ext,
-                EXISTS(SELECT 1 FROM asset_likes WHERE asset_id=asset.id) AS pilot_favorite
+                {EXTENSION_SQL} AS pilot_ext,
+                EXISTS(SELECT 1 FROM asset_likes WHERE asset_id=asset.id) AS pilot_favorite,
+                asset.original_name, asset.byte_size, coalesce(asset.creator_name, ''),
+                coalesce(asset.creator_handle, ''),
+                CASE WHEN length(asset.source_published_at) <= 10 THEN asset.source_published_at
+                     ELSE strftime('%Y-%m-%d %H:%M', asset.source_published_at, 'localtime') END,
+                strftime('%Y-%m-%d %H:%M', asset.collected_at, 'localtime'),
+                coalesce(asset.import_source, ''), strftime('%Y', 'now', 'localtime')
          FROM assets AS asset
-         WHERE {scope} AND asset.status='normal' AND asset.media_kind='image'
+         WHERE {scope}
            AND (?2='' OR instr(lower(asset.title), lower(?2))
                       OR instr(lower(asset.original_name), lower(?2))
                       OR instr(lower(asset.creator_name), lower(?2))
                       OR instr(lower(asset.creator_handle), lower(?2)))
            AND (?3=0 OR pilot_favorite)
-           AND asset.import_source IS NOT 'favorite_cover'
-           AND typeof(asset.width)='integer' AND asset.width BETWEEN 1 AND 4294967295
-           AND typeof(asset.height)='integer' AND asset.height BETWEEN 1 AND 4294967295
-           AND length(asset.content_hash)=64 AND instr(asset.content_hash, char(0))=0
-           AND asset.content_hash NOT GLOB '*[^0-9a-fA-F]*'
-           AND asset.relative_path='assets/'||substr(asset.content_hash,1,2)||'/'||asset.content_hash||'.'||pilot_ext
-           AND asset.thumbnail_relative_path='thumbnails/'||substr(asset.content_hash,1,2)||'/'||asset.content_hash||'.webp'
-           AND date(asset.collected_at, 'localtime') IS NOT NULL
-           AND ({CONTENT_RATING_SQL})='g'
-         ORDER BY asset.collected_at {direction}, asset.id {direction} LIMIT ?4 OFFSET ?5"
+           AND ?6 IN (0,1)
+           AND (?7=0
+                OR (?7=1 AND asset.width*5 >= asset.height*4 AND asset.width*4 <= asset.height*5)
+                OR (?7=2 AND asset.width*4 > asset.height*5)
+                OR (?7=3 AND asset.width*5 < asset.height*4))
+           AND {eligible}
+           AND (?8='' OR asset.id IN (
+             WITH RECURSIVE scope(id) AS (
+               SELECT ?8 UNION SELECT e.id FROM classification_entries AS e
+               JOIN scope ON e.parent_id=scope.id WHERE NOT ?9
+             ) SELECT asset_id FROM asset_classifications WHERE classification_id IN scope
+           ))
+         ORDER BY {order} LIMIT ?4 OFFSET ?5"
     );
     let mut statement = conn.prepare(&sql).map_err(|_| CATALOG_ERROR)?;
     let args = params![
@@ -212,7 +328,11 @@ fn query(root: &Path, q: &Query, id: Option<&str>) -> Result<Vec<Item>, String> 
         q.search.trim(),
         q.favorite,
         PAGE_SIZE as i64 + 1,
-        i64::try_from(offset).map_err(|_| CATALOG_ERROR)?
+        i64::try_from(offset).map_err(|_| CATALOG_ERROR)?,
+        q.media_filter,
+        q.aspect,
+        &q.folder_id,
+        q.direct_only,
     ];
     let rows = statement
         .query_map(args, |row| {
@@ -233,6 +353,14 @@ fn query(root: &Path, q: &Query, id: Option<&str>) -> Result<Vec<Item>, String> 
                 title: row.get(3)?,
                 id: row.get(4)?,
                 favorite: row.get(7)?,
+                filename: row.get(8)?,
+                byte_size: row.get::<_, i64>(9)?.max(0) as u64,
+                creator: row.get(10)?,
+                handle: row.get(11)?,
+                published: row.get::<_, Option<String>>(12)?.unwrap_or_default(),
+                collected: row.get(13)?,
+                import_source: row.get(14)?,
+                current_year: row.get(15)?,
                 original: root
                     .join("assets")
                     .join(prefix)

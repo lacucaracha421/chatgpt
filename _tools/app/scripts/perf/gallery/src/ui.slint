@@ -1,13 +1,20 @@
 // Graphite roles for the standalone desktop trial. No browser style engine.
-import { Caption } from "caption.slint";
+import { Sidebar } from "sidebar.slint";
+import { Options, GalleryStatus } from "options.slint";
+import { Inspector, Detail } from "inspector.slint";
+export { Detail }
+import { FolderIndex, Folder } from "folder_index.slint";
+export { Folder }
 export struct Tile { left: length, top: length, w: length, h: length }
 
 export struct Day { label: string, first: int, top: length, height: length, tiles: [Tile] }
 
 import { Action, Toolbar } from "controls.slint";
-import { Filmstrip } from "filmstrip.slint";
+import { ViewerControls } from "viewer_controls.slint";
 
 export component Trial inherits Window {
+    no-frame: true;
+    resize-border-width: self.maximized ? 0px : 5px;
     title: library ? "Lakomics    /    이미지    ·    읽기 전용" : "Lakomics    /    에셋    ·    Rust";
     preferred-width: 1280px;
     preferred-height: 800px;
@@ -48,20 +55,63 @@ export component Trial inherits Window {
     private property <length> menu-x;
     private property <length> menu-y;
     private property <bool> strip-on: true;
-    private property <length> strip-height: strip-on && zoom == 1 && !hidden-item ? 86px : 0px;
+    in property <[Folder]> folders;
+    in property <bool> folders-ready;
+    in property <bool> folders-error;
+    in-out property <string> folder-id;
+    in-out property <bool> direct-only;
+    callback request-folders();
+    private property <string> folder-name;
+    private property <bool> index-dates;
+    in property <[Detail]> details;
+    in property <bool> reduced-motion;
+    in-out property <int> media-filter;
+    in-out property <int> aspect;
+    in-out property <int> sort-mode;
+    in-out property <int> columns: 6;
+    in-out property <bool> justified;
+    in-out property <bool> groups: true;
+    out property <bool> show-dates: groups && sort-mode < 2;
+    in-out property <bool> info-open;
+    in-out property <bool> options-open;
+    out property <bool> reveal-info: !private-mode && selected >= 0 && selected != masked-index && selected < details.length;
+    out property <length> grid-width: grid.width;
+    out property <length> grid-height: grid.height;
+    out property <bool> collapsed: sidebar.collapsed;
+    private property <length> dock-width: info-open ? clamp(root.width * 0.21, 260px, 340px) : 0px;
+    animate dock-width { duration: root.reduced-motion ? 0ms : 200ms; easing: ease-out; }
+    private property <bool> filtered: aspect != 0 || sort-mode != 0;
+    function reset() {
+        toolbar.cancel-search();
+        folder-id = "";
+        folder-name = "";
+        media-filter = 0;
+        aspect = 0;
+        sort-mode = 0;
+        browse("",false,false,0);
+        keys.focus();
+    }
+    function toggle-info() {
+        info-open = !info-open;
+        options-open = false;
+        keys.focus();
+    }
+    changed columns => { resize-grid(); }
+    changed justified => { resize-grid(); }
+    changed show-dates => { if (!show-dates) {index-dates = false;} resize-grid(); }
+    changed grid-width => { resize-grid(); }
+    changed grid-height => { resize-grid(); }
     out property <bool> searching: toolbar.editing;
-    out property <bool> strip-visible: strip-height > 0px && current >= 0;
+    out property <bool> strip-visible: viewer.strip-visible;
     callback browse(string, bool, bool, int);
     callback reflow(length, length);
     function resize-grid() {
         menu-index = -1;
         if (session > 0 && self.width >= 960px && self.height >= 600px) {
-            reflow(self.width, self.height);
+            reflow(grid.width,grid.height);
             preload(day);
         }
     }
-    changed view-width => { resize-grid(); }
-    changed view-height => { resize-grid(); }
     public function go-page(delta: int) {
         if (!loading && !private-mode && current < 0 && ((delta > 0 && more) || (delta < 0 && page > 0))) {
             menu-index = -1;
@@ -71,7 +121,7 @@ export component Trial inherits Window {
         }
     }
     background: #1d1d20;
-    default-font-family: "Malgun Gothic";
+    default-font-family: "Pretendard";
     default-font-size: 13px;
     in property <int> total;
     in property <bool> library;
@@ -108,11 +158,13 @@ export component Trial inherits Window {
     in property <[string]> titles;
     callback rename-item(int, string);
     callback refresh-item(int);
-    out property <bool> editing: caption.editing;
+    out property <bool> editing: viewer.editing;
     callback preload(int);
     in property <[Day]> days;
     in property <length> total-height;
     in-out property <length> offset;
+    scroll-idle := Timer { interval: 700ms; running: false; triggered => { self.running = false; } }
+    changed offset => { scroll-idle.running = true; scroll-idle.restart(); }
     in-out property <int> selected: -1;
     in-out property <int> current: -1;
     in-out property <float> zoom: 1;
@@ -121,7 +173,7 @@ export component Trial inherits Window {
     private property <length> limit: max(0px, total-height - grid.height);
     out property <int> day: days.length > 0 ? day-at(offset) : 0;
     changed day => { preload(day); }
-    private property <int> row-count: min(days.length, max(1, floor((self.height - 194px) / 34px)));
+    private property <int> row-count: show-dates ? min(days.length, max(1, floor((self.height - 360px) / 32px))) : 0;
     private property <int> first-day: min(max(0, day - floor(row-count / 2)), max(0, days.length - row-count));
     private property <length> dx;
     private property <length> dy;
@@ -134,10 +186,12 @@ export component Trial inherits Window {
         if (catalog-error) { return; }
         menu-index = -1;
         toolbar.cancel-search();
-        caption.cancel-edit();
+        viewer.cancel-edit();
+        options-open = false;
         clear-drop();
         private-mode = !private-mode;
         privacy-changed(private-mode);
+        if (!private-mode && library) {request-folders();}
         if (video) { play-video(!private-mode); }
         keys.focus();
     }
@@ -145,8 +199,9 @@ export component Trial inherits Window {
         if (index >= 0 && index < total && !loading && !catalog-error) {
             menu-index = -1;
             toolbar.cancel-search();
-            caption.cancel-edit();
+            viewer.cancel-edit();
             if (video) { play-video(false); }
+            options-open = false;
             refreshed = false;
             current = index;
             selected = index;
@@ -160,7 +215,7 @@ export component Trial inherits Window {
     }
     public function close-viewer() {
         refreshed = false;
-        caption.cancel-edit();
+        viewer.cancel-edit();
         if (video) { play-video(false); }
         current = -1;
         load(-1);
@@ -179,6 +234,8 @@ export component Trial inherits Window {
                 if (event.text == Key.Escape) { root.clear-drop(); }
                 return accept;
             }
+            if (root.options-open) { root.options-open = false; return accept; }
+            if (event.text == "i" || event.text == "I") { root.toggle-info(); return accept; }
             if (root.menu-index >= 0) {
                 if (event.text == Key.Return) { root.open-at(root.menu-index); }
                 root.menu-index = -1;
@@ -190,7 +247,7 @@ export component Trial inherits Window {
                 if (event.text == Key.RightArrow) { root.open-at(root.current + 1); return accept; }
                 if (event.text == Key.LeftArrow) { root.open-at(root.current - 1); return accept; }
                 if (root.hidden-item) { return reject; }
-                if (!root.library && event.text == Key.F2) { caption.begin-edit(); return accept; }
+                if (!root.library && event.text == Key.F2) { viewer.begin-edit(); return accept; }
                 if (event.text == Key.F5) { root.refresh-item(root.current); return accept; }
                 if (root.video && event.text == Key.Space) { root.paused = !root.paused; return accept; }
                 if (root.video && root.has-sound && (event.text == "m" || event.text == "M")) {
@@ -199,9 +256,13 @@ export component Trial inherits Window {
                 if (event.text == "+") { root.magnify(1.25); return accept; }
                 if (event.text == "-") { root.magnify(0.8); return accept; }
             } else {
-                if (event.modifiers.control && (event.text == "f" || event.text == "F")) { toolbar.focus-search(); return accept; }
+                if (event.modifiers.control && (event.text == "f" || event.text == "F" || event.text == "q" || event.text == "Q")) { toolbar.focus-search(); return accept; }
                 if (event.modifiers.control && event.text == Key.PageDown) { root.go-page(1); return accept; }
                 if (event.modifiers.control && event.text == Key.PageUp) { root.go-page(-1); return accept; }
+                if (event.text == Key.Escape) {
+                    if (root.info-open) { root.toggle-info(); } else { root.selected = -1; }
+                    return accept;
+                }
                 if (event.text == Key.End) { root.scroll-to(root.limit); return accept; }
                 if (event.text == Key.Return && root.selected >= 0) { root.open-at(root.selected); return accept; }
                 if (event.text == Key.DownArrow || event.text == Key.PageDown) {
@@ -216,44 +277,83 @@ export component Trial inherits Window {
         }
     }
 
-    Rectangle {
-        x: 0px; width: 208px;
-        background: #27272b;
-        Text { x: 19px; y: 16px; height: 32px; text: "Lakomics"; font-size: 19px; font-weight: 700; color: #f5f5f7; }
-        Text { x: 20px; y: 64px; height: 24px; text: "저장한 날짜"; color: #b0b0b8; }
-        for i in root.row-count: Rectangle {
+
+    sidebar := Sidebar {
+        x: 0px; y: 0px; height: root.height; total: root.library ? -1 : 1008;
+        active: root.folder-id == "" && !root.favorite && root.query == ""; available: !root.private-mode && !root.loading;
+        search => { toolbar.focus-search(); } all => { root.reset(); } toggled => { keys.focus(); }
+        Text { x: 20px; y: 0px; height: 32px; text: "폴더"; color: !root.index-dates ? #d6d6dc : #a0a0aa; font-size: 12px; vertical-alignment: center; }
+        Path { x: 50px; y: 11px; width: 12px; height: 10px; viewbox-width: 12; viewbox-height: 10; stroke: #b0b0b8; stroke-width: 1.2px;
+            fill: transparent; commands: root.index-dates ? "M1 3L6 8L11 3" : "M1 7L6 2L11 7"; }
+        TouchArea { x: 8px; y: 0px; width: 68px; height: 32px; enabled: root.show-dates; mouse-cursor: pointer;
+            clicked => { root.index-dates = !root.index-dates; } }
+        if root.show-dates: Action {
+            x: sidebar.width - 75px; y: 2px; width: 62px; height: 26px; label: "날짜"; active: root.index-dates;
+            trigger => {root.index-dates = !root.index-dates;}
+        }
+        if !root.private-mode && !root.index-dates: FolderIndex {
+            x: 0px; y: 32px; width: sidebar.width; height: parent.height - 32px;
+            folders: root.folders; ready: root.folders-ready; failed: root.folders-error;
+            selected: root.folder-id; available: !root.loading;
+            pick(index) => {
+                toolbar.cancel-search();
+                root.folder-id = root.folders[index].id;
+                root.folder-name = root.folders[index].name;
+                root.direct-only = true;
+                root.browse("",false,root.oldest,0);
+                keys.focus();
+            }
+        }
+        for i in (root.index-dates ? root.row-count : 0): Rectangle {
             private property <int> index: root.first-day + i;
-            y: 94px + i * 34px; x: 10px; width: 188px; height: 32px; border-radius: 7px;
-            background: index == root.day ? #414147 : date-hit.has-hover ? #333338 : transparent;
-            Text { x: 10px; text: root.days[parent.index].label; color: #f5f5f7; vertical-alignment: center; }
-            Text { x: 138px; width: 36px; text: root.days[parent.index].tiles.length; color: #b0b0b8; horizontal-alignment: right; vertical-alignment: center; }
+            y: 32px + i * 32px; x: 8px; width: sidebar.width - 17px; height: 30px; border-radius: 7px;
+            background: index == root.day ? #424248 : date-hit.has-hover ? #343439 : transparent;
+            Text { x: 20px; text: root.days[parent.index].label; color: #f5f5f7; vertical-alignment: center; }
+            Text { x: parent.width - 46px; width: 36px; text: root.days[parent.index].tiles.length; color: #b0b0b8; horizontal-alignment: right; vertical-alignment: center; }
             date-hit := TouchArea { mouse-cursor: pointer; clicked => { root.scroll-to(root.days[parent.index].top); } }
         }
-        Rectangle { x: 14px; y: parent.height - 92px; width: 180px; height: 1px; background: #38383e; }
-        if root.library: HorizontalLayout {
-            x: 12px; y: parent.height - 83px; height: 34px; width: 184px; spacing: 2px;
-            Action { width: 56px; label: "이전"; enabled: root.page > 0 && !root.loading && !root.private-mode; trigger => { root.go-page(-1); } }
-            Text { text: (root.page + 1) + "쪽"; color: #d6d6dc; vertical-alignment: center; horizontal-alignment: center; }
-            Action { width: 56px; label: "다음"; enabled: root.more && !root.loading && !root.private-mode; trigger => { root.go-page(1); } }
-        }
-        Text { x: 20px; y: parent.height - 40px; height: 26px; text: root.failed ? "일부 이미지 로드 실패" : root.library ? "내 라이브러리  ·  읽기 전용" : "테스트 자료  ·  로컬"; color: #b0b0b8; font-size: 12px; }
     }
     toolbar := Toolbar {
-        x: 208px; y: 0px; width: root.width - self.x; height: 87px;
+        x: sidebar.width; y: 0px; width: root.width - self.x; height: 52px;
         total: root.total; library: root.library; query: root.query; favorite: root.favorite;
         oldest: root.oldest; private-mode: root.private-mode; loading: root.loading;
+        info-open: root.info-open; menu-open: root.options-open; expanded: root.maximized;
+        folder: root.private-mode ? "" : root.folder-name; direct-only: root.direct-only;
+        scope(direct) => { root.direct-only = direct; root.browse(root.query,root.favorite,root.oldest,0); }
+        media: root.media-filter; filtered: root.filtered;
+        sorting: root.sort-mode == 1 ? "오래된순" : root.sort-mode == 2 ? "좋아요순" : root.sort-mode == 3 ? "랜덤" :
+            root.aspect == 1 ? "정사각형" : root.aspect == 2 ? "가로형" : "세로형";
         apply(q, f, o) => { root.browse(q, f, o, 0); }
+        reset => { if (!root.loading) {root.aspect = 0; root.sort-mode = 0; root.browse(root.query,root.favorite,false,0);} }
+        select-media(i) => { root.media-filter = i; root.browse(root.query,root.favorite,root.oldest,0); keys.focus(); }
+        info => { root.toggle-info(); }
+        menu => { root.options-open = !root.options-open; keys.focus(); }
+        minimize => { root.minimized = true; }
+        maximize => { root.maximized = !root.maximized; }
+        quit => { root.close(); }
         privacy => { root.toggle-privacy(); }
         finished => { keys.focus(); }
     }
+    status := GalleryStatus {
+        x: grid.x; y: root.height - 35px; width: grid.width; height: 35px;
+        columns <=> root.columns; selected: root.selected >= 0 && !root.loading;
+        summary: root.library ? "" : root.total == 1008 ? "1,008개 항목" : root.total + "개 항목";
+        open => { root.open-at(root.selected); }
+    }
+    if root.library: HorizontalLayout {
+        x: grid.x + (grid.width - self.width)/2 - 32px; y: root.height - 32px; height: 28px; width: min(228px, grid.width - 248px); spacing: 2px;
+        Action { width: 42px; label: "이전"; enabled: root.page > 0 && !root.loading && !root.private-mode; trigger => { root.go-page(-1); } }
+        Text { text: (root.page + 1) + "쪽 · " + root.total + "개"; color: #b0b0b8; font-size: 12px; vertical-alignment: center; horizontal-alignment: center; }
+        Action { width: 42px; label: "다음"; enabled: root.more && !root.loading && !root.private-mode; trigger => { root.go-page(1); } }
+    }
     if root.total == 0 && !root.loading && !root.catalog-error: Rectangle {
-        x: 208px; width: root.width - 208px; y: 90px; height: root.height - 90px;
+        x: grid.x; width: grid.width; y: grid.y; height: grid.height;
         Text { y: parent.height/2 - 52px; height: 32px; text: "표시할 이미지가 없어요"; color: #d6d6dc; font-size: 16px; horizontal-alignment: center; }
-        Action { enabled: !root.private-mode; x: (parent.width - self.width)/2; y: parent.height/2; height: 34px; width: 124px; label: "필터 초기화"; active: true; trigger => { root.browse("",false,false,0); } }
+        Action { enabled: !root.private-mode; x: (parent.width - self.width)/2; y: parent.height/2; height: 34px; width: 124px; label: "필터 초기화"; active: true; trigger => { root.reset(); } }
     }
     grid := TouchArea {
         enabled: root.total > 0;
-        x: 208px; y: 87px; width: parent.width - self.x; height: parent.height - self.y;
+        x: sidebar.width; y: 52px; width: parent.width - self.x - root.dock-width; height: parent.height - self.y - 35px;
         scroll-event(e) => { root.scroll-to(root.offset - e.delta-y); return accept; }
         Rectangle {
         clip: true;
@@ -262,10 +362,16 @@ export component Trial inherits Window {
             private property <Day> group: root.days[root.day + n];
             x: 16px; y: 4px + group.top - root.offset;
             height: group.height;
-            Text { x: 0px; y: 0px; height: 44px; text: parent.group.label; color: #f5f5f7; font-weight: 700; vertical-alignment: center; }
+            if root.show-dates: HorizontalLayout {
+                x: 0px; y: 0px; height: 44px; width: 150px; spacing: 9px;
+                Text { width: self.preferred-width; text: root.days[root.day + n].label; color: #f5f5f7; font-size: 14px; font-weight: 700; vertical-alignment: center; horizontal-stretch: 0; }
+                Text { horizontal-alignment: left; text: root.days[root.day + n].tiles.length + "개"; color: #b0b0b8; font-size: 12px; vertical-alignment: center; }
+            }
             for tile[i] in group.tiles: Rectangle {
                 private property <int> index: parent.group.first + i;
                 x: tile.left; y: tile.top; width: tile.w; height: tile.h;
+                // Images already fit the computed tile. A rounded clip allocates a
+                // separate offscreen surface for each visible thumbnail in FemtoVG.
                 background: #27272b;
                 private property <bool> masked: root.private-mode || index == root.masked-index;
                 if !masked: Image { width: parent.width; height: parent.height; source: root.previews[parent.index]; image-fit: cover; }
@@ -275,15 +381,22 @@ export component Trial inherits Window {
                     background: #151517dd; border-radius: 4px;
                     Text { text: "▶  영상"; color: #f5f5f7; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
                 }
-                if !masked && root.likes[index]: Rectangle {
-                    x: parent.width - 27px; y: 7px; width: 20px; height: 20px; border-radius: 5px; background: #151517cc;
-                    Text { text: "♥"; color: #f5f5f7; horizontal-alignment: center; vertical-alignment: center; }
+                if !masked && root.likes[index]: Path {
+                    x: parent.width - 26px; y: 9px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
+                    commands: "M8 14 L2.2 8.4 C-1.2 4 4.2 -0.2 8 4.1 C11.8 -0.2 17.2 4 13.8 8.4 Z";
+                    fill: #ff5e58; stroke: #fff; stroke-width: 0.8px;
                 }
                 if root.selected == index: Rectangle {
-                    x: 8px; y: 8px; width: 19px; height: 19px; border-radius: 10px; background: #f5f5f7;
-                    Path { x: 4px; y: 4px; width: 11px; height: 11px; viewbox-width: 12; viewbox-height: 12; stroke: #1d1d20; stroke-width: 2px; commands: "M1 6 L5 10 L11 2"; }
+                    border-width: 2px; border-color: #141418; background: #d4d4da14;
+                    for c in 4: Path {
+                        x: mod(c,2) == 1 ? parent.width - 15px : 4px;
+                        y: c < 2 ? 4px : parent.height - 15px;
+                        width: 11px; height: 11px; viewbox-width: 11; viewbox-height: 11; fill: transparent;
+                        stroke: #f5f5f7; stroke-width: 2px;
+                        commands: c == 0 ? "M1 11V1H11" : c == 1 ? "M0 1H10V11" : c == 2 ? "M1 0V10H11" : "M0 10H10V0";
+                    }
                 }
-                TouchArea {
+                tile-hit := TouchArea {
                     mouse-cursor: pointer;
                     pointer-event(e) => {
                         if (e.button == PointerEventButton.right && e.kind == PointerEventKind.down && !root.loading) {
@@ -298,13 +411,38 @@ export component Trial inherits Window {
                     clicked => { toolbar.cancel-search(); root.selected = parent.index; keys.focus(); }
                     double-clicked => { root.open-at(parent.index); }
                 }
+                Rectangle {
+                    visible: !parent.masked && (tile-hit.has-hover || quick.has-hover) && tile.w >= 60px && tile.h >= 48px;
+                    x: parent.width - 28px; y: parent.height - 28px; width: 24px; height: 24px; background: #0b0b0bcc; border-radius: 4px;
+                    Path { x: 4px; y: 4px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
+                        fill: transparent; stroke: #fff; stroke-width: 1.2px;
+                        commands: "M11 6.5A4.5 4.5 0 1 0 2 6.5A4.5 4.5 0 1 0 11 6.5 M10 10L14 14 M4 6.5H9 M6.5 4V9"; }
+                    quick := TouchArea { mouse-cursor: pointer; clicked => { root.open-at(root.days[root.day + n].first + i); } }
+                }
             }
         }
         Rectangle {
             visible: root.limit > 0px;
-            x: parent.width - 10px; width: 4px; height: 38px;
-            y: (parent.height - self.height) * root.offset / max(1px, root.limit);
-            background: #787880; border-radius: 2px;
+            x: parent.width - 18px; width: 18px;
+            private property <bool> active: track.has-hover || track.pressed;
+            thumb := Rectangle {
+                width: parent.active ? 9px : 4px; height: 38px;
+                y: (parent.height - self.height) * root.offset / max(1px, root.limit);
+                background: parent.active ? #d4d4da : #787880;
+                border-radius: 5px; opacity: parent.active || scroll-idle.running ? 1 : 0;
+                animate width, opacity { duration: root.reduced-motion ? 0ms : 140ms; easing: ease-out; }
+            }
+            if track.pressed: Rectangle {
+                x: -128px; y: thumb.y; width: 120px; height: 36px; border-radius: 7px; background: #333338;
+                Text { color: #f5f5f7; text: root.show-dates ? root.days[root.day].label : round(root.offset / max(1px,root.limit)*100) + "%";
+                    vertical-alignment: center; horizontal-alignment: center; }
+            }
+            track := TouchArea {
+                mouse-cursor: pointer;
+                function jump() {root.scroll-to((self.mouse-y - 19px) / max(1px, self.height - 38px) * root.limit);}
+                pointer-event(e) => {if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {jump();}}
+                moved => {if (self.pressed) {jump();}}
+            }
         }
         }
     }
@@ -316,93 +454,58 @@ export component Trial inherits Window {
             VerticalLayout {
                 padding: 8px; spacing: 2px;
                 Action { label: "뷰어에서 열기"; trigger => { root.open-at(root.menu-index); } }
-                Action { label: root.favorite ? "전체 보기" : "즐겨찾기만 보기"; enabled: !root.private-mode; trigger => { root.menu-index = -1; root.browse(root.query,!root.favorite,root.oldest,0); } }
+                Action { label: root.favorite ? "전체 보기" : "좋아요만 보기"; enabled: !root.private-mode; trigger => { root.menu-index = -1; root.browse(root.query,!root.favorite,root.oldest,0); } }
                 Action { label: root.private-mode ? "비공개 해제" : "비공개 모드"; trigger => { root.toggle-privacy(); } }
             }
         }
     }
-    if root.current >= 0: Rectangle {
-        background: #111113;
-        clip: true;
-        if !root.hidden-item && !root.video: Image {
-            width: parent.width * root.zoom; height: (parent.height - 56px - root.strip-height) * root.zoom;
-            x: (parent.width - self.width) / 2 + root.dx;
-            y: (parent.height - root.strip-height - self.height) / 2 + root.dy + 28px;
-            source: root.original; image-fit: contain;
-        }
-        if root.video && !root.hidden-item: Image {
-            y: 56px; width: parent.width; height: parent.height - self.y - root.strip-height;
-            source: root.frame-number > 0 ? root.video-frame : root.previews[root.video-index];
-            image-fit: contain;
-        }
-        if root.hidden-item || (root.video && root.video-error): Text {
-            text: root.hidden-item ? "비공개" : "영상을 재생할 수 없어요";
-            color: #f5f5f7; horizontal-alignment: center; vertical-alignment: center;
-        }
-        drag := TouchArea {
-            private property <length> start-x;
-            private property <length> start-y;
-            clicked => { if (root.video && !root.hidden-item) { root.paused = !root.paused; } }
-            mouse-cursor: root.zoom > 1 ? move : default;
-            pointer-event(e) => {
-                if (e.kind == PointerEventKind.down) { start-x = self.mouse-x - root.dx; start-y = self.mouse-y - root.dy; }
-            }
-            moved => {
-                if (self.pressed && root.zoom > 1) {
-                    root.dx = clamp(self.mouse-x - start-x, -self.width * (root.zoom - 1) / 2, self.width * (root.zoom - 1) / 2);
-                    root.dy = clamp(self.mouse-y - start-y, -self.height * (root.zoom - 1) / 2, self.height * (root.zoom - 1) / 2);
-                }
-            }
-            scroll-event(e) => {
-                if (e.modifiers.control) { root.magnify(Math.exp(e.delta-y / 500px)); }
-                else { root.open-at(root.current + (e.delta-y > 0px ? -1 : 1)); }
-                return accept;
-            }
-        }
-        if root.strip-visible: Filmstrip {
-            y: parent.height - root.strip-height; height: root.strip-height; width: parent.width;
-            current: root.current; total: root.total; previews: root.previews;
-            private-mode: root.private-mode; masked-index: root.masked-index; video-index: root.video-index;
-            open(index) => { root.open-at(index); }
-        }
-        Rectangle {
-            y: 0px; height: 56px; background: #1d1d20;
-            Action { x: 14px; y: 10px; width: 80px; height: 36px; label: "‹  목록"; trigger => { root.close-viewer(); } }
-            Text { x: 90px; width: 88px; text: (root.current + 1) + "   /   " + (root.total); color: #f5f5f7; vertical-alignment: center; }
-            Action { x: root.width - 502px; y: 10px; width: 60px; height: 36px; label: "이전"; trigger => { root.open-at(root.current - 1); } }
-            if !root.hidden-item: Action {
-                x: root.width - 440px; y: 10px; width: 100px; height: 36px;
-                label: root.video ? (root.paused ? "재생" : "일시 정지") : round(root.zoom * 100) + "%";
-                trigger => { if (root.video) { root.paused = !root.paused; } else { root.magnify(0.1); } }
-            }
-            Action { x: root.width - 338px; y: 10px; width: 60px; height: 36px; label: "다음"; trigger => { root.open-at(root.current + 1); } }
-            Action { x: root.width - 274px; y: 10px; width: 120px; height: 36px; active: root.private-mode; label: root.private-mode ? "비공개 해제   F8" : "비공개 모드   F8"; trigger => { root.toggle-privacy(); } }
-            if root.video && root.has-sound && !root.hidden-item: Action {
-                x: root.width - 150px; y: 10px; width: 78px; height: 36px;
-                active: root.sound-on && !root.audio-error;
-                label: root.audio-error ? "소리 오류" : root.sound-on ? "소리 끄기" : "소리 켜기";
-                trigger => { root.sound-on = !root.sound-on; }
-            }
-            Action { x: root.width - 70px; y: 10px; width: 64px; height: 36px; label: "닫기"; trigger => { root.close-viewer(); } }
-        }
-    }
-    caption := Caption {
-        visible: root.current >= 0 && !root.hidden-item && !root.library;
-        x: 180px; y: 10px; width: root.width - 800px; height: 36px;
-        value: self.visible ? root.titles[root.current] : "";
+    viewer := ViewerControls {
+        x: 0px; y: 0px; width: root.width - root.dock-width; height: root.height;
+        visible: root.current >= 0;
+        current: root.current; total: root.total; strip-on: root.strip-on;
+        library: root.library; hidden-item: root.hidden-item; private-mode: root.private-mode;
+        masked-index: root.masked-index; video-index: root.video-index;
+        previews: root.previews; original: root.original;
+        video-frame: root.video-frame; frame-number: root.frame-number; video-error: root.video-error;
+        paused <=> root.paused; sound-on <=> root.sound-on;
+        has-sound: root.has-sound; audio-error: root.audio-error;
+        zoom <=> root.zoom; dx <=> root.dx; dy <=> root.dy;
+        title: self.visible && !root.hidden-item ? root.titles[root.current] : "";
+        refreshed: root.refreshed;
+        magnify(factor) => { root.magnify(factor); }
+        open(index) => { root.open-at(index); }
+        close => { root.close-viewer(); }
         save(title) => { root.rename-item(root.current, title); }
         finished => { keys.focus(); }
         privacy => { root.toggle-privacy(); }
         refresh => { root.refresh-item(root.current); }
+        artist: root.reveal-info ? root.details[root.selected].artist : "";
+        collected: root.reveal-info ? root.details[root.selected].collected : "";
+        info-open: root.info-open; info => { root.toggle-info(); }
+        reduced-motion: root.reduced-motion;
     }
-    if root.library && root.current >= 0 && !root.hidden-item: Text {
-        x: 185px; y: 10px; width: root.width - 810px; height: 36px;
-        text: root.titles[root.current]; color: #f5f5f7; overflow: elide; vertical-alignment: center;
+    if root.dock-width > 0px: Inspector {
+        x: root.width - root.dock-width; y: root.current >= 0 ? 0px : 52px;
+        width: clamp(root.width * 0.21, 260px, 340px); height: root.height - self.y;
+        library: root.library;
+        selected: root.selected >= 0; viewing: root.current >= 0;
+        masked: root.private-mode || (root.selected >= 0 && root.selected == root.masked-index);
+        title: root.reveal-info ? root.titles[root.selected] : "";
+        liked: root.reveal-info && root.likes[root.selected];
+        detail: root.reveal-info ? root.details[root.selected] : {artist:"",handle:"",published:"",file:"",collected:"",filename:"",kind:""};
+        close-panel => { root.toggle-info(); }
+        open => { if (root.current >= 0) {root.close-viewer();} else {root.open-at(root.selected);} }
+        search-artist(name) => { if (!root.loading) {root.browse(name,false,root.oldest,0);} }
     }
-    if root.current >= 0 && !root.hidden-item: Action {
-        x: root.width - 614px; y: 10px; width: 106px; height: 36px;
-        label: root.refreshed ? "갱신 완료" : "새로 고침   F5";
-        trigger => { root.refresh-item(root.current); }
+    if root.options-open: Rectangle {
+        TouchArea { clicked => { root.options-open = false; } scroll-event(_) => { root.options-open = false; return accept; } }
+        Options {
+            x: root.width - self.width - 148px; y: 44px;
+            sort-mode <=> root.sort-mode; aspect <=> root.aspect; justified <=> root.justified;
+            groups <=> root.groups; favorite: root.favorite; private-mode: root.private-mode; loading: root.loading;
+            apply(f) => { root.browse(root.query,f,root.sort-mode == 1,0); }
+            privacy => { root.toggle-privacy(); }
+        }
     }
     if root.hover-drop && root.can-drop: Rectangle {
         x: (root.width - self.width)/2; y: root.height - 84px; width: 336px; height: 48px;
@@ -435,6 +538,8 @@ export component Trial inherits Window {
             horizontal-alignment: center; vertical-alignment: center;
         }
         TouchArea { }
+        WindowMoveArea { y: 0px; height: 52px; }
+        Action { x: root.width - 88px; y: 12px; height: 28px; width: 80px; label: "닫기"; trigger => { root.close(); } }
     }
     // The optional desktop probe reads just these cell centres during scrolling.
     if root.probe-step > 0: Rectangle {

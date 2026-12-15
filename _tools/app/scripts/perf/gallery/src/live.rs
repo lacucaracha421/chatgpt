@@ -103,6 +103,22 @@ async fn inspect(app: &Trial, start: Instant) {
     assert!(app.get_oldest() && app.get_total() > 0);
     assert!(app.get_days().iter().map(|day| day.label).is_sorted());
     println!("Page 2 {second}, matching title, {liked} favorites and oldest order passed");
+    ready(app, || app.get_folders_ready() || app.get_folders_error()).await;
+    assert!(!app.get_folders_error());
+    let folders = app.get_folders();
+    if let Some(folder) = folders.row_data(0) {
+        let expected = folder.count.min(super::library::PAGE_SIZE as i32);
+        app.set_folder_id(folder.id);
+        app.set_direct_only(false);
+        app.invoke_browse(Default::default(), false, false, 0);
+        ready(app, || !app.get_loading()).await;
+        assert_eq!(app.get_total(), expected);
+        assert_eq!(app.get_details().row_count(), expected as usize);
+        println!(
+            "{} eligible folders, first subtree count matches the page.",
+            folders.row_count()
+        );
+    }
     app.invoke_toggle_privacy();
     assert!(app
         .get_previews()

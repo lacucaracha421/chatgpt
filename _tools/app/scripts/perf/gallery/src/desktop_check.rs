@@ -60,6 +60,39 @@ pub fn run(app: &Trial, folder: PathBuf) {
             window.dispatch_event(WindowEvent::KeyPressed { text: text.into() });
         };
         wait("tiles", || app.get_thumb_decodes() >= 83).await;
+        capture(app, &folder.join("gallery.jpg"));
+        click(app, 80., 283., Left);
+        assert!(app.get_direct_only() && app.get_total() == 252);
+        click(app, 579., 26., Left);
+        assert!(!app.get_direct_only() && app.get_total() == 756);
+        delay(160).await;
+        capture(app, &folder.join("folders.jpg"));
+        click(app, 38., 172., Left);
+        assert_eq!(app.get_total(), 1008);
+        click(app, 1270., 360., Left);
+        assert!(app.get_offset() > 0.);
+        key(Key::Home);
+        wait("visible after scrub", || {
+            app.get_previews().row_data(0).unwrap().size().width > 0
+        })
+        .await;
+        click(app, 275., 180., Left);
+        click(app, 1150., 26., Left);
+        assert!(app.get_info_open() && app.get_reveal_info());
+        delay(250).await;
+        capture(app, &folder.join("info.jpg"));
+        key(Key::F8);
+        assert!(!app.get_reveal_info());
+        key(Key::F8);
+        window.dispatch_event(WindowEvent::KeyPressed { text: "i".into() });
+        assert!(!app.get_info_open());
+        delay(240).await;
+        click(app, 180., 26., Left);
+        assert!(app.get_collapsed());
+        delay(220).await;
+        capture(app, &folder.join("collapsed.jpg"));
+        click(app, 26., 26., Left);
+        assert!(!app.get_collapsed());
         search("장면 000");
         key(Key::Return);
         assert_eq!(app.get_total(), 9);
@@ -74,6 +107,10 @@ pub fn run(app: &Trial, folder: PathBuf) {
         click(app, 334., 201., Left);
         assert_eq!(app.get_current(), 0);
         wait("image", || app.get_loaded() == 0).await;
+        window.dispatch_event(WindowEvent::PointerMoved {
+            position: LogicalPosition::new(724., 755.),
+        });
+        delay(220).await;
         assert!(app.get_strip_visible());
         click(app, 724., 755., Left);
         assert_eq!(app.get_current(), 1);
@@ -87,10 +124,29 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert_eq!(app.get_total(), 0);
         delay(80).await;
         capture(app, &folder.join("empty.jpg"));
-        click(app, 740., 465., Left);
+        click(app, 740., 425., Left);
         assert_eq!(app.get_total(), 1008);
-        click(app, 610., 42., Left);
-        click(app, 773., 42., Left);
+        click(app, 1256., 784., Left);
+        assert_eq!(app.get_columns(), 5);
+        click(app, 1105., 26., Left);
+        assert!(app.get_options_open());
+        delay(180).await;
+        capture(app, &folder.join("options.jpg"));
+        click(app, 1012., 106., Left);
+        delay(80).await;
+        assert!(app.get_justified());
+        click(app, 1092., 360., Left);
+        delay(100).await;
+        assert!(!app.get_show_dates());
+        click(app, 1092., 360., Left);
+        click(app, 896., 276., Left);
+        assert_eq!(app.get_aspect(), 1);
+        click(app, 790., 276., Left);
+        click(app, 884., 193., Left);
+        click(app, 1092., 440., Left);
+        key(Key::Escape);
+        delay(220).await;
+        capture(app, &folder.join("justified.jpg"));
         assert!(app.get_favorite() && app.get_oldest());
         assert!(app.get_likes().iter().all(|f| f) && app.get_total() > 0);
         println!(
@@ -125,7 +181,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         capture(app, &folder.join("narrow.jpg"));
         let weak = app.as_weak();
         app.on_browse(move |_, _, _, page| weak.unwrap().set_page(page));
-        click(app, 168., 534., Left);
+        click(app, 648., 582., Left);
         assert_eq!(app.get_page(), 1);
         let size = folder.join("test-window.txt");
         window_state::save(app, &size);

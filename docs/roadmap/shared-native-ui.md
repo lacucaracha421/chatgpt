@@ -144,6 +144,35 @@ activation before the check reaches minimize. The three 1,008 image passes retur
 11,520 pixels. Scroll time was 6.996 s at the median (6.990–7.182 s).
 These results use the renderer callback clock described above.
 
+### Graphite Assets workspace
+
+On 2026-12-15 the Windows trial took its next reference from the shipping
+React Assets screen in local preview mode. Both renderers used the same
+generated pictures at 1280 × 800. Visual review covered the index, title row,
+selection, information dock, view menu and viewer. The [Graphite trial guide](../../_tools/app/scripts/perf/gallery/README.md#graphite-workspace)
+lists controls and shortcuts. The trial stays separate from the shipping app.
+
+- The desktop check exercised direct folder membership and descendants, the
+  date scrubber, density, layout, aspect and sort controls, privacy in the
+  dock, search, strip navigation and resize down to 960 × 600.
+- The hidden library check found 34 eligible folders. The first folder's
+  descendant count agreed with the returned page. All 168 thumbnails and
+  three originals on page one passed, as did paging and search. The database
+  and both WAL sidecars retained their sizes and modification times.
+- Three passes over the same 1,008 generated pairs returned to 11,520 pixels.
+  The median renderer-paced scroll time was 9.598 s with individual rounded
+  clips and 7.011 s (6.997–7.056 s) after removing them. The preceding trial
+  took 6.996 s. Keep square thumbnail corners until the renderer can match
+  the PC treatment without the extra layers.
+- The new window passed size restore. The foreground prerequisite for the
+  separate minimize check failed before minimization. Recheck it with the
+  trial active. Audible output and a real Explorer drop remain unverified.
+
+Remaining differences include independent rows for small date groups, the
+read-only subset of the information dock, the asset-only search and the
+unavailable destinations. Continue with the artist, album and unsorted
+views, plus selection actions that work without catalog writes.
+
 **Keep the trial on Windows.** Obtain a common presentation trace and check
 the installed client separately. Linux and tablet verification remain open.
 

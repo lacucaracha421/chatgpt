@@ -1,0 +1,274 @@
+import { Caption } from "caption.slint";
+import { Filmstrip } from "filmstrip.slint";
+
+// The image remains the same size as each independent overlay comes and goes.
+component ViewerButton inherits Rectangle {
+    in property <string> label;
+    in property <string> icon;
+    in property <bool> active;
+    callback trigger();
+    width: 36px;
+    height: 36px;
+    border-radius: 7px;
+    background: hit.pressed ? #404047 : active ? #424248 : hit.has-hover ? #343439 : transparent;
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { trigger(); }
+    Path {
+        x: 6px; y: 6px; width: 24px; height: 24px;
+        viewbox-width: 24; viewbox-height: 24;
+        commands: root.icon;
+        fill: transparent;
+        stroke: root.active || hit.has-hover ? #f5f5f7 : #d6d6dc;
+        stroke-width: 1.6px;
+    }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { root.trigger(); } }
+}
+
+component ViewerEdge inherits TouchArea {
+    in property <bool> previous;
+    in property <bool> shown;
+    in property <bool> reduced-motion;
+    callback navigate();
+    width: 96px;
+    enabled: shown;
+    visible: self.opacity > 0;
+    opacity: shown ? 1 : 0;
+    animate opacity { duration: root.reduced-motion ? 0ms : 180ms; easing: ease-out; }
+    accessible-role: button;
+    accessible-label: previous ? "이전 자산" : "다음 자산";
+    accessible-action-default => { if (shown) { navigate(); } }
+    mouse-cursor: pointer;
+    clicked => { navigate(); }
+    Rectangle { background: root.has-hover ? #ffffff08 : transparent; }
+    Path {
+        x: 34px; y: (parent.height - 28px) / 2; width: 28px; height: 28px;
+        viewbox-width: 24; viewbox-height: 24;
+        commands: root.previous ? "M15.75 19.5 L8.25 12 L15.75 4.5" : "M8.25 4.5 L15.75 12 L8.25 19.5";
+        fill: transparent; stroke: root.has-hover ? #f5f5f7 : #ffffff8c; stroke-width: 1.8px;
+    }
+}
+
+export component ViewerControls inherits Rectangle {
+    in property <int> current: -1;
+    in property <int> total;
+    in property <bool> strip-on;
+    in property <bool> library;
+    in property <bool> private-mode;
+    in property <bool> hidden-item;
+    in property <int> masked-index: -1;
+    in property <int> video-index: -1;
+    in property <[image]> previews;
+    in property <image> original;
+    in property <image> video-frame;
+    in property <int> frame-number;
+    in property <bool> video-error;
+    in-out property <bool> paused;
+    in-out property <bool> sound-on;
+    in property <bool> has-sound;
+    in property <bool> audio-error;
+    in-out property <float> zoom: 1;
+    in-out property <length> dx;
+    in-out property <length> dy;
+    in property <string> title;
+    in property <string> artist;
+    in property <string> collected;
+    in property <bool> refreshed;
+    in property <bool> info-open;
+    in property <bool> reduced-motion;
+    out property <bool> editing: caption.editing;
+    callback open(int);
+    callback close();
+    callback save(string);
+    callback finished();
+    callback privacy();
+    callback refresh();
+    callback info();
+    callback magnify(float);
+    public function begin-edit() { caption.begin-edit(); }
+    public function cancel-edit() { caption.cancel-edit(); }
+
+    private property <bool> video: current >= 0 && current == video-index && !hidden-item;
+    private property <bool> playing: video && !paused && !video-error;
+    // Mirror the PC viewerZones sizes, including minimums for the docked stage.
+    private property <bool> pointing: stage.has-hover && !stage.pressed;
+    private property <length> side-zone: max(96px, self.width * 0.12);
+    private property <bool> show-top: editing || refreshed || (!playing && pointing && stage.mouse-y <= max(96px, self.height * 0.15));
+    private property <bool> near-bottom: pointing && self.height - stage.mouse-y <= max(210px, self.height * 0.15);
+    private property <bool> allow-strip: current >= 0 && total > 1 && strip-on && zoom == 1 && !hidden-item;
+    out property <bool> strip-visible: allow-strip && !playing && (video || near-bottom);
+    private property <length> edge-bottom: (allow-strip ? 154px : 0px) + (video ? 72px : 0px);
+
+    background: #0b0b0b;
+    clip: true;
+    if !root.hidden-item && !root.video: Image {
+        width: parent.width * root.zoom; height: parent.height * root.zoom;
+        x: (parent.width - self.width) / 2 + root.dx;
+        y: (parent.height - self.height) / 2 + root.dy;
+        source: root.original; image-fit: contain;
+    }
+    if root.video: Image {
+        width: parent.width; height: parent.height;
+        source: root.frame-number > 0 ? root.video-frame : root.previews[root.video-index];
+        image-fit: contain;
+    }
+    if root.hidden-item || (root.video && root.video-error): Text {
+        text: root.hidden-item ? "비공개" : "영상을 재생할 수 없어요";
+        color: #f5f5f7; horizontal-alignment: center; vertical-alignment: center;
+    }
+
+    stage := TouchArea {
+        private property <length> start-x;
+        private property <length> start-y;
+        clicked => { if (root.video) { root.paused = !root.paused; } }
+        mouse-cursor: root.zoom > 1 ? move : default;
+        pointer-event(e) => {
+            if (e.kind == PointerEventKind.down) { start-x = self.mouse-x - root.dx; start-y = self.mouse-y - root.dy; }
+        }
+        moved => {
+            if (self.pressed && root.zoom > 1) {
+                root.dx = clamp(self.mouse-x - start-x, -self.width * (root.zoom - 1) / 2, self.width * (root.zoom - 1) / 2);
+                root.dy = clamp(self.mouse-y - start-y, -self.height * (root.zoom - 1) / 2, self.height * (root.zoom - 1) / 2);
+            }
+        }
+        scroll-event(e) => {
+            if (e.modifiers.control) {
+                let before = root.zoom;
+                root.magnify(Math.exp(e.delta-y / 500px));
+                let ratio = root.zoom / before;
+                if (root.zoom > 1) {
+                    root.dx = (self.mouse-x - self.width/2) * (1 - ratio) + root.dx * ratio;
+                    root.dy = (self.mouse-y - self.height/2) * (1 - ratio) + root.dy * ratio;
+                }
+            } else { root.open(root.current + (e.delta-y > 0px ? -1 : 1)); }
+            return accept;
+        }
+
+        ViewerEdge {
+            x: 0px; y: 56px; height: stage.height - self.y - root.edge-bottom;
+            previous: true; reduced-motion: root.reduced-motion;
+            shown: root.current > 0 && !root.playing && root.pointing && stage.mouse-x <= root.side-zone;
+            navigate => { root.open(root.current - 1); }
+        }
+        ViewerEdge {
+            x: stage.width - self.width; y: 56px; height: stage.height - self.y - root.edge-bottom;
+            reduced-motion: root.reduced-motion;
+            shown: root.current + 1 < root.total && !root.playing && root.pointing && stage.mouse-x >= stage.width - root.side-zone;
+            navigate => { root.open(root.current + 1); }
+        }
+
+        if root.allow-strip: Filmstrip {
+            visible: self.opacity > 0;
+            opacity: root.strip-visible ? 1 : 0;
+            animate opacity { duration: root.reduced-motion ? 0ms : 200ms; easing: ease-out; }
+            y: stage.height - self.height - 12px; height: 140px; width: stage.width;
+            current: root.current; total: root.total; previews: root.previews;
+            private-mode: root.private-mode; masked-index: root.masked-index; video-index: root.video-index;
+            open(index) => { root.open(index); }
+        }
+
+        if root.video && !root.video-error: Rectangle {
+            x: 16px; y: stage.height - self.height - (root.strip-visible ? 152px : 16px);
+            height: 40px; width: root.has-sound ? 84px : 40px;
+            background: #0b0b0bbd; border-radius: 7px;
+            visible: root.paused || root.near-bottom;
+            ViewerButton {
+                x: 2px; y: 2px;
+                label: root.paused ? "재생" : "일시 정지";
+                icon: root.paused ? "M7 4 L20 12 L7 20 Z" : "M7 4 H10 V20 H7 Z M14 4 H17 V20 H14 Z";
+                trigger => { root.paused = !root.paused; }
+            }
+            if root.has-sound: ViewerButton {
+                x: 46px; y: 2px;
+                label: root.audio-error ? "소리 오류" : root.sound-on ? "소리 끄기" : "소리 켜기";
+                icon: "M3 9 H7 L12 5 V19 L7 15 H3 Z " + (root.audio-error ? "M18 6 V14 M18 16 V18" : root.sound-on ? "M15 8 Q19 12 15 16 M18 5 Q25 12 18 19" : "M16 9 L22 15 M16 15 L22 9");
+                trigger => { root.sound-on = !root.sound-on; }
+            }
+        }
+
+        Rectangle {
+            y: 0px; height: 96px;
+            visible: self.opacity > 0;
+            opacity: root.show-top ? 1 : 0;
+            animate opacity { duration: root.reduced-motion || root.editing ? 0ms : 180ms; easing: ease-out; }
+            background: @linear-gradient(180deg, #000000b8 0%, #00000073 55%, transparent 100%);
+            TouchArea { y: 0px; height: 56px; }
+            top := Rectangle {
+                y: 0px; height: 56px;
+                position := Text {
+                    x: 16px; width: self.preferred-width;
+                    text: root.current + 1; font-size: 12px; font-weight: 600;
+                    color: #f5f5f7; vertical-alignment: center;
+                }
+                count := Text {
+                    x: position.x + position.width + 4px; width: self.preferred-width;
+                    text: "/ " + root.total; font-size: 12px;
+                    color: #b0b0b8; vertical-alignment: center;
+                }
+                caption := Caption {
+                    visible: !root.hidden-item && !root.library;
+                    x: count.x + count.width + 2px; y: 10px;
+                    width: actions.x - self.x - 12px; height: 36px;
+                    value: root.title;
+                    save(title) => { root.save(title); }
+                    finished => { root.finished(); }
+                    privacy => { root.privacy(); }
+                    refresh => { root.refresh(); }
+                }
+                if root.library && !root.hidden-item: Rectangle {
+                    x: count.x + count.width + 12px;
+                    width: actions.x - self.x - 12px;
+                    Text {
+                        y: root.collected == "" ? 18px : 8px; height: 20px;
+                        text: root.artist == "" ? root.title : root.artist;
+                        font-weight: 600; font-size: 14px; color: #f5f5f7;
+                        overflow: elide; vertical-alignment: center;
+                    }
+                    Text {
+                        y: 31px; height: 16px; text: root.collected;
+                        font-size: 12px; color: #b0b0b8;
+                        overflow: elide; vertical-alignment: center;
+                    }
+                }
+                actions := Rectangle {
+                    x: top.width - self.width - 16px; width: 240px;
+                    if !root.hidden-item && !root.video: Rectangle {
+                        y: 10px; width: 48px; height: 36px; x: 0px;
+                        background: reset.has-hover ? #343439 : transparent; border-radius: 7px;
+                        Text {
+                            text: round(root.zoom * 100) + "%"; font-size: 12px;
+                            color: #d6d6dc; vertical-alignment: center; horizontal-alignment: center;
+                        }
+                        reset := TouchArea {
+                            accessible-role: button; accessible-label: "확대 초기화";
+                            accessible-action-default => { root.magnify(0.1); }
+                            mouse-cursor: pointer; clicked => { root.magnify(0.1); }
+                        }
+                    }
+                    if !root.hidden-item: ViewerButton {
+                        x: 60px; y: 10px;
+                        label: root.refreshed ? "갱신 완료" : "새로 고침";
+                        icon: root.refreshed ? "M4 12 L10 18 L20 5" : "M20 11 A8 8 0 1 0 19 16 M20 4 V11 H13";
+                        trigger => { root.refresh(); }
+                    }
+                    ViewerButton {
+                        x: 108px; y: 10px; active: root.private-mode;
+                        label: root.private-mode ? "비공개 해제" : "비공개 모드";
+                        icon: root.private-mode ? "M4 4 L20 20 M9 6 Q17 4 22 12 L19 16 M5 8 L2 12 Q7 21 16 17" : "M2 12 Q12 -2 22 12 Q12 26 2 12 Z M15 12 A3 3 0 1 0 9 12 A3 3 0 1 0 15 12";
+                        trigger => { root.privacy(); }
+                    }
+                    if !root.hidden-item: ViewerButton {
+                        x: 156px; y: 10px; label: "정보"; active: root.info-open;
+                        icon: "M21 12 A9 9 0 1 0 3 12 A9 9 0 1 0 21 12 M11 11 H12 V16 H13 M12 7 V8.5";
+                        trigger => { root.info(); }
+                    }
+                    ViewerButton {
+                        x: 204px; y: 10px; label: "감상 화면 닫기";
+                        icon: "M6 6 L18 18 M18 6 L6 18";
+                        trigger => { root.close(); }
+                    }
+                }
+            }
+        }
+    }
+}
