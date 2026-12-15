@@ -5,17 +5,38 @@ use crate::{MpvEvent, MpvEventProperty, MPV_EVENT_PROPERTY_CHANGE, MPV_FORMAT_IN
 use std::cell::Cell;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 
-pub(super) const OPTIONS: &[(&str, &str)] = &[
-    // Let mpv schedule frames without waiting for presentation in render().
-    ("video-timing-offset", "0"),
-    // Software decoding needs no auxiliary GPU device or interop probes.
-    ("gpu-hwdec-interop", "no"),
-    ("gpu-shader-cache", "no"),
-];
+/// Windows gallery decoding policies. Copy mode also works in an OpenGL
+/// context without D3D texture sharing. Direct NVDEC needs CUDA interop.
+#[derive(Clone, Copy, Debug, Default)]
+pub enum VideoDecoder {
+    #[default]
+    Balanced,
+    Software,
+    D3d11,
+    Nvdec,
+}
+
+impl VideoDecoder {
+    pub(super) fn options(self) -> [(&'static str, &'static str); 4] {
+        let (hwdec, codecs, interop) = match self {
+            Self::Balanced => ("d3d11va-copy", "hevc,vp9,av1", "no"),
+            Self::Software => ("no", "all", "no"),
+            Self::D3d11 => ("d3d11va-copy", "all", "no"),
+            Self::Nvdec => ("nvdec", "all", "cuda"),
+        };
+        [
+            ("hwdec", hwdec),
+            ("hwdec-codecs", codecs),
+            ("gpu-hwdec-interop", interop),
+            ("gpu-shader-cache", "no"),
+        ]
+    }
+}
 
 pub(super) const OPENGL_INIT_PARAMS: c_int = 2;
 const OPENGL_FBO: c_int = 3;
-const BLOCK_FOR_TARGET_TIME: c_int = 12;
+pub(super) const BLOCK_FOR_TARGET_TIME: c_int = 12;
+pub(super) const SKIP_RENDERING: c_int = 13;
 const GET_PROPERTY_REPLY: c_int = 3;
 const COMMAND_REPLY: c_int = 5;
 const VIDEO: u64 = 1;
@@ -24,6 +45,8 @@ const WIDTH: u64 = 3;
 const HEIGHT: u64 = 4;
 const SOURCE_WIDTH: u64 = 5;
 const SOURCE_HEIGHT: u64 = 6;
+const HWDEC_CURRENT: u64 = 7;
+const MPV_FORMAT_STRING: c_int = 1;
 
 #[repr(C)]
 pub(super) struct Init {
@@ -59,6 +82,12 @@ struct Framebuffer {
 }
 
 impl EmbeddedPlayer {
+    /// mpv's last reported decoder. "no" means software decoding.
+    /// None means the GL observation is unavailable or has yet to arrive.
+    pub fn current_hwdec(&self) -> Option<&str> {
+        self.gl.as_ref()?.hwdec.as_deref()
+    }
+
     /// A provisional container size can differ from the decoded aspect.
     pub fn display_size_known(&self) -> bool {
         self.gl
@@ -101,6 +130,7 @@ pub(super) struct State {
     opened: bool,
     stopped: bool,
     pub(super) audio: bool,
+    hwdec: Option<String>,
     source: (Option<u32>, Option<u32>),
     size: (Option<u32>, Option<u32>),
     error: Cell<Option<c_int>>,
@@ -109,16 +139,24 @@ pub(super) struct State {
 impl State {
     pub(super) fn new(player: &MpvPlayer) -> Result<Self, String> {
         let module = player.api.module.0;
-        for (id, name) in [
-            (SOURCE_WIDTH, c"current-tracks/video/demux-w"),
-            (SOURCE_HEIGHT, c"current-tracks/video/demux-h"),
-            (WIDTH, c"dwidth"),
-            (HEIGHT, c"dheight"),
-            (AUDIO, c"current-tracks/audio/id"),
+        for (id, name, format) in [
+            (
+                SOURCE_WIDTH,
+                c"current-tracks/video/demux-w",
+                MPV_FORMAT_INT64,
+            ),
+            (
+                SOURCE_HEIGHT,
+                c"current-tracks/video/demux-h",
+                MPV_FORMAT_INT64,
+            ),
+            (WIDTH, c"dwidth", MPV_FORMAT_INT64),
+            (HEIGHT, c"dheight", MPV_FORMAT_INT64),
+            (AUDIO, c"current-tracks/audio/id", MPV_FORMAT_INT64),
+            (HWDEC_CURRENT, c"hwdec-current", MPV_FORMAT_STRING),
         ] {
-            let result = unsafe {
-                (player.api.observe_property)(player.handle, id, name.as_ptr(), MPV_FORMAT_INT64)
-            };
+            let result =
+                unsafe { (player.api.observe_property)(player.handle, id, name.as_ptr(), format) };
             if result < 0 {
                 return Err(format!("mpv 영상 속성 등록 실패 ({result})"));
             }
@@ -130,6 +168,7 @@ impl State {
             stopped: false,
             source: (None, None),
             audio: false,
+            hwdec: None,
             size: (None, None),
             error: Cell::new(None),
         })
@@ -175,6 +214,7 @@ impl State {
     pub(super) fn stop(&mut self, player: &MpvPlayer) {
         self.stopped = true;
         self.audio = false;
+        self.hwdec = None;
         self.command(player, &["stop"]);
     }
 
@@ -206,8 +246,22 @@ impl State {
                 }
             }
             MPV_EVENT_PROPERTY_CHANGE if !event.data.is_null() => {
-                // Copy the number before the next mpv_wait_event invalidates it.
+                // Copy event data before the next mpv_wait_event invalidates it.
                 let prop = unsafe { &*event.data.cast::<MpvEventProperty>() };
+                if event.reply_userdata == HWDEC_CURRENT {
+                    self.hwdec = None;
+                    if prop.format == MPV_FORMAT_STRING && !prop.data.is_null() {
+                        // MPV_FORMAT_STRING data points to a char pointer.
+                        let name = unsafe { *prop.data.cast::<*const c_char>() };
+                        if !name.is_null() {
+                            self.hwdec = unsafe { CStr::from_ptr(name) }
+                                .to_str()
+                                .ok()
+                                .map(str::to_owned);
+                        }
+                    }
+                    return;
+                }
                 let value = if prop.format == MPV_FORMAT_INT64 && !prop.data.is_null() {
                     u32::try_from(unsafe { *prop.data.cast::<i64>() })
                         .ok()

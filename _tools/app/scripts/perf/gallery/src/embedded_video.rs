@@ -20,6 +20,7 @@ enum Command {
     Open(u64, PathBuf),
     Controls { paused: bool, muted: bool },
     Close,
+    ReleaseIdle(u64),
     Exit,
 }
 
@@ -56,6 +57,39 @@ impl Drop for Playback {
         if let Some(worker) = self.worker.take() {
             let _ = worker.join();
         }
+    }
+}
+
+// Return unused low-fragmentation heap pages after the user leaves playback.
+// Do this on the existing worker, away from the GL thread.
+fn trim_idle_heaps() {
+    #[repr(C)]
+    struct Optimize {
+        version: u32,
+        flags: u32,
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn HeapSetInformation(
+            heap: *mut std::ffi::c_void,
+            kind: i32,
+            data: *const Optimize,
+            len: usize,
+        ) -> i32;
+    }
+    const HEAP_OPTIMIZE_RESOURCES: i32 = 3;
+    let options = Optimize {
+        version: 1,
+        flags: 0,
+    };
+    // A null heap asks Windows to decommit unused segments in this process.
+    unsafe {
+        HeapSetInformation(
+            std::ptr::null_mut(),
+            HEAP_OPTIMIZE_RESOURCES,
+            &options,
+            std::mem::size_of_val(&options),
+        );
     }
 }
 
@@ -103,6 +137,11 @@ fn worker(rx: mpsc::Receiver<Command>, window: slint::Weak<Trial>, generation: A
                     playing = None;
                     if let Some(mut engine) = player.take() {
                         engine.stop();
+                    }
+                }
+                Some(Command::ReleaseIdle(id)) => {
+                    if generation.load(Ordering::Acquire) == id && playing.is_none() {
+                        trim_idle_heaps();
                     }
                 }
                 Some(Command::Exit) => unreachable!(),
@@ -157,7 +196,11 @@ fn worker(rx: mpsc::Receiver<Command>, window: slint::Weak<Trial>, generation: A
     }
 }
 
-pub fn attach(app: &Trial, fixture: Option<PathBuf>) -> Playback {
+pub fn attach(
+    app: &Trial,
+    fixture: Option<PathBuf>,
+    decoder: lite_player::VideoDecoder,
+) -> Playback {
     let (tx, rx) = mpsc::channel();
     let generation = Arc::new(AtomicU64::new(0));
     let serial = generation.clone();
@@ -171,7 +214,7 @@ pub fn attach(app: &Trial, fixture: Option<PathBuf>) -> Playback {
     let focus = Rc::new(Timer::default());
     let active = Rc::new(Cell::new(false));
     let weak = app.as_weak();
-    let output = gl_video::Output::attach(app, sender.clone());
+    let output = gl_video::Output::attach(app, sender.clone(), decoder);
     let sync = output.clone();
     let opened = active.clone();
     app.on_sync_audio(move || {
@@ -215,6 +258,10 @@ pub fn attach(app: &Trial, fixture: Option<PathBuf>) -> Playback {
             });
         } else {
             route.select(&app, id, None);
+            let sender = control.clone();
+            Timer::single_shot(Duration::from_millis(300), move || {
+                sender.send(Command::ReleaseIdle(id))
+            });
         }
     };
     let preview = open.clone();

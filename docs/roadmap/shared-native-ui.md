@@ -422,6 +422,35 @@ both during playback and 800 ms after closing. The working set during
 playback fell from 224 to 202 MiB. The next photo median changed by
 less than one sampling interval, but the slower steps warrant tracking.
 
+### Hardware decoding and closing the Windows viewer
+
+Both builds ran on the same RTX 5070 Ti
+at 1920 × 1200 and 150% scaling. Each build opened a generated 24 fps
+clip three times for H.264 or twice for HEVC in one process per clip.
+A visible marker timed Enter to first video and Escape to gallery.
+CPU time includes the gallery. The marker changed about 24 times per
+second in each run. The preview texture remained 1280 × 720.
+
+| Clip and build | First open | Median close | Median CPU seconds per second | Private MiB after final close (0.8 s / 3 s) | Working set MiB at 3 s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1080p H.264, previous | 120 ms | 225 ms | 0.273 | 321 / 302 | 152 |
+| 1080p H.264, current CPU decode | 163 ms | 15 ms | 0.233 | 213 / 180 | 152 |
+| 4K HEVC, previous | 263 ms | 227 ms | 0.699 | 444 / 444 | 223 |
+| 4K HEVC, current D3D11VA copy | 385 ms | 48 ms | 0.386 | 398 / 313 | 248 |
+
+Private bytes started near 180 MiB. After HEVC playback the process
+retained about 134 MiB above that starting point and its working set
+exceeded the previous build by 25 MiB. GPU memory was not measured
+separately. Reopening HEVC took 289 ms versus 130 ms
+previously. This small sample compares complete builds, including the
+change to bilinear scaling. Check fine detail on real footage before
+adopting that quality setting in the installed client.
+
+The default keeps H.264 on CPU decode because forced hardware decoding
+added startup cost in the initial trials. HEVC, VP9 and AV1 request
+D3D11VA copy. Only HEVC was measured in this group. NVDEC remains an
+option for comparing direct NVIDIA interop.
+
 **Keep the trial on Windows.** Obtain a common presentation trace and check
 the installed client separately. Linux and tablet verification remain open.
 

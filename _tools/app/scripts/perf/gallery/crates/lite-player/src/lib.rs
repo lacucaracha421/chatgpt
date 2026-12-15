@@ -1,6 +1,6 @@
 //! Shared Windows libmpv bindings for Lite Play and in-process playback.
 mod embedded;
-pub use embedded::EmbeddedPlayer;
+pub use embedded::{EmbeddedPlayer, VideoDecoder};
 
 use std::ffi::{c_char, c_double, c_int, c_void, CStr, CString};
 use std::path::{Path, PathBuf};

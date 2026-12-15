@@ -42,7 +42,27 @@ fn main() -> Result<(), slint::PlatformError> {
     related::bind_filters(&app);
     #[cfg(windows)]
     app.set_reduced_motion(window_state::reduced_motion());
-    let mut args = std::env::args_os().skip(1);
+    let mut args = std::env::args_os().skip(1).peekable();
+    #[cfg(windows)]
+    let decoder = if args.peek().is_some_and(|arg| arg == "--video-decoder") {
+        args.next();
+        match args
+            .next()
+            .and_then(|arg| arg.into_string().ok())
+            .as_deref()
+        {
+            Some("d3d11va-copy") => lite_player::VideoDecoder::D3d11,
+            Some("nvdec") => lite_player::VideoDecoder::Nvdec,
+            Some("no") => lite_player::VideoDecoder::Software,
+            _ => {
+                return Err(slint::PlatformError::Other(
+                    "Expected d3d11va-copy, nvdec or no after --video-decoder".into(),
+                ))
+            }
+        }
+    } else {
+        lite_player::VideoDecoder::Balanced
+    };
     let mode = args.next();
     let mode = mode.as_ref().and_then(|arg| arg.to_str());
     if matches!(mode, None | Some("--library" | "--fixture")) {
@@ -55,7 +75,7 @@ fn main() -> Result<(), slint::PlatformError> {
     if matches!(mode, Some("--library" | "--library-check")) {
         let root = PathBuf::from(args.next().expect("absolute library directory"));
         #[cfg(windows)]
-        let _playback = video::attach(&app, None);
+        let _playback = video::attach(&app, None, decoder);
         return live::run(&app, root, mode == Some("--library-check"));
     }
     let fixture = match mode {
@@ -83,8 +103,8 @@ fn main() -> Result<(), slint::PlatformError> {
     };
     #[cfg(windows)]
     // The two image-only probes own the rendering notifier themselves.
-    let playback =
-        (!matches!(mode, Some("--check" | "--bench"))).then(|| video::attach(&app, Some(clip)));
+    let playback = (!matches!(mode, Some("--check" | "--bench")))
+        .then(|| video::attach(&app, Some(clip), decoder));
     #[cfg(not(windows))]
     let _playback = video::attach(&app, clip);
     gallery::sample(&app, fixture, mode == Some("--bench"));

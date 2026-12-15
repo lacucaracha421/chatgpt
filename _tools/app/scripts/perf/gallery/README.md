@@ -221,14 +221,29 @@ the viewer invalidates pending decodes. Lite View supplies its own file
 and archive reader, animation support and display format.
 
 On Windows, the pilot uses libmpv to draw into one OpenGL texture in the
-Slint window. It decodes on the CPU and limits the long edge to 1280 px.
-A software worker with one pending frame handles unsupported renderers.
+Slint window, limiting the long edge to 1280 px. By default, the pilot
+requests D3D11VA copy mode for HEVC, VP9 and AV1. H.264 stays on the CPU
+for faster opening. A software worker with one pending frame handles
+unsupported renderers. Windows can reclaim unused heap pages after 300 ms
+without another open. The player and its texture are released on close.
 Lite Play keeps its own window and output settings. Playback starts muted.
 Load the trusted DLL from beside the pilot executable. Build both consumers
 after changing shared code.
 
+To request a different decoder for all supported codecs, put one of the
+following options before `--library`, `--fixture` or a playback check.
+The option applies to this launch only. Hardware decoding can fall back
+to software on unsupported media or devices.
+
+| Option | Windows playback |
+| --- | --- |
+| `--video-decoder d3d11va-copy` | Decode on the GPU and copy frames through system memory |
+| `--video-decoder nvdec` | Request NVIDIA decoding with CUDA and OpenGL interop |
+| `--video-decoder no` | Decode on the CPU and present with OpenGL |
+
 For a diagnostic run set `LAKOMICS_VIDEO_TRACE=1` in the child environment
-to print the renderer, texture size and elapsed time on texture creation.
+to print the requested policy, observed decoder, renderer, texture size
+and elapsed time on texture creation. A pending observation is inconclusive.
 This measures preparation inside the app. Use a visible marker to time
 presentation. Set `LAKOMICS_VIDEO_SOFTWARE=1` for the fallback check.
 Leave both variables unset for normal use.

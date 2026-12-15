@@ -2,6 +2,7 @@
 //! own device, options and loader; both use the same mpv command/event bindings.
 #[path = "embedded_gl.rs"]
 mod gl;
+pub use gl::VideoDecoder;
 
 use super::{load_sym, MpvApi, MpvHandle, MpvPlayer, MpvUpdate};
 use std::ffi::{c_int, c_void, CStr, CString};
@@ -105,7 +106,11 @@ fn local(path: &Path) -> bool {
     path.is_absolute() && matches!(unsafe { GetDriveTypeW(PCWSTR(drive.as_ptr())) }, 2 | 3 | 6)
 }
 
-fn initialize(api: &MpvApi, handle: *mut MpvHandle, opengl: bool) -> Result<(), String> {
+fn initialize(
+    api: &MpvApi,
+    handle: *mut MpvHandle,
+    gl_decoder: Option<VideoDecoder>,
+) -> Result<(), String> {
     // The only input is mpv's own file stream. Force a specific libavformat
     // demuxer on load, deny nested protocols and disable mpv's auxiliary reads.
     let common = [
@@ -123,14 +128,28 @@ fn initialize(api: &MpvApi, handle: *mut MpvHandle, opengl: bool) -> Result<(), 
         ("input-default-bindings", "no"),
         ("vo", "libmpv"),
         ("keepaspect", "yes"),
-        // Keep decoding independent of the host's graphics device.
-        ("hwdec", "no"),
         ("vd-lavc-threads", "2"),
         ("loop-file", "inf"),
         ("mute", "yes"),
     ];
-    let extra = if opengl { gl::OPTIONS } else { &[] };
-    for (key, value) in common.into_iter().chain(extra.iter().copied()) {
+    // The gallery has a small, bounded preview surface. Avoid holding the
+    // full-resolution intermediate textures used by multi-pass scaling.
+    let output = gl_decoder.map(|_| {
+        [
+            ("video-timing-offset", "0"),
+            ("scale", "bilinear"),
+            ("cscale", "bilinear"),
+            ("dscale", "bilinear"),
+            ("dither", "ordered"),
+            ("interpolation", "no"),
+            ("correct-downscaling", "no"),
+        ]
+    });
+    for (key, value) in common
+        .into_iter()
+        .chain(gl_decoder.unwrap_or(VideoDecoder::Software).options())
+        .chain(output.into_iter().flatten())
+    {
         let name = CString::new(key).unwrap();
         let value = CString::new(value).unwrap();
         let result = unsafe { (api.set_option_string)(handle, name.as_ptr(), value.as_ptr()) };
@@ -182,11 +201,25 @@ impl EmbeddedPlayer {
         resolver: &dyn Fn(&CStr) -> *const c_void,
         wake: Arc<dyn Fn() + Send + Sync>,
     ) -> Result<Self, String> {
-        Self::create(Some(gl::Init::new(&resolver)), wake)
+        Self::new_gl_with_decoder(resolver, wake, VideoDecoder::Software)
+    }
+
+    /// Request a decoder for this GL player. mpv can fall back to CPU
+    /// decoding for unsupported devices or media. Check `current_hwdec`
+    /// after polling for the actual decoder.
+    ///
+    /// # Safety
+    /// The same context and callback requirements as `new_gl` apply.
+    pub unsafe fn new_gl_with_decoder(
+        resolver: &dyn Fn(&CStr) -> *const c_void,
+        wake: Arc<dyn Fn() + Send + Sync>,
+        decoder: VideoDecoder,
+    ) -> Result<Self, String> {
+        Self::create(Some((gl::Init::new(&resolver), decoder)), wake)
     }
 
     fn create(
-        mut init: Option<gl::Init>,
+        init: Option<(gl::Init, VideoDecoder)>,
         notify: Arc<dyn Fn() + Send + Sync>,
     ) -> Result<Self, String> {
         let api = bundled_api()?;
@@ -195,7 +228,8 @@ impl EmbeddedPlayer {
         if handle.is_null() {
             return Err("mpv 생성 실패".into());
         }
-        if let Err(error) = initialize(&api, handle, init.is_some()) {
+        let (mut init, decoder) = init.unzip();
+        if let Err(error) = initialize(&api, handle, decoder) {
             unsafe { (api.terminate_destroy)(handle) };
             return Err(error);
         }
@@ -433,6 +467,18 @@ impl Drop for EmbeddedPlayer {
     fn drop(&mut self) {
         unsafe {
             (self.api.set_update)(self.ctx, None, null_mut());
+            if self.gl.is_some() && (self.api.update)(self.ctx) & UPDATE_FRAME != 0 {
+                // Acknowledge a last queued flip before tearing the VO down.
+                // No target, presentation or wait for its timestamp is needed.
+                let mut skip = 1i32;
+                let mut block = 0i32;
+                let mut params = [
+                    Param::value(gl::SKIP_RENDERING, &mut skip),
+                    Param::value(gl::BLOCK_FOR_TARGET_TIME, &mut block),
+                    Param::END,
+                ];
+                (self.api.render)(self.ctx, params.as_mut_ptr());
+            }
             (self.api.free)(self.ctx);
         }
         // MpvPlayer then removes the event callback and destroys the handle

@@ -2,7 +2,7 @@
 //! player creation and destruction, inside its rendering notifier.
 use super::{Command, Sender, Trial};
 use glow::{HasContext, NativeFramebuffer, NativeTexture};
-use lite_player::EmbeddedPlayer;
+use lite_player::{EmbeddedPlayer, VideoDecoder};
 use slint::{BorrowedOpenGLTextureBuilder, ComponentHandle, GraphicsAPI, Image, RenderingState};
 use std::{
     cell::RefCell,
@@ -131,12 +131,12 @@ struct Request {
     started: Instant,
 }
 
-#[derive(Default)]
 struct State {
     request: Option<Request>,
     stream: Option<Stream>,
     gl: Option<glow::Context>,
     fallback: bool,
+    decoder: VideoDecoder,
 }
 
 impl Drop for State {
@@ -182,7 +182,8 @@ impl State {
         let request = self.request.as_ref().unwrap();
         with_gl(gl, || {
             if self.stream.is_none() {
-                let mut player = EmbeddedPlayer::new_gl(resolve, wakeup(app))?;
+                let mut player =
+                    EmbeddedPlayer::new_gl_with_decoder(resolve, wakeup(app), self.decoder)?;
                 player.load_file(&request.path, !app.get_sound_on())?;
                 if app.get_paused() {
                     player.set_pause(true);
@@ -240,8 +241,10 @@ impl State {
                 );
                 if std::env::var_os("LAKOMICS_VIDEO_TRACE").is_some() {
                     eprintln!(
-                        "OpenGL video {w}x{h}, texture ready {:?}, {}",
+                        "OpenGL video {w}x{h}, texture ready {:?}, {:?} decoder {}, {}",
                         request.started.elapsed(),
+                        self.decoder,
+                        stream.player.current_hwdec().unwrap_or("pending"),
                         gl.get_parameter_string(glow::RENDERER)
                     );
                 }
@@ -284,10 +287,16 @@ pub(super) struct Output {
 }
 
 impl Output {
-    pub(super) fn attach(app: &Trial, sender: Sender) -> Self {
+    pub(super) fn attach(app: &Trial, sender: Sender, decoder: VideoDecoder) -> Self {
         let mut output = Self {
             software_only: false,
-            state: Rc::default(),
+            state: Rc::new(RefCell::new(State {
+                decoder,
+                request: None,
+                stream: None,
+                gl: None,
+                fallback: false,
+            })),
             observer: Rc::default(),
             sender,
         };
@@ -347,10 +356,10 @@ impl Output {
         if std::mem::take(&mut state.fallback) {
             self.sender.send(Command::Close);
         }
-        if let Some(stream) = &state.stream {
+        if let Some(stream) = &mut state.stream {
             // A hidden window may not redraw until restored. Silence it now.
             stream.player.set_mute(true);
-            stream.player.set_pause(true);
+            stream.player.stop();
         }
         state.request = path.map(|path| Request {
             id,
