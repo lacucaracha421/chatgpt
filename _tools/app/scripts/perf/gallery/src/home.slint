@@ -4,7 +4,7 @@ import { Action } from "controls.slint";
 
 export struct CalendarDay {
     date: string, number: int, weekday: int, in-month: bool, today: bool,
-    count: int, heat: int, holiday: string,
+    count: int, heat: int, holiday: string, agenda-extra: int,
     release-title: string, release-kind: string, release-count: int, release-rows: [ReleaseRow]
 }
 
@@ -12,18 +12,19 @@ export struct CalendarDay {
 // for the overflow count when the cell cannot list the remaining works.
 component ReleaseLine inherits Rectangle {
     in property <CalendarDay> day;
-    in property <bool> agenda;
-    private property <int> capacity: clamp(floor(self.height / 18px), 1, 3);
-    private property <int> shown: min(day.release-rows.length, day.release-count > capacity ? max(1, capacity - 1) : capacity);
+    in property <bool> short-grid;
+    private property <length> line: short-grid ? 16px : 18px;
+    private property <int> capacity: clamp(floor(self.height / line), 1, 3);
+    private property <int> shown: min(day.release-rows.length, day.release-count > capacity ? capacity - 1 : capacity);
     private property <int> extra: day.release-count - shown;
-    private property <length> stride: shown > 0 ? max(0px, min(52px, (self.height - (extra > 0 ? 18px : 0px)) / shown)) : 0px;
+    private property <length> stride: shown > 0 ? min(80px, (self.height - (extra > 0 ? line : 0px)) / shown) : 0px;
     clip: true;
     for i in root.shown: Rectangle {
         private property <ReleaseRow> item: root.day.release-rows[i];
-        x: 0px; y: root.agenda && root.shown == 1 && root.extra == 0 ? 10px : i * root.stride;
+        x: 0px; y: i * root.stride;
         width: parent.width; height: min(root.stride, parent.height - self.y);
         private property <bool> show-detail: item.kind == "만화" && item.detail != "" && (self.width >= 92px || self.height >= 48px);
-        private property <bool> stacked: show-detail && !root.agenda && self.height >= 48px;
+        private property <bool> stacked: show-detail && self.height >= 48px;
         Rectangle {
             x: 0px; y: 5px; width: 6px; height: 6px; border-radius: 3px; background: Graphite.muted;
         }
@@ -37,13 +38,13 @@ component ReleaseLine inherits Rectangle {
         detail := Text {
             x: parent.stacked ? 10px : parent.width - self.width + 4px;
             y: parent.stacked ? min(caption.height, caption.preferred-height) : 0px;
-            width: parent.show-detail ? self.preferred-width + 4px : 0px; height: 16px;
+            width: parent.show-detail ? min(parent.width - 10px, self.preferred-width + 4px) : 0px; height: 16px; overflow: elide;
             text: parent.show-detail ? parent.item.detail : ""; font-size: Graphite.caption; color: Graphite.muted;
             vertical-alignment: center;
         }
     }
     if root.extra > 0: Text {
-        x: 0px; y: root.shown * root.stride; height: 18px;
+        x: 0px; y: root.shown * root.stride; height: root.line;
         text: "+" + root.extra; font-size: Graphite.caption; font-weight: 600; color: Graphite.secondary; vertical-alignment: center;
     }
 }
@@ -80,7 +81,7 @@ component MonthCell inherits Rectangle {
             background: root.day.today ? Graphite.heart : transparent; border-radius: self.width / 2;
             Text {
                 text: root.day.number; color: root.day.today ? Graphite.on-accent : root.day.holiday != "" && root.width < 98px ? Graphite.danger : Graphite.ink;
-                font-size: root.dense ? 13px : 14px; font-weight: root.day.today ? 700 : 450;
+                font-size: root.dense ? Graphite.label : Graphite.body; font-weight: root.day.today ? 700 : 450;
                 horizontal-alignment: center; vertical-alignment: center;
             }
         }
@@ -97,7 +98,7 @@ component MonthCell inherits Rectangle {
         if root.day.release-count > 0: ReleaseLine {
             x: root.inset; y: root.head-end;
             width: parent.width - 2 * root.inset; height: root.foot - self.y;
-            day: root.day;
+            day: root.day; short-grid: root.short-grid;
         }
         if root.show-saved: Rectangle {
             x: root.inset; width: parent.width - 2 * root.inset; y: root.foot; height: 20px;
@@ -129,6 +130,7 @@ export component Home inherits Rectangle {
     in property <[CalendarDay]> days;
     in property <[CalendarDay]> events;
     in property <string> selected;
+    in property <bool> at-today;
     in property <string> heading;
     in property <int> year;
     in property <int> month;
@@ -156,12 +158,19 @@ export component Home inherits Rectangle {
     private property <string> left-icon: "M10.5 3L5.5 8L10.5 13";
     private property <string> right-icon: "M5.5 3L10.5 8L5.5 13";
     private property <length> scroll;
-    private property <length> stride: 62px;
-    private property <length> limit: max(0px, events.length * stride - content.height);
+    private property <length> agenda-line: 24px;
+    private property <length> extent: events.length > 0 ? row-top(events.length - 1) + row-height(events.length - 1) : 0px;
+    private property <length> limit: max(0px, extent - content.height);
     private property <length> offset: clamp(scroll, 0px, limit);
     private property <bool> busy;
     background: Graphite.bg;
 
+    pure function row-top(index: int) -> length {
+        return index * 62px + events[index].agenda-extra * agenda-line;
+    }
+    pure function row-height(index: int) -> length {
+        return 62px + max(0, events[index].release-count - 1) * agenda-line;
+    }
     pure function day-label(entry: CalendarDay) -> string {
         return entry.date + " " + entry.holiday
             + (entry.release-count > 0 ? " 발매 " + entry.release-count + "개 " + entry.release-kind + " " + entry.release-title : "")
@@ -178,9 +187,10 @@ export component Home inherits Rectangle {
     }
     public function reveal-event(index: int) {
         if index < 0 || index >= events.length { return; }
-        let top = index * stride;
+        let top = row-top(index);
+        let bottom = top + min(content.height, row-height(index));
         if top < offset { scroll = top; }
-        else if top + stride > offset + content.height { scroll = top + stride - content.height; }
+        else if bottom > offset + content.height { scroll = bottom - content.height; }
     }
     function shortcut(event: KeyEvent) -> EventResult {
         if event.text == Key.F8 { close-picker(); privacy(); return accept; }
@@ -224,7 +234,8 @@ export component Home inherits Rectangle {
         }
         for caption[i] in ["이전 달", "오늘", "다음 달"]: Action {
             x: root.width - 330px + i * 40px - self.width / 2; y: 12px;
-            width: i == 1 ? 48px : 30px; height: 28px;
+            width: i == 1 ? 48px : 30px; height: Graphite.tool-height;
+            enabled: i != 1 || !root.at-today;
             label: caption; icon-only: i != 1;
             icon: i == 0 ? root.left-icon : i == 2 ? root.right-icon : "";
             trigger => { if i == 1 { root.today(); } else { root.step(i - 1); } }
@@ -274,25 +285,44 @@ export component Home inherits Rectangle {
         if root.agenda && !root.failed: TouchArea {
             scroll-event(e) => { root.scroll = clamp(root.offset - e.delta-y, 0px, root.limit); return accept; }
             for entry[i] in root.events: Rectangle {
-                x: 0px; width: parent.width; y: i * root.stride - root.offset; height: root.stride;
+                x: 0px; width: parent.width; y: root.row-top(i) - root.offset; height: root.row-height(i);
                 private property <bool> chosen: entry.date == root.selected;
                 background: chosen ? Graphite.selected : row.pressed ? Graphite.pressed : row.has-hover ? Graphite.hover : transparent;
                 Rectangle { y: parent.height - 1px; height: 1px; background: Graphite.border; }
                 Text {
                     x: 16px; y: entry.holiday == "" ? 20px : 10px; width: 112px; height: 22px;
                     text: entry.number + "일 " + root.weekdays[entry.weekday] + "요일";
-                    color: entry.today ? Graphite.danger : Graphite.ink; font-weight: 600; vertical-alignment: center;
+                    color: entry.today ? Graphite.danger : Graphite.ink; font-size: Graphite.label; font-weight: 600; vertical-alignment: center;
                 }
                 if entry.holiday != "": Text {
                     x: 16px; y: 32px; width: 112px; height: 20px; text: entry.holiday;
                     color: Graphite.danger; font-size: Graphite.caption; overflow: elide; vertical-alignment: center;
                 }
-                if entry.release-count > 0: ReleaseLine {
-                    x: 142px; y: 12px; width: parent.width - self.x - (entry.count > 0 ? 154px : 18px); height: 38px;
-                    day: entry; agenda: true;
+                // The month grid folds overflow. The agenda shows every
+                // release, mounting only rows that intersect the viewport.
+                if entry.release-count > 0: Rectangle {
+                    x: 142px; y: 19px; width: parent.width - self.x - (entry.count > 0 ? 154px : 18px);
+                    height: entry.release-count * root.agenda-line;
+                    private property <length> top: parent.y + self.y;
+                    private property <int> first: max(0, floor(-top / root.agenda-line));
+                    private property <int> last: min(entry.release-rows.length, ceil((content.height - top) / root.agenda-line));
+                    for n in max(0, last - first): Rectangle {
+                        private property <ReleaseRow> item: entry.release-rows[parent.first + n];
+                        y: (parent.first + n) * root.agenda-line; height: root.agenda-line;
+                        Rectangle { x: 0px; width: 6px; height: 6px; border-radius: 3px; background: Graphite.muted; }
+                        title-text := Text {
+                            x: 10px; width: min(self.preferred-width, max(0px, parent.width - 14px - volume.width));
+                            text: parent.item.title; color: Graphite.ink; font-size: Graphite.meta; overflow: elide; vertical-alignment: center;
+                        }
+                        volume := Text {
+                            x: title-text.x + title-text.width + 4px; width: min(self.preferred-width, parent.width / 3);
+                            text: parent.item.kind == "만화" ? parent.item.detail : "";
+                            color: Graphite.muted; font-size: Graphite.caption; overflow: elide; vertical-alignment: center;
+                        }
+                    }
                 }
                 if entry.count > 0: Text {
-                    x: parent.width - 148px; width: 130px; text: "저장한 이미지  " + entry.count + "장";
+                    x: parent.width - 148px; y: 19px; height: root.agenda-line; width: 130px; text: "저장한 이미지  " + entry.count + "장";
                     color: Graphite.muted; font-size: Graphite.meta; horizontal-alignment: right; vertical-alignment: center;
                 }
                 row := TouchArea {
@@ -309,7 +339,7 @@ export component Home inherits Rectangle {
                 thumb := Rectangle {
                     y: root.offset / root.limit * (parent.height - self.height);
                     width: handle.has-hover || handle.pressed ? 7px : 3px;
-                    height: max(24px, parent.height * (parent.height / (root.stride * root.events.length)));
+                    height: max(24px, parent.height * (parent.height / root.extent));
                     border-radius: 4px; background: Graphite.border-hover;
                 }
                 handle := TouchArea {

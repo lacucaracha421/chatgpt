@@ -118,7 +118,8 @@ export component HomeWorkspace inherits Rectangle {
     month := Home {
         width: parent.width; height: parent.height;
         viewport-width: root.viewport-width;
-        selected: root.data.date; days: root.data.days; events: root.data.events;
+        selected: root.data.date; at-today: root.data.date == root.data.today;
+        days: root.data.days; events: root.data.events;
         year: root.data.year; month: root.data.month; heading: root.data.heading;
         loading: root.loading; failed: root.failed; reduced-motion: root.reduced-motion; expanded: root.expanded;
         choose(date) => {root.select(HomeAction.choose,date,0);}
@@ -131,7 +132,7 @@ export component HomeWorkspace inherits Rectangle {
         changed picker-open => {if !self.picker-open {root.done();}}
     }
     if month.panel-width > 0px: HomeDay {
-        x: parent.width - month.panel-width; y: 52px; height: parent.height - 52px; width: month.day-width;
+        x: parent.width - month.panel-width; y: Graphite.title-height; height: parent.height - self.y; width: month.day-width;
         compact: root.width <= 960px;
         selected-date: root.data.date; reduced-motion: root.reduced-motion;
         releases: root.data.releases; release(i) => {root.release(i);}

@@ -43,10 +43,11 @@ fn samples() -> Vec<Release> {
 #[derive(Default)]
 pub struct Schedule(Vec<Release>);
 
-fn model(rows: impl Iterator<Item = Release>) -> ModelRc<ReleaseRow> {
+fn model(rows: impl Iterator<Item = Release>, today: Option<NaiveDate>) -> ModelRc<ReleaseRow> {
     ModelRc::from(Rc::new(VecModel::from(
         rows.map(|r| ReleaseRow {
             date: r.date.to_string().into(),
+            days_until: today.map_or(-1, |day| (r.date - day).num_days() as i32),
             work_id: r.work_id.into(),
             title: r.title.into(),
             kind: r.kind.into(),
@@ -78,16 +79,19 @@ impl Schedule {
         let entries = self.on(date);
         if let Some(first) = entries.first() {
             day.release_count = entries.len() as i32;
-            day.release_rows = model(entries.iter().take(3).cloned());
+            day.release_rows = model(entries.iter().cloned(), None);
             day.release_title = first.title.as_str().into();
             day.release_kind = first.kind.as_str().into();
         }
     }
     pub fn work(&self, id: &str) -> ModelRc<ReleaseRow> {
-        model(self.0.iter().filter(|r| r.work_id == id).cloned())
+        self.work_rows(id, None)
+    }
+    fn work_rows(&self, id: &str, today: Option<NaiveDate>) -> ModelRc<ReleaseRow> {
+        model(self.0.iter().filter(|r| r.work_id == id).cloned(), today)
     }
     pub fn day(&self, date: NaiveDate) -> ModelRc<ReleaseRow> {
-        model(self.on(date).iter().cloned())
+        model(self.on(date).iter().cloned(), None)
     }
     // Today and future dates come first. Within the past, show recent dates first.
     pub fn list(
@@ -103,7 +107,7 @@ impl Schedule {
             let Some(current) = self.on(selected).get(index as usize) else {
                 return Default::default();
             };
-            return self.work(&current.work_id);
+            return self.work_rows(&current.work_id, Some(today));
         }
         let split = self.0.partition_point(|r| r.date < today);
         let upcoming = self.0[split..].iter().filter(|r| period != 2 && matches(r));
@@ -111,6 +115,6 @@ impl Schedule {
             .iter()
             .rev()
             .filter(|r| period != 1 && matches(r));
-        model(upcoming.chain(previous).cloned())
+        model(upcoming.chain(previous).cloned(), Some(today))
     }
 }

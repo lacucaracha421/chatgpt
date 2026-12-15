@@ -94,6 +94,9 @@ impl State {
     fn view(&self) -> MonthView {
         let date = self.selected;
         let days = calendar::grid(date, self.today, &self.dates, &self.releases);
+        // Store prefix counts, not pixels. The agenda owns row dimensions
+        // and can reveal the selected day without laying out every release.
+        let mut extra = 0;
         let events: Vec<_> = days
             .iter()
             .filter(|d| {
@@ -101,6 +104,11 @@ impl State {
                     && (d.today || d.count > 0 || d.release_count > 0 || !d.holiday.is_empty())
             })
             .cloned()
+            .map(|mut day| {
+                day.agenda_extra = extra;
+                extra += (day.release_count - 1).max(0);
+                day
+            })
             .collect();
         let monthly = days.iter().filter(|d| d.in_month).map(|d| d.count).sum();
         let heading = format!("{}년 {}월", date.year(), date.month());

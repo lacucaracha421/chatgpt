@@ -22,7 +22,7 @@ export component ReleaseBrowser inherits Rectangle {
     private property <[string]> types: ["전체", "만화", "게임", "영화"];
     private property <int> cursor;
     private property <length> scroll;
-    private property <length> step: 60px;
+    private property <length> step: 2 * Graphite.tool-height + 4px;
     private property <length> extent: rows.length * step;
     private property <length> limit: max(0px,extent - list.height);
     private property <length> offset: clamp(scroll,0px,limit);
@@ -81,7 +81,7 @@ export component ReleaseBrowser inherits Rectangle {
             color: Graphite.ink; font-size: Graphite.heading; font-weight: 650;
         }
         Action {
-            x: parent.width - 46px; y: 14px; width: 28px; height: 28px;
+            x: parent.width - 46px; y: 14px; width: Graphite.tool-height; height: Graphite.tool-height;
             label: "닫기"; icon-only: true; icon: "M3 3L13 13 M13 3L3 13";
             trigger => {root.dismiss();} shortcut(e) => {root.key(e.text)}
         }
@@ -91,21 +91,21 @@ export component ReleaseBrowser inherits Rectangle {
             vertical-alignment: center; overflow: elide;
         }
         if root.single && root.rows.length > 0: Action {
-            x: parent.width - 112px; y: 58px; width: 96px; height: 28px; active: true; label: "작품 정보";
+            x: parent.width - 112px; y: 58px; width: 96px; height: Graphite.tool-height; label: "작품 정보";
             trigger => {root.work(root.rows[0].work-id);} shortcut(e) => {root.key(e.text)}
         }
         if !root.single: Rectangle {
-            y: 55px; height: 34px;
-            SegmentTrack { framed: true;x: 11px; width: 238px; height: 34px;}
-            SegmentTrack { framed: true;x: parent.width - 233px; width: 220px; height: 34px;}
+            y: 55px; height: Graphite.tool-height + 6px;
+            SegmentTrack { framed: true; x: 11px; width: 238px; }
+            SegmentTrack { framed: true; x: parent.width - 233px; width: 220px; }
             for label-text[i] in ["전체","오늘부터","지난 발매"]: Action {
-                x: 14px + i * 78px; width: 76px; height: 28px; label: label-text;
+                x: 14px + i * 78px; width: 76px; height: Graphite.tool-height; label: label-text;
                 checkable: true; active: root.period == i;
                 trigger => {root.period = i; root.refresh();}
                 shortcut(e) => {root.key(e.text)}
             }
             for label-text[i] in root.types: Action {
-                x: parent.width - 230px + i * 54px; width: 52px; height: 28px; label: label-text;
+                x: parent.width - 230px + i * 54px; width: 52px; height: Graphite.tool-height; label: label-text;
                 checkable: true; active: root.category == i;
                 trigger => {root.category = i; root.refresh();}
                 shortcut(e) => {root.key(e.text)}
@@ -119,17 +119,26 @@ export component ReleaseBrowser inherits Rectangle {
                 for n in root.shown: Rectangle {
                     private property <int> idx: root.first + n;
                     private property <ReleaseRow> item: root.rows[idx];
+                    private property <bool> first-of-day: n == 0 || root.rows[idx - 1].date != item.date;
+                    // Keep the date visible when its first row scrolls past
+                    // the top of the clipped list.
+                    private property <bool> show-date: first-of-day || (n == 1 && self.y < root.step / 2);
+                    private property <string> when-label: item.date == root.today ? "오늘" :
+                        item.days-until > 0 ? "D-" + item.days-until : item.date == root.selected ? "선택한 날짜" : "";
                     y: idx * root.step - root.offset; x: 0px; height: root.step - 2px; width: parent.width - 6px;
                     background: root.cursor == idx ? Graphite.selected : hit.pressed ? Graphite.pressed : hit.has-hover ? Graphite.hover : transparent;
                     border-radius: Graphite.control-radius;
-                    Text {
-                        x: 12px; y: 9px; height: 22px; width: 106px; text: parent.item.date;
-                        color: parent.item.date == root.selected ? Graphite.teal : Graphite.ink; font-size: Graphite.label;
+                    if first-of-day && n > 0: Rectangle {
+                        x: Graphite.row-inset; y: -1px; width: parent.width - 2 * self.x; height: 1px; background: Graphite.strong;
+                    }
+                    if show-date: Text {
+                        x: Graphite.row-inset; y: parent.when-label == "" ? 18px : 9px; height: 22px; width: 106px; text: parent.item.date;
+                        color: Graphite.ink; font-size: Graphite.label;
                         font-weight: 600; vertical-alignment: center;
                     }
-                    Text {
-                        x: 12px; y: 31px; height: 18px; width: 106px;
-                        text: parent.item.date == root.today ? "오늘" : parent.item.date == root.selected ? "선택한 날짜" : parent.item.kind;
+                    if show-date && when-label != "": Text {
+                        x: Graphite.row-inset; y: 31px; height: 18px; width: 106px;
+                        text: parent.when-label;
                         color: parent.item.date == root.today ? Graphite.danger : Graphite.muted; font-size: Graphite.meta; vertical-alignment: center;
                     }
                     Text {
@@ -139,23 +148,36 @@ export component ReleaseBrowser inherits Rectangle {
                     }
                     Text {
                         x: 132px; y: 31px; width: parent.width - self.x - 42px; height: 19px;
-                        text: parent.item.source + (parent.item.detail != "" ? " · " + parent.item.detail : " · " + parent.item.kind);
+                        text: parent.item.kind + (parent.item.source != "" && parent.item.source != parent.item.kind ? " · " + parent.item.source : "")
+                            + (parent.item.detail != "" && parent.item.detail != parent.item.kind ? " · " + parent.item.detail : "");
                         color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center; overflow: elide;
                     }
                     Path { x: parent.width - 26px; width: 14px; height: 14px; viewbox-width: 16; viewbox-height: 16;
                         stroke: Graphite.muted; stroke-width: 1.4px; fill: transparent; commands: "M6 3L11 8L6 13"; }
                     hit := TouchArea {
                         mouse-cursor: pointer; accessible-role: button;
-                        accessible-label: parent.item.date + " " + parent.item.title + " " + parent.item.detail;
+                        accessible-label: parent.item.date + " " + parent.when-label + " " + parent.item.kind + " " + parent.item.title + " " + parent.item.detail;
+                        accessible-item-selectable: true; accessible-item-selected: root.cursor == parent.idx;
                         accessible-action-default => {root.choose(parent.item.date);}
                         clicked => {root.choose(parent.item.date);}
                     }
                 }
             }
             if root.limit > 0px: Rectangle {
-                x: parent.width - 3px; width: 3px; background: Graphite.border-hover; border-radius: 2px;
-                height: max(24px,parent.height * (parent.height / root.extent));
-                y: (parent.height - self.height) * (root.offset / root.limit);
+                x: parent.width - 8px; width: 8px;
+                thumb := Rectangle {
+                    y: (parent.height - self.height) * (root.offset / root.limit);
+                    width: handle.has-hover || handle.pressed ? 6px : 3px;
+                    border-radius: 3px; background: Graphite.border-hover;
+                    height: max(24px, parent.height * (parent.height / root.extent));
+                }
+                handle := TouchArea {
+                    function move-to-pointer() {
+                        root.scroll = clamp((self.mouse-y - thumb.height / 2) / (self.height - thumb.height), 0, 1) * root.limit;
+                    }
+                    pointer-event(e) => { if e.button == PointerEventButton.left && e.kind == PointerEventKind.down { move-to-pointer(); } }
+                    moved => { if self.pressed { move-to-pointer(); } }
+                }
             }
             if root.rows.length == 0: Text {
                 text: root.failed ? "발매 일정을 불러오지 못했어요" : "표시할 발매 일정이 없어요";

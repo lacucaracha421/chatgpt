@@ -2,7 +2,7 @@ import { Graphite } from "graphite.slint";
 import { Action } from "controls.slint";
 
 export struct DayPreview { title: string, cover: image }
-export struct ReleaseRow { work-id:string, date: string, title: string, kind: string, detail: string, source: string }
+export struct ReleaseRow { work-id:string, date: string, days-until: int, title: string, kind: string, detail: string, source: string }
 
 component DayAction inherits Rectangle {
     in property <string> label;
@@ -14,7 +14,7 @@ component DayAction inherits Rectangle {
     accessible-label: label;
     accessible-action-default => { activate(); }
     forward-focus: keys;
-    border-radius: thumbnail ? 3px : 7px;
+    border-radius: thumbnail ? Graphite.tile-radius : Graphite.control-radius;
     clip: true;
     background: thumbnail ? Graphite.bg : hit.pressed ? Graphite.pressed : hit.has-hover ? Graphite.hover : transparent;
     @children
@@ -116,8 +116,8 @@ export component HomeDay inherits Rectangle {
                     reveal(y, h) => { root.reveal(y, h); }
                     activate => { root.folded = !root.folded; root.scroll = 0px; }
                     shortcut(e) => { root.shortcut(e) }
-                    Text { x: 6px; text: "발매"; color: Graphite.ink; font-weight: 600; vertical-alignment: center; }
-                    Text { x: 40px; text: root.releases.length; color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center; }
+                    Text { x: 6px; text: "발매"; color: Graphite.ink; font-size: Graphite.label; font-weight: 600; vertical-alignment: center; }
+                    Text { x: parent.width - 104px; width: 78px; horizontal-alignment: right; text: root.releases.length + "건"; color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center; }
                     Path {
                         x: parent.width - 18px; width: 12px; height: 12px; viewbox-width: 12; viewbox-height: 12;
                         stroke: Graphite.muted; stroke-width: 1.3px; fill: transparent;
@@ -166,7 +166,7 @@ export component HomeDay inherits Rectangle {
                         stroke: Graphite.teal; stroke-width: 1.2px; fill: transparent;
                         commands: "M2 2.5H14Q15 2.5 15 3.5V12.5Q15 13.5 14 13.5H2Q1 13.5 1 12.5V3.5Q1 2.5 2 2.5Z M1 11L5 7L10 12 M8 10L11 7L15 11 M10 5H11";
                     }
-                    Text { x: 30px; text: "저장한 이미지"; font-weight: 450; font-size: Graphite.label; color: Graphite.ink; vertical-alignment: center; }
+                    Text { x: 30px; width: parent.width - 116px; overflow: elide; text: "저장한 이미지"; font-weight: 400; font-size: Graphite.label; color: Graphite.ink; vertical-alignment: center; }
                     Text {
                         x: parent.width - 104px; width: 78px; text: root.count + "장";
                         color: Graphite.muted; font-size: Graphite.meta; horizontal-alignment: right; vertical-alignment: center;
