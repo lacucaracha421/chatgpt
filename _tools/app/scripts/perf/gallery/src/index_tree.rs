@@ -1,7 +1,18 @@
 //! Project the depth-first folder index without changing the source used by search.
-use super::{Folder, IndexTree, TreeRow, Trial};
-use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
-use std::{collections::HashSet, rc::Rc};
+use super::{layout::Images, library::folder_cover, loader, Folder, IndexTree, TreeRow, Trial};
+use slint::{
+    ComponentHandle, Image, Model, ModelRc, Rgb8Pixel, SharedPixelBuffer, SharedString, VecModel,
+};
+use std::{
+    cell::RefCell,
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+    rc::Rc,
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        mpsc, Arc,
+    },
+};
 
 fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
     ModelRc::from(Rc::new(VecModel::from(items)))
@@ -9,7 +20,70 @@ fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
 
 pub fn attach(app: &Trial) {
     let tree = app.global::<IndexTree>();
-    tree.on_project(|folders, closed| {
+    tree.on_children(|folders, selected| {
+        let mut entries = folders.iter().enumerate();
+        let Some((_, parent)) = entries.find(|(_, f)| f.id == selected) else {
+            return Default::default();
+        };
+        model(
+            entries
+                .take_while(|(_, f)| f.depth > parent.depth)
+                .filter_map(|(i, f)| (f.depth == parent.depth + 1).then_some(i as i32))
+                .collect(),
+        )
+    });
+    tree.on_ancestors(|folders, selected| {
+        let mut path = Vec::new();
+        for (i, folder) in folders.iter().enumerate() {
+            path.truncate(folder.depth as usize);
+            if folder.id == selected {
+                return model(path);
+            }
+            path.push(i as i32);
+        }
+        Default::default()
+    });
+    tree.on_path(|folders, ancestors| {
+        ancestors
+            .iter()
+            .filter_map(|i| folders.row_data(i as usize))
+            .map(|f| f.name.to_string())
+            .collect::<Vec<_>>()
+            .join("  ›  ")
+            .into()
+    });
+    tree.on_branches(|folders| {
+        let mut entries = folders.iter().peekable();
+        let mut parents = Vec::new();
+        while let Some(folder) = entries.next() {
+            if entries.peek().is_some_and(|f| f.depth > folder.depth) {
+                parents.push(folder.id);
+            }
+        }
+        model(parents)
+    });
+    tree.on_project(|folders, closed, query| {
+        let needle = query.trim().to_lowercase();
+        if !query.is_empty() {
+            return model(
+                folders
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, folder)| {
+                        folder
+                            .name
+                            .to_lowercase()
+                            .contains(&needle)
+                            .then_some(TreeRow {
+                                source: index as i32,
+                                ancestor: -1,
+                                branch: false,
+                                folded: false,
+                            })
+                    })
+                    .collect(),
+            );
+        }
         let hidden: HashSet<_> = closed.iter().collect();
         let mut rows = Vec::new();
         let mut ancestors = Vec::new();
@@ -69,4 +143,115 @@ pub fn attach(app: &Trial) {
             })
             .map_or(-1, |index| index as i32)
     });
+}
+
+pub fn library(app: &Trial, root: PathBuf) {
+    bind_covers(app, move |id, safe| {
+        let item = folder_cover(&root, id, safe)?;
+        let images = Images::Catalog(Arc::new(vec![item]));
+        loader::decode(None, &images, 0, false).ok()
+    });
+}
+
+pub fn sample(app: &Trial, fixture: Option<PathBuf>) {
+    bind_covers(app, move |id, _| {
+        // Match the sample folder membership and safe filter in gallery.rs.
+        let first = match id.as_str() {
+            "mountains" => 1,
+            "water" => 6, // The first matching fixture (2) is masked.
+            _ => return None,
+        };
+        let images = Images::Sample(Arc::new(vec![first]));
+        loader::decode(fixture.as_deref(), &images, 0, false).ok()
+    });
+}
+
+fn bind_covers(
+    app: &Trial,
+    decode: impl Fn(String, bool) -> Option<SharedPixelBuffer<Rgb8Pixel>> + Send + 'static,
+) {
+    let revision = Arc::new(AtomicUsize::new(0));
+    let current = revision.clone();
+    let weak = app.as_weak();
+    let (send, receive) = mpsc::channel::<(usize, usize, String, bool)>();
+    std::thread::spawn(move || {
+        for (version, source, id, safe) in receive {
+            if current.load(Ordering::Relaxed) != version {
+                continue;
+            }
+            let Some(buffer) = decode(id, safe) else {
+                continue;
+            };
+            let pending = current.clone();
+            if weak
+                .upgrade_in_event_loop(move |app| {
+                    if pending.load(Ordering::Relaxed) != version
+                        || app.get_private_mode()
+                        || app.get_safe_only() != safe
+                    {
+                        return;
+                    }
+                    let covers = app.global::<IndexTree>().get_covers();
+                    if source < covers.row_count() {
+                        covers.set_row_data(source, Image::from_rgb8(buffer));
+                    }
+                })
+                .is_err()
+            {
+                break;
+            }
+        }
+    });
+    // Source indices stay stable when the visible window moves. Release images
+    // outside it and retain overlapping covers without a second catalog read.
+    let prior = RefCell::new(HashMap::<usize, (SharedString, bool)>::new());
+    let weak = app.as_weak();
+    app.global::<IndexTree>()
+        .on_load_covers(move |folders, indices, first, end, safe| {
+            let Some(app) = weak.upgrade() else { return };
+            let tree = app.global::<IndexTree>();
+            let mut visible = HashMap::new();
+            if !app.get_private_mode() {
+                for index in first..end {
+                    let Some(source) = indices.row_data(index as usize).map(|i| i as usize) else {
+                        continue;
+                    };
+                    if let Some(folder) = folders.row_data(source) {
+                        visible.insert(source, (folder.id, safe));
+                    }
+                }
+            }
+            let mut prior = prior.borrow_mut();
+            if *prior == visible
+                && (visible.is_empty() || tree.get_covers().row_count() == folders.row_count())
+            {
+                return;
+            }
+            let version = revision.fetch_add(1, Ordering::Relaxed) + 1;
+            if visible.is_empty() {
+                prior.clear();
+                tree.set_covers(Default::default());
+                return;
+            }
+            let covers = tree.get_covers();
+            if covers.row_count() != folders.row_count() {
+                tree.set_covers(model(vec![Image::default(); folders.row_count()]));
+            } else {
+                for (&source, key) in prior.iter() {
+                    if visible.get(&source) != Some(key) {
+                        covers.set_row_data(source, Image::default());
+                    }
+                }
+            }
+            let covers = tree.get_covers();
+            for (&source, (id, _)) in &visible {
+                if covers
+                    .row_data(source)
+                    .is_none_or(|cover| cover.size().width == 0)
+                {
+                    let _ = send.send((version, source, id.to_string(), safe));
+                }
+            }
+            *prior = visible;
+        });
 }

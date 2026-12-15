@@ -1,0 +1,151 @@
+import { Graphite } from "graphite.slint";
+import { Action } from "controls.slint";
+import { Folder, IndexTree } from "folder_index.slint";
+
+export component FolderShelf inherits Rectangle {
+    in property <[Folder]> folders;
+    in property <string> selected;
+    in property <bool> safe-only;
+    in property <bool> available;
+    callback pick(int);
+    callback shortcut(KeyEvent) -> EventResult;
+    private property <[int]> entries: selected == "" ? [] : IndexTree.children(folders, selected);
+    private property <[int]> parents: selected == "" ? [] : IndexTree.ancestors(folders, selected);
+    out property <bool> has-children: entries.length > 0;
+    private property <bool> folded;
+    private property <bool> expanded: has-children && !folded;
+    private property <length> stride: 144px;
+    private property <length> viewport: max(0px, self.width - 32px);
+    private property <length> scroll;
+    private property <length> limit: max(0px, entries.length * stride - 12px - viewport);
+    private property <length> offset: clamp(scroll, 0px, limit);
+    private property <int> first: expanded ? floor(offset / stride) : 0;
+    private property <int> end: expanded ? min(entries.length, ceil((offset + viewport) / stride)) : 0;
+    private property <{start:int, stop:int, safe:bool}> range: {start:first, stop:end, safe:safe-only};
+    private property <int> cursor;
+    height: expanded ? 244px : has-children || parents.length > 0 ? 40px : 0px;
+    clip: true;
+
+    function load() {
+        IndexTree.load-covers(folders, entries, first, end, safe-only);
+    }
+    init => { load(); }
+    changed entries => { scroll = 0px; cursor = 0; load(); }
+    changed range => { load(); }
+
+    function point(index:int) {
+        cursor = clamp(index, 0, entries.length - 1);
+        scroll = clamp(offset, max(0px, (cursor + 1) * stride - 12px - viewport), cursor * stride);
+    }
+    if root.has-children: Action {
+        x: 8px; y: 6px; height: Graphite.tool-height; width: 102px;
+        label: "폴더 " + root.entries.length;
+        icon: root.folded ? "M6 3L11 8L6 13" : "M3 6L8 11L13 6";
+        accessible-expandable: true; accessible-expanded: root.expanded;
+        trigger => { root.folded = !root.folded; }
+        shortcut(e) => { root.shortcut(e) }
+    }
+    if root.parents.length > 0: Action {
+        x: root.has-children ? 114px : 8px; y: 6px; height: Graphite.tool-height;
+        width: min(crumb.preferred-width + 48px, max(32px, root.width - self.x - 82px));
+        label: IndexTree.path(root.folders, root.parents); icon-only: true;
+        Path {
+            x: 8px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
+            fill: transparent; stroke: Graphite.secondary; stroke-width: 1.5px;
+            commands: "M7 2L2 7L7 12 M2 7H10Q14 7 14 11V14";
+        }
+        busy: !root.available;
+        accessible-label: "상위 폴더로 이동 " + self.label;
+        crumb := Text {
+            x: 32px; width: max(0px, parent.width - 40px);
+            text: parent.label; font-size: Graphite.label; color: Graphite.secondary;
+            overflow: elide; vertical-alignment: center;
+        }
+        trigger => { root.pick(root.parents[root.parents.length - 1]); }
+        shortcut(e) => { root.shortcut(e) }
+    }
+    if root.expanded && root.limit > 0px: Rectangle {
+        x: parent.width - 72px; y: 6px; width: 60px; height: Graphite.tool-height;
+        for i in 2: Action {
+            x: i * 32px; width: 28px; icon-only: true;
+            enabled: i == 0 ? root.offset > 0px : root.offset < root.limit;
+            label: i == 0 ? "이전 폴더 보기" : "다음 폴더 보기";
+            icon: i == 0 ? "M11 3L6 8L11 13" : "M5 3L10 8L5 13";
+            trigger => {
+                let step = max(1, floor(root.viewport / root.stride)) * root.stride;
+                root.scroll = clamp(root.offset + (i == 0 ? -step : step), 0px, root.limit);
+            }
+            shortcut(e) => { root.shortcut(e) }
+        }
+    }
+    keys := FocusScope {
+        width: 0px; enabled: root.available && root.expanded;
+        changed has-focus => { if self.has-focus { root.point(root.first); } }
+        key-pressed(e) => {
+            if e.text == Key.LeftArrow { root.point(root.cursor - 1); }
+            else if e.text == Key.RightArrow { root.point(root.cursor + 1); }
+            else if e.text == Key.Home { root.point(0); }
+            else if e.text == Key.End { root.point(root.entries.length - 1); }
+            else if e.text == Key.Return || e.text == Key.Space { root.pick(root.entries[root.cursor]); }
+            else { return root.shortcut(e); }
+            return accept;
+        }
+    }
+    if root.expanded: Rectangle {
+        x: 16px; y: 40px; width: root.viewport; height: 200px; clip: true;
+        TouchArea {
+            scroll-event(e) => {
+                if root.limit == 0px { return reject; }
+                root.scroll = clamp(root.offset - (e.delta-x != 0px ? e.delta-x : e.delta-y), 0px, root.limit);
+                return accept;
+            }
+            for i in root.end - root.first: Rectangle {
+                private property <int> slot: root.first + i;
+                private property <int> source-index: root.entries[slot];
+                private property <Folder> folder: root.folders[source-index];
+                private property <bool> loaded: source-index < IndexTree.covers.length && IndexTree.covers[source-index].width > 0;
+                x: slot * root.stride - root.offset; width: 132px;
+                accessible-role: button; accessible-label: folder.name + " 폴더 열기";
+                accessible-enabled: root.available;
+                accessible-action-default => { if root.available { root.pick(source-index); } }
+                Rectangle {
+                    y: 0px; height: 170px; clip: true; border-radius: Graphite.tile-radius;
+                    background: Graphite.surface;
+                    if loaded: Image {
+                        width: 100%; height: 100%; source: IndexTree.covers[source-index]; image-fit: cover;
+                    }
+                    if !loaded: Path {
+                        width: 20px; height: 20px; viewbox-width: 16; viewbox-height: 16;
+                        fill: Graphite.muted; commands: "M1 3H6L8 5H15V13H1Z";
+                    }
+                    if hit.has-hover || (keys.has-focus && root.cursor == slot): Rectangle {
+                        border-width: 2px; border-color: Graphite.focus; border-radius: Graphite.tile-radius;
+                        Rectangle {
+                            x: parent.width - self.width - 4px; y: parent.height - self.height - 4px;
+                            width: total.preferred-width + 12px; height: 20px;
+                            background: Graphite.bg.with-alpha(0.85); border-radius: Graphite.mark-radius;
+                            total := Text {
+                                text: folder.count + "장"; color: Graphite.ink; font-size: Graphite.meta;
+                                horizontal-alignment: center; vertical-alignment: center;
+                            }
+                        }
+                    }
+                }
+                Path {
+                    x: 0px; y: 177px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
+                    fill: transparent; stroke: Graphite.muted; stroke-width: 1.3px;
+                    commands: "M1 3H6L8 5H15V13H1Z";
+                }
+                Text {
+                    x: 22px; y: 170px; height: 30px; width: parent.width - 22px;
+                    text: folder.name; font-size: Graphite.body; font-weight: 500; color: Graphite.ink;
+                    overflow: elide; vertical-alignment: center;
+                }
+                hit := TouchArea {
+                    enabled: root.available; mouse-cursor: pointer;
+                    clicked => { root.pick(source-index); }
+                }
+            }
+        }
+    }
+}

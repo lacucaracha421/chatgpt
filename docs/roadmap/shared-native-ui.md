@@ -175,8 +175,8 @@ media switch and view menu combine video duration, aspect and sort order.
 The optional NSFW filter limits the gallery, folders, artist and album
 indices and related media to general-rated images. It starts off. Home's
 saved-image calendar retains its image scope. Video tiles play muted on
-hover and use the shared player in the viewer. Editing the catalog, seeking
-from a tile and retrying media preparation remain outside this step.
+hover and use the shared player in the viewer. Seeking from a tile and
+retrying media preparation remain outside this step.
 
 ### Artists, albums and unfiled assets
 
@@ -257,7 +257,23 @@ dictionary. Character names retain their original qualifiers in this trial.
 Windows checks opened a second original from a real post in a hidden window
 and compared a tag count with the filtered page. Generated media covered
 filter combinations, navigation outside a one-image result, privacy and
-restoration of checked items. No catalog edits are available.
+restoration of checked items.
+
+### Asset management in the native PC pilot
+
+The folder tree supports search and branch controls. The gallery shows
+immediate subfolders and a parent link. The information dock links to
+folder paths and can summarize the checked set. A context menu targets
+the checked set only when opened on a checked item. Opening information
+on a different item preserves the set.
+
+The optional `--edit-assets` switch enables confirmed changes to album
+membership, likes, folder assignment, character and artist assignments
+and trash. The pilot uses the existing desktop library lease and mutation
+paths. Choosing characters can move the files into the first character’s
+series. Keep generated edit checks separate from the active library.
+The ordinary library launch and the live catalog check remain read-only
+for assets.
 
 ### Home calendar and saved days
 

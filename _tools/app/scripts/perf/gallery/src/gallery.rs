@@ -113,6 +113,8 @@ fn display(
     app.set_loaded(-1);
     app.set_original(Default::default());
     app.set_failed(false);
+    let restore_offset = app.get_keep_position().then(|| app.get_offset());
+    app.set_keep_position(false);
     app.set_offset(0.);
     app.set_menu_index(-1);
     app.set_query(query.search.into());
@@ -132,6 +134,9 @@ fn display(
     app.set_loading(false);
     let windows = layout::attach(app, &source);
     app.invoke_clear_selection();
+    if let Some(y) = restore_offset {
+        app.invoke_scroll_to(y);
+    }
     let preview = app.get_open_preview();
     let open_index = if query.area == 4 && !preview.is_empty() && !app.get_private_mode() {
         match &source {
@@ -276,6 +281,7 @@ impl Media {
             }
             _ => unreachable!("media and image source must match"),
         };
+        crate::asset_actions::bind(app, source.clone());
         inspect::bind(app, root, source.clone(), group, fixture.clone());
         loader::attach(app, fixture, source, windows, cached);
     }
@@ -348,6 +354,7 @@ fn sample_in_folder(id: usize, folder: &str, direct: bool) -> bool {
 }
 
 pub fn sample(app: &Trial, fixture: Option<PathBuf>, bench: bool) {
+    crate::index_tree::sample(app, fixture.clone());
     super::works::attach(app, None);
     super::home::attach(app, None, fixture.clone());
     find::attach(app, None, fixture.clone());
@@ -473,6 +480,7 @@ fn bind_folders(app: &Trial, root: PathBuf) {
 }
 
 pub fn library(app: &Trial, root: PathBuf) {
+    crate::index_tree::library(app, root.clone());
     app.set_library(true);
     app.set_private_mode(false);
     super::works::attach(app, Some(root.clone()));
@@ -507,6 +515,7 @@ pub fn library(app: &Trial, root: PathBuf) {
                 let page = match result {
                     Ok(p) => p,
                     Err(reason) => {
+                        app.set_keep_position(false);
                         app.set_loading(false);
                         if !app.get_private_mode() {
                             app.invoke_toggle_privacy();

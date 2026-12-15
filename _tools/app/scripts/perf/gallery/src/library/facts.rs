@@ -5,14 +5,14 @@ use std::path::Path;
 #[derive(Default)]
 pub struct Facts {
     pub source: String,
-    pub folders: String,
+    pub folders: Vec<(String, String, String)>,
     pub artist_id: String,
     pub artist_name: String,
     pub handle: String,
     pub artist_count: i32,
 }
 
-fn source_url(value: &str) -> String {
+pub(super) fn source_url(value: &str) -> String {
     let value = value.trim();
     let Some((scheme, rest)) = value.split_once("://") else {
         return String::new();
@@ -38,17 +38,7 @@ pub fn facts(root: &Path, id: &str, safe_only: bool) -> Result<Facts, String> {
     let tx = conn.transaction().map_err(|_| CATALOG_ERROR)?;
     let eligible = gallery_eligibility(safe_only);
     let sql = format!(
-        "WITH RECURSIVE paths(id,name,path) AS (
-            SELECT id,name,name FROM classification_entries WHERE parent_id IS NULL
-            UNION ALL
-            SELECT child.id,child.name,parent.path || ' › ' || child.name
-            FROM classification_entries child JOIN paths parent ON child.parent_id=parent.id
-        )
-        SELECT asset.source_url,
-            (SELECT group_concat(path,' · ') FROM (
-                SELECT p.path FROM asset_classifications link JOIN paths p ON p.id=link.classification_id
-                WHERE link.asset_id=?1 ORDER BY p.name COLLATE NOCASE,p.id
-            )),
+        "SELECT asset.source_url,
             (SELECT s.scope_ref FROM asset_artist_scope s
              LEFT JOIN artists a ON s.scope_ref GLOB 'artist:*' AND a.id=substr(s.scope_ref,8)
              WHERE s.asset_id=?1 AND s.scope_ref NOT GLOB 'unknown:*'
@@ -59,10 +49,29 @@ pub fn facts(root: &Path, id: &str, safe_only: bool) -> Result<Facts, String> {
         .query_row(&sql, [id], |row| {
             Ok(Facts {
                 source: source_url(&row.get::<_, Option<String>>(0)?.unwrap_or_default()),
-                folders: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
-                artist_id: row.get::<_, Option<String>>(2)?.unwrap_or_default(),
+                artist_id: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
                 ..Facts::default()
             })
+        })
+        .map_err(|_| CATALOG_ERROR)?;
+    // Retain the exact folder key alongside each breadcrumb. Names may repeat
+    // across parents or contain the separator used for display.
+    result.folders = tx
+        .prepare(
+            "WITH RECURSIVE paths(id,name,path) AS (
+            SELECT id,name,name FROM classification_entries WHERE parent_id IS NULL
+            UNION ALL
+            SELECT child.id,child.name,parent.path || ' › ' || child.name
+            FROM classification_entries child JOIN paths parent ON child.parent_id=parent.id
+        )
+        SELECT p.id,p.name,p.path
+        FROM asset_classifications link JOIN paths p ON p.id=link.classification_id
+        WHERE link.asset_id=?1 ORDER BY p.name COLLATE NOCASE,p.id",
+        )
+        .and_then(|mut query| {
+            query
+                .query_map([id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+                .collect::<rusqlite::Result<_>>()
         })
         .map_err(|_| CATALOG_ERROR)?;
     if result.artist_id.is_empty() {

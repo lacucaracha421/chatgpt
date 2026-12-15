@@ -766,6 +766,10 @@ pub fn run(app: &Trial, folder: PathBuf) {
         println!("Original on hover, pointer leave and privacy cancellation passed");
         // A plain click only anchors the next range. Exercise real modifier
         // events, then open a sparse sequence whose second image is not #1.
+        let type_text = |value: &str| {
+            window.dispatch_event(WindowEvent::KeyPressed { text: value.into() });
+            window.dispatch_event(WindowEvent::KeyReleased { text: value.into() });
+        };
         let held = |modifier: Key, action: &dyn Fn()| {
             window.dispatch_event(WindowEvent::KeyPressed {
                 text: modifier.into(),
@@ -790,7 +794,26 @@ pub fn run(app: &Trial, folder: PathBuf) {
             app.get_marked_indices().iter().collect::<Vec<_>>(),
             [0, 2, 3, 4]
         );
-        click(app, 742., 736., Left);
+        click(app, 465., 146., Right);
+        assert_eq!(app.get_menu_index(), 1);
+        delay(35).await;
+        type_text("i");
+        delay(230).await;
+        assert_eq!(app.get_facts_index(), 1);
+        assert_eq!(app.get_marked_count(), 4);
+        key(Key::Escape);
+        delay(230).await;
+        click(app, 275., 146., Right);
+        delay(35).await;
+        click(app, 320., 197., Left);
+        assert_eq!(clipboard.borrow().as_str(), "https://example.org/art/1");
+        type_text("i");
+        delay(230).await;
+        assert!(app.get_info_open() && app.get_facts_index() == -1);
+        capture(app, &folder.join("multi-info.jpg"));
+        key(Key::Escape);
+        delay(230).await;
+        click(app, 810., 736., Left);
         assert_eq!((app.get_current(), app.get_viewer_total()), (0, 4));
         key(Key::RightArrow);
         assert_eq!(app.get_current(), 2);
@@ -828,6 +851,21 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert!(!app.get_direct_only() && app.get_total() == 756);
         delay(160).await;
         capture(app, &folder.join("folders.jpg"));
+        click(app, 308., 155., Left);
+        assert_eq!(app.get_folder_id(), "mountains");
+        delay(70).await;
+        click(app, 251., 72., Left);
+        assert_eq!(app.get_folder_id(), "landscape");
+        delay(60).await;
+        click(app, 86., 252., Left);
+        type_text("호수");
+        delay(60).await;
+        capture(app, &folder.join("folder-search.jpg"));
+        key(Key::Return);
+        assert_eq!(app.get_folder_id(), "water");
+        delay(70).await;
+        click(app, 251., 72., Left);
+        delay(60).await;
         click(app, 20., 283., Left);
         assert_eq!(app.get_folder_id(), "landscape");
         click(app, 80., 317., Left);
@@ -1016,10 +1054,6 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert_eq!(app.get_group_id(), artist);
         assert_eq!(app.get_area(), 1);
         delay(240).await;
-        let type_text = |value: &str| {
-            window.dispatch_event(WindowEvent::KeyPressed { text: value.into() });
-            window.dispatch_event(WindowEvent::KeyReleased { text: value.into() });
-        };
         held(Key::Control, &|| type_text("q"));
         assert!(app.get_find_open());
         type_text("여름의편지");
@@ -1105,7 +1139,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert_eq!(app.get_menu_index(), 0);
         delay(50).await;
         capture(app, &folder.join("menu.jpg"));
-        click(app, 334., 201., Left);
+        click(app, 334., 476., Left);
         assert_eq!(app.get_current(), 0);
         wait("image", || app.get_loaded() == 0).await;
         window.dispatch_event(WindowEvent::PointerMoved {

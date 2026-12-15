@@ -583,6 +583,10 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
     read_snapshot(app, &state);
     editor::attach(app, &state);
     board::attach(app, &state);
+    let shared = state.clone();
+    crate::asset_actions::attach(app, state.borrow().root.clone(), move || {
+        shared.borrow().edit.writer.clone()
+    });
     let weak = app.as_weak();
     let financial = state.clone();
     app.on_toggle_amounts(move || {

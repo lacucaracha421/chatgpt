@@ -1,10 +1,15 @@
 import { Graphite } from "graphite.slint";
 import { Action } from "controls.slint";
 
+export global InspectorData {
+    pure callback summary([int], int) -> string;
+}
+
 export struct Detail { artist: string, handle: string, published: string, file: string, collected: string, filename: string, kind: string }
 export struct Facts {
     source: string, source-label: string, folders: string, artist-id: string,
-    artist-name: string, handle: string, artist-count: int
+    artist-name: string, handle: string, artist-count: int,
+    folder-ids: [string], folder-names: [string], folder-paths: [string]
 }
 export struct PostImage { title: string, cover: image, active: bool }
 export struct TagChip { key: string, label: string, category: string, score: float, guessed: bool }
@@ -14,6 +19,7 @@ component RelatedButton inherits Rectangle {
     in property <bool> chosen;
     in property <bool> thumbnail;
     in property <bool> chip;
+    in property <bool> primary-action;
     out property <bool> focused: keys.has-focus;
     callback activate();
     callback shortcut(KeyEvent) -> EventResult;
@@ -23,7 +29,8 @@ component RelatedButton inherits Rectangle {
     accessible-action-default => { activate(); }
     forward-focus: keys;
     border-radius: thumbnail ? Graphite.tile-radius : Graphite.control-radius;
-    background: hit.pressed ? Graphite.pressed : chip ? (hit.has-hover ? Graphite.control-hover : Graphite.hover)
+    background: primary-action ? (hit.pressed ? Graphite.accent-pressed : hit.has-hover ? Graphite.accent-hover : Graphite.accent)
+        : hit.pressed ? Graphite.pressed : chip ? (hit.has-hover ? Graphite.control-hover : Graphite.hover)
         : hit.has-hover ? Graphite.hover : thumbnail ? Graphite.bg : transparent;
     @children
     Rectangle {
@@ -42,6 +49,26 @@ component RelatedButton inherits Rectangle {
             if (e.text == Key.Return || e.text == Key.Space) { root.activate(); return accept; }
             root.shortcut(e)
         }
+    }
+}
+
+component Disclosure inherits RelatedButton {
+    in property <string> caption;
+    in property <int> count;
+    in property <bool> expanded;
+    height: Graphite.row-height;
+    label: caption + (expanded ? " 접기" : " 펼치기");
+    accessible-expandable: true;
+    accessible-expanded: expanded;
+    Path {
+        x: 8px; width: 12px; height: 12px; viewbox-width: 12; viewbox-height: 12;
+        commands: root.expanded ? "M2 4L6 8L10 4" : "M4 2L8 6L4 10";
+        fill: transparent; stroke: Graphite.muted; stroke-width: 1.5px;
+    }
+    Text { x: 26px; text: root.caption; color: Graphite.ink; font-weight: 600; vertical-alignment: center; }
+    if root.count > 0: Text {
+        x: 0px; width: parent.width - 10px; text: root.count; font-size: Graphite.meta;
+        color: Graphite.muted; horizontal-alignment: right; vertical-alignment: center;
     }
 }
 
@@ -122,6 +149,14 @@ export component Inspector inherits Rectangle {
     in property <[PostImage]> siblings;
     in property <[TagChip]> tags;
     in property <bool> related-failed;
+    in property <[int]> marked-indices;
+    in property <[image]> previews;
+    in property <[string]> titles;
+    in property <int> masked-index: -1;
+    callback toggle-like();
+    callback folder-page(string, string);
+    callback open-marked(int);
+    callback clear-marks();
     callback open-sibling(int);
     callback browse-tag(int);
     callback privacy();
@@ -131,6 +166,10 @@ export component Inspector inherits Rectangle {
     callback artist-page();
     callback copy-source();
 
+    private property <bool> multiple: !viewing && !masked && marked-indices.length > 1;
+    private property <bool> show-record: true;
+    private property <bool> show-post: true;
+    private property <bool> full-source;
     private property <bool> ready: selected && !masked && !pending && !failed;
     private property <bool> has-source: ready && facts.source != "";
     private property <bool> has-artist: ready && facts.artist-id != "";
@@ -147,9 +186,10 @@ export component Inspector inherits Rectangle {
         if (pos < 60px) { scroll = max(0px, scroll + pos - 60px); }
         else if (pos + h > self.height - 4px) { scroll += pos + h + 4px - self.height; }
     }
-    changed detail => { scroll = 0px; }
+    changed detail => { scroll = 0px; full-source = false; }
     changed title => { scroll = 0px; }
-    changed masked => { scroll = 0px; }
+    changed masked => { scroll = 0px; full-source = false; }
+    changed multiple => { scroll = 0px; full-source = false; }
 
     background: viewing ? Graphite.sidebar : Graphite.panel;
     TouchArea { scroll-event(_) => { return accept; } }
@@ -167,17 +207,78 @@ export component Inspector inherits Rectangle {
             x: 16px; y: root.viewing ? 0px : 12px; width: parent.width - 76px; height: parent.height - self.y;
             font-size: root.viewing ? Graphite.meta : Graphite.heading;
             font-weight: root.viewing ? 500 : 650;
-            text: root.viewing || !root.selected ? "정보" : root.masked ? "비공개 에셋" : root.title;
+            text: root.multiple ? root.marked-indices.length + "개 선택"
+                : root.viewing || !root.selected ? "정보" : root.masked ? "비공개 에셋" : root.title;
             wrap: char-wrap; overflow: elide; vertical-alignment: center;
             color: root.viewing ? Graphite.muted : Graphite.ink;
         }
     }
     Rectangle { x: 0px; width: 1px; background: root.viewing ? Graphite.strong : Graphite.border; }
-    if !root.selected || root.masked: Text {
+    if (!root.selected && !root.multiple) || root.masked: Text {
         text: root.masked ? "비공개" : "에셋을 선택하세요"; color: Graphite.muted;
         vertical-alignment: center; horizontal-alignment: center;
     }
-    if root.selected && !root.masked: Rectangle {
+    if root.multiple: Rectangle {
+        x: 16px; y: 56px; width: root.width - 32px; height: root.height - self.y;
+        summary := Text {
+            x: 0px; y: 8px; width: parent.width; height: self.preferred-height;
+            text: InspectorData.summary(root.marked-indices, root.masked-index);
+            color: Graphite.secondary; font-size: Graphite.label; wrap: word-wrap;
+        }
+        play := RelatedButton {
+            x: 0px; y: summary.y + summary.height + 16px; height: Graphite.row-height;
+            width: parent.width - 92px; primary-action: true; label: "선택 감상";
+            activate => { root.open-marked(0); }
+            shortcut(e) => { root.shortcut(e) }
+            Text {
+                text: parent.label; color: Graphite.on-accent; font-weight: 600;
+                vertical-alignment: center; horizontal-alignment: center;
+            }
+        }
+        Action {
+            x: play.width + 8px; y: play.y; width: 84px; height: play.height;
+            label: "선택 해제"; trigger => { root.clear-marks(); }
+            shortcut(e) => { root.shortcut(e) }
+        }
+        edge := Rectangle { y: play.y + play.height + 16px; height: 1px; background: Graphite.border; }
+        list := Flickable {
+            x: 0px; y: edge.y + 12px; width: parent.width; height: max(0px, parent.height - self.y);
+            content-width: self.width; content-height: max(self.height, root.marked-indices.length * 52px);
+            private property <int> first: floor(clamp(-self.content-y, 0px, self.content-height - self.height) / 52px);
+            // Reuse the gallery cache. Scrolling the selection must not request every original.
+            for i in min(ceil(list.height / 52px) + 1, root.marked-indices.length - list.first): RelatedButton {
+                private property <int> position: list.first + i;
+                private property <int> index: root.marked-indices[position];
+                private property <bool> hidden: index == root.masked-index;
+                private property <string> title: hidden ? "비공개 에셋" : root.titles[index];
+                x: 0px; y: position * 52px; width: list.width; height: 48px;
+                label: title + " 감상";
+                activate => { root.open-marked(position); }
+                shortcut(e) => { root.shortcut(e) }
+                reveal(y, h) => {
+                    if (y < list.absolute-position.y) { list.content-y = -self.y; }
+                    else if (y + h > list.absolute-position.y + list.height) { list.content-y = list.height - self.y - h; }
+                }
+                tile := Rectangle {
+                    x: 4px; y: 4px; width: 40px; height: 40px;
+                    border-radius: Graphite.tile-radius; clip: true; background: Graphite.bg;
+                    Text {
+                        text: list.first + i + 1; color: Graphite.muted; font-size: Graphite.meta;
+                        vertical-alignment: center; horizontal-alignment: center;
+                    }
+                }
+                if !hidden && root.previews[index].width > 0: Image {
+                    x: tile.x; y: tile.y; width: tile.width; height: tile.height;
+                    source: root.previews[parent.index]; image-fit: cover;
+                }
+                Text {
+                    x: 56px; width: parent.width - 64px; text: parent.title; color: Graphite.ink;
+                    vertical-alignment: center; overflow: elide;
+                }
+            }
+        }
+    }
+    if root.selected && !root.masked && !root.multiple: Rectangle {
         y: 56px; height: root.height - self.y; clip: true;
         viewport := TouchArea {
             private property <length> limit: max(0px, body.height - self.height);
@@ -192,21 +293,25 @@ export component Inspector inherits Rectangle {
                     visible: root.viewing; text: root.title; wrap: char-wrap;
                     font-size: Graphite.heading; font-weight: 650; color: Graphite.ink;
                 }
-                primary := Rectangle {
+                primary := RelatedButton {
                     x: 0px; y: root.viewing ? title-block.y + title-block.height + 12px : 8px;
                     height: Graphite.row-height; width: parent.width - 44px;
-                    border-radius: Graphite.control-radius; background: hit.pressed ? Graphite.accent-pressed : hit.has-hover ? Graphite.accent-hover : Graphite.accent;
-                    accessible-role: button; accessible-label: root.viewing ? "목록" : "감상";
-                    accessible-action-default => { root.open(); }
+                    primary-action: true; label: root.viewing ? "목록" : "감상";
+                    activate => { root.open(); }
+                    shortcut(e) => { root.shortcut(e) }
+                    reveal(y, h) => { root.reveal(y, h); }
                     Path { x: parent.width/2 - 23px; y: 8px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
                         stroke: Graphite.on-accent; stroke-width: 1.2px; fill: transparent;
                         commands: root.viewing ? "M2 4H14 M2 8H14 M2 12H14" : root.detail.kind == "영상" ? "M4 2L13 8L4 14Z" : "M1 8Q8 -2 15 8Q8 18 1 8Z M6 8A2 2 0 1 0 10 8A2 2 0 1 0 6 8"; }
                     Text { x: parent.width/2; text: root.viewing ? "목록" : "감상"; font-weight: 600; vertical-alignment: center; color: Graphite.on-accent; }
-                    hit := TouchArea { mouse-cursor: pointer; clicked => { root.open(); } }
                 }
-                Rectangle {
-                    x: parent.width - 36px; y: primary.y; width: 36px; height: primary.height; background: Graphite.hover; border-radius: Graphite.control-radius;
-                    accessible-role: text; accessible-label: root.liked ? "좋아요 표시됨" : "좋아요 표시 없음";
+                RelatedButton {
+                    x: parent.width - 36px; y: primary.y; width: 36px; height: primary.height; chip: true;
+                    label: root.liked ? "좋아요 해제" : "좋아요";
+                    accessible-checkable: true; accessible-checked: root.liked;
+                    activate => { root.toggle-like(); }
+                    shortcut(e) => { root.shortcut(e) }
+                    reveal(y, h) => { root.reveal(y, h); }
                     Path { x: 10px; y: 8px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
                         commands: "M8 14 L2.2 8.4 C-1.2 4 4.2 -0.2 8 4.1 C11.8 -0.2 17.2 4 13.8 8.4 Z";
                         fill: root.liked ? Graphite.heart : transparent; stroke: root.liked ? Graphite.heart : Graphite.muted; stroke-width: 1.2px; }
@@ -233,39 +338,90 @@ export component Inspector inherits Rectangle {
                     y: account.y + account.height + (root.has-artist || root.pending ? 47px : 19px);
                     height: 1px; background: Graphite.border;
                 }
-                Text { x: 0px; y: divider.y + 14px; height: 24px; text: "기록"; color: Graphite.ink; font-weight: 650; vertical-alignment: center; }
-                post := Rectangle {
-                    y: divider.y + 45px; height: 32px;
-                    Text { x: 0px; width: 48px; text: "게시물"; color: Graphite.muted; vertical-alignment: center; }
-                    Text {
-                        x: 48px; width: parent.width - self.x - (root.has-source ? 34px : 0px);
-                        text: root.has-source ? root.facts.source-label : root.pending ? "" : "—";
-                        horizontal-alignment: right; vertical-alignment: center; overflow: elide; color: Graphite.ink; font-weight: 500;
-                    }
-                    if root.has-source: Action {
-                        x: parent.width - Graphite.tool-height; width: Graphite.tool-height; height: Graphite.tool-height; icon-only: true;
-                        shortcut(e) => { root.shortcut(e) }
-                        label: root.copied ? "출처 복사됨" : "출처 복사";
-                        icon: root.copied ? "M2 8L6 12L14 4" : "M4 5H10V14H2V5H4 M6 3V2H14V11H12";
-                        trigger => { root.copy-source(); }
-                    }
+                Disclosure {
+                    x: 0px; y: divider.y + 10px; width: parent.width;
+                    caption: "기록"; expanded: root.show-record;
+                    activate => { root.show-record = !root.show-record; }
+                    shortcut(e) => { root.shortcut(e) }
+                    reveal(y, h) => { root.reveal(y, h); }
                 }
-                published := DataRow { y: post.y + post.height; name: "게시"; value: root.detail.published; }
-                file := DataRow { y: published.y + published.height; name: "파일"; value: root.detail.file; }
-                collected := DataRow { y: file.y + file.height; name: "가져옴"; value: root.detail.collected; }
-                folders := DataRow {
-                    y: collected.y + collected.height; name: "폴더";
-                    value: root.pending ? "" : root.ready && root.facts.folders != "" ? root.facts.folders : "—";
+                record := Rectangle {
+                    x: 0px; y: divider.y + 45px; width: parent.width;
+                    visible: root.show-record;
+                    height: root.show-record ? folders.y + folders.height : 0px;
+                    post := Rectangle {
+                        y: 0px; height: root.has-source && root.full-source ? max(32px, url.preferred-height + 12px) : 32px;
+                        Text { x: 0px; y: 0px; width: 48px; height: 32px; text: "게시물"; color: Graphite.muted; vertical-alignment: center; }
+                        url := Text {
+                            x: 48px; width: parent.width - self.x - (root.has-source ? 34px : 0px);
+                            text: root.has-source ? root.facts.source-label : root.pending ? "" : "—";
+                            wrap: root.full-source ? TextWrap.char-wrap : TextWrap.no-wrap;
+                            horizontal-alignment: right; vertical-alignment: center; overflow: elide; color: Graphite.ink; font-weight: 500;
+                        }
+                        if root.has-source: RelatedButton {
+                            x: url.x; width: url.width; height: parent.height;
+                            label: root.full-source ? "게시물 주소 접기" : "게시물 주소 펼치기";
+                            accessible-expandable: true; accessible-expanded: root.full-source;
+                            activate => { root.full-source = !root.full-source; }
+                            shortcut(e) => { root.shortcut(e) }
+                            reveal(y, h) => { root.reveal(y, h); }
+                            background: transparent;
+                        }
+                        if root.has-source: Action {
+                            x: parent.width - Graphite.tool-height; y: 2px; width: Graphite.tool-height; height: Graphite.tool-height; icon-only: true;
+                            shortcut(e) => { root.shortcut(e) }
+                            label: root.copied ? "출처 복사됨" : "출처 복사";
+                            icon: root.copied ? "M2 8L6 12L14 4" : "M4 5H10V14H2V5H4 M6 3V2H14V11H12";
+                            trigger => { root.copy-source(); }
+                        }
+                    }
+                    published := DataRow { y: post.y + post.height; name: "게시"; value: root.detail.published; }
+                    file := DataRow { y: published.y + published.height; name: "파일"; value: root.detail.file; }
+                    collected := DataRow { y: file.y + file.height; name: "가져옴"; value: root.detail.collected; }
+                    folders := Rectangle {
+                        y: collected.y + collected.height;
+                        height: max(30px, links.preferred-height);
+                        Text { x: 0px; y: 0px; width: 48px; height: 30px; text: "폴더"; color: Graphite.muted; vertical-alignment: center; }
+                        if !root.pending && (!root.ready || root.facts.folder-paths.length == 0): Text {
+                            text: "—"; color: Graphite.ink; horizontal-alignment: right; vertical-alignment: center;
+                        }
+                        links := VerticalLayout {
+                            x: 48px; y: 0px; width: parent.width - self.x; height: self.preferred-height; visible: root.ready;
+                            for path[i] in root.facts.folder-paths: RelatedButton {
+                                height: max(30px, crumb.preferred-height + 10px);
+                                label: path + " 폴더로 이동";
+                                activate => { if root.ready { root.folder-page(root.facts.folder-ids[i], root.facts.folder-names[i]); } }
+                                shortcut(e) => { root.shortcut(e) }
+                                reveal(y, h) => { root.reveal(y, h); }
+                                crumb := Text {
+                                    x: 6px; width: parent.width - 26px; text: path; wrap: char-wrap;
+                                    color: Graphite.ink; font-weight: 500;
+                                    horizontal-alignment: right; vertical-alignment: center;
+                                }
+                                Path {
+                                    x: parent.width - 16px; width: 12px; height: 12px; viewbox-width: 12; viewbox-height: 12;
+                                    commands: "M4 2L8 6L4 10"; fill: transparent; stroke: Graphite.muted; stroke-width: 1.5px;
+                                }
+                            }
+                        }
+                    }
                 }
                 same := Rectangle {
-                    y: folders.y + folders.height + 12px;
+                    y: record.y + record.height + (root.show-record ? 12px : 7px);
                     private property <length> cell: (self.width - 12px) / 4;
-                    height: root.ready && root.siblings.length > 1 ? 58px + ceil(root.siblings.length / 4) * (cell + 4px) : 0px;
+                    height: root.ready && root.siblings.length > 1
+                        ? (root.show-post ? 58px + ceil(root.siblings.length / 4) * (cell + 4px) : 52px) : 0px;
                     if same.height > 0px: Rectangle {
                         Rectangle { y: 0px; height: 1px; background: Graphite.border; }
-                        Text { x: 0px; y: 14px; height: 24px; text: "같은 게시물"; color: Graphite.ink; font-weight: 650; vertical-alignment: center; }
-                        Text { x: 0px; y: 14px; width: parent.width; height: 24px; text: root.siblings.length; font-size: Graphite.meta; color: Graphite.muted; horizontal-alignment: right; vertical-alignment: center; }
+                        Disclosure {
+                            x: 0px; y: 10px; width: parent.width;
+                            caption: "같은 게시물"; expanded: root.show-post; count: root.siblings.length;
+                            activate => { root.show-post = !root.show-post; }
+                            shortcut(e) => { root.shortcut(e) }
+                            reveal(y, h) => { root.reveal(y, h); }
+                        }
                         for item[i] in root.siblings: RelatedButton {
+                            visible: root.show-post;
                             x: mod(i, 4) * (same.cell + 4px); y: 46px + floor(i / 4) * (same.cell + 4px);
                             width: same.cell; height: same.cell; clip: true;
                             thumbnail: true; chosen: item.active;
@@ -299,18 +455,12 @@ export component Inspector inherits Rectangle {
                     }
                     if root.ready && root.tags.length > 0: Rectangle {
                         height: 52px;
-                        RelatedButton {
-                            x: 0px; y: 10px; width: parent.width; height: 32px;
-                            label: root.expanded ? "자동 태그 접기" : "자동 태그 펼치기";
-                            accessible-checkable: true; accessible-checked: root.expanded;
+                        Disclosure {
+                            x: 0px; y: 10px; width: parent.width;
+                            caption: "자동 태그"; expanded: root.expanded; count: root.tags.length;
                             activate => { root.expanded = !root.expanded; }
                             shortcut(e) => { root.shortcut(e) }
                             reveal(y, h) => { root.reveal(y, h); }
-                            Path { x: 8px; width: 12px; height: 12px; viewbox-width: 12; viewbox-height: 12;
-                                commands: root.expanded ? "M2 4L6 8L10 4" : "M4 2L8 6L4 10"; fill: transparent; stroke: Graphite.muted; stroke-width: 1.5px; }
-                            Text { x: 26px; text: "자동 태그"; color: Graphite.ink; font-weight: 600; vertical-alignment: center; }
-                            Text { x: 0px; width: parent.width - 10px; text: root.tags.length; font-size: Graphite.meta; color: Graphite.muted;
-                                horizontal-alignment: right; vertical-alignment: center; }
                         }
                     }
                     if root.ready && root.expanded && root.tags.length > 0: TagRows {

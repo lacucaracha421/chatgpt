@@ -6,9 +6,10 @@ use super::{
     related::{self, Group, Related},
     Facts, Trial,
 };
-use slint::{ComponentHandle, Timer};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, VecModel};
 use std::{
     path::PathBuf,
+    rc::Rc,
     sync::{
         atomic::{AtomicU64, Ordering},
         Arc,
@@ -19,13 +20,19 @@ use std::{
 fn sample(id: usize) -> library::Facts {
     let name = places::artist(id);
     let folders = if id % 9 == 0 {
-        ""
+        Vec::new()
     } else {
-        ["풍경", "풍경 › 산", "풍경 › 호수", "하늘"][id % 4]
+        let (key, name, path) = [
+            ("landscape", "풍경", "풍경"),
+            ("mountains", "산", "풍경 › 산"),
+            ("water", "호수", "풍경 › 호수"),
+            ("sky", "하늘", "하늘"),
+        ][id % 4];
+        vec![(key.into(), name.into(), path.into())]
     };
     library::Facts {
         source: format!("https://example.org/art/{}", related::sample_post(id) + 1),
-        folders: folders.into(),
+        folders,
         artist_id: name.into(),
         artist_name: name.into(),
         handle: ["sandlight", "dawn", "lune", "glass", "mina", "wave", "rin"][id % 7].into(),
@@ -63,10 +70,27 @@ fn present(data: library::Facts) -> Facts {
     } else {
         data.artist_name.as_str()
     };
+    let folder_column = |field: fn(&(String, String, String)) -> &String| {
+        let values = data
+            .folders
+            .iter()
+            .map(|f| SharedString::from(field(f).as_str()))
+            .collect::<Vec<_>>();
+        ModelRc::from(Rc::new(VecModel::from(values)))
+    };
     Facts {
         source_label: label.into(),
         source: data.source.as_str().into(),
-        folders: data.folders.into(),
+        folders: data
+            .folders
+            .iter()
+            .map(|f| f.2.as_str())
+            .collect::<Vec<_>>()
+            .join(" · ")
+            .into(),
+        folder_ids: folder_column(|f| &f.0),
+        folder_names: folder_column(|f| &f.1),
+        folder_paths: folder_column(|f| &f.2),
         artist_id: data.artist_id.into(),
         artist_name: name.into(),
         handle: if name == handle {
@@ -76,6 +100,51 @@ fn present(data: library::Facts) -> Facts {
         },
         artist_count: data.artist_count,
     }
+}
+
+// Summarize the resident page only, without loading details for every selection.
+fn selection_summary(items: &Images, marked: ModelRc<i32>, masked: i32) -> SharedString {
+    let (mut images, mut videos, mut hidden, mut bytes) = (0, 0, 0, 0u64);
+    for index in marked.iter() {
+        if index == masked {
+            hidden += 1;
+            continue;
+        }
+        let video = match items {
+            Images::Sample(ids) => {
+                let Some(id) = ids.get(index as usize) else {
+                    continue;
+                };
+                *id == 4
+            }
+            Images::Catalog(rows) => {
+                let Some(row) = rows.get(index as usize) else {
+                    continue;
+                };
+                bytes = bytes.saturating_add(row.byte_size);
+                row.duration_ms.is_some()
+            }
+        };
+        if video {
+            videos += 1;
+        } else {
+            images += 1;
+        }
+    }
+    let mut parts = Vec::new();
+    if images > 0 {
+        parts.push(format!("이미지 {images}개"));
+    }
+    if videos > 0 {
+        parts.push(format!("영상 {videos}개"));
+    }
+    if hidden > 0 {
+        parts.push(format!("비공개 {hidden}개"));
+    }
+    if bytes > 0 {
+        parts.push(super::details::size(bytes));
+    }
+    parts.join(" · ").into()
 }
 
 pub fn bind(
@@ -92,6 +161,9 @@ pub fn bind(
     app.set_facts_owner(-1);
     app.set_facts_failed(false);
     app.set_copied(false);
+    let page = items.clone();
+    app.global::<crate::InspectorData>()
+        .on_summary(move |marked, masked| selection_summary(&page, marked, masked));
     let version = revision;
     app.on_read_facts(move |index| {
         let app = weak.unwrap();
@@ -184,6 +256,10 @@ pub fn bind(
 // user's clipboard when exercising the copy button.
 pub fn bind_clipboard(app: &Trial, write: impl Fn(&str) -> bool + 'static) {
     let weak = app.as_weak();
+    let write = Rc::new(write);
+    let clipboard = write.clone();
+    app.global::<crate::AssetActions>()
+        .on_copy(move |text| clipboard(&text));
     let timeout = Timer::default();
     app.on_copy_source(move || {
         let app = weak.unwrap();

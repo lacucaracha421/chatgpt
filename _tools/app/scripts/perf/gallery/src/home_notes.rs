@@ -70,6 +70,16 @@ pub struct Editor {
 }
 
 impl Editor {
+    #[cfg(feature = "home-account")]
+    pub(crate) fn for_assets(root: &std::path::Path) -> Option<Self> {
+        let (db, guards) = super::library::account_connection(root)?;
+        let inner = app_lib::library::MemoEditor::open(root, &db)?;
+        Some(Self {
+            inner,
+            _guards: guards,
+        })
+    }
+
     pub fn save(&self, date: &str, expected: &str, value: &str) -> Result<(), &'static str> {
         #[cfg(feature = "home-account")]
         {

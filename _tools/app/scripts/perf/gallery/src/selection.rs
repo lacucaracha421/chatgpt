@@ -80,6 +80,7 @@ pub fn attach(app: &Trial) {
     let start = anchor.clone();
     app.on_clear_selection(move || {
         let app = weak.unwrap();
+        app.set_info_target(-1);
         start.set(-1);
         app.set_selected(-1);
         app.set_marked_indices(ModelRc::default());
@@ -91,6 +92,7 @@ pub fn attach(app: &Trial) {
     let start = anchor.clone();
     app.on_choose(move |index, toggle, range| {
         let app = weak.unwrap();
+        app.set_info_target(-1);
         if !(0..app.get_total()).contains(&index) {
             return;
         }
@@ -112,6 +114,7 @@ pub fn attach(app: &Trial) {
     let start = anchor.clone();
     app.on_select_page(move || {
         let app = weak.unwrap();
+        app.set_info_target(-1);
         if app.get_total() > 0 {
             if start.get() < 0 {
                 start.set(0);
@@ -124,6 +127,7 @@ pub fn attach(app: &Trial) {
     let weak = app.as_weak();
     app.on_move_focus(move |dx, dy, extend| {
         let app = weak.unwrap();
+        app.set_info_target(-1);
         if app.get_total() == 0 {
             return;
         }

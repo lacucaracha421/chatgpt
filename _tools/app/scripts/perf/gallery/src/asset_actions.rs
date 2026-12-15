@@ -1,0 +1,427 @@
+//! Capture stable identities when the command opens. The picker holds no lease
+//! while waiting for a user decision. Only Submit can start a catalog change.
+use super::{home_notes::Editor, layout::Images, related, AssetActions, Trial};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, VecModel};
+use std::{cell::RefCell, collections::HashSet, path::PathBuf, rc::Rc, sync::Arc, time::Duration};
+
+type Targets = Vec<(String, String)>;
+
+fn links(items: &Images, rows: ModelRc<i32>) -> Vec<String> {
+    let mut seen = HashSet::new();
+    rows.iter()
+        .filter_map(|i| match items {
+            Images::Sample(ids) => ids
+                .get(i as usize)
+                .filter(|&&id| id != 2)
+                .map(|&id| format!("https://example.org/art/{}", related::sample_post(id) + 1)),
+            Images::Catalog(items) => items.get(i as usize).map(|r| r.source.clone()),
+        })
+        .filter(|url| !url.is_empty() && seen.insert(url.clone()))
+        .collect()
+}
+
+pub fn bind(app: &Trial, items: Images) {
+    let ui = app.global::<AssetActions>();
+    let source = items.clone();
+    ui.on_asset_id(move |i| match &source {
+        Images::Sample(_) => SharedString::default(),
+        Images::Catalog(items) => items
+            .get(i as usize)
+            .map(|r| r.id.as_str())
+            .unwrap_or_default()
+            .into(),
+    });
+    let source = items.clone();
+    ui.on_source_count(move |rows| links(&source, rows).len() as i32);
+    ui.on_links(move |rows| links(&items, rows).join("\n").into());
+    ui.on_all_liked(|rows, likes| {
+        rows.iter()
+            .all(|i| likes.row_data(i as usize) == Some(true))
+    });
+}
+
+#[derive(Default)]
+struct Picker {
+    generation: u64,
+    session: i32,
+    ids: Vec<String>,
+    album: String,
+    entries: Targets,
+    visible: Vec<usize>,
+    chosen: Vec<usize>,
+    artist: Option<String>,
+}
+
+impl Picker {
+    fn filter(&mut self, ui: &AssetActions, query: &str) {
+        let q = query.trim().to_lowercase();
+        self.artist = None;
+        self.visible = self
+            .entries
+            .iter()
+            .enumerate()
+            .filter_map(|(i, (_, name))| {
+                (q.is_empty() || name.to_lowercase().contains(&q)).then_some(i)
+            })
+            .collect();
+        ui.set_names(ModelRc::new(VecModel::from(
+            self.visible
+                .iter()
+                .map(|&i| SharedString::from(&self.entries[i].1))
+                .collect::<Vec<_>>(),
+        )));
+        self.present(ui);
+    }
+
+    fn present(&self, ui: &AssetActions) {
+        let mut checked = self
+            .visible
+            .iter()
+            .map(|i| self.chosen.contains(i))
+            .collect::<Vec<_>>();
+        checked.push(self.artist.is_some());
+        ui.set_checked(ModelRc::new(VecModel::from(checked)));
+        ui.set_choice(if let Some(name) = &self.artist {
+            format!("새 작가 · {name}").into()
+        } else if let Some(&first) = self.chosen.first() {
+            let label = &self.entries[first].1;
+            if self.chosen.len() > 1 {
+                format!("{}명 · {label}", self.chosen.len()).into()
+            } else {
+                label.as_str().into()
+            }
+        } else {
+            SharedString::default()
+        });
+    }
+
+    fn choose(&mut self, ui: &AssetActions, index: usize) {
+        if ui.get_busy() {
+            return;
+        }
+        let op = ui.get_op();
+        ui.set_problem(Default::default());
+        self.artist = None;
+        if let Some(&i) = self.visible.get(index) {
+            if op == "character" {
+                if let Some(p) = self.chosen.iter().position(|&x| x == i) {
+                    self.chosen.remove(p);
+                } else if (self.chosen.len() + 1) * self.ids.len() > 200 {
+                    ui.set_problem("에셋 수와 캐릭터 수를 곱한 값이 200 이하여야 해요".into());
+                    return;
+                } else {
+                    self.chosen.push(i);
+                }
+            } else {
+                self.chosen = vec![i];
+            }
+        } else if op == "artist" && !ui.get_query().trim().is_empty() {
+            self.chosen.clear();
+            self.artist = Some(ui.get_query().trim().to_owned());
+        }
+        self.present(ui);
+    }
+
+    fn target(&self, op: &mut String) -> Option<String> {
+        if op == "artist" && self.artist.is_some() {
+            *op = "artist-new".into();
+            return self.artist.clone();
+        }
+        match op.as_str() {
+            "album-remove" => (!self.album.is_empty()).then(|| self.album.clone()),
+            "character" if !self.chosen.is_empty() => {
+                let mut values = Vec::new();
+                for &i in &self.chosen {
+                    values.extend(
+                        serde_json::from_str::<Vec<serde_json::Value>>(&self.entries[i].0).ok()?,
+                    );
+                }
+                serde_json::to_string(&values).ok()
+            }
+            "album-add" | "folder-move" | "artist" => {
+                self.chosen.first().map(|&i| self.entries[i].0.clone())
+            }
+            "like" | "unlike" | "trash" | "restore" => Some(String::new()),
+            _ => None,
+        }
+    }
+}
+
+type Shared = Rc<RefCell<Picker>>;
+fn dismiss(app: &Trial, state: &Shared) {
+    let ui = app.global::<AssetActions>();
+    if ui.get_saving() {
+        return;
+    }
+    let generation = state.borrow().generation + 1;
+    state.replace(Picker {
+        generation,
+        ..Default::default()
+    });
+    ui.set_op(Default::default());
+    ui.set_busy(false);
+    ui.set_names(Default::default());
+    ui.set_checked(Default::default());
+    ui.set_choice(Default::default());
+    ui.set_problem(Default::default());
+    ui.set_query(Default::default());
+    app.invoke_finish_asset_command();
+}
+
+fn notify(app: &Trial, message: &str, undo: Vec<String>) {
+    if app.get_private_mode() {
+        return;
+    }
+    let ui = app.global::<AssetActions>();
+    ui.set_message(message.into());
+    let weak = app.as_weak();
+    let duration = if undo.is_empty() { 2200 } else { 8000 };
+    let ticket = ui.get_notice_id().wrapping_add(1);
+    ui.set_notice_id(ticket);
+    ui.set_undo_ids(ModelRc::new(VecModel::from(
+        undo.into_iter().map(SharedString::from).collect::<Vec<_>>(),
+    )));
+    Timer::single_shot(Duration::from_millis(duration), move || {
+        if let Some(app) = weak.upgrade() {
+            let ui = app.global::<AssetActions>();
+            if ui.get_notice_id() == ticket {
+                ui.set_undo_ids(Default::default());
+                ui.set_message(Default::default());
+            }
+        }
+    });
+}
+
+struct Library {
+    root: Option<PathBuf>,
+    writer: Box<dyn Fn() -> Option<Arc<Editor>>>,
+}
+
+impl Library {
+    fn run(&self, app: &Trial, state: Shared, op: String, change: Option<(Vec<String>, String)>) {
+        let ui = app.global::<AssetActions>();
+        let saving = change.is_some();
+        ui.set_saving(saving);
+        ui.set_busy(true);
+        ui.set_problem(Default::default());
+        let generation = state.borrow().generation;
+        let weak = app.as_weak();
+        let root = self.root.clone();
+        let writer = (self.writer)();
+        let (send, receive) = futures_channel::oneshot::channel();
+        std::thread::spawn(move || {
+            let result = execute(root, writer, &op, change);
+            let _ = send.send((op, result));
+        });
+        slint::spawn_local(async move {
+            let (op, result) = receive
+                .await
+                .unwrap_or_else(|_| (String::new(), Err("작업을 완료하지 못했어요")));
+            if let Some(app) = weak.upgrade() {
+                if state.borrow().generation != generation {
+                    return;
+                }
+                let ui = app.global::<AssetActions>();
+                ui.set_saving(false);
+                ui.set_busy(false);
+                match result {
+                    Err(reason) if !app.get_private_mode() => ui.set_problem(reason.into()),
+                    Err(_) => dismiss(&app, &state),
+                    Ok(entries) if !saving => {
+                        let mut p = state.borrow_mut();
+                        p.entries = entries;
+                        p.filter(&ui, &ui.get_query());
+                    }
+                    Ok(_) => {
+                        let n = ui.get_count();
+                        let undo = if op == "trash" {
+                            state.borrow().ids.clone()
+                        } else {
+                            Vec::new()
+                        };
+                        dismiss(&app, &state);
+                        app.set_folders_ready(false);
+                        if app.get_current() >= 0 {
+                            if matches!(op.as_str(), "like" | "unlike") {
+                                app.get_likes()
+                                    .set_row_data(app.get_current() as usize, op == "like");
+                                app.invoke_refresh_item(app.get_current());
+                            }
+                        } else if app.get_private_mode() {
+                            app.set_pending_refresh(true);
+                        } else {
+                            app.invoke_reload_assets();
+                        }
+                        let message = match op.as_str() {
+                            "trash" => format!("에셋 {n}개를 휴지통으로 옮겼어요"),
+                            "restore" => format!("에셋 {n}개를 복원했어요"),
+                            _ => format!("에셋 {n}개에 적용했어요"),
+                        };
+                        notify(&app, &message, undo);
+                    }
+                }
+            }
+        })
+        .unwrap();
+    }
+}
+
+#[cfg(feature = "home-account")]
+fn execute(
+    root: Option<PathBuf>,
+    writer: Option<Arc<Editor>>,
+    op: &str,
+    change: Option<(Vec<String>, String)>,
+) -> Result<Targets, &'static str> {
+    let editor = writer
+        .or_else(|| Editor::for_assets(root.as_deref()?).map(Arc::new))
+        .ok_or("편집할 수 없어요. 다른 Lakomics 창이 열려 있는지 확인해 주세요.")?;
+    if let Some((ids, target)) = change {
+        editor.inner.manage_assets(op, &ids, &target)?;
+        Ok(Vec::new())
+    } else {
+        editor.inner.asset_targets(op)
+    }
+}
+
+#[cfg(not(feature = "home-account"))]
+fn execute(
+    _: Option<PathBuf>,
+    _: Option<Arc<Editor>>,
+    _: &str,
+    _: Option<(Vec<String>, String)>,
+) -> Result<Targets, &'static str> {
+    Err("읽기 전용이에요")
+}
+
+pub fn attach(
+    app: &Trial,
+    root: Option<PathBuf>,
+    writer: impl Fn() -> Option<Arc<Editor>> + 'static,
+) {
+    let library = Rc::new(Library {
+        root,
+        writer: Box::new(writer),
+    });
+    let state = Shared::default();
+    let ui = app.global::<AssetActions>();
+    let (weak, p) = (app.as_weak(), state.clone());
+    ui.on_cancel(move || dismiss(&weak.unwrap(), &p));
+    let (weak, p) = (app.as_weak(), state.clone());
+    ui.on_filter(move |q| {
+        p.borrow_mut()
+            .filter(&weak.unwrap().global::<AssetActions>(), &q)
+    });
+    let (weak, p) = (app.as_weak(), state.clone());
+    ui.on_choose(move |i| {
+        p.borrow_mut()
+            .choose(&weak.unwrap().global::<AssetActions>(), i as usize)
+    });
+    let (weak, p, db) = (app.as_weak(), state.clone(), library.clone());
+    ui.on_begin(move |op, rows| {
+        let app = weak.unwrap();
+        let ui = app.global::<AssetActions>();
+        if app.get_private_mode()
+            || app.get_loading()
+            || !ui.get_op().is_empty()
+            || rows.row_count() == 0
+        {
+            return;
+        }
+        if op == "copy" {
+            let urls = ui.invoke_links(rows);
+            notify(
+                &app,
+                if !urls.is_empty() && ui.invoke_copy(urls) {
+                    "출처를 복사했어요"
+                } else {
+                    "출처를 복사하지 못했어요"
+                },
+                Vec::new(),
+            );
+            return;
+        }
+        if !app.get_allow_asset_edit() {
+            notify(&app, "읽기 전용이에요", Vec::new());
+            return;
+        }
+        let ids = rows
+            .iter()
+            .map(|i| ui.invoke_asset_id(i).to_string())
+            .collect::<Vec<_>>();
+        if ids.iter().any(String::is_empty) {
+            return;
+        }
+        app.invoke_cancel_peek();
+        ui.set_undo_ids(Default::default());
+        ui.set_message(Default::default());
+        ui.set_count(ids.len() as i32);
+        let generation = p.borrow().generation + 1;
+        p.replace(Picker {
+            generation,
+            session: app.get_session(),
+            ids,
+            album: app.get_group_id().to_string(),
+            ..Default::default()
+        });
+        ui.set_op(op.clone());
+        if ui.get_picking() {
+            db.run(&app, p.clone(), op.to_string(), None);
+        }
+    });
+    let (weak, p) = (app.as_weak(), state.clone());
+    ui.on_undo(move || {
+        let app = weak.unwrap();
+        let ui = app.global::<AssetActions>();
+        if app.get_private_mode()
+            || !app.get_allow_asset_edit()
+            || app.get_loading()
+            || app.get_current() >= 0
+            || !ui.get_op().is_empty()
+        {
+            return;
+        }
+        let ids = ui
+            .get_undo_ids()
+            .iter()
+            .map(|id| id.to_string())
+            .collect::<Vec<_>>();
+        if ids.is_empty() {
+            return;
+        }
+        let generation = p.borrow().generation + 1;
+        ui.set_count(ids.len() as i32);
+        p.replace(Picker {
+            generation,
+            session: app.get_session(),
+            ids,
+            ..Default::default()
+        });
+        ui.set_undo_ids(Default::default());
+        ui.set_message(Default::default());
+        ui.set_op("restore".into());
+        ui.invoke_submit();
+    });
+    let weak = app.as_weak();
+    ui.on_submit(move || {
+        let app = weak.unwrap();
+        let ui = app.global::<AssetActions>();
+        let p = state.borrow();
+        if !app.get_allow_asset_edit()
+            || app.get_private_mode()
+            || app.get_loading()
+            || ui.get_busy()
+            || p.ids.is_empty()
+        {
+            return;
+        }
+        if p.session != app.get_session() {
+            ui.set_problem("목록이 바뀌었어요. 다시 선택해 주세요.".into());
+            return;
+        }
+        let mut op = ui.get_op().to_string();
+        if let Some(target) = p.target(&mut op) {
+            library.run(&app, state.clone(), op, Some((p.ids.clone(), target)));
+        }
+    });
+}

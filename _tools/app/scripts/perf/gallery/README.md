@@ -5,8 +5,7 @@ has its own Cargo package. The window starts at 1280 × 800 and can shrink to
 960 × 600. Automated comparisons still use 1280 × 800. The trial uses generated
 media by default. An explicit library path opens a read-only session by
 default. The optional `home-account` feature reuses the desktop backend for
-Home and Notes. Only the optional editors described below can write to the
-library.
+Home, Notes and Assets. The optional editors below can write to the library.
 
 ## Choose a focused check
 
@@ -17,7 +16,7 @@ The repository suite does not build or exercise this Cargo package.
 | --- | --- |
 | Layout or styling | Inspect the affected view |
 | Home, gallery, inspector, search or navigation | `--desktop-check` with generated media |
-| Keyboard composition, title editing or playback | `--pc-check` with generated media |
+| Keyboard composition, title editing, asset management or playback | `--pc-check` with generated media |
 | Catalog queries, eligibility or real file reads | `--library-check` on an authorized library |
 
 Rebuild the native binary once when required. Reuse existing fixtures and
@@ -206,6 +205,9 @@ Down to move, Left and Right to fold or expand, and Enter to select. A folder
 opens with direct members. Select 전체 next to its name to include descendants.
 Select 전체 in the sidebar to reset the location and filters. The 날짜 button
 switches between folders and date navigation when grouping is enabled.
+Use the magnifier to find a folder even inside a folded branch. The adjacent
+arrows collapse or expand the tree. The gallery shows a horizontal strip
+of immediate subfolders with covers, and a path back to the parent.
 
 - Choose 작가 or 앨범 to browse covers. Click a cover or a sidebar entry
   to open its gallery. Back (mouse button 4) or Escape returns to the
@@ -220,11 +222,15 @@ switches between folders and date navigation when grouping is enabled.
   a gallery. Album galleries include children by default.
   Choose 이 앨범만 for direct membership. 정리함 lists images without a
   folder assignment. Selecting a folder there opens that folder in Assets.
-  Workspaces beyond Home, Assets and Collections and catalog edits remain unavailable.
+  Workspaces beyond Home, Assets and Collections remain unavailable.
 - A plain click focuses an image and anchors the next range. Ctrl+click
   toggles a check, Shift+click checks a range and Ctrl+Shift+click adds
   a range. Use Space to toggle the focused item. Move with the arrow keys
   and hold Shift to extend. Ctrl+A checks only the loaded page.
+- Right-click a checked item to act on the selection or any other item to
+  act on it alone. Shift+F10 opens the same menu at the focused item.
+  Copy collects distinct source URLs in page order, one per line. Opening
+  information for another item leaves the checks intact.
 - Choose 선택 감상 in the floating bar to browse checked images in page
   order. Arrows, the wheel and thumbnail strip follow the same selection.
   Closing the viewer retains the checks. Clear them with Escape, the
@@ -243,7 +249,9 @@ switches between folders and date navigation when grouping is enabled.
   Select an item and press I to toggle the information dock. It shows the
   file, dates, folder paths, post source and eligible artist image count
   when available. Copy the source URL or choose 작가 페이지 to open the
-  linked artist. F8 clears the details and dismisses search.
+  linked artist. Choose a folder path to navigate there. With several items
+  checked, the dock summarizes media types and known sizes. Select a row
+  to start viewing the checked set there. F8 clears details and search.
 - The 같은 게시물 section appears when at least two eligible images share
   an X or Twitter post ID. Choose a thumbnail to browse just that post, even
   if the other images fall outside the current filters or page. Closing the
@@ -337,12 +345,24 @@ Leave both variables unset for normal use.
 Only use the active library with the owner's permission. Supply its absolute
 root directory at launch. WAL catalogs require existing shared memory and
 WAL files. The reader refuses to create them. Keep the shipping app closed
-for memo editing so it does not hold the writer lease. The synthetic fixture
+for memo or asset editing so it does not hold the writer lease. The synthetic fixture
 is optional in this mode.
 
 ```powershell
 & .\target\release\gallery-native.exe --library $root
 ```
+
+With `home-account`, append `--edit-assets` to enable catalog changes.
+It is independent of `--edit-memos`. Both flags are ignored by automated
+library checks. The context menu offers album membership, likes, folder
+moves and trash. Delete opens the trash confirmation. Choose 되돌리기
+on the notification to restore the batch. F toggles likes and C opens
+character assignment for the checked set or focused item. The selection bar
+also offers artist and character assignment. Search the destination list,
+select a row, then confirm. A folder move replaces existing folder links.
+For multiple characters the first determines the series folder. The
+desktop library validates the operation and queues applicable changes
+for later sync. This pilot does not start a catalog sync service.
 
 - The gallery starts visible. Press F8 to hide it and F8 again to reveal it. Each page
   contains up to 168 assets grouped by local collection date. Use Ctrl+Page
@@ -432,6 +452,11 @@ sends a local video drop event, verifies pause, Back and F8 and opens two
 clips from a disposable catalog under the snapshot directory. Playback checks count updates to the image
 in the viewer. They cannot measure delivery to the display.
 
+With `home-account` the PC check also creates an isolated catalog under the
+snapshot directory. It adds two generated images to an album through the
+picker, checks the saved membership, cancels a trash confirmation and
+then verifies trash and undo on both items.
+
 ## Check desktop interactions
 
 Use a new directory for the generated screenshots and temporary size file.
@@ -443,7 +468,8 @@ if ($LASTEXITCODE -or !(Test-Path "$desktop/complete.txt")) { throw "Desktop che
 ```
 
 The check exercises artist search and return, album scope, unfiled assets,
-folder scope, the scrubber, range and page selection, viewing checked items,
+folder search, subfolder covers, parent navigation, the scrubber, range and
+page selection, context targets, source deduplication, viewing checked items,
 compact dates in both layouts, opening the linked artist, Ctrl+Q search,
 post navigation outside a filtered list, tag inclusion and exclusion,
 the gallery filter, context menu, thumbnail strip, empty state, layout,

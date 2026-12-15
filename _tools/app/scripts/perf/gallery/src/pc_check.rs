@@ -221,6 +221,8 @@ pub fn run(app: &Trial, folder: PathBuf) {
         println!("Korean palette composition and folder navigation passed");
         #[cfg(windows)]
         catalog_clips(app, &folder).await;
+        #[cfg(feature = "home-account")]
+        catalog_edits(app, &folder).await;
         std::fs::write(folder.join("complete.txt"), "PC trial completed\n").unwrap();
         app.hide().unwrap();
     })
@@ -238,7 +240,7 @@ async fn catalog_clips(app: &Trial, folder: &std::path::Path) {
     db.execute_batch(
         "CREATE TABLE assets(id TEXT PRIMARY KEY,title,original_name,content_hash,relative_path,
         thumbnail_relative_path,media_kind,width,height,status,collected_at,import_source,byte_size,
-        creator_name,creator_handle,source_published_at);
+        creator_name,creator_handle,source_published_at,source_url);
         CREATE TABLE asset_likes(asset_id);
         CREATE TABLE video_assets(asset_id,duration_ms,preparation_state);
         CREATE TABLE classification_entries(id,parent_id);
@@ -261,7 +263,7 @@ async fn catalog_clips(app: &Trial, folder: &std::path::Path) {
             .unwrap();
         db.execute(
             "INSERT INTO assets VALUES(?1,?1,?1,?2,?3,?4,'video',1280,720,'normal',
-             '2026-10-31','direct',?5,NULL,NULL,NULL)",
+             '2026-10-31','direct',?5,NULL,NULL,NULL,NULL)",
             rusqlite::params![id, hash, clip, poster, size as i64],
         )
         .unwrap();
@@ -293,4 +295,111 @@ async fn catalog_clips(app: &Trial, folder: &std::path::Path) {
     wait_for(app, "exclude short videos", || !app.get_loading()).await;
     assert_eq!(app.get_total(), 0);
     println!("Catalog posters, duration filters and video navigation passed");
+}
+
+// A fresh directory under the check output is the only writable catalog here.
+#[cfg(feature = "home-account")]
+async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
+    use app_lib::library::{
+        models::{CreateAlbum, ImportSource, IngestMediaRequest},
+        Library,
+    };
+    let root = folder.join("asset-edits");
+    std::fs::create_dir(&root).unwrap();
+    let fixture = Library::open(&root).unwrap();
+    let album = fixture
+        .create_album(CreateAlbum {
+            name: "풍경 모음".into(),
+            parent_id: None,
+        })
+        .unwrap();
+    for w in [32, 64] {
+        let path = root.join(format!("{w}.png"));
+        image::RgbImage::from_fn(w, 48, |x, y| image::Rgb([x as u8 * 3, y as u8 * 4, 152]))
+            .save(&path)
+            .unwrap();
+        fixture
+            .ingest_media(IngestMediaRequest {
+                source_path: path,
+                classification_id: None,
+                source_url: None,
+                collected_at: None,
+                replace_duplicate_metadata: false,
+                source_published_at: None,
+                creator_name: None,
+                creator_handle: None,
+                creator_url: None,
+                import_source: ImportSource::Direct,
+                import_batch_id: "b6bf2bf7-181e-4455-a5bf-02bdd1116e03".into(),
+            })
+            .unwrap();
+    }
+    let db = rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
+    db.execute_batch("PRAGMA journal_mode=WAL; SELECT count(*) FROM assets;")
+        .unwrap();
+    drop(fixture);
+    app.set_media_filter(0);
+    app.set_duration_filter(0);
+    app.set_folder_id(Default::default());
+    app.set_folders_ready(false);
+    super::gallery::library(app, root);
+    wait_for(app, "generated edit gallery", || {
+        !app.get_loading() && app.get_total() == 2
+    })
+    .await;
+    app.set_allow_asset_edit(true);
+    app.invoke_select_page();
+    let actions = app.global::<super::AssetActions>();
+    actions.invoke_begin("album-add".into(), app.get_marked_indices());
+    wait_for(app, "album picker", || !actions.get_busy()).await;
+    assert!(
+        actions.get_problem().is_empty(),
+        "{}",
+        actions.get_problem()
+    );
+    commit(app, "풍경");
+    delay(80).await;
+    assert_eq!(actions.get_names().row_count(), 1);
+    press(app, Key::DownArrow);
+    press(app, Key::Return);
+    assert!(!actions.get_choice().is_empty());
+    capture(app, &folder.join("album-picker.jpg"));
+    press(app, Key::Return);
+    wait_for(app, "album membership", || {
+        !actions.get_busy() && !app.get_loading()
+    })
+    .await;
+    assert!(actions.get_op().is_empty(), "{}", actions.get_problem());
+    let count: i64 = db
+        .query_row(
+            "SELECT count(*) FROM asset_albums WHERE album_id=?1",
+            [album.id],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(count, 2);
+    app.invoke_select_page();
+    press(app, Key::Delete);
+    delay(70).await;
+    assert_eq!(actions.get_op(), "trash");
+    capture(app, &folder.join("confirm-trash.jpg"));
+    press(app, Key::Escape);
+    assert!(actions.get_op().is_empty() && app.get_marked_count() == 2);
+    press(app, Key::Delete);
+    delay(60).await;
+    press(app, Key::Return);
+    wait_for(app, "moving both items to trash", || {
+        !actions.get_busy() && !app.get_loading()
+    })
+    .await;
+    assert_eq!(app.get_total(), 0, "{}", actions.get_problem());
+    assert_eq!(actions.get_undo_ids().row_count(), 2);
+    actions.invoke_undo();
+    wait_for(app, "undo trash", || {
+        !actions.get_busy() && !app.get_loading()
+    })
+    .await;
+    assert_eq!(app.get_total(), 2, "{}", actions.get_problem());
+    app.set_allow_asset_edit(false);
+    println!("Temporary album assignment, Korean destination search and trash cancellation and undo passed");
 }

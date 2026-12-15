@@ -6,6 +6,7 @@ mod calendar;
 mod finance;
 mod note_board;
 use home::board;
+mod asset_actions;
 mod captions;
 mod desktop_check;
 mod details;
@@ -44,7 +45,7 @@ use slint::ComponentHandle;
 use std::path::PathBuf;
 mod scenario;
 
-slint::slint! { #[edition = "1.19"] export { Board, NoteUI, NoteTask, NoteTile, NoteScope, Finance, FinanceRow, Trial, ReviewState, AlbumCard, MangaPick, Tile, Day, Detail, Folder, TreeRow, IndexTree, Group, Facts, MatchRow, PostImage, TagChip, TagFilter, CalendarDay, DayPreview, AttentionRow, ReleaseRow, WorkTile, WorkInfo, WorkFact, MonthView, HomeAction } from "src/ui.slint"; }
+slint::slint! { #[edition = "1.19"] export { AssetActions, InspectorData, Board, NoteUI, NoteTask, NoteTile, NoteScope, Finance, FinanceRow, Trial, ReviewState, AlbumCard, MangaPick, Tile, Day, Detail, Folder, TreeRow, IndexTree, Group, Facts, MatchRow, PostImage, TagChip, TagFilter, CalendarDay, DayPreview, AttentionRow, ReleaseRow, WorkTile, WorkInfo, WorkFact, MonthView, HomeAction } from "src/ui.slint"; }
 
 fn main() -> Result<(), slint::PlatformError> {
     let app = Trial::new()?;
@@ -86,11 +87,15 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     if matches!(mode, Some("--library" | "--library-check")) {
         let root = PathBuf::from(args.next().expect("absolute library directory"));
-        app.set_allow_memo_edit(
-            cfg!(feature = "home-account")
-                && mode == Some("--library")
-                && args.next().is_some_and(|arg| arg == "--edit-memos"),
-        );
+        let writable = cfg!(feature = "home-account") && mode == Some("--library");
+        for flag in args {
+            if flag == "--edit-memos" {
+                app.set_allow_memo_edit(writable);
+            }
+            if flag == "--edit-assets" {
+                app.set_allow_asset_edit(writable);
+            }
+        }
         #[cfg(windows)]
         let _playback = video::attach(&app, None, decoder);
         return live::run(&app, root, mode == Some("--library-check"));

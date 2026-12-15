@@ -56,6 +56,7 @@ pub struct Item {
     pub width: u32,
     pub height: u32,
     pub title: String,
+    pub source: String,
     pub id: String,
     pub favorite: bool,
     pub filename: String,
@@ -183,10 +184,19 @@ fn open(root: &Path) -> Result<(Connection, Vec<File>), &'static str> {
 }
 
 pub fn page(root: &Path, q: &Query) -> Result<Page, String> {
-    let mut items = query(root, q, None)?;
+    let mut items = query(root, q, None, PAGE_SIZE + 1)?;
     let more = items.len() > PAGE_SIZE;
     items.truncate(PAGE_SIZE);
     Ok(Page { items, more })
+}
+
+pub fn folder_cover(root: &Path, folder_id: String, safe_only: bool) -> Option<Item> {
+    let q = Query {
+        folder_id,
+        safe_only,
+        ..Default::default()
+    };
+    query(root, &q, None, 1).ok()?.pop()
 }
 
 /// Review and card previews take images only, even after the gallery changes.
@@ -198,6 +208,7 @@ pub fn refresh(root: &Path, id: &str) -> Result<Option<Item>, String> {
             ..Default::default()
         },
         Some(id),
+        1,
     )?
     .pop())
 }
@@ -210,6 +221,7 @@ pub fn refresh_gallery(root: &Path, id: &str, safe_only: bool) -> Result<Option<
             ..Default::default()
         },
         Some(id),
+        1,
     )?
     .pop())
 }
@@ -415,7 +427,7 @@ fn item_columns() -> String {
                      ELSE strftime('%w',asset.collected_at,'localtime') END,
                 CASE WHEN asset.media_kind='video' THEN
                      (SELECT duration_ms FROM video_assets WHERE asset_id=asset.id) END,
-                asset.thumbnail_relative_path"
+                asset.thumbnail_relative_path, asset.source_url"
     )
 }
 
@@ -464,6 +476,7 @@ fn read_item(root: &Path, row: &rusqlite::Row<'_>) -> rusqlite::Result<Item> {
         width: row.get(1)?,
         height: row.get(2)?,
         title: row.get(3)?,
+        source: facts::source_url(&row.get::<_, Option<String>>(19)?.unwrap_or_default()),
         id,
         duration_ms,
         favorite: row.get(7)?,
@@ -484,7 +497,7 @@ fn read_item(root: &Path, row: &rusqlite::Row<'_>) -> rusqlite::Result<Item> {
     })
 }
 
-fn query(root: &Path, q: &Query, id: Option<&str>) -> Result<Vec<Item>, String> {
+fn query(root: &Path, q: &Query, id: Option<&str>, limit: usize) -> Result<Vec<Item>, String> {
     let root = local_root(root)?;
     let mut eligible = media_scope(q.area != 4 && q.media_filter != 1, q.safe_only);
     if let Some(range) = q.duration_range() {
@@ -551,7 +564,7 @@ fn query(root: &Path, q: &Query, id: Option<&str>) -> Result<Vec<Item>, String> 
         id,
         q.search.trim(),
         q.favorite,
-        PAGE_SIZE as i64 + 1,
+        limit as i64,
         i64::try_from(offset).map_err(|_| CATALOG_ERROR)?,
         q.media_filter,
         q.aspect,

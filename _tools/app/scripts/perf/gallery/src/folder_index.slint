@@ -1,9 +1,16 @@
 import { Graphite } from "graphite.slint";
+import { Action } from "controls.slint";
 import { IndexRow } from "sidebar.slint";
 export struct Folder { name:string, id:string, depth:int, count:int }
 export struct TreeRow { source: int, ancestor: int, branch: bool, folded: bool }
 export global IndexTree {
-    pure callback project([Folder], [string]) -> [TreeRow];
+    pure callback project([Folder], [string], string) -> [TreeRow];
+    pure callback branches([Folder]) -> [string];
+    pure callback children([Folder], string) -> [int];
+    pure callback ancestors([Folder], string) -> [int];
+    pure callback path([Folder], [int]) -> string;
+    in-out property <[image]> covers;
+    callback load-covers([Folder], [int], int, int, bool);
     pure callback toggle([string], string) -> [string];
     pure callback reveal([Folder], [string], string) -> [string];
     pure callback locate([Folder], [TreeRow], string) -> int;
@@ -47,13 +54,21 @@ export component FolderIndex inherits Rectangle {
     in property <bool> available;
     in property <bool> ready;
     in property <bool> failed;
+    in property <bool> show-dates;
+    in-out property <bool> dates;
+    callback finished();
     callback pick(int);
     callback shortcut(KeyEvent) -> EventResult;
     private property <length> scroll;
     private property <length> stride: Graphite.row-step;
     private property <[string]> closed;
-    private property <[TreeRow]> rows: IndexTree.project(folders, closed);
-    private property <length> limit: max(0px, rows.length * stride - self.height);
+    private property <bool> searching;
+    private property <bool> folded;
+    private property <bool> listing: !dates && !folded;
+    private property <[string]> branches: IndexTree.branches(folders);
+    private property <[TreeRow]> rows: IndexTree.project(folders, closed, field.text);
+    private property <length> viewport: max(0px, self.height - Graphite.row-height);
+    private property <length> limit: max(0px, rows.length * stride - viewport);
     private property <length> offset: clamp(scroll, 0px, limit);
     private property <int> first: floor(offset / stride);
     private property <int> cursor;
@@ -61,7 +76,7 @@ export component FolderIndex inherits Rectangle {
     function point(index: int) {
         if rows.length == 0 { return; }
         cursor = clamp(index, 0, rows.length - 1);
-        scroll = clamp(offset, max(0px, (cursor + 1) * stride - self.height), cursor * stride);
+        scroll = clamp(offset, max(0px, (cursor + 1) * stride - viewport), cursor * stride);
     }
     function toggle(index: int) {
         if !available || index < 0 || index >= rows.length || !rows[index].branch { return; }
@@ -75,11 +90,142 @@ export component FolderIndex inherits Rectangle {
             if index >= 0 { point(index); }
         }
     }
+    function start-search() {
+        dates = false;
+        folded = false;
+        searching = true;
+        field.focus();
+        field.select-all();
+    }
+    function end-search() {
+        searching = false;
+        field.text = "";
+        cursor = 0;
+        scroll = 0px;
+        reveal-selection();
+    }
+    function choose(source:int) {
+        if !available { return; }
+        if searching { end-search(); }
+        pick(source);
+    }
+    function handle-key(e: KeyEvent) -> EventResult {
+        if e.text == Key.Escape && searching {
+            end-search();
+            finished();
+            return accept;
+        }
+        if e.modifiers.control && (e.text == "f" || e.text == "F") {
+            start-search();
+            return accept;
+        }
+        return shortcut(e);
+    }
     init => { reveal-selection(); }
-    changed selected => { reveal-selection(); }
-    changed folders => { reveal-selection(); }
+    changed selected => {
+        if selected != "" {
+            folded = false;
+            dates = false;
+            if searching { end-search(); }
+        }
+        reveal-selection();
+    }
+    changed folders => {
+        cursor = 0;
+        scroll = 0px;
+        reveal-selection();
+    }
+    if !root.searching: Rectangle {
+        y: 0px; height: Graphite.row-height;
+        Action {
+            x: 8px; width: 58px; height: 28px; icon-only: true;
+            label: root.folded || root.dates ? "폴더 펼치기" : "폴더 접기";
+            accessible-expandable: true; accessible-expanded: root.listing;
+            trigger => { root.folded = !root.dates && !root.folded; root.dates = false; }
+            shortcut(e) => { root.handle-key(e) }
+            Text {
+                x: 12px; text: "폴더"; font-size: Graphite.caption; font-weight: 600;
+                color: Graphite.muted; vertical-alignment: center;
+            }
+            Path {
+                x: 42px; width: 12px; height: 10px; viewbox-width: 12; viewbox-height: 10;
+                fill: transparent; stroke: Graphite.muted; stroke-width: 1.2px;
+                commands: root.folded || root.dates ? "M1 3L6 8L11 3" : "M1 7L6 2L11 7";
+            }
+        }
+        Action {
+            x: 68px; width: 28px; height: 28px; label: "폴더 찾기"; icon-only: true;
+            icon: "M11.5 6.5 A5 5 0 1 0 1.5 6.5 A5 5 0 1 0 11.5 6.5 M10 10 L14.5 14.5";
+            trigger => { root.start-search(); }
+            shortcut(e) => { root.handle-key(e) }
+        }
+        if root.branches.length > 0 && root.listing: Action {
+            x: 96px; width: 28px; height: 28px; icon-only: true;
+            private property <bool> expand: root.closed.length > 0;
+            label: expand ? "모든 폴더 펼치기" : "모든 폴더 접기";
+            icon: expand ? "M4 6L8 2L12 6 M4 10L8 14L12 10" : "M4 2L8 6L12 2 M4 14L8 10L12 14";
+            trigger => {
+                if expand { root.closed = []; root.reveal-selection(); }
+                else { root.closed = root.branches; root.point(0); }
+            }
+            shortcut(e) => { root.handle-key(e) }
+        }
+        if root.show-dates: Action {
+            x: root.width - 52px; width: 44px; height: 28px; label: "날짜"; active: root.dates;
+            trigger => { root.dates = !root.dates; root.folded = false; }
+            shortcut(e) => { root.handle-key(e) }
+        }
+    }
+    Rectangle {
+        visible: root.searching;
+        x: 8px; y: 0px; width: root.width - 16px; height: 30px;
+        background: Graphite.surface; border-width: 1px; border-radius: Graphite.control-radius;
+        border-color: field.has-focus ? Graphite.focus : Graphite.strong;
+        TouchArea { mouse-cursor: text; clicked => { field.focus(); } }
+        Path {
+            x: 10px; width: 14px; height: 14px; viewbox-width: 16; viewbox-height: 16;
+            stroke: Graphite.muted; stroke-width: 1.5px; fill: transparent;
+            commands: "M11.5 6.5 A5 5 0 1 0 1.5 6.5 A5 5 0 1 0 11.5 6.5 M10 10 L14.5 14.5";
+        }
+        if field.text == "": Text {
+            x: 32px; width: parent.width - 62px; text: "폴더 찾기";
+            font-size: Graphite.label; color: Graphite.muted; vertical-alignment: center;
+        }
+        Rectangle {
+            x: 32px; width: parent.width - 62px; clip: true;
+            field := TextInput {
+                single-line: true; enabled: root.searching; accessible-label: "폴더 찾기";
+                color: Graphite.ink; vertical-alignment: center; font-size: Graphite.label;
+                selection-foreground-color: Graphite.on-accent; selection-background-color: Graphite.accent;
+                private property <length> shift;
+                width: max(parent.width - 2px, self.preferred-width);
+                x: clamp(shift, parent.width - self.width - 2px, 0px);
+                cursor-position-changed(pos) => {
+                    if pos.x + self.x < 0px { shift = -pos.x; }
+                    else if pos.x + self.x > parent.width - 2px { shift = parent.width - 2px - pos.x; }
+                }
+                edited => { root.cursor = 0; root.scroll = 0px; }
+                accepted => {
+                    if root.cursor < root.rows.length { root.choose(root.rows[root.cursor].source); }
+                }
+                key-pressed(e) => {
+                    if e.text == Key.UpArrow || e.text == Key.DownArrow {
+                        root.point(root.cursor + (e.text == Key.UpArrow ? -1 : 1));
+                        return accept;
+                    }
+                    return root.handle-key(e);
+                }
+            }
+        }
+        Action {
+            x: parent.width - 28px; width: 26px; height: 26px;
+            label: "폴더 찾기 닫기"; icon-only: true; icon: "M4 4 L12 12 M12 4 L4 12";
+            trigger => { root.end-search(); root.finished(); }
+            shortcut(e) => { root.handle-key(e) }
+        }
+    }
     keys := FocusScope {
-        width: 0px; enabled: root.available && root.rows.length > 0;
+        width: 0px; enabled: root.listing && root.available && root.rows.length > 0;
         changed has-focus => { if self.has-focus { root.point(root.cursor); } }
         key-pressed(e) => {
             if root.cursor >= root.rows.length { return reject; }
@@ -94,46 +240,50 @@ export component FolderIndex inherits Rectangle {
             } else if e.text == Key.LeftArrow {
                 if node.branch && !node.folded { root.toggle(root.cursor); }
                 else if node.ancestor >= 0 { root.point(node.ancestor); }
-            } else if e.text == Key.Return || e.text == Key.Space { root.pick(node.source); }
-            else { return root.shortcut(e); }
+            } else if e.text == Key.Return || e.text == Key.Space { root.choose(node.source); }
+            else { return root.handle-key(e); }
             return accept;
         }
     }
-    if root.failed || (root.ready && root.folders.length == 0): Text {
-        x: 20px; y: 0px; height: Graphite.row-height; width: parent.width - 32px; overflow: elide;
-        text: root.failed ? "폴더를 불러올 수 없어요" : "표시할 폴더가 없어요";
+    if root.listing && (root.failed || (root.ready && root.rows.length == 0)): Text {
+        x: 20px; y: Graphite.row-height; height: Graphite.row-height; width: parent.width - 32px; overflow: elide;
+        text: root.failed ? "폴더를 불러올 수 없어요" : root.searching ? "검색 결과가 없어요" : "표시할 폴더가 없어요";
         color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center;
     }
-    TouchArea {
-        scroll-event(e) => { root.scroll = clamp(root.offset - e.delta-y,0px,root.limit); return accept; }
-        for i in min(root.rows.length - root.first,ceil(root.height / root.stride) + 1): Rectangle {
-            private property <TreeRow> node: root.rows[root.first + i];
-            private property <Folder> folder: root.folders[node.source];
-            x: 8px; y: (root.first + i) * root.stride - root.offset;
-            width: root.width - 17px; height: Graphite.row-height;
-            link := IndexRow {
-                tree: true; tab-stop: false;
-                name: folder.name; count: folder.count; depth: folder.depth;
-                selected: folder.id == root.selected; busy: !root.available;
-                focus-ring: keys.has-focus && root.cursor == root.first + i;
-                activate => { root.pick(node.source); }
-            }
-            if node.branch: TouchArea {
-                x: link.inset - 28px; width: 24px;
-                enabled: root.available; mouse-cursor: pointer;
-                accessible-role: button; accessible-expandable: true; accessible-expanded: !node.folded;
-                accessible-label: folder.name + (node.folded ? " 펼치기" : " 접기");
-                accessible-action-default => { root.toggle(root.first + i); }
-                clicked => { root.toggle(root.first + i); }
-                Path {
-                    width: 12px; height: 12px; viewbox-width: 12; viewbox-height: 12;
-                    fill: parent.has-hover || link.selected ? Graphite.ink : Graphite.muted;
-                    commands: node.folded ? "M4 2L9 6L4 10Z" : "M2 4L10 4L6 9Z";
+    if root.listing: Rectangle {
+        y: Graphite.row-height; height: root.viewport; clip: true;
+        TouchArea {
+            scroll-event(e) => { root.scroll = clamp(root.offset - e.delta-y,0px,root.limit); return accept; }
+            for i in min(root.rows.length - root.first,ceil(root.viewport / root.stride) + 1): Rectangle {
+                private property <TreeRow> node: root.rows[root.first + i];
+                private property <Folder> folder: root.folders[node.source];
+                x: 8px; y: (root.first + i) * root.stride - root.offset;
+                width: root.width - 17px; height: Graphite.row-height;
+                link := IndexRow {
+                    tree: field.text == ""; tab-stop: false;
+                    name: folder.name; count: folder.count; depth: field.text == "" ? folder.depth : 0;
+                    selected: folder.id == root.selected; busy: !root.available;
+                    focus-ring: (keys.has-focus || field.has-focus) && root.cursor == root.first + i;
+                    activate => { root.choose(node.source); }
+                }
+                if node.branch: TouchArea {
+                    x: link.inset - 28px; width: 24px;
+                    enabled: root.available; mouse-cursor: pointer;
+                    accessible-role: button; accessible-expandable: true; accessible-expanded: !node.folded;
+                    accessible-label: folder.name + (node.folded ? " 펼치기" : " 접기");
+                    accessible-action-default => { root.toggle(root.first + i); }
+                    clicked => { root.toggle(root.first + i); }
+                    Path {
+                        width: 12px; height: 12px; viewbox-width: 12; viewbox-height: 12;
+                        fill: parent.has-hover || link.selected ? Graphite.ink : Graphite.muted;
+                        commands: node.folded ? "M4 2L9 6L4 10Z" : "M2 4L10 4L6 9Z";
+                    }
                 }
             }
         }
     }
-    IndexScroll {
+    if root.listing: IndexScroll {
+        y: Graphite.row-height; height: root.viewport;
         limit: root.limit; offset: root.offset;
         move-to(value) => {root.scroll = value;}
     }

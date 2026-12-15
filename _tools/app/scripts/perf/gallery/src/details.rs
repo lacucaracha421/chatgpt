@@ -3,7 +3,7 @@ use super::{library::Item, media, Detail};
 use slint::{ModelExt, ModelRc, VecModel};
 use std::{path::PathBuf, rc::Rc};
 
-fn size(bytes: u64) -> String {
+pub(super) fn size(bytes: u64) -> String {
     let mut amount = bytes as f64;
     for unit in ["B", "KB", "MB", "GB", "TB"] {
         if amount < 1024. || unit == "TB" {
