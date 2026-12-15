@@ -1,10 +1,12 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod audio;
 mod bench;
 mod captions;
 mod loader;
 mod media;
 mod pc_check;
+mod resume;
 mod video;
 
 use slint::{ComponentHandle, ModelRc, VecModel};
@@ -73,15 +75,27 @@ fn main() -> Result<(), slint::PlatformError> {
         app.set_masked_index(2);
         app.set_video_index(4);
     }
-    let clip = std::env::current_exe()
+    let sound = std::env::current_exe()
         .unwrap()
-        .with_file_name("gallery-clip.mp4");
+        .with_file_name("gallery-sound.mp4");
+    if mode == Some("--audio-check") {
+        audio::check(&sound).expect("Audio check failed");
+        println!("Four seconds of non-silent PCM decoded without opening a device");
+        return Ok(());
+    }
+    app.set_has_sound(cfg!(windows) && sound.is_file());
+    let clip = if app.get_has_sound() {
+        sound
+    } else {
+        sound.with_file_name("gallery-clip.mp4")
+    };
     let _playback = video::attach(&app, clip);
     captions::attach(&app);
     loader::attach(&app, fixture);
     match mode {
         Some("--check") => scenario::run(&app, args.next().expect("snapshot folder").into()),
         Some("--pc-check") => pc_check::run(&app, args.next().expect("snapshot folder").into()),
+        Some("--resume-check") => resume::run(&app, args.next().expect("snapshot folder").into()),
         Some("--bench") => bench::run(&app, args.next().expect("report folder").into()),
         _ => {}
     }

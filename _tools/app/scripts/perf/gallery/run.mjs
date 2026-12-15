@@ -33,7 +33,10 @@ const delivered = { thumbnail: new Set(), asset: new Set(), preview: new Set() }
 process.env.LAKOMICS_PREVIEW = "1";
 await build({
   logLevel: "error",
-  define: { __GALLERY_MATCHED__: JSON.stringify(matched) },
+  define: {
+    __GALLERY_MATCHED__: JSON.stringify(matched),
+    __GALLERY_PROBE__: JSON.stringify(matched && process.env.LAKOMICS_GALLERY_PROBE === "1"),
+  },
   build: { outDir: web, emptyOutDir: false },
   plugins: [{
     name: "gallery-journey",

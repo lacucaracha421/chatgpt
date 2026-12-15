@@ -1,5 +1,5 @@
-//! Muted, local clip playback for the Windows gallery trial.
-use super::Trial;
+//! Local clip playback for the Windows gallery trial. Sound is opt-in.
+use super::{audio, Trial};
 use slint::{ComponentHandle, Image, Rgb8Pixel, SharedPixelBuffer, Timer, TimerMode};
 use std::{
     cell::RefCell,
@@ -103,6 +103,18 @@ impl Drop for Playback {
 }
 
 pub fn attach(app: &Trial, clip: PathBuf) -> Playback {
+    let sound = Rc::new(RefCell::new(audio::Playback::new(clip.clone())));
+    let weak = app.as_weak();
+    app.on_sync_audio(move || {
+        let app = weak.unwrap();
+        let mut playback = sound.borrow_mut();
+        playback.update(
+            app.get_frame_number(),
+            app.get_paused(),
+            app.get_sound_on() && !app.get_hidden_item() && !app.get_video_error(),
+        );
+        app.set_audio_error(playback.failed());
+    });
     let (requests, rx) = mpsc::channel();
     let playback = Playback {
         timer: Rc::new(RefCell::new(None)),
@@ -119,6 +131,8 @@ pub fn attach(app: &Trial, clip: PathBuf) -> Playback {
         active.borrow_mut().take();
         app.set_frame_number(0);
         app.set_video_frame(Image::default());
+        app.set_sound_on(false);
+        app.invoke_sync_audio();
         app.set_paused(false);
         app.set_video_error(false);
         if !play {
@@ -139,6 +153,11 @@ pub fn attach(app: &Trial, clip: PathBuf) -> Playback {
             Duration::from_micros(41_667),
             move || {
                 let app = weak.unwrap();
+                if app.window().is_minimized()
+                    || !i_slint_core::window::WindowInner::from_pub(app.window()).active()
+                {
+                    app.set_paused(true);
+                }
                 if app.get_paused() || app.get_video_error() {
                     return;
                 }
@@ -150,6 +169,7 @@ pub fn attach(app: &Trial, clip: PathBuf) -> Playback {
                     Err(mpsc::TryRecvError::Disconnected) => app.set_video_error(true),
                     Err(mpsc::TryRecvError::Empty) => {}
                 }
+                app.invoke_sync_audio();
             },
         );
         active.replace(Some(timer));

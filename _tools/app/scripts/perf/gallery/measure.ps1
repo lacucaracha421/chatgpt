@@ -3,7 +3,8 @@
 param(
     [Parameter(Mandatory)] [string] $Fixture,
     [Parameter(Mandatory)] [string] $Output,
-    [ValidateSet('web-first', 'native-first')] [string] $Order = 'web-first'
+    [ValidateSet('web-first', 'native-first')] [string] $Order = 'web-first',
+    [switch] $NextBuild
 )
 
 $ErrorActionPreference = 'Stop'
@@ -122,7 +123,7 @@ function Measure-GalleryRun([string] $Kind) {
         $arguments = @('scripts/perf/gallery/run.mjs', '--fixture', $Fixture, '--report', $folder)
         $childName = 'gallery-trial.exe'
     } else {
-        $exe = Join-Path $PSScriptRoot 'target/release/gallery-native.exe'
+        $exe = Join-Path $PSScriptRoot $(if ($NextBuild) { 'target/pc-next/release/gallery-native.exe' } else { 'target/release/gallery-native.exe' })
         $arguments = @('--bench', $Fixture, $folder)
         $childName = ''
     }
@@ -172,7 +173,7 @@ if (![IO.Path]::IsPathFullyQualified($Fixture) -or ![IO.Path]::IsPathFullyQualif
 if (!(Test-Path -LiteralPath $Fixture -PathType Container)) { throw "Fixture not found at $Fixture" }
 if (Test-Path -LiteralPath $Output) { throw "Choose a new output directory. $Output already exists." }
 $null = New-Item -ItemType Directory -Path $Output
-$result = [ordered]@{ intervalMs = $intervalMs; order = $Order }
+$result = [ordered]@{ intervalMs = $intervalMs; order = $Order; probe = $env:LAKOMICS_GALLERY_PROBE -eq '1' }
 $kinds = if ($Order -eq 'web-first') { 'web', 'native' } else { 'native', 'web' }
 foreach ($kind in $kinds) {
     Write-Host "Measuring $kind"

@@ -60,13 +60,34 @@ async function zoom(stage, id) {
   await original(id);
 }
 
-async function scroll(scroller) {
+// Keep the optional marker geometry in sync with ui.slint and frame-probe.ps1.
+function stepMarker() {
+  const strip = document.createElement("canvas");
+  strip.width = 144;
+  strip.height = 12;
+  strip.style.cssText = "position:fixed;left:16px;top:8px;width:144px;height:12px;z-index:2147483647;pointer-events:none";
+  const ctx = strip.getContext("2d", { alpha: false });
+  document.body.append(strip);
+  return step => {
+    if (!step) return strip.remove();
+    ctx.fillStyle = "black";
+    ctx.fillRect(0, 0, 144, 12);
+    ctx.fillStyle = "white";
+    ctx.fillRect(0, 0, 12, 12);
+    for (let bit = 0; bit < 10; bit++) {
+      if (step & (1 << bit)) ctx.fillRect((bit + 1) * 12, 0, 12, 12);
+    }
+  };
+}
+
+async function scroll(scroller, mark) {
   const times = [];
   let previous = await frame();
   async function leg(start, step, count) {
     for (let i = 1; i <= count; i++) {
       const target = start + i * step;
       scroller.scrollTop = target;
+      mark?.(times.length + 1);
       const now = await frame();
       times.push(now - previous);
       previous = now;
@@ -95,8 +116,10 @@ async function measure(scroller, pass) {
     await delay(650);
   }
   phase("scroll-" + pass);
-  const timing = await scroll(scroller);
+  const mark = __GALLERY_PROBE__ ? stepMarker() : null;
+  const timing = await scroll(scroller, mark);
   await delay(matched ? 400 : 350);
+  mark?.(0);
   const tile = await waitFor("gallery target", () => visibleTiles(scroller)
     .find(item => !matched || item.dataset.assetId === "asset-321"));
   const id = tile.dataset.assetId;

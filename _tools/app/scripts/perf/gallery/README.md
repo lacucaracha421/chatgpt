@@ -34,8 +34,8 @@ change images and press Escape to return.
 
 ## Try the mixed gallery
 
-The third tile is always masked. The fifth plays a four-second silent H.264
-clip on a loop. Click the video or press Space to pause or resume. F8 hides
+The third tile is always masked. The fifth plays a four-second H.264 clip
+on a loop. Click the video or press Space to pause or resume. F8 hides
 all media and stops playback. Turning privacy off starts an open clip from
 the beginning. The third tile remains masked.
 
@@ -43,6 +43,11 @@ In the viewer, click a title or press F2 to edit it. Press Enter to keep
 the change in memory or Escape to cancel. F5 simulates a metadata update
 for the open item. Try it while composing a title or while zoomed in. A
 manual title takes precedence over future refreshes until the window closes.
+
+To add an optional soundtrack on Windows, run `pwsh -NoProfile -File .\make-sound-clip.ps1`
+once after generating the original clip. Reopen the gallery. Press M or use
+the sound button to unmute the clip. Each opening starts muted. Moving focus
+to another window or minimizing pauses the clip until playback is requested.
 
 Run the focused check from the trial directory after closing the interactive window.
 
@@ -60,6 +65,42 @@ on 2026-12-15.
 The six snapshots cover the gallery, masked item, composition, saved title,
 paused video and private gallery. Playback checks count updates to the image
 in the viewer. They cannot measure delivery to the display.
+
+## Check restore and optional audio
+
+With the soundtrack generated, use the following commands. The audio check
+decodes four seconds of PCM without opening an output device. The restore
+check uses a second small test window in the same process for focus transfer.
+It checks the model on the first restored render and then saves snapshots.
+
+```powershell
+& .\target\release\gallery-native.exe --audio-check | Out-Host
+if ($LASTEXITCODE) { throw "Audio check failed" }
+$restore = Join-Path (Resolve-Path target).Path ("restore-" + [guid]::NewGuid().ToString("N"))
+& .\target\release\gallery-native.exe --resume-check $restore | Out-Host
+if ($LASTEXITCODE -or !(Test-Path "$restore/complete.txt")) { throw "Restore check incomplete" }
+```
+
+## Sample visible scroll steps
+
+Use `observe.ps1` for a separate run with a small binary step indicator.
+The probe samples a single scan line in that marker while a trial window is
+in front. It checks the executable and window ownership, and saves only
+timestamps, step numbers and process identifiers. Keep the trial unobscured.
+
+```powershell
+$out = Join-Path (Resolve-Path target).Path ("steps-" + [guid]::NewGuid().ToString("N"))
+pwsh -NoProfile -File .\observe.ps1 -Fixture $fixture -Output $out
+if ($LASTEXITCODE) { throw "Step observation failed" }
+```
+
+`observed.csv` counts distinct steps sampled out of 840 per pass. The
+compositor wait and screen read can skip steps or affect rendering. Do not
+infer dropped frames, presentation rate or gallery image readiness from this
+sample. Keep the measurements separate from the uninstrumented run.
+When the default native executable is already open, `-NextBuild` selects
+`target/pc-next/release/gallery-native.exe` built using
+`--target-dir target/pc-next`. The WebView2 host stays in `target/release`.
 
 ## Compare private memory
 

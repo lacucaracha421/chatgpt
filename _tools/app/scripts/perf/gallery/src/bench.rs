@@ -67,6 +67,7 @@ fn press_control_wheel(app: &Trial) {
 }
 
 pub fn run(app: &Trial, folder: PathBuf) {
+    let probe = std::env::var("LAKOMICS_GALLERY_PROBE").as_deref() == Ok("1");
     let deadline = app.as_weak();
     Timer::single_shot(Duration::from_secs(150), move || {
         if let Some(window) = deadline.upgrade() {
@@ -113,8 +114,13 @@ pub fn run(app: &Trial, folder: PathBuf) {
         for pass in 1..=3 {
             phase(&format!("scroll-{pass}"));
             let start = Instant::now();
+            let mut step = 0;
             for (count, delta) in [(500, -72.), (340, 72.)] {
                 for _ in 0..count {
+                    if probe {
+                        step += 1;
+                        app.set_probe_step(step);
+                    }
                     let (tx, rx) = oneshot::channel();
                     pending.set(Some(tx));
                     dispatch(WindowEvent::PointerScrolled {
@@ -132,6 +138,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
             }
             let elapsed = start.elapsed().as_millis();
             delay(400).await;
+            app.set_probe_step(0);
             assert_eq!(app.get_offset(), 11520.);
             assert!(thumb(320) && thumb(321));
             assert_eq!(app.get_unique_thumbs(), 1008);

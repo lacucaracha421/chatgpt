@@ -38,8 +38,16 @@ export component Trial inherits Window {
     private property <bool> video: current >= 0 && current == video-index;
     callback play-video(bool);
     in-out property <bool> paused;
+    in property <bool> has-sound;
+    in property <bool> audio-error;
+    in-out property <bool> sound-on;
+    callback sync-audio();
+    changed paused => { sync-audio(); }
+    changed sound-on => { sync-audio(); }
+    changed minimized => { if (self.minimized && video) { paused = true; } }
     in property <image> video-frame;
     in property <int> frame-number;
+    in property <int> probe-step;
     in property <bool> video-error;
     in property <[string]> titles;
     callback rename-item(int, string);
@@ -109,6 +117,9 @@ export component Trial inherits Window {
                 if (event.text == Key.F2) { caption.begin-edit(); return accept; }
                 if (event.text == Key.F5) { root.refresh-item(root.current); return accept; }
                 if (root.video && event.text == Key.Space) { root.paused = !root.paused; return accept; }
+                if (root.video && root.has-sound && (event.text == "m" || event.text == "M")) {
+                    root.sound-on = !root.sound-on; return accept;
+                }
                 if (event.text == "+") { root.magnify(1.25); return accept; }
                 if (event.text == "-") { root.magnify(0.8); return accept; }
             } else {
@@ -237,7 +248,13 @@ export component Trial inherits Window {
             }
             Action { x: 844px; y: 10px; width: 60px; height: 36px; label: "다음"; trigger => { root.open-at(root.current + 1); } }
             Action { x: 932px; y: 10px; width: 140px; height: 36px; active: root.private-mode; label: root.private-mode ? "비공개 해제   F8" : "비공개 모드   F8"; trigger => { root.toggle-privacy(); } }
-            Action { x: 1144px; y: 10px; width: 116px; height: 36px; label: "닫기   Esc"; trigger => { root.close-viewer(); } }
+            if root.video && root.has-sound && !root.hidden-item: Action {
+                x: 1076px; y: 10px; width: 96px; height: 36px;
+                active: root.sound-on && !root.audio-error;
+                label: root.audio-error ? "소리 오류" : root.sound-on ? "소리 끄기" : "소리 켜기";
+                trigger => { root.sound-on = !root.sound-on; }
+            }
+            Action { x: 1176px; y: 10px; width: 94px; height: 36px; label: "닫기   Esc"; trigger => { root.close-viewer(); } }
         }
     }
     caption := Caption {
@@ -253,5 +270,14 @@ export component Trial inherits Window {
         x: 550px; y: 10px; width: 110px; height: 36px;
         label: "새로 고침   F5";
         trigger => { root.refresh-item(root.current); }
+    }
+    // The optional desktop probe reads just these cell centres during scrolling.
+    if root.probe-step > 0: Rectangle {
+        x: 16px; y: 8px; width: 144px; height: 12px; background: black;
+        Rectangle { x: 0px; y: 0px; width: 12px; height: 12px; background: white; }
+        for i in 10: Rectangle {
+            x: (i + 1) * 12px; y: 0px; width: 12px; height: 12px;
+            background: mod(floor(root.probe-step / Math.pow(2, i)), 2) == 1 ? white : black;
+        }
     }
 }

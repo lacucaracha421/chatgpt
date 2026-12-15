@@ -81,14 +81,30 @@ the earlier image workload. It does not include video decoding or title edits.
 | Repeat the image checks | The drag and zoom check passed. All three full image passes loaded 1,008 distinct thumbnails and returned to 11,520 pixels. |
 
 Six native snapshots were inspected. The automated keyboard check replays
-input at the Slint boundary. On 2026-12-15 the user also confirmed that
-Korean input worked in the Windows trial. Audio, app suspension and live
-metadata sync remain unverified. A separate PresentMon 2.3.1 probe reported
-access denied when starting the trace session (exit 6). No permissions changed.
+input at the Slint boundary. On 2026-12-15 the user confirmed Korean input in the Windows trial.
 
-**Keep the trial on Windows.** Verify masking on resume,
-obtain a common displayed frame trace, and check the installed client separately.
-Linux and tablet verification remain open.
+### Windows restore and observation checks
+
+On 2026-12-15 the native window was minimized and restored three times using a
+second test window for focus transfer. The private gallery retained its offset
+and empty image models. The masked viewer stayed hidden. The video paused at
+frame four and continued only after Space. The checks inspected the model at
+the first restored render, then captured the three views for visual review.
+This covers window minimization. System sleep and process suspension remain open.
+
+A second fixture adds an optional soundtrack. Four seconds of non-silent PCM
+decoded successfully. The audio device, audible playback and sync were not tested.
+
+PresentMon 2.3.1 reported access denied when starting the trace session (exit 6).
+No permissions changed. A separate [desktop sampling run](../../_tools/app/scripts/perf/gallery/README.md#sample-visible-scroll-steps)
+read an opt-in step marker in each foreground window. Out of 840 steps per pass
+it observed 421, 421 and 419 distinct step IDs for Rust and 423, 422 and 425
+for WebView2. All passes reached 840. The reader skips intermediate states
+and the marker can update independently of image readiness. These counts
+cannot establish frame rate, dropped frames or a performance winner.
+
+**Keep the trial on Windows.** Obtain a common presentation trace and check
+the installed client separately. Linux and tablet verification remain open.
 
 ## If another request arrives during the trial
 
