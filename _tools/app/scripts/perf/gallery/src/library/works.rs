@@ -153,8 +153,20 @@ fn artwork_path(root: &Path, id: &str, art: &str, relative: &str, mime: &str) ->
         _ => return None,
     };
     let base = root.join("work-artwork");
-    if relative == format!("work-artwork/{id}/{art}.{ext}") {
-        return Some(base.join(id).join(format!("{art}.{ext}")));
+    if let Some(name) = relative.strip_prefix(&format!("work-artwork/{id}/")) {
+        // A provider upsert preserves the artwork row ID but writes the
+        // replacement under a fresh UUID in the same work directory.
+        let stem = name.strip_suffix(&format!(".{ext}"))?;
+        let replacement = stem.len() == 36
+            && stem.bytes().enumerate().all(|(i, b)| match i {
+                8 | 13 | 18 | 23 => b == b'-',
+                14 => b == b'4',
+                19 => matches!(b, b'8' | b'9' | b'a' | b'b'),
+                _ => b.is_ascii_hexdigit(),
+            });
+        if stem == art || replacement {
+            return Some(base.join(id).join(format!("{stem}.{ext}")));
+        }
     }
     let hash = relative
         .strip_prefix(&format!("work-artwork/authority/{id}/{art}-"))?

@@ -306,6 +306,12 @@ the trial refuses to create them. The synthetic fixture is optional in this mode
   if one is present and checks the restored selection. It also compares the
   most recent saved day with the gallery and opens its first available preview.
   Timing covers readiness of the hidden model before presentation.
+- For a library where every game has a local cover, set
+  `$env:LAKOMICS_CHECK_GAME_COVERS = '1'` before the check to verify every
+  game cover and projected case in batches of 12. This includes replacement
+  covers whose file names differ from the saved artwork IDs. Use
+  `Remove-Item Env:LAKOMICS_CHECK_GAME_COVERS` afterward to return to the
+  default sample check.
 
 ```powershell
 & .\target\release\gallery-native.exe --library-check $root | Out-Host

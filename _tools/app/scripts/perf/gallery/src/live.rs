@@ -264,6 +264,25 @@ async fn inspect(app: &Trial, start: Instant) {
     );
     println!("Read-only collection tiles: {work_total}, thumbnail and work detail ready");
     app.invoke_navigate_back();
+    if std::env::var_os("LAKOMICS_CHECK_GAME_COVERS").is_some() {
+        // Walk the real shelf in bounded windows. A single successful cover
+        // cannot catch artwork replaced under a different file name.
+        assert_eq!(app.get_work_category(), 2);
+        for start in (0..work_total).step_by(12) {
+            let end = (start + 12).min(work_total);
+            app.invoke_work_range(start as i32, end as i32);
+            ready(app, || {
+                let rows = app.get_work_rows();
+                (start..end).all(|i| {
+                    rows.row_data(i).is_some_and(|tile| {
+                        tile.cover.size().width > 0 && tile.projected.size().width > 0
+                    })
+                })
+            })
+            .await;
+        }
+        println!("Game covers and shelf cases ready: {work_total}/{work_total}");
+    }
     app.invoke_navigate_back();
     assert!(
         !app.get_work_dialog() && !app.get_works_open() && app.get_work_rows().row_count() == 0
