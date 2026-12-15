@@ -351,6 +351,12 @@ pub fn run(app: &Trial, folder: PathBuf) {
         });
         assert_eq!(app.get_day_memo(), "발매일 확인");
         capture(app, &folder.join("memo.jpg"));
+        let date = app.get_month_view().date;
+        let tail = format!("{}발매일 확인", "가".repeat(491));
+        app.invoke_edit_memo(date.clone(), tail.as_str().into());
+        app.invoke_edit_memo(date.clone(), format!("📖 추가할 글{tail}").into());
+        assert_eq!(app.get_day_memo(), format!("📖 {tail}").as_str());
+        app.invoke_edit_memo(date, "발매일 확인".into());
         key(Key::Escape);
         delay(50).await;
         assert!(app
@@ -366,6 +372,48 @@ pub fn run(app: &Trial, folder: PathBuf) {
         capture(app, &folder.join("home-review.jpg"));
         key(Key::Escape);
         assert_eq!(app.get_task_index(), -1);
+        assert_eq!(app.get_entries().row_count(), 2);
+        assert_eq!(app.get_subscriptions().row_count(), 1);
+        assert_eq!(app.get_income(), "₩1,245,000");
+        assert_eq!(app.get_expense(), "₩20,700");
+        click(app, 1090., 588., Left);
+        delay(200).await;
+        capture(app, &folder.join("ledger.jpg"));
+        click(app, 1090., 693., Left);
+        delay(200).await;
+        capture(app, &folder.join("subscriptions.jpg"));
+        click(app, 1240., 446., Left);
+        delay(60).await;
+        assert!(app.get_amounts_hidden());
+        assert!(app
+            .get_subscriptions()
+            .iter()
+            .all(|row| !row.count.contains('₩')));
+        assert!(app.get_entries().iter().all(|row| !row.count.contains('₩')));
+        assert!(app
+            .get_month_view()
+            .days
+            .iter()
+            .all(|day| !day.payment.contains('₩')));
+        capture(app, &folder.join("ledger-hidden.jpg"));
+        app.invoke_toggle_amounts();
+        // Show only the confirmation surface. This fixture never opens a vault.
+        app.set_library(true);
+        app.set_notes_connected(true);
+        app.set_notes_writable(true);
+        app.set_notes_origin("https://sync.example.invalid".into());
+        delay(50).await;
+        capture(app, &folder.join("memo-tools.jpg"));
+        click(app, 96., 316., Left);
+        assert!(app.get_confirm_sync());
+        delay(50).await;
+        capture(app, &folder.join("memo-sync.jpg"));
+        key(Key::Escape);
+        assert!(!app.get_confirm_sync() && app.get_home_open());
+        app.set_notes_origin(Default::default());
+        app.set_notes_connected(false);
+        app.set_notes_writable(false);
+        app.set_library(false);
         click(app, 72., 265., Left);
         wait("album", || app.get_cards_open()).await;
         delay(45).await;

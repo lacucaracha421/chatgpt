@@ -20,6 +20,11 @@ export component HomeLinks inherits Rectangle {
     in property <bool> library;
     in property <bool> notes-connected;
     in property <bool> notes-loading;
+    in property <bool> allow-memo-edit;
+    in property <bool> notes-writable;
+    in property <bool> can-sync;
+    callback sync();
+    callback finished();
     in property <string> notes-status;
     callback connect();
     callback browse();
@@ -56,6 +61,8 @@ export component HomeLinks inherits Rectangle {
     memo := QuickMemo {
         y: 149px; height: clamp(root.height - 306px, 105px, 179px);
         library: root.library; connected: root.notes-connected; loading: root.notes-loading;
+        allow-edit: root.allow-memo-edit; writable: root.notes-writable; can-sync: root.can-sync;
+        sync => {root.sync();} finished => {root.finished();}
         status: root.notes-status; connect => {root.connect();}
         value <=> root.quick; edit(text) => {root.edit(text);}
         privacy => {root.privacy();} done => {root.done();}
@@ -95,6 +102,15 @@ export component HomeWorkspace inherits Rectangle {
     callback pick(int);
     callback task(int);
     in property <[AttentionRow]> attention;
+    in property <bool> notes-loading;
+    in property <[AttentionRow]> entries;
+    in property <[AttentionRow]> subscriptions;
+    in property <string> ledger-month;
+    in property <string> income;
+    in property <string> expense;
+    in property <bool> amounts-hidden;
+    callback toggle-amounts();
+    in property <bool> notes-writable;
     in property <[AttentionRow]> payments;
     in-out property <string> day-memo;
     in property <bool> notes-connected;
@@ -153,7 +169,11 @@ export component HomeWorkspace inherits Rectangle {
         covers: root.data.days[root.data.selected-slot].covers;
         weekday-index: root.data.days[root.data.selected-slot].weekday;
         releases: root.data.releases; release(i) => {root.release(i);} work(id) => {root.work(id);}
-        notes-connected: root.notes-connected;
+        notes-connected: root.notes-connected; notes-loading: root.notes-loading;
+        entries: root.entries; subscriptions: root.subscriptions;
+        ledger-month: root.ledger-month; income: root.income; expense: root.expense;
+        amounts-hidden: root.amounts-hidden; toggle-amounts => {root.toggle-amounts();}
+        notes-writable: root.notes-writable;
         attention: root.attention; payments: root.payments; day-memo <=> root.day-memo;
         edit-day(text) => {root.edit-day(text);} finish-memo => {root.finish-memo();} done => {root.done();}
         pick(i) => {root.pick(i);} task(i) => {root.task(i);}

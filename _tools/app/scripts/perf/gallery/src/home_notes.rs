@@ -6,7 +6,7 @@ pub struct Payment {
     pub detail: String,
 }
 
-// Scratch drafts and account projections are separate. Neither writes to the library.
+// Never share scratch drafts with an account session.
 #[derive(Default)]
 pub struct Notes {
     pub quick: String,
@@ -20,15 +20,15 @@ impl Notes {
     pub fn new(sample: bool) -> Self {
         let mut notes = Self::default();
         if sample {
-            for date in ["2026-10-05", "2026-11-05"] {
-                notes.payments.insert(
-                    date.into(),
-                    vec![Payment {
-                        label: "이미지 서비스 구독".into(),
-                        detail: "₩12,900".into(),
-                    }],
-                );
-            }
+            use serde_json::json;
+            notes.ledger = vec![
+                json!({"type":"ledger","id":"fixture","income":1200000,
+                    "recurring":[{"id":"art","name":"이미지 서비스 구독","start":"2026-10-05",
+                        "amount":12900,"unit":"month","every":1}]}),
+                json!({"type":"ledger-month","ledger":"fixture","month":"2026-10",
+                    "entries":[{"id":"book","name":"단행본","date":"2026-10-31","amount":7800},
+                               {"id":"pay","name":"원고료","date":"2026-10-31","amount":45000,"in":true}]}),
+            ];
         }
         notes
     }
@@ -44,23 +44,95 @@ impl Notes {
     }
 }
 
+impl Notes {
+    pub fn value(&self, key: &str) -> &str {
+        if key.is_empty() {
+            &self.quick
+        } else {
+            self.days.get(key).map_or("", String::as_str)
+        }
+    }
+}
+
+pub struct Account {
+    pub notes: Notes,
+    pub unreadable: usize,
+    pub editor: Option<std::sync::Arc<Editor>>,
+    pub origin: Option<String>,
+}
+
+pub struct Editor {
+    #[cfg(feature = "home-account")]
+    inner: app_lib::library::MemoEditor,
+    #[cfg(feature = "home-account")]
+    _guards: Vec<std::fs::File>,
+}
+
+impl Editor {
+    pub fn save(&self, date: &str, expected: &str, value: &str) -> Result<(), &'static str> {
+        #[cfg(feature = "home-account")]
+        {
+            use app_lib::library::home::MemoError;
+            self.inner
+                .save(date, expected, value)
+                .map_err(|error| match error {
+                    MemoError::Changed => "다른 기기의 변경과 충돌했어요",
+                    MemoError::TooLong => "메모가 너무 길어요",
+                    MemoError::Unavailable => "메모를 저장하지 못했어요",
+                })
+        }
+        #[cfg(not(feature = "home-account"))]
+        {
+            let _ = (date, expected, value);
+            Err("편집을 사용할 수 없어요")
+        }
+    }
+
+    pub fn sync(&self, origin: &str) -> Option<bool> {
+        #[cfg(feature = "home-account")]
+        {
+            self.inner.sync(origin)
+        }
+        #[cfg(not(feature = "home-account"))]
+        {
+            let _ = origin;
+            None
+        }
+    }
+}
+
 #[cfg(feature = "home-account")]
-pub fn account(root: &std::path::Path) -> Option<(Notes, usize)> {
-    let (db, _guards) = super::library::account_connection(root)?;
+pub fn account(root: &std::path::Path, edit: bool) -> Option<Account> {
+    let (db, guards) = super::library::account_connection(root)?;
     let view = app_lib::library::home::snapshot(root, &db)?;
-    Some((
-        Notes {
+    let origin = edit
+        .then(|| app_lib::library::home::album_origin(&db))
+        .flatten();
+    let editor = if edit {
+        app_lib::library::MemoEditor::open(root, &db).map(|inner| {
+            std::sync::Arc::new(Editor {
+                inner,
+                _guards: guards,
+            })
+        })
+    } else {
+        None
+    };
+    Some(Account {
+        notes: Notes {
             quick: view.quick,
             days: view.days,
             ledger: view.ledger,
             tasks: view.tasks,
             ..Default::default()
         },
-        view.unreadable,
-    ))
+        unreadable: view.unreadable,
+        editor,
+        origin,
+    })
 }
 
 #[cfg(not(feature = "home-account"))]
-pub fn account(_: &std::path::Path) -> Option<(Notes, usize)> {
+pub fn account(_: &std::path::Path, _: bool) -> Option<Account> {
     None
 }

@@ -281,12 +281,16 @@ count and exact dates through today for collection games and films.
 It cannot establish the active server account's wishlist from the local
 catalog. No read receipts or catalog changes are sent.
 
-The sidebar includes manga release filtering, scratch drafts and a separate
-read-only view of existing quick notes, day memos, open tasks and scheduled
-charges. The optional `home-account` build uses the existing desktop
-credential backend on explicit requests. It does not open a writer lease,
-sync notes or include secret and concealed notes. The user approves the
-configured server before loading album pages. Windows also accepts HTTP
+The sidebar separates scratch drafts from account notes. The day panel
+offers a collapsible ledger with monthly totals, daily records, active
+subscriptions and amount masking. Ledger editing remains in the original
+client. The optional `home-account` build uses the desktop credential backend
+on explicit requests. With `--edit-memos`, choosing 원본 편집 acquires the
+desktop writer lease without starting catalog maintenance. Quick and day
+memos use the encrypted notes store. Sync requires separate approval of
+the configured origin. Home omits secret and concealed notes.
+
+The user approves the configured server before loading album pages. Windows also accepts HTTP
 for shared IPv4 addresses routed through the Tailscale adapter with no
 configured proxy environment variables. Reading daily pack
 state can change server records and stays outside this read-only integration.

@@ -188,7 +188,29 @@ export component Trial inherits Window {
     in property <[DayPreview]> home-previews;
     in-out property <string> quick-memo;
     in-out property <string> day-memo;
+    in property <[AttentionRow]> entries;
+    in property <[AttentionRow]> subscriptions;
+    in property <string> ledger-month;
+    in property <string> income;
+    in property <string> expense;
+    in property <bool> amounts-hidden;
+    callback toggle-amounts();
     in property <[AttentionRow]> payments;
+    in property <bool> allow-memo-edit;
+    in property <bool> notes-writable;
+    in property <string> notes-origin;
+    in property <bool> memo-pending;
+    in-out property <bool> memo-failed;
+    in-out property <bool> confirm-sync;
+    callback sync-memos();
+    callback close-memos();
+    callback discard-memos();
+    changed memo-failed => {if self.memo-failed {keys.focus();}}
+    function dismiss-memo-prompt() {
+        confirm-sync = false;
+        memo-failed = false;
+        keys.focus();
+    }
     in property <[AttentionRow]> attention;
     in property <[string]> task-messages;
     callback edit-memo(string,string);
@@ -664,6 +686,7 @@ export component Trial inherits Window {
         schedule.close();
         shelf.close-menu();
         close-work();
+        confirm-sync = false;
         private-mode = !private-mode;
         if works-open {read-works();}
         open-preview = "";
@@ -742,6 +765,7 @@ export component Trial inherits Window {
         peek-delay.restart();
     }
     public function navigate-back() {
+        if confirm-sync || memo-failed {dismiss-memo-prompt(); return;}
         if (find-open) { dismiss-find(); }
         else if (work-dialog) {if !work-view.close-cover() {close-work();}}
         else if (works-open) {
@@ -785,6 +809,10 @@ export component Trial inherits Window {
         key-pressed(event) => {
             if (root.catalog-error) { return reject; }
             if (event.text == Key.F8) { root.toggle-privacy(); return accept; }
+            if root.confirm-sync || root.memo-failed {
+                if event.text == Key.Escape { root.dismiss-memo-prompt(); }
+                return accept;
+            }
             if (root.find-open) {
                 if (event.text == Key.Escape) {root.dismiss-find();}
                 return accept;
@@ -949,7 +977,10 @@ export component Trial inherits Window {
         if root.home-open && !root.private-mode: HomeLinks {
             library: root.library;
             notes-connected: root.notes-connected; notes-status: root.notes-status;
-            notes-loading: root.notes-loading;
+            notes-loading: root.notes-loading; notes-writable: root.notes-writable;
+            allow-memo-edit: root.allow-memo-edit; can-sync: root.notes-origin != "";
+            sync => {keys.focus(); root.confirm-sync = true;}
+            finished => {root.finish-memo();}
             connect => {keys.focus(); root.account-notes();}
             quick <=> root.quick-memo; edit(value) => {root.edit-memo("",value);}
             done => {keys.focus();}
@@ -1438,7 +1469,12 @@ export component Trial inherits Window {
         visible: root.home-open && !root.private-mode;
         x: sidebar.width; y: 0px; width: root.width - self.x; height: root.height;
         data: root.month-view; previews: root.home-previews;
+        entries: root.entries; subscriptions: root.subscriptions;
+        ledger-month: root.ledger-month; income: root.income; expense: root.expense;
+        amounts-hidden: root.amounts-hidden; toggle-amounts => {root.toggle-amounts();}
+        notes-writable: root.notes-writable;
         attention: root.attention; payments: root.payments;
+        notes-loading: root.notes-loading;
         day-memo <=> root.day-memo; notes-connected: root.notes-connected;
         edit-day(value) => {root.edit-memo(root.month-view.date,value);}
         finish-memo => {root.finish-memo();}
@@ -1608,6 +1644,43 @@ export component Trial inherits Window {
         TouchArea { }
         WindowMoveArea { y: 0px; height: Graphite.title-height; }
         Action { x: root.width - 88px; y: 12px; height: Graphite.tool-height; width: 80px; label: "닫기"; trigger => { root.close(); } }
+    }
+    if root.memo-failed || (root.confirm-sync && !root.private-mode && root.notes-connected): Rectangle {
+        background: #0009;
+        TouchArea { scroll-event(_) => {return accept;} }
+        box := Rectangle {
+            width: 440px; height: 126px + description.height;
+            background: Graphite.bg; border-radius: Graphite.tile-radius;
+            border-color: Graphite.strong; border-width: 1px;
+            Text {
+                x: 22px; y: 18px; width: parent.width - 44px; height: 26px;
+                text: root.memo-failed ? "메모를 저장하지 못했어요" : "메모 전체 동기화";
+                font-size: Graphite.heading; color: Graphite.ink; font-weight: 600;
+            }
+            description := Text {
+                x: 22px; y: 50px; width: parent.width - 44px; height: max(48px,self.preferred-height);
+                wrap: char-wrap; overflow: elide; color: Graphite.secondary; font-size: Graphite.label;
+                text: root.memo-failed ? (root.private-mode ? "저장할 수 없는 메모가 있어요." : root.notes-status) + "\n저장하지 않은 내용을 버리면 복구할 수 없어요."
+                    : "이 서버와 메모를 동기화하고, 이번 연결 동안 편집을 마칠 때마다 변경 사항을 보내요.\n" + root.notes-origin;
+            }
+            if root.memo-failed: Action {
+                x: 16px; y: parent.height - 50px; height: 34px; width: 110px; label: "변경 버리기";
+                trigger => {root.discard-memos(); keys.focus();}
+            }
+            Action {
+                x: 219px; y: parent.height - 50px; height: 34px; width: 102px; label: root.memo-failed ? "계속 편집" : "취소";
+                trigger => {root.dismiss-memo-prompt();}
+            }
+            Action {
+                x: 323px; y: parent.height - 50px; height: 34px; width: 100px; active: true;
+                label: root.memo-failed ? "다시 저장" : "동기화";
+                trigger => {
+                    root.confirm-sync = false; keys.focus();
+                    if root.memo-failed {root.memo-failed = false; root.finish-memo();}
+                    else {root.sync-memos();}
+                }
+            }
+        }
     }
     // The optional desktop probe reads just these cell centres during scrolling.
     if root.probe-step > 0: Rectangle {

@@ -35,6 +35,10 @@ pub fn restore_from(app: &Trial, path: &Path) {
     app.window().on_close_requested(move || {
         if let Some(app) = weak.upgrade() {
             save(&app, &path);
+            if app.get_memo_pending() {
+                app.invoke_close_memos();
+                return CloseRequestResponse::KeepWindowShown;
+            }
         }
         CloseRequestResponse::HideWindow
     });

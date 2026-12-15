@@ -3,9 +3,9 @@
 This [PC pilot](../../../../../docs/roadmap/shared-native-ui.md#windows-pilot-results)
 has its own Cargo package. The window starts at 1280 × 800 and can shrink to
 960 × 600. Automated comparisons still use 1280 × 800. The trial uses generated
-media by default. An explicit library path opens a separate read-only session.
-The optional `home-account` feature reuses the desktop backend for explicit
-read-only Home requests. The pilot never starts an import or sync worker.
+media by default. An explicit library path opens a read-only session by
+default. The optional `home-account` feature reuses the desktop backend for
+Home requests. Only the optional memo editor described below can write.
 
 ## Choose a focused check
 
@@ -85,14 +85,26 @@ page has up to twelve cards. Artwork uses available local thumbnails. The
 pilot never requests daily pack state, opens packs or changes the album.
 
 In scratch mode the quick memo and date drafts stay in memory until exit.
-Use the pencil or the memo field to edit the selected date. Choose 원본 보기
-to read the saved quick memo, day memos, open checklist items and upcoming
-charges through the desktop credential backend. The original view is
-read-only. 임시 메모 restores the separate scratch drafts. F8 and leaving
-Home discard the account projection. Secret, concealed and deleted notes
-are skipped. No note text is sent to the server. The original client's
-browser storage is not read, so the oldest normal note titled 빠른 메모 is
-used if multiple notes match.
+Choose 원본 보기 to read existing notes, checklists and charges through
+the desktop credential backend. Open 가계부 in the day panel for the
+selected month's income and spending, the day's entries and all active
+subscriptions. 금액 숨기기 also masks calendar and payment amounts.
+Ledger rows are read-only. Home omits secret, concealed and deleted notes.
+The pilot cannot read the original browser's preferred quick memo ID and
+uses the oldest visible text note titled 빠른 메모.
+
+With `home-account`, append `--edit-memos` after `--library $root` to
+offer 원본 편집. This button takes the desktop writer lease for an existing
+current library. If another app owns it, Home falls back to reading.
+Quick and day memos save through the original encrypted store after
+800 ms of inactivity or when leaving the field. The editing session
+survives tab changes. 임시 메모 returns to the separate scratch drafts.
+F8 hides the data and ends the session after pending edits are saved.
+
+동기화 shows the configured origin before connecting. Approval syncs the
+whole encrypted notes vault, then syncs after edits during this connection.
+Desktop machine settings, the existing account and its send restrictions
+apply. No account or sync action is triggered by `--library-check`.
 
 오늘 할 것 opens local unfiled images, visible similarity pairs and pending
 character confirmations. Use the arrow keys to review them. The unfiled
@@ -307,9 +319,10 @@ Leave both variables unset for normal use.
 ## Browse a local library
 
 Only use the active library with the owner's permission. Supply its absolute
-root directory at launch. Keep the shipping app open when the catalog uses WAL
-so the existing shared memory and WAL files are available. If they are missing,
-the trial refuses to create them. The synthetic fixture is optional in this mode.
+root directory at launch. WAL catalogs require existing shared memory and
+WAL files. The reader refuses to create them. Keep the shipping app closed
+for memo editing so it does not hold the writer lease. The synthetic fixture
+is optional in this mode.
 
 ```powershell
 & .\target\release\gallery-native.exe --library $root

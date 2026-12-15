@@ -59,6 +59,11 @@ export component QuickMemo inherits Rectangle {
     in property <bool> library;
     in property <bool> connected;
     in property <bool> loading;
+    in property <bool> allow-edit;
+    in property <bool> writable;
+    in property <bool> can-sync;
+    callback sync();
+    callback finished();
     in property <string> status;
     callback connect();
     in-out property <string> value;
@@ -72,8 +77,8 @@ export component QuickMemo inherits Rectangle {
         vertical-alignment: center;
     }
     if root.library: Action {
-        x: parent.width - 101px; y: -2px; width: 90px; height: 26px;
-        label: root.loading ? "읽는 중…" : root.connected ? "임시 메모" : "원본 보기";
+        x: parent.width - 85px; y: -2px; width: 74px; height: 26px;
+        label: root.connected ? "임시 메모" : root.allow-edit ? "원본 편집" : "원본 보기";
         busy: root.loading; active: root.connected;
         trigger => {root.connect();}
         shortcut(e) => {
@@ -82,8 +87,19 @@ export component QuickMemo inherits Rectangle {
             return reject;
         }
     }
+    if root.connected && root.can-sync: Action {
+        x: parent.width - 137px; y: -2px; width: 52px; height: 26px;
+        label: "동기화"; busy: root.loading;
+        trigger => {root.sync();}
+        shortcut(e) => {
+            if e.text == Key.F8 {root.privacy();return accept;}
+            if e.text == Key.Escape {root.done();return accept;}
+            return reject;
+        }
+    }
     draft := DraftField {
-        locked: root.connected;
+        locked: root.loading || (root.connected && !root.writable);
+        changed editing => {if !self.editing {root.finished();}}
         x: 17px; y: 32px; width: parent.width - 34px; height: parent.height - (root.status == "" ? 44px : 60px);
         label: "빠른 메모"; value <=> root.value;
         edit(text) => { root.edit(text); }

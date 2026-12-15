@@ -83,6 +83,11 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     if matches!(mode, Some("--library" | "--library-check")) {
         let root = PathBuf::from(args.next().expect("absolute library directory"));
+        app.set_allow_memo_edit(
+            cfg!(feature = "home-account")
+                && mode == Some("--library")
+                && args.next().is_some_and(|arg| arg == "--edit-memos"),
+        );
         #[cfg(windows)]
         let _playback = video::attach(&app, None, decoder);
         return live::run(&app, root, mode == Some("--library-check"));

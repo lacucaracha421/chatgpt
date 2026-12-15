@@ -18,6 +18,8 @@ use std::{
     time::Duration,
 };
 
+mod editor;
+
 type Dates = BTreeMap<NaiveDate, i32>;
 type Covers = Vec<(String, String, slint::SharedPixelBuffer<slint::Rgb8Pixel>)>;
 fn model<T: Clone + 'static>(rows: Vec<T>) -> ModelRc<T> {
@@ -89,6 +91,7 @@ struct State {
     notes: Notes,
     scratch: Option<Notes>,
     account_epoch: usize,
+    edit: editor::Session,
     // Snapshot reads and selected-day previews have independent lifetimes.
     loaded: bool,
     reading: bool,
@@ -192,11 +195,90 @@ fn visible(app: &Trial) -> bool {
     app.get_home_open() && !app.get_private_mode()
 }
 
+fn account_tasks(app: &Trial, data: &State) {
+    let local = app.get_local_task_count() as usize;
+    let mut items: Vec<_> = app.get_attention().iter().take(local).collect();
+    let mut messages: Vec<_> = app.get_task_messages().iter().take(local).collect();
+    let prefix = data.today.format("%Y-%m").to_string();
+    let charges: Vec<_> = data
+        .notes
+        .payments
+        .iter()
+        .filter(|(date, _)| date.starts_with(&prefix))
+        .flat_map(|(date, rows)| {
+            rows.iter()
+                .map(move |r| format!("{}   {}  {}", date, r.label, r.detail))
+        })
+        .collect();
+    if !charges.is_empty() {
+        items.push(AttentionRow {
+            label: "이번 달 결제 예정".into(),
+            count: format!("{}건", charges.len()).into(),
+            detail: charges[0].as_str().into(),
+        });
+        messages.push(charges.join("\n").into());
+    }
+    for (title, tasks) in &data.notes.tasks {
+        let label = if title.trim().is_empty() {
+            "할 일"
+        } else {
+            title.as_str()
+        };
+        items.push(AttentionRow {
+            label: label.into(),
+            count: tasks.len().to_string().into(),
+            detail: format!("남은 항목 {}개", tasks.len()).into(),
+        });
+        messages.push(
+            tasks
+                .iter()
+                .map(|v| format!("•  {v}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+                .into(),
+        );
+    }
+    app.set_attention(model(items));
+    app.set_task_messages(model(messages));
+}
+
+fn ledger_rows(rows: Vec<super::home_notes::Payment>) -> ModelRc<AttentionRow> {
+    model(
+        rows.into_iter()
+            .map(|row| {
+                let (name, tag) = row.label.split_once('\n').unwrap_or((&row.label, ""));
+                AttentionRow {
+                    label: name.into(),
+                    detail: tag.into(),
+                    count: row.detail.into(),
+                }
+            })
+            .collect(),
+    )
+}
+
 fn present(app: &Trial, data: &mut State) {
-    if data.scratch.is_some() {
+    let hidden = app.get_amounts_hidden();
+    if !data.notes.ledger.is_empty() {
         data.notes.payments =
             super::home_ledger::payments(&data.notes.ledger, data.today, data.shown);
     }
+    if hidden {
+        for payment in data.notes.payments.values_mut().flatten() {
+            if payment.detail.starts_with('₩') {
+                payment.detail = "••••".into();
+            }
+        }
+    }
+    if data.scratch.is_some() {
+        account_tasks(app, data);
+    }
+    let detail = super::home_ledger::detail(&data.notes.ledger, data.today, data.selected, hidden);
+    app.set_entries(ledger_rows(detail.entries));
+    app.set_subscriptions(ledger_rows(detail.subscriptions));
+    app.set_ledger_month(format!("{}월", data.selected.month()).into());
+    app.set_income(detail.income.into());
+    app.set_expense(detail.expense.into());
     let date = data.selected.to_string();
     app.set_day_memo(data.notes.days.get(&date).map_or("", String::as_str).into());
     app.set_quick_memo(data.notes.quick.as_str().into());
@@ -323,6 +405,10 @@ fn render(app: &Trial, state: &Rc<RefCell<State>>, revalidate: bool) {
 
 fn clear_account(app: &Trial, data: &mut State) {
     data.account_epoch += 1;
+    data.edit = Default::default();
+    app.set_notes_writable(false);
+    app.set_notes_origin(Default::default());
+    app.set_confirm_sync(false);
     app.set_notes_connected(false);
     app.set_notes_loading(false);
     app.set_notes_status(Default::default());
@@ -340,7 +426,7 @@ fn clear_account(app: &Trial, data: &mut State) {
 fn refresh(app: &Trial, state: &Rc<RefCell<State>>) {
     let mut data = state.borrow_mut();
     app.set_release_rows(Default::default());
-    if !visible(app) {
+    if !visible(app) && !app.get_memo_pending() && (app.get_private_mode() || !data.edit.active()) {
         clear_account(app, &mut data);
     }
     if app.get_private_mode() {
@@ -357,6 +443,10 @@ fn refresh(app: &Trial, state: &Rc<RefCell<State>>) {
         super::home_covers::load(app, data.root.as_deref());
         app.set_quick_memo(Default::default());
         app.set_day_memo(Default::default());
+        app.set_entries(Default::default());
+        app.set_subscriptions(Default::default());
+        app.set_income(Default::default());
+        app.set_expense(Default::default());
         app.set_payments(Default::default());
         app.set_local_task_count(0);
         app.set_attention(Default::default());
@@ -466,6 +556,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
         notes: Notes::new(root.is_none()),
         scratch: None,
         account_epoch: 0,
+        edit: Default::default(),
         root,
         fixture,
         today,
@@ -481,122 +572,14 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
         version: Default::default(),
     }));
     read_snapshot(app, &state);
+    editor::attach(app, &state);
     let weak = app.as_weak();
-    let account = state.clone();
-    app.on_account_notes(move || {
-        let app = weak.unwrap();
-        if !visible(&app) || app.get_notes_loading() {
-            return;
-        }
-        let mut data = account.borrow_mut();
-        app.set_notes_status(Default::default());
-        if data.scratch.is_some() {
-            clear_account(&app, &mut data);
-            return;
-        }
-        let Some(root) = data.root.clone() else {
-            return;
-        };
-        data.account_epoch += 1;
-        let epoch = data.account_epoch;
-        app.set_notes_loading(true);
-        let account = account.clone();
-        let weak = app.as_weak();
-        let (tx, rx) = futures_channel::oneshot::channel();
-        std::thread::spawn(move || {
-            let _ = tx.send(super::home_notes::account(&root));
-        });
-        slint::spawn_local(async move {
-            let result = rx.await;
-            let Some(app) = weak.upgrade() else {
-                return;
-            };
-            let mut data = account.borrow_mut();
-            if data.account_epoch != epoch || !visible(&app) {
-                return;
-            }
-            app.set_notes_loading(false);
-            let Ok(Some((notes, unreadable))) = result else {
-                app.set_notes_status("원본 메모 잠금 확인 필요".into());
-                return;
-            };
-            let scratch = std::mem::replace(&mut data.notes, notes);
-            data.scratch = Some(scratch);
-            app.set_notes_connected(true);
-            if unreadable > 0 {
-                app.set_notes_status(format!("읽지 못한 메모 {unreadable}건").into());
-            }
-            present(&app, &mut data);
-            let local = app.get_local_task_count() as usize;
-            let mut items: Vec<_> = app.get_attention().iter().take(local).collect();
-            let mut messages: Vec<_> = app.get_task_messages().iter().take(local).collect();
-            let prefix = data.today.format("%Y-%m").to_string();
-            let charges: Vec<_> = data
-                .notes
-                .payments
-                .iter()
-                .filter(|(date, _)| date.starts_with(&prefix))
-                .flat_map(|(date, rows)| {
-                    rows.iter()
-                        .map(move |r| format!("{}   {}  {}", date, r.label, r.detail))
-                })
-                .collect();
-            if !charges.is_empty() {
-                items.push(AttentionRow {
-                    label: "이번 달 결제 예정".into(),
-                    count: format!("{}건", charges.len()).into(),
-                    detail: charges[0].as_str().into(),
-                });
-                messages.push(charges.join("\n").into());
-            }
-            for (title, tasks) in &data.notes.tasks {
-                let label = if title.trim().is_empty() {
-                    "할 일"
-                } else {
-                    title.as_str()
-                };
-                items.push(AttentionRow {
-                    label: label.into(),
-                    count: tasks.len().to_string().into(),
-                    detail: format!("남은 항목 {}개", tasks.len()).into(),
-                });
-                messages.push(
-                    tasks
-                        .iter()
-                        .map(|v| format!("•  {v}"))
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                        .into(),
-                );
-            }
-            app.set_attention(model(items));
-            app.set_task_messages(model(messages));
-        })
-        .unwrap();
-    });
-    let weak = app.as_weak();
-    let editor = state.clone();
-    app.on_edit_memo(move |key, value| {
-        let app = weak.unwrap();
-        if !visible(&app) || app.get_notes_connected() {
-            return;
-        }
-        let mut data = editor.borrow_mut();
-        if key.is_empty() {
-            app.set_quick_memo(value.clone());
-        } else if key.as_str() == data.selected.to_string() {
-            app.set_day_memo(value.clone());
-        } else {
-            return;
-        }
-        data.notes.edit(key.as_str(), value.into());
-    });
-    let weak = app.as_weak();
-    let editor = state.clone();
-    app.on_finish_memo(move || {
+    let financial = state.clone();
+    app.on_toggle_amounts(move || {
         let app = weak.unwrap();
         if visible(&app) {
-            present(&app, &mut editor.borrow_mut());
+            app.set_amounts_hidden(!app.get_amounts_hidden());
+            present(&app, &mut financial.borrow_mut());
         }
     });
     let weak = app.as_weak();
@@ -631,6 +614,9 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
         use HomeAction::*;
         let app = weak.unwrap();
         if action == Refresh {
+            if !visible(&app) {
+                editor::finish(&app, &state);
+            }
             if let Ok(date) = value.parse::<NaiveDate>() {
                 let mut data = state.borrow_mut();
                 // Returning from a saved-day gallery keeps its original grid.
@@ -645,6 +631,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
         if !visible(&app) {
             return;
         }
+        editor::finish(&app, &state);
         let mut data = state.borrow_mut();
         let current = data.selected;
         let date = match action {
