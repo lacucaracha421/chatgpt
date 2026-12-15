@@ -71,6 +71,7 @@ export component HomeDay inherits Rectangle {
     in property <[ReleaseRow]> releases;
     callback release(int);
     in property <string> day-memo;
+    in property <bool> notes-connected;
     in property <[AttentionRow]> attention;
     in property <[AttentionRow]> payments;
     callback edit-day(string);
@@ -262,7 +263,7 @@ export component HomeDay inherits Rectangle {
                     }
                     memo := DraftField {
                         height: clamp(self.content-height,36px,120px);
-                        value: root.day-memo; label: root.heading + " 메모";
+                        locked: root.notes-connected; value: root.day-memo; label: root.heading + " 메모";
                         edit(text) => {root.edit-day(text);}
                         done => {root.done();} privacy => {root.privacy();}
                         changed editing => {
@@ -271,7 +272,7 @@ export component HomeDay inherits Rectangle {
                         }
                     }
                     if memo.editing: Text {
-                        height: 22px; text: "앱 종료 시 삭제돼요"; color: Graphite.muted;
+                        height: 22px; text: root.notes-connected ? "원본 메모 · 읽기 전용" : "앱 종료 시 삭제돼요"; color: Graphite.muted;
                         font-size: Graphite.caption; vertical-alignment: center;
                     }
                     if root.attention.length > 0: Rectangle {

@@ -6,10 +6,12 @@ pub struct Payment {
     pub detail: String,
 }
 
-// The pilot has no authenticated Notes session. Keep drafts entirely in memory.
+// Scratch drafts and account projections are separate. Neither writes to the library.
 #[derive(Default)]
 pub struct Notes {
     pub quick: String,
+    pub ledger: Vec<serde_json::Value>,
+    pub tasks: Vec<(String, Vec<String>)>,
     pub days: BTreeMap<String, String>,
     pub payments: BTreeMap<String, Vec<Payment>>,
 }
@@ -40,4 +42,25 @@ impl Notes {
             self.days.insert(key.into(), value);
         }
     }
+}
+
+#[cfg(feature = "home-account")]
+pub fn account(root: &std::path::Path) -> Option<(Notes, usize)> {
+    let (db, _guards) = super::library::account_connection(root)?;
+    let view = app_lib::library::home::snapshot(root, &db)?;
+    Some((
+        Notes {
+            quick: view.quick,
+            days: view.days,
+            ledger: view.ledger,
+            tasks: view.tasks,
+            ..Default::default()
+        },
+        view.unreadable,
+    ))
+}
+
+#[cfg(not(feature = "home-account"))]
+pub fn account(_: &std::path::Path) -> Option<(Notes, usize)> {
+    None
 }

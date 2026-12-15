@@ -9,13 +9,19 @@ export component TaskPanel inherits Rectangle {
     background: #0008;
     TouchArea { clicked => {root.dismiss();} scroll-event(_) => {return accept;} }
     Rectangle {
-        width: min(420px, parent.width - 40px); height: 208px;
+        width: min(460px, parent.width - 40px); height: min(parent.height - 64px,400px);
         background: Graphite.panel; border-radius: Graphite.dialog-radius;
         border-color: Graphite.strong; border-width: 1px;
         TouchArea { }
-        Text { x: 22px; y: 18px; height: 26px; text: root.heading; color: Graphite.ink; font-size: Graphite.heading; font-weight: 600; }
-        Text { x: 22px; y: 60px; height: 84px; width: parent.width - 44px;
-            text: root.message; color: Graphite.secondary; font-size: Graphite.body; wrap: word-wrap; vertical-alignment: top; }
+        Text { x: 22px; width: parent.width - 44px; overflow: elide; y: 18px; height: 26px; text: root.heading; color: Graphite.ink; font-size: Graphite.heading; font-weight: 600; }
+        Flickable {
+            x: 22px; y: 60px; height: parent.height - 130px; width: parent.width - 44px;
+            content-height: max(self.height, note.preferred-height); content-width: self.width;
+            note := Text {
+                x: 0px; y: 0px; width: parent.width; height: self.preferred-height;
+                text: root.message; color: Graphite.secondary; font-size: Graphite.body; wrap: char-wrap; vertical-alignment: top;
+            }
+        }
         Action {
             x: parent.width - 86px; y: parent.height - 52px; height: 32px; width: 64px;
             label: "닫기"; active: true; trigger => {root.dismiss();}
@@ -33,6 +39,11 @@ export component PickPanel inherits Rectangle {
     in property <int> threshold;
     in property <string> heading;
     in property <string> detail;
+    in property <string> origin;
+    in property <string> info;
+    in property <int> source-filter;
+    private property <bool> catalog: origin != "";
+    callback choose-source(int);
     in property <image> cover;
     in property <image> frame;
     in property <bool> loading;
@@ -52,7 +63,7 @@ export component PickPanel inherits Rectangle {
         else if e.text == Key.F8 {privacy();}
         else if playing && e.text == Key.Space {paused = !paused;}
         else if playing && has-sound && (e.text == "m" || e.text == "M") {sound = !sound;}
-        else if e.text == Key.Return && mode == 0 {work();}
+        else if e.text == Key.Return && mode == 0 && !catalog && detail != "" {work();}
         else if !loading && (e.text == Key.RightArrow || e.text == Key.DownArrow) {draw(threshold);}
         else {return reject;}
         return accept;
@@ -86,7 +97,27 @@ export component PickPanel inherits Rectangle {
             source: root.frame; image-fit: contain;
             TouchArea { clicked => {root.paused = !root.paused;} }
         }
-        if root.mode == 0 && root.detail != "": Rectangle {
+        if root.mode == 0 && root.detail != "" && root.catalog: Rectangle {
+            private property <length> inset: root.cover.width > 0 ? min(parent.width * 0.44, 485px) : (parent.width - min(600px, parent.width - 96px)) / 2;
+            if root.cover.width > 0: Image {
+                x: 32px; y: 32px; width: parent.inset - 64px; height: parent.height - 64px;
+                source: root.cover; image-fit: contain;
+            }
+            Rectangle {
+                x: parent.inset; width: min(600px, parent.width - self.x - 48px); height: min(308px, parent.height - 24px); clip: true;
+                Text { y: 0px; height: 24px; text: root.origin; color: Graphite.teal; font-size: Graphite.label; font-weight: 600; }
+                name := Text {
+                    y: 36px; width: parent.width; height: min(132px,self.preferred-height);
+                    text: root.heading; color: Graphite.ink; font-size: 22px; font-weight: 600;
+                    wrap: word-wrap; overflow: elide; vertical-alignment: top;
+                }
+                Text { y: name.y + name.height + 20px; width: parent.width; height: 24px; text: root.detail;
+                    color: Graphite.secondary; font-size: Graphite.body; overflow: elide; }
+                Text { y: name.y + name.height + 56px; width: parent.width; height: 70px; text: root.info;
+                    color: Graphite.muted; font-size: Graphite.body; wrap: word-wrap; overflow: elide; vertical-alignment: top; }
+            }
+        }
+        if root.mode == 0 && root.detail != "" && !root.catalog: Rectangle {
             if root.cover.width > 0: Image {
                 y: 24px; width: 100%; height: parent.height - 120px; source: root.cover; image-fit: contain;
                 TouchArea { mouse-cursor: pointer; clicked => {root.work();} }
@@ -103,7 +134,18 @@ export component PickPanel inherits Rectangle {
     }
     Rectangle {
         y: parent.height - 62px; height: 62px; background: Graphite.panel;
-        if root.mode == 0: Text { x: 20px; text: "내 컬렉션 · 만화"; color: Graphite.teal; vertical-alignment: center; }
+        if root.mode == 0: Rectangle {
+            x: 14px; width: parent.width - 260px;
+            for name[i] in ["전체", "주간 인기", "북마크"]: Action {
+                x: i * 82px; width: 78px; height: Graphite.row-height;
+                label: name; active: root.source-filter == i; checkable: true;
+                trigger => {root.choose-source(i);} shortcut(e) => {root.key(e)}
+            }
+            if parent.width > 660px && !root.catalog && root.detail != "": Text {
+                x: 264px; width: parent.width - self.x; text: "내 컬렉션 · 만화";
+                color: Graphite.teal; vertical-alignment: center;
+            }
+        }
         if root.mode > 0: Rectangle {
             for seconds[i] in (root.mode == 1 ? [60,180,300] : [60,30]): Action {
                 x: 14px + i * 92px; height: Graphite.row-height; width: 88px;
@@ -111,7 +153,7 @@ export component PickPanel inherits Rectangle {
                 active: root.threshold == seconds; trigger => {root.draw(seconds);} shortcut(e) => {root.key(e)}
             }
         }
-        if root.mode == 0: Action {
+        if root.mode == 0 && !root.catalog: Action {
             x: parent.width - 238px; width: 104px; height: 34px; enabled: root.detail != "";
             label: "작품 상세"; trigger => {root.work();} shortcut(e) => {root.key(e)}
         }

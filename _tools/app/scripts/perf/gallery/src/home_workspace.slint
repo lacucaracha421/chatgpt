@@ -17,6 +17,11 @@ export component HomeLinks inherits Rectangle {
     in property <bool> release-ready;
     in property <bool> failed;
     in property <string> quick;
+    in property <bool> library;
+    in property <bool> notes-connected;
+    in property <bool> notes-loading;
+    in property <string> notes-status;
+    callback connect();
     callback browse();
     callback books();
     callback cards(bool);
@@ -50,6 +55,8 @@ export component HomeLinks inherits Rectangle {
     Rectangle { x: 16px; y: 136px; width: parent.width - 32px; height: 1px; background: Graphite.border; }
     memo := QuickMemo {
         y: 149px; height: clamp(root.height - 306px, 105px, 179px);
+        library: root.library; connected: root.notes-connected; loading: root.notes-loading;
+        status: root.notes-status; connect => {root.connect();}
         value: root.quick; edit(text) => {root.edit(text);}
         privacy => {root.privacy();} done => {root.done();}
     }
@@ -89,6 +96,7 @@ export component HomeWorkspace inherits Rectangle {
     in property <[AttentionRow]> attention;
     in property <[AttentionRow]> payments;
     in property <string> day-memo;
+    in property <bool> notes-connected;
     public function show-panel() {month.panel = true;}
     out property <bool> agenda: month.agenda;
     out property <bool> picker-open: month.picker-open;
@@ -142,6 +150,7 @@ export component HomeWorkspace inherits Rectangle {
         compact: root.width <= 960px;
         selected-date: root.data.date; reduced-motion: root.reduced-motion;
         releases: root.data.releases; release(i) => {root.release(i);}
+        notes-connected: root.notes-connected;
         attention: root.attention; payments: root.payments; day-memo: root.day-memo;
         edit-day(text) => {root.edit-day(text);} finish-memo => {root.finish-memo();} done => {root.done();}
         pick(i) => {root.pick(i);} task(i) => {root.task(i);}

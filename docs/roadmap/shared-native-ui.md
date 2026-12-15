@@ -260,7 +260,7 @@ notation.
 
 Counts and galleries share the same local date and eligibility rules. As
 of 2026-12-16 the PC image gallery includes all model ratings and unrated
-images. The initial privacy mask and explicit search filters still apply.
+images. The library opens visible. F8 still toggles privacy and explicit search filters still apply.
 Opening a preview resolves the image by ID in the freshly loaded page.
 Closing the viewer returns to that date's gallery, then Back restores the
 calendar selection. Privacy clears the calendar and preview models.
@@ -281,13 +281,21 @@ count and exact dates through today for collection games and films.
 It cannot establish the active server account's wishlist from the local
 catalog. No read receipts or catalog changes are sent.
 
-The sidebar includes manga release filtering, a session draft and a sample
-card pack. A date draft appears on its day and in the agenda. Drafts are
-discarded on exit. The trial has no account session for encrypted notes,
-real payments or card rewards. Local attention counts lead to read-only
-explanations. Today's Pick stays below the scrollable day details and
-supports local manga suggestions and Windows video playback by duration.
-Online reading lists and archive sources remain outside the pilot.
+The sidebar includes manga release filtering, scratch drafts and a separate
+read-only view of existing quick notes, day memos, open tasks and scheduled
+charges. The optional `home-account` build uses the existing desktop
+credential backend on explicit requests. It does not open a writer lease,
+sync notes or include secret and concealed notes. The user approves the
+configured server before loading album pages. Windows also accepts HTTP
+for shared IPv4 addresses routed through the Tailscale adapter with no
+configured proxy environment variables. Reading daily pack
+state can change server records and stays outside this read-only integration.
+
+Local attention counts open browsable review queues. Original queue
+decisions, server-only pending jobs and the separate recognition cache are
+not connected. Today's Pick uses the installed weekly manga catalog,
+bookmarks, cached cover images and local videos. Reading online manga and
+playing from external archive roots remain outside the pilot.
 
 ### Collection grid and work details
 

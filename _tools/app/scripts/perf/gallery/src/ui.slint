@@ -1,5 +1,9 @@
+import { AlbumPanel, AlbumCard } from "home_album.slint";
+export { AlbumCard }
 import { CardAlbum } from "home_cards.slint";
 import { PickPanel, TaskPanel } from "home_extras.slint";
+import { ReviewPanel, ReviewState } from "home_review.slint";
+export { ReviewState }
 import { Graphite } from "graphite.slint";
 // Graphite roles for the standalone desktop trial. No browser style engine.
 import { WorkShelf, WorkTile } from "work_shelf.slint";
@@ -188,11 +192,34 @@ export component Trial inherits Window {
     callback finish-memo();
     out property <bool> memo-open: calendar.editing;
     out property <bool> cards-open;
+    out property <bool> album-open;
+    in property <string> album-origin;
+    in property <[AlbumCard]> album-rows;
+    in property <int> album-page;
+    in property <bool> album-more;
+    in property <bool> album-loading;
+    in property <string> album-error;
+    in property <bool> album-connected;
+    callback album-request(int);
+    callback account-notes();
+    in property <bool> notes-connected;
+    in property <bool> notes-loading;
+    in property <string> notes-status;
+    in property <int> local-task-count;
+    function close-album() {
+        album-open = false;
+        album-request(-1);
+        keys.focus();
+    }
     private property <bool> show-pack;
     private property <bool> pack-opened;
     out property <int> task-index: -1;
     out property <int> pick-mode: -1;
     in property <string> pick-id;
+    in property <string> pick-origin;
+    in property <string> pick-info;
+    in property <int> manga-source;
+    callback choose-manga-source(int);
     in property <string> pick-title;
     in property <string> pick-detail;
     in property <image> pick-cover;
@@ -207,7 +234,8 @@ export component Trial inherits Window {
         keys.focus();
     }
     function close-extra() -> bool {
-        if memo-open {keys.focus();}
+        if album-open {close-album();}
+        else if memo-open {keys.focus();}
         else if cards-open {cards-open = false;}
         else if task-index >= 0 {task-index = -1;}
         else if pick-mode >= 0 {pick-mode = -1; pick-next(-1,0);}
@@ -693,6 +721,7 @@ export component Trial inherits Window {
             if !schedule.close() && !shelf.close-menu() && !private-mode {leave-works();}
             keys.focus();
         }
+        else if (album-open) {album.back();}
         else if (home-open) {
             if (!close-extra() && !schedule.close() && !calendar.close-picker() && !private-mode) {
                 leave-home();
@@ -731,8 +760,14 @@ export component Trial inherits Window {
                 return accept;
             }
             if root.work-dialog {return work-view.key(event.text);}
+            if root.album-open {return album.key(event);}
             if root.pick-mode >= 0 {return picks.key(event);}
-            if root.memo-open || root.cards-open || root.task-index >= 0 {
+            if root.task-index >= root.local-task-count {
+                if event.text == Key.Escape {root.close-extra();}
+                return accept;
+            }
+            if root.task-index >= 0 {return review.key(event);}
+            if root.memo-open || root.cards-open {
                 if event.text == Key.Escape {root.navigate-back();}
                 return accept;
             }
@@ -882,12 +917,20 @@ export component Trial inherits Window {
             }
         }
         if root.home-open && !root.private-mode: HomeLinks {
+            library: root.library;
+            notes-connected: root.notes-connected; notes-status: root.notes-status;
+            notes-loading: root.notes-loading || root.home-loading;
+            connect => {keys.focus(); root.account-notes();}
             quick: root.quick-memo; edit(value) => {root.edit-memo("",value);}
             done => {keys.focus();}
             release-ready: !root.home-loading && !root.home-failed;
             failed: root.releases-failed; browse => {root.open-schedule(-1);}
             books => {calendar.close-picker(); schedule.new-books(); keys.focus();}
-            cards(pack) => {calendar.close-picker(); root.show-pack = pack; root.cards-open = true;}
+            cards(pack) => {
+                calendar.close-picker(); keys.focus();
+                if root.library {root.album-open = true; root.album-request(-2);}
+                else {root.show-pack = pack; root.cards-open = true;}
+            }
             privacy => {root.toggle-privacy();} dismiss => {root.navigate-back();}
         }
         search => { root.open-find(); } all => { root.reset(); } toggled => { keys.focus(); }
@@ -1366,7 +1409,7 @@ export component Trial inherits Window {
         x: sidebar.width; y: 0px; width: root.width - self.x; height: root.height;
         data: root.month-view; previews: root.home-previews;
         attention: root.attention; payments: root.payments;
-        day-memo: root.day-memo;
+        day-memo: root.day-memo; notes-connected: root.notes-connected;
         edit-day(value) => {root.edit-memo(root.month-view.date,value);}
         finish-memo => {root.finish-memo();}
         task(i) => {calendar.close-picker(); root.task-index = i; keys.focus();}
@@ -1414,21 +1457,36 @@ export component Trial inherits Window {
         pack: root.show-pack; opened <=> root.pack-opened; reduced-motion: root.reduced-motion;
         dismiss => {root.close-extra();} privacy => {root.toggle-privacy();}
     }
-    if root.task-index >= 0: TaskPanel {
+    album := AlbumPanel {
+        visible: root.album-open && !root.private-mode;
+        rows: root.album-rows; page: root.album-page; more: root.album-more;
+        loading: root.album-loading; error: root.album-error; connected: root.album-connected;
+        origin: root.album-origin; request(i) => {root.album-request(i);keys.focus();}
+        dismiss => {root.close-album();} privacy => {root.toggle-privacy();}
+    }
+    if root.task-index >= root.local-task-count && !root.private-mode: TaskPanel {
         heading: root.attention[root.task-index].label;
+        message: root.task-messages[root.task-index];
+        dismiss => {root.close-extra();} privacy => {root.toggle-privacy();}
+    }
+    review := ReviewPanel {
+        visible: root.task-index >= 0 && root.task-index < root.local-task-count && !root.private-mode;
+        entry: root.attention[root.task-index];
         message: root.task-messages[root.task-index];
         dismiss => {root.close-extra();} privacy => {root.toggle-privacy();}
     }
     picks := PickPanel {
         visible: root.pick-mode >= 0;
         mode: root.pick-mode; threshold: root.threshold;
+        origin: root.pick-origin; info: root.pick-info; source-filter: root.manga-source;
+        choose-source(index) => {root.choose-manga-source(index); keys.focus();}
         heading: root.pick-title; detail: root.pick-detail; cover: root.pick-cover;
         loading: root.pick-loading; playing: root.pick-id != "" && root.pick-mode > 0;
         frame: root.video-frame; ready: root.frame-number > 0; failed: root.video-error;
         paused <=> root.paused; sound <=> root.sound-on; has-sound: root.has-sound;
         change(i) => {root.pick(i);}
         draw(seconds) => {root.threshold = seconds; root.pick-next(root.pick-mode,seconds); keys.focus();}
-        work => {if root.pick-id != "" {root.show-work(-1,root.pick-id);}}
+        work => {if root.pick-id != "" && root.pick-origin == "" {root.show-work(-1,root.pick-id);}}
         dismiss => {root.close-extra();} privacy => {root.toggle-privacy();}
     }
     schedule := ReleaseBrowser {

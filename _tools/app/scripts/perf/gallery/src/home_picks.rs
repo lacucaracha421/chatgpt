@@ -9,6 +9,10 @@ use std::{
 };
 
 enum Choice {
+    Catalog(
+        library::manga_picks::Pick,
+        Option<SharedPixelBuffer<Rgba8Pixel>>,
+    ),
     Manga(
         String,
         String,
@@ -19,8 +23,26 @@ enum Choice {
     Empty,
 }
 
-fn draw(root: Option<&Path>, mode: i32, seconds: i32, recent: &[String]) -> Result<Choice, String> {
+fn draw(
+    root: Option<&Path>,
+    mode: i32,
+    seconds: i32,
+    source: i32,
+    recent: &[String],
+) -> Result<Choice, String> {
     if mode == 0 {
+        if let Some(root) = root {
+            if let Some(mut pick) = library::manga_picks::draw(root, source, recent)? {
+                let image = pick
+                    .cover
+                    .take()
+                    .and_then(|bytes| works::decode_image(&bytes, 540, false));
+                return Ok(Choice::Catalog(pick, image));
+            }
+        }
+        if source != 0 {
+            return Ok(Choice::Empty);
+        }
         let books: Vec<_> = works::catalog(root)?
             .into_iter()
             .filter(|w| w.kind == "만화")
@@ -71,6 +93,14 @@ struct Session {
 pub fn attach(app: &Trial, root: Option<PathBuf>) {
     let session = Rc::new(RefCell::new(Session::default()));
     let weak = app.as_weak();
+    app.on_choose_manga_source(move |source| {
+        let app = weak.unwrap();
+        if app.get_pick_mode() == 0 && !app.get_private_mode() && (0..=2).contains(&source) {
+            app.set_manga_source(source);
+            app.invoke_pick_next(0, 0);
+        }
+    });
+    let weak = app.as_weak();
     app.on_pick_next(move |mode, seconds| {
         let app = weak.unwrap();
         let mut data = session.borrow_mut();
@@ -82,6 +112,8 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
         app.set_pick_id(Default::default());
         app.set_pick_title(Default::default());
         app.set_pick_detail(Default::default());
+        app.set_pick_origin(Default::default());
+        app.set_pick_info(Default::default());
         app.set_pick_loading(false);
         if !app.get_home_open() || app.get_private_mode() || !(0..=2).contains(&mode) {
             return;
@@ -91,6 +123,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
             return;
         }
         let epoch = data.epoch;
+        let source = app.get_manga_source();
         let recent = data.recent.clone();
         let root = root.clone();
         let weak = app.as_weak();
@@ -98,7 +131,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
         app.set_pick_loading(true);
         let (tx, rx) = futures_channel::oneshot::channel();
         std::thread::spawn(move || {
-            let _ = tx.send(draw(root.as_deref(), mode, seconds, &recent));
+            let _ = tx.send(draw(root.as_deref(), mode, seconds, source, &recent));
         });
         slint::spawn_local(async move {
             let result = rx.await;
@@ -113,6 +146,16 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
             }
             app.set_pick_loading(false);
             let id = match result {
+                Ok(Ok(Choice::Catalog(pick, cover))) => {
+                    app.set_pick_origin(pick.origin.into());
+                    app.set_pick_title(pick.title.into());
+                    app.set_pick_detail(pick.detail.into());
+                    app.set_pick_info(pick.info.into());
+                    if let Some(pixels) = cover {
+                        app.set_pick_cover(Image::from_rgba8(pixels));
+                    }
+                    pick.key
+                }
                 Ok(Ok(Choice::Manga(id, title, detail, cover))) => {
                     app.set_pick_title(title.into());
                     app.set_pick_detail(detail.into());
@@ -128,7 +171,9 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
                 }
                 Ok(Ok(Choice::Empty)) => {
                     app.set_pick_title(
-                        if mode == 0 {
+                        if mode == 0 && source != 0 {
+                            "이 목록에 저장된 망가가 없어요"
+                        } else if mode == 0 {
                             "컬렉션에 만화가 없어요"
                         } else {
                             "선택한 길이에 맞는 영상이 없어요"
@@ -143,6 +188,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
                 }
             };
             app.set_pick_id(id.as_str().into());
+            data.recent.retain(|previous| previous != &id);
             data.recent.push(id);
             if data.recent.len() > 40 {
                 data.recent.remove(0);

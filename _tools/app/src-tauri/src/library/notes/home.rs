@@ -1,0 +1,208 @@
+//! Read projections used by the native Home window. Opening a Library here
+//! would take a writer lease and run migrations. Use the caller's guarded,
+//! read-only connection and keep all credential access inside the backend.
+use super::{
+    credential, hex, open_str, state_value, vault, Stored, CHECKLIST, LEDGER, LEDGER_MONTH, TEXT,
+};
+use rusqlite::Connection;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{collections::BTreeMap, path::Path};
+use zeroize::Zeroizing;
+
+#[derive(Default)]
+pub struct Snapshot {
+    pub quick: String,
+    pub days: BTreeMap<String, String>,
+    pub ledger: Vec<Value>,
+    pub tasks: Vec<(String, Vec<String>)>,
+    pub unreadable: usize,
+}
+
+pub fn snapshot(root: &Path, db: &Connection) -> Option<Snapshot> {
+    let target = format!(
+        "Lakomics/Notes/{}",
+        hex(&Sha256::digest(root.to_string_lossy().as_bytes()))
+    );
+    let key = Zeroizing::new(credential::notes_key(&target).ok()??);
+    if key.len() != 32 || state_value(db, "vault").ok()?? != vault(&key) {
+        return None;
+    }
+    project(db, &key).ok()
+}
+
+fn project(db: &Connection, key: &[u8]) -> rusqlite::Result<Snapshot> {
+    let mut snapshot = Snapshot::default();
+    let mut first = None;
+    let mut stamps = BTreeMap::<String, String>::new();
+    let mut stmt = db.prepare("SELECT id,payload FROM notes ORDER BY id")?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let id: String = row.get(0)?;
+        let Ok(Stored::Typed(note)) = open_str(key, &id, &row.get::<_, String>(1)?) else {
+            snapshot.unreadable += 1;
+            continue;
+        };
+        if note.deleted || note.concealed {
+            continue;
+        }
+        match note.kind() {
+            TEXT if note.title.trim() == "빠른 메모" => {
+                let order = (note.created_at, id);
+                if first.as_ref().is_none_or(|old| order < *old) {
+                    first = Some(order);
+                    snapshot.quick = note.body;
+                }
+            }
+            CHECKLIST if note.title.starts_with("달력 메모 ") => {
+                let month = note.title.trim_start_matches("달력 메모 ");
+                if !super::ledger::valid_month(month) {
+                    continue;
+                }
+                for item in note.items.unwrap_or_default() {
+                    if !item.id.starts_with(month) || !super::ledger::valid_date(&item.id) {
+                        continue;
+                    }
+                    if stamps
+                        .get(&item.id)
+                        .is_some_and(|old| old > &note.updated_at)
+                    {
+                        continue;
+                    }
+                    stamps.insert(item.id.clone(), note.updated_at.clone());
+                    if item.text.trim().is_empty() {
+                        snapshot.days.remove(&item.id);
+                    } else {
+                        snapshot.days.insert(item.id, item.text);
+                    }
+                }
+            }
+            CHECKLIST if !note.archived => {
+                let pending: Vec<_> = note
+                    .items
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter(|i| !i.checked && !i.text.trim().is_empty())
+                    .map(|i| i.text)
+                    .collect();
+                if !pending.is_empty() {
+                    snapshot.tasks.push((note.title, pending));
+                }
+            }
+            LEDGER if !note.archived => {
+                snapshot.ledger.push(json!({"type":LEDGER,"id":id,"recurring":note.recurring,"updatedAt":note.updated_at}));
+            }
+            LEDGER_MONTH => {
+                snapshot.ledger.push(json!({"type":LEDGER_MONTH,"id":id,"ledger":note.ledger,"month":note.month,"entries":note.entries,"updatedAt":note.updated_at}));
+            }
+            _ => {}
+        }
+    }
+    Ok(snapshot)
+}
+
+// A shared IPv4 address alone does not establish a Tailscale route. Ask
+// Windows for the selected adapter without making a network request.
+#[cfg(windows)]
+fn tailnet_route(ip: std::net::Ipv4Addr) -> bool {
+    #[link(name = "iphlpapi")]
+    extern "system" {
+        fn GetBestInterface(destination: u32, index: *mut u32) -> u32;
+        fn ConvertInterfaceIndexToLuid(index: u32, luid: *mut u64) -> u32;
+        fn ConvertInterfaceLuidToAlias(luid: *const u64, alias: *mut u16, len: usize) -> u32;
+    }
+    let mut index = 0;
+    let mut luid = 0;
+    let mut alias = [0u16; 257];
+    // SAFETY: NET_LUID is a 64-bit union. Output pointers remain valid and
+    // the alias capacity is supplied in UTF-16 code units, including the NUL.
+    unsafe {
+        if GetBestInterface(u32::from_ne_bytes(ip.octets()), &mut index) != 0
+            || ConvertInterfaceIndexToLuid(index, &mut luid) != 0
+            || ConvertInterfaceLuidToAlias(&luid, alias.as_mut_ptr(), alias.len()) != 0
+        {
+            return false;
+        }
+    }
+    let len = alias.iter().position(|&c| c == 0).unwrap_or(alias.len());
+    String::from_utf16_lossy(&alias[..len]).eq_ignore_ascii_case("Tailscale")
+}
+
+fn album_transport(url: &url::Url) -> bool {
+    if url.scheme() == "https" {
+        return true;
+    }
+    #[cfg(windows)]
+    if let ("http", Some(url::Host::Ipv4(ip))) = (url.scheme(), url.host()) {
+        return matches!(ip.octets(), [100, 64..=127, _, _])
+            && ["http_proxy", "all_proxy", "https_proxy"]
+                .iter()
+                .all(|name| std::env::var_os(name).is_none())
+            && tailnet_route(ip);
+    }
+    false
+}
+
+/// Home shows the configured origin before requesting a page. Recheck the
+/// origin and route for every page before accessing the account credential.
+pub fn album_origin(db: &Connection) -> Option<String> {
+    let base: String = db
+        .query_row(
+            "SELECT cloud_api_base_url FROM library_settings
+         WHERE singleton=1 AND cloud_sync_enabled=1",
+            [],
+            |r| r.get(0),
+        )
+        .ok()?;
+    let url = url::Url::parse(base.trim()).ok()?;
+    if !album_transport(&url)
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query().is_some()
+        || url.fragment().is_some()
+        || url.path() != "/"
+    {
+        return None;
+    }
+    Some(url.origin().ascii_serialization())
+}
+
+pub fn album(db: &Connection, approved: &str, cursor: Option<&str>) -> Option<Value> {
+    if album_origin(db)?.as_str() != approved {
+        return None;
+    }
+    let client = crate::cloud::client::CloudClient::new(approved).ok()?;
+    let token = credential::read_cloud_api_token_os().ok()?;
+    client.card_album(cursor, 12, false, token.expose()).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{seal, Content};
+    use super::*;
+
+    #[test]
+    fn home_only_projects_readable_non_secret_drafts() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE notes(id TEXT PRIMARY KEY,payload TEXT NOT NULL)")
+            .unwrap();
+        let key = [7; 32];
+        for (id, kind, concealed, deleted) in [
+            ("a", "secret", false, false),
+            ("b", "text", true, false),
+            ("c", "text", false, true),
+            ("d", "text", false, false),
+        ] {
+            let mut note = Content::new("2026-12-16T12:00:00Z");
+            note.title = "빠른 메모".into();
+            note.kind = Some(kind.into());
+            note.concealed = concealed;
+            note.deleted = deleted;
+            note.body = id.into();
+            let payload = serde_json::to_string(&seal(&key, id, &note).unwrap()).unwrap();
+            db.execute("INSERT INTO notes VALUES(?1,?2)", [id, payload.as_str()])
+                .unwrap();
+        }
+        assert_eq!(project(&db, &key).unwrap().quick, "d");
+    }
+}

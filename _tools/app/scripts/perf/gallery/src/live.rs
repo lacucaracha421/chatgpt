@@ -36,19 +36,18 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
     ready(app, || !app.get_loading()).await;
     assert!(app.get_total() > 0);
     assert!(!app.window().is_visible());
-    assert!(app.get_private_mode() && app.get_previews().iter().all(|i| i.size().width == 0));
+    assert!(!app.get_private_mode());
     let first_ms = start.elapsed().as_millis();
     let first_count = app.get_total();
     let days = app.get_days();
     let middle = days.row_count() / 2;
     let mut opened = 0;
-    app.invoke_toggle_privacy();
-    let revealed = Instant::now();
+
     ready(app, || {
         app.get_previews().row_data(0).unwrap().size().width > 0
     })
     .await;
-    let thumb_ms = revealed.elapsed().as_millis();
+    let thumb_ms = start.elapsed().as_millis();
     for ix in 0..days.row_count() {
         let day = days.row_data(ix).unwrap();
         app.invoke_scroll_to(day.top);
@@ -82,7 +81,7 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
         let next = Instant::now();
         app.invoke_go_page(1);
         ready(app, || !app.get_loading()).await;
-        println!("Hidden model readiness, ms: first {first_ms}, first thumbnail after reveal {thumb_ms}, next {}",next.elapsed().as_millis());
+        println!("Hidden model readiness, ms: first {first_ms}, first thumbnail from startup {thumb_ms}, next {}",next.elapsed().as_millis());
         assert_eq!(app.get_page(), 1);
         second = app.get_total();
         assert!(second > 0);
@@ -305,6 +304,18 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
             .any(|d| d.date == entry.date && d.release_count as usize == day.releases.row_count()));
     }
     println!("Read-only Home release entries: {}", releases.row_count());
+    if root.join("catalogs/kdata.db").is_file() {
+        let item =
+            super::library::manga_picks::draw(&root, 0, &[]).expect("Offline pick query failed");
+        println!("Local catalog pick available: {}", item.is_some());
+    }
+    #[cfg(feature = "home-account")]
+    if let Some((db, _guards)) = super::library::account_connection(&root) {
+        println!(
+            "Album server configured: {}",
+            app_lib::library::home::album_origin(&db).is_some()
+        );
+    }
     for shorts in [false, true] {
         let video =
             super::library::picks::video(&root, shorts, 60, &[]).expect("Local video query failed");

@@ -388,12 +388,13 @@ fn bind_folders(app: &Trial, root: PathBuf) {
 
 pub fn library(app: &Trial, root: PathBuf) {
     app.set_library(true);
-    app.set_private_mode(true);
+    app.set_private_mode(false);
     super::works::attach(app, Some(root.clone()));
     super::home::attach(app, Some(root.clone()), None);
     find::attach(app, Some(root.clone()), None);
     places::attach(app, Some(root.clone()), None);
     bind_folders(app, root.clone());
+    app.invoke_request_folders();
     let weak = app.as_weak();
     let previous = Arc::new(Mutex::new(None));
     let shuffle_seed = bind_shuffle(app);

@@ -344,6 +344,14 @@ pub fn run(app: &Trial, folder: PathBuf) {
             .events
             .iter()
             .any(|d| d.has_memo && d.memo_title == "발매일 확인"));
+        click(app, 1100., 397., Left);
+        wait("review rows", || {
+            app.get_task_index() >= 0 && app.global::<super::ReviewState>().get_total() > 0
+        })
+        .await;
+        capture(app, &folder.join("home-review.jpg"));
+        key(Key::Escape);
+        assert_eq!(app.get_task_index(), -1);
         click(app, 72., 265., Left);
         wait("album", || app.get_cards_open()).await;
         delay(45).await;

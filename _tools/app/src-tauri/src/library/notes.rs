@@ -1,5 +1,6 @@
 //! Encrypted local-first notes. Plaintext never crosses the cloud boundary.
 mod ledger;
+pub mod home;
 mod model;
 mod secret;
 

@@ -88,7 +88,7 @@ pub(super) fn decode(root: Option<&Path>, id: &str, max: u32) -> Option<Pixels> 
     decode_image(bytes, max, root.is_none())
 }
 
-fn decode_image(bytes: &[u8], max: u32, sample: bool) -> Option<Pixels> {
+pub(super) fn decode_image(bytes: &[u8], max: u32, sample: bool) -> Option<Pixels> {
     let mut reader = image::ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .ok()?;

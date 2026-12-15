@@ -220,7 +220,13 @@ pub fn saved_days(
     .collect()
 }
 
+#[cfg(feature = "home-account")]
+pub fn account_connection(root: &Path) -> Option<(Connection, Vec<File>)> {
+    open(&local_root(root).ok()?).ok()
+}
+
 pub mod attention;
+pub mod manga_picks;
 pub mod picks;
 mod post;
 pub mod releases;

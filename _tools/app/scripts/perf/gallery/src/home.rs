@@ -86,6 +86,8 @@ struct State {
     today: NaiveDate,
     selected: NaiveDate,
     notes: Notes,
+    scratch: Option<Notes>,
+    account_epoch: usize,
     dates: Dates,
     releases: Schedule,
     keys: Vec<String>,
@@ -182,7 +184,11 @@ fn visible(app: &Trial) -> bool {
     app.get_home_open() && !app.get_private_mode()
 }
 
-fn present(app: &Trial, data: &State) {
+fn present(app: &Trial, data: &mut State) {
+    if data.scratch.is_some() {
+        data.notes.payments =
+            super::home_ledger::payments(&data.notes.ledger, data.today, data.selected);
+    }
     let date = data.selected.to_string();
     app.set_day_memo(data.notes.days.get(&date).map_or("", String::as_str).into());
     app.set_quick_memo(data.notes.quick.as_str().into());
@@ -225,6 +231,7 @@ fn attention(app: &Trial, result: Result<Vec<(String, String, String, String)>, 
             )
         })
         .unzip();
+    app.set_local_task_count(items.len() as i32);
     app.set_attention(model(items));
     app.set_task_messages(model(messages));
 }
@@ -235,7 +242,7 @@ fn render(app: &Trial, state: &Rc<RefCell<State>>) {
     let ticket = version.fetch_add(1, Ordering::Relaxed) + 1;
     data.keys.clear();
     let load = data.dates.contains_key(&data.selected);
-    present(app, &data);
+    present(app, &mut data);
     app.set_home_previews(Default::default());
     app.set_day_failed(false);
     app.set_day_loading(load);
@@ -299,6 +306,14 @@ fn refresh(app: &Trial, state: &Rc<RefCell<State>>) {
     app.set_release_rows(Default::default());
     app.set_releases_failed(false);
     app.set_home_previews(Default::default());
+    data.account_epoch += 1;
+    if let Some(scratch) = data.scratch.take() {
+        data.notes = scratch;
+    }
+    app.set_notes_connected(false);
+    app.set_notes_loading(false);
+    app.set_notes_status(Default::default());
+    app.set_local_task_count(0);
     app.set_month_view(Default::default());
     super::home_covers::load(app, data.root.as_deref());
     app.set_quick_memo(Default::default());
@@ -316,7 +331,7 @@ fn refresh(app: &Trial, state: &Rc<RefCell<State>>) {
     if data.root.is_some() {
         data.today = Local::now().date_naive();
     }
-    present(app, &data);
+    present(app, &mut data);
     let Some(root) = data.root.clone() else {
         attention(app, library::attention::read(None));
         data.dates = sample_counts();
@@ -364,6 +379,8 @@ fn refresh(app: &Trial, state: &Rc<RefCell<State>>) {
 }
 
 pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
+    super::home_album::attach(app, root.clone());
+    super::home_review::attach(app, root.clone());
     super::home_picks::attach(app, root.clone());
     let today = if root.is_some() {
         Local::now().date_naive()
@@ -372,6 +389,8 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
     };
     let state = Rc::new(RefCell::new(State {
         notes: Notes::new(root.is_none()),
+        scratch: None,
+        account_epoch: 0,
         root,
         fixture,
         today,
@@ -382,10 +401,107 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
         version: Default::default(),
     }));
     let weak = app.as_weak();
+    let account = state.clone();
+    app.on_account_notes(move || {
+        let app = weak.unwrap();
+        if !visible(&app) || app.get_home_loading() || app.get_notes_loading() {
+            return;
+        }
+        let mut data = account.borrow_mut();
+        app.set_notes_status(Default::default());
+        let local = app.get_local_task_count() as usize;
+        if let Some(notes) = data.scratch.take() {
+            data.notes = notes;
+            app.set_notes_connected(false);
+            app.set_attention(model(app.get_attention().iter().take(local).collect()));
+            app.set_task_messages(model(app.get_task_messages().iter().take(local).collect()));
+            present(&app, &mut data);
+            return;
+        }
+        let Some(root) = data.root.clone() else {
+            return;
+        };
+        data.account_epoch += 1;
+        let epoch = data.account_epoch;
+        app.set_notes_loading(true);
+        let account = account.clone();
+        let weak = app.as_weak();
+        let (tx, rx) = futures_channel::oneshot::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(super::home_notes::account(&root));
+        });
+        slint::spawn_local(async move {
+            let result = rx.await;
+            let Some(app) = weak.upgrade() else {
+                return;
+            };
+            let mut data = account.borrow_mut();
+            if data.account_epoch != epoch || !visible(&app) {
+                return;
+            }
+            app.set_notes_loading(false);
+            let Ok(Some((notes, unreadable))) = result else {
+                app.set_notes_status("원본 메모 잠금 확인 필요".into());
+                return;
+            };
+            let scratch = std::mem::replace(&mut data.notes, notes);
+            data.scratch = Some(scratch);
+            app.set_notes_connected(true);
+            if unreadable > 0 {
+                app.set_notes_status(format!("읽지 못한 메모 {unreadable}건").into());
+            }
+            present(&app, &mut data);
+            let mut items: Vec<_> = app.get_attention().iter().take(local).collect();
+            let mut messages: Vec<_> = app.get_task_messages().iter().take(local).collect();
+            let prefix = data.today.format("%Y-%m").to_string();
+            let charges: Vec<_> = data
+                .notes
+                .payments
+                .iter()
+                .filter(|(date, _)| date.starts_with(&prefix))
+                .flat_map(|(date, rows)| {
+                    rows.iter()
+                        .map(move |r| format!("{}   {}  {}", date, r.label, r.detail))
+                })
+                .collect();
+            if !charges.is_empty() {
+                items.push(AttentionRow {
+                    label: "이번 달 결제 예정".into(),
+                    count: format!("{}건", charges.len()).into(),
+                    detail: charges[0].as_str().into(),
+                });
+                messages.push(charges.join("\n").into());
+            }
+            for (title, tasks) in &data.notes.tasks {
+                let label = if title.trim().is_empty() {
+                    "할 일"
+                } else {
+                    title.as_str()
+                };
+                items.push(AttentionRow {
+                    label: label.into(),
+                    count: tasks.len().to_string().into(),
+                    detail: format!("남은 항목 {}개", tasks.len()).into(),
+                });
+                messages.push(
+                    tasks
+                        .iter()
+                        .map(|v| format!("•  {v}"))
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                        .into(),
+                );
+            }
+            app.set_attention(model(items));
+            app.set_task_messages(model(messages));
+        })
+        .unwrap();
+    });
+    let weak = app.as_weak();
     let editor = state.clone();
     app.on_edit_memo(move |key, value| {
         let app = weak.unwrap();
-        if !visible(&app) {
+        if !visible(&app) || app.get_notes_connected() {
             return;
         }
         let mut data = editor.borrow_mut();
@@ -403,7 +519,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
     app.on_finish_memo(move || {
         let app = weak.unwrap();
         if visible(&app) {
-            present(&app, &editor.borrow());
+            present(&app, &mut editor.borrow_mut());
         }
     });
     let weak = app.as_weak();
@@ -511,7 +627,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
             data.today = date;
         }
         if app.get_home_loading() || app.get_home_failed() {
-            present(&app, &data);
+            present(&app, &mut data);
             return;
         }
         drop(data);

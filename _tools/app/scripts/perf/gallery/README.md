@@ -4,7 +4,8 @@ This [PC pilot](../../../../../docs/roadmap/shared-native-ui.md#windows-pilot-re
 has its own Cargo package. The window starts at 1280 × 800 and can shrink to
 960 × 600. Automated comparisons still use 1280 × 800. The trial uses generated
 media by default. An explicit library path opens a separate read-only session.
-The trial has no account, sync or import connection.
+The optional `home-account` feature reuses the desktop backend for explicit
+read-only Home requests. The pilot never starts an import or sync worker.
 
 ## Choose a focused check
 
@@ -75,25 +76,37 @@ Ctrl+Q accepts saved dates such as `2026-10-30` or `10월 30일`.
 
 The generated gallery uses October 31, 2026 as today. Library mode uses the
 PC's local date. Counts include only eligible images from the trial. The
-sidebar opens release dates, manga releases and a preview album. The pack
-contains five sample illustrations. The pilot never claims a server pack.
-Quick notes and date drafts stay in memory until the window closes. Use
-the pencil or the memo field in the day panel to edit the selected date.
-F8 hides drafts and clears the displayed calendar, thumbnails and tasks.
-Only generated data includes example subscription charges. The pilot has
-no access to encrypted account notes, actual payments or pending server jobs.
+sidebar opens release dates, manga releases and the album. Generated media
+includes five example cards. With a real library, both album shortcuts show
+the configured server. HTTPS is supported, as is a shared IPv4 address
+when Windows routes it through the Tailscale adapter without an HTTP proxy.
+Choose 앨범 불러오기 to request that album. Each
+page has up to twelve cards. Artwork uses available local thumbnails. The
+pilot never requests daily pack state, opens packs or changes the album.
 
-오늘 할 것 counts local unfiled images, visible similarity pairs and pending
-tag confirmations. Its details explain where to complete these tasks in the
-original application. The pilot does not resolve reviews.
+In scratch mode the quick memo and date drafts stay in memory until exit.
+Use the pencil or the memo field to edit the selected date. Choose 원본 보기
+to read the saved quick memo, day memos, open checklist items and upcoming
+charges through the desktop credential backend. The original view is
+read-only. 임시 메모 restores the separate scratch drafts. F8 and leaving
+Home discard the account projection. Secret, concealed and deleted notes
+are skipped. No note text is sent to the server. The original client's
+browser storage is not read, so the oldest normal note titled 빠른 메모 is
+used if multiple notes match.
 
-오늘의 픽 uses the local manga collection for book suggestions. Open the
-recommended work with Enter. The Windows player chooses ready videos from
+오늘 할 것 opens local unfiled images, visible similarity pairs and pending
+character confirmations. Use the arrow keys to review them. Decisions
+still belong to the main app. Server-only pending jobs are unavailable.
+
+오늘의 픽 combines locally indexed weekly manga and bookmarks with cached
+art. Narrow the source to either list. The combined view falls back to
+collection manga when the catalog has no picks. Enter opens a collection
+work. The Windows player chooses ready videos from
 실사 and 애니메이션 under 기타. Choose a minimum length for videos or an upper
 limit for shorts. Both start at 60 seconds, with exactly 60 seconds counted
 as a short. Right or Down draws again. Space pauses and M toggles audio
-when available. The generated library uses a sample clip. Archive folders
-and the online manga catalog are not connected.
+when available. The generated library uses a sample clip. External archive folders
+and online manga reading are not connected.
 
 ### Release calendar
 
@@ -296,18 +309,18 @@ the trial refuses to create them. The synthetic fixture is optional in this mode
 & .\target\release\gallery-native.exe --library $root
 ```
 
-- The gallery starts masked. Press F8 to reveal the first page. Each page
+- The gallery starts visible. Press F8 to hide it and F8 again to reveal it. Each page
   contains up to 168 images grouped by local collection date. Use the sidebar
   or Ctrl+Page Down and Ctrl+Page Up to change pages. Only normal JPEG, PNG and WebP images
   with a standard WebP thumbnail path qualify. All ratings, including
-  unrated images, are visible after reveal. Videos and favorite covers
+  unrated images, are visible on startup. Videos and favorite covers
   stay outside the image grid.
 - Press Ctrl+F, type part of a title, filename, creator name or handle and
   press Enter. The search covers all eligible pages. The favorites filter
   and date order apply together with the search. Clear the field to remove
   the search term. The empty view also offers to reset all filters.
 - Folder counts include descendants and count each eligible image once.
-  The first reveal loads this index for the session. Reopen to refresh
+  Opening the library loads this index for the session. Reopen to refresh
   the index. A folder can have no direct members and still contain images
   in child folders.
 - The list and eligibility refresh on each page or filter request. F5 rechecks
@@ -326,7 +339,8 @@ the trial refuses to create them. The synthetic fixture is optional in this mode
   if one is present and checks the restored selection. It also compares the
   most recent saved day with the gallery and opens its first available preview.
   It resolves one eligible local video and short when available, without
-  starting playback or printing their names.
+  starting playback or printing their names. It checks the offline manga
+  query and local album configuration without accessing account credentials.
   Timing covers readiness of the hidden model before presentation.
 - For a library where every game has a local cover, set
   `$env:LAKOMICS_CHECK_GAME_COVERS = '1'` before the check to verify every

@@ -137,6 +137,7 @@ pub(crate) mod kakao_books;
 #[cfg(target_os = "linux")]
 mod linux_fs;
 pub(crate) mod notes;
+pub use notes::home;
 #[cfg(target_os = "linux")]
 pub(crate) use drag_out::PreparedAssetDrag;
 pub(crate) mod artist_style;
