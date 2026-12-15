@@ -65,6 +65,19 @@ fn directory(root: Option<&std::path::Path>) -> Result<Vec<Target>, String> {
             pictures: None,
         });
     }
+    // A library without release data can still be searched for images and dates.
+    if let Ok(schedule) = super::releases::Schedule::load(root) {
+        for r in schedule.into_entries().into_iter().rev() {
+            entries.push(Target {
+                kind: 8,
+                id: r.date.to_string(),
+                name: format!("{} {}", r.title, r.detail).trim_end().to_owned(),
+                detail: format!("발매 · {} · {} · {}", r.date, r.kind, r.source),
+                count: -1,
+                pictures: None,
+            });
+        }
+    }
     Ok(entries)
 }
 
@@ -129,6 +142,25 @@ impl Search {
                 if self.scope != 0 || row.kind == 5 {
                     ranks.push((0, index));
                 }
+                continue;
+            }
+            if row.kind == 8 {
+                if tag_key.is_empty() {
+                    continue;
+                }
+                let label = compact(&row.name);
+                let rank = if label == tag_key {
+                    0
+                } else if label.starts_with(&tag_key) {
+                    1
+                } else if label.contains(&tag_key) {
+                    2
+                } else if row.detail.contains(&key) {
+                    3
+                } else {
+                    continue;
+                };
+                ranks.push((rank, index));
                 continue;
             }
             if row.kind == 7 {
@@ -374,7 +406,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
                 search.entries[search.results[index as usize]].id.clone()
             }
         };
-        if row.kind == 7 {
+        if matches!(row.kind, 7 | 8) {
             app.invoke_show_home(id.into());
         } else if row.kind == 6 {
             app.invoke_apply_tag(id.into(), row.name, excluded);

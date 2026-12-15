@@ -114,6 +114,40 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert_eq!(app.get_month_view().count, 26);
         assert_eq!(app.get_month_view().days.row_count(), 42);
         capture(app, &folder.join("home.jpg"));
+        assert_eq!(app.get_month_view().releases.row_count(), 2);
+        click(app, 72., 268., Left);
+        assert!(app.get_release_open());
+        capture(app, &folder.join("release-browser.jpg"));
+        click(app, 834., 174., Left);
+        click(app, 500., 174., Left);
+        let past = app.get_release_rows();
+        assert!(
+            past.row_count() > 0
+                && past
+                    .iter()
+                    .all(|r| r.kind == "만화" && r.date.as_str() < "2026-10-31")
+        );
+        key(Key::Return);
+        assert_eq!(app.get_month_view().date, "2026-10-29");
+        click(app, 1035., 173., Left);
+        assert_eq!(app.get_release_rows().row_count(), 3);
+        assert_eq!(app.get_release_cursor(), 1);
+        capture(app, &folder.join("release-work.jpg"));
+        key(Key::DownArrow);
+        key(Key::Return);
+        assert_eq!(app.get_month_view().date, "2026-11-02");
+        assert_eq!(app.get_month_view().count, 0);
+        assert_eq!(
+            app.get_month_view().releases.row_data(0).unwrap().detail,
+            "3권"
+        );
+        click(app, 1035., 173., Left);
+        back(app).await;
+        wait("return to release day", || {
+            !app.get_release_open() && app.get_home_open()
+        })
+        .await;
+        key(Key::Home);
         click(app, 242., 26., Left);
         assert!(app.get_month_picker());
         capture(app, &folder.join("month-picker.jpg"));
@@ -149,8 +183,11 @@ pub fn run(app: &Trial, folder: PathBuf) {
             app.get_home_open() && app.get_month_view().date == "2026-10-30"
         })
         .await;
+        click(app, 72., 268., Left);
+        assert!(app.get_release_rows().row_count() > 0);
         key(Key::F8);
         delay(125).await;
+        assert!(!app.get_release_open() && app.get_release_rows().row_count() == 0);
         assert!(
             app.get_home_previews().row_count() == 0 && app.get_month_view().days.row_count() == 0
         );
@@ -444,6 +481,15 @@ pub fn run(app: &Trial, folder: PathBuf) {
         };
         held(Key::Control, &|| type_text("q"));
         assert!(app.get_find_open());
+        type_text("여름의편지 3권");
+        wait("find release", || {
+            !app.get_find_loading() && app.get_find_rows().row_data(0).is_some_and(|r| r.kind == 8)
+        })
+        .await;
+        key(Key::Return);
+        assert!(app.get_home_open() && app.get_month_view().date == "2026-11-02");
+        key(Key::Escape);
+        held(Key::Control, &|| type_text("q"));
         type_text("2026-10-29");
         wait("find saved date", || {
             !app.get_find_loading() && app.get_find_rows().row_data(0).is_some_and(|r| r.kind == 7)

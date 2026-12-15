@@ -263,8 +263,20 @@ Closing the viewer returns to that date's gallery, then Back restores the
 calendar selection. Privacy clears the calendar and preview models.
 Dated holiday entries follow the existing 2026 and 2027 PC tables.
 
-Home currently covers saved images. Releases, payments, notes, daily cards
-and navigation to other workspaces remain outside the pilot.
+### Home release calendar
+
+Home shows the first release and an overflow count in the month grid and
+agenda, including dates with no saved images. The scrollable day panel
+lists all releases on that date. A work opens its other dated releases by
+collection ID. The sidebar offers period and type filters. Searching by
+title or volume in Ctrl+Q opens the corresponding date. Privacy discards
+the release list and the underlying Home snapshot.
+
+The Windows pilot reads local watched Kakao volumes beyond the owned
+count and exact dates through today for collection games and films.
+It cannot establish the active server account's wishlist from the local
+catalog. The wishlist, covers, unread state, payments, notes and daily cards
+remain outside the pilot. No read receipts or catalog changes are sent.
 
 **Keep the trial on Windows.** Obtain a common presentation trace and check
 the installed client separately. Linux and tablet verification remain open.

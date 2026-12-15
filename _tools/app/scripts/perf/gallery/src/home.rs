@@ -1,9 +1,10 @@
 //! Calendar navigation uses local dates, just like the gallery's date headings.
 //! Counts cover the entire eligible library. Only the selected day's first
 //! nine thumbnails are decoded; opening a tile resolves its ID again on load.
+use super::releases::Schedule;
 use super::{calendar, layout::Images, library, loader, DayPreview, HomeAction, MonthView, Trial};
 use chrono::{Datelike, Local, NaiveDate, TimeDelta};
-use slint::{ComponentHandle, Image, ModelRc, Timer, VecModel};
+use slint::{ComponentHandle, Image, Model, ModelRc, Timer, VecModel};
 use std::{
     cell::RefCell,
     collections::BTreeMap,
@@ -85,16 +86,20 @@ struct State {
     today: NaiveDate,
     selected: NaiveDate,
     dates: Dates,
+    releases: Schedule,
     keys: Vec<String>,
     version: Arc<AtomicUsize>,
 }
 impl State {
     fn view(&self) -> MonthView {
         let date = self.selected;
-        let days = calendar::grid(date, self.today, &self.dates);
+        let days = calendar::grid(date, self.today, &self.dates, &self.releases);
         let events: Vec<_> = days
             .iter()
-            .filter(|d| d.in_month && (d.today || d.count > 0 || !d.holiday.is_empty()))
+            .filter(|d| {
+                d.in_month
+                    && (d.today || d.count > 0 || d.release_count > 0 || !d.holiday.is_empty())
+            })
             .cloned()
             .collect();
         let monthly = days.iter().filter(|d| d.in_month).map(|d| d.count).sum();
@@ -129,6 +134,8 @@ impl State {
                 .position(|d| d.date == date.to_string().as_str())
                 .map_or(-1, |i| i as i32),
             monthly,
+            today: self.today.to_string().into(),
+            releases: self.releases.day(date),
             days: model(days),
             events: model(events),
             recent: model(recent),
@@ -213,6 +220,9 @@ fn refresh(app: &Trial, state: &Rc<RefCell<State>>) {
     let ticket = data.version.fetch_add(1, Ordering::Relaxed) + 1;
     data.keys.clear();
     data.dates.clear();
+    data.releases = Schedule::default();
+    app.set_release_rows(Default::default());
+    app.set_releases_failed(false);
     app.set_home_previews(Default::default());
     app.set_month_view(Default::default());
     app.set_home_failed(false);
@@ -228,6 +238,7 @@ fn refresh(app: &Trial, state: &Rc<RefCell<State>>) {
     app.set_month_view(data.view());
     let Some(root) = data.root.clone() else {
         data.dates = sample_counts();
+        data.releases = Schedule::load(None).unwrap();
         drop(data);
         app.set_home_loading(false);
         render(app, state);
@@ -237,7 +248,7 @@ fn refresh(app: &Trial, state: &Rc<RefCell<State>>) {
     let weak = app.as_weak();
     let (tx, rx) = futures_channel::oneshot::channel();
     std::thread::spawn(move || {
-        let _ = tx.send(library::saved_days(&root));
+        let _ = tx.send((library::saved_days(&root), Schedule::load(Some(&root))));
     });
     slint::spawn_local(async move {
         let result = rx.await;
@@ -250,7 +261,9 @@ fn refresh(app: &Trial, state: &Rc<RefCell<State>>) {
         }
         app.set_home_loading(false);
         match result {
-            Ok(Ok(mut saved)) => {
+            Ok((Ok(mut saved), releases)) => {
+                app.set_releases_failed(releases.is_err());
+                data.releases = releases.unwrap_or_default();
                 let today = data.today;
                 saved.retain(|date, _| *date <= today);
                 data.dates = saved;
@@ -275,9 +288,37 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
         today,
         selected: today,
         dates: Dates::new(),
+        releases: Schedule::default(),
         keys: Vec::new(),
         version: Default::default(),
     }));
+    let weak = app.as_weak();
+    let browser_state = state.clone();
+    app.on_browse_releases(move |index, period, kind| {
+        let app = weak.unwrap();
+        let rows = if visible(&app) && index >= -1 && !app.get_home_loading() {
+            let data = browser_state.borrow();
+            data.releases
+                .list(data.today, data.selected, index, period, kind.as_str())
+        } else {
+            Default::default()
+        };
+        let cursor = if index >= 0 {
+            let view = app.get_month_view();
+            let current = view.releases.row_data(index as usize);
+            rows.iter()
+                .position(|r| {
+                    current
+                        .as_ref()
+                        .is_some_and(|c| r.date == c.date && r.detail == c.detail)
+                })
+                .unwrap_or_default()
+        } else {
+            0
+        };
+        app.set_release_cursor(cursor as i32);
+        app.set_release_rows(rows);
+    });
     let weak = app.as_weak();
     app.on_home_action(move |action, value, amount| {
         use HomeAction::*;

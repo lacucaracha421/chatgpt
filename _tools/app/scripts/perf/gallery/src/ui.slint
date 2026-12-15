@@ -1,6 +1,7 @@
 // Graphite roles for the standalone desktop trial. No browser style engine.
-import { HomeWorkspace, HomeLinks, HomeAction, MonthView, CalendarDay, DayPreview } from "home_workspace.slint";
-export { HomeAction, MonthView, CalendarDay, DayPreview }
+import { ReleaseBrowser } from "release_browser.slint";
+import { HomeWorkspace, HomeLinks, HomeAction, MonthView, CalendarDay, DayPreview, ReleaseRow } from "home_workspace.slint";
+export { HomeAction, MonthView, CalendarDay, DayPreview, ReleaseRow }
 import { Sidebar } from "sidebar.slint";
 import { Options, GalleryStatus } from "options.slint";
 import { TagFilters, TagFilter } from "tag_filters.slint";
@@ -77,6 +78,17 @@ export component Trial inherits Window {
     out property <bool> month-picker: calendar.picker-open;
     in-out property <string> open-preview;
     callback home-action(HomeAction,string,int);
+    in property <[ReleaseRow]> release-rows;
+    in property <int> release-cursor;
+    in property <bool> releases-failed;
+    out property <bool> release-open: schedule.opened;
+    callback browse-releases(int,int,string);
+    function open-schedule(index:int) {
+        if !home-open || private-mode || home-loading || home-failed { return; }
+        calendar.close-picker();
+        schedule.open(index);
+        keys.focus();
+    }
     public function show-home(date:string) {
         if (private-mode || loading || catalog-error || current >= 0 || drop-open) {return;}
         dismiss-find();
@@ -85,12 +97,15 @@ export component Trial inherits Window {
         options-open = false;
         menu-index = -1;
         home-open = true;
+        schedule.close();
+        if date != "" {calendar.show-panel();}
         calendar.close-picker();
         home-action(HomeAction.refresh,date,0);
         keys.focus();
     }
     function leave-home() {
         if !home-open {return;}
+        schedule.close();
         home-open = false;
         calendar.close-picker();
         home-action(HomeAction.refresh,"",0);
@@ -439,6 +454,7 @@ export component Trial inherits Window {
         options-open = false;
         clear-drop();
         calendar.close-picker();
+        schedule.close();
         private-mode = !private-mode;
         open-preview = "";
         if home-open {home-action(HomeAction.refresh,"",0);}
@@ -517,7 +533,7 @@ export component Trial inherits Window {
     public function navigate-back() {
         if (find-open) { dismiss-find(); }
         else if (home-open) {
-            if (!calendar.close-picker() && !private-mode) {
+            if (!schedule.close() && !calendar.close-picker() && !private-mode) {
                 leave-home();
                 if area == 4 {reset();}
             }
@@ -557,6 +573,7 @@ export component Trial inherits Window {
                 root.open-find();
                 return accept;
             }
+            if root.release-open {return schedule.key(event.text);}
             if root.home-open {
                 if root.private-mode {return accept;}
                 return calendar.key(event.text);
@@ -647,7 +664,8 @@ export component Trial inherits Window {
         }
         navigate(i) => { root.navigate(i); }
         if root.home-open && !root.private-mode: HomeLinks {
-            data: root.month-view;
+            data: root.month-view; release-ready: !root.home-loading && !root.home-failed;
+            failed: root.releases-failed; browse => {root.open-schedule(-1);}
             select(action,date,amount) => {root.home-action(action,date,amount);keys.focus();}
             privacy => {root.toggle-privacy();} dismiss => {root.navigate-back();}
         }
@@ -1099,12 +1117,28 @@ export component Trial inherits Window {
         maximize => {root.maximized = !root.maximized;}
         quit => {root.close();}
         done => {keys.focus();}
+        release(i) => {root.open-schedule(i);}
     }
     if root.home-open && root.private-mode: Rectangle {
         x: sidebar.width; width: parent.width - self.x; background: #1d1d20;
         WindowMoveArea { y: 0px; height: 52px; }
         Action { x: parent.width - 88px; y: 12px; width: 72px; height: 28px; label: "닫기"; trigger => {root.close();} }
         Action { width: 152px; height: 36px; label: "비공개 해제   F8"; active: true; trigger => {root.toggle-privacy();} }
+    }
+    schedule := ReleaseBrowser {
+        width: parent.width; height: parent.height;
+        rows: root.release-rows; today: root.month-view.today; selected: root.month-view.date;
+        failed: root.releases-failed; selected-row: root.release-cursor;
+        request(index,period,kind) => {root.browse-releases(index,period,kind);}
+        choose(date) => {
+            schedule.close();
+            calendar.show-panel();
+            root.home-action(HomeAction.choose,date,0);
+            keys.focus();
+        }
+        retry => {root.show-home("");}
+        privacy => {root.toggle-privacy();}
+        dismiss => {root.navigate-back();}
     }
     palette := Palette {
         x: 0px; y: 0px; width: root.width; height: root.height;

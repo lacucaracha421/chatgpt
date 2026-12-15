@@ -35,6 +35,7 @@ pub fn grid(
     selected: NaiveDate,
     today: NaiveDate,
     counts: &BTreeMap<NaiveDate, i32>,
+    releases: &super::releases::Schedule,
 ) -> Vec<CalendarDay> {
     let first = selected.with_day(1).unwrap();
     let start = first - Days::new(first.weekday().num_days_from_sunday().into());
@@ -51,7 +52,7 @@ pub fn grid(
         if count > 0 {
             positive.push(count);
         }
-        days.push(CalendarDay {
+        let mut day = CalendarDay {
             date: date.to_string().into(),
             number: date.day() as i32,
             weekday: date.weekday().num_days_from_sunday() as i32,
@@ -60,7 +61,10 @@ pub fn grid(
             count,
             heat: 0,
             holiday: holidays.get(&date).cloned().unwrap_or_default().into(),
-        });
+            ..Default::default()
+        };
+        releases.summarize(&mut day, date);
+        days.push(day);
     }
     // Match homeMonthModel.savedHeat over all six visible weeks. Ties share
     // the rank of the first occurrence and zero never enters the distribution.

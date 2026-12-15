@@ -1,0 +1,116 @@
+//! A single dated snapshot backs the calendar, agenda and release browser.
+use super::{
+    library::releases::{self, Release},
+    CalendarDay, ReleaseRow,
+};
+use chrono::NaiveDate;
+use slint::{ModelRc, VecModel};
+use std::{path::Path, rc::Rc};
+
+fn samples() -> Vec<Release> {
+    [
+        ("2026-09-25", "여름의 편지", "만화", "1권"),
+        ("2026-10-04", "하늘 정원", "게임", ""),
+        ("2026-10-09", "산책자의 지도", "영화", ""),
+        ("2026-10-13", "하루의 끝", "만화", "4권"),
+        ("2026-10-21", "열두 번째 역", "게임", ""),
+        ("2026-10-25", "바람의 소리", "영화", ""),
+        ("2026-10-28", "작은 우체국", "만화", "8권"),
+        ("2026-10-29", "여름의 편지", "만화", "2권"),
+        ("2026-10-31", "새벽 열차", "영화", ""),
+        ("2026-10-31", "바다 건너 숲", "만화", "3권"),
+        ("2026-11-02", "여름의 편지", "만화", "3권"),
+        ("2026-11-04", "하루의 끝", "만화", "5권"),
+        ("2026-11-20", "작은 우체국", "만화", "9권"),
+    ]
+    .into_iter()
+    .map(|(date, title, kind, detail)| Release {
+        date: date.parse().unwrap(),
+        title: title.into(),
+        kind: kind.into(),
+        detail: detail.into(),
+        work_id: title.into(),
+        source: if kind == "만화" {
+            "한국 정발"
+        } else {
+            "컬렉션"
+        }
+        .into(),
+    })
+    .collect()
+}
+
+#[derive(Default)]
+pub struct Schedule(Vec<Release>);
+
+fn model(rows: impl Iterator<Item = Release>) -> ModelRc<ReleaseRow> {
+    ModelRc::from(Rc::new(VecModel::from(
+        rows.map(|r| ReleaseRow {
+            date: r.date.to_string().into(),
+            title: r.title.into(),
+            kind: r.kind.into(),
+            detail: r.detail.into(),
+            source: r.source.into(),
+        })
+        .collect::<Vec<_>>(),
+    )))
+}
+
+impl Schedule {
+    pub fn load(root: Option<&Path>) -> Result<Self, String> {
+        let mut entries = match root {
+            Some(path) => releases::read(path)?,
+            None => samples(),
+        };
+        entries.sort_by(|a, b| a.date.cmp(&b.date).then_with(|| a.title.cmp(&b.title)));
+        Ok(Self(entries))
+    }
+    pub fn into_entries(self) -> Vec<Release> {
+        self.0
+    }
+    fn on(&self, date: NaiveDate) -> &[Release] {
+        let start = self.0.partition_point(|r| r.date < date);
+        let end = self.0.partition_point(|r| r.date <= date);
+        &self.0[start..end]
+    }
+    pub fn summarize(&self, day: &mut CalendarDay, date: NaiveDate) {
+        let entries = self.on(date);
+        if let Some(first) = entries.first() {
+            day.release_count = entries.len() as i32;
+            day.release_title = first.title.as_str().into();
+            day.release_kind = first.kind.as_str().into();
+        }
+    }
+    pub fn day(&self, date: NaiveDate) -> ModelRc<ReleaseRow> {
+        model(self.on(date).iter().cloned())
+    }
+    // Today and future dates come first. Within the past, show recent dates first.
+    pub fn list(
+        &self,
+        today: NaiveDate,
+        selected: NaiveDate,
+        index: i32,
+        period: i32,
+        kind: &str,
+    ) -> ModelRc<ReleaseRow> {
+        let matches = |r: &&Release| kind.is_empty() || r.kind == kind;
+        if index >= 0 {
+            let Some(current) = self.on(selected).get(index as usize) else {
+                return Default::default();
+            };
+            return model(
+                self.0
+                    .iter()
+                    .filter(|r| r.work_id == current.work_id)
+                    .cloned(),
+            );
+        }
+        let split = self.0.partition_point(|r| r.date < today);
+        let upcoming = self.0[split..].iter().filter(|r| period != 2 && matches(r));
+        let previous = self.0[..split]
+            .iter()
+            .rev()
+            .filter(|r| period != 1 && matches(r));
+        model(upcoming.chain(previous).cloned())
+    }
+}

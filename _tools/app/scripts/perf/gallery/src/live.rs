@@ -241,7 +241,23 @@ async fn inspect(app: &Trial, start: Instant) {
     println!("Unfiled first page: {} images", app.get_total());
     app.invoke_show_home(Default::default());
     ready(app, || !app.get_home_loading()).await;
-    assert!(!app.get_home_failed());
+    assert!(!app.get_home_failed() && !app.get_releases_failed());
+    app.invoke_browse_releases(-1, 0, Default::default());
+    let releases = app.get_release_rows();
+    if let Some(entry) = releases.row_data(0) {
+        app.invoke_home_action(super::HomeAction::Choose, entry.date.clone(), 0);
+        let day = app.get_month_view();
+        assert!(day
+            .releases
+            .iter()
+            .any(|r| r.title == entry.title && r.detail == entry.detail));
+        assert!(day
+            .days
+            .iter()
+            .any(|d| d.date == entry.date && d.release_count as usize == day.releases.row_count()));
+    }
+    println!("Read-only Home release entries: {}", releases.row_count());
+    app.invoke_browse_releases(-2, 0, Default::default());
     if let Some(saved) = app.get_month_view().recent.row_data(0) {
         app.invoke_home_action(super::HomeAction::Latest, Default::default(), 0);
         ready(app, || !app.get_day_loading()).await;

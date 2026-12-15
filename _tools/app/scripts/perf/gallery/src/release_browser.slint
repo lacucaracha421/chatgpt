@@ -1,0 +1,172 @@
+import { Action } from "controls.slint";
+import { ReleaseRow } from "home_day.slint";
+
+export component ReleaseBrowser inherits Rectangle {
+    in property <[ReleaseRow]> rows;
+    in property <string> today;
+    in property <string> selected;
+    in property <bool> failed;
+    in property <int> selected-row;
+    out property <bool> opened;
+    callback request(int,int,string);
+    callback choose(string);
+    callback dismiss();
+    callback privacy();
+    callback retry();
+    private property <int> period;
+    private property <int> category;
+    private property <int> origin: -1;
+    private property <bool> single: origin >= 0;
+    private property <[string]> types: ["전체", "만화", "게임", "영화"];
+    private property <int> cursor;
+    private property <length> scroll;
+    private property <length> step: 60px;
+    private property <length> extent: rows.length * step;
+    private property <length> limit: max(0px,extent - list.height);
+    private property <length> offset: clamp(scroll,0px,limit);
+    private property <int> first: floor(offset / step);
+    private property <int> shown: max(0,min(rows.length - first,ceil(list.height / step) + 1));
+    visible: opened;
+    background: #00000090;
+    accessible-role: groupbox;
+    accessible-label: "발매 캘린더";
+    public function open(index:int) {
+        origin = index;
+        period = 0;
+        category = 0;
+        opened = true;
+        refresh();
+    }
+    public function close() -> bool {
+        if !opened {return false;}
+        opened = false;
+        request(-2,0,"");
+        return true;
+    }
+    function refresh() {
+        scroll = 0px;
+        cursor = 0;
+        request(origin,period,category == 0 ? "" : types[category]);
+        if single {highlight(selected-row);}
+    }
+    function highlight(index:int) {
+        if rows.length == 0 {return;}
+        cursor = clamp(index,0,rows.length - 1);
+        if cursor * step < offset {scroll = cursor * step;}
+        else if (cursor + 1) * step > offset + list.height {scroll = (cursor + 1) * step - list.height;}
+    }
+    public function key(text:string) -> EventResult {
+        if text == Key.F8 {privacy(); return accept;}
+        if text == Key.Escape {dismiss(); return accept;}
+        if text == Key.UpArrow {highlight(cursor - 1); return accept;}
+        if text == Key.DownArrow {highlight(cursor + 1); return accept;}
+        if text == Key.PageUp || text == Key.PageDown {
+            highlight(cursor + (text == Key.PageDown ? 1 : -1) * floor(list.height / step)); return accept;
+        }
+        if text == Key.Home || text == Key.End {highlight(text == Key.Home ? 0 : rows.length - 1);return accept;}
+        if text == Key.Return && rows.length > 0 {choose(rows[cursor].date);return accept;}
+        return reject;
+    }
+    TouchArea { clicked => { root.dismiss(); } scroll-event(_) => { return accept; } }
+    surface := Rectangle {
+        width: min(688px,parent.width - 48px);
+        height: min(596px,parent.height - 72px);
+        border-radius: 10px; border-width: 1px; border-color: #49494f; background: #29292e;
+        TouchArea {scroll-event(_) => {return accept;}}
+        Text {
+            x: 22px; y: 0px; width: parent.width - 88px; height: 56px; vertical-alignment: center;
+            text: root.single ? "작품별 발매 일정" : "발매 캘린더";
+            color: #f5f5f7; font-size: 17px; font-weight: 650;
+        }
+        Action {
+            x: parent.width - 48px; y: 12px; width: 32px; height: 32px;
+            label: "닫기"; icon-only: true; icon: "M3 3L13 13 M13 3L3 13";
+            trigger => {root.dismiss();} shortcut(e) => {root.key(e.text)}
+        }
+        if root.single && root.rows.length > 0: Text {
+            x: 22px; y: 54px; height: 38px; width: parent.width - 44px;
+            text: root.rows[0].title; font-size: 15px; color: #d6d6dc; font-weight: 550;
+            vertical-alignment: center; overflow: elide;
+        }
+        if !root.single: Rectangle {
+            y: 56px; height: 32px;
+            for label-text[i] in ["전체","오늘부터","지난 발매"]: Action {
+                x: 14px + i * 78px; width: 76px; height: 32px; label: label-text;
+                checkable: true; active: root.period == i;
+                trigger => {root.period = i; root.refresh();}
+                shortcut(e) => {root.key(e.text)}
+            }
+            for label-text[i] in root.types: Action {
+                x: parent.width - 230px + i * 54px; width: 52px; height: 32px; label: label-text;
+                checkable: true; active: root.category == i;
+                trigger => {root.category = i; root.refresh();}
+                shortcut(e) => {root.key(e.text)}
+            }
+        }
+        Rectangle { y: 100px; height: 1px; background: #44444a; }
+        list := Rectangle {
+            x: 10px; y: 105px; width: parent.width - 20px; height: parent.height - 154px; clip: true;
+            TouchArea {
+                scroll-event(e) => {root.scroll = clamp(root.offset - e.delta-y,0px,root.limit);return accept;}
+                for n in root.shown: Rectangle {
+                    private property <int> idx: root.first + n;
+                    private property <ReleaseRow> item: root.rows[idx];
+                    y: idx * root.step - root.offset; x: 0px; height: root.step; width: parent.width - 6px;
+                    background: root.cursor == idx ? #424248 : hit.has-hover ? #35353b : transparent;
+                    border-radius: 6px;
+                    Text {
+                        x: 12px; y: 9px; height: 22px; width: 106px; text: parent.item.date;
+                        color: parent.item.date == root.selected ? #83d8e8 : #f5f5f7; font-size: 13px;
+                        font-weight: 550; vertical-alignment: center;
+                    }
+                    Text {
+                        x: 12px; y: 31px; height: 18px; width: 106px;
+                        text: parent.item.date == root.today ? "오늘" : parent.item.date == root.selected ? "선택한 날짜" : parent.item.kind;
+                        color: parent.item.date == root.today ? #ff847e : #b0b0b8; font-size: 12px; vertical-alignment: center;
+                    }
+                    Text {
+                        x: 132px; y: 8px; height: 23px; width: parent.width - self.x - 42px;
+                        text: parent.item.title; color: #f5f5f7; font-size: 14px; font-weight: 550;
+                        vertical-alignment: center; overflow: elide;
+                    }
+                    Text {
+                        x: 132px; y: 31px; width: parent.width - self.x - 42px; height: 19px;
+                        text: parent.item.source + (parent.item.detail != "" ? " · " + parent.item.detail : " · " + parent.item.kind);
+                        color: #c1c1c8; font-size: 12px; vertical-alignment: center; overflow: elide;
+                    }
+                    Path { x: parent.width - 26px; width: 14px; height: 14px; viewbox-width: 16; viewbox-height: 16;
+                        stroke: #b0b0b8; stroke-width: 1.4px; fill: transparent; commands: "M6 3L11 8L6 13"; }
+                    hit := TouchArea {
+                        mouse-cursor: pointer; accessible-role: button;
+                        accessible-label: parent.item.date + " " + parent.item.title + " " + parent.item.detail;
+                        accessible-action-default => {root.choose(parent.item.date);}
+                        clicked => {root.choose(parent.item.date);}
+                    }
+                }
+            }
+            if root.limit > 0px: Rectangle {
+                x: parent.width - 3px; width: 3px; background: #71717a; border-radius: 2px;
+                height: max(24px,parent.height * (parent.height / root.extent));
+                y: (parent.height - self.height) * (root.offset / root.limit);
+            }
+            if root.rows.length == 0: Text {
+                text: root.failed ? "발매 일정을 불러오지 못했어요" : "표시할 발매 일정이 없어요";
+                color: #b0b0b8; font-size: 14px; vertical-alignment: center; horizontal-alignment: center;
+            }
+            if root.failed: Action {
+                y: parent.height / 2 + 24px; width: 100px; height: 32px; label: "다시 시도";
+                trigger => {root.retry();} shortcut(e) => {root.key(e.text)}
+            }
+        }
+        Rectangle { y: parent.height - 45px; height: 1px; background: #44444a; }
+        Text {
+            x: 22px; y: parent.height - 44px; height: 44px; text: root.rows.length + "건";
+            color: #c1c1c8; font-size: 12px; vertical-alignment: center;
+        }
+        Text {
+            x: parent.width - 260px; y: parent.height - 44px; width: 238px; height: 44px;
+            text: "↑ ↓  선택       Enter  날짜로 이동"; horizontal-alignment: right;
+            color: #c1c1c8; font-size: 12px; vertical-alignment: center;
+        }
+    }
+}

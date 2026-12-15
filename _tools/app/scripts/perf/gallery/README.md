@@ -71,7 +71,21 @@ Ctrl+Q accepts saved dates such as `2026-10-30` or `10월 30일`.
 
 The generated gallery uses October 31, 2026 as today. Library mode uses the
 PC's local date. Counts include only eligible images from the trial. The
-calendar does not load notes, payments or releases.
+calendar does not load notes or payments.
+
+### Release calendar
+
+From Home, choose 발매 캘린더. Filter by period and type. The default order
+shows today and future dates first, then past releases starting with the most
+recent. Choose a row or press Enter to open that day. A release in the day
+panel opens the dates available for that work. The panel scrolls separately
+from the calendar and its release section can be collapsed. Escape or mouse
+Back closes the list. Ctrl+Q also accepts work titles and volume numbers.
+
+The pilot reads dated local Korean volumes from watched Kakao series beyond
+the owned count, plus collection games and films with exact release dates
+through today. It excludes AV, legacy gacha, the server wishlist, notices and
+covers. Opening a release never acknowledges an alert or edits the library.
 
 ## Graphite workspace
 
@@ -87,7 +101,7 @@ switches between folders and date navigation when grouping is enabled.
   also goes back. The artist feature shows the first eligible artist and
   up to three more in list order. Dates cover eligible images only.
 - Ctrl+Q opens search across Assets, folders, artists, albums, tags, saved
-  dates and supported menu destinations. Use Tab to change scope, arrows to choose a result and
+  dates, releases and supported menu destinations. Use Tab to change scope, arrows to choose a result and
   Enter to open it. Choose the asset search row to search all eligible pages.
   Escape or mouse Back dismisses search without changing the current view.
 - Ctrl+F focuses the sidebar filter on an overview and the asset search in

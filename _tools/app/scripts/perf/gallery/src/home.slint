@@ -2,11 +2,37 @@ import { Action } from "controls.slint";
 
 export struct CalendarDay {
     date: string, number: int, weekday: int, in-month: bool, today: bool,
-    count: int, heat: int, holiday: string
+    count: int, heat: int, holiday: string,
+    release-title: string, release-kind: string, release-count: int
+}
+
+component ReleaseLine inherits Rectangle {
+    in property <CalendarDay> day;
+    in property <bool> agenda;
+    private property <bool> compact: self.width < 72px;
+    private property <length> top: agenda ? max(0px, (self.height - caption.preferred-height) / 2) : 0px;
+    clip: true;
+    if !root.compact: Rectangle {
+        x: 0px; y: root.top + 6px; width: 6px; height: 6px; border-radius: 3px; background: #b0b0b8;
+    }
+    caption := Text {
+        x: root.compact ? 0px : 10px; y: root.top;
+        width: max(0px, more.x - self.x - (more.width > 0px ? 4px : 0px)); height: parent.height - self.y;
+        text: (root.agenda && root.day.release-kind != "" ? root.day.release-kind + " · " : "") + root.day.release-title;
+        font-size: root.agenda ? 14px : 12px; color: #f5f5f7;
+        wrap: char-wrap; overflow: elide; vertical-alignment: TextVerticalAlignment.top;
+    }
+    more := Text {
+        x: parent.width - self.width; y: root.top; height: 18px;
+        width: root.day.release-count > 1 ? self.preferred-width : 0px;
+        text: root.day.release-count > 1 ? "+" + (root.day.release-count - 1) : "";
+        font-size: 12px; color: #b0b0b8; vertical-alignment: center;
+    }
 }
 
 component MonthCell inherits Rectangle {
     in property <CalendarDay> day;
+    in property <string> label;
     in property <bool> selected;
     in property <int> month;
     in property <bool> reduced-motion;
@@ -14,6 +40,10 @@ component MonthCell inherits Rectangle {
     callback open-day();
     private property <bool> weekend: day.weekday == 0 || day.weekday == 6;
     private property <bool> narrow: self.width < 84px;
+    private property <length> inset: narrow ? 4px : 8px;
+    private property <bool> crowded: day.release-count > 0 && day.holiday != "" && self.height < 98px;
+    private property <length> head-end: crowded ? 30px : 34px;
+    private property <length> foot: self.height - (day.count == 0 ? 4px : crowded ? 21px : 26px);
     background: selected ? #353539 : hit.has-hover ? #343439 : weekend ? #222226 : #1d1d20;
     animate background { duration: root.reduced-motion ? 0ms : 90ms; }
     clip: true;
@@ -24,7 +54,7 @@ component MonthCell inherits Rectangle {
     Rectangle {
         opacity: root.day.in-month ? 1 : 0.62;
         date := Rectangle {
-            width: 27px; height: 27px; x: parent.width - self.width - (root.narrow ? 4px : 8px); y: 7px;
+            width: 27px; height: 27px; x: parent.width - self.width - root.inset; y: root.head-end - self.height;
             background: root.day.today ? #ff5e58 : transparent; border-radius: 14px;
             Text {
                 text: root.day.number; color: root.day.today ? #1c1c20 : #f5f5f7;
@@ -38,12 +68,17 @@ component MonthCell inherits Rectangle {
             horizontal-alignment: right; vertical-alignment: center;
         }
         if root.day.holiday != "": Text {
-            x: 8px; y: 34px; width: parent.width - 16px; height: 18px;
+            x: root.inset; y: root.head-end; width: parent.width - 2 * root.inset; height: 16px;
             text: root.day.holiday; font-size: 12px; color: #ff807b;
             vertical-alignment: center; overflow: elide;
         }
+        if root.day.release-count > 0: ReleaseLine {
+            x: root.inset; y: root.head-end + (root.day.holiday != "" ? 16px : 0px);
+            width: parent.width - 2 * root.inset; height: root.foot - self.y;
+            day: root.day;
+        }
         if root.day.count > 0: Rectangle {
-            x: 8px; width: parent.width - 16px; y: parent.height - 26px; height: 20px;
+            x: root.inset; width: parent.width - 2 * root.inset; y: root.foot; height: 20px;
             if !root.narrow: Path {
                 x: 0px; width: 14px; height: 14px; viewbox-width: 16; viewbox-height: 16;
                 commands: "M2 2H14V14H2Z M2 11L6 7L10 11 M9 10L11 8L14 11 M10 5H11";
@@ -60,7 +95,7 @@ component MonthCell inherits Rectangle {
     hit := TouchArea {
         mouse-cursor: pointer;
         accessible-role: button;
-        accessible-label: root.day.date + " " + root.day.holiday + (root.day.count > 0 ? " 저장 " + root.day.count + "장" : "");
+        accessible-label: root.label;
         accessible-item-selectable: true; accessible-item-selected: root.selected;
         accessible-action-default => { root.choose(); }
         clicked => { root.choose(); }
@@ -103,6 +138,15 @@ export component Home inherits Rectangle {
     private property <bool> busy;
     background: #1d1d20;
 
+    pure function day-label(entry: CalendarDay) -> string {
+        return entry.date + " " + entry.holiday
+            + (entry.release-count > 0 ? " 발매 " + entry.release-count + "개 " + entry.release-kind + " " + entry.release-title : "")
+            + (entry.count > 0 ? " 저장 " + entry.count + "장" : "");
+    }
+    function select-day(entry: CalendarDay) {
+        if entry.release-count > 0 { panel = true; }
+        choose(entry.date);
+    }
     public function close-picker() -> bool {
         if !picker-open { return false; }
         picker-open = false;
@@ -196,9 +240,9 @@ export component Home inherits Rectangle {
             for entry[i] in root.days: MonthCell {
                 x: mod(i, 7) * parent.width / 7; width: parent.width / 7 - 1px;
                 y: 36px + floor(i / 7) * (parent.height - 36px) / 6; height: (parent.height - 36px) / 6 - 1px;
-                day: entry; month: root.month; selected: root.selected == entry.date;
+                day: entry; label: root.day-label(entry); month: root.month; selected: root.selected == entry.date;
                 reduced-motion: root.reduced-motion;
-                choose => { root.choose(entry.date); }
+                choose => { root.select-day(entry); }
                 open-day => { root.open-day(entry.date); }
             }
         }
@@ -210,23 +254,28 @@ export component Home inherits Rectangle {
                 background: chosen ? #424248 : row.has-hover ? #343439 : transparent;
                 Rectangle { y: parent.height - 1px; height: 1px; background: #36363a; }
                 Text {
-                    x: 16px; width: 112px; text: entry.number + "일 " + root.weekdays[entry.weekday] + "요일";
+                    x: 16px; y: entry.holiday == "" ? 20px : 10px; width: 112px; height: 22px;
+                    text: entry.number + "일 " + root.weekdays[entry.weekday] + "요일";
                     color: entry.today ? #ff807b : #f5f5f7; font-weight: 600; vertical-alignment: center;
                 }
-                Text {
-                    x: 132px; width: parent.width - 282px; text: entry.holiday;
-                    color: #ff807b; overflow: elide; vertical-alignment: center;
+                if entry.holiday != "": Text {
+                    x: 16px; y: 32px; width: 112px; height: 20px; text: entry.holiday;
+                    color: #ff807b; font-size: 12px; overflow: elide; vertical-alignment: center;
+                }
+                if entry.release-count > 0: ReleaseLine {
+                    x: 132px; y: 12px; width: parent.width - self.x - (entry.count > 0 ? 154px : 18px); height: 38px;
+                    day: entry; agenda: true;
                 }
                 if entry.count > 0: Text {
                     x: parent.width - 148px; width: 130px; text: "저장한 이미지  " + entry.count + "장";
                     color: #83d8e8; horizontal-alignment: right; vertical-alignment: center;
                 }
                 row := TouchArea {
-                    accessible-role: button; accessible-label: entry.date + " " + entry.holiday + " 저장 " + entry.count + "장";
+                    accessible-role: button; accessible-label: root.day-label(entry);
                     accessible-item-selectable: true; accessible-item-selected: parent.chosen;
-                    accessible-action-default => { root.choose(entry.date); }
+                    accessible-action-default => { root.select-day(entry); }
                     mouse-cursor: pointer;
-                    clicked => { root.choose(entry.date); }
+                    clicked => { root.select-day(entry); }
                     double-clicked => { if entry.count > 0 { root.open-day(entry.date); } }
                 }
             }
