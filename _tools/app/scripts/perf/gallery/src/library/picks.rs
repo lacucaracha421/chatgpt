@@ -1,4 +1,4 @@
-//! Unrated local videos are opt-in through Today's Pick only.
+//! Local video sources for Today's Pick and validated playback files.
 use super::{checked_file, local_root, open, CATALOG_ERROR};
 use std::{
     fs::File,
@@ -22,8 +22,8 @@ const VIDEO_POOL: &str = "
           AND typeof(v.duration_ms)='integer' AND v.duration_ms>0
     )";
 
-// Image gallery folders omit video-only branches. Follow memberships up to
-// useful parents, then build breadcrumbs only from rooted classification trees.
+// Follow video memberships up to useful parents, then build breadcrumbs
+// only from rooted classification trees.
 pub fn video_folders(root: &Path) -> Result<Vec<(String, String, bool)>, String> {
     let root = local_root(root)?;
     let (conn, _guards) = open(&root)?;
@@ -68,6 +68,14 @@ fn direct(path: &Path) -> bool {
         }
     }
     !meta.is_symlink()
+}
+
+pub(super) fn video_file(path: &Path) -> Option<File> {
+    let dir = path.parent()?;
+    if !direct(dir.parent()?) || !direct(dir) || !direct(path) {
+        return None;
+    }
+    checked_file(path).ok()
 }
 
 /// Empty selection requests the defaults. A stale explicit ID never falls
@@ -127,10 +135,7 @@ pub fn video_from(
         let assets = root.join("assets");
         let dir = assets.join(prefix);
         let path = dir.join(filename);
-        if !direct(&assets) || !direct(&dir) || !direct(&path) {
-            continue;
-        }
-        let Ok(file) = checked_file(&path) else {
+        let Some(file) = video_file(&path) else {
             continue;
         };
         let candidate = Some((id, path, file));

@@ -126,6 +126,17 @@ pub fn run(app: &Trial, folder: PathBuf) {
         app.window()
             .dispatch_event(WindowEvent::WindowActiveChanged(true));
         let sample_has_audio = app.get_has_sound();
+        let point = |x, y| {
+            app.window().dispatch_event(WindowEvent::PointerMoved {
+                position: slint::LogicalPosition::new(x, y),
+            })
+        };
+        point(984., 144.);
+        wait_for(app, "muted hover preview", || app.get_frame_number() > 1).await;
+        assert!(app.get_hover_video() == 4 && !app.get_sound_on() && app.get_current() == -1);
+        capture(app, &folder.join("video-hover.jpg"));
+        point(640., 144.);
+        wait_for(app, "release hover", || app.get_frame_number() == 0).await;
         app.invoke_open_at(4);
         wait_for(app, "video", || app.get_frame_number() >= 4).await;
         key(Key::Space);
@@ -208,8 +219,78 @@ pub fn run(app: &Trial, folder: PathBuf) {
         key(Key::Return);
         assert_eq!(app.get_folder_id(), "water");
         println!("Korean palette composition and folder navigation passed");
+        #[cfg(windows)]
+        catalog_clips(app, &folder).await;
         std::fs::write(folder.join("complete.txt"), "PC trial completed\n").unwrap();
         app.hide().unwrap();
     })
     .unwrap();
+}
+
+// The sample gallery routes every clip to one file. Exercise actual page
+// queries and switching between two checked paths without using account media.
+#[cfg(windows)]
+async fn catalog_clips(app: &Trial, folder: &std::path::Path) {
+    use std::fs;
+    let root = folder.join("clips");
+    fs::create_dir(&root).unwrap();
+    let db = rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
+    db.execute_batch(
+        "CREATE TABLE assets(id TEXT PRIMARY KEY,title,original_name,content_hash,relative_path,
+        thumbnail_relative_path,media_kind,width,height,status,collected_at,import_source,byte_size,
+        creator_name,creator_handle,source_published_at);
+        CREATE TABLE asset_likes(asset_id);
+        CREATE TABLE video_assets(asset_id,duration_ms,preparation_state);
+        CREATE TABLE classification_entries(id,parent_id);
+        CREATE TABLE asset_classifications(asset_id,classification_id);",
+    )
+    .unwrap();
+    let exe = std::env::current_exe().unwrap();
+    for (i, c) in ['a', 'b'].iter().enumerate() {
+        let hash = c.to_string().repeat(64);
+        let id = format!("clip{i}");
+        let src = exe.with_file_name("gallery-clip.mp4");
+        let clip = format!("assets/{}/{hash}.mp4", &hash[..2]);
+        let poster = format!("video-media/{id}/poster.webp");
+        fs::create_dir_all(root.join(&clip).parent().unwrap()).unwrap();
+        fs::create_dir_all(root.join(&poster).parent().unwrap()).unwrap();
+        let size = fs::copy(&src, root.join(&clip)).unwrap();
+        image::load_from_memory(super::media::PAIRS[i].1)
+            .unwrap()
+            .save(root.join(&poster))
+            .unwrap();
+        db.execute(
+            "INSERT INTO assets VALUES(?1,?1,?1,?2,?3,?4,'video',1280,720,'normal',
+             '2026-10-31','direct',?5,NULL,NULL,NULL)",
+            rusqlite::params![id, hash, clip, poster, size as i64],
+        )
+        .unwrap();
+        db.execute("INSERT INTO video_assets VALUES(?1,4000,'ready')", [id])
+            .unwrap();
+    }
+    drop(db);
+    app.invoke_navigate(0);
+    app.set_media_filter(2);
+    app.set_duration_filter(1);
+    super::gallery::library(app, root);
+    wait_for(app, "catalog videos", || {
+        !app.get_loading()
+            && app.get_total() == 2
+            && app.get_previews().iter().all(|p| p.size().width > 0)
+    })
+    .await;
+    app.window()
+        .dispatch_event(WindowEvent::WindowActiveChanged(true));
+    for i in [0, 1] {
+        app.invoke_open_at(i);
+        wait_for(app, "catalog playback", || app.get_frame_number() > 0).await;
+        assert!(!app.get_sound_on() && app.get_current() == i);
+    }
+    app.invoke_close_viewer();
+    assert_eq!(app.get_frame_number(), 0);
+    app.set_duration_filter(2);
+    app.invoke_browse(Default::default(), false, false, 0);
+    wait_for(app, "exclude short videos", || !app.get_loading()).await;
+    assert_eq!(app.get_total(), 0);
+    println!("Catalog posters, duration filters and video navigation passed");
 }

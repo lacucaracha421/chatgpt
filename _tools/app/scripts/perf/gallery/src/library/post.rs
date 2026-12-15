@@ -1,5 +1,5 @@
-//! Same-post images in collection order, independent of the current gallery page.
-use super::{eligibility, item_columns, local_root, open, read_item, Item, CATALOG_ERROR};
+//! Same-post media in collection order, independent of the current gallery page.
+use super::{gallery_eligibility, item_columns, local_root, open, read_item, Item, CATALOG_ERROR};
 use rusqlite::OptionalExtension;
 use std::path::Path;
 
@@ -20,11 +20,11 @@ fn status_id(value: &str) -> Option<String> {
     Some(id.to_owned())
 }
 
-pub fn siblings(root: &Path, id: &str) -> Result<Vec<Item>, String> {
+pub fn siblings(root: &Path, id: &str, safe_only: bool) -> Result<Vec<Item>, String> {
     let root = local_root(root)?;
     let (mut conn, _guards) = open(&root)?;
     let tx = conn.transaction().map_err(|_| CATALOG_ERROR)?;
-    let eligible = eligibility();
+    let eligible = gallery_eligibility(safe_only);
     let source = tx
         .query_row(
             &format!(

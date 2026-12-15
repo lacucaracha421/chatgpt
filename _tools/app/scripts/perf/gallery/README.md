@@ -233,10 +233,12 @@ switches between folders and date navigation when grouping is enabled.
   date keeps its own heading and index entry. The highlighted dates in
   the sidebar share the top row of the viewport.
 - 보기 switches between masonry and equal-height rows and offers date,
-  likes and random order, aspect filters, date headings, privacy and likes.
+  likes and random order, aspect and video duration filters, date headings,
+  privacy, the general rating filter and favorites. Choose a duration to
+  show only matching videos. The image tab suspends that condition.
+  The filter chip clears both aspect and duration.
   Likes and random order suppress date breaks. A session keeps its random
-  order across pages until you choose 다시 섞기. The aspect and sort chips
-  clear independently. The bottom slider sets 3 to 12 thumbnails per row.
+  order across pages until you choose 다시 섞기. The sort and rating chips clear independently. The bottom slider sets 3 to 12 thumbnails per row.
 - Drag the right edge of the gallery to scrub through the current page.
   Select an item and press I to toggle the information dock. It shows the
   file, dates, folder paths, post source and eligible artist image count
@@ -343,16 +345,22 @@ is optional in this mode.
 ```
 
 - The gallery starts visible. Press F8 to hide it and F8 again to reveal it. Each page
-  contains up to 168 images grouped by local collection date. Use the sidebar
-  or Ctrl+Page Down and Ctrl+Page Up to change pages. Only normal JPEG, PNG and WebP images
-  with a standard WebP thumbnail path qualify. All ratings, including
-  unrated images, are visible on startup. Videos and favorite covers
-  stay outside the image grid.
+  contains up to 168 assets grouped by local collection date. Use Ctrl+Page
+  Down and Ctrl+Page Up or the bottom controls to change pages. The gallery
+  includes JPEG, PNG and WebP images with standard thumbnails and ready
+  MP4, WebM and MOV clips with a duration and a standard or custom poster.
+  Favorite covers are excluded. All ratings are visible on startup.
+  Enable NSFW 필터 in 보기 to limit Assets to general-rated images. This
+  excludes unrated media and videos. Home calendar dates still open images.
+- On Windows, hover over a video for 160 ms for muted playback in the
+  tile. Moving away, scrolling or pressing Escape ends the preview.
+  Double-click to open the viewer. Video tiles and the filmstrip use
+  the same page and checked-item order as images.
 - Press Ctrl+F, type part of a title, filename, creator name or handle and
   press Enter. The search covers all eligible pages. The favorites filter
   and date order apply together with the search. Clear the field to remove
   the search term. The empty view also offers to reset all filters.
-- Folder counts include descendants and count each eligible image once.
+- Folder counts include descendants and count each eligible asset once.
   Opening the library loads this index for the session. Reopen to refresh
   the index. A folder can have no direct members and still contain images
   in child folders.
@@ -362,9 +370,9 @@ is optional in this mode.
   is disabled in library mode.
 - The separate command below checks the gallery without showing a window or
   saving any media. It visits each date on page one and opens an original
-  on the first, middle and last date, refreshes its title, checks the offset
+  on the first, middle and last dates when an image is available, refreshes its title, checks the offset
   and clears the image models. It also exercises paging when available,
-  title search, favorites and oldest first. Only aggregate results go to the
+  video and rating filters, title search, favorites and oldest first. Only aggregate results go to the
   console. The check compares the first available folder, artist and album
   against their page counts, checks cover loading and visits the unfiled page.
   It also checks details, artist search, tag counts and exact tag membership
@@ -419,8 +427,9 @@ Slint core as the renderer. Recheck the event mapping on Slint
 upgrades. The user separately confirmed Korean input in the Windows trial
 on 2026-12-15.
 The snapshots cover the gallery, masked item, composition, saved title,
-paused video and private gallery. The Windows check also sends a local video
-drop event and verifies pause, Back and F8. Playback checks count updates to the image
+hover preview, paused video and private gallery. The Windows check also
+sends a local video drop event, verifies pause, Back and F8 and opens two
+clips from a disposable catalog under the snapshot directory. Playback checks count updates to the image
 in the viewer. They cannot measure delivery to the display.
 
 ## Check desktop interactions

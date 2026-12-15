@@ -58,6 +58,8 @@ fn current_query(
         direct_only: app.get_direct_only(),
         media_filter: app.get_media_filter(),
         aspect: app.get_aspect(),
+        duration_filter: app.get_duration_filter(),
+        safe_only: app.get_safe_only(),
         sort_mode,
         page,
         shuffle_seed,
@@ -89,6 +91,7 @@ fn display(
     media: Media,
     previous: &Mutex<Option<Images>>,
 ) {
+    app.invoke_cancel_peek();
     let previous = previous.lock().unwrap().replace(source.clone());
     // A post has its own preview indices, unrelated to the previous page.
     let cached = if !app.get_private_mode() && !app.get_post_mode() {
@@ -118,6 +121,7 @@ fn display(
     app.set_direct_only(query.direct_only);
     app.set_media_filter(query.media_filter);
     app.set_aspect(query.aspect);
+    app.set_displayed_safe(query.safe_only);
     app.set_sort_mode(query.sort_mode);
     app.set_oldest(query.sort_mode == 1);
     app.set_page(query.page as i32);
@@ -226,7 +230,11 @@ impl Media {
                     }
                 };
                 app.set_masked_index(position(2));
-                app.set_video_index(position(4));
+                let mut lengths = vec![SharedString::default(); ids.len()];
+                if let Some(label) = lengths.get_mut(position(4) as usize) {
+                    *label = details::duration(4000).into();
+                }
+                app.set_video_lengths(model(lengths));
                 app.set_likes(model(ids.iter().copied().map(captions::liked).collect()));
                 captions.bind(app, ids.clone());
                 app.set_details(details::samples(
@@ -245,6 +253,17 @@ impl Media {
                     .map(|item| refreshed.get(&item.id).unwrap_or(item))
                     .collect();
                 app.set_total(items.len() as i32);
+                app.set_video_lengths(model(
+                    rows.iter()
+                        .map(|row| {
+                            row.duration_ms
+                                .map(details::duration)
+                                .unwrap_or_default()
+                                .into()
+                        })
+                        .collect(),
+                ));
+                bind_catalog_video(app, items.clone());
                 app.set_likes(model(rows.iter().map(|i| i.favorite).collect()));
                 app.set_titles(model(
                     rows.iter()
@@ -260,6 +279,62 @@ impl Media {
         inspect::bind(app, root, source.clone(), group, fixture.clone());
         loader::attach(app, fixture, source, windows, cached);
     }
+}
+
+// The same player owns hover, viewer, drops and Home playback. Resolve the
+// selected asset off the UI thread and hold its validated file until release.
+fn bind_catalog_video(app: &Trial, items: Arc<Vec<library::Item>>) {
+    let weak = app.as_weak();
+    let session = app.get_session();
+    let generation = Rc::new(Cell::new(0u64));
+    let guard = Rc::new(Cell::new(None));
+    app.on_play_video(move |play| {
+        let app = weak.unwrap();
+        let serial = generation.get() + 1;
+        generation.set(serial);
+        if !play {
+            app.invoke_play_drop_video(Default::default());
+            guard.set(None);
+            return;
+        }
+        let index = app.get_current().max(app.get_hover_video());
+        let Some(item) = items.get(index as usize).cloned() else {
+            return;
+        };
+        if !app.get_can_play_drop() {
+            app.set_video_error(true);
+            return;
+        }
+        let (tx, rx) = futures_channel::oneshot::channel();
+        std::thread::spawn(move || {
+            let file = item.video_file().and_then(|(path, file)| {
+                crate::drop_preview::video_path(&path).map(|path| (path, file))
+            });
+            let _ = tx.send(file);
+        });
+        let weak = app.as_weak();
+        let generation = generation.clone();
+        let guard = guard.clone();
+        slint::spawn_local(async move {
+            let result = rx.await.ok().flatten();
+            let Some(app) = weak.upgrade() else { return };
+            if app.get_session() != session
+                || generation.get() != serial
+                || app.get_private_mode()
+                || app.get_safe_only()
+                || app.get_current().max(app.get_hover_video()) != index
+            {
+                return;
+            }
+            if let Some((path, file)) = result {
+                guard.set(Some(file));
+                app.invoke_play_drop_video(path.into());
+            } else {
+                app.set_video_error(true);
+            }
+        })
+        .unwrap();
+    });
 }
 
 fn sample_in_folder(id: usize, folder: &str, direct: bool) -> bool {
@@ -281,7 +356,7 @@ pub fn sample(app: &Trial, fixture: Option<PathBuf>, bench: bool) {
     let weak = app.as_weak();
     app.on_request_folders(move || {
         let app = weak.unwrap();
-        if app.get_private_mode() || app.get_folders_ready() {
+        if app.get_private_mode() {
             return;
         }
         let entries = [
@@ -296,7 +371,8 @@ pub fn sample(app: &Trial, fixture: Option<PathBuf>, bench: bool) {
                 id: id.into(),
                 name: name.into(),
                 depth,
-                count: (0..app.get_total() as usize)
+                count: (0..1008)
+                    .filter(|i| !app.get_safe_only() || !matches!(*i, 2 | 4))
                     .filter(|i| sample_in_folder(*i, id, false))
                     .count() as i32,
             })
@@ -345,9 +421,15 @@ pub fn sample(app: &Trial, fixture: Option<PathBuf>, bench: bool) {
 
 fn bind_folders(app: &Trial, root: PathBuf) {
     let pending = Arc::new(AtomicBool::new(false));
+    let shown = Cell::new(false);
     let weak = app.as_weak();
     app.on_request_folders(move || {
         let app = weak.unwrap();
+        let safe_only = app.get_safe_only();
+        if shown.replace(safe_only) != safe_only {
+            app.set_folders(Default::default());
+            app.set_folders_ready(false);
+        }
         if app.get_private_mode()
             || app.get_folders_ready()
             || pending.swap(true, Ordering::Relaxed)
@@ -359,9 +441,13 @@ fn bind_folders(app: &Trial, root: PathBuf) {
         let pending = pending.clone();
         let weak = app.as_weak();
         std::thread::spawn(move || {
-            let result = library::folders(&root);
+            let result = library::folders(&root, safe_only);
             let _ = weak.upgrade_in_event_loop(move |app| {
                 pending.store(false, Ordering::Relaxed);
+                if app.get_safe_only() != safe_only {
+                    app.invoke_request_folders();
+                    return;
+                }
                 if app.get_private_mode() {
                     return;
                 }
@@ -462,9 +548,10 @@ fn bind_refresh(app: &Trial, root: PathBuf, items: Arc<Vec<library::Item>>, upda
         let id = item.id.clone();
         let root = root.clone();
         let handle = view.as_weak();
+        let safe_only = view.get_safe_only();
         let updates = updates.clone();
         std::thread::spawn(move || {
-            let fresh = library::refresh(&root, &id);
+            let fresh = library::refresh_gallery(&root, &id, safe_only);
             let _ = handle.upgrade_in_event_loop(move |app| {
                 if app.get_session() != session {
                     return;

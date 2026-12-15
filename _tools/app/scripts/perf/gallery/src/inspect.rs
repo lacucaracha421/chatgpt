@@ -125,12 +125,14 @@ pub fn bind(
         };
         let weak = app.as_weak();
         let session = app.get_session();
+        let safe_only = app.get_safe_only();
         let version = version.clone();
         let pending = version.clone();
         let group = group.clone();
         let items = items.clone();
         let active = move |app: &Trial| {
             version.load(Ordering::Relaxed) == ticket
+                && app.get_safe_only() == safe_only
                 && app.get_session() == session
                 && app.get_facts_index() == index
         };
@@ -142,11 +144,14 @@ pub fn bind(
             let (tx, rx) = futures_channel::oneshot::channel();
             let task = pending.clone();
             std::thread::spawn(move || {
-                let result = library::facts(&root, &id);
+                let result = library::facts(&root, &id, safe_only);
                 if task.load(Ordering::Relaxed) != ticket {
                     return;
                 }
-                let related = result.as_ref().ok().map(|_| Related::catalog(&root, &id));
+                let related = result
+                    .as_ref()
+                    .ok()
+                    .map(|_| Related::catalog(&root, &id, safe_only));
                 let _ = tx.send((result, related));
             });
             slint::spawn_local(async move {

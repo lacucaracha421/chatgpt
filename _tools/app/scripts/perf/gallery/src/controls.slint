@@ -64,6 +64,47 @@ export component Action inherits Rectangle {
     }
 }
 
+// Keep the clear affordance visible when the title bar only has room for icons.
+component FilterChip inherits Rectangle {
+    in property <string> label;
+    in property <string> icon;
+    in property <string> clear-label;
+    in property <bool> loading;
+    callback clear();
+    callback shortcut(KeyEvent) -> EventResult;
+    min-width: 38px;
+    max-width: caption.preferred-width + 50px;
+    preferred-width: caption.preferred-width + 50px;
+    private property <bool> compact: self.width < caption.preferred-width + 46px;
+    border-radius: Graphite.control-radius;
+    border-width: 1px;
+    border-color: Graphite.strong;
+    background: Graphite.control;
+    Action {
+        label: root.label + " " + root.clear-label; icon-only: true;
+        busy: root.loading;
+        trigger => {root.clear();}
+        shortcut(e) => {root.shortcut(e)}
+        Path {
+            x: root.compact ? (root.width - 30px) / 2 : 7px; y: (root.height - 16px) / 2;
+            width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
+            stroke: Graphite.muted; stroke-width: 1.4px; fill: transparent;
+            commands: root.icon;
+        }
+        caption := Text {
+            x: 27px; width: max(0px,root.width - 46px); visible: !root.compact;
+            text: root.label; color: Graphite.ink; vertical-alignment: center;
+            font-size: Graphite.label; font-weight: 600;
+        }
+        Path {
+            x: root.compact ? (root.width + 2px) / 2 : root.width - 18px; y: (root.height - 14px) / 2;
+            width: 14px; height: 14px; viewbox-width: 16; viewbox-height: 16;
+            stroke: Graphite.muted; stroke-width: 1.6px; fill: transparent;
+            commands: "M3 3L13 13 M3 13L13 3";
+        }
+    }
+}
+
 export component Toolbar inherits Rectangle {
     in property <int> total;
     in property <bool> library;
@@ -141,6 +182,7 @@ export component Toolbar inherits Rectangle {
     in property <bool> direct-only;
     callback scope(bool);
     in property <string> aspect-label;
+    in property <bool> safe-only;
     callback info();
     callback menu();
     callback select-media(int);
@@ -149,9 +191,21 @@ export component Toolbar inherits Rectangle {
     callback quit();
     callback reset-sort();
     callback reset-aspect();
+    callback reset-safe();
 
     private property <bool> available: !private-mode;
     private property <bool> input-visible: !overview && !private-mode && (requested || editing || query != "");
+    private property <bool> show-scope: !input-visible && available && area != 1 && area != 4 && folder != "";
+    private property <bool> narrow: self.width < 720px;
+    private property <length> scope-width: !show-scope ? 0px : narrow ? 90px : 128px;
+    private property <int> filter-count: overview || private-mode ? 0 :
+        (aspect-label != "" ? 1 : 0) + (sorting != "" ? 1 : 0) + (safe-only ? 1 : 0);
+    // Bound the title, scope and search independently of the right-hand controls.
+    private property <length> edge: media-box.x - 12px;
+    private property <length> filter-room: filter-count == 0 ? 0px :
+        min(filters.preferred-width + 8px, max(filter-count * 42px + 4px,
+            edge - (input-visible ? 186px : title.x + 96px + scope-width)));
+    private property <length> scope-x: min(266px, edge - scope-width - filter-room);
     background: Graphite.bg;
     Rectangle { y: parent.height - 1px; height: 1px; background: Graphite.border; }
     WindowMoveArea { x: 0px; width: media-box.x; height: 100%; }
@@ -161,43 +215,61 @@ export component Toolbar inherits Rectangle {
         trigger => { root.back(); }
     }
     if root.overview && !root.private-mode && root.count >= 0: Text {
-        x: root.area == 1 ? 126px : 96px; width: 110px;
+        x: title.x + title.preferred-width + 10px; width: 110px;
         text: root.count + (root.area == 1 ? "명" : ""); color: Graphite.muted; font-size: Graphite.meta;
         vertical-alignment: center;
     }
-    Text {
+    title := Text {
         visible: !root.input-visible;
         x: root.indexed && !root.private-mode ? 52px : 20px;
-        width: root.folder == "" ? 90px : root.area == 4 ? media-box.x - self.x - 8px : min(250px, media-box.x - 144px) - self.x;
-        text: root.folder != "" ? root.folder : root.area == 1 ? "주요 작가" : root.area == 2 ? "앨범" : root.area == 3 ? "정리함" : root.favorite ? "좋아요" : "모든 에셋";
-        font-size: Graphite.heading; font-weight: 650; color: Graphite.ink;
+        width: max(0px, (root.show-scope ? root.scope-x : root.edge - root.filter-room) - self.x - 8px);
+        text: root.folder != "" ? root.folder : root.area == 1 ? "주요 작가" : root.area == 2 ? "앨범" : root.area == 3 ? "정리함" : root.favorite ? "좋아요" : "전체";
+        font-size: Graphite.heading; font-weight: 600; color: Graphite.ink;
         vertical-alignment: center; overflow: elide;
     }
     if !root.input-visible && root.private-mode: Action {
         x: 114px; y: 12px; width: 142px; height: Graphite.tool-height; label: "비공개 해제   F8"; active: true;
         trigger => { root.privacy(); }
     }
-    if !root.input-visible && root.area != 1 && root.area != 4 && root.folder != "": HorizontalLayout {
-        x: min(266px, media-box.x - 140px); y: 12px; height: Graphite.tool-height; width: 128px;
-        Action { label: root.area == 2 ? "이 앨범만" : "이 폴더만"; width: 80px; active: root.direct-only; enabled: root.available; busy: root.loading; trigger => { root.scope(true); } }
-        Action { label: "전체"; width: 48px; active: !root.direct-only; enabled: root.available; busy: root.loading; trigger => { root.scope(false); } }
-    }
-    private property <bool> filtered: sorting != "" || aspect-label != "";
-    if !root.overview && !root.input-visible && !root.private-mode && root.folder == "" && root.filtered: HorizontalLayout {
-        x: 108px; y: 12px; width: min(184px,media-box.x - self.x - 3px); height: Graphite.tool-height; spacing: 4px;
-        if root.aspect-label != "": Action {
-            max-width: 90px; label: root.aspect-label + "  ×"; active: true; enabled: root.available; busy: root.loading;
-            accessible-label: root.aspect-label + " 비율 해제";
-            trigger => { root.reset-aspect(); }
+    if root.show-scope: HorizontalLayout {
+        x: root.scope-x; y: 12px; height: Graphite.tool-height; width: root.scope-width;
+        Action {
+            label: root.narrow ? "직접" : root.area == 2 ? "이 앨범만" : "이 폴더만";
+            accessible-label: root.area == 2 ? "이 앨범만" : "이 폴더만";
+            width: root.narrow ? 45px : 80px; active: root.direct-only; checkable: true; busy: root.loading;
+            trigger => { root.scope(true); }
         }
-        if root.sorting != "": Action {
-            max-width: 90px; label: root.sorting + "  ×"; active: true; enabled: root.available; busy: root.loading;
-            accessible-label: root.sorting + " 정렬 초기화";
-            trigger => { root.reset-sort(); }
+        Action {
+            label: "전체"; width: root.narrow ? 45px : 48px; active: !root.direct-only; checkable: true; busy: root.loading;
+            trigger => { root.scope(false); }
         }
     }
-    if !root.overview && !root.input-visible && !root.private-mode && root.library && root.folder == "" && !root.filtered: Text {
-        x: 114px; width: max(0px, media-box.x - 120px); color: Graphite.muted; font-size: Graphite.meta; overflow: elide;
+    filters := HorizontalLayout {
+        visible: root.filter-count > 0;
+        x: root.input-visible ? search.x + search.width + 8px :
+            root.show-scope ? root.scope-x + root.scope-width + 8px : title.x + min(title.preferred-width,title.width) + 12px;
+        y: 12px; width: min(self.preferred-width, max(0px,root.edge - self.x)); height: Graphite.tool-height; spacing: 4px;
+        if root.aspect-label != "": FilterChip {
+            label: root.aspect-label; clear-label: "필터 초기화"; loading: root.loading;
+            icon: "M1.5 2.5H14.5L9.5 8V12L6.5 14V8Z";
+            clear => {root.reset-aspect();}
+            shortcut(e) => {root.handle-key(e)}
+        }
+        if root.sorting != "": FilterChip {
+            label: root.sorting; clear-label: "정렬 초기화"; loading: root.loading;
+            icon: "M1 6L4.5 2L8 6 M4.5 2V14 M8 10L11.5 14L15 10 M11.5 2V14";
+            clear => {root.reset-sort();}
+            shortcut(e) => {root.handle-key(e)}
+        }
+        if root.safe-only: FilterChip {
+            label: "NSFW 필터"; clear-label: "해제"; loading: root.loading;
+            icon: "M2 3L8 1L14 3V7Q14 12 8 15Q2 12 2 7Z M5 7L7 9L11 5";
+            clear => {root.reset-safe();}
+            shortcut(e) => {root.handle-key(e)}
+        }
+    }
+    if !root.overview && !root.input-visible && !root.private-mode && root.library && root.folder == "" && root.filter-count == 0: Text {
+        x: title.x + title.preferred-width + 12px; width: max(0px,root.edge - self.x); color: Graphite.muted; font-size: Graphite.meta; overflow: elide;
         text: "모든 등급  ·  읽기 전용"; vertical-alignment: center;
     }
     SegmentTrack { visible: !root.overview; x: media-box.x - 3px; y: 9px; width: media-box.width + 6px; }
@@ -206,21 +278,21 @@ export component Toolbar inherits Rectangle {
         x: options.x - 9px - self.width; y: 12px; width: 128px; height: Graphite.tool-height; spacing: 1px;
         for name[i] in ["전체","이미지","영상"]: Action {
             width: i == 1 ? 50px : 38px; checkable: true; label: name; active: root.media == i;
-            enabled: root.available && (i != 2 || !root.library); busy: root.loading;
+            enabled: root.available; busy: root.loading;
             trigger => { root.cancel-search(); root.select-media(i); }
         }
     }
     options := Action {
         visible: !root.overview;
-        x: root.width - 208px; y: 12px; width: 60px; height: Graphite.tool-height;
-        label: "보기"; active: root.menu-open;
+        x: root.width - 148px - self.width; y: 12px; width: root.narrow ? 28px : 60px; height: Graphite.tool-height;
+        label: "보기"; active: root.menu-open; icon-only: root.narrow;
         icon: "M2 4H14 M2 8H14 M2 12H14 M6 2V6 M11 6V10 M5 10V14";
         trigger => { root.cancel-search(); root.menu(); }
     }
     Action {
         visible: !root.overview;
         x: root.width - 144px; y: 12px; width: 28px; height: Graphite.tool-height; label: "에셋 정보"; icon-only: true;
-        icon: "M1.5 2.5H14.5V13.5H1.5Z M10 3V13"; active: root.info-open;
+        icon: "M1.5 2.5H14.5V13.5H1.5Z M10 3V13"; active: root.info-open; checkable: true;
         trigger => { root.cancel-search(); root.info(); }
     }
     for value[i] in ["창 최소화",root.expanded ? "이전 크기로" : "창 최대화","창 닫기"]: Action {
@@ -231,7 +303,7 @@ export component Toolbar inherits Rectangle {
         trigger => { if (i == 0) {root.minimize();} else if (i == 1) {root.maximize();} else {root.quit();} }
     }
     search := Rectangle {
-        x: 16px; y: 9px; width: min(420px,media-box.x - 30px); height: 34px;
+        x: 16px; y: 9px; width: min(420px,root.edge - self.x - root.filter-room); height: 34px;
         visible: root.input-visible;
         background: Graphite.surface; border-radius: Graphite.control-radius; border-width: 1px;
         border-color: root.editing ? Graphite.accent : focus-hit.has-hover ? Graphite.border-hover : Graphite.strong;

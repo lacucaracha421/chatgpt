@@ -21,12 +21,12 @@ struct Target {
     pictures: Option<Images>,
 }
 
-fn directory(root: Option<&std::path::Path>) -> Result<Vec<Target>, String> {
+fn directory(root: Option<&std::path::Path>, safe_only: bool) -> Result<Vec<Target>, String> {
     let mut entries = Vec::new();
     for (area, kind) in [(1, 3), (2, 4)] {
         let groups = match root {
-            Some(path) => places::catalog(path, area)?,
-            None => places::samples(area),
+            Some(path) => places::catalog(path, area, safe_only)?,
+            None => places::samples(area, safe_only),
         };
         for item in groups {
             let g = item.group;
@@ -93,7 +93,7 @@ fn directory(root: Option<&std::path::Path>) -> Result<Vec<Target>, String> {
     Ok(entries)
 }
 
-fn tag_entries(root: Option<&std::path::Path>) -> Result<Vec<Target>, String> {
+fn tag_entries(root: Option<&std::path::Path>, safe_only: bool) -> Result<Vec<Target>, String> {
     let row = |id: String, name: String, count| Target {
         kind: 6,
         detail: format!("태그 · {}", id.replace('_', " ")),
@@ -103,7 +103,7 @@ fn tag_entries(root: Option<&std::path::Path>) -> Result<Vec<Target>, String> {
         pictures: None,
     };
     if let Some(path) = root {
-        Ok(library::vocabulary(path)?
+        Ok(library::vocabulary(path, safe_only)?
             .into_iter()
             .map(|(tag, total)| row(tag.key, tag.label, total))
             .collect())
@@ -326,13 +326,14 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
         let weak = app.as_weak();
         let current = current.clone();
         let fixture = directory_fixture.clone();
+        let safe_only = app.get_safe_only();
         let (tx, rx) = futures_channel::oneshot::channel();
         std::thread::spawn(move || {
             // Both independent projections use read-only connections. Discard
             // the entire snapshot on close so an edited tag is fresh on reopen.
             let result = std::thread::scope(|scope| {
-                let vocabulary = scope.spawn(|| tag_entries(root.as_deref()));
-                let mut entries = directory(root.as_deref())?;
+                let vocabulary = scope.spawn(|| tag_entries(root.as_deref(), safe_only));
+                let mut entries = directory(root.as_deref(), safe_only)?;
                 entries.extend(vocabulary.join().map_err(|_| String::new())??);
                 Ok::<_, String>(entries)
             });

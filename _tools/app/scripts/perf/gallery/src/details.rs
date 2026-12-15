@@ -37,6 +37,16 @@ pub(super) fn date(value: &str, year: &str) -> String {
     )
 }
 
+pub fn duration(ms: u64) -> String {
+    let secs = ms / 1000;
+    let (h, m, s) = (secs / 3600, secs / 60 % 60, secs % 60);
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m}:{s:02}")
+    }
+}
+
 pub fn catalog(row: &Item) -> Detail {
     let handle = row.handle.trim().trim_start_matches('@');
     let account = if handle.bytes().all(|b| b.is_ascii_digit()) {
@@ -56,6 +66,11 @@ pub fn catalog(row: &Item) -> Detail {
         "legacy_lakomics" => "구버전 Lakomics 이전",
         _ => "—",
     };
+    let mut file = format!("{}×{} · {}", row.width, row.height, size(row.byte_size));
+    if let Some(ms) = row.duration_ms {
+        file.push_str(" · ");
+        file.push_str(&duration(ms));
+    }
     Detail {
         artist: artist.into(),
         handle: if account.is_empty() && row.creator.trim().is_empty() {
@@ -64,10 +79,15 @@ pub fn catalog(row: &Item) -> Detail {
             account.into()
         },
         published: date(&row.published, &row.current_year).into(),
-        file: format!("{}×{} · {}", row.width, row.height, size(row.byte_size)).into(),
+        file: file.into(),
         collected: format!("{} · {source}", date(&row.collected, &row.current_year)).into(),
         filename: row.filename.as_str().into(),
-        kind: "이미지".into(),
+        kind: if row.duration_ms.is_some() {
+            "영상"
+        } else {
+            "이미지"
+        }
+        .into(),
     }
 }
 

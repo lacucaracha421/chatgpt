@@ -64,6 +64,14 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
         if ![0, middle, days.row_count() - 1].contains(&ix) {
             continue;
         }
+        // The hidden check has no video surface. Exercise originals on images.
+        let Some(index) = range
+            .into_iter()
+            .find(|&id| app.get_video_lengths().row_data(id).unwrap().is_empty())
+        else {
+            continue;
+        };
+        let index = index as i32;
         app.invoke_open_at(index);
         ready(app, || app.get_loaded() == index).await;
         app.invoke_refresh_item(index);
@@ -89,6 +97,24 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
         ready(app, || !app.get_loading()).await;
         assert_eq!(app.get_page(), 0);
     }
+    app.set_media_filter(2);
+    app.invoke_browse(Default::default(), false, false, 0);
+    ready(app, || !app.get_loading()).await;
+    let videos = app.get_total();
+    assert!(app.get_video_lengths().iter().all(|s| !s.is_empty()));
+    app.set_media_filter(0);
+    app.set_safe_only(true);
+    app.invoke_browse(Default::default(), false, false, 0);
+    ready(app, || !app.get_loading()).await;
+    assert!(app.get_video_lengths().iter().all(|s| s.is_empty()));
+    println!(
+        "Video and general rating filters: {videos} and {} items on first page",
+        app.get_total()
+    );
+    app.set_safe_only(false);
+    app.invoke_browse(Default::default(), false, false, 0);
+    ready(app, || !app.get_loading()).await;
+    assert_eq!(app.get_total(), first_count);
     app.set_info_open(true);
     let facts_start = Instant::now();
     app.invoke_choose(0, false, false);
@@ -128,7 +154,11 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
             app.invoke_post_image(target as i32);
             ready(app, || {
                 app.get_post_mode()
-                    && app.get_loaded() == target as i32
+                    && (app.get_loaded() == target as i32
+                        || app
+                            .get_video_lengths()
+                            .row_data(target)
+                            .is_some_and(|v| !v.is_empty()))
                     && app.get_facts_owner() == target as i32
             })
             .await;
@@ -237,7 +267,7 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
     app.invoke_navigate(3);
     ready(app, || !app.get_loading()).await;
     assert_eq!(app.get_area(), 3);
-    println!("Unfiled first page: {} images", app.get_total());
+    println!("Unfiled first page: {} assets", app.get_total());
     app.invoke_show_works();
     ready(app, || !app.get_works_loading()).await;
     assert!(!app.get_works_failed() && app.get_work_rows().row_count() > 0);

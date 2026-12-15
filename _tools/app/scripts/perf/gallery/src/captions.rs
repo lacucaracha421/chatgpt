@@ -46,6 +46,7 @@ impl Captions {
     }
     pub fn search(&self, query: &Query, bench: bool) -> Arc<Vec<usize>> {
         let text = query.search.to_lowercase();
+        let duration = query.duration_range();
         let mut ids: Vec<_> = self
             .rows
             .borrow()
@@ -56,6 +57,10 @@ impl Captions {
                 (query.media_filter == 0
                     || (query.media_filter == 1 && !video)
                     || (query.media_filter == 2 && video))
+                    && (!query.safe_only || (!video && *id != 2))
+                    && duration
+                        .as_ref()
+                        .is_none_or(|range| video && range.contains(&4_000))
                     && (query.aspect == 0 || self.aspects[*id % self.aspects.len()] == query.aspect)
                     && (!query.favorite || liked(*id))
                     && (title.to_lowercase().contains(&text)

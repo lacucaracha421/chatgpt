@@ -21,10 +21,28 @@ pub struct Query {
     pub folder_id: String,
     pub direct_only: bool,
     pub media_filter: i32,
+    pub duration_filter: i32,
+    pub safe_only: bool,
     pub aspect: i32,
     pub sort_mode: i32,
     pub shuffle_seed: u64,
     pub page: usize,
+}
+
+impl Query {
+    // Same inclusive lower and exclusive upper bounds as assetDurationFilter.ts.
+    pub fn duration_range(&self) -> Option<std::ops::Range<u64>> {
+        if self.media_filter == 1 {
+            return None;
+        }
+        match self.duration_filter {
+            1 => Some(0..30_000),
+            2 => Some(30_000..60_000),
+            3 => Some(60_000..300_000),
+            4 => Some(300_000..u64::MAX),
+            _ => None,
+        }
+    }
 }
 
 pub struct Page {
@@ -42,6 +60,7 @@ pub struct Item {
     pub favorite: bool,
     pub filename: String,
     pub byte_size: u64,
+    pub duration_ms: Option<u64>,
     pub creator: String,
     pub handle: String,
     pub published: String,
@@ -76,7 +95,16 @@ fn checked_file(path: &Path) -> io::Result<File> {
 }
 
 impl Item {
+    pub fn video_file(&self) -> Option<(PathBuf, File)> {
+        self.duration_ms?;
+        let file = picks::video_file(&self.original)?;
+        Some((self.original.clone(), file))
+    }
+
     pub fn bytes(&self, original: bool) -> io::Result<Vec<u8>> {
+        if original && self.duration_ms.is_some() {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
         let read = || {
             let thumbnail = checked_file(&self.thumbnail)?;
             let mut file = if original {
@@ -161,9 +189,29 @@ pub fn page(root: &Path, q: &Query) -> Result<Page, String> {
     Ok(Page { items, more })
 }
 
-/// Reapply eligibility by stable ID, even after the most recent page changes.
+/// Review and card previews take images only, even after the gallery changes.
 pub fn refresh(root: &Path, id: &str) -> Result<Option<Item>, String> {
-    Ok(query(root, &Query::default(), Some(id))?.pop())
+    Ok(query(
+        root,
+        &Query {
+            media_filter: 1,
+            ..Default::default()
+        },
+        Some(id),
+    )?
+    .pop())
+}
+
+pub fn refresh_gallery(root: &Path, id: &str, safe_only: bool) -> Result<Option<Item>, String> {
+    Ok(query(
+        root,
+        &Query {
+            safe_only,
+            ..Default::default()
+        },
+        Some(id),
+    )?
+    .pop())
 }
 
 fn local_root(root: &Path) -> Result<PathBuf, String> {
@@ -180,19 +228,52 @@ fn local_root(root: &Path) -> Result<PathBuf, String> {
 const EXTENSION_SQL: &str = "CASE WHEN asset.relative_path GLOB '*.jpg' THEN 'jpg'
                      WHEN asset.relative_path GLOB '*.jpeg' THEN 'jpeg'
                      WHEN asset.relative_path GLOB '*.png' THEN 'png'
-                     WHEN asset.relative_path GLOB '*.webp' THEN 'webp' END";
+                     WHEN asset.relative_path GLOB '*.webp' THEN 'webp'
+                     WHEN asset.relative_path GLOB '*.mp4' THEN 'mp4'
+                     WHEN asset.relative_path GLOB '*.webm' THEN 'webm'
+                     WHEN asset.relative_path GLOB '*.mov' THEN 'mov' END";
 
-// The PC gallery includes rated and unrated images. Its counts, details and
-// related views all share the same file and catalog constraints.
+// Home calendar and review queues use still images only.
 fn eligibility() -> String {
-    format!("asset.status='normal' AND asset.media_kind='image'
+    media_scope(false, false)
+}
+
+fn gallery_eligibility(safe_only: bool) -> String {
+    media_scope(true, safe_only)
+}
+
+fn media_scope(include_video: bool, safe_only: bool) -> String {
+    let mut media = format!("(asset.media_kind='image'
+           AND ({EXTENSION_SQL}) IN ('jpg','jpeg','png','webp')
+           AND asset.thumbnail_relative_path='thumbnails/'||substr(asset.content_hash,1,2)||'/'||asset.content_hash||'.webp')");
+    if safe_only {
+        // Match auto_tags::CONTENT_RATING_SQL. Manual edits cannot authorize
+        // display. Unknown ratings, ties with a stricter rating and video fail closed.
+        media.push_str(
+            " AND (SELECT tagged.tag FROM asset_auto_tags tagged
+            JOIN auto_tag_vocabulary vocab ON vocab.tag=tagged.tag
+            WHERE tagged.asset_id=asset.id AND vocab.category='rating'
+            ORDER BY tagged.score DESC, tagged.tag='rating:g' ASC LIMIT 1)='rating:g'",
+        );
+    } else if include_video {
+        media.push_str(&format!(" OR (asset.media_kind='video'
+            AND ({EXTENSION_SQL}) IN ('mp4','webm','mov')
+            AND length(asset.id)>0 AND instr(asset.id,char(0))=0
+            AND asset.id NOT GLOB '*[^0-9A-Za-z_-]*'
+            AND (asset.thumbnail_relative_path='video-media/'||asset.id||'/poster.webp'
+                OR (asset.thumbnail_relative_path='video-media/'||asset.id||'/custom-'||
+                       substr(asset.thumbnail_relative_path,-21,16)||'.webp'
+                    AND substr(asset.thumbnail_relative_path,-21,16) NOT GLOB '*[^0-9a-f]*'))
+            AND EXISTS (SELECT 1 FROM video_assets v WHERE v.asset_id=asset.id
+                AND v.preparation_state='ready' AND typeof(v.duration_ms)='integer' AND v.duration_ms>=0))"));
+    }
+    format!("asset.status='normal' AND ({media})
            AND asset.import_source IS NOT 'favorite_cover'
            AND typeof(asset.width)='integer' AND asset.width BETWEEN 1 AND 4294967295
            AND typeof(asset.height)='integer' AND asset.height BETWEEN 1 AND 4294967295
            AND length(asset.content_hash)=64 AND instr(asset.content_hash, char(0))=0
            AND asset.content_hash NOT GLOB '*[^0-9a-fA-F]*'
            AND asset.relative_path='assets/'||substr(asset.content_hash,1,2)||'/'||asset.content_hash||'.'||({EXTENSION_SQL})
-           AND asset.thumbnail_relative_path='thumbnails/'||substr(asset.content_hash,1,2)||'/'||asset.content_hash||'.webp'
            AND date(asset.collected_at, 'localtime') IS NOT NULL")
 }
 
@@ -250,12 +331,12 @@ pub struct Group {
     pub count: i32,
 }
 
-// A folder appears only if it or a descendant contains a displayable image.
-// UNION deduplicates membership at each ancestor for cross-linked images.
-pub fn folders(root: &Path) -> Result<Vec<Group>, String> {
+// A folder appears only if it or a descendant contains displayable media.
+// UNION deduplicates membership at each ancestor for cross-linked assets.
+pub fn folders(root: &Path, safe_only: bool) -> Result<Vec<Group>, String> {
     let root = local_root(root)?;
     let (conn, _guards) = open(&root)?;
-    let eligible = eligibility();
+    let eligible = gallery_eligibility(safe_only);
     let sql = format!(
         "WITH RECURSIVE eligible(id) AS MATERIALIZED (
             SELECT asset.id FROM assets AS asset WHERE {eligible}
@@ -331,7 +412,10 @@ fn item_columns() -> String {
                 strftime('%Y-%m-%d %H:%M', asset.collected_at, 'localtime'),
                 coalesce(asset.import_source, ''), strftime('%Y', 'now', 'localtime'),
                 CASE WHEN date(asset.collected_at,'localtime')=date('now','localtime') THEN '오늘'
-                     ELSE strftime('%w',asset.collected_at,'localtime') END"
+                     ELSE strftime('%w',asset.collected_at,'localtime') END,
+                CASE WHEN asset.media_kind='video' THEN
+                     (SELECT duration_ms FROM video_assets WHERE asset_id=asset.id) END,
+                asset.thumbnail_relative_path"
     )
 }
 
@@ -339,19 +423,49 @@ fn read_item(root: &Path, row: &rusqlite::Row<'_>) -> rusqlite::Result<Item> {
     // Reconstruct both paths from allowlisted components, never a raw path.
     let hash: String = row.get(5)?;
     let ext: String = row.get(6)?;
-    if hash.len() != 64
-        || !hash.bytes().all(|c| c.is_ascii_hexdigit())
-        || !matches!(ext.as_str(), "jpg" | "jpeg" | "png" | "webp")
-    {
+    let id: String = row.get(4)?;
+    let duration_ms = row.get::<_, Option<i64>>(17)?.map(|ms| ms as u64);
+    if hash.len() != 64 || !hash.bytes().all(|c| c.is_ascii_hexdigit()) {
         return Err(rusqlite::Error::InvalidQuery);
     }
     let prefix = &hash[..2];
+    let thumbnail = if duration_ms.is_some() {
+        if !matches!(ext.as_str(), "mp4" | "webm" | "mov")
+            || id.is_empty()
+            || !id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+        {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        let path: String = row.get(18)?;
+        let name = path
+            .strip_prefix(&format!("video-media/{id}/"))
+            .ok_or(rusqlite::Error::InvalidQuery)?;
+        if name != "poster.webp"
+            && !name
+                .strip_prefix("custom-")
+                .and_then(|s| s.strip_suffix(".webp"))
+                .is_some_and(|s| s.len() == 16 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+        {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        root.join("video-media").join(&id).join(name)
+    } else {
+        if !matches!(ext.as_str(), "jpg" | "jpeg" | "png" | "webp") {
+            return Err(rusqlite::Error::InvalidQuery);
+        }
+        root.join("thumbnails")
+            .join(prefix)
+            .join(format!("{hash}.webp"))
+    };
     Ok(Item {
         day: row.get(0)?,
         width: row.get(1)?,
         height: row.get(2)?,
         title: row.get(3)?,
-        id: row.get(4)?,
+        id,
+        duration_ms,
         favorite: row.get(7)?,
         filename: row.get(8)?,
         byte_size: row.get::<_, i64>(9)?.max(0) as u64,
@@ -366,16 +480,24 @@ fn read_item(root: &Path, row: &rusqlite::Row<'_>) -> rusqlite::Result<Item> {
             .join("assets")
             .join(prefix)
             .join(format!("{hash}.{ext}")),
-        thumbnail: root
-            .join("thumbnails")
-            .join(prefix)
-            .join(format!("{hash}.webp")),
+        thumbnail,
     })
 }
 
 fn query(root: &Path, q: &Query, id: Option<&str>) -> Result<Vec<Item>, String> {
     let root = local_root(root)?;
-    let eligible = eligibility();
+    let mut eligible = media_scope(q.area != 4 && q.media_filter != 1, q.safe_only);
+    if let Some(range) = q.duration_range() {
+        eligible.push_str(&format!(
+            " AND asset.media_kind='video' AND EXISTS (
+            SELECT 1 FROM video_assets v WHERE v.asset_id=asset.id AND v.duration_ms>={}",
+            range.start
+        ));
+        if range.end != u64::MAX {
+            eligible.push_str(&format!(" AND v.duration_ms<{}", range.end));
+        }
+        eligible.push(')');
+    }
     let (conn, _guards) = open(&root)?;
     let columns = item_columns();
     let area_scope = indices::scope(q)?;
@@ -410,7 +532,7 @@ fn query(root: &Path, q: &Query, id: Option<&str>) -> Result<Vec<Item>, String> 
                       OR instr(lower(asset.creator_name), lower(?2))
                       OR instr(lower(asset.creator_handle), lower(?2)))
            AND (?3=0 OR pilot_favorite)
-           AND ?6 IN (0,1)
+           AND (?6=0 OR (?6=1 AND asset.media_kind='image') OR (?6=2 AND asset.media_kind='video'))
            AND (?7=0
                 OR (?7=1 AND asset.width*5 >= asset.height*4 AND asset.width*4 <= asset.height*5)
                 OR (?7=2 AND asset.width*4 > asset.height*5)

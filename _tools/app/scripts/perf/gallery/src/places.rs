@@ -54,8 +54,12 @@ pub(super) struct Entry {
     pub pictures: Images,
 }
 
-pub(super) fn catalog(root: &std::path::Path, area: i32) -> Result<Vec<Entry>, String> {
-    Ok(library::groups(root, area)?
+pub(super) fn catalog(
+    root: &std::path::Path,
+    area: i32,
+    safe_only: bool,
+) -> Result<Vec<Entry>, String> {
+    Ok(library::groups(root, area, safe_only)?
         .into_iter()
         .map(|mut group| {
             let pictures = Images::Catalog(Arc::new(std::mem::take(&mut group.covers)));
@@ -64,13 +68,14 @@ pub(super) fn catalog(root: &std::path::Path, area: i32) -> Result<Vec<Entry>, S
         .collect())
 }
 
-pub(super) fn samples(area: i32) -> Vec<Entry> {
+pub(super) fn samples(area: i32, safe_only: bool) -> Vec<Entry> {
     let names: &[&str] = if area == 1 { &ARTISTS } else { &ALBUMS };
     names
         .iter()
         .map(|&name| {
             let child = area == 2 && name == ALBUMS[1];
             let ids: Vec<_> = (0..1008)
+                .filter(|&id| !safe_only || (id != 2 && id != 4))
                 .filter(|&id| {
                     if area == 1 {
                         artist(id) == name
@@ -257,6 +262,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
     app.on_request_places(move || {
         let app = weak.unwrap();
         let area = app.get_area();
+        let safe_only = app.get_safe_only();
         let load = matches!(area, 1 | 2) && !app.get_private_mode();
         let revision = {
             let mut view = state.borrow_mut();
@@ -273,7 +279,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
             return;
         }
         let Some(root) = root.clone() else {
-            state.borrow_mut().entries = samples(area);
+            state.borrow_mut().entries = samples(area, safe_only);
             app.set_places_count(state.borrow().entries.len() as i32);
             app.set_places_loading(false);
             app.invoke_filter_places(app.get_place_filter());
@@ -283,7 +289,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
         let state = state.clone();
         let (tx, rx) = futures_channel::oneshot::channel();
         std::thread::spawn(move || {
-            let _ = tx.send(catalog(&root, area));
+            let _ = tx.send(catalog(&root, area, safe_only));
         });
         slint::spawn_local(async move {
             let rows = rx.await.unwrap_or_else(|_| Err(String::new()));

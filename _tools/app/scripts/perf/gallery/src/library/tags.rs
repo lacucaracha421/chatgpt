@@ -1,5 +1,5 @@
 //! Read-only counterpart of auto_tags.rs and autoTagModel.ts.
-use super::{eligibility, local_root, open, CATALOG_ERROR};
+use super::{gallery_eligibility, local_root, open, CATALOG_ERROR};
 use std::path::Path;
 
 pub const DICTIONARY: &str = include_str!("../../../../../src/autotags/dictionaryData.json");
@@ -81,10 +81,10 @@ fn read_tag(row: &rusqlite::Row<'_>) -> rusqlite::Result<Tag> {
     })
 }
 
-pub fn vocabulary(root: &Path) -> Result<Vec<(Tag, i32)>, String> {
+pub fn vocabulary(root: &Path, safe_only: bool) -> Result<Vec<(Tag, i32)>, String> {
     let root = local_root(root)?;
     let (conn, _guards) = open(&root)?;
-    let eligible = eligibility();
+    let eligible = gallery_eligibility(safe_only);
     let matches = visible("asset_id IN eligible", "?1");
     // Materialize eligible IDs once. Group exact keys before attaching labels,
     // so two tags with the same translation never merge.
@@ -106,10 +106,10 @@ pub fn vocabulary(root: &Path) -> Result<Vec<(Tag, i32)>, String> {
         .map_err(|_| CATALOG_ERROR.into())
 }
 
-pub fn tags(root: &Path, id: &str) -> Result<Vec<Tag>, String> {
+pub fn tags(root: &Path, id: &str, safe_only: bool) -> Result<Vec<Tag>, String> {
     let root = local_root(root)?;
     let (conn, _guards) = open(&root)?;
-    let eligible = eligibility();
+    let eligible = gallery_eligibility(safe_only);
     let matches = visible("asset_id=?2", "?1");
     let sql = format!(
         "WITH {LABELS}

@@ -1,5 +1,6 @@
 use super::{
-    eligibility, flatten, item_columns, local_root, open, read_item, Group, Query, CATALOG_ERROR,
+    flatten, gallery_eligibility, item_columns, local_root, open, read_item, Group, Query,
+    CATALOG_ERROR,
 };
 use std::{collections::HashMap, path::Path};
 
@@ -26,10 +27,10 @@ pub(super) fn scope(q: &Query) -> Result<&'static str, &'static str> {
     }
 }
 
-fn albums() -> String {
-    let eligible = eligibility();
+fn albums(safe_only: bool) -> String {
+    let eligible = gallery_eligibility(safe_only);
     let columns = item_columns();
-    // UNION counts an image only once when linked to siblings or an ancestor.
+    // UNION counts an asset only once when linked to siblings or an ancestor.
     format!(
         "WITH RECURSIVE memberships(album_id,asset_id,collected_at) AS (
             SELECT link.album_id,asset.id,asset.collected_at
@@ -52,8 +53,8 @@ fn albums() -> String {
     )
 }
 
-fn artists() -> String {
-    let eligible = eligibility();
+fn artists(safe_only: bool) -> String {
+    let eligible = gallery_eligibility(safe_only);
     let columns = item_columns();
     // Match migration 0111 for known creators. Build the excluded ID set once:
     // the bundled SQLite otherwise rescans the view's exclusions for every asset.
@@ -118,10 +119,10 @@ fn account_label(key: &str) -> &str {
         .unwrap_or(key)
 }
 
-pub fn groups(root: &Path, area: i32) -> Result<Vec<Group>, String> {
+pub fn groups(root: &Path, area: i32, safe_only: bool) -> Result<Vec<Group>, String> {
     let sql = match area {
-        1 => artists(),
-        2 => albums(),
+        1 => artists(safe_only),
+        2 => albums(safe_only),
         _ => return Err(CATALOG_ERROR.into()),
     };
     let root = local_root(root)?;

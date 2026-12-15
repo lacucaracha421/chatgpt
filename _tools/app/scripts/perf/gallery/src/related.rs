@@ -107,11 +107,11 @@ impl Related {
             tags: Ok(tags),
         }
     }
-    pub fn catalog(root: &std::path::Path, id: &str) -> Self {
+    pub fn catalog(root: &std::path::Path, id: &str, safe_only: bool) -> Self {
         Self {
-            post: library::siblings(root, id)
+            post: library::siblings(root, id, safe_only)
                 .map(|items| (!items.is_empty()).then(|| Images::Catalog(Arc::new(items)))),
-            tags: library::tags(root, id),
+            tags: library::tags(root, id, safe_only),
         }
     }
 
@@ -163,6 +163,7 @@ impl Related {
         app.set_siblings(ModelRc::from(Rc::new(VecModel::from(rows))));
         let weak = app.as_weak();
         let session = app.get_session();
+        let safe_only = app.get_safe_only();
         let ticket = version.load(Ordering::Relaxed);
         std::thread::spawn(move || {
             for i in 0..count {
@@ -175,6 +176,7 @@ impl Related {
                 let current = version.clone();
                 let _ = weak.upgrade_in_event_loop(move |app| {
                     if current.load(Ordering::Relaxed) != ticket
+                        || app.get_safe_only() != safe_only
                         || app.get_session() != session
                         || app.get_facts_index() != index as i32
                     {

@@ -21,7 +21,12 @@ fn hidden(app: &Trial, id: i32) -> bool {
 }
 
 fn allow_original(app: &Trial, id: i32) -> bool {
-    (0..app.get_total()).contains(&id) && !hidden(app, id) && id != app.get_video_index()
+    (0..app.get_total()).contains(&id)
+        && !hidden(app, id)
+        && app
+            .get_video_lengths()
+            .row_data(id as usize)
+            .is_some_and(|s| s.is_empty())
 }
 
 fn read_media(

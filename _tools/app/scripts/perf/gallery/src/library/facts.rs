@@ -1,5 +1,5 @@
 //! Additional inspector fields for the selected, still eligible asset only.
-use super::{eligibility, local_root, open, CATALOG_ERROR};
+use super::{gallery_eligibility, local_root, open, CATALOG_ERROR};
 use std::path::Path;
 
 #[derive(Default)]
@@ -30,13 +30,13 @@ fn source_url(value: &str) -> String {
     }
 }
 
-pub fn facts(root: &Path, id: &str) -> Result<Facts, String> {
+pub fn facts(root: &Path, id: &str, safe_only: bool) -> Result<Facts, String> {
     let root = local_root(root)?;
     let (mut conn, _guards) = open(&root)?;
     // Read the selection and its artist from the same snapshot, even if the
     // main app changes an asset's status or artist while the panel is opening.
     let tx = conn.transaction().map_err(|_| CATALOG_ERROR)?;
-    let eligible = eligibility();
+    let eligible = gallery_eligibility(safe_only);
     let sql = format!(
         "WITH RECURSIVE paths(id,name,path) AS (
             SELECT id,name,name FROM classification_entries WHERE parent_id IS NULL

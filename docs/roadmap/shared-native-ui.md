@@ -168,6 +168,16 @@ lists controls and shortcuts. The trial stays separate from the shipping app.
   separate minimize check failed before minimization. Recheck it with the
   trial active. Audible output and a real Explorer drop remain unverified.
 
+### Mixed media in the PC gallery
+
+The Windows pilot now lists prepared local videos alongside images. The
+media switch and view menu combine video duration, aspect and sort order.
+The optional NSFW filter limits the gallery, folders, artist and album
+indices and related media to general-rated images. It starts off. Home's
+saved-image calendar retains its image scope. Video tiles play muted on
+hover and use the shared player in the viewer. Editing the catalog, seeking
+from a tile and retrying media preparation remain outside this step.
+
 ### Artists, albums and unfiled assets
 
 The Windows trial adds two searchable indices and an unfiled gallery.
@@ -175,7 +185,7 @@ Artist and album cards share the sidebar's selection. Back returns from a
 gallery to its filtered index. The artist feature follows list order and
 shows the first and last eligible save dates. Daily recommendations, the
 main artist threshold, pin editing and classification actions remain open.
-The trial still limits live results to eligible general images.
+The results below used the earlier general-rated image scope.
 
 On 2026-12-15 the bundled SQLite engine repeatedly scanned excluded assets
 when listing artists through the scope view. The index now gathers excluded

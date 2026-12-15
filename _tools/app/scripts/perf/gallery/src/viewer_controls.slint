@@ -62,7 +62,7 @@ export component ViewerControls inherits Rectangle {
     in property <bool> private-mode;
     in property <bool> hidden-item;
     in property <int> masked-index: -1;
-    in property <int> video-index: -1;
+    in property <[string]> video-lengths;
     in property <[image]> previews;
     in property <image> original;
     in property <image> video-frame;
@@ -93,7 +93,8 @@ export component ViewerControls inherits Rectangle {
     public function begin-edit() { caption.begin-edit(); }
     public function cancel-edit() { caption.cancel-edit(); }
 
-    private property <bool> video: current >= 0 && (order.length > 0 ? order[current] : current) == video-index && !hidden-item;
+    private property <int> item: current < 0 ? -1 : order.length > 0 ? order[current] : current;
+    private property <bool> video: item >= 0 && video-lengths[item] != "" && !hidden-item;
     private property <bool> playing: video && !paused && !video-error;
     // Mirror the PC viewerZones sizes, including minimums for the docked stage.
     private property <bool> pointing: stage.has-hover && !stage.pressed;
@@ -116,7 +117,7 @@ export component ViewerControls inherits Rectangle {
     }
     if root.video: Image {
         width: parent.width; height: parent.height;
-        source: root.frame-number > 0 ? root.video-frame : root.previews[root.video-index];
+        source: root.frame-number > 0 ? root.video-frame : root.previews[root.item];
         image-fit: contain;
     }
     if root.hidden-item || (root.video && root.video-error): Text {
@@ -173,7 +174,7 @@ export component ViewerControls inherits Rectangle {
             animate opacity { duration: root.reduced-motion ? 0ms : 200ms; easing: ease-out; }
             y: stage.height - self.height - 12px; height: 140px; width: stage.width;
             current: root.current; total: root.total; previews: root.previews; order: root.order;
-            private-mode: root.private-mode; masked-index: root.masked-index; video-index: root.video-index;
+            private-mode: root.private-mode; masked-index: root.masked-index; video-lengths: root.video-lengths;
             open(index) => { root.open(index); }
         }
 
