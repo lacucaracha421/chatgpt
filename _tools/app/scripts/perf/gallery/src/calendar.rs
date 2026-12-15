@@ -1,4 +1,4 @@
-//! Local calendar dates and saved-image heat for the PC Home trial.
+//! Local calendar dates and saved-image counts for the PC Home trial.
 use super::CalendarDay;
 use chrono::{Datelike, Days, Months, NaiveDate, Weekday};
 use std::collections::BTreeMap;
@@ -42,16 +42,12 @@ pub fn grid(
     let end = start + Days::new(41);
     let holidays: BTreeMap<_, _> = (start.year()..=end.year()).flat_map(holidays).collect();
     let mut days = Vec::with_capacity(42);
-    let mut positive = Vec::new();
     for date in start.iter_days().take(42) {
         let count = if date <= today {
             counts.get(&date).copied().unwrap_or_default()
         } else {
             0
         };
-        if count > 0 {
-            positive.push(count);
-        }
         let mut day = CalendarDay {
             date: date.to_string().into(),
             number: date.day() as i32,
@@ -59,19 +55,11 @@ pub fn grid(
             in_month: date.month() == selected.month(),
             today: date == today,
             count,
-            heat: 0,
             holiday: holidays.get(&date).cloned().unwrap_or_default().into(),
             ..Default::default()
         };
         releases.summarize(&mut day, date);
         days.push(day);
-    }
-    // Match homeMonthModel.savedHeat over all six visible weeks. Ties share
-    // the rank of the first occurrence and zero never enters the distribution.
-    positive.sort_unstable();
-    for day in days.iter_mut().filter(|d| d.count > 0) {
-        let below = positive.partition_point(|&count| count < day.count);
-        day.heat = 1 + (8 * below / positive.len()) as i32;
     }
     days
 }

@@ -350,8 +350,11 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
         );
         app.invoke_close_viewer();
         app.invoke_navigate_back();
-        ready(app, || app.get_home_open() && !app.get_home_loading()).await;
+        // Check before yielding. Waiting for the refresh would miss the blank frame.
+        assert!(app.get_home_open() && !app.get_home_loading() && !app.get_day_loading());
         assert_eq!(app.get_month_view().date, saved.date);
+        assert_eq!(app.get_month_view().count, saved.count);
+        assert_eq!(app.get_home_previews().row_data(0).unwrap().title, title);
         println!("Home totals, stable preview, day page and return passed.");
     }
     app.invoke_toggle_privacy();

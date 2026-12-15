@@ -4,7 +4,7 @@ import { Action } from "controls.slint";
 
 export struct CalendarDay {
     date: string, number: int, weekday: int, in-month: bool, today: bool,
-    count: int, heat: int, holiday: string, agenda-extra: int,
+    count: int, holiday: string, agenda-extra: int,
     has-memo: bool, memo-title: string, payment: string,
     covers: [image],
     release-title: string, release-kind: string, release-count: int, release-rows: [ReleaseRow]
@@ -92,7 +92,6 @@ component MonthCell inherits Rectangle {
     in property <bool> reduced-motion;
     callback choose();
     callback open-day();
-    private property <[float]> heat-opacity: [0.0,0.02,0.04,0.05,0.07,0.08,0.10,0.11,0.13];
     private property <bool> weekend: day.weekday == 0 || day.weekday == 6;
     in property <bool> dense;
     in property <bool> short-grid;
@@ -102,10 +101,6 @@ component MonthCell inherits Rectangle {
     background: selected ? Graphite.control : hit.pressed ? Graphite.pressed : hit.has-hover ? Graphite.hover : weekend ? #222226 : Graphite.bg;
     animate background { duration: root.reduced-motion ? 0ms : 90ms; }
     clip: true;
-    if root.day.heat > 0 && !root.selected && !hit.has-hover: Rectangle {
-        background: Graphite.teal;
-        opacity: root.day.in-month ? root.heat-opacity[root.day.heat] : 0.02;
-    }
     Rectangle {
         opacity: root.day.in-month ? 1 : 0.62;
         date := Rectangle {

@@ -323,6 +323,14 @@ pub fn run(app: &Trial, folder: PathBuf) {
                 .any(|day| day.covers.iter().any(|cover| cover.size().width > 0))
         })
         .await;
+        // Switch to Assets and back without giving a new Home read time to complete.
+        click(app, 65., 114., Left);
+        assert!(!app.get_home_open());
+        click(app, 26., 114., Left);
+        assert!(app.get_home_open() && !app.get_home_loading());
+        assert_eq!(app.get_month_view().releases.row_count(), 2);
+        assert_eq!(app.get_home_previews().row_count(), 9);
+        capture(app, &folder.join("home-return.jpg"));
         click(app, 72., 360., Left);
         window.dispatch_event(WindowEvent::KeyPressed {
             text: "읽을 책".into(),

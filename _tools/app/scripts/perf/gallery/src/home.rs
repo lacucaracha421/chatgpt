@@ -88,8 +88,13 @@ struct State {
     notes: Notes,
     scratch: Option<Notes>,
     account_epoch: usize,
+    // Snapshot reads and selected-day previews have independent lifetimes.
+    loaded: bool,
+    reading: bool,
+    snapshot_epoch: usize,
     dates: Dates,
     releases: Schedule,
+    preview_date: Option<NaiveDate>,
     keys: Vec<String>,
     version: Arc<AtomicUsize>,
 }
@@ -218,7 +223,7 @@ fn attention(app: &Trial, result: Result<Vec<(String, String, String, String)>, 
             "홈을 다시 열어 주세요.".into(),
         )]
     });
-    let (items, messages): (Vec<_>, Vec<_>) = rows
+    let (mut items, mut messages): (Vec<_>, Vec<_>) = rows
         .into_iter()
         .map(|(label, detail, count, body)| {
             (
@@ -231,22 +236,30 @@ fn attention(app: &Trial, result: Result<Vec<(String, String, String, String)>, 
             )
         })
         .unzip();
+    // The user can open account notes while the local calendar is loading.
+    let previous = app.get_local_task_count() as usize;
     app.set_local_task_count(items.len() as i32);
+    items.extend(app.get_attention().iter().skip(previous));
+    messages.extend(app.get_task_messages().iter().skip(previous));
     app.set_attention(model(items));
     app.set_task_messages(model(messages));
 }
 
-fn render(app: &Trial, state: &Rc<RefCell<State>>) {
+fn render(app: &Trial, state: &Rc<RefCell<State>>, revalidate: bool) {
     let mut data = state.borrow_mut();
     let version = data.version.clone();
     let ticket = version.fetch_add(1, Ordering::Relaxed) + 1;
-    data.keys.clear();
     let load = data.dates.contains_key(&data.selected);
+    let keep = load && data.preview_date == Some(data.selected);
+    if !keep {
+        data.preview_date = None;
+        data.keys.clear();
+        app.set_home_previews(Default::default());
+    }
     present(app, &mut data);
-    app.set_home_previews(Default::default());
     app.set_day_failed(false);
-    app.set_day_loading(load);
-    if !load {
+    app.set_day_loading(load && !keep);
+    if !load || (keep && !revalidate) {
         return;
     }
     let date = data.selected;
@@ -271,12 +284,14 @@ fn render(app: &Trial, state: &Rc<RefCell<State>>) {
             let Some(app) = weak.upgrade() else {
                 return;
             };
-            if !visible(&app) || version.load(Ordering::Relaxed) != ticket {
+            if app.get_private_mode() || version.load(Ordering::Relaxed) != ticket {
                 return;
             }
             match result {
                 Ok(Ok(rows)) => {
                     let mut data = state.borrow_mut();
+                    data.preview_date = Some(date);
+                    data.keys.clear();
                     let rows = rows
                         .into_iter()
                         .map(|(key, title, rgb)| {
@@ -289,7 +304,13 @@ fn render(app: &Trial, state: &Rc<RefCell<State>>) {
                         .collect();
                     app.set_home_previews(model(rows));
                 }
-                _ => app.set_day_failed(true),
+                _ => {
+                    let mut data = state.borrow_mut();
+                    data.preview_date = None;
+                    data.keys.clear();
+                    app.set_home_previews(Default::default());
+                    app.set_day_failed(true);
+                }
             }
             app.set_day_loading(false);
         })
@@ -297,50 +318,92 @@ fn render(app: &Trial, state: &Rc<RefCell<State>>) {
     });
 }
 
-fn refresh(app: &Trial, state: &Rc<RefCell<State>>) {
-    let mut data = state.borrow_mut();
-    let ticket = data.version.fetch_add(1, Ordering::Relaxed) + 1;
-    data.keys.clear();
-    data.dates.clear();
-    data.releases = Schedule::default();
-    app.set_release_rows(Default::default());
-    app.set_releases_failed(false);
-    app.set_home_previews(Default::default());
+fn clear_account(app: &Trial, data: &mut State) {
     data.account_epoch += 1;
-    if let Some(scratch) = data.scratch.take() {
-        data.notes = scratch;
-    }
     app.set_notes_connected(false);
     app.set_notes_loading(false);
     app.set_notes_status(Default::default());
-    app.set_local_task_count(0);
-    app.set_month_view(Default::default());
-    super::home_covers::load(app, data.root.as_deref());
-    app.set_quick_memo(Default::default());
-    app.set_day_memo(Default::default());
-    app.set_payments(Default::default());
-    app.set_attention(Default::default());
-    app.set_task_messages(Default::default());
-    app.set_home_failed(false);
-    app.set_day_failed(false);
-    app.set_day_loading(false);
-    app.set_home_loading(visible(app));
+    if let Some(scratch) = data.scratch.take() {
+        data.notes = scratch;
+        let local = app.get_local_task_count() as usize;
+        app.set_attention(model(app.get_attention().iter().take(local).collect()));
+        app.set_task_messages(model(app.get_task_messages().iter().take(local).collect()));
+        if !app.get_private_mode() {
+            present(app, data);
+        }
+    }
+}
+
+fn refresh(app: &Trial, state: &Rc<RefCell<State>>) {
+    let mut data = state.borrow_mut();
+    app.set_release_rows(Default::default());
     if !visible(app) {
+        clear_account(app, &mut data);
+    }
+    if app.get_private_mode() {
+        data.version.fetch_add(1, Ordering::Relaxed);
+        data.snapshot_epoch += 1;
+        data.reading = false;
+        data.loaded = false;
+        data.preview_date = None;
+        data.keys.clear();
+        data.dates.clear();
+        data.releases = Schedule::default();
+        app.set_home_previews(Default::default());
+        app.set_month_view(Default::default());
+        super::home_covers::load(app, data.root.as_deref());
+        app.set_quick_memo(Default::default());
+        app.set_day_memo(Default::default());
+        app.set_payments(Default::default());
+        app.set_local_task_count(0);
+        app.set_attention(Default::default());
+        app.set_task_messages(Default::default());
+        app.set_releases_failed(false);
+        app.set_home_failed(false);
+        app.set_day_failed(false);
+        app.set_day_loading(false);
+        app.set_home_loading(false);
+        return;
+    }
+    if !app.get_home_open() {
+        if !data.loaded {
+            drop(data);
+            read_snapshot(app, state);
+        }
         return;
     }
     if data.root.is_some() {
         data.today = Local::now().date_naive();
-    }
-    present(app, &mut data);
-    let Some(root) = data.root.clone() else {
+    } else if !data.loaded {
         attention(app, library::attention::read(None));
         data.dates = sample_counts();
         data.releases = Schedule::load(None).unwrap();
+        data.loaded = true;
+    }
+    app.set_home_failed(false);
+    app.set_home_loading(!data.loaded);
+    if data.loaded {
         drop(data);
-        app.set_home_loading(false);
-        render(app, state);
+        render(app, state, false);
+    } else {
+        present(app, &mut data);
+        drop(data);
+    }
+    read_snapshot(app, state);
+}
+
+// Warm only local data. Account access still requires an explicit user action.
+// An ordinary tab change can reuse a pending read, even after changing dates.
+fn read_snapshot(app: &Trial, state: &Rc<RefCell<State>>) {
+    let mut data = state.borrow_mut();
+    if data.reading || app.get_private_mode() {
+        return;
+    }
+    let Some(root) = data.root.clone() else {
         return;
     };
+    data.reading = true;
+    let epoch = data.snapshot_epoch;
     let state = state.clone();
     let weak = app.as_weak();
     let (tx, rx) = futures_channel::oneshot::channel();
@@ -357,22 +420,31 @@ fn refresh(app: &Trial, state: &Rc<RefCell<State>>) {
             return;
         };
         let mut data = state.borrow_mut();
-        if !visible(&app) || data.version.load(Ordering::Relaxed) != ticket {
+        if app.get_private_mode() || data.snapshot_epoch != epoch {
             return;
         }
+        data.reading = false;
         app.set_home_loading(false);
         match result {
             Ok((Ok(mut saved), releases, tasks)) => {
-                attention(&app, tasks);
+                // Keep the open review's row index stable.
+                if app.get_task_index() < 0 {
+                    attention(&app, tasks);
+                }
                 app.set_releases_failed(releases.is_err());
-                data.releases = releases.unwrap_or_default();
-                let today = data.today;
-                saved.retain(|date, _| *date <= today);
+                if let Ok(releases) = releases {
+                    data.releases = releases;
+                }
+                saved.retain(|date, _| *date <= data.today);
                 data.dates = saved;
-                drop(data);
-                render(&app, &state);
+                data.loaded = true;
+                if visible(&app) {
+                    drop(data);
+                    render(&app, &state, true);
+                }
             }
-            _ => app.set_home_failed(true),
+            _ if !data.loaded && visible(&app) => app.set_home_failed(true),
+            _ => {}
         }
     })
     .unwrap();
@@ -395,27 +467,27 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
         fixture,
         today,
         selected: today,
+        loaded: false,
+        reading: false,
+        snapshot_epoch: 0,
         dates: Dates::new(),
         releases: Schedule::default(),
+        preview_date: None,
         keys: Vec::new(),
         version: Default::default(),
     }));
+    read_snapshot(app, &state);
     let weak = app.as_weak();
     let account = state.clone();
     app.on_account_notes(move || {
         let app = weak.unwrap();
-        if !visible(&app) || app.get_home_loading() || app.get_notes_loading() {
+        if !visible(&app) || app.get_notes_loading() {
             return;
         }
         let mut data = account.borrow_mut();
         app.set_notes_status(Default::default());
-        let local = app.get_local_task_count() as usize;
-        if let Some(notes) = data.scratch.take() {
-            data.notes = notes;
-            app.set_notes_connected(false);
-            app.set_attention(model(app.get_attention().iter().take(local).collect()));
-            app.set_task_messages(model(app.get_task_messages().iter().take(local).collect()));
-            present(&app, &mut data);
+        if data.scratch.is_some() {
+            clear_account(&app, &mut data);
             return;
         }
         let Some(root) = data.root.clone() else {
@@ -451,6 +523,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
                 app.set_notes_status(format!("읽지 못한 메모 {unreadable}건").into());
             }
             present(&app, &mut data);
+            let local = app.get_local_task_count() as usize;
             let mut items: Vec<_> = app.get_attention().iter().take(local).collect();
             let mut messages: Vec<_> = app.get_task_messages().iter().take(local).collect();
             let prefix = data.today.format("%Y-%m").to_string();
@@ -631,6 +704,6 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
             return;
         }
         drop(data);
-        render(&app, &state);
+        render(&app, &state, false);
     });
 }

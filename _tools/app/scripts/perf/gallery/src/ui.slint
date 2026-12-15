@@ -641,7 +641,8 @@ export component Trial inherits Window {
         private-mode = !private-mode;
         if works-open {read-works();}
         open-preview = "";
-        if home-open {home-action(HomeAction.refresh,"",0);}
+        // The last calendar can still be cached while another tab is open.
+        home-action(HomeAction.refresh,"",0);
         privacy-changed(private-mode);
         if (indexed) { request-places(); }
         if (!private-mode && library) {request-folders();}
@@ -919,7 +920,7 @@ export component Trial inherits Window {
         if root.home-open && !root.private-mode: HomeLinks {
             library: root.library;
             notes-connected: root.notes-connected; notes-status: root.notes-status;
-            notes-loading: root.notes-loading || root.home-loading;
+            notes-loading: root.notes-loading;
             connect => {keys.focus(); root.account-notes();}
             quick: root.quick-memo; edit(value) => {root.edit-memo("",value);}
             done => {keys.focus();}

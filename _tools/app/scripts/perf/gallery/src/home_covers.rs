@@ -31,7 +31,7 @@ thread_local! {
 // images synchronously and keep the worker if the same works are visible.
 pub fn load(app: &Trial, root: Option<&Path>) {
     let view = app.get_month_view();
-    let visible = app.get_home_open() && !app.get_private_mode();
+    let visible = !app.get_private_mode();
     let mut requested = HashSet::new();
     let mut queue = Vec::new();
     if visible {
@@ -116,10 +116,7 @@ pub fn load(app: &Trial, root: Option<&Path>) {
                 let stale = cancelled.clone();
                 if weak
                     .upgrade_in_event_loop(move |app| {
-                        if stale.load(Ordering::Relaxed)
-                            || app.get_private_mode()
-                            || !app.get_home_open()
-                        {
+                        if stale.load(Ordering::Relaxed) || app.get_private_mode() {
                             return;
                         }
                         let image = Image::from_rgba8(pixels);
