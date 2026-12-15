@@ -75,6 +75,113 @@ fn artist_choice(artist: ArtistSummary) -> (String, String) {
 }
 
 impl MemoEditor {
+    /// Only the three source fields shown by the PC inspector are editable.
+    /// Compare the draft base under the exclusive desktop lease, then reuse
+    /// the original validation, publication signals and the original publication date.
+    pub fn edit_creator(
+        &self,
+        id: &str,
+        expected: &[String; 3],
+        values: [String; 3],
+    ) -> Result<(), &'static str> {
+        let asset = self.0.get_asset(id).map_err(edit_error)?;
+        let stored = [
+            asset.creator_name.unwrap_or_default(),
+            asset.creator_handle.unwrap_or_default(),
+            asset.creator_url.unwrap_or_default(),
+        ];
+        if &stored != expected {
+            return Err(STALE);
+        }
+        let [name, handle, url] = values;
+        self.0
+            .update_asset_metadata(crate::library::models::AssetMetadataPatch {
+                asset_id: id.to_owned(),
+                source_published_at: asset.source_published_at,
+                creator_name: Some(name),
+                creator_handle: Some(handle),
+                creator_url: Some(url),
+            })
+            .map(|_| ())
+            .map_err(|error| match error {
+                LibraryError::InvalidCreatorUrl => {
+                    "제작자 URL은 http:// 또는 https://로 시작해야 해요."
+                }
+                LibraryError::InvalidSourcePublishedAt => "기존 게시일을 확인해 주세요.",
+                other => edit_error(other),
+            })
+    }
+
+    /// Move a sibling without reparenting. Keep every other branch, hidden
+    /// sibling and pinned ID in the desktop picker display preference.
+    pub fn reorder_asset_folders(
+        &self,
+        source: &str,
+        target: &str,
+        after: bool,
+        visible: &[String],
+    ) -> Result<(), &'static str> {
+        use rusqlite::OptionalExtension;
+        #[derive(serde::Deserialize, Default)]
+        #[serde(rename_all = "camelCase")]
+        struct Display {
+            classification_order_ids: Vec<String>,
+            pinned_classification_ids: Vec<String>,
+        }
+        if source == target {
+            return Err(STALE);
+        }
+        let db = self.0.connection().map_err(edit_error)?;
+        let raw: Option<String> = db
+            .query_row(
+                "SELECT value FROM notes_state WHERE key='pickerDisplay'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|_| READ_ERROR)?;
+        let mut display: Display = raw
+            .as_deref()
+            .map(serde_json::from_str)
+            .transpose()
+            .map_err(|_| READ_ERROR)?
+            .unwrap_or_default();
+        let mut siblings: Vec<String> = db
+            .prepare(
+                "SELECT id FROM classification_entries WHERE parent_id IS
+            (SELECT parent_id FROM classification_entries WHERE id=?1)
+            ORDER BY name COLLATE NOCASE,id",
+            )
+            .and_then(|mut q| q.query_map([source], |r| r.get(0))?.collect())
+            .map_err(|_| READ_ERROR)?;
+        drop(db);
+        let order = &mut display.classification_order_ids;
+        let ranks: HashMap<_, _> = order.iter().enumerate().map(|(i, id)| (id, i)).collect();
+        siblings.sort_by_key(|id| ranks.get(id).copied().unwrap_or(usize::MAX));
+        let shown: std::collections::HashSet<_> = visible.iter().map(String::as_str).collect();
+        if !shown.contains(source)
+            || !shown.contains(target)
+            || !siblings
+                .iter()
+                .filter(|id| shown.contains(id.as_str()))
+                .eq(visible.iter())
+        {
+            return Err(STALE);
+        }
+        siblings.retain(|id| id != source);
+        let at = siblings.iter().position(|id| id == target).ok_or(STALE)?;
+        siblings.insert(at + usize::from(after), source.to_owned());
+        let replaced: std::collections::HashSet<_> = siblings.iter().collect();
+        order.retain(|id| !replaced.contains(id));
+        order.extend(siblings);
+        self.0
+            .save_picker_display(
+                display.classification_order_ids,
+                display.pinned_classification_ids,
+            )
+            .map_err(edit_error)
+    }
+
     /// Resolve all destinations independently of the currently loaded gallery page.
     /// A character value is a one-element request array with the original fingerprint.
     pub fn asset_targets(&self, op: &str) -> Result<Targets, &'static str> {
@@ -348,5 +455,89 @@ mod tests {
             assert_eq!(folders.len(), 1);
             assert_eq!(folders[0].id, child.id);
         }
+    }
+
+    #[test]
+    fn creator_edits_preserve_post_date_and_reject_stale_inspectors() {
+        let (_temp, editor, ids) = selection();
+        let id = &ids[0];
+        let date = "2026-05-01T10:00:00Z";
+        editor
+            .0
+            .update_asset_metadata(crate::library::models::AssetMetadataPatch {
+                asset_id: id.clone(),
+                source_published_at: Some(date.into()),
+                creator_name: None,
+                creator_handle: None,
+                creator_url: None,
+            })
+            .unwrap();
+        editor
+            .edit_creator(
+                id,
+                &Default::default(),
+                ["New".into(), "".into(), "https://example.org/user".into()],
+            )
+            .unwrap();
+        assert!(editor
+            .edit_creator(id, &Default::default(), Default::default())
+            .is_err());
+        let updated = editor.0.get_asset(id).unwrap();
+        assert_eq!(updated.source_published_at.as_deref(), Some(date));
+        assert_eq!(updated.creator_name.as_deref(), Some("New"));
+    }
+
+    #[test]
+    fn folder_reorder_keeps_pins_and_unrelated_entries() {
+        let (_temp, editor, _) = selection();
+        let parent = editor
+            .0
+            .create_classification(CreateClassification {
+                kind: ClassificationKind::Root,
+                name: "Parent".into(),
+                parent_id: None,
+            })
+            .unwrap()
+            .id;
+        let make = |name: &str| {
+            editor
+                .0
+                .create_classification(CreateClassification {
+                    kind: ClassificationKind::Work,
+                    name: name.into(),
+                    parent_id: Some(parent.clone()),
+                })
+                .unwrap()
+                .id
+        };
+        let (a, b, c) = (make("A"), make("B"), make("C"));
+        editor
+            .0
+            .save_picker_display(
+                vec![parent.clone(), a.clone(), b.clone(), c.clone()],
+                vec![b.clone()],
+            )
+            .unwrap();
+        let visible = [a.clone(), c.clone()];
+        editor
+            .reorder_asset_folders(&c, &a, false, &visible)
+            .unwrap();
+        assert!(editor
+            .reorder_asset_folders(&c, &a, false, &visible)
+            .is_err());
+        let db = editor.0.connection().unwrap();
+        let raw: String = db
+            .query_row(
+                "SELECT value FROM notes_state WHERE key='pickerDisplay'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let result: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(
+            result["classificationOrderIds"],
+            serde_json::json!([parent, c, a, b])
+        );
+        assert_eq!(result["pinnedClassificationIds"], serde_json::json!([b]));
     }
 }
