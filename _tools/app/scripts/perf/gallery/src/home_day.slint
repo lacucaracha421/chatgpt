@@ -70,6 +70,7 @@ export component HomeDay inherits Rectangle {
     in property <bool> reduced-motion;
     in property <[ReleaseRow]> releases;
     callback release(int);
+    callback work(string);
     in property <string> day-memo;
     in property <bool> notes-connected;
     in property <[AttentionRow]> attention;
@@ -168,32 +169,41 @@ export component HomeDay inherits Rectangle {
                 }
                 if root.releases.length > 0 && root.openness > 0: Rectangle {
                     y: 36px; height: root.release-height - 44px; clip: true;
-                    for entry[i] in root.releases: DayAction {
+                    for entry[i] in root.releases: Rectangle {
                         x: root.inset - 6px; y: i * root.row-height; width: root.inner + 12px; height: root.row-height;
-                        label: entry.kind + " " + entry.title + " " + entry.detail;
-                        reveal(y, h) => { root.reveal(y, h); }
-                        activate => { root.release(i); }
-                        shortcut(e) => { root.shortcut(e) }
-                        Path {
-                            x: 6px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
-                            stroke: Graphite.secondary; stroke-width: 1.2px; fill: transparent;
-                            commands: entry.kind == "만화" ? "M1 3Q4 1 8 3Q12 1 15 3V14Q12 12 8 14Q4 12 1 14Z M8 3V14" :
-                                entry.kind == "게임" ? "M3 4H13L15 13H13L10 10H6L3 13H1Z M4 7H8M6 5V9M10 8H11M12 6H13" :
-                                entry.kind == "영화" ? "M1 2H15V14H1Z M4 2V14M12 2V14M1 6H4M1 10H4M12 6H15M12 10H15" :
-                                "M1 2H15V11H1Z M8 11V14M4 14H12";
+                        DayAction {
+                            x: 0px; width: parent.width - 36px;
+                            label: entry.kind + " " + entry.title + " " + entry.detail;
+                            reveal(y, h) => { root.reveal(y, h); }
+                            activate => { root.work(entry.work-id); }
+                            shortcut(e) => { root.shortcut(e) }
+                            Path {
+                                x: 6px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
+                                stroke: Graphite.secondary; stroke-width: 1.2px; fill: transparent;
+                                commands: entry.kind == "만화" ? "M1 3Q4 1 8 3Q12 1 15 3V14Q12 12 8 14Q4 12 1 14Z M8 3V14" :
+                                    entry.kind == "게임" ? "M3 4H13L15 13H13L10 10H6L3 13H1Z M4 7H8M6 5V9M10 8H11M12 6H13" :
+                                    entry.kind == "영화" ? "M1 2H15V14H1Z M4 2V14M12 2V14M1 6H4M1 10H4M12 6H15M12 10H15" :
+                                    "M1 2H15V11H1Z M8 11V14M4 14H12";
+                            }
+                            Text {
+                                x: 30px; y: 3px; height: 24px; width: parent.width - 54px;
+                                text: entry.title; font-size: Graphite.body; color: Graphite.ink; font-weight: 600; vertical-alignment: center; overflow: elide;
+                            }
+                            Text {
+                                x: 30px; y: 26px; height: 20px; width: parent.width - 54px;
+                                text: entry.kind + (entry.detail == "" || entry.detail == entry.kind ? "" : " · " + entry.detail);
+                                color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center; overflow: elide;
+                            }
+                            Path {
+                                x: parent.width - 18px; width: 12px; height: 12px; viewbox-width: 12; viewbox-height: 12;
+                                stroke: Graphite.muted; stroke-width: 1.3px; fill: transparent; commands: "M4 2L8 6L4 10";
+                            }
                         }
-                        Text {
-                            x: 30px; y: 3px; height: 24px; width: parent.width - 54px;
-                            text: entry.title; font-size: Graphite.body; color: Graphite.ink; font-weight: 600; vertical-alignment: center; overflow: elide;
-                        }
-                        Text {
-                            x: 30px; y: 26px; height: 20px; width: parent.width - 54px;
-                            text: entry.kind + (entry.detail == "" || entry.detail == entry.kind ? "" : " · " + entry.detail);
-                            color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center; overflow: elide;
-                        }
-                        Path {
-                            x: parent.width - 18px; width: 12px; height: 12px; viewbox-width: 12; viewbox-height: 12;
-                            stroke: Graphite.muted; stroke-width: 1.3px; fill: transparent; commands: "M4 2L8 6L4 10";
+                        Action {
+                            x: parent.width - 34px; width: 34px; height: 34px;
+                            label: entry.title + " 발매 일정"; icon-only: true;
+                            icon: "M2 3H14V14H2Z M2 6H14 M5 1V5 M11 1V5 M5 9H7 M9 9H11";
+                            trigger => {root.release(i);} shortcut(e) => {root.shortcut(e)}
                         }
                     }
                 }

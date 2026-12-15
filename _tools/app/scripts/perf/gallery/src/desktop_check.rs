@@ -378,7 +378,27 @@ pub fn run(app: &Trial, folder: PathBuf) {
             app.get_pick_mode() == 0 && !app.get_pick_id().is_empty()
         })
         .await;
+        let original = app.get_manga_rows();
+        assert_eq!(original.row_count(), 3);
         capture(app, &folder.join("manga-pick.jpg"));
+        click(app, 104., 695., Left);
+        wait("one replacement", || {
+            !app.get_pick_loading()
+                && app.get_manga_rows().row_data(0).unwrap().id != original.row_data(0).unwrap().id
+        })
+        .await;
+        let replaced = app.get_manga_rows();
+        assert_eq!(
+            replaced.row_data(1).unwrap().id,
+            original.row_data(1).unwrap().id
+        );
+        let excluded = replaced.row_data(0).unwrap().id;
+        click(app, 300., 695., Left);
+        wait("exclude recommendation", || {
+            !app.get_pick_loading() && app.get_excluded_count() == 1
+        })
+        .await;
+        assert!(!app.get_manga_rows().iter().any(|r| r.id == excluded));
         key(Key::Return);
         wait("picked work", || {
             app.get_work_dialog() && !app.get_work_info().title.is_empty()
@@ -395,6 +415,26 @@ pub fn run(app: &Trial, folder: PathBuf) {
             })
             .await;
             capture(app, &folder.join("short-pick.jpg"));
+            click(app, 1120., 26., Left);
+            wait("video source folders", || {
+                app.get_sources_open() && app.get_source_folders().row_count() > 0
+            })
+            .await;
+            click(app, 404., 228., Left);
+            assert_eq!(app.get_source_chosen().row_count(), 1);
+            capture(app, &folder.join("pick-sources.jpg"));
+            click(app, 845., 648., Left);
+            wait("apply video sources", || {
+                !app.get_sources_open() && app.get_frame_number() > 0 && !app.get_pick_loading()
+            })
+            .await;
+            click(app, 1120., 26., Left);
+            wait("reopen video sources", || {
+                app.get_sources_open() && app.get_source_chosen().row_count() == 1
+            })
+            .await;
+            key(Key::Escape);
+            assert!(!app.get_sources_open() && app.get_pick_mode() == 2);
             key(Key::Escape);
             assert!(app.get_pick_mode() == -1 && app.get_frame_number() == 0);
         }
@@ -414,6 +454,13 @@ pub fn run(app: &Trial, folder: PathBuf) {
         key(Key::Return);
         assert_eq!(app.get_month_view().date, "2026-10-29");
         click(app, 1035., 173., Left);
+        wait("direct release detail", || {
+            app.get_work_dialog() && app.get_work_info().title == "여름의 편지"
+        })
+        .await;
+        key(Key::Escape);
+        assert!(app.get_home_open() && !app.get_work_dialog());
+        click(app, 1254., 173., Left);
         assert_eq!(app.get_release_rows().row_count(), 3);
         assert_eq!(app.get_release_cursor(), 1);
         capture(app, &folder.join("release-work.jpg"));
@@ -432,7 +479,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
             app.get_month_view().releases.row_data(0).unwrap().detail,
             "3권"
         );
-        click(app, 1035., 173., Left);
+        click(app, 1254., 173., Left);
         back(app).await;
         wait("return to release day", || {
             !app.get_release_open() && app.get_home_open()

@@ -88,6 +88,7 @@ export component HomeWorkspace inherits Rectangle {
     callback quit();
     callback done();
     callback release(int);
+    callback work(string);
     callback edit-day(string);
     callback finish-memo();
     out property <bool> editing: day.editing;
@@ -149,7 +150,7 @@ export component HomeWorkspace inherits Rectangle {
         x: parent.width - month.panel-width; y: Graphite.title-height; height: parent.height - self.y; width: month.day-width;
         compact: root.width <= 960px;
         selected-date: root.data.date; reduced-motion: root.reduced-motion;
-        releases: root.data.releases; release(i) => {root.release(i);}
+        releases: root.data.releases; release(i) => {root.release(i);} work(id) => {root.work(id);}
         notes-connected: root.notes-connected;
         attention: root.attention; payments: root.payments; day-memo: root.day-memo;
         edit-day(text) => {root.edit-day(text);} finish-memo => {root.finish-memo();} done => {root.done();}

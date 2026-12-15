@@ -73,12 +73,23 @@ fn cover(root: &Path, id: i64, raw: &str) -> Option<Vec<u8>> {
     (bytes.len() as u64 <= MAX).then_some(bytes)
 }
 
-pub fn draw(root: &Path, source: i32, recent: &[String]) -> Result<Option<Pick>, String> {
+/// A single shuffled pool supplies the whole row. For a slot replacement,
+/// include all visible keys in `exclude` alongside the user's exclusions.
+pub fn draw_many(
+    root: &Path,
+    source: i32,
+    recent: &[String],
+    exclude: &[String],
+    limit: usize,
+) -> Result<Vec<Pick>, String> {
+    if limit == 0 {
+        return Ok(Vec::new());
+    }
     let root = local_root(root)?;
     let dir = root.join("catalogs");
     if matches!(dir.join("kdata.db").symlink_metadata(), Err(e) if e.kind()==io::ErrorKind::NotFound)
     {
-        return Ok(None);
+        return Ok(Vec::new());
     }
     let (db, _guards) = open(&root)?;
     let _catalog = attach(&db, &dir)?;
@@ -168,19 +179,35 @@ pub fn draw(root: &Path, source: i32, recent: &[String]) -> Result<Option<Pick>,
             },
         )
         .map_err(|_| CATALOG_ERROR)?;
-    let mut selected = None;
+    // The SQL union yields one representative per group. Keep recent
+    // candidates in draw order as a fallback for small pools.
+    let mut selected = Vec::new();
+    let mut repeats = Vec::new();
     for row in rows {
         let row = row.map_err(|_| CATALOG_ERROR)?;
-        if !recent.contains(&row.2.key) {
-            selected = Some(row);
-            break;
+        if exclude.contains(&row.2.key) {
+            continue;
         }
-        if selected.is_none() {
-            selected = Some(row);
+        if recent.contains(&row.2.key) {
+            if repeats.len() < limit {
+                repeats.push(row);
+            }
+        } else {
+            selected.push(row);
+            if selected.len() == limit {
+                break;
+            }
         }
     }
-    Ok(selected.map(|(id, url, mut pick)| {
-        pick.cover = url.as_deref().and_then(|raw| cover(&root, id, raw));
-        pick
-    }))
+    // Finish the catalog read before touching any artwork files.
+    drop(stmt);
+    Ok(selected
+        .into_iter()
+        .chain(repeats)
+        .take(limit)
+        .map(|(id, url, mut pick)| {
+            pick.cover = url.as_deref().and_then(|raw| cover(&root, id, raw));
+            pick
+        })
+        .collect())
 }

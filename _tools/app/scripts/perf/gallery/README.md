@@ -95,14 +95,19 @@ browser storage is not read, so the oldest normal note titled 빠른 메모 is
 used if multiple notes match.
 
 오늘 할 것 opens local unfiled images, visible similarity pairs and pending
-character confirmations. Use the arrow keys to review them. Decisions
+character confirmations. Use the arrow keys to review them. The unfiled
+preview also opens the full unfiled gallery. Back returns to Home. Decisions
 still belong to the main app. Server-only pending jobs are unavailable.
 
-오늘의 픽 combines locally indexed weekly manga and bookmarks with cached
-art. Narrow the source to either list. The combined view falls back to
-collection manga when the catalog has no picks. Enter opens a collection
-work. The Windows player chooses ready videos from
-실사 and 애니메이션 under 기타. Choose a minimum length for videos or an upper
+오늘의 픽 shows up to three distinct works from locally indexed weekly
+manga and bookmarks. Narrow the source to either list. The combined view
+falls back to collection manga when the catalog has no picks. Replace one
+card or the whole row. Exclusions last until reset or exit. Click a card
+to inspect its cached information or open its collection detail. Enter
+opens the first card. The Windows player defaults to ready videos from
+실사 and 애니메이션 under 기타. 출처 설정 selects one or more video folders
+including their descendants. The choice applies to both modes until exit.
+Choose a minimum length for videos or an upper
 limit for shorts. Both start at 60 seconds, with exactly 60 seconds counted
 as a short. Right or Down draws again. Space pauses and M toggles audio
 when available. The generated library uses a sample clip. External archive folders
@@ -113,8 +118,9 @@ and online manga reading are not connected.
 From Home, choose 발매 캘린더. Filter by period and type. The default order
 shows today and future dates first, then past releases starting with the most
 recent. Releases share a date heading with a countdown for future dates.
-Choose a row or press Enter to open that day. A release in the day
-panel opens the dates available for that work. The panel scrolls separately
+Choose a row or press Enter to open that day. In the day panel, click
+a title to open its work or its calendar icon to browse the dates for
+that work. The panel scrolls separately
 from the calendar and its release section can be collapsed. Escape or mouse
 Back closes the list. Ctrl+Q also accepts work titles and volume numbers.
 

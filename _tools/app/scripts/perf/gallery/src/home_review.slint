@@ -38,6 +38,7 @@ export component ReviewPanel inherits Rectangle {
     in property <AttentionRow> entry;
     in property <string> message;
     callback dismiss();
+    callback unfiled();
     callback privacy();
     private property <int> cursor;
     changed visible => {
@@ -107,6 +108,10 @@ export component ReviewPanel inherits Rectangle {
             busy: ReviewState.loading;
             trigger => { root.step(i == 0 ? -1 : 1); }
             shortcut(e) => {root.key(e)}
+        }
+        if root.entry.label == "미분류 에셋": Action {
+            x: parent.width - 214px; y: parent.height - 50px; height: Graphite.row-height; width: 120px;
+            label: "갤러리에서 보기"; trigger => {root.unfiled();} shortcut(e) => {root.key(e)}
         }
         Action {
             x: parent.width - 88px; y: parent.height - 50px; height: Graphite.row-height; width: 68px;

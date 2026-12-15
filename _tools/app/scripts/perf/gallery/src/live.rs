@@ -305,9 +305,11 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
     }
     println!("Read-only Home release entries: {}", releases.row_count());
     if root.join("catalogs/kdata.db").is_file() {
-        let item =
-            super::library::manga_picks::draw(&root, 0, &[]).expect("Offline pick query failed");
-        println!("Local catalog pick available: {}", item.is_some());
+        let picks = super::library::manga_picks::draw_many(&root, 0, &[], &[], 3)
+            .expect("Offline pick query failed");
+        let distinct: std::collections::HashSet<_> = picks.iter().map(|p| &p.key).collect();
+        assert_eq!(distinct.len(), picks.len());
+        println!("Distinct local catalog picks: {}", picks.len());
     }
     #[cfg(feature = "home-account")]
     if let Some((db, _guards)) = super::library::account_connection(&root) {
@@ -316,9 +318,16 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
             app_lib::library::home::album_origin(&db).is_some()
         );
     }
+    let folders = super::library::picks::video_folders(&root).expect("Video folders failed");
+    let defaults: Vec<_> = folders
+        .iter()
+        .filter(|f| f.2)
+        .map(|f| f.0.clone())
+        .collect();
+    println!("Video source folders: {}", folders.len());
     for shorts in [false, true] {
-        let video =
-            super::library::picks::video(&root, shorts, 60, &[]).expect("Local video query failed");
+        let video = super::library::picks::video_from(&root, shorts, 60, &[], &defaults)
+            .expect("Local video query failed");
         if let Some((_, path, _file)) = video {
             assert!(super::drop_preview::video_path(&path).is_some());
             println!(

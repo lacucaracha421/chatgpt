@@ -1,7 +1,9 @@
 import { AlbumPanel, AlbumCard } from "home_album.slint";
 export { AlbumCard }
 import { CardAlbum } from "home_cards.slint";
-import { PickPanel, TaskPanel } from "home_extras.slint";
+import { PickPanel, TaskPanel, MangaPick } from "home_extras.slint";
+export { MangaPick }
+import { PickSources } from "pick_sources.slint";
 import { ReviewPanel, ReviewState } from "home_review.slint";
 export { ReviewState }
 import { Graphite } from "graphite.slint";
@@ -181,6 +183,7 @@ export component Trial inherits Window {
         if find-open {palette.works();}
     }
     out property <bool> home-open;
+    private property <bool> from-unfiled-review;
     in property <MonthView> month-view;
     in property <[DayPreview]> home-previews;
     in property <string> quick-memo;
@@ -216,13 +219,28 @@ export component Trial inherits Window {
     out property <int> task-index: -1;
     out property <int> pick-mode: -1;
     in property <string> pick-id;
-    in property <string> pick-origin;
-    in property <string> pick-info;
+    in property <[MangaPick]> manga-rows;
+    in property <int> excluded-count;
+    callback draw-pick(int,int,int,bool);
+    in property <[Folder]> source-folders;
+    in property <[string]> source-defaults;
+    in-out property <[string]> source-chosen;
+    in property <bool> source-loading;
+    out property <bool> sources-open;
+    private property <bool> resume-pick;
+    callback edit-sources(bool,bool);
+    function finish-sources(apply:bool) {
+        if !sources-open {return;}
+        sources-open = false;
+        edit-sources(false,apply);
+        if apply {pick-next(pick-mode,threshold);}
+        else if resume-pick {paused = false;}
+        resume-pick = false;
+        keys.focus();
+    }
     in property <int> manga-source;
     callback choose-manga-source(int);
     in property <string> pick-title;
-    in property <string> pick-detail;
-    in property <image> pick-cover;
     in property <bool> pick-loading;
     private property <int> threshold: 60;
     callback pick-next(int,int);
@@ -238,7 +256,13 @@ export component Trial inherits Window {
         else if memo-open {keys.focus();}
         else if cards-open {cards-open = false;}
         else if task-index >= 0 {task-index = -1;}
-        else if pick-mode >= 0 {pick-mode = -1; pick-next(-1,0);}
+        else if pick-mode >= 0 {
+            resume-pick = false;
+            finish-sources(false);
+            picks.reset-detail();
+            pick-mode = -1;
+            pick-next(-1,0);
+        }
         else {return false;}
         keys.focus();
         return true;
@@ -271,6 +295,7 @@ export component Trial inherits Window {
         menu-index = -1;
         leave-works();
         close-extra();
+        from-unfiled-review = false;
         home-open = true;
         schedule.close();
         if date != "" {calendar.show-panel();}
@@ -457,6 +482,7 @@ export component Trial inherits Window {
         }
     }
     function clear-filters() {
+        from-unfiled-review = false;
         cancel-peek();
         toolbar.cancel-search();
         menu-index = -1;
@@ -723,6 +749,8 @@ export component Trial inherits Window {
             keys.focus();
         }
         else if (album-open) {album.back();}
+        else if sources-open {finish-sources(false);}
+        else if pick-mode == 0 && picks.detail-open {picks.reset-detail();}
         else if (home-open) {
             if (!close-extra() && !schedule.close() && !calendar.close-picker() && !private-mode) {
                 leave-home();
@@ -748,6 +776,7 @@ export component Trial inherits Window {
             refresh-covers();
         }
         else if (show-tag) {clear-tag();}
+        else if area == 3 && from-unfiled-review {show-home("");}
         else if (area == 4) {show-home(group-id);}
         else if (area != 0) { reset(); }
         else { clear-selection(); }
@@ -1426,6 +1455,7 @@ export component Trial inherits Window {
         quit => {root.close();}
         done => {keys.focus();}
         release(i) => {root.open-schedule(i);}
+        work(id) => {root.show-work(-1,id);}
     }
     shelf := WorkShelf {
         visible: root.works-open && !root.private-mode;
@@ -1473,22 +1503,41 @@ export component Trial inherits Window {
     review := ReviewPanel {
         visible: root.task-index >= 0 && root.task-index < root.local-task-count && !root.private-mode;
         entry: root.attention[root.task-index];
+        unfiled => {
+            root.navigate(3);
+            if !root.home-open && root.area == 3 {root.from-unfiled-review = true;}
+        }
         message: root.task-messages[root.task-index];
         dismiss => {root.close-extra();} privacy => {root.toggle-privacy();}
     }
     picks := PickPanel {
         visible: root.pick-mode >= 0;
         mode: root.pick-mode; threshold: root.threshold;
-        origin: root.pick-origin; info: root.pick-info; source-filter: root.manga-source;
+        rows: root.manga-rows; excluded: root.excluded-count; source-filter: root.manga-source;
+        swap(i,exclude) => {root.draw-pick(0,0,i,exclude); keys.focus();}
+        settings => {
+            root.resume-pick = root.pick-id != "" && !root.paused;
+            root.paused = true;
+            root.sources-open = true;
+            root.edit-sources(true,false);
+        }
         choose-source(index) => {root.choose-manga-source(index); keys.focus();}
-        heading: root.pick-title; detail: root.pick-detail; cover: root.pick-cover;
+        heading: root.pick-title;
         loading: root.pick-loading; playing: root.pick-id != "" && root.pick-mode > 0;
         frame: root.video-frame; ready: root.frame-number > 0; failed: root.video-error;
         paused <=> root.paused; sound <=> root.sound-on; has-sound: root.has-sound;
         change(i) => {root.pick(i);}
         draw(seconds) => {root.threshold = seconds; root.pick-next(root.pick-mode,seconds); keys.focus();}
-        work => {if root.pick-id != "" && root.pick-origin == "" {root.show-work(-1,root.pick-id);}}
+        work(id) => {root.show-work(-1,id);}
         dismiss => {root.close-extra();} privacy => {root.toggle-privacy();}
+    }
+    if root.sources-open && !root.private-mode: PickSources {
+        folders: root.source-folders; chosen: root.source-chosen; loading: root.source-loading;
+        toggle(id) => {root.source-chosen = IndexTree.toggle(root.source-chosen,id);}
+        reset => {root.source-chosen = root.source-defaults;}
+        cancel => {root.finish-sources(false);}
+        apply => {root.finish-sources(true);}
+        privacy => {root.toggle-privacy();}
     }
     schedule := ReleaseBrowser {
         width: parent.width; height: parent.height;
