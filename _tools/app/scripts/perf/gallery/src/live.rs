@@ -314,11 +314,8 @@ async fn inspect(app: &Trial, start: Instant) {
         println!("Home totals, stable preview, day page and return passed.");
     }
     app.invoke_toggle_privacy();
-    assert!(app
-        .get_previews()
-        .iter()
-        .chain(app.get_full_images().iter())
-        .all(|i| i.size().width == 0));
+    assert!((0..app.get_total()).all(|i| !app.invoke_cached_original(i)));
+    assert!(app.get_previews().iter().all(|i| i.size().width == 0));
     assert!(app.get_home_previews().row_count() == 0 && app.get_month_view().days.row_count() == 0);
     assert!(!app.window().is_visible());
     println!("Read-only library check passed. {} items, {} days, {} unique thumbnails decoded, {} originals opened and refreshed, privacy restored.", first_count,days.row_count(),unique,opened);

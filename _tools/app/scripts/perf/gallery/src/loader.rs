@@ -24,35 +24,35 @@ fn allow_original(app: &Trial, id: i32) -> bool {
     (0..app.get_total()).contains(&id) && !hidden(app, id) && id != app.get_video_index()
 }
 
+fn read_media(
+    root: Option<&Path>,
+    source: &Images,
+    id: usize,
+    original: bool,
+) -> std::io::Result<Vec<u8>> {
+    let kind = if original { "asset" } else { "thumbnail" };
+    match source {
+        Images::Catalog(items) => items[id].bytes(original),
+        Images::Sample(ids) => {
+            let id = ids[id];
+            if let Some(root) = root {
+                std::fs::read(root.join(format!("{kind}-{id}.jpg")))
+            } else {
+                let (full, thumb) = media::PAIRS[id % PER_DAY];
+                Ok(if original { full } else { thumb }.to_vec())
+            }
+        }
+    }
+}
+
 pub(super) fn decode(
     root: Option<&Path>,
     source: &Images,
     id: usize,
     original: bool,
 ) -> image::ImageResult<SharedPixelBuffer<Rgb8Pixel>> {
-    let kind = if original { "asset" } else { "thumbnail" };
-    let data;
-    let bytes = match source {
-        Images::Catalog(items) => {
-            data = items[id].bytes(original)?;
-            &data[..]
-        }
-        Images::Sample(ids) => {
-            let id = ids[id];
-            if let Some(root) = root {
-                data = std::fs::read(root.join(format!("{kind}-{id}.jpg")))?;
-                &data[..]
-            } else {
-                let (full, thumb) = media::PAIRS[id % PER_DAY];
-                if original {
-                    full
-                } else {
-                    thumb
-                }
-            }
-        }
-    };
-    let rgb = image::load_from_memory(bytes)?.into_rgb8();
+    let bytes = read_media(root, source, id, original)?;
+    let rgb = image::load_from_memory(&bytes)?.into_rgb8();
     Ok(SharedPixelBuffer::clone_from_slice(
         rgb.as_raw(),
         rgb.width(),
@@ -184,127 +184,108 @@ pub fn attach(
     });
 }
 
-// Use the desktop viewer's order: current, next, previous and two more ahead.
-// Keep image handles on the UI thread and release them when they leave the window.
-fn attach_viewer(app: &Trial, root: Option<PathBuf>, source: Images, session: i32) {
-    app.set_full_images(ModelRc::from(Rc::new(VecModel::from(vec![
-        Image::default();
-        app.get_total()
-            as usize
-    ]))));
-    let life = Arc::new(());
-    let running = Arc::downgrade(&life);
-    let (send, receive) = mpsc::channel::<(usize, usize)>();
-    let weak = app.as_weak();
-    let latest = Arc::new(AtomicUsize::new(0));
-    let active = latest.clone();
-    std::thread::spawn(move || {
-        for (epoch, id) in receive {
-            if running.strong_count() == 0 {
-                break;
-            }
-            if active.load(Ordering::Relaxed) != epoch {
-                continue;
-            }
-            let result = decode(root.as_deref(), &source, id, true);
-            if active.load(Ordering::Relaxed) != epoch {
-                continue;
-            }
-            let valid = active.clone();
-            if weak
-                .upgrade_in_event_loop(move |app| {
-                    if app.get_session() != session
-                        || valid.load(Ordering::Relaxed) != epoch
-                        || !allow_original(&app, id as i32)
-                    {
-                        return;
-                    }
-                    // The lens shares the original decoder, but never the viewer's
-                    // selection or its neighbor cache.
-                    if app.get_current() < 0 {
-                        if app.get_peek_id() == id as i32 {
-                            match result {
-                                Ok(buffer) => app.set_peek_image(Image::from_rgb8(buffer)),
-                                Err(_) => app.invoke_cancel_peek(),
-                            }
-                        }
-                        return;
-                    }
-                    match result {
-                        Ok(buffer) => {
-                            let image = Image::from_rgb8(buffer);
-                            app.get_full_images().set_row_data(id, image.clone());
-                            app.set_full_decodes(app.get_full_decodes() + 1);
-                            let current = app.get_current();
-                            if id == current as usize {
-                                app.set_original(image);
-                                app.set_loaded(current);
-                            }
-                        }
-                        Err(_) => app.set_failed(true),
-                    }
-                })
-                .is_err()
-            {
-                break;
+type Original = SharedPixelBuffer<slint::Rgba8Pixel>;
+type Originals = lite_image::ImageLoader<usize, Original>;
+
+// A notification is only a hint. Resolve the current cache entry on the UI
+// thread so a late completion cannot redisplay an image after Back or F8.
+fn present(app: &Trial, loader: &Originals, id: i32) {
+    let lens = app.get_current() < 0 && app.get_peek_id() == id;
+    if !allow_original(app, id) || (!lens && app.get_current() != id) {
+        return;
+    }
+    match loader.lookup(id as usize) {
+        lite_image::ImageLookup::Ready(pixels) => {
+            let image = Image::from_rgba8((*pixels).clone());
+            if lens {
+                app.set_peek_image(image);
+            } else {
+                app.set_original(image);
+                app.set_loaded(id);
             }
         }
-    });
+        lite_image::ImageLookup::Error(_) => {
+            if lens {
+                app.invoke_cancel_peek();
+            } else {
+                app.set_failed(true);
+            }
+        }
+        lite_image::ImageLookup::Loading => {}
+    }
+}
+
+fn attach_viewer(app: &Trial, root: Option<PathBuf>, source: Images, session: i32) {
     let weak = app.as_weak();
-    let peek_latest = latest.clone();
-    let peek_send = send.clone();
+    let loader: Arc<Originals> = Arc::new_cyclic(|cache: &std::sync::Weak<Originals>| {
+        let cache = cache.clone();
+        Originals::with_mapper(
+            128,
+            move |id| read_media(root.as_deref(), &source, id, true).map_err(|e| e.to_string()),
+            move |id: usize| {
+                let cache = cache.clone();
+                let _ = weak.upgrade_in_event_loop(move |app| {
+                    let Some(cache) = cache.upgrade() else { return };
+                    if app.get_session() == session {
+                        if cache.cached(id) {
+                            app.set_full_decodes(app.get_full_decodes() + 1);
+                        }
+                        present(&app, &cache, id as i32);
+                    }
+                });
+            },
+            |rgba: image::RgbaImage| {
+                SharedPixelBuffer::clone_from_slice(rgba.as_raw(), rgba.width(), rgba.height())
+            },
+        )
+    });
+    let cache = loader.clone();
+    app.on_cached_original(move |index| index >= 0 && cache.cached(index as usize));
+
+    let weak = app.as_weak();
+    let lens = loader.clone();
     app.on_peek(move |index| {
         let app = weak.unwrap();
         if app.get_current() >= 0 {
             return;
         }
-        let epoch = peek_latest.fetch_add(1, Ordering::Relaxed) + 1;
         if allow_original(&app, index) && app.get_peek_id() == index {
-            let _ = peek_send.send((epoch, index as usize));
+            lens.request(Some(index as usize), &[]);
+            present(&app, &lens, index);
+        } else {
+            lens.clear();
         }
     });
+
     let weak = app.as_weak();
-    let cached = Cell::new(Vec::<usize>::new());
     let previous_index = Cell::new(-1);
     app.on_load(move |index| {
         let app = weak.unwrap();
-        let _keep = &life;
         app.invoke_preload(app.get_day());
-        let epoch = latest.fetch_add(1, Ordering::Relaxed) + 1;
         let old = previous_index.replace(index);
-        let direction = if old >= 0 && index < old { -1 } else { 1 };
-        let show = allow_original(&app, index);
-        let position = app.get_viewer_position();
-        let wanted: Vec<_> = [0, 1, -1, 2, 3]
-            .into_iter()
-            .map(|offset| app.invoke_page_index(position + direction * offset))
-            .filter(|&id| show && allow_original(&app, id))
-            .map(|id| id as usize)
-            .collect();
-        let images = app.get_full_images();
-        for id in cached.take() {
-            if !wanted.contains(&id) {
-                images.set_row_data(id, Image::default());
-            }
-        }
         app.set_loaded(-1);
-        if !show {
+        if !allow_original(&app, index) {
+            loader.clear();
             app.set_original(Image::default());
             return;
         }
-        let id = index as usize;
-        let current = images.row_data(id).unwrap();
-        if current.size().width > 0 {
-            app.set_original(current);
-            app.set_loaded(index);
-        } else {
-            app.set_original(app.get_previews().row_data(id).unwrap_or_default());
-        }
-        for &id in &wanted {
-            if images.row_data(id).unwrap().size().width == 0 {
-                let _ = send.send((epoch, id));
-            }
-        }
-        cached.set(wanted);
+
+        // Never enumerate the filesystem. Resolve neighbors in Lakomics'
+        // selection or post order and exclude hidden and video items.
+        let direction = if old >= 0 && index < old { -1 } else { 1 };
+        let position = app.get_viewer_position();
+        let nearby: Vec<usize> = [1, -1, 2]
+            .into_iter()
+            .map(|offset| app.invoke_page_index(position + direction * offset))
+            .filter(|&id| allow_original(&app, id))
+            .map(|id| id as usize)
+            .collect();
+        loader.request(Some(index as usize), &nearby);
+        app.set_original(
+            app.get_previews()
+                .row_data(index as usize)
+                .unwrap_or_default(),
+        );
+        present(&app, &loader, index);
     });
 }

@@ -7,7 +7,7 @@ publish = false
 [features]
 default = ["baseline"]
 baseline = ["dep:tao", "dep:wry"]
-native = ["dep:chrono", "dep:rusqlite", "dep:url", "image/png", "image/webp", "dep:slint", "dep:futures-channel", "dep:i-slint-core", "fixtures"]
+native = ["dep:lite-image", "dep:lite-player", "dep:chrono", "dep:rusqlite", "dep:url", "image/png", "image/webp", "dep:slint", "dep:futures-channel", "dep:i-slint-core", "fixtures"]
 fixtures = ["dep:image"]
 
 [[bin]]
@@ -25,7 +25,11 @@ name = "gallery-native"
 path = "src/native.rs"
 required-features = ["native"]
 
+[target.'cfg(windows)'.dependencies]
+lite-player = { path = "crates/lite-player", optional = true }
+
 [dependencies]
+lite-image = { path = "crates/lite-image", optional = true }
 chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"], optional = true }
 url = { version = "2.5.8", optional = true }
 rusqlite = { version = "0.40.2", features = ["bundled"], optional = true }

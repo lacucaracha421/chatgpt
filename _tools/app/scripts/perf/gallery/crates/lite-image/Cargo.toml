@@ -1,0 +1,11 @@
+[package]
+name = "lite-image"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[features]
+lite-view = ["image/gif", "image/bmp", "image/ico", "image/tiff"]
+
+[dependencies]
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }

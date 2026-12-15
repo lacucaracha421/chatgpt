@@ -71,7 +71,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         wait_for(app, "unmasked neighbours", || app.get_full_decodes() >= 3).await;
         assert_eq!(app.get_full_decodes(), 3);
         for i in [2, 4] {
-            assert_eq!(app.get_full_images().row_data(i).unwrap().size().width, 0);
+            assert!(!app.invoke_cached_original(i));
         }
         key(Key::RightArrow);
         assert!(app.get_hidden_item());
@@ -81,11 +81,8 @@ pub fn run(app: &Trial, folder: PathBuf) {
         key(Key::F8);
         delay(180).await;
         assert!(app.get_private_mode());
-        assert!(app
-            .get_previews()
-            .iter()
-            .chain(app.get_full_images().iter())
-            .all(|i| i.size().width == 0));
+        assert!(app.get_previews().iter().all(|i| i.size().width == 0));
+        assert!((0..app.get_total()).all(|i| !app.invoke_cached_original(i)));
         key(Key::F8);
         wait_for(app, "revealed original", || app.get_loaded() == 1).await;
         assert_eq!(app.get_previews().row_data(2).unwrap().size().width, 0);
@@ -128,11 +125,14 @@ pub fn run(app: &Trial, folder: PathBuf) {
         // activation here so the normal focus-loss pause doesn't stall the clip.
         app.window()
             .dispatch_event(WindowEvent::WindowActiveChanged(true));
+        let sample_has_audio = app.get_has_sound();
         app.invoke_open_at(4);
         wait_for(app, "video", || app.get_frame_number() >= 4).await;
         key(Key::Space);
         let frame = app.get_frame_number();
         assert_eq!(app.get_video_frame().size().width, 1280);
+        assert_eq!(app.get_has_sound(), sample_has_audio);
+        assert!(!app.get_sound_on());
         assert!(app.get_paused());
         delay(220).await;
         assert_eq!(app.get_frame_number(), frame);
@@ -161,6 +161,41 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert_eq!(app.get_current(), -1);
         assert!(!app.get_failed());
         println!("Video playback, pause, resume, loop, privacy, reopen and navigation passed");
+        #[cfg(windows)]
+        {
+            let exe = std::env::current_exe().unwrap();
+            let clip = exe.with_file_name("gallery-clip.mp4");
+            let file = if clip.is_file() {
+                clip
+            } else {
+                exe.with_file_name("gallery-sound.mp4")
+            };
+            let dropped = slint::winit_030::winit::event::WindowEvent::DroppedFile(file);
+            super::drop_preview::event(app, &dropped);
+            wait_for(app, "local video preview", || {
+                app.get_drop_video() && app.get_frame_number() > 0
+            })
+            .await;
+            assert!(!app.get_sound_on());
+            key(Key::Space);
+            assert!(app.get_paused());
+            capture(app, &folder.join("dropped-video.jpg"));
+            app.invoke_navigate_back();
+            assert!(!app.get_drop_open() && !app.get_drop_video() && app.get_frame_number() == 0);
+            super::drop_preview::event(app, &dropped);
+            wait_for(app, "reopened local video preview", || {
+                app.get_frame_number() > 0
+            })
+            .await;
+            key(Key::F8);
+            assert!(
+                app.get_private_mode()
+                    && !app.get_drop_open()
+                    && app.get_video_frame().size().width == 0
+            );
+            key(Key::F8);
+            println!("Local video drop, muted playback, pause, Back and privacy passed");
+        }
         app.invoke_open_find();
         preedit(app, "호");
         key(Key::Return);

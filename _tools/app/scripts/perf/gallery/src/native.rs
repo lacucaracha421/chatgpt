@@ -22,6 +22,10 @@ mod related;
 mod releases;
 mod resume;
 mod selection;
+#[cfg(not(windows))]
+mod video;
+#[cfg(windows)]
+#[path = "embedded_video.rs"]
 mod video;
 mod window_state;
 mod works;
@@ -50,6 +54,8 @@ fn main() -> Result<(), slint::PlatformError> {
     }
     if matches!(mode, Some("--library" | "--library-check")) {
         let root = PathBuf::from(args.next().expect("absolute library directory"));
+        #[cfg(windows)]
+        let _playback = video::attach(&app, None);
         return live::run(&app, root, mode == Some("--library-check"));
     }
     let fixture = match mode {
@@ -75,6 +81,9 @@ fn main() -> Result<(), slint::PlatformError> {
     } else {
         sound.with_file_name("gallery-clip.mp4")
     };
+    #[cfg(windows)]
+    let _playback = video::attach(&app, Some(clip));
+    #[cfg(not(windows))]
     let _playback = video::attach(&app, clip);
     gallery::sample(&app, fixture, mode == Some("--bench"));
     match mode {

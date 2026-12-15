@@ -160,16 +160,14 @@ pub fn run(app: &Trial, folder: PathBuf) {
             zoom(app, 321).await;
             let second = open.elapsed().as_millis();
             delay(1200).await;
-            assert_eq!(app.get_full_decodes(), pass * 6);
+            // First open requests four originals, then one more on Right.
+            assert_eq!(app.get_full_decodes(), pass * 5);
             press(app, Key::Escape);
             phase(&format!("return-{pass}"));
             delay(2500).await;
             assert_eq!(app.get_current(), -1);
             assert_eq!(app.get_original().size().width, 0);
-            assert!(app
-                .get_full_images()
-                .iter()
-                .all(|image| image.size().width == 0));
+            assert!((0..app.get_total()).all(|i| !app.invoke_cached_original(i)));
             assert_eq!(app.get_offset(), 11520.);
             writeln!(
                 result,

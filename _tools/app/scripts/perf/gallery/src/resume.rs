@@ -93,11 +93,8 @@ mod windows {
                         && app.get_private_mode()
                         && app.get_original().size().width == 0
                         && app.get_video_frame().size().width == 0
-                        && app
-                            .get_previews()
-                            .iter()
-                            .chain(app.get_full_images().iter())
-                            .all(|i| i.size().width == 0)
+                        && app.get_previews().iter().all(|i| i.size().width == 0)
+                        && (0..app.get_total()).all(|i| !app.invoke_cached_original(i))
                 }
                 Self::MaskedViewer => {
                     app.get_current() == 2
@@ -105,7 +102,7 @@ mod windows {
                         && app.get_hidden_item()
                         && app.get_original().size().width == 0
                         && app.get_previews().row_data(2).unwrap().size().width == 0
-                        && app.get_full_images().row_data(2).unwrap().size().width == 0
+                        && !app.invoke_cached_original(2)
                 }
                 Self::PausedVideo(frame) => {
                     app.get_current() == 4

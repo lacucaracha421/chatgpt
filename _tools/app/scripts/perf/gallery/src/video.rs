@@ -1,5 +1,5 @@
-//! Local clip playback for the Windows gallery trial. Sound is opt-in.
-use super::{audio, Trial};
+//! Silent synthetic fixture fallback for non-Windows trial builds.
+use super::Trial;
 use slint::{ComponentHandle, Image, Rgb8Pixel, SharedPixelBuffer, Timer, TimerMode};
 use std::{
     cell::RefCell,
@@ -24,11 +24,6 @@ enum Request {
 
 fn decoder(clip: &Path, frames: SyncSender<Frame>) -> std::io::Result<(Child, JoinHandle<()>)> {
     let mut cmd = Command::new("ffmpeg");
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
-    }
     let mut child = cmd
         .args([
             "-nostdin",
@@ -103,18 +98,6 @@ impl Drop for Playback {
 }
 
 pub fn attach(app: &Trial, clip: PathBuf) -> Playback {
-    let sound = Rc::new(RefCell::new(audio::Playback::new(clip.clone())));
-    let weak = app.as_weak();
-    app.on_sync_audio(move || {
-        let app = weak.unwrap();
-        let mut playback = sound.borrow_mut();
-        playback.update(
-            app.get_frame_number(),
-            app.get_paused(),
-            app.get_sound_on() && !app.get_hidden_item() && !app.get_video_error(),
-        );
-        app.set_audio_error(playback.failed());
-    });
     let (requests, rx) = mpsc::channel();
     let playback = Playback {
         timer: Rc::new(RefCell::new(None)),
@@ -132,7 +115,6 @@ pub fn attach(app: &Trial, clip: PathBuf) -> Playback {
         app.set_frame_number(0);
         app.set_video_frame(Image::default());
         app.set_sound_on(false);
-        app.invoke_sync_audio();
         app.set_paused(false);
         app.set_video_error(false);
         if !play {
@@ -169,7 +151,6 @@ pub fn attach(app: &Trial, clip: PathBuf) -> Playback {
                     Err(mpsc::TryRecvError::Disconnected) => app.set_video_error(true),
                     Err(mpsc::TryRecvError::Empty) => {}
                 }
-                app.invoke_sync_audio();
             },
         );
         active.replace(Some(timer));

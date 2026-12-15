@@ -26,8 +26,10 @@ or the shipping clients are affected.
 
 From `_tools/app/scripts/perf/gallery` in PowerShell 7.2 or later, build the
 release binaries. Generate the fixture once in a new directory. It takes
-about 363 MiB for 1,008 originals and their thumbnails. The mixed gallery
-uses FFmpeg on PATH for playback and a build with libx264 to create the clip.
+about 363 MiB for 1,008 originals and their thumbnails. On Windows, place the
+trusted `libmpv-2.dll` from the Lite Play release next to `gallery-native.exe`.
+FFmpeg with libx264 on PATH is needed for clip generation and the offline
+soundtrack check. Non-Windows builds retain silent FFmpeg fixture playback.
 
 ```powershell
 cargo build --release --locked --all-features
@@ -188,8 +190,40 @@ switches between folders and date navigation when grouping is enabled.
   the remaining workspaces are still open.
 
 Drop one local JPEG, PNG or WebP image on the unmasked gallery to preview
-it in memory. Escape closes the preview. F8 closes it and masks the gallery.
+it in memory. On Windows, MP4, WebM and MKV files also open temporarily.
+Space pauses or resumes. M toggles sound for clips with audio. Escape or
+mouse Back closes the preview. F8 closes it and masks the gallery.
 This action does not copy files, import assets or change the catalog.
+
+## Shared Lite engines
+
+The source of truth for both consumers is `crates/lite-image` and
+`crates/lite-player` here. The separate Lite Suite checkout uses local
+directory junctions at the corresponding `crates` paths. To reconnect
+after moving checkouts, set `$gallery` to this directory and run the
+following from the Lite Suite workspace for missing links only.
+
+```powershell
+foreach ($name in 'lite-image', 'lite-player') {
+    $dir = Join-Path 'crates' $name
+    $source = (Resolve-Path (Join-Path $gallery "crates/$name")).Path
+    if (!(Test-Path -LiteralPath $dir)) {
+        New-Item -ItemType Junction -Path $dir -Target $source
+    }
+}
+cargo build --release --locked -p lite-view -p lite-play
+```
+
+The gallery supplies checked bytes and ordered indices to the shared
+decoder. It retains one 128 MiB cache with up to two images ahead and one
+behind. A large current image can exceed the budget. Hiding or closing
+the viewer invalidates pending decodes. Lite View supplies its own file
+and archive reader, animation support and display format.
+
+The Windows pilot uses the libmpv render API on a worker, with one pending
+frame and a 1280 px long edge. Lite Play keeps its own window and GPU
+output. Playback always starts muted. The DLL is loaded only from beside
+the pilot executable. Build both consumers after changing shared code.
 
 ## Browse a local library
 
@@ -268,8 +302,9 @@ the Ctrl+Q field, then opens a matching folder. It uses the same pinned
 Slint core as the renderer. Recheck the event mapping on Slint
 upgrades. The user separately confirmed Korean input in the Windows trial
 on 2026-12-15.
-The six snapshots cover the gallery, masked item, composition, saved title,
-paused video and private gallery. Playback checks count updates to the image
+The snapshots cover the gallery, masked item, composition, saved title,
+paused video and private gallery. The Windows check also sends a local video
+drop event and verifies pause, Back and F8. Playback checks count updates to the image
 in the viewer. They cannot measure delivery to the display.
 
 ## Check desktop interactions

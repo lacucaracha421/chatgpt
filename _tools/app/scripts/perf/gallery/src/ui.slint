@@ -43,11 +43,15 @@ export component Trial inherits Window {
     in-out property <bool> drop-open;
     in-out property <int> drop-epoch;
     in-out property <bool> drop-error;
+    in property <bool> can-play-drop;
+    in-out property <bool> drop-video;
+    callback play-drop-video(string);
     out property <bool> can-drop: !works-open && !work-dialog && !home-open && !find-open && !private-mode && !loading && !catalog-error && current < 0 && !drop-open;
     changed can-drop => { if (!can-drop) { hover-drop = false; } }
     public function begin-drop() {
         cancel-peek();
         menu-index = -1;
+        options-open = false;
         toolbar.cancel-search();
         keys.focus();
         drop-epoch += 1;
@@ -55,9 +59,25 @@ export component Trial inherits Window {
         drop-open = true;
     }
     function clear-drop() {
+        if drop-video {
+            play-drop-video("");
+            drop-video = false;
+        }
         drop-open = false;
         dropped = empty-image;
         keys.focus();
+    }
+    function drop-key(e: KeyEvent) -> EventResult {
+        if e.text == Key.Escape { clear-drop(); return accept; }
+        if e.text == Key.F8 { toggle-privacy(); return accept; }
+        if drop-video && !video-error {
+            if e.text == Key.Space { paused = !paused; return accept; }
+            if has-sound && (e.text == "m" || e.text == "M") {
+                sound-on = !sound-on;
+                return accept;
+            }
+        }
+        return reject;
     }
     in property <int> session;
     in property <int> page;
@@ -443,7 +463,7 @@ export component Trial inherits Window {
     pure callback day-at(length) -> int;
     pure callback day-end-at(length) -> int;
     in property <[image]> previews;
-    in property <[image]> full-images;
+    callback cached-original(int) -> bool;
     in property <int> full-decodes;
     in property <int> loaded: -1;
     in property <int> unique-thumbs;
@@ -463,7 +483,7 @@ export component Trial inherits Window {
     callback sync-audio();
     changed paused => { sync-audio(); }
     changed sound-on => { sync-audio(); }
-    changed minimized => { if (self.minimized) { cancel-peek(); if (video) { paused = true; } } }
+    changed minimized => { if (self.minimized) { cancel-peek(); if (video || drop-video) { paused = true; } } }
     in property <image> video-frame;
     in property <int> frame-number;
     in property <int> probe-step;
@@ -668,7 +688,7 @@ export component Trial inherits Window {
             }
             if (event.text == Key.Escape && root.peek-id >= 0) { root.cancel-peek(); return accept; }
             if (root.drop-open) {
-                if (event.text == Key.Escape) { root.clear-drop(); }
+                root.drop-key(event);
                 return accept;
             }
             if (root.options-open) { root.options-open = false; return accept; }
@@ -1204,25 +1224,61 @@ export component Trial inherits Window {
     }
     if root.hover-drop && root.can-drop: Rectangle {
         x: (root.width - self.width)/2; y: root.height - 84px; width: 336px; height: 48px;
-        background: Graphite.ink; border-radius: 10px;
-        Text { text: "이미지 한 장을 놓으면 미리 볼 수 있어요"; color: Graphite.bg; horizontal-alignment: center; vertical-alignment: center; }
+        background: Graphite.ink; border-radius: Graphite.dialog-radius;
+        Text { text: root.can-play-drop ? "이미지나 영상 한 개를 놓으면 미리 볼 수 있어요" : "이미지 한 장을 놓으면 미리 볼 수 있어요"; color: Graphite.bg; horizontal-alignment: center; vertical-alignment: center; }
     }
     if root.drop-open: Rectangle {
         background: #111113;
-        TouchArea { scroll-event(_) => { return accept; } }
-        if root.dropped.width > 0: Image {
-            y: 56px; width: root.width; height: root.height - self.y;
-            source: root.dropped; image-fit: contain;
+        TouchArea {
+            scroll-event(_) => { return accept; }
+            clicked => {
+                if root.drop-video && !root.video-error {root.paused = !root.paused;}
+                keys.focus();
+            }
         }
-        if root.dropped.width == 0: Text {
-            text: root.drop-error ? "이 파일은 열 수 없어요. JPG, PNG, WebP 이미지를 사용해 주세요." : "이미지를 불러오는 중…";
+        if (root.drop-video ? root.frame-number > 0 && !root.video-error : root.dropped.width > 0): Image {
+            y: Graphite.title-height; width: root.width; height: root.height - self.y;
+            source: root.drop-video ? root.video-frame : root.dropped; image-fit: contain;
+        }
+        if (root.drop-video ? root.frame-number == 0 || root.video-error : root.dropped.width == 0): Text {
+            text: root.drop-error ? (root.can-play-drop ? "이 파일은 열 수 없어요. JPG, PNG, WebP, MP4, WebM, MKV 파일을 사용해 주세요." : "JPG, PNG, WebP 이미지를 사용해 주세요.") :
+                !root.drop-video ? "파일을 불러오는 중…" :
+                root.video-error ? "영상을 재생할 수 없어요" :
+                root.paused ? "일시 정지됨" : "영상을 불러오는 중…";
             color: Graphite.secondary; horizontal-alignment: center; vertical-alignment: center;
         }
         Rectangle {
-            y: 0px; height: 56px; background: Graphite.bg;
-            Text { x: 22px; text: "임시 미리보기    ·    라이브러리에 저장되지 않아요"; color: Graphite.secondary; vertical-alignment: center; }
-            Action { x: root.width - 264px; y: 10px; height: 36px; width: 138px; label: "비공개 모드   F8"; trigger => { root.toggle-privacy(); } }
-            Action { x: root.width - 118px; y: 10px; height: 36px; width: 100px; label: "닫기   Esc"; trigger => { root.clear-drop(); } }
+            y: 0px; height: Graphite.title-height; background: Graphite.bg;
+            WindowMoveArea {x: 0px; width: root.width - 480px; height: parent.height;}
+            Rectangle {y: parent.height - 1px; height: 1px; background: Graphite.border;}
+            Text {x: 18px; text: "임시 미리보기"; font-size: Graphite.heading; font-weight: 650; color: Graphite.ink; vertical-alignment: center;}
+            Text {x: 128px; text: "라이브러리에 저장되지 않아요"; color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center;}
+            if root.drop-video && !root.video-error: Action {
+                x: root.width - (root.has-sound ? 476px : 350px);
+                width: 104px; height: Graphite.tool-height;
+                label: root.paused ? "재생" : "일시 정지";
+                icon: root.paused ? "M5 3L13 8L5 13Z" : "M5 3V13 M11 3V13";
+                trigger => {root.paused = !root.paused; keys.focus();}
+                shortcut(e) => {root.drop-key(e)}
+            }
+            if root.drop-video && root.has-sound && !root.video-error: Action {
+                x: root.width - 368px; width: 120px; height: Graphite.tool-height;
+                label: root.audio-error ? "소리 오류" : root.sound-on ? "소리 끄기" : "소리 켜기";
+                checkable: true; active: root.sound-on && !root.audio-error;
+                icon: "M2 6H5L8 3V13L5 10H2Z " + (self.active ? "M10 5Q13 8 10 11 M12 3Q17 8 12 13" : "M10 6L14 10M14 6L10 10");
+                trigger => {root.sound-on = !root.sound-on; keys.focus();}
+                shortcut(e) => {root.drop-key(e)}
+            }
+            Action {
+                x: root.width - 244px; width: 122px; height: Graphite.tool-height;
+                label: "비공개 모드   F8"; trigger => {root.toggle-privacy();}
+                shortcut(e) => {root.drop-key(e)}
+            }
+            Action {
+                x: root.width - 118px; width: 100px; height: Graphite.tool-height;
+                label: "닫기   Esc"; trigger => {root.clear-drop();}
+                shortcut(e) => {root.drop-key(e)}
+            }
         }
     }
     calendar := HomeWorkspace {

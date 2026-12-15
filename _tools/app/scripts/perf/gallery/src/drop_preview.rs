@@ -9,13 +9,46 @@ use slint::{
 };
 use std::path::Path;
 
-fn preview(path: &Path) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
+enum Preview {
+    Image(SharedPixelBuffer<Rgba8Pixel>),
+    Video(String),
+}
+
+fn video_path(path: &Path) -> Option<String> {
+    let source = path.to_str()?;
+    // Pass a normal local drive path to the player. Never
+    // allow Win32 normalization to select another file when removing it.
+    #[cfg(windows)]
+    let source = {
+        let normal = source.strip_prefix(r"\\?\").unwrap_or(source);
+        let disk_path = Path::new(normal);
+        if !library::local(disk_path) || disk_path.canonicalize().ok()? != path {
+            return None;
+        }
+        normal
+    };
+    Some(source.to_owned())
+}
+
+fn preview(path: &Path) -> Option<Preview> {
     if !library::local(path) {
         return None;
     }
     let path = path.canonicalize().ok()?;
     if !library::local(&path) || !path.is_file() {
         return None;
+    }
+    #[cfg(windows)]
+    if path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| {
+            ["mp4", "webm", "mkv"]
+                .iter()
+                .any(|kind| ext.eq_ignore_ascii_case(kind))
+        })
+    {
+        return video_path(&path).map(Preview::Video);
     }
     let mut reader = image::ImageReader::open(path)
         .ok()?
@@ -36,11 +69,11 @@ fn preview(path: &Path) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
     } else {
         img.into_rgba8()
     };
-    Some(SharedPixelBuffer::clone_from_slice(
+    Some(Preview::Image(SharedPixelBuffer::clone_from_slice(
         rgba.as_raw(),
         rgba.width(),
         rgba.height(),
-    ))
+    )))
 }
 
 pub fn event(app: &Trial, event: &WindowEvent) -> EventResult {
@@ -78,7 +111,11 @@ pub fn event(app: &Trial, event: &WindowEvent) -> EventResult {
                         return;
                     }
                     match result {
-                        Some(buf) => app.set_dropped(Image::from_rgba8(buf)),
+                        Some(Preview::Image(buf)) => app.set_dropped(Image::from_rgba8(buf)),
+                        Some(Preview::Video(path)) => {
+                            app.set_drop_video(true);
+                            app.invoke_play_drop_video(path.into());
+                        }
                         None => app.set_drop_error(true),
                     }
                 });

@@ -1,0 +1,366 @@
+//! A windowless player for the gallery render worker. The HWND player keeps its
+//! own device, options and loader; both use the same mpv command/event bindings.
+use super::{load_sym, MpvApi, MpvHandle, MpvPlayer, MpvUpdate};
+use std::ffi::{c_int, c_void, CString};
+use std::os::windows::ffi::OsStrExt;
+use std::path::{Component, Path, Prefix};
+use std::ptr::null_mut;
+use std::sync::Arc;
+use std::thread::{self, Thread};
+use std::time::Duration;
+use windows::core::PCWSTR;
+use windows::Win32::Foundation::HMODULE;
+use windows::Win32::Storage::FileSystem::GetDriveTypeW;
+use windows::Win32::System::LibraryLoader::{
+    LoadLibraryExW, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR, LOAD_LIBRARY_SEARCH_SYSTEM32,
+};
+
+// mpv/render.h. Resolve these only for the embedded player.
+#[repr(C)]
+struct Param {
+    kind: c_int,
+    data: *mut c_void,
+}
+
+impl Param {
+    const END: Self = Self {
+        kind: 0,
+        data: null_mut(),
+    };
+    fn value<T>(kind: c_int, data: &mut T) -> Self {
+        Self {
+            kind,
+            data: std::ptr::from_mut(data).cast(),
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct FrameInfo {
+    flags: u64,
+    target_time: i64,
+}
+
+const API_TYPE: c_int = 1;
+const NEXT_FRAME_INFO: c_int = 11;
+const SW_SIZE: c_int = 17;
+const SW_FORMAT: c_int = 18;
+const SW_STRIDE: c_int = 19;
+const SW_POINTER: c_int = 20;
+const UPDATE_FRAME: u64 = 1;
+const FRAME_PRESENT: u64 = 1;
+
+type Context = *mut c_void;
+type Callback = unsafe extern "C" fn(*mut c_void);
+
+struct RenderApi {
+    create: unsafe extern "C" fn(*mut Context, *mut MpvHandle, *mut Param) -> c_int,
+    set_update: unsafe extern "C" fn(Context, Option<Callback>, *mut c_void),
+    update: unsafe extern "C" fn(Context) -> u64,
+    get_info: unsafe extern "C" fn(Context, Param) -> c_int,
+    render: unsafe extern "C" fn(Context, *mut Param) -> c_int,
+    free: unsafe extern "C" fn(Context),
+}
+
+impl RenderApi {
+    fn bind(module: HMODULE) -> Result<Self, String> {
+        unsafe {
+            Ok(Self {
+                create: load_sym(module, b"mpv_render_context_create\0")?,
+                set_update: load_sym(module, b"mpv_render_context_set_update_callback\0")?,
+                update: load_sym(module, b"mpv_render_context_update\0")?,
+                get_info: load_sym(module, b"mpv_render_context_get_info\0")?,
+                render: load_sym(module, b"mpv_render_context_render\0")?,
+                free: load_sym(module, b"mpv_render_context_free\0")?,
+            })
+        }
+    }
+}
+
+fn bundled_api() -> Result<MpvApi, String> {
+    let dll = std::env::current_exe()
+        .map_err(|e| e.to_string())?
+        .with_file_name("libmpv-2.dll");
+    let wide: Vec<_> = dll.as_os_str().encode_wide().chain([0]).collect();
+    // Never resolve the DLL or its dependencies relative to a media directory.
+    let flags = LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32;
+    let module = unsafe { LoadLibraryExW(PCWSTR(wide.as_ptr()), None, flags) }
+        .map_err(|err| format!("libmpv-2.dll 로드 실패 ({err})"))?;
+    MpvApi::bind(module)
+}
+
+fn local(path: &Path) -> bool {
+    let Some(Component::Prefix(prefix)) = path.components().next() else {
+        return false;
+    };
+    let (Prefix::Disk(letter) | Prefix::VerbatimDisk(letter)) = prefix.kind() else {
+        return false;
+    };
+    let drive = [u16::from(letter), b':' as u16, b'\\' as u16, 0];
+    // Removable, fixed and RAM disks. Exclude network mappings and UNC paths.
+    path.is_absolute() && matches!(unsafe { GetDriveTypeW(PCWSTR(drive.as_ptr())) }, 2 | 3 | 6)
+}
+
+fn initialize(api: &MpvApi, handle: *mut MpvHandle) -> Result<(), String> {
+    // The only input is mpv's own file stream. Force a specific libavformat
+    // demuxer on load, deny nested protocols and disable mpv's auxiliary reads.
+    for (key, value) in [
+        ("config", "no"),
+        ("load-scripts", "no"),
+        ("ytdl", "no"),
+        ("autoload-files", "no"),
+        ("access-references", "no"),
+        ("ordered-chapters", "no"),
+        ("demuxer", "lavf"),
+        ("demuxer-lavf-o", "protocol_whitelist=none"),
+        ("sid", "no"),
+        ("osc", "no"),
+        ("osd-level", "0"),
+        ("input-default-bindings", "no"),
+        ("vo", "libmpv"),
+        ("keepaspect", "yes"),
+        // This host consumes CPU pixels. Avoid creating a second GPU device
+        // and reading its frames back before uploading the Slint texture.
+        ("hwdec", "no"),
+        ("vd-lavc-threads", "2"),
+        ("loop-file", "inf"),
+        ("mute", "yes"),
+    ] {
+        let name = CString::new(key).unwrap();
+        let value = CString::new(value).unwrap();
+        let result = unsafe { (api.set_option_string)(handle, name.as_ptr(), value.as_ptr()) };
+        if result < 0 {
+            return Err(format!("mpv 옵션 설정 실패 ({key}, {result})"));
+        }
+    }
+    let result = unsafe { (api.initialize)(handle) };
+    if result < 0 {
+        return Err(format!("mpv 초기화 실패 ({result})"));
+    }
+    Ok(())
+}
+
+unsafe extern "C" fn wake(worker: *mut c_void) {
+    // The worker is retained until both callbacks are removed and mpv is gone.
+    // Neither callback may re-enter mpv.
+    (*worker.cast::<Thread>()).unpark();
+}
+
+/// Create and use on one dedicated thread. Raw mpv handles are not Send.
+pub struct EmbeddedPlayer {
+    player: MpvPlayer,
+    api: RenderApi,
+    ctx: Context,
+    loaded: bool,
+    audio: bool,
+    _worker: Arc<Thread>,
+}
+
+impl EmbeddedPlayer {
+    pub fn new() -> Result<Self, String> {
+        let api = bundled_api()?;
+        let render = RenderApi::bind(api.module.0)?;
+        let handle = unsafe { (api.create)() };
+        if handle.is_null() {
+            return Err("mpv 생성 실패".into());
+        }
+        if let Err(error) = initialize(&api, handle) {
+            unsafe { (api.terminate_destroy)(handle) };
+            return Err(error);
+        }
+        let player = MpvPlayer {
+            api,
+            handle,
+            active_vo: "libmpv".into(),
+        };
+        let mut ctx = null_mut();
+        let mut params = [
+            Param {
+                kind: API_TYPE,
+                data: c"sw".as_ptr().cast_mut().cast(),
+            },
+            Param::END,
+        ];
+        let result = unsafe { (render.create)(&mut ctx, handle, params.as_mut_ptr()) };
+        if result < 0 || ctx.is_null() {
+            return Err(format!("mpv 화면 초기화 실패 ({result})"));
+        }
+        let worker = Arc::new(thread::current());
+        let ptr = Arc::as_ptr(&worker).cast_mut().cast();
+        unsafe {
+            (player.api.set_wakeup_callback)(handle, Some(wake), ptr);
+            (render.set_update)(ctx, Some(wake), ptr);
+        }
+        Ok(Self {
+            player,
+            api: render,
+            ctx,
+            loaded: false,
+            audio: false,
+            _worker: worker,
+        })
+    }
+
+    pub fn load_file(&mut self, path: &Path, muted: bool) -> Result<(), String> {
+        self.stop();
+        const INVALID: &str = "로컬 MP4, WebM, MKV 동영상만 재생할 수 있어요.";
+        if !local(path) {
+            return Err(INVALID.into());
+        }
+        let path = path.canonicalize().map_err(|e| e.to_string())?;
+        if !local(&path) || !path.is_file() || path.to_str().is_none() {
+            return Err(INVALID.into());
+        }
+        let ext = path.extension().and_then(|s| s.to_str()).ok_or(INVALID)?;
+        let format = match ext.to_ascii_lowercase().as_str() {
+            "mp4" => "mov",
+            "webm" | "mkv" => "matroska",
+            _ => return Err(INVALID.into()),
+        };
+        // Never let a renamed playlist trigger auto-probing for another format.
+        if !self.player.set_prop_str("demuxer-lavf-format", format) {
+            return Err(INVALID.into());
+        }
+        self.player.set_mute(muted);
+        if !self.player.load_file(&path) {
+            return Err("동영상을 열 수 없어요.".into());
+        }
+        Ok(())
+    }
+
+    pub fn set_pause(&self, paused: bool) {
+        self.player.set_pause(paused);
+    }
+
+    pub fn set_mute(&self, muted: bool) {
+        self.player.set_mute(muted);
+    }
+
+    pub fn stop(&mut self) {
+        self.player.command(&["stop"]);
+        self.player.drain_events();
+        self.loaded = false;
+        self.audio = false;
+    }
+
+    /// Match the source aspect without baking horizontal bars into a portrait frame.
+    pub fn surface_size(&self, longest: u32) -> (u32, u32) {
+        let dim = |key| {
+            self.player
+                .get_prop_string(key)?
+                .parse::<u32>()
+                .ok()
+                .filter(|&x| x > 0)
+        };
+        let (Some(w), Some(h)) = (dim("dwidth"), dim("dheight")) else {
+            return (1280, 720);
+        };
+        let scale = |x: u32| ((x as f64 * longest as f64 / w.max(h) as f64).round() as u32).max(1);
+        (scale(w), scale(h))
+    }
+
+    pub fn audio_available(&self) -> bool {
+        self.audio
+    }
+
+    /// Sleep until mpv signals an event/frame or the host unparks this thread.
+    pub fn wait(&self, timeout: Duration) {
+        thread::park_timeout(timeout);
+    }
+
+    /// Only report a queued frame, ignoring the initial renderer wakeup.
+    pub fn poll(&mut self) -> Result<bool, String> {
+        for event in self.player.drain_events() {
+            match event {
+                MpvUpdate::PlaybackError(code) => return Err(format!("동영상 재생 실패 ({code})")),
+                MpvUpdate::FileLoaded => {
+                    // An audio-only MP4 would otherwise loop without a frame.
+                    if self
+                        .player
+                        .get_prop_string("current-tracks/video/id")
+                        .is_none()
+                    {
+                        self.stop();
+                        return Err("재생할 영상 트랙이 없어요.".into());
+                    }
+                    self.loaded = true;
+                    self.audio = self
+                        .player
+                        .get_prop_string("current-tracks/audio/id")
+                        .is_some();
+                }
+                _ => {}
+            }
+        }
+        if !self.loaded || unsafe { (self.api.update)(self.ctx) } & UPDATE_FRAME == 0 {
+            return Ok(false);
+        }
+        let mut info = FrameInfo::default();
+        let param = Param::value(NEXT_FRAME_INFO, &mut info);
+        let result = unsafe { (self.api.get_info)(self.ctx, param) };
+        if result < 0 {
+            return Err(format!("mpv 프레임 조회 실패 ({result})"));
+        }
+        Ok(info.flags & FRAME_PRESENT != 0)
+    }
+
+    /// Render straight into a caller-owned RGB0 surface, making the fourth
+    /// byte opaque for RGBA consumers. For SIMD, prefer 64-byte alignment.
+    pub fn render(
+        &mut self,
+        width: u32,
+        height: u32,
+        mut stride: usize,
+        bytes: &mut [u8],
+    ) -> Result<(), String> {
+        let len = stride
+            .checked_mul(height as usize)
+            .ok_or("잘못된 영상 크기")?;
+        if width == 0
+            || height == 0
+            || len > bytes.len()
+            || len > c_int::MAX as usize
+            || stride / 4 < width as usize
+            || stride % 4 != 0
+            || bytes.as_ptr().align_offset(4) != 0
+        {
+            return Err("잘못된 영상 버퍼".into());
+        }
+        let mut size = [width as c_int, height as c_int];
+        let mut params = [
+            Param::value(SW_SIZE, &mut size),
+            Param {
+                kind: SW_FORMAT,
+                data: c"rgb0".as_ptr().cast_mut().cast(),
+            },
+            Param::value(SW_STRIDE, &mut stride),
+            Param {
+                kind: SW_POINTER,
+                data: bytes.as_mut_ptr().cast(),
+            },
+            Param::END,
+        ];
+        // All pointers are valid for this synchronous render. The default
+        // blocking presentation mode lets mpv pace the frame against audio.
+        let result = unsafe { (self.api.render)(self.ctx, params.as_mut_ptr()) };
+        if result < 0 {
+            return Err(format!("mpv 화면 출력 실패 ({result})"));
+        }
+        for pixel in bytes[..len].chunks_exact_mut(4) {
+            pixel[3] = 255;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for EmbeddedPlayer {
+    fn drop(&mut self) {
+        unsafe {
+            (self.api.set_update)(self.ctx, None, null_mut());
+            (self.api.free)(self.ctx);
+        }
+        // MpvPlayer then removes the event callback and destroys the handle
+        // before the worker reference falls out of scope.
+    }
+}
