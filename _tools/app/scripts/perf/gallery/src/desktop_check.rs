@@ -316,11 +316,14 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert_eq!(app.get_month_view().days.row_count(), 42);
         capture(app, &folder.join("home.jpg"));
         assert_eq!(app.get_month_view().releases.row_count(), 2);
-        wait("calendar cover", || {
-            app.get_month_view()
-                .days
-                .iter()
-                .any(|day| day.covers.iter().any(|cover| cover.size().width > 0))
+        wait("day panel covers", || {
+            let view = app.get_month_view();
+            view.days
+                .row_data(view.selected_slot as usize)
+                .is_some_and(|day| {
+                    day.covers.row_count() == 2
+                        && day.covers.iter().all(|cover| cover.size().width > 0)
+                })
         })
         .await;
         // Switch to Assets and back without giving a new Home read time to complete.
@@ -330,6 +333,9 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert!(app.get_home_open() && !app.get_home_loading());
         assert_eq!(app.get_month_view().releases.row_count(), 2);
         assert_eq!(app.get_home_previews().row_count(), 9);
+        window.dispatch_event(WindowEvent::PointerMoved {
+            position: LogicalPosition::new(1230., 772.),
+        });
         capture(app, &folder.join("home-return.jpg"));
         click(app, 72., 360., Left);
         window.dispatch_event(WindowEvent::KeyPressed {
@@ -352,7 +358,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
             .events
             .iter()
             .any(|d| d.has_memo && d.memo_title == "발매일 확인"));
-        click(app, 1100., 397., Left);
+        click(app, 1100., 443., Left);
         wait("review rows", || {
             app.get_task_index() >= 0 && app.global::<super::ReviewState>().get_total() > 0
         })
@@ -491,7 +497,22 @@ pub fn run(app: &Trial, folder: PathBuf) {
         capture(app, &folder.join("month-picker.jpg"));
         key(Key::Escape);
         assert!(!app.get_month_picker() && app.get_home_open());
+        // September 30 is in the first row of the October 2026 grid.
+        click(app, 609., 144., Left);
+        let adjacent = app.get_month_view();
+        assert_eq!(adjacent.date, "2026-09-30");
+        assert_eq!(adjacent.month, 10);
+        assert_eq!(
+            adjacent
+                .days
+                .row_data(adjacent.selected_slot as usize)
+                .unwrap()
+                .date,
+            adjacent.date
+        );
+        capture(app, &folder.join("home-adjacent.jpg"));
         key(Key::PageUp);
+        assert_eq!(app.get_month_view().month, 9);
         assert_eq!(app.get_month_view().date, "2026-09-30");
         key(Key::Home);
         key(Key::LeftArrow);

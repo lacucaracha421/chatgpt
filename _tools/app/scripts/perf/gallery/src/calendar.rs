@@ -20,7 +20,10 @@ pub fn weekday(date: NaiveDate) -> &'static str {
     ][date.weekday().num_days_from_sunday() as usize]
 }
 
-pub fn shift(date: NaiveDate, months: i32) -> NaiveDate {
+pub fn shift(shown: NaiveDate, date: NaiveDate, months: i32) -> NaiveDate {
+    // Adjacent-month selections leave the toolbar anchored to the displayed month.
+    let months =
+        months + (shown.year() - date.year()) * 12 + shown.month() as i32 - date.month() as i32;
     // Calendar months clamp the day to the last valid day in the target month.
     let offset = Months::new(months.unsigned_abs());
     if months < 0 {
@@ -31,14 +34,18 @@ pub fn shift(date: NaiveDate, months: i32) -> NaiveDate {
     .unwrap_or(date)
 }
 
+pub fn grid_start(shown: NaiveDate) -> NaiveDate {
+    let first = shown.with_day(1).unwrap();
+    first - Days::new(first.weekday().num_days_from_sunday().into())
+}
+
 pub fn grid(
-    selected: NaiveDate,
+    shown: NaiveDate,
     today: NaiveDate,
     counts: &BTreeMap<NaiveDate, i32>,
     releases: &super::releases::Schedule,
 ) -> Vec<CalendarDay> {
-    let first = selected.with_day(1).unwrap();
-    let start = first - Days::new(first.weekday().num_days_from_sunday().into());
+    let start = grid_start(shown);
     let end = start + Days::new(41);
     let holidays: BTreeMap<_, _> = (start.year()..=end.year()).flat_map(holidays).collect();
     let mut days = Vec::with_capacity(42);
@@ -52,7 +59,7 @@ pub fn grid(
             date: date.to_string().into(),
             number: date.day() as i32,
             weekday: date.weekday().num_days_from_sunday() as i32,
-            in_month: date.month() == selected.month(),
+            in_month: date.month() == shown.month(),
             today: date == today,
             count,
             holiday: holidays.get(&date).cloned().unwrap_or_default().into(),

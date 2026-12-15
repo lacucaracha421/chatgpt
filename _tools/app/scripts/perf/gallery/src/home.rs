@@ -84,6 +84,7 @@ struct State {
     root: Option<PathBuf>,
     fixture: Option<PathBuf>,
     today: NaiveDate,
+    shown: NaiveDate,
     selected: NaiveDate,
     notes: Notes,
     scratch: Option<Notes>,
@@ -101,7 +102,7 @@ struct State {
 impl State {
     fn view(&self) -> MonthView {
         let date = self.selected;
-        let mut days = calendar::grid(date, self.today, &self.dates, &self.releases);
+        let mut days = calendar::grid(self.shown, self.today, &self.dates, &self.releases);
         for day in &mut days {
             if let Some(note) = self.notes.days.get(day.date.as_str()) {
                 let first = note.trim().lines().next().unwrap_or_default();
@@ -143,7 +144,8 @@ impl State {
             })
             .collect();
         let monthly = days.iter().filter(|d| d.in_month).map(|d| d.count).sum();
-        let heading = format!("{}년 {}월", date.year(), date.month());
+        let heading = format!("{}년 {}월", self.shown.year(), self.shown.month());
+        let selected_slot = (date - calendar::grid_start(self.shown)).num_days() as i32;
         let recent = self
             .dates
             .iter()
@@ -159,8 +161,9 @@ impl State {
         MonthView {
             date: date.to_string().into(),
             heading: heading.into(),
-            year: date.year(),
-            month: date.month() as i32,
+            selected_slot,
+            year: self.shown.year(),
+            month: self.shown.month() as i32,
             title: format!("{}월 {}일", date.month(), date.day()).into(),
             weekday: calendar::weekday(date).into(),
             holiday: calendar::holiday(date).into(),
@@ -192,7 +195,7 @@ fn visible(app: &Trial) -> bool {
 fn present(app: &Trial, data: &mut State) {
     if data.scratch.is_some() {
         data.notes.payments =
-            super::home_ledger::payments(&data.notes.ledger, data.today, data.selected);
+            super::home_ledger::payments(&data.notes.ledger, data.today, data.shown);
     }
     let date = data.selected.to_string();
     app.set_day_memo(data.notes.days.get(&date).map_or("", String::as_str).into());
@@ -466,6 +469,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
         root,
         fixture,
         today,
+        shown: today.with_day(1).unwrap(),
         selected: today,
         loaded: false,
         reading: false,
@@ -628,7 +632,12 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
         let app = weak.unwrap();
         if action == Refresh {
             if let Ok(date) = value.parse::<NaiveDate>() {
-                state.borrow_mut().selected = date;
+                let mut data = state.borrow_mut();
+                // Returning from a saved-day gallery keeps its original grid.
+                if data.selected != date {
+                    data.selected = date;
+                    data.shown = date.with_day(1).unwrap();
+                }
             }
             refresh(&app, &state);
             return;
@@ -639,14 +648,14 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
         let mut data = state.borrow_mut();
         let current = data.selected;
         let date = match action {
-            Choose | Open => value.parse().ok(),
+            Choose | Cell | Open => value.parse().ok(),
             Today => Some(if data.root.is_some() {
                 Local::now().date_naive()
             } else {
                 data.today
             }),
             Days => current.checked_add_signed(TimeDelta::days(amount.into())),
-            Months => Some(calendar::shift(current, amount)),
+            Months => Some(calendar::shift(data.shown, current, amount)),
             Previous | Next if amount == 1 => {
                 let events = app.get_month_view().events;
                 let mut dates = events
@@ -692,9 +701,20 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
             app.invoke_open_saved(date.to_string().into(), label.into(), key.into());
             return;
         }
-        if current == date && (action != Today || data.today == date) && !app.get_day_failed() {
+        let slot = (date - calendar::grid_start(data.shown)).num_days();
+        let shown = if matches!(action, Cell | Days) && (0..42).contains(&slot) {
+            data.shown
+        } else {
+            date.with_day(1).unwrap()
+        };
+        if current == date
+            && data.shown == shown
+            && (action != Today || data.today == date)
+            && !app.get_day_failed()
+        {
             return;
         }
+        data.shown = shown;
         data.selected = date;
         if action == Today {
             data.today = date;

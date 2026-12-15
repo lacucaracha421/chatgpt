@@ -35,7 +35,9 @@ pub fn load(app: &Trial, root: Option<&Path>) {
     let mut requested = HashSet::new();
     let mut queue = Vec::new();
     if visible {
-        for day in view.days.iter() {
+        // Decode the selected panel's covers first on a new month.
+        let selected = view.days.row_data(view.selected_slot as usize);
+        for day in selected.into_iter().chain(view.days.iter()) {
             for row in day.release_rows.iter() {
                 if !row.work_id.is_empty() && requested.insert(row.work_id.to_string()) {
                     queue.push(row.work_id.to_string());
@@ -110,7 +112,7 @@ pub fn load(app: &Trial, root: Option<&Path>) {
                 if cancelled.load(Ordering::Relaxed) {
                     break;
                 }
-                let Some(pixels) = works::decode(root.as_deref(), &id, 84) else {
+                let Some(pixels) = works::decode(root.as_deref(), &id, 128) else {
                     continue;
                 };
                 let stale = cancelled.clone();

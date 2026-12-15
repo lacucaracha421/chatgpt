@@ -186,8 +186,8 @@ export component Trial inherits Window {
     private property <bool> from-unfiled-review;
     in property <MonthView> month-view;
     in property <[DayPreview]> home-previews;
-    in property <string> quick-memo;
-    in property <string> day-memo;
+    in-out property <string> quick-memo;
+    in-out property <string> day-memo;
     in property <[AttentionRow]> payments;
     in property <[AttentionRow]> attention;
     in property <[string]> task-messages;
@@ -951,7 +951,7 @@ export component Trial inherits Window {
             notes-connected: root.notes-connected; notes-status: root.notes-status;
             notes-loading: root.notes-loading;
             connect => {keys.focus(); root.account-notes();}
-            quick: root.quick-memo; edit(value) => {root.edit-memo("",value);}
+            quick <=> root.quick-memo; edit(value) => {root.edit-memo("",value);}
             done => {keys.focus();}
             release-ready: !root.home-loading && !root.home-failed;
             failed: root.releases-failed; browse => {root.open-schedule(-1);}
@@ -1439,7 +1439,7 @@ export component Trial inherits Window {
         x: sidebar.width; y: 0px; width: root.width - self.x; height: root.height;
         data: root.month-view; previews: root.home-previews;
         attention: root.attention; payments: root.payments;
-        day-memo: root.day-memo; notes-connected: root.notes-connected;
+        day-memo <=> root.day-memo; notes-connected: root.notes-connected;
         edit-day(value) => {root.edit-memo(root.month-view.date,value);}
         finish-memo => {root.finish-memo();}
         task(i) => {calendar.close-picker(); root.task-index = i; keys.focus();}

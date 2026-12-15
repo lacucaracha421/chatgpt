@@ -69,9 +69,11 @@ export component HomeDay inherits Rectangle {
     in property <string> selected-date;
     in property <bool> reduced-motion;
     in property <[ReleaseRow]> releases;
+    in property <[image]> covers;
+    in property <int> weekday-index;
     callback release(int);
     callback work(string);
-    in property <string> day-memo;
+    in-out property <string> day-memo;
     in property <bool> notes-connected;
     in property <[AttentionRow]> attention;
     in property <[AttentionRow]> payments;
@@ -110,7 +112,8 @@ export component HomeDay inherits Rectangle {
     private property <bool> folded;
     private property <float> openness: folded ? 0 : 1;
     animate openness { duration: root.reduced-motion ? 0ms : 140ms; easing: ease-out; }
-    private property <length> row-height: 50px;
+    private property <length> cover-width: root.inner < 216px ? 34px : 49px;
+    private property <length> row-height: root.inner < 216px ? 54px : 73px;
     private property <length> release-height: releases.length > 0 ? 44px + releases.length * row-height * openness : 0px;
     private property <length> image-height: failed ? (count > 0 ? 114px : 68px) :
         count == 0 ? (waiting ? 36px : 0px) : !show-images ? 44px : 48px + (ready ? ceil(previews.length / 3) * (tile + 4px) : inner + 4px) + 4px;
@@ -142,7 +145,7 @@ export component HomeDay inherits Rectangle {
     Text {
         x: date.x + date.width + 8px; y: root.inset + 3px; height: 30px; width: root.width - root.inset - self.x;
         text: root.weekday + (root.holiday == "" ? "" : " · " + root.holiday);
-        color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center; overflow: elide;
+        color: root.weekday-index == 0 ? Graphite.danger : root.weekday-index == 6 ? Graphite.saturday : Graphite.muted; font-size: Graphite.meta; vertical-alignment: center; overflow: elide;
     }
 
     viewport := Rectangle {
@@ -177,20 +180,29 @@ export component HomeDay inherits Rectangle {
                             reveal(y, h) => { root.reveal(y, h); }
                             activate => { root.work(entry.work-id); }
                             shortcut(e) => { root.shortcut(e) }
-                            Path {
-                                x: 6px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
-                                stroke: Graphite.secondary; stroke-width: 1.2px; fill: transparent;
-                                commands: entry.kind == "만화" ? "M1 3Q4 1 8 3Q12 1 15 3V14Q12 12 8 14Q4 12 1 14Z M8 3V14" :
-                                    entry.kind == "게임" ? "M3 4H13L15 13H13L10 10H6L3 13H1Z M4 7H8M6 5V9M10 8H11M12 6H13" :
-                                    entry.kind == "영화" ? "M1 2H15V14H1Z M4 2V14M12 2V14M1 6H4M1 10H4M12 6H15M12 10H15" :
-                                    "M1 2H15V11H1Z M8 11V14M4 14H12";
+                            art := Rectangle {
+                                private property <bool> available: i < root.covers.length && root.covers[i].width > 0;
+                                x: 6px; y: 4px; width: root.cover-width; height: root.row-height - 8px;
+                                clip: true; border-radius: Graphite.mark-radius; background: Graphite.panel;
+                                if art.available: Image {
+                                    width: 100%; height: 100%; source: root.covers[i]; image-fit: cover;
+                                }
+                                if !art.available: Path {
+                                    width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
+                                    stroke: Graphite.secondary; stroke-width: 1.2px; fill: transparent;
+                                    commands: entry.kind == "만화" ? "M1 3Q4 1 8 3Q12 1 15 3V14Q12 12 8 14Q4 12 1 14Z M8 3V14" :
+                                        entry.kind == "게임" ? "M3 4H13L15 13H13L10 10H6L3 13H1Z M4 7H8M6 5V9M10 8H11M12 6H13" :
+                                        entry.kind == "영화" ? "M1 2H15V14H1Z M4 2V14M12 2V14M1 6H4M1 10H4M12 6H15M12 10H15" :
+                                        "M1 2H15V11H1Z M8 11V14M4 14H12";
+                                }
                             }
-                            Text {
-                                x: 30px; y: 3px; height: 24px; width: parent.width - 54px;
+                            release-title := Text {
+                                x: art.x + art.width + 8px; y: (parent.height - 44px) / 2; height: 24px;
+                                width: max(0px,parent.width - self.x - 20px);
                                 text: entry.title; font-size: Graphite.body; color: Graphite.ink; font-weight: 600; vertical-alignment: center; overflow: elide;
                             }
                             Text {
-                                x: 30px; y: 26px; height: 20px; width: parent.width - 54px;
+                                x: release-title.x; y: release-title.y + release-title.height; height: 20px; width: release-title.width;
                                 text: entry.kind + (entry.detail == "" || entry.detail == entry.kind ? "" : " · " + entry.detail);
                                 color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center; overflow: elide;
                             }
@@ -273,17 +285,13 @@ export component HomeDay inherits Rectangle {
                     }
                     memo := DraftField {
                         height: clamp(self.content-height,36px,120px);
-                        locked: root.notes-connected; value: root.day-memo; label: root.heading + " 메모";
+                        locked: root.notes-connected; value <=> root.day-memo; label: root.heading + " 메모";
                         edit(text) => {root.edit-day(text);}
                         done => {root.done();} privacy => {root.privacy();}
                         changed editing => {
-                            if self.editing {root.reveal(self.absolute-position.y,self.height + 22px);}
+                            if self.editing {root.reveal(self.absolute-position.y,self.height);}
                             else {root.finish-memo();}
                         }
-                    }
-                    if memo.editing: Text {
-                        height: 22px; text: root.notes-connected ? "원본 메모 · 읽기 전용" : "앱 종료 시 삭제돼요"; color: Graphite.muted;
-                        font-size: Graphite.caption; vertical-alignment: center;
                     }
                     if root.attention.length > 0: Rectangle {
                         height: 44px;
@@ -353,21 +361,22 @@ export component HomeDay inherits Rectangle {
             color: Graphite.teal; font-size: Graphite.meta; font-weight: 600; vertical-alignment: center;
         }
         for caption[i] in ["망가", "비디오", "쇼츠"]: Action {
-            width: min(76px, parent.width / 3); height: Graphite.row-height;
+            width: min(pick-copy.preferred-width + 34px, parent.width / 3 + (i == 1 ? 8px : -4px));
+            height: Graphite.row-height;
             x: i * (parent.width - self.width) / 2; y: 35px;
             label: caption; icon-only: true;
             trigger => { root.pick(i); }
             shortcut(e) => { root.shortcut(e) }
             Path {
-                x: pick-copy.x - 18px; width: 13px; height: 13px; viewbox-width: 16; viewbox-height: 16;
+                x: pick-copy.x - 18px; width: 14px; height: 14px; viewbox-width: 16; viewbox-height: 16;
                 stroke: Graphite.teal; stroke-width: 1.2px; fill: transparent;
                 commands: i == 0 ? "M1 3Q4 1 8 3Q12 1 15 3V14Q12 12 8 14Q4 12 1 14Z M8 3V14" :
                     i == 1 ? "M1 2H15V14H1Z M4 2V14M12 2V14M1 6H4M1 10H4M12 6H15M12 10H15 M4 8H12" :
                     "M15 8A7 7 0 1 1 1 8A7 7 0 1 1 15 8Z M6 5L11 8L6 11Z";
             }
             pick-copy := Text {
-                x: i == 0 ? 22px : i == 1 ? (parent.width - self.width + 18px) / 2 : parent.width - self.width - 4px;
-                width: self.preferred-width; text: caption; font-size: Graphite.meta; font-weight: 600;
+                x: (parent.width - self.width + 18px) / 2;
+                width: self.preferred-width; text: caption; font-size: Graphite.label; font-weight: 450;
                 color: Graphite.ink; vertical-alignment: center;
             }
         }

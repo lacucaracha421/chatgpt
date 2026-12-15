@@ -2,7 +2,7 @@ import { Action } from "controls.slint";
 import { Graphite } from "graphite.slint";
 
 export component DraftField inherits Rectangle {
-    in property <string> value;
+    in-out property <string> value;
     in property <string> label;
     in property <bool> locked;
     callback edit(string);
@@ -13,8 +13,8 @@ export component DraftField inherits Rectangle {
     forward-focus: field;
     border-radius: Graphite.control-radius;
     border-width: 1px;
-    border-color: field.has-focus ? Graphite.violet : Graphite.violet.with-alpha(0.22);
-    background: #24222b;
+    border-color: field.has-focus ? Graphite.border-hover : Graphite.border;
+    background: Graphite.bg;
     private property <length> scroll;
     private property <length> limit: max(0px, field.height - viewport.height);
     private property <length> offset: clamp(scroll, 0px, limit);
@@ -26,16 +26,11 @@ export component DraftField inherits Rectangle {
         viewport := Rectangle {
             x: 10px; y: 8px; width: parent.width - 20px; height: parent.height - 16px;
             clip: true;
-            if field.text == "" && !field.has-focus: Text {
-                x: 0px; y: 0px; width: parent.width; height: parent.height;
-                text: root.label; font-size: Graphite.label; color: Graphite.faint;
-                vertical-alignment: TextVerticalAlignment.top;
-            }
             field := TextInput {
                 accessible-label: root.label;
                 x: 0px; y: -root.offset;
                 width: parent.width; height: max(parent.height, self.preferred-height);
-                text: root.value; read-only: root.locked;
+                text <=> root.value; read-only: root.locked;
                 single-line: false;
                 wrap: char-wrap;
                 vertical-alignment: TextVerticalAlignment.top;
@@ -66,14 +61,14 @@ export component QuickMemo inherits Rectangle {
     in property <bool> loading;
     in property <string> status;
     callback connect();
-    in property <string> value;
+    in-out property <string> value;
     callback edit(string);
     callback privacy();
     callback done();
     forward-focus: draft;
     Text {
         x: 20px; y: 0px; height: 22px;
-        text: "빠른 메모"; color: Graphite.violet; font-size: Graphite.caption; font-weight: 600;
+        text: "빠른 메모"; color: Graphite.secondary; font-size: Graphite.caption; font-weight: 600;
         vertical-alignment: center;
     }
     if root.library: Action {
@@ -89,17 +84,17 @@ export component QuickMemo inherits Rectangle {
     }
     draft := DraftField {
         locked: root.connected;
-        x: 17px; y: 32px; width: parent.width - 34px; height: parent.height - 60px;
-        label: "빠른 메모"; value: root.value;
+        x: 17px; y: 32px; width: parent.width - 34px; height: parent.height - (root.status == "" ? 44px : 60px);
+        label: "빠른 메모"; value <=> root.value;
         edit(text) => { root.edit(text); }
         privacy => { root.privacy(); }
         done => { root.done(); }
     }
-    Text {
+    if root.status != "": Text {
         x: 20px; y: parent.height - 26px; height: 20px;
         width: parent.width - 32px; overflow: elide;
-        text: root.status != "" ? root.status : root.connected ? "원본 메모 · 읽기 전용" : "앱 종료 시 삭제돼요";
-        color: root.status != "" ? Graphite.ochre : Graphite.muted; font-size: Graphite.caption;
+        text: root.status;
+        color: Graphite.ochre; font-size: Graphite.caption;
         vertical-alignment: center;
     }
 }

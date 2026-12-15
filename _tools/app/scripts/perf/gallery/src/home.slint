@@ -40,7 +40,7 @@ component DayItem inherits Rectangle {
     if !root.has-cover: Rectangle {
         x: root.illustrated ? (root.art-width - self.width) / 2 : 0px; y: root.agenda ? (parent.height - self.height) / 2 : 5px;
         width: 6px; height: 6px; border-radius: 3px;
-        background: root.note ? Graphite.violet : root.charge ? Graphite.ochre : Graphite.muted;
+        background: root.charge ? Graphite.ochre : Graphite.muted;
     }
     caption := Text {
         x: root.indent; y: 0px;
@@ -107,7 +107,10 @@ component MonthCell inherits Rectangle {
             width: root.marker; height: root.marker; x: parent.width - self.width - root.inset; y: root.short-grid ? 2px : root.inset;
             background: root.day.today ? Graphite.heart : transparent; border-radius: self.width / 2;
             Text {
-                text: root.day.number; color: root.day.today ? Graphite.on-accent : root.day.holiday != "" && root.width < 98px ? Graphite.danger : Graphite.ink;
+                text: root.day.number;
+                color: root.day.today ? Graphite.on-accent
+                    : root.day.weekday == 6 ? Graphite.saturday
+                    : root.day.weekday == 0 || (root.day.holiday != "" && root.width < 98px) ? Graphite.danger : Graphite.ink;
                 font-size: root.dense ? Graphite.label : Graphite.body; font-weight: root.day.today ? 700 : 450;
                 horizontal-alignment: center; vertical-alignment: center;
             }
@@ -294,7 +297,8 @@ export component Home inherits Rectangle {
             for weekday-name[i] in root.weekdays: Rectangle {
                 x: i * parent.width / 7; y: 0px; width: parent.width / 7; height: 35px; background: Graphite.bg;
                 Text {
-                    x: 0px; width: parent.width - (content.width <= 565px ? 4px : 12px); text: weekday-name; font-size: Graphite.meta; font-weight: 500; color: Graphite.muted;
+                    x: 0px; width: parent.width - (content.width <= 565px ? 4px : 12px); text: weekday-name; font-size: Graphite.meta; font-weight: 500;
+                    color: i == 0 ? Graphite.danger : i == 6 ? Graphite.saturday : Graphite.muted;
                     vertical-alignment: center; horizontal-alignment: right;
                 }
             }
@@ -318,7 +322,7 @@ export component Home inherits Rectangle {
                 Text {
                     x: 16px; y: parent.height / 2 - (entry.holiday == "" ? 11px : 21px); width: 110px; height: 22px;
                     text: entry.number + "일 " + root.weekdays[entry.weekday] + "요일";
-                    color: entry.today ? Graphite.danger : Graphite.ink; font-size: Graphite.label; font-weight: 600; vertical-alignment: center;
+                    color: entry.weekday == 0 ? Graphite.danger : entry.weekday == 6 ? Graphite.saturday : entry.today ? Graphite.danger : Graphite.ink; font-size: Graphite.label; font-weight: 600; vertical-alignment: center;
                 }
                 if entry.holiday != "": Text {
                     x: 16px; y: parent.height / 2 + 1px; width: 110px; height: 20px; text: entry.holiday;
