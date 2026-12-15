@@ -16,7 +16,7 @@ use std::{
     rc::Rc,
     sync::{
         atomic::{AtomicBool, Ordering},
-        mpsc, Arc,
+        mpsc, Arc, Mutex,
     },
 };
 
@@ -85,6 +85,10 @@ fn decode(root: Option<&Path>, id: &str, max: u32) -> Option<Pixels> {
         let idx = id.bytes().map(usize::from).sum::<usize>() % media::PAIRS.len();
         media::PAIRS[idx].0
     };
+    decode_image(bytes, max, root.is_none())
+}
+
+fn decode_image(bytes: &[u8], max: u32, sample: bool) -> Option<Pixels> {
     let mut reader = image::ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .ok()?;
@@ -94,7 +98,7 @@ fn decode(root: Option<&Path>, id: &str, max: u32) -> Option<Pixels> {
     limits.max_image_height = Some(16384);
     reader.limits(limits);
     let mut picture = reader.decode().ok()?;
-    if root.is_none() {
+    if sample {
         picture = picture.resize_to_fill(540, 780, image::imageops::FilterType::Triangle);
     }
     if picture.width() > max || picture.height() > max {
@@ -125,6 +129,7 @@ type Cancel = Arc<AtomicBool>;
 struct Job {
     index: usize,
     nintendo: bool,
+    kind: String,
     id: String,
     cancel: Cancel,
 }
@@ -135,6 +140,7 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
         for Job {
             index,
             nintendo,
+            kind,
             id,
             cancel,
         } in rx
@@ -146,10 +152,24 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
             if cancel.load(Ordering::Relaxed) {
                 continue;
             }
-            let projected = pixels
-                .as_ref()
-                .map(|cover| projection::project(cover, nintendo, large));
-            let bg = if large {
+            let projected = match (&pixels, kind.as_str()) {
+                (Some(cover), "게임") if large => {
+                    Some(projection::turn(cover, false, nintendo, 18.))
+                }
+                (Some(cover), "게임") => Some(projection::shelf_case(cover, nintendo)),
+                (Some(cover), "만화") if !large => {
+                    Some(projection::turn(cover, true, false, 24.))
+                }
+                _ => None,
+            };
+            let hero = if large && kind != "만화" && !cancel.load(Ordering::Relaxed) {
+                root.as_deref()
+                    .and_then(|path| works::hero(path, &id))
+                    .and_then(|bytes| decode_image(&bytes, 1440, false))
+            } else {
+                None
+            };
+            let bg = if large && hero.is_none() {
                 pixels.as_ref().and_then(backdrop)
             } else {
                 None
@@ -160,6 +180,7 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
                 }
                 if large && app.get_work_dialog() {
                     let mut info = app.get_work_info();
+                    info.hero = hero.map(Image::from_rgba8).unwrap_or_default();
                     if let Some(rgb) = pixels {
                         info.cover = Image::from_rgba8(rgb);
                         info.projected = projected.map(Image::from_rgba8).unwrap_or_default();
@@ -189,6 +210,7 @@ struct State {
     active: HashMap<usize, Cancel>,
     ticket: Cancel,
     detail: Cancel,
+    nintendo: bool,
 }
 impl State {
     fn clear_rows(&mut self) {
@@ -198,6 +220,14 @@ impl State {
         self.filtered.clear();
     }
     fn filter(&mut self, app: &Trial) {
+        // Only carry the current viewport's ready covers across a reordering.
+        let rows = app.get_work_rows();
+        let mut ready = HashMap::new();
+        for &index in self.active.keys() {
+            if let Some(tile) = rows.row_data(index).filter(|t| t.cover.size().width > 0) {
+                ready.insert(self.filtered[index], tile);
+            }
+        }
         self.clear_rows();
         let kind = ["", "만화", "게임", "영화"][app.get_work_category() as usize];
         self.filtered.extend(
@@ -211,14 +241,19 @@ impl State {
             self.filtered
                 .sort_by_cached_key(|i| self.works[*i].title.to_lowercase());
         }
-        if kind == "게임" {
+        if kind == "게임" && app.get_work_grouped() {
             self.filtered
                 .sort_by_cached_key(|i| !nintendo(&self.works[*i]));
         }
         let tiles = self
             .filtered
             .iter()
-            .map(|i| {
+            .enumerate()
+            .map(|(index, i)| {
+                if let Some(tile) = ready.remove(i) {
+                    self.active.insert(index, Cancel::default());
+                    return tile;
+                }
                 let w = &self.works[*i];
                 WorkTile {
                     title: w.title.as_str().into(),
@@ -258,6 +293,7 @@ impl State {
             let _ = tx.send(Job {
                 index,
                 nintendo: nintendo(work),
+                kind: work.kind.clone(),
                 id: work.id.clone(),
                 cancel,
             });
@@ -281,6 +317,7 @@ fn present(app: &Trial, w: &Work, dates: &Schedule, tx: &mpsc::Sender<Job>, canc
         facts: ModelRc::from(Rc::new(VecModel::from(facts))),
         dates: dates.work(&w.id),
         backdrop: Image::default(),
+        hero: Image::default(),
         projected: Image::default(),
         cover: Image::default(),
     };
@@ -295,13 +332,98 @@ fn present(app: &Trial, w: &Work, dates: &Schedule, tx: &mpsc::Sender<Job>, canc
     let _ = tx.send(Job {
         index: 0,
         nintendo: nintendo(w),
+        kind: w.kind.clone(),
         id: w.id.clone(),
         cancel,
     });
 }
 
+// Keep one frame in flight and only the newest pointer position waiting.
+// A work change invalidates both, even when the next cover has the same size.
+fn bind_turn(app: &Trial, state: Rc<RefCell<State>>) {
+    struct Turn {
+        cover: Pixels,
+        angle: f32,
+        manga: bool,
+        nintendo: bool,
+        cancel: Cancel,
+    }
+    let latest = Arc::new(Mutex::new(None::<Turn>));
+    let queue = latest.clone();
+    let (wake, rx) = mpsc::sync_channel::<()>(1);
+    let weak = app.as_weak();
+    std::thread::spawn(move || {
+        for () in rx {
+            let Some(frame) = queue.lock().unwrap().take() else {
+                continue;
+            };
+            if frame.cancel.load(Ordering::Relaxed) {
+                continue;
+            }
+            let view = projection::turn(&frame.cover, frame.manga, frame.nintendo, frame.angle);
+            let _ = weak.upgrade_in_event_loop(move |app| {
+                if !frame.cancel.load(Ordering::Relaxed)
+                    && app.get_work_dialog()
+                    && !app.get_private_mode()
+                    && app.get_work_angle() != 0.
+                {
+                    app.set_work_turned(Image::from_rgba8(view));
+                }
+            });
+        }
+    });
+    let weak = app.as_weak();
+    app.on_turn_work(move |angle| {
+        let app = weak.unwrap();
+        if angle == 0. || !app.get_work_dialog() || app.get_private_mode() {
+            latest.lock().unwrap().take();
+            app.set_work_turned(Image::default());
+            return;
+        }
+        let info = app.get_work_info();
+        if !matches!(info.kind.as_str(), "게임" | "만화") {
+            return;
+        }
+        let Some(cover) = info.cover.to_rgba8() else {
+            return;
+        };
+        let data = state.borrow();
+        *latest.lock().unwrap() = Some(Turn {
+            cover,
+            angle,
+            manga: info.kind == "만화",
+            nintendo: data.nintendo,
+            cancel: data.detail.clone(),
+        });
+        let _ = wake.try_send(());
+    });
+}
+
 pub fn attach(app: &Trial, root: Option<PathBuf>) {
     let state = Rc::new(RefCell::new(State::default()));
+    bind_turn(app, state.clone());
+    let schedule = state.clone();
+    let weak = app.as_weak();
+    let live = root.is_some();
+    app.on_collection_releases(move |index, period, kind| {
+        let app = weak.unwrap();
+        if index == -1 && app.get_works_open() && !app.get_private_mode() {
+            let today = if live {
+                chrono::Local::now().date_naive()
+            } else {
+                super::calendar::sample_date(0)
+            };
+            app.set_collection_today(today.to_string().into());
+            app.set_release_rows(
+                schedule
+                    .borrow()
+                    .dates
+                    .list(today, today, index, period, &kind),
+            );
+        } else {
+            app.set_release_rows(Default::default());
+        }
+    });
     let weak = app.as_weak();
     let list = state.clone();
     let path = root.clone();
@@ -340,6 +462,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
             if let Ok((Ok(works), dates)) = result {
                 let mut data = list.borrow_mut();
                 data.works = works;
+                app.set_collection_dates_failed(dates.is_err());
                 data.dates = dates.unwrap_or_default();
                 let counts = ["", "만화", "게임", "영화"].map(|kind| {
                     data.works
@@ -379,6 +502,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
         let app = weak.unwrap();
         let mut data = state.borrow_mut();
         data.detail.store(true, Ordering::Relaxed);
+        app.set_work_turned(Image::default());
         app.set_work_info(Default::default());
         app.set_work_cover_loading(false);
         app.set_work_failed(false);
@@ -389,8 +513,9 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
         data.detail = ticket.clone();
         let index = app.get_work_index();
         if index >= 0 {
-            if let Some(i) = data.filtered.get(index as usize) {
-                present(&app, &data.works[*i], &data.dates, &large, ticket);
+            if let Some(&i) = data.filtered.get(index as usize) {
+                data.nintendo = nintendo(&data.works[i]);
+                present(&app, &data.works[i], &data.dates, &large, ticket);
             } else {
                 app.set_work_failed(true);
             }
@@ -399,6 +524,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
         let weak = app.as_weak();
         let root = root.clone();
         let tx = large.clone();
+        let selected = state.clone();
         let id = id.to_string();
         let (send, receive) = futures_channel::oneshot::channel();
         std::thread::spawn(move || {
@@ -416,6 +542,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
                 return;
             }
             if let Ok((Some(work), dates)) = result {
+                selected.borrow_mut().nintendo = nintendo(&work);
                 present(&app, &work, &dates.unwrap_or_default(), &tx, ticket);
             } else {
                 app.set_work_failed(true);

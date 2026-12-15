@@ -95,7 +95,17 @@ export component Trial inherits Window {
     out property <bool> work-dialog;
     out property <bool> work-enlarged: work-view.enlarged;
     out property <int> work-index: -1;
-    out property <int> work-category;
+    out property <int> work-category: 2;
+    out property <bool> work-grouped: shelf.grouped;
+    out property <bool> work-menu: shelf.menu-open;
+    out property <float> work-angle: work-view.angle;
+    out property <float> work-zoom: work-view.magnification;
+    out property <bool> work-focus: work-view.focused;
+    in property <image> work-turned;
+    callback turn-work(float);
+    in property <string> collection-today;
+    in property <bool> collection-dates-failed;
+    callback collection-releases(int, int, string);
     out property <bool> work-alphabetic;
     in property <[WorkTile]> work-rows;
     in property <[int]> work-counts;
@@ -131,6 +141,8 @@ export component Trial inherits Window {
     function leave-works() {
         close-work();
         if !works-open {return;}
+        schedule.close();
+        shelf.close-menu();
         works-open = false;
         read-works();
         keys.focus();
@@ -138,6 +150,7 @@ export component Trial inherits Window {
     public function show-works() {
         if (private-mode || loading || catalog-error || current >= 0 || drop-open) {return;}
         dismiss-find();
+        if works-open && !works-failed && !collection-dates-failed {return;}
         close-work();
         leave-home();
         cancel-peek();
@@ -150,7 +163,7 @@ export component Trial inherits Window {
         keys.focus();
     }
     function choose-works(category:int,alphabetic:bool) {
-        if private-mode || !works-open {return;}
+        if private-mode || !works-open || (category == work-category && alphabetic == work-alphabetic) {return;}
         work-category = category;
         work-alphabetic = alphabetic;
         filter-works();
@@ -316,6 +329,7 @@ export component Trial inherits Window {
     callback accept-find(int,bool);
     public function open-find() {
         if (private-mode || loading || drop-open || catalog-error || find-open || current >= 0) {return;}
+        shelf.close-menu();
         cancel-peek();
         options-open = false;
         menu-index = -1;
@@ -553,6 +567,7 @@ export component Trial inherits Window {
         clear-drop();
         calendar.close-picker();
         schedule.close();
+        shelf.close-menu();
         close-work();
         private-mode = !private-mode;
         if works-open {read-works();}
@@ -633,7 +648,10 @@ export component Trial inherits Window {
     public function navigate-back() {
         if (find-open) { dismiss-find(); }
         else if (work-dialog) {if !work-view.close-cover() {close-work();}}
-        else if (works-open) {if !private-mode {leave-works();}}
+        else if (works-open) {
+            if !schedule.close() && !shelf.close-menu() && !private-mode {leave-works();}
+            keys.focus();
+        }
         else if (home-open) {
             if (!schedule.close() && !calendar.close-picker() && !private-mode) {
                 leave-home();
@@ -676,12 +694,12 @@ export component Trial inherits Window {
                 root.open-find();
                 return accept;
             }
+            if root.release-open {return schedule.key(event.text);}
             if root.works-open {
                 if root.private-mode {return accept;}
                 if event.modifiers.control && (event.text == "f" || event.text == "F") {root.search-works(); return accept;}
                 return shelf.key(event.text);
             }
-            if root.release-open {return schedule.key(event.text);}
             if root.home-open {
                 if root.private-mode {return accept;}
                 return calendar.key(event.text);
@@ -782,28 +800,38 @@ export component Trial inherits Window {
         navigate(i) => { root.navigate(i); }
         if root.works-open && !root.private-mode: Rectangle {
             Text {x: 20px; y: 2px; height: 28px; text: "분류"; font-size: Graphite.caption; font-weight: 600; color: Graphite.muted; vertical-alignment: center;}
-            for name[i] in ["전체","만화","게임","영화"]: Action {
-                x: 8px; y: 32px + i * Graphite.row-step; width: parent.width - 17px; height: Graphite.row-height;
-                label: name; icon-only: true; active: i == root.work-category;
+            for item[i] in [
+                {category:2, name:"게임", icon:"M6 2H9V4Q9 6 11 5L13 4V8H11Q9 8 10 10L11 12H7V10Q7 8 5 9L3 10V6H5Q7 6 6 4Z"},
+                {category:1, name:"만화", icon:"M1 3Q4 1 8 3Q12 1 15 3V14Q12 12 8 14Q4 12 1 14Z M8 3V14"},
+                {category:3, name:"영화", icon:"M1 2H15V14H1Z M4 2V14M12 2V14 M1 6H4 M1 10H4 M12 6H15 M12 10H15"},
+                {category:0, name:"전체", icon:"M1 2H7V7H1Z M9 2H15V7H9Z M1 9H7V14H1Z M9 9H15V14H9Z"}
+            ]: Action {
+                x: 8px; y: 28px + i * Graphite.row-step; width: parent.width - 17px; height: Graphite.row-height;
+                label: item.name; icon-only: true; checkable: true; active: item.category == root.work-category;
                 Path {
-                    x: 12px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16; stroke: Graphite.secondary; stroke-width: 1.1px; fill: transparent;
-                    commands: i == 0 ? "M2 2H7V7H2Z M9 2H14V7H9Z M2 9H7V14H2Z M9 9H14V14H9Z" :
-                        i == 1 ? "M1 3Q4 1 8 3Q12 1 15 3V14Q12 12 8 14Q4 12 1 14Z M8 3V14" :
-                        i == 2 ? "M2 5H14L15 13H13L10 10H6L3 13H1Z M4 7H8 M6 5V9 M10 8H11 M12 6H13" :
-                        "M1 2H15V14H1Z M4 2V14 M12 2V14 M1 6H4 M1 10H4 M12 6H15 M12 10H15";
+                    x: 12px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
+                    stroke: Graphite.secondary; stroke-width: 1.15px; fill: transparent; commands: item.icon;
                 }
-                Text {x: 36px; text: name; font-weight: parent.active ? 600 : 400; color: Graphite.ink; vertical-alignment: center;}
-                if root.work-counts.length > i: Text {x: parent.width - 66px; width: 54px; text: root.work-counts[i]; color: Graphite.muted; font-size: Graphite.meta; horizontal-alignment: right; vertical-alignment: center;}
-                trigger => {root.choose-works(i,root.work-alphabetic);}
+                Text { x: 36px; text: item.name; font-weight: parent.active ? 600 : 400; color: Graphite.ink; vertical-alignment: center; }
+                if root.work-counts.length > item.category: Text {
+                    x: parent.width - 66px; width: 54px; text: root.work-counts[item.category]; font-size: Graphite.meta;
+                    color: Graphite.muted; horizontal-alignment: right; vertical-alignment: center;
+                }
+                trigger => {root.choose-works(item.category,root.work-alphabetic);}
                 shortcut(e) => {shelf.key(e.text)}
             }
-            Rectangle { x: 8px; y: 178px; width: parent.width - 16px; height: 1px; background: Graphite.strong; }
-            Text {x: 20px; y: 184px; height: 28px; text: "정렬"; font-size: Graphite.caption; font-weight: 600; color: Graphite.muted; vertical-alignment: center;}
-            for name[i] in ["최근 수정순","제목순"]: Action {
-                x: 8px; y: 214px + i * Graphite.row-step; width: parent.width - 17px; height: Graphite.row-height;
-                label: name; icon-only: true; active: root.work-alphabetic == (i == 1);
-                Text {x: 12px; text: name; font-weight: parent.active ? 600 : 400; color: Graphite.ink; vertical-alignment: center;}
-                trigger => {root.choose-works(root.work-category,i == 1);}
+            Rectangle { x: 8px; y: 170px; width: parent.width - 16px; height: 1px; background: Graphite.strong; }
+            Text {x: 20px; y: 178px; height: 28px; text: "둘러보기"; font-size: Graphite.caption; font-weight: 600; color: Graphite.muted; vertical-alignment: center;}
+            Action {
+                x: 8px; y: 206px; width: parent.width - 17px; height: Graphite.row-height;
+                label: "발매 캘린더"; icon-only: true; busy: root.works-loading; enabled: !root.works-failed;
+                Path {
+                    x: 12px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
+                    stroke: Graphite.secondary; stroke-width: 1.15px; fill: transparent;
+                    commands: "M2 3H14V14H2Z M2 6H14 M5 1V5 M11 1V5 M5 9H7 M9 9H11 M5 11H7";
+                }
+                Text {x: 36px; text: parent.label; color: Graphite.ink; vertical-alignment: center;}
+                trigger => {shelf.close-menu(); schedule.open(-1); keys.focus();}
                 shortcut(e) => {shelf.key(e.text)}
             }
         }
@@ -1304,6 +1332,9 @@ export component Trial inherits Window {
         visible: root.works-open && !root.private-mode;
         x: sidebar.width; y: 0px; width: parent.width - self.x; height: parent.height;
         compact: sidebar.collapsed; nintendo-count: root.work-nintendo-count;
+        alphabetic: root.work-alphabetic;
+        sort(alpha) => {root.choose-works(root.work-category,alpha);}
+        regroup => {root.filter-works();}
         rows: root.work-rows; category: root.work-category; total: root.work-rows.length;
         loading: root.works-loading; failed: root.works-failed; expanded: root.maximized;
         reduced-motion: root.reduced-motion;
@@ -1326,17 +1357,24 @@ export component Trial inherits Window {
     }
     schedule := ReleaseBrowser {
         width: parent.width; height: parent.height;
-        rows: root.release-rows; today: root.month-view.today; selected: root.month-view.date;
-        failed: root.releases-failed; selected-row: root.release-cursor;
+        rows: root.release-rows; today: root.works-open ? root.collection-today : root.month-view.today;
+        selected: root.works-open ? "" : root.month-view.date;
+        failed: root.works-open ? root.collection-dates-failed : root.releases-failed; selected-row: root.release-cursor;
         work(id) => {root.show-work(-1,id);}
-        request(index,period,kind) => {root.browse-releases(index,period,kind);}
+        request(index,period,kind) => {
+            if root.works-open {root.collection-releases(index,period,kind);}
+            else {root.browse-releases(index,period,kind);}
+        }
         choose(date) => {
             schedule.close();
-            calendar.show-panel();
-            root.home-action(HomeAction.choose,date,0);
+            if root.works-open {root.show-home(date);}
+            else {calendar.show-panel(); root.home-action(HomeAction.choose,date,0);}
             keys.focus();
         }
-        retry => {root.show-home("");}
+        retry => {
+            if root.works-open {schedule.close(); root.show-works();}
+            else {root.show-home("");}
+        }
         privacy => {root.toggle-privacy();}
         dismiss => {root.navigate-back();}
     }
@@ -1345,6 +1383,8 @@ export component Trial inherits Window {
         visible: root.work-dialog && !root.private-mode && !root.work-failed;
         works: root.work-rows; index: root.work-index; category: root.work-category;
         info: root.work-info; loading: root.work-cover-loading || root.work-info.title == "";
+        turned: root.work-turned;
+        turn(angle) => {root.turn-work(angle);}
         previous: root.work-index > 0;
         next: root.work-index >= 0 && root.work-index + 1 < root.work-rows.length;
         reduced-motion: root.reduced-motion;

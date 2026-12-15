@@ -2,11 +2,12 @@ import { Graphite, SegmentTrack } from "graphite.slint";
 import { WorkTile } from "work_shelf.slint";
 import { Action } from "controls.slint";
 import { ReleaseRow } from "home_day.slint";
+import { IndexScroll } from "folder_index.slint";
 
 export struct WorkFact { label: string, value: string }
 export struct WorkInfo {
     title: string, kind: string, subtitle: string, facts: [WorkFact],
-    description: string, cover: image, projected: image, backdrop: image, dates: [ReleaseRow]
+    description: string, cover: image, projected: image, backdrop: image, hero: image, dates: [ReleaseRow]
 }
 
 export component WorkDetails inherits Rectangle {
@@ -14,8 +15,41 @@ export component WorkDetails inherits Rectangle {
     in property <[WorkTile]> works;
     in property <int> index;
     in property <int> category;
-    private property <length> strip-height: index >= 0 && works.length > 1 ? clamp(root.height * 0.22,144px,212px) : 0px;
+    private property <bool> can-turn: info.kind == "게임" || info.kind == "만화";
+    private property <bool> initial: true;
+    private property <float> rotation: 0;
+    out property <float> angle: initial && info.kind == "게임" ? 18 : rotation;
+    out property <float> magnification: 1;
+    out property <bool> focused;
+    out property <bool> info-open: true;
+    in property <image> turned;
+    callback turn(float);
+    private property <bool> has-hero: info.kind != "만화" && info.hero.width > 0;
+    private property <bool> has-art: has-hero || info.backdrop.width > 0;
+    private property <bool> artwork: !studio && has-art;
+    private property <bool> shelf-open: true;
+    private property <bool> has-shelf: index >= 0 && works.length > 1;
+    private property <length> strip-height: !focused && shelf-open && has-shelf ? clamp(root.height * 0.22,144px,212px) : 0px;
+    private property <length> bar-height: 56px;
+    private property <length> stage-top: focused ? 0px : bar-height;
+    private property <bool> original-title: info.facts.length > 0 && info.facts[0].label == "원제";
+    private property <image> face: !can-turn || angle == 0 ? info.cover
+        : !initial && turned.width > 0 ? turned
+        : info.kind == "게임" && info.projected.width > 0 ? info.projected : info.cover;
+    changed visible => {
+        if !self.visible {
+            focused = false;
+            studio = false;
+            info-open = true;
+            shelf-open = true;
+        }
+    }
     in property <bool> loading;
+    changed loading => {
+        if !loading && self.visible && !initial && rotation != 0 && has-cover {
+            turn(rotation);
+        }
+    }
     in property <bool> reduced-motion;
     in property <bool> previous;
     in property <bool> next;
@@ -42,7 +76,7 @@ export component WorkDetails inherits Rectangle {
     private property <length> inset: clamp(root.width * 0.02, 18px, 30px);
     background: Graphite.bg;
 
-    public function close-cover() -> bool {
+    function close-original() -> bool {
         if !enlarged {return false;}
         enlarged = false;
         zoom = 1;
@@ -50,10 +84,25 @@ export component WorkDetails inherits Rectangle {
         dy = 0px;
         return true;
     }
+    // Back closes one layer at a time, including the native mouse Back path.
+    public function close-cover() -> bool {
+        if close-original() { return true; }
+        if focused { focused = false; return true; }
+        return false;
+    }
     public function reset() {
-        close-cover();
+        close-original();
+        initial = true;
+        rotation = 0;
+        magnification = 1;
         more = false;
         scroll = 0px;
+    }
+    function front() {
+        rotation = 0;
+        initial = false;
+        magnification = 1;
+        turn(0);
     }
     function go-back() { if !close-cover() { dismiss(); } }
     function enlarge() { if has-cover { enlarged = true; } }
@@ -61,12 +110,17 @@ export component WorkDetails inherits Rectangle {
         if text == Key.F8 { privacy(); return accept; }
         if text == Key.Escape { go-back(); return accept; }
         if text == Key.Return || text == Key.Space {
-            if !close-cover() { enlarge(); }
+            if !close-original() { enlarge(); }
             return accept;
         }
         if enlarged { return reject; }
+        if text == "f" || text == "F" { focused = !focused; return accept; }
+        if (text == "b" || text == "B") && has-art { studio = !studio; return accept; }
+        if (text == "i" || text == "I") && !focused { info-open = !info-open; return accept; }
+        if text == "0" && has-cover { front(); return accept; }
         if text == Key.LeftArrow && previous { step(-1); return accept; }
         if text == Key.RightArrow && next { step(1); return accept; }
+        if !info-open || focused {return reject;}
         if text == Key.Home || text == Key.End { scroll = text == Key.Home ? 0px : limit; return accept; }
         if text == Key.PageUp || text == Key.PageDown || text == Key.UpArrow || text == Key.DownArrow {
             let amount = text == Key.PageDown || text == Key.PageUp ? viewport.height - 44px : 42px;
@@ -80,64 +134,91 @@ export component WorkDetails inherits Rectangle {
         width: parent.width; height: parent.height;
         visible: !root.enlarged;
         TouchArea { scroll-event(_) => {return accept;} }
-        WindowMoveArea { x: 0px; y: 0px; width: parent.width - 352px; height: 52px; }
-        Action {
-            x: 12px; y: 12px; width: 28px; height: Graphite.tool-height;
-            label: "목록으로"; icon-only: true; icon: "M7 2L1 8L7 14M1 8H15";
-            trigger => {root.dismiss();} shortcut(e) => {root.key(e.text)}
+        if !root.focused: Rectangle {
+            y: 0px; height: root.bar-height;
+            WindowMoveArea { x: 0px; y: 0px; width: parent.width - 448px; height: parent.height; }
+            Action {
+                x: 16px; width: 36px; height: 36px;
+                label: "목록으로"; icon-only: true; icon: "M8 2L2 8L8 14M2 8H15";
+                trigger => {root.dismiss();} shortcut(e) => {root.key(e.text)}
+            }
+            Text {
+                x: 56px; y: 7px; height: 21px; width: parent.width - 516px;
+                text: root.info.title; font-weight: 600; color: Graphite.ink; font-size: Graphite.body;
+                vertical-alignment: center; overflow: elide;
+            }
+            Text {
+                x: 56px; y: 29px; height: 18px; width: parent.width - 516px;
+                text: root.info.subtitle != "" ? root.info.subtitle : root.info.kind;
+                color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center; overflow: elide;
+            }
+            Action {
+                x: parent.width - 440px; width: 100px; height: Graphite.row-height;
+                label: root.can-turn ? "정면으로" : "크기 초기화";
+                icon: "M14 7A6 6 0 1 0 13 12 M14 2V7H9";
+                enabled: root.has-cover || root.loading; busy: !root.has-cover;
+                trigger => {root.front();} shortcut(e) => {root.key(e.text)}
+            }
+            Action {
+                x: parent.width - 336px; width: 36px; height: 36px;
+                enabled: root.has-cover || root.loading; busy: !root.has-cover;
+                label: "표지 확대"; icon-only: true; icon: "M11.5 6.5A5 5 0 1 0 1.5 6.5A5 5 0 1 0 11.5 6.5M10 10L15 15M4 6.5H9M6.5 4V9";
+                trigger => {root.enlarge();} shortcut(e) => {root.key(e.text)}
+            }
+            if root.has-shelf: Action {
+                x: parent.width - 296px; width: 36px; height: 36px;
+                label: root.shelf-open ? "작품 선반 숨기기" : "작품 선반 보기"; icon-only: true;
+                icon: "M2 2H6V14H2Z M6 2H10V14H6 M11 3L14 2L16 13L13 14Z";
+                checkable: true; active: root.shelf-open;
+                trigger => {root.shelf-open = !root.shelf-open;} shortcut(e) => {root.key(e.text)}
+            }
+            SegmentTrack {
+                x: parent.width - 248px; width: 154px; framed: true;
+            }
+            for name[i] in ["스튜디오","아트워크"]: Action {
+                x: parent.width - 245px + i * 74px; width: 74px; height: Graphite.tool-height;
+                label: name; checkable: true; active: (!root.studio && (root.loading || root.has-art)) == (i == 1);
+                enabled: i == 0 || root.has-art || root.loading; busy: i == 1 && !root.has-art;
+                trigger => {root.studio = i == 0;} shortcut(e) => {root.key(e.text)}
+            }
+            Action {
+                x: parent.width - 92px; width: 36px; height: 36px;
+                label: "집중 감상"; icon-only: true; icon: "M2 6V2H6 M10 2H14V6 M14 10V14H10 M6 14H2V10";
+                trigger => {root.focused = true;} shortcut(e) => {root.key(e.text)}
+            }
+            Action {
+                x: parent.width - 52px; width: 36px; height: 36px;
+                label: "작품 정보"; icon-only: true; checkable: true; active: root.info-open;
+                icon: "M15 8A7 7 0 1 0 1 8A7 7 0 1 0 15 8M8 4V5 M7 7H8V12";
+                trigger => {root.info-open = !root.info-open;} shortcut(e) => {root.key(e.text)}
+            }
+            Rectangle {y: parent.height - 1px; height: 1px; background: Graphite.border;}
         }
-        Text {
-            x: 48px; y: 6px; height: 20px; width: parent.width - 420px;
-            text: root.info.title; font-weight: 600; color: Graphite.ink; font-size: Graphite.body;
-            vertical-alignment: center; overflow: elide;
-        }
-        Text {
-            x: 48px; y: 28px; height: 17px; width: parent.width - 420px;
-            text: root.info.kind + (root.info.subtitle != "" ? " · " + root.info.subtitle : "");
-            color: Graphite.faint; font-size: Graphite.meta; vertical-alignment: center; overflow: elide;
-        }
-        SegmentTrack {
-            x: parent.width - 264px; y: 9px; width: 166px; height: 34px;
-        }
-        for name[i] in ["스튜디오","아트워크"]: Action {
-            x: parent.width - 261px + i * 80px; y: 12px; width: 80px; height: Graphite.tool-height;
-            label: name; checkable: true; active: (root.studio || !root.has-cover) == (i == 0);
-            enabled: i == 0 || root.has-cover;
-            trigger => {root.studio = i == 0;} shortcut(e) => {root.key(e.text)}
-        }
-        Action {
-            x: parent.width - 90px; y: 12px; width: 28px; height: Graphite.tool-height; enabled: root.has-cover;
-            label: "표지 확대"; icon-only: true; icon: "M2 6V2H6 M10 2H14V6 M14 10V14H10 M6 14H2V10";
-            trigger => {root.enlarge();} shortcut(e) => {root.key(e.text)}
-        }
-        Rectangle {x: parent.width - 56px; y: 18px; height: 16px; width: 1px; background: Graphite.border;}
-        Action {
-            x: parent.width - 42px; y: 12px; width: 28px; height: Graphite.tool-height;
-            label: "작품 정보 닫기"; icon-only: true; icon: root.close-icon;
-            trigger => {root.dismiss();} shortcut(e) => {root.key(e.text)}
-        }
-        Rectangle {y: 51px; height: 1px; background: Graphite.border;}
         stage := Rectangle {
-            x: 0px; y: Graphite.title-height; width: parent.width - root.dock; height: parent.height - self.y - root.strip-height;
-            background: root.studio || !root.has-cover ? #303035 : Graphite.control; clip: true;
-            if root.has-cover: Image {
-                width: parent.width; height: parent.height;
-                source: root.info.backdrop; image-fit: cover; opacity: root.studio ? 0 : root.info.kind == "만화" ? 0.24 : 0.57;
+            x: 0px; y: root.stage-top; width: parent.width - (root.info-open && !root.focused ? root.dock : 0px);
+            height: parent.height - self.y - root.strip-height;
+            background: Graphite.surface; clip: true;
+            if root.has-art: Image {
+                width: parent.width; height: parent.height; image-fit: cover;
+                source: root.has-hero ? root.info.hero : root.info.backdrop;
+                opacity: root.artwork ? root.info.kind == "만화" ? 0.24 : 0.72 : 0;
                 animate opacity { duration: root.reduced-motion ? 0ms : 140ms; easing: ease-out; }
             }
-            if !root.studio && root.has-cover: Rectangle {
+            if root.artwork: Rectangle {
                 background: @linear-gradient(0deg, #000000ab 0%, #00000033 35%, #00000033 100%);
             }
+            // Fit once to the front. The physical height remains stable throughout a turn.
+            private property <float> front-ratio: root.info.cover.width / max(1,root.info.cover.height);
+            private property <length> art-height: min(self.height * 0.75, (self.width - 104px) / max(0.01, front-ratio)) * root.magnification;
             if root.has-cover: Rectangle {
-                height: parent.height * 0.76; width: parent.width - 104px;
-                Rectangle {
-                    width: min(parent.width, parent.height * 0.84);
-                    height: parent.height * 0.10; y: parent.height - self.height * 0.62;
+                height: stage.art-height; width: self.height * root.face.width / max(1,root.face.height);
+                if root.can-turn: Rectangle {
+                    width: parent.width * 1.18; height: parent.height * 0.10; y: parent.height - self.height * 0.62;
                     background: @radial-gradient(circle, #00000080 0%, #00000000 72%);
                 }
                 Image {
                     width: parent.width; height: parent.height; image-fit: contain;
-                    source: root.info.projected.width > 0 ? root.info.projected : root.info.cover;
+                    source: root.face;
                 }
             }
             if !root.has-cover && !root.loading: Text {
@@ -145,23 +226,55 @@ export component WorkDetails inherits Rectangle {
                 horizontal-alignment: center; vertical-alignment: center;
             }
             TouchArea {
-                enabled: root.has-cover; mouse-cursor: pointer;
+                enabled: root.has-cover;
+                private property <length> start;
+                private property <float> start-angle;
+                private property <bool> dragged;
+                mouse-cursor: root.can-turn ? self.pressed ? grabbing : grab : pointer;
                 accessible-role: button; accessible-label: root.info.title + " 표지 확대";
                 accessible-action-default => {root.enlarge();}
-                clicked => {root.enlarge();}
+                pointer-event(e) => {
+                    if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
+                        start = self.mouse-x;
+                        start-angle = root.angle;
+                        dragged = false;
+                    } else if e.kind == PointerEventKind.cancel { dragged = true; }
+                }
+                moved => {
+                    let distance = self.mouse-x - start;
+                    if self.pressed && root.can-turn && (dragged || abs(distance) >= 5px) {
+                        dragged = true;
+                        let degrees = clamp(round(start-angle + distance / 3px), -58, 58);
+                        if root.angle != degrees {
+                            root.initial = false;
+                            root.rotation = degrees;
+                            root.turn(degrees);
+                        }
+                    }
+                }
+                clicked => { if !dragged { root.enlarge(); } }
+                scroll-event(e) => {
+                    root.magnification = clamp(root.magnification * Math.exp(e.delta-y / 500px), 0.6, 2.5);
+                    return accept;
+                }
             }
             for name[i] in ["이전 작품", "다음 작품"]: Action {
-                visible: i == 0 ? root.previous : root.next;
+                visible: !root.focused && (i == 0 ? root.previous : root.next);
                 x: i == 0 ? 12px : parent.width - 44px; width: 32px; height: 32px;
                 label: name; icon-only: true; border-radius: 16px; background: #0f0f126b;
                 icon: i == 0 ? "M11 3L6 8L11 13" : "M5 3L10 8L5 13";
                 trigger => {root.step(i == 0 ? -1 : 1);}
                 shortcut(e) => {root.key(e.text)}
             }
+            if root.focused: Action {
+                x: parent.width - 48px; y: 12px; width: 36px; height: 36px; background: Graphite.panel;
+                label: "집중 감상 종료"; icon-only: true; icon: "M1 5H5V1 M11 1V5H15 M15 11H11V15 M5 15V11H1";
+                trigger => {root.focused = false;} shortcut(e) => {root.key(e.text)}
+            }
         }
         if root.strip-height > 0px: Rectangle {
             x: 0px; y: stage.y + stage.height; width: stage.width; height: root.strip-height; background: Graphite.bg;
-            private property <int> count: min(root.works.length, max(1, floor((self.width - 32px) / 98px)));
+            private property <int> count: min(root.works.length, max(1, floor((self.width - 16px) / 104px)));
             private property <int> first: clamp(root.index - floor(count / 2),0,max(0,root.works.length - count));
             Rectangle { y: 0px; height: 1px; background: Graphite.border; }
             Text {x: 24px; y: 6px; height: 24px; text: root.category == 0 ? "컬렉션" : root.info.kind + " 선반"; color: Graphite.ink; font-weight: 600; vertical-alignment: center;}
@@ -170,21 +283,24 @@ export component WorkDetails inherits Rectangle {
             for i in self.count: Action {
                 private property <int> idx: parent.first + i;
                 private property <WorkTile> item: root.works[idx];
-                x: 8px + i * self.width; y: 32px; height: parent.height - 36px; width: min(112px,(parent.width - 16px) / max(1,parent.count));
+                x: 8px + i * self.width; y: 32px; height: parent.height - 36px; width: min(108px,(parent.width - 16px) / max(1,parent.count));
                 label: item.title; icon-only: true;
                 if item.cover.width > 0: Image {
-                    y: 6px; height: parent.height - 34px; width: parent.width - 20px; source: parent.item.projected; image-fit: contain;
+                    y: parent.idx == root.index ? 4px : 10px; height: parent.height - 38px; width: parent.width - 20px;
+                    source: parent.item.kind == "영화" || parent.item.projected.width == 0 ? parent.item.cover : parent.item.projected; image-fit: contain;
+                    animate y { duration: root.reduced-motion ? 0ms : 140ms; easing: ease-out; }
                 }
                 if item.cover.width == 0: Rectangle {y:6px; height: parent.height - 34px; width: self.height * 0.68; background: Graphite.raised;}
-                Text { x: 4px; width: parent.width - 8px; y: parent.height - 24px; height: 22px; text: parent.item.title;
+                title-text := Text { x: 4px; width: parent.width - 8px; y: parent.height - 24px; height: 22px; text: parent.item.title;
                     color: parent.idx == root.index ? Graphite.ink : Graphite.muted; font-weight: parent.idx == root.index ? 600 : 400;
                     font-size: Graphite.meta; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
-                if idx == root.index: Rectangle { y: parent.height - 2px; width: parent.width - 16px; height: 2px; background: Graphite.accent; }
+                if idx == root.index: Rectangle { y: parent.height - 4px; width: min(title-text.preferred-width, parent.width - 8px); height: 1px; background: Graphite.accent; }
                 trigger => { if idx != root.index {root.step(idx - root.index);} }
                 shortcut(e) => {root.key(e.text)}
             }
         }
         viewport := Rectangle {
+            visible: root.info-open && !root.focused;
             x: stage.width; y: stage.y; width: root.dock; height: parent.height - self.y;
             clip: true; background: Graphite.panel;
             Rectangle {x: 0px; width: 1px; background: Graphite.border;}
@@ -192,19 +308,24 @@ export component WorkDetails inherits Rectangle {
                 scroll-event(e) => {root.scroll = clamp(root.offset - e.delta-y, 0px, root.limit);return accept;}
                 content := VerticalLayout {
                     x: root.inset; y: root.inset - root.offset; width: parent.width - 2 * root.inset; height: self.preferred-height;
-                    heading := Text {
+                    Text {
+                        height: max(24px, self.preferred-height); text: root.info.subtitle != "" ? root.info.subtitle : root.info.kind;
+                        wrap: char-wrap; font-size: Graphite.label; color: Graphite.muted;
+                    }
+                    Text {
                         height: max(34px, self.preferred-height); text: root.info.title;
                         wrap: char-wrap; font-size: clamp(root.width * 0.019, 21px, 28px); font-weight: 700; color: Graphite.ink;
                     }
-                    if root.info.subtitle != "": Text {
-                        height: max(30px, self.preferred-height); text: root.info.subtitle;
+                    if root.original-title: Text {
+                        height: max(28px, self.preferred-height); text: root.info.facts[0].value;
                         wrap: char-wrap; font-size: Graphite.label; color: Graphite.muted; vertical-alignment: center;
                     }
                     if root.info.dates.length > 0: Rectangle {
-                        height: 48px;
-                        Text { x: 0px; y: 16px; height: 28px; text: "발매 일정"; color: Graphite.muted; font-size: Graphite.caption; font-weight: 600; vertical-alignment: center; }
+                        height: 62px;
+                        Rectangle { y: 16px; height: 1px; background: Graphite.border; }
+                        Text { x: 0px; y: 28px; height: 28px; text: "발매 일정"; color: Graphite.ink; font-size: Graphite.label; font-weight: 600; vertical-alignment: center; }
                         if root.info.dates.length > 4: Action {
-                            x: parent.width - 88px; y: 16px; width: 88px; height: 28px;
+                            x: parent.width - 88px; y: 28px; width: 88px; height: 28px;
                             label: root.more ? "접기" : "전체 " + root.info.dates.length + "건";
                             trigger => {root.more = !root.more;} shortcut(e) => {root.key(e.text)}
                         }
@@ -221,31 +342,33 @@ export component WorkDetails inherits Rectangle {
                         Path { x: parent.width - 24px; width: 14px; height: 14px; viewbox-width: 16; viewbox-height: 16;
                             stroke: Graphite.muted; stroke-width: 1.4px; fill: transparent; commands: "M6 3L11 8L6 13"; }
                     }
-                    if root.info.facts.length > 0: Rectangle {
-                        height: 52px;
-                        Rectangle { y: 12px; height: 1px; background: Graphite.border; }
-                        Text { y: 22px; height: 30px; text: "작품 정보"; color: Graphite.ink; font-weight: 600; vertical-alignment: center; }
+                    if root.info.facts.length > (root.original-title ? 1 : 0): Rectangle {
+                        height: 62px;
+                        Rectangle { y: 16px; height: 1px; background: Graphite.border; }
+                        Text { x: 0px; y: 28px; height: 28px; text: "작품 정보"; font-size: Graphite.label; color: Graphite.ink; font-weight: 600; vertical-alignment: center; }
                     }
-                    for fact in root.info.facts: Rectangle {
+                    for i in (root.info.facts.length - (root.original-title ? 1 : 0)): Rectangle {
+                        private property <WorkFact> fact: root.info.facts[i + (root.original-title ? 1 : 0)];
                         height: max(32px, value-text.preferred-height + 12px);
-                        Text { x: 0px; y: 6px; width: 64px; height: 20px; text: fact.label; color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center; overflow: elide; }
+                        Text { x: 0px; y: 6px; width: 64px; height: 20px; text: parent.fact.label; color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center; overflow: elide; }
                         value-text := Text {
                             x: 72px; y: 6px; height: parent.height - 12px; width: parent.width - 72px;
-                            text: fact.value; horizontal-alignment: right; font-size: Graphite.label; color: Graphite.ink; wrap: char-wrap; vertical-alignment: center;
+                            text: parent.fact.value; horizontal-alignment: right; font-size: Graphite.label; color: Graphite.ink; wrap: char-wrap; vertical-alignment: center;
                         }
                     }
                     if root.info.description != "": Rectangle {
-                        height: summary.preferred-height + 24px;
+                        height: summary.preferred-height + 42px;
+                        Rectangle { y: 16px; height: 1px; background: Graphite.border; }
                         summary := Text {
-                            x: 0px; y: 24px; width: parent.width; height: self.preferred-height;
+                            x: 0px; y: 36px; width: parent.width; height: self.preferred-height;
                             text: root.info.description; font-size: Graphite.body; color: Graphite.secondary; wrap: char-wrap;
                         }
                     }
                 }
             }
-            if root.limit > 0px: Rectangle {
-                x: parent.width - 5px; width: 3px; height: max(26px, parent.height * (parent.height / (root.limit + parent.height)));
-                y: (parent.height - self.height) * (root.offset / root.limit); background: #71717a; border-radius: 2px;
+            IndexScroll {
+                limit: root.limit; offset: root.offset;
+                move-to(value) => {root.scroll = value;}
             }
         }
     }

@@ -126,7 +126,7 @@ async fn compare(app: &Trial, folder: &std::path::Path) {
             !app.get_works_loading() && app.get_work_rows().row_count() > 0
         })
         .await;
-        click(app, 96., 273., PointerEventButton::Left);
+        click(app, 96., 201., PointerEventButton::Left);
         wait("reference games", || {
             app.get_work_category() == 2
                 && app.get_work_rows().iter().all(|r| r.cover.size().width > 0)
@@ -140,7 +140,6 @@ async fn compare(app: &Trial, folder: &std::path::Path) {
         click(app, 164., height as f32 - 64., PointerEventButton::Left);
         assert_eq!(app.get_work_index(), 1);
         app.invoke_navigate_back();
-        click(app, 96., 205., PointerEventButton::Left);
         app.invoke_navigate_back();
     }
     window.set_size(LogicalSize::new(1280., 800.));
@@ -192,6 +191,23 @@ pub fn run(app: &Trial, folder: PathBuf) {
         })
         .await;
         capture(app, &folder.join("works.jpg"));
+        click(app, 1102., 26., Left);
+        assert!(app.get_work_menu());
+        click(app, 915., 169., Left);
+        assert!(!app.get_work_grouped());
+        assert!(app.get_work_rows().iter().all(|t| t.cover.size().width > 0));
+        click(app, 1042., 169., Left);
+        assert!(app.get_work_grouped());
+        capture(app, &folder.join("shelf-options.jpg"));
+        back(app).await;
+        wait("close only shelf options", || {
+            !app.get_work_menu() && app.get_works_open()
+        })
+        .await;
+        click(app, 78., 378., Left);
+        assert!(app.get_release_open() && app.get_release_rows().row_count() > 0);
+        key(Key::Escape);
+        assert!(!app.get_release_open() && app.get_works_open());
         click(app, 96., 239., Left);
         wait("manga grid", || {
             app.get_work_rows().row_count() > 1
@@ -210,6 +226,41 @@ pub fn run(app: &Trial, folder: PathBuf) {
         .await;
         assert_eq!(app.get_work_info().dates.row_count(), 3);
         capture(app, &folder.join("work-detail.jpg"));
+        let start = LogicalPosition::new(490., 295.);
+        let end = LogicalPosition::new(604., 295.);
+        for event in [
+            WindowEvent::PointerMoved { position: start },
+            WindowEvent::PointerPressed {
+                position: start,
+                button: Left,
+            },
+            WindowEvent::PointerMoved { position: end },
+            WindowEvent::PointerReleased {
+                position: end,
+                button: Left,
+            },
+            WindowEvent::PointerScrolled {
+                position: end,
+                delta_x: 0.,
+                delta_y: 100.,
+            },
+        ] {
+            window.dispatch_event(event);
+        }
+        wait("turned paperback", || {
+            app.get_work_turned().size().width > 0
+        })
+        .await;
+        assert!(app.get_work_angle() > 0. && app.get_work_zoom() > 1. && !app.get_work_enlarged());
+        capture(app, &folder.join("work-turned.jpg"));
+        window.dispatch_event(WindowEvent::KeyPressed { text: "0".into() });
+        assert_eq!(app.get_work_angle(), 0.);
+        assert_eq!(app.get_work_zoom(), 1.);
+        assert_eq!(app.get_work_turned().size().width, 0);
+        window.dispatch_event(WindowEvent::KeyPressed { text: "f".into() });
+        assert!(app.get_work_focus());
+        key(Key::Escape);
+        assert!(!app.get_work_focus() && app.get_work_dialog());
         click(app, 390., 400., Left);
         assert!(app.get_work_enlarged());
         back(app).await;
@@ -239,7 +290,9 @@ pub fn run(app: &Trial, folder: PathBuf) {
         .await;
         key(Key::Escape);
         assert!(!app.get_works_open());
-        println!("Collection filters, cover, work selection, Back and masking passed");
+        println!(
+            "Collection grouping, releases, turn, zoom, focus, selection, Back and masking passed"
+        );
         click(app, 26., 114., Left);
         wait("Home preview grid", || {
             app.get_home_open() && app.get_home_previews().row_count() == 9
@@ -817,9 +870,8 @@ pub fn run(app: &Trial, folder: PathBuf) {
         key(Key::Escape);
         app.invoke_show_works();
         wait("small work shelf", || {
-            app.get_work_rows()
-                .row_data(0)
-                .is_some_and(|r| r.cover.size().width > 0)
+            app.get_work_rows().row_count() > 0
+                && app.get_work_rows().iter().all(|r| r.cover.size().width > 0)
         })
         .await;
         capture(app, &folder.join("works-narrow.jpg"));

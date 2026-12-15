@@ -58,8 +58,16 @@ fn work(row: &rusqlite::Row<'_>) -> rusqlite::Result<Work> {
             add("개발사", developer.clone());
             add("배급사", text("publisher")?);
             add("출시일", release);
-            add("플랫폼", text("platforms")?);
-            ("게임", developer)
+            let platforms = text("platforms")?;
+            add("플랫폼", platforms.clone());
+            (
+                "게임",
+                if platforms.is_empty() {
+                    developer
+                } else {
+                    platforms
+                },
+            )
         }
         "movie" => {
             let director = text("director")?;
@@ -81,7 +89,7 @@ fn work(row: &rusqlite::Row<'_>) -> rusqlite::Result<Work> {
         id: row.get("id")?,
         title,
         kind: kind.into(),
-        subtitle: [year, credit]
+        subtitle: [credit, year]
             .into_iter()
             .filter(|s| !s.is_empty())
             .collect::<Vec<_>>()
@@ -162,7 +170,6 @@ fn artwork_path(root: &Path, id: &str, art: &str, relative: &str, mime: &str) ->
 }
 
 pub fn cover(root: &Path, id: &str) -> Option<Vec<u8>> {
-    const MAX_BYTES: u64 = 16 * 1024 * 1024;
     let root = local_root(root).ok()?;
     let (conn, _guards) = open(&root).ok()?;
     let (art, relative, mime, asset) = conn
@@ -180,7 +187,31 @@ pub fn cover(root: &Path, id: &str) -> Option<Vec<u8>> {
     } else {
         refresh(&root, &asset?).ok()??.thumbnail
     };
-    let file = checked_file(&path).ok()?;
+    read_artwork(&path)
+}
+
+// The stage uses the chosen hero, or a film's chosen backdrop. It never
+// substitutes either for a cover or opens provider URLs and local source paths.
+pub fn hero(root: &Path, id: &str) -> Option<Vec<u8>> {
+    let root = local_root(root).ok()?;
+    let (conn, _guards) = open(&root).ok()?;
+    let (art, relative, mime): (String, String, String) = conn
+        .query_row(
+            "SELECT a.id, a.relative_path, a.mime_type
+         FROM collections c JOIN collection_work_artworks a ON a.collection_id=c.id
+         WHERE c.id=?1 AND c.type IN ('game','movie') AND c.legacy_kind IS NOT 'gacha'
+           AND a.selected=1 AND (a.kind='hero' OR (c.type='movie' AND a.kind='backdrop'))
+         ORDER BY a.kind='hero' DESC, a.id LIMIT 1",
+            [id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .ok()?;
+    read_artwork(&artwork_path(&root, id, &art, &relative, &mime)?)
+}
+
+fn read_artwork(path: &Path) -> Option<Vec<u8>> {
+    const MAX_BYTES: u64 = 16 * 1024 * 1024;
+    let file = checked_file(path).ok()?;
     if file.metadata().ok()?.len() > MAX_BYTES {
         return None;
     }

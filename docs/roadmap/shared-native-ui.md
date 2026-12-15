@@ -280,8 +280,12 @@ outside the pilot. No read receipts or catalog changes are sent.
 
 ### Collection grid and work details
 
-The read-only Windows browser lists manga, games and films by recent edit
-or title. It fetches covers for visible rows and one row on either side.
+The read-only Windows browser opens the game shelf first. The sidebar
+lists games, manga, films and the combined view, with a shortcut to the
+release calendar. The view menu groups game cases by device, sorts by
+recent edit or title and adjusts the number of items per row. It fetches
+covers for visible rows and one row on either side. Matching covers stay
+available when the order changes.
 Details show the public overview, credits, available metadata and local
 release dates. The cover can be enlarged, zoomed and panned. A dated entry
 returns to Home. Search and individual release schedules can open a work
@@ -300,10 +304,14 @@ with the desktop preview at the same logical window sizes. Both the index
 and day panel now follow the PC row and toolbar dimensions. The month grid
 shows release titles where space allows. Opening a work from the grid
 keeps adjacent covers below the full work view and puts the facts in a
-separate scrolling panel. The backdrop uses a small blurred copy of the
-local cover. The shelf groups games by device and offers a flat grid.
-Workers render a fixed perspective for the shelf and a shallower one for
-the stage. Zoom uses the original front. Interactive 3D rotation remains open.
+separate scrolling panel. The stage displays the selected local hero or
+film backdrop when available and otherwise uses a small blurred cover.
+Only the active book or game case turns. A worker projects its front
+and side from the cover and the requested horizontal angle, up to 58
+degrees in either direction. The shelf uses static images. The front
+opens separately for inspection, and film posters stay flat. The lower
+strip navigates adjacent works, including for manga. A volume shelf,
+back artwork and opening the case remain outside this trial.
 
 ### Lite View and Lite Play comparison on Windows
 

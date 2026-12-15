@@ -2,6 +2,7 @@ import { Graphite, SegmentTrack } from "graphite.slint";
 import { Action } from "controls.slint";
 
 export struct WorkTile { title: string, kind: string, subtitle: string, cover: image, projected: image, nintendo: bool }
+struct ShelfView { shelf: bool, density: int }
 
 // Follow the flat PC grid. Keep each cover's original ratio and align the bottom edges.
 component ShelfCover inherits Rectangle {
@@ -43,13 +44,15 @@ component CaseFront inherits Rectangle {
     in property <bool> hovered;
     in property <bool> reduced-motion;
     private property <bool> front: selected || hovered;
-    private property <bool> angled: !front && item.projected.width > 0;
+    private property <length> lift: front ? 6px : 2px;
+    animate lift { duration: root.reduced-motion ? 0ms : 140ms; easing: ease-out; }
+    private property <bool> angled: !front && item.kind != "영화" && item.projected.width > 0;
     private property <image> artwork: angled ? item.projected : item.cover;
     private property <float> ratio: artwork.width / max(1, artwork.height);
-    if root.artwork.width > 0: Rectangle {
-        width: parent.width * 1.38; height: 18px + parent.height * 0.05;
-        y: parent.height - 8px;
-        background: @radial-gradient(circle, #0000009e 0%, #0000005a 48%, #00000022 76%, #00000000 100%);
+    if root.artwork.width > 0 && root.item.kind != "영화": Rectangle {
+        x: -parent.width * 0.20; width: parent.width * 1.82;
+        y: parent.height - 16px; height: 30px;
+        background: @radial-gradient(circle, #000000a6 0%, #00000000 71%);
         opacity: root.front ? 0.45 : 1;
         animate opacity { duration: root.reduced-motion ? 0ms : 140ms; }
     }
@@ -57,14 +60,19 @@ component CaseFront inherits Rectangle {
         source: root.artwork; image-fit: contain;
         width: min(parent.width + (root.front ? 8px : 0px), parent.height * root.ratio);
         height: self.width / max(0.01,root.ratio);
-        y: parent.height - self.height - (root.front ? 6px : 0px);
+        y: parent.height - self.height - root.lift;
     }
-    if root.artwork.width == 0: ShelfCover {
+    if root.artwork.width == 0 && root.item.kind == "영화": ShelfCover {
         item: root.item; reduced-motion: root.reduced-motion;
     }
-    if root.selected: Rectangle {
-        border-color: Graphite.focus; border-width: 2px; border-radius: Graphite.tile-radius;
-        x: -7px; y: -9px; width: parent.width + 14px; height: parent.height + 13px;
+    if root.artwork.width == 0 && root.item.kind != "영화": Rectangle {
+        width: min(parent.width, parent.height * 0.62); height: self.width / 0.62;
+        y: parent.height - self.height - 2px;
+        border-radius: Graphite.tile-radius; background: Graphite.surface;
+        Rectangle {
+            x: 0px; width: max(3px, parent.height * 0.04); background: Graphite.control;
+            border-radius: 1px;
+        }
     }
 }
 
@@ -82,7 +90,16 @@ component ShelfHeading inherits Rectangle {
 export component WorkShelf inherits Rectangle {
     in property <bool> compact;
     in property <int> nintendo-count;
-    private property <bool> physical: true;
+    in property <bool> alphabetic;
+    out property <bool> menu-open;
+    private property <ShelfView> mixed: {shelf: false, density: 8};
+    private property <ShelfView> manga: {shelf: true, density: 8};
+    private property <ShelfView> games: {shelf: true, density: 8};
+    private property <ShelfView> films: {shelf: false, density: 8};
+    private property <ShelfView> view: category == 1 ? manga : category == 2 ? games : category == 3 ? films : mixed;
+    private property <bool> physical: view.shelf;
+    private property <bool> by-device: true;
+    out property <bool> grouped: physical && category == 2 && by-device;
     private property <[string]> names: ["전체","만화","게임","영화"];
     in property <[WorkTile]> rows;
     in property <bool> loading;
@@ -94,6 +111,8 @@ export component WorkShelf inherits Rectangle {
     callback range(int, int);
     callback pick(int);
     callback filter(int);
+    callback sort(bool);
+    callback regroup();
     callback search();
     callback dismiss();
     callback privacy();
@@ -104,19 +123,20 @@ export component WorkShelf inherits Rectangle {
 
     clip: true;
     background: Graphite.bg;
-    private property <length> inset: physical ? 24px : 36px;
+    private property <length> inset: 24px;
     private property <length> gap: 16px;
     private property <length> available: max(1px, self.width - 2 * inset + gap);
-    private property <int> columns: 8;
+    // CollectionList.tsx keeps the chosen shelf density until the workspace
+    // is wider than a 1280px window with its 64px rail.
+    private property <int> columns: physical ? max(view.density, floor(available / 1184px * view.density)) : view.density;
     private property <length> span: available / columns;
     private property <length> cell: max(1px, span - gap);
     private property <length> cover-height: physical ? min(300px, max(1px,cell - 13px) / (0.8 * (2 / 3)))
         : cell * (category == 2 ? 170 / 105 : category == 1 ? 368 / 256 : 1.5);
-    private property <length> stride: cover-height + (physical ? 80px : 44px) + gap;
-    private property <bool> grouped: physical && category == 2;
+    private property <length> stride: cover-height + (physical ? 80px : 60px);
     private property <int> split: grouped ? clamp(nintendo-count,0,rows.length) : 0;
-    private property <length> header: grouped ? 56px : 0px;
-    private property <length> start-y: gap + header;
+    private property <length> header: grouped ? 52px : 0px;
+    private property <length> start-y: gap + header + (grouped ? 4px : 0px);
     private property <length> second-y: start-y + ceil(split / columns) * stride + (split > 0 ? header : 0px);
     private property <length> extent: split == rows.length ? start-y + ceil(split / columns) * stride
         : second-y + ceil((rows.length - split) / columns) * stride;
@@ -142,6 +162,31 @@ export component WorkShelf inherits Rectangle {
     // Schedule after the current model update so cover delivery cannot reenter the host.
     changed window-rows => { request(); }
     changed ready => { request(); }
+    changed category => { close-menu(); }
+    changed visible => { if !self.visible { close-menu(); } }
+    scroll-idle := Timer { interval: 700ms; running: false; triggered => { self.running = false; } }
+    changed offset => { scroll-idle.running = true; scroll-idle.restart(); }
+    public function close-menu() -> bool {
+        if !menu-open { return false; }
+        menu-open = false;
+        return true;
+    }
+    function set-view(shelf: bool, density: int, device: bool) {
+        let anchor = cursor >= first && cursor < last ? cursor : first;
+        let old-group = grouped;
+        let next = {shelf: shelf, density: clamp(density, 5, 12)};
+        if category == 1 { manga = next; }
+        else if category == 2 { games = next; }
+        else if category == 3 { films = next; }
+        else { mixed = next; }
+        by-device = device;
+        if old-group != grouped {
+            cursor = -1;
+            regroup();
+        }
+        scroll-to(top-of(anchor) - start-y);
+        request();
+    }
     function request() { pending.running = true; pending.restart(); }
     pending := Timer {
         interval: 1ms; running: false;
@@ -171,6 +216,11 @@ export component WorkShelf inherits Rectangle {
     }
     public function key(text: string) -> EventResult {
         if text == Key.F8 { privacy(); return accept; }
+        if menu-open {
+            if text == Key.Escape { close-menu(); }
+            if text == Key.Tab { return reject; }
+            return accept;
+        }
         if text == Key.Escape { dismiss(); return accept; }
         if !ready { return reject; }
         let page = max(1, floor(viewport.height / stride)) * columns;
@@ -194,10 +244,10 @@ export component WorkShelf inherits Rectangle {
 
     Rectangle {
         y: 0px; height: Graphite.title-height;
-        WindowMoveArea { x: 0px; width: parent.width - 244px; height: 100%; }
+        WindowMoveArea { x: 0px; width: parent.width - 324px; height: 100%; }
         Rectangle { y: parent.height - 1px; height: 1px; background: Graphite.border; }
         if !root.compact: Rectangle {
-            x: 18px; width: 150px;
+            x: 20px; width: 150px;
             heading := Text {
                 x: 0px; width: self.preferred-width; text: root.category == 0 ? "컬렉션" : root.names[root.category];
                 vertical-alignment: center; color: Graphite.ink; font-size: Graphite.heading; font-weight: 650;
@@ -217,24 +267,27 @@ export component WorkShelf inherits Rectangle {
                 shortcut(e) => { root.shortcut(e) }
             }
         }
-        SegmentTrack { x: root.width - 237px; y: 9px; width: 66px; height: 34px; }
+        SegmentTrack { x: root.width - 313px; y: 9px; width: 64px; height: 34px; }
         for name[i] in ["격자","선반"]: Action {
-            x: root.width - 234px + i * 32px; width: 28px; height: Graphite.tool-height;
+            x: root.width - 310px + i * 30px; width: 28px; height: Graphite.tool-height;
             label: name; icon-only: true; active: root.physical == (i == 1); checkable: true;
             icon: i == 0 ? "M2 2H7V7H2Z M9 2H14V7H9Z M2 9H7V14H2Z M9 9H14V14H9Z" :
                 "M4 2H12 M3 4H13 M2 6H14V14H2Z";
             trigger => {
-                if !self.active {
-                    let pos = root.cursor >= root.first && root.cursor < root.last ? root.cursor : root.first;
-                    root.physical = i == 1;
-                    root.scroll-to(root.top-of(pos) - root.start-y);
-                    root.request();
-                }
+                if !self.active { root.set-view(i == 1, root.view.density, root.by-device); }
             }
             shortcut(e) => {root.shortcut(e)}
         }
+        Rectangle { x: root.width - 239px; width: 1px; height: 28px; background: Graphite.border; }
         Action {
-            x: root.width - 158px; width: 28px; height: Graphite.tool-height;
+            x: root.width - 208px; width: 60px; height: Graphite.tool-height;
+            icon: "M2 4H14 M2 8H14 M2 12H14 M6 2V6 M11 6V10 M5 10V14";
+            label: "보기"; active: root.menu-open;
+            trigger => { root.menu-open = !root.menu-open; }
+            shortcut(e) => { root.shortcut(e) }
+        }
+        Action {
+            x: root.width - 144px; width: 28px; height: Graphite.tool-height;
             label: "검색"; icon-only: true; icon: "M11 11L15 15M12 7A5 5 0 1 1 2 7A5 5 0 1 1 12 7";
             trigger => { root.search(); } shortcut(e) => { root.shortcut(e) }
         }
@@ -268,10 +321,10 @@ export component WorkShelf inherits Rectangle {
         if root.ready: TouchArea {
             scroll-event(e) => { root.scroll-to(root.offset - e.delta-y); return accept; }
             if root.split > 0: ShelfHeading {
-                x: root.inset; y: root.start-y - 44px - root.offset; label: "닌텐도"; count: root.split;
+                x: root.inset; y: root.start-y - 42px - root.offset; label: "닌텐도"; count: root.split;
             }
             if root.grouped && root.split < root.rows.length: ShelfHeading {
-                x: root.inset; y: root.second-y - 44px - root.offset;
+                x: root.inset; y: root.second-y - 42px - root.offset;
                 label: "PS · Xbox · PC"; count: root.rows.length - root.split;
             }
             for n in max(0, root.end - root.first): Rectangle {
@@ -291,6 +344,9 @@ export component WorkShelf inherits Rectangle {
                     color: hit.has-hover || root.cursor == parent.index ? Graphite.ink : Graphite.muted;
                     font-weight: hit.has-hover || root.cursor == parent.index ? 600 : 400;
                     wrap: char-wrap; horizontal-alignment: center; vertical-alignment: TextVerticalAlignment.top; overflow: elide;
+                }
+                if root.physical && root.cursor == index: Rectangle {
+                    y: root.cover-height + 54px; width: 16px; height: 2px; background: Graphite.accent;
                 }
                 if !root.physical: ShelfCover {
                     x: 0px; y: 0px; width: parent.width; height: root.cover-height;
@@ -320,11 +376,21 @@ export component WorkShelf inherits Rectangle {
         if root.ready && root.limit > 0px: Rectangle {
             x: parent.width - 16px; width: 16px;
             private property <bool> active: track.has-hover || track.pressed;
-            Rectangle {
+            thumb := Rectangle {
                 width: parent.active ? 9px : 4px; height: 38px;
                 y: (parent.height - self.height) * root.offset / root.limit;
-                background: parent.active ? Graphite.accent : #787880; border-radius: 5px;
-                animate width { duration: root.reduced-motion ? 0ms : 140ms; easing: ease-out; }
+                background: parent.active ? Graphite.accent : Graphite.border-hover; border-radius: 5px;
+                opacity: parent.active || scroll-idle.running ? 1 : 0;
+                animate width, opacity { duration: root.reduced-motion ? 0ms : 140ms; easing: ease-out; }
+            }
+            if track.pressed: Rectangle {
+                x: -128px; y: thumb.y; width: 120px; height: 36px;
+                border-radius: Graphite.control-radius; background: Graphite.raised;
+                Text {
+                    text: min(root.first + 1,root.total) + " / " + root.total;
+                    color: Graphite.ink; font-size: Graphite.label;
+                    vertical-alignment: center; horizontal-alignment: center;
+                }
             }
             track := TouchArea {
                 mouse-cursor: pointer;
@@ -332,6 +398,72 @@ export component WorkShelf inherits Rectangle {
                 pointer-event(e) => { if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { jump(); } }
                 moved => { if self.pressed { jump(); } }
                 scroll-event(e) => { root.scroll-to(root.offset - e.delta-y); return accept; }
+            }
+        }
+    }
+    if root.menu-open: Rectangle {
+        TouchArea {
+            clicked => { root.close-menu(); }
+            scroll-event(_) => { root.close-menu(); return accept; }
+        }
+        Rectangle {
+            private property <bool> grouping: root.category == 2 && root.physical;
+            x: root.width - self.width - 148px; y: 44px; width: 300px;
+            height: self.grouping ? 256px : 188px;
+            background: Graphite.raised; border-radius: Graphite.dialog-radius;
+            border-width: 1px; border-color: Graphite.strong;
+            TouchArea { scroll-event(_) => { return accept; } }
+            Text { x: 20px; y: 16px; height: 20px; text: "배치"; font-size: Graphite.meta; color: Graphite.muted; vertical-alignment: center; }
+            Text { x: 20px; y: 42px; height: 28px; text: "한 줄에"; font-size: Graphite.label; color: Graphite.ink; vertical-alignment: center; }
+            for step[i] in [-1,1]: Action {
+                x: i == 0 ? 76px : 211px; y: 42px; height: 28px; width: 28px;
+                label: i == 0 ? "한 줄에 한 개 줄이기" : "한 줄에 한 개 늘리기";
+                icon-only: true; icon: i == 0 ? "M3 8H13" : "M3 8H13 M8 3V13";
+                enabled: i == 0 ? root.view.density > 5 : root.view.density < 12;
+                trigger => { root.set-view(root.physical,root.view.density + step,root.by-device); }
+                shortcut(e) => { root.shortcut(e) }
+            }
+            Rectangle {
+                x: 108px; y: 53px; width: 99px; height: 6px;
+                border-radius: 3px; background: Graphite.border-hover;
+                Rectangle { x: 0px; width: knob.x + 7px; border-radius: 3px; background: Graphite.accent; }
+                knob := Rectangle {
+                    x: (root.view.density - 5) * 85px / 7; width: 14px; height: 14px;
+                    background: Graphite.accent; border-radius: 7px;
+                }
+                TouchArea {
+                    height: 28px; mouse-cursor: pointer;
+                    function adjust() {
+                        let density = clamp(5 + round((self.mouse-x - 7px) * 7 / 85px),5,12);
+                        if density != root.view.density { root.set-view(root.physical,density,root.by-device); }
+                    }
+                    pointer-event(e) => { if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { adjust(); } }
+                    moved => { if self.pressed { adjust(); } }
+                }
+            }
+            Text { x: 240px; y: 42px; width: 40px; height: 28px; text: root.view.density + "개";
+                horizontal-alignment: right; vertical-alignment: center; font-size: Graphite.label; color: Graphite.ink; }
+            for n in (self.grouping ? 2 : 1): Rectangle {
+                private property <bool> group: parent.grouping && n == 0;
+                x: 20px; y: 82px + n * 68px; width: 260px; height: 60px;
+                Text { x: 0px; y: 0px; height: 20px; text: parent.group ? "묶기" : "정렬"; color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center; }
+                SegmentTrack {
+                    y: 26px; framed: true;
+                    private property <bool> group: parent.group;
+                    for i in 2: Action {
+                        x: 3px + i * 127px; y: 3px; width: 127px; height: Graphite.tool-height;
+                        checkable: true; active: (parent.group ? root.by-device : root.alphabetic) == (i == 1);
+                        label: parent.group ? (i == 0 ? "안 묶음" : "기기") : (i == 0 ? "최근 수정순" : "제목순");
+                        busy: root.loading;
+                        trigger => {
+                            if !self.active {
+                                if parent.group { root.set-view(root.physical,root.view.density,i == 1); }
+                                else { root.sort(i == 1); }
+                            }
+                        }
+                        shortcut(e) => { root.shortcut(e) }
+                    }
+                }
             }
         }
     }

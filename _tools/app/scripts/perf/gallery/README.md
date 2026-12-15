@@ -93,24 +93,30 @@ covers. Opening a release never acknowledges an alert or edits the library.
 
 ## Collection browser
 
-Choose 컬렉션 to browse local manga, games and films. The shelf starts
-with eight cases per row. Choose 게임 for separate 닌텐도 and PS · Xbox · PC
-shelves. Use the toolbar to switch between angled cases and a flat grid.
-The sidebar lists counts by type and switches between recent edits and
-title order. When collapsed, the type filters move to the toolbar. Ctrl+F
+Choose 컬렉션 to browse local games, manga and films. The first visit opens
+the game shelf, grouped by 닌텐도 and PS · Xbox · PC. Switch between 선반
+and 격자 in the toolbar. In 보기, adjust the row size from 5 to 12, change
+the device grouping or sort by edit time or title. Layout and row size
+stay with each type for the session. Films use flat posters.
+The sidebar shows counts by type and opens 발매 캘린더 without leaving
+the shelf. When collapsed, the type filters move to the toolbar. Ctrl+F
 opens work search and Ctrl+Q searches all destinations. A work in the
 search results opens its details. In Home, choose a release in the day
 panel and then 작품 정보 to see that work.
 
 Click a tile to open the full work view. Choose a thumbnail below the
 cover or use Left or Right to move between works in the current grid.
-Use 스튜디오 for a plain background and 아트워크 for a soft cover backdrop.
-Click the case to enlarge the original cover. Use the wheel to zoom and drag
-to pan. Escape and mouse Back dismiss one layer at a time. Selecting a
+Drag the active book or game case horizontally to turn it. Use the wheel
+to zoom from 0.6× to 2.5×. Choose 정면으로 or press 0 to restore the front
+at its normal size. F toggles 집중 감상, I toggles the information panel
+and B switches between 스튜디오 and 아트워크. The artwork uses the selected
+local hero or film backdrop, falling back to a soft cover background.
+Click the cover to enlarge the original, then zoom and drag to pan.
+Escape and mouse Back dismiss one layer at a time. Selecting a
 release date opens that day on Home. F8 clears the collection and detail
 models and cancels pending covers.
 
-The pilot shows public fields and locally managed front artwork. If no
+The pilot shows public fields and locally managed artwork. If no
 artwork is selected it can use a manga volume front or an eligible linked
 asset thumbnail. It skips external source paths, private notes, AV and
 legacy gacha records. Missing covers leave the title and details available.
