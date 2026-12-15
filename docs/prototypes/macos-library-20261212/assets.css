@@ -1,0 +1,87 @@
+/* The thumbnail window crops only the display frame. Preview keeps the original aspect. */
+.as-img {position:absolute;inset:0;display:grid;place-items:center;background:var(--hover);overflow:hidden;container-type:size}
+.as-img>:is(.pic,.art) {position:absolute;left:50%;top:50%;width:max(100cqw,calc(var(--src) * 100cqh))!important;height:auto!important;aspect-ratio:var(--src);max-width:none;transform:translate(-50%,-50%);margin:0!important;border-radius:0!important;box-shadow:none!important;object-fit:cover}
+.as-img>svg {color:var(--muted)}
+#navigation h2.as-heading,.as-date,.as-label,.as-buttons,.as-size,.as-flags,.as-related,.as-line {display:flex;align-items:center}
+#navigation h2.as-heading,.as-label {justify-content:space-between}
+#navigation h2.as-heading {margin:15px 6px 0 10px}
+#navigation h2.as-heading button,.as-label button {width:25px;height:25px;padding:0;justify-content:center;border-radius:8px}
+#navigation h2.as-heading svg,.as-label svg,.as-info dd svg,.as-flags svg {width:15px;height:15px}
+.as-rule {margin:12px 10px;border-top:1px solid var(--stroke)}
+.capsule button.as-type {padding:0 10px;font-size:13px;font-weight:540}
+.as-gallery {padding:0 20px 28px}
+.as-date {height:51px;gap:8px}
+.as-date h2 {font-size:18px;font-weight:680;letter-spacing:-.035em}
+.as-date span,.as-artists small {font-size:12px;color:var(--sub)}
+.as-date button {font-size:13px;margin-left:auto}
+.as-gallery section+section {margin-top:9px}
+.as-line {align-items:stretch;gap:4px}
+.as-line+.as-line {margin-top:4px}
+.as-falls {columns:var(--cols);column-gap:5px}
+.as-falls .as-card {break-inside:avoid;margin-bottom:5px}
+.as-card {min-width:0;position:relative;cursor:pointer;flex:var(--ratio) 1 0;aspect-ratio:var(--ratio);overflow:hidden;border-radius:5px;background:var(--page)}
+.as-card::after {content:'';position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 .65px #18181919;pointer-events:none}
+.as-card:hover::after {background:#ffffff0a}
+.as-card[data-current=true]::after,.as-card[aria-selected=true]::after {box-shadow:inset 0 0 0 3px var(--accent),inset 0 0 0 4.5px #fff}
+.as-card[aria-selected=true]::after {background:color-mix(in srgb,var(--accent) 10%,transparent)}
+.as-check,.as-time,.as-love,.as-glass {position:absolute;z-index:1;color:white;display:flex;align-items:center;gap:3px;text-shadow:0 1px 3px #0009}
+.as-check {display:none;top:9px;left:9px;place-items:center;width:21px;height:21px;background:var(--active);border:1.6px solid white;border-radius:50%}
+.as-card[aria-selected=true] .as-check {display:grid}
+.as-check svg,.as-time svg {width:13px;height:13px;stroke-width:3}
+.as-time {bottom:8px;right:9px;font-size:12px;font-weight:600;background:#0006;padding:2px 5px;border-radius:5px}
+.as-time svg {fill:white;width:10px}
+.as-love {bottom:5px;left:5px}
+.as-glass {right:7px;top:7px}
+.as-card :is(.as-love,.as-glass) button {width:26px;height:26px;border-radius:50%;opacity:0;color:white;filter:drop-shadow(0 1px 2px #0008)}
+.as-card:is(:hover,:focus-within) button,.as-card .as-love button[aria-pressed=true] {opacity:1}
+.as-card button:hover {background:#0006}
+.as-card button svg {width:16px;height:16px;stroke-width:2}
+.as-love [aria-pressed=true] svg {fill:white}
+.as-info [aria-pressed=true] svg {fill:#ff375f;color:#ff375f}
+.as-info,.as-summary {overflow-wrap:anywhere}
+.as-info button.as-hero {display:block;position:relative;width:100%;aspect-ratio:1.4;margin:1px auto 16px;border-radius:10px;overflow:hidden}
+.as-info .by button,.as-info dd button {white-space:normal;text-align:left}
+.as-label {font-size:13px;font-weight:610;margin-bottom:6px}
+.as-info dl {grid-template-columns:auto minmax(0,1fr);margin:4px 0 15px}
+.as-info dd {text-align:right}
+.as-info .chips button {white-space:normal}
+.as-related {gap:5px}
+.as-related button,.as-collage span,.as-compare>span,.as-import {position:relative;overflow:hidden;flex:1;aspect-ratio:1;border-radius:7px}
+.as-related button {max-width:45%}
+.as-tail {margin-top:18px}
+.as-tail button {width:100%}
+.as-sr {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.as-size input {width:90px;cursor:pointer}
+.as-buttons {gap:3px}
+.as-empty {min-height:43vh;display:grid;place-content:center;justify-items:center;text-align:center;color:var(--sub);gap:12px;word-break:keep-all}
+.as-empty svg {width:34px;height:34px}
+.as-empty h2 {font-size:17px;color:var(--fg)}
+.as-artists,.as-compare {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+.as-compare .as-card {aspect-ratio:1.2}
+.as-artists {padding:22px;grid-template-columns:repeat(auto-fill,minmax(154px,1fr));gap:22px 15px}
+.as-artists button {min-width:0;display:grid;grid-template-columns:1fr auto;text-align:left}
+.as-artists strong {text-overflow:ellipsis;overflow:hidden}
+.as-collage {display:flex;gap:2px;grid-column:1/-1;aspect-ratio:1.34;overflow:hidden;border-radius:11px}
+.as-collage>span {border-radius:0;aspect-ratio:auto}
+.as-summary h2 {margin:17px 0}
+.as-summary button {display:flex;justify-content:flex-start;gap:10px;border-bottom:1px solid var(--stroke);width:100%;height:41px}
+.as-summary button:hover,.as-label button:hover,.as-artists button:hover {color:var(--on)}
+.as-indent {width:19px}
+.as-import {aspect-ratio:1.9}
+.as-flags {padding:10px 20px 0;font-size:13px}
+@media (max-width:1100px){
+  .as-gallery {padding-inline:12px}
+  .as-date h2 {font-size:16px}
+  .capsule button.as-type {padding-inline:7px}
+}
+@media (max-width:730px){
+  .as-size input {width:65px}
+  .as-gallery {padding-inline:9px}
+}
+.as-card img{-webkit-user-drag:none}
+#navigation .as-drop{outline:2px solid var(--active);background:var(--tint)}
+.as-info .as-hero:has(img) .as-img>img.pic{width:100%!important;height:100%!important;object-fit:contain}
+.as-info .as-hero:has(img){background:var(--hover)}
+.as-info dl dd{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.as-info dl dd button{max-width:100%;display:inline-block;overflow:hidden;text-overflow:ellipsis;vertical-align:middle}
+.as-info dl dd button svg{display:inline-block;vertical-align:middle}

@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lakomics 카드 디자인 리디자인 시안 (2026-11-27)</title>
+<link rel="stylesheet" href="../../../_tools/app/src/styles/tokens.css">
+<link rel="stylesheet" href="../../../_tools/app/src/styles/controls.css">
+<link rel="stylesheet" href="./cards-redesign.css">
+</head>
+<body>
+<div class="doc">
+  <header class="doc-head">
+    <div class="doc-head__row">
+      <h1>카드 뽑기 · 일러스트 중심 리디자인 시안</h1>
+      <div class="doc-controls" role="group" aria-label="미리보기 설정">
+        <div class="seg" role="group" aria-label="샘플 일러스트 팔레트">
+          <button type="button" class="ui-button ui-button--quiet" data-sample="crimson" aria-pressed="true">붉은 노을 (세로)</button>
+          <button type="button" class="ui-button ui-button--quiet" data-sample="indigo" aria-pressed="false">푸른 밤 (세로)</button>
+          <button type="button" class="ui-button ui-button--quiet" data-sample="amber" aria-pressed="false">금빛 정원 (정사각)</button>
+        </div>
+        <div class="seg" role="group" aria-label="누끼 레이어 비교">
+          <button type="button" class="ui-button ui-button--quiet" data-cutout-mode="on" aria-pressed="true">누끼 켜기 (자동 프레이밍)</button>
+          <button type="button" class="ui-button ui-button--quiet" data-cutout-mode="off" aria-pressed="false">원본 풀아트</button>
+        </div>
+      </div>
+    </div>
+    <p class="lead">
+      기존 TCG 전투 UI(<b>COST · Count · PW · 중복 시리즈</b>)를 걷어내고, <b>일러스트와 소장감</b>이 주인공이 되도록 3가지 방향을 비교합니다.
+      카드에 마우스를 올리면 실제 앱처럼 3D 틸트와 포일 반사가 동작합니다.
+      모든 누끼 카드는 고정 보라색 대신 <b>그림에서 자동 추출한 대표색(tint)</b>으로 배경을 맞춥니다.
+    </p>
+    <nav class="toc" aria-label="시안 목차">
+      <a href="#opt-a"><span class="key">A</span> 갤러리 프린트 (추천)</a>
+      <a href="#opt-b"><span class="key">B</span> 풀블리드 포토카드</a>
+      <a href="#opt-c"><span class="key">C</span> 아카이브 명판</a>
+      <a href="#sizes"><span class="ab">크기</span> 홈 · 앨범 · 뷰어 비교</a>
+      <a href="#cutout-fix"><span class="ab">누끼</span> 찐빠 전후 비교</a>
+    </nav>
+  </header>
+
+  <!-- Option A -->
+  <section class="part" id="opt-a">
+    <div class="part__head">
+      <h2><span class="key">A</span> 갤러리 프린트 <small>추천 · Lakomics DESIGN.md 톤에 가장 가까운 에디션 카드</small></h2>
+      <p class="note">
+        <b>N · R · SR</b>은 미술관 에디션 판화처럼 단정한 매트 여백과 하단 명판을 두어 상단 얼굴을 전혀 가리지 않습니다.
+        <b>SSR · UR · LR</b>은 여백을 걷어낸 풀블리드 아트로 전환되고, 얇은 메탈 헤어라인·에칭·금박 테두리·별빛 파티클로 등급 상승감을 분명하게 구분합니다.
+      </p>
+    </div>
+    <div class="stage-frame">
+      <div class="tier-grid" data-variant="a"></div>
+    </div>
+  </section>
+
+  <!-- Option B -->
+  <section class="part" id="opt-b">
+    <div class="part__head">
+      <h2><span class="key">B</span> 풀블리드 포토카드 <small>6등급 모두 전면 일러스트 · 최소 타이포</small></h2>
+      <p class="note">
+        모든 등급에서 테두리와 박스를 없애 일러스트를 100% 끝까지 채웁니다.
+        등급 차이는 <b>코팅·홀로그램·금박 모서리 브래킷·입체 누끼</b>로만 표현하며, 앨범에 나열했을 때 아트북처럼 가장 시원합니다.
+      </p>
+    </div>
+    <div class="stage-frame">
+      <div class="tier-grid" data-variant="b"></div>
+    </div>
+  </section>
+
+  <!-- Option C -->
+  <section class="part" id="opt-c">
+    <div class="part__head">
+      <h2><span class="key">C</span> 아카이브 명판 <small>수집 카드 물성 강화 · TCG 숫자만 제거</small></h2>
+      <p class="note">
+        실물 트레이딩 카드의 묵직한 테두리와 하단 명판 구조를 살리되, 게임용 숫자(<b>COST · PW · Count</b>)와 중복 텍스트만 깔끔히 정리했습니다.
+        등급이 오를수록 명판 재질(종이 → 실버 → 다크 메탈 → 샴페인 골드 → 리미티드 골드)이 확연히 달라져 뽑기 손맛이 강합니다.
+      </p>
+    </div>
+    <div class="stage-frame">
+      <div class="tier-grid" data-variant="c"></div>
+    </div>
+  </section>
+
+  <!-- Real context sizes -->
+  <section class="part" id="sizes">
+    <div class="part__head">
+      <h2><span class="ab">크기</span> 실제 사용 크기 비교 <small>홈 미니(96px) · 앨범 그리드(156px) · 크게 보기(300px)</small></h2>
+      <div class="seg" role="group" aria-label="크기 비교 시안 선택">
+        <button type="button" class="ui-button ui-button--quiet" data-size-variant="a" aria-pressed="true">시안 A</button>
+        <button type="button" class="ui-button ui-button--quiet" data-size-variant="b" aria-pressed="false">시안 B</button>
+        <button type="button" class="ui-button ui-button--quiet" data-size-variant="c" aria-pressed="false">시안 C</button>
+      </div>
+    </div>
+    <p class="note">
+      모든 카드는 <code>630×880</code> 인쇄 판형을 축소 렌더링하므로, 태블릿(Android WebView)이나 홈 미니 카드에서도 글자 비율이 흐트러지지 않습니다.
+      긴 캐릭터명(예: <i>미카사 아커만 · 조사병단</i>)도 말줄임으로 깔끔하게 잘려 등급 마크와 겹치지 않습니다.
+    </p>
+    <div class="stage-frame size-showcase" id="size-showcase"></div>
+  </section>
+
+  <!-- Cutout Before vs After -->
+  <section class="part" id="cutout-fix">
+    <div class="part__head">
+      <h2><span class="ab">누끼</span> 찐빠 전후 비교 <small>PC 캐시 20장 실측 기준 개선 방향</small></h2>
+      <p class="note">
+        실제 캐시 20장을 점검한 결과 <b>9장(45%)은 배경이 거의 안 빠진 실패작</b>, <b>7장(35%)은 가로/정사각이라 하단이 텅 비는 배치</b>,
+        <b>12장(60%)은 원본 상단이 이미 잘려 있어 UR/LR 돌출 시 수평 단면이 노출</b>되고 있었습니다. 아래처럼 3가지를 바로잡습니다.
+      </p>
+    </div>
+    <div class="stage-frame">
+      <div class="compare-grid" id="cutout-compare"></div>
+    </div>
+  </section>
+
+  <section class="part">
+    <div class="part__head">
+      <h2>결정 포인트</h2>
+    </div>
+    <div class="decide">
+      <div>
+        <h3>1. 카드 디자인 방향</h3>
+        <p><b>A (갤러리 프린트)</b> · <b>B (풀블리드 포토카드)</b> · <b>C (아카이브 명판)</b> 중 마음에 드는 안(또는 조합, 예: “A인데 N/R도 풀블리드로”)을 골라 주시면 PC·태블릿 공용 <code>TradingCard</code>에 바로 반영합니다.</p>
+      </div>
+      <div>
+        <h3>2. 카드 앞면 정보량</h3>
+        <p>현재 시안은 <b>캐릭터명 · 시리즈명 · 등급 · (UR/LR) 일련번호</b>만 담았습니다. <code>Lv.N</code>이나 보유 수(<code>×N</code>)는 앨범·뷰어 하단에 이미 있으므로 뺐는데, 앞면에 <code>Lv.</code>를 작게 남길지 여부도 정할 수 있습니다.</p>
+      </div>
+      <div>
+        <h3>3. 누끼 품질 기준 &amp; 기존 20장 처리</h3>
+        <p>배경이 80% 이상 남았거나 테두리가 막힌 그림은 누끼 대신 <b>원본 풀아트 + 자동 포일</b>로 처리하고, 통과한 누끼만 고립 파편 제거 + 카드 비율 자동 맞춤 + 안전한 머리만 돌출을 적용합니다.</p>
+      </div>
+    </div>
+  </section>
+</div>
+<script src="./mockup.js"></script>
+</body>
+</html>

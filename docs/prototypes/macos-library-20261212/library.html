@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lakomics · 컬렉션</title>
+<link rel="stylesheet" href="library.css">
+</head>
+<body>
+<div id="wall" aria-hidden="true"></div>
+<div id="window">
+  <div id="lights">
+    <a aria-label="레퍼런스로 돌아가기" title="레퍼런스로 돌아가기" href="index.html">×</a>
+    <button id="minimize" title="최소화" aria-label="최소화">−</button>
+    <button id="maximize" title="윈도우 크기 전환" aria-label="윈도우 크기 전환">⤢</button>
+  </div>
+  <aside id="sidebar" aria-label="사이드바">
+    <div class="sidetop"><button data-action="sidebar" data-icon="sidebar" aria-label="사이드바 가리기"></button></div>
+    <nav id="navigation" aria-label="보관함 둘러보기"></nav>
+    <div class="sidefoot">
+      <a href="index.html"><span data-icon="reference"></span> 레퍼런스</a>
+      <button data-action="help" aria-label="단축키와 목업 안내" data-icon="help"></button>
+    </div>
+  </aside>
+  <main>
+    <header class="toolbar">
+      <button id="showbar" class="capsule" data-action="sidebar" data-icon="sidebar" aria-label="사이드바 보기"></button>
+      <div class="capsule history">
+        <button id="back" data-icon="left" aria-label="이전 위치"></button>
+        <button id="forward" data-icon="right" aria-label="다음 위치"></button>
+      </div>
+      <div class="place"><h1 id="heading">모든 작품</h1><small id="count"></small></div>
+      <div class="capsule views">
+        <button aria-label="격자로 보기" data-icon="grid" id="grid"></button>
+        <button aria-label="목록으로 보기" data-icon="list" id="list"></button>
+      </div>
+      <div class="capsule">
+        <button aria-label="정렬" data-icon="sort" id="sort" popovertarget="sortMenu"></button>
+        <button aria-label="화면 모드 전환" data-action="theme" data-icon="moon"></button>
+      </div>
+      <label id="search">
+        <span data-icon="search"></span>
+        <input id="query" placeholder="검색" aria-label="작품 제목, 작가, 태그 검색" autocomplete="off">
+        <button id="clear" hidden data-icon="cancel" aria-label="검색어 지우기"></button>
+      </label>
+      <button data-action="info" data-icon="panel" class="capsule" aria-label="작품 정보 전환"></button>
+    </header>
+    <div id="workspace">
+      <section id="stage" aria-label="컬렉션">
+        <div id="scroller">
+          <div id="items" aria-label="작품" role="listbox"></div>
+          <div id="empty" hidden><span data-icon="search"></span><h2>검색 결과가 없어요</h2><button>검색어 지우기</button></div>
+        </div>
+        <footer>
+          <button id="peek" title="선택한 작품 훑어보기"><span data-icon="eye"></span>훑어보기 <kbd>Space</kbd></button>
+          <span id="selection" aria-live="polite"></span>
+          <div id="sizes"><button data-icon="minus" aria-label="표지 작게"></button><input aria-label="표지 크기" id="size" min="0" max="4" step="1" value="2" type="range"><button aria-label="표지 크게" data-icon="plus"></button></div>
+        </footer>
+      </section>
+      <section id="viewer" hidden aria-label="작품 훑어보기">
+        <div id="haze"></div>
+        <div id="artbox">
+          <button data-action="prev" data-icon="left" aria-label="이전 작품"></button>
+          <div id="big"></div>
+          <button data-action="next" data-icon="right" aria-label="다음 작품"></button>
+        </div>
+        <div id="film" aria-label="다른 작품"></div>
+      </section>
+      <aside id="inspector" aria-label="작품 정보"></aside>
+    </div>
+    <header class="viewerbar" hidden>
+      <button id="closeView" class="capsule" aria-label="목록으로"><span data-icon="left"></span>목록으로</button>
+      <div class="viewtitle"><strong id="now"></strong><small id="pos"></small></div>
+      <div class="capsule">
+        <button data-action="favorite" data-icon="heart" aria-label="쇼케이스에 추가"></button>
+        <button data-action="theme" data-icon="moon" aria-label="화면 모드 전환"></button>
+        <button data-action="info" data-icon="panel" aria-label="작품 정보 전환"></button>
+      </div>
+    </header>
+  </main>
+</div>
+<button id="restore" hidden><span data-icon="books"></span>Lakomics</button>
+<div id="sortMenu" popover="auto" aria-label="정렬">
+  <button data-sort="recent">최근 추가순</button>
+  <button data-sort="title">제목순</button>
+  <button data-sort="year">발매일순</button>
+  <button data-sort="rating">내 별점순</button>
+</div>
+<dialog id="help">
+  <button class="quiet" data-icon="cancel" aria-label="닫기" onclick="this.closest('dialog').close()"></button>
+  <h2>Lakomics 컬렉션</h2><p>PC 디자인 목업 · 가상 작품 12개</p>
+  <dl>
+    <dt>작품 선택</dt><dd>방향키 또는 한 번 클릭</dd>
+    <dt>훑어보기</dt><dd>Space · Enter · 두 번 클릭</dd>
+    <dt>목록으로</dt><dd>Esc · Space</dd>
+    <dt>검색</dt><dd>Ctrl Q · ⌘ F</dd>
+    <dt>정보 패널</dt><dd>I</dd>
+    <dt>쇼케이스</dt><dd>F</dd>
+    <dt>사이드바</dt><dd>S</dd>
+    <dt>라이트 · 다크</dt><dd>D</dd>
+  </dl>
+  <p>별점과 메모는 이 창에만 남아요. 새로고침하면 처음 상태로 돌아가요.</p>
+  <a href="index.html">레퍼런스 보드로 돌아가기 →</a>
+</dialog>
+<script src="shared.js"></script>
+<script src="library.js"></script>
+</body>
+</html>

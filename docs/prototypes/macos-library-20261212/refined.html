@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="ko" data-refined data-workspace="collection" data-palette="graphite">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lakomics</title>
+<link rel="stylesheet" href="library.css">
+<link rel="stylesheet" href="desk.css">
+<link rel="stylesheet" href="home.css">
+<link rel="stylesheet" href="assets.css">
+<link rel="stylesheet" href="collection.css">
+<link rel="stylesheet" href="manga.css">
+<link rel="stylesheet" href="refined.css">
+</head>
+<body>
+<div id="window">
+  <aside id="sidebar" aria-label="사이드바">
+    <div class="sidetop">
+      <span class="signature"><svg aria-hidden="true" viewBox="0 0 30 28"><path d="M2 3.5q7-1 12 3.5v18q-5-4-12-3zM28 3.5q-7-1-12 3.5v18q5-4 12-3z" fill="currentColor" stroke="none"/><path d="M6 8q3 .2 5 2M6 12q3 .2 5 2M6 16q3 .2 5 2" stroke="var(--paper)" stroke-width="1.5"/></svg>Lakomics</span>
+      <button data-act="sidebar" data-icon="sidebar" aria-label="사이드바 가리기"></button>
+    </div>
+    <button class="global-search" data-act="find"><span data-icon="search"></span>통합 검색<kbd>Ctrl Q</kbd></button>
+    <nav id="navigation" aria-label="보관함 둘러보기"></nav>
+    <div class="sidefoot">
+      <button id="theme" data-act="theme" aria-label="화면 모드 전환" data-icon="moon"></button>
+      <button data-act="help" aria-label="단축키와 목업 안내" data-icon="help"></button>
+      <span class="resize-bar" role="separator" aria-orientation="vertical" aria-label="사이드바 너비" data-pane="nav" tabindex="0"></span>
+    </div>
+  </aside>
+  <main>
+    <header class="toolbar">
+      <button id="showbar" class="capsule" data-act="sidebar" data-icon="sidebar" aria-label="사이드바 보기"></button>
+      <div class="capsule history">
+        <button id="back" data-icon="left" aria-label="이전 위치"></button>
+        <button id="forward" data-icon="right" aria-label="다음 위치"></button>
+      </div>
+      <div class="place"><h1 id="heading">모든 작품</h1><small id="count"></small></div>
+      <div id="tools"></div>
+      <label id="search">
+        <span data-icon="search"></span>
+        <input id="query" placeholder="검색" aria-label="검색" autocomplete="off">
+        <button id="clear" hidden data-icon="cancel" aria-label="검색어 지우기"></button>
+      </label>
+      <button data-act="info" data-icon="panel" class="capsule" aria-label="정보 패널 전환"></button>
+    </header>
+    <div id="workspace">
+      <section id="stage">
+        <div id="scroller"></div>
+        <footer></footer>
+      </section>
+      <div class="resize-bar" role="separator" aria-orientation="vertical" aria-label="정보 패널 너비" data-pane="info" tabindex="0"></div>
+      <aside id="inspector" aria-label="상세 정보"></aside>
+    </div>
+  </main>
+  <div id="overlay" hidden></div>
+</div>
+<dialog id="modal" aria-labelledby="modal-title"></dialog>
+<div id="menu" hidden></div>
+<div id="toast" role="status" hidden></div>
+<script src="shared.js"></script>
+<script src="desk.js"></script>
+<script src="home.js"></script>
+<script src="assets.js"></script>
+<script src="collection.js"></script>
+<script src="manga.js"></script>
+<script src="refined.js"></script>
+<script>LK.start()</script>
+</body>
+</html>

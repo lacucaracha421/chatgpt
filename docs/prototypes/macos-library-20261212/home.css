@@ -1,0 +1,212 @@
+.home-calendar{display:flex;flex-direction:column;height:100%;min-height:588px;padding:4px clamp(12px,1.8vw,30px) 12px;container:home / inline-size}
+.home-head,.home-insdate,.home-money,.home-pair,.home-ins h3{display:flex;align-items:center;justify-content:space-between}
+.home-head{padding:4px 0 14px}
+.home-head h2{font-size:29px;letter-spacing:-.05em;font-weight:700}
+.home-head h2 span{font-weight:365}
+.home-head .capsule{min-height:31px;padding:2px}
+.home-head .capsule button{height:28px;font-size:13px;font-weight:560;padding:0 8px;min-width:27px}
+.home-head svg,.home-ins svg{width:16px;height:16px}
+.home-week,.home-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
+.home-week{padding-bottom:8px;color:var(--sub);font-weight:550;font-size:12px}
+.home-week span{text-align:right;padding-right:13px}
+.home-week span:first-child,.home-day[data-we=true] .home-dayno{color:var(--muted)}
+.home-grid{grid-template-rows:repeat(6,minmax(0,1fr));flex:1;border:1px solid var(--stroke);border-radius:13px;overflow:hidden}
+.home-day{min-width:0;align-items:stretch;justify-content:start;flex-direction:column;gap:2px;position:relative;padding:4px 5px 3px;box-shadow:inset 1px 1px var(--hair);font-size:13px;overflow:hidden}
+.home-day:nth-child(-n+7){box-shadow:inset 1px 0 var(--hair)}
+.home-day:nth-child(7n+1){box-shadow:inset 0 1px var(--hair)}
+.home-day[data-we=true]{background:color-mix(in srgb,var(--page),transparent 35%)}
+.home-day[data-out=true]>*{opacity:.5}
+.home-day:hover{background:var(--hover)}
+.home-day[aria-pressed=true]{background:var(--tint);box-shadow:inset 0 0 0 1.5px var(--accent);border-radius:8px}
+.home-day:focus-visible{outline-offset:-3px}
+.home-dayno{display:flex;align-items:center;justify-content:space-between}
+.home-dayno span{color:#de4c50;font-size:11px;padding-left:3px}
+.dark .home-dayno span{color:#ff8a87}
+.home-dayno strong{display:grid;place-items:center;width:24px;height:24px;border-radius:50%;font-size:14px;font-weight:550;font-variant-numeric:tabular-nums}
+.home-day[aria-current] strong{background:#f44842;color:white;font-weight:680}
+.home-saved{position:absolute;top:14px;left:10px;width:4px;height:4px;border-radius:50%;background:var(--muted)}
+.home-events{display:flex;flex-direction:column;align-items:stretch;gap:4px;min-width:0;overflow:hidden}
+.home-events .home-release{display:flex;align-items:center;gap:6px;text-align:left;padding:1px 2px;min-width:0;min-height:0}
+.home-events .art{width:clamp(21px,3.25cqw,32px);border-radius:4px;box-shadow:0 1px 3px #1112}
+.home-events b,.home-badge,.home-notes span{font-weight:550;font-size:12px;overflow:hidden;text-overflow:ellipsis}
+.home-events b{white-space:normal;line-height:1.24;word-break:keep-all;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.home-events b small{font-size:11px;color:var(--sub);margin-left:4px}
+.home-release{--event:#626976}
+.home-memo{--event:#9955e8}
+.home-pay{--event:#e48b0a}
+.home-spent{--event:#13a47b}
+.home-badge{border-radius:5px;padding:3px 5px;text-align:left;color:color-mix(in srgb,var(--event) 56%,var(--fg));background:color-mix(in srgb,var(--event) 13%,transparent);font-size:11.8px;line-height:1.2;flex:none}
+.home-badge.home-spent{align-self:flex-end}
+#navigation .home-filter span{display:grid;place-items:center;width:15px;height:15px;margin-inline:2px 1px;border-radius:4px;background:var(--event)}
+#navigation .home-filter svg{width:12px;height:12px;color:white;stroke-width:3}
+#navigation .home-filter[aria-pressed=false] span{background:transparent;box-shadow:inset 0 0 0 1.5px var(--event)}
+#navigation .home-filter[aria-pressed=false] svg{visibility:hidden}
+.home-agenda{display:flex;flex-direction:column;padding:6px 0 16px}
+.home-agenda p{text-align:center;color:var(--sub);padding-top:56px}
+.home-agenda button{padding:10px 12px;min-height:48px;gap:13px;border-top:1px solid var(--hair);font-size:13px;justify-content:flex-start}
+.home-agenda time{width:63px;text-align:right;padding-right:8px;flex:none;font-weight:600}
+.home-agenda time small{margin-left:3px;color:var(--sub)}
+.home-agenda button:hover,.home-ins button:not(.textlink):hover,.home-notes button:hover{background:var(--hover)}
+.home-agenda button[aria-pressed=true]{background:var(--tint);border-radius:9px}
+.home-agenda .home-events{flex:1;align-items:flex-start}
+.home-agenda .home-events b{font-size:14px}
+.home-agenda svg,.home-task svg:last-child,.home-detail>svg{width:14px;color:var(--muted);margin-left:auto}
+.home-totals{display:flex;align-items:center;gap:8px}
+.home-totals span{margin-left:8px}
+.home-totals b{color:var(--fg);font-size:13px;font-weight:560}
+.home-cal-link{color:var(--on)}
+.home-ins{container:homeinfo / inline-size}
+.home-insdate{padding:4px 0 12px}
+.home-insdate small{font-size:14px;color:var(--sub);font-weight:490;margin-left:3px}
+.home-insdate>span{color:var(--on);font-weight:590;font-size:13px}
+.home-ins>section{padding-top:15px;margin-top:15px;border-top:1px solid var(--stroke)}
+.home-ins .home-detail{display:flex;width:100%;gap:12px;padding:9px;background:var(--inner);border-radius:12px;box-shadow:0 1px 3px #14263b0b,inset 0 0 0 1px var(--hair);margin-bottom:6px}
+#inspector .home-detail .art{width:52px;margin:0;border-radius:6px;box-shadow:0 1px 4px #1112}
+.home-detail>span:nth-child(2){font-size:12px;text-align:left;color:var(--sub);overflow:hidden;text-overflow:ellipsis}
+.home-detail strong{display:block;font-weight:650;font-size:14px;color:var(--fg);white-space:normal;line-height:1.26;margin:5px 0;word-break:keep-all}
+.home-ins .home-task,.home-money{display:flex;width:100%;border-radius:8px;padding:6px 2px;gap:8px;font-size:13px}
+.home-ins .home-task svg:first-child{color:var(--on)}
+.home-ins .home-task span{margin-left:auto;color:var(--sub)}
+.home-ins .home-task svg:last-child{margin-left:0}
+#inspector .home-ins>h3{margin:13px 0 9px}
+#inspector .home-ins section h3{margin-bottom:7px}
+.home-ins h3 .textlink{font-size:12px;font-weight:500}
+.home-ins textarea{display:block;width:100%;background:var(--inner);padding:9px 10px;color:var(--fg);font-size:13px;line-height:1.5;border:1px solid var(--stroke);border-radius:9px;resize:vertical}
+.home-pair button,.home-picks button{font-size:13px;font-weight:560;gap:6px;border-radius:9px}
+.home-pair button{padding:5px;gap:10px}
+.home-pair button:last-child{color:var(--on)}
+.home-pair small{display:block;font-size:12px;text-align:left;color:var(--sub);font-weight:460;margin-top:4px}
+.home-pack{display:flex;position:relative;width:44px;align-items:center;justify-content:center;height:51px}
+#inspector .home-pack .art{position:absolute;width:32px;left:2px;transform:rotate(-11deg);border-radius:4px;margin:0;box-shadow:0 2px 4px #1113,0 0 0 1px var(--base)}
+#inspector .home-pack .art+.art{transform:rotate(9deg);left:9px;top:4px}
+.home-picks{display:flex;justify-content:space-between;gap:6px}
+.home-picks button{flex:1;background:var(--inner);box-shadow:var(--shadow);height:33px;font-size:12px}
+.home-picks svg{color:var(--on)}
+.home-cards,.home-transfer{display:flex;gap:12px;align-items:center;margin:18px 0}
+.home-cards .art{flex:1}
+.home-keep{width:100%}
+.home-transfer .art{width:46px;border-radius:5px}
+.home-transfer button{margin-left:auto}
+.home-transfer p,.home-hint{color:var(--sub);font-size:13px;line-height:1.5}
+.home-notes{display:grid;max-height:50vh;overflow:auto}
+.home-notes button{display:grid;justify-content:stretch;text-align:left;gap:4px;padding:10px;border-bottom:1px solid var(--hair);font-size:13px}
+.home-notes span{font-size:13px;font-weight:450;color:var(--sub)}
+@container home (max-width:660px){
+ .home-grid .home-release b{display:none}
+ .home-grid .home-release{justify-content:center}
+ .home-day{padding-inline:3px}
+ .home-head h2{font-size:22px}
+}
+@container home (max-width:480px){
+ .home-dayno span,.home-saved{display:none}
+ .home-dayno,.home-week span{justify-content:center;text-align:center;padding:0}
+ .home-day .home-badge{font-size:0;align-self:center;width:16px;padding:2px;background:var(--event)}
+ .home-agenda button{padding-inline:2px;gap:4px}
+}
+@container homeinfo (max-width:221px){
+ .home-picks button{gap:3px}
+ .home-detail>svg{display:none}
+}
+@media(max-width:610px){.home-cal-link{font-size:0;gap:0}.home-totals{gap:5px}}
+
+/* The refined calendar fills the content pane. Only the selected date and today
+   carry emphasis; the colors on events map to the sidebar switches. */
+:root[data-refined] .home-monthnav [data-act=home-today]{padding-inline:9px;font-size:13px;font-weight:560}
+:root[data-refined] .home-monthnav svg{width:15px;height:15px;stroke-width:2}
+:root[data-refined] .home-calendar{container-type:size;min-height:561px;padding:0;font-variant-numeric:tabular-nums}
+:root[data-refined] .home-calendar:has(.home-agenda){height:auto;container-type:inline-size}
+:root[data-refined] .home-week{padding:0;height:37px;align-items:center;font-size:12px;font-weight:560;border-bottom:1px solid var(--stroke);flex:none}
+:root[data-refined] .home-week span{padding-right:19px}
+:root[data-refined] .home-week :is(:first-child,:last-child){color:var(--sub)}
+:root[data-refined] .home-grid{border:0;border-radius:0;gap:1px;background:var(--rule)}
+:root[data-refined] .home-day{
+  --cell:var(--base);box-shadow:none;border-radius:0;
+  padding:7px 8px;gap:6px;background:var(--cell);text-align:start
+}
+:root[data-refined] .home-day[data-we=true]{--cell:color-mix(in srgb,var(--fg) 2.5%,var(--base))}
+:root[data-refined] .home-day:hover{background:color-mix(in srgb,var(--accent) 7%,var(--cell))}
+:root[data-refined] .home-day[aria-pressed=true]{
+  background:color-mix(in srgb,var(--accent) 8%,var(--base));
+  box-shadow:inset 0 0 0 1.5px color-mix(in srgb,var(--accent) 66%,transparent)
+}
+:root[data-refined] .home-day:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+:root[data-refined] .home-dayno{flex:none}
+:root[data-refined] .home-dayno strong{display:flex;align-items:center;justify-content:center;gap:4px;width:auto;min-width:27px;height:27px;font-size:15px;font-weight:480;letter-spacing:-.03em}
+:root[data-refined] .home-dayno small{font-size:12px}
+:root[data-refined] .home-day[data-we=true] .home-dayno{color:var(--sub)}
+:root[data-refined] .home-day[aria-current] strong{font-weight:650;background:#da4037}
+:root[data-refined] .home-day[data-out=true]>*{opacity:1;color:var(--muted)}
+:root[data-refined] .home-saved{top:13px;width:auto;height:14px;display:inline-flex;align-items:center;gap:3px;color:var(--sub);font-size:11px;font-style:normal;background:none}
+:root[data-refined] .home-saved svg{width:13px;height:13px}
+:root[data-refined] .home-events{gap:6px}
+:root[data-refined] .home-events .art{width:clamp(24px,min(3.35cqw,3.85cqh),38px);border-radius:3px;box-shadow:inset 0 0 0 1px var(--hair)}
+:root[data-refined] .home-events b{font-size:12.5px;font-weight:560;line-height:1.3;letter-spacing:-.025em}
+:root[data-refined] .home-events b small{font-size:12px;font-weight:450}
+:root[data-refined] .home-badge{
+  align-self:stretch;position:relative;max-width:100%;padding:1px 1px 1px 13px;border-radius:0;
+  background:none;font-size:12.5px;line-height:17px;font-weight:480;color:var(--fg)
+}
+:root[data-refined] .home-badge::before{content:"";position:absolute;left:2px;top:7px;width:6px;height:6px;border-radius:50%;background:var(--event)}
+:root[data-refined] .home-pay small{display:block;color:var(--sub);font-size:12px}
+:root[data-refined] .home-spent{color:var(--sub);letter-spacing:0}
+:root[data-refined] .home-agenda{padding:4px 16px 12px}
+:root[data-refined] .home-agenda button{border:0;border-radius:6px;min-height:44px;padding:8px 14px;gap:18px}
+:root[data-refined] .home-agenda button+button{border-top:1px solid var(--hair)}
+:root[data-refined] .home-agenda button[aria-pressed=true]{border-color:transparent}
+:root[data-refined] .home-agenda time{font-size:14px}
+:root[data-refined] .home-agenda .art{width:26px}
+:root[data-refined] .home-agenda .home-events b{font-size:13px}
+:root[data-refined] .home-agenda .home-badge{font-size:13px}
+
+/* Keep the selected date, its notes and the daily shortcuts on one reading axis. */
+:root[data-refined] .home-insdate{padding:2px 0 14px}
+:root[data-refined] #inspector .home-insdate h2{font-weight:670;letter-spacing:-.035em;font-size:20px;line-height:1.35}
+:root[data-refined] .home-insdate small{letter-spacing:-.02em;font-size:14px}
+:root[data-refined] .home-insdate>span{font-weight:520;font-size:12px;color:var(--sub)}
+:root[data-refined] .home-ins .home-detail{padding:5px 0;box-shadow:none;background:none;border-radius:5px;gap:12px;margin-bottom:10px}
+:root[data-refined] #inspector .home-detail .art{width:49px;margin:0;border-radius:4px;box-shadow:inset 0 0 0 1px var(--stroke)}
+:root[data-refined] .home-detail strong{font-size:15px;font-weight:640;margin-block:4px}
+:root[data-refined] .home-ins .home-task,:root[data-refined] .home-money{padding:6px 0;gap:8px;min-height:34px;border-radius:5px;font-weight:470}
+:root[data-refined] .home-ins .home-task span{font-size:12px;font-variant-numeric:tabular-nums}
+:root[data-refined] .home-ins .home-task svg:last-child,:root[data-refined] .home-detail>svg{width:12px;height:12px}
+:root[data-refined] .home-ins>section{margin-top:18px;padding-top:18px;border-color:var(--hair)}
+:root[data-refined] #inspector .home-ins section h3{margin-bottom:7px;font-size:14px;letter-spacing:-.025em;font-weight:650}
+:root[data-refined] .home-jot{display:flex;align-items:flex-start;gap:6px;margin-top:2px;cursor:text}
+:root[data-refined] .home-jot svg{color:var(--on);margin-top:7px}
+:root[data-refined] .home-ins textarea{padding:4px 2px;resize:vertical;min-height:34px;background:none;border:0;border-radius:4px;line-height:1.6;flex:1;min-width:0}
+:root[data-refined] .home-ins textarea:hover{background:var(--hover)}
+:root[data-refined] .home-ins textarea:focus{background:var(--base);outline:2px solid var(--accent);outline-offset:1px}
+:root[data-refined] .home-picks{gap:3px;justify-content:space-between}
+:root[data-refined] .home-picks button{background:none;box-shadow:none;flex:0 auto;height:30px;gap:6px;font-size:13px;font-weight:500;border-radius:5px}
+:root[data-refined] .home-utilities{padding-top:8px}
+:root[data-refined] .home-ins button:not(.textlink):hover{background:var(--hover)}
+
+@container home (max-height:720px){
+  :root[data-refined] .home-day{padding-block:4px;gap:3px}
+  :root[data-refined] .home-dayno strong{height:24px;min-width:24px;font-size:14px}
+  :root[data-refined] .home-saved{top:9px}
+  :root[data-refined] .home-events{gap:3px}
+  :root[data-refined] .home-grid .art{width:clamp(20px,3.45cqh,25px)}
+}
+@container home (max-width:800px){
+  :root[data-refined] .home-day{padding-inline:5px}
+  :root[data-refined] .home-week span{padding-right:15px}
+  :root[data-refined] .home-dayno small{display:none}
+}
+@container home (max-width:660px){
+  :root[data-refined] .home-saved{display:none}
+  :root[data-refined] .home-grid .home-release b{display:none}
+  :root[data-refined] .home-grid .home-badge{padding-left:10px;font-size:11.5px}
+  :root[data-refined] .home-grid .home-badge::before{left:0}
+  :root[data-refined] .home-pay small{display:none}
+}
+@container home (max-width:480px){
+  :root[data-refined] .home-week span{text-align:center;padding:0}
+  :root[data-refined] .home-grid .home-badge{padding:0;width:7px;height:7px;align-self:center;font-size:0;background:var(--event);border-radius:50%}
+  :root[data-refined] .home-grid .home-badge::before{display:none}
+  :root[data-refined] .home-agenda button{gap:5px;padding-inline:3px}
+}
+@container homeinfo (max-width:221px){
+  :root[data-refined] .home-picks button{gap:4px;font-size:12px}
+  :root[data-refined] #inspector .home-insdate h2{font-size:17px}
+}

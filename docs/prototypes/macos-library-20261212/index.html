@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="ko">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Lakomics · macOS 레퍼런스</title>
+<style>
+@font-face{font-family:Preview;src:url("../../../_tools/app/src/styles/fonts/PretendardVariable.woff2") format("woff2");font-weight:100 900}
+*{box-sizing:border-box}
+:root{font:15px -apple-system,BlinkMacSystemFont,Preview,"Malgun Gothic",sans-serif;color:#1d1d21;background:#fff;letter-spacing:-.025em}
+body{margin:0 auto;max-width:1540px;padding:0 clamp(20px,5vw,84px) 48px}
+button,a{font:inherit;color:inherit;letter-spacing:inherit;text-decoration:none;cursor:pointer}
+a:hover{text-decoration:underline}
+button{border:0;background:none;padding:0}
+:focus-visible{outline:3px solid #1482ff;outline-offset:4px}
+header,.between,nav,.links,.links a,.logo,footer{display:flex;align-items:center;gap:16px}
+header,.between{justify-content:space-between}
+header{height:78px;border-bottom:1px solid #e7e8ec}
+.logo{font-size:18px;font-weight:670;letter-spacing:-.04em;gap:10px}
+.logo i{width:33px;height:33px;border-radius:10px;display:grid;place-items:center;background:linear-gradient(145deg,#65c7ff,#0051db);box-shadow:inset 0 1px 1px #ffffff70,0 2px 4px #012b601a}
+.logo i:before{content:"";width:14px;height:14px;transform:rotate(-12deg);border:2px solid white;border-radius:4px;box-shadow:-3px 3px 0 -1px #bfddff}
+.logo span{font-size:14px;font-weight:480;color:#7a7b81;border-left:1px solid #ddd;padding-left:12px;margin-left:4px}
+.go{background:#0075ef;color:white;font-size:14px;font-weight:580;padding:10px 17px;border-radius:28px;white-space:nowrap}
+.go:hover{text-decoration:none;background:#0068d6}
+h1{font-size:clamp(29px,3.2vw,48px);font-weight:730;letter-spacing:-.055em;margin:0 0 12px}
+h2{font-size:20px;letter-spacing:-.035em;margin:0}
+h3{font-size:18px;margin:9px 0 7px;letter-spacing:-.035em}
+p{font-size:15px;line-height:1.56;word-break:keep-all;color:#666971;margin:0}
+.intro{padding:42px 0 30px;align-items:end;flex-wrap:wrap}
+nav{gap:0;padding:3px;background:#f0f1f3;border-radius:24px}
+nav button{padding:8px 17px;color:#62656b;white-space:nowrap;border-radius:24px;font-weight:550;font-size:14px}
+nav button[aria-pressed=true]{background:#fff;color:#151516;box-shadow:0 1px 4px #0002}
+#gallery{display:grid;grid-template-columns:repeat(3,1fr);gap:34px 24px}
+article{min-width:0;display:flex;flex-direction:column}
+.picture{position:relative;background:var(--bg);border-radius:18px;display:grid;place-items:center;overflow:hidden;width:100%;aspect-ratio:1.56}
+.picture img{position:absolute;width:93%;height:91%;object-fit:contain;transition:transform .3s ease}
+article:nth-child(4) img,article:nth-child(6) img{width:85%;height:85%;border-radius:5px;filter:drop-shadow(0 8px 9px #0002)}
+.picture:hover img{transform:scale(1.045)}
+.number{color:#848990;font-size:12px;font-weight:590;letter-spacing:.035em}
+.app{font-weight:650;font-size:14px;letter-spacing:-.015em;color:#535963}
+.expand{position:absolute;display:grid;place-items:center;right:11px;bottom:11px;border-radius:50%;width:30px;height:30px;background:#ffffffed;box-shadow:0 1px 5px #24376115;color:#454b54}
+.caption{margin-top:16px}
+article p{font-size:14px;flex-grow:1}
+.links{gap:20px;font-size:14px;margin:14px 0 0}
+.links a{gap:5px;font-weight:580;color:#0068d4}
+.links a:first-child{font-weight:480;color:#71757b}
+.links svg{height:14px;width:14px}
+footer{flex-wrap:wrap;margin-top:40px;border-top:1px solid #e7e8ec;padding-top:24px;column-gap:23px;font-size:14px;color:#60636a}
+footer b{color:#1d1d21}
+footer small{font-size:13px;color:#767981;flex-basis:100%}
+dialog{width:min(1100px,95%);max-height:94dvh;border:0;padding:0;border-radius:22px;box-shadow:0 30px 120px #0004;background:white;color:inherit}
+dialog::backdrop{background:#0a122a70;backdrop-filter:blur(14px)}
+dialog .detail{display:grid;grid-template-columns:1fr auto;row-gap:16px;padding:21px 26px;align-items:center}
+dialog p{grid-column:1/-1}
+dialog .picture{height:min(58vh,660px);aspect-ratio:auto;border-radius:0}
+dialog .picture img{height:95%;width:95%}
+dialog .links{margin:0}
+.close{border-radius:50%;background:#ececf0;width:30px;height:30px;font-size:21px}
+.missing{padding:20px;max-width:330px;word-break:keep-all}
+@media(min-width:940px){#gallery:has(>article:nth-child(2):last-child){grid-template-columns:repeat(2,1fr)}}
+@media(max-width:940px){#gallery{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:610px){#gallery{grid-template-columns:1fr}nav{width:100%}nav button{flex-grow:1;padding-inline:8px}.intro{padding:28px 0 18px}.logo span{display:none}dialog .detail{padding:15px}dialog .picture{height:37vh}header{height:66px}.links{gap:14px}}
+@media(prefers-reduced-motion:reduce){.picture:hover img{transform:none}}
+</style>
+<header>
+ <div class="logo"><i></i>Lakomics <span>macOS 디자인 탐색</span></div>
+ <a class="go" href="refined.html">그래파이트 목업 열기 &nbsp;→</a>
+</header>
+<main>
+ <div class="intro between">
+  <div><h1>Mac 앱에서 찾은 여섯 가지 장면</h1>
+  <p>원본 화면을 눌러 확대하거나, 각 장면에서 출발한 Lakomics 목업을 직접 써보세요.</p></div>
+  <nav aria-label="작업별 보기"></nav>
+ </div>
+ <section id="gallery" aria-label="공식 스크린샷"></section>
+</main>
+<footer><b>Apple 디자인 자료</b>
+ <a href="https://developer.apple.com/design/human-interface-guidelines/designing-for-macos/" target="_blank" rel="noopener">macOS 기본 원칙 ↗</a>
+ <a href="https://developer.apple.com/design/human-interface-guidelines/materials" target="_blank" rel="noopener">소재와 투명도 ↗</a>
+ <a href="https://developer.apple.com/videos/play/wwdc2025/356/" target="_blank" rel="noopener">내비게이션과 도구 막대 ↗</a>
+ <a href="https://developer.apple.com/design/resources/" target="_blank" rel="noopener">디자인 리소스 ↗</a>
+ <small>각 앱의 공식 페이지에서 원본 이미지를 불러와요. 목업은 인터넷 연결 없이도 작동해요.</small>
+</footer>
+<dialog aria-labelledby="title"><div class="detail"><h2 id="title"></h2><button aria-label="닫기" class="close">×</button></div><div class="picture"></div><div class="detail" id="text"></div></dialog>
+<script>
+const refs=[
+ [
+  "Apple Photos",
+  "사진",
+  "작품을 넓게 훑기",
+  "표지 사이에는 간격을 두고 제목과 종류는 아래에 둬요. 크기 조절로 한 줄에 보이는 작품 수를 바꿔보세요.",
+  "넓게 보기",
+  "grid",
+  "https://support.apple.com/ko-kr/guide/photos/pht23b129fed/mac",
+  "https://ipcdn-web.apple.com/assets/v2/web/0619a99c-ccee-4a81-a546-c925c54e34c9"
+ ],
+ [
+  "Finder",
+  "Finder",
+  "목록 옆에서 정보 확인하기",
+  "선택한 작품에 맞춰 오른쪽 정보만 바뀌어요. 목록을 나가지 않고 두 작품의 별점과 메모를 비교할 수 있어요.",
+  "정보 패널",
+  "inspect",
+  "https://support.apple.com/ko-kr/guide/mac-help/mchl1e4644c2/mac",
+  "https://ipcdn-web.apple.com/assets/v2/web/70f64c0f-f86c-4508-8d05-9db5190fbd25"
+ ],
+ [
+  "Apple Books",
+  "도서",
+  "표지와 제목으로 구별하기",
+  "컬렉션은 표지의 형태와 그림을 살려요. 작품 종류는 왼쪽에서, 제목은 표지 아래에서 확인해 보세요.",
+  "만화 모음",
+  "books",
+  "https://support.apple.com/ko-kr/guide/books/abd656cd9034/mac",
+  "https://help.apple.com/assets/67DB47E269E8D943E20D7C8C/67DB47E569E8D943E20D7C92/ko_KR/cbd09d2ac49899d1fd5ad5ab4b1a07c4.png"
+ ],
+ [
+  "Lyn",
+  "Lyn",
+  "여러 작품을 연속으로 정리하기",
+  "행을 선택한 뒤 오른쪽에서 정보를 고쳐요. 아래 방향키로 다음 작품에 이동해 별점을 이어서 매겨보세요.",
+  "목록과 정보",
+  "list",
+  "https://www.lynapp.com/",
+  "https://www.lynapp.com/assets/img/browser-1.jpg"
+ ],
+ [
+  "Quick Look",
+  "훑어보기",
+  "선택한 위치를 잃지 않기",
+  "Space로 선택한 표지를 크게 열었다가 같은 키로 돌아와요. 검색어와 선택 위치를 그대로 유지해요.",
+  "표지 확대",
+  "quick",
+  "https://support.apple.com/ko-kr/guide/mac-help/mh14119/mac",
+  "https://ipcdn-web.apple.com/assets/v2/web/b70baba1-97fb-4201-b9e4-4acac66306e1"
+ ],
+ [
+  "Pixea",
+  "Pixea",
+  "감상 중에 앞뒤 작품 넘기기",
+  "필름스트립으로 이전과 다음 작품을 찾아요. 정보 패널을 닫으면 그림에 쓸 공간이 더 넓어져요.",
+  "어둡게 감상",
+  "cinema",
+  "https://www.imagetasks.com/pixea/",
+  "https://www.imagetasks.com/i/pixea-free-image-viewer-video-player-macos.jpg"
+ ]
+];
+const colors=['linear-gradient(135deg,#c5dffc,#e8defa)','linear-gradient(135deg,#d8e9e9,#bcdad5)','linear-gradient(130deg,#eee0d6,#f8eccc)','linear-gradient(135deg,#d3d8e3,#afbfd5)','linear-gradient(135deg,#f4d6dc,#dcd8f9)','linear-gradient(135deg,#b9c6d9,#9fabc8)'];
+const $=s=>document.querySelector(s);
+const out='<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5"><path d="M4 12l8-8M4 4h8v8"/></svg>';
+function picture(i){return '<img referrerpolicy="no-referrer" alt="'+refs[i][1]+' 공식 화면" src="'+refs[i][7]+'" onerror="this.outerHTML=\'<span class=&quot;missing&quot;>이미지에 연결하지 못했어요. 아래 공식 원본 링크에서 확인할 수 있어요.</span>\'">'}
+function links(i){const r=refs[i];return '<div class="links"><a href="'+r[6]+'" target="_blank" rel="noopener">공식 원본 '+out+'</a><a href="library.html?mode='+r[5]+'">'+r[4]+' 목업 &nbsp;→</a></div>'}
+const dialog=$('dialog');
+function zoom(i){
+ $('#title').textContent=refs[i][0]+'　·　'+refs[i][2];
+ $('dialog .picture').style.setProperty('--bg',colors[i]);
+ $('dialog .picture').innerHTML=picture(i);
+ $('#text').innerHTML='<p>'+refs[i][3]+'</p>'+links(i);
+ dialog.showModal();
+}
+$('.close').onclick=()=>dialog.close();
+dialog.onclick=e=>{if(e.target===dialog)dialog.close()};
+function show(cat){
+ document.querySelectorAll('nav button').forEach((b,k)=>b.setAttribute('aria-pressed',cat===k));
+ $('#gallery').innerHTML=refs.map((r,i)=>!cat||[1,2,1,2,3,3][i]===cat?
+ '<article><button class="picture" aria-label="'+r[1]+' 화면 크게 보기" style="--bg:'+colors[i]+'" onclick="zoom('+i+')">'+picture(i)+'<span aria-hidden="true" class="expand"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M10 2h4v4m0-4L9.5 6.5M6 14H2v-4m0 4l4.5-4.5"/></svg></span></button><div class="caption between"><span class="app">'+r[0]+'</span><span class="number">0'+(i+1)+'</span></div><h3>'+r[2]+'</h3><p>'+r[3]+'</p>'+links(i)+'</article>':'').join('');
+}
+$('nav').innerHTML=['전체','탐색','정리','감상'].map((s,i)=>'<button onclick="show('+i+')">'+s+'</button>').join('');
+show(0);
+</script>
+</html>

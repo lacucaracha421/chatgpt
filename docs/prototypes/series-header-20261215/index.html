@@ -1,0 +1,1606 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lakomics · 닌텐도 상단 교정 목업 (Graphite)</title>
+<link rel="stylesheet" href="../../../_tools/app/src/styles/fonts.css">
+<link rel="stylesheet" href="../../../_tools/app/src/styles/tokens.css">
+<style>
+  *, *::before, *::after { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--color-bg);
+    color: var(--color-text);
+    font: 400 14px/1.4 var(--font-ui);
+    letter-spacing: -0.015em;
+    overflow: hidden;
+    -webkit-font-smoothing: antialiased;
+  }
+  button, input, select {
+    font: inherit;
+    color: inherit;
+    letter-spacing: inherit;
+  }
+  h1, h2, h3, p { margin: 0; }
+
+  /* Graphite root shell */
+  .shell {
+    height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    background: var(--color-bg);
+    color: var(--color-text);
+  }
+  .workspace {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+  }
+  .main-pane {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Shared Graphite controls (28px, 7px radius, 13px/500) */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    height: var(--control-height-sm);
+    padding: 0 9px;
+    border: 1px solid transparent;
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: var(--color-text-secondary);
+    font-size: var(--type-label);
+    font-weight: 500;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: background 90ms var(--ease-standard), color 90ms var(--ease-standard), border-color 90ms var(--ease-standard);
+  }
+  .btn:hover:not(:disabled) {
+    background: var(--color-surface-hover);
+    color: var(--color-text);
+  }
+  .btn:active:not(:disabled) {
+    background: var(--color-surface-pressed);
+  }
+  .btn[aria-pressed="true"],
+  .btn--menu[aria-expanded="true"] {
+    background: var(--color-selected);
+    color: var(--color-text);
+  }
+  .btn:disabled {
+    opacity: 0.42;
+    cursor: default;
+  }
+  .btn--icon {
+    width: var(--control-height-icon);
+    padding: 0;
+    flex: none;
+  }
+  .btn--subtle {
+    background: var(--color-control);
+    border-color: var(--color-border-strong);
+    color: var(--color-text);
+  }
+  .btn--subtle:hover:not(:disabled) {
+    background: var(--color-control-hover);
+    border-color: var(--color-border-hover);
+  }
+  .btn--primary {
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+    font-weight: 600;
+  }
+  .btn--primary:hover:not(:disabled) {
+    background: var(--color-accent-hover);
+    color: var(--color-on-accent);
+  }
+  .btn--chip {
+    height: 26px;
+    padding: 0 8px;
+    background: var(--color-selected);
+    color: var(--color-text);
+    font-size: var(--type-meta);
+    font-weight: 500;
+  }
+  .btn--chip:hover:not(:disabled) {
+    background: var(--color-control-hover);
+  }
+
+  button:focus-visible, input:focus-visible, select:focus-visible {
+    outline: 2px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+
+  .i {
+    display: block;
+    flex: none;
+    width: 16px;
+    height: 16px;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    fill: none;
+  }
+  .i--sm { width: 13px; height: 13px; }
+  .i--md { width: 18px; height: 18px; }
+  .num {
+    font-variant-numeric: tabular-nums;
+    font-size: var(--type-meta);
+    color: var(--color-muted);
+    font-weight: 400;
+  }
+  .vdiv {
+    width: 1px;
+    height: 16px;
+    background: var(--color-border-strong);
+    margin: 0 4px;
+    flex: none;
+  }
+  .sp { flex: 1; min-width: 16px; }
+
+  /* 1. Graphite Titlebar (exact 52px, consistent with AssetToolbar) */
+  .titlebar {
+    height: var(--toolbar-height);
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 0 4px 0 10px;
+    background: var(--color-bg);
+    border-bottom: 1px solid var(--color-border);
+  }
+  .crumb-nav {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+  }
+  .crumb-btn {
+    padding: 0 6px;
+    color: var(--color-muted);
+    font-size: 13px;
+    font-weight: 500;
+    max-width: 11em;
+  }
+  .crumb-btn span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .crumb-sep {
+    color: var(--color-faint);
+    flex: none;
+  }
+  .title-text {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    padding: 0 4px;
+    font-size: var(--type-heading);
+    font-weight: 650;
+    letter-spacing: -0.02em;
+    color: var(--color-text);
+  }
+  .title-text > span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .title-count {
+    font-size: var(--type-meta);
+    font-weight: 400;
+    color: var(--color-muted);
+    font-variant-numeric: tabular-nums;
+    flex: none;
+  }
+
+  .toolbar-group {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+  }
+  .organize-count {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 5px;
+    height: 18px;
+    border-radius: 5px;
+    background: var(--color-surface);
+    color: var(--color-text-secondary);
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .status-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--color-signal-teal);
+    position: absolute;
+    top: 5px;
+    right: 5px;
+  }
+  .btn--status { position: relative; }
+
+  .win-controls {
+    display: inline-flex;
+    align-items: center;
+    margin-left: 2px;
+    flex: none;
+  }
+  .win-btn {
+    width: 36px;
+    height: 28px;
+    display: grid;
+    place-items: center;
+    color: var(--color-muted);
+  }
+  .win-btn .i { width: 14px; height: 14px; }
+
+  /* Content scrolling column */
+  .content {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-border-hover) transparent;
+  }
+  .page-inset {
+    padding-inline: clamp(14px, 1.6vw, 24px);
+  }
+
+  /* 2. Character & Group Shelf (Compact, Horizontally Scrollable) */
+  .shelf {
+    border-bottom: 1px solid var(--color-border);
+    background: var(--color-bg);
+  }
+  .shelf-head {
+    height: 36px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .shelf-toggle {
+    height: 26px;
+    padding: 0 6px;
+    margin-left: -6px;
+    color: var(--color-text-secondary);
+    font-size: var(--type-meta);
+    font-weight: 600;
+    gap: 5px;
+  }
+  .shelf-toggle .dot {
+    width: 2.5px;
+    height: 2.5px;
+    border-radius: 50%;
+    background: var(--color-faint);
+  }
+  .shelf-dir-btn {
+    height: 26px;
+    padding: 0 8px;
+    font-size: var(--type-meta);
+    color: var(--color-muted);
+  }
+
+  /* Variant A: Horizontal card strip (never hardcoded 7 cols) */
+  .shelf-track-wrap {
+    position: relative;
+  }
+  .shelf-track {
+    display: flex;
+    gap: 10px;
+    overflow-x: auto;
+    padding: 2px 2px 12px;
+    margin: 0 -2px;
+    scrollbar-width: none;
+  }
+  .shelf-track::-webkit-scrollbar { display: none; }
+  .shelf-track-wrap.is-scroll-right::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 10px;
+    width: 36px;
+    background: linear-gradient(to right, transparent, var(--color-bg));
+    pointer-events: none;
+  }
+  .compact .shelf-track-wrap.is-scroll-right::after {
+    bottom: 0;
+    width: 28px;
+  }
+  .card {
+    flex: 0 0 152px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: var(--color-text);
+    text-align: left;
+    cursor: pointer;
+    transition: opacity 90ms var(--ease-standard);
+  }
+  .card-thumb {
+    position: relative;
+    display: flex;
+    gap: 2px;
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    max-height: 108px;
+    overflow: hidden;
+    border-radius: var(--radius-sm);
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    transition: border-color 90ms var(--ease-standard), box-shadow 90ms var(--ease-standard);
+  }
+  .card-thumb img {
+    flex: 1 1 0;
+    min-width: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: var(--pos, 50% 25%);
+    display: block;
+  }
+  .card-fallback {
+    flex: 1;
+    display: grid;
+    place-items: center;
+    background: var(--color-surface);
+    color: var(--color-muted);
+    font-size: 18px;
+    font-weight: 600;
+  }
+  .card:hover .card-thumb {
+    border-color: var(--color-border-hover);
+  }
+  .card.is-sel .card-thumb {
+    border-color: var(--color-accent);
+    box-shadow: 0 0 0 1px var(--color-accent);
+  }
+  .card-label {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+    padding: 1px 2px;
+    border-radius: 4px;
+    font-size: var(--type-label);
+    font-weight: 500;
+    color: var(--color-text);
+  }
+  .card-label .i {
+    width: 14px;
+    height: 14px;
+    color: var(--color-muted);
+  }
+  .card-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  .card-label .num {
+    margin-left: auto;
+    flex: none;
+    font-size: 11.5px;
+  }
+  .card.is-sel .card-label {
+    background: var(--color-selected);
+    padding-inline: 5px;
+    margin-inline: -3px;
+    font-weight: 600;
+  }
+  .card.is-sel .card-label .i { color: var(--color-text); }
+
+  /* Group / Character divider in shelf */
+  .shelf-band-sep {
+    flex: none;
+    width: 1px;
+    align-self: stretch;
+    margin: 4px 2px 24px;
+    background: var(--color-border);
+  }
+
+  /* Variant B: Compact single-row chip strip (preserves Group vs Character & counts) */
+  .compact .shelf {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 48px;
+    padding-block: 7px;
+  }
+  .compact .shelf-head {
+    height: auto;
+    flex: none;
+  }
+  .compact .shelf-track-wrap {
+    flex: 1;
+    min-width: 0;
+  }
+  .compact .shelf-track {
+    padding: 1px 0;
+    margin: 0;
+    gap: 6px;
+    scrollbar-width: none;
+  }
+  .compact .shelf-track::-webkit-scrollbar { display: none; }
+  .compact .shelf-band-sep {
+    height: 20px;
+    align-self: center;
+    margin: 0 2px;
+  }
+  .compact .card {
+    flex: none;
+    flex-direction: row;
+    align-items: center;
+    height: 32px;
+    padding: 3px 8px 3px 3px;
+    gap: 6px;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-control);
+  }
+  .compact .card:hover {
+    background: var(--color-surface-hover);
+    border-color: var(--color-border-hover);
+  }
+  .compact .card.is-sel {
+    background: var(--color-selected);
+    border-color: var(--color-accent);
+  }
+  .compact .card-thumb {
+    width: 24px;
+    height: 24px;
+    aspect-ratio: 1;
+    max-height: none;
+    border-radius: 4px;
+    border: 0;
+    gap: 1px;
+  }
+  .compact .card:hover .card-thumb,
+  .compact .card.is-sel .card-thumb {
+    border: 0;
+    box-shadow: none;
+  }
+  .compact .card-fallback { font-size: 11px; }
+  .compact .card-label {
+    padding: 0;
+    margin: 0;
+    background: transparent !important;
+    font-size: 12.5px;
+    gap: 4px;
+  }
+  .compact .card-label .i { width: 13px; height: 13px; }
+  .compact .card-label .num { font-size: 11px; padding-left: 2px; }
+  .compact .shelf-folded-note {
+    font-size: var(--type-meta);
+    color: var(--color-muted);
+  }
+
+  /* 3. Sticky Gallery Subbar (Graphite Segmented Controls, 44px) */
+  .subbar {
+    position: sticky;
+    top: 0;
+    z-index: 4;
+    min-height: 44px;
+    padding-block: 6px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: nowrap;
+    background: var(--color-bg);
+  }
+  .seg {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 2px;
+    border-radius: 9px;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    flex: none;
+  }
+  .seg-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 26px;
+    padding: 0 9px;
+    border: 0;
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: var(--color-text-secondary);
+    font-size: var(--type-label);
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 90ms var(--ease-standard), color 90ms var(--ease-standard);
+  }
+  .seg-btn:hover { color: var(--color-text); }
+  .seg-btn.is-on {
+    background: var(--color-selected);
+    color: var(--color-text);
+    font-weight: 600;
+  }
+  .seg-btn .num { font-size: 11.5px; color: var(--color-muted); }
+  .seg-btn.is-on .num { color: var(--color-text-secondary); }
+
+  .member-pills {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .member-pills::-webkit-scrollbar { display: none; }
+  .member-pill {
+    height: 26px;
+    padding: 0 8px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-control);
+    background: transparent;
+    color: var(--color-text-secondary);
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .member-pill:hover { background: var(--color-surface-hover); color: var(--color-text); }
+  .member-pill.is-on {
+    background: var(--color-selected);
+    border-color: var(--color-border-strong);
+    color: var(--color-text);
+    font-weight: 600;
+  }
+
+  .media-menu-btn { display: none; }
+
+  /* 4. Gallery (Graphite 4px gap, 3px tile radius) */
+  .gallery {
+    display: flex;
+    align-items: flex-start;
+    gap: 4px;
+    padding-top: 2px;
+    padding-bottom: 28px;
+  }
+  .col {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .gallery--justified {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(var(--tile-min, 210px), 1fr));
+    gap: 4px;
+  }
+  .gallery--justified .art { aspect-ratio: 4 / 3; }
+  .gallery--justified .art img { height: 100%; }
+  .art {
+    position: relative;
+    display: block;
+    width: 100%;
+    padding: 0;
+    border: 0;
+    border-radius: var(--radius-tile);
+    overflow: hidden;
+    background: var(--color-surface);
+    cursor: pointer;
+  }
+  .art img {
+    display: block;
+    width: 100%;
+    height: auto;
+    object-fit: cover;
+  }
+  .art::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: var(--radius-tile);
+    box-shadow: inset 0 0 0 0 transparent;
+    transition: box-shadow 90ms var(--ease-standard);
+    pointer-events: none;
+  }
+  .art:hover::after {
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--color-text) 72%, transparent);
+  }
+  .art.is-selected::after {
+    box-shadow: inset 0 0 0 2px var(--color-accent);
+  }
+  .art-mark {
+    position: absolute;
+    top: 6px;
+    left: 6px;
+    width: 16px;
+    height: 16px;
+    border-radius: 4px;
+    display: grid;
+    place-items: center;
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+    opacity: 0;
+    transition: opacity 90ms var(--ease-standard);
+    pointer-events: none;
+  }
+  .art.is-selected .art-mark { opacity: 1; }
+  .art-mark .i { width: 11px; height: 11px; stroke-width: 2.4; }
+
+  .empty {
+    width: 100%;
+    padding: 64px 16px;
+    display: grid;
+    justify-items: center;
+    gap: 10px;
+    text-align: center;
+    color: var(--color-muted);
+  }
+  .empty .i { width: 24px; height: 24px; color: var(--color-faint); }
+  .empty strong { color: var(--color-text); font-size: 14px; font-weight: 600; }
+  .empty p { font-size: var(--type-meta); max-width: 340px; }
+
+  /* 5. Docked Graphite Inspector (toggled by 정보 / I) */
+  .inspector {
+    width: clamp(248px, 21vw, 310px);
+    flex: none;
+    border-left: 1px solid var(--color-border);
+    background: var(--color-panel);
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+    padding: 14px;
+    gap: 14px;
+  }
+  .inspector[hidden] { display: none; }
+  .insp-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .insp-head h2 {
+    font-size: 14px;
+    font-weight: 650;
+    color: var(--color-text);
+  }
+  .insp-preview {
+    width: 100%;
+    max-height: 240px;
+    object-fit: contain;
+    border-radius: var(--radius-sm);
+    background: var(--color-bg);
+    border: 1px solid var(--color-border);
+  }
+  .insp-grid {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 6px 12px;
+    font-size: var(--type-meta);
+  }
+  .insp-grid dt { color: var(--color-muted); }
+  .insp-grid dd {
+    margin: 0;
+    color: var(--color-text);
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .insp-section {
+    padding-top: 12px;
+    border-top: 1px solid var(--color-border);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .insp-section h3 {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--color-muted);
+  }
+  .insp-note {
+    font-size: 12px;
+    color: var(--color-muted);
+    line-height: 1.5;
+  }
+
+  /* 6. Subtle Comparison Footer (36px) */
+  .mock-foot {
+    height: 38px;
+    flex: none;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 14px;
+    background: var(--color-panel);
+    border-top: 1px solid var(--color-border);
+    font-size: var(--type-meta);
+    color: var(--color-muted);
+  }
+  .mock-foot .seg { padding: 2px; border-radius: 7px; }
+  .mock-foot .seg-btn { height: 22px; padding: 0 8px; font-size: 11.5px; }
+  .mock-notice {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .mock-notice::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--color-signal-moss);
+    flex: none;
+  }
+
+  /* Popover Menu (Graphite floating surface) */
+  .pop {
+    position: fixed;
+    z-index: 20;
+    min-width: 210px;
+    max-width: min(320px, 92vw);
+    max-height: 70vh;
+    overflow: auto;
+    padding: 5px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: 10px;
+    background: var(--color-surface-elevated);
+    box-shadow: var(--shadow-floating);
+  }
+  .pop[hidden] { display: none; }
+  .pop h3 {
+    padding: 6px 8px 4px;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--color-muted);
+  }
+  .pop hr {
+    border: 0;
+    height: 1px;
+    background: var(--color-border);
+    margin: 5px 4px;
+  }
+  .pop-item {
+    width: 100%;
+    height: 32px;
+    justify-content: flex-start;
+    padding: 0 8px;
+    gap: 8px;
+    color: var(--color-text);
+    font-size: var(--type-label);
+  }
+  .pop-item:hover { background: var(--color-surface-hover); }
+  .pop-item.is-choice { background: var(--color-selected); font-weight: 600; }
+  .pop-item .tail {
+    margin-left: auto;
+    color: var(--color-muted);
+    font-size: 11.5px;
+    display: inline-flex;
+    align-items: center;
+  }
+  .pop-item--warn { color: var(--color-danger); }
+  .pop-item--warn:hover { color: var(--color-danger); }
+  .pop-desc {
+    padding: 6px 8px 8px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--color-text-secondary);
+  }
+  .pop-desc strong { color: var(--color-text); font-weight: 600; }
+  .pop-seg {
+    padding: 4px 6px 6px;
+  }
+  .pop-seg .seg { width: 100%; }
+  .pop-seg .seg-btn { flex: 1; justify-content: center; font-size: 12px; padding: 0 6px; }
+
+  /* Dialog */
+  dialog {
+    width: min(410px, 94vw);
+    padding: 18px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-dialog);
+    background: var(--color-surface-elevated);
+    color: var(--color-text);
+    box-shadow: var(--shadow-dialog);
+  }
+  dialog::backdrop { background: var(--color-overlay); }
+  dialog h2 { font-size: 16px; font-weight: 650; }
+  dialog .sub {
+    margin: 6px 0 14px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--color-muted);
+  }
+  dialog input {
+    width: 100%;
+    height: 34px;
+    padding: 0 10px;
+    border: 1px solid var(--color-border-strong);
+    border-radius: var(--radius-control);
+    background: var(--color-bg);
+    color: var(--color-text);
+    font-size: 13px;
+  }
+  .dlg-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+    margin-top: 16px;
+  }
+  .dlg-preview {
+    display: block;
+    width: 100%;
+    max-height: 46vh;
+    object-fit: contain;
+    margin-top: 12px;
+    border-radius: var(--radius-sm);
+    background: var(--color-bg);
+  }
+  .modal-rows {
+    display: grid;
+    gap: 5px;
+  }
+  .modal-row {
+    width: 100%;
+    height: 38px;
+    padding: 0 10px;
+    justify-content: flex-start;
+    gap: 9px;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    color: var(--color-text);
+  }
+  .modal-row:hover {
+    background: var(--color-surface-hover);
+    border-color: var(--color-border-hover);
+  }
+  .modal-row .num { margin-left: auto; }
+
+  #toast {
+    position: fixed;
+    left: 50%;
+    bottom: 52px;
+    transform: translateX(-50%);
+    z-index: 30;
+    padding: 8px 14px;
+    border-radius: var(--radius-control);
+    background: var(--color-accent);
+    color: var(--color-on-accent);
+    font-size: 13px;
+    font-weight: 500;
+    box-shadow: var(--shadow-floating);
+  }
+  #toast:empty { display: none; }
+
+  /* Responsive behavior: preserve labels and core actions cleanly at 1120px & 800px */
+  @media (max-width: 960px) {
+    .card { flex-basis: 132px; }
+    .compact .shelf-toggle .g-part { display: none; }
+    .win-btn { width: 30px; }
+  }
+  @media (max-width: 780px) {
+    .media-seg { display: none; }
+    .media-menu-btn { display: inline-flex; }
+    .inspector { position: fixed; right: 0; top: var(--toolbar-height); bottom: 38px; z-index: 12; box-shadow: var(--shadow-floating); }
+    .mock-notice { display: none; }
+  }
+  @media (max-width: 640px) {
+    .win-controls, .vdiv--win, .crumb-btn, .crumb-sep--parent { display: none; }
+    .btn-label--hide-sm { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { transition: none !important; animation: none !important; }
+  }
+</style>
+</head>
+<body>
+<div class="shell app-shell" data-design="graphite">
+  <header id="top" class="titlebar" role="toolbar" aria-label="시리즈 도구"></header>
+  <div class="workspace">
+    <div class="main-pane">
+      <main class="content" id="content">
+        <section id="shelf" class="shelf page-inset" aria-label="캐릭터와 그룹"></section>
+        <section id="subbar" class="subbar page-inset" aria-label="갤러리 필터"></section>
+        <section id="gallery" class="gallery page-inset" aria-label="시리즈 이미지"></section>
+      </main>
+    </div>
+    <aside id="inspector" class="inspector" aria-label="에셋 정보" hidden></aside>
+  </div>
+  <footer class="mock-foot">
+    <div class="seg" role="group" aria-label="선반 형태">
+      <button class="seg-btn" data-act="variant:A">A 카드형</button>
+      <button class="seg-btn" data-act="variant:B">B 압축형</button>
+    </div>
+    <div class="seg" role="group" aria-label="화면 테마">
+      <button class="seg-btn" data-act="theme:dark">다크</button>
+      <button class="seg-btn" data-act="theme:light">라이트</button>
+    </div>
+    <span class="mock-notice">교정 목업 · 저장 안 됨</span>
+    <div class="sp"></div>
+    <button class="btn" data-act="reset" style="height:24px;font-size:12px;">초기화</button>
+  </footer>
+</div>
+<div id="pop" class="pop" hidden></div>
+<dialog id="dialog"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+const pics = {
+  "0":"file:///C:/laku/New_lakomics_assets/thumbnails/b6/b66761ff931f6e9ffeea4cc57ba5b189320267eb2e82fcef4d65bb4aaa77ac53.webp",
+  "1":"file:///C:/laku/New_lakomics_assets/thumbnails/4d/4da2ed3ff7f19868abab8fb0693330a12f85489d1d2f79468bffca0760d1502f.webp",
+  "2":"file:///C:/laku/New_lakomics_assets/thumbnails/f5/f5e65371ed0f0663d612e210dc05170531a18ef68908587d7fc1c65649fa833e.webp",
+  "4":"file:///C:/laku/New_lakomics_assets/thumbnails/f7/f74d89a18fce7365dfba209eb8dba37e5e9e4d3615095e0eeb0c6990b8daec83.webp",
+  "5":"file:///C:/laku/New_lakomics_assets/thumbnails/5f/5f644133b3c8878c0b8d2102f8193e11d3a3ea9213cebb8e631f6e13896daa42.webp",
+  "6":"file:///C:/laku/New_lakomics_assets/thumbnails/9e/9e694f63dfecce9b4fee87e228ec540b83c3726afa30cf857442d277ab3e02a4.webp",
+  "8":"file:///C:/laku/New_lakomics_assets/thumbnails/17/174cb53c650f3c1801f13167f7023c8255649752061b4ba3030f753865a3dd79.webp",
+  "9":"file:///C:/laku/New_lakomics_assets/thumbnails/5e/5e3f5dc909a6ace9cf36158695b9212d816ada6a713a1f8801495813443f5cf8.webp",
+  "10":"file:///C:/laku/New_lakomics_assets/thumbnails/ed/ed48fd81fa839f568b3c58fda0110c256b9f79f41ba0234fbd337433ba128de1.webp",
+  "11":"file:///C:/laku/New_lakomics_assets/thumbnails/af/af3b1126cb59aeb855500b75009c17dbacca717799bf74f0ac6a704229cb1c44.webp",
+  "13":"file:///C:/laku/New_lakomics_assets/thumbnails/dc/dc9da30d8173dd5fef9041334c45a93458e92458d9c04b563153ae07a0c127d4.webp",
+  "14":"file:///C:/laku/New_lakomics_assets/thumbnails/cd/cd4422f6d0bb9d38a21b461eb893fbcfb910cb48b8fb3d3af549c384ed905f00.webp",
+  "15":"file:///C:/laku/New_lakomics_assets/thumbnails/73/73eec8472637b5b9129ba0708852dd93f7ae44d56cbb863f166688181e132d86.webp",
+  "16":"file:///C:/laku/New_lakomics_assets/thumbnails/4b/4bcaaa2d3e9ce9dac72d9237b1ec2de63b80f3eba3527d02a96fda64e2e85ea1.webp",
+  "17":"file:///C:/laku/New_lakomics_assets/thumbnails/e0/e0637307f92ca97213ebe7aae65090319fe851c17226100a1022b24299c5a1b7.webp",
+  "19":"file:///C:/laku/New_lakomics_assets/thumbnails/1a/1aa9f48fbb265c376981d26717790dbffcbb898f46c2cde6411475d698fcf10c.webp",
+  "20":"file:///C:/laku/New_lakomics_assets/thumbnails/41/410397ac59f37dd431c8e4f2de0a1a4763bdc764274bf1252a13ef6a6b3a23fe.webp",
+  "21":"file:///C:/laku/New_lakomics_assets/thumbnails/8c/8c11f507f24388963ef183f7571e7f67bd6be8fc54e36861f97114f2f2101257.webp",
+  "22":"file:///C:/laku/New_lakomics_assets/thumbnails/90/90d2376e3d2df078ea8c9ca49195f7947781c47606232d17ad4b2e0c363eb833.webp",
+  "23":"file:///C:/laku/New_lakomics_assets/thumbnails/ac/ac0fa0f7b34347795ae10cc6a53c8864637ce6797e18534bd8691a922642726a.webp",
+  "24":"file:///C:/laku/New_lakomics_assets/thumbnails/fd/fd30e68932a391d7ff8b31ed4b930ee04b6a53c68a961b042e08901724109b5d.webp",
+  "27":"file:///C:/laku/New_lakomics_assets/thumbnails/16/16605ca7b7d65a1fe3cb30b4d96a400fc46c63ce337156704541a0b3202f886a.webp",
+  "28":"file:///C:/laku/New_lakomics_assets/thumbnails/63/63a2e8dd8e0311c230187080a5174cf8da9089409a5ee4b56bff79b750938a26.webp",
+  "29":"file:///C:/laku/New_lakomics_assets/thumbnails/32/327721b14e816b066f41fa23d728f6a4fcd53518cf98844bc25cb1b421a4b386.webp",
+  "30":"file:///C:/laku/New_lakomics_assets/thumbnails/15/1541dfd2ab818aca7be0eadc2cf222fc894ad583f29f808c9f1b68d11947db7f.webp",
+  "32":"file:///C:/laku/New_lakomics_assets/thumbnails/4f/4fb13e3d45880c008473438558b7337b0d3fb85dc82a6791d47b8395ecff005f.webp",
+  "33":"file:///C:/laku/New_lakomics_assets/thumbnails/64/644cd455ecf65d5a84e03e8725c525cd612626f570662811b6b73efa9b034887.webp",
+  "34":"file:///C:/laku/New_lakomics_assets/thumbnails/cc/cc06d96ab54708ace5691ca9a55a592d7eb97757015821f5d7d5a54cfef1020a.webp",
+  "36":"file:///C:/laku/New_lakomics_assets/thumbnails/81/81e7f55937cac30bccdbda2d7cf61b6929b83be11b25af43f99737c2a26d236c.webp",
+  "38":"file:///C:/laku/New_lakomics_assets/thumbnails/52/52f68f26453fd7e82874fa257bb03716bed78f2e1d8b0bc087e8d8216f333733.webp",
+  "40":"file:///C:/laku/New_lakomics_assets/thumbnails/c0/c0979b5add19913aebb1984e50ff9075ffc3e9573156a608431627cac6375e9f.webp",
+  "41":"file:///C:/laku/New_lakomics_assets/thumbnails/62/62c3c3550df4a85c362a9ed022c4705c484a623640201a290d7f4438c7d76ad0.webp",
+  "42":"file:///C:/laku/New_lakomics_assets/thumbnails/57/573a6d56238b369fb7b845aceeaebb106d469419b2a66494fa3e4748b683a3f6.webp",
+  "44":"file:///C:/laku/New_lakomics_assets/thumbnails/1b/1b6930559af827d8dc3f3b2f4cfb05515d0e6aba0e1c92d965a166db17a9180a.webp",
+  "48":"file:///C:/laku/New_lakomics_assets/thumbnails/67/67f66d658130a015d7563027f86234877a69f142f454d42790d4f18201876ddf.webp",
+  "50":"file:///C:/laku/New_lakomics_assets/thumbnails/75/758a147e34d6a4b3fabc7926cede8bb980fcfe29beb42a26f34ca003f7c1266d.webp",
+  "52":"file:///C:/laku/New_lakomics_assets/thumbnails/37/371bc720d6d57b86cb7fe6889201c7a144e37cefbcd2b710af4e20456905df11.webp",
+  "54":"file:///C:/laku/New_lakomics_assets/thumbnails/cc/cc79d3684496e84b7240c1d0849f8f2496191a8428092631ca44246a2ec5887a.webp",
+  "55":"file:///C:/laku/New_lakomics_assets/thumbnails/b9/b9ab5539e70dd102decec66d21ab32e5dac720e07aa64d1ad9ef90a47fbbbf5e.webp",
+  "60":"file:///C:/laku/New_lakomics_assets/thumbnails/81/81a157c8e49bd98729cdece64c71e30d69614aa8f2f88a962a3fefad1173358d.webp",
+  "62":"file:///C:/laku/New_lakomics_assets/thumbnails/c9/c95f2846ad837b12b9ffd982c90d84bdfba23f179f4addf0d7da3b14d30ebe3f.webp",
+  "64":"file:///C:/laku/New_lakomics_assets/thumbnails/e9/e9f9cddf9ee048574eb4e0dc54dd95e7ac958059199548428ab334b0b6dada08.webp",
+  "65":"file:///C:/laku/New_lakomics_assets/thumbnails/35/35d300a0ac355269b27cf9c0a7b8b1fa954536152e9508b7c80773cea1639c6d.webp",
+  "67":"file:///C:/laku/New_lakomics_assets/thumbnails/78/78a3782629b728f9ea140d1f65ed0d1577d3971dce2a43e92293b58fa246bd58.webp",
+  "68":"file:///C:/laku/New_lakomics_assets/thumbnails/db/db5858e0225772c3a19fc57ed639f4b268d66a346fb5263b06957e990a35ae10.webp",
+  "70":"file:///C:/laku/New_lakomics_assets/thumbnails/df/dfde6903f5c7fa3512295779b5995e11af8794bf97a2a411456482dd6646e6cd.webp",
+  "71":"file:///C:/laku/New_lakomics_assets/thumbnails/4a/4afd4391ad5789b08894c59d7679887461968072f3998702299d813190522eda.webp",
+  "72":"file:///C:/laku/New_lakomics_assets/thumbnails/1e/1e052811d507dda8bb08ed97f1688b5e3f8344ba0dec112fb222f9b08e43bd94.webp",
+  "73":"file:///C:/laku/New_lakomics_assets/thumbnails/88/882168c066cecae40048381ae0d98e3158ef1aa51006088fc8fcb904fa86ff7e.webp",
+  "75":"file:///C:/laku/New_lakomics_assets/thumbnails/59/59845db1f87aa140c38dd448b2dc59c1098751c8b51c5b02f27cbab841774c78.webp",
+  "77":"file:///C:/laku/New_lakomics_assets/thumbnails/73/736abeb82076a40943a7e0aa55375e9add14e8dfe8f35bdce1c98857c3ff2d97.webp",
+  "78":"file:///C:/laku/New_lakomics_assets/thumbnails/fe/febb3c942647b18bdea52e8f772d49cf9a6df86404c3babbeb09f6074967f768.webp",
+  "80":"file:///C:/laku/New_lakomics_assets/thumbnails/09/09570d3abdc9843bbe3d110bf02d60371c9c3a6ea002f98dd302c4c1422cb88f.webp",
+  "81":"file:///C:/laku/New_lakomics_assets/thumbnails/61/613e221685d9a17e8dbae9388254a4f5fc755ac218f0713afe486dc067098d52.webp"
+};
+
+const icons = {
+  ArrowLeft: '<path stroke-linecap="round" stroke-linejoin="round" d="M10.5 19.5 3 12m0 0 7.5-7.5M3 12h18"/>',
+  ChevronRight: '<path stroke-linecap="round" stroke-linejoin="round" d="m8.25 4.5 7.5 7.5-7.5 7.5"/>',
+  ChevronDown: '<path stroke-linecap="round" stroke-linejoin="round" d="m19.5 8.25-7.5 7.5-7.5-7.5"/>',
+  ChevronUp: '<path stroke-linecap="round" stroke-linejoin="round" d="m4.5 15.75 7.5-7.5 7.5 7.5"/>',
+  EllipsisHorizontal: '<path stroke-linecap="round" stroke-linejoin="round" d="M6.75 12a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0ZM12.75 12a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0ZM18.75 12a.75.75 0 1 1-1.5 0 .75.75 0 0 1 1.5 0Z"/>',
+  ArrowUpTray: '<path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5m-13.5-9L12 3m0 0 4.5 4.5M12 3v13.5"/>',
+  FolderPlus: '<path stroke-linecap="round" stroke-linejoin="round" d="M12 10.5v6m3-3H9m4.06-7.19-2.12-2.12a1.5 1.5 0 0 0-1.061-.44H4.5A2.25 2.25 0 0 0 2.25 6v12a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 18V9a2.25 2.25 0 0 0-2.25-2.25h-5.379a1.5 1.5 0 0 1-1.06-.44Z"/>',
+  UserPlus: '<path stroke-linecap="round" stroke-linejoin="round" d="M18 7.5v3m0 0v3m0-3h3m-3 0h-3m-2.25-4.125a3.375 3.375 0 1 1-6.75 0 3.375 3.375 0 0 1 6.75 0ZM3 19.235v-.11a6.375 6.375 0 0 1 12.75 0v.109A12.318 12.318 0 0 1 9.374 21c-2.331 0-4.512-.645-6.374-1.766Z"/>',
+  UserGroup: '<path stroke-linecap="round" stroke-linejoin="round" d="M18 18.72a9.094 9.094 0 0 0 3.741-.479 3 3 0 0 0-4.682-2.72m.94 3.198.001.031c0 .225-.012.447-.037.666A11.944 11.944 0 0 1 12 21c-2.17 0-4.207-.576-5.963-1.584A6.062 6.062 0 0 1 6 18.719m12 0a5.971 5.971 0 0 0-.941-3.197m0 0A5.995 5.995 0 0 0 12 12.75a5.995 5.995 0 0 0-5.058 2.772m0 0a3 3 0 0 0-4.681 2.72 8.986 8.986 0 0 0 3.74.477m.94-3.197a5.971 5.971 0 0 0-.94 3.197M15 6.75a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm6 3a2.25 2.25 0 1 1-4.5 0 2.25 2.25 0 0 1 4.5 0Zm-13.5 0a2.25 2.25 0 1 1-4.5 0 2.25 2.25 0 0 1 4.5 0Z"/>',
+  User: '<path stroke-linecap="round" stroke-linejoin="round" d="M15.75 6a3.75 3.75 0 1 1-7.5 0 3.75 3.75 0 0 1 7.5 0ZM4.501 20.118a7.5 7.5 0 0 1 14.998 0A17.933 17.933 0 0 1 12 21.75c-2.676 0-5.216-.584-7.499-1.632Z"/>',
+  Plus: '<path stroke-linecap="round" stroke-linejoin="round" d="M12 4.5v15m7.5-7.5h-15"/>',
+  AdjustmentsHorizontal: '<path stroke-linecap="round" stroke-linejoin="round" d="M10.5 6h9.75M10.5 6a1.5 1.5 0 1 1-3 0m3 0a1.5 1.5 0 1 0-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 0 1-3 0m3 0a1.5 1.5 0 0 0-3 0m-9.75 0h9.75"/>',
+  Photo: '<path stroke-linecap="round" stroke-linejoin="round" d="m2.25 15.75 5.159-5.159a2.25 2.25 0 0 1 3.182 0l5.159 5.159m-1.5-1.5 1.409-1.409a2.25 2.25 0 0 1 3.182 0l2.909 2.909m-18 3.75h16.5a1.5 1.5 0 0 0 1.5-1.5V6a1.5 1.5 0 0 0-1.5-1.5H3.75A1.5 1.5 0 0 0 2.25 6v12a1.5 1.5 0 0 0 1.5 1.5Zm10.5-11.25h.008v.008h-.008V8.25Zm.375 0a.375.375 0 1 1-.75 0 .375.375 0 0 1 .75 0Z"/>',
+  Film: '<path stroke-linecap="round" stroke-linejoin="round" d="M3.375 19.5h17.25m-17.25 0a1.125 1.125 0 0 1-1.125-1.125V5.625c0-.621.504-1.125 1.125-1.125h17.25c.621 0 1.125.504 1.125 1.125v12.75c0 .621-.504 1.125-1.125 1.125M7.5 4.5v15m9-15v15"/>',
+  XMark: '<path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12"/>',
+  Check: '<path stroke-linecap="round" stroke-linejoin="round" d="m4.5 12.75 6 6 9-13.5"/>',
+  InformationCircle: '<path stroke-linecap="round" stroke-linejoin="round" d="m11.25 11.25.041-.02a.75.75 0 0 1 1.063.852l-.708 2.836a.75.75 0 0 0 1.063.853l.041-.021M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9-3.75h.008v.008H12V8.25Z"/>',
+  Squares2X2: '<path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6A2.25 2.25 0 0 1 6 3.75h2.25A2.25 2.25 0 0 1 10.5 6v2.25a2.25 2.25 0 0 1-2.25 2.25H6a2.25 2.25 0 0 1-2.25-2.25V6ZM3.75 15.75A2.25 2.25 0 0 1 6 13.5h2.25a2.25 2.25 0 0 1 2.25 2.25V18a2.25 2.25 0 0 1-2.25 2.25H6A2.25 2.25 0 0 1 3.75 18v-2.25ZM13.5 6a2.25 2.25 0 0 1 2.25-2.25H18A2.25 2.25 0 0 1 20.25 6v2.25A2.25 2.25 0 0 1 18 10.5h-2.25a2.25 2.25 0 0 1-2.25-2.25V6ZM13.5 15.75a2.25 2.25 0 0 1 2.25-2.25H18a2.25 2.25 0 0 1 2.25 2.25V18A2.25 2.25 0 0 1 18 20.25h-2.25A2.25 2.25 0 0 1 13.5 18v-2.25Z"/>',
+  ViewColumns: '<path stroke-linecap="round" stroke-linejoin="round" d="M9 4.5v15m6-15v15m-10.875 0h15.75c.621 0 1.125-.504 1.125-1.125V5.625c0-.621-.504-1.125-1.125-1.125H4.125C3.504 4.5 3 5.004 3 5.625v12.75c0 .621.504 1.125 1.125 1.125Z"/>',
+  InboxStack: '<path stroke-linecap="round" stroke-linejoin="round" d="m7.875 14.25 1.214 1.942a2.25 2.25 0 0 0 1.908 1.058h2.006c.776 0 1.497-.4 1.908-1.058l1.214-1.942M2.41 9h4.636a2.25 2.25 0 0 1 1.872 1.002l.164.246a2.25 2.25 0 0 0 1.872 1.002h2.092a2.25 2.25 0 0 0 1.872-1.002l.164-.246A2.25 2.25 0 0 1 16.954 9h4.636M2.41 9a2.25 2.25 0 0 0-.16.832V12a2.25 2.25 0 0 0 2.25 2.25h15A2.25 2.25 0 0 0 21.75 12V9.832c0-.287-.055-.57-.16-.832M2.41 9a2.25 2.25 0 0 1 .382-.632l3.285-3.832a2.25 2.25 0 0 1 1.708-.786h8.43c.657 0 1.281.287 1.709.786l3.284 3.832c.163.19.291.404.382.632M4.5 20.25h15A2.25 2.25 0 0 0 21.75 18v-2.625c0-.621-.504-1.125-1.125-1.125H3.375c-.621 0-1.125.504-1.125 1.125V18a2.25 2.25 0 0 0 2.25 2.25Z"/>',
+  Sparkles: '<path stroke-linecap="round" stroke-linejoin="round" d="M9.813 15.904 9 18.75l-.813-2.846a4.5 4.5 0 0 0-3.09-3.09L2.25 12l2.846-.813a4.5 4.5 0 0 0 3.09-3.09L9 5.25l.813 2.846a4.5 4.5 0 0 0 3.09 3.09L15.75 12l-2.846.813a4.5 4.5 0 0 0-3.09 3.09Z"/>',
+  ClipboardDocumentCheck: '<path stroke-linecap="round" stroke-linejoin="round" d="M11.35 3.836c-.065.21-.1.433-.1.664 0 .414.336.75.75.75h4.5a.75.75 0 0 0 .75-.75 2.25 2.25 0 0 0-.1-.664m-5.8 0A2.251 2.251 0 0 1 13.5 2.25H15c1.012 0 1.867.668 2.15 1.586m-5.8 0c-.376.023-.75.05-1.124.08C9.095 4.01 8.25 4.973 8.25 6.108V8.25m8.9-4.414c.376.023.75.05 1.124.08 1.131.094 1.976 1.057 1.976 2.192V16.5A2.25 2.25 0 0 1 18 18.75h-2.25m-7.5-10.5H4.875c-.621 0-1.125.504-1.125 1.125v11.25c0 .621.504 1.125 1.125 1.125h9.75c.621 0 1.125-.504 1.125-1.125V18.75m-7.5-10.5h6.375c.621 0 1.125.504 1.125 1.125v9.375m-8.25-3 1.5 1.5 3-3.75"/>',
+  ArrowsUpDown: '<path stroke-linecap="round" stroke-linejoin="round" d="M3 7.5 7.5 3m0 0L12 7.5M7.5 3v13.5m13.5 0L16.5 21m0 0L12 16.5m4.5 4.5V7.5"/>',
+  Minus: '<path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14"/>',
+  Stop: '<path stroke-linecap="round" stroke-linejoin="round" d="M5.25 7.5A2.25 2.25 0 0 1 7.5 5.25h9a2.25 2.25 0 0 1 2.25 2.25v9a2.25 2.25 0 0 1-2.25 2.25h-9a2.25 2.25 0 0 1-2.25-2.25v-9Z"/>'
+};
+
+const $ = id => document.getElementById(id);
+const dlg = $('dialog');
+const pop = $('pop');
+const ic = (name, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${icons[name]}</svg>`;
+const esc = t => String(t).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+const btn = (act, label, { icon = '', cls = '', tail = '', aria = '', pressed = null, expanded = null } = {}) =>
+  `<button type="button" class="btn ${cls}" data-act="${esc(act)}"${aria ? ` aria-label="${esc(aria)}"` : ''}${pressed !== null ? ` aria-pressed="${pressed}"` : ''}${expanded !== null ? ` aria-expanded="${expanded}"` : ''}>${icon ? ic(icon) : ''}${label}${tail}</button>`;
+
+const imgPos = { 81: '50% 8%', 6: '50% 18%', 34: '50% 42%', 42: '50% 20%', 54: '50% 25%', 68: '50% 30%', 14: '50% 20%', 28: '50% 25%' };
+const imgTag = (id, cls = '') => pics[id] ? `<img class="${cls}" src="${pics[id]}" alt="" style="--pos:${imgPos[id] || '50% 30%'}" draggable="false">` : '';
+
+const baseCards = [
+  { name: '젤다의 전설', count: 24, thumbs: [14, 28], members: [{ name: '젤다 공주', ids: [14, 36, 77, 1] }, { name: '링크', ids: [28, 16, 78, 52] }], ids: [28, 14, 36, 16, 77, 78, 1, 52] },
+  { name: '스플래툰', count: 16, thumbs: [68, 72], members: [{ name: '후우카', ids: [68, 32, 73] }, { name: '우츠호', ids: [72, 30, 0] }], ids: [68, 72, 32, 30, 73, 0] },
+  { name: '제노블레이드', count: 11, thumbs: [54], members: [{ name: '히카리', ids: [54] }, { name: '호무라', ids: [54] }], ids: [54] },
+  { name: '사무스 아란', count: 32, thumbs: [6], members: null, ids: [6, 8, 13, 15, 19, 38, 5, 62] },
+  { name: '커비', count: 6, thumbs: [34], members: null, ids: [34, 60, 62, 6] },
+  { name: '에스텔 브라이트', count: 2, thumbs: [42], members: null, ids: [42, 70] },
+  { name: '레다', count: 5, thumbs: [81], members: null, ids: [] }
+];
+const allAssets = [64, 8, 36, 19, 77, 24, 34, 21, 22, 50, 78, 28, 13, 29, 6, 68, 54, 14, 72, 42, 9, 32, 71, 62, 67, 60, 4, 2, 41, 23, 1, 70, 15, 48, 44, 17, 20, 52, 38, 10, 27, 40];
+const undecidedAssets = [64, 24, 21, 22, 50, 29, 9, 2, 41, 23, 44, 17, 20, 10, 27, 40];
+const mediaLabels = ['전체', '이미지', '영상'];
+const filterLabels = ['전체', '미정리', '기타'];
+const sortLabels = ['최신순', '오래된순', '무작위'];
+const sizeLabels = ['작게', '보통', '크게'];
+
+let variant = location.hash.includes('B') ? 'B' : 'A';
+let theme = location.hash.includes('light') ? 'light' : 'dark';
+let cards, folded, filter, media, focusCard, focusMember, extras, sort, density, layout, inspectorOpen, selectedAsset, toastTimer, activeBtn;
+
+function reset() {
+  cards = structuredClone(baseCards);
+  folded = false;
+  filter = 0;
+  media = 0;
+  focusCard = -1;
+  focusMember = -1;
+  extras = [];
+  sort = 0;
+  density = 1; // 0: 작게, 1: 보통, 2: 크게
+  layout = 'masonry';
+  inspectorOpen = location.hash.includes('info');
+  selectedAsset = null;
+  if (location.hash.includes('group0')) focusCard = 0;
+  render();
+}
+
+function notify(msg) {
+  $('toast').textContent = msg;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { $('toast').textContent = ''; }, 2400);
+}
+
+function undecidedCount() {
+  return 78 - extras.filter(id => undecidedAssets.includes(id)).length;
+}
+
+function currentCard() {
+  return focusCard >= 0 ? cards[focusCard] : null;
+}
+
+function render() {
+  document.documentElement.dataset.theme = theme;
+  const compact = variant === 'B';
+  document.body.classList.toggle('compact', compact);
+
+  document.querySelectorAll('[data-act^="variant:"]').forEach(b => {
+    const on = b.dataset.act === 'variant:' + variant;
+    b.classList.toggle('is-on', on);
+    b.setAttribute('aria-pressed', String(on));
+  });
+  document.querySelectorAll('[data-act^="theme:"]').forEach(b => {
+    const on = b.dataset.act === 'theme:' + theme;
+    b.classList.toggle('is-on', on);
+    b.setAttribute('aria-pressed', String(on));
+  });
+
+  const card = currentCard();
+  const member = card && card.members && focusMember >= 0 ? card.members[focusMember] : null;
+  const pending = undecidedCount();
+
+  /* 1. Graphite 52px Titlebar */
+  let titleChain = '';
+  if (card) {
+    titleChain =
+      btn('seriesRoot', '<span>닌텐도</span>', { cls: 'crumb-btn', aria: '닌텐도 시리즈로 돌아가기' }) +
+      ic('ChevronRight', 'i--sm crumb-sep') +
+      (member
+        ? btn('cardRoot', `<span>${esc(card.name)}</span>`, { cls: 'crumb-btn', aria: `${card.name} 그룹으로 돌아가기` }) +
+          ic('ChevronRight', 'i--sm crumb-sep') +
+          `<h1 class="title-text"><span>${esc(member.name)}</span><span class="title-count">${member.ids.length}장</span></h1>`
+        : `<h1 class="title-text"><span>${esc(card.name)}</span><span class="title-count">${card.count}장</span></h1>`);
+  } else {
+    titleChain =
+      `<h1 class="title-text"><span>닌텐도</span><span class="title-count">182장</span></h1>` +
+      btn('manage', '', { icon: 'EllipsisHorizontal', cls: 'btn--icon btn--menu', aria: '시리즈 메뉴' });
+  }
+
+  $('top').innerHTML =
+    `<div class="crumb-nav">` +
+      btn('back', '', { icon: 'ArrowLeft', cls: 'btn--icon', aria: '뒤로' }) +
+      btn('parent', '<span>게임</span>', { cls: 'crumb-btn', aria: '게임 폴더로 이동' }) +
+      ic('ChevronRight', 'i--sm crumb-sep crumb-sep--parent') +
+      titleChain +
+    `</div>` +
+    `<div class="sp" aria-hidden="true"></div>` +
+    `<div class="toolbar-group">` +
+      btn('organize', `<span class="btn-label--hide-sm">정리</span>${pending > 0 ? `<span class="organize-count">${pending}</span>` : ''}`, { icon: 'InboxStack', cls: 'btn--subtle', aria: `정리 · 미정리 ${pending}장` }) +
+      btn('add', `<span class="btn-label--hide-sm">추가</span>`, { icon: 'Plus', cls: 'btn--menu', tail: ic('ChevronDown', 'i--sm'), aria: '추가' }) +
+    `</div>` +
+    `<span class="vdiv" aria-hidden="true"></span>` +
+    `<div class="toolbar-group">` +
+      btn('view', `<span class="btn-label--hide-sm">보기</span>`, { icon: 'AdjustmentsHorizontal', cls: 'btn--menu', aria: '보기 설정' }) +
+      btn('info', '', { icon: 'ViewColumns', cls: 'btn--icon', aria: '정보 패널 (I)', pressed: inspectorOpen }) +
+    `</div>` +
+    `<span class="vdiv vdiv--win" aria-hidden="true"></span>` +
+    `<div class="win-controls" aria-hidden="true">` +
+      `<span class="win-btn">${ic('Minus')}</span>` +
+      `<span class="win-btn">${ic('Stop')}</span>` +
+      `<span class="win-btn">${ic('XMark')}</span>` +
+    `</div>`;
+
+  /* 2. Character & Group Shelf */
+  const charCount = cards.reduce((sum, c) => sum + (c.members ? c.members.length : 1), 0);
+  const groupCount = cards.filter(c => c.members).length;
+  const groups = cards.map((c, i) => ({ c, i })).filter(x => x.c.members);
+  const solos = cards.map((c, i) => ({ c, i })).filter(x => !x.c.members);
+
+  const renderCard = ({ c, i }) => {
+    const isSel = focusCard === i;
+    const isGroup = Boolean(c.members);
+    const thumbHtml = c.thumbs.length
+      ? c.thumbs.slice(0, compact ? 1 : 2).map(id => imgTag(id)).join('')
+      : `<span class="card-fallback">${esc(c.name[0])}</span>`;
+    return `<button type="button" class="card${isSel ? ' is-sel' : ''}" data-act="card:${i}" aria-pressed="${isSel}" aria-label="${esc(c.name)} · ${isGroup ? `그룹 ${c.members.length}명` : '캐릭터'} · ${c.count}장">` +
+      `<span class="card-thumb">${thumbHtml}</span>` +
+      `<span class="card-label">${ic(isGroup ? 'UserGroup' : 'User')}<span class="card-name">${esc(c.name)}</span><span class="num">${c.count}</span></span>` +
+    `</button>`;
+  };
+
+  const trackHtml =
+    groups.map(renderCard).join('') +
+    (groups.length && solos.length ? '<span class="shelf-band-sep" aria-hidden="true"></span>' : '') +
+    solos.map(renderCard).join('');
+
+  if (compact) {
+    $('shelf').innerHTML =
+      `<div class="shelf-head">` +
+        btn('fold',
+          `<span class="g-part">그룹 <span class="num">${groupCount}</span> · </span><span>캐릭터</span><span class="num">${charCount}</span>`,
+          { cls: 'shelf-toggle', tail: ic(folded ? 'ChevronRight' : 'ChevronDown', 'i--sm'), aria: folded ? '캐릭터 선반 펼치기' : '캐릭터 선반 접기', expanded: !folded }
+        ) +
+      `</div>` +
+      (!folded
+        ? `<div class="shelf-track-wrap"><div class="shelf-track">${trackHtml}</div></div>`
+        : `<span class="shelf-folded-note">접힘</span><div class="sp"></div>`) +
+      btn('directory', `<span class="btn-label--hide-sm">목록</span>`, { icon: 'Squares2X2', cls: 'shelf-dir-btn', aria: '캐릭터 전체 목록' });
+  } else {
+    $('shelf').innerHTML =
+      `<div class="shelf-head">` +
+        btn('fold',
+          `<span>그룹</span><span class="num">${groupCount}</span><span class="dot" aria-hidden="true"></span><span>캐릭터</span><span class="num">${charCount}</span>`,
+          { cls: 'shelf-toggle', tail: ic(folded ? 'ChevronRight' : 'ChevronDown', 'i--sm'), aria: folded ? '캐릭터 선반 펼치기' : '캐릭터 선반 접기', expanded: !folded }
+        ) +
+        `<div class="sp"></div>` +
+        btn('directory', '캐릭터 목록', { icon: 'Squares2X2', cls: 'shelf-dir-btn', aria: '캐릭터 전체 목록' }) +
+      `</div>` +
+      (!folded ? `<div class="shelf-track-wrap"><div class="shelf-track">${trackHtml}</div></div>` : '');
+  }
+
+  renderGallery();
+  renderInspector();
+  updateShelfOverflow();
+}
+
+function updateShelfOverflow() {
+  const wrap = document.querySelector('.shelf-track-wrap');
+  const track = document.querySelector('.shelf-track');
+  if (!wrap || !track) return;
+  const check = () => wrap.classList.toggle('is-scroll-right', track.scrollWidth - track.clientWidth - track.scrollLeft > 4);
+  check();
+  track.onscroll = check;
+}
+
+function renderGallery() {
+  const card = currentCard();
+  const counts = [182, undecidedCount(), extras.length];
+
+  /* 3. Sticky Subbar: Graphite Segmented Controls */
+  let leftControl = '';
+  if (card) {
+    const memberControls = card.members
+      ? `<div class="member-pills" role="group" aria-label="${esc(card.name)} 멤버">` +
+          `<button type="button" class="member-pill${focusMember === -1 ? ' is-on' : ''}" data-act="member:-1" aria-pressed="${focusMember === -1}">그룹 전체</button>` +
+          card.members.map((m, idx) =>
+            `<button type="button" class="member-pill${focusMember === idx ? ' is-on' : ''}" data-act="member:${idx}" aria-pressed="${focusMember === idx}">${esc(m.name)} <span class="num">${m.ids.length}</span></button>`
+          ).join('') +
+        `</div>`
+      : '';
+    leftControl =
+      btn('clear', `<span>${esc(card.name)}</span>`, { cls: 'btn--chip', tail: ic('XMark', 'i--sm'), aria: `${card.name} 선택 해제` }) +
+      memberControls;
+  } else {
+    leftControl =
+      `<div class="seg" role="group" aria-label="시리즈 이미지 필터">` +
+        filterLabels.map((lbl, idx) =>
+          `<button type="button" class="seg-btn${filter === idx ? ' is-on' : ''}" data-act="filter:${idx}" aria-pressed="${filter === idx}">${lbl}<span class="num">${counts[idx]}</span></button>`
+        ).join('') +
+      `</div>` +
+      btn('scopeHelp', '', { icon: 'InformationCircle', cls: 'btn--icon', aria: '시리즈 보기 범위 설명' });
+  }
+
+  const nonDefaultSort = sort !== 0
+    ? btn('clearSort', `<span>${sortLabels[sort]}</span>`, { icon: 'ArrowsUpDown', cls: 'btn--chip', tail: ic('XMark', 'i--sm'), aria: '정렬 초기화' })
+    : '';
+
+  const mediaSeg =
+    `<div class="seg media-seg" role="group" aria-label="종류">` +
+      mediaLabels.map((lbl, idx) =>
+        `<button type="button" class="seg-btn${media === idx ? ' is-on' : ''}" data-act="type:${idx}" aria-pressed="${media === idx}">${lbl}</button>`
+      ).join('') +
+    `</div>` +
+    btn('mediaMenu', mediaLabels[media], { icon: media === 2 ? 'Film' : 'Photo', cls: 'media-menu-btn', tail: ic('ChevronDown', 'i--sm'), aria: '미디어 종류 선택' });
+
+  $('subbar').innerHTML = leftControl + `<div class="sp"></div>` + nonDefaultSort + mediaSeg;
+
+  /* 4. Gallery List */
+  let list;
+  if (card) {
+    list = card.members && focusMember >= 0 ? card.members[focusMember].ids.slice() : card.ids.slice();
+  } else if (filter === 2) {
+    list = extras.slice();
+  } else if (filter === 1) {
+    list = undecidedAssets.filter(id => !extras.includes(id));
+  } else {
+    list = allAssets.slice();
+  }
+  if (media === 2) list = [];
+  if (sort === 1) list.reverse();
+  if (sort === 2) list.sort((a, b) => Math.sin(a * 11) - Math.sin(b * 11));
+
+  const g = $('gallery');
+  g.classList.toggle('gallery--justified', layout === 'justified');
+
+  if (!list.length) {
+    g.classList.remove('gallery--justified');
+    const title = media === 2 ? '영상 없음' : filter === 2 && !card ? '기타에 넣은 이미지 없음' : '이미지 없음';
+    const hint = filter === 2 && !card && media !== 2 ? '배경·단체샷 등 캐릭터로 나누지 않을 이미지를 모아두는 곳입니다.' : '';
+    g.innerHTML = `<div class="empty">${ic(media === 2 ? 'Film' : 'InboxStack')}<strong>${title}</strong>${hint ? `<p>${hint}</p>` : ''}${btn('clear', '전체 보기', { cls: 'btn--subtle' })}</div>`;
+    return;
+  }
+
+  const tileCard = id =>
+    `<button type="button" class="art${selectedAsset === id ? ' is-selected' : ''}" data-act="asset:${id}" aria-label="이미지 ${id} 선택" aria-pressed="${selectedAsset === id}">` +
+      imgTag(id) +
+      `<span class="art-mark" aria-hidden="true">${ic('Check')}</span>` +
+    `</button>`;
+
+  if (layout === 'justified') {
+    const mins = ['150px', '205px', '270px'];
+    g.style.setProperty('--tile-min', mins[density]);
+    g.innerHTML = list.map(tileCard).join('');
+  } else {
+    const avail = $('content').clientWidth - 40;
+    const widths = [165, 220, 290];
+    const colCount = Math.max(2, Math.round(avail / widths[density]));
+    const cols = Array.from({ length: colCount }, () => []);
+    list.forEach((id, idx) => cols[idx % colCount].push(id));
+    g.innerHTML = cols.map(col => `<div class="col">${col.map(tileCard).join('')}</div>`).join('');
+  }
+}
+
+function renderInspector() {
+  const insp = $('inspector');
+  insp.hidden = !inspectorOpen;
+  if (!inspectorOpen) return;
+
+  const card = currentCard();
+  if (selectedAsset !== null && pics[selectedAsset]) {
+    const inExtras = extras.includes(selectedAsset);
+    const isUndecided = undecidedAssets.includes(selectedAsset);
+    insp.innerHTML =
+      `<div class="insp-head"><h2>이미지 정보</h2>${btn('info', '', { icon: 'XMark', cls: 'btn--icon', aria: '정보 닫기' })}</div>` +
+      imgTag(selectedAsset, 'insp-preview') +
+      `<dl class="insp-grid">` +
+        `<dt>폴더</dt><dd>게임 › 닌텐도</dd>` +
+        `<dt>상태</dt><dd>${inExtras ? '기타' : isUndecided ? '미정리' : '캐릭터 지정됨'}</dd>` +
+        `<dt>파일</dt><dd>nintendo_${String(selectedAsset).padStart(3, '0')}.webp</dd>` +
+      `</dl>` +
+      `<div class="insp-section">` +
+        (inExtras
+          ? btn('remove', '미정리로 되돌리기', { cls: 'btn--subtle' })
+          : isUndecided
+            ? btn('store', '기타로 보내기', { icon: 'InboxStack', cls: 'btn--subtle' })
+            : '') +
+        btn('openPreview', '크게 보기', { icon: 'Photo' }) +
+      `</div>`;
+    return;
+  }
+
+  if (card) {
+    insp.innerHTML =
+      `<div class="insp-head"><h2>${esc(card.name)}</h2>${btn('info', '', { icon: 'XMark', cls: 'btn--icon', aria: '정보 닫기' })}</div>` +
+      `<dl class="insp-grid">` +
+        `<dt>구분</dt><dd>${card.members ? '그룹' : '캐릭터'}</dd>` +
+        `<dt>이미지</dt><dd>${card.count}장</dd>` +
+        (card.members ? `<dt>캐릭터</dt><dd>${card.members.length}명</dd>` : '') +
+      `</dl>` +
+      (card.members ? `<div class="insp-section"><h3>포함 캐릭터</h3>${card.members.map((m, idx) => btn(`member:${idx}`, `${esc(m.name)} <span class="num" style="margin-left:auto">${m.ids.length}장</span>`, { icon: 'User' })).join('')}</div>` : '');
+    return;
+  }
+
+  insp.innerHTML =
+    `<div class="insp-head"><h2>닌텐도</h2>${btn('info', '', { icon: 'XMark', cls: 'btn--icon', aria: '정보 닫기' })}</div>` +
+    `<dl class="insp-grid">` +
+      `<dt>위치</dt><dd>게임 › 닌텐도</dd>` +
+      `<dt>전체</dt><dd>182개 (이미지 178 · 영상 4)</dd>` +
+      `<dt>미정리</dt><dd>${undecidedCount()}장</dd>` +
+      `<dt>기타</dt><dd>${extras.length}장</dd>` +
+      `<dt>그룹 · 캐릭터</dt><dd>${cards.filter(c => c.members).length}개 · ${cards.reduce((a, c) => a + (c.members ? c.members.length : 1), 0)}명</dd>` +
+    `</dl>`;
+}
+
+function closeMenu() {
+  pop.hidden = true;
+  pop.innerHTML = '';
+  if (activeBtn) activeBtn.setAttribute('aria-expanded', 'false');
+  activeBtn = null;
+}
+
+function openMenu(anchor, html) {
+  closeMenu();
+  activeBtn = anchor;
+  anchor.setAttribute('aria-expanded', 'true');
+  pop.innerHTML = html;
+  pop.hidden = false;
+  const r = anchor.getBoundingClientRect();
+  const pw = pop.offsetWidth;
+  const ph = pop.offsetHeight;
+  pop.style.left = Math.max(8, Math.min(innerWidth - pw - 8, r.left > innerWidth / 2 ? r.right - pw : r.left)) + 'px';
+  pop.style.top = (r.bottom + ph + 8 < innerHeight ? r.bottom + 6 : Math.max(8, r.top - ph - 6)) + 'px';
+}
+
+function menuItem(act, label, { icon = '', tail = '', cls = '' } = {}) {
+  return `<button type="button" class="btn pop-item ${cls}" data-act="${esc(act)}">${icon ? ic(icon) : ''}${esc(label)}${tail ? `<span class="tail">${tail}</span>` : ''}</button>`;
+}
+
+function openDialog(title, body, sub = '') {
+  closeMenu();
+  dlg.innerHTML =
+    `<div style="display:flex;align-items:center;gap:8px;"><h2>${esc(title)}</h2><div class="sp"></div>${btn('close', '', { icon: 'XMark', cls: 'btn--icon', aria: '닫기' })}</div>` +
+    (sub ? `<p class="sub">${esc(sub)}</p>` : '') +
+    body;
+  if (!dlg.open) dlg.showModal();
+}
+
+function openCreateDialog(isGroup) {
+  const kind = isGroup ? '그룹' : '캐릭터';
+  openDialog(
+    `${kind} 만들기`,
+    `<form id="createForm"><input id="createName" maxlength="24" placeholder="${kind} 이름" aria-label="${kind} 이름" required><div class="dlg-actions">${btn('close', '취소')}<button type="submit" class="btn btn--primary">만들기</button></div></form>`,
+    '게임 › 닌텐도'
+  );
+  const input = $('createName');
+  input.focus();
+  input.oninput = () => input.setCustomValidity('');
+  $('createForm').onsubmit = e => {
+    e.preventDefault();
+    const name = input.value.trim();
+    if (!name) return;
+    if (cards.some(c => c.name === name)) {
+      input.setCustomValidity('이미 같은 이름이 있습니다.');
+      input.reportValidity();
+      return;
+    }
+    const entry = { name, count: 0, thumbs: [], members: isGroup ? [] : null, ids: [] };
+    if (isGroup) cards.unshift(entry);
+    else cards.push(entry);
+    folded = false;
+    dlg.close();
+    render();
+    notify(`${name} 추가됨`);
+  };
+}
+
+function openAssetPreview(id) {
+  const inExtras = extras.includes(id);
+  const isUndecided = undecidedAssets.includes(id);
+  openDialog(
+    `nintendo_${String(id).padStart(3, '0')}.webp`,
+    imgTag(id, 'dlg-preview') +
+    `<div class="dlg-actions">` +
+      (inExtras ? btn('remove', '미정리로 되돌리기', { cls: 'btn--subtle' }) : isUndecided ? btn('store', '기타로 보내기', { icon: 'InboxStack', cls: 'btn--subtle' }) : '') +
+      btn('close', '닫기', { cls: 'btn--primary' }) +
+    `</div>`
+  );
+}
+
+function doAction(button) {
+  const [act, raw] = button.dataset.act.split(':');
+  const idx = Number(raw);
+  if (activeBtn === button) { closeMenu(); return; }
+  closeMenu();
+  if (dlg.open && act !== 'createSubmit') dlg.close();
+
+  switch (act) {
+    case 'close': break;
+    case 'variant': variant = raw; render(); $('content').scrollTop = 0; break;
+    case 'theme': theme = raw; render(); break;
+    case 'reset': reset(); $('content').scrollTop = 0; notify('초기화됨'); break;
+    case 'parent':
+      notify('상위 폴더: 게임');
+      break;
+    case 'back':
+      if (focusMember !== -1) { focusMember = -1; render(); }
+      else if (focusCard !== -1) { focusCard = -1; render(); }
+      else if (filter !== 0 || media !== 0) { filter = 0; media = 0; render(); }
+      else notify('상위 폴더: 게임');
+      break;
+    case 'seriesRoot':
+      focusCard = -1; focusMember = -1; render(); break;
+    case 'cardRoot':
+      focusMember = -1; render(); break;
+    case 'manage':
+      openMenu(button,
+        `<h3>닌텐도</h3>` +
+        menuItem('cover', '대표 이미지 변경', { icon: 'Photo' }) +
+        menuItem('newGroup', '그룹 만들기', { icon: 'FolderPlus' }) +
+        `<hr>` +
+        menuItem('unregister', '시리즈 해제 (일반 폴더로)', { icon: 'Minus', cls: 'pop-item--warn' })
+      );
+      break;
+    case 'add':
+      openMenu(button,
+        menuItem('newChar', '캐릭터 만들기', { icon: 'UserPlus' }) +
+        menuItem('newGroup', '그룹 만들기', { icon: 'FolderPlus' }) +
+        `<hr>` +
+        menuItem('import', '파일 추가', { icon: 'ArrowUpTray' })
+      );
+      break;
+    case 'newChar': openCreateDialog(false); break;
+    case 'newGroup': openCreateDialog(true); break;
+    case 'organize':
+      openDialog(
+        '닌텐도 정리',
+        `<div class="modal-rows">` +
+          `<button type="button" class="btn modal-row" data-act="filter:1">${ic('Squares2X2')}<span>미정리 이미지 보기</span><span class="num">${undecidedCount()}장</span>${ic('ChevronRight', 'i--sm')}</button>` +
+          `<button type="button" class="btn modal-row" data-act="review">${ic('ClipboardDocumentCheck')}<span>자동 인식 결과 확인</span><span class="num"></span>${ic('ChevronRight', 'i--sm')}</button>` +
+          `<button type="button" class="btn modal-row" data-act="suggest">${ic('Sparkles')}<span>새로 찾은 캐릭터</span><span class="num"></span>${ic('ChevronRight', 'i--sm')}</button>` +
+        `</div>`
+      );
+      break;
+    case 'view':
+      openMenu(button,
+        `<h3>배치</h3>` +
+        `<div class="pop-seg"><div class="seg">` +
+          `<button type="button" class="seg-btn${layout === 'masonry' ? ' is-on' : ''}" data-act="layout:masonry">원본 비율</button>` +
+          `<button type="button" class="seg-btn${layout === 'justified' ? ' is-on' : ''}" data-act="layout:justified">같은 높이</button>` +
+        `</div></div>` +
+        `<hr><h3>정렬</h3>` +
+        sortLabels.map((lbl, i) => menuItem(`sort:${i}`, lbl, { tail: sort === i ? ic('Check', 'i--sm') : '', cls: sort === i ? 'is-choice' : '' })).join('') +
+        `<hr><h3>썸네일 크기</h3>` +
+        `<div class="pop-seg"><div class="seg">` +
+          sizeLabels.map((lbl, i) => `<button type="button" class="seg-btn${density === i ? ' is-on' : ''}" data-act="density:${i}">${lbl}</button>`).join('') +
+        `</div></div>`
+      );
+      break;
+    case 'layout': layout = raw; renderGallery(); break;
+    case 'sort': sort = idx; renderGallery(); break;
+    case 'clearSort': sort = 0; renderGallery(); break;
+    case 'density': density = idx; renderGallery(); break;
+    case 'info': inspectorOpen = !inspectorOpen; render(); break;
+    case 'fold': folded = !folded; render(); break;
+    case 'directory':
+      openDialog(
+        '캐릭터와 그룹',
+        `<div class="modal-rows">` +
+          cards.map((c, i) =>
+            `<button type="button" class="btn modal-row" data-act="card:${i}">${ic(c.members ? 'UserGroup' : 'User')}<span>${esc(c.name)}</span><span class="num">${c.members ? c.members.map(m => esc(m.name)).join(' · ') : `${c.count}장`}</span></button>`
+          ).join('') +
+        `</div>`,
+        '게임 › 닌텐도'
+      );
+      break;
+    case 'card':
+      if (focusCard === idx) { focusCard = -1; focusMember = -1; }
+      else { focusCard = idx; focusMember = -1; filter = 0; media = 0; }
+      render();
+      break;
+    case 'member':
+      focusMember = idx;
+      render();
+      break;
+    case 'filter':
+      filter = idx; focusCard = -1; focusMember = -1; media = 0;
+      render();
+      $('content').scrollTop = 0;
+      break;
+    case 'clear':
+      filter = 0; focusCard = -1; focusMember = -1; media = 0;
+      render();
+      break;
+    case 'scopeHelp':
+      openMenu(button,
+        `<div class="pop-desc"><strong>전체</strong> — 하위 폴더 포함 전체<br><strong>미정리</strong> — 캐릭터 미지정<br><strong>기타</strong> — 배경·단체샷 등 따로 안 나눌 이미지</div>`
+      );
+      break;
+    case 'mediaMenu':
+      openMenu(button,
+        mediaLabels.map((lbl, i) => menuItem(`type:${i}`, lbl, { tail: media === i ? ic('Check', 'i--sm') : '', cls: media === i ? 'is-choice' : '' })).join('')
+      );
+      break;
+    case 'type':
+      media = idx; renderGallery(); break;
+    case 'asset':
+      selectedAsset = selectedAsset === idx ? null : idx;
+      renderGallery();
+      renderInspector();
+      break;
+    case 'openPreview':
+      if (selectedAsset !== null) openAssetPreview(selectedAsset);
+      break;
+    case 'store':
+      if (selectedAsset !== null && !extras.includes(selectedAsset)) {
+        extras.push(selectedAsset);
+        render();
+        notify('기타로 이동됨');
+      }
+      break;
+    case 'remove':
+      if (selectedAsset !== null) {
+        extras = extras.filter(id => id !== selectedAsset);
+        render();
+        notify('미정리로 되돌림');
+      }
+      break;
+    case 'cover': case 'unregister': case 'import': case 'review': case 'suggest':
+      openDialog(button.textContent.trim(), `<div class="dlg-actions">${btn('close', '닫기', { cls: 'btn--subtle' })}</div>`, '목업 전용 항목 (실제 동작 없음)');
+      break;
+  }
+}
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-act]');
+  if (b) { e.preventDefault(); doAction(b); return; }
+  if (!pop.contains(e.target)) closeMenu();
+});
+document.addEventListener('dblclick', e => {
+  const art = e.target.closest('.art[data-act^="asset:"]');
+  if (!art) return;
+  const id = Number(art.dataset.act.split(':')[1]);
+  selectedAsset = id;
+  openAssetPreview(id);
+});
+document.addEventListener('keydown', e => {
+  if (dlg.open) return;
+  if (e.target.closest('input, textarea, select')) return;
+  if (e.key === 'Escape') {
+    if (!pop.hidden) { activeBtn?.focus(); closeMenu(); }
+    else if (inspectorOpen) { inspectorOpen = false; render(); }
+    else if (selectedAsset !== null) { selectedAsset = null; renderGallery(); renderInspector(); }
+    else if (focusMember !== -1) { focusMember = -1; render(); }
+    else if (focusCard !== -1) { focusCard = -1; render(); }
+  } else if (e.key.toLowerCase() === 'i' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    e.preventDefault();
+    inspectorOpen = !inspectorOpen;
+    render();
+  } else if (e.key === '1' || e.key === '2') {
+    variant = e.key === '1' ? 'A' : 'B';
+    render();
+  }
+});
+$('content').addEventListener('scroll', closeMenu);
+window.addEventListener('resize', () => { closeMenu(); renderGallery(); updateShelfOverflow(); });
+reset();
+</script>
+</body>
+</html>
