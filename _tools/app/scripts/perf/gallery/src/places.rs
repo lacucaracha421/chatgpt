@@ -45,12 +45,22 @@ fn album_match(id: usize, name: &str, direct: bool) -> bool {
     ALBUMS[id % ALBUMS.len()] == name || (!direct && name == ALBUMS[0] && id % 3 == 1)
 }
 
-struct Entry {
-    group: library::Group,
-    pictures: Images,
+pub(super) struct Entry {
+    pub group: library::Group,
+    pub pictures: Images,
 }
 
-fn samples(area: i32) -> Vec<Entry> {
+pub(super) fn catalog(root: &std::path::Path, area: i32) -> Result<Vec<Entry>, String> {
+    Ok(library::groups(root, area)?
+        .into_iter()
+        .map(|mut group| {
+            let pictures = Images::Catalog(Arc::new(std::mem::take(&mut group.covers)));
+            Entry { group, pictures }
+        })
+        .collect())
+}
+
+pub(super) fn samples(area: i32) -> Vec<Entry> {
     let names: &[&str] = if area == 1 { &ARTISTS } else { &ALBUMS };
     names
         .iter()
@@ -269,7 +279,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
         let state = state.clone();
         let (tx, rx) = futures_channel::oneshot::channel();
         std::thread::spawn(move || {
-            let _ = tx.send(library::groups(&root, area));
+            let _ = tx.send(catalog(&root, area));
         });
         slint::spawn_local(async move {
             let rows = rx.await.unwrap_or_else(|_| Err(String::new()));
@@ -283,14 +293,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
             match rows {
                 Ok(groups) => {
                     app.set_places_count(groups.len() as i32);
-                    state.borrow_mut().entries = groups
-                        .into_iter()
-                        .map(|mut group| {
-                            let pictures =
-                                Images::Catalog(Arc::new(std::mem::take(&mut group.covers)));
-                            Entry { group, pictures }
-                        })
-                        .collect();
+                    state.borrow_mut().entries = groups;
                     app.invoke_filter_places(app.get_place_filter());
                 }
                 Err(_) => app.set_places_error(true),

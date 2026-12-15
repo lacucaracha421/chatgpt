@@ -206,6 +206,8 @@ fn eligibility() -> String {
            AND ({CONTENT_RATING_SQL})='g'")
 }
 
+mod facts;
+pub use facts::{facts, Facts};
 mod indices;
 pub use indices::groups;
 

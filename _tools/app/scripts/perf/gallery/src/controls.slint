@@ -73,6 +73,7 @@ export component Toolbar inherits Rectangle {
     callback apply(string, bool, bool);
     callback privacy();
     callback finished();
+    callback global-search();
 
     // Keep the committed filter in the host. Only expose it to the input
     // while the gallery is visible, and discard unfinished edits on blur.
@@ -108,6 +109,10 @@ export component Toolbar inherits Rectangle {
         if (event.text == Key.Escape) {
             field.text = committed;
             root.finished();
+            return accept;
+        }
+        if (event.modifiers.control && (event.text == "q" || event.text == "Q")) {
+            root.global-search();
             return accept;
         }
         if (event.modifiers.control && (event.text == "f" || event.text == "F")) {
@@ -227,7 +232,7 @@ export component Toolbar inherits Rectangle {
         Text {
             x: 34px; width: parent.width - 44px;
             visible: root.private-mode || (!root.editing && root.query == "");
-            text: root.private-mode ? "검색 비공개" : root.library ? "제목·파일명·작가 검색" : "제목 검색";
+            text: root.private-mode ? "검색 비공개" : "제목·파일명·작가 검색";
             color: #b0b0b8; vertical-alignment: center; font-size: 13px;
         }
         Rectangle {

@@ -58,7 +58,9 @@ impl Captions {
                     || (query.media_filter == 2 && video))
                     && (query.aspect == 0 || self.aspects[*id % self.aspects.len()] == query.aspect)
                     && (!query.favorite || liked(*id))
-                    && title.to_lowercase().contains(&text)
+                    && (title.to_lowercase().contains(&text)
+                        || super::places::artist(*id).to_lowercase().contains(&text)
+                        || (!video && format!("asset-{id}.jpg").contains(&text)))
             })
             .map(|(id, _)| id)
             .collect();

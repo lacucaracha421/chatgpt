@@ -1,6 +1,6 @@
 use super::{
     captions::{self, Captions},
-    details,
+    details, find, inspect,
     layout::{self, Images},
     library::{self, Query},
     loader, places, Folder, Trial,
@@ -86,6 +86,7 @@ fn sample_in_folder(id: usize, folder: &str, direct: bool) -> bool {
 }
 
 pub fn sample(app: &Trial, fixture: Option<PathBuf>, bench: bool) {
+    find::attach(app, None, fixture.clone());
     places::attach(app, None, fixture.clone());
     let captions = Captions::new();
     let weak = app.as_weak();
@@ -144,6 +145,7 @@ pub fn sample(app: &Trial, fixture: Option<PathBuf>, bench: bool) {
             bench,
             app.get_has_sound(),
         ));
+        inspect::bind(&app, None, Images::Sample(ids.clone()));
         display(&app, Images::Sample(ids), query, false, fixture.clone());
     });
     app.invoke_browse(Default::default(), false, false, 0);
@@ -196,6 +198,7 @@ fn bind_folders(app: &Trial, root: PathBuf) {
 pub fn library(app: &Trial, root: PathBuf) {
     app.set_library(true);
     app.set_private_mode(true);
+    find::attach(app, Some(root.clone()), None);
     places::attach(app, Some(root.clone()), None);
     bind_folders(app, root.clone());
     let weak = app.as_weak();
@@ -232,6 +235,7 @@ pub fn library(app: &Trial, root: PathBuf) {
                     .collect();
                 app.set_titles(model(titles));
                 app.set_details(model(items.iter().map(details::catalog).collect()));
+                inspect::bind(&app, Some(root.clone()), Images::Catalog(items.clone()));
                 display(&app, Images::Catalog(items.clone()), query, page.more, None);
                 bind_refresh(&app, root, items);
             });
@@ -266,6 +270,7 @@ fn bind_refresh(app: &Trial, root: PathBuf, items: Arc<Vec<library::Item>>) {
                 app.set_refreshing(false);
                 match fresh {
                     Ok(Some(row)) => {
+                        app.invoke_read_facts(app.get_facts_index());
                         app.get_details()
                             .set_row_data(index as usize, details::catalog(&row));
                         app.get_titles()

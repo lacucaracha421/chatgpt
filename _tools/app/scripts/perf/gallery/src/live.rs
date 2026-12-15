@@ -90,6 +90,33 @@ async fn inspect(app: &Trial, start: Instant) {
         ready(app, || !app.get_loading()).await;
         assert_eq!(app.get_page(), 0);
     }
+    app.set_info_open(true);
+    let facts_start = Instant::now();
+    app.invoke_choose(0, false, false);
+    ready(app, || app.get_facts_owner() == 0).await;
+    assert!(!app.get_facts_failed());
+    let facts_ms = facts_start.elapsed().as_millis();
+    app.set_info_open(false);
+    ready(app, || app.get_facts_owner() < 0).await;
+    assert!(app.get_facts().source.is_empty());
+    app.invoke_open_find();
+    app.invoke_find(Default::default(), 3);
+    ready(app, || !app.get_find_loading()).await;
+    assert!(!app.get_find_failed());
+    if let Some(row) = app.get_find_rows().row_data(0) {
+        app.invoke_accept_find(0);
+        ready(app, || !app.get_loading() && !app.get_places_loading()).await;
+        assert_eq!(app.get_area(), 1);
+        assert_eq!(
+            app.get_total(),
+            row.count.min(super::library::PAGE_SIZE as i32)
+        );
+        app.invoke_navigate(0);
+        ready(app, || !app.get_loading()).await;
+    } else {
+        app.invoke_navigate_back();
+    }
+    println!("Inspector loaded in {facts_ms} ms and cleared, palette lookup passed.");
     let name = app.get_titles().row_data(0).unwrap();
     app.invoke_browse(name.clone(), false, false, 0);
     ready(app, || !app.get_loading()).await;

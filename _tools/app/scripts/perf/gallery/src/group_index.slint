@@ -10,6 +10,7 @@ export component GroupIndex inherits Rectangle {
     callback pick(int);
     callback filter(string);
     callback finished();
+    callback global-search();
     callback privacy();
     callback visible-range(int, int);
 
@@ -50,7 +51,11 @@ export component GroupIndex inherits Rectangle {
             root.finished();
             return accept;
         }
-        if (event.modifiers.control && (event.text == "f" || event.text == "F" || event.text == "q" || event.text == "Q")) {
+        if (event.modifiers.control && (event.text == "q" || event.text == "Q")) {
+            root.global-search();
+            return accept;
+        }
+        if (event.modifiers.control && (event.text == "f" || event.text == "F")) {
             root.focus-search();
             return accept;
         }

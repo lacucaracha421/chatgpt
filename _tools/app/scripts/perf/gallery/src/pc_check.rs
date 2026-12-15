@@ -161,6 +161,18 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert_eq!(app.get_current(), -1);
         assert!(!app.get_failed());
         println!("Video playback, pause, resume, loop, privacy, reopen and navigation passed");
+        app.invoke_open_find();
+        preedit(app, "호");
+        key(Key::Return);
+        assert!(app.get_find_open());
+        commit(app, "호수");
+        wait_for(app, "Korean folder match", || {
+            !app.get_find_loading() && app.get_find_rows().row_data(0).is_some_and(|r| r.kind == 2)
+        })
+        .await;
+        key(Key::Return);
+        assert_eq!(app.get_folder_id(), "water");
+        println!("Korean palette composition and folder navigation passed");
         std::fs::write(folder.join("complete.txt"), "PC trial completed\n").unwrap();
         app.hide().unwrap();
     })

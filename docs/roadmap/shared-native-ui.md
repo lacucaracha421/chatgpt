@@ -213,8 +213,25 @@ phase. The preceding artist and album build took 10.881 seconds
 (10.877–10.908) in the same session. These timings use the renderer clock.
 The hidden library check also covered 168 images across 33 dates.
 
-Continue with the read-only information dock and search. Cross-workspace
-navigation and destinations outside Assets remain incomplete.
+### Information dock and search
+
+The Windows trial loads post details, folder paths and the linked artist's
+eligible image count when the information dock is open. The artist button
+opens that artist by ID. The source button copies a web address without
+opening a browser. Changing selection or hiding the gallery clears old details.
+
+Ctrl+Q searches folders, artists, albums and menu destinations in Assets.
+The asset search row applies the query to all eligible images across pages.
+Ctrl+F filters the current list. F8 dismisses the search and masks the gallery.
+
+The hidden Windows library check loaded the first item's details and compared
+an artist result with the gallery count. The generated gallery exercises
+Korean composition, keyboard selection, copying to a private test clipboard,
+artist navigation and masking. System clipboard integration and physical
+keyboard input in the new search field still need interactive verification.
+
+Continue with other images from the same post and read-only tag browsing.
+Search outside Assets and cross-workspace navigation remain incomplete.
 
 **Keep the trial on Windows.** Obtain a common presentation trace and check
 the installed client separately. Linux and tablet verification remain open.

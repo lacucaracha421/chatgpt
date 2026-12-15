@@ -1,8 +1,9 @@
 // Graphite roles for the standalone desktop trial. No browser style engine.
 import { Sidebar } from "sidebar.slint";
 import { Options, GalleryStatus } from "options.slint";
-import { Inspector, Detail } from "inspector.slint";
-export { Detail }
+import { Inspector, Detail, Facts } from "inspector.slint";
+import { Palette, MatchRow } from "palette.slint";
+export { Detail, Facts, MatchRow }
 import { FolderIndex, Folder } from "folder_index.slint";
 export { Folder }
 import { Group, Overview } from "overview.slint";
@@ -34,7 +35,7 @@ export component Trial inherits Window {
     in-out property <bool> drop-open;
     in-out property <int> drop-epoch;
     in-out property <bool> drop-error;
-    out property <bool> can-drop: !private-mode && !loading && !catalog-error && current < 0 && !drop-open;
+    out property <bool> can-drop: !find-open && !private-mode && !loading && !catalog-error && current < 0 && !drop-open;
     changed can-drop => { if (!can-drop) { hover-drop = false; } }
     public function begin-drop() {
         cancel-peek();
@@ -98,6 +99,63 @@ export component Trial inherits Window {
     in-out property <bool> groups: true;
     out property <bool> show-dates: groups && sort-mode < 2;
     in-out property <bool> info-open;
+    in property <Facts> facts;
+    in property <int> facts-owner: -1;
+    in property <bool> facts-failed;
+    in property <bool> copied;
+    out property <int> facts-index: info-open && reveal-info && !loading ? selected : -1;
+    callback read-facts(int);
+    callback copy-source();
+    changed facts-index => { read-facts(facts-index); }
+
+    out property <bool> find-open;
+    in property <bool> find-loading;
+    in property <bool> find-failed;
+    in property <[MatchRow]> find-rows;
+    callback prepare-find(bool);
+    callback find(string, int);
+    callback accept-find(int);
+    public function open-find() {
+        if (private-mode || loading || drop-open || catalog-error || find-open || current >= 0) {return;}
+        cancel-peek();
+        options-open = false;
+        menu-index = -1;
+        toolbar.cancel-search();
+        find-open = true;
+        prepare-find(true);
+        palette.begin();
+    }
+    function dismiss-find() {
+        if (!find-open) {return;}
+        find-open = false;
+        keys.focus();
+        prepare-find(false);
+    }
+    // Accept a palette result or a direct link from the information dock.
+    public function visit(kind: int, key: string, name: string) {
+        if (private-mode || loading || catalog-error) {return;}
+        dismiss-find();
+        if (current >= 0) { close-viewer(); }
+        if (kind == 5 && key != "likes") {
+            navigate(key == "1" ? 1 : key == "2" ? 2 : key == "3" ? 3 : 0);
+            return;
+        }
+        clear-filters();
+        area = kind == 3 ? 1 : kind == 4 ? 2 : 0;
+        group-id = indexed ? key : "";
+        group-name = indexed ? name : "";
+        place-filter = "";
+        places-offset = 0px;
+        overview.clear-selection();
+        request-places();
+        if (kind == 2) {
+            folder-id = key;
+            folder-name = name;
+            direct-only = true;
+            index-dates = false;
+        }
+        browse(kind == 1 ? key : "", kind == 5 && key == "likes", false, 0);
+    }
     in-out property <bool> options-open;
     out property <bool> reveal-info: !private-mode && selected >= 0 && selected != masked-index && selected < details.length;
     out property <length> grid-width: grid.width;
@@ -274,6 +332,7 @@ export component Trial inherits Window {
     }
     public function toggle-privacy() {
         if (catalog-error) { return; }
+        dismiss-find();
         cancel-peek();
         menu-index = -1;
         toolbar.cancel-search();
@@ -325,7 +384,7 @@ export component Trial inherits Window {
     in-out property <image> peek-image;
     private property <length> anchor-x;
     private property <length> anchor-y;
-    private property <bool> can-peek: !overview-open && current < 0 && !private-mode && !drop-open && !loading && !catalog-error && !options-open && menu-index < 0;
+    private property <bool> can-peek: !find-open && !overview-open && current < 0 && !private-mode && !drop-open && !loading && !catalog-error && !options-open && menu-index < 0;
     out property <bool> peeking: can-peek && peek-id >= 0 && peek-image.width > 0;
     callback peek(int);
     changed can-peek => { if (!can-peek) { cancel-peek(); } }
@@ -353,7 +412,8 @@ export component Trial inherits Window {
         peek-delay.restart();
     }
     public function navigate-back() {
-        if (drop-open) { clear-drop(); }
+        if (find-open) { dismiss-find(); }
+        else if (drop-open) { clear-drop(); }
         else if (options-open) { options-open = false; }
         else if (menu-index >= 0) { menu-index = -1; }
         else if (peek-id >= 0) { cancel-peek(); }
@@ -377,6 +437,14 @@ export component Trial inherits Window {
         key-pressed(event) => {
             if (root.catalog-error) { return reject; }
             if (event.text == Key.F8) { root.toggle-privacy(); return accept; }
+            if (root.find-open) {
+                if (event.text == Key.Escape) {root.dismiss-find();}
+                return accept;
+            }
+            if (event.modifiers.control && (event.text == "q" || event.text == "Q")) {
+                root.open-find();
+                return accept;
+            }
             if (event.text == Key.Escape && root.peek-id >= 0) { root.cancel-peek(); return accept; }
             if (root.drop-open) {
                 if (event.text == Key.Escape) { root.clear-drop(); }
@@ -385,7 +453,7 @@ export component Trial inherits Window {
             if (root.options-open) { root.options-open = false; return accept; }
             if (root.overview-open) {
                 if (event.text == Key.Escape) {root.navigate-back(); return accept;}
-                if (event.modifiers.control && (event.text == "f" || event.text == "F" || event.text == "q" || event.text == "Q")) { root.search-here(); return accept; }
+                if (event.modifiers.control && (event.text == "f" || event.text == "F")) { root.search-here(); return accept; }
                 if (root.private-mode) {return reject;}
                 return overview.handle-key(event.text);
             }
@@ -410,7 +478,7 @@ export component Trial inherits Window {
                 if (event.text == "+") { root.magnify(1.25); return accept; }
                 if (event.text == "-") { root.magnify(0.8); return accept; }
             } else {
-                if (event.modifiers.control && (event.text == "f" || event.text == "F" || event.text == "q" || event.text == "Q")) { toolbar.focus-search(); return accept; }
+                if (event.modifiers.control && (event.text == "f" || event.text == "F")) { toolbar.focus-search(); return accept; }
                 if (event.modifiers.control && event.text == Key.PageDown) { root.go-page(1); return accept; }
                 if (event.modifiers.control && event.text == Key.PageUp) { root.go-page(-1); return accept; }
                 if (event.text == Key.Escape) {
@@ -456,13 +524,14 @@ export component Trial inherits Window {
         active: root.folder-id == "" && !root.favorite && root.query == ""; available: !root.private-mode && !root.loading;
         area: root.area; group-count: root.places-loading || root.private-mode || root.places-error ? -1 : root.places-count;
         navigate(i) => { root.navigate(i); }
-        search => { root.search-here(); } all => { root.reset(); } toggled => { keys.focus(); }
+        search => { root.open-find(); } all => { root.reset(); } toggled => { keys.focus(); }
         group-index := GroupIndex {
             visible: root.indexed && !root.private-mode && !sidebar.collapsed;
             x: 0px; y: 0px; width: sidebar.width - 1px; height: parent.height;
             area: root.area; groups: root.places; selected: root.group-id;
             query: root.private-mode ? "" : root.place-filter;
             pick(i) => {root.pick-group(i);}
+            global-search => {root.open-find();}
             filter(q) => {
                 root.place-filter = q;
                 root.places-offset = 0px;
@@ -515,6 +584,7 @@ export component Trial inherits Window {
         area: root.area; overview: root.overview-open;
         count: root.places-loading || root.places-error ? -1 : root.places.length;
         back => { root.navigate-back(); }
+        global-search => {root.open-find();}
         folder: root.private-mode ? "" : root.indexed ? root.group-name : root.folder-name;
         direct-only: root.direct-only;
         scope(direct) => { root.direct-only = direct; root.browse(root.query,root.favorite,root.oldest,0); }
@@ -810,7 +880,16 @@ export component Trial inherits Window {
         detail: root.reveal-info ? root.details[root.selected] : {artist:"",handle:"",published:"",file:"",collected:"",filename:"",kind:""};
         close-panel => { root.toggle-info(); }
         open => { if (root.current >= 0) {root.close-viewer();} else {root.open-at(root.selected);} }
-        search-artist(name) => { if (!root.loading) {root.browse(name,false,root.oldest,0);} }
+        facts: root.facts;
+        pending: root.facts-index != root.facts-owner;
+        failed: root.facts-failed;
+        copied: root.copied;
+        copy-source => { root.copy-source(); }
+        artist-page => {
+            if (root.facts-index >= 0 && root.facts-index == root.facts-owner && root.facts.artist-id != "") {
+                root.visit(3,root.facts.artist-id,root.facts.artist-name);
+            }
+        }
     }
     if root.options-open: Rectangle {
         TouchArea { clicked => { root.options-open = false; } scroll-event(_) => { root.options-open = false; return accept; } }
@@ -844,6 +923,15 @@ export component Trial inherits Window {
             Action { x: root.width - 264px; y: 10px; height: 36px; width: 138px; label: "비공개 모드   F8"; trigger => { root.toggle-privacy(); } }
             Action { x: root.width - 118px; y: 10px; height: 36px; width: 100px; label: "닫기   Esc"; trigger => { root.clear-drop(); } }
         }
+    }
+    palette := Palette {
+        x: 0px; y: 0px; width: root.width; height: root.height;
+        visible: root.find-open;
+        rows: root.find-rows; loading: root.find-loading; failed: root.find-failed;
+        search(q,scope) => {root.find(q,scope);}
+        pick(i) => {root.accept-find(i);}
+        dismiss => {root.dismiss-find();}
+        privacy => {root.toggle-privacy();}
     }
     if root.catalog-error: Rectangle {
         background: #1d1d20;

@@ -80,6 +80,12 @@ async fn back(app: &Trial) {
 pub fn run(app: &Trial, folder: PathBuf) {
     fs::create_dir(&folder).unwrap();
     drop_preview::attach(app);
+    let clipboard = std::rc::Rc::new(std::cell::RefCell::new(String::new()));
+    let copy = clipboard.clone();
+    super::inspect::bind_clipboard(app, move |url| {
+        copy.replace(url.to_owned());
+        true
+    });
     let app = app.clone_strong();
     slint::spawn_local(async move {
         use PointerEventButton::{Left, Right};
@@ -282,13 +288,64 @@ pub fn run(app: &Trial, folder: PathBuf) {
         click(app, 1150., 26., Left);
         assert!(app.get_info_open() && app.get_reveal_info());
         delay(250).await;
+        assert_eq!(app.get_facts_owner(), 0);
+        assert!(!app.get_facts().source.is_empty());
+        key(Key::RightArrow);
+        wait("inspector selection", || app.get_facts_owner() == 1).await;
+        assert!(!app.get_facts().folders.is_empty());
         capture(app, &folder.join("info.jpg"));
+        click(app, 1252., 318., Left);
+        assert!(app.get_copied() && clipboard.borrow().as_str() == app.get_facts().source.as_str());
         key(Key::F8);
         assert!(!app.get_reveal_info());
+        wait("inspector masked", || app.get_facts().source.is_empty()).await;
         key(Key::F8);
-        window.dispatch_event(WindowEvent::KeyPressed { text: "i".into() });
+        wait("inspector restored", || app.get_facts_owner() == 1).await;
+        let artist = app.get_facts().artist_id;
+        click(app, 1067., 224., Left);
         assert!(!app.get_info_open());
+        assert_eq!(app.get_group_id(), artist);
+        assert_eq!(app.get_area(), 1);
         delay(240).await;
+        let type_text = |value: &str| {
+            window.dispatch_event(WindowEvent::KeyPressed { text: value.into() });
+            window.dispatch_event(WindowEvent::KeyReleased { text: value.into() });
+        };
+        held(Key::Control, &|| type_text("q"));
+        assert!(app.get_find_open());
+        type_text("Lune");
+        wait("artist search", || {
+            !app.get_find_loading()
+                && app
+                    .get_find_rows()
+                    .row_data(0)
+                    .is_some_and(|r| r.kind == 3 && r.cover.size().width > 0)
+        })
+        .await;
+        capture(app, &folder.join("find.jpg"));
+        key(Key::Return);
+        assert_eq!(app.get_group_id(), "Lune");
+        click(app, 90., 70., Left);
+        assert!(app.get_find_open());
+        type_text("호수");
+        key(Key::Return);
+        wait("quick folder search", || !app.get_find_open()).await;
+        assert_eq!(app.get_folder_id(), "water");
+        held(Key::Control, &|| type_text("q"));
+        key(Key::Tab);
+        type_text("장면 000");
+        key(Key::Return);
+        wait("global asset search", || !app.get_find_open()).await;
+        assert_eq!(app.get_total(), 9);
+        assert!(app.get_folder_id().is_empty());
+        held(Key::Control, &|| type_text("q"));
+        key(Key::F8);
+        assert!(app.get_private_mode() && !app.get_find_open());
+        key(Key::F8);
+        delay(160).await;
+        assert_eq!(app.get_find_rows().row_count(), 0);
+        click(app, 38., 172., Left);
+        println!("Inspector jump, palette results, early Enter, scope and privacy passed");
         click(app, 180., 26., Left);
         assert!(app.get_collapsed());
         delay(220).await;

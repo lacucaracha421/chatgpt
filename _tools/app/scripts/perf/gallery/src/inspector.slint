@@ -1,14 +1,21 @@
 import { Action } from "controls.slint";
 
 export struct Detail { artist: string, handle: string, published: string, file: string, collected: string, filename: string, kind: string }
+export struct Facts {
+    source: string, source-label: string, folders: string, artist-id: string,
+    artist-name: string, handle: string, artist-count: int
+}
 
 component DataRow inherits Rectangle {
     in property <string> name;
     in property <string> value;
-    height: 32px;
-    Text { x: 0px; width: 54px; text: root.name; color: #b0b0b8; vertical-alignment: center; }
-    Text { x: 54px; width: parent.width - 54px; text: root.value; color: #f5f5f7; font-weight: 550;
-        overflow: elide; horizontal-alignment: right; vertical-alignment: center; }
+    height: max(30px, data.preferred-height + 12px);
+    Text { x: 0px; y: 6px; width: 48px; height: 18px; text: root.name; color: #b0b0b8; vertical-alignment: center; }
+    data := Text {
+        x: 48px; y: 6px; width: parent.width - 48px; height: parent.height - 12px;
+        text: root.value; color: #f5f5f7; font-weight: 550;
+        wrap: char-wrap; horizontal-alignment: right; vertical-alignment: center;
+    }
 }
 
 export component Inspector inherits Rectangle {
@@ -19,9 +26,23 @@ export component Inspector inherits Rectangle {
     in property <bool> library;
     in property <string> title;
     in property <Detail> detail;
+    in property <Facts> facts;
+    in property <bool> copied;
+    in property <bool> pending;
+    in property <bool> failed;
     callback close-panel();
     callback open();
-    callback search-artist(string);
+    callback artist-page();
+    callback copy-source();
+
+    private property <bool> ready: selected && !masked && !pending && !failed;
+    private property <bool> has-source: ready && facts.source != "";
+    private property <bool> has-artist: ready && facts.artist-id != "";
+    private property <string> handle: !ready ? "" : facts.handle != "" || library ? facts.handle : detail.handle;
+    private property <length> scroll;
+    changed detail => { scroll = 0px; }
+    changed title => { scroll = 0px; }
+    changed masked => { scroll = 0px; }
 
     background: #242428;
     TouchArea { scroll-event(_) => { return accept; } }
@@ -35,40 +56,100 @@ export component Inspector inherits Rectangle {
         vertical-alignment: center; horizontal-alignment: center;
     }
     if root.selected && !root.masked: Rectangle {
-        x: 16px; width: parent.width - 32px;
-        Rectangle {
-            x: 0px; y: 64px; height: 32px; width: parent.width - 44px;
-            border-radius: 7px; background: hit.pressed ? #b9b9c0 : hit.has-hover ? #eaeaef : #d4d4da;
-            accessible-role: button; accessible-label: root.viewing ? "목록" : "감상";
-            accessible-action-default => { root.open(); }
-            Path { x: parent.width/2 - 23px; y: 8px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
-                stroke: #1d1d20; stroke-width: 1.2px; fill: transparent;
-                commands: root.viewing ? "M2 4H14 M2 8H14 M2 12H14" : "M1 8Q8 -2 15 8Q8 18 1 8Z M6 8A2 2 0 1 0 10 8A2 2 0 1 0 6 8"; }
-            Text { x: parent.width/2; text: root.viewing ? "목록" : "감상"; font-weight: 600; vertical-alignment: center; color: #1c1c20; }
-            hit := TouchArea { mouse-cursor: pointer; clicked => { root.open(); } }
+        y: 56px; height: root.height - self.y; clip: true;
+        viewport := TouchArea {
+            private property <length> limit: max(0px, body.height - self.height);
+            private property <length> offset: clamp(root.scroll, 0px, limit);
+            scroll-event(e) => { root.scroll = clamp(offset - e.delta-y, 0px, limit); return accept; }
+            body := Rectangle {
+                x: 16px; y: -viewport.offset; width: parent.width - 32px;
+                height: filename.y + filename.height + 24px;
+                Rectangle {
+                    x: 0px; y: 8px; height: 32px; width: parent.width - 44px;
+                    border-radius: 7px; background: hit.pressed ? #b9b9c0 : hit.has-hover ? #eaeaef : #d4d4da;
+                    accessible-role: button; accessible-label: root.viewing ? "목록" : "감상";
+                    accessible-action-default => { root.open(); }
+                    Path { x: parent.width/2 - 23px; y: 8px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
+                        stroke: #1d1d20; stroke-width: 1.2px; fill: transparent;
+                        commands: root.viewing ? "M2 4H14 M2 8H14 M2 12H14" : "M1 8Q8 -2 15 8Q8 18 1 8Z M6 8A2 2 0 1 0 10 8A2 2 0 1 0 6 8"; }
+                    Text { x: parent.width/2; text: root.viewing ? "목록" : "감상"; font-weight: 600; vertical-alignment: center; color: #1c1c20; }
+                    hit := TouchArea { mouse-cursor: pointer; clicked => { root.open(); } }
+                }
+                Rectangle {
+                    x: parent.width - 36px; y: 8px; width: 36px; height: 32px; background: #333338; border-radius: 7px;
+                    accessible-role: text; accessible-label: root.liked ? "좋아요 표시됨" : "좋아요 표시 없음";
+                    Path { x: 10px; y: 8px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
+                        commands: "M8 14 L2.2 8.4 C-1.2 4 4.2 -0.2 8 4.1 C11.8 -0.2 17.2 4 13.8 8.4 Z";
+                        fill: root.liked ? #ff5e58 : transparent; stroke: root.liked ? #ff5e58 : #b0b0b8; stroke-width: 1.2px; }
+                }
+                artist := Text {
+                    x: 0px; y: 58px; width: parent.width; height: max(22px, self.preferred-height);
+                    text: root.failed ? "정보를 불러올 수 없어요" : root.pending ? "" :
+                        root.facts.artist-name != "" ? root.facts.artist-name : root.library ? "작가 미상" : root.detail.artist;
+                    wrap: char-wrap; vertical-alignment: center; color: #f5f5f7; font-weight: 650;
+                }
+                account := Text {
+                    x: 0px; y: artist.y + artist.height + 2px; width: parent.width; height: max(20px, self.preferred-height);
+                    text: !root.ready ? "" : root.facts.artist-count > 0 ?
+                        (root.handle == "" ? "" : root.handle + " · ") + "모은 그림 " + root.facts.artist-count + "장"
+                        : root.handle != "" ? root.handle : "계정 정보 없음";
+                    wrap: char-wrap; vertical-alignment: center; color: #b0b0b8; font-size: 12px;
+                }
+                if root.has-artist: Action {
+                    x: -6px; y: account.y + account.height; height: 28px; width: 90px;
+                    label: "작가 페이지   ›"; trigger => { root.artist-page(); }
+                }
+                divider := Rectangle {
+                    y: account.y + account.height + (root.has-artist || root.pending ? 47px : 19px);
+                    height: 1px; background: #36363a;
+                }
+                Text { x: 0px; y: divider.y + 14px; height: 24px; text: "기록"; color: #f5f5f7; font-weight: 650; vertical-alignment: center; }
+                post := Rectangle {
+                    y: divider.y + 45px; height: 32px;
+                    Text { x: 0px; width: 48px; text: "게시물"; color: #b0b0b8; vertical-alignment: center; }
+                    Text {
+                        x: 48px; width: parent.width - self.x - (root.has-source ? 34px : 0px);
+                        text: root.has-source ? root.facts.source-label : root.pending ? "" : "—";
+                        horizontal-alignment: right; vertical-alignment: center; overflow: elide; color: #f5f5f7; font-weight: 550;
+                    }
+                    if root.has-source: Action {
+                        x: parent.width - 26px; width: 28px; height: 28px; icon-only: true;
+                        label: root.copied ? "출처 복사됨" : "출처 복사";
+                        icon: root.copied ? "M2 8L6 12L14 4" : "M4 5H10V14H2V5H4 M6 3V2H14V11H12";
+                        trigger => { root.copy-source(); }
+                    }
+                }
+                published := DataRow { y: post.y + post.height; name: "게시"; value: root.detail.published; }
+                file := DataRow { y: published.y + published.height; name: "파일"; value: root.detail.file; }
+                collected := DataRow { y: file.y + file.height; name: "가져옴"; value: root.detail.collected; }
+                folders := DataRow {
+                    y: collected.y + collected.height; name: "폴더";
+                    value: root.pending ? "" : root.ready && root.facts.folders != "" ? root.facts.folders : "—";
+                }
+                file-divider := Rectangle { y: folders.y + folders.height + 12px; height: 1px; background: #36363a; }
+                Text { x: 0px; y: file-divider.y + 16px; height: 22px; text: "파일명"; color: #b0b0b8; font-size: 12px; }
+                filename := Text {
+                    x: 0px; y: file-divider.y + 41px; width: parent.width; height: max(20px, self.preferred-height);
+                    color: #f5f5f7; text: root.detail.filename; wrap: char-wrap;
+                }
+            }
+            if viewport.limit > 0px: Rectangle {
+                x: parent.width - 12px; width: 12px;
+                thumb := Rectangle {
+                    y: (parent.height - self.height) * viewport.offset / viewport.limit;
+                    width: track.has-hover || track.pressed ? 7px : 3px;
+                    height: max(28px, parent.height * (parent.height / body.height));
+                    border-radius: 4px; background: track.has-hover || track.pressed ? #d4d4da : #626268;
+                }
+                track := TouchArea {
+                    mouse-cursor: pointer;
+                    function jump() {
+                        root.scroll = clamp((self.mouse-y - thumb.height / 2) / max(1px, self.height - thumb.height), 0, 1) * viewport.limit;
+                    }
+                    pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { jump(); } }
+                    moved => { if (self.pressed) { jump(); } }
+                }
+            }
         }
-        Rectangle {
-            x: parent.width - 36px; y: 64px; width: 36px; height: 32px; background: #333338; border-radius: 7px;
-            accessible-role: text; accessible-label: root.liked ? "좋아요 표시됨" : "좋아요 표시 없음";
-            Path { x: 10px; y: 8px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
-                commands: "M8 14 L2.2 8.4 C-1.2 4 4.2 -0.2 8 4.1 C11.8 -0.2 17.2 4 13.8 8.4 Z";
-                fill: root.liked ? #ff5e58 : transparent; stroke: root.liked ? #ff5e58 : #b0b0b8; stroke-width: 1.2px; }
-        }
-        Text { x: 0px; y: 116px; height: 22px; text: root.detail.artist; overflow: elide; color: #f5f5f7; font-weight: 650; }
-        Text { x: 0px; y: 141px; height: 22px; text: root.detail.handle; overflow: elide; color: #b0b0b8; font-size: 12px; }
-        if root.library && !root.viewing && root.detail.artist != "작가 미상": Action {
-            x: -5px; y: 161px; height: 28px; width: 90px; label: "작가 검색   ›";
-            trigger => { root.search-artist(root.detail.artist); }
-        }
-        Rectangle { y: 205px; height: 1px; background: #36363a; }
-        Text { x: 0px; y: 222px; height: 24px; text: "기록"; color: #f5f5f7; font-weight: 650; }
-        DataRow { y: 250px; name: "종류"; value: root.detail.kind; }
-        DataRow { y: 282px; name: "게시"; value: root.detail.published; }
-        DataRow { y: 314px; name: "파일"; value: root.detail.file; }
-        DataRow { y: 346px; name: "가져옴"; value: root.detail.collected; }
-        Rectangle { y: 386px; height: 1px; background: #36363a; }
-        Text { x: 0px; y: 402px; height: 22px; text: "파일명"; color: #b0b0b8; font-size: 12px; }
-        Text { x: 0px; y: 427px; width: parent.width; height: parent.height - 443px; vertical-alignment: top; color: #f5f5f7;
-            text: root.detail.filename; wrap: char-wrap; overflow: elide; }
     }
 }

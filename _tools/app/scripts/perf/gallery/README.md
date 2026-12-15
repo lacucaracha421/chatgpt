@@ -51,8 +51,12 @@ switches between folders and date navigation when grouping is enabled.
   filtered list. Press it again to return to all assets. The toolbar arrow
   also goes back. The artist feature shows the first eligible artist and
   up to three more in list order. Dates cover eligible images only.
-- Ctrl+Q and Ctrl+F focus the sidebar filter on an overview and the asset
-  search in a gallery. Album galleries include children by default.
+- Ctrl+Q opens search across Assets, folders, artists, albums and supported
+  menu destinations. Use Tab to change scope, arrows to choose a result and
+  Enter to open it. Choose the asset search row to search all eligible pages.
+  Escape or mouse Back dismisses search without changing the current view.
+- Ctrl+F focuses the sidebar filter on an overview and the asset search in
+  a gallery. Album galleries include children by default.
   Choose 이 앨범만 for direct membership. 정리함 lists images without a
   folder assignment. Selecting a folder there opens that folder in Assets.
   Other workspaces and catalog edits remain unavailable.
@@ -73,7 +77,9 @@ switches between folders and date navigation when grouping is enabled.
   order across pages. The bottom slider sets 3 to 12 thumbnails per row.
 - Drag the right edge of the gallery to scrub through the current page.
   Select an item and press I to toggle the information dock. It shows the
-  artist, file and dates when available. F8 hides the details and folder list.
+  file, dates, folder paths, post source and eligible artist image count
+  when available. Copy the source URL or choose 작가 페이지 to open the
+  linked artist. F8 clears the details and dismisses search.
 - Hover over an image's magnifier for 150 ms to preview the original in the
   gallery. Leaving it or pressing Escape dismisses the preview without changing
   the selection. Back (mouse button 4) dismisses the topmost panel first, then
@@ -124,6 +130,7 @@ the trial refuses to create them. The synthetic fixture is optional in this mode
   title search, favorites and oldest first. Only aggregate results go to the
   console. The check compares the first available folder, artist and album
   against their page counts, checks cover loading and visits the unfiled page.
+  It also loads the first item's details and checks an artist search result.
   Timing covers readiness of the hidden model before presentation.
 
 ```powershell
@@ -157,8 +164,9 @@ if ($LASTEXITCODE -or !(Test-Path "$pc/complete.txt")) { throw "PC check incompl
 Get-ChildItem $pc
 ```
 
-The check replays preedit and commit events at the Slint boundary using
-the same pinned core as the renderer. Recheck the event mapping on Slint
+The check replays Korean preedit and commit events in the title editor and
+the Ctrl+Q field, then opens a matching folder. It uses the same pinned
+Slint core as the renderer. Recheck the event mapping on Slint
 upgrades. The user separately confirmed Korean input in the Windows trial
 on 2026-12-15.
 The six snapshots cover the gallery, masked item, composition, saved title,
@@ -177,9 +185,10 @@ if ($LASTEXITCODE -or !(Test-Path "$desktop/complete.txt")) { throw "Desktop che
 
 The check exercises artist search and return, album scope, unfiled assets,
 folder scope, the scrubber, range and page selection, viewing checked items,
-compact dates in both layouts, the information dock, search field, context
-menu, thumbnail strip, empty state, layout, combined
-filters, privacy, resize and size restore. It feeds a generated
+compact dates in both layouts, opening the linked artist, Ctrl+Q search,
+the gallery filter, context menu, thumbnail strip, empty state, layout,
+combined filters, privacy, resize and size restore. The source copy check
+uses an in-memory clipboard and leaves the system clipboard untouched. It feeds a generated
 image through the Winit drop handler and checks the paging control using
 generated media. Verify a real Explorer drag separately.
 

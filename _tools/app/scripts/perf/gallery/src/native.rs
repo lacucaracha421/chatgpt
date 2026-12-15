@@ -6,7 +6,9 @@ mod captions;
 mod desktop_check;
 mod details;
 mod drop_preview;
+mod find;
 mod gallery;
+mod inspect;
 mod layout;
 mod library;
 mod live;
@@ -23,7 +25,7 @@ use slint::ComponentHandle;
 use std::path::PathBuf;
 mod scenario;
 
-slint::slint! { #[edition = "1.19"] export { Trial, Tile, Day, Detail, Folder, Group } from "src/ui.slint"; }
+slint::slint! { #[edition = "1.19"] export { Trial, Tile, Day, Detail, Folder, Group, Facts, MatchRow } from "src/ui.slint"; }
 
 fn main() -> Result<(), slint::PlatformError> {
     let app = Trial::new()?;
@@ -34,6 +36,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let mode = args.next();
     let mode = mode.as_ref().and_then(|arg| arg.to_str());
     if matches!(mode, None | Some("--library" | "--fixture")) {
+        inspect::bind_clipboard(&app, inspect::system_copy);
         window_state::restore(&app);
         drop_preview::attach(&app);
     } else {
