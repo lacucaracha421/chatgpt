@@ -24,12 +24,13 @@ mod resume;
 mod selection;
 mod video;
 mod window_state;
+mod works;
 
 use slint::ComponentHandle;
 use std::path::PathBuf;
 mod scenario;
 
-slint::slint! { #[edition = "1.19"] export { Trial, Tile, Day, Detail, Folder, Group, Facts, MatchRow, PostImage, TagChip, TagFilter, CalendarDay, DayPreview, ReleaseRow, MonthView, HomeAction } from "src/ui.slint"; }
+slint::slint! { #[edition = "1.19"] export { Trial, Tile, Day, Detail, Folder, Group, Facts, MatchRow, PostImage, TagChip, TagFilter, CalendarDay, DayPreview, ReleaseRow, WorkTile, WorkInfo, WorkFact, MonthView, HomeAction } from "src/ui.slint"; }
 
 fn main() -> Result<(), slint::PlatformError> {
     let app = Trial::new()?;

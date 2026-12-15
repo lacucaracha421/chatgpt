@@ -1,4 +1,7 @@
 // Graphite roles for the standalone desktop trial. No browser style engine.
+import { WorkShelf, WorkTile } from "work_shelf.slint";
+import { WorkDetails, WorkInfo, WorkFact } from "work_details.slint";
+export { WorkTile, WorkInfo, WorkFact }
 import { ReleaseBrowser } from "release_browser.slint";
 import { HomeWorkspace, HomeLinks, HomeAction, MonthView, CalendarDay, DayPreview, ReleaseRow } from "home_workspace.slint";
 export { HomeAction, MonthView, CalendarDay, DayPreview, ReleaseRow }
@@ -39,7 +42,7 @@ export component Trial inherits Window {
     in-out property <bool> drop-open;
     in-out property <int> drop-epoch;
     in-out property <bool> drop-error;
-    out property <bool> can-drop: !home-open && !find-open && !private-mode && !loading && !catalog-error && current < 0 && !drop-open;
+    out property <bool> can-drop: !works-open && !work-dialog && !home-open && !find-open && !private-mode && !loading && !catalog-error && current < 0 && !drop-open;
     changed can-drop => { if (!can-drop) { hover-drop = false; } }
     public function begin-drop() {
         cancel-peek();
@@ -67,6 +70,75 @@ export component Trial inherits Window {
     private property <length> menu-x;
     private property <length> menu-y;
     private property <bool> strip-on: true;
+    out property <bool> works-open;
+    out property <bool> work-dialog;
+    out property <bool> work-enlarged: work-view.enlarged;
+    out property <int> work-index: -1;
+    out property <int> work-category;
+    out property <bool> work-alphabetic;
+    in property <[WorkTile]> work-rows;
+    in property <[int]> work-counts;
+    in property <WorkInfo> work-info;
+    in property <bool> works-loading;
+    in property <bool> works-failed;
+    in property <bool> work-failed;
+    in property <bool> work-cover-loading;
+    callback read-works();
+    callback filter-works();
+    callback work-range(int,int);
+    callback read-work(string);
+    public function show-work(index:int,id:string) {
+        if (private-mode || loading || catalog-error || current >= 0 || drop-open) {return;}
+        if index >= 0 && (!works-open || index >= work-rows.length) {return;}
+        dismiss-find();
+        cancel-peek();
+        work-view.reset();
+        work-index = index;
+        work-dialog = true;
+        read-work(id);
+        keys.focus();
+    }
+    function close-work() {
+        if !work-dialog {return;}
+        work-view.reset();
+        work-dialog = false;
+        work-index = -1;
+        read-work("");
+        keys.focus();
+    }
+    function leave-works() {
+        close-work();
+        if !works-open {return;}
+        works-open = false;
+        read-works();
+        keys.focus();
+    }
+    public function show-works() {
+        if (private-mode || loading || catalog-error || current >= 0 || drop-open) {return;}
+        dismiss-find();
+        close-work();
+        leave-home();
+        cancel-peek();
+        toolbar.cancel-search();
+        options-open = false;
+        menu-index = -1;
+        works-open = true;
+        shelf.reset();
+        read-works();
+        keys.focus();
+    }
+    function choose-works(category:int,alphabetic:bool) {
+        if private-mode || !works-open {return;}
+        work-category = category;
+        work-alphabetic = alphabetic;
+        filter-works();
+        shelf.reset();
+        keys.focus();
+    }
+    function search-works() {
+        open-find();
+        if find-open {palette.works();}
+    }
     out property <bool> home-open;
     in property <MonthView> month-view;
     in property <[DayPreview]> home-previews;
@@ -96,6 +168,7 @@ export component Trial inherits Window {
         toolbar.cancel-search();
         options-open = false;
         menu-index = -1;
+        leave-works();
         home-open = true;
         schedule.close();
         if date != "" {calendar.show-panel();}
@@ -141,7 +214,7 @@ export component Trial inherits Window {
     out property <bool> overview-open: indexed && group-id == "";
     in property <int> displayed-area;
     in property <string> displayed-group;
-    private property <bool> grid-visible: !home-open && !post-mode && !overview-open && area == displayed-area && group-id == displayed-group;
+    private property <bool> grid-visible: !works-open && !home-open && !post-mode && !overview-open && area == displayed-area && group-id == displayed-group;
     callback request-places();
     callback filter-places(string);
     callback load-covers(bool, int, int);
@@ -190,7 +263,7 @@ export component Trial inherits Window {
             return;
         }
         tags-full = false;
-        if (home-open || overview-open) {navigate(0);return;}
+        if (works-open || home-open || overview-open) {navigate(0);return;}
         info-open = false;
         toolbar.cancel-search();
         browse(query,favorite,oldest,0);
@@ -207,7 +280,7 @@ export component Trial inherits Window {
     in property <int> facts-owner: -1;
     in property <bool> facts-failed;
     in property <bool> copied;
-    out property <int> facts-index: !home-open && info-open && reveal-info && !loading ? selected : -1;
+    out property <int> facts-index: !works-open && !home-open && info-open && reveal-info && !loading ? selected : -1;
     callback read-facts(int);
     callback copy-source();
     changed facts-index => { read-facts(facts-index); }
@@ -241,6 +314,8 @@ export component Trial inherits Window {
         if (private-mode || loading || catalog-error) {return;}
         dismiss-find();
         if (current >= 0) { close-viewer(); }
+        if (kind == 5 && key == "works") {show-works();return;}
+        leave-works();
         if (kind == 5 && key == "home") {show-home("");return;}
         leave-home();
         if (kind == 5 && key != "likes") {
@@ -295,6 +370,7 @@ export component Trial inherits Window {
     }
     public function navigate(target: int) {
         if (private-mode || loading || current >= 0 || (places-loading && area == target)) { return; }
+        leave-works();
         leave-home();
         clear-filters();
         area = target;
@@ -347,7 +423,7 @@ export component Trial inherits Window {
         }
     }
     public function go-page(delta: int) {
-        if (!home-open && !overview-open && !loading && !private-mode && current < 0 && ((delta > 0 && more) || (delta < 0 && page > 0))) {
+        if (!works-open && !work-dialog && !home-open && !overview-open && !loading && !private-mode && current < 0 && ((delta > 0 && more) || (delta < 0 && page > 0))) {
             menu-index = -1;
             toolbar.cancel-search();
             browse(query, favorite, oldest, page + delta);
@@ -455,7 +531,9 @@ export component Trial inherits Window {
         clear-drop();
         calendar.close-picker();
         schedule.close();
+        close-work();
         private-mode = !private-mode;
+        if works-open {read-works();}
         open-preview = "";
         if home-open {home-action(HomeAction.refresh,"",0);}
         privacy-changed(private-mode);
@@ -465,7 +543,7 @@ export component Trial inherits Window {
         keys.focus();
     }
     public function open-at(index: int) {
-        if (!home-open && !overview-open && index >= 0 && index < total && !loading && !catalog-error) {
+        if (!works-open && !work-dialog && !home-open && !overview-open && index >= 0 && index < total && !loading && !catalog-error) {
             cancel-peek();
             menu-index = -1;
             toolbar.cancel-search();
@@ -503,7 +581,7 @@ export component Trial inherits Window {
     in-out property <image> peek-image;
     private property <length> anchor-x;
     private property <length> anchor-y;
-    private property <bool> can-peek: !home-open && !find-open && !overview-open && current < 0 && !private-mode && !drop-open && !loading && !catalog-error && !options-open && menu-index < 0;
+    private property <bool> can-peek: !works-open && !work-dialog && !home-open && !find-open && !overview-open && current < 0 && !private-mode && !drop-open && !loading && !catalog-error && !options-open && menu-index < 0;
     out property <bool> peeking: can-peek && peek-id >= 0 && peek-image.width > 0;
     callback peek(int);
     changed can-peek => { if (!can-peek) { cancel-peek(); } }
@@ -532,6 +610,8 @@ export component Trial inherits Window {
     }
     public function navigate-back() {
         if (find-open) { dismiss-find(); }
+        else if (work-dialog) {if !work-view.close-cover() {close-work();}}
+        else if (works-open) {if !private-mode {leave-works();}}
         else if (home-open) {
             if (!schedule.close() && !calendar.close-picker() && !private-mode) {
                 leave-home();
@@ -569,9 +649,15 @@ export component Trial inherits Window {
                 if (event.text == Key.Escape) {root.dismiss-find();}
                 return accept;
             }
+            if root.work-dialog {return work-view.key(event.text);}
             if (event.modifiers.control && (event.text == "q" || event.text == "Q")) {
                 root.open-find();
                 return accept;
+            }
+            if root.works-open {
+                if root.private-mode {return accept;}
+                if event.modifiers.control && (event.text == "f" || event.text == "F") {root.search-works(); return accept;}
+                return shelf.key(event.text);
             }
             if root.release-open {return schedule.key(event.text);}
             if root.home-open {
@@ -656,13 +742,35 @@ export component Trial inherits Window {
         x: 0px; y: 0px; height: root.height; total: root.library ? -1 : 1008;
         active: root.folder-id == "" && !root.favorite && root.query == "" && root.tag-filters.length == 0; available: !root.private-mode && !root.loading;
         area: root.area; group-count: root.places-loading || root.private-mode || root.places-error ? -1 : root.places-count;
-        home: root.home-open;
-        workspace(home) => {
-            if home {root.show-home("");}
+        home: root.home-open; works: root.works-open;
+        workspace(index) => {
+            if index == 2 {root.show-works();}
+            else if index == 0 {root.show-home("");}
+            else if root.works-open {root.leave-works();}
             else if root.home-open {root.leave-home();}
             else {root.reset();}
         }
         navigate(i) => { root.navigate(i); }
+        if root.works-open && !root.private-mode: Rectangle {
+            Text {x: 20px; y: 2px; height: 28px; text: "작품"; font-size: 12px; color: #b0b0b8; vertical-alignment: center;}
+            for name[i] in ["전체","만화","게임","영화"]: Action {
+                x: 8px; y: 32px + i * 32px; width: parent.width - 16px; height: 30px;
+                label: name; icon-only: true; active: i == root.work-category;
+                Text {x: 12px; text: name; color: #f5f5f7; vertical-alignment: center;}
+                if root.work-counts.length > i: Text {x: parent.width - 66px; width: 54px; text: root.work-counts[i]; color: #b0b0b8; font-size: 12px; horizontal-alignment: right; vertical-alignment: center;}
+                trigger => {root.choose-works(i,root.work-alphabetic);}
+                shortcut(e) => {shelf.key(e.text)}
+            }
+            Rectangle { x: 8px; y: 172px; width: parent.width - 16px; height: 1px; background: #44444a; }
+            Text {x: 20px; y: 182px; height: 28px; text: "정렬"; font-size: 12px; color: #b0b0b8; vertical-alignment: center;}
+            for name[i] in ["최근 수정순","제목순"]: Action {
+                x: 8px; y: 214px + i * 32px; width: parent.width - 16px; height: 30px;
+                label: name; icon-only: true; active: root.work-alphabetic == (i == 1);
+                Text {x: 12px; text: name; color: #f5f5f7; vertical-alignment: center;}
+                trigger => {root.choose-works(root.work-category,i == 1);}
+                shortcut(e) => {shelf.key(e.text)}
+            }
+        }
         if root.home-open && !root.private-mode: HomeLinks {
             data: root.month-view; release-ready: !root.home-loading && !root.home-failed;
             failed: root.releases-failed; browse => {root.open-schedule(-1);}
@@ -671,7 +779,7 @@ export component Trial inherits Window {
         }
         search => { root.open-find(); } all => { root.reset(); } toggled => { keys.focus(); }
         group-index := GroupIndex {
-            visible: !root.home-open && root.indexed && !root.private-mode && !sidebar.collapsed;
+            visible: !root.works-open && !root.home-open && root.indexed && !root.private-mode && !sidebar.collapsed;
             x: 0px; y: 0px; width: sidebar.width - 1px; height: parent.height;
             area: root.area; groups: root.places; selected: root.group-id;
             query: root.private-mode ? "" : root.place-filter;
@@ -687,7 +795,7 @@ export component Trial inherits Window {
             finished => {keys.focus();}
             privacy => {root.toggle-privacy();}
         }
-        if !root.home-open && !root.indexed: Rectangle {
+        if !root.works-open && !root.home-open && !root.indexed: Rectangle {
             Text { x: 20px; y: 0px; height: 32px; text: "폴더"; color: !root.index-dates ? #d6d6dc : #a0a0aa; font-size: 12px; vertical-alignment: center; }
             Path { x: 50px; y: 11px; width: 12px; height: 10px; viewbox-width: 12; viewbox-height: 10; stroke: #b0b0b8; stroke-width: 1.2px;
                 fill: transparent; commands: root.index-dates ? "M1 3L6 8L11 3" : "M1 7L6 2L11 7"; }
@@ -724,7 +832,7 @@ export component Trial inherits Window {
         }
     }
     toolbar := Toolbar {
-        visible: !root.home-open;
+        visible: !root.works-open && !root.home-open;
         x: sidebar.width; y: 0px; width: root.width - self.x; height: 52px;
         total: root.total; library: root.library; query: root.query; favorite: root.favorite;
         oldest: root.oldest; private-mode: root.private-mode; loading: root.loading;
@@ -751,7 +859,7 @@ export component Trial inherits Window {
         finished => { keys.focus(); }
     }
     overview := Overview {
-        visible: !root.home-open && root.overview-open && !root.private-mode;
+        visible: !root.works-open && !root.home-open && root.overview-open && !root.private-mode;
         x: sidebar.width; y: 52px; width: root.width - self.x; height: root.height - self.y;
         area: root.area; groups: root.places; loading: root.places-loading; failed: root.places-error;
         filtered: root.place-filter != ""; reduced-motion: root.reduced-motion;
@@ -1038,7 +1146,7 @@ export component Trial inherits Window {
         info-open: root.info-open; info => { root.toggle-info(); }
         reduced-motion: root.reduced-motion;
     }
-    if !root.home-open && !root.overview-open && root.dock-width > 0px: Inspector {
+    if !root.works-open && !root.home-open && !root.overview-open && root.dock-width > 0px: Inspector {
         x: root.width - root.dock-width; y: root.current >= 0 ? 0px : 52px;
         width: clamp(root.width * 0.21, 260px, 340px); height: root.height - self.y;
         library: root.library;
@@ -1119,7 +1227,24 @@ export component Trial inherits Window {
         done => {keys.focus();}
         release(i) => {root.open-schedule(i);}
     }
-    if root.home-open && root.private-mode: Rectangle {
+    shelf := WorkShelf {
+        visible: root.works-open && !root.private-mode;
+        x: sidebar.width; y: 0px; width: parent.width - self.x; height: parent.height;
+        rows: root.work-rows; category: root.work-category; total: root.work-rows.length;
+        loading: root.works-loading; failed: root.works-failed; expanded: root.maximized;
+        reduced-motion: root.reduced-motion;
+        range(start,end) => {root.work-range(start,end);}
+        pick(index) => {root.show-work(index,"");}
+        filter(i) => {root.choose-works(i,root.work-alphabetic);}
+        search => {root.search-works();}
+        dismiss => {root.navigate-back();}
+        privacy => {root.toggle-privacy();}
+        retry => {root.show-works();}
+        minimize => {root.minimized = true;}
+        maximize => {root.maximized = !root.maximized;}
+        quit => {root.close();}
+    }
+    if (root.works-open || root.home-open) && root.private-mode: Rectangle {
         x: sidebar.width; width: parent.width - self.x; background: #1d1d20;
         WindowMoveArea { y: 0px; height: 52px; }
         Action { x: parent.width - 88px; y: 12px; width: 72px; height: 28px; label: "닫기"; trigger => {root.close();} }
@@ -1129,6 +1254,7 @@ export component Trial inherits Window {
         width: parent.width; height: parent.height;
         rows: root.release-rows; today: root.month-view.today; selected: root.month-view.date;
         failed: root.releases-failed; selected-row: root.release-cursor;
+        work(id) => {root.show-work(-1,id);}
         request(index,period,kind) => {root.browse-releases(index,period,kind);}
         choose(date) => {
             schedule.close();
@@ -1139,6 +1265,30 @@ export component Trial inherits Window {
         retry => {root.show-home("");}
         privacy => {root.toggle-privacy();}
         dismiss => {root.navigate-back();}
+    }
+    work-view := WorkDetails {
+        width: parent.width; height: parent.height;
+        visible: root.work-dialog && !root.private-mode && !root.work-failed;
+        info: root.work-info; loading: root.work-cover-loading || root.work-info.title == "";
+        previous: root.work-index > 0;
+        next: root.work-index >= 0 && root.work-index + 1 < root.work-rows.length;
+        reduced-motion: root.reduced-motion;
+        dismiss => {root.close-work();}
+        privacy => {root.toggle-privacy();}
+        choose(date) => {root.show-home(date);}
+        step(delta) => {
+            if root.work-index >= 0 {
+                let target = root.work-index + delta;
+                shelf.follow(target);
+                root.show-work(target,"");
+            }
+        }
+    }
+    if root.work-dialog && root.work-failed: Rectangle {
+        background: #000000ac;
+        TouchArea { clicked => {root.close-work();} scroll-event(_) => {return accept;} }
+        Text {text: "작품 정보를 불러올 수 없어요"; color: #f5f5f7; horizontal-alignment: center; vertical-alignment: center;}
+        Action { y: parent.height / 2 + 32px; width: 100px; height: 32px; active: true; label: "닫기"; trigger => {root.close-work();} }
     }
     palette := Palette {
         x: 0px; y: 0px; width: root.width; height: root.height;

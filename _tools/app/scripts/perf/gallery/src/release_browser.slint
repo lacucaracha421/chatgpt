@@ -9,6 +9,7 @@ export component ReleaseBrowser inherits Rectangle {
     in property <int> selected-row;
     out property <bool> opened;
     callback request(int,int,string);
+    callback work(string);
     callback choose(string);
     callback dismiss();
     callback privacy();
@@ -84,9 +85,13 @@ export component ReleaseBrowser inherits Rectangle {
             trigger => {root.dismiss();} shortcut(e) => {root.key(e.text)}
         }
         if root.single && root.rows.length > 0: Text {
-            x: 22px; y: 54px; height: 38px; width: parent.width - 44px;
+            x: 22px; y: 54px; height: 38px; width: parent.width - 148px;
             text: root.rows[0].title; font-size: 15px; color: #d6d6dc; font-weight: 550;
             vertical-alignment: center; overflow: elide;
+        }
+        if root.single && root.rows.length > 0: Action {
+            x: parent.width - 112px; y: 56px; width: 96px; height: 32px; active: true; label: "작품 정보";
+            trigger => {root.work(root.rows[0].work-id);} shortcut(e) => {root.key(e.text)}
         }
         if !root.single: Rectangle {
             y: 56px; height: 32px;

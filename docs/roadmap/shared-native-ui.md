@@ -275,8 +275,23 @@ the release list and the underlying Home snapshot.
 The Windows pilot reads local watched Kakao volumes beyond the owned
 count and exact dates through today for collection games and films.
 It cannot establish the active server account's wishlist from the local
-catalog. The wishlist, covers, unread state, payments, notes and daily cards
-remain outside the pilot. No read receipts or catalog changes are sent.
+catalog. The wishlist, unread state, payments, notes and daily cards remain
+outside the pilot. No read receipts or catalog changes are sent.
+
+### Collection grid and work details
+
+The read-only Windows browser lists manga, games and films by recent edit
+or title. It fetches covers for the visible rows and one following row.
+Details show the public overview, credits, available metadata and local
+release dates. The cover can be enlarged, zoomed and panned. A dated entry
+returns to Home. Search and individual release schedules can open a work
+directly by its collection ID.
+
+The browser accepts local collection artwork at managed paths. Where no
+artwork is selected, it can use the first eligible volume front or an asset
+thumbnail subject to the existing gallery eligibility check. It never
+opens external source paths or requests remote artwork. Editing, AV,
+personal notes, full manga shelves and Showcase remain outside the pilot.
 
 **Keep the trial on Windows.** Obtain a common presentation trace and check
 the installed client separately. Linux and tablet verification remain open.

@@ -47,6 +47,7 @@ fn model(rows: impl Iterator<Item = Release>) -> ModelRc<ReleaseRow> {
     ModelRc::from(Rc::new(VecModel::from(
         rows.map(|r| ReleaseRow {
             date: r.date.to_string().into(),
+            work_id: r.work_id.into(),
             title: r.title.into(),
             kind: r.kind.into(),
             detail: r.detail.into(),
@@ -81,6 +82,9 @@ impl Schedule {
             day.release_kind = first.kind.as_str().into();
         }
     }
+    pub fn work(&self, id: &str) -> ModelRc<ReleaseRow> {
+        model(self.0.iter().filter(|r| r.work_id == id).cloned())
+    }
     pub fn day(&self, date: NaiveDate) -> ModelRc<ReleaseRow> {
         model(self.on(date).iter().cloned())
     }
@@ -98,12 +102,7 @@ impl Schedule {
             let Some(current) = self.on(selected).get(index as usize) else {
                 return Default::default();
             };
-            return model(
-                self.0
-                    .iter()
-                    .filter(|r| r.work_id == current.work_id)
-                    .cloned(),
-            );
+            return self.work(&current.work_id);
         }
         let split = self.0.partition_point(|r| r.date < today);
         let upcoming = self.0[split..].iter().filter(|r| period != 2 && matches(r));

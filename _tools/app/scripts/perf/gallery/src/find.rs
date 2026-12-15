@@ -65,6 +65,18 @@ fn directory(root: Option<&std::path::Path>) -> Result<Vec<Target>, String> {
             pictures: None,
         });
     }
+    if let Ok(works) = super::works::catalog(root) {
+        for w in works {
+            entries.push(Target {
+                kind: 9,
+                id: w.id,
+                name: w.title,
+                detail: format!("컬렉션 · {}  {}", w.kind, w.subtitle),
+                count: -1,
+                pictures: None,
+            });
+        }
+    }
     // A library without release data can still be searched for images and dates.
     if let Ok(schedule) = super::releases::Schedule::load(root) {
         for r in schedule.into_entries().into_iter().rev() {
@@ -144,7 +156,7 @@ impl Search {
                 }
                 continue;
             }
-            if row.kind == 8 {
+            if matches!(row.kind, 8 | 9) {
                 if tag_key.is_empty() {
                     continue;
                 }
@@ -345,6 +357,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
                 ("3", "정리함"),
                 ("likes", "좋아요"),
                 ("home", "홈 달력"),
+                ("works", "컬렉션"),
             ] {
                 entries.push(Target {
                     kind: 5,
@@ -406,7 +419,9 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
                 search.entries[search.results[index as usize]].id.clone()
             }
         };
-        if matches!(row.kind, 7 | 8) {
+        if row.kind == 9 {
+            app.invoke_show_work(-1, id.into());
+        } else if matches!(row.kind, 7 | 8) {
             app.invoke_show_home(id.into());
         } else if row.kind == 6 {
             app.invoke_apply_tag(id.into(), row.name, excluded);

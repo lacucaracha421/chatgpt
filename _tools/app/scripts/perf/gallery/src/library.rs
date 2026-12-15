@@ -233,6 +233,7 @@ pub fn saved_days(
 
 mod post;
 pub mod releases;
+pub mod works;
 pub use post::siblings;
 mod tags;
 pub use tags::{tags, vocabulary, Tag};

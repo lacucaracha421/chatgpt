@@ -106,6 +106,63 @@ pub fn run(app: &Trial, folder: PathBuf) {
         };
         wait("tiles", || app.get_thumb_decodes() >= 83).await;
         capture(app, &folder.join("gallery.jpg"));
+        click(app, 102., 114., Left);
+        wait("collection covers", || {
+            app.get_works_open()
+                && !app.get_works_loading()
+                && app.get_work_rows().row_count() > 0
+                && app.get_work_rows().iter().all(|r| r.cover.size().width > 0)
+        })
+        .await;
+        capture(app, &folder.join("works.jpg"));
+        click(app, 928., 26., Left);
+        wait("manga grid", || {
+            app.get_work_rows().row_count() > 1
+                && app
+                    .get_work_rows()
+                    .iter()
+                    .all(|r| r.kind == "만화" && r.cover.size().width > 0)
+        })
+        .await;
+        click(app, 300., 180., Left);
+        wait("work cover", || {
+            app.get_work_dialog()
+                && !app.get_work_cover_loading()
+                && app.get_work_info().cover.size().width > 0
+        })
+        .await;
+        assert_eq!(app.get_work_info().dates.row_count(), 3);
+        capture(app, &folder.join("work-detail.jpg"));
+        click(app, 390., 400., Left);
+        assert!(app.get_work_enlarged());
+        back(app).await;
+        wait("close enlarged cover", || {
+            !app.get_work_enlarged() && app.get_work_dialog()
+        })
+        .await;
+        key(Key::RightArrow);
+        assert_eq!(
+            app.get_work_info().title,
+            app.get_work_rows().row_data(1).unwrap().title
+        );
+        key(Key::Escape);
+        assert!(!app.get_work_dialog() && app.get_works_open());
+        key(Key::Return);
+        assert_eq!(app.get_work_index(), 1);
+        key(Key::F8);
+        assert!(
+            app.get_work_rows().row_count() == 0
+                && app.get_work_info().title.is_empty()
+                && !app.get_work_dialog()
+        );
+        key(Key::F8);
+        wait("collection restore", || {
+            !app.get_works_loading() && app.get_work_rows().row_count() > 0
+        })
+        .await;
+        key(Key::Escape);
+        assert!(!app.get_works_open());
+        println!("Collection filters, cover, work selection, Back and masking passed");
         click(app, 26., 114., Left);
         wait("Home preview grid", || {
             app.get_home_open() && app.get_home_previews().row_count() == 9
@@ -133,6 +190,13 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert_eq!(app.get_release_rows().row_count(), 3);
         assert_eq!(app.get_release_cursor(), 1);
         capture(app, &folder.join("release-work.jpg"));
+        click(app, 916., 174., Left);
+        wait("release work", || {
+            app.get_work_info().title == "여름의 편지" && !app.get_work_cover_loading()
+        })
+        .await;
+        key(Key::Escape);
+        assert!(app.get_release_open() && !app.get_work_dialog());
         key(Key::DownArrow);
         key(Key::Return);
         assert_eq!(app.get_month_view().date, "2026-11-02");
@@ -481,6 +545,20 @@ pub fn run(app: &Trial, folder: PathBuf) {
         };
         held(Key::Control, &|| type_text("q"));
         assert!(app.get_find_open());
+        type_text("여름의편지");
+        wait("search collection", || {
+            !app.get_find_loading() && app.get_find_rows().row_data(0).is_some_and(|r| r.kind == 9)
+        })
+        .await;
+        key(Key::Return);
+        wait("search to work", || {
+            app.get_work_info().dates.row_count() == 3
+        })
+        .await;
+        click(app, 900., 250., Left);
+        assert!(app.get_home_open() && app.get_month_view().date == "2026-09-25");
+        key(Key::Escape);
+        held(Key::Control, &|| type_text("q"));
         type_text("여름의편지 3권");
         wait("find release", || {
             !app.get_find_loading() && app.get_find_rows().row_data(0).is_some_and(|r| r.kind == 8)
@@ -632,6 +710,19 @@ pub fn run(app: &Trial, folder: PathBuf) {
         app.invoke_show_home("2026-10-09".into());
         wait("narrow Home", || app.get_home_previews().row_count() == 9).await;
         capture(app, &folder.join("home-narrow.jpg"));
+        key(Key::Escape);
+        app.invoke_show_works();
+        wait("small work shelf", || {
+            app.get_work_rows()
+                .row_data(0)
+                .is_some_and(|r| r.cover.size().width > 0)
+        })
+        .await;
+        capture(app, &folder.join("works-narrow.jpg"));
+        app.invoke_show_work(0, Default::default());
+        wait("small work", || !app.get_work_cover_loading()).await;
+        capture(app, &folder.join("detail-narrow.jpg"));
+        key(Key::Escape);
         key(Key::Escape);
         // Show the library chrome against generated media only.
         app.set_library(true);

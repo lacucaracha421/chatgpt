@@ -67,7 +67,8 @@ export component Sidebar inherits Rectangle {
     in property <int> group-count: -1;
     in property <bool> active;
     in property <bool> home;
-    callback workspace(bool);
+    in property <bool> works;
+    callback workspace(int);
     in property <bool> available: true;
     in-out property <bool> collapsed;
     in-out property <length> expanded-width: 208px;
@@ -147,8 +148,8 @@ export component Sidebar inherits Rectangle {
         x: 8px + (root.collapsed ? 0px : index * (root.area-width + 2px));
         y: 94px + (root.collapsed ? index * 34px : 0px);
         height: root.area-height; width: root.area-width;
-        label: entry.name; selected: root.home ? index == 0 : index == 1; enabled: index < 2 && root.available;
-        activate => { root.workspace(index == 0); }
+        label: entry.name; selected: root.works ? index == 2 : root.home ? index == 0 : index == 1; enabled: index < 3 && root.available;
+        activate => { root.workspace(index); }
         Glyph {
             y: root.show-areas ? 5.5px : 7px; width: 18px; height: 18px;
             commands: entry.icon; stroke: parent.selected ? #f5f5f7 : #d6d6dc;
@@ -162,7 +163,7 @@ export component Sidebar inherits Rectangle {
     }
     Rectangle { x: 8px; y: root.divider; width: root.inner; height: 1px; background: #44444a; }
     Rectangle {
-        visible: !root.collapsed && !root.home;
+        visible: !root.collapsed && !root.home && !root.works;
         y: root.divider + 9px; height: 71px;
         for entry[index] in [
             { name: "전체", icon: "M3.75 6A2.25 2.25 0 0 1 6 3.75h2.25A2.25 2.25 0 0 1 10.5 6v2.25a2.25 2.25 0 0 1-2.25 2.25H6a2.25 2.25 0 0 1-2.25-2.25V6ZM3.75 15.75A2.25 2.25 0 0 1 6 13.5h2.25a2.25 2.25 0 0 1 2.25 2.25V18a2.25 2.25 0 0 1-2.25 2.25H6A2.25 2.25 0 0 1 3.75 18v-2.25ZM13.5 6a2.25 2.25 0 0 1 2.25-2.25H18A2.25 2.25 0 0 1 20.25 6v2.25A2.25 2.25 0 0 1 18 10.5h-2.25a2.25 2.25 0 0 1-2.25-2.25V6ZM13.5 15.75a2.25 2.25 0 0 1 2.25-2.25H18a2.25 2.25 0 0 1 2.25 2.25V18A2.25 2.25 0 0 1 18 20.25h-2.25A2.25 2.25 0 0 1 13.5 18v-2.25Z" },
@@ -193,7 +194,7 @@ export component Sidebar inherits Rectangle {
     }
     Rectangle {
         visible: !root.collapsed;
-        x: 0px; y: root.divider + (root.home ? 9px : 89px);
+        x: 0px; y: root.divider + (root.home || root.works ? 9px : 89px);
         height: root.foot - self.y; width: root.width; clip: true;
         @children
     }

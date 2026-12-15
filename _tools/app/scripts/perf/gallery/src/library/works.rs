@@ -1,0 +1,190 @@
+//! Public work metadata and local cover art for the read-only PC collection browser.
+use super::{checked_file, local_root, open, refresh, CATALOG_ERROR};
+use std::{
+    io::Read,
+    path::{Path, PathBuf},
+};
+
+#[derive(Clone)]
+pub struct Work {
+    pub id: String,
+    pub title: String,
+    pub kind: String,
+    pub subtitle: String,
+    pub facts: Vec<(String, String)>,
+    pub description: String,
+}
+
+// Collections.description holds personal notes. Only project the public overview.
+const WORKS: &str = "
+    SELECT id, name, type, original_title, CAST(year AS TEXT) AS year_text,
+           release_date, author, director, developer, publisher, platforms,
+           production_company, genres, overview, runtime_minutes
+    FROM collections
+    WHERE type IN ('manga','game','movie') AND legacy_kind IS NOT 'gacha'
+    ORDER BY updated_at DESC, id";
+
+fn work(row: &rusqlite::Row<'_>) -> rusqlite::Result<Work> {
+    let text = |key: &str| -> rusqlite::Result<String> {
+        Ok(row
+            .get::<_, Option<String>>(key)?
+            .unwrap_or_default()
+            .trim()
+            .to_owned())
+    };
+    let title = text("name")?;
+    let year = text("year_text")?;
+    let release = text("release_date")?;
+    let original = text("original_title")?;
+    let mut facts = Vec::new();
+    let mut add = |label: &str, value: String| {
+        if !value.is_empty() {
+            facts.push((label.to_owned(), value));
+        }
+    };
+    if original != title {
+        add("원제", original);
+    }
+    let (kind, credit) = match text("type")?.as_str() {
+        "manga" => {
+            let author = text("author")?;
+            add("작가", author.clone());
+            add("출판사", text("publisher")?);
+            add("발매일", release);
+            ("만화", author)
+        }
+        "game" => {
+            let developer = text("developer")?;
+            add("개발사", developer.clone());
+            add("배급사", text("publisher")?);
+            add("출시일", release);
+            add("플랫폼", text("platforms")?);
+            ("게임", developer)
+        }
+        "movie" => {
+            let director = text("director")?;
+            add("감독", director.clone());
+            add("제작사", text("production_company")?);
+            add("공개일", release);
+            if let Some(minutes) = row
+                .get::<_, Option<i64>>("runtime_minutes")?
+                .filter(|m| *m > 0)
+            {
+                add("상영 시간", format!("{minutes}분"));
+            }
+            ("영화", director)
+        }
+        _ => return Err(rusqlite::Error::InvalidQuery),
+    };
+    add("장르", text("genres")?);
+    Ok(Work {
+        id: row.get("id")?,
+        title,
+        kind: kind.into(),
+        subtitle: [year, credit]
+            .into_iter()
+            .filter(|s| !s.is_empty())
+            .collect::<Vec<_>>()
+            .join(" · "),
+        facts,
+        description: text("overview")?,
+    })
+}
+
+pub fn read(root: &Path) -> Result<Vec<Work>, String> {
+    let root = local_root(root)?;
+    let (conn, _guards) = open(&root)?;
+    let mut stmt = conn.prepare(WORKS).map_err(|_| CATALOG_ERROR)?;
+    let rows = stmt.query_map([], work).map_err(|_| CATALOG_ERROR)?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|_| CATALOG_ERROR.into())
+}
+
+// Same precedence as COLLECTION_SUMMARY_SQL. The volume must refer to its own
+// work's cover. Never use a local source preview, hero or backdrop as a cover.
+const COVER: &str = "
+    SELECT a.id, a.relative_path, a.mime_type, coalesce(
+        (SELECT l.asset_id FROM collection_assets l
+         JOIN assets s ON s.id=l.asset_id
+         WHERE l.collection_id=c.id AND l.asset_id=c.cover_asset_id AND s.status='normal'),
+        (SELECT l.asset_id FROM collection_assets l
+         CROSS JOIN assets s ON s.id=l.asset_id
+         WHERE l.collection_id=c.id AND s.status='normal'
+         ORDER BY l.added_at,l.asset_id LIMIT 1)
+    )
+    FROM collections c
+    LEFT JOIN collection_work_artworks a ON a.collection_id=c.id AND a.id=coalesce(
+        (SELECT id FROM collection_work_artworks
+         WHERE collection_id=c.id AND kind='cover' AND selected=1 LIMIT 1),
+        (SELECT v.cover_artwork_id FROM collection_volumes v
+         JOIN collection_work_artworks va ON va.id=v.cover_artwork_id
+             AND va.collection_id=v.collection_id AND va.kind IN ('cover','volume_cover')
+         LEFT JOIN collection_volume_ranges r ON r.collection_id=v.collection_id
+         WHERE c.type='manga' AND v.collection_id=c.id
+           AND (r.restart_numbering OR r.min_volume IS NULL OR v.volume_number>=r.min_volume)
+           AND (r.restart_numbering OR r.max_volume IS NULL OR v.volume_number<=r.max_volume)
+         ORDER BY v.edition_index,v.sort_order,v.volume_number,va.id LIMIT 1)
+    )
+    WHERE c.id=?1 AND c.type IN ('manga','game','movie') AND c.legacy_kind IS NOT 'gacha'";
+
+fn artwork_path(root: &Path, id: &str, art: &str, relative: &str, mime: &str) -> Option<PathBuf> {
+    // Both local and authority media paths have a fixed layout. Never join a
+    // database path or accept path separators, drive letters or stream names.
+    let safe = |s: &str| {
+        !s.is_empty()
+            && s.bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    };
+    if !safe(id) || !safe(art) {
+        return None;
+    }
+    let ext = match mime {
+        "image/jpeg" => "jpg",
+        "image/png" => "png",
+        "image/webp" => "webp",
+        _ => return None,
+    };
+    let base = root.join("work-artwork");
+    if relative == format!("work-artwork/{id}/{art}.{ext}") {
+        return Some(base.join(id).join(format!("{art}.{ext}")));
+    }
+    let hash = relative
+        .strip_prefix(&format!("work-artwork/authority/{id}/{art}-"))?
+        .strip_suffix(&format!(".{ext}"))?;
+    if hash.len() != 64 || !hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(
+        base.join("authority")
+            .join(id)
+            .join(format!("{art}-{hash}.{ext}")),
+    )
+}
+
+pub fn cover(root: &Path, id: &str) -> Option<Vec<u8>> {
+    const MAX_BYTES: u64 = 16 * 1024 * 1024;
+    let root = local_root(root).ok()?;
+    let (conn, _guards) = open(&root).ok()?;
+    let (art, relative, mime, asset) = conn
+        .query_row(COVER, [id], |r| {
+            Ok((
+                r.get::<_, Option<String>>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, Option<String>>(2)?,
+                r.get::<_, Option<String>>(3)?,
+            ))
+        })
+        .ok()?;
+    let path = if let Some(art) = art {
+        artwork_path(&root, id, &art, &relative?, &mime?)?
+    } else {
+        refresh(&root, &asset?).ok()??.thumbnail
+    };
+    let file = checked_file(&path).ok()?;
+    if file.metadata().ok()?.len() > MAX_BYTES {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_BYTES + 1).read_to_end(&mut bytes).ok()?;
+    (!bytes.is_empty() && bytes.len() as u64 <= MAX_BYTES).then_some(bytes)
+}

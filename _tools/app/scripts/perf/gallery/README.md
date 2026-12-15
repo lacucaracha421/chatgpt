@@ -87,6 +87,26 @@ the owned count, plus collection games and films with exact release dates
 through today. It excludes AV, legacy gacha, the server wishlist, notices and
 covers. Opening a release never acknowledges an alert or edits the library.
 
+## Collection browser
+
+Choose 컬렉션 to browse local manga, games and films. The sidebar lists
+counts by type and switches between recent edits and title order. Ctrl+F
+opens work search and Ctrl+Q searches all destinations. A work in the
+search results opens its details. In Home, choose a release in the day
+panel and then 작품 정보 to see that work.
+
+Click a tile for details. Use Left or Right to move between works in the
+current grid. Click the front to enlarge it, use the wheel to zoom and drag
+to pan. Escape and mouse Back dismiss one layer at a time. Selecting a
+release date opens that day on Home. F8 clears the collection and detail
+models and cancels pending covers.
+
+The pilot shows public fields and locally managed front artwork. If no
+artwork is selected it can use a manga volume front or an eligible linked
+asset thumbnail. It skips external source paths, private notes, AV and
+legacy gacha records. Missing covers leave the title and details available.
+No changes are written to the collection.
+
 ## Graphite workspace
 
 The Windows trial opens in Assets. Use the icon by the brand to collapse
@@ -108,7 +128,7 @@ switches between folders and date navigation when grouping is enabled.
   a gallery. Album galleries include children by default.
   Choose 이 앨범만 for direct membership. 정리함 lists images without a
   folder assignment. Selecting a folder there opens that folder in Assets.
-  Workspaces beyond Home and Assets and catalog edits remain unavailable.
+  Workspaces beyond Home, Assets and Collections and catalog edits remain unavailable.
 - A plain click focuses an image and anchors the next range. Ctrl+click
   toggles a check, Shift+click checks a range and Ctrl+Shift+click adds
   a range. Use Space to toggle the focused item. Move with the arrow keys

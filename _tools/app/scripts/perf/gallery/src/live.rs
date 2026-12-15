@@ -239,6 +239,35 @@ async fn inspect(app: &Trial, start: Instant) {
     ready(app, || !app.get_loading()).await;
     assert_eq!(app.get_area(), 3);
     println!("Unfiled first page: {} images", app.get_total());
+    app.invoke_show_works();
+    ready(app, || !app.get_works_loading()).await;
+    assert!(!app.get_works_failed() && app.get_work_rows().row_count() > 0);
+    let work_total = app.get_work_rows().row_count();
+    app.invoke_work_range(0, 12);
+    ready(app, || {
+        app.get_work_rows()
+            .iter()
+            .take(12)
+            .any(|r| r.cover.size().width > 0)
+    })
+    .await;
+    let index = app
+        .get_work_rows()
+        .iter()
+        .position(|r| r.cover.size().width > 0)
+        .unwrap();
+    app.invoke_show_work(index as i32, Default::default());
+    ready(app, || !app.get_work_cover_loading()).await;
+    assert!(
+        !app.get_work_failed()
+            && app.get_work_info().title == app.get_work_rows().row_data(index).unwrap().title
+    );
+    println!("Read-only collection tiles: {work_total}, thumbnail and work detail ready");
+    app.invoke_navigate_back();
+    app.invoke_navigate_back();
+    assert!(
+        !app.get_work_dialog() && !app.get_works_open() && app.get_work_rows().row_count() == 0
+    );
     app.invoke_show_home(Default::default());
     ready(app, || !app.get_home_loading()).await;
     assert!(!app.get_home_failed() && !app.get_releases_failed());

@@ -265,6 +265,7 @@ fn sample_in_folder(id: usize, folder: &str, direct: bool) -> bool {
 }
 
 pub fn sample(app: &Trial, fixture: Option<PathBuf>, bench: bool) {
+    super::works::attach(app, None);
     super::home::attach(app, None, fixture.clone());
     find::attach(app, None, fixture.clone());
     places::attach(app, None, fixture.clone());
@@ -380,6 +381,7 @@ fn bind_folders(app: &Trial, root: PathBuf) {
 pub fn library(app: &Trial, root: PathBuf) {
     app.set_library(true);
     app.set_private_mode(true);
+    super::works::attach(app, Some(root.clone()));
     super::home::attach(app, Some(root.clone()), None);
     find::attach(app, Some(root.clone()), None);
     places::attach(app, Some(root.clone()), None);

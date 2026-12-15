@@ -1,0 +1,268 @@
+import { Action } from "controls.slint";
+import { ReleaseRow } from "home_day.slint";
+
+export struct WorkFact { label: string, value: string }
+export struct WorkInfo {
+    title: string, kind: string, subtitle: string, facts: [WorkFact],
+    description: string, cover: image, dates: [ReleaseRow]
+}
+
+// Keep the front at its natural ratio. Only books and games have physical edges.
+component WorkFront inherits Rectangle {
+    in property <image> artwork;
+    in property <string> kind;
+    in property <bool> loading;
+    private property <bool> book: kind == "만화";
+    private property <bool> game: kind == "게임";
+    private property <bool> ready: artwork.width > 0 && artwork.height > 0;
+    private property <float> ratio: ready ? artwork.width / artwork.height : game ? 0.75 : 0.67;
+
+    plate := Rectangle {
+        width: min(parent.width, parent.height * root.ratio);
+        height: self.width / root.ratio;
+        background: #303034;
+        if root.game: Rectangle {
+            x: -10px; y: -5px; width: parent.width + 15px; height: parent.height + 10px;
+            background: #343438; border-color: #74747b; border-width: 1px; border-radius: 6px;
+            Rectangle { x: 6px; y: 2px; width: 2px; height: parent.height - 4px; background: #1a1a1d; }
+        }
+        if root.book: Rectangle {
+            x: 5px; y: 2px; width: parent.width; height: parent.height;
+            background: #e0d9ce; border-color: #aca69c; border-width: 1px;
+            Rectangle { x: parent.width - 3px; width: 1px; background: #c8c0b6; }
+        }
+        Rectangle { background: #303034; }
+        if root.ready: Image { width: parent.width; height: parent.height; source: root.artwork; image-fit: contain; }
+        if root.book: Rectangle { x: 6px; width: 2px; background: #00000028; }
+        if !root.ready && !root.loading: Text {
+            text: "표지 없음"; color: #b0b0b8; font-size: 14px;
+            horizontal-alignment: center; vertical-alignment: center;
+        }
+    }
+}
+
+export component WorkDetails inherits Rectangle {
+    in property <WorkInfo> info;
+    in property <bool> loading;
+    in property <bool> reduced-motion;
+    in property <bool> previous;
+    in property <bool> next;
+    out property <bool> enlarged;
+    callback dismiss();
+    callback privacy();
+    callback choose(string);
+    callback step(int);
+    private property <bool> has-cover: info.cover.width > 0;
+    private property <bool> studio;
+    private property <bool> more;
+    private property <length> scroll;
+    private property <length> limit: max(0px, content.height + 52px - viewport.height);
+    private property <length> offset: clamp(scroll, 0px, limit);
+    private property <string> close-icon: "M3 3L13 13M3 13L13 3";
+    private property <float> zoom: 1;
+    private property <length> dx;
+    private property <length> dy;
+    private property <length> span-x: max(0px, expanded-art.width - self.width) / 2;
+    private property <length> span-y: max(0px, expanded-art.height - self.height) / 2;
+    accessible-role: groupbox;
+    accessible-label: info.title + " 작품 정보";
+    background: #000000a0;
+
+    public function close-cover() -> bool {
+        if !enlarged {return false;}
+        enlarged = false;
+        zoom = 1;
+        dx = 0px;
+        dy = 0px;
+        return true;
+    }
+    public function reset() {
+        close-cover();
+        more = false;
+        scroll = 0px;
+    }
+    function go-back() { if !close-cover() { dismiss(); } }
+    function enlarge() { if has-cover { enlarged = true; } }
+    public function key(text: string) -> EventResult {
+        if text == Key.F8 { privacy(); return accept; }
+        if text == Key.Escape { go-back(); return accept; }
+        if text == Key.Return || text == Key.Space {
+            if !close-cover() { enlarge(); }
+            return accept;
+        }
+        if enlarged { return reject; }
+        if text == Key.LeftArrow && previous { step(-1); return accept; }
+        if text == Key.RightArrow && next { step(1); return accept; }
+        if text == Key.Home || text == Key.End { scroll = text == Key.Home ? 0px : limit; return accept; }
+        if text == Key.PageUp || text == Key.PageDown || text == Key.UpArrow || text == Key.DownArrow {
+            let amount = text == Key.PageDown || text == Key.PageUp ? viewport.height - 44px : 42px;
+            scroll = clamp(offset + (text == Key.UpArrow || text == Key.PageUp ? -amount : amount), 0px, limit);
+            return accept;
+        }
+        return reject;
+    }
+    TouchArea { clicked => {root.go-back();} scroll-event(_) => {return accept;} }
+    surface := Rectangle {
+        width: min(1120px, parent.width - 64px); height: min(760px, parent.height - 64px);
+        border-radius: 10px; background: #242428; border-color: #49494f; border-width: 1px;
+        clip: true;
+        visible: !root.enlarged;
+        TouchArea { scroll-event(_) => {return accept;} }
+        Text {
+            x: 20px; y: 0px; height: 52px; width: 180px; text: "컬렉션   /   " + root.info.kind;
+            font-weight: 550; color: #d6d6dc; font-size: 14px; vertical-alignment: center;
+        }
+        if root.previous || root.next: Rectangle {
+            x: parent.width - 136px; y: 10px; width: 76px; height: 32px;
+            for name[i] in ["이전 작품", "다음 작품"]: Action {
+                x: i * 38px; width: 34px; height: 32px; label: name; icon-only: true;
+                icon: i == 0 ? "M11 3L6 8L11 13" : "M5 3L10 8L5 13";
+                enabled: i == 0 ? root.previous : root.next;
+                trigger => {root.step(i == 0 ? -1 : 1);}
+                shortcut(e) => {root.key(e.text)}
+            }
+        }
+        Action {
+            x: parent.width - 46px; y: 10px; width: 34px; height: 32px;
+            label: "작품 정보 닫기"; icon-only: true; icon: root.close-icon;
+            trigger => {root.dismiss();} shortcut(e) => {root.key(e.text)}
+        }
+        Rectangle {y: 51px; height: 1px; background: #3b3b40;}
+        stage := Rectangle {
+            x: 1px; y: 52px; width: parent.width * 0.55; height: parent.height - self.y - 1px;
+            background: #19191c; clip: true;
+            if root.has-cover: Image {
+                width: parent.width; height: parent.height;
+                source: root.info.cover; image-fit: cover; opacity: root.studio ? 0 : root.info.kind == "만화" ? 0.1 : 0.19;
+                animate opacity { duration: root.reduced-motion ? 0ms : 140ms; easing: ease-out; }
+            }
+            WorkFront {
+                y: 32px; width: parent.width - 80px; height: parent.height - 118px;
+                artwork: root.info.cover; kind: root.info.kind; loading: root.loading;
+            }
+            TouchArea {
+                enabled: root.has-cover; mouse-cursor: pointer;
+                accessible-role: button; accessible-label: root.info.title + " 표지 확대";
+                accessible-action-default => {root.enlarge();}
+                clicked => {root.enlarge();}
+            }
+            Rectangle {
+                y: parent.height - 56px; width: 210px; height: 36px;
+                background: #242428; border-radius: 7px;
+                for name[i] in ["아트워크","스튜디오"]: Action {
+                    x: 2px + i * 80px; width: 80px; height: 32px;
+                    label: name; checkable: true; active: (root.studio || !root.has-cover) == (i == 1);
+                    enabled: i == 1 || root.has-cover;
+                    trigger => {root.studio = i == 1;} shortcut(e) => {root.key(e.text)}
+                }
+                Rectangle { x: 166px; height: 16px; width: 1px; background: #49494f; }
+                Action {
+                    x: 172px; width: 36px; height: 32px; enabled: root.has-cover;
+                    label: "표지 확대"; icon-only: true; icon: "M2 6V2H6 M10 2H14V6 M14 10V14H10 M6 14H2V10";
+                    trigger => {root.enlarge();} shortcut(e) => {root.key(e.text)}
+                }
+            }
+        }
+        viewport := Rectangle {
+            x: stage.x + stage.width; y: stage.y; width: parent.width - self.x - 1px; height: stage.height;
+            clip: true;
+            TouchArea {
+                scroll-event(e) => {root.scroll = clamp(root.offset - e.delta-y, 0px, root.limit);return accept;}
+                content := VerticalLayout {
+                    x: 26px; y: 26px - root.offset; width: parent.width - 52px; height: self.preferred-height;
+                    heading := Text {
+                        height: max(34px, self.preferred-height); text: root.info.title;
+                        wrap: char-wrap; font-size: 24px; font-weight: 700; color: #f5f5f7;
+                    }
+                    if root.info.subtitle != "": Text {
+                        height: max(30px, self.preferred-height); text: root.info.subtitle;
+                        wrap: char-wrap; font-size: 14px; color: #c1c1c8; vertical-alignment: center;
+                    }
+                    if root.info.dates.length > 0: Rectangle {
+                        height: 62px;
+                        Text { y: 20px; height: 40px; text: "발매 일정"; color: #f5f5f7; font-size: 14px; font-weight: 650; vertical-alignment: center; }
+                        if root.info.dates.length > 4: Action {
+                            x: parent.width - 88px; y: 24px; width: 88px; height: 30px;
+                            label: root.more ? "접기" : "전체 " + root.info.dates.length + "건";
+                            trigger => {root.more = !root.more;} shortcut(e) => {root.key(e.text)}
+                        }
+                    }
+                    for i in (root.more ? root.info.dates.length : min(4,root.info.dates.length)): Action {
+                        private property <ReleaseRow> entry: root.info.dates[i];
+                        height: 40px; label: entry.date + " " + entry.detail + " 발매일로 이동"; icon-only: true;
+                        trigger => {root.choose(entry.date);} shortcut(e) => {root.key(e.text)}
+                        Text { x: 8px; width: 110px; text: parent.entry.date; color: #d6d6dc; font-size: 13px; vertical-alignment: center; }
+                        Text {
+                            x: 122px; width: parent.width - 154px; color: #f5f5f7; font-size: 13px; vertical-alignment: center;
+                            text: parent.entry.source + (parent.entry.detail != "" ? " · " + parent.entry.detail : ""); overflow: elide;
+                        }
+                        Path { x: parent.width - 20px; width: 13px; height: 13px; viewbox-width: 16; viewbox-height: 16;
+                            stroke: #b0b0b8; stroke-width: 1.4px; fill: transparent; commands: "M6 3L11 8L6 13"; }
+                    }
+                    if root.info.facts.length > 0: Rectangle {
+                        height: 40px;
+                        Rectangle { height: 1px; background: #44444a; }
+                    }
+                    for fact in root.info.facts: Rectangle {
+                        height: max(32px, value-text.preferred-height + 12px);
+                        Text { x: 0px; y: 6px; width: 90px; height: 20px; text: fact.label; color: #b0b0b8; font-size: 13px; vertical-alignment: center; overflow: elide; }
+                        value-text := Text {
+                            x: 98px; y: 6px; height: parent.height - 12px; width: parent.width - 98px;
+                            text: fact.value; font-size: 14px; color: #f5f5f7; wrap: char-wrap; vertical-alignment: center;
+                        }
+                    }
+                    if root.info.description != "": Rectangle {
+                        height: summary.preferred-height + 24px;
+                        summary := Text {
+                            x: 0px; y: 24px; width: parent.width; height: self.preferred-height;
+                            text: root.info.description; font-size: 14px; color: #d6d6dc; wrap: char-wrap;
+                        }
+                    }
+                }
+            }
+            if root.limit > 0px: Rectangle {
+                x: parent.width - 5px; width: 3px; height: max(26px, parent.height * (parent.height / (root.limit + parent.height)));
+                y: (parent.height - self.height) * (root.offset / root.limit); background: #71717a; border-radius: 2px;
+            }
+        }
+    }
+
+    expanded := Rectangle {
+        visible: root.enlarged;
+        background: #111113; clip: true;
+        expanded-art := Image {
+            source: root.info.cover; image-fit: contain;
+            private property <float> ratio: root.has-cover ? root.info.cover.width / root.info.cover.height : 1;
+            width: min(parent.width, parent.height * ratio) * root.zoom;
+            height: self.width / ratio;
+            x: (parent.width - self.width) / 2 + clamp(root.dx, -root.span-x, root.span-x);
+            y: (parent.height - self.height) / 2 + clamp(root.dy, -root.span-y, root.span-y);
+        }
+        TouchArea {
+            private property <length> start-x;
+            private property <length> start-y;
+            mouse-cursor: root.zoom > 1 ? move : pointer;
+            pointer-event(e) => {
+                if e.kind == PointerEventKind.down { start-x = self.mouse-x - root.dx; start-y = self.mouse-y - root.dy; }
+            }
+            moved => {
+                if self.pressed && root.zoom > 1 {
+                    root.dx = clamp(self.mouse-x - start-x, -root.span-x, root.span-x);
+                    root.dy = clamp(self.mouse-y - start-y, -root.span-y, root.span-y);
+                }
+            }
+            scroll-event(e) => {
+                root.zoom = clamp(root.zoom * Math.exp(e.delta-y / 500px), 1, 2.5);
+                root.dx = clamp(root.dx, -root.span-x, root.span-x);
+                root.dy = clamp(root.dy, -root.span-y, root.span-y);
+                return accept;
+            }
+            clicked => { if root.zoom == 1 {root.close-cover();} }
+        }
+        Action {
+            x: parent.width - 58px; y: 18px; width: 40px; height: 40px;
+            label: "표지 닫기"; icon-only: true; icon: root.close-icon;
+            background: #242428; trigger => {root.close-cover();} shortcut(e) => {root.key(e.text)}
+        }
+    }
+}
