@@ -6,12 +6,7 @@ Lakomics uses two different tracking surfaces for different purposes.
 
 `docs/roadmap/lakomics-backlog.md` is the default place for ongoing product bugs, UX improvements, architecture follow-ups, and long-term ideas that Laku wants retained with the repository. Completed, superseded, and incident-only records belong in `docs/roadmap/lakomics-completed.md`, which is an archive rather than a second backlog.
 
-Use it when:
-
-- a bug or usability problem should be remembered for later work;
-- a feature idea belongs on the Lakomics roadmap;
-- priority or status needs to be adjusted across multiple future tasks;
-- the user explicitly asks to record an item in the project document.
+When the user requests a persistent record, use the existing backlog for bugs, ideas and priority or status changes. Keep the active task checklist in the session. A finding during a review does not automatically open a tracking task.
 
 Do not create a second markdown backlog for the same work.
 

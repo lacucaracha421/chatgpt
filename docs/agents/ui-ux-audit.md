@@ -1,6 +1,6 @@
 # Lakomics UI and UX inspection guide
 
-Use these 120 checks to review a task from entry to return. Preserve the overall theme, identity, palette, type choices and collection art direction. A missing letter, a control obscured by the shell, a lost selection and a flash during a transition are still functional issues. The [design contract](../../DESIGN.md) and [current PC theme](theme-cassettepunk-spec.md) remain in force.
+Choose the applicable checks from this set of 120 for the path under review. Use the [Graphite sidebar](graphite-workspace.md#left-sidebar-reference) for visual consistency and [shared behavior](../../DESIGN.md#12-foundation-pc-and-tablet) for interaction. Check for clipped labels, obscured controls, lost selection and flashes from entry through return. The [Cassettepunk reference](theme-cassettepunk-spec.md) applies to retained screens only.
 
 ## How to run a review
 

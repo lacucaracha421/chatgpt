@@ -1,7 +1,7 @@
 # Lakomics Works viewer / presentation direction
 
 > Status: current media-specific presentation reference.
-> Global PC shell, controls, Asset layout, surfaces, and selection rules live in `docs/agents/pc-design-reference.md` and `DESIGN.md`.
+> Use the [Graphite sidebar reference](graphite-workspace.md#left-sidebar-reference) for shared controls and the [PC design reference](pc-design-reference.md) and [foundation](../../DESIGN.md#12-foundation-pc-and-tablet) for behavior.
 > This document defines how game, manga, video, AV, and Showcase differ **inside** that shared system. It is not a backlog.
 
 ## 1. Shared rule
@@ -23,6 +23,14 @@ Personal state outranks external score/provider state. Provider refresh must pre
 Presentation intensity is **library grid < Detail < Showcase**. Ordinary browsing stays dense; detail can add restrained collectibility; Showcase can breathe more without becoming a second renderer.
 
 Work-stage interaction (2026-10-02): PC wheel and tablet pinch zoom 0.6×–2.5×; retain drag-to-turn and reset with 정면으로. On the tablet, one-finger vertical dragging scrolls the page without fling. Empty stage clicks close an open case. Manga and AV use quiet cover/jacket backdrops as described below; ordinary game/film hero artwork keeps its original role.
+
+### Viewer background
+
+The 2026-12-15 working tree uses [WorkExhibit](../../_tools/app/src/collections/work/WorkExhibit.tsx) for the **전시 배경** choice on [PC](../../_tools/app/src/collections/work/CollectionWorkScreen.tsx) and [tablet](../../_tools/app/mobile-client/CollectionWork.tsx).
+
+- Start a new viewer in **아트워크** when artwork is available. Keep **스튜디오** as the manual neutral background. Privacy mode and missing artwork select 스튜디오 and disable 아트워크 while the restriction applies.
+- Use the selected hero or movie backdrop when available. For games and films without one, the viewer can use the case front. Manga follows the displayed volume cover and AV uses the jacket front. Keep the foreground object crisp.
+- The background choice, image strip and 집중 감상 are independent. Preserve the chosen background when leaving focus mode. Switching backgrounds leaves the Work's artwork assignments intact.
 
 ## 2. Manga — volume shelf
 
@@ -92,7 +100,7 @@ Current implementation is movie/film-oriented; future product direction includes
 - year/range, format/status, genres and personal rating;
 - broad lower fade on the backdrop layer only.
 
-For ordinary film/series detail, collapse a missing hero rather than fabricating a blurred poster background. AV has an accepted work-stage exception (option A, 2026-10-02): a faint blurred AV jacket behind the crisp package, matching the restrained manga-cover backdrop. Do not extend that exception to every media type.
+In an ordinary details layout, collapse the hero area when no hero exists. The [Collection viewer](#viewer-background) has a separate background treatment. Keep its cover fallback confined to the stage.
 
 ### Film
 
@@ -173,6 +181,6 @@ Do not turn Works into:
 
 ## 10. Backlog boundary
 
-This file describes stable intent. Remaining work is in the [backlog](../roadmap/lakomics-backlog.md), including AV-AUTHORITY-001 tablet portrait cropping, COLLECTION-READ-001 and the pending laptop update/sync. Retired WORKS/LONG presentation IDs are recorded in the completed ledger.
+Use the [backlog](../roadmap/lakomics-backlog.md) for the current status of AV-AUTHORITY-001 and COLLECTION-READ-001. The [completed ledger](../roadmap/lakomics-completed.md) records retired WORKS/LONG presentation IDs.
 
 The retired `docs/archive/roadmap/works-collection-visual-redesign-plan.md` is historical planning context and must not compete with the living backlog or this reference.

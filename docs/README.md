@@ -1,10 +1,10 @@
 # Lakomics Documentation Map
 
 Start with the [repository overview](../README.md) for the product and applications.
-This map was reconciled on 2026-10-22 against `2e8db984`; it routes readers to retained
-references without renewing their dated acceptance or deployment evidence.
-
-On 2026-12-12 the PC navigation, Archive, retired USB interface and Windows checks were reviewed against `efdac804` and the working tree. Older dates still apply to other sections.
+The 2026-12-15 review aligned the active workspace, client and development
+guides with the working tree. Earlier records retain their original dates,
+revisions and evidence. Use source checks for the current checkout and
+separate checks for installed clients or deployed services.
 
 For a new session, start with [AGENTS.md](../AGENTS.md). It also lists repository-local development and design tools.
 
@@ -12,6 +12,9 @@ For a new session, start with [AGENTS.md](../AGENTS.md). It also lists repositor
 
 | Task | References |
 | --- | --- |
+| Shared UI and design review | [Graphite sidebar and control states](agents/graphite-workspace.md#left-sidebar-reference), [corners by role](agents/graphite-workspace.md#corners-by-role), [shared behavior](../DESIGN.md#12-foundation-pc-and-tablet), [PC interactions](agents/pc-design-reference.md) |
+| Home and saved images | [Calendar and date panel](../DESIGN.md#home-accepted-2026-10-02), [PC Home](../_tools/app/src/home/), [tablet Home](../_tools/app/mobile-client/Home.tsx) |
+| Manga browser and bookmarks | [Sources and indexes](agents/manga-index-contract.md), [Somi state](agents/somi-state-contract.md), [Catalog operations](agents/catalog-troubleshooting.md) |
 | Desktop setup | [Desktop package](../_tools/app/README.md), [Windows](operations/windows-desktop.md), [Linux](operations/linux-desktop.md) |
 | Android | [Build and capabilities](../android/README.md), [mobile direction](agents/mobile.md), [consumption UX](agents/mobile-consumption-ux.md) |
 | Browser capture, translation and picker | [Active Companion collector](../extension-list/README.md), [Cloud Capture](agents/cloud-capture.md) |
@@ -53,8 +56,12 @@ Research is scoped evidence or design input, not runtime activation or an execut
 
 Use the current [Windows](operations/windows-desktop.md), [Linux](operations/linux-desktop.md)
 and [migration](operations/pc-migration.md) guides for commands and recovery boundaries.
-Windows uses PowerShell 7.2+ for [targeted Rust tests](../scripts/cargo-test.ps1)
-and [full project checks](../scripts/check-project.ps1).
+Follow the [verification rules](../AGENTS.md#verification) for scope. From the repository root, use
+[Windows Rust tests](../scripts/cargo-test.ps1) and [project checks](../scripts/check-project.ps1)
+with PowerShell 7.2+ or the [Linux Rust tests](../scripts/cargo-test.sh) and
+[project checks](../scripts/check-project.sh) with Bash. Run npm scripts in
+`_tools/app/`. Follow the [Android guide](../android/README.md) for the
+frontend bundle and native packaging sequence.
 
 Measurement kits: [native desktop](../_tools/app/scripts/native-check/README.md),
 [frontend](../_tools/app/scripts/perf/README.md), [Android device](../android/tools/PERFORMANCE.md)

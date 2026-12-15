@@ -1,11 +1,11 @@
 # Lakomics PC design reference
 
-Current presentation amendment — 2026-10-22 (`2e8db984`): any second shortcut row or separate sort/rating controls below is superseded by the single row and 보기 menu. Manga/game/AV support spine shelves alongside flat cover grids, shared shelf pull-out/turn, zoom and optional sounds. Manga spine size is adjustable. Games support Switch, Switch 2, PS4, PS5 and PC with matching marks/spines; older unmarked-case prescriptions below are historical. Physical paperback parameters/budgets apply to that renderer, not every shelf. The former design-direction logs are retained in [the archive](../archive/agents/approved-design-direction.md) and [chrome archive](../archive/agents/approved-chrome-direction.md).
+Use the [Graphite workspace](graphite-workspace.md) for current PC presentation. The October 2026 shelf and shortcut decisions record earlier layouts. Preserve the shared shelf interactions and per-type media contracts. The former design logs remain in the [archive](../archive/agents/approved-design-direction.md) and [chrome archive](../archive/agents/approved-chrome-direction.md).
 
 > Status: current PC visual/interaction reference. The Android tablet shares the `DESIGN.md` §12 Foundation; PC is canonical and tablet differences are limited to touch, portrait layout and gestures.
-> Follow the [Graphite workspace](graphite-workspace.md) for current navigation, toolbar grouping, typography and surfaces. Earlier shell examples below apply only to retained layouts. Use the shared foundation in `DESIGN.md` for control behavior.
+> Match the [expanded left sidebar](graphite-workspace.md#left-sidebar-reference) for current Graphite controls, including [corners by role](graphite-workspace.md#corners-by-role). Use the shared foundation in `DESIGN.md` for control behavior. Earlier shell examples apply only to retained layouts.
 > `DESIGN.md` is the short constitution; this file holds implementation-level design contracts. Product terms come from `CONTEXT.md`; feature behavior lives in its subsystem reference (Works: `lakomics-works-handoff-v2.md` and `works-viewer-design.md`; characters: `docs/research/character-classification-quiet-workflow-design-20260911.md`). Verification history lives in `docs/roadmap/lakomics-completed.md`.
-> Colors are named by their `_tools/app/src/styles/tokens.css` custom properties; read values there rather than copying hex literals.
+> Use the shared [Graphite tokens](../../_tools/app/src/styles/graphite-tokens.css) and base [tokens](../../_tools/app/src/styles/tokens.css). Avoid copying hex values.
 
 ## 1. Scope and superseded records
 
@@ -17,24 +17,25 @@ Do not restart the 1–6 reference comparison or the Chrome A/B/C vote unless th
 
 Lakomics is a **media-first personal archive**, not a dashboard, launcher, streaming service, or room simulator. The screen should feel calm enough for long sessions, dense enough to browse thousands of assets, personal because collected artwork dominates the color field, and deliberate because navigation, selection, physicality, and empty states follow consistent rules.
 
-The visual system is dark-neutral, square/rectilinear, low-radius, line-icon heavy, and border-led rather than card-led.
+Use neutral surfaces and line icons. Group by alignment and spacing first. Follow the left sidebar's row shape, emphasis and interaction states on both sides of the workspace.
 
 Typography (user-approved 2026-09-28, replaces the 2026-09-06 SUIT + Barlow pairing): Pretendard for Korean and Latin UI, creator names and ordinary numbers (Rajdhani retired 2026-09-29); numbers use tabular figures, large standalone ones the `number` role in `DESIGN.md` section 12. Keep the Japanese fallback and use `--font-mono` for the Top Deck codes. Numeric roles use tabular figures; dates and information-panel times use the meta size. Fonts and OFL notices are bundled for offline use (`styles/fonts.css`, `--font-ui`, `--font-numeric`).
 
-## 3. Top Deck and contextual navigation
+<a id="3-top-deck-and-contextual-navigation"></a>
+## 3. Sidebar and contextual navigation
 
-Use one horizontal Top Deck for 홈, 에셋, 컬렉션, 망가, 서고, 메모 and 전송. The active channel keeps the cream slab. Keep the received-file count on 전송, the review indicator on 더보기 and the status center beside the window controls.
+Graphite uses the left sidebar for destinations and the [title row](graphite-workspace.md#toolbar) for contextual actions. The horizontal Top Deck and cream selection belong to retained screens. Keep the received-file count on 전송 and the review indicator on 더보기.
 
-- Open 찾기 with Ctrl+Q. Anchor 더보기 to its trigger and dismiss it on outside click or Escape. Use `layout/WorkspaceNavigation.tsx` and `layout/navigationEntries.tsx` for the current destinations.
-- The CSS name `workspace-rail` survives on the horizontal navigation. Keep the left column available for the current area's own index.
+- Use the sidebar for 통합 검색 and 더보기. Dismiss 더보기 on outside click or Escape. Keep the current destinations in `layout/WorkspaceNavigation.tsx` and `layout/navigationEntries.tsx`.
+- In Graphite the left column combines area shortcuts and the active index. The CSS name `workspace-rail` survives in the older horizontal layout.
 - Switching areas preserves the owning screen state where the code supports it rather than resetting for visual neatness.
 
 ### Contextual index
 
-- **Assets**: broad scopes, Classification tree, Album tree, folder counts and user appearance.
-- **Collections** (amended 2026-10-22): no sidebar; one section-bar row holds types, 쇼케이스, 캐릭터 (no count), and 신간 / 발매 캘린더 where supported. One 보기 menu owns sort, personal-rating filter, layout and density/spine size. Open Works own their facts, personal state and management actions.
+- **Assets** use broad scopes, the Classification tree, Albums and counts. Apply [date grouping](../../DESIGN.md#7-gallery와-자산-정보) to chronological results. A Home date link filters by the saved image range even with headings off.
+- **Collections** put types and shortcuts in the [Collection index](lakomics-works-handoff-v2.md#collection-browsing-and-showcase). In 캐릭터 the index offers 분류함, 시리즈 and 다가오는 생일. Keep the list and its filters independent of Asset classifications.
 - **Archive** (서고): show connected external roots and folders. Preserve the distinction between disconnecting a root and deleting files.
-- **Manga**: local/online/catalog context and controls owned by the corresponding browser. Hide the sidebar from its header and restore it from the top bar, remembering the choice per area; hiding it must leave catalog search reachable.
+- **Manga** follows [sources and bookmarks](manga-index-contract.md#sources-and-bookmarks). Restore the switch in the toolbar if the sidebar closes. Preserve each source's list and scroll position.
 - Do not merge a user Classification named “만화”, Collection type `manga`, local Manga Root, and Online Catalog into one concept (`CONTEXT.md`).
 
 ### Main content header
@@ -45,8 +46,7 @@ Use one horizontal Top Deck for 홈, 에셋, 컬렉션, 망가, 서고, 메모 a
 - Selection-only commands stay in selection/context surfaces. Exception (CHAR-UI-002~006, 2026-09-09): the series/character review screen may expose selection accessories (count, clear, exclude, review entry) as `titleAccessory`; this is not a license to spread selection commands to other headers.
 - One-time setup and rare management actions live in the owning `… 더보기` menu or panel (e.g. `폴더 더보기`, `시리즈 더보기`, `캐릭터 더보기`), not as persistent header buttons. Frequent actions may keep a labeled button (e.g. `캐릭터 만들기`).
 - Do not add persistent refresh buttons: background updates refresh the view automatically; error retry and a context-menu refresh remain for recovery.
-- **Section bar (user, 2026-10-01):** the shared bar sits at the start of the list and scrolls away on both PC and tablet. Once off screen, the top-bar title reads `<area> · <section> ⌄`. On PC, resting the pointer on the top bar for 150 ms drops the bar below it; it closes 300 ms after the pointer leaves both the top bar and the section bar. Clicking the title toggles it. Sort/view controls remain at the bar's right. Merging the section bar into the top bar as one row was considered and declined; scroll-direction auto-hide remains rejected.
-- **Tablet shade (amended 2026-10-22):** pull down the top bar or tap its title to reveal the section bar; section choice or list scrolling closes it, without bounce. Collections shortcuts travel in the same single row as type tabs; 캐릭터 has no count. 보기 owns sort, personal-rating filter and layout. PC uses the same row with existing destinations. See [section-bar provenance](../prototypes/section-bar-20261001/README.md) and [superseded shortcut specimen](../prototypes/collection-shortcuts-20261001/README.md).
+- Use the [Graphite toolbar](graphite-workspace.md#toolbar) on PC. Preserve the tablet section shade where the screen uses it. The [section bar](../prototypes/section-bar-20261001/README.md) and [shortcut specimen](../prototypes/collection-shortcuts-20261001/README.md) document earlier decisions.
 
 ## 4. View settings
 
@@ -68,7 +68,7 @@ The Asset toolbar holds the title, search and 보기. Sort and tile size are ins
 
 Search is not the dominant daily action, so it has no persistent input.
 
-- The Top Deck 찾기 palette (`Ctrl+Q`, including from a text field) searches names from data already on the device. Rank names by the current area: Assets prioritizes characters/folders/Albums, tags and artists; Collections prioritizes Works (current type first); Manga prioritizes manga Works; Notes prioritizes notes; the menu area prioritizes menus. Keep scope chips and five-item recent history. The current screen’s own search appears first where supported; an empty query shows attention actions and recent items. Tablet shares the cross-name Find contract.
+- Use 통합 검색 in the sidebar for the 찾기 palette. Ctrl+Q works from a text field, respects modal dialogs and opens the active Manga surface search first when available. Keep the palette's scope chips and recent history. Rank names from the active area first, including current-type Works in Collections. Empty queries can show attention actions and recent items.
 - An applied query stays visible as a query badge in the view header with a direct `검색 해제` (the palette offers it too). Dismissing the palette never clears an applied query.
 - Online Catalog keeps its own search surface with suggestions/autocomplete and language/scope semantics.
 - Assets have no general text-search query contract. Do not fake one or add a new index/search engine for symmetry.
@@ -82,7 +82,7 @@ Default PC Asset layout is **date-grouped masonry/waterfall**; justified rows re
 - Preserve intrinsic aspect ratio. Tiles show images only, with no filename/creator/time captions on hover or at rest. Metadata remains in the information panel and accessible descriptions.
 - Group by `collectedAt` in local time, consistent with sorting. Date headings are small muted text without rules, with counts on hover; the scrubber bubble shows the date. Sparse date groups retain their compact wrapping layout.
 - Video duration is the only routine media badge (`▶ 0:42`), hidden on very small tiles. Hover reveals the heart; the likes view keeps it visible.
-- Sidebar counts show for selected/hovered entries and folder-group controls on hover. Show the folder shelf only at a folder's top level, never stacked above date headings.
+- Sidebar counts show for selected/hovered entries and folder-group controls on hover. Show the folder shelf only at a folder's top level. Date headings follow the same switch below shelves and in the organizer as in other chronological galleries.
 - The docked information panel pushes the grid aside; visible tiles glide into place while scroll and selection remain stable. Reduced motion swaps immediately.
 - PC lists use `shared/ui/scrubber/` for Assets, Collections grids/shelves, local Manga and online catalog/bookmarks. It grows on use, shows a date/position bubble and hides after release; PC Asset labels use loaded tiles, not a full month TOC.
 
@@ -96,11 +96,15 @@ Asset selection is intentionally quieter than navigation selection.
 - Keep tile geometry stable when selection changes; do not add a caption or decorative outer frame.
 - Heart state is membership in the designated 마음에 들어요 album, which cannot be deleted. The role is stored, not inferred from an arbitrary same-named album. A tile heart acts only on that tile, independent of multi-selection.
 - Keyboard focus stays independently visible.
-- Multi-selection actions use the existing selection bar/context flow without shifting the Top Deck, index or header.
+- Keep the selection bar and context actions from moving the sidebar or header.
 
 ## 7. Selection and control states
 
 ### Navigation selection (N4)
+
+For Graphite, follow [rows and states](graphite-workspace.md#rows-and-states). Apply the same control radius and neutral fill to links, folders, settings rows and corresponding actions in a right panel. Preserve the distinction between the current location, filters, media selection and focus.
+
+The following N4 treatments apply only to retained screens outside Graphite.
 
 - **Slab — most specific current location.** Background `--color-sidebar-selection` / `--color-accent`, text `--color-on-accent`, radius 0, box shadow `--selection-echo` (`--selection-echo-surface` on the standalone Settings surface). Applies to classification rows, quick views, pins, index links (Collection types, 신간, 발매 캘린더, 더보기 lists), update-provider destinations and Settings sections. Slab hover stays ivory (`--color-accent-hover`).
 - **Selected-row mark.** A selected index/list row is the ivory slab with its own small dark square (`--selection-mark-size`, `currentColor`) at the right end. Never add a separate small ivory square cursor to the left of or outside the row; it duplicates that mark (user, 2026-09-26). `--selection-cursor-offset` has no consumer; `--selection-cursor-size` survives only as the section-label mark size. Classification tree rows keep their folder icon and inner treatment.
@@ -117,7 +121,7 @@ Neutral gray, marker-free: selected filter chips use the `--color-filter-selecte
 
 ### Toggles and checkbox labels
 
-- An unchecked box must be visible on dark surfaces: the §12 1.5px `--color-border-strong` border on `--color-bg`, radius 2. Checked uses an accent border with an inner solid accent square; focus uses the `--color-focus` ring; disabled dims.
+- Use the shared checkbox. Keep its border visible on dark surfaces, its selected state distinct and its focus outline visible. The shared component owns the mark radius.
 - A checkbox/toggle label names the setting (`자동 갱신`, `절약 모드`) or, when the row heading already names it, the current state (`켜짐` / `꺼짐`). Never use action wording (`켜기`) on a checkbox; the box already shows state.
 - Action wording (`절약 모드 켜기` / `끄기`) belongs to one-shot commands in menus or the palette and must follow the current state.
 - A toggle label and its stored preference must keep the same meaning. Asset tiles remain image-only regardless of older caption/metadata preferences; information stays in the panel.
@@ -136,7 +140,7 @@ This covers Collection cards/info/details, TV seasons/episodes and Asset date he
 
 ## 9. Floating surfaces and icon hints
 
-- Menus, context menus, anchored panels and search surfaces use the §12 square radius-0 surface with NieR corner brackets, thin borders and only `--shadow-floating`; dialogs (`--shadow-dialog`) are reserved for modal confirmation or genuinely blocking flows.
+- Menus, context menus, anchored panels and search surfaces follow [Graphite floating containers](graphite-workspace.md#corners-by-role) with `--shadow-floating`. Reserve dialogs and `--shadow-dialog` for modal confirmation or blocking flows. The square surface and bracket motif belong to the original theme.
 - No tooltips on hover or keyboard focus, including shared tooltip overlays and native `title` bubbles (user, 2026-09-12; supersedes the tooltip allowance in ADR-0034, whose other decisions still apply).
 - 자동 태그 chip details open in a small popover on click or keyboard activation; they never appear on hover, and the same text may remain in `aria-description`.
 - Keep `aria-label` and keyboard-accessible naming; supplementary text may use `aria-description`. Keep real headings and dialog titles.
@@ -173,7 +177,7 @@ Normal film/video library tiles are flat posters. Physical-media cases are a sep
 
 ### Detail hero
 
-For details with a backdrop: use the chosen original backdrop as the wide background, overlap the foreground cover/package, fade only the background layer broadly into the body, and never blur/darken the whole artwork to manufacture contrast. Preserve user/provider artwork roles. Without a background, ordinary game/film detail collapses to compact cover + title/info. The accepted manga/AV work stage is an explicit exception (2026-10-02): a faint blurred current-volume cover or AV jacket sits behind the crisp object. A back chevron left of the detail title exits the detail (Escape/back behave the same).
+For ordinary details, use the chosen backdrop at full width with a crisp foreground package. Keep user and provider artwork roles intact. Without a backdrop, ordinary game and film details can collapse to a compact identity block. Follow the separate [viewer background rules](works-viewer-design.md#viewer-background) for artwork fallback, privacy and studio mode. The back chevron, Escape and Back return from the detail.
 
 ### Work-stage interaction (2026-10-02)
 
@@ -184,11 +188,11 @@ Wheel on PC and pinch on tablet zoom the object from 0.6× to 2.5×; retain drag
 - Do not fill the bottom bar with asset counts or generic “drag files here” text just because space exists.
 - Show real ingestion/progress/error state when it matters (status center).
 - Empty state: use a faint 32px icon and one line; add a button only when there is a real next step.
-- Avoid repeating area names, subtitles and counts already evident from the Top Deck, index or content.
+- Avoid repeating area names, subtitles and counts already evident from the sidebar or header.
 
 ### Home, memo and ledger
 
-The current [DESIGN.md §3 and §12](../../DESIGN.md) contract uses the Home month calendar, day memo/ledger and compact cards/Transfer tools. Notes keeps one shared plain Text/To-do editor with section operations, without Markdown rendering; use `notes/memo/` and `notes/ledger/`. Tablet adapts the same parts for touch, portrait, long press and sheets.
+Follow the [Home layout](../../DESIGN.md#home-accepted-2026-10-02) for the month picker, date panel and saved-image filter. The card pack sits under quick memo on the left. Keep 오늘의 픽 at the bottom of the date panel. Manage transfers in 전송 and ledger entries in 메모. Keep the plain Text and To-do editor with section operations in `notes/memo/` and the ledger in `notes/ledger/`.
 
 ## 12. Responsive and desktop constraints
 
@@ -206,18 +210,19 @@ Keep state with the feature that owns it; the shell relocates controls and prese
 
 | Responsibility | Current entry points (`_tools/app/src/`) |
 | --- | --- |
-| Shell / Top Deck / contextual index | `layout/WorkspaceChrome.tsx`, `WorkspaceNavigation.tsx`, `MorePanel.tsx`, `navigationEntries.tsx`, `ViewToolbar.tsx`, `WindowControls.tsx` |
+| Shell, sidebar and contextual index | `layout/WorkspaceChrome.tsx`, `layout/WorkspaceNavigation.tsx`, `layout/MorePanel.tsx`, `layout/navigationEntries.tsx`, `layout/ViewToolbar.tsx`, `layout/WindowControls.tsx` |
+| Home calendar and date selection | `home/HomeView.tsx`, `home/HomeMonth.tsx`, `home/HomeDay.tsx`, `home/homeMonthModel.ts` |
 | Status center | `layout/StatusCenter.tsx` |
-| Search | `layout/CommandPalette.tsx`, `ChromeSearch.tsx`, `SearchSurface.tsx` (Online Catalog), owning browser query state |
-| Anchored settings / floating UI | `shared/ui/AnchoredPanel.tsx`, `Menu.tsx`, `ContextMenu.tsx` |
+| Search | `layout/CommandPalette.tsx`, `layout/ChromeSearch.tsx`, `layout/SearchSurface.tsx` (Online Catalog), owning browser query state |
+| Anchored settings / floating UI | `shared/ui/AnchoredPanel.tsx`, `shared/ui/Menu.tsx`, `shared/ui/ContextMenu.tsx` |
 | Shared list scrubber | `shared/ui/scrubber/` (tablet wrappers import the same implementation) |
 | Memo / ledger | `notes/memo/`, `notes/ledger/` |
 | Date display | `shared/displayDate.ts` |
 | Classification / Albums | `classification/ClassificationSidebar.tsx` |
-| Asset controls / gallery / selection | `assets/AssetToolbar.tsx`, `AssetBrowser.tsx`, `AssetGallery.tsx`, `GalleryDisplaySettings.tsx`, `SelectionBar.tsx` |
-| Collection browser / details | `collections/CollectionBrowser.tsx`, `CollectionCard.tsx`, `physical/`, type detail components |
-| Manga local / online catalog | `manga/MangaBrowser.tsx`, `OnlineCatalogBrowser.tsx` |
-| Tokens and layout CSS | `styles/tokens.css`, `global.css`, `chrome.css`, `styles/controls.css` |
+| Asset controls, gallery and selection | `assets/AssetToolbar.tsx`, `assets/AssetBrowser.tsx`, `assets/AssetGallery.tsx`, `assets/GalleryViewMenu.tsx`, `assets/SelectionBar.tsx` |
+| Collection browser and viewer | `collections/CollectionBrowser.tsx`, `collections/CollectionCard.tsx`, `collections/physical/`, `collections/work/WorkExhibit.tsx`, `collections/favorites/FavoriteIndex.tsx` |
+| Manga sources and bookmarks | `manga/MangaBrowser.tsx`, `manga/MangaToolbar.tsx`, `manga/OnlineCatalogBrowser.tsx`, `manga/SomiBrowser.tsx`, `manga/BookmarkSourceSwitch.tsx` |
+| Tokens and layout CSS | `styles/graphite-tokens.css`, `styles/graphite.css`, `styles/tokens.css`, `styles/chrome.css`, `styles/controls.css` |
 
 Do not paste comparison HTML into React, duplicate feature state in the shell, or create a second settings/search persistence model.
 
@@ -227,7 +232,7 @@ Before accepting a PC UI change, ask:
 
 - Does media still dominate the first glance?
 - Did the change add a second route to an existing command without a real UX reason?
-- Does selection remain distinct from focus, and is only the most specific level a slab?
+- Do matching controls share the sidebar's radius, alignment and state treatment? Does focus remain visible on a selected control?
 - Do menus preserve geometry/scroll, and does the docked information panel preserve scroll/selection while the grid moves aside?
 - Does the screen still work with long Korean/Japanese names and narrow windows?
 - Did a flat Asset or poster accidentally inherit collectible shadow/3D?

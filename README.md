@@ -14,15 +14,17 @@ through the Cloud API, and a browser collector saves media while browsing.
 | Cloud API | Serve shared library reads, authoritative changes, captures, releases, cards, and transfers | FastAPI server and object storage | [Cloud reference](docs/agents/cloud-capture.md) |
 | Browser collector | Capture media, translate text/images, process YouTube subtitles, and insert library images into Arca Live posts | Chromium MV3; desktop browsers and supported Android extension browsers | [Lakomics Companion](extension-list/README.md) |
 
-The original inventory covers source at `2e8db984` (2026-10-22). Navigation, Archive
-and Private Vault status were reconciled against `efdac804` on 2026-12-12.
+The original inventory covers source at `2e8db984` (2026-10-22). The 2026-12-15
+review checked navigation, Home, Asset date filters, Collection presentation
+and Manga against the working tree. Other entries retain their earlier scope.
 Installed clients and deployed services may differ.
 Features are for **PC and tablet** unless marked otherwise. Connection,
 publication, provider credentials, or a running PC may be required as stated.
 
 ### Find your way
 
-- On PC, the Top Deck opens 홈, 에셋, 컬렉션, 망가, 서고, 메모 and 전송. Use 찾기 (Ctrl+Q) or 더보기 for other destinations.
+- On PC, the Graphite sidebar opens 홈, 에셋, 컬렉션, 망가 and 서고. The tools at the bottom include 메모, 전송 and 더보기. The middle of the sidebar follows the current area.
+- Choose 통합 검색 to open Find. Ctrl+Q opens the current Manga search editor when available and otherwise opens Find. An open modal keeps its own keyboard handling.
 - On the tablet, use 카탈로그 for online manga and 더보기 for additional destinations.
 - Use Find (찾기) to jump to a Work, folder, character, tag, artist, note, menu, or settings section by name, with Korean initial-consonant matching.
 - Search the current area from its search control, or narrow Find results with its scope choices.
@@ -44,10 +46,10 @@ for imported Assets remains in use.
 ### Calendar and things to check
 
 - Browse a Sunday–Saturday month grid of saved images and game, movie, anime, and linked manga releases; select a day to inspect its entries.
-- Write a selected-day memo, add or edit ledger entries, and inspect the monthly total; subscriptions and wishlist lists start folded.
+- Select the month heading to jump to a year and month. Switch between 월간 달력 and 일정 목록 on PC. Write a date memo in the day panel on PC or the day sheet on tablet. Manage ledger entries and subscriptions in 메모.
 - Korean lunar/election holiday dates are supplied for 2026–2027; later years need an updated holiday table.
-- See collected-image counts by date and reopen the corresponding Assets from the calendar.
-- See ledger payment reminders alongside releases and open their associated note; daily cards sit beside the compact Transfer column.
+- Choose 저장한 이미지 to open only images collected on the selected local day. This stays separate from the date-heading preference in Assets.
+- See payment reminders alongside releases. On PC the card pack sits below 빠른 메모 in the left sidebar. 오늘의 픽 offers 망가, 비디오 and 쇼츠 at the bottom of the date panel when privacy mode is off.
 - Open Today's tasks (오늘 할 것) to reach character confirmation, similar-image review, Unsorted Assets, pending captures, or received AV codes where applicable.
 - Check server/device connection summaries and open the relevant destination when work is waiting.
 - Open character Confirmation (확인) on PC; tablet confirmation appears when the PC has published the review capability and candidates.
@@ -58,16 +60,15 @@ for imported Assets remains in use.
 - Receive a daily pack at the 05:00 reset and a bonus pack after saving 50 images that day; resume an unfinished keep step.
 - Collect cards made from registered characters and library images, with rarity, duplicate counts, levels, and serial numbers.
 - Browse Card Album (카드 앨범) by series and rarity and inspect the rarities owned for each character.
-- Open a card full-screen on PC and tablet; use original-Asset/character-folder links on PC where available.
+- Open a card full-screen on PC or tablet. Follow the original Asset or character link when the card has an available destination.
 - Move unwanted cards to the album's own Trash and restore them there, separately from Asset Trash.
 
 <a id="quick-memo-and-kept-links"></a>
 ### Quick memo, links, and transfer
 
 - Write in Quick memo (빠른 메모) without leaving Home and keep it with synchronized Notes data.
-- Open Link keeping (링크 보관) from More or Find, paste a URL, retain its title/available preview, and reopen it; PC also supports dropping, copying, and removing links.
-- Browse all kept links or only image links and import available images with Images to Assets (이미지를 에셋으로) — PC-only expanded link tools.
-- Drop files onto Home's Transfer tile (전송) to send them to another device — PC-only; a Home file drop is a transfer action.
+- Open 링크 보관 from More or Find to save, copy, reopen or remove a link. Filter to links with images on either client. PC also accepts dropped links and can import available images with 이미지를 에셋으로.
+- Open 전송 for file transfer. On PC, drop files into that view. Home does not accept file imports.
 
 ## Library and Assets (에셋)
 
@@ -86,7 +87,7 @@ for imported Assets remains in use.
 ### Browse, filter, and select
 
 - Browse all Assets, Unsorted, recent saves, Likes, classification folders, Albums, and character galleries.
-- Switch Waterfall (폭포수)/Equal-height rows (같은 높이), adjust thumbnail density, and browse images grouped by date.
+- Switch between 폭포수 and 같은 높이, adjust thumbnail density and use 보기 → 날짜 구분 for chronological galleries. The switch applies to newest and oldest order, including lists below folder shelves.
 - Sort by newest, oldest, Likes, or random order, and reshuffle the random view.
 - Filter images/videos and square/landscape/portrait proportions, use available video-length controls, and clear filters from their active chip.
 - Jump through long lists with the scrubber's date or position feedback.
@@ -198,7 +199,7 @@ for tablet reads and the PC's recognition responsibilities.
 - Group supported shelves by device/year or leave them ungrouped; sort by release date, added date, or title.
 - Search Work titles and filter by an exact personal rating or Unrated (미평가).
 - Pull a book/case out from its shelf, turn it, or open its details.
-- Open Work artwork/facts, turn/zoom and open/close a supported 3D book/case, or reset to Front (정면으로).
+- The Work viewer starts with 아트워크 when an eligible image is available and privacy mode permits it. Choose 스튜디오 for a neutral background. Turn, zoom and open supported books or cases and use 정면으로 to reset the view.
 - Browse manga volume covers/spines, game platform cases, AV jackets, and movie posters/backdrops.
 - Create/edit a Work through the available Collection forms; tablet creation requires Collections authority capability.
 - Rate a Work in half-star steps out of five, leave a memo, and edit its type-specific personal record.
@@ -230,7 +231,7 @@ for tablet reads and the PC's recognition responsibilities.
 
 ### Favourite characters
 
-- Open Characters (캐릭터) beside Showcase to curate favourite characters in your own order; this is separate from the four Work types.
+- Open 캐릭터 from Collections to curate favourite characters in your own order. In the PC character index, narrow the list by 분류함 or 시리즈 and open profiles from 다가오는 생일. These entries are separate from the four Work types.
 - Choose representative images and open a profile, related Works, and automatically gathered character Assets with cover-to-detail transitions.
 - Add a character by name without an Asset character; link it to an Asset character later. Paste or drop a cover image on PC.
 - Newly imported cover-only images stay out of Asset lists, counts, search and Home. Reusing an existing Asset as a cover keeps it an ordinary Asset.
@@ -266,6 +267,14 @@ See [Works boundaries](docs/agents/lakomics-works-handoff-v2.md) and
 
 ## Manga catalog and reader
 
+The expanded PC Manga sidebar lists **카탈로그 → 소미 → 로컬 → 북마크**. The tablet offers the online sources and bookmarks in 카탈로그. See [Manga navigation](docs/agents/manga-index-contract.md) and [Somi state](docs/agents/somi-state-contract.md).
+
+### Bookmarks and Somi
+
+- Choose 전체 to browse Catalog and Somi bookmarks side by side. Choose 카탈로그 or 소미 to give one source the full width. The last choice is remembered on the client.
+- Sign in to 코네 to browse 소미. A leading × identifies a saved post known to be unavailable. A routine refresh only covers the posts it checks. On PC, use 소미 더보기 → 전체 목차 다시 점검 to revisit older posts.
+- A connection error alone does not mark a post as gone. Catalog entries have no equivalent removal signal.
+
 ### Local Manga (로컬 망가)
 
 - Choose a Manga Root (망가 폴더) in PC Settings and browse existing series without turning page files into Assets.
@@ -287,7 +296,7 @@ See [Works boundaries](docs/agents/lakomics-works-handoff-v2.md) and
 
 ### Reader controls
 
-- Read local manga on PC or Online Catalog manga on PC and tablet in the full-screen reader.
+- Read local manga on PC and supported Catalog or Somi content on PC and tablet.
 - Navigate pages horizontally, open page/overview controls, zoom/pan, and show/hide controls.
 - Set PC reading direction, cover-alone behavior, margins, and page gaps in reader options.
 - Read one page in tablet portrait or Japanese two-page spreads after the cover in landscape, with pinch zoom/bounded pan.
@@ -327,7 +336,7 @@ See [Works boundaries](docs/agents/lakomics-works-handoff-v2.md) and
 
 ### Transfer (전송)
 
-- Send arbitrary files from Transfer, Home's tile, or file/folder pickers independently of Asset import.
+- Send files from 전송 independently of Asset import. Use the file or folder picker or drop files into the PC Transfer view.
 - Send folders as one ZIP, inspect progress, retry failures, cancel supported work, and open received files.
 - Transfer directly over LAN/Tailscale when reachable, with server relay fallback, and inspect the route in Transfer.
 - Receive while the Android app is open into Downloads, or send from another app's Android share sheet.
@@ -369,15 +378,12 @@ runs in a separate extension-capable browser such as Helium.
 - Open X's recommendation gallery, filter popularity/artist affinity, collect feed images, hide cards, and reset learned preferences.
 - Save from X's photo-viewer translation bar or retry a capture when Retry (재시도) is offered.
 
-### Text, page, and image translation
+### X and image translation
 
-- Automatically translate X posts into Korean with links/mentions and an expandable original.
-- Translate selections into Korean, translate-and-copy Japanese/English, or replace selected input text from the context menu.
-- Translate a page in place or below its original and switch back to original text.
-- Translate image text with numbered regions/positioned notes, inspect original/Korean lines, copy results, and toggle originals.
-- Save from the image translation surface with translated lines/positions for later viewing in Lakomics.
-- Use two-finger hold or edge-drag translation on touch devices and the selection Translation (번역) chip where offered.
-- Choose models/keys/fallbacks and a shared term dictionary, inspect AI usage by feature, and clear caches in options.
+- Translate supported X posts into Korean, preserve mentions and links and expand the original text.
+- On desktop, choose 이미지 번역 in the browser's own image menu. Configure its model, display style and site exclusions separately from other translation features.
+- Inspect original and translated text regions and save supported results with the image. See [image translation and browser menus](extension-list/README.md#image-translation-and-browser-menus).
+- Check usage by feature. Old selection and page translation charges can still appear in usage history.
 
 ### YouTube subtitles and local ASR
 
@@ -391,9 +397,7 @@ See [local ASR setup](_tools/asr/README.md); this service is PC-only.
 
 ### Context menu and Arca Live picker
 
-- Open the custom menu on supported HTTP(S) pages/frames, selections, links, images, and media; Shift+right-click keeps the browser menu.
-- Copy links/images, download pages/posters/current video frames where allowed, or send AV codes through Cover lookup (표지 찾기).
-- Exclude sites or disable the menu; protected pages, DRM/CORS, and site handling can limit actions.
+- Keep the browser's native context menu and shortcuts. On HTTPS pages, choose 표지 찾기 for selected text. Image translation uses the image action in the originating frame. Site restrictions may prevent those actions.
 - Open Arca Live's post-editor image panel via toolbar or Alt+Shift+L; choose a folder/character/group, browse random or newest images, load more newest results, and insert selections.
 - Search folders/characters in one flat list with Up/Down/Enter; use the docked desktop panel or portrait tablet sheet.
 - The picker tries the PC connection first and falls back to the paired server; tablet uses the server relay. Unpublished PC-only changes need publication before they appear through the server.
@@ -410,7 +414,7 @@ See the [collector guide](extension-list/README.md) for gestures and pairing.
 - Toggle case/book sounds on PC and tablet; change application zoom, library location, and Manga Root on PC.
 - Choose Windows animation behavior or Always on (항상 켜기) in PC settings, then restart to apply changes.
 - Enable Saving mode (절약 모드) manually or after configured PC inactivity to reduce heavy work, then return gradually to normal.
-- Inspect running/queued imports, media preparation, character work, and synchronization in the PC Work panel (작업).
+- Inspect progress and problems in 상태 in the PC sidebar. The label changes with activity.
 
 ### Trash and backups
 
@@ -419,12 +423,14 @@ See the [collector guide](extension-list/README.md) for gestures and pairing.
 - Metadata recovery does not replace missing originals. Full-database snapshot restore is fenced after server authority adoption; use only the recovery actions available for the active library and follow the [migration guide](docs/operations/pc-migration.md).
 - Inspect server recovery points and available replica/replication repair controls in PC advanced settings; snapshot controls may be unavailable under active authority.
 
-### Statistics and optional play
+### Desktop pet (PC only)
 
-- Open Statistics (통계) for counts, original/derivative sizes, most-opened media/Works, and recent activity — PC-only.
-- Choose Play FAULT (FAULT로 플레이) in supported character/gallery views to play with eligible library images — PC and tablet, subject to privacy/content restrictions.
+- Open 설정 → 바탕화면 펫 to choose a pet, import a pet ZIP, preview motion, adjust size or change playback.
+- Enable the Lakomics option to react to active jobs in 상태. See the [pet settings](_tools/app/src/pet/DesktopPetSettings.tsx).
 
 ## Paused / not available
+
+- The older Statistics panel and FAULT launcher are absent from the current PC and tablet navigation. Historical release notes and retained native code describe earlier support.
 
 - Natural-language image search (NL-SEARCH-001) is paused since 2026-10-17; retained captions, embeddings, routes, and code do not make it available.
 - Reading manga files inside Collections, File Workshop, Web Radar, catalog series grouping, and cross-device text/URL transfer remain backlog work.

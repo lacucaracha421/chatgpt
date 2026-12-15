@@ -2,9 +2,9 @@
 
 Current scope amendment — 2026-10-22: the v6 prototype is historical product context, not the current visual prescription. Kakao supports multiple selected store series (up to 40), part-relative numbering/ranges and range cleanup without changing Work/Volume/Edition identity. Favourite characters are a curated view beside Showcase, including manual entries and cover-only images; they are not a fifth Collection type. Existing Assets reused as covers remain ordinary Assets.
 
-> Status: current product/architecture/UX reference. Current documentation checkpoint: 2026-10-22 at `2e8db984`. This is not a backlog.
+> The original architecture checkpoint was 2026-10-22 at `2e8db984`. The viewer and character index notes reflect the 2026-12-15 working tree. Treat release and device acceptance as separate evidence.
 > Retained product/interaction reference: `docs/prototypes/lakomics-works-v6-reference.html`.
-> Current PC/tablet visual/UX rules: `DESIGN.md` §12 and `docs/agents/pc-design-reference.md` (2026-09-29), with type-specific presentation in `docs/agents/works-viewer-design.md`. Historical Lab/Works prototypes do not override the domain/ownership contracts below.
+> Use the [Graphite sidebar reference](graphite-workspace.md#left-sidebar-reference) for control appearance, the [shared foundation](../../DESIGN.md#12-foundation-pc-and-tablet) and [PC design reference](pc-design-reference.md) for interaction, and [Works presentation](works-viewer-design.md) for each medium. Historical prototypes do not override the ownership contracts below.
 
 ## Product boundary
 
@@ -47,6 +47,8 @@ Provider/local artwork used for covers, hero images, backdrops, screenshots, log
 Cache artwork locally for fast/offline Collection presentation without polluting the Asset Library. Only explicit user import/promotion should turn it into an Asset.
 
 Different presentation roles may use different artwork; game hero/main artwork is independent from the smaller package/cover image.
+
+The [viewer background](works-viewer-design.md#viewer-background) defaults to 아트워크 when available. Switching to 스튜디오 changes the presentation only. A cover shown as a fallback leaves the selected hero and backdrop records untouched.
 
 ## Manga
 
@@ -91,6 +93,16 @@ A future physical-media/Blu-ray/DVD presentation is a separate intentional prese
 
 Type-specific browsing remains the default. Do not add a mandatory mixed all-Works grid that ignores incompatible media proportions without a clear user benefit.
 
+In **컬렉션 → 캐릭터**, the PC workspace sidebar and the tablet character list use the same [FavoriteIndex](../../_tools/app/src/collections/favorites/FavoriteIndex.tsx) and [filter model](../../_tools/app/src/collections/favorites/model.ts).
+
+| Section | Behavior |
+| --- | --- |
+| 분류함 | Show 전체 and populated top-level containers with counts. Changing the container clears the series selection. |
+| 시리즈 | Count series within the chosen container. Selecting a series narrows the grid while the available series stay visible. Select it again to clear. Include named manual series. |
+| 다가오는 생일 | Show birthdays from today through the next 30 days for the filtered characters, nearest first. Each row opens that character's detail. Omit the section when empty. |
+
+Filtering changes the visible list only. A reorder inside that list preserves the positions of hidden entries. Keep this personal selection separate from Asset character registration, recognition and Showcase membership.
+
 Showcase is a personal exhibition:
 
 - membership is manual;
@@ -110,7 +122,7 @@ Implement richer shelf/display modes only after reusable presentation primitives
 
 ## Online Catalog boundary
 
-The Online Manga Catalog is separate from Works/Collection provider bindings. Heliotrope/VPS catalog work belongs to the online-catalog architecture and must not silently create or mutate Collections, bookmarks, or reading progress outside their owned data paths.
+The [Manga browser](manga-index-contract.md#sources-and-bookmarks) and [Somi](somi-state-contract.md) own their respective bookmarks. A saved post or catalog work does not create a Collection, Volume or provider binding. Keep reading state within its owning reader.
 
 ## Implementation cautions
 

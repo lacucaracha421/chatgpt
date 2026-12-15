@@ -1,7 +1,30 @@
 # Shared Manga index
 
-Source contract for Manga round slice 6. Deployment, production migration and
-native/device acceptance are separate operations; this document does not authorize them.
+The original slice 6 contract covers catalog pins and frequent entries. The
+navigation notes below reflect the 2026-12-15 working tree. Deployment,
+production migration and native or device acceptance remain separate operations.
+
+## Sources and bookmarks
+
+On PC, use **카탈로그 → 소미 → 로컬 → 북마크** in the expanded
+[Graphite sidebar](graphite-workspace.md#left-sidebar-reference). Keep the
+same order in the toolbar when the index is hidden. Tablet uses **카탈로그 →
+소미 → 북마크**. Local folders and archives belong to the PC.
+
+Both clients use [BookmarkSourceSwitch](../../_tools/app/src/manga/BookmarkSourceSwitch.tsx)
+inside 북마크. Start with **전체** unless the device remembers a choice.
+
+| Choice | Visible content |
+| --- | --- |
+| 전체 | Catalog bookmarks on the left and Somi bookmarks on the right, each with its own count and scroll position. Keep catalog bookmarks usable when Somi needs login. |
+| 카탈로그 | The catalog bookmark list with its catalog filters and edition controls. |
+| 소미 | Saved Somi posts with the Somi reader and [availability markers](somi-state-contract.md#post-availability). |
+
+Keep the current list visible until its replacement is ready. Preserve the
+catalog index when switching to Somi and back. Scope pin counts, frequent tags
+and artists to catalog data, even in 전체. The two bookmark stores, identities,
+sync protocols and readers remain separate. The tabs do not change the HTTP
+contract below.
 
 ## HTTP contract
 
@@ -85,8 +108,8 @@ Shift+F10 provides the equivalent pin action for a keyboard.
 The removable `name ×` chip sits directly above the list. It remains visible when
 the sheet closes and leaves the search draft intact. The existing quoted namespace
 grammar adds one condition with AND, parenthesizing typed expressions. Index search
-uses latest order rather than a time-limited popularity window; clearing restores
-the selected browse sort.
+uses latest order when browsing the catalog. Bookmarks keep their own sort.
+Clearing the condition restores the selected browse sort.
 
 Frequent counts start from live authority bookmarks and probe the immutable published
 catalog, counting distinct works per exact tag/artist identity. They respect the
@@ -110,7 +133,9 @@ network-restored and visible safety retries resume delivery.
 - PC: migration `0119_manga_index_pin_sync.sql`; library `manga_index_sync.rs`,
   `manga_index_sync_tests.rs`, `manga_index.rs`, `manga_index_tests.rs`, `db.rs`,
   `mod.rs`, `authority_pass.rs`, `restore_guard.rs`; cloud `client.rs`.
-- Shared UI: `src/manga/MangaPinIcon.tsx`, `MangaIndex.tsx`.
+- Shared UI under `_tools/app/` uses `src/shared/ui/PinIcon.tsx` and
+  `src/manga/BookmarkSourceSwitch.tsx`. The PC source list and index live in
+  `src/manga/MangaToolbar.tsx`, `MangaBrowser.tsx` and `MangaIndex.tsx`.
 - Tablet: `mobile-client/Catalog.tsx`, `CatalogSettings.tsx`, `Catalog.css`,
   `CatalogIndex.tsx`, `CatalogIndex.test.tsx`, `mangaIndexPins.ts`, `useMangaIndex.ts`.
 - Android: `NetworkPolicy.java`, `NetworkPolicyTest.java`. The platform-free test

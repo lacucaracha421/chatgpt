@@ -17,6 +17,8 @@ Lakomics를 구현하거나 수정할 때 다음 규칙을 적용합니다.
 
 ## 공통 UI
 
+For Graphite, use the [expanded left sidebar](graphite-workspace.md#left-sidebar-reference) as the visual reference for equivalent controls. Follow [corners by role](graphite-workspace.md#corners-by-role) and the [shared foundation](../../DESIGN.md#12-foundation-pc-and-tablet). Check the actual background, clipping layer and token scope when a portal or screen override changes the result.
+
 - 우클릭 메뉴, 팝오버, 대화상자, 알림, 버튼, 입력란은 공통 UI Module의 Interface를 사용합니다.
 - 같은 목적의 UI를 새로 만들 때 간격, 색상, 키보드 조작, 포커스 처리, 열고 닫는 동작을 복사하지 않습니다.
 - 기존 공통 UI로 표현할 수 없으면 먼저 그 Interface에 필요한 변형을 추가하고, 특정 화면 전용 구현은 실제로 동작이 다를 때만 만듭니다.
@@ -28,7 +30,7 @@ Every data view follows `DESIGN.md` §12 "No flash on change". Check it when bui
 
 - A filter, scope, sort, folder or item change keeps the current content until the next first page/result arrives, then swaps once; stale content is `inert`, not dimmed. Do not reset list/page/data state to empty on such a change, and do not remount the view through a changing `key`.
 - A skeleton appears only on a screen's first load. Images swap through `StableImage` (the element that loaded the next image is the one shown); hide a loading element with inline style, never the `hidden` attribute. Video seeks hold the last good frame.
-- No fade or slide on content switches.
+- Keep folder changes on PC immediate once ready. Preserve the existing [shared transitions](../../_tools/app/src/shared/motion/viewSwap.ts) for segments and searches, the tablet gallery fade and the [motion rules](../../DESIGN.md#10-motion과-성능). A transition must preserve visible content until the replacement is ready. Respect reduced motion.
 - `src/shared/noFlash.test.ts` ratchets the patterns that caused past flashes (resets to empty, `<img hidden>`); a new occurrence fails. A deliberate reset (a different screen's first load, unmount) carries a `no-flash-ok: <reason>` comment on the same line. Lower the baseline with `UPDATE_NOFLASH_BASELINE=1` when a count goes down.
 - The native views use WebView2 on Windows and WebKitGTK on Linux. Report which view was inspected. Browser and jsdom checks can miss native flashes.
 
@@ -66,14 +68,14 @@ git ls-files --others --exclude-standard -- <task paths>
 Replace BASE/HEAD with verified revisions and quote paths for the actual shell; use literal pathspecs for filenames containing wildcard characters. When processing filenames programmatically, use NUL-delimited Git output. Read relevant untracked files directly: ordinary `git diff` does not include their contents. Do not stage files just to review them or read ignored secrets/generated output without a concrete authorized need.
 
 4. Inspect surrounding code and contracts needed to evaluate the changes. Separate task-owned work from pre-existing or concurrent edits; do not silently attribute the whole dirty tree to one agent. Include renames/deletions and their dependent references.
-5. Supply the reviewer with the requirements, exact BASE/HEAD, included paths/layers, relevant untracked files, exclusions, and available evidence. Use a supported reviewer if available; otherwise perform the same review inline and disclose that it was not independent.
+5. Review inline by default. When independent review is permitted and the risk warrants it, supply the reviewer with the requirements, exact BASE/HEAD, included paths/layers, relevant untracked files, exclusions and evidence. Identify the review scope and whether it was independent.
 6. At the end recheck HEAD/status and relevant file contents (or hashes) against the review snapshot. If they changed during review, revisit only the affected findings and evidence. A clean status alone does not prove an unchanged snapshot.
 
 Use read-only Git inspection such as `show`, `log`, and `diff`; no fetch, checkout, worktree creation, index changes, or test-generated writes in a strictly read-only review. Missing historical objects are a coverage limit, not permission to fetch or mutate.
 
 ## Writing tests
 
-A test earns its place by catching a realistic regression in our own behaviour. The user rejects tests of the "don't travel to America because America might collapse" kind (2026-10-16); a cleanup removed them in `57358118`. Do not add:
+Before adding a case, identify the user action or supported input, the regression it could expose and the gap in existing coverage. Start with the smallest relevant existing check. Prefer one representative case per distinct risk. The cleanup in `57358118` records the original 2026-10-16 decision. Skip the following patterns.
 
 - **Impossible situations.** Hostile input on purely local paths, absurd sizes or counts the product never produces (`u64::MAX` cursors, trillion-won amounts, 20-digit ids), clocks jumping years, malformed responses from our own server that its validation already refuses (for example classification parent cycles), or the same corrupt-storage case repeated in every file. One representative fallback case is enough.
 - **Text pins.** Exact CSS values, durations, easing curves, class names, generated script text, or "this source file contains `<Component`" checks. They break on harmless edits and catch no bug. Test the behaviour instead, or nothing.
@@ -81,7 +83,7 @@ A test earns its place by catching a realistic regression in our own behaviour. 
 - **Duplicate matrices.** The same rejection table copied across routes that share one parser; test the shared parser once and keep only route-specific cases.
 - **Defensive code for such tests.** Production branches whose only trigger is an impossible situation.
 
-Still write tests for real risks this project has hit: data loss and crash-safe journals, sync/authority conflicts, credentials, path traversal on files received from other devices, server auth and ownership, no-flash behaviour. A source-reading check is acceptable only when it encodes a standing user design rule that jsdom cannot observe (no Home entrance motion, no edge-stripe state marks, reduced motion present, tablet touch-target size), and it should assert just that rule. Ratchet baselines fail only when a count rises.
+Keep coverage for real risks such as data loss, recovery, sync conflicts, credentials, untrusted file paths, server access control and blanking during navigation. Exercise failures with safe fixtures. For purely visual changes, inspect the rendered view when practical and report the scope. Avoid new checks that pin source text or styling. Existing guards can require baseline updates even for a decrease, as in the no-flash check above.
 
 ## Verification evidence
 
@@ -103,7 +105,7 @@ The full runners execute PC and tablet Vitest, both TypeScript checks, workspace
 The default timeout is 900 seconds per group (`CHECK_TIMEOUT_SECONDS`). Both runners warn below 20 GiB free and default to two Cargo jobs. Set `SERVER_PYTHON` to override the server interpreter under `server/lakomics-api/.venv` (`Scripts/python.exe` on Windows, `bin/python` on Linux). They use installed dependencies and the working tree, including current edits. Native UI, device and production checks need separate evidence.
 
 Run `bash scripts/clean-build-caches.sh` to preview reclaimable Rust build caches;
-add `--apply` only when ready to delete the listed directories. It accepts only the
+add `--apply` only with explicit approval to delete the listed directories. It accepts only the
 app's `target/debug/incremental`, side directories under that `target` other than
 `debug` and `release`, and incremental directories under
 `~/.cache/lakomics-native-check/target`. Side and native-check directories must have
@@ -115,10 +117,10 @@ libraries, Git data, node_modules, keystores, APKs, and the main debug/release o
 
 ## Performance work
 
-1. Pick a user-visible path (for example, opening the viewer, scrolling a large Library, first thumbnail on the tablet) and record a baseline on the real platform before changing code.
+1. Reproduce the reported interaction before changing code. Distinguish first entry, return visits and refresh. Measure repeated runs under matched conditions on the target platform when available. If the target is unavailable, state the limit and use a representative fixture for the part it can measure.
 2. Choose a metric that is deterministic enough to compare run to run: render/commit counts per interaction, function or query counts, layout recalculations, bytes transferred, or instruction counts. Wall-clock milliseconds are what users feel and belong in the report, but they are too noisy to be a pass/fail gate on their own.
 3. Confirm the metric moves with real latency on that path before relying on it; drop a metric that does not.
-4. After a verified improvement, lock it with a test or check whose threshold only tightens. A later change that raises the metric fails until it is justified and the threshold is deliberately updated.
+4. Add a regression check only for a credible gap with a stable metric. Keep existing thresholds tight and justify any deliberate change to them.
 5. Report before/after numbers with platform and conditions. Browser or fixture numbers do not prove native Tauri or Galaxy Tab performance.
 
 ### How to measure
@@ -133,16 +135,11 @@ node _tools/app/scripts/native-check/run.mjs --perf _tools/app/scripts/native-ch
 (cd _tools/app && node scripts/perf/run.mjs --out /tmp/pc-perf.json)
 # Tablet jsdom counts; device adb collection is documented in android/tools/PERFORMANCE.md.
 (cd _tools/app && npm run mobile:test -- --maxWorkers=2 --reporter=verbose mobile-client/perf.test.ts mobile-client/Collections.perf.test.tsx mobile-client/thumbnailWarm.perf.test.ts)
-# Windows main PC, real release app: attach over WebView2 DevTools (long tasks, CPU profile,
-# process CPU/memory, scroll frame times). Recipe in _tools/app/scripts/perf/README.md.
-(cd _tools/app && node scripts/perf/windows-session.mjs --seconds 30 --cpu-profile --scroll)
 # Local synthetic server instance only; never a production target.
 (cd server/lakomics-api && timeout 300 .venv/bin/python tools/poll_benchmark.py --runs 200 --json /tmp/server-perf.json)
 ```
 
-The Linux native kit does not run on Windows. On the Windows main PC, measure the real release
-app with the opt-in `LAKOMICS_PERF=1` timing log plus `scripts/perf/windows-session.mjs`
-(see the [Windows session recipe](../../_tools/app/scripts/perf/README.md#windows-session-release-app-on-the-main-pc)).
+The Linux native kit requires Linux. For a Windows release session follow the [Windows setup and cleanup steps](../../_tools/app/scripts/perf/README.md#windows-session-release-app-on-the-main-pc) for the opt-in timing log and WebView2 DevTools. In a second PowerShell session in `_tools/app/`, run `node scripts/perf/windows-session.mjs --seconds 30 --cpu-profile --scroll`.
 
 Native output is `perf.json` + `perf.md` (interaction/settle durations, motion rAF p50/p95
 and jank, supported long tasks/heap, sampled process CPU/RSS). Native and PC commands

@@ -1,8 +1,8 @@
 # Lakomics Design Language
 
-> [Graphite workspace](docs/agents/graphite-workspace.md) is the current PC design reference for navigation, typography, spacing and controls. Graphite uses the shared foundation in section 12 with its own role tokens and tablet sizing.
+> **Graphite appearance** follows the [expanded PC left sidebar](docs/agents/graphite-workspace.md#left-sidebar-reference). Match the same control across screens using [corners by role](docs/agents/graphite-workspace.md#corners-by-role), type, spacing and state colors. These rules take precedence over older visual examples in this document.
 > 상세 구현 기준은 `docs/agents/pc-design-reference.md`를 따른다. 매체별 Works 문법은 `docs/agents/works-viewer-design.md`를 따른다.
-> Spacing, type, radius, colour roles and shared controls for **both PC and the Android tablet** are defined in section 12 (Foundation, decided 2026-09-28); where an older line below disagrees, section 12 wins.
+> **Shared behavior** follows [section 12](#12-foundation-pc-and-tablet) for PC and tablet. Its original visual measurements remain applicable to retained screens outside Graphite.
 > Previous PC examples using the Top Deck and [Cassettepunk surfaces](docs/agents/theme-cassettepunk-spec.md) apply only to retained screens outside Graphite.
 
 Lakomics는 Windows와 Linux PC, Android tablet에서 장시간 사용하는 개인 미디어 아카이브다. 이미지·영상과 작품이 화면의 주인공이며, 앱 chrome은 자료를 찾고 정리하고 다시 감상하기 위한 조용한 도구여야 한다.
@@ -29,26 +29,28 @@ Lakomics는 Windows와 Linux PC, Android tablet에서 장시간 사용하는 개
 
 ## 3. PC shell
 
-Graphite uses a collapsible navigation sidebar with 홈, 에셋, 컬렉션, 망가 and 서고, followed by the active index and a bottom row of tools including 메모 and 전송. The shared title row holds contextual actions. Follow the [Graphite toolbar rules](docs/agents/graphite-workspace.md#toolbar). The older shell notes below document the prior layout.
+Graphite uses a collapsible left sidebar. Place 통합 검색 and the five main destinations (홈, 에셋, 컬렉션, 망가 and 서고) above the active index. Keep 메모, 전송, status and 더보기 in the bottom tool row. Use the [Graphite toolbar](docs/agents/graphite-workspace.md#toolbar) for contextual actions. Preserve the active view and selection when the sidebar closes.
 
-- Use the contextual index for Asset classifications and Albums, Manga sources and Archive folders. Collections use the full content width without a sidebar; 쇼케이스 and 발매 캘린더 (manga: 신간) sit in the section bar's one row (see Collections shortcuts below) and open the existing PC views. Collection types, Asset kinds, Manga sources and Notes kinds use the shared section bar. Collections have no Library/Showcase mode. Manga can hide its sidebar from its header and restore it from the top bar; remember the choice per area and keep catalog search reachable.
-- **Section bar (user, 2026-10-01):** the shared bar sits at the start of the list and scrolls away on both PC and tablet. Once off screen, the top-bar title reads `<area> · <section> ⌄`. On PC, resting the pointer on the top bar for 150 ms drops the bar below it; it closes 300 ms after the pointer leaves both the top bar and the section bar. Clicking the title toggles it. Sort/view controls remain at the bar's right. Merging the section bar into the top bar as one row was considered and declined; scroll-direction auto-hide remains rejected.
-- **Tablet shade (user, 2026-10-01):** pull down the top bar or tap its title to reveal the section bar; picking a section or scrolling the list closes it. The pull-down shade is retained without bounce. Collections shortcuts (쇼케이스, 발매 캘린더 / 신간) are icon + count buttons in the same row (see Collections shortcuts below; this replaced the former second shortcut row on 2026-10-02) and travel with the bar in the shade; on PC they open existing views rather than tablet overlays. References: `docs/prototypes/section-bar-20261001/README.md` and `docs/prototypes/collection-shortcuts-20261001/README.md`.
-- **Collections shortcuts (amended 2026-10-22):** one section-bar row on PC and tablet: type tabs, 쇼케이스, 캐릭터 (no count), and 발매 캘린더 or 신간 where supported. A single 보기 menu owns sort, personal-rating filter, layout and density/spine size. This supersedes the second shortcut row and separate sort/rating controls.
+- **Assets and Archive** use their respective classification and Album trees or linked external folders. Keep external folders separate from managed Assets.
+- **Collections** put types under 분류 and shortcuts under 둘러보기. The [character index](docs/agents/lakomics-works-handoff-v2.md#collection-browsing-and-showcase) supplies filters, series and upcoming birthdays. Keep 보기 controls near the content. The [Work viewer](docs/agents/works-viewer-design.md#viewer-background) defaults to 아트워크 when available.
+- **Manga** keeps [sources and bookmark choices](docs/agents/manga-index-contract.md#sources-and-bookmarks) accessible from the toolbar when its index is hidden. Keep the source selection, list position and active search intact during the move.
+- **Tablet** uses bottom navigation and the shared section controls. For screens with a collapsible section bar, reveal it by tapping the title or pulling down. Earlier PC section bar timing and shortcut layouts belong to the [retained prototype](docs/prototypes/section-bar-20261001/README.md).
 - 본문 위에는 얇은 위치/창 영역만 남기고 예전의 전체 수평 toolbar를 중복하지 않는다.
-- 검색은 평소 돋보기 아이콘만 보인다. 검색을 지원하는 화면에서만 실제 입력 surface를 연다.
+- Keep the sidebar's global search distinct from the active view's search. Show contextual search only where supported.
 - The Asset toolbar holds the title, search and 보기; sort and tile size belong inside 보기. Opening this menu preserves gallery geometry, scroll and selection. The information panel is a separate docked surface (§7).
 - 화면별 정렬·필터·관리 기능은 그 문맥에 가장 가까운 인덱스나 임시 surface에 둔다. 빈 toolbar를 유지하기 위해 기능을 복제하지 않는다.
 - 창 제어는 한 곳에만 둔다. 입력·메뉴·슬라이더가 native drag region으로 오인되지 않아야 한다.
-- **Top bar (2026-10-02):** no square mark before any screen title. Index section labels and selection marks retain their own roles.
-- Anchor 더보기 to its Top Deck trigger. Outside click and Escape close the panel.
-- **찾기 (Ctrl+Q):** Rank names by the current area: Assets prioritizes characters/folders/Albums, tags and artists; Collections prioritizes Works (current type first); Manga prioritizes manga Works; Notes prioritizes notes; the menu area prioritizes menus. Keep scope chips and five-item recent history. An empty query shows supported screen search, attention actions and recent items. See [Find priority](docs/prototypes/find-priority-20261013/README.md).
+- Keep titles free of decorative marks. Anchor 더보기 to its own trigger. Close it on outside click or Escape.
+- **Find** opens from 통합 검색. Ctrl+Q also opens Find unless a modal owns input or the active Manga surface provides its own search editor. Preserve search scopes, recent history and ranking by current area. See [PC search](docs/agents/pc-design-reference.md#5-search).
 
 <a id="home-accepted-2026-10-02"></a>
-### Home (amended 2026-10-22)
+<a id="home-amended-2026-10-22"></a>
+### Home (updated 2026-12-15)
 
-- Use compact daily tools and a Sunday–Saturday month calendar. A day memo shows as the first bar in its cell (its first line, on the calendar memo face). The selected day shows saves/releases, a memo and ledger entry/edit controls; the month total respects privacy hiding. Subscriptions and wishlist start folded.
-- Daily cards and Transfer share the compact side column on PC; tablet adapts the same pieces for touch and portrait. Quick memo remains available; kept links are reached through More/Find.
+- **Left sidebar** holds 발매 캘린더, 신간 and 카드 앨범, followed by 빠른 메모 with the daily card pack below it. The quick memo is independent of the selected date.
+- **Calendar** uses a Sunday–Saturday grid. Select the month heading to choose a year and month. PC also has 일정 목록. Let long Korean titles use the available lines before truncation. Keep a volume label or amount intact and move it below the title when space permits. The PC workspace omits the old summary footer. The tablet can show a monthly subscription estimate in the calendar header.
+- **Date panel** shows the selected date once, releases, 저장한 이미지 and the date memo. The saved count opens the same local day and image set used for that count, from local midnight up to the next local midnight. Preserve the user's ordinary gallery filters for later. Use the day sheet on tablet.
+- **Today's picks** sit below the scrollable right column on PC. Hide 오늘의 픽 in privacy mode. Use 메모 for ledger management and 전송 for file transfers.
 - The separate release calendar keeps its same-day cover blocks (see Release calendars below); Home uses the month grid. Korean lunar/election holidays are supplied for 2026–2027.
 - Collectible cards belong to their album/Trash, independent of Asset Like. Favourite characters belong beside Showcase, with ordered covers, profiles, related Works and gathered Assets; manual entries and cover-only images do not become another Work type or ordinary Asset gallery content.
 - Keep attention actions available without restoring Continue/On Deck or a dominant Recent/revisit gallery. Current source is not a new device acceptance record.
@@ -57,31 +59,30 @@ Graphite uses a collapsible navigation sidebar with 홈, 에셋, 컬렉션, 망�
 
 카드보다 **명도 차이 → 1px separator → 간격 → typography** 순으로 계층을 만든다.
 
-- Radius has four steps (section 12): 0 media tiles and floating menus/dialogs · 2 marks (badges, checkboxes, covers, 5px menu marks) · 4 controls and rows · 8 tablet bottom sheets.
+- Graphite uses `--radius-control` for ordinary rows and controls. See [corners by role](docs/agents/graphite-workspace.md#corners-by-role) for marks, media, floating surfaces and joined edges.
 - dialog: 필요할 때만 더 큰 surface와 shadow.
 - shadow는 실제로 떠 있는 menu/dialog/drag preview와 의미 있는 collectible object에만 쓴다.
 - 일반 grid tile, toolbar, settings row, sidebar section에 장식용 shadow를 퍼뜨리지 않는다.
 - glassmorphism, 장식용 gradient, 큰 rounded card, pill 모양 배지·버튼, 강한 glow는 사용하지 않는다. The one round control is the toggle switch (section 12).
-- NieR-motif exception: current-location selection may use square corners, a hard 1px ivory echo offset 3px right/down, and a small dark square mark at the right end of the selected row. There is no ivory square cursor outside or to the left of the row. The echo masks its interior with the actual panel background; blurred/decorative shadows remain banned. Index section labels may use a small square and a fading 1px hairline.
+- Retained NieR screens alone may use the square selection, offset echo and section marks described in the original foundation.
 
 ## 5. Typography와 색
 
 - Font (2026-09-28, replaces SUIT + Barlow): Pretendard for Korean and Latin text on PC and tablet. Japanese keeps Yu Gothic UI/Meiryo as fallback.
 - Ordinary UI numbers use Pretendard (user, 2026-09-29; Rajdhani retired): large standalone numbers take the `number` type role, and every numeric role uses tabular figures.
 - 폰트 파일과 라이선스를 앱에 포함해 오프라인에서도 표시한다. Segoe UI/Malgun Gothic은 폴백으로 유지한다.
-- Type sizes follow the four roles in section 12 (PC title 20 · body 15 · meta 12 · number 24). The 2026-09-08 sizes 13/16/18 are legacy and are removed as screens migrate.
+- Use [Graphite measurements](docs/agents/graphite-workspace.md#local-measurements) and the tablet type overrides. The original four roles in section 12 describe retained screens.
 - 설정 → 일반의 앱 전체 배율은 80·90·100·110·125·150%를 지원하며 기본값은 100%다. WebView 배율로 모든 UI와 미디어를 함께 조절하고, 이 PC의 UI 설정에 저장해 다음 실행에도 적용한다.
 - monospace는 경로·ID·timestamp 같은 실제 기술 값에만 제한한다.
 - 사용자 폴더/앨범 이름을 uppercase로 바꾸지 않는다.
-- dark neutral surface가 기본이며, accent는 선택·primary·checked/on·NEW에만 쓴다. Focus는 blue `--color-focus`다.
+- Use semantic colors for selection, primary actions and checked controls. Keep keyboard focus visible in `--color-focus` in both themes.
 
 ## 6. 선택과 컨트롤
 
 선택의 역할을 구분한다.
 
-- **Current location / slab**: the most specific navigation location uses `--color-sidebar-selection` / `--color-accent` with `--color-on-accent`, square corners, and `--selection-echo` (`--selection-echo-surface` on the standalone Settings surface). A selected row carries its own small dark mark (`--selection-mark-size`) at the right end; never add a separate ivory square to the left of or outside the row. Retain existing inner markers such as Classification tree icons. Blurred/decorative selection shadows remain banned.
-- **Parent context / tint**: when a parent level and a more specific child are both current, only the child keeps the slab. Within a screen the parent (for example, a Notes scope) uses `--color-selection-context` with `--color-selection-context-text`; hover uses `--color-selection-context-hover`; no echo or mark. Collection type, `신간`, `발매 캘린더` and update-provider destinations remain slabs.
-- **Index section labels**: follow §12's faint `meta` role and add a 5px square (`--color-section-mark`) followed by a fading 1px hairline (`--section-label-rule`).
+- **Graphite navigation** follows [rows and states](docs/agents/graphite-workspace.md#rows-and-states). Use a neutral selected fill and stronger text for the current row. Keep context, filters, media selection and keyboard focus distinct.
+- **Retained navigation** keeps the original slab and parent tint only where the older theme is active. Preserve classification icons and user colors.
 - **복수 선택 필터**: 중성 회색 면, 반복 사각 표식 없음. 누런/올리브 selection은 사용하지 않는다.
 - **Asset selection (2026-10-02):** use the shared selected-image treatment and a check only on selected tiles. Do not show a select circle, including on hover (`f901c437` supersedes the first calm-grid mockup). Keep keyboard focus separate from selection.
 - keyboard focus는 selection과 별도 상태다. focus가 이동했다고 선택으로 보이거나, 선택 때문에 focus가 사라지면 안 된다.
@@ -95,11 +96,11 @@ PC 자산 기본 보기는 **수집일별 masonry/waterfall**이다. justified r
 
 - Preserve intrinsic image ratios. Tiles show the image only: no filename, creator or timestamp caption, including on hover; metadata belongs in the information panel and accessible descriptions.
 - The only routine media badge is video duration, such as `▶ 0:42`; hide it on very small tiles. The heart appears on hover and remains visible in the likes view; selection keeps its check (§6).
-- Date headings are small muted text without a rule; counts appear on hover. Use the same local `collectedAt` date for grouping and sorting, and show the date in the scrubber bubble.
-- Sidebar counts appear for selected or hovered entries; folder-group add/more controls appear on hover. Show the folder shelf only at a folder's top level, never stacked above date headings.
+- In newest or oldest order, 보기 → 날짜 구분 controls headings for each local collection day. Keep the preference when switching to another order, where headings are unavailable. Use the same local `collectedAt` date for grouping, sorting and the scrubber. Render small muted headings without a rule and show counts on hover.
+- Sidebar counts appear for selected or hovered entries. Folder-group add/more controls appear on hover. Show the folder shelf only at a folder's top level. The date switch applies to all chronological galleries, including the organizer and galleries below shelves.
 - The information panel docks beside the grid and pushes it aside; `I` toggles it. Preserve scroll/selection while the visible tiles move into place (§10).
 - **Information panel contents (user, 2026-10-05):** the image comes first, alone and at the panel's full width (its own aspect ratio, height capped, never cropped; a video shows its still and length; the privacy mask applies). Then the artist (name, handle, 작가 페이지) and the record under a `기록` section label as hairline rows with tabular values (게시물, 게시, 파일, 가져옴, 폴더), then the tags. Inside the viewer the panel leaves the image out. The tablet's gallery info sheet follows the same order with touch sizing.
-- **Series and character folders (user, 2026-10-05)** use the plain-folder pieces: a click focuses, the docked panel and its remembered state are shared, the viewer and tile controls are the same, and date headings stay off under the series shelf. Character-only actions (이 캐릭터에서 빼기, 분류 다시 시작) plug into the selection bar and viewer. Tablet character galleries have the plain gallery's selection mode.
+- **Series and character folders** share the plain folder's click focus, docked panel preference, viewer, tile controls and date grouping. Character-only actions (이 캐릭터에서 빼기, 분류 다시 시작) plug into the selection bar and viewer. Tablet character galleries have the plain gallery's selection mode.
 - The heart and membership in the designated 마음에 들어요 album are the same state on PC and tablet. Adding/removing membership sets/clears the heart; the designated album cannot be deleted. A same-named ordinary album does not acquire that role. Each tile heart acts on that tile even when other assets are selected.
 - Dense scrolling has no hover scale, pointer-tracked tile transform or decorative per-tile shadow.
 
@@ -123,7 +124,7 @@ Reference: [accepted calm Asset grid](docs/prototypes/assets-calm-20261002/READM
 
 ## 9. Floating surface와 tooltip
 
-- menu, context menu, popover, 보기 설정과 dialog는 §12를 따른다: radius 0의 square surface와 NieR corner brackets, 같은 얇은 경계 언어를 쓴다.
+- Follow [corners by role](docs/agents/graphite-workspace.md#corners-by-role) for Graphite menus, context menus, popovers, view options and dialogs. Preserve the dismissal and focus rules below.
 - 파괴적 확인은 dialog, 즉시 선택은 menu/popover로 역할을 나눈다.
 - 커서를 올리거나 키보드 focus를 옮겼을 때 뜨는 tooltip은 사용하지 않는다. 공통 tooltip과 HTML `title` 말풍선 모두 포함한다.
 - 아이콘 버튼의 `aria-label`과 키보드 조작은 유지한다. 추가 설명은 필요하면 `aria-description`으로 제공하고, 화면에서 필요한 안내는 실제 내용이나 클릭해서 여는 surface에 둔다. A necessary explanation goes behind a single ⓘ help button at one side (section 12, Words).
@@ -136,7 +137,7 @@ Reference: [accepted calm Asset grid](docs/prototypes/assets-calm-20261002/READM
 - Motion은 90/140/200 ms 역할을 따른다: 작은 feedback, open/close, screen transition 순서이며 `--ease-standard`와 no bounce를 쓴다. The accepted motion set below (2026-10-02) adds longer screen-level moves.
 - No bounce or overshoot and no looping decoration. A critically damped spring (no overshoot) is allowed where the accepted set names it; entrance motion is limited to a list's first load and to tiles arriving by refresh (First appearance, below).
 - **Exception (user, 2026-10-05): the "toggle pop".** Turning ON an affection toggle — 좋아요 heart, bookmark / 관심, 쇼케이스, AV favorite — squashes the icon, overshoots and settles (~420 ms on `--spring-gentle`) with six dots bursting ~15 px in the on colour; turning OFF only dips (~180 ms, no burst). It plays only when the control actually shows the new state after a user action, never on load or refresh, and not under reduced motion. Shared helper: `src/shared/motion/togglePop.ts`. No other control may overshoot.
-- **Exception (user, 2026-10-18): the Home 전송 icon.** The 전송 tile on Home (PC and tablet) shows only its icon, with no list of sends. While a send is on its way the icon becomes a spinning arrow (1.2 s per turn, shown only after 400 ms). A failure that happens while Home is open shakes the warning mark once (about 3 px, 420 ms) and warms the tile face toward the danger colour (900 ms). After that the mark stays still with the one line 보내지 못했습니다, and the reason is in the tile's name and tooltip. A send waiting for the receiver shows a still clock. With reduced motion, the icons do not move. Shared piece: `src/home/TransferMark.tsx`.
+- The 2026-10-18 Home transfer tile motion belongs to the retained `TransferMark` component. Current Home has no dedicated file transfer tile. Keep send progress and recovery in 전송.
 - **Accepted motion set (user, 2026-10-02; choices "ABAD+ABAB" in `docs/prototypes/motion-2026-10-02.html`, PC and tablet):**
   - Curves: `--ease-standard` for small feedback and open/close; `--ease-sheet` = `cubic-bezier(.32,.72,0,1)` for screen and sheet moves; `--ease-spring` = a critically damped spring sampled as CSS `linear()` (fallback `cubic-bezier(.22,1,.36,1)`).
   - Area/tab switch (A): the old view stays until the new one is ready (no blank), then the new view replaces it at once without cross-dissolve or rise (user 2026-10-04: overlap looked like an afterimage).
@@ -160,20 +161,20 @@ Reference: [accepted calm Asset grid](docs/prototypes/assets-calm-20261002/READM
 - 모든 곳에 아이보리/베이지를 칠해 NieR 테마처럼 만들기.
 - fake retro, scanline, 기계 HUD, 과도한 Persona식 장식.
 - media 비율을 희생하는 획일적 crop.
-- Avoid duplicate actions across the Top Deck, local index and content header.
+- Avoid duplicate actions across the sidebar, local index and content header.
 - prototype 수치·가상 데이터·임시 레이블을 production contract로 하드코딩.
 
 디자인 판단이 애매하면 **alignment, hierarchy, state clarity, media visibility**를 장식보다 우선한다.
 
 ## 12. Foundation (PC and tablet)
 
-Decided with the user on 2026-09-28 from `docs/prototypes/design-foundation-20260928/` (`index.html`, `part2.html`). PC and the Android tablet share one foundation; they differ only in size. Values are tokens in `_tools/app/src/styles/tokens.css` (PC) with tablet overrides in `_tools/app/mobile-client/mobile.css`; shared control styles live in `_tools/app/src/styles/controls.css`. Use the role tokens, never raw numbers.
+The original foundation was agreed on 2026-09-28 using `docs/prototypes/design-foundation-20260928/`. Use [shared controls](_tools/app/src/styles/controls.css) and base [tokens](_tools/app/src/styles/tokens.css). Graphite applies [role tokens](_tools/app/src/styles/graphite-tokens.css) and [tablet overrides](_tools/app/mobile-client/graphite.css). Use the [sidebar reference](docs/agents/graphite-workspace.md#left-sidebar-reference) to resolve any visual conflict.
 
 **PC first, tablet follows (user, 2026-09-29).** The PC is canonical. A screen is (re)designed on the PC first from the shared components; anything it lacks becomes a new shared component or variant, not a screen-local copy; the tablet then ports the finished screen with the same components and differs only where the tablet needs it (touch targets, portrait width, gestures, bottom sheets). When one client changes a shared screen, the other follows in the same round. On the tablet the foundation CSS (`mobile.css`, which imports tokens and controls) is loaded before any screen stylesheet (`mobile-client/main.tsx`), as on the PC, so a screen rule wins over a shared rule of equal specificity; screen CSS positions shared components but does not restyle their colour or size.
 
 ### Direction
 
-Decided 2026-09-28 from `part4.html` (option B): **Swiss order, macOS manners, NieR signature.**
+Graphite keeps the alignment, keyboard behavior and restrained motion of the original direction. The following three visual references document the 2026-09-28 design for retained screens.
 
 - **Swiss order (structure):** strict left alignment and grid, strong size contrast (large numbers, small quiet meta), hairline dividers instead of boxes, one accent colour. Works in the dark theme: slightly warm off-white text, ivory as the single accent.
 - **macOS manners (behaviour, never the skin):** dense tidy menus with faint shortcut hints on the right, almost no explanatory text, short soft motion, full keyboard control, settings apply immediately. No traffic-light buttons, translucency, blue selection or SF look-alikes.
@@ -181,7 +182,7 @@ Decided 2026-09-28 from `part4.html` (option B): **Swiss order, macOS manners, N
 
 ### Spacing
 
-Steps are **4 · 8 · 12 · 16 · 24 · 32** (`--space-1/2/3/4/6/8`). The closer the relationship, the smaller the step.
+Use [Graphite row spacing](docs/agents/graphite-workspace.md#rows-and-states) within controls and lists. General layout steps are **4 · 8 · 12 · 16 · 24 · 32** (`--space-1/2/3/4/6/8`). The closer the relationship, the smaller the step.
 
 | Step | Use |
 | --- | --- |
@@ -192,11 +193,11 @@ Steps are **4 · 8 · 12 · 16 · 24 · 32** (`--space-1/2/3/4/6/8`). The closer
 | 24 | between sections, tablet screen side gutter |
 | 32 | large top/bottom page space, around empty states |
 
-6, 10, 14, 18 and 20 are off-scale (`--space-compact` and `--space-5` are legacy). 1px lines and 2px media-tile gaps are lines, not spacing. Rows are separated by a 1px line, not extra space.
+Graphite also defines compact gaps and insets by role. Use those tokens for their intended components. In the original layout, adjacent rows use a 1 px separator.
 
 ### Type
 
-Four roles; emphasis comes from weight (600) and colour, not from another size.
+Use [Graphite type roles](docs/agents/graphite-workspace.md#local-measurements) in the current workspace. The table and section naming rule below describe the original four roles.
 
 | Role | PC | Tablet | Use |
 | --- | --- | --- | --- |
@@ -209,21 +210,23 @@ Section names use meta in `--color-faint`. Only showcase/detail hero titles over
 
 ### Radius
 
-0 media tiles, edge-attached surfaces, and menus/popovers/dialogs (they carry the corner brackets) · 2 marks (badges, checkboxes, covers, 5px menu marks; not selection slabs) · 4 buttons, inputs, row cards · 8 tablet bottom sheets (top corners only). 50% only for content that is itself round (a performer face). No pill shapes except the toggle switch.
+For Graphite use [corners by role](docs/agents/graphite-workspace.md#corners-by-role). Ordinary rows and buttons use `--radius-control` throughout the workspace, including hover, selection and focus.
+
+Retained screens use their original scale of 0 px for tiles and floating surfaces, 2 px for marks, 4 px for controls and 8 px for exposed tablet sheet corners.
 
 ### Colour roles
 
-Colour values stay as they are; this fixes where they may appear.
+Graphite uses `--color-selected` and `--color-text` for navigation. The theme supplies the color values.
 
-- `--color-accent` (ivory): selection, the primary button, checked/on state, NEW. Never decoration.
-- `--color-focus` (blue): keyboard focus and the active text input only.
+- Use `--color-accent` for primary actions, checked states and designated highlights.
+- Use `--color-focus` for keyboard focus and the active input.
 - `--color-danger`: delete, failure, errors. `--color-success`: completed/synced states.
 - Surfaces: `--color-bg` page, `--color-sidebar` index/panels, `--color-surface` rows and inputs, `--color-surface-elevated` menus and badges. Text: `--color-text`, `--color-muted` (meta, icons), `--color-faint` (section names, hints).
 - Platform brand colours only inside platform badges; work colours only in artwork.
 
 ### No coloured edge stripes
 
-Do not mark state with a coloured bar along one edge of a block (an accent underline under a chip or button, a left accent bar on a row or card, a top stripe on a panel); the user rejects it as generic AI-looking UI (2026-09-28). Show selection with a face change, text weight/colour, or the existing NieR selection marks.
+Avoid colored edge stripes on controls, rows, cards and panels. Show state through a change in fill, text weight or color. Keep the original NieR marks confined to retained screens.
 
 ### Words
 
@@ -254,15 +257,17 @@ Large blocks (cards, dialogs, the primary button) may combine a face and a borde
 
 ### Controls
 
+The table gives the base sizes and treatments. Apply [Graphite measurements](docs/agents/graphite-workspace.md#local-measurements) in workspace toolbars and keep tablet touch targets.
+
 | Control | PC | Tablet | Shape |
 | --- | --- | --- | --- |
-| Button (`--control-height`) | 32 | 44 | primary (ivory, one per screen or dialog), secondary (face + border), ghost (text only), danger (red text, faint red border); icon buttons are square |
+| Button (`--control-height`) | 32 | 44 | Use one primary action per screen or dialog. Secondary buttons use a fill and border, ghost buttons show text alone, and destructive actions use the danger role. Icon buttons have equal width and height. |
 | Compact button (`--control-height-compact`) | 28 | 36, 44 hit area | toolbars and list headers: no face or border, weight 400, `--color-muted` text with a 16px icon; a face appears only on hover/press |
 | Text input, search, select | 32 | 44 | face only (`--color-surface`), no border, no resting underline; while typing, a 2px `--color-focus` bottom line and square bottom corners; label above in meta; error = red border and one meta line below |
-| Checkbox (`--checkbox-size`) | 16 | 20 | square mark: 1.5px border, radius 2; checked = accent border with an inner solid accent square |
+| Checkbox (`--checkbox-size`) | 16 | 20 | Use the shared checkbox with `--radius-mark` and a distinct checked state |
 | Toggle switch | 32×18 | 40×22 | round track and round knob (the one round control); on = accent track, dark knob |
-| Badge (`--badge-height`) | 20 | 24 | radius 2, padding 0 8, icon 14/16, gap 4, weight 600 meta text; variants: plain (`--color-surface-elevated` + muted text), icon-only (square), count (tabular), scrim (over media), corner (count on an icon), accent (NEW), danger; a tappable tablet badge keeps an invisible 44 hit area |
-| Segmented control | control height | control height | 2–4 filters of the same list; surface track with a sliding ivory thumb, radius 4, selected text weight 600 |
+| Badge (`--badge-height`) | 20 | 24 | Use `--radius-mark`, 8 px horizontal padding, a 16 px icon on tablet or 14 px on PC, a 4 px gap and weight 600 meta text. Keep plain, icon, count, scrim, corner, accent and danger variants. A tappable tablet badge keeps a 44 px hit area. |
+| Segmented control | control height | control height | Use 2–4 filters for the same list. The shared control owns the track and thumb geometry. Use weight 600 for the active label. |
 | Tabs | control height | control height | switch to different content; the selected tab is brighter text at weight 600 (no underline or colour stripe) |
 
 Use a toggle for a single setting that applies immediately; use checkboxes to pick several items that a button then applies.
@@ -277,7 +282,7 @@ Use a toggle for a single setting that applies immediately; use checkboxes to pi
 
 - **Tablet bottom overlay (user, 2026-10-01):** Collections shortcuts open a surface rising from the bottom, leaving about 36px at the top of the screen visible and dimmed. Swipe down, tap outside, ✕ or Back closes it; the underlying list keeps its position. A work opened from the overlay stacks above it and returns to it on Back. The former fold rows above the list are removed.
 
-Menus, popovers and dialogs are square (radius 0) with the NieR corner brackets: 8px L-shapes in `--color-accent`, 2px thick, just inside the 1px border at the top-left and bottom-right corners (drawn as backgrounds so scrolling dialogs do not clip them). A menu may start with a section label (5px square + hairline); items carry a 16px icon, the current choice is weight 600 with a 5px accent square at the right (no slab inside menus), shortcuts sit right-aligned in `--color-faint`, and a related toggle (e.g. newest/oldest) may sit as a segmented control at the bottom. A destructive dialog shows what it affects (up to two overlapping thumbnails) beside a short title; the verb is the button label ("휴지통으로"). Menus open in 140 ms (fade + 4px rise), no bounce.
+Graphite uses the [floating container and row roles](docs/agents/graphite-workspace.md#corners-by-role). Reserve square surfaces and corner brackets for the original theme. Keep menu icons aligned, shortcuts muted and right aligned, and the active choice legible. A destructive dialog shows up to two overlapping thumbnails beside a short title. Use the action verb on the button ("휴지통으로"). Menus fade in and rise 4 px over 140 ms without a bounce.
 
 ### States
 
@@ -305,7 +310,7 @@ Release calendars (PC and tablet, 2026-09-29): covers released on the same day s
 ### Feedback and motion
 
 - **Press (tablet):** the face darkens to `--color-surface-pressed` while pressed and returns immediately on release; no scaling, no lingering pressed state. **Hover (PC):** the face lightens. Keyboard focus is a separate blue outline.
-- **Selected chips:** `--color-filter-selected` face and weight 600; unselected text is muted. Segmented controls use the ivory sliding thumb described above.
+- **Selected chips** use the `--color-filter-selected` face and weight 600. Unselected text is muted. Use the shared segmented control for mutually exclusive choices.
 - **Segmented drag exception:** the selected thumb lifts to scale 1.04 while it is dragged; this is the only scaling press feedback in the foundation.
 - **Motion:** 90 ms small feedback (press, colour), 140 ms open/close (menus, sheets, popovers), 200 ms screen transitions; `--ease-standard`; no bounce, no looping decoration except the skeleton breathing. The accepted motion set in §10 (2026-10-02) defines the longer area switch, first-load appearance, viewer zoom, viewer strip, video strip and shelf pick motions.
 - **Segment switch:** changing a segmented filter (e.g. 전체/게임/영화/애니, 관심) slides the list 16 px in from the side of the chosen segment and fades it from 0.5 in 200 ms, on both clients (tablet `useSegmentMotion`, PC the same values). Exception (user 2026-10-13): the series 미분류/전체 scope switch in 에셋 swaps in one quiet step once the new page is ready, like folder-to-folder moves.
@@ -316,7 +321,7 @@ Release calendars (PC and tablet, 2026-09-29): covers released on the same day s
 
 ### Theme
 
-The default is the current dark neutral ("먹색") with the ivory accent. A light "종이" theme (`#f3f1ec` page, ink-dark selection instead of ivory) is a later Settings option; colours stay token-driven so themes only swap token values (see `part4.html` for the tried palettes).
+Review Graphite in dark mode first. Both dark and light mode use the same geometry and semantic roles. Read the values from [Graphite tokens](_tools/app/src/styles/graphite-tokens.css).
 
 ### Notes and ledger (accepted 2026-10-02)
 

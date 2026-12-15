@@ -8,7 +8,7 @@ Read the smallest relevant set:
 
 - `AGENTS.md`
 - `CONTEXT.md`
-- `DESIGN.md` for UI/interaction work
+- [Graphite appearance](graphite-workspace.md), [shared behavior](../../DESIGN.md#12-foundation-pc-and-tablet) and [PC interactions](pc-design-reference.md) for UI work
 - `docs/adr/README.md` and relevant Accepted ADRs for architecture work
 - `docs/roadmap/lakomics-backlog.md` when the task comes from the current product backlog
 - the relevant subsystem reference under `docs/agents/`
@@ -17,7 +17,8 @@ Useful subsystem references:
 
 - Cloud Capture / cloud sync: `docs/agents/cloud-capture.md`
 - Works / Collection: `docs/agents/lakomics-works-handoff-v2.md`
-- X Collector: `extension-list/AGENTS.md` and `extension-list/README.md`
+- Browser capture, translation and picker work uses `extension-list/AGENTS.md` and `extension-list/README.md`.
+- For Manga, distinguish the [browser index](manga-index-contract.md), [Somi state](somi-state-contract.md) and Collection Works.
 - Catalog changes and deployment/canary safeguards: `docs/agents/catalog-troubleshooting.md`
 - Backup/recovery and PC migration: `docs/operations/pc-migration.md`
 - Review scope and evidence reuse: `docs/agents/implementation.md`
@@ -33,6 +34,8 @@ Useful subsystem references:
     ├── README.md
     ├── agents/       # current subsystem and implementation references
     ├── adr/          # architecture decisions, including superseded history
+    ├── operations/   # platform, backup and recovery instructions
+    ├── research/     # investigations and dated evidence
     ├── prototypes/   # explicitly retained visual references
     └── roadmap/      # living backlog / bug log
 ```
@@ -54,6 +57,8 @@ Use `docs/adr/README.md` as the status index.
 
 - `Accepted`: current decision
 - `Superseded`: historical decision replaced by a later one
-- `Proposed`: not yet final
+- `Proposed` records await a decision.
+- `Retired` records preserve prior scope, including the USB Private Vault.
+- For a partly superseded decision, follow its remaining scope and the linked replacement.
 
 Do not delete superseded ADRs merely to simplify the tree. Preserve intentionally retained investigations, completed rollout evidence, and migration records as well. A plan can be retired through a scoped documentation decision, not automatic cleanup at task completion.

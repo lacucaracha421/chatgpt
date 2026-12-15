@@ -32,17 +32,28 @@ work is done there; the application itself is the same React/Vite + Tauri app as
 
 ## Desktop app
 
-- Dev run: `npm run tauri -- dev` from `_tools/app/`. Never launch `target\debug\lakomics.exe`
-  directly.
-- Release build: the user builds pushed `main` with the desktop shortcut "라쿠믹스 릴리즈 빌드"; the
-  running release (`target\release\lakomics.exe`) does not pick up source changes. Rebuild only when
-  asked.
+- For native development run `npm.cmd run tauri -- dev` in `_tools/app/`. Tauri starts Vite on port 1420. Never launch `target\debug\lakomics.exe` directly. Check the package directory, served frontend and native restart before attributing behavior to an edit.
+- For a requested local release run `npm.cmd run tauri -- build` in `_tools/app/`. The [Tauri wrapper](../../_tools/app/scripts/run-tauri.mjs) selects the main binary and [Tauri configuration](../../_tools/app/src-tauri/tauri.conf.json) runs the frontend build. Wait for the command to exit and verify the requested artifacts under `src-tauri/target/release/` and `bundle/` there, allowing for a custom `CARGO_TARGET_DIR`. Report installation or restart separately. A running instance keeps its loaded code.
+- The desktop shortcut "라쿠믹스 릴리즈 빌드" was used for pushed `main`. A local source build needs no Git write. Check the shortcut target before relying on which checkout it builds.
 - Login start: the Startup-folder shortcut `Lakomics.lnk` runs `C:\laku\autostart\start-lakomics.vbs`
   (outside the repository), which waits up to 3 minutes for `V:` to attach and then starts the release
   build. A second launch of the same build kind exits at once and brings the running window forward
   (`src-tauri/src/single_instance.rs`); dev and release builds do not block each other.
 - Rust formatting rules from `AGENTS.md` apply unchanged (`rustfmt` per changed file, never write-mode
   `cargo fmt`).
+
+For a browser preview with fixtures, use a dedicated PowerShell session in `_tools/app/`. The `dev:preview` npm script uses POSIX environment syntax. Its PowerShell equivalent below keeps `LAKOMICS_PREVIEW` local to the preview and restores the prior setting on exit.
+
+```powershell
+$previousPreview = $env:LAKOMICS_PREVIEW
+try {
+    $env:LAKOMICS_PREVIEW = '1'
+    npm.cmd run dev -- --port 1430 --strictPort
+    if ($LASTEXITCODE) { throw 'Vite preview failed' }
+} finally { $env:LAKOMICS_PREVIEW = $previousPreview }
+```
+
+The [preview configuration](../../_tools/app/vite.config.ts) replaces Tauri calls with browser fixtures. Keep this flag unset for native development and release builds.
 
 ## Server tests
 
@@ -58,15 +69,19 @@ Locate the SDK and Java installation explicitly if they are absent from PATH. A 
 From the repository root in PowerShell 7, verify the local paths before building. Rebuild the frontend first because `android/build.py` packages the existing contents of `android/assets`.
 
 ```powershell
-$env:PYTHON = (Get-Command python.exe).Source
-$sdk = Join-Path $env:USERPROFILE 'AppData/Local/Android/Sdk'
-$jdk = 'C:/Program Files/Eclipse Adoptium/jdk-21.0.12.101-hotspot'
+$python = (Get-Command python.exe -ErrorAction Stop).Source
+$sdk = $env:ANDROID_SDK_ROOT
+if (!$sdk) { $sdk = Join-Path $env:USERPROFILE 'AppData/Local/Android/Sdk' }
+if (!(Test-Path -LiteralPath (Join-Path $sdk 'platforms/android-35/android.jar'))) { throw 'Check ANDROID_SDK_ROOT and SDK 35' }
+$jdk = $env:JAVA_HOME
+if (!$jdk -or !(Test-Path -LiteralPath (Join-Path $jdk 'bin/javac.exe'))) { throw 'Set JAVA_HOME to the installed JDK' }
 Push-Location -LiteralPath _tools/app
 try {
     npm.cmd run mobile:build
     if ($LASTEXITCODE) { throw 'Mobile frontend build failed' }
 } finally { Pop-Location }
-& $env:PYTHON android/build.py --sdk-root $sdk --java-home $jdk
+& $python android/build.py --sdk-root $sdk --java-home $jdk
+if ($LASTEXITCODE) { throw 'APK packaging failed' }
 ```
 
 The ignored local signing keystore is `android/build/debug.keystore`. For an authorized device check, use `platform-tools/adb.exe` under the verified SDK root. The wireless debugging port can change.

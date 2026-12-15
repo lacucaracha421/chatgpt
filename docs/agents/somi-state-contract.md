@@ -1,9 +1,30 @@
 # Somi shared state, version 1
 
 Somi metadata is separate from the catalog and library databases. The server
-lazily creates `data/somi.sqlite3` beside its control database. PC UI reads and
-writes only its existing `somi/somi.db`; it never waits for the server to save a
-bookmark or page. No tablet implementation is included in this step.
+lazily creates `somi.sqlite3` beside its control database. PC uses `somi/somi.db`
+and Android uses its own private `somi.sqlite3`. Both save bookmarks and pages
+locally before cloud reconciliation. These notes reflect the 2026-12-15 working
+tree. Deployment and native acceptance require separate evidence.
+
+## Post availability
+
+On both clients, [북마크](manga-index-contract.md#sources-and-bookmarks) keeps
+unavailable Somi posts visible in 전체 and 소미. Prefix the title with **×**
+and show the 삭제됨 badge. Keep removal available and skip cover requests.
+The ordinary Somi board excludes these posts.
+
+- A successful board refresh can detect a missing post before the reader opens
+  it. Only the range actually checked provides this evidence. **새 글 확인**
+  may miss older removals. **전체 목차 다시 점검** in Somi checks the full list.
+- A bookmark received from another device can arrive before its board entry.
+  Display its saved metadata and wait for a complete local index before treating
+  absence from that index as evidence of removal.
+- Opening a post can return `SOMI_POST_GONE` or `SOMI_NO_IMAGES`. Update the
+  matching bookmark and remove that post from the board. A failed connection,
+  login prompt or missing thumbnail alone leaves availability unchanged.
+
+Availability belongs to the local board index. The cloud bookmark payload has
+no `gone` field. Keep the marker specific to Somi.
 
 ## Authentication and discovery
 
@@ -53,15 +74,16 @@ revision at that page's read snapshot; do not jump to it before applying interve
 pages. The final page's `nextRevision` equals `latestRevision`. A cursor ahead of
 the server returns 409; do not silently advance or discard local changes.
 
-## PC behavior and tablet reuse
+## PC and tablet synchronization
 
-PC first pushes dirty rows, adopts each returned winner, then pulls changes.
+Both clients push dirty rows, adopt each returned winner, then pull changes.
 A failed push keeps its dirty row; a reply cannot acknowledge a more recent local
 edit. Applying a pull page and its cursor is atomic. Cursors are scoped to the
 configured cloud endpoint. Existing reading rows migrate in place with timestamps
 converted from seconds to milliseconds and marked dirty.
 
-Entering Somi and window focus trigger reconciliation at most once per minute.
+Entering Somi, returning focus on PC and resuming on Android request background
+reconciliation at most once per minute.
 Local bookmark changes trigger it immediately. Page writes happen locally on each
 turn; a single background timer waits for four seconds of inactivity before
 reconciliation, and viewer close flushes. Changes arriving during a successful
@@ -76,7 +98,15 @@ never call `article/get`. Covers are saved in the device's existing thumbnail ca
 using board-list cover resolution, without uploading any image to this service.
 
 Only the listed metadata travels to these routes. Cookies, account records,
-images, signed URLs and page addresses stay on the device. A tablet must acquire
-its own kone session and images, reuse this state contract, and keep the same
-local-first, conflict and retry semantics. Deployment and native acceptance are
-separate from implementation and tests.
+images, signed URLs and page addresses stay on the device. Each client obtains
+its own kone session and images.
+
+## Source references
+
+- [PC board and bookmark queries](../../_tools/app/src-tauri/src/somi/index.rs),
+  [PC reconciliation](../../_tools/app/src-tauri/src/somi/shared.rs) and
+  [PC browser](../../_tools/app/src/manga/SomiBrowser.tsx)
+- [Android store](../../android/src/com/lakomics/mobile/SomiStore.java),
+  [Android repository](../../android/src/com/lakomics/mobile/SomiRepository.java)
+  and [tablet browser](../../_tools/app/mobile-client/Somi.tsx)
+- [Server routes](../../server/lakomics-api/somi_state.py)

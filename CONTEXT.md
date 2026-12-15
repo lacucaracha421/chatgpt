@@ -61,6 +61,14 @@ _Avoid_: 평면 키워드, 파일 폴더
 게임·만화·영화·AV 작품을 표지와 타입별 상세 정보로 모아 감상하는 단위다. 표지, 타입, 타입별 메타데이터(작가·감독·연도·점수 등), 대표 이미지를 가지며 속한 자산은 미디어 금고의 기존 자산을 참조한다. 단순한 자산 목록이나 앨범의 다른 이름이 아니다.
 _Avoid_: 작품 (별도 엔티티), 폴더, 앨범, 라이브러리
 
+**망가 (Manga browser)**
+
+A reading area separate from the 만화 type in Collections. The PC browser has 카탈로그, 소미, 로컬 and 북마크. Tablet 카탈로그 groups the online sources and bookmarks. Reading or bookmarking an item does not create a Collection Work.
+
+**소미 (Somi)**
+
+The 코네 board, its locally indexed posts and the associated reader. A Somi bookmark identifies a post. Its availability and saved page follow the [Somi contract](docs/agents/somi-state-contract.md). The combined 북마크 view keeps Somi and Catalog identities separate.
+
 **온라인 카탈로그 (Online Catalog)**:
 원격 망가를 검색하고 즉시 열람하거나 북마크하는 독립적인 탐색 영역이다. 컬렉션의 외부 연결이나 작품 추가 provider가 아니며, 온라인 카탈로그의 북마크·열람 상태는 컬렉션을 생성하거나 갱신하지 않는다.
 _Avoid_: 컬렉션 provider, 컬렉션 가져오기, 로컬 작품 데이터베이스

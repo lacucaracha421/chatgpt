@@ -1,7 +1,19 @@
 # PC / Galaxy Tab feature parity
 
-Living record of features that exist on only one client (PC or Galaxy Tab), why, and whether they are being unified.
-Source: a source-only audit on 2026-10-22 at `9cc31809` (no device or production checks). Update a row when its gap is closed or a decision changes; the backlog item `PARITY-20261022` tracks the implementation batches.
+Use the [current source status](#current-source-status) before treating a difference as open. The original 2026-10-22 audit at `9cc31809` assigned the U, D and I identifiers. Its counts, file line references and proposed batches describe that audit. Later notes within each row preserve the work completed since then.
+
+## Current source status
+
+On 2026-12-15 the following checks compared the working tree. For deployment, device checks and outstanding work, see [PARITY-20261022](../roadmap/lakomics-backlog.md#parity-20261022--unify-features-that-exist-on-only-one-client-2026-10-22). Follow the [Graphite reference](graphite-workspace.md#left-sidebar-reference) for shared controls.
+
+| Area | Current guidance |
+| --- | --- |
+| Home and links | Both clients use the [month grid](../../_tools/app/src/home/HomeMonth.tsx) and year and month picker. The PC day panel and [tablet sheet](../../_tools/app/mobile-client/Home.tsx) open the selected day's saved images. The [tablet link sheet](../../_tools/app/mobile-client/homeTablet/TabletLinks.tsx) supports copy, delete and filtering to links with images (U01). |
+| Assets | [Viewer](../../_tools/app/mobile-client/Viewer.tsx) and [information](../../_tools/app/mobile-client/ViewerInfo.tsx) support saving and sharing ordinary originals, same post navigation, artist links and classification paths (U04, U06–U08). [Album moves](../../_tools/app/mobile-client/AlbumManagement.tsx) and classification root creation (U11–U12) depend on authority. Gallery headings are distinct from the saved day filter. |
+| Collections and cards | [Profile editing](../../_tools/app/mobile-client/favorites/ProfileSheet.tsx), [portrait cropping](../../_tools/app/mobile-client/AvPortraitCrop.tsx) and [card destination callbacks](../../_tools/app/mobile-client/App.tsx) exist on tablet (U18, U20, U29). The shared exhibit starts in 아트워크 when art and privacy allow it. |
+| Manga | PC lists 카탈로그, 소미, 로컬, 북마크. Tablet omits 로컬. The [bookmark switch](../../_tools/app/src/manga/BookmarkSourceSwitch.tsx) offers 전체, 카탈로그 and 소미. 전체 shows both lists. Somi titles get × when the post is known to be unavailable. The [tablet Catalog](../../_tools/app/mobile-client/Catalog.tsx) supports representative editions and reader bookmarks (U23–U24). |
+| Other shared features | Tablet [artist groups and sort](../../_tools/app/mobile-client/ArtistGrid.tsx), [artist detail picks](../../_tools/app/mobile-client/Artists.tsx), [recovery QR](../../_tools/app/mobile-client/Notes.tsx), [text size](../../_tools/app/mobile-client/Settings.tsx) and [Find](../../_tools/app/mobile-client/findData.tsx) supersede the original missing feature descriptions (U14–U15, U25–U26, U28). Text size changes WebView text zoom on the device. |
+| Statistics | The earlier U27 record names tablet and PC statistics panels absent from the current tree. Do not infer a current menu destination from the historical rollout. The [PC statistics module](../../_tools/app/src-tauri/src/library/statistics.rs) still exists. |
 
 Policy (user, 2026-10-22): unless a feature can only work on that PC or that tablet, unify it as far as possible. PC stays canonical for design; the tablet follows in the same round with shared pieces (`AGENTS.md`, `DESIGN.md` §12). Device-bound responsibilities are listed separately in `pc-required-features.md`.
 
@@ -9,7 +21,7 @@ Decisions taken by the controller on 2026-10-22 (product decisions list below): 
 
 ## Findings and counting
 
-**32 Unifiable gaps, 12 Inherently device-bound capability groups, and 10 Already documented as intentional exclusions.** Counts are the individually identified U/D/I rows below, not numbers of buttons or screens. Shared features and documentation corrections are excluded. Several rows intentionally separate a PC processing responsibility from the shareable UI that consumes its results.
+The October audit identified **32 unifiable gaps, 12 device responsibilities and 10 intentional exclusions**. These totals include work subsequently implemented. They must not be used as current outstanding counts.
 
 The largest opportunity is exposing existing data/actions consistently. Folder/Album edits, batch organization, Work creation/editing, provider connections, AV inbox/profile editing, calendars, Notes and cards already exist on both clients. Porting these entire areas again would duplicate working functionality.
 
@@ -21,7 +33,7 @@ Classification:
 
 Evidence is repository-relative `file:line`. For an absence, the citation identifies the inspected counterpart's complete menu, props, command validator, or route surface; it is not a claim that one text search proves absence. Suggested implementation is analysis, not an existing capability. Runtime availability still depends on server capability/configuration/publication.
 
-Policy: `AGENTS.md:31`, `DESIGN.md:346`–360 require PC-first rounds, shared rules/basic parts, shared screen pieces by default, and separate data adapters. Read alongside `docs/agents/pc-required-features.md:8`, `docs/agents/mobile-consumption-ux.md:75`, `docs/roadmap/lakomics-backlog.md:155`, and the README feature list. Prior scope notes in mobile UX are historical and cannot establish current absence.
+See the [repository instructions](../../AGENTS.md), [shared foundation](../../DESIGN.md#12-foundation-pc-and-tablet), [PC responsibilities](pc-required-features.md) and [tablet navigation](mobile-consumption-ux.md#information-architecture). Treat the following area inventories as dated comparisons. Read the implementation notes in each row before opening a new task.
 
 ## 1. Home and kept links
 
@@ -195,7 +207,7 @@ Next (as of 2026-10-23): the remaining open rows are the import family (U03 link
 
 ## Implementable batches and file ownership
 
-These are proposed future changes, not authorization to edit/deploy now. File ownership is disjoint **within each concurrent batch**. Repeated paths across later batches imply serial work. There is one tablet integration owner for `App.tsx` / `Collections.tsx`, avoiding clashes between card, Asset, favourite and AV features. Shared contracts belong to one owner and land before dependent client work. No worker should edit another lane's files.
+This table records the original sequencing and ownership proposal. Batches A–C and the D read projections have implementation records. Review the current backlog and actual file ownership before assigning any remaining work. The proposal grants no permission to edit production data or deploy.
 
 | Batch / dependency | PC-side owner and exact existing-file scope | Tablet-side owner and scope | Server/native owner and scope | Acceptance/risk |
 | --- | --- | --- | --- | --- |

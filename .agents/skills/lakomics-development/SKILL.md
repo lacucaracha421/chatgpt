@@ -17,7 +17,9 @@ Repository paths below are relative to the checkout root. Read applicable `AGENT
 | Android native | `android/src/` | `android/README.md`, native bridge and provider tests |
 | Browser collector | `extension-list/` | `extension-list/AGENTS.md`, `extension-list/README.md` |
 | Cloud API | `server/lakomics-api/` | `docs/agents/cloud-capture.md`, relevant authority modules and tests |
-| Works / Collection | Owning desktop/mobile Collection modules | References below before substantial changes |
+| Works / Collection | `_tools/app/src/collections/` and the corresponding tablet screens | References below before substantial changes |
+| Manga and Somi | `_tools/app/src/manga/`, `_tools/app/src-tauri/src/somi/`, tablet `Catalog.tsx` and `Somi.tsx` | [Manga index](../../../docs/agents/manga-index-contract.md), [Somi state](../../../docs/agents/somi-state-contract.md) |
+| Archive | `_tools/app/src/archive/`, `_tools/app/src-tauri/crates/lakomics-archive/` | [External folders on PC](../../../README.md#archive-서고-pc-only) |
 
 Root `app/` is not the desktop package. Root `mobile/` is not the Android-bundled React client. The legacy `extension/` collector was removed on 2026-09-26; `extension-list/` is the only collector. The Photo Picker PoC `_tools/lakomics-cloudmedia-poc/` was removed on 2026-10-17. Do not redirect an active task to these paths based on an old document.
 
@@ -26,7 +28,7 @@ Root `app/` is not the desktop package. Root `mobile/` is not the Android-bundle
 Use `docs/README.md` as the map:
 
 - Product vocabulary: `CONTEXT.md`; accepted architectural decisions: `docs/adr/README.md` and relevant Accepted ADRs.
-- UI: `DESIGN.md` §12 (the PC and tablet foundation; PC first, tablet in the same round), `docs/agents/pc-design-reference.md`; use the shared components in `_tools/app/src/shared/ui/` and the role tokens.
+- For UI, match the [Graphite sidebar and role tokens](../../../docs/agents/graphite-workspace.md#left-sidebar-reference). Use `DESIGN.md` §12 for shared behavior and `docs/agents/pc-design-reference.md` for interactions. Start with PC and bring supported tablet screens along using the same components.
 - Substantial Works/Collection changes: `docs/agents/lakomics-works-handoff-v2.md`, `docs/agents/pc-design-reference.md`, `docs/agents/works-viewer-design.md`. Historical prototype HTML is not production code to copy.
 - Catalog operations: `docs/agents/catalog-troubleshooting.md`.
 - Windows (main development PC): `docs/operations/windows-desktop.md`; Linux: `docs/operations/linux-desktop.md`; backup and migration: `docs/operations/pc-migration.md`.
@@ -46,7 +48,9 @@ Do not branch application behavior on user-editable names or machine-specific pa
 
 - Follow `AGENTS.md` for scope control, verification, and delegation, and use [ui-ux-pro-max](../ui-ux-pro-max/SKILL.md) for Lakomics UI/UX guardrails.
 
-Run npm commands from `_tools/app/` and Cargo commands from `_tools/app/src-tauri/`; inspect package scripts and installed tools before choosing exact arguments. Select the owning test, not every suite. Use `npm run tauri -- dev` from the active desktop package only when runtime execution is permitted by the host and task. Never launch the debug binary directly.
+Use [repository checks](../../../AGENTS.md#verification) and the [implementation guide](../../../docs/agents/implementation.md). Run npm commands from `_tools/app/` and direct Cargo commands from `_tools/app/src-tauri/`. Run targeted Rust tests through the repository's `scripts/cargo-test.ps1` or `scripts/cargo-test.sh` from the checkout root. Use `npm run tauri -- dev` for authorized native development checks. Never launch the debug binary directly.
+
+For Android packaging, regenerate the React bundle with `npm run mobile:build` in `_tools/app/` before following the [native packaging steps](../../../android/README.md). Check the requested artifact separately from any installation or device check.
 
 Preserve Windows/Linux portability and distinguish static, browser, native desktop, Android device, and production evidence. Existing dev windows must be tied to the current frontend/native build before claiming they show a change. Never test by modifying the active production library or repeating a backfill without separate authorization.
 

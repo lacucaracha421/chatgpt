@@ -1,6 +1,45 @@
 # Graphite workspace
 
-Approved on 2026-12-13 for the Lakomics PC workspace and its shared tablet components. This guide takes precedence over earlier Top Deck and Cassettepunk presentation examples on Graphite screens. Keep the existing product behavior, viewer mechanics, accessibility, motion and data contracts.
+Approved on 2026-12-13 for the Lakomics PC workspace and its shared tablet components. The left sidebar became the visual reference on 2026-12-15. This guide governs Graphite appearance wherever older foundation, Top Deck or Cassettepunk examples differ. Keep the shared [foundation](../../DESIGN.md#12-foundation-pc-and-tablet) for behavior, accessibility, motion and reuse.
+
+## Left sidebar reference
+
+Use the **expanded PC left sidebar** as the reference for controls throughout the app. Compare a new row with **망가 → 북마크**, a tree with **에셋 → folders**, and a filter with **북마크 → 전체 / 카탈로그 / 소미**. Match equivalent controls in the main view, right sidebar, settings and floating menus. Each surface keeps its background, content density and navigation behavior.
+
+### Rows and states
+
+| Part | Default PC treatment |
+| --- | --- |
+| Destination or action row | 32 px high for one line, 7 px corners, transparent at rest. Allow height to grow for a supported second line. Keep a 2 px gap between adjacent navigation rows. |
+| Alignment | Use 12 px horizontal padding for standard links and 10 px (`--graphite-inset-row`) for compact icon lists such as Manga. Keep one inset within a group. Leave 8 px between a 16–17 px line icon and its label. Preserve tree indentation. |
+| Label and count | Use `--type-label` (13 px) at regular weight. Align counts at the trailing edge in `--type-meta` (12 px), muted with tabular digits. Shorten the label first. Reserve room for actions that appear on hover. |
+| Group heading | Use `--type-caption` (11 px), weight 600 and `--color-muted`. Leave 12 px above and 4 px below. Separate groups with space. Use a 1 px divider only at a distinct boundary. |
+| Hover and press | Use `--color-surface-hover` and `--color-surface-pressed` for rows. Keep the row's size, radius, label position and icon alignment fixed. |
+| Current destination | Use one continuous `--color-selected` fill, `--color-text` and weight 600. Preserve selection on hover. Omit offset shadows, corner brackets, extra dots, edge stripes and trailing selection squares. |
+| Keyboard focus | Show the shared `:focus-visible` outline in `--color-focus` even on the selected row. Keep selection independent of focus. A disabled control keeps its geometry and has no hover or press feedback. |
+
+Highlight the current item once per navigation group. In **망가 → 북마크 → 소미**, the area shortcut, destination row and source filter answer different questions. Keep each selection visible. Within one folder tree, highlight the selected folder and use indentation and disclosure controls to show its ancestors. Preserve the separate check treatment for selected media.
+
+The area shortcuts at the top use a stacked icon and caption (46 px high, selected weight 650). The sidebar search and compact Asset destinations are 30 px high. All keep the same control corners. Use the [workspace rules](../../_tools/app/src/styles/graphite.css) and [Manga source list](../../_tools/app/src/manga/mangaGraphite.css) as working examples.
+
+### Corners by role
+
+Choose the role first. Use the [Graphite tokens](../../_tools/app/src/styles/graphite-tokens.css) in shared components. Pixel values below describe the target at default scale. Existing screen overrides may still differ.
+
+| Role | Radius | Examples |
+| --- | --- | --- |
+| Joined edges | 0 | Calendar grid cells, flush pane edges and full-screen surfaces |
+| Flat media | `--radius-tile` · 3 px | Gallery thumbnails and small flat previews |
+| Small marks | `--radius-mark` · 5 px | Badges, checkboxes and small indicators |
+| Framed media | `--radius-sm` · 6 px | Manga cover frame and its image clip |
+| **Interactive controls** | **`--radius-control` · 7 px** | Sidebar and inspector rows, buttons, icon actions, inputs, search, filter chips, segmented tracks and menu rows |
+| Floating containers | `--radius-dialog` · 12 px | Menus, anchored panels, dialogs and the exposed top corners of tablet sheets |
+| Circular shapes | 50% or the component's native shape | Portraits, status dots, calendar date markers and switch knobs. Keep capsule tracks for switches. |
+
+- A 12 px menu contains 7 px choices. A clickable cover keeps its media shape. An ordinary row with a portrait keeps 7 px corners around a circular image. Preserve the silhouettes of physical books, cases and viewer content.
+- Keep the same radius in every state. Let image clips, selection overlays and focus treatments follow the outer shape. Leave the inset thumb geometry to the shared segmented control on each device.
+- Use `--radius-control` for new rows, including selected rows. Existing `--radius-selection` (6 px) and `--radius-md` (8 px) are retained for specific components. Avoid choosing either as a local adjustment to a 7 px control.
+- When updating a mismatched control, correct the shared component or remove its local override. Screen CSS handles placement. Check both clients and portaled menus, which can inherit a different token scope. Keep unrelated screens outside the change.
 
 ## Start with the content
 
@@ -22,7 +61,7 @@ Place the title, count and current scope on the left. Align related controls on 
 - Aim for at most three functional groups. Keep common actions visible. Put secondary options in the existing menu. Preserve focus and predictable tab order when the window narrows.
 - Use the shared segmented control for choices that change the current view, such as media type, time range and note kind. Use a selected icon button for each spatial layout. Use the sidebar for independent destinations.
 - Keep the grid symbol for grid layout and use sliders for view options. Where layout shortcuts are visible, omit the duplicate picker from the adjacent menu. Restore that picker in the menu whenever the toolbar cannot fit the shortcuts. Keep size, rating and sort controls available.
-- Keep global search in the sidebar and on Ctrl+Q. Put a search for the current content near the trailing edge. An inline field can narrow when the window shrinks. Keep its scope, clear action and keyboard behavior intact.
+- Keep global search in the sidebar. Ctrl+Q opens it unless a modal owns input or Manga provides its contextual editor. Put search for the current content near the trailing edge. An inline field can narrow when the window shrinks. Keep its scope, clear action and keyboard behavior intact.
 - Keep the title and controls on a single row. Let a long name truncate before hiding essential actions. Keep action labels intact when an error message wraps. Counts should identify what is being counted.
 
 ## Local measurements
@@ -37,14 +76,15 @@ These are Lakomics CSS pixels at default PC scale. Use [workspace styles](../../
 | Toolbar labels | 13 px, weight 500, selected segment 600 |
 | Counts and metadata | 12 px with tabular digits where values change |
 | Captions | 11 px for secondary detail |
-| Standard button and segment | 28 px high. The segment track includes padding and a border around this hit area |
-| Control corners | 7 px radius |
-| Spacing | 4, 8, 12, 16 and 24 px by role |
+| Toolbar button and segment | 28 px high. The segment track includes padding and a border around this hit area |
+| Spacing | Use the shared 4, 8, 12, 16 and 24 px steps for layout. Use the named Graphite gap and inset tokens for compact controls and lists. |
 
 Use the same labels, selection states, control order and shared components on tablet where the feature exists. Keep [tablet sizing](../../_tools/app/mobile-client/graphite.css), touch targets, bottom navigation, portrait scrolling and gestures.
 
 ## Review
 
-Compare affected views at 1120 × 705 and 1360 × 820 in the PC preview. Check a collapsed sidebar or a narrow toolbar when it changes which controls are available. Verify the active selection, label alignment, focus return and overflow in the affected workflow. Run the focused behavior tests for changed interactions. For styling alone, inspect the rendered view.
+Compare affected views at 1120 × 705 and 1360 × 820 in the PC preview. Start with the sidebar open. Compare the same role side by side at rest, on hover, selected and with keyboard focus. Inspect the computed radius, height, padding, label baseline and fill if they differ. Check the visible background and its clipping layer. A matching token on the wrapper alone can hide a different inner radius.
+
+Check a collapsed sidebar or a narrow toolbar when it changes which controls are available. Verify focus return and overflow in the affected workflow. Run the focused behavior tests for changed interactions. For styling alone, inspect the rendered view.
 
 Apple references include [Toolbars](https://developer.apple.com/design/human-interface-guidelines/toolbars), [Segmented controls](https://developer.apple.com/design/human-interface-guidelines/segmented-controls) and [Search fields](https://developer.apple.com/design/human-interface-guidelines/search-fields).

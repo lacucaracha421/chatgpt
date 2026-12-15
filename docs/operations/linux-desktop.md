@@ -1,13 +1,11 @@
 # Linux desktop bring-up
 
-Linux desktop development uses the existing React/Vite + Tauri application:
+The canonical Linux checkout is `/home/laku/chatgpt`. Start at the repository root, verify the checkout and use the installed dependencies. Reserve `npm ci` for authorized setup. Choose the command for the task.
 
 ```sh
-cd _tools/app
-npm ci
-npm run build
-cargo check --manifest-path src-tauri/Cargo.toml
-npm run tauri -- dev
+(cd _tools/app && npm run dev:preview)    # Browser fixture on port 1430
+(cd _tools/app/src-tauri && cargo check) # Native compile check
+(cd _tools/app && npm run tauri -- dev)  # Native development with Vite
 ```
 
 Install the Tauri v2 Linux build prerequisites for the distribution (including
@@ -69,14 +67,16 @@ For isolated manual verification, use an empty test library and separate
 loading a previously remembered production library. Never use production data
 for bring-up tests. Launch with `npm run tauri -- dev`, not a debug executable.
 
-Focused checks from `_tools/app/` (so Cargo selects its pinned toolchain):
+Run focused checks from the repository root. The [Rust wrapper](../../scripts/cargo-test.sh) runs Cargo in the owning crate with process checks, a timeout and a log. The last command exercises the installed system FFmpeg and its encoders.
 
 ```sh
-cargo test --manifest-path src-tauri/Cargo.toml --lib linux_
-cargo test --manifest-path src-tauri/Cargo.toml --lib library::ingestion::tests
-cargo test --manifest-path src-tauri/Cargo.toml --lib library::trash::tests
-cargo test --manifest-path src-tauri/Cargo.toml --lib linux_system_video_tools -- --ignored
+bash scripts/cargo-test.sh -- --lib linux_
+bash scripts/cargo-test.sh -- --lib library::ingestion::tests
+bash scripts/cargo-test.sh -- --lib library::trash::tests
+bash scripts/cargo-test.sh -- --lib linux_system_video_tools -- --ignored
 ```
+
+For the full check use `bash scripts/check-project.sh` from the repository root. See [verification scope](../agents/implementation.md#project-health-commands).
 
 The dated records below retain the paths used at the time. Their `app/` prefix
 now corresponds to `_tools/app/`; the recorded results have not been rerun.

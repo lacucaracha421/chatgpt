@@ -1,17 +1,12 @@
 # Lakomics Companion
 
-Current source: **3.5.72**. See the manifest for the version to reload.
+## Source and slim packages
 
-The active extension is `extension-list/`. Load this directory as the unpacked
-extension. After updating it, reload the extension and the collecting page so the
-new content scripts are active. The existing connection and portable profile are
-retained.
+The active source is `extension-list/`. Check [manifest.json](manifest.json) for the version and entry points. Before testing, identify which unpacked directory the browser has loaded. A source edit reaches a source installation after reloading the extension and the collecting page. A slim installation also needs its generated files refreshed. Reload the same path to keep using the existing extension identity.
 
-For a lighter reload (for example on a tablet), build the slim package with
-`python scripts/build-extension-slim.py` from the repository root. It writes
-`%LOCALAPPDATA%\Lakomics\ExtensionDev\unpacked` (load this folder) and `latest.zip`
-with only the runtime files; `scripts/publish-extension-dev.ps1` runs the tests, builds
-it and serves the zip over Tailscale.
+For a requested slim package, run `python scripts/build-extension-slim.py` from the repository root. The [packager](../scripts/build-extension-slim.py) uses `%LOCALAPPDATA%\Lakomics\ExtensionDev` on Windows with `LOCALAPPDATA` set and falls back to `~/.cache/lakomics-extension`. It replaces the output's `unpacked/` directory and writes `version.txt` and `latest.zip`. Use `--out <directory>` for a separate copy or `--no-zip` to skip archive creation. Building does not switch the browser installation.
+
+The [Windows publishing script](../scripts/publish-extension-dev.ps1) runs the tests, builds the default slim package, stops matching HTTP servers on port 32147 and starts a server for the output directory over Tailscale. Reserve this separate operation for authorized publication.
 
 ## YouTube subtitles (personal use)
 
@@ -481,7 +476,7 @@ browser setting; Android keeps the native temporary-album path.
 
 ## Verification
 
-Run `npm test` from this directory. DOM tests use the existing jsdom installation
+Run `npm test` from this directory for the collector suite. For a focused native menu routing check use `node --test tests/context-menu-scope.test.mjs`. DOM tests use the existing jsdom installation
 in `../_tools/app/node_modules`; no separate dependency installation is needed.
 They cover navigation, runtime dial motion, settings paging, stable slots,
 input-release protection, explicit save, retries, and existing collector behavior. Browser fixture checks do not

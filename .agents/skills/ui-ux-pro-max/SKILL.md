@@ -21,21 +21,21 @@ Start with [the documentation map](../../../docs/README.md), then load only what
 
 | Surface | References and ownership |
 | --- | --- |
-| Visual language | [DESIGN.md](../../../DESIGN.md); existing tokens, fonts, icons, and shared UI in the affected client |
+| Visual language | [Graphite sidebar, corners and states](../../../docs/agents/graphite-workspace.md#left-sidebar-reference), [shared behavior](../../../DESIGN.md#12-foundation-pc-and-tablet) and [Graphite tokens](../../../_tools/app/src/styles/graphite-tokens.css) |
 | Desktop | [PC design reference](../../../docs/agents/pc-design-reference.md), [implementation rules](../../../docs/agents/implementation.md); `_tools/app/src/` |
 | Android | [Mobile direction](../../../docs/agents/mobile.md), [consumption UX](../../../docs/agents/mobile-consumption-ux.md), [Android README](../../../android/README.md); `_tools/app/mobile-client/` and `android/` |
 | Substantial Works/Collection changes | [Works handoff](../../../docs/agents/lakomics-works-handoff-v2.md), [PC design reference](../../../docs/agents/pc-design-reference.md), [Works viewer design](../../../docs/agents/works-viewer-design.md) |
 | Terminology or authority-sensitive actions | [CONTEXT.md](../../../CONTEXT.md), the owning contracts and relevant Accepted ADRs |
 
-Read the affected component, its callers/state owner, nearby shared controls, and applicable styles before proposing a replacement. Desktop entry points include `_tools/app/src/shared/ui/` and `_tools/app/src/styles/tokens.css`; the tablet (`_tools/app/mobile-client/`) uses the same shared components through `mobile-client/ui.tsx` and loads the same foundation CSS (`tokens.css`, `controls.css`) via `mobile.css`, which only overrides sizes. The foundation is `DESIGN.md` §12. Current code defines implemented behavior; design references define intent, not proof of delivery.
+Inspect the affected component, state owner and styles. Start with `_tools/app/src/shared/ui/` and `src/styles/controls.css` under the app package. Follow the base tokens, Graphite scope and client overrides through to the rendered control. Tablet reuses the shared foundation through `mobile-client/ui.tsx`, `mobile.css` and `graphite.css`. Current sources show implemented behavior. Design references describe intent.
 
 ## Preserve the product identity
 
 These are guardrails summarized from the current design references, not a second token system. Read those references when exact values or behavior matter.
 
 - Media and artwork dominate. Keep chrome quiet, dense, dark-neutral, and rectangular. Build hierarchy with surface value, separators, spacing, and typography before containers or decoration.
-- Retain Chrome 03b's area rail and contextual index. Keep search and view controls contextual; do not add a duplicate top toolbar, command route, or dashboard card wall.
-- Reuse the role tokens and bundled fonts: Pretendard for all UI text, Rajdhani only for the large standalone `number` role; type roles PC 20/15/12/24, tablet 22/17/13/28 (`DESIGN.md` §12). Do not import web fonts or use raw sizes.
+- Use the expanded Graphite left sidebar as the reference for corresponding rows, controls and selection states. Match [corners by role](../../../docs/agents/graphite-workspace.md#corners-by-role). Keep destinations in the index and actions in the [contextual toolbar](../../../docs/agents/graphite-workspace.md#toolbar). Check collapsed access where the controls move.
+- Use the bundled Pretendard family for UI text and ordinary numbers, tabular digits for counts and the shared Japanese fallback. Use the client type roles and named spacing tokens. Keep specialized spine and technical fonts within their existing roles.
 - Preserve distinct current-location, multi-filter, asset-selection, hover, pressed, disabled, and keyboard-focus states. Asset selection belongs on the image with its small marker, not a new border or metadata layout change.
 - No hover/focus tooltips, including HTML `title`. Keep accessible names and keyboard operation. Expose necessary explanations and full truncated values in visible content or a click/keyboard-operated disclosure, not a hover-only substitute.
 - No decorative gradients, glassmorphism, large rounded cards, glowing accents, routine shadows, springs, bounce, or gallery entrance choreography. Motion follows §12: 90 ms feedback, 140 ms open/close, 200 ms screen and segment transitions, `--ease-standard`, no overshoot; reduced motion turns it off.
@@ -60,15 +60,15 @@ Apply only the rows relevant to the changed surface; do not turn a spacing fix i
 | Concern | Check |
 | --- | --- |
 | Accessibility | Semantic buttons/inputs, visible labels and accessible names, meaningful image alternatives, logical reading/tab order, visible unobscured focus, and no color-only meaning. Verify applicable contrast, typically 4.5:1 for normal text and 3:1 for large text; do not claim WCAG compliance from a checklist. |
-| Keyboard/pointer/touch | Complete keyboard path; discoverable click/tap alternatives to drag or gestures; no hover-only critical action. Preserve desktop density while keeping usable hit areas. Web 24 CSS px target guidance and Android 48dp touch guidance use different units and exceptions: on the tablet every control and touch target is at least 44 (compact buttons 36 with a 44 hit area); on the PC buttons are 32 and compact buttons 28 (`DESIGN.md` §12). |
-| Layout/text | Long Korean/Japanese names, missing metadata, unbroken paths/IDs, text wrapping, zoom/scaling, and viewport-clamped floating surfaces. Desktop checks include a practical narrow window around 800×640 when relevant; mobile checks include both orientations and safe areas. Do not hide the entire navigation as the first narrow-window fix. |
+| Keyboard/pointer/touch | Check a complete keyboard path and visible alternatives to gestures. Preserve the [PC measurements](../../../docs/agents/graphite-workspace.md#local-measurements) and tablet hit areas of at least 44 CSS px, including compact controls. |
+| Layout/text | Inspect the affected [Graphite viewports](../../../docs/agents/graphite-workspace.md#review) and relevant tablet orientations. Check long Korean or Japanese labels, wrapping, scaling, safe areas and floating surfaces. Preserve navigation at narrow widths. |
 | State/feedback | Differentiate no results, unavailable data, stale/offline content, and errors. Make asynchronous work and recoverable failures legible without moving focus or flooding live announcements. Preserve accurate pending/confirmed semantics. |
 | Performance/motion | Preserve virtualization, thumbnail-to-original loading, cancellation, and bounded caches. No tile-by-tile live 3D contexts or per-frame gallery layout/shadow work. Respect reduced motion. Loading uses the shared §12 skeleton (content-shaped, slow breathing, appears after 300 ms); no spinners in content areas. |
 | Native integration | Keep native drag regions away from interactive controls, one set of window controls, supported media protocols, and Windows/Linux portability. Browser mocks do not establish native or Android device correctness. |
 
 ## Verify and report proportionately
 
-For purely visual CSS/spacing/type/color/motion changes, skip automated tests and production builds unless there is a plausible compile or behavioral risk. Batch the relevant checks (tests, design ratchet, tablet before/after captures) once per round before the commit rather than after every small fix. Inspect rendering with available supported tools when possible, naming the viewport and states; if unavailable, say it was not inspected. Never install another browser runtime or launch a prohibited persistent process just to satisfy this skill.
+For purely visual edits, inspect the affected rendering and report the states and viewport checked. Skip automated tests and production builds unless the change carries compile or behavioral risk. Reuse evidence for unchanged inputs. If rendering is unavailable, state the limitation. Use available supported tools and respect host limits on persistent processes.
 
 For interaction or component-logic changes, use the nearest existing tests and add realistic missing regression coverage. Separate source inspection, static checks, browser fixtures, native Tauri, Android device, and production evidence. Do not test by modifying the active library without separate approval.
 

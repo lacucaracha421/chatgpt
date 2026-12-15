@@ -2,13 +2,13 @@
 
 Lakomics is a local-first media library with Windows and Linux desktop implementations, built with React/TypeScript, Vite, Tauri 2, and Rust. It manages assets, classifications, albums, typed Works/Collections, and an independent Online Catalog.
 
-Documentation reconciled on 2026-10-22 against source commit `2e8db984`; no new native or device verification. See the [repository overview](../../README.md), [document map](../../docs/README.md), and [living backlog](../../docs/roadmap/lakomics-backlog.md) for other clients and remaining acceptance gates.
+The run instructions and workspace summary reflect the 2026-12-15 source tree. The earlier 2026-10-22 review covered `2e8db984`. See the [repository overview](../../README.md), [document map](../../docs/README.md), and [living backlog](../../docs/roadmap/lakomics-backlog.md) for other clients and remaining acceptance checks.
 
 ## Run and verify
 
-This package lives at `_tools/app/` relative to the repository root (path checked
-2026-09-12). Root documentation is two levels up. Enter this directory before
-running npm commands; historical `app/` paths below describe earlier checkouts.
+Run npm in `_tools/app/` and direct Cargo commands in `_tools/app/src-tauri/`.
+Run repository wrappers from the checkout root. Historical `app/` paths below
+describe earlier checkouts.
 
 The pinned baselines are Node.js 24.19.0, npm 12.0.2, and Rust 1.98.0.
 The existing Windows setup uses Node.js 26.10.0 with npm 11.19.1. The engine
@@ -22,41 +22,42 @@ platform verification limits. The Windows FFmpeg commands below apply only to Wi
 The repository pins the Node.js baseline in `../../.node-version`, the npm baseline in
 `package.json`, and the Rust toolchain in `rust-toolchain.toml`.
 
-Fetch and verify the pinned Windows LGPL FFmpeg sidecars from the repository root:
+Check the pinned Windows LGPL FFmpeg sidecars from the repository root. On a new installation, the same script without `-VerifyOnly` downloads and installs the pinned files when setup is in scope.
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts/fetch-ffmpeg-windows.ps1
-powershell -ExecutionPolicy Bypass -File scripts/fetch-ffmpeg-windows.ps1 -VerifyOnly
+pwsh -NoProfile -File scripts/fetch-ffmpeg-windows.ps1 -VerifyOnly
 ```
 
 Do not infer a test library from an old machine path. Use only a disposable fixture/library explicitly placed in task scope. The active production-library boundary and separate write approval are defined in `../../AGENTS.md`.
 
-The commands below are a reference, not a per-change checklist. Follow `../../AGENTS.md` for risk-based verification and reuse of valid evidence. Dependency installation is a setup operation, not part of a documentation review. Run these app commands from `_tools/app/` (relative to the repository root).
+Choose commands from [package.json](package.json) for the task. Use `npm.cmd` in PowerShell. Reserve `npm ci` for authorized setup. For checks, use the installed dependencies.
 
-```powershell
-npm ci
-npm run tauri -- dev
-npm test
-npm run build
-npm run tauri build -- --debug
-Set-Location src-tauri
-cargo fmt --all --check
-cargo clippy --all-targets --all-features -- -D warnings
-```
+| Task in `_tools/app/` | Command |
+| --- | --- |
+| Desktop or tablet behavior | `npm test -- <desktop-test-path>` or `npm run mobile:test -- <tablet-test-path>` |
+| Type check without a build | `node node_modules/typescript/bin/tsc --noEmit` or add `-p tsconfig.mobile.json` for tablet |
+| Native development | `npm run tauri -- dev` starts Vite and the native app. Never start the debug executable directly. |
+| Desktop frontend bundle | `npm run build` writes `dist/` |
+| Desktop release when requested | `npm run tauri -- build` runs the frontend build and packages the desktop app |
+| Tablet frontend for a requested APK | `npm run mobile:build` refreshes `android/assets/` before [native packaging](../../android/README.md) |
 
-From the repository root, use `bash scripts/cargo-test.sh -- <filter>` for targeted Rust tests, or `pwsh -NoProfile -File scripts/cargo-test.ps1 -- <filter>` in the Windows sandbox. Use `pwsh -NoProfile -File scripts/check-project.ps1` on Windows or `bash scripts/check-project.sh` on Linux for the full pre-commit check.
+For a browser fixture use `npm run dev:preview` in a POSIX shell. On Windows see the [PowerShell preview instructions](../../docs/operations/windows-desktop.md#desktop-app). A fixture cannot verify native behavior.
+
+For targeted Rust tests and the full project check use the [repository wrappers](../../docs/agents/implementation.md#project-health-commands). The package's `npm run check` runs both frontend test suites and builds the desktop frontend. It omits the native, server and collector suites.
 
 ## Current daily-use behavior
 
-- Lakomics starts on **Home**, with the month calendar, day memo/ledger and daily cards/Transfer. The Top Deck also opens Assets, Collections, Manga, Archive, Notes and Transfer. More and Find reach secondary tools.
-- Asset browsing offers date-grouped waterfall and equal-height rows, image-only tiles, newest/oldest/Like/random sorting and preview density. See [the PC design reference](../../docs/agents/pc-design-reference.md) for navigation and the remembered information dock.
+- The [Graphite workspace](../../docs/agents/graphite-workspace.md) opens on **Home**. The left sidebar holds global search, Home, Assets, Collections, Manga and Archive, with Notes, Transfer, status and More below the current index.
+- On Home, select the month heading to jump to a year and month. Quick memo and the card pack share the left sidebar. The right panel shows the selected day, including a link to images saved that day, and 오늘의 픽 when privacy mode permits.
+- Manga sources appear in the order 카탈로그, 소미, 로컬, 북마크. Bookmarks remember 전체, 카탈로그 or 소미. 전체 shows both sources side by side. A × before a Somi bookmark title marks a post known to be unavailable.
+- The Asset browser supports waterfall and equal-height rows, image-only tiles and preview density. The 날짜 구분 switch groups chronological galleries by collection day, including the organizer and results below folder shelves. Like, random and description results keep their own order. See [the PC design reference](../../docs/agents/pc-design-reference.md) for navigation and the remembered information dock.
 - Click to select one asset, Ctrl-click to toggle, Shift-click for a loaded range, and Ctrl+A to select only currently loaded assets. Escape clears selection; arrow keys move focus; Delete moves the selection to Trash.
 - Double-click or press Enter to open the full-screen viewer. Left and Right move through the currently loaded order, and Escape closes the viewer.
 - The information dock shows Asset metadata or a selection summary, supports classification changes, and remembers whether the user left it open.
 - Drop files anywhere in an ordinary asset view. A concrete classification view adds that classification; All assets, Unsorted, Recent, and Favorites ingest into Unsorted. Incoming files are copied, and user source files are never moved or deleted.
-- A completed media drop reports added, exact duplicate, similar-image review, and failure counts. Exact duplicates can open the existing asset; similar images stay outside ordinary asset views until reviewed. Videos use exact-byte duplicate detection and never enter image-similarity review.
+- A completed media drop reports added, exact duplicate, similar-image review, and failure counts. Exact duplicates can open the existing asset. Similar images stay outside ordinary asset views until reviewed. Videos use exact duplicate detection at import and have a separate [video comparison view](src/similarity/video/VideoSimilarityPanel.tsx).
 - MP4, WebM, and MOV videos are registered immediately, then prepared one at a time in the background. Lakomics creates a poster and up to 240 WebP scrub frames. Web-compatible H.264/AAC MP4/MOV and VP8/VP9/AV1 WebM files play from the managed original; incompatible media receives an H.264/AAC proxy capped at 1080p/30fps without upscaling.
-- A ready video tile starts muted playback after a 200ms hover delay. Only one tile previews at a time; moving away releases its source. The tile progress strip shows discrete scrub frames and seeks after a short stable-pointer delay.
+- A ready video tile starts muted playback after a short [hover delay](src/video/VideoTileMedia.tsx). Only one tile previews at a time. Leaving the cell releases its source. The tile progress strip shows discrete scrub frames and seeks when the pointer settles.
 - Double-click or press Enter on a video to use the full viewer with play/pause, current and total time, seeking and timeline preview, mute/volume, fullscreen, and previous/next navigation. Space toggles playback unless a control owns keyboard focus.
 - The Similar image review entry compares the existing and incoming images with public metadata. Choose Keep existing, Replace with new image, or Keep both. Existing-image replacement transfers its favorite and classifications while preserving the incoming image's source and collected date.
 - Existing images are prepared for similarity checks in non-blocking batches. The status bar reports remaining work and any images whose perceptual hash could not be prepared.
@@ -65,7 +66,7 @@ From the repository root, use `bash scripts/cargo-test.sh -- <filter>` for targe
 
 MangaDex and Kakao release checks are server-owned, with separate provider-specific notification lists and explicit acknowledgement. Kakao alerts use the entered owned count and enabled subscription. Aladin connections are legacy records; reconnect through Kakao for current Korean-release tracking.
 
-Folder-recursive ingestion and AVIF/HEIC are deferred.
+For ordinary Asset drops, [image ingestion](src-tauri/src/library/ingestion.rs) accepts JPEG, JFIF, PNG, GIF and WebP. [Local Manga import](src-tauri/src/library/manga_import.rs) has its own page formats, including AVIF, and separate rules for archive originals.
 
 <a id="edge-x-image-collection"></a>
 ## Browser collection
