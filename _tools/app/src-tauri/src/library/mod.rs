@@ -138,6 +138,8 @@ pub(crate) mod kakao_books;
 mod linux_fs;
 pub(crate) mod notes;
 pub use notes::home;
+mod home_editor;
+pub use home_editor::MemoEditor;
 #[cfg(target_os = "linux")]
 pub(crate) use drag_out::PreparedAssetDrag;
 pub(crate) mod artist_style;
@@ -444,7 +446,28 @@ impl Library {
                 .map_err(|source| LibraryError::CreateDirectory { path, source })?;
         }
         db::initialize_database(&root.join("library.sqlite"))?;
-        let library = Self {
+        let library = Self::from_lease(root, canonical_root, lease);
+        library.backfill_legacy_collection_kinds()?;
+        library.normalize_showcase_orders()?;
+        library.cleanup_stale_asset_drags()?;
+        library.cleanup_resolving_similarity_reviews()?;
+        library.requeue_interrupted_video_preparation()?;
+        library.recover_video_similarity_scans()?;
+        library.recover_character_autotag()?;
+        library.requeue_interrupted_cloud_sync()?;
+        staging_cleanup::sweep(library.root());
+        // Best effort: a locked or read-only orphan (antivirus, a sync client, a viewer)
+        // must not stop the library from opening; the next open retries (review M3).
+        if let Err(error) = library.cleanup_unreferenced_work_artwork() {
+            eprintln!("work artwork cleanup skipped: {error}");
+        }
+        library.start_work_artwork_thumbnail_backfill();
+        library.request_catalog_preparation();
+        Ok(library)
+    }
+
+    fn from_lease(root: PathBuf, canonical_root: PathBuf, lease: Arc<LibraryLease>) -> Self {
+        Self {
             root,
             canonical_root,
             lease,
@@ -498,24 +521,7 @@ impl Library {
             server_calendar_refresh: Arc::default(),
             release_wishlist_authority: Arc::default(),
             character_changes: Arc::default(),
-        };
-        library.backfill_legacy_collection_kinds()?;
-        library.normalize_showcase_orders()?;
-        library.cleanup_stale_asset_drags()?;
-        library.cleanup_resolving_similarity_reviews()?;
-        library.requeue_interrupted_video_preparation()?;
-        library.recover_video_similarity_scans()?;
-        library.recover_character_autotag()?;
-        library.requeue_interrupted_cloud_sync()?;
-        staging_cleanup::sweep(library.root());
-        // Best effort: a locked or read-only orphan (antivirus, a sync client, a viewer)
-        // must not stop the library from opening; the next open retries (review M3).
-        if let Err(error) = library.cleanup_unreferenced_work_artwork() {
-            eprintln!("work artwork cleanup skipped: {error}");
         }
-        library.start_work_artwork_thumbnail_backfill();
-        library.request_catalog_preparation();
-        Ok(library)
     }
 
     pub fn root(&self) -> &Path {

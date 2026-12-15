@@ -1,14 +1,18 @@
-//! Read projections used by the native Home window. Opening a Library here
-//! would take a writer lease and run migrations. Use the caller's guarded,
-//! read-only connection and keep all credential access inside the backend.
+//! Native Home. Reads use the caller's guarded, read-only connection. Only
+//! explicit memo edits use a writer, supplied by the caller as a Library.
+mod edit;
 use super::{
     credential, hex, open_str, state_value, vault, Stored, CHECKLIST, LEDGER, LEDGER_MONTH, TEXT,
 };
+pub use edit::{save_memo, MemoError};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, path::Path};
 use zeroize::Zeroizing;
+
+const QUICK_TITLE: &str = "빠른 메모";
+const DAY_TITLE: &str = "달력 메모 ";
 
 #[derive(Default)]
 pub struct Snapshot {
@@ -47,15 +51,15 @@ fn project(db: &Connection, key: &[u8]) -> rusqlite::Result<Snapshot> {
             continue;
         }
         match note.kind() {
-            TEXT if note.title.trim() == "빠른 메모" => {
+            TEXT if note.title.trim() == QUICK_TITLE => {
                 let order = (note.created_at, id);
                 if first.as_ref().is_none_or(|old| order < *old) {
                     first = Some(order);
                     snapshot.quick = note.body;
                 }
             }
-            CHECKLIST if note.title.starts_with("달력 메모 ") => {
-                let month = note.title.trim_start_matches("달력 메모 ");
+            CHECKLIST if note.title.starts_with(DAY_TITLE) => {
+                let month = &note.title[DAY_TITLE.len()..];
                 if !super::ledger::valid_month(month) {
                     continue;
                 }
@@ -90,10 +94,16 @@ fn project(db: &Connection, key: &[u8]) -> rusqlite::Result<Snapshot> {
                 }
             }
             LEDGER if !note.archived => {
-                snapshot.ledger.push(json!({"type":LEDGER,"id":id,"recurring":note.recurring,"updatedAt":note.updated_at}));
+                snapshot.ledger.push(json!({
+                    "type": LEDGER, "id": id, "recurring": note.recurring,
+                    "income": note.income, "createdAt": note.created_at, "updatedAt": note.updated_at
+                }));
             }
             LEDGER_MONTH => {
-                snapshot.ledger.push(json!({"type":LEDGER_MONTH,"id":id,"ledger":note.ledger,"month":note.month,"entries":note.entries,"updatedAt":note.updated_at}));
+                snapshot.ledger.push(json!({
+                    "type": LEDGER_MONTH, "id": id, "ledger": note.ledger, "month": note.month,
+                    "entries": note.entries, "income": note.income, "updatedAt": note.updated_at
+                }));
             }
             _ => {}
         }

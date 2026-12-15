@@ -1,0 +1,86 @@
+//! Home edits only an existing, current library. Skip migrations, catalog
+//! preparation, recovery jobs and maintenance from the full desktop startup.
+use super::{backup, db, home, library_id_on, Library, LibraryLease};
+use rusqlite::Connection;
+use std::{path::Path, sync::Arc};
+
+pub struct MemoEditor(Library);
+
+impl MemoEditor {
+    pub fn open(root: &Path, reader: &Connection) -> Option<Self> {
+        let canonical = root.canonicalize().ok()?;
+        let path = canonical.join("library.sqlite");
+        if path.canonicalize().ok()? != path
+            || reader
+                .path()
+                .and_then(|p| Path::new(p).canonicalize().ok())?
+                != path
+        {
+            return None;
+        }
+        let lease = Arc::new(LibraryLease::acquire(root).ok()?);
+        backup::check_interrupted_restore(root).ok()?;
+        let version: i64 = reader
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .ok()?;
+        if version != db::SCHEMA_VERSION {
+            return None;
+        }
+        library_id_on(reader).ok()?;
+        Some(Self(Library::from_lease(root.into(), canonical, lease)))
+    }
+
+    pub fn save(&self, date: &str, expected: &str, value: &str) -> Result<(), home::MemoError> {
+        home::save_memo(&self.0, date, expected, value)
+    }
+
+    /// Only after the user accepts the configured origin. The normal desktop
+    /// sync gate, vault binding and conflict handling also apply to Home.
+    pub fn sync(&self, approved: &str) -> Option<bool> {
+        let db = self.0.connection().ok()?;
+        if home::album_origin(&db)?.as_str() != approved {
+            return None;
+        }
+        drop(db);
+        #[cfg(windows)]
+        let config = std::path::PathBuf::from(std::env::var_os("APPDATA")?);
+        #[cfg(not(windows))]
+        let config = std::env::var_os("XDG_CONFIG_HOME")
+            .map(std::path::PathBuf::from)
+            .filter(|path| path.is_absolute())
+            .or_else(|| {
+                Some(std::path::PathBuf::from(std::env::var_os("HOME")?).join(".config"))
+            })?;
+        let settings = config.join("com.lakomics.desktop/library-machine.json");
+        if !settings.is_absolute() || !settings.is_file() {
+            return None;
+        }
+        self.0.use_machine_settings(settings);
+        let state = self.0.notes_sync().ok()?;
+        Some(
+            !state
+                .notes
+                .iter()
+                .any(|n| n.pending || n.conflict || n.conflict_copy),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn home_memo_editor_respects_desktop_lease() {
+        let dir = tempfile::tempdir().unwrap();
+        let desktop = Library::open(dir.path()).unwrap();
+        let reader = Connection::open_with_flags(
+            dir.path().join("library.sqlite"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        assert!(MemoEditor::open(dir.path(), &reader).is_none());
+        drop(desktop);
+        assert!(MemoEditor::open(dir.path(), &reader).is_some());
+    }
+}
