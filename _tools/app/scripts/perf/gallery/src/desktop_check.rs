@@ -38,6 +38,45 @@ async fn wait(label: &str, ok: impl Fn() -> bool) {
     }
 }
 
+// Replay Windows side-button messages on this generated trial window only.
+// Passing the event to the Rust handler directly would skip Winit registration.
+#[cfg(windows)]
+async fn back(app: &Trial) {
+    use slint::winit_030::{
+        winit::raw_window_handle::{HasWindowHandle, RawWindowHandle},
+        WinitWindowAccessor,
+    };
+    #[link(name = "user32")]
+    extern "system" {
+        fn PostMessageW(window: isize, msg: u32, w_param: usize, l_param: isize) -> i32;
+    }
+    let owner = app.window().winit_window().await.unwrap();
+    let RawWindowHandle::Win32(handle) = owner.window_handle().unwrap().as_raw() else {
+        unreachable!()
+    };
+    let hwnd = handle.hwnd.get();
+    // SAFETY: owner keeps this window alive. Both messages carry values only.
+    unsafe {
+        assert_ne!(PostMessageW(hwnd, 0x020B, 0x10020, 0), 0); // WM_XBUTTONDOWN, XBUTTON1
+        assert_ne!(PostMessageW(hwnd, 0x020C, 0x10000, 0), 0); // WM_XBUTTONUP, XBUTTON1
+    }
+}
+
+#[cfg(not(windows))]
+async fn back(app: &Trial) {
+    use slint::winit_030::winit::event::{DeviceId, ElementState, MouseButton};
+    for state in [ElementState::Pressed, ElementState::Released] {
+        drop_preview::event(
+            app,
+            &Native::MouseInput {
+                device_id: DeviceId::dummy(),
+                state,
+                button: MouseButton::Back,
+            },
+        );
+    }
+}
+
 pub fn run(app: &Trial, folder: PathBuf) {
     fs::create_dir(&folder).unwrap();
     drop_preview::attach(app);
@@ -61,6 +100,38 @@ pub fn run(app: &Trial, folder: PathBuf) {
         };
         wait("tiles", || app.get_thumb_decodes() >= 83).await;
         capture(app, &folder.join("gallery.jpg"));
+        // Hover the lens of a different tile without opening or selecting it.
+        click(app, 475., 160., Left);
+        let selected = app.get_selected();
+        let offset = app.get_offset();
+        let point = |x, y| {
+            window.dispatch_event(WindowEvent::PointerMoved {
+                position: LogicalPosition::new(x, y),
+            })
+        };
+        point(275., 180.);
+        point(378., 310.);
+        wait("magnifier preview", || app.get_peeking()).await;
+        assert!(
+            app.get_peek_image().size().width
+                > app.get_previews().row_data(0).unwrap().size().width
+        );
+        capture(app, &folder.join("magnifier.jpg"));
+        click(app, 378., 310., Left);
+        point(275., 180.);
+        wait("preview dismissed", || app.get_peek_id() < 0).await;
+        assert_eq!(
+            (app.get_current(), app.get_selected(), app.get_offset()),
+            (-1, selected, offset)
+        );
+        point(378., 310.);
+        wait("pending magnifier", || app.get_peek_id() == 0).await;
+        key(Key::F8);
+        delay(230).await;
+        assert!(app.get_peek_image().size().width == 0 && app.get_peek_id() < 0);
+        key(Key::F8);
+        point(275., 180.);
+        println!("Original on hover, pointer leave and privacy cancellation passed");
         click(app, 80., 283., Left);
         assert!(app.get_direct_only() && app.get_total() == 252);
         click(app, 579., 26., Left);
@@ -118,7 +189,16 @@ pub fn run(app: &Trial, folder: PathBuf) {
         capture(app, &folder.join("strip.jpg"));
         key(Key::Tab);
         assert!(!app.get_strip_visible());
-        key(Key::Escape);
+        window.dispatch_event(WindowEvent::KeyPressed { text: "i".into() });
+        assert!(app.get_info_open());
+        back(app).await;
+        wait("Back closes inspector", || !app.get_info_open()).await;
+        assert_eq!(app.get_current(), 1);
+        back(app).await;
+        wait("Back closes viewer", || app.get_current() == -1).await;
+        assert_eq!(app.get_selected(), 1);
+        println!("Back release closed the dock and viewer one at a time");
+        delay(240).await;
         search("장면 0000");
         key(Key::Return);
         assert_eq!(app.get_total(), 0);

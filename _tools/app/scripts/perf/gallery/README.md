@@ -55,6 +55,11 @@ switches between folders and date navigation when grouping is enabled.
 - Drag the right edge of the gallery to scrub through the current page.
   Select an item and press I to toggle the information dock. It shows the
   artist, file and dates when available. F8 hides the details and folder list.
+- Hover over an image's magnifier for 150 ms to preview the original in the
+  gallery. Leaving it or pressing Escape dismisses the preview without changing
+  the selection. Back (mouse button 4) dismisses the topmost panel first, then
+  the viewer. The Windows desktop check sends XBUTTON1 press and release
+  messages to its own generated trial window.
 - Move the pointer to the viewer edges for the title, navigation and thumbnail
   strip. Tab enables or disables the strip. Ctrl+wheel zooms at the pointer.
   Navigate with Left and Right, then press Escape to return.

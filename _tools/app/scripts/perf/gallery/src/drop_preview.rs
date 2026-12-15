@@ -1,7 +1,10 @@
-//! Preview one explicit local drop without importing it or changing the catalog.
+//! Share the window's single Winit filter between Back and local file previews.
 use super::{library, Trial};
 use slint::{
-    winit_030::{winit::event::WindowEvent, EventResult, WinitWindowAccessor},
+    winit_030::{
+        winit::event::{ElementState, MouseButton, WindowEvent},
+        EventResult, WinitWindowAccessor,
+    },
     ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer,
 };
 use std::path::Path;
@@ -40,9 +43,22 @@ fn preview(path: &Path) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
     ))
 }
 
-pub fn event(app: &Trial, event: &WindowEvent) {
+pub fn event(app: &Trial, event: &WindowEvent) -> EventResult {
+    // Consume both halves before Slint dispatches them to the hovered widget.
+    // Like the PC app, navigate once on release, including over a playing video.
+    if let WindowEvent::MouseInput {
+        button: MouseButton::Back,
+        state,
+        ..
+    } = event
+    {
+        if *state == ElementState::Released {
+            app.invoke_navigate_back();
+        }
+        return EventResult::PreventDefault;
+    }
     if !app.get_can_drop() {
-        return;
+        return EventResult::Propagate;
     }
     match event {
         WindowEvent::HoveredFile(_) => app.set_hover_drop(true),
@@ -70,6 +86,7 @@ pub fn event(app: &Trial, event: &WindowEvent) {
         }
         _ => {}
     }
+    EventResult::Propagate
 }
 
 pub fn attach(app: &Trial) {
@@ -80,9 +97,13 @@ pub fn attach(app: &Trial) {
             WindowEvent::HoveredFile(_)
                 | WindowEvent::HoveredFileCancelled
                 | WindowEvent::DroppedFile(_)
+                | WindowEvent::MouseInput {
+                    button: MouseButton::Back,
+                    ..
+                }
         ) {
             if let Some(app) = weak.upgrade() {
-                event(&app, e);
+                return event(&app, e);
             }
         }
         EventResult::Propagate

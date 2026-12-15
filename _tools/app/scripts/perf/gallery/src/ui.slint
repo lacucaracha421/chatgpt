@@ -31,6 +31,7 @@ export component Trial inherits Window {
     out property <bool> can-drop: !private-mode && !loading && !catalog-error && current < 0 && !drop-open;
     changed can-drop => { if (!can-drop) { hover-drop = false; } }
     public function begin-drop() {
+        cancel-peek();
         menu-index = -1;
         toolbar.cancel-search();
         keys.focus();
@@ -106,6 +107,7 @@ export component Trial inherits Window {
     callback browse(string, bool, bool, int);
     callback reflow(length, length);
     function resize-grid() {
+        cancel-peek();
         menu-index = -1;
         if (session > 0 && self.width >= 960px && self.height >= 600px) {
             reflow(grid.width,grid.height);
@@ -150,7 +152,7 @@ export component Trial inherits Window {
     callback sync-audio();
     changed paused => { sync-audio(); }
     changed sound-on => { sync-audio(); }
-    changed minimized => { if (self.minimized && video) { paused = true; } }
+    changed minimized => { if (self.minimized) { cancel-peek(); if (video) { paused = true; } } }
     in property <image> video-frame;
     in property <int> frame-number;
     in property <int> probe-step;
@@ -164,7 +166,7 @@ export component Trial inherits Window {
     in property <length> total-height;
     in-out property <length> offset;
     scroll-idle := Timer { interval: 700ms; running: false; triggered => { self.running = false; } }
-    changed offset => { scroll-idle.running = true; scroll-idle.restart(); }
+    changed offset => { cancel-peek(); scroll-idle.running = true; scroll-idle.restart(); }
     in-out property <int> selected: -1;
     in-out property <int> current: -1;
     in-out property <float> zoom: 1;
@@ -184,6 +186,7 @@ export component Trial inherits Window {
     }
     public function toggle-privacy() {
         if (catalog-error) { return; }
+        cancel-peek();
         menu-index = -1;
         toolbar.cancel-search();
         viewer.cancel-edit();
@@ -197,6 +200,7 @@ export component Trial inherits Window {
     }
     public function open-at(index: int) {
         if (index >= 0 && index < total && !loading && !catalog-error) {
+            cancel-peek();
             menu-index = -1;
             toolbar.cancel-search();
             viewer.cancel-edit();
@@ -226,10 +230,55 @@ export component Trial inherits Window {
         zoom = clamp(zoom * factor, 1, 6);
         if (zoom == 1) { dx = 0px; dy = 0px; }
     }
+    // Keep hover previews independent of selection, zoom, and viewer navigation.
+    in-out property <int> peek-id: -1;
+    in-out property <image> peek-image;
+    private property <length> anchor-x;
+    private property <length> anchor-y;
+    private property <bool> can-peek: current < 0 && !private-mode && !drop-open && !loading && !catalog-error && !options-open && menu-index < 0;
+    out property <bool> peeking: can-peek && peek-id >= 0 && peek-image.width > 0;
+    callback peek(int);
+    changed can-peek => { if (!can-peek) { cancel-peek(); } }
+    peek-delay := Timer {
+        running: false; interval: 150ms;
+        triggered => {
+            self.running = false;
+            if (root.can-peek && root.peek-id >= 0) { root.peek(root.peek-id); }
+        }
+    }
+    public function cancel-peek() {
+        if (peek-id < 0) { return; }
+        peek-delay.running = false;
+        peek-id = -1;
+        peek-image = empty-image;
+        peek(-1);
+    }
+    function show-peek(index: int, px: length, py: length) {
+        if (!can-peek || index == video-index || index == masked-index || index == peek-id) { return; }
+        cancel-peek();
+        peek-id = index;
+        anchor-x = px;
+        anchor-y = py;
+        peek-delay.running = true;
+        peek-delay.restart();
+    }
+    public function navigate-back() {
+        if (drop-open) { clear-drop(); }
+        else if (options-open) { options-open = false; }
+        else if (menu-index >= 0) { menu-index = -1; }
+        else if (peek-id >= 0) { cancel-peek(); }
+        else if (editing) { viewer.cancel-edit(); keys.focus(); }
+        else if (current >= 0 && info-open) { toggle-info(); }
+        else if (current >= 0) { close-viewer(); }
+        else if (searching) { toolbar.cancel-search(); }
+        else if (info-open) { toggle-info(); }
+        else { selected = -1; }
+    }
     keys := FocusScope {
         key-pressed(event) => {
             if (root.catalog-error) { return reject; }
             if (event.text == Key.F8) { root.toggle-privacy(); return accept; }
+            if (event.text == Key.Escape && root.peek-id >= 0) { root.cancel-peek(); return accept; }
             if (root.drop-open) {
                 if (event.text == Key.Escape) { root.clear-drop(); }
                 return accept;
@@ -243,7 +292,7 @@ export component Trial inherits Window {
             }
             if (root.current >= 0) {
                 if (event.text == Key.Tab) { root.strip-on = !root.strip-on; return accept; }
-                if (event.text == Key.Escape) { root.close-viewer(); return accept; }
+                if (event.text == Key.Escape) { root.navigate-back(); return accept; }
                 if (event.text == Key.RightArrow) { root.open-at(root.current + 1); return accept; }
                 if (event.text == Key.LeftArrow) { root.open-at(root.current - 1); return accept; }
                 if (root.hidden-item) { return reject; }
@@ -412,12 +461,27 @@ export component Trial inherits Window {
                     double-clicked => { root.open-at(parent.index); }
                 }
                 Rectangle {
-                    visible: !parent.masked && (tile-hit.has-hover || quick.has-hover) && tile.w >= 60px && tile.h >= 48px;
-                    x: parent.width - 28px; y: parent.height - 28px; width: 24px; height: 24px; background: #0b0b0bcc; border-radius: 4px;
+                    private property <int> item: parent.index;
+                    visible: !parent.masked && item != root.video-index && tile.w >= 28px && tile.h >= 28px;
+                    opacity: tile-hit.has-hover || quick.has-hover ? 1 : 0;
+                    animate opacity { duration: root.reduced-motion ? 0ms : 90ms; }
+                    x: parent.width - 28px; y: parent.height - 28px; width: 24px; height: 24px;
+                    background: quick.has-hover ? #d4d4da : #0b0b0bcc; border-radius: 4px;
                     Path { x: 4px; y: 4px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
-                        fill: transparent; stroke: #fff; stroke-width: 1.2px;
+                        fill: transparent; stroke: quick.has-hover ? #1c1c20 : #fff; stroke-width: 1.2px;
                         commands: "M11 6.5A4.5 4.5 0 1 0 2 6.5A4.5 4.5 0 1 0 11 6.5 M10 10L14 14 M4 6.5H9 M6.5 4V9"; }
-                    quick := TouchArea { mouse-cursor: pointer; clicked => { root.open-at(root.days[root.day + n].first + i); } }
+                    quick := TouchArea {
+                        mouse-cursor: pointer;
+                        accessible-role: button; accessible-label: "빠른 확대 미리보기";
+                        function request() { root.show-peek(parent.item, self.absolute-position.x, self.absolute-position.y); }
+                        clicked => { request(); }
+                        accessible-action-default => { request(); }
+                        changed has-hover => {
+                            if (self.has-hover) {
+                                request();
+                            } else if (root.peek-id == parent.item) { root.cancel-peek(); }
+                        }
+                    }
                 }
             }
         }
@@ -444,6 +508,20 @@ export component Trial inherits Window {
                 moved => {if (self.pressed) {jump();}}
             }
         }
+        }
+    }
+    if root.peeking: Rectangle {
+        x: grid.x; y: grid.y; width: grid.width; height: grid.height;
+        background: #0000007a;
+        Rectangle {
+            private property <float> ratio: root.peek-image.width / max(1, root.peek-image.height);
+            private property <length> right: root.anchor-x - grid.x + 24px + 8px;
+            width: min(root.width * 0.55, parent.width - 24px, min(root.height * 0.7, parent.height - 24px) * ratio);
+            height: self.width / max(0.0001, ratio);
+            x: right + self.width + 12px <= parent.width ? right : max(12px, root.anchor-x - grid.x - 8px - self.width);
+            y: clamp(root.anchor-y - grid.y + 12px - self.height / 2, 12px, parent.height - self.height - 12px);
+            background: #333338; border-width: 1px; border-color: #44444a; border-radius: 4px;
+            Image { width: parent.width - 2px; height: parent.height - 2px; source: root.peek-image; image-fit: contain; }
         }
     }
     if root.menu-index >= 0 && root.current < 0: Rectangle {

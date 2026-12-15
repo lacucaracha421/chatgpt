@@ -61,6 +61,7 @@ fn decode(
 }
 
 pub fn attach(app: &Trial, root: Option<PathBuf>, source: Images, windows: Windows) {
+    app.invoke_cancel_peek();
     let count = app.get_total() as usize;
     let session = app.get_session();
     let thumbs = source.clone();
@@ -190,6 +191,17 @@ fn attach_viewer(app: &Trial, root: Option<PathBuf>, source: Images, session: i3
                     {
                         return;
                     }
+                    // The lens shares the original decoder, but never the viewer's
+                    // selection or its neighbor cache.
+                    if app.get_current() < 0 {
+                        if app.get_peek_id() == id as i32 {
+                            match result {
+                                Ok(buffer) => app.set_peek_image(Image::from_rgb8(buffer)),
+                                Err(_) => app.invoke_cancel_peek(),
+                            }
+                        }
+                        return;
+                    }
                     match result {
                         Ok(buffer) => {
                             let image = Image::from_rgb8(buffer);
@@ -208,6 +220,19 @@ fn attach_viewer(app: &Trial, root: Option<PathBuf>, source: Images, session: i3
             {
                 break;
             }
+        }
+    });
+    let weak = app.as_weak();
+    let peek_latest = latest.clone();
+    let peek_send = send.clone();
+    app.on_peek(move |index| {
+        let app = weak.unwrap();
+        if app.get_current() >= 0 {
+            return;
+        }
+        let epoch = peek_latest.fetch_add(1, Ordering::Relaxed) + 1;
+        if allow_original(&app, index) && app.get_peek_id() == index {
+            let _ = peek_send.send((epoch, index as usize));
         }
     });
     let weak = app.as_weak();
