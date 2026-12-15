@@ -26,6 +26,9 @@ import { Graphite } from "graphite.slint";
 component NavButton inherits Rectangle {
     in property <string> label;
     in property <bool> enabled: true;
+    // A pending request locks input without dimming the controls.
+    in property <bool> busy;
+    private property <bool> interactive: enabled && !busy;
     in property <bool> tab-stop: true;
     in property <bool> focus-ring;
     in property <bool> selected;
@@ -36,8 +39,8 @@ component NavButton inherits Rectangle {
     forward-focus: keys;
     accessible-role: button;
     accessible-label: label;
-    accessible-enabled: enabled;
-    accessible-action-default => { if (enabled) { activate(); } }
+    accessible-enabled: interactive;
+    accessible-action-default => { if (interactive) { activate(); } }
     opacity: enabled || selected ? 1 : 0.5;
     border-radius: Graphite.control-radius;
     border-width: 2px;
@@ -45,12 +48,12 @@ component NavButton inherits Rectangle {
     background: selected ? Graphite.selected : !enabled ? resting : hit.pressed ? Graphite.pressed : hit.has-hover ? hover : resting;
     @children
     hit := TouchArea {
-        enabled: root.enabled;
+        enabled: root.interactive;
         mouse-cursor: pointer;
         clicked => { root.activate(); }
     }
     keys := FocusScope {
-        enabled: root.enabled && root.tab-stop;
+        enabled: root.interactive && root.tab-stop;
         width: 0px;
         key-pressed(e) => {
             if (e.text == Key.Return || e.text == Key.Space) { root.activate(); return accept; }
@@ -123,6 +126,7 @@ export component Sidebar inherits Rectangle {
     in property <bool> works;
     callback workspace(int);
     in property <bool> available: true;
+    in property <bool> loading;
     in-out property <bool> collapsed;
     in-out property <length> expanded-width: 208px;
     callback search();
@@ -183,7 +187,7 @@ export component Sidebar inherits Rectangle {
     }
     NavButton {
         x: 12px; y: 56px; width: root.inner - 8px; height: 30px;
-        label: "통합 검색"; enabled: root.available; resting: Graphite.ink.with-alpha(0.05); hover: Graphite.selected;
+        label: "통합 검색"; enabled: root.available; busy: root.loading; resting: Graphite.ink.with-alpha(0.05); hover: Graphite.selected;
         activate => { root.search(); }
         shortcut(e) => {root.shortcut(e)}
         Glyph {
@@ -205,7 +209,7 @@ export component Sidebar inherits Rectangle {
         x: 8px + (root.collapsed ? 0px : index * (root.area-width + 2px));
         y: 94px + (root.collapsed ? index * 34px : 0px);
         height: root.area-height; width: root.area-width;
-        label: entry.name; selected: root.works ? index == 2 : root.home ? index == 0 : index == 1; enabled: index < 3 && root.available;
+        label: entry.name; selected: root.works ? index == 2 : root.home ? index == 0 : index == 1; enabled: index < 3 && root.available; busy: root.loading;
         accessible-item-selectable: true; accessible-item-selected: self.selected;
         activate => { root.workspace(index); }
         shortcut(e) => {root.shortcut(e)}
@@ -232,7 +236,7 @@ export component Sidebar inherits Rectangle {
         ]: NavButton {
             x: 8px + mod(index, 2) * (root.tray-width + 6px); y: floor(index / 2) * 32px;
             width: root.tray-width; height: 30px;
-            enabled: root.available;
+            enabled: root.available; busy: root.loading;
             accessible-item-selectable: true; accessible-item-selected: self.selected;
             label: count >= 0 ? entry.name + " " + count + "개" : entry.name; selected: index == root.area && (index != 0 || root.active);
             private property <int> count: index == 0 ? root.total : index < 3 && self.selected ? root.group-count : -1;

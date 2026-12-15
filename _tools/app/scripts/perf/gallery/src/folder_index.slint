@@ -114,7 +114,7 @@ export component FolderIndex inherits Rectangle {
             link := IndexRow {
                 tree: true; tab-stop: false;
                 name: folder.name; count: folder.count; depth: folder.depth;
-                selected: folder.id == root.selected; enabled: root.available;
+                selected: folder.id == root.selected; busy: !root.available;
                 focus-ring: keys.has-focus && root.cursor == root.first + i;
                 activate => { root.pick(node.source); }
             }

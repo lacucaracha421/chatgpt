@@ -40,7 +40,7 @@ export component TagFilters inherits Rectangle {
                 : tag.excluded ? transparent : Graphite.control;
             Action {
                 x: 0px; width: 28px; height: 28px;
-                enabled: !root.loading; icon-only: true;
+                busy: root.loading; icon-only: true;
                 icon: parent.tag.excluded ? "M3 8H13" : "M3 8H13 M8 3V13";
                 label: parent.tag.label + (parent.tag.excluded ? " 포함으로 바꾸기" : " 제외로 바꾸기");
                 trigger => { root.toggle(parent.index); }
@@ -61,7 +61,7 @@ export component TagFilters inherits Rectangle {
             }
             Action {
                 x: parent.width - 28px; width: 28px; height: 28px;
-                enabled: !root.loading; icon-only: true;
+                busy: root.loading; icon-only: true;
                 icon: "M4 4L12 12 M4 12L12 4";
                 label: parent.tag.label + " 필터 빼기";
                 trigger => { root.remove(parent.index); }
@@ -73,7 +73,7 @@ export component TagFilters inherits Rectangle {
             horizontal-alignment: center; vertical-alignment: center;
         }
         if row == root.rows - 1: Action {
-            width: 76px; label: "검색 해제"; enabled: !root.loading;
+            width: 76px; label: "검색 해제"; busy: root.loading;
             trigger => { root.clear(); }
             shortcut(e) => { root.shortcut(e) }
         }

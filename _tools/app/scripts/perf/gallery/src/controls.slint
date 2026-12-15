@@ -4,6 +4,9 @@ export component Action inherits Rectangle {
     in property <string> label;
     in property <bool> active;
     in property <bool> enabled: true;
+    // A pending request locks input without dimming the controls.
+    in property <bool> busy;
+    private property <bool> interactive: enabled && !busy;
     in property <bool> checkable;
     in property <string> icon;
     in property <bool> icon-only;
@@ -12,10 +15,10 @@ export component Action inherits Rectangle {
 
     accessible-role: button;
     accessible-label: label;
-    accessible-enabled: enabled;
+    accessible-enabled: interactive;
     accessible-checkable: checkable;
     accessible-checked: active;
-    accessible-action-default => { if (enabled) { trigger(); } }
+    accessible-action-default => { if (interactive) { trigger(); } }
     forward-focus: keys;
     border-radius: Graphite.control-radius;
     border-width: 2px;
@@ -44,13 +47,13 @@ export component Action inherits Rectangle {
         overflow: elide;
     }
     hit := TouchArea {
-        enabled: root.enabled;
+        enabled: root.interactive;
         mouse-cursor: pointer;
         clicked => { root.trigger(); }
     }
     keys := FocusScope {
         width: 0px;
-        enabled: root.enabled;
+        enabled: root.interactive;
         key-pressed(event) => {
             if (event.text == Key.Return || event.text == Key.Space) {
                 root.trigger();
@@ -147,14 +150,14 @@ export component Toolbar inherits Rectangle {
     callback reset-sort();
     callback reset-aspect();
 
-    private property <bool> available: !loading && !private-mode;
+    private property <bool> available: !private-mode;
     private property <bool> input-visible: !overview && !private-mode && (requested || editing || query != "");
     background: Graphite.bg;
     Rectangle { y: parent.height - 1px; height: 1px; background: Graphite.border; }
     WindowMoveArea { x: 0px; width: media-box.x; height: 100%; }
     if root.indexed && !root.private-mode && !root.input-visible: Action {
         x: 8px; y: 12px; width: 28px; height: Graphite.tool-height; label: "뒤로"; icon-only: true;
-        icon: "M7 2L1 8L7 14 M1 8H15"; enabled: !root.loading;
+        icon: "M7 2L1 8L7 14 M1 8H15"; busy: root.loading;
         trigger => { root.back(); }
     }
     if root.overview && !root.private-mode && root.count >= 0: Text {
@@ -176,19 +179,19 @@ export component Toolbar inherits Rectangle {
     }
     if !root.input-visible && root.area != 1 && root.area != 4 && root.folder != "": HorizontalLayout {
         x: min(266px, media-box.x - 140px); y: 12px; height: Graphite.tool-height; width: 128px;
-        Action { label: root.area == 2 ? "이 앨범만" : "이 폴더만"; width: 80px; active: root.direct-only; enabled: root.available; trigger => { root.scope(true); } }
-        Action { label: "전체"; width: 48px; active: !root.direct-only; enabled: root.available; trigger => { root.scope(false); } }
+        Action { label: root.area == 2 ? "이 앨범만" : "이 폴더만"; width: 80px; active: root.direct-only; enabled: root.available; busy: root.loading; trigger => { root.scope(true); } }
+        Action { label: "전체"; width: 48px; active: !root.direct-only; enabled: root.available; busy: root.loading; trigger => { root.scope(false); } }
     }
     private property <bool> filtered: sorting != "" || aspect-label != "";
     if !root.overview && !root.input-visible && !root.private-mode && root.folder == "" && root.filtered: HorizontalLayout {
         x: 108px; y: 12px; width: min(184px,media-box.x - self.x - 3px); height: Graphite.tool-height; spacing: 4px;
         if root.aspect-label != "": Action {
-            max-width: 90px; label: root.aspect-label + "  ×"; active: true; enabled: root.available;
+            max-width: 90px; label: root.aspect-label + "  ×"; active: true; enabled: root.available; busy: root.loading;
             accessible-label: root.aspect-label + " 비율 해제";
             trigger => { root.reset-aspect(); }
         }
         if root.sorting != "": Action {
-            max-width: 90px; label: root.sorting + "  ×"; active: true; enabled: root.available;
+            max-width: 90px; label: root.sorting + "  ×"; active: true; enabled: root.available; busy: root.loading;
             accessible-label: root.sorting + " 정렬 초기화";
             trigger => { root.reset-sort(); }
         }
@@ -203,7 +206,7 @@ export component Toolbar inherits Rectangle {
         x: options.x - 9px - self.width; y: 12px; width: 128px; height: Graphite.tool-height; spacing: 1px;
         for name[i] in ["전체","이미지","영상"]: Action {
             width: i == 1 ? 50px : 38px; checkable: true; label: name; active: root.media == i;
-            enabled: root.available && (i != 2 || !root.library);
+            enabled: root.available && (i != 2 || !root.library); busy: root.loading;
             trigger => { root.cancel-search(); root.select-media(i); }
         }
     }
@@ -253,7 +256,7 @@ export component Toolbar inherits Rectangle {
             visible: root.input-visible;
             clip: true;
             field := TextInput {
-                enabled: root.available;
+                enabled: root.available && !root.loading;
                 text: root.committed;
                 single-line: true; accessible-label: "제목 검색";
                 color: Graphite.ink; vertical-alignment: center; font-size: Graphite.label;
@@ -275,7 +278,7 @@ export component Toolbar inherits Rectangle {
         }
         if !root.private-mode && (field.text != "" || root.query != ""): Action {
             x: search.width - 31px; y: 3px; width: 28px; height: 28px;
-            label: "검색어 지우기"; enabled: root.available;
+            label: "검색어 지우기"; enabled: root.available; busy: root.loading;
             icon-only: true; icon: "M4 4 L12 12 M12 4 L4 12";
             trigger => { root.submit("", root.favorite, root.oldest); }
             shortcut(event) => { root.handle-key(event) }

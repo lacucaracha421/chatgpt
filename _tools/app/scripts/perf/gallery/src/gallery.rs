@@ -64,7 +64,7 @@ fn current_query(
     }
 }
 
-// When a tag changes, rows can move between dates or disappear. Reuse
+// When a query changes, rows can move between dates or disappear. Reuse
 // decoded thumbnails only for the same content in the new eligible page.
 fn remap<K: std::hash::Hash + Eq>(
     app: &Trial,
@@ -90,9 +90,8 @@ fn display(
     previous: &Mutex<Option<Images>>,
 ) {
     let previous = previous.lock().unwrap().replace(source.clone());
-    let cached = if !app.get_private_mode()
-        && (!query.tags.is_empty() || app.get_displayed_tags().row_count() > 0)
-    {
+    // A post has its own preview indices, unrelated to the previous page.
+    let cached = if !app.get_private_mode() && !app.get_post_mode() {
         match (&previous, &source) {
             (Some(Images::Sample(old)), Images::Sample(new)) => {
                 Some(remap(app, old.iter(), new.iter()))

@@ -236,13 +236,13 @@ export component HomeDay inherits Rectangle {
     HorizontalLayout {
         x: root.inset; y: root.height - 50px; height: 32px; width: root.inner; spacing: 4px;
         Action {
-            label: "이전 저장일"; enabled: root.can-previous && !root.loading;
+            label: "이전 저장일"; enabled: root.can-previous; busy: root.loading;
             icon: "M10 3L5 8L10 13";
             trigger => { root.previous(); }
             shortcut(e) => { root.shortcut(e) }
         }
         Action {
-            label: "다음 저장일"; enabled: root.can-next && !root.loading;
+            label: "다음 저장일"; enabled: root.can-next; busy: root.loading;
             icon: "M6 3L11 8L6 13";
             trigger => { root.next(); }
             shortcut(e) => { root.shortcut(e) }

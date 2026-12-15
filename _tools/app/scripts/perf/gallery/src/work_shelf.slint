@@ -212,7 +212,7 @@ export component WorkShelf inherits Rectangle {
             SegmentTrack { width: 226px; }
             for name[i] in root.names: Action {
                 x: 3px + i * 56px; width: 52px; height: Graphite.tool-height;
-                checkable: true; active: root.category == i; enabled: !root.loading && !root.failed; label: name;
+                checkable: true; active: root.category == i; enabled: !root.failed; busy: root.loading; label: name;
                 trigger => { if root.category != i { root.filter(i); } }
                 shortcut(e) => { root.shortcut(e) }
             }
