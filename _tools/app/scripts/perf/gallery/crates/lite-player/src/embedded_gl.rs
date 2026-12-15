@@ -17,9 +17,11 @@ pub enum VideoDecoder {
 }
 
 impl VideoDecoder {
-    pub(super) fn options(self) -> [(&'static str, &'static str); 4] {
+    pub(super) fn options(self) -> impl Iterator<Item = (&'static str, &'static str)> {
         let (hwdec, codecs, interop) = match self {
-            Self::Balanced => ("d3d11va-copy", "hevc,vp9,av1", "no"),
+            // Keep CUDA interop out of GL initialization. Only the listed
+            // codecs should pay for decoder setup, with D3D11 as a fallback.
+            Self::Balanced => ("nvdec-copy,d3d11va-copy", "hevc,vp9,av1", "no"),
             Self::Software => ("no", "all", "no"),
             Self::D3d11 => ("d3d11va-copy", "all", "no"),
             Self::Nvdec => ("nvdec", "all", "cuda"),
@@ -30,6 +32,9 @@ impl VideoDecoder {
             ("gpu-hwdec-interop", interop),
             ("gpu-shader-cache", "no"),
         ]
+        .into_iter()
+        // Limit concurrent 4K copies without shrinking the codec's surface pool.
+        .chain(matches!(self, Self::Balanced).then_some(("hwdec-threads", "1")))
     }
 }
 

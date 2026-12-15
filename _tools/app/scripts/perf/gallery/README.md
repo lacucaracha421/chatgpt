@@ -222,10 +222,16 @@ and archive reader, animation support and display format.
 
 On Windows, the pilot uses libmpv to draw into one OpenGL texture in the
 Slint window, limiting the long edge to 1280 px. By default, the pilot
-requests D3D11VA copy mode for HEVC, VP9 and AV1. H.264 stays on the CPU
-for faster opening. A software worker with one pending frame handles
-unsupported renderers. Windows can reclaim unused heap pages after 300 ms
-without another open. The player and its texture are released on close.
+tries NVDEC copy mode followed by D3D11VA copy mode for HEVC, VP9 and
+AV1. H.264 stays on the CPU for faster opening. On the test PC, NVDEC
+copy mode opened 4K HEVC sooner and left a smaller working set after
+closing. It required more committed memory during playback. Use the
+D3D11VA override below to reduce that cost. See the
+[measurements](../../../../../docs/roadmap/shared-native-ui.md#4k-hevc-playback-on-windows).
+
+A software worker with one pending frame handles unsupported renderers.
+Windows can reclaim unused heap pages after 300 ms without another open.
+The player and its texture are released on close.
 Lite Play keeps its own window and output settings. Playback starts muted.
 Load the trusted DLL from beside the pilot executable. Build both consumers
 after changing shared code.

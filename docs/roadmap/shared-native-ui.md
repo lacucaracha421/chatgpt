@@ -446,10 +446,44 @@ previously. This small sample compares complete builds, including the
 change to bilinear scaling. Check fine detail on real footage before
 adopting that quality setting in the installed client.
 
-The default keeps H.264 on CPU decode because forced hardware decoding
-added startup cost in the initial trials. HEVC, VP9 and AV1 request
+That build kept H.264 on CPU decode because forced hardware decoding
+added startup cost in the initial trials. HEVC, VP9 and AV1 requested
 D3D11VA copy. Only HEVC was measured in this group. NVDEC remains an
 option for comparing direct NVIDIA interop.
+
+### 4K HEVC playback on Windows
+
+The pilot now tries NVDEC copy mode first, then D3D11VA copy mode for
+HEVC, VP9 and AV1. The default requests one hardware decoder thread and
+keeps automatic surface allocation. H.264 continues to use the CPU.
+Explicit decoder choices and the standalone Lite Play window are unchanged.
+
+The Windows trial used a generated 3840 × 2160 HEVC Main 8-bit clip at
+24 fps on an RTX 5070 Ti. The window was 1920 × 1200 at 150% scaling.
+Both builds used the same 1280 × 720 OpenGL output and bundled DLL.
+Each build ran in three fresh processes with three opens per process.
+Medians use complete runs with the expected decoder and visible marker.
+The marker changed 23.8 to 24.2 times per second. The first display
+starts at Enter and ends with the first visible video marker.
+
+| Measurement | Previous D3D11VA copy | Current NVDEC copy |
+| --- | ---: | ---: |
+| First open | 290 ms | 181 ms |
+| Reopen | 260 ms | 155 ms |
+| Escape to gallery | 48 ms | 57 ms |
+| Process CPU seconds per second | 0.344 | 0.273 |
+| Playing, working set / private MiB | 440 / 602 | 445 / 1189 |
+| 0.8 s after close, working set / private MiB | 262 / 391 | 174 / 448 |
+| 3 s after last close, working set / private MiB | 263 / 380 | 176 / 428 |
+
+In a longer observation of two processes per build, the working set
+and private bytes at four seconds were 246 / 306 MiB previously and
+166 / 196 MiB now. By twelve seconds the previous build reached
+150 / 189 MiB and the new one held at 166 / 196 MiB. The improvement
+is in opening and early RAM recovery. Committed memory rises during
+playback and can take several seconds to fall. One close took 158 ms.
+Use the D3D11VA override for lower peak commit pressure. GPU memory,
+other adapters, VP9, AV1 and HDR remain unmeasured.
 
 **Keep the trial on Windows.** Obtain a common presentation trace and check
 the installed client separately. Linux and tablet verification remain open.
