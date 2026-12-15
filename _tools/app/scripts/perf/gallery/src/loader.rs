@@ -1,9 +1,8 @@
 //! Keep layout metadata for the full gallery but decoded thumbnails only near the viewport.
-use super::{media, Trial};
+use super::{layout::Windows, library::Item, media, Trial};
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 use std::{
     cell::Cell,
-    ops::Range,
     path::{Path, PathBuf},
     rc::Rc,
     sync::{
@@ -13,28 +12,28 @@ use std::{
 };
 
 const PER_DAY: usize = 28;
-const COUNT: usize = 1008;
-
-fn window(day: usize) -> Range<usize> {
-    day.saturating_sub(1) * PER_DAY..((day + 3) * PER_DAY).min(COUNT)
-}
+type Catalog = Option<Arc<Vec<Item>>>;
 
 fn hidden(app: &Trial, id: i32) -> bool {
     app.get_private_mode() || id == app.get_masked_index()
 }
 
 fn allow_original(app: &Trial, id: i32) -> bool {
-    (0..COUNT as i32).contains(&id) && !hidden(app, id) && id != app.get_video_index()
+    (0..app.get_total()).contains(&id) && !hidden(app, id) && id != app.get_video_index()
 }
 
 fn decode(
     root: Option<&Path>,
+    catalog: Option<&[Item]>,
     id: usize,
     original: bool,
 ) -> image::ImageResult<SharedPixelBuffer<Rgb8Pixel>> {
     let kind = if original { "asset" } else { "thumbnail" };
     let data;
-    let bytes = if let Some(root) = root {
+    let bytes = if let Some(items) = catalog {
+        data = items[id].bytes(original)?;
+        &data[..]
+    } else if let Some(root) = root {
         data = std::fs::read(root.join(format!("{kind}-{id}.jpg")))?;
         &data[..]
     } else {
@@ -45,7 +44,7 @@ fn decode(
             thumb
         }
     };
-    let rgb = image::load_from_memory_with_format(bytes, image::ImageFormat::Jpeg)?.into_rgb8();
+    let rgb = image::load_from_memory(bytes)?.into_rgb8();
     Ok(SharedPixelBuffer::clone_from_slice(
         rgb.as_raw(),
         rgb.width(),
@@ -53,8 +52,11 @@ fn decode(
     ))
 }
 
-pub fn attach(app: &Trial, root: Option<PathBuf>) {
-    let pixels = VecModel::from(vec![Image::default(); COUNT]);
+pub fn attach(app: &Trial, root: Option<PathBuf>, catalog: Catalog, windows: Windows) {
+    let count = app.get_total() as usize;
+    let ranges = windows.clone();
+    let thumbs = catalog.clone();
+    let pixels = VecModel::from(vec![Image::default(); count]);
     app.set_previews(ModelRc::from(Rc::new(pixels)));
     let (send, receive) = mpsc::channel::<(usize, usize)>();
     let current_day = Arc::new(AtomicI32::new(0));
@@ -64,16 +66,21 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
     let weak = app.as_weak();
     let directory = root.clone();
     std::thread::spawn(move || {
-        let mut seen = [false; COUNT];
+        let mut seen = vec![false; count];
         let mut unique = 0;
         let mut decoded = 0;
         for (epoch, id) in receive {
             if generation.load(Ordering::Relaxed) != epoch
-                || !window(latest.load(Ordering::Relaxed) as usize).contains(&id)
+                || !ranges[latest.load(Ordering::Relaxed) as usize].contains(&id)
             {
                 continue;
             }
-            let result = decode(directory.as_deref(), id, false);
+            let result = decode(
+                directory.as_deref(),
+                thumbs.as_deref().map(Vec::as_slice),
+                id,
+                false,
+            );
             if generation.load(Ordering::Relaxed) != epoch {
                 continue;
             }
@@ -85,6 +92,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
                 }
             }
             let active = latest.clone();
+            let visible = ranges.clone();
             let valid = generation.clone();
             if weak
                 .upgrade_in_event_loop(move |app| {
@@ -93,7 +101,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
                     }
                     app.set_unique_thumbs(unique);
                     app.set_thumb_decodes(decoded);
-                    if window(active.load(Ordering::Relaxed) as usize).contains(&id) {
+                    if visible[active.load(Ordering::Relaxed) as usize].contains(&id) {
                         match result {
                             Ok(buffer) => app
                                 .get_previews()
@@ -114,7 +122,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
     let active_epoch = visibility.clone();
     app.on_preload(move |day| {
         let app = weak.unwrap();
-        let next = window(day as usize);
+        let next = windows[day as usize].clone();
         let epoch = active_epoch.load(Ordering::Relaxed);
         let (old, previous_epoch) = previous.replace((next.clone(), epoch));
         active_day.store(day, Ordering::Relaxed);
@@ -134,7 +142,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
     });
     app.invoke_preload(0);
 
-    attach_viewer(app, root);
+    attach_viewer(app, root, catalog);
     let weak = app.as_weak();
     app.on_privacy_changed(move |_| {
         let app = weak.unwrap();
@@ -148,10 +156,11 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
 
 // Use the desktop viewer's order: current, next, previous and two more ahead.
 // Keep image handles on the UI thread and release them when they leave the window.
-fn attach_viewer(app: &Trial, root: Option<PathBuf>) {
+fn attach_viewer(app: &Trial, root: Option<PathBuf>, catalog: Catalog) {
     app.set_full_images(ModelRc::from(Rc::new(VecModel::from(vec![
         Image::default();
-        COUNT
+        app.get_total()
+            as usize
     ]))));
     let (send, receive) = mpsc::channel::<(usize, usize)>();
     let weak = app.as_weak();
@@ -162,7 +171,12 @@ fn attach_viewer(app: &Trial, root: Option<PathBuf>) {
             if active.load(Ordering::Relaxed) != epoch {
                 continue;
             }
-            let result = decode(root.as_deref(), id, true);
+            let result = decode(
+                root.as_deref(),
+                catalog.as_deref().map(Vec::as_slice),
+                id,
+                true,
+            );
             if active.load(Ordering::Relaxed) != epoch {
                 continue;
             }

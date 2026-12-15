@@ -4,7 +4,7 @@ use std::{cell::Cell, rc::Rc};
 
 // The synthetic sequence never reorders. Its zero-based index is the stable item ID.
 pub fn attach(app: &Trial) {
-    let count = app.get_days().row_count() * app.get_tiles().row_count();
+    let count = app.get_total() as usize;
     let titles: Vec<SharedString> = (1..=count)
         .map(|id| format!("장면 {id:04}").into())
         .collect();

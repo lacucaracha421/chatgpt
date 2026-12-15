@@ -1,8 +1,9 @@
 # Windows gallery trial
 
 This [PC pilot](../../../../../docs/roadmap/shared-native-ui.md#windows-pilot-results)
-has its own Cargo package. It uses synthetic JPEGs and a fixed 1280 × 800
-window. The desktop app, accounts, sync and real library stay outside the trial.
+has its own Cargo package and a fixed 1280 × 800 window. It uses generated
+media by default. An explicit library path opens a separate read-only session.
+The trial has no account, sync or import connection.
 
 ## Build and open the gallery
 
@@ -31,6 +32,35 @@ the executable. Without it, the app repeats 28 embedded image pairs.
 Use the wheel or click a date to scroll. Double click a tile or select it and
 press Enter. Hold Ctrl and scroll to zoom. Drag to pan, press Left or Right to
 change images and press Escape to return.
+
+## Browse a local library
+
+Only use the active library with the owner's permission. Supply its absolute
+root directory at launch. Keep the shipping app open when the catalog uses WAL
+so the existing shared memory and WAL files are available. If they are missing,
+the trial refuses to create them. The synthetic fixture is optional in this mode.
+
+```powershell
+& .\target\release\gallery-native.exe --library $root
+```
+
+- The gallery starts masked. Press F8 to reveal up to 1,008 recent images
+  grouped by local collection date. Only normal JPEG, PNG and WebP images
+  with a general model rating and a standard WebP thumbnail path qualify.
+  Unknown ratings, videos and favorite covers are excluded.
+- The list and its eligibility reflect the catalog at launch. F5 rechecks
+  the current ID and reloads its title. If the record becomes unavailable
+  or no longer qualifies, the session hides the images. Reopen the trial
+  for a fresh list. The title editor is disabled in library mode.
+- The separate command below checks the gallery without showing a window or
+  saving any media. It visits each date, reads thumbnails, opens an original
+  on the first, middle and last date, refreshes its title, checks the offset
+  and clears the image models. Only aggregate results go to the console.
+
+```powershell
+& .\target\release\gallery-native.exe --library-check $root | Out-Host
+if ($LASTEXITCODE) { throw "Read-only library check failed" }
+```
 
 ## Try the mixed gallery
 

@@ -2,6 +2,8 @@
 import { Caption } from "caption.slint";
 export struct Tile { left: length, top: length, w: length, h: length }
 
+export struct Day { label: string, first: int, top: length, height: length, tiles: [Tile] }
+
 component Action inherits Rectangle {
     in property <string> label;
     in property <bool> active;
@@ -22,7 +24,12 @@ export component Trial inherits Window {
     background: #1d1d20;
     default-font-family: "Malgun Gothic";
     default-font-size: 13px;
-    in property <[Tile]> tiles;
+    in property <int> total;
+    in property <bool> library;
+    in property <bool> catalog-error;
+    in-out property <bool> refreshed;
+    in property <bool> refreshing;
+    pure callback day-at(length) -> int;
     in property <[image]> previews;
     in property <[image]> full-images;
     in property <int> full-decodes;
@@ -54,16 +61,16 @@ export component Trial inherits Window {
     callback refresh-item(int);
     out property <bool> editing: caption.editing;
     callback preload(int);
-    in property <[string]> days;
-    in property <length> group-height;
+    in property <[Day]> days;
+    in property <length> total-height;
     in-out property <length> offset;
     in-out property <int> selected: -1;
     in-out property <int> current: -1;
     in-out property <float> zoom: 1;
     in property <image> original;
     callback load(int);
-    private property <length> limit: max(0px, days.length * group-height - grid.height);
-    private property <int> day: floor(offset / max(1px, group-height));
+    private property <length> limit: max(0px, total-height - grid.height);
+    private property <int> day: days.length > 0 ? day-at(offset) : 0;
     changed day => { preload(day); }
     private property <int> first-day: min(max(0, day - 8), max(0, days.length - 18));
     private property <length> dx;
@@ -74,6 +81,7 @@ export component Trial inherits Window {
         offset = clamp(value, 0px, limit);
     }
     public function toggle-privacy() {
+        if (catalog-error) { return; }
         caption.cancel-edit();
         private-mode = !private-mode;
         privacy-changed(private-mode);
@@ -81,9 +89,10 @@ export component Trial inherits Window {
         keys.focus();
     }
     public function open-at(index: int) {
-        if (index >= 0 && index < days.length * tiles.length) {
+        if (index >= 0 && index < total) {
             caption.cancel-edit();
             if (video) { play-video(false); }
+            refreshed = false;
             current = index;
             selected = index;
             zoom = 1;
@@ -95,6 +104,7 @@ export component Trial inherits Window {
         }
     }
     public function close-viewer() {
+        refreshed = false;
         caption.cancel-edit();
         if (video) { play-video(false); }
         current = -1;
@@ -108,13 +118,14 @@ export component Trial inherits Window {
     }
     keys := FocusScope {
         key-pressed(event) => {
+            if (root.catalog-error) { return reject; }
             if (event.text == Key.F8) { root.toggle-privacy(); return accept; }
             if (root.current >= 0) {
                 if (event.text == Key.Escape) { root.close-viewer(); return accept; }
                 if (event.text == Key.RightArrow) { root.open-at(root.current + 1); return accept; }
                 if (event.text == Key.LeftArrow) { root.open-at(root.current - 1); return accept; }
                 if (root.hidden-item) { return reject; }
-                if (event.text == Key.F2) { caption.begin-edit(); return accept; }
+                if (!root.library && event.text == Key.F2) { caption.begin-edit(); return accept; }
                 if (event.text == Key.F5) { root.refresh-item(root.current); return accept; }
                 if (root.video && event.text == Key.Space) { root.paused = !root.paused; return accept; }
                 if (root.video && root.has-sound && (event.text == "m" || event.text == "M")) {
@@ -141,18 +152,18 @@ export component Trial inherits Window {
         background: #27272b;
         Text { x: 19px; y: 16px; height: 32px; text: "Lakomics"; font-size: 19px; font-weight: 700; color: #f5f5f7; }
         Text { x: 20px; y: 64px; height: 24px; text: "저장한 날짜"; color: #b0b0b8; }
-        for i in 18: Rectangle {
+        for i in min(18, root.days.length): Rectangle {
             private property <int> index: root.first-day + i;
             y: 98px + i * 35px; x: 10px; width: 188px; height: 32px; border-radius: 4px;
             background: index == root.day ? #414147 : date-hit.has-hover ? #333338 : transparent;
-            Text { x: 10px; text: root.days[parent.index]; color: #f5f5f7; vertical-alignment: center; }
-            Text { x: 138px; width: 36px; text: root.tiles.length; color: #b0b0b8; horizontal-alignment: right; vertical-alignment: center; }
-            date-hit := TouchArea { mouse-cursor: pointer; clicked => { root.scroll-to(parent.index * root.group-height); } }
+            Text { x: 10px; text: root.days[parent.index].label; color: #f5f5f7; vertical-alignment: center; }
+            Text { x: 138px; width: 36px; text: root.days[parent.index].tiles.length; color: #b0b0b8; horizontal-alignment: right; vertical-alignment: center; }
+            date-hit := TouchArea { mouse-cursor: pointer; clicked => { root.scroll-to(root.days[parent.index].top); } }
         }
-        Text { x: 19px; y: 751px; height: 28px; text: root.failed ? "이미지 로드 실패" : "테스트 자료  ·  로컬"; color: #b0b0b8; }
+        Text { x: 19px; y: 751px; height: 28px; text: root.failed ? "이미지 로드 실패" : root.library ? "내 라이브러리  ·  읽기 전용" : "테스트 자료  ·  로컬"; color: #b0b0b8; }
     }
-    Text { x: 226px; y: 17px; height: 30px; text: "모든 에셋"; color: #f5f5f7; font-weight: 700; font-size: 19px; }
-    Text { x: 226px; y: 52px; height: 24px; text: "전체  " + (root.tiles.length * root.days.length); color: #b0b0b8; }
+    Text { x: 226px; y: 17px; height: 30px; text: root.library ? "최근 이미지" : "모든 에셋"; color: #f5f5f7; font-weight: 700; font-size: 19px; }
+    Text { x: 226px; y: 52px; height: 24px; text: (root.library ? "일반 등급  " : "전체  ") + root.total; color: #b0b0b8; }
     Text { x: 766px; y: 34px; width: 330px; height: 24px; horizontal-alignment: right; text: "더블 클릭으로 열기    ·    방향키로 이동"; color: #b0b0b8; }
     Action { x: 1120px; y: 28px; width: 140px; height: 36px; active: root.private-mode; label: root.private-mode ? "비공개 해제   F8" : "비공개 모드   F8"; trigger => { root.toggle-privacy(); } }
 
@@ -162,14 +173,13 @@ export component Trial inherits Window {
         Rectangle {
         clip: true;
         // Mount only the groups intersecting the viewport and one ahead.
-        for n in 3: Rectangle {
-            private property <int> group: root.day + n;
-            visible: group < root.days.length;
-            x: 16px; y: 4px + group * root.group-height - root.offset;
-            height: root.group-height;
-            Text { x: 0px; y: 0px; height: 44px; text: root.days[parent.group]; color: #f5f5f7; font-weight: 700; vertical-alignment: center; }
-            for tile[i] in root.tiles: Rectangle {
-                private property <int> index: parent.group * root.tiles.length + i;
+        for n in min(root.days.length - root.day, root.day-at(root.offset + grid.height) - root.day + 2): Rectangle {
+            private property <Day> group: root.days[root.day + n];
+            x: 16px; y: 4px + group.top - root.offset;
+            height: group.height;
+            Text { x: 0px; y: 0px; height: 44px; text: parent.group.label; color: #f5f5f7; font-weight: 700; vertical-alignment: center; }
+            for tile[i] in group.tiles: Rectangle {
+                private property <int> index: parent.group.first + i;
                 x: tile.left; y: tile.top; width: tile.w; height: tile.h;
                 background: #27272b;
                 private property <bool> masked: root.private-mode || index == root.masked-index;
@@ -239,7 +249,7 @@ export component Trial inherits Window {
         Rectangle {
             y: 0px; height: 56px; background: #1d1d20;
             Action { x: 14px; y: 10px; width: 80px; height: 36px; label: "‹  목록"; trigger => { root.close-viewer(); } }
-            Text { x: 110px; text: (root.current + 1) + "   /   " + (root.tiles.length * root.days.length); color: #f5f5f7; vertical-alignment: center; }
+            Text { x: 110px; text: (root.current + 1) + "   /   " + (root.total); color: #f5f5f7; vertical-alignment: center; }
             Action { x: 680px; y: 10px; width: 60px; height: 36px; label: "이전"; trigger => { root.open-at(root.current - 1); } }
             if !root.hidden-item: Action {
                 x: 742px; y: 10px; width: 100px; height: 36px;
@@ -258,7 +268,7 @@ export component Trial inherits Window {
         }
     }
     caption := Caption {
-        visible: root.current >= 0 && !root.hidden-item;
+        visible: root.current >= 0 && !root.hidden-item && !root.library;
         x: 210px; y: 10px; width: 335px; height: 36px;
         value: self.visible ? root.titles[root.current] : "";
         save(title) => { root.rename-item(root.current, title); }
@@ -266,10 +276,23 @@ export component Trial inherits Window {
         privacy => { root.toggle-privacy(); }
         refresh => { root.refresh-item(root.current); }
     }
+    if root.library && root.current >= 0 && !root.hidden-item: Text {
+        x: 220px; y: 10px; width: 310px; height: 36px;
+        text: root.titles[root.current]; color: #f5f5f7; overflow: elide; vertical-alignment: center;
+    }
     if root.current >= 0 && !root.hidden-item: Action {
         x: 550px; y: 10px; width: 110px; height: 36px;
-        label: "새로 고침   F5";
+        label: root.refreshed ? "갱신 완료" : "새로 고침   F5";
         trigger => { root.refresh-item(root.current); }
+    }
+    if root.catalog-error: Rectangle {
+        background: #1d1d20;
+        Text {
+            color: #f5f5f7;
+            text: "사진을 불러올 수 없어요. Lakomics에서 라이브러리를 연 뒤 다시 시도해 주세요.";
+            horizontal-alignment: center; vertical-alignment: center;
+        }
+        TouchArea { }
     }
     // The optional desktop probe reads just these cell centres during scrolling.
     if root.probe-step > 0: Rectangle {

@@ -3,64 +3,31 @@
 mod audio;
 mod bench;
 mod captions;
+mod layout;
+mod library;
+mod live;
 mod loader;
 mod media;
 mod pc_check;
 mod resume;
 mod video;
 
-use slint::{ComponentHandle, ModelRc, VecModel};
-use std::{path::PathBuf, rc::Rc};
+use slint::ComponentHandle;
+use std::path::PathBuf;
 mod scenario;
 
-slint::slint! { #[edition = "1.19"] export { Trial, Tile } from "src/ui.slint"; }
-
-// Match the six masonry columns in the 1280 x 800 PC reference viewport.
-fn layout() -> (Vec<Tile>, f32) {
-    const WIDTH: f32 = 170.;
-    const GAP: f32 = 4.;
-    let mut bottoms = [44.0_f32; 6];
-    let mut tiles = Vec::new();
-    for (_, thumb) in media::PAIRS {
-        // Only read JPEG dimensions for the common seven shapes. No decoded image lives in the layout.
-        let (width, height) =
-            image::ImageReader::with_format(std::io::Cursor::new(thumb), image::ImageFormat::Jpeg)
-                .into_dimensions()
-                .unwrap();
-        let column = (0..bottoms.len())
-            .min_by(|&a, &b| bottoms[a].total_cmp(&bottoms[b]))
-            .unwrap();
-        let h = WIDTH * height as f32 / width as f32;
-        tiles.push(Tile {
-            left: column as f32 * (WIDTH + GAP),
-            top: bottoms[column],
-            w: WIDTH,
-            h,
-        });
-        bottoms[column] += h + GAP;
-    }
-    (tiles, bottoms.into_iter().fold(0., f32::max))
-}
+slint::slint! { #[edition = "1.19"] export { Trial, Tile, Day } from "src/ui.slint"; }
 
 fn main() -> Result<(), slint::PlatformError> {
     let app = Trial::new()?;
-    let (tiles, height) = layout();
-    app.set_group_height(height);
-    app.set_tiles(ModelRc::from(Rc::new(VecModel::from(tiles))));
-    let dates: Vec<_> = (0..36)
-        .map(|i| {
-            let (month, day) = if i < 31 { (10, 31 - i) } else { (9, 61 - i) };
-            format!(
-                "{month:02}.{day:02}   {}",
-                ["토", "금", "목", "수", "화", "월", "일"][i % 7]
-            )
-            .into()
-        })
-        .collect();
-    app.set_days(ModelRc::from(Rc::new(VecModel::from(dates))));
     let mut args = std::env::args_os().skip(1);
     let mode = args.next();
     let mode = mode.as_ref().and_then(|arg| arg.to_str());
+    if matches!(mode, Some("--library" | "--library-check")) {
+        let root = PathBuf::from(args.next().expect("absolute library directory"));
+        return live::run(&app, root, mode == Some("--library-check"));
+    }
+    let windows = layout::attach(&app, None);
     let fixture = match mode {
         Some("--bench" | "--fixture") => {
             Some(PathBuf::from(args.next().expect("fixture directory")))
@@ -91,7 +58,7 @@ fn main() -> Result<(), slint::PlatformError> {
     };
     let _playback = video::attach(&app, clip);
     captions::attach(&app);
-    loader::attach(&app, fixture);
+    loader::attach(&app, fixture, None, windows);
     match mode {
         Some("--check") => scenario::run(&app, args.next().expect("snapshot folder").into()),
         Some("--pc-check") => pc_check::run(&app, args.next().expect("snapshot folder").into()),

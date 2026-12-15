@@ -29,7 +29,7 @@ Added 2026-11-10 at `57c2a35e`: [`PERF-AUDIT-20261110`](#perf-audit-20261110) he
 <a id="native-ui-001"></a>
 ## NATIVE-UI-001 — Shared native UI feasibility (2026-12-15)
 
-`PARTIAL` · [PC first, then tablet](shared-native-ui.md#windows-pilot-results). Both Windows trials preserved the return position across three passes over 1,008 image pairs. The Rust gallery used less private memory in this trial. The [mixed gallery check](shared-native-ui.md#mixed-gallery-follow-up-on-windows) covers masking, silent playback, Korean composition replay and local title refresh. The user confirmed Korean input on Windows. [Window restore](shared-native-ui.md#windows-restore-and-observation-checks) passed. Verify audible playback and displayed frames before expanding to Linux or the Galaxy Tab. Production adoption remains open.
+`PARTIAL` · [PC first, then tablet](shared-native-ui.md#windows-pilot-results). Both Windows trials preserved the return position across three passes over 1,008 image pairs. The Rust gallery used less private memory in this trial. The [mixed gallery check](shared-native-ui.md#mixed-gallery-follow-up-on-windows) covers masking, silent playback, Korean composition replay and local title refresh. The user confirmed Korean input on Windows. [Window restore](shared-native-ui.md#windows-restore-and-observation-checks) and the [read-only library check](shared-native-ui.md#read-only-library-trial) passed. Verify audible playback and displayed frames before expanding to Linux or the Galaxy Tab. Production adoption remains open.
 
 ## Waiting on the user (device/native checks)
 

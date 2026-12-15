@@ -103,6 +103,22 @@ for WebView2. All passes reached 840. The reader skips intermediate states
 and the marker can update independently of image readiness. These counts
 cannot establish frame rate, dropped frames or a performance winner.
 
+### Read-only library trial
+
+With the owner's permission the [opt-in library session](../../_tools/app/scripts/perf/gallery/README.md#browse-a-local-library)
+read 1,008 recent general-rated images across 86 local dates on 2026-12-15.
+The gallery now uses the catalog dimensions and actual date groups. It starts
+masked and disables edits. It reads the current title and eligibility by ID
+on request. The list itself is a snapshot and needs a relaunch to update.
+
+The hidden Windows check decoded all 1,008 thumbnails, opened and refreshed
+three originals across the date range, retained each scroll offset and cleared
+the image models on return to privacy mode. The main database, WAL and shared
+memory files had unchanged sizes and modification times before and after.
+The check displayed no library content and produced no screenshots. Native
+visual inspection used synthetic content. The earlier memory comparison used
+the generated gallery and does not measure this library session.
+
 **Keep the trial on Windows.** Obtain a common presentation trace and check
 the installed client separately. Linux and tablet verification remain open.
 
