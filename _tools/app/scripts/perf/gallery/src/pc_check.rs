@@ -301,7 +301,9 @@ async fn catalog_clips(app: &Trial, folder: &std::path::Path) {
 #[cfg(feature = "home-account")]
 async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
     use app_lib::library::{
-        models::{CreateAlbum, ImportSource, IngestMediaRequest},
+        models::{
+            ClassificationKind, CreateAlbum, CreateClassification, ImportSource, IngestMediaRequest,
+        },
         Library,
     };
     let root = folder.join("asset-edits");
@@ -314,6 +316,13 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
         })
         .unwrap();
     for w in [32, 64] {
+        let group = fixture
+            .create_classification(CreateClassification {
+                kind: ClassificationKind::Root,
+                name: format!("Folder {w}"),
+                parent_id: None,
+            })
+            .unwrap();
         let path = root.join(format!("{w}.png"));
         image::RgbImage::from_fn(w, 48, |x, y| image::Rgb([x as u8 * 3, y as u8 * 4, 152]))
             .save(&path)
@@ -321,7 +330,7 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
         fixture
             .ingest_media(IngestMediaRequest {
                 source_path: path,
-                classification_id: None,
+                classification_id: Some(group.id),
                 source_url: None,
                 collected_at: None,
                 replace_duplicate_metadata: false,
@@ -348,6 +357,53 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
     })
     .await;
     app.set_allow_asset_edit(true);
+    wait_for(app, "two folders", || {
+        app.get_folders_ready() && app.get_folders().row_count() == 2
+    })
+    .await;
+    let first = app.get_folders().row_data(0).unwrap().id;
+    let second = app.get_folders().row_data(1).unwrap().id;
+    app.global::<super::IndexTree>()
+        .invoke_reorder(second.clone(), first, false);
+    wait_for(app, "folder reorder", || !app.get_folder_saving()).await;
+    app.set_folders_ready(false);
+    app.invoke_request_folders();
+    wait_for(app, "folder reload", || app.get_folders_ready()).await;
+    assert_eq!(app.get_folders().row_data(0).unwrap().id, second);
+    app.set_info_open(true);
+    app.invoke_choose(0, false, false);
+    wait_for(app, "creator", || app.get_facts_owner() == 0).await;
+    delay(270).await;
+    let editor = app.global::<super::Metadata>();
+    capture(app, &folder.join("creator-panel.jpg"));
+    super::desktop_check::click(app, 1250., 174., slint::platform::PointerEventButton::Left);
+    delay(90).await;
+    assert!(editor.get_editing());
+    commit(app, "새 작가");
+    press(app, Key::Tab);
+    commit(app, "artist");
+    press(app, Key::Tab);
+    commit(app, "https://example.org/artist");
+    capture(app, &folder.join("creator-editor.jpg"));
+    press(app, Key::Return);
+    wait_for(app, "creator save", || {
+        !editor.get_saving() && !app.get_refreshing()
+    })
+    .await;
+    assert!(!editor.get_editing(), "{}", editor.get_error());
+    wait_for(app, "creator reload", || {
+        app.get_creator_fields()
+            .row_data(0)
+            .is_some_and(|v| v == "새 작가")
+    })
+    .await;
+    assert_eq!(app.get_creator_fields().row_data(1).unwrap(), "artist");
+    assert_eq!(
+        app.get_creator_fields().row_data(2).unwrap(),
+        "https://example.org/artist"
+    );
+    app.set_info_open(false);
+    delay(230).await;
     app.invoke_select_page();
     let actions = app.global::<super::AssetActions>();
     actions.invoke_begin("album-add".into(), app.get_marked_indices());

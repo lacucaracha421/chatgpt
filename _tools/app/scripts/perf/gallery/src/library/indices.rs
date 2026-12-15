@@ -218,5 +218,9 @@ pub fn groups(root: &Path, area: i32, safe_only: bool) -> Result<Vec<Group>, Str
         let cover = read_item(&root, row).map_err(|_| CATALOG_ERROR)?;
         bucket.last_mut().ok_or(CATALOG_ERROR)?.covers.push(cover);
     }
-    Ok(if area == 2 { flatten(albums) } else { artists })
+    Ok(if area == 2 {
+        flatten(albums, |row| &row.id, |row, depth| row.depth = depth)
+    } else {
+        artists
+    })
 }

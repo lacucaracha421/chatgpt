@@ -261,7 +261,9 @@ restoration of checked items.
 
 ### Asset management in the native PC pilot
 
-The folder tree supports search and branch controls. The gallery shows
+Use Ctrl+Q to find a folder or the arrows to expand and fold branches.
+The tree honors custom icons and colors. Registered series use a group
+icon by default in the tree and on the shelf. The gallery shows
 immediate subfolders and a parent link. The information dock links to
 folder paths and can summarize the checked set. A context menu targets
 the checked set only when opened on a checked item. Opening information
@@ -269,7 +271,11 @@ on a different item preserves the set.
 
 The optional `--edit-assets` switch enables confirmed changes to album
 membership, likes, folder assignment, character and artist assignments
-and trash. The pilot uses the existing desktop library lease and mutation
+and trash. It also enables sibling sorting in the tree and shelf, and
+editing the source creator's name, handle and URL in the information dock.
+Sorting updates the library's picker display order. The original desktop
+app can republish a different order from its local preferences.
+The pilot uses the existing desktop library lease and mutation
 paths. Choosing characters can move the files into the first character’s
 series. Keep generated edit checks separate from the active library.
 The ordinary library launch and the live catalog check remain read-only

@@ -4,6 +4,8 @@ use super::{home_notes::Editor, layout::Images, related, AssetActions, Trial};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, VecModel};
 use std::{cell::RefCell, collections::HashSet, path::PathBuf, rc::Rc, sync::Arc, time::Duration};
 
+mod editing;
+
 type Targets = Vec<(String, String)>;
 
 fn links(items: &Images, rows: ModelRc<i32>) -> Vec<String> {
@@ -274,9 +276,7 @@ fn execute(
     op: &str,
     change: Option<(Vec<String>, String)>,
 ) -> Result<Targets, &'static str> {
-    let editor = writer
-        .or_else(|| Editor::for_assets(root.as_deref()?).map(Arc::new))
-        .ok_or("편집할 수 없어요. 다른 Lakomics 창이 열려 있는지 확인해 주세요.")?;
+    let editor = editing::editor(root, writer)?;
     if let Some((ids, target)) = change {
         editor.inner.manage_assets(op, &ids, &target)?;
         Ok(Vec::new())
@@ -304,6 +304,7 @@ pub fn attach(
         root,
         writer: Box::new(writer),
     });
+    editing::attach(app, library.clone());
     let state = Shared::default();
     let ui = app.global::<AssetActions>();
     let (weak, p) = (app.as_weak(), state.clone());

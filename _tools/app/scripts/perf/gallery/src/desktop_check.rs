@@ -16,7 +16,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn click(app: &Trial, x: f32, y: f32, button: PointerEventButton) {
+pub(super) fn click(app: &Trial, x: f32, y: f32, button: PointerEventButton) {
     let position = LogicalPosition::new(x, y);
     for event in [
         WindowEvent::PointerMoved { position },
@@ -25,6 +25,29 @@ fn click(app: &Trial, x: f32, y: f32, button: PointerEventButton) {
     ] {
         app.window().dispatch_event(event);
     }
+}
+
+async fn drag_folder(app: &Trial, start: (f32, f32), end: (f32, f32), shelf: bool) {
+    let window = app.window();
+    let button = PointerEventButton::Left;
+    let position = LogicalPosition::new(start.0, start.1);
+    window.dispatch_event(WindowEvent::PointerMoved { position });
+    window.dispatch_event(WindowEvent::PointerPressed { position, button });
+    if shelf {
+        delay(300).await;
+    }
+    for position in [
+        LogicalPosition::new(start.0 + 9., start.1),
+        LogicalPosition::new(end.0, end.1),
+    ] {
+        window.dispatch_event(WindowEvent::PointerMoved { position });
+        delay(35).await;
+    }
+    window.dispatch_event(WindowEvent::PointerReleased {
+        position: LogicalPosition::new(end.0, end.1),
+        button,
+    });
+    delay(80).await;
 }
 
 async fn wait(label: &str, ok: impl Fn() -> bool) {
@@ -851,6 +874,12 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert!(!app.get_direct_only() && app.get_total() == 756);
         delay(160).await;
         capture(app, &folder.join("folders.jpg"));
+        drag_folder(app, (80., 351.), (80., 308.), false).await;
+        assert_eq!(app.get_folders().row_data(1).unwrap().id, "water");
+        capture(app, &folder.join("folder-order.jpg"));
+        drag_folder(app, (290., 155.), (474., 155.), true).await;
+        assert_eq!(app.get_folders().row_data(1).unwrap().id, "mountains");
+        assert_eq!(app.get_folder_id(), "landscape");
         click(app, 308., 155., Left);
         assert_eq!(app.get_folder_id(), "mountains");
         delay(70).await;

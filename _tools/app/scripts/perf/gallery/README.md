@@ -209,6 +209,16 @@ assets across pages. They follow the rating filter and stay in place
 while you browse folders or search. Use Ctrl+Q to find a folder inside
 a folded branch. The arrows by the folder heading collapse or expand
 the tree. Subfolder covers and the parent link sit above the gallery.
+Registered series have a group icon. Custom icons and colors take
+precedence in the tree.
+
+With asset editing enabled, drag a row to change its position among
+siblings. On the shelf, hold for 250 ms before dragging. Drag immediately
+to scroll. Escape cancels a drag. With keyboard focus on a folder, hold
+Alt and use the direction keys along the list or Home and End to reorder.
+The operation keeps children with their parent and never moves files.
+The pilot saves the order in the library's picker display settings. The
+original desktop app can publish its own locally stored order again.
 
 - Choose 작가 or 앨범 to browse covers. Click a cover or a sidebar entry
   to open its gallery. Back (mouse button 4) or Escape returns to the
@@ -365,6 +375,12 @@ select a row, then confirm. A folder move replaces existing folder links.
 For multiple characters the first determines the series folder. The
 desktop library validates the operation and queues applicable changes
 for later sync. This pilot does not start a catalog sync service.
+
+In the information dock for one item, choose the pencil beside the artist to
+edit the source creator's name, handle and URL. Tab cycles through the
+fields and actions. Enter saves and Escape cancels. The publication date
+and assigned artist are independent of these fields. If the underlying
+creator fields changed while the form was open, reopen it before saving.
 
 - The gallery starts visible. Press F8 to hide it and F8 again to reveal it. Each page
   contains up to 168 assets grouped by local collection date. Use Ctrl+Page

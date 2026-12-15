@@ -23,8 +23,8 @@ import { Options, GalleryStatus } from "options.slint";
 import { TagFilters, TagFilter } from "tag_filters.slint";
 import { AssetActions, AssetBar, AssetMenu, AssetDialog } from "asset_actions.slint";
 import { FolderShelf } from "folder_shelf.slint";
-export { AssetActions, InspectorData }
-import { InspectorData, Inspector, Detail, Facts, PostImage, TagChip } from "inspector.slint";
+export { AssetActions, Metadata, InspectorData }
+import { Metadata, InspectorData, Inspector, Detail, Facts, PostImage, TagChip } from "inspector.slint";
 import { Palette, MatchRow } from "palette.slint";
 export { Detail, Facts, MatchRow, PostImage, TagChip, TagFilter }
 import { FolderIndex, Folder, TreeRow, IndexTree } from "folder_index.slint";
@@ -61,7 +61,7 @@ export component Trial inherits Window {
     in property <bool> can-play-drop;
     in-out property <bool> drop-video;
     callback play-drop-video(string);
-    out property <bool> can-drop: AssetActions.op == "" && !works-open && !work-dialog && !home-open && !find-open && !private-mode && !loading && !catalog-error && current < 0 && !drop-open;
+    out property <bool> can-drop: !Metadata.editing && AssetActions.op == "" && !works-open && !work-dialog && !home-open && !find-open && !private-mode && !loading && !catalog-error && current < 0 && !drop-open;
     changed can-drop => { if (!can-drop) { hover-drop = false; } }
     public function begin-drop() {
         cancel-peek();
@@ -103,6 +103,12 @@ export component Trial inherits Window {
     in property <string> query;
     in property <[bool]> likes;
     in property <bool> allow-asset-edit;
+    in property <[string]> creator-fields;
+    in property <bool> folder-saving;
+    changed allow-asset-edit => {
+        Metadata.editable = allow-asset-edit;
+        IndexTree.sortable = !library || allow-asset-edit;
+    }
     in-out property <bool> keep-position;
     in-out property <bool> pending-refresh;
     in-out property <int> info-target: -1;
@@ -484,7 +490,10 @@ export component Trial inherits Window {
     out property <int> facts-index: !works-open && !home-open && info-open && reveal-info && !loading ? info-index : -1;
     callback read-facts(int);
     callback copy-source();
-    changed facts-index => { read-facts(facts-index); }
+    changed facts-index => {
+        if Metadata.editing {Metadata.cancel();}
+        read-facts(facts-index);
+    }
 
     out property <bool> find-open;
     in property <bool> find-loading;
@@ -786,6 +795,7 @@ export component Trial inherits Window {
         offset = clamp(value, 0px, limit);
     }
     public function toggle-privacy() {
+        if Metadata.editing {Metadata.cancel();}
         if (catalog-error) { return; }
         AssetActions.cancel();
         AssetActions.message = "";
@@ -863,7 +873,7 @@ export component Trial inherits Window {
     in-out property <image> peek-image;
     private property <length> anchor-x;
     private property <length> anchor-y;
-    private property <bool> can-peek: AssetActions.op == "" && !works-open && !work-dialog && !home-open && !find-open && !overview-open && current < 0 && !private-mode && !drop-open && !loading && !catalog-error && !options-open && menu-index < 0;
+    private property <bool> can-peek: !Metadata.editing && AssetActions.op == "" && !works-open && !work-dialog && !home-open && !find-open && !overview-open && current < 0 && !private-mode && !drop-open && !loading && !catalog-error && !options-open && menu-index < 0;
     out property <bool> peeking: can-peek && peek-id >= 0 && peek-image.width > 0;
     callback peek(int);
     changed can-peek => { if (!can-peek) { cancel-peek(); } }
@@ -897,6 +907,7 @@ export component Trial inherits Window {
         peek-delay.restart();
     }
     public function navigate-back() {
+        if Metadata.editing {if !Metadata.saving {Metadata.cancel();} return;}
         if AssetActions.op != "" {AssetActions.cancel();return;}
         if confirm-sync || memo-failed {dismiss-memo-prompt(); return;}
         if Board.confirm {Board.confirm = false;return;}
@@ -942,6 +953,11 @@ export component Trial inherits Window {
     }
     keys := FocusScope {
         key-pressed(event) => {
+            if Metadata.editing {
+                if event.text == Key.F8 {root.toggle-privacy();}
+                if event.text == Key.Escape && !Metadata.saving {Metadata.cancel();}
+                return accept;
+            }
             if AssetActions.op != "" {
                 if event.text == Key.F8 {root.toggle-privacy();}
                 else if event.text == Key.Escape {AssetActions.cancel();}
@@ -1196,7 +1212,7 @@ export component Trial inherits Window {
                 x: 0px; y: 0px; width: sidebar.width; height: parent.height;
                 shortcut(e) => {root.nav-key(e)}
                 folders: root.folders; ready: root.folders-ready; failed: root.folders-error;
-                selected: root.folder-id; available: !root.loading;
+                selected: root.folder-id; available: !root.loading && !root.folder-saving;
                 pick(index) => {root.pick-folder(index);}
                 finished => {keys.focus();}
             }
@@ -1297,7 +1313,7 @@ export component Trial inherits Window {
         x: grid.x; y: tag-bar.y + (root.show-tag ? tag-bar.height : 0px); width: grid.width;
         folders: root.folders;
         selected: root.grid-visible && root.area == 0 && !root.private-mode ? root.folder-id : "";
-        safe-only: root.safe-only; available: !root.loading;
+        safe-only: root.safe-only; available: !root.loading && !root.folder-saving;
         pick(i) => {root.pick-folder(i);}
         shortcut(e) => {root.nav-key(e)}
     }
@@ -1507,6 +1523,9 @@ export component Trial inherits Window {
         collected: root.reveal-info ? root.details[root.selected].collected : "";
         info-open: root.info-open; info => { root.toggle-info(); }
         reduced-motion: root.reduced-motion;
+    }
+    if Metadata.editing: TouchArea {
+        scroll-event(_) => {return accept;}
     }
     if !root.works-open && !root.home-open && !root.overview-open && root.dock-width > 0px: Inspector {
         x: root.width - root.dock-width; y: root.current >= 0 ? 0px : 52px;

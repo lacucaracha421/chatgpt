@@ -377,6 +377,10 @@ pub fn sample(app: &Trial, fixture: Option<PathBuf>, bench: bool) {
             .map(|(id, name, depth)| Folder {
                 id: id.into(),
                 name: name.into(),
+                series: id == "mountains",
+                icon_key: if id == "water" { "photo" } else { "" }.into(),
+                color_key: if id == "water" { "cyan" } else { "" }.into(),
+                kind: if depth == 0 { "root" } else { "work" }.into(),
                 depth,
                 count: (0..1008)
                     .filter(|i| !app.get_safe_only() || !matches!(*i, 2 | 4))
@@ -467,6 +471,10 @@ fn bind_folders(app: &Trial, root: PathBuf) {
                                     name: entry.name.into(),
                                     depth: entry.depth,
                                     count: entry.count,
+                                    series: entry.series,
+                                    kind: entry.kind.into(),
+                                    icon_key: entry.icon_key.into(),
+                                    color_key: entry.color_key.into(),
                                 })
                                 .collect(),
                         ));
@@ -547,7 +555,12 @@ fn bind_refresh(app: &Trial, root: PathBuf, items: Arc<Vec<library::Item>>, upda
     app.set_refreshing(false);
     app.on_refresh_item(move |index| {
         let view = weak.unwrap();
-        if view.get_current() != index || view.get_hidden_item() || view.get_refreshing() {
+        let visible = if view.get_current() >= 0 {
+            view.get_current() == index && !view.get_hidden_item()
+        } else {
+            view.get_facts_index() == index && index >= 0 && !view.get_private_mode()
+        };
+        if !visible || view.get_refreshing() {
             return;
         }
         let Some(item) = items.get(index as usize) else {

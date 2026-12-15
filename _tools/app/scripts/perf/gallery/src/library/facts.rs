@@ -5,6 +5,7 @@ use std::path::Path;
 #[derive(Default)]
 pub struct Facts {
     pub source: String,
+    pub creator: [String; 3],
     pub folders: Vec<(String, String, String)>,
     pub artist_id: String,
     pub artist_name: String,
@@ -42,7 +43,8 @@ pub fn facts(root: &Path, id: &str, safe_only: bool) -> Result<Facts, String> {
             (SELECT s.scope_ref FROM asset_artist_scope s
              LEFT JOIN artists a ON s.scope_ref GLOB 'artist:*' AND a.id=substr(s.scope_ref,8)
              WHERE s.asset_id=?1 AND s.scope_ref NOT GLOB 'unknown:*'
-               AND coalesce(a.hidden,0)=0 AND coalesce(a.reposter,0)=0)
+               AND coalesce(a.hidden,0)=0 AND coalesce(a.reposter,0)=0),
+            coalesce(asset.creator_name,''),coalesce(asset.creator_handle,''),coalesce(asset.creator_url,'')
         FROM assets asset WHERE asset.id=?1 AND {eligible}"
     );
     let mut result = tx
@@ -50,6 +52,7 @@ pub fn facts(root: &Path, id: &str, safe_only: bool) -> Result<Facts, String> {
             Ok(Facts {
                 source: source_url(&row.get::<_, Option<String>>(0)?.unwrap_or_default()),
                 artist_id: row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                creator: [row.get(2)?, row.get(3)?, row.get(4)?],
                 ..Facts::default()
             })
         })

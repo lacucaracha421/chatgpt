@@ -35,7 +35,11 @@ pub fn restore_from(app: &Trial, path: &Path) {
     app.window().on_close_requested(move || {
         if let Some(app) = weak.upgrade() {
             save(&app, &path);
-            if app.global::<super::AssetActions>().get_saving() {
+            if app.global::<super::AssetActions>().get_saving()
+                || app.global::<super::Metadata>().get_saving()
+                || app.global::<super::Metadata>().get_editing()
+                || app.get_folder_saving()
+            {
                 return CloseRequestResponse::KeepWindowShown;
             }
             let board = app.global::<super::Board>();

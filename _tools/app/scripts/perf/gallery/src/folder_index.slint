@@ -1,9 +1,16 @@
 import { Graphite } from "graphite.slint";
 import { Action } from "controls.slint";
 import { IndexRow } from "sidebar.slint";
-export struct Folder { name:string, id:string, depth:int, count:int }
+export struct Folder {
+    name:string, id:string, depth:int, count:int,
+    series:bool, icon-key:string, color-key:string, kind:string,
+}
 export struct TreeRow { source: int, ancestor: int, branch: bool, folded: bool }
 export global IndexTree {
+    in-out property <bool> sortable;
+    callback reorder(string, string, bool);
+    pure callback sibling([TreeRow], int, int) -> int;
+    pure callback slot-of([Folder], [int], string) -> int;
     pure callback project([Folder], [string], string) -> [TreeRow];
     pure callback branches([Folder]) -> [string];
     pure callback children([Folder], string) -> [int];
@@ -47,6 +54,106 @@ export component IndexScroll inherits Rectangle {
     }
 }
 
+// Keep pointer capture on the viewport so recycled rows can scroll under it.
+export component FolderDrag inherits TouchArea {
+    in property <bool> horizontal;
+    in property <int> count;
+    in property <length> stride;
+    in property <length> offset;
+    in property <length> limit;
+    in property <length> span: horizontal ? 132px : Graphite.row-height;
+    pure callback left(int) -> length;
+    pure callback branch(int) -> bool;
+    pure callback siblings(int, int) -> bool;
+    callback tap(int, bool);
+    callback lift(int);
+    callback drop(int, int, bool);
+    callback move-to(length);
+    private property <length> start-x;
+    private property <length> start-y;
+    private property <length> start-scroll;
+    private property <bool> panning;
+    private property <bool> toggle;
+    private property <length> axis: horizontal ? self.mouse-x : self.mouse-y;
+    private property <length> extent: horizontal ? self.width : self.height;
+    private property <bool> inside: self.mouse-x >= 0px && self.mouse-x < self.width && self.mouse-y >= 0px && self.mouse-y < self.height;
+    private property <int> slot: floor((axis + offset) / stride);
+    private property <length> within: axis + offset - slot * stride;
+    private property <bool> on-item: inside && slot >= 0 && slot < count && within < span && (horizontal || self.mouse-x >= left(slot));
+    private property <bool> on-toggle: on-item && !horizontal && branch(slot) && self.mouse-x < left(slot) + 24px;
+    private property <int> over: !inside ? -1 : horizontal ? min(slot, count - 1) : slot < count ? slot : -1;
+    out property <int> hovered: self.enabled && self.has-hover && on-item && !dragging && !panning ? slot : -1;
+    out property <int> source: -1;
+    out property <bool> dragging;
+    out property <bool> after: over >= 0 && axis + offset > over * stride + span / 2;
+    out property <int> target: dragging && over >= 0 && source >= 0 && source < count && over != source && siblings(source, over)
+        && (after ? over + 1 != source : over - 1 != source) ? over : -1;
+    private property <length> zone: horizontal ? 48px : 28px;
+    private property <int> edge: !dragging || !inside ? 0
+        : axis < zone && offset > 0px ? -1 : axis > extent - zone && offset < limit ? 1 : 0;
+
+    public function cancel() {
+        source = -1;
+        dragging = false;
+        panning = false;
+        toggle = false;
+    }
+    function begin() {
+        dragging = true;
+        lift(source);
+    }
+    changed enabled => {if !self.enabled {cancel();}}
+    Timer {
+        interval: 250ms;
+        running: root.horizontal && root.source >= 0 && !root.panning && !root.dragging;
+        triggered => {root.begin();}
+    }
+    Timer {
+        interval: 20ms; running: root.edge != 0;
+        triggered => {root.move-to(clamp(root.offset + root.edge * 10px, 0px, root.limit));}
+    }
+    mouse-cursor: dragging || panning ? grabbing : on-item ? pointer : default;
+    pointer-event(e) => {
+        if e.kind == PointerEventKind.cancel {cancel();}
+        else if e.button == PointerEventButton.left {
+            if e.kind == PointerEventKind.down && on-item {
+                start-x = self.mouse-x;
+                start-y = self.mouse-y;
+                start-scroll = offset;
+                source = slot;
+                toggle = on-toggle;
+            } else if e.kind == PointerEventKind.up && source >= 0 {
+                let from = source;
+                let to = target;
+                let trailing = after;
+                let clicked-row = !dragging && !panning && on-item && slot == source && toggle == on-toggle;
+                let disclosure = toggle;
+                cancel();
+                if to >= 0 {drop(from, to, trailing);}
+                else if clicked-row {tap(from, disclosure);}
+            }
+        }
+    }
+    moved => {
+        if source < 0 || dragging || toggle {return;}
+        let dx = self.mouse-x - start-x;
+        let dy = self.mouse-y - start-y;
+        if horizontal {
+            if panning || max(abs(dx), abs(dy)) > 4px {
+                panning = true;
+                move-to(clamp(start-scroll - dx, 0px, limit));
+            }
+        } else if max(abs(dx), abs(dy)) >= 6px {begin();}
+    }
+    scroll-event(e) => {
+        if limit == 0px {return reject;}
+        if !panning {
+            move-to(clamp(offset - (horizontal && e.delta-x != 0px ? e.delta-x : e.delta-y), 0px, limit));
+        }
+        return accept;
+    }
+}
+
 // Only instantiate rows that intersect the sidebar, even for large libraries.
 export component FolderIndex inherits Rectangle {
     in property <[Folder]> folders;
@@ -70,7 +177,16 @@ export component FolderIndex inherits Rectangle {
     private property <length> offset: clamp(scroll, 0px, limit);
     private property <int> first: floor(offset / stride);
     private property <int> cursor;
+    private property <string> pending;
     clip: true;
+    pure function indent(index:int) -> length {
+        return searching ? 0px : min(folders[rows[index].source].depth * 24px, max(0px, self.width - 145px));
+    }
+    function reorder(origin:int, destination:int, after:bool) {
+        if !drag.enabled || destination < 0 || origin == destination {return;}
+        pending = folders[rows[origin].source].id;
+        IndexTree.reorder(pending, folders[rows[destination].source].id, after);
+    }
     function point(index: int) {
         if rows.length == 0 { return; }
         cursor = clamp(index, 0, rows.length - 1);
@@ -127,9 +243,15 @@ export component FolderIndex inherits Rectangle {
         reveal-selection();
     }
     changed folders => {
-        cursor = 0;
-        scroll = 0px;
-        reveal-selection();
+        drag.cancel();
+        let moved = pending != "" ? IndexTree.locate(folders, rows, pending) : -1;
+        pending = "";
+        if moved >= 0 {point(moved);}
+        else {
+            cursor = 0;
+            scroll = 0px;
+            reveal-selection();
+        }
     }
     if !root.searching: Rectangle {
         y: 0px; height: Graphite.row-height;
@@ -213,7 +335,20 @@ export component FolderIndex inherits Rectangle {
         width: 0px; enabled: root.listing && root.available && root.rows.length > 0;
         changed has-focus => { if self.has-focus { root.point(root.cursor); } }
         key-pressed(e) => {
+            if drag.source >= 0 {
+                if e.text == Key.Escape {drag.cancel();}
+                else if e.text == Key.F8 {drag.cancel(); return root.shortcut(e);}
+                return accept;
+            }
             if root.cursor >= root.rows.length { return reject; }
+            if drag.enabled && e.modifiers.alt && !e.modifiers.control && !e.modifiers.shift && !e.modifiers.meta {
+                let step = e.text == Key.UpArrow ? -1 : e.text == Key.DownArrow ? 1 :
+                    e.text == Key.Home ? -2 : e.text == Key.End ? 2 : 0;
+                if step != 0 {
+                    root.reorder(root.cursor, IndexTree.sibling(root.rows, root.cursor, step), step > 0);
+                    return accept;
+                }
+            }
             let node = root.rows[root.cursor];
             if e.text == Key.DownArrow { root.point(root.cursor + 1); }
             else if e.text == Key.UpArrow { root.point(root.cursor - 1); }
@@ -247,19 +382,26 @@ export component FolderIndex inherits Rectangle {
                 link := IndexRow {
                     // Indent the highlight with the branch, keeping the connector
                     // outside and the trailing count aligned across tree levels.
-                    x: field.text == "" ? min(folder.depth * 24px, max(0px,parent.width - 128px)) : 0px;
+                    x: root.indent(root.first + i);
+                    resting: drag.hovered == root.first + i ? Graphite.hover : transparent;
+                    opacity: drag.dragging && drag.source == root.first + i ? 0.55 : 1;
                     width: parent.width - self.x;
                     y: 1px; height: parent.height - 2px;
                     tree: field.text == ""; tab-stop: false;
-                    name: folder.name; count: folder.count;
+                    name: folder.name; count: folder.count; series: folder.series;
+                    icon-key: folder.icon-key; color-key: folder.color-key; kind: folder.kind;
                     selected: folder.id == root.selected; busy: !root.available;
-                    focus-ring: (keys.has-focus || field.has-focus) && root.cursor == root.first + i;
+                    focus-ring: !drag.dragging && (keys.has-focus || field.has-focus) && root.cursor == root.first + i;
                     activate => { root.choose(node.source); }
                 }
                 if link.x >= 12px: Rectangle {
                     x: link.x - 12px; y: -1px; width: 1px; height: parent.height + 2px;
                     background: Graphite.strong;
                     Rectangle {x: 0px; width: 9px; height: 1px; background: parent.background;}
+                }
+                if drag.target == root.first + i: Rectangle {
+                    x: link.x; width: link.width; y: drag.after ? parent.height - 1px : 0px;
+                    height: 2px; background: Graphite.accent;
                 }
                 if node.branch: TouchArea {
                     x: link.x + link.inset - 28px; width: 24px;
@@ -276,6 +418,21 @@ export component FolderIndex inherits Rectangle {
                 }
             }
         }
+    }
+    drag := FolderDrag {
+        x: 8px; y: Graphite.row-height; width: parent.width - 17px; height: root.viewport;
+        enabled: IndexTree.sortable && root.listing && root.available && !root.searching;
+        stride: root.stride; count: root.rows.length; offset: root.offset; limit: root.limit;
+        left(index) => {root.indent(index)}
+        branch(index) => {root.rows[index].branch}
+        siblings(a,b) => {root.rows[a].ancestor == root.rows[b].ancestor}
+        tap(index, disclosure) => {
+            if disclosure {root.toggle(index);}
+            else {root.choose(root.rows[index].source);}
+        }
+        lift(index) => {root.cursor = index; keys.focus();}
+        drop(origin,destination,after) => {root.reorder(origin,destination,after);}
+        move-to(value) => {root.scroll = value;}
     }
     if root.listing: IndexScroll {
         y: Graphite.row-height; height: root.viewport;

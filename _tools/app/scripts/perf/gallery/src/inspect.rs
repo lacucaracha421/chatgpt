@@ -37,6 +37,7 @@ fn sample(id: usize) -> library::Facts {
         artist_name: name.into(),
         handle: ["sandlight", "dawn", "lune", "glass", "mina", "wave", "rin"][id % 7].into(),
         artist_count: 144,
+        creator: Default::default(),
     }
 }
 
@@ -170,6 +171,7 @@ pub fn bind(
         let ticket = version.fetch_add(1, Ordering::Relaxed) + 1;
         related::clear(&app, &group);
         app.set_copied(false);
+        app.set_creator_fields(Default::default());
         app.set_facts_owner(-1);
         app.set_facts(Default::default());
         app.set_facts_failed(false);
@@ -238,6 +240,12 @@ pub fn bind(
                 }
                 match result {
                     Ok(data) => {
+                        app.set_creator_fields(ModelRc::new(VecModel::from(
+                            data.creator
+                                .iter()
+                                .map(|value| SharedString::from(value.as_str()))
+                                .collect::<Vec<_>>(),
+                        )));
                         app.set_facts(present(data));
                         if let Some(data) = related {
                             data.install(&app, &group, (&items, index as usize), None, pending);

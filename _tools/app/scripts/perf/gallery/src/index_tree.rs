@@ -113,6 +113,23 @@ pub fn attach(app: &Trial) {
         }
         model(rows)
     });
+    tree.on_sibling(|rows, index, step| {
+        let Some(item) = rows.row_data(index as usize) else {
+            return -1;
+        };
+        let mut siblings = (0..rows.row_count() as i32).filter(|&i| {
+            rows.row_data(i as usize)
+                .is_some_and(|row| row.ancestor == item.ancestor)
+        });
+        match step {
+            -2 => siblings.next(),
+            -1 => siblings.rev().find(|&i| i < index),
+            1 => siblings.find(|&i| i > index),
+            2 => siblings.next_back(),
+            _ => None,
+        }
+        .unwrap_or(-1)
+    });
     tree.on_toggle(|closed, id| {
         let mut ids: Vec<_> = closed.iter().collect();
         if let Some(index) = ids.iter().position(|value| value == &id) {
@@ -133,6 +150,16 @@ pub fn attach(app: &Trial) {
             path.push(folder.id);
         }
         closed
+    });
+    tree.on_slot_of(|folders, entries, id| {
+        entries
+            .iter()
+            .position(|source| {
+                folders
+                    .row_data(source as usize)
+                    .is_some_and(|f| f.id == id)
+            })
+            .map_or(-1, |slot| slot as i32)
     });
     tree.on_locate(|folders, rows, selected| {
         rows.iter()

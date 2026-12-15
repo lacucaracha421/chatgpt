@@ -1,6 +1,7 @@
 import { Graphite } from "graphite.slint";
+import { FolderGlyph } from "sidebar.slint";
 import { Action } from "controls.slint";
-import { Folder, IndexTree } from "folder_index.slint";
+import { Folder, IndexTree, FolderDrag } from "folder_index.slint";
 
 export component FolderShelf inherits Rectangle {
     in property <[Folder]> folders;
@@ -23,6 +24,7 @@ export component FolderShelf inherits Rectangle {
     private property <int> end: expanded ? min(entries.length, ceil((offset + viewport) / stride)) : 0;
     private property <{start:int, stop:int, safe:bool}> range: {start:first, stop:end, safe:safe-only};
     private property <int> cursor;
+    private property <string> pending;
     height: expanded ? 244px : has-children || parents.length > 0 ? 40px : 0px;
     clip: true;
 
@@ -30,9 +32,21 @@ export component FolderShelf inherits Rectangle {
         IndexTree.load-covers(folders, entries, first, end, safe-only);
     }
     init => { load(); }
-    changed entries => { scroll = 0px; cursor = 0; load(); }
+    changed entries => {
+        drag.cancel();
+        let moved = pending != "" ? IndexTree.slot-of(folders, entries, pending) : -1;
+        pending = "";
+        if moved >= 0 {point(moved);}
+        else {scroll = 0px; cursor = 0;}
+        load();
+    }
     changed range => { load(); }
 
+    function reorder(origin:int, destination:int, after:bool) {
+        if !drag.enabled || destination < 0 || destination >= entries.length || origin == destination {return;}
+        pending = folders[entries[origin]].id;
+        IndexTree.reorder(pending, folders[entries[destination]].id, after);
+    }
     function point(index:int) {
         cursor = clamp(index, 0, entries.length - 1);
         scroll = clamp(offset, max(0px, (cursor + 1) * stride - 12px - viewport), cursor * stride);
@@ -80,8 +94,21 @@ export component FolderShelf inherits Rectangle {
     }
     keys := FocusScope {
         width: 0px; enabled: root.available && root.expanded;
-        changed has-focus => { if self.has-focus { root.point(root.first); } }
+        changed has-focus => { if self.has-focus && !drag.dragging { root.point(root.first); } }
         key-pressed(e) => {
+            if drag.source >= 0 {
+                if e.text == Key.Escape {drag.cancel();}
+                else if e.text == Key.F8 {drag.cancel(); return root.shortcut(e);}
+                return accept;
+            }
+            if drag.enabled && e.modifiers.alt && !e.modifiers.control && !e.modifiers.shift && !e.modifiers.meta {
+                if e.text == Key.LeftArrow {root.reorder(root.cursor, root.cursor - 1, false);}
+                else if e.text == Key.RightArrow {root.reorder(root.cursor, root.cursor + 1, true);}
+                else if e.text == Key.Home {root.reorder(root.cursor, 0, false);}
+                else if e.text == Key.End {root.reorder(root.cursor, root.entries.length - 1, true);}
+                else {return root.shortcut(e);}
+                return accept;
+            }
             if e.text == Key.LeftArrow { root.point(root.cursor - 1); }
             else if e.text == Key.RightArrow { root.point(root.cursor + 1); }
             else if e.text == Key.Home { root.point(0); }
@@ -105,7 +132,12 @@ export component FolderShelf inherits Rectangle {
                 private property <Folder> folder: root.folders[source-index];
                 private property <bool> loaded: source-index < IndexTree.covers.length && IndexTree.covers[source-index].width > 0;
                 x: slot * root.stride - root.offset; width: 132px;
-                accessible-role: button; accessible-label: folder.name + " 폴더 열기";
+                opacity: drag.dragging && drag.source == slot ? 0.45 : 1;
+                if drag.target == slot: Rectangle {
+                    x: drag.after ? min(parent.width + 5px, root.viewport - parent.x - 2px) : max(-6px, -parent.x);
+                    width: 2px; background: Graphite.accent;
+                }
+                accessible-role: button; accessible-label: folder.name + (folder.series ? " 시리즈 열기" : " 폴더 열기");
                 accessible-enabled: root.available;
                 accessible-action-default => { if root.available { root.pick(source-index); } }
                 Rectangle {
@@ -118,7 +150,7 @@ export component FolderShelf inherits Rectangle {
                         width: 20px; height: 20px; viewbox-width: 16; viewbox-height: 16;
                         fill: Graphite.muted; commands: "M1 3H6L8 5H15V13H1Z";
                     }
-                    if hit.has-hover || (keys.has-focus && root.cursor == slot): Rectangle {
+                    if !drag.dragging && (hit.has-hover || drag.hovered == slot || (keys.has-focus && root.cursor == slot)): Rectangle {
                         border-width: 2px; border-color: Graphite.focus; border-radius: Graphite.tile-radius;
                         Rectangle {
                             x: parent.width - self.width - 4px; y: parent.height - self.height - 4px;
@@ -131,11 +163,7 @@ export component FolderShelf inherits Rectangle {
                         }
                     }
                 }
-                Path {
-                    x: 0px; y: 177px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
-                    fill: transparent; stroke: Graphite.muted; stroke-width: 1.3px;
-                    commands: "M1 3H6L8 5H15V13H1Z";
-                }
+                FolderGlyph { x: 0px; y: 177px; series: folder.series; }
                 Text {
                     x: 22px; y: 170px; height: 30px; width: parent.width - 22px;
                     text: folder.name; font-size: Graphite.body; font-weight: 500; color: Graphite.ink;
@@ -147,5 +175,15 @@ export component FolderShelf inherits Rectangle {
                 }
             }
         }
+    }
+    drag := FolderDrag {
+        x: 16px; y: 40px; width: root.viewport; height: 200px; horizontal: true;
+        enabled: IndexTree.sortable && root.expanded && root.available && root.entries.length > 1;
+        stride: root.stride; count: root.entries.length; offset: root.offset; limit: root.limit;
+        siblings(a,b) => {true}
+        tap(index,disclosure) => {root.pick(root.entries[index]);}
+        lift(index) => {root.cursor = index; keys.focus();}
+        drop(origin,destination,after) => {root.reorder(origin,destination,after);}
+        move-to(value) => {root.scroll = value;}
     }
 }

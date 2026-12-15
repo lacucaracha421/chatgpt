@@ -346,7 +346,18 @@ pub struct Group {
 
 // A folder appears only if it or a descendant contains displayable media.
 // UNION deduplicates membership at each ancestor for cross-linked assets.
-pub fn folders(root: &Path, safe_only: bool) -> Result<Vec<Group>, String> {
+pub struct FolderRow {
+    pub id: String,
+    pub name: String,
+    pub depth: i32,
+    pub count: i32,
+    pub kind: String,
+    pub icon_key: String,
+    pub color_key: String,
+    pub series: bool,
+}
+
+pub fn folders(root: &Path, safe_only: bool) -> Result<Vec<FolderRow>, String> {
     let root = local_root(root)?;
     let (conn, _guards) = open(&root)?;
     let eligible = gallery_eligibility(safe_only);
@@ -364,9 +375,13 @@ pub fn folders(root: &Path, safe_only: bool) -> Result<Vec<Group>, String> {
         ), totals(folder_id,n) AS (
             SELECT folder_id,count(*) FROM memberships GROUP BY folder_id
         )
-        SELECT entry.id,entry.name,entry.parent_id,totals.n
+        SELECT entry.id,entry.name,entry.parent_id,totals.n,entry.kind,
+               coalesce(entry.icon_key,''),coalesce(entry.color_key,''),
+               EXISTS(SELECT 1 FROM character_series s WHERE s.classification_id=entry.id)
         FROM classification_entries AS entry JOIN totals ON totals.folder_id=entry.id
-        ORDER BY entry.parent_id,entry.name COLLATE NOCASE,entry.id"
+        LEFT JOIN json_each((SELECT value FROM notes_state WHERE key='pickerDisplay'),
+                            '$.classificationOrderIds') pref ON pref.value=entry.id
+        ORDER BY entry.parent_id,pref.key IS NULL,pref.key,entry.name COLLATE NOCASE,entry.id"
     );
     let mut stmt = conn.prepare(&sql).map_err(|_| CATALOG_ERROR)?;
     let rows = stmt
@@ -374,11 +389,11 @@ pub fn folders(root: &Path, safe_only: bool) -> Result<Vec<Group>, String> {
             let parent: Option<String> = row.get(2)?;
             Ok((
                 parent.unwrap_or_default(),
-                Group {
-                    subtitle: String::new(),
-                    first_saved: String::new(),
-                    last_saved: String::new(),
-                    covers: Vec::new(),
+                FolderRow {
+                    kind: row.get(4)?,
+                    icon_key: row.get(5)?,
+                    color_key: row.get(6)?,
+                    series: row.get(7)?,
                     id: row.get(0)?,
                     name: row.get(1)?,
                     depth: 0,
@@ -387,24 +402,35 @@ pub fn folders(root: &Path, safe_only: bool) -> Result<Vec<Group>, String> {
             ))
         })
         .map_err(|_| CATALOG_ERROR)?;
-    let mut children = std::collections::HashMap::<String, Vec<Group>>::new();
+    let mut children = std::collections::HashMap::<String, Vec<FolderRow>>::new();
     for row in rows {
         let (parent, entry) = row.map_err(|_| CATALOG_ERROR)?;
         children.entry(parent).or_default().push(entry);
     }
-    Ok(flatten(children))
+    Ok(flatten(
+        children,
+        |row| &row.id,
+        |row, depth| row.depth = depth,
+    ))
 }
 
-fn flatten(mut children: std::collections::HashMap<String, Vec<Group>>) -> Vec<Group> {
-    let mut stack = children.remove("").unwrap_or_default();
-    stack.reverse();
+fn flatten<T>(
+    mut children: std::collections::HashMap<String, Vec<T>>,
+    id: impl Fn(&T) -> &str,
+    set_depth: impl Fn(&mut T, i32),
+) -> Vec<T> {
+    let mut stack: Vec<_> = children
+        .remove("")
+        .unwrap_or_default()
+        .into_iter()
+        .rev()
+        .map(|entry| (entry, 0))
+        .collect();
     let mut result = Vec::new();
-    while let Some(entry) = stack.pop() {
-        if let Some(nested) = children.remove(&entry.id) {
-            for mut child in nested.into_iter().rev() {
-                child.depth = entry.depth + 1;
-                stack.push(child);
-            }
+    while let Some((mut entry, depth)) = stack.pop() {
+        set_depth(&mut entry, depth);
+        if let Some(nested) = children.remove(id(&entry)) {
+            stack.extend(nested.into_iter().rev().map(|child| (child, depth + 1)));
         }
         result.push(entry);
     }

@@ -5,6 +5,20 @@ export global InspectorData {
     pure callback summary([int], int) -> string;
 }
 
+// These are the source fields of one asset, independent of the assigned artist.
+export global Metadata {
+    in-out property <bool> editable;
+    in-out property <bool> editing;
+    in-out property <bool> saving;
+    in-out property <string> creator-name;
+    in-out property <string> creator-handle;
+    in-out property <string> creator-url;
+    in-out property <string> error;
+    callback begin();
+    callback save();
+    callback cancel();
+}
+
 export struct Detail { artist: string, handle: string, published: string, file: string, collected: string, filename: string, kind: string }
 export struct Facts {
     source: string, source-label: string, folders: string, artist-id: string,
@@ -16,6 +30,7 @@ export struct TagChip { key: string, label: string, category: string, score: flo
 
 component RelatedButton inherits Rectangle {
     in property <string> label;
+    in property <bool> interactive: !Metadata.editing;
     in property <bool> chosen;
     in property <bool> thumbnail;
     in property <bool> chip;
@@ -26,7 +41,8 @@ component RelatedButton inherits Rectangle {
     callback reveal(length, length);
     accessible-role: button;
     accessible-label: label;
-    accessible-action-default => { activate(); }
+    accessible-enabled: interactive;
+    accessible-action-default => { if interactive { activate(); } }
     forward-focus: keys;
     border-radius: thumbnail ? Graphite.tile-radius : Graphite.control-radius;
     background: primary-action ? (hit.pressed ? Graphite.accent-pressed : hit.has-hover ? Graphite.accent-hover : Graphite.accent)
@@ -39,9 +55,10 @@ component RelatedButton inherits Rectangle {
         border-color: root.focused ? Graphite.focus : root.chosen ? Graphite.accent
             : root.thumbnail && hit.has-hover ? Graphite.border-hover : transparent;
     }
-    hit := TouchArea { mouse-cursor: pointer; clicked => { root.activate(); } }
+    hit := TouchArea { enabled: root.interactive; mouse-cursor: pointer; clicked => { root.activate(); } }
     keys := FocusScope {
         width: 0px;
+        enabled: root.interactive;
         changed has-focus => {
             if (self.has-focus) { root.reveal(root.absolute-position.y, root.height); }
         }
@@ -134,6 +151,104 @@ component DataRow inherits Rectangle {
     }
 }
 
+component MetadataField inherits Rectangle {
+    in property <string> caption;
+    in-out property <string> value;
+    callback shortcut(KeyEvent) -> EventResult;
+    forward-focus: edit;
+    height: 54px;
+    Text {
+        x: 0px; y: 0px; height: 18px; text: root.caption;
+        color: Graphite.secondary; font-size: Graphite.meta; vertical-alignment: center;
+    }
+    Rectangle {
+        x: 0px; y: 22px; width: root.width; height: Graphite.row-height;
+        background: Graphite.bg; border-width: 1px; border-radius: Graphite.control-radius;
+        border-color: edit.has-focus ? Graphite.focus : Graphite.strong;
+        TouchArea { mouse-cursor: text; clicked => { edit.focus(); } }
+        Rectangle {
+            x: 10px; width: parent.width - 20px; clip: true;
+            edit := TextInput {
+                accessible-label: root.caption;
+                single-line: true; text <=> root.value; enabled: Metadata.editing; read-only: Metadata.saving;
+                color: Graphite.ink; font-size: Graphite.label; vertical-alignment: center;
+                selection-foreground-color: Graphite.on-accent; selection-background-color: Graphite.accent;
+                private property <length> shift;
+                width: max(parent.width - 2px, self.preferred-width);
+                x: clamp(shift, parent.width - self.width - 2px, 0px);
+                cursor-position-changed(pos) => {
+                    if pos.x + self.x < 0px { shift = -pos.x; }
+                    else if pos.x + self.x > parent.width - 2px { shift = parent.width - 2px - pos.x; }
+                }
+                edited => { Metadata.error = ""; }
+                accepted => { if !Metadata.saving && self.preedit-text == "" { Metadata.save(); } }
+                key-pressed(e) => {
+                    if self.preedit-text != "" && (e.text == Key.Return || e.text == Key.Escape) { return accept; }
+                    return root.shortcut(e);
+                }
+            }
+        }
+    }
+}
+
+component MetadataEditor inherits Rectangle {
+    callback privacy();
+    callback reveal(length, length);
+    visible: Metadata.editing;
+    height: self.visible ? submit.y + submit.height + 12px : 0px;
+    changed visible => { if self.visible { creator.focus(); } }
+    changed height => { if self.visible { reveal(self.absolute-position.y, self.height); } }
+    function key(e: KeyEvent, index: int) -> EventResult {
+        if e.text == Key.F8 { privacy(); return accept; }
+        if e.text == Key.Escape { if !Metadata.saving { Metadata.cancel(); } return accept; }
+        if e.text == Key.Tab || e.text == Key.Backtab {
+            if Metadata.saving { return accept; }
+            let next = mod(index + (e.modifiers.shift || e.text == Key.Backtab ? 4 : 1), 5);
+            if next == 0 { creator.focus(); }
+            else if next == 1 { account.focus(); }
+            else if next == 2 { website.focus(); }
+            else if next == 3 { cancel.focus(); }
+            else { submit.focus(); }
+            reveal(self.absolute-position.y, self.height);
+            return accept;
+        }
+        return reject;
+    }
+    creator := MetadataField {
+        y: 0px; caption: "제작자 이름"; value <=> Metadata.creator-name;
+        shortcut(e) => { root.key(e, 0) }
+    }
+    account := MetadataField {
+        y: creator.y + creator.height + 12px; caption: "계정명"; value <=> Metadata.creator-handle;
+        shortcut(e) => { root.key(e, 1) }
+    }
+    website := MetadataField {
+        y: account.y + account.height + 12px; caption: "제작자 URL"; value <=> Metadata.creator-url;
+        shortcut(e) => { root.key(e, 2) }
+    }
+    error := Text {
+        x: 0px; y: website.y + website.height + 12px; width: root.width;
+        height: Metadata.error == "" ? 0px : self.preferred-height + 12px;
+        text: Metadata.error; wrap: word-wrap; color: Graphite.danger; font-size: Graphite.label;
+    }
+    cancel := Action {
+        x: submit.x - self.width - 8px; y: submit.y; width: 60px; height: submit.height;
+        label: "취소"; busy: !Metadata.editing || Metadata.saving;
+        trigger => { Metadata.cancel(); }
+        shortcut(e) => { root.key(e, 3) }
+    }
+    submit := RelatedButton {
+        x: parent.width - self.width; y: error.y + error.height; width: 74px; height: Graphite.row-height;
+        primary-action: true; label: Metadata.saving ? "저장 중…" : "저장"; interactive: Metadata.editing && !Metadata.saving;
+        activate => { Metadata.save(); }
+        shortcut(e) => { root.key(e, 4) }
+        Text {
+            text: parent.label; color: Graphite.on-accent; font-weight: 600;
+            horizontal-alignment: center; vertical-alignment: center;
+        }
+    }
+}
+
 export component Inspector inherits Rectangle {
     in property <bool> masked;
     in property <bool> selected;
@@ -171,9 +286,10 @@ export component Inspector inherits Rectangle {
     private property <bool> show-post: true;
     private property <bool> full-source;
     private property <bool> ready: selected && !masked && !pending && !failed;
+    private property <bool> show-edit: library && Metadata.editable;
     private property <bool> has-source: ready && facts.source != "";
     private property <bool> has-artist: ready && facts.artist-id != "";
-    private property <string> handle: !ready ? "" : facts.handle != "" || library ? facts.handle : detail.handle;
+    private property <string> handle: !ready ? "" : has-artist ? facts.handle : detail.handle;
     private property <length> scroll;
     private property <bool> expanded;
     function shortcut(e: KeyEvent) -> EventResult {
@@ -198,6 +314,7 @@ export component Inspector inherits Rectangle {
         if root.viewing: Rectangle { y: parent.height - 1px; height: 1px; background: Graphite.border; }
         Action {
             width: root.viewing ? 36px : Graphite.tool-height; height: self.width;
+            busy: Metadata.editing;
             x: parent.width - self.width - 16px; y: root.viewing ? 10px : 20px;
             shortcut(e) => { root.shortcut(e) }
             icon: "M4 4L12 12 M4 12L12 4"; label: "정보 닫기"; icon-only: true;
@@ -237,6 +354,7 @@ export component Inspector inherits Rectangle {
         }
         Action {
             x: play.width + 8px; y: play.y; width: 84px; height: play.height;
+            busy: Metadata.editing;
             label: "선택 해제"; trigger => { root.clear-marks(); }
             shortcut(e) => { root.shortcut(e) }
         }
@@ -317,10 +435,19 @@ export component Inspector inherits Rectangle {
                         fill: root.liked ? Graphite.heart : transparent; stroke: root.liked ? Graphite.heart : Graphite.muted; stroke-width: 1.2px; }
                 }
                 artist := Text {
-                    x: 0px; y: primary.y + primary.height + 16px; width: parent.width; height: max(22px, self.preferred-height);
+                    x: 0px; y: primary.y + primary.height + 16px;
+                    width: parent.width - (root.show-edit ? 36px : 0px); height: max(22px, self.preferred-height);
                     text: root.failed ? "정보를 불러올 수 없어요" : root.pending ? "" :
-                        root.facts.artist-name != "" ? root.facts.artist-name : root.library ? "작가 미상" : root.detail.artist;
+                        root.facts.artist-name != "" ? root.facts.artist-name : root.has-artist && root.library ? "작가 미상" : root.detail.artist;
                     wrap: char-wrap; vertical-alignment: center; color: Graphite.ink; font-size: Graphite.body; font-weight: 620;
+                }
+                if root.show-edit: Action {
+                    x: parent.width - self.width; y: artist.y - 3px; width: Graphite.tool-height; height: self.width;
+                    icon-only: true; icon: "M3 10L11 2L14 5L6 13L2 14Z M9 4L12 7";
+                    label: "출처 정보 편집"; active: Metadata.editing;
+                    busy: !root.ready || Metadata.editing || Metadata.saving;
+                    trigger => { Metadata.begin(); }
+                    shortcut(e) => { root.shortcut(e) }
                 }
                 account := Text {
                     x: 0px; y: artist.y + artist.height + 2px; width: parent.width; height: max(20px, self.preferred-height);
@@ -331,6 +458,7 @@ export component Inspector inherits Rectangle {
                 }
                 if root.has-artist: Action {
                     x: -6px; y: account.y + account.height; height: 28px; width: 90px;
+                    busy: Metadata.editing;
                     shortcut(e) => { root.shortcut(e) }
                     label: "작가 페이지   ›"; trigger => { root.artist-page(); }
                 }
@@ -369,6 +497,7 @@ export component Inspector inherits Rectangle {
                         }
                         if root.has-source: Action {
                             x: parent.width - Graphite.tool-height; y: 2px; width: Graphite.tool-height; height: Graphite.tool-height; icon-only: true;
+                            busy: Metadata.editing;
                             shortcut(e) => { root.shortcut(e) }
                             label: root.copied ? "출처 복사됨" : "출처 복사";
                             icon: root.copied ? "M2 8L6 12L14 4" : "M4 5H10V14H2V5H4 M6 3V2H14V11H12";
@@ -406,8 +535,13 @@ export component Inspector inherits Rectangle {
                         }
                     }
                 }
-                same := Rectangle {
+                editor := MetadataEditor {
                     y: record.y + record.height + (root.show-record ? 12px : 7px);
+                    privacy => { root.privacy(); }
+                    reveal(y, h) => { root.reveal(y, h); }
+                }
+                same := Rectangle {
+                    y: editor.y + editor.height;
                     private property <length> cell: (self.width - 12px) / 4;
                     height: root.ready && root.siblings.length > 1
                         ? (root.show-post ? 58px + ceil(root.siblings.length / 4) * (cell + 4px) : 52px) : 0px;
