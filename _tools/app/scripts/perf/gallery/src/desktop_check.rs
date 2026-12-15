@@ -293,7 +293,85 @@ pub fn run(app: &Trial, folder: PathBuf) {
         key(Key::RightArrow);
         wait("inspector selection", || app.get_facts_owner() == 1).await;
         assert!(!app.get_facts().folders.is_empty());
+        wait("post thumbnails", || {
+            app.get_siblings().row_count() == 4
+                && app
+                    .get_siblings()
+                    .iter()
+                    .all(|row| row.cover.size().width > 0)
+        })
+        .await;
+        assert!(app.get_siblings().row_data(1).unwrap().active);
         capture(app, &folder.join("info.jpg"));
+        click(app, 1080., 612., Left);
+        delay(80).await;
+        capture(app, &folder.join("tags.jpg"));
+        click(app, 1080., 684., Left);
+        assert_eq!(app.get_tag_filters().row_data(0).unwrap().key, "lake");
+        assert_eq!(app.get_total(), 252);
+        delay(250).await;
+        capture(app, &folder.join("tag-results.jpg"));
+        app.invoke_open_find();
+        click(app, 651., 176., Left);
+        window.dispatch_event(WindowEvent::KeyPressed {
+            text: "sunset".into(),
+        });
+        wait("tag search", || {
+            !app.get_find_loading() && app.get_find_rows().row_data(0).is_some_and(|r| r.kind == 6)
+        })
+        .await;
+        capture(app, &folder.join("tag-search.jpg"));
+        held(Key::Shift, &|| key(Key::Return));
+        assert!(app.get_tag_filters().row_data(1).unwrap().excluded);
+        assert_eq!(app.get_total(), 252);
+        // Excluding a non-overlapping tag keeps the displayed first image.
+        assert!(app.get_previews().row_data(0).unwrap().size().width > 0);
+        capture(app, &folder.join("tag-combined.jpg"));
+        click(app, 340., 72., Left);
+        assert_eq!(app.get_total(), 0);
+        click(app, 409., 72., Left);
+        assert_eq!(app.get_total(), 252);
+        app.invoke_browse("장면 0002".into(), false, false, 0);
+        assert_eq!(app.get_total(), 1);
+        app.invoke_choose(0, true, false);
+        window.dispatch_event(WindowEvent::KeyPressed { text: "i".into() });
+        wait("filtered post", || {
+            app.get_siblings().row_count() == 4
+                && app.get_siblings().iter().all(|r| r.cover.size().width > 0)
+        })
+        .await;
+        delay(240).await;
+        click(app, 1055., 540., Left);
+        assert!(app.get_original().size().width > 0);
+        wait("post viewer", || {
+            app.get_post_mode() && app.get_loaded() == 0
+        })
+        .await;
+        assert_eq!(app.get_viewer_total(), 4);
+        assert_eq!(app.get_titles().row_data(0).unwrap(), "장면 0001");
+        key(Key::RightArrow);
+        wait("next post image", || app.get_loaded() == 1).await;
+        key(Key::F8);
+        wait("masked post", || {
+            app.get_siblings().row_count() == 0 && app.get_tags().row_count() == 0
+        })
+        .await;
+        assert_eq!(app.get_page_previews().row_count(), 0);
+        key(Key::F8);
+        wait("reveal post", || {
+            app.get_loaded() == 1 && app.get_siblings().row_count() == 4
+        })
+        .await;
+        app.invoke_close_viewer();
+        assert!(!app.get_post_mode() && app.get_selected() == 0 && app.get_marked_count() == 1);
+        assert_eq!(app.get_total(), 1);
+        assert_eq!(app.get_query(), "장면 0002");
+        click(app, 299., 72., Left);
+        assert!(app.get_tag_filters().row_count() == 0 && app.get_query() == "장면 0002");
+        app.invoke_browse(Default::default(), false, false, 0);
+        app.invoke_choose(1, false, false);
+        wait("inspector after post", || app.get_facts_owner() == 1).await;
+        println!("Same-post viewer, tag search, privacy and filtered return passed");
         click(app, 1252., 318., Left);
         assert!(app.get_copied() && clipboard.borrow().as_str() == app.get_facts().source.as_str());
         key(Key::F8);

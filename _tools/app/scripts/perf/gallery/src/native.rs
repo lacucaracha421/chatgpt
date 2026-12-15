@@ -16,6 +16,7 @@ mod loader;
 mod media;
 mod pc_check;
 mod places;
+mod related;
 mod resume;
 mod selection;
 mod video;
@@ -25,11 +26,12 @@ use slint::ComponentHandle;
 use std::path::PathBuf;
 mod scenario;
 
-slint::slint! { #[edition = "1.19"] export { Trial, Tile, Day, Detail, Folder, Group, Facts, MatchRow } from "src/ui.slint"; }
+slint::slint! { #[edition = "1.19"] export { Trial, Tile, Day, Detail, Folder, Group, Facts, MatchRow, PostImage, TagChip, TagFilter } from "src/ui.slint"; }
 
 fn main() -> Result<(), slint::PlatformError> {
     let app = Trial::new()?;
     selection::attach(&app);
+    related::bind_filters(&app);
     #[cfg(windows)]
     app.set_reduced_motion(window_state::reduced_motion());
     let mut args = std::env::args_os().skip(1);

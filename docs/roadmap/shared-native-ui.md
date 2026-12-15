@@ -230,7 +230,25 @@ Korean composition, keyboard selection, copying to a private test clipboard,
 artist navigation and masking. System clipboard integration and physical
 keyboard input in the new search field still need interactive verification.
 
-Continue with other images from the same post and read-only tag browsing.
+### Same-post images and automatic tags
+
+The Windows inspector groups eligible images by the numeric status ID of
+HTTPS posts on x.com and twitter.com. It shows the current image among the
+thumbnails. Opening one temporarily limits the viewer to that post in
+collection order. Closing it restores the page, focus and checked items.
+
+Select a displayed tag to filter the current gallery or search for it in
+Ctrl+Q. Include and exclude up to eight exact tag keys across pages. The
+inspector, search counts and gallery use the same visible tags, including
+manual additions and removals. Inferred character tags require at least
+85% confidence and no confirmed identity. General labels use the shared PC
+dictionary. Character names retain their original qualifiers in this trial.
+
+Windows checks opened a second original from a real post in a hidden window
+and compared a tag count with the filtered page. Generated media covered
+filter combinations, navigation outside a one-image result, privacy and
+restoration of checked items. No catalog edits are available.
+
 Search outside Assets and cross-workspace navigation remain incomplete.
 
 **Keep the trial on Windows.** Obtain a common presentation trace and check

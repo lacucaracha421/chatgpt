@@ -1541,6 +1541,7 @@ dependencies = [
  "rusqlite",
  "slint",
  "tao",
+ "url",
  "wry",
 ]
 

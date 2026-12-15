@@ -60,18 +60,31 @@ pub(super) fn decode(
     ))
 }
 
-pub fn attach(app: &Trial, root: Option<PathBuf>, source: Images, windows: Windows) {
+pub fn attach(
+    app: &Trial,
+    root: Option<PathBuf>,
+    source: Images,
+    windows: Windows,
+    cached: Option<ModelRc<Image>>,
+) {
     app.invoke_cancel_peek();
     let count = app.get_total() as usize;
     let session = app.get_session();
     let thumbs = source.clone();
-    app.set_previews(ModelRc::from(Rc::new(VecModel::from(vec![
-        Image::default();
-        count
-    ]))));
+    app.set_previews(
+        cached
+            .filter(|m| m.row_count() == count && !app.get_private_mode())
+            .unwrap_or_else(|| {
+                ModelRc::from(Rc::new(VecModel::from(vec![Image::default(); count])))
+            }),
+    );
     let (send, receive) = mpsc::channel::<(usize, usize)>();
-    let wanted: Arc<Vec<AtomicBool>> =
-        Arc::new((0..count).map(|_| AtomicBool::new(false)).collect());
+    let wanted: Arc<Vec<AtomicBool>> = Arc::new(
+        app.get_previews()
+            .iter()
+            .map(|image| AtomicBool::new(image.size().width > 0))
+            .collect(),
+    );
     let active = Arc::downgrade(&wanted);
     let visibility = Arc::new(AtomicUsize::new(0));
     let generation = visibility.clone();
@@ -153,11 +166,18 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, source: Images, windows: Windo
             }
         }
     });
-    app.invoke_preload(app.get_day());
+    // For a post, open-at immediately supplies the first viewer position.
+    // Preloading against the empty page range would discard its ready covers.
+    if !app.get_post_mode() {
+        app.invoke_preload(app.get_day());
+    }
     attach_viewer(app, root, source, session);
     let weak = app.as_weak();
-    app.on_privacy_changed(move |_| {
+    app.on_privacy_changed(move |hidden| {
         let app = weak.unwrap();
+        if hidden {
+            app.set_page_previews(Default::default());
+        }
         // A completion from before a hide/reveal cycle must never repopulate the page.
         generation_for_ui.fetch_add(1, Ordering::Relaxed);
         app.invoke_load(app.get_current());

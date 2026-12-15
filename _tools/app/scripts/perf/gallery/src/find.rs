@@ -1,6 +1,6 @@
 //! Search the destinations supported by the read-only Assets workspace.
 //! One directory snapshot per open palette, with no saved search history.
-use super::{layout::Images, loader, places, MatchRow, Trial};
+use super::{layout::Images, library, loader, places, related, MatchRow, Trial};
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
 use std::{
     cell::RefCell,
@@ -48,6 +48,43 @@ fn directory(root: Option<&std::path::Path>) -> Result<Vec<Target>, String> {
     Ok(entries)
 }
 
+fn tag_entries(root: Option<&std::path::Path>) -> Result<Vec<Target>, String> {
+    let row = |id: String, name: String, count| Target {
+        kind: 6,
+        detail: format!("태그 · {}", id.replace('_', " ")),
+        id,
+        name,
+        count,
+        pictures: None,
+    };
+    if let Some(path) = root {
+        Ok(library::vocabulary(path)?
+            .into_iter()
+            .map(|(tag, total)| row(tag.key, tag.label, total))
+            .collect())
+    } else {
+        Ok(std::iter::once(("landscape", "풍경"))
+            .chain((0..4).map(related::scene))
+            .map(|(key, label)| {
+                row(
+                    key.into(),
+                    label.into(),
+                    (0..1008)
+                        .filter(|&id| related::sample_matches(id, key))
+                        .count() as i32,
+                )
+            })
+            .collect())
+    }
+}
+
+fn compact(tag: &str) -> String {
+    tag.chars()
+        .filter(|c| !c.is_whitespace() && *c != '_')
+        .flat_map(char::to_lowercase)
+        .collect()
+}
+
 #[derive(Default)]
 struct Search {
     entries: Vec<Target>,
@@ -62,6 +99,7 @@ impl Search {
         let version = self.generation.fetch_add(1, Ordering::Relaxed) + 1;
         let typed = self.query.trim();
         let key = typed.to_lowercase();
+        let tag_key = compact(typed);
         let mut ranks = Vec::new();
         for (index, row) in self.entries.iter().enumerate() {
             if self.scope != 0 && self.scope != row.kind {
@@ -71,6 +109,24 @@ impl Search {
                 if self.scope != 0 || row.kind == 5 {
                     ranks.push((0, index));
                 }
+                continue;
+            }
+            if row.kind == 6 {
+                if tag_key.is_empty() {
+                    continue;
+                }
+                let label = compact(&row.name);
+                let raw = compact(&row.id);
+                let rank = if label == tag_key || raw == tag_key {
+                    0
+                } else if label.starts_with(&tag_key) || raw.starts_with(&tag_key) {
+                    1
+                } else if label.contains(&tag_key) || raw.contains(&tag_key) {
+                    2
+                } else {
+                    continue;
+                };
+                ranks.push((rank, index));
                 continue;
             }
             let name = row.name.to_lowercase();
@@ -88,7 +144,19 @@ impl Search {
             ranks.push((rank, index));
         }
         ranks.sort_unstable();
-        self.results = ranks.into_iter().take(15).map(|(_, index)| index).collect();
+        let mut tag_count = 0;
+        self.results = ranks
+            .into_iter()
+            .filter(|&(_, index)| {
+                if self.scope == 0 && self.entries[index].kind == 6 {
+                    tag_count += 1;
+                    return tag_count <= 6;
+                }
+                true
+            })
+            .take(15)
+            .map(|(_, index)| index)
+            .collect();
         let mut jobs = Vec::new();
         let mut rows = Vec::new();
         for &index in &self.results {
@@ -181,7 +249,14 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
         let fixture = directory_fixture.clone();
         let (tx, rx) = futures_channel::oneshot::channel();
         std::thread::spawn(move || {
-            let result = directory(root.as_deref());
+            // Both independent projections use read-only connections. Discard
+            // the entire snapshot on close so an edited tag is fresh on reopen.
+            let result = std::thread::scope(|scope| {
+                let vocabulary = scope.spawn(|| tag_entries(root.as_deref()));
+                let mut entries = directory(root.as_deref())?;
+                entries.extend(vocabulary.join().map_err(|_| String::new())??);
+                Ok::<_, String>(entries)
+            });
             let _ = tx.send(result);
         });
         slint::spawn_local(async move {
@@ -247,7 +322,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
         }
     });
     let weak = app.as_weak();
-    app.on_accept_find(move |index| {
+    app.on_accept_find(move |index, excluded| {
         let app = weak.unwrap();
         if !app.get_find_open() || app.get_private_mode() || app.get_find_loading() {
             return;
@@ -263,6 +338,10 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
                 search.entries[search.results[index as usize]].id.clone()
             }
         };
-        app.invoke_visit(row.kind, id.into(), row.name);
+        if row.kind == 6 {
+            app.invoke_apply_tag(id.into(), row.name, excluded);
+        } else {
+            app.invoke_visit(row.kind, id.into(), row.name);
+        }
     });
 }

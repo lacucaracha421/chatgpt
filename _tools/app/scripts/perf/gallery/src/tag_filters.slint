@@ -1,0 +1,81 @@
+import { Action } from "controls.slint";
+
+export struct TagFilter { key: string, label: string, excluded: bool }
+
+export component TagFilters inherits Rectangle {
+    in property <[TagFilter]> filters;
+    in property <bool> loading;
+    in property <bool> full;
+    callback toggle(int);
+    callback remove(int);
+    callback clear();
+    callback privacy();
+    callback dismiss();
+
+    // Reserve room for the clear action even with both side panels open.
+    private property <bool> note: filters.length > 1 && self.width >= 560px;
+    private property <length> available: self.width - 32px - 84px - (note ? 66px : 0px);
+    private property <int> columns: max(1, min(filters.length, floor(available / 104px)));
+    private property <int> rows: ceil(filters.length / columns);
+    private property <length> cap: min(196px, available / columns - 8px);
+    height: rows == 0 ? 0px : 6px + rows * 34px + (full ? 24px : 0px);
+    function shortcut(e: KeyEvent) -> EventResult {
+        if (e.text == Key.F8) { privacy(); return accept; }
+        if (e.text == Key.Escape) { dismiss(); return accept; }
+        return reject;
+    }
+    for row in root.rows: HorizontalLayout {
+        x: 16px; y: 6px + row * 34px; width: root.width - 32px; height: 28px;
+        spacing: 8px; alignment: start;
+        for col in min(root.columns, root.filters.length - row * root.columns): Rectangle {
+            private property <int> index: row * root.columns + col;
+            private property <TagFilter> tag: root.filters[index];
+            width: min(root.cap, max(96px, name.preferred-width + 56px));
+            border-width: 1px; border-color: #505057; border-radius: 7px;
+            background: tag.excluded ? transparent : #303036;
+            Action {
+                x: 0px; width: 28px; height: 28px;
+                enabled: !root.loading; icon-only: true;
+                icon: parent.tag.excluded ? "M3 8H13" : "M3 8H13 M8 3V13";
+                label: parent.tag.label + (parent.tag.excluded ? " 포함으로 바꾸기" : " 제외로 바꾸기");
+                trigger => { root.toggle(parent.index); }
+                shortcut(e) => { root.shortcut(e) }
+            }
+            name := Text {
+                x: 28px; width: parent.width - 56px;
+                text: parent.tag.label; font-size: 13px; overflow: elide;
+                horizontal-alignment: center; vertical-alignment: center;
+                color: parent.tag.excluded ? #b0b0b8 : #f5f5f7;
+            }
+            if tag.excluded: Rectangle {
+                width: min(name.width, name.preferred-width); height: 1px; background: #b0b0b8;
+            }
+            TouchArea {
+                x: name.x; width: name.width; enabled: !root.loading;
+                mouse-cursor: pointer; clicked => { root.toggle(parent.index); }
+            }
+            Action {
+                x: parent.width - 28px; width: 28px; height: 28px;
+                enabled: !root.loading; icon-only: true;
+                icon: "M4 4L12 12 M4 12L12 4";
+                label: parent.tag.label + " 필터 빼기";
+                trigger => { root.remove(parent.index); }
+                shortcut(e) => { root.shortcut(e) }
+            }
+        }
+        if row == root.rows - 1 && root.note: Text {
+            width: 58px; text: "모두 일치"; font-size: 12px; color: #b0b0b8;
+            horizontal-alignment: center; vertical-alignment: center;
+        }
+        if row == root.rows - 1: Action {
+            width: 76px; label: "검색 해제"; enabled: !root.loading;
+            trigger => { root.clear(); }
+            shortcut(e) => { root.shortcut(e) }
+        }
+    }
+    if root.full && root.rows > 0: Text {
+        x: 16px; y: root.height - 28px; height: 22px; width: root.width - 32px;
+        text: "태그는 8개까지 선택할 수 있어요"; color: #ffb642; font-size: 13px;
+        vertical-alignment: center;
+    }
+}

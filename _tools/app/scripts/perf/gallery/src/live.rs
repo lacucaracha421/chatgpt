@@ -96,15 +96,81 @@ async fn inspect(app: &Trial, start: Instant) {
     ready(app, || app.get_facts_owner() == 0).await;
     assert!(!app.get_facts_failed());
     let facts_ms = facts_start.elapsed().as_millis();
+    assert!(!app.get_related_failed());
+    let tags = app.get_tags();
+    println!(
+        "Inspector related rows: {} tags and {} same-post images",
+        tags.row_count(),
+        app.get_siblings().row_count()
+    );
+    if let Some(tag) = tags.row_data(0) {
+        app.invoke_browse_tag(0);
+        ready(app, || !app.get_loading()).await;
+        assert!(app.get_total() > 0 && app.get_tag_filters().row_data(0).unwrap().key == tag.key);
+        app.set_info_open(true);
+        app.invoke_choose(0, false, false);
+        ready(app, || app.get_facts_owner() == 0).await;
+        assert!(app.get_tags().iter().any(|t| t.key == tag.key));
+        app.invoke_clear_tag();
+        ready(app, || !app.get_loading()).await;
+        assert!(app.get_tag_filters().row_count() == 0);
+        println!("Exact tag membership and clearing passed.");
+    }
+    // Exercise a real multi-image post if one is present on this page.
+    for i in 0..app.get_total() {
+        app.invoke_choose(i, false, false);
+        ready(app, || app.get_facts_owner() == i).await;
+        assert!(!app.get_related_failed() && !app.get_facts_failed());
+        let rows = app.get_siblings();
+        if let Some(target) = rows.iter().position(|row| !row.active) {
+            let page_total = app.get_total();
+            ready(app, || rows.iter().all(|row| row.cover.size().width > 0)).await;
+            let sibling = rows.row_data(target).unwrap();
+            app.invoke_post_image(target as i32);
+            ready(app, || {
+                app.get_post_mode()
+                    && app.get_loaded() == target as i32
+                    && app.get_facts_owner() == target as i32
+            })
+            .await;
+            assert_eq!(app.get_titles().row_data(target).unwrap(), sibling.title);
+            assert!(app.get_siblings().row_data(target).unwrap().active);
+            app.invoke_close_viewer();
+            assert!(
+                !app.get_post_mode() && app.get_total() == page_total && app.get_selected() == i
+            );
+            println!(
+                "Same-post thumbnails, original and return passed for {} items.",
+                rows.row_count()
+            );
+            break;
+        }
+    }
     app.set_info_open(false);
     ready(app, || app.get_facts_owner() < 0).await;
     assert!(app.get_facts().source.is_empty());
     app.invoke_open_find();
+    app.invoke_find(Default::default(), 6);
+    ready(app, || !app.get_find_loading()).await;
+    assert!(!app.get_find_failed());
+    if let Some(row) = app.get_find_rows().row_data(0) {
+        assert_eq!(row.kind, 6);
+        app.invoke_accept_find(0, false);
+        ready(app, || !app.get_loading()).await;
+        assert_eq!(
+            app.get_total(),
+            row.count.min(super::library::PAGE_SIZE as i32)
+        );
+        println!("Tag search count matches the first filtered page.");
+        app.invoke_clear_tag();
+        ready(app, || !app.get_loading()).await;
+        app.invoke_open_find();
+    }
     app.invoke_find(Default::default(), 3);
     ready(app, || !app.get_find_loading()).await;
     assert!(!app.get_find_failed());
     if let Some(row) = app.get_find_rows().row_data(0) {
-        app.invoke_accept_find(0);
+        app.invoke_accept_find(0, false);
         ready(app, || !app.get_loading() && !app.get_places_loading()).await;
         assert_eq!(app.get_area(), 1);
         assert_eq!(

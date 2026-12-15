@@ -5,6 +5,88 @@ export struct Facts {
     source: string, source-label: string, folders: string, artist-id: string,
     artist-name: string, handle: string, artist-count: int
 }
+export struct PostImage { title: string, cover: image, active: bool }
+export struct TagChip { key: string, label: string, category: string, score: float, guessed: bool }
+
+component RelatedButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> chosen;
+    out property <bool> focused: keys.has-focus;
+    callback activate();
+    callback shortcut(KeyEvent) -> EventResult;
+    callback reveal(length, length);
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { activate(); }
+    forward-focus: keys;
+    border-radius: 3px;
+    background: hit.pressed ? #424248 : hit.has-hover ? #343439 : #1d1d20;
+    @children
+    Rectangle {
+        border-radius: 3px;
+        border-width: root.chosen || root.focused ? 2px : 1px;
+        border-color: root.focused ? #ffffff : root.chosen ? #d4d4da : hit.has-hover ? #7b7b83 : #3c3c42;
+    }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { root.activate(); } }
+    keys := FocusScope {
+        width: 0px;
+        changed has-focus => {
+            if (self.has-focus) { root.reveal(root.absolute-position.y, root.height); }
+        }
+        key-pressed(e) => {
+            if (e.text == Key.Return || e.text == Key.Space) { root.activate(); return accept; }
+            root.shortcut(e)
+        }
+    }
+}
+
+component TagRows inherits VerticalLayout {
+    in property <[TagChip]> tags;
+    in property <bool> highlights;
+    callback browse(int);
+    callback shortcut(KeyEvent) -> EventResult;
+    callback reveal(length, length);
+    pure function heading(key: string) -> string {
+        if (key == "character") { return highlights ? "주요 태그" : "캐릭터"; }
+        if (key == "body") { return "인물·외모"; }
+        if (key == "wear") { return "옷·소품"; }
+        if (key == "pose") { return "표정·포즈"; }
+        if (key == "sex") { return "성적 표현"; }
+        if (key == "scene") { return "장면·배경"; }
+        return "기타";
+    }
+    height: self.preferred-height;
+    for tag[i] in root.tags: Rectangle {
+        private property <bool> shown: !root.highlights || tag.guessed;
+        private property <bool> first: i == 0 || root.tags[i - 1].category != tag.category;
+        height: shown ? button.y + button.height + 6px : 0px;
+        visible: shown;
+        if first: Text {
+            x: 0px; y: 4px; height: 24px;
+            text: root.heading(tag.category); vertical-alignment: center;
+            color: root.highlights ? #f5f5f7 : #b0b0b8;
+            font-size: root.highlights ? 14px : 12px; font-weight: root.highlights ? 650 : 500;
+        }
+        button := RelatedButton {
+            x: 0px; y: parent.first ? 32px : 0px; width: parent.width;
+            height: max(28px, name.preferred-height + 12px);
+            label: tag.label + " 태그로 찾기";
+            activate => { root.browse(i); }
+            shortcut(e) => { root.shortcut(e) }
+            reveal(y, h) => { root.reveal(y, h); }
+            name := Text {
+                x: 9px; width: parent.width - (tag.score < 0 ? 18px : 62px);
+                text: tag.label + (tag.guessed ? " · 추정" : ""); wrap: char-wrap; vertical-alignment: center;
+                font-size: 13px; color: tag.category == "character" ? #ffb642 : #f5f5f7;
+            }
+            if tag.score >= 0: Text {
+                x: parent.width - 52px; width: 43px; font-size: 12px;
+                horizontal-alignment: right; vertical-alignment: center;
+                text: round(tag.score * 100) + "%"; color: #b0b0b8;
+            }
+        }
+    }
+}
 
 component DataRow inherits Rectangle {
     in property <string> name;
@@ -30,6 +112,13 @@ export component Inspector inherits Rectangle {
     in property <bool> copied;
     in property <bool> pending;
     in property <bool> failed;
+    in property <[PostImage]> siblings;
+    in property <[TagChip]> tags;
+    in property <bool> related-failed;
+    callback open-sibling(int);
+    callback browse-tag(int);
+    callback privacy();
+    callback dismiss();
     callback close-panel();
     callback open();
     callback artist-page();
@@ -40,6 +129,17 @@ export component Inspector inherits Rectangle {
     private property <bool> has-artist: ready && facts.artist-id != "";
     private property <string> handle: !ready ? "" : facts.handle != "" || library ? facts.handle : detail.handle;
     private property <length> scroll;
+    private property <bool> expanded;
+    function shortcut(e: KeyEvent) -> EventResult {
+        if (e.text == Key.F8) { privacy(); return accept; }
+        if (e.text == Key.Escape) { dismiss(); return accept; }
+        return reject;
+    }
+    function reveal(top: length, h: length) {
+        let pos = top - self.absolute-position.y;
+        if (pos < 60px) { scroll = max(0px, scroll + pos - 60px); }
+        else if (pos + h > self.height - 4px) { scroll += pos + h + 4px - self.height; }
+    }
     changed detail => { scroll = 0px; }
     changed title => { scroll = 0px; }
     changed masked => { scroll = 0px; }
@@ -48,6 +148,7 @@ export component Inspector inherits Rectangle {
     TouchArea { scroll-event(_) => { return accept; } }
     Rectangle { x: 0px; width: 1px; background: #36363a; }
     Action { x: parent.width - 44px; y: 20px; height: 28px; width: 28px;
+        shortcut(e) => { root.shortcut(e) }
         icon: "M4 4L12 12 M4 12L12 4"; label: "정보 닫기"; icon-only: true; trigger => { root.close-panel(); } }
     Text { x: 16px; y: 16px; width: parent.width - 68px; height: 32px; font-size: 19px; font-weight: 700;
         text: root.masked || !root.selected ? "에셋 정보" : root.title; vertical-alignment: center; color: #f5f5f7; overflow: elide; }
@@ -97,6 +198,7 @@ export component Inspector inherits Rectangle {
                 }
                 if root.has-artist: Action {
                     x: -6px; y: account.y + account.height; height: 28px; width: 90px;
+                    shortcut(e) => { root.shortcut(e) }
                     label: "작가 페이지   ›"; trigger => { root.artist-page(); }
                 }
                 divider := Rectangle {
@@ -114,6 +216,7 @@ export component Inspector inherits Rectangle {
                     }
                     if root.has-source: Action {
                         x: parent.width - 26px; width: 28px; height: 28px; icon-only: true;
+                        shortcut(e) => { root.shortcut(e) }
                         label: root.copied ? "출처 복사됨" : "출처 복사";
                         icon: root.copied ? "M2 8L6 12L14 4" : "M4 5H10V14H2V5H4 M6 3V2H14V11H12";
                         trigger => { root.copy-source(); }
@@ -126,7 +229,70 @@ export component Inspector inherits Rectangle {
                     y: collected.y + collected.height; name: "폴더";
                     value: root.pending ? "" : root.ready && root.facts.folders != "" ? root.facts.folders : "—";
                 }
-                file-divider := Rectangle { y: folders.y + folders.height + 12px; height: 1px; background: #36363a; }
+                same := Rectangle {
+                    y: folders.y + folders.height + 12px;
+                    private property <length> cell: (self.width - 12px) / 4;
+                    height: root.ready && root.siblings.length > 1 ? 58px + ceil(root.siblings.length / 4) * (cell + 4px) : 0px;
+                    if same.height > 0px: Rectangle {
+                        Rectangle { y: 0px; height: 1px; background: #36363a; }
+                        Text { x: 0px; y: 14px; height: 24px; text: "같은 게시물"; color: #f5f5f7; font-weight: 650; vertical-alignment: center; }
+                        Text { x: 0px; y: 14px; width: parent.width; height: 24px; text: root.siblings.length; color: #b0b0b8; horizontal-alignment: right; vertical-alignment: center; }
+                        for item[i] in root.siblings: RelatedButton {
+                            x: mod(i, 4) * (same.cell + 4px); y: 46px + floor(i / 4) * (same.cell + 4px);
+                            width: same.cell; height: same.cell; clip: true;
+                            chosen: item.active;
+                            accessible-item-selectable: true;
+                            accessible-item-selected: item.active;
+                            label: item.title + " 같은 게시물에서 열기";
+                            activate => { root.open-sibling(i); }
+                            shortcut(e) => { root.shortcut(e) }
+                            reveal(y, h) => { root.reveal(y, h); }
+                            if item.cover.width > 0: Image { width: parent.width; height: parent.height; source: item.cover; image-fit: cover; }
+                            if item.active: Rectangle {
+                                x: 0px; y: 0px; width: 16px; height: 16px; background: #d4d4da;
+                                Path { x: 3px; y: 3px; width: 10px; height: 10px; viewbox-width: 10; viewbox-height: 10;
+                                    commands: "M1 5L4 8L9 2"; fill: transparent; stroke: #1d1d20; stroke-width: 1.5px; }
+                            }
+                        }
+                    }
+                }
+                related := VerticalLayout {
+                    x: 0px; y: same.y + same.height; width: parent.width; height: self.preferred-height;
+                    if root.ready && root.related-failed: Text {
+                        height: 36px; text: "관련 정보를 불러올 수 없어요"; font-size: 12px; color: #b0b0b8;
+                        vertical-alignment: center;
+                    }
+                    if root.ready && root.tags.length > 0: Rectangle { height: 1px; background: #36363a; }
+                    if root.ready && root.tags.length > 0 && root.tags[0].guessed: TagRows {
+                        tags: root.tags; highlights: true;
+                        browse(i) => { root.browse-tag(i); }
+                        shortcut(e) => { root.shortcut(e) }
+                        reveal(y, h) => { root.reveal(y, h); }
+                    }
+                    if root.ready && root.tags.length > 0: Rectangle {
+                        height: 52px;
+                        RelatedButton {
+                            x: 0px; y: 10px; width: parent.width; height: 32px;
+                            label: root.expanded ? "자동 태그 접기" : "자동 태그 펼치기";
+                            accessible-checkable: true; accessible-checked: root.expanded;
+                            activate => { root.expanded = !root.expanded; }
+                            shortcut(e) => { root.shortcut(e) }
+                            reveal(y, h) => { root.reveal(y, h); }
+                            Path { x: 8px; width: 12px; height: 12px; viewbox-width: 12; viewbox-height: 12;
+                                commands: root.expanded ? "M2 4L6 8L10 4" : "M4 2L8 6L4 10"; fill: transparent; stroke: #b0b0b8; stroke-width: 1.5px; }
+                            Text { x: 26px; text: "자동 태그"; color: #d4d4da; vertical-alignment: center; }
+                            Text { x: 0px; width: parent.width - 10px; text: root.tags.length; color: #b0b0b8;
+                                horizontal-alignment: right; vertical-alignment: center; }
+                        }
+                    }
+                    if root.ready && root.expanded && root.tags.length > 0: TagRows {
+                        tags: root.tags;
+                        browse(i) => { root.browse-tag(i); }
+                        shortcut(e) => { root.shortcut(e) }
+                        reveal(y, h) => { root.reveal(y, h); }
+                    }
+                }
+                file-divider := Rectangle { y: related.y + related.height; height: 1px; background: #36363a; }
                 Text { x: 0px; y: file-divider.y + 16px; height: 22px; text: "파일명"; color: #b0b0b8; font-size: 12px; }
                 filename := Text {
                     x: 0px; y: file-divider.y + 41px; width: parent.width; height: max(20px, self.preferred-height);

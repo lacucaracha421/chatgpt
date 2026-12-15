@@ -1,6 +1,11 @@
 //! Query only the visible inspector. A page switch or a newer selection
 //! invalidates pending reads before they can reach the UI.
-use super::{layout::Images, library, places, Facts, Trial};
+use super::{
+    layout::Images,
+    library, places,
+    related::{self, Group, Related},
+    Facts, Trial,
+};
 use slint::{ComponentHandle, Timer};
 use std::{
     path::PathBuf,
@@ -19,7 +24,7 @@ fn sample(id: usize) -> library::Facts {
         ["풍경", "풍경 › 산", "풍경 › 호수", "하늘"][id % 4]
     };
     library::Facts {
-        source: format!("https://example.org/art/{}", id + 1),
+        source: format!("https://example.org/art/{}", related::sample_post(id) + 1),
         folders: folders.into(),
         artist_id: name.into(),
         artist_name: name.into(),
@@ -73,7 +78,14 @@ fn present(data: library::Facts) -> Facts {
     }
 }
 
-pub fn bind(app: &Trial, root: Option<PathBuf>, items: Images) {
+pub fn bind(
+    app: &Trial,
+    root: Option<PathBuf>,
+    items: Images,
+    group: Group,
+    fixture: Option<PathBuf>,
+) {
+    related::clear(app, &group);
     let weak = app.as_weak();
     let revision = Arc::new(AtomicU64::new(0));
     app.set_facts(Default::default());
@@ -84,6 +96,7 @@ pub fn bind(app: &Trial, root: Option<PathBuf>, items: Images) {
     app.on_read_facts(move |index| {
         let app = weak.unwrap();
         let ticket = version.fetch_add(1, Ordering::Relaxed) + 1;
+        related::clear(&app, &group);
         app.set_copied(false);
         app.set_facts_owner(-1);
         app.set_facts(Default::default());
@@ -93,7 +106,15 @@ pub fn bind(app: &Trial, root: Option<PathBuf>, items: Images) {
         }
         let id = match &items {
             Images::Sample(ids) => {
-                app.set_facts(present(sample(ids[index as usize])));
+                let id = ids[index as usize];
+                app.set_facts(present(sample(id)));
+                Related::sample(id).install(
+                    &app,
+                    &group,
+                    (&items, index as usize),
+                    fixture.clone(),
+                    version.clone(),
+                );
                 app.set_facts_owner(index);
                 return;
             }
@@ -105,6 +126,9 @@ pub fn bind(app: &Trial, root: Option<PathBuf>, items: Images) {
         let weak = app.as_weak();
         let session = app.get_session();
         let version = version.clone();
+        let pending = version.clone();
+        let group = group.clone();
+        let items = items.clone();
         let active = move |app: &Trial| {
             version.load(Ordering::Relaxed) == ticket
                 && app.get_session() == session
@@ -115,19 +139,38 @@ pub fn bind(app: &Trial, root: Option<PathBuf>, items: Images) {
             if !weak.upgrade().is_some_and(|app| active(&app)) {
                 return;
             }
+            let (tx, rx) = futures_channel::oneshot::channel();
+            let task = pending.clone();
             std::thread::spawn(move || {
                 let result = library::facts(&root, &id);
-                let _ = weak.upgrade_in_event_loop(move |app| {
-                    if !active(&app) {
-                        return;
-                    }
-                    match result {
-                        Ok(data) => app.set_facts(present(data)),
-                        Err(_) => app.set_facts_failed(true),
-                    }
-                    app.set_facts_owner(index);
-                });
+                if task.load(Ordering::Relaxed) != ticket {
+                    return;
+                }
+                let related = result.as_ref().ok().map(|_| Related::catalog(&root, &id));
+                let _ = tx.send((result, related));
             });
+            slint::spawn_local(async move {
+                let Ok((result, related)) = rx.await else {
+                    return;
+                };
+                let Some(app) = weak.upgrade() else {
+                    return;
+                };
+                if !active(&app) {
+                    return;
+                }
+                match result {
+                    Ok(data) => {
+                        app.set_facts(present(data));
+                        if let Some(data) = related {
+                            data.install(&app, &group, (&items, index as usize), None, pending);
+                        }
+                    }
+                    Err(_) => app.set_facts_failed(true),
+                }
+                app.set_facts_owner(index);
+            })
+            .unwrap();
         });
     });
 }

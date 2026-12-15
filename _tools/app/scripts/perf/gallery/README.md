@@ -6,6 +6,22 @@ has its own Cargo package. The window starts at 1280 × 800 and can shrink to
 media by default. An explicit library path opens a separate read-only session.
 The trial has no account, sync or import connection.
 
+## Choose a focused check
+
+For changes confined to this standalone pilot, run the affected checks once.
+The repository suite does not build or exercise this Cargo package.
+
+| Change | Check |
+| --- | --- |
+| Layout or styling | Inspect the affected view |
+| Gallery, inspector, search or navigation | `--desktop-check` with generated media |
+| Keyboard composition, title editing or playback | `--pc-check` with generated media |
+| Catalog queries, eligibility or real file reads | `--library-check` on an authorized library |
+
+Rebuild the native binary once when required. Reuse existing fixtures and
+results for unchanged behavior. Run the full project check when shared code
+or the shipping clients are affected.
+
 ## Build and open the gallery
 
 From `_tools/app/scripts/perf/gallery` in PowerShell 7.2 or later, build the
@@ -51,7 +67,7 @@ switches between folders and date navigation when grouping is enabled.
   filtered list. Press it again to return to all assets. The toolbar arrow
   also goes back. The artist feature shows the first eligible artist and
   up to three more in list order. Dates cover eligible images only.
-- Ctrl+Q opens search across Assets, folders, artists, albums and supported
+- Ctrl+Q opens search across Assets, folders, artists, albums, tags and supported
   menu destinations. Use Tab to change scope, arrows to choose a result and
   Enter to open it. Choose the asset search row to search all eligible pages.
   Escape or mouse Back dismisses search without changing the current view.
@@ -80,6 +96,17 @@ switches between folders and date navigation when grouping is enabled.
   file, dates, folder paths, post source and eligible artist image count
   when available. Copy the source URL or choose 작가 페이지 to open the
   linked artist. F8 clears the details and dismisses search.
+- The 같은 게시물 section appears when at least two eligible images share
+  an X or Twitter post ID. Choose a thumbnail to browse just that post, even
+  if the other images fall outside the current filters or page. Closing the
+  viewer returns to the previous list, selection and checked items.
+- Expand 자동 태그 and select a tag to narrow this gallery. Ctrl+Q also
+  finds tags by their Korean labels or original names. Enter includes the
+  highlighted tag and Shift+Enter excludes it. The count in search covers
+  the eligible library before the current gallery filters.
+- Combine up to eight tags. Every condition must match. Click + or − to
+  switch modes, × to remove a tag or 검색 해제 to clear the tags while
+  keeping the text query. These controls only filter the current session.
 - Hover over an image's magnifier for 150 ms to preview the original in the
   gallery. Leaving it or pressing Escape dismisses the preview without changing
   the selection. Back (mouse button 4) dismisses the topmost panel first, then
@@ -130,7 +157,9 @@ the trial refuses to create them. The synthetic fixture is optional in this mode
   title search, favorites and oldest first. Only aggregate results go to the
   console. The check compares the first available folder, artist and album
   against their page counts, checks cover loading and visits the unfiled page.
-  It also loads the first item's details and checks an artist search result.
+  It also checks details, artist search, tag counts and exact tag membership
+  when available. On the first page with the initial sort it opens a sibling
+  if one is present and checks the restored selection.
   Timing covers readiness of the hidden model before presentation.
 
 ```powershell
@@ -186,10 +215,11 @@ if ($LASTEXITCODE -or !(Test-Path "$desktop/complete.txt")) { throw "Desktop che
 The check exercises artist search and return, album scope, unfiled assets,
 folder scope, the scrubber, range and page selection, viewing checked items,
 compact dates in both layouts, opening the linked artist, Ctrl+Q search,
+post navigation outside a filtered list, tag inclusion and exclusion,
 the gallery filter, context menu, thumbnail strip, empty state, layout,
 combined filters, privacy, resize and size restore. The source copy check
-uses an in-memory clipboard and leaves the system clipboard untouched. It feeds a generated
-image through the Winit drop handler and checks the paging control using
+uses an in-memory clipboard and leaves the system clipboard untouched.
+The check feeds a generated image through the Winit drop handler and checks paging using
 generated media. Verify a real Explorer drag separately.
 
 ## Check restore and optional audio

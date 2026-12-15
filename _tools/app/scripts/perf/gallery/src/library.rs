@@ -28,6 +28,7 @@ pub struct Query {
     pub area: i32,
     pub group_id: String,
     pub search: String,
+    pub tags: Vec<(String, bool)>,
     pub favorite: bool,
     pub folder_id: String,
     pub direct_only: bool,
@@ -61,7 +62,7 @@ pub struct Item {
     pub current_year: String,
     pub weekday: String,
     original: PathBuf,
-    thumbnail: PathBuf,
+    pub(super) thumbnail: PathBuf,
 }
 
 // All callers use absolute paths assembled under the canonical root. Reject
@@ -206,6 +207,10 @@ fn eligibility() -> String {
            AND ({CONTENT_RATING_SQL})='g'")
 }
 
+mod post;
+pub use post::siblings;
+mod tags;
+pub use tags::{tags, vocabulary, Tag};
 mod facts;
 pub use facts::{facts, Facts};
 mod indices;
@@ -351,6 +356,12 @@ fn query(root: &Path, q: &Query, id: Option<&str>) -> Result<Vec<Item>, String> 
     let (conn, _guards) = open(&root)?;
     let columns = item_columns();
     let area_scope = indices::scope(q)?;
+    let mut tag_scope = String::new();
+    for (index, (_, excluded)) in q.tags.iter().enumerate() {
+        tag_scope.push_str(if *excluded { " AND NOT (" } else { " AND (" });
+        tag_scope.push_str(&tags::filter(index));
+        tag_scope.push(')');
+    }
     let scope = if id.is_some() {
         "asset.id=?1"
     } else {
@@ -370,7 +381,7 @@ fn query(root: &Path, q: &Query, id: Option<&str>) -> Result<Vec<Item>, String> 
     let sql = format!(
         "SELECT {columns}
          FROM assets AS asset
-         WHERE {scope} AND ({area_scope})
+         WHERE {scope} AND ({area_scope}) {tag_scope}
            AND (?2='' OR instr(lower(asset.title), lower(?2))
                       OR instr(lower(asset.original_name), lower(?2))
                       OR instr(lower(asset.creator_name), lower(?2))
@@ -403,8 +414,15 @@ fn query(root: &Path, q: &Query, id: Option<&str>) -> Result<Vec<Item>, String> 
         q.direct_only,
         &q.group_id,
     ];
+    let mut bound = args.to_vec();
+    if !q.tags.is_empty() {
+        bound.push(&tags::DICTIONARY);
+        for (key, _) in &q.tags {
+            bound.push(key);
+        }
+    }
     let rows = statement
-        .query_map(args, |row| read_item(&root, row))
+        .query_map(bound.as_slice(), |row| read_item(&root, row))
         .map_err(|_| CATALOG_ERROR)?;
     rows.collect::<rusqlite::Result<Vec<_>>>()
         .map_err(|_| CATALOG_ERROR.into())

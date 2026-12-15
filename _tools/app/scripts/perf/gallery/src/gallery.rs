@@ -3,16 +3,17 @@ use super::{
     details, find, inspect,
     layout::{self, Images},
     library::{self, Query},
-    loader, places, Folder, Trial,
+    loader, places, related, Folder, Trial,
 };
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, VecModel};
 use std::{
+    collections::HashMap,
     hash::{BuildHasher, RandomState},
     path::PathBuf,
     rc::Rc,
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc,
+        Arc, Mutex,
     },
     time::Duration,
 };
@@ -38,6 +39,11 @@ fn current_query(
         area: app.get_area(),
         group_id: app.get_group_id().to_string(),
         search: text.trim().into(),
+        tags: app
+            .get_tag_filters()
+            .iter()
+            .map(|t| (t.key.into(), t.excluded))
+            .collect(),
         favorite,
         folder_id: app.get_folder_id().to_string(),
         direct_only: app.get_direct_only(),
@@ -49,8 +55,49 @@ fn current_query(
     }
 }
 
-fn display(app: &Trial, source: Images, query: Query, more: bool, fixture: Option<PathBuf>) {
-    app.set_session(app.get_session() + 1);
+// When a tag changes, rows can move between dates or disappear. Reuse
+// decoded thumbnails only for the same content in the new eligible page.
+fn remap<K: std::hash::Hash + Eq>(
+    app: &Trial,
+    old: impl Iterator<Item = K>,
+    new: impl Iterator<Item = K>,
+) -> ModelRc<slint::Image> {
+    let ready: HashMap<_, _> = old
+        .zip(app.get_previews().iter())
+        .filter(|(_, img)| img.size().width > 0)
+        .collect();
+    model(
+        new.map(|key| ready.get(&key).cloned().unwrap_or_default())
+            .collect(),
+    )
+}
+
+fn display(
+    app: &Trial,
+    source: Images,
+    query: Query,
+    more: bool,
+    media: Media,
+    previous: &Mutex<Option<Images>>,
+) {
+    let previous = previous.lock().unwrap().replace(source.clone());
+    let cached = if !app.get_private_mode()
+        && (!query.tags.is_empty() || app.get_displayed_tags().row_count() > 0)
+    {
+        match (&previous, &source) {
+            (Some(Images::Sample(old)), Images::Sample(new)) => {
+                Some(remap(app, old.iter(), new.iter()))
+            }
+            (Some(Images::Catalog(old)), Images::Catalog(new)) => Some(remap(
+                app,
+                old.iter().map(|r| &r.thumbnail),
+                new.iter().map(|r| &r.thumbnail),
+            )),
+            _ => None,
+        }
+    } else {
+        None
+    };
     app.set_current(-1);
     app.set_loaded(-1);
     app.set_original(Default::default());
@@ -67,12 +114,131 @@ fn display(app: &Trial, source: Images, query: Query, more: bool, fixture: Optio
     app.set_oldest(query.sort_mode == 1);
     app.set_page(query.page as i32);
     app.set_more(more);
+    app.set_displayed_tags(app.get_tag_filters());
     app.set_displayed_area(query.area);
     app.set_displayed_group(query.group_id.into());
     app.set_loading(false);
     let windows = layout::attach(app, &source);
     app.invoke_clear_selection();
-    loader::attach(app, fixture, source, windows);
+    let group = related::Group::default();
+    media.bind(app, source.clone(), windows.clone(), group.clone(), cached);
+    let weak = app.as_weak();
+    app.on_post_image(move |index| {
+        let app = weak.unwrap();
+        if index < 0 {
+            if app.get_post_mode() {
+                let cached = app.get_page_previews();
+                app.set_page_previews(Default::default());
+                app.set_post_mode(false);
+                media.bind(
+                    &app,
+                    source.clone(),
+                    windows.clone(),
+                    group.clone(),
+                    Some(cached),
+                );
+                app.set_selected(app.get_page_selection());
+                app.invoke_read_facts(app.get_facts_index());
+            }
+            return;
+        }
+        if app.get_facts_index() < 0
+            || app.get_facts_index() != app.get_facts_owner()
+            || index as usize >= app.get_siblings().row_count()
+        {
+            return;
+        }
+        let Some(post) = group.borrow().clone() else {
+            return;
+        };
+        if !app.get_post_mode() {
+            app.set_page_selection(app.get_selected());
+            app.set_page_previews(app.get_previews());
+            app.set_post_mode(true);
+        }
+        let thumbs = model(app.get_siblings().iter().map(|r| r.cover).collect());
+        media.bind(&app, post, Default::default(), group.clone(), Some(thumbs));
+        app.invoke_open_at(index);
+        app.invoke_read_facts(app.get_facts_index());
+    });
+}
+
+type Updates = Arc<Mutex<HashMap<String, library::Item>>>;
+
+enum Media {
+    Sample {
+        fixture: Option<PathBuf>,
+        captions: Rc<Captions>,
+        bench: bool,
+    },
+    Catalog(PathBuf, Updates),
+}
+
+impl Media {
+    // Reuse the standard viewer, privacy and refresh paths for a post. The
+    // page layout, scroll anchor and checked items remain owned by the gallery.
+    fn bind(
+        &self,
+        app: &Trial,
+        source: Images,
+        windows: layout::Windows,
+        group: related::Group,
+        cached: Option<ModelRc<slint::Image>>,
+    ) {
+        app.set_session(app.get_session() + 1);
+        app.set_failed(false);
+        let (root, fixture) = match (self, &source) {
+            (
+                Self::Sample {
+                    fixture,
+                    captions,
+                    bench,
+                },
+                Images::Sample(ids),
+            ) => {
+                app.set_total(ids.len() as i32);
+                let position = |id: usize| {
+                    if *bench {
+                        -1
+                    } else {
+                        ids.iter().position(|i| *i == id).map_or(-1, |p| p as i32)
+                    }
+                };
+                app.set_masked_index(position(2));
+                app.set_video_index(position(4));
+                app.set_likes(model(ids.iter().copied().map(captions::liked).collect()));
+                captions.bind(app, ids.clone());
+                app.set_details(details::samples(
+                    ids,
+                    fixture.clone(),
+                    *bench,
+                    app.get_has_sound(),
+                ));
+                (None, fixture.clone())
+            }
+            (Self::Catalog(root, updates), Images::Catalog(items)) => {
+                // Keep F5 metadata across temporary changes of viewer source.
+                let refreshed = updates.lock().unwrap();
+                let rows: Vec<_> = items
+                    .iter()
+                    .map(|item| refreshed.get(&item.id).unwrap_or(item))
+                    .collect();
+                app.set_total(items.len() as i32);
+                app.set_likes(model(rows.iter().map(|i| i.favorite).collect()));
+                app.set_titles(model(
+                    rows.iter()
+                        .map(|item| SharedString::from(item.title.as_str()))
+                        .collect(),
+                ));
+                app.set_details(model(rows.into_iter().map(details::catalog).collect()));
+                bind_refresh(app, root.clone(), items.clone(), updates.clone());
+                (Some(root.clone()), None)
+            }
+            _ => unreachable!("media and image source must match"),
+        };
+        inspect::bind(app, root, source.clone(), group, fixture.clone());
+        loader::attach(app, fixture, source, windows, cached);
+    }
 }
 
 fn sample_in_folder(id: usize, folder: &str, direct: bool) -> bool {
@@ -116,6 +282,7 @@ pub fn sample(app: &Trial, fixture: Option<PathBuf>, bench: bool) {
         app.set_folders_ready(true);
     });
     let weak = app.as_weak();
+    let previous = Arc::new(Mutex::new(None));
     let shuffle_seed = RandomState::new().hash_one(0u64);
     app.on_browse(move |text, favorite, oldest, _| {
         let app = weak.unwrap();
@@ -128,25 +295,26 @@ pub fn sample(app: &Trial, fixture: Option<PathBuf>, bench: bool) {
         if query.area != 0 {
             Arc::make_mut(&mut ids).retain(|id| places::matches(*id, &query));
         }
-        let position = |id: usize| {
-            if bench {
-                -1
-            } else {
-                ids.iter().position(|i| *i == id).map_or(-1, |p| p as i32)
-            }
-        };
-        app.set_masked_index(position(2));
-        app.set_video_index(position(4));
-        app.set_likes(model(ids.iter().copied().map(captions::liked).collect()));
-        captions.bind(&app, ids.clone());
-        app.set_details(details::samples(
-            &ids,
-            fixture.clone(),
-            bench,
-            app.get_has_sound(),
-        ));
-        inspect::bind(&app, None, Images::Sample(ids.clone()));
-        display(&app, Images::Sample(ids), query, false, fixture.clone());
+        if !query.tags.is_empty() {
+            Arc::make_mut(&mut ids).retain(|id| {
+                query
+                    .tags
+                    .iter()
+                    .all(|(key, excluded)| related::sample_matches(*id, key) != *excluded)
+            });
+        }
+        display(
+            &app,
+            Images::Sample(ids),
+            query,
+            false,
+            Media::Sample {
+                fixture: fixture.clone(),
+                captions: captions.clone(),
+                bench,
+            },
+            &previous,
+        );
     });
     app.invoke_browse(Default::default(), false, false, 0);
     app.invoke_request_folders();
@@ -202,6 +370,7 @@ pub fn library(app: &Trial, root: PathBuf) {
     places::attach(app, Some(root.clone()), None);
     bind_folders(app, root.clone());
     let weak = app.as_weak();
+    let previous = Arc::new(Mutex::new(None));
     let shuffle_seed = RandomState::new().hash_one(0u64);
     app.on_browse(move |text, favorite, oldest, page| {
         let app = weak.unwrap();
@@ -211,6 +380,7 @@ pub fn library(app: &Trial, root: PathBuf) {
         app.set_loading(true);
         let root = root.clone();
         let weak = app.as_weak();
+        let previous = previous.clone();
         let query = current_query(&app, &text, favorite, oldest, page as usize, shuffle_seed);
         std::thread::spawn(move || {
             let result = library::page(&root, &query);
@@ -228,23 +398,21 @@ pub fn library(app: &Trial, root: PathBuf) {
                     }
                 };
                 let items = Arc::new(page.items);
-                app.set_likes(model(items.iter().map(|i| i.favorite).collect()));
-                let titles: Vec<SharedString> = items
-                    .iter()
-                    .map(|item| item.title.as_str().into())
-                    .collect();
-                app.set_titles(model(titles));
-                app.set_details(model(items.iter().map(details::catalog).collect()));
-                inspect::bind(&app, Some(root.clone()), Images::Catalog(items.clone()));
-                display(&app, Images::Catalog(items.clone()), query, page.more, None);
-                bind_refresh(&app, root, items);
+                display(
+                    &app,
+                    Images::Catalog(items),
+                    query,
+                    page.more,
+                    Media::Catalog(root, Default::default()),
+                    &previous,
+                );
             });
         });
     });
     app.invoke_browse(Default::default(), false, false, 0);
 }
 
-fn bind_refresh(app: &Trial, root: PathBuf, items: Arc<Vec<library::Item>>) {
+fn bind_refresh(app: &Trial, root: PathBuf, items: Arc<Vec<library::Item>>, updates: Updates) {
     let weak = app.as_weak();
     let session = app.get_session();
     app.set_refreshing(false);
@@ -261,6 +429,7 @@ fn bind_refresh(app: &Trial, root: PathBuf, items: Arc<Vec<library::Item>>) {
         let id = item.id.clone();
         let root = root.clone();
         let handle = view.as_weak();
+        let updates = updates.clone();
         std::thread::spawn(move || {
             let fresh = library::refresh(&root, &id);
             let _ = handle.upgrade_in_event_loop(move |app| {
@@ -270,6 +439,7 @@ fn bind_refresh(app: &Trial, root: PathBuf, items: Arc<Vec<library::Item>>) {
                 app.set_refreshing(false);
                 match fresh {
                     Ok(Some(row)) => {
+                        updates.lock().unwrap().insert(id, row.clone());
                         app.invoke_read_facts(app.get_facts_index());
                         app.get_details()
                             .set_row_data(index as usize, details::catalog(&row));

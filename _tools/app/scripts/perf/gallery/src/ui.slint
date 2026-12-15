@@ -1,9 +1,10 @@
 // Graphite roles for the standalone desktop trial. No browser style engine.
 import { Sidebar } from "sidebar.slint";
 import { Options, GalleryStatus } from "options.slint";
-import { Inspector, Detail, Facts } from "inspector.slint";
+import { TagFilters, TagFilter } from "tag_filters.slint";
+import { Inspector, Detail, Facts, PostImage, TagChip } from "inspector.slint";
 import { Palette, MatchRow } from "palette.slint";
-export { Detail, Facts, MatchRow }
+export { Detail, Facts, MatchRow, PostImage, TagChip, TagFilter }
 import { FolderIndex, Folder } from "folder_index.slint";
 export { Folder }
 import { Group, Overview } from "overview.slint";
@@ -77,7 +78,7 @@ export component Trial inherits Window {
     out property <bool> overview-open: indexed && group-id == "";
     in property <int> displayed-area;
     in property <string> displayed-group;
-    private property <bool> grid-visible: !overview-open && area == displayed-area && group-id == displayed-group;
+    private property <bool> grid-visible: !post-mode && !overview-open && area == displayed-area && group-id == displayed-group;
     callback request-places();
     callback filter-places(string);
     callback load-covers(bool, int, int);
@@ -99,6 +100,46 @@ export component Trial inherits Window {
     in-out property <bool> groups: true;
     out property <bool> show-dates: groups && sort-mode < 2;
     in-out property <bool> info-open;
+    in property <[PostImage]> siblings;
+    in property <[TagChip]> tags;
+    in property <bool> related-failed;
+    in property <bool> post-mode;
+    in property <[image]> page-previews;
+    in property <int> page-selection;
+    callback post-image(int);
+    in-out property <[TagFilter]> tag-filters;
+    in property <[TagFilter]> displayed-tags;
+    private property <bool> tags-full;
+    private property <bool> show-tag: displayed-tags.length > 0 && !private-mode && !overview-open;
+    callback update-tag(string,string,bool) -> bool;
+    callback remove-tag(int);
+    public function browse-tag(index:int) {
+        if (facts-index < 0 || facts-owner != facts-index || index < 0 || index >= tags.length) {return;}
+        apply-tag(tags[index].key,tags[index].label,false);
+    }
+    public function apply-tag(key:string, name:string, excluded:bool) {
+        if (private-mode || loading || catalog-error || key == "") {return;}
+        dismiss-find();
+        if (current >= 0) {close-viewer();}
+        if (!update-tag(key,name,excluded)) {
+            tags-full = true;
+            keys.focus();
+            return;
+        }
+        tags-full = false;
+        if (overview-open) {navigate(0);return;}
+        info-open = false;
+        toolbar.cancel-search();
+        browse(query,favorite,oldest,0);
+        keys.focus();
+    }
+    public function clear-tag() {
+        if (private-mode || loading || current >= 0) {return;}
+        tag-filters = [];
+        tags-full = false;
+        browse(query,favorite,oldest,0);
+        keys.focus();
+    }
     in property <Facts> facts;
     in property <int> facts-owner: -1;
     in property <bool> facts-failed;
@@ -114,7 +155,7 @@ export component Trial inherits Window {
     in property <[MatchRow]> find-rows;
     callback prepare-find(bool);
     callback find(string, int);
-    callback accept-find(int);
+    callback accept-find(int,bool);
     public function open-find() {
         if (private-mode || loading || drop-open || catalog-error || find-open || current >= 0) {return;}
         cancel-peek();
@@ -164,7 +205,13 @@ export component Trial inherits Window {
     private property <length> dock-width: info-open ? clamp(root.width * 0.21, 260px, 340px) : 0px;
     animate dock-width { duration: root.reduced-motion ? 0ms : 200ms; easing: ease-out; }
     private property <bool> filtered: aspect != 0 || sort-mode != 0;
-    function reset() { navigate(0); }
+    function reset() {
+        if (!private-mode && !loading && current < 0) {
+            tag-filters = [];
+            tags-full = false;
+            navigate(0);
+        }
+    }
     function clear-filters() {
         cancel-peek();
         toolbar.cancel-search();
@@ -372,6 +419,7 @@ export component Trial inherits Window {
         current = -1;
         subset-position = -1;
         load(-1);
+        if (post-mode) {post-image(-1);}
         keys.focus();
     }
     public function magnify(factor: float) {
@@ -430,6 +478,7 @@ export component Trial inherits Window {
             group-name = "";
             refresh-covers();
         }
+        else if (show-tag) {clear-tag();}
         else if (area != 0) { reset(); }
         else { clear-selection(); }
     }
@@ -521,7 +570,7 @@ export component Trial inherits Window {
 
     sidebar := Sidebar {
         x: 0px; y: 0px; height: root.height; total: root.library ? -1 : 1008;
-        active: root.folder-id == "" && !root.favorite && root.query == ""; available: !root.private-mode && !root.loading;
+        active: root.folder-id == "" && !root.favorite && root.query == "" && root.tag-filters.length == 0; available: !root.private-mode && !root.loading;
         area: root.area; group-count: root.places-loading || root.private-mode || root.places-error ? -1 : root.places-count;
         navigate(i) => { root.navigate(i); }
         search => { root.open-find(); } all => { root.reset(); } toggled => { keys.focus(); }
@@ -635,10 +684,31 @@ export component Trial inherits Window {
         text: "폴더 미지정" + (root.page > 0 || root.more ? "" : "  ·  " + root.total + "개");
         vertical-alignment: center; font-size: 14px; font-weight: 600;
     }
+    tag-bar := TagFilters {
+        visible: root.show-tag && root.grid-visible;
+        x: sidebar.width; y: root.area == 3 ? 90px : 52px; width: grid.width;
+        filters: root.show-tag ? root.displayed-tags : [];
+        loading: root.loading; full: root.tags-full;
+        toggle(i) => {
+            let tag = root.tag-filters[i];
+            root.apply-tag(tag.key,tag.label,!tag.excluded);
+        }
+        remove(i) => {
+            if (!root.loading && !root.private-mode) {
+                root.remove-tag(i);
+                root.tags-full = false;
+                root.browse(root.query,root.favorite,root.oldest,0);
+                keys.focus();
+            }
+        }
+        clear => {root.clear-tag();}
+        privacy => {root.toggle-privacy();}
+        dismiss => {root.navigate-back();}
+    }
     grid := TouchArea {
         visible: root.grid-visible;
         enabled: root.grid-visible && !root.loading && root.total > 0;
-        x: sidebar.width; y: root.area == 3 ? 90px : 52px; width: parent.width - self.x - root.dock-width; height: parent.height - self.y - 35px;
+        x: sidebar.width; y: tag-bar.y + (root.show-tag ? tag-bar.height : 0px); width: parent.width - self.x - root.dock-width; height: parent.height - self.y - 35px;
         scroll-event(e) => { root.scroll-to(root.offset - e.delta-y); return accept; }
         Rectangle {
         clip: true;
@@ -881,6 +951,16 @@ export component Trial inherits Window {
         close-panel => { root.toggle-info(); }
         open => { if (root.current >= 0) {root.close-viewer();} else {root.open-at(root.selected);} }
         facts: root.facts;
+        siblings: root.siblings;
+        tags: root.tags;
+        related-failed: root.related-failed;
+        open-sibling(index) => {
+            root.subset-position = -1;
+            root.post-image(index);
+        }
+        browse-tag(index) => {root.browse-tag(index);}
+        privacy => { root.toggle-privacy(); }
+        dismiss => { root.navigate-back(); }
         pending: root.facts-index != root.facts-owner;
         failed: root.facts-failed;
         copied: root.copied;
@@ -929,7 +1009,7 @@ export component Trial inherits Window {
         visible: root.find-open;
         rows: root.find-rows; loading: root.find-loading; failed: root.find-failed;
         search(q,scope) => {root.find(q,scope);}
-        pick(i) => {root.accept-find(i);}
+        pick(i,excluded) => {root.accept-find(i,excluded);}
         dismiss => {root.dismiss-find();}
         privacy => {root.toggle-privacy();}
     }

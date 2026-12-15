@@ -26,19 +26,20 @@ export component Palette inherits Rectangle {
     in property <bool> loading;
     in property <bool> failed;
     callback search(string, int);
-    callback pick(int);
+    callback pick(int,bool);
     callback dismiss();
     callback privacy();
 
     private property <int> scope;
     private property <int> cursor;
     private property <bool> queued;
+    private property <bool> exclude;
     private property <length> scroll;
     private property <length> stride: 56px;
     private property <length> extent: rows.length * stride;
     private property <length> limit: max(0px, extent - list.height);
     private property <length> offset: clamp(scroll, 0px, limit);
-    private property <string> prompt: "에셋, 폴더, 작가, 앨범, 메뉴 찾기";
+    private property <string> prompt: "에셋, 폴더, 작가, 앨범, 메뉴, 태그 찾기";
 
     background: #00000092;
     accessible-role: groupbox;
@@ -67,8 +68,8 @@ export component Palette inherits Rectangle {
         if (top < offset) { scroll = top; }
         else if (top + stride > offset + list.height) { scroll = top + stride - list.height; }
     }
-    function open-row(index: int) {
-        if (root.visible && !loading && !failed && index >= 0 && index < rows.length) { pick(index); }
+    function open-row(index: int, excluded: bool) {
+        if (root.visible && !loading && !failed && index >= 0 && index < rows.length) { pick(index, excluded); }
     }
     changed visible => {
         if (!root.visible) {
@@ -79,7 +80,7 @@ export component Palette inherits Rectangle {
     }
     // A later edit or scope change cancels Enter for the previous query.
     changed loading => {
-        if (queued && !loading) { queued = false; open-row(0); }
+        if (queued && !loading) { queued = false; open-row(0,exclude); }
     }
     function handle-key(event: KeyEvent) -> EventResult {
         if (event.text == Key.F8) { queued = false; privacy(); return accept; }
@@ -89,11 +90,11 @@ export component Palette inherits Rectangle {
         }
         if (event.text == Key.Escape) { queued = false; dismiss(); return accept; }
         if (event.text == Key.Tab || event.text == Key.Backtab) {
-            switch-scope(mod(scope + (event.modifiers.shift || event.text == Key.Backtab ? 5 : 1), 6));
+            switch-scope(mod(scope + (event.modifiers.shift || event.text == Key.Backtab ? 6 : 1), 7));
             return accept;
         }
         if (event.text == Key.Return) {
-            if (loading) { queued = true; } else { open-row(cursor); }
+            if (loading) { queued = true; exclude = event.modifiers.shift; } else { open-row(cursor,event.modifiers.shift); }
             return accept;
         }
         if (event.text == Key.UpArrow || event.text == Key.DownArrow) {
@@ -158,7 +159,7 @@ export component Palette inherits Rectangle {
                 shortcut(event) => { root.handle-key(event) }
             }
         }
-        for name[i] in ["전체", "에셋", "폴더", "작가", "앨범", "메뉴"]: Action {
+        for name[i] in ["전체", "에셋", "폴더", "작가", "앨범", "메뉴", "태그"]: Action {
             x: 17px + i * 49px; y: 65px; width: 45px; height: 32px;
             label: name; checkable: true; active: root.scope == i;
             trigger => { root.switch-scope(i); }
@@ -184,6 +185,7 @@ export component Palette inherits Rectangle {
                         commands: match.kind == 1 ? "M2 3H16V15H2Z M2 13L7 8L11 12L13 10L16 13 M13 6A1 1 0 1 1 11 6A1 1 0 1 1 13 6" :
                             match.kind == 2 ? "M2 4H7L9 6H16V15H2Z M2 8H16" :
                             match.kind == 3 ? "M12 5A3 3 0 1 1 6 5A3 3 0 1 1 12 5 M3 16V14Q3 10 9 10Q15 10 15 14V16Z" :
+                            match.kind == 6 ? "M3 6H16 M2 12H15 M8 2L5 16 M14 2L11 16" :
                             match.kind == 4 ? "M2 2H13V5 M2 2V13H5 M5 5H16V16H5Z" : "M2 4H16 M2 9H16 M2 14H16";
                     }
                     Text {
@@ -207,8 +209,8 @@ export component Palette inherits Rectangle {
                         accessible-role: button; accessible-label: match.name + " " + match.detail;
                         accessible-item-selectable: true; accessible-item-selected: parent.active;
                         moved => { if (self.has-hover) { root.cursor = i; } }
-                        clicked => { root.open-row(i); }
-                        accessible-action-default => { root.open-row(i); }
+                        clicked => { root.open-row(i,false); }
+                        accessible-action-default => { root.open-row(i,false); }
                     }
                 }
             }
@@ -241,6 +243,7 @@ export component Palette inherits Rectangle {
             y: parent.height - 38px; height: 38px;
             arrows := Shortcut { x: 17px; key-name: "↑↓"; description: "선택"; }
             enter := Shortcut { x: arrows.x + arrows.width + 10px; key-name: "Enter"; description: "열기"; }
+            if root.cursor < root.rows.length && root.rows[root.cursor].kind == 6: Shortcut { x: 258px; key-name: "Shift+Enter"; description: "태그 제외"; }
             Shortcut { x: enter.x + enter.width + 10px; key-name: "Esc"; description: "닫기"; }
             Shortcut { x: parent.width - self.width - 17px; key-name: "Tab"; description: "범위 바꾸기"; }
         }
