@@ -114,9 +114,23 @@ async fn compare(app: &Trial, folder: &std::path::Path) {
         shot("info");
         press(app, Key::Escape);
         app.invoke_clear_selection();
+        app.invoke_show_home("2026-11-03".into());
+        wait("blank day", || {
+            !app.get_home_loading() && app.get_month_view().count == 0
+        })
+        .await;
+        delay(260).await;
+        shot("home-empty-day");
         app.invoke_show_home("2026-10-31".into());
         wait("reference month", || {
             app.get_home_previews().row_count() == 9
+        })
+        .await;
+        wait("reference cover", || {
+            app.get_month_view()
+                .days
+                .iter()
+                .any(|d| d.covers.iter().any(|c| c.size().width > 0))
         })
         .await;
         shot("home");
@@ -302,7 +316,74 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert_eq!(app.get_month_view().days.row_count(), 42);
         capture(app, &folder.join("home.jpg"));
         assert_eq!(app.get_month_view().releases.row_count(), 2);
-        click(app, 72., 268., Left);
+        wait("calendar cover", || {
+            app.get_month_view()
+                .days
+                .iter()
+                .any(|day| day.covers.iter().any(|cover| cover.size().width > 0))
+        })
+        .await;
+        click(app, 72., 360., Left);
+        window.dispatch_event(WindowEvent::KeyPressed {
+            text: "읽을 책".into(),
+        });
+        assert_eq!(app.get_quick_memo(), "읽을 책");
+        key(Key::Escape);
+        click(app, 1120., 26., Left);
+        wait("memo editor", || app.get_memo_open()).await;
+        delay(55).await;
+        window.dispatch_event(WindowEvent::KeyPressed {
+            text: "발매일 확인".into(),
+        });
+        assert_eq!(app.get_day_memo(), "발매일 확인");
+        capture(app, &folder.join("memo.jpg"));
+        key(Key::Escape);
+        delay(50).await;
+        assert!(app
+            .get_month_view()
+            .events
+            .iter()
+            .any(|d| d.has_memo && d.memo_title == "발매일 확인"));
+        click(app, 72., 265., Left);
+        wait("album", || app.get_cards_open()).await;
+        delay(45).await;
+        capture(app, &folder.join("album.jpg"));
+        key(Key::Escape);
+        assert!(!app.get_cards_open());
+        click(app, 72., 233., Left);
+        assert!(
+            app.get_release_open()
+                && app.get_release_rows().row_count() > 0
+                && app.get_release_rows().iter().all(|r| r.kind == "만화")
+        );
+        key(Key::Escape);
+        click(app, 1035., 772., Left);
+        wait("manga pick", || {
+            app.get_pick_mode() == 0 && !app.get_pick_id().is_empty()
+        })
+        .await;
+        capture(app, &folder.join("manga-pick.jpg"));
+        key(Key::Return);
+        wait("picked work", || {
+            app.get_work_dialog() && !app.get_work_info().title.is_empty()
+        })
+        .await;
+        key(Key::Escape);
+        key(Key::Escape);
+        assert_eq!(app.get_pick_mode(), -1);
+        #[cfg(windows)]
+        {
+            click(app, 1230., 772., Left);
+            wait("short pick", || {
+                app.get_pick_mode() == 2 && app.get_frame_number() > 0
+            })
+            .await;
+            capture(app, &folder.join("short-pick.jpg"));
+            key(Key::Escape);
+            assert!(app.get_pick_mode() == -1 && app.get_frame_number() == 0);
+        }
+        println!("Calendar covers, drafts, album, new books and picks passed");
+        click(app, 72., 201., Left);
         assert!(app.get_release_open());
         capture(app, &folder.join("release-browser.jpg"));
         click(app, 834., 174., Left);
@@ -355,12 +436,13 @@ pub fn run(app: &Trial, folder: PathBuf) {
             app.get_month_view().date == "2026-10-30" && app.get_home_previews().row_count() == 9
         })
         .await;
-        click(app, 1110., 26., Left);
+        click(app, 1074., 26., Left);
         delay(90).await;
         assert!(app.get_home_agenda());
         capture(app, &folder.join("agenda.jpg"));
-        click(app, 1078., 26., Left);
+        click(app, 1044., 26., Left);
         let preview = app.get_home_previews().row_data(0).unwrap().title;
+        click(app, 1258., 123., Left);
         click(app, 1035., 224., Left);
         wait("saved image in viewer", || {
             app.get_current() == 0 && app.get_loaded() == 0
@@ -377,16 +459,23 @@ pub fn run(app: &Trial, folder: PathBuf) {
             app.get_home_open() && app.get_month_view().date == "2026-10-30"
         })
         .await;
-        click(app, 72., 268., Left);
+        click(app, 72., 201., Left);
         assert!(app.get_release_rows().row_count() > 0);
         key(Key::F8);
         delay(125).await;
         assert!(!app.get_release_open() && app.get_release_rows().row_count() == 0);
         assert!(
+            app.get_quick_memo().is_empty()
+                && app.get_day_memo().is_empty()
+                && app.get_attention().row_count() == 0
+        );
+        assert!(
             app.get_home_previews().row_count() == 0 && app.get_month_view().days.row_count() == 0
         );
         key(Key::F8);
         wait("Home restored", || app.get_home_previews().row_count() == 9).await;
+        assert_eq!(app.get_quick_memo(), "읽을 책");
+        assert!(app.get_day_memo().is_empty());
         key(Key::Escape);
         assert!(!app.get_home_open() && app.get_area() == 0 && app.get_total() == 1008);
         println!("Home, saved date viewer, calendar return and privacy passed");

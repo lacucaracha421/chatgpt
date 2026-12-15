@@ -198,7 +198,7 @@ export component Toolbar inherits Rectangle {
     }
     if !root.overview && !root.input-visible && !root.private-mode && root.library && root.folder == "" && !root.filtered: Text {
         x: 114px; width: max(0px, media-box.x - 120px); color: Graphite.muted; font-size: Graphite.meta; overflow: elide;
-        text: "일반 등급  ·  읽기 전용"; vertical-alignment: center;
+        text: "모든 등급  ·  읽기 전용"; vertical-alignment: center;
     }
     SegmentTrack { visible: !root.overview; x: media-box.x - 3px; y: 9px; width: media-box.width + 6px; }
     media-box := HorizontalLayout {

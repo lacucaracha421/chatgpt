@@ -34,7 +34,7 @@ pub fn facts(root: &Path, id: &str) -> Result<Facts, String> {
     let root = local_root(root)?;
     let (mut conn, _guards) = open(&root)?;
     // Read the selection and its artist from the same snapshot, even if the
-    // main app changes a rating or assignment while the panel is opening.
+    // main app changes an asset's status or artist while the panel is opening.
     let tx = conn.transaction().map_err(|_| CATALOG_ERROR)?;
     let eligible = eligibility();
     let sql = format!(

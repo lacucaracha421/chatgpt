@@ -1,0 +1,209 @@
+import { Graphite } from "graphite.slint";
+import { Action } from "controls.slint";
+
+component Wrapper inherits Rectangle {
+    background: @linear-gradient(180deg, #c7b899, #562b4a 26%, #353648 53%, #12162a 68%, #080914);
+    drop-shadow-color: #0008; drop-shadow-blur: 18px; drop-shadow-offset-y: 9px;
+    Path {
+        width: parent.width; height: parent.height;
+        viewbox-width: 60; viewbox-height: 114;
+        fill: #b0a68c;
+        commands: "M11 0H52L29 35Z M0 56L29 35L31 61Q12 67 0 56 M60 52L29 35L33 62Q52 67 60 57Z";
+    }
+    Path {
+        width: parent.width; height: parent.height;
+        viewbox-width: 60; viewbox-height: 114;
+        fill: #ddd4c5a0;
+        commands: "M1 4H11L22 22Q1 18 1 4 M59 4H52L40 22Q59 18 59 4 M0 27L29 35L0 44Z M60 27L29 35L60 44Z";
+    }
+    Path {
+        width: parent.width; height: parent.height;
+        viewbox-width: 60; viewbox-height: 114;
+        fill: #3c2233; stroke: #d6cba8; stroke-width: root.width * 0.013;
+        commands: "M8 17L45 13L50 54L13 58Z";
+    }
+    Path {
+        width: parent.width; height: parent.height;
+        viewbox-width: 60; viewbox-height: 114;
+        fill: #b0a389;
+        commands: "M14 17L44 14C50 45 10 50 14 17Z M13 52L48 39L49 53L14 57Z";
+    }
+    for i in 2: Text {
+        y: root.height * (i == 0 ? 0.565 : 0.555); height: root.height * 0.13;
+        text: "수집의 밤"; font-size: root.width * 0.164; font-weight: 900;
+        color: i == 0 ? #c42c15 : #ffda96;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+    Text {
+        y: root.height * 0.7; height: root.height * 0.075;
+        text: "LAKOMICS"; font-size: root.width * 0.1; font-weight: 800;
+        color: #d1d9fc; horizontal-alignment: center; vertical-alignment: center;
+    }
+    Text {
+        y: root.height * 0.77; height: root.height * 0.05;
+        text: "CARD COLLECTION"; font-size: root.width * 0.045; color: #dcc588;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+    Text {
+        y: root.height * 0.86; height: root.height * 0.06;
+        text: "LKM-01    ·    1팩 5장 들이"; font-size: root.width * 0.06; color: #ede2cd;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+    for i in 2: Rectangle {
+        y: i * (root.height - self.height); height: root.height * 0.045;
+        background: @linear-gradient(90deg, #393543, #c1b9b3, #544f5b, #c6c1ba);
+        for j in 24: Rectangle {
+            x: j * root.width / 24; width: root.width / 54; background: #15132866;
+        }
+    }
+    Rectangle { background: @linear-gradient(90deg, #0009, #fff2 10%, transparent 23%, transparent 82%, #fff1 91%, #000a); }
+}
+
+export component DailyPack inherits Rectangle {
+    callback open();
+    callback privacy();
+    callback dismiss();
+    accessible-role: button;
+    accessible-label: "카드팩 미리보기";
+    accessible-action-default => { root.open(); }
+    forward-focus: keys;
+    Wrapper { y: hit.pressed ? 1px : hit.has-hover ? -2px : 0px; }
+    Rectangle {
+        width: parent.width + 8px; height: parent.height + 8px;
+        border-radius: Graphite.frame-radius; border-width: 2px;
+        border-color: keys.has-focus ? Graphite.focus : transparent;
+    }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { root.open(); } }
+    keys := FocusScope {
+        width: 0px;
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == Key.Space { root.open(); return accept; }
+            if e.text == Key.Escape { root.dismiss(); return accept; }
+            if e.text == Key.F8 { root.privacy(); return accept; }
+            return reject;
+        }
+    }
+}
+
+component PreviewCard inherits Rectangle {
+    in property <int> number;
+    in property <string> title;
+    in property <bool> front;
+    in property <bool> reduced-motion;
+    private property <float> turn: front ? 1 : 0;
+    animate turn { duration: root.reduced-motion ? 0ms : 260ms; easing: ease-in-out; }
+    Rectangle {
+        width: max(2px, root.width * abs(2 * root.turn - 1)); clip: true;
+        border-radius: Graphite.frame-radius;
+        Rectangle {
+            width: root.width; background: #19182c;
+            if root.turn < 0.5: Path {
+                width: root.width * 0.3; height: self.width * 1.125;
+                viewbox-width: 32; viewbox-height: 36;
+                fill: #e2c98a; commands: "M3 7h5v23H3zM13 2h5v32h-5zM23 6h5v23h-5z";
+            }
+            if root.turn >= 0.5: Rectangle {
+                private property <color> sky: root.number == 0 ? #d89089 : root.number == 1 ? #62b4ca :
+                    root.number == 2 ? #ae92df : root.number == 3 ? #d9a05e : #8fb791;
+                background: @linear-gradient(180deg, #191836, sky 68%, #322744);
+                Rectangle {
+                    x: root.width * (0.12 + root.number * 0.1); y: root.height * (0.18 + mod(root.number, 3) * 0.09);
+                    width: root.width * 0.34; height: self.width; border-radius: self.width / 2;
+                    background: #fff3cd;
+                }
+                Path {
+                    width: parent.width; height: parent.height; viewbox-width: 100; viewbox-height: 140;
+                    fill: #39345eb0; commands: "M0 79L16 70L34 77L76 49L100 71V140H0Z";
+                }
+                Path {
+                    width: parent.width; height: parent.height; viewbox-width: 100; viewbox-height: 140;
+                    fill: #16162b; commands: "M0 62L35 88L47 84L65 93L100 77V140H0Z";
+                }
+                Text {
+                    y: root.height * 0.72; height: root.height * 0.14;
+                    text: root.title; color: #fff3cd; font-size: root.width * 0.12; font-weight: 600;
+                    horizontal-alignment: center; vertical-alignment: center;
+                }
+                Text {
+                    y: root.height * 0.85; height: root.height * 0.08;
+                    text: "LKM   00" + (root.number + 1); font-size: root.width * 0.073; color: #d5bf97;
+                    horizontal-alignment: center; vertical-alignment: center;
+                }
+            }
+            Rectangle {
+                width: root.width - 10px; height: root.height - 10px;
+                border-radius: Graphite.tile-radius; border-width: 1px; border-color: #d0b782;
+            }
+        }
+    }
+}
+
+export component CardAlbum inherits Rectangle {
+    in property <bool> pack;
+    in property <bool> reduced-motion;
+    in-out property <bool> opened;
+    callback privacy();
+    callback dismiss();
+    private property <bool> sealed: pack && !opened;
+    private property <int> shown;
+    private property <length> tile: min(148px, (panel.width - 88px) / 5, (panel.height - 170px) / 1.4);
+    forward-focus: next;
+    init => { if opened { shown = 5; } next.focus(); }
+    function advance() {
+        if sealed { opened = true; }
+        else if !pack || shown == 5 { dismiss(); }
+        else { shown += 1; }
+    }
+    function shortcut(e: KeyEvent, on-next: bool) -> EventResult {
+        if e.text == Key.F8 { privacy(); return accept; }
+        if e.text == Key.Escape { dismiss(); return accept; }
+        if e.text == Key.Tab || e.text == Key.Backtab {
+            if on-next { close.focus(); } else { next.focus(); }
+            return accept;
+        }
+        return reject;
+    }
+    background: #0009;
+    TouchArea { clicked => { root.dismiss(); } scroll-event(_) => { return accept; } }
+    panel := Rectangle {
+        width: min(860px, parent.width - 48px); height: min(480px, parent.height - 48px);
+        border-radius: Graphite.dialog-radius; background: Graphite.panel;
+        border-width: 1px; border-color: Graphite.strong;
+        TouchArea { clicked => { next.focus(); } scroll-event(_) => { return accept; } }
+        Text {
+            x: 22px; y: 16px; height: 28px;
+            text: root.pack ? "카드팩 미리보기" : "카드 앨범 미리보기";
+            color: Graphite.ink; font-size: Graphite.heading; font-weight: 600; vertical-alignment: center;
+        }
+        Text {
+            x: 22px; y: 44px; height: 22px;
+            text: "이 기기에서만 보는 예시예요. 실제 앨범에는 저장되지 않아요.";
+            color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center;
+        }
+        close := Action {
+            x: parent.width - 74px; y: 14px; width: 58px; height: Graphite.row-height;
+            label: "닫기"; trigger => { root.dismiss(); } shortcut(e) => { root.shortcut(e, false) }
+        }
+        if root.sealed: Wrapper {
+            height: panel.height - 164px; width: self.height / 1.9;
+            TouchArea { mouse-cursor: pointer; clicked => { root.advance(); } }
+        }
+        if !root.sealed: Rectangle {
+            width: root.tile * 5 + 48px; height: root.tile * 1.4;
+            for name[i] in ["노을", "새벽", "달빛", "황혼", "여명"]: PreviewCard {
+                x: i * (root.tile + 12px); width: root.tile;
+                number: i; title: name; front: !root.pack || root.shown > i;
+                reduced-motion: root.reduced-motion;
+            }
+            TouchArea {
+                enabled: root.pack && root.shown < 5;
+                mouse-cursor: pointer; clicked => { root.advance(); }
+            }
+        }
+        next := Action {
+            y: parent.height - 58px; width: 144px; height: 36px;
+            label: root.sealed ? "예시 팩 뜯기" : !root.pack || root.shown == 5 ? "완료" : "한 장 뒤집기";
+            active: true; trigger => { root.advance(); } shortcut(e) => { root.shortcut(e, true) }
+        }
+    }
+}

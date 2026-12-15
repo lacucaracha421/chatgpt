@@ -31,11 +31,19 @@ export component ReleaseBrowser inherits Rectangle {
     visible: opened;
     background: #0000008a;
     accessible-role: groupbox;
-    accessible-label: "발매 캘린더";
+    accessible-label: heading;
+    private property <string> heading: single ? "작품별 발매 일정" : category == 1 ? "신간" : "발매 캘린더";
     public function open(index:int) {
         origin = index;
         period = 0;
         category = 0;
+        opened = true;
+        refresh();
+    }
+    public function new-books() {
+        origin = -1;
+        period = 0;
+        category = 1;
         opened = true;
         refresh();
     }
@@ -77,7 +85,7 @@ export component ReleaseBrowser inherits Rectangle {
         TouchArea {scroll-event(_) => {return accept;}}
         Text {
             x: 22px; y: 0px; width: parent.width - 88px; height: 56px; vertical-alignment: center;
-            text: root.single ? "작품별 발매 일정" : "발매 캘린더";
+            text: root.heading;
             color: Graphite.ink; font-size: Graphite.heading; font-weight: 650;
         }
         Action {

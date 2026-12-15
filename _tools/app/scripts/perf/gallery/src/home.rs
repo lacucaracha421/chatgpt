@@ -1,8 +1,8 @@
 //! Calendar navigation uses local dates, just like the gallery's date headings.
 //! Counts cover the entire eligible library. Only the selected day's first
 //! nine thumbnails are decoded; opening a tile resolves its ID again on load.
-use super::releases::Schedule;
 use super::{calendar, layout::Images, library, loader, DayPreview, HomeAction, MonthView, Trial};
+use super::{home_notes::Notes, releases::Schedule, AttentionRow};
 use chrono::{Datelike, Local, NaiveDate, TimeDelta};
 use slint::{ComponentHandle, Image, Model, ModelRc, Timer, VecModel};
 use std::{
@@ -85,6 +85,7 @@ struct State {
     fixture: Option<PathBuf>,
     today: NaiveDate,
     selected: NaiveDate,
+    notes: Notes,
     dates: Dates,
     releases: Schedule,
     keys: Vec<String>,
@@ -93,7 +94,24 @@ struct State {
 impl State {
     fn view(&self) -> MonthView {
         let date = self.selected;
-        let days = calendar::grid(date, self.today, &self.dates, &self.releases);
+        let mut days = calendar::grid(date, self.today, &self.dates, &self.releases);
+        for day in &mut days {
+            if let Some(note) = self.notes.days.get(day.date.as_str()) {
+                let first = note.trim().lines().next().unwrap_or_default();
+                day.has_memo = !first.is_empty();
+                day.memo_title = first.into();
+            }
+            if let Some(items) = self.notes.payments.get(day.date.as_str()) {
+                if let Some(item) = items.first() {
+                    day.payment = if items.len() == 1 {
+                        format!("{} {}", item.label, item.detail)
+                    } else {
+                        format!("{} 외 {}건", item.label, items.len() - 1)
+                    }
+                    .into();
+                }
+            }
+        }
         // Store prefix counts, not pixels. The agenda owns row dimensions
         // and can reveal the selected day without laying out every release.
         let mut extra = 0;
@@ -101,12 +119,19 @@ impl State {
             .iter()
             .filter(|d| {
                 d.in_month
-                    && (d.today || d.count > 0 || d.release_count > 0 || !d.holiday.is_empty())
+                    && (d.has_memo
+                        || !d.payment.is_empty()
+                        || d.release_count > 0
+                        || !d.holiday.is_empty())
             })
             .cloned()
             .map(|mut day| {
                 day.agenda_extra = extra;
-                extra += (day.release_count - 1).max(0);
+                extra += (day.release_count
+                    + i32::from(day.has_memo)
+                    + i32::from(!day.payment.is_empty())
+                    - 1)
+                .max(0);
                 day
             })
             .collect();
@@ -157,14 +182,60 @@ fn visible(app: &Trial) -> bool {
     app.get_home_open() && !app.get_private_mode()
 }
 
+fn present(app: &Trial, data: &State) {
+    let date = data.selected.to_string();
+    app.set_day_memo(data.notes.days.get(&date).map_or("", String::as_str).into());
+    app.set_quick_memo(data.notes.quick.as_str().into());
+    app.set_payments(model(
+        data.notes
+            .payments
+            .get(&date)
+            .into_iter()
+            .flatten()
+            .map(|item| AttentionRow {
+                label: item.label.as_str().into(),
+                detail: item.detail.as_str().into(),
+                ..Default::default()
+            })
+            .collect(),
+    ));
+    app.set_month_view(data.view());
+    super::home_covers::load(app, data.root.as_deref());
+}
+
+fn attention(app: &Trial, result: Result<Vec<(String, String, String, String)>, String>) {
+    let rows = result.unwrap_or_else(|_| {
+        vec![(
+            "오늘 할 것".into(),
+            "목록을 불러오지 못했어요".into(),
+            String::new(),
+            "홈을 다시 열어 주세요.".into(),
+        )]
+    });
+    let (items, messages): (Vec<_>, Vec<_>) = rows
+        .into_iter()
+        .map(|(label, detail, count, body)| {
+            (
+                AttentionRow {
+                    label: label.into(),
+                    detail: detail.into(),
+                    count: count.into(),
+                },
+                slint::SharedString::from(body),
+            )
+        })
+        .unzip();
+    app.set_attention(model(items));
+    app.set_task_messages(model(messages));
+}
+
 fn render(app: &Trial, state: &Rc<RefCell<State>>) {
     let mut data = state.borrow_mut();
     let version = data.version.clone();
     let ticket = version.fetch_add(1, Ordering::Relaxed) + 1;
     data.keys.clear();
-    let view = data.view();
-    let load = view.count > 0;
-    app.set_month_view(view);
+    let load = data.dates.contains_key(&data.selected);
+    present(app, &data);
     app.set_home_previews(Default::default());
     app.set_day_failed(false);
     app.set_day_loading(load);
@@ -229,6 +300,12 @@ fn refresh(app: &Trial, state: &Rc<RefCell<State>>) {
     app.set_releases_failed(false);
     app.set_home_previews(Default::default());
     app.set_month_view(Default::default());
+    super::home_covers::load(app, data.root.as_deref());
+    app.set_quick_memo(Default::default());
+    app.set_day_memo(Default::default());
+    app.set_payments(Default::default());
+    app.set_attention(Default::default());
+    app.set_task_messages(Default::default());
     app.set_home_failed(false);
     app.set_day_failed(false);
     app.set_day_loading(false);
@@ -239,8 +316,9 @@ fn refresh(app: &Trial, state: &Rc<RefCell<State>>) {
     if data.root.is_some() {
         data.today = Local::now().date_naive();
     }
-    app.set_month_view(data.view());
+    present(app, &data);
     let Some(root) = data.root.clone() else {
+        attention(app, library::attention::read(None));
         data.dates = sample_counts();
         data.releases = Schedule::load(None).unwrap();
         drop(data);
@@ -252,7 +330,11 @@ fn refresh(app: &Trial, state: &Rc<RefCell<State>>) {
     let weak = app.as_weak();
     let (tx, rx) = futures_channel::oneshot::channel();
     std::thread::spawn(move || {
-        let _ = tx.send((library::saved_days(&root), Schedule::load(Some(&root))));
+        let _ = tx.send((
+            library::saved_days(&root),
+            Schedule::load(Some(&root)),
+            library::attention::read(Some(&root)),
+        ));
     });
     slint::spawn_local(async move {
         let result = rx.await;
@@ -265,7 +347,8 @@ fn refresh(app: &Trial, state: &Rc<RefCell<State>>) {
         }
         app.set_home_loading(false);
         match result {
-            Ok((Ok(mut saved), releases)) => {
+            Ok((Ok(mut saved), releases, tasks)) => {
+                attention(&app, tasks);
                 app.set_releases_failed(releases.is_err());
                 data.releases = releases.unwrap_or_default();
                 let today = data.today;
@@ -281,12 +364,14 @@ fn refresh(app: &Trial, state: &Rc<RefCell<State>>) {
 }
 
 pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
+    super::home_picks::attach(app, root.clone());
     let today = if root.is_some() {
         Local::now().date_naive()
     } else {
         calendar::sample_date(0)
     };
     let state = Rc::new(RefCell::new(State {
+        notes: Notes::new(root.is_none()),
         root,
         fixture,
         today,
@@ -296,6 +381,31 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
         keys: Vec::new(),
         version: Default::default(),
     }));
+    let weak = app.as_weak();
+    let editor = state.clone();
+    app.on_edit_memo(move |key, value| {
+        let app = weak.unwrap();
+        if !visible(&app) {
+            return;
+        }
+        let mut data = editor.borrow_mut();
+        if key.is_empty() {
+            app.set_quick_memo(value.clone());
+        } else if key.as_str() == data.selected.to_string() {
+            app.set_day_memo(value.clone());
+        } else {
+            return;
+        }
+        data.notes.edit(key.as_str(), value.into());
+    });
+    let weak = app.as_weak();
+    let editor = state.clone();
+    app.on_finish_memo(move || {
+        let app = weak.unwrap();
+        if visible(&app) {
+            present(&app, &editor.borrow());
+        }
+    });
     let weak = app.as_weak();
     let browser_state = state.clone();
     app.on_browse_releases(move |index, period, kind| {
@@ -348,6 +458,17 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
             }),
             Days => current.checked_add_signed(TimeDelta::days(amount.into())),
             Months => Some(calendar::shift(current, amount)),
+            Previous | Next if amount == 1 => {
+                let events = app.get_month_view().events;
+                let mut dates = events
+                    .iter()
+                    .filter_map(|d| d.date.parse::<NaiveDate>().ok());
+                if action == Previous {
+                    dates.filter(|d| *d < current).last()
+                } else {
+                    dates.find(|d| *d > current)
+                }
+            }
             Previous => data
                 .dates
                 .range(..current)
@@ -382,12 +503,15 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
             app.invoke_open_saved(date.to_string().into(), label.into(), key.into());
             return;
         }
+        if current == date && (action != Today || data.today == date) && !app.get_day_failed() {
+            return;
+        }
         data.selected = date;
         if action == Today {
             data.today = date;
         }
         if app.get_home_loading() || app.get_home_failed() {
-            app.set_month_view(data.view());
+            present(&app, &data);
             return;
         }
         drop(data);

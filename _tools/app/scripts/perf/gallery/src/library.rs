@@ -6,18 +6,6 @@ use std::{
     path::{Path, PathBuf},
 };
 
-// Keep identical to src-tauri/src/library/auto_tags.rs. A display override
-// cannot grant access, and an unknown or more restrictive tie blocks access.
-const CONTENT_RATING_SQL: &str = "CASE WHEN asset.media_kind='video' THEN NULL ELSE
-    (SELECT CASE tagged.tag WHEN 'rating:g' THEN 'g' WHEN 'rating:s' THEN 's'
-        WHEN 'rating:q' THEN 'q' WHEN 'rating:e' THEN 'e' ELSE NULL END
-     FROM asset_auto_tags AS tagged
-     JOIN auto_tag_vocabulary AS vocabulary ON vocabulary.tag=tagged.tag
-     WHERE tagged.asset_id=asset.id AND vocabulary.category='rating'
-     ORDER BY tagged.score DESC, CASE tagged.tag WHEN 'rating:e' THEN 3
-        WHEN 'rating:q' THEN 2 WHEN 'rating:s' THEN 1 WHEN 'rating:g' THEN 0 ELSE 4 END DESC
-     LIMIT 1) END";
-
 const CATALOG_ERROR: &str = "Unable to read the local catalog safely.";
 const WAL_ERROR: &str = "Open Lakomics with this library before reading the live catalog.";
 
@@ -194,6 +182,8 @@ const EXTENSION_SQL: &str = "CASE WHEN asset.relative_path GLOB '*.jpg' THEN 'jp
                      WHEN asset.relative_path GLOB '*.png' THEN 'png'
                      WHEN asset.relative_path GLOB '*.webp' THEN 'webp' END";
 
+// The PC gallery includes rated and unrated images. Its counts, details and
+// related views all share the same file and catalog constraints.
 fn eligibility() -> String {
     format!("asset.status='normal' AND asset.media_kind='image'
            AND asset.import_source IS NOT 'favorite_cover'
@@ -203,8 +193,7 @@ fn eligibility() -> String {
            AND asset.content_hash NOT GLOB '*[^0-9a-fA-F]*'
            AND asset.relative_path='assets/'||substr(asset.content_hash,1,2)||'/'||asset.content_hash||'.'||({EXTENSION_SQL})
            AND asset.thumbnail_relative_path='thumbnails/'||substr(asset.content_hash,1,2)||'/'||asset.content_hash||'.webp'
-           AND date(asset.collected_at, 'localtime') IS NOT NULL
-           AND ({CONTENT_RATING_SQL})='g'")
+           AND date(asset.collected_at, 'localtime') IS NOT NULL")
 }
 
 // Use the same local calendar day and eligibility as the paged gallery.
@@ -231,6 +220,8 @@ pub fn saved_days(
     .collect()
 }
 
+pub mod attention;
+pub mod picks;
 mod post;
 pub mod releases;
 pub mod works;

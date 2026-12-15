@@ -5,43 +5,78 @@ import { Action } from "controls.slint";
 export struct CalendarDay {
     date: string, number: int, weekday: int, in-month: bool, today: bool,
     count: int, heat: int, holiday: string, agenda-extra: int,
+    has-memo: bool, memo-title: string, payment: string,
+    covers: [image],
     release-title: string, release-kind: string, release-count: int, release-rows: [ReleaseRow]
 }
 
-// Match the PC calendar's three-line maximum. Reserve the last line
-// for the overflow count when the cell cannot list the remaining works.
-component ReleaseLine inherits Rectangle {
+// Both views present the day's plan, releases and charge in that order.
+component DayItem inherits Rectangle {
+    in property <CalendarDay> day;
+    in property <int> position;
+    in property <bool> agenda;
+    in property <bool> dense;
+    in property <bool> short-grid;
+    private property <int> slot: position - (day.has-memo ? 1 : 0);
+    private property <bool> note: slot < 0;
+    private property <bool> charge: slot >= day.release-count;
+    private property <bool> work: slot >= 0 && slot < day.release-rows.length;
+    // Reserve the cover column before the background read so titles stay put.
+    private property <bool> illustrated: work && (agenda || (slot == 0 && day.release-count + (day.payment != "" ? 1 : 0) <= 2));
+    private property <bool> has-cover: illustrated && slot < day.covers.length && day.covers[slot].width > 0;
+    private property <bool> large: !agenda && !dense && day.release-count == 1 && !day.has-memo && day.payment == "";
+    private property <length> art-width: large ? 31px : short-grid ? 12px : 13px;
+    private property <length> indent: illustrated ? art-width + 4px : 10px;
+    private property <string> volume: work && day.release-rows[slot].kind == "만화" ? day.release-rows[slot].detail : "";
+    private property <bool> stacked: !agenda && volume != "" && self.height >= 48px && self.width > 72px;
+    private property <bool> show-detail: volume != "" && (agenda || self.width > 92px || stacked);
+    clip: true;
+    if root.has-cover: Rectangle {
+        x: 0px; y: root.agenda ? (parent.height - self.height) / 2 : 0px;
+        width: root.art-width; height: root.large ? 42px : root.short-grid ? 15px : 18px;
+        clip: true; border-radius: Graphite.tile-radius;
+        Image { width: 100%; height: 100%; source: root.day.covers[root.slot]; image-fit: cover; }
+    }
+    if !root.has-cover: Rectangle {
+        x: root.illustrated ? (root.art-width - self.width) / 2 : 0px; y: root.agenda ? (parent.height - self.height) / 2 : 5px;
+        width: 6px; height: 6px; border-radius: 3px;
+        background: root.note ? Graphite.violet : root.charge ? Graphite.ochre : Graphite.muted;
+    }
+    caption := Text {
+        x: root.indent; y: 0px;
+        width: min(self.preferred-width, max(0px, parent.width - self.x - (root.stacked || !root.show-detail ? 0px : detail.width + 4px)));
+        height: parent.height - (root.stacked ? 16px : 0px);
+        text: root.note ? (root.day.memo-title == "" ? "메모" : root.day.memo-title)
+            : root.charge ? root.day.payment : root.work ? root.day.release-rows[root.slot].title : "";
+        font-size: Graphite.meta; color: Graphite.ink;
+        wrap: root.agenda ? TextWrap.no-wrap : TextWrap.word-wrap;
+        overflow: elide; vertical-alignment: root.agenda ? TextVerticalAlignment.center : TextVerticalAlignment.top;
+    }
+    detail := Text {
+        x: root.stacked ? root.indent : caption.x + caption.width + 4px;
+        y: root.stacked ? min(caption.height, caption.preferred-height) : root.agenda ? (parent.height - self.height) / 2 : 0px;
+        width: min(parent.width / 3, self.preferred-width); height: 16px; overflow: elide;
+        text: root.show-detail ? root.volume : ""; font-size: Graphite.caption; color: Graphite.muted;
+        vertical-alignment: center;
+    }
+}
+
+// Reserve the last line for overflow in cells that cannot fit every item.
+component DayItems inherits Rectangle {
+    in property <bool> dense;
     in property <CalendarDay> day;
     in property <bool> short-grid;
     private property <length> line: short-grid ? 16px : 18px;
     private property <int> capacity: clamp(floor(self.height / line), 1, 3);
-    private property <int> shown: min(day.release-rows.length, day.release-count > capacity ? capacity - 1 : capacity);
-    private property <int> extra: day.release-count - shown;
+    private property <int> total: day.release-count + (day.has-memo ? 1 : 0) + (day.payment != "" ? 1 : 0);
+    private property <int> shown: total > capacity ? capacity - 1 : total;
+    private property <int> extra: total - shown;
     private property <length> stride: shown > 0 ? min(80px, (self.height - (extra > 0 ? line : 0px)) / shown) : 0px;
     clip: true;
-    for i in root.shown: Rectangle {
-        private property <ReleaseRow> item: root.day.release-rows[i];
+    for i in root.shown: DayItem {
         x: 0px; y: i * root.stride;
-        width: parent.width; height: min(root.stride, parent.height - self.y);
-        private property <bool> show-detail: item.kind == "만화" && item.detail != "" && (self.width >= 92px || self.height >= 48px);
-        private property <bool> stacked: show-detail && self.height >= 48px;
-        Rectangle {
-            x: 0px; y: 5px; width: 6px; height: 6px; border-radius: 3px; background: Graphite.muted;
-        }
-        caption := Text {
-            x: 10px; y: 0px;
-            width: parent.width - self.x - (parent.stacked ? 0px : detail.width);
-            height: parent.height - (parent.stacked ? 16px : 0px);
-            text: parent.item.title; font-size: Graphite.meta; color: Graphite.ink;
-            wrap: char-wrap; overflow: elide; vertical-alignment: TextVerticalAlignment.top;
-        }
-        detail := Text {
-            x: parent.stacked ? 10px : parent.width - self.width + 4px;
-            y: parent.stacked ? min(caption.height, caption.preferred-height) : 0px;
-            width: parent.show-detail ? min(parent.width - 10px, self.preferred-width + 4px) : 0px; height: 16px; overflow: elide;
-            text: parent.show-detail ? parent.item.detail : ""; font-size: Graphite.caption; color: Graphite.muted;
-            vertical-alignment: center;
-        }
+        width: parent.width; height: root.stride;
+        day: root.day; position: i; dense: root.dense; short-grid: root.short-grid;
     }
     if root.extra > 0: Text {
         x: 0px; y: root.shown * root.stride; height: root.line;
@@ -59,14 +94,11 @@ component MonthCell inherits Rectangle {
     callback open-day();
     private property <[float]> heat-opacity: [0.0,0.02,0.04,0.05,0.07,0.08,0.10,0.11,0.13];
     private property <bool> weekend: day.weekday == 0 || day.weekday == 6;
-    private property <bool> narrow: self.width < 84px;
     in property <bool> dense;
     in property <bool> short-grid;
     private property <length> inset: dense ? 4px : 8px;
     private property <length> marker: dense ? 23px : 27px;
     private property <length> head-end: marker + (short-grid ? 3px : dense ? 6px : 12px);
-    private property <bool> show-saved: day.count > 0 && self.height - head-end >= min(3, day.release-count) * 18px + 22px;
-    private property <length> foot: self.height - (show-saved ? 20px : 2px);
     background: selected ? Graphite.control : hit.pressed ? Graphite.pressed : hit.has-hover ? Graphite.hover : weekend ? #222226 : Graphite.bg;
     animate background { duration: root.reduced-motion ? 0ms : 90ms; }
     clip: true;
@@ -95,23 +127,10 @@ component MonthCell inherits Rectangle {
             text: root.day.holiday; font-size: Graphite.caption; color: Graphite.danger;
             vertical-alignment: center; overflow: elide;
         }
-        if root.day.release-count > 0: ReleaseLine {
+        if root.day.release-count > 0 || root.day.has-memo || root.day.payment != "": DayItems {
             x: root.inset; y: root.head-end;
-            width: parent.width - 2 * root.inset; height: root.foot - self.y;
-            day: root.day; short-grid: root.short-grid;
-        }
-        if root.show-saved: Rectangle {
-            x: root.inset; width: parent.width - 2 * root.inset; y: root.foot; height: 20px;
-            if !root.narrow: Path {
-                x: 0px; width: 12px; height: 12px; viewbox-width: 16; viewbox-height: 16;
-                commands: "M2 2.5H14Q15 2.5 15 3.5V12.5Q15 13.5 14 13.5H2Q1 13.5 1 12.5V3.5Q1 2.5 2 2.5Z M1 11L5 7L10 12 M8 10L11 7L15 11 M10 5H11";
-                stroke: Graphite.teal; stroke-width: 1.2px; fill: transparent;
-            }
-            Text {
-                x: root.narrow ? 0px : 16px; width: parent.width - self.x;
-                text: root.day.count + "장"; color: Graphite.muted; font-size: Graphite.meta;
-                vertical-alignment: center; overflow: elide;
-            }
+            width: parent.width - 2 * root.inset; height: max(0px, parent.height - self.y - (root.short-grid ? 2px : 4px));
+            day: root.day; short-grid: root.short-grid; dense: root.dense;
         }
     }
     if root.selected: Rectangle { border-width: 1.5px; border-color: #88888f; }
@@ -148,6 +167,7 @@ export component Home inherits Rectangle {
     callback open-day(string);
     callback step(int);
     callback today();
+    callback memo();
     callback retry();
     callback minimize();
     callback maximize();
@@ -168,16 +188,21 @@ export component Home inherits Rectangle {
     pure function row-top(index: int) -> length {
         return index * 62px + events[index].agenda-extra * agenda-line;
     }
+    pure function item-count(entry: CalendarDay) -> int {
+        return entry.release-count + (entry.has-memo ? 1 : 0) + (entry.payment != "" ? 1 : 0);
+    }
     pure function row-height(index: int) -> length {
-        return 62px + max(0, events[index].release-count - 1) * agenda-line;
+        return 62px + max(0, item-count(events[index]) - 1) * agenda-line;
     }
     pure function day-label(entry: CalendarDay) -> string {
         return entry.date + " " + entry.holiday
+            + (entry.has-memo ? " 메모 " + entry.memo-title : "")
             + (entry.release-count > 0 ? " 발매 " + entry.release-count + "개 " + entry.release-kind + " " + entry.release-title : "")
+            + (entry.payment != "" ? " 결제 예정 " + entry.payment : "")
             + (entry.count > 0 ? " 저장 " + entry.count + "장" : "");
     }
     function select-day(entry: CalendarDay) {
-        if entry.release-count > 0 { panel = true; }
+        if item-count(entry) > 0 { panel = true; }
         choose(entry.date);
     }
     public function close-picker() -> bool {
@@ -211,10 +236,10 @@ export component Home inherits Rectangle {
 
     Rectangle {
         y: 0px; height: Graphite.title-height;
-        WindowMoveArea { x: 0px; width: parent.width - 350px; height: 100%; }
+        WindowMoveArea { x: 0px; width: parent.width - 366px; height: 100%; }
         Rectangle { y: parent.height - 1px; height: 1px; background: Graphite.border; }
         title := Action {
-            x: 8px; y: 12px; width: month-label.preferred-width + 42px; height: Graphite.tool-height;
+            x: 10px; y: 12px; width: month-label.preferred-width + 42px; height: Graphite.tool-height;
             label: "연도와 월 선택"; icon-only: true; active: root.picker-open;
             trigger => { year-field.text = "" + root.year; root.picker-open = true; }
             shortcut(e) => { root.shortcut(e) }
@@ -229,26 +254,32 @@ export component Home inherits Rectangle {
             stroke: Graphite.muted; stroke-width: 1.4px; fill: transparent;
         }
         if root.busy: Text {
-            x: title.x + title.width + 8px; width: max(0px, parent.width - self.x - 355px);
+            x: title.x + title.width + 8px; width: max(0px, parent.width - self.x - 370px);
             text: "불러오는 중…"; font-size: Graphite.meta; color: Graphite.muted; overflow: elide; vertical-alignment: center;
         }
         for caption[i] in ["이전 달", "오늘", "다음 달"]: Action {
-            x: root.width - 330px + i * 40px - self.width / 2; y: 12px;
-            width: i == 1 ? 48px : 30px; height: Graphite.tool-height;
+            x: root.width - 348px + i * 33px - self.width / 2; y: 12px;
+            width: i == 1 ? 36px : 28px; height: Graphite.tool-height;
             enabled: i != 1 || !root.at-today;
             label: caption; icon-only: i != 1;
             icon: i == 0 ? root.left-icon : i == 2 ? root.right-icon : "";
             trigger => { if i == 1 { root.today(); } else { root.step(i - 1); } }
             shortcut(e) => { root.shortcut(e) }
         }
-        for i in 2: Rectangle { x: root.width - 226px + 80px * i; width: 1px; height: 16px; background: Graphite.border; }
-        for name[i] in ["월간 달력","일정 목록","날짜 패널"]: Action {
-            x: root.width - (i == 0 ? 216px : i == 1 ? 184px : 144px); y: 12px; width: 28px; height: Graphite.tool-height;
-            label: name; checkable: true; icon-only: true;
-            active: i == 2 ? root.panel : root.agenda == (i == 1);
+        for i in 2: Rectangle { x: root.width - 258px + 73px * i; width: 1px; height: 16px; background: Graphite.border; }
+        for name[i] in ["월간 달력","일정 목록","날짜 메모","날짜 패널"]: Action {
+            x: root.width - 250px + i * 30px + (i >= 2 ? 16px : 0px); y: 12px; width: 28px; height: Graphite.tool-height;
+            label: name; checkable: i != 2; icon-only: true;
+            active: i == 3 ? root.panel : i < 2 && root.agenda == (i == 1);
             icon: i == 0 ? "M2 3.5H14V14H2Z M2 7H14 M5 1V5 M11 1V5 M5 10H7 M9 10H11" :
-                i == 1 ? "M1 3H3 M5 3H15 M1 8H3 M5 8H15 M1 13H3 M5 13H15" : "M1.5 2.5H14.5V13.5H1.5Z M10 3V13";
-            trigger => { if i == 2 { root.panel = !root.panel; } else { root.agenda = i == 1; } }
+                i == 1 ? "M1 3H3 M5 3H15 M1 8H3 M5 8H15 M1 13H3 M5 13H15" :
+                i == 2 ? "M7 3H2V14H13V9 M6 10L6.5 7.5L12.5 1.5L14.5 3.5L8.5 9.5Z M11 3L13 5" :
+                "M1.5 2.5H14.5V13.5H1.5Z M6 3V13 M10 3V13";
+            trigger => {
+                if i == 3 { root.panel = !root.panel; }
+                else if i == 2 { root.panel = true; root.memo(); }
+                else { root.agenda = i == 1; }
+            }
             shortcut(e) => { root.shortcut(e) }
         }
         for value[i] in ["창 최소화",root.expanded ? "이전 크기로" : "창 최대화","창 닫기"]: Action {
@@ -290,40 +321,25 @@ export component Home inherits Rectangle {
                 background: chosen ? Graphite.selected : row.pressed ? Graphite.pressed : row.has-hover ? Graphite.hover : transparent;
                 Rectangle { y: parent.height - 1px; height: 1px; background: Graphite.border; }
                 Text {
-                    x: 16px; y: entry.holiday == "" ? 20px : 10px; width: 112px; height: 22px;
+                    x: 16px; y: parent.height / 2 - (entry.holiday == "" ? 11px : 21px); width: 110px; height: 22px;
                     text: entry.number + "일 " + root.weekdays[entry.weekday] + "요일";
                     color: entry.today ? Graphite.danger : Graphite.ink; font-size: Graphite.label; font-weight: 600; vertical-alignment: center;
                 }
                 if entry.holiday != "": Text {
-                    x: 16px; y: 32px; width: 112px; height: 20px; text: entry.holiday;
+                    x: 16px; y: parent.height / 2 + 1px; width: 110px; height: 20px; text: entry.holiday;
                     color: Graphite.danger; font-size: Graphite.caption; overflow: elide; vertical-alignment: center;
                 }
-                // The month grid folds overflow. The agenda shows every
-                // release, mounting only rows that intersect the viewport.
-                if entry.release-count > 0: Rectangle {
-                    x: 142px; y: 19px; width: parent.width - self.x - (entry.count > 0 ? 154px : 18px);
-                    height: entry.release-count * root.agenda-line;
+                // The agenda shows all items, mounting only visible lines.
+                if root.item-count(entry) > 0: Rectangle {
+                    x: 142px; y: 19px; width: parent.width - self.x - 18px;
+                    height: root.item-count(entry) * root.agenda-line;
                     private property <length> top: parent.y + self.y;
                     private property <int> first: max(0, floor(-top / root.agenda-line));
-                    private property <int> last: min(entry.release-rows.length, ceil((content.height - top) / root.agenda-line));
-                    for n in max(0, last - first): Rectangle {
-                        private property <ReleaseRow> item: entry.release-rows[parent.first + n];
-                        y: (parent.first + n) * root.agenda-line; height: root.agenda-line;
-                        Rectangle { x: 0px; width: 6px; height: 6px; border-radius: 3px; background: Graphite.muted; }
-                        title-text := Text {
-                            x: 10px; width: min(self.preferred-width, max(0px, parent.width - 14px - volume.width));
-                            text: parent.item.title; color: Graphite.ink; font-size: Graphite.meta; overflow: elide; vertical-alignment: center;
-                        }
-                        volume := Text {
-                            x: title-text.x + title-text.width + 4px; width: min(self.preferred-width, parent.width / 3);
-                            text: parent.item.kind == "만화" ? parent.item.detail : "";
-                            color: Graphite.muted; font-size: Graphite.caption; overflow: elide; vertical-alignment: center;
-                        }
+                    private property <int> last: min(root.item-count(entry), ceil((content.height - top) / root.agenda-line));
+                    for n in max(0, last - first): DayItem {
+                        day: entry; position: parent.first + n; agenda: true;
+                        y: self.position * root.agenda-line; height: root.agenda-line;
                     }
-                }
-                if entry.count > 0: Text {
-                    x: parent.width - 148px; y: 19px; height: root.agenda-line; width: 130px; text: "저장한 이미지  " + entry.count + "장";
-                    color: Graphite.muted; font-size: Graphite.meta; horizontal-alignment: right; vertical-alignment: center;
                 }
                 row := TouchArea {
                     accessible-role: button; accessible-label: root.day-label(entry);

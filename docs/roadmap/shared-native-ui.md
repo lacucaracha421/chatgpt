@@ -253,11 +253,14 @@ restoration of checked items. No catalog edits are available.
 
 The Windows pilot links Home and Assets through a saved day. The calendar
 uses six Sunday-first weeks and eight levels of saved-image activity. Its
-list view includes active dates, holidays and today. The sidebar provides
-recent saved dates. The day panel shows the monthly total and up to nine
-previews. Ctrl+Q finds saved dates in Korean and ISO date notation.
+agenda includes days with releases, holidays, draft notes and sample
+charges. Expand the saved count in the day panel for the monthly total
+and up to nine previews. Ctrl+Q finds saved dates in Korean and ISO date
+notation.
 
-Counts and galleries share the same local date and eligibility rules.
+Counts and galleries share the same local date and eligibility rules. As
+of 2026-12-16 the PC image gallery includes all model ratings and unrated
+images. The initial privacy mask and explicit search filters still apply.
 Opening a preview resolves the image by ID in the freshly loaded page.
 Closing the viewer returns to that date's gallery, then Back restores the
 calendar selection. Privacy clears the calendar and preview models.
@@ -265,8 +268,9 @@ Dated holiday entries follow the existing 2026 and 2027 PC tables.
 
 ### Home release calendar
 
-Home shows the first release and an overflow count in the month grid and
-agenda, including dates with no saved images. The scrollable day panel
+Home displays local cover thumbnails in both views. The grid shows an
+overflow count and the agenda expands the rows, including dates with no
+saved images. The scrollable day panel
 lists all releases on that date. A work opens its other dated releases by
 collection ID. The sidebar offers period and type filters. Searching by
 title or volume in Ctrl+Q opens the corresponding date. Privacy discards
@@ -275,8 +279,15 @@ the release list and the underlying Home snapshot.
 The Windows pilot reads local watched Kakao volumes beyond the owned
 count and exact dates through today for collection games and films.
 It cannot establish the active server account's wishlist from the local
-catalog. The wishlist, unread state, payments, notes and daily cards remain
-outside the pilot. No read receipts or catalog changes are sent.
+catalog. No read receipts or catalog changes are sent.
+
+The sidebar includes manga release filtering, a session draft and a sample
+card pack. A date draft appears on its day and in the agenda. Drafts are
+discarded on exit. The trial has no account session for encrypted notes,
+real payments or card rewards. Local attention counts lead to read-only
+explanations. Today's Pick stays below the scrollable day details and
+supports local manga suggestions and Windows video playback by duration.
+Online reading lists and archive sources remain outside the pilot.
 
 ### Collection grid and work details
 

@@ -14,7 +14,7 @@ enum Preview {
     Video(String),
 }
 
-fn video_path(path: &Path) -> Option<String> {
+pub(super) fn video_path(path: &Path) -> Option<String> {
     let source = path.to_str()?;
     // Pass a normal local drive path to the player. Never
     // allow Win32 normalization to select another file when removing it.

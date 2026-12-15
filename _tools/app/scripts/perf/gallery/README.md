@@ -59,22 +59,41 @@ window saves its size in `gallery-window-size.txt` beside the executable.
 ## Home calendar
 
 Choose 홈 in the sidebar to browse local collection dates. The month grid
-starts on Sunday and shows six weeks. The list view includes days with saved
-images, releases, holidays and today. It lists all releases for a day even
+starts on Sunday and shows six weeks. The agenda lists releases, memo dates,
+holidays and sample charges. It lists all releases for a day even
 when the month grid only has room for a summary. Use the month heading to pick a year and month,
 Page Up or Page Down to change months, Home for today and End for the most
 recent saved day. Arrow keys move by day or week in the grid. The previous
 and next saved day buttons skip dates without eligible images.
 
-Open 저장한 이미지 or press Enter to browse the selected date. Click a
-preview to go directly to that image. The toolbar arrow returns to the
+Open 저장한 이미지 or press Enter to browse the selected date. The small
+chevron beside the count expands up to nine previews. Click a preview
+to go directly to that image. The toolbar arrow returns to the
 calendar. Escape and mouse Back close the innermost surface first. Press I
 on Home to toggle the day panel and F8 to hide counts and previews.
 Ctrl+Q accepts saved dates such as `2026-10-30` or `10월 30일`.
 
 The generated gallery uses October 31, 2026 as today. Library mode uses the
 PC's local date. Counts include only eligible images from the trial. The
-calendar does not load notes or payments.
+sidebar opens release dates, manga releases and a preview album. The pack
+contains five sample illustrations. The pilot never claims a server pack.
+Quick notes and date drafts stay in memory until the window closes. Use
+the pencil or the memo field in the day panel to edit the selected date.
+F8 hides drafts and clears the displayed calendar, thumbnails and tasks.
+Only generated data includes example subscription charges. The pilot has
+no access to encrypted account notes, actual payments or pending server jobs.
+
+오늘 할 것 counts local unfiled images, visible similarity pairs and pending
+tag confirmations. Its details explain where to complete these tasks in the
+original application. The pilot does not resolve reviews.
+
+오늘의 픽 uses the local manga collection for book suggestions. Open the
+recommended work with Enter. The Windows player chooses ready videos from
+실사 and 애니메이션 under 기타. Choose a minimum length for videos or an upper
+limit for shorts. Both start at 60 seconds, with exactly 60 seconds counted
+as a short. Right or Down draws again. Space pauses and M toggles audio
+when available. The generated library uses a sample clip. Archive folders
+and the online manga catalog are not connected.
 
 ### Release calendar
 
@@ -280,8 +299,9 @@ the trial refuses to create them. The synthetic fixture is optional in this mode
 - The gallery starts masked. Press F8 to reveal the first page. Each page
   contains up to 168 images grouped by local collection date. Use the sidebar
   or Ctrl+Page Down and Ctrl+Page Up to change pages. Only normal JPEG, PNG and WebP images
-  with a general model rating and a standard WebP thumbnail path qualify.
-  Unknown ratings, videos and favorite covers are excluded.
+  with a standard WebP thumbnail path qualify. All ratings, including
+  unrated images, are visible after reveal. Videos and favorite covers
+  stay outside the image grid.
 - Press Ctrl+F, type part of a title, filename, creator name or handle and
   press Enter. The search covers all eligible pages. The favorites filter
   and date order apply together with the search. Clear the field to remove
@@ -305,6 +325,8 @@ the trial refuses to create them. The synthetic fixture is optional in this mode
   when available. On the first page with the initial sort it opens a sibling
   if one is present and checks the restored selection. It also compares the
   most recent saved day with the gallery and opens its first available preview.
+  It resolves one eligible local video and short when available, without
+  starting playback or printing their names.
   Timing covers readiness of the hidden model before presentation.
 - For a library where every game has a local cover, set
   `$env:LAKOMICS_CHECK_GAME_COVERS = '1'` before the check to verify every

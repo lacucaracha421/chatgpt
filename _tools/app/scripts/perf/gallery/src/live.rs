@@ -8,10 +8,10 @@ use std::{
 
 pub fn run(app: &Trial, root: PathBuf, check: bool) -> Result<(), slint::PlatformError> {
     let start = Instant::now();
-    gallery::library(app, root);
+    gallery::library(app, root.clone());
     if check {
         let view = app.clone_strong();
-        slint::spawn_local(async move { inspect(&view, start).await }).unwrap();
+        slint::spawn_local(async move { inspect(&view, start, root).await }).unwrap();
         slint::run_event_loop_until_quit()
     } else {
         app.run()
@@ -32,7 +32,7 @@ async fn ready(app: &Trial, test: impl Fn() -> bool) {
     }
 }
 
-async fn inspect(app: &Trial, start: Instant) {
+async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
     ready(app, || !app.get_loading()).await;
     assert!(app.get_total() > 0);
     assert!(!app.window().is_visible());
@@ -305,6 +305,17 @@ async fn inspect(app: &Trial, start: Instant) {
             .any(|d| d.date == entry.date && d.release_count as usize == day.releases.row_count()));
     }
     println!("Read-only Home release entries: {}", releases.row_count());
+    for shorts in [false, true] {
+        let video =
+            super::library::picks::video(&root, shorts, 60, &[]).expect("Local video query failed");
+        if let Some((_, path, _file)) = video {
+            assert!(super::drop_preview::video_path(&path).is_some());
+            println!(
+                "Local {} pick resolved without playback",
+                if shorts { "short" } else { "video" }
+            );
+        }
+    }
     app.invoke_browse_releases(-2, 0, Default::default());
     if let Some(saved) = app.get_month_view().recent.row_data(0) {
         app.invoke_home_action(super::HomeAction::Latest, Default::default(), 0);

@@ -76,7 +76,7 @@ fn nintendo(work: &Work) -> bool {
 }
 
 type Pixels = SharedPixelBuffer<Rgba8Pixel>;
-fn decode(root: Option<&Path>, id: &str, max: u32) -> Option<Pixels> {
+pub(super) fn decode(root: Option<&Path>, id: &str, max: u32) -> Option<Pixels> {
     let data;
     let bytes = if let Some(root) = root {
         data = works::cover(root, id)?;

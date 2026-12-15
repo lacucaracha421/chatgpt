@@ -1,18 +1,47 @@
+import { DraftField } from "home_notes.slint";
 import { Graphite } from "graphite.slint";
 import { Action } from "controls.slint";
 
 export struct DayPreview { title: string, cover: image }
 export struct ReleaseRow { work-id:string, date: string, days-until: int, title: string, kind: string, detail: string, source: string }
+export struct AttentionRow { label: string, detail: string, count: string }
+
+component AttentionCopy inherits Rectangle {
+    in property <AttentionRow> entry;
+    in property <color> tone: Graphite.orange;
+    Rectangle {
+        x: 6px; width: 6px; height: 6px; border-radius: 3px; background: root.tone;
+    }
+    Text {
+        x: 23px; y: root.entry.detail == "" ? (parent.height - self.height) / 2 : 3px;
+        height: 22px; width: value.x - self.x - 6px;
+        text: root.entry.label; color: Graphite.ink; font-size: Graphite.label; font-weight: 600;
+        vertical-alignment: center; overflow: elide;
+    }
+    if root.entry.detail != "": Text {
+        x: 23px; y: 26px; height: 20px; width: value.x - self.x - 6px;
+        text: root.entry.detail; color: Graphite.muted; font-size: Graphite.meta;
+        vertical-alignment: center; overflow: elide;
+    }
+    value := Text {
+        x: parent.width - self.width; width: min(parent.width * 0.4, self.preferred-width);
+        text: root.entry.count; color: Graphite.muted; font-size: Graphite.meta;
+        vertical-alignment: center; horizontal-alignment: right; overflow: elide;
+    }
+}
 
 component DayAction inherits Rectangle {
     in property <string> label;
     in property <bool> thumbnail;
+    in property <bool> enabled: true;
     callback activate();
     callback reveal(length, length);
     callback shortcut(KeyEvent) -> EventResult;
     accessible-role: button;
     accessible-label: label;
-    accessible-action-default => { activate(); }
+    accessible-enabled: enabled;
+    accessible-action-default => { if enabled { activate(); } }
+    opacity: enabled ? 1 : 0.5;
     forward-focus: keys;
     border-radius: thumbnail ? Graphite.tile-radius : Graphite.control-radius;
     clip: true;
@@ -23,9 +52,10 @@ component DayAction inherits Rectangle {
         border-width: keys.has-focus ? 2px : 1px;
         border-color: keys.has-focus || (root.thumbnail && hit.has-hover) ? Graphite.accent : transparent;
     }
-    hit := TouchArea { mouse-cursor: pointer; clicked => { root.activate(); } }
+    hit := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.activate(); } }
     keys := FocusScope {
         width: 0px;
+        enabled: root.enabled;
         changed has-focus => { if self.has-focus { root.reveal(root.absolute-position.y, root.height); } }
         key-pressed(e) => {
             if (e.text == Key.Return || e.text == Key.Space) { root.activate(); return accept; }
@@ -40,6 +70,17 @@ export component HomeDay inherits Rectangle {
     in property <bool> reduced-motion;
     in property <[ReleaseRow]> releases;
     callback release(int);
+    in property <string> day-memo;
+    in property <[AttentionRow]> attention;
+    in property <[AttentionRow]> payments;
+    callback edit-day(string);
+    callback finish-memo();
+    callback done();
+    out property <bool> editing: memo.editing;
+    public function focus-memo() {memo.focus();}
+    private property <bool> show-images;
+    callback task(int);
+    callback pick(int);
     in property <string> heading;
     in property <string> weekday;
     in property <string> holiday;
@@ -58,7 +99,7 @@ export component HomeDay inherits Rectangle {
     callback privacy();
     callback dismiss();
 
-    private property <length> inset: compact ? 12px : 20px;
+    private property <length> inset: Graphite.row-inset;
     private property <length> inner: self.width - 2 * inset;
     private property <length> tile: (inner - 8px) / 3;
     private property <bool> ready: !loading && !failed;
@@ -70,10 +111,10 @@ export component HomeDay inherits Rectangle {
     private property <length> row-height: 50px;
     private property <length> release-height: releases.length > 0 ? 44px + releases.length * row-height * openness : 0px;
     private property <length> image-height: failed ? (count > 0 ? 114px : 68px) :
-        count == 0 ? 36px : 48px + (ready ? ceil(previews.length / 3) * (tile + 4px) - 4px : inner);
-    private property <length> limit: max(0px, release-height + image-height + 12px - viewport.height);
+        count == 0 ? (waiting ? 36px : 0px) : !show-images ? 44px : 48px + (ready ? ceil(previews.length / 3) * (tile + 4px) : inner + 4px) + 4px;
+    private property <length> limit: max(0px, details.y + details.height + 12px - viewport.height);
     private property <length> offset: clamp(scroll, 0px, limit);
-    changed selected-date => { scroll = 0px; folded = false; }
+    changed selected-date => { scroll = 0px; folded = false; show-images = false; }
     function reveal(top: length, h: length) {
         let pos = top - viewport.absolute-position.y;
         if pos < 0px { scroll = max(0px, offset + pos); }
@@ -103,11 +144,11 @@ export component HomeDay inherits Rectangle {
     }
 
     viewport := Rectangle {
-        y: root.inset + 42px; height: root.height - self.y - 100px; clip: true;
+        y: root.inset + 42px; height: picks.y - self.y; clip: true;
         TouchArea {
             scroll-event(e) => { root.scroll = clamp(root.offset - e.delta-y, 0px, root.limit); return accept; }
             Rectangle {
-                y: -root.offset; height: root.release-height + root.image-height;
+                y: -root.offset; height: details.y + details.height;
                 if root.releases.length > 0: DayAction {
                     x: root.inset - 6px; y: 0px; width: root.inner + 12px; height: 36px;
                     label: "발매 " + root.releases.length + "건 " + (root.folded ? "펼치기" : "접기");
@@ -156,7 +197,7 @@ export component HomeDay inherits Rectangle {
                     }
                 }
                 if root.count > 0: DayAction {
-                    x: root.inset - 6px; y: root.release-height; height: 36px; width: root.inner + 12px;
+                    x: root.inset - 6px; y: root.release-height; height: 36px; width: root.inner - 18px;
                     label: "저장한 이미지 " + root.count + "장 열기";
                     reveal(y, h) => { root.reveal(y, h); }
                     activate => { root.open-day(); }
@@ -166,18 +207,26 @@ export component HomeDay inherits Rectangle {
                         stroke: Graphite.teal; stroke-width: 1.2px; fill: transparent;
                         commands: "M2 2.5H14Q15 2.5 15 3.5V12.5Q15 13.5 14 13.5H2Q1 13.5 1 12.5V3.5Q1 2.5 2 2.5Z M1 11L5 7L10 12 M8 10L11 7L15 11 M10 5H11";
                     }
-                    Text { x: 30px; width: parent.width - 116px; overflow: elide; text: "저장한 이미지"; font-weight: 400; font-size: Graphite.label; color: Graphite.ink; vertical-alignment: center; }
+                    Text { x: 30px; width: parent.width - 106px; overflow: elide; text: "저장한 이미지"; font-weight: 400; font-size: Graphite.label; color: Graphite.ink; vertical-alignment: center; }
                     Text {
-                        x: parent.width - 104px; width: 78px; text: root.count + "장";
+                        x: parent.width - 78px; width: 78px; text: root.count + "장";
                         color: Graphite.muted; font-size: Graphite.meta; horizontal-alignment: right; vertical-alignment: center;
                     }
+                }
+                if root.count > 0: DayAction {
+                    x: parent.width - 36px; y: root.release-height; height: 36px; width: 30px;
+                    label: root.show-images ? "미리보기 접기" : "미리보기 펼치기";
+                    accessible-expandable: true; accessible-expanded: root.show-images;
+                    activate => {root.show-images = !root.show-images;}
+                    reveal(y,h) => {root.reveal(y,h);} shortcut(e) => {root.shortcut(e)}
                     Path {
-                        x: parent.width - 18px; width: 12px; height: 12px; viewbox-width: 12; viewbox-height: 12;
-                        stroke: Graphite.muted; stroke-width: 1.3px; fill: transparent; commands: "M4 2L8 6L4 10";
+                        width: 12px; height: 12px; viewbox-width: 12; viewbox-height: 12;
+                        stroke: Graphite.muted; stroke-width: 1.3px; fill: transparent;
+                        commands: root.show-images ? "M2 4L6 8L10 4" : "M4 2L8 6L4 10";
                     }
                 }
-                if root.ready && root.count > 0: Rectangle {
-                    x: root.inset; y: root.release-height + 48px; width: root.inner; height: root.inner;
+                if root.show-images && root.ready && root.count > 0: Rectangle {
+                    x: root.inset; y: root.release-height + 48px; width: root.inner; height: root.image-height - 48px;
                     for item[i] in root.previews: DayAction {
                         x: mod(i, 3) * (root.tile + 4px); y: floor(i / 3) * (root.tile + 4px);
                         width: root.tile; height: root.tile; thumbnail: true;
@@ -190,17 +239,81 @@ export component HomeDay inherits Rectangle {
                         }
                     }
                 }
-                if root.failed || root.waiting || (root.ready && root.count == 0): Text {
+                if root.failed || root.waiting: Text {
                     x: root.inset; y: root.release-height + (root.count > 0 ? 50px : 2px); width: root.inner; height: 32px; color: Graphite.muted;
                     vertical-alignment: center;
-                    text: root.failed ? "저장한 이미지를 확인할 수 없어요" :
-                        root.waiting ? "이미지 불러오는 중…" : "이날 저장한 이미지가 없어요";
+                    text: root.failed ? "저장한 이미지를 확인할 수 없어요" : "이미지 불러오는 중…";
                 }
                 if root.failed: Action {
                     x: root.inset - 6px; y: root.release-height + (root.count > 0 ? 84px : 38px); width: 76px; height: 30px;
                     label: "다시 시도"; enabled: !root.loading;
                     trigger => { root.retry(); }
                     shortcut(e) => { root.shortcut(e) }
+                }
+                details := VerticalLayout {
+                    x: root.inset; y: root.release-height + root.image-height;
+                    width: root.inner; height: self.preferred-height;
+                    if root.payments.length > 0: Text {
+                        height: 26px; text: "결제 예정"; color: Graphite.ochre;
+                        font-size: Graphite.meta; font-weight: 600; vertical-alignment: center;
+                    }
+                    for row in root.payments: AttentionCopy {
+                        entry: row; tone: Graphite.ochre; height: row.detail == "" ? Graphite.row-step : 52px;
+                    }
+                    memo := DraftField {
+                        height: clamp(self.content-height,36px,120px);
+                        value: root.day-memo; label: root.heading + " 메모";
+                        edit(text) => {root.edit-day(text);}
+                        done => {root.done();} privacy => {root.privacy();}
+                        changed editing => {
+                            if self.editing {root.reveal(self.absolute-position.y,self.height + 22px);}
+                            else {root.finish-memo();}
+                        }
+                    }
+                    if memo.editing: Text {
+                        height: 22px; text: "앱 종료 시 삭제돼요"; color: Graphite.muted;
+                        font-size: Graphite.caption; vertical-alignment: center;
+                    }
+                    if root.attention.length > 0: Rectangle {
+                        height: 44px;
+                        Rectangle { y: 8px; height: 1px; background: Graphite.strong; }
+                        title := Text {
+                            x: 0px; y: 16px; height: 24px; width: self.preferred-width; text: "오늘 할 것";
+                            color: Graphite.orange; font-size: Graphite.meta; font-weight: 600; vertical-alignment: center;
+                        }
+                        Text {
+                            x: title.width + 8px; y: title.y; height: title.height;
+                            text: root.attention.length; color: Graphite.muted; font-size: Graphite.caption; vertical-alignment: center;
+                        }
+                    }
+                    for row[i] in root.attention: DayAction {
+                        height: row.detail == "" ? Graphite.row-step : 52px;
+                        label: row.label + " " + row.detail + " " + row.count;
+                        reveal(y, h) => { root.reveal(y, h); }
+                        activate => { root.task(i); }
+                        shortcut(e) => { root.shortcut(e) }
+                        AttentionCopy { entry: row; }
+                    }
+                    if root.show-images && root.count > 0: Rectangle {
+                        height: 78px;
+                        Rectangle { y: 8px; height: 1px; background: Graphite.strong; }
+                        Text {
+                            x: 0px; width: parent.width; y: 12px; height: 26px; text: "월간 저장";
+                            color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center;
+                        }
+                        Text {
+                            x: 0px; width: parent.width; y: 12px; height: 26px; text: root.failed || root.monthly < 0 ? "—" : root.monthly + "장";
+                            color: Graphite.ink; font-weight: 600; vertical-alignment: center; horizontal-alignment: right;
+                        }
+                        for caption[i] in ["이전 저장일", "다음 저장일"]: DayAction {
+                            x: i * (self.width + 4px); y: 42px; width: (parent.width - 4px) / 2; height: Graphite.row-height;
+                            label: caption; enabled: !root.loading && (i == 0 ? root.can-previous : root.can-next);
+                            reveal(y, h) => { root.reveal(y, h); }
+                            activate => { if i == 0 { root.previous(); } else { root.next(); } }
+                            shortcut(e) => { root.shortcut(e) }
+                            Text { text: caption; color: Graphite.secondary; font-size: Graphite.label; horizontal-alignment: center; vertical-alignment: center; }
+                        }
+                    }
                 }
             }
             if root.limit > 0px: Rectangle {
@@ -221,31 +334,31 @@ export component HomeDay inherits Rectangle {
         }
     }
 
-    Rectangle {
-        x: root.inset; y: root.height - 100px; width: root.inner; height: 1px; background: Graphite.strong;
-    }
-    Text {
-        x: root.inset; y: root.height - 88px; height: 26px;
-        text: "월간 저장"; color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center;
-    }
-    Text {
-        x: root.inset; y: root.height - 88px; width: root.inner; height: 26px;
-        text: root.failed || root.monthly < 0 ? "—" : root.monthly + "장";
-        color: Graphite.ink; font-weight: 600; vertical-alignment: center; horizontal-alignment: right;
-    }
-    HorizontalLayout {
-        x: root.inset; y: root.height - 50px; height: 32px; width: root.inner; spacing: 4px;
-        Action {
-            label: "이전 저장일"; enabled: root.can-previous; busy: root.loading;
-            icon: "M10 3L5 8L10 13";
-            trigger => { root.previous(); }
-            shortcut(e) => { root.shortcut(e) }
+    picks := Rectangle {
+        x: root.inset; y: root.height - self.height; height: 79px; width: root.inner;
+        Rectangle { y: 0px; height: 1px; background: Graphite.strong; }
+        Text {
+            x: 0px; y: 8px; height: 24px; text: "오늘의 픽";
+            color: Graphite.teal; font-size: Graphite.meta; font-weight: 600; vertical-alignment: center;
         }
-        Action {
-            label: "다음 저장일"; enabled: root.can-next; busy: root.loading;
-            icon: "M6 3L11 8L6 13";
-            trigger => { root.next(); }
+        for caption[i] in ["망가", "비디오", "쇼츠"]: Action {
+            width: min(76px, parent.width / 3); height: Graphite.row-height;
+            x: i * (parent.width - self.width) / 2; y: 35px;
+            label: caption; icon-only: true;
+            trigger => { root.pick(i); }
             shortcut(e) => { root.shortcut(e) }
+            Path {
+                x: pick-copy.x - 18px; width: 13px; height: 13px; viewbox-width: 16; viewbox-height: 16;
+                stroke: Graphite.teal; stroke-width: 1.2px; fill: transparent;
+                commands: i == 0 ? "M1 3Q4 1 8 3Q12 1 15 3V14Q12 12 8 14Q4 12 1 14Z M8 3V14" :
+                    i == 1 ? "M1 2H15V14H1Z M4 2V14M12 2V14M1 6H4M1 10H4M12 6H15M12 10H15 M4 8H12" :
+                    "M15 8A7 7 0 1 1 1 8A7 7 0 1 1 15 8Z M6 5L11 8L6 11Z";
+            }
+            pick-copy := Text {
+                x: i == 0 ? 22px : i == 1 ? (parent.width - self.width + 18px) / 2 : parent.width - self.width - 4px;
+                width: self.preferred-width; text: caption; font-size: Graphite.meta; font-weight: 600;
+                color: Graphite.ink; vertical-alignment: center;
+            }
         }
     }
 }

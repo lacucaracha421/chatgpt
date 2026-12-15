@@ -1,0 +1,129 @@
+import { Graphite } from "graphite.slint";
+import { Action } from "controls.slint";
+
+export component TaskPanel inherits Rectangle {
+    in property <string> heading;
+    in property <string> message;
+    callback dismiss();
+    callback privacy();
+    background: #0008;
+    TouchArea { clicked => {root.dismiss();} scroll-event(_) => {return accept;} }
+    Rectangle {
+        width: min(420px, parent.width - 40px); height: 208px;
+        background: Graphite.panel; border-radius: Graphite.dialog-radius;
+        border-color: Graphite.strong; border-width: 1px;
+        TouchArea { }
+        Text { x: 22px; y: 18px; height: 26px; text: root.heading; color: Graphite.ink; font-size: Graphite.heading; font-weight: 600; }
+        Text { x: 22px; y: 60px; height: 84px; width: parent.width - 44px;
+            text: root.message; color: Graphite.secondary; font-size: Graphite.body; wrap: word-wrap; vertical-alignment: top; }
+        Action {
+            x: parent.width - 86px; y: parent.height - 52px; height: 32px; width: 64px;
+            label: "닫기"; active: true; trigger => {root.dismiss();}
+            shortcut(e) => {
+                if e.text == Key.Escape {root.dismiss();return accept;}
+                if e.text == Key.F8 {root.privacy();return accept;}
+                return reject;
+            }
+        }
+    }
+}
+
+export component PickPanel inherits Rectangle {
+    in property <int> mode;
+    in property <int> threshold;
+    in property <string> heading;
+    in property <string> detail;
+    in property <image> cover;
+    in property <image> frame;
+    in property <bool> loading;
+    in property <bool> ready;
+    in property <bool> failed;
+    in property <bool> playing;
+    in property <bool> has-sound;
+    in-out property <bool> paused;
+    in-out property <bool> sound;
+    callback dismiss();
+    callback privacy();
+    callback work();
+    callback draw(int);
+    callback change(int);
+    public function key(e: KeyEvent) -> EventResult {
+        if e.text == Key.Escape {dismiss();}
+        else if e.text == Key.F8 {privacy();}
+        else if playing && e.text == Key.Space {paused = !paused;}
+        else if playing && has-sound && (e.text == "m" || e.text == "M") {sound = !sound;}
+        else if e.text == Key.Return && mode == 0 {work();}
+        else if !loading && (e.text == Key.RightArrow || e.text == Key.DownArrow) {draw(threshold);}
+        else {return reject;}
+        return accept;
+    }
+    background: Graphite.bg;
+    TouchArea {
+        scroll-event(e) => {
+            if e.delta-y < 0px && !root.loading && root.mode == 2 && !cooldown.running {
+                root.draw(root.threshold); cooldown.restart();
+            }
+            return accept;
+        }
+    }
+    cooldown := Timer { interval: 400ms; running: false; triggered => { self.stop(); } }
+    Rectangle {
+        height: Graphite.title-height; y: 0px; background: Graphite.panel;
+        WindowMoveArea { width: parent.width - 110px; x: 0px; }
+        Text { x: 20px; text: "오늘의 픽"; font-size: Graphite.heading; font-weight: 600; color: Graphite.ink; vertical-alignment: center; }
+        for name[i] in ["망가", "비디오", "쇼츠"]: Action {
+            x: 116px + i * 72px; width: 68px; height: Graphite.row-height; active: root.mode == i;
+            label: name; trigger => {root.change(i);} shortcut(e) => {root.key(e)}
+        }
+        Action { x: parent.width - 102px; width: 88px; height: Graphite.row-height;
+            label: "닫기   Esc"; trigger => {root.dismiss();} shortcut(e) => {root.key(e)} }
+    }
+    Rectangle {
+        y: Graphite.title-height; height: parent.height - self.y - 62px;
+        clip: true; background: root.mode == 0 ? Graphite.bg : #111113;
+        if root.playing && root.ready && !root.failed: Image {
+            x: 0px; y: 0px; width: 100%; height: 100%;
+            source: root.frame; image-fit: contain;
+            TouchArea { clicked => {root.paused = !root.paused;} }
+        }
+        if root.mode == 0 && root.detail != "": Rectangle {
+            if root.cover.width > 0: Image {
+                y: 24px; width: 100%; height: parent.height - 120px; source: root.cover; image-fit: contain;
+                TouchArea { mouse-cursor: pointer; clicked => {root.work();} }
+            }
+            Text { x: 24px; width: parent.width - 48px; y: parent.height - 86px; height: 34px; horizontal-alignment: center;
+                text: root.heading; color: Graphite.ink; font-size: 20px; font-weight: 600; overflow: elide; }
+            Text { x: 24px; width: parent.width - 48px; y: parent.height - 48px; height: 24px; horizontal-alignment: center;
+                text: root.detail; color: Graphite.muted; font-size: Graphite.body; overflow: elide; }
+        }
+        if root.loading || (!root.playing && root.detail == "") || (root.playing && (!root.ready || root.failed)): Text {
+            color: Graphite.secondary; horizontal-alignment: center; vertical-alignment: center;
+            text: root.loading ? "고르는 중…" : !root.playing ? root.heading : root.failed ? "영상을 재생할 수 없어요" : "영상을 불러오는 중…";
+        }
+    }
+    Rectangle {
+        y: parent.height - 62px; height: 62px; background: Graphite.panel;
+        if root.mode == 0: Text { x: 20px; text: "내 컬렉션 · 만화"; color: Graphite.teal; vertical-alignment: center; }
+        if root.mode > 0: Rectangle {
+            for seconds[i] in (root.mode == 1 ? [60,180,300] : [60,30]): Action {
+                x: 14px + i * 92px; height: Graphite.row-height; width: 88px;
+                label: (seconds == 30 ? "30초" : (seconds / 60) + "분") + (root.mode == 1 ? " 초과" : " 이하");
+                active: root.threshold == seconds; trigger => {root.draw(seconds);} shortcut(e) => {root.key(e)}
+            }
+        }
+        if root.mode == 0: Action {
+            x: parent.width - 238px; width: 104px; height: 34px; enabled: root.detail != "";
+            label: "작품 상세"; trigger => {root.work();} shortcut(e) => {root.key(e)}
+        }
+        if root.playing: Action {
+            x: parent.width - 232px; width: 96px; height: 34px;
+            label: root.paused ? "재생" : "일시 정지"; trigger => {root.paused = !root.paused;} shortcut(e) => {root.key(e)}
+        }
+        if root.playing && root.has-sound: Action {
+            x: parent.width - 336px; width: 96px; height: 34px;
+            label: root.sound ? "소리 끄기" : "소리 켜기"; trigger => {root.sound = !root.sound;} shortcut(e) => {root.key(e)}
+        }
+        Action { x: parent.width - 128px; width: 108px; height: 34px; active: true; busy: root.loading;
+            label: "다음 픽   →"; trigger => {root.draw(root.threshold);} shortcut(e) => {root.key(e)} }
+    }
+}
