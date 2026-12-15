@@ -48,6 +48,8 @@ impl Query {
 pub struct Page {
     pub items: Vec<Item>,
     pub more: bool,
+    // The unfiltered gallery reuses the sidebar's full-library count.
+    pub matching: Option<i32>,
 }
 
 #[derive(Clone)]
@@ -184,10 +186,7 @@ fn open(root: &Path) -> Result<(Connection, Vec<File>), &'static str> {
 }
 
 pub fn page(root: &Path, q: &Query) -> Result<Page, String> {
-    let mut items = query(root, q, None, PAGE_SIZE + 1)?;
-    let more = items.len() > PAGE_SIZE;
-    items.truncate(PAGE_SIZE);
-    Ok(Page { items, more })
+    query(root, q, None, PAGE_SIZE)
 }
 
 pub fn folder_cover(root: &Path, folder_id: String, safe_only: bool) -> Option<Item> {
@@ -196,7 +195,7 @@ pub fn folder_cover(root: &Path, folder_id: String, safe_only: bool) -> Option<I
         safe_only,
         ..Default::default()
     };
-    query(root, &q, None, 1).ok()?.pop()
+    query(root, &q, None, 1).ok()?.items.pop()
 }
 
 /// Review and card previews take images only, even after the gallery changes.
@@ -210,6 +209,7 @@ pub fn refresh(root: &Path, id: &str) -> Result<Option<Item>, String> {
         Some(id),
         1,
     )?
+    .items
     .pop())
 }
 
@@ -223,6 +223,7 @@ pub fn refresh_gallery(root: &Path, id: &str, safe_only: bool) -> Result<Option<
         Some(id),
         1,
     )?
+    .items
     .pop())
 }
 
@@ -330,7 +331,7 @@ pub use tags::{tags, vocabulary, Tag};
 mod facts;
 pub use facts::{facts, Facts};
 mod indices;
-pub use indices::groups;
+pub use indices::{groups, sidebar_counts};
 
 pub struct Group {
     pub subtitle: String,
@@ -497,7 +498,7 @@ fn read_item(root: &Path, row: &rusqlite::Row<'_>) -> rusqlite::Result<Item> {
     })
 }
 
-fn query(root: &Path, q: &Query, id: Option<&str>, limit: usize) -> Result<Vec<Item>, String> {
+fn query(root: &Path, q: &Query, id: Option<&str>, limit: usize) -> Result<Page, String> {
     let root = local_root(root)?;
     let mut eligible = media_scope(q.area != 4 && q.media_filter != 1, q.safe_only);
     if let Some(range) = q.duration_range() {
@@ -536,7 +537,7 @@ fn query(root: &Path, q: &Query, id: Option<&str>, limit: usize) -> Result<Vec<I
     let offset = q.page.checked_mul(PAGE_SIZE).ok_or(CATALOG_ERROR)?;
     // Apply the complete content-addressed path contract before LIMIT/OFFSET.
     // A rejected row must neither consume a page slot nor advertise another page.
-    let sql = format!(
+    let filtered = format!(
         "SELECT {columns}
          FROM assets AS asset
          WHERE {scope} AND ({area_scope}) {tag_scope}
@@ -556,15 +557,15 @@ fn query(root: &Path, q: &Query, id: Option<&str>, limit: usize) -> Result<Vec<I
                SELECT ?8 UNION SELECT e.id FROM classification_entries AS e
                JOIN scope ON e.parent_id=scope.id WHERE NOT ?9
              ) SELECT asset_id FROM asset_classifications WHERE classification_id IN scope
-           ))
-         ORDER BY {order} LIMIT ?4 OFFSET ?5"
+           ))"
     );
+    let sql = format!("{filtered} ORDER BY {order} LIMIT ?4 OFFSET ?5");
     let mut statement = conn.prepare(&sql).map_err(|_| CATALOG_ERROR)?;
     let args = params![
         id,
         q.search.trim(),
         q.favorite,
-        limit as i64,
+        (if limit == PAGE_SIZE { limit + 1 } else { limit }) as i64,
         i64::try_from(offset).map_err(|_| CATALOG_ERROR)?,
         q.media_filter,
         q.aspect,
@@ -582,6 +583,38 @@ fn query(root: &Path, q: &Query, id: Option<&str>, limit: usize) -> Result<Vec<I
     let rows = statement
         .query_map(bound.as_slice(), |row| read_item(&root, row))
         .map_err(|_| CATALOG_ERROR)?;
-    rows.collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(|_| CATALOG_ERROR.into())
+    let mut items = rows
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(|_| CATALOG_ERROR)?;
+    let more = items.len() > limit;
+    items.truncate(limit);
+    let matching = if !more && (!items.is_empty() || offset == 0) {
+        Some((offset + items.len()) as i32)
+    } else if q.area == 0
+        && q.search.is_empty()
+        && q.tags.is_empty()
+        && !q.favorite
+        && q.folder_id.is_empty()
+        && q.media_filter == 0
+        && q.aspect == 0
+        && q.duration_range().is_none()
+    {
+        None
+    } else {
+        // Only a multi-page filtered view needs a separate aggregate. Reuse
+        // every predicate, including tag exclusions and descendant membership.
+        Some(
+            conn.query_row(
+                &format!("SELECT count(*) FROM ({filtered})"),
+                bound.as_slice(),
+                |r| r.get(0),
+            )
+            .map_err(|_| CATALOG_ERROR)?,
+        )
+    };
+    Ok(Page {
+        items,
+        more,
+        matching,
+    })
 }

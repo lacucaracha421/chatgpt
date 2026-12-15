@@ -415,7 +415,8 @@ export component Trial inherits Window {
     in-out property <bool> direct-only;
     callback request-folders();
     private property <string> folder-name;
-    private property <bool> index-dates;
+    in property <[int]> sidebar-counts;
+    callback request-counts();
     in property <[Detail]> details;
     in property <bool> reduced-motion;
     in-out property <int> media-filter;
@@ -426,6 +427,7 @@ export component Trial inherits Window {
     private property <string> shape: aspect == 1 ? "정사각형" : aspect == 2 ? "가로형" : aspect == 3 ? "세로형" : "";
     private property <string> length-label: media-filter == 1 ? "" : duration-filter == 1 ? "30초 미만" : duration-filter == 2 ? "30초–1분" : duration-filter == 3 ? "1–5분" : duration-filter == 4 ? "5분 이상" : "";
     changed safe-only => {
+        request-counts();
         request-folders();
         if indexed {request-places();}
     }
@@ -535,7 +537,6 @@ export component Trial inherits Window {
             folder-id = key;
             folder-name = name;
             direct-only = true;
-            index-dates = false;
         }
         browse(kind == 1 ? key : "", kind == 5 && key == "likes", false, 0);
     }
@@ -641,7 +642,7 @@ export component Trial inherits Window {
         else if op == "info" {info-target = batch ? -1 : i; info-open = true;}
         else if op == "clear" {clear-selection();}
         else if op == "all" {select-page();}
-        else if op == "refresh" {folders-ready = false; reload-assets();}
+        else if op == "refresh" {folders-ready = false; request-counts(); reload-assets();}
         else {AssetActions.begin(op,rows);}
     }
     function toggle-info() {
@@ -652,7 +653,7 @@ export component Trial inherits Window {
     }
     changed columns => { resize-grid(); }
     changed justified => { resize-grid(); }
-    changed show-dates => { if (!show-dates) {index-dates = false;} resize-grid(); }
+    changed show-dates => { resize-grid(); }
     changed grid-width => { resize-grid(); }
     changed grid-height => { resize-grid(); }
     out property <bool> searching: toolbar.editing || group-index.editing;
@@ -680,6 +681,7 @@ export component Trial inherits Window {
     default-font-family: "Pretendard";
     default-font-size: Graphite.label;
     in property <int> total;
+    in property <int> matching-count: -1;
     in property <bool> library;
     in property <bool> catalog-error;
     in-out property <bool> refreshed;
@@ -776,8 +778,6 @@ export component Trial inherits Window {
     private property <length> limit: max(0px, total-height - grid.height);
     out property <int> day: days.length > 0 ? day-at(offset) : 0;
     changed day => { preload(day); }
-    private property <int> row-count: show-dates ? min(days.length, max(1, floor((self.height - 360px) / Graphite.row-step))) : 0;
-    private property <int> first-day: min(max(0, day - floor(row-count / 2)), max(0, days.length - row-count));
     private property <length> dx;
     private property <length> dy;
     out property <bool> displaced: dx != 0px || dy != 0px;
@@ -1039,6 +1039,12 @@ export component Trial inherits Window {
                     return accept;
                 }
                 if (!root.loading && !root.private-mode && root.total > 0) {
+                    if event.text == Key.F5 {
+                        root.folders-ready = false;
+                        root.request-counts();
+                        root.reload-assets();
+                        return accept;
+                    }
                     if event.text == Key.F10 && event.modifiers.shift && root.selected >= 0 {
                         root.open-menu(root.selected,grid.x + grid.width/2,grid.y + grid.height/2);
                         return accept;
@@ -1095,9 +1101,9 @@ export component Trial inherits Window {
     }
     sidebar := Sidebar {
         shortcut(e) => {root.nav-key(e)}
-        x: 0px; y: 0px; height: root.height; total: root.library ? -1 : 1008;
+        x: 0px; y: 0px; height: root.height; counts: root.private-mode ? [] : root.sidebar-counts;
         active: root.folder-id == "" && !root.favorite && root.query == "" && root.tag-filters.length == 0; available: !root.private-mode; loading: root.loading;
-        area: root.area; group-count: root.places-loading || root.private-mode || root.places-error ? -1 : root.places-count;
+        area: root.area;
         home: root.home-open; works: root.works-open; notes: root.board-open;
         memos => {root.show-board();}
         if root.board-open && !root.private-mode && Board.ready: NoteIndex {}
@@ -1188,22 +1194,11 @@ export component Trial inherits Window {
         if !root.works-open && !root.home-open && !root.indexed: Rectangle {
             if !root.private-mode: FolderIndex {
                 x: 0px; y: 0px; width: sidebar.width; height: parent.height;
-                show-dates: root.show-dates; dates <=> root.index-dates;
                 shortcut(e) => {root.nav-key(e)}
                 folders: root.folders; ready: root.folders-ready; failed: root.folders-error;
                 selected: root.folder-id; available: !root.loading;
                 pick(index) => {root.pick-folder(index);}
                 finished => {keys.focus();}
-            }
-            for i in (root.index-dates && !root.private-mode ? root.row-count : 0): Action {
-                private property <int> index: root.first-day + i;
-                y: 32px + i * Graphite.row-step; x: 8px; width: sidebar.width - 17px; height: Graphite.row-height;
-                active: root.days[index].top == root.days[root.day].top;
-                label: root.days[index].label; icon-only: true;
-                Text { x: 12px; width: parent.width - 66px; text: parent.label; overflow: elide; font-weight: parent.active ? 600 : 400; color: Graphite.ink; vertical-alignment: center; }
-                Text { x: parent.width - 48px; width: 36px; font-size: Graphite.meta; text: root.days[parent.index].tiles.length; color: Graphite.muted; horizontal-alignment: right; vertical-alignment: center; }
-                trigger => {root.scroll-to(root.days[index].top); keys.focus();}
-                shortcut(e) => {root.nav-key(e)}
             }
         }
     }
@@ -1250,16 +1245,17 @@ export component Trial inherits Window {
         shortcut(e) => {root.nav-key(e)}
         visible: root.grid-visible;
         x: grid.x; y: root.height - 35px; width: grid.width; height: 35px;
-        columns <=> root.columns; selected: root.selected >= 0; loading: root.loading;
-        summary: root.library ? "" : (root.total == 1008 ? "1,008개 항목" : root.total + "개 항목")
-            + (root.marked-count > 0 && !root.private-mode ? " · " + root.marked-count + "개 선택" : "");
-        open => { root.open-at(root.selected); }
+        columns <=> root.columns;
+        count: !root.library ? root.total : root.matching-count >= 0 ? root.matching-count :
+            root.sidebar-counts.length > 0 ? root.sidebar-counts[0] : -1;
     }
-    if root.library && root.grid-visible: HorizontalLayout {
-        x: grid.x + (grid.width - self.width)/2 - 32px; y: root.height - 32px; height: 28px; width: min(228px, grid.width - 248px); spacing: 2px;
-        Action { width: 42px; label: "이전"; enabled: root.page > 0 && !root.private-mode; busy: root.loading; trigger => { root.go-page(-1); } }
-        Text { text: (root.page + 1) + "쪽 · " + root.total + "개"; color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center; horizontal-alignment: center; }
-        Action { width: 42px; label: "다음"; enabled: root.more && !root.private-mode; busy: root.loading; trigger => { root.go-page(1); } }
+    if root.library && root.grid-visible && (root.page > 0 || root.more): HorizontalLayout {
+        x: grid.x + 8px; y: root.height - 32px; height: 28px; width: 104px; spacing: 2px;
+        Action { width: 28px; label: "이전 페이지"; icon-only:true; icon:"M10 3L5 8L10 13";
+            enabled: root.page > 0 && !root.private-mode; busy: root.loading; trigger => { root.go-page(-1); } }
+        Text { text: (root.page + 1) + "쪽"; color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center; horizontal-alignment: center; }
+        Action { width: 28px; label: "다음 페이지"; icon-only:true; icon:"M6 3L11 8L6 13";
+            enabled: root.more && !root.private-mode; busy: root.loading; trigger => { root.go-page(1); } }
     }
     if root.total == 0 && root.grid-visible && !root.loading && !root.catalog-error: Rectangle {
         x: grid.x; width: grid.width; y: grid.y; height: grid.height;
@@ -1558,11 +1554,10 @@ export component Trial inherits Window {
         AssetMenu {
             x: clamp(root.menu-x,6px,parent.width - self.width - 6px);
             y: clamp(root.menu-y,6px,parent.height - self.height - 6px);
-            count: root.menu-rows.length; selection: root.menu-batch;
+            count: root.menu-rows.length;
             sources: AssetActions.source-count(root.menu-rows);
             editable: root.allow-asset-edit;
             album: root.area == 2 && root.group-id != "";
-            liked: AssetActions.all-liked(root.menu-rows,root.likes);
             command(op) => {root.asset-command(op,root.menu-index);}
             close => {root.menu-index = -1; keys.focus();}
             privacy => {root.toggle-privacy();}

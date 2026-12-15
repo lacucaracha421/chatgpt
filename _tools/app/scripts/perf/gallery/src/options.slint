@@ -1,3 +1,4 @@
+import { IndexCount } from "sidebar.slint";
 import { Graphite, SegmentTrack } from "graphite.slint";
 import { Action } from "controls.slint";
 
@@ -142,22 +143,16 @@ export component Options inherits Rectangle {
 
 export component GalleryStatus inherits Rectangle {
     in-out property <int> columns;
-    in property <bool> selected;
-    in property <bool> loading;
-    in property <string> summary;
+    in property <int> count;
     private property <bool> compact: self.width <= 460px;
-    callback open();
     callback shortcut(KeyEvent) -> EventResult;
     background: Graphite.bg;
     Rectangle { y: 0px; height: 1px; background: Graphite.border; }
-    Action {
-        x: 9px; y: 4px; width: 56px; height: Graphite.tool-height;
-        icon: "M1 8Q8 -2 15 8Q8 18 1 8Z M6 8A2 2 0 1 0 10 8A2 2 0 1 0 6 8";
-        label: "감상"; enabled: root.selected; busy: root.loading; trigger => { root.open(); }
-        shortcut(e) => { root.shortcut(e) }
+    IndexCount {
+        x: (parent.width - self.width)/2;
+        width: self.preferred-width; value: root.count; suffix: "개 항목";
+        font-size: Graphite.meta; horizontal-alignment: center;
     }
-    Text { width: max(0px, parent.width - (root.compact ? 156px : 324px)); text: root.summary; font-size: Graphite.meta; color: Graphite.muted;
-        horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
     if !root.compact: Action {
         x: zoom.x - 32px; width: 28px; height: Graphite.tool-height; icon: "M3 8H13"; label: "썸네일 축소"; icon-only: true;
         enabled: root.columns < 12; trigger => { root.columns += 1; }

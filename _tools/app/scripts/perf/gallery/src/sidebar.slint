@@ -70,13 +70,14 @@ component Glyph inherits Path {
     fill: transparent;
 }
 
-component IndexCount inherits Text {
+export component IndexCount inherits Text {
     in property <int> value;
+    in property <string> suffix;
     pure function triplet(n:int) -> string {
         return "" + floor(mod(n, 1000) / 100) + floor(mod(n, 100) / 10) + mod(n, 10);
     }
-    text: value >= 1000000 ? floor(value / 1000000) + "," + triplet(floor(value / 1000)) + "," + triplet(value)
-        : value >= 1000 ? floor(value / 1000) + "," + triplet(value) : value + "";
+    text: value < 0 ? "–" : (value >= 1000000 ? floor(value / 1000000) + "," + triplet(floor(value / 1000)) + "," + triplet(value)
+        : value >= 1000 ? floor(value / 1000) + "," + triplet(value) : value + "") + suffix;
     font-size: Graphite.meta; color: Graphite.muted; font-weight: 400;
     horizontal-alignment: right; vertical-alignment: center; overflow: elide;
 }
@@ -118,9 +119,8 @@ export component IndexRow inherits NavButton {
 }
 
 export component Sidebar inherits Rectangle {
-    in property <int> total: -1;
+    in property <[int]> counts;
     in property <int> area;
-    in property <int> group-count: -1;
     in property <bool> active;
     in property <bool> home;
     in property <bool> works;
@@ -241,18 +241,20 @@ export component Sidebar inherits Rectangle {
             enabled: root.available; busy: root.loading;
             accessible-item-selectable: true; accessible-item-selected: self.selected;
             label: count >= 0 ? entry.name + " " + count + "개" : entry.name; selected: index == root.area && (index != 0 || root.active);
-            private property <int> count: index == 0 ? root.total : index < 3 && self.selected ? root.group-count : -1;
+            private property <int> count: index < root.counts.length ? root.counts[index] : -1;
             activate => { if (index == 0) { root.all(); } else { root.navigate(index); } }
             shortcut(e) => {root.shortcut(e)}
-            if root.inner >= 232px: Glyph { x: 8px; width: 16px; height: 16px; commands: entry.icon; }
+            private property <bool> with-icon: root.inner >= 248px;
+            if with-icon: Glyph { x: 8px; width: 16px; height: 16px; commands: entry.icon; }
             Text {
-                x: root.inner >= 232px ? 30px : 6px; text: entry.name;
+                x: parent.with-icon ? 30px : 6px; text: entry.name;
                 color: Graphite.ink; vertical-alignment: center; font-size: Graphite.label;
                 font-weight: parent.selected ? 600 : 400;
             }
-            if count >= 0: IndexCount {
-                x: root.inner >= 232px ? 60px : 36px; width: parent.width - self.x - (root.inner >= 232px ? 8px : 6px);
-                font-size: Graphite.caption;
+            if root.available: IndexCount {
+                x: (parent.with-icon ? 30px : 6px) + (index == 3 ? 38px : 27px);
+                width: parent.width - self.x - 6px;
+                font-size: self.width < 44px && parent.count >= 10000 ? 10px : Graphite.caption;
                 value: parent.count;
             }
         }

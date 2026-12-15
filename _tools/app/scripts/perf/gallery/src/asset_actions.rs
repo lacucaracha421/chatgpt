@@ -241,6 +241,7 @@ impl Library {
                         };
                         dismiss(&app, &state);
                         app.set_folders_ready(false);
+                        app.invoke_request_counts();
                         if app.get_current() >= 0 {
                             if matches!(op.as_str(), "like" | "unlike") {
                                 app.get_likes()

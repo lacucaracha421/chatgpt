@@ -236,7 +236,47 @@ fn worker(app: &Trial, fixture: Option<PathBuf>) -> mpsc::Sender<Job> {
     tx
 }
 
+fn bind_counts(app: &Trial, root: Option<PathBuf>) {
+    let weak = app.as_weak();
+    let revision = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    app.on_request_counts(move || {
+        let app = weak.unwrap();
+        let safe = app.get_safe_only();
+        let ticket = revision.fetch_add(1, Ordering::Relaxed) + 1;
+        let Some(root) = root.clone() else {
+            let ids = (0..1008).filter(|&i| !safe || !matches!(i, 2 | 4));
+            let unfiled = Query {
+                area: 3,
+                ..Default::default()
+            };
+            let counts = vec![
+                ids.clone().count() as i32,
+                ARTISTS.len() as i32,
+                ALBUMS.len() as i32,
+                ids.filter(|&i| matches(i, &unfiled)).count() as i32,
+            ];
+            app.set_sidebar_counts(ModelRc::new(VecModel::from(counts)));
+            return;
+        };
+        let weak = app.as_weak();
+        let pending = revision.clone();
+        std::thread::spawn(move || {
+            let counts = library::sidebar_counts(&root, safe);
+            let _ = weak.upgrade_in_event_loop(move |app| {
+                if pending.load(Ordering::Relaxed) != ticket || app.get_safe_only() != safe {
+                    return;
+                }
+                app.set_sidebar_counts(ModelRc::new(VecModel::from(
+                    counts.unwrap_or([-1; 4]).to_vec(),
+                )));
+            });
+        });
+    });
+    app.invoke_request_counts();
+}
+
 pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
+    bind_counts(app, root.clone());
     let state = Rc::new(RefCell::new(State::default()));
     let jobs = worker(app, fixture);
     let weak = app.as_weak();

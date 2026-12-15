@@ -227,6 +227,9 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
     println!("Page 2 {second}, matching title, {liked} favorites and oldest order passed");
     ready(app, || app.get_folders_ready() || app.get_folders_error()).await;
     assert!(!app.get_folders_error());
+    ready(app, || app.get_sidebar_counts().row_count() == 4).await;
+    let totals = app.get_sidebar_counts();
+    assert!(totals.row_data(0).unwrap() >= first_count);
     let folders = app.get_folders();
     if let Some(folder) = folders.row_data(0) {
         let expected = folder.count.min(super::library::PAGE_SIZE as i32);
@@ -248,6 +251,7 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
         assert!(!app.get_places_error());
         let index_ms = opened_index.elapsed().as_millis();
         let count = app.get_places_count();
+        assert_eq!(totals.row_data(area as usize), Some(count));
         if let Some(group) = app.get_places().row_data(0) {
             ready(app, || {
                 app.get_places().row_data(0).unwrap().covers.row_count() > 0
@@ -267,6 +271,7 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
     app.invoke_navigate(3);
     ready(app, || !app.get_loading()).await;
     assert_eq!(app.get_area(), 3);
+    assert_eq!(totals.row_data(3), Some(app.get_matching_count()));
     println!("Unfiled first page: {} assets", app.get_total());
     app.invoke_show_works();
     ready(app, || !app.get_works_loading()).await;

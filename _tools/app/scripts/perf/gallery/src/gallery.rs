@@ -525,6 +525,7 @@ pub fn library(app: &Trial, root: PathBuf) {
                         return;
                     }
                 };
+                app.set_matching_count(page.matching.unwrap_or(-1));
                 let items = Arc::new(page.items);
                 display(
                     &app,

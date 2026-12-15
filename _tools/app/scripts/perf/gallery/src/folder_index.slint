@@ -54,8 +54,6 @@ export component FolderIndex inherits Rectangle {
     in property <bool> available;
     in property <bool> ready;
     in property <bool> failed;
-    in property <bool> show-dates;
-    in-out property <bool> dates;
     callback finished();
     callback pick(int);
     callback shortcut(KeyEvent) -> EventResult;
@@ -64,7 +62,7 @@ export component FolderIndex inherits Rectangle {
     private property <[string]> closed;
     private property <bool> searching;
     private property <bool> folded;
-    private property <bool> listing: !dates && !folded;
+    private property <bool> listing: !folded;
     private property <[string]> branches: IndexTree.branches(folders);
     private property <[TreeRow]> rows: IndexTree.project(folders, closed, field.text);
     private property <length> viewport: max(0px, self.height - Graphite.row-height);
@@ -91,7 +89,6 @@ export component FolderIndex inherits Rectangle {
         }
     }
     function start-search() {
-        dates = false;
         folded = false;
         searching = true;
         field.focus();
@@ -125,7 +122,6 @@ export component FolderIndex inherits Rectangle {
     changed selected => {
         if selected != "" {
             folded = false;
-            dates = false;
             if searching { end-search(); }
         }
         reveal-selection();
@@ -139,9 +135,9 @@ export component FolderIndex inherits Rectangle {
         y: 0px; height: Graphite.row-height;
         Action {
             x: 8px; width: 58px; height: 28px; icon-only: true;
-            label: root.folded || root.dates ? "폴더 펼치기" : "폴더 접기";
+            label: root.folded ? "폴더 펼치기" : "폴더 접기";
             accessible-expandable: true; accessible-expanded: root.listing;
-            trigger => { root.folded = !root.dates && !root.folded; root.dates = false; }
+            trigger => { root.folded = !root.folded; }
             shortcut(e) => { root.handle-key(e) }
             Text {
                 x: 12px; text: "폴더"; font-size: Graphite.caption; font-weight: 600;
@@ -150,17 +146,11 @@ export component FolderIndex inherits Rectangle {
             Path {
                 x: 42px; width: 12px; height: 10px; viewbox-width: 12; viewbox-height: 10;
                 fill: transparent; stroke: Graphite.muted; stroke-width: 1.2px;
-                commands: root.folded || root.dates ? "M1 3L6 8L11 3" : "M1 7L6 2L11 7";
+                commands: root.folded ? "M1 3L6 8L11 3" : "M1 7L6 2L11 7";
             }
         }
-        Action {
-            x: 68px; width: 28px; height: 28px; label: "폴더 찾기"; icon-only: true;
-            icon: "M11.5 6.5 A5 5 0 1 0 1.5 6.5 A5 5 0 1 0 11.5 6.5 M10 10 L14.5 14.5";
-            trigger => { root.start-search(); }
-            shortcut(e) => { root.handle-key(e) }
-        }
         if root.branches.length > 0 && root.listing: Action {
-            x: 96px; width: 28px; height: 28px; icon-only: true;
+            x: root.width - 40px; width: 28px; height: 28px; icon-only: true;
             private property <bool> expand: root.closed.length > 0;
             label: expand ? "모든 폴더 펼치기" : "모든 폴더 접기";
             icon: expand ? "M4 6L8 2L12 6 M4 10L8 14L12 10" : "M4 2L8 6L12 2 M4 14L8 10L12 14";
@@ -168,11 +158,6 @@ export component FolderIndex inherits Rectangle {
                 if expand { root.closed = []; root.reveal-selection(); }
                 else { root.closed = root.branches; root.point(0); }
             }
-            shortcut(e) => { root.handle-key(e) }
-        }
-        if root.show-dates: Action {
-            x: root.width - 52px; width: 44px; height: 28px; label: "날짜"; active: root.dates;
-            trigger => { root.dates = !root.dates; root.folded = false; }
             shortcut(e) => { root.handle-key(e) }
         }
     }
@@ -260,14 +245,24 @@ export component FolderIndex inherits Rectangle {
                 x: 8px; y: (root.first + i) * root.stride - root.offset;
                 width: root.width - 17px; height: Graphite.row-height;
                 link := IndexRow {
+                    // Indent the highlight with the branch, keeping the connector
+                    // outside and the trailing count aligned across tree levels.
+                    x: field.text == "" ? min(folder.depth * 24px, max(0px,parent.width - 128px)) : 0px;
+                    width: parent.width - self.x;
+                    y: 1px; height: parent.height - 2px;
                     tree: field.text == ""; tab-stop: false;
-                    name: folder.name; count: folder.count; depth: field.text == "" ? folder.depth : 0;
+                    name: folder.name; count: folder.count;
                     selected: folder.id == root.selected; busy: !root.available;
                     focus-ring: (keys.has-focus || field.has-focus) && root.cursor == root.first + i;
                     activate => { root.choose(node.source); }
                 }
+                if link.x >= 12px: Rectangle {
+                    x: link.x - 12px; y: -1px; width: 1px; height: parent.height + 2px;
+                    background: Graphite.strong;
+                    Rectangle {x: 0px; width: 9px; height: 1px; background: parent.background;}
+                }
                 if node.branch: TouchArea {
-                    x: link.inset - 28px; width: 24px;
+                    x: link.x + link.inset - 28px; width: 24px;
                     enabled: root.available; mouse-cursor: pointer;
                     accessible-role: button; accessible-expandable: true; accessible-expanded: !node.folded;
                     accessible-label: folder.name + (node.folded ? " 펼치기" : " 접기");

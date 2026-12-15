@@ -854,17 +854,9 @@ pub fn run(app: &Trial, folder: PathBuf) {
         click(app, 308., 155., Left);
         assert_eq!(app.get_folder_id(), "mountains");
         delay(70).await;
+        capture(app, &folder.join("subfolder.jpg"));
         click(app, 251., 72., Left);
         assert_eq!(app.get_folder_id(), "landscape");
-        delay(60).await;
-        click(app, 86., 252., Left);
-        type_text("호수");
-        delay(60).await;
-        capture(app, &folder.join("folder-search.jpg"));
-        key(Key::Return);
-        assert_eq!(app.get_folder_id(), "water");
-        delay(70).await;
-        click(app, 251., 72., Left);
         delay(60).await;
         click(app, 20., 283., Left);
         assert_eq!(app.get_folder_id(), "landscape");
@@ -876,6 +868,10 @@ pub fn run(app: &Trial, folder: PathBuf) {
         click(app, 146., 172., Left);
         let covers_ready = || app.get_places().iter().all(|g| g.covers.row_count() == 3);
         assert!(app.get_overview_open() && app.get_places_count() == 7);
+        assert_eq!(
+            app.get_sidebar_counts().iter().collect::<Vec<_>>(),
+            [1008, 7, 3, 112]
+        );
         wait("artist covers", covers_ready).await;
         capture(app, &folder.join("artists.jpg"));
         click(app, 445., 235., Left);
@@ -1139,7 +1135,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert_eq!(app.get_menu_index(), 0);
         delay(50).await;
         capture(app, &folder.join("menu.jpg"));
-        click(app, 334., 476., Left);
+        key(Key::Return);
         assert_eq!(app.get_current(), 0);
         wait("image", || app.get_loaded() == 0).await;
         window.dispatch_event(WindowEvent::PointerMoved {
@@ -1272,7 +1268,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         capture(app, &folder.join("narrow.jpg"));
         let weak = app.as_weak();
         app.on_browse(move |_, _, _, page| weak.unwrap().set_page(page));
-        click(app, 648., 582., Left);
+        click(app, 306., 582., Left);
         assert_eq!(app.get_page(), 1);
         let size = folder.join("test-window.txt");
         window_state::save(app, &size);

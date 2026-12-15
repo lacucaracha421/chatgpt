@@ -203,11 +203,12 @@ the index or drag its right edge to resize it. Use the arrow beside a
 folder to fold its children. With keyboard focus in the tree, use Up and
 Down to move, Left and Right to fold or expand, and Enter to select. A folder
 opens with direct members. Select 전체 next to its name to include descendants.
-Select 전체 in the sidebar to reset the location and filters. The 날짜 button
-switches between folders and date navigation when grouping is enabled.
-Use the magnifier to find a folder even inside a folded branch. The adjacent
-arrows collapse or expand the tree. The gallery shows a horizontal strip
-of immediate subfolders with covers, and a path back to the parent.
+Select 전체 in the sidebar to reset the location and filters. The four
+sidebar counts show all eligible assets, artists, albums and unfiled
+assets across pages. They follow the rating filter and stay in place
+while you browse folders or search. Use Ctrl+Q to find a folder inside
+a folded branch. The arrows by the folder heading collapse or expand
+the tree. Subfolder covers and the parent link sit above the gallery.
 
 - Choose 작가 or 앨범 to browse covers. Click a cover or a sidebar entry
   to open its gallery. Back (mouse button 4) or Escape returns to the
@@ -236,8 +237,9 @@ of immediate subfolders with covers, and a path back to the parent.
   Closing the viewer retains the checks. Clear them with Escape, the
   close icon or a click on empty gallery space. A new page clears them.
 - Small date groups share a row when they fit in either layout. Each
-  date keeps its own heading and index entry. The highlighted dates in
-  the sidebar share the top row of the viewport.
+  date keeps its own heading. The footer centers the total matching the
+  current view across all pages. Paging controls appear on the left only
+  when needed. F5 refreshes the gallery and its counts.
 - 보기 switches between masonry and equal-height rows and offers date,
   likes and random order, aspect and video duration filters, date headings,
   privacy, the general rating filter and favorites. Choose a duration to
@@ -354,11 +356,11 @@ is optional in this mode.
 
 With `home-account`, append `--edit-assets` to enable catalog changes.
 It is independent of `--edit-memos`. Both flags are ignored by automated
-library checks. The context menu offers album membership, likes, folder
-moves and trash. Delete opens the trash confirmation. Choose 되돌리기
+library checks. The context menu offers source copying, album membership,
+information and trash. Delete opens the trash confirmation. Choose 되돌리기
 on the notification to restore the batch. F toggles likes and C opens
 character assignment for the checked set or focused item. The selection bar
-also offers artist and character assignment. Search the destination list,
+also offers folder moves and artist assignment. Search the destination list,
 select a row, then confirm. A folder move replaces existing folder links.
 For multiple characters the first determines the series folder. The
 desktop library validates the operation and queues applicable changes
@@ -468,7 +470,7 @@ if ($LASTEXITCODE -or !(Test-Path "$desktop/complete.txt")) { throw "Desktop che
 ```
 
 The check exercises artist search and return, album scope, unfiled assets,
-folder search, subfolder covers, parent navigation, the scrubber, range and
+sidebar counts, subfolder covers, parent navigation, the scrubber, range and
 page selection, context targets, source deduplication, viewing checked items,
 compact dates in both layouts, opening the linked artist, Ctrl+Q search,
 post navigation outside a filtered list, tag inclusion and exclusion,

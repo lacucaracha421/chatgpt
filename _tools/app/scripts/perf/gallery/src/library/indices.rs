@@ -27,19 +27,26 @@ pub(super) fn scope(q: &Query) -> Result<&'static str, &'static str> {
     }
 }
 
-fn albums(safe_only: bool) -> String {
-    let eligible = gallery_eligibility(safe_only);
-    let columns = item_columns();
+fn album_memberships(eligible: &str) -> String {
     // UNION counts an asset only once when linked to siblings or an ancestor.
     format!(
-        "WITH RECURSIVE memberships(album_id,asset_id,collected_at) AS (
+        "memberships(album_id,asset_id,collected_at) AS (
             SELECT link.album_id,asset.id,asset.collected_at
             FROM asset_albums AS link CROSS JOIN assets AS asset ON asset.id=link.asset_id
             WHERE {eligible}
             UNION
             SELECT a.parent_id,m.asset_id,m.collected_at
             FROM memberships m JOIN albums a ON a.id=m.album_id WHERE a.parent_id IS NOT NULL
-        ), ranked AS (
+        )"
+    )
+}
+
+fn albums(safe_only: bool) -> String {
+    let eligible = gallery_eligibility(safe_only);
+    let columns = item_columns();
+    let scope = album_memberships(&eligible);
+    format!(
+        "WITH RECURSIVE {scope}, ranked AS (
             SELECT album_id,asset_id,count(*) OVER (PARTITION BY album_id) AS total,
                    row_number() OVER (PARTITION BY album_id ORDER BY collected_at DESC,asset_id DESC) AS pos
             FROM memberships
@@ -53,16 +60,14 @@ fn albums(safe_only: bool) -> String {
     )
 }
 
-fn artists(safe_only: bool) -> String {
-    let eligible = gallery_eligibility(safe_only);
-    let columns = item_columns();
+fn artist_scopes(eligible: &str) -> String {
     // Match migration 0111 for known creators. Build the excluded ID set once:
     // the bundled SQLite otherwise rescans the view's exclusions for every asset.
     // Opening a specific artist still uses the shipping view directly.
     // An assignment to a different creator contributes art but never a name
     // or account. Only eligible rows participate in choosing the display label.
     format!(
-        "WITH RECURSIVE excluded(id) AS (
+        "excluded(id) AS (
             SELECT classification_id FROM artist_excluded_classifications
             UNION SELECT child.id FROM classification_entries AS child
             JOIN excluded ON child.parent_id=excluded.id
@@ -85,7 +90,16 @@ fn artists(safe_only: bool) -> String {
             LEFT JOIN artist_members m ON m.creator_key=coalesce(asset.creator_handle,asset.creator_url)
             WHERE s.scope_ref<>'' AND s.scope_ref NOT GLOB 'unknown:*'
               AND coalesce(a.hidden,0)=0 AND coalesce(a.reposter,0)=0 AND {eligible}
-        ), ranked AS (
+        )"
+    )
+}
+
+fn artists(safe_only: bool) -> String {
+    let eligible = gallery_eligibility(safe_only);
+    let columns = item_columns();
+    let scope = artist_scopes(&eligible);
+    format!(
+        "WITH RECURSIVE {scope}, ranked AS (
             SELECT *,row_number() OVER (PARTITION BY scope_ref ORDER BY collected_at DESC,id DESC) AS pos,
                    count(*) OVER (PARTITION BY scope_ref) AS total,
                    min(collected_at) OVER (PARTITION BY scope_ref) AS earliest,
@@ -109,6 +123,33 @@ fn artists(safe_only: bool) -> String {
         LEFT JOIN accounts k ON k.scope_ref=r.scope_ref AND k.choice=1
         WHERE r.pos<=4 ORDER BY r.pinned DESC,r.latest DESC,r.scope_ref,r.pos"
     )
+}
+
+// Count the same eligible destinations as the overview queries, without
+// ranking covers, resolving display labels or walking individual pages.
+pub fn sidebar_counts(root: &Path, safe_only: bool) -> Result<[i32; 4], &'static str> {
+    let root = local_root(root).map_err(|_| CATALOG_ERROR)?;
+    let (conn, _guards) = open(&root)?;
+    let eligible = gallery_eligibility(safe_only);
+    let filter = "asset.id IN (SELECT id FROM eligible)";
+    let memberships = album_memberships(filter);
+    let scopes = artist_scopes(filter);
+    let sql = format!(
+        "WITH RECURSIVE eligible(id) AS MATERIALIZED (
+             SELECT asset.id FROM assets asset WHERE {eligible}
+         ), {memberships}, {scopes}
+         SELECT count(*),
+             (SELECT count(DISTINCT scope_ref) FROM scoped),
+             (SELECT count(DISTINCT album_id) FROM memberships JOIN albums a ON a.id=album_id),
+             count(*) FILTER (WHERE NOT EXISTS (
+                 SELECT 1 FROM asset_classifications link WHERE link.asset_id=eligible.id
+             ))
+         FROM eligible"
+    );
+    conn.query_row(&sql, [], |r| {
+        Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?])
+    })
+    .map_err(|_| CATALOG_ERROR)
 }
 
 fn account_label(key: &str) -> &str {
