@@ -1,0 +1,94 @@
+export component Caption inherits Rectangle {
+    in property <string> value;
+    out property <bool> editing: false;
+    callback save(string);
+    callback finished();
+    callback privacy();
+    callback refresh();
+    private property <string> initial;
+
+    public function begin-edit() {
+        if (!editing) {
+            // The draft belongs to this edit, even when the model refreshes.
+            initial = value;
+            field.text = initial;
+            editing = true;
+            field.focus();
+            field.select-all();
+        }
+    }
+
+    public function cancel-edit() {
+        if (editing) {
+            editing = false;
+            finished();
+        }
+    }
+
+    background: editing ? #2a2a2e : hit.has-hover ? #343439 : transparent;
+    border-radius: 4px;
+    border-width: 1px;
+    border-color: field.has-focus ? #d4d4da : editing ? #626268 : transparent;
+
+    Text {
+        visible: !root.editing;
+        x: 10px; width: parent.width - 52px;
+        text: root.value;
+        color: #f5f5f7;
+        overflow: elide;
+        vertical-alignment: center;
+    }
+    Text {
+        x: parent.width - self.width - 10px;
+        width: root.editing ? 78px : 28px;
+        text: root.editing ? "Enter · Esc" : "F2";
+        color: #b0b0b8;
+        font-size: 12px;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+    }
+    hit := TouchArea {
+        enabled: !root.editing;
+        mouse-cursor: text;
+        accessible-role: button;
+        accessible-label: "제목 편집";
+        accessible-action-default => { root.begin-edit(); }
+        clicked => { root.begin-edit(); }
+    }
+    Rectangle {
+        visible: root.editing;
+        x: 10px; width: parent.width - 104px;
+        clip: true;
+        field := TextInput {
+            accessible-label: "제목";
+            single-line: true;
+            color: #f5f5f7;
+            selection-background-color: #d4d4da;
+            selection-foreground-color: #1c1c20;
+            vertical-alignment: center;
+            property <length> shift;
+            width: max(parent.width - 2px, self.preferred-width);
+            x: clamp(shift, parent.width - self.width - 2px, 0px);
+            cursor-position-changed(pos) => {
+                if (pos.x + self.x < 0px) {
+                    shift = -pos.x;
+                } else if (pos.x + self.x > parent.width - 2px) {
+                    shift = parent.width - 2px - pos.x;
+                }
+            }
+            accepted => {
+                if (self.text != root.initial) { root.save(self.text); }
+                root.cancel-edit();
+            }
+            key-pressed(event) => {
+                if (event.text == Key.F8) { root.privacy(); return accept; }
+                if (event.text == Key.F5) { root.refresh(); return accept; }
+                if (event.text == Key.Escape) {
+                    root.cancel-edit();
+                    return accept;
+                }
+                reject
+            }
+        }
+    }
+}

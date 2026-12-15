@@ -1,0 +1,246 @@
+# Native UI plan for Lakomics, starting on PC
+
+**Windows pilot · 2026-12-15 · [Backlog](lakomics-backlog.md#native-ui-001)**
+
+**Decision on 2026-12-15.** Develop the native gallery and viewer on PC first.
+Start with Windows on the main PC, then check Linux. Leave the Galaxy Tab app in place
+until the desktop trial has demonstrated a benefit. Keep the shared UI goal.
+
+The first question is whether scrolling through a large gallery, opening an
+original and returning to the same spot feels smoother on the PC without losing
+any of the current controls. The first deliverable is a reproducible Windows
+baseline and the matching interaction sequence for the Rust prototype.
+
+[ADR 0017](../adr/0017-tauri-desktop-with-a-small-rust-core.md) still governs the shipping
+desktop. Slint is an experiment. Production adoption, migration and rollout remain open.
+
+## Windows pilot results
+
+The [Windows trial](../../_tools/app/scripts/perf/gallery/README.md) on 2026-12-15
+used PC sources at `0538c4cc` plus the local trial files. The first measurement
+with 28 repeated image pairs has been superseded. Both hosts now read the same
+1,008 distinct synthetic JPEGs and 1,008 distinct thumbnails from disk. SHA-256
+checks confirmed uniqueness within each set. The fixture covers seven sizes,
+six columns and 36 dates at 1280 × 800 logical pixels and 150% display scaling.
+
+### Private memory in MiB
+
+The sampler ran the Rust release build first, then the WebView2 preview.
+Each host stayed open for three passes. Every 250 ms the sampler summed private
+bytes for the trial process and its descendants. It recorded 190 samples of
+one Rust process and 198 samples of seven processes for Wry and WebView2.
+The Node server and unrelated applications were excluded.
+
+| Phase | React in WebView2 | Rust with Slint 1.19.1 and FemtoVG |
+| --- | ---: | ---: |
+| First 2.5 seconds after thumbnail readiness, median | 416.18 | 164.81 |
+| Viewer peaks in pass order | 1,245.34 / 1,293.49 / 1,340.29 | 388.00 / 392.42 / 392.77 |
+| Median of the three peaks | 1,293.49 | 392.42 |
+| First 2.5 seconds after closing, median in each pass | 1,228.99 / 1,257.04 / 1,321.83 | 294.14 / 291.58 / 287.91 |
+| Final six seconds at the top, median | 878.64 | 293.07 |
+| Last sample | 787.55 | 293.07 |
+
+Both hosts reached their highest sampled value in the third viewer pass.
+The WebView2 reading fell during the final idle period. Rust stayed above its
+initial level after the first pass and had similar readings on subsequent returns.
+These are private allocations. Physical RAM use and GPU memory were not measured.
+The browser preview includes a wider app shell and its helper processes. The
+native prototype contains only the gallery and viewer. This short comparison
+cannot predict memory savings in the shipping app or establish a leak.
+
+### Interaction checks
+
+All six passes reached 36,000 pixels, scrolled back to 11,520, opened item 321,
+zoomed, advanced to 322, zoomed again and returned with zero scroll drift.
+The two originals measured 2800 × 2100 and 2160 × 2880. The separate native
+input check also exercised dragging while zoomed. Both screenshots were inspected.
+
+- The preview server delivered 1,008 distinct thumbnail IDs and six original
+  IDs across the run. Five distinct preview IDs redirected to originals.
+  The browser controls its own cache. Delivery counts do not count decodes.
+- The native gallery kept up to four days of thumbnails in its model and
+  decoded 1,680 thumbnails per pass, including revisits. The viewer decoded
+  six originals per pass with adjacent preloading and released its image
+  references on close. Renderer and allocator caches can outlive these references.
+- Browser animation callbacks had an 8.4 ms p95 on all three passes. The 840
+  steps paced by Slint took a median 7.016 s (6.990–7.018 s). Both clocks
+  stop before confirmed presentation. PresentMon previously exited with code 1
+  without supplying frame records. The cause remains unconfirmed.
+
+### Mixed gallery follow-up on Windows
+
+The [native check](../../_tools/app/scripts/perf/gallery/README.md#try-the-mixed-gallery)
+ran on 2026-12-15 after the private memory comparison. The table above covers
+the earlier image workload. It does not include video decoding or title edits.
+
+| Action | Observed in the isolated Rust release build |
+| --- | --- |
+| Open an image next to a masked tile | The third tile had no thumbnail or prefetched original. Its viewer hid the title and media. Global privacy cleared the gallery and viewer image models during loading. Turning privacy off restored the open photo and kept the third tile hidden. |
+| Play the fifth tile | FFmpeg delivered a muted 1280 × 720 H.264 clip at a nominal 24 fps. The frame counter stopped during pause, resumed and crossed the 96-frame loop boundary. Privacy cleared the video frame. Reopening and switching to a photo succeeded. |
+| Refresh while zoomed in and while composing a title | The active item, 125% zoom and draft survived. The Slint text field accepted Korean composition events. Saving kept the manual title through another refresh. Escape canceled the next edit without closing the viewer. Titles live only for this session. |
+| Repeat the image checks | The drag and zoom check passed. All three full image passes loaded 1,008 distinct thumbnails and returned to 11,520 pixels. |
+
+Six native snapshots were inspected. The automated keyboard check replays
+input at the Slint boundary. On 2026-12-15 the user also confirmed that
+Korean input worked in the Windows trial. Audio, app suspension and live
+metadata sync remain unverified. A separate PresentMon 2.3.1 probe reported
+access denied when starting the trace session (exit 6). No permissions changed.
+
+**Keep the trial on Windows.** Verify masking on resume,
+obtain a common displayed frame trace, and check the installed client separately.
+Linux and tablet verification remain open.
+
+## If another request arrives during the trial
+
+The trial can start without clearing the rest of the backlog. The following
+rules apply to changes in the shipping app. The prototype has a separate scope.
+
+| When a request arrives | Work in the shipping app | Carry forward |
+| --- | --- | --- |
+| A bug, lost state, incorrect results, privacy issue or blocked workflow | Fix it now in the affected client. Cover the reported action at the smallest useful level. | Keep the observable outcome and a representative input. |
+| A new product rule, filter or sort order | Keep one owner. Use the current shared TypeScript module for both clients where appropriate. Keep server decisions on the server. | Capture the input, expected order or state and existing contract. Extract pure Rust only when it serves a real caller. |
+| Expensive file, image or query work | Measure first. Improve the responsible layer, reusing desktop Rust where applicable. | Keep platform handles outside reusable logic when the change already touches that boundary. |
+| A new screen or a usability correction | Deliver the PC design and supported tablet adaptation together. Reuse current components. | Preserve the user action, layout intent and accessibility behavior. |
+| Optional framework cleanup or a large decorative rework | Defer speculative work whose only payoff depends on a future UI. Continue requested design work. | Reconsider at the next decision point. |
+
+For example, if the viewer returns to the wrong photo after a filter change, fix
+the current viewer first. Preserve the expected Asset ID and scroll position in
+the relevant scenario. A native viewer must pass that scenario before it replaces
+the current one. There is no need to port the entire filter system to fix it.
+
+**Avoid maintaining two products.** Keep the production app moving while the
+trial answers a fixed question.
+
+- At the start, record the reference build, relevant uncommitted changes, one
+  workflow, a primary metric, a minimum useful improvement, an effort limit and
+  a review date in the [backlog item](lakomics-backlog.md#native-ui-001).
+  Freeze the comparison scope. A new feature request stays with the current app.
+- During the trial, link only relevant fixes to that item. Record the revision,
+  expected behavior and platform still to verify. If a fix invalidates the
+  comparison, document why and repeat only the affected measurements on both sides.
+- At the effort limit or review date, whichever comes first, decide whether to
+  proceed, pause for a specific missing result or stop. Do not expand a running
+  trial. Before switching, compare with the latest shipping behavior and verify
+  that its fixes survived. Revisit the decision if the current app closed the gap.
+
+## What can actually be shared
+
+The initial inspection on 2026-12-15 included uncommitted edits. Record the
+revision that actually produced the measured PC build. An existing release
+executable or the HEAD observed during planning cannot establish that match.
+
+| Layer | Proposed boundary |
+| --- | --- |
+| Common behavior | Selection by stable ID, grouping, display rules, scroll anchors, viewer navigation, zoom math and thumbnail priorities. Preserve existing IDs, order, visibility and [Asset authority](../adr/0038-asset-lifecycle-authority.md). |
+| Common presentation | Develop cards, selection marks, loading states, gallery rows and viewer controls on PC under [Graphite](../agents/graphite-workspace.md) and [shared design rules](../../DESIGN.md#12-foundation-pc-and-tablet). Keep pointer bindings, window handles and file paths out of the component interfaces. Reuse these components when the tablet trial begins. |
+| Desktop integration | Reuse suitable Rust services behind narrow interfaces. Separate Tauri commands, windows, tray, local file access, drag out, keyboard and mouse bindings from shared behavior. Verify Windows and Linux separately. |
+| Android integration | Retain Java services where useful. Adapt the existing [activity](../../android/src/com/lakomics/mobile/MainActivity.java), media access, secure settings, document and share entry points, system back, rotation and background recovery. Map gestures to shared actions. |
+| Outside the first UI change | Keep sync, schemas, cloud API, extension, catalog login and transport, and pet window behavior intact. A native main screen can still coexist with specialized WebViews. |
+
+Today the [PC gallery](../../_tools/app/src/assets/AssetGallery.tsx) and
+[tablet gallery](../../_tools/app/mobile-client/Gallery.tsx) share presentation
+and selection helpers. The [PC viewer](../../_tools/app/src/assets/AssetViewer.tsx)
+and [tablet viewer](../../_tools/app/mobile-client/Viewer.tsx) depend on their
+current hosts. Inventory these paths before extracting anything. Avoid making
+the prototype depend on a running Tauri window or an Android JavaScript bridge.
+
+## Phase 1. Windows development
+
+1. **Record the current experience.** Use the PC gallery with date groups.
+   Start with scroll frame time at the 95th percentile and record the number
+   of frames over the display budget. Define a useful improvement before the
+   comparison. Keep time to a sharp image and memory after return as safeguards.
+   The [Windows recorder](../../_tools/app/scripts/perf/windows-session.mjs)
+   attaches to a running WebView2 session. Verify an isolated test profile and
+   library before launching a measurement build. Keep the user's session intact.
+   Prepare a disposable
+   library with synthetic or cleared media, stable IDs, mixed aspect ratios, dates,
+   a masked item and a short video. Match the reported workload in list length,
+   image dimensions and thumbnail availability. Cross the loading boundary.
+   Record the fixture version, device, build, cache state and reference captures.
+   If the bottleneck lies in a query, network wait or decode path shared by both
+   designs, fix that first and reassess the need for a UI change.
+2. **Check toolkit feasibility on PC.** Start with [Slint](https://slint.dev/faqs)
+   and Rust. Verify window scaling, text rendering, Korean input, keyboard focus,
+   wheel zoom and a playable video surface before investing in visual polish. Check the
+   applicable license and distribution terms. Use [egui with eframe](https://github.com/emilk/egui/blob/main/crates/eframe/README.md)
+   as a focused alternative if a required capability fails. Keep evidence of
+   the blocker instead of building two complete pilots.
+3. **Build one isolated journey.** Use a separate desktop executable
+   and temporary storage. Keep the installed clients, real accounts,
+   production library and sync untouched. Feed the same ordered records and
+   media sizes to both renderers. Start with one gallery layout. Scroll across
+   a page boundary, select a tile, open the viewer, zoom and pan, move to the
+   next item, then return to the same position. Include video play, pause and
+   resume. Use a local replay of a metadata refresh while the viewer is open.
+4. **Compare and decide.** Run the same journey in both PC versions. Review the
+   results below before expanding scope. A working demo establishes feasibility
+   for this journey only. Record how much platform code and duplicated UI work
+   the trial required, including any changes needed to keep up with a real fix.
+
+## Phase 2. Linux desktop verification
+
+Reuse the Windows components, fixture and interaction sequence. Check native
+file access, display scaling, fonts, video playback and keyboard behavior on
+Linux. Compare against the existing Linux client on the same machine. Keep any
+unavailable checks open without blocking Windows development. Record a desktop
+decision before starting the tablet port.
+
+## Phase 3. Tablet reuse
+
+Only after the PC trial justifies continuing, measure the existing Galaxy Tab
+client and bring over the same gallery and viewer in a separate test package.
+For [Slint on Android](https://docs.slint.dev/latest/docs/slint/guide/platforms/mobile/android/),
+verify NativeActivity integration, lifecycle and media access first. Adapt the
+portrait layout, touch targets and gestures. Test Korean composition, pinch zoom,
+video and resume on the device. Keep the existing tablet client available.
+If the port needs a second implementation of the gallery, revisit the sharing
+strategy before extending it to other screens.
+
+## Evidence for each phase
+
+Use the [measurement rules](../agents/implementation.md#performance-work) and
+[Windows](../../_tools/app/scripts/perf/README.md),
+[Linux](../../_tools/app/scripts/native-check/README.md) and
+[Android](../../android/tools/PERFORMANCE.md) kits where applicable. Existing
+WebView counters can explain the current app. Measure presented frames with
+the same system tool for both renderers. Do not compare browser animation
+callbacks with native frame presentation or synthetic scrolling with wheel input.
+
+- Compare release builds on the same device, with the same viewport, display
+  scaling, refresh rate, power conditions, media quality and input sequence.
+  Separate cold start, warm return and refresh. Repeat each matched scenario
+  at least three times and report the median and range. Investigate noisy results.
+- Measure time to usable tiles and a sharp viewer image, slow frames during
+  scrolling, decoded images and outstanding requests, and memory after returning
+  from the viewer. Count helper processes. Compare memory within each platform
+  using the same measurement method. Measure battery separately if it drives the decision.
+- Check the selected ID, ordering, masking on first paint and resume, stable
+  thumbnails without flashes, return position and keyboard focus. On desktop
+  try keyboard navigation, wheel zoom and context actions. On tablet try long
+  press, pinch, swipe, rotation, system back, background return and Korean input.
+  Verify that a harmless refresh keeps the visible item open.
+- Keep one short result per device and scenario with both revisions, baseline,
+  candidate, spread, remaining interaction gaps and the decision. Mark untested
+  platforms explicitly. Browser tests cannot establish device performance.
+
+## Decision and recovery
+
+| Evidence | Next action |
+| --- | --- |
+| The current phase meets its goal beyond run variation without losing required behavior | Proceed to the next phase. A good Windows result supports Linux verification. Only device evidence can establish tablet reuse. |
+| Evidence for the current phase is missing or an interaction fails | Keep the existing client. Record the gap and what would justify resuming that phase. Later platforms are outside the current decision. |
+| Gains are negligible or the same fix improves the current app | Stop expanding the trial. Retain useful measurements, fixtures and independently valuable fixes. |
+| Desktop and tablet evidence supports adoption | Propose a revision to ADR 0017 and estimate the rollout effort from the pilot, including platform code and ongoing fixes. |
+
+If adopted, move the gallery and viewer together first. Follow with reusable
+shelves and Home, then evaluate reader, editor and catalog workflows individually
+against [client parity](../agents/feature-parity.md). Preserve PC-only functions.
+Keep the current launch path available during each transition. Verify switching
+back with disposable data before any rollout. A UI rollback must leave library
+data, IDs, credentials and sync history intact. Any necessary change to data
+ownership or storage needs its own migration and recovery decision.
+
+Retire a previous screen only after both clients meet the current behavior,
+recent fixes are reconciled, and the fallback has been exercised. Remove obsolete
+rendering dependencies only when their last real consumer has moved.

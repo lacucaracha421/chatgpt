@@ -1,0 +1,114 @@
+# Windows gallery trial
+
+This [PC pilot](../../../../../docs/roadmap/shared-native-ui.md#windows-pilot-results)
+has its own Cargo package. It uses synthetic JPEGs and a fixed 1280 × 800
+window. The desktop app, accounts, sync and real library stay outside the trial.
+
+## Build and open the gallery
+
+From `_tools/app/scripts/perf/gallery` in PowerShell 7.2 or later, build the
+release binaries. Generate the fixture once in a new directory. It takes
+about 363 MiB for 1,008 originals and their thumbnails. The mixed gallery
+uses FFmpeg on PATH for playback and a build with libx264 to create the clip.
+
+```powershell
+cargo build --release --locked --all-features
+if ($LASTEXITCODE) { throw "Build failed" }
+$fixture = Join-Path (Resolve-Path target/release).Path 'gallery-fixture-v2'
+if (!(Test-Path -LiteralPath $fixture)) {
+    & .\target\release\gallery-fixture.exe $fixture
+    if ($LASTEXITCODE) { throw "Fixture generation failed" }
+}
+if (!(Test-Path -LiteralPath target/release/gallery-clip.mp4)) {
+    pwsh -NoProfile -File .\make-clip.ps1
+    if ($LASTEXITCODE) { throw "Clip generation failed" }
+}
+& .\target\release\gallery-native.exe --fixture $fixture
+```
+
+When launched directly, the native app looks for `gallery-fixture-v2` beside
+the executable. Without it, the app repeats 28 embedded image pairs.
+Use the wheel or click a date to scroll. Double click a tile or select it and
+press Enter. Hold Ctrl and scroll to zoom. Drag to pan, press Left or Right to
+change images and press Escape to return.
+
+## Try the mixed gallery
+
+The third tile is always masked. The fifth plays a four-second silent H.264
+clip on a loop. Click the video or press Space to pause or resume. F8 hides
+all media and stops playback. Turning privacy off starts an open clip from
+the beginning. The third tile remains masked.
+
+In the viewer, click a title or press F2 to edit it. Press Enter to keep
+the change in memory or Escape to cancel. F5 simulates a metadata update
+for the open item. Try it while composing a title or while zoomed in. A
+manual title takes precedence over future refreshes until the window closes.
+
+Run the focused check from the trial directory after closing the interactive window.
+
+```powershell
+$pc = Join-Path (Resolve-Path target).Path ("pc-check-" + [guid]::NewGuid().ToString("N"))
+& .\target\release\gallery-native.exe --pc-check $pc | Out-Host
+if ($LASTEXITCODE -or !(Test-Path "$pc/complete.txt")) { throw "PC check incomplete" }
+Get-ChildItem $pc
+```
+
+The check replays preedit and commit events at the Slint boundary using
+the same pinned core as the renderer. Recheck the event mapping on Slint
+upgrades. The user separately confirmed Korean input in the Windows trial
+on 2026-12-15.
+The six snapshots cover the gallery, masked item, composition, saved title,
+paused video and private gallery. Playback checks count updates to the image
+in the viewer. They cannot measure delivery to the display.
+
+## Compare private memory
+
+The benchmark keeps all 1,008 items as images on both sides. Neither masking
+nor video playback is part of that measurement.
+
+Close the interactive trial first. Use the same directory and shell as above
+with the normal frontend dependencies available in `_tools/app`. Keep the test
+window visible and avoid other input. The reference run used 150% display scaling.
+
+```powershell
+$out = Join-Path (Resolve-Path target).Path ("windows-" + [guid]::NewGuid().ToString("N"))
+pwsh -NoProfile -File .\measure.ps1 -Fixture $fixture -Output $out -Order native-first
+if ($LASTEXITCODE) { throw "Measurement failed" }
+Get-Content (Join-Path $out 'summary.json')
+```
+
+- The sampler launches each host once in sequence. Use `-Order web-first`
+  to reverse the order. Each measurement needs a new output directory. The
+  WebView2 host uses a fresh profile and a local Vite build with preview data.
+  Screen preview requests redirect to the corresponding full JPEG.
+- Each host makes three passes through 36 days. It scrolls to the last day,
+  returns to item 321, opens and zooms it, advances to 322, zooms again, then
+  closes the viewer. It checks the scroll position and resets to the top.
+- `summary.json` aggregates process tree private bytes sampled every 250 ms
+  from first thumbnail readiness through six seconds of final idle time.
+  The WebView2 figure includes the Wry host and its descendants. The Node
+  server and unrelated browser processes are excluded. A peak between
+  samples may be missed.
+- Both output directories contain `phase.log` and `samples.csv`.
+  `web/baseline.json` includes the Git revision, geometry, unique IDs served
+  and browser timings. `native/journey.csv` reports cumulative thumbnail
+  decodes and interaction timings. The two clocks end at different events.
+  Use a common presentation trace for a frame comparison.
+- Running `node scripts/perf/gallery/run.mjs` from `_tools/app` without
+  arguments retains the older short browser check with 28 repeated pairs.
+  Keep its results separate.
+
+## Inspect the native view
+
+From the trial directory, run the shorter input check separately to avoid
+including screenshot allocations in the memory comparison. It uses the same
+automatic fixture lookup as a direct launch and exercises zoom and drag.
+
+```powershell
+$shots = Join-Path (Resolve-Path target).Path ("native-shots-" + [guid]::NewGuid().ToString("N"))
+& .\target\release\gallery-native.exe --check $shots | Out-Host
+if ($LASTEXITCODE) { throw "Native trial failed" }
+Get-ChildItem $shots
+```
+
+Inspect `gallery.jpg` and `viewer.jpg` for missing tiles, text and cropping.

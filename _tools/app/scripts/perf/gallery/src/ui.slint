@@ -1,0 +1,257 @@
+// Graphite roles for the standalone desktop trial. No browser style engine.
+import { Caption } from "caption.slint";
+export struct Tile { left: length, top: length, w: length, h: length }
+
+component Action inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    callback trigger();
+    background: active ? #414147 : hit.has-hover ? #35353b : transparent;
+    border-radius: 7px;
+    Text { text: root.label; color: #f5f5f7; horizontal-alignment: center; vertical-alignment: center; font-size: 13px; }
+    hit := TouchArea { mouse-cursor: pointer; clicked => { root.trigger(); } }
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { trigger(); }
+}
+
+export component Trial inherits Window {
+    title: "Lakomics   ·   Gallery   /   Rust";
+    width: 1280px;
+    height: 800px;
+    background: #1d1d20;
+    default-font-family: "Malgun Gothic";
+    default-font-size: 13px;
+    in property <[Tile]> tiles;
+    in property <[image]> previews;
+    in property <[image]> full-images;
+    in property <int> full-decodes;
+    in property <int> loaded: -1;
+    in property <int> unique-thumbs;
+    in property <int> thumb-decodes;
+    in property <bool> failed;
+    in property <int> masked-index: -1;
+    in property <int> video-index: -1;
+    in-out property <bool> private-mode;
+    callback privacy-changed(bool);
+    out property <bool> hidden-item: private-mode || (current >= 0 && current == masked-index);
+    private property <bool> video: current >= 0 && current == video-index;
+    callback play-video(bool);
+    in-out property <bool> paused;
+    in property <image> video-frame;
+    in property <int> frame-number;
+    in property <bool> video-error;
+    in property <[string]> titles;
+    callback rename-item(int, string);
+    callback refresh-item(int);
+    out property <bool> editing: caption.editing;
+    callback preload(int);
+    in property <[string]> days;
+    in property <length> group-height;
+    in-out property <length> offset;
+    in-out property <int> selected: -1;
+    in-out property <int> current: -1;
+    in-out property <float> zoom: 1;
+    in property <image> original;
+    callback load(int);
+    private property <length> limit: max(0px, days.length * group-height - grid.height);
+    private property <int> day: floor(offset / max(1px, group-height));
+    changed day => { preload(day); }
+    private property <int> first-day: min(max(0, day - 8), max(0, days.length - 18));
+    private property <length> dx;
+    private property <length> dy;
+    out property <bool> displaced: dx != 0px || dy != 0px;
+    forward-focus: keys;
+    public function scroll-to(value: length) {
+        offset = clamp(value, 0px, limit);
+    }
+    public function toggle-privacy() {
+        caption.cancel-edit();
+        private-mode = !private-mode;
+        privacy-changed(private-mode);
+        if (video) { play-video(!private-mode); }
+        keys.focus();
+    }
+    public function open-at(index: int) {
+        if (index >= 0 && index < days.length * tiles.length) {
+            caption.cancel-edit();
+            if (video) { play-video(false); }
+            current = index;
+            selected = index;
+            zoom = 1;
+            dx = 0px;
+            dy = 0px;
+            load(index);
+            if (video && !hidden-item) { play-video(true); }
+            keys.focus();
+        }
+    }
+    public function close-viewer() {
+        caption.cancel-edit();
+        if (video) { play-video(false); }
+        current = -1;
+        load(-1);
+        keys.focus();
+    }
+    public function magnify(factor: float) {
+        if (hidden-item || video) { return; }
+        zoom = clamp(zoom * factor, 1, 6);
+        if (zoom == 1) { dx = 0px; dy = 0px; }
+    }
+    keys := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.F8) { root.toggle-privacy(); return accept; }
+            if (root.current >= 0) {
+                if (event.text == Key.Escape) { root.close-viewer(); return accept; }
+                if (event.text == Key.RightArrow) { root.open-at(root.current + 1); return accept; }
+                if (event.text == Key.LeftArrow) { root.open-at(root.current - 1); return accept; }
+                if (root.hidden-item) { return reject; }
+                if (event.text == Key.F2) { caption.begin-edit(); return accept; }
+                if (event.text == Key.F5) { root.refresh-item(root.current); return accept; }
+                if (root.video && event.text == Key.Space) { root.paused = !root.paused; return accept; }
+                if (event.text == "+") { root.magnify(1.25); return accept; }
+                if (event.text == "-") { root.magnify(0.8); return accept; }
+            } else {
+                if (event.text == Key.Return && root.selected >= 0) { root.open-at(root.selected); return accept; }
+                if (event.text == Key.DownArrow || event.text == Key.PageDown) {
+                    root.scroll-to(root.offset + (event.text == Key.DownArrow ? 64px : 640px)); return accept;
+                }
+                if (event.text == Key.UpArrow || event.text == Key.PageUp) {
+                    root.scroll-to(root.offset - (event.text == Key.UpArrow ? 64px : 640px)); return accept;
+                }
+                if (event.text == Key.Home) { root.scroll-to(0px); return accept; }
+            }
+            reject
+        }
+    }
+
+    Rectangle {
+        x: 0px; width: 208px;
+        background: #27272b;
+        Text { x: 19px; y: 16px; height: 32px; text: "Lakomics"; font-size: 19px; font-weight: 700; color: #f5f5f7; }
+        Text { x: 20px; y: 64px; height: 24px; text: "저장한 날짜"; color: #b0b0b8; }
+        for i in 18: Rectangle {
+            private property <int> index: root.first-day + i;
+            y: 98px + i * 35px; x: 10px; width: 188px; height: 32px; border-radius: 4px;
+            background: index == root.day ? #414147 : date-hit.has-hover ? #333338 : transparent;
+            Text { x: 10px; text: root.days[parent.index]; color: #f5f5f7; vertical-alignment: center; }
+            Text { x: 138px; width: 36px; text: root.tiles.length; color: #b0b0b8; horizontal-alignment: right; vertical-alignment: center; }
+            date-hit := TouchArea { mouse-cursor: pointer; clicked => { root.scroll-to(parent.index * root.group-height); } }
+        }
+        Text { x: 19px; y: 751px; height: 28px; text: root.failed ? "이미지 로드 실패" : "테스트 자료  ·  로컬"; color: #b0b0b8; }
+    }
+    Text { x: 226px; y: 17px; height: 30px; text: "모든 에셋"; color: #f5f5f7; font-weight: 700; font-size: 19px; }
+    Text { x: 226px; y: 52px; height: 24px; text: "전체  " + (root.tiles.length * root.days.length); color: #b0b0b8; }
+    Text { x: 766px; y: 34px; width: 330px; height: 24px; horizontal-alignment: right; text: "더블 클릭으로 열기    ·    방향키로 이동"; color: #b0b0b8; }
+    Action { x: 1120px; y: 28px; width: 140px; height: 36px; active: root.private-mode; label: root.private-mode ? "비공개 해제   F8" : "비공개 모드   F8"; trigger => { root.toggle-privacy(); } }
+
+    grid := TouchArea {
+        x: 208px; y: 87px; width: parent.width - self.x; height: parent.height - self.y;
+        scroll-event(e) => { root.scroll-to(root.offset - e.delta-y); return accept; }
+        Rectangle {
+        clip: true;
+        // Mount only the groups intersecting the viewport and one ahead.
+        for n in 3: Rectangle {
+            private property <int> group: root.day + n;
+            visible: group < root.days.length;
+            x: 16px; y: 4px + group * root.group-height - root.offset;
+            height: root.group-height;
+            Text { x: 0px; y: 0px; height: 44px; text: root.days[parent.group]; color: #f5f5f7; font-weight: 700; vertical-alignment: center; }
+            for tile[i] in root.tiles: Rectangle {
+                private property <int> index: parent.group * root.tiles.length + i;
+                x: tile.left; y: tile.top; width: tile.w; height: tile.h;
+                background: #27272b;
+                private property <bool> masked: root.private-mode || index == root.masked-index;
+                if !masked: Image { width: parent.width; height: parent.height; source: root.previews[parent.index]; image-fit: cover; }
+                if masked: Text { text: "비공개"; color: #b0b0b8; horizontal-alignment: center; vertical-alignment: center; }
+                if !masked && index == root.video-index: Rectangle {
+                    x: 8px; y: parent.height - 30px; width: 54px; height: 22px;
+                    background: #151517dd; border-radius: 4px;
+                    Text { text: "▶  영상"; color: #f5f5f7; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                }
+                if root.selected == index: Rectangle {
+                    x: 8px; y: 8px; width: 19px; height: 19px; border-radius: 10px; background: #f5f5f7;
+                    Text { text: "✓"; color: #1d1d20; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                }
+                TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.selected = parent.index; }
+                    double-clicked => { root.open-at(parent.index); }
+                }
+            }
+        }
+        Rectangle {
+            x: parent.width - 10px; width: 4px; height: 38px;
+            y: (parent.height - self.height) * root.offset / max(1px, root.limit);
+            background: #787880; border-radius: 2px;
+        }
+        }
+    }
+    if root.current >= 0: Rectangle {
+        background: #111113;
+        clip: true;
+        if !root.hidden-item && !root.video: Image {
+            width: parent.width * root.zoom; height: (parent.height - 60px) * root.zoom;
+            x: (parent.width - self.width) / 2 + root.dx;
+            y: (parent.height - self.height) / 2 + root.dy + 30px;
+            source: root.original; image-fit: contain;
+        }
+        if root.video && !root.hidden-item: Image {
+            y: 56px; width: parent.width; height: parent.height - self.y;
+            source: root.frame-number > 0 ? root.video-frame : root.previews[root.video-index];
+            image-fit: contain;
+        }
+        if root.hidden-item || (root.video && root.video-error): Text {
+            text: root.hidden-item ? "비공개" : "영상을 재생할 수 없어요";
+            color: #f5f5f7; horizontal-alignment: center; vertical-alignment: center;
+        }
+        drag := TouchArea {
+            private property <length> start-x;
+            private property <length> start-y;
+            clicked => { if (root.video && !root.hidden-item) { root.paused = !root.paused; } }
+            mouse-cursor: root.zoom > 1 ? move : default;
+            pointer-event(e) => {
+                if (e.kind == PointerEventKind.down) { start-x = self.mouse-x - root.dx; start-y = self.mouse-y - root.dy; }
+            }
+            moved => {
+                if (self.pressed && root.zoom > 1) {
+                    root.dx = clamp(self.mouse-x - start-x, -self.width * (root.zoom - 1) / 2, self.width * (root.zoom - 1) / 2);
+                    root.dy = clamp(self.mouse-y - start-y, -self.height * (root.zoom - 1) / 2, self.height * (root.zoom - 1) / 2);
+                }
+            }
+            scroll-event(e) => {
+                if (e.modifiers.control) { root.magnify(Math.exp(e.delta-y / 500px)); }
+                else { root.open-at(root.current + (e.delta-y > 0px ? -1 : 1)); }
+                return accept;
+            }
+        }
+        Rectangle {
+            y: 0px; height: 56px; background: #1d1d20;
+            Action { x: 14px; y: 10px; width: 80px; height: 36px; label: "‹  목록"; trigger => { root.close-viewer(); } }
+            Text { x: 110px; text: (root.current + 1) + "   /   " + (root.tiles.length * root.days.length); color: #f5f5f7; vertical-alignment: center; }
+            Action { x: 680px; y: 10px; width: 60px; height: 36px; label: "이전"; trigger => { root.open-at(root.current - 1); } }
+            if !root.hidden-item: Action {
+                x: 742px; y: 10px; width: 100px; height: 36px;
+                label: root.video ? (root.paused ? "재생" : "일시 정지") : round(root.zoom * 100) + "%";
+                trigger => { if (root.video) { root.paused = !root.paused; } else { root.magnify(0.1); } }
+            }
+            Action { x: 844px; y: 10px; width: 60px; height: 36px; label: "다음"; trigger => { root.open-at(root.current + 1); } }
+            Action { x: 932px; y: 10px; width: 140px; height: 36px; active: root.private-mode; label: root.private-mode ? "비공개 해제   F8" : "비공개 모드   F8"; trigger => { root.toggle-privacy(); } }
+            Action { x: 1144px; y: 10px; width: 116px; height: 36px; label: "닫기   Esc"; trigger => { root.close-viewer(); } }
+        }
+    }
+    caption := Caption {
+        visible: root.current >= 0 && !root.hidden-item;
+        x: 210px; y: 10px; width: 335px; height: 36px;
+        value: self.visible ? root.titles[root.current] : "";
+        save(title) => { root.rename-item(root.current, title); }
+        finished => { keys.focus(); }
+        privacy => { root.toggle-privacy(); }
+        refresh => { root.refresh-item(root.current); }
+    }
+    if root.current >= 0 && !root.hidden-item: Action {
+        x: 550px; y: 10px; width: 110px; height: 36px;
+        label: "새로 고침   F5";
+        trigger => { root.refresh-item(root.current); }
+    }
+}

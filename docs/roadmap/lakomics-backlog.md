@@ -26,6 +26,11 @@ Added 2026-11-10 at `57c2a35e`: [`PERF-AUDIT-20261110`](#perf-audit-20261110) he
 
 `LINUX-DESKTOP-001` stays (the user still uses Linux); other low-priority and held items keep their recorded order.
 
+<a id="native-ui-001"></a>
+## NATIVE-UI-001 — Shared native UI feasibility (2026-12-15)
+
+`PARTIAL` · [PC first, then tablet](shared-native-ui.md#windows-pilot-results). Both Windows trials preserved the return position across three passes over 1,008 image pairs. The Rust gallery used less private memory in this trial. The [mixed gallery check](shared-native-ui.md#mixed-gallery-follow-up-on-windows) covers masking, silent playback, Korean composition replay and local title refresh. The user confirmed Korean input on Windows. Verify privacy on resume and displayed frames before expanding to Linux or the Galaxy Tab. Production adoption remains open.
+
 ## Waiting on the user (device/native checks)
 
 User rule (2026-10-12): a device/native check the user does not mention afterwards counts as passed. The checks listed here on 2026-10-12 (AV interactions, 더보기/휴지통, tablet Collections header and live Kakao, tablet similarity apply, Windows natural-language search, tablet content search after nightly captioning, character candidate-group output) are therefore treated as accepted; reopen one only when the user reports a problem.

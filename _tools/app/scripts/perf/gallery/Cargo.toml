@@ -1,0 +1,38 @@
+[package]
+name = "gallery-trial"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[features]
+default = ["baseline"]
+baseline = ["dep:tao", "dep:wry"]
+native = ["dep:slint", "dep:futures-channel", "dep:i-slint-core", "fixtures"]
+fixtures = ["dep:image"]
+
+[[bin]]
+name = "gallery-fixture"
+path = "src/bin/gallery-fixture.rs"
+required-features = ["fixtures"]
+
+[[bin]]
+name = "gallery-trial"
+path = "src/main.rs"
+required-features = ["baseline"]
+
+[[bin]]
+name = "gallery-native"
+path = "src/native.rs"
+required-features = ["native"]
+
+[dependencies]
+# Replay the pinned Winit backend's preedit and commit events in the input check.
+i-slint-core = { version = "=1.19.1", default-features = false, optional = true }
+futures-channel = { version = "0.3", optional = true }
+tao = { version = "0.35.3", optional = true }
+wry = { version = "0.55.1", default-features = false, optional = true }
+slint = { version = "=1.19.1", default-features = false, features = ["std", "backend-winit", "renderer-femtovg", "compat-1-2"], optional = true }
+image = { version = "0.25.10", default-features = false, features = ["jpeg"], optional = true }
+
+[build-dependencies]
+image = { version = "0.25.10", default-features = false, features = ["jpeg"] }

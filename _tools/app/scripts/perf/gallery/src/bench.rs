@@ -1,0 +1,186 @@
+//! Drive the disk fixture with the same scroll, hold and reset phases as journey.js.
+use super::{scenario::press, Trial};
+use futures_channel::oneshot;
+use slint::{
+    platform::{Key, PointerEventButton, WindowEvent},
+    ComponentHandle, LogicalPosition, Model, RenderingState, Timer,
+};
+use std::{
+    cell::Cell,
+    fs::File,
+    io::Write,
+    path::PathBuf,
+    rc::Rc,
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+pub(super) async fn delay(ms: u64) {
+    let (tx, rx) = oneshot::channel();
+    Timer::single_shot(Duration::from_millis(ms), move || {
+        let _ = tx.send(());
+    });
+    rx.await.unwrap();
+}
+
+async fn ready(app: &Trial, predicate: impl Fn() -> bool) {
+    let start = Instant::now();
+    while !predicate() {
+        assert!(
+            !app.get_failed() && start.elapsed() < Duration::from_secs(7),
+            "Image did not load"
+        );
+        delay(8).await;
+    }
+}
+
+fn anchor() -> LogicalPosition {
+    LogicalPosition::new(830., 210.)
+}
+
+async fn zoom(app: &Trial, index: i32) {
+    assert_eq!(app.get_current(), index);
+    press_control_wheel(app);
+    assert!((app.get_zoom() - 0.48_f32.exp()).abs() < 0.001);
+    ready(app, || app.get_loaded() == index).await;
+    let size = app.get_original().size();
+    let expected = if index == 320 {
+        (2800, 2100)
+    } else {
+        (2160, 2880)
+    };
+    assert_eq!((size.width, size.height), expected);
+}
+
+fn press_control_wheel(app: &Trial) {
+    let dispatch = |e| app.window().dispatch_event(e);
+    dispatch(WindowEvent::KeyPressed {
+        text: Key::Control.into(),
+    });
+    dispatch(WindowEvent::PointerScrolled {
+        position: anchor(),
+        delta_x: 0.,
+        delta_y: 240.,
+    });
+    dispatch(WindowEvent::KeyReleased {
+        text: Key::Control.into(),
+    });
+}
+
+pub fn run(app: &Trial, folder: PathBuf) {
+    let deadline = app.as_weak();
+    Timer::single_shot(Duration::from_secs(150), move || {
+        if let Some(window) = deadline.upgrade() {
+            let _ = window.hide();
+        }
+    });
+    let mut phases = File::create_new(folder.join("phase.log")).unwrap();
+    let mut result = File::create_new(folder.join("journey.csv")).unwrap();
+    writeln!(
+        result,
+        "pass,scrollMs,uniqueThumbs,thumbDecodes,firstOpenMs,nextOpenMs,returnOffset"
+    )
+    .unwrap();
+    let mut phase = move |name: &str| {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_millis();
+        writeln!(phases, "{now} {name}").unwrap();
+    };
+    let pending = Rc::new(Cell::new(None::<oneshot::Sender<()>>));
+    let signal = pending.clone();
+    app.window()
+        .set_rendering_notifier(move |state, _| {
+            if matches!(state, RenderingState::AfterRendering) {
+                if let Some(tx) = signal.take() {
+                    let _ = tx.send(());
+                }
+            }
+        })
+        .unwrap();
+    let view = app.clone_strong();
+    slint::spawn_local(async move {
+        let app = &view;
+        let dispatch = |e| app.window().dispatch_event(e);
+        let thumb = |i| {
+            app.get_previews()
+                .row_data(i)
+                .is_some_and(|image| image.size().width > 0)
+        };
+        ready(app, || thumb(0)).await;
+        phase("idle");
+        delay(2500).await;
+        for pass in 1..=3 {
+            phase(&format!("scroll-{pass}"));
+            let start = Instant::now();
+            for (count, delta) in [(500, -72.), (340, 72.)] {
+                for _ in 0..count {
+                    let (tx, rx) = oneshot::channel();
+                    pending.set(Some(tx));
+                    dispatch(WindowEvent::PointerScrolled {
+                        position: anchor(),
+                        delta_y: delta,
+                        delta_x: 0.,
+                    });
+                    app.window().request_redraw();
+                    rx.await.unwrap();
+                }
+                if delta < 0. {
+                    assert_eq!(app.get_offset(), 36000.);
+                    ready(app, || thumb(1007)).await;
+                }
+            }
+            let elapsed = start.elapsed().as_millis();
+            delay(400).await;
+            assert_eq!(app.get_offset(), 11520.);
+            assert!(thumb(320) && thumb(321));
+            assert_eq!(app.get_unique_thumbs(), 1008);
+            assert!(!app.get_failed());
+            phase(&format!("viewer-{pass}"));
+            let position = anchor();
+            let button = PointerEventButton::Left;
+            dispatch(WindowEvent::PointerMoved { position });
+            dispatch(WindowEvent::PointerPressed { position, button });
+            dispatch(WindowEvent::PointerReleased { position, button });
+            assert_eq!(app.get_selected(), 320);
+            let open = Instant::now();
+            press(app, Key::Return);
+            zoom(app, 320).await;
+            let first = open.elapsed().as_millis();
+            delay(1200).await;
+            let open = Instant::now();
+            press(app, Key::RightArrow);
+            zoom(app, 321).await;
+            let second = open.elapsed().as_millis();
+            delay(1200).await;
+            assert_eq!(app.get_full_decodes(), pass * 6);
+            press(app, Key::Escape);
+            phase(&format!("return-{pass}"));
+            delay(2500).await;
+            assert_eq!(app.get_current(), -1);
+            assert_eq!(app.get_original().size().width, 0);
+            assert!(app
+                .get_full_images()
+                .iter()
+                .all(|image| image.size().width == 0));
+            assert_eq!(app.get_offset(), 11520.);
+            writeln!(
+                result,
+                "{pass},{elapsed},{},{},{first},{second},{}",
+                app.get_unique_thumbs(),
+                app.get_thumb_decodes(),
+                app.get_offset()
+            )
+            .unwrap();
+            phase(&format!("reset-{pass}"));
+            app.invoke_scroll_to(0.);
+            delay(650).await;
+            assert!(thumb(0));
+        }
+        phase("idle-end");
+        delay(6000).await;
+        phase("done");
+        app.hide().unwrap();
+    })
+    .unwrap();
+}
