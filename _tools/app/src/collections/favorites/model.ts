@@ -55,6 +55,35 @@ export function favoriteScopes(targets: CharacterTarget[], classifications: Clas
     .map(folder => ({ value: folder.id, label: folder.name, count: counts.get(folder.id)! }))];
 }
 
+export type FavoriteFilter = { scope: string; series?: string };
+
+/** Keep the series list stable while narrowing the grid inside one container. */
+export function favoriteIndex(targets: CharacterTarget[], entries: FavoriteEntry[], folders: ClassificationEntry[],
+  filter: FavoriteFilter, seriesName: (target: CharacterTarget, entry: FavoriteEntry) => string | undefined, today: Date) {
+  const scopes = favoriteScopes(targets, folders);
+  const scope = scopes.some(option => option.value === filter.scope) ? filter.scope : "all";
+  const byId = new Map(entries.map(entry => [entry.characterId, entry]));
+  const groups = new Map<string, { value: string; label: string; count: number }>();
+  const rows = targets.filter(target => scope === "all" || containerId(target, folders) === scope).map(target => {
+    const entry = byId.get(target.id)!;
+    const label = seriesName(target, entry)?.trim();
+    const value = target.seriesClassificationId ?? `manual:${label}`;
+    if (label) {
+      const group = groups.get(value);
+      if (group) group.count++;
+      else groups.set(value, { value, label, count: 1 });
+    }
+    return { target, entry, value };
+  });
+  const series = filter.series && scope === filter.scope ? groups.get(filter.series) : undefined;
+  const visible = series ? rows.filter(row => row.value === series.value) : rows;
+  const birthdays = visible.flatMap(({ target, entry }) => {
+    const days = birthdayDays(entry.profile?.birthMonth, entry.profile?.birthDay, today);
+    return days == null ? [] : [{ target, entry, days }];
+  }).sort((a, b) => a.days - b.days);
+  return { scopes, scope, groups: [...groups.values()], series, visible, birthdays };
+}
+
 /** Replace only the visible slots. Hidden entries (including deleted characters) keep their places. */
 export function reorderCommand(entries: FavoriteEntry[], visibleIds: readonly string[], reorderedIds: readonly string[]): FavoriteCommand | null {
   if (visibleIds.length !== reorderedIds.length || new Set(reorderedIds).size !== visibleIds.length

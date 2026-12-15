@@ -2,6 +2,9 @@ import {useCallback,useEffect,useMemo,useRef,useState,type MutableRefObject,type
 import {EllipsisHorizontalIcon,InformationCircleIcon,PencilIcon,PlusIcon} from '@heroicons/react/24/outline';
 import {useLongPress} from '../../src/shared/useLongPress';
 import {BusyLabel} from '../../src/shared/ui/BusyLabel';
+import {useLocalDayClock} from '../../src/shared/useLocalDayClock';
+import {FavoriteIndex} from '../../src/collections/favorites/FavoriteIndex';
+import {favoriteIndex,type FavoriteFilter} from '../../src/collections/favorites/model';
 import {createKoreanMatcher} from '../../src/shared/koreanSearch';
 import type {FavoriteEntry} from '../../src/library/types';
 import {Overlay} from '../Overlay';
@@ -32,7 +35,9 @@ function CharacterCard({entry,node,index,series,onOpen,onActions}:{entry:Favorit
 export function FavoriteCharacters({open,covered,active,onClose,backRef,onOpenFolder,onOpenWork,cover}:{open:boolean;covered:boolean;active:boolean;onClose():void;backRef:MutableRefObject<(()=>boolean)|null>;onOpenFolder(node:CharacterNode):void;onOpenWork(id:string):void;cover(work:CollectionSummary,revision:string):ReactNode}) {
   const favorites=useFavorites(open&&active);
   const [source,setSource]=useState<{index:CharacterIndex;folders:ClassificationList['items']}|null>(null),[sourceError,setSourceError]=useState(''),[sourceBusy,setSourceBusy]=useState(false),[retry,setRetry]=useState(0);
-  const [scope,setScope]=useState('all'),[sheet,setSheet]=useState<'add'|'link'|'actions'|'cover'|'edit'|null>(null),[subject,setSubject]=useState<string|null>(null);
+  const [filter,setFilter]=useState<FavoriteFilter>({scope:'all'});
+  const scroll=useRef<HTMLDivElement>(null);
+  const [sheet,setSheet]=useState<'add'|'link'|'actions'|'cover'|'edit'|null>(null),[subject,setSubject]=useState<string|null>(null);
   const hero=useFavoriteHero(),{selected}=hero;
   const [linkDestination,setLinkDestination]=useState<{from:string;id:string}|null>(null);
   const selectedId=linkDestination&&selected===linkDestination.from&&favorites.document?.entries.some(entry=>entry.characterId===linkDestination.id)?linkDestination.id:hero.displayed;
@@ -67,11 +72,10 @@ export function FavoriteCharacters({open,covered,active,onClose,backRef,onOpenFo
   const folders=useMemo(()=>favoriteFolders(source?.folders??[]),[source?.folders]);
   const targets=useMemo(()=>source?indexFavoriteTargets(source.index,favorites.document?.entries??[]):[],[source?.index,favorites.document]);
   const entries=source?visibleFavorites(favorites.document?.entries??[],source.index):[];
-  const scopes=favoriteScopes(targets,folders);
-  const currentScope=scopes.some(option=>option.value===scope)?scope:'all';
-  const visible=entries.filter(entry=>currentScope==='all'||containerId(targets.find(target=>target.id===entry.characterId)!,folders)===currentScope);
   const index=source?.index;
   const series=(node:CharacterNode)=>isManualFavorite(node.sourceId)?favorites.document?.entries.find(entry=>entry.characterId===node.sourceId)?.seriesName??'':index?.nodes.find(item=>item.kind==='series'&&item.sourceId===node.seriesId)?.name??source?.folders.find(folder=>folder.id===node.seriesId)?.name??'';
+  const navigation=favoriteIndex(targets,entries,folders,filter,(target,entry)=>series(favoriteNode(index!,target.id,entry)!),useLocalDayClock());
+  const visible=navigation.visible.map(row=>row.entry);
   const current=entries.find(entry=>entry.characterId===selectedId),actionEntry=entries.find(entry=>entry.characterId===subject);
   const node=current&&index?favoriteNode(index,current.characterId,current):undefined,actionNode=actionEntry&&index?favoriteNode(index,actionEntry.characterId,actionEntry):undefined;
   useEffect(()=>{
@@ -103,13 +107,19 @@ export function FavoriteCharacters({open,covered,active,onClose,backRef,onOpenFo
   };
   const error=favorites.error||sourceError;
   return <>
-    <div ref={hero.grid} className="favorite-layer"><Overlay retainLayout open={open} covered={covered||!active||!!selected} title="캐릭터" count={entries.length} onClose={close} headerActions={<IconButton label="캐릭터 추가" icon={PlusIcon} onClick={()=>setSheet('add')}/> }>
-      <div className="favorite-scroll" inert={!!hero.pending||undefined}>
+    <div ref={hero.grid} className="favorite-layer"><Overlay retainLayout open={open} covered={covered||!active||!!selected} title="캐릭터" count={visible.length} onClose={close} headerActions={<IconButton label="캐릭터 추가" icon={PlusIcon} onClick={()=>setSheet('add')}/> }>
+      <div className="favorite-browser" inert={!!hero.pending||undefined}>
+      <aside>{index&&favorites.document&&<FavoriteIndex index={navigation} onFilter={next=>{setFilter(next);if(scroll.current)scroll.current.scrollTop=0;}}
+        onOpen={target=>hero.open(target.id)} portrait={({entry,target})=>{
+          const id=entry.coverAssetId??target.thumbnailAssetId;
+          return id&&<CharacterImage id={id} y={entry.coverY} rating={index.contentRatings?.[id]}/>;
+        }}/>}</aside>
+      <div className="favorite-scroll" ref={scroll}>
         {error&&<p className="inline-error" role="alert">{error}<Button variant="ghost" onClick={()=>{favorites.refresh();setRetry(n=>n+1);}}>다시 시도</Button></p>}
         <BusyLabel busy={favorites.busy||sourceBusy||!!hero.pending} delay={400}><p className="hint" role="status">불러오는 중…</p></BusyLabel>
-        <SegmentedControl fullWidth label="분류함" options={scopes} value={currentScope} onChange={setScope}/>
         {index&&favorites.document&&<div className="favorite-grid">{visible.map(entry=>{const node=favoriteNode(index,entry.characterId,entry)!;return <CharacterCard key={entry.characterId} entry={entry} node={node} index={index} series={series(node)} onOpen={()=>hero.open(entry.characterId)} onActions={()=>{setSubject(entry.characterId);setSheet('actions');}}/>;})}</div>}
         {favorites.document&&source&&!sourceBusy&&!visible.length&&<EmptyState inline title="고른 캐릭터가 없습니다"/>}
+      </div>
       </div>
     </Overlay></div>
     <div ref={hero.detail} className="favorite-layer"><Overlay preparing={!!hero.pending} noMotion={hero.noMotion} open={open&&!!current&&!!node} covered={covered||!active} title={node?.name??'캐릭터'} onClose={hero.close} onBack={hero.close} headerActions={<><IconButton label="정보 편집" icon={PencilIcon} onClick={()=>{setSubject(current?.characterId??null);setSheet('edit');}}/><IconButton label="캐릭터 더보기" icon={EllipsisHorizontalIcon} onClick={()=>{setSubject(current?.characterId??null);setSheet('actions');}}/></>}>

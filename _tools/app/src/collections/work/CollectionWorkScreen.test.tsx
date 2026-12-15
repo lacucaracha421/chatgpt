@@ -25,12 +25,12 @@ function value(av = false): CollectionWorkData {
 function callbacks(): WorkActions {
   return { onClose: vi.fn(), onStep: vi.fn(), onEdit: vi.fn(), onShowcase: vi.fn(), onManage: () => [], onSave: vi.fn().mockImplementation(async (collection, edit) => ({ ...defaultRecord(collection), [edit.field === "myScore" ? "myScore" : edit.field]: edit.value })), onOpenPerson: vi.fn(), onOpenCollection: vi.fn(), onCopyCode: vi.fn() };
 }
-it.each(["av", "game", "movie"] as const)("uses only AV's shown case front for the shared backdrop (%s)", async type => {
+it.each(["av", "game", "movie"] as const)("uses the front as the default background without hero art and masks it in private (%s)", async type => {
   const base = value(type === "av");
   const data = {...base, collection: {...base.collection, type}};
   const {container, rerender} = view(data);
   const image = container.querySelector<HTMLImageElement>(".work-backdrop img");
-  if (type !== "av") { expect(image).toBeNull(); return; }
+  expect(screen.getByRole("button", { name: "아트워크" })).toHaveAttribute("aria-pressed", "true");
   expect(image).toHaveAttribute("src", data.case.front);
   expect(image).not.toHaveClass("is-painted");
   await act(async () => fireEvent.load(image!));
@@ -171,7 +171,7 @@ describe("merged work screen", () => {
     rerender(<PrivacyProvider privacyMode={false} setPrivacyMode={vi.fn()}><CollectionWorkScreen data={second} pending={false} actions={actions} /></PrivacyProvider>);
     expect(screen.getByRole("heading", { name: "게임 하나" })).toBeInTheDocument();
     expect(container.querySelector('.work-surface:not([aria-hidden="true"])')).toHaveAttribute("inert");
-    const incoming = container.querySelector<HTMLImageElement>('img[src="/next"]')!;
+    const incoming = container.querySelector<HTMLImageElement>('.k-front img[src="/next"]')!;
     let decode!: () => void; Object.defineProperty(incoming, "decode", { value: () => new Promise<void>(resolve => { decode = resolve; }) });
     fireEvent.load(incoming); expect(screen.getByRole("heading", { name: "게임 하나" })).toBeInTheDocument();
     await act(async () => decode());
@@ -375,7 +375,7 @@ it("holds a film's painted cover until the next film decodes without remounting"
   rerender(<PrivacyProvider privacyMode={false} setPrivacyMode={vi.fn()}><CollectionWorkScreen data={second} pending={false} actions={actions} /></PrivacyProvider>);
   expect(painted).toBeVisible();
   expect(screen.getByRole("heading", { name: "영화 하나" })).toBeInTheDocument();
-  const incoming = container.querySelector<HTMLImageElement>('img[src="/film-next"]')!;
+  const incoming = container.querySelector<HTMLImageElement>('.k-front img[src="/film-next"]')!;
   let decoded!: () => void; Object.defineProperty(incoming, "decode", { value: () => new Promise<void>(resolve => { decoded = resolve; }) });
   fireEvent.load(incoming); expect(screen.getByRole("heading", { name: "영화 하나" })).toBeInTheDocument();
   await act(async () => decoded());
@@ -557,9 +557,9 @@ it('retains the existing PC case turn state when reusing a painted surface, whil
   const angle = original.getAttribute('data-angle');
   const show = (id: string) => rerender(<PrivacyProvider privacyMode={false} setPrivacyMode={vi.fn()}><CollectionWorkScreen data={{...base, collection: {...base.collection, id}, case: {...base.case, title: id, front: `/${id}`}}} pending={false} actions={actions}/></PrivacyProvider>);
   show('two');
-  await act(async () => fireEvent.load(container.querySelector('img[src="/two"]')!));
+  await act(async () => fireEvent.load(container.querySelector('.k-front img[src="/two"]')!));
   show('three');
-  const incoming = container.querySelector('img[src="/three"]')!;
+  const incoming = container.querySelector('.k-front img[src="/three"]')!;
   expect(screen.getByRole('heading', {name: 'two'})).toBeInTheDocument();
   expect(incoming).not.toBeVisible();
   await act(async () => fireEvent.load(incoming));
@@ -598,7 +598,7 @@ describe("case sounds", () => {
     expect(play.mock.calls).toEqual([["sw2", "open"]]);
     const second = { ...first, collection: { ...fixtureWork, id: "game-2", name: "게임 둘", platforms: "PS5" }, case: { ...first.case, title: "게임 둘", front: "/next", platform: "ps5" as const }, position: 3 };
     rerender(<PrivacyProvider privacyMode={false} setPrivacyMode={vi.fn()}><CollectionWorkScreen data={second} pending={false} actions={actions} /></PrivacyProvider>);
-    await act(async () => fireEvent.load(container.querySelector('img[src="/next"]')!));
+    await act(async () => fireEvent.load(container.querySelector('.k-front img[src="/next"]')!));
     expect(screen.getByRole("heading", { name: "게임 둘" })).toBeInTheDocument();
     act(() => vi.advanceTimersByTime(2000));
     expect(play.mock.calls).toEqual([["sw2", "open"]]);
@@ -669,6 +669,7 @@ it("returns from focus to the same open case and artwork background without clos
   const { actions, container } = view();
   const user = userEvent.setup();
   const object = screen.getByRole("group", { name: "케이스" });
+  fireEvent.click(screen.getByRole("button", { name: "스튜디오" }));
   expect(screen.getByRole("button", { name: "스튜디오" })).toHaveAttribute("aria-pressed", "true");
   fireEvent.click(screen.getByRole("button", { name: "아트워크" }));
   expect(container.querySelector(".work-backdrop img")).toHaveAttribute("src", "/front");

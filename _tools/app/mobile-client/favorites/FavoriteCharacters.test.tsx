@@ -62,6 +62,22 @@ it('reorders only visible slots and returns from a character detail before closi
   expect(screen.getByRole('dialog',{name:'캐릭터'})).toBeTruthy();
 });
 
+it('narrows the grid by series and opens a birthday without losing the filter',async()=>{
+  const today=new Date();
+  document.entries[0]!.profile={birthMonth:today.getMonth()+1,birthDay:today.getDate()};
+  const {backRef}=mount();
+  const series=await screen.findByRole('group',{name:'시리즈'});
+  fireEvent.click(within(series).getByRole('button',{name:'작품 2명'}));
+  expect(screen.queryByRole('button',{name:'other · 다른 작품'})).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'a 오늘'}));
+  await screen.findByRole('dialog',{name:'a'});
+  act(()=>{backRef.current?.();});
+  const filter=screen.getByRole('button',{name:'작품 2명'});
+  expect(filter.getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(filter);
+  expect(screen.getByRole('button',{name:'other · 다른 작품'})).toBeTruthy();
+});
+
 it('holds the chosen portrait and crop until 바꾸기 sends one update',async()=>{
   mount();
   const card=await screen.findByRole('button',{name:'a · 작품'});

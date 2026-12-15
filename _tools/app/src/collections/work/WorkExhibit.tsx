@@ -7,7 +7,7 @@ import type { MangaWorkData } from "./MangaBookcase";
 import "./workExhibit.css";
 
 export function useExhibit(privacy: boolean, hasArt: boolean) {
-  const [art, setArt] = useState(false);
+  const [art, setArt] = useState(true);
   const [showArtStrip, setShowArtStrip] = useState(false);
   const [focus, setFocus] = useState(false);
   const available = !privacy && hasArt;

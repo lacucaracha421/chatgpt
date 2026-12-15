@@ -12,14 +12,18 @@ import { Menu } from "../../shared/ui/Menu";
 import { Skeleton } from "../../shared/ui/Skeleton";
 import { Toast } from "../../shared/ui/Toast";
 import { BusyLabel } from "../../shared/ui/BusyLabel";
-import { useSectionDrop } from "../../shared/ui/useSectionDrop";
+import { useGraphite } from "../../layout/AppShell";
+import { useInWorkspaceChrome } from "../../layout/WorkspaceChromeContext";
+import { useLocalDayClock } from "../../shared/useLocalDayClock";
 import { useBackHandler } from "../../shared/navigation/BackNavigation";
 import { movedIds, type OrderMove } from "../../shared/shelfOrder";
 import { VIEW_HERO_ATTRIBUTE } from "../../shared/motion/AreaSwitch";
 import { reducedMotion } from "../../shared/motion/curves";
 import { startViewSwap, viewTransitionRunning, type ViewSwap } from "../../shared/motion/viewSwap";
 import { waitForViewportImages } from "../../shared/motion/viewportImages";
-import { containerId, createFavoriteCommand, favoriteScopes, favoriteTargets, isManualFavorite, linkFavoriteCommand, reorderCommand } from "./model";
+import { createFavoriteCommand, favoriteIndex, favoriteTargets, isManualFavorite, linkFavoriteCommand, reorderCommand, type FavoriteFilter } from "./model";
+import { FavoriteIndex } from "./FavoriteIndex";
+import { FavoritePortrait } from "./FavoritePortrait";
 import { browseFavoriteAssets, type FavoriteCatalog } from "./useFavoriteCatalog";
 import type { useFavoriteCharacters } from "./useFavoriteCharacters";
 import { FavoriteAddPicker } from "./FavoriteAddPicker";
@@ -29,7 +33,7 @@ import { FavoriteGrid } from "./FavoriteGrid";
 import "./favorites.css";
 
 // Reopening a linked work returns to the same character and loaded asset page.
-export const favoritePlaces = new Map<string, { open: boolean; scope: string; detail: { id: string; page: CharacterBrowsePage } | null; scrollTop: number; gridScrollTop?: number }>();
+export const favoritePlaces = new Map<string, FavoriteFilter & { open: boolean; detail: { id: string; page: CharacterBrowsePage } | null; scrollTop: number; gridScrollTop?: number }>();
 
 export function FavoriteCharactersView({ root, state, catalog, catalogError, collections, shortcuts, onBack, onNavigate, onWork, onRefreshCatalog }: {
   root: string; state: ReturnType<typeof useFavoriteCharacters>; catalog: FavoriteCatalog | null; catalogError: string | null;
@@ -37,7 +41,9 @@ export function FavoriteCharactersView({ root, state, catalog, catalogError, col
 }) {
   const place = favoritePlaces.get(root);
   const entries = state.document?.entries ?? [];
-  const [scope, setScope] = useState(place?.scope ?? "all");
+  const workspace = useInWorkspaceChrome();
+  const sidebar = useGraphite() && workspace;
+  const [filter, setFilter] = useState<FavoriteFilter>({ scope: place?.scope ?? "all", series: place?.series });
   const [storedDetail, setDetail] = useState(place?.detail ?? null);
   const [pendingDetail, setPendingDetail] = useState<typeof storedDetail>(null);
   const [linkDestination, setLinkDestination] = useState<{ from: string; id: string; page: CharacterBrowsePage } | null>(null);
@@ -109,14 +115,19 @@ export function FavoriteCharactersView({ root, state, catalog, catalogError, col
     shownDetail.current = detail?.id;
   }, [detail?.id]);
   const targets = favoriteTargets(entries, catalog?.targets ?? []);
-  const scopes = favoriteScopes(targets, catalog?.classifications ?? []);
-  const effectiveScope = scopes.some(option => option.value === scope) ? scope : "all";
-  const visible = targets.filter(target => effectiveScope === "all" || containerId(target, catalog!.classifications) === effectiveScope);
+  const index = favoriteIndex(targets, entries, catalog?.classifications ?? [], filter,
+    (item, saved) => saved.seriesName ?? catalog?.classifications.find(folder => folder.id === item.seriesClassificationId)?.name, useLocalDayClock());
+  const visible = index.visible.map(row => row.target);
+  const chooseFilter = (next: FavoriteFilter) => {
+    setFilter(next);
+    gridScroll.current = 0;
+    if (gridRef.current) gridRef.current.scrollTop = 0;
+  };
   const target = targets.find(item => item.id === detail?.id);
   const entry = entries.find(item => item.characterId === detail?.id);
   const detailTarget = targets.find(item => item.id === displayedDetail?.id);
   const detailEntry = entries.find(item => item.characterId === displayedDetail?.id);
-  const current = useRef({ scope, detail }); current.current = { scope, detail };
+  const current = useRef({ ...filter, detail }); current.current = { ...filter, detail };
   useEffect(() => {
     // Keep DOM references for cleanup: React detaches refs before passive unmount effects.
     const gridScroller = gridRef.current, detailScroller = detailRef.current;
@@ -197,30 +208,38 @@ export function FavoriteCharactersView({ root, state, catalog, catalogError, col
   };
   const add = catalog && <Menu label="캐릭터 추가" open={adding} onOpenChange={setAdding} align="end" triggerClassName="asset-toolbar__quiet-menu" trigger={<><PlusIcon aria-hidden="true" />추가</>} contentClassName="favorite-add-menu" content={<FavoriteAddPicker catalog={catalog} entries={entries} busy={state.busy} onClose={() => setAdding(false)} onAdd={ids => change([{ op: "add", ids }])} onCreate={async name => {
     const saved = await change([createFavoriteCommand(name)]);
-    if (saved) setScope("all");
+    if (saved) chooseFilter({ scope: "all" });
     return saved;
   }} />} />;
-  const sectionDrop = useSectionDrop({ label: "분류함", options: scopes, value: effectiveScope, onChange: setScope,
-    trailing: <>{shortcuts}<div className="collection-shortcuts__end-slot">{add && <><span className="collection-shortcuts__divider" aria-hidden="true" />{add}</>}</div></> }, !target || !entry, "캐릭터");
+  const navigation = catalog && !showingDetail && <div inert={opening || state.busy || undefined}>
+    <FavoriteIndex index={index} onFilter={chooseFilter} onOpen={chosen => void openPage(chosen, "detail")}
+      portrait={({ target, entry }) => <FavoritePortrait coverId={catalog.unavailableAssets.has(entry.coverAssetId ?? "") ? null : entry.coverAssetId}
+        thumbnailId={target.thumbnailAssetId} firstAssetId={catalog.firstAssets[target.id]} coverY={entry.coverY} />} />
+  </div>;
   const message = error ?? state.error ?? catalogError;
   return <section className="favorite-view" aria-label="캐릭터">
-    <ViewToolbar title={target && entry ? target.displayName : "캐릭터"} sectionDrop={target && entry ? undefined : sectionDrop}
+    <ViewToolbar title={target && entry ? target.displayName : "캐릭터"}
       leadingAction={<Button size="icon" variant="ghost" aria-label={detail ? "캐릭터 목록으로 돌아가기" : "컬렉션으로 돌아가기"} onClick={back}><ArrowLeftIcon aria-hidden="true" /></Button>}
-      titleAccessory={!target && <span className="collection-toolbar__count">{targets.length.toLocaleString("ko-KR")}</span>}
+      titleAccessory={!target && <span className="collection-toolbar__count">{visible.length.toLocaleString("ko-KR")}</span>}
       trailingAction={target && entry ? <><Button variant="quiet" size="sm" disabled={editing} onClick={() => setEditing(true)}><PencilIcon aria-hidden="true" />편집</Button><Menu label="캐릭터 더보기" align="end" trigger={<EllipsisHorizontalIcon aria-hidden="true" />} items={menu(target, false)} /></> : undefined}
-      chrome={{}} />
+      chrome={{ navigation: sidebar ? navigation : null }} />
     <div className="favorite-view__body">
       <div className="favorite-view__scroll" ref={detailRef} data-motion-view="favorite-detail" style={{ visibility: showingDetail ? undefined : "hidden", opacity: showingDetail ? undefined : 0 }} inert={!showingDetail || undefined} aria-hidden={!showingDetail || undefined}>
       {detailTarget && detailEntry && displayedDetail && catalog && <FavoriteDetail target={detailTarget} entry={detailEntry} catalog={catalog} initialPage={displayedDetail.page} collections={collections} editing={editing} busy={state.busy}
         onEdit={setEditing} onSave={save} onCover={() => void openPage(detailTarget, "cover")} onFolder={() => folder(detailTarget)} linkPicker={<Menu label="에셋 캐릭터와 연결" open={linking} onOpenChange={setLinking} trigger="에셋 캐릭터와 연결" contentClassName="favorite-add-menu" content={<FavoriteAddPicker catalog={catalog} entries={entries} busy={opening || state.busy} onClose={() => setLinking(false)} onLink={link} />} />} onWork={work => {
-          favoritePlaces.set(root, { open: true, scope, detail, scrollTop: detailRef.current?.scrollTop ?? 0, gridScrollTop: gridRef.current?.scrollTop ?? 0 }); onWork(work);
+          favoritePlaces.set(root, { open: true, ...filter, detail, scrollTop: detailRef.current?.scrollTop ?? 0, gridScrollTop: gridRef.current?.scrollTop ?? 0 }); onWork(work);
         }} />}
       </div>
-      <div className="favorite-view__scroll" ref={gridRef} style={{ visibility: showingDetail ? "hidden" : undefined }} inert={showingDetail || undefined} aria-hidden={showingDetail || undefined}>
-        {sectionDrop.inline}
+      <div className="favorite-view__list" style={{ visibility: showingDetail ? "hidden" : undefined }} inert={showingDetail || undefined} aria-hidden={showingDetail || undefined}>
+        {!sidebar && <aside>{navigation}</aside>}
+        <div className="ui-section-bar ui-section-bar--pinned">
+          <div className="ui-section-bar__trailing">{shortcuts}<div className="collection-shortcuts__end-slot">{add && <><span className="collection-shortcuts__divider" aria-hidden="true" />{add}</>}</div></div>
+        </div>
+        <div className="favorite-view__scroll" ref={gridRef}>
         {(!catalog || !state.document) ? (!message && <div className="favorite-grid">{Array.from({ length: 8 }, (_, index) => <Skeleton key={index} className="favorite-skeleton" />)}</div>)
           : !targets.length ? <EmptyState title="캐릭터 목록이 비어 있습니다" action={<Button onClick={() => setAdding(true)}>캐릭터 추가</Button>} />
             : <FavoriteGrid targets={visible} entries={entries} catalog={catalog} disabled={opening || state.busy} menu={menu} onOpen={chosen => void openPage(chosen, "detail")} onOrder={order} />}
+        </div>
       </div>
     </div>
     <span className="favorite-view__busy" role="status"><BusyLabel busy={opening} delay={400}>에셋 확인 중</BusyLabel></span>

@@ -144,13 +144,13 @@ it('does not close the open case after an empty-stage swipe, pinch or vertical s
   expect(object.getAttribute('aria-expanded')).toBe('false');
 });
 
-it.each(['av', 'game', 'movie'] as const)('uses only the AV jacket front as a backdrop (%s) and removes it in privacy mode', async type => {
+it.each(['av', 'game', 'movie'] as const)('uses the front as the default background without hero art and masks it in private (%s)', async type => {
   artwork.urls = {cover: '/front'};
   const item: CollectionDetail = {...manga, id: type, type, selectedWorkArtworkId: 'cover'};
   const options = {item, revision: 'r1', active: true, privacy: false, position: 1, total: 1, score: () => null, onStep: vi.fn(), info: () => null};
   const view = render(<CaseWork {...options}/>);
   const image = view.container.querySelector<HTMLImageElement>('.work-backdrop img');
-  if (type !== 'av') { expect(image).toBeNull(); return; }
+  expect(screen.getByRole('button', {name:'아트워크'})).toHaveAttribute('aria-pressed', 'true');
   expect(image?.getAttribute('src')).toBe('/front');
   expect(image?.className).toBe('');
   await act(async () => fireEvent.load(image!)); expect(image?.className).toBe('is-painted');
