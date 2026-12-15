@@ -32,6 +32,7 @@ work is done there; the application itself is the same React/Vite + Tauri app as
 
 ## Desktop app
 
+- Before a desktop build, close the running Lakomics app. If closing the window leaves it in the system tray, use the tray menu's **종료** action. Wait for the Lakomics process to exit before building so Windows can replace the executable. Leave the app closed unless a launch is requested or needed for an authorized runtime check.
 - For native development run `npm.cmd run tauri -- dev` in `_tools/app/`. Tauri starts Vite on port 1420. Never launch `target\debug\lakomics.exe` directly. Check the package directory, served frontend and native restart before attributing behavior to an edit.
 - For a requested local release run `npm.cmd run tauri -- build` in `_tools/app/`. The [Tauri wrapper](../../_tools/app/scripts/run-tauri.mjs) selects the main binary and [Tauri configuration](../../_tools/app/src-tauri/tauri.conf.json) runs the frontend build. Wait for the command to exit and verify the requested artifacts under `src-tauri/target/release/` and `bundle/` there, allowing for a custom `CARGO_TARGET_DIR`. Report installation or restart separately. A running instance keeps its loaded code.
 - The desktop shortcut "라쿠믹스 릴리즈 빌드" was used for pushed `main`. A local source build needs no Git write. Check the shortcut target before relying on which checkout it builds.
