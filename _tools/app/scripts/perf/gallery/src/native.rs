@@ -3,6 +3,9 @@
 mod audio;
 mod bench;
 mod captions;
+mod desktop_check;
+mod drop_preview;
+mod gallery;
 mod layout;
 mod library;
 mod live;
@@ -11,6 +14,7 @@ mod media;
 mod pc_check;
 mod resume;
 mod video;
+mod window_state;
 
 use slint::ComponentHandle;
 use std::path::PathBuf;
@@ -23,11 +27,16 @@ fn main() -> Result<(), slint::PlatformError> {
     let mut args = std::env::args_os().skip(1);
     let mode = args.next();
     let mode = mode.as_ref().and_then(|arg| arg.to_str());
+    if matches!(mode, None | Some("--library" | "--fixture")) {
+        window_state::restore(&app);
+        drop_preview::attach(&app);
+    } else {
+        app.window().set_size(slint::LogicalSize::new(1280., 800.));
+    }
     if matches!(mode, Some("--library" | "--library-check")) {
         let root = PathBuf::from(args.next().expect("absolute library directory"));
         return live::run(&app, root, mode == Some("--library-check"));
     }
-    let windows = layout::attach(&app, None);
     let fixture = match mode {
         Some("--bench" | "--fixture") => {
             Some(PathBuf::from(args.next().expect("fixture directory")))
@@ -37,11 +46,6 @@ fn main() -> Result<(), slint::PlatformError> {
             path.join("thumbnail-1007.jpg").is_file().then_some(path)
         }),
     };
-    // Preserve the all-image workload for comparison with the browser.
-    if mode != Some("--bench") {
-        app.set_masked_index(2);
-        app.set_video_index(4);
-    }
     let sound = std::env::current_exe()
         .unwrap()
         .with_file_name("gallery-sound.mp4");
@@ -57,9 +61,11 @@ fn main() -> Result<(), slint::PlatformError> {
         sound.with_file_name("gallery-clip.mp4")
     };
     let _playback = video::attach(&app, clip);
-    captions::attach(&app);
-    loader::attach(&app, fixture, None, windows);
+    gallery::sample(&app, fixture, mode == Some("--bench"));
     match mode {
+        Some("--desktop-check") => {
+            desktop_check::run(&app, args.next().expect("snapshot folder").into())
+        }
         Some("--check") => scenario::run(&app, args.next().expect("snapshot folder").into()),
         Some("--pc-check") => pc_check::run(&app, args.next().expect("snapshot folder").into()),
         Some("--resume-check") => resume::run(&app, args.next().expect("snapshot folder").into()),

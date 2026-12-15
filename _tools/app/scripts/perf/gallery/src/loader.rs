@@ -1,18 +1,20 @@
 //! Keep layout metadata for the full gallery but decoded thumbnails only near the viewport.
-use super::{layout::Windows, library::Item, media, Trial};
+use super::{
+    layout::{Images, Windows},
+    media, Trial,
+};
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 use std::{
     cell::Cell,
     path::{Path, PathBuf},
     rc::Rc,
     sync::{
-        atomic::{AtomicI32, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc, Arc,
     },
 };
 
 const PER_DAY: usize = 28;
-type Catalog = Option<Arc<Vec<Item>>>;
 
 fn hidden(app: &Trial, id: i32) -> bool {
     app.get_private_mode() || id == app.get_masked_index()
@@ -24,24 +26,30 @@ fn allow_original(app: &Trial, id: i32) -> bool {
 
 fn decode(
     root: Option<&Path>,
-    catalog: Option<&[Item]>,
+    source: &Images,
     id: usize,
     original: bool,
 ) -> image::ImageResult<SharedPixelBuffer<Rgb8Pixel>> {
     let kind = if original { "asset" } else { "thumbnail" };
     let data;
-    let bytes = if let Some(items) = catalog {
-        data = items[id].bytes(original)?;
-        &data[..]
-    } else if let Some(root) = root {
-        data = std::fs::read(root.join(format!("{kind}-{id}.jpg")))?;
-        &data[..]
-    } else {
-        let (full, thumb) = media::PAIRS[id % PER_DAY];
-        if original {
-            full
-        } else {
-            thumb
+    let bytes = match source {
+        Images::Catalog(items) => {
+            data = items[id].bytes(original)?;
+            &data[..]
+        }
+        Images::Sample(ids) => {
+            let id = ids[id];
+            if let Some(root) = root {
+                data = std::fs::read(root.join(format!("{kind}-{id}.jpg")))?;
+                &data[..]
+            } else {
+                let (full, thumb) = media::PAIRS[id % PER_DAY];
+                if original {
+                    full
+                } else {
+                    thumb
+                }
+            }
         }
     };
     let rgb = image::load_from_memory(bytes)?.into_rgb8();
@@ -52,35 +60,34 @@ fn decode(
     ))
 }
 
-pub fn attach(app: &Trial, root: Option<PathBuf>, catalog: Catalog, windows: Windows) {
+pub fn attach(app: &Trial, root: Option<PathBuf>, source: Images, windows: Windows) {
     let count = app.get_total() as usize;
-    let ranges = windows.clone();
-    let thumbs = catalog.clone();
-    let pixels = VecModel::from(vec![Image::default(); count]);
-    app.set_previews(ModelRc::from(Rc::new(pixels)));
+    let session = app.get_session();
+    let thumbs = source.clone();
+    app.set_previews(ModelRc::from(Rc::new(VecModel::from(vec![
+        Image::default();
+        count
+    ]))));
     let (send, receive) = mpsc::channel::<(usize, usize)>();
-    let current_day = Arc::new(AtomicI32::new(0));
-    let latest = current_day.clone();
+    let wanted: Arc<Vec<AtomicBool>> =
+        Arc::new((0..count).map(|_| AtomicBool::new(false)).collect());
+    let active = Arc::downgrade(&wanted);
     let visibility = Arc::new(AtomicUsize::new(0));
     let generation = visibility.clone();
+    let generation_for_ui = visibility.clone();
     let weak = app.as_weak();
     let directory = root.clone();
     std::thread::spawn(move || {
         let mut seen = vec![false; count];
-        let mut unique = 0;
-        let mut decoded = 0;
+        let (mut unique, mut decoded) = (0, 0);
         for (epoch, id) in receive {
-            if generation.load(Ordering::Relaxed) != epoch
-                || !ranges[latest.load(Ordering::Relaxed) as usize].contains(&id)
-            {
+            let Some(current) = active.upgrade() else {
+                break;
+            };
+            if generation.load(Ordering::Relaxed) != epoch || !current[id].load(Ordering::Relaxed) {
                 continue;
             }
-            let result = decode(
-                directory.as_deref(),
-                thumbs.as_deref().map(Vec::as_slice),
-                id,
-                false,
-            );
+            let result = decode(directory.as_deref(), &thumbs, id, false);
             if generation.load(Ordering::Relaxed) != epoch {
                 continue;
             }
@@ -91,17 +98,18 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, catalog: Catalog, windows: Win
                     unique += 1;
                 }
             }
-            let active = latest.clone();
-            let visible = ranges.clone();
             let valid = generation.clone();
             if weak
                 .upgrade_in_event_loop(move |app| {
-                    if valid.load(Ordering::Relaxed) != epoch || hidden(&app, id as i32) {
+                    if app.get_session() != session
+                        || valid.load(Ordering::Relaxed) != epoch
+                        || hidden(&app, id as i32)
+                    {
                         return;
                     }
                     app.set_unique_thumbs(unique);
                     app.set_thumb_decodes(decoded);
-                    if visible[active.load(Ordering::Relaxed) as usize].contains(&id) {
+                    if current[id].load(Ordering::Relaxed) {
                         match result {
                             Ok(buffer) => app
                                 .get_previews()
@@ -116,74 +124,70 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, catalog: Catalog, windows: Win
             }
         }
     });
-    let previous = Cell::new((0..0, 0));
     let weak = app.as_weak();
-    let active_day = current_day.clone();
-    let active_epoch = visibility.clone();
+    // Preserve the gallery anchor while the viewer travels beyond its date group.
     app.on_preload(move |day| {
         let app = weak.unwrap();
-        let next = windows[day as usize].clone();
-        let epoch = active_epoch.load(Ordering::Relaxed);
-        let (old, previous_epoch) = previous.replace((next.clone(), epoch));
-        active_day.store(day, Ordering::Relaxed);
+        let next = windows.borrow().get(day as usize).cloned().unwrap_or(0..0);
+        let index = app.get_current();
+        let epoch = visibility.load(Ordering::Relaxed);
         let model = app.get_previews();
-        for id in old.clone().filter(|id| !next.contains(id)) {
-            model.set_row_data(id, Image::default());
-        }
-        for id in next {
-            if hidden(&app, id as i32) {
-                model.set_row_data(id, Image::default());
-            } else if !old.contains(&id)
-                || (epoch != previous_epoch && model.row_data(id).unwrap().size().width == 0)
-            {
-                let _ = send.send((epoch, id));
+        for (id, flag) in wanted.iter().enumerate() {
+            let strip = index >= 0 && (index - id as i32).abs() <= 6;
+            let need = (strip || next.contains(&id)) && !hidden(&app, id as i32);
+            if need != flag.swap(need, Ordering::Relaxed) {
+                if need {
+                    let _ = send.send((epoch, id));
+                } else {
+                    model.set_row_data(id, Image::default());
+                }
             }
         }
     });
-    app.invoke_preload(0);
-
-    attach_viewer(app, root, catalog);
+    app.invoke_preload(app.get_day());
+    attach_viewer(app, root, source, session);
     let weak = app.as_weak();
     app.on_privacy_changed(move |_| {
         let app = weak.unwrap();
-        // The UI has already switched modes. Invalidate queued work even if
-        // the user hides and reveals the same image before its decode finishes.
-        visibility.fetch_add(1, Ordering::Relaxed);
-        app.invoke_preload(current_day.load(Ordering::Relaxed));
+        // A completion from before a hide/reveal cycle must never repopulate the page.
+        generation_for_ui.fetch_add(1, Ordering::Relaxed);
         app.invoke_load(app.get_current());
     });
 }
 
 // Use the desktop viewer's order: current, next, previous and two more ahead.
 // Keep image handles on the UI thread and release them when they leave the window.
-fn attach_viewer(app: &Trial, root: Option<PathBuf>, catalog: Catalog) {
+fn attach_viewer(app: &Trial, root: Option<PathBuf>, source: Images, session: i32) {
     app.set_full_images(ModelRc::from(Rc::new(VecModel::from(vec![
         Image::default();
         app.get_total()
             as usize
     ]))));
+    let life = Arc::new(());
+    let running = Arc::downgrade(&life);
     let (send, receive) = mpsc::channel::<(usize, usize)>();
     let weak = app.as_weak();
     let latest = Arc::new(AtomicUsize::new(0));
     let active = latest.clone();
     std::thread::spawn(move || {
         for (epoch, id) in receive {
+            if running.strong_count() == 0 {
+                break;
+            }
             if active.load(Ordering::Relaxed) != epoch {
                 continue;
             }
-            let result = decode(
-                root.as_deref(),
-                catalog.as_deref().map(Vec::as_slice),
-                id,
-                true,
-            );
+            let result = decode(root.as_deref(), &source, id, true);
             if active.load(Ordering::Relaxed) != epoch {
                 continue;
             }
             let valid = active.clone();
             if weak
                 .upgrade_in_event_loop(move |app| {
-                    if valid.load(Ordering::Relaxed) != epoch || !allow_original(&app, id as i32) {
+                    if app.get_session() != session
+                        || valid.load(Ordering::Relaxed) != epoch
+                        || !allow_original(&app, id as i32)
+                    {
                         return;
                     }
                     match result {
@@ -211,6 +215,8 @@ fn attach_viewer(app: &Trial, root: Option<PathBuf>, catalog: Catalog) {
     let previous_index = Cell::new(-1);
     app.on_load(move |index| {
         let app = weak.unwrap();
+        let _keep = &life;
+        app.invoke_preload(app.get_day());
         let epoch = latest.fetch_add(1, Ordering::Relaxed) + 1;
         let old = previous_index.replace(index);
         let direction = if old >= 0 && index < old { -1 } else { 1 };

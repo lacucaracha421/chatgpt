@@ -1,41 +1,76 @@
+//! Session-only title changes for generated media, keyed by original ID.
 use super::Trial;
-use slint::{Model, ModelRc, SharedString, VecModel};
-use std::{cell::Cell, rc::Rc};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use std::{cell::RefCell, rc::Rc, sync::Arc};
 
-// The synthetic sequence never reorders. Its zero-based index is the stable item ID.
-pub fn attach(app: &Trial) {
-    let count = app.get_total() as usize;
-    let titles: Vec<SharedString> = (1..=count)
-        .map(|id| format!("장면 {id:04}").into())
-        .collect();
-    let titles = Rc::new(VecModel::from(titles));
-    app.set_titles(ModelRc::from(titles.clone()));
+#[derive(Default)]
+pub struct Captions {
+    rows: RefCell<Vec<(SharedString, Option<u32>)>>,
+}
 
-    // None marks an explicit user title, which source refreshes must preserve.
-    let revisions = Rc::new(vec![Cell::new(Some(0_u32)); count]);
-    let edited = titles.clone();
-    let state = revisions.clone();
-    app.on_rename_item(move |index, value| {
-        let index = index as usize;
-        let Some(revision) = state.get(index) else {
-            return;
-        };
-        let value = value.trim();
-        if !value.is_empty() {
-            revision.set(None);
-            edited.set_row_data(index, value.into());
+impl Captions {
+    pub fn new() -> Rc<Self> {
+        Rc::new(Self {
+            rows: RefCell::new(
+                (1..=1008)
+                    .map(|i| (format!("장면 {i:04}").into(), Some(0)))
+                    .collect(),
+            ),
+        })
+    }
+    pub fn search(&self, text: &str, favorite: bool, oldest: bool) -> Arc<Vec<usize>> {
+        let text = text.to_lowercase();
+        let mut ids: Vec<_> = self
+            .rows
+            .borrow()
+            .iter()
+            .enumerate()
+            .filter(|(id, (title, _))| {
+                (!favorite || liked(*id)) && title.to_lowercase().contains(&text)
+            })
+            .map(|(id, _)| id)
+            .collect();
+        if oldest {
+            ids.reverse();
         }
-    });
-    app.on_refresh_item(move |index| {
-        let index = index as usize;
-        let Some(revision) = revisions.get(index) else {
-            return;
-        };
-        if let Some(previous) = revision.get() {
-            let next = previous + 1;
-            revision.set(Some(next));
-            let title = format!("장면 {:04} · 갱신 {next}", index + 1);
-            titles.set_row_data(index, title.into());
-        }
-    });
+        Arc::new(ids)
+    }
+    pub fn bind(self: &Rc<Self>, app: &Trial, ids: Arc<Vec<usize>>) {
+        let rows = self.rows.borrow();
+        let titles: Vec<_> = ids.iter().map(|i| rows[*i].0.clone()).collect();
+        app.set_titles(ModelRc::from(Rc::new(VecModel::from(titles))));
+        let state = self.clone();
+        let edited = ids.clone();
+        let weak = app.as_weak();
+        app.on_rename_item(move |index, title| {
+            if let Some(&id) = edited.get(index as usize) {
+                let name = title.trim();
+                if !name.is_empty() {
+                    state.rows.borrow_mut()[id] = (name.into(), None);
+                    weak.unwrap()
+                        .get_titles()
+                        .set_row_data(index as usize, name.into());
+                }
+            }
+        });
+        let state = self.clone();
+        let weak = app.as_weak();
+        app.on_refresh_item(move |index| {
+            let Some(&id) = ids.get(index as usize) else {
+                return;
+            };
+            let mut rows = state.rows.borrow_mut();
+            if let Some(n) = rows[id].1 {
+                let name: SharedString = format!("장면 {:04} · 갱신 {}", id + 1, n + 1).into();
+                rows[id] = (name.clone(), Some(n + 1));
+                weak.unwrap()
+                    .get_titles()
+                    .set_row_data(index as usize, name);
+            }
+        });
+    }
+}
+
+pub fn liked(id: usize) -> bool {
+    id % 13 == 1
 }

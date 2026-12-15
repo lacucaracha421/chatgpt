@@ -1,0 +1,221 @@
+// Common Graphite button for the gallery and viewer.
+export component Action inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    in property <bool> enabled: true;
+    in property <bool> checkable;
+    in property <string> icon;
+    in property <bool> icon-only;
+    callback trigger();
+    callback shortcut(KeyEvent) -> EventResult;
+
+    accessible-role: button;
+    accessible-label: label;
+    accessible-enabled: enabled;
+    accessible-checkable: checkable;
+    accessible-checked: active;
+    accessible-action-default => { if (enabled) { trigger(); } }
+    forward-focus: keys;
+    border-radius: 7px;
+    border-width: 1px;
+    border-color: enabled && keys.has-focus ? #d4d4da : transparent;
+    background: active ? #424248 : !enabled ? transparent : hit.pressed ? #404047
+        : hit.has-hover ? #343439 : transparent;
+    opacity: enabled ? 1 : 0.5;
+
+    private property <length> inset: icon == "" ? 0px : icon-only ? 16px : 24px;
+    private property <length> start: (self.width - inset - copy.width) / 2;
+    if root.icon != "": Path {
+        x: root.start; y: (root.height - 16px) / 2;
+        width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
+        stroke: root.active ? #f5f5f7 : #d6d6dc;
+        stroke-width: 1.5px;
+        fill: transparent;
+        commands: root.icon;
+    }
+    copy := Text {
+        x: root.start + root.inset;
+        width: root.icon-only ? 0px : min(self.preferred-width, root.width - root.inset - 8px);
+        text: root.icon-only ? "" : root.label;
+        color: root.active ? #f5f5f7 : #d6d6dc;
+        font-size: 13px; font-weight: root.active ? 600 : 500;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    hit := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.trigger(); }
+    }
+    keys := FocusScope {
+        width: 0px;
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if (event.text == Key.Return || event.text == Key.Space) {
+                root.trigger();
+                return accept;
+            }
+            root.shortcut(event)
+        }
+    }
+}
+
+export component Toolbar inherits Rectangle {
+    in property <int> total;
+    in property <bool> library;
+    in property <bool> private-mode;
+    in property <bool> favorite;
+    in property <bool> oldest;
+    in property <string> query;
+    in property <bool> loading;
+    out property <bool> editing: field.has-focus && !private-mode;
+    callback apply(string, bool, bool);
+    callback privacy();
+    callback finished();
+
+    // Keep the committed filter in the host. Only expose it to the input
+    // while the gallery is visible, and discard unfinished edits on blur.
+    private property <string> committed: private-mode ? "" : query;
+    changed committed => { if (!editing) { field.text = committed; } }
+    changed editing => { if (!editing) { field.text = committed; } }
+
+    public function focus-search() {
+        if (!private-mode && !loading) {
+            field.focus();
+            field.select-all();
+        }
+    }
+    public function cancel-search() {
+        if (field.has-focus) {
+            field.text = committed;
+            finished();
+        }
+    }
+    function submit(text: string, favorites: bool, ascending: bool) {
+        if (!private-mode && !loading) {
+            apply(text, favorites, ascending);
+            finished();
+        }
+    }
+    function handle-key(event: KeyEvent) -> EventResult {
+        if (event.text == Key.F8) {
+            root.cancel-search();
+            root.privacy();
+            return accept;
+        }
+        if (event.text == Key.Escape) {
+            field.text = committed;
+            root.finished();
+            return accept;
+        }
+        if (event.modifiers.control && (event.text == "f" || event.text == "F")) {
+            root.focus-search();
+            return accept;
+        }
+        return reject;
+    }
+
+    background: #1d1d20;
+    private property <bool> available: !loading && !private-mode;
+    Text {
+        x: 16px; y: 15px; height: 30px; width: favorites.x - 24px;
+        text: root.library ? "이미지" : "에셋";
+        font-size: 16px; font-weight: 650;
+        color: #f5f5f7; vertical-alignment: center;
+    }
+    Text {
+        x: 16px; y: 46px; height: 22px; width: favorites.x - 24px;
+        text: root.private-mode ? "비공개 모드" : root.loading ? "불러오는 중…"
+            : (root.library ? "일반 등급  ·  " : "") + root.total + "개";
+        color: #b0b0b8; font-size: 12px;
+        overflow: elide; vertical-alignment: center;
+    }
+    favorites := Action {
+        x: order.x - self.width - 8px; y: 29px; height: 28px; width: 98px;
+        icon: "M8 14 L2.2 8.4 C-1.2 4 4.2 -0.2 8 4.1 C11.8 -0.2 17.2 4 13.8 8.4 Z";
+        label: "즐겨찾기"; checkable: true; active: root.favorite;
+        enabled: root.available;
+        trigger => { root.submit(root.query, !root.favorite, root.oldest); }
+        shortcut(event) => { root.handle-key(event) }
+    }
+    order := Rectangle {
+        x: search.x - self.width - 12px; y: 26px; width: 146px; height: 34px;
+        background: #2a2a2e; border-radius: 7px;
+        border-color: #36363a; border-width: 1px;
+        Action {
+            x: 3px; y: 3px; width: 60px; height: 28px;
+            label: "최신순"; checkable: true; active: !root.oldest;
+            enabled: root.available;
+            trigger => { root.submit(root.query, root.favorite, false); }
+            shortcut(event) => { root.handle-key(event) }
+        }
+        Action {
+            x: 63px; y: 3px; width: 80px; height: 28px;
+            label: "오래된순"; checkable: true; active: root.oldest;
+            enabled: root.available;
+            trigger => { root.submit(root.query, root.favorite, true); }
+            shortcut(event) => { root.handle-key(event) }
+        }
+    }
+    search := Rectangle {
+        x: conceal.x - self.width - 12px; y: 26px;
+        width: clamp(root.width - 584px, 168px, 288px); height: 34px;
+        background: #2a2a2e; border-radius: 7px; border-width: 1px;
+        border-color: root.editing ? #d4d4da : focus-hit.has-hover ? #626268 : #44444a;
+        focus-hit := TouchArea {
+            enabled: root.available; mouse-cursor: text;
+            clicked => { root.focus-search(); }
+        }
+        Path {
+            x: 10px; y: 9px; width: 16px; height: 16px;
+            viewbox-width: 16; viewbox-height: 16;
+            stroke: #b0b0b8; stroke-width: 1.5px; fill: transparent;
+            commands: "M11.5 6.5 A5 5 0 1 0 1.5 6.5 A5 5 0 1 0 11.5 6.5 M10 10 L14.5 14.5";
+        }
+        Text {
+            x: 34px; width: parent.width - 44px;
+            visible: root.private-mode || (!root.editing && root.query == "");
+            text: root.private-mode ? "검색 비공개" : root.library ? "제목·파일명·작가 검색" : "제목 검색";
+            color: #b0b0b8; vertical-alignment: center; font-size: 13px;
+        }
+        Rectangle {
+            x: 34px; width: parent.width - 68px;
+            visible: !root.private-mode;
+            clip: true;
+            field := TextInput {
+                enabled: root.available;
+                text: root.committed;
+                single-line: true; accessible-label: "제목 검색";
+                color: #f5f5f7; vertical-alignment: center; font-size: 13px;
+                selection-foreground-color: #1c1c20;
+                selection-background-color: #d4d4da;
+                property <length> shift;
+                width: max(parent.width - 2px, self.preferred-width);
+                x: clamp(shift, parent.width - self.width - 2px, 0px);
+                cursor-position-changed(pos) => {
+                    if (pos.x + self.x < 0px) {
+                        shift = -pos.x;
+                    } else if (pos.x + self.x > parent.width - 2px) {
+                        shift = parent.width - 2px - pos.x;
+                    }
+                }
+                accepted => { root.submit(self.text, root.favorite, root.oldest); }
+                key-pressed(event) => { root.handle-key(event) }
+            }
+        }
+        if !root.private-mode && (field.text != "" || root.query != ""): Action {
+            x: search.width - 31px; y: 3px; width: 28px; height: 28px;
+            label: "검색어 지우기"; enabled: root.available;
+            icon-only: true; icon: "M4 4 L12 12 M12 4 L4 12";
+            trigger => { root.submit("", root.favorite, root.oldest); }
+            shortcut(event) => { root.handle-key(event) }
+        }
+    }
+    conceal := Action {
+        x: root.width - self.width - 18px; y: 29px; width: 132px; height: 28px;
+        label: root.private-mode ? "비공개 해제   F8" : "비공개 모드   F8";
+        active: root.private-mode; checkable: true;
+        trigger => { root.cancel-search(); root.privacy(); }
+        shortcut(event) => { root.handle-key(event) }
+    }
+}

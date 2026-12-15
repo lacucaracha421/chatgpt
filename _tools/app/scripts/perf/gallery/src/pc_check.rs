@@ -124,6 +124,10 @@ pub fn run(app: &Trial, folder: PathBuf) {
         println!("Korean composition replay, refresh, rename, cancel and zoom passed");
 
         key(Key::Escape);
+        // The OS can leave an automation window in the background. Replay
+        // activation here so the normal focus-loss pause doesn't stall the clip.
+        app.window()
+            .dispatch_event(WindowEvent::WindowActiveChanged(true));
         app.invoke_open_at(4);
         wait_for(app, "video", || app.get_frame_number() >= 4).await;
         key(Key::Space);
@@ -136,6 +140,12 @@ pub fn run(app: &Trial, folder: PathBuf) {
         key(Key::Space);
         // The synthetic clip has 96 frames. Cross its loop boundary in the viewer.
         wait_for(app, "resume and loop", || app.get_frame_number() > 96).await;
+        app.window()
+            .dispatch_event(WindowEvent::WindowActiveChanged(false));
+        delay(110).await;
+        assert!(app.get_paused());
+        app.window()
+            .dispatch_event(WindowEvent::WindowActiveChanged(true));
         key(Key::F8);
         assert_eq!(app.get_frame_number(), 0);
         assert_eq!(app.get_video_frame().size().width, 0);

@@ -1,5 +1,5 @@
 //! Read-only local catalog for the standalone PC pilot.
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{params, Connection, OpenFlags};
 use std::{
     fs::{self, File},
     io::{self, Read},
@@ -21,6 +21,21 @@ const CONTENT_RATING_SQL: &str = "CASE WHEN asset.media_kind='video' THEN NULL E
 const CATALOG_ERROR: &str = "Unable to read the local catalog safely.";
 const WAL_ERROR: &str = "Open Lakomics with this library before reading the live catalog.";
 
+pub const PAGE_SIZE: usize = 168;
+
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct Query {
+    pub search: String,
+    pub favorite: bool,
+    pub oldest: bool,
+    pub page: usize,
+}
+
+pub struct Page {
+    pub items: Vec<Item>,
+    pub more: bool,
+}
+
 #[derive(Clone)]
 pub struct Item {
     pub day: String,
@@ -28,6 +43,7 @@ pub struct Item {
     pub height: u32,
     pub title: String,
     pub id: String,
+    pub favorite: bool,
     original: PathBuf,
     thumbnail: PathBuf,
 }
@@ -72,7 +88,7 @@ impl Item {
 }
 
 #[cfg(windows)]
-fn local(path: &Path) -> bool {
+pub(super) fn local(path: &Path) -> bool {
     use std::path::{Component, Prefix};
     #[link(name = "kernel32")]
     unsafe extern "system" {
@@ -91,7 +107,7 @@ fn local(path: &Path) -> bool {
 }
 
 #[cfg(not(windows))]
-fn local(path: &Path) -> bool {
+pub(super) fn local(path: &Path) -> bool {
     path.is_absolute()
 }
 
@@ -133,16 +149,19 @@ fn open(root: &Path) -> Result<(Connection, Vec<File>), &'static str> {
     Ok((conn, guards))
 }
 
-pub fn read(root: &Path) -> Result<Vec<Item>, String> {
-    query(root, None)
+pub fn page(root: &Path, q: &Query) -> Result<Page, String> {
+    let mut items = query(root, q, None)?;
+    let more = items.len() > PAGE_SIZE;
+    items.truncate(PAGE_SIZE);
+    Ok(Page { items, more })
 }
 
 /// Reapply eligibility by stable ID, even after the most recent page changes.
 pub fn refresh(root: &Path, id: &str) -> Result<Option<Item>, String> {
-    Ok(query(root, Some(id))?.pop())
+    Ok(query(root, &Query::default(), Some(id))?.pop())
 }
 
-fn query(root: &Path, id: Option<&str>) -> Result<Vec<Item>, String> {
+fn query(root: &Path, q: &Query, id: Option<&str>) -> Result<Vec<Item>, String> {
     if !local(root) {
         return Err(CATALOG_ERROR.into());
     }
@@ -156,48 +175,64 @@ fn query(root: &Path, id: Option<&str>) -> Result<Vec<Item>, String> {
     } else {
         "?1 IS NULL"
     };
+    let direction = if q.oldest { "ASC" } else { "DESC" };
+    let offset = q.page.checked_mul(PAGE_SIZE).ok_or(CATALOG_ERROR)?;
+    // Apply the complete content-addressed path contract before LIMIT/OFFSET.
+    // A rejected row must neither consume a page slot nor advertise another page.
     let sql = format!(
         "SELECT date(asset.collected_at, 'localtime'), asset.width, asset.height,
                 coalesce(nullif(asset.title,''), asset.original_name), asset.id,
-                asset.content_hash, asset.relative_path, asset.thumbnail_relative_path
+                asset.content_hash,
+                CASE WHEN asset.relative_path GLOB '*.jpg' THEN 'jpg'
+                     WHEN asset.relative_path GLOB '*.jpeg' THEN 'jpeg'
+                     WHEN asset.relative_path GLOB '*.png' THEN 'png'
+                     WHEN asset.relative_path GLOB '*.webp' THEN 'webp' END AS pilot_ext,
+                EXISTS(SELECT 1 FROM asset_likes WHERE asset_id=asset.id) AS pilot_favorite
          FROM assets AS asset
          WHERE {scope} AND asset.status='normal' AND asset.media_kind='image'
-           AND asset.width > 0 AND asset.height > 0
+           AND (?2='' OR instr(lower(asset.title), lower(?2))
+                      OR instr(lower(asset.original_name), lower(?2))
+                      OR instr(lower(asset.creator_name), lower(?2))
+                      OR instr(lower(asset.creator_handle), lower(?2)))
+           AND (?3=0 OR pilot_favorite)
            AND asset.import_source IS NOT 'favorite_cover'
-           AND asset.thumbnail_relative_path LIKE 'thumbnails/%.webp'
-           AND (asset.relative_path LIKE 'assets/%.jpg' OR asset.relative_path LIKE 'assets/%.jpeg'
-             OR asset.relative_path LIKE 'assets/%.png' OR asset.relative_path LIKE 'assets/%.webp')
+           AND typeof(asset.width)='integer' AND asset.width BETWEEN 1 AND 4294967295
+           AND typeof(asset.height)='integer' AND asset.height BETWEEN 1 AND 4294967295
+           AND length(asset.content_hash)=64 AND instr(asset.content_hash, char(0))=0
+           AND asset.content_hash NOT GLOB '*[^0-9a-fA-F]*'
+           AND asset.relative_path='assets/'||substr(asset.content_hash,1,2)||'/'||asset.content_hash||'.'||pilot_ext
+           AND asset.thumbnail_relative_path='thumbnails/'||substr(asset.content_hash,1,2)||'/'||asset.content_hash||'.webp'
            AND date(asset.collected_at, 'localtime') IS NOT NULL
            AND ({CONTENT_RATING_SQL})='g'
-         ORDER BY asset.collected_at DESC, asset.id DESC LIMIT 1008"
+         ORDER BY asset.collected_at {direction}, asset.id {direction} LIMIT ?4 OFFSET ?5"
     );
     let mut statement = conn.prepare(&sql).map_err(|_| CATALOG_ERROR)?;
+    let args = params![
+        id,
+        q.search.trim(),
+        q.favorite,
+        PAGE_SIZE as i64 + 1,
+        i64::try_from(offset).map_err(|_| CATALOG_ERROR)?
+    ];
     let rows = statement
-        .query_map([id], |row| {
-            // Only accept the content-addressed layout from library/ingestion.rs.
-            // Never join a path supplied by a catalog row directly to the root.
+        .query_map(args, |row| {
+            // Reconstruct both paths from allowlisted components, never a raw path.
             let hash: String = row.get(5)?;
-            let path: String = row.get(6)?;
-            let thumb: String = row.get(7)?;
-            if hash.len() != 64 || !hash.bytes().all(|c| c.is_ascii_hexdigit()) {
-                return Ok(None);
+            let ext: String = row.get(6)?;
+            if hash.len() != 64
+                || !hash.bytes().all(|c| c.is_ascii_hexdigit())
+                || !matches!(ext.as_str(), "jpg" | "jpeg" | "png" | "webp")
+            {
+                return Err(rusqlite::Error::InvalidQuery);
             }
             let prefix = &hash[..2];
-            let Some((stem, ext)) = path.rsplit_once('.') else {
-                return Ok(None);
-            };
-            if !matches!(ext, "jpg" | "jpeg" | "png" | "webp")
-                || stem != format!("assets/{prefix}/{hash}")
-                || thumb != format!("thumbnails/{prefix}/{hash}.webp")
-            {
-                return Ok(None);
-            }
-            Ok(Some(Item {
+            Ok(Item {
                 day: row.get(0)?,
                 width: row.get(1)?,
                 height: row.get(2)?,
                 title: row.get(3)?,
                 id: row.get(4)?,
+                favorite: row.get(7)?,
                 original: root
                     .join("assets")
                     .join(prefix)
@@ -206,14 +241,9 @@ fn query(root: &Path, id: Option<&str>) -> Result<Vec<Item>, String> {
                     .join("thumbnails")
                     .join(prefix)
                     .join(format!("{hash}.webp")),
-            }))
+            })
         })
         .map_err(|_| CATALOG_ERROR)?;
-    let mut items = Vec::new();
-    for row in rows {
-        if let Some(item) = row.map_err(|_| CATALOG_ERROR)? {
-            items.push(item);
-        }
-    }
-    Ok(items)
+    rows.collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(|_| CATALOG_ERROR.into())
 }

@@ -1,82 +1,17 @@
-//! Opt-in, read-only catalog session. No bridge, exports or screenshot mode.
-use super::{bench::delay, layout, library, loader, Trial};
-use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, VecModel};
+//! Hidden checks use the same page controls as the interactive library window.
+use super::{bench::delay, gallery, Trial};
+use slint::{ComponentHandle, Model};
 use std::{
     path::PathBuf,
-    rc::Rc,
-    sync::Arc,
     time::{Duration, Instant},
 };
 
 pub fn run(app: &Trial, root: PathBuf, check: bool) -> Result<(), slint::PlatformError> {
-    app.set_library(true);
-    app.set_private_mode(true);
-    let items = match library::read(&root) {
-        Ok(rows) if !rows.is_empty() => Arc::new(rows),
-        result => {
-            let reason = result
-                .err()
-                .unwrap_or_else(|| "No eligible images".to_owned());
-            if check {
-                panic!("{reason}");
-            }
-            eprintln!("{reason}");
-            app.set_catalog_error(true);
-            return app.run();
-        }
-    };
-    let windows = layout::attach(app, Some(&items));
-    let titles: Vec<SharedString> = items
-        .iter()
-        .map(|item| item.title.as_str().into())
-        .collect();
-    app.set_titles(ModelRc::from(Rc::new(VecModel::from(titles))));
-    loader::attach(app, None, Some(items.clone()), windows);
-    let weak = app.as_weak();
-    app.on_refresh_item(move |index| {
-        let view = weak.unwrap();
-        if view.get_current() != index || view.get_hidden_item() || view.get_refreshing() {
-            return;
-        }
-        let Some(item) = items.get(index as usize) else {
-            return;
-        };
-        view.set_refreshing(true);
-        view.set_refreshed(false);
-        let id = item.id.clone();
-        let root = root.clone();
-        let handle = view.as_weak();
-        std::thread::spawn(move || {
-            let fresh = library::refresh(&root, &id);
-            let _ = handle.upgrade_in_event_loop(move |app| {
-                app.set_refreshing(false);
-                match fresh {
-                    Ok(Some(row)) => {
-                        app.get_titles()
-                            .set_row_data(index as usize, row.title.into());
-                        if app.get_current() == index && !app.get_private_mode() {
-                            app.set_refreshed(true);
-                            let weak = app.as_weak();
-                            Timer::single_shot(Duration::from_secs(1), move || {
-                                if let Some(view) = weak.upgrade() {
-                                    view.set_refreshed(false);
-                                }
-                            });
-                        }
-                    }
-                    _ => {
-                        // A stale snapshot must not reveal a newly ineligible item.
-                        if !app.get_private_mode() {
-                            app.invoke_toggle_privacy();
-                        }
-                        app.set_catalog_error(true);
-                    }
-                }
-            });
-        });
-    });
+    let start = Instant::now();
+    gallery::library(app, root);
     if check {
-        check_hidden(app);
+        let view = app.clone_strong();
+        slint::spawn_local(async move { inspect(&view, start).await }).unwrap();
         slint::run_event_loop_until_quit()
     } else {
         app.run()
@@ -97,18 +32,23 @@ async fn ready(app: &Trial, test: impl Fn() -> bool) {
     }
 }
 
-fn check_hidden(app: &Trial) {
-    let view = app.clone_strong();
-    slint::spawn_local(async move { inspect(&view).await }).unwrap();
-}
-
-async fn inspect(app: &Trial) {
+async fn inspect(app: &Trial, start: Instant) {
+    ready(app, || !app.get_loading()).await;
+    assert!(app.get_total() > 0);
     assert!(!app.window().is_visible());
     assert!(app.get_private_mode() && app.get_previews().iter().all(|i| i.size().width == 0));
+    let first_ms = start.elapsed().as_millis();
+    let first_count = app.get_total();
     let days = app.get_days();
     let middle = days.row_count() / 2;
     let mut opened = 0;
     app.invoke_toggle_privacy();
+    let revealed = Instant::now();
+    ready(app, || {
+        app.get_previews().row_data(0).unwrap().size().width > 0
+    })
+    .await;
+    let thumb_ms = revealed.elapsed().as_millis();
     for ix in 0..days.row_count() {
         let day = days.row_data(ix).unwrap();
         app.invoke_scroll_to(day.top);
@@ -136,6 +76,33 @@ async fn inspect(app: &Trial) {
         opened += 1;
     }
     assert_eq!(app.get_unique_thumbs(), app.get_total());
+    let unique = app.get_unique_thumbs();
+    let mut second = 0;
+    if app.get_more() {
+        let next = Instant::now();
+        app.invoke_go_page(1);
+        ready(app, || !app.get_loading()).await;
+        println!("Hidden model readiness, ms: first {first_ms}, first thumbnail after reveal {thumb_ms}, next {}",next.elapsed().as_millis());
+        assert_eq!(app.get_page(), 1);
+        second = app.get_total();
+        assert!(second > 0);
+        app.invoke_go_page(-1);
+        ready(app, || !app.get_loading()).await;
+        assert_eq!(app.get_page(), 0);
+    }
+    let name = app.get_titles().row_data(0).unwrap();
+    app.invoke_browse(name.clone(), false, false, 0);
+    ready(app, || !app.get_loading()).await;
+    assert!(app.get_titles().iter().any(|s| s == name));
+    app.invoke_browse(Default::default(), true, false, 0);
+    ready(app, || !app.get_loading()).await;
+    assert!(app.get_likes().iter().all(|liked| liked));
+    let liked = app.get_total();
+    app.invoke_browse(Default::default(), false, true, 0);
+    ready(app, || !app.get_loading()).await;
+    assert!(app.get_oldest() && app.get_total() > 0);
+    assert!(app.get_days().iter().map(|day| day.label).is_sorted());
+    println!("Page 2 {second}, matching title, {liked} favorites and oldest order passed");
     app.invoke_toggle_privacy();
     assert!(app
         .get_previews()
@@ -143,6 +110,6 @@ async fn inspect(app: &Trial) {
         .chain(app.get_full_images().iter())
         .all(|i| i.size().width == 0));
     assert!(!app.window().is_visible());
-    println!("Read-only library check passed. {} items, {} days, {} unique thumbnails decoded, {} originals opened and refreshed, privacy restored.", app.get_total(),days.row_count(),app.get_unique_thumbs(),opened);
+    println!("Read-only library check passed. {} items, {} days, {} unique thumbnails decoded, {} originals opened and refreshed, privacy restored.", first_count,days.row_count(),unique,opened);
     slint::quit_event_loop().unwrap();
 }

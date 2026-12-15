@@ -1,0 +1,90 @@
+//! Preview one explicit local drop without importing it or changing the catalog.
+use super::{library, Trial};
+use slint::{
+    winit_030::{winit::event::WindowEvent, EventResult, WinitWindowAccessor},
+    ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer,
+};
+use std::path::Path;
+
+fn preview(path: &Path) -> Option<SharedPixelBuffer<Rgba8Pixel>> {
+    if !library::local(path) {
+        return None;
+    }
+    let path = path.canonicalize().ok()?;
+    if !library::local(&path) || !path.is_file() {
+        return None;
+    }
+    let mut reader = image::ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?;
+    use image::ImageFormat::{Jpeg, Png, WebP};
+    if !matches!(reader.format(), Some(Jpeg | Png | WebP)) {
+        return None;
+    }
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(128 * 1024 * 1024);
+    limits.max_image_width = Some(16384);
+    limits.max_image_height = Some(16384);
+    reader.limits(limits);
+    let img = reader.decode().ok()?;
+    let rgba = if img.width() > 2560 || img.height() > 2560 {
+        img.thumbnail(2560, 2560).into_rgba8()
+    } else {
+        img.into_rgba8()
+    };
+    Some(SharedPixelBuffer::clone_from_slice(
+        rgba.as_raw(),
+        rgba.width(),
+        rgba.height(),
+    ))
+}
+
+pub fn event(app: &Trial, event: &WindowEvent) {
+    if !app.get_can_drop() {
+        return;
+    }
+    match event {
+        WindowEvent::HoveredFile(_) => app.set_hover_drop(true),
+        WindowEvent::HoveredFileCancelled => app.set_hover_drop(false),
+        WindowEvent::DroppedFile(path) => {
+            app.invoke_begin_drop();
+            let epoch = app.get_drop_epoch();
+            let weak = app.as_weak();
+            let path = path.clone();
+            std::thread::spawn(move || {
+                let result = preview(&path);
+                let _ = weak.upgrade_in_event_loop(move |app| {
+                    if !app.get_drop_open()
+                        || app.get_drop_epoch() != epoch
+                        || app.get_private_mode()
+                    {
+                        return;
+                    }
+                    match result {
+                        Some(buf) => app.set_dropped(Image::from_rgba8(buf)),
+                        None => app.set_drop_error(true),
+                    }
+                });
+            });
+        }
+        _ => {}
+    }
+}
+
+pub fn attach(app: &Trial) {
+    let weak = app.as_weak();
+    app.window().on_winit_window_event(move |_, e| {
+        if matches!(
+            e,
+            WindowEvent::HoveredFile(_)
+                | WindowEvent::HoveredFileCancelled
+                | WindowEvent::DroppedFile(_)
+        ) {
+            if let Some(app) = weak.upgrade() {
+                event(&app, e);
+            }
+        }
+        EventResult::Propagate
+    });
+}

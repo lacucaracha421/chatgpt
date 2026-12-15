@@ -1,7 +1,8 @@
 # Windows gallery trial
 
 This [PC pilot](../../../../../docs/roadmap/shared-native-ui.md#windows-pilot-results)
-has its own Cargo package and a fixed 1280 × 800 window. It uses generated
+has its own Cargo package. The window starts at 1280 × 800 and can shrink to
+960 × 600. Automated comparisons still use 1280 × 800. The trial uses generated
 media by default. An explicit library path opens a separate read-only session.
 The trial has no account, sync or import connection.
 
@@ -31,7 +32,15 @@ When launched directly, the native app looks for `gallery-fixture-v2` beside
 the executable. Without it, the app repeats 28 embedded image pairs.
 Use the wheel or click a date to scroll. Double click a tile or select it and
 press Enter. Hold Ctrl and scroll to zoom. Drag to pan, press Left or Right to
-change images and press Escape to return.
+change images and press Escape to return. Tab toggles the thumbnail strip.
+Zooming in hides the strip until you return to 100%. Right click a tile for
+viewer, favorites and privacy actions. Resize the gallery to change the
+number of columns while keeping the current date in view. Closing a normal
+window saves its size in `gallery-window-size.txt` beside the executable.
+
+Drop one local JPEG, PNG or WebP image on the unmasked gallery to preview
+it in memory. Escape closes the preview. F8 closes it and masks the gallery.
+This action does not copy files, import assets or change the catalog.
 
 ## Browse a local library
 
@@ -44,18 +53,25 @@ the trial refuses to create them. The synthetic fixture is optional in this mode
 & .\target\release\gallery-native.exe --library $root
 ```
 
-- The gallery starts masked. Press F8 to reveal up to 1,008 recent images
-  grouped by local collection date. Only normal JPEG, PNG and WebP images
+- The gallery starts masked. Press F8 to reveal the first page. Each page
+  contains up to 168 images grouped by local collection date. Use the sidebar
+  or Ctrl+Page Down and Ctrl+Page Up to change pages. Only normal JPEG, PNG and WebP images
   with a general model rating and a standard WebP thumbnail path qualify.
   Unknown ratings, videos and favorite covers are excluded.
-- The list and its eligibility reflect the catalog at launch. F5 rechecks
+- Press Ctrl+F, type part of a title, filename, creator name or handle and
+  press Enter. The search covers all eligible pages. The favorites filter
+  and date order apply together with the search. Clear the field to remove
+  the search term. The empty view also offers to reset all filters.
+- The list and eligibility refresh on each page or filter request. F5 rechecks
   the current ID and reloads its title. If the record becomes unavailable
-  or no longer qualifies, the session hides the images. Reopen the trial
-  for a fresh list. The title editor is disabled in library mode.
+  or no longer qualifies, the session hides the images. The title editor
+  is disabled in library mode.
 - The separate command below checks the gallery without showing a window or
-  saving any media. It visits each date, reads thumbnails, opens an original
+  saving any media. It visits each date on page one and opens an original
   on the first, middle and last date, refreshes its title, checks the offset
-  and clears the image models. Only aggregate results go to the console.
+  and clears the image models. It also exercises paging when available,
+  title search, favorites and oldest first. Only aggregate results go to the
+  console. Timing covers readiness of the hidden model before presentation.
 
 ```powershell
 & .\target\release\gallery-native.exe --library-check $root | Out-Host
@@ -64,7 +80,7 @@ if ($LASTEXITCODE) { throw "Read-only library check failed" }
 
 ## Try the mixed gallery
 
-The third tile is always masked. The fifth plays a four-second H.264 clip
+In the initial order the third tile stays masked. The fifth plays a four-second H.264 clip
 on a loop. Click the video or press Space to pause or resume. F8 hides
 all media and stops playback. Turning privacy off starts an open clip from
 the beginning. The third tile remains masked.
@@ -95,6 +111,21 @@ on 2026-12-15.
 The six snapshots cover the gallery, masked item, composition, saved title,
 paused video and private gallery. Playback checks count updates to the image
 in the viewer. They cannot measure delivery to the display.
+
+## Check desktop interactions
+
+Use a new directory for the generated screenshots and temporary size file.
+
+```powershell
+$desktop = Join-Path (Resolve-Path target).Path ("desktop-" + [guid]::NewGuid().ToString("N"))
+& .\target\release\gallery-native.exe --desktop-check $desktop | Out-Host
+if ($LASTEXITCODE -or !(Test-Path "$desktop/complete.txt")) { throw "Desktop check incomplete" }
+```
+
+The check exercises the search field, context menu, thumbnail strip, empty
+state, combined filters, privacy, resize and size restore. It feeds a generated
+image through the Winit drop handler and checks the paging control using
+generated media. Verify a real Explorer drag separately.
 
 ## Check restore and optional audio
 

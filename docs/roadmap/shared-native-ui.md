@@ -109,7 +109,7 @@ With the owner's permission the [opt-in library session](../../_tools/app/script
 read 1,008 recent general-rated images across 86 local dates on 2026-12-15.
 The gallery now uses the catalog dimensions and actual date groups. It starts
 masked and disables edits. It reads the current title and eligibility by ID
-on request. The list itself is a snapshot and needs a relaunch to update.
+on request. This first version needed a relaunch to update its list.
 
 The hidden Windows check decoded all 1,008 thumbnails, opened and refreshed
 three originals across the date range, retained each scroll offset and cleared
@@ -118,6 +118,31 @@ memory files had unchanged sizes and modification times before and after.
 The check displayed no library content and produced no screenshots. Native
 visual inspection used synthetic content. The earlier memory comparison used
 the generated gallery and does not measure this library session.
+
+### Desktop gallery controls and paging
+
+The second Windows trial on 2026-12-15 replaces the initial 1,008 item limit
+with pages of up to 168 eligible images. Each page request applies the current
+search, favorites filter and date order across the eligible catalog. A page
+reflects the data at query time. Concurrent edits can shift the next boundary.
+This version keeps the same general rating restriction and read-only contract.
+
+Three hidden runs each decoded the first 168 thumbnails across 33 dates,
+opened and refreshed three originals, loaded the next 168 records and returned.
+Title search, seven favorites and ascending dates passed. The median time to
+prepare the first page was 76 ms (75–155 ms). Page two took 33 ms (32–99 ms).
+The check polls every 16 ms and excludes startup and screen presentation.
+Database, WAL and shared memory file sizes and modification times stayed unchanged.
+
+The [desktop check](../../_tools/app/scripts/perf/gallery/README.md#check-desktop-interactions)
+used generated pictures for the context menu, thumbnail navigation, search,
+combined filters, empty results, privacy, date retention at 960 × 600 and
+saved size restore. A generated file exercised the drop handler. A physical
+Explorer drop remains unverified. The Windows restore check passed with the
+trial in the foreground. Starting in the background can block the initial
+activation before the check reaches minimize. The three 1,008 image passes returned to
+11,520 pixels. Scroll time was 6.996 s at the median (6.990–7.182 s).
+These results use the renderer callback clock described above.
 
 **Keep the trial on Windows.** Obtain a common presentation trace and check
 the installed client separately. Linux and tablet verification remain open.
