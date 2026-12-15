@@ -59,6 +59,7 @@ pub struct Item {
     pub collected: String,
     pub import_source: String,
     pub current_year: String,
+    pub weekday: String,
     original: PathBuf,
     thumbnail: PathBuf,
 }
@@ -298,7 +299,9 @@ fn item_columns() -> String {
                 CASE WHEN length(asset.source_published_at) <= 10 THEN asset.source_published_at
                      ELSE strftime('%Y-%m-%d %H:%M', asset.source_published_at, 'localtime') END,
                 strftime('%Y-%m-%d %H:%M', asset.collected_at, 'localtime'),
-                coalesce(asset.import_source, ''), strftime('%Y', 'now', 'localtime')"
+                coalesce(asset.import_source, ''), strftime('%Y', 'now', 'localtime'),
+                CASE WHEN date(asset.collected_at,'localtime')=date('now','localtime') THEN '오늘'
+                     ELSE strftime('%w',asset.collected_at,'localtime') END"
     )
 }
 
@@ -328,6 +331,7 @@ fn read_item(root: &Path, row: &rusqlite::Row<'_>) -> rusqlite::Result<Item> {
         collected: row.get(13)?,
         import_source: row.get(14)?,
         current_year: row.get(15)?,
+        weekday: row.get(16)?,
         original: root
             .join("assets")
             .join(prefix)

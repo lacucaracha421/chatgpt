@@ -130,11 +130,19 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, source: Images, windows: Windo
     app.on_preload(move |day| {
         let app = weak.unwrap();
         let next = windows.borrow().get(day as usize).cloned().unwrap_or(0..0);
-        let index = app.get_current();
+        let position = app.get_viewer_position();
+        let neighbors: Vec<_> = if position >= 0 {
+            (position - 6..=position + 6)
+                .map(|p| app.invoke_page_index(p))
+                .filter(|&index| index >= 0)
+                .collect()
+        } else {
+            Vec::new()
+        };
         let epoch = visibility.load(Ordering::Relaxed);
         let model = app.get_previews();
         for (id, flag) in wanted.iter().enumerate() {
-            let strip = index >= 0 && (index - id as i32).abs() <= 6;
+            let strip = neighbors.contains(&(id as i32));
             let need = (strip || next.contains(&id)) && !hidden(&app, id as i32);
             if need != flag.swap(need, Ordering::Relaxed) {
                 if need {
@@ -246,9 +254,10 @@ fn attach_viewer(app: &Trial, root: Option<PathBuf>, source: Images, session: i3
         let old = previous_index.replace(index);
         let direction = if old >= 0 && index < old { -1 } else { 1 };
         let show = allow_original(&app, index);
+        let position = app.get_viewer_position();
         let wanted: Vec<_> = [0, 1, -1, 2, 3]
             .into_iter()
-            .map(|offset| index + direction * offset)
+            .map(|offset| app.invoke_page_index(position + direction * offset))
             .filter(|&id| show && allow_original(&app, id))
             .map(|id| id as usize)
             .collect();

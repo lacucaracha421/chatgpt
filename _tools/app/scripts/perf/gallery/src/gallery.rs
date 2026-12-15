@@ -51,7 +51,6 @@ fn current_query(
 
 fn display(app: &Trial, source: Images, query: Query, more: bool, fixture: Option<PathBuf>) {
     app.set_session(app.get_session() + 1);
-    app.set_selected(-1);
     app.set_current(-1);
     app.set_loaded(-1);
     app.set_original(Default::default());
@@ -72,6 +71,7 @@ fn display(app: &Trial, source: Images, query: Query, more: bool, fixture: Optio
     app.set_displayed_group(query.group_id.into());
     app.set_loading(false);
     let windows = layout::attach(app, &source);
+    app.invoke_clear_selection();
     loader::attach(app, fixture, source, windows);
 }
 

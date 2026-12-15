@@ -132,7 +132,65 @@ pub fn run(app: &Trial, folder: PathBuf) {
         key(Key::F8);
         point(275., 180.);
         println!("Original on hover, pointer leave and privacy cancellation passed");
+        // A plain click only anchors the next range. Exercise real modifier
+        // events, then open a sparse sequence whose second image is not #1.
+        let held = |modifier: Key, action: &dyn Fn()| {
+            window.dispatch_event(WindowEvent::KeyPressed {
+                text: modifier.into(),
+            });
+            action();
+            window.dispatch_event(WindowEvent::KeyReleased {
+                text: modifier.into(),
+            });
+        };
+        click(app, 275., 146., Left);
+        assert_eq!(app.get_marked_count(), 0);
+        held(Key::Shift, &|| click(app, 957., 146., Left));
+        assert_eq!(app.get_marked_count(), 5);
+        point(180., 540.);
+        wait("unmasked selection thumbnails", || {
+            app.get_previews().row_data(27).unwrap().size().width > 0
+        })
+        .await;
+        capture(app, &folder.join("selection.jpg"));
+        held(Key::Control, &|| click(app, 465., 146., Left));
+        assert_eq!(
+            app.get_marked_indices().iter().collect::<Vec<_>>(),
+            [0, 2, 3, 4]
+        );
+        click(app, 742., 736., Left);
+        assert_eq!((app.get_current(), app.get_viewer_total()), (0, 4));
+        key(Key::RightArrow);
+        assert_eq!(app.get_current(), 2);
+        assert!(app.get_hidden_item());
+        key(Key::RightArrow);
+        wait("selection original", || app.get_loaded() == 3).await;
+        point(700., 752.);
+        delay(240).await;
+        assert!(app.get_strip_visible());
+        capture(app, &folder.join("selection-viewer.jpg"));
+        back(app).await;
+        wait("selection return", || app.get_current() == -1).await;
+        assert_eq!((app.get_marked_count(), app.get_offset()), (4, 0.));
+        key(Key::Escape);
+        assert_eq!((app.get_selected(), app.get_marked_count()), (-1, 0));
+        click(app, 275., 146., Left);
+        held(Key::Shift, &|| key(Key::RightArrow));
+        assert_eq!(app.get_marked_count(), 2);
+        key(Key::Space);
+        assert_eq!(app.get_marked_indices().iter().collect::<Vec<_>>(), [0]);
+        key(Key::DownArrow);
+        assert!(app.get_selected() > 1 && app.get_marked_count() == 1);
+        held(Key::Control, &|| {
+            window.dispatch_event(WindowEvent::KeyPressed { text: "a".into() });
+            window.dispatch_event(WindowEvent::KeyReleased { text: "a".into() });
+        });
+        assert_eq!(app.get_marked_count(), 1008);
         click(app, 80., 283., Left);
+        assert_eq!(app.get_marked_count(), 0);
+        println!(
+            "Multi-select, focused navigation, selected viewer, masking and folder reset passed"
+        );
         assert!(app.get_direct_only() && app.get_total() == 252);
         click(app, 579., 26., Left);
         assert!(!app.get_direct_only() && app.get_total() == 756);
@@ -178,7 +236,36 @@ pub fn run(app: &Trial, folder: PathBuf) {
         })
         .await;
         delay(180).await;
-        capture(app, &folder.join("unsorted.jpg"));
+        app.set_columns(8);
+        wait("compact dates", || app.invoke_day_end_at(0.) >= 2).await;
+        for justified in [false, true] {
+            app.set_justified(justified);
+            delay(100).await;
+            let days = app.get_days();
+            let second = days.row_data(1).unwrap();
+            let first = days.row_data(0).unwrap();
+            assert_eq!(first.top, second.top);
+            assert!(first.left + first.width <= second.left);
+            let tile = second.tiles.row_data(0).unwrap();
+            click(
+                app,
+                224. + tile.left + tile.w / 2.,
+                94. + tile.top + tile.h / 2.,
+                Left,
+            );
+            assert_eq!(app.get_selected(), second.first);
+            capture(
+                app,
+                &folder.join(if justified {
+                    "compact-equal.jpg"
+                } else {
+                    "unsorted.jpg"
+                }),
+            );
+        }
+        app.set_columns(6);
+        app.set_justified(false);
+        delay(50).await;
         click(app, 38., 172., Left);
         assert_eq!(app.get_total(), 1008);
         println!(
@@ -297,7 +384,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         window.set_size(LogicalSize::new(960., 600.));
         wait("resize", || app.get_view_width() < 962.).await;
         delay(150).await;
-        assert_eq!(app.get_day(), day);
+        assert!(app.get_day() <= day && day < app.invoke_day_end_at(app.get_offset()));
         // Show the library chrome against generated media only.
         app.set_library(true);
         app.set_more(true);

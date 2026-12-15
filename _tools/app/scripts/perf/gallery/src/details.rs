@@ -16,7 +16,7 @@ fn size(bytes: u64) -> String {
 }
 
 // SQLite already localized timestamps. Calendar dates retain their precision.
-fn date(value: &str, year: &str) -> String {
+pub(super) fn date(value: &str, year: &str) -> String {
     if value.is_empty() {
         return "—".into();
     }

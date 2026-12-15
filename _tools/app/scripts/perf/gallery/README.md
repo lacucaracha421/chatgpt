@@ -56,6 +56,17 @@ switches between folders and date navigation when grouping is enabled.
   Choose 이 앨범만 for direct membership. 정리함 lists images without a
   folder assignment. Selecting a folder there opens that folder in Assets.
   Other workspaces and catalog edits remain unavailable.
+- A plain click focuses an image and anchors the next range. Ctrl+click
+  toggles a check, Shift+click checks a range and Ctrl+Shift+click adds
+  a range. Use Space to toggle the focused item. Move with the arrow keys
+  and hold Shift to extend. Ctrl+A checks only the loaded page.
+- Choose 선택 감상 in the floating bar to browse checked images in page
+  order. Arrows, the wheel and thumbnail strip follow the same selection.
+  Closing the viewer retains the checks. Clear them with Escape, the
+  close icon or a click on empty gallery space. A new page clears them.
+- Small date groups share a row when they fit in either layout. Each
+  date keeps its own heading and index entry. The highlighted dates in
+  the sidebar share the top row of the viewport.
 - 보기 switches between masonry and equal-height rows and offers date,
   likes and random order, aspect filters, date headings, privacy and likes.
   Likes and random order suppress date breaks. A session keeps its random
@@ -165,8 +176,9 @@ if ($LASTEXITCODE -or !(Test-Path "$desktop/complete.txt")) { throw "Desktop che
 ```
 
 The check exercises artist search and return, album scope, unfiled assets,
-folder scope, the scrubber, selection dock,
-search field, context menu, thumbnail strip, empty state, layout, combined
+folder scope, the scrubber, range and page selection, viewing checked items,
+compact dates in both layouts, the information dock, search field, context
+menu, thumbnail strip, empty state, layout, combined
 filters, privacy, resize and size restore. It feeds a generated
 image through the Winit drop handler and checks the paging control using
 generated media. Verify a real Explorer drag separately.

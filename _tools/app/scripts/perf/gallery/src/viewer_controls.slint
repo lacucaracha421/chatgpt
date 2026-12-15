@@ -51,6 +51,7 @@ component ViewerEdge inherits TouchArea {
 
 export component ViewerControls inherits Rectangle {
     in property <int> current: -1;
+    in property <[int]> order;
     in property <int> total;
     in property <bool> strip-on;
     in property <bool> library;
@@ -88,7 +89,7 @@ export component ViewerControls inherits Rectangle {
     public function begin-edit() { caption.begin-edit(); }
     public function cancel-edit() { caption.cancel-edit(); }
 
-    private property <bool> video: current >= 0 && current == video-index && !hidden-item;
+    private property <bool> video: current >= 0 && (order.length > 0 ? order[current] : current) == video-index && !hidden-item;
     private property <bool> playing: video && !paused && !video-error;
     // Mirror the PC viewerZones sizes, including minimums for the docked stage.
     private property <bool> pointing: stage.has-hover && !stage.pressed;
@@ -162,7 +163,7 @@ export component ViewerControls inherits Rectangle {
             opacity: root.strip-visible ? 1 : 0;
             animate opacity { duration: root.reduced-motion ? 0ms : 200ms; easing: ease-out; }
             y: stage.height - self.height - 12px; height: 140px; width: stage.width;
-            current: root.current; total: root.total; previews: root.previews;
+            current: root.current; total: root.total; previews: root.previews; order: root.order;
             private-mode: root.private-mode; masked-index: root.masked-index; video-index: root.video-index;
             open(index) => { root.open(index); }
         }

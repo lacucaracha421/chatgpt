@@ -192,9 +192,29 @@ gallery in each index matched its count up to the page limit. No eligible
 unfiled images were present. The generated desktop check covered a populated
 unfiled gallery, artist search and return, privacy and direct album membership.
 
-Continue with selection actions that work without catalog writes and
-compact date groups. The information dock, cross-workspace search and
-destinations outside Assets remain incomplete.
+### Gallery selection and date grouping
+
+The standalone Windows gallery distinguishes the focused image from checked
+images. A plain click sets the anchor. Ctrl, Shift, Space and the arrow keys
+follow the PC selection gestures. Select all applies to the loaded page.
+The trial offers a read-only viewer for the checked items. It keeps the
+selection and scroll position when closed. Folder moves, assignments and
+deletion remain outside the trial.
+
+Masonry and equal-height layouts now fit adjacent dates on one row when
+space allows. Each heading keeps its own date and item range. The desktop
+check clicks into the second group in both layouts and verifies the selected
+image. It also checks a nonconsecutive selection containing a masked item.
+
+On 2026-12-15 both Windows executables loaded all 1,008 thumbnails and
+returned to 11,520 pixels on all three passes over the same fixture. The
+new build took 9.548 seconds at the median (9.548–9.603) for the scroll
+phase. The preceding artist and album build took 10.881 seconds
+(10.877–10.908) in the same session. These timings use the renderer clock.
+The hidden library check also covered 168 images across 33 dates.
+
+Continue with the read-only information dock and search. Cross-workspace
+navigation and destinations outside Assets remain incomplete.
 
 **Keep the trial on Windows.** Obtain a common presentation trace and check
 the installed client separately. Linux and tablet verification remain open.
