@@ -58,10 +58,11 @@
   overflow: auto;
   gap: var(--space-2);
   align-content: start;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  grid-auto-rows: clamp(150px, 30vh, 330px);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 144px), 1fr));
   padding: var(--space-1);
 }
-.visual-discovery__images > div { position: relative; aspect-ratio: 3 / 4; max-height: 49vh; width: 100%; }
+.visual-discovery__images > div { position: relative; height: 100%; width: 100%; }
 .visual-discovery__images button:first-child {
   display: block;
   position: relative;
@@ -135,3 +136,26 @@
 .visual-discovery__choices button:hover { border-color: var(--color-border-strong); }
 .visual-discovery__choices button[aria-pressed="true"] { color: var(--color-signal-ochre); border-color: currentColor; }
 .visual-discovery__choices img, .visual-discovery__choices .privacy-mask { width: 60px; height: 72px; object-fit: cover; }
+
+.character-suggestions .visual-discovery {
+  flex: none;
+  height: max(450px, calc(100dvh - 186px));
+  padding: 0;
+}
+.visual-discovery__bar > span { margin-right: auto; }
+.visual-discovery__heading { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+.visual-discovery__heading h3 { margin-right: auto; }
+.visual-discovery__list span { text-align: left; }
+.visual-discovery__list span small { display: block; overflow: hidden; text-overflow: ellipsis; }
+.visual-discovery__images, .visual-discovery__list, .visual-discovery__choices { overscroll-behavior: contain; }
+.visual-discovery__images { min-height: 120px; }
+.visual-discovery__detail { overflow: auto; }
+.visual-discovery__images:has(> div:only-child) { grid-auto-rows: 100%; }
+.visual-discovery__detail > small:empty { display: none; }
+@media (min-width: 761px) and (max-width: 1050px) {
+  .visual-discovery__workspace { grid-template-columns: minmax(120px, 22%) minmax(0, 1fr); }
+  .visual-discovery__list img { width: 32px; height: 44px; }
+  .visual-discovery form { flex-wrap: wrap; gap: var(--space-2); }
+  .visual-discovery form > :not(button) { min-width: 98px; }
+}
+.character-suggestions__unfiled { align-self: flex-start; border: 0; background: none; color: var(--color-muted); cursor: pointer; font: inherit; }

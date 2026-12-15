@@ -43,7 +43,7 @@ def extract_query(model, request, cancelled=lambda: False, *, keep_fallback=Fals
 
 
 def score(data, features, query_hash, now, cancelled=lambda: False, groups=None, crops=None, local=None,
-          heads=None, fallback=None):
+          heads=None, fallback=None, on_heads=None):
     # The calibration's group, reference resolution and witness implementation,
     # not a second approximate scorer. Import lazily: baseline never depends on it.
     from replay_eval import Replay, duplicate_groups, time_ns
@@ -79,6 +79,8 @@ def score(data, features, query_hash, now, cancelled=lambda: False, groups=None,
         whole = fallback is not None and len(heads) == 0
         vectors = unit(fallback.vectors) if whole else heads
         add_matches(review, groups, vectors, local, cancelled, whole=whole)
+        if on_heads is not None and not whole:
+            on_heads(replay, heads)
     return result
 
 
@@ -149,12 +151,26 @@ def handle(model, request, cancelled=lambda: False):
     else:
         groups = saved[1]
     crops, local = {}, {}
-    heads = additional_vectors(model, request, fallback if fallback is not None else query, cancelled)
+    context = {} if request.get("initialImport") or data.get("localQuery", {}).get("names") else None
+    heads = additional_vectors(model, request, fallback if fallback is not None else query, cancelled, context)
+
+    def on_heads(replay, vectors):
+        if not request.get("initialImport") or not context or cancelled():
+            return
+        from anime_head import corroborate
+        corroborate(model, replay, request["hash"], vectors, context, local, cancelled)
+
     scores = score(data, features, request["hash"], time_ns(request["scoredAt"]), cancelled,
-                   groups=groups, crops=crops, local=local, heads=heads, fallback=fallback)
+                   groups=groups, crops=crops, local=local, heads=heads, fallback=fallback,
+                   on_heads=on_heads)
+    check_cancel(cancelled)
     if query is not None:
         from haruka_review import add_review
         add_review(model, request, data, local, cancelled)
+        check_cancel(cancelled)
+    if context:
+        from anime_head import review_names
+        review_names(model, context, data.get("localQuery", {}).get("names", {}), scores, local, cancelled)
         check_cancel(cancelled)
     return {"type": "s36_shadow_result", "assetId": request["assetId"],
             "queryAvailable": query is not None and not query.fallback,

@@ -24,6 +24,8 @@ pairs AS MATERIALIZED (
  CROSS JOIN assets a ON a.id=evidence.asset_id AND a.status='normal' AND a.media_kind='image'
  WHERE evidence.source='pixai' AND evidence.score>=0.85
  AND NOT EXISTS(SELECT 1 FROM asset_classifications ac JOIN character_excluded_folders x ON x.id=ac.classification_id WHERE ac.asset_id=evidence.asset_id)
+ AND NOT EXISTS(SELECT 1 FROM character_relations r JOIN character_targets t ON t.id=r.target_id WHERE r.asset_id=a.id AND t.role='extras')
+ AND NOT EXISTS(SELECT 1 FROM asset_auto_tag_edits e WHERE e.asset_id=a.id AND e.tag=evidence.tag AND e.state='removed')
  AND EXISTS(SELECT 1 FROM tagger_character_vocabulary v WHERE v.source=evidence.source AND v.tag=evidence.tag)
  AND NOT EXISTS(SELECT 1 FROM character_target_tagger_tags t WHERE t.tag=evidence.tag)
  AND NOT EXISTS(SELECT 1 FROM character_suggestion_ignored_tags i WHERE i.tag=evidence.tag)
@@ -217,6 +219,8 @@ fn detail_in(c: &Connection, tag: &str, series: Option<&str>) -> Result<Suggesti
         FROM asset_tagger_character_scores s
         JOIN assets a ON a.id=s.asset_id AND a.status='normal' AND a.media_kind='image'
         WHERE s.source='pixai' AND s.tag=?1
+          AND NOT EXISTS(SELECT 1 FROM character_relations r JOIN character_targets t ON t.id=r.target_id WHERE r.asset_id=a.id AND t.role='extras')
+          AND NOT EXISTS(SELECT 1 FROM asset_auto_tag_edits e WHERE e.asset_id=a.id AND e.tag=s.tag AND e.state='removed')
           AND NOT EXISTS(SELECT 1 FROM asset_classifications ac JOIN character_excluded_folders x ON x.id=ac.classification_id WHERE ac.asset_id=a.id)
         GROUP BY a.id
         HAVING MAX(s.score)>=0.85 ORDER BY solo DESC,MAX(s.score) DESC,a.id"
@@ -240,25 +244,12 @@ fn detail_in(c: &Connection, tag: &str, series: Option<&str>) -> Result<Suggesti
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect();
-    // Inside images first. When the series folder holds fewer than a full set, the best
-    // outside images fill the gap; registering moves them in (a reference has to sit in
-    // the series folder), so only images that can be moved are offered that way.
-    let mut reference_ids = images
+    let reference_ids = images
         .iter()
         .filter(|i| i.inside_series)
         .take(REFERENCE_PRESELECT)
         .map(|i| i.asset_id.clone())
         .collect::<Vec<_>>();
-    if let Some(series) = series.filter(|_| reference_ids.len() < REFERENCE_PRESELECT) {
-        for image in images.iter().filter(|i| !i.inside_series) {
-            if reference_ids.len() >= REFERENCE_PRESELECT {
-                break;
-            }
-            if can_move_into_series(c, series, &image.asset_id)? {
-                reference_ids.push(image.asset_id.clone());
-            }
-        }
-    }
     Ok(SuggestionDetail {
         images,
         preview_token,
@@ -267,27 +258,6 @@ fn detail_in(c: &Connection, tag: &str, series: Option<&str>) -> Result<Suggesti
 }
 
 const REFERENCE_PRESELECT: usize = 5;
-
-/// The checks a move into the series folder would make, so a default selection never
-/// fails the registration it belongs to.
-fn can_move_into_series(c: &Connection, series: &str, asset_id: &str) -> Result<bool> {
-    let mut statement =
-        c.prepare_cached("SELECT classification_id FROM asset_classifications WHERE asset_id=?1")?;
-    let folders = statement
-        .query_map([asset_id], |r| r.get::<_, String>(0))?
-        .collect::<std::result::Result<Vec<_>, _>>()?;
-    if folders.len() > 1 {
-        return Ok(false);
-    }
-    if let Some(folder) = folders.first() {
-        if super::classification::classification_in_role_scope(c, folder, "originals")? {
-            return Ok(false);
-        }
-    }
-    Ok(!super::character_hub::series_asset_excluded(
-        c, series, asset_id,
-    )?)
-}
 
 fn queue_in(
     c: &Connection,
@@ -447,6 +417,9 @@ impl Library {
             ));
         }
         if !request.include_outside {
+            if detail.images.iter().any(|i| !i.inside_series && references.contains(i.asset_id.as_str())) {
+                return Err(Error::Stale);
+            }
             excluded.extend(
                 detail
                     .images

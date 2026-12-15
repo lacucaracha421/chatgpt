@@ -467,6 +467,15 @@ export function dispatchPreviewCommand(command: string, args: Record<string, unk
       return null;
     }
     case "character_series_folders":
+    case "discovery_inbox": return {
+      targets: [], decided: [],
+      seeds: previewCharacterSuggestions(1).flatMap(row => !row.seriesId ? [] :
+        row.sampleAssetIds.slice(0, row.insideCount).map(assetId => ({
+          assetId, contentHash: "hash-" + assetId, seriesId: row.seriesId, seriesName: row.seriesName,
+          tag: row.tag, score: .99, membershipOnly: row.tag === "dairin",
+        }))),
+    };
+    case "discover_characters": return { groups: [], people: [] };
     case "ignored_character_suggestions": return [];
     case "character_suggestions": return previewCharacterSuggestions(Number(args.minimum ?? 5));
     case "character_s36_readiness": return args.seriesId === PREVIEW_CHARACTER_SERIES_ID ? previewS36Readiness() : [];

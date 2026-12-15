@@ -122,45 +122,28 @@ pub(super) fn refresh_character_review_state(
         return Ok(());
     };
 
-    let predictions = connection
-        .prepare(
-            "SELECT target_id,series_id,result_json FROM character_autotag_predictions
-             WHERE evidence_id=?1 ORDER BY target_id",
-        )?
-        .query_map([&evidence_id], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-            ))
-        })?
-        .collect::<std::result::Result<Vec<_>, _>>()?;
-    if predictions.is_empty() {
+    // Every prediction in this pass shares the query boxes. Read them from
+    // the same first row as before, without decoding every character's JSON.
+    let first: Option<String> = connection
+        .query_row(
+            "SELECT result_json FROM character_autotag_predictions
+             WHERE evidence_id=?1 ORDER BY target_id LIMIT 1",
+            [&evidence_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let Some(first) = first else {
         return Ok(());
-    }
-    let rows = predictions
-        .into_iter()
-        .map(|(target_id, series_id, result)| {
-            Ok((
-                target_id,
-                series_id,
-                serde_json::from_str::<Value>(&result)?,
-            ))
-        })
-        .collect::<Result<Vec<_>>>()?;
-    let boxes = rows
-        .first()
-        .and_then(|(_, _, result)| result["evidence"]["queryBoxes"].as_array())
-        .cloned()
-        .unwrap_or_default();
-    if boxes.is_empty() {
+    };
+    let result: Value = serde_json::from_str(&first)?;
+    let Some(boxes) = result["evidence"]["queryBoxes"].as_array().filter(|boxes| !boxes.is_empty()) else {
         return Ok(());
-    }
-    let series_ids = serde_json::to_string(
-        &rows
-            .iter()
-            .map(|(_, series, _)| series)
-            .collect::<std::collections::BTreeSet<_>>(),
+    };
+    let series_ids: String = connection.query_row(
+        "SELECT json_group_array(DISTINCT series_id) FROM character_autotag_predictions
+         WHERE evidence_id=?1",
+        [&evidence_id],
+        |row| row.get(0),
     )?;
     let accepted = connection
         .prepare(
@@ -183,12 +166,22 @@ pub(super) fn refresh_character_review_state(
     )?;
 
     let mut covered = Vec::new();
-    for (target_id, _, result) in &rows {
-        if !accepted.contains(target_id) {
-            continue;
-        }
-        if let Some(regions) = super::character_scan::evidence_regions(result.get("evidence"), 2) {
-            covered.extend(regions);
+    // A known single person is resolved regardless of region. For a group
+    // only accepted characters can account for a detected person.
+    if boxes.len() > 1 && !accepted.is_empty() {
+        let mut statement = connection.prepare(
+            "SELECT result_json FROM character_autotag_predictions
+             WHERE evidence_id=?1 AND target_id IN (SELECT value FROM json_each(?2))",
+        )?;
+        let predictions = statement.query_map(
+            params![evidence_id, serde_json::to_string(&accepted)?],
+            |row| row.get::<_, String>(0),
+        )?;
+        for prediction in predictions {
+            let result: Value = serde_json::from_str(&prediction?)?;
+            if let Some(regions) = super::character_scan::evidence_regions(result.get("evidence"), 2) {
+                covered.extend(regions);
+            }
         }
     }
     let unresolved = boxes

@@ -53,6 +53,16 @@ def candidates(data, local):
 
 
 def _infer(model, path):
+    with Image.open(path) as source:
+        image = ImageOps.exif_transpose(source)
+        if image.mode != "RGB":
+            background = Image.new("RGBA", image.size, "white")
+            background.alpha_composite(image.convert("RGBA"))
+            image = background.convert("RGB")
+        return infer_rgb(model, image)
+
+
+def infer_rgb(model, image):
     if not hasattr(model, "haruka"):
         import onnxruntime as ort
         weights = _resource(model, "haruka.onnx", WEIGHTS)
@@ -61,20 +71,15 @@ def _infer(model, path):
         opts.intra_op_num_threads = 3
         opts.add_session_config_entry("session.intra_op.allow_spinning", "0")
         providers = ["CPUExecutionProvider"]
-        if hasattr(model, "encoder_for") and "DmlExecutionProvider" in model.encoder_for().feature.get_providers():
+        if ((hasattr(model, "encoder_for") and "DmlExecutionProvider" in model.encoder_for().feature.get_providers())
+                or (getattr(model, "discovery", False) and "DmlExecutionProvider" in ort.get_available_providers())):
             providers.insert(0, "DmlExecutionProvider")
         model.haruka = ort.InferenceSession(str(weights), sess_options=opts, providers=providers)
-    with Image.open(path) as source:
-        image = ImageOps.exif_transpose(source)
-        if image.mode != "RGB":
-            background = Image.new("RGBA", image.size, "white")
-            background.alpha_composite(image.convert("RGBA"))
-            image = background.convert("RGB")
-        scale = 448 / max(image.size)
-        w, h = [max(1, int(side*scale)) for side in image.size]
-        canvas = Image.new("RGB", (448, 448), "white")
-        canvas.paste(image.resize((w, h), Image.Resampling.BICUBIC), ((448-w)//2, (448-h)//2))
-        x = np.asarray(canvas, np.float32) / 255
+    scale = 448 / max(image.size)
+    w, h = [max(1, int(side*scale)) for side in image.size]
+    canvas = Image.new("RGB", (448, 448), "white")
+    canvas.paste(image.resize((w, h), Image.Resampling.BICUBIC), ((448-w)//2, (448-h)//2))
+    x = np.asarray(canvas, np.float32) / 255
     x = (x - np.array([.485, .456, .406], np.float32)) / np.array([.229, .224, .225], np.float32)
     batch = np.ascontiguousarray(x.transpose(2, 0, 1)[None])
     logits = model.haruka.run(None, {model.haruka.get_inputs()[0].name: batch})[0]

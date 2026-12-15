@@ -384,6 +384,15 @@ pub async fn character_shadow_review_page(
         .map_err(Into::into)
 }
 
+#[tauri::command]
+pub async fn character_confirm_revision(state: State<'_, AppState>) -> Result<String, CommandError> {
+    let library = current_required(state)?;
+    tauri::async_runtime::spawn_blocking(move || library.review_marker())
+        .await
+        .map_err(|_| super::background_task_error())?
+        .map_err(Into::into)
+}
+
 /// Exact pending counts of the 확인 list (태그 추천, 인식 추천, 다시 확인): the whole library, or one series.
 #[tauri::command]
 pub async fn character_confirm_counts(

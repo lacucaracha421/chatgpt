@@ -4,7 +4,7 @@ use crate::library::characters::Result;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Visual {
     distance: f64,
@@ -17,13 +17,28 @@ pub(super) struct Visual {
     head_distance: Option<f64>,
     pub(super) whole_distance: Option<f64>,
     haruka_score: Option<f64>,
+    person_score: Option<f64>,
     verification: Option<Verification>,
+}
+
+impl Visual {
+    pub(super) fn head_review(bounds: [u32; 4], distance: f64) -> Self {
+        Self {
+            distance,
+            verification: Some(Verification {
+                bounds, personal: false, multiple: false, head_agreement: true,
+            }),
+            ..Self::default()
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]
 struct Verification {
     personal: bool,
     multiple: bool,
+    #[serde(default)]
+    head_agreement: bool,
     #[serde(rename = "box")]
     bounds: [u32; 4],
 }
@@ -31,6 +46,7 @@ struct Verification {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum LocalHint {
+    HeadAgreement,
     Personal,
     PerPerson,
     BothChecks,
@@ -97,7 +113,38 @@ fn rank(pixai: Option<f64>, visual: Option<Visual>, prior: Option<f64>) -> Optio
     Some(Rank { hint, strength })
 }
 
-/// Only reorder eligible pending pairs. Read the latest tags here because the nightly
+// Keep the ordinary queue short without rejecting weak candidates. These tiers
+// affect review only, never the automatic verdict or the verification list.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+enum Priority {
+    Person,
+    Supported,
+    Legacy,
+    Deferred,
+}
+
+fn priority(pixai: f64, visual: Option<Visual>) -> Priority {
+    let Some(v) = visual else {
+        return Priority::Legacy;
+    };
+    if v.person_score.is_some_and(|s| (0.85..=1.0).contains(&s)) {
+        return Priority::Person;
+    }
+    let name = v.haruka_score.unwrap_or_default();
+    if pixai >= 0.85
+        || name >= 0.85
+        || (name >= 0.60 && pixai >= 0.20)
+        || v.head_distance.is_some_and(|d| (0.0..=0.10).contains(&d))
+        || (v.positive_groups >= 3 && !v.contested && (0.0..=0.1085).contains(&v.distance)
+            && v.crop == v.margin_crop && v.margin.is_some_and(|m| m > 0.0))
+    {
+        Priority::Supported
+    } else {
+        Priority::Deferred
+    }
+}
+
+/// Only prioritize eligible pending pairs. Read the latest tags here because the nightly
 /// import often arrives after the visual pass. Absent coverage is never a negative.
 pub(super) fn prioritize(reader: &impl ReviewRead, pending: &mut [PendingRow]) -> Result<()> {
     for batch in pending.chunks_mut(READ_BATCH_ROWS) {
@@ -120,7 +167,13 @@ pub(super) fn prioritize(reader: &impl ReviewRead, pending: &mut [PendingRow]) -
                 .collect::<rusqlite::Result<HashMap<_,_>>>()?)
         })?;
         for (i, p) in batch.iter_mut().enumerate() {
-            p.local = rank(scores.get(&i).copied(), p.row.visual, p.row.knn3);
+            let pixai = scores.get(&i).copied();
+            p.local = rank(pixai, p.row.visual, p.row.knn3);
+            match priority(pixai.unwrap_or_default(), p.row.visual) {
+                Priority::Person | Priority::Supported => p.folded = false,
+                Priority::Legacy => {}
+                Priority::Deferred => p.folded = true,
+            }
         }
     }
     if pending.iter().all(|p| p.local.is_none()) {
@@ -131,7 +184,8 @@ pub(super) fn prioritize(reader: &impl ReviewRead, pending: &mut [PendingRow]) -
             hint: LocalHint::Review,
             strength: 0.0,
         });
-        (p.row.native_outcome == "accepted_automatic", rank.hint)
+        let person = priority(0.0, p.row.visual) == Priority::Person;
+        (p.folded, p.row.native_outcome == "accepted_automatic", !person, rank.hint)
     };
     pending.sort_by(|a, b| {
         order(a).cmp(&order(b)).then_with(|| {
@@ -181,6 +235,7 @@ pub(super) fn select_verification(reader: &impl ReviewRead, pending: &mut Vec<Pe
                 continue;
             }
             let hint = match (v.personal, v.multiple && strong) {
+                _ if v.head_agreement => LocalHint::HeadAgreement,
                 (true, true) => LocalHint::BothChecks,
                 (true, false) => LocalHint::Personal,
                 (false, true) => LocalHint::PerPerson,
@@ -197,7 +252,7 @@ pub(super) fn select_verification(reader: &impl ReviewRead, pending: &mut Vec<Pe
 
 pub(super) fn verification_box(item: &PendingRow) -> Option<[f64; 4]> {
     match item.local?.hint {
-        LocalHint::BothChecks | LocalHint::Personal | LocalHint::PerPerson => {}
+        LocalHint::BothChecks | LocalHint::Personal | LocalHint::PerPerson | LocalHint::HeadAgreement => {}
         _ => return None,
     }
     let [x, y, right, bottom] = item.row.visual?.verification?.bounds;
@@ -225,6 +280,7 @@ mod tests {
             head_distance: None,
             whole_distance: None,
             haruka_score: None,
+            person_score: None,
             verification: None,
         };
         let hint = |visual| rank(Some(0.95), Some(visual), None).unwrap().hint;
@@ -244,5 +300,15 @@ mod tests {
             LocalHint::Name
         );
         assert_eq!(rank(None, Some(v), None).unwrap().hint, LocalHint::Similar);
+    }
+
+    #[test]
+    fn a_weak_head_match_waits_unless_a_name_supports_it() {
+        let mut v = Visual { head_distance: Some(0.14), distance: 0.18, ..Visual::default() };
+        assert_eq!(priority(0.0, Some(v)), Priority::Deferred);
+        v.haruka_score = Some(0.72);
+        assert_eq!(priority(0.35, Some(v)), Priority::Supported);
+        v.person_score = Some(0.94);
+        assert_eq!(priority(0.35, Some(v)), Priority::Person);
     }
 }

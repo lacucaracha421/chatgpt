@@ -27,6 +27,17 @@ pub async fn identity_hint(
 }
 
 #[tauri::command]
+pub async fn discovery_inbox(
+    state: State<'_, AppState>,
+) -> Result<crate::library::character_discovery::Inbox, CommandError> {
+    let library = current_required(state)?;
+    tauri::async_runtime::spawn_blocking(move || library.discovery_inbox())
+        .await
+        .map_err(|_| super::background_task_error())?
+        .map_err(Into::into)
+}
+
+#[tauri::command]
 pub async fn discover_characters(
     with_names: Option<bool>,
     app: tauri::AppHandle,

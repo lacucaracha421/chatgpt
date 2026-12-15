@@ -393,8 +393,8 @@ impl Library {
             .collect::<std::result::Result<Vec<_>, _>>()?;
         // Pairs the taggers settled by agreement need no person (the same set the 확인 counts
         // leave out).
+        drop(connection);
         let agreed = self.agreed_pairs(
-            &connection,
             &rows
                 .iter()
                 .map(|row| (row.target_id.as_str(), row.asset.id.as_str()))
@@ -410,7 +410,7 @@ impl Library {
             .map(|row| row.target_id.clone())
             .collect::<BTreeSet<_>>();
         let fingerprints =
-            self.tagger_review_fingerprints(&connection, &serde_json::to_string(&ids)?)?;
+            self.tagger_review_fingerprints(&*self.connection()?, &serde_json::to_string(&ids)?)?;
         rows.into_iter()
             .map(|row| {
                 let target_fingerprint = fingerprints

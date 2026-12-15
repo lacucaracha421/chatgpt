@@ -30,21 +30,22 @@ function mount(over: { restricted?: boolean } = {}) {
   return { sources, onOpen, onBack };
 }
 
-it("counts every kind per series and character and opens the list for each scope", async () => {
+it("counts candidates per series and character and opens the list for each scope", async () => {
   const { onOpen } = mount();
   const user = userEvent.setup();
   const series = await screen.findByRole("region", { name: "백합" });
   expect(series).toHaveTextContent("5건");
-  expect(series).toHaveTextContent("인식 추천 3 · 다시 확인 2");
   const hina = within(series).getByRole("button", { name: "백합 › 히나 확인 3건" });
-  expect(hina).toHaveTextContent("인식 추천 2 · 다시 확인 1");
-  expect(within(series).getByRole("button", { name: "백합 › 키사키 확인 2건" })).toHaveTextContent("인식 추천 1 · 다시 확인 1");
+  expect(hina).toHaveTextContent("3건");
+  expect(within(series).getByRole("button", { name: "백합 › 키사키 확인 2건" })).toHaveTextContent("2건");
   await user.click(hina);
   expect(onOpen).toHaveBeenLastCalledWith({ series: { id: "series", name: "백합" }, target: { id: "hina", name: "히나" } });
   await user.click(within(series).getByRole("button", { name: "백합 전체 확인 5건" }));
   expect(onOpen).toHaveBeenLastCalledWith({ series: { id: "series", name: "백합" } });
   await user.click(screen.getByRole("button", { name: "전체 확인" }));
   expect(onOpen).toHaveBeenLastCalledWith({});
+  await user.click(screen.getByRole("button", { name: /우선 확인/ }));
+  expect(onOpen).toHaveBeenLastCalledWith({ verification: true });
 });
 
 it("skips the full read in lightweight mode and still offers the whole list", async () => {
@@ -111,8 +112,11 @@ it("reads the list again when a suggestion is registered, so its tag-read images
   // Registering 키사키 stores her tag-read images as 태그 추천; the overview has to ask for them.
   added.push({ asset: { id: "t1", originalName: "t1.png", width: 1, height: 1 }, seriesId: "series", targetId: "kisaki", targetName: "키사키", targetFingerprint: "fp",
     evidence: { source: "tagger", reason: "recommendation", pixaiScore: 0.99, canaryScore: 0.99 } });
-  await userEvent.setup().click(screen.getByRole("button", { name: "제안 저장됨" }));
-  expect(await within(await screen.findByRole("region", { name: "백합" })).findByRole("button", { name: "백합 › 키사키 확인 1건" })).toHaveTextContent("태그 추천 1");
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("radio", { name: /새 캐릭터 제안/ }));
+  await user.click(screen.getByRole("button", { name: "제안 저장됨" }));
+  await user.click(screen.getByRole("radio", { name: /분류 대기/ }));
+  expect(await within(await screen.findByRole("region", { name: "백합" })).findByRole("button", { name: "백합 › 키사키 확인 1건" })).toHaveTextContent("1건");
 });
 
 it("moves folded characters to one bottom section, keeps counted totals, and toggles and opens their rows", async () => {
@@ -128,38 +132,37 @@ it("moves folded characters to one bottom section, keeps counted totals, and tog
   expect(within(series).queryByRole("button", { name: /키사키/ })).toBeNull();
   expect(within(series).queryByRole("button", { name: /더 보기/ })).toBeNull();
   expect(screen.queryByText("확인할 항목이 없습니다.")).toBeNull();
-  const learning = screen.getByRole("region", { name: "배우는 중인 캐릭터" });
+  const learning = screen.getByRole("region", { name: "보류 후보" });
   expect(learning).toBe(learning.parentElement?.lastElementChild);
-  const toggle = within(learning).getByRole("button", { name: "배우는 중인 캐릭터 1명" });
+  const toggle = within(learning).getByRole("button", { name: "보류 후보 1명" });
   expect(toggle).toHaveAttribute("aria-expanded", "false");
   expect(within(learning).queryByRole("button", { name: /키사키/ })).toBeNull();
   await user.click(toggle);
   expect(toggle).toHaveAttribute("aria-expanded", "true");
   const folded = within(learning).getByRole("button", { name: "백합 › 키사키 확인 2건" });
   await user.click(folded);
-  expect(onOpen).toHaveBeenLastCalledWith({ series: { id: "series", name: "백합" }, target: { id: "kisaki", name: "키사키" } });
+  expect(onOpen).toHaveBeenLastCalledWith({ series: { id: "series", name: "백합" }, target: { id: "kisaki", name: "키사키" }, deferred: true });
   // Rows stay grouped at the bottom; the main series header already offers whole-series review.
-  expect(screen.getAllByRole("button", { name: "백합 전체 확인 3건" })).toHaveLength(1);
+  expect(screen.getAllByRole("button", { name: "백합 전체 확인 1건" })).toHaveLength(1);
   await user.click(toggle);
   expect(toggle).toHaveAttribute("aria-expanded", "false");
   expect(within(learning).queryByRole("button", { name: /키사키/ })).toBeNull();
   expect(learning.querySelector(".ui-fold")).toHaveAttribute("inert");
 });
 
-it("offers whole-library and series review when only learning characters wait, keeping their rows at the bottom", async () => {
+it("keeps optional series review accessible when only deferred candidates remain", async () => {
   const sources = confirmSourceFor({ candidates: [shadowItem("f1", "kisaki", "키사키", { folded: true })], doubtful: [] });
   const onOpen = vi.fn();
   render(<ConfirmOverview sources={sources} targets={targets} seriesName={id => id === "series" ? "백합" : undefined} version={0} restricted={false} privacyMode={false} onBack={vi.fn()} onOpen={onOpen} />);
-  const learning = await screen.findByRole("region", { name: "배우는 중인 캐릭터" });
+  const learning = await screen.findByRole("region", { name: "보류 후보" });
   expect(screen.queryByText("확인할 항목이 없습니다.")).toBeNull();
   expect(document.querySelector(".crv-groups .crv-group")).toBeNull();
   expect(screen.queryByRole("region", { name: "백합" })).toBeNull();
   const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: "전체 확인" }));
-  expect(onOpen).toHaveBeenLastCalledWith({});
-  await user.click(within(learning).getByRole("button", { name: "배우는 중인 캐릭터 1명" }));
-  await user.click(within(learning).getByRole("button", { name: "백합 전체 확인 1건" }));
-  expect(onOpen).toHaveBeenLastCalledWith({ series: { id: "series", name: "백합" } });
+  expect(screen.queryByRole("button", { name: "전체 확인" })).toBeNull();
+  await user.click(within(learning).getByRole("button", { name: "보류 후보 1명" }));
+  await user.click(within(learning).getByRole("button", { name: "백합 보류 후보 1건" }));
+  expect(onOpen).toHaveBeenLastCalledWith({ deferred: true, series: { id: "series", name: "백합" } });
   expect(within(learning).getByRole("button", { name: "백합 › 키사키 확인 1건" })).toBeInTheDocument();
 });
 
@@ -175,9 +178,9 @@ it("groups folded characters from every series at the bottom and preserves expan
       version={version} restricted={false} privacyMode={false} onBack={vi.fn()} onOpen={vi.fn()} />
   </WorkspaceChromeProvider>;
   const view = render(tree(0));
-  const learning = await screen.findByRole("region", { name: "배우는 중인 캐릭터" });
+  const learning = await screen.findByRole("region", { name: "보류 후보" });
   const user = userEvent.setup();
-  const toggle = within(learning).getByRole("button", { name: "배우는 중인 캐릭터 2명" });
+  const toggle = within(learning).getByRole("button", { name: "보류 후보 2명" });
   expect(document.querySelectorAll(".crv-groups .crv-group")).toHaveLength(1);
   expect(within(screen.getByRole("navigation", { name: "확인 시리즈" })).queryByRole("button", { name: /다른 시리즈/ })).toBeNull();
   await user.click(toggle);

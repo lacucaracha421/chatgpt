@@ -10,13 +10,19 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::{BTreeMap, BTreeSet};
+mod inbox;
 mod names;
+pub use inbox::Inbox;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Example {
     pub asset_id: String,
     pub content_hash: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tag: Option<String>,
+    #[serde(default)]
+    pub membership_only: bool,
 }
 
 struct Candidate {
@@ -50,6 +56,7 @@ pub struct Discovery {
     targets: Vec<names::Destination>,
     named: bool,
     skipped: usize,
+    people: Vec<(String, String, Example, String)>,
 }
 
 #[derive(Deserialize)]
@@ -60,6 +67,8 @@ pub struct Registration {
     pub images: Vec<Example>,
     pub existing: Option<Existing>,
     pub link_tag: Option<String>,
+    #[serde(default)]
+    pub group_id: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -83,6 +92,8 @@ fn candidates_for(c: &Connection, append_to: Option<&str>) -> rusqlite::Result<V
                 example: Example {
                     asset_id: r.get(2)?,
                     content_hash: r.get(3)?,
+                    tag: None,
+                    membership_only: false,
                 },
                 path: r.get(4)?,
                 pdq: r.get(5)?,
@@ -102,6 +113,8 @@ struct Reply {
     details: Vec<names::Detail>,
     #[serde(default)]
     skipped: usize,
+    #[serde(default)]
+    people: Vec<(usize, String, bool)>,
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -137,7 +150,7 @@ impl Library {
             // Bound each distance matrix. Keep each source snapshot alive only for its request.
             for page in rows.chunks(2048) {
                 result.eligible += page.len();
-                if page.len() < 2 {
+                if !named && page.len() < 2 {
                     continue;
                 }
                 let mut reply = None;
@@ -169,6 +182,14 @@ impl Library {
                     let indices = output.representatives.take().ok_or(Error::Stale)?;
                     output = names::expand(self, &mut worker, page, &indices)?;
                     result.skipped += output.skipped;
+                    for (index, tag, multiple) in output.people.drain(..) {
+                        let row = page.get(index).ok_or(Error::Stale)?;
+                        let mut example = row.example.clone();
+                        example.membership_only = multiple;
+                        result
+                            .people
+                            .push((row.series.clone(), row.name.clone(), example, tag));
+                    }
                 }
                 let mut used = BTreeSet::new();
                 let usable = output.usable.ok_or(Error::Stale)?;
@@ -230,6 +251,40 @@ impl Library {
         Ok(result)
     }
 
+    pub(super) fn accept_discovery(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        id: &str,
+        images: &[Example],
+    ) -> Result<()> {
+        for limited in [false, true] {
+            let asset_ids: Vec<_> = images
+                .iter()
+                .filter(|i| i.membership_only == limited)
+                .map(|i| i.asset_id.clone())
+                .collect();
+            if asset_ids.is_empty() {
+                continue;
+            }
+            self.write_character_decisions(
+                tx,
+                DecisionRequest {
+                    target_id: id.to_owned(),
+                    expected_fingerprint: self.read_character_target(tx, id)?.fingerprint,
+                    asset_ids,
+                    decision: if limited {
+                        DecisionKind::AcceptedMembershipOnly
+                    } else {
+                        DecisionKind::Accepted
+                    },
+                    baseline_fingerprint: None,
+                    scan_id: None,
+                },
+            )?;
+        }
+        Ok(())
+    }
+
     pub fn register_discovery(&self, request: Registration) -> Result<Target> {
         if request.images.is_empty() || request.images.len() > 200 {
             return Err(Error::Invalid("등록할 이미지를 1~200장 선택해 주세요."));
@@ -247,17 +302,7 @@ impl Library {
             {
                 return Err(Error::Stale);
             }
-            self.write_character_decisions(
-                &tx,
-                DecisionRequest {
-                    target_id: existing.id.clone(),
-                    expected_fingerprint: target.fingerprint,
-                    asset_ids: ids,
-                    decision: DecisionKind::Accepted,
-                    baseline_fingerprint: None,
-                    scan_id: None,
-                },
-            )?;
+            self.accept_discovery(&tx, &existing.id, &request.images)?;
             if let Some(tag) = request.link_tag.as_deref() {
                 remember(&tx, &existing.id, tag)?;
             }
@@ -273,7 +318,7 @@ impl Library {
                 asset_ids: ids,
             },
             Some((&request.images, request.link_tag.as_deref())),
-            None,
+            request.group_id.as_deref(),
         )
     }
 }
@@ -301,11 +346,40 @@ pub(super) fn validate_selection(
         .filter(|r| r.series == series)
         .map(|r| (r.example.asset_id, r.example.content_hash))
         .collect::<BTreeMap<_, _>>();
+    let tagged = if images.iter().any(|i| i.tag.is_some()) {
+        inbox::seeds(c, append_to)?
+            .into_iter()
+            .filter(|s| s.series_id == series)
+            .map(|s| {
+                (
+                    (s.image.asset_id, s.image.tag),
+                    (s.image.content_hash, s.image.membership_only),
+                )
+            })
+            .collect::<BTreeMap<_, _>>()
+    } else {
+        BTreeMap::new()
+    };
+    if let Some(target) = append_to {
+        for image in images {
+            if inbox::decided(c, target, &image.asset_id)? {
+                return Err(Error::Stale);
+            }
+        }
+    }
     let mut seen = BTreeSet::new();
-    if images
-        .iter()
-        .any(|i| !seen.insert(&i.asset_id) || current.get(&i.asset_id) != Some(&i.content_hash))
-    {
+    if images.iter().any(|i| {
+        !seen.insert(&i.asset_id)
+            || if i.tag.is_some() {
+                !tagged
+                    .get(&(i.asset_id.clone(), i.tag.clone()))
+                    .is_some_and(|(h, limited)| {
+                        h == &i.content_hash && (!limited || i.membership_only)
+                    })
+            } else {
+                current.get(&i.asset_id) != Some(&i.content_hash)
+            }
+    }) {
         return Err(Error::Invalid(
             "분류나 이미지가 변경됐어요. 다시 찾아 주세요.",
         ));
@@ -340,6 +414,7 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(images.len(), 6);
         let request = |name: &str, chosen: &[Example]| Registration {
+            group_id: None,
             existing: None,
             link_tag: None,
             series_id: f.series.clone(),
@@ -378,8 +453,7 @@ mod tests {
         );
     }
 
-    #[test]
-    fn discovery_adds_checked_assets_to_the_linked_target_and_rejects_stale_edits() {
+    fn tagged_fixture() -> (Fixture, Vec<Example>, Example) {
         let f = registered();
         let images: Vec<_> = candidates(&f.library.connection().unwrap())
             .unwrap()
@@ -402,10 +476,44 @@ mod tests {
             [&images[2].asset_id],
         )
         .unwrap();
+        let seeds = inbox::seeds(&c, None).unwrap();
+        assert_eq!(seeds.len(), 1);
+        assert!(seeds[0].image.membership_only);
         drop(c);
+        (f, images, seeds[0].image.clone())
+    }
+
+    #[test]
+    fn discovery_one_person_in_a_group_photo_does_not_supply_a_reference() {
+        let (f, images, seed) = tagged_fixture();
+        let seen = f.library.discovery_inbox().unwrap();
+        assert_eq!(
+            serde_json::to_value(seen).unwrap()["seeds"][0]["membershipOnly"],
+            true
+        );
+        let target = f
+            .library
+            .register_discovery(Registration {
+                series_id: f.series.clone(),
+                display_name: "윌로우".into(),
+                group_id: None,
+                existing: None,
+                link_tag: None,
+                images: vec![seed.clone()],
+            })
+            .unwrap();
+        assert!(target.manual_only && target.references.iter().all(|r| r.asset_id.is_none()));
+        let c = f.library.connection().unwrap();
+        assert!(inbox::decided(&c, &target.id, &images[2].asset_id).unwrap());
+    }
+
+    #[test]
+    fn discovery_adds_checked_assets_to_the_linked_target_and_rejects_stale_edits() {
+        let (f, images, seed) = tagged_fixture();
         let first = f
             .library
             .register_discovery(Registration {
+                group_id: None,
                 series_id: f.series.clone(),
                 display_name: "윌로우".into(),
                 images: images[..2].to_vec(),
@@ -423,9 +531,10 @@ mod tests {
             "willow_(reverse:1999)"
         );
         let add = |revision| Registration {
+            group_id: None,
             series_id: f.series.clone(),
             display_name: first.display_name.clone(),
-            images: images[2..4].to_vec(),
+            images: vec![seed.clone(), images[3].clone()],
             existing: Some(Existing {
                 id: first.id.clone(),
                 revision,
@@ -438,6 +547,11 @@ mod tests {
             .is_err());
         let result = f.library.register_discovery(add(first.revision)).unwrap();
         assert_eq!(first.id, result.id);
+        let c = f.library.connection().unwrap();
+        assert!(inbox::seeds(&c, None).unwrap().is_empty());
+        assert!(c.query_row("SELECT json_extract(reference_snapshot,'$.learningDisabled') FROM character_decisions WHERE target_id=?1 AND source_asset_id=?2",
+            [&first.id,&images[2].asset_id],|r|r.get::<_,bool>(0)).unwrap());
+        drop(c);
         assert!(f.library.register_discovery(add(first.revision)).is_err());
         assert_eq!(
             candidates(&f.library.connection().unwrap()).unwrap().len(),
@@ -515,6 +629,7 @@ for i,h in enumerate(sys.argv[2:]):
         let result = f
             .library
             .register_discovery(Registration {
+                group_id: None,
                 existing: None,
                 link_tag: None,
                 series_id: f.series.clone(),

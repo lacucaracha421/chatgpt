@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 
 pub(super) struct Work {
     pub pending: Pending,
+    pub initial_import: bool,
     generation: i64,
 }
 
@@ -50,7 +51,10 @@ pub(super) fn counts(c: &Connection) -> Result<Counts> {
 pub(super) fn enqueue(c: &Connection, pending: &Pending, generation: Option<i64>) -> Result<()> {
     let written = c.execute(
         "INSERT INTO character_shadow_jobs(asset_id,generation,native_at,outcomes)
-         SELECT asset_id,generation,?2,?3 FROM character_autotag_jobs
+         SELECT asset_id,generation,?2,
+                CASE WHEN ?6=1 AND cause='ingestion'
+                     THEN json_set(?3,'$._headImport',1) ELSE ?3 END
+         FROM character_autotag_jobs
          WHERE asset_id=?1 AND state='completed' AND content_hash=?4 AND relative_path=?5
            AND (?6 IS NULL OR generation=?6)
          ON CONFLICT(asset_id) DO NOTHING",
@@ -72,7 +76,8 @@ pub(super) fn enqueue(c: &Connection, pending: &Pending, generation: Option<i64>
 pub(super) fn next(c: &Connection) -> Result<Option<Work>> {
     let row = c
         .query_row(
-            "SELECT q.asset_id,q.generation,q.native_at,q.outcomes,j.content_hash,j.relative_path
+            "SELECT q.asset_id,q.generation,q.native_at,q.outcomes,j.content_hash,j.relative_path,
+                    j.generation=1 AND j.cause='ingestion' AND json_extract(q.outcomes,'$._headImport') IS 1
          FROM character_shadow_jobs q JOIN character_autotag_jobs j ON j.asset_id=q.asset_id
          WHERE q.retry_at<=unixepoch() AND j.generation=q.generation AND j.state='completed'
          ORDER BY q.retry_at,q.rowid LIMIT 1",
@@ -85,23 +90,25 @@ pub(super) fn next(c: &Connection) -> Result<Option<Work>> {
                     r.get::<_, String>(3)?,
                     r.get(4)?,
                     r.get(5)?,
+                    r.get::<_,bool>(6)?,
                 ))
             },
         )
         .optional()?;
-    let Some((asset_id, generation, native_at, json, content_hash, relative_path)) = row else {
+    let Some((asset_id, generation, native_at, json, content_hash, relative_path, initial_import)) = row else {
         return Ok(None);
     };
     // A target may have been deleted or disabled while this image waited.
     let outcomes = c
         .prepare(
             "SELECT o.key,o.value FROM json_each(?1) o JOIN character_targets t ON t.id=o.key
-         WHERE t.enabled=1 AND t.manual_only=0 AND t.role='character'",
+         WHERE o.type='text' AND t.enabled=1 AND t.manual_only=0 AND t.role='character'",
         )?
         .query_map([json], |r| Ok((r.get(0)?, r.get(1)?)))?
         .collect::<rusqlite::Result<BTreeMap<_, _>>>()?;
     Ok(Some(Work {
         generation,
+        initial_import,
         pending: Pending {
             asset_id,
             content_hash,

@@ -432,6 +432,8 @@ pub enum DecisionKind {
     /// person box shown for it was another person. The row is membership only: no learning
     /// path (S36 witnesses, training labels, reference suggestions) reads it as evidence.
     AcceptedWrongRegion,
+    #[serde(skip)]
+    AcceptedMembershipOnly,
     /// The identity is correct but the image does not belong in this character's
     /// collection. Block the pair like a rejection without teaching a negative.
     ClassificationExcluded,
@@ -441,7 +443,7 @@ pub enum DecisionKind {
 impl DecisionKind {
     fn stored(self) -> &'static str {
         match self {
-            Self::Accepted | Self::AcceptedWrongRegion => "accepted",
+            Self::Accepted | Self::AcceptedWrongRegion | Self::AcceptedMembershipOnly => "accepted",
             Self::Rejected | Self::ClassificationExcluded => "rejected",
             Self::Cleared => "cleared",
         }
@@ -1559,6 +1561,7 @@ impl Library {
                     scan_id: None,
                 },
                 Some(&destination_series_id),
+                &mut None,
             )?;
         }
         Ok(asset_ids.len() as u64)
@@ -1645,8 +1648,14 @@ impl Library {
         let mut connection = self.connection()?;
         let transaction = connection.transaction()?;
         let mut changed = 0;
+        // A decision changes membership, not the target's reference definition.
+        // Share it only within this transaction, keeping request order and every
+        // fingerprint, media and eligibility check.
+        let mut last_target = None;
         for request in requests {
-            changed += self.write_character_decisions(&transaction, request)?;
+            changed += self.write_character_decisions_in(
+                &transaction, request, None, &mut last_target,
+            )?;
         }
         transaction.commit()?;
         Ok(changed)
@@ -1657,7 +1666,7 @@ impl Library {
         transaction: &Connection,
         request: DecisionRequest,
     ) -> Result<u64> {
-        self.write_character_decisions_in(transaction, request, None)
+        self.write_character_decisions_in(transaction, request, None, &mut None)
     }
 
     fn write_character_decisions_in(
@@ -1665,6 +1674,7 @@ impl Library {
         transaction: &Connection,
         request: DecisionRequest,
         manual_move_destination: Option<&str>,
+        last_target: &mut Option<Target>,
     ) -> Result<u64> {
         let ids: BTreeSet<_> = request.asset_ids.iter().collect();
         if ids.is_empty() || ids.len() > 200 {
@@ -1685,7 +1695,10 @@ impl Library {
         if request.decision == DecisionKind::ClassificationExcluded && request.scan_id.is_some() {
             return Err(Error::Invalid("분류 제외는 직접 확인으로 저장해 주세요."));
         }
-        let target = self.read_character_target(&transaction, &request.target_id)?;
+        let target = match last_target {
+            Some(target) if target.id == request.target_id => &*target,
+            _ => &*last_target.insert(self.read_character_target(transaction, &request.target_id)?),
+        };
         if target.fingerprint != request.expected_fingerprint {
             return Err(Error::Stale);
         }
@@ -1720,7 +1733,7 @@ impl Library {
             return Err(Error::Stale);
         }
         let evidence = if request.scan_id.is_some() {
-            self.checked_character_evidence(&transaction, &target, &request)?
+            self.checked_character_evidence(transaction, target, &request)?
         } else {
             std::collections::BTreeMap::new()
         };
@@ -1739,7 +1752,7 @@ impl Library {
                     |r| r.get::<_, String>(0),
                 )?
             } else if let Some(destination) = manual_move_destination {
-                manual_move_asset_hash(transaction, destination, &target, asset_id)?
+                manual_move_asset_hash(transaction, destination, target, asset_id)?
             } else {
                 let series = target
                     .series_classification_id
@@ -1760,7 +1773,7 @@ impl Library {
                             && self.character_autotag_target_eligible(
                                 transaction,
                                 asset_id,
-                                &target,
+                                target,
                             )?),
                     request.scan_id.is_none(),
                 )?
@@ -1778,6 +1791,7 @@ impl Library {
             // or legacy unknown acceptance is new evidence: it becomes a manual decision.
             let reason = match request.decision {
                 DecisionKind::AcceptedWrongRegion => Some("wrong_region"),
+                DecisionKind::AcceptedMembershipOnly => Some("membership_only"),
                 DecisionKind::ClassificationExcluded => Some("classification_excluded"),
                 _ => None,
             };

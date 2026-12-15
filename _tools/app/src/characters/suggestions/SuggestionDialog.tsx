@@ -33,7 +33,7 @@ export function SuggestionDialog({ suggestion, mode, privacyMode, api, onClose, 
   const [detail, setDetail] = useState<SuggestionDetail | null>(null);
   const [references, setReferences] = useState<string[]>([]);
   const [previewId, setPreviewId] = useState<string | null>(null);
-  const [includeOutside, setIncludeOutside] = useState(true);
+  const [includeOutside, setIncludeOutside] = useState(false);
   const [linkTag, setLinkTag] = useState(true);
   const [previewPending, setPreviewPending] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -57,7 +57,7 @@ export function SuggestionDialog({ suggestion, mode, privacyMode, api, onClose, 
     if (!chosenSeries || seriesEntry?.isContainer) return;
     void Promise.all([api.detail(suggestion.tag, chosenSeries), mode === "register" ? api.groups(chosenSeries) : Promise.resolve([])]).then(([value, nextGroups]) => {
       if (!live) return;
-      setDetail(value); setDetailSeries(chosenSeries); setGroups(nextGroups); setReferences(mode === "register" ? value.referenceIds : []);
+      setIncludeOutside(false); setDetail(value); setDetailSeries(chosenSeries); setGroups(nextGroups); setReferences(mode === "register" ? value.referenceIds : []);
     }, reason => { if (live) setError(commandErrorMessage(reason, "제안을 불러오지 못했습니다.")); });
     return () => { live = false; };
   }, [api, suggestion.tag, chosenSeries, mode, retry, seriesEntry?.isContainer]);
@@ -65,7 +65,7 @@ export function SuggestionDialog({ suggestion, mode, privacyMode, api, onClose, 
   const candidateImages = detail?.images.filter(image => !references.includes(image.assetId) && (includeOutside || image.insideSeries)) ?? [];
   const candidateCount = candidateImages.length;
   // Every suggested image can be a reference; those outside the series folder move in on saving.
-  const choosableImages = [...(detail?.images ?? [])].sort((a, b) =>
+  const choosableImages = [...(detail?.images ?? []).filter(i => includeOutside || i.insideSeries)].sort((a, b) =>
     Number(b.insideSeries) - Number(a.insideSeries) || Number(b.solo) - Number(a.solo) || b.pixaiScore - a.pixaiScore || a.assetId.localeCompare(b.assetId));
   const replacements = choosableImages.filter(image => !references.includes(image.assetId));
   const movingIn = references.filter(id => detail?.images.some(image => image.assetId === id && !image.insideSeries)).length;
@@ -111,7 +111,10 @@ export function SuggestionDialog({ suggestion, mode, privacyMode, api, onClose, 
             <Select label="그룹" value={groupId} disabled={busy || previewPending || !detail} onChange={event => setGroupId(event.target.value)}>
               <option value="">없음</option>{groups.map(group => <option key={group.id} value={group.id}>{group.name}</option>)}
             </Select>
-            <Checkbox checked={includeOutside} disabled={busy || previewPending} onChange={event => setIncludeOutside(event.target.checked)}>시리즈 폴더 밖 이미지도 후보로</Checkbox>
+            <Checkbox checked={includeOutside} disabled={busy || previewPending} onChange={event => {
+              setIncludeOutside(event.target.checked);
+              if (!event.target.checked) setReferences(ids => ids.filter(id => detail?.images.some(i => i.assetId === id && i.insideSeries)));
+            }}>시리즈 폴더 밖 이미지도 후보로</Checkbox>
           </> : <>
             <Field label="캐릭터 찾기"><TextInput value={query} disabled={busy || previewPending} onChange={event => setQuery(event.target.value)} /></Field>
             <div className="character-suggestion-targets" role="radiogroup" aria-label="합칠 캐릭터">
@@ -124,7 +127,7 @@ export function SuggestionDialog({ suggestion, mode, privacyMode, api, onClose, 
           </>}
           <Checkbox checked={linkTag} disabled={busy || previewPending} onChange={event => setLinkTag(event.target.checked)}>{mode === "register" ? "태그를 이 캐릭터에 연결" : "이 태그를 선택한 캐릭터로 기억"}</Checkbox>
           {!linkTag && <small>미연결 시 이 태그 재제안 가능</small>}
-          <p className="character-suggestion-note">{mode === "register" ? "시리즈 폴더 내 단독 이미지 우선 선택 · 5장 미만이면 외부 이미지로 보충" : "후보는 확인 목록에 추가 · 즉시 확정 안 함"}</p>
+          <p className="character-suggestion-note">{mode === "register" ? "시리즈 폴더 안의 단독 이미지 우선 선택" : "후보는 확인 목록에 추가 · 즉시 확정 안 함"}</p>
         </div>
         {mode === "register" && <div className="character-suggestion-dialog__images" inert={detailSeries !== chosenSeries || previewPending ? true : undefined}>
           {!chosenSeries && <p>레퍼런스를 고를 시리즈 폴더 선택 필요</p>}

@@ -1,0 +1,20 @@
+.character-transition {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-4);
+}
+.character-transition__inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: var(--space-4);
+  max-width: min(100%, 32rem);
+  overflow-wrap: anywhere;
+}
+.character-transition__inner p { margin: 0; color: var(--color-muted); font-size: var(--type-meta); }
+.character-transition__inner h3 { margin: var(--space-2) 0; font-size: var(--type-number); line-height: var(--line-title); }
+.character-transition__inner > .ui-button { max-width: 100%; height: auto; white-space: normal; }

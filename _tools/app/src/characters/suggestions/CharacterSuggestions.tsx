@@ -18,11 +18,12 @@ import { Toast } from "../../shared/ui/Toast";
 import { useAutoDismiss } from "../../shared/ui/useAutoDismiss";
 import { SuggestionDialog } from "./SuggestionDialog";
 import { suggestionApi, suggestionName, type IgnoredTag, type Suggestion, type SuggestionApi, type SuggestionResult } from "./client";
-import { readSuggestionFilters, SUGGESTION_MINIMUMS, writeSuggestionFilters } from "./suggestionFilters";
+import { readSuggestionFilters, writeSuggestionFilters } from "./suggestionFilters";
 import { VisualDiscovery } from "./VisualDiscovery";
 import "./CharacterSuggestions.css";
 
 // Shared browsing filters: remembered on this device and independent of library data.
+const shelfMinimum = 5;
 let filters = readSuggestionFilters();
 const listeners = new Set<() => void>();
 const subscribe = (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; };
@@ -35,13 +36,13 @@ onFolderPrefetchInvalidated(() => suggestionCache.clear());
 export function prefetchCharacterSuggestions(version: number, scope: string, api: SuggestionApi = suggestionApi, seriesRevisions?: SeriesRevisions) {
   let seen = suggestionSeriesRevisions.get(api);
   if (!seen) suggestionSeriesRevisions.set(api, seen = new Map());
-  const key = JSON.stringify([scope, filters.minimum]);
+  const key = JSON.stringify([scope, shelfMinimum]);
   const analysis = seriesRevisions && JSON.stringify(Object.entries(seriesRevisions).sort(([a], [b]) => a.localeCompare(b)));
   const stale = analysis !== undefined && seen.has(key) && seen.get(key) !== analysis;
   if (analysis !== undefined) seen.set(key, analysis);
   const read = stale ? suggestionCache.refresh.bind(suggestionCache) : suggestionCache.read.bind(suggestionCache);
-  return read(api, scope, version, String(filters.minimum), async () => {
-    const [rows, ignored] = await Promise.all([api.list(filters.minimum), api.ignored()]);
+  return read(api, scope, version, String(shelfMinimum), async () => {
+    const [rows, ignored] = await Promise.all([api.list(shelfMinimum), api.ignored()]);
     return { rows, ignored };
   });
 }
@@ -53,29 +54,29 @@ export function useCharacterSuggestions(version: number, api: SuggestionApi = su
   const definitionVersion = useSyncExternalStore(subscribeCharacterDefinitionRevision, () => characterDefinitionRevision(library?.gateway, dataScope, version));
   const revision = useSyncExternalStore(suggestionCache.subscribe, () => suggestionCache.generation(api, dataScope));
   const analysisRevision = seriesRevisions && JSON.stringify(seriesRevisions);
-  const currentCached = suggestionCache.peek(api, dataScope, definitionVersion, String(currentFilters.minimum));
-  const cached = currentCached ?? suggestionCache.peekKnown(api, dataScope, String(currentFilters.minimum));
+  const currentCached = suggestionCache.peek(api, dataScope, definitionVersion, String(shelfMinimum));
+  const cached = currentCached ?? suggestionCache.peekKnown(api, dataScope, String(shelfMinimum));
   const [rows, setRows] = useState<Suggestion[]>([]);
   const [ignored, setIgnored] = useState<IgnoredTag[]>([]);
-  const [settledRequest, setSettledRequest] = useState<{ api: SuggestionApi; scope: string; minimum: number; version: number; revision: string } | null>(null);
+  const [settledRequest, setSettledRequest] = useState<{ api: SuggestionApi; scope: string; version: number; revision: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const loading = !currentCached && (!settledRequest || settledRequest.api !== api || settledRequest.scope !== dataScope || settledRequest.minimum !== currentFilters.minimum || settledRequest.version !== definitionVersion || settledRequest.revision !== revision);
+  const loading = !currentCached && (!settledRequest || settledRequest.api !== api || settledRequest.scope !== dataScope || settledRequest.version !== definitionVersion || settledRequest.revision !== revision);
   // Only the first read for this scope locks the rows; a later refresh (analysis keeps changing the
   // library) keeps the shown rows and their actions usable instead of flickering.
-  const firstLoad = loading && !cached && !(settledRequest && settledRequest.api === api && settledRequest.scope === dataScope && settledRequest.minimum === currentFilters.minimum);
+  const firstLoad = loading && !cached && !(settledRequest && settledRequest.api === api && settledRequest.scope === dataScope);
   const [message, setMessage] = useState<string | null>(null);
   const [postponed, setPostponed] = useState<string[]>([]);
   const refresh = useCallback(() => suggestionCache.invalidate(api, dataScope), [api, dataScope]);
   useEffect(() => {
     let live = true;
     setError(null);
-    const request = { api, scope: dataScope, minimum: currentFilters.minimum, version: definitionVersion, revision };
+    const request = { api, scope: dataScope, version: definitionVersion, revision };
     void prefetchCharacterSuggestions(definitionVersion, dataScope, api, seriesRevisions).then(({ rows: next, ignored: hidden }) => {
       if (live) { setRows(next); setIgnored(hidden); setSettledRequest(request); }
     }, reason => { if (live) { setSettledRequest(request); setError(commandErrorMessage(reason, "새 캐릭터 제안을 불러오지 못했습니다.")); } });
     return () => { live = false; };
-  }, [api, dataScope, currentFilters.minimum, definitionVersion, revision, analysisRevision]);
+  }, [api, dataScope, definitionVersion, revision, analysisRevision]);
   const ignore = async (tag: string, value: boolean) => {
     if (busy) return;
     setBusy(true); setError(null);
@@ -97,7 +98,8 @@ export function useCharacterSuggestions(version: number, api: SuggestionApi = su
 }
 export type SuggestionState = ReturnType<typeof useCharacterSuggestions>;
 
-export function CharacterSuggestionsOverview({ version, privacyMode, api = suggestionApi, onCount, onSaved, onDiscoverySaved }: {
+export function CharacterSuggestionsOverview({ version, privacyMode, api = suggestionApi, onCount, onSaved, onDiscoverySaved, active = true, inTab = false }: {
+  active?: boolean; inTab?: boolean;
   version: number; privacyMode: boolean; api?: SuggestionApi; onCount?: (count: number) => void;
   /** Called after a registration or merge is stored: its images just entered 확인, so the host list must read again. */
   onSaved?: (result: SuggestionResult) => void;
@@ -105,36 +107,43 @@ export function CharacterSuggestionsOverview({ version, privacyMode, api = sugge
 }) {
   const state = useCharacterSuggestions(version, api);
   const [collapsed, setCollapsed] = useState(false);
+  const [unfiled, setUnfiled] = useState(false);
   const [ignoredOpen, setIgnoredOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [editor, setEditor] = useState<{ suggestion: Suggestion; mode: "register" | "merge" } | null>(null);
-  useEffect(() => { onCount?.(state.rows.length); }, [onCount, state.rows.length]);
+  const library = useOptionalLibrary();
+  const scope = library?.library?.root ?? "";
+  const unified = !privacyMode && !!onDiscoverySaved;
+  useEffect(() => { if (!unified) onCount?.(state.rows.length); }, [onCount, state.rows.length, unified]);
   const groups = new Map<string, Suggestion[]>();
   for (const row of state.rows) {
+    if (unified && row.seriesId) continue;
     const key = row.seriesId ?? "";
     const group = groups.get(key) ?? []; group.push(row); groups.set(key, group);
   }
   const busy = state.busy || state.firstLoad;
   return <section id="new-character-suggestions" className="character-suggestions" aria-label="새 캐릭터 제안">
-    <header className="character-suggestions__bar">
-      <h3><button type="button" aria-expanded={!collapsed} onClick={() => setCollapsed(value => !value)}><span>새 캐릭터 제안 <span className="numeric">{state.rows.length}</span>명</span>{collapsed ? <ChevronDownIcon aria-hidden="true" /> : <ChevronUpIcon aria-hidden="true" />}</button>
+    {unified && <VisualDiscovery key={scope} active={active} scope={scope} api={api} onCount={onCount}
+      ignored={state.ignored} onIgnore={tag => void state.ignore(tag, true)} onRestore={() => setIgnoredOpen(true)}
+      onSaved={() => { state.refresh(); onDiscoverySaved(); }} />}
+    {!unified && <header className="character-suggestions__bar">
+      <h3>{!inTab && <button type="button" aria-expanded={!collapsed} onClick={() => setCollapsed(value => !value)}><span>새 캐릭터 제안 <span className="numeric">{state.rows.length}</span>명</span>{collapsed ? <ChevronDownIcon aria-hidden="true" /> : <ChevronUpIcon aria-hidden="true" />}</button>}
         <AnchoredPanel open={helpOpen} onOpenChange={setHelpOpen} title="새 캐릭터 제안" trigger={<Button size="icon" variant="ghost" aria-label="새 캐릭터 제안 도움말"><InformationCircleIcon aria-hidden="true" /></Button>}>
           <p>자동 태그에서 감지된 미등록 캐릭터 · 자동 등록 안 함 · 등록 시 해당 이미지를 확인 목록에 추가</p>
         </AnchoredPanel></h3>
-      {!privacyMode && onDiscoverySaved && <VisualDiscovery onSaved={() => { state.refresh(); onDiscoverySaved(); }} />}
       {!collapsed && <>
         <span className="character-suggestions__space" />
-        <select aria-label="최소 이미지 수" value={state.filters.minimum} onChange={event => state.setFilters({ ...state.filters, minimum: Number(event.target.value) })}>{SUGGESTION_MINIMUMS.map(value => <option key={value} value={value}>{value}장 이상</option>)}</select>
         <Checkbox checked={state.filters.insideOnly} onChange={event => state.setFilters({ ...state.filters, insideOnly: event.target.checked })}>시리즈 폴더 안에 있는 것만</Checkbox>
-        {state.postponed.length > 0 && <Button size="sm" variant="quiet" onClick={state.clearPostponed}>나중에 {state.postponed.length} · 다시 보기</Button>}
+        {state.postponed.length > 0 && <Button size="sm" variant="quiet" onClick={state.clearPostponed}>보류 {state.postponed.length} · 다시 보기</Button>}
         <Button size="sm" variant="quiet" onClick={() => setIgnoredOpen(true)}>무시 목록 <span className="numeric">{state.ignored.length}</span></Button>
       </>}
-    </header>
+    </header>}
     {!collapsed && <>
-      {state.firstLoad && <div className="character-suggestion-cards" aria-label="제안 불러오는 중">{[0, 1, 2].map(index => <Skeleton key={index} className="character-suggestion-card-skeleton" label={null} />)}</div>}
+      {!unified && state.firstLoad && <div className="character-suggestion-cards" aria-label="제안 불러오는 중">{[0, 1, 2].map(index => <Skeleton key={index} className="character-suggestion-card-skeleton" label={null} />)}</div>}
       {state.error && <p role="alert">{state.error} <Button size="sm" onClick={state.refresh}>다시 시도</Button></p>}
-      {!state.firstLoad && !state.error && state.rows.length === 0 && <p>조건에 맞는 새 캐릭터 제안 없음</p>}
-      {[...groups].map(([key, rows]) => <section key={key} className="character-suggestions__group" aria-label={rows[0].seriesName ?? "시리즈 폴더 없음"}>
+      {!unified && !state.firstLoad && !state.error && state.rows.length === 0 && <p>조건에 맞는 새 캐릭터 제안 없음</p>}
+      {unified && groups.size > 0 && <button type="button" className="character-suggestions__unfiled" aria-expanded={unfiled} onClick={() => setUnfiled(!unfiled)}>시리즈 폴더 없음 · {groups.get("")?.length}명 {unfiled ? "접기" : "보기"}</button>}
+      {(!unified || unfiled) && [...groups].map(([key, rows]) => <section key={key} className="character-suggestions__group" aria-label={rows[0].seriesName ?? "시리즈 폴더 없음"}>
         <SectionLabel as="h3" title={rows[0].seriesName ?? "시리즈 폴더 없음"} count={rows.length} unit="명" actions={!key ? <small>등록 시 폴더 선택</small> : undefined} />
         <div className="character-suggestion-cards">
           {rows.map(row => <SuggestionCard key={row.tag} suggestion={row} privacyMode={privacyMode} disabled={busy}
@@ -181,14 +190,13 @@ function SuggestionCard({ suggestion: row, privacyMode, disabled, onRegister, on
       })}
     </div>
     <div className="character-suggestion-card__body">
-      <div className="character-suggestion-card__name"><b>{name}</b><small title={row.tag}>{row.tag}</small></div>
-      <div className="character-suggestion-card__count"><b><span className="numeric">{row.imageCount}</span>장</b><Badge>PixAI</Badge></div>
-      <p className="character-suggestion-card__where">{suggestionFolderSentence(row)}</p>
+      <div className="character-suggestion-card__name"><b>{name}</b><span className="numeric">{row.imageCount}장</span></div>
+      {row.seriesId && row.insideCount < row.imageCount && <p className="character-suggestion-card__where">{suggestionFolderSentence(row)}</p>}
       <div className="character-suggestion-card__actions">
         <Button disabled={disabled} onClick={onRegister}>캐릭터로 등록</Button>
         <Menu label={`${name} 더 보기`} align="end" disabled={disabled} triggerClassName="ui-button ui-button--quiet character-suggestion-card__more" trigger={<EllipsisHorizontalIcon aria-hidden="true" />} items={[
           { id: "merge", label: "다른 캐릭터와 같음…", icon: <LinkIcon />, onSelect: onMerge },
-          { id: "postpone", label: "나중에", icon: <ClockIcon />, onSelect: onPostpone },
+          { id: "postpone", label: "보류", icon: <ClockIcon />, onSelect: onPostpone },
           { id: "ignore", label: "무시", icon: <EyeSlashIcon />, onSelect: onIgnore },
         ]} />
       </div>
@@ -223,5 +231,5 @@ function Location({ suggestion }: { suggestion: Suggestion }) {
   return <div className="character-suggestion-location">{suggestion.seriesId ? <><span>{suggestion.seriesName} 폴더 {suggestion.insideCount}장</span><small>{suggestion.imageCount === suggestion.insideCount ? "모두 시리즈 폴더 안" : `다른 곳 ${suggestion.imageCount - suggestion.insideCount}장`}</small></> : <span>시리즈 폴더 없음</span>}</div>;
 }
 function SuggestionActions({ disabled, onRegister, onMerge, onIgnore, onPostpone }: { disabled: boolean; onRegister(): void; onMerge(): void; onIgnore(): void; onPostpone(): void }) {
-  return <div className="character-suggestion-actions"><Button size="sm" disabled={disabled} onClick={onRegister}>등록</Button><Button size="sm" variant="ghost" disabled={disabled} onClick={onMerge}>다른 캐릭터와 같음…</Button><Button size="sm" variant="ghost" disabled={disabled} onClick={onPostpone}>나중에</Button><Button size="sm" variant="ghost" disabled={disabled} onClick={onIgnore}>무시</Button></div>;
+  return <div className="character-suggestion-actions"><Button size="sm" disabled={disabled} onClick={onRegister}>등록</Button><Button size="sm" variant="ghost" disabled={disabled} onClick={onMerge}>다른 캐릭터와 같음…</Button><Button size="sm" variant="ghost" disabled={disabled} onClick={onPostpone}>보류</Button><Button size="sm" variant="ghost" disabled={disabled} onClick={onIgnore}>무시</Button></div>;
 }

@@ -29,6 +29,45 @@ def dataset():
 
 
 class ShadowTests(unittest.TestCase):
+    def test_import_checks_same_count_heads_but_skips_the_small_background_person(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            source = root / "group.png"
+            Image.new("RGB", (500, 300)).save(source)
+            h = hashlib.sha256(source.read_bytes()).hexdigest()
+            cache = S36FeatureCache(root, cleanup=False)
+            cache.write(feature(h, 0, 1, 2))
+            data = dataset()
+            data["targets"], data["references"] = [], []
+            for axis, name in enumerate(["a", "b", "c"]):
+                data["targets"].append(dict(id=name, series_id="s", revision=1))
+                for j in range(3):
+                    key = hashlib.sha256(f"{name}{j}".encode()).hexdigest()
+                    cache.write(feature(key, axis))
+                    data["decisions"].append(dict(sequence=axis*3+j+1, target_id=name,
+                        asset_hash=key, decision="accepted", origin="manual", created_at="2026-01-01T00:00:00Z"))
+            snapshot = root / "snapshot.json"
+            snapshot.write_text(json.dumps(data))
+            request = dict(hash=h, featureId=feature_id(), targets=["a", "b", "c"], assetId="group",
+                mediaKind="image", path=str(source), snapshotPath=str(snapshot),
+                scoredAt="2026-02-01T00:00:00Z", initialImport=True)
+            boxes = [(0, 0, 120, 120), (150, 0, 260, 110), (400, 0, 445, 45)]
+            encoder = Mock()
+            encoder.extract.return_value = feature(h, 0, 1, 2)
+            model = SimpleNamespace(cache_root=root, head_detector=object(), head_indices={},
+                                    encoder_for=lambda: encoder)
+            tags = [dict(copyright={"series": .95}, character={name: .98}) for name in ["alice", "bob"]]
+            with patch("anime_head.detect", return_value=boxes), patch("haruka_review.infer_rgb"), \
+                    patch("haruka_suggestions.top_scores", side_effect=tags):
+                live = handle(model, request)
+                history = handle(model, dict(request, initialImport=False))
+            self.assertEqual(live["scores"], history["scores"])
+            self.assertEqual(live["localVisual"]["a"]["headMatches"][0]["tag"], "alice")
+            self.assertEqual(live["localVisual"]["b"]["headMatches"][0]["bounds"], boxes[1])
+            self.assertNotIn("headMatches", live["localVisual"]["c"])
+            self.assertNotIn("headMatches", history["localVisual"]["a"])
+
     def test_extra_head_splits_a_merged_body_without_cropping_the_neighbors_face(self):
         from anime_head import additional_vectors
         with tempfile.TemporaryDirectory() as folder:

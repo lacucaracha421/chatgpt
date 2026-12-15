@@ -255,6 +255,7 @@ export function HomeView({ collections, collectionsReady = true, overviewReady =
   // The 확인 overview replaces Home until its back; `reviewRead` moves when a list closes.
   const [reviewOverview, setReviewOverview] = useState(false);
   const [reviewRead, setReviewRead] = useState(0);
+  const [reviewed, setReviewed] = useState<ReadonlySet<string>>();
   const [confirmQueue, setConfirmQueue] = useState<ConfirmQueue | null>(null);
   const [confirmError, setConfirmError] = useState(false);
   const sources = useMemo<ConfirmSources | null>(() => confirmSource ?? (native() ? confirmSources : null), [confirmSource]);
@@ -381,7 +382,7 @@ export function HomeView({ collections, collectionsReady = true, overviewReady =
   const closeDialog = () => { setDialog(null); if (reviewOverview) setReviewRead((value) => value + 1); else setQueueRead((value) => value + 1); };
   const dialogs = dialog && <Suspense fallback={null}>
     {dialog.kind === "confirm"
-      ? <ConfirmList onClose={closeDialog} privacyMode={privacyMode} scope={dialog} targets={characters} classifications={classifications} sources={sources ?? confirmSources} decisions={confirmApi} />
+      ? <ConfirmList onClose={keys => { setReviewed(keys); closeDialog(); }} privacyMode={privacyMode} scope={dialog} targets={characters} classifications={classifications} sources={sources ?? confirmSources} decisions={confirmApi} />
       : <CatalogReviewDialog onClose={closeDialog} onChange={() => setQueueRead((value) => value + 1)} />}
   </Suspense>;
 
@@ -433,7 +434,7 @@ export function HomeView({ collections, collectionsReady = true, overviewReady =
   }} />;
 
   if (reviewOverview) return <>
-    <ConfirmOverview sources={sources ?? confirmSources} targets={characters} seriesName={seriesName} version={reviewRead} restricted={restricted} privacyMode={privacyMode}
+    <ConfirmOverview sources={sources ?? confirmSources} targets={characters} seriesName={seriesName} version={reviewRead} saved={reviewed} restricted={restricted} privacyMode={privacyMode}
       onBack={() => { setReviewOverview(false); setQueueRead((value) => value + 1); }} onOpen={(scope) => setDialog({ kind: "confirm", ...scope })} />
     {dialogs}
   </>;

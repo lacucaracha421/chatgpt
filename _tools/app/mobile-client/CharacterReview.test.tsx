@@ -49,7 +49,7 @@ const marked=()=>JSON.parse(localStorage.getItem(MARKED_KEY)||'[]') as string[];
 
 describe('character review screen, deciding one card at a time',()=>{
   beforeEach(()=>{localStorage.setItem(MODE_KEY,'direct');});
-  it('uses plain vocabulary for learning, base and doubtful candidates and reference zoom',async()=>{
+  it('keeps reference zoom and character changes available across recommendation sources',async()=>{
     install(feed({items:[item('a1','c',['s36']),item('a2','c',['b36']),item('a3','d',['doubtful'])]}));const {back}=mount();
     const retired=/PixAI|canary|B36|S36|태거/i;
     const assertPlain=()=>{
@@ -65,13 +65,14 @@ describe('character review screen, deciding one card at a time',()=>{
     fireEvent.click(screen.getByRole('button',{name:/맞음/}));
     await waitFor(()=>expect(screen.getByText('1 / 3 · PC 반영 대기 1')).toBeTruthy());assertPlain();
     fireEvent.click(screen.getByRole('button',{name:/아님/}));
-    await screen.findByText('다시 확인');assertPlain();
+    fireEvent.click(await screen.findByRole('button',{name:'둘째 확인 시작'}));
+    await screen.findByText('둘째');assertPlain();
   });
   it('shows the candidate with its character, source and references, and warms the next ones',async()=>{
     install(feed());mount();
     expect(await screen.findByText('루미')).toBeTruthy();
     expect(screen.getByText('시리즈')).toBeTruthy();
-    expect(screen.getByText('인식 추천')).toBeTruthy();
+    expect(screen.getByText('루미')).toBeTruthy();
     expect(screen.getAllByLabelText('레퍼런스 크게 보기')).toHaveLength(1);
     expect(screen.getByText('0 / 3')).toBeTruthy();
     // Warming runs in a passive effect, which React may flush after the DOM this test waited for.
@@ -93,6 +94,7 @@ describe('character review screen, deciding one card at a time',()=>{
     expect(mocks.api.mock.calls.every(([path])=>!String(path).includes('target=')&&!String(path).includes('series='))).toBe(true);
     fireEvent.click(screen.getByRole('button',{name:/맞음/}));
     expect(await screen.findByText('둘째')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button',{name:'둘째 확인 시작'}));
     fireEvent.click(screen.getByRole('button',{name:/아님/}));
     expect(await screen.findByText('모두 확인했습니다')).toBeTruthy();
   });
@@ -108,11 +110,13 @@ describe('character review screen, deciding one card at a time',()=>{
     await screen.findByText('루미');
     fireEvent.click(screen.getByRole('button',{name:/맞음/}));
     expect(readReviewIntents()['c:a1']).toMatchObject({decision:'accepted',origin:'feed',basis:'b1',libraryId:LIBRARY});
-    expect(await screen.findByText('인식 추천')).toBeTruthy();
+    expect(await screen.findByText('루미')).toBeTruthy();
     expect(screen.getByText('1 / 3 · PC 반영 대기 1')).toBeTruthy();
     swipe(-420);
     expect(readReviewIntents()['c:a2'].decision).toBe('rejected');
     expect(await screen.findByText('둘째')).toBeTruthy();
+    expect(screen.queryByLabelText('확인 후보')).toBeNull();
+    fireEvent.click(screen.getByRole('button',{name:'둘째 확인 시작'}));
     swipe(0,-400);
     expect(readReviewIntents()['d:a3']).toBeUndefined();
     expect(await screen.findByText('모두 확인했습니다')).toBeTruthy();
@@ -139,16 +143,16 @@ describe('character review screen, deciding one card at a time',()=>{
     Object.defineProperty(HTMLElement.prototype,'animate',{value:animate,configurable:true,writable:true});
     try{
       install(feed());mount();
-      await screen.findByText('인식 추천');
+      await screen.findByText('루미');
       const card=candidate();
       swipe(-420);
       expect(readReviewIntents()['c:a1'].decision).toBe('rejected');
       // The thrown card leaves as an inert copy to the left; the real card already shows the next candidate.
       const ghost=document.querySelector<HTMLElement>('.review-card[data-review-ghost]')!;
-      expect(ghost.getAttribute('aria-hidden')).toBe('true');expect(ghost.textContent).toContain('인식 추천');
+      expect(ghost.getAttribute('aria-hidden')).toBe('true');expect(ghost.textContent).toContain('루미');
       const flight=animations.find(entry=>entry.element===ghost)!;
       expect(String(flight.frames.at(-1)!.transform)).toMatch(/^translate\(-/);
-      expect(await screen.findAllByText('인식 추천')).toHaveLength(2);
+      expect(await screen.findAllByText('루미')).toHaveLength(2);
       expect(candidate()).toBe(card);
       expect(animations.some(entry=>entry.element===card&&entry.frames[0]!.scale===.96)).toBe(true);
       flight.finish!();
@@ -159,13 +163,13 @@ describe('character review screen, deciding one card at a time',()=>{
     install(feed());mount();
     await screen.findByText('루미');
     fireEvent.click(screen.getByRole('button',{name:/맞음/}));
-    await screen.findByText('인식 추천');
+    await screen.findByText('루미');
     fireEvent.click(screen.getByRole('button',{name:/건너뛰기/}));
     await screen.findByText('둘째');
     fireEvent.click(screen.getByRole('button',{name:/되돌리기/}));
-    expect(await screen.findByText('인식 추천')).toBeTruthy();
+    expect(await screen.findByText('루미')).toBeTruthy();
     fireEvent.click(screen.getByRole('button',{name:/되돌리기/}));
-    expect(await screen.findByText('인식 추천')).toBeTruthy();
+    expect(await screen.findByText('루미')).toBeTruthy();
     expect(readReviewIntents()).toEqual({});
     expect(screen.getByText('0 / 3')).toBeTruthy();
     expect(screen.queryByRole('button',{name:/되돌리기/})).toBeNull();
@@ -174,11 +178,11 @@ describe('character review screen, deciding one card at a time',()=>{
     install(feed());mount();
     await screen.findByText('루미');
     fireEvent.click(screen.getByRole('button',{name:/맞음/}));
-    await screen.findByText('인식 추천');
+    await screen.findByText('루미');
     localStorage.clear(); // Confirmed by the server meanwhile.
     fireEvent.click(screen.getByRole('button',{name:/되돌리기/}));
     expect(readReviewIntents()['c:a1'].decision).toBe('cleared');
-    expect(await screen.findByText('인식 추천')).toBeTruthy();
+    expect(await screen.findByText('루미')).toBeTruthy();
   });
   it('Back closes the reference zoom first, then the screen',async()=>{
     install(feed());const {back,onClose}=mount();
@@ -240,7 +244,7 @@ describe('character review screen, marking only the wrong ones',()=>{
   it('says when there is nothing left to look at and saves everything seen as 맞음 when nothing is marked',async()=>{
     install(feed());mount();
     await screen.findByText('루미');
-    for(let i=0;i<3;i+=1)press('다음');
+    press('다음');press('다음');press('둘째 확인 시작');press('다음');
     expect(await screen.findByText('끝까지 봤습니다')).toBeTruthy();
     expect(screen.getByText('본 3장을 아래 버튼으로 저장해 주세요.')).toBeTruthy();
     press('본 3장 모두 맞음');
@@ -304,6 +308,7 @@ describe('character review screen, marking only the wrong ones',()=>{
     await screen.findByText('루미');
     swipe(-420);
     press('다음');
+    press('둘째 확인 시작');
     press('다음');
     await screen.findByText('끝까지 봤습니다');
     press('아님 1장 빼고 나머지 맞음');
@@ -316,15 +321,15 @@ describe('character review screen, marking only the wrong ones',()=>{
     expect(readReviewIntents()['c:a2']).toBeUndefined();
     expect(screen.getByRole('button',{name:'본 2장 모두 맞음'})).toBeTruthy();
   });
-  it('labels 태그 추천 and switches to deciding every swipe at once',async()=>{
+  it('switches to deciding every swipe at once',async()=>{
     install(feed({items:[item('a1','c',['tagger']),item('a2','c',['doubtful'])]}));mount();
-    expect(await screen.findByText('태그 추천')).toBeTruthy();
+    expect(await screen.findByText('루미')).toBeTruthy();
     expect(screen.queryByRole('button',{name:'맞음'})).toBeNull();
     fireEvent.click(screen.getByRole('switch',{name:'한 장씩 바로 판단'}));
     expect(localStorage.getItem(MODE_KEY)).toBe('direct');
     press('맞음');
     expect(readReviewIntents()['c:a1']).toMatchObject({decision:'accepted',origin:'feed'});
-    expect(await screen.findByText('다시 확인')).toBeTruthy();
+    expect(await screen.findByText('루미')).toBeTruthy();
     fireEvent.click(screen.getByRole('switch',{name:'한 장씩 바로 판단'}));
     expect(screen.getByRole('button',{name:'다음'})).toBeTruthy();
   });

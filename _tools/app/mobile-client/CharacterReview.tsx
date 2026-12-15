@@ -1,4 +1,5 @@
 import {LoadingLine} from './TopBar';
+import {CharacterTransition, useReviewIdentity} from '../src/shared/CharacterTransition';
 import {useTabletAssetMask} from './assetMask';
 import {usePrivacyMode} from './privacyMode';
 import {useCallback, useEffect, useLayoutEffect, useRef, useState, type MutableRefObject} from 'react';
@@ -9,7 +10,7 @@ import {ApiError, api, errorText} from './transport';
 import {decodeImage, loadThumbnail, mediaTicket, warmThumbnail} from './media';
 import type {Asset} from './types';
 import {commitReviewDecision, queuedReviewPairs, readReviewIntents, reviewPairKey, undoReviewDecision, CHARACTER_REVIEW_EVENT, REVIEW_OUTBOX_FULL} from './characterReviewOutbox';
-import {flushCharacterReview, isReviewInFlight, reviewPath, type ReviewCounts, type ReviewFeed, type ReviewItem, type ReviewSource, type ReviewTarget} from './characterReviewDelivery';
+import {flushCharacterReview, isReviewInFlight, reviewPath, type ReviewCounts, type ReviewFeed, type ReviewItem, type ReviewTarget} from './characterReviewDelivery';
 import {useCharacterReviewCount, useCharacterReviewSeriesCount} from './useCharacterReview';
 import {EASE_STANDARD, motionDefaults, motionTime, prefersReducedMotion} from '../src/shared/motion/curves';
 import './characterReview.css';
@@ -41,7 +42,6 @@ function readMode(): Mode { try { return localStorage.getItem(MODE_KEY) === 'dir
 function writeMode(mode: Mode) { try { localStorage.setItem(MODE_KEY, mode); } catch { /* per-device convenience only */ } }
 const itemKey = (item: ReviewItem) => reviewPairKey(item.targetId, item.assetId);
 
-const SOURCE_LABEL: Record<ReviewSource, string> = {s36: '인식 추천', b36: '인식 추천', doubtful: '다시 확인', tagger: '태그 추천'};
 const UNDO_DEPTH = 5;
 const PAGE = 20;
 /** Horizontal share of the card width that commits a swipe, and a fling speed in px/ms. */
@@ -291,6 +291,8 @@ export function CharacterReview({libraryId, target, series, serverSeries = false
   };
 
   const current = queue[0];
+  const info = current ? targets[current.targetId] : undefined;
+  const {previous, acknowledge} = useReviewIdentity(current?.targetId, info?.name);
   const currentKey = current ? reviewPairKey(current.targetId, current.assetId) : null;
   // Set by a decision: the card now showing the next candidate rises in once it commits.
   const rising = useRef(false);
@@ -305,7 +307,7 @@ export function CharacterReview({libraryId, target, series, serverSeries = false
    */
   const act = useCallback((action: Action) => {
     const item = queue[0];
-    if (!item) return;
+    if (!item || previous) return;
     const key = reviewPairKey(item.targetId, item.assetId);
     let operationId: string | undefined;
     let wasMarked = false;
@@ -335,7 +337,7 @@ export function CharacterReview({libraryId, target, series, serverSeries = false
     setOffset({x: 0, y: 0});
     setUndo(stack => [...stack, {kind: 'one' as const, action, item, operationId, local: action === 'skipped' || mode === 'mark', wasMarked}].slice(-UNDO_DEPTH));
     setQueue(rest => rest.filter(row => reviewPairKey(row.targetId, row.assetId) !== key));
-  }, [queue, libraryId, mode, changeViewed, changeMarks]);
+  }, [queue, libraryId, mode, changeViewed, changeMarks, previous]);
 
   /** Queues 아님 for the marked and 맞음 for the rest of what was seen; failures stay marked/seen and say why. */
   const save = useCallback(async () => {
@@ -416,8 +418,9 @@ export function CharacterReview({libraryId, target, series, serverSeries = false
     }
     if (last.action === 'skipped'){ forgetSkippedPair(lastKey); deferred.current = deferred.current.filter(row => reviewPairKey(row.targetId, row.assetId) !== lastKey); }
     setUndo(stack => stack.slice(0, -1));
+    acknowledge({id: last.item.targetId, name: targets[last.item.targetId]?.name ?? last.item.targetId});
     setQueue(rest => [last.item, ...rest.filter(row => reviewPairKey(row.targetId, row.assetId) !== reviewPairKey(last.item.targetId, last.item.assetId))]);
-  }, [undo, libraryId, revertBatch, changeViewed, changeMarks]);
+  }, [undo, libraryId, revertBatch, changeViewed, changeMarks, acknowledge, targets]);
 
   const changeMode = (direct: boolean) => { const next: Mode = direct ? 'direct' : 'mark'; setMode(next); writeMode(next); setNotice(''); };
   const unmark = (key: string) => changeMarks(next => { next.delete(key); });
@@ -454,7 +457,6 @@ export function CharacterReview({libraryId, target, series, serverSeries = false
     else setOffset({x: 0, y: 0});
   };
 
-  const info = current ? targets[current.targetId] : undefined;
   const pending = (counts?.pendingPc ?? 0) + queued;
   const lastUndo = undo[undo.length - 1];
   const markedViewed = viewed.filter(item => marks.has(itemKey(item)));
@@ -498,14 +500,16 @@ export function CharacterReview({libraryId, target, series, serverSeries = false
     {state.phase === 'ready' && state.ready && !current && (!walking || !!notice) && <EmptyState className="review-empty" title={mode === 'mark' && viewed.length > 0 ? '끝까지 봤습니다' : '모두 확인했습니다'} hint={mode === 'mark' && viewed.length > 0 ? `본 ${viewed.length}장을 아래 버튼으로 저장해 주세요.` : pending > 0 ? `PC 반영 대기 ${pending}개 · PC가 반영하면 캐릭터 갤러리에 나타납니다.` : 'PC가 새 후보를 보내면 여기에 나타납니다.'}>
       {!cursor.current && deferred.current.length > 0 && <Button onClick={replaySkipped}>건너뛴 {deferred.current.length}개 다시 보기</Button>}
     </EmptyState>}
-    {state.phase === 'ready' && state.ready && current && <div className="review-body">
+    {state.phase === 'ready' && state.ready && current && previous &&
+      <CharacterTransition previous={previous.name} name={info?.name ?? current.targetId} series={info?.seriesName ?? undefined}
+        onStart={() => acknowledge({id: current.targetId, name: info?.name ?? current.targetId})}/>}
+    {state.phase === 'ready' && state.ready && current && !previous && <div className="review-body">
       <div ref={card} className="review-card" data-hint={hint} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerUp} onPointerCancel={() => { drag.current = null; setOffset({x: 0, y: 0}); }}
         style={{transform: `translate(${offset.x}px, ${Math.min(0, offset.y)}px) rotate(${(offset.x / width) * 12}deg)`}} aria-label="확인 후보">
         <ReviewImage asset={current.asset} className="review-candidate" label={`${info?.name ?? '캐릭터'} 후보`}/>
         <div className="review-caption">
           <strong>{info?.name ?? current.targetId}</strong>
           {info?.seriesName && <span className="muted">{info.seriesName}</span>}
-          <span className="review-sources">{current.sources.map(source => <span key={source} className="review-chip" data-source={source}>{SOURCE_LABEL[source]}</span>)}</span>
           {currentMarked && <Button size="sm" variant="ghost" onClick={() => unmark(currentKey!)}>표시 해제</Button>}
         </div>
         {currentMarked && !hint && <span className="review-stamp" data-hint="reject" data-resting="" role="status">아님 표시</span>}
@@ -520,7 +524,7 @@ export function CharacterReview({libraryId, target, series, serverSeries = false
     {state.phase === 'ready' && state.ready && mode === 'mark' && viewed.length > 0 && <div className="review-save">
       <Button variant="primary" disabled={saving} onClick={() => setConfirming(true)}><CheckIcon aria-hidden="true"/>{saveLabel}</Button>
     </div>}
-    {state.phase === 'ready' && state.ready && <footer className="review-actions">
+    {state.phase === 'ready' && state.ready && !previous && <footer className="review-actions">
       <Button variant="secondary" disabled={!current} onClick={() => act('rejected')}><XMarkIcon aria-hidden="true"/>아님</Button>
       <Button variant="ghost" disabled={!current} onClick={() => act('skipped')}><ChevronDoubleUpIcon aria-hidden="true"/>건너뛰기</Button>
       {mode === 'mark'

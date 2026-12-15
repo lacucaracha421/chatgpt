@@ -18,8 +18,6 @@
 .review-caption { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-2) var(--space-3); padding:var(--space-3); font-size:var(--type-body); }
 .review-caption .muted { color:var(--color-muted); font-size:var(--type-meta); }
 .review-caption strong { font-size:var(--type-title); line-height:1.2; font-weight:700; letter-spacing:-0.01em; width:100%; }
-.review-sources { display:flex; gap:var(--space-2); margin-left:auto; }
-.review-chip { padding:2px var(--space-2); border:1px solid var(--color-border); border-radius:var(--radius-mark); font-size:var(--type-meta); color:var(--color-muted); }
 .review-stamp { position:absolute; top:var(--space-4); padding:var(--space-1) var(--space-3); border:2px solid currentColor; border-radius:var(--radius-control); font-weight:700; font-size:var(--type-body); background:color-mix(in srgb, var(--color-bg) 70%, transparent); }
 .review-stamp[data-hint="accept"] { left:var(--space-4); color:var(--color-accent); }
 .review-stamp[data-hint="reject"] { right:var(--space-4); color:var(--color-danger); }
@@ -49,6 +47,7 @@
 
 /* Column layout: bar, optional notice and actions keep their height; only the body flexes, so a tall image can never push the buttons off screen. */
 .review-overlay > * { flex:none; }
+.review-overlay > .character-transition { flex:1 1 0; }
 .review-overlay > .review-body { flex:1 1 0; min-height:0; }
 .review-overlay > .review-empty { flex:1 1 0; min-height:0; display:flex; flex-direction:column; justify-content:center; }
 
@@ -60,17 +59,11 @@
 .overview-series-head strong { flex:1; min-width:0; font-size:var(--type-body); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .overview-series-head > svg { width:16px; height:16px; color:var(--color-muted); }
 .overview-cover { flex:none; display:flex; align-items:center; justify-content:center; width:36px; height:36px; border-radius:var(--radius-control); background:var(--color-surface); overflow:hidden; color:var(--color-muted); }
-.overview-cover img, .overview-portrait img { width:100%; height:100%; object-fit:cover; }
+.overview-cover img { width:100%; height:100%; object-fit:cover; }
 .overview-cover svg { width:18px; height:18px; }
 .overview-count { color:var(--color-accent); font-weight:600; font-size:var(--type-body); }
-.overview-characters { display:grid; grid-template-columns:repeat(auto-fill, minmax(112px, 1fr)); gap:var(--space-3); padding-top:var(--space-3); }
-.overview-character { display:flex; flex-direction:column; min-width:0; padding:0; border:0; background:none; color:inherit; font:inherit; text-align:left; }
-.overview-portrait { display:flex; align-items:center; justify-content:center; width:100%; aspect-ratio:3/4; border-radius:var(--radius-control); background:var(--color-surface); overflow:hidden; color:var(--color-muted); }
-.overview-portrait svg { width:28px; height:28px; }
-.overview-caption { display:flex; align-items:baseline; justify-content:space-between; gap:var(--space-2); padding:var(--space-2) 2px 0; font-size:var(--type-meta); }
-.overview-caption strong { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500; }
-.overview-caption .numeric { color:var(--color-accent); font-weight:600; }
-.overview-character:active .overview-portrait, .overview-series-head:active { opacity:.75; }
+.review-overview { --review-tile-min:112px; }
+.overview-series-head:active { opacity:.75; }
 .overview-rest { margin:0; font-size:var(--type-meta); color:var(--color-muted); }
 
 /* Marking mode: the tools row (marks list, direct-decision switch), the save row, and the list of marked cards. */

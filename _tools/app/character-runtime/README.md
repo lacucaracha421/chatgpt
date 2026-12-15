@@ -21,7 +21,7 @@ offline commands and historical records can still refer to retired models.
 
 PixAI is the only scheduled name tagger. The v1.0 export takes the manifest,
 target mapping, PixAI backfill and daily chunks. Old dual-source imports can
-still be read. Only PixAI contributes to current suggestions and name agreement.
+still be read. PixAI also supplies the independent image signal for head matches.
 A weak or missing name cannot revoke membership. Claude is not scheduled.
 
 ### Optional Haruka review
@@ -121,8 +121,10 @@ The PC worker looks for `head_detect_v2.0_m_yv11.onnx` in the configured
 and verified by SHA-256. The app never downloads it. Without the file the
 ordinary recognition path stays available.
 
-For source-backed queries with one or two body regions, more heads than
-bodies trigger S36 on separate head and shoulder crops. The worker trims
+For an initial image import, the worker compares head and shoulder crops
+even when the body and head counts agree or there are more than two bodies.
+Other source queries use the extra pass when one or two body regions
+miss a head or when the body detector falls back. The worker trims
 the side of a crop overlapping a neighboring head (IoU at least 0.10),
 keeping the detected head itself intact. Each crop can suggest
 one target with at least three independent examples, distance at most 0.16
@@ -149,8 +151,30 @@ If the detector ran and found zero heads, one whole-frame match can enter
 review only with a rival and current PixAI coverage. The reader requires
 a strong single-person tag and suppresses text, screenshots, no-person and
 multiple-person signals. A missing detector produces no recovery. Both
-paths leave the body scores empty and cannot trigger automatic placement,
-personal verification or gallery training. History batches are unchanged.
+paths leave the body scores empty. History batches are unchanged.
+
+### Additional placements on import
+
+Only generation one of a new ingestion job can opt in. The queue records
+that choice across restarts. For each head, S36 ranks manual single-person
+examples grouped by source and excludes the query group. The winner needs
+three independent examples, distance at most 0.16 (0.12 without rivals)
+and a lead of 0.02. Both dimensions must reach 36 pixels. Area must reach
+0.8% of the image and one quarter of the largest head area.
+
+Haruka must identify that same person with score at least 0.85 and a lead
+above 0.15. A unique Korean vocabulary entry can supply a missing binding
+only if no explicit binding exists. Publication also requires a strong
+PixAI name or an agreed work with no conflicting name. Native code checks
+live scope, revision, prior decisions, vetoes and tag edits again, including
+when PixAI arrives after the head pass. The extra evidence never changes
+canonical body scores or trains a gallery.
+
+An optional library-specific `.cache/characters/head-review-v1.json` supplies
+previously evaluated pairs to the verification page only. The reader checks
+library identity, series, target, asset hash, bounds and past decisions.
+Opening the page never registers these candidates or imports them into the
+score cache.
 
 Run the offline comparison from this directory with the character Python environment.
 

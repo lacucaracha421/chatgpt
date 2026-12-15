@@ -1,4 +1,6 @@
-//! S36 scoring and placement. The local visual trial only affects review order.
+//! S36 scoring and placement. Independent head matches have a separate import gate.
+#[path = "character_head.rs"]
+pub(super) mod head;
 use super::{
     character_autotag::{Job, Prediction},
     characters::{Error, Result},
@@ -184,8 +186,8 @@ pub(super) fn observe(c: &Connection, job: &Job, predictions: &[Prediction]) -> 
 /// the evaluated roster supplies references/labels. No library SQL writes here.
 pub(super) fn snapshot(c: &Connection, pending: &Pending) -> Result<(Value, u64)> {
     let ids = serde_json::to_string(&pending.outcomes.keys().collect::<Vec<_>>())?;
-    let targets = c.prepare("SELECT id,series_classification_id,created_at FROM character_targets WHERE id IN (SELECT value FROM json_each(?1)) ORDER BY id")?
-        .query_map([&ids], |r| Ok(json!({"id":r.get::<_,String>(0)?,"series_id":r.get::<_,Option<String>>(1)?,"created_at":r.get::<_,String>(2)?,"enabled":true})))?
+    let targets = c.prepare("SELECT id,series_classification_id,created_at,revision FROM character_targets WHERE id IN (SELECT value FROM json_each(?1)) ORDER BY id")?
+        .query_map([&ids], |r| Ok(json!({"id":r.get::<_,String>(0)?,"series_id":r.get::<_,Option<String>>(1)?,"created_at":r.get::<_,String>(2)?,"revision":r.get::<_,i64>(3)?,"enabled":true})))?
         .collect::<std::result::Result<Vec<_>,_>>()?;
     if targets.len() != pending.outcomes.len() {
         return Err(Error::Stale);
@@ -493,7 +495,7 @@ impl Library {
         file.flush()?;
         let response = self.character_worker_pool.with(config,&cache,stop.clone(),false,|worker,ready| {
             if ready["s36FeatureId"] != policy.feature_id || !self.augmentation_idle_allowed(&stop)? {return Ok(Value::Null);}
-            worker.send(&json!({"type":"s36_shadow","assetId":pending.asset_id,"hash":pending.content_hash,"path":source.path(),"mediaKind":"image","snapshotPath":file.path(),"featureId":policy.feature_id,"targets":pending.outcomes.keys().collect::<Vec<_>>(),"scoredAt":at}))?;
+            worker.send(&json!({"type":"s36_shadow","initialImport":work.initial_import,"assetId":pending.asset_id,"hash":pending.content_hash,"path":source.path(),"mediaKind":"image","snapshotPath":file.path(),"featureId":policy.feature_id,"targets":pending.outcomes.keys().collect::<Vec<_>>(),"scoredAt":at}))?;
             worker.receive_while(std::time::Duration::from_secs(120), || self.augmentation_idle_allowed(&stop))
         })?;
         // Policy/cache/protocol refusals do not discard the resident native
@@ -518,8 +520,11 @@ impl Library {
         Cache::open(&self.root)?.record(pending, &policy, &response, rejections, &at)?;
         let ids = pending.outcomes.keys().cloned().collect::<Vec<_>>();
         let learning = self.learning_targets(&tx, &ids);
-        let published =
+        let mut published =
             self.publish_s36_in(&tx, pending, &policy, &response, rejections, &learning)?;
+        if work.initial_import && rejections >= policy.automatic_min_prior_manual_rejections {
+            published += head::publish_live(self, &tx, pending, &response, &policy.version)?;
+        }
         tx.commit()?;
         if published > 0 {
             eprintln!(
@@ -1017,6 +1022,40 @@ mod tests {
         json!({"type":"s36_shadow_result","assetId":pending.asset_id,"contentHash":pending.content_hash,
                "featureId":"a".repeat(64),"queryAvailable":true,"scores":{target: score}})
     }
+    #[test]
+    fn head_import_rechecks_late_pixai_once_and_never_promotes_rescans() {
+        use super::super::character_shadow_queue as queue;
+        let (f, target, policy, mut pending) = s36_fixture();
+        super::super::tagger_review::tests::signals(&f, &target, 0.10, 0.0);
+        let c = f.library.connection().unwrap();
+        pending.relative_path = c.query_row("SELECT relative_path FROM assets WHERE id='asset-5'", [], |r|r.get(0)).unwrap();
+        c.execute("INSERT OR REPLACE INTO character_autotag_jobs
+            (asset_id,generation,content_hash,relative_path,classification_ids,state,review_state,updated_at,cause)
+            VALUES('asset-5',1,?1,?2,'[]','completed','unresolved',?3,'ingestion')",
+            params![pending.content_hash,pending.relative_path,pending.native_at]).unwrap();
+        queue::enqueue(&c,&pending,Some(1)).unwrap();
+        drop(c);
+        let c = f.library.connection().unwrap();
+        let work = queue::next(&c).unwrap().unwrap();
+        assert!(work.initial_import);
+        assert_eq!(work.pending.outcomes,pending.outcomes);
+        assert!(work.finish(&c).unwrap());
+        let mut data = response(&pending, &target.id, 0.38);
+        data["localVisual"] = json!({target.id.clone():{"headMatches":[{
+            "tag":"alice","score":0.98,"work":"story","workScore":0.93,"workTags":["story"],
+            "generic":false,"distinct":true,"distance":0.11,"gap":0.04,"support":5,
+            "bounds":[5,8,70,90],"revision":target.revision,"series":f.series
+        }]}});
+        Cache::open(f.temp.path()).unwrap().record(&pending,&policy,&data,100,&pending.native_at).unwrap();
+        assert_eq!(head::publish_live(&f.library,&c,&pending,&data,&policy.version).unwrap(),0);
+        c.execute("UPDATE asset_tagger_character_scores SET score=0.95 WHERE source='pixai'",[]).unwrap();
+        c.execute("UPDATE character_autotag_jobs SET cause='reconsideration' WHERE asset_id='asset-5'",[]).unwrap();
+        assert_eq!(f.library.publish_agreed_pairs_in(&c).unwrap(),0);
+        c.execute("UPDATE character_autotag_jobs SET cause='ingestion' WHERE asset_id='asset-5'",[]).unwrap();
+        assert_eq!(f.library.publish_agreed_pairs_in(&c).unwrap(),1);
+        assert_eq!(f.library.publish_agreed_pairs_in(&c).unwrap(),0);
+    }
+
     #[test]
     fn live_pixai_and_s36_can_place_before_personal_learning() {
         let (f, target, policy, pending) = s36_fixture();

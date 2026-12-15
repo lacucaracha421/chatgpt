@@ -175,22 +175,19 @@ describe("character suggestions", () => {
     expect(suggestionName(suggestion.tag)).toBe("이졸데");
     expect(suggestionName("unknown_person_(a_series)")).toBe("unknown person (a series)");
   });
-  it("shows groups, PixAI markers and filters with five images by default", async () => {
+  it("shows groups and filters with five images by default", async () => {
     const client = api();
     vi.mocked(client.list).mockResolvedValue([suggestion, { ...suggestion, tag: "solo_character", seriesId: null, seriesName: null, bothCount: 0, pixaiCount: 8, canaryCount: 0, insideCount: 0 }]);
     render(<CharacterSuggestionsOverview version={0} privacyMode={false} api={client} />);
     expect(await screen.findByText("이졸데")).toBeInTheDocument();
     expect(client.list).toHaveBeenCalledWith(5);
     const solo = screen.getByRole("article", { name: "solo character" });
-    expect(within(solo).getByText("PixAI")).toBeInTheDocument();
+    expect(within(solo).getByText("8장")).toBeInTheDocument();
     expect(within(solo).queryByText(/^확실/)).not.toBeInTheDocument();
     expect(screen.getByRole("region", { name: "시리즈 폴더 없음" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("checkbox", { name: "시리즈 폴더 안에 있는 것만" }));
     expect(screen.queryByText("solo character")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("checkbox", { name: "시리즈 폴더 안에 있는 것만" }));
-    fireEvent.change(screen.getByRole("combobox", { name: "최소 이미지 수" }), { target: { value: "10" } });
-    await waitFor(() => expect(client.list).toHaveBeenLastCalledWith(10));
-    fireEvent.change(screen.getByRole("combobox", { name: "최소 이미지 수" }), { target: { value: "5" } });
   });
   it("ignores permanently through the API and restores from the undo list", async () => {
     const client = api();
@@ -221,9 +218,9 @@ describe("character suggestions", () => {
     expect(within(refs).getByText("단독")).toBeInTheDocument();
     const choices = within(screen.getByRole("group", { name: "레퍼런스 바꾸기" })).getAllByRole("button");
     expect(choices[0]).toHaveAccessibleName("a6 크게 보기");
-    expect(choices[choices.length - 1]).toHaveAccessibleName("a7 크게 보기");
+    expect(screen.queryByRole("button", { name: "a7 크게 보기" })).toBeNull();
     expect(screen.getByRole("checkbox", { name: "태그를 이 캐릭터에 연결" })).toBeChecked();
-    expect(screen.getByRole("checkbox", { name: "시리즈 폴더 밖 이미지도 후보로" })).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "시리즈 폴더 밖 이미지도 후보로" })).not.toBeChecked();
     fireEvent.click(screen.getByRole("button", { name: "a0 크게 보기" }));
     fireEvent.click(screen.getByRole("button", { name: "레퍼런스에서 제거" }));
     fireEvent.click(screen.getByRole("button", { name: "미리보기 닫기" }));
@@ -234,11 +231,13 @@ describe("character suggestions", () => {
     fireEvent.change(screen.getByLabelText("이름"), { target: { value: "수정한 이름" } });
     await waitFor(() => expect(screen.getByRole("button", { name: "캐릭터 만들기" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "캐릭터 만들기" }));
-    await waitFor(() => expect(client.register).toHaveBeenCalledWith(expect.objectContaining({ displayName: "수정한 이름", referenceIds: ["a4", "a1", "a2", "a3", "a5"], excludedAssetIds: [], includeOutside: true, linkTag: true, previewToken: "snapshot" })));
+    await waitFor(() => expect(client.register).toHaveBeenCalledWith(expect.objectContaining({ displayName: "수정한 이름", referenceIds: ["a4", "a1", "a2", "a3", "a5"], excludedAssetIds: [], includeOutside: false, linkTag: true, previewToken: "snapshot" })));
     expect(onSaved).toHaveBeenCalledWith({ target, queuedCount: 3 });
   });
   it("lets an image outside the series folder be a reference and says it moves in", async () => {
     const client = api(); dialog(client);
+    await screen.findByRole("button", { name: "a0 크게 보기" });
+    fireEvent.click(screen.getByRole("checkbox", { name: "시리즈 폴더 밖 이미지도 후보로" }));
     fireEvent.click(await screen.findByRole("button", { name: "a7 크게 보기" }));
     fireEvent.click(screen.getByRole("button", { name: "레퍼런스로" }));
     fireEvent.click(screen.getByRole("button", { name: "미리보기 닫기" }));
@@ -259,6 +258,7 @@ describe("character suggestions", () => {
   it("summarises candidates and can omit outside images without per-image exclusions", async () => {
     const client = api(); dialog(client);
     await screen.findByRole("button", { name: "a0 크게 보기" });
+    fireEvent.click(screen.getByRole("checkbox", { name: "시리즈 폴더 밖 이미지도 후보로" }));
     expect(screen.getByText(/^확인 대상 3장 ·/)).toBeInTheDocument();
     expect(screen.queryByLabelText("검토 후보 이미지")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "a6 빼기" })).not.toBeInTheDocument();
@@ -271,6 +271,7 @@ describe("character suggestions", () => {
     const onClose = vi.fn();
     render(<SuggestionDialog suggestion={suggestion} mode="register" privacyMode={false} api={api()} onClose={onClose} onSaved={vi.fn()} />);
     const opener = await screen.findByRole("button", { name: "a4 크게 보기" });
+    fireEvent.click(screen.getByRole("checkbox", { name: "시리즈 폴더 밖 이미지도 후보로" }));
     opener.focus(); fireEvent.click(opener);
     const preview = screen.getByRole("dialog", { name: "레퍼런스 크게 보기" });
     fireEvent.keyDown(preview, { key: "Tab", shiftKey: true });
@@ -319,15 +320,14 @@ describe("character suggestions", () => {
     fireEvent.click(screen.getByRole("button", { name: "다시 시도" }));
     await waitFor(() => expect(client.detail).toHaveBeenCalledTimes(2), { timeout: 5000 });
   }, 15000);
-  it("renders a thumbnail-first card with name, tag, counts and one folder sentence", async () => {
+  it("shows the sample images, count and images outside the series", async () => {
     const client = api();
     vi.mocked(client.list).mockResolvedValue([suggestion, { ...suggestion, tag: "outside_character", imageCount: 8, bothCount: 8, insideCount: 2 }]);
     render(<CharacterSuggestionsOverview version={0} privacyMode={false} api={client} />);
     const card = await screen.findByRole("article", { name: "이졸데" });
-    expect(within(card).getByText("isolde_(reverse:1999)")).toBeInTheDocument();
+    expect(within(card).getByText("8장")).toBeInTheDocument();
     expect(card.querySelectorAll(".character-suggestion-card__thumb img")).toHaveLength(3);
     expect(within(card).getByText("+5")).toBeInTheDocument();
-    expect(within(card).getByText("PixAI")).toBeInTheDocument();
     expect(within(card).getByText("리버스 폴더에 7장, 다른 곳에 1장")).toBeInTheDocument();
     const outside = screen.getByRole("article", { name: "outside character" });
     expect(within(outside).queryByText(/^불확실/)).not.toBeInTheDocument();
@@ -335,7 +335,7 @@ describe("character suggestions", () => {
     expect(suggestionFolderSentence({ ...suggestion, insideCount: 8 })).toBe("리버스 폴더에 8장");
     expect(suggestionFolderSentence({ ...suggestion, seriesId: null, seriesName: null })).toBe("시리즈 폴더 없음");
   });
-  it("keeps 다른 캐릭터와 같음, 나중에 and 무시 in the ⋯ menu with the same handlers", async () => {
+  it("keeps 다른 캐릭터와 같음, 보류 and 무시 in the ⋯ menu with the same handlers", async () => {
     const client = api();
     render(<CharacterSuggestionsOverview version={0} privacyMode={false} api={client} />);
     await screen.findByText("이졸데");
@@ -344,9 +344,9 @@ describe("character suggestions", () => {
     expect(await screen.findByRole("dialog", { name: "같은 캐릭터 고르기" })).toBeInTheDocument();
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    await chooseFromMenu("이졸데", "나중에");
+    await chooseFromMenu("이졸데", "보류");
     expect(screen.queryByText("이졸데")).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "나중에 1 · 다시 보기" }));
+    fireEvent.click(screen.getByRole("button", { name: "보류 1 · 다시 보기" }));
     expect(await screen.findByText("이졸데")).toBeInTheDocument();
     await chooseFromMenu("이졸데", "무시");
     await waitFor(() => expect(client.ignore).toHaveBeenCalledWith(suggestion.tag, true));
@@ -358,25 +358,21 @@ describe("character suggestions", () => {
     fireEvent.click(screen.getByRole("button", { name: "새 캐릭터 제안 도움말" }));
     expect(await screen.findByText(/자동 등록 안 함/)).toBeInTheDocument();
   });
-  it("remembers the minimum and the inside-only filter across a remount and a restart", async () => {
+  it("remembers the inside-only filter across a remount and a restart", async () => {
     const client = api();
     const view = render(<CharacterSuggestionsOverview version={0} privacyMode={false} api={client} />);
     await screen.findByText("이졸데");
-    fireEvent.change(screen.getByRole("combobox", { name: "최소 이미지 수" }), { target: { value: "10" } });
     fireEvent.click(screen.getByRole("checkbox", { name: "시리즈 폴더 안에 있는 것만" }));
-    expect(JSON.parse(localStorage.getItem(SUGGESTION_FILTERS_KEY)!)).toEqual({ minimum: 10, insideOnly: true });
+    expect(JSON.parse(localStorage.getItem(SUGGESTION_FILTERS_KEY)!)).toEqual({ insideOnly: true });
     view.unmount();
     render(<CharacterSuggestionsOverview version={0} privacyMode={false} api={client} />);
-    expect(screen.getByRole("combobox", { name: "최소 이미지 수" })).toHaveValue("10");
     expect(screen.getByRole("checkbox", { name: "시리즈 폴더 안에 있는 것만" })).toBeChecked();
     cleanup();
     // A restart loads the module again and reads the stored choice.
     vi.resetModules();
     const fresh = await import("./CharacterSuggestions");
     render(<fresh.CharacterSuggestionsOverview version={0} privacyMode={false} api={client} />);
-    expect(screen.getByRole("combobox", { name: "최소 이미지 수" })).toHaveValue("10");
     expect(screen.getByRole("checkbox", { name: "시리즈 폴더 안에 있는 것만" })).toBeChecked();
-    await waitFor(() => expect(client.list).toHaveBeenLastCalledWith(10));
   });
   it("does not render private thumbnails", async () => {
     render(<CharacterSuggestionsOverview version={0} privacyMode api={api()} />);

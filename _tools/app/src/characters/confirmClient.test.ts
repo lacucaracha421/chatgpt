@@ -41,6 +41,23 @@ it("merges the three reads, scoped by series and character, and resolves null on
   expect(await readConfirmItems(sources, {}, targets, () => false)).toBeNull();
 });
 
+it("reuses a complete overview for the same revision and rereads after a decision", async () => {
+  const candidates = [shadowItem("a", "hina", "히나", { folded: true }), shadowItem("b", "kisaki", "키사키")];
+  const sources = { ...confirmSourceFor({ candidates, tagger: async () => [tag("a", "hina", "series")] }), revision: vi.fn(async () => "before") };
+  const scope = { series: { id: "series", name: "백합" }, target: { id: "hina", name: "히나" } };
+  await readConfirmItems(sources, {}, targets, undefined, "overview");
+  const read = await readConfirmItems(sources, scope, targets, undefined, "open");
+  expect(read?.items.map(row => [row.assetId, row.kind, !!row.fromTags])).toEqual([["a", "tag", true]]);
+  expect(sources.tagger).toHaveBeenCalledTimes(1);
+  expect(sources.shadow.page).toHaveBeenCalledTimes(2);
+  candidates.shift();
+  sources.tagger.mockResolvedValue([]);
+  sources.revision.mockResolvedValue("after");
+  const refreshed = await readConfirmItems(sources, scope, targets, undefined, "open");
+  expect(refreshed?.items).toHaveLength(0);
+  expect(sources.tagger).toHaveBeenCalledTimes(2);
+});
+
 it("reports a list that failed and still returns the others", async () => {
   const sources = confirmSourceFor({ candidates: [shadowItem("c1", "hina", "히나")] });
   sources.tagger.mockRejectedValue(new Error("nope"));
@@ -63,12 +80,12 @@ it("folds the 인식 추천 of far characters out of a wide read, keeps what els
   // f1 is folded; t1 stays as the tag list's own 태그 추천; f2 is a 다시 확인 whatever the fold says.
   expect(all?.items.map(item => [item.assetId, item.kind]).sort()).toEqual([["c1", "recognition"], ["f2", "recheck"], ["t1", "tag"]]);
   expect(all?.folded.map(item => item.assetId)).toEqual(["f1"]);
-  // A series list folds as well; one character's own list shows everything it has.
+  // A single character uses the same partition as its series.
   const series = await readConfirmItems(sources, { series: { id: "other", name: "다른" } }, targets);
   expect(series?.folded.map(item => item.assetId)).toEqual(["f1"]);
   const one = await readConfirmItems(sources, { series: { id: "other", name: "다른" }, target: { id: "kisaki", name: "키사키" } }, targets);
-  expect(one?.items.map(item => item.assetId).sort()).toEqual(["f1", "f2", "t1"]);
-  expect(one?.folded).toEqual([]);
+  expect(one?.items.map(item => item.assetId).sort()).toEqual(["f2", "t1"]);
+  expect(one?.folded.map(item => item.assetId)).toEqual(["f1"]);
 });
 it("shows member suggestions in recognition without folding or duplicating candidates", async () => {
   const sources = confirmSourceFor({ candidates: [shadowItem("member", "hina", "Hina", { folded: true })] });

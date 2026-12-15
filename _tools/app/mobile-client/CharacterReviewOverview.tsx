@@ -11,6 +11,7 @@ import type {CharacterIndex} from './characterModel';
 import type {ReviewScope} from './CharacterReview';
 import {readOverviewSnapshot, readReviewOverview, writeOverviewSnapshot, type ReviewNames, type ReviewOverview} from './useCharacterReview';
 import {Scrubber} from './Scrubber';
+import {ReviewCharacterTile} from '../src/shared/ReviewCharacterTile';
 import './characterReview.css';
 
 type State =
@@ -113,11 +114,11 @@ export function CharacterReviewOverview({libraryId, characters, refreshKey, paus
           <span className="overview-count numeric">{group.count}</span>
           <ChevronRightIcon aria-hidden="true"/>
         </button>
-        <div className="overview-characters">
-          {group.characters.map(entry => <button key={entry.id} className="overview-character" onClick={() => onOpen({target: {id: entry.id, name: entry.name}})} aria-label={`${entry.name} 확인 ${entry.count}건`}>
-            <span className="overview-portrait"><Portrait id={portraits[entry.id]} rating={characters?.contentRatings?.[portraits[entry.id]]} paused={paused}/></span>
-            <span className="overview-caption"><strong>{entry.name}</strong><span className="numeric">{entry.count}</span></span>
-          </button>)}
+        <div className="review-character-grid">
+          {group.characters.map(entry => <ReviewCharacterTile key={entry.id} name={entry.name} count={entry.count}
+            onOpen={() => onOpen({target: {id: entry.id, name: entry.name}})}>
+            <Portrait id={portraits[entry.id]} rating={characters?.contentRatings?.[portraits[entry.id]]} paused={paused}/>
+          </ReviewCharacterTile>)}
         </div>
       </section>)}
       {value.rest > 0 && <p className="overview-rest">외 <span className="numeric">{value.rest}</span>건 · 전체 확인에서 이어서 볼 수 있습니다.</p>}

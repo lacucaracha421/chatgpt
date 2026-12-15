@@ -2,7 +2,7 @@ import unittest
 
 import numpy as np
 
-from discovery_names import combine
+from discovery_names import combine, person_name
 from haruka_suggestions import suggest
 
 
@@ -20,6 +20,14 @@ class DiscoveryNamesTests(unittest.TestCase):
         self.assertEqual(details[0]["extras"], [2])
         self.assertTrue(details[1]["named"])
         self.assertEqual(details[1]["review"], [5])
+
+    def test_person_requires_support_and_respects_removed_names(self):
+        row = dict(pixai={"copyright": {"reverse:1999": .99}, "character": {"lucy": .99}}, removed=[])
+        crop = {"copyright": {"reverse:1999": .98}, "character": {"willow": .97}}
+        self.assertEqual(person_name(row, crop, set()), "willow")
+        self.assertIsNone(person_name(dict(row, removed=["willow"]), crop, set()))
+        row["pixai"]["copyright"] = {"blue_archive": .99}
+        self.assertIsNone(person_name(row, crop, set()))
 
     def test_conflicting_visual_group_does_not_absorb_other_images(self):
         vectors = np.eye(1, dtype=np.float32)[[0, 0, 0, 0]]

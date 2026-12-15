@@ -1,4 +1,4 @@
-"""Optional Anime Head v2.0 second pass for S36 review only."""
+"""Optional Anime Head pass. Head vectors never overwrite the body cache."""
 from pathlib import Path
 import sys
 
@@ -30,7 +30,8 @@ def _session(model):
     opts.intra_op_num_threads = 2
     opts.add_session_config_entry("session.intra_op.allow_spinning", "0")
     providers = ["CPUExecutionProvider"]
-    if "DmlExecutionProvider" in model.encoder_for().feature.get_providers():
+    available = model.encoder_for().feature.get_providers() if hasattr(model, "encoder_for") else ort.get_available_providers()
+    if "DmlExecutionProvider" in available:
         providers.insert(0, "DmlExecutionProvider")
     model.head_detector = ort.InferenceSession(str(path), sess_options=opts, providers=providers)
     return model.head_detector
@@ -97,9 +98,9 @@ def _person_crop(box, heads, size):
     return a, b, c, d
 
 
-def additional_vectors(model, request, body, cancelled):
+def additional_vectors(model, request, body, cancelled, context=None):
     """Never replace canonical boxes or persist alternative vectors in the feature cache."""
-    if (body is None or len(body.boxes) > 2 or request.get("cachedOnly")
+    if (body is None or (context is None and len(body.boxes) > 2) or request.get("cachedOnly")
             or request.get("mediaKind") != "image" or not request.get("path") or cancelled()):
         return None
     try:
@@ -111,14 +112,18 @@ def additional_vectors(model, request, body, cancelled):
             return None
         image = rgb(path)
         heads = detect(session, image)
-        if cancelled() or (not body.fallback and len(heads) <= len(body.boxes)):
+        if cancelled() or (context is None and not body.fallback and len(heads) <= len(body.boxes)):
             return None
         if not heads:
+            if not body.fallback:
+                return None
             # Only a successful empty detection permits whole-image review.
             # None means the optional pass was unavailable or failed.
             return body.vectors[:0]
         boxes = [_person_crop(b, heads, image.size) for b in heads]
         feature = model.encoder_for().extract(path, request["hash"], boxes)
+        if context is not None:
+            context.update(image=image, heads=heads, boxes=boxes)
         return unit(feature.vectors)
     except Exception as error:
         # A missing or unavailable optional detector must not take down ordinary scoring.
@@ -126,6 +131,107 @@ def additional_vectors(model, request, body, cancelled):
             print(f"Anime Head unavailable: {type(error).__name__}", file=sys.stderr, flush=True)
             model.head_warning = True
         return None
+
+
+def _head_winners(replay, source, vectors, heads, size, cancelled):
+    """Compare independent manual examples, including competitors with prior decisions."""
+    from local_identity import gallery
+    group = replay.groups.get(source, source)
+    ranks = [[] for _ in vectors]
+    for target in replay.targets:
+        if cancelled():
+            return
+        positives = gallery(replay.state[target], replay.features, replay.groups)[0]
+        pool = [v for key, v in positives.items() if key != group]
+        if len(pool) < 3:
+            continue
+        for row, d in zip(ranks, knn(vectors, np.stack(pool))):
+            row.append((float(d), target, len(pool)))
+    largest = max((r-x)*(b-y) for x, y, r, b in heads)
+    for i, (row, (x, y, r, b)) in enumerate(zip(ranks, heads)):
+        area = (r-x)*(b-y)
+        if (not row or min(r-x, b-y) < 36 or area < size[0]*size[1]*.008
+                or area*4 < largest):
+            continue
+        row.sort()
+        d, target, count = row[0]
+        gap = (row[1][0] if len(row) > 1 else 1.) - d
+        if 0 <= d <= (.16 if len(row) > 1 else .12) and gap >= .02:
+            yield i, target, d, gap, count
+
+
+def _crop_scores(model, context, index):
+    import haruka_suggestions as hs
+    cache = context.setdefault("nameScores", {})
+    if index not in cache:
+        if not hasattr(model, "head_indices"):
+            model.head_indices = hs.load_indices(model)
+        crop = context["image"].crop(context["boxes"][index])
+        cache[index] = hs.top_scores(hs.haruka.infer_rgb(model, crop), model.head_indices)
+    return cache[index]
+
+
+def review_names(model, context, names, distances, local, cancelled):
+    """Rank existing review pairs only. Never manufacture a head match or a placement."""
+    import haruka_suggestions as hs
+    if not context or getattr(model, "haruka_disabled", False):
+        return
+    wanted = {}
+    for target, tags in names.items():
+        evidence = local.get(target, {})
+        d = distances.get(target)
+        if not ((d is not None and d <= .16) or "harukaScore" in evidence or "headDistance" in evidence):
+            continue
+        for tag in tags:
+            wanted.setdefault(tag, set()).add(target)
+    if not wanted:
+        return
+    try:
+        for i in range(len(context["boxes"])):
+            if cancelled():
+                return
+            tag, score = hs.top(_crop_scores(model, context, i)["character"])
+            targets = wanted.get(tag, set())
+            if score >= .50 and len(targets) == 1:
+                target = next(iter(targets))
+                entry = local.setdefault(target, dict(distance=1., crop=0, marginCrop=0,
+                    positiveGroups=0, negativeGroups=0, contested=False))
+                entry["personScore"] = max(score, entry.get("personScore", 0.))
+    except Exception as error:
+        if not getattr(model, "person_review_warning", False):
+            print("Person review unavailable:", type(error).__name__, file=sys.stderr)
+            model.person_review_warning = True
+
+
+def corroborate(model, replay, source, vectors, context, local, cancelled):
+    """Only score likely matches. Native publication rechecks the live PixAI signals."""
+    import haruka_suggestions as hs
+    image, heads = context["image"], context["heads"]
+    try:
+        for i, target, d, gap, count in _head_winners(
+                replay, source, vectors, heads, image.size, cancelled):
+            if cancelled() or getattr(model, "haruka_disabled", False):
+                return
+            scores = _crop_scores(model, context, i)
+            tag, p = hs.top(scores["character"])
+            if (p < .85 or any(k != tag and v >= p-.15 for k, v in scores["character"].items())):
+                continue
+            works = hs.families(scores["copyright"])
+            work, wp = hs.top(works)
+            distinct = (not any(k != work and v >= wp-.10 for k, v in works.items())
+                        or (p >= .95 and tag.endswith("_(" + work + ")")))
+            evidence = local.setdefault(target, dict(distance=1., crop=0, marginCrop=0,
+                positiveGroups=count, negativeGroups=0, contested=False))
+            # No canonical queryCrop: a head index is not a body index.
+            evidence.setdefault("headMatches", []).append(dict(
+                tag=tag, score=p, work=work, workScore=wp, distance=d, gap=gap, support=count,
+                workTags=[work] + [k for k, v in hs.FAMILIES.items() if v == work],
+                generic=work in hs.GENERIC, distinct=distinct, bounds=heads[i],
+                series=replay.targets[target]["series_id"], revision=replay.targets[target]["revision"]))
+    except Exception as error:
+        if not getattr(model, "head_match_warning", False):
+            print("Head name comparison unavailable:", type(error).__name__, file=sys.stderr)
+            model.head_match_warning = True
 
 
 def _resolve_shared_crop(vector, winner, rival):

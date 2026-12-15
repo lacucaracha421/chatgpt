@@ -6,8 +6,8 @@ import "./IdentityHint.css";
 function Details({ hint }: { hint: SuggestionHint }) {
   if (!hint.work) return <span>추천할 단서가 부족해요.</span>;
   return <>
-    <span>추천 작품 <strong>{hint.work}</strong> · {hint.agreement ? "두 모델 일치" : "Haruka"}</span>
-    {hint.name && <span title={hint.tag}>추천 이름 <strong>{hint.name}</strong> · {hint.registered ? "기존 캐릭터" : hint.nameAgreement ? "두 모델 일치" : "Haruka"}{hint.estimated && !hint.registered ? " · 표기 확인" : ""}</span>}
+    <span>추천 작품 <strong>{hint.work}</strong></span>
+    {hint.name && <span>추천 이름 <strong>{hint.name}</strong>{hint.registered ? " · 기존 캐릭터" : hint.estimated ? " · 표기 확인" : ""}</span>}
   </>;
 }
 

@@ -392,7 +392,7 @@ fn suggestion_registration_rejects_unsuggested_references_and_rolls_back() {
 }
 
 #[test]
-fn suggestion_registration_fills_references_from_outside_the_series_folder() {
+fn suggestion_registration_only_preselects_images_in_the_series_folder() {
     // A suggestion whose series folder holds fewer than five of its images (mercy: 3 of 20).
     let f = fixture();
     f.library
@@ -404,11 +404,10 @@ fn suggestion_registration_fills_references_from_outside_the_series_folder() {
         )
         .unwrap();
     let draft = request(&f);
-    assert_eq!(draft.reference_ids.len(), 5);
+    assert_eq!(draft.reference_ids.len(), 2);
     let result = f.library.register_character_suggestion(draft).unwrap();
-    assert!(!result.target.manual_only);
-    assert!(result.target.ready);
-    assert_eq!(result.target.references.len(), 5);
+    assert!(result.target.manual_only);
+    assert!(!result.target.ready);
     let c = f.library.connection().unwrap();
     let outside_left: i64 = c
         .query_row(

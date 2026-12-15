@@ -15,7 +15,7 @@ export type ShadowReviewItem = {
   origin: "live" | "backfill" | "claude";
   knn3: number | null;
   /** PC review order only. Never a decision or a calibrated probability. */
-  localHint?: "agreement" | "name" | "similar" | "head" | "wholeImage" | "haruka" | "personal" | "perPerson" | "bothChecks" | "feedback" | "review" | "later";
+  localHint?: "agreement" | "name" | "similar" | "head" | "wholeImage" | "haruka" | "personal" | "perPerson" | "bothChecks" | "headAgreement" | "feedback" | "review" | "later";
   verificationBox?: [number, number, number, number];
   nativeOutcome: string;
   scoredAt: string;

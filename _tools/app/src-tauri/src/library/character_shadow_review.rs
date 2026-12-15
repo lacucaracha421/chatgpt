@@ -7,6 +7,8 @@
 //! and shadow rows never become learning examples.
 #[path = "character_local.rs"]
 mod local;
+#[path = "character_head_review.rs"]
+mod head_review;
 pub use local::LocalHint;
 use super::auto_tags::CHARACTER_MIN_SCORE;
 use super::{
@@ -25,7 +27,13 @@ use std::{
 
 // Read commands borrow the library only for owned query results. The connection-based
 // implementation remains available to callers already inside a write transaction.
+type AutomaticScores = HashMap<String, HashMap<String, String>>;
+
 trait ReviewRead {
+    fn cached_automatic_scores(&self, _version: &str) -> Option<AutomaticScores> {
+        None
+    }
+
     fn read<T>(&self, query: impl FnOnce(&Connection) -> Result<T>) -> Result<T>;
 }
 impl ReviewRead for Connection {
@@ -34,6 +42,27 @@ impl ReviewRead for Connection {
     }
 }
 impl ReviewRead for Library {
+    fn cached_automatic_scores(&self, version: &str) -> Option<AutomaticScores> {
+        // The unfiltered candidate rows contain every automatic score. Reuse
+        // them only for the current file and policy. Transaction readers and
+        // cold standalone reads still query their own SQLite connection.
+        let stamp = shadow_cache_stamp(&self.root);
+        let rows = {
+            let slot = self.character_changes.shadow_review.rows[0].try_lock().ok()?;
+            let (seen, Some(rows)) = slot.as_ref()? else { return None };
+            if *seen != stamp || rows.0 != version || stamp.0.is_none() {
+                return None;
+            }
+            rows.clone()
+        };
+        let mut scored = AutomaticScores::new();
+        for row in rows.1.iter().filter(|row| row.verdict == "automatic") {
+            scored.entry(row.target_id.clone()).or_default()
+                .insert(row.asset_id.clone(), row.scored_at.clone());
+        }
+        Some(scored)
+    }
+
     fn read<T>(&self, query: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
         self.read_without_lock(|connection| {
             let started = SUMMARY_HOLD.with(|hold| hold.get().map(|_| std::time::Instant::now()));
@@ -112,9 +141,8 @@ pub struct ShadowReviewItem {
     pub knn3: Option<f64>,
     pub native_outcome: String,
     pub scored_at: String,
-    /// An 인식 추천 of a character still far from 학습 인식 (see [`is_close_to_switching`]): the
-    /// 확인 overview folds it, the counts and the tablet feed leave it out. Always false in the
-    /// `doubtful` list.
+    /// Deferred evidence stays accessible separately. Legacy scores use character readiness.
+    /// Counts and tablet feed omit this partition. Always false in the doubtful list.
     pub folded: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub local_hint: Option<LocalHint>,
@@ -284,28 +312,21 @@ fn shadow_rows(root: &Path, doubtful: bool) -> Result<Option<(String, Vec<Shadow
 
 /// [`shadow_rows`] over an already open cache connection.
 fn rows_of_cache(c: &Connection, doubtful: bool) -> Result<Option<(String, Vec<ShadowRow>)>> {
-    read_score_rows(c, doubtful, false)
+    read_score_rows(c, doubtful, false, None)
 }
 
 fn read_score_rows(
     c: &Connection,
     doubtful: bool,
     verification: bool,
+    accepted_pairs: Option<&str>,
 ) -> Result<Option<(String, Vec<ShadowRow>)>> {
-    shadow_read_phase();
     let origin = if super::character_shadow::cache_has_origin(c)? {
         "origin"
     } else {
         "'live'"
     };
-    let Some(version) = c
-        .query_row(
-            "SELECT policy_version FROM scores GROUP BY policy_version ORDER BY MAX(scored_at) DESC, policy_version DESC LIMIT 1",
-            [],
-            |r| r.get::<_, String>(0),
-        )
-        .optional()?
-    else {
+    let Some(version) = newest_policy(c)? else {
         return Ok(None);
     };
     let visual = if !doubtful && c.query_row(
@@ -328,7 +349,7 @@ fn read_score_rows(
              SELECT s.asset_id,s.content_hash,s.target_id,
                     COALESCE(json_extract(v.evidence,'$.headDistance'),json_extract(v.evidence,'$.wholeDistance')),
                     'recommended',s.native_outcome,s.scored_at,{origin},v.evidence
-             FROM local_visual_v1 v JOIN scores s
+             FROM local_visual_v1 v CROSS JOIN scores s
              USING(asset_id,target_id,policy_version,content_hash,scored_at)
              WHERE v.policy_version=?1 AND s.verdict IN ('none','abstain')
                AND CASE WHEN json_valid(v.evidence)
@@ -338,14 +359,24 @@ fn read_score_rows(
                    ELSE 0 END"
         )
     };
-    let sql = if verification {
+    // The verification and auxiliary predicates eliminate almost all evidence.
+    // CROSS JOIN keeps SQLite from probing the visual table for every score.
+    let sql = if accepted_pairs.is_some() {
+        format!(
+            "SELECT s.asset_id,s.content_hash,s.target_id,s.knn3,s.verdict,s.native_outcome,
+                    s.scored_at,{origin},NULL
+             FROM json_each(?2) p CROSS JOIN scores s
+             WHERE s.asset_id=json_extract(p.value,'$[0]') AND s.target_id=json_extract(p.value,'$[1]')
+               AND s.policy_version=?1 AND s.verdict IN ('recommended','none')"
+        )
+    } else if verification {
         if visual == "NULL" {
             return Ok(None);
         }
         format!(
             "SELECT s.asset_id,s.content_hash,s.target_id,s.knn3,s.verdict,s.native_outcome,
                     s.scored_at,{origin},v.evidence
-             FROM local_visual_v1 v JOIN scores s
+             FROM local_visual_v1 v CROSS JOIN scores s
              USING(asset_id,target_id,policy_version,content_hash,scored_at)
              WHERE v.policy_version=?1 AND s.prior_manual_rejections>=100
                AND CASE WHEN json_valid(v.evidence)
@@ -358,9 +389,13 @@ fn read_score_rows(
             if doubtful { "('recommended','none')" } else { "('automatic','recommended')" }
         )
     };
+    let mut bindings = vec![version.as_str()];
+    if let Some(pairs) = accepted_pairs {
+        bindings.push(pairs);
+    }
     let mut rows = c
         .prepare(&sql)?
-        .query_map([&version], |r| {
+        .query_map(rusqlite::params_from_iter(bindings), |r| {
             Ok(ShadowRow {
                 visual: r.get::<_, Option<String>>(8)?.and_then(|s| serde_json::from_str(&s).ok()),
                 asset_id: r.get(0)?,
@@ -763,7 +798,7 @@ const MAX_CACHED_LISTS: usize = 64;
 /// computing. Lock order: list slot, then shadow rows, then the library connection.
 #[derive(Debug, Default)]
 pub(crate) struct ReviewCache {
-    /// Indexed by mode: candidates, doubtful.
+    /// Indexed by mode: candidates, verification. Doubtful rows depend on library decisions.
     rows: [Mutex<Option<(ShadowStamp, Option<ShadowRows>)>>; 2],
     lists: Mutex<HashMap<(bool, Option<String>), ListSlot>>,
     totals: Mutex<HashMap<Option<String>, SummarySlot<ConfirmTotals>>>,
@@ -1033,16 +1068,6 @@ pub(crate) struct ConfirmTotals {
     pub counts: ConfirmCounts,
     pub folded_items: u32,
     pub folded_characters: u32,
-}
-
-/// Pairs among the given ones that the taggers judged correct by agreement, see
-/// [`Library::agreed_pairs`].
-pub(super) fn agreed_pairs_of(
-    c: &Connection,
-    cache: Option<&Connection>,
-    pairs: &[(&str, &str)],
-) -> Result<BTreeSet<(String, String)>> {
-    agreed_pairs_read(c, cache, pairs)
 }
 
 fn agreed_pairs_read(
@@ -1320,10 +1345,12 @@ impl Library {
         })
     }
 
-    /// Moves when anything a review list is computed from moves; the Claude run compares it to
-    /// know its queue of open pairs is out of date.
-    pub(super) fn review_marker(&self) -> Result<String> {
-        Ok(format!("{:?}", self.summary_key()?))
+    /// Opaque comparison token for reusing an overview within the same library.
+    /// It never authorizes a write. Reference fingerprints are checked at save.
+    pub fn review_marker(&self) -> Result<String> {
+        let key = self.summary_key()?;
+        let id = self.read(|c| Ok(super::library_id_on(c)?))?;
+        Ok(format!("{id}/{}/{key:?}", self.character_changes.suggestion_generation()))
     }
 
     fn summary_key(&self) -> Result<SummaryKey> {
@@ -1381,19 +1408,20 @@ impl Library {
     /// The tag list drops these exactly as the recognition list does.
     pub(super) fn agreed_pairs(
         &self,
-        c: &Connection,
         pairs: &[(&str, &str)],
     ) -> Result<BTreeSet<(String, String)>> {
         let cache = open_shadow_cache(&self.root)?;
-        agreed_pairs_of(c, cache.as_ref(), pairs)
+        agreed_pairs_read(self, cache.as_ref(), pairs)
     }
 
     fn verification_page(&self, query: &ShadowReviewQuery) -> Result<ShadowReviewPage> {
         let cache = open_shadow_cache(&self.root)?;
-        let rows = match cache.as_ref() {
-            Some(c) => read_score_rows(c, false, true)?.map(Arc::new),
-            None => None,
-        };
+        // Only raw evidence is stable across a judgment. Recheck seeds, tags,
+        // eligibility and manual decisions on every request.
+        let (_, shared) = self.shadow_rows_cached(true)?;
+        let (version, mut candidates) = shared.as_deref().cloned().unwrap_or_default();
+        head_review::append(self, &mut candidates)?;
+        let rows = (!candidates.is_empty()).then(|| Arc::new((version, candidates)));
         let mut prepared = prepare_read(
             self, cache.as_ref(), rows.as_ref(), false, query.series_id.as_deref(),
         )?;
@@ -1475,8 +1503,8 @@ impl Library {
 
     /// The newest policy's rows of one list kind, read again only when the shadow cache's
     /// stamp moved. Read without the library connection.
-    fn shadow_rows_cached(&self, doubtful: bool) -> Result<(ShadowStamp, Option<ShadowRows>)> {
-        let mut cached = self.character_changes.shadow_review.rows[usize::from(doubtful)]
+    fn shadow_rows_cached(&self, verification: bool) -> Result<(ShadowStamp, Option<ShadowRows>)> {
+        let mut cached = self.character_changes.shadow_review.rows[usize::from(verification)]
             .lock()
             .unwrap_or_else(PoisonError::into_inner);
         // Stamp before reading: a write landing meanwhile moves the stamp past this key.
@@ -1486,7 +1514,10 @@ impl Library {
                 return Ok((stamp, rows.clone()));
             }
         }
-        let rows = shadow_rows(&self.root, doubtful)?.map(Arc::new);
+        let rows = match open_shadow_cache(&self.root)? {
+            Some(c) => read_score_rows(&c, false, verification, None)?.map(Arc::new),
+            None => None,
+        };
         *cached = Some((stamp.clone(), rows.clone()));
         Ok((stamp, rows))
     }
@@ -1529,7 +1560,11 @@ impl Library {
         doubtful: bool,
         series_id: Option<&str>,
     ) -> Result<Arc<Prepared>> {
-        let (stamp, rows) = self.shadow_rows_cached(doubtful)?;
+        let (stamp, mut rows) = if doubtful {
+            (shadow_cache_stamp(&self.root), None)
+        } else {
+            self.shadow_rows_cached(false)?
+        };
         // The library is borrowed only for short reads: a cold list takes seconds, and
         // holding the connection that long queued every other reader behind it.
         let key = ListKey {
@@ -1548,6 +1583,21 @@ impl Library {
             .prepared_count
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let cache = open_shadow_cache(&self.root)?;
+        if let (true, Some(c)) = (doubtful, cache.as_ref()) {
+            // Only a prior native acceptance can become doubtful. Probe these
+            // pairs by the score primary key instead of sorting every negative.
+            // prepare_read still checks the latest decision and the series.
+            let pairs = self.read(|db| {
+                Ok(db.query_row(
+                    "SELECT json_group_array(json_array(source_asset_id,target_id))
+                     FROM (SELECT DISTINCT source_asset_id,target_id FROM character_decisions
+                           WHERE origin<>'manual' AND decision='accepted')",
+                    [],
+                    |r| r.get::<_, String>(0),
+                )?)
+            })?;
+            rows = read_score_rows(c, true, false, Some(&pairs))?.map(Arc::new);
+        }
         // A write between two reads leaves the list under the older key above, so the next
         // call (whose key has moved) computes it again.
         let prepared = Arc::new(prepare_read(
@@ -1949,7 +1999,10 @@ fn judgments_of_read(
 ) -> Result<Judgments> {
     let version = cache.map(newest_policy).transpose()?.flatten();
     let scored = match (&version, cache) {
-        (Some(version), Some(cache)) => Some(automatic_scored_at(cache, version)?),
+        (Some(version), Some(cache)) => Some(match c.cached_automatic_scores(version) {
+            Some(scores) => scores,
+            None => automatic_scored_at(cache, version)?,
+        }),
         _ => None,
     };
     let decisions = pair_decisions(c, targets)?;
@@ -2172,6 +2225,7 @@ impl Library {
                 published += 1;
             }
         }
+        published += super::character_shadow::head::publish_late(self, c, &cache, &version)?;
         Ok(published)
     }
 

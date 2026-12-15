@@ -26,6 +26,8 @@ FROM scope s JOIN classification_entries c ON c.id=s.series_id
 JOIN asset_classifications ac ON ac.classification_id=s.id
 JOIN assets a ON a.id=ac.asset_id
 WHERE a.status='normal' AND a.media_kind='image'
+  AND a.import_source IS NOT 'favorite_cover'
+  AND NOT EXISTS(SELECT 1 FROM asset_classifications f WHERE f.asset_id=a.id AND f.classification_id<>ac.classification_id)
   AND NOT EXISTS(SELECT 1 FROM assigned WHERE asset_id=a.id)
   AND NOT EXISTS(SELECT 1 FROM known WHERE asset_id=a.id)
   AND NOT EXISTS(SELECT 1 FROM character_series_asset_exclusions x WHERE x.series_id=s.series_id AND x.asset_id=a.id)

@@ -97,7 +97,10 @@ def consensus(hints):
 
 
 def infer(model, path, indices):
-    logits = haruka._infer(model, path)
+    return top_scores(haruka._infer(model, path), indices)
+
+
+def top_scores(logits, indices):
     scores = {}
     for category, (tags, positions) in indices.items():
         values = logits[positions]

@@ -1,4 +1,4 @@
-"""Name-free S36 discovery. Only the native app owns series membership and registration."""
+"""S36 discovery with optional person and name evidence. Only the native app owns series membership and registration."""
 import argparse
 import json
 from pathlib import Path
@@ -107,6 +107,7 @@ def main():
     encoder = None
     name_pass = None
     rows = []
+    multi = []
     series = []
     for line in sys.stdin:
         request = json.loads(line)
@@ -131,6 +132,8 @@ def main():
                     feature = encoder.extract(source, h)
                 except (OSError, ValueError):
                     pass
+            if feature is not None and not feature.fallback and len(feature.vectors) > 1:
+                multi.append(len(rows))
             rows.append((h, pdq, url, single(feature)))
         reply = {"count": len(rows)}
         if request["finish"]:
@@ -141,7 +144,9 @@ def main():
             ranking_groups = groups
             if request.get("named"):
                 from discovery_names import NamePass, combine
-                print(json.dumps(dict(count=len(rows), representatives=ids)), flush=True)
+                requested = ids + multi
+                reply.update(usable=len(requested), people=[])
+                print(json.dumps(dict(count=len(rows), representatives=requested)), flush=True)
                 blocked = set(json.loads(sys.stdin.readline())["startNames"])
                 try:
                     if name_pass is None:
@@ -151,15 +156,23 @@ def main():
                     return
                 hints = []
                 skipped = 0
-                for start in range(0, len(ids), 8):
-                    batch = ids[start:start+8]
+                for start in range(0, len(requested), 4):
+                    batch = requested[start:start+4]
                     print(json.dumps({"need": batch}), flush=True)
                     samples = json.loads(sys.stdin.readline())["nameRows"]
                     for i, sample in zip(batch, samples, strict=True):
                         try:
-                            hints.append(name_pass.classify(rows[i][0], sample, blocked))
+                            if rows[i][3] is None:
+                                for tag in name_pass.people(rows[i][0], sample, blocked):
+                                    reply["people"].append([i, tag, True])
+                                continue
+                            hint = name_pass.classify(rows[i][0], sample, blocked)
+                            hints.append(hint)
+                            if hint and hint["nameAgreement"]:
+                                reply["people"].append([i, hint["character"], False])
                         except (OSError, ValueError):
-                            hints.append(None)
+                            if rows[i][3] is not None:
+                                hints.append(None)
                             skipped += 1
                 groups, details = combine(vectors, groups, hints)
                 # Name-only additions must not pull a visual cluster toward an
@@ -177,6 +190,7 @@ def main():
             if groups:
                 series.append(group_centers(vectors, ranking_groups))
             rows.clear()
+            multi.clear()
         print(json.dumps(reply), flush=True)
 
 

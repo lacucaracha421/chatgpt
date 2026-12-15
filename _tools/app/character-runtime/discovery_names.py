@@ -1,4 +1,4 @@
-"""Opt-in discovery pass. Cache model scores, never personal decisions or source paths."""
+"""Character discovery pass. Cache model scores, never personal decisions or source paths."""
 from collections import defaultdict
 import json
 import os
@@ -56,21 +56,38 @@ def combine(vectors, visual, hints):
     return groups, details
 
 
+def person_name(row, scores, blocked):
+    # Another high-scoring person in the original image is not a rival in a crop.
+    name, confidence = max(scores["character"].items(), key=lambda pair: pair[1])
+    pixai = row["pixai"]
+    if confidence < .85 or name in blocked or name in row["removed"]:
+        return None
+    support = pixai["character"].get(name, 0)
+    hint = suggest(dict(pixai, character={name: support}), scores)
+    if (hint and hint["character"] and hint["work"] not in row["removed"]
+            and (hint["agreement"] or hint["nameAgreement"])):
+        return name
+    return None
+
+
 class NamePass:
     def __init__(self, models, cache):
-        self.model = SimpleNamespace(models=models)
+        self.model = SimpleNamespace(models=models, discovery=True)
         self.indices = load_indices(self.model)
         self.vocabulary = {c: set(tags) for c, (tags, _) in self.indices.items()}
         self.cache = cache
 
-    def scores(self, key, path):
+    def scores(self, key, path, box=None, crop_scores=None):
         if not is_hash(key):
             raise ValueError("Invalid asset digest")
+        if box is not None:
+            import hashlib
+            key = hashlib.sha256(f"person-v1:{key}:{box}".encode()).hexdigest()
         file = score_file(self.cache, key)
         data = cached_scores(file, key, self.vocabulary)
         if data is not None:
             return data
-        data = infer(self.model, path, self.indices)
+        data = crop_scores() if crop_scores else infer(self.model, path, self.indices)
         try:
             file.parent.mkdir(parents=True, exist_ok=True)
             tmp = file.with_suffix(f".{os.getpid()}.tmp")
@@ -80,6 +97,34 @@ class NamePass:
         except OSError:
             pass
         return data
+
+    def people(self, key, row, blocked):
+        """Keep only person-specific names supported by the original image."""
+        from anime_head import _person_crop, _session, detect
+        from haruka_suggestions import haruka, top_scores
+        from runtime import rgb, sha256
+        if not row or not is_hash(key):
+            raise ValueError("Input unavailable")
+        session = _session(self.model)
+        if session is None:
+            raise OSError("Head model unavailable")
+        path = Path(row["path"])
+        if sha256(path) != key:
+            raise ValueError("Image changed")
+        image = rgb(path)
+        heads = detect(session, image)
+        names = set()
+        for head in heads:
+            x, y, r, b = head
+            if min(r-x, b-y) < 40 or (r-x)*(b-y) < .012 * image.width * image.height:
+                continue
+            box = _person_crop(head, heads, image.size)
+            scores = self.scores(key, path, box, lambda: top_scores(
+                haruka.infer_rgb(self.model, image.crop(box)), self.indices))
+            name = person_name(row, scores, blocked)
+            if name:
+                names.add(name)
+        return sorted(names)
 
     def classify(self, key, row, blocked):
         if not row:

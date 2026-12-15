@@ -2267,6 +2267,30 @@
     }
 
     #[test]
+    fn head_review_seed_is_verification_only_and_respects_manual_decisions() {
+        let f = Fixture::new();
+        let target = f.ready("Head");
+        series_asset(&f, "head");
+        let dir = f.temp.path().join(".cache/characters");
+        std::fs::create_dir_all(&dir).unwrap();
+        let id = crate::library::library_id_on(&f.library.connection().unwrap()).unwrap();
+        let review = serde_json::json!({"library":id,"rows":[{"asset":"head","target":target.id,
+            "name":target.display_name,"series":f.series,"hash":content_hash("head"),
+            "bounds":[0,0,3,1],"distance":0.12}]});
+        std::fs::write(dir.join("head-review-v1.json"),review.to_string()).unwrap();
+        let read = || f.library.character_shadow_review_page(ShadowReviewQuery {
+            offset: 0, limit: 20, mode: Some("verification".into()), series_id: None,
+        }).unwrap().items;
+        let items=read();
+        assert_eq!(items.len(),1);
+        assert_eq!(items[0].local_hint, Some(LocalHint::HeadAgreement));
+        assert_eq!(items[0].verification_box, Some([0.0,0.0,1.0,0.5]));
+        assert!(page(&f,0,20).items.is_empty());
+        decide(&f,&target,"head",DecisionKind::Rejected);
+        assert!(read().is_empty());
+    }
+
+    #[test]
     fn verification_keeps_new_matches_separate_and_checks_current_tags_and_decisions() {
         let f = Fixture::new();
         let target = f.ready("Check");
@@ -2642,6 +2666,33 @@
         checked_page(&f, doubtful);
         checked_page(&f, doubtful);
         assert_eq!(prepared_lists(&f), 3, "one list per mode");
+    }
+
+    #[test]
+    fn manual_batch_rechecks_each_fingerprint_and_invalidates_the_overview() {
+        let (f, target) = cached_review_fixture();
+        let request = |asset: &str, decision| DecisionRequest {
+            target_id: target.id.clone(),
+            expected_fingerprint: target.fingerprint.clone(),
+            asset_ids: vec![asset.to_owned()],
+            decision,
+            baseline_fingerprint: None,
+            scan_id: None,
+        };
+        let accept = || request("cached-0", DecisionKind::Accepted);
+        let reject = || request("cached-1", DecisionKind::Rejected);
+        let mut stale = reject();
+        stale.expected_fingerprint = "old".into();
+        assert!(matches!(
+            f.library.record_character_decision_batch(vec![accept(), stale]),
+            Err(Error::Stale)
+        ));
+        assert_eq!(page(&f, 0, 50).items.len(), 5);
+        let before = f.library.review_marker().unwrap();
+        assert_eq!(before, f.library.review_marker().unwrap());
+        assert_eq!(f.library.record_character_decision_batch(vec![accept(), reject()]).unwrap(), 2);
+        assert_ne!(before, f.library.review_marker().unwrap());
+        assert_eq!(page(&f, 0, 50).items.len(), 3);
     }
 
     #[test]

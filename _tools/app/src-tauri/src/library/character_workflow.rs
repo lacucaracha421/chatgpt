@@ -142,35 +142,47 @@ impl Library {
             "INSERT INTO character_manual_targets(target_id,created_at) VALUES(?1,?2)",
             params![id, now],
         )?;
-        let target = self.read_character_target(&transaction, &id)?;
-        self.write_character_decisions(
-            &transaction,
-            DecisionRequest {
-                target_id: id.clone(),
-                expected_fingerprint: target.fingerprint.clone(),
-                asset_ids: ids.into_iter().collect(),
-                decision: DecisionKind::Accepted,
-                baseline_fingerprint: None,
-                scan_id: None,
-            },
-        )?;
+        if let Some(images) = discovery {
+            self.accept_discovery(&transaction, &id, images)?;
+        } else {
+            let target = self.read_character_target(&transaction, &id)?;
+            self.write_character_decisions(
+                &transaction,
+                DecisionRequest {
+                    target_id: id.clone(),
+                    expected_fingerprint: target.fingerprint.clone(),
+                    asset_ids: ids.into_iter().collect(),
+                    decision: DecisionKind::Accepted,
+                    baseline_fingerprint: None,
+                    scan_id: None,
+                },
+            )?;
+        }
         let mut result = self.read_character_target(&transaction, &id)?;
         if let Some(images) = discovery {
             let references = images
                 .iter()
+                .filter(|i| !i.membership_only)
                 .take(8)
                 .map(|i| i.asset_id.clone())
                 .collect::<Vec<_>>();
-            result = self.replace_character_references_selection_in(
-                &transaction,
-                &id,
-                result.revision,
-                &references,
-                true,
-            )?;
+            if !references.is_empty() {
+                result = self.replace_character_references_selection_in(
+                    &transaction,
+                    &id,
+                    result.revision,
+                    &references,
+                    true,
+                )?;
+            }
         }
         if let Some(group_id) = group_id {
-            super::character_groups::add_new_member(&transaction, group_id, &request.series_id, &id)?;
+            super::character_groups::add_new_member(
+                &transaction,
+                group_id,
+                &request.series_id,
+                &id,
+            )?;
         }
         if let Some((_, Some(tag))) = discovery_request {
             super::character_discovery::remember(&transaction, &id, tag)?;
