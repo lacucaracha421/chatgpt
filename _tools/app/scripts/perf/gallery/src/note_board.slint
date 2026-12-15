@@ -1,0 +1,389 @@
+import { Action } from "controls.slint";
+import { Graphite } from "graphite.slint";
+import { Board } from "board_state.slint";
+import { FinanceView } from "finance.slint";
+
+export struct NoteScope { title:string, count:int }
+export struct NoteTask { title:string, checked:bool, line:int }
+export struct NoteTile {
+    id:string, revision:string, title:string, body:string, labels:string, stamp:string, created:string,
+    date:string, preview:string, summary:string, pinned:bool, archived:bool, deleted:bool, ledger:bool,
+    locked:bool, tint:int, checklist:bool
+}
+export global NoteUI {
+    in property <[NoteTile]> all-notes;
+    in property <[NoteTile]> tiles;
+    in property <[NoteScope]> scopes;
+    in property <[NoteTask]> tasks;
+    in property <NoteTile> current;
+    in property <int> scope-id;
+    in property <int> completed;
+    in property <int> pin-count;
+    in property <bool> editing;
+    in property <bool> todo;
+    in-out property <string> query;
+    in-out property <int> kind;
+    in-out property <string> title;
+    in-out property <string> body;
+    in-out property <string> labels;
+    in-out property <bool> pinned;
+    in-out property <int> tint;
+    out property <bool> unlocked: Board.writable && !Board.busy && !current.deleted && !current.locked;
+    out property <bool> browsing: !editing && Board.ledger-id == "";
+    out property <[color]> palette: [#252529,#482f35,#433229,#433b2c,#273d35,#263c3f,#2b354a,#37324b,#442f43];
+    callback scope(int);
+    callback refresh();
+    callback select(string);
+    callback create(string);
+    callback save();
+    callback manage(string);
+    callback mode(bool);
+    callback update-task(int,string,string);
+    public function key(e:KeyEvent) -> EventResult {
+        if e.text == Key.Escape { Board.back(); return accept; }
+        if e.text == Key.F8 { Board.privacy(); return accept; }
+        if e.modifiers.control && e.text == "n" && NoteUI.browsing { NoteUI.create("text"); return accept; }
+        if e.modifiers.control && e.text == "s" && editing && unlocked { NoteUI.save(); return accept; }
+        return reject;
+    }
+}
+
+component NoteButton inherits Action {
+    height: Graphite.row-height;
+    busy: Board.busy;
+    shortcut(e) => {NoteUI.key(e)}
+}
+
+export component NoteIndex inherits Rectangle {
+    clip: true;
+    Text {
+        x: 20px; y: 3px; height: 20px; text: "메모"; color: Graphite.muted;
+        vertical-alignment: center; font-size: Graphite.caption; font-weight: 600;
+    }
+    Flickable {
+        x: 0px; y: 28px; width: parent.width; height: max(0px,parent.height - 28px);
+        content-width: self.width; content-height: max(self.height,NoteUI.scopes.length * Graphite.row-step + 38px);
+        if NoteUI.scopes.length > 4: Text {
+            x: 20px; y: 4 * Graphite.row-step + 10px; height: 20px;
+            text: "라벨"; color: Graphite.muted; font-size: Graphite.caption; vertical-alignment: center;
+        }
+        for item[i] in NoteUI.scopes: NoteButton {
+            x: 8px; y: i * Graphite.row-step + (i > 3 ? 36px : 0px); width: root.width - 16px;
+            label: item.title; icon-only: true; active: NoteUI.scope-id == i && NoteUI.browsing;
+            enabled: !Board.dirty; trigger => { NoteUI.scope(i); }
+            Path {
+                x: 12px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
+                stroke: Graphite.secondary; stroke-width: 1.1px; fill: transparent;
+                commands: i == 0 ? "M3 1H10L13 4V15H3Z M9 1V5H13 M5 8H11 M5 11H10" :
+                    i == 1 ? "M4 2H12L10 5V8L13 11H3L6 8V5Z M8 11V15" :
+                    i == 2 ? "M1 2H15V5H1Z M2 5L3 14H13L14 5 M6 8H10" :
+                    i == 3 ? "M2 4H14 M6 4V2H10V4 M3 4L4 14H12L13 4 M7 7V11 M9 7V11" :
+                    "M2 2H8L15 9L9 15L2 8Z M5 5H6V6H5Z";
+            }
+            Text { x:36px; width:parent.width - 83px; text:item.title; font-size:Graphite.label; overflow:elide; color:Graphite.ink; vertical-alignment:center; }
+            Text { x:parent.width - 44px; width:34px; text:item.count; font-size:Graphite.meta; color:Graphite.muted; horizontal-alignment:right; vertical-alignment:center; }
+        }
+    }
+}
+
+component NoteCard inherits Rectangle {
+    in property <NoteTile> note;
+    background: NoteUI.palette[note.tint];
+    border-width: 1px; border-radius: Graphite.control-radius;
+    border-color: keys.has-focus ? Graphite.focus : hit.has-hover ? Graphite.border-hover : Graphite.border;
+    accessible-role: button;
+    accessible-label: note.title == "" ? "제목 없는 메모" : note.title;
+    accessible-action-default => { NoteUI.select(note.id); }
+    clip: true;
+    Text {
+        x: 16px; y: 12px; height: 23px; width: root.width - (root.note.pinned ? 56px : 32px);
+        text: root.note.title == "" ? "제목 없는 메모" : root.note.title;
+        overflow: elide; vertical-alignment:center; color: root.note.title == "" ? Graphite.muted : Graphite.ink;
+        font-size: 15px; font-weight: 600;
+    }
+    if note.pinned: Path {
+        x: parent.width - 30px; y: 16px; width: 14px; height: 14px; viewbox-width:16; viewbox-height:16;
+        fill: Graphite.secondary; commands:"M4 2H12L10 5V8L13 11H9L8 16L7 11H3L6 8V5Z";
+    }
+    if note.ledger && !note.deleted: Text {
+        x: 16px; y: 42px; height: 28px; width: root.width - 32px; overflow:elide;
+        text: "이번 달 지출   " + (Board.hidden ? "••••" : root.note.summary);
+        color: Graphite.ink; font-size: Graphite.heading; font-weight: 600;
+    }
+    Text {
+        x:16px; y:root.note.ledger && !root.note.deleted ? 76px : 44px;
+        width:root.width - 32px; height:root.height - self.y - 40px; text:root.note.preview;
+        wrap: char-wrap; overflow:elide; vertical-alignment:top; color:Graphite.secondary; font-size:Graphite.label;
+    }
+    Text {
+        x:16px; y:parent.height - 32px; width:parent.width - 119px; height:20px;
+        text:root.note.locked ? "읽기 전용" : root.note.labels; overflow:elide; color:Graphite.muted; font-size:Graphite.meta;
+    }
+    Text {
+        x:parent.width - 102px; y:parent.height - 32px; width:86px; height:20px;
+        text:root.note.date; color:Graphite.muted; font-size:Graphite.meta; horizontal-alignment:right;
+    }
+    hit := TouchArea { mouse-cursor:pointer; clicked => {NoteUI.select(root.note.id);} }
+    keys := FocusScope {
+        width:0px;
+        key-pressed(e) => {
+            if e.text == Key.Return || e.text == Key.Space {NoteUI.select(root.note.id); return accept;}
+            NoteUI.key(e)
+        }
+    }
+}
+
+component NoteGrid inherits Rectangle {
+    private property <int> cols: max(1, floor((self.width - 36px) / 252px));
+    private property <length> tile: (self.width - 48px - (cols - 1)*12px) / cols;
+    private property <length> pitch: 200px;
+    private property <length> recent-top: NoteUI.pin-count > 0 ? 60px + ceil(NoteUI.pin-count / cols)*pitch : 12px;
+    Flickable {
+        content-width:self.width;
+        content-height:max(self.height,root.recent-top + 32px + ceil((NoteUI.tiles.length - NoteUI.pin-count) / root.cols)*root.pitch);
+        if NoteUI.pin-count > 0: Text {
+            x:24px; y:10px; height:24px; text:"고정됨"; color:Graphite.muted; font-size:Graphite.meta;
+        }
+        if NoteUI.pin-count > 0 && NoteUI.tiles.length > NoteUI.pin-count: Text {
+            x:24px; y:root.recent-top - 26px; height:24px; text:"최근"; color:Graphite.muted; font-size:Graphite.meta;
+        }
+        for tile-data[i] in NoteUI.tiles: NoteCard {
+            private property <bool> first: i < NoteUI.pin-count;
+            private property <int> slot: first ? i : i - NoteUI.pin-count;
+            x:24px + mod(slot,root.cols)*(root.tile + 12px);
+            y:(first ? 36px : root.recent-top) + floor(slot / root.cols)*root.pitch;
+            width: root.tile; height: root.pitch - 12px; note:tile-data;
+        }
+    }
+    if NoteUI.tiles.length == 0 && !Board.busy: Text {
+        color:Graphite.muted; font-size:Graphite.body; horizontal-alignment:center; vertical-alignment:center;
+        text:NoteUI.query != "" ? "검색 결과 없음" : NoteUI.scope-id == 3 ? "휴지통 비어 있음" : NoteUI.scope-id == 2 ? "보관함 비어 있음" : "메모 없음";
+    }
+}
+
+component Input inherits TextInput {
+    color: Graphite.ink; font-size: Graphite.body;
+    selection-background-color: Graphite.accent; selection-foreground-color: Graphite.on-accent;
+    single-line: true;
+    vertical-alignment: center;
+    read-only: !NoteUI.unlocked;
+    edited => { Board.dirty = true; }
+    key-pressed(e) => {NoteUI.key(e)}
+}
+
+component NoteLines inherits Rectangle {
+    private property <bool> expanded;
+    private property <int> focus-row: -1;
+    Flickable {
+        content-width:self.width;
+        content-height:max(self.height,lines.preferred-height);
+        lines := VerticalLayout {
+            x:0px; y:0px; width:root.width; height:self.preferred-height;
+            for item[i] in NoteUI.tasks: Rectangle {
+                height:item.checked ? 0px : 38px; visible:!item.checked; clip:true;
+                NoteButton {
+                    x:0px; width:30px; label:"완료"; icon-only:true; enabled:NoteUI.unlocked;
+                    trigger => {NoteUI.update-task(item.line,"toggle","");}
+                    Rectangle {width:16px; height:16px; border-radius:8px; border-width:1px; border-color:Graphite.muted;}
+                }
+                task := TextInput {
+                    x:38px; width:root.width - 76px; height:34px;
+                    text:item.title; single-line:true; read-only:!NoteUI.unlocked; color:Graphite.ink; font-size:Graphite.body;
+                    selection-background-color:Graphite.accent; selection-foreground-color:Graphite.on-accent;
+                    vertical-alignment:center;
+                    accessible-label:"할 일 " + (i+1);
+                    edited => { NoteUI.update-task(item.line,"edit",self.text); }
+                    key-pressed(e) => {
+                        if NoteUI.unlocked && e.text == Key.Return {
+                            root.focus-row = item.line + 1;
+                            NoteUI.update-task(item.line,"add",""); return accept;
+                        }
+                        NoteUI.key(e)
+                    }
+                }
+                Timer {
+                    running: root.focus-row == item.line && !item.checked;
+                    interval: 1ms; triggered => {root.focus-row = -1; task.focus();}
+                }
+                NoteButton {
+                    x:root.width - 32px; width:30px; label:"항목 삭제"; icon-only:true;
+                    enabled:NoteUI.unlocked; icon:"M4 4L12 12 M12 4L4 12";
+                    trigger => {NoteUI.update-task(item.line,"remove","");}
+                }
+            }
+            if NoteUI.unlocked: NoteButton {
+                width:32px; label:"항목 추가"; icon-only:true; icon:"M8 2V14 M2 8H14";
+                trigger => {
+                    root.focus-row = NoteUI.tasks.length == 0 ? 0 : NoteUI.tasks[NoteUI.tasks.length - 1].line + 1;
+                    NoteUI.update-task(-1,"add","");
+                }
+            }
+            if NoteUI.completed > 0: NoteButton {
+                width:106px; label:"완료 " + NoteUI.completed;
+                icon:root.expanded ? "M3 6L8 11L13 6" : "M6 3L11 8L6 13";
+                trigger => {root.expanded = !root.expanded;}
+            }
+            for item[i] in NoteUI.tasks: Rectangle {
+                height:root.expanded && item.checked ? 38px : 0px;
+                visible:root.expanded && item.checked; clip:true;
+                NoteButton {
+                    x:0px; width:30px; label:"완료 취소"; icon-only:true; enabled:NoteUI.unlocked;
+                    icon:"M2 8L6 12L14 4"; trigger => {NoteUI.update-task(item.line,"toggle","");}
+                }
+                Text { x:38px; width:root.width - 50px; text:item.title; vertical-alignment:center; overflow:elide; color:Graphite.muted; font-size:Graphite.body; }
+            }
+        }
+    }
+}
+
+component Editor inherits Rectangle {
+    background:NoteUI.tint == 0 ? Graphite.bg : NoteUI.palette[NoteUI.tint];
+    private property <bool> palette-open;
+    private property <length> inner:self.width - 64px;
+    private property <length> scroll;
+    private property <length> offset:clamp(scroll,0px,max(0px,body.height - viewport.height));
+    init => {
+        if NoteUI.current.id == "" {title.focus();}
+        else if !NoteUI.todo {body.focus();}
+    }
+    Text {
+        x:32px; y:24px; height:32px; width:parent.width - 400px; overflow:elide;
+        text:NoteUI.current.date; vertical-alignment:center; color:Graphite.muted; font-size:Graphite.meta;
+    }
+    if !NoteUI.current.deleted: NoteButton {
+        x:parent.width - 347px; y:24px; width:86px;
+        label:NoteUI.pinned ? "고정 해제" : "고정"; active:NoteUI.pinned;
+        enabled:NoteUI.unlocked;
+        trigger => { NoteUI.pinned = !NoteUI.pinned; Board.dirty = true; }
+    }
+    if !NoteUI.current.deleted: NoteButton {
+        x:parent.width - 255px; y:24px; width:34px; enabled:NoteUI.unlocked;
+        label:"메모 색상"; icon-only:true;
+        Rectangle {width:16px; height:16px; border-radius:8px; border-width:1px; border-color:Graphite.secondary; background:NoteUI.palette[NoteUI.tint];}
+        trigger => {root.palette-open = !root.palette-open;}
+    }
+    if !NoteUI.current.deleted: NoteButton {
+        x:parent.width - 215px; y:24px; width:93px;
+        label: NoteUI.current.archived ? "보관 해제" : "보관함으로"; enabled:NoteUI.unlocked && NoteUI.current.id != "";
+        trigger => {NoteUI.manage("archive");}
+    }
+    NoteButton {
+        x:parent.width - 116px; y:24px; width:84px;
+        label:NoteUI.current.deleted ? "복원" : "휴지통으로";
+        enabled:Board.writable && !NoteUI.current.locked && NoteUI.current.id != "";
+        trigger => {NoteUI.manage("trash");}
+    }
+    title := Input {
+        x:32px; y:78px; height:36px; width:root.inner - 130px;
+        accessible-label:"메모 제목"; text <=> NoteUI.title; font-size:22px; font-weight:600;
+        accepted => {if !NoteUI.todo {body.focus();}}
+    }
+    for mode[i] in ["글","할 일"]: NoteButton {
+        x:root.width - 144px + i * 56px; y:80px; width:53px; label:mode;
+        active: NoteUI.todo == (i == 1); enabled:NoteUI.unlocked && !NoteUI.current.ledger;
+        trigger => {NoteUI.mode(i == 1);}
+    }
+    Text {x:32px; y:123px; width:45px; height:30px; vertical-alignment:center; text:"라벨"; color:Graphite.muted; font-size:Graphite.meta;}
+    Input {x:76px; y:123px; height:30px; width:root.inner - 44px; accessible-label:"라벨, 쉼표로 구분"; text <=> NoteUI.labels; font-size:Graphite.label;}
+    Rectangle {x:32px; y:166px; width:root.inner; height:1px; background:Graphite.strong;}
+    viewport := Rectangle {
+        x:32px; y:181px; width:root.inner; height:parent.height - 205px; clip:true; visible:!NoteUI.todo;
+        TouchArea {
+            mouse-cursor:text; clicked => {body.focus();}
+            scroll-event(e) => {root.scroll = max(0px,root.offset - e.delta-y); return accept;}
+            body := Input {
+                x:0px; y:-root.offset; width:viewport.width; height:max(viewport.height,self.preferred-height);
+                accessible-label:"메모 본문"; text <=> NoteUI.body;
+                single-line:false; wrap:char-wrap; vertical-alignment:top;
+                cursor-position-changed(pos) => {
+                    if pos.y < root.offset {root.scroll = pos.y;}
+                    else if pos.y + 24px > root.offset + viewport.height {root.scroll = pos.y + 24px - viewport.height;}
+                }
+            }
+        }
+    }
+    if NoteUI.todo: NoteLines {x:28px; y:180px; width:root.inner + 8px; height:root.height - 204px;}
+    if root.palette-open: Rectangle {
+        x:root.width - 390px; y:60px; width:316px; height:44px; background:Graphite.raised;
+        border-radius:Graphite.control-radius; border-color:Graphite.strong; border-width:1px;
+        for name[i] in ["기본","빨강","주황","노랑","초록","청록","파랑","남색","분홍"]: NoteButton {
+            x:6px + i * 34px; width:32px; label:name; icon-only:true; active:NoteUI.tint == i;
+            trigger => { NoteUI.tint = i; root.palette-open = false; Board.dirty = true; }
+            Rectangle {width:22px; height:22px; border-radius:11px; background:NoteUI.palette[i]; border-color:Graphite.muted; border-width:1px;}
+        }
+    }
+}
+
+export component NoteBoard inherits Rectangle {
+    background:Graphite.bg;
+    clip:true;
+    private property <bool> finance:Board.ledger-id != "";
+    private property <bool> status:Board.error != "" || (!Board.writable && Board.ready) || (NoteUI.editing && NoteUI.current.locked);
+    private property <length> top:Graphite.title-height + (status ? 34px : 0px);
+    WindowMoveArea {x:0px; y:0px; width:root.width - 108px; height:Graphite.title-height;}
+    Rectangle {x:0px; y:Graphite.title-height - 1px; width:root.width; height:1px; background:Graphite.border;}
+    if NoteUI.browsing: Rectangle {
+        x:16px; y:0px; height:Graphite.title-height; width:parent.width - 132px;
+        Text {
+            x:0px; width:max(0px,parent.width - 542px); overflow:elide;
+            text:(NoteUI.query != "" ? "검색 결과" : NoteUI.scopes[NoteUI.scope-id].title) + "  " + NoteUI.tiles.length;
+            color:Graphite.ink; font-size:Graphite.heading; font-weight:600; vertical-alignment:center;
+        }
+        search := Rectangle {
+            x:parent.width - 534px; width:158px; height:30px; background:Graphite.surface;
+            border-radius:Graphite.control-radius; border-width:1px;
+            border-color:field.has-focus ? Graphite.border-hover : Graphite.border;
+            TouchArea {mouse-cursor:text;clicked => {field.focus();}}
+            if NoteUI.query == "" && !field.has-focus: Text {
+                x:12px; text:"메모 검색"; font-size:Graphite.label; color:Graphite.muted; vertical-alignment:center;
+            }
+            field := TextInput {
+                x:10px; width:parent.width - 20px; single-line:true; text <=> NoteUI.query;
+                accessible-label:"메모 검색"; font-size:Graphite.label; color:Graphite.ink; vertical-alignment:center;
+                selection-background-color:Graphite.accent; selection-foreground-color:Graphite.on-accent;
+                edited => {NoteUI.refresh();}
+                key-pressed(e) => {NoteUI.key(e)}
+            }
+        }
+        for kind[i] in ["전체","메모","구독"]: NoteButton {
+            x:parent.width - 364px + i * 48px; width:45px; label:kind; active:i == NoteUI.kind;
+            trigger => {NoteUI.kind = i; NoteUI.refresh();}
+        }
+        NoteButton {
+            x:parent.width - 213px; width:80px; label:"가계부"; icon:"M2 2H14V14H2Z M2 6H14 M6 6V14";
+            trigger => {NoteUI.create("ledger");}
+        }
+        NoteButton {
+            x:parent.width - 126px; width:84px; label:"새 메모"; enabled:Board.writable;
+            icon:"M8 2V14 M2 8H14"; trigger => {NoteUI.create("text");}
+        }
+        if Board.sync-available: NoteButton {
+            x:parent.width - 36px; width:34px; label:"지금 동기화"; icon-only:true;
+            icon:"M2 7A6 6 0 0 1 13 5L14 6M14 2V6H10 M14 9A6 6 0 0 1 3 11L2 10 M2 14V10H6";
+            trigger => {Board.sync();}
+        }
+    }
+    if !NoteUI.browsing: NoteButton {
+        x:12px; y:10px; width:82px; label:"메모"; icon:"M7 2L1 8L7 14 M1 8H15";
+        trigger => {Board.back();}
+    }
+    if !NoteUI.browsing: Text {
+        x:108px; y:0px; width:parent.width - 338px; height:Graphite.title-height;
+        text:root.finance ? "가계부" : NoteUI.title == "" ? "메모" : NoteUI.title;
+        color:Graphite.ink; font-size:Graphite.heading; font-weight:600; overflow:elide; vertical-alignment:center;
+    }
+    if NoteUI.editing && !NoteUI.current.deleted: NoteButton {
+        x:parent.width - 188px; y:10px; width:68px; enabled:NoteUI.unlocked && Board.dirty;
+        active:Board.dirty; label:"저장"; trigger => {NoteUI.save();}
+    }
+    if root.status: Text {
+        x:24px; y:Graphite.title-height; width:parent.width - 48px; height:34px; vertical-alignment:center;
+        text:Board.error != "" ? Board.error : "읽기 전용"; overflow:elide; color:Graphite.ochre; font-size:Graphite.label;
+    }
+    stage := Rectangle {
+        x:0px; y:root.top; width:parent.width; height:parent.height - self.y; clip:true;
+        if NoteUI.browsing: NoteGrid {}
+        if NoteUI.editing && !root.finance: Editor {width:min(760px,parent.width - 48px);}
+        if root.finance: FinanceView {}
+    }
+}

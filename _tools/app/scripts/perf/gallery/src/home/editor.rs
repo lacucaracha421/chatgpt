@@ -9,12 +9,12 @@ type Shared = Rc<RefCell<State>>;
 
 #[derive(Default)]
 pub(super) struct Session {
-    writer: Option<Arc<Editor>>,
+    pub(super) writer: Option<Arc<Editor>>,
     base: BTreeMap<String, String>,
     debounce: Timer,
     running: bool,
     approved: Option<String>,
-    changed: bool,
+    pub(super) changed: bool,
     sync: bool,
     closing: bool,
     disconnecting: bool,
@@ -60,11 +60,16 @@ fn connect(app: &Trial, state: &Shared) {
         let Some(app) = weak.upgrade() else { return };
         let mut data = state.borrow_mut();
         if data.account_epoch != epoch || !visible(&app) {
+            if data.account_epoch == epoch {
+                app.set_notes_loading(false);
+                super::board::publish(&app, &data);
+            }
             return;
         }
         app.set_notes_loading(false);
         let Ok(Some(view)) = result else {
             app.set_notes_status("원본 메모 잠금 확인 필요".into());
+            super::board::publish(&app, &data);
             return;
         };
         data.scratch = Some(std::mem::replace(&mut data.notes, view.notes));
@@ -80,6 +85,7 @@ fn connect(app: &Trial, state: &Shared) {
             }
         }
         present(&app, &mut data);
+        super::board::publish(&app, &data);
     })
     .unwrap();
 }
@@ -151,6 +157,11 @@ fn flush(app: &Trial, state: &Shared) {
                     };
                     app.set_notes_status(msg.into());
                     app.set_memo_failed(true);
+                    if std::mem::take(&mut data.board.waiting) && app.get_board_open() {
+                        drop(data);
+                        super::board::clear(&app);
+                        app.invoke_leave_board(0);
+                    }
                     return;
                 }
             };
@@ -178,6 +189,7 @@ fn flush(app: &Trial, state: &Shared) {
         data.edit.changed = false;
         app.set_memo_pending(true);
         app.set_notes_loading(true);
+        super::board::syncing(app);
         app.set_notes_writable(false);
         let (tx, rx) = futures_channel::oneshot::channel();
         std::thread::spawn(move || {
@@ -214,6 +226,7 @@ fn flush(app: &Trial, state: &Shared) {
             if !app.get_private_mode() {
                 app.set_notes_status(status.into());
             }
+            super::board::publish(&app, &state.borrow());
         })
         .unwrap();
         return;
@@ -225,6 +238,10 @@ fn flush(app: &Trial, state: &Shared) {
     }
     if data.edit.disconnecting || app.get_private_mode() {
         clear_account(app, &mut data);
+    } else if data.board.waiting {
+        data.board.waiting = false;
+        drop(data);
+        super::board::load(app, &state);
     }
 }
 

@@ -6,7 +6,7 @@ use serde_json::Value;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
-fn date(value: &Value) -> Option<NaiveDate> {
+pub(crate) fn date(value: &Value) -> Option<NaiveDate> {
     let text = value.as_str()?;
     if text.len() != 10 {
         return None;
@@ -14,7 +14,7 @@ fn date(value: &Value) -> Option<NaiveDate> {
     text.parse().ok()
 }
 
-fn items(value: &Value) -> impl Iterator<Item = &Value> {
+pub(crate) fn items(value: &Value) -> impl Iterator<Item = &Value> {
     value.as_array().into_iter().flatten()
 }
 
@@ -29,7 +29,7 @@ fn ledgers(rows: &[Value]) -> impl Iterator<Item = &Value> {
 
 // Month notes are archived by design. A moved entry may appear in two months:
 // prefer its matching month, then the newest copy.
-fn month_notes<'a>(rows: &'a [Value], ledger: &str) -> Vec<&'a Value> {
+pub(crate) fn month_notes<'a>(rows: &'a [Value], ledger: &str) -> Vec<&'a Value> {
     let mut months: Vec<_> = rows
         .iter()
         .filter(|n| visible(n) && n["type"] == "ledger-month" && n["ledger"] == ledger)
@@ -38,7 +38,7 @@ fn month_notes<'a>(rows: &'a [Value], ledger: &str) -> Vec<&'a Value> {
     months
 }
 
-fn entries<'a>(months: &[&'a Value]) -> Vec<&'a Value> {
+pub(crate) fn entries<'a>(months: &[&'a Value]) -> Vec<&'a Value> {
     let mut chosen = BTreeMap::<&str, (bool, &Value)>::new();
     for &month in months {
         for entry in items(&month["entries"]) {
@@ -55,7 +55,7 @@ fn entries<'a>(months: &[&'a Value]) -> Vec<&'a Value> {
     chosen.into_values().map(|(_, entry)| entry).collect()
 }
 
-fn confirmations<'a>(entries: &[&'a Value]) -> BTreeMap<&'a str, Vec<NaiveDate>> {
+pub(crate) fn confirmations<'a>(entries: &[&'a Value]) -> BTreeMap<&'a str, Vec<NaiveDate>> {
     let mut result = BTreeMap::<_, Vec<_>>::new();
     for &entry in entries {
         let reference = &entry["recurring"];
@@ -66,7 +66,10 @@ fn confirmations<'a>(entries: &[&'a Value]) -> BTreeMap<&'a str, Vec<NaiveDate>>
     result
 }
 
-fn charges_from(item: &Value, from: NaiveDate) -> Option<impl Iterator<Item = NaiveDate>> {
+pub(crate) fn charges_from(
+    item: &Value,
+    from: NaiveDate,
+) -> Option<impl Iterator<Item = NaiveDate>> {
     let start = date(&item["start"])?;
     let until = if item["until"].is_null() {
         None
@@ -96,7 +99,7 @@ fn charges_from(item: &Value, from: NaiveDate) -> Option<impl Iterator<Item = Na
     )
 }
 
-fn pending(
+pub(crate) fn pending(
     item: &Value,
     month: NaiveDate,
     paid: Option<&Vec<NaiveDate>>,
@@ -121,14 +124,14 @@ fn pending(
     due.into_iter().skip(unmatched)
 }
 
-fn price(item: &Value, day: NaiveDate) -> Option<u64> {
+pub(crate) fn price(item: &Value, day: NaiveDate) -> Option<u64> {
     let period = items(&item["priceHistory"])
         .find(|p| date(&p["until"]).is_some_and(|until| day < until))
         .unwrap_or(item);
     period["amount"].as_u64()
 }
 
-fn money(amount: u64, hidden: bool) -> String {
+pub(crate) fn money(amount: u64, hidden: bool) -> String {
     if hidden {
         return "••••".into();
     }

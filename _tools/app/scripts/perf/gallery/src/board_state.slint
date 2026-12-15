@@ -1,0 +1,18 @@
+export global Board {
+    in-out property <bool> writable;
+    in-out property <bool> ready;
+    in-out property <bool> confirm;
+    in-out property <int> destination: -1;
+    in-out property <bool> busy;
+    in-out property <bool> dirty;
+    in-out property <bool> hidden;
+    in-out property <bool> sync-available;
+    in-out property <string> error;
+    in-out property <string> ledger-id;
+    callback open-ledger(string);
+    callback back();
+    callback sync();
+    callback privacy();
+    callback toggle-amounts();
+    callback submit(string);
+}

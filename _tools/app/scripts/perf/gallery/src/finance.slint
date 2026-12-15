@@ -1,0 +1,386 @@
+import { Board } from "board_state.slint";
+import { Graphite } from "graphite.slint";
+import { Action } from "controls.slint";
+
+export struct FinanceRow {
+    id: string, date: string, title: string, detail: string, amount: string, hint: string
+}
+
+export global Finance {
+    in property <string> ledger;
+    in property <string> today;
+    in property <string> month;
+    in property <string> month-label;
+    in property <bool> current;
+    in property <string> income;
+    in property <string> expense;
+    in property <string> total;
+    in property <string> monthly;
+    in property <[FinanceRow]> entries;
+    in property <[FinanceRow]> events;
+    in property <[FinanceRow]> active;
+    in property <[FinanceRow]> ended;
+    in-out property <bool> records;
+    in property <int> mode;
+    out property <bool> editing: mode != 0;
+    in property <bool> existing;
+    in property <string> original;
+    in-out property <string> name;
+    in-out property <string> date;
+    in-out property <string> amount;
+    in-out property <string> income-day;
+    in-out property <bool> incoming;
+    in property <bool> linked;
+    in-out property <string> unit;
+    in-out property <string> every;
+    in-out property <string> until;
+    in-out property <string> memo;
+    in-out property <string> effective;
+    in-out property <string> remind;
+    in-out property <bool> trial;
+    in-out property <bool> trial-changed;
+    in-out property <string> trial-from;
+    in-out property <string> free-months;
+    in-out property <string> problem;
+    in property <string> history;
+    in-out property <bool> change-price;
+    in-out property <bool> confirm-remove;
+    callback back() -> bool;
+    callback shift(int);
+    callback show(int,string,string);
+    callback recalculate(bool);
+    callback commit(bool);
+    callback save();
+    public function touch() {
+        Board.dirty = true;
+        Board.error = "";
+        Finance.problem = "";
+    }
+    public function shortcut(e: KeyEvent) -> EventResult {
+        if e.text == Key.F8 { Board.privacy(); return accept; }
+        if e.text == Key.Escape {
+            if Finance.confirm-remove {Finance.confirm-remove = false;}
+            else {Board.back();}
+            return accept;
+        }
+        if !Finance.editing {
+            if e.modifiers.alt && (e.text == Key.LeftArrow || e.text == Key.RightArrow) {
+                Finance.shift(e.text == Key.LeftArrow ? -1 : 1); return accept;
+            }
+            if e.modifiers.control && e.text == "n" {Finance.show(Finance.records ? 1 : 2,"","");return accept;}
+        }
+        return reject;
+    }
+}
+
+component Tool inherits Action {
+    height: Graphite.row-height;
+    busy: Board.busy;
+    shortcut(e) => {Finance.shortcut(e)}
+}
+component Label inherits Text {
+    color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center; overflow: elide;
+}
+component Field inherits Rectangle {
+    in property <string> caption;
+    in-out property <string> value;
+    callback update();
+    height: 56px;
+    forward-focus: edit;
+    Label {x: 0px; y: 0px; height: 18px; text: root.caption;}
+    Rectangle {
+        x: 0px; y: 22px; height: 34px; width: root.width;
+        background: Graphite.bg; border-radius: Graphite.control-radius;
+        border-width: 1px; border-color: edit.has-focus ? Graphite.accent : Graphite.strong;
+        TouchArea { mouse-cursor: text; clicked => {edit.focus();} }
+        edit := TextInput {
+            x: 10px; width: parent.width - 20px; height: parent.height;
+            accessible-label: root.caption;
+            text <=> root.value; read-only: Board.busy;
+            single-line: true; color: Graphite.ink; font-size: Graphite.body;
+            vertical-alignment: center; selection-background-color: Graphite.accent;
+            selection-foreground-color: Graphite.on-accent;
+            edited => {Finance.touch();root.update();}
+            accepted => {if !Board.busy {Finance.save();}}
+            key-pressed(e) => {Finance.shortcut(e)}
+        }
+    }
+}
+component EditBox inherits Rectangle {
+    background: #0009;
+    TouchArea { clicked => { if !Board.busy { Board.back(); }} scroll-event(_) => {return accept;} }
+    private property <bool> sub: Finance.mode == 2;
+    private property <bool> income: Finance.mode == 3;
+    private property <string> problem: Finance.problem == "" ? Board.error : Finance.problem;
+    private property <string> title: income ? "월 수입 설정" : (sub ? "구독" : "내역") + (Finance.existing ? " 수정" : " 추가");
+    dialog := Rectangle {
+        width: min(484px, root.width - 26px);
+        height: min(root.height - 24px, 128px + body.preferred-height + (root.problem == "" ? 0px : 32px));
+        background: Graphite.panel; border-radius: Graphite.dialog-radius; border-color: Graphite.strong; border-width: 1px;
+        TouchArea {}
+        Label {
+            x: 24px; y: 14px; height: 28px; text: root.title;
+            color: Graphite.ink; font-size: Graphite.heading; font-weight: 600;
+        }
+        Flickable {
+            x: 24px; y: 54px; width: parent.width - 48px; height: parent.height - 122px - (root.problem == "" ? 0px : 32px);
+            content-height: max(self.height,body.preferred-height); content-width: self.width;
+            body := VerticalLayout {
+                x: 0px; y: 0px; width: parent.width; height: self.preferred-height;
+                spacing: 10px;
+                if !root.income: Field { caption: "이름"; value <=> Finance.name; }
+                if Finance.mode == 1: HorizontalLayout {
+                    height: 32px; spacing: 4px;
+                    Tool { label: "지출"; active: !Finance.incoming; trigger => {Finance.incoming=false;Finance.touch();} }
+                    Tool { label: "들어온 돈"; enabled: !Finance.linked; active: Finance.incoming; trigger => {Finance.incoming=true;Finance.touch();} }
+                }
+                if !root.sub: HorizontalLayout {
+                    spacing: 12px;
+                    Field {caption: root.income ? "매달 들어오는 돈" : "금액"; value <=> Finance.amount;}
+                    if root.income: Field {caption: "들어오는 날"; value <=> Finance.income-day;}
+                    if !root.income: Field {caption: "날짜"; value <=> Finance.date;}
+                }
+                if root.sub: HorizontalLayout {
+                    height: 32px; spacing: 4px;
+                    Label { text: "주기"; width: 54px; }
+                    for caption[i] in ["매달","N달마다","1년","매주"]: Tool {
+                        label: caption;
+                        active: i == 0 ? Finance.unit=="month" && Finance.every=="1"
+                            : i == 1 ? Finance.unit=="month" && Finance.every!="1"
+                            : i == 2 ? Finance.unit=="year" : Finance.unit=="week";
+                        trigger => {
+                            Finance.unit = i == 3 ? "week" : i == 2 ? "year" : "month";
+                            Finance.every = i == 1 ? "3" : "1"; Finance.touch();
+                        }
+                    }
+                }
+                if root.sub: HorizontalLayout {
+                    height: 32px; spacing: 4px;
+                    Label { text: "시작"; width: 54px; }
+                    Tool {
+                        label: "처음 " + Finance.free-months + "달 무료"; active: Finance.trial;
+                        trigger => {if !Finance.trial {Finance.trial = true;Finance.recalculate(false); Finance.touch();}}
+                    }
+                    Tool {
+                        label: "바로 결제"; active: !Finance.trial;
+                        trigger => {
+                            if Finance.trial {Finance.trial = false; Finance.date = Finance.trial-from; Finance.touch();}
+                        }
+                    }
+                }
+                if root.sub && Finance.trial: HorizontalLayout {
+                    spacing: 12px;
+                    Field { caption: "무료 시작일"; value <=> Finance.trial-from; update => {Finance.recalculate(false);} }
+                    Field { caption: "무료 개월"; value <=> Finance.free-months; update => {Finance.recalculate(false);} }
+                }
+                if root.sub && Finance.existing && !Finance.change-price: HorizontalLayout {
+                    height: 32px; spacing: 10px;
+                    Label { text: "가격"; width: 50px; }
+                    Label { text: Board.hidden ? "••••" : "₩" + Finance.amount; color: Graphite.ink; font-size: Graphite.body;}
+                    Tool { label: "가격 바꾸기"; width: 100px; trigger => {Finance.change-price = true;} }
+                }
+                if root.sub && (!Finance.existing || Finance.change-price): HorizontalLayout {
+                    spacing: 12px;
+                    Field {caption: "가격"; value <=> Finance.amount;}
+                    if Finance.change-price: Field {caption: "가격 적용일"; value <=> Finance.effective;}
+                }
+                if root.sub && Finance.history != "": Text {
+                    text: Finance.history; font-size: Graphite.meta; color: Graphite.muted;
+                }
+                if root.sub: HorizontalLayout {
+                    spacing: 12px;
+                    Field { caption: "첫 결제"; value <=> Finance.date; }
+                    Field { caption: "주기 간격"; value <=> Finance.every; width: 88px; }
+                    Field { caption: "알림 · 일 전"; value <=> Finance.remind; width: 104px; }
+                }
+                if root.sub: HorizontalLayout {
+                    height: 32px; spacing: 4px;
+                    Label { text: "해지"; width: 54px; }
+                    Tool {label: "계속"; active: Finance.until == "";trigger => {Finance.until=""; Finance.touch();}}
+                    Tool {label: "갱신 전에 해지 예약"; width: 150px; active: Finance.until!="" && Finance.until!=Finance.today;
+                        trigger => {Finance.recalculate(true); Finance.touch();}}
+                    Tool {label: "바로 끝남"; active: Finance.until==Finance.today;trigger => {Finance.until=Finance.today;Finance.touch();}}
+                }
+                if root.sub && Finance.until != "": Label { text: Finance.until + "부터 결제 없음"; height: 18px; }
+                if root.sub: Field { caption: "메모"; value <=> Finance.memo; }
+            }
+        }
+        if root.problem != "": Label {
+            x: 24px; y: parent.height - 94px; width: parent.width - 48px; height: 30px;
+            text: root.problem; color: Graphite.danger; wrap: word-wrap;
+        }
+        if Finance.existing: Tool {
+            x: 16px; y: parent.height - 50px; width: 56px; label: "삭제";
+            trigger => {Finance.confirm-remove = true;}
+        }
+        Tool { x: parent.width - 174px; y: parent.height - 50px; width: 68px; label: "닫기"; trigger => {Board.back();} }
+        Tool { x: parent.width - 98px; y: parent.height - 50px; width: 76px; label: "저장"; active: true; trigger => {Finance.save();} }
+    }
+    if Finance.confirm-remove: Rectangle {
+        background: #0009;
+        TouchArea {clicked => {Finance.confirm-remove=false;} }
+        Rectangle {
+            width: min(380px,root.width - 24px); height: 178px; background: Graphite.panel;
+            border-radius: Graphite.dialog-radius; border-width: 1px; border-color: Graphite.strong;
+            Label {x:20px; y:16px; height:24px; text: root.sub?"구독 삭제":"내역 삭제"; font-size: Graphite.heading; color: Graphite.ink;}
+            Label {x:20px; y:54px; width:parent.width - 40px; height:22px; text: Finance.original; color: Graphite.ink;}
+            Label {x:20px; y:80px; width:parent.width - 40px; height:20px; text: "삭제한 항목은 되돌릴 수 없습니다.";}
+            Tool {x:parent.width - 192px; y:122px;width:72px; label:"취소";trigger => {Finance.confirm-remove=false;}}
+            Tool {x:parent.width - 112px; y:122px;width:90px; label:"삭제 확인";active:true;
+                trigger => {Finance.confirm-remove=false; Finance.commit(true);}}
+        }
+    }
+}
+
+component Summary inherits Rectangle {
+    in property <string> caption;
+    in property <string> value;
+    height: 78px;
+    border-radius: Graphite.control-radius; border-width: 1px; border-color: Graphite.strong;
+    background: Graphite.panel;
+    Label { x: 16px; y: 11px; width: parent.width - 32px; height: 20px; text: root.caption; }
+    Label { x: 16px; y: 34px; width: parent.width - 32px; height: 30px; text: root.value;
+        color: Graphite.ink; font-size: parent.width < 190px ? 16px : 20px; font-weight: 600; }
+}
+component Line inherits Tool {
+    in property <FinanceRow> item;
+    in property <bool> event;
+    height: event ? 76px : 62px;
+    label: item.title + " " + item.detail + " " + item.amount;
+    icon-only: true;
+    busy: Board.busy || !Board.writable;
+    trigger => { Finance.show(Finance.records ? 1 : 2,item.id,item.date); }
+    Label {
+        x: 10px; y: root.event ? 28px : 8px; height: 24px;
+        width: (root.event ? parent.width : parent.width * 0.60) - 20px;
+        text: root.item.title; color: Graphite.ink; font-size: Graphite.body; font-weight: 500;
+    }
+    Label {
+        x: 10px; y: root.event ? 6px : 34px; height: 20px;
+        width: (root.event ? parent.width : parent.width * 0.60) - 20px;
+        text: root.item.detail;
+    }
+    Label {
+        x: root.event ? 10px : parent.width * 0.60; y: root.event ? 50px : 8px; height: 23px;
+        width: parent.width - self.x - 10px;
+        text: root.item.amount; horizontal-alignment: root.event ? left : right;
+        color: root.event ? Graphite.secondary : Graphite.ink; font-size: root.event ? Graphite.meta : Graphite.body;
+    }
+    if !root.event: Label {
+        x: parent.width * 0.60; y: 34px; width: parent.width - self.x - 10px; height: 20px;
+        text: root.item.hint; horizontal-alignment: right;
+    }
+    Rectangle {
+        x: root.event ? parent.width - 1px : 8px; y: root.event ? 8px : parent.height - 1px;
+        width: root.event ? 1px : parent.width - 16px; height: root.event ? parent.height - 16px : 1px;
+        background: Graphite.border;
+    }
+}
+component Heading inherits Label {
+    height: 36px; color: Graphite.ink; font-weight: 600; font-size: Graphite.label;
+}
+component Empty inherits Label {
+    height: 52px; horizontal-alignment: center;
+}
+export component FinanceView inherits Rectangle {
+    private property <bool> ended;
+    private property <bool> records: Finance.records;
+    private property <string> month: Finance.month;
+    private property <length> scroll;
+    private property <length> horizontal;
+    private property <length> limit: max(0px,content.preferred-height - viewport.height);
+    private property <length> offset: clamp(scroll,0px,limit);
+    changed month => {scroll = 0px; horizontal = 0px;}
+    changed records => {scroll = 0px; horizontal = 0px;}
+    background: Graphite.bg;
+    clip: true;
+    page := Rectangle {
+        x: 16px; width: min(920px,parent.width - 32px); height: parent.height;
+        Tool { x: 0px; y: 12px; width: 30px; label: "이전 달"; icon-only:true;
+            icon:"M10 3L5 8L10 13";trigger => {Finance.shift(-1);} }
+        Label { x: 32px; y: 12px; width: 108px; height: 32px; text: Finance.month-label;
+            horizontal-alignment: center; font-size: Graphite.heading; color: Graphite.ink; font-weight: 600; }
+        Tool { x: 142px; y: 12px; width: 30px; label: "다음 달";icon-only:true;
+            icon:"M6 3L11 8L6 13"; trigger => {Finance.shift(1);} }
+        if !Finance.current && page.width > 642px: Tool {
+            x: 178px; y: 12px; width: 78px; label:"이번 달로"; trigger => {Finance.shift(0);}
+        }
+        for choice[i] in ["구독","가계부"]: Tool {
+            x: page.width - (Finance.records ? 372px : 298px) + 60px * i;
+            y: 12px; width: 58px;
+            label: choice; active: Finance.records == (i==1);
+            trigger => {Finance.records = i == 1;}
+        }
+        Tool {
+            x: page.width - (Finance.records ? 248px : 174px); y: 12px; width: 84px;
+            label: Board.hidden ? "금액 보기" : "금액 숨기기"; trigger => {Board.toggle-amounts();}
+        }
+        if Finance.records: Tool {
+            x: page.width - 162px; y: 12px; width: 72px; label:"수입 설정"; enabled:Board.writable;
+            trigger => {Finance.show(3,"","");}
+        }
+        Tool {
+            x: page.width - 86px; y: 12px; width: 86px; active:true; enabled:Board.writable;
+            label: Finance.records ? "내역 추가" : "구독 추가";
+            trigger => {Finance.show(Finance.records ? 1 : 2,"","");}
+        }
+        viewport := Rectangle {
+            y: 60px; width: page.width; height: page.height - 60px; clip: true;
+            TouchArea {
+                scroll-event(e) => {root.scroll = clamp(root.offset - e.delta-y,0px,root.limit);return accept;}
+                content := VerticalLayout {
+                    x: 0px; y: -root.offset; width: page.width; height: self.preferred-height;
+                    HorizontalLayout {
+                        height: 78px; spacing: 12px;
+                        Summary { caption: Finance.records ? "이번 달 수입" : "이번 달 결제"; value: Finance.records ? Finance.income : Finance.total; }
+                        Summary { caption: Finance.records ? "쓴 돈" : "월 환산"; value: Finance.records ? Finance.expense : Finance.monthly; }
+                        Summary { caption: Finance.records ? "이번 달 결제" : "구독 중"; value: Finance.records ? Finance.total : Finance.active.length + "개"; }
+                    }
+                    Rectangle { height: 16px; }
+                    if Finance.records: Heading {text: "내역  " + Finance.entries.length;}
+                    if Finance.records && Finance.entries.length == 0: Empty {text:"내역 없음";}
+                    for row in Finance.entries: Line {
+                        item: row; visible: Finance.records; height: Finance.records ? 62px : 0px;
+                    }
+                    if !Finance.records: Heading {text:"이번 달 결제·만료 예정";}
+                    if !Finance.records && Finance.events.length == 0: Empty {text:"예정된 결제·만료 없음";}
+                    if !Finance.records && Finance.events.length > 0: Rectangle {
+                        height: 78px; clip: true;
+                        private property <length> max-scroll: max(0px,Finance.events.length * 160px - self.width);
+                        TouchArea {
+                            scroll-event(e) => {
+                                if parent.max-scroll <= 0px {return reject;}
+                                root.horizontal = clamp(root.horizontal - (e.delta-x != 0px ? e.delta-x : e.delta-y),0px,parent.max-scroll);
+                                return accept;
+                            }
+                            for row[i] in Finance.events: Line {
+                                x: i * 160px - root.horizontal; width: 160px; y: 0px;
+                                item: row; event: true;
+                            }
+                        }
+                    }
+                    if !Finance.records: Rectangle { height: 12px; }
+                    if !Finance.records: Heading { text: "구독  " + Finance.active.length; }
+                    if !Finance.records && Finance.active.length == 0: Empty {text:"구독 없음";}
+                    for row in Finance.active: Line {
+                        item: row; visible: !Finance.records; height: Finance.records ? 0px : 62px;
+                    }
+                    if !Finance.records && Finance.ended.length > 0: Tool {
+                        label: (root.ended ? "▾  " : "▸  ") + "종료됨  " + Finance.ended.length;
+                        trigger => {root.ended = !root.ended;}
+                    }
+                    for row in Finance.ended: Line {
+                        item: row; visible: !Finance.records && root.ended; height: self.visible ? 62px : 0px;
+                    }
+                    Rectangle {height: 20px;}
+                }
+            }
+        }
+    }
+    if root.limit > 0px: Rectangle {
+        x: parent.width - 5px; width: 3px; background: Graphite.border-hover; border-radius: 1px;
+        height: max(30px,viewport.height * (viewport.height / (root.limit + viewport.height)));
+        y: viewport.y + (viewport.height - self.height) * (root.offset / max(1px,root.limit));
+    }
+    if Finance.editing: EditBox {}
+}

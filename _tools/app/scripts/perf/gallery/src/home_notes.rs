@@ -11,6 +11,7 @@ pub struct Payment {
 pub struct Notes {
     pub quick: String,
     pub ledger: Vec<serde_json::Value>,
+    pub board: Vec<serde_json::Value>,
     pub tasks: Vec<(String, Vec<String>)>,
     pub days: BTreeMap<String, String>,
     pub payments: BTreeMap<String, Vec<Payment>>,
@@ -63,7 +64,7 @@ pub struct Account {
 
 pub struct Editor {
     #[cfg(feature = "home-account")]
-    inner: app_lib::library::MemoEditor,
+    pub(crate) inner: app_lib::library::MemoEditor,
     #[cfg(feature = "home-account")]
     _guards: Vec<std::fs::File>,
 }
@@ -119,14 +120,8 @@ pub fn account(root: &std::path::Path, edit: bool) -> Option<Account> {
         None
     };
     Some(Account {
-        notes: Notes {
-            quick: view.quick,
-            days: view.days,
-            ledger: view.ledger,
-            tasks: view.tasks,
-            ..Default::default()
-        },
         unreadable: view.unreadable,
+        notes: view.into(),
         editor,
         origin,
     })
@@ -135,4 +130,18 @@ pub fn account(root: &std::path::Path, edit: bool) -> Option<Account> {
 #[cfg(not(feature = "home-account"))]
 pub fn account(_: &std::path::Path, _: bool) -> Option<Account> {
     None
+}
+
+#[cfg(feature = "home-account")]
+impl From<app_lib::library::home::Snapshot> for Notes {
+    fn from(view: app_lib::library::home::Snapshot) -> Self {
+        Self {
+            quick: view.quick,
+            days: view.days,
+            ledger: view.ledger,
+            board: view.board,
+            tasks: view.tasks,
+            ..Default::default()
+        }
+    }
 }

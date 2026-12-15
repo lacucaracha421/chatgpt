@@ -124,6 +124,8 @@ export component Sidebar inherits Rectangle {
     in property <bool> active;
     in property <bool> home;
     in property <bool> works;
+    in property <bool> notes;
+    callback memos();
     callback workspace(int);
     in property <bool> available: true;
     in property <bool> loading;
@@ -209,7 +211,7 @@ export component Sidebar inherits Rectangle {
         x: 8px + (root.collapsed ? 0px : index * (root.area-width + 2px));
         y: 94px + (root.collapsed ? index * 34px : 0px);
         height: root.area-height; width: root.area-width;
-        label: entry.name; selected: root.works ? index == 2 : root.home ? index == 0 : index == 1; enabled: index < 3 && root.available; busy: root.loading;
+        label: entry.name; selected: !root.notes && (root.works ? index == 2 : root.home ? index == 0 : index == 1); enabled: index < 3 && root.available; busy: root.loading;
         accessible-item-selectable: true; accessible-item-selected: self.selected;
         activate => { root.workspace(index); }
         shortcut(e) => {root.shortcut(e)}
@@ -272,7 +274,10 @@ export component Sidebar inherits Rectangle {
         x: root.collapsed ? 11px : 8px + index * (root.tool-width + root.tool-gap);
         y: root.foot + 9px + (root.collapsed ? index * 34px : 0px);
         width: index == 3 ? 30px : root.tool-width; height: 30px;
-        label: entry.name; enabled: false;
+        label: entry.name; enabled: index == 0 && root.available; selected: index == 0 && root.notes;
+        busy: root.loading;
+        activate => {root.memos();}
+        shortcut(e) => {root.shortcut(e)}
         Glyph {
             x: (parent.width - self.width - (root.show-tools && index < 3 ? 26px : 0px)) / 2;
             width: 16px; height: 16px; commands: entry.icon;

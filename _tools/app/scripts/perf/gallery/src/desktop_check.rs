@@ -611,6 +611,127 @@ pub fn run(app: &Trial, folder: PathBuf) {
         key(Key::Escape);
         assert!(!app.get_home_open() && app.get_area() == 0 && app.get_total() == 1008);
         println!("Home, saved date viewer, calendar return and privacy passed");
+        #[cfg(feature = "home-account")]
+        {
+            use crate::{Board, Finance, NoteUI};
+            let b = app.global::<Board>();
+            let n = app.global::<NoteUI>();
+            let f = app.global::<Finance>();
+            click(app, 32., 778., Left);
+            wait("temporary encrypted notebook", || {
+                app.get_board_open() && !b.get_busy()
+            })
+            .await;
+            assert!(b.get_ready() && b.get_writable());
+            delay(160).await;
+            capture(app, &folder.join("notes.jpg"));
+            n.invoke_create("text".into());
+            n.set_title("독서 기록".into());
+            n.set_body("1권 읽음".into());
+            b.set_dirty(true);
+            delay(70).await;
+            capture(app, &folder.join("note-edit.jpg"));
+            key(Key::F8);
+            assert!(app.get_private_mode());
+            key(Key::F8);
+            assert!(b.get_dirty() && n.get_body() == "1권 읽음");
+            b.invoke_back();
+            wait("save note", || !b.get_busy()).await;
+            assert!(n
+                .get_all_notes()
+                .iter()
+                .any(|row| row.title == "독서 기록" && row.body == "1권 읽음"));
+            crate::board::submit(
+                app,
+                serde_json::json!({
+                    "op":"note", "id":"", "revision":0, "type":"checklist",
+                    "title":"준비물", "items":[{"text":"수첩","checked":true}]
+                }),
+            );
+            wait("open existing checklist", || !b.get_busy()).await;
+            let list = n.get_all_notes().iter().find(|r| r.checklist).unwrap();
+            n.invoke_select(list.id.clone());
+            n.set_pinned(true);
+            b.set_dirty(true);
+            n.invoke_save();
+            wait("pin checklist", || !b.get_busy()).await;
+            assert!(n
+                .get_all_notes()
+                .iter()
+                .any(|r| r.id == list.id && r.pinned && r.checklist && r.body == list.body));
+            n.invoke_create("ledger".into());
+            wait("subscriptions", || f.get_active().row_count() == 1).await;
+            delay(100).await;
+            capture(app, &folder.join("subscriptions-screen.jpg"));
+            f.set_records(true);
+            f.invoke_show(1, "".into(), "".into());
+            f.set_name("서점".into());
+            f.set_date("2026-10-23".into());
+            f.set_amount("16000".into());
+            b.set_dirty(true);
+            delay(70).await;
+            capture(app, &folder.join("entry-add.jpg"));
+            f.invoke_save();
+            wait("add expense", || !b.get_busy()).await;
+            let entry = f
+                .get_entries()
+                .iter()
+                .find(|e| e.title == "서점")
+                .expect("new expense");
+            f.invoke_show(1, entry.id, "".into());
+            f.set_amount("17000".into());
+            b.set_dirty(true);
+            f.invoke_save();
+            wait("edit expense", || !b.get_busy()).await;
+            assert!(f
+                .get_entries()
+                .iter()
+                .any(|e| e.title == "서점" && e.amount.contains("17,000")));
+            delay(80).await;
+            capture(app, &folder.join("finance-records.jpg"));
+            f.set_records(false);
+            f.invoke_show(2, "".into(), "".into());
+            f.set_name("음악".into());
+            f.set_amount("6900".into());
+            f.set_date("2026-10-10".into());
+            b.set_dirty(true);
+            delay(70).await;
+            capture(app, &folder.join("subscription-add.jpg"));
+            f.invoke_save();
+            wait("add subscription", || !b.get_busy()).await;
+            let sub = f
+                .get_active()
+                .iter()
+                .find(|e| e.title == "음악")
+                .expect("new subscription");
+            f.invoke_show(2, sub.id, "".into());
+            f.set_name("음악 스트리밍".into());
+            f.set_change_price(true);
+            f.set_amount("7900".into());
+            f.set_effective("2026-10-15".into());
+            b.set_dirty(true);
+            b.invoke_back();
+            assert!(b.get_confirm());
+            app.invoke_resolve_board(true);
+            wait("edit subscription", || !b.get_busy()).await;
+            let renamed = f
+                .get_active()
+                .iter()
+                .find(|e| e.title == "음악 스트리밍")
+                .unwrap();
+            f.invoke_show(2, renamed.id, "".into());
+            assert!(f.get_history().contains("6,900"));
+            f.set_until(f.get_today());
+            b.set_dirty(true);
+            f.invoke_save();
+            wait("end subscription", || !b.get_busy()).await;
+            assert!(f.get_ended().iter().any(|e| e.title == "음악 스트리밍"));
+            b.invoke_back();
+            assert!(b.get_ledger_id().is_empty());
+            b.invoke_back();
+            assert!(!app.get_board_open() && !app.get_home_open());
+            println!("Encrypted notes, entry and subscription editing passed");
+        }
         // Hover the lens of a different tile without opening or selecting it.
         click(app, 475., 160., Left);
         let selected = app.get_selected();

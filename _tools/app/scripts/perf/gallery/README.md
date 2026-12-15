@@ -5,7 +5,8 @@ has its own Cargo package. The window starts at 1280 × 800 and can shrink to
 960 × 600. Automated comparisons still use 1280 × 800. The trial uses generated
 media by default. An explicit library path opens a read-only session by
 default. The optional `home-account` feature reuses the desktop backend for
-Home requests. Only the optional memo editor described below can write.
+Home and Notes. Only the optional editors described below can write to the
+library.
 
 ## Choose a focused check
 
@@ -89,17 +90,30 @@ Choose 원본 보기 to read existing notes, checklists and charges through
 the desktop credential backend. Open 가계부 in the day panel for the
 selected month's income and spending, the day's entries and all active
 subscriptions. 금액 숨기기 also masks calendar and payment amounts.
-Ledger rows are read-only. Home omits secret, concealed and deleted notes.
+Home omits secret, concealed and deleted notes.
 The pilot cannot read the original browser's preferred quick memo ID and
 uses the oldest visible text note titled 빠른 메모.
 
 With `home-account`, append `--edit-memos` after `--library $root` to
-offer 원본 편집. This button takes the desktop writer lease for an existing
-current library. If another app owns it, Home falls back to reading.
+enable editing. Choosing 원본 편집 on Home or opening 메모 at the bottom
+of the sidebar requests the desktop writer lease for an existing current
+library. If another app owns it, the session falls back to reading.
 Quick and day memos save through the original encrypted store after
 800 ms of inactivity or when leaving the field. The editing session
 survives tab changes. 임시 메모 returns to the separate scratch drafts.
-F8 hides the data and ends the session after pending edits are saved.
+F8 hides the data. An unsaved form stays masked until you return with F8.
+
+In 메모, search by text or filter by label, pin, archive or trash. Choose
+새 메모 to write or switch to 할 일. Save explicitly or go back to save.
+The list excludes secret and concealed notes and calendar storage rows.
+Open 가계부 for subscriptions and switch to its 가계부 tab to add or edit
+spending and income. A confirmed charge keeps its link to the subscription
+when moved to another month. Price changes retain the earlier price up to
+the effective date. Resolve sync conflicts in the original client.
+
+With generated media and `home-account`, the sidebar opens a disposable
+encrypted notebook. The desktop check exercises these editors there
+without accessing a real account or syncing.
 
 동기화 shows the configured origin before connecting. Approval syncs the
 whole encrypted notes vault, then syncs after edits during this connection.

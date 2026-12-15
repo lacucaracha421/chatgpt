@@ -18,6 +18,8 @@ use std::{
     time::Duration,
 };
 
+#[path = "board.rs"]
+pub(crate) mod board;
 mod editor;
 
 type Dates = BTreeMap<NaiveDate, i32>;
@@ -92,6 +94,7 @@ struct State {
     scratch: Option<Notes>,
     account_epoch: usize,
     edit: editor::Session,
+    board: board::Session,
     // Snapshot reads and selected-day previews have independent lifetimes.
     loaded: bool,
     reading: bool,
@@ -405,6 +408,7 @@ fn render(app: &Trial, state: &Rc<RefCell<State>>, revalidate: bool) {
 
 fn clear_account(app: &Trial, data: &mut State) {
     data.account_epoch += 1;
+    data.board.waiting = false;
     data.edit = Default::default();
     app.set_notes_writable(false);
     app.set_notes_origin(Default::default());
@@ -426,7 +430,11 @@ fn clear_account(app: &Trial, data: &mut State) {
 fn refresh(app: &Trial, state: &Rc<RefCell<State>>) {
     let mut data = state.borrow_mut();
     app.set_release_rows(Default::default());
-    if !visible(app) && !app.get_memo_pending() && (app.get_private_mode() || !data.edit.active()) {
+    if !visible(app)
+        && !app.get_board_open()
+        && !app.get_memo_pending()
+        && (app.get_private_mode() || !data.edit.active())
+    {
         clear_account(app, &mut data);
     }
     if app.get_private_mode() {
@@ -557,6 +565,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
         scratch: None,
         account_epoch: 0,
         edit: Default::default(),
+        board: Default::default(),
         root,
         fixture,
         today,
@@ -573,6 +582,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
     }));
     read_snapshot(app, &state);
     editor::attach(app, &state);
+    board::attach(app, &state);
     let weak = app.as_weak();
     let financial = state.clone();
     app.on_toggle_amounts(move || {
@@ -614,7 +624,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
         use HomeAction::*;
         let app = weak.unwrap();
         if action == Refresh {
-            if !visible(&app) {
+            if !visible(&app) && !app.get_board_open() {
                 editor::finish(&app, &state);
             }
             if let Ok(date) = value.parse::<NaiveDate>() {

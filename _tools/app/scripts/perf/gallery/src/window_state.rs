@@ -35,6 +35,13 @@ pub fn restore_from(app: &Trial, path: &Path) {
     app.window().on_close_requested(move || {
         if let Some(app) = weak.upgrade() {
             save(&app, &path);
+            let board = app.global::<super::Board>();
+            if app.get_board_open() && (board.get_dirty() || board.get_busy()) {
+                if !app.get_private_mode() {
+                    app.invoke_board_navigate(-2);
+                }
+                return CloseRequestResponse::KeepWindowShown;
+            }
             if app.get_memo_pending() {
                 app.invoke_close_memos();
                 return CloseRequestResponse::KeepWindowShown;

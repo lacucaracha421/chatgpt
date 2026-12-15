@@ -283,12 +283,18 @@ catalog. No read receipts or catalog changes are sent.
 
 The sidebar separates scratch drafts from account notes. The day panel
 offers a collapsible ledger with monthly totals, daily records, active
-subscriptions and amount masking. Ledger editing remains in the original
-client. The optional `home-account` build uses the desktop credential backend
-on explicit requests. With `--edit-memos`, choosing 원본 편집 acquires the
-desktop writer lease without starting catalog maintenance. Quick and day
-memos use the encrypted notes store. Sync requires separate approval of
-the configured origin. Home omits secret and concealed notes.
+subscriptions and amount masking. The optional `home-account` build uses
+the desktop credential backend on explicit requests. With `--edit-memos`,
+choosing 원본 편집 or opening 메모 requests the desktop writer lease without
+starting catalog maintenance. Sync requires separate approval of the
+configured origin. Home and Notes omit secret and concealed notes.
+
+The sidebar opens a searchable Notes workspace with labels, pinning, tasks,
+archive and trash recovery. The ledger supports monthly income and expenses,
+charge confirmation and subscription changes including trials, price history
+and cancellation. Home and Notes share the encrypted store. The generated
+desktop check uses a separate temporary vault. Conflict resolution and
+secret notes still require the original client.
 
 The user approves the configured server before loading album pages. Windows also accepts HTTP
 for shared IPv4 addresses routed through the Tailscale adapter with no

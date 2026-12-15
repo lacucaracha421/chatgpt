@@ -1,3 +1,7 @@
+import {Board} from "board_state.slint";
+import {NoteIndex, NoteBoard, NoteUI, NoteTask, NoteTile, NoteScope} from "note_board.slint";
+import {Finance, FinanceRow} from "finance.slint";
+export {Board, NoteUI, NoteTask, NoteTile, NoteScope, Finance, FinanceRow}
 import { AlbumPanel, AlbumCard } from "home_album.slint";
 export { AlbumCard }
 import { CardAlbum } from "home_cards.slint";
@@ -183,6 +187,31 @@ export component Trial inherits Window {
         if find-open {palette.works();}
     }
     out property <bool> home-open;
+    out property <bool> board-open;
+    private property <int> board-from;
+    callback load-board();
+    callback lock-board();
+    callback board-navigate(int);
+    callback resolve-board(bool);
+    public function show-board() {
+        if private-mode || loading || current >= 0 || catalog-error || drop-open {return;}
+        if board-open {Board.back(); return;}
+        board-from = works-open ? 2 : home-open ? 0 : 1;
+        show-home("");
+        board-open = true;
+        keys.focus();
+        load-board();
+    }
+    public function leave-board(target:int) {
+        board-open = false;
+        keys.focus();
+        let destination = target == -1 ? board-from : target;
+        if destination == -2 {root.close();}
+        else if destination == 1 {leave-home();}
+        else if destination == 2 {show-works();}
+        else if destination == 3 {leave-home(); open-find();}
+        else {show-home("");}
+    }
     private property <bool> from-unfiled-review;
     in property <MonthView> month-view;
     in property <[DayPreview]> home-previews;
@@ -443,6 +472,7 @@ export component Trial inherits Window {
     callback find(string, int);
     callback accept-find(int,bool);
     public function open-find() {
+        if board-open {board-navigate(3); return;}
         if (private-mode || loading || drop-open || catalog-error || find-open || current >= 0) {return;}
         shelf.close-menu();
         cancel-peek();
@@ -688,10 +718,18 @@ export component Trial inherits Window {
         close-work();
         confirm-sync = false;
         private-mode = !private-mode;
+        if board-open && private-mode {
+            Board.confirm = false;
+            if !Board.dirty && !Board.busy {
+                lock-board();
+                board-open = false;
+            }
+        }
         if works-open {read-works();}
         open-preview = "";
         // The last calendar can still be cached while another tab is open.
         home-action(HomeAction.refresh,"",0);
+        if board-open && !private-mode && !Board.dirty && !Board.busy { load-board(); }
         privacy-changed(private-mode);
         if (indexed) { request-places(); }
         if (!private-mode && library) {request-folders();}
@@ -766,6 +804,8 @@ export component Trial inherits Window {
     }
     public function navigate-back() {
         if confirm-sync || memo-failed {dismiss-memo-prompt(); return;}
+        if Board.confirm {Board.confirm = false;return;}
+        if board-open { if !private-mode {Board.back();} return; }
         if (find-open) { dismiss-find(); }
         else if (work-dialog) {if !work-view.close-cover() {close-work();}}
         else if (works-open) {
@@ -811,6 +851,21 @@ export component Trial inherits Window {
             if (event.text == Key.F8) { root.toggle-privacy(); return accept; }
             if root.confirm-sync || root.memo-failed {
                 if event.text == Key.Escape { root.dismiss-memo-prompt(); }
+                return accept;
+            }
+            if root.board-open {
+                if root.private-mode {return accept;}
+                if event.text == Key.Escape {root.navigate-back(); return accept;}
+                if Board.confirm || Board.busy {return accept;}
+                if event.modifiers.control && (event.text == "n" || event.text == "N") && Board.writable {
+                    if Board.ledger-id != "" && !Finance.editing {Finance.show(Finance.records ? 1 : 2,"","");}
+                    else if NoteUI.browsing {NoteUI.create("text");}
+                }
+                if event.modifiers.control && (event.text == "q" || event.text == "Q") {root.open-find();}
+                if event.modifiers.alt && Board.ledger-id != "" && !Finance.editing {
+                    if event.text == Key.LeftArrow { Finance.shift(-1); }
+                    if event.text == Key.RightArrow { Finance.shift(1); }
+                }
                 return accept;
             }
             if (root.find-open) {
@@ -928,9 +983,12 @@ export component Trial inherits Window {
         x: 0px; y: 0px; height: root.height; total: root.library ? -1 : 1008;
         active: root.folder-id == "" && !root.favorite && root.query == "" && root.tag-filters.length == 0; available: !root.private-mode; loading: root.loading;
         area: root.area; group-count: root.places-loading || root.private-mode || root.places-error ? -1 : root.places-count;
-        home: root.home-open; works: root.works-open;
+        home: root.home-open; works: root.works-open; notes: root.board-open;
+        memos => {root.show-board();}
+        if root.board-open && !root.private-mode && Board.ready: NoteIndex {}
         workspace(index) => {
-            if index == 2 {root.show-works();}
+            if root.board-open {root.board-navigate(index);}
+            else if index == 2 {root.show-works();}
             else if index == 0 {root.show-home("");}
             else if root.works-open {root.leave-works();}
             else if root.home-open {root.leave-home();}
@@ -974,7 +1032,7 @@ export component Trial inherits Window {
                 shortcut(e) => {shelf.key(e.text)}
             }
         }
-        if root.home-open && !root.private-mode: HomeLinks {
+        if root.home-open && !root.board-open && !root.private-mode: HomeLinks {
             library: root.library;
             notes-connected: root.notes-connected; notes-status: root.notes-status;
             notes-loading: root.notes-loading; notes-writable: root.notes-writable;
@@ -1466,7 +1524,7 @@ export component Trial inherits Window {
     }
     calendar := HomeWorkspace {
         viewport-width: root.width;
-        visible: root.home-open && !root.private-mode;
+        visible: root.home-open && !root.board-open && !root.private-mode;
         x: sidebar.width; y: 0px; width: root.width - self.x; height: root.height;
         data: root.month-view; previews: root.home-previews;
         entries: root.entries; subscriptions: root.subscriptions;
@@ -1492,6 +1550,32 @@ export component Trial inherits Window {
         done => {keys.focus();}
         release(i) => {root.open-schedule(i);}
         work(id) => {root.show-work(-1,id);}
+    }
+    if root.board-open: Rectangle {
+        x: sidebar.width; y: 0px; width: root.width - self.x; height: root.height;
+        visible: !root.private-mode;
+        background: Graphite.bg; clip: true;
+        if Board.ready: NoteBoard {}
+        if !Board.ready: Rectangle {
+            WindowMoveArea {y: 0px; height: Graphite.title-height;}
+            if !Board.busy: Text {
+                y: parent.height / 2 - 48px; height: 32px;
+                text: Board.error == "" ? "메모를 열 수 없어요" : Board.error;
+                horizontal-alignment: center; color: Graphite.secondary; font-size: Graphite.body;
+            }
+            if !Board.busy: Action {
+                y: parent.height / 2; width: 100px; height: Graphite.row-height;
+                label: "다시 열기"; active: true; trigger => {root.load-board();}
+            }
+        }
+        for value[i] in ["창 최소화",root.maximized ? "이전 크기로" : "창 최대화","창 닫기"]: Action {
+            x: parent.width - 108px + i * 36px; y: 12px; width: 36px; height: Graphite.tool-height;
+            label: value; icon-only: true;
+            icon: i == 0 ? "M3 8H13" : i == 2 ? "M3.5 3.5L12.5 12.5 M12.5 3.5L3.5 12.5" :
+                root.maximized ? "M2 5H11V14H2Z M5 5V2H14V11H11" : "M3 3H13V13H3Z";
+            trigger => { if i == 0 { root.minimized = true; } else if i == 1 { root.maximized = !root.maximized; } else { root.close(); } }
+            shortcut(e) => { root.nav-key(e) }
+        }
     }
     shelf := WorkShelf {
         visible: root.works-open && !root.private-mode;
@@ -1519,6 +1603,11 @@ export component Trial inherits Window {
         WindowMoveArea { y: 0px; height: Graphite.title-height; }
         Action { x: parent.width - 88px; y: 12px; width: 72px; height: Graphite.tool-height; label: "닫기"; trigger => {root.close();} }
         Action { width: 152px; height: 36px; label: "비공개 해제   F8"; active: true; trigger => {root.toggle-privacy();} }
+        if root.board-open && Board.dirty: Text {
+            y: parent.height / 2 + 28px; height: 28px;
+            text: "창을 닫으려면 비공개 해제 후 변경 내용을 확인해 주세요.";
+            color: Graphite.secondary; font-size: Graphite.label; horizontal-alignment: center;
+        }
     }
     if root.cards-open: CardAlbum {
         pack: root.show-pack; opened <=> root.pack-opened; reduced-motion: root.reduced-motion;
@@ -1644,6 +1733,18 @@ export component Trial inherits Window {
         TouchArea { }
         WindowMoveArea { y: 0px; height: Graphite.title-height; }
         Action { x: root.width - 88px; y: 12px; height: Graphite.tool-height; width: 80px; label: "닫기"; trigger => { root.close(); } }
+    }
+    if Board.confirm && !root.private-mode: Rectangle {
+        background: #0009;
+        TouchArea {scroll-event(_) => {return accept;}}
+        Rectangle {
+            width: 388px; height: 138px; border-radius: Graphite.dialog-radius;
+            background: Graphite.surface; border-color: Graphite.strong; border-width: 1px;
+            Text { x: 20px; y: 21px; height: 30px; text: "변경 내용을 저장할까요?"; color: Graphite.ink; font-size: Graphite.heading; font-weight: 600; }
+            Action { x: 12px; y: 85px; width: 100px; height: Graphite.row-height; label: "변경 버리기"; trigger => {root.resolve-board(false);} }
+            Action { x: 176px; y: 85px; width: 102px; height: Graphite.row-height; label: "계속 편집"; trigger => {Board.confirm = false;} }
+            Action { x: 282px; y: 85px; width: 90px; height: Graphite.row-height; active: true; label: "저장"; trigger => {root.resolve-board(true);} }
+        }
     }
     if root.memo-failed || (root.confirm-sync && !root.private-mode && root.notes-connected): Rectangle {
         background: #0009;
