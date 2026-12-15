@@ -96,6 +96,7 @@ describe("MangaBrowser", () => {
     expect(screen.getByRole("navigation", { name: "망가 목차" })).toBeVisible();
     expect(gateway.searchCatalogGroups).toHaveBeenLastCalledWith(expect.objectContaining({ scope: "bookmarked", sort: "bookmarkAdded", language: "korean" }), expect.any(Function), expect.any(String));
     const catalogCalls = vi.mocked(gateway.searchCatalogGroups).mock.calls.length;
+    expect(within(screen.getByRole("radiogroup", { name: "북마크 출처" })).getByRole("radio", { name: "전체" })).toHaveAttribute("aria-checked", "true");
     await userEvent.click(within(screen.getByRole("radiogroup", { name: "북마크 출처" })).getByRole("radio", { name: "소미" }));
     expect(catalogCard).toBeVisible();
     await waitFor(() => expect(gateway.somiSearch).toHaveBeenCalledWith("", "added", 1, null, true));
@@ -108,6 +109,9 @@ describe("MangaBrowser", () => {
     await waitFor(() => expect(catalogCard).toBeVisible());
     expect(screen.getByText("카탈로그 북마크 작품")).toBe(catalogCard);
     expect(gateway.searchCatalogGroups).toHaveBeenCalledTimes(catalogCalls);
+    await userEvent.click(within(screen.getByRole("radiogroup", { name: "북마크 출처" })).getByRole("radio", { name: "전체" }));
+    expect(catalogCard).toBeVisible();
+    expect(await screen.findByRole("button", { name: "소미 북마크 작품 읽기" })).toBeVisible();
     await userEvent.click(within(screen.getByRole("radiogroup", { name: "북마크 출처" })).getByRole("radio", { name: "소미" }));
     await waitFor(() => expect(screen.getByRole("region", { name: "소미 망가" })).toBeVisible());
     view.unmount();
@@ -542,7 +546,7 @@ describe("MangaBrowser", () => {
 
     expect(await screen.findByText("온라인 카탈로그 없음")).toBeVisible();
     const sourceButtons = screen.getByLabelText("망가 출처").querySelectorAll("button");
-    expect([...sourceButtons].map((button) => button.getAttribute("aria-label"))).toEqual(["카탈로그", "북마크", "로컬", "소미"]);
+    expect([...sourceButtons].map((button) => button.getAttribute("aria-label"))).toEqual(["카탈로그", "소미", "로컬", "북마크"]);
 
     await userEvent.click(screen.getByRole("radio", { name: /^로컬/ }));
     expect(await screen.findByText("T1")).toBeVisible();

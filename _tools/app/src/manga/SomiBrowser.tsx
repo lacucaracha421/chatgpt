@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { EllipsisHorizontalIcon } from "@heroicons/react/24/outline";
@@ -8,6 +8,7 @@ import { nativeMediaUrl } from "../assets/mediaUrl";
 import { useCatalogMasked } from "../privacy/catalogMask";
 import { ChromeQueryBadge } from "../layout/ChromeSearch";
 import { SearchSurface, SearchSurfaceField } from "../layout/SearchSurface";
+import { SectionLabel } from "../shared/ui/SectionLabel";
 import { Badge } from "../shared/ui/Badge";
 import { BookmarkToggle } from "../shared/ui/BookmarkToggle";
 import { Button } from "../shared/ui/Button";
@@ -40,8 +41,8 @@ function errorText(error: unknown) {
   return "소미를 불러오지 못했습니다";
 }
 type View = { request: number; fillIds: string[]; result: SomiSearchPage; query: string; sort: SomiSort; days: number | null; bookmarked: boolean; page: number };
-export function SomiBrowser({ active, requested, onReady, onSourceChange, bookmarked = false, source = bookmarked ? "bookmarked" : "somi", bookmarkSwitch }: {
-  bookmarked?: boolean; source?: MangaSource; bookmarkSwitch?: ReactNode;
+export function SomiBrowser({ combined, active, requested, onReady, onSourceChange, bookmarked = false, source = bookmarked ? "bookmarked" : "somi", bookmarkSwitch }: {
+  combined?: boolean; bookmarked?: boolean; source?: MangaSource; bookmarkSwitch?: ReactNode;
   active: boolean; requested: boolean; onReady(): void; onSourceChange(source: MangaSource): void;
 }) {
   const { gateway } = useLibrary();
@@ -137,14 +138,14 @@ export function SomiBrowser({ active, requested, onReady, onSourceChange, bookma
     statusRef.current = null;
   }, []);
   const attemptedCovers = useRef(new Set<string>());
-  const load = useCallback(async (text: string, order: SomiSort, period: number | null, more = false, bookmarks = optionsRef.current.bookmarked) => {
+  const load = useCallback(async (text: string, order: SomiSort, period: number | null, more = false, bookmarks = optionsRef.current.bookmarked, syncedPage?: SomiSearchPage) => {
     if (!gateway.somiSearch || !requestedRef.current || bookmarks !== optionsRef.current.bookmarked || (more && busy.current)) return;
     if (!more) attemptedCovers.current.clear();
     const request = ++generation.current; busy.current = true; setLoading(true); setPending(null); setLoadError(false); setMoreFailed(false);
     const previous = currentRef.current;
     const page = more && previous ? previous.page + 1 : 1;
     try {
-      const result = await gateway.somiSearch(text, order, page, period, bookmarks);
+      const result = syncedPage ?? await gateway.somiSearch(text, order, page, period, bookmarks);
       if (!alive.current || generation.current !== request) return;
       const items = more && previous ? [...previous.result.items, ...result.items.filter(p => !previous.result.items.some(old => old.id === p.id))] : result.items;
       const fillPool = more ? items : result.items;
@@ -255,7 +256,8 @@ export function SomiBrowser({ active, requested, onReady, onSourceChange, bookma
 
   useEffect(() => {
     if (!requested || !gateway.somiStatus) return;
-    let cancelled = false, polling = false, collect = true;
+    let cancelled = false, polling = false, collect = false;
+    let startCollection: number | undefined;
     let timer: number | null = null;
     const stopTimer = () => {
       if (timer !== null) {
@@ -268,14 +270,19 @@ export function SomiBrowser({ active, requested, onReady, onSourceChange, bookma
         timer = window.setInterval(() => void refresh(), 2000);
       }
     };
-    const refresh = async () => {
+    const refresh = async (initial = false) => {
       if (polling || loggingOut.current) return; polling = true;
       const epoch = sessionEpoch.current;
       try {
         const next = await gateway.somiStatus!(collect); collect = !next.loggedIn;
         if (cancelled || epoch !== sessionEpoch.current) return;
+        // Let the cached list paint before collection starts the hidden Kone window.
+        if (initial && next.loggedIn && !next.syncing) {
+          startCollection = window.setTimeout(() => { collect = true; void refresh(); }, next.collected ? 600 : 0);
+        }
         const previous = statusRef.current;
         const { query, sort, days, bookmarked } = optionsRef.current;
+        if (previous?.syncing && !next.syncing) cachedSlots.current[bookmarked ? 0 : 1] = null;
         statusRef.current = next; setStatus(next); setLoadError(false);
         if (!next.loggedIn || next.syncing || !next.complete) startTimer();
         else stopTimer();
@@ -299,11 +306,12 @@ export function SomiBrowser({ active, requested, onReady, onSourceChange, bookma
       } finally { polling = false; }
     };
     resumePollingRef.current = startTimer;
-    void refresh();
-    const onFocus = () => { collect = true; void refresh(); };
+    void refresh(true);
+    const onFocus = () => { window.clearTimeout(startCollection); collect = true; void refresh(); };
     window.addEventListener("focus", onFocus);
     return () => {
       cancelled = true;
+      window.clearTimeout(startCollection);
       resumePollingRef.current = null;
       stopTimer();
       window.removeEventListener("focus", onFocus);
@@ -389,6 +397,10 @@ export function SomiBrowser({ active, requested, onReady, onSourceChange, bookma
       }
     } finally { bookmarkBusy.current.delete(id); if (alive.current) setBookmarkPending(new Set(bookmarkBusy.current)); }
   }
+  const cardActions = useRef({ read, toggleBookmark });
+  cardActions.current = { read, toggleBookmark };
+  const readCard = useCallback((post: SomiPost) => void cardActions.current.read(post), []);
+  const bookmarkCard = useCallback((post: SomiPost) => void cardActions.current.toggleBookmark(post.id, post.bookmarked), []);
   const closeViewer = useCallback(() => { flushSavePage(); setViewer(null); void gateway.somiSyncState?.(true).catch(() => {}); }, [flushSavePage, gateway]);
   const loggedIn = Boolean(status?.loggedIn);
   useEffect(() => {
@@ -396,10 +408,20 @@ export function SomiBrowser({ active, requested, onReady, onSourceChange, bookma
     let cancelled = false;
     const sync = () => {
       const request = generation.current;
-      void gateway.somiSyncState!().then(() => {
-        if (cancelled || !alive.current || !statusRef.current?.loggedIn || generation.current !== request || busy.current) return;
+      const stale = () => cancelled || !alive.current || !statusRef.current?.loggedIn || generation.current !== request || busy.current || bookmarkBusy.current.size > 0;
+      void gateway.somiSyncState!().then(async () => {
+        if (stale() || !gateway.somiSearch) return;
         const { query, sort, days, bookmarked } = optionsRef.current;
-        void load(query, sort, days, false, bookmarked);
+        const page = await gateway.somiSearch(query, sort, 1, days, bookmarked);
+        if (stale()) return;
+        // A shared-state check can be a no-op. Retain the decoded cards and
+        // later pages if bookmark membership and order are unchanged.
+        const previous = currentRef.current?.result;
+        if (previous && previous.total === page.total && page.items.every((post, i) => {
+          const old = previous.items[i];
+          return old?.id === post.id && old.bookmarked === post.bookmarked && old.gone === post.gone;
+        })) return;
+        void load(query, sort, days, false, bookmarked, page);
       }).catch(() => {});
     };
     sync(); window.addEventListener("focus", sync);
@@ -410,7 +432,8 @@ export function SomiBrowser({ active, requested, onReady, onSourceChange, bookma
   const showPeriodQuickFilter = loggedIn && !bookmarked;
   const periodSwitch = useElementVisible(active && showPeriodQuickFilter);
   return <section className="manga-browser online-catalog" aria-label="소미 망가">
-    {active && <MangaToolbar source={source} onSourceChange={onSourceChange} bookmarkSwitch={bookmarkSwitch} countLabel={countLabel}
+    {combined && <div className="manga-bookmark-heading"><SectionLabel title="소미" count={current?.bookmarked ? current.result.total : undefined} /></div>}
+    {active && !combined && <MangaToolbar source={source} onSourceChange={onSourceChange} bookmarkSwitch={bookmarkSwitch} countLabel={countLabel}
       quickFilter={showPeriodQuickFilter
         ? <div ref={periodSwitch.ref} className="manga-toolbar__quick-switch"><SegmentedControl label="소미 기간" options={periods} value={String(days ?? "all")} onChange={value => { if (value === "all") apply(query, sort, null); else apply(query, "votes", Number(value)); }} /></div>
         : undefined}
@@ -436,10 +459,10 @@ export function SomiBrowser({ active, requested, onReady, onSourceChange, bookma
     <div ref={gridScroll} className="manga-browser__content online-catalog__content" tabIndex={0} style={{ position: "relative" }}>
       {status && !loggedIn ? <EmptyState title="코네 로그인이 필요합니다" hint="코네에 로그인하면 소미소프트 동인 게시글을 볼 수 있습니다." action={<Button onClick={() => { void gateway.somiOpenLogin?.().catch(() => setMessage("코네 로그인 창을 열 수 없습니다")); }}>코네 로그인</Button>} />
         : loggedIn && loadError && !current ? <EmptyState title="소미 목록을 불러오지 못했습니다" action={<Button onClick={() => void load(query, sort, days)}>다시 시도</Button>} />
-        : !status || (!current && loading) || (loggedIn && !bookmarked && status.collected === 0 && status.syncing && !query) ? <MangaSkeletonGrid /> : null}
+        : !status || ((!current || (combined && !current.bookmarked)) && loading) || (loggedIn && !bookmarked && status.collected === 0 && status.syncing && !query) ? <MangaSkeletonGrid /> : null}
       {loggedIn && slots.map((view, slot) => view && <div key={slot} ref={grids[slot]} inert={slot !== shown || loading || !requested || current?.bookmarked !== bookmarked}
-        style={slot === shown ? undefined : { position: "absolute", inset: 0, visibility: "hidden", pointerEvents: "none" }}>
-        {view.result.items.length ? <div className="manga-grid">{view.result.items.map(post => <SomiCard key={post.id} post={post} masked={masked} disabled={opening || loading || !requested || slot !== shown || current?.bookmarked !== bookmarked} bookmarkPending={bookmarkPending.has(post.id)} onBookmark={() => void toggleBookmark(post.id, post.bookmarked)} onRead={() => void read(post)} />)}</div>
+        style={slot === shown && (!combined || view.bookmarked) ? undefined : { position: "absolute", inset: 0, visibility: "hidden", pointerEvents: "none" }}>
+        {view.result.items.length ? <div className="manga-grid">{view.result.items.map(post => <SomiCard key={post.id} post={post} masked={masked} disabled={opening || (slot === shown && (loading || current?.bookmarked !== bookmarked))} bookmarkPending={bookmarkPending.has(post.id)} onBookmark={bookmarkCard} onRead={readCard} />)}</div>
           : (query || !status?.syncing || status.collected > 0) && <EmptyState title="검색 결과 없음" hint="다른 제목이나 작가 이름으로 검색하세요." />}
       </div>)}
       {loggedIn && current && <>
@@ -460,11 +483,11 @@ export function SomiBrowser({ active, requested, onReady, onSourceChange, bookma
       }} />}
   </section>;
 }
-function SomiCard({ post, masked, disabled, bookmarkPending, onBookmark, onRead }: { post: SomiPost; masked: boolean; disabled: boolean; bookmarkPending: boolean; onBookmark(): void; onRead(): void }) {
-  return <article className={post.gone ? "manga-card manga-card--gone" : "manga-card"}><button type="button" className="manga-card__body" aria-label={post.gone ? `${post.title} (삭제됨)` : `${post.title} 읽기`} disabled={disabled} onClick={onRead}>
+const SomiCard = memo(function SomiCard({ post, masked, disabled, bookmarkPending, onBookmark, onRead }: { post: SomiPost; masked: boolean; disabled: boolean; bookmarkPending: boolean; onBookmark(post: SomiPost): void; onRead(post: SomiPost): void }) {
+  return <article className={post.gone ? "manga-card manga-card--gone" : "manga-card"}><button type="button" className="manga-card__body" aria-label={post.gone ? `${post.title} (삭제됨)` : `${post.title} 읽기`} disabled={disabled} onClick={() => onRead(post)}>
     <span className="manga-card__frame"><MangaCover className="manga-card__cover" src={post.cover ? nativeMediaUrl(post.cover) : null} title={post.title} privacyMode={masked} reportBusy={false} />{post.gone && <Badge variant="scrim" className="manga-card__pages">삭제됨</Badge>}</span>
-    <strong className="manga-card__title">{post.title}</strong>
+    <strong className="manga-card__title">{post.gone && "× "}{post.title}</strong>
     <span className="manga-card__artist">{post.writerName || post.writerHandle}</span>
     <span className="manga-card__artist">조회 {post.views.toLocaleString()} · 추천 {post.votes.toLocaleString()}</span>
-  </button><BookmarkToggle form="corner" className="manga-card__bookmark" bookmarked={post.bookmarked} label={`${post.title} ${post.bookmarked ? "북마크 해제" : "북마크"}`} disabled={disabled || bookmarkPending} onClick={onBookmark} /></article>;
-}
+  </button><BookmarkToggle form="corner" className="manga-card__bookmark" bookmarked={post.bookmarked} label={`${post.title} ${post.bookmarked ? "북마크 해제" : "북마크"}`} disabled={disabled || bookmarkPending} onClick={() => onBookmark(post)} /></article>;
+});

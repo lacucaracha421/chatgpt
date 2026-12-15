@@ -16,6 +16,7 @@ import { IconButton } from "../shared/ui/IconButton";
 import { PinIcon, PinSolidIcon } from "../shared/ui/PinIcon";
 
 type Props = {
+  hidden?: boolean;
   source: MangaSource;
   filter: MangaIndexIdentity | null;
   onFilter: (filter: MangaIndexIdentity | null) => void;
@@ -26,7 +27,7 @@ type Props = {
   onLocalIndex: (index: MangaLocalIndex) => void;
   onPurge: () => Promise<void>;
 };
-export function MangaIndex({ source, filter, onFilter, folder, onFolder, localCount, revision, onLocalIndex, onPurge }: Props) {
+export function MangaIndex({ hidden, source, filter, onFilter, folder, onFolder, localCount, revision, onLocalIndex, onPurge }: Props) {
   const { gateway } = useLibrary();
   const graphite = useGraphite();
   const [frequent, setFrequent] = useState<MangaFrequentIndex | null>(null);
@@ -69,6 +70,7 @@ export function MangaIndex({ source, filter, onFilter, folder, onFolder, localCo
     });
     return () => { active = false; };
   }, [gateway, source, revision]);
+  if (hidden) return null;
   const pinnedKeys = new Set(pins.map(mangaIndexKey));
   async function togglePin(row: MangaIndexIdentity) {
     if (pinBusy) return;

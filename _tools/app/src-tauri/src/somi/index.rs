@@ -315,14 +315,20 @@ impl SomiIndex {
         };
         // Stored bookmark metadata keeps missing and gone posts available in this view.
         // A synced bookmark missing from `posts` is only marked gone once full collection finishes.
-        let source = "(SELECT p.id,p.seconds,p.nanos,p.title,p.writer_handle,p.writer_name,p.views,p.votes,p.comments,p.cover_key,p.pages,CASE WHEN p.gone!=0 OR p.pages=0 THEN 1 ELSE 0 END AS gone,COALESCE(b.bookmarked,0) AS bookmarked,COALESCE(b.changed_at,0) AS bookmark_changed,1 AS in_posts FROM posts p LEFT JOIN bookmarks b ON b.id=p.id
-            UNION ALL SELECT b.id,b.post_seconds,0,b.title,b.writer_handle,b.writer_name,0,0,0,b.cover_key,NULL,COALESCE((SELECT complete FROM state WHERE id=1),0),b.bookmarked,b.changed_at,0 AS in_posts FROM bookmarks b WHERE NOT EXISTS(SELECT 1 FROM posts p WHERE p.id=b.id))";
-        let mut filter = if bookmarked {
-            "bookmarked=1"
+        let saved = "(SELECT p.id,p.seconds,p.nanos,p.title,p.writer_handle,p.writer_name,p.views,p.votes,p.comments,p.cover_key,p.pages,CASE WHEN p.gone!=0 OR p.pages=0 THEN 1 ELSE 0 END AS gone,b.bookmarked,b.changed_at AS bookmark_changed FROM bookmarks b JOIN posts p ON p.id=b.id
+            UNION ALL SELECT b.id,b.post_seconds,0,b.title,b.writer_handle,b.writer_name,0,0,0,b.cover_key,NULL,COALESCE((SELECT complete FROM state WHERE id=1),0),b.bookmarked,b.changed_at FROM bookmarks b WHERE NOT EXISTS(SELECT 1 FROM posts p WHERE p.id=b.id))";
+        // Keep the board count and date ordering on posts. Only look up the
+        // bookmark flag for rows returned by the paginated query.
+        let (source, flag, condition) = if bookmarked {
+            (saved, "bookmarked", "bookmarked=1")
         } else {
-            "in_posts=1 AND gone=0 AND (pages IS NULL OR pages>0)"
-        }
-        .to_string();
+            (
+                "posts",
+                "COALESCE((SELECT bookmarked FROM bookmarks b WHERE b.id=posts.id),0)",
+                "gone=0 AND (pages IS NULL OR pages>0)",
+            )
+        };
+        let mut filter = condition.to_string();
         let mut args: Vec<rusqlite::types::Value> = Vec::new();
         for word in query.split_whitespace() {
             filter.push_str(" AND (instr(lower(title),?)>0 OR instr(lower(writer_name),?)>0 OR instr(lower(writer_handle),?)>0)");
@@ -344,7 +350,7 @@ impl SomiIndex {
             .map_err(db_error)?;
         args.push(limit.into());
         args.push(offset.into());
-        let mut stmt=self.db.prepare(&format!("SELECT id,seconds,nanos,title,writer_handle,writer_name,views,votes,comments,cover_key,pages,bookmarked,gone FROM {source} WHERE {filter} ORDER BY {order} LIMIT ? OFFSET ?")).map_err(db_error)?;
+        let mut stmt=self.db.prepare(&format!("SELECT id,seconds,nanos,title,writer_handle,writer_name,views,votes,comments,cover_key,pages,{flag},gone FROM {source} WHERE {filter} ORDER BY {order} LIMIT ? OFFSET ?")).map_err(db_error)?;
         let items = stmt
             .query_map(rusqlite::params_from_iter(&args), |r| Self::read_post(r))
             .map_err(db_error)?

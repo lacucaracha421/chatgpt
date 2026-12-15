@@ -70,19 +70,26 @@ export function MangaBrowser({ onOpenSeries }: MangaBrowserProps) {
   const [onlineReadyScope, setOnlineReadyScope] = useState<CatalogScope | null>(null);
   const [bookmarkCount, setBookmarkCount] = useState<number | undefined>();
   const onlineReady = useCallback((scope: CatalogScope) => setOnlineReadyScope(scope), []);
-  function selectSource(next: MangaSource) {
+  const combined = source === "online" && onlineScope === "bookmarked" && bookmarkSource === "all";
+  const split = combined && displayedSource === "online" && onlineReadyScope === "bookmarked";
+  function selectSource(next: MangaSource, bookmarksFrom = bookmarkSource) {
     if (next === "local") { setLocalVisited(true); setSource("local"); }
-    else if (next === "somi" || (next === "bookmarked" && bookmarkSource === "somi")) {
+    else if (next === "somi" || (next === "bookmarked" && bookmarksFrom === "somi")) {
       const bookmarks = next === "bookmarked";
-      if (source !== "somi" || bookmarks !== somiBookmarks) setSomiReady(false);
+      if ((!combined && source !== "somi") || bookmarks !== somiBookmarks) setSomiReady(false);
       setSomiBookmarks(bookmarks); setSomiVisited(true); setSource("somi");
     }
-    else { setOnlineScope(next); setOnlineVisited(true); setSource("online"); }
+    else {
+      if (next === "bookmarked" && bookmarksFrom === "all") {
+        if (!somiBookmarks || source !== "somi") setSomiReady(false);
+        setSomiBookmarks(true); setSomiVisited(true);
+      }
+      setOnlineScope(next); setOnlineVisited(true); setSource("online");
+    }
   }
   function selectBookmarkSource(next: BookmarkSource) {
     setBookmarkSource(next); writeBookmarkSource(next);
-    if (next === "somi") { setSomiReady(false); setSomiBookmarks(true); setSomiVisited(true); setSource("somi"); }
-    else { setOnlineScope("bookmarked"); setOnlineVisited(true); setSource("online"); }
+    selectSource("bookmarked", next);
   }
   const bookmarkSwitch = <BookmarkSourceSwitch value={bookmarkSource} onChange={selectBookmarkSource} />;
   const requestedSection = source === "somi" ? somiBookmarks ? "bookmarked" : "somi" : source === "local" ? "local" : onlineScope;
@@ -245,7 +252,7 @@ export function MangaBrowser({ onOpenSeries }: MangaBrowserProps) {
     : `${series?.length ?? 0}개 작품`;
 
   const localActive = displayedSource === "local";
-  const index = <MangaIndex source={source === "local" ? "local" : onlineScope} filter={indexFilter} onFilter={setIndexFilter}
+  const index = <MangaIndex hidden={displayedSource === "somi"} source={source === "local" ? "local" : onlineScope} filter={indexFilter} onFilter={setIndexFilter}
     folder={localFolder} onFolder={setLocalFolder} localCount={series?.length ?? 0} revision={`${refreshedAt}:${bookmarkRevision}`}
     onLocalIndex={receiveLocalIndex} onPurge={async () => {
       // Folder metadata and the grid swap together after cleanup; a removed active
@@ -259,16 +266,18 @@ export function MangaBrowser({ onOpenSeries }: MangaBrowserProps) {
       setRefreshedAt(new Date().toISOString());
     }} />;
   return <>
-    {workspace?.targets.navigation && displayedSource !== "somi" && createPortal(index, workspace.targets.navigation)}
-    {somiVisited && <div ref={somiScreen} className="manga-browser__screen" style={displayedSource === "somi" ? undefined : source === "somi" && !somiReady ? { position: "absolute", inset: 0, visibility: "hidden", pointerEvents: "none" } : { display: "none" }}>
-      <SomiBrowser bookmarked={somiBookmarks} source={requestedSection} bookmarkSwitch={somiBookmarks ? bookmarkSwitch : undefined} active={displayedSource === "somi"} requested={source === "somi"} onReady={receiveSomiReady} onSourceChange={selectSource} />
+    <div className={split ? "manga-bookmark-panes" : "manga-single-pane"}>
+    {somiVisited && <div ref={somiScreen} className="manga-browser__screen" style={displayedSource === "somi" || split ? undefined : source === "somi" && !somiReady ? { position: "absolute", inset: 0, visibility: "hidden", pointerEvents: "none" } : { display: "none" }}>
+      <SomiBrowser bookmarked={somiBookmarks} source={requestedSection} bookmarkSwitch={somiBookmarks ? bookmarkSwitch : undefined} combined={split} active={displayedSource === "somi" || split} requested={source === "somi" || combined} onReady={receiveSomiReady} onSourceChange={selectSource} />
     </div>}
     {onlineVisited && <div ref={onlineScreen} className="manga-browser__screen" style={{ display: displayedSource === "online" ? undefined : "none" }}>
-      <OnlineCatalogBrowser initialScope={onlineScope} requestedSource={source === "somi" ? "somi" : requestedSection} toolbarSource={requestedSection} bookmarkSwitch={requestedSection === "bookmarked" ? bookmarkSwitch : undefined}
+      <OnlineCatalogBrowser combined={split} initialScope={onlineScope} requestedSource={source === "somi" ? "somi" : requestedSection} toolbarSource={requestedSection} bookmarkSwitch={requestedSection === "bookmarked" ? bookmarkSwitch : undefined}
         onBookmarksChanged={() => setBookmarkRevision(n => n + 1)} indexFilter={indexFilter} onClearIndexFilter={() => setIndexFilter(null)}
         active={displayedSource === "online"} onSourceChange={selectSource} onSwitchLocal={() => selectSource("local")}
         onReady={onlineReady} localCount={series?.length} bookmarkCount={bookmarkCount} onBookmarkCount={setBookmarkCount} />
     </div>}
+    </div>
+    {workspace?.targets.navigation && createPortal(index, workspace.targets.navigation)}
     {localVisited && <section ref={localScreen} className="manga-browser manga-browser__screen" aria-label="망가" style={{ display: localActive ? undefined : "none" }}>
     {localActive && <MangaToolbar source={requestedSection} onSourceChange={selectSource}
       localCount={series?.length} bookmarkCount={bookmarkCount} countLabel={series ? countLabel : undefined}

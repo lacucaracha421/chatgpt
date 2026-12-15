@@ -7,6 +7,7 @@ import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, us
 import { AreaVisible } from "../shared/motion/AreaSwitch";
 import { useWorkspaceChrome } from "../layout/WorkspaceChromeContext";
 import { SearchSurface, SearchSurfaceField } from "../layout/SearchSurface";
+import { SectionLabel } from "../shared/ui/SectionLabel";
 import { ChromeQueryBadge } from "../layout/ChromeSearch";
 import { Menu } from "../shared/ui/Menu";
 import { useLibrary } from "../library/LibraryContext";
@@ -111,6 +112,7 @@ type OnlineCatalogBrowserProps = {
   toolbarSource?: MangaSource;
   requestedSource?: MangaSource;
   active?: boolean;
+  combined?: boolean;
   onSourceChange?: (source: MangaSource) => void;
   onReady?: (scope: CatalogScope) => void;
   localCount?: number;
@@ -118,7 +120,7 @@ type OnlineCatalogBrowserProps = {
   onBookmarkCount?: (count: number | undefined) => void;
 };
 
-export function OnlineCatalogBrowser({ indexFilter = null, onClearIndexFilter, onBookmarksChanged, onSwitchLocal, initialScope = "all", bookmarkSwitch, toolbarSource, requestedSource, active = true, onSourceChange, onReady, localCount, bookmarkCount, onBookmarkCount }: OnlineCatalogBrowserProps) {
+export function OnlineCatalogBrowser({ combined, indexFilter = null, onClearIndexFilter, onBookmarksChanged, onSwitchLocal, initialScope = "all", bookmarkSwitch, toolbarSource, requestedSource, active = true, onSourceChange, onReady, localCount, bookmarkCount, onBookmarkCount }: OnlineCatalogBrowserProps) {
   const { gateway } = useLibrary();
   const areaVisible = useContext(AreaVisible);
   const privacyMode = useCatalogMasked();
@@ -938,7 +940,7 @@ export function OnlineCatalogBrowser({ indexFilter = null, onClearIndexFilter, o
       quickFilter={showHotQuickFilter
         ? <div ref={hotSwitch.ref} className="manga-toolbar__quick-switch"><SegmentedControl label="인기 정렬" options={HOT_SORT_OPTIONS} value={sort as "hotDay" | "hotWeek" | "hotMonth"} onChange={(next) => { setSort(next); void search(appliedQuery, next, scope); }} /></div>
         : undefined}
-      countLabel={showCounting ? "결과 수 계산 중…" : totalCount !== null ? `${totalCount.toLocaleString()}${appliedQuery || indexFilter ? "개 결과" : "개 작품"}` : countError ? "결과 수 확인 실패" : undefined}
+      countLabel={combined ? undefined : showCounting ? "결과 수 계산 중…" : totalCount !== null ? `${totalCount.toLocaleString()}${appliedQuery || indexFilter ? "개 결과" : "개 작품"}` : countError ? "결과 수 확인 실패" : undefined}
       controls={catalogControls} refreshedAt={refreshedAt ?? latestUpdate}
       ariaLabel="온라인 망가 도구" actions={catalogMenu} chrome={{
         summary: `${catalogSortLabel(sort)} · ${language === "korean" ? "한국어" : "일본어"}${revealBlocked ? " · 숨김 포함" : ""}`,
@@ -957,6 +959,7 @@ export function OnlineCatalogBrowser({ indexFilter = null, onClearIndexFilter, o
         } : undefined,
       }}
     />}
+    {combined && <div className="manga-bookmark-heading"><SectionLabel title="카탈로그" count={totalCount ?? undefined} /></div>}
     {status?.installed && <div className="online-catalog__sync-summary">
       {reviewOpen && <CatalogReviewDialog onClose={() => setReviewOpen(false)} onChange={async () => { clearViewCache(); await refreshSearch.current(); }} />}
       {revealBlocked && <span className="online-catalog__visibility-status" role="status">숨긴 분류와 차단 태그를 표시 중입니다</span>}
@@ -967,7 +970,7 @@ export function OnlineCatalogBrowser({ indexFilter = null, onClearIndexFilter, o
     {message && <Toast onDismiss={() => setMessage(null)}>{message}</Toast>}
     <div className="online-catalog__workspace">
     <div ref={gridScroll} tabIndex={0} className="manga-browser__content online-catalog__content">
-      <div className="online-catalog__frame" style={{ display: "contents" }} inert={loading || requestedSource === "local" || requestedSource === "somi"}>
+      <div className="online-catalog__frame" style={{ display: "contents" }} inert={!active || loading || requestedSource === "local" || requestedSource === "somi"}>
       {loadError && !results ? <EmptyState title="온라인 카탈로그를 불러오지 못했습니다" />
         : !status ? <MangaSkeletonGrid />
         : !status.installed ? <EmptyState title="온라인 카탈로그 없음">
@@ -981,7 +984,7 @@ export function OnlineCatalogBrowser({ indexFilter = null, onClearIndexFilter, o
             {results.works.map((work) => <OnlineCatalogCard
               key={`${work.provider}:${work.groupId}`}
               work={work}
-              opening={reading || loading || !active || requestedSource === "local" || requestedSource === "somi"}
+              opening={reading || loading}
               selected={detailOpen && detailGroup?.provider === work.provider && detailGroup.groupId === work.groupId}
               bookmarkPending={bookmarkPendingKeys.has(catalogIdentityKey(work))}
               onOpen={cardOpen}

@@ -307,6 +307,7 @@ it("removes gone posts from the board in place and marks gone bookmarks without 
   rerender(<LibraryProvider gateway={gateway as unknown as LibraryGateway}><SomiBrowser active requested bookmarked onReady={onReady} onSourceChange={onSourceChange} /></LibraryProvider>);
   expect(await screen.findByRole("button", { name: "소미 작품 (삭제됨)" })).toBeVisible();
   expect(screen.getByText("삭제됨")).toBeVisible();
+  expect(screen.getByText("× 소미 작품")).toBeVisible();
   expect(gateway.somiFillCovers).not.toHaveBeenCalled();
 });
 

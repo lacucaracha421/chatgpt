@@ -12,8 +12,8 @@ import "./mangaGraphite.css";
 
 export type MangaSource = "all" | "bookmarked" | "local" | "somi";
 const sourceOptions = [
-  { value: "all" as const, label: "카탈로그" }, { value: "bookmarked" as const, label: "북마크" }, { value: "local" as const, label: "로컬" },
-  { value: "somi" as const, label: "소미" },
+  { value: "all" as const, label: "카탈로그" }, { value: "somi" as const, label: "소미" },
+  { value: "local" as const, label: "로컬" }, { value: "bookmarked" as const, label: "북마크" },
 ];
 
 const sourceIcons = { all: GlobeAltIcon, bookmarked: BookmarkIcon, local: FolderIcon, somi: BookOpenIcon };

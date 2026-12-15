@@ -93,7 +93,7 @@ it("uses the shared segmented switch with known counts and keyboard access", asy
   expect(screen.getByRole("radio", { name: "로컬" })).toBeInTheDocument();
   screen.getByRole("radio", { name: "카탈로그" }).focus();
   await userEvent.keyboard("{ArrowRight}");
-  expect(onChange).toHaveBeenLastCalledWith("bookmarked");
+  expect(onChange).toHaveBeenLastCalledWith("somi");
   rerender(<MangaSourceControl value="bookmarked" onChange={onChange} bookmarkCount={280} />);
   expect(screen.getByRole("radio", { name: "북마크" })).toHaveAttribute("aria-checked", "true");
 });
