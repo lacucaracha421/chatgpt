@@ -348,10 +348,39 @@ gallery returned to about 176 MiB. After closing the pilot image viewer,
 private memory was still 322 MiB at 800 ms, with 170 MiB in the working
 set. This short sample cannot determine long-term retention.
 
-Plan to share the image loader and playback engine with the Lite apps.
-Start with one bounded image cache and retain Lakomics ordering, selection,
-privacy and Back behavior. Measure the embedded path before adopting it.
-The standalone launch times and memory totals include a second window.
+### First shared Lite build on Windows
+
+The [pilot and standalone applications](../../_tools/app/scripts/perf/gallery/README.md#shared-lite-engines)
+now build from the same image loader and libmpv bindings. Lakomics owns the
+order and access checks. The library query remains restricted to eligible
+images. Windows users can preview a local MP4, WebM or MKV by dropping it
+into the unlocked gallery. This does not import the file or enumerate its
+folder. The standalone apps keep their own controls and display backends.
+
+The integrated release at `8881080e` (SHA-256 prefix `08bb869bfc1175dc`) ran the same files and marker
+probe as the comparison above. Four completed runs per medium used the
+same client size, warm file caches and 320 ms interval. An interrupted
+sample or focus pause was discarded. The baseline is from the earlier
+four runs. No external viewer or FFmpeg child ran during playback.
+
+| Integrated path | First display | Next image median / p95 | Private memory | After closing |
+| --- | ---: | ---: | ---: | ---: |
+| Image, 128 MiB cache | 60 ms | 19.9 / 24.3 ms | 423 MiB | 335 MiB |
+| Video, in-process libmpv | 295 ms | — | 281 MiB | 204 MiB |
+
+Image navigation changed by less than the probe's sampling interval.
+Opening the first original took longer. Private memory after 13 steps
+was 12 MiB higher than the earlier internal viewer. The 128 MiB budget
+applies to decoded originals only.
+
+The embedded surface uses CPU pixels with a 1280 px long edge. Rendering
+in the Slint window differs from the standalone GPU output. The embedded
+path showed 23.85 marker changes per second and used 0.63 CPU seconds per
+second including the gallery. In a separate two-run test, copying hardware
+decoded frames back to the CPU took about 482 ms to open and 365 MiB while
+playing. Use software decoding in this host for now. The next performance
+targets are first-frame latency and direct GPU presentation. Recheck
+privacy, focus loss, loop and Back when changing the rendering path.
 
 **Keep the trial on Windows.** Obtain a common presentation trace and check
 the installed client separately. Linux and tablet verification remain open.
