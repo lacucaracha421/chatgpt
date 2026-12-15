@@ -1,12 +1,15 @@
 //! Native Home. Reads use the caller's guarded, read-only connection. Only
 //! explicit memo edits use a writer, supplied by the caller as a Library.
+mod board;
 mod edit;
 use super::{
     credential, hex, open_str, state_value, vault, Stored, CHECKLIST, LEDGER, LEDGER_MONTH, TEXT,
 };
+pub(crate) use board::apply;
+pub(in crate::library) use board::board_apply_with_key;
 pub use edit::{save_memo, MemoError};
 use rusqlite::Connection;
-use serde_json::{json, Value};
+use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, path::Path};
 use zeroize::Zeroizing;
@@ -19,6 +22,7 @@ pub struct Snapshot {
     pub quick: String,
     pub days: BTreeMap<String, String>,
     pub ledger: Vec<Value>,
+    pub board: Vec<Value>,
     pub tasks: Vec<(String, Vec<String>)>,
     pub unreadable: usize,
 }
@@ -35,11 +39,11 @@ pub fn snapshot(root: &Path, db: &Connection) -> Option<Snapshot> {
     project(db, &key).ok()
 }
 
-fn project(db: &Connection, key: &[u8]) -> rusqlite::Result<Snapshot> {
+pub(in crate::library) fn project(db: &Connection, key: &[u8]) -> rusqlite::Result<Snapshot> {
     let mut snapshot = Snapshot::default();
     let mut first = None;
     let mut stamps = BTreeMap::<String, String>::new();
-    let mut stmt = db.prepare("SELECT id,payload FROM notes ORDER BY id")?;
+    let mut stmt = db.prepare("SELECT id,payload,local_revision,dirty,conflict IS NOT NULL,conflict_copy FROM notes ORDER BY id")?;
     let mut rows = stmt.query([])?;
     while let Some(row) = rows.next()? {
         let id: String = row.get(0)?;
@@ -47,7 +51,13 @@ fn project(db: &Connection, key: &[u8]) -> rusqlite::Result<Snapshot> {
             snapshot.unreadable += 1;
             continue;
         };
-        if note.deleted || note.concealed {
+        if note.concealed || !matches!(note.kind(), TEXT | CHECKLIST | LEDGER | LEDGER_MONTH) {
+            continue;
+        }
+        if !board::is_day(&note) {
+            snapshot.board.push(board::project(row, &id, &note)?);
+        }
+        if note.deleted {
             continue;
         }
         match note.kind() {
@@ -93,21 +103,19 @@ fn project(db: &Connection, key: &[u8]) -> rusqlite::Result<Snapshot> {
                     snapshot.tasks.push((note.title, pending));
                 }
             }
-            LEDGER if !note.archived => {
-                snapshot.ledger.push(json!({
-                    "type": LEDGER, "id": id, "recurring": note.recurring,
-                    "income": note.income, "createdAt": note.created_at, "updatedAt": note.updated_at
-                }));
-            }
-            LEDGER_MONTH => {
-                snapshot.ledger.push(json!({
-                    "type": LEDGER_MONTH, "id": id, "ledger": note.ledger, "month": note.month,
-                    "entries": note.entries, "income": note.income, "updatedAt": note.updated_at
-                }));
-            }
             _ => {}
         }
     }
+    board::filter_months(&mut snapshot.board);
+    snapshot.ledger = snapshot
+        .board
+        .iter()
+        .filter(|n| {
+            n["deleted"] != true
+                && (n["type"] == LEDGER_MONTH || (n["type"] == LEDGER && n["archived"] != true))
+        })
+        .cloned()
+        .collect();
     Ok(snapshot)
 }
 
@@ -194,7 +202,7 @@ mod tests {
     #[test]
     fn home_only_projects_readable_non_secret_drafts() {
         let db = Connection::open_in_memory().unwrap();
-        db.execute_batch("CREATE TABLE notes(id TEXT PRIMARY KEY,payload TEXT NOT NULL)")
+        db.execute_batch("CREATE TABLE notes(id TEXT PRIMARY KEY,payload TEXT NOT NULL,local_revision INTEGER DEFAULT 1,dirty INTEGER DEFAULT 1,conflict TEXT,conflict_copy INTEGER DEFAULT 0)")
             .unwrap();
         let key = [7; 32];
         for (id, kind, concealed, deleted) in [
@@ -210,9 +218,21 @@ mod tests {
             note.deleted = deleted;
             note.body = id.into();
             let payload = serde_json::to_string(&seal(&key, id, &note).unwrap()).unwrap();
-            db.execute("INSERT INTO notes VALUES(?1,?2)", [id, payload.as_str()])
-                .unwrap();
+            db.execute(
+                "INSERT INTO notes(id,payload) VALUES(?1,?2)",
+                [id, payload.as_str()],
+            )
+            .unwrap();
         }
-        assert_eq!(project(&db, &key).unwrap().quick, "d");
+        let result = project(&db, &key).unwrap();
+        assert_eq!(result.quick, "d");
+        assert_eq!(
+            result
+                .board
+                .iter()
+                .map(|n| n["id"].as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["c", "d"]
+        );
     }
 }

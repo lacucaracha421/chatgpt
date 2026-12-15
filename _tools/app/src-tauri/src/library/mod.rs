@@ -140,6 +140,8 @@ pub(crate) mod notes;
 pub use notes::home;
 mod home_editor;
 pub use home_editor::MemoEditor;
+mod home_demo;
+pub use home_demo::DemoNotes;
 #[cfg(target_os = "linux")]
 pub(crate) use drag_out::PreparedAssetDrag;
 pub(crate) mod artist_style;

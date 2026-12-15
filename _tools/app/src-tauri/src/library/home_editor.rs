@@ -34,6 +34,15 @@ impl MemoEditor {
         home::save_memo(&self.0, date, expected, value)
     }
 
+    pub fn apply(&self, command: serde_json::Value) -> Result<String, home::MemoError> {
+        home::apply(&self.0, command)
+    }
+
+    pub fn snapshot(&self) -> Option<home::Snapshot> {
+        let db = self.0.connection().ok()?;
+        home::snapshot(self.0.root(), &db)
+    }
+
     /// Only after the user accepts the configured origin. The normal desktop
     /// sync gate, vault binding and conflict handling also apply to Home.
     pub fn sync(&self, approved: &str) -> Option<bool> {
