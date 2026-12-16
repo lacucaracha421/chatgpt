@@ -9,6 +9,10 @@ mod assets;
 pub struct MemoEditor(Library);
 
 impl MemoEditor {
+    pub fn edit_artist(&self, op: &str, id: &str, value: &str) -> Result<String, &'static str> {
+        super::artists::edit_native(&self.0, op, id, value)
+    }
+
     pub fn open(root: &Path, reader: &Connection) -> Option<Self> {
         let canonical = root.canonicalize().ok()?;
         let path = canonical.join("library.sqlite");

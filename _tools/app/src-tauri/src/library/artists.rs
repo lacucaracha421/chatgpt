@@ -18,6 +18,10 @@ use serde::{Deserialize, Serialize};
 use super::error::LibraryError;
 use super::revisit::{parse_local_date, parse_utc_timestamp};
 
+#[path = "artist_native.rs"]
+pub mod native;
+pub(super) use native::edit_native;
+
 pub(crate) const ARTIST_PREFIX: &str = "artist:";
 pub(crate) const ARTISTS_CHANGED_EVENT: &str = "library://artists-changed";
 static ARTISTS_CHANGED: std::sync::OnceLock<Box<dyn Fn() + Send + Sync>> = std::sync::OnceLock::new();
@@ -1059,10 +1063,29 @@ pub(crate) fn today(
     seed: u32,
     excluded: &[String],
 ) -> Result<Vec<ArtistTodayRow>, LibraryError> {
+    today_from(
+        &Snapshot::load(connection)?,
+        connection,
+        local_date,
+        offset_minutes,
+        now_utc,
+        seed,
+        excluded,
+    )
+}
+
+fn today_from(
+    snapshot: &Snapshot,
+    connection: &Connection,
+    local_date: &str,
+    offset_minutes: i32,
+    now_utc: &str,
+    seed: u32,
+    excluded: &[String],
+) -> Result<Vec<ArtistTodayRow>, LibraryError> {
     let now = parse_utc_timestamp(now_utc)?;
     let today = parse_local_date(local_date)?;
     validate_offset(offset_minutes)?;
-    let snapshot = Snapshot::load(connection)?;
     let groups = snapshot.groups();
     let mut used: HashSet<String> = excluded.iter().cloned().collect();
     let eligible = |scope: &str, used: &HashSet<String>| {
@@ -1550,9 +1573,22 @@ pub(crate) fn apply_source_fill(
     connection: &Connection,
     now_utc: &str,
 ) -> Result<SourceFillResult, LibraryError> {
+    apply_source_fill_checked(connection, now_utc, None)
+}
+
+fn apply_source_fill_checked(
+    connection: &Connection,
+    now_utc: &str,
+    expected_count: Option<u32>,
+) -> Result<SourceFillResult, LibraryError> {
     let now = parse_utc_timestamp(now_utc)?;
     let transaction = connection.unchecked_transaction()?;
     let plan = source_fill_plan(&Snapshot::load(&transaction)?, &now, None);
+    if expected_count.is_some_and(|count| count != plan.preview.fillable) {
+        return Err(LibraryError::InvalidArtist(
+            "출처에서 작가를 채울 작품 수가 달라졌어요".into(),
+        ));
+    }
     let result = write_source_fill(&transaction, &plan, now_utc)?;
     collect_empty_artists(&transaction)?;
     transaction.commit()?;

@@ -51,6 +51,32 @@ fn fixture() -> (tempfile::TempDir, Library) {
     (temp, library)
 }
 
+#[test]
+fn native_artist_editor_rechecks_source_fill_after_import() {
+    let (_temp, library) = fixture();
+    let preview = {
+        let db = library.connection().unwrap();
+        insert(
+            &db,
+            Asset::new("first").source("https://x.com/Story/status/1"),
+        );
+        let hub = artists::native::load(&db, "2026-09-26", 540, 0, &[]).unwrap();
+        assert_eq!(hub.source_fillable, 1);
+        insert(
+            &db,
+            Asset::new("next").source("https://x.com/Story/status/2"),
+        );
+        hub.source_fillable.to_string()
+    };
+    assert!(artists::edit_native(&library, "fill", "", &preview).is_err());
+    assert_eq!(library.artist_source_fill_preview().unwrap().fillable, 2);
+    artists::edit_native(&library, "fill", "", "2").unwrap();
+    assert_eq!(
+        library.asset_artist("first").unwrap().unwrap().asset_count,
+        2
+    );
+}
+
 struct Asset<'a> {
     id: &'a str,
     collected_at: &'a str,

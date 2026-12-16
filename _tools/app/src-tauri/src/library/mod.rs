@@ -146,6 +146,7 @@ pub use home_demo::DemoNotes;
 pub(crate) use drag_out::PreparedAssetDrag;
 pub(crate) mod artist_style;
 pub(crate) mod artists;
+pub use artists::native as artist_native;
 #[cfg(test)]
 mod artists_tests;
 pub(crate) mod auto_tag_inbox;

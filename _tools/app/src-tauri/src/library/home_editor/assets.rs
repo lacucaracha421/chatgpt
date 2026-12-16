@@ -78,6 +78,32 @@ fn artist_choice(artist: ArtistSummary) -> (String, String) {
 }
 
 impl MemoEditor {
+    /// Use the existing read-only gallery connection for cached translations.
+    pub fn viewer_text(
+        db: &rusqlite::Connection,
+        id: &str,
+    ) -> Vec<crate::library::image_text::ImageTextLine> {
+        let payload: Option<String> = db
+            .query_row(
+                "SELECT payload FROM asset_image_text WHERE asset_id=?1",
+                [id],
+                |row| row.get(0),
+            )
+            .ok();
+        payload
+            .and_then(|raw| serde_json::from_str(&raw).ok())
+            .and_then(|value| crate::library::image_text::validate(&value))
+            .map(|text| text.lines)
+            .unwrap_or_default()
+    }
+
+    pub fn set_viewer_poster(&self, id: &str, time_ms: u64) -> Result<(), &'static str> {
+        self.0
+            .set_video_thumbnail_from_frame(id, time_ms)
+            .map(|_| ())
+            .map_err(edit_error)
+    }
+
     /// Only the three source fields shown by the PC inspector are editable.
     /// Compare the draft base under the exclusive desktop lease, then reuse
     /// the original validation, publication signals and the original publication date.
