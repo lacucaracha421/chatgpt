@@ -1415,6 +1415,10 @@ impl Library {
     }
 
     fn verification_page(&self, query: &ShadowReviewQuery) -> Result<ShadowReviewPage> {
+        Ok(page_of(&self.verification_items(query.series_id.as_deref())?, query))
+    }
+
+    pub(super) fn verification_items(&self, series_id: Option<&str>) -> Result<ShadowReviewItems> {
         let cache = open_shadow_cache(&self.root)?;
         // Only raw evidence is stable across a judgment. Recheck seeds, tags,
         // eligibility and manual decisions on every request.
@@ -1423,14 +1427,14 @@ impl Library {
         head_review::append(self, &mut candidates)?;
         let rows = (!candidates.is_empty()).then(|| Arc::new((version, candidates)));
         let mut prepared = prepare_read(
-            self, cache.as_ref(), rows.as_ref(), false, query.series_id.as_deref(),
+            self, cache.as_ref(), rows.as_ref(), false, series_id,
         )?;
         local::select_verification(self, &mut prepared.pending)?;
         let ids = prepared.pending.iter().map(|p| p.row.target_id.clone())
             .collect::<BTreeSet<_>>().into_iter().collect::<Vec<_>>();
         let targets = self.review_targets(&ids)?;
         prepared.judged = ShadowReviewSummary::default();
-        Ok(page_of(&assemble(&prepared, false, &targets), query))
+        Ok(assemble(&prepared, false, &targets))
     }
 
     pub fn character_shadow_review_page(
@@ -1619,7 +1623,7 @@ impl Library {
     /// counts both follow the scope. The database part is reused while its [`ListKey`] holds;
     /// the characters are read on every call, and the assembled list is reused while they are
     /// unchanged too.
-    fn shadow_review_list(
+    pub(super) fn shadow_review_list(
         &self,
         doubtful: bool,
         series_id: Option<&str>,

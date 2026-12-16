@@ -1,6 +1,9 @@
 //! On-demand organizer. Keep suggestions and decision identities off the widget
 //! model; the visible row is always backed by the original editor snapshot.
-use crate::{home_notes::Editor, OrganizeOption, Organizer, Trial};
+use crate::{home_notes::Editor, OrganizeOption, Organizer, ReviewSection, Trial};
+mod overview;
+#[cfg(feature = "home-account")]
+pub(crate) use overview::ReviewCache;
 use serde_json::{json, Value};
 use slint::{ComponentHandle, Image, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
 use std::{
@@ -19,6 +22,9 @@ const STALE: &str = "목록이 바뀌었어요. 새로고침해 주세요.";
 #[derive(Default)]
 struct State {
     mode: String,
+    overview: Option<overview::Index>,
+    verification: bool,
+    folded: bool,
     scope: String,
     target_scope: String,
     queue: VecDeque<Value>,
@@ -115,15 +121,20 @@ impl State {
     }
 
     #[cfg(feature = "home-account")]
-    fn pending(&self, rows: Value) -> Result<VecDeque<Value>> {
-        let mut rows: VecDeque<Value> = serde_json::from_value(rows).map_err(|_| STALE)?;
+    fn pending(&self, rows: &[Value], inside: bool) -> VecDeque<Value> {
         let done = self
             .history
             .iter()
             .map(|r| (text(r, "target"), text(r, "id")))
             .collect::<HashSet<_>>();
-        rows.retain(|r| !done.contains(&(text(r, "target"), text(r, "id"))));
-        Ok(rows)
+        rows.iter()
+            .filter(|r| {
+                (r["rank"] == 3) == self.folded
+                    && self.in_scope(r) == inside
+                    && !done.contains(&(text(r, "target"), text(r, "id")))
+            })
+            .cloned()
+            .collect()
     }
 
     // Continue with one character. Prefer this series if it still has work,
@@ -131,8 +142,7 @@ impl State {
     // Keep it out of the active count until Enter explicitly changes scope.
     #[cfg(feature = "home-account")]
     fn propose_series(&mut self, rows: Value) -> Result<()> {
-        let mut rows = self.pending(rows)?;
-        rows.retain(|row| !self.in_scope(row));
+        let mut rows = self.pending(rows.as_array().ok_or(STALE)?, false);
         let mut counts = std::collections::HashMap::new();
         for row in &rows {
             let series = text(row, "series");
@@ -201,19 +211,7 @@ impl State {
     }
     fn images(&self, root: &Path) -> Images {
         let mut images = Images::default();
-        if matches!(self.mode.as_str(), "confirm" | "revisit") {
-            if let Some(row) = self.review_row() {
-                if !self.transition || self.revisit.is_some() {
-                    images.main = load(root, text(row, "id"), true);
-                }
-                if let Some(refs) = row["refs"].as_array() {
-                    images.refs = refs
-                        .iter()
-                        .filter_map(|r| load(root, r.as_str()?, false))
-                        .collect();
-                }
-            }
-        } else if self.mode == "preview" {
+        if self.mode == "preview" {
             if let Some(p) = self.photos().get(self.photo) {
                 images.main = load(root, text(p, "assetId"), true);
             }
@@ -241,18 +239,53 @@ impl State {
         let current = |list: &[Value]| list.get(index as usize).cloned().ok_or(STALE);
         self.message.clear();
         match op {
-            "confirm" => {
+            "overview" | "refresh-overview" => {
+                let rows = editor.reviews.read(editor, op == "refresh-overview")?;
+                let mut next = State {
+                    mode: "overview".into(),
+                    changed: self.changed,
+                    ..Default::default()
+                };
+                next.overview = Some(overview::Index::new(&rows));
+                *self = next;
+            }
+            "confirm" | "begin" | "character" | "verification" => {
                 let previous = self.queue.front().map(|r| r["target"].clone());
-                let rows = call(op, &json!({"series":self.scope}))?;
-                let mut pending = self.pending(rows)?;
-                pending.retain(|r| self.in_scope(r));
-                self.queue = pending;
+                let verification = op == "verification" || (op == "confirm" && self.verification);
+                let rows = if !verification && (self.overview.is_some() || self.scope.is_empty()) {
+                    editor.reviews.read(editor, op == "confirm")?
+                } else {
+                    let action = if verification {
+                        "verification"
+                    } else {
+                        "confirm"
+                    };
+                    let Value::Array(rows) = call(action, &json!({"series":self.scope}))? else {
+                        return Err(STALE);
+                    };
+                    Arc::new(rows)
+                };
+                if op == "begin" || op == "character" {
+                    let entry = self.overview.as_ref().ok_or(STALE)?;
+                    self.scope.clear();
+                    self.target_scope.clear();
+                    if index >= 0 {
+                        let tile = entry.tiles.get(index as usize).ok_or(STALE)?;
+                        self.scope.clone_from(&tile.series);
+                        if op == "character" {
+                            self.target_scope.clone_from(&tile.target);
+                        }
+                        self.folded = tile.folded;
+                    }
+                }
+                self.verification = verification;
+                self.queue = self.pending(&rows, true);
                 self.upcoming.clear();
                 self.regroup();
                 self.transition = self.queue.front().is_some_and(|r| {
                     self.transition || previous.is_some_and(|id| id != r["target"])
                 });
-                self.mode = op.into();
+                self.mode = "confirm".into();
                 self.revisit = None;
             }
             "history" => {
@@ -508,6 +541,7 @@ impl State {
         }
         if self.mode == "confirm"
             && self.queue.is_empty()
+            && self.overview.is_none()
             && !self.scope.is_empty()
             && self.history.iter().any(|r| self.in_scope(r))
             && matches!(
@@ -532,6 +566,7 @@ impl State {
     fn present(&self, app: &Trial, images: Images) {
         let ui = app.global::<Organizer>();
         let row = self.review_row().unwrap_or(&Value::Null);
+        ui.set_from_home(self.overview.is_some());
         ui.set_child_name(self.child_name.as_str().into());
         ui.set_history_count(self.history.len() as i32);
         ui.set_transition(self.transition && self.mode == "confirm");
@@ -659,6 +694,7 @@ impl State {
                     Some(0) => "인식 추천",
                     Some(1) => "태그 추천",
                     Some(2) => "다시 확인",
+                    Some(3) => "보류 후보",
                     _ => "",
                 }
                 .to_owned()
@@ -756,6 +792,7 @@ struct Controller {
     root: Option<PathBuf>,
     writer: Box<dyn Fn() -> Option<Arc<Editor>>>,
     held: Lease,
+    session: RefCell<Option<Arc<Editor>>>,
     state: RefCell<State>,
     version: Cell<usize>,
 }
@@ -772,9 +809,14 @@ impl Controller {
         self.version.set(self.version.get() + 1);
         let ui = app.global::<Organizer>();
         let old = self.state.take();
+        self.session.take();
         self.state.borrow().present(app, Images::default());
         ui.set_problem(Default::default());
         ui.set_name(Default::default());
+        ui.set_sections(Default::default());
+        ui.set_tiles(Default::default());
+        ui.set_covers(Default::default());
+        ui.set_total(0);
         ui.set_busy(false);
         if old.changed {
             ui.invoke_updated();
@@ -801,7 +843,7 @@ impl Controller {
             return;
         }
         if op == "continue" && ui.get_count() == 0 && !ui.get_transition() {
-            self.clear(app);
+            ui.invoke_close();
             return;
         }
         if op == "visit" {
@@ -840,17 +882,21 @@ impl Controller {
         ui.set_busy(true);
         ui.set_saving(write);
         let name = ui.get_name().to_string();
-        let version = self.version.get();
-        let editor = (self.writer)();
+        let version = self.version.get() + 1;
+        self.version.set(version);
+        let editor = self.session.borrow().clone().or_else(|| (self.writer)());
         let (tx, rx) = futures_channel::oneshot::channel();
+        let (upgrade, full) = futures_channel::oneshot::channel();
         std::thread::spawn(move || {
             #[cfg(feature = "home-account")]
             let (result, lease) =
                 match crate::asset_actions::editing::editor(Some(root.clone()), editor) {
                     Ok(editor) => {
                         let result = state.step(&root, &editor, &op, index, name);
-                        let lease = (result.is_ok() && matches!(op.as_str(), "start" | "resume"))
-                            .then_some(editor);
+                        let lease = Some((
+                            editor,
+                            result.is_ok() && matches!(op.as_str(), "start" | "resume"),
+                        ));
                         (result, lease)
                     }
                     Err(message) => (Err(message), None),
@@ -858,8 +904,49 @@ impl Controller {
             #[cfg(not(feature = "home-account"))]
             let (result, lease) = {
                 let _ = (editor, op, name, index);
-                (Err::<(), _>("읽기 전용이에요."), None::<Arc<Editor>>)
+                (
+                    Err::<(), _>("읽기 전용이에요."),
+                    None::<(Arc<Editor>, bool)>,
+                )
             };
+            // Hand the first usable photo to Slint before decoding the large
+            // original or opening any reference files.
+            let review = matches!(state.mode.as_str(), "confirm" | "revisit");
+            if review {
+                if let Some(row) = state.review_row() {
+                    let refs = row["refs"].clone();
+                    let id = text(row, "id").to_owned();
+                    let mut images = Images::default();
+                    let mut original = None;
+                    if !state.transition || state.revisit.is_some() {
+                        if let Some(asset) = crate::library::refresh(&root, &id).ok().flatten() {
+                            let source = crate::layout::Images::catalog(vec![asset]);
+                            if let Ok(thumb) = crate::loader::decode(None, &source, 0, false) {
+                                images.main = Some(thumb);
+                                original = Some(source);
+                            } else {
+                                images.main = crate::loader::decode(None, &source, 0, true).ok();
+                            }
+                        }
+                    }
+                    if tx.send((state, result, images, lease)).is_err() {
+                        return;
+                    }
+                    if upgrade.is_canceled() {
+                        return;
+                    }
+                    let main = original
+                        .and_then(|source| crate::loader::decode(None, &source, 0, true).ok());
+                    let refs = refs
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|r| load(&root, r.as_str()?, false))
+                        .collect();
+                    let _ = upgrade.send(Images { main, refs });
+                    return;
+                }
+            }
             let images = state.images(&root);
             let _ = tx.send((state, result, images, lease));
         });
@@ -872,25 +959,53 @@ impl Controller {
             if write {
                 ui.set_saving(false);
             }
+            if version != owner.version.get() || app.get_private_mode() || app.get_safe_only() {
+                if let Ok((state, _, _, _)) = response {
+                    if state.changed {
+                        ui.invoke_updated();
+                    }
+                }
+                return;
+            }
             let Ok((state, result, images, lease)) = response else {
                 ui.set_busy(false);
                 ui.set_problem("목록을 다시 열어 주세요.".into());
                 return;
             };
-            if let Some(editor) = lease {
-                owner.held.replace(Some(editor));
-            }
-            if version != owner.version.get() || app.get_private_mode() || app.get_safe_only() {
-                if state.changed {
-                    ui.invoke_updated();
+            if let Some((editor, running)) = lease {
+                if running {
+                    owner.held.replace(Some(editor.clone()));
                 }
-                return;
+                owner.session.replace(Some(editor));
             }
             ui.set_busy(false);
             state.present(&app, images);
+            if state.mode == "overview" {
+                if let Some(index) = &state.overview {
+                    index.present(&app, &owner, version);
+                }
+            }
             owner.state.replace(state);
             if let Err(message) = result {
                 ui.set_problem(message.into());
+            }
+            drop(app);
+            if let Ok(images) = full.await {
+                let Some(app) = weak.upgrade() else { return };
+                if version == owner.version.get() && !app.get_private_mode() && !app.get_safe_only()
+                {
+                    let ui = app.global::<Organizer>();
+                    if let Some(main) = images.main {
+                        ui.set_main(Image::from_rgb8(main));
+                    }
+                    ui.set_refs(ModelRc::new(VecModel::from(
+                        images
+                            .refs
+                            .into_iter()
+                            .map(Image::from_rgb8)
+                            .collect::<Vec<_>>(),
+                    )));
+                }
             }
         })
         .unwrap();
@@ -906,6 +1021,7 @@ pub fn attach(
         root,
         writer: Box::new(writer),
         held,
+        session: Default::default(),
         state: Default::default(),
         version: Default::default(),
     });

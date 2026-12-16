@@ -72,6 +72,8 @@ pub struct Editor {
     _guards: Vec<std::fs::File>,
     #[cfg(feature = "home-account")]
     pub(crate) inner: app_lib::library::MemoEditor,
+    #[cfg(feature = "home-account")]
+    pub(crate) reviews: crate::organizer::ReviewCache,
 }
 
 impl Editor {
@@ -91,6 +93,7 @@ impl Editor {
         debug_assert!(db.is_autocommit());
         Some(Self {
             inner,
+            reviews: Default::default(),
             #[cfg(windows)]
             _reader: std::sync::Mutex::new(db),
             _guards: guards,

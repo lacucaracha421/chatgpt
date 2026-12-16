@@ -17,21 +17,83 @@ impl MemoEditor {
         Some(counts.recognition + counts.tag + counts.recheck)
     }
 
+    pub fn confirmation_marker(&self) -> Option<String> {
+        self.0.review_marker().ok()
+    }
+
     // Same priority as the PC ConfirmList. An asset can occur for several
     // characters, but only once per character across all three sources.
-    fn confirmations(&self, series: &str) -> Result<Value> {
+    fn confirmations(&self, series: &str, verification: bool) -> Result<Value> {
+        use crate::library::character_shadow_review::LocalHint;
+        let scope = (!series.is_empty()).then_some(series);
+        let (mut members, tags, doubtful) = if verification {
+            let mut rows = self.0.verification_items(scope)?.items;
+            rows.retain(|r| {
+                matches!(
+                    r.local_hint.as_ref(),
+                    Some(
+                        LocalHint::Personal
+                            | LocalHint::PerPerson
+                            | LocalHint::BothChecks
+                            | LocalHint::HeadAgreement
+                    )
+                )
+            });
+            (rows, Vec::new(), Vec::new())
+        } else {
+            let mut members = self.0.member_recommendations()?;
+            let known = members
+                .iter()
+                .map(|v| (v.asset_id.clone(), v.target_id.clone()))
+                .collect::<HashSet<_>>();
+            let candidates = self.0.shadow_review_list(false, scope)?;
+            members.extend(
+                candidates
+                    .items
+                    .iter()
+                    .filter(|v| !known.contains(&(v.asset_id.clone(), v.target_id.clone())))
+                    .cloned(),
+            );
+            (
+                members,
+                self.0.tagger_review_items()?,
+                self.0.shadow_review_list(true, scope)?.items.clone(),
+            )
+        };
+        // Checking references touches disk. Only assemble characters that
+        // actually occur in this review, without reading all folder counts.
+        let needed = members
+            .iter()
+            .chain(&doubtful)
+            .map(|r| &r.target_id)
+            .chain(tags.iter().map(|r| &r.target_id))
+            .collect::<HashSet<_>>();
+        let mut ids = Vec::new();
+        let mut series_names = HashMap::new();
+        {
+            let db = self.0.connection()?;
+            let mut query = db.prepare(
+                "SELECT t.id,c.id,c.name FROM character_targets t
+                JOIN character_folder_order o ON o.target_id=t.id
+                LEFT JOIN classification_entries c ON c.id=t.series_classification_id
+                WHERE ?1 IS NULL OR t.series_classification_id=?1",
+            )?;
+            let mut data = query.query([scope])?;
+            while let Some(row) = data.next()? {
+                let id = row.get::<_, String>(0)?;
+                if needed.contains(&id) {
+                    ids.push(id);
+                    if let Some(key) = row.get::<_, Option<String>>(1)? {
+                        series_names.insert(key, row.get::<_, String>(2)?);
+                    }
+                }
+            }
+        }
         let targets = self
             .0
-            .list_character_targets()?
+            .character_targets_unlocked(&ids)?
             .into_iter()
-            .filter(|t| series.is_empty() || t.series_classification_id.as_deref() == Some(series))
             .map(|t| (t.id.clone(), t))
-            .collect::<HashMap<_, _>>();
-        let series_names = self
-            .0
-            .list_classifications()?
-            .into_iter()
-            .map(|c| (c.id, c.name))
             .collect::<HashMap<_, _>>();
         let mut rows = Vec::new();
         let mut index = HashMap::new();
@@ -45,10 +107,13 @@ impl MemoEditor {
             let Some(t) = targets.get(&target) else {
                 return;
             };
+            if rank == 3 && index.contains_key(&(target.clone(), asset.clone())) {
+                return;
+            }
             let i=*index.entry((target.clone(),asset.clone())).or_insert_with(||{
                 let i=rows.len();
                 rows.push(json!({"id":asset,"target":target,"name":t.display_name,"series":t.series_classification_id,
-                    "seriesName":t.series_classification_id.as_ref().and_then(|id|series_names.get(id)),
+                    "cover":t.thumbnail_asset_id,"seriesName":t.series_classification_id.as_ref().and_then(|id|series_names.get(id)),
                     "fingerprint":fingerprint,"rank":rank,"tags":tags,"crop":crop,
                     "refs":t.references.iter().filter(|r|r.status=="ready").filter_map(|r|r.asset_id.as_ref()).take(4).collect::<Vec<_>>() }));
                 i
@@ -67,19 +132,12 @@ impl MemoEditor {
                 row["rank"] = 2.into();
             }
         };
-        let mut members = self.0.member_recommendations()?;
-        let known = members
-            .iter()
-            .map(|v| (v.asset_id.clone(), v.target_id.clone()))
-            .collect::<HashSet<_>>();
-        members.extend(
-            self.0
-                .shadow_review_items(None)?
-                .items
-                .into_iter()
-                .filter(|v| !known.contains(&(v.asset_id.clone(), v.target_id.clone()))),
-        );
-        for r in members.into_iter().filter(|v| !v.folded) {
+        let folded = if verification {
+            Vec::new()
+        } else {
+            members.extract_if(.., |r| r.folded).collect::<Vec<_>>()
+        };
+        for r in members {
             add(
                 r.asset_id,
                 r.target_id,
@@ -90,7 +148,7 @@ impl MemoEditor {
                 r.reference_asset_ids,
             );
         }
-        for r in self.0.tagger_review_items()? {
+        for r in tags {
             add(
                 r.asset.id,
                 r.target_id,
@@ -101,12 +159,23 @@ impl MemoEditor {
                 vec![],
             );
         }
-        for r in self.0.shadow_review_items(Some("doubtful"))?.items {
+        for r in doubtful {
             add(
                 r.asset_id,
                 r.target_id,
                 r.target_fingerprint,
                 2,
+                r.verification_box,
+                false,
+                r.reference_asset_ids,
+            );
+        }
+        for r in folded {
+            add(
+                r.asset_id,
+                r.target_id,
+                r.target_fingerprint,
+                3,
                 r.verification_box,
                 false,
                 r.reference_asset_ids,
@@ -185,7 +254,7 @@ impl MemoEditor {
         let series = text(data, "series");
         let tag = text(data, "tag");
         match op {
-            "confirm" => self.confirmations(series),
+            "confirm" | "verification" => self.confirmations(series, op == "verification"),
             "outside" => Ok(self.outside(data)?.into()),
             "series" => {
                 let scope = self

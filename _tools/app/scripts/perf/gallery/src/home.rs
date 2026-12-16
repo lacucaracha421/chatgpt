@@ -305,6 +305,73 @@ fn present(app: &Trial, data: &mut State) {
     super::home_covers::load(app, data.root.as_deref());
 }
 
+#[cfg(feature = "home-account")]
+fn prepare_reviews(app: &Trial, state: &Rc<RefCell<State>>) {
+    let data = state.borrow();
+    if !visible(app) || !app.get_allow_asset_edit() || app.get_safe_only() || data.reading {
+        return;
+    }
+    let Some(editor) = data
+        .edit
+        .writer
+        .clone()
+        .or_else(|| data.asset_writer.borrow().clone())
+    else {
+        return;
+    };
+    let epoch = data.snapshot_epoch;
+    let state = state.clone();
+    let weak = app.as_weak();
+    let (tx, rx) = futures_channel::oneshot::channel();
+    std::thread::spawn(move || {
+        if let Ok(rows) = editor.reviews.read(&editor, false) {
+            let _ = tx.send(rows.iter().filter(|r| r["rank"] != 3).count());
+        }
+    });
+    slint::spawn_local(async move {
+        let Ok(count) = rx.await else { return };
+        let Some(app) = weak.upgrade() else { return };
+        let data = state.borrow();
+        if !visible(&app)
+            || app.get_safe_only()
+            || data.snapshot_epoch != epoch
+            || app.get_task_index() >= 0
+            || data.reading
+        {
+            return;
+        }
+        let n = app.get_local_task_count() as usize;
+        let mut local = app
+            .get_attention()
+            .iter()
+            .zip(app.get_task_messages().iter())
+            .take(n)
+            .filter(|(r, _)| r.label != "확인")
+            .map(|(r, m)| {
+                (
+                    r.label.to_string(),
+                    r.detail.to_string(),
+                    r.count.to_string(),
+                    m.to_string(),
+                )
+            })
+            .collect::<Vec<_>>();
+        if count > 0 {
+            local.insert(
+                0,
+                (
+                    "확인".into(),
+                    String::new(),
+                    count.to_string(),
+                    String::new(),
+                ),
+            );
+        }
+        attention(&app, Ok(local));
+    })
+    .unwrap();
+}
+
 fn attention(app: &Trial, result: Result<Vec<(String, String, String, String)>, String>) {
     let rows = result.unwrap_or_else(|_| {
         vec![(
@@ -314,6 +381,10 @@ fn attention(app: &Trial, result: Result<Vec<(String, String, String, String)>, 
             "홈을 다시 열어 주세요.".into(),
         )]
     });
+    let mut rows = rows;
+    if app.get_allow_asset_edit() && !app.get_safe_only() {
+        rows.sort_by_key(|r| r.0 != "확인");
+    }
     let (mut items, mut messages): (Vec<_>, Vec<_>) = rows
         .into_iter()
         .map(|(label, detail, count, body)| {
@@ -507,6 +578,7 @@ fn read_snapshot(app: &Trial, state: &Rc<RefCell<State>>) {
         return;
     };
     data.reading = true;
+    data.snapshot_epoch += 1;
     let epoch = data.snapshot_epoch;
     let state = state.clone();
     let weak = app.as_weak();
@@ -545,6 +617,8 @@ fn read_snapshot(app: &Trial, state: &Rc<RefCell<State>>) {
                 if visible(&app) {
                     drop(data);
                     render(&app, &state, true);
+                    #[cfg(feature = "home-account")]
+                    prepare_reviews(&app, &state);
                 }
             }
             _ if !data.loaded && visible(&app) => app.set_home_failed(true),
@@ -590,6 +664,17 @@ pub fn attach(
         keys: Vec::new(),
         version: Default::default(),
     }));
+    #[cfg(feature = "home-account")]
+    {
+        let weak = app.as_weak();
+        let state = state.clone();
+        app.global::<crate::Organizer>()
+            .on_prepare_reviews(move || {
+                if let Some(app) = weak.upgrade() {
+                    prepare_reviews(&app, &state);
+                }
+            });
+    }
     read_snapshot(app, &state);
     editor::attach(app, &state);
     board::attach(app, &state);

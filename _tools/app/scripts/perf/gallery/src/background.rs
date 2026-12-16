@@ -21,6 +21,7 @@ fn idle(app: &Trial) -> bool {
         && app.get_pick_mode() < 0
         && !app.get_folder_saving()
         && !app.get_series_loading()
+        && app.global::<crate::Organizer>().get_mode().is_empty()
         && !app.global::<SeriesHub>().get_saving()
         && !app.global::<AssetActions>().get_busy()
         && app.global::<Transfer>().get_preparing().is_empty()
@@ -101,7 +102,10 @@ pub fn attach(
                 checked = None;
                 continue;
             }
-            held.replace(Some(owner.clone()));
+            let first = held.replace(Some(owner.clone())).is_none();
+            if first && app.get_home_open() {
+                app.global::<crate::Organizer>().invoke_prepare_reviews();
+            }
             let (send, recv) = futures_channel::oneshot::channel();
             let videos = owner.clone();
             let base = root.clone();

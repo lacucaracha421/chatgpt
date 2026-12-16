@@ -95,6 +95,9 @@ fn connect(app: &Trial, state: &Shared) {
         }
         present(&app, &mut data);
         super::board::publish(&app, &data);
+        drop(data);
+        #[cfg(feature = "home-account")]
+        super::prepare_reviews(&app, &state);
     })
     .unwrap();
 }

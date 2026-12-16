@@ -1179,6 +1179,44 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     let asset = app.global::<super::AssetActions>().invoke_asset_id(1);
     review_db.execute("INSERT INTO character_tagger_candidates SELECT ?1,id,content_hash,'recommendation',0.94,0.2,'now' FROM assets WHERE id=?2",[first.id.as_str(),asset.as_str()]).unwrap();
     let o = app.global::<super::Organizer>();
+    app.invoke_show_home(Default::default());
+    let task = || {
+        app.get_attention()
+            .iter()
+            .position(|row| row.label == "확인")
+    };
+    wait_for(app, "Home confirmation entry", || task().is_some()).await;
+    let started = Instant::now();
+    app.invoke_open_home_task(task().unwrap() as i32);
+    wait_for(app, "Home confirmation overview", || !o.get_busy()).await;
+    assert_eq!(o.get_mode(), "overview");
+    assert_eq!(o.get_total(), 1, "{}", o.get_problem());
+    assert_eq!(o.get_tiles().row_count(), 1);
+    let opening = started.elapsed();
+    wait_for(app, "character review thumbnail", || {
+        o.get_covers().iter().any(|image| image.size().width > 0)
+    })
+    .await;
+    capture(app, &folder.join("review-overview.jpg"));
+    let started = Instant::now();
+    super::desktop_check::click(app, 300., 170., slint::platform::PointerEventButton::Left);
+    wait_for(app, "Home first review image", || {
+        !o.get_busy() && o.get_main().size().width > 0
+    })
+    .await;
+    assert_eq!(o.get_mode(), "confirm");
+    println!(
+        "Home overview {opening:?}, character to first photo {:?}",
+        started.elapsed()
+    );
+    capture(app, &folder.join("home-first-photo.jpg"));
+    app.invoke_navigate_back();
+    wait_for(app, "back to review overview", || !o.get_busy()).await;
+    assert_eq!(o.get_mode(), "overview");
+    app.invoke_navigate_back();
+    assert!(app.get_home_open() && o.get_mode().is_empty());
+    app.invoke_navigate_back();
+    assert!(!app.get_home_open());
     o.invoke_open("confirm".into(), id.clone());
     wait_for(app, "character confirmation", || !o.get_busy()).await;
     assert_eq!(o.get_count(), 1, "{}", o.get_problem());

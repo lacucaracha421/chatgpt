@@ -344,6 +344,9 @@ pub fn attach(
     let weak = app.as_weak();
     app.global::<crate::Organizer>().on_updated(move || {
         let app = weak.unwrap();
+        if app.get_home_open() {
+            app.invoke_home_action(crate::HomeAction::Refresh, Default::default(), 0);
+        }
         app.set_folders_ready(false);
         app.invoke_request_counts();
         if app.get_private_mode() || app.get_loading() || app.get_current() >= 0 {

@@ -3,7 +3,13 @@ import { Action } from "controls.slint";
 import { ListView } from "std-widgets.slint";
 
 export struct OrganizeOption { name:string, detail:string }
+export struct ReviewSection { name:string, count:int, first:int, size:int, folded:bool, scoped:bool }
 export global Organizer {
+    in property <bool> from-home;
+    in property <[ReviewSection]> sections;
+    in property <[OrganizeOption]> tiles;
+    in property <[image]> covers;
+    in property <int> total;
     in property <string> mode;
     in property <bool> busy;
     in property <bool> saving;
@@ -44,11 +50,14 @@ export global Organizer {
     callback proposal(string,string,string,bool);
     callback dismiss();
     callback updated();
+    callback prepare-reviews();
     callback visit(string);
     callback discover(string);
     callback run(string,int);
     public function close() {
-        if !saving {dismiss();}
+        if saving {return;}
+        if from-home && mode!="overview" && !busy {run("overview",-1);}
+        else {dismiss();}
     }
 }
 
@@ -72,6 +81,106 @@ export component OrganizerBar inherits Rectangle {
             trigger=>{Organizer.open(item.op,"");}
         }
     }
+}
+
+component ReviewOverview inherits Rectangle {
+    callback shortcut(KeyEvent)->EventResult;
+    background:Graphite.bg;
+    private property <int> selection:-1;
+    private property <bool> expanded;
+    private property <length> rail: min(208px,self.width * 0.23);
+    private property <int> cols:max(1,floor((list.width - 48px)/148px));
+    private property <length> tile-width:(list.width - 64px + 12px)/cols - 12px;
+    private property <length> stride:tile-width*1.25 + 48px;
+    TouchArea {}
+    Rectangle {
+        x:0px;y:0px;width:root.rail;background:Graphite.sidebar;
+        Text {x:18px;y:64px;height:30px;text:"시리즈";font-size:Graphite.meta;color:Graphite.muted;vertical-alignment:center;}
+        ListView {
+            y:100px;height:parent.height - self.y;
+            for n in Organizer.sections.length + 1: Rectangle {
+                property <int> idx:n - 1;
+                property <bool> all:n==0;
+                height:!self.all && Organizer.sections[self.idx].folded ? 0px:36px;
+                clip:true;
+                row:=Tool {
+                    x:8px;y:1px;width:parent.width - 16px;height:34px;
+                    active:root.selection==parent.idx;
+                    trigger=>{root.selection=parent.idx;list.content-y=0px;}
+                    shortcut(e)=>{root.shortcut(e)}
+                    Text {x:10px;width:parent.width - 62px;text:n==0?"전체":Organizer.sections[n - 1].name;
+                        font-size:Graphite.body;color:parent.active?Graphite.ink:Graphite.secondary;vertical-alignment:center;overflow:elide;}
+                    Text {x:parent.width - 54px;width:44px;text:n==0?Organizer.total:Organizer.sections[n - 1].count;
+                        horizontal-alignment:right;vertical-alignment:center;color:Graphite.muted;font-size:Graphite.meta;}
+                }
+            }
+        }
+    }
+    Rectangle {x:root.rail;width:1px;background:Graphite.border;}
+    Action {x:12px;y:11px;width:32px;height:32px;label:"홈으로 돌아가기";icon-only:true;icon:"M14 8H2 M8 2L2 8L8 14";
+        trigger=>{Organizer.close();}shortcut(e)=>{root.shortcut(e)}}
+    Text {x:54px;y:0px;width:root.rail - 60px;height:54px;text:"확인";font-size:Graphite.heading;font-weight:600;color:Graphite.ink;vertical-alignment:center;}
+    Rectangle {
+        x:root.rail + 1px;y:0px;width:parent.width - self.x;height:54px;
+        Tool {x:18px;y:11px;width:108px;active:true;label:"분류 대기  "+Organizer.total;
+            trigger=>{root.selection=-1;list.content-y=0px;}shortcut(e)=>{root.shortcut(e)}}
+        Tool {x:130px;y:11px;width:112px;label:"새 캐릭터 제안";
+            trigger=>{Organizer.run("suggest",-1);}shortcut(e)=>{root.shortcut(e)}}
+        Tool {x:parent.width - 260px;y:11px;width:36px;label:"새로고침";icon-only:true;icon:"M14 2V6H10 M14 6A6 6 0 1 0 14 10";
+            trigger=>{Organizer.run("refresh-overview",-1);root.selection=-1;}shortcut(e)=>{root.shortcut(e)}}
+        Tool {x:parent.width - 222px;y:11px;width:82px;label:"우선 확인";
+            trigger=>{Organizer.run("verification",-1);}shortcut(e)=>{root.shortcut(e)}}
+        Tool {x:parent.width - 132px;y:11px;width:112px;active:true;enabled:Organizer.total>0 && (root.selection<0 || Organizer.sections[root.selection].scoped);
+            label:root.selection<0?"전체 확인":"이 시리즈 확인";
+            trigger=>{Organizer.run("begin",root.selection<0 ? -1 : Organizer.sections[root.selection].first);}shortcut(e)=>{root.shortcut(e)}}
+    }
+    Rectangle {y:53px;height:1px;background:Graphite.border;}
+    list:=ListView {
+        x:root.rail + 1px;y:54px;width:parent.width - self.x;height:parent.height - self.y - 32px;
+        for group[g] in Organizer.sections: block:=Rectangle {
+            property <bool> fold-head:group.folded && (g==0 || !Organizer.sections[g - 1].folded);
+            property <bool> shown:group.folded ? root.expanded : root.selection<0 || root.selection==g;
+            property <length> offset:self.fold-head ? 48px : 0px;
+            height:self.offset + (self.shown ? 64px + ceil(group.size/root.cols)*root.stride : 0px);
+            clip:true;
+            if block.fold-head:Tool {x:18px;y:8px;width:120px;label:"보류 후보";icon:root.expanded?"M3 6L8 11L13 6":"M6 3L11 8L6 13";
+                trigger=>{root.expanded=!root.expanded;}shortcut(e)=>{root.shortcut(e)}}
+            if block.shown:Rectangle {
+                x:24px;y:parent.offset + 10px;width:parent.width - 48px;height:parent.height - self.y;
+                Rectangle {x:0px;y:18px;width:5px;height:5px;background:Graphite.muted;}
+                heading:=Text {x:14px;y:0px;width:min(self.preferred-width,parent.width - 230px);height:40px;text:group.name;
+                    font-weight:600;color:Graphite.ink;font-size:Graphite.body;vertical-alignment:center;overflow:elide;}
+                Text {x:heading.x + heading.width + 10px;y:0px;width:80px;height:40px;text:group.count+"건";font-size:Graphite.label;color:Graphite.muted;vertical-alignment:center;}
+                if !group.folded && group.scoped:Tool {x:parent.width - 132px;y:4px;width:132px;label:"시리즈 전체 확인";
+                    trigger=>{Organizer.run("begin",group.first);}shortcut(e)=>{root.shortcut(e)}}
+                Rectangle {y:40px;height:1px;background:Graphite.strong;}
+                for i in group.size:card:=Tool {
+                    property <int> idx:group.first + i;
+                    x:mod(i,root.cols)*(root.tile-width + 12px);y:52px + floor(i/root.cols)*root.stride;
+                    width:root.tile-width;height:root.stride - 16px;
+                    accessible-label:group.name+" › "+Organizer.tiles[self.idx].name+" 확인 "+Organizer.tiles[self.idx].detail+"건";
+                    background:transparent;
+                    trigger=>{Organizer.run("character",self.idx);}shortcut(e)=>{root.shortcut(e)}
+                    Rectangle {
+                        y:0px;width:parent.width;height:root.tile-width*1.25;border-radius:Graphite.tile-radius;background:Graphite.surface;clip:true;
+                        if Organizer.covers[group.first + i].width>0:Image {width:100%;height:100%;source:Organizer.covers[group.first + i];image-fit:cover;}
+                        if Organizer.covers[group.first + i].width==0:Path {width:32px;height:32px;viewbox-width:24;viewbox-height:24;stroke:Graphite.muted;stroke-width:1.5px;
+                            commands:"M16 8 A4 4 0 1 1 8 8 A4 4 0 1 1 16 8 M4 21 V19 Q4 14 12 14 Q20 14 20 19 V21";}
+                        Rectangle {x:parent.width - self.width - 8px;y:parent.height - self.height - 8px;width:badge.preferred-width + 14px;height:22px;background:#16161be6;border-radius:Graphite.control-radius;
+                            badge:=Text {text:Organizer.tiles[group.first + i].detail+"건";color:Graphite.ink;font-size:Graphite.meta;horizontal-alignment:center;vertical-alignment:center;}}
+                    }
+                    if card.highlighted:Rectangle {y:0px;width:parent.width;height:root.tile-width*1.25;border-radius:Graphite.tile-radius;border-width:2px;border-color:Graphite.accent;}
+                    Text {x:4px;y:root.tile-width*1.25 + 4px;width:parent.width - 8px;height:28px;text:Organizer.tiles[parent.idx].name;
+                        font-size:Graphite.body;font-weight:600;color:Graphite.ink;overflow:elide;horizontal-alignment:center;vertical-alignment:center;}
+                }
+            }
+        }
+    }
+    if !Organizer.busy && Organizer.sections.length==0 && Organizer.problem=="":Text {
+        x:root.rail;width:parent.width - self.x;vertical-alignment:center;horizontal-alignment:center;text:"확인할 항목이 없습니다.";color:Graphite.muted;}
+    Text {x:root.rail;y:parent.height - 32px;height:32px;width:parent.width - self.x;vertical-alignment:center;horizontal-alignment:center;
+        text:Organizer.problem!=""?Organizer.problem:Organizer.busy?"확인 목록 읽는 중":"";
+        color:Organizer.problem!=""?Graphite.danger:Graphite.muted;font-size:Graphite.label;}
 }
 
 export component OrganizerDialog inherits Rectangle {
@@ -108,9 +217,13 @@ export component OrganizerDialog inherits Rectangle {
         return accept;
     }
     init=>{keys.focus();}
+    changed mode=>{if root.confirm || root.mode=="overview" {keys.focus();}}
     keys:=FocusScope {width:0px;key-pressed(e)=>{root.key(e)}}
     TouchArea {clicked=>{Organizer.close();}scroll-event(_)=>{return accept;}}
-    panel:=Rectangle {
+    if root.mode=="overview": ReviewOverview {
+        shortcut(e)=>{root.key(e)}
+    }
+    if root.mode!="overview": panel:=Rectangle {
         width:root.confirm ? parent.width : min(parent.width - 32px,root.show-photo ? 1080px : 610px);
         height:root.confirm ? parent.height : min(parent.height - 36px,root.show-photo ? 890px : root.mode=="scope" ? 342px : root.mode=="status" ? 264px : 680px);
         background:root.confirm ? Graphite.bg : Graphite.panel;border-radius:root.confirm ? 0px : Graphite.dialog-radius;border-width:root.confirm ? 0px : 1px;border-color:Graphite.strong;

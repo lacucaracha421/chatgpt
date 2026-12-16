@@ -25,8 +25,8 @@ export { Recovery,RecoveryRow,TrashHub,TrashItem,Similarity }
 import { Sidebar } from "sidebar.slint";
 import { Options, GalleryStatus } from "options.slint";
 import { TagFilters, TagFilter } from "tag_filters.slint";
-import { Organizer, OrganizeOption, OrganizerDialog, OrganizerBar } from "organizer.slint";
-export { Organizer, OrganizeOption }
+import { Organizer, ReviewSection, OrganizeOption, OrganizerDialog, OrganizerBar } from "organizer.slint";
+export { Organizer, ReviewSection, OrganizeOption }
 import { Discovery, DiscoveryTile, DiscoveryDialog } from "discovery.slint";
 export { Discovery, DiscoveryTile }
 import { Promotion, PromotionTile, PromotionDialog } from "promotion.slint";
@@ -318,6 +318,13 @@ export component Trial inherits Window {
     private property <bool> show-pack;
     private property <bool> pack-opened;
     out property <int> task-index: -1;
+    public function open-home-task(i:int) {
+        if private-mode || i < 0 || i >= attention.length {return;}
+        calendar.close-picker();
+        if library && attention[i].label=="유사 이미지 검토" {show-cleanup(1);}
+        else if can-organize && attention[i].label=="확인" {Organizer.open("overview","");}
+        else {task-index = i;keys.focus();}
+    }
     out property <int> pick-mode: -1;
     in property <string> pick-id;
     in property <[MangaPick]> manga-rows;
@@ -2045,11 +2052,7 @@ export component Trial inherits Window {
         day-memo <=> root.day-memo; notes-connected: root.notes-connected;
         edit-day(value) => {root.edit-memo(root.month-view.date,value);}
         finish-memo => {root.finish-memo();}
-        task(i) => {
-            calendar.close-picker();
-            if root.library && root.attention[i].label=="유사 이미지 검토" {root.show-cleanup(1);}
-            else {root.task-index = i;keys.focus();}
-        }
+        task(i) => {root.open-home-task(i);}
         pick(i) => {root.pick(i);}
         loading: root.home-loading; failed: root.home-failed;
         day-loading: root.day-loading; day-failed: root.day-failed;
