@@ -17,6 +17,10 @@ export global Transfer {
     in-out property <bool> album;
     callback start([int]);
     callback release();
+    callback outside();
+    callback prepare-video(int);
+    in property <string> preparing;
+    in property <bool> exporting;
     callback offer(string);
     callback cancel();
     callback confirm();

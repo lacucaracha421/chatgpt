@@ -1,0 +1,256 @@
+import { Graphite } from "graphite.slint";
+import { Action } from "controls.slint";
+import { ListView } from "std-widgets.slint";
+
+export struct OrganizeOption { name:string, detail:string }
+export global Organizer {
+    in property <string> mode;
+    in property <bool> busy;
+    in property <bool> saving;
+    in property <bool> selected;
+    in property <bool> omitted;
+    in property <bool> outside;
+    in property <bool> link-tag;
+    in property <bool> has-groups;
+    in property <int> recheck;
+    in property <bool> nested;
+    in property <string> series-name;
+    in property <string> group;
+    in property <bool> undo;
+    in property <bool> running;
+    in property <bool> paused;
+    in property <string> problem;
+    in property <string> target;
+    in property <string> note;
+    in property <string> detail;
+    in property <string> status;
+    in property <int> count;
+    in property <int> position;
+    in property <float> x1;
+    in property <float> x2;
+    in property <float> y1;
+    in property <float> y2;
+    in property <image> main;
+    in property <[image]> refs;
+    in property <[OrganizeOption]> options;
+    in-out property <string> name;
+    callback open(string,string);
+    callback dismiss();
+    callback updated();
+    callback visit(string);
+    callback run(string,int);
+    public function close() {
+        if !saving {dismiss();}
+    }
+}
+
+component Tool inherits Action {
+    height:32px;
+    busy:Organizer.busy;
+}
+
+export component OrganizerBar inherits Rectangle {
+    height:40px;
+    HorizontalLayout {
+        padding-left:8px; padding-right:8px; spacing:4px; alignment:start;
+        for item in [
+            {op:"confirm",label:"자동 분류 확인"},
+            {op:"suggest",label:"새 캐릭터 제안"},
+            {op:"series",label:"시리즈별 미정리"},
+            {op:"status",label:"자동 분석"}
+        ]: Tool {
+            width:min(128px,(root.width - 28px)/4);
+            label:item.label;
+            trigger=>{Organizer.open(item.op,"");}
+        }
+    }
+}
+
+export component OrganizerDialog inherits Rectangle {
+    callback privacy();
+    private property <string> mode:Organizer.mode;
+    private property <bool> confirm:mode=="confirm";
+    private property <bool> preview:mode=="preview";
+    private property <bool> show-photo:confirm || preview;
+    private property <bool> available:Organizer.main.width>0;
+    private property <bool> crop:Organizer.x2>Organizer.x1 && Organizer.y2>Organizer.y1;
+    private property <string> title:mode=="scope"?"캐릭터 등록":confirm?"자동 분류 확인":mode=="series"?"시리즈별 미정리":mode=="status"?"자동 분석":
+        mode=="children"?"하위 시리즈 고르기":mode=="pick"?"등록할 시리즈":mode=="groups"?"그룹 선택":mode=="targets"?"기존 캐릭터에 연결":mode=="ignored"?"숨긴 제안":"새 캐릭터 제안";
+    background:#0008;
+    function key(e:KeyEvent)->EventResult {
+        if e.text==Key.F8 {privacy();}
+        else if e.text==Key.Escape {if mode=="scope" || mode=="children" {Organizer.run("cancel-picker",-1);}else {Organizer.close();}}
+        else if !confirm || Organizer.busy {return reject;}
+        else if e.text=="z" && Organizer.undo {Organizer.run("undo",-1);}
+        else if e.text==Key.DownArrow || e.text=="s" {if Organizer.count>1 {Organizer.run("skip",-1);}}
+        else if !available {return reject;}
+        else if e.text==Key.LeftArrow || e.text=="a" {Organizer.run("rejected",-1);}
+        else if e.text==Key.RightArrow || e.text=="d" {Organizer.run("accepted",-1);}
+        else if e.text=="x" {Organizer.run("classification_excluded",-1);}
+        else if (e.text==Key.UpArrow || e.text=="w") && crop {Organizer.run("accepted_wrong_region",-1);}
+        else {return reject;}
+        return accept;
+    }
+    init=>{keys.focus();}
+    keys:=FocusScope {width:0px;key-pressed(e)=>{root.key(e)}}
+    TouchArea {clicked=>{Organizer.close();}scroll-event(_)=>{return accept;}}
+    panel:=Rectangle {
+        width:min(parent.width - 32px,root.show-photo ? 1080px : 610px);
+        height:min(parent.height - 36px,root.show-photo ? 890px : root.mode=="scope" ? 342px : root.mode=="status" ? 264px : 680px);
+        background:Graphite.panel;border-radius:Graphite.dialog-radius;border-width:1px;border-color:Graphite.strong;
+        TouchArea {clicked=>{keys.focus();}}
+        Text {
+            x:18px;y:0px;width:parent.width - 216px;height:54px;color:Graphite.ink;font-weight:600;font-size:Graphite.heading;
+            text:root.title+(root.confirm ? "    "+Organizer.count : root.preview ? "    "+Organizer.position+" / "+Organizer.count : "");
+            vertical-alignment:center;overflow:elide;
+        }
+        if root.mode=="suggest" || root.mode=="ignored": Tool {
+            x:parent.width - 196px;y:11px;width:112px;label:root.mode=="ignored"?"제안 목록":"숨긴 제안";
+            trigger=>{Organizer.run(root.mode=="ignored"?"suggest":"ignored",-1);}shortcut(e)=>{root.key(e)}
+        }
+        if root.mode=="pick" || root.mode=="children" || root.mode=="targets" || root.mode=="groups" || root.preview: Tool {
+            x:parent.width - 190px;y:11px;width:104px;label:"뒤로";
+            trigger=>{Organizer.run(root.mode=="children" || root.mode=="targets" || root.mode=="groups" ? "cancel-picker":"suggest",-1);}shortcut(e)=>{root.key(e)}
+        }
+        if root.confirm: Tool {
+            x:parent.width - 190px;y:11px;width:104px;label:"새로고침";
+            trigger=>{Organizer.run("confirm",-1);}shortcut(e)=>{root.key(e)}
+        }
+        Action {
+            x:parent.width - 80px;y:11px;width:64px;height:32px;label:"닫기";busy:Organizer.saving;
+            trigger=>{Organizer.close();}shortcut(e)=>{root.key(e)}
+        }
+        Rectangle {y:53px;height:1px;background:Graphite.border;}
+        Text {
+            x:16px;y:parent.height - 36px;width:parent.width - 32px;height:30px;vertical-alignment:center;horizontal-alignment:center;
+            text:Organizer.problem!=""?Organizer.problem:Organizer.busy?(Organizer.saving?"저장 중…":"읽는 중…"):
+                Organizer.note + (root.preview && Organizer.recheck>0?"   ·   폴더 이미지 "+Organizer.recheck+"장 재확인":"");
+            color:Organizer.problem!=""?Graphite.danger:Graphite.secondary;font-size:Graphite.label;overflow:elide;
+        }
+        if root.mode=="status": Rectangle {
+            y:58px;height:parent.height - 96px;
+            Text {y:6px;height:80px;text:Organizer.status;vertical-alignment:center;horizontal-alignment:center;color:Graphite.ink;}
+            Tool {
+                width:150px;y:92px;active:true;
+                label:Organizer.paused?"분석 재개":Organizer.running?"일시 정지":"자동 분석 시작";
+                trigger=>{Organizer.run(Organizer.paused?"resume":Organizer.running?"pause":"start",-1);}
+                shortcut(e)=>{root.key(e)}
+            }
+            Timer {interval:2s;running:Organizer.running && !Organizer.paused && !Organizer.busy;triggered=>{Organizer.run("status",-1);}}
+        }
+        if root.mode=="scope":Rectangle {
+            x:22px;width:parent.width - 44px;y:62px;height:parent.height - 104px;
+            Text {y:6px;height:36px;text:Organizer.recheck+"장";color:Graphite.ink;font-size:22px;font-weight:600;vertical-alignment:center;}
+            Text {y:48px;height:52px;text:Organizer.series-name+" 폴더와 하위 폴더 이미지를 다시 확인합니다.";
+                color:Graphite.ink;wrap:word-wrap;overflow:elide;}
+            Text {y:108px;height:64px;text:Organizer.nested?"하위 시리즈가 포함되어 있어요. 등록할 시리즈를 확인해 주세요.":"이미지가 많아 분석에 시간이 걸릴 수 있어요.";
+                color:Graphite.ochre;wrap:word-wrap;}
+            HorizontalLayout {y:parent.height - 38px;height:36px;alignment:end;spacing:6px;
+                Tool {width:80px;label:"취소";trigger=>{Organizer.run("cancel-picker",-1);}shortcut(e)=>{root.key(e)}}
+                Tool {width:174px;label:Organizer.nested?"그대로 등록":Organizer.recheck+"장 확인하고 등록";active:!Organizer.nested;
+                    trigger=>{Organizer.run("approve",-1);}shortcut(e)=>{root.key(e)}}
+                if Organizer.nested:Tool {width:164px;label:"하위 시리즈 고르기";active:true;
+                    trigger=>{Organizer.run("choose-series",-1);}shortcut(e)=>{root.key(e)}}
+            }
+        }
+        if !root.show-photo && root.mode!="status" && root.mode!="scope": Rectangle {
+            y:58px;height:parent.height - 98px;
+            if !Organizer.busy && Organizer.options.length==0 && Organizer.problem=="": Text {
+                text:root.mode=="children"?"등록된 하위 시리즈가 없어요.":root.mode=="series" || root.mode=="pick" ? "등록된 시리즈가 없어요." :root.mode=="targets"?"연결할 캐릭터가 없어요.":"제안이 없어요.";
+                vertical-alignment:center;horizontal-alignment:center;color:Graphite.muted;
+            }
+            ListView {
+                x:12px;width:parent.width - 24px;
+                for item[i] in Organizer.options:Rectangle {
+                    height:54px;width:parent.width;
+                    Text {x:6px;width:parent.width - 186px;y:item.detail==""?0px:2px;height:item.detail==""?52px:26px;text:item.name;
+                        color:Graphite.ink;vertical-alignment:center;overflow:elide;}
+                    if item.detail!="":Text {x:6px;width:parent.width - 186px;y:26px;height:23px;text:item.detail;
+                        color:Graphite.muted;font-size:Graphite.label;vertical-alignment:center;overflow:elide;}
+                    if root.mode=="suggest":Tool {
+                        x:parent.width - 168px;width:76px;label:"숨기기";trigger=>{Organizer.run("ignore",i);}shortcut(e)=>{root.key(e)}
+                    }
+                    Tool {
+                        x:parent.width - 88px;width:80px;active:true;
+                        label:root.mode=="series"?"미정리":root.mode=="groups"?"선택":root.mode=="targets"?"연결":root.mode=="ignored"?"복원":(root.mode=="pick" || root.mode=="children")?"선택":"살펴보기";
+                        trigger=>{Organizer.run(root.mode=="series"?"visit":root.mode=="groups"?"group":root.mode=="targets"?"merge":root.mode=="ignored"?"restore":(root.mode=="pick" || root.mode=="children")?"preview":"pick",i);}
+                        shortcut(e)=>{root.key(e)}
+                    }
+                    Rectangle {y:53px;height:1px;background:Graphite.border;}
+                }
+            }
+        }
+        if root.show-photo:Rectangle {
+            y:56px;height:parent.height - 94px;
+            Text {y:0px;x:16px;width:parent.width - 32px;height:36px;vertical-alignment:center;horizontal-alignment:center;
+                text:Organizer.target+"    "+Organizer.detail;color:Graphite.ink;overflow:elide;}
+            frame:=Rectangle {
+                x:16px;y:40px;width:parent.width - 32px;height:parent.height - (root.preview ? 170px:90px);
+                background:Graphite.bg;clip:true;
+                if !root.available && !Organizer.busy && Organizer.problem=="":Text {
+                    text:Organizer.count==0?(root.preview?"폴더 밖 이미지도 포함해 보세요.":"확인할 항목이 없어요."):"이미지를 읽을 수 없어요.";
+                    color:Graphite.muted;horizontal-alignment:center;vertical-alignment:center;
+                }
+                if root.available:Rectangle {
+                    x:0px;width:parent.width - (Organizer.refs.length>0?124px:0px);
+                    Rectangle {
+                        width:min(parent.width,parent.height*Organizer.main.width/max(1,Organizer.main.height));
+                        height:min(parent.height,parent.width*Organizer.main.height/max(1,Organizer.main.width));
+                        Image {width:100%;height:100%;source:Organizer.main;image-fit:contain;}
+                        if root.crop:Rectangle {
+                            x:parent.width*Organizer.x1;y:parent.height*Organizer.y1;
+                            width:parent.width*(Organizer.x2 - Organizer.x1);height:parent.height*(Organizer.y2 - Organizer.y1);
+                            border-color:Graphite.teal;border-width:2px;
+                        }
+                    }
+                }
+                for photo[i] in Organizer.refs: Image {
+                    x:parent.width - 118px;width:112px;height:min(140px,(parent.height - 24px)/4);
+                    y:4px+i*(self.height+4px);source:photo;image-fit:contain;
+                }
+            }
+            if root.confirm:HorizontalLayout {
+                y:parent.height - 40px;height:34px;alignment:center;spacing:4px;
+                for item in [
+                    {op:"rejected",title:"아님  A",ok:root.available},
+                    {op:"accepted",title:"맞음  D",ok:root.available},
+                    {op:"accepted_wrong_region",title:"위치 틀림  W",ok:root.available && root.crop},
+                    {op:"classification_excluded",title:"분류 제외  X",ok:root.available},
+                    {op:"skip",title:"건너뛰기  S",ok:Organizer.count>1},
+                    {op:"undo",title:"되돌리기  Z",ok:Organizer.undo}
+                ]:Tool {
+                    width:min(134px,(panel.width - 48px)/6);label:item.title;enabled:item.ok;active:item.op=="accepted";
+                    trigger=>{Organizer.run(item.op,-1);}shortcut(e)=>{root.key(e)}
+                }
+            }
+            if root.preview:Rectangle {
+                y:parent.height - 124px;height:124px;
+                HorizontalLayout {height:36px;y:0px;alignment:center;spacing:6px;
+                    Tool {width:76px;label:"이전";enabled:Organizer.count>1;trigger=>{Organizer.run("previous",-1);}}
+                    Tool {width:158px;label:Organizer.selected?"레퍼런스 해제":"레퍼런스 선택";active:Organizer.selected;enabled:root.available || Organizer.selected;trigger=>{Organizer.run("reference",-1);}}
+                    Tool {width:124px;label:Organizer.omitted?"제외 해제":"후보에서 제외";active:Organizer.omitted;enabled:Organizer.count>0;
+                        trigger=>{Organizer.run("omit",-1);}shortcut(e)=>{root.key(e)}}
+                    Tool {width:76px;label:"다음";enabled:Organizer.count>1;trigger=>{Organizer.run("next",-1);}}
+                }
+                HorizontalLayout {height:36px;y:40px;alignment:center;spacing:8px;
+                    Tool {width:188px;label:"폴더 밖 이미지 포함";active:Organizer.outside;checkable:true;
+                        icon:Organizer.outside?"M2 8L6 12L14 4":"M2 2H14V14H2Z";
+                        trigger=>{Organizer.run("outside",-1);}shortcut(e)=>{root.key(e)}}
+                    Tool {width:132px;label:"태그 연결";active:Organizer.link-tag;checkable:true;
+                        icon:Organizer.link-tag?"M2 8L6 12L14 4":"M2 2H14V14H2Z";
+                        trigger=>{Organizer.run("tag",-1);}shortcut(e)=>{root.key(e)}}
+                    if Organizer.has-groups:Tool {width:min(210px,panel.width - 370px);label:Organizer.group;icon:"M4 6L8 10L12 6";
+                        trigger=>{Organizer.run("groups",-1);}shortcut(e)=>{root.key(e)}}
+                }
+                HorizontalLayout {height:36px;y:82px;alignment:center;spacing:8px;
+                    Rectangle {width:min(320px,panel.width - 380px);height:32px;background:Graphite.bg;border-radius:Graphite.control-radius;
+                        TextInput {x:8px;width:parent.width - 16px;text<=>Organizer.name;single-line:true;enabled:!Organizer.busy;color:Graphite.ink;
+                            accessible-label:"캐릭터 이름";vertical-alignment:center;key-pressed(e)=>{if e.text==Key.Escape || e.text==Key.F8 {return root.key(e);}return reject;}}
+                    }
+                    Tool {width:156px;label:"기존 캐릭터에 연결";trigger=>{Organizer.run("targets",-1);}}
+                    Tool {width:120px;label:"새 캐릭터 등록";enabled:Organizer.name!="";active:true;trigger=>{Organizer.run("register",-1);}}
+                }
+            }
+        }
+    }
+}

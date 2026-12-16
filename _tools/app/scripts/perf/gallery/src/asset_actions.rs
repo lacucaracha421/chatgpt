@@ -322,7 +322,38 @@ pub fn attach(
 ) {
     let held = Rc::new(RefCell::new(None::<Arc<Editor>>));
     let fallback = held.clone();
-    let writer = Rc::new(move || writer().or_else(|| fallback.borrow().clone()));
+    let recognition = Rc::new(RefCell::new(None::<Arc<Editor>>));
+    let active = recognition.clone();
+    let writer = Rc::new(move || {
+        writer()
+            .or_else(|| fallback.borrow().clone())
+            .or_else(|| active.borrow().clone())
+    });
+    let get = writer.clone();
+    crate::organizer::attach(app, root.clone(), move || get(), recognition);
+    let weak = app.as_weak();
+    app.global::<crate::Organizer>().on_updated(move || {
+        let app = weak.unwrap();
+        app.set_folders_ready(false);
+        app.invoke_request_counts();
+        if app.get_private_mode() || app.get_loading() || app.get_current() >= 0 {
+            app.set_pending_refresh(true);
+        } else {
+            app.invoke_reload_assets();
+        }
+    });
+    let weak = app.as_weak();
+    app.global::<crate::Organizer>().on_visit(move |id| {
+        let app = weak.unwrap();
+        if app.get_private_mode() || app.get_loading() {
+            return;
+        }
+        if let Some(f) = app.get_folders().iter().find(|f| f.series && f.id == id) {
+            app.global::<crate::Organizer>().invoke_close();
+            app.set_organize_series(true);
+            app.invoke_visit(2, id, f.name);
+        }
+    });
     let get = writer.clone();
     crate::library::similarity_review::attach(app, root.clone(), move || get());
     let get = writer.clone();
@@ -518,7 +549,7 @@ fn bind_suggestions(app: &Trial, db: Rc<Library>) {
                     if app.get_session() == session && app.get_facts_index() == i {
                         app.invoke_read_facts(i);
                     }
-                    if assign {
+                    if assign || app.get_group_id().starts_with("style:") {
                         app.invoke_request_counts();
                         if app.get_area() == 1 {
                             if app.get_current() >= 0 {

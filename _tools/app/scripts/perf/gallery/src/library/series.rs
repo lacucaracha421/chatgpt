@@ -155,6 +155,7 @@ fn load(db: &Connection, root: &Path, id: &str, safe_only: bool) -> rusqlite::Re
             |row| read_item(root, row),
         )
         .optional()?;
+    let eligible = super::listing_eligibility(safe_only);
     let counts = format!("{BASE}{MEMBERS}{FILTERS}
         SELECT count(*) FILTER(WHERE f.total),count(*) FILTER(WHERE f.unclassified),
             count(*) FILTER(WHERE f.needs_review),count(*) FILTER(WHERE f.excluded),count(*) FILTER(WHERE f.extras)

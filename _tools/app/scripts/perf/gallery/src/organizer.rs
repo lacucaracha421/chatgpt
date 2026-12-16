@@ -1,0 +1,652 @@
+//! On-demand organizer. Keep suggestions and decision identities off the widget
+//! model; the visible row is always backed by the original editor snapshot.
+use crate::{home_notes::Editor, OrganizeOption, Organizer, Trial};
+use serde_json::{json, Value};
+use slint::{ComponentHandle, Image, ModelRc, Rgb8Pixel, SharedPixelBuffer, VecModel};
+use std::{
+    cell::{Cell, RefCell},
+    collections::{HashSet, VecDeque},
+    path::{Path, PathBuf},
+    rc::Rc,
+    sync::Arc,
+};
+
+type Result<T> = std::result::Result<T, &'static str>;
+type Pixels = SharedPixelBuffer<Rgb8Pixel>;
+type Lease = Rc<RefCell<Option<Arc<Editor>>>>;
+const STALE: &str = "목록이 바뀌었어요. 새로고침해 주세요.";
+
+#[derive(Default)]
+struct State {
+    mode: String,
+    scope: String,
+    queue: VecDeque<Value>,
+    undo: Option<Value>,
+    options: Vec<Value>,
+    preview: Value,
+    tag: String,
+    series_name: String,
+    photo: usize,
+    include_outside: bool,
+    excluded: HashSet<String>,
+    groups: Vec<Value>,
+    group: Value,
+    link_tag: bool,
+    check: Value,
+    message: String,
+    changed: bool,
+    progress: Value,
+}
+#[derive(Default)]
+struct Images {
+    main: Option<Pixels>,
+    refs: Vec<Pixels>,
+}
+fn text<'a>(v: &'a Value, k: &str) -> &'a str {
+    v[k].as_str().unwrap_or_default()
+}
+fn load(root: &Path, id: &str, original: bool) -> Option<Pixels> {
+    let asset = crate::library::refresh(root, id).ok().flatten()?;
+    let source = crate::layout::Images::catalog(vec![asset]);
+    if original {
+        if let Ok(data) = crate::loader::decode(None, &source, 0, true) {
+            return Some(data);
+        }
+    }
+    crate::loader::decode(None, &source, 0, false).ok()
+}
+#[cfg(feature = "home-account")]
+fn group_options(root: &Path, series: &str) -> Result<Vec<Value>> {
+    let (db, _guards) = crate::library::account_connection(root).ok_or(STALE)?;
+    let mut query=db.prepare("SELECT id,name,revision FROM character_groups WHERE series_id=?1 ORDER BY position IS NULL, position, name, id").map_err(|_|STALE)?;
+    let rows=query.query_map([series],|r|Ok(json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"revision":r.get::<_,i64>(2)?}))).map_err(|_|STALE)?;
+    let mut groups = vec![json!({"name":"그룹 없음"})];
+    for row in rows {
+        groups.push(row.map_err(|_| STALE)?);
+    }
+    Ok(groups)
+}
+impl State {
+    fn photos(&self) -> &[Value] {
+        let items = self.preview["images"]
+            .as_array()
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        if self.include_outside {
+            items
+        } else {
+            &items[..items.partition_point(|v| v["insideSeries"] == true)]
+        }
+    }
+    fn selected(&self) -> bool {
+        self.preview["refs"].as_array().is_some_and(|r| {
+            self.photos()
+                .get(self.photo)
+                .is_some_and(|p| r.contains(&p["assetId"]))
+        })
+    }
+    fn images(&self, root: &Path) -> Images {
+        let mut images = Images::default();
+        if self.mode == "confirm" {
+            if let Some(row) = self.queue.front() {
+                images.main = load(root, text(row, "id"), true);
+                if let Some(refs) = row["refs"].as_array() {
+                    images.refs = refs
+                        .iter()
+                        .filter_map(|r| load(root, r.as_str()?, false))
+                        .collect();
+                }
+            }
+        } else if self.mode == "preview" {
+            if let Some(p) = self.photos().get(self.photo) {
+                images.main = load(root, text(p, "assetId"), true);
+            }
+        }
+        images
+    }
+    #[cfg(feature = "home-account")]
+    fn registration(&self, name: &str) -> Value {
+        let p = &self.preview;
+        json!({"tag":self.tag,"seriesId":p["series"],"previewToken":p["previewToken"],
+            "referenceIds":p["refs"],"displayName":name.trim(),"linkTag":self.link_tag,
+            "includeOutside":self.include_outside,"excludedAssetIds":self.excluded,
+            "groupId":self.group["id"],"expectedGroupRevision":self.group["revision"]})
+    }
+    #[cfg(feature = "home-account")]
+    fn step(
+        &mut self,
+        root: &Path,
+        editor: &Editor,
+        op: &str,
+        index: i32,
+        name: String,
+    ) -> Result<()> {
+        let call = |action: &str, request: &Value| editor.inner.organizer(action, request);
+        let current = |list: &[Value]| list.get(index as usize).cloned().ok_or(STALE);
+        self.message.clear();
+        match op {
+            "confirm" => {
+                let rows = call(op, &json!({"series":self.scope}))?;
+                self.queue = serde_json::from_value(rows).map_err(|_| STALE)?;
+                self.undo = None;
+                self.mode = op.into();
+            }
+            "skip" if self.queue.len() > 1 => self.queue.rotate_left(1),
+            "undo" => {
+                let row = self.undo.as_ref().ok_or(STALE)?;
+                call(op, row)?;
+                if let Some(old) = self.undo.take() {
+                    self.queue.push_front(old);
+                }
+                self.changed = true;
+            }
+            "accepted" | "rejected" | "classification_excluded" | "accepted_wrong_region" => {
+                let seq = call(op, self.queue.front().ok_or(STALE)?)?;
+                let mut row = self.queue.pop_front().ok_or(STALE)?;
+                self.undo = if seq.is_null() {
+                    self.message = "시리즈로 이동한 이미지는 되돌릴 수 없어요.".into();
+                    None
+                } else {
+                    row["sequence"] = seq;
+                    Some(row)
+                };
+                self.changed = true;
+            }
+            "suggest" | "ignored" | "series" | "pick" | "ignore" | "restore" => {
+                let mut next = op;
+                if op == "ignore" || op == "restore" {
+                    let row = current(&self.options)?;
+                    call(op, &json!({"tag":row["id"]}))?;
+                    self.options.remove(index as usize);
+                    self.changed = true;
+                    return Ok(());
+                }
+                if op == "pick" {
+                    self.tag = text(&current(&self.options)?, "id").to_owned();
+                    next = "series";
+                }
+                let rows = call(next, &json!({"series":self.scope}))?;
+                self.options = serde_json::from_value(rows).map_err(|_| STALE)?;
+                self.mode = op.into();
+            }
+            "preview" => {
+                let row = current(&self.options)?;
+                let mut preview = call(op, &json!({"tag":self.tag,"series":row["id"]}))?;
+                preview["images"]
+                    .as_array_mut()
+                    .ok_or(STALE)?
+                    .sort_by_key(|item| item["insideSeries"] != true);
+                self.groups = group_options(root, text(&row, "id"))?;
+                self.group = Value::Null;
+                self.include_outside = false;
+                self.excluded.clear();
+                self.link_tag = true;
+                self.series_name = text(&row, "name").to_owned();
+                self.photo = 0;
+                self.preview = preview;
+                self.mode = op.into();
+            }
+            "previous" | "next" => {
+                let n = self.photos().len().max(1);
+                self.photo = if op == "next" {
+                    (self.photo + 1) % n
+                } else {
+                    (self.photo + n - 1) % n
+                };
+            }
+            "outside" => {
+                self.include_outside = !self.include_outside;
+                if !self.include_outside {
+                    let inside = self
+                        .photos()
+                        .iter()
+                        .map(|v| text(v, "assetId").to_owned())
+                        .collect::<HashSet<_>>();
+                    self.excluded.retain(|v| inside.contains(v));
+                    self.preview["refs"]
+                        .as_array_mut()
+                        .ok_or(STALE)?
+                        .retain(|v| inside.contains(v.as_str().unwrap_or_default()));
+                    self.photo = self.photo.min(inside.len().saturating_sub(1));
+                }
+            }
+            "omit" => {
+                let id = text(self.photos().get(self.photo).ok_or(STALE)?, "assetId").to_owned();
+                if !self.excluded.remove(&id) {
+                    self.preview["refs"]
+                        .as_array_mut()
+                        .ok_or(STALE)?
+                        .retain(|v| v.as_str() != Some(id.as_str()));
+                    self.excluded.insert(id);
+                }
+            }
+            "tag" => self.link_tag = !self.link_tag,
+            "group" => {
+                self.group = current(&self.groups)?;
+                self.mode = "preview".into();
+            }
+            "reference" => {
+                let id = self.photos().get(self.photo).ok_or(STALE)?["assetId"].clone();
+                let refs = self.preview["refs"].as_array_mut().ok_or(STALE)?;
+                if refs.contains(&id) {
+                    refs.retain(|v| *v != id);
+                } else if refs.len() < 8 {
+                    self.excluded.remove(id.as_str().ok_or(STALE)?);
+                    refs.push(id);
+                } else {
+                    return Err("레퍼런스는 최대 8장이에요.");
+                }
+            }
+            "groups" | "targets" => self.mode = op.into(),
+            "cancel-picker" => self.mode = "preview".into(),
+            "choose-series" => {
+                let parent = text(&self.preview, "series");
+                let (db, _guards) = crate::library::account_connection(root).ok_or(STALE)?;
+                let mut query = db
+                    .prepare(
+                        "SELECT e.id,e.name FROM classification_entries e
+                     JOIN character_series s ON s.classification_id=e.id
+                     WHERE e.parent_id=?1 AND NOT EXISTS (
+                         SELECT 1 FROM classification_containers c WHERE c.classification_id=e.id
+                     ) ORDER BY e.name COLLATE NOCASE,e.id",
+                    )
+                    .map_err(|_| STALE)?;
+                let rows = query
+                    .query_map([parent], |row| {
+                        let id: String = row.get(0)?;
+                        let name: String = row.get(1)?;
+                        Ok(json!({"id":id,"name":name}))
+                    })
+                    .map_err(|_| STALE)?;
+                self.options = rows.collect::<rusqlite::Result<_>>().map_err(|_| STALE)?;
+                self.mode = "children".into();
+            }
+            "merge" | "register" | "approve" => {
+                let p = &self.preview;
+                let request = if op == "merge" {
+                    let target = current(p["targets"].as_array().ok_or(STALE)?)?;
+                    json!({"tag":self.tag,"previewToken":p["previewToken"],"linkTag":self.link_tag,
+                        "targetId":target["id"],"expectedFingerprint":target["fingerprint"]})
+                } else {
+                    let mut request = self.registration(&name);
+                    if op == "register" {
+                        // Read again at submit, even after a successful preview.
+                        self.check = call("scope", &request)?;
+                        let n = self.check["imageCount"].as_u64().unwrap_or(0);
+                        if n > 0 && (self.check["otherSeries"] == true || n >= 1000) {
+                            self.mode = "scope".into();
+                            return Ok(());
+                        }
+                    } else if self.mode == "scope" {
+                        request["confirmedScope"] = self.check.clone();
+                    } else {
+                        return Err(STALE);
+                    }
+                    request
+                };
+                let count = call(if op == "merge" { "merge" } else { "register" }, &request)?;
+                self.changed = true;
+                self.mode = "suggest".into();
+                self.preview = Value::Null;
+                self.options.clear();
+                self.message = format!("{} 등록 완료   ·   확인할 이미지 {}장", self.tag, count);
+                let rows = call("suggest", &json!({"series":self.scope}))?;
+                self.options = serde_json::from_value(rows).map_err(|_| STALE)?;
+            }
+            "status" | "pause" | "resume" | "start" => {
+                let progress = call(op, &Value::Null)?;
+                if op != "status"
+                    || (!self.progress.is_null()
+                        && self.progress["confirmed"] != progress["confirmed"])
+                {
+                    self.changed = true;
+                }
+                self.progress = progress;
+                self.mode = "status".into();
+            }
+            _ => return Err(STALE),
+        }
+        if self.mode == "preview"
+            && matches!(
+                op,
+                "preview" | "reference" | "outside" | "omit" | "cancel-picker"
+            )
+        {
+            self.check = Value::Null;
+            self.check = call("scope", &self.registration(&name))?;
+        }
+        if self.mode == "confirm" {
+            if let Some(row) = self.queue.front_mut() {
+                row["outside"] = call("outside", row)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn present(&self, app: &Trial, images: Images) {
+        let ui = app.global::<Organizer>();
+        let row = self.queue.front().unwrap_or(&Value::Null);
+        let item = self.photos().get(self.photo).unwrap_or(&Value::Null);
+        let options = if self.mode == "groups" {
+            &self.groups[..]
+        } else if self.mode == "targets" {
+            self.preview["targets"]
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_default()
+        } else {
+            &self.options[..]
+        };
+        let preview = self.mode == "preview";
+        if preview && ui.get_mode() == "pick" {
+            ui.set_name(self.tag.replace('_', " ").into());
+        }
+        ui.set_mode(self.mode.as_str().into());
+        ui.set_options(ModelRc::new(VecModel::from(
+            options
+                .iter()
+                .map(|v| OrganizeOption {
+                    name: text(v, "name").into(),
+                    detail: text(v, "detail").into(),
+                })
+                .collect::<Vec<_>>(),
+        )));
+        ui.set_count(if preview {
+            self.photos().len()
+        } else {
+            self.queue.len()
+        } as i32);
+        ui.set_undo(self.undo.is_some());
+        ui.set_position(if self.photos().is_empty() {
+            0
+        } else {
+            self.photo as i32 + 1
+        });
+        ui.set_omitted(self.excluded.contains(text(item, "assetId")));
+        ui.set_outside(self.include_outside);
+        ui.set_link_tag(self.link_tag);
+        ui.set_has_groups(self.groups.len() > 1);
+        ui.set_group(self.group["name"].as_str().unwrap_or("그룹 없음").into());
+        ui.set_target(
+            if preview {
+                format!("{}   ·   {}", self.series_name, self.tag)
+            } else {
+                text(row, "name").to_owned()
+            }
+            .into(),
+        );
+        ui.set_detail(
+            if preview {
+                let inside = if item.is_null() {
+                    "폴더 안 이미지 없음"
+                } else if item["insideSeries"] == true {
+                    "시리즈 안"
+                } else {
+                    "외부 · 레퍼런스 선택 시 시리즈로 이동"
+                };
+                format!(
+                    "{}   ·   레퍼런스 {}장   ·   제외 {}장",
+                    inside,
+                    self.preview["refs"].as_array().map_or(0, Vec::len),
+                    self.excluded.len()
+                )
+            } else {
+                match row["rank"].as_i64() {
+                    Some(0) => "인식 추천",
+                    Some(1) => "태그 추천",
+                    Some(2) => "다시 확인",
+                    _ => "",
+                }
+                .to_owned()
+            }
+            .into(),
+        );
+        let note = if row["outside"] == true {
+            "맞음으로 저장하면 이 시리즈로 이동해요. 이동은 되돌릴 수 없어요.".to_owned()
+        } else if self.mode == "targets" {
+            "태그 후보 전체를 연결해요. 새 캐릭터의 그룹·레퍼런스·제외 설정은 적용되지 않아요."
+                .to_owned()
+        } else if preview {
+            let refs = self.preview["refs"]
+                .as_array()
+                .map(Vec::as_slice)
+                .unwrap_or_default();
+            let moving = self
+                .photos()
+                .iter()
+                .filter(|v| v["insideSeries"] != true && refs.contains(&v["assetId"]))
+                .count();
+            let remaining = self
+                .photos()
+                .len()
+                .saturating_sub(refs.len() + self.excluded.len());
+            if moving > 0 {
+                format!("등록 시 외부 레퍼런스 {moving}장이 시리즈로 이동해요.   ·   확인 대상 {remaining}장")
+            } else {
+                format!("확인 대상 {remaining}장")
+            }
+        } else {
+            self.message.clone()
+        };
+        ui.set_note(note.into());
+        ui.set_recheck(self.check["imageCount"].as_i64().unwrap_or(0) as i32);
+        ui.set_nested(self.check["otherSeries"] == true);
+        ui.set_series_name(self.series_name.as_str().into());
+        ui.set_selected(self.selected());
+        ui.set_main(images.main.map(Image::from_rgb8).unwrap_or_default());
+        ui.set_refs(ModelRc::new(VecModel::from(
+            images
+                .refs
+                .into_iter()
+                .map(Image::from_rgb8)
+                .collect::<Vec<_>>(),
+        )));
+        let crop = |i: usize| row["crop"][i].as_f64().unwrap_or_default().clamp(0., 1.) as f32;
+        ui.set_x1(crop(0));
+        ui.set_y1(crop(1));
+        ui.set_x2(crop(2));
+        ui.set_y2(crop(3));
+        let p = &self.progress;
+        ui.set_running(p["running"] == true);
+        // The desktop status field "paused" applies only to history refresh.
+        let paused = p["automationEnabled"] == false;
+        ui.set_paused(paused);
+        let status = if paused {
+            "일시 정지"
+        } else if !p["persistentError"].is_null() {
+            "분석 환경을 확인해 주세요."
+        } else if p["workActive"] == true {
+            "분석 중"
+        } else if p["running"] == true {
+            "대기 중"
+        } else {
+            "시작 전"
+        };
+        ui.set_status(
+            if p.is_null() {
+                String::new()
+            } else {
+                format!(
+                    "{status}    {} {}\n분석 완료 {}장   ·   자동 분류 {}장",
+                    text(&p["activeWork"], "seriesName"),
+                    text(&p["activeWork"], "targetName"),
+                    p["completed"],
+                    p["confirmed"]
+                )
+            }
+            .into(),
+        );
+    }
+}
+
+struct Controller {
+    root: Option<PathBuf>,
+    writer: Box<dyn Fn() -> Option<Arc<Editor>>>,
+    held: Lease,
+    state: RefCell<State>,
+    version: Cell<usize>,
+}
+impl Drop for Controller {
+    fn drop(&mut self) {
+        #[cfg(feature = "home-account")]
+        if let Some(e) = self.held.take() {
+            e.inner.stop_organizer();
+        }
+    }
+}
+impl Controller {
+    fn clear(&self, app: &Trial) {
+        self.version.set(self.version.get() + 1);
+        let ui = app.global::<Organizer>();
+        let old = self.state.take();
+        self.state.borrow().present(app, Images::default());
+        ui.set_problem(Default::default());
+        ui.set_name(Default::default());
+        ui.set_busy(false);
+        if old.changed {
+            ui.invoke_updated();
+        }
+    }
+
+    fn run(self: &Rc<Self>, app: &Trial, op: String, index: i32) {
+        let ui = app.global::<Organizer>();
+        let Some(root) = self.root.clone() else {
+            return;
+        };
+        if app.get_private_mode()
+            || app.get_safe_only()
+            || ui.get_busy()
+            || ui.get_mode().is_empty()
+            || !app.get_allow_asset_edit()
+        {
+            return;
+        }
+        if op == "visit" {
+            let id = self
+                .state
+                .borrow()
+                .options
+                .get(index as usize)
+                .map(|r| text(r, "id").to_owned());
+            if let Some(id) = id {
+                self.clear(app);
+                ui.invoke_visit(id.into());
+            }
+            return;
+        }
+        let mut state = self.state.take();
+        let write = matches!(
+            op.as_str(),
+            "undo"
+                | "accepted"
+                | "accepted_wrong_region"
+                | "classification_excluded"
+                | "rejected"
+                | "register"
+                | "approve"
+                | "merge"
+                | "ignore"
+                | "restore"
+                | "start"
+                | "pause"
+                | "resume"
+        );
+        ui.set_problem(Default::default());
+        ui.set_busy(true);
+        ui.set_saving(write);
+        let name = ui.get_name().to_string();
+        let version = self.version.get();
+        let editor = (self.writer)();
+        let (tx, rx) = futures_channel::oneshot::channel();
+        std::thread::spawn(move || {
+            #[cfg(feature = "home-account")]
+            let (result, lease) =
+                match crate::asset_actions::editing::editor(Some(root.clone()), editor) {
+                    Ok(editor) => {
+                        let result = state.step(&root, &editor, &op, index, name);
+                        let lease = (result.is_ok() && matches!(op.as_str(), "start" | "resume"))
+                            .then_some(editor);
+                        (result, lease)
+                    }
+                    Err(message) => (Err(message), None),
+                };
+            #[cfg(not(feature = "home-account"))]
+            let (result, lease) = {
+                let _ = (editor, op, name, index);
+                (Err::<(), _>("읽기 전용이에요."), None::<Arc<Editor>>)
+            };
+            let images = state.images(&root);
+            let _ = tx.send((state, result, images, lease));
+        });
+        let weak = app.as_weak();
+        let owner = self.clone();
+        slint::spawn_local(async move {
+            let response = rx.await;
+            let Some(app) = weak.upgrade() else { return };
+            let ui = app.global::<Organizer>();
+            if write {
+                ui.set_saving(false);
+            }
+            let Ok((state, result, images, lease)) = response else {
+                ui.set_busy(false);
+                ui.set_problem("목록을 다시 열어 주세요.".into());
+                return;
+            };
+            if let Some(editor) = lease {
+                owner.held.replace(Some(editor));
+            }
+            if version != owner.version.get() || app.get_private_mode() || app.get_safe_only() {
+                if state.changed {
+                    ui.invoke_updated();
+                }
+                return;
+            }
+            ui.set_busy(false);
+            state.present(&app, images);
+            owner.state.replace(state);
+            if let Err(message) = result {
+                ui.set_problem(message.into());
+            }
+        })
+        .unwrap();
+    }
+}
+pub fn attach(
+    app: &Trial,
+    root: Option<PathBuf>,
+    writer: impl Fn() -> Option<Arc<Editor>> + 'static,
+    held: Lease,
+) {
+    let control = Rc::new(Controller {
+        root,
+        writer: Box::new(writer),
+        held,
+        state: Default::default(),
+        version: Default::default(),
+    });
+    let ui = app.global::<Organizer>();
+    let (weak, owner) = (app.as_weak(), control.clone());
+    ui.on_open(move |mode, scope| {
+        let app = weak.unwrap();
+        let ui = app.global::<Organizer>();
+        if app.get_private_mode()
+            || app.get_safe_only()
+            || !app.get_allow_asset_edit()
+            || ui.get_saving()
+            || !ui.get_mode().is_empty()
+        {
+            return;
+        }
+        owner.state.replace(State {
+            mode: mode.to_string(),
+            scope: scope.to_string(),
+            ..Default::default()
+        });
+        ui.set_mode(mode.clone());
+        owner.run(&app, mode.to_string(), -1);
+    });
+    let (weak, owner) = (app.as_weak(), control.clone());
+    ui.on_run(move |op, index| owner.run(&weak.unwrap(), op.to_string(), index));
+    let weak = app.as_weak();
+    ui.on_dismiss(move || control.clear(&weak.unwrap()));
+}

@@ -406,8 +406,11 @@ image search is disabled there and remains out of scope.
 Open 유사 이미지 검토 or 휴지통 from the sidebar ellipsis or the command
 palette. Image review uses pairs that the gallery can display. Compare them
 side by side, alternate between them or drag the divider. Select 2–100
-videos in the gallery to start an analysis from 영상 비교. The video tab
-shows progress and pending pairs. Scans and decisions require asset editing.
+videos in the gallery to start an analysis from 영상 비교 or right-click a
+video-only selection and choose 선택한 영상 비교. The video tab shows
+progress, matching frame counts, coverage and pending pairs. On Windows
+each card has a separate muted player. 확대 opens the larger viewer.
+Scans and decisions require asset editing.
 
 In 휴지통, restore assets individually or in batches. Emptying the trash
 requires confirmation of the entire unfiltered list, including unloaded
@@ -438,14 +441,24 @@ show a preview before saving. Conversion also requires the character name.
 Within a series, choose 시리즈 관리 from the image menu or the selection
 bar to create a manual character, add references, set a character portrait
 or series hero, or change exclusions. Use C for the existing character
-assignment picker. The pilot reads existing review flags. It does not run
-the recognition worker, provide crop editing or resolve model suggestions.
+assignment picker. For characters with automatic recognition enabled,
+open a reference to inspect the detected people and select the intended
+person. Suggested references can be reviewed before saving. Automatic
+reinforcement can be acknowledged or undone while its record is current.
+
+In 정리함, review automatic classifications, undo the last eligible decision,
+browse character suggestions or open a series at 미정리. The automatic
+analysis panel uses the existing configured desktop character runtime.
+Start processing explicitly. The trial does not install models or schedule
+analysis when the gallery opens.
 
 If an existing artist-style ranking contains a suggestion for an unknown
 artist, the inspector shows the score and up to three eligible reference
 images. Open one to view the references, then close to return. 작가로 지정
-assigns the candidate and 아님 dismisses that suggestion. The pilot does
-not build a new ranking when the inspector opens.
+assigns the candidate and 아님 dismisses that suggestion. Filter 작가 미상 by
+추천 있음 to browse the existing ranking. Review groups by suggested artist,
+compare references and apply or dismiss the checked images on a page.
+The pilot does not build a new ranking when the inspector opens.
 
 Use the plus button next to 폴더 or 앨범 for a new root. Right-click a
 row to create a child, rename, move, change appearance or confirm deletion.
@@ -458,6 +471,9 @@ or onto 앨범 to choose the destination. Confirm the destination before
 saving. Dropping local files from Explorer offers an import to the current
 folder or the unfiled list. The original files stay in place. The result
 separates additions, exact duplicates, pending reviews and failures.
+On Windows, drag a selection past the window boundary to copy originals
+to Explorer. The desktop staging guard discards a cancelled batch and
+retains successful drops for applications that access files asynchronously.
 
 In the information dock for one item, choose the pencil beside the artist to
 edit the source creator's name, handle and URL. Tab cycles through the
@@ -471,6 +487,9 @@ creator fields changed while the form was open, reopen it before saving.
   Ctrl+Page Up move by one viewport. The gallery
   includes JPEG, PNG and WebP images with standard thumbnails and ready
   MP4, WebM and MOV clips with a duration and a standard or custom poster.
+  The gallery also marks videos waiting for a poster or still processing.
+  Choose 미리보기 준비 for a pending clip or 다시 시도 after a failure.
+  This processes just that clip.
   Favorite covers are excluded. All ratings are visible on startup.
   Enable NSFW 필터 in 보기 to limit Assets to general-rated images. This
   excludes unrated media and videos. Home calendar dates still open images.
@@ -559,7 +578,9 @@ snapshot directory. It adds two generated images to an album through the
 picker, checks the saved membership, cancels a trash confirmation and
 then verifies trash and undo on both items. It checks image review across
 privacy mode, keeps both images, opens video review and restores the two
-assets from the trash after dismissing the empty confirmation.
+assets from the trash after dismissing the empty confirmation. The fixture
+also exercises artist suggestions, a character decision and undo, cancelled
+file staging and a retry after video poster preparation fails.
 On Windows, set `LAKOMICS_COMPARE_VIDEOS=1` for the longer FFmpeg check
 that compares two copies of the fixture clip with different container
 padding and keeps both from the video review screen.

@@ -19,6 +19,15 @@ export global Recovery {
     pure callback videos([int],[string])->int;
     callback leave();
     callback play(string);
+    in property <bool> inline-video;
+    in property <int> left-play;
+    in property <int> right-play;
+    in property <image> left-frame;
+    in property <image> right-frame;
+    in property <string> left-clock;
+    in property <string> right-clock;
+    callback toggle-side(int);
+    callback stop-pair();
     callback run(string,int);
 }
 
@@ -76,17 +85,26 @@ component VideoPairs inherits Rectangle {
     Text {x:20px;y:50px;height:30px;width:parent.width - 40px;
         text:Recovery.error!="" ? Recovery.error:Recovery.status;color:Recovery.error!="" ? Graphite.danger:Graphite.secondary;
         vertical-alignment:center;overflow:elide;}
-    if !Recovery.loading && Recovery.rows.length==0 && Recovery.error=="":Text {
+    if !Recovery.running && !Recovery.loading && Recovery.rows.length==0 && Recovery.error=="":Text {
         text:"검토할 유사 영상 없음\n보관함에서 영상 2~100개를 선택해 주세요.";
         color:Graphite.muted;horizontal-alignment:center;vertical-alignment:center;
     }
     for item[i] in Recovery.rows:Rectangle {
         x:16px+i*(parent.width - 22px)/2;y:86px;width:(parent.width - 42px)/2;height:parent.height - 186px;
         background:Graphite.surface;
-        if item.cover.width>0:Image {y:0px;height:parent.height - 68px;width:parent.width;source:item.cover;image-fit:contain;}
+        private property <int> playing:i==0 ? Recovery.left-play:Recovery.right-play;
+        private property <image> frame:i==0 ? Recovery.left-frame:Recovery.right-frame;
+        private property <string> clock:i==0 ? Recovery.left-clock:Recovery.right-clock;
+        Image {y:0px;height:parent.height - 68px;width:parent.width;source:parent.frame.width>0 ? parent.frame:item.cover;image-fit:contain;}
+        if Recovery.inline-video:Action {
+            x:10px;y:10px;width:min(parent.width - 116px,132px);height:32px;
+            label:(parent.playing==1?"일시정지":"재생")+(parent.clock==""?"":"  "+parent.clock);
+            active:parent.playing==1;enabled:!Recovery.running && !Recovery.loading;
+            trigger=>{Recovery.toggle-side(i);}
+        }
         Text {x:12px;y:parent.height - 60px;width:parent.width - 24px;height:26px;text:item.title;color:Graphite.ink;overflow:elide;vertical-alignment:center;}
         Text {x:12px;y:parent.height - 32px;width:parent.width - 24px;height:24px;text:item.detail;color:Graphite.secondary;overflow:elide;vertical-alignment:center;}
-        Action {x:parent.width - 94px;y:10px;width:84px;height:32px;label:"재생";active:true;icon:"M4 2L13 8L4 14Z";trigger=>{root.play(item.key);}}
+        Action {x:parent.width - 94px;y:10px;width:84px;height:32px;label:"확대";icon:"M1 6V1H6 M10 1H15V6 M1 10V15H6 M10 15H15V10";trigger=>{root.play(item.key);}}
     }
     if Recovery.rows.length==2:Rectangle {
         height:86px;y:parent.height - self.height;

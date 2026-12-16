@@ -90,6 +90,14 @@ pub fn event(app: &Trial, event: &WindowEvent) -> EventResult {
         }
         return EventResult::PreventDefault;
     }
+    if app.global::<Transfer>().get_exporting()
+        && matches!(
+            event,
+            WindowEvent::DroppedFile(_) | WindowEvent::HoveredFile(_)
+        )
+    {
+        return EventResult::PreventDefault;
+    }
     // Winit emits one event per file for a single Explorer drop.
     if let WindowEvent::DroppedFile(path) = event {
         let transfer = app.global::<Transfer>();

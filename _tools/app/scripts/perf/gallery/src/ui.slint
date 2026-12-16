@@ -25,9 +25,11 @@ export { Recovery,RecoveryRow,TrashHub,TrashItem,Similarity }
 import { Sidebar } from "sidebar.slint";
 import { Options, GalleryStatus } from "options.slint";
 import { TagFilters, TagFilter } from "tag_filters.slint";
-import { ArtistHub, ArtistStrip, ArtistDialog } from "artists.slint";
+import { Organizer, OrganizeOption, OrganizerDialog, OrganizerBar } from "organizer.slint";
+export { Organizer, OrganizeOption }
+import { StyleImage, ArtistHub, ArtistStrip, ArtistDialog } from "artists.slint";
 import { ViewerActions, ViewerLine } from "viewer_actions.slint";
-export { ArtistHub, ViewerActions, ViewerLine }
+export { StyleImage, ArtistHub, ViewerActions, ViewerLine }
 import { AssetActions, AssetBar, AssetMenu, AssetDialog } from "asset_actions.slint";
 import { SeriesHub, SeriesCard, SeriesOption, SeriesShelf, SeriesDialog } from "series.slint";
 export { SeriesHub, SeriesCard, SeriesOption }
@@ -73,7 +75,7 @@ export component Trial inherits Window {
     in property <bool> can-play-drop;
     in-out property <bool> drop-video;
     callback play-drop-video(string);
-    out property <bool> can-drop: cleanup-page == 0 && !more-menu && SeriesHub.dialog == "" && menu-index < 0 && !options-open && Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && AssetActions.op == "" && !works-open && !work-dialog && !home-open && !find-open && !private-mode && !loading && !catalog-error && current < 0 && !drop-open;
+    out property <bool> can-drop: cleanup-page == 0 && !more-menu && Organizer.mode == "" && SeriesHub.dialog == "" && menu-index < 0 && !options-open && Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && AssetActions.op == "" && !works-open && !work-dialog && !home-open && !find-open && !private-mode && !loading && !catalog-error && current < 0 && !drop-open;
     changed can-drop => { if (!can-drop) { hover-drop = false; } }
     public function begin-drop() {
         cancel-peek();
@@ -747,6 +749,7 @@ export component Trial inherits Window {
     in property <bool> failed;
     in property <int> masked-index: -1;
     in property <[string]> video-lengths;
+    in property <[int]> video-states;
     in-out property <bool> private-mode;
     callback privacy-changed(bool);
     out property <bool> hidden-item: private-mode || (current >= 0 && current == masked-index);
@@ -867,6 +870,7 @@ export component Trial inherits Window {
     public function toggle-privacy() {
         more-menu=false;
         if !private-mode {suspend-cleanup();}
+        Organizer.dismiss();
         SeriesHub.close();
         ArtistHub.close();
         pending-next = false;
@@ -955,7 +959,7 @@ export component Trial inherits Window {
     in-out property <image> peek-image;
     private property <length> anchor-x;
     private property <length> anchor-y;
-    private property <bool> can-peek: cleanup-page == 0 && !more-menu && SeriesHub.dialog == "" && Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && AssetActions.op == "" && !works-open && !work-dialog && !home-open && !find-open && !overview-open && current < 0 && !private-mode && !drop-open && !loading && !catalog-error && !options-open && menu-index < 0;
+    private property <bool> can-peek: cleanup-page == 0 && !more-menu && Organizer.mode == "" && SeriesHub.dialog == "" && Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && AssetActions.op == "" && !works-open && !work-dialog && !home-open && !find-open && !overview-open && current < 0 && !private-mode && !drop-open && !loading && !catalog-error && !options-open && menu-index < 0;
     out property <bool> peeking: can-peek && peek-id >= 0 && peek-image.width > 0;
     callback peek(int);
     changed can-peek => { if (!can-peek) { cancel-peek(); } }
@@ -1043,6 +1047,7 @@ export component Trial inherits Window {
             else {show-cleanup(0);}
             return;
         }
+        if Organizer.mode != "" {Organizer.close();keys.focus();return;}
         if SeriesHub.dialog != "" {if !SeriesHub.saving {SeriesHub.close();keys.focus();}return;}
         if ArtistHub.dialog != "" {ArtistHub.close();keys.focus();return;}
         if Transfer.open || Transfer.dragging {Transfer.cancel();return;}
@@ -1101,7 +1106,7 @@ export component Trial inherits Window {
                 else if event.text==Key.Tab {return reject;}
                 return accept;
             }
-            if ArtistHub.dialog != "" || SeriesHub.dialog != "" {
+            if ArtistHub.dialog != "" || SeriesHub.dialog != "" || Organizer.mode != "" {
                 if event.text == Key.F8 {root.toggle-privacy();}
                 else if event.text == Key.Escape {root.navigate-back();}
                 return accept;
@@ -1441,8 +1446,13 @@ export component Trial inherits Window {
                 } else {root.preferred-duration = 0; root.reset();}
             } }
     }
+    in-out property <bool> organize-series;
+    private property <bool> can-organize: library && allow-asset-edit && !safe-only;
+    if root.area == 3 && root.grid-visible && !root.private-mode && root.can-organize: OrganizerBar {
+        x:sidebar.width; y:52px; width:grid.width; height:40px;
+    }
     if root.area == 3 && root.grid-visible && !root.private-mode: Text {
-        x: sidebar.width + 16px; y: 58px; height: 30px; color: Graphite.ink;
+        x: sidebar.width + 16px; y: root.can-organize ? 96px : 58px; height: 30px; color: Graphite.ink;
         text: "폴더 미지정" + (root.more ? "" : "  ·  " + root.total + "개");
         vertical-alignment: center; font-size: Graphite.body; font-weight: 600;
     }
@@ -1453,7 +1463,7 @@ export component Trial inherits Window {
     }
     tag-bar := TagFilters {
         visible: root.show-tag && root.grid-visible;
-        x: sidebar.width; y: root.area == 3 ? 90px : 52px + artist-strip.height; width: grid.width;
+        x: sidebar.width; y: root.area == 3 ? (root.can-organize ? 130px : 90px) : 52px + artist-strip.height; width: grid.width;
         filters: root.show-tag ? root.displayed-tags : [];
         loading: root.loading; full: root.tags-full;
         toggle(i) => {
@@ -1533,13 +1543,14 @@ export component Trial inherits Window {
                 // separate offscreen surface for each visible thumbnail in FemtoVG.
                 background: Graphite.sidebar;
                 private property <bool> masked: root.private-mode || index == root.masked-index;
-                if !masked: Image { width: parent.width; height: parent.height; source: root.previews[parent.index]; image-fit: cover; }
+                private property <int> preparation:root.video-states[index];
+                if !masked && preparation==0: Image { width: parent.width; height: parent.height; source: root.previews[parent.index]; image-fit: cover; }
                 if masked: Text { text: "비공개"; color: Graphite.muted; horizontal-alignment: center; vertical-alignment: center; }
                 private property <bool> clip-tile: root.video-lengths[index] != "";
                 if !masked && clip-tile && root.hover-video == index && root.hover-playing && root.frame-number > 0 && !root.video-error: Image {
                     width: parent.width; height: parent.height; source: root.video-frame; image-fit: cover;
                 }
-                if !masked && clip-tile && tile.h >= 26px && tile.w >= 26px: Rectangle {
+                if !masked && preparation==0 && clip-tile && tile.h >= 26px && tile.w >= 26px: Rectangle {
                     private property <string> duration: root.video-lengths[parent.index];
                     x: 5px; y: parent.height - 25px; height: 20px;
                     width: min(tile.w - 10px, badge.preferred-width + 12px);
@@ -1574,7 +1585,7 @@ export component Trial inherits Window {
                 }
                 tile-hit := TouchArea {
                     changed has-hover => {
-                        if self.has-hover && parent.clip-tile && !parent.masked {
+                        if self.has-hover && parent.clip-tile && parent.preparation==0 && !parent.masked {
                             root.hover-clip(parent.index);
                         } else if !self.has-hover && root.hover-video == parent.index {root.cancel-peek();}
                     }
@@ -1620,10 +1631,28 @@ export component Trial inherits Window {
                             }
                             Transfer.px = self.absolute-position.x + self.mouse-x;
                             Transfer.py = self.absolute-position.y + self.mouse-y;
+                            if Transfer.dragging && !Transfer.exporting &&
+                                (Transfer.px < 0px || Transfer.py < 0px || Transfer.px >= root.width || Transfer.py >= root.height) {
+                                Transfer.outside();
+                            }
                         }
                     }
                     clicked => { if moved-away {return;} toolbar.cancel-search(); root.choose(parent.index,toggle,range); keys.focus(); }
                     double-clicked => { if !moved-away {root.open-at(parent.index);} }
+                }
+                if !masked && preparation>0: Rectangle {
+                    private property <int> idx:parent.index;
+                    private property <bool> preparing:parent.preparation==2 || (Transfer.preparing!="" && Transfer.preparing==AssetActions.asset-id(idx));
+                    if preparing || !root.allow-asset-edit || parent.height>=50px:Text {
+                        y:parent.preparing || !root.allow-asset-edit ? (parent.height - self.height)/2 : max(0px,parent.height/2 - 26px);
+                        height:min(22px,parent.height); horizontal-alignment:center; overflow:elide;
+                        text:parent.preparing ? "준비 중" : root.video-states[parent.idx]==3 ? "미리보기 준비 실패" : "준비 대기 중";
+                        font-size:Graphite.label;color:Graphite.secondary;}
+                    if !preparing && root.allow-asset-edit:Action {
+                        y:parent.height<50px ? (parent.height - self.height)/2 : parent.height/2;
+                        height:min(28px,parent.height);width:min(100px,parent.width);
+                        label:root.video-states[parent.idx]==3?"다시 시도":parent.width<88px?"준비":"미리보기 준비";
+                        enabled:Transfer.preparing=="";trigger=>{Transfer.prepare-video(parent.idx);}}
                 }
                 Rectangle {
                     private property <int> item: parent.index;
@@ -1789,6 +1818,7 @@ export component Trial inherits Window {
             x: clamp(root.menu-x,6px,parent.width - self.width - 6px);
             y: clamp(root.menu-y,6px,parent.height - self.height - 6px);
             count: root.menu-rows.length;
+            compare: root.menu-rows.length>=2 && root.menu-rows.length<=100 && Recovery.videos(root.menu-rows,root.video-lengths)==root.menu-rows.length;
             sources: AssetActions.source-count(root.menu-rows);
             editable: root.allow-asset-edit;
             album: root.area == 2 && root.group-id != "";
@@ -2135,7 +2165,7 @@ export component Trial inherits Window {
         privacy=>{root.toggle-privacy();}
     }
     if root.cleanup-page>0 && !root.private-mode && !root.drop-open: RecoveryPage {
-        videos:Recovery.videos(root.marked-indices,root.video-lengths);
+        videos:Recovery.videos(root.marked-indices,root.video-lengths)==root.marked-count ? root.marked-count : 0;
         page:root.cleanup-page; rail:sidebar.width; busy:root.cleanup-busy; safe-only:root.safe-only;
         expanded:root.maximized; writable:root.allow-asset-edit;
         back=>{root.navigate-back();}
@@ -2188,6 +2218,9 @@ export component Trial inherits Window {
             x: (i + 1) * 12px; y: 0px; width: 12px; height: 12px;
             background: mod(floor(root.probe-step / Math.pow(2, i)), 2) == 1 ? white : black;
         }
+    }
+    if Organizer.mode!="" && !root.private-mode: OrganizerDialog {
+        privacy=>{root.toggle-privacy();}
     }
     if SeriesHub.dialog != "" && !root.private-mode: SeriesDialog {
         safe-only: root.safe-only;

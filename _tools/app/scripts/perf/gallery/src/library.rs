@@ -65,6 +65,8 @@ pub struct Item {
     pub filename: String,
     pub byte_size: u64,
     pub duration_ms: Option<u64>,
+    // 0 is ready or an image. Other states have no usable poster yet.
+    pub preparation: i32,
     pub creator: String,
     pub handle: String,
     pub published: String,
@@ -152,7 +154,7 @@ fn open(root: &Path) -> Result<(Connection, Vec<File>), &'static str> {
     open_database(&root.join("library.sqlite"))
 }
 
-fn open_database(db: &Path) -> Result<(Connection, Vec<File>), &'static str> {
+pub(crate) fn open_database(db: &Path) -> Result<(Connection, Vec<File>), &'static str> {
     let mut header = [0u8; 20];
     let mut file = checked_file(db).map_err(|_| CATALOG_ERROR)?;
     file.read_exact(&mut header).map_err(|_| CATALOG_ERROR)?;
@@ -255,7 +257,7 @@ const EXTENSION_SQL: &str = "CASE WHEN asset.relative_path GLOB '*.jpg' THEN 'jp
                      WHEN asset.relative_path GLOB '*.mov' THEN 'mov' END";
 
 // Home calendar and review queues use still images only.
-fn eligibility() -> String {
+pub(crate) fn eligibility() -> String {
     media_scope(false, false)
 }
 
@@ -274,11 +276,21 @@ fn review_pairs() -> String {
     )
 }
 
+// Counts include waiting and failed videos so users can find and retry them.
+// Viewers and other surfaces that require a readable poster stay ready-only.
+fn listing_eligibility(safe_only: bool) -> String {
+    media_predicate(true, safe_only, true)
+}
+
 fn gallery_eligibility(safe_only: bool) -> String {
     media_scope(true, safe_only)
 }
 
 fn media_scope(include_video: bool, safe_only: bool) -> String {
+    media_predicate(include_video, safe_only, false)
+}
+
+fn media_predicate(include_video: bool, safe_only: bool, include_unprepared: bool) -> String {
     let mut media = format!("(asset.media_kind='image'
            AND ({EXTENSION_SQL}) IN ('jpg','jpeg','png','webp')
            AND asset.thumbnail_relative_path='thumbnails/'||substr(asset.content_hash,1,2)||'/'||asset.content_hash||'.webp')");
@@ -292,16 +304,22 @@ fn media_scope(include_video: bool, safe_only: bool) -> String {
             ORDER BY tagged.score DESC, tagged.tag='rating:g' ASC LIMIT 1)='rating:g'",
         );
     } else if include_video {
+        let unprepared = if include_unprepared {
+            " OR EXISTS (SELECT 1 FROM video_assets v WHERE v.asset_id=asset.id
+                AND v.preparation_state IN ('pending','processing','failed') AND typeof(v.duration_ms)='integer' AND v.duration_ms>=0)"
+        } else {
+            ""
+        };
         media.push_str(&format!(" OR (asset.media_kind='video'
             AND ({EXTENSION_SQL}) IN ('mp4','webm','mov')
             AND length(asset.id)>0 AND instr(asset.id,char(0))=0
             AND asset.id NOT GLOB '*[^0-9A-Za-z_-]*'
-            AND (asset.thumbnail_relative_path='video-media/'||asset.id||'/poster.webp'
+            AND (((asset.thumbnail_relative_path='video-media/'||asset.id||'/poster.webp'
                 OR (asset.thumbnail_relative_path='video-media/'||asset.id||'/custom-'||
                        substr(asset.thumbnail_relative_path,-21,16)||'.webp'
                     AND substr(asset.thumbnail_relative_path,-21,16) NOT GLOB '*[^0-9a-f]*'))
             AND EXISTS (SELECT 1 FROM video_assets v WHERE v.asset_id=asset.id
-                AND v.preparation_state='ready' AND typeof(v.duration_ms)='integer' AND v.duration_ms>=0))"));
+                AND v.preparation_state='ready' AND typeof(v.duration_ms)='integer' AND v.duration_ms>=0)){unprepared}))"));
     }
     format!("asset.status='normal' AND ({media})
            AND asset.import_source IS NOT 'favorite_cover'
@@ -393,7 +411,7 @@ pub struct FolderRow {
 pub fn folders(root: &Path, safe_only: bool) -> Result<Vec<FolderRow>, String> {
     let root = local_root(root)?;
     let (conn, _guards) = open(&root)?;
-    let eligible = gallery_eligibility(safe_only);
+    let eligible = listing_eligibility(safe_only);
     let sql = format!(
         "WITH RECURSIVE eligible(id) AS MATERIALIZED (
             SELECT asset.id FROM assets AS asset WHERE {eligible}
@@ -497,8 +515,25 @@ fn item_columns() -> String {
     )
 }
 
+fn listing_columns() -> String {
+    let columns = item_columns();
+    format!(
+        "{columns}, CASE WHEN asset.media_kind='video' THEN
+      CASE (SELECT preparation_state FROM video_assets WHERE asset_id=asset.id)
+      WHEN 'pending' THEN 1 WHEN 'processing' THEN 2 WHEN 'failed' THEN 3 ELSE 0 END
+      ELSE 0 END AS pilot_preparation"
+    )
+}
+
 fn read_item(root: &Path, row: &rusqlite::Row<'_>) -> rusqlite::Result<Item> {
     // Reconstruct both paths from allowlisted components, never a raw path.
+    let preparation = row
+        .as_ref()
+        .column_index("pilot_preparation")
+        .ok()
+        .map(|i| row.get::<_, i32>(i))
+        .transpose()?
+        .unwrap_or(0);
     let hash: String = row.get(5)?;
     let ext: String = row.get(6)?;
     let id: String = row.get(4)?;
@@ -516,19 +551,23 @@ fn read_item(root: &Path, row: &rusqlite::Row<'_>) -> rusqlite::Result<Item> {
         {
             return Err(rusqlite::Error::InvalidQuery);
         }
-        let path: String = row.get(18)?;
-        let name = path
-            .strip_prefix(&format!("video-media/{id}/"))
-            .ok_or(rusqlite::Error::InvalidQuery)?;
-        if name != "poster.webp"
-            && !name
-                .strip_prefix("custom-")
-                .and_then(|s| s.strip_suffix(".webp"))
-                .is_some_and(|s| s.len() == 16 && s.bytes().all(|b| b.is_ascii_hexdigit()))
-        {
-            return Err(rusqlite::Error::InvalidQuery);
+        if preparation != 0 {
+            PathBuf::new()
+        } else {
+            let path: String = row.get(18)?;
+            let name = path
+                .strip_prefix(&format!("video-media/{id}/"))
+                .ok_or(rusqlite::Error::InvalidQuery)?;
+            if name != "poster.webp"
+                && !name
+                    .strip_prefix("custom-")
+                    .and_then(|s| s.strip_suffix(".webp"))
+                    .is_some_and(|s| s.len() == 16 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+            {
+                return Err(rusqlite::Error::InvalidQuery);
+            }
+            root.join("video-media").join(&id).join(name)
         }
-        root.join("video-media").join(&id).join(name)
     } else {
         if !matches!(ext.as_str(), "jpg" | "jpeg" | "png" | "webp") {
             return Err(rusqlite::Error::InvalidQuery);
@@ -545,6 +584,7 @@ fn read_item(root: &Path, row: &rusqlite::Row<'_>) -> rusqlite::Result<Item> {
         source: facts::source_url(&row.get::<_, Option<String>>(19)?.unwrap_or_default()),
         id,
         duration_ms,
+        preparation,
         favorite: row.get(7)?,
         filename: row.get(8)?,
         byte_size: row.get::<_, i64>(9)?.max(0) as u64,
@@ -565,7 +605,11 @@ fn read_item(root: &Path, row: &rusqlite::Row<'_>) -> rusqlite::Result<Item> {
 
 fn query(root: &Path, q: &Query, id: Option<&str>, limit: usize) -> Result<Page, String> {
     let root = local_root(root)?;
-    let mut eligible = media_scope(q.area != 4 && q.media_filter != 1, q.safe_only);
+    let mut eligible = media_predicate(
+        q.area != 4 && q.media_filter != 1,
+        q.safe_only,
+        id.is_none(),
+    );
     if let Some(range) = q.duration_range() {
         eligible.push_str(&format!(
             " AND asset.media_kind='video' AND EXISTS (
@@ -578,8 +622,15 @@ fn query(root: &Path, q: &Query, id: Option<&str>, limit: usize) -> Result<Page,
         eligible.push(')');
     }
     let (conn, _guards) = open(&root)?;
-    let columns = item_columns();
-    let (area_scope, folder_scope, bound_group) = if q.series_filter.is_empty() {
+    let columns = listing_columns();
+    let style = crate::artist_data::style_scope(&root, &q.group_id, q.area, q.safe_only)?;
+    let (area_scope, folder_scope, bound_group) = if let Some(ids) = style.as_deref() {
+        (
+            "asset.id IN (SELECT value FROM json_each(?10))",
+            "?8='' AND ?9 IN (0,1)".to_owned(),
+            ids,
+        )
+    } else if q.series_filter.is_empty() {
         let area = indices::scope(q)?;
         (
             area,

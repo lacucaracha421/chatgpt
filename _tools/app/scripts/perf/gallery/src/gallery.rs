@@ -313,6 +313,7 @@ fn bind_tail(app: &Trial, root: PathBuf, items: layout::Catalog, query: Query) {
                             .into()
                     }),
                 );
+                append(app.get_video_states(), rows.iter().map(|r| r.preparation));
                 append(app.get_likes(), rows.iter().map(|r| r.favorite));
                 append(
                     app.get_titles(),
@@ -386,6 +387,7 @@ impl Media {
                 if let Some(label) = lengths.get_mut(position(4) as usize) {
                     *label = details::duration(4000).into();
                 }
+                app.set_video_states(model(vec![0; ids.len()]));
                 app.set_video_lengths(model(lengths));
                 app.set_likes(model(ids.iter().copied().map(captions::liked).collect()));
                 captions.bind(app, ids.clone());
@@ -406,6 +408,7 @@ impl Media {
                     .map(|item| refreshed.get(&item.id).unwrap_or(item))
                     .collect();
                 app.set_total(data.len() as i32);
+                app.set_video_states(model(rows.iter().map(|row| row.preparation).collect()));
                 app.set_video_lengths(model(
                     rows.iter()
                         .map(|row| {
@@ -665,6 +668,13 @@ pub fn library(app: &Trial, root: PathBuf) {
         let previous = previous.clone();
         let references = references.clone();
         app.invoke_sync_series();
+        if app.get_organize_series() {
+            app.set_organize_series(false);
+            if !app.get_series_id().is_empty() && app.get_series_id() == app.get_folder_id() {
+                app.global::<crate::SeriesHub>()
+                    .set_filter("unclassified".into());
+            }
+        }
         let query = current_query(&app, &text, favorite, oldest, shuffle_seed.get());
         let loaded = if app.get_keep_position() {
             app.get_total() as usize

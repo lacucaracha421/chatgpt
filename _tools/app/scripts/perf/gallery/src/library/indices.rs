@@ -1,5 +1,5 @@
 use super::{
-    flatten, gallery_eligibility, item_columns, local_root, open, read_item, Group, Query,
+    flatten, listing_columns, listing_eligibility, local_root, open, read_item, Group, Query,
     CATALOG_ERROR,
 };
 use std::{collections::HashMap, path::Path};
@@ -42,8 +42,8 @@ fn album_memberships(eligible: &str) -> String {
 }
 
 fn albums(safe_only: bool) -> String {
-    let eligible = gallery_eligibility(safe_only);
-    let columns = item_columns();
+    let eligible = listing_eligibility(safe_only);
+    let columns = listing_columns();
     let scope = album_memberships(&eligible);
     format!(
         "WITH RECURSIVE {scope}, ranked AS (
@@ -97,8 +97,8 @@ fn artist_scopes(eligible: &str, include_managed: bool) -> String {
 }
 
 fn artists(safe_only: bool, include_managed: bool) -> String {
-    let eligible = gallery_eligibility(safe_only);
-    let columns = item_columns();
+    let eligible = listing_eligibility(safe_only);
+    let columns = listing_columns();
     let scope = artist_scopes(&eligible, include_managed);
     format!(
         "WITH RECURSIVE {scope}, ranked AS (
@@ -132,7 +132,7 @@ fn artists(safe_only: bool, include_managed: bool) -> String {
 pub fn sidebar_counts(root: &Path, safe_only: bool) -> Result<[i32; 4], &'static str> {
     let root = local_root(root).map_err(|_| CATALOG_ERROR)?;
     let (conn, _guards) = open(&root)?;
-    let eligible = gallery_eligibility(safe_only);
+    let eligible = listing_eligibility(safe_only);
     let filter = "asset.id IN (SELECT id FROM eligible)";
     let memberships = album_memberships(filter);
     let scopes = artist_scopes(filter, false);
@@ -245,7 +245,9 @@ fn read_groups(
             continue;
         }
         let cover = read_item(&root, row).map_err(|_| CATALOG_ERROR)?;
-        bucket.last_mut().ok_or(CATALOG_ERROR)?.covers.push(cover);
+        if cover.preparation == 0 {
+            bucket.last_mut().ok_or(CATALOG_ERROR)?.covers.push(cover);
+        }
     }
     Ok(if area == 2 {
         flatten(albums, |row| &row.id, |row, depth| row.depth = depth)

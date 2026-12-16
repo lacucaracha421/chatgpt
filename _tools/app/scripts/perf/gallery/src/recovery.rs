@@ -10,6 +10,10 @@ use std::{
     sync::Arc,
 };
 
+#[cfg(windows)]
+#[path = "comparison.rs"]
+mod comparison;
+
 type Pixels = SharedPixelBuffer<Rgb8Pixel>;
 type Result<T> = std::result::Result<T, &'static str>;
 #[derive(Default)]
@@ -133,8 +137,15 @@ fn videos(
     if !pair.is_null() {
         let evidence = &pair["evidence"];
         status.push_str(&format!(
-            "    ·    검토 {}쌍    ·    일치 프레임 {}/{}",
-            page["count"], evidence["matchedFrames"], evidence["attemptedFrames"]
+            "    ·    검토 {}쌍    ·    일치 {}/{}프레임    ·    구간 {:.0}%    ·    유효 {}프레임",
+            page["count"],
+            evidence["matchedFrames"],
+            evidence["attemptedFrames"],
+            evidence["matchingSpanPermille"]
+                .as_f64()
+                .unwrap_or_default()
+                / 10.,
+            evidence["validFrames"]
         ));
         for k in ["left", "right"] {
             let key = text(pair, k);
@@ -187,6 +198,8 @@ pub fn attach(
     app.global::<TrashHub>()
         .on_updated(move || weak.unwrap().invoke_cleanup_changed());
     let ui = app.global::<Recovery>();
+    #[cfg(windows)]
+    comparison::attach(app, root.clone());
     ui.on_videos(|indices, durations| {
         indices
             .iter()
@@ -235,6 +248,7 @@ pub fn attach(
                         .iter()
                         .any(|r| r.key.as_str() == id)
                 {
+                    app.global::<Recovery>().invoke_stop_pair();
                     crate::drop_preview::show(&app, path);
                 }
             });
@@ -247,6 +261,7 @@ pub fn attach(
     ui.on_leave(move || {
         version.set(version.get() + 1);
         old.take();
+        weak.unwrap().global::<Recovery>().invoke_stop_pair();
         let app = weak.unwrap();
         let ui = app.global::<Recovery>();
         ui.set_rows(Default::default());
@@ -301,7 +316,9 @@ pub fn attach(
                     .filter(|i| lengths.row_data(*i as usize).is_some_and(|s| !s.is_empty()))
                     .map(|i| actions.invoke_asset_id(i).to_string())
                     .collect();
-                if !(2..=100).contains(&selected.len()) {
+                if selected.len() != app.get_marked_indices().row_count()
+                    || !(2..=100).contains(&selected.len())
+                {
                     return;
                 }
             } else if decision {
@@ -320,6 +337,7 @@ pub fn attach(
             return;
         }
         drop(state);
+        ui.invoke_stop_pair();
         let current = writer();
         let keep_scan = held.borrow().is_some() || matches!(action.as_str(), "start" | "resume");
         let ticket = generation.get() + 1;

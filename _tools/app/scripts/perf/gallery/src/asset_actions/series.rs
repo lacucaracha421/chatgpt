@@ -16,6 +16,9 @@ use std::{
     },
 };
 
+#[path = "../reference.rs"]
+mod reference;
+
 fn rows<T: Clone + 'static>(items: impl Iterator<Item = T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(items.collect::<Vec<_>>()))
 }
@@ -54,6 +57,8 @@ struct State {
     register: String,
     token: String,
     selection: Vec<String>,
+    preview: serde_json::Value,
+    request: usize,
 }
 
 type Shared = Rc<RefCell<State>>;
@@ -218,6 +223,8 @@ fn sync(app: &Trial, library: &Library, shared: &Shared) {
         st.data = Series::default();
         st.safe = safe;
         app.set_series_id(st.owner.as_str().into());
+        ui.set_series_key(st.owner.as_str().into());
+        st.preview = Default::default();
         ui.set_filter(if registered { "all" } else { "" }.into());
         ui.set_cards(Default::default());
         ui.set_members(Default::default());
@@ -388,7 +395,30 @@ fn apply(app: &Trial, library: &Library, state: Shared, op: String, id: String, 
     if series.is_empty() {
         return;
     }
+    if matches!(op.as_str(), "reference-preview" | "recommend-preview") {
+        drop(st);
+        reference::preview(app, library, state, &op, series, id, &value);
+        return;
+    }
     let payload = match op.as_str() {
+        "reinforce-undo" | "reinforce-ack" => {
+            if ui.get_dialog() != "recommend"
+                || ui.get_target().id.as_str() != id
+                || ui.get_reviewing()
+            {
+                return;
+            }
+            let Some(run) = st.preview["run"]["runId"].as_str() else {
+                return;
+            };
+            run.to_owned()
+        }
+        "reference-bind" | "recommend" => {
+            let Some(data) = reference::selection(&ui, &st.preview, &op, &id) else {
+                return;
+            };
+            data
+        }
         "manual" => {
             serde_json::json!({"displayName":value.trim(),"assetIds":st.selection}).to_string()
         }
@@ -505,6 +535,8 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::galle
     app.set_series_id(Default::default());
     app.set_series_loading(false);
     let (weak, state, source) = (app.as_weak(), shared.clone(), library.clone());
+    let view = app.as_weak();
+    ui.on_mark(move |index| reference::mark(&view.unwrap(), index));
     app.on_sync_series(move || sync(&weak.unwrap(), &source, &state));
     let (weak, state) = (app.as_weak(), shared.clone());
     app.on_register_series(move |id, name| {

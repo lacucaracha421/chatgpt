@@ -465,6 +465,20 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
     let ranking = rusqlite::Connection::open(cache.join("features.sqlite")).unwrap();
     let actions = app.global::<super::AssetActions>();
     let unknown = actions.invoke_asset_id(1);
+    #[cfg(windows)]
+    {
+        let editor = super::home_notes::Editor::for_assets(&root).unwrap();
+        let (files, preview, guard) = editor
+            .inner
+            .stage_drag(
+                &[actions.invoke_asset_id(0).into(), unknown.to_string()],
+                false,
+            )
+            .unwrap();
+        assert!(files.len() == 2 && files.iter().all(|p| p.is_file()) && preview.is_file());
+        drop(guard);
+        assert!(!files.iter().any(|p| p.exists()));
+    }
     ranking
         .execute_batch(
             "CREATE TABLE suggestions(asset_id,artist_id,score,runner_up_artist);
@@ -484,6 +498,29 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
         )
         .unwrap();
     drop(ranking);
+    app.invoke_visit(3, "style:unknown:none".into(), "작가 미상".into());
+    let artist = app.global::<super::ArtistHub>();
+    wait_for(app, "suggestions", || {
+        !app.get_loading() && artist.get_details() && artist.get_style_count() == 1
+    })
+    .await;
+    assert_eq!(app.get_total(), 1);
+    artist.invoke_open_styles();
+    wait_for(app, "suggestion preview", || {
+        artist
+            .get_style_images()
+            .iter()
+            .any(|r| r.cover.size().width > 0)
+    })
+    .await;
+    capture(app, &folder.join("style-browser.jpg"));
+    artist.invoke_close();
+    app.invoke_navigate(0);
+    wait_for(app, "suggestion return", || {
+        !app.get_loading() && app.get_total() == 2
+    })
+    .await;
+    app.set_info_open(true);
     app.invoke_choose(1, false, false);
     wait_for(app, "similar artist", || {
         app.get_facts_owner() == 1 && app.get_facts().references.row_count() == 1
@@ -767,17 +804,43 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
                 })
                 .unwrap();
         }
-        assert_eq!(fixture.prepare_pending_videos(2).unwrap().failed, 0);
+        if video_count == 2 {
+            assert_eq!(fixture.prepare_pending_videos(1).unwrap().failed, 0);
+        }
         let probe = rusqlite::Connection::open(video_root.join("library.sqlite")).unwrap();
         probe
             .execute_batch("PRAGMA journal_mode=WAL; SELECT count(*) FROM assets;")
             .unwrap();
+        assert_eq!(probe.execute("UPDATE video_assets SET preparation_state='failed',preparation_error='video_preparation_failed' WHERE preparation_state='pending'",[]).unwrap(),1);
         drop(fixture);
+        let counts = crate::library::sidebar_counts(&video_root, false).unwrap();
+        assert_eq!((counts[0], counts[3]), (video_count, video_count));
         super::gallery::library(app, video_root.clone());
         wait_for(app, "video edit gallery", || {
             !app.get_loading() && app.get_total() == video_count
         })
         .await;
+        let failed = app
+            .get_video_states()
+            .iter()
+            .position(|v| v == 3)
+            .expect("failed poster is visible");
+        capture(app, &folder.join("poster-failed.jpg"));
+        let transfer = app.global::<super::Transfer>();
+        transfer.invoke_prepare_video(failed as i32);
+        let started = Instant::now();
+        while !transfer.get_preparing().is_empty() || app.get_loading() {
+            assert!(
+                started.elapsed() < Duration::from_secs(15),
+                "retry video preparation timed out"
+            );
+            delay(40).await;
+        }
+        assert!(
+            app.get_video_states().iter().all(|v| v == 0),
+            "{}",
+            actions.get_message()
+        );
         app.invoke_open_at(0);
         wait_for(app, "playback clock", || {
             app.get_frame_number() > 0 && viewer.invoke_playback_ms(viewer.get_software_ms()) > 0
@@ -820,9 +883,20 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
             capture(app, &folder.join("video-scan.jpg"));
             println!("Video comparison: {}", other.get_status());
             assert_eq!(other.get_rows().row_count(), 2, "{}", other.get_status());
+            other.invoke_toggle_side(0);
+            other.invoke_toggle_side(1);
+            wait_for(app, "side by side", || {
+                other.get_left_frame().size().width > 0 && other.get_right_frame().size().width > 0
+            })
+            .await;
+            capture(app, &folder.join("video-playing.jpg"));
             other.invoke_run("keep_both".into(), -1);
             wait_for(app, "keep both videos", || !other.get_busy()).await;
             assert_eq!(other.get_rows().row_count(), 0, "{}", other.get_error());
+            assert_eq!(
+                other.get_left_frame().size().width + other.get_right_frame().size().width,
+                0
+            );
             app.invoke_navigate_back();
         }
         println!("Artist assignment, pin and video poster persistence passed");
@@ -887,6 +961,25 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     let first = hub.get_members().row_data(0).unwrap();
     assert_eq!(first.count, 1);
     assert!(first.manual);
+    let review_db = rusqlite::Connection::open(folder.join("asset-edits/library.sqlite")).unwrap();
+    let asset = app.global::<super::AssetActions>().invoke_asset_id(1);
+    review_db.execute("INSERT INTO character_tagger_candidates SELECT ?1,id,content_hash,'recommendation',0.94,0.2,'now' FROM assets WHERE id=?2",[first.id.as_str(),asset.as_str()]).unwrap();
+    let o = app.global::<super::Organizer>();
+    o.invoke_open("confirm".into(), id.clone());
+    wait_for(app, "character confirmation", || !o.get_busy()).await;
+    assert_eq!(o.get_count(), 1, "{}", o.get_problem());
+    capture(app, &folder.join("organizer.jpg"));
+    o.invoke_run("rejected".into(), -1);
+    wait_for(app, "reject suggestion", || !o.get_busy()).await;
+    assert!(o.get_undo(), "{}", o.get_problem());
+    o.invoke_run("undo".into(), -1);
+    wait_for(app, "undo rejection", || !o.get_busy()).await;
+    assert_eq!(o.get_count(), 1, "{}", o.get_problem());
+    o.invoke_close();
+    wait_for(app, "series after review", || {
+        !app.get_loading() && !app.get_series_loading() && hub.get_editable()
+    })
+    .await;
     hub.invoke_edit(first.clone());
     capture(app, &folder.join("character-settings.jpg"));
     save(app, "rename", &first.id, "푸른 하늘").await;

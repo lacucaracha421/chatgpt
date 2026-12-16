@@ -60,6 +60,13 @@ pub(super) fn decode(
     id: usize,
     original: bool,
 ) -> image::ImageResult<SharedPixelBuffer<Rgb8Pixel>> {
+    if !original {
+        if let Images::Catalog(items) = source {
+            if items.read().unwrap()[id].preparation != 0 {
+                return Ok(SharedPixelBuffer::new(1, 1));
+            }
+        }
+    }
     let bytes = read_media(root, source, id, original)?;
     let rgb = image::load_from_memory(&bytes)?.into_rgb8();
     Ok(SharedPixelBuffer::clone_from_slice(

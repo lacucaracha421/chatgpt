@@ -9,7 +9,7 @@ default = ["baseline"]
 baseline = ["dep:tao", "dep:wry"]
 native = ["dep:webbrowser", "dep:serde_json", "dep:lite-image", "dep:lite-player", "dep:glow", "dep:chrono", "dep:rusqlite", "dep:url", "image/png", "image/webp", "dep:slint", "dep:futures-channel", "dep:i-slint-core", "fixtures"]
 fixtures = ["dep:image"]
-home-account = ["native", "dep:lakomics"]
+home-account = ["native", "dep:lakomics", "dep:drag"]
 
 [[bin]]
 name = "gallery-fixture"
@@ -27,6 +27,7 @@ path = "src/native.rs"
 required-features = ["native"]
 
 [target.'cfg(windows)'.dependencies]
+drag = { version = "2.1.1", optional = true }
 glow = { version = "0.18", optional = true }
 lite-player = { path = "crates/lite-player", optional = true }
 

@@ -50,10 +50,16 @@ pub fn attach(
     writer: impl Fn() -> Option<Arc<Editor>> + 'static,
 ) {
     let ui = app.global::<ArtistHub>();
+    let writer = std::rc::Rc::new(writer);
+    style::attach(app, root.clone(), writer.clone());
     let weak = app.as_weak();
     ui.on_select(move |id| {
         let app = weak.unwrap();
         let ui = app.global::<ArtistHub>();
+        let scope = artist_data::unknown(&id).unwrap_or_default();
+        ui.set_unknown_scope(scope.into());
+        ui.set_styles_only(!scope.is_empty() && id.starts_with("style:"));
+        ui.invoke_style_count_refresh();
         let row = ui.get_artists().iter().find(|a| a.id == id);
         if let Some(group) = &row {
             if app.get_area() == 1 && !app.get_private_mode() {
@@ -199,3 +205,6 @@ pub fn attach(
         });
     });
 }
+
+#[path = "artist_styles.rs"]
+mod style;
