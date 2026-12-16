@@ -5,6 +5,8 @@ use rusqlite::Connection;
 use std::{path::Path, sync::Arc};
 
 mod assets;
+mod cleanup;
+mod recovery;
 mod series;
 
 pub struct MemoEditor(Library);

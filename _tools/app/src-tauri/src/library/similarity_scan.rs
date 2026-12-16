@@ -347,7 +347,7 @@ fn insert_historical_review(
     Ok(!resolved)
 }
 
-fn scan_progress(connection: &Connection) -> Result<Option<ImageSimilarityScan>, LibraryError> {
+pub(super) fn scan_progress(connection: &Connection) -> Result<Option<ImageSimilarityScan>, LibraryError> {
     Ok(connection
         .query_row(
             "SELECT id, total_assets, skipped_assets, compared_pairs, reviews_created, completed

@@ -49,6 +49,16 @@ struct ManagedAssetPaths {
 const NOT_PURGE_PENDING: &str =
     "NOT EXISTS (SELECT 1 FROM asset_purge_pending pending WHERE pending.asset_id = assets.id)";
 
+pub(super) type TrashCandidate = (String, Option<String>);
+
+pub(super) fn empty_candidates(db: &rusqlite::Connection) -> Result<Vec<TrashCandidate>, LibraryError> {
+    let mut stmt = db.prepare(&format!(
+        "SELECT id, trashed_at FROM assets WHERE status = 'trash' AND {NOT_PURGE_PENDING} ORDER BY id"
+    ))?;
+    let rows = stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
 impl Library {
     pub fn trash_assets(&self, asset_ids: &[String]) -> Result<(), LibraryError> {
         let _trash_guard = self
@@ -167,14 +177,19 @@ impl Library {
     }
 
     pub fn empty_trash(&self) -> Result<PurgeSummary, LibraryError> {
+        self.empty_trash_if(|_, _| Ok(()))
+    }
+
+    /// Validate the exact snapshot handed to the lifecycle gate. Each item is
+    /// still rechecked on claim, so concurrent restores retain precedence.
+    pub(super) fn empty_trash_if(
+        &self,
+        validate: impl FnOnce(&rusqlite::Connection, &[TrashCandidate]) -> Result<(), LibraryError>,
+    ) -> Result<PurgeSummary, LibraryError> {
         self.settle_purge_pending()?;
         let connection = self.connection()?;
-        let asset_ids = connection
-            .prepare(&format!(
-                "SELECT id, trashed_at FROM assets WHERE status = 'trash' AND {NOT_PURGE_PENDING}"
-            ))?
-            .query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)))?
-            .collect::<Result<Vec<_>, _>>()?;
+        let asset_ids = empty_candidates(&connection)?;
+        validate(&connection, &asset_ids)?;
         drop(connection);
         let mut summary = self.purge_candidates(asset_ids)?;
         summary
