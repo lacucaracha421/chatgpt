@@ -66,30 +66,30 @@ component Pager inherits Rectangle {
     in property <string> status;
     in property <int> section;
     width:140px;height:32px;
-    Tool {x:0px;width:34px;label:"‹";op:"move";pos:root.section*2;}
+    Tool {x:0px;width:34px;label:"이전";icon-only:true;icon:"M11 2L5 8L11 14";op:"move";pos:root.section*2;}
     Copy {x:34px;width:72px;text:root.status;horizontal-alignment:center;}
-    Tool {x:106px;width:34px;label:"›";op:"move";pos:root.section*2+1;}
+    Tool {x:106px;width:34px;label:"다음";icon-only:true;icon:"M5 2L11 8L5 14";op:"move";pos:root.section*2+1;}
 }
 
 component Shot inherits Rectangle {
     in property <DiscoveryTile> item;
     in property <bool> peer;
-    border-radius:Graphite.tile-radius;
+    border-radius:Graphite.control-radius;clip:true;
     border-width:2px;
-    border-color:item.selected?Graphite.teal:hit.has-hover?Graphite.secondary:Graphite.border;
+    border-color:item.selected?Graphite.ochre:hit.has-hover?Graphite.secondary:Graphite.border;
     background:Graphite.bg;
     opacity:item.disabled?0.5:1;
-    Image {x:3px;y:3px;width:parent.width - 6px;height:parent.height - 6px;source:root.item.photo;image-fit:contain;}
+    Image {x:3px;y:3px;width:parent.width - 6px;height:parent.height - 6px;source:root.item.photo;image-fit:contain;opacity:root.peer || root.item.selected ? 1 : 0.35;}
     if root.item.caption!="":Rectangle {
         x:3px;y:parent.height - 26px;height:23px;width:parent.width - 6px;background:#131315dc;
         Copy {text:root.item.caption;horizontal-alignment:center;color:Graphite.ink;}
     }
     if root.item.selected:Rectangle {
-        x:6px;y:6px;width:22px;height:22px;border-radius:11px;background:Graphite.teal;
-        Copy {text:"✓";color:Graphite.bg;horizontal-alignment:center;}
+        x:8px;y:8px;width:22px;height:22px;border-radius:Graphite.control-radius;background:Graphite.ochre;
+        Path {width:16px;height:16px;viewbox-width:16;viewbox-height:16;stroke:Graphite.bg;stroke-width:2px;fill:transparent;commands:"M2 8L6 12L14 4";}
     }
     hit:=TouchArea {enabled:!root.item.disabled && !Discovery.saving;mouse-cursor:pointer;clicked=>{Discovery.run(root.peer?"peers":"photo",root.item.index);}}
-    if !peer:Tool {x:parent.width - 38px;y:4px;width:34px;label:"＋";active:true;op:"zoom";pos:root.item.index;}
+    if !peer:Tool {x:parent.width - 40px;y:8px;width:32px;label:"이미지 확대";icon-only:true;icon:"M10 10L15 15 M1 6A5 5 0 1 1 11 6A5 5 0 1 1 1 6 M3 6H9 M6 3V9";active:true;op:"zoom";pos:root.item.index;}
 }
 
 export component DiscoveryDialog inherits Rectangle {
@@ -119,25 +119,29 @@ export component DiscoveryDialog inherits Rectangle {
             Tool {label:Discovery.scanning?"추가 제안 찾는 중…":"외형 비교";enabled:!Discovery.scanning;op:"scan";}
             Tool {label:"다시 찾기";op:"reload";enabled:!Discovery.scanning;}
         }
-        Action {x:parent.width - 74px;y:11px;width:62px;height:32px;label:"닫기";busy:Discovery.saving;trigger=>{root.dismiss();}}
+        Action {x:parent.width - 74px;y:11px;width:62px;height:32px;label:"닫기";icon-only:true;icon:"M3 3L13 13 M13 3L3 13";busy:Discovery.saving;trigger=>{root.dismiss();}}
         Rectangle {y:54px;height:1px;background:Graphite.border;}
         Copy {x:16px;y:parent.height - 35px;width:parent.width - 32px;height:28px;
             text:Discovery.problem!=""?Discovery.problem:Discovery.notice;color:Discovery.problem!=""?Graphite.danger:Graphite.muted;}
         if !Discovery.available:Copy {horizontal-alignment:center;text:Discovery.busy?"제안을 찾는 중…":Discovery.deferred?"보류한 제안이 없어요.":"추천을 모두 확인했어요.";}
         if Discovery.available:Rectangle {
-            x:12px;y:65px;width:parent.width - 24px;height:parent.height - 102px;
-            property <length> side:min(parent.width*0.25,260px);
+            x:16px;y:67px;width:parent.width - 32px;height:parent.height - 104px;
+            property <length> side:max(180px,self.width*0.22);
+            Rectangle {x:parent.side;width:1px;background:Graphite.border;}
             for item[i] in Discovery.groups:Rectangle {
                 x:0px;width:parent.side - 8px;height:(parent.height - 36px)/8 - 3px;y:(self.height + 3px)*i;
                 background:item.selected?Graphite.selected:hit.has-hover?Graphite.hover:transparent;border-radius:Graphite.control-radius;
-                Image {x:4px;width:min(parent.height - 8px,54px);height:parent.height - 8px;source:item.photo;image-fit:cover;}
-                Copy {x:64px;y:0px;width:parent.width - 70px;height:parent.height/2;text:item.title;color:Graphite.ink;}
-                Copy {x:64px;y:parent.height/2;width:parent.width - 70px;height:parent.height/2;text:item.caption;color:Graphite.muted;}
+                Rectangle {
+                    x:8px;width:48px;height:min(parent.height - 8px,56px);clip:true;border-radius:Graphite.tile-radius;
+                    Image {width:100%;height:100%;source:item.photo;image-fit:cover;}
+                }
+                Copy {x:64px;y:0px;width:parent.width - 70px;height:parent.height/2;text:item.title;color:Graphite.ink;font-size:Graphite.body;font-weight:item.selected ? 600 : 400;}
+                Copy {x:64px;y:parent.height/2;width:parent.width - 70px;height:parent.height/2;text:item.caption;color:Graphite.muted;font-size:Graphite.meta;}
                 hit:=TouchArea {enabled:!Discovery.saving;mouse-cursor:pointer;clicked=>{Discovery.run("group",item.index);}}
             }
             Pager {x:(parent.side - self.width)/2;y:parent.height - 32px;status:Discovery.group-page;}
             body:=Rectangle {
-                x:parent.side + 6px;width:parent.width - self.x;
+                x:parent.side + 16px;width:parent.width - self.x;
                 property <length> top:Discovery.expand?min(182px,self.height*0.32):44px;
                 Copy {x:0px;y:0px;height:32px;width:parent.width - (Discovery.named?306px:96px);text:Discovery.heading;color:Graphite.ink;font-weight:600;}
                 if Discovery.named && Discovery.has-peers:Tool {x:parent.width - 304px;y:0px;width:102px;label:Discovery.expand?"접기":"묶음 합치기";op:"expand";}
@@ -153,17 +157,20 @@ export component DiscoveryDialog inherits Rectangle {
                 grid:=Rectangle {
                     y:body.top;height:parent.height - self.y - 116px;
                     for v[i] in Discovery.photos:Shot {
-                        width:(grid.width - 18px)/4;height:(grid.height - 6px)/2;
-                        x:mod(i,4)*(self.width + 6px);y:floor(i/4)*(self.height + 6px);item:v;
+                        width:(grid.width + 8px)/clamp(Discovery.photos.length,1,4) - 8px;
+                        height:Discovery.photos.length==1 ? grid.height : Discovery.photos.length<=4 ? min(grid.height,root.height*0.3) : (grid.height - 8px)/2;
+                        x:mod(i,4)*(self.width + 8px);y:floor(i/4)*(self.height + 8px);item:v;
                     }
                 }
                 Pager {y:parent.height - 112px;x:parent.width - self.width;section:2;status:Discovery.photo-page;}
                 if Discovery.linkable:Tool {x:0px;y:parent.height - 112px;width:194px;active:Discovery.remember;label:(Discovery.remember?"✓ ":"")+"이 이름으로 다음에도 찾기";op:"remember";}
                 Copy {x:0px;y:parent.height - 78px;width:parent.width;height:32px;text:Discovery.hint;}
-                HorizontalLayout {height:36px;y:parent.height - 38px;spacing:6px;
+                Rectangle {y:parent.height - 46px;height:1px;background:Graphite.border;}
+                HorizontalLayout {height:36px;y:parent.height - 38px;spacing:12px;
                     Tool {label:Discovery.target;op:"targets";active:Discovery.existing;}
                     if !Discovery.existing:Rectangle {height:32px;background:Graphite.bg;border-radius:Graphite.control-radius;
-                        TextInput {x:8px;width:parent.width - 16px;text<=>Discovery.name;single-line:true;enabled:!Discovery.saving;color:Graphite.ink;
+                        border-width:1px;border-color:name-input.has-focus ? Graphite.focus : Graphite.strong;
+                        name-input:=TextInput {x:8px;width:parent.width - 16px;text<=>Discovery.name;single-line:true;enabled:!Discovery.saving;color:Graphite.ink;
                             edited=>{Discovery.run("edit",0);}accessible-label:"캐릭터 이름";vertical-alignment:center;key-pressed(e)=>{root.key(e)}}
                         if Discovery.name=="":Copy {x:8px;text:"이름 입력";color:Graphite.muted;}
                     }
