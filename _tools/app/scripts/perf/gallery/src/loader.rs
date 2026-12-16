@@ -76,6 +76,36 @@ pub(super) fn decode(
     ))
 }
 
+// Called off the event loop. Keep only the first visible batch concurrent,
+// and let each worker stop between images on a navigation or a deadline.
+pub(super) fn decode_batch(
+    source: &Images,
+    ids: &[usize],
+    stop: impl Fn() -> bool + Sync,
+) -> Vec<(usize, SharedPixelBuffer<Rgb8Pixel>)> {
+    let next = AtomicUsize::new(0);
+    let run = || {
+        let mut decoded = Vec::new();
+        while !stop() {
+            let Some(&id) = ids.get(next.fetch_add(1, Ordering::Relaxed)) else {
+                break;
+            };
+            if let Ok(image) = decode(None, source, id, false) {
+                decoded.push((id, image));
+            }
+        }
+        decoded
+    };
+    std::thread::scope(|scope| {
+        let workers: Vec<_> = (1..ids.len().min(3)).map(|_| scope.spawn(&run)).collect();
+        let mut out = run();
+        for worker in workers {
+            out.extend(worker.join().unwrap());
+        }
+        out
+    })
+}
+
 pub fn attach(
     app: &Trial,
     root: Option<PathBuf>,

@@ -1598,7 +1598,8 @@ export component Trial inherits Window {
         selection: root.marked-indices;
         x: grid.x; y: folder-shelf.y; width: grid.width;
         visible: root.grid-visible && root.in-series && !root.private-mode;
-        available: !root.loading && !root.folder-saving && !root.series-loading && !SeriesHub.saving;
+        available: !root.loading && !root.folder-saving && !SeriesHub.saving;
+        loading-series: root.series-loading;
         safe-only: root.safe-only;
         shortcut(e) => {root.nav-key(e)}
     }

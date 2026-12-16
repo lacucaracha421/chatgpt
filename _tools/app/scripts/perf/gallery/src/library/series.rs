@@ -63,14 +63,17 @@ const MEMBERS: &str = "), memberships(target_id,asset_id,accepted) AS (
 )";
 
 // A pending tag may point outside this subtree. It is eligible only for 확인.
+const PENDING: &str = ", pending(id) AS MATERIALIZED (
+    SELECT asset_id FROM character_tagger_pending WHERE series_id=?1
+)";
+const NO_PENDING: &str = ", pending(id) AS (SELECT NULL WHERE FALSE)";
+
 // Do not mix nested series into the parent's 미분류 count.
 const FILTERS: &str = ", nested(id) AS (
     SELECT s.classification_id FROM character_series s JOIN folders f ON f.id=s.classification_id WHERE f.id<>?1
     UNION SELECT e.id FROM classification_entries e JOIN nested n ON e.parent_id=n.id
 ), scoped(id) AS MATERIALIZED (
     SELECT DISTINCT ac.asset_id FROM folders f CROSS JOIN asset_classifications ac ON ac.classification_id=f.id
-), pending(id) AS MATERIALIZED (
-    SELECT asset_id FROM character_tagger_pending WHERE series_id=?1
 ), candidates AS (
     SELECT id FROM scoped UNION SELECT id FROM pending
 ), flags AS (
@@ -110,10 +113,14 @@ pub(super) fn scope(q: &Query) -> Result<(String, &str), &'static str> {
             ),
             "",
         ),
-        mode @ ("unclassified" | "needs_review" | "extras" | "excluded") => (
-            format!("{BASE}{MEMBERS}{FILTERS} SELECT id FROM filters WHERE ?2='' AND {mode}"),
-            "",
-        ),
+        mode @ ("unclassified" | "needs_review" | "extras" | "excluded") => {
+            let pending = if mode == "needs_review" {
+                PENDING
+            } else {
+                NO_PENDING
+            };
+            (format!("{BASE}{MEMBERS}{pending}{FILTERS} SELECT id AS asset_id FROM filters WHERE ?2='' AND {mode}"), "")
+        }
         mode => {
             let (kind, id) = mode
                 .split_once(':')
@@ -131,14 +138,14 @@ pub(super) fn scope(q: &Query) -> Result<(String, &str), &'static str> {
         }
     };
     let sql = sql.replace("?1", "?8").replace("?2", "?10");
-    Ok((format!("asset.id IN ({sql})"), id))
+    Ok((sql, id))
 }
 
 pub fn series(
     root: &Path,
     series_id: &str,
     safe_only: bool,
-    preview: impl FnOnce(Series),
+    preview: impl FnMut(Series),
 ) -> Result<Series, String> {
     let root = local_root(root)?;
     let (mut db, _guards) = open(&root)?;
@@ -151,7 +158,7 @@ fn load(
     root: &Path,
     id: &str,
     safe_only: bool,
-    preview: impl FnOnce(Series),
+    mut preview: impl FnMut(Series),
 ) -> rusqlite::Result<Series> {
     let (auto_classify, hero_id): (bool, Option<String>) = db.query_row(
         "SELECT auto_classify,hero_asset_id FROM character_series WHERE classification_id=?1",
@@ -254,27 +261,7 @@ fn load(
     // Publish names and selected artwork before scanning memberships. A restricted
     // view must wait for eligible counts before revealing any character names.
     if !safe_only {
-        let mut early = Series {
-            folders: data.folders.clone(),
-            ..Default::default()
-        };
-        for item in &data.entries {
-            let mut entry = SeriesEntry {
-                id: item.id.clone(),
-                name: item.name.clone(),
-                group_id: item.group_id.clone(),
-                is_group: item.is_group,
-                extras: item.extras,
-                count: -1,
-                ..Default::default()
-            };
-            if let Some(cover) = item.covers.first().or_else(|| item.references.first()) {
-                entry.covers.push(cover.clone());
-            }
-            early.entries.push(entry);
-        }
-        group_covers(&mut early.entries);
-        preview(early);
+        preview(shelf(&data, false));
     }
     // Count a shared image only once in a group. Keep a small fallback for
     // characters without chosen art, and four recent thumbnails for 기타.
@@ -300,6 +287,7 @@ fn load(
             fallback.entry(index).or_default().push(row.get(3)?);
         }
     }
+    let mut added_art = false;
     let mut fallback_art = db.prepare(&format!(
         "SELECT {columns} FROM assets asset WHERE asset.id=?1 AND {eligible}"
     ))?;
@@ -313,6 +301,7 @@ fn load(
             if let Some(first) = entry.references.first() {
                 entry.covers.push(first.clone());
             } else if let Some(ids) = fallback.get(&index) {
+                added_art = true;
                 for asset in ids {
                     entry
                         .covers
@@ -322,7 +311,11 @@ fn load(
         }
     }
     group_covers(&mut data.entries);
-    let counts = format!("{BASE}{MEMBERS}{FILTERS}
+    if added_art && !safe_only {
+        // Automatic covers are ready before the unrelated review counts.
+        preview(shelf(&data, true));
+    }
+    let counts = format!("{BASE}{MEMBERS}{PENDING}{FILTERS}
         SELECT count(*) FILTER(WHERE f.total),count(*) FILTER(WHERE f.unclassified),
             count(*) FILTER(WHERE f.needs_review),count(*) FILTER(WHERE f.excluded),count(*) FILTER(WHERE f.extras)
         FROM filters f CROSS JOIN assets asset ON asset.id=f.id WHERE {eligible}");
@@ -339,6 +332,34 @@ fn load(
         data.entries.retain(|e| e.count > 0);
     }
     Ok(data)
+}
+
+fn shelf(data: &Series, ranked: bool) -> Series {
+    let mut early = Series {
+        folders: data.folders.clone(),
+        ..Default::default()
+    };
+    for item in &data.entries {
+        let mut entry = SeriesEntry {
+            id: item.id.clone(),
+            name: item.name.clone(),
+            group_id: item.group_id.clone(),
+            is_group: item.is_group,
+            extras: item.extras,
+            count: if ranked { item.count } else { -1 },
+            ..Default::default()
+        };
+        if ranked {
+            entry.covers.clone_from(&item.covers);
+        } else if let Some(cover) = item.covers.first().or_else(|| item.references.first()) {
+            entry.covers.push(cover.clone());
+        }
+        early.entries.push(entry);
+    }
+    if !ranked {
+        group_covers(&mut early.entries);
+    }
+    early
 }
 
 fn group_covers(entries: &mut [SeriesEntry]) {

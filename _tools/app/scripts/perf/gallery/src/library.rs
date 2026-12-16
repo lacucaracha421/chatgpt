@@ -210,11 +210,16 @@ pub(crate) fn open_database(db: &Path) -> Result<(Connection, Vec<File>), &'stat
 }
 
 pub fn page(root: &Path, q: &Query) -> Result<Page, String> {
-    query(root, q, None, PAGE_SIZE)
+    query(root, q, None, PAGE_SIZE, None)
 }
 
-pub fn reload(root: &Path, q: &Query, loaded: usize) -> Result<Page, String> {
-    query(root, q, None, loaded.max(PAGE_SIZE))
+pub fn reload(
+    root: &Path,
+    q: &Query,
+    loaded: usize,
+    series_total: Option<i32>,
+) -> Result<Page, String> {
+    query(root, q, None, loaded.max(PAGE_SIZE), series_total)
 }
 
 pub fn folder_cover(root: &Path, folder_id: String, safe_only: bool) -> Option<Item> {
@@ -223,7 +228,7 @@ pub fn folder_cover(root: &Path, folder_id: String, safe_only: bool) -> Option<I
         safe_only,
         ..Default::default()
     };
-    query(root, &q, None, 1).ok()?.items.pop()
+    query(root, &q, None, 1, None).ok()?.items.pop()
 }
 
 /// Review and card previews take images only, even after the gallery changes.
@@ -236,6 +241,7 @@ pub fn refresh(root: &Path, id: &str) -> Result<Option<Item>, String> {
         },
         Some(id),
         1,
+        None,
     )?
     .items
     .pop())
@@ -250,6 +256,7 @@ pub fn refresh_gallery(root: &Path, id: &str, safe_only: bool) -> Result<Option<
         },
         Some(id),
         1,
+        None,
     )?
     .items
     .pop())
@@ -656,7 +663,13 @@ fn listing_error(error: rusqlite::Error) -> &'static str {
     }
 }
 
-fn query(root: &Path, q: &Query, id: Option<&str>, limit: usize) -> Result<Page, String> {
+fn query(
+    root: &Path,
+    q: &Query,
+    id: Option<&str>,
+    limit: usize,
+    series_total: Option<i32>,
+) -> Result<Page, String> {
     let root = local_root(root)?;
     let mut eligible = media_predicate(
         q.area != 4 && q.media_filter != 1,
@@ -683,12 +696,22 @@ fn query(root: &Path, q: &Query, id: Option<&str>, limit: usize) -> Result<Page,
     }
     let columns = listing_columns();
     let style = crate::artist_data::style_scope(&root, &q.group_id, q.area, q.safe_only)?;
+    let mut from = "assets AS asset".to_owned();
+    let mut count_page = false;
     let (area_scope, folder_scope, bound_group) = if let Some(ids) = style.as_deref() {
         (
             "asset.id IN (SELECT value FROM json_each(?10))",
             "?8='' AND ?9 IN (0,1)".to_owned(),
             ids,
         )
+    } else if q.series_filter.is_empty() && q.area == 0 && q.direct_only && !q.folder_id.is_empty()
+    {
+        // A sidebar click selects direct children. Avoid an optional recursive
+        // predicate that forces a date scan even for a nearly empty folder.
+        from = "(SELECT DISTINCT asset_id FROM asset_classifications WHERE classification_id=?8) matched
+                CROSS JOIN assets AS asset ON asset.id=matched.asset_id".to_owned();
+        count_page = q.after.is_none();
+        (indices::scope(q)?, "?9".to_owned(), q.group_id.as_str())
     } else if q.series_filter.is_empty() {
         let area = indices::scope(q)?;
         (
@@ -704,7 +727,19 @@ fn query(root: &Path, q: &Query, id: Option<&str>, limit: usize) -> Result<Page,
         )
     } else {
         let (scope, target) = series::scope(q)?;
-        ("1", scope, target)
+        if q.series_filter == "all" {
+            ("1", format!("asset.id IN ({scope})"), target)
+        } else {
+            // Drive narrow views from the selected members. A group can include
+            // the same asset through several characters. CROSS JOIN keeps SQLite
+            // from walking the entire date index to find the last few matches.
+            from = format!(
+                "(SELECT DISTINCT asset_id FROM ({scope})) matched
+                           CROSS JOIN assets AS asset ON asset.id=matched.asset_id"
+            );
+            count_page = q.after.is_none();
+            ("1", "1".to_owned(), target)
+        }
     };
     let mut tag_scope = String::new();
     for (index, (_, excluded)) in q.tags.iter().enumerate() {
@@ -740,9 +775,16 @@ fn query(root: &Path, q: &Query, id: Option<&str>, limit: usize) -> Result<Page,
     };
     // Apply the complete content-addressed path contract before LIMIT.
     // A rejected row must neither consume a page slot nor advertise another page.
+    // Narrow views already sort all matches. Count them before LIMIT
+    // without repeating the membership query for a second aggregate.
+    let columns = if count_page {
+        format!("{columns}, COUNT(*) OVER () AS pilot_matching")
+    } else {
+        columns
+    };
     let filtered = format!(
         "SELECT {columns}
-         FROM assets AS asset
+         FROM {from}
          WHERE {scope} AND ({area_scope}) {tag_scope}
            AND (?2='' OR instr(lower(asset.title), lower(?2))
                       OR instr(lower(asset.original_name), lower(?2))
@@ -778,15 +820,23 @@ fn query(root: &Path, q: &Query, id: Option<&str>, limit: usize) -> Result<Page,
             bound.push(key);
         }
     }
+    let mut matched = None;
     let rows = statement
-        .query_map(bound.as_slice(), |row| read_item(&root, row))
+        .query_map(bound.as_slice(), |row| {
+            if count_page && matched.is_none() {
+                matched = Some(row.get::<_, i32>("pilot_matching")?);
+            }
+            read_item(&root, row)
+        })
         .map_err(listing_error)?;
     let mut items = rows
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(listing_error)?;
     let more = items.len() > limit;
     items.truncate(limit);
-    let matching = if q.after.is_some() {
+    let matching = if count_page {
+        Some(matched.unwrap_or_default())
+    } else if q.after.is_some() {
         None
     } else if !more {
         Some(items.len() as i32)
@@ -794,12 +844,15 @@ fn query(root: &Path, q: &Query, id: Option<&str>, limit: usize) -> Result<Page,
         && q.search.is_empty()
         && q.tags.is_empty()
         && !q.favorite
-        && q.folder_id.is_empty()
+        && (q.folder_id.is_empty()
+            || (q.series_filter == "all" && series_total.is_some_and(|n| n > limit as i32)))
         && q.media_filter == 0
         && q.aspect == 0
         && q.duration_range().is_none()
     {
-        None
+        // The sidebar already counted this full series subtree, using the
+        // same eligibility rules. Filtered views and refreshes still recount.
+        series_total.filter(|_| q.series_filter == "all")
     } else {
         // Only a multi-page filtered view needs a separate aggregate. Reuse
         // every predicate, including tag exclusions and descendant membership.

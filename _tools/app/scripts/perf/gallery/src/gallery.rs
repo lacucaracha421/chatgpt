@@ -104,18 +104,17 @@ fn first_paint(page: &library::Page, limit: usize, ready: &HashSet<PathBuf>) -> 
     }
     let started = std::time::Instant::now();
     let source = Images::catalog(page.items.iter().take(limit).cloned().collect());
-    let mut decoded = Vec::new();
-    for (i, item) in page.items.iter().take(limit).enumerate() {
-        if started.elapsed() >= Duration::from_millis(12) {
-            break;
-        }
-        if item.preparation == 0 && !ready.contains(&item.thumbnail) {
-            if let Ok(image) = loader::decode(None, &source, i, false) {
-                decoded.push((i, image));
-            }
-        }
-    }
-    decoded
+    let missing: Vec<_> = page
+        .items
+        .iter()
+        .take(limit)
+        .enumerate()
+        .filter(|(_, item)| item.preparation == 0 && !ready.contains(&item.thumbnail))
+        .map(|(i, _)| i)
+        .collect();
+    loader::decode_batch(&source, &missing, || {
+        started.elapsed() >= Duration::from_millis(7)
+    })
 }
 
 fn display(
@@ -810,8 +809,17 @@ pub fn library(app: &Trial, root: PathBuf) {
                 }
             }
         }
+        let series_total =
+            (query.series_filter == "all" && !app.get_keep_position() && app.get_folders_ready())
+                .then(|| {
+                    app.get_folders()
+                        .iter()
+                        .find(|f| f.id.as_str() == query.folder_id)
+                        .map(|f| f.count)
+                })
+                .flatten();
         std::thread::spawn(move || {
-            let result = library::reload(&root, &query, loaded);
+            let result = library::reload(&root, &query, loaded, series_total);
             let mut initial = result
                 .as_ref()
                 .map(|p| first_paint(p, limit, &ready))

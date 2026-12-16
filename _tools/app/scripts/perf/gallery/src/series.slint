@@ -40,6 +40,7 @@ export global SeriesHub {
     in-out property <string> requested;
     in-out property <string> edit-group;
     in property <bool> staging;
+    in property <int> art-revision;
     out property <string> selected-group:at-root ? "" : current.kind=="group" ? current.id : current.group-id;
     in-out property <[SeriesOption]> choices;
     in-out property <image> photo;
@@ -276,7 +277,9 @@ export component SeriesShelf inherits Rectangle {
     in property <bool> available: true;
     in property <[int]> selection;
     callback shortcut(KeyEvent) -> EventResult;
-    private property <bool> ready: available && !SeriesHub.saving;
+    in property <bool> loading-series;
+    private property <bool> navigable: available && !SeriesHub.saving && (!loading-series || SeriesHub.staging);
+    private property <bool> ready: navigable && !loading-series;
     private property <bool> folded;
     private property <SeriesCard> current: SeriesHub.current;
     in property <[Folder]> folders;
@@ -310,8 +313,8 @@ export component SeriesShelf inherits Rectangle {
     private property <bool> show-suggestions: detail && current.kind=="extras" && SeriesHub.editable && SeriesHub.suggestions.length > 0;
     private property <length> suggestion-scroll;
     height: (expanded ? 187px : has-heading ? 40px : 0px) + (show-suggestions ? 40px : 0px) + filter-height;
-    private property <{start:int,stop:int,scope:string,available:bool,count:int}> range: {
-        start:first,stop:expanded ? end : 0,scope:scope + "|" + SeriesHub.filter,available:available,count:root.card-count
+    private property <{start:int,stop:int,scope:string,revision:int,count:int}> range: {
+        start:first,stop:expanded ? end : 0,scope:scope + "|" + SeriesHub.filter,revision:SeriesHub.art-revision,count:root.card-count
     };
     function load() {
         if self.visible && expanded && end > first {
@@ -329,7 +332,8 @@ export component SeriesShelf inherits Rectangle {
     changed safe-only => {drag.cancel();}
     changed ready => {if !ready {drag.cancel();}}
     function open(index:int, edit:bool) {
-        if !ready || index < 0 || index >= root.card-count {return;}
+        if !navigable || index < 0 || index >= root.card-count {return;}
+        if !ready && (edit || index>=SeriesHub.cards.length || SeriesHub.cards[index].kind=="proposal") {return;}
         if index>=SeriesHub.cards.length {root.pick(children[index - SeriesHub.cards.length]);return;}
         let item = SeriesHub.cards[index];
         if item.kind=="proposal" {SeriesHub.proposal-action("open",index);}
@@ -337,7 +341,7 @@ export component SeriesShelf inherits Rectangle {
         else {SeriesHub.select(item.kind,item.id);}
     }
     pure function siblings(a:int,b:int) -> bool {
-        if !SeriesHub.editable || min(a,b)<0 || max(a,b)>=root.card-count {return false;}
+        if !ready || !SeriesHub.editable || min(a,b)<0 || max(a,b)>=root.card-count {return false;}
         if max(a,b)>=SeriesHub.cards.length {return min(a,b)>=SeriesHub.cards.length && IndexTree.sortable;}
         let item = SeriesHub.cards[a];
         return item.kind != "proposal" && item.kind != "extras" && item.kind == SeriesHub.cards[b].kind && item.group-id == SeriesHub.cards[b].group-id;
@@ -412,7 +416,7 @@ export component SeriesShelf inherits Rectangle {
                 count:folder.count, cover:IndexTree.covers[source]} : SeriesHub.cards[slot];
             private property <bool> marked:drag.hovered == slot || (focus.has-focus && root.cursor == slot);
             x:slot*root.stride - root.offset; width:150px;
-            accessible-role:button; accessible-label:item.name + " 열기 " + item.count + "장"; accessible-enabled:root.ready;
+            accessible-role:button; accessible-label:item.name + " 열기 " + item.count + "장"; accessible-enabled:root.navigable;
             accessible-action-default=>{root.open(slot,false);}
             opacity:drag.dragging && drag.source == slot ? 0.5 : 1;
             if drag.target == slot: Rectangle {
@@ -470,7 +474,7 @@ export component SeriesShelf inherits Rectangle {
     }
     if root.expanded: Rectangle {x:16px; y:186px; width:root.viewport; height:1px; background:Graphite.border;}
     drag := FolderDrag {
-        x:16px; y:46px; width:root.viewport; height:132px; horizontal:true; enabled:root.expanded && root.ready;
+        x:16px; y:46px; width:root.viewport; height:132px; horizontal:true; enabled:root.expanded && root.navigable;
         stride:root.stride; span:150px; offset:root.offset; count:root.card-count; limit:root.limit;
         siblings(a,b)=>{root.siblings(a,b)}
         move-to(value)=>{root.scroll=value;}
@@ -478,6 +482,7 @@ export component SeriesShelf inherits Rectangle {
         context(i,x,y)=>{root.open(i,true);}
         lift(i)=>{root.cursor=i; focus.focus();}
         drop(a,b,after)=>{
+            if !root.ready {return;}
             if a>=SeriesHub.cards.length && b>=SeriesHub.cards.length {
                 IndexTree.reorder(root.folders[root.children[a - SeriesHub.cards.length]].id,
                     root.folders[root.children[b - SeriesHub.cards.length]].id,after);

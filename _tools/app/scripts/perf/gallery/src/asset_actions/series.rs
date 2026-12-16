@@ -208,6 +208,7 @@ fn present_with_art(app: &Trial, state: &State, prior: &Series) {
     ));
 }
 
+#[derive(Clone, Copy)]
 enum Art {
     Cover(usize, usize, usize),
     Reference(usize),
@@ -220,7 +221,8 @@ fn decode(app: &Trial, state: &State, work: Vec<(Art, Item)>) {
     let weak = app.as_weak();
     let owner = state.owner.clone();
     let safe = state.safe;
-    let version = if matches!(work.first(), Some((Art::Cover(..), _))) {
+    let shelf = matches!(work.first(), Some((Art::Cover(..), _)));
+    let version = if shelf {
         state.window.clone()
     } else {
         state.covers.clone()
@@ -230,13 +232,21 @@ fn decode(app: &Trial, state: &State, work: Vec<(Art, Item)>) {
     let target = ui.get_target().id.to_string();
     let scope = ui.get_filter().to_string();
     std::thread::spawn(move || {
-        for (kind, item) in work {
-            if version.load(Ordering::Relaxed) != generation {
+        let (kinds, items): (Vec<_>, Vec<_>) = work.into_iter().unzip();
+        let source = Images::catalog(items);
+        let ids: Vec<_> = (0..kinds.len()).collect();
+        let stale = || version.load(Ordering::Relaxed) != generation;
+        for batch in ids.chunks(if shelf { 8 } else { 1 }) {
+            if stale() {
                 return;
             }
-            let Ok(pixels) = loader::decode(None, &Images::catalog(vec![item]), 0, false) else {
+            let decoded: Vec<_> = loader::decode_batch(&source, batch, stale)
+                .into_iter()
+                .map(|(i, pixels)| (kinds[i], pixels))
+                .collect();
+            if decoded.is_empty() {
                 continue;
-            };
+            }
             let (owner, version, target, scope) = (
                 owner.clone(),
                 version.clone(),
@@ -253,35 +263,37 @@ fn decode(app: &Trial, state: &State, work: Vec<(Art, Item)>) {
                         return;
                     }
                     let ui = app.global::<SeriesHub>();
-                    let image = Image::from_rgb8(pixels);
-                    match kind {
-                        Art::Cover(i, slot, count) if ui.get_filter().as_str() == scope => {
-                            let cards = ui.get_cards();
-                            if let Some(mut row) = cards.row_data(i) {
-                                if slot == 0 {
-                                    row.cover = image.clone();
-                                }
-                                if count > 1 {
-                                    if row.mosaic.row_count() != count {
-                                        row.mosaic = rows((0..count).map(|_| Image::default()));
+                    for (kind, pixels) in decoded {
+                        let image = Image::from_rgb8(pixels);
+                        match kind {
+                            Art::Cover(i, slot, count) if ui.get_filter().as_str() == scope => {
+                                let cards = ui.get_cards();
+                                if let Some(mut row) = cards.row_data(i) {
+                                    if slot == 0 {
+                                        row.cover = image.clone();
                                     }
-                                    row.mosaic.set_row_data(slot, image);
+                                    if count > 1 {
+                                        if row.mosaic.row_count() != count {
+                                            row.mosaic = rows((0..count).map(|_| Image::default()));
+                                        }
+                                        row.mosaic.set_row_data(slot, image);
+                                    }
+                                    cards.set_row_data(i, row);
                                 }
-                                cards.set_row_data(i, row);
                             }
-                        }
-                        Art::Reference(i)
-                            if ui.get_target().id.as_str() == target
-                                && !ui.get_dialog().is_empty() =>
-                        {
-                            let refs = ui.get_refs();
-                            if let Some(mut row) = refs.row_data(i) {
-                                row.cover = image;
-                                refs.set_row_data(i, row);
+                            Art::Reference(i)
+                                if ui.get_target().id.as_str() == target
+                                    && !ui.get_dialog().is_empty() =>
+                            {
+                                let refs = ui.get_refs();
+                                if let Some(mut row) = refs.row_data(i) {
+                                    row.cover = image;
+                                    refs.set_row_data(i, row);
+                                }
                             }
+                            Art::Hero => ui.set_hero(image),
+                            _ => {}
                         }
-                        Art::Hero => ui.set_hero(image),
-                        _ => {}
                     }
                 })
                 .is_err()
@@ -309,10 +321,12 @@ fn publish_shelf(app: &Trial, st: &State, prior: &Series) {
             .filter(|e| !e.is_group && !e.extras)
             .map(card),
     ));
+    st.window.fetch_add(1, Ordering::Relaxed);
     present_with_art(app, st, prior);
+    ui.set_art_revision(ui.get_art_revision().wrapping_add(1));
 }
 
-fn sync(app: &Trial, library: &Library, shared: &Shared) -> SharedString {
+fn sync(app: &Trial, library: &Rc<Library>, shared: &Shared) -> SharedString {
     let Some(path) = library.root.clone() else {
         return Default::default();
     };
@@ -327,7 +341,7 @@ fn sync(app: &Trial, library: &Library, shared: &Shared) -> SharedString {
     let same = registered && st.owner == id.as_str() && safe == st.safe;
     let requested = ui.get_requested();
     ui.set_requested(Default::default());
-    if same && !app.get_keep_position() && !app.get_series_loading() {
+    if same && !app.get_keep_position() && (!app.get_series_loading() || ui.get_staging()) {
         // Keep the displayed shelf and its geometry until the matching
         // gallery page is ready. A later click can supersede this request.
         return requested;
@@ -395,7 +409,7 @@ fn sync(app: &Trial, library: &Library, shared: &Shared) -> SharedString {
         return Default::default();
     }
     ui.set_name(app.get_folder_name());
-    if !safe && app.get_allow_asset_edit() {
+    if same && !safe && app.get_allow_asset_edit() {
         tags::load(app, library, shared.clone(), generation);
     }
     let id = id.to_string();
@@ -403,33 +417,41 @@ fn sync(app: &Trial, library: &Library, shared: &Shared) -> SharedString {
     let weak = app.as_weak();
     let (send, recv) = futures_channel::oneshot::channel();
     let (early, preview) = futures_channel::oneshot::channel();
-    if !same && !safe {
-        let weak = app.as_weak();
-        let state = shared.clone();
-        slint::spawn_local(async move {
-            let Ok(data) = preview.await else { return };
-            let Some(app) = weak.upgrade() else { return };
-            let ui = app.global::<SeriesHub>();
-            let mut st = state.borrow_mut();
-            if generation != st.generation
-                || !ui.get_staging()
-                || app.get_private_mode()
-                || app.get_safe_only()
-                || app.get_folder_id() != app.get_series_id()
-            {
-                return;
-            }
-            st.data = data;
-            publish_shelf(&app, &st, &st.data);
-        })
-        .unwrap();
-    }
+    let (ranked, fallback) = futures_channel::oneshot::channel();
+    let library = library.clone();
     std::thread::spawn(move || {
-        let _ = send.send(library::series(&path, &id, safe, |data| {
-            let _ = early.send(data);
+        let mut stages = [early, ranked].into_iter();
+        let _ = send.send(library::series(&path, &id, safe, move |data| {
+            if let Some(stage) = stages.next() {
+                let _ = stage.send(data);
+            }
         }));
     });
     slint::spawn_local(async move {
+        if !same && !safe {
+            for (stage, rx) in [preview, fallback].into_iter().enumerate() {
+                let Ok(data) = rx.await else { break };
+                let Some(app) = weak.upgrade() else { return };
+                let ui = app.global::<SeriesHub>();
+                let mut st = state.borrow_mut();
+                if generation != st.generation {
+                    return;
+                }
+                if !ui.get_staging()
+                    || app.get_private_mode()
+                    || app.get_safe_only()
+                    || app.get_folder_id() != app.get_series_id()
+                {
+                    break;
+                }
+                let prior = std::mem::replace(&mut st.data, data);
+                publish_shelf(&app, &st, &prior);
+                drop(st);
+                if stage == 0 && app.get_allow_asset_edit() {
+                    tags::load(&app, &library, state.clone(), generation);
+                }
+            }
+        }
         let result = recv.await;
         let Some(app) = weak.upgrade() else {
             return;
@@ -484,7 +506,7 @@ fn select(app: &Trial, kind: &str, id: &str) {
     let ui = app.global::<SeriesHub>();
     if app.get_loading()
         || app.get_private_mode()
-        || app.get_series_loading()
+        || (app.get_series_loading() && !ui.get_staging())
         || ui.get_saving()
         || app.get_current() >= 0
         || app.get_series_id() != app.get_folder_id()
