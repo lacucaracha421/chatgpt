@@ -158,6 +158,7 @@ fn restore_window(app: &Trial, path: &Path, view: Option<PathBuf>) {
             }
             if app.global::<super::AssetActions>().get_saving()
                 || app.global::<super::Organizer>().get_saving()
+                || app.global::<super::Promotion>().get_saving()
                 || app.global::<super::Discovery>().get_saving()
                 || app.global::<super::SeriesHub>().get_saving()
                 || app.global::<super::Management>().get_saving()

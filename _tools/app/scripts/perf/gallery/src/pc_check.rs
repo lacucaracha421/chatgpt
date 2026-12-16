@@ -1186,6 +1186,105 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     app.invoke_navigate_back();
     assert!(!d.get_open());
 
+    let actions = app.global::<super::AssetActions>();
+    let rows = || slint::ModelRc::new(slint::VecModel::from(vec![0i32]));
+    hub.invoke_select("character".into(), next.id.clone());
+    wait_for(app, "character source", || {
+        !app.get_loading() && !app.get_series_loading()
+    })
+    .await;
+    assert_eq!(app.get_total(), 1);
+    app.set_info_open(true);
+    app.invoke_choose(0, false, false);
+    wait_for(app, "character actions", || app.get_facts_owner() == 0).await;
+    assert!(app
+        .get_facts()
+        .characters
+        .iter()
+        .any(|link| link.id == next.id && !link.reference));
+    capture(app, &folder.join("series-actions.jpg"));
+    actions.invoke_character_source("character-extras".into(), rows(), next.id.clone());
+    wait_for(app, "extras destination", || !actions.get_busy()).await;
+    assert!(!actions.get_safe_blocked(), "{}", actions.get_problem());
+    actions.invoke_submit();
+    wait_for(app, "move to extras", || {
+        !actions.get_busy() && !app.get_loading() && !app.get_series_loading()
+    })
+    .await;
+    assert!(actions.get_op().is_empty(), "{}", actions.get_problem());
+    app.set_info_open(false);
+    assert_eq!(hub.get_extras(), 1);
+    hub.invoke_select("extras".into(), "".into());
+    wait_for(app, "extras bucket", || {
+        !app.get_loading() && !app.get_series_loading()
+    })
+    .await;
+    assert_eq!(hub.get_current().kind, "extras");
+    assert_eq!(app.get_total(), 1);
+    hub.invoke_promote(rows());
+    let promo = app.global::<super::Promotion>();
+    wait_for(app, "promotion", || !promo.get_busy()).await;
+    assert!(promo.get_ready(), "{}", promo.get_problem());
+    promo.set_name("새별".into());
+    wait_for(app, "promotion photo", || {
+        promo.get_tiles().iter().any(|t| t.photo.size().width > 0)
+    })
+    .await;
+    capture(app, &folder.join("promotion.jpg"));
+    promo.invoke_run("submit".into(), -1);
+    wait_for(app, "new character", || {
+        !promo.get_busy() && !promo.get_saving()
+    })
+    .await;
+    assert!(promo.get_done(), "{}", promo.get_problem());
+    assert_eq!(promo.get_moved(), 1);
+    assert!(!promo.get_recognition());
+    capture(app, &folder.join("promotion-result.jpg"));
+    promo.invoke_run("visit".into(), -1);
+    wait_for(app, "promoted character", || {
+        !app.get_loading() && !app.get_series_loading()
+    })
+    .await;
+    assert_eq!(hub.get_current().name, "새별");
+    assert_eq!(hub.get_extras(), 0);
+    assert_eq!(app.get_total(), 1);
+
+    hub.invoke_select("all".into(), "".into());
+    wait_for(app, "series picker scope", || {
+        !app.get_loading() && !app.get_series_loading()
+    })
+    .await;
+    let index = (0..app.get_total())
+        .find(|&i| actions.invoke_asset_id(i) == asset)
+        .unwrap();
+    actions.invoke_begin(
+        "character".into(),
+        slint::ModelRc::new(slint::VecModel::from(vec![index])),
+    );
+    wait_for(app, "character picker", || !actions.get_busy()).await;
+    assert!(actions.get_can_create(), "{}", actions.get_problem());
+    capture(app, &folder.join("character-picker.jpg"));
+    actions.invoke_character_command("create".into(), -1);
+    actions.set_query("여울".into());
+    capture(app, &folder.join("character-create.jpg"));
+    actions.invoke_submit();
+    wait_for(app, "create from picker", || {
+        !actions.get_busy() && !app.get_loading() && !app.get_series_loading()
+    })
+    .await;
+    assert!(actions.get_op().is_empty(), "{}", actions.get_problem());
+    assert_eq!(hub.get_current().name, "여울");
+    actions.invoke_begin("character-remove".into(), rows());
+    wait_for(app, "remove character link", || !actions.get_busy()).await;
+    assert!(!actions.get_safe_blocked(), "{}", actions.get_problem());
+    actions.invoke_submit();
+    wait_for(app, "link removed", || {
+        !actions.get_busy() && !app.get_loading() && !app.get_series_loading()
+    })
+    .await;
+    assert!(actions.get_op().is_empty(), "{}", actions.get_problem());
+    assert_eq!(app.get_total(), 0);
+
     let parent = app
         .get_folders()
         .iter()

@@ -3,6 +3,7 @@ import { Action } from "controls.slint";
 
 import { ViewerTranslationList } from "viewer_actions.slint";
 
+export struct CharacterLink {id:string, name:string, extras:bool, reference:bool}
 export struct WorkLink {id:string, name:string, overview:string, summary:string}
 export global InspectorData {
     callback open-source(int);
@@ -29,6 +30,7 @@ export global Metadata {
 export struct Detail { artist: string, handle: string, published: string, file: string, collected: string, filename: string, kind: string }
 export struct PostImage { title: string, cover: image, active: bool }
 export struct Facts {
+    characters:[CharacterLink], sole-character:bool,
     works: [WorkLink], candidate-id: string, candidate: string, similarity: string, runner: string, references:[PostImage],
     source: string, source-label: string, folders: string, artist-id: string,
     artist-name: string, handle: string, artist-count: int,
@@ -266,6 +268,8 @@ export component Inspector inherits Rectangle {
     in property <string> title;
     in property <Detail> detail;
     in property <Facts> facts;
+    in property <bool> classification;
+    callback classify(string,string);
     in property <bool> copied;
     in property <bool> pending;
     in property <bool> failed;
@@ -447,8 +451,42 @@ export component Inspector inherits Rectangle {
                 translation := ViewerTranslationList {
                     x: 0px; y: primary.y + primary.height; width: parent.width; viewing: root.viewing && !root.masked;
                 }
+                assignments := Rectangle {
+                    x: 0px; y: translation.y + translation.height + 8px;
+                    visible: root.classification && root.ready;
+                    height: self.visible ? 44px + (root.facts.characters.length == 0 ? 32px : root.facts.characters.length*66px) : 0px;
+                    Text {x:0px;y:0px;height:32px;color:Graphite.ink;font-weight:600;vertical-alignment:center;text:"캐릭터";}
+                    Action {
+                        x:parent.width - 96px;y:0px;width:96px;height:30px;label:"캐릭터 지정";busy:Metadata.editing;
+                        trigger=>{root.classify("character","");} shortcut(e)=>{root.shortcut(e)}
+                    }
+                    if root.facts.characters.length == 0: Text {
+                        x:0px;y:34px;height:30px;text:"미정리";color:Graphite.secondary;vertical-alignment:center;
+                    }
+                    if root.facts.characters.length == 0: Action {
+                        x:parent.width - 96px;y:34px;width:96px;height:30px;label:"기타로 이동";busy:Metadata.editing;
+                        trigger=>{root.classify("character-extras","");} shortcut(e)=>{root.shortcut(e)}
+                    }
+                    for link[i] in root.facts.characters: Rectangle {
+                        y:34px + i*66px;height:64px;
+                        Text {x:0px;y:0px;height:26px;text:link.name;color:Graphite.ink;vertical-alignment:center;overflow:elide;}
+                        if link.reference: Text {
+                            x:0px;y:26px;height:30px;text:"참조 이미지 · 캐릭터 편집에서 해제";
+                            color:Graphite.muted;vertical-alignment:center;font-size:Graphite.meta;overflow:elide;
+                        }
+                        if !link.reference: HorizontalLayout {
+                            x:0px;y:26px;height:30px;spacing:2px;
+                            Action {label:"변경";busy:Metadata.editing;trigger=>{root.classify("character-correct",link.id);}shortcut(e)=>{root.shortcut(e)}}
+                            Action {label:link.extras?"기타에서 빼기":"지정 해제";busy:Metadata.editing;trigger=>{root.classify("character-remove",link.id);}shortcut(e)=>{root.shortcut(e)}}
+                            if !link.extras && root.facts.sole-character: Action {
+                                label:"기타로 이동";busy:Metadata.editing;trigger=>{root.classify("character-extras",link.id);}shortcut(e)=>{root.shortcut(e)}
+                            }
+                        }
+                    }
+                    Rectangle {height:1px;y:parent.height - 1px;background:Graphite.border;}
+                }
                 artist := Text {
-                    x: 0px; y: translation.y + translation.height + 16px;
+                    x: 0px; y: assignments.y + assignments.height + 8px;
                     width: parent.width - (root.show-edit ? 36px : 0px); height: max(22px, self.preferred-height);
                     text: root.failed ? "정보를 불러올 수 없어요" : root.pending ? "" :
                         root.facts.artist-name != "" ? root.facts.artist-name : root.has-artist && root.library ? "작가 미상" : root.detail.artist;

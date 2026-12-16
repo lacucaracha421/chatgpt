@@ -51,6 +51,13 @@ export global SeriesHub {
     in-out property <string> dialog;
     in-out property <string> problem;
     in-out property <SeriesCard> target;
+    in property <[SeriesOption]> suggestions;
+    in property <string> suggested-tag;
+    callback suggest(int);
+    callback extras-scope(string);
+    callback arrived();
+    callback promote([int]);
+    callback show-character(string);
     callback select(string,string);
     callback back();
     pure callback search(string,string,[SeriesOption],[SeriesCard]) -> [int];
@@ -94,6 +101,7 @@ component SeriesButton inherits Action {
 export component SeriesShelf inherits Rectangle {
     in property <bool> safe-only;
     in property <bool> available: true;
+    in property <[int]> selection;
     callback shortcut(KeyEvent) -> EventResult;
     private property <bool> ready: available && !SeriesHub.saving;
     private property <bool> folded;
@@ -115,14 +123,16 @@ export component SeriesShelf inherits Rectangle {
     private property <length> action-width: SeriesHub.editable ? (small ? 104px : 302px) : 36px;
     private property <length> group-offset: clamp(group-scroll,0px,max(0px,SeriesHub.groups.length*108px - tabs.width));
     clip: true;
-    height: expanded ? 284px : 80px;
+    private property <bool> show-suggestions: SeriesHub.editable && SeriesHub.suggestions.length > 0;
+    private property <length> suggestion-scroll;
+    height: (expanded ? 284px : 80px) + (show-suggestions ? 40px : 0px);
     private property <{start:int,stop:int,scope:string,available:bool,count:int}> range: {
         start:first,stop:expanded ? end : 0,scope:scope + "|" + SeriesHub.filter,available:available,count:SeriesHub.cards.length
     };
     function load() {if expanded && available && end > first {SeriesHub.visible-range(first,end);}}
     init=>{load();}
     changed range=>{load();}
-    changed scope => {scroll = 0px; cursor = 0; drag.cancel();}
+    changed scope => {suggestion-scroll = 0px; scroll = 0px; cursor = 0; drag.cancel();}
     changed safe-only => {drag.cancel();}
     changed ready => {if !ready {drag.cancel();}}
     function open(index:int, edit:bool) {
@@ -184,7 +194,7 @@ export component SeriesShelf inherits Rectangle {
             }
         }
     }
-    if SeriesHub.editable: SeriesButton {
+    if SeriesHub.editable && root.current.kind != "extras": SeriesButton {
         x:parent.width - root.action-width - 12px; y:5px; width:root.small ? 32px : 112px;
         label:"캐릭터 만들기"; icon:"M8 2V14 M2 8H14"; icon-only:root.small; enabled:root.ready;
         trigger=>{SeriesHub.ask("create");} shortcut(e)=>{root.shortcut(e)}
@@ -264,6 +274,32 @@ export component SeriesShelf inherits Rectangle {
         context(i,x,y)=>{root.open(i,true);}
         lift(i)=>{root.cursor=i; focus.focus();}
         drop(a,b,after)=>{SeriesHub.reorder(a,b,after);}
+    }
+    if root.show-suggestions: Rectangle {
+        x:12px; y:parent.height - 80px; width:parent.width - 24px; height:40px;
+        Text {x:0px; width:134px; text:"자동 태그가 읽은 이름"; color:Graphite.secondary; vertical-alignment:center; font-size:Graphite.meta;}
+        strip := Rectangle {
+            x:134px;width:parent.width - self.x;clip:true;
+            property <length> limit:max(0px, SeriesHub.suggestions.length * 156px - self.width);
+            TouchArea {
+                scroll-event(e)=>{
+                    if strip.limit<=0px {return reject;}
+                    root.suggestion-scroll=clamp(root.suggestion-scroll - (e.delta-x!=0px?e.delta-x:e.delta-y),0px,strip.limit);
+                    return accept;
+                }
+                for item[i] in SeriesHub.suggestions:SeriesButton {
+                    x:i*156px - min(strip.limit,root.suggestion-scroll);width:152px;y:5px;
+                    label:item.name;enabled:root.ready;active:SeriesHub.suggested-tag==item.id;
+                    trigger=>{SeriesHub.suggest(i);} shortcut(e)=>{root.shortcut(e)}
+                }
+            }
+        }
+    }
+    if root.current.kind == "extras" && SeriesHub.editable: SeriesButton {
+        x:parent.width - root.action-width - 12px; y:5px; width:root.small ? 32px : 112px;
+        label:"캐릭터로";icon:"M8 2V14 M2 8H14";icon-only:root.small;
+        active:true;enabled:root.ready && root.selection.length>0 && root.selection.length<=200;
+        trigger=>{SeriesHub.promote(root.selection);} shortcut(e)=>{root.shortcut(e)}
     }
     Rectangle {
         y:parent.height - 40px; height:40px; clip:true;

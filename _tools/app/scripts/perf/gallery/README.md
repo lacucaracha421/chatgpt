@@ -440,8 +440,24 @@ show a preview before saving. Conversion also requires the character name.
 
 Within a series, choose 시리즈 관리 from the image menu or the selection
 bar to create a manual character, add references, set a character portrait
-or series hero, or change exclusions. Use C for the existing character
-assignment picker. For characters with automatic recognition enabled,
+or series hero, or change exclusions. Press C to assign a character.
+Click a match to assign it, or Ctrl-click several matches and confirm.
+Clear the series filter to search across series. The picker keeps recent
+choices for this session and can create a manual character from a folder
+or a series overview. In a container, select or create a child series first.
+
+In the inspector or character selection bar, use 오분류 수정 to correct
+a mistake. Removing a link alone records no negative judgment. Remove
+or replace active references in character settings first.
+
+Open a 기타 card and select images, or choose an automatic name suggestion
+to select its matches. If some matches are outside the displayed results,
+the dialog previews the proposed set directly. Review up to 200 images,
+choose 캐릭터로, check the name, group, portrait and up to 25 references.
+Five or more references enable recognition. The result offers a separate
+refresh for older unclassified images when recognition is enabled.
+
+For characters with automatic recognition enabled,
 open a reference to inspect the detected people and select the intended
 person. Suggested references can be reviewed before saving. Automatic
 reinforcement can be acknowledged or undone while its record is current.
@@ -637,7 +653,8 @@ The check also exercises a generated preview and a view preference round trip.
 With `home-account`, the PC check uses a disposable catalog for folder and
 album drops, importing a generated file and creating an empty album.
 The same check registers a series, creates and groups characters, opens
-a reference and restores an excluded item.
+a reference, restores an excluded item, moves an image to 기타, promotes
+it and tests creation and link removal from the picker.
 Verify a physical Explorer drag separately.
 
 ## Check restore and optional audio

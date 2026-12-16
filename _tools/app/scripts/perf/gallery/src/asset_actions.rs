@@ -6,6 +6,7 @@ use std::{cell::RefCell, collections::HashSet, path::PathBuf, rc::Rc, sync::Arc,
 
 pub(crate) mod editing;
 mod management;
+mod picker;
 mod series;
 pub(super) mod transfer;
 
@@ -62,10 +63,15 @@ struct Picker {
     visible: Vec<usize>,
     chosen: Vec<usize>,
     artist: Option<String>,
+    characters: picker::Characters,
 }
 
 impl Picker {
     fn filter(&mut self, ui: &AssetActions, query: &str) {
+        if ui.get_characters() {
+            self.filter_characters(ui, query);
+            return;
+        }
         let q = query.trim().to_lowercase();
         self.artist = None;
         self.visible = self
@@ -115,18 +121,11 @@ impl Picker {
         ui.set_problem(Default::default());
         self.artist = None;
         if let Some(&i) = self.visible.get(index) {
-            if op == "character" {
-                if let Some(p) = self.chosen.iter().position(|&x| x == i) {
-                    self.chosen.remove(p);
-                } else if (self.chosen.len() + 1) * self.ids.len() > 200 {
-                    ui.set_problem("에셋 수와 캐릭터 수를 곱한 값이 200 이하여야 해요".into());
-                    return;
-                } else {
-                    self.chosen.push(i);
-                }
-            } else {
-                self.chosen = vec![i];
+            if ui.get_characters() {
+                self.toggle_character(ui, i);
+                return;
             }
+            self.chosen = vec![i];
         } else if op == "artist" && !ui.get_query().trim().is_empty() {
             self.chosen.clear();
             self.artist = Some(ui.get_query().trim().to_owned());
@@ -141,15 +140,6 @@ impl Picker {
         }
         match op.as_str() {
             "album-remove" => (!self.album.is_empty()).then(|| self.album.clone()),
-            "character" if !self.chosen.is_empty() => {
-                let mut values = Vec::new();
-                for &i in &self.chosen {
-                    values.extend(
-                        serde_json::from_str::<Vec<serde_json::Value>>(&self.entries[i].0).ok()?,
-                    );
-                }
-                serde_json::to_string(&values).ok()
-            }
             "album-add" | "folder-move" | "artist" => {
                 self.chosen.first().map(|&i| self.entries[i].0.clone())
             }
@@ -170,6 +160,7 @@ fn dismiss(app: &Trial, state: &Shared) {
         generation,
         ..Default::default()
     });
+    picker::reset(&ui);
     ui.set_op(Default::default());
     ui.set_busy(false);
     ui.set_names(Default::default());
@@ -338,9 +329,13 @@ pub fn attach(
     crate::organizer::attach(app, root.clone(), move || get(), recognition);
     let get = writer.clone();
     crate::discovery::attach(app, root.clone(), move || get());
+    let get = writer.clone();
+    crate::promotion::attach(app, root.clone(), move || get());
     let weak = app.as_weak();
     app.global::<crate::Organizer>().on_discover(move |scope| {
-        weak.unwrap().global::<crate::Discovery>().invoke_show(scope);
+        weak.unwrap()
+            .global::<crate::Discovery>()
+            .invoke_show(scope);
     });
     let weak = app.as_weak();
     app.global::<crate::Discovery>().on_updated(move || {
@@ -389,6 +384,7 @@ pub fn attach(
     series::attach(app, library.clone(), references);
     transfer::attach(app, library.clone());
     let state = Shared::default();
+    picker::attach(app, state.clone(), library.clone());
     let ui = app.global::<AssetActions>();
     let (weak, p) = (app.as_weak(), state.clone());
     ui.on_cancel(move || dismiss(&weak.unwrap(), &p));
@@ -411,6 +407,16 @@ pub fn attach(
             || !ui.get_op().is_empty()
             || rows.row_count() == 0
         {
+            return;
+        }
+        if picker::handles(&op) {
+            let current = app.global::<crate::SeriesHub>().get_current();
+            let source = if op == "character-correct" || op == "character-remove" {
+                current.id
+            } else {
+                SharedString::default()
+            };
+            ui.invoke_character_source(op, rows, source);
             return;
         }
         if op == "copy" {
@@ -504,6 +510,11 @@ pub fn attach(
         }
         if p.session != app.get_session() {
             ui.set_problem("목록이 바뀌었어요. 다시 선택해 주세요.".into());
+            return;
+        }
+        if ui.get_characters() {
+            drop(p);
+            picker::submit(&app, &library, state.clone());
             return;
         }
         let mut op = ui.get_op().to_string();

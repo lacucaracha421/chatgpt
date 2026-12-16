@@ -9,6 +9,7 @@ pub struct Facts {
     pub works: Vec<(String, String, String, String)>,
     pub suggestion: Option<Suggestion>,
     pub folders: Vec<(String, String, String)>,
+    pub characters: Vec<(String, String, bool, bool)>,
     pub artist_id: String,
     pub artist_name: String,
     pub handle: String,
@@ -115,7 +116,7 @@ pub(super) fn source_url(value: &str) -> String {
     }
 }
 
-pub fn facts(root: &Path, id: &str, safe_only: bool) -> Result<Facts, String> {
+pub fn facts(root: &Path, id: &str, safe_only: bool, series: &str) -> Result<Facts, String> {
     let root = local_root(root)?;
     let (mut conn, _guards) = open(&root)?;
     // Read the selection and its artist from the same snapshot, even if the
@@ -161,6 +162,27 @@ pub fn facts(root: &Path, id: &str, safe_only: bool) -> Result<Facts, String> {
                 .collect::<rusqlite::Result<_>>()
         })
         .map_err(|_| CATALOG_ERROR)?;
+    if !series.is_empty() && !safe_only {
+        result.characters = tx
+            .prepare(
+                "WITH links(id,reference) AS (
+                SELECT target_id,0 FROM character_relations WHERE asset_id=?1
+                UNION ALL SELECT target_id,1 FROM character_references WHERE asset_id=?1
+                UNION ALL SELECT target_id,1 FROM character_learned_references WHERE asset_id=?1
+             )
+             SELECT t.id,t.display_name,t.role='extras',MAX(l.reference)
+             FROM links l JOIN character_targets t ON t.id=l.id
+             WHERE t.series_classification_id=?2 GROUP BY t.id
+             ORDER BY t.role='extras',t.display_name,t.id",
+            )
+            .and_then(|mut q| {
+                q.query_map([id, series], |r| {
+                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+                })?
+                .collect::<rusqlite::Result<_>>()
+            })
+            .map_err(|_| CATALOG_ERROR)?;
+    }
     result.works = linked_works(&tx, id).unwrap_or_default();
     if result.artist_id.is_empty() {
         result.suggestion = suggestion(&root, &tx, id, &eligible);

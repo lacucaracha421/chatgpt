@@ -29,6 +29,8 @@ import { Organizer, OrganizeOption, OrganizerDialog, OrganizerBar } from "organi
 export { Organizer, OrganizeOption }
 import { Discovery, DiscoveryTile, DiscoveryDialog } from "discovery.slint";
 export { Discovery, DiscoveryTile }
+import { Promotion, PromotionTile, PromotionDialog } from "promotion.slint";
+export { Promotion, PromotionTile }
 import { StyleImage, ArtistHub, ArtistStrip, ArtistDialog } from "artists.slint";
 import { ViewerActions, ViewerLine } from "viewer_actions.slint";
 export { StyleImage, ArtistHub, ViewerActions, ViewerLine }
@@ -39,8 +41,8 @@ import { FolderShelf } from "folder_shelf.slint";
 import { Transfer, TransferLayer } from "transfer.slint";
 import { Management, ManagementLayer } from "management.slint";
 export { AssetActions, Management, Transfer, Metadata, InspectorData }
-export { WorkLink }
-import { Metadata, InspectorData, WorkLink, Inspector, Detail, Facts, PostImage, TagChip } from "inspector.slint";
+export { WorkLink, CharacterLink }
+import { Metadata, InspectorData, WorkLink, CharacterLink, Inspector, Detail, Facts, PostImage, TagChip } from "inspector.slint";
 import { Palette, MatchRow } from "palette.slint";
 export { Detail, Facts, MatchRow, PostImage, TagChip, TagFilter }
 import { FolderIndex, Folder, TreeRow, IndexTree } from "folder_index.slint";
@@ -78,7 +80,7 @@ export component Trial inherits Window {
     in property <bool> can-play-drop;
     in-out property <bool> drop-video;
     callback play-drop-video(string);
-    out property <bool> can-drop: cleanup-page == 0 && !more-menu && !Discovery.open && Organizer.mode == "" && SeriesHub.dialog == "" && menu-index < 0 && !options-open && Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && AssetActions.op == "" && !works-open && !work-dialog && !home-open && !find-open && !private-mode && !loading && !catalog-error && current < 0 && !drop-open;
+    out property <bool> can-drop: cleanup-page == 0 && !more-menu && !Promotion.open && !Discovery.open && Organizer.mode == "" && SeriesHub.dialog == "" && menu-index < 0 && !options-open && Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && AssetActions.op == "" && !works-open && !work-dialog && !home-open && !find-open && !private-mode && !loading && !catalog-error && current < 0 && !drop-open;
     changed can-drop => { if (!can-drop) { hover-drop = false; } }
     public function begin-drop() {
         cancel-peek();
@@ -457,6 +459,7 @@ export component Trial inherits Window {
     callback request-folders();
     callback sync-series();
     callback series-selection([int]);
+    callback mark-extras([int]);
     callback register-series(string,string);
     in-out property <string> series-id;
     in-out property <bool> series-loading;
@@ -705,6 +708,7 @@ export component Trial inherits Window {
         else if op == "all" {select-page();}
         else if op == "refresh" {folders-ready = false; request-counts(); reload-assets();}
         else if op == "compare-video" {show-cleanup(2);}
+        else if op == "promote" && in-series {SeriesHub.promote(rows);}
         else if op == "series" && in-series {series-selection(rows);}
         else {AssetActions.begin(op,rows);}
     }
@@ -875,6 +879,7 @@ export component Trial inherits Window {
     public function toggle-privacy() {
         more-menu=false;
         if !private-mode {suspend-cleanup();}
+        if Promotion.open {Promotion.close();}
         if Discovery.open {Discovery.close();}
         Organizer.dismiss();
         SeriesHub.close();
@@ -971,7 +976,7 @@ export component Trial inherits Window {
     in-out property <image> peek-image;
     private property <length> anchor-x;
     private property <length> anchor-y;
-    private property <bool> can-peek: cleanup-page == 0 && !more-menu && !Discovery.open && Organizer.mode == "" && SeriesHub.dialog == "" && Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && AssetActions.op == "" && !works-open && !work-dialog && !home-open && !find-open && !overview-open && current < 0 && !private-mode && !drop-open && !loading && !catalog-error && !options-open && menu-index < 0;
+    private property <bool> can-peek: cleanup-page == 0 && !more-menu && !Promotion.open && !Discovery.open && Organizer.mode == "" && SeriesHub.dialog == "" && Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && AssetActions.op == "" && !works-open && !work-dialog && !home-open && !find-open && !overview-open && current < 0 && !private-mode && !drop-open && !loading && !catalog-error && !options-open && menu-index < 0;
     out property <bool> peeking: can-peek && peek-id >= 0 && peek-image.width > 0;
     callback peek(int);
     changed can-peek => { if (!can-peek) { cancel-peek(); } }
@@ -1059,6 +1064,7 @@ export component Trial inherits Window {
             else {show-cleanup(0);}
             return;
         }
+        if Promotion.open {if Promotion.picking {Promotion.picking=false;} else if !Promotion.saving {Promotion.close(); keys.focus();} return;}
         if Discovery.open {
             if Discovery.zoom || Discovery.picker != "" {Discovery.run("back",0);}
             else if !Discovery.saving {Discovery.close();keys.focus();}
@@ -1124,7 +1130,7 @@ export component Trial inherits Window {
                 else if event.text==Key.Tab {return reject;}
                 return accept;
             }
-            if ArtistHub.dialog != "" || SeriesHub.dialog != "" || Discovery.open || Organizer.mode != "" {
+            if ArtistHub.dialog != "" || SeriesHub.dialog != "" || Promotion.open || Discovery.open || Organizer.mode != "" {
                 if event.text == Key.F8 {root.toggle-privacy();}
                 else if event.text == Key.Escape {root.navigate-back();}
                 return accept;
@@ -1516,6 +1522,7 @@ export component Trial inherits Window {
         shortcut(e) => {root.nav-key(e)}
     }
     series-shelf := SeriesShelf {
+        selection: root.marked-indices;
         x: grid.x; y: folder-shelf.y; width: grid.width;
         visible: root.grid-visible && root.in-series && !root.private-mode;
         available: !root.loading && !root.folder-saving && !root.series-loading && !SeriesHub.saving;
@@ -1731,7 +1738,7 @@ export component Trial inherits Window {
     }
     if root.marked-count > 0 && !root.private-mode && root.grid-visible && root.current < 0 && !root.loading: AssetBar {
         x: grid.x + (grid.width - self.width) / 2; y: grid.y + grid.height - 52px;
-        width: min(666px,grid.width - 12px);
+        width: min(root.in-series ? 990px : 666px,grid.width - 12px);
         count: root.marked-count; total: root.total; editable: root.allow-asset-edit;
         video-count:Recovery.videos(root.marked-indices,root.video-lengths);
         folders: true; series: root.in-series && SeriesHub.editable;
@@ -1808,6 +1815,12 @@ export component Trial inherits Window {
         open-marked(i) => {root.subset-position = i; root.open-at(root.marked-indices[i]);}
         clear-marks => {root.clear-selection(); keys.focus();}
         toggle-like => {root.asset-command(root.likes[root.info-index] ? "unlike" : "like",root.info-index);}
+        classification: root.in-series && SeriesHub.editable && SeriesHub.filter != "excluded" && !root.post-mode && !root.series-loading;
+        classify(op,id) => {
+            if root.reveal-info && root.facts-owner == root.info-index {
+                AssetActions.character-source(op,[root.info-index],id);
+            }
+        }
         facts: root.facts;
         siblings: root.siblings;
         tags: root.tags;
@@ -2243,6 +2256,9 @@ export component Trial inherits Window {
             x: (i + 1) * 12px; y: 0px; width: 12px; height: 12px;
             background: mod(floor(root.probe-step / Math.pow(2, i)), 2) == 1 ? white : black;
         }
+    }
+    if Promotion.open && !root.private-mode: PromotionDialog {
+        privacy=>{root.toggle-privacy();}
     }
     if Discovery.open && !root.private-mode: DiscoveryDialog {
         privacy=>{root.toggle-privacy();}

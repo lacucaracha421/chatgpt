@@ -710,6 +710,7 @@ pub fn library(app: &Trial, root: PathBuf) {
                     &previous,
                     references,
                 );
+                app.global::<crate::SeriesHub>().invoke_arrived();
             });
         });
     });

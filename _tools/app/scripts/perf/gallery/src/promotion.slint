@@ -1,0 +1,193 @@
+import { Graphite } from "graphite.slint";
+import { Action } from "controls.slint";
+import { ListView } from "std-widgets.slint";
+
+export struct PromotionTile { photo:image, checked:bool, cover:bool }
+export global Promotion {
+    in property <bool> open;
+    in property <bool> busy;
+    in property <bool> saving;
+    in property <bool> ready;
+    in property <bool> uncertain;
+    in property <bool> done;
+    in property <bool> recognition;
+    in property <int> count;
+    in property <int> moved;
+    in property <int> reference-count;
+    in property <int> group-index;
+    in property <[string]> groups;
+    in property <[PromotionTile]> tiles;
+    in property <string> group-note;
+    in property <string> notice;
+    in property <string> problem;
+    in-out property <string> name;
+    in-out property <bool> picking;
+    callback show(string,string,[string],string);
+    callback run(string,int);
+    callback visible-range(int,int);
+    callback close();
+    callback updated();
+    callback visit(string);
+}
+
+component Copy inherits Text {
+    vertical-alignment:center; color:Graphite.secondary; font-size:Graphite.body;
+    overflow:elide;
+}
+
+component Tool inherits Action {
+    height:34px; busy:Promotion.busy;
+}
+
+component PromotionPhotos inherits Flickable {
+    callback handle(KeyEvent)->EventResult;
+    private property <int> cols:max(1,floor((self.width + 8px)/80px));
+    private property <length> tile:(self.width + 8px)/cols - 8px;
+    private property <length> stride:tile*4/3 + 8px;
+    content-width:self.width;
+    content-height:max(self.height,ceil(Promotion.tiles.length/cols)*stride - 8px);
+    private property <int> first:floor(clamp(-self.content-y,0px,self.content-height - self.height)/stride)*cols;
+    private property <int> end:min(Promotion.tiles.length,first + (ceil(self.height/stride) + 1)*cols);
+    private property <{a:int,b:int}> range:{a:first,b:end};
+    changed range=>{if end>first {Promotion.visible-range(first,end);}}
+    init=>{if end>first {Promotion.visible-range(first,end);}}
+    for i in max(0,root.end - root.first):Rectangle {
+        private property <int> index:root.first + i;
+        private property <PromotionTile> item:Promotion.tiles[index];
+        x:mod(index,root.cols)*(root.tile + 8px);y:floor(index/root.cols)*root.stride;
+        width:root.tile;height:root.stride - 8px;
+        background:Graphite.surface;border-radius:Graphite.tile-radius;clip:true;
+        border-width:1px;border-color:item.checked?Graphite.accent:Graphite.strong;
+        Image {
+            x:1px;y:1px;width:parent.width - 2px;height:parent.height - 2px;
+            source:parent.item.photo; image-fit:cover;opacity:parent.item.checked?1:0.62;
+        }
+        Action {
+            label:"이미지 "+(parent.index+1)+" 레퍼런스";icon-only:true;
+            accessible-checkable:true;accessible-checked:parent.item.checked;
+            background:transparent;busy:!Promotion.ready || Promotion.busy;
+            trigger=>{Promotion.run("reference",parent.index);}
+            shortcut(e)=>{root.handle(e)}
+        }
+        if item.checked:Rectangle {
+            x:5px;y:parent.height - 22px;width:17px;height:17px;border-radius:Graphite.mark-radius;
+            background:Graphite.accent;
+            Path {width:13px;height:13px;viewbox-width:16;viewbox-height:16;
+                commands:"M2 8L6 12L14 4";fill:transparent;stroke:Graphite.on-accent;stroke-width:2px;}
+        }
+        Tool {
+            x:4px;y:4px;width:44px;height:26px;label:"대표";checkable:true;active:parent.item.cover;
+            accessible-label:"이미지 "+(parent.index+1)+" 대표 이미지로";
+            enabled:Promotion.ready;
+            background:self.active?Graphite.selected:Graphite.bg;
+            border-color:self.active?Graphite.accent:Graphite.strong;
+            trigger=>{Promotion.run("cover",parent.index);}shortcut(e)=>{root.handle(e)}
+        }
+    }
+}
+
+export component PromotionDialog inherits Rectangle {
+    callback privacy();
+    background:#0008;
+    private property <string> group:Promotion.groups.length>0?Promotion.groups[Promotion.group-index]:"";
+    function dismiss(){
+        if Promotion.picking {Promotion.picking=false;}
+        else if !Promotion.saving {Promotion.close();}
+    }
+    function key(e:KeyEvent)->EventResult {
+        if e.text==Key.F8 {privacy();return accept;}
+        if e.text==Key.Escape {dismiss();return accept;}
+        return reject;
+    }
+    keys:=FocusScope {width:0px;key-pressed(e)=>{root.key(e)}}
+    private property <bool> finished:Promotion.done;
+    changed finished=>{if finished {keys.focus();}}
+    TouchArea {clicked=>{root.dismiss();}scroll-event(_)=>{return accept;}}
+    panel:=Rectangle {
+        width:min(parent.width - 32px,652px);
+        height:min(parent.height - 32px,Promotion.done?326px:600px);
+        border-width:1px;border-color:Graphite.strong;border-radius:Graphite.dialog-radius;background:Graphite.panel;
+        TouchArea {clicked=>{keys.focus();}scroll-event(_)=>{return accept;}}
+        Copy {x:20px;y:8px;height:40px;text:Promotion.done?"캐릭터를 만들었어요":"캐릭터로";font-size:Graphite.heading;color:Graphite.ink;font-weight:600;}
+        if !Promotion.done:Rectangle {
+            x:20px;y:52px;width:parent.width - 40px;height:parent.height - 146px;
+            private property <length> field:(self.width - 12px)/2;
+            Copy {x:0px;y:0px;height:24px;width:parent.field;text:"이름";font-size:Graphite.label;}
+            Copy {x:parent.field + 12px;y:0px;height:24px;width:parent.field;text:"그룹";font-size:Graphite.label;}
+            Rectangle {
+                x:0px;y:26px;height:36px;width:parent.field;background:Graphite.bg;
+                border-width:1px;border-color:input.has-focus?Graphite.focus:Graphite.strong;border-radius:Graphite.control-radius;
+                init=>{input.focus();if Promotion.uncertain {input.select-all();}}
+                TouchArea {clicked=>{input.focus();}}
+                Rectangle {
+                    x:10px;width:parent.width - 20px;clip:true;
+                    input:=TextInput {
+                        single-line:true;read-only:Promotion.saving || Promotion.picking;
+                        text<=>Promotion.name;accessible-label:"캐릭터 이름";color:Graphite.ink;
+                        vertical-alignment:center;selection-foreground-color:Graphite.on-accent;selection-background-color:Graphite.accent;
+                        key-pressed(e)=>{
+                            if self.preedit-text!="" && (e.text==Key.Return || e.text==Key.Escape) {return accept;}
+                            return root.key(e);
+                        }
+                    }
+                }
+            }
+            Tool {x:parent.field + 12px;y:26px;height:36px;width:parent.field;
+                label:Promotion.ready?root.group:"";icon:"M3 6L8 11L13 6";enabled:Promotion.ready;
+                background:Graphite.control;
+                trigger=>{keys.focus();Promotion.picking=true;}shortcut(e)=>{root.key(e)}}
+            if Promotion.uncertain:Copy {x:0px;y:64px;height:22px;text:"한국어 이름 불확실 · 확인 필요";font-size:Graphite.meta;color:Graphite.muted;}
+            Copy {x:0px;y:90px;height:28px;text:"레퍼런스   "+Promotion.reference-count+"장   ·   5장부터 자동 인식";font-weight:600;}
+            PromotionPhotos {
+                x:0px;y:124px;width:parent.width;height:max(1px,parent.height - 184px);
+                handle(e)=>{root.key(e)}
+            }
+            Copy {
+                x:0px;y:parent.height - 54px;height:24px;width:parent.width;
+                text:"고른 "+Promotion.count+"장이 기타에서 "+(Promotion.name==""?"새 캐릭터":Promotion.name+(Promotion.group-index>0?" ("+root.group+")":""))+"로 옮겨집니다.";
+            }
+            Copy {x:0px;y:parent.height - 30px;height:24px;width:parent.width;color:Graphite.muted;font-size:Graphite.label;
+                text:Promotion.reference-count>=5?"새로 들어오는 이미지부터 자동 인식합니다.":"레퍼런스가 5장 미만이라 수동으로 시작합니다.";}
+        }
+        if Promotion.done:Rectangle {
+            x:20px;y:52px;width:parent.width - 40px;height:parent.height - 144px;
+            Copy {x:0px;y:0px;height:32px;width:parent.width;text:Promotion.name;color:Graphite.ink;font-weight:600;}
+            Copy {x:0px;y:38px;height:28px;text:"기타에서 "+Promotion.moved+"장을 옮겼어요.";}
+            Copy {x:0px;y:66px;height:28px;text:Promotion.recognition?"자동 인식 켜짐":"수동으로 시작 (레퍼런스 "+Promotion.reference-count+"/5)";}
+            Copy {x:0px;y:104px;height:32px;width:parent.width;text:Promotion.group-note;color:Graphite.orange;}
+            Copy {x:0px;y:140px;height:32px;width:parent.width;text:Promotion.notice;}
+        }
+        Copy {x:20px;y:parent.height - 90px;height:30px;width:parent.width - 40px;
+            text:Promotion.problem!=""?Promotion.problem:Promotion.busy && !Promotion.saving?"목록을 불러오는 중…":"";
+            color:Promotion.problem!=""?Graphite.danger:Graphite.muted;}
+        if Promotion.done && Promotion.recognition && Promotion.notice=="":Tool {
+            x:20px;y:parent.height - 54px;width:190px;label:Promotion.saving?"예약하는 중…":"과거 미분류 이미지 갱신";
+            trigger=>{Promotion.run("refresh",-1);}shortcut(e)=>{root.key(e)}
+        }
+        Action {
+            x:parent.width - 228px;y:parent.height - 54px;width:78px;height:34px;
+            label:Promotion.done?"닫기":"취소";busy:Promotion.saving;
+            trigger=>{root.dismiss();}shortcut(e)=>{root.key(e)}
+        }
+        Tool {
+            x:parent.width - 140px;y:parent.height - 54px;width:120px;active:true;
+            enabled:Promotion.ready && (Promotion.done || Promotion.name!="");
+            label:Promotion.done?"캐릭터 열기":Promotion.saving?"만드는 중…":"만들기";
+            trigger=>{Promotion.run(Promotion.done?"visit":"submit",-1);}shortcut(e)=>{root.key(e)}
+        }
+        if Promotion.picking:Rectangle {
+            TouchArea {clicked=>{Promotion.picking=false;}scroll-event(_)=>{return accept;}}
+            Rectangle {
+                x:parent.width/2 + 6px;y:116px;width:parent.width/2 - 26px;
+                height:min(parent.height - 128px,Promotion.groups.length*34px + 12px);
+                background:Graphite.surface;border-color:Graphite.strong;border-width:1px;border-radius:Graphite.control-radius;
+                ListView {x:6px;y:6px;width:parent.width - 12px;height:parent.height - 12px;
+                    for name[i] in Promotion.groups:Tool {
+                        width:parent.width;label:name;active:i==Promotion.group-index;
+                        trigger=>{Promotion.run("group",i);}shortcut(e)=>{root.key(e)}
+                    }
+                }
+            }
+        }
+    }
+}

@@ -16,6 +16,8 @@ use std::{
     },
 };
 
+#[path = "../extras.rs"]
+mod extras;
 #[path = "../reference.rs"]
 mod reference;
 
@@ -87,6 +89,17 @@ fn present(app: &Trial, state: &State) {
             .iter()
             .find(|e| e.id == id && e.is_group == (mode == "group"))
     });
+    // A combined 기타 tab may cover several groups. Only a single bucket
+    // can be used as the source of a correction or promotion.
+    let active = active.or_else(|| {
+        let mut buckets = state
+            .data
+            .entries
+            .iter()
+            .filter(|e| e.extras && e.count > 0);
+        let first = buckets.next()?;
+        (filter == "extras" && buckets.next().is_none()).then_some(first)
+    });
     ui.set_current(active.map(card).unwrap_or_default());
     let group = active
         .map(|e| {
@@ -97,6 +110,16 @@ fn present(app: &Trial, state: &State) {
             }
         })
         .unwrap_or("");
+    let source = if ui.get_editable() && active.is_none_or(|e| e.extras || e.is_group) {
+        state
+            .data
+            .entries
+            .iter()
+            .find(|e| e.extras && e.group_id == group && e.count > 0)
+    } else {
+        None
+    };
+    ui.invoke_extras_scope(source.map(|e| e.id.as_str()).unwrap_or_default().into());
     ui.set_cards(rows(
         state
             .data
@@ -210,6 +233,7 @@ fn sync(app: &Trial, library: &Library, shared: &Shared) {
     if !registered && st.owner.is_empty() {
         return;
     }
+    ui.invoke_extras_scope(Default::default());
     st.generation += 1;
     let generation = st.generation;
     st.covers.fetch_add(1, Ordering::Relaxed);
@@ -535,6 +559,7 @@ fn apply(app: &Trial, library: &Library, state: Shared, op: String, id: String, 
 }
 
 pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::gallery::References) {
+    extras::attach(app, library.clone());
     let shared = Shared::default();
     let ui = app.global::<SeriesHub>();
     ui.invoke_close();

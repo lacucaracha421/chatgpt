@@ -80,6 +80,18 @@ fn present(data: library::Facts) -> Facts {
         ModelRc::from(Rc::new(VecModel::from(values)))
     };
     Facts {
+        sole_character: data.characters.iter().filter(|v| !v.2).count() == 1,
+        characters: ModelRc::new(VecModel::from(
+            data.characters
+                .into_iter()
+                .map(|(id, name, extras, reference)| crate::CharacterLink {
+                    id: id.into(),
+                    name: if extras { "기타".into() } else { name.into() },
+                    extras,
+                    reference,
+                })
+                .collect::<Vec<_>>(),
+        )),
         works: ModelRc::new(VecModel::from(
             data.works
                 .into_iter()
@@ -267,6 +279,7 @@ pub fn bind(
                 && app.get_session() == session
                 && app.get_facts_index() == index
         };
+        let series = app.get_series_id().to_string();
         // Coalesce repeated navigation while holding an arrow key.
         Timer::single_shot(Duration::from_millis(65), move || {
             if !weak.upgrade().is_some_and(|app| active(&app)) {
@@ -275,7 +288,7 @@ pub fn bind(
             let (tx, rx) = futures_channel::oneshot::channel();
             let task = pending.clone();
             std::thread::spawn(move || {
-                let result = library::facts(&root, &id, safe_only);
+                let result = library::facts(&root, &id, safe_only, &series);
                 if task.load(Ordering::Relaxed) != ticket {
                     return;
                 }
