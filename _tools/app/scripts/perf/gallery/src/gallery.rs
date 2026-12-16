@@ -689,17 +689,40 @@ pub fn library(app: &Trial, root: PathBuf) {
         std::thread::spawn(move || {
             let result = library::reload(&root, &query, loaded);
             let _ = weak.upgrade_in_event_loop(move |app| {
+                // Folder clicks remain available while SQLite is reading.
+                // Discard the superseded page (including a late failure) and
+                // start only the last requested folder, never one thread per click.
+                if query.area == 0 && app.get_folder_id().as_str() != query.folder_id {
+                    app.set_loading(false);
+                    app.set_keep_position(false);
+                    app.invoke_browse(Default::default(), false, app.get_oldest(), 0);
+                    return;
+                }
                 let page = match result {
-                    Ok(p) => p,
+                    Ok(page) => {
+                        app.set_listing_error(Default::default());
+                        page
+                    }
                     Err(reason) => {
+                        // Install an empty page for this scope. Old rows must not
+                        // remain selectable under a different folder or filter.
                         app.set_keep_position(false);
-                        app.set_loading(false);
-                        if !app.get_private_mode() {
-                            app.invoke_toggle_privacy();
-                        }
-                        app.set_catalog_error(true);
+                        let message = match reason.as_str() {
+                            library::BUSY_ERROR => {
+                                "라이브러리를 사용 중이에요. 잠시 후 다시 시도해 주세요."
+                            }
+                            library::WAL_ERROR => {
+                                "Lakomics에서 라이브러리를 연 뒤 다시 시도해 주세요."
+                            }
+                            _ => "에셋 목록을 불러오지 못했어요.",
+                        };
+                        app.set_listing_error(message.into());
                         eprintln!("{reason}");
-                        return;
+                        library::Page {
+                            items: Vec::new(),
+                            more: false,
+                            matching: None,
+                        }
                     }
                 };
                 app.set_matching_count(page.matching.unwrap_or(-1));
@@ -713,7 +736,9 @@ pub fn library(app: &Trial, root: PathBuf) {
                     &previous,
                     references,
                 );
-                app.global::<crate::SeriesHub>().invoke_arrived();
+                if app.get_listing_error().is_empty() {
+                    app.global::<crate::SeriesHub>().invoke_arrived();
+                }
             });
         });
     });

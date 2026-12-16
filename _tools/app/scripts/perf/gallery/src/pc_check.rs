@@ -318,11 +318,16 @@ async fn catalog_clips(app: &Trial, folder: &std::path::Path) {
         db.execute("INSERT INTO video_assets VALUES(?1,4000,'ready')", [id])
             .unwrap();
     }
+    db.execute_batch(
+        "INSERT INTO classification_entries VALUES ('clips',NULL);
+         INSERT INTO asset_classifications SELECT id,'clips' FROM assets;",
+    )
+    .unwrap();
     drop(db);
     app.invoke_navigate(0);
     app.set_media_filter(2);
     app.set_duration_filter(1);
-    super::gallery::library(app, root);
+    super::gallery::library(app, root.clone());
     wait_for(app, "catalog videos", || {
         !app.get_loading()
             && app.get_total() == 2
@@ -343,6 +348,31 @@ async fn catalog_clips(app: &Trial, folder: &std::path::Path) {
     wait_for(app, "exclude short videos", || !app.get_loading()).await;
     assert_eq!(app.get_total(), 0);
     println!("Catalog posters, duration filters and video navigation passed");
+
+    // Hold only this generated catalog. A failed folder read must leave
+    // navigation usable and F5 must retry the same folder after release.
+    let lock = rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
+    lock.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    app.set_duration_filter(0);
+    app.set_folder_id("clips".into());
+    app.set_folder_name("영상".into());
+    let start = Instant::now();
+    app.invoke_browse(Default::default(), false, false, 0);
+    wait_for(app, "busy folder", || !app.get_loading()).await;
+    assert!(!app.get_listing_error().is_empty());
+    assert!(!app.get_catalog_error() && !app.get_private_mode());
+    assert_eq!(app.get_total(), 0);
+    let elapsed = start.elapsed().as_millis();
+    delay(50).await;
+    capture(app, &folder.join("busy-folder.jpg"));
+    lock.execute_batch("ROLLBACK").unwrap();
+    press(app, Key::F5);
+    wait_for(app, "folder retry", || {
+        !app.get_loading() && app.get_listing_error().is_empty() && app.get_total() == 2
+    })
+    .await;
+    assert_eq!(app.get_folder_id(), "clips");
+    println!("Busy folder returned in {elapsed} ms, F5 restored the same folder");
 }
 
 // A fresh directory under the check output is the only writable catalog here.
@@ -414,6 +444,19 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
     };
     let first = folders()[0].id.clone();
     let second = folders()[1].id.clone();
+    // Two clicks before the first callback runs must show the last folder.
+    for y in [283., 317.] {
+        super::desktop_check::click(app, 76., y, slint::platform::PointerEventButton::Left);
+    }
+    wait_for(app, "rapid folder change", || !app.get_loading()).await;
+    assert_eq!(app.get_folder_id(), second);
+    assert_eq!(app.get_total(), 1);
+    assert!(app.get_listing_error().is_empty());
+    app.invoke_navigate(0);
+    wait_for(app, "return to all", || {
+        !app.get_loading() && app.get_total() == 2
+    })
+    .await;
     app.global::<super::IndexTree>()
         .invoke_reorder(second.clone(), first, false);
     wait_for(app, "folder reorder", || !app.get_folder_saving()).await;

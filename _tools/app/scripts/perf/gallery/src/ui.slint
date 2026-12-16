@@ -667,7 +667,8 @@ export component Trial inherits Window {
         } else { toolbar.focus-search(); }
     }
     function pick-folder(index:int) {
-        if loading || private-mode || index < 0 || index >= folders.length {return;}
+        if (loading && area != 0) || private-mode || index < 0 || index >= folders.length {return;}
+        if loading && folder-id == folders[index].id {return;}
         toolbar.cancel-search();
         area = 0;
         group-id = "";
@@ -675,7 +676,7 @@ export component Trial inherits Window {
         folder-id = folders[index].id;
         folder-name = folders[index].name;
         direct-only = true;
-        browse("",false,oldest,0);
+        if !loading {browse("",false,oldest,0);}
         keys.focus();
     }
     function open-menu(i:int, px:length, py:length) {
@@ -744,6 +745,14 @@ export component Trial inherits Window {
     in property <int> matching-count: -1;
     in property <bool> library;
     in property <bool> catalog-error;
+    in property <string> listing-error;
+    private property <bool> waiting-for-list;
+    changed loading => { if !loading {waiting-for-list = false;} }
+    Timer {
+        running: root.loading && !root.waiting-for-list;
+        interval: 180ms;
+        triggered => { root.waiting-for-list = root.loading; }
+    }
     in-out property <bool> refreshed;
     in property <bool> refreshing;
     pure callback day-at(length) -> int;
@@ -1248,6 +1257,10 @@ export component Trial inherits Window {
                     root.navigate-back();
                     return accept;
                 }
+                if !root.loading && !root.private-mode && event.text == Key.F5 && root.listing-error != "" {
+                    root.reload-assets();
+                    return accept;
+                }
                 if (!root.loading && !root.private-mode && root.total > 0) {
                     if event.text == Key.F5 {
                         root.folders-ready = false;
@@ -1409,7 +1422,8 @@ export component Trial inherits Window {
                 x: 0px; y: 0px; width: sidebar.width; height: parent.height;
                 shortcut(e) => {root.nav-key(e)}
                 folders: root.folders; ready: root.folders-ready; failed: root.folders-error;
-                selected: root.folder-id; available: !root.loading && !root.folder-saving;
+                selected: root.folder-id; browsing: root.loading;
+                available: (!root.loading || root.area == 0) && !root.folder-saving;
                 pick(index) => {root.pick-folder(index);}
                 finished => {keys.focus();}
             }
@@ -1456,7 +1470,7 @@ export component Trial inherits Window {
     }
     status := GalleryStatus {
         shortcut(e) => {root.nav-key(e)}
-        visible: root.grid-visible;
+        visible: root.grid-visible && root.listing-error == "";
         x: grid.x; y: root.height - 35px; width: grid.width; height: 35px;
         columns <=> root.columns;
         selected: root.private-mode ? 0 : root.marked-count;
@@ -1467,7 +1481,21 @@ export component Trial inherits Window {
         x: grid.x + 8px; y: root.height - 32px; height: 28px; width: 126px;
         label: "다시 불러오기"; trigger => {root.load-more();}
     }
-    if root.total == 0 && root.grid-visible && !root.loading && !root.catalog-error: Rectangle {
+    if root.grid-visible && root.listing-error != "" && !root.private-mode: Rectangle {
+        x: grid.x; width: grid.width; y: grid.y; height: grid.height;
+        Text {
+            y: parent.height/2 - 52px; height: 44px;
+            text: root.listing-error; color: Graphite.secondary; font-size: Graphite.body;
+            horizontal-alignment: center; vertical-alignment: center; wrap: word-wrap;
+        }
+        Action {
+            y: parent.height/2; width: 128px; height: 34px;
+            label: root.loading ? "불러오는 중…" : "다시 시도"; active: true; busy: root.loading;
+            trigger => {root.reload-assets();}
+            shortcut(e) => {root.nav-key(e)}
+        }
+    }
+    if root.total == 0 && root.grid-visible && !root.loading && !root.catalog-error && root.listing-error == "": Rectangle {
         x: grid.x; width: grid.width; y: grid.y; height: grid.height;
         Text { y: parent.height/2 - 52px; height: Graphite.row-height; text: root.area == 3 && !root.private-mode && root.query == "" && !root.favorite && root.aspect == 0 && root.media-filter == 0 && root.length-label == "" && !root.safe-only ? "폴더를 지정하지 않은 이미지가 없어요" : root.media-filter == 2 || root.length-label != "" ? "표시할 영상이 없어요" : root.media-filter == 1 ? "표시할 이미지가 없어요" : "표시할 에셋이 없어요"; color: Graphite.secondary; font-size: Graphite.heading; horizontal-alignment: center; }
         Action { enabled: !root.private-mode; x: (parent.width - self.width)/2; y: parent.height/2; height: 34px; width: 124px; label: folder-shelf.has-children && root.direct-only ? "전체 보기" : "필터 초기화"; active: true;
@@ -1740,6 +1768,11 @@ export component Trial inherits Window {
             }
         }
         }
+    }
+    if root.waiting-for-list && root.grid-visible && !root.private-mode && root.listing-error == "": Rectangle {
+        x: grid.x + (grid.width - self.width)/2; y: grid.y + 12px;
+        width: 140px; height: 34px; background: Graphite.panel; border-radius: Graphite.control-radius;
+        Text {text: "불러오는 중…"; color: Graphite.ink; horizontal-alignment: center; vertical-alignment: center;}
     }
     if root.marked-count > 0 && !root.private-mode && root.grid-visible && root.current < 0 && !root.loading: AssetBar {
         x: grid.x + (grid.width - self.width) / 2; y: grid.y + grid.height - 52px;

@@ -168,6 +168,7 @@ export component FolderIndex inherits Rectangle {
     in property <[Folder]> folders;
     in property <string> selected;
     in property <bool> available;
+    in property <bool> browsing;
     in property <bool> ready;
     in property <bool> failed;
     callback finished();
@@ -186,7 +187,7 @@ export component FolderIndex inherits Rectangle {
     private property <length> list-y: header + Graphite.row-height;
     private property <length> viewport: max(0px, self.height - list-y);
     function menu(index:int, px:length, py:length) {
-        if !Management.editable || !available {return;}
+        if !Management.editable || !available || browsing {return;}
         let f = folders[index];
         Management.open(false,f.id,f.name,f.icon-key,f.color-key,f.pinned,f.container,px,py);
     }
@@ -316,7 +317,7 @@ export component FolderIndex inherits Rectangle {
         y: root.header; height: Graphite.row-height;
         if Management.editable: Action {
             x: root.width - (root.branches.length > 0 && root.listing ? 72px : 40px); width: 28px; height: 28px;
-            label: "새 폴더"; icon-only: true; icon: "M2 8H14M8 2V14"; busy: !root.available;
+            label: "새 폴더"; icon-only: true; icon: "M2 8H14M8 2V14"; busy: !root.available || root.browsing;
             trigger => {root.folded = false; Management.open(false,"","","","",false,false,0px,0px);}
             shortcut(e) => {root.handle-key(e)}
         }
@@ -494,7 +495,7 @@ export component FolderIndex inherits Rectangle {
     }
     drag := FolderDrag {
         x: 8px; y: root.list-y; width: parent.width - 17px; height: root.viewport;
-        enabled: IndexTree.sortable && root.listing && root.available && !root.searching;
+        enabled: IndexTree.sortable && root.listing && root.available && !root.browsing && !root.searching;
         stride: root.stride; count: root.rows.length; offset: root.offset; limit: root.limit;
         left(index) => {root.indent(index)}
         branch(index) => {root.rows[index].branch}

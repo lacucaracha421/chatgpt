@@ -7,7 +7,9 @@ use std::{
 };
 
 const CATALOG_ERROR: &str = "Unable to read the local catalog safely.";
-const WAL_ERROR: &str = "Open Lakomics with this library before reading the live catalog.";
+pub(crate) const BUSY_ERROR: &str = "The catalog is temporarily busy.";
+pub(crate) const WAL_ERROR: &str =
+    "Open Lakomics with this library before reading the live catalog.";
 
 pub const PAGE_SIZE: usize = 168;
 
@@ -638,6 +640,13 @@ fn read_item(root: &Path, row: &rusqlite::Row<'_>) -> rusqlite::Result<Item> {
     })
 }
 
+fn listing_error(error: rusqlite::Error) -> &'static str {
+    match error.sqlite_error_code() {
+        Some(rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked) => BUSY_ERROR,
+        _ => CATALOG_ERROR,
+    }
+}
+
 fn query(root: &Path, q: &Query, id: Option<&str>, limit: usize) -> Result<Page, String> {
     let root = local_root(root)?;
     let mut eligible = media_predicate(
@@ -657,6 +666,12 @@ fn query(root: &Path, q: &Query, id: Option<&str>, limit: usize) -> Result<Page,
         eligible.push(')');
     }
     let (conn, _guards) = open(&root)?;
+    // SQLite retries short locks itself. Never hold folder navigation for
+    // the default five seconds while a writer has exclusive access.
+    if id.is_none() && q.after.is_none() && limit >= PAGE_SIZE {
+        conn.busy_timeout(std::time::Duration::from_millis(350))
+            .map_err(listing_error)?;
+    }
     let columns = listing_columns();
     let style = crate::artist_data::style_scope(&root, &q.group_id, q.area, q.safe_only)?;
     let (area_scope, folder_scope, bound_group) = if let Some(ids) = style.as_deref() {
@@ -734,7 +749,7 @@ fn query(root: &Path, q: &Query, id: Option<&str>, limit: usize) -> Result<Page,
            AND {folder_scope}"
     );
     let sql = format!("{filtered}{resume} ORDER BY {order} LIMIT ?4");
-    let mut statement = conn.prepare(&sql).map_err(|_| CATALOG_ERROR)?;
+    let mut statement = conn.prepare(&sql).map_err(listing_error)?;
     let args = params![
         id,
         q.search.trim(),
@@ -756,10 +771,10 @@ fn query(root: &Path, q: &Query, id: Option<&str>, limit: usize) -> Result<Page,
     }
     let rows = statement
         .query_map(bound.as_slice(), |row| read_item(&root, row))
-        .map_err(|_| CATALOG_ERROR)?;
+        .map_err(listing_error)?;
     let mut items = rows
         .collect::<rusqlite::Result<Vec<_>>>()
-        .map_err(|_| CATALOG_ERROR)?;
+        .map_err(listing_error)?;
     let more = items.len() > limit;
     items.truncate(limit);
     let matching = if q.after.is_some() {
@@ -785,7 +800,7 @@ fn query(root: &Path, q: &Query, id: Option<&str>, limit: usize) -> Result<Page,
                 bound.as_slice(),
                 |r| r.get(0),
             )
-            .map_err(|_| CATALOG_ERROR)?,
+            .map_err(listing_error)?,
         )
     };
     Ok(Page {
