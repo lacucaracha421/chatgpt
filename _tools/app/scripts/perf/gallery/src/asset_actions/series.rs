@@ -395,7 +395,13 @@ fn apply(app: &Trial, library: &Library, state: Shared, op: String, id: String, 
     if series.is_empty() {
         return;
     }
-    if matches!(op.as_str(), "reference-preview" | "recommend-preview") {
+    if matches!(
+        op.as_str(),
+        "reference-preview"
+            | "reference-new-preview"
+            | "reference-add-preview"
+            | "recommend-preview"
+    ) {
         drop(st);
         reference::preview(app, library, state, &op, series, id, &value);
         return;
@@ -413,7 +419,7 @@ fn apply(app: &Trial, library: &Library, state: Shared, op: String, id: String, 
             };
             run.to_owned()
         }
-        "reference-bind" | "recommend" => {
+        "reference-bind" | "reference-new" | "recommend" => {
             let Some(data) = reference::selection(&ui, &st.preview, &op, &id) else {
                 return;
             };
@@ -536,7 +542,10 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::galle
     app.set_series_loading(false);
     let (weak, state, source) = (app.as_weak(), shared.clone(), library.clone());
     let view = app.as_weak();
-    ui.on_mark(move |index| reference::mark(&view.unwrap(), index));
+    let preview = shared.clone();
+    ui.on_mark(move |index| reference::mark(&view.unwrap(), &preview, index));
+    let (view, preview, root) = (app.as_weak(), shared.clone(), library.root.clone());
+    ui.on_page(move |i| reference::page(&view.unwrap(), preview.clone(), root.clone(), i));
     app.on_sync_series(move || sync(&weak.unwrap(), &source, &state));
     let (weak, state) = (app.as_weak(), shared.clone());
     app.on_register_series(move |id, name| {

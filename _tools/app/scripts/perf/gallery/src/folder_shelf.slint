@@ -9,6 +9,9 @@ export component FolderShelf inherits Rectangle {
     in property <string> selected;
     in property <bool> safe-only;
     in property <bool> available;
+    in property <bool> editable;
+    callback new-series();
+    private property <bool> can-create: editable && !safe-only && selected != "" && IndexTree.series-parent(folders,selected);
     callback pick(int);
     callback shortcut(KeyEvent) -> EventResult;
     private property <[int]> entries: selected == "" ? [] : IndexTree.children(folders, selected);
@@ -26,7 +29,7 @@ export component FolderShelf inherits Rectangle {
     private property <{start:int, stop:int, safe:bool}> range: {start:first, stop:end, safe:safe-only};
     private property <int> cursor;
     private property <string> pending;
-    height: expanded ? 244px : has-children || parents.length > 0 ? 40px : 0px;
+    height: expanded ? 244px : has-children || can-create || parents.length > 0 ? 40px : 0px;
     clip: true;
 
     function load() {
@@ -60,8 +63,15 @@ export component FolderShelf inherits Rectangle {
         trigger => { root.folded = !root.folded; }
         shortcut(e) => { root.shortcut(e) }
     }
+    if root.can-create: Action {
+        x: root.has-children ? 114px : 8px; y: 6px; width: 128px; height: Graphite.tool-height;
+        label: "시리즈 만들기"; icon: "M2 8H14 M8 2V14";
+        busy: !root.available;
+        trigger => {root.new-series();}
+        shortcut(e) => {root.shortcut(e)}
+    }
     if root.parents.length > 0: Action {
-        x: root.has-children ? 114px : 8px; y: 6px; height: Graphite.tool-height;
+        x: (root.has-children ? 114px : 8px) + (root.can-create ? 132px : 0px); y: 6px; height: Graphite.tool-height;
         width: min(crumb.preferred-width + 48px, max(32px, root.width - self.x - 82px));
         label: IndexTree.path(root.folders, root.parents); icon-only: true;
         Path {

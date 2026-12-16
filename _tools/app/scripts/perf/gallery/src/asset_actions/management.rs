@@ -66,6 +66,39 @@ fn destinations(app: &Trial, album: bool, subject: &str) {
 pub(super) fn attach(app: &Trial, library: Rc<Library>) {
     let m = app.global::<Management>();
     m.set_editable(app.get_allow_asset_edit());
+    app.global::<IndexTree>().on_series_parent(|folders, id| {
+        folders
+            .iter()
+            .any(|f| f.id == id && f.depth == 0 && !f.originals && !f.series)
+    });
+    let weak = app.as_weak();
+    m.on_new_series(move |id| {
+        let app = weak.unwrap();
+        let m = app.global::<Management>();
+        if app.get_safe_only()
+            || app.get_folder_id() != id
+            || !m.get_op().is_empty()
+            || !app
+                .global::<IndexTree>()
+                .invoke_series_parent(app.get_folders(), id.clone())
+        {
+            return;
+        }
+        m.invoke_open(
+            false,
+            id,
+            app.get_folder_name(),
+            "".into(),
+            "".into(),
+            false,
+            false,
+            0.,
+            0.,
+        );
+        if m.get_op() == "menu" {
+            m.invoke_action("new-series".into());
+        }
+    });
     app.global::<IndexTree>().on_pins(|folders| {
         ModelRc::new(VecModel::from(
             folders
@@ -163,7 +196,7 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>) {
         } else {
             m.get_value().trim().to_owned()
         };
-        if value.is_empty() && matches!(op.as_str(), "create" | "rename") {
+        if value.is_empty() && matches!(op.as_str(), "create" | "rename" | "new-series") {
             m.set_problem("이름을 입력해 주세요.".into());
             return;
         }
@@ -173,13 +206,22 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>) {
         let command = op.clone();
         let key = id.clone();
         let payload = value.clone();
-        library.write::<()>(
+        library.write::<Option<String>>(
             &app,
             move |editor| {
                 #[cfg(feature = "home-account")]
-                return editor
-                    .inner
-                    .manage_asset_tree(album, &command, &key, &expected, &payload, &color);
+                {
+                    if command == "new-series" {
+                        return editor
+                            .inner
+                            .create_child_series(&key, &expected, &payload)
+                            .map(Some);
+                    }
+                    editor
+                        .inner
+                        .manage_asset_tree(album, &command, &key, &expected, &payload, &color)
+                        .map(|_| None)
+                }
                 #[cfg(not(feature = "home-account"))]
                 {
                     let _ = (editor, album, command, key, expected, payload, color);
@@ -204,9 +246,9 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>) {
                     }) == id.as_str();
                 if active && op == "rename" {
                     if album {
-                        app.set_group_name(value.into());
+                        app.set_group_name(value.as_str().into());
                     } else {
-                        app.set_folder_name(value.into());
+                        app.set_folder_name(value.as_str().into());
                     }
                 }
                 app.set_folders_ready(false);
@@ -216,7 +258,11 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>) {
                     return;
                 }
                 app.invoke_request_folders();
-                if active && op == "delete" {
+                if let Ok(Some(child)) = result {
+                    // The folder list is still refreshing when the new series opens.
+                    app.set_series_id(child.as_str().into());
+                    app.invoke_visit(2, child.into(), value.into());
+                } else if active && op == "delete" {
                     // The current model is still the old tree until the async refresh arrives.
                     let rows = tree_rows(&app, album);
                     let parent = rows

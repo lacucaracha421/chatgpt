@@ -28,6 +28,11 @@ export global SeriesHub {
     in property <int> minimum;
     in property <int> added;
     callback mark(int);
+    callback page(int);
+    in property <string> origin;
+    in property <string> ref-status;
+    in property <int> ref-total;
+    in property <int> ref-page;
     in property <image> hero;
     in property <int> selection-count;
     in property <int> total;
@@ -298,7 +303,7 @@ component ReferencePanel inherits Rectangle {
         text:(root.person ? "레퍼런스 크롭 확인" : "레퍼런스 선택")+"   ·   "+SeriesHub.target.name;
         color:Graphite.ink;vertical-alignment:center;overflow:elide;
     }
-    if person: SeriesButton {
+    if person && SeriesHub.original-index>=0: SeriesButton {
         x:parent.width - 114px;y:14px;width:94px;label:"원본 보기";
         trigger=>{SeriesHub.clear-preview();SeriesHub.ask("character");SeriesHub.view-reference(SeriesHub.original-index);}shortcut(e)=>{root.shortcut(e)}
     }
@@ -312,8 +317,20 @@ component ReferencePanel inherits Rectangle {
         SeriesButton {x:parent.width - 76px;width:76px;label:"확인";shortcut(e)=>{root.shortcut(e)}
             trigger=>{SeriesHub.submit("reinforce-ack",SeriesHub.target.id,"");}}
     }
+    private property <bool> pages:person && SeriesHub.ref-total>1;
+    changed page-index=>{scroll=0px;}
+    private property <int> page-index:SeriesHub.ref-page;
+    if root.pages:Rectangle {
+        x:18px;y:52px;width:parent.width - 36px;height:36px;
+        Text {x:0px;width:parent.width - 216px;vertical-alignment:center;color:Graphite.secondary;overflow:elide;
+            text:"레퍼런스   "+(root.page-index+1)+" / "+SeriesHub.ref-total;}
+        SeriesButton {x:parent.width - 210px;width:100px;label:"이전 이미지";enabled:!root.busy;shortcut(e)=>{root.shortcut(e)}
+            trigger=>{SeriesHub.page(mod(root.page-index+SeriesHub.ref-total - 1,SeriesHub.ref-total));}}
+        SeriesButton {x:parent.width - 100px;width:100px;label:"다음 이미지";enabled:!root.busy;shortcut(e)=>{root.shortcut(e)}
+            trigger=>{SeriesHub.page(mod(root.page-index+1,SeriesHub.ref-total));}}
+    }
     stage := Rectangle {
-        x:18px;y:root.has-run ? 94px : 56px;width:parent.width - 36px;height:max(1px,parent.height - self.y - 94px);
+        x:18px;y:root.has-run || root.pages ? 94px : 56px;width:parent.width - 36px;height:max(1px,parent.height - self.y - 94px);
         background:Graphite.bg;clip:true;border-radius:Graphite.frame-radius;
         if SeriesHub.reviewing || (root.count==0 && (!root.person || SeriesHub.photo.width==0)):Text {
             text:SeriesHub.reviewing ? (root.person ? "인물 확인 중…" : "추천 이미지 고르는 중…") :
@@ -398,12 +415,12 @@ component ReferencePanel inherits Rectangle {
     Text {x:20px;y:parent.height - 92px;height:36px;width:parent.width - 40px;color:SeriesHub.problem!="" ? Graphite.danger : Graphite.secondary;
         vertical-alignment:center;wrap:word-wrap;overflow:elide;font-size:Graphite.label;
         text:SeriesHub.problem!="" ? SeriesHub.problem : root.busy ? "" :
-            root.person ? (root.count>0 ? "이 캐릭터에 해당하는 인물 한 명을 선택해 주세요." : "인물을 찾지 못했어요.") :
+            root.person ? SeriesHub.ref-status :
             root.count==0 ? "" : "추천 "+root.count+"장   ·   "+SeriesHub.chosen+"장 선택   ·   최소 "+SeriesHub.minimum+"장";}
     SeriesButton {x:18px;y:parent.height - 50px;width:90px;label:"돌아가기";trigger=>{root.back();}shortcut(e)=>{root.shortcut(e)}}
     SeriesButton {x:parent.width - 155px;y:parent.height - 50px;width:136px;enabled:root.allowed;active:root.allowed;
-        label:SeriesHub.saving ? "저장 중…" : root.person ? "선택한 인물 저장" : SeriesHub.chosen+"장 적용";
-        trigger=>{SeriesHub.submit(root.person ? "reference-bind" : "recommend",SeriesHub.target.id,"");}shortcut(e)=>{root.shortcut(e)}}
+        label:SeriesHub.saving ? "저장 중…" : root.person ? (SeriesHub.origin=="manual" ? "캐릭터 등록" : "레퍼런스 저장") : SeriesHub.chosen+"장 적용";
+        trigger=>{SeriesHub.submit(root.person ? (SeriesHub.origin=="manual" ? "reference-new" : "reference-bind") : "recommend",SeriesHub.target.id,"");}shortcut(e)=>{root.shortcut(e)}}
 }
 
 export component SeriesDialog inherits Rectangle {
@@ -433,6 +450,7 @@ export component SeriesDialog inherits Rectangle {
     private property <int> cursor:-1;
     private property <int> ref-index:-1;
     private property <string> destination-name;
+    private property <string> draft-name;
     private property <bool> has-selection:SeriesHub.selection-count>0;
     private property <string> group-id:SeriesHub.current.kind == "group" ? SeriesHub.current.id : "";
     private property <string> title:character ? "캐릭터 설정" : group ? "그룹 편집" : series ? "시리즈 설정" :
@@ -451,7 +469,7 @@ export component SeriesDialog inherits Rectangle {
     background:#00000080;
     function dismiss() {
         if SeriesHub.saving {return;}
-        if checking {SeriesHub.clear-preview(); SeriesHub.ask("character");return;}
+        if checking {SeriesHub.clear-preview(); SeriesHub.ask(SeriesHub.origin);return;}
         SeriesHub.close();root.finished();
     }
     function send(action:string,id:string,value:string) {
@@ -491,7 +509,7 @@ export component SeriesDialog inherits Rectangle {
             let chosen = SeriesHub.members[i];
             SeriesHub.target = chosen;
             SeriesHub.inspect(chosen.kind,chosen.id);
-            send(op,chosen.id,"selected");
+            send(op=="reference-add" && chosen.enabled && !chosen.manual ? "reference-add-preview" : op,chosen.id,"selected");
         }
     }
     function handle(e:KeyEvent) -> EventResult {
@@ -505,7 +523,7 @@ export component SeriesDialog inherits Rectangle {
         return accept;
     }
     function reset() {
-        field.text = settings ? item.name : op == "description" ? item.description : "";
+        field.text = settings ? item.name : op == "description" ? item.description : op=="manual" ? draft-name : "";
         scroll = 0px; cursor = -1;
         if input && writable {field.focus();} else {keys.focus();}
     }
@@ -713,10 +731,15 @@ export component SeriesDialog inherits Rectangle {
             x:parent.width - (root.show-submit ? 222px : 108px); y:parent.height - 52px; width:88px; height:34px;
             label:root.show-submit ? "취소" : "닫기"; trigger=>{root.dismiss();} shortcut(e)=>{root.handle(e)}
         }
+        if root.op=="manual" && SeriesHub.selection-count<=25: SeriesButton {
+            x:20px; y:parent.height - 52px; width:min(172px,parent.width - 250px); height:34px;
+            enabled:root.can-apply; label:"레퍼런스로 등록";
+            trigger=>{root.draft-name=field.text;root.send("reference-new-preview",root.group-id,field.text);} shortcut(e)=>{root.handle(e)}
+        }
         if root.show-submit: SeriesButton {
             x:parent.width - 130px; y:parent.height - 52px; width:110px; height:34px;
             enabled:root.can-apply; active:root.can-apply;
-            label:SeriesHub.saving ? "저장 중…" : root.adding ? "만들기" : root.op == "register" ? "등록" :
+            label:SeriesHub.saving ? "저장 중…" : root.op=="manual" ? "수동 생성" : root.adding ? "만들기" : root.op == "register" ? "등록" :
                 root.op == "unregister" ? "등록 해제" : root.op == "group-delete" ? "해제" : root.op == "group-remove" ? "빼기" :
                 root.op == "reference-remove" ? "제거" : root.op == "move" ? "이동" : root.op == "convert" ? "전환" : "저장";
             trigger=>{root.apply();} shortcut(e)=>{root.handle(e)}

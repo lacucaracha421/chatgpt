@@ -1,0 +1,190 @@
+import { Graphite } from "graphite.slint";
+import { Action } from "controls.slint";
+import { ListView } from "std-widgets.slint";
+
+export struct DiscoveryTile { index:int, title:string, caption:string, photo:image, selected:bool, disabled:bool }
+export global Discovery {
+    in property <bool> open;
+    in property <bool> saving;
+    in property <bool> busy;
+    in property <bool> scanning;
+
+    in property <bool> available;
+    in property <bool> deferred;
+    in property <bool> postponed;
+    in property <[string]> postponed-keys;
+    in property <bool> filterable;
+    in property <bool> recommended;
+    in property <bool> has-peers;
+    in property <bool> named;
+    in property <bool> expand;
+    in property <bool> existing;
+    in property <bool> remember;
+    in property <bool> linkable;
+    in property <bool> valid;
+    in property <bool> zoom;
+    in property <int> ready;
+    in property <int> held;
+    in property <int> ignored;
+    in property <int> count;
+    in property <string> problem;
+    in property <string> notice;
+    in property <string> picker;
+    in property <string> heading;
+    in property <string> hint;
+    in property <string> target;
+    in property <string> folder;
+    in property <string> group-page;
+    in property <string> peer-page;
+    in property <string> photo-page;
+    in-out property <string> name;
+    in property <image> preview;
+    in property <[string]> options;
+    in property <[DiscoveryTile]> groups;
+    in property <[DiscoveryTile]> peers;
+    in property <[DiscoveryTile]> photos;
+    callback show(string);
+    callback close();
+    callback updated();
+    callback run(string,int);
+}
+
+component Tool inherits Action {
+    height:32px;
+    busy:Discovery.saving || Discovery.busy;
+    in property <string> op;
+    in property <int> pos;
+    trigger=>{Discovery.run(op,pos);}
+}
+
+component Copy inherits Text {
+    color:Graphite.secondary;overflow:elide;font-size:Graphite.label;
+    vertical-alignment:center;
+}
+
+component Pager inherits Rectangle {
+    in property <string> status;
+    in property <int> section;
+    width:140px;height:32px;
+    Tool {x:0px;width:34px;label:"‹";op:"move";pos:root.section*2;}
+    Copy {x:34px;width:72px;text:root.status;horizontal-alignment:center;}
+    Tool {x:106px;width:34px;label:"›";op:"move";pos:root.section*2+1;}
+}
+
+component Shot inherits Rectangle {
+    in property <DiscoveryTile> item;
+    in property <bool> peer;
+    border-radius:Graphite.tile-radius;
+    border-width:2px;
+    border-color:item.selected?Graphite.teal:hit.has-hover?Graphite.secondary:Graphite.border;
+    background:Graphite.bg;
+    opacity:item.disabled?0.5:1;
+    Image {x:3px;y:3px;width:parent.width - 6px;height:parent.height - 6px;source:root.item.photo;image-fit:contain;}
+    if root.item.caption!="":Rectangle {
+        x:3px;y:parent.height - 26px;height:23px;width:parent.width - 6px;background:#131315dc;
+        Copy {text:root.item.caption;horizontal-alignment:center;color:Graphite.ink;}
+    }
+    if root.item.selected:Rectangle {
+        x:6px;y:6px;width:22px;height:22px;border-radius:11px;background:Graphite.teal;
+        Copy {text:"✓";color:Graphite.bg;horizontal-alignment:center;}
+    }
+    hit:=TouchArea {enabled:!root.item.disabled && !Discovery.saving;mouse-cursor:pointer;clicked=>{Discovery.run(root.peer?"peers":"photo",root.item.index);}}
+    if !peer:Tool {x:parent.width - 38px;y:4px;width:34px;label:"＋";active:true;op:"zoom";pos:root.item.index;}
+}
+
+export component DiscoveryDialog inherits Rectangle {
+    callback privacy();
+    background:#0008;
+    function dismiss(){
+        if Discovery.zoom || Discovery.picker!="" {Discovery.run("back",0);}
+        else if !Discovery.saving {Discovery.close();}
+    }
+    function key(e:KeyEvent)->EventResult {
+        if e.text==Key.F8 {privacy();return accept;}
+        if e.text==Key.Escape {dismiss();return accept;}
+        return reject;
+    }
+    init=>{keys.focus();}
+    keys:=FocusScope {width:0px;key-pressed(e)=>{root.key(e)}}
+    TouchArea {clicked=>{root.dismiss();}scroll-event(_)=>{return accept;}}
+    panel:=Rectangle {
+        width:min(parent.width - 32px,1152px);height:min(parent.height - 32px,850px);
+        background:Graphite.panel;border-radius:Graphite.dialog-radius;border-width:1px;border-color:Graphite.strong;
+        TouchArea {clicked=>{keys.focus();}}
+        Copy {x:16px;y:0px;width:130px;height:54px;text:"캐릭터 제안";font-size:Graphite.heading;color:Graphite.ink;font-weight:600;}
+        HorizontalLayout {x:140px;y:11px;height:32px;width:parent.width - 222px;spacing:4px;
+            Tool {label:"추천 "+Discovery.ready;active:!Discovery.deferred;op:"tab";}
+            Tool {label:"보류 "+Discovery.held;active:Discovery.deferred;op:"tab";pos:1;}
+            Tool {label:"무시 목록 "+Discovery.ignored;op:"ignored";}
+            Tool {label:Discovery.scanning?"추가 제안 찾는 중…":"외형 비교";enabled:!Discovery.scanning;op:"scan";}
+            Tool {label:"다시 찾기";op:"reload";enabled:!Discovery.scanning;}
+        }
+        Action {x:parent.width - 74px;y:11px;width:62px;height:32px;label:"닫기";busy:Discovery.saving;trigger=>{root.dismiss();}}
+        Rectangle {y:54px;height:1px;background:Graphite.border;}
+        Copy {x:16px;y:parent.height - 35px;width:parent.width - 32px;height:28px;
+            text:Discovery.problem!=""?Discovery.problem:Discovery.notice;color:Discovery.problem!=""?Graphite.danger:Graphite.muted;}
+        if !Discovery.available:Copy {horizontal-alignment:center;text:Discovery.busy?"제안을 찾는 중…":Discovery.deferred?"보류한 제안이 없어요.":"추천을 모두 확인했어요.";}
+        if Discovery.available:Rectangle {
+            x:12px;y:65px;width:parent.width - 24px;height:parent.height - 102px;
+            property <length> side:min(parent.width*0.25,260px);
+            for item[i] in Discovery.groups:Rectangle {
+                x:0px;width:parent.side - 8px;height:(parent.height - 36px)/8 - 3px;y:(self.height + 3px)*i;
+                background:item.selected?Graphite.selected:hit.has-hover?Graphite.hover:transparent;border-radius:Graphite.control-radius;
+                Image {x:4px;width:min(parent.height - 8px,54px);height:parent.height - 8px;source:item.photo;image-fit:cover;}
+                Copy {x:64px;y:0px;width:parent.width - 70px;height:parent.height/2;text:item.title;color:Graphite.ink;}
+                Copy {x:64px;y:parent.height/2;width:parent.width - 70px;height:parent.height/2;text:item.caption;color:Graphite.muted;}
+                hit:=TouchArea {enabled:!Discovery.saving;mouse-cursor:pointer;clicked=>{Discovery.run("group",item.index);}}
+            }
+            Pager {x:(parent.side - self.width)/2;y:parent.height - 32px;status:Discovery.group-page;}
+            body:=Rectangle {
+                x:parent.side + 6px;width:parent.width - self.x;
+                property <length> top:Discovery.expand?min(182px,self.height*0.32):44px;
+                Copy {x:0px;y:0px;height:32px;width:parent.width - (Discovery.named?306px:96px);text:Discovery.heading;color:Graphite.ink;font-weight:600;}
+                if Discovery.named && Discovery.has-peers:Tool {x:parent.width - 304px;y:0px;width:102px;label:Discovery.expand?"접기":"묶음 합치기";op:"expand";}
+                if Discovery.named:Tool {x:parent.width - 200px;y:0px;width:104px;label:"이 이름 무시";op:"ignore";}
+                if !Discovery.deferred || Discovery.postponed:Tool {x:parent.width - 94px;y:0px;width:94px;label:Discovery.deferred?"추천으로":"보류하기";op:"hold";}
+                if Discovery.expand:Rectangle {
+                    y:36px;height:body.top - 42px;
+                    Copy {x:0px;y:0px;height:32px;width:165px;text:Discovery.recommended?"추천 묶음":"같은 작품 · 닮은 순";}
+                    if Discovery.filterable:Tool {x:164px;y:0px;width:120px;label:Discovery.recommended?"같은 작품 전체":"추천만 보기";op:"filter";}
+                    Pager {x:parent.width - self.width;y:0px;section:1;status:Discovery.peer-page;}
+                    for v[i] in Discovery.peers:Shot {x:i*(self.width + 6px);width:(parent.width - 18px)/4;y:34px;height:parent.height - 34px;item:v;peer:true;}
+                }
+                grid:=Rectangle {
+                    y:body.top;height:parent.height - self.y - 116px;
+                    for v[i] in Discovery.photos:Shot {
+                        width:(grid.width - 18px)/4;height:(grid.height - 6px)/2;
+                        x:mod(i,4)*(self.width + 6px);y:floor(i/4)*(self.height + 6px);item:v;
+                    }
+                }
+                Pager {y:parent.height - 112px;x:parent.width - self.width;section:2;status:Discovery.photo-page;}
+                if Discovery.linkable:Tool {x:0px;y:parent.height - 112px;width:194px;active:Discovery.remember;label:(Discovery.remember?"✓ ":"")+"이 이름으로 다음에도 찾기";op:"remember";}
+                Copy {x:0px;y:parent.height - 78px;width:parent.width;height:32px;text:Discovery.hint;}
+                HorizontalLayout {height:36px;y:parent.height - 38px;spacing:6px;
+                    Tool {label:Discovery.target;op:"targets";active:Discovery.existing;}
+                    if !Discovery.existing:Rectangle {height:32px;background:Graphite.bg;border-radius:Graphite.control-radius;
+                        TextInput {x:8px;width:parent.width - 16px;text<=>Discovery.name;single-line:true;enabled:!Discovery.saving;color:Graphite.ink;
+                            edited=>{Discovery.run("edit",0);}accessible-label:"캐릭터 이름";vertical-alignment:center;key-pressed(e)=>{root.key(e)}}
+                        if Discovery.name=="":Copy {x:8px;text:"이름 입력";color:Graphite.muted;}
+                    }
+                    if !Discovery.existing:Tool {label:Discovery.folder;op:"folders";}
+                    Tool {active:true;label:Discovery.saving?"등록 중…":Discovery.count+(Discovery.existing?"장 추가":"장으로 등록");op:"register";enabled:Discovery.valid&&(Discovery.existing||Discovery.name!="");}
+                }
+            }
+        }
+    }
+    if Discovery.picker!="" || Discovery.zoom:Rectangle {
+        background:#000b;
+        TouchArea {clicked=>{root.dismiss();}}
+        if Discovery.zoom:Image {source:Discovery.preview;image-fit:contain;}
+        if Discovery.picker!="":Rectangle {
+            width:min(parent.width - 64px,480px);height:min(parent.height - 104px,540px);background:Graphite.panel;border-radius:Graphite.dialog-radius;
+            TouchArea {}
+            Copy {x:16px;y:4px;height:48px;text:Discovery.picker=="ignored"?"무시 목록":Discovery.picker=="folders"?"그룹":"등록 대상";font-weight:600;}
+            Tool {x:parent.width - 78px;y:12px;width:64px;label:"닫기";op:"back";}
+            ListView {x:12px;y:54px;width:parent.width - 24px;height:parent.height - 68px;
+                for v[i] in Discovery.options:Tool {width:parent.width;label:v+(Discovery.picker=="ignored"?"  ·  복원":"");pos:i;op:Discovery.picker=="ignored"?"restore":"pick";}
+            }
+        }
+    }
+}

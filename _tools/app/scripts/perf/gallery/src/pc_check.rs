@@ -1057,6 +1057,14 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     o.invoke_run("rejected".into(), -1);
     wait_for(app, "reject suggestion", || !o.get_busy()).await;
     assert!(o.get_undo(), "{}", o.get_problem());
+    assert_eq!(o.get_history_count(), 1);
+    o.invoke_run("history".into(), -1);
+    wait_for(app, "review history", || !o.get_busy()).await;
+    assert_eq!(o.get_mode(), "history");
+    capture(app, &folder.join("review-history.jpg"));
+    o.invoke_run("revisit".into(), 0);
+    wait_for(app, "revisit judgment", || !o.get_busy()).await;
+    assert_eq!(o.get_mode(), "revisit");
     o.invoke_run("undo".into(), -1);
     wait_for(app, "undo rejection", || !o.get_busy()).await;
     assert_eq!(o.get_count(), 1, "{}", o.get_problem());
@@ -1147,5 +1155,65 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
         2
     );
     capture(app, &folder.join("series-group.jpg"));
-    println!("Series registration, manual character, groups, references and exclusions passed");
+    // A named candidate on an already assigned image belongs in the deferred list.
+    review_db
+        .execute_batch(
+            "INSERT INTO tagger_character_vocabulary VALUES('pixai','willow_(reverse:1999)');
+         INSERT INTO asset_tagger_coverage SELECT id,'pixai' FROM assets WHERE status='normal';
+         INSERT INTO asset_tagger_character_scores
+            SELECT asset_id,'pixai','willow_(reverse:1999)',0.94 FROM asset_classifications
+            GROUP BY asset_id HAVING count(*)=1 LIMIT 1;",
+        )
+        .unwrap();
+    o.invoke_open("suggest".into(), id.clone());
+    wait_for(app, "suggestions", || !o.get_busy()).await;
+    o.invoke_run("discover".into(), -1);
+    let d = app.global::<super::Discovery>();
+    wait_for(app, "discovery inbox", || !d.get_busy()).await;
+    assert!(
+        d.get_open() && o.get_mode().is_empty(),
+        "{}",
+        o.get_problem()
+    );
+    assert_eq!(d.get_held(), 1, "{}", d.get_problem());
+    d.invoke_run("tab".into(), 1);
+    assert!(d.get_available() && d.get_count() == 1);
+    wait_for(app, "discovery photo", || {
+        d.get_photos().iter().any(|p| p.photo.size().width > 0)
+    })
+    .await;
+    capture(app, &folder.join("discovery.jpg"));
+    app.invoke_navigate_back();
+    assert!(!d.get_open());
+
+    let parent = app
+        .get_folders()
+        .iter()
+        .find(|f| f.depth == 0 && !f.series && !f.originals)
+        .unwrap();
+    app.invoke_visit(2, parent.id.clone(), parent.name);
+    wait_for(app, "series parent", || !app.get_loading()).await;
+    manager.invoke_new_series(parent.id);
+    assert_eq!(manager.get_op(), "new-series");
+    manager.set_value("두 번째 이야기".into());
+    capture(app, &folder.join("create-series.jpg"));
+    manager.invoke_submit();
+    wait_for(app, "child series", || {
+        !manager.get_saving()
+            && !app.get_loading()
+            && app.get_folders_ready()
+            && !app.get_series_loading()
+    })
+    .await;
+    assert_eq!(
+        app.get_folder_name(),
+        "두 번째 이야기",
+        "{}",
+        manager.get_problem()
+    );
+    assert_eq!(app.get_folder_id(), app.get_series_id());
+    assert!(hub.get_editable());
+    println!(
+        "Series creation, groups, references, exclusions, judgment history and discovery passed"
+    );
 }

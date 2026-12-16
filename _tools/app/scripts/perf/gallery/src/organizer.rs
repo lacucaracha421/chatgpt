@@ -20,8 +20,13 @@ const STALE: &str = "목록이 바뀌었어요. 새로고침해 주세요.";
 struct State {
     mode: String,
     scope: String,
+    target_scope: String,
     queue: VecDeque<Value>,
-    undo: Option<Value>,
+    upcoming: VecDeque<Value>,
+    history: Vec<Value>,
+    revisit: Option<usize>,
+    transition: bool,
+    child_name: String,
     options: Vec<Value>,
     preview: Value,
     tag: String,
@@ -66,7 +71,116 @@ fn group_options(root: &Path, series: &str) -> Result<Vec<Value>> {
     }
     Ok(groups)
 }
+fn decision_name(row: &Value) -> &'static str {
+    match text(row, "decision") {
+        "accepted" => "맞음",
+        "accepted_wrong_region" => "맞음 · 위치 틀림",
+        "classification_excluded" => "분류 제외",
+        "rejected" => "아님",
+        _ => "",
+    }
+}
 impl State {
+    fn review_row(&self) -> Option<&Value> {
+        self.revisit
+            .and_then(|i| self.history.get(i))
+            .or_else(|| self.queue.front())
+            .or_else(|| self.upcoming.front())
+    }
+
+    fn undo_index(&self) -> Option<usize> {
+        let i = self.revisit.or_else(|| self.history.len().checked_sub(1))?;
+        (!self.history[i]["sequence"].is_null()).then_some(i)
+    }
+
+    fn character_count(&self) -> usize {
+        let rows = if self.queue.is_empty() {
+            &self.upcoming
+        } else {
+            &self.queue
+        };
+        rows.front().map_or(0, |first| {
+            rows.iter()
+                .filter(|v| v["target"] == first["target"])
+                .count()
+        })
+    }
+
+    fn in_scope(&self, row: &Value) -> bool {
+        if self.target_scope.is_empty() {
+            self.scope.is_empty() || text(row, "series") == self.scope
+        } else {
+            text(row, "target") == self.target_scope
+        }
+    }
+
+    #[cfg(feature = "home-account")]
+    fn pending(&self, rows: Value) -> Result<VecDeque<Value>> {
+        let mut rows: VecDeque<Value> = serde_json::from_value(rows).map_err(|_| STALE)?;
+        let done = self
+            .history
+            .iter()
+            .map(|r| (text(r, "target"), text(r, "id")))
+            .collect::<HashSet<_>>();
+        rows.retain(|r| !done.contains(&(text(r, "target"), text(r, "id"))));
+        Ok(rows)
+    }
+
+    // Continue with one character. Prefer this series if it still has work,
+    // otherwise start with the busiest character in the busiest series.
+    // Keep it out of the active count until Enter explicitly changes scope.
+    #[cfg(feature = "home-account")]
+    fn propose_series(&mut self, rows: Value) -> Result<()> {
+        let mut rows = self.pending(rows)?;
+        rows.retain(|row| !self.in_scope(row));
+        let mut counts = std::collections::HashMap::new();
+        for row in &rows {
+            let series = text(row, "series");
+            if !series.is_empty() {
+                *counts.entry(series).or_insert(0usize) += 1;
+            }
+        }
+        let Some(series) = rows
+            .iter()
+            .map(|r| text(r, "series"))
+            .filter(|id| counts.contains_key(id))
+            .max_by_key(|id| (*id == self.scope, counts[id]))
+            .map(str::to_owned)
+        else {
+            return Ok(());
+        };
+        rows.retain(|row| text(row, "series") == series);
+        let mut targets = std::collections::HashMap::new();
+        for row in &rows {
+            *targets
+                .entry(text(row, "target").to_owned())
+                .or_insert(0usize) += 1;
+        }
+        rows.make_contiguous().sort_by(|a, b| {
+            targets[text(b, "target")]
+                .cmp(&targets[text(a, "target")])
+                .then_with(|| text(a, "name").cmp(text(b, "name")))
+                .then_with(|| text(a, "target").cmp(text(b, "target")))
+        });
+        if let Some(first) = rows.front() {
+            let target = first["target"].clone();
+            rows.retain(|row| row["target"] == target);
+        }
+        self.upcoming = rows;
+        self.transition = true;
+        Ok(())
+    }
+
+    #[cfg(feature = "home-account")]
+    fn regroup(&mut self) {
+        // Preserve both first appearance and priority within each character.
+        let mut order = std::collections::HashMap::new();
+        self.queue.make_contiguous().sort_by_cached_key(|v| {
+            let next = order.len();
+            *order.entry(text(v, "target").to_owned()).or_insert(next)
+        });
+    }
+
     fn photos(&self) -> &[Value] {
         let items = self.preview["images"]
             .as_array()
@@ -87,9 +201,11 @@ impl State {
     }
     fn images(&self, root: &Path) -> Images {
         let mut images = Images::default();
-        if self.mode == "confirm" {
-            if let Some(row) = self.queue.front() {
-                images.main = load(root, text(row, "id"), true);
+        if matches!(self.mode.as_str(), "confirm" | "revisit") {
+            if let Some(row) = self.review_row() {
+                if !self.transition || self.revisit.is_some() {
+                    images.main = load(root, text(row, "id"), true);
+                }
                 if let Some(refs) = row["refs"].as_array() {
                     images.refs = refs
                         .iter()
@@ -126,30 +242,83 @@ impl State {
         self.message.clear();
         match op {
             "confirm" => {
+                let previous = self.queue.front().map(|r| r["target"].clone());
                 let rows = call(op, &json!({"series":self.scope}))?;
-                self.queue = serde_json::from_value(rows).map_err(|_| STALE)?;
-                self.undo = None;
+                let mut pending = self.pending(rows)?;
+                pending.retain(|r| self.in_scope(r));
+                self.queue = pending;
+                self.upcoming.clear();
+                self.regroup();
+                self.transition = self.queue.front().is_some_and(|r| {
+                    self.transition || previous.is_some_and(|id| id != r["target"])
+                });
                 self.mode = op.into();
+                self.revisit = None;
             }
-            "skip" if self.queue.len() > 1 => self.queue.rotate_left(1),
-            "undo" => {
-                let row = self.undo.as_ref().ok_or(STALE)?;
-                call(op, row)?;
-                if let Some(old) = self.undo.take() {
-                    self.queue.push_front(old);
+            "history" => {
+                self.revisit = None;
+                self.mode = "history".into();
+            }
+            "revisit" => {
+                let i = self
+                    .history
+                    .len()
+                    .checked_sub(usize::try_from(index).map_err(|_| STALE)? + 1)
+                    .ok_or(STALE)?;
+                self.revisit = Some(i);
+                self.mode = "revisit".into();
+            }
+            "resume-review" => {
+                self.mode = "confirm".into();
+                self.revisit = None;
+            }
+            "continue" if self.transition => {
+                if self.queue.is_empty() {
+                    let next = self.upcoming.front().ok_or(STALE)?;
+                    self.scope = text(next, "series").to_owned();
+                    self.target_scope = text(next, "target").to_owned();
+                    self.queue = std::mem::take(&mut self.upcoming);
                 }
+                self.transition = false;
+            }
+            "skip" if !self.transition && self.queue.len() > 1 => {
+                // Walk the flattened, grouped list and wrap after the last
+                // character. Skipped items stay pending for the next pass.
+                self.transition = self.queue[0]["target"] != self.queue[1]["target"];
+                self.queue.rotate_left(1);
+            }
+            "undo" => {
+                let i = self.undo_index().ok_or(STALE)?;
+                call(op, &self.history[i])?;
+                let old = self.history.remove(i);
+                self.upcoming.clear();
+                if !self.in_scope(&old) {
+                    self.scope = text(&old, "series").to_owned();
+                    self.target_scope = text(&old, "target").to_owned();
+                    self.queue.clear();
+                }
+                self.queue.push_front(old);
+                self.regroup();
+                self.revisit = None;
+                self.mode = "confirm".into();
+                self.transition = false;
                 self.changed = true;
             }
-            "accepted" | "rejected" | "classification_excluded" | "accepted_wrong_region" => {
+            "accepted" | "rejected" | "classification_excluded" | "accepted_wrong_region"
+                if self.mode == "confirm" && !self.transition =>
+            {
                 let seq = call(op, self.queue.front().ok_or(STALE)?)?;
                 let mut row = self.queue.pop_front().ok_or(STALE)?;
-                self.undo = if seq.is_null() {
-                    self.message = "시리즈로 이동한 이미지는 되돌릴 수 없어요.".into();
-                    None
-                } else {
-                    row["sequence"] = seq;
-                    Some(row)
-                };
+                if seq.is_null() {
+                    self.message = "시리즈 이동이나 기존 판정은 되돌릴 수 없어요.".into();
+                }
+                row["sequence"] = seq;
+                row["decision"] = op.into();
+                self.transition = self
+                    .queue
+                    .front()
+                    .is_some_and(|r| r["target"] != row["target"]);
+                self.history.push(row);
                 self.changed = true;
             }
             "suggest" | "ignored" | "series" | "pick" | "ignore" | "restore" => {
@@ -239,7 +408,24 @@ impl State {
             }
             "groups" | "targets" => self.mode = op.into(),
             "cancel-picker" => self.mode = "preview".into(),
+            "create-child" if self.mode == "children" => {
+                let id = editor.inner.create_child_series(
+                    text(&self.preview, "series"),
+                    &self.series_name,
+                    self.child_name.trim(),
+                )?;
+                self.changed = true;
+                self.child_name.clear();
+                self.step(root, editor, "choose-series", -1, name.clone())?;
+                let i = self
+                    .options
+                    .iter()
+                    .position(|v| text(v, "id") == id)
+                    .ok_or(STALE)?;
+                return self.step(root, editor, "preview", i as i32, name);
+            }
             "choose-series" => {
+                self.child_name.clear();
                 let parent = text(&self.preview, "series");
                 let (db, _guards) = crate::library::account_connection(root).ok_or(STALE)?;
                 let mut query = db
@@ -315,7 +501,22 @@ impl State {
             self.check = Value::Null;
             self.check = call("scope", &self.registration(&name))?;
         }
-        if self.mode == "confirm" {
+        if self.mode == "confirm"
+            && self.queue.is_empty()
+            && !self.scope.is_empty()
+            && self.history.iter().any(|r| self.in_scope(r))
+            && matches!(
+                op,
+                "confirm"
+                    | "accepted"
+                    | "rejected"
+                    | "accepted_wrong_region"
+                    | "classification_excluded"
+            )
+        {
+            self.propose_series(call("confirm", &Value::Null)?)?;
+        }
+        if self.mode == "confirm" && !self.transition {
             if let Some(row) = self.queue.front_mut() {
                 row["outside"] = call("outside", row)?;
             }
@@ -325,7 +526,33 @@ impl State {
 
     fn present(&self, app: &Trial, images: Images) {
         let ui = app.global::<Organizer>();
-        let row = self.queue.front().unwrap_or(&Value::Null);
+        let row = self.review_row().unwrap_or(&Value::Null);
+        ui.set_child_name(self.child_name.as_str().into());
+        ui.set_history_count(self.history.len() as i32);
+        ui.set_transition(self.transition && self.mode == "confirm");
+        ui.set_character_count(self.character_count() as i32);
+        ui.set_same_image(
+            self.history
+                .iter()
+                .filter(|v| v["id"] == row["id"] && v["target"] != row["target"])
+                .map(|v| format!("{} {}", text(v, "name"), decision_name(v)))
+                .collect::<Vec<_>>()
+                .join(", ")
+                .into(),
+        );
+        let mut accepted = 0;
+        let mut rejected = 0;
+        let mut excluded = 0;
+        for item in self.history.iter().filter(|r| self.in_scope(r)) {
+            match text(item, "decision") {
+                "rejected" => rejected += 1,
+                "classification_excluded" => excluded += 1,
+                _ => accepted += 1,
+            }
+        }
+        ui.set_tally(
+            format!("맞음 {accepted}   ·   아님 {rejected}   ·   분류 제외 {excluded}").into(),
+        );
         let item = self.photos().get(self.photo).unwrap_or(&Value::Null);
         let options = if self.mode == "groups" {
             &self.groups[..]
@@ -342,21 +569,46 @@ impl State {
             ui.set_name(self.tag.replace('_', " ").into());
         }
         ui.set_mode(self.mode.as_str().into());
-        ui.set_options(ModelRc::new(VecModel::from(
+        ui.set_options(ModelRc::new(VecModel::from(if self.mode == "history" {
+            self.history
+                .iter()
+                .rev()
+                .enumerate()
+                .map(|(i, v)| OrganizeOption {
+                    name: format!(
+                        "{}   ·   {}   {}",
+                        self.history.len() - i,
+                        text(v, "seriesName"),
+                        text(v, "name")
+                    )
+                    .into(),
+                    detail: format!(
+                        "{}{}",
+                        decision_name(v),
+                        if v["sequence"].is_null() {
+                            "   ·   되돌리기 불가"
+                        } else {
+                            ""
+                        }
+                    )
+                    .into(),
+                })
+                .collect::<Vec<_>>()
+        } else {
             options
                 .iter()
                 .map(|v| OrganizeOption {
                     name: text(v, "name").into(),
                     detail: text(v, "detail").into(),
                 })
-                .collect::<Vec<_>>(),
-        )));
+                .collect::<Vec<_>>()
+        })));
         ui.set_count(if preview {
             self.photos().len()
         } else {
             self.queue.len()
         } as i32);
-        ui.set_undo(self.undo.is_some());
+        ui.set_undo(self.undo_index().is_some());
         ui.set_position(if self.photos().is_empty() {
             0
         } else {
@@ -371,7 +623,12 @@ impl State {
             if preview {
                 format!("{}   ·   {}", self.series_name, self.tag)
             } else {
-                text(row, "name").to_owned()
+                let series = text(row, "seriesName");
+                if series.is_empty() {
+                    text(row, "name").to_owned()
+                } else {
+                    format!("{series}  ›  {}", text(row, "name"))
+                }
             }
             .into(),
         );
@@ -390,6 +647,8 @@ impl State {
                     self.preview["refs"].as_array().map_or(0, Vec::len),
                     self.excluded.len()
                 )
+            } else if self.revisit.is_some() {
+                decision_name(row).into()
             } else {
                 match row["rank"].as_i64() {
                     Some(0) => "인식 추천",
@@ -401,7 +660,16 @@ impl State {
             }
             .into(),
         );
-        let note = if row["outside"] == true {
+        let note = if self.revisit.is_some() {
+            if self.undo_index().is_some() {
+                "판정을 되돌리면 이 이미지부터 다시 확인해요."
+            } else {
+                "이 판정은 되돌릴 수 없어요."
+            }
+            .to_owned()
+        } else if self.mode == "history" || self.transition {
+            String::new()
+        } else if row["outside"] == true {
             "맞음으로 저장하면 이 시리즈로 이동해요. 이동은 되돌릴 수 없어요.".to_owned()
         } else if self.mode == "targets" {
             "태그 후보 전체를 연결해요. 새 캐릭터의 그룹·레퍼런스·제외 설정은 적용되지 않아요."
@@ -521,6 +789,16 @@ impl Controller {
         {
             return;
         }
+        if op == "discover" && ui.get_mode() == "suggest" {
+            let scope = self.state.borrow().scope.clone();
+            self.clear(app);
+            ui.invoke_discover(scope.into());
+            return;
+        }
+        if op == "continue" && ui.get_count() == 0 && !ui.get_transition() {
+            self.clear(app);
+            return;
+        }
         if op == "visit" {
             let id = self
                 .state
@@ -535,9 +813,11 @@ impl Controller {
             return;
         }
         let mut state = self.state.take();
+        state.child_name = ui.get_child_name().to_string();
         let write = matches!(
             op.as_str(),
             "undo"
+                | "create-child"
                 | "accepted"
                 | "accepted_wrong_region"
                 | "classification_excluded"

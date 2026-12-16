@@ -422,6 +422,7 @@ pub struct FolderRow {
     pub series: bool,
     pub pinned: bool,
     pub container: bool,
+    pub originals: bool,
 }
 
 pub fn folders(root: &Path, safe_only: bool) -> Result<Vec<FolderRow>, String> {
@@ -447,7 +448,8 @@ pub fn folders(root: &Path, safe_only: bool) -> Result<Vec<FolderRow>, String> {
                EXISTS(SELECT 1 FROM character_series s WHERE s.classification_id=entry.id),
                EXISTS(SELECT 1 FROM json_each((SELECT value FROM notes_state WHERE key='pickerDisplay'),
                             '$.pinnedClassificationIds') p WHERE p.value=entry.id),
-               EXISTS(SELECT 1 FROM classification_containers c WHERE c.classification_id=entry.id)
+               EXISTS(SELECT 1 FROM classification_containers c WHERE c.classification_id=entry.id),
+               EXISTS(SELECT 1 FROM classification_roles r WHERE r.classification_id=entry.id AND r.role='originals')
         FROM classification_entries AS entry LEFT JOIN totals ON totals.folder_id=entry.id
         LEFT JOIN json_each((SELECT value FROM notes_state WHERE key='pickerDisplay'),
                             '$.classificationOrderIds') pref ON pref.value=entry.id
@@ -467,6 +469,7 @@ pub fn folders(root: &Path, safe_only: bool) -> Result<Vec<FolderRow>, String> {
                     series: row.get(7)?,
                     pinned: row.get(8)?,
                     container: row.get(9)?,
+                    originals: row.get(10)?,
                     id: row.get(0)?,
                     name: row.get(1)?,
                     depth: 0,

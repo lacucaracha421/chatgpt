@@ -446,9 +446,26 @@ open a reference to inspect the detected people and select the intended
 person. Suggested references can be reviewed before saving. Automatic
 reinforcement can be acknowledged or undone while its record is current.
 
-In 정리함, review automatic classifications, undo the last eligible decision,
-browse character suggestions or open a series at 미정리. The automatic
-analysis panel uses the existing configured desktop character runtime.
+Use 시리즈 만들기 above a top-level folder or container to create and open
+a child series. The folder and its series registration are saved together.
+In 캐릭터 만들기, 레퍼런스로 등록 checks the selected images before saving.
+Cycle between images to choose people. Shared images require a person
+selection. Taken regions are unavailable.
+
+In 정리함, use A/D for rejected/accepted, W for an incorrect detected region,
+X to exclude and S to skip. Press Enter at a transition to continue with
+the next character. 판정 기록 revisits decisions from the open review session.
+Z clears an eligible decision only if it is still current for that image
+and character.
+
+Open 새 캐릭터 제안 and choose 캐릭터 찾기 to review tag and appearance
+suggestions together. The configured desktop worker compares appearances
+and names while the initial tag candidates are available. Review additional
+images, merge related groups, and register a new character or append to an
+existing one. Manually postponed sets are remembered in the native view
+settings for that scope. Changing the set of images allows a new review.
+
+The automatic analysis panel uses the configured desktop character runtime.
 In an editable PC session an idle gallery starts the existing character
 queue when a series and desktop runtime are configured. This respects
 the saved pause setting. The trial does not install models. Opening an

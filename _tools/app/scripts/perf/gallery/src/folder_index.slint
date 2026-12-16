@@ -5,7 +5,7 @@ import { Action } from "controls.slint";
 import { IndexRow } from "sidebar.slint";
 export struct Folder {
     name:string, id:string, depth:int, count:int,
-    series:bool, pinned:bool, container:bool, icon-key:string, color-key:string, kind:string,
+    series:bool, pinned:bool, container:bool, originals:bool, icon-key:string, color-key:string, kind:string,
 }
 export struct TreeRow { source: int, ancestor: int, branch: bool, folded: bool }
 export global IndexTree {
@@ -13,6 +13,7 @@ export global IndexTree {
     callback reorder(string, string, bool);
     pure callback sibling([TreeRow], int, int) -> int;
     pure callback slot-of([Folder], [int], string) -> int;
+    pure callback series-parent([Folder],string) -> bool;
     pure callback pins([Folder]) -> [int];
     pure callback project([Folder], [string], string) -> [TreeRow];
     pure callback branches([Folder]) -> [string];

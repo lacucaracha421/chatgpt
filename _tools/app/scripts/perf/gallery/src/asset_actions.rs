@@ -336,6 +336,16 @@ pub fn attach(
     }
     let get = writer.clone();
     crate::organizer::attach(app, root.clone(), move || get(), recognition);
+    let get = writer.clone();
+    crate::discovery::attach(app, root.clone(), move || get());
+    let weak = app.as_weak();
+    app.global::<crate::Organizer>().on_discover(move |scope| {
+        weak.unwrap().global::<crate::Discovery>().invoke_show(scope);
+    });
+    let weak = app.as_weak();
+    app.global::<crate::Discovery>().on_updated(move || {
+        weak.unwrap().global::<crate::Organizer>().invoke_updated();
+    });
     let weak = app.as_weak();
     app.global::<crate::Organizer>().on_updated(move || {
         let app = weak.unwrap();

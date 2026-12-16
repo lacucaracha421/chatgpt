@@ -22,6 +22,7 @@ export global Management {
     in-out property <[string]> paths;
     in-out property <[string]> ids;
     callback open(bool,string,string,string,string,bool,bool,length,length);
+    callback new-series(string);
     callback action(string);
     callback submit();
     callback cancel();
@@ -61,10 +62,10 @@ component Appearance inherits Rectangle {
 export component ManagementLayer inherits Rectangle {
     callback privacy();
     private property <string> op: Management.op;
-    private property <string> noun: Management.album ? "앨범" : "폴더";
+    private property <string> noun: op == "new-series" ? "시리즈" : Management.album ? "앨범" : "폴더";
     private property <string> child: Management.subject == "" ? "새 " + noun : "하위 " + noun + " 만들기";
-    private property <bool> naming: op == "create" || op == "rename";
-    private property <string> title: op == "create" ? child : op == "rename" ? "이름 바꾸기" : op == "move" ? noun + " 이동" :
+    private property <bool> naming: op == "new-series" || op == "create" || op == "rename";
+    private property <string> title: op == "new-series" ? "시리즈 만들기" : op == "create" ? child : op == "rename" ? "이름 바꾸기" : op == "move" ? noun + " 이동" :
         op == "appearance" ? "아이콘과 색상" : op == "delete" ? noun + " 삭제" :
         op == "container" ? "분류함으로 쓰기" : op == "uncontainer" ? "분류함 해제" : op == "pin" ? "고정" : "고정 해제";
     private property <[string]> actions: Management.album ? ["create","rename","appearance","move","delete"] :
@@ -202,7 +203,7 @@ export component ManagementLayer inherits Rectangle {
         }
         Action {
             x: parent.width - 102px; y: parent.height - 50px; width: 82px; height: 32px;
-            icon-only: true; label: Management.saving ? "저장 중…" : root.op == "delete" ? "삭제" : root.op == "move" ? "이동" : root.op == "create" ? "만들기" : "저장";
+            icon-only: true; label: Management.saving ? "저장 중…" : root.op == "delete" ? "삭제" : root.op == "move" ? "이동" : root.op == "create" || root.op == "new-series" ? "만들기" : "저장";
             active: true; busy: Management.saving; enabled: root.op != "move" || root.choice >= 0;
             Text { text: parent.label; color: root.op == "delete" ? Graphite.danger : Graphite.ink; vertical-alignment: center; horizontal-alignment: center; }
             trigger => {Management.submit();}

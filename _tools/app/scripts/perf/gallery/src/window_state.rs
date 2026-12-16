@@ -2,7 +2,7 @@
 //! view settings in the user's config directory across pilot builds.
 use super::Trial;
 use serde_json::{json, Value};
-use slint::{CloseRequestResponse, ComponentHandle, LogicalSize};
+use slint::{CloseRequestResponse, ComponentHandle, LogicalSize, Model};
 use std::{
     env, fs,
     path::{Path, PathBuf},
@@ -32,7 +32,9 @@ fn view_settings(app: &Trial) -> Value {
         "duration": app.get_preferred_duration(),
         "info": app.get_preferred_info(),
         "sidebarWidth": app.get_sidebar_width().round() as i32,
-        "collapsed": app.get_collapsed()
+        "collapsed": app.get_collapsed(),
+        "postponedGroups": app.global::<super::Discovery>().get_postponed_keys().iter()
+            .map(|key| key.to_string()).collect::<Vec<_>>()
     })
 }
 
@@ -41,6 +43,16 @@ fn load_view(app: &Trial, path: &Path) {
     let Ok(view) = serde_json::from_slice::<Value>(&bytes) else {
         return;
     };
+    if let Some(keys) = view["postponedGroups"].as_array() {
+        let keys = keys
+            .iter()
+            .filter_map(Value::as_str)
+            .filter(|key| key.len() == 16 && key.bytes().all(|b| b.is_ascii_hexdigit()))
+            .map(slint::SharedString::from)
+            .collect::<Vec<_>>();
+        app.global::<super::Discovery>()
+            .set_postponed_keys(slint::ModelRc::new(slint::VecModel::from(keys)));
+    }
     let number = |key: &str, min: i32, max: i32| {
         i32::try_from(view[key].as_i64()?)
             .ok()
@@ -145,6 +157,9 @@ fn restore_window(app: &Trial, path: &Path, view: Option<PathBuf>) {
                 }
             }
             if app.global::<super::AssetActions>().get_saving()
+                || app.global::<super::Organizer>().get_saving()
+                || app.global::<super::Discovery>().get_saving()
+                || app.global::<super::SeriesHub>().get_saving()
                 || app.global::<super::Management>().get_saving()
                 || app.global::<super::Transfer>().get_saving()
                 || app.global::<super::Metadata>().get_saving()

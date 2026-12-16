@@ -27,6 +27,8 @@ import { Options, GalleryStatus } from "options.slint";
 import { TagFilters, TagFilter } from "tag_filters.slint";
 import { Organizer, OrganizeOption, OrganizerDialog, OrganizerBar } from "organizer.slint";
 export { Organizer, OrganizeOption }
+import { Discovery, DiscoveryTile, DiscoveryDialog } from "discovery.slint";
+export { Discovery, DiscoveryTile }
 import { StyleImage, ArtistHub, ArtistStrip, ArtistDialog } from "artists.slint";
 import { ViewerActions, ViewerLine } from "viewer_actions.slint";
 export { StyleImage, ArtistHub, ViewerActions, ViewerLine }
@@ -76,7 +78,7 @@ export component Trial inherits Window {
     in property <bool> can-play-drop;
     in-out property <bool> drop-video;
     callback play-drop-video(string);
-    out property <bool> can-drop: cleanup-page == 0 && !more-menu && Organizer.mode == "" && SeriesHub.dialog == "" && menu-index < 0 && !options-open && Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && AssetActions.op == "" && !works-open && !work-dialog && !home-open && !find-open && !private-mode && !loading && !catalog-error && current < 0 && !drop-open;
+    out property <bool> can-drop: cleanup-page == 0 && !more-menu && !Discovery.open && Organizer.mode == "" && SeriesHub.dialog == "" && menu-index < 0 && !options-open && Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && AssetActions.op == "" && !works-open && !work-dialog && !home-open && !find-open && !private-mode && !loading && !catalog-error && current < 0 && !drop-open;
     changed can-drop => { if (!can-drop) { hover-drop = false; } }
     public function begin-drop() {
         cancel-peek();
@@ -873,6 +875,7 @@ export component Trial inherits Window {
     public function toggle-privacy() {
         more-menu=false;
         if !private-mode {suspend-cleanup();}
+        if Discovery.open {Discovery.close();}
         Organizer.dismiss();
         SeriesHub.close();
         ArtistHub.close();
@@ -968,7 +971,7 @@ export component Trial inherits Window {
     in-out property <image> peek-image;
     private property <length> anchor-x;
     private property <length> anchor-y;
-    private property <bool> can-peek: cleanup-page == 0 && !more-menu && Organizer.mode == "" && SeriesHub.dialog == "" && Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && AssetActions.op == "" && !works-open && !work-dialog && !home-open && !find-open && !overview-open && current < 0 && !private-mode && !drop-open && !loading && !catalog-error && !options-open && menu-index < 0;
+    private property <bool> can-peek: cleanup-page == 0 && !more-menu && !Discovery.open && Organizer.mode == "" && SeriesHub.dialog == "" && Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && AssetActions.op == "" && !works-open && !work-dialog && !home-open && !find-open && !overview-open && current < 0 && !private-mode && !drop-open && !loading && !catalog-error && !options-open && menu-index < 0;
     out property <bool> peeking: can-peek && peek-id >= 0 && peek-image.width > 0;
     callback peek(int);
     changed can-peek => { if (!can-peek) { cancel-peek(); } }
@@ -1056,6 +1059,11 @@ export component Trial inherits Window {
             else {show-cleanup(0);}
             return;
         }
+        if Discovery.open {
+            if Discovery.zoom || Discovery.picker != "" {Discovery.run("back",0);}
+            else if !Discovery.saving {Discovery.close();keys.focus();}
+            return;
+        }
         if Organizer.mode != "" {Organizer.close();keys.focus();return;}
         if SeriesHub.dialog != "" {if !SeriesHub.saving {SeriesHub.close();keys.focus();}return;}
         if ArtistHub.dialog != "" {ArtistHub.close();keys.focus();return;}
@@ -1116,7 +1124,7 @@ export component Trial inherits Window {
                 else if event.text==Key.Tab {return reject;}
                 return accept;
             }
-            if ArtistHub.dialog != "" || SeriesHub.dialog != "" || Organizer.mode != "" {
+            if ArtistHub.dialog != "" || SeriesHub.dialog != "" || Discovery.open || Organizer.mode != "" {
                 if event.text == Key.F8 {root.toggle-privacy();}
                 else if event.text == Key.Escape {root.navigate-back();}
                 return accept;
@@ -1502,6 +1510,8 @@ export component Trial inherits Window {
         folders: root.folders;
         selected: root.grid-visible && root.area == 0 && !root.in-series && !root.private-mode ? root.folder-id : "";
         safe-only: root.safe-only; available: !root.loading && !root.folder-saving;
+        editable: root.allow-asset-edit;
+        new-series => {Management.new-series(root.folder-id);}
         pick(i) => {root.pick-folder(i);}
         shortcut(e) => {root.nav-key(e)}
     }
@@ -2233,6 +2243,9 @@ export component Trial inherits Window {
             x: (i + 1) * 12px; y: 0px; width: 12px; height: 12px;
             background: mod(floor(root.probe-step / Math.pow(2, i)), 2) == 1 ? white : black;
         }
+    }
+    if Discovery.open && !root.private-mode: DiscoveryDialog {
+        privacy=>{root.toggle-privacy();}
     }
     if Organizer.mode!="" && !root.private-mode: OrganizerDialog {
         privacy=>{root.toggle-privacy();}
