@@ -5,6 +5,7 @@ use rusqlite::Connection;
 use std::{path::Path, sync::Arc};
 
 mod assets;
+mod assignments;
 mod child_series;
 mod cleanup;
 mod discovery;
