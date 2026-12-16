@@ -1,0 +1,282 @@
+//! Reuse the PC decision, suggestion and incremental recognition owners.
+use super::MemoEditor;
+use crate::library::{
+    character_suggestions::{MergeSuggestion, RegisterSuggestion},
+    characters::{DecisionKind, DecisionRequest, Error, Result},
+};
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
+
+fn text<'a>(v: &'a Value, key: &str) -> &'a str {
+    v[key].as_str().unwrap_or_default()
+}
+
+impl MemoEditor {
+    // Same priority as the PC ConfirmList. An asset can occur for several
+    // characters, but only once per character across all three sources.
+    fn confirmations(&self, series: &str) -> Result<Value> {
+        let targets = self
+            .0
+            .list_character_targets()?
+            .into_iter()
+            .filter(|t| series.is_empty() || t.series_classification_id.as_deref() == Some(series))
+            .map(|t| (t.id.clone(), t))
+            .collect::<HashMap<_, _>>();
+        let mut rows = Vec::new();
+        let mut index = HashMap::new();
+        let mut add = |asset: String,
+                       target: String,
+                       fingerprint: String,
+                       rank: u8,
+                       crop: Option<[f64; 4]>,
+                       tags: bool,
+                       refs: Vec<String>| {
+            let Some(t) = targets.get(&target) else {
+                return;
+            };
+            let i=*index.entry((target.clone(),asset.clone())).or_insert_with(||{
+                let i=rows.len();
+                rows.push(json!({"id":asset,"target":target,"name":t.display_name,"series":t.series_classification_id,
+                    "fingerprint":fingerprint,"rank":rank,"tags":tags,"crop":crop,
+                    "refs":t.references.iter().filter(|r|r.status=="ready").filter_map(|r|r.asset_id.as_ref()).take(4).collect::<Vec<_>>() }));
+                i
+            });
+            let row = &mut rows[i];
+            if !refs.is_empty() {
+                row["refs"] = json!(refs.into_iter().take(4).collect::<Vec<_>>());
+            }
+            if crop.is_some() {
+                row["crop"] = json!(crop);
+            }
+            if tags {
+                row["tags"] = true.into();
+            }
+            if rank == 2 {
+                row["rank"] = 2.into();
+            }
+        };
+        let mut members = self.0.member_recommendations()?;
+        let known = members
+            .iter()
+            .map(|v| (v.asset_id.clone(), v.target_id.clone()))
+            .collect::<HashSet<_>>();
+        members.extend(
+            self.0
+                .shadow_review_items(None)?
+                .items
+                .into_iter()
+                .filter(|v| !known.contains(&(v.asset_id.clone(), v.target_id.clone()))),
+        );
+        for r in members.into_iter().filter(|v| !v.folded) {
+            add(
+                r.asset_id,
+                r.target_id,
+                r.target_fingerprint,
+                0,
+                r.verification_box,
+                false,
+                r.reference_asset_ids,
+            );
+        }
+        for r in self.0.tagger_review_items()? {
+            add(
+                r.asset.id,
+                r.target_id,
+                r.target_fingerprint,
+                if r.evidence.reason == "veto" { 2 } else { 1 },
+                r.crop.map(|c| c.r#box),
+                true,
+                vec![],
+            );
+        }
+        for r in self.0.shadow_review_items(Some("doubtful"))?.items {
+            add(
+                r.asset_id,
+                r.target_id,
+                r.target_fingerprint,
+                2,
+                r.verification_box,
+                false,
+                r.reference_asset_ids,
+            );
+        }
+        rows.sort_by_key(|v| v["rank"].as_i64());
+        Ok(Value::Array(rows))
+    }
+
+    fn outside(&self, row: &Value) -> Result<bool> {
+        if row["tags"] != true {
+            return Ok(false);
+        }
+        let db = self.0.connection()?;
+        Ok(db.query_row("WITH RECURSIVE scope(id) AS (SELECT ?1 UNION SELECT c.id FROM classification_entries c JOIN scope s ON c.parent_id=s.id)
+        SELECT NOT EXISTS(SELECT 1 FROM asset_classifications a JOIN scope s ON s.id=a.classification_id WHERE a.asset_id=?2)",
+        [text(row,"series"),text(row,"id")],|r|r.get(0))?)
+    }
+    fn judgment(&self, op: &str, row: &Value) -> Result<Value> {
+        let target_id = text(row, "target").to_owned();
+        let expected_fingerprint = text(row, "fingerprint").to_owned();
+        let asset_ids = vec![text(row, "id").to_owned()];
+        let decision = match op {
+            "accepted" => DecisionKind::Accepted,
+            "accepted_wrong_region" if row["crop"].is_array() => DecisionKind::AcceptedWrongRegion,
+            "rejected" => DecisionKind::Rejected,
+            "classification_excluded" => DecisionKind::ClassificationExcluded,
+            "undo" => {
+                let last = self.0.list_character_decisions(&target_id, None, 1)?;
+                if !last.first().is_some_and(|d| {
+                    d.source_asset_id == asset_ids[0] && row["sequence"] == d.sequence
+                }) {
+                    return Err(Error::Stale);
+                }
+                DecisionKind::Cleared
+            }
+            _ => return Err(Error::Stale),
+        };
+        if matches!(op, "accepted" | "accepted_wrong_region") && self.outside(row)? {
+            if row["outside"] != true {
+                return Err(Error::Stale);
+            }
+            self.0.move_tagger_review_assets_to_character(
+                target_id,
+                expected_fingerprint,
+                asset_ids,
+                op == "accepted",
+            )?;
+            return Ok(Value::Null);
+        }
+        self.0.record_character_decisions(DecisionRequest {
+            target_id: target_id.clone(),
+            expected_fingerprint,
+            asset_ids,
+            decision,
+            baseline_fingerprint: None,
+            scan_id: None,
+        })?;
+        Ok(self
+            .0
+            .list_character_decisions(&target_id, None, 1)
+            .ok()
+            .and_then(|v| v.first().map(|d| json!(d.sequence)))
+            .unwrap_or_default())
+    }
+
+    fn organize(&self, op: &str, data: &Value) -> Result<Value> {
+        let series = text(data, "series");
+        let tag = text(data, "tag");
+        match op {
+            "confirm" => self.confirmations(series),
+            "outside" => Ok(self.outside(data)?.into()),
+            "series" => {
+                let scope = self
+                    .0
+                    .character_series()?
+                    .into_iter()
+                    .map(|v| v.classification_id)
+                    .collect::<HashSet<_>>();
+                let mut rows = self
+                    .0
+                    .list_classifications()?
+                    .into_iter()
+                    .filter(|v| scope.contains(&v.id) && !v.is_container)
+                    .map(|v| json!({"id":v.id,"name":v.name}))
+                    .collect::<Vec<_>>();
+                rows.sort_by(|a, b| text(a, "name").cmp(text(b, "name")));
+                Ok(Value::Array(rows))
+            }
+            "suggest" => {
+                let suggestions=self.0.character_suggestions(None)?.into_iter()
+                    .filter(|v|series.is_empty()||v.series_id.as_deref()==Some(series))
+                    .map(|v|json!({"id":v.tag,"name":v.tag,"series":v.series_id,"detail":format!("{}장   {}",v.image_count,v.series_name.unwrap_or_default())}));
+                Ok(Value::Array(suggestions.collect()))
+            }
+            "ignored" => Ok(Value::Array(
+                self.0
+                    .ignored_character_suggestions()?
+                    .into_iter()
+                    .map(|v| json!({"id":v.tag,"name":v.tag}))
+                    .collect(),
+            )),
+            "ignore" | "restore" => {
+                self.0
+                    .set_character_suggestion_ignored(tag, op == "ignore")?;
+                Ok(Value::Null)
+            }
+            "preview" => {
+                let detail = self.0.character_suggestion_detail(tag, Some(series))?;
+                let targets = self
+                    .0
+                    .list_character_targets()?
+                    .into_iter()
+                    .filter(|t| {
+                        t.series_classification_id.as_deref() == Some(series)
+                            && t.role == "character"
+                    })
+                    .map(|t| json!({"id":t.id,"name":t.display_name,"fingerprint":t.fingerprint}))
+                    .collect::<Vec<_>>();
+                Ok(
+                    json!({"series":series,"tag":tag,"previewToken":detail.preview_token,"images":detail.images,"refs":detail.reference_ids,"targets":targets}),
+                )
+            }
+            "scope" | "register" => {
+                let req: RegisterSuggestion = serde_json::from_value(data.clone())?;
+                use crate::library::character_containers::{
+                    RegistrationMode, RegistrationPreviewRequest,
+                };
+                let preview =
+                    self.0
+                        .character_registration_preview(RegistrationPreviewRequest {
+                            series_id: req.series_id.clone(),
+                            mode: RegistrationMode::Suggestion,
+                            reference_ids: req.reference_ids.clone(),
+                        })?;
+                let scope = serde_json::to_value(&preview)?;
+                if op == "scope" {
+                    return Ok(scope);
+                }
+                if preview.image_count > 0
+                    && (preview.image_count >= 1000 || preview.other_series)
+                    && data["confirmedScope"] != scope
+                {
+                    return Err(Error::Stale);
+                }
+                let result = self.0.register_character_suggestion(req)?;
+                Ok(json!(result.queued_count))
+            }
+            "merge" => {
+                let req: MergeSuggestion = serde_json::from_value(data.clone())?;
+                let result = self.0.merge_character_suggestion(req)?;
+                Ok(json!(result.queued_count))
+            }
+            "status" | "start" | "pause" | "resume" => {
+                if op == "pause" {
+                    self.0.set_character_incremental_paused(true)?;
+                }
+                if matches!(op, "start" | "resume") {
+                    let config = super::series::runtime().map_err(|_| {
+                        Error::Invalid("기존 PC의 캐릭터 분석 환경을 확인해 주세요.")
+                    })?;
+                    if op == "resume" {
+                        self.0.set_character_incremental_paused(false)?;
+                    }
+                    self.0.start_character_incremental(config);
+                    self.0.wake_character_incremental();
+                }
+                Ok(serde_json::to_value(
+                    self.0.character_incremental_status()?,
+                )?)
+            }
+            _ => self.judgment(op, data),
+        }
+    }
+    pub fn organizer(&self, op: &str, data: &Value) -> std::result::Result<Value, &'static str> {
+        self.organize(op, data).map_err(|e| match e {
+            Error::Stale | Error::NotFound => "목록이 바뀌었어요. 새로고침 후 다시 시도해 주세요.",
+            Error::Invalid(s) => s,
+            _ => "캐릭터 정리 작업을 마치지 못했어요. 다시 시도해 주세요.",
+        })
+    }
+    pub fn stop_organizer(&self) {
+        self.0.stop_character_incremental();
+    }
+}

@@ -456,6 +456,21 @@ impl Library {
         Ok(progress)
     }
 
+    /// Prepare exactly the pending item chosen in the native gallery. Do not
+    /// consume another folder's pending work if this item has already changed.
+    pub(super) fn prepare_selected_video(&self, asset_id: &str) -> Result<(), LibraryError> {
+        let _guard = self.video_lock.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let video = self.reserve_pending_video(Some(asset_id))?.ok_or(LibraryError::AssetNotFound)?;
+        let tool = ProcessVideoTool::uncancelled();
+        if let Err(error) = self.prepare_video(&tool, video, &NEVER_CANCEL) {
+            self.mark_video_failed(asset_id)?;
+            return Err(error);
+        }
+        crate::workload::video_prepared();
+        self.requeue_cloud_asset_after_thumbnail_ready(asset_id)?;
+        Ok(())
+    }
+
     pub fn retry_video_preparation(&self, asset_id: &str) -> Result<(), LibraryError> {
         let changed = self.connection()?.execute(
             "UPDATE video_assets

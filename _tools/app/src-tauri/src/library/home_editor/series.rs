@@ -10,6 +10,32 @@ use crate::library::{
 };
 use serde::Deserialize;
 use serde_json::json;
+mod references;
+
+pub(super) fn runtime() -> Result<crate::library::character_worker::RuntimeConfig> {
+    use std::path::PathBuf;
+    #[cfg(windows)]
+    let base = std::env::var_os("APPDATA").map(PathBuf::from);
+    #[cfg(not(windows))]
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".config")));
+    let settings = base
+        .filter(|p| p.is_absolute())
+        .ok_or(Error::Invalid("캐릭터 설정 위치를 찾지 못했어요."))?
+        .join("com.lakomics.desktop/character-runtime.json");
+    let script = std::env::current_exe()?
+        .with_file_name("character-runtime")
+        .join("scan_worker.py");
+    let script = if script.is_file() {
+        script
+    } else {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../character-runtime/scan_worker.py")
+    };
+    crate::library::character_worker::RuntimeConfig::configured(script, &settings)
+        .map_err(|_| Error::Invalid("캐릭터 인식 환경을 먼저 설정해 주세요."))
+}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -61,6 +87,8 @@ impl MemoEditor {
                 "다른 캐릭터에 등록된 이미지가 있어요. 인물을 구분할 수 있는 다른 이미지를 선택해 주세요.",
             Error::InvalidMessage(_) if op.starts_with("unregister") =>
                 "옮겨 갈 상위 시리즈와 중복된 이름이 있는지 확인해 주세요.",
+            Error::Worker(_) if op.starts_with("reference") || op.starts_with("recommend") =>
+                "레퍼런스 분석을 완료하지 못했어요. 인식 환경과 원본 파일을 확인해 주세요.",
             Error::Json(_) => "입력한 값과 선택한 항목을 확인해 주세요.",
             _ => "시리즈 작업을 완료하지 못했어요. 다시 시도해 주세요.",
         })
@@ -290,6 +318,10 @@ fn change_character(lib: &Library, op: &str, target: Target, value: &str) -> Res
             let request: Conversion = serde_json::from_str(value)?;
             lib.convert_character_to_folder(&target.id, &request.token, &request.confirmation)?;
             "일반 폴더로 전환했어요."
+        }
+        "reference-preview" | "reference-bind" | "recommend-preview" | "recommend"
+        | "reinforce-undo" | "reinforce-ack" => {
+            return references::perform(lib, op, target, value);
         }
         "reference-add" | "reference-remove" => {
             let selected = selection(value)?;
