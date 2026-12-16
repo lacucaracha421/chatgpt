@@ -2075,6 +2075,7 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "slint",
+ "swash",
  "tao",
  "url",
  "webbrowser",

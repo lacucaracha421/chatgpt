@@ -1,6 +1,9 @@
-//! A closed game package in units of case height. The shelf and the turn
+//! A hinged game package in units of case height. The shelf and the turn
 //! worker share the mesh and materials. No graphics context per tile.
 use super::Pixels;
+mod inside;
+mod print;
+pub(super) use print::Inserts;
 use std::f32::consts::FRAC_PI_2;
 
 #[derive(Clone, Copy, Default)]
@@ -106,7 +109,36 @@ impl Vertex {
     }
 }
 
+// The spine and the lid each travel a quarter turn. The second pivot
+// follows the far end of the spine, keeping both joins closed throughout.
+#[derive(Clone, Copy)]
+struct Joint {
+    yaw: (f32, f32),
+    x: f32,
+    z: f32,
+}
+impl Joint {
+    fn new(turn: f32, half: f32, depth: f32, pivot: f32) -> Self {
+        let (s, c) = turn.sin_cos();
+        let (a, b) = pivot.sin_cos();
+        Self {
+            yaw: (a, b),
+            x: -half - depth * s + b * half - a * depth * 0.5,
+            z: depth * (c - 0.5) - a * half - b * depth * 0.5,
+        }
+    }
+    fn rotate(self, [x, y, z]: [f32; 3]) -> [f32; 3] {
+        let (s, c) = self.yaw;
+        [c * x + s * z, y, c * z - s * x]
+    }
+    fn point(self, p: [f32; 3]) -> [f32; 3] {
+        let [x, y, z] = self.rotate(p);
+        [x + self.x, y, z + self.z]
+    }
+}
+
 struct Camera {
+    joint: Joint,
     yaw: (f32, f32),
     pitch: (f32, f32),
     distance: f32,
@@ -123,8 +155,8 @@ impl Camera {
     }
 
     fn point(&self, pos: [f32; 3], normal: [f32; 3], ambient: f32) -> Vertex {
-        let [x, y, z] = self.rotate(pos);
-        let [nx, ny, nz] = self.rotate(normal);
+        let [x, y, z] = self.rotate(self.joint.point(pos));
+        let [nx, ny, nz] = self.rotate(self.joint.rotate(normal));
         let inv_z = 1. / (self.distance - z);
         let diffuse = (-0.48 * nx - 0.69 * ny + 0.54 * nz).max(0.);
         // Two tall softboxes pick up the curved lips and the hinge.
@@ -153,31 +185,43 @@ struct Frame {
 #[derive(Clone, Copy)]
 enum Surface<'a> {
     Plastic,
+    Ink(&'a Pixels),
+    Solid([f32; 3]),
     Print(&'a Pixels, bool),
 }
 
 impl Frame {
-    fn new(shell: Shell, half: f32, angle: f32, height: u32) -> Self {
+    fn new(shell: Shell, half: f32, angle: f32, height: u32, opening: f32) -> Self {
+        let d = shell.depth() * 0.5;
+        let turn = FRAC_PI_2 * opening;
+        let base = Joint::new(0., half, 2. * d, 0.);
+        let lid = Joint::new(turn, half, 2. * d, -2. * turn);
         let mut camera = Camera {
+            joint: base,
             yaw: angle.to_radians().sin_cos(),
-            pitch: (-10. * (angle.abs() / 24.).min(1.)).to_radians().sin_cos(),
-            distance: 5.0 * (2. * half).max(1.),
+            pitch: (-10. * (angle.to_radians().sin().abs() / 0.4).min(1.) * (1. - 0.6 * opening))
+                .to_radians()
+                .sin_cos(),
+            distance: (5.0 + 1.8 * opening) * (2. * half).max(1.),
             scale: 1.,
             offset: [0.; 2],
         };
-        let d = shell.depth() * 0.5;
         let (mut left, mut right, mut top, mut bottom) = (0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32);
-        for x in [-half, half] {
-            for y in [-0.5, 0.5] {
-                for z in [-d, d] {
-                    let p = camera.point([x, y, z], [0., 0., 1.], 1.);
-                    left = left.min(p.x);
-                    right = right.max(p.x);
-                    top = top.min(p.y);
-                    bottom = bottom.max(p.y);
+        for (joint, sign) in [(base, -1.), (lid, 1.)] {
+            camera.joint = joint;
+            for x in [-half, half] {
+                for y in [-0.5, 0.5] {
+                    for z in [0., sign * d] {
+                        let p = camera.point([x, y, z], [0., 0., 1.], 1.);
+                        left = left.min(p.x);
+                        right = right.max(p.x);
+                        top = top.min(p.y);
+                        bottom = bottom.max(p.y);
+                    }
                 }
             }
         }
+        camera.joint = base;
         camera.scale = (height as f32 - 2.) / (bottom - top);
         let width = ((right - left) * camera.scale).ceil() as usize + 2;
         camera.offset = [1. - left * camera.scale, 1. - top * camera.scale];
@@ -236,6 +280,9 @@ impl Frame {
             self.depth[i] = p.inv_z;
             let rgb = match surface {
                 Surface::Plastic => self.tint.map(|value| (value * p.light + p.shine) as u8),
+                Surface::Solid(color) => color.map(|v| (v * p.light + p.shine) as u8),
+                Surface::Ink(tex) => sample(tex, p.u / p.inv_z, p.v / p.inv_z, self.tint)
+                    .map(|v| (v * p.light + p.shine) as u8),
                 Surface::Print(tex, side) => {
                     let z = 1. / p.inv_z;
                     let (u, v) = (p.u * z, p.v * z);
@@ -273,8 +320,10 @@ impl Frame {
 
     // Sweep each tray from the recessed joint out to its rounded outer lip.
     // The opening edge has a finger recess in both halves.
-    fn tray(&mut self, half: f32, depth: f32, sign: f32) {
+    fn tray(&mut self, half: f32, depth: f32, sign: f32, hollow: bool) {
         let mut prev = Vec::new();
+        let mut lip = Vec::new();
+        let mut rim_positions = Vec::new();
         for (fraction, inset, tilt, ao) in [
             (0., 0.006, 0., 0.24),
             (0.07, 0.006, 0., 0.26),
@@ -291,6 +340,9 @@ impl Frame {
             let mut ring = Vec::with_capacity(48);
             let mut add = |x, y, nx, ny, grip| {
                 let recess = grip * (1. - fraction) * (1. - fraction);
+                if fraction == 0. {
+                    rim_positions.push([x, y]);
+                }
                 ring.push(self.camera.point(
                     [
                         x - recess * 0.012,
@@ -329,17 +381,36 @@ impl Frame {
                     }
                 }
             }
+            if fraction == 0. {
+                lip = ring.clone();
+            }
             if !prev.is_empty() {
                 self.connect(&prev, &ring);
             }
             prev = ring;
         }
-        if sign > 0. {
-            self.face(&prev, Surface::Plastic);
+        self.face(&prev, Surface::Plastic);
+        if hollow {
+            let mut last = lip;
+            for (z, shade) in [(0., 1.15), (sign * (depth - 0.005), 0.48)] {
+                let inner: Vec<_> = rim_positions
+                    .iter()
+                    .map(|&[x, y]| {
+                        self.camera.point(
+                            [x * (half - 0.012) / (half - 0.006), y * 0.984, z],
+                            [0., 0., -sign],
+                            shade,
+                        )
+                    })
+                    .collect();
+                self.connect(&last, &inner);
+                last = inner;
+            }
+            self.face(&last, Surface::Plastic);
         }
     }
 
-    fn sleeve(&mut self, half: f32, depth: f32, cover: &Pixels) {
+    fn sleeve(&mut self, half: f32, depth: f32, cover: &Pixels, sign: f32) {
         let (w, h) = (half - 0.0085, 0.490);
         let mut print = Vec::with_capacity(24);
         for (corner, (sx, sy)) in [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)]
@@ -351,8 +422,10 @@ impl Frame {
                 let (ny, nx) = ((2. + corner as f32 + j as f32 / 5.) * FRAC_PI_2).sin_cos();
                 let x = (w - radius) * sx + radius * nx;
                 let y = (h - radius) * sy + radius * ny;
-                let mut p = self.camera.point([x, y, depth + 0.0001], [0., 0., 1.], 1.);
-                p.u = (x / w + 1.) * 0.5 * p.inv_z;
+                let mut p = self
+                    .camera
+                    .point([x, y, sign * (depth + 0.0001)], [0., 0., sign], 1.);
+                p.u = (sign * x / w + 1.) * 0.5 * p.inv_z;
                 p.v = (y / h + 1.) * 0.5 * p.inv_z;
                 print.push(p);
             }
@@ -369,7 +442,7 @@ impl Frame {
                 * (1. - 0.16 * (1. - t.abs()));
             [-1., -0.984, 0.984, 1.].map(|v: f32| {
                 let mut p = camera.point(
-                    [-half - 0.002 * (1. - t * t), 0.498 * v, depth * 0.94 * t],
+                    [-half - 0.002 * (1. - t * t), 0.498 * v, depth * t],
                     [-1., 0., t * 0.24],
                     light,
                 );
@@ -424,19 +497,52 @@ pub(super) fn render(
     angle: f32,
     resolution: u32,
 ) -> Pixels {
+    pose(cover, spine, shell, angle, resolution, 0., None)
+}
+
+pub(super) fn pose(
+    cover: &Pixels,
+    spine: Option<&Pixels>,
+    shell: Shell,
+    angle: f32,
+    resolution: u32,
+    opening: f32,
+    prints: Option<&Inserts>,
+) -> Pixels {
     if cover.width() == 0 || cover.height() == 0 {
         return cover.clone();
     }
     let ratio = cover.width() as f32 / cover.height() as f32;
     let half = 0.5 * ratio.max(0.06);
     let d = 0.5 * shell.depth();
+    let turn = opening * FRAC_PI_2;
     let height = (resolution as f32 / ratio.max(1.)).max(8.) as u32;
-    let mut frame = Frame::new(shell, half, angle, height);
-    frame.tray(half, d, -1.);
-    frame.tray(half, d, 1.);
-    if angle > 0. {
-        frame.hinge(half, d, spine);
+    let mut frame = Frame::new(shell, half, angle, height, opening);
+    let open = opening > 0.;
+    frame.tray(half, d, -1., open);
+    if let Some(art) = prints {
+        if frame.camera.yaw.1 < 0.01 {
+            frame.sleeve(half, d, &art.back, -1.);
+        }
+        if open && frame.camera.yaw.1 > -0.2 {
+            frame.media(half, d, shell, cover, art);
+        }
     }
-    frame.sleeve(half, d, cover);
+    frame.camera.joint = Joint::new(turn, half, 2. * d, -turn);
+    frame.hinge(half, d, spine);
+    if open {
+        frame.inner_hinge(half, d);
+    }
+    frame.camera.joint = Joint::new(turn, half, 2. * d, -2. * turn);
+    frame.tray(half, d, 1., open);
+    let front = (angle.to_radians() - 2. * turn).cos();
+    if front > -0.2 {
+        frame.sleeve(half, d, cover, 1.);
+    }
+    if open && front < 0.2 {
+        if let Some(art) = prints {
+            frame.manual(half, d, art);
+        }
+    }
     frame.pixels
 }

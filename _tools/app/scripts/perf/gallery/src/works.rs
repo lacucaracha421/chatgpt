@@ -42,7 +42,7 @@ pub fn catalog(root: Option<&Path>) -> Result<Vec<Work>, String> {
             facts.push(("플랫폼".into(), games.next().unwrap_or("PC").into()));
         }
         facts.push(("장르".into(), category.into()));
-        rows.push(Work{owned_platform:String::new(),has_spine:false,id:entry.work_id,title:entry.title,kind:entry.kind,
+        rows.push(Work{status:String::new(),score:None,owned_platform:String::new(),has_spine:false,id:entry.work_id,title:entry.title,kind:entry.kind,
             subtitle:format!("2026 · {author}"),facts,
             description:"섬과 도시를 오가는 작은 열차. 어느 날 도착한 편지 한 통이 오래된 여행의 기억을 불러온다.".into()});
     }
@@ -141,6 +141,7 @@ fn backdrop(cover: &Pixels) -> Option<Pixels> {
 
 type Cancel = Arc<AtomicBool>;
 struct Job {
+    detail: Option<(Work, Arc<std::sync::OnceLock<game_case::Inserts>>)>,
     index: usize,
     shell: Shell,
     has_spine: bool,
@@ -153,6 +154,7 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
     let weak = app.as_weak();
     std::thread::spawn(move || {
         for Job {
+            detail,
             index,
             shell,
             has_spine,
@@ -171,7 +173,7 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
             let game = kind == "게임";
             let spine = if game && has_spine && pixels.is_some() {
                 root.as_deref()
-                    .and_then(|path| works::spine(path, &id))
+                    .and_then(|path| works::case_art(path, &id, "spine"))
                     .and_then(|bytes| decode_image(&bytes, if large { 1024 } else { 384 }, false))
             } else {
                 None
@@ -196,6 +198,22 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
             } else {
                 None
             };
+            if cancel.load(Ordering::Relaxed) {
+                continue;
+            }
+            if let (Some((work, inserts)), Some(cover)) = (detail, pixels.as_ref()) {
+                let back = root
+                    .as_deref()
+                    .and_then(|path| works::case_art(path, &id, "back"))
+                    .and_then(|bytes| decode_image(&bytes, 1056, false));
+                let _ = inserts.set(game_case::Inserts::new(
+                    &work,
+                    shell,
+                    cover,
+                    hero.as_ref(),
+                    back,
+                ));
+            }
             let bg = if large && hero.is_none() {
                 pixels.as_ref().and_then(backdrop)
             } else {
@@ -234,6 +252,7 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
 
 #[derive(Default)]
 struct State {
+    inserts: Arc<std::sync::OnceLock<game_case::Inserts>>,
     works: Vec<Work>,
     filtered: Vec<usize>,
     dates: Schedule,
@@ -323,6 +342,7 @@ impl State {
             self.active.insert(index, cancel.clone());
             let work = &self.works[self.filtered[index]];
             let _ = tx.send(Job {
+                detail: None,
                 index,
                 shell: shell(work),
                 has_spine: work.has_spine,
@@ -333,7 +353,14 @@ impl State {
         }
     }
 }
-fn present(app: &Trial, w: &Work, dates: &Schedule, tx: &mpsc::Sender<Job>, cancel: Cancel) {
+fn present(
+    app: &Trial,
+    w: &Work,
+    state: &State,
+    dates: &Schedule,
+    tx: &mpsc::Sender<Job>,
+    cancel: Cancel,
+) {
     let facts = w
         .facts
         .iter()
@@ -366,6 +393,7 @@ fn present(app: &Trial, w: &Work, dates: &Schedule, tx: &mpsc::Sender<Job>, canc
     app.set_work_info(info);
     app.set_work_cover_loading(true);
     let _ = tx.send(Job {
+        detail: (w.kind == "게임").then(|| (w.clone(), state.inserts.clone())),
         index: 0,
         shell: shell(w),
         has_spine: w.has_spine,
@@ -381,6 +409,9 @@ fn bind_turn(app: &Trial, state: Rc<RefCell<State>>) {
     struct Turn {
         cover: Pixels,
         angle: f32,
+        opening: f32,
+        moving: bool,
+        inserts: Arc<std::sync::OnceLock<game_case::Inserts>>,
         manga: bool,
         shell: Shell,
         spine: Option<Pixels>,
@@ -401,19 +432,21 @@ fn bind_turn(app: &Trial, state: Rc<RefCell<State>>) {
             let view = if frame.manga {
                 projection::turn(&frame.cover, frame.angle)
             } else {
-                game_case::render(
+                game_case::pose(
                     &frame.cover,
                     frame.spine.as_ref(),
                     frame.shell,
                     frame.angle,
-                    768,
+                    if frame.moving { 440 } else { 1000 },
+                    frame.opening,
+                    frame.inserts.get(),
                 )
             };
             let _ = weak.upgrade_in_event_loop(move |app| {
                 if !frame.cancel.load(Ordering::Relaxed)
                     && app.get_work_dialog()
                     && !app.get_private_mode()
-                    && app.get_work_angle() != 0.
+                    && (app.get_work_angle() != 0. || app.get_work_opening() > 0.)
                 {
                     app.set_work_turned(Image::from_rgba8(view));
                 }
@@ -421,9 +454,9 @@ fn bind_turn(app: &Trial, state: Rc<RefCell<State>>) {
         }
     });
     let weak = app.as_weak();
-    app.on_turn_work(move |angle| {
+    app.on_turn_work(move |angle, opening, moving| {
         let app = weak.unwrap();
-        if angle == 0. || !app.get_work_dialog() || app.get_private_mode() {
+        if (angle == 0. && opening == 0.) || !app.get_work_dialog() || app.get_private_mode() {
             latest.lock().unwrap().take();
             app.set_work_turned(Image::default());
             return;
@@ -439,6 +472,9 @@ fn bind_turn(app: &Trial, state: Rc<RefCell<State>>) {
         *latest.lock().unwrap() = Some(Turn {
             cover,
             angle,
+            opening,
+            moving,
+            inserts: data.inserts.clone(),
             manga: info.kind == "만화",
             shell: data.shell,
             spine: info
@@ -554,6 +590,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
         let app = weak.unwrap();
         let mut data = state.borrow_mut();
         data.detail.store(true, Ordering::Relaxed);
+        data.inserts = Default::default();
         app.set_work_turned(Image::default());
         app.set_work_info(Default::default());
         app.set_work_cover_loading(false);
@@ -567,7 +604,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
         if index >= 0 {
             if let Some(&i) = data.filtered.get(index as usize) {
                 data.shell = shell(&data.works[i]);
-                present(&app, &data.works[i], &data.dates, &large, ticket);
+                present(&app, &data.works[i], &data, &data.dates, &large, ticket);
             } else {
                 app.set_work_failed(true);
             }
@@ -595,7 +632,14 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
             }
             if let Ok((Some(work), dates)) = result {
                 selected.borrow_mut().shell = shell(&work);
-                present(&app, &work, &dates.unwrap_or_default(), &tx, ticket);
+                present(
+                    &app,
+                    &work,
+                    &selected.borrow(),
+                    &dates.unwrap_or_default(),
+                    &tx,
+                    ticket,
+                );
             } else {
                 app.set_work_failed(true);
             }

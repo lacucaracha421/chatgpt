@@ -261,6 +261,35 @@ pub fn run(app: &Trial, folder: PathBuf) {
         window.dispatch_event(WindowEvent::KeyPressed { text: "0".into() });
         assert_eq!(app.get_work_angle(), 0.);
         capture(app, &folder.join("case-front.jpg"));
+        let opened = || {
+            let size = app.get_work_turned().size();
+            app.get_work_opening() == 1. && size.width > size.height
+        };
+        click(app, 490., 310., Left);
+        wait("open cartridge case", opened).await;
+        delay(120).await;
+        capture(app, &folder.join("case-card.jpg"));
+        for angle in [170., -10.] {
+            drag_folder(app, (320., 310.), (620., 310.), false).await;
+            assert_eq!(app.get_work_angle(), angle);
+            assert_eq!(app.get_work_opening(), 1.);
+            if angle == 170. {
+                capture(app, &folder.join("case-outside.jpg"));
+            }
+        }
+        click(app, 80., 150., Left);
+        wait("restore closed angle", || {
+            app.get_work_opening() == 0. && app.get_work_angle() == 0.
+        })
+        .await;
+        app.invoke_show_work(1, Default::default());
+        wait("disc cover", || !app.get_work_cover_loading()).await;
+        click(app, 490., 310., Left);
+        wait("open disc case", opened).await;
+        delay(120).await;
+        capture(app, &folder.join("case-disc.jpg"));
+        click(app, 490., 310., Left);
+        wait("close disc case", || app.get_work_opening() == 0.).await;
         app.invoke_navigate_back();
         click(app, 1102., 26., Left);
         assert!(app.get_work_menu());
