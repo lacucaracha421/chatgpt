@@ -29,7 +29,7 @@ pub fn catalog(root: Option<&Path>) -> Result<Vec<Work>, String> {
         return works::read(path);
     }
     let mut rows = Vec::<Work>::new();
-    let mut games = ["Nintendo Switch", "PC"].into_iter();
+    let mut games = ["Nintendo Switch 2", "PlayStation 5"].into_iter();
     for entry in Schedule::load(None)?.into_entries() {
         if rows.iter().any(|w| w.id == entry.work_id) {
             continue;

@@ -1,5 +1,5 @@
 //! Interior mouldings. Coordinates follow the tray, including during a fold.
-use super::{Frame, Inserts, Pixels, Shell, Surface, Vertex};
+use super::{print::Interior, Frame, Inserts, Pixels, Shell, Surface, Vertex};
 use std::f32::consts::TAU;
 
 fn tone(rgb: [f32; 3], k: f32) -> [f32; 3] {
@@ -98,7 +98,11 @@ impl<'a> Frame<'a> {
         }
     }
 
-    pub(super) fn manual(&mut self, half: f32, d: f32, art: &'a Inserts) {
+    pub(super) fn manual(&mut self, half: f32, d: f32, shell: Shell, art: &'a Inserts) {
+        let manual = match &art.inside {
+            Interior::Wrap { spread, .. } => return self.wrap(half, d, shell, spread, true),
+            Interior::Booklet { manual, .. } => manual,
+        };
         let floor = -d + 0.005;
         let width = 1.59 * half;
         let x = 0.018 * half;
@@ -114,7 +118,7 @@ impl<'a> Frame<'a> {
                 floor,
                 h,
                 color,
-                (offset == 0.).then_some(&art.manual),
+                (offset == 0.).then_some(manual),
                 true,
             );
         }
@@ -160,103 +164,32 @@ impl<'a> Frame<'a> {
         art: &'a Inserts,
     ) {
         let floor = -d + 0.005;
-        let color = self.tint;
-        let base = tone(color, 0.52).map(|v| v + 8.);
-        let mut block = |xy, size, z, h, tint, texture| {
-            self.plate(xy, size, floor + z, h, tint, texture, false)
-        };
-        block(
-            [0., 0.],
-            [half * 1.90, 0.964],
-            0.,
-            0.001,
-            base,
-            Some(&art.lining),
-        );
-        if matches!(shell, Shell::Switch | Shell::Switch2) {
-            for side in [-1., 1.] {
-                block(
-                    [side * half * 0.81, 0.],
-                    [0.009, 0.802],
+        match &art.inside {
+            Interior::Wrap { spread, label } => {
+                self.wrap(half, d, shell, spread, false);
+                if matches!(shell, Shell::Switch | Shell::Switch2) {
+                    self.cartridge(half, floor, shell, label);
+                } else {
+                    self.optical_disc(half, floor, label);
+                }
+            }
+            Interior::Booklet { lining, .. } => {
+                let base = tone(self.tint, 0.52).map(|v| v + 8.);
+                self.plate(
+                    [0., 0.],
+                    [half * 1.90, 0.964],
+                    floor,
                     0.001,
-                    0.004,
                     base,
-                    None,
+                    Some(lining),
+                    false,
                 );
-                block(
-                    [0., side * 0.40],
-                    [half * 1.64, 0.008],
-                    0.001,
-                    0.004,
-                    base,
-                    None,
-                );
+                self.disc(half, floor, base, cover);
             }
-            for y in [-0.348, -0.322] {
-                block([0., y], [half * 1.43, 0.011], 0.001, 0.006, color, None);
-            }
-            let w = (half * 0.56).min(0.238);
-            let h = w * 31. / 21.;
-            let cy = 0.416 - h * 0.5;
-            block([0., cy], [w * 1.24, h + 0.032], 0.001, 0.005, base, None);
-            block(
-                [0., cy],
-                [w * 1.12, h + 0.017],
-                0.006,
-                0.001,
-                [10., 10., 14.],
-                None,
-            );
-            block([0., cy], [w, h], 0.007, 0.008, BLACK, None);
-            block(
-                [0., cy - h * 0.072],
-                [w * 0.90, h * 0.76],
-                0.015,
-                0.001,
-                BLACK,
-                Some(cover),
-            );
-            for i in 0..12 {
-                block(
-                    [(i as f32 - 5.5) * w * 0.076, cy + h * 0.403],
-                    [w * 0.054, h * 0.107],
-                    0.015,
-                    0.002,
-                    [205., 163., 76.],
-                    None,
-                );
-            }
-            for k in [-1., 1.] {
-                block(
-                    [k * w * 0.31, cy - h * 0.50],
-                    [w * 0.21, 0.025],
-                    0.006,
-                    0.014,
-                    base,
-                    None,
-                );
-                block(
-                    [k * w * 0.42, cy + h * 0.50],
-                    [w * 0.16, 0.027],
-                    0.006,
-                    0.015,
-                    base,
-                    None,
-                );
-            }
-            self.round(
-                [w * 0.65, cy],
-                w * 0.23,
-                floor + 0.0075,
-                tone(base, 0.33),
-                None,
-            );
-        } else {
-            self.disc(half, floor, base, cover);
         }
     }
 
-    fn circle(&self, center: [f32; 2], radius: f32, z: f32) -> Vec<Vertex> {
+    pub(super) fn circle(&self, center: [f32; 2], radius: f32, z: f32) -> Vec<Vertex> {
         (0..96)
             .map(|i| {
                 let (y, x) = (TAU * i as f32 / 96.).sin_cos();
@@ -274,7 +207,7 @@ impl<'a> Frame<'a> {
             .collect()
     }
 
-    fn round(
+    pub(super) fn round(
         &mut self,
         center: [f32; 2],
         radius: f32,

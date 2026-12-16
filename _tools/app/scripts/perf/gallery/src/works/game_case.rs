@@ -3,6 +3,7 @@
 use super::Pixels;
 use rayon::prelude::*;
 mod inside;
+mod moulding;
 mod print;
 pub(super) use print::Inserts;
 use std::f32::consts::FRAC_PI_2;
@@ -76,9 +77,9 @@ impl Shell {
     fn color(self) -> [f32; 3] {
         match self {
             Self::Pc => [23., 25., 30.],
-            Self::Switch | Self::Ps5 => [144., 153., 164.],
-            Self::Switch2 => [197., 33., 45.],
-            Self::Ps4 => [26., 66., 153.],
+            Self::Switch => [164., 173., 183.],
+            Self::Switch2 => [212., 34., 48.],
+            Self::Ps4 | Self::Ps5 => [35., 85., 176.],
             Self::Neutral => [67., 72., 79.],
         }
     }
@@ -196,6 +197,8 @@ struct Frame<'a> {
 enum Surface<'a> {
     Plastic,
     Ink(&'a Pixels),
+    Glaze([f32; 3], f32),
+    Liner(&'a Pixels),
     Solid([f32; 3]),
     Print(&'a Pixels, bool),
 }
@@ -342,6 +345,18 @@ impl<'a> Frame<'a> {
                 Surface::Solid(color) => color.map(|v| (v * p.light + p.shine) as u8),
                 Surface::Ink(tex) => sample(tex, p.u / p.inv_z, p.v / p.inv_z, self.tint)
                     .map(|v| (v * p.light + p.shine) as u8),
+                Surface::Glaze(color, opacity) => std::array::from_fn(|c| {
+                    let under = dst[i * 4 + c] as f32;
+                    (under + (color[c] * p.light - under) * opacity + p.shine) as u8
+                }),
+                Surface::Liner(tex) => {
+                    let (u, v) = (p.u / p.inv_z, p.v / p.inv_z);
+                    let band = (u + 0.37 * v + 0.65 * self.camera.yaw.0 - 0.74).abs();
+                    let sheen = 0.036
+                        + 0.09 * (1. - band * 4.).max(0.).powi(2)
+                        + 0.075 * (1. - band * 45.).max(0.);
+                    sample(tex, u, v, self.tint).map(|c| (c + (255. - c) * sheen) as u8)
+                }
                 Surface::Print(tex, side) => {
                     let z = 1. / p.inv_z;
                     let (u, v) = (p.u * z, p.v * z);
@@ -696,7 +711,7 @@ pub(super) fn pose(
     }
     if open && front < 0.2 {
         if let Some(art) = prints {
-            frame.manual(half, d, art);
+            frame.manual(half, d, shell, art);
         }
     }
     frame.finish()
