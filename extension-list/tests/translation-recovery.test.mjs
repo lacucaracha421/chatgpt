@@ -92,13 +92,13 @@ test('sustained small reverse steps switch prefetch once and rapid reversals are
   await f.clock.advance(60);
   assert.equal(f.observers.length-initialObservers,1,'slow reversal accumulates instead of requiring a large single step');
   const h=f.w.innerHeight;
-  assert.equal(f.observers.at(-1).options.rootMargin,`${h*3}px 0px ${h*.25}px 0px`);
+  assert.equal(f.observers.at(-1).options.rootMargin,`${h*1.5}px 0px ${h*.25}px 0px`);
   const reversedObservers=f.observers.length;
   for(let i=0;i<10;i++) { f.scroll(1200); f.scroll(800); }
   assert.equal(f.observers.length,reversedObservers,'the scroll listener does not rebuild observers');
   f.scroll(1200); await f.clock.advance(60);
   assert.equal(f.observers.length-reversedObservers,1);
-  assert.equal(f.observers.at(-1).options.rootMargin,`${h*.25}px 0px ${h*3}px 0px`);
+  assert.equal(f.observers.at(-1).options.rootMargin,`${h*.25}px 0px ${h*1.5}px 0px`);
   f.close();
 });
 
@@ -347,7 +347,7 @@ test('visible centre wins, then ahead of scrolling, then behind; visible batches
 test('scroll drops queued posts far behind, keeps in-flight work and requeues on return',async()=>{
   const sent=[];
   const f=mount(['In flight','Queued behind','Upcoming'],(m,cb)=>sent.push({m,cb}),1);
-  f.positions.splice(0,3,350,500,2200);
+  f.positions.splice(0,3,350,500,1400);
   await f.clock.advance(10); assert.equal(sent[0].m.text,'In flight');
   f.positions[1]=-2000; f.scroll(2000); await f.clock.advance(60);
   f.reply(sent[0].m,sent[0].cb); await f.clock.advance(10);
@@ -359,17 +359,17 @@ test('scroll drops queued posts far behind, keeps in-flight work and requeues on
   assert.equal(sent[2].m.text,'Queued behind'); f.close();
 });
 
-test('direction-aware prefetch uses three screens ahead and a quarter behind, including on reverse scroll',async()=>{
+test('direction-aware prefetch uses 1.5 screens ahead and a quarter behind, including on reverse scroll',async()=>{
   const sent=[];
   const f=mount(['Seed','Down far','Up far','Too far'],(m,cb)=>sent.push({m,cb}),1);
   const h=f.w.innerHeight;
-  f.positions.splice(0,4,350,3.5*h,-2.5*h,4.1*h);
+  f.positions.splice(0,4,350,2*h,-1.2*h,2.6*h);
   await f.clock.advance(10);
-  assert.equal(f.observers.at(-1).options.rootMargin,`${h*.25}px 0px ${h*3}px 0px`);
+  assert.equal(f.observers.at(-1).options.rootMargin,`${h*.25}px 0px ${h*1.5}px 0px`);
   f.reply(sent[0].m,sent[0].cb); await f.clock.advance(10);
   assert.deepEqual(Array.from(sent[1].m.items,item=>item.text),['Down far']);
   f.reply(sent[1].m,sent[1].cb); await f.clock.advance(10); assert.equal(sent.length,2);
   f.scroll(100); await f.clock.advance(60); f.scroll(0); await f.clock.advance(60);
-  assert.equal(f.observers.at(-1).options.rootMargin,`${h*3}px 0px ${h*.25}px 0px`);
+  assert.equal(f.observers.at(-1).options.rootMargin,`${h*1.5}px 0px ${h*.25}px 0px`);
   assert.deepEqual(Array.from(sent[2].m.items,item=>item.text),['Up far']); f.close();
 });

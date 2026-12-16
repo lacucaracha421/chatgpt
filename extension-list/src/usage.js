@@ -21,9 +21,10 @@
     // Haiku 5.5 bills a request whose input is above 100K tokens at the larger rates.
     "claude-haiku-5-5": Object.freeze({ input: 0.10, output: 0.50, largeAbove: 100000, largeInput: 0.50, largeOutput: 2.50 }),
     "claude-sonnet-5-5": Object.freeze({ input: 2.00, output: 10.00, cacheRead: 0.20 }),
-    // Neuralwatt list prices, verified 2026-10-21 (USD per 1M tokens).
+    // Neuralwatt list prices, verified 2026-12-17 (USD per 1M tokens; energy billing is lower).
     "deepseek-v4-flash": Object.freeze({ input: 0.14, output: 0.28 }),
-    "deepseek-v4.1-flash": Object.freeze({ input: 0.15, output: 0.60 }),
+    "deepseek-v4.1-flash": Object.freeze({ input: 0.15, output: 0.60, cacheRead: 0.015 }),
+    "deepseek-v4.1-flash-flex": Object.freeze({ input: 0.0975, output: 0.39, cacheRead: 0.00975 }),
     // Google Gemini API list prices, verified 2026-11-21 (USD per 1M tokens).
     "gemini-3.1-flash-lite": Object.freeze({ input: 0.25, output: 1.50, cacheRead: 0.025 }),
     "gemini-3.5-flash-lite": Object.freeze({ input: 0.30, output: 2.50 }),
@@ -76,8 +77,12 @@
       return { model: id, input, output, costUsd };
     }
     if (provider === "neuralwatt") {
-      const price = PRICES[id], input = count(body.prompt_tokens), output = count(body.completion_tokens);
-      return { model: id, input, output, costUsd: price ? money((input * price.input + output * price.output) / 1e6) : null };
+      const price = PRICES[id];
+      const input = count(body.prompt_tokens ?? body.input_tokens);
+      const cached = Math.min(input, count(body.prompt_tokens_details?.cached_tokens ?? body.cached_tokens));
+      const output = count(body.completion_tokens ?? body.output_tokens);
+      const costUsd = price ? money(((input - cached) * price.input + cached * (price.cacheRead ?? price.input) + output * price.output) / 1e6) : null;
+      return { model: id, input, output, costUsd };
     }
     return { model: id, input: count(body.prompt_tokens), output: count(body.completion_tokens),
       costUsd: Number.isFinite(body.cost) && body.cost >= 0 ? money(body.cost) : null };

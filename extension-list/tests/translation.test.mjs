@@ -298,8 +298,8 @@ test('language detection trusts explicit tags but skips tiny foreign snippets',(
   w.close();
 });
 
-test('visible tweets use one fast lane request and two-item batches',async()=>{
-  const html=Array.from({length:5},(_,i)=>`<div data-testid="tweetText" lang="en">Post number ${i} text</div>`).join('');
+test('visible tweets use one fast lane request and up to four-item batches',async()=>{
+  const html=Array.from({length:9},(_,i)=>`<div data-testid="tweetText" lang="en">Post number ${i} text</div>`).join('');
   const dom=new JSDOM(html,{url:'https://x.com',runScripts:'outside-only',pretendToBeVisual:true}); const w=dom.window, clock=fakeTimers(dom.window);
   const batches=[]; let singles=0;
   for(const [i,el] of [...w.document.querySelectorAll('[data-testid="tweetText"]')].entries()) el.getBoundingClientRect=()=>({width:300,height:40,top:10+i*50,bottom:50+i*50});
@@ -310,7 +310,7 @@ test('visible tweets use one fast lane request and two-item batches',async()=>{
     else if(message.type==='translation:request-batch'){batches.push(message.items.length); callback({ok:true,items:message.items.map(item=>({id:item.id,ok:true,text:`번역 ${item.id}`}))});}
   }},storage:{onChanged:{addListener(){}}}};
   w.eval(content); await clock.advance(120);
-  assert.equal(singles,1); assert.deepEqual(batches,[2,2]); assert.equal(w.document.querySelectorAll('.lakomics-translation').length,5); w.close();
+  assert.equal(singles,1); assert.deepEqual(batches,[4,4]); assert.equal(w.document.querySelectorAll('.lakomics-translation').length,9); w.close();
 });
 
 test('rate limit header parsing falls back to the default unless the header states a value',()=>{
@@ -637,7 +637,7 @@ test('one X tab keeps the fast lane and first batch in flight together',async()=
     else if(message.type==='translation:request-batch'){batchCalls+=1; finish(callback,{ok:true,items:message.items.map(item=>({id:item.id,ok:true,text:`번역 ${item.id}`}))});}
   }},storage:{onChanged:{addListener(){}}}};
   w.eval(content); await clock.advance(380);
-  assert.equal(singleCalls,1); assert.equal(batchCalls,4); assert.equal(maxActive,2); assert.equal(w.document.querySelectorAll('.lakomics-translation').length,8); w.close();
+  assert.equal(singleCalls,1); assert.equal(batchCalls,2); assert.equal(maxActive,2); assert.equal(w.document.querySelectorAll('.lakomics-translation').length,8); w.close();
 });
 
 test('runtime mounts as soon as body exists without waiting for DOMContentLoaded',()=>{
@@ -672,7 +672,7 @@ test('first visible tweet uses a single fast lane while the next batch starts co
     else if(message.type==='translation:request-batch'){batchCalls+=1; releaseBatches.push(()=>callback({ok:true,items:message.items.map(item=>({id:item.id,ok:true,text:`배치 ${item.id}`}))}));}
   }},storage:{onChanged:{addListener(){}}}};
   w.eval(content); await clock.advance(40);
-  assert.equal(singleCalls,1); assert.equal(batchCalls,2); assert.equal(w.document.querySelectorAll('.lakomics-translation').length,1);
+  assert.equal(singleCalls,1); assert.equal(batchCalls,1); assert.equal(w.document.querySelectorAll('.lakomics-translation').length,1);
   releaseBatches.forEach(finish=>finish()); await clock.advance(30); assert.equal(w.document.querySelectorAll('.lakomics-translation').length,5); w.close();
 });
 test('a no-translation result shows no card and is not requested again',async()=>{
@@ -701,7 +701,7 @@ test('a link the translation dropped is re-attached at the end and stays clickab
 });
 
 test('a slow batch does not hold the other slot: the next group starts as soon as a slot frees',async()=>{
-  const html=Array.from({length:9},(_,i)=>`<div data-testid="tweetText" lang="en">Slot post ${i}</div>`).join('');
+  const html=Array.from({length:13},(_,i)=>`<div data-testid="tweetText" lang="en">Slot post ${i}</div>`).join('');
   const dom=new JSDOM(html,{url:'https://x.com',runScripts:'outside-only',pretendToBeVisual:true}); const w=dom.window, clock=fakeTimers(dom.window);
   let singles=0; const batches=[];
   for(const [i,el] of [...w.document.querySelectorAll('[data-testid="tweetText"]')].entries()) el.getBoundingClientRect=()=>({width:300,height:35,top:5+i*40,bottom:40+i*40});
@@ -716,9 +716,9 @@ test('a slow batch does not hold the other slot: the next group starts as soon a
   // carries the next batch instead of waiting for the slow one.
   assert.equal(singles,1); assert.equal(batches.length,2);
   batches.forEach(release=>release()); await clock.advance(50);
-  assert.equal(w.document.querySelectorAll('.lakomics-translation').length,5);
+  assert.equal(w.document.querySelectorAll('.lakomics-translation').length,9);
   batches.slice(2).forEach(release=>release()); await clock.advance(50);
-  assert.equal(w.document.querySelectorAll('.lakomics-translation').length,9); w.close();
+  assert.equal(w.document.querySelectorAll('.lakomics-translation').length,13); w.close();
 });
 
 test('posts scrolled into view send the one nearest the centre alone first',async()=>{
@@ -849,7 +849,7 @@ test('posts just below the viewport are translated ahead, after the ones on scre
   }},storage:{onChanged:{addListener(){}}}};
   w.eval(content); await clock.advance(200);
   assert.deepEqual(sent,['On screen post','Ahead post']);
-  assert.equal(options.rootMargin,`${w.innerHeight*.25}px 0px ${w.innerHeight*3}px 0px`); w.close();
+  assert.equal(options.rootMargin,`${w.innerHeight*.25}px 0px ${w.innerHeight*1.5}px 0px`); w.close();
 });
 
 function showMoreWindow(url, html) {
@@ -1243,12 +1243,13 @@ test('Neuralwatt key saves privately, blank saves preserve it, and explicit clea
   const f = fixture(claudeSettings());
   const saved = await f.handle({type: 'translation:update', neuralwattApiKey: '  nw-key  ', model: 'neuralwatt:deepseek-v4-flash'});
   assert.equal(saved.provider, 'neuralwatt'); assert.equal(saved.hasApiKey, true); assert.equal(saved.hasNeuralwattKey, true);
-  assert.equal(saved.concurrency, 4); assert.equal(saved.neuralwattApiKey, undefined);
+  assert.equal(saved.concurrency, 6); assert.equal(saved.neuralwattApiKey, undefined);
   assert.equal(f.memory['lakomics:translation:v1'].apiKey, 'or-key');
   assert.equal(f.memory['lakomics:translation:v1'].anthropicApiKey, 'ant-key');
   assert.equal(f.memory['lakomics:translation:v1'].neuralwattApiKey, 'nw-key');
   for (const neuralwattApiKey of ['', '   ']) assert.equal((await f.handle({type: 'translation:update', neuralwattApiKey})).hasNeuralwattKey, true);
   assert.ok(saved.imageModels.some(item => item.id === 'neuralwatt:deepseek-v4.1-flash'));
+  assert.ok(saved.imageModels.some(item => item.id === 'neuralwatt:deepseek-v4.1-flash-flex'));
   assert.ok(!saved.imageModels.some(item => item.id === 'neuralwatt:deepseek-v4-flash'));
   assert.equal((await f.handle({type: 'translation:update', imageModel: 'neuralwatt:deepseek-v4-flash'})).code, 'invalid_model');
   const cleared = await f.handle({type: 'translation:update', clearNeuralwattApiKey: true});
@@ -1278,4 +1279,22 @@ test('a post over one request is translated in pieces and joined with its breaks
   await f.handle({type:'translation:request',text}); assert.equal(f.calls.length,3);  // every piece is cached
   assert.equal((await f.handle({type:'translation:request',text:'a '.repeat(15001)})).code,'text_too_long');
   assert.equal(f.calls.length,3);
+});
+
+test('batch accepts up to eight items and deduplicates identical uncached posts in one call',async()=>{
+  const f=fixture(legacy,async(url,init)=>{
+    const posts=JSON.parse(JSON.parse(init.body).messages[1].content).posts;
+    return translationReply(JSON.stringify({translations:posts.map(post=>({id:post.id,text:`번역:${post.text}`}))}));
+  });
+  const items=[
+    {id:'0',text:'Same post'}, {id:'1',text:'Same post'},
+    {id:'2',text:'Post 2'}, {id:'3',text:'Post 3'}, {id:'4',text:'Post 4'},
+    {id:'5',text:'Post 5'}, {id:'6',text:'Post 6'}, {id:'7',text:'Post 7'},
+  ];
+  const result=await f.handle({type:'translation:request-batch',items});
+  assert.equal(result.ok,true);
+  assert.equal(result.items.length,8);
+  assert.equal(result.items[0].text,'번역:Same post');
+  assert.equal(result.items[1].text,'번역:Same post');
+  assert.equal(JSON.parse(JSON.parse(f.calls[0].init.body).messages[1].content).posts.length,7);
 });

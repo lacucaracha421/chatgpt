@@ -32,7 +32,8 @@ async function storageGet(keys) {
 }
 
 function providerFor(model) {
-  return String(model || "").startsWith("gemini:") ? "gemini" : "anthropic";
+  const id = String(model || "");
+  return id.startsWith("gemini:") ? "gemini" : id.startsWith("neuralwatt:") ? "neuralwatt" : "anthropic";
 }
 
 async function readSettings() {
@@ -40,7 +41,9 @@ async function readSettings() {
   const sharedKey = globalThis.LakomicsTranslation.SETTINGS;
   const shared = (await storageGet(sharedKey))[sharedKey] || {};
   const provider = providerFor(own.model);
-  const rawKey = provider === "gemini" ? shared.geminiApiKey : shared.anthropicApiKey;
+  const rawKey = provider === "gemini" ? shared.geminiApiKey
+    : provider === "neuralwatt" ? shared.neuralwattApiKey
+    : shared.anthropicApiKey;
   return {
     ...own, provider,
     apiKey: typeof rawKey === "string" ? rawKey.trim() : "",
@@ -74,7 +77,8 @@ const isHumanTrack = (trackKey) => !String(trackKey).endsWith(":asr") && trackKe
 function storedModeFor(trackKey, settings, ruleId = null) {
   const base = storageMode(trackKey, settings.translate, settings.registerSetting, settings.speakers, providerFor(settings.model) === "anthropic" && settings.glossarySonnet);
   const modelTag = settings.model === "claude-sonnet-5-5" ? "+sonnet"
-    : String(settings.model || "").startsWith("gemini:") ? `+${settings.model.slice("gemini:".length)}` : "";
+    : String(settings.model || "").startsWith("gemini:") ? `+${settings.model.slice("gemini:".length)}`
+    : String(settings.model || "").startsWith("neuralwatt:") ? `+${settings.model.slice("neuralwatt:".length)}` : "";
   return base +
     modelTag +
     (settings.dictionaryRevision ? `+d${settings.dictionaryRevision}` : "") +
@@ -201,7 +205,7 @@ function sendPartial(sender, videoId, chunkIndex, range, cues) {
 
 // Errors that every other chunk would hit too (bad key, no access): the whole job stops.
 function isFatal(err) {
-  return Boolean(err && (err.status === 401 || err.status === 403 ||
+  return Boolean(err && (err.status === 401 || err.status === 402 || err.status === 403 ||
     (err.status === 400 && (err.code === "API_KEY_INVALID" ||
       /API_KEY_INVALID/i.test(`${err.detail || ""} ${err.message || ""}`) ||
       (err.code === "INVALID_ARGUMENT" && /api[ _-]?key/i.test(`${err.detail || ""} ${err.message || ""}`))))));
@@ -233,7 +237,10 @@ async function processTrack({ videoId, trackKey, json3, positionMs, meta: pageMe
     return { ok: true, cached: true, cues: splitDisplayCues(remote.cues) };
   }
 
-  if (!apiKey) return { ok: false, error: `${provider === "gemini" ? "Google Gemini" : "Anthropic"} API 키를 AI 번역 설정에서 저장해 주세요` };
+  if (!apiKey) {
+    const providerName = provider === "gemini" ? "Google Gemini" : provider === "neuralwatt" ? "Neuralwatt" : "Anthropic";
+    return { ok: false, error: `${providerName} API 키를 AI 번역 설정에서 저장해 주세요` };
+  }
 
   let parsed;
   try {
@@ -386,7 +393,7 @@ async function processTrack({ videoId, trackKey, json3, positionMs, meta: pageMe
       }
     }
     if (mode === "translate-ko" && registerSetting === "auto" && !register) register = FALLBACK_REGISTER;
-    await runPool(order, CONCURRENCY, (index) => processChunk(index, chunkRegisterFor()));
+    await runPool(order, provider === "neuralwatt" ? 6 : CONCURRENCY, (index) => processChunk(index, chunkRegisterFor()));
   } catch (err) {
     // Fatal API errors stop scheduling new work; already completed chunks can still be reused.
     await writeForGeneration(generation, () => chrome.storage.local.set({ [resumeKey]: createResumeRecord(chunks, outcomes, glossary, register, trackKey) }));
@@ -419,6 +426,7 @@ async function processTrack({ videoId, trackKey, json3, positionMs, meta: pageMe
 
 function publicError(err) {
   console.warn("[Lakomics YouTube] processing failed", err);
+  if (err?.status === 402) return "API 잔액이 부족해요. 계정의 크레딧을 확인해 주세요.";
   if (isFatal(err)) return "API 키가 올바르지 않아요. 옵션에서 확인해 주세요.";
   if (err?.status === 429) return "요청이 너무 많아요. 잠시 후 다시 시도해 주세요.";
   if (Number.isInteger(err?.status) && err.status >= 400 && err.status <= 599)

@@ -5,7 +5,8 @@
   // The background bumps this key whenever it clears the translation cache.
   const CACHE_CLEARED = "lakomics:translation-cache-cleared";
   const OWN_NODES = '.lakomics-translation, .lakomics-translation-toggle, #lakomics-translation-controls';
-  const MAX_BATCH_ITEMS = 4;
+  const MAX_BATCH_ITEMS = 8;
+  const VISIBLE_BATCH_ITEMS = 4;
   const MAX_BATCH_CHARS = 6000;
   const MAX_FAILURES = 3;
   const RETRY_DELAY_CAP_MS = 60000;
@@ -123,9 +124,9 @@
     setTimeout(() => scan(), EXPAND_WAIT_MS + 20);
     return true;
   }
-  // Prefetch three screens in the scroll direction, keeping a small margin behind.
+  // Prefetch 1.5 screens in the scroll direction, keeping a small margin behind.
   // On-screen posts always win, ordered by distance from the viewport centre.
-  const AHEAD_SCREENS = 3, BEHIND_SCREENS = 0.25;
+  const AHEAD_SCREENS = 1.5, BEHIND_SCREENS = 0.25;
   function near(element, rect) {
     if (!rect) return nearby.has(element);
     return rect.width > 0 && rect.height > 0 && rect.bottom > -viewHeight * (scrollDirection < 0 ? AHEAD_SCREENS : BEHIND_SCREENS) && rect.top < viewHeight * (1 + (scrollDirection > 0 ? AHEAD_SCREENS : BEHIND_SCREENS));
@@ -343,7 +344,7 @@
     for (const element of elements) {
       if (batch.length >= limit) break;
       const elementLane = lane(rects.get(element));
-      if (batch.length && (elementLane !== batchLane || (batchLane === 0 && batch.length >= 2))) break;
+      if (batch.length && (elementLane !== batchLane || (batchLane === 0 && batch.length >= VISIBLE_BATCH_ITEMS))) break;
       // Keep an in-flight post queued: if its text changes meanwhile, the stale answer
       // is dropped and the new text is requested once the slot frees.
       if (requested.has(element)) continue;

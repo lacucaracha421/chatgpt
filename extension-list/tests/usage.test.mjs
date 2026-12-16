@@ -562,3 +562,15 @@ test('Neuralwatt malformed structured answers still fail validation and billed u
   assert.equal(result.code, 'invalid_translation');
   assert.equal((await f.log()).rows.x.total.costUsd, 0.000196);
 });
+
+test('Neuralwatt accounts for cached prompt tokens, Flex pricing, and YouTube normalized usage', () => {
+  const {usage} = loadUsage();
+  // 500 fresh * $0.15/1M + 500 cached * $0.015/1M + 200 out * $0.60/1M = 0.000075 + 0.0000075 + 0.00012 = 0.0002025
+  assert.deepEqual(plain(usage.measure('neuralwatt', 'neuralwatt:deepseek-v4.1-flash', {
+    prompt_tokens: 1000, completion_tokens: 200, prompt_tokens_details: {cached_tokens: 500},
+  })), {model: 'deepseek-v4.1-flash', input: 1000, output: 200, costUsd: 0.0002025});
+  // Flex: 500 * $0.0975/1M + 500 * $0.00975/1M + 200 * $0.39/1M = 0.00004875 + 0.000004875 + 0.000078 = 0.000131625
+  assert.deepEqual(plain(usage.measure('neuralwatt', 'neuralwatt:deepseek-v4.1-flash-flex', {
+    input_tokens: 1000, output_tokens: 200, cached_tokens: 500,
+  })), {model: 'deepseek-v4.1-flash-flex', input: 1000, output: 200, costUsd: 0.000131625});
+});

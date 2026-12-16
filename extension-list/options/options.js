@@ -239,7 +239,7 @@
   });
 
   const provider = id => String(id).startsWith("gemini:") ? "gemini" : String(id).startsWith("neuralwatt:") ? "neuralwatt" : String(id).startsWith("anthropic:") ? "anthropic" : "openrouter";
-  const ytProvider = id => String(id || "").startsWith("gemini:") ? "gemini" : "anthropic";
+  const ytProvider = id => String(id || "").startsWith("gemini:") ? "gemini" : String(id || "").startsWith("neuralwatt:") ? "neuralwatt" : "anthropic";
   const keyId = p => p === "openrouter" ? "translation-key" : `translation-${p}-key`;
   const hasKey = p => Boolean(p === "gemini" ? translation.hasGeminiKey : p === "neuralwatt" ? translation.hasNeuralwattKey : p === "anthropic" ? translation.hasAnthropicKey : translation.hasOpenRouterKey);
   const providerLabel = p => p === "gemini" ? "Google Gemini" : p === "neuralwatt" ? "Neuralwatt" : p === "anthropic" ? "Anthropic" : "OpenRouter";
