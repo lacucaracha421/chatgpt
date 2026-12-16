@@ -314,6 +314,28 @@ fn action(lib: &Library, op: &str, data: &Value) -> Result<Value> {
 }
 
 impl MemoEditor {
+    /// Shelf suggestions must not compete with a promotion for the edit lease.
+    pub fn extras_cards(
+        reader: &rusqlite::Connection,
+        series: &str,
+        target: &str,
+    ) -> Option<Vec<(String, Vec<String>)>> {
+        let tx = reader.unchecked_transaction().ok()?;
+        let matches = tx
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM character_targets
+             WHERE id=?1 AND series_classification_id=?2 AND role='extras')",
+                [target, series],
+                |r| r.get::<_, bool>(0),
+            )
+            .ok()?;
+        if !matches {
+            return None;
+        }
+        let items = Library::extras_suggestions_in(&tx, target).ok()?;
+        Some(items.into_iter().map(|v| (v.tag, v.asset_ids)).collect())
+    }
+
     pub fn character_action(
         &self,
         op: &str,

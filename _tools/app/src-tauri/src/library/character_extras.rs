@@ -312,6 +312,13 @@ impl Library {
         if !target.is_extras() {
             return Err(Error::Invalid("기타를 선택해 주세요."));
         }
+        Self::extras_suggestions_in(&connection, target_id)
+    }
+
+    pub(super) fn extras_suggestions_in(
+        connection: &rusqlite::Connection,
+        target_id: &str,
+    ) -> Result<Vec<ExtrasSuggestion>> {
         let mut by_tag = BTreeMap::<String, Vec<String>>::new();
         let mut statement = connection.prepare(
             "SELECT s.tag,s.asset_id

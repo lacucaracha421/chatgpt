@@ -93,63 +93,66 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>) {
         }
         let generation = st.generation;
         let result = shared.clone();
-        let request =
-            serde_json::json!({"targetId":st.source,"seriesId":app.get_series_id().as_str()});
-        library.write(
-            &app,
-            move |editor| {
-                #[cfg(feature = "home-account")]
-                {
-                    let value = editor.inner.character_action("extras", &request)?;
-                    Ok(value["suggestions"]
-                        .as_array()
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|v| {
-                            let ids = v["assetIds"]
-                                .as_array()?
-                                .iter()
-                                .take(200)
-                                .map(|id| id.as_str().map(String::from))
-                                .collect::<Option<Vec<_>>>()?;
-                            Some(Suggestion {
-                                tag: v["tag"].as_str()?.into(),
-                                count: v["imageCount"].as_u64()? as usize,
-                                ids,
-                            })
-                        })
-                        .collect::<Vec<_>>())
-                }
-                #[cfg(not(feature = "home-account"))]
-                {
-                    let _ = (editor, request);
-                    Ok(Vec::<Suggestion>::new())
-                }
-            },
-            move |app, response| {
-                let mut st = result.borrow_mut();
-                if generation != st.generation || !editable(&app) {
-                    return;
-                }
-                let Ok(items) = response else {
+        let Some(path) = library.root.clone() else {
+            return;
+        };
+        let series = app.get_series_id().to_string();
+        let target = st.source.clone();
+        let weak = app.as_weak();
+        let (send, receive) = futures_channel::oneshot::channel();
+        std::thread::spawn(move || {
+            #[cfg(feature = "home-account")]
+            let items = {
+                let Some((reader, _guards)) = crate::library::account_connection(&path) else {
                     return;
                 };
-                st.names = items;
-                app.global::<SeriesHub>()
-                    .set_suggestions(rows(st.names.iter().map(|row| {
-                        SeriesOption {
-                            id: row.tag.as_str().into(),
-                            name: format!(
-                                "{}  {}장",
-                                crate::promotion::tag_name(&row.tag).0,
-                                row.count
-                            )
-                            .into(),
-                            ..Default::default()
-                        }
-                    })));
-            },
-        );
+                let Some(rows) =
+                    app_lib::library::MemoEditor::extras_cards(&reader, &series, &target)
+                else {
+                    return;
+                };
+                rows.into_iter()
+                    .map(|(tag, mut ids)| {
+                        let count = ids.len();
+                        ids.truncate(200);
+                        Suggestion { tag, count, ids }
+                    })
+                    .collect::<Vec<_>>()
+            };
+            #[cfg(not(feature = "home-account"))]
+            let items = {
+                let _ = (path, series, target);
+                Vec::<Suggestion>::new()
+            };
+            let _ = send.send(items);
+        });
+        slint::spawn_local(async move {
+            let Ok(items) = receive.await else {
+                return;
+            };
+            let Some(app) = weak.upgrade() else {
+                return;
+            };
+            let mut st = result.borrow_mut();
+            if generation != st.generation || !editable(&app) {
+                return;
+            }
+            st.names = items;
+            app.global::<SeriesHub>()
+                .set_suggestions(rows(st.names.iter().map(|row| {
+                    SeriesOption {
+                        id: row.tag.as_str().into(),
+                        name: format!(
+                            "{}  {}장",
+                            crate::promotion::tag_name(&row.tag).0,
+                            row.count
+                        )
+                        .into(),
+                        ..Default::default()
+                    }
+                })));
+        })
+        .unwrap();
     });
     let (weak, shared) = (app.as_weak(), state.clone());
     ui.on_suggest(move |i| {
