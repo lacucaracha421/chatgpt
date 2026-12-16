@@ -156,6 +156,7 @@ fn worker(rx: mpsc::Receiver<Command>, window: slint::Weak<Trial>, generation: A
                     let mut pixels = SharedPixelBuffer::<Rgba8Pixel>::new(width, height);
                     engine.render(width, height, width as usize * 4, pixels.make_mut_bytes())?;
                     let audio = engine.audio_available();
+                    let position = engine.position_ms().unwrap_or(-1);
                     let pending = queued.clone();
                     pending.store(true, Ordering::Release);
                     let serial = generation.clone();
@@ -170,6 +171,8 @@ fn worker(rx: mpsc::Receiver<Command>, window: slint::Weak<Trial>, generation: A
                             {
                                 return;
                             }
+                            app.global::<crate::ViewerActions>()
+                                .set_software_ms(position);
                             app.set_has_sound(audio);
                             app.set_video_frame(Image::from_rgba8(pixels));
                             app.set_frame_number(app.get_frame_number().saturating_add(1));
@@ -215,6 +218,9 @@ pub fn attach(
     let active = Rc::new(Cell::new(false));
     let weak = app.as_weak();
     let output = gl_video::Output::attach(app, sender.clone(), decoder);
+    let clock = output.clone();
+    app.global::<crate::ViewerActions>()
+        .on_playback_ms(move |fallback| clock.playback_ms(fallback));
     let sync = output.clone();
     let opened = active.clone();
     app.on_sync_audio(move || {
@@ -237,6 +243,7 @@ pub fn attach(
         let id = control.generation.fetch_add(1, Ordering::AcqRel) + 1;
         active.set(false);
         timer.stop();
+        app.global::<crate::ViewerActions>().set_software_ms(-1);
         app.set_frame_number(0);
         app.set_video_frame(Image::default());
         app.set_sound_on(false);

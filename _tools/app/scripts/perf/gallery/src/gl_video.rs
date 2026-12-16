@@ -333,6 +333,19 @@ impl Output {
         *self.observer.borrow_mut() = Some(Box::new(observer));
     }
 
+    pub(super) fn playback_ms(&self, software_ms: i32) -> i32 {
+        let state = self.state.borrow();
+        if self.software_only || state.fallback {
+            return software_ms;
+        }
+        state
+            .stream
+            .as_ref()
+            .filter(|stream| state.request.as_ref().is_some_and(|r| r.id == stream.id))
+            .and_then(|stream| stream.player.position_ms())
+            .unwrap_or(-1)
+    }
+
     pub(super) fn controls(&self, paused: bool, muted: bool) {
         let state = self.state.borrow();
         if self.software_only || state.fallback {

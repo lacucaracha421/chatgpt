@@ -156,6 +156,7 @@ export component Sidebar inherits Rectangle {
     private property <length> tray-width: (inner - 6px) / 2;
     private property <length> divider: 94px + (collapsed ? 168px : area-height) + 8px;
     private property <bool> show-tools: inner >= 186px;
+    out property <length> content-height: content.height;
     private property <length> foot: self.height - (collapsed ? 149px : 47px);
     private property <length> tool-width: show-tools ? min(64px, (inner - 30px) / 3) : 30px;
     private property <length> tool-gap: (inner - 30px - 3 * tool-width) / 3;
@@ -272,7 +273,7 @@ export component Sidebar inherits Rectangle {
         }
         Rectangle { x: 8px; y: 70px; width: root.inner; height: 1px; background: Graphite.strong; }
     }
-    Rectangle {
+    content := Rectangle {
         visible: !root.collapsed;
         x: 0px; y: root.divider + (root.home || root.works ? 9px : 89px);
         height: root.foot - self.y; width: root.width; clip: true;

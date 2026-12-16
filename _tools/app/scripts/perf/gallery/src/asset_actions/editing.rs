@@ -7,7 +7,7 @@ use std::{cell::RefCell, path::PathBuf, rc::Rc, sync::Arc};
 type Result<T> = std::result::Result<T, &'static str>;
 
 #[cfg(feature = "home-account")]
-pub(super) fn editor(root: Option<PathBuf>, writer: Option<Arc<Editor>>) -> Result<Arc<Editor>> {
+pub(crate) fn editor(root: Option<PathBuf>, writer: Option<Arc<Editor>>) -> Result<Arc<Editor>> {
     writer
         .or_else(|| Editor::for_assets(root.as_deref()?).map(Arc::new))
         .ok_or("편집할 수 없어요. 다른 Lakomics 창이 열려 있는지 확인해 주세요.")

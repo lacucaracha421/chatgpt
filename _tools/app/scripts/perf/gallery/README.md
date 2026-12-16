@@ -231,8 +231,10 @@ original desktop app can publish its own locally stored order again.
 - Choose 작가 or 앨범 to browse covers. Click a cover or a sidebar entry
   to open its gallery. Back (mouse button 4) or Escape returns to the
   filtered list. Press it again to return to all assets. The toolbar arrow
-  also goes back. The artist feature shows the first eligible artist and
-  up to three more in list order. Dates cover eligible images only.
+  also goes back. On the artist overview, 다시 고르기 changes the featured
+  artists. The editable Windows build uses the desktop daily selection
+  and artist thresholds. The sample and general rating views use only
+  the eligible rows available to them.
 - Ctrl+Q opens search across Assets, folders, artists, albums, tags, saved
   dates, releases and supported menu destinations. Use Tab to change scope, arrows to choose a result and
   Enter to open it. Choose the asset search row to search all eligible pages.
@@ -287,6 +289,14 @@ original desktop app can publish its own locally stored order again.
   the selection. Back (mouse button 4) dismisses the topmost panel first, then
   the viewer. The Windows desktop check sends XBUTTON1 press and release
   messages to its own generated trial window.
+- When a source is present, open its HTTP or HTTPS link from the viewer
+  toolbar or the 게시물 label in the inspector. Linked works show their
+  title, type, public overview and available credits. Choose a title for
+  work details. Personal collection notes are not included.
+- Press T or choose 번역 when the current image has a saved translation.
+  The information dock lists the original and Korean text. Lines with
+  coordinates also appear on the image. Select a line to highlight it.
+  The pilot reads existing translations without submitting a new job.
 - Move the pointer to the viewer edges for the title, navigation and thumbnail
   strip. Click a thumbnail or drag the strip to center a nearby image.
   Tab enables or disables the strip. Ctrl+wheel zooms at the pointer.
@@ -383,6 +393,25 @@ select a row, then confirm. A folder move replaces existing folder links.
 For multiple characters the first determines the series folder. The
 desktop library validates the operation and queues applicable changes
 for later sync. This pilot does not start a catalog sync service.
+
+With editing enabled, the viewer heart toggles a favorite. Confirming
+trash returns to the gallery with the undo action. On Windows, right-click
+a playing or paused video and choose 이 프레임을 썸네일로 to save a custom
+poster at the current playback position. The desktop frame extractor needs
+FFmpeg. Temporary drops and same-post previews do not offer this command.
+
+The 작가 overview separates main, other, single-image, hidden and reposting
+artists. Open an artist's menu for account statistics, renaming, pinning,
+visibility, repost status and merging. 주요 작가 기준 controls the total and
+recent thresholds. The cleanup actions review possible merges or show
+unattributed assets. Source-based assignment confirms the eligible count
+again at save time. The rating filter suppresses unfiltered management data.
+
+If an existing artist-style ranking contains a suggestion for an unknown
+artist, the inspector shows the score and up to three eligible reference
+images. Open one to view the references, then close to return. 작가로 지정
+assigns the candidate and 아님 dismisses that suggestion. The pilot does
+not build a new ranking when the inspector opens.
 
 Use the plus button next to 폴더 or 앨범 for a new root. Right-click a
 row to create a child, rename, move, change appearance or confirm deletion.

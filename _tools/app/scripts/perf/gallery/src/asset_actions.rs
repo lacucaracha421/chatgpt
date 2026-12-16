@@ -4,7 +4,7 @@ use super::{home_notes::Editor, layout::Images, related, AssetActions, Trial};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, VecModel};
 use std::{cell::RefCell, collections::HashSet, path::PathBuf, rc::Rc, sync::Arc, time::Duration};
 
-mod editing;
+pub(crate) mod editing;
 mod management;
 pub(super) mod transfer;
 
@@ -29,6 +29,7 @@ fn links(items: &Images, rows: ModelRc<i32>) -> Vec<String> {
 }
 
 pub fn bind(app: &Trial, items: Images) {
+    crate::viewer_actions::bind(app, items.clone());
     let ui = app.global::<AssetActions>();
     let source = items.clone();
     ui.on_asset_id(move |i| match &source {
@@ -178,7 +179,7 @@ fn dismiss(app: &Trial, state: &Shared) {
     app.invoke_finish_asset_command();
 }
 
-fn notify(app: &Trial, message: &str, undo: Vec<String>) {
+pub(crate) fn notify(app: &Trial, message: &str, undo: Vec<String>) {
     if app.get_private_mode() {
         return;
     }
@@ -252,8 +253,17 @@ impl Library {
                         dismiss(&app, &state);
                         app.set_folders_ready(false);
                         app.invoke_request_counts();
+                        if op == "trash" && app.get_current() >= 0 {
+                            app.invoke_close_viewer();
+                        }
                         if app.get_current() >= 0 {
                             if matches!(op.as_str(), "like" | "unlike") {
+                                if app.get_favorite()
+                                    || app.get_sort_mode() == 2
+                                    || app.get_post_mode()
+                                {
+                                    app.set_pending_refresh(true);
+                                }
                                 app.get_likes()
                                     .set_row_data(app.get_current() as usize, op == "like");
                                 app.invoke_refresh_item(app.get_current());
@@ -308,10 +318,16 @@ pub fn attach(
     root: Option<PathBuf>,
     writer: impl Fn() -> Option<Arc<Editor>> + 'static,
 ) {
+    let writer = Rc::new(writer);
+    let get = writer.clone();
+    crate::viewer_actions::attach(app, root.clone(), move || get());
+    let get = writer.clone();
+    crate::artists::attach(app, root.clone(), move || get());
     let library = Rc::new(Library {
         root,
-        writer: Box::new(writer),
+        writer: Box::new(move || writer()),
     });
+    bind_suggestions(app, library.clone());
     editing::attach(app, library.clone());
     management::attach(app, library.clone());
     transfer::attach(app, library.clone());
@@ -377,7 +393,9 @@ pub fn attach(
             ..Default::default()
         });
         ui.set_op(op.clone());
-        if ui.get_picking() {
+        if app.get_current() >= 0 && matches!(op.as_str(), "like" | "unlike") {
+            ui.invoke_submit();
+        } else if ui.get_picking() {
             db.run(&app, p.clone(), op.to_string(), None);
         }
     });
@@ -436,4 +454,79 @@ pub fn attach(
             library.run(&app, state.clone(), op, Some((p.ids.clone(), target)));
         }
     });
+}
+
+fn bind_suggestions(app: &Trial, db: Rc<Library>) {
+    let weak = app.as_weak();
+    app.global::<crate::InspectorData>()
+        .on_resolve(move |assign| {
+            let app = weak.unwrap();
+            let dock = app.global::<crate::InspectorData>();
+            let i = app.get_facts_index();
+            let artist = app.get_facts().candidate_id.to_string();
+            if !app.get_allow_asset_edit()
+                || app.get_private_mode()
+                || app.get_loading()
+                || i < 0
+                || i != app.get_facts_owner()
+                || artist.is_empty()
+                || dock.get_busy()
+            {
+                return;
+            }
+            let id = app.global::<AssetActions>().invoke_asset_id(i).to_string();
+            if id.is_empty() {
+                return;
+            }
+            dock.set_busy(true);
+            let session = app.get_session();
+            db.write::<()>(
+                &app,
+                move |editor| {
+                    #[cfg(feature = "home-account")]
+                    if assign {
+                        editor.inner.manage_assets("artist", &[id], &artist)
+                    } else {
+                        editor
+                            .inner
+                            .edit_artist("dismiss-style", &id, &artist)
+                            .map(|_| ())
+                    }
+                    #[cfg(not(feature = "home-account"))]
+                    {
+                        let _ = (editor, id, artist);
+                        Err("읽기 전용이에요")
+                    }
+                },
+                move |app, result| {
+                    app.global::<crate::InspectorData>().set_busy(false);
+                    if let Err(reason) = result {
+                        notify(&app, reason, Vec::new());
+                        return;
+                    }
+                    if app.get_session() == session && app.get_facts_index() == i {
+                        app.invoke_read_facts(i);
+                    }
+                    if assign {
+                        app.invoke_request_counts();
+                        if app.get_area() == 1 {
+                            if app.get_current() >= 0 {
+                                app.set_pending_refresh(true);
+                            } else {
+                                app.invoke_reload_assets();
+                            }
+                        }
+                    }
+                    notify(
+                        &app,
+                        if assign {
+                            "작가를 지정했어요"
+                        } else {
+                            "추천에서 제외했어요"
+                        },
+                        Vec::new(),
+                    );
+                },
+            );
+        });
 }

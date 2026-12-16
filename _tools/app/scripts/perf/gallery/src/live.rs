@@ -260,6 +260,16 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
         assert!(!app.get_places_error());
         let index_ms = opened_index.elapsed().as_millis();
         let count = app.get_places_count();
+        #[cfg(feature = "home-account")]
+        if area == 1 && !app.get_safe_only() {
+            let hub = app.global::<crate::ArtistHub>();
+            assert!(hub.get_details(), "Missing artist data");
+            if let Some(row) = hub.get_today().row_data(0) {
+                assert!(!crate::artist_data::profile(&root, row.id.as_str())
+                    .unwrap()
+                    .is_empty());
+            }
+        }
         assert_eq!(totals.row_data(area as usize), Some(count));
         if let Some(group) = app.get_places().row_data(0) {
             if group.count > 0 {

@@ -2076,6 +2076,7 @@ dependencies = [
  "slint",
  "tao",
  "url",
+ "webbrowser",
  "wry",
 ]
 

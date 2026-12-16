@@ -148,20 +148,23 @@ pub(super) fn local(path: &Path) -> bool {
 }
 
 fn open(root: &Path) -> Result<(Connection, Vec<File>), &'static str> {
-    let db = root.join("library.sqlite");
+    open_database(&root.join("library.sqlite"))
+}
+
+fn open_database(db: &Path) -> Result<(Connection, Vec<File>), &'static str> {
     let mut header = [0u8; 20];
-    let mut file = checked_file(&db).map_err(|_| CATALOG_ERROR)?;
+    let mut file = checked_file(db).map_err(|_| CATALOG_ERROR)?;
     file.read_exact(&mut header).map_err(|_| CATALOG_ERROR)?;
     let mut guards = vec![file];
-    if !matches!(root.join("library.sqlite-journal").symlink_metadata(), Err(e) if e.kind() == io::ErrorKind::NotFound)
+    if !matches!(db.with_extension("sqlite-journal").symlink_metadata(), Err(e) if e.kind() == io::ErrorKind::NotFound)
     {
         return Err(CATALOG_ERROR);
     }
     // A read-only SQLite connection can still create missing WAL sidecars.
     // Require the live pair and never use immutable mode (it ignores WAL data).
     if header[18] == 2 || header[19] == 2 {
-        for name in ["library.sqlite-wal", "library.sqlite-shm"] {
-            guards.push(checked_file(&root.join(name)).map_err(|_| WAL_ERROR)?);
+        for name in ["sqlite-wal", "sqlite-shm"] {
+            guards.push(checked_file(&db.with_extension(name)).map_err(|_| WAL_ERROR)?);
         }
     }
     let path = db.to_str().ok_or(CATALOG_ERROR)?;
@@ -335,7 +338,7 @@ pub use tags::{tags, vocabulary, Tag};
 mod facts;
 pub use facts::{facts, Facts};
 mod indices;
-pub use indices::{groups, sidebar_counts};
+pub use indices::{artist_groups, groups, sidebar_counts};
 
 pub struct Group {
     pub icon_key: String,

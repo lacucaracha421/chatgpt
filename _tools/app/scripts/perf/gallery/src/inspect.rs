@@ -37,7 +37,7 @@ fn sample(id: usize) -> library::Facts {
         artist_name: name.into(),
         handle: ["sandlight", "dawn", "lune", "glass", "mina", "wave", "rin"][id % 7].into(),
         artist_count: 144,
-        creator: Default::default(),
+        ..Default::default()
     }
 }
 
@@ -80,6 +80,17 @@ fn present(data: library::Facts) -> Facts {
         ModelRc::from(Rc::new(VecModel::from(values)))
     };
     Facts {
+        works: ModelRc::new(VecModel::from(
+            data.works
+                .into_iter()
+                .map(|(id, name, overview, summary)| crate::WorkLink {
+                    id: id.into(),
+                    name: name.into(),
+                    overview: overview.into(),
+                    summary: summary.into(),
+                })
+                .collect::<Vec<_>>(),
+        )),
         source_label: label.into(),
         source: data.source.as_str().into(),
         folders: data
@@ -100,6 +111,7 @@ fn present(data: library::Facts) -> Facts {
             handle.into()
         },
         artist_count: data.artist_count,
+        ..Default::default()
     }
 }
 
@@ -166,6 +178,41 @@ pub fn bind(
     let page = items.clone();
     app.global::<crate::InspectorData>()
         .on_summary(move |marked, masked| selection_summary(&page, marked, masked));
+    let weak_open = app.as_weak();
+    app.global::<crate::InspectorData>()
+        .on_open_source(move |i| {
+            let app = weak_open.unwrap();
+            if app.get_private_mode()
+                || app.get_loading()
+                || i < 0
+                || i == app.get_masked_index()
+                || !(i == app.get_current()
+                    || (i == app.get_facts_index() && i == app.get_facts_owner()))
+            {
+                return;
+            }
+            let links = app
+                .global::<crate::AssetActions>()
+                .invoke_links(ModelRc::new(VecModel::from(vec![i])));
+            let Ok(url) = url::Url::parse(links.as_str()) else {
+                return;
+            };
+            if !matches!(url.scheme(), "https" | "http")
+                || !url.has_host()
+                || !url.username().is_empty()
+                || url.password().is_some()
+            {
+                return;
+            }
+            let weak = app.as_weak();
+            std::thread::spawn(move || {
+                if webbrowser::open(url.as_str()).is_err() {
+                    let _ = weak.upgrade_in_event_loop(|app| {
+                        crate::asset_actions::notify(&app, "출처를 열지 못했어요", Vec::new())
+                    });
+                }
+            });
+        });
     let version = revision;
     app.on_read_facts(move |index| {
         let app = weak.unwrap();
@@ -227,10 +274,23 @@ pub fn bind(
                     .as_ref()
                     .ok()
                     .map(|_| Related::catalog(&root, &id, safe_only));
-                let _ = tx.send((result, related));
+                let mut result = result;
+                let suggestion = result
+                    .as_mut()
+                    .ok()
+                    .and_then(|r| r.suggestion.take())
+                    .map(|s| {
+                        let count = s.references.len();
+                        let images = Images::catalog(s.references);
+                        let covers = (0..count)
+                            .map(|i| crate::loader::decode(None, &images, i, false).ok())
+                            .collect::<Vec<_>>();
+                        (s.artist, s.label, s.score, s.runner, images, covers)
+                    });
+                let _ = tx.send((result, related, suggestion));
             });
             slint::spawn_local(async move {
-                let Ok((result, related)) = rx.await else {
+                let Ok((result, related, suggestion)) = rx.await else {
                     return;
                 };
                 let Some(app) = weak.upgrade() else {
@@ -247,7 +307,49 @@ pub fn bind(
                                 .map(|value| SharedString::from(value.as_str()))
                                 .collect::<Vec<_>>(),
                         )));
-                        app.set_facts(present(data));
+                        let mut facts = present(data);
+                        if let Some((artist, label, score, runner, images, covers)) = suggestion {
+                            facts.candidate_id = artist.into();
+                            facts.candidate = label.into();
+                            facts.similarity = score.into();
+                            facts.runner = runner.into();
+                            facts.references = ModelRc::new(VecModel::from(
+                                covers
+                                    .into_iter()
+                                    .map(|cover| crate::PostImage {
+                                        cover: cover
+                                            .map(slint::Image::from_rgb8)
+                                            .unwrap_or_default(),
+                                        ..Default::default()
+                                    })
+                                    .collect::<Vec<_>>(),
+                            ));
+                            let refs = group.clone();
+                            let weak = app.as_weak();
+                            let epoch = pending.clone();
+                            app.global::<crate::InspectorData>()
+                                .on_open_reference(move |i| {
+                                    let app = weak.unwrap();
+                                    if epoch.load(Ordering::Relaxed) != ticket
+                                        || app.get_session() != session
+                                        || app.get_facts_index() != index
+                                        || app.get_facts_owner() != index
+                                        || app.get_private_mode()
+                                        || app.get_safe_only() != safe_only
+                                        || i < 0
+                                        || i as usize >= app.get_facts().references.row_count()
+                                    {
+                                        return;
+                                    }
+                                    refs.replace(Some(images.clone()));
+                                    app.set_siblings(app.get_facts().references);
+                                    app.invoke_open_reference(i);
+                                });
+                        } else {
+                            app.global::<crate::InspectorData>()
+                                .on_open_reference(|_| {});
+                        }
+                        app.set_facts(facts);
                         if let Some(data) = related {
                             data.install(&app, &group, (&items, index as usize), None, pending);
                         }

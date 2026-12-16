@@ -61,7 +61,7 @@ fn albums(safe_only: bool) -> String {
     )
 }
 
-fn artist_scopes(eligible: &str) -> String {
+fn artist_scopes(eligible: &str, include_managed: bool) -> String {
     // Match migration 0111 for known creators. Build the excluded ID set once:
     // the bundled SQLite otherwise rescans the view's exclusions for every asset.
     // Opening a specific artist still uses the shipping view directly.
@@ -90,15 +90,16 @@ fn artist_scopes(eligible: &str) -> String {
             LEFT JOIN artists a ON s.scope_ref GLOB 'artist:*' AND a.id=substr(s.scope_ref,8)
             LEFT JOIN artist_members m ON m.creator_key=coalesce(asset.creator_handle,asset.creator_url)
             WHERE s.scope_ref<>'' AND s.scope_ref NOT GLOB 'unknown:*'
-              AND coalesce(a.hidden,0)=0 AND coalesce(a.reposter,0)=0 AND {eligible}
+              AND ({include_managed} OR (coalesce(a.hidden,0)=0 AND coalesce(a.reposter,0)=0))
+              AND {eligible}
         )"
     )
 }
 
-fn artists(safe_only: bool) -> String {
+fn artists(safe_only: bool, include_managed: bool) -> String {
     let eligible = gallery_eligibility(safe_only);
     let columns = item_columns();
-    let scope = artist_scopes(&eligible);
+    let scope = artist_scopes(&eligible, include_managed);
     format!(
         "WITH RECURSIVE {scope}, ranked AS (
             SELECT *,row_number() OVER (PARTITION BY scope_ref ORDER BY collected_at DESC,id DESC) AS pos,
@@ -134,7 +135,7 @@ pub fn sidebar_counts(root: &Path, safe_only: bool) -> Result<[i32; 4], &'static
     let eligible = gallery_eligibility(safe_only);
     let filter = "asset.id IN (SELECT id FROM eligible)";
     let memberships = album_memberships(filter);
-    let scopes = artist_scopes(filter);
+    let scopes = artist_scopes(filter, false);
     let sql = format!(
         "WITH RECURSIVE eligible(id) AS MATERIALIZED (
              SELECT asset.id FROM assets asset WHERE {eligible}
@@ -162,8 +163,23 @@ fn account_label(key: &str) -> &str {
 }
 
 pub fn groups(root: &Path, area: i32, safe_only: bool) -> Result<Vec<Group>, String> {
+    read_groups(root, area, safe_only, false)
+}
+
+// Only the artist management screen can opt into hidden and reposting
+// accounts. Keep ordinary search and sidebar counts scoped to visible artists.
+pub fn artist_groups(root: &Path) -> Result<Vec<Group>, String> {
+    read_groups(root, 1, false, true)
+}
+
+fn read_groups(
+    root: &Path,
+    area: i32,
+    safe_only: bool,
+    include_managed: bool,
+) -> Result<Vec<Group>, String> {
     let sql = match area {
-        1 => artists(safe_only),
+        1 => artists(safe_only, include_managed),
         2 => albums(safe_only),
         _ => return Err(CATALOG_ERROR.into()),
     };

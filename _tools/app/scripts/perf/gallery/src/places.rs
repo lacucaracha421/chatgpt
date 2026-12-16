@@ -1,8 +1,9 @@
 //! Artist and album indices share a thumbnail worker across the sidebar and overview.
 use super::{
+    artist_data, artists,
     layout::Images,
     library::{self, Query},
-    loader, Group, Trial,
+    loader, ArtistHub, Group, Trial,
 };
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
 use std::{
@@ -59,13 +60,17 @@ pub(super) fn catalog(
     area: i32,
     safe_only: bool,
 ) -> Result<Vec<Entry>, String> {
-    Ok(library::groups(root, area, safe_only)?
+    Ok(entries(library::groups(root, area, safe_only)?))
+}
+
+fn entries(groups: Vec<library::Group>) -> Vec<Entry> {
+    groups
         .into_iter()
         .map(|mut group| {
             let pictures = Images::catalog(std::mem::take(&mut group.covers));
             Entry { group, pictures }
         })
-        .collect())
+        .collect()
 }
 
 pub(super) fn samples(area: i32, safe_only: bool) -> Vec<Entry> {
@@ -113,6 +118,7 @@ pub(super) fn samples(area: i32, safe_only: bool) -> Vec<Entry> {
 }
 
 struct Job {
+    featured: bool,
     index: usize,
     pictures: Images,
     count: usize,
@@ -122,6 +128,9 @@ struct Job {
 #[derive(Default)]
 struct State {
     entries: Vec<Entry>,
+    rows: Vec<Group>,
+    featured: Vec<usize>,
+    seed: u32,
     filtered: Vec<usize>,
     ranges: [Range<usize>; 2],
     pending: HashMap<usize, Arc<AtomicBool>>,
@@ -137,39 +146,141 @@ impl State {
         self.filtered.clear();
     }
 
-    fn filter(&mut self, text: &str) -> ModelRc<Group> {
+    fn publish(&mut self, app: &Trial, incoming: Vec<Entry>, data: Option<artist_data::Hub>) {
+        self.entries = incoming;
+        self.rows = self
+            .entries
+            .iter()
+            .map(|entry| {
+                let g = &entry.group;
+                let flags = data.as_ref().and_then(|h| h.flags.get(&g.id));
+                Group {
+                    icon_key: g.icon_key.as_str().into(),
+                    color_key: g.color_key.as_str().into(),
+                    id: g.id.as_str().into(),
+                    name: g.name.as_str().into(),
+                    subtitle: g.subtitle.as_str().into(),
+                    first_saved: g.first_saved.as_str().into(),
+                    last_saved: g.last_saved.as_str().into(),
+                    count: g.count,
+                    depth: g.depth,
+                    pinned: flags.is_some_and(|f| f.pinned),
+                    hidden: flags.is_some_and(|f| f.hidden),
+                    reposter: flags.is_some_and(|f| f.reposter),
+                    main: flags.is_none_or(|f| f.main || f.pinned),
+                    ..Default::default()
+                }
+            })
+            .collect();
+        if app.get_area() == 1 {
+            artists::present(app, self.rows.clone(), data.as_ref());
+            self.pick(app, data.as_ref().map_or(&[], |h| h.today.as_slice()));
+        }
+        let visible = self
+            .rows
+            .iter()
+            .filter(|row| !row.hidden && !row.reposter)
+            .count();
+        app.set_places_count(visible as i32);
+    }
+
+    fn pick(&mut self, app: &Trial, today: &[(String, String)]) {
+        // Featured rows may belong to a different tier than the visible grid.
+        let mut picks: Vec<_> = today
+            .iter()
+            .filter_map(|(id, reason)| {
+                let i = self
+                    .rows
+                    .iter()
+                    .position(|row| row.id.as_str() == id && !row.hidden && !row.reposter)?;
+                Some((i, reason.as_str()))
+            })
+            .collect();
+        if picks.is_empty() {
+            picks = self
+                .rows
+                .iter()
+                .enumerate()
+                .filter(|(_, row)| !row.hidden && !row.reposter)
+                .take(4)
+                .map(|(i, _)| (i, ""))
+                .collect();
+        }
+        if !picks.is_empty() {
+            // The same candidate can win several days in a row. Rotate like
+            // the PC hub and avoid repeating the lead on a manual re-pick.
+            let turn = self.seed as usize % picks.len();
+            picks.rotate_left(turn);
+            if picks.len() > 1
+                && app
+                    .global::<ArtistHub>()
+                    .get_today()
+                    .row_data(0)
+                    .is_some_and(|old| old.id == self.rows[picks[0].0].id)
+            {
+                picks.rotate_left(1);
+            }
+        }
+        self.pending.retain(|key, cancelled| {
+            if *key >= self.filtered.len() {
+                cancelled.store(true, Ordering::Relaxed);
+                false
+            } else {
+                true
+            }
+        });
+        self.featured = picks.iter().map(|p| p.0).collect();
+        let ui = app.global::<ArtistHub>();
+        let previous = ui.get_today();
+        ui.set_today(artists::model(
+            picks
+                .into_iter()
+                .map(|(i, reason)| {
+                    let mut row = self.rows[i].clone();
+                    row.reason = reason.into();
+                    if let Some(old) = previous.iter().find(|r| r.id == row.id) {
+                        row.covers = old.covers;
+                    }
+                    row
+                })
+                .collect(),
+        ));
+    }
+
+    fn filter(&mut self, text: &str, section: i32) -> ModelRc<Group> {
         self.clear_visible();
         let text = text.trim().to_lowercase();
         let mut rows = Vec::new();
-        for (i, entry) in self.entries.iter().enumerate() {
-            let g = &entry.group;
-            if !text.is_empty()
-                && !g.name.to_lowercase().contains(&text)
-                && !g.subtitle.to_lowercase().contains(&text)
+        for (i, row) in self.rows.iter().enumerate() {
+            let matches = match section {
+                3 => row.hidden,
+                4 => row.reposter,
+                _ if row.hidden || row.reposter => false,
+                _ if !text.is_empty() => true,
+                0 => row.main,
+                1 => !row.main && row.count > 1,
+                2 => !row.main && row.count == 1,
+                _ => true,
+            };
+            if !matches
+                || (!text.is_empty()
+                    && !row.name.to_lowercase().contains(&text)
+                    && !row.subtitle.to_lowercase().contains(&text))
             {
                 continue;
             }
             self.filtered.push(i);
-            rows.push(Group {
-                icon_key: g.icon_key.as_str().into(),
-                color_key: g.color_key.as_str().into(),
-                id: g.id.as_str().into(),
-                name: g.name.as_str().into(),
-                subtitle: g.subtitle.as_str().into(),
-                first_saved: g.first_saved.as_str().into(),
-                last_saved: g.last_saved.as_str().into(),
-                count: g.count,
-                depth: g.depth,
-                covers: Default::default(),
-            });
+            rows.push(row.clone());
         }
-        ModelRc::from(Rc::new(VecModel::from(rows)))
+        artists::model(rows)
     }
 
     fn visible(&mut self, app: &Trial, jobs: &mpsc::Sender<Job>) {
         let mut needed: BTreeSet<_> = self.ranges.iter().cloned().flatten().collect();
-        if app.get_area() == 1 && app.get_place_filter().is_empty() {
-            needed.extend(0..4);
+        let ui = app.global::<ArtistHub>();
+        let len = self.filtered.len();
+        if app.get_area() == 1 && ui.get_section() == 0 && app.get_place_filter().is_empty() {
+            needed.extend(len..len + self.featured.len());
         }
         let rows = app.get_places();
         self.pending.retain(|i, cancelled| {
@@ -184,7 +295,13 @@ impl State {
             false
         });
         for index in needed {
-            let Some(&id) = self.filtered.get(index) else {
+            let featured = index >= len;
+            let source = if featured {
+                self.featured.get(index - len)
+            } else {
+                self.filtered.get(index)
+            };
+            let Some(&id) = source else {
                 continue;
             };
             if self.pending.contains_key(&index) {
@@ -198,7 +315,8 @@ impl State {
             let cancelled = Arc::new(AtomicBool::new(false));
             self.pending.insert(index, cancelled.clone());
             let _ = jobs.send(Job {
-                index,
+                index: if featured { index - len } else { index },
+                featured,
                 pictures,
                 count,
                 cancelled,
@@ -228,7 +346,11 @@ fn worker(app: &Trial, fixture: Option<PathBuf>) -> mpsc::Sender<Job> {
                 if job.cancelled.load(Ordering::Relaxed) || app.get_private_mode() {
                     return;
                 }
-                let rows = app.get_places();
+                let rows = if job.featured {
+                    app.global::<ArtistHub>().get_today()
+                } else {
+                    app.get_places()
+                };
                 if let Some(mut row) = rows.row_data(job.index) {
                     let covers: Vec<_> = buffers.into_iter().map(Image::from_rgb8).collect();
                     row.covers = ModelRc::from(Rc::new(VecModel::from(covers)));
@@ -283,6 +405,57 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
     bind_counts(app, root.clone());
     let state = Rc::new(RefCell::new(State::default()));
     let jobs = worker(app, fixture);
+    let owned = state.clone();
+    let queue = jobs.clone();
+    let directory = root.clone();
+    let weak = app.as_weak();
+    app.global::<ArtistHub>().on_reroll(move || {
+        let app = weak.unwrap();
+        let ui = app.global::<ArtistHub>();
+        if app.get_area() != 1
+            || app.get_private_mode()
+            || ui.get_shuffling()
+            || app.get_places_loading()
+        {
+            return;
+        }
+        let mut view = owned.borrow_mut();
+        view.seed = view.seed.wrapping_add(1);
+        let seed = view.seed;
+        let revision = view.revision;
+        let Some(root) = directory
+            .clone()
+            .filter(|_| ui.get_details() && !app.get_safe_only())
+        else {
+            view.pick(&app, &[]);
+            view.visible(&app, &queue);
+            return;
+        };
+        ui.set_shuffling(true);
+        let weak = app.as_weak();
+        let pending = owned.clone();
+        let queue = queue.clone();
+        let (tx, rx) = futures_channel::oneshot::channel();
+        std::thread::spawn(move || {
+            let _ = tx.send(artist_data::load(&root, seed, &[]));
+        });
+        slint::spawn_local(async move {
+            let result = rx.await;
+            let Some(app) = weak.upgrade() else {
+                return;
+            };
+            let mut view = pending.borrow_mut();
+            if view.revision != revision || app.get_private_mode() || app.get_safe_only() {
+                return;
+            }
+            app.global::<ArtistHub>().set_shuffling(false);
+            if let Ok(Ok(data)) = result {
+                view.pick(&app, &data.today);
+                view.visible(&app, &queue);
+            }
+        })
+        .unwrap();
+    });
     let weak = app.as_weak();
     let visible = state.clone();
     app.on_load_covers(move |sidebar, start, end| {
@@ -298,7 +471,12 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
     let filter = state.clone();
     app.on_filter_places(move |text| {
         let app = weak.unwrap();
-        let rows = filter.borrow_mut().filter(&text);
+        let section = if app.get_area() == 1 {
+            app.global::<ArtistHub>().get_section()
+        } else {
+            5
+        };
+        let rows = filter.borrow_mut().filter(&text, section);
         app.set_places(rows);
         app.invoke_refresh_covers();
     });
@@ -312,9 +490,28 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
             let mut view = state.borrow_mut();
             view.clear_visible();
             view.entries.clear();
+            view.rows.clear();
+            view.featured.clear();
             view.revision += 1;
             view.revision
         };
+        let ui = app.global::<ArtistHub>();
+        ui.set_today(Default::default());
+        ui.set_shuffling(false);
+        ui.set_details(false);
+        ui.set_editable(false);
+        ui.set_artists(Default::default());
+        ui.set_selected(Default::default());
+        ui.set_candidates(Default::default());
+        ui.set_pairs_left(Default::default());
+        ui.set_pairs_right(Default::default());
+        ui.set_profile(Default::default());
+        ui.set_target(Default::default());
+        ui.set_other(Default::default());
+        ui.invoke_close();
+        if area != 1 || safe_only {
+            ui.set_section(0);
+        }
         app.set_places(Default::default());
         app.set_places_count(0);
         app.set_places_error(false);
@@ -323,8 +520,9 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
             return;
         }
         let Some(root) = root.clone() else {
-            state.borrow_mut().entries = samples(area, safe_only);
-            app.set_places_count(state.borrow().entries.len() as i32);
+            state
+                .borrow_mut()
+                .publish(&app, samples(area, safe_only), None);
             app.set_places_loading(false);
             app.invoke_filter_places(app.get_place_filter());
             return;
@@ -332,8 +530,19 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
         let weak = app.as_weak();
         let state = state.clone();
         let (tx, rx) = futures_channel::oneshot::channel();
+        let seed = state.borrow().seed;
         std::thread::spawn(move || {
-            let _ = tx.send(catalog(&root, area, safe_only));
+            let data = if area == 1 && !safe_only {
+                artist_data::load(&root, seed, &[]).ok()
+            } else {
+                None
+            };
+            let rows = if data.is_some() {
+                library::artist_groups(&root).map(entries)
+            } else {
+                catalog(&root, area, safe_only)
+            };
+            let _ = tx.send(rows.map(|rows| (rows, data)));
         });
         slint::spawn_local(async move {
             let rows = rx.await.unwrap_or_else(|_| Err(String::new()));
@@ -344,10 +553,13 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
                 return;
             };
             app.set_places_loading(false);
+            if app.get_private_mode() || app.get_area() != area || app.get_safe_only() != safe_only
+            {
+                return;
+            }
             match rows {
-                Ok(groups) => {
-                    app.set_places_count(groups.len() as i32);
-                    state.borrow_mut().entries = groups;
+                Ok((groups, data)) => {
+                    state.borrow_mut().publish(&app, groups, data);
                     app.invoke_filter_places(app.get_place_filter());
                 }
                 Err(_) => app.set_places_error(true),

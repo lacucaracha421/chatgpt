@@ -1,7 +1,14 @@
 import { Graphite } from "graphite.slint";
 import { Action } from "controls.slint";
 
+import { ViewerTranslationList } from "viewer_actions.slint";
+
+export struct WorkLink {id:string, name:string, overview:string, summary:string}
 export global InspectorData {
+    callback open-source(int);
+    callback open-reference(int);
+    callback resolve(bool);
+    in-out property <bool> busy;
     pure callback summary([int], int) -> string;
 }
 
@@ -20,12 +27,13 @@ export global Metadata {
 }
 
 export struct Detail { artist: string, handle: string, published: string, file: string, collected: string, filename: string, kind: string }
+export struct PostImage { title: string, cover: image, active: bool }
 export struct Facts {
+    works: [WorkLink], candidate-id: string, candidate: string, similarity: string, runner: string, references:[PostImage],
     source: string, source-label: string, folders: string, artist-id: string,
     artist-name: string, handle: string, artist-count: int,
     folder-ids: [string], folder-names: [string], folder-paths: [string]
 }
-export struct PostImage { title: string, cover: image, active: bool }
 export struct TagChip { key: string, label: string, category: string, score: float, guessed: bool }
 
 component RelatedButton inherits Rectangle {
@@ -280,6 +288,8 @@ export component Inspector inherits Rectangle {
     callback open();
     callback artist-page();
     callback copy-source();
+    callback open-source();
+    callback open-work(string);
 
     private property <bool> multiple: !viewing && !masked && marked-indices.length > 1;
     private property <bool> show-record: true;
@@ -434,8 +444,11 @@ export component Inspector inherits Rectangle {
                         commands: "M8 14 L2.2 8.4 C-1.2 4 4.2 -0.2 8 4.1 C11.8 -0.2 17.2 4 13.8 8.4 Z";
                         fill: root.liked ? Graphite.heart : transparent; stroke: root.liked ? Graphite.heart : Graphite.muted; stroke-width: 1.2px; }
                 }
+                translation := ViewerTranslationList {
+                    x: 0px; y: primary.y + primary.height; width: parent.width; viewing: root.viewing && !root.masked;
+                }
                 artist := Text {
-                    x: 0px; y: primary.y + primary.height + 16px;
+                    x: 0px; y: translation.y + translation.height + 16px;
                     width: parent.width - (root.show-edit ? 36px : 0px); height: max(22px, self.preferred-height);
                     text: root.failed ? "정보를 불러올 수 없어요" : root.pending ? "" :
                         root.facts.artist-name != "" ? root.facts.artist-name : root.has-artist && root.library ? "작가 미상" : root.detail.artist;
@@ -479,7 +492,18 @@ export component Inspector inherits Rectangle {
                     height: root.show-record ? folders.y + folders.height : 0px;
                     post := Rectangle {
                         y: 0px; height: root.has-source && root.full-source ? max(32px, url.preferred-height + 12px) : 32px;
-                        Text { x: 0px; y: 0px; width: 48px; height: 32px; text: "게시물"; color: Graphite.muted; vertical-alignment: center; }
+                        RelatedButton {
+                            x: 0px; y: 0px; width: 48px; height: 32px;
+                            label: "출처 열기"; interactive: root.has-source && !Metadata.editing;
+                            activate => {root.open-source();}
+                            shortcut(e) => {root.shortcut(e)}
+                            reveal(y,h) => {root.reveal(y,h);}
+                            Text {text:"게시물"; color: root.has-source ? Graphite.ink : Graphite.muted; vertical-alignment:center; font-size:Graphite.meta;}
+                            if root.has-source: Path {
+                                x:34px; y:10px; width:12px; height:12px; viewbox-width:12; viewbox-height:12;
+                                commands:"M2 10L10 2M3 2H10V9"; stroke:Graphite.muted; stroke-width:1.2px; fill:transparent;
+                            }
+                        }
                         url := Text {
                             x: 48px; width: parent.width - self.x - (root.has-source ? 34px : 0px);
                             text: root.has-source ? root.facts.source-label : root.pending ? "" : "—";
@@ -540,8 +564,34 @@ export component Inspector inherits Rectangle {
                     privacy => { root.privacy(); }
                     reveal(y, h) => { root.reveal(y, h); }
                 }
+                similar := VerticalLayout {
+                    x: 0px; y: editor.y + editor.height; width: parent.width; height: self.preferred-height;
+                    if root.ready && root.facts.candidate-id != "": VerticalLayout {
+                        spacing: 6px; padding-bottom: 14px;
+                        Rectangle {height: 1px; background: Graphite.border;}
+                        Text {height:22px; text:"닮은 작가 · 유사도 " + root.facts.similarity; color:Graphite.muted; font-size: Graphite.meta; vertical-alignment:center;}
+                        Text {height:24px; text:root.facts.candidate; overflow: elide; color:Graphite.ink; font-weight:600;}
+                        if root.facts.references.length > 0: Rectangle {
+                            height: min(88px, (self.width - 8px) / 3);
+                            for ref[i] in root.facts.references: RelatedButton {
+                                x:i * (self.width + 4px); width:parent.height; height:parent.height;
+                                thumbnail:true; clip:true; label:root.facts.candidate+" 참고 이미지 "+(i+1)+" 열기";
+                                activate => { InspectorData.open-reference(i); }
+                                shortcut(e) => {root.shortcut(e)}
+                                reveal(y,h) => {root.reveal(y,h);}
+                                Image {source:ref.cover; width: parent.width; height:parent.height; image-fit:cover;}
+                            }
+                        }
+                        if root.show-edit: HorizontalLayout {
+                            height:32px; spacing:6px;
+                            Action {label:"작가로 지정"; active:true; busy:InspectorData.busy || Metadata.editing; trigger => {InspectorData.resolve(true);} shortcut(e) => {root.shortcut(e)}}
+                            Action {width:68px; label:"아님"; busy:InspectorData.busy || Metadata.editing; trigger => {InspectorData.resolve(false);} shortcut(e) => {root.shortcut(e)}}
+                        }
+                        if root.facts.runner != "": Text {height:22px; text:"다음 후보  "+root.facts.runner; color:Graphite.muted; font-size:Graphite.meta; overflow:elide;}
+                    }
+                }
                 same := Rectangle {
-                    y: editor.y + editor.height;
+                    y: similar.y + similar.height;
                     private property <length> cell: (self.width - 12px) / 4;
                     height: root.ready && root.siblings.length > 1
                         ? (root.show-post ? 58px + ceil(root.siblings.length / 4) * (cell + 4px) : 52px) : 0px;
@@ -604,7 +654,27 @@ export component Inspector inherits Rectangle {
                         reveal(y, h) => { root.reveal(y, h); }
                     }
                 }
-                file-divider := Rectangle { y: related.y + related.height; height: 1px; background: Graphite.border; }
+                works := VerticalLayout {
+                    y: related.y + related.height; width: parent.width; height: self.preferred-height;
+                    if root.ready && root.facts.works.length > 0: Text {
+                        height:32px; text:"컬렉션"; color:Graphite.muted; font-size:Graphite.meta; vertical-alignment:center;
+                    }
+                    for work in root.facts.works: VerticalLayout {
+                        spacing:4px; padding-bottom:14px;
+                        RelatedButton {
+                            height:32px; label:work.name+" 상세 열기";
+                            activate => {root.open-work(work.id);}
+                            shortcut(e) => {root.shortcut(e)}
+                            reveal(y,h) => {root.reveal(y,h);}
+                            Text {width:parent.width - 22px; text:work.name; font-weight:600; color:Graphite.ink; overflow:elide; vertical-alignment:center;}
+                            Path {x:parent.width - 16px; y:8px; width:16px; height:16px; viewbox-width:16; viewbox-height:16;
+                                commands:"M6 3L11 8L6 13"; stroke:Graphite.muted; stroke-width:1.3px; fill:transparent;}
+                        }
+                        Text {text:work.summary; wrap:char-wrap; color:Graphite.secondary; font-size:Graphite.meta;}
+                        if work.overview != "": Text {text:work.overview; wrap:char-wrap; color:Graphite.muted; font-size:Graphite.meta;}
+                    }
+                }
+                file-divider := Rectangle { y: works.y + works.height; height: 1px; background: Graphite.border; }
                 Text { x: 0px; y: file-divider.y + 16px; height: 22px; text: "파일명"; color: Graphite.muted; font-size: Graphite.meta; }
                 filename := Text {
                     x: 0px; y: file-divider.y + 41px; width: parent.width; height: max(20px, self.preferred-height);

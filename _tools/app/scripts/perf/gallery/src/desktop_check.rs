@@ -901,8 +901,23 @@ pub fn run(app: &Trial, folder: PathBuf) {
             app.get_sidebar_counts().iter().collect::<Vec<_>>(),
             [1008, 7, 3, 112]
         );
-        wait("artist covers", covers_ready).await;
+        wait("artist covers", || {
+            covers_ready()
+                && app
+                    .global::<crate::ArtistHub>()
+                    .get_today()
+                    .iter()
+                    .all(|row| row.covers.row_count() > 0)
+        })
+        .await;
         capture(app, &folder.join("artists.jpg"));
+        let hub = app.global::<crate::ArtistHub>();
+        let prev = hub.get_today().row_data(0).unwrap().id;
+        hub.invoke_reroll();
+        assert_ne!(hub.get_today().row_data(0).unwrap().id, prev);
+        hub.invoke_change(5);
+        assert_eq!(app.get_places().row_count(), 7);
+        hub.invoke_change(0);
         click(app, 445., 235., Left);
         assert_eq!(app.get_total(), 144);
         assert!(!app.get_overview_open());

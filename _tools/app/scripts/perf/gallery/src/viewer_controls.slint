@@ -1,5 +1,7 @@
 import { Graphite } from "graphite.slint";
 import { Caption } from "caption.slint";
+import { ViewerActions, ViewerNotes } from "viewer_actions.slint";
+import { AssetActions } from "asset_actions.slint";
 import { Filmstrip } from "filmstrip.slint";
 
 // The image remains the same size as each independent overlay comes and goes.
@@ -8,6 +10,8 @@ component ViewerButton inherits Rectangle {
     in property <string> icon;
     in property <bool> active;
     in property <bool> checkable;
+    in property <bool> heart;
+    in property <bool> danger;
     callback trigger();
     width: 36px;
     height: 36px;
@@ -22,8 +26,8 @@ component ViewerButton inherits Rectangle {
         x: 6px; y: 6px; width: 24px; height: 24px;
         viewbox-width: 24; viewbox-height: 24;
         commands: root.icon;
-        fill: transparent;
-        stroke: root.active ? Graphite.orange : hit.has-hover ? Graphite.ink : Graphite.muted;
+        fill: root.heart && root.active ? Graphite.heart : transparent;
+        stroke: root.danger ? Graphite.danger : root.heart && root.active ? Graphite.heart : root.active ? Graphite.orange : hit.has-hover ? Graphite.ink : Graphite.muted;
         stroke-width: 1.6px;
     }
     hit := TouchArea { mouse-cursor: pointer; clicked => { root.trigger(); } }
@@ -80,6 +84,43 @@ export component ViewerControls inherits Rectangle {
     in property <string> title;
     in property <string> artist;
     in property <string> collected;
+    in property <bool> editable;
+    in property <bool> liked;
+    in property <bool> has-source;
+    in property <int> loaded: -1;
+    callback source-link();
+    callback toggle-like();
+    callback trash();
+    callback show-info();
+    private property <string> text-id: library && item >= 0 && item == loaded && !hidden-item && !video ? AssetActions.asset-id(item) : "";
+    private property <bool> translated: text-id != "" && text-id == ViewerActions.owner && ViewerActions.lines.length > 0;
+    private property <bool> poster-menu;
+    private property <length> menu-x;
+    private property <length> menu-y;
+    out property <bool> menu-open: poster-menu || (translated && ViewerActions.expanded && ViewerActions.selected >= 0);
+    public function dismiss-menu() {
+        poster-menu = false;
+        ViewerActions.select(-1);
+    }
+    public function toggle-text() {
+        if !translated {return;}
+        if !ViewerActions.expanded {show-info();}
+        ViewerActions.toggle();
+    }
+    changed text-id => {
+        ViewerActions.lines = [];
+        ViewerActions.select(-1);
+        ViewerActions.owner = text-id;
+        ViewerActions.read(text-id);
+    }
+    changed item => {
+        poster-menu = false;
+        ViewerActions.message = "";
+        if item < 0 {ViewerActions.expanded = false;}
+    }
+    changed hidden-item => {
+        if hidden-item {dismiss-menu(); ViewerActions.expanded = false;}
+    }
     in property <bool> refreshed;
     in property <bool> info-open;
     in property <bool> reduced-motion;
@@ -133,6 +174,12 @@ export component ViewerControls inherits Rectangle {
         clicked => { if (root.video) { root.paused = !root.paused; } }
         mouse-cursor: root.zoom > 1 ? (self.pressed ? grabbing : grab) : default;
         pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.right &&
+                root.video && root.editable && root.frame-number > 0 && !root.video-error && !ViewerActions.saving {
+                root.menu-x = self.mouse-x;
+                root.menu-y = self.mouse-y;
+                root.poster-menu = true;
+            }
             if (e.kind == PointerEventKind.down) { start-x = self.mouse-x - root.dx; start-y = self.mouse-y - root.dy; }
         }
         moved => {
@@ -156,6 +203,9 @@ export component ViewerControls inherits Rectangle {
             return accept;
         }
 
+        if root.translated && ViewerActions.expanded: ViewerNotes {
+            original: root.original; zoom: root.zoom; dx <=> root.dx; dy <=> root.dy;
+        }
         ViewerEdge {
             x: 0px; y: 56px; height: stage.height - self.y - root.edge-bottom;
             previous: true; reduced-motion: root.reduced-motion;
@@ -246,7 +296,42 @@ export component ViewerControls inherits Rectangle {
                 actions := Rectangle {
                     private property <bool> zoomed: !root.hidden-item && !root.video && root.zoom > 1;
                     x: top.width - self.width - 16px;
-                    width: root.hidden-item ? 84px : zoomed ? 240px : 180px;
+                    private property <length> links-width: root.has-source ? 48px : 0px;
+                    private property <length> edit-width: root.editable ? 96px : 0px;
+                    width: root.hidden-item ? 84px : (zoomed ? 240px : 180px) + links-width + edit-width + (root.translated ? 68px : 0px);
+                    if root.translated: Rectangle {
+                        x: actions.zoomed ? 60px : 0px; y: 10px; width: 56px; height: 36px;
+                        border-radius: Graphite.control-radius;
+                        background: toggle.has-hover || ViewerActions.expanded ? #ffffff24 : transparent;
+                        Text {
+                            text: "번역"; color: ViewerActions.expanded ? Graphite.orange : Graphite.ink;
+                            vertical-alignment: center; horizontal-alignment: center;
+                        }
+                        toggle := TouchArea {
+                            accessible-role: button; accessible-label: "번역"; mouse-cursor: pointer;
+                            accessible-checkable: true; accessible-checked: ViewerActions.expanded;
+                            clicked => {root.toggle-text();}
+                            accessible-action-default => {root.toggle-text();}
+                        }
+                    }
+                    if !root.hidden-item && root.has-source: ViewerButton {
+                        x: actions.width - 228px - actions.edit-width; y: 10px;
+                        label: "출처 열기"; icon: "M14 4H20V10 M20 4L10 14 M10 5H5V19H19V14";
+                        trigger => {root.source-link();}
+                    }
+                    if !root.hidden-item && root.editable: ViewerButton {
+                        x: actions.width - 276px; y: 10px;
+                        label: root.liked ? "좋아요 해제" : "좋아요";
+                        heart: true; checkable: true; active: root.liked;
+                        icon: "M12 21 L3.3 12.6 C-1.8 6 6.3 .3 12 6.15 C17.7 .3 25.8 6 20.7 12.6 Z";
+                        trigger => {root.toggle-like();}
+                    }
+                    if !root.hidden-item && root.editable: ViewerButton {
+                        x: actions.width - 228px; y: 10px;
+                        label: "휴지통으로"; danger: true;
+                        icon: "M3 6H21 M9 3H15 M5 6L7 21H17L19 6 M10 10V17 M14 10V17";
+                        trigger => {root.trash();}
+                    }
                     if actions.zoomed: Rectangle {
                         y: 10px; width: 48px; height: 36px; x: 0px;
                         background: reset.pressed ? #ffffff24 : reset.has-hover ? #ffffff14 : transparent; border-radius: Graphite.control-radius;
@@ -287,5 +372,35 @@ export component ViewerControls inherits Rectangle {
                 }
             }
         }
+    }
+    if root.poster-menu && root.video: TouchArea {
+        clicked => {root.dismiss-menu();}
+        scroll-event(e) => {root.dismiss-menu(); return accept;}
+        Rectangle {
+            width: 184px; height: 44px;
+            x: clamp(root.menu-x, 6px, root.width - self.width - 6px);
+            y: clamp(root.menu-y, 6px, root.height - self.height - 6px);
+            border-radius: Graphite.dialog-radius; background: Graphite.panel;
+            border-width: 1px; border-color: Graphite.strong;
+            Rectangle {
+                x: 6px; y: 6px; width: parent.width - 12px; height: Graphite.row-height;
+                border-radius: Graphite.control-radius; background: save-frame.has-hover ? Graphite.hover : transparent;
+                Text {x: 10px; text: "이 프레임을 썸네일로"; color: Graphite.ink; vertical-alignment: center;}
+                save-frame := TouchArea {
+                    mouse-cursor: pointer; accessible-role: button; accessible-label: "이 프레임을 썸네일로";
+                    function submit() {
+                        root.dismiss-menu();
+                        ViewerActions.save-poster(ViewerActions.playback-ms(ViewerActions.software-ms));
+                    }
+                    clicked => {submit();}
+                    accessible-action-default => {submit();}
+                }
+            }
+        }
+    }
+    if !root.hidden-item && ViewerActions.message != "": Rectangle {
+        width: notice.preferred-width + 28px; height: 38px; x: (root.width - self.width)/2;
+        y: root.height - root.edge-bottom - 66px; border-radius: Graphite.control-radius; background: Graphite.panel;
+        notice := Text {text: ViewerActions.message; color: Graphite.ink; vertical-alignment: center; horizontal-alignment: center;}
     }
 }

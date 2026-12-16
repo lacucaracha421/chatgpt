@@ -1,0 +1,263 @@
+import { Action } from "controls.slint";
+import { Graphite } from "graphite.slint";
+
+export struct Group {
+    id: string, icon-key: string, color-key: string, name: string, subtitle: string,
+    first-saved: string, last-saved: string, count: int, depth: int, covers: [image],
+    pinned: bool, hidden: bool, reposter: bool, main: bool, reason: string,
+}
+
+export global ArtistHub {
+    in property <[Group]> artists;
+    in property <[Group]> today;
+    in property <string> date;
+    in-out property <int> section;
+    in property <bool> details;
+    in property <bool> editable;
+    in property <bool> shuffling;
+    in property <bool> saving;
+    in property <string> rule-count;
+    in property <string> rule-recent;
+    in property <string> rule-days;
+    in property <int> unknown-none;
+    in property <int> unknown-source;
+    in property <int> fillable;
+    in property <Group> selected;
+    in property <[Group]> candidates;
+    in property <[Group]> pairs-left;
+    in property <[Group]> pairs-right;
+    in property <string> profile;
+    in-out property <string> dialog;
+    in-out property <string> problem;
+    in-out property <Group> target;
+    in-out property <Group> other;
+    out property <string> title: section == 0 ? "주요 작가" : section == 1 ? "그 외 작가" :
+        section == 2 ? "한 장뿐인 작가들" : section == 3 ? "숨긴 작가" : section == 4 ? "퍼온 계정" : "전체 작가";
+    callback select(string);
+    callback change(int);
+    callback reroll();
+    callback visit(string, string);
+    callback search(string);
+    callback submit(string, string, string);
+    callback read-profile(string);
+
+    public function close() {
+        dialog = "";
+        problem = "";
+    }
+    public function edit(row: Group) {
+        if saving || row.id == "" {return;}
+        target = row;
+        problem = "";
+        dialog = "edit";
+        read-profile(row.id);
+    }
+    public function ask(op: string) {
+        if saving {return;}
+        problem = "";
+        dialog = op;
+        if op == "choose" {search("");}
+    }
+}
+
+export component ArtistStrip inherits Rectangle {
+    background: Graphite.panel;
+    private property <Group> item: ArtistHub.selected;
+    private property <bool> managed: ArtistHub.details && item.id != "";
+    Text {
+        x: 16px; width: max(0px,parent.width - (root.managed ? 214px : 32px));
+        text: root.item.id == "" ? "" : (root.item.subtitle != "" ? root.item.subtitle + "   ·   " : "") +
+            root.item.count + "장   ·   처음 저장 " + root.item.first-saved + "   ·   최근 저장 " + root.item.last-saved;
+        overflow: elide; vertical-alignment: center; font-size: Graphite.label; color: Graphite.secondary;
+    }
+    if root.managed && ArtistHub.editable: Action {
+        x: parent.width - 194px; y: 8px; width: 82px; height: 32px;
+        icon: "M4 2H12M5 2V7L3 10H13L11 7V2M8 10V15";
+        label: root.item.pinned ? "고정 해제" : "고정"; active: root.item.pinned;
+        busy: ArtistHub.saving;
+        trigger => {ArtistHub.submit(root.item.pinned ? "unpin" : "pin",root.item.id,"");}
+    }
+    if root.managed: Action {
+        x: parent.width - 108px; y: 8px; width: 92px; height: 32px;
+        label: ArtistHub.editable ? "작가 편집" : "작가 정보";
+        icon: "M10 3L13 6M3 10L11 2L14 5L6 13L2 14Z"; busy: ArtistHub.saving;
+        trigger => { ArtistHub.edit(root.item); }
+    }
+    Rectangle { y: parent.height - 1px; height: 1px; background: Graphite.border; }
+}
+
+component Field inherits Rectangle {
+    in-out property <string> text;
+    in property <string> label;
+    callback edited();
+    callback handle(KeyEvent) -> EventResult;
+    forward-focus: input;
+    height: 34px;
+    background: Graphite.bg; border-radius: Graphite.control-radius; border-width: 1px;
+    border-color: input.has-focus ? Graphite.focus : Graphite.strong;
+    Text { visible: root.text == ""; x: 10px; text: root.label; color: Graphite.muted; vertical-alignment: center; }
+    input := TextInput {
+        x: 10px; width: parent.width - 20px; single-line: true; text <=> root.text;
+        accessible-label: root.label; enabled: !ArtistHub.saving && ArtistHub.editable;
+        color: Graphite.ink; selection-foreground-color: Graphite.on-accent; selection-background-color: Graphite.accent;
+        vertical-alignment: center; edited => {root.edited();} key-pressed(e) => {root.handle(e)}
+    }
+}
+
+export component ArtistDialog inherits Rectangle {
+    callback privacy();
+    callback finished();
+    private property <string> op: ArtistHub.dialog;
+    private property <Group> target: ArtistHub.target;
+    private property <bool> editing: op == "edit";
+    private property <bool> choosing: op == "choose";
+    private property <bool> pairs: op == "pairs";
+    private property <bool> listing: choosing || pairs;
+    private property <length> scroll;
+    private property <int> cursor: -1;
+    private property <length> stride: pairs ? 62px : 36px;
+    private property <int> count: pairs ? ArtistHub.pairs-left.length : ArtistHub.candidates.length;
+    private property <bool> writable: ArtistHub.editable && !ArtistHub.saving;
+    private property <string> heading: editing ? (ArtistHub.editable ? "작가 편집" : "작가 정보") :
+        op == "settings" ? "주요 작가 기준" : op == "source" ? "출처에서 작가 채우기" :
+        pairs ? "같은 작가일 수 있어요" : choosing ? "다른 작가와 합치기" :
+        op == "merge" ? "작가 합치기" : op == "repost" ? "퍼온 계정으로 표시" : "작가 숨기기";
+    background: #00000080;
+    function dismiss() { if !ArtistHub.saving {ArtistHub.close(); root.finished();} }
+    function apply() {
+        if !writable {return;}
+        if editing {
+            if name.text != target.name && name.text != "" {ArtistHub.submit("rename",target.id,name.text);}
+        } else if op == "settings" {ArtistHub.submit(op,"",minimum.text + "," + recent.text + "," + days.text);}
+        else if op == "source" && ArtistHub.fillable > 0 {ArtistHub.submit("fill","",ArtistHub.fillable + "");}
+        else if op == "merge" {ArtistHub.submit(op,target.id,ArtistHub.other.id);}
+        else if op == "repost" || op == "hide" {ArtistHub.submit(op,target.id,"");}
+    }
+    function choose(i: int) {
+        if !writable || i < 0 || i >= count {return;}
+        if pairs {ArtistHub.target = ArtistHub.pairs-left[i];}
+        ArtistHub.other = pairs ? ArtistHub.pairs-right[i] : ArtistHub.candidates[i];
+        ArtistHub.ask("merge");
+        keys.focus();
+    }
+    function handle(e: KeyEvent) -> EventResult {
+        if e.text == Key.Escape {dismiss();}
+        else if e.text == Key.F8 {root.privacy();}
+        else if e.text == Key.Return { if listing {choose(cursor);} else {apply();} }
+        else if listing && count > 0 && (e.text == Key.UpArrow || e.text == Key.DownArrow) {
+            cursor = clamp(cursor + (e.text == Key.UpArrow ? -1 : 1),0,count - 1);
+            scroll = max(0px,clamp(scroll,(cursor+1)*stride - list.height,cursor*stride));
+        } else {return reject;}
+        return accept;
+    }
+    init => {if editing && writable {name.focus();} else if op == "settings" {minimum.focus();} else {keys.focus();}}
+    changed op => { if choosing {query.focus();} }
+    keys := FocusScope { width: 0px; key-pressed(e) => {root.handle(e)} }
+    TouchArea {clicked => {root.dismiss();} scroll-event(_) => { return accept; }}
+    panel := Rectangle {
+        width: min(540px,root.width - 32px);
+        height: root.listing ? min(516px,root.height - 48px) : root.editing ? 398px :
+            root.op == "settings" ? 244px : root.op == "source" ? 294px : 226px;
+        background: Graphite.panel; border-radius: Graphite.dialog-radius; border-color: Graphite.strong; border-width: 1px;
+        TouchArea {scroll-event(_) => {return accept;}}
+        Text {x:20px; y:14px; height:32px; text:root.heading; color:Graphite.ink; font-size:Graphite.heading; font-weight:600; vertical-alignment:center;}
+        Rectangle {
+            visible: root.editing;
+            x: 20px; y: 58px; width: parent.width - 40px; height: 254px;
+            name := Field {x:0px; y:0px; width:parent.width; label:"표시 이름"; text:root.target.name; handle(e)=>{root.handle(e)}}
+            Text {
+                x: 0px; y: 48px; height: 134px; width: parent.width; color: Graphite.secondary;
+                text: ArtistHub.profile; overflow: elide; wrap: word-wrap; font-size: Graphite.body;
+            }
+            if ArtistHub.editable: HorizontalLayout {
+                x: 0px; y: 190px; height: 32px; width: parent.width; spacing: 4px;
+                Action { width:74px; label:root.target.pinned ? "고정 해제" : "고정"; busy:ArtistHub.saving;
+                    trigger=>{ArtistHub.submit(root.target.pinned ? "unpin" : "pin",root.target.id,"");} shortcut(e)=>{root.handle(e)} }
+                Action { width:85px; label:root.target.hidden ? "숨김 해제" : "숨기기"; busy:ArtistHub.saving;
+                    trigger=>{if root.target.hidden {ArtistHub.submit("unhide",root.target.id,"");} else {ArtistHub.ask("hide"); keys.focus();}} shortcut(e)=>{root.handle(e)} }
+                Action { width:160px; label:root.target.reposter ? "퍼온 계정 해제" : "퍼온 계정으로 표시"; busy:ArtistHub.saving;
+                    trigger=>{if root.target.reposter {ArtistHub.submit("unrepost",root.target.id,"");} else {ArtistHub.ask("repost"); keys.focus();}} shortcut(e)=>{root.handle(e)} }
+                Action { width:169px; label:"다른 작가와 합치기"; busy:ArtistHub.saving;
+                    trigger=>{ArtistHub.ask("choose");} shortcut(e)=>{root.handle(e)} }
+            }
+        }
+        Rectangle {
+            visible: root.op == "settings";
+            x:20px; y:56px; width:parent.width - 40px; height:90px;
+            Text {x:0px; y:0px; height:34px; text:"저장"; color:Graphite.secondary; vertical-alignment:center;}
+            minimum := Field {x:74px; y:0px; width:86px; text:ArtistHub.rule-count; label:"저장 장수"; handle(e)=>{root.handle(e)}}
+            Text {x:168px; y:0px; height:34px; text:"장 이상"; color:Graphite.secondary; vertical-alignment:center;}
+            Text {x:0px; y:46px; height:34px; text:"또는 최근"; color:Graphite.secondary; vertical-alignment:center;}
+            days := Field {x:74px; y:46px; width:86px; text:ArtistHub.rule-days; label:"기간"; handle(e)=>{root.handle(e)}}
+            Text {x:168px; y:46px; height:34px; text:"일 안에"; color:Graphite.secondary; vertical-alignment:center;}
+            recent := Field {x:232px; y:46px; width:86px; text:ArtistHub.rule-recent; label:"최근 저장"; handle(e)=>{root.handle(e)}}
+            Text {x:326px; y:46px; height:34px; text:"장 이상"; color:Graphite.secondary; vertical-alignment:center;}
+        }
+        if root.op == "source": Rectangle {
+            x:20px; y:56px; width:parent.width - 40px; height:142px;
+            for row[i] in [
+                {name:"출처 있음", count:ArtistHub.unknown-source, id:"unknown:source"},
+                {name:"출처 없음", count:ArtistHub.unknown-none, id:"unknown:none"}
+            ]: Rectangle {
+                y:i*42px; height:40px;
+                Text {x:0px; text:"작가 미상  ·  " + row.name + "    " + row.count + "장"; color:Graphite.ink;vertical-alignment:center;}
+                Action {x:parent.width - 134px; width:134px; height:32px; label:"작가 미상에서 보기";
+                    enabled:row.count>0 && !ArtistHub.saving;
+                    trigger=>{root.dismiss(); ArtistHub.visit(row.id, "작가 미상 · " + row.name);} shortcut(e)=>{root.handle(e)} }
+            }
+            Text {x:0px; y:94px; width:parent.width; height:46px; color:Graphite.secondary; wrap:word-wrap;
+                text:"X 게시물 주소에서 읽은 핸들로 " + ArtistHub.fillable + "장의 작가를 연결할 수 있어요. 원본 파일은 그대로 유지돼요.";}
+        }
+        if root.op == "hide" || root.op == "repost" || root.op == "merge": Text {
+            x:20px; y:56px; height:82px; width:parent.width - 40px;
+            wrap:word-wrap; overflow:elide; color:Graphite.ink; font-size:Graphite.body;
+            text:root.op == "merge" ? ArtistHub.other.name + " (" + ArtistHub.other.count + "장) 작가를 " + root.target.name + " (" + root.target.count + "장) 작가로 합칠까요?" :
+                root.op == "hide" ? root.target.name + " 작가를 목록에서 숨길까요? 숨긴 작가에서 다시 표시할 수 있어요." :
+                root.target.name + " 작가를 퍼온 계정으로 표시할까요? 모든 닮은 작가 추천에서 제외돼요.";
+        }
+        query := Field {visible:root.choosing; x:20px; y:54px; width:parent.width - 40px; label:"합칠 작가 검색";
+            edited=>{root.scroll=0px;root.cursor=-1;ArtistHub.search(self.text);} handle(e)=>{root.handle(e)}}
+        list := Rectangle {
+            visible:root.listing; clip:true;
+            x:20px; y:root.choosing ? 96px : 54px; width:parent.width - 40px; height:parent.height - self.y - 98px;
+            TouchArea {scroll-event(e)=>{root.scroll=clamp(root.scroll - e.delta-y,0px,max(0px,root.count*root.stride - self.height)); return accept;}}
+            if root.count == 0: Text {
+                text: root.pairs ? "합칠 만한 작가가 없어요" : "선택할 작가가 없어요";
+                color: Graphite.muted; horizontal-alignment: center; vertical-alignment: center;
+            }
+            for i in max(0,min(root.count - floor(root.scroll/root.stride),ceil(self.height/root.stride)+1)): Rectangle {
+                private property <int> idx: i+floor(root.scroll/root.stride);
+                private property <Group> artist: root.pairs ? ArtistHub.pairs-left[idx] : ArtistHub.candidates[idx];
+                private property <Group> other: root.pairs ? ArtistHub.pairs-right[idx] : artist;
+                visible: idx < root.count;
+                x:0px; y:idx*root.stride - root.scroll; width:parent.width; height:root.stride - 2px;
+                background: hit.has-hover || idx == root.cursor ? Graphite.hover : transparent; border-radius: Graphite.control-radius;
+                Text {x:8px; y:0px; height:root.pairs ? 30px : parent.height; width:parent.width - (root.pairs ? 180px : 16px); overflow:elide;
+                    color:Graphite.ink; vertical-alignment:center;
+                    text:parent.artist.name + "   " + parent.artist.subtitle + "   ·   " + parent.artist.count + "장";}
+                if root.pairs: Text {x:8px; y:28px; height:30px; width:parent.width - 180px; overflow:elide;
+                    color:Graphite.secondary; vertical-alignment:center;
+                    text:parent.other.name + "   " + parent.other.subtitle + "   ·   " + parent.other.count + "장";}
+                hit := TouchArea {enabled: root.writable; mouse-cursor:pointer; accessible-role:button; accessible-label:parent.artist.name + " 합치기";
+                    clicked=>{root.choose(parent.idx);} accessible-action-default=>{root.choose(parent.idx);}}
+                if root.pairs: Action {x:parent.width - 170px; width:76px; height:32px; label:"합치기"; active:true; enabled:root.writable;
+                    trigger=>{root.choose(parent.idx);} shortcut(e)=>{root.handle(e)}}
+                if root.pairs: Action {x:parent.width - 90px; width:88px; height:32px; label:"따로 두기"; enabled:root.writable;
+                    trigger=>{ArtistHub.submit("dismiss",parent.artist.id,parent.other.id);} shortcut(e)=>{root.handle(e)}}
+            }
+        }
+        Text {x:20px; y:parent.height - 94px; height:34px; width:parent.width - 40px; color:ArtistHub.problem != "" ? Graphite.danger : Graphite.muted;
+            text:ArtistHub.problem != "" ? ArtistHub.problem : root.op == "settings" ? "고정한 작가는 기준과 관계없이 맨 위에 표시돼요." :
+                root.choosing ? root.target.name + " 작가로 합칠 대상 선택" : root.pairs ? "따로 두기를 선택한 작가 쌍은 다시 표시되지 않아요." : "";
+            vertical-alignment:center; overflow:elide;}
+        Action {x:parent.width - (root.listing || !ArtistHub.editable ? 102px : 226px); y:parent.height - 54px; width:82px; height:34px;
+            label:root.listing || !ArtistHub.editable ? "닫기" : "취소"; busy:ArtistHub.saving; trigger=>{root.dismiss();} shortcut(e)=>{root.handle(e)}}
+        if !root.listing && ArtistHub.editable: Action {
+            x:parent.width - 138px; y:parent.height - 54px; width:118px; height:34px; active:true;
+            label:ArtistHub.saving ? "저장 중…" : root.op == "merge" ? "합치기" : root.op == "hide" ? "숨기기" :
+                root.op == "source" ? ArtistHub.fillable + "장 채우기" : root.op == "repost" ? "표시" : "저장";
+            enabled:root.writable && (!root.editing || (name.text != "" && name.text != root.target.name)) && (root.op != "source" || ArtistHub.fillable>0);
+            trigger=>{root.apply();} shortcut(e)=>{root.handle(e)}
+        }
+    }
+}

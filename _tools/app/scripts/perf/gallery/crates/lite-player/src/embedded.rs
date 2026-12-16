@@ -179,6 +179,7 @@ pub struct EmbeddedPlayer {
     ctx: Context,
     loaded: bool,
     audio: bool,
+    position_ms: Option<i32>,
     gl: Option<gl::State>,
     _signal: Arc<Signal>,
 }
@@ -238,6 +239,8 @@ impl EmbeddedPlayer {
             handle,
             active_vo: "libmpv".into(),
         };
+        // Keep the GL thread free of synchronous property reads, even while paused.
+        player.observe(super::PROP_TIME_POS, "time-pos", super::MPV_FORMAT_DOUBLE);
         let mut ctx = null_mut();
         let gl = init.as_ref().map(|_| gl::State::new(&player)).transpose()?;
         let kind = if gl.is_some() { c"opengl" } else { c"sw" };
@@ -267,6 +270,7 @@ impl EmbeddedPlayer {
             ctx,
             loaded: false,
             audio: false,
+            position_ms: None,
             gl,
             _signal: signal,
         })
@@ -328,6 +332,7 @@ impl EmbeddedPlayer {
             self.player.drain_events();
         }
         self.loaded = false;
+        self.position_ms = None;
         self.audio = false;
     }
 
@@ -349,6 +354,11 @@ impl EmbeddedPlayer {
         };
         let scale = |x: u32| ((x as f64 * longest as f64 / w.max(h) as f64).round() as u32).max(1);
         (scale(w), scale(h))
+    }
+
+    /// Latest observed media time, including pauses and loop restarts.
+    pub fn position_ms(&self) -> Option<i32> {
+        self.position_ms
     }
 
     pub fn audio_available(&self) -> bool {
@@ -373,6 +383,9 @@ impl EmbeddedPlayer {
         for event in events {
             match event {
                 MpvUpdate::PlaybackError(code) => return Err(format!("동영상 재생 실패 ({code})")),
+                MpvUpdate::TimePos(seconds) if seconds.is_finite() && seconds >= 0. => {
+                    self.position_ms = Some((seconds * 1000.).round() as i32);
+                }
                 MpvUpdate::FileLoaded => {
                     if let Some(gl) = &self.gl {
                         gl.check_video(&self.player)?;

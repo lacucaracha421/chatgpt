@@ -151,6 +151,11 @@ pub fn run(app: &Trial, folder: PathBuf) {
         key(Key::Space);
         // The synthetic clip has 96 frames. Cross its loop boundary in the viewer.
         wait_for(app, "resume and loop", || app.get_frame_number() > 96).await;
+        #[cfg(windows)]
+        {
+            let viewer = app.global::<super::ViewerActions>();
+            assert!(viewer.invoke_playback_ms(viewer.get_software_ms()) >= 0);
+        }
         app.window()
             .dispatch_event(WindowEvent::WindowActiveChanged(false));
         delay(110).await;
@@ -373,6 +378,46 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
     app.invoke_request_folders();
     wait_for(app, "folder reload", || app.get_folders_ready()).await;
     assert_eq!(folders()[0].id, second);
+
+    // A cached translation belongs only to the displayed original, never its neighbor.
+    let translated = app.global::<super::AssetActions>().invoke_asset_id(0);
+    db.execute(
+        "INSERT INTO asset_image_text(asset_id,payload,digest,updated_at) VALUES(?1,?2,'fixture','2026-10-31')",
+        rusqlite::params![translated.as_str(),r#"[{"original":"hello","korean":"안녕","box":{"x0":60,"y0":120,"x1":300,"y1":220}}]"#],
+    ).unwrap();
+    app.invoke_open_at(0);
+    let viewer = app.global::<super::ViewerActions>();
+    wait_for(app, "translation", || viewer.get_lines().row_count() == 1).await;
+    app.window()
+        .dispatch_event(WindowEvent::KeyPressed { text: "t".into() });
+    app.window()
+        .dispatch_event(WindowEvent::KeyReleased { text: "t".into() });
+    assert!(viewer.get_expanded() && app.get_info_open());
+    assert_eq!(viewer.get_lines().row_data(0).unwrap().korean, "안녕");
+    delay(230).await;
+    app.window().dispatch_event(WindowEvent::PointerMoved {
+        position: slint::LogicalPosition::new(520., 24.),
+    });
+    delay(150).await;
+    capture(app, &folder.join("viewer-translation.jpg"));
+    let actions = app.global::<super::AssetActions>();
+    actions.invoke_begin(
+        "like".into(),
+        slint::ModelRc::new(slint::VecModel::from(vec![0])),
+    );
+    wait_for(app, "viewer favorite", || {
+        !actions.get_busy() && app.get_likes().row_data(0) == Some(true)
+    })
+    .await;
+    assert_eq!(app.get_current(), 0);
+    press(app, Key::RightArrow);
+    wait_for(app, "clear translation", || {
+        app.get_loaded() == 1 && viewer.get_lines().row_count() == 0
+    })
+    .await;
+    app.invoke_close_viewer();
+    println!("Saved viewer translation, dock and image change passed");
+
     app.set_info_open(true);
     app.invoke_choose(0, false, false);
     wait_for(app, "creator", || app.get_facts_owner() == 0).await;
@@ -405,6 +450,55 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
         app.get_creator_fields().row_data(2).unwrap(),
         "https://example.org/artist"
     );
+    // The catalog can cache a suggestion before this asset has an artist.
+    // Use a real known creator as the reference, then verify the explicit assignment.
+    let cache = root.join(".cache/artist-style");
+    std::fs::create_dir_all(&cache).unwrap();
+    let ranking = rusqlite::Connection::open(cache.join("features.sqlite")).unwrap();
+    let actions = app.global::<super::AssetActions>();
+    let unknown = actions.invoke_asset_id(1);
+    ranking
+        .execute_batch(
+            "CREATE TABLE suggestions(asset_id,artist_id,score,runner_up_artist);
+        CREATE TABLE suggestion_references(asset_id,reference_asset_id,score);",
+        )
+        .unwrap();
+    ranking
+        .execute(
+            "INSERT INTO suggestions VALUES(?1,'artist',0.92,NULL)",
+            [unknown.as_str()],
+        )
+        .unwrap();
+    ranking
+        .execute(
+            "INSERT INTO suggestion_references VALUES(?1,?2,0.92)",
+            [unknown.as_str(), actions.invoke_asset_id(0).as_str()],
+        )
+        .unwrap();
+    drop(ranking);
+    app.invoke_choose(1, false, false);
+    wait_for(app, "similar artist", || {
+        app.get_facts_owner() == 1 && app.get_facts().references.row_count() == 1
+    })
+    .await;
+    capture(app, &folder.join("style-reference.jpg"));
+    let dock = app.global::<super::InspectorData>();
+    dock.invoke_open_reference(0);
+    wait_for(app, "reference original", || {
+        app.get_post_mode() && app.get_loaded() == 0
+    })
+    .await;
+    app.invoke_close_viewer();
+    wait_for(app, "reference return", || {
+        app.get_facts_owner() == 1 && app.get_facts().references.row_count() == 1
+    })
+    .await;
+    dock.invoke_resolve(true);
+    wait_for(app, "confirm suggested artist", || {
+        !dock.get_busy() && app.get_facts_owner() == 1 && !app.get_facts().artist_id.is_empty()
+    })
+    .await;
+    assert!(app.get_facts().candidate_id.is_empty());
     app.set_info_open(false);
     delay(230).await;
     app.invoke_select_page();
@@ -547,6 +641,84 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
         .iter()
         .any(|a| a.name == "새 앨범" && a.count == 0));
     println!("Folder drag, file import and empty album creation passed");
+    app.invoke_navigate(1);
+    wait_for(app, "artist hub", || !app.get_places_loading()).await;
+    let hub = app.global::<super::ArtistHub>();
+    assert!(hub.get_editable());
+    let row = hub.get_artists().row_data(0).unwrap();
+    hub.invoke_edit(row.clone());
+    wait_for(app, "artist profile", || {
+        hub.get_profile().contains("artist")
+    })
+    .await;
+    capture(app, &folder.join("artist-profile.jpg"));
+    hub.invoke_submit("pin".into(), row.id, "".into());
+    wait_for(app, "pin artist", || {
+        !hub.get_saving() && !app.get_places_loading()
+    })
+    .await;
+    assert!(
+        hub.get_artists().iter().any(|r| r.pinned),
+        "{}",
+        hub.get_problem()
+    );
+    capture(app, &folder.join("artist-pinned.jpg"));
+    app.invoke_navigate(0);
+    wait_for(app, "return to gallery", || !app.get_loading()).await;
+    #[cfg(windows)]
+    {
+        // Verify that selecting a playback time changes the actual poster on disk.
+        let video_root = folder.join("poster-edit");
+        std::fs::create_dir(&video_root).unwrap();
+        let fixture = Library::open(&video_root).unwrap();
+        fixture
+            .ingest_media(IngestMediaRequest {
+                source_path: std::env::current_exe()
+                    .unwrap()
+                    .with_file_name("gallery-clip.mp4"),
+                classification_id: None,
+                source_url: None,
+                collected_at: None,
+                replace_duplicate_metadata: false,
+                source_published_at: None,
+                creator_name: None,
+                creator_handle: None,
+                creator_url: None,
+                import_source: ImportSource::Direct,
+                import_batch_id: "b6bf2bf7-181e-4455-a5bf-02bdd1116e03".into(),
+            })
+            .unwrap();
+        assert_eq!(fixture.prepare_pending_videos(1).unwrap().failed, 0);
+        let probe = rusqlite::Connection::open(video_root.join("library.sqlite")).unwrap();
+        probe
+            .execute_batch("PRAGMA journal_mode=WAL; SELECT count(*) FROM assets;")
+            .unwrap();
+        drop(fixture);
+        super::gallery::library(app, video_root.clone());
+        wait_for(app, "video edit gallery", || {
+            !app.get_loading() && app.get_total() == 1
+        })
+        .await;
+        app.invoke_open_at(0);
+        wait_for(app, "playback clock", || {
+            app.get_frame_number() > 0 && viewer.invoke_playback_ms(viewer.get_software_ms()) > 0
+        })
+        .await;
+        viewer.invoke_save_poster(viewer.invoke_playback_ms(viewer.get_software_ms()));
+        wait_for(app, "save poster", || !viewer.get_saving()).await;
+        let path: String = probe
+            .query_row("SELECT thumbnail_relative_path FROM assets", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert!(
+            path.contains("/custom-") && video_root.join(&path).is_file(),
+            "{}",
+            viewer.get_message()
+        );
+        app.invoke_close_viewer();
+        println!("Artist assignment, pin and video poster persistence passed");
+    }
     app.set_allow_asset_edit(false);
     println!("Temporary album assignment, Korean destination search and trash cancellation and undo passed");
 }

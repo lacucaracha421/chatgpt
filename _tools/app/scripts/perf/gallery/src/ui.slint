@@ -21,12 +21,16 @@ export { HomeAction, MonthView, CalendarDay, DayPreview, AttentionRow, ReleaseRo
 import { Sidebar } from "sidebar.slint";
 import { Options, GalleryStatus } from "options.slint";
 import { TagFilters, TagFilter } from "tag_filters.slint";
+import { ArtistHub, ArtistStrip, ArtistDialog } from "artists.slint";
+import { ViewerActions, ViewerLine } from "viewer_actions.slint";
+export { ArtistHub, ViewerActions, ViewerLine }
 import { AssetActions, AssetBar, AssetMenu, AssetDialog } from "asset_actions.slint";
 import { FolderShelf } from "folder_shelf.slint";
 import { Transfer, TransferLayer } from "transfer.slint";
 import { Management, ManagementLayer } from "management.slint";
 export { AssetActions, Management, Transfer, Metadata, InspectorData }
-import { Metadata, InspectorData, Inspector, Detail, Facts, PostImage, TagChip } from "inspector.slint";
+export { WorkLink }
+import { Metadata, InspectorData, WorkLink, Inspector, Detail, Facts, PostImage, TagChip } from "inspector.slint";
 import { Palette, MatchRow } from "palette.slint";
 export { Detail, Facts, MatchRow, PostImage, TagChip, TagFilter }
 import { FolderIndex, Folder, TreeRow, IndexTree } from "folder_index.slint";
@@ -417,6 +421,7 @@ export component Trial inherits Window {
     // Area 0 is the full gallery, 1 and 2 have indices, 3 is unfiled and 4 is a saved day.
     in-out property <int> area;
     in-out property <string> group-id;
+    changed group-id => { ArtistHub.select(group-id); }
     in-out property <string> group-name;
     in property <[Group]> places;
     in property <int> places-count;
@@ -472,6 +477,10 @@ export component Trial inherits Window {
     in property <[image]> page-previews;
     in property <int> page-selection;
     callback post-image(int);
+    public function open-reference(index:int) {
+        subset-position = -1;
+        post-image(index);
+    }
     in-out property <[TagFilter]> tag-filters;
     in property <[TagFilter]> displayed-tags;
     private property <bool> tags-full;
@@ -841,6 +850,7 @@ export component Trial inherits Window {
         wheel-target = clamp(value, 0px, limit);
     }
     public function toggle-privacy() {
+        ArtistHub.close();
         pending-next = false;
         Transfer.cancel();
         if Management.op != "" { Management.cancel(); }
@@ -913,6 +923,7 @@ export component Trial inherits Window {
         subset-position = -1;
         load(-1);
         if (post-mode) {post-image(-1);}
+        if pending-refresh && !private-mode {reload-assets();}
         keys.focus();
     }
     public function magnify(factor: float) {
@@ -959,6 +970,7 @@ export component Trial inherits Window {
         peek-delay.restart();
     }
     public function navigate-back() {
+        if ArtistHub.dialog != "" {ArtistHub.close();keys.focus();return;}
         if Transfer.open || Transfer.dragging {Transfer.cancel();return;}
         if Management.op != "" {Management.cancel();return;}
         if Metadata.editing {if !Metadata.saving {Metadata.cancel();} return;}
@@ -987,6 +999,7 @@ export component Trial inherits Window {
         else if (menu-index >= 0) { menu-index = -1; }
         else if (peek-id >= 0 || hover-video >= 0) { cancel-peek(); }
         else if (editing) { viewer.cancel-edit(); keys.focus(); }
+        else if viewer.menu-open {viewer.dismiss-menu();}
         else if (current >= 0 && info-open) { toggle-info(); }
         else if (current >= 0) { close-viewer(); }
         else if (group-index.editing) { keys.focus(); }
@@ -1007,6 +1020,11 @@ export component Trial inherits Window {
     }
     keys := FocusScope {
         key-pressed(event) => {
+            if ArtistHub.dialog != "" {
+                if event.text == Key.F8 {root.toggle-privacy();}
+                else if event.text == Key.Escape {root.navigate-back();}
+                return accept;
+            }
             if Transfer.open || Transfer.dragging || Management.op != "" {
                 if event.text == Key.F8 { root.toggle-privacy(); }
                 else if event.text == Key.Escape { root.navigate-back(); }
@@ -1097,6 +1115,7 @@ export component Trial inherits Window {
                 if (event.text == Key.RightArrow) { root.go-to-position(root.viewer-position + 1); return accept; }
                 if (event.text == Key.LeftArrow) { root.go-to-position(root.viewer-position - 1); return accept; }
                 if (root.hidden-item) { return reject; }
+                if !event.modifiers.control && (event.text == "t" || event.text == "T") {viewer.toggle-text(); return accept;}
                 if (!root.library && event.text == Key.F2) { viewer.begin-edit(); return accept; }
                 if (event.text == Key.F5) { root.refresh-item(root.current); return accept; }
                 if (root.video && event.text == Key.Space) { root.paused = !root.paused; return accept; }
@@ -1251,7 +1270,7 @@ export component Trial inherits Window {
         search => { root.open-find(); } all => { root.reset(); } toggled => { keys.focus(); }
         group-index := GroupIndex {
             visible: !root.works-open && !root.home-open && root.indexed && !root.private-mode && !sidebar.collapsed;
-            x: 0px; y: 0px; width: sidebar.width - 1px; height: parent.height;
+            x: 0px; y: 0px; width: sidebar.width - 1px; height: sidebar.content-height;
             area: root.area; groups: root.places; selected: root.group-id;
             query: root.private-mode ? "" : root.place-filter;
             pick(i) => {root.pick-group(i);}
@@ -1287,7 +1306,7 @@ export component Trial inherits Window {
         count: root.places-loading || root.places-error ? -1 : root.places.length;
         back => { if root.area == 4 {root.show-home(root.group-id);} else {root.navigate-back();} }
         global-search => {root.open-find();}
-        folder: root.private-mode ? "" : root.indexed || root.area == 4 ? root.group-name : root.folder-name;
+        folder: root.private-mode ? "" : root.overview-open && root.area == 1 ? ArtistHub.title : root.indexed || root.area == 4 ? root.group-name : root.folder-name;
         direct-only: root.direct-only;
         scope(direct) => { root.direct-only = direct; root.browse(root.query,root.favorite,root.oldest,0); }
         media: root.media-filter;
@@ -1343,9 +1362,14 @@ export component Trial inherits Window {
         text: "폴더 미지정" + (root.more ? "" : "  ·  " + root.total + "개");
         vertical-alignment: center; font-size: Graphite.body; font-weight: 600;
     }
+    artist-strip := ArtistStrip {
+        x: grid.x; y: 52px; width: grid.width;
+        visible: root.area == 1 && root.grid-visible && !root.private-mode;
+        height: self.visible ? 48px : 0px;
+    }
     tag-bar := TagFilters {
         visible: root.show-tag && root.grid-visible;
-        x: sidebar.width; y: root.area == 3 ? 90px : 52px; width: grid.width;
+        x: sidebar.width; y: root.area == 3 ? 90px : 52px + artist-strip.height; width: grid.width;
         filters: root.show-tag ? root.displayed-tags : [];
         loading: root.loading; full: root.tags-full;
         toggle(i) => {
@@ -1585,7 +1609,15 @@ export component Trial inherits Window {
     viewer := ViewerControls {
         x: 0px; y: 0px; width: root.width - root.dock-width; height: root.height;
         visible: root.current >= 0;
+        loaded: root.loaded;
         current: root.viewer-position; total: root.viewer-total;
+        editable: root.allow-asset-edit && !root.post-mode;
+        liked: root.current >= 0 && root.likes[root.current];
+        has-source: root.current >= 0 && !root.hidden-item && AssetActions.source-count([root.current]) > 0;
+        source-link => { InspectorData.open-source(root.current); }
+        toggle-like => {root.asset-command(root.likes[root.current] ? "unlike" : "like", root.current);}
+        trash => {root.asset-command("trash",root.current);}
+        show-info => {if !root.info-open {root.toggle-info();}}
         has-more: root.can-extend;
         matching: root.matching-count >= 0 ? root.matching-count : root.sidebar-counts.length > 0 ? root.sidebar-counts[0] : -1; strip-on: root.strip-on;
         order: root.subset-position >= 0 ? root.marked-indices : [];
@@ -1645,6 +1677,11 @@ export component Trial inherits Window {
         failed: root.facts-failed;
         copied: root.copied;
         copy-source => { root.copy-source(); }
+        open-source => { InspectorData.open-source(root.info-index); }
+        open-work(id) => {
+            if root.current >= 0 {root.close-viewer();}
+            root.show-work(-1,id);
+        }
         artist-page => {
             if (root.facts-index >= 0 && root.facts-index == root.facts-owner && root.facts.artist-id != "") {
                 root.visit(3,root.facts.artist-id,root.facts.artist-name);
@@ -1668,7 +1705,9 @@ export component Trial inherits Window {
             privacy => {root.toggle-privacy();}
         }
     }
-    if AssetActions.op != "" && !root.private-mode: AssetDialog {
+    private property <bool> liking: AssetActions.saving && (AssetActions.op == "like" || AssetActions.op == "unlike");
+    if root.liking: TouchArea { scroll-event(_) => {return accept;} }
+    if AssetActions.op != "" && !root.liking && !root.private-mode: AssetDialog {
         privacy => {root.toggle-privacy();}
     }
     if Management.op != "" && !root.private-mode: ManagementLayer {
@@ -2037,5 +2076,9 @@ export component Trial inherits Window {
             x: (i + 1) * 12px; y: 0px; width: 12px; height: 12px;
             background: mod(floor(root.probe-step / Math.pow(2, i)), 2) == 1 ? white : black;
         }
+    }
+    if ArtistHub.dialog != "" && !root.private-mode: ArtistDialog {
+        finished => {keys.focus();}
+        privacy => {root.toggle-privacy();}
     }
 }

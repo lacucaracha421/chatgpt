@@ -1,0 +1,152 @@
+import { Graphite } from "graphite.slint";
+import { AssetActions } from "asset_actions.slint";
+
+export struct ViewerLine {
+    original: string, korean: string,
+    left: float, top: float, right: float, bottom: float,
+}
+
+export global ViewerActions {
+    in-out property <[ViewerLine]> lines;
+    in-out property <string> owner;
+    in-out property <int> selected: -1;
+    in-out property <bool> expanded;
+    in-out property <bool> saving;
+    in-out property <int> software-ms: -1;
+    in-out property <string> message;
+    in-out property <bool> copied;
+    callback read(string);
+    callback playback-ms(int) -> int;
+    callback save-poster(int);
+    callback poster-path(int,string);
+    public function select(i:int) {
+        copied = false;
+        selected = i == selected ? -1 : i;
+    }
+    public function toggle() {
+        expanded = !expanded;
+        selected = -1;
+        copied = false;
+    }
+}
+
+export component ViewerTranslationList inherits Rectangle {
+    in property <bool> viewing;
+    visible: viewing && ViewerActions.lines.length > 0;
+    height: self.visible ? 40px + rows.height : 0px;
+    Rectangle {
+        y: 8px; height: Graphite.row-height;
+        background: header.has-hover ? Graphite.hover : transparent;
+        border-radius: Graphite.control-radius;
+        Text {
+            x: 8px; text: "번역   " + ViewerActions.lines.length + "줄";
+            font-size: Graphite.label; color: Graphite.ink;
+            font-weight: 600; vertical-alignment: center;
+        }
+        Path {
+            x: parent.width - 23px; y: 8px; width: 16px; height: 16px;
+            viewbox-width: 16; viewbox-height: 16;
+            commands: ViewerActions.expanded ? "M3 10L8 5L13 10" : "M3 6L8 11L13 6";
+            stroke: Graphite.muted; stroke-width: 1.4px; fill: transparent;
+        }
+        header := TouchArea {
+            mouse-cursor: pointer;
+            accessible-role: button; accessible-label: ViewerActions.expanded ? "번역 접기" : "번역 펼치기";
+            accessible-action-default => { ViewerActions.toggle(); }
+            clicked => { ViewerActions.toggle(); }
+        }
+    }
+    rows := VerticalLayout {
+        x: 0px; y: 40px; width: root.width;
+        visible: ViewerActions.expanded;
+        height: self.visible ? self.preferred-height : 0px;
+        for line[i] in ViewerActions.lines: Rectangle {
+            height: korean.height + original.height + 16px;
+            background: ViewerActions.selected == i ? Graphite.selected : hit.has-hover ? Graphite.hover : transparent;
+            border-radius: Graphite.control-radius;
+            Text {
+                x: 4px; width: 22px; y: 8px; height: 18px; horizontal-alignment: center;
+                text: i+1; color: line.right > 0 ? Graphite.teal : Graphite.faint; font-size: Graphite.meta;
+            }
+            korean := Text {
+                x: 30px; y: 8px; width: parent.width - 38px; height: self.preferred-height;
+                wrap: char-wrap; text: line.korean; color: Graphite.ink; font-size: Graphite.body;
+            }
+            original := Text {
+                x: 30px; y: korean.height + 10px; width: parent.width - 38px; height: self.preferred-height;
+                wrap: char-wrap; text: line.original; color: Graphite.muted; font-size: Graphite.meta;
+            }
+            hit := TouchArea {
+                mouse-cursor: pointer; accessible-role: button; accessible-label: line.korean;
+                accessible-action-default => { ViewerActions.select(i); }
+                clicked => { ViewerActions.select(i); }
+            }
+        }
+    }
+}
+
+export component ViewerNotes inherits Rectangle {
+    in property <image> original;
+    in property <float> zoom;
+    in-out property <length> dx;
+    in-out property <length> dy;
+    private property <float> ratio: original.width / max(1, original.height);
+    private property <length> w: min(self.width, self.height * ratio) * zoom;
+    private property <length> h: w / max(0.0001,ratio);
+    private property <length> left-edge: (self.width - w) / 2 + dx;
+    private property <length> top-edge: (self.height - h) / 2 + dy;
+    private property <int> selected: ViewerActions.selected;
+    private property <ViewerLine> choice: ViewerActions.lines[selected];
+    changed selected => {
+        if selected >= 0 && choice.right > 0 && zoom > 1 {
+            let x = left-edge + choice.left * w;
+            let y = top-edge + choice.top * h;
+            dx = clamp(dx + clamp(x, 16px, self.width - 40px) - x, -self.width * (zoom - 1)/2, self.width * (zoom - 1)/2);
+            dy = clamp(dy + clamp(y, 70px, self.height - 160px) - y, -self.height * (zoom - 1)/2, self.height * (zoom - 1)/2);
+        }
+    }
+    for line[i] in ViewerActions.lines: Rectangle {
+        visible: line.right > 0;
+        x: root.left-edge + root.w * line.left;
+        y: root.top-edge + root.h * line.top;
+        width: clamp(root.w * (line.right - line.left), 64px, 260px);
+        height: min(116px, note.preferred-height + 8px);
+        background: #171719ef; border-radius: Graphite.mark-radius;
+        border-width: 1px; border-color: root.selected == i ? Graphite.teal : hit.has-hover ? Graphite.muted : Graphite.strong;
+        note := Text {
+            x: 5px; y: 4px; width: parent.width - 10px; height: parent.height - 8px;
+            text: line.korean; color: Graphite.ink; font-size: Graphite.label;
+            wrap: char-wrap; overflow: elide; horizontal-alignment: center;
+        }
+        hit := TouchArea {
+            mouse-cursor: pointer; accessible-role: button; accessible-label: (i+1) + "번 대사";
+            clicked => {ViewerActions.select(i);}
+            accessible-action-default => {ViewerActions.select(i);}
+        }
+    }
+    if root.selected >= 0: Rectangle {
+        width: 260px; height: text.height + 52px;
+        x: clamp(root.left-edge + root.w * root.choice.left, 8px, root.width - self.width - 8px);
+        y: clamp(root.top-edge + root.h * root.choice.bottom + 8px, 64px, root.height - self.height - 8px);
+        border-radius: Graphite.control-radius; background: Graphite.panel;
+        border-width: 1px; border-color: Graphite.strong;
+        TouchArea {}
+        text := Text {
+            x: 12px; y: 10px; width: parent.width - 24px; height: min(170px,self.preferred-height);
+            text: root.choice.original + "\n" + root.choice.korean;
+            color: Graphite.ink; font-size: Graphite.label; wrap: char-wrap; overflow: elide;
+        }
+        for label[i] in ["닫기",ViewerActions.copied ? "복사됨" : "복사"]: Rectangle {
+            x: parent.width - 122px + 58px * i; y: text.y + text.height + 6px; width: 54px; height: 28px;
+            border-radius: Graphite.control-radius; background: action.has-hover ? Graphite.hover : transparent;
+            Text {text: label; color: Graphite.ink; horizontal-alignment: center; vertical-alignment:center;}
+            action := TouchArea {
+                mouse-cursor: pointer; accessible-role: button; accessible-label: label;
+                clicked => {
+                    if i == 0 {ViewerActions.select(-1);}
+                    else {ViewerActions.copied = AssetActions.copy(root.choice.korean);}
+                }
+            }
+        }
+    }
+}
