@@ -8,10 +8,21 @@
   // from an idle page, so it cannot become a permanent background timer.
   const SESSION_WATCH_INTERVAL_MS = 400;
 
-  function youtubeSubtitleUi(event) {
-    const selector = "#lakomics-yt-button, #lakomics-yt-overlay, #lakomics-yt-toast, #ytsf-button";
-    return Boolean(event.target?.closest?.(selector) ||
-      event.composedPath?.().some(node => node?.matches?.(selector)));
+  const EXTENSION_UI_SELECTOR = [
+    "#lakomics-yt-button", "#lakomics-yt-overlay", "#lakomics-yt-toast", "#ytsf-button",
+    "#lakomics-translation-controls", ".lakomics-translation", ".lakomics-translation-toggle",
+    "#lakomics-arca-picker", ".lakomics-list-toasts", ".lakomics-x-saved-badge",
+    "lakomics-menu", "lakomics-toast", "lakomics-image-popover", "lakomics-page-status",
+  ].join(", ");
+
+  function extensionUi(event) {
+    return Boolean(event.target?.closest?.(EXTENSION_UI_SELECTOR) ||
+      event.composedPath?.().some(node => node?.matches?.(EXTENSION_UI_SELECTOR)));
+  }
+
+  function startsInEditable(event) {
+    const target = event.target;
+    return Boolean(target?.isContentEditable || target?.closest?.('input, textarea, select, [contenteditable="true"], [contenteditable=""]'));
   }
 
   // Interactive player controls (seek bar, volume slider, buttons, control bars).
@@ -43,6 +54,7 @@
       if (typeof node?.matches !== "function") continue;
       if (node.matches(PLAYER_CONTROL_SELECTOR)) return true;
       if (node.matches(PLAYER_CONTROL_GENERIC_SELECTOR) && node.closest?.(PLAYER_CONTAINER_SELECTOR)) return true;
+      if (candidate?.type === "video" && node.matches("a[href]") && !node.querySelector?.("video, img")) return true;
       if (candidate?.type === "video" && looksLikeMediaControl(node)) return true;
     }
     return false;
@@ -623,7 +635,7 @@
     }
 
     function onDown(event) {
-      if (youtubeSubtitleUi(event)) return;
+      if (extensionUi(event) || startsInEditable(event)) return;
       if (insidePicker(event) || gate.phase !== "idle") return;
       const input = inputKind(event); if (!input) return;
       if (input === "touch" && touchPointers.size > 1) return;
@@ -693,7 +705,7 @@
       unlockPickerAfterRelease(session);
     }
     function onClick(event) {
-      if (youtubeSubtitleUi(event)) return;
+      if (extensionUi(event)) return;
       if (event.isTrusted === false && event.target.closest?.('[data-testid="like"], [data-testid="unlike"]')) return;
       // Consume the release-generated click before checking whether it landed
       // inside the newly mounted picker. This prevents row-1 auto entry.
@@ -708,14 +720,14 @@
     }
     function onContextMenu(event) {
       if (event.shiftKey) return;
-      if (youtubeSubtitleUi(event)) return;
+      if (extensionUi(event)) return;
       if (insidePicker(event)) return;
       if (shouldSuppressNativeContext(active, gate.phase)) {
         event.preventDefault(); event.stopImmediatePropagation();
       }
     }
     function onSelectStart(event) {
-      if (youtubeSubtitleUi(event)) return;
+      if (extensionUi(event)) return;
       if (insidePicker(event)) return;
       if (shouldSuppressNativeContext(active, gate.phase)) {
         event.preventDefault(); event.stopImmediatePropagation();

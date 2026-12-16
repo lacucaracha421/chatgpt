@@ -1,7 +1,25 @@
 (() => {
   "use strict";
 
+  const EXCLUDED_X_CHROME = [
+    'header[role="banner"]',
+    "nav",
+    '[data-testid="sidebarColumn"]',
+    '[data-testid="UserAvatar-Container"]',
+    '[data-testid^="UserAvatar-Container-"]',
+    '[data-testid="tweetText"]',
+    '[data-testid="User-Name"]',
+    '[data-testid="toolBar"]',
+    'input, textarea, select, [contenteditable="true"], [contenteditable=""]',
+  ].join(", ");
+
+  function isExcludedXChrome(target) {
+    if (!target) return true;
+    return Boolean(target.isContentEditable || target.closest?.(EXCLUDED_X_CHROME));
+  }
+
   function findCandidate(target, touchPoint) {
+    if (isExcludedXChrome(target)) return null;
     const imageCandidate = findImageCandidate(target, touchPoint);
     if (imageCandidate) return imageCandidate;
     const videoCandidate = findVideoCandidate(target);
@@ -12,11 +30,16 @@
   function findImageCandidate(target, touchPoint) {
     const viewer = touchPoint ? findTouchPhotoViewer(target, touchPoint) : null;
     const image = viewer?.image ?? target?.closest?.("img");
-    if (!image) return null;
+    if (!image || isExcludedXChrome(image)) return null;
     const mediaUrl = normalizeMediaUrl(
       image.getAttribute?.("data-lakomics-media-url") || imageSource(image),
     );
     if (!mediaUrl) return null;
+    const rect = image.getBoundingClientRect?.();
+    if (!viewer && !image.hasAttribute?.("data-lakomics-media-url") && !image.closest?.('[data-testid="tweetPhoto"], [role="dialog"]')
+      && rect && (rect.width > 0 || rect.height > 0) && (Math.max(rect.width, rect.height) < 80 || Math.min(rect.width, rect.height) < 48)) {
+      return null;
+    }
     const source = explicitImageSource(image) ?? findPostSource(image, mediaUrl, "photo") ?? findPhotoViewerSource(image, viewer?.layer);
     if (!source) return null;
     return {
@@ -164,19 +187,10 @@
     const direct = target.closest?.("video");
     if (direct) return direct;
 
-    const player = target.closest?.('[data-testid="videoPlayer"]');
-    const playerVideo = player?.querySelector?.("video");
-    if (playerVideo) return playerVideo;
-
-    let node = target;
-    const article = target.closest?.("article") ?? null;
-    for (let depth = 0; node && depth < 4; depth += 1) {
-      if (node === article) break;
-      const candidate = node.querySelector?.("video");
-      if (candidate) return candidate;
-      node = node.parentElement ?? null;
-    }
-    return null;
+    // Only resolve videos when the pointer actually lands inside an explicit X player surface,
+    // never by climbing up through tweet text, headers, or blank timeline wrappers.
+    const player = target.closest?.('[data-testid="videoPlayer"], [data-testid="videoComponent"], [data-testid^="video-player-mini-ui-"]');
+    return player?.querySelector?.("video") ?? null;
   }
 
   function interactionElementForVideo(video) {
