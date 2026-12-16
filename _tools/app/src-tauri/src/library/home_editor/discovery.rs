@@ -1,18 +1,31 @@
 //! Use the same recognition, snapshot and transaction guards as desktop discovery.
 use super::MemoEditor;
+use crate::library::character_suggestions;
 use crate::library::characters::{Error, Result};
 use serde_json::{json, Value};
 
 impl MemoEditor {
+    /// Reuse the desktop cache when a writer already exists. A background
+    /// shelf read must never acquire a lease ahead of a foreground edit.
+    pub fn series_cards(
+        editor: Option<&Self>,
+        reader: &rusqlite::Connection,
+        series: &str,
+    ) -> std::result::Result<Vec<(String, usize, usize, Vec<String>)>, &'static str> {
+        let rows = match editor {
+            Some(editor) => editor.0.character_suggestions(None),
+            None => character_suggestions::list_in(reader, character_suggestions::DEFAULT_MINIMUM),
+        }
+        .map_err(|_| "캐릭터 제안을 불러오지 못했어요.")?;
+        Ok(rows
+            .into_iter()
+            .filter(|v| v.series_id.as_deref() == Some(series))
+            .map(|v| (v.tag, v.image_count, v.inside_count, v.sample_asset_ids))
+            .collect())
+    }
+
     fn discovery_step(&self, op: &str, data: &Value) -> Result<Value> {
         match op {
-            "series-cards" => {
-                let id = data["series"].as_str().ok_or(Error::Stale)?;
-                Ok(Value::Array(self.0.character_suggestions(None)?.into_iter()
-                    .filter(|v|v.series_id.as_deref()==Some(id))
-                    .map(|v| json!({"tag":v.tag,"count":v.image_count,"inside":v.inside_count,"samples":v.sample_asset_ids}))
-                    .collect()))
-            }
             "tags" | "unlink" | "relink" => {
                 let id = data["target"].as_str().ok_or(Error::Stale)?;
                 if op != "tags" {

@@ -133,7 +133,9 @@ pub struct SuggestionResult {
     pub queued_count: usize,
 }
 
-fn list_in(c: &Connection, minimum: usize) -> Result<Vec<Suggestion>> {
+pub(super) const DEFAULT_MINIMUM: usize = 5;
+
+pub(super) fn list_in(c: &Connection, minimum: usize) -> Result<Vec<Suggestion>> {
     list_in_sql(c, minimum, LIST_SQL)
 }
 
@@ -289,7 +291,7 @@ impl Library {
     /// Computed once per change of its inputs (see `character_changes`); concurrent calls
     /// wait for the one computing instead of repeating the read under the library lock.
     pub fn character_suggestions(&self, minimum: Option<usize>) -> Result<Vec<Suggestion>> {
-        let minimum = minimum.unwrap_or(5);
+        let minimum = minimum.unwrap_or(DEFAULT_MINIMUM);
         let mut cached = self
             .character_changes
             .suggestions
@@ -314,7 +316,7 @@ impl Library {
         &self,
         minimum: Option<usize>,
     ) -> Result<Vec<Suggestion>> {
-        list_in(&*self.connection()?, minimum.unwrap_or(5))
+        list_in(&*self.connection()?, minimum.unwrap_or(DEFAULT_MINIMUM))
     }
 
     pub fn character_suggestion_detail(
