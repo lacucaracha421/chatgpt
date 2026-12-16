@@ -228,6 +228,40 @@ pub fn run(app: &Trial, folder: PathBuf) {
         })
         .await;
         capture(app, &folder.join("works.jpg"));
+        // Turning a game through zero used to drop the plastic case and show
+        // the raw cover. Keep that image exclusively for enlargement.
+        app.invoke_show_work(0, Default::default());
+        wait("game package", || !app.get_work_cover_loading()).await;
+        let game = app.get_work_info();
+        assert_eq!(game.kind, "게임");
+        assert!(game.projected.size().width > 0 && game.straight.size().width > 0);
+        capture(app, &folder.join("case-spine.jpg"));
+        let start = LogicalPosition::new(560., 310.);
+        let end = LogicalPosition::new(296., 310.);
+        for event in [
+            WindowEvent::PointerMoved { position: start },
+            WindowEvent::PointerPressed {
+                position: start,
+                button: Left,
+            },
+            WindowEvent::PointerMoved { position: end },
+            WindowEvent::PointerReleased {
+                position: end,
+                button: Left,
+            },
+        ] {
+            window.dispatch_event(event);
+        }
+        wait("game opening edge", || {
+            app.get_work_turned().size().width > 0
+        })
+        .await;
+        assert!(app.get_work_angle() < 0. && !app.get_work_enlarged());
+        capture(app, &folder.join("case-edge.jpg"));
+        window.dispatch_event(WindowEvent::KeyPressed { text: "0".into() });
+        assert_eq!(app.get_work_angle(), 0.);
+        capture(app, &folder.join("case-front.jpg"));
+        app.invoke_navigate_back();
         click(app, 1102., 26., Left);
         assert!(app.get_work_menu());
         click(app, 915., 169., Left);

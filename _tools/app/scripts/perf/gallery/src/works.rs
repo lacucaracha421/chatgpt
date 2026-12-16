@@ -1,5 +1,7 @@
 //! Collection metadata, a bounded set of shelf covers and one large detail cover.
+mod game_case;
 mod projection;
+use game_case::Shell;
 
 use super::{
     library::works::{self, Work},
@@ -40,7 +42,7 @@ pub fn catalog(root: Option<&Path>) -> Result<Vec<Work>, String> {
             facts.push(("플랫폼".into(), games.next().unwrap_or("PC").into()));
         }
         facts.push(("장르".into(), category.into()));
-        rows.push(Work{id:entry.work_id,title:entry.title,kind:entry.kind,
+        rows.push(Work{owned_platform:String::new(),has_spine:false,id:entry.work_id,title:entry.title,kind:entry.kind,
             subtitle:format!("2026 · {author}"),facts,
             description:"섬과 도시를 오가는 작은 열차. 어느 날 도착한 편지 한 통이 오래된 여행의 기억을 불러온다.".into()});
     }
@@ -73,6 +75,18 @@ fn nintendo(work: &Work) -> bool {
         || primary
             .split(|c: char| !c.is_ascii_alphanumeric())
             .any(|word| matches!(word, "n64" | "nes" | "snes" | "ds" | "dsi" | "3ds" | "3dsi"))
+}
+
+fn shell(work: &Work) -> Shell {
+    let device = if work.owned_platform.trim().is_empty() {
+        work.facts
+            .iter()
+            .find(|(key, _)| key == "플랫폼")
+            .map_or("", |(_, value)| value.as_str())
+    } else {
+        work.owned_platform.as_str()
+    };
+    Shell::for_device(device)
 }
 
 type Pixels = SharedPixelBuffer<Rgba8Pixel>;
@@ -128,7 +142,8 @@ fn backdrop(cover: &Pixels) -> Option<Pixels> {
 type Cancel = Arc<AtomicBool>;
 struct Job {
     index: usize,
-    nintendo: bool,
+    shell: Shell,
+    has_spine: bool,
     kind: String,
     id: String,
     cancel: Cancel,
@@ -139,7 +154,8 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
     std::thread::spawn(move || {
         for Job {
             index,
-            nintendo,
+            shell,
+            has_spine,
             kind,
             id,
             cancel,
@@ -152,15 +168,26 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
             if cancel.load(Ordering::Relaxed) {
                 continue;
             }
-            let projected = match (&pixels, kind.as_str()) {
-                (Some(cover), "게임") if large => {
-                    Some(projection::turn(cover, false, nintendo, 18.))
+            let game = kind == "게임";
+            let spine = if game && has_spine && pixels.is_some() {
+                root.as_deref()
+                    .and_then(|path| works::spine(path, &id))
+                    .and_then(|bytes| decode_image(&bytes, if large { 1024 } else { 384 }, false))
+            } else {
+                None
+            };
+            let (projected, straight) = match (&pixels, kind.as_str()) {
+                (Some(cover), "게임") => {
+                    let size = if large { 1056 } else { 352 };
+                    let view = game_case::render(cover, spine.as_ref(), shell, 32., size);
+                    if cancel.load(Ordering::Relaxed) {
+                        continue;
+                    }
+                    let front = game_case::render(cover, None, shell, 0., size);
+                    (Some(view), Some(front))
                 }
-                (Some(cover), "게임") => Some(projection::shelf_case(cover, nintendo)),
-                (Some(cover), "만화") if !large => {
-                    Some(projection::turn(cover, true, false, 24.))
-                }
-                _ => None,
+                (Some(cover), "만화") if !large => (Some(projection::turn(cover, 24.)), None),
+                _ => (None, None),
             };
             let hero = if large && kind != "만화" && !cancel.load(Ordering::Relaxed) {
                 root.as_deref()
@@ -183,6 +210,8 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
                     info.hero = hero.map(Image::from_rgba8).unwrap_or_default();
                     if let Some(rgb) = pixels {
                         info.cover = Image::from_rgba8(rgb);
+                        info.spine = spine.map(Image::from_rgba8).unwrap_or_default();
+                        info.straight = straight.map(Image::from_rgba8).unwrap_or_default();
                         info.projected = projected.map(Image::from_rgba8).unwrap_or_default();
                         info.backdrop = bg.map(Image::from_rgba8).unwrap_or_default();
                     }
@@ -193,6 +222,7 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
                     if let (Some(mut item), Some(rgb)) = (rows.row_data(index), pixels) {
                         item.projected = projected.map(Image::from_rgba8).unwrap_or_default();
                         item.cover = Image::from_rgba8(rgb);
+                        item.straight = straight.map(Image::from_rgba8).unwrap_or_default();
                         rows.set_row_data(index, item);
                     }
                 }
@@ -210,7 +240,7 @@ struct State {
     active: HashMap<usize, Cancel>,
     ticket: Cancel,
     detail: Cancel,
-    nintendo: bool,
+    shell: Shell,
 }
 impl State {
     fn clear_rows(&mut self) {
@@ -261,6 +291,7 @@ impl State {
                     subtitle: w.subtitle.as_str().into(),
                     nintendo: nintendo(w),
                     projected: Default::default(),
+                    straight: Default::default(),
                     cover: Default::default(),
                 }
             })
@@ -279,6 +310,7 @@ impl State {
             if let Some(mut tile) = rows.row_data(*i) {
                 tile.cover = Default::default();
                 tile.projected = Default::default();
+                tile.straight = Default::default();
                 rows.set_row_data(*i, tile);
             }
             false
@@ -292,7 +324,8 @@ impl State {
             let work = &self.works[self.filtered[index]];
             let _ = tx.send(Job {
                 index,
-                nintendo: nintendo(work),
+                shell: shell(work),
+                has_spine: work.has_spine,
                 kind: work.kind.clone(),
                 id: work.id.clone(),
                 cancel,
@@ -319,19 +352,23 @@ fn present(app: &Trial, w: &Work, dates: &Schedule, tx: &mpsc::Sender<Job>, canc
         backdrop: Image::default(),
         hero: Image::default(),
         projected: Image::default(),
+        straight: Image::default(),
+        spine: Image::default(),
         cover: Image::default(),
     };
     if let Ok(index) = usize::try_from(app.get_work_index()) {
         if let Some(tile) = app.get_work_rows().row_data(index) {
             info.cover = tile.cover;
             info.projected = tile.projected;
+            info.straight = tile.straight;
         }
     }
     app.set_work_info(info);
     app.set_work_cover_loading(true);
     let _ = tx.send(Job {
         index: 0,
-        nintendo: nintendo(w),
+        shell: shell(w),
+        has_spine: w.has_spine,
         kind: w.kind.clone(),
         id: w.id.clone(),
         cancel,
@@ -345,7 +382,8 @@ fn bind_turn(app: &Trial, state: Rc<RefCell<State>>) {
         cover: Pixels,
         angle: f32,
         manga: bool,
-        nintendo: bool,
+        shell: Shell,
+        spine: Option<Pixels>,
         cancel: Cancel,
     }
     let latest = Arc::new(Mutex::new(None::<Turn>));
@@ -360,7 +398,17 @@ fn bind_turn(app: &Trial, state: Rc<RefCell<State>>) {
             if frame.cancel.load(Ordering::Relaxed) {
                 continue;
             }
-            let view = projection::turn(&frame.cover, frame.manga, frame.nintendo, frame.angle);
+            let view = if frame.manga {
+                projection::turn(&frame.cover, frame.angle)
+            } else {
+                game_case::render(
+                    &frame.cover,
+                    frame.spine.as_ref(),
+                    frame.shell,
+                    frame.angle,
+                    768,
+                )
+            };
             let _ = weak.upgrade_in_event_loop(move |app| {
                 if !frame.cancel.load(Ordering::Relaxed)
                     && app.get_work_dialog()
@@ -392,7 +440,11 @@ fn bind_turn(app: &Trial, state: Rc<RefCell<State>>) {
             cover,
             angle,
             manga: info.kind == "만화",
-            nintendo: data.nintendo,
+            shell: data.shell,
+            spine: info
+                .spine
+                .to_rgba8()
+                .filter(|p| p.width() > 0 && p.height() > 0),
             cancel: data.detail.clone(),
         });
         let _ = wake.try_send(());
@@ -514,7 +566,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
         let index = app.get_work_index();
         if index >= 0 {
             if let Some(&i) = data.filtered.get(index as usize) {
-                data.nintendo = nintendo(&data.works[i]);
+                data.shell = shell(&data.works[i]);
                 present(&app, &data.works[i], &data.dates, &large, ticket);
             } else {
                 app.set_work_failed(true);
@@ -542,7 +594,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
                 return;
             }
             if let Ok((Some(work), dates)) = result {
-                selected.borrow_mut().nintendo = nintendo(&work);
+                selected.borrow_mut().shell = shell(&work);
                 present(&app, &work, &dates.unwrap_or_default(), &tx, ticket);
             } else {
                 app.set_work_failed(true);

@@ -13,13 +13,17 @@ pub struct Work {
     pub subtitle: String,
     pub facts: Vec<(String, String)>,
     pub description: String,
+    pub owned_platform: String,
+    pub has_spine: bool,
 }
 
 // Collections.description holds personal notes. Only project the public overview.
 const WORKS: &str = "
     SELECT id, name, type, original_title, CAST(year AS TEXT) AS year_text,
            release_date, author, director, developer, publisher, platforms,
-           production_company, genres, overview, runtime_minutes
+           production_company, genres, overview, runtime_minutes,
+           (SELECT owned_platform FROM collection_pc_records WHERE collection_id=collections.id) AS owned_platform,
+           EXISTS(SELECT 1 FROM collection_work_artworks WHERE collection_id=collections.id AND kind='spine') AS has_spine
     FROM collections
     WHERE type IN ('manga','game','movie') AND legacy_kind IS NOT 'gacha'
     ORDER BY updated_at DESC, id";
@@ -96,6 +100,8 @@ fn work(row: &rusqlite::Row<'_>) -> rusqlite::Result<Work> {
             .join(" · "),
         facts,
         description: text("overview")?,
+        owned_platform: text("owned_platform")?,
+        has_spine: row.get("has_spine")?,
     })
 }
 
@@ -200,6 +206,24 @@ pub fn cover(root: &Path, id: &str) -> Option<Vec<u8>> {
         refresh(&root, &asset?).ok()??.thumbnail
     };
     read_artwork(&path)
+}
+
+// Match collection_shelf_cases, including its first available print when
+// the work has no explicit choice. Never borrow a spine from another work.
+pub fn spine(root: &Path, id: &str) -> Option<Vec<u8>> {
+    let root = local_root(root).ok()?;
+    let (conn, _guards) = open(&root).ok()?;
+    let (art, relative, mime): (String, String, String) = conn
+        .query_row(
+            "SELECT a.id, a.relative_path, a.mime_type
+         FROM collections c JOIN collection_work_artworks a ON a.collection_id=c.id
+         WHERE c.id=?1 AND c.type='game' AND c.legacy_kind IS NOT 'gacha' AND a.kind='spine'
+         ORDER BY a.selected DESC,a.created_at,a.id LIMIT 1",
+            [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .ok()?;
+    read_artwork(&artwork_path(&root, id, &art, &relative, &mime)?)
 }
 
 // The stage uses the chosen hero, or a film's chosen backdrop. It never

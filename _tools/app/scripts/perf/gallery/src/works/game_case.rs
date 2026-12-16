@@ -1,0 +1,442 @@
+//! A closed game package in units of case height. The shelf and the turn
+//! worker share the mesh and materials. No graphics context per tile.
+use super::Pixels;
+use std::f32::consts::FRAC_PI_2;
+
+#[derive(Clone, Copy, Default)]
+pub(super) enum Shell {
+    Pc,
+    Switch,
+    Switch2,
+    Ps4,
+    Ps5,
+    #[default]
+    Neutral,
+}
+
+impl Shell {
+    pub(super) fn for_device(name: &str) -> Self {
+        // An explicit device wins over the first release platform.
+        let name = name
+            .split('·')
+            .next()
+            .unwrap_or_default()
+            .trim()
+            .to_lowercase();
+        let compact = name.replace([' ', '-'], "");
+        let word = |options: &[&str]| {
+            name.split(|c: char| !c.is_alphanumeric())
+                .any(|part| options.contains(&part))
+        };
+        let has = |options: &[&str]| options.iter().any(|part| compact.contains(part));
+        if has(&["switch2", "스위치2"]) {
+            Self::Switch2
+        } else if has(&["ps5", "playstation5", "psvr2", "playstationvr2"]) {
+            Self::Ps5
+        } else if has(&["playstation", "psvita", "psvr"])
+            || word(&["ps", "ps1", "ps2", "ps3", "ps4", "psp", "psx", "vita"])
+        {
+            Self::Ps4
+        } else if has(&[
+            "nintendo",
+            "닌텐도",
+            "switch",
+            "스위치",
+            "gameboy",
+            "gamecube",
+            "wii",
+            "famicom",
+            "familycomputer",
+            "virtualboy",
+        ]) || word(&["n64", "nes", "snes", "ds", "dsi", "3ds", "3dsi"])
+        {
+            Self::Switch
+        } else if !has(&["pcengine", "pcfx", "turbografx", "pc88", "pc98"])
+            && (word(&["pc", "ios", "mac", "linux"])
+                || has(&["steam", "windows", "xbox", "android", "macos"]))
+        {
+            Self::Pc
+        } else {
+            Self::Neutral
+        }
+    }
+
+    fn depth(self) -> f32 {
+        match self {
+            Self::Switch | Self::Switch2 => 11. / 170.,
+            Self::Ps4 | Self::Ps5 => 13. / 172.,
+            _ => 14. / 190.,
+        }
+    }
+
+    fn color(self) -> [f32; 3] {
+        match self {
+            Self::Pc => [23., 25., 30.],
+            Self::Switch | Self::Ps5 => [144., 153., 164.],
+            Self::Switch2 => [197., 33., 45.],
+            Self::Ps4 => [26., 66., 153.],
+            Self::Neutral => [67., 72., 79.],
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+struct Vertex {
+    x: f32,
+    y: f32,
+    inv_z: f32,
+    u: f32,
+    v: f32,
+    light: f32,
+    shine: f32,
+}
+
+impl Vertex {
+    fn mix(self, b: Self, t: f32) -> Self {
+        let mix = |a, b| a + (b - a) * t;
+        Self {
+            x: mix(self.x, b.x),
+            y: mix(self.y, b.y),
+            inv_z: mix(self.inv_z, b.inv_z),
+            u: mix(self.u, b.u),
+            v: mix(self.v, b.v),
+            light: mix(self.light, b.light),
+            shine: mix(self.shine, b.shine),
+        }
+    }
+}
+
+struct Camera {
+    yaw: (f32, f32),
+    pitch: (f32, f32),
+    distance: f32,
+    scale: f32,
+    offset: [f32; 2],
+}
+
+impl Camera {
+    fn rotate(&self, [x, y, z]: [f32; 3]) -> [f32; 3] {
+        let (s, c) = self.yaw;
+        let (sp, cp) = self.pitch;
+        let depth = c * z - s * x;
+        [c * x + s * z, cp * y - sp * depth, sp * y + cp * depth]
+    }
+
+    fn point(&self, pos: [f32; 3], normal: [f32; 3], ambient: f32) -> Vertex {
+        let [x, y, z] = self.rotate(pos);
+        let [nx, ny, nz] = self.rotate(normal);
+        let inv_z = 1. / (self.distance - z);
+        let diffuse = (-0.48 * nx - 0.69 * ny + 0.54 * nz).max(0.);
+        // Two tall softboxes pick up the curved lips and the hinge.
+        let strip = (-0.80 * nx + 0.60 * nz).max(0.).powi(28)
+            + 0.68 * (0.84 * nx + 0.54 * nz).max(0.).powi(42);
+        let top = (0.55 * nz - 0.83 * ny).max(0.).powi(16);
+        Vertex {
+            x: self.offset[0] + x * self.scale * inv_z,
+            y: self.offset[1] + y * self.scale * inv_z,
+            inv_z,
+            light: (0.5 + 0.68 * diffuse) * ambient,
+            shine: (strip * 89. + top * 111. + 9. * diffuse) * ambient * (0.94 - 0.32 * pos[1]),
+            ..Default::default()
+        }
+    }
+}
+
+struct Frame {
+    camera: Camera,
+    width: usize,
+    pixels: Pixels,
+    depth: Vec<f32>,
+    tint: [f32; 3],
+}
+
+#[derive(Clone, Copy)]
+enum Surface<'a> {
+    Plastic,
+    Print(&'a Pixels, bool),
+}
+
+impl Frame {
+    fn new(shell: Shell, half: f32, angle: f32, height: u32) -> Self {
+        let mut camera = Camera {
+            yaw: angle.to_radians().sin_cos(),
+            pitch: (-10. * (angle.abs() / 24.).min(1.)).to_radians().sin_cos(),
+            distance: 5.0 * (2. * half).max(1.),
+            scale: 1.,
+            offset: [0.; 2],
+        };
+        let d = shell.depth() * 0.5;
+        let (mut left, mut right, mut top, mut bottom) = (0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32);
+        for x in [-half, half] {
+            for y in [-0.5, 0.5] {
+                for z in [-d, d] {
+                    let p = camera.point([x, y, z], [0., 0., 1.], 1.);
+                    left = left.min(p.x);
+                    right = right.max(p.x);
+                    top = top.min(p.y);
+                    bottom = bottom.max(p.y);
+                }
+            }
+        }
+        camera.scale = (height as f32 - 2.) / (bottom - top);
+        let width = ((right - left) * camera.scale).ceil() as usize + 2;
+        camera.offset = [1. - left * camera.scale, 1. - top * camera.scale];
+        Self {
+            camera,
+            width,
+            pixels: Pixels::new(width as u32, height),
+            depth: vec![0.; width * height as usize],
+            tint: shell.color(),
+        }
+    }
+
+    // A convex face intersects a scan line in a single span. Interpolate
+    // texture coordinates divided by depth to keep the print registered.
+    fn face(&mut self, vertices: &[Vertex], surface: Surface) {
+        let mut lo = vertices[0].y;
+        let mut hi = lo;
+        for p in vertices {
+            lo = lo.min(p.y);
+            hi = hi.max(p.y);
+        }
+        for y in (lo - 0.5).ceil() as usize
+            ..((hi - 0.5).ceil() as usize).min(self.pixels.height() as usize)
+        {
+            let py = y as f32 + 0.5;
+            let mut last = vertices[vertices.len() - 1];
+            let mut start = None;
+            for &p in vertices {
+                if (last.y <= py) != (p.y <= py) {
+                    let cross = last.mix(p, (py - last.y) / (p.y - last.y));
+                    if let Some(a) = start {
+                        self.span(y, a, cross, surface);
+                        break;
+                    }
+                    start = Some(cross);
+                }
+                last = p;
+            }
+        }
+    }
+
+    fn span(&mut self, y: usize, mut a: Vertex, mut b: Vertex, surface: Surface) {
+        if a.x > b.x {
+            std::mem::swap(&mut a, &mut b);
+        }
+        let left = (a.x - 0.5).ceil() as usize;
+        let right = ((b.x - 0.5).ceil() as usize).min(self.width);
+        let step = 1. / (b.x - a.x);
+        let dst = self.pixels.make_mut_bytes();
+        for x in left..right {
+            let i = y * self.width + x;
+            let p = a.mix(b, (x as f32 + 0.5 - a.x) * step);
+            if p.inv_z < self.depth[i] {
+                continue;
+            }
+            self.depth[i] = p.inv_z;
+            let rgb = match surface {
+                Surface::Plastic => self.tint.map(|value| (value * p.light + p.shine) as u8),
+                Surface::Print(tex, side) => {
+                    let z = 1. / p.inv_z;
+                    let (u, v) = (p.u * z, p.v * z);
+                    let color = sample(tex, u, v, self.tint);
+                    let (s, c) = self.camera.yaw;
+                    let shine = if side {
+                        0.13 * (1. - (u - 0.27).abs() * 3.8).max(0.) + 0.025
+                    } else {
+                        let band = (u + 0.51 * v + s * 0.67 - 1.18).abs();
+                        let groove = (u - 0.039).abs();
+                        0.075 * (1. - band * 2.7).max(0.).powi(2)
+                            + 0.015 * (1. - v)
+                            + 0.028 * (1. - (band - 0.13).abs() * 10.).max(0.).powi(2)
+                            + 0.13 * (1. - (groove - 0.006).abs() * 205.).max(0.)
+                            - 0.135 * (1. - groove * 225.).max(0.)
+                    };
+                    let light = if side {
+                        0.71 + 0.23 * s
+                    } else {
+                        0.94 + 0.06 * c
+                    };
+                    color.map(|val| (val * light + (255. - val) * shine) as u8)
+                }
+            };
+            dst[i * 4..i * 4 + 4].copy_from_slice(&[rgb[0], rgb[1], rgb[2], 255]);
+        }
+    }
+
+    fn connect(&mut self, a: &[Vertex], b: &[Vertex]) {
+        for i in 0..a.len() {
+            let j = (i + 1) % a.len();
+            self.face(&[a[i], a[j], b[j], b[i]], Surface::Plastic);
+        }
+    }
+
+    // Sweep each tray from the recessed joint out to its rounded outer lip.
+    // The opening edge has a finger recess in both halves.
+    fn tray(&mut self, half: f32, depth: f32, sign: f32) {
+        let mut prev = Vec::new();
+        for (fraction, inset, tilt, ao) in [
+            (0., 0.006, 0., 0.24),
+            (0.07, 0.006, 0., 0.26),
+            (0.10, 0.0015, -0.78, 0.65),
+            (0.16, 0., -0.24, 0.98),
+            (0.24, 0.0004, 0., 1.05),
+            (0.72, 0.0004, 0., 0.92),
+            (0.81, 0., 0.10, 1.15),
+            (0.90, 0.0006, 0.46, 1.12),
+            (0.97, 0.0023, 0.88, 1.),
+            (1., 0.005, FRAC_PI_2, 1.),
+        ] {
+            let (nz, radial) = tilt.sin_cos();
+            let mut ring = Vec::with_capacity(48);
+            let mut add = |x, y, nx, ny, grip| {
+                let recess = grip * (1. - fraction) * (1. - fraction);
+                ring.push(self.camera.point(
+                    [
+                        x - recess * 0.012,
+                        y,
+                        sign * depth * fraction * (1. + 0.9 * recess),
+                    ],
+                    [nx * radial, ny * radial, nz * sign],
+                    ao * (1. - 0.85 * recess),
+                ));
+            };
+            for (corner, (sx, sy)) in [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)]
+                .into_iter()
+                .enumerate()
+            {
+                let radius = if sx < 0. { 0.010 } else { 0.019 };
+                for j in 0..=7 {
+                    let (ny, nx) = ((2. + corner as f32 + j as f32 / 7.) * FRAC_PI_2).sin_cos();
+                    add(
+                        (half - radius) * sx + (radius - inset) * nx,
+                        (0.5 - radius) * sy + (radius - inset) * ny,
+                        nx,
+                        ny,
+                        0.,
+                    );
+                }
+                if corner == 1 {
+                    for j in -6..=6 {
+                        let t = j as f32 / 6.;
+                        add(
+                            half - inset,
+                            t * 0.081,
+                            1.,
+                            0.,
+                            (t * FRAC_PI_2).cos().powi(2),
+                        );
+                    }
+                }
+            }
+            if !prev.is_empty() {
+                self.connect(&prev, &ring);
+            }
+            prev = ring;
+        }
+        if sign > 0. {
+            self.face(&prev, Surface::Plastic);
+        }
+    }
+
+    fn sleeve(&mut self, half: f32, depth: f32, cover: &Pixels) {
+        let (w, h) = (half - 0.0085, 0.490);
+        let mut print = Vec::with_capacity(24);
+        for (corner, (sx, sy)) in [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)]
+            .into_iter()
+            .enumerate()
+        {
+            let radius = if sx < 0. { 0.003 } else { 0.010 };
+            for j in 0..=5 {
+                let (ny, nx) = ((2. + corner as f32 + j as f32 / 5.) * FRAC_PI_2).sin_cos();
+                let x = (w - radius) * sx + radius * nx;
+                let y = (h - radius) * sy + radius * ny;
+                let mut p = self.camera.point([x, y, depth + 0.0001], [0., 0., 1.], 1.);
+                p.u = (x / w + 1.) * 0.5 * p.inv_z;
+                p.v = (y / h + 1.) * 0.5 * p.inv_z;
+                print.push(p);
+            }
+        }
+        self.face(&print, Surface::Print(cover, false));
+    }
+
+    fn hinge(&mut self, half: f32, depth: f32, spine: Option<&Pixels>) {
+        // A separate hinge bridges both trays. The print runs from back to
+        // front as viewed from the left, with the film wrapped around it.
+        let column = |camera: &Camera, u: f32| {
+            let t = 2. * u - 1.;
+            let light = (1. - 0.61 * (1. - (t.abs() - 0.84).abs() * 12.).max(0.))
+                * (1. - 0.16 * (1. - t.abs()));
+            [-1., -0.984, 0.984, 1.].map(|v: f32| {
+                let mut p = camera.point(
+                    [-half - 0.002 * (1. - t * t), 0.498 * v, depth * 0.94 * t],
+                    [-1., 0., t * 0.24],
+                    light,
+                );
+                p.u = u * p.inv_z;
+                p.v = (0.5 + v / 1.968) * p.inv_z;
+                p
+            })
+        };
+        let mut a = column(&self.camera, 0.);
+        for step in 1..=24 {
+            let b = column(&self.camera, step as f32 / 24.);
+            for j in 0..3 {
+                let surface = if j == 1 {
+                    spine
+                        .map(|p| Surface::Print(p, true))
+                        .unwrap_or(Surface::Plastic)
+                } else {
+                    Surface::Plastic
+                };
+                self.face(&[a[j], b[j], b[j + 1], a[j + 1]], surface);
+            }
+            a = b;
+        }
+    }
+}
+
+fn sample(tex: &Pixels, u: f32, v: f32, base: [f32; 3]) -> [f32; 3] {
+    let w = tex.width() as usize;
+    let h = tex.height() as usize;
+    let x = (u * w as f32 - 0.5).clamp(0., (w - 1) as f32);
+    let y = (v * h as f32 - 0.5).clamp(0., (h - 1) as f32);
+    let (l, t) = (x as usize, y as usize);
+    let (fx, fy) = (x - l as f32, y - t as f32);
+    let src = tex.as_bytes();
+    let pixel = |x, y| &src[(y * w + x) * 4..][..4];
+    let r = (l + 1).min(w - 1);
+    let b = (t + 1).min(h - 1);
+    let (tl, tr, bl, br) = (pixel(l, t), pixel(r, t), pixel(l, b), pixel(r, b));
+    let channel = |i: usize| {
+        let a = tl[i] as f32 * (1. - fx) + tr[i] as f32 * fx;
+        let b = bl[i] as f32 * (1. - fx) + br[i] as f32 * fx;
+        a * (1. - fy) + b * fy
+    };
+    let alpha = channel(3) / 255.;
+    std::array::from_fn(|i| base[i] + (channel(i) - base[i]) * alpha)
+}
+
+pub(super) fn render(
+    cover: &Pixels,
+    spine: Option<&Pixels>,
+    shell: Shell,
+    angle: f32,
+    resolution: u32,
+) -> Pixels {
+    if cover.width() == 0 || cover.height() == 0 {
+        return cover.clone();
+    }
+    let ratio = cover.width() as f32 / cover.height() as f32;
+    let half = 0.5 * ratio.max(0.06);
+    let d = 0.5 * shell.depth();
+    let height = (resolution as f32 / ratio.max(1.)).max(8.) as u32;
+    let mut frame = Frame::new(shell, half, angle, height);
+    frame.tray(half, d, -1.);
+    frame.tray(half, d, 1.);
+    if angle > 0. {
+        frame.hinge(half, d, spine);
+    }
+    frame.sleeve(half, d, cover);
+    frame.pixels
+}
