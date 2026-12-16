@@ -6,6 +6,29 @@ use serde_json::{json, Value};
 impl MemoEditor {
     fn discovery_step(&self, op: &str, data: &Value) -> Result<Value> {
         match op {
+            "series-cards" => {
+                let id = data["series"].as_str().ok_or(Error::Stale)?;
+                Ok(Value::Array(self.0.character_suggestions(None)?.into_iter()
+                    .filter(|v|v.series_id.as_deref()==Some(id))
+                    .map(|v| json!({"tag":v.tag,"count":v.image_count,"inside":v.inside_count,"samples":v.sample_asset_ids}))
+                    .collect()))
+            }
+            "tags" | "unlink" | "relink" => {
+                let id = data["target"].as_str().ok_or(Error::Stale)?;
+                if op != "tags" {
+                    let tag = data["tag"].as_str().ok_or(Error::Stale)?;
+                    if op == "unlink" {
+                        self.0.unlink_character_tagger_tag(
+                            id,
+                            tag,
+                            data["pending"].as_u64().ok_or(Error::Stale)?,
+                        )?;
+                    } else {
+                        self.0.relink_character_tagger_tag(id, tag)?;
+                    }
+                }
+                Ok(serde_json::to_value(self.0.character_tagger_tags(id)?)?)
+            }
             "inbox" => {
                 let mut result = serde_json::to_value(self.0.discovery_inbox()?)?;
                 result["folders"] = serde_json::to_value(self.0.all_character_groups()?)?;

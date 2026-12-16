@@ -1,4 +1,6 @@
 use super::MemoEditor;
+#[path = "structure.rs"]
+mod structure;
 use crate::library::{
     character_hub::Series,
     error::LibraryError,

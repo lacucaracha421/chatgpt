@@ -4,6 +4,7 @@ use super::{backup, db, home, library_id_on, Library, LibraryLease};
 use rusqlite::Connection;
 use std::{path::Path, sync::Arc};
 
+mod artists;
 mod assets;
 mod assignments;
 mod child_series;

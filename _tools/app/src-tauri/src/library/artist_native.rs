@@ -15,6 +15,7 @@ pub struct Flags {
     pub hidden: bool,
     pub reposter: bool,
     pub recent_count: u32,
+    pub last_saved_at: Option<String>,
 }
 
 #[derive(Clone, Default)]
@@ -27,7 +28,7 @@ pub struct Hub {
     pub unknown_none: u32,
     pub unknown_source: u32,
     pub source_fillable: u32,
-    pub merges: Vec<(String, String)>,
+    pub merges: Vec<(String, String, String, bool)>,
 }
 
 pub fn load(
@@ -64,6 +65,7 @@ pub fn load(
                     hidden: row.hidden,
                     reposter: row.reposter,
                     recent_count: row.recent_count,
+                    last_saved_at: row.last_saved_at,
                 },
             )
         })
@@ -82,7 +84,7 @@ pub fn load(
         source_fillable: source_fill_from(&snapshot, &now).fillable,
         merges: merge_suggestions_from(&snapshot, &now)
             .into_iter()
-            .map(|pair| (pair.left.id, pair.right.id))
+            .map(|pair| (pair.left.id, pair.right.id, pair.kind, pair.uncertain))
             .collect(),
     })
 }
