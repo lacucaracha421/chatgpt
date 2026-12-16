@@ -56,7 +56,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
     std::fs::create_dir(&folder).expect("supply a new snapshot directory");
     let deadline = app.as_weak();
     Timer::single_shot(
-        Duration::from_secs(if compare_videos() { 150 } else { 40 }),
+        Duration::from_secs(if compare_videos() { 185 } else { 55 }),
         move || {
             if deadline.upgrade().is_some() {
                 panic!("PC trial timed out");
@@ -155,14 +155,49 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert!(app.get_paused());
         delay(220).await;
         assert_eq!(app.get_frame_number(), frame);
+        #[cfg(windows)]
+        {
+            let controls = app.global::<super::VideoControls>();
+            wait_for(app, "video duration", || controls.get_duration_ms() > 1800).await;
+            controls.invoke_set_volume(35);
+            assert_eq!(controls.get_volume(), 35);
+            assert!(!app.get_sound_on());
+            // The paused viewer places its controls directly above the filmstrip.
+            super::desktop_check::click(app, 488., 584., slint::platform::PointerEventButton::Left);
+            wait_for(app, "paused seek", || {
+                app.get_frame_number() > frame && (controls.get_position_ms() - 1500).abs() < 200
+            })
+            .await;
+            assert!(app.get_paused());
+        }
         capture(app, &folder.join("paused.jpg"));
         key(Key::Space);
+        assert!(!app.get_paused(), "resume from paused seek");
         // The synthetic clip has 96 frames. Cross its loop boundary in the viewer.
         wait_for(app, "resume and loop", || app.get_frame_number() > 96).await;
         #[cfg(windows)]
         {
             let viewer = app.global::<super::ViewerActions>();
             assert!(viewer.invoke_playback_ms(viewer.get_software_ms()) >= 0);
+            let controls = app.global::<super::VideoControls>();
+            controls.invoke_expand(true);
+            wait_for(app, "fullscreen", || app.window().is_fullscreen()).await;
+            delay(200).await;
+            key(Key::Escape);
+            assert!(!app.window().is_fullscreen() && app.get_current() == 4);
+            delay(200).await;
+            // Window mode changes can deactivate the non-foreground test window.
+            // Exercise resume on return, even if the OS kept that window active.
+            app.window()
+                .dispatch_event(WindowEvent::WindowActiveChanged(true));
+            app.set_paused(true);
+            delay(100).await;
+            let restored = app.get_frame_number();
+            key(Key::Space);
+            wait_for(app, "playback after fullscreen", || {
+                !app.get_paused() && app.get_frame_number() > restored + 2
+            })
+            .await;
         }
         app.window()
             .dispatch_event(WindowEvent::WindowActiveChanged(false));
@@ -178,7 +213,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         key(Key::F8);
         key(Key::Return);
         wait_for(app, "reopen", || app.get_frame_number() > 0).await;
-        key(Key::RightArrow);
+        app.invoke_go_to_position(5);
         wait_for(app, "next image", || app.get_loaded() == 5).await;
         assert_eq!(app.get_frame_number(), 0);
         key(Key::Escape);
@@ -804,22 +839,42 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
                 })
                 .unwrap();
         }
-        if video_count == 2 {
-            assert_eq!(fixture.prepare_pending_videos(1).unwrap().failed, 0);
-        }
         let probe = rusqlite::Connection::open(video_root.join("library.sqlite")).unwrap();
         probe
             .execute_batch("PRAGMA journal_mode=WAL; SELECT count(*) FROM assets;")
             .unwrap();
-        assert_eq!(probe.execute("UPDATE video_assets SET preparation_state='failed',preparation_error='video_preparation_failed' WHERE preparation_state='pending'",[]).unwrap(),1);
+        assert_eq!(probe.execute("UPDATE video_assets SET preparation_state='failed',preparation_error='video_preparation_failed' WHERE asset_id=(SELECT asset_id FROM video_assets WHERE preparation_state='pending' LIMIT 1)",[]).unwrap(),1);
         drop(fixture);
         let counts = crate::library::sidebar_counts(&video_root, false).unwrap();
         assert_eq!((counts[0], counts[3]), (video_count, video_count));
+        app.set_auto_assets(true);
         super::gallery::library(app, video_root.clone());
         wait_for(app, "video edit gallery", || {
             !app.get_loading() && app.get_total() == video_count
         })
         .await;
+        if video_count == 2 {
+            let pending = app.get_video_states().iter().position(|v| v == 1).unwrap();
+            app.invoke_choose(pending as i32, true, false);
+            let start = Instant::now();
+            while app.get_loading() || app.get_video_states().iter().any(|v| matches!(v, 1 | 2)) {
+                assert!(
+                    start.elapsed() < Duration::from_secs(45),
+                    "idle video preparation"
+                );
+                delay(50).await;
+            }
+            assert_eq!(app.get_video_states().row_data(pending), Some(0));
+            wait_for(app, "background thumbnail", || {
+                app.get_previews()
+                    .row_data(pending)
+                    .is_some_and(|i| i.size().width > 1)
+            })
+            .await;
+            assert_eq!(app.get_marks().row_data(pending), Some(true));
+            app.invoke_clear_selection();
+            println!("Background video preparation preserved the failed item");
+        }
         let failed = app
             .get_video_states()
             .iter()
@@ -844,6 +899,36 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
         app.invoke_open_at(0);
         wait_for(app, "playback clock", || {
             app.get_frame_number() > 0 && viewer.invoke_playback_ms(viewer.get_software_ms()) > 0
+        })
+        .await;
+        let controls = app.global::<super::VideoControls>();
+        wait_for(app, "catalog video duration", || {
+            controls.get_duration_ms() > 6000
+        })
+        .await;
+        app.set_paused(true);
+        delay(120).await;
+        let before = controls.get_position_ms();
+        press(app, Key::RightArrow);
+        wait_for(app, "5 second seek", || {
+            (controls.get_position_ms() - before - 5000).abs() < 275
+        })
+        .await;
+        assert_eq!(app.get_current(), 0);
+        let hover = |y| {
+            app.window().dispatch_event(WindowEvent::PointerMoved {
+                position: slint::LogicalPosition::new(410., y),
+            })
+        };
+        hover(app.get_view_height() - if app.get_strip_visible() { 216. } else { 76. });
+        wait_for(app, "timeline preview", || {
+            controls.get_preview().size().width > 0
+        })
+        .await;
+        capture(app, &folder.join("video-timeline.jpg"));
+        hover(180.);
+        wait_for(app, "dismiss timeline preview", || {
+            controls.get_preview().size().width == 0
         })
         .await;
         viewer.invoke_save_poster(viewer.invoke_playback_ms(viewer.get_software_ms()));

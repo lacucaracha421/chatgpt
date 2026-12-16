@@ -319,16 +319,21 @@ pub fn attach(
     root: Option<PathBuf>,
     references: crate::gallery::References,
     writer: impl Fn() -> Option<Arc<Editor>> + 'static,
+    recognition: Rc<RefCell<Option<Arc<Editor>>>>,
 ) {
     let held = Rc::new(RefCell::new(None::<Arc<Editor>>));
     let fallback = held.clone();
-    let recognition = Rc::new(RefCell::new(None::<Arc<Editor>>));
     let active = recognition.clone();
     let writer = Rc::new(move || {
         writer()
             .or_else(|| fallback.borrow().clone())
             .or_else(|| active.borrow().clone())
     });
+    #[cfg(feature = "home-account")]
+    if app.get_auto_assets() && app.get_allow_asset_edit() {
+        let get = writer.clone();
+        crate::background::attach(app, root.clone(), move || get(), recognition.clone());
+    }
     let get = writer.clone();
     crate::organizer::attach(app, root.clone(), move || get(), recognition);
     let weak = app.as_weak();

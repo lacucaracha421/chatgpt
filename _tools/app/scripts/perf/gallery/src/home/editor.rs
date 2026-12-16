@@ -47,13 +47,14 @@ fn connect(app: &Trial, state: &Shared) {
     data.account_epoch += 1;
     let epoch = data.account_epoch;
     let edit = app.get_allow_memo_edit();
+    let writer = data.asset_writer.borrow().clone();
     app.set_notes_loading(true);
     app.set_notes_status(Default::default());
     let state = state.clone();
     let weak = app.as_weak();
     let (tx, rx) = futures_channel::oneshot::channel();
     std::thread::spawn(move || {
-        let _ = tx.send(account(&root, edit));
+        let _ = tx.send(account(&root, edit, writer));
     });
     slint::spawn_local(async move {
         let result = rx.await;
@@ -73,7 +74,15 @@ fn connect(app: &Trial, state: &Shared) {
             return;
         };
         data.scratch = Some(std::mem::replace(&mut data.notes, view.notes));
-        data.edit.writer = view.editor;
+        // A background job may have acquired this same library while
+        // the snapshot was loading. Reuse its lease only in memo edit mode.
+        data.edit.writer = view.editor.or_else(|| {
+            if edit {
+                data.asset_writer.borrow().clone()
+            } else {
+                None
+            }
+        });
         app.set_notes_connected(true);
         app.set_notes_writable(data.edit.active());
         if edit && !data.edit.active() {
@@ -195,7 +204,7 @@ fn flush(app: &Trial, state: &Shared) {
         std::thread::spawn(move || {
             let result = writer.sync(&origin);
             // A partial pull may have changed or concealed a note even on error.
-            let _ = tx.send((result, account(&root, false)));
+            let _ = tx.send((result, account(&root, false, None)));
         });
         slint::spawn_local(async move {
             let result = rx.await;

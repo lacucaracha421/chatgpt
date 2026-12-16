@@ -19,6 +19,12 @@ struct State {
     version: Cell<usize>,
     counts: Cell<usize>,
     preview: Cell<usize>,
+    #[cfg(feature = "home-account")]
+    ranking: Cell<bool>,
+    #[cfg(feature = "home-account")]
+    dirty: Cell<bool>,
+    #[cfg(feature = "home-account")]
+    debounce: slint::Timer,
 }
 
 fn active(app: &Trial) -> bool {
@@ -58,11 +64,121 @@ fn advance(cell: &Cell<usize>) -> usize {
 }
 
 impl State {
+    #[cfg(feature = "home-account")]
+    fn request(self: &Rc<Self>, app: &Trial, attempt: u8) {
+        if !app.get_auto_assets() || !app.get_allow_asset_edit() {
+            return;
+        }
+        if self.ranking.get() {
+            self.dirty.set(true);
+            return;
+        }
+        let (weak, state) = (app.as_weak(), Rc::downgrade(self));
+        let delay = if attempt == 0 { 220 } else { 1500 };
+        self.debounce.start(
+            slint::TimerMode::SingleShot,
+            std::time::Duration::from_millis(delay),
+            move || {
+                if let (Some(app), Some(s)) = (weak.upgrade(), state.upgrade()) {
+                    s.rank(&app, attempt);
+                }
+            },
+        );
+    }
+
+    #[cfg(feature = "home-account")]
+    fn rank(self: &Rc<Self>, app: &Trial, attempt: u8) {
+        if app.get_private_mode()
+            || app.get_safe_only()
+            || !app.get_allow_asset_edit()
+            || !app.get_auto_assets()
+            || !(active(app) || inspecting(app))
+        {
+            return;
+        }
+        // Share the normal editor lease. Acquiring a second one for the ranking
+        // would prevent ordinary edits until the worker finished.
+        let Some(writer) = (self.writer)() else {
+            if attempt < 4 {
+                self.request(app, attempt + 1);
+            }
+            return;
+        };
+        self.ranking.set(true);
+        let (weak, state) = (app.as_weak(), self.clone());
+        slint::Timer::single_shot(std::time::Duration::from_millis(350), move || {
+            if let Some(app) = weak.upgrade().filter(|_| state.ranking.get()) {
+                app.global::<ArtistHub>().set_ranking(true);
+            }
+        });
+        let (weak, state) = (app.as_weak(), self.clone());
+        let path = self.root.clone();
+        let (send, recv) = futures_channel::oneshot::channel();
+        std::thread::spawn(move || {
+            let _ = send.send(artist_data::refresh_ranking(&path, &writer));
+        });
+        slint::spawn_local(async move {
+            let result = recv.await;
+            let Some(app) = weak.upgrade() else {
+                return;
+            };
+            let ui = app.global::<ArtistHub>();
+            state.ranking.set(false);
+            ui.set_ranking(false);
+            if state.dirty.replace(false) {
+                state.request(&app, 0);
+            }
+            if app.get_private_mode() || app.get_safe_only() || !app.get_allow_asset_edit() {
+                return;
+            }
+            match result {
+                Ok(Ok(true)) => {}
+                Ok(Err(message))
+                    if active(&app) && ui.get_dialog() == "styles" && !ui.get_saving() =>
+                {
+                    ui.set_problem(message.into());
+                    return;
+                }
+                _ => return,
+            }
+            if active(&app) {
+                ui.invoke_style_count_refresh();
+                if ui.get_dialog() == "styles" && !ui.get_saving() {
+                    // A refreshed ranking must never replace a checked batch,
+                    // a confirmation prompt or an open reference preview.
+                    if state.groups.borrow().is_empty() && !app.get_loading() {
+                        state.load(&app);
+                    } else {
+                        ui.set_ranking_ready(true);
+                    }
+                }
+                if ui.get_styles_only()
+                    && !app.get_loading()
+                    && !ui.get_saving()
+                    && app.get_marked_count() == 0
+                    && app.get_selected() < 0
+                    && !app.global::<crate::Metadata>().get_editing()
+                {
+                    // Only the filtered gallery changed. Reloading the artist
+                    // index too would dismiss the active review sheet.
+                    app.set_keep_position(true);
+                    app.invoke_browse(app.get_query(), app.get_favorite(), app.get_oldest(), 0);
+                    return;
+                }
+            }
+            if inspecting(&app) && !app.global::<crate::Metadata>().get_editing() {
+                app.invoke_read_facts(app.get_facts_index());
+            }
+        })
+        .unwrap();
+    }
+
     fn clear(&self, app: &Trial) {
         advance(&self.version);
         advance(&self.preview);
         self.groups.take();
         let ui = app.global::<ArtistHub>();
+        ui.set_ranking_ready(false);
         ui.set_style_images(Default::default());
         ui.set_style_refs(Default::default());
         ui.set_style_groups(Default::default());
@@ -79,6 +195,7 @@ impl State {
         }
         self.clear(app);
         let ui = app.global::<ArtistHub>();
+        ui.invoke_refresh_ranking();
         ui.set_dialog("styles".into());
         ui.set_problem(Default::default());
         ui.set_style_busy(true);
@@ -270,6 +387,17 @@ impl State {
     }
 }
 
+#[cfg(feature = "home-account")]
+fn inspecting(app: &Trial) -> bool {
+    app.get_facts_index() >= 0
+        && app.get_facts_owner() == app.get_facts_index()
+        && app.get_facts().artist_id.is_empty()
+        && app
+            .get_video_lengths()
+            .row_data(app.get_facts_index() as usize)
+            .is_some_and(|length| length.is_empty())
+}
+
 pub(super) fn attach(app: &Trial, root: Option<PathBuf>, writer: Writer) {
     let Some(root) = root else {
         return;
@@ -281,15 +409,26 @@ pub(super) fn attach(app: &Trial, root: Option<PathBuf>, writer: Writer) {
         version: Cell::new(0),
         counts: Cell::new(0),
         preview: Cell::new(0),
+        #[cfg(feature = "home-account")]
+        ranking: Cell::new(false),
+        #[cfg(feature = "home-account")]
+        dirty: Cell::new(false),
+        #[cfg(feature = "home-account")]
+        debounce: Default::default(),
     });
     let ui = app.global::<ArtistHub>();
+    #[cfg(feature = "home-account")]
+    {
+        let (weak, s) = (app.as_weak(), state.clone());
+        ui.on_refresh_ranking(move || s.request(&weak.unwrap(), 0));
+    }
     let (weak, s) = (app.as_weak(), state.clone());
     ui.on_style_count_refresh(move || {
         let app = weak.unwrap();
         let ui = app.global::<ArtistHub>();
         let ticket = advance(&s.counts);
-        ui.set_style_count(0);
         if !active(&app) || !ui.get_details() {
+            ui.set_style_count(0);
             return;
         }
         let Some(scope) = artist_data::unknown(&app.get_group_id()).map(str::to_owned) else {

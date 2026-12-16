@@ -113,17 +113,23 @@ impl Editor {
 }
 
 #[cfg(feature = "home-account")]
-pub fn account(root: &std::path::Path, edit: bool) -> Option<Account> {
+pub fn account(
+    root: &std::path::Path,
+    edit: bool,
+    writer: Option<std::sync::Arc<Editor>>,
+) -> Option<Account> {
     let (db, guards) = super::library::account_connection(root)?;
     let view = app_lib::library::home::snapshot(root, &db)?;
     let origin = edit
         .then(|| app_lib::library::home::album_origin(&db))
         .flatten();
     let editor = if edit {
-        app_lib::library::MemoEditor::open(root, &db).map(|inner| {
-            std::sync::Arc::new(Editor {
-                inner,
-                _guards: guards,
+        writer.or_else(|| {
+            app_lib::library::MemoEditor::open(root, &db).map(|inner| {
+                std::sync::Arc::new(Editor {
+                    inner,
+                    _guards: guards,
+                })
             })
         })
     } else {
@@ -138,7 +144,7 @@ pub fn account(root: &std::path::Path, edit: bool) -> Option<Account> {
 }
 
 #[cfg(not(feature = "home-account"))]
-pub fn account(_: &std::path::Path, _: bool) -> Option<Account> {
+pub fn account(_: &std::path::Path, _: bool, _: Option<std::sync::Arc<Editor>>) -> Option<Account> {
     None
 }
 

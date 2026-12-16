@@ -4,6 +4,7 @@ use slint::ComponentHandle;
 use std::{path::PathBuf, sync::Arc};
 
 pub fn bind(app: &Trial, items: Images) {
+    bind_scrub(app, items.clone());
     app.global::<ViewerActions>()
         .on_poster_path(move |index, path| {
             if let Images::Catalog(rows) = &items {
@@ -12,6 +13,88 @@ pub fn bind(app: &Trial, items: Images) {
                 }
             }
         });
+}
+
+fn bind_scrub(app: &Trial, items: Images) {
+    use crate::VideoControls;
+    use slint::{Image, Rgb8Pixel, SharedPixelBuffer};
+    use std::{cell::Cell, io::Read, rc::Rc};
+
+    let weak = app.as_weak();
+    let pending = Rc::new(Cell::new(0u64));
+    let last = std::cell::RefCell::new(None);
+    let ui = app.global::<VideoControls>();
+    ui.set_preview(Image::default());
+    ui.on_scrub(move |index, ratio| {
+        let app = weak.unwrap();
+        let path = match &items {
+            Images::Catalog(rows)
+                if index >= 0 && index == app.get_current() && !app.get_hidden_item() =>
+            {
+                rows.read()
+                    .unwrap()
+                    .get(index as usize)
+                    .and_then(|row| row.scrub_frame(ratio))
+            }
+            _ => None,
+        };
+        if *last.borrow() == path {
+            return;
+        }
+        last.replace(path.clone());
+        let version = pending.get() + 1;
+        pending.set(version);
+        let Some(path) = path else {
+            app.global::<VideoControls>().set_preview(Image::default());
+            return;
+        };
+        let session = app.get_session();
+        let owner = app.as_weak();
+        let generation = Rc::downgrade(&pending);
+        slint::spawn_local(async move {
+            crate::bench::delay(24).await;
+            let current = || generation.upgrade().is_some_and(|n| n.get() == version);
+            if !current() {
+                return;
+            }
+            let (tx, rx) = futures_channel::oneshot::channel();
+            std::thread::spawn(move || {
+                let read = || {
+                    let file = crate::library::checked_file(&path).ok()?;
+                    let mut bytes = Vec::new();
+                    file.take(2 * 1024 * 1024).read_to_end(&mut bytes).ok()?;
+                    let mut decoder = image::ImageReader::with_format(
+                        std::io::Cursor::new(bytes),
+                        image::ImageFormat::WebP,
+                    );
+                    let mut limits = image::Limits::default();
+                    limits.max_image_width = Some(1920);
+                    limits.max_image_height = Some(1920);
+                    decoder.limits(limits);
+                    let frame = decoder.decode().ok()?.to_rgb8();
+                    Some(SharedPixelBuffer::<Rgb8Pixel>::clone_from_slice(
+                        frame.as_raw(),
+                        frame.width(),
+                        frame.height(),
+                    ))
+                };
+                let _ = tx.send(read());
+            });
+            let frame = rx.await.ok().flatten();
+            let Some(app) = owner.upgrade() else {
+                return;
+            };
+            if current()
+                && app.get_session() == session
+                && !app.get_hidden_item()
+                && app.get_current() == index
+            {
+                app.global::<VideoControls>()
+                    .set_preview(frame.map(Image::from_rgb8).unwrap_or_default());
+            }
+        })
+        .unwrap();
+    });
 }
 
 pub fn attach(

@@ -17,7 +17,9 @@ use std::{
 };
 
 enum Command {
-    Open(u64, PathBuf),
+    Open(u64, PathBuf, i32),
+    Seek(i32, bool),
+    Volume(i32),
     Controls { paused: bool, muted: bool },
     Close,
     ReleaseIdle(u64),
@@ -98,10 +100,11 @@ fn worker(rx: mpsc::Receiver<Command>, window: slint::Weak<Trial>, generation: A
     let mut surface = None;
     let mut player: Option<EmbeddedPlayer> = None;
     let mut paused = false;
+    let mut paused_seek = false;
     let mut playing = None;
     let queued = Arc::new(AtomicBool::new(false));
     loop {
-        let message = if playing.is_none() || paused {
+        let message = if playing.is_none() || (paused && !paused_seek && surface.is_some()) {
             Some(rx.recv().unwrap_or(Command::Exit))
         } else {
             rx.try_recv().ok()
@@ -111,7 +114,7 @@ fn worker(rx: mpsc::Receiver<Command>, window: slint::Weak<Trial>, generation: A
         }
         let result = (|| -> Result<(), String> {
             match message {
-                Some(Command::Open(id, path)) => {
+                Some(Command::Open(id, path, volume)) => {
                     if generation.load(Ordering::Acquire) != id {
                         return Ok(());
                     }
@@ -121,7 +124,22 @@ fn worker(rx: mpsc::Receiver<Command>, window: slint::Weak<Trial>, generation: A
                     if player.is_none() {
                         player = Some(EmbeddedPlayer::new()?);
                     }
-                    player.as_mut().unwrap().load_file(&path, true)?;
+                    paused_seek = false;
+                    let engine = player.as_mut().unwrap();
+                    engine.load_file(&path, true)?;
+                    engine.set_volume(volume);
+                    engine.set_pause(false);
+                }
+                Some(Command::Volume(volume)) => {
+                    if let Some(engine) = &player {
+                        engine.set_volume(volume);
+                    }
+                }
+                Some(Command::Seek(position, while_paused)) => {
+                    if let Some(engine) = &player {
+                        paused_seek = while_paused;
+                        engine.seek_ms(position);
+                    }
                 }
                 Some(Command::Controls {
                     paused: stop,
@@ -131,6 +149,9 @@ fn worker(rx: mpsc::Receiver<Command>, window: slint::Weak<Trial>, generation: A
                         engine.set_mute(muted);
                         engine.set_pause(stop);
                         paused = stop;
+                        if !stop {
+                            paused_seek = false;
+                        }
                     }
                 }
                 Some(Command::Close) => {
@@ -148,10 +169,36 @@ fn worker(rx: mpsc::Receiver<Command>, window: slint::Weak<Trial>, generation: A
                 None => {
                     let id = playing.unwrap();
                     let engine = player.as_mut().unwrap();
-                    if queued.load(Ordering::Acquire) || !engine.poll()? {
+                    if queued.load(Ordering::Acquire) {
                         engine.wait(Duration::from_millis(12));
                         return Ok(());
                     }
+                    let previous = engine.position_ms();
+                    let ready = engine.poll()?;
+                    if !ready {
+                        // The time-pos event can follow the final paused frame.
+                        // A sleeping decoder wakes for either commands or mpv.
+                        if paused_seek {
+                            if let Some(ms) =
+                                engine.position_ms().filter(|ms| Some(*ms) != previous)
+                            {
+                                let serial = generation.clone();
+                                let _ = window.upgrade_in_event_loop(move |app| {
+                                    if serial.load(Ordering::Acquire) == id
+                                        && !app.get_private_mode()
+                                    {
+                                        app.global::<crate::ViewerActions>().set_software_ms(ms);
+                                    }
+                                });
+                            }
+                            thread::park();
+                        } else {
+                            engine.wait(Duration::from_millis(12));
+                        }
+                        return Ok(());
+                    }
+                    let allow_paused = paused_seek || surface.is_none();
+                    let duration = engine.duration_ms().unwrap_or(0);
                     let (width, height) = *surface.get_or_insert_with(|| engine.surface_size(1280));
                     let mut pixels = SharedPixelBuffer::<Rgba8Pixel>::new(width, height);
                     engine.render(width, height, width as usize * 4, pixels.make_mut_bytes())?;
@@ -167,12 +214,19 @@ fn worker(rx: mpsc::Receiver<Command>, window: slint::Weak<Trial>, generation: A
                             wake.unpark();
                             if serial.load(Ordering::Acquire) != id
                                 || app.get_private_mode()
-                                || app.get_paused()
+                                || (app.get_paused() && !allow_paused)
                             {
                                 return;
                             }
                             app.global::<crate::ViewerActions>()
                                 .set_software_ms(position);
+                            let ui = app.global::<crate::VideoControls>();
+                            if app.get_current() >= 0
+                                && duration > 0
+                                && ui.get_duration_ms() != duration
+                            {
+                                ui.set_duration_ms(duration);
+                            }
                             app.set_has_sound(audio);
                             app.set_video_frame(Image::from_rgba8(pixels));
                             app.set_frame_number(app.get_frame_number().saturating_add(1));
@@ -221,6 +275,31 @@ pub fn attach(
     let clock = output.clone();
     app.global::<crate::ViewerActions>()
         .on_playback_ms(move |fallback| clock.playback_ms(fallback));
+    let ui = app.global::<crate::VideoControls>();
+    let seek = output.clone();
+    let owner = app.as_weak();
+    let enabled = active.clone();
+    ui.on_seek(move |position| {
+        let app = owner.unwrap();
+        let ui = app.global::<crate::VideoControls>();
+        if !enabled.get()
+            || app.get_current() < 0
+            || app.get_private_mode()
+            || app.get_video_error()
+            || ui.get_duration_ms() <= 0
+        {
+            return;
+        }
+        seek.seek(position, app.get_paused());
+    });
+    let audio = output.clone();
+    let owner = app.as_weak();
+    ui.on_set_volume(move |volume| {
+        let app = owner.unwrap();
+        let volume = volume.clamp(0, 100);
+        app.global::<crate::VideoControls>().set_volume(volume);
+        audio.volume(volume);
+    });
     let sync = output.clone();
     let opened = active.clone();
     app.on_sync_audio(move || {
@@ -244,6 +323,9 @@ pub fn attach(
         active.set(false);
         timer.stop();
         app.global::<crate::ViewerActions>().set_software_ms(-1);
+        let ui = app.global::<crate::VideoControls>();
+        ui.set_position_ms(0);
+        ui.set_duration_ms(0);
         app.set_frame_number(0);
         app.set_video_frame(Image::default());
         app.set_sound_on(false);
@@ -255,8 +337,21 @@ pub fn attach(
             active.set(true);
             route.select(&app, id, Some(path));
             let weak = app.as_weak();
+            let clock = route.clone();
+            let mut tick = 0;
             timer.start(TimerMode::Repeated, Duration::from_millis(40), move || {
                 let Some(app) = weak.upgrade() else { return };
+                if app.get_current() >= 0 && !app.get_private_mode() && !app.get_video_error() {
+                    if tick == 0 || app.get_paused() {
+                        let ui = app.global::<crate::VideoControls>();
+                        let position = clock
+                            .playback_ms(app.global::<crate::ViewerActions>().get_software_ms());
+                        if position >= 0 && ui.get_position_ms() != position {
+                            ui.set_position_ms(position);
+                        }
+                    }
+                    tick = (tick + 1) % 5;
+                }
                 if app.window().is_minimized()
                     || !i_slint_core::window::WindowInner::from_pub(app.window()).active()
                 {

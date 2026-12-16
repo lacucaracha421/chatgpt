@@ -449,8 +449,11 @@ reinforcement can be acknowledged or undone while its record is current.
 In 정리함, review automatic classifications, undo the last eligible decision,
 browse character suggestions or open a series at 미정리. The automatic
 analysis panel uses the existing configured desktop character runtime.
-Start processing explicitly. The trial does not install models or schedule
-analysis when the gallery opens.
+In an editable PC session an idle gallery starts the existing character
+queue when a series and desktop runtime are configured. This respects
+the saved pause setting. The trial does not install models. Opening an
+asset or switching to privacy suspends the idle worker until the next
+idle session. Home and Assets reuse the same edit lease.
 
 If an existing artist-style ranking contains a suggestion for an unknown
 artist, the inspector shows the score and up to three eligible reference
@@ -458,7 +461,10 @@ images. Open one to view the references, then close to return. 작가로 지정
 assigns the candidate and 아님 dismisses that suggestion. Filter 작가 미상 by
 추천 있음 to browse the existing ranking. Review groups by suggested artist,
 compare references and apply or dismiss the checked images on a page.
-The pilot does not build a new ranking when the inspector opens.
+With asset editing enabled, opening an unknown artist or its inspector
+checks the ranking against the library. If imported features are available,
+the desktop worker refreshes stale results in the background. Use 새 추천 보기
+to adopt new results without replacing an active selection automatically.
 
 Use the plus button next to 폴더 or 앨범 for a new root. Right-click a
 row to create a child, rename, move, change appearance or confirm deletion.
@@ -488,15 +494,21 @@ creator fields changed while the form was open, reopen it before saving.
   includes JPEG, PNG and WebP images with standard thumbnails and ready
   MP4, WebM and MOV clips with a duration and a standard or custom poster.
   The gallery also marks videos waiting for a poster or still processing.
-  Choose 미리보기 준비 for a pending clip or 다시 시도 after a failure.
-  This processes just that clip.
+  An editable session prepares pending videos one at a time when idle.
+  Existing failures still require 다시 시도. Choose 미리보기 준비 to request
+  a specific pending clip. Read-only sessions do not start automatic jobs.
   Favorite covers are excluded. All ratings are visible on startup.
   Enable NSFW 필터 in 보기 to limit Assets to general-rated images. This
   excludes unrated media and videos. Home calendar dates still open images.
 - On Windows, hover over a video for 160 ms for muted playback in the
   tile. Moving away, scrolling or pressing Escape ends the preview.
   Double-click to open the viewer. Video tiles and the filmstrip use
-  the same gallery and checked-item order as images.
+  the same gallery and checked-item order as images. In the Windows viewer,
+  hover over the timeline to preview a prepared frame. Click or release
+  the slider to seek, including while paused. Left and Right move five
+  seconds within a video. Use the on-screen arrows or filmstrip for
+  neighboring assets. The bottom row includes playback time, volume for
+  clips with sound, and fullscreen. Escape or Back leaves fullscreen first.
 - Press Ctrl+F, type part of a title, filename, creator name or handle and
   press Enter. The search covers all eligible pages. The favorites filter
   and date order apply together with the search. Clear the field to remove
@@ -582,8 +594,9 @@ assets from the trash after dismissing the empty confirmation. The fixture
 also exercises artist suggestions, a character decision and undo, cancelled
 file staging and a retry after video poster preparation fails.
 On Windows, set `LAKOMICS_COMPARE_VIDEOS=1` for the longer FFmpeg check
-that compares two copies of the fixture clip with different container
-padding and keeps both from the video review screen.
+that prepares one pending video while keeping it selected, leaves a failed
+item for manual retry, compares two copies with different container padding
+and keeps both from the video review screen.
 
 ## Check desktop interactions
 

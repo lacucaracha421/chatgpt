@@ -123,6 +123,7 @@ struct Stream {
     id: u64,
     player: EmbeddedPlayer,
     target: Option<Target>,
+    paused_seek: bool,
 }
 
 struct Request {
@@ -185,6 +186,10 @@ impl State {
                 let mut player =
                     EmbeddedPlayer::new_gl_with_decoder(resolve, wakeup(app), self.decoder)?;
                 player.load_file(&request.path, !app.get_sound_on())?;
+                let volume = app.global::<crate::VideoControls>().get_volume();
+                if volume != 100 {
+                    player.set_volume(volume);
+                }
                 if app.get_paused() {
                     player.set_pause(true);
                 }
@@ -192,15 +197,24 @@ impl State {
                     id: request.id,
                     player,
                     target: None,
+                    paused_seek: false,
                 });
             }
             let stream = self.stream.as_mut().unwrap();
             let first = app.get_frame_number() == 0;
-            if app.get_paused() && !first {
+            if app.get_paused() && !first && !stream.paused_seek {
                 return Ok(());
             }
             let ready = stream.player.poll()?;
             app.set_has_sound(stream.player.audio_available());
+            if app.get_current() >= 0 {
+                if let Some(duration) = stream.player.duration_ms() {
+                    let ui = app.global::<crate::VideoControls>();
+                    if ui.get_duration_ms() != duration {
+                        ui.set_duration_ms(duration);
+                    }
+                }
+            }
             let staged = first && stream.target.is_some();
             let confirmed = stream.player.display_size_known();
             if !ready && !(staged && confirmed) {
@@ -269,7 +283,11 @@ impl State {
             self.release(Some(app));
             self.fallback = true;
             let req = self.request.take().unwrap();
-            sender.send(Command::Open(req.id, req.path));
+            sender.send(Command::Open(
+                req.id,
+                req.path,
+                app.global::<crate::VideoControls>().get_volume(),
+            ));
             sender.send(Command::Controls {
                 paused: app.get_paused(),
                 muted: !app.get_sound_on(),
@@ -346,23 +364,58 @@ impl Output {
             .unwrap_or(-1)
     }
 
-    pub(super) fn controls(&self, paused: bool, muted: bool) {
+    pub(super) fn volume(&self, volume: i32) {
         let state = self.state.borrow();
         if self.software_only || state.fallback {
-            self.sender.send(Command::Controls { paused, muted });
+            self.sender.send(Command::Volume(volume));
         } else if let Some(stream) = &state.stream {
             if state.request.as_ref().is_some_and(|r| r.id == stream.id) {
-                stream.player.set_mute(muted);
-                stream.player.set_pause(paused);
+                stream.player.set_volume(volume);
             }
+        }
+    }
+
+    pub(super) fn seek(&self, position: i32, paused: bool) {
+        let mut state = self.state.borrow_mut();
+        if self.software_only || state.fallback {
+            self.sender.send(Command::Seek(position, paused));
+            return;
+        }
+        let Some(id) = state.request.as_ref().map(|r| r.id) else {
+            return;
+        };
+        if let Some(stream) = state.stream.as_mut().filter(|s| s.id == id) {
+            // mpv can emit a redraw for the old frame before the actual seek
+            // finishes. Keep servicing render notifications until resume.
+            stream.paused_seek = paused;
+            stream.player.seek_ms(position);
+        }
+    }
+
+    pub(super) fn controls(&self, paused: bool, muted: bool) {
+        let mut state = self.state.borrow_mut();
+        if self.software_only || state.fallback {
+            self.sender.send(Command::Controls { paused, muted });
+            return;
+        }
+        let Some(id) = state.request.as_ref().map(|r| r.id) else {
+            return;
+        };
+        if let Some(stream) = state.stream.as_mut().filter(|s| s.id == id) {
+            if !paused {
+                stream.paused_seek = false;
+            }
+            stream.player.set_mute(muted);
+            stream.player.set_pause(paused);
         }
     }
 
     pub(super) fn select(&self, app: &Trial, id: u64, path: Option<PathBuf>) {
         let mut state = self.state.borrow_mut();
         if self.software_only {
-            self.sender
-                .send(path.map_or(Command::Close, |path| Command::Open(id, path)));
+            self.sender.send(path.map_or(Command::Close, |path| {
+                Command::Open(id, path, app.global::<crate::VideoControls>().get_volume())
+            }));
             return;
         }
         // A bad file must not disable GPU output for subsequent previews.

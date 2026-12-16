@@ -176,6 +176,26 @@ pub fn unknown(id: &str) -> Option<&str> {
 
 const UNAVAILABLE: &str = "닮은 작가 추천을 불러오지 못했어요.";
 
+#[cfg(feature = "home-account")]
+pub fn refresh_ranking(root: &Path, writer: &Editor) -> Result<bool, &'static str> {
+    let path = style_root(root)?.join(".cache/artist-style/features.sqlite");
+    if !path.try_exists().map_err(|_| UNAVAILABLE)? {
+        return Ok(false);
+    }
+    let (cache, _guards) = crate::library::open_database(&path)?;
+    // Imported features are optional. A snapshot with only suggestions is
+    // still readable but cannot be used as the input to a new ranking.
+    let ready = cache.query_row(
+        "SELECT count(*)=2 FROM sqlite_master WHERE type='table' AND name IN ('features','meta')",
+        [], |r| r.get::<_,bool>(0)
+    ).map_err(|_| UNAVAILABLE)?;
+    drop(cache);
+    if !ready {
+        return Ok(false);
+    }
+    writer.inner.refresh_artist_style()
+}
+
 fn style_root(path: &Path) -> Result<std::path::PathBuf, &'static str> {
     if !crate::library::local(path) {
         return Err(UNAVAILABLE);

@@ -160,6 +160,43 @@ pub fn attach(
         }
     });
     let weak = app.as_weak();
+    // Refresh only this tile. A whole-page reload would drop the current
+    // selection and repeatedly disturb the scroll position on large imports.
+    if let Images::Catalog(rows) = &source {
+        let (items, wanted, send, visibility) = (
+            rows.clone(),
+            wanted.clone(),
+            send.clone(),
+            visibility.clone(),
+        );
+        let owner = app.as_weak();
+        app.on_video_prepared(move |id, state, path| {
+            let app = owner.unwrap();
+            if app.get_session() != session || !matches!(state, 0 | 3) {
+                return;
+            }
+            let index = {
+                let Ok(mut rows) = items.write() else {
+                    return;
+                };
+                let Some((i, row)) = rows
+                    .iter_mut()
+                    .enumerate()
+                    .find(|(_, row)| row.id == id.as_str() && matches!(row.preparation, 1 | 2))
+                else {
+                    return;
+                };
+                row.thumbnail = PathBuf::from(path.as_str());
+                row.preparation = state;
+                i
+            };
+            app.get_video_states().set_row_data(index, state);
+            if state == 0 && !hidden(&app, index as i32) && wanted.lock().unwrap().contains(&index)
+            {
+                let _ = send.send((visibility.load(Ordering::Relaxed), index));
+            }
+        });
+    }
     // Preserve the gallery anchor while the viewer travels beyond its date group.
     app.on_preload(move |day| {
         let app = weak.unwrap();

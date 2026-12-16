@@ -80,7 +80,7 @@ pub struct Item {
 
 // All callers use absolute paths assembled under the canonical root. Reject
 // redirects even within the library, including to a different asset's bytes.
-fn checked_file(path: &Path) -> io::Result<File> {
+pub(super) fn checked_file(path: &Path) -> io::Result<File> {
     if fs::canonicalize(path)? != path {
         return Err(io::ErrorKind::PermissionDenied.into());
     }
@@ -101,6 +101,22 @@ fn checked_file(path: &Path) -> io::Result<File> {
 }
 
 impl Item {
+    // Match the desktop video derivative layout. Only use the checked poster
+    // directory of a ready catalog item, never a path supplied by the UI.
+    pub fn scrub_frame(&self, ratio: f32) -> Option<PathBuf> {
+        if self.preparation != 0 || !(0.0..=1.0).contains(&ratio) {
+            return None;
+        }
+        let frames = self.duration_ms?.div_ceil(1000).clamp(1, 240);
+        let index = (ratio * (frames - 1) as f32).round() as u32;
+        Some(
+            self.thumbnail
+                .parent()?
+                .join("scrub")
+                .join(format!("{index:03}.webp")),
+        )
+    }
+
     pub fn video_file(&self) -> Option<(PathBuf, File)> {
         self.duration_ms?;
         let file = picks::video_file(&self.original)?;
@@ -513,6 +529,22 @@ fn item_columns() -> String {
                      (SELECT duration_ms FROM video_assets WHERE asset_id=asset.id) END,
                 asset.thumbnail_relative_path, asset.source_url"
     )
+}
+
+#[cfg(feature = "home-account")]
+pub fn video_update(root: &Path, id: &str) -> Option<Item> {
+    let root = local_root(root).ok()?;
+    let (db, _guards) = open(&root).ok()?;
+    db.query_row(
+        &format!(
+            "SELECT {} FROM assets asset WHERE asset.id=?1 AND asset.media_kind='video' AND {}",
+            listing_columns(),
+            listing_eligibility(false)
+        ),
+        [id],
+        |row| read_item(&root, row),
+    )
+    .ok()
 }
 
 fn listing_columns() -> String {

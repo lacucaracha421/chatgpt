@@ -54,11 +54,12 @@ export struct Day {
 }
 
 import { Action, Toolbar } from "controls.slint";
-import { ViewerControls } from "viewer_controls.slint";
+import { ViewerControls, VideoControls } from "viewer_controls.slint";
+export { VideoControls }
 
 export component Trial inherits Window {
     no-frame: true;
-    resize-border-width: self.maximized ? 0px : 5px;
+    resize-border-width: self.maximized || VideoControls.expanded ? 0px : 5px;
     title: library && !allow-asset-edit ? "Lakomics    /    에셋    ·    읽기 전용" : "Lakomics    /    에셋    ·    Rust";
     preferred-width: 1280px;
     preferred-height: 800px;
@@ -129,6 +130,7 @@ export component Trial inherits Window {
     in property <string> query;
     in property <[bool]> likes;
     in property <bool> allow-asset-edit;
+    in property <bool> auto-assets;
     in property <[string]> creator-fields;
     in property <bool> folder-saving;
     changed allow-asset-edit => {
@@ -750,6 +752,7 @@ export component Trial inherits Window {
     in property <int> masked-index: -1;
     in property <[string]> video-lengths;
     in property <[int]> video-states;
+    callback video-prepared(string, int, string);
     in-out property <bool> private-mode;
     callback privacy-changed(bool);
     out property <bool> hidden-item: private-mode || (current >= 0 && current == masked-index);
@@ -894,6 +897,7 @@ export component Trial inherits Window {
         shelf.close-menu();
         close-work();
         confirm-sync = false;
+        leave-fullscreen();
         private-mode = !private-mode;
         if board-open && private-mode {
             Board.confirm = false;
@@ -915,9 +919,13 @@ export component Trial inherits Window {
         if (video) { play-video(!private-mode); }
         keys.focus();
     }
+    function leave-fullscreen() {
+        if VideoControls.expanded {VideoControls.expand(false);}
+    }
     public function open-at(index: int) {
         pending-next = false;
         if (!works-open && !work-dialog && !home-open && !overview-open && index >= 0 && index < total && !loading && !catalog-error) {
+            leave-fullscreen();
             scroll-to(offset);
             cancel-peek();
             menu-index = -1;
@@ -938,6 +946,7 @@ export component Trial inherits Window {
         }
     }
     public function close-viewer() {
+        leave-fullscreen();
         pending-next = false;
         refreshed = false;
         viewer.cancel-edit();
@@ -1079,6 +1088,7 @@ export component Trial inherits Window {
         else if (peek-id >= 0 || hover-video >= 0) { cancel-peek(); }
         else if (editing) { viewer.cancel-edit(); keys.focus(); }
         else if viewer.menu-open {viewer.dismiss-menu();}
+        else if VideoControls.expanded {leave-fullscreen();}
         else if (current >= 0 && info-open) { toggle-info(); }
         else if (current >= 0) { close-viewer(); }
         else if (group-index.editing) { keys.focus(); }
@@ -1189,7 +1199,7 @@ export component Trial inherits Window {
                 if (root.private-mode) {return reject;}
                 return overview.handle-key(event.text);
             }
-            if (event.text == "i" || event.text == "I") { root.toggle-info(); return accept; }
+            if (event.text == "i" || event.text == "I") { root.leave-fullscreen(); root.toggle-info(); return accept; }
             if (root.menu-index >= 0) {
                 if (event.text == Key.Return) { root.open-at(root.menu-index); }
                 root.menu-index = -1;
@@ -1198,6 +1208,11 @@ export component Trial inherits Window {
             if (root.current >= 0) {
                 if (event.text == Key.Tab) { root.strip-on = !root.strip-on; return accept; }
                 if (event.text == Key.Escape) { root.navigate-back(); return accept; }
+                if root.video && !root.hidden-item && !event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta
+                    && (event.text == Key.RightArrow || event.text == Key.LeftArrow) {
+                    viewer.jump(event.text == Key.RightArrow ? 5000 : -5000);
+                    return accept;
+                }
                 if (event.text == Key.RightArrow) { root.go-to-position(root.viewer-position + 1); return accept; }
                 if (event.text == Key.LeftArrow) { root.go-to-position(root.viewer-position - 1); return accept; }
                 if (root.hidden-item) { return reject; }
@@ -1728,7 +1743,7 @@ export component Trial inherits Window {
         }
     }
     viewer := ViewerControls {
-        x: 0px; y: 0px; width: root.width - root.dock-width; height: root.height;
+        x: 0px; y: 0px; width: root.width - (VideoControls.expanded ? 0px : root.dock-width); height: root.height;
         visible: root.current >= 0;
         loaded: root.loaded;
         current: root.viewer-position; total: root.viewer-total;
@@ -1766,7 +1781,7 @@ export component Trial inherits Window {
     if Metadata.editing: TouchArea {
         scroll-event(_) => {return accept;}
     }
-    if !root.works-open && !root.home-open && !root.overview-open && root.dock-width > 0px: Inspector {
+    if !root.works-open && !root.home-open && !root.overview-open && !VideoControls.expanded && root.dock-width > 0px: Inspector {
         x: root.width - root.dock-width; y: root.current >= 0 ? 0px : 52px;
         width: root.dock-width; height: root.height - self.y;
         library: root.library;

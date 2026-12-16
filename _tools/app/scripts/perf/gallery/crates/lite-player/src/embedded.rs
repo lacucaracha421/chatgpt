@@ -180,6 +180,7 @@ pub struct EmbeddedPlayer {
     loaded: bool,
     audio: bool,
     position_ms: Option<i32>,
+    duration_ms: Option<i32>,
     gl: Option<gl::State>,
     _signal: Arc<Signal>,
 }
@@ -241,6 +242,7 @@ impl EmbeddedPlayer {
         };
         // Keep the GL thread free of synchronous property reads, even while paused.
         player.observe(super::PROP_TIME_POS, "time-pos", super::MPV_FORMAT_DOUBLE);
+        player.observe(super::PROP_DURATION, "duration", super::MPV_FORMAT_DOUBLE);
         let mut ctx = null_mut();
         let gl = init.as_ref().map(|_| gl::State::new(&player)).transpose()?;
         let kind = if gl.is_some() { c"opengl" } else { c"sw" };
@@ -271,6 +273,7 @@ impl EmbeddedPlayer {
             loaded: false,
             audio: false,
             position_ms: None,
+            duration_ms: None,
             gl,
             _signal: signal,
         })
@@ -324,6 +327,32 @@ impl EmbeddedPlayer {
         }
     }
 
+    /// Seek within this clip. The GL thread only submits commands, never waits
+    /// for the decoder to acknowledge a frame.
+    pub fn seek_ms(&self, position: i32) {
+        let Some(duration) = self.duration_ms else {
+            return;
+        };
+        // Seeking to EOF would immediately loop to the start.
+        let seconds = position.clamp(0, duration.saturating_sub(1)) as f64 / 1000.;
+        let seconds = format!("{seconds:.3}");
+        let args = ["seek", seconds.as_str(), "absolute+exact"];
+        if let Some(gl) = &self.gl {
+            gl.command(&self.player, &args);
+        } else {
+            self.player.command(&args);
+        }
+    }
+
+    pub fn set_volume(&self, volume: i32) {
+        let percent = volume.clamp(0, 100);
+        if let Some(gl) = &self.gl {
+            gl.command(&self.player, &["set", "volume", &percent.to_string()]);
+        } else {
+            self.player.set_volume(f64::from(percent));
+        }
+    }
+
     pub fn stop(&mut self) {
         if let Some(gl) = &mut self.gl {
             gl.stop(&self.player);
@@ -333,6 +362,7 @@ impl EmbeddedPlayer {
         }
         self.loaded = false;
         self.position_ms = None;
+        self.duration_ms = None;
         self.audio = false;
     }
 
@@ -361,6 +391,10 @@ impl EmbeddedPlayer {
         self.position_ms
     }
 
+    pub fn duration_ms(&self) -> Option<i32> {
+        self.duration_ms
+    }
+
     pub fn audio_available(&self) -> bool {
         self.audio
     }
@@ -385,6 +419,9 @@ impl EmbeddedPlayer {
                 MpvUpdate::PlaybackError(code) => return Err(format!("동영상 재생 실패 ({code})")),
                 MpvUpdate::TimePos(seconds) if seconds.is_finite() && seconds >= 0. => {
                     self.position_ms = Some((seconds * 1000.).round() as i32);
+                }
+                MpvUpdate::Duration(seconds) if seconds.is_finite() && seconds > 0. => {
+                    self.duration_ms = Some(((seconds * 1000.).round() as i32).max(1));
                 }
                 MpvUpdate::FileLoaded => {
                     if let Some(gl) = &self.gl {

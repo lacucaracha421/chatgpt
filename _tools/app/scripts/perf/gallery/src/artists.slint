@@ -27,6 +27,9 @@ export global ArtistHub {
     in property <bool> style-busy;
     in-out property <bool> style-confirm;
     callback style-count-refresh();
+    callback refresh-ranking();
+    in property <bool> ranking;
+    in property <bool> ranking-ready;
     callback open-styles();
     callback clear-styles();
     callback style-move(int, int);
@@ -178,9 +181,13 @@ component StyleSheet inherits Rectangle {
     background:Graphite.panel;
     TouchArea {scroll-event(_)=>{return accept;}}
     Text {
-        x:18px;y:10px;height:38px;width:parent.width - 90px;vertical-alignment:center;
+        x:18px;y:10px;height:38px;width:parent.width - (ArtistHub.ranking-ready ? 220px : 90px);vertical-alignment:center;
         text:"닮은 작가 추천  "+(root.count>0 ? ArtistHub.style-total+"장 · "+root.count+"명":"");
         font-size:Graphite.heading; font-weight:600; color:Graphite.ink;overflow:elide;
+    }
+    if ArtistHub.ranking-ready: Action {
+        x:parent.width - 192px;y:12px;width:128px;height:32px;label:"새 추천 보기";
+        enabled:!root.blocked;trigger=>{ArtistHub.open-styles();} shortcut(e)=>{root.shortcut(e)}
     }
     Action {
         x:parent.width - 50px;y:12px;width:34px;height:32px;
@@ -189,7 +196,7 @@ component StyleSheet inherits Rectangle {
     }
     Rectangle {y:56px;height:1px;background:Graphite.border;}
     if !root.has-group: Text {
-        text:ArtistHub.style-busy ? "추천을 불러오는 중…" : ArtistHub.problem!="" ? ArtistHub.problem : "추천 이미지가 없습니다";
+        text:ArtistHub.style-busy ? "추천을 불러오는 중…" : ArtistHub.problem!="" ? ArtistHub.problem : ArtistHub.ranking ? "닮은 작가를 계산하는 중…" : "추천 이미지가 없습니다";
         color:ArtistHub.problem!="" ? Graphite.danger : Graphite.secondary;
         horizontal-alignment:center;vertical-alignment:center;
     }
@@ -277,7 +284,7 @@ component StyleSheet inherits Rectangle {
                 }
             }
             Text {x:0px;y:parent.height - 84px;height:34px;width:parent.width;vertical-alignment:center;
-                text:ArtistHub.problem!="" ? ArtistHub.problem : ArtistHub.style-busy ? "추천을 불러오는 중…" : "";
+                text:ArtistHub.problem!="" ? ArtistHub.problem : ArtistHub.style-busy ? "추천을 불러오는 중…" : ArtistHub.ranking ? "닮은 작가를 계산하는 중…" : "";
                 color:ArtistHub.problem!="" ? Graphite.danger : Graphite.muted;overflow:elide;}
             if ArtistHub.editable: HorizontalLayout {
                 x:0px;y:parent.height - 42px;height:34px;spacing:5px;

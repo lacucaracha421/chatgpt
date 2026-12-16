@@ -96,6 +96,7 @@ struct State {
     scratch: Option<Notes>,
     account_epoch: usize,
     edit: editor::Session,
+    asset_writer: Rc<RefCell<Option<Arc<super::home_notes::Editor>>>>,
     board: board::Session,
     // Snapshot reads and selected-day previews have independent lifetimes.
     loaded: bool,
@@ -567,11 +568,13 @@ pub fn attach(
     } else {
         calendar::sample_date(0)
     };
+    let asset_writer = Rc::new(RefCell::new(None));
     let state = Rc::new(RefCell::new(State {
         notes: Notes::new(root.is_none()),
         scratch: None,
         account_epoch: 0,
         edit: Default::default(),
+        asset_writer: asset_writer.clone(),
         board: Default::default(),
         root,
         fixture,
@@ -591,9 +594,13 @@ pub fn attach(
     editor::attach(app, &state);
     board::attach(app, &state);
     let shared = state.clone();
-    crate::asset_actions::attach(app, state.borrow().root.clone(), references, move || {
-        shared.borrow().edit.writer.clone()
-    });
+    crate::asset_actions::attach(
+        app,
+        state.borrow().root.clone(),
+        references,
+        move || shared.borrow().edit.writer.clone(),
+        asset_writer,
+    );
     let weak = app.as_weak();
     let financial = state.clone();
     app.on_toggle_amounts(move || {

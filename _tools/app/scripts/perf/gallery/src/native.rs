@@ -1,6 +1,8 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod audio;
+#[cfg(feature = "home-account")]
+mod background;
 mod bench;
 mod calendar;
 mod finance;
@@ -50,10 +52,18 @@ use slint::ComponentHandle;
 use std::path::PathBuf;
 mod scenario;
 
-slint::slint! { #[edition = "1.19"] export { Organizer, OrganizeOption, StyleImage, Recovery, RecoveryRow, Similarity, TrashHub, TrashItem, SeriesHub, SeriesCard, SeriesOption, ArtistHub, ViewerActions, ViewerLine, AssetActions, Management, Transfer, Metadata, InspectorData, WorkLink, Board, NoteUI, NoteTask, NoteTile, NoteScope, Finance, FinanceRow, Trial, ReviewState, AlbumCard, MangaPick, Tile, Day, Detail, Folder, TreeRow, IndexTree, Group, Facts, MatchRow, PostImage, TagChip, TagFilter, CalendarDay, DayPreview, AttentionRow, ReleaseRow, WorkTile, WorkInfo, WorkFact, MonthView, HomeAction } from "src/ui.slint"; }
+slint::slint! { #[edition = "1.19"] export { VideoControls, Organizer, OrganizeOption, StyleImage, Recovery, RecoveryRow, Similarity, TrashHub, TrashItem, SeriesHub, SeriesCard, SeriesOption, ArtistHub, ViewerActions, ViewerLine, AssetActions, Management, Transfer, Metadata, InspectorData, WorkLink, Board, NoteUI, NoteTask, NoteTile, NoteScope, Finance, FinanceRow, Trial, ReviewState, AlbumCard, MangaPick, Tile, Day, Detail, Folder, TreeRow, IndexTree, Group, Facts, MatchRow, PostImage, TagChip, TagFilter, CalendarDay, DayPreview, AttentionRow, ReleaseRow, WorkTile, WorkInfo, WorkFact, MonthView, HomeAction } from "src/ui.slint"; }
 
 fn main() -> Result<(), slint::PlatformError> {
     let app = Trial::new()?;
+    let weak = app.as_weak();
+    app.global::<VideoControls>().on_expand(move |expand| {
+        if let Some(app) = weak.upgrade() {
+            app.window().set_fullscreen(expand);
+            app.global::<VideoControls>()
+                .set_expanded(app.window().is_fullscreen());
+        }
+    });
     index_tree::attach(&app);
     selection::attach(&app);
     related::bind_filters(&app);
@@ -105,6 +115,7 @@ fn main() -> Result<(), slint::PlatformError> {
                 app.set_allow_asset_edit(writable);
             }
         }
+        app.set_auto_assets(writable && app.get_allow_asset_edit());
         #[cfg(windows)]
         let _playback = video::attach(&app, None, decoder);
         return live::run(&app, root, mode == Some("--library-check"));

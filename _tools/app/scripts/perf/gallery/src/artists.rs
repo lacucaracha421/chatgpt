@@ -57,9 +57,15 @@ pub fn attach(
         let app = weak.unwrap();
         let ui = app.global::<ArtistHub>();
         let scope = artist_data::unknown(&id).unwrap_or_default();
+        if ui.get_unknown_scope() != scope {
+            ui.set_style_count(0);
+        }
         ui.set_unknown_scope(scope.into());
         ui.set_styles_only(!scope.is_empty() && id.starts_with("style:"));
         ui.invoke_style_count_refresh();
+        if !scope.is_empty() {
+            ui.invoke_refresh_ranking();
+        }
         let row = ui.get_artists().iter().find(|a| a.id == id);
         if let Some(group) = &row {
             if app.get_area() == 1 && !app.get_private_mode() {

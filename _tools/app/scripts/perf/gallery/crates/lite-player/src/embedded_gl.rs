@@ -45,7 +45,8 @@ pub(super) const SKIP_RENDERING: c_int = 13;
 const GET_PROPERTY_REPLY: c_int = 3;
 const COMMAND_REPLY: c_int = 5;
 const VIDEO: u64 = 1;
-const AUDIO: u64 = 2;
+// Keep observers distinct from PROP_TIME_POS and PROP_DURATION.
+const AUDIO: u64 = 8;
 const WIDTH: u64 = 3;
 const HEIGHT: u64 = 4;
 const SOURCE_WIDTH: u64 = 5;
@@ -179,7 +180,7 @@ impl State {
         })
     }
 
-    fn command(&self, player: &MpvPlayer, args: &[&str]) {
+    pub(super) fn command(&self, player: &MpvPlayer, args: &[&str]) {
         // All dynamic arguments are validated paths or trusted option values.
         let strings: Vec<_> = args.iter().map(|arg| CString::new(*arg).unwrap()).collect();
         let mut argv: Vec<_> = strings.iter().map(|s| s.as_ptr()).collect();

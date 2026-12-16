@@ -217,11 +217,20 @@ pub fn bind(
     app.on_read_facts(move |index| {
         let app = weak.unwrap();
         let ticket = version.fetch_add(1, Ordering::Relaxed) + 1;
-        related::clear(&app, &group);
-        app.set_copied(false);
-        app.set_creator_fields(Default::default());
-        app.set_facts_owner(-1);
-        app.set_facts(Default::default());
+        // A new binding resets facts_owner before any catalog replacement.
+        // Keep the same item's dock visible during an in-place ranking refresh.
+        let same_item = index >= 0
+            && index == app.get_facts_owner()
+            && index == app.get_facts_index()
+            && !app.get_private_mode()
+            && !app.get_safe_only();
+        if !same_item {
+            related::clear(&app, &group);
+            app.set_copied(false);
+            app.set_creator_fields(Default::default());
+            app.set_facts_owner(-1);
+            app.set_facts(Default::default());
+        }
         app.set_facts_failed(false);
         if index < 0 || app.get_facts_index() != index {
             return;
@@ -350,11 +359,19 @@ pub fn bind(
                                 .on_open_reference(|_| {});
                         }
                         app.set_facts(facts);
+                        if app.get_facts().artist_id.is_empty() && app.get_allow_asset_edit() {
+                            app.global::<crate::ArtistHub>().invoke_refresh_ranking();
+                        }
                         if let Some(data) = related {
                             data.install(&app, &group, (&items, index as usize), None, pending);
                         }
                     }
-                    Err(_) => app.set_facts_failed(true),
+                    Err(_) => {
+                        related::clear(&app, &group);
+                        app.set_creator_fields(Default::default());
+                        app.set_facts(Default::default());
+                        app.set_facts_failed(true);
+                    }
                 }
                 app.set_facts_owner(index);
             })

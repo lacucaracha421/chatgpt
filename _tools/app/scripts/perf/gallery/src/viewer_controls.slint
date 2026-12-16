@@ -4,6 +4,66 @@ import { ViewerActions, ViewerNotes } from "viewer_actions.slint";
 import { AssetActions } from "asset_actions.slint";
 import { Filmstrip } from "filmstrip.slint";
 
+export global VideoControls {
+    in property <int> duration-ms;
+    in property <int> position-ms;
+    in-out property <int> volume: 100;
+    in property <bool> expanded;
+    in property <image> preview;
+    callback seek(int);
+    callback set-volume(int);
+    callback expand(bool);
+    callback scrub(int,float);
+    pure function two(n: int) -> string {return (n < 10 ? "0" : "") + n;}
+    public pure function time(ms: int) -> string {
+        let s = floor(max(ms,0) / 1000);
+        let m = floor(s / 60);
+        return (m >= 60 ? floor(m / 60) + ":" + two(mod(m,60)) : "" + m) + ":" + two(mod(s,60));
+    }
+}
+
+component PlayerRange inherits Rectangle {
+    in property <float> ratio;
+    in property <string> label;
+    in property <bool> available: true;
+    in property <bool> scrubbing;
+    out property <bool> engaged: hit.pressed || hit.has-hover;
+    out property <bool> dragging: hit.pressed;
+    out property <float> pointer: clamp((hit.mouse-x - 7px) / max(1px,self.width - 14px), 0, 1);
+    private property <float> shown: dragging ? pointer : clamp(ratio,0,1);
+    callback update(float);
+    accessible-role: slider;
+    accessible-label: label;
+    accessible-value: round(shown * 100) + "%";
+    // While dragging, coalesce decoder requests. Always land exactly at release.
+    private property <bool> pending;
+    changed pointer => {if scrubbing && dragging {pending = true;}}
+    Timer {
+        interval:100ms; running:root.scrubbing && root.dragging;
+        triggered=>{if root.pending {root.pending=false;root.update(root.pointer);}}
+    }
+    bar := Rectangle {
+        x: 7px; width: parent.width - 14px; height: 4px; border-radius: 2px; background: #ffffff42;
+        Rectangle {x:0px; width: parent.width * root.shown; border-radius: 2px; background: Graphite.orange;}
+    }
+    if available: Rectangle {
+        width: root.engaged ? 14px : 12px; height: self.width; border-radius: self.width / 2;
+        x: bar.x + bar.width * root.shown - self.width / 2;
+        background: Graphite.orange;
+    }
+    hit := TouchArea {
+        enabled: root.available;
+        mouse-cursor: MouseCursor.pointer;
+        pointer-event(e) => {
+            if e.button == PointerEventButton.left && e.kind == (root.scrubbing ? PointerEventKind.up : PointerEventKind.down) {
+                root.pending = false;
+                root.update(root.pointer);
+            }
+        }
+        moved => { if self.pressed && !root.scrubbing {root.update(root.pointer);} }
+    }
+}
+
 // The image remains the same size as each independent overlay comes and goes.
 component ViewerButton inherits Rectangle {
     in property <string> label;
@@ -114,12 +174,14 @@ export component ViewerControls inherits Rectangle {
         ViewerActions.read(text-id);
     }
     changed item => {
+        VideoControls.scrub(-1,-1);
+        reveal();
         poster-menu = false;
         ViewerActions.message = "";
         if item < 0 {ViewerActions.expanded = false;}
     }
     changed hidden-item => {
-        if hidden-item {dismiss-menu(); ViewerActions.expanded = false;}
+        if hidden-item {VideoControls.scrub(-1,-1); dismiss-menu(); ViewerActions.expanded = false;}
     }
     in property <bool> refreshed;
     in property <bool> info-open;
@@ -139,16 +201,27 @@ export component ViewerControls inherits Rectangle {
     private property <int> item: current < 0 ? -1 : order.length > 0 ? order[current] : current;
     private property <bool> video: item >= 0 && video-lengths[item] != "" && !hidden-item;
     private property <bool> playing: video && !paused && !video-error;
+    idle := Timer {running:false; interval:1800ms; triggered=>{self.running=false;}}
+    function reveal() {
+        if video {idle.running=true; idle.restart();}
+    }
+    public function jump(delta:int) {
+        if VideoControls.duration-ms > 0 && !video-error {
+            VideoControls.seek(clamp(VideoControls.position-ms + delta,0,VideoControls.duration-ms - 1));
+            reveal();
+        }
+    }
+    changed playing => { if playing { reveal(); } }
     // Mirror the PC viewerZones sizes, including minimums for the docked stage.
     private property <bool> pointing: stage.has-hover && !stage.pressed;
     private property <length> side-zone: max(96px, self.width * 0.12);
-    private property <bool> show-top: editing || refreshed || (!playing && pointing && stage.mouse-y <= max(96px, self.height * 0.15));
+    private property <bool> show-top: !VideoControls.expanded && (editing || refreshed || (!playing && pointing && stage.mouse-y <= max(96px, self.height * 0.15)));
     private property <bool> near-bottom: pointing && self.height - stage.mouse-y <= max(210px, self.height * 0.15);
-    private property <bool> allow-strip: current >= 0 && total > 1 && strip-on && zoom == 1 && !hidden-item;
+    private property <bool> allow-strip: !VideoControls.expanded && current >= 0 && total > 1 && strip-on && zoom == 1 && !hidden-item;
     private property <bool> dragging-strip;
     changed allow-strip => { if !allow-strip { dragging-strip = false; } }
     out property <bool> strip-visible: allow-strip && !playing && (video || near-bottom || dragging-strip);
-    private property <length> edge-bottom: (allow-strip ? 154px : 0px) + (video ? 72px : 0px);
+    private property <length> edge-bottom: (allow-strip ? 154px : 0px) + (video ? 104px : 0px);
 
     background: #0b0b0b;
     clip: true;
@@ -183,12 +256,14 @@ export component ViewerControls inherits Rectangle {
             if (e.kind == PointerEventKind.down) { start-x = self.mouse-x - root.dx; start-y = self.mouse-y - root.dy; }
         }
         moved => {
+            root.reveal();
             if (self.pressed && root.zoom > 1) {
                 root.dx = clamp(self.mouse-x - start-x, -self.width * (root.zoom - 1) / 2, self.width * (root.zoom - 1) / 2);
                 root.dy = clamp(self.mouse-y - start-y, -self.height * (root.zoom - 1) / 2, self.height * (root.zoom - 1) / 2);
             }
         }
         scroll-event(e) => {
+            if VideoControls.expanded { return accept; }
             if (e.modifiers.control) {
                 let before = root.zoom;
                 root.magnify(Math.exp(e.delta-y / 500px));
@@ -209,13 +284,13 @@ export component ViewerControls inherits Rectangle {
         ViewerEdge {
             x: 0px; y: 56px; height: stage.height - self.y - root.edge-bottom;
             previous: true; reduced-motion: root.reduced-motion;
-            shown: root.current > 0 && !root.playing && root.pointing && stage.mouse-x <= root.side-zone;
+            shown: root.current > 0 && !VideoControls.expanded && !root.playing && root.pointing && stage.mouse-x <= root.side-zone;
             navigate => { root.open(root.current - 1); }
         }
         ViewerEdge {
             x: stage.width - self.width; y: 56px; height: stage.height - self.y - root.edge-bottom;
             reduced-motion: root.reduced-motion;
-            shown: (root.current + 1 < root.total || root.has-more) && !root.playing && root.pointing && stage.mouse-x >= stage.width - root.side-zone;
+            shown: (root.current + 1 < root.total || root.has-more) && !VideoControls.expanded && !root.playing && root.pointing && stage.mouse-x >= stage.width - root.side-zone;
             navigate => { root.open(root.current + 1); }
         }
 
@@ -231,21 +306,68 @@ export component ViewerControls inherits Rectangle {
         }
 
         if root.video && !root.video-error: Rectangle {
-            x: 16px; y: stage.height - self.height - (root.strip-visible ? 152px : 16px);
-            height: 40px; width: root.has-sound ? 84px : 40px;
-            background: #0b0b0bbd; border-radius: Graphite.control-radius;
-            visible: root.paused || root.near-bottom;
+            x: 16px; y: stage.height - self.height - (root.strip-visible ? 156px : 16px);
+            height: 76px; width: stage.width - 32px;
+            background: #171719ed; border-radius: Graphite.control-radius;
+            border-width: 1px; border-color: Graphite.strong;
+            visible: root.paused || idle.running || root.near-bottom || timeline.engaged || level.engaged;
+            TouchArea { moved => { root.reveal(); } }
+            timeline := PlayerRange {
+                x: 8px; y: 4px; width: parent.width - 16px; height: 25px;
+                label: "재생 위치"; scrubbing:true; available: VideoControls.duration-ms > 0;
+                ratio: VideoControls.position-ms / max(1,VideoControls.duration-ms);
+                update(f) => {
+                    VideoControls.seek(min(VideoControls.duration-ms - 1, round(f * VideoControls.duration-ms)));
+                    root.reveal();
+                }
+                private property <float> hover: self.engaged && self.available ? self.pointer : -1;
+                changed hover => {VideoControls.scrub(root.item,hover);}
+            }
+            if timeline.engaged && timeline.available: Rectangle {
+                width: VideoControls.preview.width > 0 ? 162px : 76px;
+                height: VideoControls.preview.width > 0 ? 118px : 26px;
+                x: clamp(timeline.x + timeline.width * timeline.pointer - self.width/2,0px,parent.width - self.width);
+                y: -self.height - 5px; background:#151518f5; border-radius:Graphite.mark-radius;
+                border-width:1px; border-color:Graphite.strong;
+                if VideoControls.preview.width > 0: Image {
+                    source: VideoControls.preview; x:1px;y:1px;width:160px;height:90px;image-fit:contain;
+                }
+                Text { text: VideoControls.time(round(timeline.pointer * VideoControls.duration-ms));
+                    y:parent.height - 25px; height:24px; horizontal-alignment:center; vertical-alignment:center;
+                    color:Graphite.ink; font-size:Graphite.meta; }
+            }
             ViewerButton {
-                x: 2px; y: 2px;
-                label: root.paused ? "재생" : "일시 정지";
+                x: 8px; y: 32px; label: root.paused ? "재생" : "일시 정지";
                 icon: root.paused ? "M7 4 L20 12 L7 20 Z" : "M7 4 H10 V20 H7 Z M14 4 H17 V20 H14 Z";
-                trigger => { root.paused = !root.paused; }
+                trigger => { root.paused = !root.paused; root.reveal(); }
+            }
+            Text {
+                x: 52px; y: 32px; width: 144px; height:36px; vertical-alignment:center;
+                text: VideoControls.time(timeline.dragging ? round(timeline.pointer * VideoControls.duration-ms) : VideoControls.position-ms)
+                    + " / " + VideoControls.time(VideoControls.duration-ms);
+                font-size: Graphite.label; color: Graphite.ink;
             }
             if root.has-sound: ViewerButton {
-                x: 46px; y: 2px;
-                label: root.audio-error ? "소리 오류" : root.sound-on ? "소리 끄기" : "소리 켜기";
-                icon: "M3 9 H7 L12 5 V19 L7 15 H3 Z " + (root.audio-error ? "M18 6 V14 M18 16 V18" : root.sound-on ? "M15 8 Q19 12 15 16 M18 5 Q25 12 18 19" : "M16 9 L22 15 M16 15 L22 9");
-                trigger => { root.sound-on = !root.sound-on; }
+                x: 198px; y: 32px;
+                label: root.audio-error ? "소리 오류" : root.sound-on ? "음소거" : "음소거 해제";
+                icon: "M3 9 H7 L12 5 V19 L7 15 H3 Z " + (root.audio-error ? "M18 6 V14 M18 16 V18" : root.sound-on && VideoControls.volume>0 ? "M15 8 Q19 12 15 16 M18 5 Q25 12 18 19" : "M16 9 L22 15 M16 15 L22 9");
+                trigger => { root.sound-on = !root.sound-on; root.reveal(); }
+            }
+            level := PlayerRange {
+                visible:root.has-sound;
+                x:240px;y:32px;height:36px;width:108px; label:"음량";
+                ratio:VideoControls.volume / 100;
+                update(f) => {
+                    VideoControls.set-volume(round(f * 20) * 5);
+                    root.sound-on = true;
+                    root.reveal();
+                }
+            }
+            ViewerButton {
+                x:parent.width - 44px;y:32px;
+                label:VideoControls.expanded ? "전체 화면 종료" : "전체 화면";
+                icon:VideoControls.expanded ? "M3 9H9V3 M15 3V9H21 M3 15H9V21 M15 21V15H21" : "M3 9V3H9 M15 3H21V9 M3 15V21H9 M15 21H21V15";
+                trigger=>{VideoControls.expand(!VideoControls.expanded);root.reveal();}
             }
         }
 
