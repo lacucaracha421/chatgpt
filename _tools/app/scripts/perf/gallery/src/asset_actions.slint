@@ -94,7 +94,7 @@ export component AssetBar inherits Rectangle {
             max-width: !self.visible ? 0px : self.icon-only ? 36px : item.key=="character-remove" ? 158px :
                 item.key=="character-correct" ? 114px : item.key=="album-add" ? 108px : 94px;
             icon-only: root.compact || item.key=="artist" || item.key=="trash" || item.key=="all" || item.key=="clear";
-            label: item.name; icon: item.icon; active: item.key=="promote" || (item.key=="all" && root.count==root.total);
+            label: item.name; icon: item.icon; destructive: item.key=="trash"; active: item.key=="promote" || (item.key=="all" && root.count==root.total);
             trigger => {root.command(item.key);}
             shortcut(e) => {root.shortcut(e)}
         }
@@ -123,27 +123,30 @@ export component AssetMenu inherits Rectangle {
         {key:"trash",name:"휴지통으로",enabled:editable,icon:"M2 4H14 M6 2H10 M4 4L5 14H11L12 4 M7 6V12 M9 6V12"}
     ];
     pure function entry(i:int) -> int {return i==last ? 5 : compare ? (i==0 ? 4 : i - 1) : i;}
-    height: 48px + (last + 1)*32px; width: 170px;
+    height: 50px + (last + 1)*32px; width: 170px;
     background: Graphite.panel; border-color: Graphite.strong; border-width: 1px; border-radius: Graphite.dialog-radius;
     drop-shadow-blur: 16px; drop-shadow-offset-y: 5px; drop-shadow-color: #00000040;
     init => {keys.focus();}
     TouchArea {scroll-event(_) => {return accept;}}
-    Text {x:13px; y:4px; height:32px; text:root.count + "개";
+    Text {x:13px; y:4px; height:32px; text:root.count + "개 항목";
         vertical-alignment:center; color:Graphite.muted; font-size:Graphite.label; font-weight:600;}
     Rectangle {x:5px; width:root.width - 10px; height:1px; y:39px + root.last*32px; background:Graphite.border;}
     for i in (root.last + 1): Rectangle {
         private property <int> idx: root.entry(i);
         private property <bool> enabled: root.items[idx].enabled;
         x:5px; y:36px+i*32px+(i==root.last ? 8px : 0px); height:32px; width:parent.width - 10px;
-        background: hit.pressed ? Graphite.pressed : hit.has-hover || root.cursor==i ? Graphite.raised : transparent;
-        border-radius:Graphite.mark-radius; opacity:enabled ? 1 : 0.55;
+        background: !enabled || (root.cursor != i && !hit.pressed) ? transparent :
+            idx == 5 ? Graphite.danger.with-alpha(hit.pressed ? 0.19 : 0.11) :
+            hit.pressed ? Graphite.pressed : Graphite.hover;
+        border-radius:Graphite.control-radius; opacity:enabled ? 1 : 0.55;
         Path {x:8px; width:15px; height:15px; viewbox-width:16; viewbox-height:16; commands:root.items[parent.idx].icon;
             stroke:parent.idx==5 ? Graphite.danger : Graphite.secondary; stroke-width:1.3px; fill:transparent;}
         name := Text {x:31px; width:self.preferred-width; text:root.items[parent.idx].name; vertical-alignment:center;
             color:parent.idx==5 ? Graphite.danger : Graphite.ink; font-size:Graphite.body; font-weight:500;}
         if idx==1: Path {x:name.x+name.width+6px; width:12px; height:12px; viewbox-width:12; viewbox-height:12;
             commands:"M4 3L7 6L4 9"; stroke:Graphite.ink; stroke-width:1.4px; fill:transparent;}
-        hit := TouchArea {enabled:parent.enabled; accessible-role:button; accessible-label:name.text; mouse-cursor:pointer;
+        hit := TouchArea {enabled:parent.enabled; accessible-role:button; accessible-label:name.text; accessible-enabled:parent.enabled; mouse-cursor:pointer;
+            moved => {root.cursor = i;}
             accessible-action-default => {if self.enabled {root.command(root.items[parent.idx].key);}}
             clicked => {root.command(root.items[parent.idx].key);}
         }
@@ -154,7 +157,15 @@ export component AssetMenu inherits Rectangle {
             if e.text==Key.F8 {root.privacy();}
             else if e.text==Key.Escape {root.close();}
             else if e.text==Key.UpArrow || e.text==Key.DownArrow {
-                root.cursor = mod(root.cursor + (e.text==Key.UpArrow ? (root.cursor<0 ? -2 : -1) : 1)+root.last+1,root.last+1);
+                let up = e.text==Key.UpArrow;
+                let next = mod(root.cursor + (up ? (root.cursor<0 ? -2 : -1) : 1)+root.last+1,root.last+1);
+                // In read-only mode only Copy and Info are available.
+                let copy = root.compare ? 1 : 0;
+                if !root.editable {
+                    root.cursor = root.sources>0 && (root.cursor==copy+2 || (root.cursor<0 && !up)) ? copy : copy+2;
+                } else {
+                    root.cursor = root.items[root.entry(next)].enabled ? next : up ? (root.compare ? 0 : root.last) : next+1;
+                }
             }
             else if e.text==Key.Return || e.text==Key.Space {
                 if root.cursor<0 {root.command("view");}

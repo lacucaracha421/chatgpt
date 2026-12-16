@@ -1426,7 +1426,7 @@ export component Trial inherits Window {
         back => { if root.area == 4 {root.show-home(root.group-id);} else {root.navigate-back();} }
         global-search => {root.open-find();}
         folder: root.private-mode ? "" : root.overview-open && root.area == 1 ? ArtistHub.title : root.indexed || root.area == 4 ? root.group-name : root.folder-name;
-        direct-only: root.direct-only; series: root.in-series;
+        direct-only: root.direct-only; folder-filters: folder-shelf.selected != "";
         scope(direct) => { root.direct-only = direct; root.browse(root.query,root.favorite,root.oldest,0); }
         media: root.media-filter;
         sorting: root.sort-mode == 1 ? "오래된순" : root.sort-mode == 2 ? "좋아요순" : root.sort-mode == 3 ? "랜덤" : "";
@@ -1459,6 +1459,7 @@ export component Trial inherits Window {
         visible: root.grid-visible;
         x: grid.x; y: root.height - 35px; width: grid.width; height: 35px;
         columns <=> root.columns;
+        selected: root.private-mode ? 0 : root.marked-count;
         count: !root.library ? root.total : root.matching-count >= 0 ? root.matching-count :
             root.sidebar-counts.length > 0 ? root.sidebar-counts[0] : -1;
     }
@@ -1518,6 +1519,9 @@ export component Trial inherits Window {
         selected: root.grid-visible && root.area == 0 && !root.in-series && !root.private-mode ? root.folder-id : "";
         safe-only: root.safe-only; available: !root.loading && !root.folder-saving;
         editable: root.allow-asset-edit;
+        direct-only: root.direct-only; media: root.media-filter;
+        scope(direct) => {toolbar.cancel-search(); toolbar.scope(direct);}
+        select-media(i) => {toolbar.cancel-search(); toolbar.select-media(i);}
         new-series => {Management.new-series(root.folder-id);}
         pick(i) => {root.pick-folder(i);}
         shortcut(e) => {root.nav-key(e)}
@@ -1601,11 +1605,11 @@ export component Trial inherits Window {
                 }
                 private property <bool> checked: !root.private-mode && root.marks[index];
                 if checked: Rectangle {
-                    border-width: 3px; border-color: Graphite.accent; border-radius: Graphite.tile-radius; background: #d4d4da24;
+                    border-width: 3px; border-color: Graphite.accent; border-radius: Graphite.tile-radius;
                     Rectangle {width: parent.width - 6px; height: parent.height - 6px; border-width: 1px; border-color: Graphite.bg;}
                     Rectangle {
                         x: 0px; y: 0px; width: 22px; height: 22px;
-                        background: Graphite.orange; border-radius: Graphite.mark-radius;
+                        background: Graphite.orange; border-bottom-right-radius: Graphite.control-radius;
                         Path {
                             width: 14px; height: 14px; viewbox-width: 14; viewbox-height: 14;
                             stroke: #262425; stroke-width: 1.8px; fill: transparent; commands: "M2 7L5.5 10L12 3.5";

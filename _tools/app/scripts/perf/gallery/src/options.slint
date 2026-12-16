@@ -13,9 +13,9 @@ component Group inherits Rectangle {
     height: 60px;
     Text { x: 0px; height: 20px; y: 0px; text: root.heading; font-size: Graphite.meta; color: Graphite.faint; vertical-alignment: center; }
     SegmentTrack {
-        y: 26px; framed: true;
+        y: 28px; height: 32px; framed: true;
         for name[i] in root.names: Action {
-            y: 3px; height: Graphite.tool-height; width: (parent.width - 6px) / root.names.length;
+            y: 3px; height: parent.height - 6px; width: (parent.width - 6px) / root.names.length;
             x: 3px + i * self.width; checkable: true; enabled: root.enabled; busy: root.busy; active: root.selected == i;
             label: name; trigger => { root.pick(i); }
             shortcut(e) => { root.shortcut(e) }
@@ -39,7 +39,7 @@ component Toggle inherits Rectangle {
     border-radius: Graphite.control-radius;
     border-width: 2px; border-color: keys.has-focus ? Graphite.focus : transparent;
     background: !enabled ? transparent : hit.pressed ? Graphite.pressed : hit.has-hover ? Graphite.hover : transparent;
-    Text { x: 8px; text: root.label; color: Graphite.ink; vertical-alignment: center; font-size: Graphite.label; }
+    Text { x: 0px; text: root.label; color: Graphite.ink; vertical-alignment: center; font-size: Graphite.body; font-weight: 500; }
     if root.hint != "": Text {
         x: 88px; width: parent.width - 136px; text: root.hint; color: Graphite.secondary;
         font-size: Graphite.meta; horizontal-alignment: right; vertical-alignment: center; overflow: elide;
@@ -52,7 +52,7 @@ component Toggle inherits Rectangle {
         }
     }
     Rectangle {
-        x: parent.width - 40px; width: 32px; height: 18px; border-radius: 9px;
+        x: parent.width - 32px; width: 32px; height: 18px; border-radius: 9px;
         border-width: 1px; border-color: root.active ? Graphite.accent : Graphite.strong;
         background: root.active ? Graphite.accent : root.enabled && hit.has-hover ? Graphite.control-hover : Graphite.control;
         Rectangle { x: root.active ? 19px : 3px; width: 10px; height: 10px; border-radius: 5px; background: root.active ? Graphite.bg : Graphite.muted; }
@@ -79,7 +79,8 @@ export component Options inherits Rectangle {
     private property <bool> available: !private-mode;
     private property <bool> show-duration: media-filter != 1;
     private property <length> display-top: show-duration ? 356px : 272px;
-    background: Graphite.raised; border-color: Graphite.strong; border-width: 1px; border-radius: Graphite.dialog-radius;
+    drop-shadow-blur: 16px; drop-shadow-offset-y: 5px; drop-shadow-color: #00000040;
+    background: Graphite.panel; border-color: Graphite.strong; border-width: 1px; border-radius: Graphite.dialog-radius;
     height: display-top + 192px; width: 400px;
     TouchArea { scroll-event(_) => { return accept; } }
     Rectangle {
@@ -90,7 +91,7 @@ export component Options inherits Rectangle {
             shortcut(e) => { root.shortcut(e) }
         }
         Text {
-            y: 20px; height: 20px; text: "한 줄에 " + root.columns + "개";
+            x: 0px; width: parent.width; y: 20px; height: 20px; text: "한 줄에 " + root.columns + "개";
             horizontal-alignment: right; vertical-alignment: center; font-size: Graphite.meta; color: Graphite.muted;
         }
         if root.sort-mode == 3: Action {
@@ -144,14 +145,24 @@ export component Options inherits Rectangle {
 export component GalleryStatus inherits Rectangle {
     in-out property <int> columns;
     in property <int> count;
+    in property <int> selected;
     private property <bool> compact: self.width <= 460px;
     callback shortcut(KeyEvent) -> EventResult;
     background: Graphite.bg;
     Rectangle { y: 0px; height: 1px; background: Graphite.border; }
-    IndexCount {
-        x: (parent.width - self.width)/2;
-        width: self.preferred-width; value: root.count; suffix: "개 항목";
-        font-size: Graphite.meta; horizontal-alignment: center;
+    Rectangle {
+        x: root.compact ? 12px : (root.width - self.width) / 2;
+        width: min(total.preferred-width + (root.selected > 0 ? chosen.preferred-width : 0px),
+            root.compact ? zoom.x - 24px : root.width - 360px);
+        total := IndexCount {
+            x: 0px; width: max(0px, parent.width - chosen.width);
+            value: root.count; suffix: "개 항목";
+        }
+        chosen := IndexCount {
+            x: total.width; width: root.selected > 0 ? min(self.preferred-width, parent.width) : 0px;
+            visible: root.selected > 0; prefix: " · ";
+            value: root.selected; suffix: "개 선택";
+        }
     }
     if !root.compact: Action {
         x: zoom.x - 32px; width: 28px; height: Graphite.tool-height; icon: "M3 8H13"; label: "썸네일 축소"; icon-only: true;

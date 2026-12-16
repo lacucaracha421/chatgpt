@@ -76,11 +76,12 @@ component Glyph inherits Path {
 
 export component IndexCount inherits Text {
     in property <int> value;
+    in property <string> prefix;
     in property <string> suffix;
     pure function triplet(n:int) -> string {
         return "" + floor(mod(n, 1000) / 100) + floor(mod(n, 100) / 10) + mod(n, 10);
     }
-    text: value < 0 ? "–" : (value >= 1000000 ? floor(value / 1000000) + "," + triplet(floor(value / 1000)) + "," + triplet(value)
+    text: value < 0 ? "–" : prefix + (value >= 1000000 ? floor(value / 1000000) + "," + triplet(floor(value / 1000)) + "," + triplet(value)
         : value >= 1000 ? floor(value / 1000) + "," + triplet(value) : value + "") + suffix;
     font-size: Graphite.meta; color: Graphite.muted; font-weight: 400;
     horizontal-alignment: right; vertical-alignment: center; overflow: elide;

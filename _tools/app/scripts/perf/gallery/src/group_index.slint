@@ -182,7 +182,7 @@ export component GroupIndex inherits Rectangle {
                 IndexRow {
                     name: item.name; count: item.count; depth: item.depth;
                     icon-key: item.icon-key; color-key: item.color-key;
-                    resting: hit.has-hover ? Graphite.hover : transparent;
+                    resting: hit.pressed ? Graphite.pressed : hit.has-hover ? Graphite.hover : transparent;
                     selected: item.id == root.selected; portrait: root.artists;
                     activate => {root.pick(root.first + i);}
                     shortcut(e) => {
@@ -199,9 +199,6 @@ export component GroupIndex inherits Rectangle {
                             width: 100%; height: 100%; source: item.covers[0]; image-fit: cover;
                         }
                     }
-                }
-                if root.artists && item.pinned: Rectangle {
-                    x:30px; y:20px; width:8px; height:8px; border-radius:4px; background:Graphite.ink; border-width:1px; border-color:Graphite.sidebar;
                 }
                 hit := TouchArea {
                     enabled: root.artists ? ArtistHub.details : Management.editable; mouse-cursor: pointer;

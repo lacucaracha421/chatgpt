@@ -9,7 +9,9 @@ component GroupCover inherits Rectangle {
     in property <bool> artists;
     private property <length> lead: covers.length < 2 ? self.width : round((self.width - 2px) / 1px * 2 / 3) * 1px;
     private property <length> upper: artists && covers.length == 2 ? self.height : (self.height - 2px) / 2;
-    background: Graphite.sidebar;
+    background: artists ? Graphite.panel : Graphite.raised;
+    clip: true;
+    border-radius: Graphite.tile-radius;
     // The artist pair fills both columns. Albums reserve the third cell even with two images.
     for i in min(3, root.covers.length): Image {
         x: i == 0 ? 0px : root.lead + 2px;
@@ -40,10 +42,10 @@ component FeaturedArtists inherits Rectangle {
     }
     hero := GroupCover {
         x: 0px; y: 48px; width: (root.width - root.gap) * root.split / (root.split + 1);
-        height: 344px; artists: true; covers: root.artist.covers; clip: true; border-radius: 5px;
+        height: 344px; artists: true; covers: root.artist.covers; border-radius: Graphite.mark-radius;
         if root.artist.count > 3: Rectangle {
             x: parent.width - self.width - 8px; y: parent.height - 28px;
-            width: more.preferred-width + 16px; height: 20px; background: #151517df; border-radius: 5px;
+            width: more.preferred-width + 16px; height: 20px; background: #101010d6; border-radius: Graphite.mark-radius;
             more := Text {
                 text: "+" + (root.artist.count - 3); color: Graphite.ink; font-size: Graphite.meta;
                 horizontal-alignment: center; vertical-alignment: center;
@@ -55,42 +57,55 @@ component FeaturedArtists inherits Rectangle {
             accessible-action-default => { root.open(); }
         }
     }
-    Rectangle {
+    info := Rectangle {
         x: hero.width + root.gap; y: hero.y; width: root.width - self.x;
-        Text { x: 0px; width: parent.width; y: 6px; height: 28px; text: root.artist.name; overflow: elide; color: Graphite.ink; font-size: 20px; font-weight: 600; }
-        Text { x: 0px; width: parent.width; y: 38px; height: 20px; text: root.artist.reason + (root.artist.reason != "" && root.artist.subtitle != "" ? "   ·   " : "") + root.artist.subtitle; overflow: elide; color: Graphite.muted; font-size: Graphite.body; }
+        Text {
+            x: 0px; width: parent.width; y: 2px; height: 18px; text: root.artist.reason; overflow: elide;
+            color: Graphite.muted; font-size: Graphite.meta;
+        }
+        title := Text {
+            x: 0px; width: parent.width; y: root.artist.reason == "" ? 2px : 28px; height: 26px; text: root.artist.name;
+            overflow: elide; color: Graphite.ink; font-size: 20px; font-weight: 600;
+        }
+        Text {
+            x: 0px; width: parent.width; y: title.y + title.height + 4px; height: 20px; text: root.artist.subtitle;
+            overflow: elide; color: Graphite.faint; font-size: Graphite.body;
+        }
+        private property <length> facts-y: title.y + title.height + (root.artist.subtitle == "" ? 16px : 40px);
         for stat[i] in [
             { value: root.artist.count + "장", label: "모은 그림" },
             { value: root.artist.first-saved, label: "처음 저장" },
             { value: root.artist.last-saved, label: "최근 저장" }
         ]: Rectangle {
             x: i == 0 ? 0px : i == 1 ? parent.width * 0.24 : parent.width * 0.63;
-            y: 76px; width: parent.width * (i == 0 ? 0.24 : 0.37); height: 50px;
+            y: parent.facts-y; width: parent.width * (i == 0 ? 0.24 : 0.37); height: 50px;
             Text {
                 x: 0px; y: 0px; width: parent.width; height: 30px; text: stat.value; color: Graphite.ink;
                 font-size: clamp(parent.width / 6.4, 12px, 22px); font-weight: 600; overflow: elide;
             }
-            Text { x: 0px; y: 32px; height: 18px; text: stat.label; color: Graphite.muted; font-size: Graphite.meta; }
+            Text { x: 0px; y: 32px; height: 18px; text: stat.label; color: Graphite.faint; font-size: Graphite.meta; }
         }
         Action {
-            x: 0px; y: 144px; width: 146px; height: 32px; label: "작가 페이지 열기"; active: true;
+            x: 0px; y: parent.facts-y + 66px; width: 146px; height: 32px; label: "작가 페이지 열기"; active: true;
             trigger => { root.open(); }
         }
         if ArtistHub.editable: Action {
-            x: 150px; y: 144px; width: 86px; height: 32px; busy: ArtistHub.saving;
+            x: 154px; y: parent.facts-y + 66px; width: 86px; height: 32px; busy: ArtistHub.saving;
             icon: "M4 2H12M5 2V7L3 10H13L11 7V2M8 10V15";
             active: root.artist.pinned; label: root.artist.pinned ? "고정 해제" : "고정";
             trigger => { ArtistHub.submit(root.artist.pinned ? "unpin" : "pin", root.artist.id,""); }
         }
-        if root.groups.length > 1: Text {
-            x: 0px; y: 198px; height: 20px; text: "오늘의 다른 작가"; color: Graphite.muted; font-size: Graphite.meta;
+        private property <int> other-count: min(3, root.groups.length - 1);
+        private property <length> others-y: max(facts-y + 136px, hero.height - other-count * 53px);
+        if info.other-count > 0: Text {
+            x: 0px; y: parent.others-y - 28px; height: 20px; text: "오늘의 다른 작가"; color: Graphite.muted; font-size: Graphite.meta;
         }
-        for i in min(3, root.groups.length - 1): Rectangle {
+        for i in info.other-count: Rectangle {
             private property <int> other: i >= root.hero-index ? i + 1 : i;
             private property <Group> item: root.groups[other];
-            y: 228px + i * 53px; height: 53px; background: row.has-hover ? Graphite.hover : transparent;
-            Rectangle { y: 0px; height: 1px; background: Graphite.hover; }
-            GroupCover { x: 0px; y: 5px; width: 64px; height: 44px; artists: true; covers: parent.item.covers; }
+            y: parent.others-y + i * 53px; height: 53px; background: row.pressed ? Graphite.pressed : row.has-hover ? Graphite.hover : transparent;
+            Rectangle { y: 0px; height: 1px; background: Graphite.border; }
+            GroupCover { x: 0px; y: 5px; width: 64px; height: 44px; artists: true; covers: parent.item.covers; border-radius: Graphite.mark-radius; }
             Text {
                 x: 76px; y: 7px; width: parent.width - 104px; height: 20px; text: parent.item.name;
                 color: Graphite.ink; font-size: Graphite.body; font-weight: 600; overflow: elide;
@@ -128,7 +143,9 @@ export component Overview inherits Rectangle {
     private property <length> controls: artists ? (available < 690px && ArtistHub.details ? 78px : 40px) + (sortable ? 38px : 0px) : 0px;
     private property <length> margin: artists ? 24px : 16px;
     private property <length> inset: artists ? 12px : 16px;
-    private property <length> top: inset + controls + (featured ? 452px : 0px);
+    // A third recommendation extends the information column below the 344px mosaic.
+    private property <length> feature-height: ArtistHub.today.length > 3 ? 451px : 406px;
+    private property <length> top: inset + controls + (featured ? feature-height + 46px : 0px);
     private property <length> available: max(1px, self.width - 2 * margin);
     private property <int> columns: artists ? (available <= 800px ? 3 : available <= 1100px ? 4 : 5)
         : max(1, floor((available + 16px) / 256px));
@@ -214,12 +231,16 @@ export component Overview inherits Rectangle {
             }
         }
         if root.featured && root.position < root.top: FeaturedArtists {
-            x: root.margin; y: root.inset + root.controls - root.position; width: root.available; height: 406px;
+            x: root.margin; y: root.inset + root.controls - root.position; width: root.available; height: root.feature-height;
             groups: ArtistHub.today;
         }
-        if root.featured && root.position < root.top: Text {
+        if root.featured && root.position < root.top: Rectangle {
             x:root.margin; y:root.top - root.position - 36px; width:root.available; height:26px;
-            text:"주요 작가   " + root.groups.length + "명"; font-size: Graphite.meta; vertical-alignment:center; color:Graphite.muted;
+            Text { x: 0px; text: "전체"; font-size: Graphite.meta; font-weight: 600; vertical-alignment: center; color: Graphite.muted; }
+            Text {
+                width: parent.width; text: root.groups.length + "명"; font-size: Graphite.meta; color: Graphite.muted;
+                horizontal-alignment: right; vertical-alignment: center;
+            }
         }
         // Only instantiate the intersecting rows and one lookahead row.
         for n in root.end - root.first: Rectangle {
@@ -234,26 +255,36 @@ export component Overview inherits Rectangle {
             }
             Rectangle {
                 x: -4px; y: -4px; width: parent.width + 8px; height: (root.artists ? root.cover-height : parent.height) + 8px;
-                border-width: 2px; border-color: root.cursor == parent.index ? Graphite.ink : #787880;
-                opacity: root.cursor == parent.index || hit.has-hover ? 1 : 0;
-                animate opacity { duration: root.reduced-motion ? 0ms : 90ms; }
+                border-width: 2px; border-color: Graphite.focus;
+                border-radius: Graphite.tile-radius + 4px;
+                visible: root.cursor == parent.index;
             }
+            private property <bool> handle: root.artists && item.subtitle != "" && self.width > 128px;
             name := Text {
                 x: 0px; y: root.cover-height + 8px; height: 22px;
                 width: min(self.preferred-width, max(0px, parent.width - count.width - 8px - extra));
-                private property <length> extra: !root.artists && parent.item.subtitle != "" ? meta.width + 8px : 0px;
+                private property <length> extra: parent.handle ? 56px : !root.artists && parent.item.subtitle != "" ? meta.width + 8px : 0px;
                 text: parent.item.name; color: Graphite.ink; font-size: Graphite.body; font-weight: 600; overflow: elide;
                 vertical-alignment: center;
             }
+            Text {
+                visible: parent.handle;
+                x: name.width + 8px; y: name.y; width: max(0px, count.x - self.x - 8px); height: name.height;
+                text: "·  " + parent.item.subtitle; overflow: elide; color: Graphite.faint; font-size: Graphite.meta;
+                vertical-alignment: center;
+            }
             count := Text {
-                x: name.width + 8px; y: name.y; width: self.preferred-width; height: name.height;
-                text: parent.item.count; color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center;
+                x: parent.handle ? parent.width - self.width : name.width + 8px;
+                y: name.y; width: self.preferred-width; height: name.height;
+                text: parent.item.count; color: root.artists ? Graphite.muted : Graphite.faint; font-size: Graphite.meta; vertical-alignment: center;
             }
             meta := Text {
                 width: root.artists ? parent.width : min(self.preferred-width, parent.width / 2);
                 x: parent.width - self.width; y: root.artists ? name.y + name.height + 1px : name.y;
                 height: root.artists ? 17px : name.height;
-                text: parent.item.subtitle; color: Graphite.muted; font-size: Graphite.meta; overflow: elide; vertical-alignment: center;
+                text: !root.artists || (!parent.handle && parent.item.subtitle != "") ? parent.item.subtitle
+                    : "최근 저장 " + (parent.item.last-saved == "" ? "없음" : parent.item.last-saved);
+                color: root.artists ? Graphite.muted : Graphite.faint; font-size: Graphite.meta; overflow: elide; vertical-alignment: center;
             }
             hit := TouchArea {
                 enabled: !root.loading && !root.failed; mouse-cursor: pointer;
@@ -267,15 +298,18 @@ export component Overview inherits Rectangle {
                 }
             }
             if root.artists && ArtistHub.details: Rectangle {
-                x:parent.width - 36px; y:6px; width:30px; height:30px; background:#141417cc; border-radius:Graphite.control-radius;
-                Action {
+                x:parent.width - self.width - 8px; y:8px; width:Graphite.tool-height; height:Graphite.tool-height;
+                opacity: hit.has-hover || more.highlighted || root.cursor == parent.index ? 1 : 0;
+                animate opacity { duration: root.reduced-motion ? 0ms : 120ms; easing: ease-out; }
+                background:#101010d6; border-radius:Graphite.control-radius;
+                more := Action {
                     label:"작가 정보"; icon-only:true; icon:"M2 8H4M7 8H9M12 8H14";
                     trigger=>{ArtistHub.edit(item);}
                 }
             }
             if root.artists && item.pinned: Rectangle {
-                x:6px; y:6px; width:26px; height:26px; background:#141417cc; border-radius:Graphite.control-radius;
-                Path {width:16px; height:16px; viewbox-width:16;viewbox-height:16; stroke:Graphite.ink;stroke-width:1.4px;fill:transparent;
+                x:8px; y:8px; width:Graphite.tool-height; height:Graphite.tool-height; background:#101010d6; border-radius:Graphite.control-radius;
+                Path {width:16px; height:16px; viewbox-width:16;viewbox-height:16; stroke:Graphite.ochre;stroke-width:1.4px;fill:transparent;
                     commands:"M4 2H12M5 2V7L3 10H13L11 7V2M8 10V15";}
             }
         }

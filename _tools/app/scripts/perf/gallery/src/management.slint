@@ -175,7 +175,15 @@ component Conversion inherits Rectangle {
         TouchArea {
             scroll-event(e)=>{root.scroll=clamp(root.scroll - e.delta-y,0px,parent.limit);return accept;}
             for line[i] in Management.convert-rows:ConvertAction {
-                x:0px;y:i*38px - root.scroll;width:parent.width - 6px;label:line;
+                x:0px;y:i*38px - root.scroll;width:parent.width - 6px;label:line;icon-only:true;
+                Text {
+                    x:10px; width:parent.width - 42px; text:line; color:Graphite.ink;
+                    font-size:Graphite.label; vertical-alignment:center; overflow:elide;
+                }
+                Path {
+                    x:parent.width - 24px; width:14px; height:14px; viewbox-width:16; viewbox-height:16;
+                    commands:"M6 3L11 8L6 13"; fill:transparent; stroke:Graphite.muted; stroke-width:1.4px;
+                }
                 trigger=>{Management.convert(root.picking?"choose":"destination",i);}shortcut(e)=>{root.shortcut(e)}
             }
         }
@@ -214,7 +222,7 @@ export component ManagementLayer inherits Rectangle {
     private property <string> child: Management.subject == "" ? "새 " + noun : "하위 " + noun + " 만들기";
     private property <bool> naming: op == "new-series" || op == "create" || op == "rename";
     private property <string> title: op == "new-series" ? "시리즈 만들기" : op == "create" ? child : op == "rename" ? "이름 바꾸기" : op == "move" ? noun + " 이동" :
-        op == "appearance" ? "아이콘과 색상" : op == "delete" ? noun + " 삭제" :
+        op == "appearance" ? "아이콘 및 색상" : op == "delete" ? noun + " 삭제" :
         op == "container" ? "분류함으로 쓰기" : op == "uncontainer" ? "분류함 해제" : op == "pin" ? "고정" : "고정 해제";
     private property <[string]> actions: Management.album ? ["create","rename","appearance","move","delete"] :
         Management.container ? ["uncontainer",Management.pinned ? "unpin" : "pin","create","rename","appearance","move","delete"] :
@@ -269,23 +277,40 @@ export component ManagementLayer inherits Rectangle {
         background: Graphite.panel; border-width: 1px; border-color: Graphite.strong; border-radius: Graphite.dialog-radius;
         drop-shadow-blur: 18px; drop-shadow-offset-y: 6px; drop-shadow-color: #0000004d;
         TouchArea { }
-        Text { x: 14px; width: parent.width - 28px; y: 6px; height: 30px; text: Management.name; color: Graphite.muted; overflow: elide; vertical-alignment: center; }
+        Text { x: 13px; width: parent.width - 26px; y: 4px; height: 32px; font-size: Graphite.label; font-weight: 600; text: Management.name; color: Graphite.muted; overflow: elide; vertical-alignment: center; }
         for item[i] in root.actions: Rectangle {
-            x: 6px; width: parent.width - 12px;
-            y: 36px + i * Graphite.row-height + (item == "delete" ? 6px : 0px);
+            x: 5px; width: parent.width - 10px;
+            y: 36px + i * Graphite.row-height + (item == "delete" ? 8px : 0px);
             height: Graphite.row-height; border-radius: Graphite.control-radius;
-            background: root.cursor == i ? Graphite.hover : transparent;
+            background: root.cursor != i && !menu-hit.pressed ? transparent :
+                item == "delete" ? Graphite.danger.with-alpha(menu-hit.pressed ? 0.19 : 0.11) :
+                menu-hit.pressed ? Graphite.pressed : Graphite.hover;
             accessible-role: button; accessible-label: label.text;
             accessible-action-default => { Management.action(item); }
-            if item == "delete": Rectangle {y: -4px; height: 1px; background: Graphite.strong;}
+            if item == "delete": Rectangle { y: -5px; height: 1px; background: Graphite.border; }
+            Path {
+                x: 8px; width: 15px; height: 15px; viewbox-width: 16; viewbox-height: 16;
+                stroke: item == "delete" ? Graphite.danger : Graphite.secondary; stroke-width: 1.3px; fill: transparent;
+                commands: item == "create" ? "M2 8H14 M8 2V14"
+                    : item == "rename" ? "M3 10L11 2L14 5L6 13L2 14Z M9 4L12 7"
+                    : item == "appearance" ? "M8 1A7 7 0 1 0 8 15C11 15 7 10 11 10C18 10 15 1 8 1Z M4 7V8 M6 4V5 M10 4V5 M12 7V8"
+                    : item == "move" ? "M1 4V2H6L8 4H15V14H1Z M8 6V12 M5 9L8 12L11 9"
+                    : item == "delete" ? "M2 4H14 M6 2H10 M4 4L5 14H11L12 4 M7 6V12 M9 6V12"
+                    : item == "pin" || item == "unpin" ? "M7 2L14 9 M8 3L5 6L2 7L9 14L10 11L13 8 M5.5 10.5L1 15"
+                    : item == "container" || item == "uncontainer" ? "M2 6H14V14H2Z M3 4H13 M5 2H11"
+                    : item == "make-character" ? "M3 5A3 3 0 1 1 9 5A3 3 0 1 1 3 5 M1 14Q2 9 6 9L9 10 M12 8V14 M9 11H15"
+                    : item == "register" ? "M2 2H7V7H2Z M9 2H14V7H9Z M2 9H7V14H2Z M9 11H15 M12 8V14"
+                    : "M2 2H7V7H2Z M9 2H14V7H9Z M2 9H7V14H2Z M9 9H14V14H9Z";
+            }
             label := Text {
-                x: 9px; color: item == "delete" ? Graphite.danger : Graphite.ink; vertical-alignment: center;
+                x: 31px; width: parent.width - 39px; font-size: Graphite.body; font-weight: 500; overflow: elide;
+                color: item == "delete" ? Graphite.danger : Graphite.ink; vertical-alignment: center;
                 text: item == "make-character" ? "캐릭터로 만들기" : item == "organize-group" ? "그룹으로 정리" :
                     item == "register" ? "시리즈로 등록" : item == "series" ? "시리즈 열기" : item == "create" ? root.child : item == "rename" ? "이름 바꾸기" : item == "move" ? root.noun + " 이동" :
-                    item == "appearance" ? "아이콘과 색상" : item == "delete" ? "삭제" : item == "pin" ? "고정" :
+                    item == "appearance" ? "아이콘 및 색상" : item == "delete" ? "삭제" : item == "pin" ? "고정" :
                     item == "unpin" ? "고정 해제" : item == "container" ? "분류함으로 쓰기" : "분류함 해제";
             }
-            TouchArea {mouse-cursor: pointer; moved => {root.cursor = i;} clicked => {Management.action(item);}}
+            menu-hit := TouchArea {mouse-cursor: pointer; moved => {root.cursor = i;} clicked => {Management.action(item);}}
         }
     }
     if root.conversion: Conversion {

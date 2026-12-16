@@ -1,6 +1,6 @@
-import { Graphite } from "graphite.slint";
-import { FolderGlyph } from "sidebar.slint";
-import { Action } from "controls.slint";
+import { Graphite, SegmentTrack } from "graphite.slint";
+import { FolderGlyph, IndexCount } from "sidebar.slint";
+import { Action, MediaSwitch } from "controls.slint";
 import { Folder, IndexTree, FolderDrag } from "folder_index.slint";
 import { Transfer, TransferTarget } from "transfer.slint";
 
@@ -11,6 +11,10 @@ export component FolderShelf inherits Rectangle {
     in property <bool> available;
     in property <bool> editable;
     callback new-series();
+    in property <bool> direct-only;
+    in property <int> media;
+    callback scope(bool);
+    callback select-media(int);
     private property <bool> can-create: editable && !safe-only && selected != "" && IndexTree.series-parent(folders,selected);
     callback pick(int);
     callback shortcut(KeyEvent) -> EventResult;
@@ -19,7 +23,8 @@ export component FolderShelf inherits Rectangle {
     out property <bool> has-children: entries.length > 0;
     private property <bool> folded;
     private property <bool> expanded: has-children && !folded;
-    private property <length> stride: 144px;
+    private property <length> stride: 162px;
+    private property <length> card-height: 132px;
     private property <length> viewport: max(0px, self.width - 32px);
     private property <length> scroll;
     private property <length> limit: max(0px, entries.length * stride - 12px - viewport);
@@ -29,7 +34,9 @@ export component FolderShelf inherits Rectangle {
     private property <{start:int, stop:int, safe:bool}> range: {start:first, stop:end, safe:safe-only};
     private property <int> cursor;
     private property <string> pending;
-    height: expanded ? 244px : has-children || can-create || parents.length > 0 ? 40px : 0px;
+    private property <length> shelf-height: expanded ? 46px + card-height + 9px :
+        has-children || can-create || parents.length > 0 ? 40px : 0px;
+    height: selected != "" ? shelf-height + 48px : 0px;
     clip: true;
 
     function load() {
@@ -130,7 +137,7 @@ export component FolderShelf inherits Rectangle {
         }
     }
     if root.expanded: Rectangle {
-        x: 16px; y: 40px; width: root.viewport; height: 200px; clip: true;
+        x: 16px; y: 46px; width: root.viewport; height: root.card-height; clip: true;
         TouchArea {
             scroll-event(e) => {
                 if root.limit == 0px { return reject; }
@@ -142,7 +149,7 @@ export component FolderShelf inherits Rectangle {
                 private property <int> source-index: root.entries[slot];
                 private property <Folder> folder: root.folders[source-index];
                 private property <bool> loaded: source-index < IndexTree.covers.length && IndexTree.covers[source-index].width > 0;
-                x: slot * root.stride - root.offset; width: 132px;
+                x: slot * root.stride - root.offset; width: root.stride - 12px;
                 opacity: drag.dragging && drag.source == slot ? 0.45 : 1;
                 if drag.target == slot: Rectangle {
                     x: drag.after ? min(parent.width + 5px, root.viewport - parent.x - 2px) : max(-6px, -parent.x);
@@ -152,7 +159,7 @@ export component FolderShelf inherits Rectangle {
                 accessible-enabled: root.available;
                 accessible-action-default => { if root.available { root.pick(source-index); } }
                 Rectangle {
-                    y: 0px; height: 170px; clip: true; border-radius: Graphite.tile-radius;
+                    y: 0px; height: 106px; clip: true; border-radius: Graphite.mark-radius;
                     background: Graphite.surface;
                     if loaded: Image {
                         width: 100%; height: 100%; source: IndexTree.covers[source-index]; image-fit: cover;
@@ -162,21 +169,16 @@ export component FolderShelf inherits Rectangle {
                         fill: Graphite.muted; commands: "M1 3H6L8 5H15V13H1Z";
                     }
                     if !drag.dragging && (hit.has-hover || drag.hovered == slot || (keys.has-focus && root.cursor == slot)): Rectangle {
-                        border-width: 2px; border-color: Graphite.focus; border-radius: Graphite.tile-radius;
-                        Rectangle {
-                            x: parent.width - self.width - 4px; y: parent.height - self.height - 4px;
-                            width: total.preferred-width + 12px; height: 20px;
-                            background: Graphite.bg.with-alpha(0.85); border-radius: Graphite.mark-radius;
-                            total := Text {
-                                text: folder.count + "장"; color: Graphite.ink; font-size: Graphite.meta;
-                                horizontal-alignment: center; vertical-alignment: center;
-                            }
-                        }
+                        border-width: 2px; border-color: Graphite.focus; border-radius: Graphite.mark-radius;
                     }
                 }
-                FolderGlyph { x: 0px; y: 177px; series: folder.series; }
+                FolderGlyph { x: 0px; y: 113px; series: folder.series; }
+                total := IndexCount {
+                    x: parent.width - self.width; y: 110px; height: 22px;
+                    width: self.preferred-width; value: folder.count; suffix: "장";
+                }
                 Text {
-                    x: 22px; y: 170px; height: 30px; width: parent.width - 22px;
+                    x: 22px; y: 110px; height: 22px; width: max(0px, total.x - self.x - 4px);
                     text: folder.name; font-size: Graphite.body; font-weight: 500; color: Graphite.ink;
                     overflow: elide; vertical-alignment: center;
                 }
@@ -192,10 +194,30 @@ export component FolderShelf inherits Rectangle {
             }
         }
     }
+    if root.expanded: Rectangle {
+        x: 16px; y: root.shelf-height - 1px; width: root.viewport; height: 1px; background: Graphite.border;
+    }
+    if root.selected != "": Rectangle {
+        x: 16px; y: root.shelf-height + 8px; height: 32px; width: root.viewport;
+        if root.has-children: SegmentTrack {
+            x: 0px; framed: true; width: 144px; height: 32px;
+            for name[i] in ["전체", "이 폴더만"]: Action {
+                x: i == 0 ? 3px : 60px; y: 3px; width: i == 0 ? 56px : 81px; height: 26px;
+                active: root.direct-only == (i == 1); label: name; checkable: true; busy: !root.available;
+                trigger => {if !self.active {root.scope(i == 1);}}
+                shortcut(e) => {root.shortcut(e)}
+            }
+        }
+        MediaSwitch {
+            x: parent.width - self.width; framed: true;
+            media: root.media; loading: !root.available;
+            select-media(i) => {root.select-media(i);}
+        }
+    }
     drag := FolderDrag {
-        x: 16px; y: 40px; width: root.viewport; height: 200px; horizontal: true;
+        x: 16px; y: 46px; width: root.viewport; height: root.card-height; horizontal: true;
         enabled: IndexTree.sortable && root.expanded && root.available && root.entries.length > 1;
-        stride: root.stride; count: root.entries.length; offset: root.offset; limit: root.limit;
+        stride: root.stride; span: root.stride - 12px; count: root.entries.length; offset: root.offset; limit: root.limit;
         siblings(a,b) => {true}
         tap(index,disclosure) => {root.pick(root.entries[index]);}
         lift(index) => {root.cursor = index; keys.focus();}

@@ -836,7 +836,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         capture(app, &folder.join("multi-info.jpg"));
         key(Key::Escape);
         delay(230).await;
-        click(app, 810., 736., Left);
+        click(app, 856., 736., Left);
         assert_eq!((app.get_current(), app.get_viewer_total()), (0, 4));
         key(Key::RightArrow);
         assert_eq!(app.get_current(), 2);
@@ -870,7 +870,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
             "Multi-select, focused navigation, selected viewer, masking and folder reset passed"
         );
         assert!(app.get_direct_only() && app.get_total() == 252);
-        click(app, 579., 26., Left);
+        click(app, 254., 263., Left);
         assert!(!app.get_direct_only() && app.get_total() == 756);
         delay(160).await;
         capture(app, &folder.join("folders.jpg"));
