@@ -189,21 +189,59 @@ body:not(.options-page) main{max-width:680px;margin:32px auto;padding:0 16px}bod
 
 .hidden-folder .path{color:var(--faint)}
 
-/* Usage section: a per-feature table and the recent jobs. */
-.usage-wrap{overflow-x:auto;margin-top:8px}
+/* Usage section: summary cards, 14-day trend, per-feature table, and filterable recent jobs. */
+.usum{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:16px;font-variant-numeric:tabular-nums}
+.ucard{display:flex;flex-direction:column;gap:4px;padding:12px 14px;border:1px solid var(--line-soft);border-radius:4px;background:var(--surface);min-width:0}
+.ucard.today{border-color:var(--line)}
+.ucard-top{display:flex;align-items:baseline;justify-content:space-between;gap:8px;font-size:12px;color:var(--muted)}
+.ucard-req{color:var(--faint);white-space:nowrap}
+.ucard-krw{font-size:20px;line-height:26px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ucard.empty .ucard-krw{color:var(--faint);font-weight:400}
+.ucard-usd{font-size:12px;line-height:16px;color:var(--muted)}
+.ucard-tok{font-size:12px;line-height:16px;color:var(--faint);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.utrend{display:grid;grid-template-columns:repeat(14,minmax(0,1fr));align-items:end;gap:4px;height:76px;padding:10px 10px 6px;border:1px solid var(--line-soft);border-radius:4px;background:var(--surface)}
+.ubar{appearance:none;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:4px;height:100%;padding:0;border:0;background:transparent;cursor:pointer;color:var(--faint);font:400 10px/12px var(--ui);font-variant-numeric:tabular-nums}
+.ubar:focus-visible{outline:2px solid var(--focus);outline-offset:1px;border-radius:2px}
+.ubar-fill{width:100%;max-width:22px;min-height:2px;border-radius:2px 2px 0 0;background:var(--line-soft);transition:background-color 90ms var(--ease)}
+.ubar.has .ubar-fill{background:color-mix(in srgb,var(--accent) 40%,var(--field))}
+.ubar.today.has .ubar-fill,.ubar.active .ubar-fill{background:var(--accent)}
+.ubar:hover .ubar-fill{background:var(--accent-hover)}
+.ubar-lbl{white-space:nowrap;font-size:10px;line-height:12px}
+.ubar.today .ubar-lbl,.ubar.active .ubar-lbl{color:var(--text);font-weight:600}
+.utrend-detail{margin-top:6px;color:var(--muted);font-variant-numeric:tabular-nums}
+.usage-wrap{overflow-x:auto;margin-top:4px}
 .usage{width:100%;min-width:480px;border-collapse:collapse;font-variant-numeric:tabular-nums}
 .usage caption{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.usage th,.usage td{padding:8px 12px 8px 0;border-bottom:1px solid var(--line-soft);text-align:left;vertical-align:top;font-weight:400}
+.usage th,.usage td{padding:9px 12px 9px 0;border-bottom:1px solid var(--line-soft);text-align:left;vertical-align:top;font-weight:400}
 .usage thead th{font-size:12px;color:var(--faint)}
 .usage tbody th{white-space:nowrap}
-.usage td{min-width:104px}
-.usage .uc{display:block}.usage .ut{display:block;font-size:12px;line-height:16px;color:var(--faint)}
+.usage .ushare{display:block;width:64px;height:3px;margin-top:6px;border-radius:2px;background:var(--field);overflow:hidden}
+.usage .ushare i{display:block;height:100%;background:var(--accent);opacity:.55}
+.usage td{min-width:116px}
+.usage .uc-line{display:flex;align-items:baseline;gap:6px;flex-wrap:wrap}
+.usage .uk{font-weight:500;color:var(--text)}
+.usage .uc{font-size:12px;line-height:16px;color:var(--muted)}
+.usage .ut{display:block;font-size:12px;line-height:16px;color:var(--faint);margin-top:2px}
 .usage td.none{color:var(--faint)}
 .usage tr.legacy th,.usage tr.legacy td,.usage tr.sum th,.usage tr.sum td{border-bottom:0}
-.usage tr.sum{border-top:1px solid var(--line)}.usage tr.sum th,.usage tr.sum td{font-weight:600}
+.usage tr.sum{border-top:1px solid var(--line)}.usage tr.sum th,.usage tr.sum td,.usage tr.sum .uk{font-weight:600}
+.ufilters{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 4px}
+.ufilter{height:28px;padding:0 10px;border:1px solid var(--line-soft);border-radius:4px;background:var(--surface);color:var(--muted);font:400 12px/16px var(--ui);cursor:pointer;transition:background-color 90ms var(--ease),color 90ms var(--ease)}
+.ufilter:hover{background:var(--hover);color:var(--text)}
+.ufilter[aria-pressed="true"]{border-color:var(--accent);background:var(--accent);color:var(--on-accent);font-weight:600}
+.ufilter:focus-visible{outline:2px solid var(--focus);outline-offset:1px}
 .ujobs{margin:0;padding:0;list-style:none}
-.ujobs li{display:grid;grid-template-columns:84px 88px minmax(0,1fr) auto;align-items:baseline;gap:4px 12px;padding:8px 0;border-bottom:1px solid var(--line-soft)}
-.ujobs .jt{font-size:12px;color:var(--faint);font-variant-numeric:tabular-nums}.ujobs .jk{font-size:12px;color:var(--muted)}
-.ujobs .jl{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.ujobs .ja{font-size:12px;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
-@media(max-width:479px){.ujobs li{grid-template-columns:minmax(0,1fr) auto}.ujobs .jl{grid-column:1/-1;grid-row:2}.ujobs .ja{grid-column:1/-1;grid-row:3;text-align:left}}
+.ujobs li{display:grid;grid-template-columns:82px auto minmax(0,1fr) auto;align-items:center;gap:4px 10px;padding:10px 0;border-bottom:1px solid var(--line-soft)}
+.ujobs .jt{font-size:12px;color:var(--faint);font-variant-numeric:tabular-nums;white-space:nowrap}
+.ujobs .jk{display:inline-flex;align-items:center;padding:2px 7px;border-radius:4px;background:var(--field);font-size:11px;line-height:16px;color:var(--muted);white-space:nowrap}
+.ujobs .jmain{display:flex;flex-direction:column;gap:2px;min-width:0}
+.ujobs .jl{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:14px;line-height:19px}
+.ujobs .jm{font-size:12px;line-height:16px;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
+.ujobs .ja{display:flex;flex-direction:column;align-items:flex-end;gap:2px;font-size:12px;line-height:16px;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.ujobs .ja-cost{display:inline-flex;align-items:baseline;gap:6px}
+.ujobs .ja-krw{font-size:13px;font-weight:600;color:var(--text)}
+.ujobs .ja-usd{font-size:12px;color:var(--muted)}
+.ujobs .ja-tok{font-size:12px;color:var(--faint)}
+@media(max-width:560px){.usum{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:479px){.ujobs li{grid-template-columns:auto minmax(0,1fr)}.ujobs .jt{order:1}.ujobs .jk{order:2;justify-self:end}.ujobs .jmain{order:3;grid-column:1/-1}.ujobs .ja{order:4;grid-column:1/-1;align-items:flex-start;text-align:left}.ubar-lbl{font-size:9px}}
+@media(hover:none) and (pointer:coarse){.ufilter{min-height:44px;padding:0 14px;font-size:13px}}

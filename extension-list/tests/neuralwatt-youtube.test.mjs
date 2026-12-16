@@ -103,6 +103,7 @@ test('YouTube subtitles run end-to-end on Neuralwatt DeepSeek V4.1 Flash with se
             usage: isGlossary
               ? { prompt_tokens: 400, completion_tokens: 40 }
               : { prompt_tokens: 1000, completion_tokens: 100, prompt_tokens_details: { cached_tokens: 600 } },
+            ...(isGlossary ? {} : { energy: { energy_kwh: 0.000004 } }),
           };
         },
       };
@@ -137,10 +138,10 @@ test('YouTube subtitles run end-to-end on Neuralwatt DeepSeek V4.1 Flash with se
   assert.equal(log.rows.youtube.total.requests, 2);
   assert.equal(log.rows.youtube.total.input, 1400);
   assert.equal(log.rows.youtube.total.output, 140);
-  // Glossary: 400*0.15 + 40*0.60 = 84 -> 0.000084
-  // Chunk: (400*0.15 + 600*0.015 + 100*0.60) = 60 + 9 + 60 = 129 -> 0.000129
-  // Total = 0.000213
-  assert.equal(log.rows.youtube.total.costUsd, 0.000213);
+  // Glossary (no energy block): 400*0.15 + 40*0.60 = 84 -> 0.000084
+  // Chunk (energy block): 0.000004 kWh * $10/kWh = 0.00004
+  // Total = 0.000124
+  assert.equal(log.rows.youtube.total.costUsd, 0.000124);
 });
 
 test('YouTube subtitles report missing Neuralwatt key and stop cleanly on HTTP 402 credit exhaustion', async () => {

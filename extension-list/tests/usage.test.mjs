@@ -255,7 +255,7 @@ function worker({stored = {}, replies = []} = {}) {
     const anthropic = url.includes('anthropic.com');
     return {ok: true, json: async () => anthropic
       ? {content: [{type: 'text', text: next.content}], stop_reason: 'end_turn', usage: next.usage}
-      : {choices: [{message: {content: next.content}, finish_reason: 'stop'}], usage: next.usage}};
+      : {choices: [{message: {content: next.content}, finish_reason: 'stop'}], usage: next.usage, ...(next.energy ? {energy: next.energy} : {})}};
   };
   const context = vm.createContext({URL, AbortController, Blob, btoa, atob, setTimeout, clearTimeout, fetch,
     createImageBitmap: async () => ({width: 800, height: 600, close() {}}),
@@ -431,38 +431,55 @@ async function optionsPage(t, initial = {}) {
 }
 const rowText = (page, name) => [...page.$('usage-rows').querySelectorAll('tr')].find(tr => tr.querySelector('th').textContent === name);
 
-test('options: the usage section shows features by today, this month and all time, recent jobs, and refreshes live', async t => {
+test('options: the usage section shows summary cards, 14-day trend, KRW/USD table, model-tagged filterable jobs, and refreshes live', async t => {
   const {usage} = loadUsage();
   const doc = usage.readDoc(undefined); doc.legacy = usage.legacyFrom({input_tokens: 2000, output_tokens: 200, videos: 1, byModel: {'claude-haiku-5-5': {input_tokens: 2000, output_tokens: 200}}});
   const now = Date.now();
-  usage.applyCalls(doc, [call('page', {at: now, input: 12345, output: 678, costUsd: 0.0123, job: {id: 'page:x', label: 'blog.test · 글'}}),
+  usage.applyCalls(doc, [call('page', {at: now, model: 'deepseek-v4.1-flash', input: 12345, output: 678, costUsd: 0.0123, job: {id: 'page:x', label: 'blog.test · 글'}}),
     call('image', {at: now, input: 100, output: 10, costUsd: null})], now);
   const recorder = loadUsage({[KEY]: plain(doc)});
   await recorder.usage.ensureMigrated();
   const page = await optionsPage(t, recorder.storage.memory);
   assert.ok(page.w.document.querySelector('.op-nav a[href="#usage-section"]'));
+  // Summary KPI cards show KRW headline and USD subline
+  const cards = [...page.$('usage-summary').querySelectorAll('.ucard')];
+  assert.equal(cards.length, 3);
+  assert.equal(cards[0].querySelector('.ucard-krw').textContent, '약 18원+');
+  assert.match(cards[0].querySelector('.ucard-usd').textContent, /^\$0\.0123/);
+  // 14-day trend bar chart renders 14 daily bars and active detail line
+  assert.equal(page.$('usage-trend-block').hidden, false);
+  assert.equal(page.$('usage-trend').querySelectorAll('.ubar').length, 14);
+  assert.match(page.$('usage-trend-detail').textContent, /약 18원/);
   const cells = name => [...rowText(page, name).querySelectorAll('td')].map(td => td.textContent);
-  assert.deepEqual(cells('페이지 번역'), ['$0.0123입력 12.3k / 출력 678', '$0.0123입력 12.3k / 출력 678', '$0.0123입력 12.3k / 출력 678']);
+  assert.deepEqual(cells('페이지 번역'), ['약 18원$0.0123입력 12.3k / 출력 678', '약 18원$0.0123입력 12.3k / 출력 678', '약 18원$0.0123입력 12.3k / 출력 678']);
   assert.deepEqual(cells('이미지 글자'), ['비용 모름입력 100 / 출력 10', '비용 모름입력 100 / 출력 10', '비용 모름입력 100 / 출력 10']);
   assert.deepEqual(cells('X 번역'), ['-', '-', '-']);
-  assert.deepEqual(cells('기록 시작 전 유튜브'), ['-', '-', '$0.0003입력 2.0k / 출력 200']);
+  assert.deepEqual(cells('기록 시작 전 유튜브'), ['-', '-', '1원 미만$0.0003입력 2.0k / 출력 200']);
   assert.deepEqual([...page.$('usage-rows').querySelectorAll('th')].map(th => th.textContent),
     ['X 번역', '페이지 번역', '이미지 글자', '유튜브 자막', '기록 시작 전 유튜브', '합계']);
   const jobs = [...page.$('usage-jobs').querySelectorAll('li')];
   assert.equal(jobs.length, 1);
   assert.equal(jobs[0].querySelector('.jk').textContent, '페이지 번역');
   assert.equal(jobs[0].querySelector('.jl').textContent, 'blog.test · 글');
-  assert.match(jobs[0].querySelector('.ja').textContent, /^\$0\.0123 · 입력 12\.3k \/ 출력 678$/);
+  assert.equal(jobs[0].querySelector('.jm').textContent, 'DeepSeek V4.1 Flash');
+  assert.equal(jobs[0].querySelector('.ja-krw').textContent, '약 18원');
+  assert.equal(jobs[0].querySelector('.ja-usd').textContent, '$0.0123');
+  assert.equal(jobs[0].querySelector('.ja-tok').textContent, '입력 12.3k / 출력 678');
   assert.equal(page.$('usage-jobs-empty').hidden, true);
-  // A write from the worker while the page is open updates it.
-  recorder.usage.record('x', {model: 'm', input: 10, output: 5, costUsd: 0.5}, null, now);
+  // A write from the worker while the page is open updates it and exposes feature filter pills.
+  recorder.usage.record('x', {model: 'deepseek-v4.1-flash-flex', input: 10, output: 5, costUsd: 0.5}, {id: 'x:live', label: 'X 자동 번역'}, now);
   await recorder.usage.flush();
   const changed = recorder.storage.writes.at(-1);
   assert.equal(Object.hasOwn(changed, KEY), false, 'routine updates do not need a root-key change');
   Object.assign(page.memory, plain(changed));
   assert.deepEqual(cells('X 번역'), ['-', '-', '-'], 'shown content remains until the refreshed data is ready');
   await page.changed(Object.fromEntries(Object.entries(changed).map(([key, newValue]) => [key, {newValue}])));
-  assert.deepEqual(cells('X 번역'), ['$0.5000입력 10 / 출력 5', '$0.5000입력 10 / 출력 5', '$0.5000입력 10 / 출력 5']);
+  assert.deepEqual(cells('X 번역'), ['약 725원$0.5000입력 10 / 출력 5', '약 725원$0.5000입력 10 / 출력 5', '약 725원$0.5000입력 10 / 출력 5']);
+  assert.equal(page.$('usage-filters').hidden, false);
+  const xFilter = [...page.$('usage-filters').querySelectorAll('button')].find(btn => btn.textContent === 'X 번역');
+  xFilter.click();
+  assert.equal(page.$('usage-jobs').querySelectorAll('li').length, 1);
+  assert.equal(page.$('usage-jobs').querySelector('.jm').textContent, 'DeepSeek V4.1 Flash Flex');
 });
 
 test('options: clearing the usage log asks first, then empties the table', async t => {
@@ -563,14 +580,25 @@ test('Neuralwatt malformed structured answers still fail validation and billed u
   assert.equal((await f.log()).rows.x.total.costUsd, 0.000196);
 });
 
-test('Neuralwatt accounts for cached prompt tokens, Flex pricing, and YouTube normalized usage', () => {
+test('Neuralwatt accounts for energy billing when present, cached prompt tokens, Flex pricing, and YouTube normalized usage', async () => {
   const {usage} = loadUsage();
-  // 500 fresh * $0.15/1M + 500 cached * $0.015/1M + 200 out * $0.60/1M = 0.000075 + 0.0000075 + 0.00012 = 0.0002025
+  // Real energy telemetry: $10/kWh standard, $6.5/kWh Flex
+  assert.deepEqual(plain(usage.measure('neuralwatt', 'neuralwatt:deepseek-v4.1-flash',
+    {prompt_tokens: 1000, completion_tokens: 200}, {energy_kwh: 0.000005})),
+    {model: 'deepseek-v4.1-flash', input: 1000, output: 200, costUsd: 0.00005});
+  assert.deepEqual(plain(usage.measure('neuralwatt', 'neuralwatt:deepseek-v4.1-flash-flex',
+    {input_tokens: 1000, output_tokens: 200, energy_kwh: 0.00001})),
+    {model: 'deepseek-v4.1-flash-flex', input: 1000, output: 200, costUsd: 0.000065});
+  // Fallback when energy telemetry is absent: token prices with cacheRead discount
   assert.deepEqual(plain(usage.measure('neuralwatt', 'neuralwatt:deepseek-v4.1-flash', {
     prompt_tokens: 1000, completion_tokens: 200, prompt_tokens_details: {cached_tokens: 500},
   })), {model: 'deepseek-v4.1-flash', input: 1000, output: 200, costUsd: 0.0002025});
-  // Flex: 500 * $0.0975/1M + 500 * $0.00975/1M + 200 * $0.39/1M = 0.00004875 + 0.000004875 + 0.000078 = 0.000131625
   assert.deepEqual(plain(usage.measure('neuralwatt', 'neuralwatt:deepseek-v4.1-flash-flex', {
     input_tokens: 1000, output_tokens: 200, cached_tokens: 500,
   })), {model: 'deepseek-v4.1-flash-flex', input: 1000, output: 200, costUsd: 0.000131625});
+  // End-to-end X translation passes Neuralwatt data.energy into usage accounting
+  const f = worker({stored: {model: 'neuralwatt:deepseek-v4.1-flash', fallbackModel: '', neuralwattApiKey: 'nw-key'},
+    replies: [{content: '안녕하세요', usage: {prompt_tokens: 1000, completion_tokens: 200}, energy: {energy_kwh: 0.000006}}]});
+  assert.equal((await f.handle({type: 'translation:request', text: 'Hello'})).ok, true);
+  assert.equal((await f.log()).rows.x.total.costUsd, 0.00006);
 });

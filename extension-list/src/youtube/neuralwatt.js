@@ -82,11 +82,17 @@ async function httpError(response) {
   return apiError(message, { status, code, detail });
 }
 
-function extractUsage(raw) {
+function extractUsage(raw, energy) {
   const input = Number.isFinite(raw?.prompt_tokens) ? raw.prompt_tokens : 0;
   const output = Number.isFinite(raw?.completion_tokens) ? raw.completion_tokens : 0;
   const cached = Number.isFinite(raw?.prompt_tokens_details?.cached_tokens) ? raw.prompt_tokens_details.cached_tokens : 0;
-  return { input_tokens: input, output_tokens: output, ...(cached > 0 ? { cached_tokens: cached } : {}) };
+  const energyKwh = Number.isFinite(energy?.energy_kwh) && energy.energy_kwh > 0 ? energy.energy_kwh
+    : Number.isFinite(energy?.energy_joules) && energy.energy_joules > 0 ? energy.energy_joules / 3600000 : 0;
+  return {
+    input_tokens: input, output_tokens: output,
+    ...(cached > 0 ? { cached_tokens: cached } : {}),
+    ...(energyKwh > 0 ? { energy_kwh: energyKwh } : {}),
+  };
 }
 
 async function requestJson({ apiKey, requestBody, sleep = defaultSleep, kind = "chunk", clock, budget = requestBudget(kind, clock) }) {
@@ -117,7 +123,7 @@ async function requestJson({ apiKey, requestBody, sleep = defaultSleep, kind = "
     }
   }
 
-  const usage = extractUsage(data?.usage);
+  const usage = extractUsage(data?.usage, data?.energy);
   const choice = Array.isArray(data?.choices) ? data.choices[0] : null;
   const finishReason = choice?.finish_reason;
   if (finishReason === "content_filter" || choice?.message?.refusal) {

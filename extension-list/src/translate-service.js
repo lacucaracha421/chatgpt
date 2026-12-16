@@ -355,7 +355,7 @@
     const usage = globalThis.LakomicsUsage;
     if (!usage || !meta) return;
     const provider = providerFor(model);
-    const measured = usage.measure(provider, model, provider === "gemini" ? data?.usageMetadata : data?.usage);
+    const measured = usage.measure(provider, model, provider === "gemini" ? data?.usageMetadata : data?.usage, provider === "neuralwatt" ? data?.energy : null);
     usage.record(meta.feature, measured, meta.job);
     if (meta.tally) usage.tallyAdd(meta.tally, measured);
   }

@@ -479,45 +479,198 @@
   }
   // ---------------------------------------------------------------- usage
   const usageApi = globalThis.LakomicsUsage;
+  const MODEL_SHORT = {
+    "deepseek-v4.1-flash": "DeepSeek V4.1 Flash",
+    "deepseek-v4.1-flash-flex": "DeepSeek V4.1 Flash Flex",
+    "deepseek-v4-flash": "DeepSeek V4 Flash",
+    "claude-haiku-5-5": "Claude Haiku 5.5",
+    "claude-sonnet-5-5": "Claude Sonnet 5.5",
+    "gemini-3.1-flash-lite": "Gemini 3.1 Flash Lite",
+    "gemini-3.5-flash-lite": "Gemini 3.5 Flash Lite",
+    "gemini-4-hydrogen": "Gemini 4 Hydrogen",
+    "gemini-4-carbon": "Gemini 4 Carbon",
+    "google/gemini-3.1-flash-lite": "Gemini 3.1 Flash Lite",
+    "google/gemini-3.5-flash-lite": "Gemini 3.5 Flash Lite",
+    "google/gemma-4-26b-a4b-it": "Gemma 4 26B",
+  };
+  const shortModel = id => MODEL_SHORT[id] || String(id || "").replace(/^(anthropic|neuralwatt|gemini):/, "").replace(/^[^/]+\//, "");
   const usageTime = ms => {
     const date = new Date(ms), pad = value => String(value).padStart(2, "0");
     return `${pad(date.getMonth() + 1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
   };
+  function usageSummaryCard(title, cell, isToday = false) {
+    const card = document.createElement("article");
+    card.className = "ucard" + (isToday ? " today" : "") + (!cell?.requests ? " empty" : "");
+    const top = document.createElement("div"), label = document.createElement("span"), req = document.createElement("span");
+    top.className = "ucard-top"; label.textContent = title; req.className = "ucard-req";
+    req.textContent = cell?.requests ? `요청 ${cell.requests.toLocaleString("ko-KR")}회` : "기록 없음";
+    top.append(label, req);
+    const krw = document.createElement("div"), usd = document.createElement("div"), tok = document.createElement("div");
+    krw.className = "ucard-krw"; usd.className = "ucard-usd"; tok.className = "ucard-tok";
+    if (!cell || !cell.requests) {
+      krw.textContent = "-"; usd.textContent = ""; tok.textContent = "";
+    } else {
+      krw.textContent = usageApi.describeKrw(cell);
+      usd.textContent = usageApi.describeCost(cell);
+      tok.textContent = usageApi.describeTokens(cell);
+    }
+    card.append(top, krw, usd, tok);
+    return card;
+  }
   function usageCell(cell) {
     const td = document.createElement("td");
     if (!cell || !cell.requests) { td.textContent = "-"; td.className = "none"; return td; }
-    const cost = document.createElement("span"), tokens = document.createElement("span");
-    cost.className = "uc"; cost.textContent = usageApi.describeCost(cell);
+    const line = document.createElement("span"), krw = document.createElement("span"), cost = document.createElement("span"), tokens = document.createElement("span");
+    line.className = "uc-line";
+    const costText = usageApi.describeCost(cell);
+    const krwText = usageApi.describeKrw(cell);
+    if (krwText === "비용 모름") {
+      krw.className = "uk"; krw.textContent = costText;
+      line.append(krw);
+    } else {
+      krw.className = "uk"; krw.textContent = krwText;
+      cost.className = "uc"; cost.textContent = costText;
+      line.append(krw, cost);
+    }
     tokens.className = "ut"; tokens.textContent = usageApi.describeTokens(cell);
-    td.append(cost, tokens); return td;
+    td.append(line, tokens); return td;
   }
-  function usageRow(name, cells, className = "") {
+  function usageRow(name, cells, className = "", share = null) {
     const tr = document.createElement("tr"), head = document.createElement("th");
-    head.scope = "row"; head.textContent = name; tr.className = className; tr.append(head, ...cells.map(usageCell)); return tr;
+    head.scope = "row"; head.textContent = name;
+    if (Number.isFinite(share) && share > 0) {
+      const track = document.createElement("span"), fill = document.createElement("i");
+      track.className = "ushare"; track.setAttribute("aria-hidden", "true");
+      fill.style.width = `${Math.max(4, Math.min(100, Math.round(share * 100)))}%`;
+      track.append(fill); head.append(track);
+    }
+    tr.className = className; tr.append(head, ...cells.map(usageCell)); return tr;
   }
-  let usageRender = 0;
+  function renderTrend(days) {
+    const block = $("usage-trend-block"), container = $("usage-trend"), detail = $("usage-trend-detail"), avgNode = $("usage-avg");
+    if (!block || !container) return;
+    const active = (days || []).filter(day => day.requests > 0);
+    block.hidden = active.length === 0;
+    if (!active.length) return;
+    const last7 = days.slice(-7);
+    const known7 = last7.reduce((sum, day) => sum + (day.unknownCostRequests < day.requests ? day.costUsd : 0), 0);
+    avgNode.textContent = known7 > 0 ? `7일 평균 ${usageApi.formatKrw(known7 / 7)}/일` : "";
+    const maxCost = Math.max(...days.map(day => day.costUsd), 0);
+    const maxTok = Math.max(...days.map(day => day.input + day.output), 1);
+    const describeDay = day => {
+      const head = `${day.label}${day.isToday ? " (오늘)" : ""}`;
+      if (!day.requests) return `${head} · 사용 기록 없음`;
+      const krw = usageApi.describeKrw(day), usd = usageApi.describeCost(day);
+      const price = krw === "비용 모름" ? usd : `${krw} (${usd})`;
+      return `${head} · ${price} · 요청 ${day.requests.toLocaleString("ko-KR")}회 · ${usageApi.describeTokens(day)}`;
+    };
+    const defaultDay = [...days].reverse().find(day => day.requests > 0) || days.at(-1);
+    const buttons = [];
+    const select = target => {
+      buttons.forEach((btn, i) => btn.classList.toggle("active", days[i] === target));
+      detail.textContent = describeDay(target);
+    };
+    for (let i = 0; i < days.length; i += 1) {
+      const day = days[i], btn = document.createElement("button");
+      btn.type = "button"; btn.className = "ubar" + (day.requests ? " has" : "") + (day.isToday ? " today" : "");
+      btn.setAttribute("role", "listitem");
+      btn.setAttribute("aria-label", describeDay(day));
+      btn.title = describeDay(day);
+      const fill = document.createElement("span"), lbl = document.createElement("span");
+      fill.className = "ubar-fill";
+      const ratio = day.requests ? (maxCost > 0 ? day.costUsd / maxCost : (day.input + day.output) / maxTok) : 0;
+      fill.style.height = day.requests ? `${Math.max(8, Math.round(ratio * 44))}px` : "2px";
+      lbl.className = "ubar-lbl";
+      lbl.textContent = (i === 0 || i === days.length - 1 || i % 3 === 0) ? day.label : "";
+      btn.append(fill, lbl);
+      btn.onmouseenter = () => select(day);
+      btn.onfocus = () => select(day);
+      btn.onclick = () => select(day);
+      buttons.push(btn);
+    }
+    container.replaceChildren(...buttons);
+    select(defaultDay);
+  }
+  let usageRender = 0, usageFilter = "all", lastUsageData = null;
+  function renderUsageJobs(data) {
+    const allJobs = data.jobs || [];
+    const presentFeatures = usageApi.FEATURES.filter(feature => allJobs.some(job => job.feature === feature));
+    if (usageFilter !== "all" && !presentFeatures.includes(usageFilter)) usageFilter = "all";
+    const filtersEl = $("usage-filters");
+    if (filtersEl) {
+      filtersEl.hidden = presentFeatures.length < 2;
+      if (presentFeatures.length >= 2) {
+        const choices = [["all", "전체"], ...presentFeatures.map(feature => [feature, usageApi.FEATURE_LABELS[feature]])];
+        filtersEl.replaceChildren(...choices.map(([id, label]) => {
+          const btn = document.createElement("button");
+          btn.type = "button"; btn.className = "ufilter"; btn.textContent = label;
+          btn.setAttribute("aria-pressed", String(usageFilter === id));
+          btn.onclick = () => { usageFilter = id; if (lastUsageData) renderUsageJobs(lastUsageData); };
+          return btn;
+        }));
+      }
+    }
+    const filtered = usageFilter === "all" ? allJobs : allJobs.filter(job => job.feature === usageFilter);
+    const jobs = filtered.map(job => {
+      const item = document.createElement("li"), time = document.createElement("span"), kind = document.createElement("span");
+      const main = document.createElement("span"), label = document.createElement("span"), meta = document.createElement("span");
+      const amount = document.createElement("span"), costWrap = document.createElement("span"), tok = document.createElement("span");
+      time.className = "jt"; time.textContent = usageTime(job.at);
+      kind.className = "jk"; kind.textContent = usageApi.FEATURE_LABELS[job.feature];
+      main.className = "jmain";
+      label.className = "jl"; label.textContent = job.label || usageApi.FEATURE_LABELS[job.feature]; label.title = job.models.join(", ");
+      const modelNames = [...new Set(job.models.map(shortModel).filter(Boolean))];
+      const metaParts = [];
+      if (modelNames.length) metaParts.push(modelNames.join(" · "));
+      if (job.requests > 1) metaParts.push(`${job.requests.toLocaleString("ko-KR")}회`);
+      meta.className = "jm"; meta.textContent = metaParts.join(" · "); meta.hidden = !metaParts.length;
+      main.append(label, meta);
+      const cell = { requests: job.requests, input: job.input, output: job.output, costUsd: job.costUsd, unknownCostRequests: job.unknown };
+      const krwText = usageApi.describeKrw(cell), usdText = usageApi.describeCost(cell);
+      amount.className = "ja"; costWrap.className = "ja-cost";
+      const krwNode = document.createElement("span"); krwNode.className = "ja-krw";
+      if (krwText === "비용 모름") {
+        krwNode.textContent = usdText;
+        costWrap.append(krwNode);
+      } else {
+        krwNode.textContent = krwText;
+        const usdNode = document.createElement("span"); usdNode.className = "ja-usd"; usdNode.textContent = usdText;
+        costWrap.append(krwNode, usdNode);
+      }
+      tok.className = "ja-tok"; tok.textContent = usageApi.describeTokens(cell);
+      amount.append(costWrap, tok);
+      item.append(time, kind, main, amount); return item;
+    });
+    $("usage-jobs").replaceChildren(...jobs);
+    $("usage-jobs-count").textContent = `${jobs.length}개`; $("usage-jobs-empty").hidden = jobs.length > 0;
+  }
   async function renderUsage() {
     if (!usageApi || !chrome.storage?.local) return;
     const request = ++usageRender;
     const data = usageApi.summarize(await usageApi.load());
     if (request !== usageRender) return;
+    lastUsageData = data;
+    const summaryEl = $("usage-summary");
+    if (summaryEl) {
+      summaryEl.replaceChildren(
+        usageSummaryCard("오늘", data.all.today, true),
+        usageSummaryCard("이번 달", data.all.month),
+        usageSummaryCard("전체 누적", data.all.total),
+      );
+    }
+    renderTrend(data.recentDays);
+    const shareBasis = data.all.month.costUsd > 0 ? "month" : "total";
+    const totalCost = data.all[shareBasis].costUsd;
     const rows = usageApi.FEATURES
       .filter(feature => !["context", "page"].includes(feature) || data.rows[feature].total.requests)
-      .map(feature => usageRow(usageApi.FEATURE_LABELS[feature], [data.rows[feature].today, data.rows[feature].month, data.rows[feature].total]));
+      .map(feature => {
+        const share = totalCost > 0 ? data.rows[feature][shareBasis].costUsd / totalCost : 0;
+        return usageRow(usageApi.FEATURE_LABELS[feature], [data.rows[feature].today, data.rows[feature].month, data.rows[feature].total], "", share);
+      });
     if (data.legacy) rows.push(usageRow("기록 시작 전 유튜브", [null, null, data.legacy], "legacy"));
     rows.push(usageRow("합계", [data.all.today, data.all.month, data.all.total], "sum"));
     $("usage-rows").replaceChildren(...rows);
-    const jobs = data.jobs.map(job => {
-      const item = document.createElement("li"), time = document.createElement("span"), kind = document.createElement("span"), label = document.createElement("span"), amount = document.createElement("span");
-      time.className = "jt"; time.textContent = usageTime(job.at);
-      kind.className = "jk"; kind.textContent = usageApi.FEATURE_LABELS[job.feature];
-      label.className = "jl"; label.textContent = job.label || usageApi.FEATURE_LABELS[job.feature]; label.title = job.models.join(", ");
-      const cell = { requests: job.requests, input: job.input, output: job.output, costUsd: job.costUsd, unknownCostRequests: job.unknown };
-      amount.className = "ja"; amount.textContent = `${usageApi.describeCost(cell)} · ${usageApi.describeTokens(cell)}`;
-      item.append(time, kind, label, amount); return item;
-    });
-    $("usage-jobs").replaceChildren(...jobs);
-    $("usage-jobs-count").textContent = `${jobs.length}개`; $("usage-jobs-empty").hidden = jobs.length > 0;
+    renderUsageJobs(data);
   }
   confirm("usage-clear", "사용량 기록을 지울까요?", "오늘·이번 달·전체 합계와 최근 작업이 모두 사라집니다. 되돌릴 수 없어요.", "지우기", $("usage-status"), async () => {
     const result = await send({ type: "usage:clear" }); if (result?.ok) await renderUsage(); return result;

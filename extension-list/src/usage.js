@@ -21,7 +21,7 @@
     // Haiku 5.5 bills a request whose input is above 100K tokens at the larger rates.
     "claude-haiku-5-5": Object.freeze({ input: 0.10, output: 0.50, largeAbove: 100000, largeInput: 0.50, largeOutput: 2.50 }),
     "claude-sonnet-5-5": Object.freeze({ input: 2.00, output: 10.00, cacheRead: 0.20 }),
-    // Neuralwatt list prices, verified 2026-12-17 (USD per 1M tokens; energy billing is lower).
+    // Neuralwatt list prices, verified 2026-12-17 (USD per 1M tokens; fallback when energy telemetry is absent).
     "deepseek-v4-flash": Object.freeze({ input: 0.14, output: 0.28 }),
     "deepseek-v4.1-flash": Object.freeze({ input: 0.15, output: 0.60, cacheRead: 0.015 }),
     "deepseek-v4.1-flash-flex": Object.freeze({ input: 0.0975, output: 0.39, cacheRead: 0.00975 }),
@@ -32,6 +32,9 @@
     // Introductory rate through 2026-11-30 ($4/$20 standard starting 2026-12-01).
     "gemini-4-carbon": Object.freeze({ input: 2.00, output: 10.00, cacheRead: 0.10 }),
   });
+  // Neuralwatt Paid energy pricing ($10/kWh standard, 35% off on Flex); KRW reference rate for display.
+  const NEURALWATT_USD_PER_KWH = 10, NEURALWATT_FLEX_USD_PER_KWH = 6.5;
+  const KRW_PER_USD = 1450;
 
   const count = value => Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
   const money = value => Math.round(value * 1e9) / 1e9;
@@ -58,9 +61,9 @@
   // One response as {model, input, output, costUsd}; costUsd is null when unknown.
   // provider "anthropic": usage.input_tokens/output_tokens (+ cache tokens, counted as input).
   // provider "gemini": usageMetadata (promptTokenCount/candidatesTokenCount/thoughtsTokenCount/cachedContentTokenCount) or normalized YouTube usage.
-  // provider "neuralwatt": usage.prompt_tokens/completion_tokens, priced from the table.
+  // provider "neuralwatt": actual energy_kwh billing when reported ($10/kWh standard, $6.5/kWh Flex), else token table.
   // provider "openrouter": usage.prompt_tokens/completion_tokens and usage.cost (USD credits).
-  function measure(provider, model, usage) {
+  function measure(provider, model, usage, energy = null) {
     const id = (provider === "anthropic" || provider === "neuralwatt" || provider === "gemini") ? modelId(model) : String(model || "");
     const body = usage && typeof usage === "object" ? usage : null;
     if (!body) return { model: id, input: 0, output: 0, costUsd: null };
@@ -81,7 +84,16 @@
       const input = count(body.prompt_tokens ?? body.input_tokens);
       const cached = Math.min(input, count(body.prompt_tokens_details?.cached_tokens ?? body.cached_tokens));
       const output = count(body.completion_tokens ?? body.output_tokens);
-      const costUsd = price ? money(((input - cached) * price.input + cached * (price.cacheRead ?? price.input) + output * price.output) / 1e6) : null;
+      const rawKwh = Number.isFinite(energy?.energy_kwh) ? energy.energy_kwh
+        : Number.isFinite(body.energy_kwh) ? body.energy_kwh
+        : Number.isFinite(energy?.energy_joules) ? energy.energy_joules / 3600000
+        : Number.isFinite(body.energy_joules) ? body.energy_joules / 3600000 : NaN;
+      let costUsd = null;
+      if (Number.isFinite(rawKwh) && rawKwh > 0) {
+        costUsd = money(rawKwh * (id.endsWith("-flex") ? NEURALWATT_FLEX_USD_PER_KWH : NEURALWATT_USD_PER_KWH));
+      } else if (price) {
+        costUsd = money(((input - cached) * price.input + cached * (price.cacheRead ?? price.input) + output * price.output) / 1e6);
+      }
       return { model: id, input, output, costUsd };
     }
     return { model: id, input: count(body.prompt_tokens), output: count(body.completion_tokens),
@@ -273,11 +285,25 @@
     const all = { today: emptyCell(), month: emptyCell(), total: emptyCell() };
     for (const feature of FEATURES) for (const span of Object.keys(all)) mergeCells(all[span], rows[feature][span]);
     if (doc.legacy) mergeCells(all.total, doc.legacy);
-    return { rows, all, legacy: doc.legacy || null, jobs: doc.jobs };
+    const recentDays = [];
+    for (let offset = 13; offset >= 0; offset -= 1) {
+      const day = localDay(now - offset * 86400000);
+      const cell = emptyCell();
+      const entry = doc.days[day];
+      if (entry) for (const feature of FEATURES) if (entry[feature]) mergeCells(cell, entry[feature]);
+      recentDays.push({ day, label: `${Number(day.slice(5, 7))}/${Number(day.slice(8, 10))}`, isToday: day === today, ...cell });
+    }
+    return { rows, all, legacy: doc.legacy || null, jobs: doc.jobs, recentDays };
   }
   function formatCost(usd) {
     if (!Number.isFinite(usd) || usd <= 0) return "$0.0000";
     return usd < 0.0001 ? "<$0.0001" : "$" + usd.toFixed(4);
+  }
+  function formatKrw(usd) {
+    if (!Number.isFinite(usd) || usd <= 0) return "0원";
+    const krw = usd * KRW_PER_USD;
+    if (krw < 1) return "1원 미만";
+    return `약 ${Math.round(krw).toLocaleString("ko-KR")}원`;
   }
   function formatTokens(value) {
     const n = count(value);
@@ -293,8 +319,14 @@
     const text = formatCost(cell.costUsd);
     return cell.unknownCostRequests ? `${text} · 일부 모름` : text;
   }
+  function describeKrw(cell) {
+    if (!cell || !cell.requests) return "-";
+    if (cell.unknownCostRequests >= cell.requests) return "비용 모름";
+    const text = formatKrw(cell.costUsd);
+    return cell.unknownCostRequests ? `${text}+` : text;
+  }
   function describeTokens(cell) { return cell && cell.requests ? `입력 ${formatTokens(cell.input)} / 출력 ${formatTokens(cell.output)}` : ""; }
 
-  globalThis.LakomicsUsage = { KEY, YOUTUBE_TOTAL, FEATURES, FEATURE_LABELS, PRICES, localDay, anthropicCost, measure, record, flush, ensureMigrated, clear, load, isUsageKey,
-    newTally, tallyAdd, summarize, formatCost, formatTokens, describeCost, describeTokens, applyCalls, readDoc, legacyFrom };
+  globalThis.LakomicsUsage = { KEY, YOUTUBE_TOTAL, FEATURES, FEATURE_LABELS, PRICES, KRW_PER_USD, localDay, anthropicCost, measure, record, flush, ensureMigrated, clear, load, isUsageKey,
+    newTally, tallyAdd, summarize, formatCost, formatKrw, formatTokens, describeCost, describeKrw, describeTokens, applyCalls, readDoc, legacyFrom };
 })();

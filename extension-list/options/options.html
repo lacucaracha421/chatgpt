@@ -58,9 +58,13 @@
 <label class="row click" for="youtube-rolling"><span class="rl"><span class="lbl">이전 자막 한 줄 더 보기</span><span class="rm">새 자막 표시 시 이전 줄 상단 유지 · 원문은 현재 줄만 표시</span></span><span class="rc"><input id="youtube-rolling" class="sw" type="checkbox" role="switch"></span></label>
 </section>
 <section class="sec" id="usage-section" aria-labelledby="usage-section-heading"><div class="sec-head"><h2 id="usage-section-heading" tabindex="-1">사용량</h2><output id="usage-status" class="status" role="status" aria-live="polite"></output></div>
+<div id="usage-summary" class="usum" aria-label="기간별 사용량 요약"></div>
+<div id="usage-trend-block" class="utrend-wrap" hidden><h3 class="slab"><span>최근 14일 추이</span><span id="usage-avg" class="cnt"></span><span class="rule"></span></h3><div id="usage-trend" class="utrend" role="list" aria-label="최근 14일 일별 비용"></div><p id="usage-trend-detail" class="under utrend-detail"></p></div>
+<h3 class="slab"><span>기능별 요약</span><span class="rule"></span></h3>
 <div class="usage-wrap"><table class="usage" id="usage-table"><caption class="rm">AI 호출 비용과 토큰 · 기능별</caption><thead><tr><th scope="col">기능</th><th scope="col">오늘</th><th scope="col">이번 달</th><th scope="col">전체</th></tr></thead><tbody id="usage-rows"></tbody></table></div>
-<p class="under">공개 요금표(캐시 할인 반영) 및 OpenRouter 응답 기준 계산 · Neuralwatt 에너지 과금은 더 낮을 수 있음 · 단가 미상 호출은 '비용 모름' 표시</p>
+<p class="under">Neuralwatt는 응답의 실제 에너지 사용량($10/kWh · Flex $6.5/kWh) 기준 · 원화는 약 1,450원/$ 참고 환산 · 이전 기록 및 미포함 응답은 공개 요금표 기준</p>
 <h3 class="slab"><span>최근 작업</span><span id="usage-jobs-count" class="cnt">0개</span><span class="rule"></span></h3>
+<div id="usage-filters" class="ufilters" role="group" aria-label="작업 기능 필터" hidden></div>
 <ol id="usage-jobs" class="ujobs"></ol><p id="usage-jobs-empty" class="under">기록 없음</p>
 <div class="row" id="usage-clear-row"><div class="rl"><span class="lbl">사용량 기록</span><span class="rm">이 브라우저에 쌓인 기록 · 최대 400일</span></div><div class="rc"><button id="usage-clear" class="btn danger" type="button">사용량 기록 지우기</button></div></div>
 </section>
