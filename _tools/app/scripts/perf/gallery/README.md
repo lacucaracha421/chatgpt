@@ -214,6 +214,13 @@ Registered series have a group icon. Custom icons and colors take
 precedence in the tree. With the rating filter off, the index includes
 empty folders and albums.
 
+Opening a registered series shows the character shelf in place of the
+ordinary subfolder strip. Select a group or a character to scope the
+gallery. Back returns from a character to its group, then to the series.
+Use the strip below the covers for all items, unassigned items, extras,
+items needing review or exclusions. Counts reflect the series before
+applying additional gallery filters.
+
 An interactive library window saves the layout, column count, date
 headings, sort, video duration, information dock and sidebar preferences
 when closing. The pilot stores them under the user's configuration
@@ -407,6 +414,20 @@ recent thresholds. The cleanup actions review possible merges or show
 unattributed assets. Source-based assignment confirms the eligible count
 again at save time. The rating filter suppresses unfiltered management data.
 
+In an editable library with the rating filter off, right-click a folder
+and choose 시리즈로 등록. Use 시리즈 설정 to change automatic classification,
+clear the hero image or review the effects of unregistering. Right-click
+a character or group to edit it. Drag siblings of the same kind to reorder
+them. In character settings, open a reference in the viewer and close it
+to return. Moving to another series and converting a character to a folder
+show a preview before saving. Conversion also requires the character name.
+
+Within a series, choose 시리즈 관리 from the image menu or the selection
+bar to create a manual character, add references, set a character portrait
+or series hero, or change exclusions. Use C for the existing character
+assignment picker. The pilot reads existing review flags. It does not run
+the recognition worker, provide crop editing or resolve model suggestions.
+
 If an existing artist-style ranking contains a suggestion for an unknown
 artist, the inspector shows the score and up to three eligible reference
 images. Open one to view the references, then close to return. 작가로 지정
@@ -546,6 +567,8 @@ uses an in-memory clipboard and leaves the system clipboard untouched.
 The check also exercises a generated preview and a view preference round trip.
 With `home-account`, the PC check uses a disposable catalog for folder and
 album drops, importing a generated file and creating an empty album.
+The same check registers a series, creates and groups characters, opens
+a reference and restores an excluded item.
 Verify a physical Explorer drag separately.
 
 ## Check restore and optional audio

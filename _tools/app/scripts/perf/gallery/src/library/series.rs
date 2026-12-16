@@ -1,0 +1,303 @@
+//! Read a registered series and its shelf without opening an editor. The same
+//! membership predicates drive the strip counts and the paged gallery.
+use super::{
+    gallery_eligibility, item_columns, local_root, open, read_item, Item, Query, CATALOG_ERROR,
+};
+use rusqlite::{Connection, OptionalExtension};
+use std::{collections::HashMap, path::Path};
+
+#[derive(Clone, Default)]
+pub struct Series {
+    pub hero: Option<Item>,
+    pub auto_classify: bool,
+    pub entries: Vec<SeriesEntry>,
+    pub all: i32,
+    pub unclassified: i32,
+    pub needs_review: i32,
+    pub excluded: i32,
+    pub extras: i32,
+}
+
+#[derive(Clone, Default)]
+pub struct SeriesEntry {
+    pub id: String,
+    pub name: String,
+    pub group_id: String,
+    pub is_group: bool,
+    pub extras: bool,
+    pub enabled: bool,
+    pub manual: bool,
+    pub description: String,
+    pub thumbnail_id: String,
+    pub count: i32,
+    pub covers: Vec<Item>,
+    pub references: Vec<Item>,
+}
+
+// As in character_hub, accepted decisions extend into ancestor folders.
+// Reference membership alone is restricted to the series subtree.
+const BASE: &str = "WITH RECURSIVE folders(id) AS (
+    SELECT classification_id FROM character_series WHERE classification_id=?1
+    UNION SELECT e.id FROM classification_entries e JOIN folders f ON e.parent_id=f.id
+), ancestors(id,parent_id) AS (
+    SELECT id,parent_id FROM classification_entries WHERE id=?1
+    UNION SELECT e.id,e.parent_id FROM classification_entries e JOIN ancestors a ON e.id=a.parent_id
+), targets AS MATERIALIZED (
+    SELECT t.id,t.role,m.group_id FROM character_targets t
+    LEFT JOIN character_group_members m ON m.target_id=t.id
+    WHERE t.series_classification_id=?1
+";
+
+const MEMBERS: &str = "), memberships(target_id,asset_id,accepted) AS (
+    SELECT t.id,r.asset_id,1 FROM targets t CROSS JOIN character_relations r ON r.target_id=t.id
+    UNION ALL SELECT t.id,r.asset_id,0 FROM targets t CROSS JOIN character_references r ON r.target_id=t.id
+        WHERE r.asset_id IS NOT NULL
+    UNION ALL SELECT t.id,r.asset_id,0 FROM targets t CROSS JOIN character_learned_references r ON r.target_id=t.id
+), members AS (
+    SELECT target_id,asset_id,max(accepted) AS accepted FROM memberships GROUP BY target_id,asset_id
+), shown AS (
+    SELECT m.target_id,m.asset_id,t.group_id FROM members m JOIN targets t ON t.id=m.target_id
+    WHERE EXISTS(SELECT 1 FROM asset_classifications ac WHERE ac.asset_id=m.asset_id AND ac.classification_id IN folders)
+       OR (m.accepted=1 AND EXISTS(SELECT 1 FROM asset_classifications ac WHERE ac.asset_id=m.asset_id AND ac.classification_id IN (SELECT id FROM ancestors)))
+)";
+
+// A pending tag may point outside this subtree. It is eligible only for 확인.
+// Do not mix nested series into the parent's 미분류 count.
+const FILTERS: &str = ", nested(id) AS (
+    SELECT s.classification_id FROM character_series s JOIN folders f ON f.id=s.classification_id WHERE f.id<>?1
+    UNION SELECT e.id FROM classification_entries e JOIN nested n ON e.parent_id=n.id
+), scoped(id) AS MATERIALIZED (
+    SELECT DISTINCT ac.asset_id FROM folders f CROSS JOIN asset_classifications ac ON ac.classification_id=f.id
+), pending(id) AS MATERIALIZED (
+    SELECT asset_id FROM character_tagger_pending WHERE series_id=?1
+), candidates AS (
+    SELECT id FROM scoped UNION SELECT id FROM pending
+), flags AS (
+    SELECT c.id,c.id IN scoped AS inside, c.id IN pending AS pending_tag,
+        EXISTS(SELECT 1 FROM character_series_asset_exclusions x WHERE x.series_id=?1 AND x.asset_id=c.id) AS excluded,
+        EXISTS(SELECT 1 FROM asset_classifications ac JOIN character_excluded_folders e ON e.id=ac.classification_id WHERE ac.asset_id=c.id) AS blocked
+    FROM candidates c
+), filters AS (
+    SELECT f.id,f.inside AS total,f.inside AND f.excluded AS excluded,
+        NOT f.excluded AND NOT f.blocked AND f.inside
+        AND NOT EXISTS(SELECT 1 FROM asset_classifications ac WHERE ac.asset_id=f.id AND ac.classification_id IN nested)
+        AND f.id NOT IN (SELECT asset_id FROM memberships WHERE asset_id IS NOT NULL) AS unclassified,
+        NOT f.excluded AND NOT f.blocked AND f.inside
+        AND f.id IN (SELECT m.asset_id FROM memberships m JOIN targets t ON t.id=m.target_id
+                     WHERE m.accepted=1 AND t.role='extras') AS extras,
+        NOT f.excluded AND NOT f.blocked AND (f.pending_tag OR EXISTS(
+            SELECT 1 FROM character_autotag_jobs j WHERE j.asset_id=f.id
+            AND j.state='completed' AND j.review_state='partially_resolved'
+            AND NOT EXISTS(SELECT 1 FROM character_review_completions rc WHERE rc.asset_id=j.asset_id
+                AND rc.generation=j.generation AND rc.source_generation=j.source_generation)
+        )) AS needs_review
+    FROM flags f
+)";
+
+// ?8 is the folder and ?10 is the selected group/target. Keep all other
+// parameters in their original slots, including dictionary and tag filters.
+pub(super) fn scope(q: &Query) -> Result<(String, &str), &'static str> {
+    if q.area != 0 || !q.group_id.is_empty() || q.folder_id.is_empty() {
+        return Err(CATALOG_ERROR);
+    }
+    let (sql, id) = match q.series_filter.as_str() {
+        "all" => (
+            format!(
+                "{BASE}) SELECT ac.asset_id FROM folders f
+                     CROSS JOIN asset_classifications ac ON ac.classification_id=f.id
+                     WHERE ?2=''"
+            ),
+            "",
+        ),
+        mode @ ("unclassified" | "needs_review" | "extras" | "excluded") => (
+            format!("{BASE}{MEMBERS}{FILTERS} SELECT id FROM filters WHERE ?2='' AND {mode}"),
+            "",
+        ),
+        mode => {
+            let (kind, id) = mode
+                .split_once(':')
+                .filter(|(_, id)| !id.is_empty())
+                .ok_or(CATALOG_ERROR)?;
+            let key = match kind {
+                "target" => "t.id",
+                "group" => "m.group_id",
+                _ => return Err(CATALOG_ERROR),
+            };
+            (
+                format!("{BASE} AND {key}=?2 {MEMBERS} SELECT asset_id FROM shown"),
+                id,
+            )
+        }
+    };
+    let sql = sql.replace("?1", "?8").replace("?2", "?10");
+    Ok((format!("asset.id IN ({sql})"), id))
+}
+
+pub fn series(root: &Path, series_id: &str, safe_only: bool) -> Result<Series, String> {
+    let root = local_root(root)?;
+    let (mut db, _guards) = open(&root)?;
+    let snapshot = db.transaction().map_err(|_| CATALOG_ERROR)?;
+    load(&snapshot, &root, series_id, safe_only).map_err(|_| CATALOG_ERROR.into())
+}
+
+fn load(db: &Connection, root: &Path, id: &str, safe_only: bool) -> rusqlite::Result<Series> {
+    let (auto_classify, hero_id): (bool, Option<String>) = db.query_row(
+        "SELECT auto_classify,hero_asset_id FROM character_series WHERE classification_id=?1",
+        [id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let eligible = gallery_eligibility(safe_only);
+    let columns = item_columns();
+    let hero = db
+        .query_row(
+            &format!("SELECT {columns} FROM assets asset WHERE asset.id=?1 AND {eligible}"),
+            [hero_id],
+            |row| read_item(root, row),
+        )
+        .optional()?;
+    let counts = format!("{BASE}{MEMBERS}{FILTERS}
+        SELECT count(*) FILTER(WHERE f.total),count(*) FILTER(WHERE f.unclassified),
+            count(*) FILTER(WHERE f.needs_review),count(*) FILTER(WHERE f.excluded),count(*) FILTER(WHERE f.extras)
+        FROM filters f CROSS JOIN assets asset ON asset.id=f.id WHERE {eligible}");
+    let mut data = db.query_row(&counts, [id], |r| {
+        Ok(Series {
+            auto_classify,
+            hero,
+            all: r.get(0)?,
+            unclassified: r.get(1)?,
+            needs_review: r.get(2)?,
+            excluded: r.get(3)?,
+            extras: r.get(4)?,
+            entries: Vec::new(),
+        })
+    })?;
+    let mut groups = db.prepare("SELECT id,name FROM character_groups WHERE series_id=?1 ORDER BY position IS NULL,position,name,id")?;
+    for row in groups.query_map([id], |r| {
+        Ok(SeriesEntry {
+            id: r.get(0)?,
+            name: r.get(1)?,
+            is_group: true,
+            ..Default::default()
+        })
+    })? {
+        data.entries.push(row?);
+    }
+    let mut targets = db.prepare(
+        "SELECT t.id,t.display_name,t.description,t.enabled,t.manual_only,t.role='extras',
+        coalesce(m.group_id,t.extras_group_id,'')
+        FROM character_targets t LEFT JOIN character_group_members m ON m.target_id=t.id
+        LEFT JOIN character_folder_order o ON o.target_id=t.id WHERE t.series_classification_id=?1
+        ORDER BY t.role='extras',o.position IS NULL,o.position,t.display_name,t.id",
+    )?;
+    for row in targets.query_map([id], |r| {
+        let extras: bool = r.get(5)?;
+        Ok(SeriesEntry {
+            id: r.get(0)?,
+            name: if extras {
+                "기타".to_owned()
+            } else {
+                r.get(1)?
+            },
+            description: r.get(2)?,
+            enabled: r.get(3)?,
+            manual: r.get(4)?,
+            extras,
+            group_id: r.get(6)?,
+            ..Default::default()
+        })
+    })? {
+        data.entries.push(row?);
+    }
+
+    let lookup: HashMap<_, _> = data
+        .entries
+        .iter()
+        .enumerate()
+        .map(|(i, e)| ((e.is_group, e.id.clone()), i))
+        .collect();
+    // Count a shared image only once in a group. Keep a small fallback for
+    // characters without chosen art, and four recent thumbnails for 기타.
+    let stats_sql = format!("{BASE}{MEMBERS}, ranked AS (
+        SELECT s.*, count(*) OVER (PARTITION BY s.target_id) AS total,
+            row_number() OVER (PARTITION BY s.target_id ORDER BY asset.collected_at DESC,asset.id DESC) AS pos
+        FROM shown s CROSS JOIN assets asset ON asset.id=s.asset_id WHERE {eligible}
+    )
+    SELECT 1,group_id,count(DISTINCT asset_id),NULL,NULL FROM ranked WHERE group_id IS NOT NULL GROUP BY group_id
+    UNION ALL SELECT 0,target_id,total,asset_id,pos FROM ranked WHERE pos<=4
+    ORDER BY 1 DESC,2,5");
+    let mut stats = db.prepare(&stats_sql)?;
+    let mut fallback = HashMap::<usize, Vec<String>>::new();
+    let mut rows = stats.query([id])?;
+    while let Some(row) = rows.next()? {
+        let group: bool = row.get(0)?;
+        let Some(&index) = lookup.get(&(group, row.get(1)?)) else {
+            continue;
+        };
+        let entry = &mut data.entries[index];
+        entry.count = row.get(2)?;
+        if !group && row.get::<_, i32>(4)? <= if entry.extras { 4 } else { 1 } {
+            fallback.entry(index).or_default().push(row.get(3)?);
+        }
+    }
+    let art_sql = format!("{BASE}), art(id,asset_id,slot,hash) AS (
+        SELECT t.id,t.thumbnail_asset_id,-1,NULL FROM character_targets t WHERE t.series_classification_id=?1
+        UNION ALL SELECT t.id,r.asset_id,r.slot,r.asset_hash FROM targets t CROSS JOIN character_references r ON r.target_id=t.id
+            WHERE EXISTS(SELECT 1 FROM asset_classifications ac WHERE ac.asset_id=r.asset_id AND ac.classification_id IN folders)
+        UNION ALL SELECT t.id,r.asset_id,25 + row_number() OVER (PARTITION BY t.id ORDER BY r.created_at,r.asset_id),r.asset_hash
+            FROM targets t CROSS JOIN character_learned_references r ON r.target_id=t.id
+            WHERE EXISTS(SELECT 1 FROM asset_classifications ac WHERE ac.asset_id=r.asset_id AND ac.classification_id IN folders)
+    )
+    SELECT {columns}, art.id,art.slot FROM art CROSS JOIN assets asset ON asset.id=art.asset_id
+        WHERE (art.hash IS NULL OR art.hash=asset.content_hash) AND asset.media_kind='image' AND {eligible}
+        ORDER BY art.id,art.slot");
+    let mut art = db.prepare(&art_sql)?;
+    let mut rows = art.query([id])?;
+    while let Some(row) = rows.next()? {
+        let Some(&index) = lookup.get(&(false, row.get(20)?)) else {
+            continue;
+        };
+        let entry = &mut data.entries[index];
+        let image = read_item(root, row)?;
+        if row.get::<_, i32>(21)? < 0 {
+            entry.thumbnail_id = image.id.clone();
+            entry.covers.push(image);
+        } else {
+            entry.references.push(image);
+        }
+    }
+    let mut fallback_art = db.prepare(&format!(
+        "SELECT {columns} FROM assets asset WHERE asset.id=?1 AND {eligible}"
+    ))?;
+    let mut mosaic = HashMap::<String, Vec<Item>>::new();
+    for (index, entry) in data
+        .entries
+        .iter_mut()
+        .enumerate()
+        .filter(|(_, e)| !e.is_group)
+    {
+        if entry.covers.is_empty() {
+            if let Some(first) = entry.references.first() {
+                entry.covers.push(first.clone());
+            } else if let Some(ids) = fallback.get(&index) {
+                for asset in ids {
+                    entry
+                        .covers
+                        .push(fallback_art.query_row([asset], |row| read_item(root, row))?);
+                }
+            }
+        }
+        if !entry.group_id.is_empty() {
+            let slots = mosaic.entry(entry.group_id.clone()).or_default();
+            if slots.len() < 4 && (!entry.extras || slots.is_empty()) {
+                slots.extend(entry.covers.iter().take(4 - slots.len()).cloned());
+            }
+        }
+    }
+    for entry in data.entries.iter_mut().filter(|e| e.is_group) {
+        entry.covers = mosaic.remove(&entry.id).unwrap_or_default();
+    }
+    if safe_only {
+        data.entries.retain(|e| e.count > 0);
+    }
+    Ok(data)
+}

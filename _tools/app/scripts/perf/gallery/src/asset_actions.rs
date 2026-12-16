@@ -6,6 +6,7 @@ use std::{cell::RefCell, collections::HashSet, path::PathBuf, rc::Rc, sync::Arc,
 
 pub(crate) mod editing;
 mod management;
+mod series;
 pub(super) mod transfer;
 
 type Targets = Vec<(String, String)>;
@@ -316,6 +317,7 @@ fn execute(
 pub fn attach(
     app: &Trial,
     root: Option<PathBuf>,
+    references: crate::gallery::References,
     writer: impl Fn() -> Option<Arc<Editor>> + 'static,
 ) {
     let writer = Rc::new(writer);
@@ -330,6 +332,7 @@ pub fn attach(
     bind_suggestions(app, library.clone());
     editing::attach(app, library.clone());
     management::attach(app, library.clone());
+    series::attach(app, library.clone(), references);
     transfer::attach(app, library.clone());
     let state = Shared::default();
     let ui = app.global::<AssetActions>();

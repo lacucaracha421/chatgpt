@@ -19,6 +19,7 @@ pub struct Query {
     pub tags: Vec<(String, bool)>,
     pub favorite: bool,
     pub folder_id: String,
+    pub series_filter: String,
     pub direct_only: bool,
     pub media_filter: i32,
     pub duration_filter: i32,
@@ -337,6 +338,8 @@ mod tags;
 pub use tags::{tags, vocabulary, Tag};
 mod facts;
 pub use facts::{facts, Facts};
+mod series;
+pub use series::{series, Series, SeriesEntry};
 mod indices;
 pub use indices::{artist_groups, groups, sidebar_counts};
 
@@ -557,7 +560,23 @@ fn query(root: &Path, q: &Query, id: Option<&str>, limit: usize) -> Result<Page,
     }
     let (conn, _guards) = open(&root)?;
     let columns = item_columns();
-    let area_scope = indices::scope(q)?;
+    let (area_scope, folder_scope, bound_group) = if q.series_filter.is_empty() {
+        let area = indices::scope(q)?;
+        (
+            area,
+            "(?8='' OR asset.id IN (
+             WITH RECURSIVE scope(id) AS (
+               SELECT ?8 UNION SELECT e.id FROM classification_entries AS e
+               JOIN scope ON e.parent_id=scope.id WHERE NOT ?9
+             ) SELECT asset_id FROM asset_classifications WHERE classification_id IN scope
+           ))"
+            .to_owned(),
+            q.group_id.as_str(),
+        )
+    } else {
+        let (scope, target) = series::scope(q)?;
+        ("1", scope, target)
+    };
     let mut tag_scope = String::new();
     for (index, (_, excluded)) in q.tags.iter().enumerate() {
         tag_scope.push_str(if *excluded { " AND NOT (" } else { " AND (" });
@@ -607,12 +626,7 @@ fn query(root: &Path, q: &Query, id: Option<&str>, limit: usize) -> Result<Page,
                 OR (?7=2 AND asset.width*4 > asset.height*5)
                 OR (?7=3 AND asset.width*5 < asset.height*4))
            AND {eligible}
-           AND (?8='' OR asset.id IN (
-             WITH RECURSIVE scope(id) AS (
-               SELECT ?8 UNION SELECT e.id FROM classification_entries AS e
-               JOIN scope ON e.parent_id=scope.id WHERE NOT ?9
-             ) SELECT asset_id FROM asset_classifications WHERE classification_id IN scope
-           ))"
+           AND {folder_scope}"
     );
     let sql = format!("{filtered}{resume} ORDER BY {order} LIMIT ?4");
     let mut statement = conn.prepare(&sql).map_err(|_| CATALOG_ERROR)?;
@@ -626,7 +640,7 @@ fn query(root: &Path, q: &Query, id: Option<&str>, limit: usize) -> Result<Page,
         q.aspect,
         &q.folder_id,
         q.direct_only,
-        &q.group_id,
+        bound_group,
     ];
     let mut bound = args.to_vec();
     if !q.tags.is_empty() {

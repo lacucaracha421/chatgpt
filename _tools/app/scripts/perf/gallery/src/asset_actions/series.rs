@@ -1,0 +1,651 @@
+//! Route the folder shelf, gallery filter and editor through the same series id.
+//! The gallery owns paging. Here we only decode visible covers and open references.
+use super::{notify, AssetActions, Library, Trial};
+use crate::{
+    layout::Images,
+    library::{self, Item, Series, SeriesEntry},
+    loader, SeriesCard, SeriesHub, SeriesOption,
+};
+use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
+use std::{
+    cell::RefCell,
+    rc::Rc,
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc,
+    },
+};
+
+fn rows<T: Clone + 'static>(items: impl Iterator<Item = T>) -> ModelRc<T> {
+    ModelRc::new(VecModel::from(items.collect::<Vec<_>>()))
+}
+
+fn card(entry: &SeriesEntry) -> SeriesCard {
+    SeriesCard {
+        id: entry.id.as_str().into(),
+        name: entry.name.as_str().into(),
+        kind: if entry.is_group {
+            "group"
+        } else if entry.extras {
+            "extras"
+        } else {
+            "character"
+        }
+        .into(),
+        group_id: entry.group_id.as_str().into(),
+        count: entry.count,
+        manual: entry.manual,
+        enabled: entry.enabled,
+        description: entry.description.as_str().into(),
+        thumbnail_id: entry.thumbnail_id.as_str().into(),
+        references: entry.references.len() as i32,
+        ..Default::default()
+    }
+}
+
+#[derive(Default)]
+struct State {
+    data: Series,
+    owner: String,
+    safe: bool,
+    generation: usize,
+    covers: Arc<AtomicUsize>,
+    window: Arc<AtomicUsize>,
+    register: String,
+    token: String,
+    selection: Vec<String>,
+}
+
+type Shared = Rc<RefCell<State>>;
+
+fn options(app: &Trial) {
+    let ui = app.global::<SeriesHub>();
+    let mut path = Vec::<String>::new();
+    ui.set_destinations(rows(app.get_folders().iter().filter_map(|f| {
+        path.truncate(f.depth as usize);
+        path.push(f.name.to_string());
+        (f.series && f.id != app.get_series_id()).then(|| SeriesOption {
+            id: f.id,
+            name: path.join("  ›  ").into(),
+            ..Default::default()
+        })
+    })));
+}
+
+fn present(app: &Trial, state: &State) {
+    let ui = app.global::<SeriesHub>();
+    let filter = ui.get_filter();
+    let active = filter.split_once(':').and_then(|(mode, id)| {
+        state
+            .data
+            .entries
+            .iter()
+            .find(|e| e.id == id && e.is_group == (mode == "group"))
+    });
+    ui.set_current(active.map(card).unwrap_or_default());
+    let group = active
+        .map(|e| {
+            if e.is_group {
+                e.id.as_str()
+            } else {
+                &e.group_id
+            }
+        })
+        .unwrap_or("");
+    ui.set_cards(rows(
+        state
+            .data
+            .entries
+            .iter()
+            .filter(|e| e.group_id == group)
+            .map(card),
+    ));
+}
+
+enum Art {
+    Cover(usize, usize, usize),
+    Reference(usize),
+    Hero,
+}
+fn decode(app: &Trial, state: &State, work: Vec<(Art, Item)>) {
+    if work.is_empty() {
+        return;
+    }
+    let weak = app.as_weak();
+    let owner = state.owner.clone();
+    let safe = state.safe;
+    let version = if matches!(work.first(), Some((Art::Cover(..), _))) {
+        state.window.clone()
+    } else {
+        state.covers.clone()
+    };
+    let generation = version.load(Ordering::Relaxed);
+    let ui = app.global::<SeriesHub>();
+    let target = ui.get_target().id.to_string();
+    let scope = ui.get_filter().to_string();
+    std::thread::spawn(move || {
+        for (kind, item) in work {
+            if version.load(Ordering::Relaxed) != generation {
+                return;
+            }
+            let Ok(pixels) = loader::decode(None, &Images::catalog(vec![item]), 0, false) else {
+                continue;
+            };
+            let (owner, version, target, scope) = (
+                owner.clone(),
+                version.clone(),
+                target.clone(),
+                scope.clone(),
+            );
+            if weak
+                .upgrade_in_event_loop(move |app| {
+                    if version.load(Ordering::Relaxed) != generation
+                        || app.get_series_id().as_str() != owner
+                        || app.get_private_mode()
+                        || app.get_safe_only() != safe
+                    {
+                        return;
+                    }
+                    let ui = app.global::<SeriesHub>();
+                    let image = Image::from_rgb8(pixels);
+                    match kind {
+                        Art::Cover(i, slot, count) if ui.get_filter().as_str() == scope => {
+                            let cards = ui.get_cards();
+                            if let Some(mut row) = cards.row_data(i) {
+                                if slot == 0 {
+                                    row.cover = image.clone();
+                                }
+                                if count > 1 {
+                                    if row.mosaic.row_count() != count {
+                                        row.mosaic = rows((0..count).map(|_| Image::default()));
+                                    }
+                                    row.mosaic.set_row_data(slot, image);
+                                }
+                                cards.set_row_data(i, row);
+                            }
+                        }
+                        Art::Reference(i)
+                            if ui.get_target().id.as_str() == target
+                                && !ui.get_dialog().is_empty() =>
+                        {
+                            let refs = ui.get_refs();
+                            if let Some(mut row) = refs.row_data(i) {
+                                row.cover = image;
+                                refs.set_row_data(i, row);
+                            }
+                        }
+                        Art::Hero => ui.set_hero(image),
+                        _ => {}
+                    }
+                })
+                .is_err()
+            {
+                break;
+            }
+        }
+    });
+}
+
+fn sync(app: &Trial, library: &Library, shared: &Shared) {
+    let Some(path) = library.root.clone() else {
+        return;
+    };
+    let ui = app.global::<SeriesHub>();
+    let id = app.get_folder_id();
+    let safe = app.get_safe_only();
+    let registered = app.get_area() == 0
+        && !id.is_empty()
+        && (app.get_folders().iter().any(|f| f.id == id && f.series)
+            || (!app.get_folders_ready() && app.get_series_id() == id));
+    let mut st = shared.borrow_mut();
+    let same = registered && st.owner == id.as_str() && safe == st.safe;
+    if same && !app.get_keep_position() {
+        return;
+    }
+    if !registered && st.owner.is_empty() {
+        return;
+    }
+    st.generation += 1;
+    let generation = st.generation;
+    st.covers.fetch_add(1, Ordering::Relaxed);
+    st.window.fetch_add(1, Ordering::Relaxed);
+    if !same {
+        st.owner = if registered {
+            id.to_string()
+        } else {
+            String::new()
+        };
+        st.data = Series::default();
+        st.safe = safe;
+        app.set_series_id(st.owner.as_str().into());
+        ui.set_filter(if registered { "all" } else { "" }.into());
+        ui.set_cards(Default::default());
+        ui.set_members(Default::default());
+        ui.set_groups(Default::default());
+        ui.set_refs(Default::default());
+        ui.set_current(Default::default());
+        ui.set_target(Default::default());
+        ui.set_hero(Default::default());
+        ui.set_total(0);
+        ui.set_extras(0);
+        ui.set_unclassified(0);
+        ui.set_needs_review(0);
+        ui.set_excluded(0);
+        ui.set_editable(false);
+    }
+    app.set_series_loading(registered);
+    if !registered {
+        return;
+    }
+    ui.set_name(app.get_folder_name());
+    let id = id.to_string();
+    let state = shared.clone();
+    let weak = app.as_weak();
+    let (send, recv) = futures_channel::oneshot::channel();
+    std::thread::spawn(move || {
+        let _ = send.send(library::series(&path, &id, safe));
+    });
+    slint::spawn_local(async move {
+        let result = recv.await;
+        let Some(app) = weak.upgrade() else {
+            return;
+        };
+        let mut st = state.borrow_mut();
+        if generation != st.generation || safe != app.get_safe_only() {
+            return;
+        }
+        app.set_series_loading(false);
+        if app.get_private_mode() {
+            app.set_pending_refresh(true);
+            return;
+        }
+        let ui = app.global::<SeriesHub>();
+        let Ok(Ok(data)) = result else {
+            ui.set_editable(false);
+            notify(
+                &app,
+                "시리즈를 불러오지 못했어요. 새로고침해 주세요.",
+                vec![],
+            );
+            return;
+        };
+        st.data = data;
+        let data = &st.data;
+        ui.set_name(app.get_folder_name());
+        ui.set_total(data.all);
+        ui.set_extras(data.extras);
+        ui.set_unclassified(data.unclassified);
+        ui.set_needs_review(data.needs_review);
+        ui.set_excluded(data.excluded);
+        ui.set_auto_classify(data.auto_classify);
+        ui.set_editable(app.get_allow_asset_edit() && !safe);
+        ui.set_groups(rows(data.entries.iter().filter(|e| e.is_group).map(|e| {
+            SeriesOption {
+                id: e.id.as_str().into(),
+                name: e.name.as_str().into(),
+                ..Default::default()
+            }
+        })));
+        ui.set_members(rows(
+            data.entries
+                .iter()
+                .filter(|e| !e.is_group && !e.extras)
+                .map(card),
+        ));
+        options(&app);
+        present(&app, &st);
+        if let Some(hero) = &data.hero {
+            decode(&app, &st, vec![(Art::Hero, hero.clone())]);
+        } else {
+            ui.set_hero(Default::default());
+        }
+    })
+    .unwrap();
+}
+
+fn select(app: &Trial, state: &Shared, kind: &str, id: &str) {
+    let ui = app.global::<SeriesHub>();
+    if app.get_loading()
+        || app.get_private_mode()
+        || app.get_series_loading()
+        || ui.get_saving()
+        || app.get_current() >= 0
+        || app.get_series_id() != app.get_folder_id()
+    {
+        return;
+    }
+    let next = match kind {
+        "group" => format!("group:{id}"),
+        "character" | "extras" if !id.is_empty() => format!("target:{id}"),
+        "all" | "unclassified" | "needs_review" | "excluded" | "extras" => kind.to_owned(),
+        _ => return,
+    };
+    if ui.get_filter().as_str() == next {
+        return;
+    }
+    ui.set_filter(next.into());
+    present(app, &state.borrow());
+    app.invoke_cancel_peek();
+    app.invoke_finish_asset_command();
+    app.invoke_browse(app.get_query(), app.get_favorite(), app.get_oldest(), 0);
+}
+fn reorder(app: &Trial, a: i32, b: i32, after: bool) {
+    let ui = app.global::<SeriesHub>();
+    let cards = ui.get_cards();
+    let (Some(from), Some(to)) = (cards.row_data(a as usize), cards.row_data(b as usize)) else {
+        return;
+    };
+    if from.kind != to.kind
+        || from.id == to.id
+        || from.group_id != to.group_id
+        || from.kind == "extras"
+    {
+        return;
+    }
+    let mut ids = cards
+        .iter()
+        .filter(|e| e.kind == from.kind && e.group_id == from.group_id && e.id != from.id)
+        .map(|e| e.id.to_string())
+        .collect::<Vec<_>>();
+    let Some(i) = ids.iter().position(|id| id == to.id.as_str()) else {
+        return;
+    };
+    ids.insert(i + usize::from(after), from.id.to_string());
+    ui.invoke_submit(
+        if from.kind == "group" {
+            "group-order"
+        } else {
+            "character-order"
+        }
+        .into(),
+        from.group_id,
+        serde_json::json!(ids).to_string().into(),
+    );
+}
+
+fn apply(app: &Trial, library: &Library, state: Shared, op: String, id: String, value: String) {
+    let ui = app.global::<SeriesHub>();
+    if !app.get_allow_asset_edit()
+        || app.get_private_mode()
+        || app.get_safe_only()
+        || app.get_current() >= 0
+        || app.get_loading()
+        || app.get_folder_saving()
+        || ui.get_saving()
+        || (app.get_series_loading() && op != "register")
+    {
+        return;
+    }
+    let st = state.borrow();
+    let series = if op == "register" {
+        st.register.clone()
+    } else {
+        if !ui.get_editable() || st.owner != app.get_folder_id().as_str() || app.get_area() != 0 {
+            return;
+        }
+        st.owner.clone()
+    };
+    if series.is_empty() {
+        return;
+    }
+    let payload = match op.as_str() {
+        "manual" => {
+            serde_json::json!({"displayName":value.trim(),"assetIds":st.selection}).to_string()
+        }
+        "include" | "exclude" | "reference-add" => serde_json::json!(st.selection).to_string(),
+        "reference-remove" => serde_json::json!([value]).to_string(),
+        "thumbnail" | "hero" if value == "selected" => {
+            let [one] = st.selection.as_slice() else {
+                ui.set_problem("이미지 한 장을 선택해 주세요.".into());
+                return;
+            };
+            one.clone()
+        }
+        "convert" => serde_json::json!({"token":st.token,"confirmation":value}).to_string(),
+        "move" => serde_json::json!({"token":st.token,"destinationId":value}).to_string(),
+        "unregister" => ui.get_summary().to_string(),
+        _ => value.trim().to_owned(),
+    };
+    drop(st);
+    let command = op.clone();
+    let key = series.clone();
+    ui.set_saving(true);
+    ui.set_problem(Default::default());
+    library.write::<String>(
+        app,
+        move |editor| {
+            #[cfg(feature = "home-account")]
+            return editor.inner.edit_series(&command, &key, &id, &payload);
+            #[cfg(not(feature = "home-account"))]
+            {
+                let _ = (editor, command, key, id, payload);
+                Err("읽기 전용이에요.")
+            }
+        },
+        move |app, result| {
+            let ui = app.global::<SeriesHub>();
+            ui.set_saving(false);
+            let result = match result {
+                Ok(message) => message,
+                Err(message) => {
+                    if !app.get_private_mode() {
+                        if ui.get_dialog().is_empty() {
+                            notify(&app, message, vec![]);
+                        } else {
+                            ui.set_problem(message.into());
+                        }
+                    }
+                    return;
+                }
+            };
+            if let Some(dialog) = op.strip_suffix("-preview") {
+                if app.get_private_mode() || ui.get_dialog().is_empty() {
+                    return;
+                }
+                let summary = if dialog == "unregister" {
+                    result
+                } else {
+                    let Ok(preview) = serde_json::from_str::<serde_json::Value>(&result) else {
+                        ui.set_problem("변경 내용을 확인할 수 없어요.".into());
+                        return;
+                    };
+                    state.borrow_mut().token =
+                        preview["token"].as_str().unwrap_or_default().to_owned();
+                    preview["summary"].as_str().unwrap_or_default().to_owned()
+                };
+                ui.set_summary(summary.into());
+                ui.set_dialog(dialog.into());
+                return;
+            }
+            ui.invoke_close();
+            ui.set_selection_count(0);
+            state.borrow_mut().selection.clear();
+            let folders = app.get_folders();
+            if matches!(op.as_str(), "register" | "unregister") {
+                if let Some((i, mut f)) = folders
+                    .iter()
+                    .enumerate()
+                    .find(|(_, f)| f.id.as_str() == series)
+                {
+                    f.series = op == "register";
+                    folders.set_row_data(i, f);
+                }
+                if op == "unregister" {
+                    app.set_series_id(Default::default());
+                }
+            }
+            app.set_folders_ready(false);
+            app.invoke_request_counts();
+            if app.get_private_mode() || app.get_loading() || app.get_current() >= 0 {
+                app.set_pending_refresh(true);
+                return;
+            }
+            app.invoke_finish_asset_command();
+            if op == "register" {
+                app.invoke_request_folders();
+                app.invoke_visit(2, series.into(), ui.get_register_name());
+            } else {
+                if matches!(
+                    op.as_str(),
+                    "move" | "convert" | "group-delete" | "group-remove"
+                ) {
+                    ui.set_filter("all".into());
+                }
+                app.invoke_reload_assets();
+            }
+            notify(&app, &result, vec![]);
+        },
+    );
+}
+
+pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::gallery::References) {
+    let shared = Shared::default();
+    let ui = app.global::<SeriesHub>();
+    ui.invoke_close();
+    app.set_series_id(Default::default());
+    app.set_series_loading(false);
+    let (weak, state, source) = (app.as_weak(), shared.clone(), library.clone());
+    app.on_sync_series(move || sync(&weak.unwrap(), &source, &state));
+    let (weak, state) = (app.as_weak(), shared.clone());
+    app.on_register_series(move |id, name| {
+        let app = weak.unwrap();
+        if app.get_safe_only() {
+            notify(&app, "등급 필터를 해제한 다음 등록해 주세요.", vec![]);
+            return;
+        }
+        let ui = app.global::<SeriesHub>();
+        state.borrow_mut().register = id.to_string();
+        ui.set_register_name(name);
+        ui.invoke_ask("register".into());
+    });
+    let (weak, state) = (app.as_weak(), shared.clone());
+    app.on_series_selection(move |indices| {
+        let app = weak.unwrap();
+        let ui = app.global::<SeriesHub>();
+        if !ui.get_editable()
+            || app.get_loading()
+            || app.get_private_mode()
+            || app.get_series_loading()
+        {
+            return;
+        }
+        let actions = app.global::<AssetActions>();
+        let ids = indices
+            .iter()
+            .map(|i| actions.invoke_asset_id(i).to_string())
+            .collect::<Vec<_>>();
+        if ids.is_empty() || ids.iter().any(String::is_empty) {
+            return;
+        }
+        ui.set_selection_count(ids.len() as i32);
+        state.borrow_mut().selection = ids;
+        ui.set_name(app.get_folder_name());
+        ui.invoke_ask("selection".into());
+    });
+    let (weak, state) = (app.as_weak(), shared.clone());
+    ui.on_select(move |kind, id| select(&weak.unwrap(), &state, &kind, &id));
+    let weak = app.as_weak();
+    ui.on_back(move || {
+        let app = weak.unwrap();
+        let ui = app.global::<SeriesHub>();
+        let group = ui.get_current().group_id;
+        ui.invoke_select(if group.is_empty() { "all" } else { "group" }.into(), group);
+    });
+    let weak = app.as_weak();
+    ui.on_reorder(move |a, b, after| reorder(&weak.unwrap(), a, b, after));
+    ui.on_search(|op, q, options, members| {
+        let q = q.trim().to_lowercase();
+        let matches =
+            |i: usize, name: SharedString| name.to_lowercase().contains(&q).then_some(i as i32);
+        if op == "thumbnail" || op == "reference-add" {
+            rows(
+                members
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, r)| matches(i, r.name)),
+            )
+        } else {
+            rows(
+                options
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, r)| matches(i, r.name)),
+            )
+        }
+    });
+    let (weak, state) = (app.as_weak(), shared.clone());
+    ui.on_visible_range(move |first, end| {
+        let app = weak.unwrap();
+        if app.get_private_mode() {
+            return;
+        }
+        let ui = app.global::<SeriesHub>();
+        let st = state.borrow();
+        let cards = ui.get_cards();
+        st.window.fetch_add(1, Ordering::Relaxed);
+        let mut work = Vec::new();
+        for (i, mut c) in cards.iter().enumerate() {
+            if !(first..end).contains(&(i as i32)) {
+                if c.cover.size().width > 0 {
+                    c.cover = Image::default();
+                    c.mosaic = Default::default();
+                    cards.set_row_data(i, c);
+                }
+            } else if let Some(entry) = st.data.entries.iter().find(|r| r.id == c.id.as_str()) {
+                for (slot, item) in entry.covers.iter().enumerate() {
+                    if (slot == 0 && c.cover.size().width > 0)
+                        || c.mosaic
+                            .row_data(slot)
+                            .is_some_and(|img| img.size().width > 0)
+                    {
+                        continue;
+                    }
+                    work.push((Art::Cover(i, slot, entry.covers.len()), item.clone()));
+                }
+            }
+        }
+        decode(&app, &st, work);
+    });
+    let (weak, state) = (app.as_weak(), shared.clone());
+    ui.on_view_reference(move |i| weak.unwrap().invoke_open_reference(i));
+    let weak = app.as_weak();
+    ui.on_inspect(move |_, id| {
+        let app = weak.unwrap();
+        if app.get_private_mode() {
+            return;
+        }
+        let ui = app.global::<SeriesHub>();
+        let st = state.borrow();
+        let Some(entry) = st.data.entries.iter().find(|r| r.id == id.as_str()) else {
+            return;
+        };
+        references.lock().unwrap().clone_from(&entry.references);
+        ui.set_refs(rows(entry.references.iter().map(|r| SeriesOption {
+            id: r.id.as_str().into(),
+            name: r.title.as_str().into(),
+            ..Default::default()
+        })));
+        options(&app);
+        decode(
+            &app,
+            &st,
+            entry
+                .references
+                .iter()
+                .enumerate()
+                .map(|(i, r)| (Art::Reference(i), r.clone()))
+                .collect(),
+        );
+    });
+    let weak = app.as_weak();
+    ui.on_submit(move |op, id, value| {
+        apply(
+            &weak.unwrap(),
+            &library,
+            shared.clone(),
+            op.to_string(),
+            id.to_string(),
+            value.to_string(),
+        )
+    });
+}

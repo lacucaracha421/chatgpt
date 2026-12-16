@@ -25,6 +25,8 @@ import { ArtistHub, ArtistStrip, ArtistDialog } from "artists.slint";
 import { ViewerActions, ViewerLine } from "viewer_actions.slint";
 export { ArtistHub, ViewerActions, ViewerLine }
 import { AssetActions, AssetBar, AssetMenu, AssetDialog } from "asset_actions.slint";
+import { SeriesHub, SeriesCard, SeriesOption, SeriesShelf, SeriesDialog } from "series.slint";
+export { SeriesHub, SeriesCard, SeriesOption }
 import { FolderShelf } from "folder_shelf.slint";
 import { Transfer, TransferLayer } from "transfer.slint";
 import { Management, ManagementLayer } from "management.slint";
@@ -443,6 +445,12 @@ export component Trial inherits Window {
     in-out property <string> folder-id;
     in-out property <bool> direct-only;
     callback request-folders();
+    callback sync-series();
+    callback series-selection([int]);
+    callback register-series(string,string);
+    in-out property <string> series-id;
+    in-out property <bool> series-loading;
+    private property <bool> in-series: area == 0 && series-id != "" && series-id == folder-id;
     in-out property <string> folder-name;
     out property <string> transfer-folder: folder-id == "" ? "미분류" : folder-name;
     in property <[int]> sidebar-counts;
@@ -685,6 +693,7 @@ export component Trial inherits Window {
         else if op == "clear" {clear-selection();}
         else if op == "all" {select-page();}
         else if op == "refresh" {folders-ready = false; request-counts(); reload-assets();}
+        else if op == "series" && in-series {series-selection(rows);}
         else {AssetActions.begin(op,rows);}
     }
     function toggle-info() {
@@ -850,6 +859,7 @@ export component Trial inherits Window {
         wheel-target = clamp(value, 0px, limit);
     }
     public function toggle-privacy() {
+        SeriesHub.close();
         ArtistHub.close();
         pending-next = false;
         Transfer.cancel();
@@ -936,7 +946,7 @@ export component Trial inherits Window {
     in-out property <image> peek-image;
     private property <length> anchor-x;
     private property <length> anchor-y;
-    private property <bool> can-peek: Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && AssetActions.op == "" && !works-open && !work-dialog && !home-open && !find-open && !overview-open && current < 0 && !private-mode && !drop-open && !loading && !catalog-error && !options-open && menu-index < 0;
+    private property <bool> can-peek: SeriesHub.dialog == "" && Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && AssetActions.op == "" && !works-open && !work-dialog && !home-open && !find-open && !overview-open && current < 0 && !private-mode && !drop-open && !loading && !catalog-error && !options-open && menu-index < 0;
     out property <bool> peeking: can-peek && peek-id >= 0 && peek-image.width > 0;
     callback peek(int);
     changed can-peek => { if (!can-peek) { cancel-peek(); } }
@@ -970,6 +980,7 @@ export component Trial inherits Window {
         peek-delay.restart();
     }
     public function navigate-back() {
+        if SeriesHub.dialog != "" {if !SeriesHub.saving {SeriesHub.close();keys.focus();}return;}
         if ArtistHub.dialog != "" {ArtistHub.close();keys.focus();return;}
         if Transfer.open || Transfer.dragging {Transfer.cancel();return;}
         if Management.op != "" {Management.cancel();return;}
@@ -1013,6 +1024,7 @@ export component Trial inherits Window {
             refresh-covers();
         }
         else if (show-tag) {clear-tag();}
+        else if in-series && !loading && !private-mode && SeriesHub.filter != "all" {SeriesHub.back();}
         else if area == 3 && from-unfiled-review {show-home("");}
         else if (area == 4) {show-home(group-id);}
         else if (area != 0) { reset(); }
@@ -1020,7 +1032,7 @@ export component Trial inherits Window {
     }
     keys := FocusScope {
         key-pressed(event) => {
-            if ArtistHub.dialog != "" {
+            if ArtistHub.dialog != "" || SeriesHub.dialog != "" {
                 if event.text == Key.F8 {root.toggle-privacy();}
                 else if event.text == Key.Escape {root.navigate-back();}
                 return accept;
@@ -1307,7 +1319,7 @@ export component Trial inherits Window {
         back => { if root.area == 4 {root.show-home(root.group-id);} else {root.navigate-back();} }
         global-search => {root.open-find();}
         folder: root.private-mode ? "" : root.overview-open && root.area == 1 ? ArtistHub.title : root.indexed || root.area == 4 ? root.group-name : root.folder-name;
-        direct-only: root.direct-only;
+        direct-only: root.direct-only; series: root.in-series;
         scope(direct) => { root.direct-only = direct; root.browse(root.query,root.favorite,root.oldest,0); }
         media: root.media-filter;
         sorting: root.sort-mode == 1 ? "오래된순" : root.sort-mode == 2 ? "좋아요순" : root.sort-mode == 3 ? "랜덤" : "";
@@ -1391,15 +1403,22 @@ export component Trial inherits Window {
     folder-shelf := FolderShelf {
         x: grid.x; y: tag-bar.y + (root.show-tag ? tag-bar.height : 0px); width: grid.width;
         folders: root.folders;
-        selected: root.grid-visible && root.area == 0 && !root.private-mode ? root.folder-id : "";
+        selected: root.grid-visible && root.area == 0 && !root.in-series && !root.private-mode ? root.folder-id : "";
         safe-only: root.safe-only; available: !root.loading && !root.folder-saving;
         pick(i) => {root.pick-folder(i);}
+        shortcut(e) => {root.nav-key(e)}
+    }
+    series-shelf := SeriesShelf {
+        x: grid.x; y: folder-shelf.y; width: grid.width;
+        visible: root.grid-visible && root.in-series && !root.private-mode;
+        available: !root.loading && !root.folder-saving && !root.series-loading && !SeriesHub.saving;
+        safe-only: root.safe-only;
         shortcut(e) => {root.nav-key(e)}
     }
     grid := TouchArea {
         visible: root.grid-visible;
         enabled: root.grid-visible && !root.loading && root.total > 0;
-        x: sidebar.width; y: folder-shelf.y + folder-shelf.height; width: parent.width - self.x - root.dock-width; height: parent.height - self.y - 35px;
+        x: sidebar.width; y: folder-shelf.y + (series-shelf.visible ? series-shelf.height : folder-shelf.height); width: parent.width - self.x - root.dock-width; height: parent.height - self.y - 35px;
         scroll-event(e) => { root.wheel(-e.delta-y); return accept; }
         Rectangle {
         clip: true;
@@ -1588,7 +1607,7 @@ export component Trial inherits Window {
         x: grid.x + (grid.width - self.width) / 2; y: grid.y + grid.height - 52px;
         width: min(666px,grid.width - 12px);
         count: root.marked-count; total: root.total; editable: root.allow-asset-edit;
-        folders: true;
+        folders: true; series: root.in-series && SeriesHub.editable;
         command(op) => {root.asset-command(op,-1);}
         shortcut(e) => {root.nav-key(e)}
     }
@@ -1700,6 +1719,7 @@ export component Trial inherits Window {
             sources: AssetActions.source-count(root.menu-rows);
             editable: root.allow-asset-edit;
             album: root.area == 2 && root.group-id != "";
+            series: root.in-series && SeriesHub.editable;
             command(op) => {root.asset-command(op,root.menu-index);}
             close => {root.menu-index = -1; keys.focus();}
             privacy => {root.toggle-privacy();}
@@ -2076,6 +2096,11 @@ export component Trial inherits Window {
             x: (i + 1) * 12px; y: 0px; width: 12px; height: 12px;
             background: mod(floor(root.probe-step / Math.pow(2, i)), 2) == 1 ? white : black;
         }
+    }
+    if SeriesHub.dialog != "" && !root.private-mode: SeriesDialog {
+        safe-only: root.safe-only;
+        finished => {keys.focus();}
+        privacy => {root.toggle-privacy();}
     }
     if ArtistHub.dialog != "" && !root.private-mode: ArtistDialog {
         finished => {keys.focus();}

@@ -180,6 +180,7 @@ export component Toolbar inherits Rectangle {
     callback back();
     private property <bool> indexed: area == 1 || area == 2 || area == 4;
     in property <string> folder;
+    in property <bool> series;
     in property <bool> direct-only;
     callback scope(bool);
     in property <string> aspect-label;
@@ -196,7 +197,7 @@ export component Toolbar inherits Rectangle {
 
     private property <bool> available: !private-mode;
     private property <bool> input-visible: !overview && !private-mode && (requested || editing || query != "");
-    private property <bool> show-scope: !input-visible && available && area != 1 && area != 4 && folder != "";
+    private property <bool> show-scope: !series && !input-visible && available && area != 1 && area != 4 && folder != "";
     private property <bool> narrow: self.width < 720px;
     private property <length> scope-width: !show-scope ? 0px : narrow ? 90px : 128px;
     private property <int> filter-count: overview || private-mode ? 0 :

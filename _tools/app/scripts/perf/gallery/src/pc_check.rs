@@ -664,6 +664,12 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
     );
     capture(app, &folder.join("artist-pinned.jpg"));
     app.invoke_navigate(0);
+    wait_for(app, "return to folders", || {
+        !app.get_loading() && app.get_folders_ready()
+    })
+    .await;
+    series_edits(app, folder, second).await;
+    app.invoke_navigate(0);
     wait_for(app, "return to gallery", || !app.get_loading()).await;
     #[cfg(windows)]
     {
@@ -721,4 +727,145 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
     }
     app.set_allow_asset_edit(false);
     println!("Temporary album assignment, Korean destination search and trash cancellation and undo passed");
+}
+
+#[cfg(feature = "home-account")]
+async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedString) {
+    async fn save(app: &Trial, op: &str, id: &str, value: &str) {
+        let hub = app.global::<super::SeriesHub>();
+        hub.invoke_submit(op.into(), id.into(), value.into());
+        wait_for(app, op, || {
+            !hub.get_saving()
+                && !app.get_loading()
+                && !app.get_series_loading()
+                && app.get_folders_ready()
+        })
+        .await;
+        assert!(
+            hub.get_dialog().is_empty() && hub.get_editable(),
+            "{op}: {} {}",
+            hub.get_problem(),
+            app.global::<super::AssetActions>().get_message()
+        );
+    }
+    let hub = app.global::<super::SeriesHub>();
+    let manager = app.global::<super::Management>();
+    let folder_row = app.get_folders().iter().find(|f| f.id == id).unwrap();
+    manager.invoke_open(
+        false,
+        id.clone(),
+        folder_row.name,
+        "".into(),
+        "".into(),
+        false,
+        false,
+        40.,
+        200.,
+    );
+    manager.invoke_action("register".into());
+    assert_eq!(hub.get_dialog(), "register");
+    capture(app, &folder.join("series-register.jpg"));
+    save(app, "register", "", "").await;
+    assert_eq!(app.get_series_id(), id);
+    assert_eq!(app.get_total(), hub.get_total());
+    assert!(app.get_total() >= 2);
+    let select =
+        || app.invoke_series_selection(slint::ModelRc::new(slint::VecModel::from(vec![0i32])));
+    select();
+    assert_eq!(hub.get_selection_count(), 1);
+    capture(app, &folder.join("series-selection.jpg"));
+    hub.invoke_ask("manual".into());
+    save(app, "manual", "", "하늘").await;
+    wait_for(app, "character thumbnail", || {
+        hub.get_cards()
+            .iter()
+            .any(|r| r.name == "하늘" && r.cover.size().width > 0)
+    })
+    .await;
+    let first = hub.get_members().row_data(0).unwrap();
+    assert_eq!(first.count, 1);
+    assert!(first.manual);
+    hub.invoke_edit(first.clone());
+    capture(app, &folder.join("character-settings.jpg"));
+    save(app, "rename", &first.id, "푸른 하늘").await;
+    assert_eq!(hub.get_members().row_data(0).unwrap().name, "푸른 하늘");
+    hub.invoke_ask("group-create".into());
+    save(app, "group-create", "", "주인공").await;
+    let group = hub.get_groups().row_data(0).unwrap();
+    hub.invoke_edit(hub.get_members().row_data(0).unwrap());
+    save(app, "group-add", &first.id, &group.id).await;
+    wait_for(app, "series group cover", || {
+        hub.get_cards()
+            .iter()
+            .any(|r| r.id == group.id && r.cover.size().width > 0)
+    })
+    .await;
+    capture(app, &folder.join("series-shelf.jpg"));
+    hub.invoke_select("group".into(), group.id.clone());
+    wait_for(app, "group gallery", || !app.get_loading()).await;
+    assert_eq!(app.get_total(), 1);
+    assert_eq!(hub.get_current().count, 1);
+    hub.invoke_select("character".into(), first.id.clone());
+    wait_for(app, "character gallery", || !app.get_loading()).await;
+    assert_eq!(app.get_total(), 1);
+    select();
+    save(app, "reference-add", &first.id, "selected").await;
+    hub.invoke_edit(hub.get_current());
+    wait_for(app, "reference thumbnail", || {
+        hub.get_refs().iter().any(|r| r.cover.size().width > 0)
+    })
+    .await;
+    capture(app, &folder.join("character-reference.jpg"));
+    hub.invoke_view_reference(0);
+    wait_for(app, "reference viewer", || {
+        app.get_post_mode() && app.get_loaded() == 0
+    })
+    .await;
+    app.invoke_close_viewer();
+    assert!(!app.get_post_mode() && hub.get_dialog() == "character");
+    assert_eq!(hub.get_target().id, first.id);
+    app.invoke_navigate_back();
+    assert!(hub.get_dialog().is_empty());
+    hub.invoke_back();
+    wait_for(app, "parent group", || !app.get_loading()).await;
+    assert_eq!(hub.get_current().id, group.id);
+    hub.invoke_select("unclassified".into(), "".into());
+    wait_for(app, "unclassified", || !app.get_loading()).await;
+    assert!(app.get_total() > 0 && app.get_total() == hub.get_unclassified());
+    select();
+    save(app, "exclude", "", "").await;
+    hub.invoke_select("excluded".into(), "".into());
+    wait_for(app, "excluded", || !app.get_loading()).await;
+    assert_eq!(app.get_total(), 1);
+    assert_eq!(app.get_total(), hub.get_excluded());
+    select();
+    save(app, "include", "", "").await;
+    assert_eq!(app.get_total(), 0);
+    hub.invoke_select("unclassified".into(), "".into());
+    wait_for(app, "restored selection", || !app.get_loading()).await;
+    select();
+    save(app, "manual", "", "바다").await;
+    let next = hub.get_members().iter().find(|m| m.name == "바다").unwrap();
+    hub.invoke_edit(next.clone());
+    save(app, "group-add", &next.id, &group.id).await;
+    hub.invoke_select("all".into(), "".into());
+    wait_for(app, "two member cover", || {
+        !app.get_loading()
+            && hub.get_cards().iter().any(|r| {
+                r.id == group.id
+                    && r.mosaic.row_count() == 2
+                    && r.mosaic.iter().all(|i| i.size().width > 0)
+            })
+    })
+    .await;
+    assert_eq!(
+        hub.get_cards()
+            .iter()
+            .find(|r| r.id == group.id)
+            .unwrap()
+            .count,
+        2
+    );
+    capture(app, &folder.join("series-group.jpg"));
+    println!("Series registration, manual character, groups, references and exclusions passed");
 }

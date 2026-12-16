@@ -9,6 +9,7 @@ export global Management {
     in-out property <bool> top;
     in-out property <bool> pinned;
     in-out property <bool> container;
+    in-out property <bool> series;
     in-out property <string> subject;
     in-out property <string> name;
     in-out property <string> op;
@@ -67,8 +68,9 @@ export component ManagementLayer inherits Rectangle {
         op == "appearance" ? "아이콘과 색상" : op == "delete" ? noun + " 삭제" :
         op == "container" ? "분류함으로 쓰기" : op == "uncontainer" ? "분류함 해제" : op == "pin" ? "고정" : "고정 해제";
     private property <[string]> actions: Management.album ? ["create","rename","appearance","move","delete"] :
-        Management.top ? [Management.container ? "uncontainer" : "container",Management.pinned ? "unpin" : "pin","create","rename","appearance","move","delete"] :
-        [Management.pinned ? "unpin" : "pin","create","rename","appearance","move","delete"];
+        Management.container ? ["uncontainer",Management.pinned ? "unpin" : "pin","create","rename","appearance","move","delete"] :
+        Management.top && !Management.series ? ["register","container",Management.pinned ? "unpin" : "pin","create","rename","appearance","move","delete"] :
+        [Management.series ? "series" : "register",Management.pinned ? "unpin" : "pin","create","rename","appearance","move","delete"];
     private property <int> cursor;
     private property <int> choice: -1;
     private property <length> scroll;
@@ -124,7 +126,7 @@ export component ManagementLayer inherits Rectangle {
             if item == "delete": Rectangle {y: -4px; height: 1px; background: Graphite.strong;}
             label := Text {
                 x: 9px; color: item == "delete" ? Graphite.danger : Graphite.ink; vertical-alignment: center;
-                text: item == "create" ? root.child : item == "rename" ? "이름 바꾸기" : item == "move" ? root.noun + " 이동" :
+                text: item == "register" ? "시리즈로 등록" : item == "series" ? "시리즈 열기" : item == "create" ? root.child : item == "rename" ? "이름 바꾸기" : item == "move" ? root.noun + " 이동" :
                     item == "appearance" ? "아이콘과 색상" : item == "delete" ? "삭제" : item == "pin" ? "고정" :
                     item == "unpin" ? "고정 해제" : item == "container" ? "분류함으로 쓰기" : "분류함 해제";
             }

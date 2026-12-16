@@ -54,6 +54,14 @@ fn current_query(
             .collect(),
         favorite,
         folder_id: app.get_folder_id().to_string(),
+        series_filter: if app.get_area() == 0
+            && !app.get_series_id().is_empty()
+            && app.get_series_id() == app.get_folder_id()
+        {
+            app.global::<crate::SeriesHub>().get_filter().to_string()
+        } else {
+            String::new()
+        },
         direct_only: app.get_direct_only(),
         media_filter: app.get_media_filter(),
         aspect: app.get_aspect(),
@@ -82,6 +90,10 @@ fn remap<K: std::hash::Hash + Eq>(
     )
 }
 
+// The native view holds only the references of the character being inspected.
+// Share these with the temporary viewer without re-querying the catalog.
+pub(crate) type References = Arc<Mutex<Vec<library::Item>>>;
+
 fn display(
     app: &Trial,
     source: Images,
@@ -89,6 +101,7 @@ fn display(
     more: bool,
     media: Media,
     previous: &Mutex<Option<Images>>,
+    references: References,
 ) {
     app.invoke_cancel_peek();
     let previous = previous.lock().unwrap().replace(source.clone());
@@ -162,6 +175,7 @@ fn display(
         app.invoke_open_at(index as i32);
     }
     let weak = app.as_weak();
+    let return_to_settings = Cell::new(false);
     app.on_post_image(move |index| {
         let app = weak.unwrap();
         if index < 0 {
@@ -178,17 +192,51 @@ fn display(
                 );
                 app.set_selected(app.get_page_selection());
                 app.invoke_read_facts(app.get_facts_index());
+                if return_to_settings.replace(false)
+                    && !app.get_pending_refresh()
+                    && !app.get_private_mode()
+                {
+                    let ui = app.global::<crate::SeriesHub>();
+                    ui.invoke_edit(ui.get_target());
+                }
             }
             return;
         }
-        if app.get_facts_index() < 0
-            || app.get_facts_index() != app.get_facts_owner()
-            || index as usize >= app.get_siblings().row_count()
-        {
-            return;
-        }
-        let Some(post) = group.borrow().clone() else {
-            return;
+        let ui = app.global::<crate::SeriesHub>();
+        let post = if ui.get_dialog() == "character" && !app.get_post_mode() {
+            let items = references.lock().unwrap();
+            if app.get_private_mode()
+                || app.get_loading()
+                || ui.get_saving()
+                || index as usize >= items.len()
+                || items.len() != ui.get_refs().row_count()
+            {
+                return;
+            }
+            app.set_siblings(model(
+                ui.get_refs()
+                    .iter()
+                    .map(|r| crate::PostImage {
+                        title: r.name,
+                        cover: r.cover,
+                        active: false,
+                    })
+                    .collect(),
+            ));
+            ui.invoke_close();
+            return_to_settings.set(true);
+            Images::catalog(items.clone())
+        } else {
+            if app.get_facts_index() < 0
+                || app.get_facts_index() != app.get_facts_owner()
+                || index as usize >= app.get_siblings().row_count()
+            {
+                return;
+            }
+            let Some(post) = group.borrow().clone() else {
+                return;
+            };
+            post
         };
         if !app.get_post_mode() {
             app.set_page_selection(app.get_selected());
@@ -456,7 +504,7 @@ fn sample_in_folder(id: usize, folder: &str, direct: bool) -> bool {
 pub fn sample(app: &Trial, fixture: Option<PathBuf>, bench: bool) {
     crate::index_tree::sample(app, fixture.clone());
     super::works::attach(app, None);
-    super::home::attach(app, None, fixture.clone());
+    super::home::attach(app, None, fixture.clone(), Default::default());
     find::attach(app, None, fixture.clone());
     places::attach(app, None, fixture.clone());
     let captions = Captions::new();
@@ -526,6 +574,7 @@ pub fn sample(app: &Trial, fixture: Option<PathBuf>, bench: bool) {
                 bench,
             },
             &previous,
+            Default::default(),
         );
     });
     app.invoke_browse(Default::default(), false, false, 0);
@@ -596,7 +645,8 @@ pub fn library(app: &Trial, root: PathBuf) {
     app.set_library(true);
     app.set_private_mode(false);
     super::works::attach(app, Some(root.clone()));
-    super::home::attach(app, Some(root.clone()), None);
+    let references = References::default();
+    super::home::attach(app, Some(root.clone()), None, references.clone());
     find::attach(app, Some(root.clone()), None);
     places::attach(app, Some(root.clone()), None);
     bind_folders(app, root.clone());
@@ -613,6 +663,8 @@ pub fn library(app: &Trial, root: PathBuf) {
         let root = root.clone();
         let weak = app.as_weak();
         let previous = previous.clone();
+        let references = references.clone();
+        app.invoke_sync_series();
         let query = current_query(&app, &text, favorite, oldest, shuffle_seed.get());
         let loaded = if app.get_keep_position() {
             app.get_total() as usize
@@ -644,6 +696,7 @@ pub fn library(app: &Trial, root: PathBuf) {
                     page.more,
                     Media::Catalog(root, Default::default()),
                     &previous,
+                    references,
                 );
             });
         });

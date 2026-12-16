@@ -48,7 +48,7 @@ use slint::ComponentHandle;
 use std::path::PathBuf;
 mod scenario;
 
-slint::slint! { #[edition = "1.19"] export { ArtistHub, ViewerActions, ViewerLine, AssetActions, Management, Transfer, Metadata, InspectorData, WorkLink, Board, NoteUI, NoteTask, NoteTile, NoteScope, Finance, FinanceRow, Trial, ReviewState, AlbumCard, MangaPick, Tile, Day, Detail, Folder, TreeRow, IndexTree, Group, Facts, MatchRow, PostImage, TagChip, TagFilter, CalendarDay, DayPreview, AttentionRow, ReleaseRow, WorkTile, WorkInfo, WorkFact, MonthView, HomeAction } from "src/ui.slint"; }
+slint::slint! { #[edition = "1.19"] export { SeriesHub, SeriesCard, SeriesOption, ArtistHub, ViewerActions, ViewerLine, AssetActions, Management, Transfer, Metadata, InspectorData, WorkLink, Board, NoteUI, NoteTask, NoteTile, NoteScope, Finance, FinanceRow, Trial, ReviewState, AlbumCard, MangaPick, Tile, Day, Detail, Folder, TreeRow, IndexTree, Group, Facts, MatchRow, PostImage, TagChip, TagFilter, CalendarDay, DayPreview, AttentionRow, ReleaseRow, WorkTile, WorkInfo, WorkFact, MonthView, HomeAction } from "src/ui.slint"; }
 
 fn main() -> Result<(), slint::PlatformError> {
     let app = Trial::new()?;

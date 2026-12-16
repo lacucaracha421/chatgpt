@@ -253,6 +253,23 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
             folders.row_count()
         );
     }
+    if let Some(folder) = folders.iter().find(|f| f.series && f.count > 0) {
+        app.invoke_visit(2, folder.id.clone(), folder.name);
+        ready(app, || !app.get_loading() && !app.get_series_loading()).await;
+        let series = app.global::<super::SeriesHub>();
+        assert_eq!(app.get_series_id(), folder.id);
+        assert_eq!(series.get_total(), folder.count);
+        assert_eq!(app.get_matching_count(), series.get_total());
+        if let Some(target) = series.get_members().iter().find(|m| m.count > 0) {
+            series.invoke_select(target.kind, target.id);
+            ready(app, || !app.get_loading()).await;
+            assert_eq!(app.get_matching_count(), target.count);
+        }
+        println!(
+            "Series shelf and character membership checked, {} characters.",
+            series.get_members().row_count()
+        );
+    }
     for area in [1, 2] {
         let opened_index = Instant::now();
         app.invoke_navigate(area);

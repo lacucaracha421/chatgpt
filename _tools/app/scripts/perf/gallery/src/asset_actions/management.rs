@@ -99,6 +99,9 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>) {
             m.set_top(
                 !album && !create && app.get_folders().iter().any(|f| f.id == id && f.depth == 0),
             );
+            m.set_series(
+                !album && !create && app.get_folders().iter().any(|f| f.id == id && f.series),
+            );
             m.set_subject(id);
             m.set_name(name);
             m.set_icon(icon);
@@ -116,6 +119,16 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>) {
         let app = weak.unwrap();
         let m = app.global::<Management>();
         if m.get_op() != "menu" || m.get_saving() {
+            return;
+        }
+        if op == "register" || op == "series" {
+            let (id, name) = (m.get_subject(), m.get_name());
+            clear(&app);
+            if op == "register" {
+                app.invoke_register_series(id, name);
+            } else {
+                app.invoke_visit(2, id, name);
+            }
             return;
         }
         if op == "rename" {

@@ -553,7 +553,12 @@ fn read_snapshot(app: &Trial, state: &Rc<RefCell<State>>) {
     .unwrap();
 }
 
-pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
+pub fn attach(
+    app: &Trial,
+    root: Option<PathBuf>,
+    fixture: Option<PathBuf>,
+    references: crate::gallery::References,
+) {
     super::home_album::attach(app, root.clone());
     super::home_review::attach(app, root.clone());
     super::home_picks::attach(app, root.clone());
@@ -586,7 +591,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
     editor::attach(app, &state);
     board::attach(app, &state);
     let shared = state.clone();
-    crate::asset_actions::attach(app, state.borrow().root.clone(), move || {
+    crate::asset_actions::attach(app, state.borrow().root.clone(), references, move || {
         shared.borrow().edit.writer.clone()
     });
     let weak = app.as_weak();
