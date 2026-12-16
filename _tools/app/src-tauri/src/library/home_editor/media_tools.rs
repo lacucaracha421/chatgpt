@@ -25,6 +25,34 @@ impl MemoEditor {
         }))
     }
 
+    /// A single idle turn, using the desktop reservation and stop controls.
+    /// Failed videos only re-enter this queue via an explicit retry.
+    pub fn prepare_idle_video(&self) -> Result<(Option<String>, bool), &'static str> {
+        // Do not create a tracked maintenance run or update its timestamps
+        // just because the user navigated to a fresh gallery page.
+        let pending =
+            self.0
+                .connection()
+                .ok()
+                .and_then(|db| {
+                    db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM video_assets v JOIN assets a ON a.id=v.asset_id
+                           WHERE v.preparation_state='pending' AND a.status='normal')",
+            [], |row| row.get::<_, bool>(0),
+        ).ok()
+                })
+                .ok_or("영상 대기 목록을 읽지 못했어요.")?;
+        if !pending || crate::workload::is_restricted() {
+            return Ok((None, false));
+        }
+        let progress = self
+            .0
+            .prepare_pending_videos(1)
+            .map_err(|_| "영상 준비를 시작하지 못했어요.")?;
+        let more = progress.processed != 0 && progress.remaining != 0;
+        Ok((progress.changed_asset_ids.into_iter().next(), more))
+    }
+
     pub fn prepare_one_video(&self, id: &str, retry: bool) -> Result<(), &'static str> {
         if retry {
             self.0

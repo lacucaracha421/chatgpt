@@ -276,6 +276,31 @@ impl MemoEditor {
             _ => "캐릭터 정리 작업을 마치지 못했어요. 다시 시도해 주세요.",
         })
     }
+    /// Start the existing queue owner without enabling a paused library or
+    /// supplying defaults for missing model settings.
+    pub fn start_idle_organizer(&self) -> bool {
+        if crate::workload::is_restricted() {
+            return false;
+        }
+        let enabled = self.0.connection().ok().and_then(|db| {
+            db.query_row(
+                "SELECT NOT paused AND EXISTS(SELECT 1 FROM character_series)
+             FROM character_autotag_control WHERE singleton=1",
+                [],
+                |row| row.get::<_, bool>(0),
+            )
+            .ok()
+        });
+        if enabled != Some(true) {
+            return false;
+        }
+        let Ok(config) = super::series::runtime() else {
+            return false;
+        };
+        self.0.start_character_incremental(config);
+        true
+    }
+
     pub fn stop_organizer(&self) {
         self.0.stop_character_incremental();
     }

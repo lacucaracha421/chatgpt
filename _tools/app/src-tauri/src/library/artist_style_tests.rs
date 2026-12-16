@@ -56,6 +56,18 @@ fn basic() -> (tempfile::TempDir, Library) {
 }
 
 #[test]
+fn native_artist_style_refresh_tracks_assignment() {
+    let (_dir, lib) = basic();
+    assert!(lib.refresh_native_artist_style().unwrap());
+    assert_eq!(lib.artist_style_status().unwrap().suggestions, 1);
+    assert!(!lib.refresh_native_artist_style().unwrap());
+    lib.assign_assets_to_artist(&["c".into()], Some("alice"), None)
+        .unwrap();
+    assert!(lib.refresh_native_artist_style().unwrap());
+    assert!(lib.artist_style_suggestion("c").unwrap().is_none());
+}
+
+#[test]
 fn excluded_folders_are_absent_from_artist_style_inputs() {
     let (_dir, lib) = fixture();
     asset(&lib, "kept", Some("alice"), None);

@@ -607,7 +607,7 @@ impl Library {
     }
 
     /// The cached inputs and whether the cached suggestions match them; `None` without a store.
-    fn artist_style_cached(&self) -> Result<Option<(Arc<Inputs>, bool)>, LibraryError> {
+    fn artist_style_snapshot(&self) -> Result<Option<(Arc<Inputs>, bool)>, LibraryError> {
         let path = self.artist_style_path();
         if !path.exists() {
             return Ok(None);
@@ -626,10 +626,38 @@ impl Library {
             }
         };
         let fresh = meta(&read_only(&path)?, "inputs")?.as_deref() == Some(&input.stamp);
-        if !fresh {
+        Ok(Some((input, fresh)))
+    }
+
+    fn artist_style_cached(&self) -> Result<Option<(Arc<Inputs>, bool)>, LibraryError> {
+        let snapshot = self.artist_style_snapshot()?;
+        if matches!(snapshot, Some((_, false))) {
             self.schedule_artist_style_refresh();
         }
-        Ok(Some((input, fresh)))
+        Ok(snapshot)
+    }
+
+    /// Called on a native gallery worker. Signal completion directly instead of
+    /// repeatedly walking the catalog to poll status while a ranking is running.
+    pub(super) fn refresh_native_artist_style(&self) -> Result<bool, LibraryError> {
+        if crate::workload::is_restricted() {
+            return Ok(false);
+        }
+        let _gate = self
+            .artist_style_runtime
+            .gate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if !matches!(self.artist_style_snapshot()?, Some((_, false))) {
+            return Ok(false);
+        }
+        crate::activities::Job::run(
+            "artist-style",
+            "artist_style",
+            "화풍 순위 계산",
+            None,
+            |_| self.ensure_artist_style().map(|ranked| ranked.is_some()),
+        )
     }
 
     /// Tests: rank synchronously, then answer like the inspector.
