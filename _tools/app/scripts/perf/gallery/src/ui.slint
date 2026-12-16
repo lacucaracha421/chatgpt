@@ -165,7 +165,8 @@ export component Trial inherits Window {
     out property <bool> work-focus: work-view.focused;
     in property <image> work-turned;
     out property <float> work-opening: work-view.opening;
-    callback turn-work(float,float,bool);
+    callback turn-work(float,float);
+    callback case-sound(bool);
     in property <string> collection-today;
     in property <bool> collection-dates-failed;
     callback collection-releases(int, int, string);
@@ -2221,7 +2222,8 @@ export component Trial inherits Window {
         works: root.work-rows; index: root.work-index; category: root.work-category;
         info: root.work-info; loading: root.work-cover-loading || root.work-info.title == "";
         turned: root.work-turned;
-        turn(angle,opening,moving) => {root.turn-work(angle,opening,moving);}
+        turn(angle,opening) => {root.turn-work(angle,opening);}
+        case-sound(open) => {root.case-sound(open);}
         previous: root.work-index > 0;
         next: root.work-index >= 0 && root.work-index + 1 < root.work-rows.length;
         reduced-motion: root.reduced-motion;

@@ -2072,6 +2072,7 @@ dependencies = [
  "lakomics",
  "lite-image",
  "lite-player",
+ "rayon",
  "rusqlite",
  "serde_json",
  "slint",

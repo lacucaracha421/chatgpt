@@ -94,6 +94,66 @@ fn bundled_api() -> Result<MpvApi, String> {
     MpvApi::bind(module)
 }
 
+/// A separate audio-only handle for short, bundled effects. Run it on a
+/// worker so audio device initialization never blocks a UI or video frame.
+pub struct SoundPlayer(MpvPlayer);
+
+impl SoundPlayer {
+    pub fn new() -> Result<Self, String> {
+        let api = bundled_api()?;
+        let handle = unsafe { (api.create)() };
+        if handle.is_null() {
+            return Err("Could not create audio player".into());
+        }
+        let init = || -> Result<(), String> {
+            for (name, value) in [
+                (c"config", c"no"),
+                (c"load-scripts", c"no"),
+                (c"ytdl", c"no"),
+                (c"autoload-files", c"no"),
+                (c"access-references", c"no"),
+                (c"video", c"no"),
+                (c"audio-display", c"no"),
+                (c"sid", c"no"),
+                (c"demuxer", c"lavf"),
+                (c"demuxer-lavf-format", c"mp3"),
+                (c"demuxer-lavf-o", c"protocol_whitelist=none"),
+                (c"audio-buffer", c"0.05"),
+                (c"af", c"volume=0.55"),
+            ] {
+                if unsafe { (api.set_option_string)(handle, name.as_ptr(), value.as_ptr()) } < 0 {
+                    return Err(format!("Unsupported sound option {name:?}"));
+                }
+            }
+            if unsafe { (api.initialize)(handle) } < 0 {
+                return Err("Could not initialize audio".into());
+            }
+            Ok(())
+        };
+        if let Err(err) = init() {
+            unsafe { (api.terminate_destroy)(handle) };
+            return Err(err);
+        }
+        Ok(Self(MpvPlayer {
+            api,
+            handle,
+            active_vo: String::new(),
+        }))
+    }
+
+    /// Only accepts the application's embedded audio, never a path or URL.
+    pub fn play(&self, clip: &'static [u8]) -> bool {
+        use std::fmt::Write;
+        let mut stream = String::with_capacity(6 + clip.len() * 2);
+        stream.push_str("hex://");
+        for byte in clip {
+            let _ = write!(stream, "{byte:02x}");
+        }
+        self.0.drain_events();
+        self.0.command(&["loadfile", &stream, "replace"])
+    }
+}
+
 fn local(path: &Path) -> bool {
     let Some(Component::Prefix(prefix)) = path.components().next() else {
         return false;

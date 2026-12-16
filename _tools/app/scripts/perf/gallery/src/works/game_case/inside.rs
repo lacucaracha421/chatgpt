@@ -19,7 +19,7 @@ fn fit(points: &mut [Vertex], source: &Pixels, ratio: f32) {
     }
 }
 
-impl Frame {
+impl<'a> Frame<'a> {
     // Raised pieces and recessed borders share a bevel profile. For the lid
     // we work in the reader's coordinates, with the label facing inward.
     fn plate(
@@ -29,7 +29,7 @@ impl Frame {
         z: f32,
         rise: f32,
         color: [f32; 3],
-        print: Option<&Pixels>,
+        print: Option<&'a Pixels>,
         lid: bool,
     ) {
         let sign = if lid { -1. } else { 1. };
@@ -92,13 +92,13 @@ impl Frame {
                     .point([-half + 0.003, y, z * depth], [1., 0., 0.], light)
             };
             self.face(
-                &[p(-0.498, a), p(-0.498, b), p(0.498, b), p(0.498, a)],
+                &[p(-0.5, a), p(-0.5, b), p(0.5, b), p(0.5, a)],
                 Surface::Plastic,
             );
         }
     }
 
-    pub(super) fn manual(&mut self, half: f32, d: f32, art: &Inserts) {
+    pub(super) fn manual(&mut self, half: f32, d: f32, art: &'a Inserts) {
         let floor = -d + 0.005;
         let width = 1.59 * half;
         let x = 0.018 * half;
@@ -151,7 +151,14 @@ impl Frame {
         }
     }
 
-    pub(super) fn media(&mut self, half: f32, d: f32, shell: Shell, cover: &Pixels, art: &Inserts) {
+    pub(super) fn media(
+        &mut self,
+        half: f32,
+        d: f32,
+        shell: Shell,
+        cover: &'a Pixels,
+        art: &'a Inserts,
+    ) {
         let floor = -d + 0.005;
         let color = self.tint;
         let base = tone(color, 0.52).map(|v| v + 8.);
@@ -273,7 +280,7 @@ impl Frame {
         radius: f32,
         z: f32,
         color: [f32; 3],
-        print: Option<&Pixels>,
+        print: Option<&'a Pixels>,
     ) {
         let mut face = self.circle(center, radius, z);
         if let Some(image) = print {
@@ -285,7 +292,7 @@ impl Frame {
         );
     }
 
-    fn disc(&mut self, half: f32, z: f32, base: [f32; 3], cover: &Pixels) {
+    fn disc(&mut self, half: f32, z: f32, base: [f32; 3], cover: &'a Pixels) {
         let center = [0., -0.04];
         let r = (0.86 * half).min(0.421);
         let lower = self.circle(center, r, z + 0.002);

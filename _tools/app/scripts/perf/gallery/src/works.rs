@@ -1,5 +1,7 @@
 //! Collection metadata, a bounded set of shelf covers and one large detail cover.
+mod case_sound;
 mod game_case;
+const CASE_RESOLUTION: u32 = 1056;
 mod projection;
 use game_case::Shell;
 
@@ -180,7 +182,7 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
             };
             let (projected, straight) = match (&pixels, kind.as_str()) {
                 (Some(cover), "게임") => {
-                    let size = if large { 1056 } else { 352 };
+                    let size = if large { CASE_RESOLUTION } else { 352 };
                     let view = game_case::render(cover, spine.as_ref(), shell, 32., size);
                     if cancel.load(Ordering::Relaxed) {
                         continue;
@@ -410,7 +412,6 @@ fn bind_turn(app: &Trial, state: Rc<RefCell<State>>) {
         cover: Pixels,
         angle: f32,
         opening: f32,
-        moving: bool,
         inserts: Arc<std::sync::OnceLock<game_case::Inserts>>,
         manga: bool,
         shell: Shell,
@@ -437,7 +438,7 @@ fn bind_turn(app: &Trial, state: Rc<RefCell<State>>) {
                     frame.spine.as_ref(),
                     frame.shell,
                     frame.angle,
-                    if frame.moving { 440 } else { 1000 },
+                    CASE_RESOLUTION,
                     frame.opening,
                     frame.inserts.get(),
                 )
@@ -454,14 +455,21 @@ fn bind_turn(app: &Trial, state: Rc<RefCell<State>>) {
         }
     });
     let weak = app.as_weak();
-    app.on_turn_work(move |angle, opening, moving| {
+    app.on_turn_work(move |angle, opening| {
         let app = weak.unwrap();
-        if (angle == 0. && opening == 0.) || !app.get_work_dialog() || app.get_private_mode() {
+        if !app.get_work_dialog() || app.get_private_mode() {
             latest.lock().unwrap().take();
             app.set_work_turned(Image::default());
             return;
         }
         let info = app.get_work_info();
+        if angle == 0. && opening == 0. {
+            // Keep the straight frame while the next angle is rendering. Clearing
+            // it here flashed the initial three-quarter view when crossing zero.
+            latest.lock().unwrap().take();
+            app.set_work_turned(info.straight);
+            return;
+        }
         if !matches!(info.kind.as_str(), "게임" | "만화") {
             return;
         }
@@ -473,7 +481,6 @@ fn bind_turn(app: &Trial, state: Rc<RefCell<State>>) {
             cover,
             angle,
             opening,
-            moving,
             inserts: data.inserts.clone(),
             manga: info.kind == "만화",
             shell: data.shell,
@@ -490,6 +497,7 @@ fn bind_turn(app: &Trial, state: Rc<RefCell<State>>) {
 pub fn attach(app: &Trial, root: Option<PathBuf>) {
     let state = Rc::new(RefCell::new(State::default()));
     bind_turn(app, state.clone());
+    case_sound::attach(app, state.clone());
     let schedule = state.clone();
     let weak = app.as_weak();
     let live = root.is_some();

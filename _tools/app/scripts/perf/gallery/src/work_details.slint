@@ -24,7 +24,9 @@ export component WorkDetails inherits Rectangle {
     out property <bool> focused;
     out property <bool> info-open: true;
     in property <image> turned;
-    callback turn(float,float,bool);
+    callback turn(float,float);
+    callback case-sound(bool);
+    private property <bool> pending-click;
     out property <float> opening;
     private property <bool> opened;
     private property <float> saved-angle;
@@ -39,12 +41,17 @@ export component WorkDetails inherits Rectangle {
         let k = t*t*(3-2*t);
         opening = from-open + ((opened ? 1 : 0) - from-open) * k;
         rotation = wrap-angle(from-angle + (to-angle - from-angle) * k);
+        // The click in the original recording starts 30 ms into the clip.
+        if pending-click && t * 560ms >= 530ms {
+            pending-click = false;
+            case-sound(false);
+        }
         if t >= 1 {
             fold.running = false;
             opening = opened ? 1 : 0;
             rotation = opened ? -10 : saved-angle;
         }
-        turn(rotation,opening,t < 1);
+        turn(rotation,opening);
     }
     fold := Timer {
         interval: 16ms; running: false;
@@ -58,6 +65,8 @@ export component WorkDetails inherits Rectangle {
         from-open = opening;
         initial = false;
         opened = !opened;
+        pending-click = !opened;
+        if opened { case-sound(true); }
         to-angle = now + wrap-angle((opened ? -10 : saved-angle) - now);
         fold-start = animation-tick();
         fold-step(reduced-motion ? 1 : 0);
@@ -87,7 +96,7 @@ export component WorkDetails inherits Rectangle {
     in property <bool> loading;
     changed loading => {
         if !loading && self.visible && !initial && (rotation != 0 || opened) && has-cover {
-            turn(rotation,opening,fold.running);
+            turn(rotation,opening);
         }
     }
     in property <bool> reduced-motion;
@@ -134,6 +143,7 @@ export component WorkDetails inherits Rectangle {
     public function reset() {
         close-original();
         fold.running = false;
+        pending-click = false;
         opening = 0;
         opened = false;
         initial = true;
@@ -148,7 +158,8 @@ export component WorkDetails inherits Rectangle {
         rotation = 0;
         initial = false;
         magnification = 1;
-        turn(0,opening,false);
+        if pending-click { pending-click = false; case-sound(false); }
+        turn(0,opening);
     }
     function go-back() { if !close-cover() { dismiss(); } }
     function enlarge() { if has-cover { enlarged = true; } }
@@ -292,21 +303,20 @@ export component WorkDetails inherits Rectangle {
                         start = self.mouse-x;
                         start-angle = root.angle;
                         dragged = false;
-                    } else if e.kind == PointerEventKind.cancel || e.kind == PointerEventKind.up {
-                        if e.kind == PointerEventKind.cancel { dragged = true; }
-                        if dragged && root.game && !fold.running { root.turn(root.angle,root.opening,false); }
+                    } else if e.kind == PointerEventKind.cancel {
+                        dragged = true;
                     }
                 }
                 moved => {
                     let distance = self.mouse-x - start;
-                    if self.pressed && root.can-turn && !fold.running && (dragged || abs(distance) >= 5px) {
+                    if self.pressed && root.can-turn && !fold.running && (dragged || abs(distance) >= (root.game ? 4px : 5px)) {
                         dragged = true;
-                        let degrees = root.game ? root.wrap-angle(round(start-angle + distance / 1px * 0.6))
+                        let degrees = root.game ? root.wrap-angle(start-angle + distance / 1px * 0.6)
                             : clamp(round(start-angle + distance / 3px), -58, 58);
                         if root.angle != degrees {
                             root.initial = false;
                             root.rotation = degrees;
-                            root.turn(degrees,root.opening,root.game);
+                            root.turn(degrees,root.opening);
                         }
                     }
                 }

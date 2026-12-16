@@ -7,7 +7,7 @@ publish = false
 [features]
 default = ["baseline"]
 baseline = ["dep:tao", "dep:wry"]
-native = ["dep:swash", "dep:webbrowser", "dep:serde_json", "dep:lite-image", "dep:lite-player", "dep:glow", "dep:chrono", "dep:rusqlite", "dep:url", "image/png", "image/webp", "dep:slint", "dep:futures-channel", "dep:i-slint-core", "fixtures"]
+native = ["dep:rayon", "dep:swash", "dep:webbrowser", "dep:serde_json", "dep:lite-image", "dep:lite-player", "dep:glow", "dep:chrono", "dep:rusqlite", "dep:url", "image/png", "image/webp", "dep:slint", "dep:futures-channel", "dep:i-slint-core", "fixtures"]
 fixtures = ["dep:image"]
 home-account = ["native", "dep:lakomics", "dep:drag"]
 
@@ -32,6 +32,7 @@ glow = { version = "0.18", optional = true }
 lite-player = { path = "crates/lite-player", optional = true }
 
 [dependencies]
+rayon = { version = "1.12", optional = true }
 swash = { version = "0.2.11", optional = true }
 webbrowser = { version = "1.2.8", optional = true }
 lakomics = { path = "../../../src-tauri", optional = true }

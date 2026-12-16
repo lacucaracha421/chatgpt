@@ -245,10 +245,6 @@ pub fn run(app: &Trial, folder: PathBuf) {
                 button: Left,
             },
             WindowEvent::PointerMoved { position: end },
-            WindowEvent::PointerReleased {
-                position: end,
-                button: Left,
-            },
         ] {
             window.dispatch_event(event);
         }
@@ -256,6 +252,15 @@ pub fn run(app: &Trial, folder: PathBuf) {
             app.get_work_turned().size().width > 0
         })
         .await;
+        let moving = app.get_work_turned().size();
+        assert_eq!(moving.height, game.projected.size().height);
+        capture(app, &folder.join("case-drag.jpg"));
+        window.dispatch_event(WindowEvent::PointerReleased {
+            position: end,
+            button: Left,
+        });
+        delay(80).await;
+        assert_eq!(app.get_work_turned().size(), moving);
         assert!(app.get_work_angle() < 0. && !app.get_work_enlarged());
         capture(app, &folder.join("case-edge.jpg"));
         window.dispatch_event(WindowEvent::KeyPressed { text: "0".into() });
@@ -282,6 +287,9 @@ pub fn run(app: &Trial, folder: PathBuf) {
             app.get_work_opening() == 0. && app.get_work_angle() == 0.
         })
         .await;
+        // Leave enough time to distinguish the closing latch from the next
+        // opening when checking the process audio output.
+        delay(350).await;
         app.invoke_show_work(1, Default::default());
         wait("disc cover", || !app.get_work_cover_loading()).await;
         click(app, 490., 310., Left);
