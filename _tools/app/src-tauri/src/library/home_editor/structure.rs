@@ -18,6 +18,8 @@ fn structure(lib: &Library, id: &str, name: &str, op: &str, data: Value) -> Resu
     {
         return Err(Error::Stale);
     }
+    // Each conversion command takes its own database lock.
+    drop(db);
     match op {
         "organize-group" => Ok(json!(lib.character_folder_group_preview(id)?)),
         "apply-group" => Ok(json!(
@@ -114,6 +116,7 @@ fn structure(lib: &Library, id: &str, name: &str, op: &str, data: Value) -> Resu
             if !occupied {
                 let recursive = data["recursive"] == true;
                 out["snapshot"] = json!(lib.character_folder_asset_snapshot(id.into(), recursive)?);
+                let db = lib.connection()?;
                 let images=db.prepare("WITH RECURSIVE scope(id) AS (
                     SELECT ?1 UNION SELECT e.id FROM classification_entries e JOIN scope p ON e.parent_id=p.id WHERE ?2)
                     SELECT DISTINCT a.id FROM scope p JOIN asset_classifications ac ON ac.classification_id=p.id
@@ -142,5 +145,43 @@ impl MemoEditor {
             }
             _ => "폴더 전환에 실패했어요. 대상과 시리즈를 다시 확인해 주세요.",
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::library::characters::tests::Fixture;
+
+    #[test]
+    fn preview_and_transfer_a_folder_character_to_a_child_series() {
+        let f = Fixture::new();
+        let editor = MemoEditor(f.library.clone());
+        let target = editor
+            .character_action(
+                "create",
+                &json!({
+                    "seriesId":f.outside,"displayName":"Artist","assetIds":["asset-6"]
+                }),
+            )
+            .unwrap();
+        let dest = editor
+            .create_child_series(&f.outside, "Other", "Chapter")
+            .unwrap();
+        let command = |op, data| {
+            editor
+                .folder_conversion(&f.outside, "Other", op, data)
+                .unwrap()
+        };
+        let options = command("container", Value::Null);
+        assert_eq!(options["targets"][0]["id"], target["id"]);
+        let mut data = json!({"moves":[{"targetId":target["id"],"destinationId":dest}]});
+        data["summary"] = command("preview-moves", data.clone());
+        command("apply-moves", data);
+        let moved = f
+            .library
+            .get_character_target(target["id"].as_str().unwrap())
+            .unwrap();
+        assert_eq!(moved.series_classification_id, Some(dest));
     }
 }
