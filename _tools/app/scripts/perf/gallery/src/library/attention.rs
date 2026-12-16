@@ -25,8 +25,8 @@ pub fn read(root: Option<&Path>) -> Result<Vec<Task>, String> {
         let root = local_root(root)?;
         let (conn, _guards) = open(&root)?;
         let eligible = eligibility();
-        // Check both sides of a pair. Unlike the original review command, Home
-        // must never release stale reviews or expose quarantined candidates.
+        // Home only counts candidates. The pair viewer loads them on request.
+        let pairs = super::review_pairs();
         let sql = format!(
             "WITH visible(id) AS NOT MATERIALIZED (
                 SELECT asset.id FROM assets asset WHERE {eligible}
@@ -35,10 +35,7 @@ pub fn read(root: Option<&Path>) -> Result<Vec<Task>, String> {
                 (SELECT COUNT(*) FROM assets asset WHERE NOT EXISTS (
                     SELECT 1 FROM asset_classifications c WHERE c.asset_id = asset.id
                 ) AND {eligible}),
-                (SELECT COUNT(*) FROM similarity_reviews r
-                    JOIN visible a ON a.id = r.existing_asset_id
-                    JOIN visible b ON b.id = r.candidate_asset_id
-                    WHERE r.status = 'open'),
+                (SELECT COUNT(*) {pairs}),
                 (SELECT COUNT(*) FROM ({PAIRS}) p
                     WHERE EXISTS (SELECT 1 FROM visible v WHERE v.id = p.asset_id))"
         );
@@ -71,7 +68,9 @@ pub fn read(root: Option<&Path>) -> Result<Vec<Task>, String> {
         SIMILAR,
         similar,
         "쌍",
-        format!("비슷한 이미지가 {similar}쌍 있어요. 기존 Lakomics 홈에서 ‘유사 이미지 검토’를 열어 두 이미지를 비교하고 남길 이미지를 선택하세요."),
+        format!(
+            "비슷한 이미지가 {similar}쌍 있어요. 두 이미지를 비교하고 남길 이미지를 선택하세요."
+        ),
     );
     add(
         "처리 대기",

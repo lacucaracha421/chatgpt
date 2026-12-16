@@ -47,14 +47,22 @@ fn commit(app: &Trial, text: &str) {
     app.window().dispatch_event(WindowEvent::internal(event));
 }
 
+fn compare_videos() -> bool {
+    cfg!(all(windows, feature = "home-account"))
+        && std::env::var_os("LAKOMICS_COMPARE_VIDEOS").is_some()
+}
+
 pub fn run(app: &Trial, folder: PathBuf) {
     std::fs::create_dir(&folder).expect("supply a new snapshot directory");
     let deadline = app.as_weak();
-    Timer::single_shot(Duration::from_secs(30), move || {
-        if deadline.upgrade().is_some() {
-            panic!("PC trial timed out");
-        }
-    });
+    Timer::single_shot(
+        Duration::from_secs(if compare_videos() { 150 } else { 40 }),
+        move || {
+            if deadline.upgrade().is_some() {
+                panic!("PC trial timed out");
+            }
+        },
+    );
     let view = app.clone_strong();
     slint::spawn_local(async move {
         let app = &view;
@@ -554,6 +562,58 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
     })
     .await;
     assert_eq!(app.get_total(), 2, "{}", actions.get_problem());
+    let before = actions.invoke_asset_id(0);
+    let incoming = actions.invoke_asset_id(1);
+    db.execute("INSERT INTO similarity_reviews(id,existing_asset_id,candidate_asset_id,distance,fingerprint_kind,review_kind,status,created_at) VALUES('r',?1,?2,12,'pdq-v1','historical','open','2026-12-16T00:00:00Z')",[before.as_str(),incoming.as_str()]).unwrap();
+    app.invoke_show_cleanup(1);
+    let sim = app.global::<super::Similarity>();
+    wait_for(app, "review pair", || !sim.get_busy()).await;
+    assert_eq!(sim.get_total(), 1, "{}", sim.get_problem());
+    capture(app, &folder.join("review-pair.jpg"));
+    app.invoke_toggle_privacy();
+    assert!(sim.get_review_id().is_empty());
+    app.invoke_toggle_privacy();
+    wait_for(app, "review after privacy", || !sim.get_busy()).await;
+    sim.invoke_decide("keep_both".into());
+    wait_for(app, "keep both", || !sim.get_saving() && !sim.get_busy()).await;
+    assert_eq!(sim.get_total(), 0, "{}", sim.get_problem());
+    app.invoke_show_cleanup(2);
+    let other = app.global::<super::Recovery>();
+    wait_for(app, "video review", || !other.get_loading()).await;
+    assert!(other.get_error().is_empty(), "{}", other.get_error());
+    capture(app, &folder.join("video-review.jpg"));
+    app.invoke_navigate_back();
+    wait_for(app, "gallery after review", || !app.get_loading()).await;
+    app.invoke_select_page();
+    press(app, Key::Delete);
+    delay(60).await;
+    press(app, Key::Return);
+    wait_for(app, "trash for recovery", || {
+        !actions.get_busy() && !app.get_loading()
+    })
+    .await;
+    app.invoke_show_cleanup(3);
+    let trash = app.global::<super::TrashHub>();
+    wait_for(app, "trash list", || !trash.get_loading()).await;
+    assert_eq!(trash.get_total(), 2, "{}", trash.get_problem());
+    wait_for(app, "trash cover", || {
+        trash.get_items().iter().any(|i| i.cover.size().width > 0)
+    })
+    .await;
+    trash.invoke_toggle(-1);
+    capture(app, &folder.join("trash-assets.jpg"));
+    trash.set_confirm(true);
+    app.invoke_navigate_back();
+    assert!(!trash.get_confirm() && app.get_cleanup_page() == 3);
+    trash.invoke_restore(-1);
+    wait_for(app, "restore selection", || {
+        !trash.get_busy() && !trash.get_loading()
+    })
+    .await;
+    assert_eq!(trash.get_total(), 0, "{}", trash.get_problem());
+    app.invoke_navigate_back();
+    wait_for(app, "gallery after restore", || !app.get_loading()).await;
+    assert_eq!(app.get_total(), 2);
     wait_for(app, "folder targets", || app.get_folders_ready()).await;
     let manager = app.global::<super::Management>();
     super::desktop_check::click(app, 76., 283., slint::platform::PointerEventButton::Right);
@@ -677,24 +737,37 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
         let video_root = folder.join("poster-edit");
         std::fs::create_dir(&video_root).unwrap();
         let fixture = Library::open(&video_root).unwrap();
-        fixture
-            .ingest_media(IngestMediaRequest {
-                source_path: std::env::current_exe()
-                    .unwrap()
-                    .with_file_name("gallery-clip.mp4"),
-                classification_id: None,
-                source_url: None,
-                collected_at: None,
-                replace_duplicate_metadata: false,
-                source_published_at: None,
-                creator_name: None,
-                creator_handle: None,
-                creator_url: None,
-                import_source: ImportSource::Direct,
-                import_batch_id: "b6bf2bf7-181e-4455-a5bf-02bdd1116e03".into(),
-            })
-            .unwrap();
-        assert_eq!(fixture.prepare_pending_videos(1).unwrap().failed, 0);
+        // A second MP4 with the same frames but different container padding.
+        let clip = std::env::current_exe()
+            .unwrap()
+            .with_file_name("gallery-clip.mp4");
+        let mut sources = vec![clip];
+        if compare_videos() {
+            let padded = folder.join("second-clip.mp4");
+            let mut bytes = std::fs::read(&sources[0]).unwrap();
+            bytes.extend_from_slice(b"\0\0\0\x08free");
+            std::fs::write(&padded, bytes).unwrap();
+            sources.push(padded);
+        }
+        let video_count = sources.len() as i32;
+        for source_path in sources {
+            fixture
+                .ingest_media(IngestMediaRequest {
+                    source_path,
+                    classification_id: None,
+                    source_url: None,
+                    collected_at: None,
+                    replace_duplicate_metadata: false,
+                    source_published_at: None,
+                    creator_name: None,
+                    creator_handle: None,
+                    creator_url: None,
+                    import_source: ImportSource::Direct,
+                    import_batch_id: "b6bf2bf7-181e-4455-a5bf-02bdd1116e03".into(),
+                })
+                .unwrap();
+        }
+        assert_eq!(fixture.prepare_pending_videos(2).unwrap().failed, 0);
         let probe = rusqlite::Connection::open(video_root.join("library.sqlite")).unwrap();
         probe
             .execute_batch("PRAGMA journal_mode=WAL; SELECT count(*) FROM assets;")
@@ -702,7 +775,7 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
         drop(fixture);
         super::gallery::library(app, video_root.clone());
         wait_for(app, "video edit gallery", || {
-            !app.get_loading() && app.get_total() == 1
+            !app.get_loading() && app.get_total() == video_count
         })
         .await;
         app.invoke_open_at(0);
@@ -713,9 +786,11 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
         viewer.invoke_save_poster(viewer.invoke_playback_ms(viewer.get_software_ms()));
         wait_for(app, "save poster", || !viewer.get_saving()).await;
         let path: String = probe
-            .query_row("SELECT thumbnail_relative_path FROM assets", [], |r| {
-                r.get(0)
-            })
+            .query_row(
+                "SELECT thumbnail_relative_path FROM assets WHERE id=?1",
+                [actions.invoke_asset_id(0).as_str()],
+                |r| r.get(0),
+            )
             .unwrap();
         assert!(
             path.contains("/custom-") && video_root.join(&path).is_file(),
@@ -723,6 +798,33 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
             viewer.get_message()
         );
         app.invoke_close_viewer();
+        if compare_videos() {
+            wait_for(app, "poster reload", || !app.get_loading()).await;
+            app.invoke_select_page();
+            app.invoke_show_cleanup(2);
+            wait_for(app, "comparison library", || !other.get_loading()).await;
+            other.invoke_run("start".into(), -1);
+            wait_for(app, "analysis request", || !other.get_busy()).await;
+            assert!(other.get_error().is_empty(), "{}", other.get_error());
+            let start = Instant::now();
+            while other.get_running() && start.elapsed() < Duration::from_secs(105) {
+                delay(80).await;
+            }
+            assert!(
+                !other.get_running() && other.get_error().is_empty(),
+                "{}",
+                other.get_error()
+            );
+            let result:(String,i32) = probe.query_row("SELECT state, (SELECT count(*) FROM video_similarity_scan_items WHERE state='failed') FROM video_similarity_scans", [], |r| Ok((r.get(0)?,r.get(1)?))).unwrap();
+            assert_eq!(result, ("completed".to_owned(), 0));
+            capture(app, &folder.join("video-scan.jpg"));
+            println!("Video comparison: {}", other.get_status());
+            assert_eq!(other.get_rows().row_count(), 2, "{}", other.get_status());
+            other.invoke_run("keep_both".into(), -1);
+            wait_for(app, "keep both videos", || !other.get_busy()).await;
+            assert_eq!(other.get_rows().row_count(), 0, "{}", other.get_error());
+            app.invoke_navigate_back();
+        }
         println!("Artist assignment, pin and video poster persistence passed");
     }
     app.set_allow_asset_edit(false);

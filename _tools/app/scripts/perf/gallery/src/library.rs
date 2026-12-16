@@ -259,6 +259,21 @@ fn eligibility() -> String {
     media_scope(false, false)
 }
 
+// Share the exact count and eligibility rules between Home and the pair viewer.
+fn review_pairs() -> String {
+    let existing = eligibility().replace("asset.", "a.");
+    let candidate = eligibility().replace("asset.", "b.").replace(
+        "b.status='normal'",
+        "b.status=CASE r.review_kind WHEN 'historical' THEN 'normal' ELSE 'review' END",
+    );
+    format!(
+        "FROM similarity_reviews r
+             JOIN assets a ON a.id=r.existing_asset_id
+             JOIN assets b ON b.id=r.candidate_asset_id
+             WHERE r.status='open' AND {existing} AND {candidate}"
+    )
+}
+
 fn gallery_eligibility(safe_only: bool) -> String {
     media_scope(true, safe_only)
 }
@@ -338,7 +353,11 @@ mod tags;
 pub use tags::{tags, vocabulary, Tag};
 mod facts;
 pub use facts::{facts, Facts};
+#[path = "asset_trash.rs"]
+pub mod asset_trash;
 mod series;
+#[path = "similarity_review.rs"]
+pub mod similarity_review;
 pub use series::{series, Series, SeriesEntry};
 mod indices;
 pub use indices::{artist_groups, groups, sidebar_counts};

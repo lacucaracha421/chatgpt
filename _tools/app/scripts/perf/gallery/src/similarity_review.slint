@@ -1,0 +1,249 @@
+import { Action } from "controls.slint";
+import { Graphite } from "graphite.slint";
+
+export global Similarity {
+    in property <string> review-id;
+    in property <int> total;
+    in property <int> initial;
+    in property <bool> historical;
+    in property <image> left;
+    in property <image> right;
+    in property <[string]> a;
+    in property <[string]> b;
+    in property <[int]> evidence;
+    in property <int> recommended;
+    in property <string> reason;
+    in property <string> problem;
+    in property <bool> editable;
+    in property <bool> busy;
+    in property <bool> saving;
+    in property <bool> running;
+    in property <string> scan-label;
+    in property <string> scan-info;
+    in property <float> progress;
+    out property <string> position: review-id == "" ? "" : (initial - total + 1) + " / " + initial;
+    out property <string> first: historical ? "A" : "기존 이미지";
+    out property <string> second: historical ? "B" : "새 이미지";
+    callback load();
+    callback leave();
+    callback decide(string);
+    callback scan();
+    callback updated();
+}
+
+component CompareImage inherits Rectangle {
+    in property <image> photo;
+    in property <float> scale;
+    in property <float> u;
+    in property <float> v;
+    out property <length> fitted-width: max(1px,min(self.width,self.height*photo.width/max(1,photo.height)));
+    out property <length> fitted-height: max(1px,min(self.height,self.width*photo.height/max(1,photo.width)));
+    background: Graphite.bg;
+    clip:true;
+    Image {
+        source:root.photo; width:root.fitted-width*root.scale; height:root.fitted-height*root.scale;
+        x:parent.width/2 - root.u*self.width; y:parent.height/2 - root.v*self.height; image-fit:contain;
+    }
+}
+
+component Badge inherits Rectangle {
+    in property <string> label;
+    y:8px; width:copy.preferred-width + 18px; height:24px;
+    background:#19191de6; border-radius:Graphite.mark-radius;
+    copy := Text {text:root.label; color:Graphite.ink; font-size:Graphite.label; horizontal-alignment:center; vertical-alignment:center;}
+}
+
+export component SimilarityPanel inherits Rectangle {
+    callback back();
+    callback privacy();
+    background:Graphite.bg;
+    clip:true;
+    private property <string> pair:Similarity.review-id;
+    private property <bool> has-pair:pair != "";
+    private property <int> mode;
+    private property <float> scale:1;
+    private property <float> u:0.5;
+    private property <float> v:0.5;
+    private property <float> wipe:0.5;
+    private property <bool> auto-swap;
+    private property <bool> phase;
+    private property <bool> held;
+    private property <bool> swapped:mode==1 && (held || hold.pressed || (auto-swap && phase));
+    private property <bool> compact:self.width<800px;
+    function reset() {scale=1; u=0.5; v=0.5;}
+    changed pair=>{reset();phase=false;held=false;}
+    changed mode=>{auto-swap=false;phase=false;held=false;}
+    Timer {interval:500ms; running:root.visible && root.auto-swap && root.has-pair && root.mode==1;
+        triggered=>{root.phase=!root.phase;}}
+    function zoom(f:float,x:float,y:float) {
+        let next=clamp(scale*f,1,16);
+        if next==1 {reset();return;}
+        let delta=1/scale - 1/next;
+        u=clamp(u+x*delta,0,1);v=clamp(v+y*delta,0,1);scale=next;
+    }
+    function key(e:KeyEvent) -> EventResult {
+        if e.text==Key.Escape {if !Similarity.saving {back();}}
+        else if e.text==Key.F8 {privacy();}
+        else if e.text=="+" || e.text=="=" {zoom(1.5,0,0);}
+        else if e.text=="-" || e.text=="_" {zoom(1/1.5,0,0);}
+        else if e.text=="0" {reset();}
+        else if e.text==Key.LeftArrow && scale>1 {u=max(0,u - 0.1/scale);}
+        else if e.text==Key.RightArrow && scale>1 {u=min(1,u+0.1/scale);}
+        else if e.text==Key.UpArrow && scale>1 {v=max(0,v - 0.1/scale);}
+        else if e.text==Key.DownArrow && scale>1 {v=min(1,v+0.1/scale);}
+        else {return reject;}
+        return accept;
+    }
+    FocusScope {width:0px; key-pressed(e)=>{root.key(e)}}
+    for title[i] in ["나란히","깜빡임","와이프"]: Action {
+        visible:root.has-pair;
+        x:12px+i*64px; y:8px; width:62px; height:30px;
+        label:title; active:i==root.mode; checkable:true;
+        trigger=>{root.mode=i;} shortcut(e)=>{root.key(e)}
+    }
+    hold := TouchArea {
+        visible:root.has-pair && root.mode==1; x:212px;y:8px;width:root.compact ? 86px : 142px;height:30px;
+        mouse-cursor:pointer; accessible-role:button;accessible-label:"누르는 동안 "+Similarity.second+" 보기";
+        pointer-event(e)=>{if e.kind==PointerEventKind.down {hold-keys.focus();}}
+        hold-keys := FocusScope {
+            width:0px; enabled:hold.visible;
+            changed has-focus=>{if !self.has-focus {root.held=false;}}
+            key-pressed(e)=>{if e.text==Key.Space || e.text==Key.Return {root.held=true;return accept;}return root.key(e);}
+            key-released(e)=>{if e.text==Key.Space || e.text==Key.Return {root.held=false;return accept;}return reject;}
+        }
+        Rectangle {background:hold.pressed || root.held ? Graphite.pressed : Graphite.surface; border-radius:Graphite.control-radius;
+            Text {text:root.compact ? Similarity.second : "누르는 동안 "+Similarity.second; font-size:Graphite.label;
+                color:Graphite.ink;horizontal-alignment:center;vertical-alignment:center;}}
+    }
+    if hold.visible: Action {
+        x:hold.x+hold.width+4px; y:8px;width:52px;height:30px; label:root.auto-swap ? "정지":"자동";
+        active:root.auto-swap; trigger=>{root.phase=false;root.auto-swap=!root.auto-swap;} shortcut(e)=>{root.key(e)}
+    }
+    if root.has-pair && root.scale>1 && root.mode!=1: Action {
+        x:212px;y:8px;width:96px;height:30px;label:round(root.scale*100)+"% · 맞춤";
+        trigger=>{root.reset();} shortcut(e)=>{root.key(e)}
+    }
+    tools := Rectangle {
+        x:root.has-pair ? (root.mode==1 ? hold.x+hold.width+60px : root.scale>1 ? 314px : 216px) : 12px;
+        y:0px;height:46px;width:max(0px,parent.width - self.x - 12px);
+        Text {
+            x:0px; width:max(0px,parent.width - scan.width - 10px); text:Similarity.scan-info; color:Graphite.muted;
+            font-size:Graphite.label; overflow:elide; vertical-alignment:center; horizontal-alignment:root.has-pair ? right : left;
+        }
+        scan := Action {
+            x:parent.width - self.width; y:8px; width:Similarity.editable ? 124px : 0px; height:30px;
+            visible:Similarity.editable;active:true;enabled:!Similarity.busy && !Similarity.saving && Similarity.scan-label!="";
+            label:Similarity.running ? "검사 중지" : Similarity.scan-label;
+            trigger=>{Similarity.scan();} shortcut(e)=>{root.key(e)}
+        }
+        if Similarity.running: Rectangle {x:0px;y:43px;height:2px;width:parent.width*Similarity.progress;background:Graphite.teal;}
+    }
+    Rectangle {y:45px;height:1px;background:Graphite.border;}
+    if !root.has-pair: Rectangle {
+        y:46px;height:parent.height - 46px;
+        Text {y:parent.height/2 - 40px;height:30px; color:Graphite.secondary; font-size:Graphite.heading; horizontal-alignment:center;
+            text:Similarity.problem!="" ? Similarity.problem : Similarity.busy ? "" : "검토할 유사 이미지 없음";}
+        if Similarity.problem=="" && !Similarity.busy: Text {y:parent.height/2;height:26px;color:Graphite.muted;horizontal-alignment:center;text:"새 이미지 추가 시 여기에 표시";}
+        if Similarity.problem!="": Action {x:(parent.width - self.width)/2;y:parent.height/2;width:110px;height:34px;label:"다시 시도";active:true;
+            trigger=>{Similarity.load();} shortcut(e)=>{root.key(e)}}
+    }
+    stage := Rectangle {
+        visible:root.has-pair;
+        x:12px; y:50px;width:parent.width - 24px; height:max(64px,table.y - self.y - 6px); clip:true;
+        private property <length> pane:root.mode==0 ? (self.width - 4px)/2 : self.width;
+        private property <length> divider:self.width*root.wipe;
+        first := CompareImage {x:0px; width:stage.pane; photo:Similarity.left; scale:root.scale; u:root.u; v:root.v;}
+        Rectangle {
+            x:root.mode==0 ? stage.width - stage.pane : root.mode==2 ? stage.divider : 0px;
+            width:stage.width - self.x;clip:true;visible:root.mode!=1 || root.swapped;
+            second := CompareImage {x:parent.width - self.width; width:stage.pane; photo:Similarity.right; scale:root.scale;u:root.u;v:root.v;}
+        }
+        Badge {x:8px; label:root.swapped ? Similarity.second : Similarity.first;}
+        if root.mode!=1: Badge {x:parent.width - self.width - 8px;label:Similarity.second;}
+        grip := FocusScope {width:0px; key-pressed(e)=>{root.key(e)}}
+        surface := TouchArea {
+            private property <bool> b:root.swapped || (root.mode==0 && self.mouse-x>stage.width/2) || (root.mode==2 && self.mouse-x>stage.divider);
+            private property <length> w:b ? second.fitted-width : first.fitted-width;
+            private property <length> h:b ? second.fitted-height : first.fitted-height;
+            private property <float> px:(self.mouse-x - (root.mode==0 && b ? stage.width - stage.pane : 0px) - stage.pane/2)/w;
+            private property <float> py:(self.mouse-y - stage.height/2)/h;
+            private property <float> start-x;
+            private property <float> start-y;
+            private property <length> drag-width;
+            private property <length> drag-height;
+            mouse-cursor:root.scale>1 ? self.pressed ? grabbing : grab : default;
+            pointer-event(e)=>{if e.kind==PointerEventKind.down {
+                grip.focus(); drag-width=w*root.scale; drag-height=h*root.scale;
+                start-x=root.u+self.mouse-x/drag-width; start-y=root.v+self.mouse-y/drag-height;
+            }}
+            moved=>{if self.pressed && root.scale>1 {root.u=clamp(start-x - self.mouse-x/drag-width,0,1);root.v=clamp(start-y - self.mouse-y/drag-height,0,1);}}
+            scroll-event(e)=>{root.zoom(Math.exp(e.delta-y/500px),px,py);return accept;}
+            double-clicked=>{if root.scale>1 {root.reset();}else{
+                root.scale=clamp((b ? Similarity.right.width : Similarity.left.width)*1px/w,2,16);
+                root.u=clamp(0.5+px,0,1);root.v=clamp(0.5+py,0,1);
+            }}
+        }
+        if root.mode==2: TouchArea {
+            width:24px;x:stage.divider - 12px; mouse-cursor:col-resize; accessible-role:slider;accessible-label:"와이프 위치";
+            accessible-value:round(root.wipe*100);accessible-value-minimum:0;accessible-value-maximum:100;accessible-value-step:5;
+            accessible-action-increment=>{root.wipe=min(1,root.wipe+0.05);}
+            accessible-action-decrement=>{root.wipe=max(0,root.wipe - 0.05);}
+            Rectangle {width:2px;background:Graphite.ink;}
+            Rectangle {width:24px;height:32px;background:Graphite.raised;border-width:1px;border-color:Graphite.ink;border-radius:Graphite.control-radius;
+                Text {text:"↔"; color:Graphite.ink; horizontal-alignment:center;vertical-alignment:center;}}
+            slider-keys := FocusScope {width:0px;key-pressed(e)=>{
+                let d=e.modifiers.shift ? 0.01 : 0.05;
+                if e.text==Key.LeftArrow || e.text==Key.DownArrow {root.wipe=max(0,root.wipe - d);}
+                else if e.text==Key.RightArrow || e.text==Key.UpArrow {root.wipe=min(1,root.wipe+d);}
+                else if e.text==Key.Home {root.wipe=0;}
+                else if e.text==Key.End {root.wipe=1;}
+                else {return root.key(e);}
+                return accept;
+            }}
+            pointer-event(e)=>{if e.kind==PointerEventKind.down {slider-keys.focus();}}
+            moved=>{if self.pressed {root.wipe=clamp((self.mouse-x+self.x)/max(1px,stage.width),0,1);}}
+        }
+    }
+
+    table := Rectangle {
+        visible:root.has-pair; y:parent.height - self.height - footer.height; height:5*self.step+6px;
+        private property <length> step:root.height<570px ? 18px : 22px;
+        Rectangle {y:0px;height:1px;background:Graphite.border;}
+        for clue[i] in ["","계정","게시","해상도","크기"]: Rectangle {
+            y:4px+i*table.step; height:table.step;
+            private property <int> preferred:i==0 ? Similarity.recommended : Similarity.evidence[i - 1];
+            Text {x:8px;width:parent.width/2 - 66px; horizontal-alignment:right; vertical-alignment:center;overflow:elide;
+                color:preferred==1 ? Graphite.teal : Graphite.ink; font-size:Graphite.label; font-weight:i==0 ? 600 : 400;
+                text:i==0 ? Similarity.first+(preferred==1 ? "   권장" : "") : Similarity.a[i - 1];}
+            Text {width:100px;text:(preferred==1 && i>0 ? "‹   " : "")+clue+(preferred==2 && i>0 ? "   ›" : "");
+                horizontal-alignment:center;vertical-alignment:center;font-size:Graphite.label;color:Graphite.muted;}
+            Text {x:parent.width/2+58px;width:parent.width/2 - 66px; vertical-alignment:center;overflow:elide;
+                color:preferred==2 ? Graphite.teal : Graphite.ink; font-size:Graphite.label; font-weight:i==0 ? 600 : 400;
+                text:i==0 ? Similarity.second+(preferred==2 ? "   권장" : "") : Similarity.b[i - 1];}
+        }
+    }
+    footer := Rectangle {
+        visible:root.has-pair; height:Similarity.editable ? 100px : 36px; y:parent.height - self.height;
+        private property <length> stride:min(192px,(parent.width - 16px)/3);
+        Rectangle {y:0px;height:1px;background:Graphite.border;}
+        Text {y:3px; height:26px; text:Similarity.problem!="" ? Similarity.problem : Similarity.reason; overflow:elide;
+            color:Similarity.problem!="" ? Graphite.danger : Graphite.secondary; font-size:Graphite.label; vertical-alignment:center; horizontal-alignment:center;}
+        if Similarity.historical && Similarity.editable: Text {y:29px;height:20px;color:Graphite.muted; font-size:Graphite.meta; vertical-alignment:center;horizontal-alignment:center;
+            text:"미선택 이미지 → 휴지통 이동 · 결정 전 원본 유지";}
+        for choice[i] in ["keep_existing","replace_existing","keep_both"]: Rectangle {
+            visible:Similarity.editable; x:parent.width/2+(i - 1.5)*footer.stride; width:footer.stride;
+            if !Similarity.historical && i<2: Text {
+                y:29px;height:20px;text:i==0 ? "새 이미지 영구 삭제" : "기존 이미지 휴지통 이동";
+                color:i==0 ? Graphite.danger : Graphite.muted; font-size:Graphite.meta;vertical-alignment:center;horizontal-alignment:center;
+            }
+            Action {
+                x:4px;y:54px;width:parent.width - 8px;height:34px;active:Similarity.recommended==i+1;
+                border-width:1px; border-color:Graphite.strong;
+                busy:Similarity.busy || Similarity.saving || Similarity.running;
+                label:i==2 ? "둘 다 보관" : i==0 ? (Similarity.historical ? "A 유지 · B 휴지통":"기존 이미지 유지")
+                    : (Similarity.historical ? "B 유지 · A 휴지통":"새 이미지로 교체");
+                trigger=>{Similarity.decide(choice);} shortcut(e)=>{root.key(e)}
+            }
+        }
+    }
+}

@@ -359,7 +359,12 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
                 ("likes", "좋아요"),
                 ("home", "홈 달력"),
                 ("works", "컬렉션"),
+                ("similarity", "유사 이미지 검토"),
+                ("trash", "휴지통"),
             ] {
+                if !app.get_library() && matches!(id, "trash" | "similarity") {
+                    continue;
+                }
                 entries.push(Target {
                     kind: 5,
                     id: id.into(),

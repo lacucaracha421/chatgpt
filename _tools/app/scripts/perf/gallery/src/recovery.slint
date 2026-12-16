@@ -1,0 +1,201 @@
+import { ListView } from "std-widgets.slint";
+import { Graphite } from "graphite.slint";
+import { Action } from "controls.slint";
+import { TrashPane, TrashHub } from "asset_trash.slint";
+import { Similarity, SimilarityPanel } from "similarity_review.slint";
+import { Board } from "board_state.slint";
+import { NoteUI } from "note_board.slint";
+
+export struct RecoveryRow {key:string,title:string,detail:string,pending:bool,cover:image}
+export global Recovery {
+    in property <[RecoveryRow]> rows;
+    in property <bool> loading;
+    in property <bool> busy;
+    in property <bool> running;
+    in property <bool> resumable;
+    in property <string> status;
+    in property <string> error;
+    in-out property <string> confirm;
+    pure callback videos([int],[string])->int;
+    callback leave();
+    callback play(string);
+    callback run(string,int);
+}
+
+export component CleanupMenu inherits Rectangle {
+    in property <length> rail;
+    callback select(int);
+    callback dismiss();
+    callback privacy();
+    private property <int> cursor:-1;
+    init=>{keys.focus();}
+    keys:=FocusScope {
+        width:0px;
+        key-pressed(e)=>{
+            if e.text==Key.Escape {root.dismiss();}
+            else if e.text==Key.F8 {root.privacy();}
+            else if e.text==Key.DownArrow || e.text==Key.UpArrow {root.cursor=root.cursor==0 ? 1 : 0;}
+            else if e.text==Key.Return && root.cursor>=0 {root.select(root.cursor==0 ? 1 : 3);}
+            return accept;
+        }
+    }
+    TouchArea {clicked=>{root.dismiss();} scroll-event(_)=>{return accept;}}
+    Rectangle {
+        x:max(6px,root.rail - self.width - 8px); y:root.height - self.height - 48px; width:207px; height:84px;
+        background:Graphite.panel; border-radius:Graphite.dialog-radius; border-width:1px; border-color:Graphite.strong;
+        drop-shadow-blur:16px;drop-shadow-offset-y:5px;drop-shadow-color:#00000044;
+        for option[i] in [
+            {label:"유사 이미지 검토",key:1,icon:"M2 4H12V14H2Z M5 2H14V11 M3 12L6 9L8 11L10 8L12 10"},
+            {label:"휴지통",key:3,icon:"M2 4H14 M6 2H10 M4 4L5 14H11L12 4 M7 6V12 M9 6V12"}
+        ]: Rectangle {
+            x:6px;y:6px+i*36px;height:36px;width:parent.width - 12px;
+            border-radius:Graphite.control-radius;background:hit.has-hover || root.cursor==i ? Graphite.hover:transparent;
+            Path {x:10px;width:16px;height:16px;viewbox-width:16;viewbox-height:16;commands:option.icon;stroke:Graphite.secondary;stroke-width:1.3px;fill:transparent;}
+            Text {x:36px;text:option.label;color:Graphite.ink;vertical-alignment:center;}
+            hit:=TouchArea {accessible-role:button;accessible-label:option.label;mouse-cursor:pointer;
+                clicked=>{root.select(option.key);} accessible-action-default=>{root.select(option.key);}}
+        }
+    }
+}
+
+component VideoPairs inherits Rectangle {
+    in property <int> count;
+    in property <bool> writable;
+    callback play(string);
+    private property <bool> ready:writable && !Recovery.loading && Recovery.confirm=="";
+    Timer {interval:1200ms;running:Recovery.running && !Recovery.loading && Recovery.confirm=="";triggered=>{Recovery.run("load",-1);}}
+    for button[i] in [
+        {key:"start",label:"선택한 영상 "+root.count+"개 분석",visible:true,ok:root.count>=2 && root.count<=100 && !Recovery.running},
+        {key:"load",label:"목록 새로고침",visible:true,ok:true},
+        {key:Recovery.running ? "cancel":"resume",label:Recovery.running ? "분석 중지":"이전 분석 이어서",visible:Recovery.running || Recovery.resumable,ok:true}
+    ]:Action {
+        x:16px+i*158px;y:12px;width:152px;height:32px;visible:button.visible;enabled:root.ready && button.ok;
+        label:button.label;active:i==0 && button.ok;
+        trigger=>{Recovery.run(button.key,-1);}
+    }
+    Text {x:20px;y:50px;height:30px;width:parent.width - 40px;
+        text:Recovery.error!="" ? Recovery.error:Recovery.status;color:Recovery.error!="" ? Graphite.danger:Graphite.secondary;
+        vertical-alignment:center;overflow:elide;}
+    if !Recovery.loading && Recovery.rows.length==0 && Recovery.error=="":Text {
+        text:"검토할 유사 영상 없음\n보관함에서 영상 2~100개를 선택해 주세요.";
+        color:Graphite.muted;horizontal-alignment:center;vertical-alignment:center;
+    }
+    for item[i] in Recovery.rows:Rectangle {
+        x:16px+i*(parent.width - 22px)/2;y:86px;width:(parent.width - 42px)/2;height:parent.height - 186px;
+        background:Graphite.surface;
+        if item.cover.width>0:Image {y:0px;height:parent.height - 68px;width:parent.width;source:item.cover;image-fit:contain;}
+        Text {x:12px;y:parent.height - 60px;width:parent.width - 24px;height:26px;text:item.title;color:Graphite.ink;overflow:elide;vertical-alignment:center;}
+        Text {x:12px;y:parent.height - 32px;width:parent.width - 24px;height:24px;text:item.detail;color:Graphite.secondary;overflow:elide;vertical-alignment:center;}
+        Action {x:parent.width - 94px;y:10px;width:84px;height:32px;label:"재생";active:true;icon:"M4 2L13 8L4 14Z";trigger=>{root.play(item.key);}}
+    }
+    if Recovery.rows.length==2:Rectangle {
+        height:86px;y:parent.height - self.height;
+        for option[i] in [
+            {key:"keep_left",label:"왼쪽 보관 · 오른쪽 휴지통"},
+            {key:"keep_right",label:"오른쪽 보관 · 왼쪽 휴지통"},
+            {key:"keep_both",label:"둘 다 보관"},
+            {key:"not_similar",label:"유사하지 않음"}
+        ]:Action {
+            x:12px+mod(i,2)*(parent.width - 24px)/2; y:floor(i/2)*38px;width:(parent.width - 32px)/2;height:34px;
+            label:option.label;active:i==2;enabled:root.ready && !Recovery.running;
+            trigger=>{if i<2 {Recovery.confirm=option.key;}else {Recovery.run(option.key,-1);}}
+        }
+    }
+    if Recovery.confirm!="":Rectangle {
+        background:#0007;TouchArea {clicked=>{if !Recovery.busy {Recovery.confirm="";}}}
+        Rectangle {width:min(390px,parent.width - 24px);height:130px;background:Graphite.panel;border-color:Graphite.strong;border-width:1px;border-radius:Graphite.dialog-radius;
+            TouchArea {}
+            Text {x:18px;y:18px;height:38px;text:(Recovery.confirm=="keep_left"?"오른쪽":"왼쪽")+" 영상을 휴지통으로 옮길까요?";color:Graphite.ink;vertical-alignment:center;}
+            Action {x:parent.width - 200px;y:76px;width:80px;height:34px;label:"취소";enabled:!Recovery.busy;trigger=>{Recovery.confirm="";}}
+            Action {x:parent.width - 116px;y:76px;width:100px;height:34px;label:"휴지통으로";active:true;enabled:!Recovery.busy;trigger=>{Recovery.run(Recovery.confirm,-1);}}
+        }
+    }
+}
+
+component OtherTrash inherits Rectangle {
+    in property <bool> notes;
+    private property <int> count:notes ? NoteUI.tiles.length:Recovery.rows.length;
+    private property <bool> waiting:notes ? Board.busy:Recovery.loading;
+    private property <string> problem:notes ? Board.error:Recovery.error;
+    Text {x:18px;y:6px;height:40px;width:parent.width - 150px;vertical-alignment:center;overflow:elide;
+        text:root.problem!="" ? root.problem : root.notes ? "" : Recovery.status;
+        color:root.problem!="" ? Graphite.danger:Graphite.secondary;}
+    if !notes:Action {x:parent.width - 130px;y:10px;width:112px;height:32px;label:"목록 새로고침";enabled:!root.waiting;trigger=>{Recovery.run("load",-1);}}
+    if count==0 && !waiting && problem=="":Text {text:"휴지통이 비어 있습니다";vertical-alignment:center;horizontal-alignment:center;color:Graphite.muted;}
+    ListView {
+        x:16px;y:52px;width:parent.width - 32px;height:parent.height - 62px;
+        for i in root.count:Rectangle {
+            private property <string> name:root.notes ? (NoteUI.tiles[i].title!="" ? NoteUI.tiles[i].title : NoteUI.tiles[i].preview):Recovery.rows[i].title;
+            height:88px;width:parent.width;
+            if !root.notes && Recovery.rows[i].cover.width>0: Image {x:4px;width:50px;height:70px;source:Recovery.rows[i].cover;image-fit:contain;}
+            Text {x:root.notes? 6px:68px;y:15px;height:28px;width:parent.width - self.x - 116px;vertical-alignment:center;
+                text:parent.name!="" ? parent.name:"제목 없음";overflow:elide;color:Graphite.ink;font-weight:600;}
+            Text {x:root.notes? 6px:68px;y:44px;height:24px;width:parent.width - self.x - 116px;vertical-alignment:center;overflow:elide;
+                text:root.notes ? NoteUI.tiles[i].date:Recovery.rows[i].detail;color:Graphite.muted;font-size:Graphite.label;}
+            Action {x:parent.width - 110px; width:102px;height:32px;enabled:!root.waiting && (root.notes ? Board.writable && !NoteUI.tiles[i].locked : !Recovery.rows[i].pending);
+                label:!root.notes && Recovery.rows[i].pending?"복원 대기 중":"복원";
+                trigger=>{if root.notes {NoteUI.select(NoteUI.tiles[i].id); NoteUI.manage("trash");} else {Recovery.run("restore",i);}}}
+            Rectangle {height:1px;y:parent.height - 1px;background:Graphite.border;}
+        }
+    }
+}
+
+export component RecoveryPage inherits Rectangle {
+    in property <int> page;
+    in property <bool> busy;
+    in property <bool> safe-only;
+    in property <bool> expanded;
+    in property <bool> writable;
+    in property <int> videos;
+    in property <length> rail;
+    callback select(int);
+    callback back();
+    callback privacy();
+    callback minimize();
+    callback maximize();
+    callback quit();
+    private property <bool> trash: page>=3;
+    private property <bool> is-modal: TrashHub.confirm || TrashHub.policy || Recovery.confirm!="";
+    function key(e:KeyEvent)->EventResult {
+        if e.text==Key.Escape {back();return accept;}
+        if e.text==Key.F8 {privacy();return accept;}
+        return reject;
+    }
+    TouchArea {scroll-event(_)=>{return accept;}}
+    Rectangle {
+        x:0px; width:root.rail;background:#00000030;
+        TouchArea {clicked=>{root.back();}}
+    }
+    body:=Rectangle {
+        x:root.rail; width:root.width - self.x;background:Graphite.bg;
+        WindowMoveArea {x:0px;y:0px;width:parent.width - 112px;height:52px;}
+        Action {x:10px;y:10px;width:32px;height:32px;icon:"M10 3L5 8L10 13";label:"뒤로";icon-only:true;trigger=>{root.back();}shortcut(e)=>{root.key(e)}}
+        Text {x:52px;y:0px;height:52px;width:parent.width - 190px;font-size:Graphite.heading;color:Graphite.ink;font-weight:600;
+            text:root.trash?"휴지통":"유사 항목 검토"+(root.page==1 && Similarity.position!=""?"    "+Similarity.position:"");vertical-alignment:center;}
+        for label-text[i] in ["창 최소화",root.expanded ? "이전 크기로":"창 최대화","창 닫기"]: Action {
+            x:parent.width - 108px + i*36px;y:12px;width:36px;height:Graphite.tool-height;
+            label:label-text;icon-only:true;
+            icon:i==0?"M3 8H13":i==2?"M3.5 3.5L12.5 12.5 M12.5 3.5L3.5 12.5":root.expanded?"M2 5H11V14H2Z M5 5V2H14V11H11":"M3.5 3.5H12.5V12.5H3.5Z";
+            trigger=>{if i==0 {root.minimize();}else if i==1 {root.maximize();}else if !root.busy {root.quit();}}
+        }
+        Rectangle {y:51px;height:1px;background:Graphite.border;}
+        for tab[i] in (root.trash?["에셋","컬렉션","메모"]:["이미지","영상"]):Action {
+            private property <int> key-id:i + (root.trash?3:1);
+            x:14px+i*114px;y:60px;width:110px;height:32px;
+            label:tab+(key-id==root.page && root.page==3 && TrashHub.total>=0 ? "  "+TrashHub.total :
+                key-id==root.page && root.page==5 && Board.ready ? "  "+NoteUI.tiles.length :
+                key-id==root.page && root.page==4 && Recovery.rows.length>0 ? "  "+Recovery.rows.length:"");
+            enabled:!root.is-modal && !root.busy; active:root.page==key-id;checkable:true;
+            trigger=>{if !self.active {root.select(self.key-id);}}shortcut(e)=>{root.key(e)}
+        }
+        Rectangle {y:99px;height:1px;background:Graphite.border;}
+        Rectangle {
+            y:100px;height:parent.height - 100px;clip:true;
+            if root.safe-only && root.page!=3 && root.page!=5:Text {text:"등급 필터를 해제한 뒤 열어 주세요.";color:Graphite.secondary;horizontal-alignment:center;vertical-alignment:center;}
+            if root.page==1 && !root.safe-only:SimilarityPanel {back=>{root.back();}privacy=>{root.privacy();}}
+            if root.page==2 && !root.safe-only:VideoPairs {count:root.videos;writable:root.writable;play(id)=>{Recovery.play(id);}}
+            if root.page==3:TrashPane {private-mode:false;back=>{root.back();}privacy=>{root.privacy();}}
+            if root.page==5 || (root.page==4 && !root.safe-only):OtherTrash {notes:root.page==5;}
+        }
+    }
+}

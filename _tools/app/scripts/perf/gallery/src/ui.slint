@@ -18,6 +18,10 @@ export { WorkTile, WorkInfo, WorkFact }
 import { ReleaseBrowser } from "release_browser.slint";
 import { HomeWorkspace, HomeLinks, HomeAction, MonthView, CalendarDay, DayPreview, AttentionRow, ReleaseRow } from "home_workspace.slint";
 export { HomeAction, MonthView, CalendarDay, DayPreview, AttentionRow, ReleaseRow }
+import { Recovery, RecoveryRow, RecoveryPage, CleanupMenu } from "recovery.slint";
+import { TrashHub,TrashItem } from "asset_trash.slint";
+import { Similarity } from "similarity_review.slint";
+export { Recovery,RecoveryRow,TrashHub,TrashItem,Similarity }
 import { Sidebar } from "sidebar.slint";
 import { Options, GalleryStatus } from "options.slint";
 import { TagFilters, TagFilter } from "tag_filters.slint";
@@ -69,7 +73,7 @@ export component Trial inherits Window {
     in property <bool> can-play-drop;
     in-out property <bool> drop-video;
     callback play-drop-video(string);
-    out property <bool> can-drop: menu-index < 0 && !options-open && Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && AssetActions.op == "" && !works-open && !work-dialog && !home-open && !find-open && !private-mode && !loading && !catalog-error && current < 0 && !drop-open;
+    out property <bool> can-drop: cleanup-page == 0 && !more-menu && SeriesHub.dialog == "" && menu-index < 0 && !options-open && Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && AssetActions.op == "" && !works-open && !work-dialog && !home-open && !find-open && !private-mode && !loading && !catalog-error && current < 0 && !drop-open;
     changed can-drop => { if (!can-drop) { hover-drop = false; } }
     public function begin-drop() {
         cancel-peek();
@@ -565,6 +569,7 @@ export component Trial inherits Window {
         if (private-mode || loading || catalog-error) {return;}
         dismiss-find();
         if (current >= 0) { close-viewer(); }
+        if kind == 5 && (key == "similarity" || key == "trash") {show-cleanup(key=="trash" ? 3 : 1);return;}
         if (kind == 5 && key == "works") {show-works();return;}
         leave-works();
         if (kind == 5 && key == "home") {show-home("");return;}
@@ -693,6 +698,7 @@ export component Trial inherits Window {
         else if op == "clear" {clear-selection();}
         else if op == "all" {select-page();}
         else if op == "refresh" {folders-ready = false; request-counts(); reload-assets();}
+        else if op == "compare-video" {show-cleanup(2);}
         else if op == "series" && in-series {series-selection(rows);}
         else {AssetActions.begin(op,rows);}
     }
@@ -859,6 +865,8 @@ export component Trial inherits Window {
         wheel-target = clamp(value, 0px, limit);
     }
     public function toggle-privacy() {
+        more-menu=false;
+        if !private-mode {suspend-cleanup();}
         SeriesHub.close();
         ArtistHub.close();
         pending-next = false;
@@ -899,6 +907,7 @@ export component Trial inherits Window {
         if (indexed) { request-places(); }
         if (!private-mode && library) {request-folders();}
         if (!private-mode && pending-refresh && current < 0) {reload-assets();}
+        if !private-mode && cleanup-page>0 {load-cleanup();}
         if (video) { play-video(!private-mode); }
         keys.focus();
     }
@@ -946,7 +955,7 @@ export component Trial inherits Window {
     in-out property <image> peek-image;
     private property <length> anchor-x;
     private property <length> anchor-y;
-    private property <bool> can-peek: SeriesHub.dialog == "" && Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && AssetActions.op == "" && !works-open && !work-dialog && !home-open && !find-open && !overview-open && current < 0 && !private-mode && !drop-open && !loading && !catalog-error && !options-open && menu-index < 0;
+    private property <bool> can-peek: cleanup-page == 0 && !more-menu && SeriesHub.dialog == "" && Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && AssetActions.op == "" && !works-open && !work-dialog && !home-open && !find-open && !overview-open && current < 0 && !private-mode && !drop-open && !loading && !catalog-error && !options-open && menu-index < 0;
     out property <bool> peeking: can-peek && peek-id >= 0 && peek-image.width > 0;
     callback peek(int);
     changed can-peek => { if (!can-peek) { cancel-peek(); } }
@@ -979,7 +988,61 @@ export component Trial inherits Window {
         peek-delay.running = true;
         peek-delay.restart();
     }
+    in-out property <bool> more-menu;
+    out property <int> cleanup-page;
+    private property <bool> changed-assets;
+    private property <bool> cleanup-busy: TrashHub.busy || Similarity.saving || Recovery.busy || (cleanup-page == 5 && Board.busy);
+    public function cleanup-changed() {
+        changed-assets = true;
+        AssetActions.undo-ids = [];
+        AssetActions.message = "";
+        folders-ready = false;
+    }
+    function load-cleanup() {
+        if private-mode {return;}
+        if cleanup-page==3 {TrashHub.open();}
+        else if cleanup-page==5 {if !board-open {show-board();} NoteUI.scope(3);}
+        else if safe-only {return;}
+        else if cleanup-page==1 {Similarity.load();}
+        else if cleanup-page==2 || cleanup-page==4 {Recovery.run("load",-1);}
+    }
+    function suspend-cleanup() {
+        if cleanup-page==3 {TrashHub.close();}
+        else if cleanup-page==1 {Similarity.leave();}
+        else if cleanup-page==2 || cleanup-page==4 {Recovery.leave();}
+    }
+    public function show-cleanup(page:int) {
+        if !library || private-mode || loading || current>=0 || drop-open || cleanup-busy || (board-open && cleanup-page!=5) {return;}
+        more-menu=false;
+        menu-index=-1;
+        options-open=false;
+        dismiss-find();
+        cancel-peek();
+        toolbar.cancel-search();
+        suspend-cleanup();
+        if cleanup-page==5 && board-open {lock-board();leave-board(-1);}
+        cleanup-page=page;
+        keys.focus();
+        if page>0 {load-cleanup();}
+        else if changed-assets {
+            changed-assets=false;
+            request-counts();
+            reload-assets();
+            if home-open {home-action(HomeAction.refresh,"",0);}
+        }
+    }
     public function navigate-back() {
+        if drop-open && cleanup-page!=0 {clear-drop();return;}
+        if more-menu {more-menu=false;keys.focus();return;}
+        if cleanup-page!=0 {
+            if cleanup-busy {return;}
+            if TrashHub.confirm {TrashHub.confirm=false;}
+            else if TrashHub.policy {TrashHub.policy=false;}
+            else if Recovery.confirm!="" {Recovery.confirm="";}
+            else if private-mode {cleanup-page=0; if changed-assets {pending-refresh=true; changed-assets=false;}}
+            else {show-cleanup(0);}
+            return;
+        }
         if SeriesHub.dialog != "" {if !SeriesHub.saving {SeriesHub.close();keys.focus();}return;}
         if ArtistHub.dialog != "" {ArtistHub.close();keys.focus();return;}
         if Transfer.open || Transfer.dragging {Transfer.cancel();return;}
@@ -1032,6 +1095,12 @@ export component Trial inherits Window {
     }
     keys := FocusScope {
         key-pressed(event) => {
+            if (root.cleanup-page!=0 && !root.drop-open) || root.more-menu {
+                if event.text==Key.F8 {root.toggle-privacy();}
+                else if event.text==Key.Escape {root.navigate-back();}
+                else if event.text==Key.Tab {return reject;}
+                return accept;
+            }
             if ArtistHub.dialog != "" || SeriesHub.dialog != "" {
                 if event.text == Key.F8 {root.toggle-privacy();}
                 else if event.text == Key.Escape {root.navigate-back();}
@@ -1212,6 +1281,9 @@ export component Trial inherits Window {
         area: root.area;
         home: root.home-open; works: root.works-open; notes: root.board-open;
         memos => {root.show-board();}
+        more-enabled: root.library && !root.board-open;
+        more-active: root.more-menu || root.cleanup-page>0;
+        more-menu => {root.cancel-peek();root.more-menu=true;keys.focus();}
         if root.board-open && !root.private-mode && Board.ready: NoteIndex {}
         workspace(index) => {
             if root.board-open {root.board-navigate(index);}
@@ -1607,6 +1679,7 @@ export component Trial inherits Window {
         x: grid.x + (grid.width - self.width) / 2; y: grid.y + grid.height - 52px;
         width: min(666px,grid.width - 12px);
         count: root.marked-count; total: root.total; editable: root.allow-asset-edit;
+        video-count:Recovery.videos(root.marked-indices,root.video-lengths);
         folders: true; series: root.in-series && SeriesHub.editable;
         command(op) => {root.asset-command(op,-1);}
         shortcut(e) => {root.nav-key(e)}
@@ -1841,7 +1914,11 @@ export component Trial inherits Window {
         day-memo <=> root.day-memo; notes-connected: root.notes-connected;
         edit-day(value) => {root.edit-memo(root.month-view.date,value);}
         finish-memo => {root.finish-memo();}
-        task(i) => {calendar.close-picker(); root.task-index = i; keys.focus();}
+        task(i) => {
+            calendar.close-picker();
+            if root.library && root.attention[i].label=="유사 이미지 검토" {root.show-cleanup(1);}
+            else {root.task-index = i;keys.focus();}
+        }
         pick(i) => {root.pick(i);}
         loading: root.home-loading; failed: root.home-failed;
         day-loading: root.day-loading; day-failed: root.day-failed;
@@ -2050,6 +2127,21 @@ export component Trial inherits Window {
             Action { x: 176px; y: 85px; width: 102px; height: Graphite.row-height; label: "계속 편집"; trigger => {Board.confirm = false;} }
             Action { x: 282px; y: 85px; width: 90px; height: Graphite.row-height; active: true; label: "저장"; trigger => {root.resolve-board(true);} }
         }
+    }
+    if root.more-menu && !root.private-mode: CleanupMenu {
+        rail:sidebar.width;
+        select(page)=>{root.show-cleanup(page);}
+        dismiss=>{root.navigate-back();}
+        privacy=>{root.toggle-privacy();}
+    }
+    if root.cleanup-page>0 && !root.private-mode && !root.drop-open: RecoveryPage {
+        videos:Recovery.videos(root.marked-indices,root.video-lengths);
+        page:root.cleanup-page; rail:sidebar.width; busy:root.cleanup-busy; safe-only:root.safe-only;
+        expanded:root.maximized; writable:root.allow-asset-edit;
+        back=>{root.navigate-back();}
+        select(page)=>{root.show-cleanup(page);}
+        privacy=>{root.toggle-privacy();}
+        minimize=>{root.minimized=true;} maximize=>{root.maximized=!root.maximized;} quit=>{root.close();}
     }
     if root.memo-failed || (root.confirm-sync && !root.private-mode && root.notes-connected): Rectangle {
         background: #0009;

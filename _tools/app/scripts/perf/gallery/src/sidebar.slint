@@ -135,6 +135,9 @@ export component Sidebar inherits Rectangle {
     in property <bool> works;
     in property <bool> notes;
     callback memos();
+    in property <bool> more-enabled;
+    in property <bool> more-active;
+    callback more-menu();
     callback workspace(int);
     in property <bool> available: true;
     in property <bool> loading;
@@ -289,9 +292,10 @@ export component Sidebar inherits Rectangle {
         x: root.collapsed ? 11px : 8px + index * (root.tool-width + root.tool-gap);
         y: root.foot + 9px + (root.collapsed ? index * 34px : 0px);
         width: index == 3 ? 30px : root.tool-width; height: 30px;
-        label: entry.name; enabled: index == 0 && root.available; selected: index == 0 && root.notes;
+        label: entry.name; enabled: root.available && (index == 0 || (index == 3 && root.more-enabled));
+        selected: (index == 0 && root.notes) || (index == 3 && root.more-active);
         busy: root.loading;
-        activate => {root.memos();}
+        activate => {if index == 3 {root.more-menu();} else {root.memos();}}
         shortcut(e) => {root.shortcut(e)}
         Glyph {
             x: (parent.width - self.width - (root.show-tools && index < 3 ? 26px : 0px)) / 2;

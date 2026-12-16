@@ -120,10 +120,9 @@ whole encrypted notes vault, then syncs after edits during this connection.
 Desktop machine settings, the existing account and its send restrictions
 apply. No account or sync action is triggered by `--library-check`.
 
-오늘 할 것 opens local unfiled images, visible similarity pairs and pending
-character confirmations. Use the arrow keys to review them. The unfiled
-preview also opens the full unfiled gallery. Back returns to Home. Decisions
-still belong to the main app. Server-only pending jobs are unavailable.
+오늘 할 것 opens unfiled images, image comparisons and pending character
+confirmations. The unfiled preview also opens the full unfiled gallery.
+Back returns to Home. Server-only pending jobs are unavailable.
 
 오늘의 픽 shows up to three distinct works from locally indexed weekly
 manga and bookmarks. Narrow the source to either list. The combined view
@@ -401,6 +400,20 @@ For multiple characters the first determines the series folder. The
 desktop library validates the operation and queues applicable changes
 for later sync. This pilot does not start a catalog sync service.
 
+Port only features that are enabled in the original PC app. Natural language
+image search is disabled there and remains out of scope.
+
+Open 유사 이미지 검토 or 휴지통 from the sidebar ellipsis or the command
+palette. Image review uses pairs that the gallery can display. Compare them
+side by side, alternate between them or drag the divider. Select 2–100
+videos in the gallery to start an analysis from 영상 비교. The video tab
+shows progress and pending pairs. Scans and decisions require asset editing.
+
+In 휴지통, restore assets individually or in batches. Emptying the trash
+requires confirmation of the entire unfiltered list, including unloaded
+pages. Collection restores are queued for desktop sync. The 메모 tab uses
+the same account and editing permissions as the note board.
+
 With editing enabled, the viewer heart toggles a favorite. Confirming
 trash returns to the gallery with the undo action. On Windows, right-click
 a playing or paused video and choose 이 프레임을 썸네일로 to save a custom
@@ -544,7 +557,12 @@ in the viewer. They cannot measure delivery to the display.
 With `home-account` the PC check also creates an isolated catalog under the
 snapshot directory. It adds two generated images to an album through the
 picker, checks the saved membership, cancels a trash confirmation and
-then verifies trash and undo on both items.
+then verifies trash and undo on both items. It checks image review across
+privacy mode, keeps both images, opens video review and restores the two
+assets from the trash after dismissing the empty confirmation.
+On Windows, set `LAKOMICS_COMPARE_VIDEOS=1` for the longer FFmpeg check
+that compares two copies of the fixture clip with different container
+padding and keeps both from the video review screen.
 
 ## Check desktop interactions
 

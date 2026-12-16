@@ -320,7 +320,15 @@ pub fn attach(
     references: crate::gallery::References,
     writer: impl Fn() -> Option<Arc<Editor>> + 'static,
 ) {
-    let writer = Rc::new(writer);
+    let held = Rc::new(RefCell::new(None::<Arc<Editor>>));
+    let fallback = held.clone();
+    let writer = Rc::new(move || writer().or_else(|| fallback.borrow().clone()));
+    let get = writer.clone();
+    crate::library::similarity_review::attach(app, root.clone(), move || get());
+    let get = writer.clone();
+    crate::library::asset_trash::attach(app, root.clone(), move || get());
+    let get = writer.clone();
+    crate::recovery::attach(app, root.clone(), move || get(), held);
     let get = writer.clone();
     crate::viewer_actions::attach(app, root.clone(), move || get());
     let get = writer.clone();
