@@ -464,7 +464,8 @@ export component Trial inherits Window {
     in-out property <string> folder-id;
     in-out property <bool> direct-only;
     callback request-folders();
-    callback sync-series();
+    callback sync-series() -> string;
+    callback display-series(string);
     callback series-selection([int]);
     callback mark-extras([int]);
     callback register-series(string,string);
@@ -621,6 +622,7 @@ export component Trial inherits Window {
     }
     in-out property <bool> options-open;
     out property <bool> reveal-info: !private-mode && !multi-info && info-index >= 0 && info-index != masked-index && info-index < details.length;
+    out property <int> preview-epoch;
     out property <length> grid-width: grid.width;
     out property <length> grid-height: grid.height;
     in-out property <bool> collapsed <=> sidebar.collapsed;
@@ -767,7 +769,12 @@ export component Trial inherits Window {
     in property <bool> catalog-error;
     in property <string> listing-error;
     private property <bool> waiting-for-list;
-    changed loading => { if !loading {waiting-for-list = false;} }
+    // A folder can change its shelf before its page arrives. Keep the
+    // previous thumbnails anchored until their replacements are published.
+    private property <length> next-grid-top:folder-shelf.y + (series-shelf.visible ? series-shelf.height : folder-shelf.height);
+    private property <length> displayed-grid-top:52px;
+    changed next-grid-top => {if !loading {displayed-grid-top=next-grid-top;}}
+    changed loading => {if !loading {waiting-for-list = false; displayed-grid-top=next-grid-top;}}
     Timer {
         running: root.loading && !root.waiting-for-list;
         interval: 180ms;
@@ -936,6 +943,7 @@ export component Trial inherits Window {
         close-work();
         confirm-sync = false;
         leave-fullscreen();
+        preview-epoch+=1;
         private-mode = !private-mode;
         if board-open && private-mode {
             Board.confirm = false;
@@ -1597,9 +1605,11 @@ export component Trial inherits Window {
     grid := TouchArea {
         visible: root.grid-visible;
         enabled: root.grid-visible && !root.loading && root.total > 0;
-        x: sidebar.width; y: folder-shelf.y + (series-shelf.visible ? series-shelf.height : folder-shelf.height); width: parent.width - self.x - root.dock-width; height: parent.height - self.y - 35px;
+        x: sidebar.width; y: root.loading ? root.displayed-grid-top : root.next-grid-top; width: parent.width - self.x - root.dock-width; height: parent.height - self.y - 35px;
         scroll-event(e) => { root.wheel(-e.delta-y); return accept; }
         Rectangle {
+        y:max(0px, root.next-grid-top - grid.y);
+        height:max(0px,parent.height - self.y);
         clip: true;
         if root.total > 0 && !root.loading: TouchArea {
             clicked => {
@@ -1613,7 +1623,7 @@ export component Trial inherits Window {
         // Mount all dates sharing the last visible row, including short neighbors.
         for n in max(0, root.day-end-at(root.offset + grid.height) - root.day): Rectangle {
             private property <Day> group: root.days[root.day + n];
-            x: 16px; y: 4px + group.top - root.offset;
+            x: 16px; y: 4px + group.top - root.offset - parent.y;
             height: group.height;
             if group.date-count > 0: Rectangle {
                 x: parent.group.left; y: 0px; height: 44px; width: parent.group.width; clip: true;

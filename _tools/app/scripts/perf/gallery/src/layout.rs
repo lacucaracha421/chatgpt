@@ -279,6 +279,27 @@ impl Images {
     }
 }
 
+fn update_windows(
+    ranges: &Windows,
+    bands: &[Band],
+    revisit: usize,
+    height: f32,
+    bottom: f32,
+    count: usize,
+    items: usize,
+) {
+    let mut preload = ranges.borrow_mut();
+    preload.truncate(bands.get(revisit).map_or(0, |b| b.first_day));
+    for i in revisit..bands.len() {
+        let next = bands.get(i + 1);
+        let limit = next.map_or(bottom, |b| b.top) + height;
+        let end = (bands.partition_point(|b| b.top < limit) + 1).max(i + 3);
+        let range =
+            bands[i.saturating_sub(1)].first_item..bands.get(end).map_or(items, |b| b.first_item);
+        preload.resize(next.map_or(count, |b| b.first_day), range);
+    }
+}
+
 pub fn attach(app: &Trial, images: &Images) -> Windows {
     let windows = Windows::default();
     let model = Rc::new(VecModel::<Day>::default());
@@ -311,6 +332,7 @@ pub fn attach(app: &Trial, images: &Images) -> Windows {
     let weak = app.as_weak();
     app.set_total(rows.len() as i32);
     let cache = RefCell::new(rows);
+    let geometry = std::cell::Cell::new(None);
     app.on_reflow(move |width, height| {
         let app = weak.unwrap();
         let mut rows = cache.borrow_mut();
@@ -319,7 +341,32 @@ pub fn attach(app: &Trial, images: &Images) -> Windows {
             let items = items.read().unwrap();
             rows.extend(items[old_count..].iter().map(catalog_row));
         }
-        let extending = rows.len() > old_count;
+        let shape = (
+            width,
+            app.get_columns(),
+            app.get_show_dates(),
+            app.get_justified(),
+        );
+        let previous = geometry.replace(Some((shape, height)));
+        let unchanged = previous.is_some_and(|(key, _)| key == shape);
+        let extending = rows.len() > old_count && unchanged;
+        // A shelf changes the viewport, not the position of any tile.
+        // Preserve mounted rows and only update the preload range.
+        if unchanged && rows.len() == old_count {
+            if previous != Some((shape, height)) {
+                update_windows(
+                    &ranges,
+                    &layout.borrow(),
+                    0,
+                    height,
+                    app.get_total_height(),
+                    model.row_count(),
+                    rows.len(),
+                );
+                app.invoke_scroll_to(app.get_offset());
+            }
+            return;
+        }
         let anchor = if extending { None } else { anchor(&app) };
         let mut bands = layout.borrow_mut();
         // The last date may gain more pictures or share its row with a
@@ -357,17 +404,7 @@ pub fn attach(app: &Trial, images: &Images) -> Windows {
             .saturating_sub(3);
         bands.extend(suffix);
         let count = origin.first_day + days.len();
-        let mut preload = ranges.borrow_mut();
-        preload.truncate(bands.get(revisit).map_or(0, |b| b.first_day));
-        for i in revisit..bands.len() {
-            let next = bands.get(i + 1);
-            let limit = next.map_or(bottom, |b| b.top) + height;
-            let end = (bands.partition_point(|b| b.top < limit) + 1).max(i + 3);
-            let range = bands[i.saturating_sub(1)].first_item
-                ..bands.get(end).map_or(rows.len(), |b| b.first_item);
-            preload.resize(next.map_or(count, |b| b.first_day), range);
-        }
-        drop(preload);
+        update_windows(&ranges, &bands, revisit, height, bottom, count, rows.len());
         drop(bands);
         app.set_total_height(bottom);
         if extending {
@@ -393,6 +430,9 @@ pub fn attach(app: &Trial, images: &Images) -> Windows {
             })
             .unwrap_or(0.);
         model.set_vec(days);
+        if rows.len() > old_count {
+            app.set_total(rows.len() as i32);
+        }
         app.invoke_scroll_to(offset);
     });
     app.invoke_reflow(app.get_grid_width(), app.get_grid_height());

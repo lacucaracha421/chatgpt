@@ -265,7 +265,7 @@ pub(super) fn attach(app: &Trial, db: Rc<Library>, state: Shared) {
             st.hidden = op == "toggle" && ui.get_show_proposals();
             if ui.get_filter() != "unclassified" {
                 drop(st);
-                select(&app, &shared, "unclassified", "");
+                select(&app, "unclassified", "");
             } else {
                 present(&app, &st);
             }

@@ -312,6 +312,9 @@ pub fn continuous(app: &Trial, folder: PathBuf) {
                     .collect::<Vec<_>>()
             };
             let incremental = groups();
+            // Identical geometry now keeps the existing tiles. Change the
+            // width and restore it to exercise a real full layout.
+            app.invoke_reflow(app.get_grid_width() - 1., app.get_grid_height());
             app.invoke_reflow(app.get_grid_width(), app.get_grid_height());
             assert_eq!(incremental, groups());
         }

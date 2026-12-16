@@ -1265,12 +1265,20 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     click(915., 26.);
     assert_eq!(hub.get_dialog(), "series-organize");
     capture(app, &folder.join("series-organize.jpg"));
+    let group_ready = || {
+        hub.get_cards()
+            .iter()
+            .any(|r| r.id == group.id && r.cover.size().width > 0)
+    };
+    assert!(group_ready());
     click(860., 69.);
+    assert!(group_ready(), "filter cleared the visible group cover");
     wait_for(app, "unclassified from organize", || {
         !app.get_loading() && hub.get_filter() == "unclassified"
     })
     .await;
     assert_eq!(app.get_total(), hub.get_unclassified());
+    assert!(group_ready(), "unclassified view lost unchanged group art");
     capture(app, &folder.join("series-unclassified.jpg"));
     click(269., 263.);
     wait_for(app, "series scope reset", || {
@@ -1287,8 +1295,24 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     capture(app, &folder.join("sidebar-group.jpg"));
     assert_eq!(app.get_total(), 1);
     assert_eq!(hub.get_current().count, 1);
+    let before = app.get_grid_height();
+    wait_for(app, "parent thumbnails", || {
+        app.get_previews().iter().any(|img| img.size().width > 0)
+    })
+    .await;
     hub.invoke_select("character".into(), first.id.clone());
+    let during = app.get_grid_height();
+    capture(app, &folder.join("character-transition.jpg"));
     wait_for(app, "character gallery", || !app.get_loading()).await;
+    assert_eq!(
+        before, during,
+        "the outgoing grid moved before the character page arrived"
+    );
+    assert!(app.get_previews().row_data(0).unwrap().size().width > 0);
+    println!(
+        "Stable character transition, grid height {before}/{during}/{}",
+        app.get_grid_height()
+    );
     assert_eq!(app.get_total(), 1);
     capture(app, &folder.join("series-member.jpg"));
     select();

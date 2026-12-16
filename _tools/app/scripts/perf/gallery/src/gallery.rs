@@ -8,7 +8,7 @@ use super::{
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, VecModel};
 use std::{
     cell::Cell,
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     hash::{BuildHasher, RandomState},
     path::PathBuf,
     rc::Rc,
@@ -94,6 +94,30 @@ fn remap<K: std::hash::Hash + Eq>(
 // Share these with the temporary viewer without re-querying the catalog.
 pub(crate) type References = Arc<Mutex<Vec<library::Item>>>;
 
+type FirstPaint = Vec<(usize, slint::SharedPixelBuffer<slint::Rgb8Pixel>)>;
+
+// Use the query worker for a short head start on the first two rows. Keep
+// the old grid on screen, never wait for all of a folder's thumbnails.
+fn first_paint(page: &library::Page, limit: usize, ready: &HashSet<PathBuf>) -> FirstPaint {
+    if limit == 0 {
+        return Vec::new();
+    }
+    let started = std::time::Instant::now();
+    let source = Images::catalog(page.items.iter().take(limit).cloned().collect());
+    let mut decoded = Vec::new();
+    for (i, item) in page.items.iter().take(limit).enumerate() {
+        if started.elapsed() >= Duration::from_millis(12) {
+            break;
+        }
+        if item.preparation == 0 && !ready.contains(&item.thumbnail) {
+            if let Ok(image) = loader::decode(None, &source, i, false) {
+                decoded.push((i, image));
+            }
+        }
+    }
+    decoded
+}
+
 fn display(
     app: &Trial,
     source: Images,
@@ -102,6 +126,7 @@ fn display(
     media: Media,
     previous: &Mutex<Option<Images>>,
     references: References,
+    initial: FirstPaint,
 ) {
     app.invoke_cancel_peek();
     let previous = previous.lock().unwrap().replace(source.clone());
@@ -121,6 +146,16 @@ fn display(
     } else {
         None
     };
+    if let Some(model) = &cached {
+        for (i, pixels) in initial {
+            if model
+                .row_data(i)
+                .is_some_and(|image| image.size().width == 0)
+            {
+                model.set_row_data(i, slint::Image::from_rgb8(pixels));
+            }
+        }
+    }
     app.set_current(-1);
     app.set_loaded(-1);
     app.set_original(Default::default());
@@ -583,6 +618,7 @@ pub fn sample(app: &Trial, fixture: Option<PathBuf>, bench: bool) {
             },
             &previous,
             Default::default(),
+            Vec::new(),
         );
     });
     app.invoke_browse(Default::default(), false, false, 0);
@@ -726,22 +762,60 @@ pub fn library(app: &Trial, root: PathBuf) {
         let weak = app.as_weak();
         let previous = previous.clone();
         let references = references.clone();
-        app.invoke_sync_series();
+        let mut requested = app.invoke_sync_series();
         if app.get_organize_series() {
             app.set_organize_series(false);
             if !app.get_series_id().is_empty() && app.get_series_id() == app.get_folder_id() {
-                app.global::<crate::SeriesHub>()
-                    .set_filter("unclassified".into());
+                requested = "unclassified".into();
             }
         }
-        let query = current_query(&app, &text, favorite, oldest, shuffle_seed.get());
+        let mut query = current_query(&app, &text, favorite, oldest, shuffle_seed.get());
+        if !requested.is_empty() {
+            query.series_filter = requested.to_string();
+        }
         let loaded = if app.get_keep_position() {
             app.get_total() as usize
         } else {
             0
         };
+        let epoch = app.get_preview_epoch();
+        let mut ready = HashSet::new();
+        let mut limit = 0;
+        if query.area == 0
+            && !app.get_keep_position()
+            && !app.get_private_mode()
+            && !app.get_post_mode()
+        {
+            if let Some(Images::Catalog(items)) = previous.lock().unwrap().as_ref() {
+                limit = app.get_columns().clamp(3, 12) as usize * 2;
+                let start = app
+                    .get_days()
+                    .row_data(app.get_day() as usize)
+                    .map_or(0, |day| day.first as usize);
+                let previews = app.get_previews();
+                for (index, item) in items
+                    .read()
+                    .unwrap()
+                    .iter()
+                    .enumerate()
+                    .skip(start)
+                    .take(limit)
+                {
+                    if previews
+                        .row_data(index)
+                        .is_some_and(|img| img.size().width > 0)
+                    {
+                        ready.insert(item.thumbnail.clone());
+                    }
+                }
+            }
+        }
         std::thread::spawn(move || {
             let result = library::reload(&root, &query, loaded);
+            let mut initial = result
+                .as_ref()
+                .map(|p| first_paint(p, limit, &ready))
+                .unwrap_or_default();
             let _ = weak.upgrade_in_event_loop(move |app| {
                 // Folder clicks remain available while SQLite is reading.
                 // Discard the superseded page (including a late failure) and
@@ -782,6 +856,12 @@ pub fn library(app: &Trial, root: PathBuf) {
                         }
                     }
                 };
+                if epoch != app.get_preview_epoch() || query.safe_only != app.get_safe_only() {
+                    initial.clear();
+                }
+                if !requested.is_empty() {
+                    app.invoke_display_series(requested);
+                }
                 app.set_matching_count(page.matching.unwrap_or(-1));
                 let items = Images::catalog(page.items);
                 display(
@@ -792,6 +872,7 @@ pub fn library(app: &Trial, root: PathBuf) {
                     Media::Catalog(root, Default::default()),
                     &previous,
                     references,
+                    initial,
                 );
                 if app.get_listing_error().is_empty() {
                     app.global::<crate::SeriesHub>().invoke_arrived();

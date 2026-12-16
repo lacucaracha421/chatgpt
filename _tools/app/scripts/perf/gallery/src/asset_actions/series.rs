@@ -85,6 +85,10 @@ fn options(app: &Trial) {
 }
 
 fn present(app: &Trial, state: &State) {
+    present_with_art(app, state, &state.data);
+}
+
+fn present_with_art(app: &Trial, state: &State, prior: &Series) {
     let ui = app.global::<SeriesHub>();
     let filter = ui.get_filter();
     let active = filter.split_once(':').and_then(|(mode, id)| {
@@ -159,13 +163,41 @@ fn present(app: &Trial, state: &State) {
             .count() as i32,
     );
     ui.set_postponed(state.postponed.len() as i32);
+    // Retain only visible artwork. A new filter can reorder the same cards
+    // and a later count snapshot can replace a preliminary mosaic.
+    let mut ready = ui
+        .get_cards()
+        .iter()
+        .filter(|r| r.kind != "proposal" && r.cover.size().width > 0)
+        .map(|r| (r.id.clone(), r))
+        .collect::<std::collections::HashMap<_, _>>();
     ui.set_cards(rows(
         state
             .data
             .entries
             .iter()
             .filter(|e| e.group_id == shelf_group)
-            .map(card)
+            .map(|entry| {
+                let mut row = card(entry);
+                if let Some(old) = ready.remove(&row.id) {
+                    if old.kind == row.kind
+                        && prior
+                            .entries
+                            .iter()
+                            .find(|e| e.id == entry.id && e.is_group == entry.is_group)
+                            .is_some_and(|e| {
+                                e.covers
+                                    .iter()
+                                    .map(|c| (&c.id, &c.thumbnail))
+                                    .eq(entry.covers.iter().map(|c| (&c.id, &c.thumbnail)))
+                            })
+                    {
+                        row.cover = old.cover;
+                        row.mosaic = old.mosaic;
+                    }
+                }
+                row
+            })
             .chain(
                 state
                     .proposals
@@ -260,7 +292,7 @@ fn decode(app: &Trial, state: &State, work: Vec<(Art, Item)>) {
     });
 }
 
-fn publish_shelf(app: &Trial, st: &State) {
+fn publish_shelf(app: &Trial, st: &State, prior: &Series) {
     let ui = app.global::<SeriesHub>();
     let data = &st.data;
     ui.set_folder_ids(rows(data.folders.iter().map(|id| id.as_str().into())));
@@ -277,12 +309,12 @@ fn publish_shelf(app: &Trial, st: &State) {
             .filter(|e| !e.is_group && !e.extras)
             .map(card),
     ));
-    present(app, st);
+    present_with_art(app, st, prior);
 }
 
-fn sync(app: &Trial, library: &Library, shared: &Shared) {
+fn sync(app: &Trial, library: &Library, shared: &Shared) -> SharedString {
     let Some(path) = library.root.clone() else {
-        return;
+        return Default::default();
     };
     let ui = app.global::<SeriesHub>();
     let id = app.get_folder_id();
@@ -296,14 +328,12 @@ fn sync(app: &Trial, library: &Library, shared: &Shared) {
     let requested = ui.get_requested();
     ui.set_requested(Default::default());
     if same && !app.get_keep_position() && !app.get_series_loading() {
-        if !requested.is_empty() {
-            ui.set_filter(requested);
-            present(app, &st);
-        }
-        return;
+        // Keep the displayed shelf and its geometry until the matching
+        // gallery page is ready. A later click can supersede this request.
+        return requested;
     }
     if !registered && st.owner.is_empty() {
-        return;
+        return Default::default();
     }
     ui.invoke_extras_scope(Default::default());
     st.proposals.clear();
@@ -362,7 +392,7 @@ fn sync(app: &Trial, library: &Library, shared: &Shared) {
         ui.set_editable(app.get_allow_asset_edit() && !safe);
     }
     if !registered {
-        return;
+        return Default::default();
     }
     ui.set_name(app.get_folder_name());
     if !safe && app.get_allow_asset_edit() {
@@ -390,7 +420,7 @@ fn sync(app: &Trial, library: &Library, shared: &Shared) {
                 return;
             }
             st.data = data;
-            publish_shelf(&app, &st);
+            publish_shelf(&app, &st, &st.data);
         })
         .unwrap();
     }
@@ -436,34 +466,7 @@ fn sync(app: &Trial, library: &Library, shared: &Shared) {
         ui.set_auto_classify(data.auto_classify);
         ui.set_editable(app.get_allow_asset_edit() && !safe);
         options(&app);
-        let old = ui.get_cards();
-        publish_shelf(&app, &st);
-        // Preserve decoded covers in the same snapshot when late counts arrive.
-        if !same && !safe {
-            let next = ui.get_cards();
-            for (i, mut card) in next.iter().enumerate() {
-                let Some(prev) = old.row_data(i) else { break };
-                if prev.id == card.id && prev.kind == card.kind && prev.cover.size().width > 0 {
-                    let Some(entry) = st.data.entries.iter().find(|e| e.id == card.id.as_str())
-                    else {
-                        continue;
-                    };
-                    let Some(earlier) = preview.entries.iter().find(|e| e.id == entry.id) else {
-                        continue;
-                    };
-                    if entry
-                        .covers
-                        .iter()
-                        .map(|c| &c.id)
-                        .eq(earlier.covers.iter().map(|c| &c.id))
-                    {
-                        card.cover = prev.cover;
-                        card.mosaic = prev.mosaic;
-                        next.set_row_data(i, card);
-                    }
-                }
-            }
-        }
+        publish_shelf(&app, &st, &preview);
         if let Some(hero) = &data.hero {
             decode(&app, &st, vec![(Art::Hero, hero.clone())]);
         } else {
@@ -474,9 +477,10 @@ fn sync(app: &Trial, library: &Library, shared: &Shared) {
             .invoke_convert("arrived".into(), -1);
     })
     .unwrap();
+    Default::default()
 }
 
-fn select(app: &Trial, state: &Shared, kind: &str, id: &str) {
+fn select(app: &Trial, kind: &str, id: &str) {
     let ui = app.global::<SeriesHub>();
     if app.get_loading()
         || app.get_private_mode()
@@ -496,8 +500,7 @@ fn select(app: &Trial, state: &Shared, kind: &str, id: &str) {
     if ui.get_filter().as_str() == next {
         return;
     }
-    ui.set_filter(next.into());
-    present(app, &state.borrow());
+    ui.set_requested(next.into());
     app.invoke_cancel_peek();
     app.invoke_finish_asset_command();
     app.invoke_browse(app.get_query(), app.get_favorite(), app.get_oldest(), 0);
@@ -793,7 +796,16 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::galle
         ui.invoke_ask("selection".into());
     });
     let (weak, state) = (app.as_weak(), shared.clone());
-    ui.on_select(move |kind, id| select(&weak.unwrap(), &state, &kind, &id));
+    app.on_display_series(move |filter| {
+        let app = weak.unwrap();
+        let ui = app.global::<SeriesHub>();
+        if !filter.is_empty() && ui.get_filter() != filter {
+            ui.set_filter(filter);
+            present(&app, &state.borrow());
+        }
+    });
+    let weak = app.as_weak();
+    ui.on_select(move |kind, id| select(&weak.unwrap(), &kind, &id));
     let weak = app.as_weak();
     ui.on_back(move || {
         let app = weak.unwrap();
