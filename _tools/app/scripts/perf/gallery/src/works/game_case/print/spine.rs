@@ -1,6 +1,5 @@
 //! Printed jacket for a case with no usable spine scan.
-use super::super::spine_bleed;
-use super::{Color, Pixels, Sheet, Shell, Work, INK, PAPER};
+use super::{Color, Pixels, Sheet, Shell, Work, INK};
 
 const HEIGHT: u32 = 1280;
 
@@ -55,35 +54,195 @@ impl Sheet {
             }
         }
     }
-
-    fn jacket_title(&mut self, title: &str, top: u32, end: u32) {
-        let width = self.pixels.width();
-        let span = end - top;
-        let upright = title
-            .chars()
-            .any(|c| matches!(c,'가'..='힣'|'ぁ'..='ヿ'|'一'..='鿿'))
-            && !title.chars().any(|c| c.is_ascii_alphabetic());
-        let weight = |c: char| if c.is_whitespace() { 0.47 } else { 1. };
-        let cells = title.chars().map(weight).sum::<f32>();
-        let step = (span as f32 / cells).min(width as f32 * 0.93);
-        if upright && step >= 41. {
-            let mut pen = top as f32 + (span as f32 - step * cells) * 0.5;
-            for c in title.chars() {
-                if !c.is_whitespace() {
-                    self.imprint(
-                        &c.to_string(),
-                        (pen + step * 0.5) as u32,
-                        width - 8,
-                        step * 0.87,
-                        PAPER,
-                        false,
-                    );
-                }
-                pen += step * weight(c);
+}
+// Reuse the desktop collection's retail marks. Keep decoded images off
+// the UI thread and share them between shelf and full-size prints.
+macro_rules! mark {
+    ($file:literal) => {{
+        static IMAGE: std::sync::OnceLock<image::RgbaImage> = std::sync::OnceLock::new();
+        IMAGE.get_or_init(|| {
+            let data = include_bytes!(concat!(
+                "../../../../../../../src/collections/case/marks/",
+                $file
+            ));
+            if $file.ends_with(".svg") {
+                let pixels = slint::Image::load_from_svg_data(data)
+                    .expect("case mark")
+                    .to_rgba8()
+                    .expect("rasterized mark");
+                image::RgbaImage::from_raw(
+                    pixels.width(),
+                    pixels.height(),
+                    pixels.as_bytes().to_vec(),
+                )
+                .unwrap()
+            } else {
+                image::load_from_memory(data).expect("case mark").to_rgba8()
             }
-        } else {
-            self.imprint(title, top, span, width as f32 * 0.73, PAPER, true);
+        })
+    }};
+}
+
+const RED: Color = [218, 24, 32];
+const WHITE: Color = [255; 3];
+
+impl Sheet {
+    fn mark(&mut self, logo: &image::RgbaImage, y: u32, width: u32) -> u32 {
+        let height = (logo.height() * width + logo.width() / 2) / logo.width();
+        let scaled =
+            image::imageops::resize(logo, width, height, image::imageops::FilterType::Triangle);
+        let stride = self.pixels.width();
+        let dst = self.pixels.make_mut_bytes();
+        for (x, dy, p) in scaled.enumerate_pixels() {
+            let i = (((y + dy) * stride + (stride - width) / 2 + x) * 4) as usize;
+            let alpha = p[3] as u32;
+            for c in 0..3 {
+                dst[i + c] =
+                    ((p[c] as u32 * alpha + dst[i + c] as u32 * (255 - alpha)) / 255) as u8;
+            }
         }
+        height
+    }
+
+    fn head(&mut self, label: &str) -> u32 {
+        let w = self.pixels.width();
+        match label {
+            "SWITCH" => self.mark(mark!("switch-head.png"), 0, w),
+            "SWITCH 2" => self.mark(mark!("switch2-head.png"), 0, w),
+            "PS4" => self.mark(mark!("ps4-head.svg"), 0, w),
+            "PS5" => self.mark(mark!("ps5-head.png"), 0, w),
+            "PC" => {
+                // The original PC shelf uses the Steam mark. Do not claim a disc format.
+                self.rect(0, 0, w, 168, [15, 18, 23]);
+                self.mark(mark!("steam-mark.svg"), 14, w * 3 / 5);
+                self.imprint("PC", 79, 72, 43., WHITE, true);
+                168
+            }
+            _ => {
+                self.rect(0, 0, w, 105, INK);
+                self.imprint(label, 50, w - 12, 42., WHITE, false);
+                105
+            }
+        }
+    }
+
+    fn foot(&mut self, work: &Work, nintendo: bool, ink: Color) -> u32 {
+        let w = self.pixels.width();
+        if nintendo {
+            let h = w * 198 / 96;
+            self.rect(0, HEIGHT - h, w, h, RED);
+            self.mark(mark!("nintendo-mark.svg"), HEIGHT - h + 6, w * 44 / 96);
+            return HEIGHT - h;
+        }
+        let credit = ["품번", "배급사", "개발사", "제작사"]
+            .iter()
+            .find_map(|key| {
+                work.facts
+                    .iter()
+                    .find(|(k, v)| k == key && !v.trim().is_empty())
+                    .map(|(_, v)| v.trim())
+            });
+        let Some(name) = credit else {
+            return HEIGHT - 18;
+        };
+        if name.chars().count() <= 6 {
+            self.imprint(name, HEIGHT - 60, w - 12, 27., ink, false);
+            HEIGHT - 102
+        } else {
+            self.imprint(name, HEIGHT - 218, 186, 24., ink, true);
+            HEIGHT - 232
+        }
+    }
+
+    // Keep Han, kana and Hangul upright. Latin runs in the same title
+    // read down the spine, including a subtitle such as "Switch 2 Edition".
+    fn jacket_title(&mut self, title: &str, top: u32, end: u32, ink: Color, nintendo: bool) {
+        let Some(font) = self.font else { return };
+        let span = end - top;
+        let w = self.pixels.width();
+        let map = font.charmap();
+        let metrics = font.glyph_metrics(&[]).scale(1.);
+        let length = |s: &str| {
+            s.chars()
+                .map(|c| metrics.advance_width(map.map(c)))
+                .sum::<f32>()
+        };
+        let upright =
+            |c: char| matches!(c,'가'..='힣'|'ぁ'..='ヿ'|'一'..='鿿'|'　'..='〿'|'！'..='～');
+        let mut parts = Vec::new();
+        let mut rest = title;
+        while let Some(c) = rest.chars().next() {
+            let n = if upright(c) {
+                c.len_utf8()
+            } else {
+                rest.find(upright).unwrap_or(rest.len())
+            };
+            let (part, next) = rest.split_at(n);
+            let units = if upright(c) { 1.09 } else { length(part) };
+            parts.push((part, units, !upright(c)));
+            rest = next;
+        }
+        let units = parts.iter().map(|(_, n, _)| *n).sum::<f32>();
+        if units <= 0. {
+            return;
+        }
+        let size = (w as f32 * if nintendo { 0.45 } else { 0.61 }).min((span - 4) as f32 / units);
+        let mut y = top as f32
+            + if nintendo {
+                0.
+            } else {
+                (span as f32 - size * units) * 0.5
+            };
+        for (s, n, sideways) in parts {
+            let h = size * n;
+            if !s.trim().is_empty() {
+                if sideways {
+                    self.imprint(s, y.round() as u32, h.ceil() as u32 + 3, size, ink, true);
+                } else {
+                    self.imprint(s, (y + h * 0.5) as u32, w - 10, size, ink, false);
+                }
+            }
+            y += h;
+        }
+    }
+}
+
+// Reflect a narrow strip of the actual sleeve around the fold. Choose a
+// light or dark print by the cover, keeping contrast even over busy art.
+fn jacket(sheet: &mut Sheet, cover: &Pixels, shell: Shell) -> Color {
+    let w = sheet.pixels.width();
+    let width = (cover.height() as f32 * shell.depth()).round().max(1.) as u32;
+    let src = image::ImageBuffer::<image::Rgba<u8>, _>::from_raw(
+        cover.width(),
+        cover.height(),
+        cover.as_bytes(),
+    )
+    .unwrap();
+    let edge = image::imageops::crop_imm(&src, 0, 0, width.min(cover.width()), cover.height());
+    let edge = image::imageops::resize(&*edge, w, HEIGHT, image::imageops::FilterType::Triangle);
+    let light = edge
+        .pixels()
+        .map(|p| p[0] as u64 * 3 + p[1] as u64 * 6 + p[2] as u64)
+        .sum::<u64>()
+        > w as u64 * HEIGHT as u64 * 1510;
+    let paper = if light { WHITE } else { [7, 10, 18] };
+    for (i, px) in sheet
+        .pixels
+        .make_mut_bytes()
+        .chunks_exact_mut(4)
+        .enumerate()
+    {
+        let x = i as u32 % w;
+        let p = edge.get_pixel(w - 1 - x, i as u32 / w);
+        let gain = (0.44 + 0.54 * (x as f32 / w as f32).powi(10)) * (p[3] as f32 / 255.);
+        for c in 0..3 {
+            px[c] = (p[c] as f32 * gain + paper[c] as f32 * (1. - gain)) as u8;
+        }
+    }
+    if light {
+        [14, 17, 23]
+    } else {
+        WHITE
     }
 }
 
@@ -112,65 +271,17 @@ pub(crate) fn print_spine(
 ) -> Pixels {
     let width = (HEIGHT as f32 * shell.depth() / 0.98).round() as u32;
     let mut sheet = Sheet::new(width, HEIGHT, INK);
-    let edge = spine_bleed(cover, shell);
-    let tint = shell.color();
-    for (i, px) in sheet
-        .pixels
-        .make_mut_bytes()
-        .chunks_exact_mut(4)
-        .enumerate()
-    {
-        let y = i as u32 / width;
-        let x = (i as u32 % width) as f32 / width as f32;
-        let src = (y * edge.height() / HEIGHT) as usize * 4;
-        // Preserve the cover palette at the fold and darken the title field.
-        let mix = 0.35 + 0.53 * x.powi(5);
-        for c in 0..3 {
-            px[c] =
-                (edge.as_bytes()[src + c] as f32 * mix + (0.12 * tint[c] + 11.) * (1. - mix)) as u8;
-        }
-    }
     let label = platform(work, device);
-    let (band, ink) = match label {
-        "SWITCH" | "SWITCH 2" => ([210, 25, 41], PAPER),
-        "PS5" => (PAPER, INK),
-        "PS4" => ([15, 69, 155], PAPER),
-        _ => ([22, 26, 34], PAPER),
-    };
-    sheet.rect(0, 0, width, 118, band);
-    sheet.rect(0, 118, width, 3, PAPER);
-    if label.starts_with("SWITCH") {
-        sheet.imprint("NINTENDO", 25, width - 10, 15., ink, false);
-        sheet.imprint("SWITCH", 51, width - 8, 24., ink, false);
-        if label == "SWITCH 2" {
-            sheet.imprint("2", 85, width, 40., ink, false);
-        } else {
-            sheet.rect(width / 2 - 11, 84, 22, 3, ink);
-        }
+    let nintendo = matches!(label, "SWITCH" | "SWITCH 2");
+    let ink = if label == "SWITCH" {
+        sheet.rect(0, 0, width, HEIGHT, RED);
+        WHITE
     } else {
-        sheet.imprint(label, 56, width - 12, 48., ink, false);
-    }
-    let credit = ["품번", "배급사", "개발사", "제작사"]
-        .iter()
-        .find_map(|key| {
-            work.facts
-                .iter()
-                .find(|(k, v)| k == key && !v.trim().is_empty())
-                .map(|(_, v)| v.as_str())
-        });
-    let end = if credit.is_some() { 963 } else { 1198 };
-    sheet.jacket_title(work.title.trim(), 170, end);
-    sheet.rect(width / 4, end + 31, width / 2, 2, PAPER);
-    if let Some(name) = credit {
-        sheet.imprint(
-            name,
-            end + 56,
-            HEIGHT - end - 86,
-            31.,
-            [215, 218, 224],
-            true,
-        );
-    }
+        jacket(&mut sheet, cover, shell)
+    };
+    let top = sheet.head(label);
+    let end = sheet.foot(work, nintendo, ink);
+    sheet.jacket_title(work.title.trim(), top + 32, end - 25, ink, nintendo);
     if large {
         return sheet.pixels;
     }

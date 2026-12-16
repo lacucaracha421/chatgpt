@@ -190,6 +190,26 @@ asset thumbnail. It skips external source paths, private notes and
 legacy gacha records. Missing covers leave the title and details available.
 No changes are written to the collection.
 
+### Fallback spine references
+
+A readable local spine scan takes priority. The fallback uses the
+[original desktop marks](../../../src/collections/case/marks/) on both the
+shelf and the rotating model. The following photographs informed the layout.
+
+- [Switch](https://media.karousell.com/media/photos/products/2026/3/28/used_nintendo_switch_games_28__1774656514_64350ab2_progressive.jpg)
+  uses a red field. The [Korean Switch 2 editions](https://imgur.com/9hEZ2HS)
+  use artwork below the console mark, upright Hangul and rotated Latin text.
+  Both templates keep the original desktop Nintendo footer.
+- [PS4 and PS5 cases](https://www.carousell.sg/p/selling-ps4-ps5-games-1304403001/)
+  show tall blue and white platform bands and artwork specific to each title.
+- [Boxed PC games](https://forum.donanimhaber.com/koleksiyoncular-icin-kutulu-eski-pc-oyunlari--151790142)
+  use a compact platform block and small publisher credit. Lakomics retains
+  its Steam mark for PC as a design convention. This does not verify a store
+  purchase or physical disc format.
+
+The photographs are visual references only. The app uses the local cover
+edge and catalog text without fetching images or inventing ratings or serials.
+
 ## Graphite workspace
 
 The pilot shares PC color, typography, spacing and control roles in

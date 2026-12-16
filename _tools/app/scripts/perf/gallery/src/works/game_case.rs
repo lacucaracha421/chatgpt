@@ -692,28 +692,6 @@ fn sample(tex: &Pixels, u: f32, v: f32, base: [f32; 3]) -> [f32; 3] {
     std::array::from_fn(|i| base[i] + (channel(i) - base[i]) * alpha)
 }
 
-// When there is no spine scan, extend the colors next to the fold.
-// Average a narrow band so small marks do not turn into long streaks.
-fn spine_bleed(cover: &Pixels, shell: Shell) -> Pixels {
-    let mut strip = Pixels::new(1, 128);
-    let base = shell.color();
-    for (row, pixel) in strip.make_mut_bytes().chunks_exact_mut(4).enumerate() {
-        let mut sum = [0.; 3];
-        for j in 0..4 {
-            let v = (row as f32 + (j as f32 + 0.5) / 4.) / 128.;
-            for i in 0..4 {
-                let color = sample(cover, (i as f32 + 0.5) * 0.004, v, base);
-                for c in 0..3 {
-                    sum[c] += color[c];
-                }
-            }
-        }
-        pixel[..3].copy_from_slice(&sum.map(|v| (v / 16.) as u8));
-        pixel[3] = 255;
-    }
-    strip
-}
-
 pub(super) fn render(
     cover: &Pixels,
     spine: &Pixels,
