@@ -22,6 +22,12 @@ impl MemoEditor {
             .filter(|t| series.is_empty() || t.series_classification_id.as_deref() == Some(series))
             .map(|t| (t.id.clone(), t))
             .collect::<HashMap<_, _>>();
+        let series_names = self
+            .0
+            .list_classifications()?
+            .into_iter()
+            .map(|c| (c.id, c.name))
+            .collect::<HashMap<_, _>>();
         let mut rows = Vec::new();
         let mut index = HashMap::new();
         let mut add = |asset: String,
@@ -37,6 +43,7 @@ impl MemoEditor {
             let i=*index.entry((target.clone(),asset.clone())).or_insert_with(||{
                 let i=rows.len();
                 rows.push(json!({"id":asset,"target":target,"name":t.display_name,"series":t.series_classification_id,
+                    "seriesName":t.series_classification_id.as_ref().and_then(|id|series_names.get(id)),
                     "fingerprint":fingerprint,"rank":rank,"tags":tags,"crop":crop,
                     "refs":t.references.iter().filter(|r|r.status=="ready").filter_map(|r|r.asset_id.as_ref()).take(4).collect::<Vec<_>>() }));
                 i
@@ -122,15 +129,7 @@ impl MemoEditor {
             "accepted_wrong_region" if row["crop"].is_array() => DecisionKind::AcceptedWrongRegion,
             "rejected" => DecisionKind::Rejected,
             "classification_excluded" => DecisionKind::ClassificationExcluded,
-            "undo" => {
-                let last = self.0.list_character_decisions(&target_id, None, 1)?;
-                if !last.first().is_some_and(|d| {
-                    d.source_asset_id == asset_ids[0] && row["sequence"] == d.sequence
-                }) {
-                    return Err(Error::Stale);
-                }
-                DecisionKind::Cleared
-            }
+            "undo" => DecisionKind::Cleared,
             _ => return Err(Error::Stale),
         };
         if matches!(op, "accepted" | "accepted_wrong_region") && self.outside(row)? {
@@ -145,20 +144,36 @@ impl MemoEditor {
             )?;
             return Ok(Value::Null);
         }
-        self.0.record_character_decisions(DecisionRequest {
-            target_id: target_id.clone(),
-            expected_fingerprint,
-            asset_ids,
-            decision,
-            baseline_fingerprint: None,
-            scan_id: None,
-        })?;
-        Ok(self
-            .0
-            .list_character_decisions(&target_id, None, 1)
-            .ok()
-            .and_then(|v| v.first().map(|d| json!(d.sequence)))
-            .unwrap_or_default())
+        // History may revisit an older image. Check its own latest judgment
+        // and append the clearing decision in the same transaction.
+        let mut connection = self.0.connection()?;
+        let tx = connection.transaction()?;
+        let latest = || -> Result<Value> {
+            let sequence: Option<i64> = tx.query_row(
+                "SELECT MAX(sequence) FROM character_decisions
+                 WHERE target_id=?1 AND source_asset_id=?2",
+                [&target_id, &asset_ids[0]],
+                |r| r.get(0),
+            )?;
+            Ok(json!(sequence))
+        };
+        if op == "undo" && (row["sequence"].is_null() || row["sequence"] != latest()?) {
+            return Err(Error::Stale);
+        }
+        let changed = self.0.write_character_decisions(
+            &tx,
+            DecisionRequest {
+                target_id: target_id.clone(),
+                expected_fingerprint,
+                asset_ids: asset_ids.clone(),
+                decision,
+                baseline_fingerprint: None,
+                scan_id: None,
+            },
+        )?;
+        let sequence = if changed > 0 { latest()? } else { Value::Null };
+        tx.commit()?;
+        Ok(sequence)
     }
 
     fn organize(&self, op: &str, data: &Value) -> Result<Value> {

@@ -417,9 +417,16 @@ impl Library {
     }
     pub fn save_character_series(&self, request: Series) -> Result<Series> {
         let connection = self.connection()?;
-        super::character_containers::reject_container(&connection, &request.classification_id)?;
+        Self::save_character_series_on(&connection, request)
+    }
+
+    pub(super) fn save_character_series_on(
+        connection: &Connection,
+        request: Series,
+    ) -> Result<Series> {
+        super::character_containers::reject_container(connection, &request.classification_id)?;
         if super::classification::classification_in_role_scope(
-            &connection,
+            connection,
             &request.classification_id,
             "originals",
         )? {
@@ -428,7 +435,7 @@ impl Library {
             ));
         }
         if let Some(id) = &request.hero_asset_id {
-            validate_art(&connection, id)?;
+            validate_art(connection, id)?;
         }
         connection.execute("INSERT INTO character_series(classification_id,hero_asset_id,auto_classify) VALUES(?1,?2,?3)
           ON CONFLICT(classification_id) DO UPDATE SET hero_asset_id=excluded.hero_asset_id,auto_classify=excluded.auto_classify",

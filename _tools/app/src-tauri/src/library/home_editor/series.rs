@@ -153,6 +153,9 @@ fn apply(lib: &Library, op: &str, series: &str, id: &str, value: &str) -> Result
             lib.save_character_series(current)?;
             "시리즈 설정을 저장했어요."
         }
+        "reference-new-preview" | "reference-new" => {
+            return references::register(lib, series, id, op, value)
+        }
         "create" => {
             lib.save_character_settings_in_group(
                 CharacterSettingsDraft {
@@ -319,8 +322,13 @@ fn change_character(lib: &Library, op: &str, target: Target, value: &str) -> Res
             lib.convert_character_to_folder(&target.id, &request.token, &request.confirmation)?;
             "일반 폴더로 전환했어요."
         }
-        "reference-preview" | "reference-bind" | "recommend-preview" | "recommend"
-        | "reinforce-undo" | "reinforce-ack" => {
+        "reference-preview"
+        | "reference-add-preview"
+        | "reference-bind"
+        | "recommend-preview"
+        | "recommend"
+        | "reinforce-undo"
+        | "reinforce-ack" => {
             return references::perform(lib, op, target, value);
         }
         "reference-add" | "reference-remove" => {

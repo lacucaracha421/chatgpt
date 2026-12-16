@@ -51,10 +51,19 @@ impl Library {
         &self,
         request: CreateClassification,
     ) -> Result<ClassificationEntry, LibraryError> {
-        let name = normalized_name(request.name)?;
         let mut connection = self.connection()?;
         let transaction = connection.transaction()?;
-        let parent = find_parent(&transaction, request.parent_id.as_deref())?;
+        let entry = Self::create_classification_on(&transaction, request)?;
+        transaction.commit()?;
+        Ok(entry)
+    }
+
+    pub(super) fn create_classification_on(
+        transaction: &rusqlite::Transaction<'_>,
+        request: CreateClassification,
+    ) -> Result<ClassificationEntry, LibraryError> {
+        let name = normalized_name(request.name)?;
+        let parent = find_parent(transaction, request.parent_id.as_deref())?;
         validate_parent(&request.kind, parent.as_ref())?;
 
         let entry = ClassificationEntry {
@@ -109,8 +118,7 @@ impl Library {
                 None => serde_json::Value::Null,
             },
         );
-        enqueue_structural(&transaction, authority::CREATE, &entry.id, fields)?;
-        transaction.commit()?;
+        enqueue_structural(transaction, authority::CREATE, &entry.id, fields)?;
         Ok(entry)
     }
 

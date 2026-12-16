@@ -2,7 +2,7 @@
 use super::{runtime, CharacterSettingsDraft, Error, Library, Result, Target, TargetDraft};
 use crate::library::{
     character_reference_candidates::{reference_set_hash, ConfirmReferenceBatch},
-    character_reference_regions::RegionBindings,
+    character_reference_regions::{validate_inspection_ids, validate_region_ids, RegionBindings},
 };
 use serde::Deserialize;
 use serde_json::json;
@@ -10,8 +10,11 @@ use serde_json::json;
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Binding {
-    revision: i64,
-    set_hash: String,
+    revision: Option<i64>,
+    set_hash: Option<String>,
+    asset_ids: Vec<String>,
+    #[serde(default)]
+    display_name: String,
     regions: RegionBindings,
 }
 
@@ -19,6 +22,72 @@ struct Binding {
 struct Selection {
     request: ConfirmReferenceBatch,
     regions: RegionBindings,
+}
+
+fn inspect(
+    lib: &Library,
+    series: &str,
+    target: Option<&Target>,
+    ids: Vec<String>,
+) -> Result<String> {
+    validate_inspection_ids(&ids)?;
+    let rows = lib.inspect_character_reference_regions(
+        series,
+        target.map(|t| t.id.as_str()),
+        &ids,
+        &runtime()?,
+    )?;
+    Ok(json!({
+        "revision":target.map(|t| t.revision),
+        "setHash":target.map(reference_set_hash).transpose()?,
+        "assetIds":ids,"rows":rows,"regions":{}
+    })
+    .to_string())
+}
+
+fn verify(lib: &Library, series: &str, draft: &Binding) -> Result<()> {
+    validate_inspection_ids(&draft.asset_ids)?;
+    validate_region_ids(&draft.asset_ids, &draft.regions)?;
+    if !draft.regions.is_empty() {
+        lib.verify_reference_region_selections(series, &draft.regions, &runtime()?)?;
+    }
+    Ok(())
+}
+
+pub(super) fn register(
+    lib: &Library,
+    series: &str,
+    group: &str,
+    op: &str,
+    value: &str,
+) -> Result<String> {
+    if op == "reference-new-preview" {
+        return inspect(lib, series, None, super::selection(value)?);
+    }
+    let draft: Binding = serde_json::from_str(value)?;
+    if draft.revision.is_some() || draft.set_hash.is_some() {
+        return Err(Error::Stale);
+    }
+    verify(lib, series, &draft)?;
+    lib.save_character_settings_in_group(
+        CharacterSettingsDraft {
+            target: TargetDraft {
+                id: None,
+                expected_revision: None,
+                series_classification_id: Some(series.into()),
+                linked_classification_id: None,
+                display_name: draft.display_name,
+                description: String::new(),
+                thumbnail_asset_id: None,
+                enabled: true,
+            },
+            reference_ids: draft.asset_ids,
+            reference_regions: draft.regions,
+        },
+        true,
+        super::optional(group),
+    )?;
+    Ok("레퍼런스와 함께 캐릭터를 등록했어요.".into())
 }
 
 pub(super) fn perform(lib: &Library, op: &str, target: Target, value: &str) -> Result<String> {
@@ -31,36 +100,39 @@ pub(super) fn perform(lib: &Library, op: &str, target: Target, value: &str) -> R
         .filter_map(|r| r.asset_id.clone())
         .collect::<Vec<_>>();
     match op {
-        "reference-preview" | "reference-bind" if target.manual_only || !target.enabled => {
+        "reference-preview" | "reference-add-preview" | "reference-bind"
+            if target.manual_only || !target.enabled =>
+        {
             Err(Error::Stale)
         }
         "reference-preview" => {
             if !ids.iter().any(|id| id == value) {
                 return Err(Error::Stale);
             }
-            // Include the complete set so the detector can infer a common identity.
-            let rows = lib.inspect_character_reference_regions(
-                series,
-                Some(&target.id),
-                &ids,
-                &runtime()?,
-            )?;
-            let row = rows
-                .into_iter()
-                .find(|row| row.asset_id == value)
-                .ok_or(Error::Stale)?;
-            Ok(json!({"revision":target.revision, "setHash":reference_set_hash(&target)?, "row":row}).to_string())
+            inspect(lib, series, Some(&target), ids)
+        }
+        "reference-add-preview" => {
+            let mut combined = ids.clone();
+            for id in super::selection(value)? {
+                if !combined.contains(&id) {
+                    combined.push(id);
+                }
+            }
+            if combined.len() == ids.len() {
+                return Err(Error::Invalid("이미 등록된 레퍼런스예요."));
+            }
+            inspect(lib, series, Some(&target), combined)
         }
         "reference-bind" => {
             let change: Binding = serde_json::from_str(value)?;
-            if change.revision != target.revision
-                || change.set_hash != reference_set_hash(&target)?
-                || change.regions.len() != 1
-                || !change.regions.keys().all(|id| ids.contains(id))
+            if change.revision != Some(target.revision)
+                || change.set_hash != Some(reference_set_hash(&target)?)
+                || !change.asset_ids.starts_with(&ids)
+                || (change.asset_ids.len() == ids.len() && change.regions.is_empty())
             {
                 return Err(Error::Stale);
             }
-            lib.verify_reference_region_selections(series, &change.regions, &runtime()?)?;
+            verify(lib, series, &change)?;
             lib.save_character_settings(
                 CharacterSettingsDraft {
                     target: TargetDraft {
@@ -73,12 +145,12 @@ pub(super) fn perform(lib: &Library, op: &str, target: Target, value: &str) -> R
                         thumbnail_asset_id: target.thumbnail_asset_id,
                         enabled: target.enabled,
                     },
-                    reference_ids: ids,
+                    reference_ids: change.asset_ids,
                     reference_regions: change.regions,
                 },
                 true,
             )?;
-            Ok("레퍼런스 인물을 저장했어요.".into())
+            Ok("레퍼런스를 저장했어요.".into())
         }
         "recommend-preview" => {
             if !target.manual_only
