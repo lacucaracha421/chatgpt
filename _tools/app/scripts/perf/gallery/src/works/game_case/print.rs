@@ -7,6 +7,9 @@ use swash::{
     FontRef,
 };
 
+mod spine;
+pub(crate) use spine::print_spine;
+
 pub(crate) struct Inserts {
     pub back: Pixels,
     pub spread: Pixels,

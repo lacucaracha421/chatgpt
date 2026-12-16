@@ -75,15 +75,18 @@ fn shell(work: &Work) -> Shell {
     if work.kind == "AV" {
         return Shell::PlayStation;
     }
-    let device = if work.owned_platform.trim().is_empty() {
+    Shell::for_device(device(work))
+}
+
+fn device(work: &Work) -> &str {
+    if work.owned_platform.trim().is_empty() {
         work.facts
             .iter()
             .find(|(key, _)| key == "플랫폼")
             .map_or("", |(_, value)| value.as_str())
     } else {
         work.owned_platform.as_str()
-    };
-    Shell::for_device(device)
+    }
 }
 
 type Pixels = SharedPixelBuffer<Rgba8Pixel>;
@@ -164,12 +167,9 @@ fn same_print(a: &Pixels, b: &Pixels) -> bool {
 
 type Cancel = Arc<AtomicBool>;
 struct Job {
-    detail: Option<(Work, Arc<std::sync::OnceLock<game_case::Inserts>>)>,
+    detail: Option<Arc<std::sync::OnceLock<game_case::Inserts>>>,
     index: usize,
-    shell: Shell,
-    has_spine: bool,
-    kind: String,
-    id: String,
+    work: Arc<Work>,
     cancel: Cancel,
 }
 fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> {
@@ -179,36 +179,40 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
         for Job {
             detail,
             index,
-            shell,
-            has_spine,
-            kind,
-            id,
+            work,
             cancel,
         } in rx
         {
             if cancel.load(Ordering::Relaxed) {
                 continue;
             }
-            let pixels = decode(root.as_deref(), &id, if large { 1600 } else { 384 });
+            let id = work.id.as_str();
+            let kind = work.kind.as_str();
+            let pixels = decode(root.as_deref(), id, if large { 1600 } else { 384 });
             if cancel.load(Ordering::Relaxed) {
                 continue;
             }
-            let case = matches!(kind.as_str(), "게임" | "AV");
-            let spine = if case && has_spine && pixels.is_some() {
-                root.as_deref()
-                    .and_then(|path| works::case_art(path, &id, "spine"))
-                    .and_then(|bytes| decode_image(&bytes, if large { 1024 } else { 384 }, false))
-            } else {
-                None
-            };
-            let (projected, straight) = match (&pixels, kind.as_str()) {
+            let mut spine = None;
+            let (projected, straight) = match (&pixels, kind) {
                 (Some(cover), "게임" | "AV") => {
+                    let shell = shell(&work);
+                    let scan = root
+                        .as_deref()
+                        .filter(|_| work.has_spine)
+                        .and_then(|path| works::case_art(path, id, "spine"))
+                        .and_then(|bytes| {
+                            decode_image(&bytes, if large { 1024 } else { 384 }, false)
+                        });
+                    let print = scan.unwrap_or_else(|| {
+                        game_case::print_spine(&work, device(&work), shell, cover, large)
+                    });
                     let size = if large { CASE_RESOLUTION } else { 352 };
-                    let view = game_case::render(cover, spine.as_ref(), shell, 32., size);
+                    let view = game_case::render(cover, &print, shell, 32., size);
                     if cancel.load(Ordering::Relaxed) {
                         continue;
                     }
-                    let front = game_case::render(cover, None, shell, 0., size);
+                    let front = game_case::render(cover, &print, shell, 0., size);
+                    spine = Some(print);
                     (Some(view), Some(front))
                 }
                 (Some(cover), "만화") if !large => (Some(projection::turn(cover, 24.)), None),
@@ -216,7 +220,7 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
             };
             let hero = if large && kind != "만화" && !cancel.load(Ordering::Relaxed) {
                 root.as_deref()
-                    .and_then(|path| works::hero(path, &id))
+                    .and_then(|path| works::hero(path, id))
                     .and_then(|bytes| decode_image(&bytes, 1440, false))
             } else {
                 None
@@ -224,14 +228,14 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
             if cancel.load(Ordering::Relaxed) {
                 continue;
             }
-            if let (Some((work, inserts)), Some(cover)) = (detail, pixels.as_ref()) {
+            if let (Some(inserts), Some(cover)) = (detail, pixels.as_ref()) {
                 let back = root
                     .as_deref()
-                    .and_then(|path| works::case_art(path, &id, "back"))
+                    .and_then(|path| works::case_art(path, id, "back"))
                     .and_then(|bytes| decode_image(&bytes, 1056, false));
                 let stage = hero.as_ref().unwrap_or(cover);
                 let other = root.as_deref().and_then(|path| {
-                    works::liner(path, &id, |bytes| {
+                    works::liner(path, id, |bytes| {
                         if cancel.load(Ordering::Relaxed) {
                             return None;
                         }
@@ -248,7 +252,7 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
                     .unwrap_or(cover);
                 let _ = inserts.set(game_case::Inserts::new(
                     &work,
-                    shell,
+                    shell(&work),
                     cover,
                     liner,
                     back.as_ref(),
@@ -280,6 +284,7 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
                     if let (Some(mut item), Some(rgb)) = (rows.row_data(index), pixels) {
                         item.projected = projected.map(Image::from_rgba8).unwrap_or_default();
                         item.cover = Image::from_rgba8(rgb);
+                        item.spine = spine.map(Image::from_rgba8).unwrap_or_default();
                         item.straight = straight.map(Image::from_rgba8).unwrap_or_default();
                         rows.set_row_data(index, item);
                     }
@@ -293,7 +298,7 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
 #[derive(Default)]
 struct State {
     inserts: Arc<std::sync::OnceLock<game_case::Inserts>>,
-    works: Vec<Work>,
+    works: Vec<Arc<Work>>,
     filtered: Vec<usize>,
     dates: Schedule,
     active: HashMap<usize, Cancel>,
@@ -349,6 +354,7 @@ impl State {
                     kind: w.kind.as_str().into(),
                     subtitle: w.subtitle.as_str().into(),
                     nintendo: nintendo(w),
+                    spine: Default::default(),
                     projected: Default::default(),
                     straight: Default::default(),
                     cover: Default::default(),
@@ -368,6 +374,7 @@ impl State {
             flag.store(true, Ordering::Relaxed);
             if let Some(mut tile) = rows.row_data(*i) {
                 tile.cover = Default::default();
+                tile.spine = Default::default();
                 tile.projected = Default::default();
                 tile.straight = Default::default();
                 rows.set_row_data(*i, tile);
@@ -384,10 +391,7 @@ impl State {
             let _ = tx.send(Job {
                 detail: None,
                 index,
-                shell: shell(work),
-                has_spine: work.has_spine,
-                kind: work.kind.clone(),
-                id: work.id.clone(),
+                work: work.clone(),
                 cancel,
             });
         }
@@ -395,7 +399,7 @@ impl State {
 }
 fn present(
     app: &Trial,
-    w: &Work,
+    w: &Arc<Work>,
     state: &State,
     dates: &Schedule,
     tx: &mpsc::Sender<Job>,
@@ -426,6 +430,7 @@ fn present(
     if let Ok(index) = usize::try_from(app.get_work_index()) {
         if let Some(tile) = app.get_work_rows().row_data(index) {
             info.cover = tile.cover;
+            info.spine = tile.spine;
             info.projected = tile.projected;
             info.straight = tile.straight;
         }
@@ -433,13 +438,9 @@ fn present(
     app.set_work_info(info);
     app.set_work_cover_loading(true);
     let _ = tx.send(Job {
-        detail: matches!(w.kind.as_str(), "게임" | "AV")
-            .then(|| (w.clone(), state.inserts.clone())),
+        detail: matches!(w.kind.as_str(), "게임" | "AV").then(|| state.inserts.clone()),
         index: 0,
-        shell: shell(w),
-        has_spine: w.has_spine,
-        kind: w.kind.clone(),
-        id: w.id.clone(),
+        work: w.clone(),
         cancel,
     });
 }
@@ -472,9 +473,12 @@ fn bind_turn(app: &Trial, state: Rc<RefCell<State>>) {
             let view = if frame.manga {
                 projection::turn(&frame.cover, frame.angle)
             } else {
+                let Some(spine) = frame.spine.as_ref() else {
+                    continue;
+                };
                 game_case::pose(
                     &frame.cover,
-                    frame.spine.as_ref(),
+                    spine,
                     frame.shell,
                     frame.angle,
                     CASE_RESOLUTION,
@@ -599,7 +603,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
             }
             if let Ok((Ok(works), dates)) = result {
                 let mut data = list.borrow_mut();
-                data.works = works;
+                data.works = works.into_iter().map(Arc::new).collect();
                 app.set_collection_dates_failed(dates.is_err());
                 data.dates = dates.unwrap_or_default();
                 let counts = CATEGORIES
@@ -680,7 +684,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
                 selected.borrow_mut().shell = shell(&work);
                 present(
                     &app,
-                    &work,
+                    &Arc::new(work),
                     &selected.borrow(),
                     &dates.unwrap_or_default(),
                     &tx,

@@ -347,13 +347,15 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
                 let rows = app.get_work_rows();
                 (start..end).all(|i| {
                     rows.row_data(i).is_some_and(|tile| {
-                        tile.cover.size().width > 0 && tile.projected.size().width > 0
+                        tile.cover.size().width > 0
+                            && tile.projected.size().width > 0
+                            && tile.spine.size().width > 0
                     })
                 })
             })
             .await;
         }
-        println!("Game covers and shelf cases ready: {work_total}/{work_total}");
+        println!("Game covers, spines and shelf cases ready: {work_total}/{work_total}");
         app.invoke_choose_works(4, false);
         let av_total = app.get_work_rows().row_count();
         if av_total > 0 {

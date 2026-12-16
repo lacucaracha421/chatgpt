@@ -5,7 +5,7 @@ use rayon::prelude::*;
 mod inside;
 mod moulding;
 mod print;
-pub(super) use print::Inserts;
+pub(super) use print::{print_spine, Inserts};
 use std::f32::consts::FRAC_PI_2;
 
 #[derive(Clone, Copy, Default)]
@@ -716,7 +716,7 @@ fn spine_bleed(cover: &Pixels, shell: Shell) -> Pixels {
 
 pub(super) fn render(
     cover: &Pixels,
-    spine: Option<&Pixels>,
+    spine: &Pixels,
     shell: Shell,
     angle: f32,
     resolution: u32,
@@ -726,7 +726,7 @@ pub(super) fn render(
 
 pub(super) fn pose(
     cover: &Pixels,
-    spine: Option<&Pixels>,
+    spine: &Pixels,
     shell: Shell,
     angle: f32,
     resolution: u32,
@@ -741,14 +741,6 @@ pub(super) fn pose(
     let d = 0.5 * shell.depth();
     let turn = opening * FRAC_PI_2;
     let height = (resolution as f32 / ratio.max(1.)).max(8.) as u32;
-    let bleed;
-    let spine = match spine {
-        Some(scan) => scan,
-        None => {
-            bleed = spine_bleed(cover, shell);
-            &bleed
-        }
-    };
     let mut frame = Frame::new(shell, half, angle, height, opening);
     let open = opening > 0.;
     frame.tray(half, d, -1., open);
