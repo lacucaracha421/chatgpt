@@ -12,6 +12,11 @@ fn text<'a>(v: &'a Value, key: &str) -> &'a str {
 }
 
 impl MemoEditor {
+    pub fn series_confirm_count(&self, series: &str) -> Option<u32> {
+        let counts = self.0.character_confirm_counts(Some(series)).ok()?;
+        Some(counts.recognition + counts.tag + counts.recheck)
+    }
+
     // Same priority as the PC ConfirmList. An asset can occur for several
     // characters, but only once per character across all three sources.
     fn confirmations(&self, series: &str) -> Result<Value> {

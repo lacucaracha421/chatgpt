@@ -427,6 +427,15 @@ pub struct FolderRow {
     pub originals: bool,
 }
 
+pub fn series_groups(root: &Path) -> Option<Vec<(String, String, String)>> {
+    let (db, _guards) = open(&local_root(root).ok()?).ok()?;
+    let mut stmt=db.prepare("SELECT series_id,id,name FROM character_groups ORDER BY series_id,position IS NULL,position,name,id").ok()?;
+    let rows = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .ok()?;
+    rows.collect::<rusqlite::Result<_>>().ok()
+}
+
 pub fn folders(root: &Path, safe_only: bool) -> Result<Vec<FolderRow>, String> {
     let root = local_root(root)?;
     let (conn, _guards) = open(&root)?;

@@ -35,7 +35,7 @@ import { StyleImage, ArtistHub, ArtistStrip, ArtistDialog } from "artists.slint"
 import { ViewerActions, ViewerLine } from "viewer_actions.slint";
 export { StyleImage, ArtistHub, ViewerActions, ViewerLine }
 import { AssetActions, AssetBar, AssetMenu, AssetDialog } from "asset_actions.slint";
-import { SeriesHub, SeriesCard, SeriesOption, SeriesShelf, SeriesDialog } from "series.slint";
+import { SeriesHub, SeriesCard, SeriesOption, SeriesShelf, SeriesDialog, SeriesToolbar, SeriesMenu } from "series.slint";
 export { SeriesHub, SeriesCard, SeriesOption }
 import { FolderShelf } from "folder_shelf.slint";
 import { Transfer, TransferLayer } from "transfer.slint";
@@ -463,6 +463,16 @@ export component Trial inherits Window {
     callback register-series(string,string);
     in-out property <string> series-id;
     in-out property <bool> series-loading;
+    private property <bool> group-ready: !loading && !series-loading && !private-mode && in-series && SeriesHub.edit-group!="";
+    changed group-ready => {
+        if group-ready {
+            let key=SeriesHub.edit-group;
+            SeriesHub.edit-group="";
+            if SeriesHub.editable && SeriesHub.current.kind=="group" && SeriesHub.current.id==key {
+                SeriesHub.edit(SeriesHub.current);
+            }
+        }
+    }
     private property <bool> in-series: area == 0 && series-id != "" && series-id == folder-id;
     in-out property <string> folder-name;
     out property <string> transfer-folder: folder-id == "" ? "미분류" : folder-name;
@@ -666,9 +676,12 @@ export component Trial inherits Window {
             group-index.focus-search();
         } else { toolbar.focus-search(); }
     }
-    function pick-folder(index:int) {
+    function pick-folder(index:int) {pick-series(index,"",false);}
+    function pick-series(index:int, group:string, edit:bool) {
         if (loading && area != 0) || private-mode || index < 0 || index >= folders.length {return;}
-        if loading && folder-id == folders[index].id {return;}
+        if loading && folder-id == folders[index].id && !folders[index].series {return;}
+        SeriesHub.requested=folders[index].series ? (group=="" ? "all" : "group:"+group) : "";
+        SeriesHub.edit-group=edit ? group : "";
         toolbar.cancel-search();
         area = 0;
         group-id = "";
@@ -1421,8 +1434,10 @@ export component Trial inherits Window {
             if !root.private-mode: FolderIndex {
                 x: 0px; y: 0px; width: sidebar.width; height: parent.height;
                 shortcut(e) => {root.nav-key(e)}
-                folders: root.folders; ready: root.folders-ready; failed: root.folders-error;
-                selected: root.folder-id; browsing: root.loading;
+                folders: IndexTree.sidebar(root.folders,IndexTree.groups); ready: root.folders-ready; failed: root.folders-error;
+                selected: root.in-series && SeriesHub.selected-group!="" ? "character-group:"+SeriesHub.selected-group : root.folder-id;
+                browsing: root.loading;
+                open-group(index,id,edit)=>{root.pick-series(index,id,edit);}
                 available: (!root.loading || root.area == 0) && !root.folder-saving;
                 pick(index) => {root.pick-folder(index);}
                 finished => {keys.focus();}
@@ -1440,7 +1455,8 @@ export component Trial inherits Window {
         back => { if root.area == 4 {root.show-home(root.group-id);} else {root.navigate-back();} }
         global-search => {root.open-find();}
         folder: root.private-mode ? "" : root.overview-open && root.area == 1 ? ArtistHub.title : root.indexed || root.area == 4 ? root.group-name : root.folder-name;
-        direct-only: root.direct-only; folder-filters: folder-shelf.selected != "";
+        direct-only: root.direct-only; folder-filters: folder-shelf.selected != "" || series-shelf.visible;
+        custom-title:series-shelf.visible;
         scope(direct) => { root.direct-only = direct; root.browse(root.query,root.favorite,root.oldest,0); }
         media: root.media-filter;
         sorting: root.sort-mode == 1 ? "오래된순" : root.sort-mode == 2 ? "좋아요순" : root.sort-mode == 3 ? "랜덤" : "";
@@ -1554,7 +1570,16 @@ export component Trial inherits Window {
         pick(i) => {root.pick-folder(i);}
         shortcut(e) => {root.nav-key(e)}
     }
+    if series-shelf.visible && toolbar.title-space>0px: SeriesToolbar {
+        x:toolbar.x; width:toolbar.title-space; y:0px; height:toolbar.height;
+        matching:root.matching-count; selection:root.marked-indices;
+        folders:root.folders; pick(i)=>{root.pick-folder(i);}
+        available:!root.loading && !root.folder-saving && !root.series-loading && !SeriesHub.saving;
+    }
     series-shelf := SeriesShelf {
+        folders:root.folders; matching:root.matching-count; media:root.media-filter;
+        select-media(i)=>{toolbar.cancel-search(); toolbar.select-media(i);}
+        pick(i)=>{root.pick-folder(i);}
         selection: root.marked-indices;
         x: grid.x; y: folder-shelf.y; width: grid.width;
         visible: root.grid-visible && root.in-series && !root.private-mode;
@@ -2304,7 +2329,11 @@ export component Trial inherits Window {
     if Organizer.mode!="" && !root.private-mode: OrganizerDialog {
         privacy=>{root.toggle-privacy();}
     }
-    if SeriesHub.dialog != "" && !root.private-mode: SeriesDialog {
+    if SeriesHub.popover && !root.private-mode: SeriesMenu {
+        finished=>{keys.focus();}
+        unfold=>{series-shelf.unfold();}
+    }
+    if SeriesHub.dialog != "" && !SeriesHub.popover && !root.private-mode: SeriesDialog {
         safe-only: root.safe-only;
         finished => {keys.focus();}
         privacy => {root.toggle-privacy();}

@@ -20,6 +20,30 @@ fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
 
 pub fn attach(app: &Trial) {
     let tree = app.global::<IndexTree>();
+    // Virtual groups belong only to the sidebar. Real folder indices are used
+    // everywhere else, including file drops, pinning, ordering and the shelf.
+    tree.on_sidebar(|folders, groups| {
+        let mut by_series = HashMap::<SharedString, Vec<Folder>>::new();
+        for group in groups.iter() {
+            by_series
+                .entry(group.owner.clone())
+                .or_default()
+                .push(group);
+        }
+        let mut tree = Vec::with_capacity(folders.row_count() + groups.row_count());
+        for (i, mut folder) in folders.iter().enumerate() {
+            folder.source = i as i32;
+            let children = by_series.remove(&folder.id).filter(|_| folder.series);
+            let depth = folder.depth + 1;
+            tree.push(folder);
+            for mut child in children.into_iter().flatten() {
+                child.source = i as i32;
+                child.depth = depth;
+                tree.push(child);
+            }
+        }
+        model(tree)
+    });
     tree.on_children(|folders, selected| {
         let mut entries = folders.iter().enumerate();
         let Some((_, parent)) = entries.find(|(_, f)| f.id == selected) else {

@@ -1206,7 +1206,13 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     capture(app, &folder.join("character-settings.jpg"));
     save(app, "rename", &first.id, "푸른 하늘").await;
     assert_eq!(hub.get_members().row_data(0).unwrap().name, "푸른 하늘");
-    hub.invoke_ask("group-create".into());
+    let click =
+        |x, y| super::desktop_check::click(app, x, y, slint::platform::PointerEventButton::Left);
+    click(1020., 26.);
+    assert_eq!(hub.get_dialog(), "series-add");
+    capture(app, &folder.join("series-add.jpg"));
+    click(963., 104.);
+    assert_eq!(hub.get_dialog(), "group-create");
     save(app, "group-create", "", "주인공").await;
     let group = hub.get_groups().row_data(0).unwrap();
     hub.invoke_edit(hub.get_members().row_data(0).unwrap());
@@ -1218,13 +1224,35 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     })
     .await;
     capture(app, &folder.join("series-shelf.jpg"));
-    hub.invoke_select("group".into(), group.id.clone());
-    wait_for(app, "group gallery", || !app.get_loading()).await;
+    click(915., 26.);
+    assert_eq!(hub.get_dialog(), "series-organize");
+    capture(app, &folder.join("series-organize.jpg"));
+    click(860., 69.);
+    wait_for(app, "unclassified from organize", || {
+        !app.get_loading() && hub.get_filter() == "unclassified"
+    })
+    .await;
+    assert_eq!(app.get_total(), hub.get_unclassified());
+    capture(app, &folder.join("series-unclassified.jpg"));
+    click(269., 263.);
+    wait_for(app, "series scope reset", || {
+        !app.get_loading() && hub.get_filter() == "all"
+    })
+    .await;
+    assert_eq!(app.get_total(), hub.get_total());
+    click(96., 317.);
+    wait_for(app, "sidebar group gallery", || {
+        !app.get_loading() && !app.get_series_loading()
+    })
+    .await;
+    assert_eq!(hub.get_current().id, group.id);
+    capture(app, &folder.join("sidebar-group.jpg"));
     assert_eq!(app.get_total(), 1);
     assert_eq!(hub.get_current().count, 1);
     hub.invoke_select("character".into(), first.id.clone());
     wait_for(app, "character gallery", || !app.get_loading()).await;
     assert_eq!(app.get_total(), 1);
+    capture(app, &folder.join("series-member.jpg"));
     select();
     save(app, "reference-add", &first.id, "selected").await;
     hub.invoke_edit(hub.get_current());
@@ -1257,8 +1285,8 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     assert_eq!(app.get_total(), hub.get_excluded());
     select();
     save(app, "include", "", "").await;
-    assert_eq!(app.get_total(), 0);
-    hub.invoke_select("unclassified".into(), "".into());
+    assert_eq!(hub.get_excluded(), 0);
+    assert_eq!(hub.get_filter(), "unclassified");
     wait_for(app, "restored selection", || !app.get_loading()).await;
     select();
     save(app, "manual", "", "바다").await;

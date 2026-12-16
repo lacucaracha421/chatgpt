@@ -88,6 +88,71 @@ fn bind_order(app: &Trial, library: Rc<Library>) {
     let tree = app.global::<IndexTree>();
     tree.set_sortable(library.root.is_none() || app.get_allow_asset_edit());
     let weak = app.as_weak();
+    let store = library.clone();
+    let group_app = app.as_weak();
+    tree.on_reorder_group(move |owner, from, to, after| {
+        let app = group_app.unwrap();
+        if app.get_private_mode()
+            || app.get_safe_only()
+            || !app.get_allow_asset_edit()
+            || app.get_loading()
+            || app.get_folder_saving()
+            || app.get_series_loading()
+            || app.global::<crate::SeriesHub>().get_saving()
+            || from == to
+        {
+            return;
+        }
+        let mut order: Vec<_> = app
+            .global::<IndexTree>()
+            .get_groups()
+            .iter()
+            .filter(|g| g.owner == owner)
+            .map(|g| g.group_key.to_string())
+            .collect();
+        let Some(i) = order.iter().position(|key| key == from.as_str()) else {
+            return;
+        };
+        let key = order.remove(i);
+        let Some(j) = order.iter().position(|key| key == to.as_str()) else {
+            return;
+        };
+        order.insert(j + usize::from(after), key);
+        let series = owner.to_string();
+        app.set_folder_saving(true);
+        store.write::<String>(
+            &app,
+            move |editor| {
+                #[cfg(feature = "home-account")]
+                return editor.inner.edit_series(
+                    "group-order",
+                    &series,
+                    "",
+                    &serde_json::json!(order).to_string(),
+                );
+                #[cfg(not(feature = "home-account"))]
+                {
+                    let _ = (editor, series, order);
+                    Err("읽기 전용이에요")
+                }
+            },
+            move |app, result| {
+                app.set_folder_saving(false);
+                if let Err(reason) = result {
+                    notify(&app, reason, Vec::new());
+                    return;
+                }
+                app.set_folders_ready(false);
+                if app.get_private_mode() || app.get_loading() || app.get_current() >= 0 {
+                    app.set_pending_refresh(true);
+                } else if app.get_series_id() == owner {
+                    app.invoke_reload_assets();
+                } else {
+                    app.invoke_request_folders();
+                }
+            },
+        );
+    });
     tree.on_reorder(move |from, to, after| {
         let app = weak.unwrap();
         if app.get_private_mode()

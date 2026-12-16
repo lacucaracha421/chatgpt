@@ -5,11 +5,15 @@ import { Action } from "controls.slint";
 import { IndexRow } from "sidebar.slint";
 export struct Folder {
     name:string, id:string, depth:int, count:int,
+    source:int, group-key:string, group-index:int, owner:string,
     series:bool, pinned:bool, container:bool, originals:bool, icon-key:string, color-key:string, kind:string,
 }
 export struct TreeRow { source: int, ancestor: int, branch: bool, folded: bool }
 export global IndexTree {
     in-out property <bool> sortable;
+    in property <[Folder]> groups;
+    pure callback sidebar([Folder],[Folder])->[Folder];
+    callback reorder-group(string,string,string,bool);
     callback reorder(string, string, bool);
     pure callback sibling([TreeRow], int, int) -> int;
     pure callback slot-of([Folder], [int], string) -> int;
@@ -173,6 +177,7 @@ export component FolderIndex inherits Rectangle {
     in property <bool> failed;
     callback finished();
     callback pick(int);
+    callback open-group(int,string,bool);
     callback shortcut(KeyEvent) -> EventResult;
     private property <length> scroll;
     private property <length> stride: Graphite.row-step;
@@ -189,6 +194,7 @@ export component FolderIndex inherits Rectangle {
     function menu(index:int, px:length, py:length) {
         if !Management.editable || !available || browsing {return;}
         let f = folders[index];
+        if f.group-key!="" {root.open-group(f.source,f.group-key,true);return;}
         Management.open(false,f.id,f.name,f.icon-key,f.color-key,f.pinned,f.container,px,py);
     }
     private property <length> limit: max(0px, rows.length * stride - viewport);
@@ -202,8 +208,12 @@ export component FolderIndex inherits Rectangle {
     }
     function reorder(origin:int, destination:int, after:bool) {
         if !drag.enabled || destination < 0 || origin == destination {return;}
-        pending = folders[rows[origin].source].id;
-        IndexTree.reorder(pending, folders[rows[destination].source].id, after);
+        let from = folders[rows[origin].source];
+        let to = folders[rows[destination].source];
+        if from.owner!=to.owner {return;}
+        pending = from.id;
+        if from.group-key!="" {IndexTree.reorder-group(from.owner,from.group-key,to.group-key,after);}
+        else {IndexTree.reorder(pending,to.id,after);}
     }
     function point(index: int) {
         if rows.length == 0 { return; }
@@ -237,8 +247,10 @@ export component FolderIndex inherits Rectangle {
     }
     function choose(source:int) {
         if !available { return; }
+        let entry = folders[source];
         if searching { end-search(); }
-        pick(source);
+        if entry.group-key!="" {root.open-group(entry.source,entry.group-key,false);}
+        else {pick(entry.source);}
     }
     function handle-key(e: KeyEvent) -> EventResult {
         if e.text == Key.Escape && searching {
@@ -458,7 +470,8 @@ export component FolderIndex inherits Rectangle {
                     width: parent.width - self.x;
                     y: 1px; height: parent.height - 2px;
                     tree: field.text == ""; tab-stop: false;
-                    name: folder.name; count: folder.count; series: folder.series;
+                    name: folder.name; series: folder.series;
+                    count: folder.group-key=="" ? folder.count : IndexTree.groups[folder.group-index].count;
                     icon-key: folder.icon-key; color-key: folder.color-key; kind: folder.kind;
                     selected: folder.id == root.selected; busy: !root.available;
                     focus-ring: !drag.dragging && (keys.has-focus || field.has-focus) && root.cursor == root.first + i;
@@ -466,7 +479,7 @@ export component FolderIndex inherits Rectangle {
                 }
                 TransferTarget {
                     x: link.x; width: link.width; key: folder.id; label: folder.name;
-                    active: Transfer.py >= root.absolute-position.y + root.list-y && Transfer.py < root.absolute-position.y + root.height;
+                    active: folder.group-key=="" && Transfer.py >= root.absolute-position.y + root.list-y && Transfer.py < root.absolute-position.y + root.height;
                 }
                 if link.x >= 12px: Rectangle {
                     x: link.x - 12px; y: -1px; width: 1px; height: parent.height + 2px;
@@ -499,7 +512,7 @@ export component FolderIndex inherits Rectangle {
         stride: root.stride; count: root.rows.length; offset: root.offset; limit: root.limit;
         left(index) => {root.indent(index)}
         branch(index) => {root.rows[index].branch}
-        siblings(a,b) => {root.rows[a].ancestor == root.rows[b].ancestor}
+        siblings(a,b) => {root.rows[a].ancestor == root.rows[b].ancestor && root.folders[root.rows[a].source].owner == root.folders[root.rows[b].source].owner}
         context(index,px,py) => {root.menu(root.rows[index].source,px,py);}
         tap(index, disclosure) => {
             if disclosure {root.toggle(index);}

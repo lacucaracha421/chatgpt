@@ -60,6 +60,30 @@ pub(super) fn load(app: &Trial, db: &Library, state: Shared, generation: usize) 
     };
     let writer = (db.writer)();
     let series = app.get_series_id().to_string();
+    #[cfg(feature = "home-account")]
+    if let Some(owner) = writer.clone() {
+        // Confirm counts use the same recognition, tag and recheck queue as the PC.
+        // Do not hold up the gallery or suggestion cards while it is computed.
+        let (tx, rx) = futures_channel::oneshot::channel();
+        let id = series.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(owner.inner.series_confirm_count(&id));
+        });
+        let weak = app.as_weak();
+        let pending = state.clone();
+        slint::spawn_local(async move {
+            let Ok(count) = rx.await else { return };
+            let Some(app) = weak.upgrade() else { return };
+            if pending.borrow().generation == generation
+                && !app.get_private_mode()
+                && !app.get_safe_only()
+            {
+                app.global::<SeriesHub>()
+                    .set_confirm_count(count.map_or(-1, |n| n as i32));
+            }
+        })
+        .unwrap();
+    }
     let (send, recv) = futures_channel::oneshot::channel();
     std::thread::spawn(move || {
         #[cfg(feature = "home-account")]

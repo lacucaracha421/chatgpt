@@ -543,6 +543,7 @@ pub fn sample(app: &Trial, fixture: Option<PathBuf>, bench: bool) {
                     .filter(|i| !app.get_safe_only() || !matches!(*i, 2 | 4))
                     .filter(|i| sample_in_folder(*i, id, false))
                     .count() as i32,
+                ..Default::default()
             })
             .collect();
         app.set_folders(model(rows));
@@ -591,11 +592,14 @@ pub fn sample(app: &Trial, fixture: Option<PathBuf>, bench: bool) {
 fn bind_folders(app: &Trial, root: PathBuf) {
     let pending = Arc::new(AtomicBool::new(false));
     let shown = Cell::new(false);
+    let revision = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let weak = app.as_weak();
     app.on_request_folders(move || {
         let app = weak.unwrap();
         let safe_only = app.get_safe_only();
         if shown.replace(safe_only) != safe_only {
+            app.global::<crate::IndexTree>()
+                .set_groups(Default::default());
             app.set_folders(Default::default());
             app.set_folders_ready(false);
         }
@@ -606,11 +610,21 @@ fn bind_folders(app: &Trial, root: PathBuf) {
             return;
         }
         app.set_folders_error(false);
+        let revision = revision.clone();
+        let epoch = revision.fetch_add(1, Ordering::Relaxed) + 1;
         let root = root.clone();
         let pending = pending.clone();
         let weak = app.as_weak();
         std::thread::spawn(move || {
             let result = library::folders(&root, safe_only);
+            let groups = if !safe_only && result.as_ref().is_ok_and(|v| v.iter().any(|f| f.series))
+            {
+                library::series_groups(&root).unwrap_or_default()
+            } else {
+                Vec::new()
+            };
+            let count_weak = weak.clone();
+            let needs_counts = !groups.is_empty();
             let _ = weak.upgrade_in_event_loop(move |app| {
                 pending.store(false, Ordering::Relaxed);
                 if app.get_safe_only() != safe_only {
@@ -622,6 +636,22 @@ fn bind_folders(app: &Trial, root: PathBuf) {
                 }
                 match result {
                     Ok(rows) => {
+                        app.global::<crate::IndexTree>().set_groups(model(
+                            groups
+                                .into_iter()
+                                .enumerate()
+                                .map(|(i, (owner, key, name))| Folder {
+                                    group_index: i as i32,
+                                    id: format!("character-group:{key}").into(),
+                                    name: name.into(),
+                                    group_key: key.into(),
+                                    owner: owner.into(),
+                                    icon_key: "users".into(),
+                                    count: -1,
+                                    ..Default::default()
+                                })
+                                .collect(),
+                        ));
                         app.set_folders(model(
                             rows.into_iter()
                                 .map(|entry| Folder {
@@ -636,6 +666,7 @@ fn bind_folders(app: &Trial, root: PathBuf) {
                                     kind: entry.kind.into(),
                                     icon_key: entry.icon_key.into(),
                                     color_key: entry.color_key.into(),
+                                    ..Default::default()
                                 })
                                 .collect(),
                         ));
@@ -644,6 +675,29 @@ fn bind_folders(app: &Trial, root: PathBuf) {
                     Err(_) => app.set_folders_error(true),
                 }
             });
+            #[cfg(feature = "home-account")]
+            if needs_counts {
+                let Some((reader, _guards)) = library::account_connection(&root) else {
+                    return;
+                };
+                if let Ok(counts) = app_lib::library::character_hub::sidebar_counts_in(&reader) {
+                    let _ = count_weak.upgrade_in_event_loop(move |app| {
+                        if revision.load(Ordering::Relaxed) != epoch
+                            || app.get_private_mode()
+                            || app.get_safe_only()
+                        {
+                            return;
+                        }
+                        let model = app.global::<crate::IndexTree>().get_groups();
+                        for (i, mut group) in model.iter().enumerate() {
+                            if let Some(n) = counts.groups.get(group.group_key.as_str()) {
+                                group.count = *n as i32;
+                                model.set_row_data(i, group);
+                            }
+                        }
+                    });
+                }
+            }
         });
     });
 }
@@ -692,7 +746,10 @@ pub fn library(app: &Trial, root: PathBuf) {
                 // Folder clicks remain available while SQLite is reading.
                 // Discard the superseded page (including a late failure) and
                 // start only the last requested folder, never one thread per click.
-                if query.area == 0 && app.get_folder_id().as_str() != query.folder_id {
+                if query.area == 0
+                    && (app.get_folder_id().as_str() != query.folder_id
+                        || !app.global::<crate::SeriesHub>().get_requested().is_empty())
+                {
                     app.set_loading(false);
                     app.set_keep_position(false);
                     app.invoke_browse(Default::default(), false, app.get_oldest(), 0);

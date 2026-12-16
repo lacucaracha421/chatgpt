@@ -115,6 +115,30 @@ fn present(app: &Trial, state: &State) {
             }
         })
         .unwrap_or("");
+    // The combined extras filter still shows the series shelf even if exactly
+    // one group's extras can be used for a correction.
+    let shelf_group = if filter == "extras" { "" } else { group };
+    let entries = &state.data.entries;
+    ui.set_group_name(
+        entries
+            .iter()
+            .find(|e| e.is_group && e.id == group)
+            .map(|e| e.name.as_str().into())
+            .unwrap_or_default(),
+    );
+    ui.set_member_count(
+        entries
+            .iter()
+            .filter(|e| {
+                !e.extras && !e.is_group && (shelf_group.is_empty() || e.group_id == shelf_group)
+            })
+            .count() as i32,
+    );
+    ui.set_has_extras(
+        entries
+            .iter()
+            .any(|e| e.extras && e.group_id == shelf_group),
+    );
     let source = if ui.get_editable() && active.is_none_or(|e| e.extras || e.is_group) {
         state
             .data
@@ -140,7 +164,7 @@ fn present(app: &Trial, state: &State) {
             .data
             .entries
             .iter()
-            .filter(|e| e.group_id == group)
+            .filter(|e| e.group_id == shelf_group)
             .map(card)
             .chain(
                 state
@@ -236,6 +260,26 @@ fn decode(app: &Trial, state: &State, work: Vec<(Art, Item)>) {
     });
 }
 
+fn publish_shelf(app: &Trial, st: &State) {
+    let ui = app.global::<SeriesHub>();
+    let data = &st.data;
+    ui.set_folder_ids(rows(data.folders.iter().map(|id| id.as_str().into())));
+    ui.set_groups(rows(data.entries.iter().filter(|e| e.is_group).map(|e| {
+        SeriesOption {
+            id: e.id.as_str().into(),
+            name: e.name.as_str().into(),
+            ..Default::default()
+        }
+    })));
+    ui.set_members(rows(
+        data.entries
+            .iter()
+            .filter(|e| !e.is_group && !e.extras)
+            .map(card),
+    ));
+    present(app, st);
+}
+
 fn sync(app: &Trial, library: &Library, shared: &Shared) {
     let Some(path) = library.root.clone() else {
         return;
@@ -249,7 +293,13 @@ fn sync(app: &Trial, library: &Library, shared: &Shared) {
             || (!app.get_folders_ready() && app.get_series_id() == id));
     let mut st = shared.borrow_mut();
     let same = registered && st.owner == id.as_str() && safe == st.safe;
-    if same && !app.get_keep_position() {
+    let requested = ui.get_requested();
+    ui.set_requested(Default::default());
+    if same && !app.get_keep_position() && !app.get_series_loading() {
+        if !requested.is_empty() {
+            ui.set_filter(requested);
+            present(app, &st);
+        }
         return;
     }
     if !registered && st.owner.is_empty() {
@@ -281,19 +331,36 @@ fn sync(app: &Trial, library: &Library, shared: &Shared) {
         ui.set_filter(if registered { "all" } else { "" }.into());
         ui.set_cards(Default::default());
         ui.set_members(Default::default());
+        ui.set_folder_ids(Default::default());
+        ui.set_member_count(0);
+        ui.set_confirm_count(-1);
+        ui.set_has_extras(false);
+        ui.set_show_proposals(false);
         ui.set_groups(Default::default());
         ui.set_refs(Default::default());
         ui.set_current(Default::default());
         ui.set_target(Default::default());
         ui.set_hero(Default::default());
-        ui.set_total(0);
-        ui.set_extras(0);
-        ui.set_unclassified(0);
+        ui.set_total(
+            app.get_folders()
+                .iter()
+                .find(|f| f.id == id)
+                .map_or(-1, |f| f.count),
+        );
+        ui.set_extras(-1);
+        ui.set_unclassified(-1);
         ui.set_needs_review(0);
         ui.set_excluded(0);
         ui.set_editable(false);
     }
+    if registered && !requested.is_empty() {
+        ui.set_filter(requested);
+    }
     app.set_series_loading(registered);
+    ui.set_staging(registered && !same);
+    if registered && !same {
+        ui.set_editable(app.get_allow_asset_edit() && !safe);
+    }
     if !registered {
         return;
     }
@@ -305,8 +372,32 @@ fn sync(app: &Trial, library: &Library, shared: &Shared) {
     let state = shared.clone();
     let weak = app.as_weak();
     let (send, recv) = futures_channel::oneshot::channel();
+    let (early, preview) = futures_channel::oneshot::channel();
+    if !same && !safe {
+        let weak = app.as_weak();
+        let state = shared.clone();
+        slint::spawn_local(async move {
+            let Ok(data) = preview.await else { return };
+            let Some(app) = weak.upgrade() else { return };
+            let ui = app.global::<SeriesHub>();
+            let mut st = state.borrow_mut();
+            if generation != st.generation
+                || !ui.get_staging()
+                || app.get_private_mode()
+                || app.get_safe_only()
+                || app.get_folder_id() != app.get_series_id()
+            {
+                return;
+            }
+            st.data = data;
+            publish_shelf(&app, &st);
+        })
+        .unwrap();
+    }
     std::thread::spawn(move || {
-        let _ = send.send(library::series(&path, &id, safe));
+        let _ = send.send(library::series(&path, &id, safe, |data| {
+            let _ = early.send(data);
+        }));
     });
     slint::spawn_local(async move {
         let result = recv.await;
@@ -318,6 +409,7 @@ fn sync(app: &Trial, library: &Library, shared: &Shared) {
             return;
         }
         app.set_series_loading(false);
+        app.global::<SeriesHub>().set_staging(false);
         if app.get_private_mode() {
             app.set_pending_refresh(true);
             return;
@@ -332,9 +424,10 @@ fn sync(app: &Trial, library: &Library, shared: &Shared) {
             );
             return;
         };
-        st.data = data;
+        let preview = std::mem::replace(&mut st.data, data);
         let data = &st.data;
         ui.set_name(app.get_folder_name());
+
         ui.set_total(data.all);
         ui.set_extras(data.extras);
         ui.set_unclassified(data.unclassified);
@@ -342,21 +435,35 @@ fn sync(app: &Trial, library: &Library, shared: &Shared) {
         ui.set_excluded(data.excluded);
         ui.set_auto_classify(data.auto_classify);
         ui.set_editable(app.get_allow_asset_edit() && !safe);
-        ui.set_groups(rows(data.entries.iter().filter(|e| e.is_group).map(|e| {
-            SeriesOption {
-                id: e.id.as_str().into(),
-                name: e.name.as_str().into(),
-                ..Default::default()
-            }
-        })));
-        ui.set_members(rows(
-            data.entries
-                .iter()
-                .filter(|e| !e.is_group && !e.extras)
-                .map(card),
-        ));
         options(&app);
-        present(&app, &st);
+        let old = ui.get_cards();
+        publish_shelf(&app, &st);
+        // Preserve decoded covers in the same snapshot when late counts arrive.
+        if !same && !safe {
+            let next = ui.get_cards();
+            for (i, mut card) in next.iter().enumerate() {
+                let Some(prev) = old.row_data(i) else { break };
+                if prev.id == card.id && prev.kind == card.kind && prev.cover.size().width > 0 {
+                    let Some(entry) = st.data.entries.iter().find(|e| e.id == card.id.as_str())
+                    else {
+                        continue;
+                    };
+                    let Some(earlier) = preview.entries.iter().find(|e| e.id == entry.id) else {
+                        continue;
+                    };
+                    if entry
+                        .covers
+                        .iter()
+                        .map(|c| &c.id)
+                        .eq(earlier.covers.iter().map(|c| &c.id))
+                    {
+                        card.cover = prev.cover;
+                        card.mosaic = prev.mosaic;
+                        next.set_row_data(i, card);
+                    }
+                }
+            }
+        }
         if let Some(hero) = &data.hero {
             decode(&app, &st, vec![(Art::Hero, hero.clone())]);
         } else {
@@ -466,6 +573,9 @@ fn apply(app: &Trial, library: &Library, state: Shared, op: String, id: String, 
         reference::preview(app, library, state, &op, series, id, &value);
         return;
     }
+    let last_excluded = op == "include"
+        && ui.get_filter() == "excluded"
+        && st.selection.len() as i32 == ui.get_excluded();
     let payload = match op.as_str() {
         "reinforce-undo" | "reinforce-ack" => {
             if ui.get_dialog() != "recommend"
@@ -581,7 +691,9 @@ fn apply(app: &Trial, library: &Library, state: Shared, op: String, id: String, 
                 app.invoke_request_folders();
                 app.invoke_visit(2, series.into(), ui.get_register_name());
             } else {
-                if matches!(
+                if last_excluded {
+                    ui.set_filter("unclassified".into());
+                } else if matches!(
                     op.as_str(),
                     "move" | "convert" | "group-delete" | "group-remove"
                 ) {
@@ -599,6 +711,41 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::galle
     let shared = Shared::default();
     tags::attach(app, library.clone(), shared.clone());
     let ui = app.global::<SeriesHub>();
+    ui.on_number(|n| {
+        let mut digits = n.to_string();
+        for pos in (1..digits.len()).rev().skip(2).step_by(3) {
+            digits.insert(pos, ',');
+        }
+        digits.into()
+    });
+    ui.on_caption(|members, groups, extras, proposals, folders| {
+        let mut parts = Vec::new();
+        for (label, n) in [
+            ("캐릭터", members),
+            ("그룹", groups),
+            ("기타", i32::from(extras)),
+            ("제안", proposals),
+            ("폴더", folders),
+        ] {
+            if n > 0 {
+                parts.push(if label == "기타" {
+                    label.to_owned()
+                } else {
+                    format!("{label} {n}")
+                });
+            }
+        }
+        parts.join(" · ").into()
+    });
+    ui.on_folder_indices(|folders, ids| {
+        let ids = ids.iter().collect::<std::collections::HashSet<_>>();
+        rows(
+            folders
+                .iter()
+                .enumerate()
+                .filter_map(|(i, folder)| ids.contains(&folder.id).then_some(i as i32)),
+        )
+    });
     ui.invoke_close();
     app.set_series_id(Default::default());
     app.set_series_loading(false);

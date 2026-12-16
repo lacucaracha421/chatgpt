@@ -199,6 +199,8 @@ export component Toolbar inherits Rectangle {
     private property <bool> indexed: area == 1 || area == 2 || area == 4;
     in property <string> folder;
     in property <bool> folder-filters;
+    in property <bool> custom-title;
+    out property <length> title-space: input-visible ? 0px : max(0px, edge - filter-room);
     in property <bool> direct-only;
     callback scope(bool);
     in property <string> aspect-label;
@@ -240,7 +242,7 @@ export component Toolbar inherits Rectangle {
         vertical-alignment: center;
     }
     title := Text {
-        visible: !root.input-visible;
+        visible: !root.input-visible && !root.custom-title;
         x: root.indexed && !root.private-mode ? 52px : 20px;
         width: max(0px, (root.show-scope ? root.scope-x : root.edge - root.filter-room) - self.x - 8px);
         text: root.folder != "" ? root.folder : root.area == 1 ? "주요 작가" : root.area == 2 ? "앨범" : root.area == 3 ? "정리함" : root.favorite ? "좋아요" : "모든 에셋";
@@ -267,7 +269,7 @@ export component Toolbar inherits Rectangle {
     filters := HorizontalLayout {
         visible: root.filter-count > 0;
         x: root.input-visible ? search.x + search.width + 8px :
-            root.show-scope ? root.scope-x + root.scope-width + 8px : title.x + min(title.preferred-width,title.width) + 12px;
+            root.custom-title ? root.title-space : root.show-scope ? root.scope-x + root.scope-width + 8px : title.x + min(title.preferred-width,title.width) + 12px;
         y: 12px; width: min(self.preferred-width, max(0px,root.edge - self.x)); height: Graphite.tool-height; spacing: 4px;
         if root.aspect-label != "": FilterChip {
             label: root.aspect-label; clear-label: "필터 초기화"; loading: root.loading;

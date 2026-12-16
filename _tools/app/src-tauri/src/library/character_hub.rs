@@ -358,7 +358,7 @@ UNION ALL
 SELECT 'group',g.id,COALESCE(c.n,0) FROM character_groups g LEFT JOIN group_counts c ON c.group_id=g.id
 "#;
 
-fn sidebar_counts_in(connection: &Connection) -> Result<SidebarCounts> {
+pub fn sidebar_counts_in(connection: &Connection) -> Result<SidebarCounts> {
     let mut counts = SidebarCounts::default();
     let mut statement = connection.prepare(SIDEBAR_COUNTS_SQL)?;
     let rows = statement.query_map([], |r| {

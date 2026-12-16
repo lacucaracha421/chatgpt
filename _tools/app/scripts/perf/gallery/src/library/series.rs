@@ -11,6 +11,7 @@ pub struct Series {
     pub hero: Option<Item>,
     pub auto_classify: bool,
     pub entries: Vec<SeriesEntry>,
+    pub folders: Vec<String>,
     pub all: i32,
     pub unclassified: i32,
     pub needs_review: i32,
@@ -133,14 +134,25 @@ pub(super) fn scope(q: &Query) -> Result<(String, &str), &'static str> {
     Ok((format!("asset.id IN ({sql})"), id))
 }
 
-pub fn series(root: &Path, series_id: &str, safe_only: bool) -> Result<Series, String> {
+pub fn series(
+    root: &Path,
+    series_id: &str,
+    safe_only: bool,
+    preview: impl FnOnce(Series),
+) -> Result<Series, String> {
     let root = local_root(root)?;
     let (mut db, _guards) = open(&root)?;
     let snapshot = db.transaction().map_err(|_| CATALOG_ERROR)?;
-    load(&snapshot, &root, series_id, safe_only).map_err(|_| CATALOG_ERROR.into())
+    load(&snapshot, &root, series_id, safe_only, preview).map_err(|_| CATALOG_ERROR.into())
 }
 
-fn load(db: &Connection, root: &Path, id: &str, safe_only: bool) -> rusqlite::Result<Series> {
+fn load(
+    db: &Connection,
+    root: &Path,
+    id: &str,
+    safe_only: bool,
+    preview: impl FnOnce(Series),
+) -> rusqlite::Result<Series> {
     let (auto_classify, hero_id): (bool, Option<String>) = db.query_row(
         "SELECT auto_classify,hero_asset_id FROM character_series WHERE classification_id=?1",
         [id],
@@ -156,22 +168,19 @@ fn load(db: &Connection, root: &Path, id: &str, safe_only: bool) -> rusqlite::Re
         )
         .optional()?;
     let eligible = super::listing_eligibility(safe_only);
-    let counts = format!("{BASE}{MEMBERS}{FILTERS}
-        SELECT count(*) FILTER(WHERE f.total),count(*) FILTER(WHERE f.unclassified),
-            count(*) FILTER(WHERE f.needs_review),count(*) FILTER(WHERE f.excluded),count(*) FILTER(WHERE f.extras)
-        FROM filters f CROSS JOIN assets asset ON asset.id=f.id WHERE {eligible}");
-    let mut data = db.query_row(&counts, [id], |r| {
-        Ok(Series {
-            auto_classify,
-            hero,
-            all: r.get(0)?,
-            unclassified: r.get(1)?,
-            needs_review: r.get(2)?,
-            excluded: r.get(3)?,
-            extras: r.get(4)?,
-            entries: Vec::new(),
-        })
-    })?;
+    let mut data = Series {
+        auto_classify,
+        hero,
+        ..Default::default()
+    };
+    // Match character_series_folders: linked character folders already have cards.
+    data.folders = db
+        .prepare(
+            "SELECT c.id FROM classification_entries c WHERE c.parent_id=?1
+         AND NOT EXISTS(SELECT 1 FROM character_targets t WHERE t.linked_classification_id=c.id)",
+        )?
+        .query_map([id], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
     let mut groups = db.prepare("SELECT id,name FROM character_groups WHERE series_id=?1 ORDER BY position IS NULL,position,name,id")?;
     for row in groups.query_map([id], |r| {
         Ok(SeriesEntry {
@@ -216,30 +225,6 @@ fn load(db: &Connection, root: &Path, id: &str, safe_only: bool) -> rusqlite::Re
         .enumerate()
         .map(|(i, e)| ((e.is_group, e.id.clone()), i))
         .collect();
-    // Count a shared image only once in a group. Keep a small fallback for
-    // characters without chosen art, and four recent thumbnails for 기타.
-    let stats_sql = format!("{BASE}{MEMBERS}, ranked AS (
-        SELECT s.*, count(*) OVER (PARTITION BY s.target_id) AS total,
-            row_number() OVER (PARTITION BY s.target_id ORDER BY asset.collected_at DESC,asset.id DESC) AS pos
-        FROM shown s CROSS JOIN assets asset ON asset.id=s.asset_id WHERE {eligible}
-    )
-    SELECT 1,group_id,count(DISTINCT asset_id),NULL,NULL FROM ranked WHERE group_id IS NOT NULL GROUP BY group_id
-    UNION ALL SELECT 0,target_id,total,asset_id,pos FROM ranked WHERE pos<=4
-    ORDER BY 1 DESC,2,5");
-    let mut stats = db.prepare(&stats_sql)?;
-    let mut fallback = HashMap::<usize, Vec<String>>::new();
-    let mut rows = stats.query([id])?;
-    while let Some(row) = rows.next()? {
-        let group: bool = row.get(0)?;
-        let Some(&index) = lookup.get(&(group, row.get(1)?)) else {
-            continue;
-        };
-        let entry = &mut data.entries[index];
-        entry.count = row.get(2)?;
-        if !group && row.get::<_, i32>(4)? <= if entry.extras { 4 } else { 1 } {
-            fallback.entry(index).or_default().push(row.get(3)?);
-        }
-    }
     let art_sql = format!("{BASE}), art(id,asset_id,slot,hash) AS (
         SELECT t.id,t.thumbnail_asset_id,-1,NULL FROM character_targets t WHERE t.series_classification_id=?1
         UNION ALL SELECT t.id,r.asset_id,r.slot,r.asset_hash FROM targets t CROSS JOIN character_references r ON r.target_id=t.id
@@ -266,10 +251,58 @@ fn load(db: &Connection, root: &Path, id: &str, safe_only: bool) -> rusqlite::Re
             entry.references.push(image);
         }
     }
+    // Publish names and selected artwork before scanning memberships. A restricted
+    // view must wait for eligible counts before revealing any character names.
+    if !safe_only {
+        let mut early = Series {
+            folders: data.folders.clone(),
+            ..Default::default()
+        };
+        for item in &data.entries {
+            let mut entry = SeriesEntry {
+                id: item.id.clone(),
+                name: item.name.clone(),
+                group_id: item.group_id.clone(),
+                is_group: item.is_group,
+                extras: item.extras,
+                count: -1,
+                ..Default::default()
+            };
+            if let Some(cover) = item.covers.first().or_else(|| item.references.first()) {
+                entry.covers.push(cover.clone());
+            }
+            early.entries.push(entry);
+        }
+        group_covers(&mut early.entries);
+        preview(early);
+    }
+    // Count a shared image only once in a group. Keep a small fallback for
+    // characters without chosen art, and four recent thumbnails for 기타.
+    let stats_sql = format!("{BASE}{MEMBERS}, ranked AS (
+        SELECT s.*, count(*) OVER (PARTITION BY s.target_id) AS total,
+            row_number() OVER (PARTITION BY s.target_id ORDER BY asset.collected_at DESC,asset.id DESC) AS pos
+        FROM shown s CROSS JOIN assets asset ON asset.id=s.asset_id WHERE {eligible}
+    )
+    SELECT 1,group_id,count(DISTINCT asset_id),NULL,NULL FROM ranked WHERE group_id IS NOT NULL GROUP BY group_id
+    UNION ALL SELECT 0,target_id,total,asset_id,pos FROM ranked WHERE pos<=4
+    ORDER BY 1 DESC,2,5");
+    let mut stats = db.prepare(&stats_sql)?;
+    let mut fallback = HashMap::<usize, Vec<String>>::new();
+    let mut rows = stats.query([id])?;
+    while let Some(row) = rows.next()? {
+        let group: bool = row.get(0)?;
+        let Some(&index) = lookup.get(&(group, row.get(1)?)) else {
+            continue;
+        };
+        let entry = &mut data.entries[index];
+        entry.count = row.get(2)?;
+        if !group && row.get::<_, i32>(4)? <= if entry.extras { 4 } else { 1 } {
+            fallback.entry(index).or_default().push(row.get(3)?);
+        }
+    }
     let mut fallback_art = db.prepare(&format!(
         "SELECT {columns} FROM assets asset WHERE asset.id=?1 AND {eligible}"
     ))?;
-    let mut mosaic = HashMap::<String, Vec<Item>>::new();
     for (index, entry) in data
         .entries
         .iter_mut()
@@ -287,6 +320,30 @@ fn load(db: &Connection, root: &Path, id: &str, safe_only: bool) -> rusqlite::Re
                 }
             }
         }
+    }
+    group_covers(&mut data.entries);
+    let counts = format!("{BASE}{MEMBERS}{FILTERS}
+        SELECT count(*) FILTER(WHERE f.total),count(*) FILTER(WHERE f.unclassified),
+            count(*) FILTER(WHERE f.needs_review),count(*) FILTER(WHERE f.excluded),count(*) FILTER(WHERE f.extras)
+        FROM filters f CROSS JOIN assets asset ON asset.id=f.id WHERE {eligible}");
+    (
+        data.all,
+        data.unclassified,
+        data.needs_review,
+        data.excluded,
+        data.extras,
+    ) = db.query_row(&counts, [id], |r| {
+        Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+    })?;
+    if safe_only {
+        data.entries.retain(|e| e.count > 0);
+    }
+    Ok(data)
+}
+
+fn group_covers(entries: &mut [SeriesEntry]) {
+    let mut mosaic = HashMap::<String, Vec<Item>>::new();
+    for entry in entries.iter().filter(|e| !e.is_group) {
         if !entry.group_id.is_empty() {
             let slots = mosaic.entry(entry.group_id.clone()).or_default();
             if slots.len() < 4 && (!entry.extras || slots.is_empty()) {
@@ -294,11 +351,7 @@ fn load(db: &Connection, root: &Path, id: &str, safe_only: bool) -> rusqlite::Re
             }
         }
     }
-    for entry in data.entries.iter_mut().filter(|e| e.is_group) {
+    for entry in entries.iter_mut().filter(|e| e.is_group) {
         entry.covers = mosaic.remove(&entry.id).unwrap_or_default();
     }
-    if safe_only {
-        data.entries.retain(|e| e.count > 0);
-    }
-    Ok(data)
 }
