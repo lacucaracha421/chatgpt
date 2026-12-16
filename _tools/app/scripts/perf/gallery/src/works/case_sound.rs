@@ -29,7 +29,7 @@ pub(super) fn attach(app: &Trial, state: Rc<RefCell<State>>) {
         if !app.get_work_dialog() || app.get_private_mode() || !app.window().is_visible() {
             return;
         }
-        let card = matches!(state.borrow().shell, Shell::Switch | Shell::Switch2);
+        let card = matches!(state.borrow().shell, Shell::Switch);
         let slot = usize::from(!card) * 2 + usize::from(!open);
         let clips = SETS[slot];
         let seed = SystemTime::now()

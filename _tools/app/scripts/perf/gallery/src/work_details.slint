@@ -15,11 +15,11 @@ export component WorkDetails inherits Rectangle {
     in property <[WorkTile]> works;
     in property <int> index;
     in property <int> category;
-    private property <bool> game: info.kind == "게임";
-    private property <bool> can-turn: info.kind == "게임" || info.kind == "만화";
+    private property <bool> packaged: info.kind == "게임" || info.kind == "AV";
+    private property <bool> can-turn: packaged || info.kind == "만화";
     private property <bool> initial: true;
     private property <float> rotation: 0;
-    out property <float> angle: initial && info.kind == "게임" ? 32 : rotation;
+    out property <float> angle: initial && packaged ? 32 : rotation;
     out property <float> magnification: 1;
     out property <bool> focused;
     out property <bool> info-open: true;
@@ -58,7 +58,7 @@ export component WorkDetails inherits Rectangle {
         triggered => { root.fold-step(clamp((animation-tick() - root.fold-start) / 560ms,0,1)); }
     }
     function toggle-case() {
-        if !game || !has-cover {return;}
+        if !packaged || !has-cover {return;}
         let now = angle;
         if !opened && !fold.running { saved-angle = now; }
         from-angle = now;
@@ -84,7 +84,7 @@ export component WorkDetails inherits Rectangle {
     private property <image> face: opening == 0 && angle == 0 && info.straight.width > 0 ? info.straight
         : !can-turn || (opening == 0 && angle == 0) ? info.cover
         : !initial && turned.width > 0 ? turned
-        : info.kind == "게임" && info.projected.width > 0 ? info.projected : info.cover;
+        : packaged && info.projected.width > 0 ? info.projected : info.cover;
     changed visible => {
         if !self.visible {
             focused = false;
@@ -167,14 +167,14 @@ export component WorkDetails inherits Rectangle {
         if text == Key.F8 { privacy(); return accept; }
         if text == Key.Escape { go-back(); return accept; }
         if text == Key.Return || text == Key.Space {
-            if !close-original() { if game {toggle-case();} else {enlarge();} }
+            if !close-original() { if packaged {toggle-case();} else {enlarge();} }
             return accept;
         }
         if enlarged { return reject; }
         if text == "f" || text == "F" { focused = !focused; return accept; }
         if (text == "b" || text == "B") && has-art { studio = !studio; return accept; }
         if (text == "i" || text == "I") && !focused { info-open = !info-open; return accept; }
-        if (text == "0" || (game && text == Key.Home)) && has-cover { front(); return accept; }
+        if (text == "0" || (packaged && text == Key.Home)) && has-cover { front(); return accept; }
         if text == Key.LeftArrow && previous { step(-1); return accept; }
         if text == Key.RightArrow && next { step(1); return accept; }
         if !info-open || focused {return reject;}
@@ -200,11 +200,11 @@ export component WorkDetails inherits Rectangle {
                 trigger => {root.dismiss();} shortcut(e) => {root.key(e.text)}
             }
             Text {
-                x: 56px; y: root.game ? 17px : 7px; height: 21px; width: parent.width - 516px;
+                x: 56px; y: root.packaged ? 17px : 7px; height: 21px; width: parent.width - 516px;
                 text: root.info.title; font-weight: 600; color: Graphite.ink; font-size: Graphite.body;
                 vertical-alignment: center; overflow: elide;
             }
-            if !root.game: Text {
+            if !root.packaged: Text {
                 x: 56px; y: 29px; height: 18px; width: parent.width - 516px;
                 text: root.info.subtitle != "" ? root.info.subtitle : root.info.kind;
                 color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center; overflow: elide;
@@ -266,7 +266,7 @@ export component WorkDetails inherits Rectangle {
             }
             // Fit once to the front. The physical height remains stable throughout a turn.
             private property <float> front-ratio: root.info.cover.width / max(1,root.info.cover.height);
-            private property <float> fit-ratio: root.game ? max(front-ratio*(1+root.opening)+0.08,root.face.width/max(1,root.face.height)) : front-ratio;
+            private property <float> fit-ratio: root.packaged ? max(front-ratio*(1+root.opening)+0.08,root.face.width/max(1,root.face.height)) : front-ratio;
             private property <length> art-height: min(self.height * 0.75, (self.width - 104px) / max(0.01, fit-ratio)) * root.magnification;
             private property <length> art-width: art-height * root.face.width / max(1,root.face.height);
             if root.has-cover: Rectangle {
@@ -275,7 +275,7 @@ export component WorkDetails inherits Rectangle {
                     width: parent.width * 1.18; height: parent.height * 0.10; y: parent.height - self.height * 0.62;
                     background: @radial-gradient(circle, #00000080 0%, #00000000 72%);
                 }
-                if root.info.kind == "게임": Rectangle {
+                if root.packaged: Rectangle {
                     width: parent.width * 1.12; height: parent.height * 0.032;
                     x: (parent.width - self.width) / 2 - Math.sin(root.angle * 1deg) * parent.width * 0.11;
                     y: parent.height - self.height * 0.89;
@@ -296,8 +296,8 @@ export component WorkDetails inherits Rectangle {
                 private property <float> start-angle;
                 private property <bool> dragged;
                 mouse-cursor: root.can-turn ? self.pressed ? grabbing : grab : pointer;
-                accessible-role: button; accessible-label: root.info.title + (root.game ? root.opened ? " 케이스 닫기" : " 케이스 열기" : " 표지 확대");
-                accessible-action-default => {if root.game {root.toggle-case();} else {root.enlarge();}}
+                accessible-role: button; accessible-label: root.info.title + (root.packaged ? root.opened ? " 케이스 닫기" : " 케이스 열기" : " 표지 확대");
+                accessible-action-default => {if root.packaged {root.toggle-case();} else {root.enlarge();}}
                 pointer-event(e) => {
                     if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
                         start = self.mouse-x;
@@ -309,9 +309,9 @@ export component WorkDetails inherits Rectangle {
                 }
                 moved => {
                     let distance = self.mouse-x - start;
-                    if self.pressed && root.can-turn && !fold.running && (dragged || abs(distance) >= (root.game ? 4px : 5px)) {
+                    if self.pressed && root.can-turn && !fold.running && (dragged || abs(distance) >= (root.packaged ? 4px : 5px)) {
                         dragged = true;
-                        let degrees = root.game ? root.wrap-angle(start-angle + distance / 1px * 0.6)
+                        let degrees = root.packaged ? root.wrap-angle(start-angle + distance / 1px * 0.6)
                             : clamp(round(start-angle + distance / 3px), -58, 58);
                         if root.angle != degrees {
                             root.initial = false;
@@ -322,7 +322,7 @@ export component WorkDetails inherits Rectangle {
                 }
                 clicked => {
                     if dragged {return;}
-                    if !root.game {root.enlarge(); return;}
+                    if !root.packaged {root.enlarge(); return;}
                     if root.opened || (abs(self.mouse-x - self.width/2) <= stage.art-width/2
                         && abs(self.mouse-y - self.height/2) <= stage.art-height/2) {root.toggle-case();}
                 }
@@ -381,7 +381,7 @@ export component WorkDetails inherits Rectangle {
                 scroll-event(e) => {root.scroll = clamp(root.offset - e.delta-y, 0px, root.limit);return accept;}
                 content := VerticalLayout {
                     x: root.inset; y: root.inset - root.offset; width: parent.width - 2 * root.inset; height: self.preferred-height;
-                    if !root.game: Text {
+                    if !root.packaged: Text {
                         height: max(24px, self.preferred-height); text: root.info.subtitle != "" ? root.info.subtitle : root.info.kind;
                         wrap: char-wrap; font-size: Graphite.label; color: Graphite.muted;
                     }
@@ -393,7 +393,7 @@ export component WorkDetails inherits Rectangle {
                         height: max(28px, self.preferred-height); text: root.info.facts[0].value;
                         wrap: char-wrap; font-size: Graphite.label; color: Graphite.muted; vertical-alignment: center;
                     }
-                    if !root.game && root.info.dates.length > 0: Rectangle {
+                    if !root.packaged && root.info.dates.length > 0: Rectangle {
                         height: 62px;
                         Rectangle { y: 16px; height: 1px; background: Graphite.border; }
                         Text { x: 0px; y: 28px; height: 28px; text: "발매 일정"; color: Graphite.ink; font-size: Graphite.label; font-weight: 600; vertical-alignment: center; }
@@ -403,7 +403,7 @@ export component WorkDetails inherits Rectangle {
                             trigger => {root.more = !root.more;} shortcut(e) => {root.key(e.text)}
                         }
                     }
-                    for i in (root.game ? 0 : root.more ? root.info.dates.length : min(4,root.info.dates.length)): Action {
+                    for i in (root.packaged ? 0 : root.more ? root.info.dates.length : min(4,root.info.dates.length)): Action {
                         private property <ReleaseRow> entry: root.info.dates[i];
                         height: 32px; label: entry.date + " " + entry.detail + " 발매일로 이동"; icon-only: true;
                         trigger => {root.choose(entry.date);} shortcut(e) => {root.key(e.text)}
@@ -429,7 +429,7 @@ export component WorkDetails inherits Rectangle {
                             text: parent.fact.value; horizontal-alignment: right; font-size: Graphite.label; color: Graphite.ink; wrap: char-wrap; vertical-alignment: center;
                         }
                     }
-                    if !root.game && root.info.description != "": Rectangle {
+                    if !root.packaged && root.info.description != "": Rectangle {
                         height: summary.preferred-height + 42px;
                         Rectangle { y: 16px; height: 1px; background: Graphite.border; }
                         summary := Text {

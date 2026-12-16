@@ -48,13 +48,13 @@ component CaseFront inherits Rectangle {
     animate lift { duration: root.reduced-motion ? 0ms : 140ms; easing: ease-out; }
     private property <bool> angled: !front && item.kind != "영화" && item.projected.width > 0;
     private property <image> artwork: angled ? item.projected
-        : item.kind == "게임" && item.straight.width > 0 ? item.straight : item.cover;
+        : (item.kind == "게임" || item.kind == "AV") && item.straight.width > 0 ? item.straight : item.cover;
     private property <float> ratio: artwork.width / max(1, artwork.height);
     if root.artwork.width > 0 && root.item.kind != "영화": Rectangle {
-        private property <bool> game: root.item.kind == "게임";
-        width: game ? min(parent.width,parent.height * root.ratio) * 1.44 : parent.width * 1.82;
-        x: game ? (parent.width - self.width) / 2 + (root.front ? 0px : self.width * 0.04) : -parent.width * 0.20;
-        y: parent.height - 16px; height: game ? 24px : 30px;
+        private property <bool> packaged: root.item.kind == "게임" || root.item.kind == "AV";
+        width: packaged ? min(parent.width,parent.height * root.ratio) * 1.44 : parent.width * 1.82;
+        x: packaged ? (parent.width - self.width) / 2 + (root.front ? 0px : self.width * 0.04) : -parent.width * 0.20;
+        y: parent.height - 16px; height: packaged ? 24px : 30px;
         background: @radial-gradient(circle, #000000a6 0%, #00000000 71%);
         opacity: root.front ? 0.45 : 1;
         animate opacity { duration: root.reduced-motion ? 0ms : 140ms; }
@@ -99,11 +99,12 @@ export component WorkShelf inherits Rectangle {
     private property <ShelfView> manga: {shelf: true, density: 8};
     private property <ShelfView> games: {shelf: true, density: 8};
     private property <ShelfView> films: {shelf: false, density: 8};
-    private property <ShelfView> view: category == 1 ? manga : category == 2 ? games : category == 3 ? films : mixed;
+    private property <ShelfView> av: {shelf: true, density: 8};
+    private property <ShelfView> view: category == 1 ? manga : category == 2 ? games : category == 3 ? films : category == 4 ? av : mixed;
     private property <bool> physical: view.shelf;
     private property <bool> by-device: true;
     out property <bool> grouped: physical && category == 2 && by-device;
-    private property <[string]> names: ["전체","만화","게임","영화"];
+    private property <[string]> names: ["전체","만화","게임","영화","AV"];
     in property <[WorkTile]> rows;
     in property <bool> loading;
     in property <bool> failed;
@@ -181,6 +182,7 @@ export component WorkShelf inherits Rectangle {
         if category == 1 { manga = next; }
         else if category == 2 { games = next; }
         else if category == 3 { films = next; }
+        else if category == 4 { av = next; }
         else { mixed = next; }
         by-device = device;
         if old-group != grouped {
@@ -261,10 +263,11 @@ export component WorkShelf inherits Rectangle {
             }
         }
         if root.compact: Rectangle {
-            x: 12px; width: 226px; height: 34px;
-            SegmentTrack { width: 226px; }
+            x: 12px; width: min(282px, root.width - 330px); height: 34px;
+            private property <length> step: (self.width - 2px) / root.names.length;
+            SegmentTrack { width: parent.width; }
             for name[i] in root.names: Action {
-                x: 3px + i * 56px; width: 52px; height: Graphite.tool-height;
+                x: 3px + i * parent.step; width: parent.step - 4px; height: Graphite.tool-height;
                 checkable: true; active: root.category == i; enabled: !root.failed; busy: root.loading; label: name;
                 trigger => { if root.category != i { root.filter(i); } }
                 shortcut(e) => { root.shortcut(e) }

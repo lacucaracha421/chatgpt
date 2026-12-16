@@ -312,7 +312,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
             !app.get_work_menu() && app.get_works_open()
         })
         .await;
-        click(app, 78., 378., Left);
+        click(app, 78., 410., Left);
         assert!(app.get_release_open() && app.get_release_rows().row_count() > 0);
         key(Key::Escape);
         assert!(!app.get_release_open() && app.get_works_open());

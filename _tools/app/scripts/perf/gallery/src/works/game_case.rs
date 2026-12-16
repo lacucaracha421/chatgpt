@@ -10,13 +10,9 @@ use std::f32::consts::FRAC_PI_2;
 
 #[derive(Clone, Copy, Default)]
 pub(super) enum Shell {
-    Pc,
     Switch,
-    Switch2,
-    Ps4,
-    Ps5,
     #[default]
-    Neutral,
+    PlayStation,
 }
 
 impl Shell {
@@ -34,15 +30,7 @@ impl Shell {
                 .any(|part| options.contains(&part))
         };
         let has = |options: &[&str]| options.iter().any(|part| compact.contains(part));
-        if has(&["switch2", "스위치2"]) {
-            Self::Switch2
-        } else if has(&["ps5", "playstation5", "psvr2", "playstationvr2"]) {
-            Self::Ps5
-        } else if has(&["playstation", "psvita", "psvr"])
-            || word(&["ps", "ps1", "ps2", "ps3", "ps4", "psp", "psx", "vita"])
-        {
-            Self::Ps4
-        } else if has(&[
+        if has(&[
             "nintendo",
             "닌텐도",
             "switch",
@@ -56,31 +44,26 @@ impl Shell {
         ]) || word(&["n64", "nes", "snes", "ds", "dsi", "3ds", "3dsi"])
         {
             Self::Switch
-        } else if !has(&["pcengine", "pcfx", "turbografx", "pc88", "pc98"])
-            && (word(&["pc", "ios", "mac", "linux"])
-                || has(&["steam", "windows", "xbox", "android", "macos"]))
-        {
-            Self::Pc
         } else {
-            Self::Neutral
+            Self::PlayStation
         }
     }
 
     fn depth(self) -> f32 {
         match self {
-            Self::Switch | Self::Switch2 => 11. / 170.,
-            Self::Ps4 | Self::Ps5 => 13. / 172.,
-            _ => 14. / 190.,
+            Self::Switch => 11. / 170.,
+            Self::PlayStation => 13. / 172.,
         }
+    }
+
+    fn spread_width(self, ratio: f32) -> f32 {
+        2. * ratio + self.depth() - 0.024
     }
 
     fn color(self) -> [f32; 3] {
         match self {
-            Self::Pc => [23., 25., 30.],
-            Self::Switch => [164., 173., 183.],
-            Self::Switch2 => [212., 34., 48.],
-            Self::Ps4 | Self::Ps5 => [35., 85., 176.],
-            Self::Neutral => [67., 72., 79.],
+            Self::Switch => [212., 34., 48.],
+            Self::PlayStation => [35., 85., 176.],
         }
     }
 }
@@ -352,9 +335,9 @@ impl<'a> Frame<'a> {
                 Surface::Liner(tex) => {
                     let (u, v) = (p.u / p.inv_z, p.v / p.inv_z);
                     let band = (u + 0.37 * v + 0.65 * self.camera.yaw.0 - 0.74).abs();
-                    let sheen = 0.036
-                        + 0.09 * (1. - band * 4.).max(0.).powi(2)
-                        + 0.075 * (1. - band * 45.).max(0.);
+                    let sheen = 0.018
+                        + 0.06 * (1. - band * 4.).max(0.).powi(2)
+                        + 0.04 * (1. - band * 45.).max(0.);
                     sample(tex, u, v, self.tint).map(|c| (c + (255. - c) * sheen) as u8)
                 }
                 Surface::Print(tex, side) => {
@@ -695,7 +678,11 @@ pub(super) fn pose(
             frame.sleeve(half, d, &art.back, -1.);
         }
         if open && frame.camera.yaw.1 > -0.2 {
-            frame.media(half, d, shell, cover, art);
+            frame.wrap(half, d, shell, &art.spread, false);
+            match shell {
+                Shell::Switch => frame.cartridge(half, -d + 0.005, &art.label),
+                Shell::PlayStation => frame.optical_disc(half, -d + 0.005, &art.label),
+            }
         }
     }
     frame.camera.joint = Joint::new(turn, half, 2. * d, -turn);
@@ -711,7 +698,7 @@ pub(super) fn pose(
     }
     if open && front < 0.2 {
         if let Some(art) = prints {
-            frame.manual(half, d, shell, art);
+            frame.wrap(half, d, shell, &art.spread, true);
         }
     }
     frame.finish()

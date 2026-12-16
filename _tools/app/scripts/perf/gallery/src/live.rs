@@ -354,6 +354,30 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
             .await;
         }
         println!("Game covers and shelf cases ready: {work_total}/{work_total}");
+        app.invoke_choose_works(4, false);
+        let av_total = app.get_work_rows().row_count();
+        if av_total > 0 {
+            app.invoke_work_range(0, 1);
+            ready(app, || {
+                app.get_work_rows()
+                    .row_data(0)
+                    .is_some_and(|r| r.kind == "AV" && r.projected.size().width > 0)
+            })
+            .await;
+            app.invoke_show_work(0, Default::default());
+            ready(app, || {
+                !app.get_work_cover_loading()
+                    && app.get_work_info().kind == "AV"
+                    && app.get_work_info().projected.size().width > 0
+            })
+            .await;
+            app.invoke_turn_work(18., 1.);
+            ready(app, || app.get_work_turned().size().width > 0).await;
+            app.invoke_navigate_back();
+            println!("AV shelf and open case ready ({av_total} entries)");
+        }
+        app.invoke_choose_works(0, false);
+        assert!(app.get_work_rows().iter().all(|row| row.kind != "AV"));
     }
     app.invoke_navigate_back();
     assert!(

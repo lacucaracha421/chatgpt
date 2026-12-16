@@ -75,7 +75,7 @@ impl<'a> Frame<'a> {
         let side = if lid { -1. } else { 1. };
         let z = -d + 0.0057;
         let tint = self.tint;
-        let margin = 24. / spread.width() as f32;
+        let margin = (d + 0.012) / shell.spread_width(2. * half);
         let panel = [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)].map(|(x, y)| {
             let mut p = self.camera.point(
                 [side * x * (half - 0.012), 0.490 * y, side * z],
@@ -87,7 +87,7 @@ impl<'a> Frame<'a> {
             p
         });
         self.face(&panel, Surface::Liner(spread));
-        let switch = matches!(shell, Shell::Switch | Shell::Switch2);
+        let switch = matches!(shell, Shell::Switch);
         let rail = Surface::Glaze(tint, 0.62);
         for s in [-1., 1.] {
             self.relief(
@@ -234,17 +234,13 @@ impl<'a> Frame<'a> {
         }
     }
 
-    pub(super) fn cartridge(&mut self, half: f32, floor: f32, shell: Shell, label: &'a Pixels) {
+    pub(super) fn cartridge(&mut self, half: f32, floor: f32, label: &'a Pixels) {
         let tint = self.tint;
         let z = floor + 0.001;
         let w = 0.127_f32.min(half * 0.60);
         let h = w * 1.46;
         let cy = 0.404 - h * 0.5;
-        let body = if matches!(shell, Shell::Switch2) {
-            [198., 41., 53.]
-        } else {
-            [39., 43., 48.]
-        };
+        let body = [198., 41., 53.];
         let mut pad = |x, y, width, height, radius, base, rise, material| {
             self.relief(
                 false,
@@ -387,7 +383,7 @@ impl<'a> Frame<'a> {
         let top = self.circle(center, r, z + 0.017);
         self.connect(&bottom, &top);
         self.face(&top, Surface::Solid([179., 195., 212.]));
-        self.round(center, r * 0.994, z + 0.0174, [52., 55., 64.], None);
+        self.round(center, r * 0.994, z + 0.0174, [52., 55., 64.]);
         let mut print = self.circle(center, r * 0.981, z + 0.018);
         for p in &mut print {
             let u = p.u / p.inv_z;
@@ -417,7 +413,7 @@ impl<'a> Frame<'a> {
             (0.134, 0.020, [18., 35., 70.]),
             (0.122, 0.0205, tint),
         ] {
-            self.round(center, r * size, z + h, col, None);
+            self.round(center, r * size, z + h, col);
         }
         // A spring-loaded centre with a triangular release and three split jaws.
         for j in 0..3 {

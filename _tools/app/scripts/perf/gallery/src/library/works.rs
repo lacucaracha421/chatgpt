@@ -15,20 +15,18 @@ pub struct Work {
     pub description: String,
     pub owned_platform: String,
     pub has_spine: bool,
-    pub status: String,
-    pub score: Option<f64>,
 }
 
 // Collections.description holds personal notes. Only project the public overview.
 const WORKS: &str = "
     SELECT id, name, type, original_title, CAST(year AS TEXT) AS year_text,
-           release_date, author, director, developer, publisher, platforms,
-           production_company, genres, overview, runtime_minutes, my_score,
-           (SELECT status FROM collection_pc_records WHERE collection_id=collections.id) AS play_status,
+           collections.release_date, author, director, developer, publisher, platforms,
+           production_company, genres, overview, runtime_minutes,
+           av.product_code AS av_code, av.maker AS av_maker, av.release_date AS av_date,
            (SELECT owned_platform FROM collection_pc_records WHERE collection_id=collections.id) AS owned_platform,
            EXISTS(SELECT 1 FROM collection_work_artworks WHERE collection_id=collections.id AND kind='spine') AS has_spine
-    FROM collections
-    WHERE type IN ('manga','game','movie') AND legacy_kind IS NOT 'gacha'
+    FROM collections LEFT JOIN collection_av_details av ON av.collection_id=collections.id
+    WHERE (type IN ('manga','game','movie') OR (?1 AND type='av')) AND legacy_kind IS NOT 'gacha'
     ORDER BY updated_at DESC, id";
 
 fn work(row: &rusqlite::Row<'_>) -> rusqlite::Result<Work> {
@@ -76,6 +74,13 @@ fn work(row: &rusqlite::Row<'_>) -> rusqlite::Result<Work> {
                 },
             )
         }
+        "av" => {
+            add("품번", text("av_code")?);
+            let maker = text("av_maker")?;
+            add("제작사", maker.clone());
+            add("발매일", text("av_date")?);
+            ("AV", maker)
+        }
         "movie" => {
             let director = text("director")?;
             add("감독", director.clone());
@@ -105,16 +110,16 @@ fn work(row: &rusqlite::Row<'_>) -> rusqlite::Result<Work> {
         description: text("overview")?,
         owned_platform: text("owned_platform")?,
         has_spine: row.get("has_spine")?,
-        status: text("play_status")?,
-        score: row.get("my_score")?,
     })
 }
 
-pub fn read(root: &Path) -> Result<Vec<Work>, String> {
+pub fn read(root: &Path, include_av: bool) -> Result<Vec<Work>, String> {
     let root = local_root(root)?;
     let (conn, _guards) = open(&root)?;
     let mut stmt = conn.prepare(WORKS).map_err(|_| CATALOG_ERROR)?;
-    let rows = stmt.query_map([], work).map_err(|_| CATALOG_ERROR)?;
+    let rows = stmt
+        .query_map([include_av], work)
+        .map_err(|_| CATALOG_ERROR)?;
     rows.collect::<Result<Vec<_>, _>>()
         .map_err(|_| CATALOG_ERROR.into())
 }
@@ -144,7 +149,7 @@ const COVER: &str = "
            AND (r.restart_numbering OR r.max_volume IS NULL OR v.volume_number<=r.max_volume)
          ORDER BY v.edition_index,v.sort_order,v.volume_number,va.id LIMIT 1)
     )
-    WHERE c.id=?1 AND c.type IN ('manga','game','movie') AND c.legacy_kind IS NOT 'gacha'";
+    WHERE c.id=?1 AND c.type IN ('manga','game','movie','av') AND c.legacy_kind IS NOT 'gacha'";
 
 fn artwork_path(root: &Path, id: &str, art: &str, relative: &str, mime: &str) -> Option<PathBuf> {
     // Both local and authority media paths have a fixed layout. Never join a
@@ -225,7 +230,7 @@ pub fn case_art(root: &Path, id: &str, kind: &str) -> Option<Vec<u8>> {
         .query_row(
             "SELECT a.id, a.relative_path, a.mime_type
          FROM collections c JOIN collection_work_artworks a ON a.collection_id=c.id
-         WHERE c.id=?1 AND c.type='game' AND c.legacy_kind IS NOT 'gacha' AND a.kind=?2
+         WHERE c.id=?1 AND c.type IN ('game','av') AND c.legacy_kind IS NOT 'gacha' AND a.kind=?2
          ORDER BY a.selected DESC,a.created_at,a.id LIMIT 1",
             [id, kind],
             |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
@@ -243,14 +248,44 @@ pub fn hero(root: &Path, id: &str) -> Option<Vec<u8>> {
         .query_row(
             "SELECT a.id, a.relative_path, a.mime_type
          FROM collections c JOIN collection_work_artworks a ON a.collection_id=c.id
-         WHERE c.id=?1 AND c.type IN ('game','movie') AND c.legacy_kind IS NOT 'gacha'
-           AND a.selected=1 AND (a.kind='hero' OR (c.type='movie' AND a.kind='backdrop'))
+         WHERE c.id=?1 AND c.type IN ('game','movie','av') AND c.legacy_kind IS NOT 'gacha'
+           AND a.selected=1 AND (a.kind='hero' OR (c.type IN ('movie','av') AND a.kind='backdrop'))
          ORDER BY a.kind='hero' DESC, a.id LIMIT 1",
             [id],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .ok()?;
     read_artwork(&artwork_path(&root, id, &art, &relative, &mime)?)
+}
+
+// Try only managed artwork for this work. A stale or undecodable alternative
+// must not prevent the next candidate from being considered.
+pub fn liner<T>(root: &Path, id: &str, mut decode: impl FnMut(&[u8]) -> Option<T>) -> Option<T> {
+    let root = local_root(root).ok()?;
+    let paths = {
+        let (conn, _guards) = open(&root).ok()?;
+        let mut stmt=conn.prepare(
+            "SELECT a.id,a.relative_path,a.mime_type FROM collection_work_artworks a
+             JOIN collections c ON c.id=a.collection_id
+             WHERE c.id=?1 AND c.type IN ('game','av') AND c.legacy_kind IS NOT 'gacha'
+               AND (a.kind IN ('screenshot','backdrop') OR (a.kind IN ('hero','cover') AND a.selected=0))
+             ORDER BY CASE a.kind WHEN 'hero' THEN 0 WHEN 'backdrop' THEN 1 WHEN 'screenshot' THEN 2 ELSE 3 END,
+               a.width*a.height DESC, a.id"
+        ).ok()?;
+        let rows = stmt
+            .query_map([id], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, String>(2)?,
+                ))
+            })
+            .ok()?;
+        rows.flatten()
+            .filter_map(|(art, path, mime)| artwork_path(&root, id, &art, &path, &mime))
+            .collect::<Vec<_>>()
+    };
+    paths.iter().find_map(|path| decode(&read_artwork(path)?))
 }
 
 fn read_artwork(path: &Path) -> Option<Vec<u8>> {

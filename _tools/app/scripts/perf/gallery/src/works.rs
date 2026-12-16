@@ -25,8 +25,13 @@ use std::{
 };
 
 pub fn catalog(root: Option<&Path>) -> Result<Vec<Work>, String> {
+    read_catalog(root, false)
+}
+
+// AV is reachable only from its dedicated shelf, never from Home or general search.
+fn read_catalog(root: Option<&Path>, include_av: bool) -> Result<Vec<Work>, String> {
     if let Some(path) = root {
-        return works::read(path);
+        return works::read(path, include_av);
     }
     let mut rows = Vec::<Work>::new();
     let mut games = ["Nintendo Switch 2", "PlayStation 5"].into_iter();
@@ -44,7 +49,7 @@ pub fn catalog(root: Option<&Path>) -> Result<Vec<Work>, String> {
             facts.push(("플랫폼".into(), games.next().unwrap_or("PC").into()));
         }
         facts.push(("장르".into(), category.into()));
-        rows.push(Work{status:String::new(),score:None,owned_platform:String::new(),has_spine:false,id:entry.work_id,title:entry.title,kind:entry.kind,
+        rows.push(Work{owned_platform:String::new(),has_spine:false,id:entry.work_id,title:entry.title,kind:entry.kind,
             subtitle:format!("2026 · {author}"),facts,
             description:"섬과 도시를 오가는 작은 열차. 어느 날 도착한 편지 한 통이 오래된 여행의 기억을 불러온다.".into()});
     }
@@ -53,33 +58,23 @@ pub fn catalog(root: Option<&Path>) -> Result<Vec<Work>, String> {
 
 // Mirror CollectionList's device shelves using the same public platform field.
 fn nintendo(work: &Work) -> bool {
-    if work.kind != "게임" {
-        return false;
+    work.kind == "게임" && matches!(shell(work), Shell::Switch)
+}
+
+const CATEGORIES: [&str; 5] = ["", "만화", "게임", "영화", "AV"];
+
+fn in_category(work: &Work, kind: &str) -> bool {
+    if kind.is_empty() {
+        work.kind != "AV"
+    } else {
+        work.kind == kind
     }
-    let Some((_, value)) = work.facts.iter().find(|(key, _)| key == "플랫폼") else {
-        return false;
-    };
-    let platforms = value.to_ascii_lowercase();
-    let primary = platforms.split('·').next().unwrap_or_default();
-    ["nintendo", "닌텐도", "wii", "gamecube"]
-        .iter()
-        .any(|p| platforms.contains(p))
-        || [
-            "switch",
-            "game boy",
-            "gameboy",
-            "famicom",
-            "family computer",
-            "virtual boy",
-        ]
-        .iter()
-        .any(|p| primary.contains(p))
-        || primary
-            .split(|c: char| !c.is_ascii_alphanumeric())
-            .any(|word| matches!(word, "n64" | "nes" | "snes" | "ds" | "dsi" | "3ds" | "3dsi"))
 }
 
 fn shell(work: &Work) -> Shell {
+    if work.kind == "AV" {
+        return Shell::PlayStation;
+    }
     let device = if work.owned_platform.trim().is_empty() {
         work.facts
             .iter()
@@ -141,6 +136,32 @@ fn backdrop(cover: &Pixels) -> Option<Pixels> {
     ))
 }
 
+// An imported copy can have a different artwork ID and decode size. Compare
+// a small grid of samples so duplicate prints do not crowd out distinct art.
+fn same_print(a: &Pixels, b: &Pixels) -> bool {
+    let ratio = |p: &Pixels| p.width() as f32 / p.height() as f32;
+    if (ratio(a) / ratio(b) - 1.).abs() > 0.01 {
+        return false;
+    }
+    let rgb = |image: &Pixels, x: u32, y: u32| {
+        let px = ((2 * x + 1) * image.width() / 32).min(image.width() - 1);
+        let py = ((2 * y + 1) * image.height() / 32).min(image.height() - 1);
+        let offset = ((py * image.width() + px) * 4) as usize;
+        let bytes = image.as_bytes();
+        [bytes[offset], bytes[offset + 1], bytes[offset + 2]]
+    };
+    let mut diff = 0u32;
+    for y in 0..16 {
+        for x in 0..16 {
+            let (l, r) = (rgb(a, x, y), rgb(b, x, y));
+            for c in 0..3 {
+                diff += l[c].abs_diff(r[c]) as u32;
+            }
+        }
+    }
+    diff < 4 * 16 * 16 * 3
+}
+
 type Cancel = Arc<AtomicBool>;
 struct Job {
     detail: Option<(Work, Arc<std::sync::OnceLock<game_case::Inserts>>)>,
@@ -172,8 +193,8 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
             if cancel.load(Ordering::Relaxed) {
                 continue;
             }
-            let game = kind == "게임";
-            let spine = if game && has_spine && pixels.is_some() {
+            let case = matches!(kind.as_str(), "게임" | "AV");
+            let spine = if case && has_spine && pixels.is_some() {
                 root.as_deref()
                     .and_then(|path| works::case_art(path, &id, "spine"))
                     .and_then(|bytes| decode_image(&bytes, if large { 1024 } else { 384 }, false))
@@ -181,7 +202,7 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
                 None
             };
             let (projected, straight) = match (&pixels, kind.as_str()) {
-                (Some(cover), "게임") => {
+                (Some(cover), "게임" | "AV") => {
                     let size = if large { CASE_RESOLUTION } else { 352 };
                     let view = game_case::render(cover, spine.as_ref(), shell, 32., size);
                     if cancel.load(Ordering::Relaxed) {
@@ -208,12 +229,29 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
                     .as_deref()
                     .and_then(|path| works::case_art(path, &id, "back"))
                     .and_then(|bytes| decode_image(&bytes, 1056, false));
+                let stage = hero.as_ref().unwrap_or(cover);
+                let other = root.as_deref().and_then(|path| {
+                    works::liner(path, &id, |bytes| {
+                        if cancel.load(Ordering::Relaxed) {
+                            return None;
+                        }
+                        let image = decode_image(bytes, 1440, false)?;
+                        (!same_print(&image, stage)).then_some(image)
+                    })
+                });
+                if cancel.load(Ordering::Relaxed) {
+                    continue;
+                }
+                let liner = other
+                    .as_ref()
+                    .or_else(|| back.as_ref().filter(|image| !same_print(image, stage)))
+                    .unwrap_or(cover);
                 let _ = inserts.set(game_case::Inserts::new(
                     &work,
                     shell,
                     cover,
-                    hero.as_ref(),
-                    back,
+                    liner,
+                    back.as_ref(),
                 ));
             }
             let bg = if large && hero.is_none() {
@@ -280,12 +318,12 @@ impl State {
             }
         }
         self.clear_rows();
-        let kind = ["", "만화", "게임", "영화"][app.get_work_category() as usize];
+        let kind = CATEGORIES[app.get_work_category() as usize];
         self.filtered.extend(
             self.works
                 .iter()
                 .enumerate()
-                .filter(|(_, w)| kind.is_empty() || w.kind == kind)
+                .filter(|(_, w)| in_category(w, kind))
                 .map(|(i, _)| i),
         );
         if app.get_work_alphabetic() {
@@ -395,7 +433,8 @@ fn present(
     app.set_work_info(info);
     app.set_work_cover_loading(true);
     let _ = tx.send(Job {
-        detail: (w.kind == "게임").then(|| (w.clone(), state.inserts.clone())),
+        detail: matches!(w.kind.as_str(), "게임" | "AV")
+            .then(|| (w.clone(), state.inserts.clone())),
         index: 0,
         shell: shell(w),
         has_spine: w.has_spine,
@@ -470,7 +509,7 @@ fn bind_turn(app: &Trial, state: Rc<RefCell<State>>) {
             app.set_work_turned(info.straight);
             return;
         }
-        if !matches!(info.kind.as_str(), "게임" | "만화") {
+        if !matches!(info.kind.as_str(), "게임" | "AV" | "만화") {
             return;
         }
         let Some(cover) = info.cover.to_rgba8() else {
@@ -545,7 +584,10 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
         let list = list.clone();
         let (tx, rx) = futures_channel::oneshot::channel();
         std::thread::spawn(move || {
-            let _ = tx.send((catalog(root.as_deref()), Schedule::load(root.as_deref())));
+            let _ = tx.send((
+                read_catalog(root.as_deref(), true),
+                Schedule::load(root.as_deref()),
+            ));
         });
         slint::spawn_local(async move {
             let result = rx.await;
@@ -560,12 +602,8 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
                 data.works = works;
                 app.set_collection_dates_failed(dates.is_err());
                 data.dates = dates.unwrap_or_default();
-                let counts = ["", "만화", "게임", "영화"].map(|kind| {
-                    data.works
-                        .iter()
-                        .filter(|w| kind.is_empty() || w.kind == kind)
-                        .count() as i32
-                });
+                let counts = CATEGORIES
+                    .map(|kind| data.works.iter().filter(|w| in_category(w, kind)).count() as i32);
                 app.set_work_counts(ModelRc::from(Rc::new(VecModel::from(counts.to_vec()))));
                 data.filter(&app);
             } else {
