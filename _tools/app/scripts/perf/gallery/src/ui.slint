@@ -766,7 +766,30 @@ export component Trial inherits Window {
     callback preload(int);
     in property <[Day]> days;
     in property <length> total-height;
-    in-out property <length> offset;
+    // Winit translates wheel lines to 60 logical pixels. Interpolate only
+    // these steps, leaving fine trackpad deltas and direct jumps synchronous.
+    private property <length> wheel-from;
+    private property <length> wheel-target;
+    private property <duration> wheel-start;
+    private property <bool> wheeling;
+    private property <float> remaining: wheeling ? clamp(1 - (animation-tick() - wheel-start) / 96ms, 0, 1) : 0;
+    out property <length> offset: wheel-target + (wheel-from - wheel-target) * remaining * remaining;
+    changed remaining => { if remaining == 0 { wheeling = false; } }
+    function wheel(delta: length) {
+        if delta == 0px {return;}
+        if reduced-motion || mod(abs(delta), 60px) != 0px {
+            scroll-to(offset + delta);
+            return;
+        }
+        let here = offset;
+        let forward = delta > 0px ? wheel-target >= here : wheel-target <= here;
+        let goal = clamp((forward ? wheel-target : here) + delta, 0px, limit);
+        if goal == wheel-target {return;}
+        wheel-from = here;
+        wheel-target = goal;
+        wheel-start = animation-tick();
+        wheeling = true;
+    }
     scroll-idle := Timer { interval: 700ms; running: false; triggered => { self.running = false; } }
     changed offset => { cancel-peek(); scroll-idle.running = true; scroll-idle.restart(); }
     in-out property <int> selected: -1;
@@ -814,7 +837,8 @@ export component Trial inherits Window {
     out property <bool> displaced: dx != 0px || dy != 0px;
     forward-focus: keys;
     public function scroll-to(value: length) {
-        offset = clamp(value, 0px, limit);
+        wheeling = false;
+        wheel-target = clamp(value, 0px, limit);
     }
     public function toggle-privacy() {
         pending-next = false;
@@ -861,6 +885,7 @@ export component Trial inherits Window {
     public function open-at(index: int) {
         pending-next = false;
         if (!works-open && !work-dialog && !home-open && !overview-open && index >= 0 && index < total && !loading && !catalog-error) {
+            scroll-to(offset);
             cancel-peek();
             menu-index = -1;
             toolbar.cancel-search();
@@ -1351,7 +1376,7 @@ export component Trial inherits Window {
         visible: root.grid-visible;
         enabled: root.grid-visible && !root.loading && root.total > 0;
         x: sidebar.width; y: folder-shelf.y + folder-shelf.height; width: parent.width - self.x - root.dock-width; height: parent.height - self.y - 35px;
-        scroll-event(e) => { root.scroll-to(root.offset - e.delta-y); return accept; }
+        scroll-event(e) => { root.wheel(-e.delta-y); return accept; }
         Rectangle {
         clip: true;
         if root.total > 0 && !root.loading: TouchArea {
@@ -1450,6 +1475,7 @@ export component Trial inherits Window {
                     private property <length> down-x;
                     private property <length> down-y;
                     pointer-event(e) => {
+                        if e.kind == PointerEventKind.down && root.wheeling {root.scroll-to(root.offset);}
                         if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
                             toggle = e.modifiers.control && !root.private-mode;
                             range = e.modifiers.shift && !root.private-mode;

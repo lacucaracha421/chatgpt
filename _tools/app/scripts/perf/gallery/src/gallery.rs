@@ -114,7 +114,7 @@ fn display(
     app.set_failed(false);
     let restore_offset = app.get_keep_position().then(|| app.get_offset());
     app.set_keep_position(false);
-    app.set_offset(0.);
+    app.invoke_scroll_to(0.);
     app.set_menu_index(-1);
     let snapshot = query.clone();
     app.set_query(query.search.into());
@@ -137,7 +137,7 @@ fn display(
     let windows = layout::attach(app, &source);
     app.invoke_clear_selection();
     if let (Media::Catalog(root, _), Images::Catalog(items)) = (&media, &source) {
-        bind_tail(app, root.clone(), items.clone(), windows.clone(), snapshot);
+        bind_tail(app, root.clone(), items.clone(), snapshot);
     }
     if let Some(y) = restore_offset {
         app.invoke_scroll_to(y);
@@ -212,13 +212,7 @@ fn append<T: Clone + 'static>(model: ModelRc<T>, values: impl Iterator<Item = T>
         .extend(values);
 }
 
-fn bind_tail(
-    app: &Trial,
-    root: PathBuf,
-    items: layout::Catalog,
-    windows: layout::Windows,
-    query: Query,
-) {
+fn bind_tail(app: &Trial, root: PathBuf, items: layout::Catalog, query: Query) {
     let weak = app.as_weak();
     app.on_load_more(move || {
         let app = weak.unwrap();
@@ -236,7 +230,6 @@ fn bind_tail(
         app.set_extending(true);
         let weak = app.as_weak();
         let items = items.clone();
-        let windows = windows.clone();
         let (tx, rx) = futures_channel::oneshot::channel();
         std::thread::spawn(move || {
             let _ = tx.send(library::page(&root, &next));
@@ -258,6 +251,7 @@ fn bind_tail(
                 app.set_pending_next(false);
                 return;
             };
+            let started = std::time::Instant::now();
             let start = app.get_total();
             let rows = page.items;
             app.set_more(page.more);
@@ -280,8 +274,9 @@ fn bind_tail(
                 append(app.get_marks(), rows.iter().map(|_| false));
                 append(app.get_previews(), rows.iter().map(|_| Default::default()));
                 items.write().unwrap().extend(rows);
-                layout::rebuild(&app, &Images::Catalog(items), &windows);
+                app.invoke_reflow(app.get_grid_width(), app.get_grid_height());
                 app.invoke_preload(app.get_day());
+                super::bench::APPEND_TIME.set(started.elapsed());
             }
             if !page.more {
                 app.set_matching_count(app.get_total());

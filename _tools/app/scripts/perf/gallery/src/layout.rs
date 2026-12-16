@@ -88,6 +88,7 @@ fn justified(rows: &[Row], header: f32, width: f32, target: f32) -> (Vec<Tile>, 
 
 // Keep one Day per heading for navigation. A band is the set of days
 // sharing a vertical span, which must mount and preload together.
+#[derive(Default, Clone, Copy)]
 struct Band {
     top: f32,
     first_day: usize,
@@ -96,6 +97,7 @@ struct Band {
 
 fn arrange(
     rows: &[Row],
+    origin: Band,
     available: f32,
     columns: usize,
     mean: f32,
@@ -107,9 +109,9 @@ fn arrange(
     let mut date_end = 0;
     let mut days = Vec::new();
     let mut bands: Vec<Band> = Vec::new();
-    let mut first = 0;
-    let mut top = 0.;
-    let mut bottom: f32 = 0.;
+    let mut first = origin.first_item;
+    let mut top = origin.top;
+    let mut bottom = origin.top;
     let mut left = 0.;
     let mut used_columns = 0;
     while first < rows.len() {
@@ -184,6 +186,9 @@ fn arrange(
             day.height = height;
         }
     }
+    for band in &mut bands {
+        band.first_day += origin.first_day;
+    }
     (days, bands, bottom)
 }
 
@@ -221,29 +226,28 @@ fn anchor(app: &Trial) -> Option<(usize, f32)> {
     ))
 }
 
+fn catalog_row(item: &Item) -> Row {
+    Row {
+        label: item.day.replace('-', "."),
+        short_date: details::date(&item.day, &item.current_year),
+        weekday: if item.weekday == "오늘" {
+            "오늘"
+        } else {
+            item.weekday
+                .parse::<usize>()
+                .ok()
+                .and_then(|i| WEEKDAYS.get(i))
+                .copied()
+                .unwrap_or("")
+        },
+        ratio: item.width as f32 / item.height as f32,
+    }
+}
+
 impl Images {
     fn rows(&self) -> Vec<Row> {
         match self {
-            Self::Catalog(items) => items
-                .read()
-                .unwrap()
-                .iter()
-                .map(|item| Row {
-                    label: item.day.replace('-', "."),
-                    short_date: details::date(&item.day, &item.current_year),
-                    weekday: if item.weekday == "오늘" {
-                        "오늘"
-                    } else {
-                        item.weekday
-                            .parse::<usize>()
-                            .ok()
-                            .and_then(|i| WEEKDAYS.get(i))
-                            .copied()
-                            .unwrap_or("")
-                    },
-                    ratio: item.width as f32 / item.height as f32,
-                })
-                .collect(),
+            Self::Catalog(items) => items.read().unwrap().iter().map(catalog_row).collect(),
             Self::Sample(ids) => {
                 let dimensions: Vec<_> = media::PAIRS
                     .iter()
@@ -277,12 +281,24 @@ impl Images {
 
 pub fn attach(app: &Trial, images: &Images) -> Windows {
     let windows = Windows::default();
-    app.set_days(ModelRc::default());
-    rebuild(app, images, &windows);
-    windows
-}
+    let model = Rc::new(VecModel::<Day>::default());
+    app.set_days(ModelRc::from(model.clone()));
+    let layout = Rc::new(RefCell::new(Vec::<Band>::new()));
+    let starts = layout.clone();
+    app.on_day_at(move |offset| {
+        let bands = starts.borrow();
+        let i = bands.partition_point(|b| b.top <= offset).saturating_sub(1);
+        bands.get(i).map_or(0, |b| b.first_day as i32)
+    });
+    let ends = layout.clone();
+    let days = model.clone();
+    app.on_day_end_at(move |offset| {
+        let bands = ends.borrow();
+        let next = bands.partition_point(|b| b.top <= offset);
+        bands.get(next).map_or(days.row_count(), |b| b.first_day) as i32
+    });
 
-pub fn rebuild(app: &Trial, images: &Images, windows: &Windows) {
+    let images = images.clone();
     let rows = images.rows();
     // Use the same representative aspect ratio as assets/galleryCount.ts.
     let sample = &rows[..rows.len().min(120)];
@@ -294,31 +310,79 @@ pub fn rebuild(app: &Trial, images: &Images, windows: &Windows) {
     let ranges = windows.clone();
     let weak = app.as_weak();
     app.set_total(rows.len() as i32);
+    let cache = RefCell::new(rows);
     app.on_reflow(move |width, height| {
         let app = weak.unwrap();
-        let anchor = anchor(&app);
+        let mut rows = cache.borrow_mut();
+        let old_count = rows.len();
+        if let Images::Catalog(items) = &images {
+            let items = items.read().unwrap();
+            rows.extend(items[old_count..].iter().map(catalog_row));
+        }
+        let extending = rows.len() > old_count;
+        let anchor = if extending { None } else { anchor(&app) };
+        let mut bands = layout.borrow_mut();
+        // The last date may gain more pictures or share its row with a
+        // neighbor. Keep all earlier rows and their mounted tiles intact.
+        let mut keep = 0;
+        if extending {
+            keep = bands.len().saturating_sub(1);
+            while keep > 0
+                && app.get_show_dates()
+                && model
+                    .row_data(bands[keep].first_day)
+                    .is_some_and(|d| d.date_count == 0)
+            {
+                keep -= 1;
+            }
+        }
+        let origin = bands.get(keep).copied().unwrap_or_default();
+        bands.truncate(keep);
         // Match the gallery's 16 px inset on both sides. Fractional tile
         // widths must still fill the entire row at every column count.
         let available = (width - 32.).max(1.);
         let columns = app.get_columns().clamp(3, 12) as usize;
-        let (days, bands, bottom) = arrange(
+        let (days, suffix, bottom) = arrange(
             &rows,
+            origin,
             available,
             columns,
             mean,
             app.get_show_dates(),
             app.get_justified(),
         );
-        let mut preload = Vec::with_capacity(days.len());
-        for i in 0..bands.len() {
+        // Revisit the preceding windows whose lookahead enters the suffix.
+        let revisit = bands
+            .partition_point(|b| b.top < origin.top - height)
+            .saturating_sub(3);
+        bands.extend(suffix);
+        let count = origin.first_day + days.len();
+        let mut preload = ranges.borrow_mut();
+        preload.truncate(bands.get(revisit).map_or(0, |b| b.first_day));
+        for i in revisit..bands.len() {
             let next = bands.get(i + 1);
             let limit = next.map_or(bottom, |b| b.top) + height;
             let end = (bands.partition_point(|b| b.top < limit) + 1).max(i + 3);
             let range = bands[i.saturating_sub(1)].first_item
                 ..bands.get(end).map_or(rows.len(), |b| b.first_item);
-            preload.resize(next.map_or(days.len(), |b| b.first_day), range);
+            preload.resize(next.map_or(count, |b| b.first_day), range);
         }
-        *ranges.borrow_mut() = preload;
+        drop(preload);
+        drop(bands);
+        app.set_total_height(bottom);
+        if extending {
+            super::bench::ARRANGED.set(rows.len() - origin.first_item);
+            let mut tail = days.into_iter();
+            for i in origin.first_day..model.row_count().min(count) {
+                model.set_row_data(i, tail.next().unwrap());
+            }
+            while model.row_count() > count {
+                model.remove(count);
+            }
+            model.extend(tail);
+            app.set_total(rows.len() as i32);
+            return;
+        }
         let offset = anchor
             .and_then(|(index, frac)| {
                 let i = days.partition_point(|day| day.first as usize <= index);
@@ -328,22 +392,9 @@ pub fn rebuild(app: &Trial, images: &Images, windows: &Windows) {
                 Some(day.top + (tile.top + delta).max(0.))
             })
             .unwrap_or(0.);
-        let day_count = days.len();
-        let bands = Rc::new(bands);
-        let starts = bands.clone();
-        app.on_day_at(move |offset| {
-            let i = starts
-                .partition_point(|b| b.top <= offset)
-                .saturating_sub(1);
-            starts.get(i).map_or(0, |b| b.first_day as i32)
-        });
-        app.on_day_end_at(move |offset| {
-            let next = bands.partition_point(|b| b.top <= offset);
-            bands.get(next).map_or(day_count, |b| b.first_day) as i32
-        });
-        app.set_total_height(bottom);
-        app.set_days(ModelRc::from(Rc::new(VecModel::from(days))));
+        model.set_vec(days);
         app.invoke_scroll_to(offset);
     });
     app.invoke_reflow(app.get_grid_width(), app.get_grid_height());
+    windows
 }

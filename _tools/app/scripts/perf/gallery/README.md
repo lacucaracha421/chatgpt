@@ -15,6 +15,7 @@ The repository suite does not build or exercise this Cargo package.
 | Change | Check |
 | --- | --- |
 | Layout or styling | Inspect the affected view |
+| Wheel motion or continuous gallery paging | `--scroll-bench` with a fresh output directory |
 | Home, gallery, inspector, search or navigation | `--desktop-check` with generated media |
 | Keyboard composition, title editing, asset management or playback | `--pc-check` with generated media |
 | Catalog queries, eligibility or real file reads | `--library-check` on an authorized library |
@@ -532,6 +533,25 @@ $restore = Join-Path (Resolve-Path target).Path ("restore-" + [guid]::NewGuid().
 & .\target\release\gallery-native.exe --resume-check $restore | Out-Host
 if ($LASTEXITCODE -or !(Test-Path "$restore/complete.txt")) { throw "Restore check incomplete" }
 ```
+
+## Check wheel motion and continuous paging
+
+Run the native trial with a fresh directory. It creates a local catalog
+with 40 batches of generated thumbnails and makes three passes.
+
+```powershell
+$out = Join-Path (Resolve-Path target).Path ("scroll-" + [guid]::NewGuid().ToString("N"))
+& .\target\release\gallery-native.exe --scroll-bench $out | Out-Host
+if ($LASTEXITCODE) { throw "Scroll benchmark failed" }
+```
+
+Each pass sends ten wheel steps and checks the final 600 logical pixels
+of travel. `wheel.csv` records offsets after rendering. These samples do
+not measure display presentation. Windows reduced motion disables easing.
+The trial then jumps near each batch boundary, checks for scroll drift
+and compares the final date groups with a full layout. In `scroll.csv`,
+`appendUs` measures the UI work to append a batch and `arranged` counts
+items laid out. `waitMs` also includes the trigger delay, query and polling.
 
 ## Sample visible scroll steps
 

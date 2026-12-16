@@ -85,6 +85,10 @@ fn main() -> Result<(), slint::PlatformError> {
     } else {
         app.window().set_size(slint::LogicalSize::new(1280., 800.));
     }
+    if mode == Some("--scroll-bench") {
+        bench::continuous(&app, args.next().expect("fresh benchmark directory").into());
+        return app.run();
+    }
     if matches!(mode, Some("--library" | "--library-check")) {
         let root = PathBuf::from(args.next().expect("absolute library directory"));
         let writable = cfg!(feature = "home-account") && mode == Some("--library");
