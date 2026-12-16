@@ -183,7 +183,11 @@ enum Surface<'a> {
     Glaze([f32; 3], f32),
     Liner(&'a Pixels),
     Solid([f32; 3]),
-    Print(&'a Pixels, bool),
+    Print {
+        image: &'a Pixels,
+        spine: bool,
+        light: f32,
+    },
 }
 
 impl<'a> Frame<'a> {
@@ -340,26 +344,22 @@ impl<'a> Frame<'a> {
                         + 0.04 * (1. - band * 45.).max(0.);
                     sample(tex, u, v, self.tint).map(|c| (c + (255. - c) * sheen) as u8)
                 }
-                Surface::Print(tex, side) => {
+                Surface::Print {
+                    image,
+                    spine,
+                    light,
+                } => {
                     let z = 1. / p.inv_z;
                     let (u, v) = (p.u * z, p.v * z);
-                    let color = sample(tex, u, v, self.tint);
-                    let (s, c) = self.camera.yaw;
-                    let shine = if side {
+                    let color = sample(image, u, v, self.tint);
+                    let s = self.camera.yaw.0;
+                    let shine = if spine {
                         0.13 * (1. - (u - 0.27).abs() * 3.8).max(0.) + 0.025
                     } else {
                         let band = (u + 0.51 * v + s * 0.67 - 1.18).abs();
-                        let groove = (u - 0.039).abs();
                         0.075 * (1. - band * 2.7).max(0.).powi(2)
                             + 0.015 * (1. - v)
                             + 0.028 * (1. - (band - 0.13).abs() * 10.).max(0.).powi(2)
-                            + 0.13 * (1. - (groove - 0.006).abs() * 205.).max(0.)
-                            - 0.135 * (1. - groove * 225.).max(0.)
-                    };
-                    let light = if side {
-                        0.71 + 0.23 * s
-                    } else {
-                        0.94 + 0.06 * c
                     };
                     color.map(|val| (val * light + (255. - val) * shine) as u8)
                 }
@@ -467,45 +467,78 @@ impl<'a> Frame<'a> {
         }
     }
 
-    fn sleeve(&mut self, half: f32, depth: f32, cover: &'a Pixels, sign: f32) {
-        let (w, h) = (half - 0.0085, 0.490);
-        let mut print = Vec::with_capacity(24);
-        for (corner, (sx, sy)) in [(-1., -1.), (1., -1.), (1., 1.), (-1., 1.)]
-            .into_iter()
-            .enumerate()
-        {
-            let radius = if sx < 0. { 0.003 } else { 0.010 };
-            for j in 0..=5 {
-                let (ny, nx) = ((2. + corner as f32 + j as f32 / 5.) * FRAC_PI_2).sin_cos();
-                let x = (w - radius) * sx + radius * nx;
-                let y = (h - radius) * sy + radius * ny;
-                let mut p = self
-                    .camera
-                    .point([x, y, sign * (depth + 0.0001)], [0., 0., sign], 1.);
-                p.u = (sign * x / w + 1.) * 0.5 * p.inv_z;
-                p.v = (y / h + 1.) * 0.5 * p.inv_z;
-                print.push(p);
+    // Return the exact projected fold to the spine. Only the two corners at
+    // the opening have an inset and radius.
+    fn sleeve(
+        &mut self,
+        half: f32,
+        depth: f32,
+        image: Option<&'a Pixels>,
+        side: f32,
+    ) -> [Vertex; 2] {
+        let outer = half - 0.0085;
+        let height = 0.490;
+        let radius = 0.010;
+        let point = |x: f32, y: f32| {
+            let mut p = self
+                .camera
+                .point([x, y, side * (depth + 0.0003)], [0., 0., side], 1.);
+            let u = (x + half) / (outer + half);
+            p.u = if side > 0. { u } else { 1. - u } * p.inv_z;
+            p.v = (0.5 + y / (2. * height)) * p.inv_z;
+            p
+        };
+        let fold = [point(-half, -height), point(-half, height)];
+        let (s, c) = self.camera.yaw;
+        let (js, jc) = self.camera.joint.yaw;
+        let facing = side * (c * jc - s * js);
+        if let Some(image) = image.filter(|_| facing > -0.2) {
+            let mut print = Vec::with_capacity(14);
+            print.push(fold[0]);
+            for (sy, start) in [(-1., -1.), (1., 0.)] {
+                for j in 0..=5 {
+                    let (ny, nx) = ((j as f32 / 5. + start) * FRAC_PI_2).sin_cos();
+                    print.push(point(
+                        outer - radius + radius * nx,
+                        (height - radius) * sy + radius * ny,
+                    ));
+                }
             }
+            print.push(fold[1]);
+            self.face(
+                &print,
+                Surface::Print {
+                    image,
+                    spine: false,
+                    light: 0.94 + 0.06 * facing,
+                },
+            );
         }
-        self.face(&print, Surface::Print(cover, false));
+        fold
     }
 
-    fn hinge(&mut self, half: f32, depth: f32, turn: f32, spine: Option<&'a Pixels>) {
-        // A separate hinge bridges both trays. The print runs from back to
-        // front as viewed from the left, with the film wrapped around it.
+    fn hinge(
+        &mut self,
+        half: f32,
+        depth: f32,
+        turn: f32,
+        spine: &'a Pixels,
+        cover: &'a Pixels,
+        back: Option<&'a Pixels>,
+    ) {
+        // Each end column shares its screen positions and depth with the
+        // adjacent panel, while retaining its own print coordinates.
+        let mut folds = [[Vertex::default(); 2]; 2];
         let column = |camera: &Camera, u: f32| {
             let t = 2. * u - 1.;
             let light = (1. - 0.61 * (1. - (t.abs() - 0.84).abs() * 12.).max(0.))
                 * (1. - 0.16 * (1. - t.abs()));
-            [-1., -0.984, 0.984, 1.].map(|v: f32| {
-                let mut p = camera.point(
+            [-1., -0.980, 0.980, 1.].map(|v: f32| {
+                camera.point(
                     [-half - 0.002 * (1. - t * t), 0.5 * v, depth * t],
                     [-1., 0., t * 0.24],
                     light,
-                );
-                p.u = u * p.inv_z;
-                p.v = (0.5 + v / 1.968) * p.inv_z;
-                p
+                )
             })
         };
         // The tray bevel withdraws from the hinge pin. Wrap a solid flexible
@@ -531,6 +564,9 @@ impl<'a> Frame<'a> {
                 })
             });
             self.camera.joint = joint;
+            let front = side > 0.;
+            folds[usize::from(front)] =
+                self.sleeve(half, depth, if front { Some(cover) } else { back }, side);
             let strip = |inset: f32, rise: f32, light: f32| {
                 [-0.499, 0.499].map(|y| {
                     self.camera.point(
@@ -586,17 +622,30 @@ impl<'a> Frame<'a> {
             }
         }
         self.camera.joint = spine_joint;
-        let mut a = column(&self.camera, 0.);
+        let (s, c) = self.camera.yaw;
+        let (js, jc) = spine_joint.yaw;
+        let paper = Surface::Print {
+            image: spine,
+            spine: true,
+            light: 0.71 + 0.23 * (s * jc + c * js),
+        };
+        let section = |camera: &Camera, step: usize| {
+            let u = step as f32 / 24.;
+            let mut line = column(camera, u);
+            if step == 0 || step == 24 {
+                line[1..3].copy_from_slice(&folds[step / 24]);
+            }
+            for (i, p) in line[1..3].iter_mut().enumerate() {
+                p.u = u * p.inv_z;
+                p.v = i as f32 * p.inv_z;
+            }
+            line
+        };
+        let mut a = section(&self.camera, 0);
         for step in 1..=24 {
-            let b = column(&self.camera, step as f32 / 24.);
+            let b = section(&self.camera, step);
             for j in 0..3 {
-                let surface = if j == 1 {
-                    spine
-                        .map(|p| Surface::Print(p, true))
-                        .unwrap_or(Surface::Plastic)
-                } else {
-                    Surface::Plastic
-                };
+                let surface = if j == 1 { paper } else { Surface::Plastic };
                 self.face(&[a[j], b[j], b[j + 1], a[j + 1]], surface);
             }
             for i in [0, 3] {
@@ -643,6 +692,28 @@ fn sample(tex: &Pixels, u: f32, v: f32, base: [f32; 3]) -> [f32; 3] {
     std::array::from_fn(|i| base[i] + (channel(i) - base[i]) * alpha)
 }
 
+// When there is no spine scan, extend the colors next to the fold.
+// Average a narrow band so small marks do not turn into long streaks.
+fn spine_bleed(cover: &Pixels, shell: Shell) -> Pixels {
+    let mut strip = Pixels::new(1, 128);
+    let base = shell.color();
+    for (row, pixel) in strip.make_mut_bytes().chunks_exact_mut(4).enumerate() {
+        let mut sum = [0.; 3];
+        for j in 0..4 {
+            let v = (row as f32 + (j as f32 + 0.5) / 4.) / 128.;
+            for i in 0..4 {
+                let color = sample(cover, (i as f32 + 0.5) * 0.004, v, base);
+                for c in 0..3 {
+                    sum[c] += color[c];
+                }
+            }
+        }
+        pixel[..3].copy_from_slice(&sum.map(|v| (v / 16.) as u8));
+        pixel[3] = 255;
+    }
+    strip
+}
+
 pub(super) fn render(
     cover: &Pixels,
     spine: Option<&Pixels>,
@@ -670,13 +741,18 @@ pub(super) fn pose(
     let d = 0.5 * shell.depth();
     let turn = opening * FRAC_PI_2;
     let height = (resolution as f32 / ratio.max(1.)).max(8.) as u32;
+    let bleed;
+    let spine = match spine {
+        Some(scan) => scan,
+        None => {
+            bleed = spine_bleed(cover, shell);
+            &bleed
+        }
+    };
     let mut frame = Frame::new(shell, half, angle, height, opening);
     let open = opening > 0.;
     frame.tray(half, d, -1., open);
     if let Some(art) = prints {
-        if frame.camera.yaw.1 < 0.01 {
-            frame.sleeve(half, d, &art.back, -1.);
-        }
         if open && frame.camera.yaw.1 > -0.2 {
             frame.wrap(half, d, shell, &art.spread, false);
             match shell {
@@ -686,16 +762,13 @@ pub(super) fn pose(
         }
     }
     frame.camera.joint = Joint::new(turn, half, 2. * d, -turn);
-    frame.hinge(half, d, turn, spine);
+    frame.hinge(half, d, turn, spine, cover, prints.map(|p| &p.back));
     if open {
         frame.inner_hinge(half, d);
     }
     frame.camera.joint = Joint::new(turn, half, 2. * d, -2. * turn);
     frame.tray(half, d, 1., open);
     let front = (angle.to_radians() - 2. * turn).cos();
-    if front > -0.2 {
-        frame.sleeve(half, d, cover, 1.);
-    }
     if open && front < 0.2 {
         if let Some(art) = prints {
             frame.wrap(half, d, shell, &art.spread, true);
