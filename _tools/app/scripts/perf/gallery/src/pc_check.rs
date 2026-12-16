@@ -444,6 +444,15 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
     };
     let first = folders()[0].id.clone();
     let second = folders()[1].id.clone();
+    // A permanently open fixture writer would mask the Windows WAL cleanup
+    // lock. Navigate as the last background writer closes in an edit session.
+    #[cfg(windows)]
+    let (session, closing) = {
+        let session = super::home_notes::Editor::for_assets(&root).unwrap();
+        let closing = std::thread::spawn(move || drop(db));
+        delay(50).await;
+        (session, closing)
+    };
     // Two clicks before the first callback runs must show the last folder.
     for y in [283., 317.] {
         super::desktop_check::click(app, 76., y, slint::platform::PointerEventButton::Left);
@@ -452,6 +461,14 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
     assert_eq!(app.get_folder_id(), second);
     assert_eq!(app.get_total(), 1);
     assert!(app.get_listing_error().is_empty());
+    #[cfg(windows)]
+    let db = {
+        closing.join().unwrap();
+        let db = rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
+        db.execute_batch("SELECT count(*) FROM assets;").unwrap();
+        drop(session);
+        db
+    };
     app.invoke_navigate(0);
     wait_for(app, "return to all", || {
         !app.get_loading() && app.get_total() == 2

@@ -63,19 +63,36 @@ pub struct Account {
 }
 
 pub struct Editor {
-    #[cfg(feature = "home-account")]
-    pub(crate) inner: app_lib::library::MemoEditor,
+    // On Windows the last writer tries to remove the guarded WAL files on close,
+    // blocking folder reads during deletion retries. Keep the validated reader
+    // idle (no transaction) until the editor is dropped. The mutex makes it Sync.
+    #[cfg(all(feature = "home-account", windows))]
+    _reader: std::sync::Mutex<rusqlite::Connection>,
     #[cfg(feature = "home-account")]
     _guards: Vec<std::fs::File>,
+    #[cfg(feature = "home-account")]
+    pub(crate) inner: app_lib::library::MemoEditor,
 }
 
 impl Editor {
     #[cfg(feature = "home-account")]
     pub(crate) fn for_assets(root: &std::path::Path) -> Option<Self> {
         let (db, guards) = super::library::account_connection(root)?;
+        Self::from_reader(root, db, guards)
+    }
+
+    #[cfg(feature = "home-account")]
+    fn from_reader(
+        root: &std::path::Path,
+        db: rusqlite::Connection,
+        guards: Vec<std::fs::File>,
+    ) -> Option<Self> {
         let inner = app_lib::library::MemoEditor::open(root, &db)?;
+        debug_assert!(db.is_autocommit());
         Some(Self {
             inner,
+            #[cfg(windows)]
+            _reader: std::sync::Mutex::new(db),
             _guards: guards,
         })
     }
@@ -124,14 +141,7 @@ pub fn account(
         .then(|| app_lib::library::home::album_origin(&db))
         .flatten();
     let editor = if edit {
-        writer.or_else(|| {
-            app_lib::library::MemoEditor::open(root, &db).map(|inner| {
-                std::sync::Arc::new(Editor {
-                    inner,
-                    _guards: guards,
-                })
-            })
-        })
+        writer.or_else(|| Editor::from_reader(root, db, guards).map(std::sync::Arc::new))
     } else {
         None
     };
