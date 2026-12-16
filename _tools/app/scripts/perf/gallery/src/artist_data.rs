@@ -14,6 +14,7 @@ pub struct Flags {
     pub hidden: bool,
     pub reposter: bool,
     pub recent_count: u32,
+    pub last_saved_at: Option<String>,
 }
 
 #[cfg(not(feature = "home-account"))]
@@ -27,7 +28,7 @@ pub struct Hub {
     pub unknown_none: u32,
     pub unknown_source: u32,
     pub source_fillable: u32,
-    pub merges: Vec<(String, String)>,
+    pub merges: Vec<(String, String, String, bool)>,
 }
 
 #[cfg(feature = "home-account")]

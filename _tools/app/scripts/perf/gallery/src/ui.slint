@@ -752,6 +752,7 @@ export component Trial inherits Window {
     callback cached-original(int) -> bool;
     in property <int> full-decodes;
     in property <int> loaded: -1;
+    changed loaded => { if root.loaded >= 0 && root.post-mode { ArtistHub.revisit-loaded(root.loaded); } }
     in property <int> unique-thumbs;
     in property <int> thumb-decodes;
     in property <bool> failed;
@@ -1488,7 +1489,7 @@ export component Trial inherits Window {
     artist-strip := ArtistStrip {
         x: grid.x; y: 52px; width: grid.width;
         visible: root.area == 1 && root.grid-visible && !root.private-mode;
-        height: self.visible ? 48px : 0px;
+        height: self.visible ? 48px + self.revisit-height : 0px;
     }
     tag-bar := TagFilters {
         visible: root.show-tag && root.grid-visible;

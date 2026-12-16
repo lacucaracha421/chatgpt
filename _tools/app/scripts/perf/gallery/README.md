@@ -425,10 +425,17 @@ FFmpeg. Temporary drops and same-post previews do not offer this command.
 
 The 작가 overview separates main, other, single-image, hidden and reposting
 artists. Open an artist's menu for account statistics, renaming, pinning,
-visibility, repost status and merging. 주요 작가 기준 controls the total and
-recent thresholds. The cleanup actions review possible merges or show
-unattributed assets. Source-based assignment confirms the eligible count
-again at save time. The rating filter suppresses unfiltered management data.
+visibility, repost status and merging. Outside the main shelf, sort by name,
+latest save or image count. 작가 설정 controls the total and recent thresholds.
+Its excluded folder list applies immediately to the selected folder and
+its descendants. Files stay in place. Close the list to refresh the overview.
+Filter merge suggestions by handle, name or uncertain matches. Source-based
+assignment confirms the eligible count again at save time. The rating
+filter suppresses unfiltered management data.
+
+When available, 다시보기 on the artist page shows saves from this date in
+an earlier year and images unseen for over a year. Open a thumbnail to
+browse its set and close the viewer to return to the artist.
 
 In an editable library with the rating filter off, right-click a folder
 and choose 시리즈로 등록. Use 시리즈 설정 to change automatic classification,
@@ -437,6 +444,19 @@ a character or group to edit it. Drag siblings of the same kind to reorder
 them. In character settings, open a reference in the viewer and close it
 to return. Moving to another series and converting a character to a folder
 show a preview before saving. Conversion also requires the character name.
+
+In a child folder menu, 캐릭터로 만들기 offers a new or existing character,
+an optional portrait, descendant inclusion and folder cleanup. Under a
+series, 그룹으로 정리 previews the destination and affected assets. When
+converting a top-level series to a container, choose a child series for
+each character. Review the shared images and any loss of references or
+automatic recognition before applying. A child series created during
+selection remains available even if you cancel conversion.
+
+Open 자동 태그 이름 in character settings to unlink a name or restore a
+previously removed link. Review the affected recommendations before
+unlinking. In 미정리, open a suggested character to register it, merge it
+with an existing character, postpone it for this visit or ignore the tag.
 
 Within a series, choose 시리즈 관리 from the image menu or the selection
 bar to create a manual character, add references, set a character portrait
@@ -654,7 +674,9 @@ With `home-account`, the PC check uses a disposable catalog for folder and
 album drops, importing a generated file and creating an empty album.
 The same check registers a series, creates and groups characters, opens
 a reference, restores an excluded item, moves an image to 기타, promotes
-it and tests creation and link removal from the picker.
+it and tests creation and link removal from the picker. It also previews
+a container conversion, unlinks and restores a tag, toggles folder
+exclusion and opens the artist anniversary viewer.
 Verify a physical Explorer drag separately.
 
 ## Check restore and optional audio

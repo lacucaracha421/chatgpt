@@ -773,11 +773,20 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
         .iter()
         .any(|a| a.name == "새 앨범" && a.count == 0));
     println!("Folder drag, file import and empty album creation passed");
+    // Backdate the generated fixture only, so rediscovery has a real anniversary.
+    db.execute_batch(
+        "CREATE TEMP TABLE original_dates AS SELECT id,collected_at FROM assets;
+        UPDATE assets SET collected_at=strftime('%Y-%m-%dT03:00:00Z','now','localtime','-4 years');
+        UPDATE assets SET creator_name='가을',creator_handle='artist2',
+            collected_at=strftime('%Y-%m-%dT03:00:00Z','now','localtime','-1 year')
+            WHERE id IN (SELECT asset_id FROM asset_artist_scope WHERE scope_ref='unknown:none');",
+    )
+    .unwrap();
     app.invoke_navigate(1);
     wait_for(app, "artist hub", || !app.get_places_loading()).await;
     let hub = app.global::<super::ArtistHub>();
     assert!(hub.get_editable());
-    let row = hub.get_artists().row_data(0).unwrap();
+    let row = hub.get_artists().iter().find(|v| v.count == 2).unwrap();
     hub.invoke_edit(row.clone());
     wait_for(app, "artist profile", || {
         hub.get_profile().contains("artist")
@@ -795,6 +804,66 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
         hub.get_problem()
     );
     capture(app, &folder.join("artist-pinned.jpg"));
+    hub.invoke_change(5);
+    assert_eq!(app.get_places().row_data(0).unwrap().name, "가을");
+    hub.invoke_sort_by(2);
+    assert_eq!(app.get_places().row_data(0).unwrap().count, 2);
+    wait_for(app, "sorted artist covers", || {
+        app.get_places()
+            .iter()
+            .all(|a| a.covers.iter().any(|image| image.size().width > 0))
+    })
+    .await;
+    capture(app, &folder.join("artist-sort.jpg"));
+    hub.invoke_ask("pairs".into());
+    hub.invoke_pair_filter(1);
+    assert_eq!(hub.get_pair_indices().row_count(), 0);
+    hub.invoke_pair_filter(3);
+    assert_eq!(hub.get_pair_indices().row_count(), 1);
+    capture(app, &folder.join("artist-filters.jpg"));
+    hub.invoke_close();
+    hub.invoke_ask("exclusions".into());
+    wait_for(app, "artist folders", || !hub.get_exclusion_busy()).await;
+    assert!(
+        hub.get_exclusions().iter().any(|f| f.id == second),
+        "{}",
+        hub.get_problem()
+    );
+    for expected in [true, false] {
+        hub.invoke_exclusion_toggle(second.clone());
+        wait_for(app, "artist exclusion", || {
+            !hub.get_exclusion_busy() && !hub.get_saving()
+        })
+        .await;
+        assert!(
+            hub.get_exclusions()
+                .iter()
+                .any(|f| f.id == second && f.hidden == expected),
+            "{}",
+            hub.get_problem()
+        );
+        if expected {
+            capture(app, &folder.join("artist-exclusions.jpg"));
+        }
+    }
+    hub.invoke_close();
+    delay(60).await;
+    wait_for(app, "exclusion refresh", || !app.get_places_loading()).await;
+    let author = hub.get_artists().iter().find(|v| v.count == 2).unwrap();
+    hub.invoke_visit(author.id, author.name);
+    wait_for(app, "artist rediscovery", || {
+        !app.get_loading() && hub.get_anniversary().row_count() > 0
+    })
+    .await;
+    capture(app, &folder.join("rediscovery.jpg"));
+    hub.invoke_revisit(true, 0);
+    wait_for(app, "anniversary viewer", || {
+        app.get_post_mode() && app.get_loaded() == 0
+    })
+    .await;
+    app.invoke_close_viewer();
+    assert!(!app.get_post_mode());
+    db.execute_batch("UPDATE assets SET collected_at=(SELECT collected_at FROM original_dates WHERE id=assets.id)").unwrap();
     app.invoke_navigate(0);
     wait_for(app, "return to folders", || {
         !app.get_loading() && app.get_folders_ready()
@@ -1015,7 +1084,7 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     manager.invoke_open(
         false,
         id.clone(),
-        folder_row.name,
+        folder_row.name.clone(),
         "".into(),
         "".into(),
         false,
@@ -1185,6 +1254,38 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     capture(app, &folder.join("discovery.jpg"));
     app.invoke_navigate_back();
     assert!(!d.get_open());
+    review_db.execute("INSERT INTO character_target_tagger_tags(target_id,tag) VALUES(?1,'willow_(reverse:1999)')", [first.id.as_str()]).unwrap();
+    hub.invoke_edit(hub.get_members().iter().find(|r| r.id == first.id).unwrap());
+    hub.invoke_tag_action("open".into(), -1);
+    wait_for(app, "tag links", || !hub.get_tag_loading()).await;
+    assert_eq!(
+        hub.get_linked_tags().row_count(),
+        1,
+        "{}",
+        hub.get_problem()
+    );
+    capture(app, &folder.join("tag-links.jpg"));
+    hub.invoke_tag_action("unlink".into(), 0);
+    if hub.get_confirm_tag() == 0 {
+        hub.invoke_tag_action("confirm".into(), 0);
+    }
+    wait_for(app, "tag unlinked", || !hub.get_tag_loading()).await;
+    assert_eq!(
+        hub.get_excluded_tags().row_count(),
+        1,
+        "{}",
+        hub.get_problem()
+    );
+    hub.invoke_tag_action("relink".into(), 0);
+    wait_for(app, "tag restored", || !hub.get_tag_loading()).await;
+    assert_eq!(
+        hub.get_linked_tags().row_count(),
+        1,
+        "{}",
+        hub.get_problem()
+    );
+    hub.invoke_tag_action("close".into(), -1);
+    hub.invoke_close();
 
     let actions = app.global::<super::AssetActions>();
     let rows = || slint::ModelRc::new(slint::VecModel::from(vec![0i32]));
@@ -1285,6 +1386,48 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     assert!(actions.get_op().is_empty(), "{}", actions.get_problem());
     assert_eq!(app.get_total(), 0);
 
+    manager.invoke_open(
+        false,
+        id.clone(),
+        folder_row.name.clone(),
+        "".into(),
+        "".into(),
+        false,
+        false,
+        40.,
+        200.,
+    );
+    manager.invoke_action("container".into());
+    wait_for(app, "container preview", || !manager.get_converting()).await;
+    assert_eq!(manager.get_op(), "container");
+    let targets = manager.get_convert_rows().row_count();
+    assert!(targets > 0, "{}", manager.get_problem());
+    manager.invoke_convert("destination".into(), 0);
+    manager.set_child_name("새 시리즈".into());
+    capture(app, &folder.join("container-destination.jpg"));
+    manager.invoke_convert("child".into(), -1);
+    wait_for(app, "conversion destination", || {
+        !manager.get_converting() && !manager.get_saving() && app.get_folders_ready()
+    })
+    .await;
+    assert!(
+        manager.get_problem().is_empty(),
+        "{}",
+        manager.get_problem()
+    );
+    for i in 1..targets {
+        manager.invoke_convert("destination".into(), i as i32);
+        manager.invoke_convert("choose".into(), 0);
+    }
+    wait_for(app, "conversion effects", || !manager.get_converting()).await;
+    assert!(manager.get_convert_ready(), "{}", manager.get_problem());
+    capture(app, &folder.join("container-preview.jpg"));
+    manager.invoke_cancel();
+    assert!(app
+        .get_folders()
+        .iter()
+        .any(|f| f.series && f.name == "새 시리즈"));
+    assert_eq!(app.get_series_id(), id);
     let parent = app
         .get_folders()
         .iter()

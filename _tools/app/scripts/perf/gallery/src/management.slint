@@ -21,6 +21,26 @@ export global Management {
     in-out property <length> menu-y;
     in-out property <[string]> paths;
     in-out property <[string]> ids;
+    in property <bool> can-container;
+    in property <bool> can-character;
+    in property <bool> can-group;
+    in property <bool> converting;
+    in property <bool> convert-ready;
+    in property <int> convert-version;
+    in property <[string]> convert-rows;
+    in property <string> summary;
+    in property <bool> recursive;
+    in-out property <bool> cleanup;
+    in property <string> destination;
+    in property <string> link;
+    in property <bool> allow-child;
+    in property <string> picking;
+    in-out property <string> child-name;
+    in property <[image]> photos;
+    in property <int> photo-page;
+    in property <int> photo-count;
+    in-out property <int> cover;
+    callback convert(string,int);
     callback open(bool,string,string,string,string,bool,bool,length,length);
     callback new-series(string);
     callback action(string);
@@ -59,6 +79,134 @@ component Appearance inherits Rectangle {
     }
 }
 
+component ConvertText inherits Text {
+    x:20px; height:30px;
+    color:Graphite.ink; font-size:Graphite.body; vertical-alignment:center; overflow:elide;
+}
+component ConvertAction inherits Action {
+    height:34px; busy:Management.converting;
+}
+component ConvertField inherits Rectangle {
+    in-out property <string> value;
+    in property <string> hint;
+    callback shortcut(KeyEvent)->EventResult;
+    height:36px; border-radius:Graphite.control-radius;
+    border-color:entry.has-focus ? Graphite.focus : Graphite.strong; border-width:1px; background:Graphite.bg;
+    TouchArea {clicked=>{entry.focus();}}
+    if root.value=="":Text {x:10px; text:root.hint; color:Graphite.muted; vertical-alignment:center;}
+    entry:=TextInput {
+        x:10px; width:parent.width - 20px; text<=>root.value; read-only:Management.converting;
+        color:Graphite.ink; single-line:true; vertical-alignment:center; accessible-label:root.hint;
+        selection-foreground-color:Graphite.on-accent; selection-background-color:Graphite.accent;
+        key-pressed(e)=>{
+            if self.preedit-text!="" && (e.text==Key.Escape || e.text==Key.Return){return accept;}
+            return root.shortcut(e);
+        }
+    }
+}
+component Conversion inherits Rectangle {
+    callback shortcut(KeyEvent)->EventResult;
+    private property <bool> character:Management.op=="make-character";
+    private property <bool> group:Management.op=="organize-group";
+    private property <bool> picking:Management.picking!="";
+    private property <bool> child:picking && Management.picking=="destination" && Management.allow-child;
+    private property <string> title:picking ? (Management.picking=="link" ? "연결 대상" : "시리즈 고르기") :
+        character ? "한 캐릭터 폴더 정리" : group ? "그룹으로 정리" : "분류함으로 바꾸기";
+    private property <length> scroll;
+    changed picking=>{scroll=0px;}
+    background:Graphite.panel; border-width:1px; border-color:Graphite.strong; border-radius:Graphite.dialog-radius;
+    TouchArea {scroll-event(_)=>{return accept;}}
+    ConvertText {y:16px; width:parent.width - 40px; text:root.title+"   ·   "+Management.name; font-size:Graphite.heading; font-weight:600;}
+    if !root.picking && root.character: Rectangle {
+        x:20px;y:54px;width:parent.width - 40px;height:parent.height - 150px;
+        private property <length> half:(self.width - 8px)/2;
+        ConvertAction {
+            x:0px;y:0px;width:parent.half; label:"시리즈   "+(Management.destination!=""?Management.destination:"고르기")+"   ›";
+            background:Graphite.control;
+            trigger=>{Management.convert("destination",0);} shortcut(e)=>{root.shortcut(e)}
+        }
+        ConvertAction {
+            x:parent.half + 8px;y:0px;width:parent.half;label:"연결 대상   "+(Management.link==""?"새 캐릭터":Management.link)+"   ›";
+            background:Graphite.control;enabled:Management.destination!="";
+            trigger=>{Management.convert("link",0);} shortcut(e)=>{root.shortcut(e)}
+        }
+        if Management.link=="":ConvertField {
+            x:0px;y:44px;width:parent.width;value<=>Management.value;hint:"캐릭터 이름";shortcut(e)=>{root.shortcut(e)}
+        }
+        ConvertAction {
+            x:0px;y:88px;width:parent.half;label:(Management.recursive?"✓   ":"")+"하위 폴더 포함";checkable:true;active:Management.recursive;
+            trigger=>{Management.convert("recursive",0);} shortcut(e)=>{root.shortcut(e)}
+        }
+        ConvertAction {
+            x:parent.half + 8px;y:88px;width:parent.half;label:(Management.cleanup?"✓   ":"")+"전환 후 기존 폴더 정리";checkable:true;active:Management.cleanup;
+            trigger=>{Management.cleanup=!Management.cleanup;} shortcut(e)=>{root.shortcut(e)}
+        }
+        ConvertText {x:0px;y:128px;width:parent.width;text:Management.summary;}
+        ConvertText {x:0px;y:156px;width:parent.width;color:Graphite.secondary;font-size:Graphite.label;
+            text:Management.cleanup?"직접 소속 파일을 시리즈로 옮겨요. 하위 폴더나 파일이 남으면 폴더를 유지해요.":"기존 폴더를 유지해요.";}
+        if Management.link=="" && Management.photo-count>0:Rectangle {
+            x:0px;y:192px;width:parent.width;height:max(36px,parent.height - 192px);clip:true;
+            ConvertText {x:0px;y:0px;width:parent.width - 148px;text:"대표 이미지   ·   "+(Management.cover>=0?"선택됨":"선택 사항");}
+            ConvertAction {x:parent.width - 146px;y:0px;width:42px;label:"‹";accessible-label:"이전 이미지";enabled:Management.photo-page>0;
+                trigger=>{Management.convert("page",Management.photo-page - 1);}shortcut(e)=>{root.shortcut(e)}}
+            ConvertText {x:parent.width - 104px;y:2px;width:62px;horizontal-alignment:center;text:(Management.photo-page+1)+" / "+ceil(Management.photo-count/12);}
+            ConvertAction {x:parent.width - 42px;y:0px;width:42px;label:"›";accessible-label:"다음 이미지";enabled:(Management.photo-page+1)*12<Management.photo-count;
+                trigger=>{Management.convert("page",Management.photo-page+1);}shortcut(e)=>{root.shortcut(e)}}
+            for photo[i] in Management.photos:Rectangle {
+                private property <int> idx:Management.photo-page*12+i;
+                x:mod(i,6)*(self.width+6px);y:42px+floor(i/6)*(self.height+6px);
+                width:(parent.width - 30px)/6;height:max(1px,(parent.height - 48px)/2);
+                background:Graphite.bg;border-radius:Graphite.mark-radius;clip:true;
+                Image {source:photo;image-fit:contain;}
+                Rectangle {border-width:2px;border-color:parent.idx==Management.cover?Graphite.accent:transparent;border-radius:Graphite.mark-radius;}
+                TouchArea {enabled:!Management.converting && photo.width>0;mouse-cursor:pointer;
+                    accessible-role:button;accessible-label:"대표 이미지 "+(parent.idx+1);
+                    clicked=>{Management.cover=Management.cover==parent.idx ? -1 : parent.idx;}}
+            }
+        }
+    }
+    if !root.picking && !root.character:ConvertText {
+        y:54px;width:parent.width - 40px;height:root.group?parent.height - 154px:58px;vertical-alignment:top;wrap:char-wrap;text:Management.summary;
+    }
+    if root.picking || (!root.character && !root.group):Rectangle {
+        x:20px;y:root.picking?54px:116px;width:parent.width - 40px;
+        height:parent.height - self.y - (root.child?152px:100px);clip:true;
+        private property <length> limit:max(0px,Management.convert-rows.length*38px - self.height);
+        TouchArea {
+            scroll-event(e)=>{root.scroll=clamp(root.scroll - e.delta-y,0px,parent.limit);return accept;}
+            for line[i] in Management.convert-rows:ConvertAction {
+                x:0px;y:i*38px - root.scroll;width:parent.width - 6px;label:line;
+                trigger=>{Management.convert(root.picking?"choose":"destination",i);}shortcut(e)=>{root.shortcut(e)}
+            }
+        }
+        if limit>0px:Rectangle {
+            x:parent.width - 3px;width:3px;height:max(15px,parent.height*parent.height/(Management.convert-rows.length*38px));
+            y:root.scroll/parent.limit*(parent.height - self.height);background:Graphite.border-hover;
+        }
+    }
+    if root.child: Rectangle {
+        x:20px;width:parent.width - 40px;height:38px;y:parent.height - 144px;
+        ConvertField {x:0px;width:parent.width - 160px;hint:"새 하위 시리즈 이름";value<=>Management.child-name;shortcut(e)=>{root.shortcut(e)}}
+        ConvertAction {x:parent.width - 150px;width:150px;label:"시리즈 만들기";enabled:Management.child-name!="";
+            trigger=>{Management.convert("child",0);}shortcut(e)=>{root.shortcut(e)}}
+    }
+    ConvertText {
+        y:parent.height - 100px;width:parent.width - 40px;height:44px;wrap:char-wrap;color:Management.problem!=""?Graphite.danger:Graphite.muted;
+        text:Management.problem!=""?Management.problem:Management.converting?(Management.saving?"저장 중…":"미리보기 확인 중…"):
+            root.child ? "여기서 만든 하위 시리즈는 전환을 취소해도 그대로 남아요." : "";
+    }
+    if !root.picking && Management.problem!="":ConvertAction {
+        x:20px;y:parent.height - 50px;width:156px;label:"미리보기 다시 확인";trigger=>{Management.convert("retry",0);}shortcut(e)=>{root.shortcut(e)}
+    }
+    Action {x:parent.width - (root.picking?110px:276px);y:parent.height - 50px;width:90px;height:34px;label:root.picking?"뒤로":"취소";busy:Management.saving;
+        trigger=>{if root.picking {Management.convert("back",-1);}else{Management.cancel();}}shortcut(e)=>{root.shortcut(e)}}
+    if !root.picking:ConvertAction {
+        x:parent.width - 176px;y:parent.height - 50px;width:156px;label:root.character?"캐릭터로 전환":root.title;active:true;
+        enabled:Management.convert-ready && (!root.character || Management.link!="" || Management.value!="");
+        trigger=>{Management.submit();}shortcut(e)=>{root.shortcut(e)}
+    }
+}
+
 export component ManagementLayer inherits Rectangle {
     callback privacy();
     private property <string> op: Management.op;
@@ -70,17 +218,22 @@ export component ManagementLayer inherits Rectangle {
         op == "container" ? "분류함으로 쓰기" : op == "uncontainer" ? "분류함 해제" : op == "pin" ? "고정" : "고정 해제";
     private property <[string]> actions: Management.album ? ["create","rename","appearance","move","delete"] :
         Management.container ? ["uncontainer",Management.pinned ? "unpin" : "pin","create","rename","appearance","move","delete"] :
-        Management.top && !Management.series ? ["register","container",Management.pinned ? "unpin" : "pin","create","rename","appearance","move","delete"] :
+        Management.can-container ? [Management.series ? "series" : "register","container",Management.pinned ? "unpin" : "pin","create","rename","appearance","move","delete"] :
+        Management.can-group ? ["register","make-character","organize-group",Management.pinned ? "unpin" : "pin","create","rename","appearance","move","delete"] :
+        Management.can-character ? ["register","make-character",Management.pinned ? "unpin" : "pin","create","rename","appearance","move","delete"] :
         [Management.series ? "series" : "register",Management.pinned ? "unpin" : "pin","create","rename","appearance","move","delete"];
     private property <int> cursor;
     private property <int> choice: -1;
     private property <length> scroll;
     private property <bool> pinning: (op == "pin" || op == "unpin") && Management.saving;
+    private property <bool> conversion: op == "make-character" || op == "organize-group" || op == "container";
     background: op == "menu" || pinning ? transparent : #00000055;
     function key(e:KeyEvent) -> EventResult {
         if e.text == Key.F8 {privacy();return accept;}
         if Management.saving {return accept;}
+        if conversion && Management.picking != "" && e.text == Key.Escape {Management.convert("back",-1);return accept;}
         if e.text == Key.Escape {Management.cancel();return accept;}
+        if conversion {return reject;}
         if op == "menu" {
             if e.text == Key.UpArrow {cursor = max(0,cursor - 1);}
             if e.text == Key.DownArrow {cursor = min(actions.length - 1,cursor + 1);}
@@ -127,14 +280,20 @@ export component ManagementLayer inherits Rectangle {
             if item == "delete": Rectangle {y: -4px; height: 1px; background: Graphite.strong;}
             label := Text {
                 x: 9px; color: item == "delete" ? Graphite.danger : Graphite.ink; vertical-alignment: center;
-                text: item == "register" ? "시리즈로 등록" : item == "series" ? "시리즈 열기" : item == "create" ? root.child : item == "rename" ? "이름 바꾸기" : item == "move" ? root.noun + " 이동" :
+                text: item == "make-character" ? "캐릭터로 만들기" : item == "organize-group" ? "그룹으로 정리" :
+                    item == "register" ? "시리즈로 등록" : item == "series" ? "시리즈 열기" : item == "create" ? root.child : item == "rename" ? "이름 바꾸기" : item == "move" ? root.noun + " 이동" :
                     item == "appearance" ? "아이콘과 색상" : item == "delete" ? "삭제" : item == "pin" ? "고정" :
                     item == "unpin" ? "고정 해제" : item == "container" ? "분류함으로 쓰기" : "분류함 해제";
             }
             TouchArea {mouse-cursor: pointer; moved => {root.cursor = i;} clicked => {Management.action(item);}}
         }
     }
-    if root.op != "menu" && !root.pinning: Rectangle {
+    if root.conversion: Conversion {
+        width:min(672px,parent.width - 32px);
+        height:min(parent.height - 24px, root.op=="organize-group" ? 390px : root.op=="make-character" ? 594px : 500px);
+        shortcut(e)=>{root.key(e)}
+    }
+    if root.op != "menu" && !root.pinning && !root.conversion: Rectangle {
         width: 420px; height: root.op == "appearance" || root.op == "move" ? 442px : 222px;
         background: Graphite.panel; border-radius: Graphite.dialog-radius; border-color: Graphite.strong; border-width: 1px;
         TouchArea {scroll-event(_) => {return accept;}}

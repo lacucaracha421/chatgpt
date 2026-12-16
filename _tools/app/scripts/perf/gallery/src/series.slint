@@ -53,6 +53,15 @@ export global SeriesHub {
     in-out property <SeriesCard> target;
     in property <[SeriesOption]> suggestions;
     in property <string> suggested-tag;
+    in property <int> proposal-count;
+    in property <int> postponed;
+    in property <bool> show-proposals;
+    in property <bool> tag-loading;
+    in property <int> confirm-tag;
+    in property <[SeriesOption]> linked-tags;
+    in property <[string]> excluded-tags;
+    callback tag-action(string,int);
+    callback proposal-action(string,int);
     callback suggest(int);
     callback extras-scope(string);
     callback arrived();
@@ -138,13 +147,14 @@ export component SeriesShelf inherits Rectangle {
     function open(index:int, edit:bool) {
         if !ready || index < 0 || index >= SeriesHub.cards.length {return;}
         let item = SeriesHub.cards[index];
-        if edit {SeriesHub.edit(item);}
+        if item.kind=="proposal" {SeriesHub.proposal-action("open",index);}
+        else if edit {SeriesHub.edit(item);}
         else {SeriesHub.select(item.kind,item.id);}
     }
     pure function siblings(a:int,b:int) -> bool {
         if !SeriesHub.editable || min(a,b)<0 || max(a,b)>=SeriesHub.cards.length {return false;}
         let item = SeriesHub.cards[a];
-        return item.kind != "extras" && item.kind == SeriesHub.cards[b].kind && item.group-id == SeriesHub.cards[b].group-id;
+        return item.kind != "proposal" && item.kind != "extras" && item.kind == SeriesHub.cards[b].kind && item.group-id == SeriesHub.cards[b].group-id;
     }
     function point(i:int) {
         cursor = clamp(i,0,max(0,SeriesHub.cards.length - 1));
@@ -245,7 +255,12 @@ export component SeriesShelf inherits Rectangle {
                     background:Graphite.bg.with-alpha(0.82); border-radius:Graphite.mark-radius;
                     total := Text {text:item.count + "장"; color:Graphite.ink; font-size:Graphite.meta; horizontal-alignment:center; vertical-alignment:center;}
                 }
-                if marked && item.kind != "extras": Rectangle {
+                if item.kind == "proposal": Rectangle {
+                    x:5px; y:5px; width:44px; height:22px;
+                    background:Graphite.accent; border-radius:Graphite.mark-radius;
+                    Text {text:"제안"; color:Graphite.on-accent; horizontal-alignment:center; vertical-alignment:center; font-size:Graphite.meta;}
+                }
+                if marked && item.kind != "extras" && item.kind != "proposal": Rectangle {
                     x:96px; y:4px; width:32px; height:30px; background:Graphite.bg; border-radius:Graphite.control-radius;
                     Path {
                         width:16px; height:16px; viewbox-width:16; viewbox-height:16;
@@ -303,7 +318,24 @@ export component SeriesShelf inherits Rectangle {
     }
     Rectangle {
         y:parent.height - 40px; height:40px; clip:true;
-        private property <length> step:min(104px,max(0px,(self.width - (root.current.id != "" && root.current.kind != "extras" ? 120px : 24px))/5));
+        private property <bool> proposals:root.current.id=="" && SeriesHub.editable && (SeriesHub.proposal-count>0 || SeriesHub.postponed>0);
+        private property <length> extra:proposals ? (SeriesHub.postponed>0 ? 202px : 112px) : root.current.id != "" && root.current.kind != "extras" ? 96px : 0px;
+        private property <length> step:min(104px,max(0px,(self.width - self.extra - 24px)/5));
+        if proposals:SeriesButton {
+            x:parent.width - parent.extra - 12px;y:5px;width:112px;enabled:root.ready && SeriesHub.proposal-count>0;
+            label:SeriesHub.show-proposals && !root.folded ? "제안 숨기기" : "제안 보기  "+SeriesHub.proposal-count;
+            trigger=>{
+                if !root.folded || !SeriesHub.show-proposals {SeriesHub.proposal-action("toggle",-1);}
+                root.folded=false;
+            }
+            shortcut(e)=>{root.shortcut(e)}
+        }
+        if proposals && SeriesHub.postponed>0:SeriesButton {
+            x:parent.width - 100px;y:5px;width:88px;enabled:root.ready;
+            label:"보류  "+SeriesHub.postponed;
+            trigger=>{SeriesHub.proposal-action("resume",-1);root.folded=false;}
+            shortcut(e)=>{root.shortcut(e)}
+        }
         for item[i] in [
             {id:"all",name:"전체",count:SeriesHub.total},
             {id:"unclassified",name:"미정리",count:SeriesHub.unclassified},
@@ -487,9 +519,11 @@ export component SeriesDialog inherits Rectangle {
     private property <int> ref-index:-1;
     private property <string> destination-name;
     private property <string> draft-name;
+    private property <string> edited-name;
+    private property <bool> tag-return;
     private property <bool> has-selection:SeriesHub.selection-count>0;
     private property <string> group-id:SeriesHub.current.kind == "group" ? SeriesHub.current.id : "";
-    private property <string> title:character ? "캐릭터 설정" : group ? "그룹 편집" : series ? "시리즈 설정" :
+    private property <string> title:op=="tags" ? "자동 태그 이름" : op=="proposal" ? item.name : character ? "캐릭터 설정" : group ? "그룹 편집" : series ? "시리즈 설정" :
         op == "register" ? "시리즈 등록" : op == "unregister" ? "시리즈 등록 해제" :
         op == "selection" ? "선택한 이미지 " + SeriesHub.selection-count + "장" :
         op == "group-create" ? "그룹 만들기" : op == "group-delete" ? "그룹 해제" :
@@ -505,6 +539,7 @@ export component SeriesDialog inherits Rectangle {
     background:#00000080;
     function dismiss() {
         if SeriesHub.saving {return;}
+        if op=="tags" {SeriesHub.tag-action(SeriesHub.confirm-tag>=0?"cancel":"close",-1);return;}
         if checking {SeriesHub.clear-preview(); SeriesHub.ask(SeriesHub.origin);return;}
         SeriesHub.close();root.finished();
     }
@@ -559,7 +594,8 @@ export component SeriesDialog inherits Rectangle {
         return accept;
     }
     function reset() {
-        field.text = settings ? item.name : op == "description" ? item.description : op=="manual" ? draft-name : "";
+        field.text = character && tag-return ? edited-name : settings ? item.name : op == "description" ? item.description : op=="manual" ? draft-name : "";
+        if character {tag-return=false;}
         scroll = 0px; cursor = -1;
         if input && writable {field.focus();} else {keys.focus();}
     }
@@ -576,7 +612,7 @@ export component SeriesDialog inherits Rectangle {
     panel := Rectangle {
         visible:!root.checking;
         width:min(550px,root.width - 32px);
-        height:min(root.height - 24px,root.choosing ? 494px : root.character ? 452px :
+        height:min(root.height - 24px,root.op=="tags" ? 408px : root.op=="proposal" ? 370px : root.choosing ? 494px : root.character ? 452px :
             root.selection ? 328px : root.series ? 354px : root.group ? 260px :
             root.op == "convert" ? 306px : root.confirm ? 256px : 230px);
         border-radius:Graphite.dialog-radius; border-width:1px; border-color:Graphite.strong;
@@ -654,6 +690,69 @@ export component SeriesDialog inherits Rectangle {
             x:20px; y:104px; width:parent.width - 40px; height:36px;
             SeriesButton {x:0px; width:140px; label:"그룹 해제"; enabled:SeriesHub.editable;
                 trigger=>{SeriesHub.ask("group-delete");} shortcut(e)=>{root.handle(e)}}
+        }
+        if root.character && SeriesHub.editable: SeriesButton {
+            x:20px; y:parent.height - 52px; width:min(160px,parent.width - 250px); height:34px;
+            label:"자동 태그 이름";
+            trigger=>{root.edited-name=field.text;root.tag-return=true;SeriesHub.tag-action("open",-1);} shortcut(e)=>{root.handle(e)}
+        }
+        if root.op=="proposal": Rectangle {
+            x:20px; y:54px;width:parent.width - 40px; height:212px;
+            Text {x:0px;y:0px;width:parent.width;height:22px;text:root.item.id;color:Graphite.secondary;overflow:elide;vertical-alignment:center;}
+            Text {x:0px;y:24px;width:parent.width;height:22px;text:root.item.description;color:Graphite.ink;overflow:elide;vertical-alignment:center;}
+            for photo[i] in root.item.mosaic: Image {
+                x:i*(parent.width + 8px)/4; y:54px; width:(parent.width - 24px)/4; height:110px;
+                source:photo; image-fit:cover;
+            }
+            for choice[i] in [{op:"register",name:"등록"},{op:"merge",name:"다른 캐릭터와 같음…"},{op:"postpone",name:"보류"},{op:"ignore",name:"무시"}]:SeriesButton{
+                x:i==0?0px:i==1?parent.width*0.21:i==2?parent.width*0.61:parent.width*0.81;
+                width:(i==1?parent.width*0.4:i==0?parent.width*0.21:i==2?parent.width*0.2:parent.width*0.19) - 3px;
+                y:178px;label:choice.name;active:i==0;enabled:root.writable;
+                trigger=>{SeriesHub.proposal-action(choice.op,-1);}shortcut(e)=>{root.handle(e)}
+            }
+        }
+        if root.op=="tags": tag-panel := Rectangle {
+            x:20px; y:54px;width:parent.width - 40px; height:parent.height - 154px;
+            private property <bool> excluded;
+            private property <bool> confirm:SeriesHub.confirm-tag>=0 && SeriesHub.confirm-tag<SeriesHub.linked-tags.length;
+            private property <int> total:excluded?SeriesHub.excluded-tags.length:SeriesHub.linked-tags.length;
+            private property <length> offset;
+            if !confirm:Rectangle {
+                for option[i] in ["연결됨  "+SeriesHub.linked-tags.length,"연결을 끊은 태그  "+SeriesHub.excluded-tags.length]:SeriesButton {
+                    x:i*parent.width/2; y:0px;width:parent.width/2 - 4px;label:option;checkable:true; active:tag-panel.excluded==(i==1);
+                    trigger=>{tag-panel.excluded=i==1;tag-panel.offset=0px;}shortcut(e)=>{root.handle(e)}
+                }
+                area:=Rectangle {
+                    x:0px;y:38px;height:parent.height - 38px;clip:true;
+                    private property <bool> removed:tag-panel.excluded;
+                    private property <int> count:tag-panel.total;
+
+                    if area.count==0: Text {
+                        text:SeriesHub.tag-loading?"불러오는 중…":SeriesHub.problem!=""?"":area.removed?"연결을 끊은 태그가 없어요.":"연결된 자동 태그 이름이 없어요.";
+                        color:Graphite.muted;vertical-alignment:center; horizontal-alignment:center;
+                    }
+                    if SeriesHub.problem!="":SeriesButton {
+                        label:"다시 시도";width:100px;trigger=>{SeriesHub.tag-action("reload",-1);} shortcut(e)=>{root.handle(e)}
+                    }
+                    TouchArea {
+                        enabled:SeriesHub.problem=="";
+                        scroll-event(e)=>{tag-panel.offset=clamp(tag-panel.offset - e.delta-y,0px,max(0px,area.count*38px - area.height));return accept;}
+                        for i in area.count:Rectangle {
+                            x:0px;y:i*38px - tag-panel.offset;height:38px;
+                            Text {x:6px;width:parent.width - 112px; text:area.removed?SeriesHub.excluded-tags[i]:SeriesHub.linked-tags[i].name; color:Graphite.ink;vertical-alignment:center;overflow:elide;}
+                            SeriesButton {x:parent.width - 100px;width:100px;label:area.removed?"다시 연결":"연결 끊기";enabled:!SeriesHub.tag-loading;
+                                trigger=>{tag-panel.offset=0px;SeriesHub.tag-action(area.removed?"relink":"unlink",i);}shortcut(e)=>{root.handle(e)}}
+                        }
+                    }
+                }
+            }
+            if confirm:Rectangle {
+                private property <SeriesOption> tag:SeriesHub.linked-tags[SeriesHub.confirm-tag];
+                Text {x:0px;y:24px;height:38px;width:parent.width;text:parent.tag.name;color:Graphite.ink;overflow:elide;}
+                Text {x:0px;y:72px;height:62px;width:parent.width;wrap:word-wrap;text:"연결을 끊으면 대기 중인 추천 "+parent.tag.id+"장이 사라져요.\n확정된 분류는 유지돼요.";color:Graphite.secondary;}
+                SeriesButton {x:parent.width - 206px;y:142px;width:90px;label:"취소";trigger=>{SeriesHub.tag-action("cancel",-1);}shortcut(e)=>{root.handle(e)}}
+                SeriesButton {x:parent.width - 110px;y:142px;width:110px;label:"연결 끊기";active:true;trigger=>{SeriesHub.tag-action("confirm",SeriesHub.confirm-tag);}shortcut(e)=>{root.handle(e)}}
+            }
         }
         if root.character: Rectangle {
             x:20px; y:100px; width:parent.width - 40px; height:256px;
@@ -765,7 +864,7 @@ export component SeriesDialog inherits Rectangle {
         }
         SeriesButton {
             x:parent.width - (root.show-submit ? 222px : 108px); y:parent.height - 52px; width:88px; height:34px;
-            label:root.show-submit ? "취소" : "닫기"; trigger=>{root.dismiss();} shortcut(e)=>{root.handle(e)}
+            label:root.op=="tags" ? "뒤로" : root.show-submit ? "취소" : "닫기"; trigger=>{root.dismiss();} shortcut(e)=>{root.handle(e)}
         }
         if root.op=="manual" && SeriesHub.selection-count<=25: SeriesButton {
             x:20px; y:parent.height - 52px; width:min(172px,parent.width - 250px); height:34px;

@@ -41,6 +41,7 @@ export global Organizer {
     in property <[OrganizeOption]> options;
     in-out property <string> name;
     callback open(string,string);
+    callback proposal(string,string,string,bool);
     callback dismiss();
     callback updated();
     callback visit(string);

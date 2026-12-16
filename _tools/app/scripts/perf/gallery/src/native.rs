@@ -37,6 +37,7 @@ mod pc_check;
 mod places;
 mod promotion;
 mod recovery;
+mod rediscover;
 mod related;
 mod releases;
 mod resume;

@@ -129,6 +129,7 @@ struct Job {
 struct State {
     entries: Vec<Entry>,
     rows: Vec<Group>,
+    artist_order: Vec<(String, String)>,
     featured: Vec<usize>,
     seed: u32,
     filtered: Vec<usize>,
@@ -148,6 +149,18 @@ impl State {
 
     fn publish(&mut self, app: &Trial, incoming: Vec<Entry>, data: Option<artist_data::Hub>) {
         self.entries = incoming;
+        self.artist_order.clear();
+        if app.get_area() == 1 {
+            self.artist_order.extend(self.entries.iter().map(|entry| {
+                let g = &entry.group;
+                let date = data
+                    .as_ref()
+                    .and_then(|h| h.flags.get(&g.id))
+                    .and_then(|f| f.last_saved_at.clone())
+                    .unwrap_or_else(|| g.last_saved.clone());
+                (g.name.to_lowercase(), date)
+            }));
+        }
         self.rows = self
             .entries
             .iter()
@@ -247,10 +260,9 @@ impl State {
         ));
     }
 
-    fn filter(&mut self, text: &str, section: i32) -> ModelRc<Group> {
+    fn filter(&mut self, text: &str, section: i32, order: i32) -> ModelRc<Group> {
         self.clear_visible();
         let text = text.trim().to_lowercase();
-        let mut rows = Vec::new();
         for (i, row) in self.rows.iter().enumerate() {
             let matches = match section {
                 3 => row.hidden,
@@ -270,9 +282,31 @@ impl State {
                 continue;
             }
             self.filtered.push(i);
-            rows.push(row.clone());
         }
-        artists::model(rows)
+        // Keep source indices paired with their cover jobs. Album order and
+        // the pinned main shelf retain their own display order.
+        if order >= 0 && self.artist_order.len() == self.rows.len() {
+            self.filtered.sort_by(|&a, &b| {
+                let (na, da) = &self.artist_order[a];
+                let (nb, db) = &self.artist_order[b];
+                match order {
+                    1 => db.cmp(da),
+                    2 => self.rows[b]
+                        .count
+                        .cmp(&self.rows[a].count)
+                        .then_with(|| db.cmp(da)),
+                    _ => std::cmp::Ordering::Equal,
+                }
+                .then_with(|| na.cmp(nb))
+                .then_with(|| self.rows[a].id.as_str().cmp(self.rows[b].id.as_str()))
+            });
+        }
+        artists::model(
+            self.filtered
+                .iter()
+                .map(|&i| self.rows[i].clone())
+                .collect(),
+        )
     }
 
     fn visible(&mut self, app: &Trial, jobs: &mpsc::Sender<Job>) {
@@ -476,7 +510,12 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
         } else {
             5
         };
-        let rows = filter.borrow_mut().filter(&text, section);
+        let order = if app.get_area() == 1 && section != 0 {
+            app.global::<ArtistHub>().get_order()
+        } else {
+            -1
+        };
+        let rows = filter.borrow_mut().filter(&text, section, order);
         app.set_places(rows);
         app.invoke_refresh_covers();
     });
@@ -491,6 +530,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
             view.clear_visible();
             view.entries.clear();
             view.rows.clear();
+            view.artist_order.clear();
             view.featured.clear();
             view.revision += 1;
             view.revision
@@ -502,9 +542,11 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
         ui.set_editable(false);
         ui.set_artists(Default::default());
         ui.set_selected(Default::default());
+        ui.invoke_rediscover(Default::default());
         ui.set_candidates(Default::default());
         ui.set_pairs_left(Default::default());
         ui.set_pairs_right(Default::default());
+        ui.set_pair_indices(Default::default());
         ui.set_profile(Default::default());
         ui.set_target(Default::default());
         ui.set_other(Default::default());

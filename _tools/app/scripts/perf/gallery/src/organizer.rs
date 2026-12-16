@@ -338,6 +338,11 @@ impl State {
                 self.options = serde_json::from_value(rows).map_err(|_| STALE)?;
                 self.mode = op.into();
             }
+            "proposal-merge" => {
+                self.step(root, editor, "preview", index, name)?;
+                self.mode = "targets".into();
+                return Ok(());
+            }
             "preview" => {
                 let row = current(&self.options)?;
                 let mut preview = call(op, &json!({"tag":self.tag,"series":row["id"]}))?;
@@ -565,8 +570,8 @@ impl State {
             &self.options[..]
         };
         let preview = self.mode == "preview";
-        if preview && ui.get_mode() == "pick" {
-            ui.set_name(self.tag.replace('_', " ").into());
+        if (preview || self.mode == "targets") && ui.get_mode() == "pick" {
+            ui.set_name(crate::promotion::tag_name(&self.tag).0.into());
         }
         ui.set_mode(self.mode.as_str().into());
         ui.set_options(ModelRc::new(VecModel::from(if self.mode == "history" {
@@ -905,6 +910,34 @@ pub fn attach(
         version: Default::default(),
     });
     let ui = app.global::<Organizer>();
+    let (weak, owner) = (app.as_weak(), control.clone());
+    ui.on_proposal(move |scope, name, tag, merge| {
+        let app = weak.unwrap();
+        let ui = app.global::<Organizer>();
+        if app.get_private_mode()
+            || app.get_safe_only()
+            || !app.get_allow_asset_edit()
+            || ui.get_saving()
+            || !ui.get_mode().is_empty()
+            || scope != app.get_series_id()
+            || scope.is_empty()
+        {
+            return;
+        }
+        owner.state.replace(State {
+            mode: "pick".into(),
+            scope: scope.to_string(),
+            tag: tag.to_string(),
+            options: vec![json!({"id":scope.as_str(),"name":name.as_str()})],
+            ..Default::default()
+        });
+        ui.set_mode("pick".into());
+        owner.run(
+            &app,
+            if merge { "proposal-merge" } else { "preview" }.into(),
+            0,
+        );
+    });
     let (weak, owner) = (app.as_weak(), control.clone());
     ui.on_open(move |mode, scope| {
         let app = weak.unwrap();

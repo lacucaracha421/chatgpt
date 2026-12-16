@@ -3,9 +3,13 @@ use super::{AssetActions, Library, Trial};
 use crate::{IndexTree, Management, Metadata};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::rc::Rc;
+#[path = "structure.rs"]
+mod structure;
 
 fn clear(app: &Trial) {
     let m = app.global::<Management>();
+    m.invoke_convert("discard".into(), -1);
+    structure::reset(&m);
     m.set_op(Default::default());
     m.set_subject(Default::default());
     m.set_name(Default::default());
@@ -65,6 +69,7 @@ fn destinations(app: &Trial, album: bool, subject: &str) {
 
 pub(super) fn attach(app: &Trial, library: Rc<Library>) {
     let m = app.global::<Management>();
+    structure::attach(app, library.clone());
     m.set_editable(app.get_allow_asset_edit());
     app.global::<IndexTree>().on_series_parent(|folders, id| {
         folders
@@ -135,6 +140,7 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>) {
             m.set_series(
                 !album && !create && app.get_folders().iter().any(|f| f.id == id && f.series),
             );
+            structure::menu(&app, &id, album || create);
             m.set_subject(id);
             m.set_name(name);
             m.set_icon(icon);
@@ -152,6 +158,14 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>) {
         let app = weak.unwrap();
         let m = app.global::<Management>();
         if m.get_op() != "menu" || m.get_saving() {
+            return;
+        }
+        if matches!(
+            op.as_str(),
+            "organize-group" | "make-character" | "container"
+        ) {
+            m.set_op(op.clone());
+            m.invoke_convert(op, -1);
             return;
         }
         if op == "register" || op == "series" {
@@ -188,6 +202,13 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>) {
             return;
         }
         let op = m.get_op().to_string();
+        if matches!(
+            op.as_str(),
+            "organize-group" | "make-character" | "container"
+        ) {
+            m.invoke_convert("save".into(), -1);
+            return;
+        }
         let album = m.get_album();
         let id = m.get_subject().to_string();
         let expected = m.get_name().to_string();

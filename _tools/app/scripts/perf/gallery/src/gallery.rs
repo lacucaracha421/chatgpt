@@ -170,6 +170,7 @@ fn display(
     };
     app.set_open_preview(Default::default());
     let group = related::Group::default();
+    let revisit = crate::rediscover::bind(app);
     media.bind(app, source.clone(), windows.clone(), group.clone(), cached);
     if let Some(index) = open_index {
         app.invoke_open_at(index as i32);
@@ -203,7 +204,9 @@ fn display(
             return;
         }
         let ui = app.global::<crate::SeriesHub>();
-        let post = if ui.get_dialog() == "character" && !app.get_post_mode() {
+        let post = if let Some(post) = revisit.take() {
+            post
+        } else if ui.get_dialog() == "character" && !app.get_post_mode() {
             let items = references.lock().unwrap();
             if app.get_private_mode()
                 || app.get_loading()

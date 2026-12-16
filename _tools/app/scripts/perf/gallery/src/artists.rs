@@ -17,9 +17,16 @@ pub fn present(app: &Trial, rows: Vec<Group>, data: Option<&Hub>) {
     let mut right = Vec::new();
     if let Some(h) = data {
         let index: HashMap<_, _> = rows.iter().map(|row| (row.id.as_str(), row)).collect();
-        for (a, b) in &h.merges {
+        for (a, b, kind, uncertain) in &h.merges {
             if let (Some(&l), Some(&r)) = (index.get(a.as_str()), index.get(b.as_str())) {
-                left.push(l.clone());
+                let mut row = l.clone();
+                row.reason = if *uncertain {
+                    "uncertain"
+                } else {
+                    kind.as_str()
+                }
+                .into();
+                left.push(row);
                 right.push(r.clone());
             }
         }
@@ -40,6 +47,7 @@ pub fn present(app: &Trial, rows: Vec<Group>, data: Option<&Hub>) {
     ui.set_editable(data.is_some() && app.get_allow_asset_edit());
     ui.set_pairs_left(model(left));
     ui.set_pairs_right(model(right));
+    ui.invoke_pair_filter(0);
     ui.set_artists(model(rows));
     ui.invoke_select(app.get_group_id());
 }
@@ -51,7 +59,38 @@ pub fn attach(
 ) {
     let ui = app.global::<ArtistHub>();
     let writer = std::rc::Rc::new(writer);
+    crate::rediscover::attach(app, root.clone(), writer.clone());
     style::attach(app, root.clone(), writer.clone());
+    let weak = app.as_weak();
+    ui.on_pair_filter(move |filter| {
+        let app = weak.unwrap();
+        let ui = app.global::<ArtistHub>();
+        let mut counts = vec![0; 4];
+        let mut indices = Vec::new();
+        for (index, row) in ui.get_pairs_left().iter().enumerate() {
+            let kind = match row.reason.as_str() {
+                "handle" => 1,
+                "name" => 2,
+                _ => 3,
+            };
+            counts[0] += 1;
+            counts[kind] += 1;
+            if filter == 0 || kind as i32 == filter {
+                indices.push(index as i32);
+            }
+        }
+        ui.set_pair_kind(filter);
+        ui.set_pair_counts(ModelRc::new(VecModel::from(counts)));
+        ui.set_pair_indices(ModelRc::new(VecModel::from(indices)));
+    });
+    let weak = app.as_weak();
+    ui.on_sort_by(move |order| {
+        let app = weak.unwrap();
+        if app.get_area() == 1 && !app.get_private_mode() && !app.get_places_loading() {
+            app.global::<ArtistHub>().set_order(order);
+            app.invoke_filter_places(app.get_place_filter());
+        }
+    });
     let weak = app.as_weak();
     ui.on_select(move |id| {
         let app = weak.unwrap();
@@ -73,6 +112,7 @@ pub fn attach(
             }
         }
         ui.set_selected(row.unwrap_or_default());
+        ui.invoke_rediscover(ui.get_selected().id);
     });
     let weak = app.as_weak();
     ui.on_visit(move |id, name| {
@@ -90,7 +130,9 @@ pub fn attach(
         if app.get_area() != 1 || app.get_private_mode() || app.get_places_loading() {
             return;
         }
-        app.global::<ArtistHub>().set_section(section);
+        let ui = app.global::<ArtistHub>();
+        ui.set_section(section);
+        ui.set_order(if section == 1 || section == 3 { 0 } else { 1 });
         app.set_place_filter(Default::default());
         app.invoke_filter_places(Default::default());
     });

@@ -124,7 +124,8 @@ export component Overview inherits Rectangle {
 
     private property <bool> artists: area == 1;
     private property <bool> featured: artists && !filtered && ArtistHub.section == 0 && ArtistHub.today.length > 0;
-    private property <length> controls: artists ? (available < 690px && ArtistHub.details ? 78px : 40px) : 0px;
+    private property <bool> sortable: artists && ArtistHub.section != 0;
+    private property <length> controls: artists ? (available < 690px && ArtistHub.details ? 78px : 40px) + (sortable ? 38px : 0px) : 0px;
     private property <length> margin: artists ? 24px : 16px;
     private property <length> inset: artists ? 12px : 16px;
     private property <length> top: inset + controls + (featured ? 452px : 0px);
@@ -199,10 +200,17 @@ export component Overview inherits Rectangle {
                 trigger=>{root.cursor=-1;root.scroll-to(0px);ArtistHub.change(i);}
             }
             if ArtistHub.details: HorizontalLayout {
-                x:parent.width - 280px; y:root.controls > 40px ? 38px : 0px; width:280px; height:32px; spacing:4px;
+                x:parent.width - 280px; y:root.available < 690px ? 38px : 0px; width:280px; height:32px; spacing:4px;
                 Action {label:"작가 미상"; trigger=>{ArtistHub.ask("source");}}
                 Action {label:"합치기 " + ArtistHub.pairs-left.length; trigger=>{ArtistHub.ask("pairs");}}
-                Action {label:"주요 작가 기준"; trigger=>{ArtistHub.ask("settings");}}
+                Action {label:"작가 설정"; trigger=>{ArtistHub.ask("settings");}}
+            }
+            if root.sortable: HorizontalLayout {
+                x:0px;y:root.controls - 40px;width:min(276px,parent.width);height:32px;spacing:4px;
+                for title[i] in ["이름순","최근 저장순","장수순"]: Action {
+                    label:title;active:ArtistHub.order==i;checkable:true;
+                    trigger=>{root.cursor=-1;root.scroll-to(0px);ArtistHub.sort-by(i);}
+                }
             }
         }
         if root.featured && root.position < root.top: FeaturedArtists {

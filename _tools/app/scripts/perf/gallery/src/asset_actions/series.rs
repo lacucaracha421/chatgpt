@@ -20,6 +20,8 @@ use std::{
 mod extras;
 #[path = "../reference.rs"]
 mod reference;
+#[path = "../series_tags.rs"]
+mod tags;
 
 fn rows<T: Clone + 'static>(items: impl Iterator<Item = T>) -> ModelRc<T> {
     ModelRc::new(VecModel::from(items.collect::<Vec<_>>()))
@@ -61,6 +63,9 @@ struct State {
     selection: Vec<String>,
     preview: serde_json::Value,
     request: usize,
+    proposals: Vec<tags::Proposal>,
+    hidden: bool,
+    postponed: std::collections::HashSet<String>,
 }
 
 type Shared = Rc<RefCell<State>>;
@@ -120,13 +125,30 @@ fn present(app: &Trial, state: &State) {
         None
     };
     ui.invoke_extras_scope(source.map(|e| e.id.as_str()).unwrap_or_default().into());
+    let show = filter == "unclassified" && !state.hidden;
+    ui.set_show_proposals(show);
+    ui.set_proposal_count(
+        state
+            .proposals
+            .iter()
+            .filter(|p| !state.postponed.contains(&p.tag))
+            .count() as i32,
+    );
+    ui.set_postponed(state.postponed.len() as i32);
     ui.set_cards(rows(
         state
             .data
             .entries
             .iter()
             .filter(|e| e.group_id == group)
-            .map(card),
+            .map(card)
+            .chain(
+                state
+                    .proposals
+                    .iter()
+                    .filter(|p| show && !state.postponed.contains(&p.tag))
+                    .map(tags::Proposal::card),
+            ),
     ));
 }
 
@@ -234,6 +256,13 @@ fn sync(app: &Trial, library: &Library, shared: &Shared) {
         return;
     }
     ui.invoke_extras_scope(Default::default());
+    st.proposals.clear();
+    ui.set_proposal_count(0);
+    if !same {
+        st.hidden = false;
+        st.postponed.clear();
+        ui.set_postponed(0);
+    }
     st.generation += 1;
     let generation = st.generation;
     st.covers.fetch_add(1, Ordering::Relaxed);
@@ -269,6 +298,9 @@ fn sync(app: &Trial, library: &Library, shared: &Shared) {
         return;
     }
     ui.set_name(app.get_folder_name());
+    if !safe && app.get_allow_asset_edit() {
+        tags::load(app, library, shared.clone(), generation);
+    }
     let id = id.to_string();
     let state = shared.clone();
     let weak = app.as_weak();
@@ -330,6 +362,9 @@ fn sync(app: &Trial, library: &Library, shared: &Shared) {
         } else {
             ui.set_hero(Default::default());
         }
+        drop(st);
+        app.global::<crate::Management>()
+            .invoke_convert("arrived".into(), -1);
     })
     .unwrap();
 }
@@ -370,6 +405,7 @@ fn reorder(app: &Trial, a: i32, b: i32, after: bool) {
         || from.id == to.id
         || from.group_id != to.group_id
         || from.kind == "extras"
+        || from.kind == "proposal"
     {
         return;
     }
@@ -561,6 +597,7 @@ fn apply(app: &Trial, library: &Library, state: Shared, op: String, id: String, 
 pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::gallery::References) {
     extras::attach(app, library.clone());
     let shared = Shared::default();
+    tags::attach(app, library.clone(), shared.clone());
     let ui = app.global::<SeriesHub>();
     ui.invoke_close();
     app.set_series_id(Default::default());
@@ -640,6 +677,7 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::galle
         }
     });
     let (weak, state) = (app.as_weak(), shared.clone());
+    let path = library.root.clone();
     ui.on_visible_range(move |first, end| {
         let app = weak.unwrap();
         if app.get_private_mode() {
@@ -650,12 +688,19 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::galle
         let cards = ui.get_cards();
         st.window.fetch_add(1, Ordering::Relaxed);
         let mut work = Vec::new();
+        let mut samples = Vec::new();
         for (i, mut c) in cards.iter().enumerate() {
             if !(first..end).contains(&(i as i32)) {
                 if c.cover.size().width > 0 {
                     c.cover = Image::default();
                     c.mosaic = Default::default();
                     cards.set_row_data(i, c);
+                }
+            } else if c.kind == "proposal" {
+                if c.cover.size().width == 0 {
+                    if let Some(p) = st.proposals.iter().find(|p| p.tag == c.id.as_str()) {
+                        samples.push((i, p.samples.clone()));
+                    }
                 }
             } else if let Some(entry) = st.data.entries.iter().find(|r| r.id == c.id.as_str()) {
                 for (slot, item) in entry.covers.iter().enumerate() {
@@ -671,6 +716,7 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::galle
             }
         }
         decode(&app, &st, work);
+        tags::photos(&app, &st, path.clone(), samples);
     });
     let (weak, state) = (app.as_weak(), shared.clone());
     ui.on_view_reference(move |i| weak.unwrap().invoke_open_reference(i));
