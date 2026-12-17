@@ -83,7 +83,7 @@ impl Library {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let c = self.connection()?;
-        let mut result = MangaFrequentIndex {
+        let result = MangaFrequentIndex {
             bookmark_count: c.query_row(
                 "SELECT COUNT(*) FROM online_catalog_bookmarks",
                 [],
@@ -107,6 +107,15 @@ impl Library {
                 .ok()
                 .and_then(|bytes| serde_json::from_slice(&bytes).ok())
                 .unwrap_or_default();
+        Self::manga_frequent_on(&c, &translations, result)
+    }
+
+    /// Project the same index from a snapshot with the catalog attached.
+    pub fn manga_frequent_on(
+        c: &Connection,
+        translations: &BTreeMap<String, String>,
+        mut result: MangaFrequentIndex,
+    ) -> Result<MangaFrequentIndex, LibraryError> {
         let mut clauses = vec![
             "bookmark.provider = 'kHentai'".into(),
             "bookmark.work_id = CAST(work.Id AS TEXT)".into(),
@@ -115,7 +124,7 @@ impl Library {
             "tag.Namespace NOT IN ('language', 'temp')".into(),
             "NOT (tag.Namespace = 'parody' AND tag.Value = 'original')".into(),
         ];
-        append_visibility_predicates(&c, &mut clauses)?;
+        append_visibility_predicates(c, &mut clauses)?;
         // Enumerate bookmarks first and probe Tags by WorkId; never scan the full catalog.
         let sql = format!(
             "SELECT tag.Namespace, tag.Value, COUNT(DISTINCT work.Id)
@@ -140,7 +149,7 @@ impl Library {
             let label = if artist {
                 value.replace('_', " ")
             } else {
-                translated_detail_tag(&translations, &namespace, &value)
+                translated_detail_tag(translations, &namespace, &value)
                     .unwrap_or_else(|| value.replace('_', " "))
             };
             let entry = MangaIndexEntry {
@@ -160,6 +169,29 @@ impl Library {
         }
         Ok(result)
     }
+    /// Respect the PC override, including an explicitly cleared root. A
+    /// read-only client must never migrate the shared setting on access.
+    pub fn manga_root_on(
+        c: &Connection,
+        settings: &Path,
+    ) -> Result<Option<PathBuf>, LibraryError> {
+        let id = super::library_id_on(c)?;
+        let path = match super::machine_settings::entry(settings, &id)? {
+            Some(entry) => entry.manga_root,
+            None => c.query_row(
+                "SELECT manga_root FROM library_settings WHERE singleton = 1",
+                [],
+                |row| row.get(0),
+            )?,
+        };
+        Ok(path.filter(|value| super::machine_settings::usable_directory(value)).map(PathBuf::from))
+    }
+
+    /// Keep the reader's file order and page list cache shared with the desktop.
+    pub fn manga_page_name(folder: &Path, index: usize) -> Result<Option<String>, LibraryError> {
+        manga::cached_page_file(folder, index)
+    }
+
     pub fn list_manga_index_pins(&self) -> Result<Vec<MangaIndexIdentity>, LibraryError> {
         let c = self.connection()?;
         let mut q = c.prepare("SELECT kind,namespace,value,label FROM manga_index_pins AS pin WHERE NOT EXISTS (SELECT 1 FROM online_catalog_blocked_tags AS blocked WHERE blocked.namespace=pin.namespace AND blocked.value=pin.value) ORDER BY created_at,kind,namespace,value")?;

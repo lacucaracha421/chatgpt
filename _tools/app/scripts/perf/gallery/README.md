@@ -58,6 +58,35 @@ viewer, favorites and privacy actions. Resize the gallery to change the
 number of columns while keeping the current date in view. Closing a normal
 window saves its size in `gallery-window-size.txt` beside the executable.
 
+## Manga workspace
+
+In the full PC build, open 망가 in the sidebar or use Ctrl+Q. The catalog
+starts with 오늘 인기 in Korean. Switch between daily, weekly and monthly
+popularity, latest posts and views. Ctrl+F focuses the search box. Press
+Enter to submit a title or a desktop catalog expression. A frequent tag
+or artist adds a separate filter. Select it again to clear it. The grid
+requests additional groups on scroll and keeps nearby covers in memory.
+
+The installed catalog, grouping rules, preferred editions, language and
+visibility predicates come from the desktop library. A single click opens
+details, including the original title and clickable tags. 북마크 lists
+catalog bookmarks. The interactive window checks existing thumbnail files
+first and can fetch missing covers through the desktop catalog transport
+without writing them to the library.
+
+로컬 lists indexed series by modification date and uses the PC manga root
+for covers and pages. Open a series and choose 읽기 or press Enter. Use
+Left and Right, the mouse wheel or either half of the page to turn it.
+Escape or mouse button 4 returns from the reader, details and list in order.
+F8 clears the loaded media and cancels pending results. This first slice
+does not sign in to Somi, read online pages or edit bookmarks and pins.
+
+Set `LAKOMICS_CHECK_MANGA=1` for the full build's hidden `--library-check`
+to exercise the installed catalog, saved works and local series. It uses
+only existing thumbnails and prints aggregate results. The generated
+`--desktop-check` covers navigation, local reading and privacy without
+opening a real catalog.
+
 ## Home calendar
 
 Choose 홈 in the sidebar to browse local collection dates. The month grid

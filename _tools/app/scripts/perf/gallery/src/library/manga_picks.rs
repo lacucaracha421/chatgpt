@@ -26,7 +26,7 @@ const KOREAN: &str = "EXISTS(SELECT 1 FROM catalog.Tags t WHERE t.WorkId=work.Id
 
 // Keep read-only WAL handling consistent with library::open. Retain the guards
 // through the last SQLite read and never ask SQLite to recover a journal.
-fn attach(db: &rusqlite::Connection, dir: &Path) -> Result<Vec<File>, String> {
+pub(super) fn attach(db: &rusqlite::Connection, dir: &Path) -> Result<Vec<File>, String> {
     let path = dir.join("kdata.db");
     if !matches!(dir.join("kdata.db-journal").symlink_metadata(), Err(e) if e.kind() == io::ErrorKind::NotFound)
     {
@@ -48,7 +48,7 @@ fn attach(db: &rusqlite::Connection, dir: &Path) -> Result<Vec<File>, String> {
     Ok(guards)
 }
 
-fn cover(root: &Path, id: i64, raw: &str) -> Option<Vec<u8>> {
+pub(super) fn cover(root: &Path, id: i64, raw: &str) -> Option<Vec<u8>> {
     // Same validated URL and cache key as online_catalog and remote_media.
     let url = url::Url::parse(raw).ok()?;
     let host = url.host_str()?;

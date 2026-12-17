@@ -1,0 +1,285 @@
+import { Graphite } from "graphite.slint";
+import { Action } from "controls.slint";
+
+export struct ComicTile { title:string, original:string, artist:string, pages:int, meta:string, cover:image, missing:bool, marked:bool }
+export struct ComicLink { label:string, filter:string, count:int, heading:bool }
+export global Comics {
+    in-out property <[ComicTile]> rows;
+    in-out property <[ComicLink]> links;
+    in-out property <[ComicLink]> tags;
+    in-out property <int> source;
+    in-out property <int> sort;
+    in-out property <bool> japanese;
+    in-out property <string> text;
+    in-out property <string> filter;
+    in-out property <string> token;
+    in-out property <bool> loading;
+    in-out property <bool> appending;
+    in-out property <bool> failed;
+    in-out property <bool> more;
+    in-out property <int> revision;
+    in-out property <length> offset;
+    in-out property <int> selected: -1;
+    in-out property <int> page: -1;
+    in-out property <image> image;
+    in-out property <bool> page-failed;
+    callback session(bool);
+    callback load(bool);
+    callback range(int,int);
+    callback inspect(int);
+    callback read(int);
+    public function choose(i:int) {
+        if i == 1 {return;}
+        if source != i {
+            source = i;
+            text = ""; filter = ""; token = "";
+            sort = i == 3 ? 5 : 0;
+        }
+        load(false);
+    }
+    public function narrow(value:string,label:string) {
+        token = filter == value ? "" : label;
+        filter = filter == value ? "" : value;
+        sort = source == 3 ? 5 : filter == "" ? 0 : 3;
+        load(false);
+    }
+}
+
+component Sources inherits Rectangle {
+    in property <bool> compact;
+    for name[i] in ["카탈로그","소미","로컬","북마크"]: Action {
+        x: root.compact ? i * parent.width / 4 : 0px; y: root.compact ? 0px : i * Graphite.row-step;
+        width: root.compact ? parent.width / 4 : parent.width; height: Graphite.row-height;
+        enabled: i != 1; active: Comics.source == i; checkable: true; label: name; icon-only: !root.compact;
+        if !root.compact: Path {
+            x: 12px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
+            stroke: Graphite.secondary; stroke-width: 1.1px; fill: transparent;
+            commands: i == 0 ? "M1 8A7 7 0 1 0 15 8A7 7 0 1 0 1 8 M1 8H15 M8 1Q2 8 8 15Q14 8 8 1" :
+                i == 1 ? "M1 3Q4 1 8 3Q12 1 15 3V14Q12 12 8 14Q4 12 1 14Z M8 3V14" :
+                i == 2 ? "M1 3H6L8 5H15V14H1Z" : "M3 2H13V15L8 11L3 15Z";
+        }
+        if !root.compact: Text {x:36px; text:name; font-size:Graphite.label; font-weight:parent.active ? 600 : 400; color:Graphite.ink; vertical-alignment:center;}
+        trigger => {Comics.choose(i);}
+    }
+}
+
+component Section inherits Text {
+    color:Graphite.muted; font-size:Graphite.caption; font-weight:600; vertical-alignment:center;
+}
+
+export component ComicIndex inherits Rectangle {
+    Section {x:20px;y:2px;height:28px;text:"망가";}
+    Sources {x:8px;y:28px;width:parent.width - 17px;height:136px;}
+    if Comics.source != 2: Rectangle {
+        x:8px; y:170px; width:parent.width - 16px; height:1px; background:Graphite.strong;
+    }
+    if Comics.source != 2: Flickable {
+        x:8px; y:178px; width:parent.width - 17px; height:max(0px,parent.height - self.y);
+        content-width:self.width; content-height:max(self.height,Comics.links.length * 31px);
+        for link[i] in Comics.links: Rectangle {
+            y:i * 31px; height:30px; width:root.width - 17px;
+            if link.heading: Section {x:12px; text:link.label;}
+            if !link.heading: Action {
+                label:link.label; icon-only:true; active:Comics.filter == link.filter; checkable:true;
+                Text {x:12px;width:parent.width - 57px;overflow:elide;color:Graphite.ink;font-size:Graphite.label;text:link.label;vertical-alignment:center;}
+                Text {x:parent.width - 43px;width:31px;text:link.count > 0 ? link.count : "";color:Graphite.muted;font-size:Graphite.meta;horizontal-alignment:right;vertical-alignment:center;}
+                trigger => {Comics.narrow(link.filter,link.label);}
+            }
+        }
+    }
+}
+
+export component MangaBrowser inherits Rectangle {
+    in property <bool> compact;
+    in property <bool> expanded;
+    callback minimize(); callback maximize(); callback quit(); callback dismiss(); callback privacy(); callback search-all(); callback focus-grid();
+    background:Graphite.bg; clip:true;
+    private property <int> columns:max(1,floor((self.width - 28px) / 168px));
+    private property <length> pitch:(self.width - 28px)/columns;
+    private property <length> card-width:pitch - 20px;
+    private property <length> art:card-width * 208 / 148;
+    private property <length> stride:art + 94px;
+    private property <int> first:max(0,floor(-Comics.offset / stride) - 1) * columns;
+    private property <int> last:min(Comics.rows.length,(ceil((grid.height - Comics.offset)/stride) + 1)*columns);
+    private property <int> cursor:-1;
+    private property <{a:int,b:int,r:int,shown:bool}> window-range:{a:first,b:last,r:Comics.revision,shown:self.visible};
+    changed window-range => {pending.running=true;pending.restart();}
+    pending := Timer {
+        interval:1ms;running:false;
+        triggered => {
+            self.running=false;
+            if root.visible {
+                Comics.range(root.first,root.last);
+                if root.last >= Comics.rows.length - root.columns && Comics.more && !Comics.loading && !Comics.failed && Comics.selected < 0 {Comics.load(true);}
+            }
+        }
+    }
+    private property <int> revision: Comics.revision;
+    changed revision => {if Comics.offset == 0px {cursor=-1;}}
+    public function back() -> bool {
+        if Comics.page >= 0 {Comics.read(-1);return true;}
+        if Comics.selected >= 0 {Comics.inspect(-1);return true;}
+        if field.has-focus {focus-grid();return true;}
+        if Comics.filter != "" {Comics.narrow("","");return true;}
+        if Comics.text != "" {Comics.text="";Comics.load(false);return true;}
+        return false;
+    }
+    function turn(step:int) {
+        let n=Comics.page + step;
+        if Comics.selected >= 0 && n >= 0 && n < Comics.rows[Comics.selected].pages {Comics.read(n);}
+    }
+    public function key(e:KeyEvent) -> EventResult {
+        if e.text == Key.Escape {dismiss();return accept;}
+        if e.text == Key.F8 {privacy();return accept;}
+        if e.modifiers.control && (e.text == "q" || e.text == "Q") {search-all();return accept;}
+        if Comics.page >= 0 {
+            if e.text == Key.RightArrow || e.text == Key.Space || e.text == Key.PageDown {turn(1);}
+            else if e.text == Key.LeftArrow || e.text == Key.PageUp {turn(-1);}
+            return accept;
+        }
+        if Comics.selected >= 0 {
+            if Comics.source == 2 && e.text == Key.Return {Comics.read(0);}
+            return accept;
+        }
+        if e.modifiers.control && (e.text == "f" || e.text == "F") {field.focus();field.select-all();return accept;}
+        if field.has-focus {
+            if e.text == Key.Return {if Comics.source == 0 {Comics.sort=3;} Comics.load(false);focus-grid();return accept;}
+            return reject;
+        }
+        if Comics.rows.length == 0 || Comics.loading {return reject;}
+        let pos=cursor < first || cursor >= last ? first : cursor;
+        if e.text == Key.Return {Comics.inspect(pos);return accept;}
+        if e.text == Key.LeftArrow {cursor=max(0,pos - 1);}
+        else if e.text == Key.RightArrow {cursor=min(Comics.rows.length - 1,pos + 1);}
+        else if e.text == Key.DownArrow {cursor=min(Comics.rows.length - 1,pos + columns);}
+        else if e.text == Key.UpArrow {cursor=max(0,pos - columns);}
+        else if e.text == Key.Home {cursor=0;}
+        else if e.text == Key.End {cursor=Comics.rows.length - 1;}
+        else {return reject;}
+        let top=floor(cursor / columns)*stride;
+        if top < -Comics.offset {Comics.offset=-top;}
+        else if top + stride > grid.height - Comics.offset {Comics.offset=grid.height - top - stride;}
+        return accept;
+    }
+
+    Rectangle {
+        y:0px;height:Graphite.title-height;
+        WindowMoveArea {width:parent.width - 116px;}
+        Text {x:20px;width:102px;text:Comics.source == 3 ? "북마크" : Comics.source == 2 ? "로컬" : "카탈로그";font-weight:650;font-size:Graphite.heading;color:Graphite.ink;vertical-alignment:center;}
+        Rectangle {
+            x:112px; width:min(470px,parent.width - 250px);height:32px;background:Graphite.surface;border-radius:Graphite.control-radius;
+            border-color:field.has-focus ? Graphite.border-hover : Graphite.border;border-width:1px;
+            Path {x:10px; width:15px; height:15px; viewbox-width:16; viewbox-height:16; stroke:Graphite.muted;stroke-width:1.2px;fill:transparent;commands:"M11 11L15 15M12 7A5 5 0 1 1 2 7A5 5 0 1 1 12 7";}
+            if Comics.text == "": Text {x:34px; text:Comics.source == 2 ? "제목 또는 작가 검색" : Comics.japanese ? "제목 또는 일본어 태그 검색" : "제목 또는 한국어 태그 검색";font-size:Graphite.label;color:Graphite.muted;vertical-alignment:center;}
+            field := TextInput {
+                x:34px; width:parent.width - 68px; text <=> Comics.text; single-line:true; font-size:Graphite.label; color:Graphite.ink;
+                vertical-alignment:center; accessible-label:"망가 검색"; key-pressed(e)=>{root.key(e)}
+            }
+            if Comics.text != "": Action {x:parent.width - 31px; width:27px;height:26px; icon:"M4 4L12 12M12 4L4 12";icon-only:true;label:"검색어 지우기";trigger=>{Comics.text="";Comics.load(false);root.focus-grid();}}
+        }
+        for name[i] in ["창 최소화",root.expanded ? "이전 크기로" : "창 최대화","창 닫기"]: Action {
+            x:root.width - 108px + i * 36px; width:36px; height:Graphite.tool-height;
+            label:name;icon-only:true;
+            icon:i == 0 ? "M3 8H13" : i == 2 ? "M3.5 3.5L12.5 12.5 M12.5 3.5L3.5 12.5" : root.expanded ? "M2 5H11V14H2Z M5 5V2H14V11H11" : "M3.5 3.5H12.5V12.5H3.5Z";
+            trigger=>{if i == 0 {root.minimize();}else if i == 1 {root.maximize();}else {root.quit();}}
+        }
+        Rectangle {y:parent.height - 1px;height:1px;background:Graphite.border;}
+    }
+    if root.compact: Sources {compact:true;x:16px;y:58px;width:310px;height:32px;}
+    controls := Rectangle {
+        y:root.compact ? 94px : 52px; height:46px;
+        if Comics.source != 2: Rectangle {
+            for caption[i] in (Comics.source == 3 ? ["추가순","최신순","조회순"] : ["오늘 인기","주간 인기","월간 인기","최신순","조회순"]): Action {
+                private property <int> sort-id: Comics.source == 3 ? (i == 0 ? 5 : i + 2) : i;
+                x:18px + i * 75px; width:74px;height:28px;label:caption;active:Comics.sort == sort-id;checkable:true;
+                trigger=>{Comics.sort=sort-id;Comics.load(false);root.focus-grid();}
+            }
+            for name[i] in ["한국어","일본어"]: Action {
+                x:root.width - 151px + i * 65px;width:64px;height:28px;label:name;active:Comics.japanese == (i == 1);checkable:true;
+                trigger=>{Comics.japanese=i == 1;Comics.load(false);root.focus-grid();}
+            }
+            if Comics.token != "": Action {x:401px;width:min(164px,root.width - 560px);height:28px;active:true;label:Comics.token + "  ×";trigger=>{Comics.narrow("","");}}
+        }
+        if Comics.source == 2: Section {x:24px; text:"최근 수정순";}
+        Rectangle {y:parent.height - 1px;height:1px;background:Graphite.border;}
+        if Comics.loading: Rectangle {y:parent.height - 2px;height:2px;width:parent.width * 0.3;background:Graphite.teal;}
+    }
+    grid := Flickable {
+        y:controls.y + controls.height; height:parent.height - self.y;
+        content-width:self.width;content-y <=> Comics.offset;
+        content-height:max(self.height,ceil(Comics.rows.length / root.columns)*root.stride + 24px);
+        for n in max(0,root.last - root.first): Rectangle {
+            private property <int> idx:root.first + n;
+            private property <ComicTile> item:Comics.rows[idx];
+            x:24px + mod(idx,root.columns)*root.pitch; y:20px + floor(idx / root.columns)*root.stride;
+            width:root.card-width; height:root.stride - 22px;
+            Rectangle {
+                y:0px;height:root.art;clip:true;background:Graphite.surface;border-radius:6px;
+                if parent.item.cover.width > 0: Image {source:Comics.rows[root.first + n].cover;image-fit:cover;width:parent.width;height:parent.height;}
+                if parent.item.missing: Text {text:"표지 없음";font-size:Graphite.meta;color:Graphite.faint;horizontal-alignment:center;vertical-alignment:center;}
+                if parent.item.marked: Rectangle {
+                    x:8px;y:8px;width:24px;height:26px;background:#121216c0;border-radius:5px;
+                    Path {width:15px;height:16px;viewbox-width:16;viewbox-height:16;fill:Graphite.ochre;commands:"M3 1H13V15L8 12L3 15Z";}
+                }
+                Rectangle {
+                    x:parent.width - self.width - 7px;y:parent.height - 29px;width:badge.preferred-width + 12px;height:22px;border-radius:5px;background:#111115cb;
+                    badge := Text {text:Comics.rows[root.first + n].pages + "p";font-size:Graphite.caption;color:white;vertical-alignment:center;horizontal-alignment:center;}
+                }
+                Rectangle {border-width:root.cursor == (root.first + n) ? 2px : 1px; border-color:root.cursor == (root.first + n) ? Graphite.focus : hit.has-hover ? Graphite.border-hover : transparent;border-radius:6px;}
+            }
+            Text {x:0px;width:parent.width;horizontal-alignment:left;vertical-alignment:top;wrap:char-wrap;y:root.art + 8px; height:40px; text:parent.item.title;color:Graphite.ink;font-size:Graphite.label;font-weight:600;overflow:elide;}
+            Text {x:0px;width:parent.width;horizontal-alignment:left;y:root.art + 50px; height:18px; text:parent.item.artist;color:Graphite.muted;font-size:Graphite.meta;overflow:elide;}
+            hit := TouchArea {
+                mouse-cursor:pointer;accessible-role:button;accessible-label:parent.item.original;
+                clicked=>{if Comics.appending || (!Comics.loading && !Comics.failed) {root.focus-grid();root.cursor=parent.idx;Comics.inspect(parent.idx);}}
+            }
+        }
+    }
+    if grid.content-height > grid.height: Rectangle {
+        x:parent.width - 7px;width:4px;y:grid.y - Comics.offset * grid.height / grid.content-height;
+        height:grid.height * grid.height / grid.content-height;background:Graphite.border-hover;border-radius:2px;
+    }
+    if Comics.failed && Comics.appending: Action {
+        y:parent.height - 50px;width:160px;height:32px;label:"다음 페이지 다시 시도";active:true;
+        trigger=>{Comics.load(true);}
+    }
+    if !Comics.loading && !Comics.appending && (Comics.failed || Comics.rows.length == 0): Rectangle {
+        y:grid.y;height:grid.height;background:Graphite.bg;
+        Text {text:Comics.failed ? "목록을 불러올 수 없어요" : "표시할 작품이 없어요";color:Graphite.muted;font-size:Graphite.body;vertical-alignment:center;horizontal-alignment:center;}
+        if Comics.failed: Action {y:parent.height / 2 + 24px;width:102px;height:32px;label:"다시 시도";active:true;trigger=>{Comics.load(false);}}
+    }
+    if Comics.selected >= 0 && Comics.selected < Comics.rows.length: Rectangle {
+        y:Graphite.title-height;height:parent.height - self.y;background:Graphite.bg;
+        TouchArea {}
+        Action {x:20px;y:14px;width:72px;height:30px;label:"목록";icon:"M10 3L5 8L10 13";trigger=>{root.dismiss();}}
+        face := Rectangle {
+            x:26px;y:64px;width:min(340px,root.width * 0.34);height:min(parent.height - 96px,self.width * 1.48);background:Graphite.surface;border-radius:6px;clip:true;
+            Image {width:parent.width;height:parent.height;source:Comics.rows[Comics.selected].cover;image-fit:contain;}
+        }
+        Rectangle {
+            x:face.width + 56px;y:64px;width:parent.width - self.x - 26px;height:parent.height - 80px;
+            heading := Text {x:0px;width:parent.width;horizontal-alignment:left;y:0px; height:min(112px,self.preferred-height);text:Comics.rows[Comics.selected].original;font-size:20px;font-weight:650;color:Graphite.ink;wrap:char-wrap;overflow:elide;}
+            Text {y:heading.height + 14px;x:0px;width:parent.width;horizontal-alignment:left;height:24px;text:Comics.rows[Comics.selected].artist;color:Graphite.secondary;font-size:Graphite.body;overflow:elide;}
+            Text {y:heading.height + 46px;x:0px;width:parent.width;horizontal-alignment:left;height:20px;text:Comics.rows[Comics.selected].meta;color:Graphite.muted;font-size:Graphite.meta;overflow:elide;}
+            if Comics.source == 2: Action {y:heading.height + 88px;x:0px;width:100px;height:34px;label:"읽기";active:true;trigger=>{Comics.read(0);}}
+            if Comics.source != 2: Flickable {
+                y:heading.height + 86px;height:max(1px,parent.height - self.y);content-width:self.width;
+                private property <int> cols:max(1,floor(self.width / 132px));
+                content-height:max(self.height,ceil(Comics.tags.length / self.cols) * 36px);
+                for tag[i] in Comics.tags: Action {
+                    x:mod(i,parent.cols) * parent.width / parent.cols; y:floor(i / parent.cols)*36px;
+                    width:parent.width / parent.cols - 6px;height:30px;label:tag.label;active:true;
+                    trigger=>{Comics.text="";Comics.narrow(tag.filter,tag.label);root.focus-grid();}
+                }
+            }
+        }
+    }
+    if Comics.page >= 0: Rectangle {
+        y:Graphite.title-height;height:parent.height - self.y;background:#141416;
+        if Comics.image.width > 0: Image {width:parent.width;height:parent.height - 40px;y:0px;source:Comics.image;image-fit:contain;}
+        if Comics.page-failed: Text {text:"페이지를 열 수 없어요";color:Graphite.muted;vertical-alignment:center;horizontal-alignment:center;}
+        TouchArea {clicked=>{root.turn(self.mouse-x < self.width/2 ? -1 : 1);}scroll-event(e)=>{root.turn(e.delta-y > 0px ? -1 : 1);return accept;}}
+        Text {y:parent.height - 36px;height:28px;text:(Comics.page + 1) + " / " + Comics.rows[Comics.selected].pages;color:Graphite.ink;horizontal-alignment:center;vertical-alignment:center;}
+        Action {x:12px;y:parent.height - 36px;width:70px;height:28px;label:"닫기";trigger=>{root.dismiss();}}
+    }
+}

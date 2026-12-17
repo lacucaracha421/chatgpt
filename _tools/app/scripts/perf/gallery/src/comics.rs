@@ -1,0 +1,377 @@
+//! Online catalog and local series share the UI, never their media paths.
+use super::{
+    library::comics::{self, Card, Media, Query},
+    ComicLink, ComicTile, Comics, Trial,
+};
+use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    path::PathBuf,
+    rc::Rc,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc, Mutex,
+    },
+};
+type Ticket = Arc<AtomicBool>;
+type Request = (
+    Media,
+    Ticket,
+    futures_channel::oneshot::Sender<slint::SharedPixelBuffer<slint::Rgba8Pixel>>,
+);
+
+#[derive(Default)]
+struct State {
+    cards: Vec<Card>,
+    tiles: Rc<VecModel<ComicTile>>,
+    active: HashMap<usize, Ticket>,
+    query: Option<Query>,
+    page: u32,
+    pending: Ticket,
+    index: Ticket,
+    reader: Ticket,
+}
+impl State {
+    fn clear(&mut self) {
+        self.reader.store(true, Ordering::Relaxed);
+        for (_, ticket) in self.active.drain() {
+            ticket.store(true, Ordering::Relaxed);
+        }
+        self.tiles = Rc::default();
+        self.cards.clear();
+        self.page = 0;
+        self.query = None;
+    }
+}
+fn title(text: &str) -> String {
+    let mut plain = text.trim();
+    while plain.starts_with(['[', '(']) {
+        let mut depth = 0;
+        let end = plain.char_indices().find(|(_, c)| {
+            match c {
+                '[' | '(' => depth += 1,
+                ']' | ')' => depth -= 1,
+                _ => {}
+            }
+            depth == 0
+        });
+        let Some((end, _)) = end else {
+            break;
+        };
+        plain = plain[end + 1..].trim_start();
+    }
+    if plain.is_empty() {
+        return text.into();
+    }
+    let korean = |c: char| ('가'..='힣').contains(&c);
+    let mut short = plain;
+    while short.ends_with([']', ')']) {
+        let Some(at) = short.rfind(['[', '(']) else {
+            break;
+        };
+        if short.ends_with(')') && short[at..].contains(korean) {
+            break;
+        }
+        short = short[..at].trim_end();
+    }
+    if let Some(part) = short.split(['|', '｜']).find(|s| s.contains(korean)) {
+        if short.contains(['|', '｜']) {
+            return part.trim().into();
+        }
+        let start = part.find(korean).unwrap();
+        let prefix = part[..start].trim_end();
+        let digits = prefix.trim_end_matches(|c: char| c.is_ascii_digit());
+        let start = if digits.len() < prefix.len() {
+            digits.len()
+        } else {
+            start
+        };
+        return part[start..].trim().into();
+    }
+    plain.into()
+}
+fn covers(online: bool) -> mpsc::Sender<Request> {
+    let (tx, rx) = mpsc::channel::<Request>();
+    let jobs = Arc::new(Mutex::new(rx));
+    for _ in 0..4 {
+        let jobs = jobs.clone();
+        std::thread::spawn(move || loop {
+            let Ok((media, cancel, reply)) = jobs.lock().unwrap().recv() else {
+                break;
+            };
+            if cancel.load(Ordering::Relaxed) {
+                continue;
+            }
+            let Some(data) = media.load(None, online) else {
+                continue;
+            };
+            if cancel.load(Ordering::Relaxed) {
+                continue;
+            }
+            if let Some(p) =
+                super::works::decode_image(&data, 440, matches!(media, Media::Sample(_)))
+            {
+                let _ = reply.send(p);
+            }
+        });
+    }
+    tx
+}
+
+pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
+    let panel = app.global::<Comics>();
+    let state = Rc::new(RefCell::new(State::default()));
+    let data = state.clone();
+    let weak = app.as_weak();
+    let path = root.clone();
+    panel.on_session(move |open| {
+        let app = weak.unwrap();
+        let ui = app.global::<Comics>();
+        let mut state = data.borrow_mut();
+        state.pending.store(true, Ordering::Relaxed);
+        state.index.store(true, Ordering::Relaxed);
+        state.clear();
+        ui.set_rows(Default::default());
+        ui.set_links(Default::default());
+        ui.set_tags(Default::default());
+        ui.set_image(Default::default());
+        ui.set_loading(false);
+        ui.set_selected(-1);
+        ui.set_page(-1);
+        ui.set_more(false);
+        ui.set_appending(false);
+        ui.set_failed(false);
+        if !open {
+            return;
+        }
+        #[cfg(feature = "home-account")]
+        if let Some(root) = path.clone() {
+            let weak = app.as_weak();
+            let ticket = Ticket::default();
+            state.index = ticket.clone();
+            std::thread::spawn(move || {
+                let Some(index) = comics::index(&root) else {
+                    return;
+                };
+                let _ = weak.upgrade_in_event_loop(move |app| {
+                    if ticket.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    let list = index
+                        .into_iter()
+                        .map(|i| ComicLink {
+                            label: i.label.into(),
+                            filter: i.filter.into(),
+                            count: i.count,
+                            heading: i.heading,
+                        })
+                        .collect::<Vec<_>>();
+                    app.global::<Comics>()
+                        .set_links(ModelRc::from(Rc::new(VecModel::from(list))));
+                });
+            });
+        }
+    });
+    let data = state.clone();
+    let weak = app.as_weak();
+    panel.on_load(move |append| {
+        let app = weak.unwrap();
+        let ui = app.global::<Comics>();
+        if app.get_private_mode()
+            || !app.get_comics_open()
+            || (append && (ui.get_loading() || !ui.get_more()))
+        {
+            return;
+        }
+        let mut s = data.borrow_mut();
+        let q = if append {
+            let Some(q) = s.query.clone() else {
+                return;
+            };
+            q
+        } else {
+            Query {
+                source: ui.get_source(),
+                sort: ui.get_sort(),
+                japanese: ui.get_japanese(),
+                text: ui.get_text().trim().into(),
+                filter: ui.get_filter().to_string(),
+            }
+        };
+        s.pending.store(true, Ordering::Relaxed);
+        s.reader.store(true, Ordering::Relaxed);
+        let ticket = Ticket::default();
+        s.pending = ticket.clone();
+        let page = if append { s.page + 1 } else { 0 };
+        ui.set_appending(append);
+        ui.set_loading(true);
+        ui.set_failed(false);
+        ui.set_selected(-1);
+        ui.set_page(-1);
+        ui.set_image(Default::default());
+        let (send, recv) = futures_channel::oneshot::channel();
+        let path = root.clone();
+        let cancel = ticket.clone();
+        let query = q.clone();
+        std::thread::spawn(move || {
+            let _ = send.send(comics::read(path.as_deref(), &query, page, cancel));
+        });
+        let weak = app.as_weak();
+        let data = data.clone();
+        slint::spawn_local(async move {
+            let result = recv.await;
+            if ticket.load(Ordering::Relaxed) {
+                return;
+            }
+            let Some(app) = weak.upgrade() else {
+                return;
+            };
+            let ui = app.global::<Comics>();
+            ui.set_loading(false);
+            let Ok(Ok(result)) = result else {
+                ui.set_failed(true);
+                return;
+            };
+            let mut s = data.borrow_mut();
+            if !append {
+                s.clear();
+                ui.set_offset(0.);
+            }
+            s.query = Some(q.clone());
+            s.page = page;
+            let tiles = result
+                .cards
+                .iter()
+                .map(|card| ComicTile {
+                    title: if q.source == 2 {
+                        card.title.as_str().into()
+                    } else {
+                        title(&card.title).into()
+                    },
+                    original: card.title.as_str().into(),
+                    artist: card.subtitle.as_str().into(),
+                    pages: card.pages,
+                    marked: card.marked,
+                    meta: card.meta.as_str().into(),
+                    ..Default::default()
+                })
+                .collect::<Vec<_>>();
+            s.cards.extend(result.cards);
+            s.tiles.extend(tiles);
+            if !append {
+                ui.set_rows(ModelRc::from(s.tiles.clone()));
+            }
+            ui.set_more(result.more);
+            ui.set_revision(ui.get_revision() + 1);
+        })
+        .unwrap();
+    });
+    let tx = covers(online);
+    let data = state.clone();
+    panel.on_range(move |first, last| {
+        let mut s = data.borrow_mut();
+        let span = first.max(0) as usize..s.cards.len().min(last.max(0) as usize);
+        let tiles = s.tiles.clone();
+        s.active.retain(|i, cancel| {
+            if span.contains(i) {
+                return true;
+            }
+            cancel.store(true, Ordering::Relaxed);
+            if let Some(mut tile) = tiles.row_data(*i) {
+                tile.cover = Image::default();
+                tile.missing = false;
+                tiles.set_row_data(*i, tile);
+            }
+            false
+        });
+        for i in span {
+            if s.active.contains_key(&i) {
+                continue;
+            }
+            let cancel = Ticket::default();
+            s.active.insert(i, cancel.clone());
+            let (send, recv) = futures_channel::oneshot::channel();
+            let _ = tx.send((s.cards[i].media.clone(), cancel.clone(), send));
+            let tiles = tiles.clone();
+            slint::spawn_local(async move {
+                let result = recv.await;
+                if cancel.load(Ordering::Relaxed) {
+                    return;
+                }
+                if let Some(mut tile) = tiles.row_data(i) {
+                    if let Ok(p) = result {
+                        tile.cover = Image::from_rgba8(p);
+                    } else {
+                        tile.missing = true;
+                    }
+                    tiles.set_row_data(i, tile);
+                }
+            })
+            .unwrap();
+        }
+    });
+    let weak = app.as_weak();
+    let data = state.clone();
+    panel.on_inspect(move |index| {
+        let app = weak.unwrap();
+        let ui = app.global::<Comics>();
+        let s = data.borrow();
+        s.reader.store(true, Ordering::Relaxed);
+        ui.set_page(-1);
+        ui.set_image(Default::default());
+        let tags = s
+            .cards
+            .get(index as usize)
+            .map(|card| {
+                card.tags
+                    .iter()
+                    .map(|(label, filter)| ComicLink {
+                        label: label.as_str().into(),
+                        filter: filter.as_str().into(),
+                        ..Default::default()
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .unwrap_or_default();
+        ui.set_tags(ModelRc::from(Rc::new(VecModel::from(tags))));
+        ui.set_selected(index);
+    });
+    let weak = app.as_weak();
+    panel.on_read(move |page| {
+        let app = weak.unwrap();
+        let ui = app.global::<Comics>();
+        let mut s = state.borrow_mut();
+        s.reader.store(true, Ordering::Relaxed);
+        ui.set_page(page);
+        ui.set_page_failed(false);
+        if page < 0 {
+            ui.set_image(Default::default());
+            return;
+        }
+        let Some(card) = s.cards.get(ui.get_selected() as usize) else {
+            return;
+        };
+        let media = card.media.clone();
+        let ticket = Ticket::default();
+        s.reader = ticket.clone();
+        let weak = app.as_weak();
+        std::thread::spawn(move || {
+            let frame = media.load(Some(page as usize), false).and_then(|data| {
+                super::works::decode_image(&data, 3200, matches!(media, Media::Sample(_)))
+            });
+            let _ = weak.upgrade_in_event_loop(move |app| {
+                if ticket.load(Ordering::Relaxed) {
+                    return;
+                }
+                let ui = app.global::<Comics>();
+                if let Some(frame) = frame {
+                    ui.set_image(Image::from_rgba8(frame));
+                } else {
+                    ui.set_image(Default::default());
+                    ui.set_page_failed(true);
+                }
+            });
+        });
+    });
+}

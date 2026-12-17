@@ -566,6 +566,68 @@ pub fn run(app: &Trial, folder: PathBuf) {
         println!(
             "Collection grouping, releases, turn, zoom, focus, selection, Back and masking passed"
         );
+        click(app, 145., 114., Left);
+        let comics = app.global::<super::Comics>();
+        wait("manga catalog", || {
+            app.get_comics_open()
+                && comics.get_rows().row_count() >= 18
+                && comics
+                    .get_rows()
+                    .iter()
+                    .take(18)
+                    .all(|card| card.cover.size().width > 0)
+        })
+        .await;
+        capture(app, &folder.join("catalog.jpg"));
+        click(app, app.get_sidebar_width() + 120., 74., Left);
+        wait("weekly manga", || {
+            comics.get_sort() == 1
+                && !comics.get_loading()
+                && comics
+                    .get_rows()
+                    .row_data(0)
+                    .is_some_and(|v| v.cover.size().width > 0)
+        })
+        .await;
+        click(app, app.get_sidebar_width() + 68., 170., Left);
+        assert_eq!(comics.get_selected(), 0);
+        capture(app, &folder.join("catalog-detail.jpg"));
+        back(app).await;
+        wait("manga list after Back", || {
+            app.get_comics_open() && comics.get_selected() < 0
+        })
+        .await;
+        click(app, 80., 308., Left);
+        wait("catalog bookmarks", || {
+            comics.get_source() == 3
+                && !comics.get_loading()
+                && comics.get_rows().row_count() > 0
+                && comics.get_rows().iter().all(|v| v.marked)
+        })
+        .await;
+        click(app, 80., 274., Left);
+        wait("local series", || {
+            comics.get_source() == 2 && !comics.get_loading() && comics.get_rows().row_count() > 0
+        })
+        .await;
+        click(app, app.get_sidebar_width() + 68., 170., Left);
+        key(Key::Return);
+        wait("local page", || comics.get_image().size().width > 0).await;
+        let previous_page = comics.get_image();
+        key(Key::RightArrow);
+        wait("next local page", || {
+            comics.get_page() == 1
+                && comics.get_image().size().width > 0
+                && comics.get_image() != previous_page
+        })
+        .await;
+        key(Key::F8);
+        assert!(comics.get_rows().row_count() == 0 && comics.get_image().size().width == 0);
+        key(Key::F8);
+        wait("restore manga", || comics.get_rows().row_count() > 0).await;
+        key(Key::Escape);
+        assert!(!app.get_comics_open());
+        println!("Manga grid, detail, bookmarks, local pages and privacy passed");
         click(app, 26., 114., Left);
         wait("Home preview grid", || {
             app.get_home_open() && app.get_home_previews().row_count() == 9

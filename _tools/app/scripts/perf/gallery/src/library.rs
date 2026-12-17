@@ -386,6 +386,7 @@ pub fn account_connection(root: &Path) -> Option<(Connection, Vec<File>)> {
 }
 
 pub mod attention;
+pub mod comics;
 pub mod manga_picks;
 pub mod picks;
 mod post;

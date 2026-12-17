@@ -39,17 +39,12 @@ fn count_event(result: Result<Option<u64>, LibraryError>) -> CatalogGroupedSearc
     }
 }
 
-/// Both databases are pinned by the caller's read transaction before planning.
-/// A missing prepared scalar is returned to the caller for a fresh lookup after
-/// dropping this transaction. General COUNT always uses this original snapshot.
-fn stream_snapshot(
+fn grouped_page(
     connection: &Connection,
     query: &CatalogSearchQuery,
-    emit: &mut impl FnMut(CatalogGroupedSearchEvent) -> Result<(), LibraryError>,
-    cancelled: &impl Fn() -> bool,
-) -> Result<bool, LibraryError> {
-    let plan = GroupQueryPlan::new(connection, query, chrono::Utc::now().timestamp())?;
-    let selected = catalog_group_query::select_page(connection, &plan)?;
+    plan: &GroupQueryPlan,
+) -> Result<CatalogGroupedPage, LibraryError> {
+    let selected = catalog_group_query::select_page(connection, plan)?;
     let ids = selected
         .iter()
         .map(|row| row.representative_id)
@@ -65,12 +60,25 @@ fn stream_snapshot(
             has_bookmarked_version: row.has_bookmarked_version,
         })
         .collect();
+    Ok(CatalogGroupedPage {
+        works,
+        page: query.page,
+        page_size: query.page_size.clamp(1, 100),
+    })
+}
+
+/// Both databases are pinned by the caller's read transaction before planning.
+/// A missing prepared scalar is returned to the caller for a fresh lookup after
+/// dropping this transaction. General COUNT always uses this original snapshot.
+fn stream_snapshot(
+    connection: &Connection,
+    query: &CatalogSearchQuery,
+    emit: &mut impl FnMut(CatalogGroupedSearchEvent) -> Result<(), LibraryError>,
+    cancelled: &impl Fn() -> bool,
+) -> Result<bool, LibraryError> {
+    let plan = GroupQueryPlan::new(connection, query, chrono::Utc::now().timestamp())?;
     emit(CatalogGroupedSearchEvent::Page {
-        page: CatalogGroupedPage {
-            works,
-            page: query.page,
-            page_size: query.page_size.clamp(1, 100),
-        },
+        page: grouped_page(connection, query, &plan)?,
     })?;
     if cancelled() { return Ok(true); }
     // This call deliberately follows delivery, including the expensive route.
@@ -83,6 +91,18 @@ fn stream_snapshot(
 }
 
 impl Library {
+    /// Read one page from a native client's guarded read transaction, without
+    /// starting catalog preparation or an exact count.
+    pub fn catalog_page_on(
+        connection: &rusqlite::Transaction<'_>,
+        query: &CatalogSearchQuery,
+    ) -> Result<CatalogGroupedPage, LibraryError> {
+        provider_supported(query.provider)?;
+        catalog_counts::read_context(connection)?.ok_or(LibraryError::InvalidOnlineCatalog)?;
+        let plan = GroupQueryPlan::new(connection, query, chrono::Utc::now().timestamp())?;
+        grouped_page(connection, query, &plan)
+    }
+
     fn wait_existing_catalog_preparation(&self) -> Result<(), LibraryError> {
         let deadline = Instant::now() + PREPARATION_WAIT;
         loop {

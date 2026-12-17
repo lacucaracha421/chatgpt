@@ -359,6 +359,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
                 ("likes", "좋아요"),
                 ("home", "홈 달력"),
                 ("works", "컬렉션"),
+                ("comics", "망가"),
                 ("similarity", "유사 이미지 검토"),
                 ("trash", "휴지통"),
             ] {

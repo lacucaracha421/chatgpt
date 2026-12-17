@@ -324,6 +324,15 @@ where
     publish_cached_image(&cache_path, bytes)
 }
 
+impl super::Library {
+    /// Use the catalog transport without writing into the library's media cache.
+    pub fn catalog_thumbnail_bytes(url: &str) -> Result<Vec<u8>, LibraryError> {
+        let url = super::online_catalog::validated_thumbnail_url(Some(url.to_owned()))
+            .ok_or(LibraryError::MediaNotFound)?;
+        fetch_catalog_thumbnail_bytes(&url)
+    }
+}
+
 fn fetch_catalog_thumbnail_bytes(url: &str) -> Result<Vec<u8>, LibraryError> {
     let mut last_error = LibraryError::RemoteGalleryUnavailable;
     for attempt in 0..2 {

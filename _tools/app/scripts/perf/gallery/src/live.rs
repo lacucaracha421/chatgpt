@@ -8,12 +8,7 @@ use std::{
 
 pub fn run(app: &Trial, root: PathBuf, check: bool) -> Result<(), slint::PlatformError> {
     let start = Instant::now();
-    let cache = if check {
-        None
-    } else {
-        super::works::previews::Cache::open(&root)
-    };
-    gallery::library_with_previews(app, root.clone(), cache);
+    gallery::library_session(app, root.clone(), !check);
     if check {
         let view = app.clone_strong();
         slint::spawn_local(async move { inspect(&view, start, root).await }).unwrap();
@@ -390,6 +385,45 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
     assert!(
         !app.get_work_dialog() && !app.get_works_open() && app.get_work_rows().row_count() == 0
     );
+    #[cfg(feature = "home-account")]
+    if std::env::var_os("LAKOMICS_CHECK_MANGA").is_some() {
+        app.invoke_show_comics();
+        let panel = app.global::<super::Comics>();
+        for (source, name) in [(0, "catalog"), (3, "bookmarks"), (2, "local")] {
+            if source != 0 {
+                panel.invoke_choose(source);
+            }
+            ready(app, || !panel.get_loading()).await;
+            assert!(!panel.get_failed(), "read-only manga {name} failed");
+            let rows = panel.get_rows();
+            if rows.row_count() > 0 {
+                ready(app, || {
+                    rows.row_data(0)
+                        .is_some_and(|r| r.missing || r.cover.size().width > 0)
+                })
+                .await;
+                panel.invoke_inspect(0);
+                if source == 2 {
+                    panel.invoke_read(0);
+                    ready(app, || {
+                        panel.get_page_failed() || panel.get_image().size().width > 0
+                    })
+                    .await;
+                    println!("Local first page available: {}", !panel.get_page_failed());
+                    panel.invoke_read(-1);
+                }
+                panel.invoke_inspect(-1);
+            }
+            println!(
+                "Manga {name}: {} entries, {} index rows, first cover ready: {}",
+                rows.row_count(),
+                panel.get_links().row_count(),
+                rows.row_data(0).is_some_and(|r| r.cover.size().width > 0)
+            );
+        }
+        app.invoke_navigate_back();
+        assert!(!app.get_comics_open());
+    }
     app.invoke_show_home(Default::default());
     ready(app, || !app.get_home_loading()).await;
     assert!(!app.get_home_failed() && !app.get_releases_failed());
