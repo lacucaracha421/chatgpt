@@ -11,6 +11,7 @@ mod child_series;
 mod cleanup;
 mod discovery;
 mod recovery;
+mod releases;
 mod organizer;
 mod style;
 mod media_tools;

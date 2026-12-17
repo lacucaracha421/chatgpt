@@ -410,6 +410,50 @@ async fn catalog_clips(app: &Trial, folder: &std::path::Path) {
 
 // A fresh directory under the check output is the only writable catalog here.
 #[cfg(feature = "home-account")]
+fn release_fixture(folder: &std::path::Path) {
+    let root = folder.join("release-check");
+    std::fs::create_dir(&root).unwrap();
+    drop(app_lib::library::Library::open(&root).unwrap());
+    let db = rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
+    db.execute_batch("INSERT INTO collections(id,name,type,created_at,updated_at) VALUES('book','Book','manga','2026','2026');
+        INSERT INTO collection_external_bindings(collection_id,provider,external_id,provider_data_json,created_at,updated_at) VALUES ('book','kakao','k','{}','t','t');
+        INSERT INTO release_watch_subscriptions(collection_id,provider) VALUES('book','kakao');
+        INSERT INTO collection_volume_sources(collection_id,volume_number,provider,provider_item_id,title,publication_date,provider_data_json,created_at,updated_at) VALUES('book',2,'kakao','v2','2','2026-10-01','{}','t','t');
+        INSERT INTO release_watch_events(id,collection_id,provider,event_kind,volume_number,detected_at)
+            VALUES('first','book','kakao','new_volume',1,'2026-10-01'),('second','book','kakao','new_volume',2,'2026-10-02');").unwrap();
+    let today = chrono::Local::now().date_naive();
+    let entries = serde_json::json!([{"id":"igdb:42","title":"Game","kind":"game","provider":"igdb","externalId":"42","platforms":[],"precision":"exact","date":today.to_string(),"popularity":1.0,"dates":[]}]);
+    db.execute("INSERT INTO release_calendar_cache(provider,fetched_at,range_start,range_end,entries_json) VALUES('igdb',?1,?2,?2,?3)",rusqlite::params![chrono::Utc::now().to_rfc3339(),today.to_string(),entries.to_string()]).unwrap();
+    let session = super::home_notes::Editor::for_assets(&root).unwrap();
+    let ed = &session.inner;
+    let books = ed.pc_release_snapshot(true).unwrap();
+    assert_eq!(
+        books["board"][0]["releaseSchedule"]["kakao"]["volumes"][0]["volumeNumber"],
+        2
+    );
+    ed.pc_release_read(true, [("book".into(), vec!["first".into()])].into())
+        .unwrap();
+    let after = ed.pc_release_snapshot(true).unwrap();
+    assert_eq!(after["inbox"].as_array().unwrap().len(), 1);
+    assert_eq!(after["inbox"][0]["event"]["id"], "second");
+    assert_eq!(
+        ed.pc_release_snapshot(false).unwrap()["calendar"]["entries"][0]["id"],
+        "igdb:42"
+    );
+    ed.pc_release_interest("igdb:42", true).unwrap();
+    assert_eq!(
+        ed.pc_release_snapshot(false).unwrap()["wishlist"][0]["id"],
+        "igdb:42"
+    );
+    ed.pc_release_interest("igdb:42", false).unwrap();
+    assert_eq!(
+        ed.pc_release_snapshot(false).unwrap()["wishlist"],
+        serde_json::json!([])
+    );
+    println!("Cached calendar, local wishlist and exact book acknowledgements passed");
+}
+
+#[cfg(feature = "home-account")]
 async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
     use app_lib::library::{
         models::{
@@ -417,6 +461,7 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
         },
         Library,
     };
+    release_fixture(folder);
     let root = folder.join("asset-edits");
     std::fs::create_dir(&root).unwrap();
     let fixture = Library::open(&root).unwrap();

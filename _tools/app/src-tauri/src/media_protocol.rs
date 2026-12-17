@@ -747,6 +747,16 @@ fn parse_media_path(path: &str) -> Result<(MediaVariant, Option<String>), ()> {
     }
 }
 
+/// Native calendar covers share the desktop protocol's validated CDN paths and preview cache.
+pub(crate) fn release_cover(provider: &str, key: &str) -> Option<Vec<u8>> {
+    let response = match provider {
+        "igdb" => igdb_image_response(key, MediaVariant::IgdbImagePreviewCover),
+        "tmdb" | "tmdb_tv" => tmdb_image_response(key, MediaVariant::TmdbImagePreviewPoster),
+        _ => return None,
+    };
+    response.status().is_success().then(|| response.into_body())
+}
+
 fn igdb_image_response(image_id: &str, variant: MediaVariant) -> Response<Vec<u8>> {
     let (size, cache_variant) = match variant {
         MediaVariant::IgdbImagePreviewCover => {
