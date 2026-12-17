@@ -708,6 +708,20 @@ export component Trial inherits Window {
             navigate(0);
         }
     }
+    // A result filter is local to the current folder, album or artist.
+    // Preserve location, sort order and the privacy preference.
+    function reset-results() {
+        if private-mode || loading || current >= 0 {return;}
+        toolbar.cancel-search();
+        tag-filters = [];
+        tags-full = false;
+        media-filter = 0;
+        duration-filter = 0;
+        preferred-duration = 0;
+        aspect = 0;
+        browse("",false,oldest,0);
+        keys.focus();
+    }
     function clear-filters() {
         from-unfiled-review = false;
         cancel-peek();
@@ -939,6 +953,7 @@ export component Trial inherits Window {
     scroll-idle := Timer { interval: 700ms; running: false; triggered => { self.running = false; } }
     changed offset => { cancel-peek(); scroll-idle.running = true; scroll-idle.restart(); }
     in-out property <int> selected: -1;
+    changed selected => { if keyboard-peek && peek-id != selected { cancel-peek(); } }
     in property <[bool]> marks;
     in property <[int]> marked-indices;
     out property <int> marked-count: marked-indices.length;
@@ -975,7 +990,13 @@ export component Trial inherits Window {
     in-out property <float> zoom: 1;
     in property <image> original;
     callback load(int);
-    private property <length> limit: max(0px, total-height - grid.height);
+    // Keep tile positions stable while allowing the last row to clear the floating bar.
+    private property <length> bar-offset: 52px;
+    out property <length> unobscured-height: max(1px, grid.height - (marked-count > 0 ? bar-offset + 8px : 0px));
+    private property <length> limit: max(0px, total-height - unobscured-height);
+    changed marked-count => {
+        if marked-count == 0 && wheel-target > limit { scroll-to(limit); }
+    }
     out property <int> day: days.length > 0 ? day-at(offset) : 0;
     changed day => { preload(day); }
     private property <length> dx;
@@ -1091,6 +1112,7 @@ export component Trial inherits Window {
     // Keep hover previews independent of selection, zoom, and viewer navigation.
     in-out property <int> peek-id: -1;
     in-out property <image> peek-image;
+    private property <bool> keyboard-peek;
     private property <length> anchor-x;
     private property <length> anchor-y;
     private property <bool> can-peek: cleanup-page == 0 && !settings-open && !server-panel && !more-menu && !Promotion.open && !Discovery.open && Organizer.mode == "" && SeriesHub.dialog == "" && Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && AssetActions.op == "" && !comics-open && !works-open && !work-dialog && !home-open && !find-open && !overview-open && current < 0 && !private-mode && !drop-open && !loading && !catalog-error && !options-open && menu-index < 0;
@@ -1105,6 +1127,7 @@ export component Trial inherits Window {
         }
     }
     public function cancel-peek() {
+        keyboard-peek = false;
         hover-delay.running = false;
         hover-video = -1;
         if hover-playing {
@@ -1403,6 +1426,15 @@ export component Trial inherits Window {
                     return accept;
                 }
                 if (!root.loading && !root.private-mode && root.total > 0) {
+                    if !event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta &&
+                        (event.text == "p" || event.text == "P") && root.selected >= 0 && root.can-peek {
+                        if root.peek-id == root.selected { root.cancel-peek(); }
+                        else {
+                            root.show-peek(root.selected,0px,0px);
+                            root.keyboard-peek = root.peek-id == root.selected;
+                        }
+                        return accept;
+                    }
                     if event.text == Key.F5 {
                         root.folders-ready = false;
                         root.request-counts();
@@ -1588,7 +1620,9 @@ export component Trial inherits Window {
         back => { if root.area == 4 {root.show-home(root.group-id);} else {root.navigate-back();} }
         global-search => {root.open-find();}
         folder: root.private-mode ? "" : root.overview-open && root.area == 1 ? ArtistHub.title : root.indexed || root.area == 4 ? root.group-name : root.folder-name;
-        direct-only: root.direct-only; folder-filters: folder-shelf.selected != "" || series-shelf.visible;
+        direct-only: root.direct-only;
+        hide-media: series-shelf.visible && SeriesHub.filter == "excluded";
+        media-busy: root.folder-saving || (series-shelf.visible && (root.series-loading || SeriesHub.saving));
         custom-title:series-shelf.visible;
         scope(direct) => { root.direct-only = direct; root.browse(root.query,root.favorite,root.oldest,0); }
         media: root.media-filter;
@@ -1646,13 +1680,22 @@ export component Trial inherits Window {
     }
     if root.total == 0 && root.grid-visible && !root.loading && !root.catalog-error && root.listing-error == "": Rectangle {
         x: grid.x; width: grid.width; y: grid.y; height: grid.height;
+        private property <bool> filtered: root.query != "" || root.favorite || root.tag-filters.length > 0 ||
+            root.media-filter != 0 || root.aspect != 0 || root.length-label != "";
+        private property <bool> include-children: folder-shelf.has-children && root.direct-only;
         Text { y: parent.height/2 - 52px; height: Graphite.row-height; text: root.area == 3 && !root.private-mode && root.query == "" && !root.favorite && root.aspect == 0 && root.media-filter == 0 && root.length-label == "" && !root.safe-only ? "폴더를 지정하지 않은 이미지가 없어요" : root.media-filter == 2 || root.length-label != "" ? "표시할 영상이 없어요" : root.media-filter == 1 ? "표시할 이미지가 없어요" : "표시할 에셋이 없어요"; color: Graphite.secondary; font-size: Graphite.heading; horizontal-alignment: center; }
-        Action { enabled: !root.private-mode; x: (parent.width - self.width)/2; y: parent.height/2; height: 34px; width: 124px; label: folder-shelf.has-children && root.direct-only ? "전체 보기" : "필터 초기화"; active: true;
+        Action {
+            visible: !root.private-mode && (parent.filtered || parent.include-children || root.area != 0 || root.folder-id != "");
+            x: (parent.width - self.width)/2; y: parent.height/2; height: 34px; width: 124px;
+            label: parent.filtered ? "필터 초기화" : parent.include-children ? "하위 폴더 포함" : "모든 에셋 보기";
+            active: true;
             trigger => {
-                if folder-shelf.has-children && root.direct-only {
+                if parent.filtered {root.reset-results();}
+                else if parent.include-children {
                     root.direct-only = false; root.browse(root.query,root.favorite,root.oldest,0);
-                } else {root.preferred-duration = 0; root.reset();}
-            } }
+                } else {root.reset();}
+            }
+        }
     }
     in-out property <bool> organize-series;
     private property <bool> can-organize: library && allow-asset-edit && !safe-only;
@@ -1696,9 +1739,8 @@ export component Trial inherits Window {
         selected: root.grid-visible && root.area == 0 && !root.in-series && !root.private-mode ? root.folder-id : "";
         safe-only: root.safe-only; available: !root.loading && !root.folder-saving;
         editable: root.allow-asset-edit;
-        direct-only: root.direct-only; media: root.media-filter;
+        direct-only: root.direct-only;
         scope(direct) => {toolbar.cancel-search(); toolbar.scope(direct);}
-        select-media(i) => {toolbar.cancel-search(); toolbar.select-media(i);}
         new-series => {Management.new-series(root.folder-id);}
         pick(i) => {root.pick-folder(i);}
         shortcut(e) => {root.nav-key(e)}
@@ -1710,8 +1752,7 @@ export component Trial inherits Window {
         available:!root.loading && !root.folder-saving && !root.series-loading && !SeriesHub.saving;
     }
     series-shelf := SeriesShelf {
-        folders:root.folders; matching:root.matching-count; media:root.media-filter;
-        select-media(i)=>{toolbar.cancel-search(); toolbar.select-media(i);}
+        folders:root.folders; matching:root.matching-count;
         pick(i)=>{root.pick-folder(i);}
         selection: root.marked-indices;
         x: grid.x; y: folder-shelf.y; width: grid.width;
@@ -1796,6 +1837,14 @@ export component Trial inherits Window {
                 if checked: Rectangle {
                     border-width: 3px; border-color: Graphite.accent; border-radius: Graphite.tile-radius;
                     Rectangle {width: parent.width - 6px; height: parent.height - 6px; border-width: 1px; border-color: Graphite.bg;}
+                    if root.selected == index && root.marked-count > 1: Rectangle {
+                        width: max(0px,parent.width - 10px); height: max(0px,parent.height - 10px);
+                        border-width: 2px; border-color: Graphite.focus; border-radius: Graphite.tile-radius;
+                        Rectangle {
+                            width: max(0px,parent.width - 4px); height: max(0px,parent.height - 4px);
+                            border-width: 1px; border-color: Graphite.bg;
+                        }
+                    }
                     Rectangle {
                         x: 0px; y: 0px; width: 22px; height: 22px;
                         background: Graphite.orange; border-bottom-right-radius: Graphite.control-radius;
@@ -1811,7 +1860,7 @@ export component Trial inherits Window {
                 }
                 tile-hit := TouchArea {
                     changed has-hover => {
-                        if self.has-hover && parent.clip-tile && parent.preparation==0 && !parent.masked {
+                        if self.has-hover && !root.keyboard-peek && parent.clip-tile && parent.preparation==0 && !parent.masked {
                             root.hover-clip(parent.index);
                         } else if !self.has-hover && root.hover-video == parent.index {root.cancel-peek();}
                     }
@@ -1892,11 +1941,12 @@ export component Trial inherits Window {
                         commands: "M11 6.5A4.5 4.5 0 1 0 2 6.5A4.5 4.5 0 1 0 11 6.5 M10 10L14 14 M4 6.5H9 M6.5 4V9"; }
                     quick := TouchArea {
                         mouse-cursor: pointer;
-                        accessible-role: button; accessible-label: "빠른 확대 미리보기";
+                        accessible-role: button; accessible-label: "빠른 확대 미리보기 (P)";
                         function request() { root.show-peek(parent.item, self.absolute-position.x, self.absolute-position.y); }
                         clicked => { request(); }
                         accessible-action-default => { request(); }
                         changed has-hover => {
+                            if root.keyboard-peek { return; }
                             if (self.has-hover) {
                                 request();
                             } else if (root.peek-id == parent.item) { root.cancel-peek(); }
@@ -1936,9 +1986,9 @@ export component Trial inherits Window {
         Text {text: "불러오는 중…"; color: Graphite.ink; horizontal-alignment: center; vertical-alignment: center;}
     }
     if root.marked-count > 0 && !root.private-mode && root.grid-visible && root.current < 0 && !root.loading: AssetBar {
-        x: grid.x + (grid.width - self.width) / 2; y: grid.y + grid.height - 52px;
+        x: grid.x + (grid.width - self.width) / 2; y: grid.y + grid.height - root.bar-offset;
         width: min(root.in-series ? 990px : 666px,grid.width - 12px);
-        count: root.marked-count; total: root.total; editable: root.allow-asset-edit;
+        count: root.marked-count; total: root.total; more: root.more; editable: root.allow-asset-edit;
         video-count:Recovery.videos(root.marked-indices,root.video-lengths);
         folders: true; series: root.in-series && SeriesHub.editable;
         command(op) => {root.asset-command(op,-1);}
@@ -1952,8 +2002,10 @@ export component Trial inherits Window {
             private property <length> right: root.anchor-x - grid.x + 24px + 8px;
             width: min(root.width * 0.55, parent.width - 24px, min(root.height * 0.7, parent.height - 24px) * ratio);
             height: self.width / max(0.0001, ratio);
-            x: right + self.width + 12px <= parent.width ? right : max(12px, root.anchor-x - grid.x - 8px - self.width);
-            y: clamp(root.anchor-y - grid.y + 12px - self.height / 2, 12px, parent.height - self.height - 12px);
+            x: root.keyboard-peek ? (parent.width - self.width)/2 :
+                right + self.width + 12px <= parent.width ? right : max(12px, root.anchor-x - grid.x - 8px - self.width);
+            y: root.keyboard-peek ? (parent.height - self.height)/2 :
+                clamp(root.anchor-y - grid.y + 12px - self.height / 2, 12px, parent.height - self.height - 12px);
             background: Graphite.raised; border-width: 1px; border-color: Graphite.strong; border-radius: 4px;
             Image { width: parent.width - 2px; height: parent.height - 2px; source: root.peek-image; image-fit: contain; }
         }

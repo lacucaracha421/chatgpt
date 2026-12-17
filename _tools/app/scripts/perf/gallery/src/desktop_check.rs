@@ -1326,6 +1326,11 @@ pub fn run(app: &Trial, folder: PathBuf) {
         click(app, 275., 146., Left);
         held(Key::Shift, &|| key(Key::RightArrow));
         assert_eq!(app.get_marked_count(), 2);
+        type_text("p");
+        wait("keyboard preview", || app.get_peeking()).await;
+        assert_eq!(app.get_peek_id(), 1);
+        key(Key::Escape);
+        assert!(!app.get_peeking() && app.get_marked_count() == 2);
         key(Key::Space);
         assert_eq!(app.get_marked_indices().iter().collect::<Vec<_>>(), [0]);
         key(Key::DownArrow);
@@ -1335,6 +1340,10 @@ pub fn run(app: &Trial, folder: PathBuf) {
             window.dispatch_event(WindowEvent::KeyReleased { text: "a".into() });
         });
         assert_eq!(app.get_marked_count(), 1008);
+        key(Key::End);
+        assert!(app.get_offset() + app.get_unobscured_height() >= app.get_total_height() - 1.);
+        delay(60).await;
+        capture(app, &folder.join("last-row-selected.jpg"));
         click(app, 80., 283., Left);
         assert_eq!(app.get_marked_count(), 0);
         println!(
@@ -1355,6 +1364,12 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert_eq!(app.get_folder_id(), "mountains");
         delay(70).await;
         capture(app, &folder.join("subfolder.jpg"));
+        // A media filter with no matches must reset inside this leaf folder.
+        click(app, 1050., 26., Left);
+        assert_eq!((app.get_media_filter(), app.get_total()), (2, 0));
+        click(app, 740., 445., Left);
+        assert_eq!(app.get_folder_id(), "mountains");
+        assert_eq!((app.get_media_filter(), app.get_total()), (0, 252));
         click(app, 251., 72., Left);
         assert_eq!(app.get_folder_id(), "landscape");
         delay(60).await;

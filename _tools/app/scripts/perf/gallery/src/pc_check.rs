@@ -373,6 +373,39 @@ async fn catalog_clips(app: &Trial, folder: &std::path::Path) {
     .await;
     assert_eq!(app.get_folder_id(), "clips");
     println!("Busy folder returned in {elapsed} ms, F5 restored the same folder");
+
+    // Select a full page in a filtered gallery, then scroll in one more result.
+    let page = super::library::PAGE_SIZE as i32;
+    let hash = "d".repeat(64);
+    let thumb = format!("thumbnails/dd/{hash}.webp");
+    fs::create_dir_all(root.join("thumbnails/dd")).unwrap();
+    fs::copy(
+        root.join("video-media/clip0/poster.webp"),
+        root.join(&thumb),
+    )
+    .unwrap();
+    lock.execute(
+        "WITH RECURSIVE seq(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM seq WHERE i<?1)
+         INSERT INTO assets SELECT 'img'||i,'Photo','photo.jpg',?2,'assets/dd/'||?2||'.jpg',
+         ?3,'image',1280,720,'normal','2026-10-31','direct',1,NULL,NULL,NULL,NULL FROM seq",
+        rusqlite::params![page, hash, thumb],
+    )
+    .unwrap();
+    app.set_folder_id(Default::default());
+    app.set_folder_name(Default::default());
+    app.set_media_filter(1);
+    app.invoke_browse(Default::default(), false, false, 0);
+    wait_for(app, "first image page", || !app.get_loading()).await;
+    assert!(app.get_more() && app.get_matching_count() == page + 1);
+    app.invoke_select_page();
+    assert_eq!(app.get_marked_count(), page);
+    delay(90).await;
+    capture(app, &folder.join("loaded-selection.jpg"));
+    press(app, Key::End);
+    wait_for(app, "last image", || app.get_total() == page + 1).await;
+    assert_eq!(app.get_marked_count(), page);
+    assert_eq!(app.get_marks().row_data(page as usize), Some(false));
+    app.invoke_clear_selection();
 }
 
 // A fresh directory under the check output is the only writable catalog here.
@@ -1246,10 +1279,11 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     assert_eq!(hub.get_members().row_data(0).unwrap().name, "푸른 하늘");
     let click =
         |x, y| super::desktop_check::click(app, x, y, slint::platform::PointerEventButton::Left);
-    click(1020., 26.);
+    // Series actions sit immediately before the fixed media switch.
+    click(880., 26.);
     assert_eq!(hub.get_dialog(), "series-add");
     capture(app, &folder.join("series-add.jpg"));
-    click(963., 104.);
+    click(823., 104.);
     assert_eq!(hub.get_dialog(), "group-create");
     save(app, "group-create", "", "주인공").await;
     let group = hub.get_groups().row_data(0).unwrap();
@@ -1262,7 +1296,7 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     })
     .await;
     capture(app, &folder.join("series-shelf.jpg"));
-    click(915., 26.);
+    click(775., 26.);
     assert_eq!(hub.get_dialog(), "series-organize");
     capture(app, &folder.join("series-organize.jpg"));
     let group_ready = || {
@@ -1271,7 +1305,7 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
             .any(|r| r.id == group.id && r.cover.size().width > 0)
     };
     assert!(group_ready());
-    click(860., 69.);
+    click(720., 69.);
     assert!(group_ready(), "filter cleared the visible group cover");
     wait_for(app, "unclassified from organize", || {
         !app.get_loading() && hub.get_filter() == "unclassified"

@@ -1,4 +1,4 @@
-import { Action, MediaSwitch } from "controls.slint";
+import { Action } from "controls.slint";
 import { Graphite, SegmentTrack } from "graphite.slint";
 import { Organizer } from "organizer.slint";
 import { FolderDrag, Folder, IndexTree } from "folder_index.slint";
@@ -283,9 +283,7 @@ export component SeriesShelf inherits Rectangle {
     private property <bool> folded;
     private property <SeriesCard> current: SeriesHub.current;
     in property <[Folder]> folders;
-    in property <int> media;
     in property <int> matching;
-    callback select-media(int);
     callback pick(int);
     public function unfold() {folded=false;}
     private property <bool> detail: !SeriesHub.at-root && current.kind != "group";
@@ -295,8 +293,8 @@ export component SeriesShelf inherits Rectangle {
     private property <[int]> children: SeriesHub.at-root && has-heading ? SeriesHub.folder-indices(folders,SeriesHub.folder-ids) : [];
     private property <int> card-count: SeriesHub.cards.length + children.length;
     private property <bool> expanded: !folded && has-heading && (card-count > 0 || SeriesHub.staging);
-    private property <bool> wrap-media:SeriesHub.at-root && SeriesHub.filter!="excluded" && viewport < (excluded-visible ? 600px : 480px);
-    private property <length> filter-height: wrap-media ? 88px : 48px;
+    private property <bool> group-tabs: !SeriesHub.at-root && group-id != "" && (detail || folded);
+    private property <length> filter-height: SeriesHub.at-root || group-tabs ? 48px : 0px;
     private property <string> summary: SeriesHub.caption(SeriesHub.member-count, SeriesHub.at-root ? SeriesHub.groups.length : 0,
         SeriesHub.has-extras, SeriesHub.show-proposals ? SeriesHub.proposal-count : 0, children.length);
     private property <length> viewport: max(0px,self.width - 32px);
@@ -509,12 +507,11 @@ export component SeriesShelf inherits Rectangle {
             }
         }
     }
-    Rectangle {
-        y:parent.height - root.filter-height + 8px; x:16px; width:root.viewport; height:root.filter-height - 16px;
+    if root.filter-height > 0px: Rectangle {
+        y:parent.height - root.filter-height + 8px; x:16px; width:root.viewport; height:32px;
         private property <int> segments:root.excluded-visible ? 4 : 3;
-        private property <length> space:self.width - (root.wrap-media || SeriesHub.filter=="excluded" ? 0px : 142px);
         if SeriesHub.at-root: SegmentTrack {
-            x:0px; y:0px; framed:true; height:32px; width:min(parent.space - 36px,parent.segments*99px + 6px + (root.excluded-visible ? 34px : 0px));
+            x:0px; y:0px; framed:true; height:32px; width:min(parent.width - 36px,parent.segments*99px + 6px + (root.excluded-visible ? 34px : 0px));
             private property <length> step:(self.width - 6px - (root.excluded-visible ? 34px : 0px))/parent.segments;
             for item[i] in [
                 {id:"all",name:"전체",count:SeriesHub.total},
@@ -542,13 +539,13 @@ export component SeriesShelf inherits Rectangle {
             }
         }
         if SeriesHub.at-root: Action {
-            x:min(parent.space - 32px,parent.segments*99px + 12px + (root.excluded-visible ? 34px : 0px)); y:0px; width:32px; height:32px;
+            x:min(parent.width - 32px,parent.segments*99px + 12px + (root.excluded-visible ? 34px : 0px)); y:0px; width:32px; height:32px;
             icon:"M1 8A7 7 0 1 1 15 8A7 7 0 1 1 1 8 M8 7V12 M8 4V5"; icon-only:true; label:"시리즈 보기 범위 설명";
             trigger=>{SeriesHub.popup("series-help",self.absolute-position.x,self.absolute-position.y+self.height);}
             shortcut(e)=>{root.shortcut(e)}
         }
-        if !SeriesHub.at-root && root.group-id!="" && (root.detail || root.folded): Rectangle {
-            x:0px; y:0px; width:parent.space; height:32px; clip:true;
+        if root.group-tabs: Rectangle {
+            x:0px; y:0px; width:parent.width; height:32px; clip:true;
             private property <length> limit:max(0px,(SeriesHub.cards.length + 1)*100px - self.width);
             private property <length> start:clamp(root.group-scroll,0px,limit);
             TouchArea {
@@ -566,11 +563,6 @@ export component SeriesShelf inherits Rectangle {
                     shortcut(e)=>{root.shortcut(e)}
                 }
             }
-        }
-        if SeriesHub.filter!="excluded": MediaSwitch {
-            x:parent.width - self.width; y:parent.height - self.height; framed:true;
-            media:root.media; loading:!root.ready;
-            select-media(i)=>{root.select-media(i);}
         }
     }
 }

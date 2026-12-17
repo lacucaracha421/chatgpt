@@ -397,14 +397,17 @@ The Windows trial opens in Assets. Use the icon by the brand to collapse
 the index or drag its right edge to resize it. Use the arrow beside a
 folder to fold its children. With keyboard focus in the tree, use Up and
 Down to move, Left and Right to fold or expand, and Enter to select. A folder
-opens with direct members. Select 전체 next to its name to include descendants.
+opens with direct members. Select 하위 폴더 포함 below the covers to include
+descendants. The media switch (전체, 이미지, 영상) stays in the title bar
+when browsing folders. In empty results, 필터 초기화 clears the search and
+result filters within the current location, preserving sort and rating.
 Select 전체 in the sidebar to reset the location and filters. The four
 sidebar counts show all eligible assets, artists, albums and unfiled
 assets across pages. They follow the rating filter and stay in place
 while you browse folders or search. Use Ctrl+Q to find a folder inside
 a folded branch. The arrows by the folder heading collapse or expand
 the tree. Subfolder covers and the parent link sit above the gallery.
-Registered series have a group icon. Custom icons and colors take
+Default series rows use a disclosure arrow or a dot. Custom icons and colors take
 precedence in the tree. With the rating filter off, the index includes
 empty folders and albums.
 
@@ -448,7 +451,9 @@ original desktop app can publish its own locally stored order again.
 - A plain click focuses an image and anchors the next range. Ctrl+click
   toggles a check, Shift+click checks a range and Ctrl+Shift+click adds
   a range. Use Space to toggle the focused item. Move with the arrow keys
-  and hold Shift to extend. Ctrl+A checks the items loaded so far.
+  and hold Shift to extend. A second outline marks the focused image in
+  a range. Ctrl+A checks the items loaded so far. The selection bar says
+  불러온 항목 when all loaded items are checked and more are available.
 - Right-click a checked item to act on the selection or any other item to
   act on it alone. Shift+F10 opens the same menu at the focused item.
   Copy collects distinct source URLs in gallery order, one per line. Opening
@@ -486,8 +491,9 @@ original desktop app can publish its own locally stored order again.
   switch modes, × to remove a tag or 검색 해제 to clear the tags while
   keeping the text query. These controls only filter the current session.
 - Hover over an image's magnifier for 150 ms to preview the original in the
-  gallery. Leaving it or pressing Escape dismisses the preview without changing
-  the selection. Back (mouse button 4) dismisses the topmost panel first, then
+  gallery. Move away to dismiss it. P toggles a centered preview of the
+  focused image. Escape closes either preview without changing the selection.
+  Back (mouse button 4) dismisses the topmost panel first, then
   the viewer. The Windows desktop check sends XBUTTON1 press and release
   messages to its own generated trial window.
 - When a source is present, open its HTTP or HTTPS link from the viewer

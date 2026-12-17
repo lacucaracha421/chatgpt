@@ -64,7 +64,7 @@ fn reveal(app: &Trial, index: i32) {
         return;
     };
     let offset = app.get_offset();
-    let height = app.get_grid_height();
+    let height = app.get_unobscured_height();
     // The grid places each day four pixels below its layout origin.
     let bottom = tile.top + tile.h + 4.;
     if tile.top < offset {
@@ -131,10 +131,15 @@ pub fn attach(app: &Trial) {
         let app = weak.unwrap();
         app.set_info_target(-1);
         if app.get_total() > 0 {
-            if start.get() < 0 {
-                start.set(0);
+            // Selecting the loaded range must not move focus off screen.
+            if !tile_at(&app, app.get_selected()).is_some_and(|tile| {
+                tile.top + tile.h > app.get_offset()
+                    && tile.top < app.get_offset() + app.get_unobscured_height()
+            }) {
+                let first = super::layout::anchor(&app).map_or(0, |(index, _)| index as i32);
+                app.set_selected(first);
+                start.set(first);
             }
-            app.set_selected(app.get_total() - 1);
             update_marks(&app, |_, _| true);
         }
     });

@@ -47,7 +47,7 @@ i-slint-core = { version = "=1.19.1", default-features = false, optional = true 
 futures-channel = { version = "0.3", optional = true }
 tao = { version = "0.35.3", optional = true }
 wry = { version = "0.55.1", default-features = false, optional = true }
-slint = { version = "=1.19.1", default-features = false, features = ["std", "unstable-winit-030", "renderer-femtovg", "compat-1-2"], optional = true }
+slint = { version = "=1.19.1", default-features = false, features = ["std", "unstable-winit-030", "renderer-femtovg", "accessibility", "compat-1-2"], optional = true }
 image = { version = "0.25.10", default-features = false, features = ["jpeg"], optional = true }
 
 [build-dependencies]

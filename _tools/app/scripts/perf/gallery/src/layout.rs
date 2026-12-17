@@ -194,7 +194,7 @@ fn arrange(
 
 // Pin the leading visible item across density and layout switches, even
 // when its new date group or virtual block has a different start index.
-fn anchor(app: &Trial) -> Option<(usize, f32)> {
+pub(super) fn anchor(app: &Trial) -> Option<(usize, f32)> {
     // Toggling headings at the very top should leave the first heading visible.
     if app.get_offset() <= 0. {
         return None;

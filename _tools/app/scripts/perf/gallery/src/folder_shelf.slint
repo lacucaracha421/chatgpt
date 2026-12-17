@@ -1,6 +1,6 @@
 import { Graphite, SegmentTrack } from "graphite.slint";
 import { FolderGlyph, IndexCount } from "sidebar.slint";
-import { Action, MediaSwitch } from "controls.slint";
+import { Action } from "controls.slint";
 import { Folder, IndexTree, FolderDrag } from "folder_index.slint";
 import { Transfer, TransferTarget } from "transfer.slint";
 
@@ -12,9 +12,7 @@ export component FolderShelf inherits Rectangle {
     in property <bool> editable;
     callback new-series();
     in property <bool> direct-only;
-    in property <int> media;
     callback scope(bool);
-    callback select-media(int);
     private property <bool> can-create: editable && !safe-only && selected != "" && IndexTree.series-parent(folders,selected);
     callback pick(int);
     callback shortcut(KeyEvent) -> EventResult;
@@ -36,7 +34,7 @@ export component FolderShelf inherits Rectangle {
     private property <string> pending;
     private property <length> shelf-height: expanded ? 46px + card-height + 9px :
         has-children || can-create || parents.length > 0 ? 40px : 0px;
-    height: selected != "" ? shelf-height + 48px : 0px;
+    height: selected != "" ? shelf-height + (has-children ? 48px : 0px) : 0px;
     clip: true;
 
     function load() {
@@ -197,21 +195,13 @@ export component FolderShelf inherits Rectangle {
     if root.expanded: Rectangle {
         x: 16px; y: root.shelf-height - 1px; width: root.viewport; height: 1px; background: Graphite.border;
     }
-    if root.selected != "": Rectangle {
-        x: 16px; y: root.shelf-height + 8px; height: 32px; width: root.viewport;
-        if root.has-children: SegmentTrack {
-            x: 0px; framed: true; width: 144px; height: 32px;
-            for name[i] in ["전체", "이 폴더만"]: Action {
-                x: i == 0 ? 3px : 60px; y: 3px; width: i == 0 ? 56px : 81px; height: 26px;
-                active: root.direct-only == (i == 1); label: name; checkable: true; busy: !root.available;
-                trigger => {if !self.active {root.scope(i == 1);}}
-                shortcut(e) => {root.shortcut(e)}
-            }
-        }
-        MediaSwitch {
-            x: parent.width - self.width; framed: true;
-            media: root.media; loading: !root.available;
-            select-media(i) => {root.select-media(i);}
+    if root.has-children: SegmentTrack {
+        x: 16px; y: root.shelf-height + 8px; framed: true; width: 196px; height: 32px;
+        for name[i] in ["하위 폴더 포함", "이 폴더만"]: Action {
+            x: i == 0 ? 3px : 112px; y: 3px; width: i == 0 ? 108px : 81px; height: 26px;
+            active: root.direct-only == (i == 1); label: name; checkable: true; busy: !root.available;
+            trigger => {if !self.active {root.scope(i == 1);}}
+            shortcut(e) => {root.shortcut(e)}
         }
     }
     drag := FolderDrag {
