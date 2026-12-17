@@ -144,6 +144,20 @@ export component Trial inherits Window {
     in property <[string]> server-status;
     private property <bool> server-panel;
     callback sync-now();
+    private property <int> pairing-mode;
+    in property <image> pairing-image;
+    in property <string> pairing-clock;
+    in property <string> pairing-note;
+    in property <bool> pairing-busy;
+    callback pair-extension(int);
+    callback copy-pairing();
+    function pair(mode:int) {
+        pairing-mode=mode;
+        pair-extension(mode);
+    }
+    changed settings-open => {
+        if !settings-open && pairing-mode!=0 {pair(0);}
+    }
     in property <bool> auto-assets;
     in property <[string]> creator-fields;
     in property <bool> folder-saving;
@@ -1173,6 +1187,7 @@ export component Trial inherits Window {
     public function mouse-back() {back-action(true);}
     function back-action(mouse:bool) {
         if server-panel {server-panel=false;keys.focus();return;}
+        if pairing-mode!=0 {pair(0);return;}
         if settings-open {settings-open=false;keys.focus();return;}
         if drop-open && cleanup-page!=0 {clear-drop();return;}
         if more-menu {more-menu=false;keys.focus();return;}
@@ -2422,6 +2437,10 @@ export component Trial inherits Window {
         location:root.library-location; counts:root.sidebar-counts; writable:root.allow-asset-edit;
         server-enabled:root.server-enabled; ready:root.server-ready; status:root.server-status;
         sync=>{root.sync-now();}
+        pairing-mode:root.pairing-mode; pairing-image:root.pairing-image;
+        pairing-clock:root.pairing-clock; pairing-note:root.pairing-note; pairing-busy:root.pairing-busy;
+        pair(mode)=>{root.pair(mode);}
+        copy-link=>{root.copy-pairing();}
         idle-available:root.auto-assets; idle-work <=> root.idle-work;
         motion-choice <=> root.motion-choice; case-sounds <=> root.case-sounds;
         hover-playback <=> root.hover-playback; columns <=> root.columns;

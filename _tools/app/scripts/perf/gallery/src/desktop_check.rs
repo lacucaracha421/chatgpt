@@ -1755,6 +1755,44 @@ pub fn run(app: &Trial, folder: PathBuf) {
         app.set_more(true);
         delay(50).await;
         capture(app, &folder.join("narrow.jpg"));
+        #[cfg(feature = "home-account")]
+        {
+            // Exercise both actions without issuing a real link or writing the system clipboard.
+            let address = format!("https://laku.example/extension-pair#{}", "A".repeat(43));
+            let sample = address.clone();
+            crate::server::pairing::attach(app, move || {
+                let expiry = chrono::Utc::now() + chrono::Duration::minutes(10);
+                Ok((sample.clone(), expiry.to_rfc3339()))
+            });
+            app.set_server_enabled(true);
+            app.set_server_ready(true);
+            app.invoke_visit(5, "settings".into(), Default::default());
+            delay(80).await;
+            click(app, 92., 212., Left);
+            delay(60).await;
+            click(app, 872., 422., Left);
+            wait("tablet pairing", || {
+                app.get_pairing_image().size().width > 0
+            })
+            .await;
+            delay(80).await;
+            capture(app, &folder.join("tablet-pairing.png"));
+            key(Key::Escape);
+            assert!(
+                app.get_pairing_clock().is_empty() && app.get_pairing_image().size().width == 0
+            );
+            delay(60).await;
+            click(app, 872., 470., Left);
+            wait("PC pairing", || !app.get_pairing_clock().is_empty()).await;
+            assert_eq!(app.get_pairing_image().size().width, 0);
+            click(app, 624., 376., Left);
+            assert_eq!(clipboard.borrow().as_str(), address);
+            capture(app, &folder.join("pc-pairing.png"));
+            key(Key::Escape);
+            key(Key::Escape);
+            app.set_server_ready(false);
+            app.set_server_enabled(false);
+        }
         let size = folder.join("test-window.txt");
         window_state::save(app, &size);
         window.set_size(LogicalSize::new(1060., 650.));

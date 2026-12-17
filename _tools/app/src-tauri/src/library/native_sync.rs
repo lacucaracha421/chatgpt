@@ -101,6 +101,12 @@ impl PcSync {
 }
 
 impl MemoEditor {
+    /// Use the same authenticated, one-time extension exchange as the desktop settings.
+    pub fn extension_pairing_link(&self) -> Result<(String, String), Health> {
+        let link = self.0.create_extension_pairing()?;
+        Ok((link.pairing_url, link.expires_at))
+    }
+
     pub fn start_pc_sync(
         &self,
         events: mpsc::Sender<Event>,
