@@ -5,7 +5,15 @@ const HEIGHT: u32 = 1280;
 
 impl Sheet {
     // Center a single line, shrinking long titles before rasterizing them.
-    fn imprint(&mut self, text: &str, y: u32, span: u32, size: f32, ink: Color, sideways: bool) {
+    pub(super) fn imprint(
+        &mut self,
+        text: &str,
+        y: u32,
+        span: u32,
+        size: f32,
+        ink: Color,
+        sideways: bool,
+    ) {
         let Some(font) = self.font else { return };
         let map = font.charmap();
         let metrics = font.glyph_metrics(&[]).scale(1.);
@@ -174,7 +182,14 @@ impl Sheet {
 
     // Keep Han, kana and Hangul upright. Latin runs in the same title
     // read down the spine, including a subtitle such as "Switch 2 Edition".
-    fn jacket_title(&mut self, title: &str, top: u32, end: u32, ink: Color, nintendo: bool) {
+    pub(super) fn jacket_title(
+        &mut self,
+        title: &str,
+        top: u32,
+        end: u32,
+        ink: Color,
+        nintendo: bool,
+    ) {
         let Some(font) = self.font else { return };
         let span = end - top;
         let w = self.pixels.width();

@@ -12,15 +12,16 @@ macro_rules! clips {
     }
 }
 
-const SETS: [&[&[u8]]; 4] = [
+const SETS: [&[&[u8]]; 5] = [
     clips!("switch-open", 1, 2, 3),
     clips!("switch-close", 1, 2, 3, 4, 5, 6, 7),
     clips!("steel-open", 1, 2, 3),
     clips!("steel-close", 1, 2),
+    clips!("book-open", 1, 2),
 ];
 
 pub(super) fn attach(app: &Trial, state: Rc<RefCell<State>>) {
-    let mut previous = [None; 4];
+    let mut previous = [None; SETS.len()];
     let weak = app.as_weak();
     let (tx, rx) = mpsc::sync_channel(1);
     std::thread::spawn(move || playback(rx));
@@ -30,7 +31,11 @@ pub(super) fn attach(app: &Trial, state: Rc<RefCell<State>>) {
             return;
         }
         let card = matches!(state.borrow().shell, Shell::Switch);
-        let slot = usize::from(!card) * 2 + usize::from(!open);
+        let slot = if app.get_work_info().kind == "만화" {
+            4
+        } else {
+            usize::from(!card) * 2 + usize::from(!open)
+        };
         let clips = SETS[slot];
         let seed = SystemTime::now()
             .duration_since(UNIX_EPOCH)

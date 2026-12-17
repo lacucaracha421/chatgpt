@@ -6,7 +6,7 @@ const WHITE: Color = [255; 3];
 
 impl Sheet {
     // Wrap on word boundaries when possible, also allowing long CJK runs.
-    fn lines(&self, text: &str, size: f32, width: u32, limit: usize) -> Vec<String> {
+    pub(super) fn lines(&self, text: &str, size: f32, width: u32, limit: usize) -> Vec<String> {
         let Some(font) = self.font else {
             return Vec::new();
         };

@@ -8,6 +8,8 @@ use swash::{
 };
 
 mod back;
+mod book;
+pub(crate) use book::{book_back, book_spine, title_spread};
 mod spine;
 pub(crate) use spine::print_spine;
 

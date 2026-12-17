@@ -151,6 +151,16 @@ const COVER: &str = "
     )
     WHERE c.id=?1 AND c.type IN ('manga','game','movie','av') AND c.legacy_kind IS NOT 'gacha'";
 
+fn artwork_uuid(stem: &str) -> bool {
+    stem.len() == 36
+        && stem.bytes().enumerate().all(|(i, b)| match i {
+            8 | 13 | 18 | 23 => b == b'-',
+            14 => b == b'4',
+            19 => matches!(b, b'8' | b'9' | b'a' | b'b'),
+            _ => b.is_ascii_hexdigit(),
+        })
+}
+
 fn artwork_path(root: &Path, id: &str, art: &str, relative: &str, mime: &str) -> Option<PathBuf> {
     // Both local and authority media paths have a fixed layout. Never join a
     // database path or accept path separators, drive letters or stream names.
@@ -173,14 +183,7 @@ fn artwork_path(root: &Path, id: &str, art: &str, relative: &str, mime: &str) ->
         // A provider upsert preserves the artwork row ID but writes the
         // replacement under a fresh UUID in the same work directory.
         let stem = name.strip_suffix(&format!(".{ext}"))?;
-        let replacement = stem.len() == 36
-            && stem.bytes().enumerate().all(|(i, b)| match i {
-                8 | 13 | 18 | 23 => b == b'-',
-                14 => b == b'4',
-                19 => matches!(b, b'8' | b'9' | b'a' | b'b'),
-                _ => b.is_ascii_hexdigit(),
-            });
-        if stem == art || replacement {
+        if stem == art || artwork_uuid(stem) {
             return Some(base.join(id).join(format!("{stem}.{ext}")));
         }
     }
@@ -293,6 +296,92 @@ pub fn case_extras(root: &Path, id: &str) -> Option<impl Iterator<Item = (bool, 
             .into_iter()
             .filter_map(|(shot, path)| Some((shot, read_artwork(&path)?))),
     )
+}
+
+// Choose the print and ISBN together. A work's selected poster can belong
+// to a different edition, so it never inherits an arbitrary volume's scans.
+pub struct Volume {
+    pub cover: Vec<u8>,
+    pub side: Option<Vec<u8>>,
+    pub back: Option<Vec<u8>>,
+    pub number: String,
+    pub count: i32,
+}
+
+pub fn volume(root: &Path, id: &str, index: usize, detail: bool) -> Option<Volume> {
+    let root = local_root(root).ok()?;
+    let (path, number, isbn, side, back, count) = {
+        let (conn, _guards) = open(&root).ok()?;
+        let (art, relative, mime, number, isbn, side, back, count) = conn.query_row(
+            "SELECT a.id,a.relative_path,a.mime_type,v.volume_number,s.isbn13,
+                    coalesce(scan.side,0),coalesce(scan.back,0),count(*) OVER ()
+             FROM collection_volumes v
+             JOIN collections c ON c.id=v.collection_id
+             JOIN collection_work_artworks a ON a.id=v.cover_artwork_id AND a.collection_id=v.collection_id
+             LEFT JOIN collection_volume_ranges r ON r.collection_id=v.collection_id
+             LEFT JOIN collection_volume_sources s ON s.collection_id=v.collection_id AND s.volume_number=v.volume_number
+                AND s.provider=(SELECT p.provider FROM collection_volume_sources p
+                    WHERE p.collection_id=v.collection_id AND p.volume_number=v.volume_number
+                    AND p.provider IN ('kakao','aladin') ORDER BY p.provider='kakao' DESC LIMIT 1)
+             LEFT JOIN manga_spine_scans scan ON scan.isbn13=s.isbn13
+             WHERE v.collection_id=?1 AND c.type='manga' AND c.legacy_kind IS NOT 'gacha'
+               AND a.kind IN ('cover','volume_cover')
+               AND (r.restart_numbering OR r.min_volume IS NULL OR v.volume_number>=r.min_volume)
+               AND (r.restart_numbering OR r.max_volume IS NULL OR v.volume_number<=r.max_volume)
+             ORDER BY v.edition_index,v.sort_order,v.volume_number,v.id LIMIT 1 OFFSET ?2",
+            rusqlite::params![id, index as i64],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, i64>(3)?,
+                    row.get::<_, Option<String>>(4)?,
+                    row.get::<_, bool>(5)?,
+                    row.get::<_, bool>(6)?,
+                    row.get::<_, i32>(7)?,
+                ))
+            },
+        ).ok()?;
+        // A reassigned volume can retain its original storage folder. Only
+        // accept an orphaned UUID folder and the exact linked artwork ID.
+        let path = artwork_path(&root, id, &art, &relative, &mime).or_else(|| {
+            let (old, file) = relative.strip_prefix("work-artwork/")?.split_once('/')?;
+            if !artwork_uuid(old) || file.split_once('.')?.0 != art || !artwork_uuid(&art) {
+                return None;
+            }
+            let live: bool = conn
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM collections WHERE id=?1 COLLATE NOCASE)",
+                    [old],
+                    |r| r.get(0),
+                )
+                .ok()?;
+            if live {
+                return None;
+            }
+            artwork_path(&root, old, &art, &relative, &mime)
+        })?;
+        (path, number, isbn, side, back, count)
+    };
+    let cover = read_artwork(&path)?;
+    let scan = |part: &str| {
+        let isbn = isbn
+            .as_deref()
+            .filter(|s| s.len() == 13 && s.bytes().all(|b| b.is_ascii_digit()))?;
+        read_artwork(
+            &root
+                .join("manga-spine-scans")
+                .join(format!("{isbn}-{part}.jpg")),
+        )
+    };
+    Some(Volume {
+        cover,
+        side: if side { scan("side") } else { None },
+        back: if back && detail { scan("back") } else { None },
+        number: number.to_string(),
+        count,
+    })
 }
 
 fn read_artwork(path: &Path) -> Option<Vec<u8>> {

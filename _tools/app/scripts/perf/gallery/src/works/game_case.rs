@@ -3,6 +3,9 @@
 use super::Pixels;
 use rayon::prelude::*;
 mod inside;
+mod paperback;
+pub(super) use paperback::draw as book;
+pub(super) use print::{book_back, book_spine, title_spread};
 mod moulding;
 mod print;
 pub(super) use print::{print_spine, Inserts};
@@ -179,6 +182,8 @@ struct Frame<'a> {
 #[derive(Clone, Copy)]
 enum Surface<'a> {
     Plastic,
+    Leaves,
+    Jacket(&'a Pixels),
     Ink(&'a Pixels),
     Glaze([f32; 3], f32),
     Liner(&'a Pixels),
@@ -328,6 +333,22 @@ impl<'a> Frame<'a> {
             }
             depth[i] = p.inv_z;
             let rgb = match surface {
+                Surface::Jacket(image) => {
+                    let (u, v) = (p.u / p.inv_z, p.v / p.inv_z);
+                    let ink = sample(image, u, v, self.tint);
+                    let line = (u + v * 0.28 + self.camera.yaw.0 * 0.71 - 0.74).abs();
+                    let gleam =
+                        p.shine * ((1. - 3.8 * line).max(0.) + 0.8 * (1. - 17. * line).max(0.));
+                    ink.map(|c| (p.light * c + (255. - c) * gleam) as u8)
+                }
+                Surface::Leaves => {
+                    let (u, v) = (p.u / p.inv_z, p.v / p.inv_z);
+                    let leaf = (u * 87. + 0.09 * (v * 13.).sin()).fract();
+                    let grain = 6. * (u * 841.).sin() + 3. * (u * 104.).cos()
+                        - 14. * (1. - leaf * 3.).max(0.);
+                    let seam = 0.16 * (1. - u * 8.).max(0.);
+                    [244., 238., 220.].map(|c| ((c + grain) * (p.light - seam)) as u8)
+                }
                 Surface::Plastic => self.tint.map(|value| (value * p.light + p.shine) as u8),
                 Surface::Solid(color) => color.map(|v| (v * p.light + p.shine) as u8),
                 Surface::Ink(tex) => sample(tex, p.u / p.inv_z, p.v / p.inv_z, self.tint)

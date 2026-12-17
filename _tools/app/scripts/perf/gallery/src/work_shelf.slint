@@ -48,7 +48,7 @@ component CaseFront inherits Rectangle {
     animate lift { duration: root.reduced-motion ? 0ms : 140ms; easing: ease-out; }
     private property <bool> angled: !front && item.kind != "영화" && item.projected.width > 0;
     private property <image> artwork: angled ? item.projected
-        : (item.kind == "게임" || item.kind == "AV") && item.straight.width > 0 ? item.straight : item.cover;
+        : item.straight.width > 0 ? item.straight : item.cover;
     private property <float> ratio: artwork.width / max(1, artwork.height);
     if root.artwork.width > 0 && root.item.kind != "영화": Rectangle {
         private property <bool> packaged: root.item.kind == "게임" || root.item.kind == "AV";

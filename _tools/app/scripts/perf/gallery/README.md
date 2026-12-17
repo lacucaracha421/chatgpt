@@ -179,7 +179,10 @@ to zoom from 0.6× to 2.5×. Choose 정면으로 or press 0 to restore the front
 at its normal size. F toggles 집중 감상, I toggles the information panel
 and B switches between 스튜디오 and 아트워크. The artwork uses the selected
 local hero or film backdrop, falling back to a soft cover background.
-For books and films, click the cover to enlarge it, then zoom and drag to pan.
+For a closed book or film, click the cover to enlarge it, then zoom and drag to pan.
+For manga, drag through a full turn or press 펼치기 or Space to open the
+book. Click the open spread or press Space to close it. Use the arrows beside
+the volume number in 작품 정보 to switch volumes without leaving the work.
 Escape and mouse Back dismiss one layer at a time. Selecting a
 release date opens that day on Home. F8 clears the collection and detail
 models and cancels pending covers.
@@ -189,6 +192,24 @@ artwork is selected it can use a manga volume front or an eligible linked
 asset thumbnail. It skips external source paths, private notes and
 legacy gacha records. Missing covers leave the title and details available.
 No changes are written to the collection.
+
+### Right-bound paperbacks
+
+The shelf and detail viewer use the first linked cover in edition and
+reading order within the local volume range. Without a usable volume
+cover the work retains its representative image. The viewer pairs each
+volume with its own ISBN, preferring Kakao over Aladin, and reads local
+side and back scans independently. It never downloads scans. When artwork
+moves between works, its original storage folder is eligible only if the
+old collection no longer exists and the filename matches the linked ID.
+
+The [desktop dimensions](../../../src/collections/mangaDimensions.ts)
+provide the default 14 mm spine at 182 mm height. The viewer uses the
+scan aspect ratio when available. The paper block, fore-edge and cover
+follow the [bookbinding diagram](https://taiyoushuppan.co.jp/doujin/howto/vocabularybui1.php).
+Missing scans use the volume cover and public work metadata. The open
+spread is a title page and monochrome illustration derived from the cover.
+It does not read or display story pages.
 
 ### Fallback back covers
 

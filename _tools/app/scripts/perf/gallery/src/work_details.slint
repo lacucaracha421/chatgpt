@@ -7,6 +7,7 @@ import { IndexScroll } from "folder_index.slint";
 export struct WorkFact { label: string, value: string }
 export struct WorkInfo {
     title: string, kind: string, subtitle: string, facts: [WorkFact],
+    book-back: image, spread: image, volume-count: int, volume-index: int, volume-number: string, volume-error: bool,
     description: string, cover: image, projected: image, straight: image, spine: image, backdrop: image, hero: image, dates: [ReleaseRow]
 }
 
@@ -16,10 +17,12 @@ export component WorkDetails inherits Rectangle {
     in property <int> index;
     in property <int> category;
     private property <bool> packaged: info.kind == "게임" || info.kind == "AV";
-    private property <bool> can-turn: packaged || info.kind == "만화";
+    private property <bool> book: info.kind == "만화";
+    private property <bool> can-turn: packaged || book;
+    callback volume(int);
     private property <bool> initial: true;
     private property <float> rotation: 0;
-    out property <float> angle: initial && packaged ? 32 : rotation;
+    out property <float> angle: initial && can-turn ? book ? -30 : 32 : rotation;
     out property <float> magnification: 1;
     out property <bool> focused;
     out property <bool> info-open: true;
@@ -58,14 +61,14 @@ export component WorkDetails inherits Rectangle {
         triggered => { root.fold-step(clamp((animation-tick() - root.fold-start) / 560ms,0,1)); }
     }
     function toggle-case() {
-        if !packaged || !has-cover {return;}
+        if !can-turn || !has-cover || (book && loading) {return;}
         let now = angle;
         if !opened && !fold.running { saved-angle = now; }
         from-angle = now;
         from-open = opening;
         initial = false;
         opened = !opened;
-        pending-click = !opened;
+        pending-click = !opened && packaged;
         if opened { case-sound(true); }
         to-angle = now + wrap-angle((opened ? -10 : saved-angle) - now);
         fold-start = animation-tick();
@@ -84,7 +87,7 @@ export component WorkDetails inherits Rectangle {
     private property <image> face: opening == 0 && angle == 0 && info.straight.width > 0 ? info.straight
         : !can-turn || (opening == 0 && angle == 0) ? info.cover
         : !initial && turned.width > 0 ? turned
-        : packaged && info.projected.width > 0 ? info.projected : info.cover;
+        : can-turn && info.projected.width > 0 ? info.projected : info.cover;
     changed visible => {
         if !self.visible {
             focused = false;
@@ -166,6 +169,7 @@ export component WorkDetails inherits Rectangle {
     public function key(text: string) -> EventResult {
         if text == Key.F8 { privacy(); return accept; }
         if text == Key.Escape { go-back(); return accept; }
+        if book && text == Key.Space && !enlarged { toggle-case(); return accept; }
         if text == Key.Return || text == Key.Space {
             if !close-original() { if packaged {toggle-case();} else {enlarge();} }
             return accept;
@@ -174,7 +178,7 @@ export component WorkDetails inherits Rectangle {
         if text == "f" || text == "F" { focused = !focused; return accept; }
         if (text == "b" || text == "B") && has-art { studio = !studio; return accept; }
         if (text == "i" || text == "I") && !focused { info-open = !info-open; return accept; }
-        if (text == "0" || (packaged && text == Key.Home)) && has-cover { front(); return accept; }
+        if (text == "0" || (can-turn && text == Key.Home)) && has-cover { front(); return accept; }
         if text == Key.LeftArrow && previous { step(-1); return accept; }
         if text == Key.RightArrow && next { step(1); return accept; }
         if !info-open || focused {return reject;}
@@ -193,21 +197,28 @@ export component WorkDetails inherits Rectangle {
         TouchArea { scroll-event(_) => {return accept;} }
         if !root.focused: Rectangle {
             y: 0px; height: root.bar-height;
-            WindowMoveArea { x: 0px; y: 0px; width: parent.width - 448px; height: parent.height; }
+            WindowMoveArea { x: 0px; y: 0px; width: parent.width - (root.book ? 548px : 448px); height: parent.height; }
             Action {
                 x: 16px; width: 36px; height: 36px;
                 label: "목록으로"; icon-only: true; icon: "M8 2L2 8L8 14M2 8H15";
                 trigger => {root.dismiss();} shortcut(e) => {root.key(e.text)}
             }
             Text {
-                x: 56px; y: root.packaged ? 17px : 7px; height: 21px; width: parent.width - 516px;
+                x: 56px; y: root.packaged ? 17px : 7px; height: 21px; width: parent.width - (root.book ? 616px : 516px);
                 text: root.info.title; font-weight: 600; color: Graphite.ink; font-size: Graphite.body;
                 vertical-alignment: center; overflow: elide;
             }
             if !root.packaged: Text {
-                x: 56px; y: 29px; height: 18px; width: parent.width - 516px;
+                x: 56px; y: 29px; height: 18px; width: parent.width - (root.book ? 616px : 516px);
                 text: root.info.subtitle != "" ? root.info.subtitle : root.info.kind;
                 color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center; overflow: elide;
+            }
+            if root.book: Action {
+                x: parent.width - 538px; width: 94px; height: Graphite.row-height;
+                label: root.opened ? "덮기" : "펼치기";
+                icon: "M1 3Q4 1 8 3Q12 1 15 3V14Q12 12 8 14Q4 12 1 14Z M8 3V14";
+                enabled: root.has-cover && !root.loading;
+                trigger => {root.toggle-case();} shortcut(e) => {root.key(e.text)}
             }
             Action {
                 x: parent.width - 440px; width: 100px; height: Graphite.row-height;
@@ -266,7 +277,7 @@ export component WorkDetails inherits Rectangle {
             }
             // Fit once to the front. The physical height remains stable throughout a turn.
             private property <float> front-ratio: root.info.cover.width / max(1,root.info.cover.height);
-            private property <float> fit-ratio: root.packaged ? max(front-ratio*(1+root.opening)+0.08,root.face.width/max(1,root.face.height)) : front-ratio;
+            private property <float> fit-ratio: root.can-turn ? max(front-ratio*(1+root.opening)+0.08,root.face.width/max(1,root.face.height)) : front-ratio;
             private property <length> art-height: min(self.height * 0.75, (self.width - 104px) / max(0.01, fit-ratio)) * root.magnification;
             private property <length> art-width: art-height * root.face.width / max(1,root.face.height);
             if root.has-cover: Rectangle {
@@ -275,7 +286,7 @@ export component WorkDetails inherits Rectangle {
                     width: parent.width * 1.18; height: parent.height * 0.10; y: parent.height - self.height * 0.62;
                     background: @radial-gradient(circle, #00000080 0%, #00000000 72%);
                 }
-                if root.packaged: Rectangle {
+                if root.can-turn: Rectangle {
                     width: parent.width * 1.12; height: parent.height * 0.032;
                     x: (parent.width - self.width) / 2 - Math.sin(root.angle * 1deg) * parent.width * 0.11;
                     y: parent.height - self.height * 0.89;
@@ -311,8 +322,7 @@ export component WorkDetails inherits Rectangle {
                     let distance = self.mouse-x - start;
                     if self.pressed && root.can-turn && !fold.running && (dragged || abs(distance) >= (root.packaged ? 4px : 5px)) {
                         dragged = true;
-                        let degrees = root.packaged ? root.wrap-angle(start-angle + distance / 1px * 0.6)
-                            : clamp(round(start-angle + distance / 3px), -58, 58);
+                        let degrees = root.wrap-angle(start-angle + distance / 1px * 0.6);
                         if root.angle != degrees {
                             root.initial = false;
                             root.rotation = degrees;
@@ -322,7 +332,7 @@ export component WorkDetails inherits Rectangle {
                 }
                 clicked => {
                     if dragged {return;}
-                    if !root.packaged {root.enlarge(); return;}
+                    if !root.packaged && !root.opened {root.enlarge(); return;}
                     if root.opened || (abs(self.mouse-x - self.width/2) <= stage.art-width/2
                         && abs(self.mouse-y - self.height/2) <= stage.art-height/2) {root.toggle-case();}
                 }
@@ -388,6 +398,26 @@ export component WorkDetails inherits Rectangle {
                     Text {
                         height: max(34px, self.preferred-height); text: root.info.title;
                         wrap: char-wrap; font-size: clamp(root.width * 0.019, 21px, 28px); font-weight: 700; color: Graphite.ink;
+                    }
+                    if root.book && root.info.volume-count > 0: Rectangle {
+                        height: 54px;
+                        Text {
+                            x: 44px; width: parent.width - 88px; height: parent.height;
+                            text: root.info.volume-error ? "표지 로드 실패" : root.info.volume-number + "권";
+                            font-size: Graphite.body; color: Graphite.ink; font-weight: 600;
+                            horizontal-alignment: center; vertical-alignment: center;
+                        }
+                        for name[i] in ["이전 권","다음 권"]: Action {
+                            x: i == 0 ? 0px : parent.width - self.width; width: 36px; height: 36px;
+                            label: name; icon-only: true;
+                            icon: i == 0 ? "M11 3L6 8L11 13" : "M5 3L10 8L5 13";
+                            enabled: !root.loading && (i == 0 ? root.info.volume-index > 0 : root.info.volume-index + 1 < root.info.volume-count);
+                            trigger => {
+                                root.reset();
+                                root.volume(root.info.volume-index + (i == 0 ? -1 : 1));
+                            }
+                            shortcut(e) => {root.key(e.text)}
+                        }
                     }
                     if root.original-title: Text {
                         height: max(28px, self.preferred-height); text: root.info.facts[0].value;

@@ -2,7 +2,6 @@
 mod case_sound;
 mod game_case;
 const CASE_RESOLUTION: u32 = 1056;
-mod projection;
 use game_case::Shell;
 
 use super::{
@@ -167,6 +166,7 @@ fn same_print(a: &Pixels, b: &Pixels) -> bool {
 
 type Cancel = Arc<AtomicBool>;
 struct Job {
+    volume: usize,
     detail: Option<Arc<std::sync::OnceLock<game_case::Inserts>>>,
     index: usize,
     work: Arc<Work>,
@@ -177,6 +177,7 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
     let weak = app.as_weak();
     std::thread::spawn(move || {
         for Job {
+            volume,
             detail,
             index,
             work,
@@ -188,7 +189,27 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
             }
             let id = work.id.as_str();
             let kind = work.kind.as_str();
-            let pixels = decode(root.as_deref(), id, if large { 1600 } else { 384 });
+            let edge = if large { 1600 } else { 384 };
+            let book = if kind == "만화" {
+                root.as_deref()
+                    .and_then(|path| works::volume(path, id, volume, large))
+            } else {
+                None
+            };
+            let scanned = book
+                .as_ref()
+                .and_then(|v| decode_image(&v.cover, edge, false));
+            let book = book.filter(|_| scanned.is_some());
+            let pixels = scanned.or_else(|| {
+                if volume == 0 {
+                    decode(root.as_deref(), id, edge)
+                } else {
+                    None
+                }
+            });
+            let mut book_back = None;
+            let mut spread = None;
+            let number = book.as_ref().map_or("", |v| v.number.as_str());
             if cancel.load(Ordering::Relaxed) {
                 continue;
             }
@@ -215,7 +236,30 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
                     spine = Some(print);
                     (Some(view), Some(front))
                 }
-                (Some(cover), "만화") if !large => (Some(projection::turn(cover, 24.)), None),
+                (Some(cover), "만화") => {
+                    let size = if large { CASE_RESOLUTION } else { 352 };
+                    let side = book
+                        .as_ref()
+                        .and_then(|v| v.side.as_deref())
+                        .and_then(|bytes| decode_image(bytes, size, false))
+                        .unwrap_or_else(|| game_case::book_spine(&work, number, cover, large));
+                    if large {
+                        book_back = Some(
+                            book.as_ref()
+                                .and_then(|v| v.back.as_deref())
+                                .and_then(|bytes| decode_image(bytes, 1440, false))
+                                .unwrap_or_else(|| game_case::book_back(&work, number, cover)),
+                        );
+                        spread = Some(game_case::title_spread(&work, number, cover));
+                    }
+                    let render = |angle| {
+                        game_case::book(cover, &side, book_back.as_ref(), None, angle, size, 0.)
+                    };
+                    let projected = render(-30.);
+                    let straight = render(0.);
+                    spine = Some(side);
+                    (Some(projected), Some(straight))
+                }
                 _ => (None, None),
             };
             let hero = if large && kind != "만화" && !cancel.load(Ordering::Relaxed) {
@@ -289,6 +333,9 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
             } else {
                 None
             };
+            let book_count = book.as_ref().map_or(0, |v| v.count);
+            let book_number = number.to_owned();
+            drop(book);
             let _ = weak.upgrade_in_event_loop(move |app| {
                 if cancel.load(Ordering::Relaxed) || app.get_private_mode() {
                     return;
@@ -297,11 +344,20 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
                     let mut info = app.get_work_info();
                     info.hero = hero.map(Image::from_rgba8).unwrap_or_default();
                     if let Some(rgb) = pixels {
+                        info.volume_count = book_count;
+                        info.volume_index = volume as i32;
+                        info.volume_number = book_number.into();
+                        info.book_back = book_back.map(Image::from_rgba8).unwrap_or_default();
+                        info.spread = spread.map(Image::from_rgba8).unwrap_or_default();
                         info.cover = Image::from_rgba8(rgb);
                         info.spine = spine.map(Image::from_rgba8).unwrap_or_default();
                         info.straight = straight.map(Image::from_rgba8).unwrap_or_default();
                         info.projected = projected.map(Image::from_rgba8).unwrap_or_default();
                         info.backdrop = bg.map(Image::from_rgba8).unwrap_or_default();
+                    }
+                    info.volume_error = volume > 0 && book_count == 0;
+                    if info.volume_error {
+                        info.volume_index = volume as i32;
                     }
                     app.set_work_info(info);
                     app.set_work_cover_loading(false);
@@ -323,6 +379,7 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
 
 #[derive(Default)]
 struct State {
+    current_book: Option<Arc<Work>>,
     inserts: Arc<std::sync::OnceLock<game_case::Inserts>>,
     works: Vec<Arc<Work>>,
     filtered: Vec<usize>,
@@ -415,6 +472,7 @@ impl State {
             self.active.insert(index, cancel.clone());
             let work = &self.works[self.filtered[index]];
             let _ = tx.send(Job {
+                volume: 0,
                 detail: None,
                 index,
                 work: work.clone(),
@@ -446,12 +504,7 @@ fn present(
         description: w.description.as_str().into(),
         facts: ModelRc::from(Rc::new(VecModel::from(facts))),
         dates: dates.work(&w.id),
-        backdrop: Image::default(),
-        hero: Image::default(),
-        projected: Image::default(),
-        straight: Image::default(),
-        spine: Image::default(),
-        cover: Image::default(),
+        ..Default::default()
     };
     if let Ok(index) = usize::try_from(app.get_work_index()) {
         if let Some(tile) = app.get_work_rows().row_data(index) {
@@ -464,6 +517,7 @@ fn present(
     app.set_work_info(info);
     app.set_work_cover_loading(true);
     let _ = tx.send(Job {
+        volume: 0,
         detail: matches!(w.kind.as_str(), "게임" | "AV").then(|| state.inserts.clone()),
         index: 0,
         work: w.clone(),
@@ -480,6 +534,8 @@ fn bind_turn(app: &Trial, state: Rc<RefCell<State>>) {
         opening: f32,
         inserts: Arc<std::sync::OnceLock<game_case::Inserts>>,
         manga: bool,
+        book_back: Option<Pixels>,
+        spread: Option<Pixels>,
         shell: Shell,
         spine: Option<Pixels>,
         cancel: Cancel,
@@ -496,12 +552,20 @@ fn bind_turn(app: &Trial, state: Rc<RefCell<State>>) {
             if frame.cancel.load(Ordering::Relaxed) {
                 continue;
             }
+            let Some(spine) = frame.spine.as_ref() else {
+                continue;
+            };
             let view = if frame.manga {
-                projection::turn(&frame.cover, frame.angle)
+                game_case::book(
+                    &frame.cover,
+                    spine,
+                    frame.book_back.as_ref(),
+                    frame.spread.as_ref(),
+                    frame.angle,
+                    CASE_RESOLUTION,
+                    frame.opening,
+                )
             } else {
-                let Some(spine) = frame.spine.as_ref() else {
-                    continue;
-                };
                 game_case::pose(
                     &frame.cover,
                     spine,
@@ -536,7 +600,11 @@ fn bind_turn(app: &Trial, state: Rc<RefCell<State>>) {
             // Keep the straight frame while the next angle is rendering. Clearing
             // it here flashed the initial three-quarter view when crossing zero.
             latest.lock().unwrap().take();
-            app.set_work_turned(info.straight);
+            app.set_work_turned(if info.kind == "만화" {
+                Image::default()
+            } else {
+                info.straight
+            });
             return;
         }
         if !matches!(info.kind.as_str(), "게임" | "AV" | "만화") {
@@ -552,6 +620,8 @@ fn bind_turn(app: &Trial, state: Rc<RefCell<State>>) {
             opening,
             inserts: data.inserts.clone(),
             manga: info.kind == "만화",
+            book_back: info.book_back.to_rgba8().filter(|p| p.width() > 0),
+            spread: info.spread.to_rgba8().filter(|p| p.width() > 0),
             shell: data.shell,
             spine: info
                 .spine
@@ -662,10 +732,40 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
     });
     let weak = app.as_weak();
     let large = worker(app, root.clone(), true);
+    let books = state.clone();
+    let book_tx = large.clone();
+    let book_app = app.as_weak();
+    app.on_book_volume(move |index| {
+        let app = book_app.unwrap();
+        if !app.get_work_dialog()
+            || app.get_private_mode()
+            || app.get_work_cover_loading()
+            || index < 0
+            || index >= app.get_work_info().volume_count
+        {
+            return;
+        }
+        let mut data = books.borrow_mut();
+        let Some(work) = data.current_book.clone() else {
+            return;
+        };
+        data.detail.store(true, Ordering::Relaxed);
+        data.detail = Cancel::default();
+        app.set_work_cover_loading(true);
+        app.set_work_turned(Image::default());
+        let _ = book_tx.send(Job {
+            work,
+            volume: index as usize,
+            index: 0,
+            detail: None,
+            cancel: data.detail.clone(),
+        });
+    });
     app.on_read_work(move |id| {
         let app = weak.unwrap();
         let mut data = state.borrow_mut();
         data.detail.store(true, Ordering::Relaxed);
+        data.current_book = None;
         data.inserts = Default::default();
         app.set_work_turned(Image::default());
         app.set_work_info(Default::default());
@@ -680,6 +780,9 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
         if index >= 0 {
             if let Some(&i) = data.filtered.get(index as usize) {
                 data.shell = shell(&data.works[i]);
+                if data.works[i].kind == "만화" {
+                    data.current_book = Some(data.works[i].clone());
+                }
                 present(&app, &data.works[i], &data, &data.dates, &large, ticket);
             } else {
                 app.set_work_failed(true);
@@ -708,6 +811,9 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
             }
             if let Ok((Some(work), dates)) = result {
                 selected.borrow_mut().shell = shell(&work);
+                if work.kind == "만화" {
+                    selected.borrow_mut().current_book = Some(Arc::new(work.clone()));
+                }
                 present(
                     &app,
                     &Arc::new(work),

@@ -365,6 +365,24 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert_eq!(app.get_work_angle(), 0.);
         assert_eq!(app.get_work_zoom(), 1.);
         assert_eq!(app.get_work_turned().size().width, 0);
+        key(Key::Space);
+        wait("open paperback", || {
+            let spread = app.get_work_turned().size();
+            app.get_work_opening() == 1. && spread.width > spread.height
+        })
+        .await;
+        delay(100).await;
+        capture(app, &folder.join("book-open.jpg"));
+        drag_folder(app, (320., 310.), (620., 310.), false).await;
+        assert_eq!(app.get_work_angle(), 170.);
+        delay(130).await;
+        capture(app, &folder.join("book-outside.jpg"));
+        back(app).await;
+        wait("close paperback", || {
+            app.get_work_opening() == 0. && app.get_work_angle() == 0.
+        })
+        .await;
+        assert!(app.get_work_dialog());
         window.dispatch_event(WindowEvent::KeyPressed { text: "f".into() });
         assert!(app.get_work_focus());
         key(Key::Escape);
