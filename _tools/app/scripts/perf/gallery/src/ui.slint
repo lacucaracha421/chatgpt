@@ -177,6 +177,7 @@ export component Trial inherits Window {
     in property <[BookRun]> book-runs;
     in property <[int]> book-positions;
     in property <int> book-lines;
+    in property <int> book-anchor;
     in property <[VolumeTile]> book-preview;
     in property <[VolumeTile]> book-strip;
     out property <int> chosen-volume;
@@ -1401,7 +1402,6 @@ export component Trial inherits Window {
                 {category:2, name:"게임", icon:"M6 2H9V4Q9 6 11 5L13 4V8H11Q9 8 10 10L11 12H7V10Q7 8 5 9L3 10V6H5Q7 6 6 4Z"},
                 {category:1, name:"만화", icon:"M1 3Q4 1 8 3Q12 1 15 3V14Q12 12 8 14Q4 12 1 14Z M8 3V14"},
                 {category:3, name:"영화", icon:"M1 2H15V14H1Z M4 2V14M12 2V14 M1 6H4 M1 10H4 M12 6H15 M12 10H15"},
-                {category:0, name:"전체", icon:"M1 2H7V7H1Z M9 2H15V7H9Z M1 9H7V14H1Z M9 9H15V14H9Z"},
                 {category:4, name:"AV", icon:"M8 1A7 7 0 1 0 8 15A7 7 0 1 0 8 1 M8 6A2 2 0 1 0 8 10A2 2 0 1 0 8 6"}
             ]: Action {
                 x: 8px; y: 28px + i * Graphite.row-step; width: parent.width - 17px; height: Graphite.row-height;
@@ -1418,10 +1418,10 @@ export component Trial inherits Window {
                 trigger => {root.choose-works(item.category,root.work-alphabetic);}
                 shortcut(e) => {shelf.key(e.text)}
             }
-            Rectangle { x: 8px; y: 170px + Graphite.row-step; width: parent.width - 16px; height: 1px; background: Graphite.strong; }
-            Text {x: 20px; y: 178px + Graphite.row-step; height: 28px; text: "둘러보기"; font-size: Graphite.caption; font-weight: 600; color: Graphite.muted; vertical-alignment: center;}
+            Rectangle { x: 8px; y: 170px; width: parent.width - 16px; height: 1px; background: Graphite.strong; }
+            Text {x: 20px; y: 178px; height: 28px; text: "둘러보기"; font-size: Graphite.caption; font-weight: 600; color: Graphite.muted; vertical-alignment: center;}
             Action {
-                x: 8px; y: 206px + Graphite.row-step; width: parent.width - 17px; height: Graphite.row-height;
+                x: 8px; y: 206px; width: parent.width - 17px; height: Graphite.row-height;
                 label: "발매 캘린더"; icon-only: true; busy: root.works-loading; enabled: !root.works-failed;
                 Path {
                     x: 12px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
@@ -2142,7 +2142,7 @@ export component Trial inherits Window {
         reduced-motion: root.reduced-motion;
         range(start,end) => {root.work-range(start,end);}
         pick(index) => {root.show-work(index,"");}
-        book-runs: root.book-runs; book-positions: root.book-positions; book-lines: root.book-lines;
+        book-runs: root.book-runs; book-positions: root.book-positions; book-lines: root.book-lines; book-anchor: root.book-anchor;
         preview: root.book-preview;
         layout-books(width,scale,first,last) => {root.book-layout(width,scale,first,last);}
         preview-book(index,volume) => {root.preview-book(index,volume);}

@@ -19,23 +19,65 @@ pub(super) fn cover(root: Option<&Path>, work: &Work, index: usize, edge: u32) -
     (index == 0).then(|| decode(root, &work.id, edge)).flatten()
 }
 
+// Keep decoded spines local to the current shelf. The same series can
+// split across different boards after a resize, so cache by volume.
+#[derive(Default)]
+struct SpineCache {
+    recent: std::collections::VecDeque<(String, usize, Pixels)>,
+    bytes: usize,
+}
+
+impl SpineCache {
+    fn get(&self, id: &str, index: usize) -> Option<Pixels> {
+        self.recent
+            .iter()
+            .rev()
+            .find(|(key, i, _)| *i == index && key == id)
+            .map(|(_, _, image)| image.clone())
+    }
+
+    fn store(&mut self, id: &str, index: usize, image: &Pixels) {
+        self.bytes += image.as_bytes().len();
+        self.recent.push_back((id.to_owned(), index, image.clone()));
+        while self.bytes > 32 * 1024 * 1024 {
+            let (_, _, oldest) = self.recent.pop_front().unwrap();
+            self.bytes -= oldest.as_bytes().len();
+        }
+    }
+}
+type Spines = Arc<Mutex<SpineCache>>;
+
 struct Request {
     work: Arc<Work>,
     index: usize,
-    spine: bool,
+    spines: Option<Spines>,
     cancel: Cancel,
     response: futures_channel::oneshot::Sender<Pixels>,
 }
 
-fn loader(root: Option<PathBuf>) -> mpsc::Sender<Request> {
+fn loader(root: Option<PathBuf>, workers: usize) -> mpsc::Sender<Request> {
     let (tx, rx) = mpsc::channel::<Request>();
-    std::thread::spawn(move || {
-        for job in rx {
+    let rx = Arc::new(Mutex::new(rx));
+    for _ in 0..workers {
+        let rx = rx.clone();
+        let root = root.clone();
+        std::thread::spawn(move || loop {
+            let Ok(job) = rx.lock().unwrap().recv() else {
+                break;
+            };
             if job.cancel.load(Ordering::Relaxed) {
                 continue;
             }
+            if let Some(cache) = &job.spines {
+                let hit = cache.lock().unwrap().get(&job.work.id, job.index);
+                if let Some(image) = hit {
+                    let _ = job.response.send(image);
+                    continue;
+                }
+            }
+            let spine = job.spines.is_some();
             let book = job.work.volumes.get(job.index);
-            let scan = if job.spine {
+            let scan = if spine {
                 book.and_then(works::Volume::side)
                     .and_then(|data| decode_image(&data, 480, false))
             } else {
@@ -46,19 +88,28 @@ fn loader(root: Option<PathBuf>) -> mpsc::Sender<Request> {
                     root.as_deref(),
                     &job.work,
                     job.index,
-                    if job.spine { 144 } else { 320 },
+                    if spine { 144 } else { 320 },
                 )?;
-                Some(if job.spine {
+                Some(if spine {
                     game_case::book_spine(&job.work, book.map_or("", |v| &v.number), &image, false)
                 } else {
                     image
                 })
             });
             if let Some(pixels) = pixels {
+                if job.cancel.load(Ordering::Relaxed) {
+                    continue;
+                }
+                if let Some(cache) = &job.spines {
+                    cache
+                        .lock()
+                        .unwrap()
+                        .store(&job.work.id, job.index, &pixels);
+                }
                 let _ = job.response.send(pixels);
             }
-        }
-    });
+        });
+    }
     tx
 }
 
@@ -102,7 +153,7 @@ impl Window {
         work: &Arc<Work>,
         range: std::ops::Range<usize>,
         offset: usize,
-        spine: bool,
+        spines: Option<&Spines>,
         tx: &mpsc::Sender<Request>,
     ) {
         let tiles = &self.tiles;
@@ -127,7 +178,7 @@ impl Window {
             let _ = tx.send(Request {
                 work: work.clone(),
                 index: i + offset,
-                spine,
+                spines: spines.cloned(),
                 cancel: cancel.clone(),
                 response,
             });
@@ -149,7 +200,12 @@ impl Window {
 
 #[derive(Default)]
 pub(super) struct Shelves {
-    runs: HashMap<(usize, usize, usize), Window>,
+    layout: (f32, f32),
+    plan: Vec<(BookRun, usize)>,
+    visible: Rc<VecModel<BookRun>>,
+    start: usize,
+    windows: std::collections::VecDeque<Window>,
+    spines: Spines,
     strip: Window,
     preview: Window,
 }
@@ -161,34 +217,39 @@ impl Shelves {
         app.set_book_strip(self.strip.tiles.clone());
     }
     pub(super) fn clear(&mut self, app: &Trial) {
-        self.runs.clear();
+        self.spines = Spines::default();
+        self.hide(app);
+    }
+    fn hide(&mut self, app: &Trial) {
+        self.layout = Default::default();
+        self.plan.clear();
+        self.windows.clear();
+        self.start = 0;
+        self.visible = Rc::default();
         self.preview = Window::default();
         app.set_book_preview(Default::default());
         app.set_book_runs(Default::default());
         app.set_book_positions(Default::default());
         app.set_book_lines(0);
+        app.set_book_anchor(0);
     }
 }
 
 // Match mangaShelfLayout.ts. Keep the paper label at least 104 px wide
 // and avoid orphaning one or two books at either end of a split series.
-fn pack(
-    state: &mut State,
-    app: &Trial,
-    width: f32,
-    scale: f32,
-    first: i32,
-    last: i32,
-    tx: &mpsc::Sender<Request>,
-) {
+fn pack(state: &mut State, app: &Trial, width: f32, scale: f32) {
+    let shelves = &mut state.shelves;
+    shelves.layout = (width, scale);
+    shelves.plan.clear();
+    shelves.windows.clear();
+    shelves.start = 0;
+    shelves.visible = Rc::default();
     let pitch = 15.4 * scale + 1.;
     let width = width.max(pitch);
     let capacity = ((width + 1.) / pitch).floor() as usize;
     let mut row = 0;
     let mut x = 0.;
-    let mut visible = Vec::new();
     let mut positions = Vec::new();
-    let mut next = HashMap::new();
     for (i, &idx) in state.filtered.iter().enumerate() {
         let work = &state.works[idx];
         // One run per title on the wall. Alternate editions have their own
@@ -198,6 +259,12 @@ fn pack(
             .volumes
             .partition_point(|v| v.edition == edition)
             .max(1);
+        let owned = work.volumes.iter().take(total).filter(|v| v.owned).count();
+        let caption = if owned == 0 {
+            work.title.as_str().into()
+        } else {
+            slint::SharedString::from(format!("{} · {} / {}권", work.title, owned, total))
+        };
         let mut start = 0;
         while start < total {
             let remaining = total - start;
@@ -224,30 +291,18 @@ fn pack(
             if start == 0 {
                 positions.push(row);
             }
-            if (first..last).contains(&row) {
-                let key = (idx, start, count);
-                let window = state.shelves.runs.remove(&key).unwrap_or_else(|| {
-                    let mut window = Window::new(work, start, count);
-                    window.load(work, 0..count, start, true, tx);
-                    window
-                });
-                let owned = work.volumes.iter().take(total).filter(|v| v.owned).count();
-                let caption = if owned == 0 {
-                    work.title.clone()
-                } else {
-                    format!("{} · {} / {}권", work.title, owned, total)
-                };
-                visible.push(BookRun {
+            shelves.plan.push((
+                BookRun {
                     row,
                     work: i as i32,
                     first: start as i32,
                     left: x,
                     span,
-                    caption: caption.into(),
-                    tiles: window.tiles.clone(),
-                });
-                next.insert(key, window);
-            }
+                    caption: caption.clone(),
+                    tiles: Default::default(),
+                },
+                count,
+            ));
             x += span + 12.;
             start += count;
             if start < total {
@@ -256,29 +311,79 @@ fn pack(
             }
         }
     }
-    state.shelves.runs = next;
     app.set_book_lines(row + 1);
     app.set_book_positions(ModelRc::from(Rc::new(VecModel::from(positions))));
-    app.set_book_runs(ModelRc::from(Rc::new(VecModel::from(visible))));
+    app.set_book_runs(ModelRc::from(shelves.visible.clone()));
+}
+
+// The layout stays fixed while scrolling. Splice just the runs entering or
+// leaving the viewport so Slint can keep the overlapping books and textures.
+fn show_rows(state: &mut State, app: &Trial, first: i32, last: i32, tx: &mpsc::Sender<Request>) {
+    let shelves = &mut state.shelves;
+    let plan = &shelves.plan;
+    let start = plan.partition_point(|(r, _)| r.row < first - 1);
+    let end = plan.partition_point(|(r, _)| r.row < last);
+    let anchor = plan.partition_point(|(r, _)| r.row < first);
+    app.set_book_anchor(plan.get(anchor).map_or(0, |(r, _)| r.work));
+
+    let windows = &mut shelves.windows;
+    let visible = &shelves.visible;
+    while !windows.is_empty() && shelves.start < start {
+        windows.pop_front();
+        visible.remove(0);
+        shelves.start += 1;
+    }
+    while !windows.is_empty() && shelves.start + windows.len() > end {
+        windows.pop_back();
+        visible.remove(windows.len());
+    }
+    if windows.is_empty() {
+        shelves.start = start;
+    }
+    let load = |index: usize, slot: usize| {
+        let (mut run, count) = plan[index].clone();
+        let work = &state.works[state.filtered[run.work as usize]];
+        let mut window = Window::new(work, run.first as usize, count);
+        window.load(
+            work,
+            0..count,
+            run.first as usize,
+            Some(&shelves.spines),
+            tx,
+        );
+        run.tiles = window.tiles.clone();
+        visible.insert(slot, run);
+        window
+    };
+    while shelves.start > start {
+        shelves.start -= 1;
+        windows.push_front(load(shelves.start, 0));
+    }
+    while shelves.start + windows.len() < end {
+        windows.push_back(load(shelves.start + windows.len(), windows.len()));
+    }
 }
 
 pub(super) fn attach(app: &Trial, path: Option<PathBuf>, state: Rc<RefCell<State>>) {
-    let spines = loader(path.clone());
-    let covers = loader(path);
+    let spines = loader(path.clone(), 4);
+    let covers = loader(path, 1);
     let weak = app.as_weak();
     let list = state.clone();
     app.on_book_layout(move |width, scale, first, last| {
         let app = weak.unwrap();
         let mut data = list.borrow_mut();
-        if !app.get_works_open()
-            || app.get_private_mode()
-            || app.get_work_category() != 1
-            || width <= 0.
-        {
+        if !app.get_works_open() || app.get_private_mode() || app.get_work_category() != 1 {
             data.shelves.clear(&app);
             return;
         }
-        pack(&mut data, &app, width, scale, first, last, &spines);
+        if width <= 0. {
+            data.shelves.hide(&app);
+            return;
+        }
+        if data.shelves.layout != (width, scale) {
+            pack(&mut data, &app, width, scale);
+        }
+        show_rows(&mut data, &app, first, last, &spines);
     });
     let weak = app.as_weak();
     let list = state.clone();
@@ -291,7 +396,7 @@ pub(super) fn attach(app: &Trial, path: Option<PathBuf>, state: Rc<RefCell<State
             if let Some(&idx) = data.filtered.get(index as usize) {
                 let work = data.works[idx].clone();
                 let mut item = Window::new(&work, volume as usize, 1);
-                item.load(&work, 0..1, volume as usize, false, &preview);
+                item.load(&work, 0..1, volume as usize, None, &preview);
                 data.shelves.preview = item;
             }
         }
@@ -308,7 +413,7 @@ pub(super) fn attach(app: &Trial, path: Option<PathBuf>, state: Rc<RefCell<State
             let end = work.volumes.len().max(1).min(last as usize);
             data.shelves
                 .strip
-                .load(&work, first.max(0) as usize..end, 0, false, &covers);
+                .load(&work, first.max(0) as usize..end, 0, None, &covers);
         }
     });
 }

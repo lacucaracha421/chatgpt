@@ -378,7 +378,7 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
             app.invoke_navigate_back();
             println!("AV shelf and open case ready ({av_total} entries)");
         }
-        app.invoke_choose_works(0, false);
+        app.invoke_choose_works(1, false);
         assert!(app.get_work_rows().iter().all(|row| row.kind != "AV"));
     }
     app.invoke_navigate_back();

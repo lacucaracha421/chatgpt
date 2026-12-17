@@ -161,7 +161,7 @@ the game shelf, grouped by 닌텐도 and PS · Xbox · PC. Switch between 선반
 and 격자 in the toolbar. In 보기, adjust the row size from 5 to 12, change
 the device grouping or sort by edit time or title. Layout and row size
 stay with each type for the session. Films use flat posters. AV has a
-separate shelf and stays out of the mixed shelf, Home and general search.
+separate shelf and stays out of Home and general search.
 Leaving the AV shelf for another workspace resets the category to games.
 The sidebar shows counts by type and opens 발매 캘린더 without leaving
 the shelf. When collapsed, the type filters move to the toolbar. Ctrl+F
@@ -205,7 +205,9 @@ No changes are written to the collection.
 
 ### Right-bound paperbacks
 
-The manga shelf groups spines by work using the
+The manga toolbar offers 책장 for a row of spines, 모델링 for angled books
+that face forward on hover, and 평면 for flat front covers.
+The default 책장 view groups spines by work using the
 [desktop shelf layout](../../../src/collections/mangaShelfLayout.ts).
 Long runs continue on the next board. The first available edition appears
 on the shelf. When ownership is recorded, unowned volumes are dimmed.
@@ -216,7 +218,9 @@ Click a title to open the first volume of its run.
 The viewer lists linked covers in reading order within the local volume
 range. Use the edition buttons above the volume number to switch printings.
 Scroll the cover shelf or use its side arrows to browse longer series.
-Only nearby covers and shelf rows are loaded. Works without linked
+Only nearby covers and shelf rows are loaded. Switching manga views retains
+up to 32 MiB of recent spine pixels until the collection is closed or refiltered.
+Works without linked
 volumes use their representative image. The viewer pairs each
 volume with its own ISBN, preferring Kakao over Aladin, and reads local
 side and back scans independently. It never downloads scans. When artwork

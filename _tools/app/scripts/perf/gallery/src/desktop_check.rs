@@ -344,7 +344,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
             !app.get_work_menu() && app.get_works_open()
         })
         .await;
-        click(app, 78., 410., Left);
+        click(app, 78., 376., Left);
         assert!(app.get_release_open() && app.get_release_rows().row_count() > 0);
         key(Key::Escape);
         assert!(!app.get_release_open() && app.get_works_open());
@@ -358,6 +358,29 @@ pub fn run(app: &Trial, folder: PathBuf) {
         })
         .await;
         capture(app, &folder.join("manga-bookcase.jpg"));
+        click(app, 938., 26., Left);
+        wait("modeled manga covers", || {
+            app.get_work_physical()
+                && app.get_book_lines() == 0
+                && app
+                    .get_work_rows()
+                    .iter()
+                    .all(|tile| tile.projected.size().width > 0)
+        })
+        .await;
+        capture(app, &folder.join("manga-models.jpg"));
+        click(app, 998., 26., Left);
+        assert!(!app.get_work_physical() && app.get_book_lines() == 0);
+        capture(app, &folder.join("manga-flat.jpg"));
+        click(app, 878., 26., Left);
+        wait("return to manga bookcase", || {
+            app.get_book_runs().row_count() > 1
+                && app
+                    .get_book_runs()
+                    .iter()
+                    .all(|r| r.tiles.iter().all(|v| v.art.size().width > 0))
+        })
+        .await;
         let edge = app.get_sidebar_width();
         click(app, edge + 32., 160., Left);
         wait("pull volume", || {

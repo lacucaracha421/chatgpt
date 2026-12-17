@@ -3,7 +3,8 @@ import { Graphite, SegmentTrack } from "graphite.slint";
 import { Action } from "controls.slint";
 
 export struct WorkTile { title: string, kind: string, subtitle: string, cover: image, spine: image, projected: image, straight: image, nintendo: bool }
-struct ShelfView { shelf: bool, density: int }
+enum ShelfMode { flat, model, books }
+struct ShelfView { mode: ShelfMode, density: int }
 
 // Follow the flat PC grid. Keep each cover's original ratio and align the bottom edges.
 component ShelfCover inherits Rectangle {
@@ -99,7 +100,9 @@ export component WorkShelf inherits Rectangle {
     callback layout-books(float,float,int,int);
     callback preview-book(int,int);
     callback pick-book(int,int);
-    private property <bool> bookcase: physical && category == 1;
+    in property <int> book-anchor;
+    private property <bool> bookcase: view.mode == ShelfMode.books;
+    private property <int> restore-book: -1;
     private property <float> scale-books: 8 / (view.density * 1.0);
     private property <length> book-height: 200.2px * scale-books;
     private property <int> pulled: -1;
@@ -109,16 +112,17 @@ export component WorkShelf inherits Rectangle {
     in property <int> nintendo-count;
     in property <bool> alphabetic;
     out property <bool> menu-open;
-    private property <ShelfView> mixed: {shelf: false, density: 8};
-    private property <ShelfView> manga: {shelf: true, density: 8};
-    private property <ShelfView> games: {shelf: true, density: 8};
-    private property <ShelfView> films: {shelf: false, density: 8};
-    private property <ShelfView> av: {shelf: true, density: 8};
-    private property <ShelfView> view: category == 1 ? manga : category == 2 ? games : category == 3 ? films : category == 4 ? av : mixed;
-    out property <bool> physical: view.shelf;
+    private property <ShelfView> manga: {mode: ShelfMode.books, density: 8};
+    private property <ShelfView> games: {mode: ShelfMode.model, density: 8};
+    private property <ShelfView> films: {mode: ShelfMode.flat, density: 8};
+    private property <ShelfView> av: {mode: ShelfMode.model, density: 8};
+    private property <ShelfView> view: category == 1 ? manga : category == 2 ? games : category == 3 ? films : category == 4 ? av : games;
+    out property <bool> physical: view.mode == ShelfMode.model;
     private property <bool> by-device: true;
     out property <bool> grouped: physical && category == 2 && by-device;
-    private property <[string]> names: ["전체","만화","게임","영화","AV"];
+    private property <[string]> names: ["","만화","게임","영화","AV"];
+    private property <[int]> categories: [2,1,3,4];
+    private property <length> modes-width: category == 1 ? 186px : 64px;
     in property <[WorkTile]> rows;
     in property <bool> loading;
     in property <bool> failed;
@@ -195,22 +199,22 @@ export component WorkShelf inherits Rectangle {
         menu-open = false;
         return true;
     }
-    function set-view(shelf: bool, density: int, device: bool) {
-        let anchor = cursor >= first && cursor < last ? cursor : first;
+    function set-view(mode: ShelfMode, density: int, device: bool) {
+        let anchor = bookcase ? book-anchor : cursor >= first && cursor < last ? cursor : first;
         stow();
         let old-group = grouped;
-        let next = {shelf: shelf, density: clamp(density, 5, 12)};
+        let next = {mode: mode, density: clamp(density, 5, 12)};
         if category == 1 { manga = next; }
         else if category == 2 { games = next; }
         else if category == 3 { films = next; }
         else if category == 4 { av = next; }
-        else { mixed = next; }
         by-device = device;
         if old-group != grouped {
             cursor = -1;
             regroup();
         }
-        scroll-to(top-of(anchor) - start-y);
+        restore-book = bookcase ? anchor : -1;
+        if !bookcase { scroll-to(top-of(anchor) - start-y); }
         request();
     }
     function request() { pending.running = true; pending.restart(); }
@@ -219,7 +223,14 @@ export component WorkShelf inherits Rectangle {
         triggered => {
             self.running = false;
             if root.ready && root.bookcase {
-                root.layout-books(max(1, (root.width - 48px)/1px),root.scale-books,max(0,root.board-first - 1),root.board-last);
+                let area = max(1, (root.width - 48px)/1px);
+                if root.restore-book >= 0 {
+                    // Resolve the series position at the new scale before loading any spines.
+                    root.layout-books(area,root.scale-books,0,0);
+                    root.scroll-to(root.top-of(root.restore-book) - root.gap);
+                    root.restore-book = -1;
+                }
+                root.layout-books(area,root.scale-books,root.board-first,root.board-last);
             } else if root.ready && root.end > root.first {
                 if root.book-lines > 0 { root.layout-books(0,1,0,0); }
                 root.range(max(0,root.first - root.columns), root.end);
@@ -228,6 +239,7 @@ export component WorkShelf inherits Rectangle {
     }
     public function reset() {
         stow();
+        restore-book = -1;
         cursor = -1;
         scroll = 0px;
         request();
@@ -279,12 +291,12 @@ export component WorkShelf inherits Rectangle {
 
     Rectangle {
         y: 0px; height: Graphite.title-height;
-        WindowMoveArea { x: 0px; width: parent.width - 324px; height: 100%; }
+        WindowMoveArea { x: 0px; width: parent.width - 260px - root.modes-width; height: 100%; }
         Rectangle { y: parent.height - 1px; height: 1px; background: Graphite.border; }
         if !root.compact: Rectangle {
             x: 20px; width: 150px;
             heading := Text {
-                x: 0px; width: self.preferred-width; text: root.category == 0 ? "컬렉션" : root.names[root.category];
+                x: 0px; width: self.preferred-width; text: root.names[root.category];
                 vertical-alignment: center; color: Graphite.ink; font-size: Graphite.heading; font-weight: 650;
             }
             if root.ready: Text {
@@ -293,24 +305,38 @@ export component WorkShelf inherits Rectangle {
             }
         }
         if root.compact: Rectangle {
-            x: 12px; width: min(282px, root.width - 330px); height: 34px;
-            private property <length> step: (self.width - 2px) / root.names.length;
+            x: 12px; width: min(282px, root.width - 274px - root.modes-width); height: 34px;
+            private property <length> step: (self.width - 2px) / root.categories.length;
             SegmentTrack { width: parent.width; }
-            for name[i] in root.names: Action {
+            for kind[i] in root.categories: Action {
                 x: 3px + i * parent.step; width: parent.step - 4px; height: Graphite.tool-height;
-                checkable: true; active: root.category == i; enabled: !root.failed; busy: root.loading; label: name;
-                trigger => { if root.category != i { root.filter(i); } }
+                checkable: true; active: root.category == kind; enabled: !root.failed; busy: root.loading; label: root.names[kind];
+                trigger => { if root.category != kind { root.filter(kind); } }
                 shortcut(e) => { root.shortcut(e) }
             }
         }
-        SegmentTrack { x: root.width - 313px; y: 9px; width: 64px; height: 34px; }
+        SegmentTrack { x: root.width - 249px - root.modes-width; y: 9px; width: root.modes-width; height: 34px; }
+        if root.category == 1: Rectangle {
+            x: root.width - 249px - root.modes-width; width: root.modes-width;
+            for item[i] in [
+                {name: "책장", mode: ShelfMode.books},
+                {name: "모델링", mode: ShelfMode.model},
+                {name: "평면", mode: ShelfMode.flat}
+            ]: Action {
+                x: 3px + i * 60px; width: 60px; height: Graphite.tool-height;
+                label: item.name; active: root.view.mode == item.mode; checkable: true;
+                trigger => { if !self.active { root.set-view(item.mode,root.view.density,root.by-device); } }
+                shortcut(e) => { root.shortcut(e) }
+            }
+        }
         for name[i] in ["격자","선반"]: Action {
+            visible: root.category != 1;
             x: root.width - 310px + i * 30px; width: 28px; height: Graphite.tool-height;
             label: name; icon-only: true; active: root.physical == (i == 1); checkable: true;
             icon: i == 0 ? "M2 2H7V7H2Z M9 2H14V7H9Z M2 9H7V14H2Z M9 9H14V14H9Z" :
                 "M4 2H12 M3 4H13 M2 6H14V14H2Z";
             trigger => {
-                if !self.active { root.set-view(i == 1, root.view.density, root.by-device); }
+                if !self.active { root.set-view(i == 1 ? ShelfMode.model : ShelfMode.flat, root.view.density, root.by-device); }
             }
             shortcut(e) => {root.shortcut(e)}
         }
@@ -408,8 +434,7 @@ export component WorkShelf inherits Rectangle {
                 }
                 if !root.physical: Text {
                     x: 2px; y: root.cover-height + 26px; height: 18px; width: parent.width - 4px;
-                    text: parent.item.subtitle == "" ? parent.item.kind :
-                        (root.category == 0 ? parent.item.kind + " · " : "") + parent.item.subtitle;
+                    text: parent.item.subtitle == "" ? parent.item.kind : parent.item.subtitle;
                     color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center; overflow: elide;
                 }
                 hit := TouchArea {
@@ -458,7 +483,7 @@ export component WorkShelf inherits Rectangle {
             private property <bool> grouping: root.category == 2 && root.physical;
             private property <int> level: root.bookcase ? 17 - root.view.density : root.view.density;
             function set-level(value: int) {
-                root.set-view(root.physical,root.bookcase ? 17 - value : value,root.by-device);
+                root.set-view(root.view.mode,root.bookcase ? 17 - value : value,root.by-device);
             }
             x: root.width - self.width - 148px; y: 44px; width: 300px;
             height: self.grouping ? 256px : 188px;
@@ -509,7 +534,7 @@ export component WorkShelf inherits Rectangle {
                         busy: root.loading;
                         trigger => {
                             if !self.active {
-                                if parent.group { root.set-view(root.physical,root.view.density,i == 1); }
+                                if parent.group { root.set-view(root.view.mode,root.view.density,i == 1); }
                                 else { root.sort(i == 1); }
                             }
                         }
