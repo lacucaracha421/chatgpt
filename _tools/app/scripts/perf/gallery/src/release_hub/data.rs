@@ -310,8 +310,8 @@ pub(super) fn books(raw: &Value, today: NaiveDate) -> Data {
                     row.undated.push(*number as i32);
                 }
             }
-            if !pending.is_empty() || !row.events.is_empty() {
-                let mut details = pending
+            if !pending.is_empty() {
+                let details = pending
                     .iter()
                     .map(|(date, n, _)| {
                         let when = date
@@ -320,9 +320,6 @@ pub(super) fn books(raw: &Value, today: NaiveDate) -> Data {
                         format!("{n}권   {when}")
                     })
                     .collect::<Vec<_>>();
-                if !row.note.is_empty() {
-                    details.push(format!("새 알림   {}", row.note));
-                }
                 row.detail = details.join("\n");
             }
             row.sort_date = pending.first().and_then(|p| p.0).or(latest);
@@ -378,9 +375,6 @@ pub(super) fn books(raw: &Value, today: NaiveDate) -> Data {
             row.tab = 1;
             row.info = ranges(&nums);
             row.available = nums.iter().map(|&v| v as i32).collect();
-            if !row.note.is_empty() {
-                row.detail = format!("새 알림   {}", row.note);
-            }
             row.subtitle = owned(edition)
                 .map(|k| format!("{k}권 소장"))
                 .unwrap_or_else(|| "소장 기록 없음".into());

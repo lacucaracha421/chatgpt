@@ -74,6 +74,13 @@ pub fn run(app: &Trial, folder: PathBuf) {
         .await;
         assert_eq!(app.get_previews().row_data(2).unwrap().size().width, 0);
         assert_eq!(app.get_thumb_decodes(), 83);
+        #[cfg(feature = "home-account")]
+        if std::env::var_os("LAKOMICS_CHECK_RELEASES").is_some() {
+            release_latency(app, &folder).await;
+            std::fs::write(folder.join("complete.txt"), "Release check completed\n").unwrap();
+            app.hide().unwrap();
+            return;
+        }
         capture(app, &folder.join("mixed.jpg"));
         app.invoke_open_at(1);
         wait_for(app, "unmasked neighbours", || app.get_full_decodes() >= 3).await;
@@ -406,6 +413,93 @@ async fn catalog_clips(app: &Trial, folder: &std::path::Path) {
     assert_eq!(app.get_marked_count(), page);
     assert_eq!(app.get_marks().row_data(page as usize), Some(false));
     app.invoke_clear_selection();
+}
+
+// Measure a run of confirmations against a generated catalog, without a server.
+#[cfg(feature = "home-account")]
+async fn release_latency(app: &Trial, folder: &std::path::Path) {
+    let root = folder.join("new-books");
+    std::fs::create_dir(&root).unwrap();
+    drop(app_lib::library::Library::open(&root).unwrap());
+    let db = rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
+    db.execute_batch(
+        "BEGIN;
+         WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<149)
+         INSERT INTO collections(id,name,type,created_at,updated_at)
+            SELECT printf('m%03d',n),printf('Book %03d',n),'manga','2026','2026' FROM seq;
+         INSERT INTO collection_external_bindings(collection_id,provider,external_id,provider_data_json,created_at,updated_at)
+            SELECT id,'kakao',id,'{}','t','t' FROM collections;
+         INSERT INTO release_watch_subscriptions(collection_id,provider)
+            SELECT id,'kakao' FROM collections ORDER BY id LIMIT 11;
+         WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n<14)
+         INSERT INTO collection_volume_sources(collection_id,volume_number,provider,provider_item_id,title,publication_date,provider_data_json,created_at,updated_at)
+            SELECT id,n,'kakao',id||'-'||n,n,'2026-10-01','{}','t','t' FROM collections,seq;
+         INSERT INTO release_watch_events(id,collection_id,provider,event_kind,volume_number,detected_at)
+            SELECT collection_id,collection_id,'kakao','new_volume',14,'2026-10-02' FROM release_watch_subscriptions;
+         COMMIT;"
+    ).unwrap();
+    let editor = std::sync::Arc::new(super::home_notes::Editor::for_assets(&root).unwrap());
+    super::release_hub::attach(app, Some(root), move || Some(editor.clone()));
+    app.set_allow_asset_edit(true);
+    app.invoke_show_home("2026-10-31".into());
+    wait_for(app, "home", || {
+        app.get_home_open() && !app.get_home_loading()
+    })
+    .await;
+    let hub = app.global::<super::ReleaseHub>();
+    app.invoke_release_page(true);
+    wait_for(app, "new books", || hub.get_unread() == 11).await;
+    delay(120).await;
+    let click =
+        |x, y| super::desktop_check::click(app, x, y, slint::platform::PointerEventButton::Left);
+    let revision = hub.get_revision();
+    for row in 0..3 {
+        let start = Instant::now();
+        click(690., 132. + 188. * row as f32);
+        while hub.get_busy() {
+            assert!(start.elapsed() < Duration::from_secs(6));
+            delay(1).await;
+        }
+        println!("Book {}: {} us", row + 1, start.elapsed().as_micros());
+        assert_eq!(hub.get_unread(), 10 - row);
+        assert_eq!(
+            hub.get_cards().row_data(2 * row as usize).unwrap().unread,
+            0
+        );
+        delay(100).await;
+    }
+    click(1155., 81.);
+    delay(45).await;
+    let start = Instant::now();
+    click(890., 454.);
+    wait_for(app, "all notices", || {
+        !hub.get_busy() && hub.get_unread() == 0
+    })
+    .await;
+    println!(
+        "All: {} us, list rebuilds: {}",
+        start.elapsed().as_micros(),
+        hub.get_revision() - revision
+    );
+    assert_eq!(
+        hub.get_revision(),
+        revision,
+        "Confirming scheduled volumes rebuilt the list"
+    );
+    assert_eq!(hub.get_cards().row_count(), 11);
+    assert!(hub
+        .get_cards()
+        .iter()
+        .all(|c| c.unread == 0 && c.note.is_empty() && c.detail.is_empty()));
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM release_watch_events WHERE read_at IS NULL",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0
+    );
 }
 
 // A fresh directory under the check output is the only writable catalog here.

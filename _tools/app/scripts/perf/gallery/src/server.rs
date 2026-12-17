@@ -64,7 +64,12 @@ impl Refresh {
         {
             return;
         }
+        // Acknowledgements can trigger a collection sync. Keep these refreshes
+        // queued until the underlying page is visible again.
+        let releases = app.global::<crate::ReleaseHub>();
+        let reading_books = releases.get_opened() && releases.get_books();
         if self.home
+            && !reading_books
             && !app.get_home_loading()
             && !app.get_memo_pending()
             && !app.get_notes_loading()
@@ -74,7 +79,7 @@ impl Refresh {
                 app.invoke_home_action(crate::HomeAction::Refresh, Default::default(), 0);
             }
         }
-        if self.works && !app.get_works_loading() {
+        if self.works && !reading_books && !app.get_works_loading() {
             self.works = false;
             if app.get_works_open() {
                 app.invoke_read_works();

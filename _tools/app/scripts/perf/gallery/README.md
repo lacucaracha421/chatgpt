@@ -24,6 +24,12 @@ Rebuild the native binary once when required. Reuse existing fixtures and
 results for unchanged behavior. Run the full project check when shared code
 or the shipping clients are affected.
 
+With the full build, set `LAKOMICS_CHECK_RELEASES=1` for a focused
+`--pc-check` of new-volume confirmations. It creates a temporary catalog,
+times three individual confirmations and one bulk confirmation, and checks
+that scheduled books stay in place without rebuilding the list. This
+measures local response through the UI model, excluding server sync.
+
 ## Build and open the gallery
 
 From `_tools/app/scripts/perf/gallery` in PowerShell 7.2 or later, build the

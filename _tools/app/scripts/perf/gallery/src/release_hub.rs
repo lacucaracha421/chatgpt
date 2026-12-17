@@ -86,6 +86,13 @@ fn project(ui: &ReleaseHub, data: &Data) {
             missing += v.available.len();
             soon += v.announced.len();
             let mut c = card(v, idx);
+            if !v.note.is_empty() {
+                if !c.detail.is_empty() {
+                    c.detail.push_str("\n");
+                }
+                c.detail.push_str("새 알림   ");
+                c.detail.push_str(&v.note);
+            }
             c.column = (cards.len() % cols) as i32;
             c.top = (cards.len() / cols) as f32 * ui.get_stride();
             cards.push(c);
@@ -182,6 +189,47 @@ fn project(ui: &ReleaseHub, data: &Data) {
 }
 
 type Events = BTreeMap<String, Vec<String>>;
+enum Update {
+    Snapshot(Data, String),
+    BooksRead(Events),
+}
+
+// The request captures every displayed event ID of each chosen work. Its
+// generation stays current only while the same snapshot is on screen.
+fn books_read(ui: &ReleaseHub, data: &mut Data, events: &Events) {
+    let previous = data.items.len();
+    data.items.retain_mut(|v| {
+        if events.get(&v.id) == Some(&v.events) {
+            if v.tab == 2 {
+                // This work had a notice but no scheduled volumes.
+                return false;
+            }
+            v.events.clear();
+            v.note.clear();
+        }
+        true
+    });
+    if previous != data.items.len() {
+        project(ui, data);
+        return;
+    }
+    let unread: HashSet<_> = data.items.iter().flat_map(|v| &v.events).collect();
+    ui.set_unread(unread.len() as i32);
+    let cards = ui.get_cards();
+    for (i, mut c) in cards.iter().enumerate() {
+        if c.unread == 0 {
+            continue;
+        }
+        let v = &data.items[c.source_index as usize];
+        if v.events.is_empty() {
+            c.unread = 0;
+            c.note = Default::default();
+            c.detail = v.detail.as_str().into();
+            cards.set_row_data(i, c);
+        }
+    }
+}
+
 struct Request {
     op: String,
     books: bool,
@@ -193,20 +241,20 @@ struct Request {
 }
 
 #[cfg(feature = "home-account")]
-fn load(
-    editor: &Editor,
-    req: &Request,
-    current: impl Fn() -> bool,
-) -> Result<(Data, String), &'static str> {
+fn load(editor: &Editor, req: Request, current: impl Fn() -> bool) -> Result<Update, &'static str> {
     let db = &editor.inner;
     let mut message = String::new();
     match req.op.as_str() {
         "watch" => db
             .pc_release_interest(&req.id, req.add)
             .map_err(|_| "관심 목록을 변경하지 못했어요. 다시 시도해 주세요.")?,
-        "read" | "all" => db
-            .pc_release_read(req.books, req.events.clone())
-            .map_err(|_| "알림을 확인하지 못했어요. 다시 시도해 주세요.")?,
+        "read" | "all" => {
+            db.pc_release_read(req.books, req.events.clone())
+                .map_err(|_| "알림을 확인하지 못했어요. 다시 시도해 주세요.")?;
+            if req.books {
+                return Ok(Update::BooksRead(req.events));
+            }
+        }
         "refresh" if req.books => {
             message = db
                 .pc_refresh_books(req.japan, &current)
@@ -225,7 +273,7 @@ fn load(
         .pc_release_snapshot(req.books)
         .map_err(|_| "발매 정보를 읽지 못했어요. 다시 시도해 주세요.")?;
     let today = chrono::Local::now().date_naive();
-    Ok((
+    Ok(Update::Snapshot(
         if req.books {
             data::books(&raw, today)
         } else {
@@ -329,6 +377,10 @@ pub fn attach(
         }
         ui.set_message(Default::default());
         if root.is_none() {
+            if req.books && !req.events.is_empty() {
+                books_read(&ui, &mut state.borrow_mut(), &req.events);
+                return;
+            }
             sample(&req, &mut state.borrow_mut());
             project(&ui, &state.borrow());
             return;
@@ -351,9 +403,9 @@ pub fn attach(
         std::thread::spawn(move || {
             #[cfg(feature = "home-account")]
             let result = crate::asset_actions::editing::editor(path, editor)
-                .and_then(|ed| load(&ed, &req, || generation.load(Ordering::Relaxed) == ticket));
+                .and_then(|ed| load(&ed, req, || generation.load(Ordering::Relaxed) == ticket));
             #[cfg(not(feature = "home-account"))]
-            let result: Result<(Data, String), &str> = {
+            let result: Result<Update, &str> = {
                 let _ = (editor, path, generation);
                 Err("PC 계정 기능을 사용할 수 없어요.")
             };
@@ -376,7 +428,8 @@ pub fn attach(
             ui.set_loading(false);
             ui.set_busy(false);
             match result {
-                Ok((mut data, msg)) => {
+                Ok(Update::BooksRead(events)) => books_read(&ui, &mut state.borrow_mut(), &events),
+                Ok(Update::Snapshot(mut data, msg)) => {
                     if op == "read" || op == "all" {
                         let old = state.borrow();
                         let order: HashMap<_, _> = old
