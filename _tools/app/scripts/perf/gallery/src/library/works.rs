@@ -260,12 +260,12 @@ pub fn hero(root: &Path, id: &str) -> Option<Vec<u8>> {
 
 // Try only managed artwork for this work. A stale or undecodable alternative
 // must not prevent the next candidate from being considered.
-pub fn liner<T>(root: &Path, id: &str, mut decode: impl FnMut(&[u8]) -> Option<T>) -> Option<T> {
+pub fn case_extras(root: &Path, id: &str) -> Option<impl Iterator<Item = (bool, Vec<u8>)>> {
     let root = local_root(root).ok()?;
     let paths = {
         let (conn, _guards) = open(&root).ok()?;
         let mut stmt=conn.prepare(
-            "SELECT a.id,a.relative_path,a.mime_type FROM collection_work_artworks a
+            "SELECT a.id,a.relative_path,a.mime_type,a.kind='screenshot' FROM collection_work_artworks a
              JOIN collections c ON c.id=a.collection_id
              WHERE c.id=?1 AND c.type IN ('game','av') AND c.legacy_kind IS NOT 'gacha'
                AND (a.kind IN ('screenshot','backdrop') OR (a.kind IN ('hero','cover') AND a.selected=0))
@@ -278,14 +278,21 @@ pub fn liner<T>(root: &Path, id: &str, mut decode: impl FnMut(&[u8]) -> Option<T
                     r.get::<_, String>(0)?,
                     r.get::<_, String>(1)?,
                     r.get::<_, String>(2)?,
+                    r.get::<_, bool>(3)?,
                 ))
             })
             .ok()?;
         rows.flatten()
-            .filter_map(|(art, path, mime)| artwork_path(&root, id, &art, &path, &mime))
+            .filter_map(|(art, path, mime, shot)| {
+                Some((shot, artwork_path(&root, id, &art, &path, &mime)?))
+            })
             .collect::<Vec<_>>()
     };
-    paths.iter().find_map(|path| decode(&read_artwork(path)?))
+    Some(
+        paths
+            .into_iter()
+            .filter_map(|(shot, path)| Some((shot, read_artwork(&path)?))),
+    )
 }
 
 fn read_artwork(path: &Path) -> Option<Vec<u8>> {

@@ -234,15 +234,39 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
                     .and_then(|path| works::case_art(path, id, "back"))
                     .and_then(|bytes| decode_image(&bytes, 1056, false));
                 let stage = hero.as_ref().unwrap_or(cover);
-                let other = root.as_deref().and_then(|path| {
-                    works::liner(path, id, |bytes| {
-                        if cancel.load(Ordering::Relaxed) {
-                            return None;
-                        }
-                        let image = decode_image(bytes, 1440, false)?;
-                        (!same_print(&image, stage)).then_some(image)
-                    })
-                });
+                let mut other = None;
+                let mut shots = Vec::new();
+                let candidates = root
+                    .as_deref()
+                    .and_then(|path| works::case_extras(path, id));
+                for (is_shot, bytes) in candidates.into_iter().flatten() {
+                    if cancel.load(Ordering::Relaxed) {
+                        break;
+                    }
+                    // Only the first image also needs to fill the unfolded liner.
+                    if !is_shot && other.is_some() {
+                        continue;
+                    }
+                    let edge = if other.is_none() { 1440 } else { 640 };
+                    let Some(image) = decode_image(&bytes, edge, false) else {
+                        continue;
+                    };
+                    if same_print(&image, stage)
+                        || same_print(&image, cover)
+                        || shots.iter().any(|other| same_print(&image, other))
+                    {
+                        continue;
+                    }
+                    if other.is_none() {
+                        other = Some(image.clone());
+                    }
+                    if is_shot {
+                        shots.push(image);
+                    }
+                    if back.is_some() || shots.len() == 3 {
+                        break;
+                    }
+                }
                 if cancel.load(Ordering::Relaxed) {
                     continue;
                 }
@@ -256,6 +280,8 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
                     cover,
                     liner,
                     back.as_ref(),
+                    stage,
+                    &shots,
                 ));
             }
             let bg = if large && hero.is_none() {

@@ -88,13 +88,23 @@ const WHITE: Color = [255; 3];
 
 impl Sheet {
     fn mark(&mut self, logo: &image::RgbaImage, y: u32, width: u32) -> u32 {
+        self.mark_at(logo, (self.pixels.width() - width) / 2, y, width)
+    }
+
+    pub(super) fn mark_at(
+        &mut self,
+        logo: &image::RgbaImage,
+        left: u32,
+        y: u32,
+        width: u32,
+    ) -> u32 {
         let height = (logo.height() * width + logo.width() / 2) / logo.width();
         let scaled =
             image::imageops::resize(logo, width, height, image::imageops::FilterType::Triangle);
         let stride = self.pixels.width();
         let dst = self.pixels.make_mut_bytes();
         for (x, dy, p) in scaled.enumerate_pixels() {
-            let i = (((y + dy) * stride + (stride - width) / 2 + x) * 4) as usize;
+            let i = (((y + dy) * stride + left + x) * 4) as usize;
             let alpha = p[3] as u32;
             for c in 0..3 {
                 dst[i + c] =
@@ -104,21 +114,29 @@ impl Sheet {
         height
     }
 
+    pub(super) fn platform_mark(label: &str) -> Option<&'static image::RgbaImage> {
+        match label {
+            "SWITCH" => Some(mark!("switch-head.png")),
+            "SWITCH 2" => Some(mark!("switch2-head.png")),
+            "PS4" => Some(mark!("ps4-head.svg")),
+            "PS5" => Some(mark!("ps5-head.png")),
+            "PC" => Some(mark!("steam-mark.svg")),
+            _ => None,
+        }
+    }
+
     fn head(&mut self, label: &str) -> u32 {
         let w = self.pixels.width();
-        match label {
-            "SWITCH" => self.mark(mark!("switch-head.png"), 0, w),
-            "SWITCH 2" => self.mark(mark!("switch2-head.png"), 0, w),
-            "PS4" => self.mark(mark!("ps4-head.svg"), 0, w),
-            "PS5" => self.mark(mark!("ps5-head.png"), 0, w),
-            "PC" => {
+        match Self::platform_mark(label) {
+            Some(mark) if label == "PC" => {
                 // The original PC shelf uses the Steam mark. Do not claim a disc format.
                 self.rect(0, 0, w, 168, [15, 18, 23]);
-                self.mark(mark!("steam-mark.svg"), 14, w * 3 / 5);
+                self.mark(mark, 14, w * 3 / 5);
                 self.imprint("PC", 79, 72, 43., WHITE, true);
                 168
             }
-            _ => {
+            Some(mark) => self.mark(mark, 0, w),
+            None => {
                 self.rect(0, 0, w, 105, INK);
                 self.imprint(label, 50, w - 12, 42., WHITE, false);
                 105
@@ -246,7 +264,7 @@ fn jacket(sheet: &mut Sheet, cover: &Pixels, shell: Shell) -> Color {
     }
 }
 
-fn platform<'a>(work: &Work, device: &'a str) -> &'a str {
+pub(super) fn platform<'a>(work: &Work, device: &'a str) -> &'a str {
     if work.kind == "AV" {
         return "AV";
     }

@@ -190,6 +190,22 @@ asset thumbnail. It skips external source paths, private notes and
 legacy gacha records. Missing covers leave the title and details available.
 No changes are written to the collection.
 
+### Fallback back covers
+
+A readable back scan takes priority. Otherwise the viewer fits the selected
+hero or front cover to the jacket, adds the public overview when present,
+and prints up to three distinct local screenshots from that title. Missing
+fields collapse so that the art can use the space. The date stamp shows
+the catalog release date. The viewer does not infer a barcode, age rating,
+player count or hardware requirements.
+
+The pale lower panel follows the layout of
+[Switch 2](https://media.karousell.com/media/photos/products/2025/12/29/nintendo_switch_2_games__mario_1766991353_00bf37f3_progressive.jpg)
+and [PS5](https://media.karousell.com/media/photos/products/2026/5/10/pragmata__ps5_game_r3_1778412574_a6e27b4c_progressive.jpg)
+packages. The [PC example](https://i.ebayimg.com/images/g/HZQAAeSwjNRpG1rO/s-l1200.jpg)
+uses a dark credit area. These photos guide the layout only. The viewer
+uses local files and never saves the generated jacket to the library.
+
 ### Fallback spine references
 
 A readable local spine scan takes priority. The fallback uses the

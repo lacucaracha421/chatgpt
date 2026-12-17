@@ -7,6 +7,7 @@ use swash::{
     FontRef,
 };
 
+mod back;
 mod spine;
 pub(crate) use spine::print_spine;
 
@@ -41,7 +42,6 @@ fn typeface() -> Option<FontRef<'static>> {
 }
 
 type Color = [u8; 3];
-const PAPER: Color = [242, 238, 227];
 const INK: Color = [31, 34, 40];
 struct Sheet {
     pixels: Pixels,
@@ -134,29 +134,15 @@ impl Inserts {
         cover: &Pixels,
         liner: &Pixels,
         back: Option<&Pixels>,
+        hero: &Pixels,
+        extras: &[Pixels],
     ) -> Self {
         let ratio = cover.width() as f32 / cover.height() as f32;
-        let width = (768. * ratio).clamp(384., 1200.) as u32;
         let ratio = ratio.max(0.06);
         let back = back
             .map(|image| crop(image, (ratio - 0.017) / 0.98, 1024))
             .unwrap_or_else(|| {
-                let mut page = Sheet::new(width, 768, INK);
-                banner(&mut page.pixels, cover, 295);
-                page.text(&work.title, 34, 369, width - 68, 40., PAPER);
-                page.rect(34, 405, width - 68, 2, [111, 114, 121]);
-                for (i, (label, value)) in work
-                    .facts
-                    .iter()
-                    .filter(|(key, _)| key != "원제")
-                    .take(6)
-                    .enumerate()
-                {
-                    let y = 456 + i as u32 * 48;
-                    page.text(label, 34, y, 88, 21., [173, 178, 190]);
-                    page.text(value, 136, y, width - 170, 23., PAPER);
-                }
-                page.pixels
+                back::compose(work, super::super::device(work), ratio, hero, extras)
             });
         let spread = reverse_print(liner, shell.spread_width(ratio) / 0.98, shell);
         let label = match shell {
@@ -171,8 +157,8 @@ impl Inserts {
     }
 }
 
-fn banner(pixels: &mut Pixels, source: &Pixels, height: u32) {
-    let width = pixels.width();
+fn place(pixels: &mut Pixels, source: &Pixels, left: u32, top: u32, width: u32, height: u32) {
+    let stride = pixels.width();
     let scale = (source.width() as f32 / width as f32).min(source.height() as f32 / height as f32);
     let dst = pixels.make_mut_bytes();
     for y in 0..height {
@@ -183,7 +169,7 @@ fn banner(pixels: &mut Pixels, source: &Pixels, height: u32) {
             let from = (sy.min(source.height() as usize - 1) * source.width() as usize
                 + sx.min(source.width() as usize - 1))
                 * 4;
-            let to = ((y * width + x) * 4) as usize;
+            let to = (((top + y) * stride + left + x) * 4) as usize;
             dst[to..to + 4].copy_from_slice(&source.as_bytes()[from..from + 4]);
         }
     }
@@ -193,7 +179,7 @@ fn crop(image: &Pixels, aspect: f32, height: u32) -> Pixels {
     let height = (height as f32).min(2048. / aspect).round().max(1.) as u32;
     let width = (height as f32 * aspect).round().max(1.) as u32;
     let mut out = Pixels::new(width, height);
-    banner(&mut out, image, height);
+    place(&mut out, image, 0, 0, width, height);
     out
 }
 
