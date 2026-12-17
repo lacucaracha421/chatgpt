@@ -283,7 +283,7 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
                                 0.,
                             )
                         };
-                        let projected = render(game_case::Rotation::paperback());
+                        let projected = render(game_case::Rotation::model(-30., 0., true, false));
                         let straight = render(game_case::Rotation::view(0., 0.));
                         spine = Some(side);
                         (Some(projected), Some(straight))
@@ -448,7 +448,6 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
 
 #[derive(Default)]
 struct State {
-    orbit: game_case::Orbit,
     current_book: Option<Arc<Work>>,
     shelves: bookcase::Shelves,
     inserts: Arc<std::sync::OnceLock<game_case::Inserts>>,
@@ -464,7 +463,6 @@ impl State {
     fn select_work(&mut self, app: &Trial, work: &Arc<Work>) {
         self.shell = shell(work);
         if work.kind == "만화" {
-            self.orbit = game_case::Orbit::paperback();
             self.shelves.detail(app, Some(work));
             self.current_book = Some(work.clone());
         }
@@ -652,21 +650,6 @@ fn present(
 // Keep one frame in flight and only the newest pointer position waiting.
 // A work change invalidates both, even when the next cover has the same size.
 fn bind_turn(app: &Trial, state: Rc<RefCell<State>>) {
-    let controls = state.clone();
-    app.on_case_drag(move |dx, dy| {
-        let mut data = controls.borrow_mut();
-        data.orbit.current = data.orbit.current.drag(dx, dy);
-    });
-    let controls = state.clone();
-    app.on_case_begin(move |open, save| {
-        controls.borrow_mut().orbit.begin(open, save);
-    });
-    let controls = state.clone();
-    app.on_case_fold(move |progress| controls.borrow_mut().orbit.fold(progress));
-    let controls = state.clone();
-    app.on_case_front(move || {
-        controls.borrow_mut().orbit.current = game_case::Rotation::view(0., 0.)
-    });
     struct Turn {
         rotation: game_case::Rotation,
         cover: Pixels,
@@ -738,7 +721,7 @@ fn bind_turn(app: &Trial, state: Rc<RefCell<State>>) {
         }
     });
     let weak = app.as_weak();
-    app.on_turn_work(move |opening| {
+    app.on_turn_work(move |angle, opening, level| {
         let app = weak.unwrap();
         if !app.get_work_dialog() || app.get_private_mode() {
             latest.lock().unwrap().take();
@@ -762,7 +745,7 @@ fn bind_turn(app: &Trial, state: Rc<RefCell<State>>) {
         };
         let data = state.borrow();
         *latest.lock().unwrap() = Some(Turn {
-            rotation: data.orbit.current,
+            rotation: game_case::Rotation::model(angle, opening, info.kind == "만화", level),
             cover,
             opening,
             inserts: data.inserts.clone(),
@@ -900,7 +883,6 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
         };
         data.detail.store(true, Ordering::Relaxed);
         data.detail = Cancel::default();
-        data.orbit = game_case::Orbit::paperback();
         app.set_work_cover_loading(true);
         app.set_work_turned(Image::default());
         let _ = book_tx.send(Job {
@@ -916,7 +898,6 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
         let app = weak.unwrap();
         let mut data = state.borrow_mut();
         data.detail.store(true, Ordering::Relaxed);
-        data.orbit = Default::default();
         data.current_book = None;
         data.shelves.detail(&app, None);
         data.inserts = Default::default();

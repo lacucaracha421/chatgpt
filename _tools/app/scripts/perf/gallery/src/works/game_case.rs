@@ -4,7 +4,7 @@ use super::Pixels;
 use rayon::prelude::*;
 mod inside;
 mod orbit;
-pub(super) use orbit::{Orbit, Rotation};
+pub(super) use orbit::Rotation;
 mod paperback;
 pub(super) use paperback::draw as book;
 pub(super) use print::{book_back, book_spine, title_spread};
@@ -732,7 +732,7 @@ pub(super) fn render(
     angle: f32,
     resolution: u32,
 ) -> Pixels {
-    let rotation = Rotation::view(angle, if angle == 0. { 0. } else { -9.5 });
+    let rotation = Rotation::model(angle, 0., false, angle == 0.);
     pose(cover, spine, shell, rotation, resolution, 0., None)
 }
 

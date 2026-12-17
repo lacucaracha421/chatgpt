@@ -288,14 +288,26 @@ pub fn run(app: &Trial, folder: PathBuf) {
         wait("open cartridge case", opened).await;
         delay(120).await;
         capture(app, &folder.join("case-card.jpg"));
-        for angle in [170., -10.] {
-            drag_folder(app, (320., 310.), (620., 310.), false).await;
-            assert_eq!(app.get_work_angle(), angle);
-            assert_eq!(app.get_work_opening(), 1.);
-            if angle == 170. {
-                capture(app, &folder.join("case-outside.jpg"));
-            }
-        }
+        // Moving past the back stops there instead of rolling around.
+        let start = LogicalPosition::new(320., 310.);
+        let beyond = LogicalPosition::new(740., 360.);
+        let returned = LogicalPosition::new(440., 360.);
+        window.dispatch_event(WindowEvent::PointerMoved { position: start });
+        window.dispatch_event(WindowEvent::PointerPressed {
+            position: start,
+            button: Left,
+        });
+        window.dispatch_event(WindowEvent::PointerMoved { position: beyond });
+        assert_eq!(app.get_work_angle(), 180.);
+        assert_eq!(app.get_work_opening(), 1.);
+        delay(120).await;
+        capture(app, &folder.join("case-outside.jpg"));
+        window.dispatch_event(WindowEvent::PointerMoved { position: returned });
+        window.dispatch_event(WindowEvent::PointerReleased {
+            position: returned,
+            button: Left,
+        });
+        assert!(app.get_work_angle().abs() < 0.01);
         click(app, 80., 150., Left);
         wait("restore closed angle", || {
             app.get_work_opening() == 0. && app.get_work_angle() == 0.
@@ -310,14 +322,10 @@ pub fn run(app: &Trial, folder: PathBuf) {
         wait("open disc case", opened).await;
         delay(120).await;
         capture(app, &folder.join("case-disc.jpg"));
-        // Turn the open package over vertically. Its spine should stay in
-        // the same place. Back from the open case returns to the list.
-        let inside = app.get_work_turned();
-        drag_folder(app, (490., 240.), (490., 540.), false).await;
-        delay(100).await;
+        drag_folder(app, (640., 310.), (220., 310.), false).await;
+        assert_eq!(app.get_work_angle(), -180.);
         assert_eq!(app.get_work_opening(), 1.);
-        assert!(app.get_work_turned() != inside);
-        capture(app, &folder.join("case-inverted.jpg"));
+        capture(app, &folder.join("case-disc-back.jpg"));
         back(app).await;
         wait("back from open disc case", || {
             !app.get_work_dialog() && app.get_works_open()
@@ -441,13 +449,8 @@ pub fn run(app: &Trial, folder: PathBuf) {
         ] {
             window.dispatch_event(event);
         }
-        wait("vertical paperback turn", || {
-            !app.get_work_straight() && app.get_work_turned() != front
-        })
-        .await;
+        assert!(app.get_work_straight() && app.get_work_turned() == front);
         assert!(!app.get_work_enlarged());
-        capture(app, &folder.join("book-inverted.jpg"));
-        key(Key::Home);
         key(Key::Space);
         wait("open paperback", || {
             let spread = app.get_work_turned().size();
@@ -456,8 +459,8 @@ pub fn run(app: &Trial, folder: PathBuf) {
         .await;
         delay(100).await;
         capture(app, &folder.join("book-open.jpg"));
-        drag_folder(app, (320., 310.), (620., 310.), false).await;
-        assert_eq!(app.get_work_angle(), 170.);
+        drag_folder(app, (320., 310.), (710., 450.), false).await;
+        assert_eq!(app.get_work_angle(), 180.);
         delay(130).await;
         capture(app, &folder.join("book-outside.jpg"));
         key(Key::Escape);
@@ -485,11 +488,6 @@ pub fn run(app: &Trial, folder: PathBuf) {
         wait("next paperback", || !app.get_work_cover_loading()).await;
         key(Key::Space);
         wait("next paperback spread", || app.get_work_opening() == 1.).await;
-        let inside = app.get_work_turned();
-        drag_folder(app, (490., 240.), (490., 540.), false).await;
-        wait("vertical spread turn", || app.get_work_turned() != inside).await;
-        assert_eq!(app.get_work_opening(), 1.);
-        capture(app, &folder.join("book-spread-inverted.jpg"));
         back(app).await;
         wait("back from open paperback", || {
             !app.get_work_dialog() && app.get_works_open()

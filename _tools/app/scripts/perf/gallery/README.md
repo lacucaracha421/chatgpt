@@ -177,8 +177,9 @@ between works unless the manga cover shelf is open, in which case they
 move between volumes. The information panel hides summaries whose letters
 are mostly ASCII Latin.
 Stored descriptions and jacket artwork remain unchanged.
-Drag a book or a game or AV case in any direction to rotate it through
-a full turn, even when open. Click a case to open or close it.
+Drag a book or case horizontally to turn it, even when open. Turning
+stops at the back, 180 degrees from the front in either direction.
+Reverse the drag to turn back. Click a case to open or close it.
 Nintendo games use the red cartridge case. Other games and AV use the
 blue disc case. The liner uses a center crop across both panels and the
 spine, preferring alternate local artwork over the backdrop. Use the wheel
