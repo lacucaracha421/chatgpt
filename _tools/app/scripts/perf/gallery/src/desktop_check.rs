@@ -225,6 +225,36 @@ pub fn run(app: &Trial, folder: PathBuf) {
             compare(app, &folder).await;
         }
         capture(app, &folder.join("gallery.jpg"));
+        // Open two siblings in turn. The second child must take the place
+        // vacated by the first subtree, and still navigate to its own folder.
+        let original = app.get_folders();
+        let nested = [
+            ("nature", "자연", 0),
+            ("terrain", "지형", 1),
+            ("mountains", "산", 2),
+            ("weather", "날씨", 1),
+            ("sky", "하늘", 2),
+            ("water", "호수", 1),
+        ]
+        .map(|(id, name, depth)| crate::Folder {
+            id: id.into(),
+            name: name.into(),
+            depth,
+            series: depth > 0,
+            ..Default::default()
+        });
+        app.set_folders(std::rc::Rc::new(slint::VecModel::from(nested.to_vec())).into());
+        delay(40).await;
+        click(app, 20., 283., Left);
+        click(app, 44., 317., Left);
+        click(app, 44., 385., Left);
+        delay(40).await;
+        capture(app, &folder.join("folder-branches.jpg"));
+        click(app, 96., 385., Left);
+        assert_eq!(app.get_folder_id(), "sky");
+        app.set_folders(original);
+        app.invoke_navigate(0);
+        wait("return from nested folder", || app.get_total() == 1008).await;
         click(app, 102., 114., Left);
         wait("collection covers", || {
             app.get_works_open()

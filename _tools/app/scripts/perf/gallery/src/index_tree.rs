@@ -86,7 +86,7 @@ pub fn attach(app: &Trial) {
         }
         model(parents)
     });
-    tree.on_project(|folders, closed, query| {
+    tree.on_project(|folders, opened, query| {
         let needle = query.trim().to_lowercase();
         if !query.is_empty() {
             return model(
@@ -101,16 +101,15 @@ pub fn attach(app: &Trial) {
                             .then_some(TreeRow {
                                 source: index as i32,
                                 ancestor: -1,
-                                branch: false,
-                                folded: false,
+                                ..Default::default()
                             })
                     })
                     .collect(),
             );
         }
-        let hidden: HashSet<_> = closed.iter().collect();
-        let mut rows = Vec::new();
-        let mut ancestors = Vec::new();
+        let expanded: HashSet<_> = opened.iter().collect();
+        let mut rows: Vec<TreeRow> = Vec::new();
+        let mut ancestors: Vec<i32> = Vec::new();
         let mut skip = None;
         let mut entries = folders.iter().enumerate().peekable();
         while let Some((index, folder)) = entries.next() {
@@ -118,11 +117,15 @@ pub fn attach(app: &Trial) {
                 continue;
             }
             skip = None;
+            // Before truncation this slot still holds the preceding sibling.
+            if let Some(&previous) = ancestors.get(folder.depth as usize) {
+                rows[previous as usize].continues = true;
+            }
             ancestors.truncate(folder.depth as usize);
             let branch = entries
                 .peek()
                 .is_some_and(|(_, next)| next.depth > folder.depth);
-            let folded = branch && hidden.contains(&folder.id);
+            let folded = branch && !expanded.contains(&folder.id);
             if folded {
                 skip = Some(folder.depth);
             }
@@ -133,7 +136,26 @@ pub fn attach(app: &Trial) {
                 ancestor,
                 branch,
                 folded,
+                ..Default::default()
             });
+        }
+        // Carry a guide through deeper rows only if another sibling follows.
+        // The viewport can start halfway through a subtree.
+        for i in 0..rows.len() {
+            let mut parent = rows[i].ancestor;
+            let mut guides = Vec::new();
+            let mut distance = 1;
+            while parent >= 0 {
+                let row = &rows[parent as usize];
+                if row.ancestor >= 0 && row.continues {
+                    guides.push(distance);
+                }
+                parent = row.ancestor;
+                distance += 1;
+            }
+            if !guides.is_empty() {
+                rows[i].guides = model(guides);
+            }
         }
         model(rows)
     });
@@ -163,17 +185,32 @@ pub fn attach(app: &Trial) {
         }
         model(ids)
     });
-    tree.on_reveal(|folders: ModelRc<Folder>, closed, selected| {
-        // An external navigation (e.g. Ctrl+Q) can target a hidden descendant.
+    tree.on_collapse(|folders, opened, source| {
+        let mut entries = folders.iter().skip(source as usize);
+        let Some(branch) = entries.next() else {
+            return opened;
+        };
+        let mut removed = HashSet::from([branch.id]);
+        for child in entries.take_while(|f| f.depth > branch.depth) {
+            removed.insert(child.id);
+        }
+        model(opened.iter().filter(|id| !removed.contains(id)).collect())
+    });
+    tree.on_reveal(|folders: ModelRc<Folder>, selected| {
+        // Selecting a branch opens its direct children, not their subtrees.
         let mut path: Vec<SharedString> = Vec::new();
-        for folder in folders.iter() {
+        let mut entries = folders.iter().peekable();
+        while let Some(folder) = entries.next() {
             path.truncate(folder.depth as usize);
             if folder.id == selected {
-                return model(closed.iter().filter(|id| !path.contains(id)).collect());
+                if entries.peek().is_some_and(|f| f.depth > folder.depth) {
+                    path.push(folder.id);
+                }
+                return model(path);
             }
             path.push(folder.id);
         }
-        closed
+        Default::default()
     });
     tree.on_slot_of(|folders, entries, id| {
         entries

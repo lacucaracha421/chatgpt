@@ -94,6 +94,7 @@ export component IndexRow inherits NavButton {
     in property <int> depth;
     in property <bool> portrait;
     in property <bool> tree;
+    in property <bool> compact-group;
     in property <bool> series;
     in property <string> kind;
     in property <string> icon-key;
@@ -109,7 +110,7 @@ export component IndexRow inherits NavButton {
         background: root.selected ? Graphite.border-hover : Graphite.border;
         Rectangle { x: 0px; width: 8px; height: 1px; background: parent.background; }
     }
-    if !root.portrait: FolderGlyph {
+    if !root.portrait && !root.compact-group: FolderGlyph {
         x: root.inset;
         series: root.series; kind: root.kind;
         icon-key: root.icon-key; color-key: root.color-key;
@@ -117,7 +118,7 @@ export component IndexRow inherits NavButton {
     }
     @children
     Text {
-        x: root.portrait ? 44px : root.inset + 24px;
+        x: root.portrait ? 44px : root.inset + (root.compact-group ? 0px : 24px);
         width: max(0px, total.x - self.x - 6px);
         text: root.name; color: Graphite.ink; font-size: Graphite.label; font-weight: root.selected ? 600 : 400;
         vertical-alignment: center; overflow: elide;

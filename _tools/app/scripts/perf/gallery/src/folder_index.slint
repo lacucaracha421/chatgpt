@@ -8,7 +8,10 @@ export struct Folder {
     source:int, group-key:string, group-index:int, owner:string,
     series:bool, pinned:bool, container:bool, originals:bool, icon-key:string, color-key:string, kind:string,
 }
-export struct TreeRow { source: int, ancestor: int, branch: bool, folded: bool }
+export struct TreeRow {
+    source: int, ancestor: int, branch: bool, folded: bool,
+    continues: bool, guides: [int],
+}
 export global IndexTree {
     in-out property <bool> sortable;
     in property <[Folder]> groups;
@@ -27,7 +30,8 @@ export global IndexTree {
     in-out property <[image]> covers;
     callback load-covers([Folder], [int], int, int, bool);
     pure callback toggle([string], string) -> [string];
-    pure callback reveal([Folder], [string], string) -> [string];
+    pure callback collapse([Folder], [string], int) -> [string];
+    pure callback reveal([Folder], string) -> [string];
     pure callback locate([Folder], [TreeRow], string) -> int;
 }
 
@@ -83,6 +87,7 @@ export component FolderDrag inherits TouchArea {
     private property <length> start-scroll;
     private property <bool> panning;
     private property <bool> toggle;
+    out property <bool> keep-siblings;
     private property <length> axis: horizontal ? self.mouse-x : self.mouse-y;
     private property <length> extent: horizontal ? self.width : self.height;
     private property <bool> inside: self.mouse-x >= 0px && self.mouse-x < self.width && self.mouse-y >= 0px && self.mouse-y < self.height;
@@ -135,6 +140,7 @@ export component FolderDrag inherits TouchArea {
                 start-scroll = offset;
                 source = slot;
                 toggle = on-toggle;
+                keep-siblings = e.modifiers.control;
             } else if e.kind == PointerEventKind.up && source >= 0 {
                 let from = source;
                 let to = target;
@@ -181,12 +187,12 @@ export component FolderIndex inherits Rectangle {
     callback shortcut(KeyEvent) -> EventResult;
     private property <length> scroll;
     private property <length> stride: Graphite.row-step;
-    private property <[string]> closed;
+    private property <[string]> opened;
     private property <bool> searching;
     private property <bool> folded;
     private property <bool> listing: !folded;
     private property <[string]> branches: IndexTree.branches(folders);
-    private property <[TreeRow]> rows: IndexTree.project(folders, closed, field.text);
+    private property <[TreeRow]> rows: IndexTree.project(folders, opened, field.text);
     private property <[int]> pins: IndexTree.pins(folders);
     private property <length> header: pins.length == 0 || searching ? 0px : min(self.height / 3, Graphite.row-height + pins.length * stride);
     private property <length> list-y: header + Graphite.row-height;
@@ -220,16 +226,27 @@ export component FolderIndex inherits Rectangle {
         cursor = clamp(index, 0, rows.length - 1);
         scroll = clamp(offset, max(0px, (cursor + 1) * stride - viewport), cursor * stride);
     }
-    function toggle(index: int) {
+    function focus-path(id: string) {
+        let before = IndexTree.locate(folders, rows, id);
+        let previous-offset = offset;
+        opened = IndexTree.reveal(folders, id);
+        let index = IndexTree.locate(folders, rows, id);
+        if index < 0 { return; }
+        // Keep the clicked row under the pointer when rows above it disappear.
+        if before >= 0 { scroll = clamp(previous-offset + (index - before) * stride, 0px, limit); }
+        point(index);
+    }
+    function toggle(index: int, keep-siblings: bool) {
         if !available || index < 0 || index >= rows.length || !rows[index].branch { return; }
-        closed = IndexTree.toggle(closed, folders[rows[index].source].id);
+        let node = rows[index];
+        let id = folders[node.source].id;
+        if node.folded && !keep-siblings { focus-path(id); return; }
+        opened = node.folded ? IndexTree.toggle(opened,id) : IndexTree.collapse(folders,opened,node.source);
         point(index);
     }
     function reveal-selection() {
         if selected != "" && folders.length > 0 {
-            if closed.length > 0 { closed = IndexTree.reveal(folders, closed, selected); }
-            let index = IndexTree.locate(folders, rows, selected);
-            if index >= 0 { point(index); }
+            focus-path(selected);
         }
     }
     function start-search() {
@@ -249,6 +266,7 @@ export component FolderIndex inherits Rectangle {
         if !available { return; }
         let entry = folders[source];
         if searching { end-search(); }
+        if entry.id == selected { focus-path(entry.id); }
         if entry.group-key!="" {root.open-group(entry.source,entry.group-key,false);}
         else {pick(entry.source);}
     }
@@ -351,12 +369,13 @@ export component FolderIndex inherits Rectangle {
         }
         if root.branches.length > 0 && root.listing: Action {
             x: root.width - 40px; width: 28px; height: 28px; icon-only: true;
-            private property <bool> expand: root.closed.length > 0;
+            private property <bool> expand: root.opened.length < root.branches.length;
             label: expand ? "모든 폴더 펼치기" : "모든 폴더 접기";
             icon: expand ? "M4 6L8 2L12 6 M4 10L8 14L12 10" : "M4 2L8 6L12 2 M4 14L8 10L12 14";
             trigger => {
-                if expand { root.closed = []; root.reveal-selection(); }
-                else { root.closed = root.branches; root.point(0); }
+                root.opened = expand ? root.branches : [];
+                let index = IndexTree.locate(root.folders,root.rows,root.selected);
+                root.point(max(0,index));
             }
             shortcut(e) => { root.handle-key(e) }
         }
@@ -437,10 +456,10 @@ export component FolderIndex inherits Rectangle {
             else if e.text == Key.Home { root.point(0); }
             else if e.text == Key.End { root.point(root.rows.length - 1); }
             else if e.text == Key.RightArrow {
-                if node.folded { root.toggle(root.cursor); }
+                if node.folded { root.toggle(root.cursor,e.modifiers.control); }
                 else if node.branch { root.point(root.cursor + 1); }
             } else if e.text == Key.LeftArrow {
-                if node.branch && !node.folded { root.toggle(root.cursor); }
+                if node.branch && !node.folded { root.toggle(root.cursor,false); }
                 else if node.ancestor >= 0 { root.point(node.ancestor); }
             } else if e.text == Key.Return || e.text == Key.Space { root.choose(node.source); }
             else { return root.handle-key(e); }
@@ -459,8 +478,26 @@ export component FolderIndex inherits Rectangle {
             for i in min(root.rows.length - root.first,ceil(root.viewport / root.stride) + 1): Rectangle {
                 private property <TreeRow> node: root.rows[root.first + i];
                 private property <Folder> folder: root.folders[node.source];
+                private property <length> joint: link.x - 12px;
                 x: 8px; y: (root.first + i) * root.stride - root.offset;
                 width: root.width - 17px; height: Graphite.row-height;
+                for distance in node.guides: Rectangle {
+                    x: joint - distance * 24px; y: -1px;
+                    visible: self.x >= 0px;
+                    width: 1px; height: root.stride; background: Graphite.strong;
+                }
+                if joint >= 0px: Rectangle {
+                    x: joint; y: -1px; width: 10px; height: root.stride;
+                    if node.continues: Rectangle {
+                        x: 0px; width: 1px; background: Graphite.strong;
+                    }
+                    Path {
+                        x: 0px; y: 0px; width: 10px; height: 18px;
+                        viewbox-width: 10; viewbox-height: 18;
+                        stroke: Graphite.strong; stroke-width: 1px; fill: transparent;
+                        commands: "M.5 0 V11.5 Q.5 17.5 6.5 17.5 H10";
+                    }
+                }
                 link := IndexRow {
                     // Indent the highlight with the branch, keeping the connector
                     // outside and the trailing count aligned across tree levels.
@@ -470,6 +507,12 @@ export component FolderIndex inherits Rectangle {
                     width: parent.width - self.x;
                     y: 1px; height: parent.height - 2px;
                     tree: field.text == ""; tab-stop: false;
+                    compact-group: self.tree && folder.color-key == "" &&
+                        (folder.group-key != "" || (folder.series && folder.icon-key == ""));
+                    if link.compact-group && !node.branch: Rectangle {
+                        x: 10px; width: 4px; height: 4px; border-radius: 2px;
+                        background: link.selected ? Graphite.ink : Graphite.faint;
+                    }
                     name: folder.name; series: folder.series;
                     count: folder.group-key=="" ? folder.count : IndexTree.groups[folder.group-index].count;
                     icon-key: folder.icon-key; color-key: folder.color-key; kind: folder.kind;
@@ -481,10 +524,9 @@ export component FolderIndex inherits Rectangle {
                     x: link.x; width: link.width; key: folder.id; label: folder.name;
                     active: folder.group-key=="" && Transfer.py >= root.absolute-position.y + root.list-y && Transfer.py < root.absolute-position.y + root.height;
                 }
-                if link.x >= 12px: Rectangle {
-                    x: link.x - 12px; y: -1px; width: 1px; height: parent.height + 2px;
-                    background: Graphite.strong;
-                    Rectangle {x: 0px; width: 9px; height: 1px; background: parent.background;}
+                if node.branch && !node.folded: Rectangle {
+                    x: link.x + 12px; y: parent.height / 2 + 9px;
+                    width: 1px; height: parent.height + 1px - self.y; background: Graphite.strong;
                 }
                 if drag.target == root.first + i: Rectangle {
                     x: link.x; width: link.width; y: drag.after ? parent.height - 1px : 0px;
@@ -495,12 +537,15 @@ export component FolderIndex inherits Rectangle {
                     enabled: root.available; mouse-cursor: pointer;
                     accessible-role: button; accessible-expandable: true; accessible-expanded: !node.folded;
                     accessible-label: folder.name + (node.folded ? " 펼치기" : " 접기");
-                    accessible-action-default => { root.toggle(root.first + i); }
-                    clicked => { root.toggle(root.first + i); }
+                    property <bool> keep-siblings;
+                    pointer-event(e) => { if e.kind == PointerEventKind.down { keep-siblings = e.modifiers.control; } }
+                    accessible-action-default => { root.toggle(root.first + i,false); }
+                    clicked => { root.toggle(root.first + i,self.keep-siblings); }
                     Path {
                         width: 12px; height: 12px; viewbox-width: 12; viewbox-height: 12;
-                        fill: parent.has-hover || link.selected ? Graphite.ink : Graphite.muted;
-                        commands: node.folded ? "M4 2L9 6L4 10Z" : "M2 4L10 4L6 9Z";
+                        fill: transparent; stroke-width: 1.4px;
+                        stroke: parent.has-hover || link.selected ? Graphite.ink : Graphite.muted;
+                        commands: node.folded ? "M4 2L8 6L4 10" : "M2 4L6 8L10 4";
                     }
                 }
             }
@@ -515,7 +560,7 @@ export component FolderIndex inherits Rectangle {
         siblings(a,b) => {root.rows[a].ancestor == root.rows[b].ancestor && root.folders[root.rows[a].source].owner == root.folders[root.rows[b].source].owner}
         context(index,px,py) => {root.menu(root.rows[index].source,px,py);}
         tap(index, disclosure) => {
-            if disclosure {root.toggle(index);}
+            if disclosure {root.toggle(index,drag.keep-siblings);}
             else {root.choose(root.rows[index].source);}
         }
         lift(index) => {root.cursor = index; keys.focus();}
