@@ -9,6 +9,23 @@ pub(crate) struct ReviewCache(std::sync::Mutex<Option<(String, Arc<Vec<Value>>)>
 
 #[cfg(feature = "home-account")]
 impl ReviewCache {
+    pub(super) fn for_series(&self, editor: &Editor, series: &str) -> Result<Arc<Vec<Value>>> {
+        // A prepared global list can be filtered in State::pending. If there
+        // isn't one, limit the cold query to the requested series.
+        if let Some((key, rows)) = &*self.0.lock().map_err(|_| STALE)? {
+            if editor.inner.confirmation_marker().as_ref() == Some(key) {
+                return Ok(rows.clone());
+            }
+        }
+        let Value::Array(rows) = editor
+            .inner
+            .organizer("confirm", &json!({"series":series}))?
+        else {
+            return Err(STALE);
+        };
+        Ok(Arc::new(rows))
+    }
+
     pub(crate) fn read(&self, editor: &Editor, fresh: bool) -> Result<Arc<Vec<Value>>> {
         let mut cached = self.0.lock().map_err(|_| STALE)?;
         let marker = editor.inner.confirmation_marker();

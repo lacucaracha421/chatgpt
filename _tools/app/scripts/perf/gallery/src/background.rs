@@ -40,6 +40,7 @@ pub fn attach(
         let mut last = None;
         let mut checked = None;
         let mut automatic = false;
+        let mut prepared_reviews = false;
         let mut more = false;
         loop {
             crate::bench::delay(750).await;
@@ -107,6 +108,17 @@ pub fn attach(
             let first = held.replace(Some(owner.clone())).is_none();
             if first && app.get_home_open() {
                 app.global::<crate::Organizer>().invoke_prepare_reviews();
+            }
+            // One idle read per interactive session. Home and the organizer
+            // join this same read and validate its revision before reuse.
+            if !prepared_reviews {
+                prepared_reviews = true;
+                if !app.get_home_open() {
+                    let editor = owner.clone();
+                    std::thread::spawn(move || {
+                        let _ = editor.reviews.read(&editor, false);
+                    });
+                }
             }
             let (send, recv) = futures_channel::oneshot::channel();
             let videos = owner.clone();

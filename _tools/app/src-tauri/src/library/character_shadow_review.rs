@@ -1519,7 +1519,16 @@ impl Library {
             }
         }
         let rows = match open_shadow_cache(&self.root)? {
-            Some(c) => read_score_rows(&c, false, verification, None)?.map(Arc::new),
+            Some(c) => {
+                // A cold review scans the score file and probes the visual index.
+                // Limit mapping to this short-lived read-only connection. SQLite
+                // can fall back to ordinary reads if mapping is unavailable.
+                #[cfg(all(windows, target_pointer_width = "64"))]
+                let _ = c.pragma_update_and_check(None, "mmap_size", 512_i64 * 1024 * 1024, |r| {
+                    r.get::<_, i64>(0)
+                });
+                read_score_rows(&c, false, verification, None)?.map(Arc::new)
+            }
             None => None,
         };
         *cached = Some((stamp.clone(), rows.clone()));

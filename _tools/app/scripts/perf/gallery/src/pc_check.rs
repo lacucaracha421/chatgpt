@@ -1351,6 +1351,7 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     let asset = app.global::<super::AssetActions>().invoke_asset_id(1);
     review_db.execute("INSERT INTO character_tagger_candidates SELECT ?1,id,content_hash,'recommendation',0.94,0.2,'now' FROM assets WHERE id=?2",[first.id.as_str(),asset.as_str()]).unwrap();
     let o = app.global::<super::Organizer>();
+    let home_start = Instant::now();
     app.invoke_show_home(Default::default());
     let task = || {
         app.get_attention()
@@ -1358,6 +1359,7 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
             .position(|row| row.label == "확인")
     };
     wait_for(app, "Home confirmation entry", || task().is_some()).await;
+    println!("Home to confirmation entry {:?}", home_start.elapsed());
     let started = Instant::now();
     app.invoke_open_home_task(task().unwrap() as i32);
     wait_for(app, "Home confirmation overview", || !o.get_busy()).await;
@@ -1389,8 +1391,10 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     assert!(app.get_home_open() && o.get_mode().is_empty());
     app.invoke_navigate_back();
     assert!(!app.get_home_open());
+    let opened = Instant::now();
     o.invoke_open("confirm".into(), id.clone());
     wait_for(app, "character confirmation", || !o.get_busy()).await;
+    println!("Series to first review photo {:?}", opened.elapsed());
     assert_eq!(o.get_count(), 1, "{}", o.get_problem());
     capture(app, &folder.join("organizer.jpg"));
     o.invoke_run("rejected".into(), -1);
@@ -1407,7 +1411,19 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     o.invoke_run("undo".into(), -1);
     wait_for(app, "undo rejection", || !o.get_busy()).await;
     assert_eq!(o.get_count(), 1, "{}", o.get_problem());
-    o.invoke_close();
+    delay(60).await;
+    let last = Instant::now();
+    super::desktop_check::click(app, 1000., 668., slint::platform::PointerEventButton::Left);
+    wait_for(app, "final judgment", || !o.get_busy()).await;
+    assert_eq!(o.get_count(), 0, "{}", o.get_problem());
+    assert!(!o.get_transition() && o.get_history_count() == 1);
+    println!("Last judgment to summary {:?}", last.elapsed());
+    delay(50).await;
+    press(app, Key::Return);
+    assert!(
+        o.get_mode().is_empty(),
+        "Enter must close the completed review"
+    );
     wait_for(app, "series after review", || {
         !app.get_loading() && !app.get_series_loading() && hub.get_editable()
     })

@@ -249,11 +249,14 @@ impl State {
                 next.overview = Some(overview::Index::new(&rows));
                 *self = next;
             }
-            "confirm" | "begin" | "character" | "verification" => {
+            "confirm" | "refresh-confirm" | "begin" | "character" | "verification" => {
                 let previous = self.queue.front().map(|r| r["target"].clone());
-                let verification = op == "verification" || (op == "confirm" && self.verification);
+                let verification =
+                    op == "verification" || (op == "refresh-confirm" && self.verification);
                 let rows = if !verification && (self.overview.is_some() || self.scope.is_empty()) {
-                    editor.reviews.read(editor, op == "confirm")?
+                    editor.reviews.read(editor, op == "refresh-confirm")?
+                } else if op == "confirm" && !verification {
+                    editor.reviews.for_series(editor, &self.scope)?
                 } else {
                     let action = if verification {
                         "verification"
@@ -546,7 +549,7 @@ impl State {
             && self.history.iter().any(|r| self.in_scope(r))
             && matches!(
                 op,
-                "confirm"
+                "refresh-confirm"
                     | "accepted"
                     | "rejected"
                     | "accepted_wrong_region"
@@ -840,10 +843,6 @@ impl Controller {
             let scope = self.state.borrow().scope.clone();
             self.clear(app);
             ui.invoke_discover(scope.into());
-            return;
-        }
-        if op == "continue" && ui.get_count() == 0 && !ui.get_transition() {
-            ui.invoke_close();
             return;
         }
         if op == "visit" {

@@ -1349,6 +1349,8 @@ export component Trial inherits Window {
             if ArtistHub.dialog != "" || SeriesHub.dialog != "" || Promotion.open || Discovery.open || Organizer.mode != "" {
                 if event.text == Key.F8 {root.toggle-privacy();}
                 else if event.text == Key.Escape {root.navigate-back();}
+                else if Organizer.mode=="confirm" && event.text==Key.Return && !event.repeat
+                    && !event.modifiers.alt && !event.modifiers.meta && !event.modifiers.control {Organizer.advance();}
                 return accept;
             }
             if Transfer.open || Transfer.dragging || Management.op != "" {

@@ -752,7 +752,8 @@ selection. Taken regions are unavailable.
 
 In 정리함, use A/D for rejected/accepted, W for an incorrect detected region,
 X to exclude and S to skip. Press Enter at a transition to continue with
-the next character. 판정 기록 revisits decisions from the open review session.
+the next character. Enter also closes the final review summary.
+판정 기록 revisits decisions from the open review session.
 Z clears an eligible decision only if it is still current for that image
 and character.
 
