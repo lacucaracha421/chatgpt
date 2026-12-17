@@ -58,6 +58,12 @@ mod scenario;
 slint::slint! { #[edition = "1.19"] export { VideoControls, CharacterLink, Promotion, PromotionTile, Discovery, DiscoveryTile, Organizer, OrganizeOption, StyleImage, Recovery, RecoveryRow, Similarity, TrashHub, TrashItem, SeriesHub, SeriesCard, SeriesOption, ArtistHub, ViewerActions, ViewerLine, AssetActions, Management, Transfer, Metadata, InspectorData, WorkLink, Board, NoteUI, NoteTask, NoteTile, NoteScope, Finance, FinanceRow, Trial, ReviewState, AlbumCard, MangaPick, Tile, Day, Detail, Folder, TreeRow, IndexTree, Group, Facts, MatchRow, PostImage, TagChip, TagFilter, CalendarDay, DayPreview, AttentionRow, ReleaseRow, BookRun, VolumeTile, WorkTile, WorkInfo, WorkFact, MonthView, HomeAction } from "src/ui.slint"; }
 
 fn main() -> Result<(), slint::PlatformError> {
+    let mut args = std::env::args_os().skip(1).peekable();
+    if args.peek().is_some_and(|arg| arg == "--prepare-collection") {
+        args.next();
+        let root = PathBuf::from(args.next().expect("absolute library directory"));
+        return works::previews::prepare_all(&root).map_err(slint::PlatformError::Other);
+    }
     let app = Trial::new()?;
     let weak = app.as_weak();
     app.global::<VideoControls>().on_expand(move |expand| {
@@ -72,7 +78,6 @@ fn main() -> Result<(), slint::PlatformError> {
     related::bind_filters(&app);
     #[cfg(windows)]
     app.set_reduced_motion(window_state::reduced_motion());
-    let mut args = std::env::args_os().skip(1).peekable();
     #[cfg(windows)]
     let decoder = if args.peek().is_some_and(|arg| arg == "--video-decoder") {
         args.next();

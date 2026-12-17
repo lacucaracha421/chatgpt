@@ -55,11 +55,45 @@ struct Request {
     response: futures_channel::oneshot::Sender<Pixels>,
 }
 
-fn loader(root: Option<PathBuf>, workers: usize) -> mpsc::Sender<Request> {
+pub(super) fn spine(
+    root: Option<&Path>,
+    work: &Work,
+    index: usize,
+    entry: Option<&previews::Entry>,
+    cancel: &AtomicBool,
+) -> Option<Pixels> {
+    if let Some([image]) = entry.and_then(previews::Entry::read) {
+        return Some(image);
+    }
+    let book = work.volumes.get(index);
+    let image = book
+        .and_then(works::Volume::side)
+        .and_then(|data| decode_image(&data, 480, false))
+        .or_else(|| {
+            let cover = cover(root, work, index, 144)?;
+            Some(game_case::book_spine(
+                work,
+                book.map_or("", |v| &v.number),
+                &cover,
+                false,
+            ))
+        })?;
+    if let Some(entry) = entry.filter(|_| !cancel.load(Ordering::Relaxed)) {
+        let _ = entry.write(&[&image]);
+    }
+    Some(image)
+}
+
+fn loader(
+    root: Option<PathBuf>,
+    workers: usize,
+    disk: Option<previews::Cache>,
+) -> mpsc::Sender<Request> {
     let (tx, rx) = mpsc::channel::<Request>();
     let rx = Arc::new(Mutex::new(rx));
     for _ in 0..workers {
         let rx = rx.clone();
+        let disk = disk.clone();
         let root = root.clone();
         std::thread::spawn(move || loop {
             let Ok(job) = rx.lock().unwrap().recv() else {
@@ -75,27 +109,20 @@ fn loader(root: Option<PathBuf>, workers: usize) -> mpsc::Sender<Request> {
                     continue;
                 }
             }
-            let spine = job.spines.is_some();
-            let book = job.work.volumes.get(job.index);
-            let scan = if spine {
-                book.and_then(works::Volume::side)
-                    .and_then(|data| decode_image(&data, 480, false))
-            } else {
-                None
-            };
-            let pixels = scan.or_else(|| {
-                let image = cover(
+            let pixels = if job.spines.is_some() {
+                let entry = disk
+                    .as_ref()
+                    .and_then(|cache| cache.entry(&job.work, Some(job.index)));
+                spine(
                     root.as_deref(),
                     &job.work,
                     job.index,
-                    if spine { 144 } else { 320 },
-                )?;
-                Some(if spine {
-                    game_case::book_spine(&job.work, book.map_or("", |v| &v.number), &image, false)
-                } else {
-                    image
-                })
-            });
+                    entry.as_ref(),
+                    &job.cancel,
+                )
+            } else {
+                cover(root.as_deref(), &job.work, job.index, 320)
+            };
             if let Some(pixels) = pixels {
                 if job.cancel.load(Ordering::Relaxed) {
                     continue;
@@ -364,9 +391,14 @@ fn show_rows(state: &mut State, app: &Trial, first: i32, last: i32, tx: &mpsc::S
     }
 }
 
-pub(super) fn attach(app: &Trial, path: Option<PathBuf>, state: Rc<RefCell<State>>) {
-    let spines = loader(path.clone(), 4);
-    let covers = loader(path, 1);
+pub(super) fn attach(
+    app: &Trial,
+    path: Option<PathBuf>,
+    state: Rc<RefCell<State>>,
+    cache: Option<previews::Cache>,
+) {
+    let spines = loader(path.clone(), 4, cache);
+    let covers = loader(path, 1, None);
     let weak = app.as_weak();
     let list = state.clone();
     app.on_book_layout(move |width, scale, first, last| {

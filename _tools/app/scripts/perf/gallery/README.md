@@ -169,6 +169,28 @@ opens work search and Ctrl+Q searches all destinations. A work in the
 search results opens its details. In Home, choose a release in the day
 panel and then 작품 정보 to see that work.
 
+In a normal `--library` session, opening Collections starts one background
+pass over the current catalog. Leaving Collections cancels unfinished work.
+Visible tiles can load independently. For games, manga and AV, the PC saves
+the front cover, spine and two views of the model (angled and straight).
+It also saves individual spines for the manga edition on the shelf.
+Flat mode reads the front cover alone. The detail viewer renders the
+artwork at full resolution on demand.
+
+The cache stores unencrypted RGBA previews, including AV, outside the library
+under `%LOCALAPPDATA%\Lakomics\CollectionPreviews` on Windows or
+`$XDG_CACHE_HOME/Lakomics/CollectionPreviews` (default `~/.cache`) on Linux.
+Privacy mode hides works but leaves the files on disk. Reopening Collections
+refreshes the catalog. Previews are reused only when print metadata and
+source paths, sizes and modification times match. Removed titles may leave
+unused files. The directory is disposable while the app is closed.
+
+Run `gallery-native.exe --prepare-collection "<absolute library directory>"`
+to build and verify all eligible previews before opening the window. This
+reads the catalog and writes only to the PC cache. The command reports
+counts per category and fails if a preview cannot be prepared. Fixtures and
+`--library-check` bypass the disk cache.
+
 Click a tile to open the full work view. Each viewer opens with the
 bottom shelf collapsed. Use the button at the foot of the information
 panel to show or hide it. The manga shelf shows covers from the current
@@ -220,8 +242,7 @@ range. Use the edition buttons above the volume number to switch printings.
 Scroll the cover shelf or use its side arrows to browse longer series.
 Only nearby covers and shelf rows are loaded. Switching manga views retains
 up to 32 MiB of recent spine pixels until the collection is closed or refiltered.
-Works without linked
-volumes use their representative image. The viewer pairs each
+Works without linked volumes use their representative image. The viewer pairs each
 volume with its own ISBN, preferring Kakao over Aladin, and reads local
 side and back scans independently. It never downloads scans. When artwork
 moves between works, its original storage folder is eligible only if the

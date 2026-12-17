@@ -543,7 +543,7 @@ fn sample_in_folder(id: usize, folder: &str, direct: bool) -> bool {
 
 pub fn sample(app: &Trial, fixture: Option<PathBuf>, bench: bool) {
     crate::index_tree::sample(app, fixture.clone());
-    super::works::attach(app, None);
+    super::works::attach(app, None, None);
     super::home::attach(app, None, fixture.clone(), Default::default());
     find::attach(app, None, fixture.clone());
     places::attach(app, None, fixture.clone());
@@ -738,10 +738,18 @@ fn bind_folders(app: &Trial, root: PathBuf) {
 }
 
 pub fn library(app: &Trial, root: PathBuf) {
+    library_with_previews(app, root, None);
+}
+
+pub fn library_with_previews(
+    app: &Trial,
+    root: PathBuf,
+    cache: Option<super::works::previews::Cache>,
+) {
     crate::index_tree::library(app, root.clone());
     app.set_library(true);
     app.set_private_mode(false);
-    super::works::attach(app, Some(root.clone()));
+    super::works::attach(app, Some(root.clone()), cache);
     let references = References::default();
     super::home::attach(app, Some(root.clone()), None, references.clone());
     find::attach(app, Some(root.clone()), None);

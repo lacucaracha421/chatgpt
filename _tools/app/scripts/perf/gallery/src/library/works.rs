@@ -16,6 +16,7 @@ pub struct Work {
     pub description: String,
     pub owned_platform: String,
     pub has_spine: bool,
+    pub prints: Prints,
 }
 
 // Collections.description holds personal notes. Only project the public overview.
@@ -112,6 +113,7 @@ fn work(row: &rusqlite::Row<'_>) -> rusqlite::Result<Work> {
         description: text("overview")?,
         owned_platform: text("owned_platform")?,
         has_spine: row.get("has_spine")?,
+        prints: Prints::default(),
     })
 }
 
@@ -122,8 +124,46 @@ pub fn read(root: &Path, include_av: bool) -> Result<Vec<Work>, String> {
     let rows = stmt
         .query_map([include_av], work)
         .map_err(|_| CATALOG_ERROR)?;
-    rows.collect::<Result<Vec<_>, _>>()
-        .map_err(|_| CATALOG_ERROR.into())
+    let mut items = rows
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| CATALOG_ERROR)?;
+    if include_av {
+        // Resolve case prints on the catalog connection. Opening SQLite once
+        // per tile is slower than loading the entire cached first row.
+        let mut cover = conn
+            .prepare(
+                "SELECT id,relative_path,mime_type FROM collection_work_artworks
+            WHERE collection_id=?1 AND kind='cover' AND selected=1 LIMIT 1",
+            )
+            .map_err(|_| CATALOG_ERROR)?;
+        let mut side = conn.prepare(CASE_ART).map_err(|_| CATALOG_ERROR)?;
+        for work in items
+            .iter_mut()
+            .filter(|w| matches!(w.kind.as_str(), "게임" | "AV"))
+        {
+            let id = work.id.as_str();
+            let path = |row: &rusqlite::Row<'_>| {
+                Ok(artwork_path(
+                    &root,
+                    id,
+                    &row.get::<_, String>(0)?,
+                    &row.get::<_, String>(1)?,
+                    &row.get::<_, String>(2)?,
+                ))
+            };
+            work.prints.cover = cover.query_row([id], path).ok().flatten();
+            if work.has_spine {
+                work.prints.side = side.query_row([id, "spine"], path).ok().flatten();
+            }
+        }
+    }
+    Ok(items)
+}
+
+#[derive(Clone, Default)]
+pub struct Prints {
+    cover: Option<PathBuf>,
+    side: Option<PathBuf>,
 }
 
 // Same precedence as COLLECTION_SUMMARY_SQL. The volume must refer to its own
@@ -203,6 +243,10 @@ fn artwork_path(root: &Path, id: &str, art: &str, relative: &str, mime: &str) ->
 }
 
 pub fn cover(root: &Path, id: &str) -> Option<Vec<u8>> {
+    read_artwork(&cover_path(root, id)?)
+}
+
+fn cover_path(root: &Path, id: &str) -> Option<PathBuf> {
     let root = local_root(root).ok()?;
     let (conn, _guards) = open(&root).ok()?;
     let (art, relative, mime, asset) = conn
@@ -220,28 +264,32 @@ pub fn cover(root: &Path, id: &str) -> Option<Vec<u8>> {
     } else {
         refresh(&root, &asset?).ok()??.thumbnail
     };
-    read_artwork(&path)
+    Some(path)
 }
 
 // Match collection_shelf_cases, including its first available print when
 // the work has no explicit choice. Never borrow a spine from another work.
 pub fn case_art(root: &Path, id: &str, kind: &str) -> Option<Vec<u8>> {
+    read_artwork(&case_path(root, id, kind)?)
+}
+
+const CASE_ART: &str = "SELECT a.id, a.relative_path, a.mime_type
+         FROM collections c JOIN collection_work_artworks a ON a.collection_id=c.id
+         WHERE c.id=?1 AND c.type IN ('game','av') AND c.legacy_kind IS NOT 'gacha' AND a.kind=?2
+         ORDER BY a.selected DESC,a.created_at,a.id LIMIT 1";
+
+fn case_path(root: &Path, id: &str, kind: &str) -> Option<PathBuf> {
     if !matches!(kind, "spine" | "back") {
         return None;
     }
     let root = local_root(root).ok()?;
     let (conn, _guards) = open(&root).ok()?;
     let (art, relative, mime): (String, String, String) = conn
-        .query_row(
-            "SELECT a.id, a.relative_path, a.mime_type
-         FROM collections c JOIN collection_work_artworks a ON a.collection_id=c.id
-         WHERE c.id=?1 AND c.type IN ('game','av') AND c.legacy_kind IS NOT 'gacha' AND a.kind=?2
-         ORDER BY a.selected DESC,a.created_at,a.id LIMIT 1",
-            [id, kind],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        )
+        .query_row(CASE_ART, [id, kind], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?))
+        })
         .ok()?;
-    read_artwork(&artwork_path(&root, id, &art, &relative, &mime)?)
+    artwork_path(&root, id, &art, &relative, &mime)
 }
 
 // The stage uses the chosen hero, or a film's chosen backdrop. It never
@@ -416,6 +464,45 @@ pub fn load_volumes(root: &Path, works: &mut [Work]) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+// Resolve the same approved sources as the viewer. Never use a cached
+// preview to bypass a missing, replaced or inaccessible cover.
+pub fn preview_stamp(root: &Path, work: &Work, index: usize) -> Option<u64> {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut stamp = DefaultHasher::new();
+    let mut add = |path: &Path| -> Option<()> {
+        let meta = checked_file(path).ok()?.metadata().ok()?;
+        path.hash(&mut stamp);
+        meta.len().hash(&mut stamp);
+        meta.modified().ok()?.hash(&mut stamp);
+        Some(())
+    };
+    if let Some(book) = work.volumes.get(index) {
+        add(book.cover.as_deref()?)?;
+        if let Some(side) = book.side.as_deref() {
+            add(side)?;
+        }
+        (book.edition, &book.number).hash(&mut stamp);
+    } else {
+        if let Some(path) = &work.prints.cover {
+            add(path)?;
+        } else {
+            add(&cover_path(root, &work.id)?)?;
+        }
+        if work.has_spine && matches!(work.kind.as_str(), "게임" | "AV") {
+            add(work.prints.side.as_deref()?)?;
+        }
+    }
+    (
+        &work.id,
+        &work.kind,
+        &work.title,
+        &work.owned_platform,
+        &work.facts,
+    )
+        .hash(&mut stamp);
+    Some(stamp.finish())
 }
 
 fn read_artwork(path: &Path) -> Option<Vec<u8>> {

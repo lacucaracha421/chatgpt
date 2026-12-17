@@ -8,7 +8,12 @@ use std::{
 
 pub fn run(app: &Trial, root: PathBuf, check: bool) -> Result<(), slint::PlatformError> {
     let start = Instant::now();
-    gallery::library(app, root.clone());
+    let cache = if check {
+        None
+    } else {
+        super::works::previews::Cache::open(&root)
+    };
+    gallery::library_with_previews(app, root.clone(), cache);
     if check {
         let view = app.clone_strong();
         slint::spawn_local(async move { inspect(&view, start, root).await }).unwrap();
