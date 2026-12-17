@@ -24,7 +24,7 @@ pub struct Query {
 #[derive(Clone, PartialEq, Eq)]
 pub enum Media {
     Catalog(PathBuf, i64, String),
-    Local(Option<PathBuf>, String, Option<String>),
+    Local(Option<PathBuf>, String, Option<String>, String),
     Somi {
         id: String,
         path: Option<PathBuf>,
@@ -93,7 +93,7 @@ impl Media {
                 }
                 None
             }),
-            Self::Local(Some(root), folder, thumb) => {
+            Self::Local(Some(root), folder, thumb, _) => {
                 if page.is_none() {
                     if let Some(data) = thumb
                         .as_ref()
@@ -213,7 +213,7 @@ fn local(db: &rusqlite::Connection, q: &Query, page: u32) -> rusqlite::Result<Pa
         })
         .and_then(|p| local_root(&p).ok());
     let mut statement = db.prepare(
-        "SELECT title,coalesce(author,''),page_count,relative_path,thumbnail_relative_path
+        "SELECT title,coalesce(author,''),page_count,relative_path,thumbnail_relative_path,coalesce(cast(modified_at as text),'')
         FROM manga_series WHERE instr(lower(title||' '||coalesce(author,'')),lower(?1))>0
         ORDER BY modified_at DESC,id LIMIT ?2 OFFSET ?3",
     )?;
@@ -232,7 +232,7 @@ fn local(db: &rusqlite::Connection, q: &Query, page: u32) -> rusqlite::Result<Pa
                     meta: format!("로컬 · {pages}쪽"),
                     marked: false,
                     language: String::new(),
-                    media: Media::Local(root.clone(), r.get(3)?, r.get(4)?),
+                    media: Media::Local(root.clone(), r.get(3)?, r.get(4)?, r.get(5)?),
                 })
             },
         )?

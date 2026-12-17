@@ -70,7 +70,7 @@ pub(super) fn show(app: &Trial, s: &mut State, index: usize) {
     let ui = app.global::<Comics>();
     reset(&ui);
     s.reader = Ticket::default();
-    reader::prime(s, index, ui.get_spread(), ui.get_cover_single());
+    reader::prime(app, s, index);
     s.detail.store(true, Ordering::Relaxed);
     s.detail = Ticket::default();
     let Some(card) = s.cards.get(index) else {

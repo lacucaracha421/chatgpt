@@ -401,9 +401,12 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
     );
     #[cfg(feature = "home-account")]
     if std::env::var_os("LAKOMICS_CHECK_MANGA").is_some() {
+        let bench = std::env::var_os("LAKOMICS_BENCH_MANGA").is_some();
+        let initial = Instant::now();
         app.invoke_show_comics();
         let panel = app.global::<super::Comics>();
         for (source, name) in [(0, "catalog"), (3, "bookmarks"), (2, "local")] {
+            let entered = if source == 0 { initial } else { Instant::now() };
             if source != 0 {
                 panel.invoke_choose(source);
             }
@@ -416,7 +419,38 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
                         .is_some_and(|r| r.missing || r.cover.size().width > 0)
                 })
                 .await;
-                if source == 2 && std::env::var_os("LAKOMICS_BENCH_MANGA").is_some() {
+                if bench {
+                    for visit in 0..2 {
+                        let started = if visit == 0 {
+                            entered
+                        } else {
+                            let start = Instant::now();
+                            panel.invoke_load(false);
+                            ready(app, || !panel.get_loading()).await;
+                            start
+                        };
+                        let visible = panel.get_rows();
+                        let count = visible.row_count().min(12);
+                        assert!(count > 0 && !panel.get_failed());
+                        ready(app, || {
+                            visible
+                                .iter()
+                                .take(count)
+                                .all(|r| r.missing || r.cover.size().width > 0)
+                        })
+                        .await;
+                        let found = visible
+                            .iter()
+                            .take(count)
+                            .filter(|r| r.cover.size().width > 0)
+                            .count();
+                        println!(
+                            "Manga tiles {name} {visit} {found}/{count} {}us",
+                            started.elapsed().as_micros()
+                        );
+                    }
+                }
+                if source == 2 && bench {
                     // Measure the same local title with a brief dwell on details and each page.
                     let row = rows
                         .iter()
@@ -424,7 +458,8 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
                         .expect("nine local pages") as i32;
                     for spread in [false, true] {
                         panel.set_spread(spread);
-                        for _ in 0..5 {
+                        for dwell in [250, 250, 60, 60, 60] {
+                            println!("Manga dwell {dwell}");
                             panel.invoke_inspect(row);
                             delay(250).await;
                             let turns: &[i32] = if spread {
@@ -436,7 +471,7 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
                                 panel.invoke_read(page);
                                 ready(app, || !panel.get_reading()).await;
                                 assert!(!panel.get_page_failed() && !panel.get_second_failed());
-                                delay(250).await;
+                                delay(dwell).await;
                             }
                             panel.invoke_read(-1);
                             panel.invoke_inspect(-1);

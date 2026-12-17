@@ -133,7 +133,7 @@ export component MangaReader inherits Rectangle {
         triggered=>{self.running=false;}
     }
     cooldown := Timer {
-        interval:200ms; running:false;
+        interval:110ms; running:false;
         triggered=>{self.running=false; root.wheel=0px; root.turned=false;}
     }
     function turn(forward:bool) {
@@ -201,7 +201,7 @@ export component MangaReader inherits Rectangle {
             }
         }
         scroll-event(e)=>{
-            cooldown.running=true; cooldown.restart();
+            if !cooldown.running {cooldown.running=true;}
             if e.modifiers.control || e.modifiers.meta || root.settings || root.scrub >= 0 {root.turned=true;}
             if !root.turned {
                 let sideways=abs(e.delta-x) > abs(e.delta-y);

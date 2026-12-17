@@ -631,7 +631,12 @@ pub fn run(app: &Trial, folder: PathBuf) {
         })
         .await;
         capture(app, &folder.join("catalog-detail.jpg"));
-        click(app, app.get_sidebar_width() + 140., 520., Left);
+        click(
+            app,
+            app.get_view_width() / 2. - 226.,
+            app.get_view_height() / 2. + 165.,
+            Left,
+        );
         wait("chosen edition cover", || {
             comics
                 .get_rows()
@@ -648,6 +653,13 @@ pub fn run(app: &Trial, folder: PathBuf) {
             app.get_comics_open() && comics.get_selected() < 0
         })
         .await;
+        let offset = comics.get_offset();
+        click(app, app.get_sidebar_width() + 68., 170., Left);
+        assert_eq!(comics.get_selected(), 0);
+        click(app, 30., 170., Left);
+        assert!(
+            app.get_comics_open() && comics.get_selected() < 0 && comics.get_offset() == offset
+        );
         click(app, app.get_sidebar_width() + 190., 26., Left);
         window.dispatch_event(WindowEvent::KeyPressed { text: "별".into() });
         wait("manga suggestions", || {

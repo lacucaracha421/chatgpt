@@ -1,50 +1,49 @@
-//! A page turn publishes both halves together. Preview requests never advance the saved position.
+//! Publish a complete spread and keep the previous one on screen while loading.
 use super::*;
 #[cfg(feature = "home-account")]
 use app_lib::library::native_manga::{SomiClient, SomiCommand};
-use std::{collections::VecDeque, thread};
+use lite_image::{ImageLoader, ImageLookup};
+use std::{thread, time::Instant};
 
 type Pixels = slint::SharedPixelBuffer<slint::Rgba8Pixel>;
+const RESUME: i32 = -1;
 
-#[derive(Default)]
+struct Frame {
+    number: i32,
+    total: Option<i32>,
+    pixels: Pixels,
+}
+
+struct Turn {
+    start: i32,
+    spread: bool,
+    cover: bool,
+    backwards: bool,
+    remember: bool,
+    trace: Option<(Instant, usize)>,
+}
+
+// A book owns its own workers. Replacing it invalidates queued tasks, including
+// a late notification for the same page number in a different edition.
 pub(super) struct Book {
-    reader: comics::Reader,
-    frames: VecDeque<(i32, Pixels)>,
+    pages: ImageLoader<i32, Frame>,
+    reader: Arc<Mutex<comics::Reader>>,
+    online: Ticket,
+    foreground: Arc<Mutex<std::ops::Range<i32>>>,
+    turn: Option<Turn>,
 }
 
-impl Book {
-    fn remember(&mut self, index: i32, frame: Pixels) {
-        // Keep room for two spreads, bounded independently of page count and resolution.
-        let bytes = frame.as_bytes().len();
-        self.frames.retain(|(i, _)| *i != index);
-        while self.frames.len() >= 4
-            || (!self.frames.is_empty()
-                && bytes
-                    + self
-                        .frames
-                        .iter()
-                        .map(|(_, f)| f.as_bytes().len())
-                        .sum::<usize>()
-                    > 64 * 1024 * 1024)
-        {
-            self.frames.pop_front();
-        }
-        self.frames.push_back((index, frame));
-    }
-}
-
+#[derive(Clone)]
 struct Source {
     media: Media,
-    online: bool,
     #[cfg(feature = "home-account")]
     client: Arc<SomiClient>,
 }
 
 impl Source {
-    fn selected(s: &State, ui: &Comics<'_>, online: bool) -> Option<Self> {
+    fn selected(s: &State, ui: &Comics<'_>) -> Option<Self> {
         Some(Self {
             media: s.cards.get(ui.get_selected() as usize)?.media.clone(),
-            online,
             #[cfg(feature = "home-account")]
             client: s.somi.clone(),
         })
@@ -52,114 +51,133 @@ impl Source {
 
     fn fetch(
         &self,
-        book: &mut Book,
+        reader: &Mutex<comics::Reader>,
         index: i32,
-        resume: bool,
-        total: &mut i32,
-    ) -> Result<(i32, Vec<u8>), String> {
+        online: bool,
+    ) -> Result<(i32, Vec<u8>, Option<i32>), String> {
         #[cfg(feature = "home-account")]
         if let Media::Somi {
             id, gone: false, ..
         } = &self.media
         {
-            if !self.online {
+            if !online {
                 return Err("offline".into());
             }
             let reply = self.client.request(SomiCommand::Page {
                 id: id.clone(),
-                number: (!resume).then_some(index as u32 + 1),
+                number: (index != RESUME).then(|| index as u32 + 1),
             })?;
-            *total = reply.total as i32;
-            return Ok((reply.number as i32 - 1, reply.bytes));
+            return Ok((
+                reply.number as i32 - 1,
+                reply.bytes,
+                Some(reply.total as i32),
+            ));
         }
-        let (data, count) = book
-            .reader
-            .page(&self.media, index as usize, self.online)
-            .ok_or("page")?;
-        if let Some(n) = count {
-            *total = n as i32;
-        }
-        Ok((index, data))
-    }
-
-    fn frame(
-        &self,
-        book: &mut Book,
-        index: i32,
-        resume: bool,
-        total: &mut i32,
-        ticket: &Ticket,
-    ) -> Result<(i32, Pixels), String> {
-        if let Some(entry) = book.frames.iter().find(|(i, _)| *i == index && !resume) {
-            return Ok(entry.clone());
-        }
-        let (actual, bytes) = self.fetch(book, index, resume, total)?;
-        if ticket.load(Ordering::Relaxed) {
-            return Err("cancelled".into());
-        }
-        let pixels =
-            crate::works::decode_image(&bytes, 3200, matches!(self.media, Media::Sample(_)))
-                .ok_or("decode")?;
-        book.remember(actual, pixels.clone());
-        Ok((actual, pixels))
+        let page = if matches!(self.media, Media::Catalog(..)) {
+            // Resolve the manifest once. Decodes and subsequent page fetches can overlap.
+            let mut shared = reader.lock().unwrap();
+            if shared.resolved() {
+                let mut copy = shared.clone();
+                drop(shared);
+                let page = copy.page(&self.media, index as usize, online);
+                if page.is_none() && online {
+                    *reader.lock().unwrap() = Default::default();
+                }
+                page
+            } else {
+                shared.page(&self.media, index as usize, online)
+            }
+        } else {
+            self.media
+                .load(Some(index as usize), false)
+                .map(|data| (data, None))
+        };
+        let (data, count) = page.ok_or(if online { "page" } else { "offline" })?;
+        Ok((index, data, count.map(|n| n as i32)))
     }
 }
 
-// Warm only local or already cached data on the detail screen. Never open a
-// remote title (especially a Somi post) as a side effect of selecting a card.
-pub(super) fn prime(s: &State, index: usize, spread: bool, cover: bool) {
+fn first(index: i32, spread: bool, cover: bool) -> i32 {
+    let offset = i32::from(cover);
+    if spread && index >= offset {
+        index - (index - offset) % 2
+    } else {
+        index
+    }
+}
+
+fn paired(start: i32, total: i32, spread: bool, cover: bool) -> bool {
+    spread && (!cover || start > 0) && start + 1 < total
+}
+
+impl Book {
+    fn new(app: &Trial, source: Source) -> Self {
+        let reader = Arc::new(Mutex::new(comics::Reader::default()));
+        let resolver = reader.clone();
+        let online = Ticket::default();
+        let active = online.clone();
+        let foreground = Arc::new(Mutex::new(0..0));
+        let selected = foreground.clone();
+        let weak = app.as_weak();
+        let pages = ImageLoader::with_decoder(
+            128,
+            move |index: &i32| {
+                // Read cached neighbors even when the catalog manifest isn't loaded.
+                // Only a user-selected page can trigger initial resolution.
+                let requested = selected.lock().unwrap().contains(index);
+                let network = active.load(Ordering::Acquire)
+                    && (requested
+                        || !matches!(source.media, Media::Catalog(..))
+                        || resolver.lock().unwrap().resolved());
+                let (number, bytes, total) = source.fetch(&resolver, *index, network)?;
+                let pixels = crate::works::decode_image(
+                    &bytes,
+                    3200,
+                    matches!(source.media, Media::Sample(_)),
+                )
+                .ok_or("decode")?;
+                let size = pixels.as_bytes().len();
+                Ok((
+                    Frame {
+                        number,
+                        total,
+                        pixels,
+                    },
+                    size,
+                ))
+            },
+            move |_| {
+                let _ =
+                    weak.upgrade_in_event_loop(|app| app.global::<Comics>().invoke_pages_ready());
+            },
+        );
+        Self {
+            pages,
+            reader,
+            online,
+            foreground,
+            turn: None,
+        }
+    }
+}
+
+// Selecting a card may only read local files. Do not open a Somi post or
+// resolve a catalog manifest until the user starts reading.
+pub(super) fn prime(app: &Trial, s: &mut State, index: usize) {
+    let ui = app.global::<Comics>();
     let Some(card) = s.cards.get(index) else {
         return;
     };
     if !matches!(card.media, Media::Local(..) | Media::Catalog(..)) || card.pages == 0 {
         return;
     }
-    let book = s.book.clone();
-    let media = card.media.clone();
-    let cancel = s.reader.clone();
-    let end = if spread && !cover && card.pages > 1 {
-        2
-    } else {
-        1
+    let Some(source) = Source::selected(s, &ui) else {
+        return;
     };
-    thread::spawn(move || prepare(&book, &media, 0..end, false, &cancel));
-}
-
-fn prepare(
-    book: &Mutex<Book>,
-    media: &Media,
-    range: std::ops::Range<i32>,
-    online: bool,
-    cancel: &Ticket,
-) {
-    for index in range {
-        let mut reader = {
-            let state = book.lock().unwrap();
-            if cancel.load(Ordering::Relaxed) {
-                return;
-            }
-            if state.frames.iter().any(|(i, _)| *i == index) {
-                continue;
-            }
-            state.reader.clone()
-        };
-        // Don't hold the foreground reader lock during disk, network or decode work.
-        let resolved = online && reader.resolved();
-        let Some((data, _)) = reader.page(media, index as usize, resolved) else {
-            return;
-        };
-        if cancel.load(Ordering::Relaxed) {
-            return;
-        }
-        let Some(frame) = crate::works::decode_image(&data, 3200, false) else {
-            return;
-        };
-        let mut state = book.lock().unwrap();
-        if cancel.load(Ordering::Relaxed) {
-            return;
-        }
-        state.remember(index, frame);
-    }
+    let book = Book::new(app, source);
+    let pair = paired(0, card.pages, ui.get_spread(), ui.get_cover_single());
+    book.pages.request(Some(0), if pair { &[1] } else { &[] });
+    s.book = Some(book);
 }
 
 pub(super) fn clear(ui: &Comics<'_>) {
@@ -172,17 +190,133 @@ pub(super) fn clear(ui: &Comics<'_>) {
     ui.set_second_failed(false);
 }
 
-fn first(index: i32, spread: bool, cover: bool) -> i32 {
-    let offset = i32::from(cover);
-    if spread && index >= offset {
-        index - (index - offset) % 2
+fn publish(app: &Trial, data: &RefCell<State>) {
+    let ui = app.global::<Comics>();
+    let mut state = data.borrow_mut();
+    let Some(book) = state.book.as_mut() else {
+        return;
+    };
+    let Some(turn) = book.turn.as_ref() else {
+        return;
+    };
+    let key = turn.start;
+    let initial = book.pages.lookup(key);
+    let (actual, total) = match &initial {
+        ImageLookup::Loading => return,
+        ImageLookup::Ready(frame) => (frame.number, frame.total.unwrap_or(ui.get_pages())),
+        ImageLookup::Error(_) => (key.max(0), ui.get_pages()),
+    };
+    let start = first(actual, turn.spread, turn.cover);
+    let pair = paired(start, total, turn.spread, turn.cover)
+        && (key != RESUME || matches!(initial, ImageLookup::Ready(_)));
+    let other = if actual == start { start + 1 } else { start };
+    let second = pair.then(|| book.pages.lookup(other));
+    // A disk-only prime can finish just as reading starts. Retry that miss
+    // with the active reader, but never loop on a failed online request.
+    let mut retry = false;
+    if book.online.load(Ordering::Acquire) {
+        for (i, entry) in [(key, Some(&initial)), (other, second.as_ref())] {
+            if matches!(entry,Some(ImageLookup::Error(e)) if e=="offline") {
+                book.pages.evict(i);
+                retry = true;
+            }
+        }
+    }
+    if retry || matches!(second, Some(ImageLookup::Loading)) {
+        book.pages.request(
+            Some(key),
+            if pair {
+                std::slice::from_ref(&other)
+            } else {
+                &[]
+            },
+        );
+        return;
+    }
+    let turn = book.turn.take().unwrap();
+    let (leading, trailing) = if pair && actual != start {
+        (second.unwrap(), Some(initial))
     } else {
-        index
+        (initial, second)
+    };
+    let valid = matches!(leading, ImageLookup::Ready(_))
+        && !matches!(trailing, Some(ImageLookup::Error(_)));
+    let trace = turn.trace;
+    // Retain both displayed pages. Look ahead in local and catalog books. Somi never opens speculatively.
+    let mut wanted = Vec::new();
+    if pair {
+        wanted.push(other);
+    }
+    let Some(card) = state.cards.get(ui.get_selected() as usize) else {
+        return;
+    };
+    let media = &card.media;
+    let book = state.book.as_ref().unwrap();
+    if valid && matches!(media, Media::Local(..) | Media::Catalog(..)) {
+        let n = if turn.spread { 2 } else { 1 };
+        if turn.backwards {
+            wanted.extend((start - n).max(0)..start);
+        } else {
+            let from = start + 1 + i32::from(pair);
+            wanted.extend(from..total.min(from + n));
+        }
+    }
+    book.pages.request(Some(key), &wanted);
+    #[cfg(feature = "home-account")]
+    if valid && turn.remember && ui.get_editable() {
+        if let Media::Somi { id, .. } = media {
+            let id = id.clone();
+            let client = state.somi.clone();
+            let ticket = state.reader.clone();
+            thread::spawn(move || {
+                if !ticket.load(Ordering::Relaxed) {
+                    let _ = client.request(SomiCommand::Remember {
+                        id,
+                        number: start as u32 + 1,
+                    });
+                }
+            });
+        }
+    }
+    drop(state);
+    ui.set_reading(false);
+    #[cfg(feature = "home-account")]
+    for page in std::iter::once(&leading).chain(trailing.as_ref()) {
+        if let ImageLookup::Error(reason) = page {
+            if matches!(reason.as_str(), "SOMI_LOGIN_REQUIRED" | "SOMI_POST_GONE") {
+                somi::fail(&ui, reason);
+                return;
+            }
+        }
+    }
+    ui.set_pages(total);
+    ui.set_page(start);
+    ui.set_page_failed(matches!(leading, ImageLookup::Error(_)));
+    ui.set_second_failed(matches!(trailing, Some(ImageLookup::Error(_))));
+    let image = |page: ImageLookup<Frame>| match page {
+        ImageLookup::Ready(frame) => Image::from_rgba8(frame.pixels.clone()),
+        _ => Image::default(),
+    };
+    ui.set_image(image(leading));
+    ui.set_second_image(trailing.map(image).unwrap_or_default());
+    if let Some((started, hits)) = trace {
+        println!(
+            "Reader {} {start} {hits} {}",
+            turn.spread,
+            started.elapsed().as_micros()
+        );
     }
 }
 
 pub(super) fn bind(app: &Trial, state: Rc<RefCell<State>>, online: bool) {
     let panel = app.global::<Comics>();
+    let weak = app.as_weak();
+    let data = state.clone();
+    panel.on_pages_ready(move || {
+        if let Some(app) = weak.upgrade() {
+            publish(&app, &data);
+        }
+    });
     let weak = app.as_weak();
     let data = state.clone();
     panel.on_read(move |page| {
@@ -192,147 +326,60 @@ pub(super) fn bind(app: &Trial, state: Rc<RefCell<State>>, online: bool) {
         if page < 0 {
             s.reader.store(true, Ordering::Relaxed);
             s.previews.store(true, Ordering::Relaxed);
-            s.book = Default::default();
+            s.book = None;
             clear(&ui);
             return;
         }
-        let Some(source) = Source::selected(&s, &ui, online) else {
-            return;
-        };
-        let mut total = ui.get_pages();
+        let total = ui.get_pages();
         if page >= total && !(ui.get_board() && page == 0) {
             return;
         }
+        let Some(source) = Source::selected(&s, &ui) else {
+            return;
+        };
         let trace = !online
             && matches!(source.media, Media::Local(..))
             && std::env::var_os("LAKOMICS_BENCH_MANGA").is_some();
-        let started = std::time::Instant::now();
+        let started = Instant::now();
         let opening = ui.get_page() < 0 || (ui.get_board() && total == 0);
-        #[cfg(feature = "home-account")]
-        let remember = !opening && page != ui.get_page();
         let spread = ui.get_spread();
         let cover = ui.get_cover_single();
         let requested = first(page, spread, cover);
-        let backwards = requested < ui.get_page();
-        let ticket = Ticket::default();
+        let resume = opening && matches!(source.media, Media::Somi { .. });
+        let key = if resume { RESUME } else { requested };
+        let pair = !resume && paired(requested, total, spread, cover);
         s.reader.store(true, Ordering::Relaxed);
-        s.reader = ticket.clone();
-        let book = s.book.clone();
+        s.reader = Ticket::default();
+        let book = s.book.get_or_insert_with(|| Book::new(&app, source));
+        *book.foreground.lock().unwrap() = requested..requested + 1 + i32::from(pair);
+        book.online.store(online, Ordering::Release);
+        let mut hits = 0;
+        let second = requested + 1;
+        let adjacent: &[i32] = if pair {
+            std::slice::from_ref(&second)
+        } else {
+            &[]
+        };
+        for index in std::iter::once(&key).chain(adjacent) {
+            match book.pages.lookup(index) {
+                ImageLookup::Ready(_) => hits += 1,
+                ImageLookup::Error(_) => book.pages.evict(index),
+                ImageLookup::Loading => {}
+            }
+        }
+        book.turn = Some(Turn {
+            start: key,
+            spread,
+            cover,
+            backwards: requested < ui.get_page(),
+            remember: !opening && page != ui.get_page(),
+            trace: trace.then_some((started, hits)),
+        });
         ui.set_page(requested);
         ui.set_reading(true);
-        let weak = app.as_weak();
-        thread::spawn(move || {
-            let shared = book;
-            let mut book = shared.lock().unwrap();
-            if ticket.load(Ordering::Relaxed) {
-                return;
-            }
-            let hits = if trace {
-                book.frames
-                    .iter()
-                    .filter(|(i, _)| {
-                        *i == requested
-                            || (spread && (!cover || requested > 0) && *i == requested + 1)
-                    })
-                    .count()
-            } else {
-                0
-            };
-            // Somi can resume on the trailing page of a spread.
-            let resume = opening && matches!(source.media, Media::Somi { .. });
-            let initial = source.frame(&mut book, requested, resume, &mut total, &ticket);
-            let actual = initial.as_ref().map_or(requested, |(i, _)| *i);
-            let start = first(actual, spread, cover);
-            let pair = spread && (!cover || start > 0) && start + 1 < total;
-            let (leading, trailing) = if pair && !ticket.load(Ordering::Relaxed) {
-                if actual == start {
-                    (
-                        initial,
-                        Some(source.frame(&mut book, start + 1, false, &mut total, &ticket)),
-                    )
-                } else {
-                    (
-                        source.frame(&mut book, start, false, &mut total, &ticket),
-                        Some(initial),
-                    )
-                }
-            } else {
-                (initial, None)
-            };
-            drop(book);
-            let next = if backwards {
-                first((start - 1).max(0), spread, cover)..start
-            } else {
-                let from = start + if pair { 2 } else { 1 };
-                from..total.min(from + if spread { 2 } else { 1 })
-            };
-            let ahead = matches!(source.media, Media::Local(..) | Media::Catalog(..))
-                && leading.is_ok()
-                && !trailing.as_ref().is_some_and(Result::is_err);
-            let media = source.media.clone();
-            let cancel = ticket.clone();
-            let _ = weak.upgrade_in_event_loop(move |app| {
-                if ticket.load(Ordering::Relaxed) {
-                    return;
-                }
-                let ui = app.global::<Comics>();
-                ui.set_reading(false);
-                #[cfg(feature = "home-account")]
-                for reason in leading
-                    .as_ref()
-                    .err()
-                    .into_iter()
-                    .chain(trailing.as_ref().and_then(|v| v.as_ref().err()))
-                {
-                    if matches!(reason.as_str(), "SOMI_LOGIN_REQUIRED" | "SOMI_POST_GONE") {
-                        somi::fail(&ui, reason);
-                        return;
-                    }
-                }
-                ui.set_pages(total);
-                ui.set_page(start);
-                ui.set_page_failed(leading.is_err());
-                ui.set_second_failed(trailing.as_ref().is_some_and(Result::is_err));
-                ui.set_image(
-                    leading
-                        .ok()
-                        .map(|(_, p)| Image::from_rgba8(p))
-                        .unwrap_or_default(),
-                );
-                ui.set_second_image(
-                    trailing
-                        .and_then(Result::ok)
-                        .map(|(_, p)| Image::from_rgba8(p))
-                        .unwrap_or_default(),
-                );
-                if trace {
-                    println!(
-                        "Reader {spread} {requested} {hits} {}",
-                        started.elapsed().as_micros()
-                    );
-                }
-                #[cfg(feature = "home-account")]
-                if let Media::Somi { id, .. } = source.media {
-                    if remember
-                        && ui.get_editable()
-                        && !ui.get_page_failed()
-                        && !ui.get_second_failed()
-                    {
-                        thread::spawn(move || {
-                            if !ticket.load(Ordering::Relaxed) {
-                                let _ = source.client.request(SomiCommand::Remember {
-                                    id,
-                                    number: start as u32 + 1,
-                                });
-                            }
-                        });
-                    }
-                }
-            });
-            if ahead {
-                prepare(&shared, &media, next, online, &cancel);
-            }
-        });
+        book.pages.request(Some(key), adjacent);
+        drop(s);
+        publish(&app, &data);
     });
 
     let weak = app.as_weak();
@@ -341,13 +388,13 @@ pub(super) fn bind(app: &Trial, state: Rc<RefCell<State>>, online: bool) {
         let ui = app.global::<Comics>();
         let mut s = state.borrow_mut();
         s.previews.store(true, Ordering::Relaxed);
-        let mut total = ui.get_pages();
+        let total = ui.get_pages();
         let to = to.min(total);
         if from < 0 || from >= to || ui.get_page() < 0 {
             ui.set_previews(Default::default());
             return;
         }
-        let Some(source) = Source::selected(&s, &ui, online) else {
+        let Some(source) = Source::selected(&s, &ui) else {
             return;
         };
         let old = ui.get_previews();
@@ -378,18 +425,18 @@ pub(super) fn bind(app: &Trial, state: Rc<RefCell<State>>, online: bool) {
         }
         let ticket = Ticket::default();
         s.previews = ticket.clone();
-        let book = s.book.clone();
+        let Some(reader) = s.book.as_ref().map(|book| book.reader.clone()) else {
+            return;
+        };
         let weak = app.as_weak();
         thread::spawn(move || {
             for index in pending {
-                let bytes = {
-                    let mut book = book.lock().unwrap();
-                    if ticket.load(Ordering::Relaxed) {
-                        return;
-                    }
-                    source.fetch(&mut book, index, false, &mut total)
+                if ticket.load(Ordering::Relaxed) {
+                    return;
+                }
+                let Ok((actual, bytes, _)) = source.fetch(&reader, index, online) else {
+                    continue;
                 };
-                let Ok((actual, bytes)) = bytes else { continue };
                 if ticket.load(Ordering::Relaxed) {
                     return;
                 }

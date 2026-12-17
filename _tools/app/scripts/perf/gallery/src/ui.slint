@@ -1,6 +1,6 @@
 import { SettingsPage } from "settings.slint";
 import { MangaReader } from "reader.slint";
-import { Comics, ComicTile, ComicLink, MangaBrowser, ComicIndex } from "comics.slint";
+import { Comics, ComicTile, ComicLink, MangaBrowser, MangaPopup, ComicIndex } from "comics.slint";
 export { Comics, ComicTile, ComicLink }
 import {Board} from "board_state.slint";
 import {NoteIndex, NoteBoard, NoteUI, NoteTask, NoteTile, NoteScope} from "note_board.slint";
@@ -1100,6 +1100,8 @@ export component Trial inherits Window {
         if comics-open {
             Comics.session(!private-mode);
             if !private-mode {Comics.load(false);}
+        } else if private-mode {
+            Comics.session(false);
         }
         if works-open {read-works();}
         open-preview = "";
@@ -2355,6 +2357,10 @@ export component Trial inherits Window {
         focus-grid=>{keys.focus();}
         privacy=>{root.toggle-privacy();}
         search-all=>{root.open-find();}
+    }
+    if root.comics-open && !root.private-mode && !Comics.board && Comics.selected >= 0 && Comics.selected < Comics.rows.length: MangaPopup {
+        dismiss=>{root.navigate-back();keys.focus();}
+        focus-grid=>{keys.focus();}
     }
     manga-reader := MangaReader {
         visible: root.comics-open && !root.private-mode && Comics.page >= 0;

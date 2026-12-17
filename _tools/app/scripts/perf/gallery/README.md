@@ -95,13 +95,17 @@ adds a separate filter. Select it again to clear it. The grid requests
 additional groups on scroll and keeps nearby covers in memory.
 
 The installed catalog, grouping rules, preferred editions, language and
-visibility predicates come from the desktop library. A single click opens
-details with translated tag groups and expandable publication data.
+visibility predicates come from the desktop library. A single click on a
+catalog or local title opens a centered popup above the current grid.
+Scroll inside it to see longer tag lists, editions and publication data.
+Escape, the close button or a click outside returns to the same position.
 The sidebar groups pinned filters separately from frequent tags and
 artists. Switch between catalog and Somi bookmarks under 북마크 in the
 expanded sidebar or in the toolbar when collapsed. The interactive
 window checks existing thumbnail files first and can fetch missing covers
 through the desktop catalog transport without writing them to the library.
+Separate workers handle local files and downloads. The window reuses up
+to 48 recent catalog and local covers until eviction or privacy mode (F8).
 
 The 판본 strip shows covers, page counts and languages. Select a cover
 to switch editions in the current list without changing the stored
@@ -116,10 +120,13 @@ reader uses existing page files first, then the desktop resolver and its
 configured source. Fetched pages and manifests stay in memory. 로컬 lists
 indexed series by modification date and uses the PC manga root for covers
 and pages. The detail view prepares the first page from local data only.
-During reading, the native reader prepares one adjacent spread in the
-last navigation direction for local books and catalog books with cached
-files or a resolved manifest. It retains up to four decoded pages within
-64 MiB. This excludes the displayed images and in-flight decode buffers.
+The manga reader uses Lite View's two image workers and cache with the
+manga page decoder. It gives the latest turn priority, displays cached
+pages immediately and keeps the previous spread visible until both pages
+are ready. The cache has a 128 MiB target and retains at least two entries
+when available. Images held by the UI and active decodes can use more
+memory. Local books and catalog books with cached files or a resolved
+manifest prepare one adjacent spread in the last navigation direction.
 Somi posts are never opened speculatively.
 
 All three sources share a reader that fills the app window. Move to the
@@ -163,9 +170,13 @@ It prints the dimensions without logging the titles or IDs.
 Set `LAKOMICS_CHECK_MANGA=1` for the full build's hidden `--library-check`
 to exercise the installed catalog, saved works and local series. It uses
 only existing thumbnails and prints aggregate results. Also set
-`LAKOMICS_BENCH_MANGA=1` to measure the first local title with at least
-nine pages. The hidden window repeats five opens and four forward turns
-for each mode with 250 ms between actions. Each Reader line gives the
+`LAKOMICS_BENCH_MANGA=1` to time the first twelve covers on entry and
+reload. Each Manga tiles line reports the source, visit, available cover
+count and microseconds until all visible requests finish, including misses.
+For the first local title with at least nine pages, the hidden window
+repeats five opens and four forward turns per open in each mode. It waits
+250 ms between turns for the first two runs and 60 ms for the next three.
+Each Reader line gives the
 spread flag, zero-based page, number of cached pages and microseconds
 until the UI receives the decoded images. This excludes rendering and
 display latency.

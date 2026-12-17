@@ -6,7 +6,7 @@ use super::{
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
 use std::{
     cell::RefCell,
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     path::PathBuf,
     rc::Rc,
     sync::{
@@ -38,7 +38,8 @@ struct State {
     index: Ticket,
     reader: Ticket,
     previews: Ticket,
-    book: Arc<Mutex<reader::Book>>,
+    book: Option<reader::Book>,
+    recent: Rc<RefCell<VecDeque<(Media, Image)>>>,
     versions: Vec<Card>,
     edition_jobs: HashMap<usize, Ticket>,
     detail: Ticket,
@@ -136,11 +137,16 @@ fn tile(card: &Card, catalog: bool) -> ComicTile {
         ..Default::default()
     }
 }
-fn covers(online: bool) -> mpsc::Sender<Request> {
+fn cover_workers(
+    count: usize,
+    online: bool,
+    network: Option<mpsc::Sender<Request>>,
+) -> mpsc::Sender<Request> {
     let (tx, rx) = mpsc::channel::<Request>();
     let jobs = Arc::new(Mutex::new(rx));
-    for _ in 0..4 {
+    for _ in 0..count {
         let jobs = jobs.clone();
+        let network = network.clone();
         std::thread::spawn(move || loop {
             let Ok((media, cancel, reply)) = jobs.lock().unwrap().recv() else {
                 break;
@@ -149,6 +155,11 @@ fn covers(online: bool) -> mpsc::Sender<Request> {
                 continue;
             }
             let Some(data) = media.load(None, online) else {
+                if let (Some(queue), Media::Catalog(_, _, url)) = (&network, &media) {
+                    if !url.is_empty() && !cancel.load(Ordering::Relaxed) {
+                        let _ = queue.send((media, cancel, reply));
+                    }
+                }
                 continue;
             };
             if cancel.load(Ordering::Relaxed) {
@@ -168,7 +179,9 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
     let panel = app.global::<Comics>();
     let state = Rc::new(RefCell::new(State::default()));
     panel.on_pack_tags(detail::layout);
-    let tx = covers(online);
+    // A slow network miss must not occupy the workers serving local files.
+    let network = online.then(|| cover_workers(6, true, None));
+    let tx = cover_workers(4, false, network);
     bind_catalog(app, state.clone(), root.clone(), tx.clone());
     #[cfg(feature = "home-account")]
     if online && root.is_some() {
@@ -184,6 +197,9 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
         state.pending.store(true, Ordering::Relaxed);
         state.index.store(true, Ordering::Relaxed);
         state.clear();
+        if app.get_private_mode() {
+            state.recent.borrow_mut().clear();
+        }
         #[cfg(feature = "home-account")]
         somi::reset(&ui, &mut state);
         ui.set_rows(Default::default());
@@ -377,6 +393,15 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
             }
             let cancel = Ticket::default();
             s.active.insert(i, cancel.clone());
+            let media = s.cards[i].media.clone();
+            let recent = s.recent.clone();
+            if let Some((_, cover)) = recent.borrow().iter().find(|(key, _)| *key == media) {
+                if let Some(mut tile) = tiles.row_data(i) {
+                    tile.cover = cover.clone();
+                    tiles.set_row_data(i, tile);
+                }
+                continue;
+            }
             let (send, recv) = futures_channel::oneshot::channel();
             #[cfg(feature = "home-account")]
             if online {
@@ -404,6 +429,14 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
                 if let Some(mut tile) = tiles.row_data(i) {
                     if let Ok(p) = result {
                         tile.cover = Image::from_rgba8(p);
+                        // Catalog media includes its thumbnail URL and local media
+                        // includes the series modification date. Never cache a miss.
+                        if matches!(media, Media::Catalog(..) | Media::Local(..)) {
+                            let mut cache = recent.borrow_mut();
+                            cache.retain(|(key, _)| *key != media);
+                            cache.push_front((media, tile.cover.clone()));
+                            cache.truncate(48);
+                        }
                     } else {
                         tile.missing = true;
                     }

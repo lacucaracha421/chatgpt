@@ -171,6 +171,16 @@ impl<I: Send + Sync + 'static> ImageLoader<usize, I> {
 }
 
 impl<K: Eq + Hash + Clone + Send + 'static, I: Send + Sync + 'static> ImageLoader<K, I> {
+    /// Use the target-first queue with a custom decoder returning resident bytes.
+    /// Keep room for a spread and notify for both halves as they finish.
+    pub fn with_decoder(
+        budget_mb: usize,
+        decode: impl Fn(&K) -> Result<(I, usize), String> + Send + Sync + 'static,
+        notify: impl Fn(&K) + Send + Sync + 'static,
+    ) -> Self {
+        Self::start(budget_mb, 2, decode, move |key, _| notify(key))
+    }
+
     fn start(
         budget_mb: usize,
         keep_min: usize,
