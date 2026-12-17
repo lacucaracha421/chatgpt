@@ -177,7 +177,7 @@ const COVER: &str = "
          CROSS JOIN assets s ON s.id=l.asset_id
          WHERE l.collection_id=c.id AND s.status='normal'
          ORDER BY l.added_at,l.asset_id LIMIT 1)
-    )
+    ), a.kind='volume_cover'
     FROM collections c
     LEFT JOIN collection_work_artworks a ON a.collection_id=c.id AND a.id=coalesce(
         (SELECT id FROM collection_work_artworks
@@ -242,6 +242,36 @@ fn artwork_path(root: &Path, id: &str, art: &str, relative: &str, mime: &str) ->
     )
 }
 
+// A reassigned volume may retain its former directory. The caller has joined
+// the volume to its own artwork. Only accept an unused UUID directory and a
+// filename matching that artwork's UUID, never another live work's folder.
+fn volume_cover_path(
+    conn: &rusqlite::Connection,
+    root: &Path,
+    id: &str,
+    art: &str,
+    relative: &str,
+    mime: &str,
+) -> Option<PathBuf> {
+    artwork_path(root, id, art, relative, mime).or_else(|| {
+        let (old, file) = relative.strip_prefix("work-artwork/")?.split_once('/')?;
+        if !artwork_uuid(old) || !artwork_uuid(art) || file.split_once('.')?.0 != art {
+            return None;
+        }
+        let live: bool = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM collections WHERE id=?1 COLLATE NOCASE)",
+                [old],
+                |r| r.get(0),
+            )
+            .ok()?;
+        if live {
+            return None;
+        }
+        artwork_path(root, old, art, relative, mime)
+    })
+}
+
 pub fn cover(root: &Path, id: &str) -> Option<Vec<u8>> {
     read_artwork(&cover_path(root, id)?)
 }
@@ -249,18 +279,23 @@ pub fn cover(root: &Path, id: &str) -> Option<Vec<u8>> {
 fn cover_path(root: &Path, id: &str) -> Option<PathBuf> {
     let root = local_root(root).ok()?;
     let (conn, _guards) = open(&root).ok()?;
-    let (art, relative, mime, asset) = conn
+    let (art, relative, mime, asset, volume) = conn
         .query_row(COVER, [id], |r| {
             Ok((
                 r.get::<_, Option<String>>(0)?,
                 r.get::<_, Option<String>>(1)?,
                 r.get::<_, Option<String>>(2)?,
                 r.get::<_, Option<String>>(3)?,
+                r.get::<_, Option<bool>>(4)?.unwrap_or(false),
             ))
         })
         .ok()?;
     let path = if let Some(art) = art {
-        artwork_path(&root, id, &art, &relative?, &mime?)?
+        if volume {
+            volume_cover_path(&conn, &root, id, &art, &relative?, &mime?)?
+        } else {
+            artwork_path(&root, id, &art, &relative?, &mime?)?
+        }
     } else {
         refresh(&root, &asset?).ok()??.thumbnail
     };
@@ -425,25 +460,7 @@ pub fn load_volumes(root: &Path, works: &mut [Work]) -> Result<(), String> {
                         .join(format!("{isbn}-{part}.jpg")),
                 )
             };
-            let cover = artwork_path(&root, &id, &art, &relative, &mime).or_else(|| {
-                // A reassigned volume may retain the former folder. Only accept
-                // an orphaned UUID and a filename equal to the linked artwork ID.
-                let (old, file) = relative.strip_prefix("work-artwork/")?.split_once('/')?;
-                if !artwork_uuid(old) || file.split_once('.')?.0 != art || !artwork_uuid(&art) {
-                    return None;
-                }
-                let live: bool = conn
-                    .query_row(
-                        "SELECT EXISTS(SELECT 1 FROM collections WHERE id=?1 COLLATE NOCASE)",
-                        [old],
-                        |r| r.get(0),
-                    )
-                    .ok()?;
-                if live {
-                    return None;
-                }
-                artwork_path(&root, old, &art, &relative, &mime)
-            });
+            let cover = volume_cover_path(&conn, &root, &id, &art, &relative, &mime);
             Ok((
                 id,
                 Volume {

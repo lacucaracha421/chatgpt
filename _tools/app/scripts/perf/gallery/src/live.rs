@@ -336,6 +336,20 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
     );
     println!("Read-only collection tiles: {work_total}, thumbnail and work detail ready");
     app.invoke_navigate_back();
+    if let Ok(ids) = std::env::var("LAKOMICS_CHECK_WORK_COVERS") {
+        // Exercise the same read and decode as the new-volume shelf, including
+        // covers outside the initially visible collection tiles.
+        for (index, id) in ids.split(',').enumerate() {
+            let cover = super::works::decode(Some(&root), id.trim(), 180)
+                .expect("Requested work cover unavailable");
+            println!(
+                "Work cover {}: {}x{}",
+                index + 1,
+                cover.width(),
+                cover.height()
+            );
+        }
+    }
     if std::env::var_os("LAKOMICS_CHECK_GAME_COVERS").is_some() {
         // Walk the real shelf in bounded windows. A single successful cover
         // cannot catch artwork replaced under a different file name.

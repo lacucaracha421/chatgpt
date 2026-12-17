@@ -131,6 +131,10 @@ the desktop Somi index. The standalone worker has no active cloud library.
 When PC sync is enabled, the parent reconciles saved posts and reading
 positions for the existing signed-in profile. This does not open posts.
 
+Set `LAKOMICS_CHECK_WORK_COVERS` to comma-separated collection IDs for
+`--library-check` to decode specific covers at the new-volume shelf size.
+It prints the dimensions without logging the titles or IDs.
+
 Set `LAKOMICS_CHECK_MANGA=1` for the full build's hidden `--library-check`
 to exercise the installed catalog, saved works and local series. It uses
 only existing thumbnails and prints aggregate results. Also set
