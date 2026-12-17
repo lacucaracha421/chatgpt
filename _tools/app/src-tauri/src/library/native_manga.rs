@@ -1,0 +1,74 @@
+//! Native clients keep the active gallery in memory. Only the original desktop
+//! cache writer publishes manifests and page files.
+use super::{error::LibraryError, remote_gallery as gallery, remote_media};
+use crate::catalog_source::VpsCatalogSource;
+
+pub struct BoardEntry {
+    pub title: String,
+    pub writer: String,
+    pub views: i64,
+    pub votes: i64,
+    pub comments: i64,
+    pub pages: Option<u32>,
+    pub bookmarked: bool,
+    pub gone: bool,
+    pub cover: Option<String>,
+}
+
+pub struct Reader(Vec<gallery::RemotePageDescriptor>);
+
+impl Reader {
+    pub fn resolve(
+        id: u64,
+        cached: Option<&[u8]>,
+        base: Option<&str>,
+    ) -> Result<Self, LibraryError> {
+        if let Some(manifest) = cached
+            .and_then(|raw| serde_json::from_slice::<gallery::RemoteGalleryManifest>(raw).ok())
+        {
+            if manifest.provider == gallery::REMOTE_GALLERY_PROVIDER
+                && manifest.work_id == id.to_string()
+                && !manifest.pages.is_empty()
+                && manifest.pages.iter().all(valid)
+            {
+                return Ok(Self(manifest.pages));
+            }
+        }
+        let pages = if let Some(base) = base {
+            let client = VpsCatalogSource::new(base)?;
+            match client.fetch_gallery_pages(id, None) {
+                Ok((pages, true)) if !pages.is_empty() => pages,
+                _ => gallery::fetch_khentai_gallery(id, &client)?,
+            }
+        } else {
+            gallery::parse_khentai_gallery(&gallery::fetch_gallery_html_direct(id)?)?
+        };
+        Ok(Self(pages))
+    }
+
+    pub fn count(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn page(&self, index: usize) -> Result<Vec<u8>, LibraryError> {
+        let p = self.0.get(index).ok_or(LibraryError::MediaNotFound)?;
+        if !valid(p) {
+            return Err(LibraryError::InvalidRemoteGallery);
+        }
+        remote_media::fetch_remote_image(p)
+    }
+}
+
+fn valid(p: &gallery::RemotePageDescriptor) -> bool {
+    p.expires_at
+        .is_none_or(|t| t > chrono::Utc::now().timestamp() + 60)
+        && url::Url::parse(&p.url).is_ok_and(|url| {
+            url.scheme() == "https"
+                && url.username().is_empty()
+                && url.password().is_none()
+                && url.port_or_known_default() == Some(443)
+                && url
+                    .host_str()
+                    .is_some_and(|h| h == "siam-cdn.net" || h.ends_with(".siam-cdn.net"))
+        })
+}

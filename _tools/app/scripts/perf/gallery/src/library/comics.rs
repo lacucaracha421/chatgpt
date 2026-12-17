@@ -24,9 +24,14 @@ pub struct Query {
 pub enum Media {
     Catalog(PathBuf, i64, String),
     Local(Option<PathBuf>, String, Option<String>),
+    Somi(Option<PathBuf>),
     Sample(usize),
 }
+#[derive(Clone)]
 pub struct Card {
+    pub group: String,
+    pub versions: u64,
+    pub saved_other: bool,
     pub title: String,
     pub subtitle: String,
     pub pages: i32,
@@ -70,6 +75,7 @@ fn bytes(path: &Path) -> Option<Vec<u8>> {
 impl Media {
     pub fn load(&self, page: Option<usize>, online: bool) -> Option<Vec<u8>> {
         match self {
+            Self::Somi(path) => bytes(path.as_ref()?),
             Self::Sample(i) => Some(
                 crate::media::PAIRS[(i + page.unwrap_or(0)) % crate::media::PAIRS.len()]
                     .0
@@ -124,13 +130,16 @@ fn sample(q: &Query, page: u32) -> Page {
             ][i % 4],
             i + 1
         );
-        if (q.source == 3 && i % 3 != 0)
+        if (matches!(q.source, 3 | 4) && i % 3 != 0)
             || (q.source == 2 && i >= 8)
             || (!q.text.is_empty() && !name.contains(&q.text))
         {
             continue;
         }
         result.cards.push(Card {
+            group: i.to_string(),
+            versions: if matches!(q.source, 0 | 3) { 2 } else { 1 },
+            saved_other: false,
             title: name,
             subtitle: "윤여름".into(),
             pages: 24,
@@ -161,6 +170,9 @@ pub fn read(
     };
     #[cfg(feature = "home-account")]
     {
+        if matches!(q.source, 1 | 4) {
+            return board(q, page);
+        }
         let root = local_root(root)?;
         let (mut db, _guard) = open(&root)?;
         db.progress_handler(1500, Some(move || cancel.load(Ordering::Relaxed)))
@@ -202,6 +214,9 @@ fn local(db: &rusqlite::Connection, q: &Query, page: u32) -> rusqlite::Result<Pa
             |r| {
                 let pages: i32 = r.get(2)?;
                 Ok(Card {
+                    group: String::new(),
+                    versions: 1,
+                    saved_other: false,
                     title: r.get(0)?,
                     subtitle: r.get(1)?,
                     pages,
@@ -265,42 +280,65 @@ fn catalog(
         more: result.works.len() == SIZE,
         ..Default::default()
     };
-    let mut thumb = db.prepare("SELECT Thumb FROM catalog.Works WHERE Id=?1 AND Expunged=0")?;
-    let mut tags=db.prepare("SELECT Namespace,Value FROM catalog.Tags WHERE WorkId=?1 AND Namespace NOT IN ('language','temp') ORDER BY Namespace!='artist',Namespace,Value LIMIT 48")?;
     for grouped in result.works {
-        let w = grouped.work;
-        let Ok(id) = w.identity.provider_work_id.parse::<i64>() else {
-            continue;
-        };
-        let url = if w.thumbnail_url.is_some() {
-            thumb.query_row([id], |r| r.get::<_, String>(0))?
-        } else {
-            String::new()
-        };
-        let tags = tags
-            .query_map([id], |r| {
-                let ns: String = r.get(0)?;
-                let value: String = r.get(1)?;
-                Ok((value.replace('_', " "), tag(&ns, &value)))
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        let date = chrono::DateTime::from_timestamp(w.posted, 0)
-            .map(|d| d.format("%Y.%m.%d").to_string())
-            .unwrap_or_default();
-        out.cards.push(Card {
-            title: w.title,
-            subtitle: w.artists.join(" · "),
-            pages: w.file_count as i32,
-            meta: format!(
-                "{}쪽   ·   조회 {}회   ·   {}   ·   판본 {}",
-                w.file_count, w.views, date, grouped.version_count
-            ),
-            marked: w.bookmarked || grouped.has_bookmarked_version,
-            tags,
-            media: Media::Catalog(root.to_owned(), id, url),
-        });
+        out.cards.push(entry(
+            db,
+            root,
+            grouped.work,
+            grouped.group_id,
+            grouped.version_count,
+            grouped.has_bookmarked_version,
+        )?);
     }
     Ok(out)
+}
+
+#[cfg(feature = "home-account")]
+fn entry(
+    db: &rusqlite::Connection,
+    root: &Path,
+    w: app_lib::library::models::CatalogWork,
+    group: String,
+    versions: u64,
+    saved_other: bool,
+) -> rusqlite::Result<Card> {
+    let mut thumb = db.prepare("SELECT Thumb FROM catalog.Works WHERE Id=?1 AND Expunged=0")?;
+    let mut tags=db.prepare("SELECT Namespace,Value FROM catalog.Tags WHERE WorkId=?1 AND Namespace NOT IN ('language','temp') ORDER BY Namespace!='artist',Namespace,Value LIMIT 48")?;
+    let id = w
+        .identity
+        .provider_work_id
+        .parse::<i64>()
+        .map_err(|_| rusqlite::Error::InvalidQuery)?;
+    let url = if w.thumbnail_url.is_some() {
+        thumb.query_row([id], |r| r.get::<_, String>(0))?
+    } else {
+        String::new()
+    };
+    let tags = tags
+        .query_map([id], |r| {
+            let ns: String = r.get(0)?;
+            let value: String = r.get(1)?;
+            Ok((value.replace('_', " "), tag(&ns, &value)))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    let date = chrono::DateTime::from_timestamp(w.posted, 0)
+        .map(|d| d.format("%Y.%m.%d").to_string())
+        .unwrap_or_default();
+    Ok(Card {
+        group,
+        versions,
+        saved_other,
+        title: w.title,
+        subtitle: w.artists.join(" · "),
+        pages: w.file_count as i32,
+        meta: format!(
+            "{}쪽   ·   조회 {}회   ·   {}   ·   판본 {}",
+            w.file_count, w.views, date, versions
+        ),
+        marked: w.bookmarked,
+        tags,
+        media: Media::Catalog(root.to_owned(), id, url),
+    })
 }
 
 #[cfg(feature = "home-account")]
@@ -364,4 +402,242 @@ pub fn index(root: &Path) -> Option<Vec<Link>> {
         }
     }
     Some(out)
+}
+
+pub fn editions(root: Option<&Path>, card: &Card, japanese: bool) -> Option<Vec<Card>> {
+    let Some(root) = root else {
+        let mut second = card.clone();
+        second.title.push_str(" · 2판");
+        second.media = Media::Sample(1);
+        second.marked = false;
+        return Some(vec![card.clone(), second]);
+    };
+    #[cfg(feature = "home-account")]
+    {
+        use app_lib::library::models::{CatalogGroupEditionsQuery, CatalogLanguage};
+        let root = local_root(root).ok()?;
+        let (mut db, _guards) = open(&root).ok()?;
+        let _catalog = manga_picks::attach(&db, &root.join("catalogs")).ok()?;
+        let tx = db.transaction().ok()?;
+        let mut query = CatalogGroupEditionsQuery {
+            provider: Default::default(),
+            group_id: card.group.clone(),
+            language: Some(if japanese {
+                CatalogLanguage::Japanese
+            } else {
+                CatalogLanguage::Korean
+            }),
+            reveal_blocked: false,
+            page: 0,
+            page_size: 100,
+        };
+        let mut out = Vec::new();
+        loop {
+            let page = Library::catalog_editions_on(&tx, &query).ok()?;
+            if page.works.is_empty() {
+                break;
+            }
+            for work in page.works {
+                out.push(
+                    entry(
+                        &tx,
+                        &root,
+                        work,
+                        card.group.clone(),
+                        page.total_count,
+                        false,
+                    )
+                    .ok()?,
+                );
+            }
+            if out.len() as u64 >= page.total_count {
+                break;
+            }
+            query.page += 1;
+        }
+        let any = out.iter().any(|c| c.marked);
+        for c in &mut out {
+            c.saved_other = any && !c.marked;
+        }
+        return Some(out);
+    }
+    #[cfg(not(feature = "home-account"))]
+    None
+}
+
+#[cfg(feature = "home-account")]
+fn board(q: &Query, page: u32) -> Result<Page, String> {
+    #[cfg(windows)]
+    let dir = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    #[cfg(not(windows))]
+    let dir = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|d| PathBuf::from(d).join(".local/share")));
+    let dir = dir
+        .ok_or("SOMI_LOGIN_REQUIRED")?
+        .join("com.lakomics.desktop/somi");
+    if !dir.join("somi.db").is_file() {
+        return Err("SOMI_LOGIN_REQUIRED".into());
+    }
+    let root = local_root(&dir)?;
+    let (db, _guards) = super::open_database(&root.join("somi.db"))?;
+    let sort = match q.sort {
+        0 => "votes",
+        1 => "comments",
+        2 => "old",
+        4 => "views",
+        5 => "added",
+        _ => "new",
+    };
+    let rows = Library::somi_snapshot(
+        db,
+        &q.text,
+        sort,
+        page.saturating_mul(SIZE as u32),
+        q.source == 4,
+    )?;
+    let more = rows.len() == SIZE;
+    let cards = rows
+        .into_iter()
+        .map(|post| {
+            let path = post.cover.and_then(|key| {
+                let folder = root.join("thumbs").join(&key[..2]);
+                ["webp", "jpg"]
+                    .into_iter()
+                    .map(|ext| folder.join(format!("{key}.{ext}")))
+                    .find(|p| p.is_file())
+            });
+            Card {
+                title: if post.gone {
+                    format!("× {}", post.title)
+                } else {
+                    post.title
+                },
+                subtitle: post.writer,
+                pages: post.pages.unwrap_or(0) as i32,
+                meta: if post.gone {
+                    "삭제됨".into()
+                } else {
+                    format!(
+                        "조회 {}회   ·   추천 {}   ·   댓글 {}",
+                        post.views, post.votes, post.comments
+                    )
+                },
+                group: String::new(),
+                versions: 1,
+                saved_other: false,
+                marked: post.bookmarked,
+                tags: vec![],
+                media: Media::Somi(path),
+            }
+        })
+        .collect();
+    Ok(Page { cards, more })
+}
+
+#[derive(Default)]
+pub struct Reader {
+    #[cfg(feature = "home-account")]
+    remote: Option<app_lib::library::native_manga::Reader>,
+}
+impl Reader {
+    pub fn page(
+        &mut self,
+        media: &Media,
+        index: usize,
+        online: bool,
+    ) -> Option<(Vec<u8>, Option<usize>)> {
+        #[cfg(feature = "home-account")]
+        if let Media::Catalog(root, id, _) = media {
+            let id = u64::try_from(*id).ok()?;
+            let cache = root.join("cache/remote-manga");
+            if let Some(data) = bytes(&cache.join(format!("pages/{id}/{}.bin", index + 1))) {
+                return Some((data, None));
+            }
+            if !online {
+                return None;
+            }
+            if self.remote.is_none() {
+                let base: Option<String> = {
+                    let (db, _guards) = open(root).ok()?;
+                    db.query_row(
+                        "SELECT cloud_api_base_url FROM library_settings WHERE singleton=1",
+                        [],
+                        |r| r.get(0),
+                    )
+                    .ok()?
+                };
+                let cached = bytes(&cache.join(format!("manifests/khentai-{id}.json")));
+                self.remote = Some(
+                    app_lib::library::native_manga::Reader::resolve(
+                        id,
+                        cached.as_deref(),
+                        base.as_deref(),
+                    )
+                    .ok()?,
+                );
+            }
+            let reader = self.remote.as_ref()?;
+            let count = reader.count();
+            let Ok(bytes) = reader.page(index) else {
+                self.remote = None;
+                return None;
+            };
+            return Some((bytes, Some(count)));
+        }
+        if matches!(media, Media::Local(..) | Media::Sample(_)) {
+            return Some((media.load(Some(index), false)?, None));
+        }
+        None
+    }
+}
+
+#[derive(Default)]
+pub struct Suggestions {
+    #[cfg(feature = "home-account")]
+    lookup: Option<app_lib::library::CatalogLookupCache>,
+}
+impl Suggestions {
+    pub fn search(&mut self, root: Option<&Path>, text: &str) -> Vec<Link> {
+        let Some(root) = root else {
+            return vec![Link {
+                label: "별자리 일기".into(),
+                filter: "별자리".into(),
+                count: 19,
+                heading: false,
+            }];
+        };
+        #[cfg(feature = "home-account")]
+        {
+            if self.lookup.is_none() {
+                self.lookup = local_root(root).ok().and_then(|root| {
+                    let dir = root.join("catalogs");
+                    app_lib::library::CatalogLookupCache::from_files(
+                        &bytes(&dir.join("suggestions.json"))?,
+                        &bytes(&dir.join("tag-ko.json"))?,
+                    )
+                });
+            }
+            if let Some(lookup) = self.lookup.as_ref() {
+                return lookup
+                    .suggest(text, 10)
+                    .into_iter()
+                    .map(|entry| {
+                        let filter = entry
+                            .value
+                            .split_once(':')
+                            .map(|(ns, value)| tag(ns, value))
+                            .unwrap_or(entry.value);
+                        Link {
+                            label: entry.label,
+                            filter,
+                            count: entry.count as i32,
+                            heading: false,
+                        }
+                    })
+                    .collect();
+            }
+        }
+        Vec::new()
+    }
 }

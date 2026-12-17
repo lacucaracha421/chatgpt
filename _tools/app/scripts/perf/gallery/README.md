@@ -63,9 +63,11 @@ window saves its size in `gallery-window-size.txt` beside the executable.
 In the full PC build, open 망가 in the sidebar or use Ctrl+Q. The catalog
 starts with 오늘 인기 in Korean. Switch between daily, weekly and monthly
 popularity, latest posts and views. Ctrl+F focuses the search box. Press
-Enter to submit a title or a desktop catalog expression. A frequent tag
-or artist adds a separate filter. Select it again to clear it. The grid
-requests additional groups on scroll and keeps nearby covers in memory.
+Enter to submit a title or a desktop catalog expression. The search box
+uses the imported suggestion list and Korean tag translations. Choose a
+suggestion by click or with Up, Down and Enter. A frequent tag or artist
+adds a separate filter. Select it again to clear it. The grid requests
+additional groups on scroll and keeps nearby covers in memory.
 
 The installed catalog, grouping rules, preferred editions, language and
 visibility predicates come from the desktop library. A single click opens
@@ -74,18 +76,32 @@ catalog bookmarks. The interactive window checks existing thumbnail files
 first and can fetch missing covers through the desktop catalog transport
 without writing them to the library.
 
-로컬 lists indexed series by modification date and uses the PC manga root
-for covers and pages. Open a series and choose 읽기 or press Enter. Use
-Left and Right, the mouse wheel or either half of the page to turn it.
-Escape or mouse button 4 returns from the reader, details and list in order.
-F8 clears the loaded media and cancels pending results. This first slice
-does not sign in to Somi, read online pages or edit bookmarks and pins.
+For grouped works, 판본 선택 switches editions for the current list without
+changing the stored representative. With `--edit-manga` in interactive
+library mode, the cover corner and details can add or remove the exact
+catalog edition using the desktop bookmark transaction and outbox. The
+flag is independent of asset editing. No background cloud flush is started
+by this view. Library checks never enable edits.
+
+Open a catalog or local title and choose 읽기 or press Enter. The catalog
+reader uses existing page files first, then the desktop resolver and its
+configured source. Fetched pages and manifests stay in memory. 로컬 lists
+indexed series by modification date and uses the PC manga root for covers
+and pages. Use Left and Right, the mouse wheel or either half of the page
+to turn it. Escape or mouse button 4 returns from the reader, details and
+list in order. F8 clears loaded media and cancels pending results.
+
+소미 and the 소미 section of 북마크 read the existing PC board and saved
+covers with the desktop's stored profile check. The board supports search
+and sorting. Fresh sign-in, live refresh, opening Somi articles and editing
+Somi bookmarks still require the original PC app. The two bookmark sources
+are separate views. Index pins are read-only.
 
 Set `LAKOMICS_CHECK_MANGA=1` for the full build's hidden `--library-check`
 to exercise the installed catalog, saved works and local series. It uses
 only existing thumbnails and prints aggregate results. The generated
-`--desktop-check` covers navigation, local reading and privacy without
-opening a real catalog.
+`--desktop-check` covers navigation, suggestions, edition switching,
+reading and privacy without opening a real catalog.
 
 ## Home calendar
 

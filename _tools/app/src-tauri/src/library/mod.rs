@@ -190,6 +190,8 @@ pub(crate) mod mobile_catalog;
 mod mobile_catalog_tests;
 pub mod models;
 mod online_catalog;
+pub use online_catalog::CatalogLookupCache;
+pub mod native_manga;
 mod provider_requests;
 mod query;
 mod asset_count_cache;

@@ -592,9 +592,35 @@ pub fn run(app: &Trial, folder: PathBuf) {
         click(app, app.get_sidebar_width() + 68., 170., Left);
         assert_eq!(comics.get_selected(), 0);
         capture(app, &folder.join("catalog-detail.jpg"));
+        comics.invoke_list_editions();
+        wait("edition list", || comics.get_choices().row_count() == 2).await;
+        comics.invoke_select_edition(1);
+        wait("chosen edition cover", || {
+            comics
+                .get_rows()
+                .row_data(0)
+                .is_some_and(|v| v.original.ends_with("2판") && v.cover.size().width > 0)
+        })
+        .await;
+        key(Key::Return);
+        wait("catalog reader", || comics.get_image().size().width > 0).await;
+        key(Key::Escape);
+        assert_eq!(comics.get_selected(), 0);
         back(app).await;
         wait("manga list after Back", || {
             app.get_comics_open() && comics.get_selected() < 0
+        })
+        .await;
+        click(app, app.get_sidebar_width() + 190., 26., Left);
+        window.dispatch_event(WindowEvent::KeyPressed { text: "별".into() });
+        wait("manga suggestions", || {
+            comics.get_suggestions().row_count() > 0
+        })
+        .await;
+        key(Key::DownArrow);
+        key(Key::Return);
+        wait("manga search", || {
+            !comics.get_loading() && comics.get_rows().row_count() == 19
         })
         .await;
         click(app, 80., 308., Left);

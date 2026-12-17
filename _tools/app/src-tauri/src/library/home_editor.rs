@@ -19,6 +19,13 @@ mod series;
 pub struct MemoEditor(Library);
 
 impl MemoEditor {
+    pub fn catalog_bookmark(&self, id: u64, saved: bool) -> Result<(), super::error::LibraryError> {
+        self.0.set_online_catalog_bookmark(
+            &super::catalog_provider::CatalogWorkIdentity::khentai(id),
+            saved,
+        )
+    }
+
     pub fn edit_artist(&self, op: &str, id: &str, value: &str) -> Result<String, &'static str> {
         super::artists::edit_native(&self.0, op, id, value)
     }

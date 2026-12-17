@@ -54,9 +54,47 @@ struct ImportedSuggestion {
 }
 
 #[derive(Clone, Debug)]
-pub(super) struct CatalogLookupCache {
+pub struct CatalogLookupCache {
     suggestions: Vec<ImportedSuggestion>,
     translations: BTreeMap<String, String>,
+}
+
+impl CatalogLookupCache {
+    pub fn from_files(suggestions: &[u8], translations: &[u8]) -> Option<Self> {
+        Some(Self {
+            suggestions: serde_json::from_slice(suggestions).ok()?,
+            translations: serde_json::from_slice(translations).ok()?,
+        })
+    }
+
+    pub fn suggest(&self, text: &str, limit: u32) -> Vec<CatalogSuggestion> {
+        let mut needle = text.trim().to_lowercase();
+        // `a:asa` means `artist:asa`, exactly as the search parser reads it.
+        if let Some((namespace, rest)) = needle.split_once(':') {
+            if !namespace.is_empty() {
+                needle = format!("{}:{rest}", expand_namespace(namespace));
+            }
+        }
+        self
+            .suggestions
+            .iter()
+            .filter_map(|suggestion| {
+                let translation = self.translations.get(&suggestion.display);
+                let matches = needle.is_empty()
+                    || suggestion.display.to_lowercase().contains(&needle)
+                    || suggestion.tag.to_lowercase().contains(&needle)
+                    || translation.is_some_and(|value| value.to_lowercase().contains(&needle));
+                matches.then(|| CatalogSuggestion {
+                    value: suggestion.display.clone(),
+                    label: translation
+                        .cloned()
+                        .unwrap_or_else(|| suggestion.display.clone()),
+                    count: suggestion.count,
+                })
+            })
+            .take(limit.min(MAX_SUGGESTIONS) as usize)
+            .collect()
+    }
 }
 
 impl Library {
@@ -430,33 +468,7 @@ impl Library {
         text: &str,
         limit: u32,
     ) -> Result<Vec<CatalogSuggestion>, LibraryError> {
-        let mut needle = text.trim().to_lowercase();
-        // `a:asa` means `artist:asa`, exactly as the search parser reads it.
-        if let Some((namespace, rest)) = needle.split_once(':') {
-            if !namespace.is_empty() {
-                needle = format!("{}:{rest}", expand_namespace(namespace));
-            }
-        }
-        let lookup = self.catalog_lookup()?;
-        Ok(lookup
-            .suggestions
-            .iter()
-            .filter_map(|suggestion| {
-                let translation = lookup.translations.get(&suggestion.display);
-                let matches = needle.is_empty()
-                    || suggestion.display.to_lowercase().contains(&needle)
-                    || suggestion.tag.to_lowercase().contains(&needle)
-                    || translation.is_some_and(|value| value.to_lowercase().contains(&needle));
-                matches.then(|| CatalogSuggestion {
-                    value: suggestion.display.clone(),
-                    label: translation
-                        .cloned()
-                        .unwrap_or_else(|| suggestion.display.clone()),
-                    count: suggestion.count,
-                })
-            })
-            .take(limit.min(MAX_SUGGESTIONS) as usize)
-            .collect())
+        Ok(self.catalog_lookup()?.suggest(text, limit))
     }
 
     pub fn online_catalog_work_detail(

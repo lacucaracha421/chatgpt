@@ -183,6 +183,15 @@ impl Library {
         emit(count_event(count))
     }
 
+    pub fn catalog_editions_on(
+        snapshot: &rusqlite::Transaction<'_>,
+        query: &CatalogGroupEditionsQuery,
+    ) -> Result<CatalogGroupEditionsPage, LibraryError> {
+        provider_supported(query.provider)?;
+        catalog_counts::read_context(snapshot)?.ok_or(LibraryError::InvalidOnlineCatalog)?;
+        editions(snapshot, query)
+    }
+
     pub fn get_catalog_group_editions(
         &self,
         query: CatalogGroupEditionsQuery,

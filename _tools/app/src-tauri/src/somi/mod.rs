@@ -102,6 +102,34 @@ fn locked<T>(m: &Mutex<T>) -> Result<std::sync::MutexGuard<'_, T>, String> {
     m.lock()
         .map_err(|_| "소미 저장소에 접근할 수 없습니다".into())
 }
+impl crate::library::Library {
+    /// Use the desktop's offline session policy before reading its board.
+    pub fn somi_snapshot(
+        db: rusqlite::Connection,
+        query: &str,
+        sort: &str,
+        offset: u32,
+        saved: bool,
+    ) -> Result<Vec<crate::library::native_manga::BoardEntry>, String> {
+        let index = SomiIndex { db };
+        if index.profile()?.is_none() {
+            return Err(LOGIN.into());
+        }
+        let page = index.search(query, sort, None, offset, 60, saved)?;
+        Ok(page.items.into_iter().map(|p| crate::library::native_manga::BoardEntry {
+            title: p.title,
+            writer: p.writer_name,
+            views: p.views,
+            votes: p.votes,
+            comments: p.comments,
+            pages: p.pages,
+            bookmarked: p.bookmarked,
+            gone: p.gone,
+            cover: p.cover_key.filter(|key| !p.gone && thumbs::valid_key(key)),
+        }).collect())
+    }
+}
+
 impl SomiState {
     /// Entry/focus are throttled; local writes bypass the success throttle only.
     pub fn sync_state(

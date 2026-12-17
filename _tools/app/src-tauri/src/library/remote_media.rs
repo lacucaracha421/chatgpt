@@ -448,7 +448,7 @@ fn url_hash(bytes: &[u8]) -> u128 {
     hash
 }
 
-fn fetch_remote_image(descriptor: &RemotePageDescriptor) -> Result<Vec<u8>, LibraryError> {
+pub(super) fn fetch_remote_image(descriptor: &RemotePageDescriptor) -> Result<Vec<u8>, LibraryError> {
     let mut response = image_agent()
         .get(&descriptor.url)
         .header(

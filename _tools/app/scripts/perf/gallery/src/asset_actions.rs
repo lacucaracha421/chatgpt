@@ -381,6 +381,42 @@ pub fn attach(
         root,
         writer: Box::new(move || writer()),
     });
+    #[cfg(feature = "home-account")]
+    {
+        let edits = library.clone();
+        let weak = app.as_weak();
+        app.global::<crate::Comics>().on_persist(move |key, saved| {
+            let app = weak.unwrap();
+            let ui = app.global::<crate::Comics>();
+            let Ok(id) = key.parse::<u64>() else {
+                return;
+            };
+            if !ui.get_editable() || app.get_private_mode() || !app.get_comics_open() {
+                return;
+            }
+            ui.set_saving(true);
+            edits.write(
+                &app,
+                move |editor| {
+                    editor
+                        .inner
+                        .catalog_bookmark(id, saved)
+                        .map_err(|_| "북마크를 저장할 수 없어요")
+                },
+                move |app, result| {
+                    let ui = app.global::<crate::Comics>();
+                    ui.set_saving(false);
+                    if app.get_comics_open() && !app.get_private_mode() {
+                        if result.is_ok() {
+                            ui.invoke_saved(key, saved);
+                        } else {
+                            ui.set_notice("북마크를 저장할 수 없어요".into());
+                        }
+                    }
+                },
+            );
+        });
+    }
     bind_suggestions(app, library.clone());
     editing::attach(app, library.clone());
     management::attach(app, library.clone());

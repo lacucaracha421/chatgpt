@@ -120,6 +120,9 @@ fn main() -> Result<(), slint::PlatformError> {
             if flag == "--edit-memos" {
                 app.set_allow_memo_edit(writable);
             }
+            if flag == "--edit-manga" {
+                app.global::<Comics>().set_editable(writable);
+            }
             if flag == "--edit-assets" {
                 app.set_allow_asset_edit(writable);
             }
