@@ -1,4 +1,43 @@
 import { Graphite, SegmentTrack } from "graphite.slint";
+// One stationary rail for the asset grid, collection shelf and manga pages.
+export component ScrollRail inherits Rectangle {
+    in property <length> offset;
+    in property <length> limit;
+    in property <string> hint;
+    in property <bool> reduced-motion;
+    in property <bool> enabled: true;
+    in property <brush> resting: Graphite.border-hover;
+    callback jump(length);
+    callback wheel(length);
+    width: 16px;
+    private property <bool> active: track.has-hover || track.pressed;
+    idle := Timer {interval:700ms;running:false;triggered=>{self.running=false;}}
+    changed offset => {idle.running=true;idle.restart();}
+    thumb := Rectangle {
+        width: root.active ? 9px : 4px; height: 38px;
+        y: (parent.height - self.height) * clamp(root.offset / max(1px, root.limit), 0, 1);
+        background: root.active ? Graphite.accent : root.resting;
+        border-radius: 5px; opacity: root.active || idle.running ? 1 : 0;
+        animate width, opacity { duration: root.reduced-motion ? 0ms : 140ms; easing: ease-out; }
+    }
+    if track.pressed: Rectangle {
+        x: -128px; y: thumb.y; width: 120px; height: 36px;
+        border-radius: Graphite.control-radius; background: Graphite.raised;
+        Text {
+            text: root.hint; color: Graphite.ink; font-size: Graphite.label;
+            vertical-alignment: center; horizontal-alignment: center;
+        }
+    }
+    track := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        function seek() {root.jump(clamp((self.mouse-y - 19px) / max(1px, self.height - 38px),0,1) * root.limit);}
+        pointer-event(e) => {if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {seek();}}
+        moved => {if self.pressed {seek();}}
+        scroll-event(e) => {root.wheel(-e.delta-y);return accept;}
+    }
+}
+
 // Common Graphite button for the gallery and viewer.
 export component Action inherits Rectangle {
     in property <string> label;

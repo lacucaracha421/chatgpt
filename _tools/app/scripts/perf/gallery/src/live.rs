@@ -425,7 +425,7 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
                             entered
                         } else {
                             let start = Instant::now();
-                            panel.invoke_load(false);
+                            panel.invoke_load(panel.get_list_page());
                             ready(app, || !panel.get_loading()).await;
                             start
                         };

@@ -86,13 +86,17 @@ window saves its size in `gallery-window-size.txt` beside the executable.
 ## Manga workspace
 
 In the full PC build, open 망가 in the sidebar or use Ctrl+Q. The catalog
-starts with 오늘 인기 in Korean. Switch between daily, weekly and monthly
+starts with 주간 인기 in Korean. Somi opens with 추천순 and 1주.
+Switch between daily, weekly and monthly
 popularity, latest posts and views. Ctrl+F focuses the search box. Press
 Enter to submit a title or a desktop catalog expression. The search box
 uses the imported suggestion list and Korean tag translations. Choose a
 suggestion by click or with Up, Down and Enter. A frequent tag or artist
-adds a separate filter. Select it again to clear it. The grid requests
-additional groups on scroll and keeps nearby covers in memory.
+adds a separate filter. Select it again to clear it. Manga lists show
+60 works per page. Use the footer or Page Up and Page Down to navigate.
+For more than five pages, enter a page number and press Enter. Changing
+filters returns to the top of page one. The scrollbar works like the
+asset and collection scrollbars.
 
 The installed catalog, grouping rules, preferred editions, language and
 visibility predicates come from the desktop library. A single click on a

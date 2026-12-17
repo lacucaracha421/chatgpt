@@ -103,6 +103,17 @@ impl Library {
         grouped_page(connection, query, &plan)
     }
 
+    /// Count separately so the native grid can show covers before a scan finishes.
+    pub fn catalog_total_on(
+        connection: &rusqlite::Transaction<'_>,
+        query: &CatalogSearchQuery,
+    ) -> Result<Option<u64>, LibraryError> {
+        provider_supported(query.provider)?;
+        catalog_counts::read_context(connection)?.ok_or(LibraryError::InvalidOnlineCatalog)?;
+        let plan = GroupQueryPlan::new(connection, query, chrono::Utc::now().timestamp())?;
+        catalog_group_query::count_groups(connection, &plan)
+    }
+
     fn wait_existing_catalog_preparation(&self) -> Result<(), LibraryError> {
         let deadline = Instant::now() + PREPARATION_WAIT;
         loop {

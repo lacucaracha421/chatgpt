@@ -112,13 +112,13 @@ impl crate::library::Library {
         offset: u32,
         days: Option<u32>,
         saved: bool,
-    ) -> Result<Vec<crate::library::native_manga::BoardEntry>, String> {
+    ) -> Result<(Vec<crate::library::native_manga::BoardEntry>, i64), String> {
         let index = SomiIndex { db };
         if index.profile()?.is_none() {
             return Err(LOGIN.into());
         }
         let page = index.search(query, sort, days, offset, 60, saved)?;
-        Ok(page.items.into_iter().map(|p| crate::library::native_manga::BoardEntry {
+        let entries = page.items.into_iter().map(|p| crate::library::native_manga::BoardEntry {
             id: p.id,
             title: p.title,
             writer: if p.writer_name.is_empty() {p.writer_handle} else {p.writer_name},
@@ -129,7 +129,8 @@ impl crate::library::Library {
             bookmarked: p.bookmarked,
             gone: p.gone,
             cover: p.cover_key.filter(|key| !p.gone && thumbs::valid_key(key)),
-        }).collect())
+        }).collect();
+        Ok((entries, page.total))
     }
 }
 

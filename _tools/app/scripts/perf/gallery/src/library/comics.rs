@@ -54,9 +54,9 @@ pub struct Link {
 #[derive(Default)]
 pub struct Page {
     pub cards: Vec<Card>,
-    pub more: bool,
+    pub total: Option<u64>,
 }
-const SIZE: usize = 60;
+pub const SIZE: usize = 60;
 
 fn relative(root: &Path, name: &str) -> Option<PathBuf> {
     if !Path::new(name)
@@ -124,7 +124,8 @@ pub fn tag(namespace: &str, value: &str) -> String {
 }
 fn sample(q: &Query, page: u32) -> Page {
     let mut result = Page::default();
-    for i in 0..76usize {
+    let works = if q.source == 1 { 316 } else { 76 };
+    for i in 0..works {
         let name = format!(
             "{} {}",
             [
@@ -158,13 +159,13 @@ fn sample(q: &Query, page: u32) -> Page {
             media: Media::Sample(i),
         });
     }
+    result.total = Some(result.cards.len() as u64);
     result.cards = result
         .cards
         .into_iter()
         .skip(page as usize * SIZE)
         .take(SIZE)
         .collect();
-    result.more = result.cards.len() == SIZE;
     result
 }
 
@@ -212,6 +213,10 @@ fn local(db: &rusqlite::Connection, q: &Query, page: u32) -> rusqlite::Result<Pa
                 .flatten()
         })
         .and_then(|p| local_root(&p).ok());
+    let total = db.query_row(
+        "SELECT count(*) FROM manga_series WHERE instr(lower(title||' '||coalesce(author,'')),lower(?1))>0",
+        [&q.text], |r| r.get::<_, i64>(0),
+    )?;
     let mut statement = db.prepare(
         "SELECT title,coalesce(author,''),page_count,relative_path,thumbnail_relative_path,coalesce(cast(modified_at as text),'')
         FROM manga_series WHERE instr(lower(title||' '||coalesce(author,'')),lower(?1))>0
@@ -219,7 +224,7 @@ fn local(db: &rusqlite::Connection, q: &Query, page: u32) -> rusqlite::Result<Pa
     )?;
     let cards = statement
         .query_map(
-            rusqlite::params![q.text, SIZE as i64 + 1, i64::from(page) * SIZE as i64],
+            rusqlite::params![q.text, SIZE as i64, i64::from(page) * SIZE as i64],
             |r| {
                 let pages: i32 = r.get(2)?;
                 Ok(Card {
@@ -237,20 +242,14 @@ fn local(db: &rusqlite::Connection, q: &Query, page: u32) -> rusqlite::Result<Pa
             },
         )?
         .collect::<Result<Vec<_>, _>>()?;
-    let more = cards.len() > SIZE;
     Ok(Page {
-        cards: cards.into_iter().take(SIZE).collect(),
-        more,
+        cards,
+        total: Some(total as u64),
     })
 }
 
 #[cfg(feature = "home-account")]
-fn catalog(
-    db: &rusqlite::Transaction<'_>,
-    root: &Path,
-    q: &Query,
-    page: u32,
-) -> Result<Page, app_lib::library::error::LibraryError> {
+fn catalog_query(q: &Query, page: u32) -> app_lib::library::models::CatalogSearchQuery {
     use app_lib::library::models::{
         CatalogLanguage as Lang, CatalogScope, CatalogSearchQuery, CatalogSort as Sort,
     };
@@ -259,7 +258,7 @@ fn catalog(
         (_, true) => q.filter.clone(),
         _ => format!("({}) AND {}", q.text, q.filter),
     };
-    let query = CatalogSearchQuery {
+    CatalogSearchQuery {
         provider: Default::default(),
         language: Some(if q.japanese {
             Lang::Japanese
@@ -283,12 +282,29 @@ fn catalog(
         },
         page,
         page_size: SIZE as u32,
-    };
-    let result = Library::catalog_page_on(db, &query)?;
-    let mut out = Page {
-        more: result.works.len() == SIZE,
-        ..Default::default()
-    };
+    }
+}
+
+#[cfg(feature = "home-account")]
+pub fn catalog_total(root: &Path, q: &Query, cancel: Arc<AtomicBool>) -> Option<u64> {
+    let root = local_root(root).ok()?;
+    let (mut db, _guard) = open(&root).ok()?;
+    db.progress_handler(1500, Some(move || cancel.load(Ordering::Relaxed)))
+        .ok()?;
+    let _catalog = manga_picks::attach(&db, &root.join("catalogs")).ok()?;
+    let tx = db.transaction().ok()?;
+    Library::catalog_total_on(&tx, &catalog_query(q, 0)).ok()?
+}
+
+#[cfg(feature = "home-account")]
+fn catalog(
+    db: &rusqlite::Transaction<'_>,
+    root: &Path,
+    q: &Query,
+    page: u32,
+) -> Result<Page, app_lib::library::error::LibraryError> {
+    let result = Library::catalog_page_on(db, &catalog_query(q, page))?;
+    let mut out = Page::default();
     for grouped in result.works {
         out.cards.push(entry(
             db,
@@ -561,7 +577,7 @@ fn board(q: &Query, page: u32) -> Result<Page, String> {
         5 => "added",
         _ => "new",
     };
-    let rows = Library::somi_snapshot(
+    let (rows, total) = Library::somi_snapshot(
         db,
         &q.text,
         sort,
@@ -569,7 +585,6 @@ fn board(q: &Query, page: u32) -> Result<Page, String> {
         q.days,
         q.source == 4,
     )?;
-    let more = rows.len() == SIZE;
     let cards = rows
         .into_iter()
         .map(|post| {
@@ -607,7 +622,10 @@ fn board(q: &Query, page: u32) -> Result<Page, String> {
             }
         })
         .collect();
-    Ok(Page { cards, more })
+    Ok(Page {
+        cards,
+        total: Some(total.max(0) as u64),
+    })
 }
 
 #[derive(Default)]

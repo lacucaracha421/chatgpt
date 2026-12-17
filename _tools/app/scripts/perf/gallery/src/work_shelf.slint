@@ -1,6 +1,6 @@
 import { BookRun, VolumeTile, MangaRows } from "book_shelf.slint";
 import { Graphite, SegmentTrack } from "graphite.slint";
-import { Action } from "controls.slint";
+import { Action, ScrollRail } from "controls.slint";
 
 export struct WorkTile { title: string, kind: string, subtitle: string, cover: image, spine: image, projected: image, straight: image, nintendo: bool }
 enum ShelfMode { flat, model, books }
@@ -192,8 +192,7 @@ export component WorkShelf inherits Rectangle {
     changed ready => { request(); }
     changed category => { close-menu(); }
     changed visible => { if !self.visible { close-menu(); } }
-    scroll-idle := Timer { interval: 700ms; running: false; triggered => { self.running = false; } }
-    changed offset => { stow(); scroll-idle.running = true; scroll-idle.restart(); }
+    changed offset => { stow(); }
     public function close-menu() -> bool {
         if !menu-open { if pulled >= 0 {stow();return true;} return false; }
         menu-open = false;
@@ -446,32 +445,12 @@ export component WorkShelf inherits Rectangle {
                 }
             }
         }
-        if root.ready && root.limit > 0px: Rectangle {
-            x: parent.width - 16px; width: 16px;
-            private property <bool> active: track.has-hover || track.pressed;
-            thumb := Rectangle {
-                width: parent.active ? 9px : 4px; height: 38px;
-                y: (parent.height - self.height) * root.offset / root.limit;
-                background: parent.active ? Graphite.accent : Graphite.border-hover; border-radius: 5px;
-                opacity: parent.active || scroll-idle.running ? 1 : 0;
-                animate width, opacity { duration: root.reduced-motion ? 0ms : 140ms; easing: ease-out; }
-            }
-            if track.pressed: Rectangle {
-                x: -128px; y: thumb.y; width: 120px; height: 36px;
-                border-radius: Graphite.control-radius; background: Graphite.raised;
-                Text {
-                    text: min(root.first + 1,root.total) + " / " + root.total;
-                    color: Graphite.ink; font-size: Graphite.label;
-                    vertical-alignment: center; horizontal-alignment: center;
-                }
-            }
-            track := TouchArea {
-                mouse-cursor: pointer;
-                function jump() { root.scroll-to((self.mouse-y - 19px) / max(1px, self.height - 38px) * root.limit); }
-                pointer-event(e) => { if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { jump(); } }
-                moved => { if self.pressed { jump(); } }
-                scroll-event(e) => { root.scroll-to(root.offset - e.delta-y); return accept; }
-            }
+        if root.ready && root.limit > 0px: ScrollRail {
+            x:parent.width - self.width; height:parent.height;
+            offset:root.offset; limit:root.limit; reduced-motion:root.reduced-motion;
+            hint:min(root.first + 1,root.total) + " / " + root.total;
+            jump(y)=>{root.scroll-to(y);}
+            wheel(delta)=>{root.scroll-to(root.offset + delta);}
         }
     }
     if root.menu-open: Rectangle {

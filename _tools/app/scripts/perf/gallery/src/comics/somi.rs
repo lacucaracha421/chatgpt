@@ -12,9 +12,9 @@ pub(super) fn reset(ui: &Comics<'_>, s: &mut State) {
 
 pub(super) fn fail(ui: &Comics<'_>, reason: &str) {
     match reason {
-        "SOMI_LOGIN_REQUIRED" => ui.invoke_load(false),
+        "SOMI_LOGIN_REQUIRED" => ui.invoke_load(ui.get_list_page()),
         "SOMI_POST_GONE" => {
-            ui.invoke_load(false);
+            ui.invoke_load(ui.get_list_page());
             ui.set_notice("삭제되었거나 이미지가 없는 게시글이에요".into());
         }
         _ => ui.set_notice("소미에 연결할 수 없어요".into()),
@@ -75,7 +75,7 @@ pub(super) fn bind(app: &Trial, state: Rc<RefCell<State>>) {
                 return;
             }
             match result {
-                Ok(Ok(_)) if ui.get_selected() < 0 => ui.invoke_load(false),
+                Ok(Ok(_)) if ui.get_selected() < 0 => ui.invoke_load(ui.get_list_page()),
                 Ok(Ok(_)) => ui.set_dirty(true),
                 Ok(Err(e)) => fail(&ui, &e),
                 Err(_) => fail(&ui, ""),
@@ -132,7 +132,7 @@ pub(super) fn bookmark(app: &Trial, data: &Rc<RefCell<State>>, index: i32) {
                     if ui.get_selected() >= 0 {
                         ui.set_dirty(true);
                     } else {
-                        ui.invoke_load(false);
+                        ui.invoke_load(ui.get_list_page());
                     }
                 }
             }
@@ -208,7 +208,7 @@ pub(super) fn covers(
                                 && ui.get_source() == 1
                                 && ui.get_text().is_empty()
                             {
-                                ui.invoke_load(false);
+                                ui.invoke_load(ui.get_list_page());
                             }
                         });
                     }

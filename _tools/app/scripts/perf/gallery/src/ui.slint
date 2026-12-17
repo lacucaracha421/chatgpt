@@ -64,7 +64,7 @@ export struct Day {
     top: length, left: length, width: length, height: length, tiles: [Tile]
 }
 
-import { Action, Toolbar } from "controls.slint";
+import { Action, Toolbar, ScrollRail } from "controls.slint";
 import { ViewerControls, VideoControls } from "viewer_controls.slint";
 export { VideoControls }
 
@@ -186,7 +186,7 @@ export component Trial inherits Window {
         if comics-open {return;}
         leave-works(); leave-home(); cancel-peek(); toolbar.cancel-search();
         options-open = false; menu-index = -1; comics-open = true;
-        Comics.session(true); Comics.load(false); keys.focus();
+        Comics.session(true); Comics.load(0); keys.focus();
     }
     function leave-comics() {
         if !comics-open {return;}
@@ -996,8 +996,7 @@ export component Trial inherits Window {
         wheel-start = animation-tick();
         wheeling = true;
     }
-    scroll-idle := Timer { interval: 700ms; running: false; triggered => { self.running = false; } }
-    changed scroll-position => { cancel-peek(); scroll-idle.running = true; scroll-idle.restart(); }
+    changed scroll-position => { cancel-peek(); }
     in-out property <int> selected: -1;
     changed selected => { if keyboard-peek && peek-id != selected { cancel-peek(); } }
     in property <[bool]> marks;
@@ -1099,7 +1098,7 @@ export component Trial inherits Window {
         }
         if comics-open {
             Comics.session(!private-mode);
-            if !private-mode {Comics.load(false);}
+            if !private-mode {Comics.load(0);}
         } else if private-mode {
             Comics.session(false);
         }
@@ -2025,32 +2024,15 @@ export component Trial inherits Window {
         }
         }
     }
-    // Keep the scrollbar rail stationary while the shelf travels underneath.
-    Rectangle {
+    ScrollRail {
         visible: root.grid-visible && root.total > 0 && root.limit > 0px;
-        x: grid.x + grid.width - 16px; width: 16px;
+        x: grid.x + grid.width - self.width;
         y: folder-shelf.y; height: parent.height - self.y - 35px;
-        private property <bool> active: track.has-hover || track.pressed;
-        thumb := Rectangle {
-            width: parent.active ? 9px : 4px; height: 38px;
-            y: (parent.height - self.height) * root.scroll-position / max(1px, root.limit);
-            background: parent.active ? Graphite.accent : #787880;
-            border-radius: 5px; opacity: parent.active || scroll-idle.running ? 1 : 0;
-            animate width, opacity { duration: root.reduced-motion ? 0ms : 140ms; easing: ease-out; }
-        }
-        if track.pressed: Rectangle {
-            x: -128px; y: thumb.y; width: 120px; height: 36px; border-radius: Graphite.control-radius; background: Graphite.raised;
-            Text { color: Graphite.ink; text: root.show-dates ? root.days[root.day].label : round(root.scroll-position / max(1px,root.limit)*100) + "%";
-                vertical-alignment: center; horizontal-alignment: center; }
-        }
-        track := TouchArea {
-            enabled: !root.loading;
-            scroll-event(e) => {root.wheel(-e.delta-y); return accept;}
-            mouse-cursor: pointer;
-            function jump() {root.scroll-to((self.mouse-y - 19px) / max(1px, self.height - 38px) * root.limit);}
-            pointer-event(e) => {if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {jump();}}
-            moved => {if (self.pressed) {jump();}}
-        }
+        enabled: !root.loading; resting: #787880;
+        offset: root.scroll-position; limit: root.limit; reduced-motion: root.reduced-motion;
+        hint: root.show-dates && root.day >= 0 && root.day < root.days.length ? root.days[root.day].label : round(root.scroll-position / max(1px,root.limit)*100) + "%";
+        wheel(delta) => {root.wheel(delta);}
+        jump(y) => {root.scroll-to(y);}
     }
     if root.waiting-for-list && root.grid-visible && !root.private-mode && root.listing-error == "": Rectangle {
         x: grid.x + (grid.width - self.width)/2; y: grid.y + 12px;
@@ -2347,6 +2329,7 @@ export component Trial inherits Window {
         }
     }
     comics-view := MangaBrowser {
+        reduced-motion:root.reduced-motion;
         visible:root.comics-open && !root.private-mode;
         x:sidebar.width; y:0px; width:parent.width - self.x;height:parent.height;
         compact:sidebar.collapsed;expanded:root.maximized;

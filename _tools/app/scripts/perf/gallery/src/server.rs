@@ -97,7 +97,7 @@ impl Refresh {
             {
                 self.bookmarks = false;
                 if matches!(comics.get_source(), 3 | 4) {
-                    comics.invoke_load(false);
+                    comics.invoke_load(comics.get_list_page());
                 }
             }
         }

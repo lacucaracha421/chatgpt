@@ -176,6 +176,12 @@ fn cover_workers(
     tx
 }
 
+fn page_count(total: u64) -> i32 {
+    total
+        .div_ceil(comics::SIZE as u64)
+        .clamp(1, i32::MAX as u64) as i32
+}
+
 pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
     let panel = app.global::<Comics>();
     let state = Rc::new(RefCell::new(State {
@@ -207,6 +213,9 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
         #[cfg(feature = "home-account")]
         somi::reset(&ui, &mut state);
         ui.set_rows(Default::default());
+        ui.set_previous(Default::default());
+        ui.set_list_page(1);
+        ui.set_list_pages(0);
         ui.set_choices(Default::default());
         ui.set_suggestions(Default::default());
         ui.set_notice(Default::default());
@@ -217,7 +226,6 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
         ui.set_loading(false);
         ui.set_selected(-1);
         ui.set_more(false);
-        ui.set_appending(false);
         ui.set_failed(false);
         if !open {
             return;
@@ -254,13 +262,10 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
     });
     let data = state.clone();
     let weak = app.as_weak();
-    panel.on_load(move |append| {
+    panel.on_load(move |requested| {
         let app = weak.unwrap();
         let ui = app.global::<Comics>();
-        if app.get_private_mode()
-            || !app.get_comics_open()
-            || (append && (ui.get_loading() || !ui.get_more()))
-        {
+        if app.get_private_mode() || !app.get_comics_open() || (requested > 0 && ui.get_loading()) {
             return;
         }
         let mut s = data.borrow_mut();
@@ -270,20 +275,19 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
         {
             somi::reset(&ui, &mut s);
         }
-        let q = if append {
-            let Some(q) = s.query.clone() else {
-                return;
-            };
-            q
+        let current = || Query {
+            source: ui.get_source(),
+            sort: ui.get_sort(),
+            japanese: ui.get_japanese(),
+            days: (ui.get_days() > 0).then_some(ui.get_days() as u32),
+            text: ui.get_text().trim().into(),
+            filter: ui.get_filter().to_string(),
+        };
+        // Page navigation uses the submitted query, never an unfinished search draft.
+        let q = if requested > 0 && !ui.get_failed() {
+            s.query.clone().unwrap_or_else(current)
         } else {
-            Query {
-                source: ui.get_source(),
-                sort: ui.get_sort(),
-                japanese: ui.get_japanese(),
-                days: (ui.get_days() > 0).then_some(ui.get_days() as u32),
-                text: ui.get_text().trim().into(),
-                filter: ui.get_filter().to_string(),
-            }
+            current()
         };
         s.pending.store(true, Ordering::Relaxed);
         s.close_detail();
@@ -297,8 +301,13 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
         ui.set_login(false);
         let ticket = Ticket::default();
         s.pending = ticket.clone();
-        let page = if append { s.page + 1 } else { 0 };
-        ui.set_appending(append);
+        let page = (requested.max(1) - 1) as u32;
+        let known_pages = if page != s.page && s.query.as_ref() == Some(&q) {
+            ui.get_list_pages()
+        } else {
+            0
+        };
+        ui.set_previous(Default::default());
         ui.set_loading(true);
         ui.set_failed(false);
         ui.set_selected(-1);
@@ -307,6 +316,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
         let path = root.clone();
         let cancel = ticket.clone();
         let query = q.clone();
+        let (total_tx, total_rx) = futures_channel::oneshot::channel::<u64>();
         #[cfg(feature = "home-account")]
         let board = s.somi.clone();
         std::thread::spawn(move || {
@@ -326,7 +336,21 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
             } else {
                 result
             };
+            let count = known_pages == 0
+                && matches!(query.source, 0 | 3)
+                && result
+                    .as_ref()
+                    .is_ok_and(|r| r.total.is_none() && r.cards.len() == comics::SIZE);
             let _ = send.send(result);
+            if count && !cancel.load(Ordering::Relaxed) {
+                #[cfg(feature = "home-account")]
+                if let Some(total) = path
+                    .as_deref()
+                    .and_then(|p| comics::catalog_total(p, &query, cancel.clone()))
+                {
+                    let _ = total_tx.send(total);
+                }
+            }
             #[cfg(feature = "home-account")]
             if warm && !cancel.load(Ordering::Relaxed) {
                 let _ = board.request(app_lib::library::native_manga::SomiCommand::Warm);
@@ -350,31 +374,82 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
                     data.borrow_mut().clear();
                     ui.set_rows(Default::default());
                     ui.set_more(false);
-                    ui.set_appending(false);
+                    ui.set_list_pages(0);
                 }
                 ui.set_login(login);
                 ui.set_failed(true);
                 return;
             };
-            let mut s = data.borrow_mut();
-            if !append {
-                s.clear();
-                ui.set_offset(0.);
+            // The last bookmark may have disappeared while its detail was open.
+            if page > 0 && result.cards.is_empty() {
+                if ui.get_list_page() == page as i32 && data.borrow().query.as_ref() == Some(&q) {
+                    // A full page can be the last one when no count is available.
+                    ui.set_list_pages(page as i32);
+                    ui.set_more(false);
+                } else {
+                    ui.invoke_load(page as i32);
+                }
+                return;
             }
-            s.query = Some(q.clone());
-            s.page = page;
-            let tiles = result
+            let mut s = data.borrow_mut();
+            let refresh = requested > 0 && s.page == page && s.query.as_ref() == Some(&q);
+            let continuing = s.query.as_ref().is_some_and(|old| old.source == q.source);
+            let mut tiles = result
                 .cards
                 .iter()
                 .map(|card| tile(card, matches!(q.source, 0 | 3)))
                 .collect::<Vec<_>>();
-            s.cards.extend(result.cards);
-            s.tiles.extend(tiles);
-            if !append {
-                ui.set_rows(ModelRc::from(s.tiles.clone()));
+            if continuing && !tiles.is_empty() && !s.cards.is_empty() {
+                ui.set_previous_offset(ui.get_offset());
+                ui.set_previous(ui.get_rows());
+                // Keep only exact media matches. In particular a Somi cover
+                // never survives a session boundary or a changed cover key.
+                for (card, item) in result.cards.iter().zip(&mut tiles) {
+                    if let Some(i) = s.cards.iter().position(|old| old.media == card.media) {
+                        if let Some(old) = s.tiles.row_data(i) {
+                            item.cover = old.cover;
+                        }
+                    }
+                }
             }
-            ui.set_more(result.more);
+            s.clear();
+            s.query = Some(q);
+            s.page = page;
+            let count = tiles.len();
+            s.cards = result.cards;
+            s.tiles = Rc::new(VecModel::from(tiles));
+            if !refresh {
+                ui.set_offset(0.);
+            }
+            ui.set_rows(ModelRc::from(s.tiles.clone()));
+            ui.set_list_page(page as i32 + 1);
+            let pages = result.total.map(page_count).unwrap_or_else(|| {
+                if count < comics::SIZE {
+                    page as i32 + 1
+                } else {
+                    known_pages
+                }
+            });
+            ui.set_list_pages(pages);
+            ui.set_more(if pages > 0 {
+                ui.get_list_page() < pages
+            } else {
+                count == comics::SIZE
+            });
             ui.set_revision(ui.get_revision() + 1);
+            drop(s);
+            drop(app);
+            if let Ok(total) = total_rx.await {
+                if ticket.load(Ordering::Relaxed) {
+                    return;
+                }
+                if let Some(app) = weak.upgrade() {
+                    let ui = app.global::<Comics>();
+                    let pages = page_count(total);
+                    ui.set_list_pages(pages);
+                    ui.set_more(ui.get_list_page() < pages);
+                }
+            }
         })
         .unwrap();
     });
@@ -405,6 +480,12 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
             }
             let cancel = Ticket::default();
             s.active.insert(i, cancel.clone());
+            if tiles
+                .row_data(i)
+                .is_some_and(|tile| tile.cover.size().width > 0)
+            {
+                continue;
+            }
             let media = s.cards[i].media.clone();
             let recent = s.recent.clone();
             if let Some((_, cover)) = recent.borrow().iter().find(|(key, _)| *key == media) {

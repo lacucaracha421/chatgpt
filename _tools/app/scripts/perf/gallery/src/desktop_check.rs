@@ -609,10 +609,33 @@ pub fn run(app: &Trial, folder: PathBuf) {
                     .all(|card| card.cover.size().width > 0)
         })
         .await;
+        assert_eq!(comics.get_sort(), 1);
+        assert_eq!(comics.get_list_pages(), 2);
+        assert_eq!(comics.get_rows().row_count(), 60);
+        delay(150).await;
         capture(app, &folder.join("catalog.jpg"));
-        click(app, app.get_sidebar_width() + 120., 74., Left);
-        wait("weekly manga", || {
-            comics.get_sort() == 1
+        key(Key::PageDown);
+        wait("last manga page", || {
+            comics.get_list_page() == 2
+                && comics.get_rows().row_count() == 16
+                && !comics.get_more()
+                && comics.get_previous().row_count() == 0
+        })
+        .await;
+        capture(app, &folder.join("catalog-last.jpg"));
+        click(
+            app,
+            app.get_view_width() - 8.,
+            app.get_view_height() - 95.,
+            Left,
+        );
+        wait("manga scrollbar", || comics.get_offset() < -100.).await;
+        click(app, app.get_sidebar_width() + 48., 74., Left);
+        wait("daily manga starts at top", || {
+            comics.get_sort() == 0
+                && comics.get_list_page() == 1
+                && comics.get_offset() == 0.
+                && comics.get_previous().row_count() == 0
                 && !comics.get_loading()
                 && comics
                     .get_rows()
@@ -696,9 +719,27 @@ pub fn run(app: &Trial, folder: PathBuf) {
                     .is_some_and(|c| c.cover.size().width > 0)
         })
         .await;
-        click(app, app.get_view_width() - 260., 74., Left);
-        wait("weekly Somi", || {
-            comics.get_days() == 7
+        assert_eq!(comics.get_sort(), 0);
+        assert_eq!(comics.get_days(), 7);
+        delay(180).await;
+        capture(app, &folder.join("somi.jpg"));
+        click(
+            app,
+            app.get_view_width() - 126.,
+            app.get_view_height() - 24.,
+            Left,
+        );
+        window.dispatch_event(WindowEvent::KeyPressed { text: "6".into() });
+        key(Key::Return);
+        wait("Somi page number entry", || {
+            comics.get_list_page() == 6 && comics.get_rows().row_count() == 16
+        })
+        .await;
+        click(app, app.get_view_width() - 204., 74., Left);
+        wait("monthly Somi", || {
+            comics.get_days() == 30
+                && comics.get_list_page() == 1
+                && comics.get_previous().row_count() == 0
                 && comics.get_sort() == 0
                 && !comics.get_loading()
                 && comics
@@ -708,7 +749,6 @@ pub fn run(app: &Trial, folder: PathBuf) {
                     .all(|c| c.cover.size().width > 0)
         })
         .await;
-        capture(app, &folder.join("somi.jpg"));
         click(app, app.get_sidebar_width() + 70., 170., Left);
         wait("Somi single click reader", || {
             comics.get_page() == 0 && comics.get_image().size().width > 0
