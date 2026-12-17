@@ -362,8 +362,9 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
                 ("comics", "망가"),
                 ("similarity", "유사 이미지 검토"),
                 ("trash", "휴지통"),
+                ("settings", "설정"),
             ] {
-                if !app.get_library() && matches!(id, "trash" | "similarity") {
+                if !app.get_library() && matches!(id, "trash" | "similarity" | "settings") {
                     continue;
                 }
                 entries.push(Target {

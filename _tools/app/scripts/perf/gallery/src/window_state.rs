@@ -31,6 +31,10 @@ fn view_settings(app: &Trial) -> Value {
         "mangaCoverSingle": manga.get_cover_single(),
         "mangaMargin": manga.get_margin_preset(),
         "mangaGap": manga.get_gap_preset(),
+        "motionChoice": app.get_motion_choice(),
+        "caseSounds": app.get_case_sounds(),
+        "idleWork": app.get_idle_work(),
+        "hoverPlayback": app.get_hover_playback(),
         "columns": app.get_columns(),
         "justified": app.get_justified(),
         "groupDates": app.get_groups(),
@@ -80,6 +84,18 @@ fn load_view(app: &Trial, path: &Path) {
     if let Some(gap) = number("mangaGap", 0, 2) {
         manga.set_gap_preset(gap);
     }
+    if let Some(choice) = number("motionChoice", 0, 2) {
+        app.set_motion_choice(choice);
+    }
+    if let Some(enabled) = view["caseSounds"].as_bool() {
+        app.set_case_sounds(enabled);
+    }
+    if let Some(enabled) = view["idleWork"].as_bool() {
+        app.set_idle_work(enabled);
+    }
+    if let Some(enabled) = view["hoverPlayback"].as_bool() {
+        app.set_hover_playback(enabled);
+    }
     if let Some(columns) = number("columns", 3, 12) {
         app.set_columns(columns);
     }
@@ -125,6 +141,10 @@ pub fn check_view(app: &Trial, path: &Path) {
     save_view(app, path).unwrap();
     app.global::<super::Comics>().set_rtl(true);
     app.global::<super::Comics>().set_spread(false);
+    app.set_motion_choice((app.get_motion_choice() + 1) % 3);
+    app.set_case_sounds(!app.get_case_sounds());
+    app.set_idle_work(!app.get_idle_work());
+    app.set_hover_playback(!app.get_hover_playback());
     app.set_columns(6);
     app.set_justified(false);
     app.set_preferred_sort(0);

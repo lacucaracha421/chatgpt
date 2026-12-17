@@ -85,7 +85,7 @@ fn main() -> Result<(), slint::PlatformError> {
     selection::attach(&app);
     related::bind_filters(&app);
     #[cfg(windows)]
-    app.set_reduced_motion(window_state::reduced_motion());
+    app.set_system_reduced_motion(window_state::reduced_motion());
     #[cfg(windows)]
     let decoder = if args.peek().is_some_and(|arg| arg == "--video-decoder") {
         args.next();

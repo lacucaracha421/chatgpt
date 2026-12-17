@@ -43,19 +43,20 @@ export component CleanupMenu inherits Rectangle {
         key-pressed(e)=>{
             if e.text==Key.Escape {root.dismiss();}
             else if e.text==Key.F8 {root.privacy();}
-            else if e.text==Key.DownArrow || e.text==Key.UpArrow {root.cursor=root.cursor==0 ? 1 : 0;}
-            else if e.text==Key.Return && root.cursor>=0 {root.select(root.cursor==0 ? 1 : 3);}
+            else if e.text==Key.DownArrow || e.text==Key.UpArrow {root.cursor=mod(max(root.cursor, e.text==Key.DownArrow ? -1 : 0) + (e.text==Key.DownArrow ? 1 : 2), 3);}
+            else if e.text==Key.Return && root.cursor>=0 {root.select(root.cursor==0 ? 1 : root.cursor==1 ? 3 : 6);}
             return accept;
         }
     }
     TouchArea {clicked=>{root.dismiss();} scroll-event(_)=>{return accept;}}
     Rectangle {
-        x:max(6px,root.rail - self.width - 8px); y:root.height - self.height - 48px; width:207px; height:84px;
+        x:max(6px,root.rail - self.width - 8px); y:root.height - self.height - 48px; width:207px; height:120px;
         background:Graphite.panel; border-radius:Graphite.dialog-radius; border-width:1px; border-color:Graphite.strong;
         drop-shadow-blur:16px;drop-shadow-offset-y:5px;drop-shadow-color:#00000044;
         for option[i] in [
             {label:"유사 이미지 검토",key:1,icon:"M2 4H12V14H2Z M5 2H14V11 M3 12L6 9L8 11L10 8L12 10"},
-            {label:"휴지통",key:3,icon:"M2 4H14 M6 2H10 M4 4L5 14H11L12 4 M7 6V12 M9 6V12"}
+            {label:"휴지통",key:3,icon:"M2 4H14 M6 2H10 M4 4L5 14H11L12 4 M7 6V12 M9 6V12"},
+            {label:"설정",key:6,icon:"M6.5 1H9.5L10 3L12 4L14 3.5L15 6L13.5 7V9L15 10L14 12.5L12 12L10 13L9.5 15H6.5L6 13L4 12L2 12.5L1 10L2.5 9V7L1 6L2 3.5L4 4L6 3Z M8 5.5A2.5 2.5 0 1 0 8 10.5A2.5 2.5 0 1 0 8 5.5"}
         ]: Rectangle {
             x:6px;y:6px+i*36px;height:36px;width:parent.width - 12px;
             border-radius:Graphite.control-radius;background:hit.has-hover || root.cursor==i ? Graphite.hover:transparent;

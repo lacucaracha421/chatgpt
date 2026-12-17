@@ -1,0 +1,225 @@
+import { Graphite, SegmentTrack } from "graphite.slint";
+import { Action } from "controls.slint";
+import { Toggle } from "options.slint";
+import { Comics } from "comics.slint";
+
+component Heading inherits Rectangle {
+    in property <string> label;
+    height: 36px;
+    Text { x: 0px; text: root.label; font-size: Graphite.label; font-weight: 600; color: Graphite.muted; vertical-alignment: center; }
+    Rectangle { y: parent.height - 1px; height: 1px; background: Graphite.strong; }
+}
+
+component Setting inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    height: 48px;
+    Text { x: 0px; text: root.label; font-size: Graphite.body; color: Graphite.ink; vertical-alignment: center; }
+    if root.value != "": Text {
+        x: 164px; width: parent.width - self.x; text: root.value; color: Graphite.secondary;
+        font-size: Graphite.label; horizontal-alignment: right; vertical-alignment: center; overflow: elide;
+    }
+    @children
+}
+
+component Choice inherits Setting {
+    in property <[string]> items;
+    in property <int> selected;
+    callback choose(int);
+    SegmentTrack {
+        x: parent.width - self.width; width: 78px * root.items.length + 6px; height: 34px; framed: true;
+        for name[i] in root.items: Action {
+            x: 3px + i*78px; y: 3px; width: 78px; height: 28px;
+            label: name; checkable: true; active: root.selected == i;
+            trigger => {root.choose(i);}
+        }
+    }
+}
+
+export component SettingsPage inherits Rectangle {
+    in property <length> rail;
+    in property <bool> expanded;
+    in property <string> location;
+    in property <[int]> counts;
+    in property <bool> writable;
+    in property <bool> server-enabled;
+    in property <bool> ready;
+    in property <[string]> status;
+    in property <bool> idle-available;
+    in property <bool> busy;
+    in property <bool> safe-only;
+    in-out property <bool> idle-work;
+    in-out property <bool> case-sounds;
+    in-out property <bool> hover-playback;
+    in-out property <int> motion-choice;
+    in-out property <int> columns;
+    in-out property <bool> groups;
+    in-out property <bool> justified;
+    callback sync();
+    callback privacy();
+    callback filter();
+    callback back();
+    callback minimize();
+    callback maximize();
+    callback quit();
+
+    private property <int> section;
+    private property <[string]> sections: ["자주 쓰는 것", "자동 작업", "화면", "라이브러리", "연결", "망가 뷰어"];
+    private property <[string]> icons: [
+        "M8 1L10 5.5L15 6L11 9.5L12.5 14.5L8 12L3.5 14.5L5 9.5L1 6L6 5.5Z",
+        "M2 2V6H6 M14 14V10H10 M2 6A6.3 6.3 0 0 1 14 6 M14 10A6.3 6.3 0 0 1 2 10",
+        "M1 2H15V12H1Z M8 12V15 M5 15H11",
+        "M1 3H6L8 5H15V14H1Z M1 7H15",
+        "M6 5L8 3A3.5 3.5 0 0 1 13 8L11 10 M10 11L8 13A3.5 3.5 0 0 1 3 8L5 6 M5.5 10.5L10.5 5.5",
+        "M1 3Q4 1 8 3Q12 1 15 3V14Q12 12 8 14Q4 12 1 14Z M8 3V14"
+    ];
+    pure function connection(i:int) -> string {
+        return !server-enabled ? "꺼짐" : status.length > i ? status[i] : "확인 중";
+    }
+    background: Graphite.bg;
+    TouchArea { scroll-event(_) => {return accept;} }
+    init => {keys.focus();}
+    keys := FocusScope {
+        key-pressed(e) => {
+            if e.text == Key.Escape {root.back();}
+            else if e.text == Key.F8 {root.privacy();}
+            else if e.text == Key.UpArrow {root.section=max(0,root.section - 1);}
+            else if e.text == Key.DownArrow {root.section=min(root.sections.length - 1,root.section + 1);}
+            else if e.text == Key.Tab {return reject;}
+            return accept;
+        }
+        Rectangle {
+            x: 0px; width: root.rail; background: Graphite.sidebar;
+            WindowMoveArea { y: 0px; height: Graphite.title-height; }
+            Action {
+                x: 10px; y: 10px; width: 32px; height: 32px;
+                icon: "M10 3L5 8L10 13"; label: "뒤로"; icon-only: true;
+                trigger => {root.back();}
+            }
+            Text { x: 50px; y: 0px; height: Graphite.title-height; text: "설정"; font-size: Graphite.heading; font-weight: 600; color: Graphite.ink; vertical-alignment: center; }
+            for name[i] in root.sections: Action {
+                x: 8px; y: 60px + i * Graphite.row-step; width: parent.width - 17px; height: Graphite.row-height;
+                label: name; icon-only: true; checkable: true; active: root.section == i;
+                Path {
+                    x: 12px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
+                    stroke: Graphite.secondary; stroke-width: 1.25px; fill: transparent; commands: root.icons[i];
+                }
+                Text { x: 36px; text: name; font-size: Graphite.label; color: Graphite.ink; font-weight: parent.active ? 600 : 400; vertical-alignment: center; }
+                trigger => {root.section=i; keys.focus();}
+            }
+            Rectangle { x: parent.width - 1px; width: 1px; background: Graphite.strong; }
+        }
+        Rectangle {
+            x: root.rail; width: parent.width - self.x;
+            WindowMoveArea { x: 0px; y: 0px; width: parent.width - 108px; height: Graphite.title-height; }
+            Text {
+                x: 22px; y: 0px; height: Graphite.title-height; text: root.sections[root.section]; font-weight: 600;
+                font-size: Graphite.heading; color: Graphite.ink; vertical-alignment: center;
+            }
+            for name[i] in ["창 최소화",root.expanded ? "이전 크기로":"창 최대화","창 닫기"]: Action {
+                x:parent.width - 108px + i*36px; y:12px; width:36px; height:Graphite.tool-height;
+                label:name; icon-only:true;
+                icon:i==0?"M3 8H13":i==2?"M3.5 3.5L12.5 12.5 M12.5 3.5L3.5 12.5":root.expanded?"M2 5H11V14H2Z M5 5V2H14V11H11":"M3.5 3.5H12.5V12.5H3.5Z";
+                trigger=>{if i==0 {root.minimize();}else if i==1 {root.maximize();}else {root.quit();}}
+            }
+            Rectangle { y: 51px; height: 1px; background: Graphite.border; }
+            content := Rectangle {
+                width: min(800px,parent.width - 56px); y: 70px; height: parent.height - self.y;
+                if root.section == 0: Rectangle {
+                    Heading { y: 0px; label: "모드"; }
+                    Toggle { y: 44px; label: "비공개 모드"; hint: "F8"; flip => {root.privacy();} }
+                    Toggle {
+                        y: 92px; label: "NSFW 필터"; hint: "전연령 에셋만 표시";
+                        active: root.safe-only; enabled: !root.busy; flip => {root.filter();}
+                    }
+                    Heading { y: 156px; label: "동기화"; }
+                    Setting { y: 192px; label: "서버";
+                        Action {
+                            x: parent.width - self.width; width: 108px; height: Graphite.row-height;
+                            label: "연결 설정"; icon: "M6 3L11 8L6 13"; trigger => {root.section=4;}
+                        }
+                    }
+                    Setting { y: 240px; label: "확장프로그램"; value: root.connection(3); }
+                    Heading { y: 308px; label: "에셋"; }
+                    Toggle {
+                        y: 352px; label: "마우스를 올리면 영상 미리보기"; active: root.hover-playback;
+                        flip => {root.hover-playback=!root.hover-playback;}
+                    }
+                    Toggle {
+                        y: 400px; label: "날짜 구분"; hint: "최신순 · 오래된순"; active: root.groups;
+                        flip => {root.groups=!root.groups;}
+                    }
+                }
+                if root.section == 1: Rectangle {
+                    Heading { y: 0px; label: "백그라운드"; }
+                    Toggle {
+                        y: 44px; label: "유휴 시간에 에셋 정리"; enabled: root.idle-available;
+                        active: root.idle-available && root.idle-work;
+                        flip => {root.idle-work=!root.idle-work;}
+                    }
+                    Text {
+                        y: 82px; x: 0px; text: root.idle-available ? "영상 미리보기를 준비하고 캐릭터를 자동 분류해요." : "에셋을 편집할 수 있는 창에서 사용할 수 있어요.";
+                        color: Graphite.muted; font-size: Graphite.meta;
+                    }
+                    Heading { y: 144px; label: "자동 동기화"; }
+                    Setting { y: 180px; label: "에셋 전송"; value: root.connection(1); }
+                    Setting { y: 228px; label: "서버 수집함"; value: root.connection(2); }
+                    Setting { y: 276px; label: "소미 북마크·진도"; value: root.connection(4); }
+                }
+                if root.section == 2: Rectangle {
+                    Heading { y: 0px; label: "화면 효과"; }
+                    Choice {
+                        y: 36px; label: "애니메이션"; items: ["시스템", "켜기", "줄이기"]; selected: root.motion-choice;
+                        choose(i) => {root.motion-choice=i;}
+                    }
+                    Toggle {
+                        y: 92px; label: "케이스 소리"; hint: "컬렉션 케이스와 책"; active: root.case-sounds;
+                        flip => {root.case-sounds=!root.case-sounds;}
+                    }
+                    Heading { y: 156px; label: "에셋"; }
+                    Choice {
+                        y: 192px; label: "배치"; items: ["폭포수","같은 높이"]; selected: root.justified ? 1 : 0;
+                        choose(i) => {root.justified=i==1;}
+                    }
+                    Setting { y: 240px; label: "한 줄에 표시할 개수";
+                        Action { x: parent.width - 116px; width: 32px; height: 32px; label: "줄이기"; icon: "M3 8H13"; icon-only: true; enabled: root.columns>3; trigger => {root.columns -= 1;} }
+                        Text { x: parent.width - 84px; width: 52px; text: root.columns + "개"; color: Graphite.ink; horizontal-alignment: center; vertical-alignment: center; }
+                        Action { x: parent.width - 32px; width: 32px; height: 32px; label: "늘리기"; icon: "M3 8H13 M8 3V13"; icon-only: true; enabled: root.columns<12; trigger => {root.columns += 1;} }
+                    }
+                    Toggle { y: 296px; label: "날짜 구분"; hint: "최신순 · 오래된순"; active: root.groups; flip => {root.groups=!root.groups;} }
+                }
+                if root.section == 3: Rectangle {
+                    Heading { y: 0px; label: "현재 라이브러리"; }
+                    Setting { y: 36px; label: "폴더"; value: root.location; }
+                    Setting { y: 84px; label: "에셋"; value: root.writable ? "편집 가능" : "읽기 전용"; }
+                    Heading { y: 156px; label: root.safe-only ? "전연령 에셋" : "에셋"; }
+                    for name[i] in ["전체","작가","앨범","정리함"]: Setting {
+                        y: 192px + i*48px; label: name; value: root.counts.length>i && root.counts[i]>=0 ? root.counts[i]+"개" : "확인 중";
+                    }
+                }
+                if root.section == 4: Rectangle {
+                    Heading { y: 0px; label: "서버 동기화"; }
+                    for name[i] in ["라이브러리","에셋 전송","서버 수집함","소미 북마크·진도"]: Setting {
+                        y: 36px + i*48px; label: name; value: root.connection(i==3 ? 4 : i);
+                    }
+                    Action {
+                        x: parent.width - self.width; y: 240px; width: 114px; height: Graphite.row-height;
+                        label: "지금 동기화"; enabled: root.ready; background: self.highlighted ? Graphite.control-hover : Graphite.control;
+                        trigger => {root.sync();}
+                    }
+                    Heading { y: 300px; label: "브라우저"; }
+                    Setting { y: 336px; label: "확장프로그램"; value: root.connection(3); }
+                }
+                if root.section == 5: Rectangle {
+                    Heading { y: 0px; label: "읽기"; }
+                    Toggle { y: 44px; label: "오른쪽에서 왼쪽으로 읽기"; active: Comics.rtl; flip => {Comics.rtl=!Comics.rtl;} }
+                    Toggle { y: 92px; label: "두 쪽씩 보기"; active: Comics.spread; flip => {Comics.spread=!Comics.spread;} }
+                    Toggle { y: 140px; label: "표지 단독 보기"; enabled: Comics.spread; active: Comics.cover-single; flip => {Comics.cover-single=!Comics.cover-single;} }
+                    Heading { y: 204px; label: "페이지"; }
+                    Choice { y: 240px; label: "여백"; items: ["좁게","보통","넓게"]; selected: Comics.margin-preset; choose(i) => {Comics.margin-preset=i;} }
+                    Choice { y: 288px; label: "페이지 간격"; items: ["없음","좁게","넓게"]; selected: Comics.gap-preset; choose(i) => {Comics.gap-preset=i;} }
+                }
+            }
+        }
+    }
+}

@@ -8,6 +8,7 @@ use std::{cell::RefCell, path::PathBuf, rc::Rc, sync::Arc};
 
 fn idle(app: &Trial) -> bool {
     (app.get_can_drop() || app.get_home_open())
+        && app.get_idle_work()
         && !app.get_private_mode()
         && !app.get_safe_only()
         && !app.get_loading()
@@ -55,7 +56,8 @@ pub fn attach(
                 // Stopping the worker must never toggle the user's persistent
                 // pause flag. It can resume after the next idle transition.
                 if automatic
-                    && (app.get_private_mode()
+                    && (!app.get_idle_work()
+                        || app.get_private_mode()
                         || app.get_safe_only()
                         || app.get_current() >= 0
                         || app.get_drop_video()

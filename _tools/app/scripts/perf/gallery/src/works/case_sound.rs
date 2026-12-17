@@ -27,7 +27,11 @@ pub(super) fn attach(app: &Trial, state: Rc<RefCell<State>>) {
     std::thread::spawn(move || playback(rx));
     app.on_case_sound(move |open| {
         let app = weak.unwrap();
-        if !app.get_work_dialog() || app.get_private_mode() || !app.window().is_visible() {
+        if !app.get_case_sounds()
+            || !app.get_work_dialog()
+            || app.get_private_mode()
+            || !app.window().is_visible()
+        {
             return;
         }
         let card = matches!(state.borrow().shell, Shell::Switch);

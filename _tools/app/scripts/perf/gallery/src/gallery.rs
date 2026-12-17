@@ -759,6 +759,7 @@ pub fn library_session(app: &Trial, root: PathBuf, interactive: bool) {
     let writer = None;
     crate::index_tree::library(app, root.clone());
     app.set_library(true);
+    app.set_library_location(root.to_string_lossy().as_ref().into());
     app.set_private_mode(false);
     super::comics::attach(app, Some(root.clone()), interactive);
     super::works::attach(app, Some(root.clone()), cache);
