@@ -743,16 +743,37 @@ pub fn run(app: &Trial, folder: PathBuf) {
             comics.get_page() == 1 && comics.get_second_image().size().width > 0
         })
         .await;
+        let point_reader = |x, y| {
+            window.dispatch_event(WindowEvent::PointerMoved {
+                position: LogicalPosition::new(x, y),
+            });
+        };
+        let mid_x = app.get_view_width() / 2.;
+        let mid_y = app.get_view_height() / 2.;
+        point_reader(mid_x, mid_y);
+        delay(180).await;
+        capture(app, &folder.join("reader-move.jpg"));
+        delay(1550).await;
+        capture(app, &folder.join("reader-center.jpg"));
+        point_reader(44., mid_y);
+        delay(180).await;
+        capture(app, &folder.join("reader-wake.jpg"));
+        delay(1550).await;
+        capture(app, &folder.join("reader-side.jpg"));
+        point_reader(mid_x, 28.);
+        delay(180).await;
         capture(app, &folder.join("reader.jpg"));
         click(app, app.get_view_width() - 81., 28., Left);
+        point_reader(mid_x, mid_y);
         capture(app, &folder.join("reading-menu.jpg"));
+        key(Key::LeftArrow);
+        assert_eq!(comics.get_page(), 1, "the open menu owns reader keys");
         click(app, app.get_view_width() - 168., 76., Left);
         assert!(!comics.get_rtl());
-        back(app).await;
-        wait("return from reading settings", || {
-            comics.get_page() == 1 && !comics.get_reading()
-        })
-        .await;
+        // Close synchronously before the next key. Posting a mouse Back
+        // returns before the window receives it, and the page stays the same.
+        key(Key::Escape);
+        assert_eq!(comics.get_page(), 1, "Escape closes only reading settings");
         key(Key::RightArrow);
         wait("next pair in left to right mode", || {
             comics.get_page() == 3 && !comics.get_reading()
@@ -776,12 +797,14 @@ pub fn run(app: &Trial, folder: PathBuf) {
         .await;
         let bar = LogicalPosition::new(app.get_view_width() / 2., app.get_view_height() - 20.);
         window.dispatch_event(WindowEvent::PointerMoved { position: bar });
+        delay(180).await;
         window.dispatch_event(WindowEvent::PointerPressed {
             position: bar,
             button: Left,
         });
         let last = LogicalPosition::new(app.get_view_width() - 89., bar.y);
         window.dispatch_event(WindowEvent::PointerMoved { position: last });
+        capture(app, &folder.join("reader-scrub.jpg"));
         assert_eq!(comics.get_page(), 0, "drag previews without turning");
         window.dispatch_event(WindowEvent::PointerReleased {
             position: last,

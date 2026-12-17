@@ -2364,6 +2364,7 @@ export component Trial inherits Window {
     }
     manga-reader := MangaReader {
         visible: root.comics-open && !root.private-mode && Comics.page >= 0;
+        reduced-motion:root.reduced-motion;
         width: parent.width; height: parent.height;
         dismiss => {root.navigate-back();}
     }

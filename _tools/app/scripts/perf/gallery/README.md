@@ -136,8 +136,13 @@ spread mode. Local titles prepare one adjacent spread. Cache targets are
 two entries retained when available. Images held by the UI and active
 decodes can use more memory.
 
-All three sources share a reader that fills the app window. Move to the
-top or bottom edge or press Tab to reveal the controls. Reading starts right to left.
+All three sources share a reader that fills the app window. Moving the
+pointer reveals the controls for 1.5 seconds. Only the controls fade out,
+and the cursor stays visible. Move to the top or bottom edge or press Tab
+to keep the controls visible. Move to either
+side to reveal the available arrow there. The controls stay visible while
+adjusting the slider or reading settings. Drag the title to move the window.
+Reading starts right to left.
 Use Left and Right, either half of the canvas, the wheel or Page Up and
 Page Down to turn pages. While a spread loads, the wheel queues up to six
 turns in order. Reversing direction cancels queued turns. A slower turn shows
