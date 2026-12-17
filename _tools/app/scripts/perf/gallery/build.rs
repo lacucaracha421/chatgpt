@@ -4,6 +4,15 @@ use std::{env, fmt::Write, fs, path::PathBuf};
 // Both executables embed the same media. Generation never runs during measurement.
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    // The Kone host links TaskDialogIndirect. The default Windows assembly
+    // lacks that export, so the loader needs Common Controls v6 before main.
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
+        && env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc")
+        && env::var_os("CARGO_FEATURE_HOME_ACCOUNT").is_some()
+    {
+        println!("cargo:rustc-link-arg-bin=gallery-native=/MANIFEST:EMBED");
+        println!("cargo:rustc-link-arg-bin=gallery-native=/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'");
+    }
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let mut entries = String::from("&[\n");
     for variant in 0..28 {

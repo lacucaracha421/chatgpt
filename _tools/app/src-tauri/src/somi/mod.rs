@@ -1,4 +1,5 @@
 mod index;
+pub(crate) mod native;
 pub(crate) mod shared;
 pub(crate) mod thumbs;
 use crate::{
@@ -109,16 +110,18 @@ impl crate::library::Library {
         query: &str,
         sort: &str,
         offset: u32,
+        days: Option<u32>,
         saved: bool,
     ) -> Result<Vec<crate::library::native_manga::BoardEntry>, String> {
         let index = SomiIndex { db };
         if index.profile()?.is_none() {
             return Err(LOGIN.into());
         }
-        let page = index.search(query, sort, None, offset, 60, saved)?;
+        let page = index.search(query, sort, days, offset, 60, saved)?;
         Ok(page.items.into_iter().map(|p| crate::library::native_manga::BoardEntry {
+            id: p.id,
             title: p.title,
-            writer: p.writer_name,
+            writer: if p.writer_name.is_empty() {p.writer_handle} else {p.writer_name},
             views: p.views,
             votes: p.votes,
             comments: p.comments,

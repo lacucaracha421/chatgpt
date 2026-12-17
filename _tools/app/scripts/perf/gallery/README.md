@@ -91,17 +91,31 @@ and pages. Use Left and Right, the mouse wheel or either half of the page
 to turn it. Escape or mouse button 4 returns from the reader, details and
 list in order. F8 clears loaded media and cancels pending results.
 
-소미 and the 소미 section of 북마크 read the existing PC board and saved
-covers with the desktop's stored profile check. The board supports search
-and sorting. Fresh sign-in, live refresh, opening Somi articles and editing
-Somi bookmarks still require the original PC app. The two bookmark sources
-are separate views. Index pins are read-only.
+소미 and the 소미 section of 북마크 use the desktop board and profile.
+Select a period to rank posts by votes, or choose another order. A single
+click on a post opens its saved page. Back returns directly to the list.
+Deleted bookmarks stay removable without fetching their covers. The menu
+offers 새 글 확인, 전체 목차 다시 점검 and 로그아웃. When a profile is
+missing, 코네 로그인 opens the desktop sign-in window. Index pins are
+read-only and the two bookmark sources are separate views.
+
+The interactive PC build starts its own executable with `--somi-worker`
+on demand. This internal mode runs the existing Kone transport and Somi
+index in their Tauri event loop. The UI exchanges commands, bounded metadata
+and image bytes over inherited pipes. Cookies and signed URLs stay in the
+worker. The parent never needs a TCP listener or a browser profile copy.
+Interactive operations can refresh board entries, availability, thumbnail
+files and page counts. With `--edit-manga`, turning to a successfully
+decoded page saves the reading position and the bookmark controls update
+the desktop Somi index. The standalone worker has no active cloud library.
+The desktop's regular reconciliation handles pending local changes.
 
 Set `LAKOMICS_CHECK_MANGA=1` for the full build's hidden `--library-check`
 to exercise the installed catalog, saved works and local series. It uses
 only existing thumbnails and prints aggregate results. The generated
 `--desktop-check` covers navigation, suggestions, edition switching,
-reading and privacy without opening a real catalog.
+reading, the Somi period switch, direct return from a Somi post and
+privacy without opening a real catalog or a signed-in session.
 
 ## Home calendar
 

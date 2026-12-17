@@ -3,7 +3,10 @@
 use super::{error::LibraryError, remote_gallery as gallery, remote_media};
 use crate::catalog_source::VpsCatalogSource;
 
+pub use crate::somi::native::{run_somi_worker, SomiClient, SomiCommand, SomiReply};
+
 pub struct BoardEntry {
+    pub id: String,
     pub title: String,
     pub writer: String,
     pub views: i64,

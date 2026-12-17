@@ -14,6 +14,8 @@ use std::{
         mpsc, Arc, Mutex,
     },
 };
+#[cfg(feature = "home-account")]
+mod somi;
 type Ticket = Arc<AtomicBool>;
 type Request = (
     Media,
@@ -23,6 +25,8 @@ type Request = (
 
 #[derive(Default)]
 struct State {
+    #[cfg(feature = "home-account")]
+    somi: Arc<app_lib::library::native_manga::SomiClient>,
     cards: Vec<Card>,
     tiles: Rc<VecModel<ComicTile>>,
     active: HashMap<usize, Ticket>,
@@ -115,6 +119,7 @@ fn tile(card: &Card, catalog: bool) -> ComicTile {
         marked: card.marked,
         related: card.saved_other && !card.marked,
         versions: card.versions as i32,
+        gone: matches!(&card.media, Media::Somi { gone: true, .. }),
         meta: card.meta.as_str().into(),
         ..Default::default()
     }
@@ -151,6 +156,10 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
     let panel = app.global::<Comics>();
     let state = Rc::new(RefCell::new(State::default()));
     bind_catalog(app, state.clone(), root.clone());
+    #[cfg(feature = "home-account")]
+    if online && root.is_some() {
+        somi::bind(app, state.clone());
+    }
     let data = state.clone();
     let weak = app.as_weak();
     let path = root.clone();
@@ -161,6 +170,8 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
         state.pending.store(true, Ordering::Relaxed);
         state.index.store(true, Ordering::Relaxed);
         state.clear();
+        #[cfg(feature = "home-account")]
+        somi::reset(&ui, &mut state);
         ui.set_rows(Default::default());
         ui.set_choices(Default::default());
         ui.set_suggestions(Default::default());
@@ -218,6 +229,12 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
             return;
         }
         let mut s = data.borrow_mut();
+        #[cfg(feature = "home-account")]
+        if !ui.get_board()
+            && (ui.get_board_busy() || s.query.as_ref().is_some_and(|q| matches!(q.source, 1 | 4)))
+        {
+            somi::reset(&ui, &mut s);
+        }
         let q = if append {
             let Some(q) = s.query.clone() else {
                 return;
@@ -228,6 +245,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
                 source: ui.get_source(),
                 sort: ui.get_sort(),
                 japanese: ui.get_japanese(),
+                days: (ui.get_days() > 0).then_some(ui.get_days() as u32),
                 text: ui.get_text().trim().into(),
                 filter: ui.get_filter().to_string(),
             }
@@ -254,8 +272,24 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
         let path = root.clone();
         let cancel = ticket.clone();
         let query = q.clone();
+        #[cfg(feature = "home-account")]
+        let board = s.somi.clone();
         std::thread::spawn(move || {
-            let _ = send.send(comics::read(path.as_deref(), &query, page, cancel));
+            let result = comics::read(path.as_deref(), &query, page, cancel.clone());
+            #[cfg(feature = "home-account")]
+            let result = if online
+                && matches!(query.source, 1 | 4)
+                && matches!(result.as_ref(),Err(e) if e==crate::library::WAL_ERROR)
+                && !cancel.load(Ordering::Relaxed)
+            {
+                // A cleanly closed original app may have checkpointed both sidecars.
+                board
+                    .request(app_lib::library::native_manga::SomiCommand::Status)
+                    .and_then(|_| comics::read(path.as_deref(), &query, page, cancel))
+            } else {
+                result
+            };
+            let _ = send.send(result);
         });
         let weak = app.as_weak();
         let data = data.clone();
@@ -270,7 +304,14 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
             let ui = app.global::<Comics>();
             ui.set_loading(false);
             let Ok(Ok(result)) = result else {
-                ui.set_login(matches!(result, Ok(Err(ref msg)) if msg=="SOMI_LOGIN_REQUIRED"));
+                let login = matches!(result, Ok(Err(ref msg)) if msg=="SOMI_LOGIN_REQUIRED");
+                if login {
+                    data.borrow_mut().clear();
+                    ui.set_rows(Default::default());
+                    ui.set_more(false);
+                    ui.set_appending(false);
+                }
+                ui.set_login(login);
                 ui.set_failed(true);
                 return;
             };
@@ -314,6 +355,8 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
             }
             false
         });
+        #[cfg(feature = "home-account")]
+        let mut missing = Vec::new();
         for i in span {
             if s.active.contains_key(&i) {
                 continue;
@@ -321,6 +364,22 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
             let cancel = Ticket::default();
             s.active.insert(i, cancel.clone());
             let (send, recv) = futures_channel::oneshot::channel();
+            #[cfg(feature = "home-account")]
+            if online {
+                if let Media::Somi {
+                    id,
+                    path: Some(path),
+                    gone: false,
+                } = &s.cards[i].media
+                {
+                    missing.push((id.clone(), path.clone(), cancel.clone(), send));
+                } else {
+                    let _ = tx.send((s.cards[i].media.clone(), cancel.clone(), send));
+                }
+            } else {
+                let _ = tx.send((s.cards[i].media.clone(), cancel.clone(), send));
+            }
+            #[cfg(not(feature = "home-account"))]
             let _ = tx.send((s.cards[i].media.clone(), cancel.clone(), send));
             let tiles = tiles.clone();
             slint::spawn_local(async move {
@@ -338,6 +397,10 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
                 }
             })
             .unwrap();
+        }
+        #[cfg(feature = "home-account")]
+        if !missing.is_empty() {
+            somi::covers(s.somi.clone(), tx.clone(), missing);
         }
     });
     let weak = app.as_weak();
@@ -377,10 +440,9 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
         let ui = app.global::<Comics>();
         let mut s = state.borrow_mut();
         s.reader.store(true, Ordering::Relaxed);
+        let opening = ui.get_page() < 0;
         if page >= 0
-            && (!matches!(ui.get_source(), 0 | 2 | 3)
-                || ui.get_selected() < 0
-                || page >= ui.get_pages())
+            && (ui.get_selected() < 0 || (page >= ui.get_pages() && !(ui.get_board() && page == 0)))
         {
             return;
         }
@@ -397,6 +459,18 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
         let book = s.book.clone();
         let ticket = Ticket::default();
         s.reader = ticket.clone();
+        #[cfg(feature = "home-account")]
+        if let Media::Somi {
+            id, gone: false, ..
+        } = &media
+        {
+            if online {
+                somi::read_page(&app, &s, id.clone(), page, opening, ticket);
+            } else {
+                ui.set_page_failed(true);
+            }
+            return;
+        }
         let weak = app.as_weak();
         std::thread::spawn(move || {
             let mut reader = book.lock().unwrap();
@@ -554,6 +628,11 @@ fn bind_catalog(app: &Trial, state: Rc<RefCell<State>>, root: Option<PathBuf>) {
     ui.on_mark(move |index| {
         let app = weak.unwrap();
         let ui = app.global::<Comics>();
+        #[cfg(feature = "home-account")]
+        if ui.get_board() {
+            somi::bookmark(&app, &data, index);
+            return;
+        }
         if !ui.get_editable()
             || ui.get_saving()
             || ui.get_loading()

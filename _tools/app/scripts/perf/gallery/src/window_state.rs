@@ -156,7 +156,8 @@ fn restore_window(app: &Trial, path: &Path, view: Option<PathBuf>) {
                     eprintln!("Could not save gallery view settings: {error}");
                 }
             }
-            if app.global::<super::AssetActions>().get_saving()
+            if app.global::<super::Comics>().get_saving()
+                || app.global::<super::AssetActions>().get_saving()
                 || app.global::<super::Organizer>().get_saving()
                 || app.global::<super::Promotion>().get_saving()
                 || app.global::<super::Discovery>().get_saving()

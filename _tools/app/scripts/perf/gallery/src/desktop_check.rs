@@ -631,6 +631,42 @@ pub fn run(app: &Trial, folder: PathBuf) {
                 && comics.get_rows().iter().all(|v| v.marked)
         })
         .await;
+        click(app, 80., 241., Left);
+        wait("Somi board", || {
+            comics.get_source() == 1
+                && !comics.get_loading()
+                && comics
+                    .get_rows()
+                    .row_data(0)
+                    .is_some_and(|c| c.cover.size().width > 0)
+        })
+        .await;
+        click(app, app.get_view_width() - 260., 74., Left);
+        wait("weekly Somi", || {
+            comics.get_days() == 7
+                && comics.get_sort() == 0
+                && !comics.get_loading()
+                && comics
+                    .get_rows()
+                    .iter()
+                    .take(12)
+                    .all(|c| c.cover.size().width > 0)
+        })
+        .await;
+        capture(app, &folder.join("somi.jpg"));
+        click(app, app.get_sidebar_width() + 70., 170., Left);
+        wait("Somi single click reader", || {
+            comics.get_page() == 0 && comics.get_image().size().width > 0
+        })
+        .await;
+        back(app).await;
+        wait("Somi board after Back", || {
+            comics.get_selected() < 0
+                && comics.get_page() < 0
+                && comics.get_source() == 1
+                && app.get_comics_open()
+        })
+        .await;
         click(app, 80., 274., Left);
         wait("local series", || {
             comics.get_source() == 2 && !comics.get_loading() && comics.get_rows().row_count() > 0

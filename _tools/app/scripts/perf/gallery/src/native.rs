@@ -60,6 +60,11 @@ slint::slint! { #[edition = "1.19"] export { Comics, ComicLink, ComicTile, Video
 
 fn main() -> Result<(), slint::PlatformError> {
     let mut args = std::env::args_os().skip(1).peekable();
+    #[cfg(feature = "home-account")]
+    if args.peek().is_some_and(|arg| arg == "--somi-worker") {
+        return app_lib::library::native_manga::run_somi_worker()
+            .map_err(|_| slint::PlatformError::Other("Somi worker unavailable".into()));
+    }
     if args.peek().is_some_and(|arg| arg == "--prepare-collection") {
         args.next();
         let root = PathBuf::from(args.next().expect("absolute library directory"));

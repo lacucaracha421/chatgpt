@@ -138,6 +138,37 @@ pub(crate) fn read(key: &str) -> Option<(Vec<u8>, &'static str)> {
     }
     None
 }
+/// Reader pages have different paths from covers. Revalidate each redirect
+/// before fetching it and never publish full pages to the thumbnail store.
+pub(super) fn page(raw: &str) -> Result<Vec<u8>, String> {
+    const MAX: u64 = 64 * 1024 * 1024;
+    let fail = "SOMI_PAGE_FAILED";
+    let mut url = url::Url::parse(raw).map_err(|_| fail)?;
+    for _ in 0..4 {
+        if !AUTHENTICATED.load(Ordering::Acquire) || !allowed(&url) {
+            return Err(fail.into());
+        }
+        let mut response = agent().get(url.as_str()).call().map_err(|_| fail)?;
+        if response.status().is_redirection() {
+            let location = response.headers().get("location")
+                .and_then(|v| v.to_str().ok()).ok_or(fail)?;
+            url = url.join(location).map_err(|_| fail)?;
+            continue;
+        }
+        if response.status() != 200 {
+            return Err(fail.into());
+        }
+        let mut bytes = Vec::new();
+        response.body_mut().as_reader().take(MAX + 1)
+            .read_to_end(&mut bytes).map_err(|_| fail)?;
+        if !bytes.is_empty() && bytes.len() as u64 <= MAX {
+            return Ok(bytes);
+        }
+        break;
+    }
+    Err(fail.into())
+}
+
 pub(crate) fn download(raw: &str) -> Result<(), String> {
     let key = key_of(raw).ok_or("소미 표지 주소 오류")?;
     if saved(&key) {

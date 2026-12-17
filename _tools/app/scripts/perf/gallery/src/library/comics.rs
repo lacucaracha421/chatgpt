@@ -17,6 +17,7 @@ pub struct Query {
     pub source: i32,
     pub sort: i32,
     pub japanese: bool,
+    pub days: Option<u32>,
     pub text: String,
     pub filter: String,
 }
@@ -24,7 +25,11 @@ pub struct Query {
 pub enum Media {
     Catalog(PathBuf, i64, String),
     Local(Option<PathBuf>, String, Option<String>),
-    Somi(Option<PathBuf>),
+    Somi {
+        id: String,
+        path: Option<PathBuf>,
+        gone: bool,
+    },
     Sample(usize),
 }
 #[derive(Clone)]
@@ -75,7 +80,7 @@ fn bytes(path: &Path) -> Option<Vec<u8>> {
 impl Media {
     pub fn load(&self, page: Option<usize>, online: bool) -> Option<Vec<u8>> {
         match self {
-            Self::Somi(path) => bytes(path.as_ref()?),
+            Self::Somi { path, .. } => bytes(path.as_ref()?),
             Self::Sample(i) => Some(
                 crate::media::PAIRS[(i + page.unwrap_or(0)) % crate::media::PAIRS.len()]
                     .0
@@ -143,7 +148,11 @@ fn sample(q: &Query, page: u32) -> Page {
             title: name,
             subtitle: "윤여름".into(),
             pages: 24,
-            meta: "24쪽".into(),
+            meta: if matches!(q.source, 1 | 4) {
+                "조회 421 · 추천 38".into()
+            } else {
+                "24쪽".into()
+            },
             marked: i % 3 == 0,
             tags: vec![("윤여름".into(), tag("artist", "summer"))],
             media: Media::Sample(i),
@@ -494,18 +503,20 @@ fn board(q: &Query, page: u32) -> Result<Page, String> {
         &q.text,
         sort,
         page.saturating_mul(SIZE as u32),
+        q.days,
         q.source == 4,
     )?;
     let more = rows.len() == SIZE;
     let cards = rows
         .into_iter()
         .map(|post| {
-            let path = post.cover.and_then(|key| {
+            let path = post.cover.map(|key| {
                 let folder = root.join("thumbs").join(&key[..2]);
                 ["webp", "jpg"]
                     .into_iter()
                     .map(|ext| folder.join(format!("{key}.{ext}")))
                     .find(|p| p.is_file())
+                    .unwrap_or_else(|| folder.join(format!("{key}.webp")))
             });
             Card {
                 title: if post.gone {
@@ -518,17 +529,18 @@ fn board(q: &Query, page: u32) -> Result<Page, String> {
                 meta: if post.gone {
                     "삭제됨".into()
                 } else {
-                    format!(
-                        "조회 {}회   ·   추천 {}   ·   댓글 {}",
-                        post.views, post.votes, post.comments
-                    )
+                    format!("조회 {} · 추천 {}", post.views, post.votes)
                 },
                 group: String::new(),
                 versions: 1,
                 saved_other: false,
                 marked: post.bookmarked,
                 tags: vec![],
-                media: Media::Somi(path),
+                media: Media::Somi {
+                    id: post.id,
+                    path,
+                    gone: post.gone,
+                },
             }
         })
         .collect();
