@@ -1,3 +1,4 @@
+import { MangaReader } from "reader.slint";
 import { Comics, ComicTile, ComicLink, MangaBrowser, ComicIndex } from "comics.slint";
 export { Comics, ComicTile, ComicLink }
 import {Board} from "board_state.slint";
@@ -1174,7 +1175,7 @@ export component Trial inherits Window {
             else if !work-view.close-cover() {close-work();}
         }
         else if comics-open {
-            if !private-mode && !comics-view.back() {leave-comics();}
+            if !private-mode && !manga-reader.back() && !comics-view.back() {leave-comics();}
             keys.focus();
         }
         else if (works-open) {
@@ -1289,6 +1290,9 @@ export component Trial inherits Window {
             if root.release-open {return schedule.key(event.text);}
             if root.comics-open {
                 if root.private-mode {return accept;}
+                if Comics.page >= 0 && event.text != Key.Escape && event.text != Key.F8 {
+                    return manga-reader.key(event);
+                }
                 return comics-view.key(event);
             }
             if root.works-open {
@@ -2179,6 +2183,11 @@ export component Trial inherits Window {
         focus-grid=>{keys.focus();}
         privacy=>{root.toggle-privacy();}
         search-all=>{root.open-find();}
+    }
+    manga-reader := MangaReader {
+        visible: root.comics-open && !root.private-mode && Comics.page >= 0;
+        width: parent.width; height: parent.height;
+        dismiss => {root.navigate-back();}
     }
     shelf := WorkShelf {
         visible: root.works-open && !root.private-mode;

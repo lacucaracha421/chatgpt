@@ -1,0 +1,300 @@
+import { Graphite } from "graphite.slint";
+import { Action } from "controls.slint";
+import { Comics } from "comics.slint";
+
+component Leaf inherits Rectangle {
+    in property <image> frame;
+    in property <length> slot;
+    in property <bool> failed;
+    in property <int> number;
+    width: min(slot, self.height * (frame.height > 0 ? frame.width / frame.height : 0.7));
+    if frame.width > 0: Image {source:root.frame; width:parent.width; height:parent.height; image-fit:contain;}
+    if failed: Text {
+        text:root.number + "페이지를 불러오지 못했어요"; color:Graphite.muted;
+        height:28px; y:parent.height/2 - 32px; horizontal-alignment:center;
+    }
+}
+
+component ReadingMenu inherits Rectangle {
+    background:Graphite.panel; border-radius:Graphite.dialog-radius; border-width:1px; border-color:Graphite.strong;
+    width:244px; height:226px;
+    for name[i] in ["오른쪽에서 왼쪽으로 읽기","표지 단독 보기"]: Action {
+        x:6px; y:6px + i*34px; width:parent.width - 12px; height:32px;
+        label:name; icon-only:true; checkable:true;
+        accessible-checked:i == 0 ? Comics.rtl : Comics.cover-single;
+        Text {x:12px; text:name; font-size:Graphite.label; color:Graphite.ink; vertical-alignment:center;}
+        if i == 0 ? Comics.rtl : Comics.cover-single: Path {
+            x:parent.width - 28px; y:8px; width:16px; height:16px; viewbox-width:16;viewbox-height:16;
+            stroke:Graphite.ink; stroke-width:1.5px; commands:"M2 8L6 12L14 4";
+        }
+        trigger=>{
+            if i == 0 {Comics.rtl=!Comics.rtl;}
+            else {
+                Comics.cover-single=!Comics.cover-single;
+                if Comics.spread {Comics.read(Comics.page);}
+            }
+        }
+    }
+    Rectangle {x:12px; y:78px; width:parent.width - 24px; height:1px; background:Graphite.border;}
+    for name[group] in ["여백","페이지 간격"]: Rectangle {
+        x:8px; y:86px + group*68px; width:parent.width - 16px; height:64px;
+        Text {x:8px; y:0px; height:24px; text:name; color:Graphite.muted; font-size:Graphite.meta; vertical-alignment:center;}
+        for caption[i] in group == 0 ? ["좁게","보통","넓게"] : ["없음","좁게","넓게"]: Action {
+            x:i*76px; y:26px; width:74px; height:30px; label:caption; checkable:true;
+            active:(group == 0 ? Comics.margin-preset : Comics.gap-preset) == i;
+            trigger=>{if group == 0 {Comics.margin-preset=i;} else {Comics.gap-preset=i;}}
+        }
+    }
+}
+
+component PageList inherits Rectangle {
+    in property <string> position;
+    callback pick(int);
+    background:Graphite.bg;
+    private property <int> cursor;
+    private property <int> columns:max(1,floor((self.width - 8px)/276px));
+    private property <length> pitch:(self.width - 8px)/columns;
+    private property <length> stride:(pitch - 24px)*1.5 + 48px;
+    private property <int> first:max(0,floor(-grid.content-y/stride))*columns;
+    private property <int> last:min(Comics.pages,ceil((grid.height - grid.content-y)/stride)*columns);
+    private property <{start:int,end:int,open:bool}> range:{start:first,end:last,open:self.visible};
+    changed range=>{if self.visible {load.running=true;load.restart();}}
+    load := Timer {
+        interval:65ms; running:false;
+        triggered=>{self.running=false; if root.visible {Comics.thumbnails(root.first,root.last);}}
+    }
+    public function focus-page(n:int) {
+        cursor=clamp(n,0,max(0,Comics.pages - 1));
+        let y0=floor(cursor/columns)*stride;
+        if y0 < -grid.content-y || y0 + stride > grid.height - grid.content-y {
+            grid.content-y=clamp((grid.height - stride)/2 - y0,grid.height - grid.content-height,0px);
+        }
+    }
+    public function key(e:KeyEvent) {
+        if e.text == Key.RightArrow || e.text == Key.DownArrow {focus-page(cursor + 1);}
+        else if e.text == Key.LeftArrow || e.text == Key.UpArrow {focus-page(cursor - 1);}
+        else if e.text == Key.Home {focus-page(0);}
+        else if e.text == Key.End {focus-page(Comics.pages - 1);}
+        else if e.text == Key.Return || e.text == Key.Space {pick(cursor);}
+    }
+    TouchArea {}
+    Action {
+        x:12px; y:8px; width:156px; height:36px; label:"뷰어로 돌아가기";
+        icon:"M2 8H14M8 2L2 8L8 14"; trigger=>{root.pick(-1);}
+    }
+    Text {x:parent.width - 200px; y:0px; width:176px; height:52px; text:root.position; color:Graphite.muted; horizontal-alignment:right; vertical-alignment:center;}
+    Rectangle {y:51px; height:1px; background:Graphite.border;}
+    grid := Flickable {
+        y:52px; height:parent.height - self.y; content-width:self.width;
+        content-height:max(self.height,ceil(Comics.pages/root.columns)*root.stride + 8px);
+        for n in max(0,root.last - root.first): Rectangle {
+            private property <int> index:root.first + n;
+            private property <int> preview:index - Comics.preview-start;
+            private property <bool> current:index == Comics.page || (Comics.paired && index == Comics.page + 1);
+            x:12px + mod(index,root.columns)*root.pitch; y:12px + floor(index/root.columns)*root.stride;
+            width:root.pitch - 16px; height:root.stride - 16px;
+            background:hit.has-hover ? Graphite.hover : transparent;
+            border-width:1px; border-color:current ? Graphite.accent : root.cursor == index ? Graphite.teal : transparent;
+            border-radius:Graphite.frame-radius;
+            box := Rectangle {
+                x:4px; y:4px; width:parent.width - 8px; height:parent.height - 32px;
+                border-radius:Graphite.tile-radius; background:Graphite.surface;
+                if parent.preview >= 0 && parent.preview < Comics.previews.length: Image {
+                    width:parent.width; height:parent.height; source:Comics.previews[root.first + n - Comics.preview-start]; image-fit:contain;
+                }
+            }
+            Text {y:box.height + 4px; height:26px; text:parent.index+1; color:Graphite.ink; font-size:Graphite.label; horizontal-alignment:center; vertical-alignment:center;}
+            hit := TouchArea {mouse-cursor:pointer; clicked=>{root.pick(root.first + n);}}
+        }
+    }
+}
+
+export component MangaReader inherits Rectangle {
+    callback dismiss();
+    background:#0b0b0b; clip:true;
+    private property <bool> chrome;
+    private property <bool> settings;
+    private property <bool> overview;
+    private property <int> scrub:-1;
+    private property <length> wheel;
+    private property <bool> horizontal;
+    private property <bool> turned;
+    private property <bool> open:Comics.page >= 0;
+    private property <bool> show-tools:(chrome || settings || scrub >= 0) && !overview;
+    private property <bool> has-mark:(Comics.catalog || Comics.board) && Comics.editable;
+    private property <string> position:(scrub >= 0 ? "" + (scrub+1) : Comics.paired ? (Comics.page+1) + "–" + (Comics.page+2) : "" + (Comics.page+1)) + " / " + Comics.pages;
+    changed open=>{
+        chrome=false; settings=false; overview=false; scrub=-1; wheel=0px;
+        idle.running=open; turned=false; cooldown.running=false;
+    }
+    function reveal() {chrome=true;}
+    idle := Timer {
+        interval:1200ms; running:false;
+        triggered=>{self.running=false;}
+    }
+    cooldown := Timer {
+        interval:200ms; running:false;
+        triggered=>{self.running=false; root.wheel=0px; root.turned=false;}
+    }
+    function turn(forward:bool) {
+        let target=Comics.page + (forward ? (Comics.paired ? 2 : 1) : -1);
+        if target >= 0 && target < Comics.pages {Comics.read(target);}
+    }
+    function toggle-spread() {
+        Comics.spread=!Comics.spread;
+        Comics.read(Comics.page);
+        reveal();
+    }
+    function toggle-list() {
+        settings=false;
+        if overview {overview=false; Comics.thumbnails(-1,-1); reveal();}
+        else if Comics.pages > 0 {overview=true; list.focus-page(Comics.page);}
+    }
+    public function back() -> bool {
+        if !open {return false;}
+        if settings {settings=false; reveal(); return true;}
+        if overview {toggle-list(); return true;}
+        return false;
+    }
+    public function key(e:KeyEvent) -> EventResult {
+        if e.text == "t" || e.text == "T" {toggle-list();}
+        else if overview {list.key(e);}
+        else if e.text == Key.Tab {reveal();}
+        else if e.text == "v" || e.text == "V" {toggle-spread();}
+        else if e.text == Key.LeftArrow {turn(Comics.rtl);}
+        else if e.text == Key.RightArrow {turn(!Comics.rtl);}
+        else if e.text == Key.PageUp {turn(false);}
+        else if e.text == Key.PageDown || e.text == Key.Space {turn(true);}
+        else if e.text == Key.Home {Comics.read(0);}
+        else if e.text == Key.End && Comics.pages > 0 {Comics.read(Comics.pages - 1);}
+        return accept;
+    }
+
+    // Use the last complete spread until both new pages are ready.
+    private property <bool> pair:Comics.second-image.width > 0 || Comics.second-failed;
+    private property <length> gap:!pair || Comics.gap-preset == 0 ? 0px : Comics.gap-preset == 1 ? 8px : 24px;
+    private property <length> pad:Comics.margin-preset == 0 ? 0px : Comics.margin-preset == 1 ? 16px : 48px;
+    private property <length> slot:(self.width - 2*pad - gap)/(pair ? 2 : 1);
+    private property <length> start:(self.width - one.width - (pair ? two.width + gap : 0px))/2;
+    one := Leaf {
+        x:root.start + (Comics.rtl && root.pair ? two.width + root.gap : 0px);
+        y:56px + root.pad; height:parent.height - 114px - 2*root.pad; slot:root.slot;
+        frame:Comics.image; failed:Comics.page-failed; number:Comics.page+1;
+    }
+    two := Leaf {
+        visible:root.pair; x:root.start + (Comics.rtl ? 0px : one.width + root.gap);
+        y:one.y; height:one.height; slot:root.slot;
+        frame:Comics.second-image; failed:Comics.second-failed; number:Comics.page+2;
+    }
+    if Comics.reading && Comics.image.width == 0 && !Comics.page-failed: Text {
+        text:"불러오는 중…"; color:Graphite.muted; vertical-alignment:center; horizontal-alignment:center;
+    }
+    stage := TouchArea {
+        mouse-cursor:idle.running || root.show-tools ? default : none;
+        moved=>{
+            idle.running=true; idle.restart();
+            root.chrome=self.mouse-y < 96px || self.mouse-y > self.height - 96px;
+        }
+        clicked=>{
+            if self.mouse-y >= 56px && self.mouse-y < self.height - 58px {
+                root.turn((self.mouse-x < self.width/2) == Comics.rtl);
+            }
+        }
+        scroll-event(e)=>{
+            cooldown.running=true; cooldown.restart();
+            if e.modifiers.control || e.modifiers.meta || root.settings || root.scrub >= 0 {root.turned=true;}
+            if !root.turned {
+                let sideways=abs(e.delta-x) > abs(e.delta-y);
+                let delta=sideways ? (Comics.rtl ? e.delta-x : -e.delta-x) : -e.delta-y;
+                if sideways != root.horizontal || (delta < 0px) != (root.wheel < 0px) {root.wheel=0px;}
+                root.horizontal=sideways; root.wheel+=delta;
+                if abs(root.wheel) >= 48px {root.turned=true; root.turn(root.wheel > 0px);}
+            }
+            return accept;
+        }
+    }
+    for failed[i] in [Comics.page-failed,Comics.second-failed]: Action {
+        visible:failed; x:(i == 0 ? one.x + one.width/2 : two.x + two.width/2) - 54px; y:parent.height/2 + 8px;
+        width:108px; height:32px; label:"다시 시도"; active:true; busy:Comics.reading; trigger=>{Comics.read(Comics.page);}
+    }
+    if Comics.notice != "": Text {y:parent.height - 106px; height:30px; text:Comics.notice; color:Graphite.ink; horizontal-alignment:center;}
+
+    if show-tools: Rectangle {
+        y:0px; height:64px; background:@linear-gradient(180deg,#08080bdd,#08080b00);
+        TouchArea {moved=>{root.reveal();}}
+        if Comics.selected >= 0 && Comics.selected < Comics.rows.length: Rectangle {
+            x:22px; y:8px; width:parent.width - 342px; height:44px;
+            Text {
+                text:Comics.rows[Comics.selected].title; x:0px; width:parent.width; horizontal-alignment:left; y:0px; height:24px; color:Graphite.ink;
+                font-size:Graphite.heading; font-weight:600; overflow:elide; vertical-alignment:center;
+            }
+            Text {text:Comics.rows[Comics.selected].artist; x:0px; width:parent.width; horizontal-alignment:left; y:24px; height:20px; color:Graphite.secondary; font-size:Graphite.meta; overflow:elide;}
+        }
+        Action {
+            x:pages-button.x - 89px; y:10px; width:85px; height:38px; label:"두 쪽"; checkable:true; active:Comics.spread;
+            icon:"M8 4Q5 2 1 3V13Q5 12 8 14Q11 12 15 13V3Q11 2 8 4V14";
+            trigger=>{root.toggle-spread();}
+        }
+        pages-button := Action {
+            x:parent.width - (root.has-mark ? 188px : 144px); y:10px; width:38px; height:38px;
+            label:"페이지 목록"; icon-only:true; icon:"M1 1H6V6H1ZM10 1H15V6H10ZM1 10H6V15H1ZM10 10H15V15H10Z";
+            trigger=>{root.toggle-list();}
+        }
+        if root.has-mark: Action {
+            x:parent.width - 144px; y:10px; width:38px; height:38px; icon-only:true;
+            active:Comics.selected >= 0 && Comics.selected < Comics.rows.length && Comics.rows[Comics.selected].marked;
+            label:self.active ? "북마크 해제" : "북마크 추가"; icon:"M3 2H13V14L8 11L3 14Z";
+            checkable:true; busy:Comics.saving; trigger=>{root.reveal(); Comics.mark(Comics.selected);}
+        }
+        Action {
+            x:parent.width - 100px; y:10px; width:38px; height:38px; icon-only:true; label:"읽기 설정"; active:root.settings;
+            icon:"M6 1H10L10.5 3L12 4L14 4L15.5 7L14 8V9L15.5 10L14 13L12 12L10.5 13L10 15H6L5.5 13L4 12L2 13L0.5 10L2 9V8L0.5 7L2 4L4 4L5.5 3ZM8 5.5A2.5 2.5 0 1 0 8 10.5A2.5 2.5 0 1 0 8 5.5Z";
+            trigger=>{root.settings=!root.settings; root.reveal();}
+        }
+        Action {
+            x:parent.width - 56px; y:10px; width:38px; height:38px; icon-only:true; label:"망가 뷰어 닫기";
+            icon:"M2 2L14 14M14 2L2 14"; trigger=>{root.settings=false; root.dismiss();}
+        }
+    }
+    if show-tools: Rectangle {
+        y:parent.height - 58px; height:58px; background:#0b0b0b;
+        Rectangle {y:0px;height:1px;background:Graphite.border;}
+        TouchArea {moved=>{root.reveal();}}
+        Text {y:7px; height:20px; text:root.position; font-size:Graphite.meta; color:Graphite.secondary; horizontal-alignment:center;}
+        track := TouchArea {
+            x:88px; width:parent.width - 176px; y:22px; height:34px; enabled:Comics.pages > 1;
+            accessible-role:slider; accessible-label:"페이지 위치"; mouse-cursor:pointer;
+            private property <float> progress:(root.scrub >= 0 ? root.scrub : Comics.page)/max(1,Comics.pages - 1);
+            private property <int> target:round(clamp(Comics.rtl ? 1 - self.mouse-x/self.width : self.mouse-x/self.width,0,1)*max(0,Comics.pages - 1));
+            Rectangle {
+                height:4px; border-radius:2px; background:Graphite.strong;
+                Rectangle {width:parent.width*track.progress; x:Comics.rtl ? parent.width - self.width : 0px; background:Graphite.accent; border-radius:2px;}
+            }
+            Rectangle {width:14px; height:14px; border-radius:7px; x:parent.width*(Comics.rtl ? 1 - track.progress : track.progress) - 7px; background:Graphite.ink;}
+            pointer-event(e)=>{
+                if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {root.scrub=target;}
+                else if e.button == PointerEventButton.left && e.kind == PointerEventKind.up && root.scrub >= 0 {
+                    Comics.read(target); root.scrub=-1; root.reveal();
+                } else if e.kind == PointerEventKind.cancel {root.scrub=-1;}
+            }
+            moved=>{root.reveal(); if self.pressed {root.scrub=target;}}
+        }
+    }
+    for n in 4: Action {
+        private property <bool> left:mod(n,2) == 0;
+        private property <bool> forward:left == Comics.rtl;
+        visible:root.show-tools && (n >= 2 || self.enabled);
+        width:40px; height:40px; x:left ? 24px : parent.width - 64px; y:n < 2 ? (parent.height - self.height)/2 : parent.height - 49px;
+        label:forward ? "다음 페이지" : "이전 페이지"; icon-only:true;
+        icon:left ? "M11 1L4 8L11 15" : "M5 1L12 8L5 15";
+        background:self.highlighted ? Graphite.hover : n < 2 ? #141416aa : transparent;
+        enabled:forward ? Comics.page + (Comics.paired ? 2 : 1) < Comics.pages : Comics.page > 0;
+        trigger=>{root.reveal(); root.turn(forward);}
+    }
+    if settings: TouchArea {y:54px; height:parent.height - self.y; clicked=>{root.settings=false; root.reveal();} scroll-event(e)=>{return accept;}}
+    if settings: ReadingMenu {x:parent.width - self.width - 60px; y:54px;}
+    list := PageList {
+        visible:root.overview; position:root.position;
+        pick(n)=>{root.toggle-list(); if n >= 0 {Comics.read(n);}}
+    }
+}

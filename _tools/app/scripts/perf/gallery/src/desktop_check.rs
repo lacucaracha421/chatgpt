@@ -676,15 +676,84 @@ pub fn run(app: &Trial, folder: PathBuf) {
         key(Key::Return);
         wait("local page", || comics.get_image().size().width > 0).await;
         let previous_page = comics.get_image();
-        key(Key::RightArrow);
+        key(Key::LeftArrow);
         wait("next local page", || {
             comics.get_page() == 1
                 && comics.get_image().size().width > 0
                 && comics.get_image() != previous_page
         })
         .await;
+        window.dispatch_event(WindowEvent::KeyPressed { text: "v".into() });
+        wait("spread after solo cover", || {
+            comics.get_page() == 1 && comics.get_second_image().size().width > 0
+        })
+        .await;
+        capture(app, &folder.join("reader.jpg"));
+        click(app, app.get_view_width() - 81., 28., Left);
+        capture(app, &folder.join("reading-menu.jpg"));
+        click(app, app.get_view_width() - 168., 76., Left);
+        assert!(!comics.get_rtl());
+        back(app).await;
+        wait("return from reading settings", || {
+            comics.get_page() == 1 && !comics.get_reading()
+        })
+        .await;
+        key(Key::RightArrow);
+        wait("next pair in left to right mode", || {
+            comics.get_page() == 3 && !comics.get_reading()
+        })
+        .await;
+        window.dispatch_event(WindowEvent::KeyPressed { text: "t".into() });
+        wait("page list", || {
+            let previews = comics.get_previews();
+            previews.row_count() > 0 && previews.iter().all(|p| p.size().width > 0)
+        })
+        .await;
+        capture(app, &folder.join("page-list.jpg"));
+        key(Key::Home);
+        key(Key::Return);
+        wait("jump to cover", || {
+            comics.get_page() == 0
+                && !comics.get_reading()
+                && comics.get_second_image().size().width == 0
+                && comics.get_previews().row_count() == 0
+        })
+        .await;
+        let bar = LogicalPosition::new(app.get_view_width() / 2., app.get_view_height() - 20.);
+        window.dispatch_event(WindowEvent::PointerMoved { position: bar });
+        window.dispatch_event(WindowEvent::PointerPressed {
+            position: bar,
+            button: Left,
+        });
+        let last = LogicalPosition::new(app.get_view_width() - 89., bar.y);
+        window.dispatch_event(WindowEvent::PointerMoved { position: last });
+        assert_eq!(comics.get_page(), 0, "drag previews without turning");
+        window.dispatch_event(WindowEvent::PointerReleased {
+            position: last,
+            button: Left,
+        });
+        wait("jump to final page on release", || {
+            comics.get_page() == comics.get_pages() - 1 && !comics.get_reading()
+        })
+        .await;
+        for _ in 0..2 {
+            window.dispatch_event(WindowEvent::PointerScrolled {
+                position: LogicalPosition::new(400., 300.),
+                delta_x: 0.,
+                delta_y: 60.,
+            });
+        }
+        wait("one previous spread per wheel gesture", || {
+            comics.get_page() == comics.get_pages() - 3
+                && comics.get_second_image().size().width > 0
+        })
+        .await;
         key(Key::F8);
-        assert!(comics.get_rows().row_count() == 0 && comics.get_image().size().width == 0);
+        assert!(
+            comics.get_rows().row_count() == 0
+                && comics.get_image().size().width == 0
+                && comics.get_second_image().size().width == 0
+        );
         key(Key::F8);
         wait("restore manga", || comics.get_rows().row_count() > 0).await;
         key(Key::Escape);

@@ -24,7 +24,13 @@ fn view_path() -> Option<PathBuf> {
 // Store explicit view choices only. Opening a saved day temporarily changes
 // sort and duration. Private mode, ratings and searches stay session-local.
 fn view_settings(app: &Trial) -> Value {
+    let manga = app.global::<super::Comics>();
     json!({
+        "mangaRtl": manga.get_rtl(),
+        "mangaSpread": manga.get_spread(),
+        "mangaCoverSingle": manga.get_cover_single(),
+        "mangaMargin": manga.get_margin_preset(),
+        "mangaGap": manga.get_gap_preset(),
         "columns": app.get_columns(),
         "justified": app.get_justified(),
         "groupDates": app.get_groups(),
@@ -58,6 +64,22 @@ fn load_view(app: &Trial, path: &Path) {
             .ok()
             .filter(|v| (min..=max).contains(v))
     };
+    let manga = app.global::<super::Comics>();
+    if let Some(rtl) = view["mangaRtl"].as_bool() {
+        manga.set_rtl(rtl);
+    }
+    if let Some(spread) = view["mangaSpread"].as_bool() {
+        manga.set_spread(spread);
+    }
+    if let Some(single) = view["mangaCoverSingle"].as_bool() {
+        manga.set_cover_single(single);
+    }
+    if let Some(margin) = number("mangaMargin", 0, 2) {
+        manga.set_margin_preset(margin);
+    }
+    if let Some(gap) = number("mangaGap", 0, 2) {
+        manga.set_gap_preset(gap);
+    }
     if let Some(columns) = number("columns", 3, 12) {
         app.set_columns(columns);
     }
@@ -101,6 +123,8 @@ pub fn check_view(app: &Trial, path: &Path) {
     // Use the layout, zoom and sort chosen earlier by the desktop driver.
     let expected = view_settings(app);
     save_view(app, path).unwrap();
+    app.global::<super::Comics>().set_rtl(true);
+    app.global::<super::Comics>().set_spread(false);
     app.set_columns(6);
     app.set_justified(false);
     app.set_preferred_sort(0);

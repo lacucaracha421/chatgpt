@@ -14,6 +14,7 @@ use std::{
         mpsc, Arc, Mutex,
     },
 };
+mod reader;
 #[cfg(feature = "home-account")]
 mod somi;
 type Ticket = Arc<AtomicBool>;
@@ -35,13 +36,15 @@ struct State {
     pending: Ticket,
     index: Ticket,
     reader: Ticket,
-    book: Arc<Mutex<comics::Reader>>,
+    previews: Ticket,
+    book: Arc<Mutex<reader::Book>>,
     versions: Vec<Card>,
     fetching: Ticket,
     suggesting: Ticket,
 }
 impl State {
     fn close_detail(&mut self) {
+        self.previews.store(true, Ordering::Relaxed);
         self.book = Default::default();
         self.fetching.store(true, Ordering::Relaxed);
         self.reader.store(true, Ordering::Relaxed);
@@ -179,10 +182,9 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
         ui.set_dirty(false);
         ui.set_links(Default::default());
         ui.set_tags(Default::default());
-        ui.set_image(Default::default());
+        reader::clear(&ui);
         ui.set_loading(false);
         ui.set_selected(-1);
-        ui.set_page(-1);
         ui.set_more(false);
         ui.set_appending(false);
         ui.set_failed(false);
@@ -266,8 +268,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
         ui.set_loading(true);
         ui.set_failed(false);
         ui.set_selected(-1);
-        ui.set_page(-1);
-        ui.set_image(Default::default());
+        reader::clear(&ui);
         let (send, recv) = futures_channel::oneshot::channel();
         let path = root.clone();
         let cancel = ticket.clone();
@@ -414,8 +415,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
         ui.set_notice(Default::default());
         ui.set_suggestions(Default::default());
         ui.set_fetching(false);
-        ui.set_page(-1);
-        ui.set_image(Default::default());
+        reader::clear(&ui);
         let tags = s
             .cards
             .get(index as usize)
@@ -434,75 +434,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
         ui.set_selected(index);
         ui.set_pages(s.cards.get(index as usize).map_or(0, |c| c.pages));
     });
-    let weak = app.as_weak();
-    panel.on_read(move |page| {
-        let app = weak.unwrap();
-        let ui = app.global::<Comics>();
-        let mut s = state.borrow_mut();
-        s.reader.store(true, Ordering::Relaxed);
-        let opening = ui.get_page() < 0;
-        if page >= 0
-            && (ui.get_selected() < 0 || (page >= ui.get_pages() && !(ui.get_board() && page == 0)))
-        {
-            return;
-        }
-        ui.set_page(page);
-        ui.set_page_failed(false);
-        if page < 0 {
-            ui.set_image(Default::default());
-            return;
-        }
-        let Some(card) = s.cards.get(ui.get_selected() as usize) else {
-            return;
-        };
-        let media = card.media.clone();
-        let book = s.book.clone();
-        let ticket = Ticket::default();
-        s.reader = ticket.clone();
-        #[cfg(feature = "home-account")]
-        if let Media::Somi {
-            id, gone: false, ..
-        } = &media
-        {
-            if online {
-                somi::read_page(&app, &s, id.clone(), page, opening, ticket);
-            } else {
-                ui.set_page_failed(true);
-            }
-            return;
-        }
-        let weak = app.as_weak();
-        std::thread::spawn(move || {
-            let mut reader = book.lock().unwrap();
-            if ticket.load(Ordering::Relaxed) {
-                return;
-            }
-            let frame = reader
-                .page(&media, page as usize, online)
-                .and_then(|(data, count)| {
-                    if ticket.load(Ordering::Relaxed) {
-                        return None;
-                    }
-                    super::works::decode_image(&data, 3200, matches!(media, Media::Sample(_)))
-                        .map(|frame| (frame, count))
-                });
-            let _ = weak.upgrade_in_event_loop(move |app| {
-                if ticket.load(Ordering::Relaxed) {
-                    return;
-                }
-                let ui = app.global::<Comics>();
-                if let Some((frame, count)) = frame {
-                    if let Some(n) = count {
-                        ui.set_pages(n as i32);
-                    }
-                    ui.set_image(Image::from_rgba8(frame));
-                } else {
-                    ui.set_image(Default::default());
-                    ui.set_page_failed(true);
-                }
-            });
-        });
-    });
+    reader::bind(app, state, online);
 }
 
 fn bind_catalog(app: &Trial, state: Rc<RefCell<State>>, root: Option<PathBuf>) {

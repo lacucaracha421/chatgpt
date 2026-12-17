@@ -87,9 +87,21 @@ Open a catalog or local title and choose 읽기 or press Enter. The catalog
 reader uses existing page files first, then the desktop resolver and its
 configured source. Fetched pages and manifests stay in memory. 로컬 lists
 indexed series by modification date and uses the PC manga root for covers
-and pages. Use Left and Right, the mouse wheel or either half of the page
-to turn it. Escape or mouse button 4 returns from the reader, details and
-list in order. F8 clears loaded media and cancels pending results.
+and pages.
+
+All three sources share a reader that fills the app window. Move to the
+top or bottom edge or press Tab to reveal the controls. Reading starts right to left.
+Use Left and Right, either half of the canvas, the wheel or Page Up and
+Page Down to turn pages. Drag the bottom slider to preview a page number
+and release to jump. V toggles two pages. The settings menu controls
+direction, a separate cover, margin and gap. The interactive PC app saves
+these choices with its view settings on exit.
+
+T opens the page list. Select a thumbnail or use the arrow keys, Home,
+End and Enter. Only the visible rows request previews. Browsing this list
+does not save a reading position. Escape or mouse button 4 dismisses the
+menu or list before leaving the reader. F8 clears both pages and previews
+and cancels pending results.
 
 소미 and the 소미 section of 북마크 use the desktop board and profile.
 Select a period to rank posts by votes, or choose another order. A single
@@ -114,8 +126,9 @@ Set `LAKOMICS_CHECK_MANGA=1` for the full build's hidden `--library-check`
 to exercise the installed catalog, saved works and local series. It uses
 only existing thumbnails and prints aggregate results. The generated
 `--desktop-check` covers navigation, suggestions, edition switching,
-reading, the Somi period switch, direct return from a Somi post and
-privacy without opening a real catalog or a signed-in session.
+single and paired pages, direction changes, the page list, the Somi
+period switch, direct return from a Somi post and privacy without opening
+a real catalog or a signed-in session.
 
 ## Home calendar
 

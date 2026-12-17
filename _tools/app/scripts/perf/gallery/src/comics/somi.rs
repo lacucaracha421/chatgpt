@@ -10,7 +10,7 @@ pub(super) fn reset(ui: &Comics<'_>, s: &mut State) {
     thread::spawn(move || drop(old));
 }
 
-fn fail(ui: &Comics<'_>, reason: &str) {
+pub(super) fn fail(ui: &Comics<'_>, reason: &str) {
     match reason {
         "SOMI_LOGIN_REQUIRED" => ui.invoke_load(false),
         "SOMI_POST_GONE" => {
@@ -141,67 +141,6 @@ pub(super) fn bookmark(app: &Trial, data: &Rc<RefCell<State>>, index: i32) {
         }
     })
     .unwrap();
-}
-
-pub(super) fn read_page(
-    app: &Trial,
-    s: &State,
-    id: String,
-    page: i32,
-    opening: bool,
-    ticket: Ticket,
-) {
-    let client = s.somi.clone();
-    let weak = app.as_weak();
-    let book = s.book.clone();
-    thread::spawn(move || {
-        let _gate = book.lock().unwrap();
-        if ticket.load(Ordering::Relaxed) {
-            return;
-        }
-        let result = client
-            .request(Command::Page {
-                id: id.clone(),
-                number: (!opening).then_some(page as u32 + 1),
-            })
-            .and_then(|reply| {
-                if ticket.load(Ordering::Relaxed) {
-                    return Err("cancelled".to_owned());
-                }
-                let frame =
-                    crate::works::decode_image(&reply.bytes, 3200, false).ok_or("decode")?;
-                Ok((frame, reply.number, reply.total))
-            });
-        let _ = weak.upgrade_in_event_loop(move |app| {
-            if ticket.load(Ordering::Relaxed) {
-                return;
-            }
-            let ui = app.global::<Comics>();
-            match result {
-                Ok((image, number, total)) => {
-                    ui.set_pages(total as i32);
-                    ui.set_page(number as i32 - 1);
-                    ui.set_image(Image::from_rgba8(image));
-                    if !opening && ui.get_editable() {
-                        thread::spawn(move || {
-                            if !ticket.load(Ordering::Relaxed) {
-                                let _ = client.request(Command::Remember { id, number });
-                            }
-                        });
-                    }
-                }
-                Err(reason)
-                    if matches!(reason.as_str(), "SOMI_LOGIN_REQUIRED" | "SOMI_POST_GONE") =>
-                {
-                    fail(&ui, &reason)
-                }
-                Err(_) => {
-                    ui.set_image(Default::default());
-                    ui.set_page_failed(true);
-                }
-            }
-        });
-    });
 }
 
 type PendingCover = (
