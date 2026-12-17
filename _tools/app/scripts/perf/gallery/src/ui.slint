@@ -167,7 +167,7 @@ export component Trial inherits Window {
     in property <image> work-turned;
     in property <float> work-turn-scale: 1;
     out property <float> work-opening: work-view.opening;
-    callback turn-work(float,float);
+    callback turn-work(float);
     callback case-drag(float,float);
     callback case-begin(bool,bool);
     callback case-fold(float);
@@ -1146,7 +1146,7 @@ export component Trial inherits Window {
         if board-open { if !private-mode {Board.back();} return; }
         if (find-open) { dismiss-find(); }
         else if (work-dialog) {
-            if mouse && work-view.case-open && !work-view.enlarged {close-work();}
+            if mouse && work-view.model-open && !work-view.enlarged {close-work();}
             else if !work-view.close-cover() {close-work();}
         }
         else if (works-open) {
@@ -2255,7 +2255,7 @@ export component Trial inherits Window {
         works: root.work-rows; index: root.work-index; category: root.work-category;
         info: root.work-info; loading: root.work-cover-loading || root.work-info.title == "";
         turned: root.work-turned; turn-scale: root.work-turn-scale;
-        turn(angle,opening) => {root.turn-work(angle,opening);}
+        turn(opening) => {root.turn-work(opening);}
         case-drag(dx,dy) => {root.case-drag(dx,dy);}
         case-begin(open,save) => {root.case-begin(open,save);}
         case-fold(k) => {root.case-fold(k);}

@@ -128,7 +128,7 @@ impl Joint {
 }
 
 struct Camera {
-    center_x: f32,
+    center: [f32; 2],
     joint: Joint,
     yaw: (f32, f32),
     axes: [[f32; 3]; 3],
@@ -138,13 +138,26 @@ struct Camera {
 }
 
 impl Camera {
+    fn new(rotation: Rotation, joint: Joint, center: [f32; 2], distance: f32) -> Self {
+        let axes = rotation.axes();
+        Self {
+            center,
+            joint,
+            // The depth coefficients also tell which side of each panel faces us.
+            yaw: (-axes[2][0], axes[2][2]),
+            axes,
+            distance,
+            scale: 1.,
+            offset: [0.; 2],
+        }
+    }
     fn rotate(&self, [x, y, z]: [f32; 3]) -> [f32; 3] {
         self.axes.map(|[a, b, c]| a * x + b * y + c * z)
     }
 
     fn point(&self, pos: [f32; 3], normal: [f32; 3], ambient: f32) -> Vertex {
         let [x, y, z] = self.joint.point(pos);
-        let [x, y, z] = self.rotate([x - self.center_x, y, z]);
+        let [x, y, z] = self.rotate([x - self.center[0], y, z - self.center[1]]);
         let [nx, ny, nz] = self.rotate(self.joint.rotate(normal));
         let inv_z = 1. / (self.distance - z);
         let diffuse = (-0.48 * nx - 0.69 * ny + 0.54 * nz).max(0.);
@@ -200,17 +213,12 @@ impl<'a> Frame<'a> {
         let turn = FRAC_PI_2 * opening;
         let base = Joint::new(0., half, 2. * d, 0.);
         let lid = Joint::new(turn, half, 2. * d, -2. * turn);
-        let axes = rotation.axes();
-        let mut camera = Camera {
-            center_x: -(half + d) * opening * opening * (3. - 2. * opening),
-            joint: base,
-            // The depth coefficients also tell which side of each panel faces us.
-            yaw: (-axes[2][0], axes[2][2]),
-            axes,
-            distance: (9.0 + 9.0 * opening) * (2. * half).max(1.),
-            scale: 1.,
-            offset: [0.; 2],
-        };
+        let mut camera = Camera::new(
+            rotation,
+            base,
+            [-(half + d) * opening * opening * (3. - 2. * opening), 0.],
+            (9. + 9. * opening) * (2. * half).max(1.),
+        );
         let (mut left, mut right, mut top, mut bottom) = (0.0_f32, 0.0_f32, 0.0_f32, 0.0_f32);
         for (joint, sign) in [(base, -1.), (lid, 1.)] {
             camera.joint = joint;
@@ -227,12 +235,20 @@ impl<'a> Frame<'a> {
             }
         }
         camera.joint = base;
+        Self::framed(
+            camera,
+            height,
+            [right.max(-left), bottom.max(-top)],
+            shell.color(),
+        )
+    }
+    fn framed(mut camera: Camera, height: u32, radius: [f32; 2], tint: [f32; 3]) -> Self {
         // Fix magnification and the pivot. Cropping to the rotated bounds and
         // refitting each frame made thin edges swell and the case lurch.
         camera.scale = (height as f32 - 2.) * camera.distance * 0.94;
         let extent = |radius: f32| (2. * radius * camera.scale).ceil() as usize + 4;
-        let width = extent(right.max(-left));
-        let height = height.max(extent(bottom.max(-top)) as u32);
+        let width = extent(radius[0]);
+        let height = height.max(extent(radius[1]) as u32);
         camera.offset = [width as f32 * 0.5, height as f32 * 0.5];
         Self {
             camera,
@@ -240,7 +256,7 @@ impl<'a> Frame<'a> {
             height,
             vertices: Vec::with_capacity(4096),
             faces: Vec::with_capacity(1024),
-            tint: shell.color(),
+            tint,
         }
     }
 

@@ -177,8 +177,8 @@ between works unless the manga cover shelf is open, in which case they
 move between volumes. The information panel hides summaries whose letters
 are mostly ASCII Latin.
 Stored descriptions and jacket artwork remain unchanged.
-Drag a book horizontally to turn it. Drag a game or AV case in any
-direction to rotate it, even when open. Click the case to open or close it.
+Drag a book or a game or AV case in any direction to rotate it through
+a full turn, even when open. Click a case to open or close it.
 Nintendo games use the red cartridge case. Other games and AV use the
 blue disc case. The liner uses a center crop across both panels and the
 spine, preferring alternate local artwork over the backdrop. Use the wheel
@@ -187,13 +187,13 @@ at its normal size. F toggles 집중 감상, I toggles the information panel
 and B switches between 스튜디오 and 아트워크. The artwork uses the selected
 local hero or film backdrop, falling back to a soft cover background.
 For a closed book or film, click the cover to enlarge it, then zoom and drag to pan.
-For manga, drag through a full turn or press 펼치기 or Space to open the
-book. Click the open spread or press Space to close it. Use the arrows beside
+For manga, press 펼치기 or Space to open the book. Click the open spread
+or press Space to return to the previous angle. Use the arrows beside
 the volume number in 작품 정보 to switch volumes without leaving the work.
-With a case open, mouse Back returns directly to the collection or
-the screen that opened it. Escape folds the case first. An enlarged
-image still closes before the viewer. Selecting a
-release date opens that day on Home. F8 clears the collection and detail
+With a book or case open, mouse Back returns directly to the screen
+that opened the viewer. Escape closes the book or case first. An enlarged
+image still closes before the viewer. Selecting a release date opens
+that day on Home. F8 clears the collection and detail
 models and cancels pending covers.
 
 The pilot shows public fields and locally managed artwork. If no

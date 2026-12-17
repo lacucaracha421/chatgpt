@@ -3,6 +3,9 @@
 pub(crate) struct Rotation([f32; 4]);
 
 impl Rotation {
+    pub(crate) fn paperback() -> Self {
+        Self::view(-30., -0.09_f32.to_degrees())
+    }
     pub(crate) fn view(yaw: f32, pitch: f32) -> Self {
         let (a, b) = (yaw.to_radians() * 0.5).sin_cos();
         let (c, d) = (pitch.to_radians() * 0.5).sin_cos();
@@ -58,32 +61,35 @@ impl Rotation {
 
 pub(crate) struct Orbit {
     pub current: Rotation,
+    spread: Rotation,
     saved: Rotation,
     from: Rotation,
     to: Rotation,
 }
 impl Default for Orbit {
     fn default() -> Self {
-        let start = Rotation::view(32., -9.5);
+        Self::new(Rotation::view(32., -9.5), Rotation::view(-10., -3.))
+    }
+}
+impl Orbit {
+    pub(crate) fn paperback() -> Self {
+        Self::new(Rotation::paperback(), Rotation::view(-10., -8.))
+    }
+    fn new(start: Rotation, spread: Rotation) -> Self {
         Self {
             current: start,
+            spread,
             saved: start,
             from: start,
             to: start,
         }
     }
-}
-impl Orbit {
     pub(crate) fn begin(&mut self, opening: bool, save: bool) {
         if save {
             self.saved = self.current;
         }
         self.from = self.current;
-        self.to = if opening {
-            Rotation::view(-10., -3.)
-        } else {
-            self.saved
-        };
+        self.to = if opening { self.spread } else { self.saved };
     }
     pub(crate) fn fold(&mut self, t: f32) {
         self.current = self.from.towards(self.to, t);

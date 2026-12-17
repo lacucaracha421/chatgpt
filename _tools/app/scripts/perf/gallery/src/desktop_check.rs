@@ -424,7 +424,30 @@ pub fn run(app: &Trial, folder: PathBuf) {
         window.dispatch_event(WindowEvent::KeyPressed { text: "0".into() });
         assert_eq!(app.get_work_angle(), 0.);
         assert_eq!(app.get_work_zoom(), 1.);
-        assert_eq!(app.get_work_turned().size().width, 0);
+        assert!(app.get_work_straight());
+        let front = app.get_work_turned();
+        let down = LogicalPosition::new(490., 595.);
+        for event in [
+            WindowEvent::PointerMoved { position: start },
+            WindowEvent::PointerPressed {
+                position: start,
+                button: Left,
+            },
+            WindowEvent::PointerMoved { position: down },
+            WindowEvent::PointerReleased {
+                position: down,
+                button: Left,
+            },
+        ] {
+            window.dispatch_event(event);
+        }
+        wait("vertical paperback turn", || {
+            !app.get_work_straight() && app.get_work_turned() != front
+        })
+        .await;
+        assert!(!app.get_work_enlarged());
+        capture(app, &folder.join("book-inverted.jpg"));
+        key(Key::Home);
         key(Key::Space);
         wait("open paperback", || {
             let spread = app.get_work_turned().size();
@@ -437,7 +460,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert_eq!(app.get_work_angle(), 170.);
         delay(130).await;
         capture(app, &folder.join("book-outside.jpg"));
-        back(app).await;
+        key(Key::Escape);
         wait("close paperback", || {
             app.get_work_opening() == 0. && app.get_work_angle() == 0.
         })
@@ -459,8 +482,19 @@ pub fn run(app: &Trial, folder: PathBuf) {
             app.get_work_info().title,
             app.get_work_rows().row_data(1).unwrap().title
         );
-        key(Key::Escape);
-        assert!(!app.get_work_dialog() && app.get_works_open());
+        wait("next paperback", || !app.get_work_cover_loading()).await;
+        key(Key::Space);
+        wait("next paperback spread", || app.get_work_opening() == 1.).await;
+        let inside = app.get_work_turned();
+        drag_folder(app, (490., 240.), (490., 540.), false).await;
+        wait("vertical spread turn", || app.get_work_turned() != inside).await;
+        assert_eq!(app.get_work_opening(), 1.);
+        capture(app, &folder.join("book-spread-inverted.jpg"));
+        back(app).await;
+        wait("back from open paperback", || {
+            !app.get_work_dialog() && app.get_works_open()
+        })
+        .await;
         key(Key::Return);
         assert_eq!(app.get_work_index(), 1);
         wait("alternate printings", || {

@@ -373,7 +373,8 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
                     && app.get_work_info().projected.size().width > 0
             })
             .await;
-            app.invoke_turn_work(18., 1.);
+            app.invoke_case_drag(-14., 0.);
+            app.invoke_turn_work(1.);
             ready(app, || app.get_work_turned().size().width > 0).await;
             app.invoke_navigate_back();
             println!("AV shelf and open case ready ({av_total} entries)");

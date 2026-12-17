@@ -29,15 +29,15 @@ export component WorkDetails inherits Rectangle {
     out property <bool> info-open: true;
     in property <image> turned;
     in property <float> turn-scale;
-    callback turn(float,float);
+    callback turn(float);
     callback case-drag(float,float);
     callback case-begin(bool,bool);
     callback case-fold(float);
     callback case-front();
-    out property <bool> case-open: packaged && (opened || fold.running);
+    out property <bool> model-open: can-turn && (opened || fold.running);
     private property <bool> aligned;
     private property <bool> saved-aligned;
-    out property <bool> straight: opening == 0 && (packaged ? aligned : angle == 0);
+    out property <bool> straight: opening == 0 && aligned;
     callback case-sound(bool);
     private property <bool> pending-click;
     out property <float> opening;
@@ -64,11 +64,9 @@ export component WorkDetails inherits Rectangle {
             opening = opened ? 1 : 0;
             rotation = opened ? -10 : saved-angle;
         }
-        if packaged {
-            case-fold(k);
-            aligned = !opened && t >= 1 && saved-aligned;
-        }
-        turn(rotation,opening);
+        case-fold(k);
+        aligned = !opened && t >= 1 && saved-aligned;
+        turn(opening);
     }
     fold := Timer {
         interval: 16ms; running: false;
@@ -78,7 +76,7 @@ export component WorkDetails inherits Rectangle {
         if !can-turn || !has-cover || (book && loading) {return;}
         let now = angle;
         if !opened && !fold.running { saved-angle = now; saved-aligned = aligned; }
-        if packaged {case-begin(!opened,!opened && !fold.running);}
+        case-begin(!opened,!opened && !fold.running);
         from-angle = now;
         from-open = opening;
         initial = false;
@@ -126,7 +124,7 @@ export component WorkDetails inherits Rectangle {
     in property <bool> loading;
     changed loading => {
         if !loading && self.visible && !initial && !straight && has-cover {
-            turn(rotation,opening);
+            turn(opening);
         }
     }
     in property <bool> reduced-motion;
@@ -190,8 +188,8 @@ export component WorkDetails inherits Rectangle {
         initial = false;
         magnification = 1;
         if pending-click { pending-click = false; case-sound(false); }
-        if packaged {case-front(); aligned = true;}
-        turn(0,opening);
+        if can-turn {case-front(); aligned = true;}
+        turn(opening);
     }
     function go-back() { if !close-cover() { dismiss(); } }
     function enlarge() { if has-cover { enlarged = true; } }
@@ -302,9 +300,8 @@ export component WorkDetails inherits Rectangle {
             }
             // Fit once to the front. The physical height remains stable throughout a turn.
             private property <float> front-ratio: root.info.cover.width / max(1,root.info.cover.height);
-            private property <float> fit-ratio: root.packaged ? front-ratio*(1+root.opening)+0.08
-                : root.book ? max(front-ratio*(1+root.opening)+0.08,root.face.width/max(1,root.face.height)) : front-ratio;
-            private property <float> bounds: !root.packaged || root.straight ? 1
+            private property <float> fit-ratio: root.can-turn ? front-ratio*(1+root.opening)+0.08 : front-ratio;
+            private property <float> bounds: !root.can-turn || root.straight ? 1
                 : !root.initial && root.turned.width > 0 ? root.turn-scale
                 : root.info.straight.height > 0 ? root.face.height/root.info.straight.height : 1;
             private property <length> nominal: min(self.height * 0.75, (self.width - 104px) / max(0.01, fit-ratio));
@@ -357,21 +354,16 @@ export component WorkDetails inherits Rectangle {
                 }
                 moved => {
                     let distance = self.mouse-x - start;
-                    let movement = root.packaged ? max(abs(distance),abs(self.mouse-y - start-y)) : abs(distance);
-                    if self.pressed && root.can-turn && !fold.running && (dragged || movement >= (root.packaged ? 4px : 5px)) {
+                    let movement = max(abs(distance),abs(self.mouse-y - start-y));
+                    if self.pressed && root.can-turn && !fold.running && (dragged || movement >= 4px) {
                         dragged = true;
-                        let degrees = root.wrap-angle(start-angle + distance / 1px * 0.6);
-                        if root.packaged || root.angle != degrees {
-                            if root.packaged {
-                                root.case-drag((self.mouse-x - last-x) / 1px * 0.6,(self.mouse-y - last-y) / 1px * 0.6);
-                                last-x = self.mouse-x;
-                                last-y = self.mouse-y;
-                                root.aligned = false;
-                            }
-                            root.initial = false;
-                            root.rotation = degrees;
-                            root.turn(degrees,root.opening);
-                        }
+                        root.case-drag((self.mouse-x - last-x) / 1px * 0.6,(self.mouse-y - last-y) / 1px * 0.6);
+                        last-x = self.mouse-x;
+                        last-y = self.mouse-y;
+                        root.aligned = false;
+                        root.initial = false;
+                        root.rotation = root.wrap-angle(start-angle + distance / 1px * 0.6);
+                        root.turn(root.opening);
                     }
                 }
                 clicked => {

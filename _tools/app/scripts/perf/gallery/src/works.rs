@@ -272,11 +272,19 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
                             );
                             spread = Some(game_case::title_spread(&work, number, cover));
                         }
-                        let render = |angle| {
-                            game_case::book(cover, &side, book_back.as_ref(), None, angle, size, 0.)
+                        let render = |rotation| {
+                            game_case::book(
+                                cover,
+                                &side,
+                                book_back.as_ref(),
+                                None,
+                                rotation,
+                                size,
+                                0.,
+                            )
                         };
-                        let projected = render(-30.);
-                        let straight = render(0.);
+                        let projected = render(game_case::Rotation::paperback());
+                        let straight = render(game_case::Rotation::view(0., 0.));
                         spine = Some(side);
                         (Some(projected), Some(straight))
                     }
@@ -453,6 +461,14 @@ struct State {
     shell: Shell,
 }
 impl State {
+    fn select_work(&mut self, app: &Trial, work: &Arc<Work>) {
+        self.shell = shell(work);
+        if work.kind == "만화" {
+            self.orbit = game_case::Orbit::paperback();
+            self.shelves.detail(app, Some(work));
+            self.current_book = Some(work.clone());
+        }
+    }
     fn clear_rows(&mut self) {
         for (_, (flag, _)) in self.active.drain() {
             flag.store(true, Ordering::Relaxed);
@@ -654,7 +670,6 @@ fn bind_turn(app: &Trial, state: Rc<RefCell<State>>) {
     struct Turn {
         rotation: game_case::Rotation,
         cover: Pixels,
-        angle: f32,
         opening: f32,
         inserts: Arc<std::sync::OnceLock<game_case::Inserts>>,
         manga: bool,
@@ -685,7 +700,7 @@ fn bind_turn(app: &Trial, state: Rc<RefCell<State>>) {
                     spine,
                     frame.book_back.as_ref(),
                     frame.spread.as_ref(),
-                    frame.angle,
+                    frame.rotation,
                     CASE_RESOLUTION,
                     frame.opening,
                 )
@@ -703,6 +718,11 @@ fn bind_turn(app: &Trial, state: Rc<RefCell<State>>) {
             // A drag can start while only a small shelf preview is ready.
             // Measure the extra canvas against this frame's own resolution.
             let ratio = frame.cover.width() as f32 / frame.cover.height() as f32;
+            let ratio = if frame.manga {
+                ratio.clamp(0.18, 2.5)
+            } else {
+                ratio
+            };
             let nominal = (CASE_RESOLUTION as f32 / ratio.max(1.)).max(8.) as u32;
             let scale = view.height() as f32 / nominal as f32;
             let _ = weak.upgrade_in_event_loop(move |app| {
@@ -718,7 +738,7 @@ fn bind_turn(app: &Trial, state: Rc<RefCell<State>>) {
         }
     });
     let weak = app.as_weak();
-    app.on_turn_work(move |angle, opening| {
+    app.on_turn_work(move |opening| {
         let app = weak.unwrap();
         if !app.get_work_dialog() || app.get_private_mode() {
             latest.lock().unwrap().take();
@@ -731,11 +751,7 @@ fn bind_turn(app: &Trial, state: Rc<RefCell<State>>) {
             // it here flashed the initial three-quarter view when crossing zero.
             latest.lock().unwrap().take();
             app.set_work_turn_scale(1.);
-            app.set_work_turned(if info.kind == "만화" {
-                Image::default()
-            } else {
-                info.straight
-            });
+            app.set_work_turned(info.straight);
             return;
         }
         if !matches!(info.kind.as_str(), "게임" | "AV" | "만화") {
@@ -748,7 +764,6 @@ fn bind_turn(app: &Trial, state: Rc<RefCell<State>>) {
         *latest.lock().unwrap() = Some(Turn {
             rotation: data.orbit.current,
             cover,
-            angle,
             opening,
             inserts: data.inserts.clone(),
             manga: info.kind == "만화",
@@ -885,6 +900,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
         };
         data.detail.store(true, Ordering::Relaxed);
         data.detail = Cancel::default();
+        data.orbit = game_case::Orbit::paperback();
         app.set_work_cover_loading(true);
         app.set_work_turned(Image::default());
         let _ = book_tx.send(Job {
@@ -916,13 +932,9 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
         let index = app.get_work_index();
         if index >= 0 {
             if let Some(&i) = data.filtered.get(index as usize) {
-                data.shell = shell(&data.works[i]);
-                if data.works[i].kind == "만화" {
-                    let book = data.works[i].clone();
-                    data.shelves.detail(&app, Some(&book));
-                    data.current_book = Some(book);
-                }
-                present(&app, &data.works[i], &data, &data.dates, &large, ticket);
+                let work = data.works[i].clone();
+                data.select_work(&app, &work);
+                present(&app, &work, &data, &data.dates, &large, ticket);
             } else {
                 app.set_work_failed(true);
             }
@@ -954,14 +966,11 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
                 return;
             }
             if let Ok((Some(work), dates)) = result {
-                selected.borrow_mut().shell = shell(&work);
-                if work.kind == "만화" {
-                    selected.borrow_mut().shelves.detail(&app, Some(&work));
-                    selected.borrow_mut().current_book = Some(Arc::new(work.clone()));
-                }
+                let work = Arc::new(work);
+                selected.borrow_mut().select_work(&app, &work);
                 present(
                     &app,
-                    &Arc::new(work),
+                    &work,
                     &selected.borrow(),
                     &dates.unwrap_or_default(),
                     &tx,

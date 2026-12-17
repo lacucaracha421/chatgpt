@@ -1,6 +1,6 @@
 //! Right-bound B6 paperback. Each section spans the flexible jacket,
 // trimmed paper block and title leaf, in units of book height.
-use super::{Frame, Joint, Pixels, Shell, Surface, Vertex};
+use super::{Camera, Frame, Joint, Pixels, Rotation, Surface, Vertex};
 use std::f32::consts::PI;
 
 type Point = [f32; 2];
@@ -37,7 +37,7 @@ pub(crate) fn draw(
     spine: &Pixels,
     back: Option<&Pixels>,
     spread: Option<&Pixels>,
-    angle: f32,
+    rotation: Rotation,
     resolution: u32,
     opening: f32,
 ) -> Pixels {
@@ -45,16 +45,6 @@ pub(crate) fn draw(
     let d = (spine.width() as f32 / spine.height() as f32).clamp(0.042, 0.15) * 0.5;
     let height = (resolution as f32 / w.max(1.)) as u32;
     let open = opening.clamp(0., 1.);
-    let pitch = -(angle.to_radians().sin().abs() * 0.18 + open * 0.11);
-    let rotation = super::Rotation::view(angle, pitch.to_degrees());
-    let mut frame = Frame::new(Shell::PlayStation, w * 0.5, rotation, height, 0.);
-    frame.height = height;
-    frame.tint = [249., 246., 237.];
-    let camera = &mut frame.camera;
-    camera.joint = Joint::new(0., 0., 0., 0.);
-    camera.distance = 8. * w.max(1.) + 4. * open;
-    camera.scale = 1.;
-    camera.offset = [0.; 2];
     // Use the same sections for the silhouette and the texture. Keep both
     // covers on screen even when the front is upright during the opening.
     let sides = [false, true].map(|front| {
@@ -65,21 +55,36 @@ pub(crate) fn draw(
         }
         strips
     });
-    let (mut l, mut r, mut top, mut bottom) = (f32::MAX, f32::MIN, f32::MAX, f32::MIN);
+    // Track the book's center while it opens, in book coordinates. A drag
+    // must not move this pivot or refit the book to its projected silhouette.
+    let mut min = [f32::MAX; 2];
+    let mut max = [f32::MIN; 2];
+    for strip in sides.iter().flatten() {
+        for p in [strip.outside, strip.inside] {
+            for i in 0..2 {
+                min[i] = min[i].min(p[i]);
+                max[i] = max[i].max(p[i]);
+            }
+        }
+    }
+    let center = std::array::from_fn(|i| (min[i] + max[i]) * 0.5);
+    let camera = Camera::new(
+        rotation,
+        Joint::new(0., 0., 0., 0.),
+        center,
+        8. * w.max(1.) + 4. * open,
+    );
+    let mut radius = [0_f32; 2];
     for strip in sides.iter().flatten() {
         for [x, z] in [strip.outside, strip.inside] {
             for y in [-0.5, 0.5] {
                 let p = camera.point([x, y, z], [0., 0., 1.], 1.);
-                l = l.min(p.x);
-                r = r.max(p.x);
-                top = top.min(p.y);
-                bottom = bottom.max(p.y);
+                radius[0] = radius[0].max(p.x.abs());
+                radius[1] = radius[1].max(p.y.abs());
             }
         }
     }
-    camera.scale = (height as f32 - 4.) / (bottom - top);
-    frame.width = ((r - l) * camera.scale).ceil() as usize + 4;
-    camera.offset = [2. - l * camera.scale, 2. - top * camera.scale];
+    let mut frame = Frame::framed(camera, height, radius, [249., 246., 237.]);
 
     let end = sides[0][0].outside;
     let start = sides[1][0].outside;
