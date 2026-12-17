@@ -35,6 +35,20 @@ Set `LAKOMICS_CHECK_REVIEWS=1` for the Home classification path in
 pressing Enter to return to the updated list and returning to Home.
 The normal run covers the separate series entry and judgment history.
 
+## Numbered Windows releases
+
+After a successful build into `target/matchN`, finish the release from
+this directory with `./complete-match.ps1 -Number N`, replacing N with
+the new build number. The script carries over missing runtime files,
+runs the generated-media PC check and copies the launch shortcuts.
+Use `-Check desktop` for the desktop check or `-CheckDirectory <path>`
+to reuse a successful check of this binary. A failed check keeps the
+previous release in place.
+
+The script updates existing Lakomics PC taskbar shortcuts pointing to
+older numbered builds. It removes only older, inactive release folders
+with recognized contents. Plain Cargo builds do not perform cleanup.
+
 ## Build and open the gallery
 
 From `_tools/app/scripts/perf/gallery` in PowerShell 7.2 or later, build the
