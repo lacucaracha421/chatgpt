@@ -1,6 +1,6 @@
 //! Background work owned by one writable native PC library session.
 use super::{authority_pass, error::LibraryError, Library, MemoEditor};
-use crate::cloud::{backfill::BackfillControlState, client::SyncStatus};
+use crate::cloud::{backfill::BackfillControlState, client::SyncStatus, status_watch};
 use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -18,13 +18,13 @@ pub struct PickerState {
     pub pinned_ids: Vec<String>,
 }
 
-#[derive(Clone, Copy)]
 pub enum Event {
+    Video(String),
     Assets,
     Collections,
     Bookmarks,
     Extension(bool),
-    Authority(Health),
+    Authority(Health, bool),
     Media(Health),
     Capture(Health),
     Upload(Health),
@@ -55,6 +55,7 @@ pub(crate) struct Session {
     pub(crate) picker: Arc<dyn Fn(bool) -> Option<PickerState> + Send + Sync>,
     events: mpsc::Sender<Event>,
     upload: SyncSender<()>,
+    capture: SyncSender<()>,
 }
 
 impl Session {
@@ -113,25 +114,50 @@ impl MemoEditor {
         let (capture, captures) = mpsc::sync_channel(1);
         let (board, boards) = mpsc::sync_channel(1);
         let (media, requests) = mpsc::sync_channel(1);
+        let latest = Arc::new(std::sync::Mutex::new(None::<SyncStatus>));
+        let pending = latest.clone();
         let sync = PcSync {
             session: Session {
                 stop: Arc::new(AtomicBool::new(false)),
                 picker: Arc::new(picker),
                 events,
                 upload: upload.clone(),
+                capture: capture.clone(),
             },
             wake: vec![poll, capture, upload, board],
         };
         let library = self.0.clone();
         sync.worker("media", move |s| {
-            while let Ok(status) = requests.recv() {
+            while requests.recv().is_ok() {
                 if s.stopped() {
                     break;
                 }
-                let result = library.run_asset_lane(&status, crate::workload::is_restricted());
+                // Keep only the newest cursor while a large video is downloading.
+                let status = pending
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .take();
+                let Some(status) = status else { continue };
+                let notified = AtomicBool::new(false);
+                let result = library.run_asset_lane_with_progress(
+                    &status,
+                    crate::workload::is_restricted(),
+                    &|asset| {
+                        notified.store(true, Ordering::Release);
+                        if asset
+                            .content_type
+                            .as_deref()
+                            .is_some_and(|t| t.starts_with("video/"))
+                        {
+                            s.emit(Event::Video(asset.asset_id.clone()));
+                        } else {
+                            s.emit(Event::Assets);
+                        }
+                    },
+                );
                 s.emit(Event::Media(match result {
                     Ok(r) => {
-                        if r.changed {
+                        if r.changed && !notified.load(Ordering::Acquire) {
                             s.emit(Event::Assets);
                         }
                         if r.held {
@@ -150,7 +176,14 @@ impl MemoEditor {
             }
         })?;
         let library = self.0.clone();
-        sync.worker("authority", move |s| authority(&library, &s, polls, media))?;
+        sync.worker("authority", move |s| {
+            authority(&library, &s, polls, |status| {
+                *latest
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(status);
+                let _ = media.try_send(());
+            })
+        })?;
         let library = self.0.clone();
         sync.worker("extension", move |s| {
             let mut listening = false;
@@ -208,19 +241,37 @@ impl MemoEditor {
     }
 }
 
-fn authority(library: &Library, s: &Session, polls: Receiver<()>, media: SyncSender<SyncStatus>) {
+const WAKE_CHECK: Duration = Duration::from_millis(100);
+
+fn wake_on_change(schedule: &mut authority_pass::AuthoritySchedule, now: Instant) {
+    let remote = status_watch::take_authority_wake();
+    let local = authority_pass::take_local_work();
+    if remote || local {
+        schedule.wake(now);
+    }
+}
+
+fn authority(library: &Library, s: &Session, polls: Receiver<()>, media: impl Fn(SyncStatus)) {
+    let mut watcher = status_watch::Supervisor::default();
     let mut schedule = authority_pass::AuthoritySchedule::new(Instant::now());
     while !s.stopped() {
         let now = Instant::now();
-        if authority_pass::take_local_work() {
-            schedule.wake(now);
+        watcher.tick(Some(library), now);
+        if status_watch::take_captures_signal() {
+            let _ = s.capture.try_send(());
         }
+        if status_watch::take_publication_wake() {
+            let _ = s.upload.try_send(());
+        }
+        wake_on_change(&mut schedule, now);
         if schedule.due(now) {
             schedule.begin();
             let mut changed = false;
+            let mut live = false;
             let health = match library.run_authority_pass() {
                 Ok((r, status)) => {
                     changed = r.changed();
+                    live = r.live;
                     if r.assets || r.albums || r.classifications {
                         s.emit(Event::Assets);
                     }
@@ -232,7 +283,7 @@ fn authority(library: &Library, s: &Session, polls: Receiver<()>, media: SyncSen
                     }
                     let ready = status.is_some();
                     if let Some(status) = status {
-                        let _ = media.try_send(status);
+                        media(status);
                     }
                     if r.held {
                         Health::Held
@@ -246,7 +297,7 @@ fn authority(library: &Library, s: &Session, polls: Receiver<()>, media: SyncSen
                 }
                 Err(e) => e.into(),
             };
-            s.emit(Event::Authority(health));
+            s.emit(Event::Authority(health, live));
             schedule.finished(
                 changed,
                 crate::workload::is_restricted(),
@@ -254,10 +305,11 @@ fn authority(library: &Library, s: &Session, polls: Receiver<()>, media: SyncSen
                 Instant::now(),
             );
         }
-        if polls.recv_timeout(Duration::from_secs(1)).is_ok() {
+        if polls.recv_timeout(WAKE_CHECK).is_ok() {
             schedule.wake(Instant::now());
         }
     }
+    watcher.tick(None, Instant::now());
 }
 
 fn upload_pending(library: &Library) -> Result<Health, LibraryError> {
@@ -321,5 +373,46 @@ fn sync_board(library: &Library, s: &Session) -> Result<Health, LibraryError> {
         }
         Ok(None) => Ok(Health::Off),
         Err(_) => Ok(Health::Retry),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use status_watch::tests::{eventually, LongPollServer, RunningWatcher, Serve};
+
+    #[test]
+    fn saved_asset_interrupts_an_idle_pc_pass() {
+        let server = LongPollServer::start(Serve::LongPoll, 50);
+        server.change(|doc| doc.asset_cursor = Some(5));
+        let _watch = RunningWatcher::start(&server.base, 12345);
+        assert!(eventually(Duration::from_secs(5), || {
+            server.status_requests().len() == 2 && status_watch::is_live(&server.base)
+        }));
+        let mut schedule = authority_pass::AuthoritySchedule::new(Instant::now());
+        wake_on_change(&mut schedule, Instant::now());
+        for _ in 0..3 {
+            schedule.begin();
+            schedule.finished(false, false, false, Instant::now());
+        }
+        let start = Instant::now();
+        assert!(!schedule.due(start + Duration::from_secs(59)));
+        server.change(|doc| doc.asset_cursor = Some(6));
+        loop {
+            thread::sleep(WAKE_CHECK);
+            let now = Instant::now();
+            wake_on_change(&mut schedule, now);
+            if schedule.due(now) {
+                let status =
+                    status_watch::live_status(&server.base, status_watch::unix_now()).unwrap();
+                if status.domains[0].cursor == 6 {
+                    break;
+                }
+                schedule.begin();
+                schedule.finished(false, false, false, now);
+            }
+            assert!(start.elapsed() < Duration::from_secs(3));
+        }
+        eprintln!("PC asset wake after {:?}", start.elapsed());
     }
 }

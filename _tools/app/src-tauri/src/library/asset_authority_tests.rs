@@ -102,15 +102,15 @@
                 .is_none());
         });
         library
-            .materialize_candidates(&client, "test", &mut AssetSyncResult::default(), false)
+            .materialize_candidates(&client, "test", &mut AssetSyncResult::default(), false, &|_| {})
             .unwrap();
         assert!(library.asset_image_text(ID).unwrap().is_none());
         library
-            .materialize_candidates(&client, "test", &mut AssetSyncResult::default(), false)
+            .materialize_candidates(&client, "test", &mut AssetSyncResult::default(), false, &|_| {})
             .unwrap();
         assert_eq!(library.asset_image_text(ID).unwrap(), Some(text));
         library
-            .materialize_candidates(&client, "test", &mut AssetSyncResult::default(), false)
+            .materialize_candidates(&client, "test", &mut AssetSyncResult::default(), false, &|_| {})
             .unwrap();
         worker.join().unwrap();
     }
@@ -160,9 +160,15 @@
             }
         });
         let mut result = AssetSyncResult::default();
+        let (send, ready) = std::sync::mpsc::channel();
         library
-            .materialize_candidates(&client, "test", &mut result, false)
+            .materialize_candidates(&client, "test", &mut result, false, &|p| {
+                assert_eq!(count(&library, "SELECT count(*) FROM assets"), 1);
+                assert!(library.asset_image_text(ID).unwrap().is_none());
+                send.send(p.asset_id.clone()).unwrap();
+            })
             .unwrap();
+        assert_eq!(ready.try_recv().unwrap(), ID);
         assert_eq!(result.materialized, 1);
         assert_eq!(result.materialization_failures, 0);
         assert_eq!(library.asset_image_text(ID).unwrap(), Some(text));
@@ -191,7 +197,7 @@
         let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
         let client = CloudClient::new(&format!("http://{}",server.server_addr())).unwrap();
         let mut first = AssetSyncResult::default();
-        library.materialize_candidates(&client,"test",&mut first,false).unwrap();
+        library.materialize_candidates(&client,"test",&mut first,false, &|_| {}).unwrap();
         assert_eq!(first.materialization_failures,1);
         assert!(library.pending_materializations(false).unwrap().is_empty());
         assert!(library.asset_materialization_recovery_failure().unwrap().is_some());
@@ -199,7 +205,7 @@
         let reopened = Library::open(temp.path()).unwrap();
         // Persisted conflicts are still parked after app restart.
         let mut second = AssetSyncResult::default();
-        reopened.materialize_candidates(&client,"test",&mut second,false).unwrap();
+        reopened.materialize_candidates(&client,"test",&mut second,false, &|_| {}).unwrap();
         assert_eq!(second.materialization_failures,0);
         assert!(reopened.asset_materialization_recovery_failure().unwrap().is_some());
         assert!(server.recv_timeout(std::time::Duration::from_millis(50)).unwrap().is_none());
@@ -232,7 +238,7 @@
         for attempt in 1..=3 {
             let worker = serve_corrupt();
             let mut pass = AssetSyncResult::default();
-            library.materialize_candidates(&client,"test",&mut pass,false).unwrap();
+            library.materialize_candidates(&client,"test",&mut pass,false, &|_| {}).unwrap();
             worker.join().unwrap();
             assert_eq!(pass.materialization_failures,1);
             if attempt < 3 {
@@ -251,7 +257,7 @@
         apply(&library.connection().unwrap(),&changed).unwrap();
         apply_baseline(&library.connection().unwrap(),&p).unwrap();
         let mut after = AssetSyncResult::default();
-        library.materialize_candidates(&client,"test",&mut after,false).unwrap();
+        library.materialize_candidates(&client,"test",&mut after,false, &|_| {}).unwrap();
         assert_eq!(after.materialization_failures,0);
         assert!(server.recv_timeout(std::time::Duration::from_millis(50)).unwrap().is_none());
         assert_eq!(library.asset_materialization_recovery_failure().unwrap().unwrap().code,"identity_or_integrity_conflict");
@@ -268,11 +274,11 @@
         let server = tiny_http::Server::http("127.0.0.1:0").unwrap();
         let client = CloudClient::new(&format!("http://{}",server.server_addr())).unwrap();
         let mut pass = AssetSyncResult::default();
-        library.materialize_candidates(&client,"test",&mut pass,false).unwrap();
+        library.materialize_candidates(&client,"test",&mut pass,false, &|_| {}).unwrap();
         assert_eq!(pass.materialization_failures,1);
         assert!(library.asset_materialization_recovery_failure().unwrap().is_some());
         // While the duplicate exists the park holds.
-        library.materialize_candidates(&client,"test",&mut pass,false).unwrap();
+        library.materialize_candidates(&client,"test",&mut pass,false, &|_| {}).unwrap();
         assert!(library.pending_materializations(false).unwrap().is_empty());
         library.connection().unwrap().execute("DELETE FROM assets WHERE id='local'",[]).unwrap();
         let worker = std::thread::spawn(move || {
@@ -280,7 +286,7 @@
             let request = server.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
             assert!(request.is_some());
         });
-        library.materialize_candidates(&client,"test",&mut pass,false).unwrap();
+        library.materialize_candidates(&client,"test",&mut pass,false, &|_| {}).unwrap();
         worker.join().unwrap();
         assert!(library.asset_materialization_recovery_failure().unwrap().is_none());
     }
@@ -297,7 +303,7 @@
                 .respond(tiny_http::Response::from_string("{}").with_status_code(503)).unwrap();
         });
         let mut first = AssetSyncResult::default();
-        library.materialize_candidates(&client,"test",&mut first,false).unwrap();
+        library.materialize_candidates(&client,"test",&mut first,false, &|_| {}).unwrap();
         worker.join().unwrap();
         assert_eq!(first.materialization_failures,1);
         assert!(library.pending_materializations(false).unwrap().is_empty());
@@ -318,7 +324,7 @@
         }
         assert_eq!(retry(&library).retry_at,now.timestamp()+MATERIALIZATION_RETRY_MAX_SECONDS);
         let mut second = AssetSyncResult::default();
-        library.materialize_candidates(&client,"test",&mut second,false).unwrap();
+        library.materialize_candidates(&client,"test",&mut second,false, &|_| {}).unwrap();
         assert_eq!(second.materialization_failures,0);
         assert!(server.recv_timeout(std::time::Duration::from_millis(50)).unwrap().is_none());
         // Once due, a row is selectable again; attempt count survives the wait.
@@ -1705,7 +1711,7 @@
             }
         });
         let mut result = AssetSyncResult::default();
-        library.materialize_candidates(&client, "test", &mut result, false).unwrap();
+        library.materialize_candidates(&client, "test", &mut result, false, &|_| {}).unwrap();
         worker.join().unwrap();
         assert_eq!(result.materialized, 1);
         assert_eq!(result.materialization_failures, 0);

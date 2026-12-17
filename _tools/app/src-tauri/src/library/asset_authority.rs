@@ -680,6 +680,7 @@ impl Library {
             restricted,
             &|| client.sync_status(token),
             false,
+            &|_| {},
         )
     }
     /// One Asset pass against a caller-supplied `/v1/sync/status` read. With
@@ -693,6 +694,7 @@ impl Library {
         restricted: bool,
         read_status: &dyn Fn() -> Result<crate::cloud::client::SyncStatus, LibraryError>,
         skip_unchanged: bool,
+        on_materialized: &(dyn Fn(&AssetProjection) + Sync),
     ) -> Result<AssetSyncResult, LibraryError> {
         let _single = self
             .asset_sync_lock
@@ -734,7 +736,7 @@ impl Library {
         }
         // Finish file deletion for purges the server has accepted (this pass or earlier).
         self.delete_accepted_purge_files()?;
-        self.materialize_candidates(client, token, &mut result, restricted)?;
+        self.materialize_candidates(client, token, &mut result, restricted, on_materialized)?;
         Ok(result)
     }
     /// Bring the confirmed replica to `status`: a baseline on a new identity or a cursor
@@ -1266,6 +1268,7 @@ impl Library {
         token: &str,
         result: &mut AssetSyncResult,
         restricted: bool,
+        on_materialized: &(dyn Fn(&AssetProjection) + Sync),
     ) -> Result<(), LibraryError> {
         self.release_resolved_local_conflicts()?;
         let candidates = self.pending_materializations(restricted)?;
@@ -1302,6 +1305,9 @@ impl Library {
                         }
                         match outcome {
                             Ok(()) => {
+                                // The file and its row are committed. Do not wait for other
+                                // downloads or the optional image text cache before display.
+                                on_materialized(p);
                                 state.lock().unwrap_or_else(std::sync::PoisonError::into_inner).0 += 1;
                             }
                             Err(error) => {

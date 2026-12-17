@@ -619,6 +619,13 @@ other desktop instances before opening the library. Use 상태 to check
 the server and local listener separately or choose 지금 동기화 to retry.
 A listening PC does not establish that a browser is paired.
 
+When the library shows 실시간 연결됨, the desktop holds a server status
+request open. A change wakes the regular sync pass. If the server cannot
+hold requests, periodic reconciliation continues. Completed assets appear
+individually in the current grid when its filters and selection allow it.
+A video can appear before its poster finishes. Original download times
+depend on the network and file size.
+
 Port only features that are enabled in the original PC app. Natural language
 image search is disabled there and remains out of scope.
 

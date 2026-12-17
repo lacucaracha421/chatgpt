@@ -223,6 +223,7 @@ fn hold_manual_workers_leave_dirty_generations_and_queues_untouched() {
             false,
             &|| Ok(status.clone()),
             false,
+            &|_| {},
         )
         .unwrap();
     assert!(!received.stopped);

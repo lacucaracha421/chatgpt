@@ -241,10 +241,21 @@ impl Library {
         status: &SyncStatus,
         restricted: bool,
     ) -> Result<AssetLaneOutcome, LibraryError> {
+        self.run_asset_lane_with_progress(status, restricted, &|_| {})
+    }
+
+    pub(super) fn run_asset_lane_with_progress(
+        &self,
+        status: &SyncStatus,
+        restricted: bool,
+        on_materialized: &(dyn Fn(&super::asset_authority::AssetProjection) + Sync),
+    ) -> Result<AssetLaneOutcome, LibraryError> {
         let Some((client, token)) = self.authority_client()? else {
             return Ok(AssetLaneOutcome::default());
         };
-        let result = self.asset_lane_with(&client, token.expose(), None, restricted, status);
+        let result = self.asset_lane_with(
+            &client, token.expose(), None, restricted, status, on_materialized,
+        );
         if matches!(result, Err(LibraryError::CloudUnauthorized)) {
             super::credential_broker::broker()
                 .invalidate(super::credential::CredentialTarget::CloudApi);
@@ -278,6 +289,7 @@ impl Library {
         publisher: Option<&str>,
         restricted: bool,
         status: &SyncStatus,
+        on_materialized: &(dyn Fn(&super::asset_authority::AssetProjection) + Sync),
     ) -> Result<AssetLaneOutcome, LibraryError> {
         let result = self.sync_assets_with_status(
             client,
@@ -286,6 +298,7 @@ impl Library {
             restricted,
             &|| Ok(status.clone()),
             true,
+            on_materialized,
         )?;
         Ok(AssetLaneOutcome {
             changed: result.applied_changes > 0 || result.materialized > 0 || result.flushed > 0,
@@ -898,6 +911,7 @@ mod tests {
                 Some("publisher-token"),
                 false,
                 &status.unwrap(),
+                &|_| {},
             )
             .unwrap();
         outcome.sent |= assets.changed;
@@ -1391,7 +1405,7 @@ mod tests {
         assert_eq!(outcome.failure, None);
         assert!(!outcome.albums && !outcome.classifications && !outcome.sent);
         let assets = library
-            .asset_lane_with(&client, TOKEN, None, false, &status.unwrap())
+            .asset_lane_with(&client, TOKEN, None, false, &status.unwrap(), &|_| {})
             .unwrap();
         assert!(assets.held && !assets.stopped);
         assert_eq!(requests.lock().unwrap().len(), 1);

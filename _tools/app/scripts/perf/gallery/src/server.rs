@@ -51,6 +51,9 @@ struct Refresh {
 
 impl Refresh {
     fn apply(&mut self, app: &Trial) {
+        if !(self.assets || self.home || self.works || self.bookmarks) {
+            return;
+        }
         if app.get_private_mode()
             || app.get_loading()
             || app.get_current() >= 0
@@ -129,6 +132,22 @@ pub fn attach(app: &Trial, root: &Path) -> Option<Arc<Editor>> {
         return Some(editor);
     };
     app.set_server_ready(true);
+    // A newly received video should not wait for two idle gallery turns.
+    // The ordinary idle worker still owns any deferred or excess work.
+    let (videos, incoming) = mpsc::sync_channel::<String>(4);
+    let (prepared, posters) = mpsc::channel();
+    let owner = editor.clone();
+    let directory = root.to_owned();
+    std::thread::spawn(move || {
+        while let Ok(id) = incoming.recv() {
+            let _ = owner.inner.prepare_one_video(&id, false);
+            if let Some(item) = crate::library::video_update(&directory, &id) {
+                if prepared.send(item).is_err() {
+                    break;
+                }
+            }
+        }
+    });
     let weak = app.as_weak();
     let timer = slint::Timer::default();
     let mut dirty = Refresh::default();
@@ -137,11 +156,20 @@ pub fn attach(app: &Trial, root: &Path) -> Option<Arc<Editor>> {
     let status = rows.clone();
     timer.start(
         slint::TimerMode::Repeated,
-        Duration::from_millis(400),
+        Duration::from_millis(100),
         move || {
             let Some(app) = weak.upgrade() else { return };
             for event in rx.try_iter() {
                 let (row, text) = match event {
+                    Event::Video(id) => {
+                        if !app.get_private_mode() && !app.get_safe_only() && app.get_auto_assets()
+                        {
+                            let _ = videos.try_send(id);
+                        }
+                        dirty.home = true;
+                        dirty.assets = true;
+                        continue;
+                    }
                     Event::Assets => {
                         dirty.home = true;
                         dirty.assets = true;
@@ -165,7 +193,17 @@ pub fn attach(app: &Trial, root: &Path) -> Option<Arc<Editor>> {
                             "연결 확인 필요"
                         },
                     ),
-                    Event::Authority(h) => (0, label(h, "연결됨")),
+                    Event::Authority(h, live) => (
+                        0,
+                        label(
+                            h,
+                            if live {
+                                "실시간 연결됨"
+                            } else {
+                                "연결됨"
+                            },
+                        ),
+                    ),
                     Event::Upload(h) => {
                         upload = h;
                         (1, label(if h == Health::Ready { media } else { h }, "자동"))
@@ -183,6 +221,15 @@ pub fn attach(app: &Trial, root: &Path) -> Option<Arc<Editor>> {
                 status.set_row_data(row, text.into());
             }
             dirty.apply(&app);
+            if !app.get_loading() && !app.get_private_mode() {
+                for item in posters.try_iter() {
+                    app.invoke_video_prepared(
+                        item.id.into(),
+                        item.preparation,
+                        item.thumbnail.to_string_lossy().as_ref().into(),
+                    );
+                }
+            }
         },
     );
     app.on_sync_now(move || {

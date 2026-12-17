@@ -611,6 +611,7 @@ pub(crate) enum Serve {
 
 #[derive(Debug, Clone)]
 pub(crate) struct Doc {
+    pub asset_cursor: Option<i64>,
     pub bindings_last: i64,
     pub captures_pending: i64,
     pub refuse_publisher: bool,
@@ -638,6 +639,13 @@ pub(crate) struct LongPollServer {
 
 fn render(doc: &Doc, publisher: bool) -> (String, String) {
     let mut body = json!({"protocolVersion":1,"active":false,"libraryId":null,"domains":[]});
+    if let Some(cursor) = doc.asset_cursor {
+        let library = "a1b2c3d4e5f60718293a4b5c6d7e8f90";
+        body["active"] = json!(true);
+        body["libraryId"] = json!(library);
+        body["domains"] = json!([{"domain":"assets", "libraryId":library,
+            "epoch":1, "contractVersion":1, "cursor":cursor}]);
+    }
     if publisher {
         body["publisherLogs"] = json!({"characterExclusions":0,"characterReviewDecisions":0,
             "similarityDecisions":0,"catalogDuplicateDecisions":0,
@@ -656,6 +664,7 @@ impl LongPollServer {
         let base = format!("http://{}/", server.server_addr());
         let state = Arc::new((
             Mutex::new(Doc {
+                asset_cursor: None,
                 bindings_last: 5,
                 captures_pending: 0,
                 refuse_publisher: false,
