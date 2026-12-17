@@ -485,6 +485,21 @@ impl Library {
             "ATTACH DATABASE ?1 AS catalog",
             [catalog_path.to_string_lossy().as_ref()],
         )?;
+        // Missing optional translations must not prevent opening a work.
+        let lookup = self.catalog_lookup().ok();
+        Self::catalog_detail_on(
+            &connection,
+            work_id,
+            lookup.as_ref().map(|l| &l.translations),
+        )
+    }
+
+    /// Read a work through an existing connection with the catalog attached.
+    pub fn catalog_detail_on(
+        connection: &Connection,
+        work_id: u64,
+        translations: Option<&BTreeMap<String, String>>,
+    ) -> Result<CatalogWorkDetail, LibraryError> {
         let detail_provider = super::catalog_provider::LEGACY_VCK_PROVIDER;
         let row = connection
             .query_row(
@@ -533,14 +548,16 @@ impl Library {
             grouped_tags.entry(namespace).or_default().push(value);
         }
 
-        // Missing optional translations must not prevent opening a work.
-        let lookup = self.catalog_lookup().ok();
         Ok(CatalogWorkDetail {
             identity: CatalogWorkIdentity::khentai(row.0 as u64),
             title: row.1,
             title_jpn: row.2,
-            thumbnail_url: validated_thumbnail_url(row.3)
-                .map(|_| format!("http://lakomics.localhost/remote-catalog-thumbnail/{}/{}", identity.provider.as_str(), row.0 as u64)),
+            thumbnail_url: validated_thumbnail_url(row.3).map(|_| {
+                format!(
+                    "http://lakomics.localhost/remote-catalog-thumbnail/{}/{}",
+                    detail_provider, row.0 as u64
+                )
+            }),
             uploader: row.4,
             category: row.5,
             posted: super::catalog_provider::normalize_optional_legacy_timestamp(row.6),
@@ -553,11 +570,18 @@ impl Library {
             tag_groups: grouped_tags
                 .into_iter()
                 .map(|(namespace, values)| {
-                    let labels = values.iter().filter_map(|value| {
-                        translated_detail_tag(&lookup.as_ref()?.translations, &namespace, value)
-                            .map(|label| (value.clone(), label))
-                    }).collect();
-                    CatalogTagGroup { namespace, values, labels }
+                    let labels = values
+                        .iter()
+                        .filter_map(|value| {
+                            translated_detail_tag(translations?, &namespace, value)
+                                .map(|label| (value.clone(), label))
+                        })
+                        .collect();
+                    CatalogTagGroup {
+                        namespace,
+                        values,
+                        labels,
+                    }
                 })
                 .collect(),
         })
