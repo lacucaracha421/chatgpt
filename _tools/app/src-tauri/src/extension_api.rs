@@ -198,10 +198,33 @@ pub(crate) fn start(app: AppHandle, state: AppState, runtime: ExtensionRuntime) 
     runtime.mark_ready(token.clone(), playback_ticket.clone());
     let _ = thread::Builder::new()
         .name("lakomics-extension-api".into())
-        .spawn(move || serve(app, server, state, token, playback_ticket));
+        .spawn(move || serve(Host::Desktop(app, state), server, token, playback_ticket));
 }
 
-fn serve(app: AppHandle, server: Server, state: AppState, token: String, playback_ticket: String) {
+use crate::library::native_sync::{PickerState, Session};
+
+#[derive(Clone)]
+enum Host {
+    Desktop(AppHandle, AppState),
+    Native(Library, Session),
+}
+
+impl Host {
+    fn stopped(&self) -> bool {
+        matches!(self, Self::Native(_, session) if session.stopped())
+    }
+}
+
+pub(crate) fn start_native(config: &Path, library: Library, session: Session) -> bool {
+    let Ok(server) = Server::http(API_ADDRESS) else { return false };
+    let Ok(token) = load_or_create_token(config) else { return false };
+    thread::Builder::new()
+        .name("lakomics-extension-api".into())
+        .spawn(move || serve(Host::Native(library, session), server, token, String::new()))
+        .is_ok()
+}
+
+fn serve(host: Host, server: Server, token: String, playback_ticket: String) {
     // 영상 수집 한 건이 수 분 걸릴 수 있으므로 처리는 병렬이어야 한다.
     // 다만 무제한 스레드 스폰은 로컬 플러드 연결이 인증 검사 선점 전에
     // 스레드·메모리를 태울 수 있게 하므로 고정 워커 풀로 상한을 둔다.
@@ -210,8 +233,7 @@ fn serve(app: AppHandle, server: Server, state: AppState, token: String, playbac
     let (sender, receiver) = std::sync::mpsc::sync_channel::<Request>(64);
     let receiver = Arc::new(Mutex::new(receiver));
     for worker in 0..8 {
-        let app = app.clone();
-        let state = state.clone();
+        let host = host.clone();
         let token = token.clone();
         let playback_ticket = playback_ticket.clone();
         let receiver = receiver.clone();
@@ -221,22 +243,29 @@ fn serve(app: AppHandle, server: Server, state: AppState, token: String, playbac
                 loop {
                     let request = { receiver.lock().unwrap_or_else(std::sync::PoisonError::into_inner).recv() };
                     let Ok(request) = request else { break };
-                    handle_request(app.clone(), request, &state, &token, &playback_ticket);
+                    if host.stopped() { break; }
+                    handle_request(&host, request, &token, &playback_ticket);
                 }
             });
     }
-    for request in server.incoming_requests() {
-        if sender.try_send(request).is_err() {
-            continue;
+    while !host.stopped() {
+        match server.recv_timeout(std::time::Duration::from_secs(1)) {
+            Ok(Some(request)) => { let _ = sender.try_send(request); }
+            Ok(None) => continue,
+            Err(_) => break,
         }
     }
 }
 
-fn handle_request(app: AppHandle, mut request: Request, state: &AppState, token: &str, playback_ticket: &str) {
+fn handle_request(host: &Host, mut request: Request, token: &str, playback_ticket: &str) {
     let method = request.method().as_str().to_owned();
     let request_url = request.url().to_owned();
     let path = request_url.split('?').next().unwrap_or(&request_url).to_owned();
     if path.starts_with("/v1/internal/playback/") {
+        let Host::Desktop(_, state) = host else {
+            let _ = request.respond(Response::empty(404));
+            return;
+        };
         let id = match accept_internal_playback_request(&method, &request_url, playback_ticket) {
             Ok(accepted) => accepted,
             Err(rejection) => { let _ = request.respond(rejection); return; }
@@ -274,13 +303,30 @@ fn handle_request(app: AppHandle, mut request: Request, state: &AppState, token:
         extension_id,
         body,
     };
-    let library = state.current_library();
+    let library = match host {
+        Host::Desktop(_, state) => state.current_library(),
+        Host::Native(library, _) => Some(library.clone()),
+    };
     let folders_requested = api_request.method == "GET" && api_request.path == "/v1/picker/folders";
     let (response, outcome) = dispatch_with_picker_context(api_request, library.as_ref(), token, || {
-        picker::read_context(&app, state.picker_privacy_gate(), library.as_ref(), folders_requested)
+        match host {
+            Host::Desktop(app, state) => picker::read_context(app, state.picker_privacy_gate(), library.as_ref(), folders_requested),
+            Host::Native(_, session) => {
+                let PickerState { privacy_mode, nsfw_filter, order_ids, pinned_ids } =
+                    (session.picker)(folders_requested).ok_or(ApiError::PickerLibraryLocked)?;
+                Ok(picker::PickerContext {
+                    privacy: picker::Privacy { privacy_mode, nsfw_filter },
+                    order_ids,
+                    pinned_ids,
+                })
+            }
+        }
     });
     if let Some(outcome) = outcome {
-        let _ = app.emit("extension://ingestion", &outcome);
+        match host {
+            Host::Desktop(app, _) => { let _ = app.emit("extension://ingestion", &outcome); }
+            Host::Native(_, session) => session.ingested(),
+        }
     }
     let _ = request.respond(response.into_tiny_http());
 }

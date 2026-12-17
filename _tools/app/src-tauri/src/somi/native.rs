@@ -12,6 +12,25 @@ use std::{
 };
 use tauri::{AppHandle, Manager};
 
+/// Only reconcile an existing signed-in profile. No webview, post read or index rebuild.
+pub(crate) fn sync_saved(
+    db: rusqlite::Connection,
+    endpoint: &str,
+    remote: &impl super::shared::Remote,
+) -> Result<Option<bool>, String> {
+    let index = super::SomiIndex { db };
+    if index.profile()?.is_none() {
+        return Ok(None);
+    }
+    let before = index.shared_cursor(endpoint)?;
+    let index = Mutex::new(index);
+    if !super::shared::reconcile(&index, endpoint, remote)? {
+        return Err("SOMI_UNAVAILABLE".into());
+    }
+    let after = super::locked(&index)?.shared_cursor(endpoint)?;
+    Ok(Some(after != before))
+}
+
 #[derive(Deserialize, Serialize)]
 pub enum SomiCommand {
     Login,

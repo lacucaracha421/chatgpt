@@ -173,6 +173,12 @@ fn open(root: &Path) -> Result<(Connection, Vec<File>), &'static str> {
 }
 
 pub(crate) fn open_database(db: &Path) -> Result<(Connection, Vec<File>), &'static str> {
+    guarded_reader(db, true)
+}
+
+// SQLite shares the first WAL mapping across the process. The editor must
+// allow WAL locks for its writers, while its own database handle stays read-only.
+fn guarded_reader(db: &Path, readonly_shm: bool) -> Result<(Connection, Vec<File>), &'static str> {
     let ext = db
         .extension()
         .and_then(|v| v.to_str())
@@ -202,7 +208,7 @@ pub(crate) fn open_database(db: &Path) -> Result<(Connection, Vec<File>), &'stat
         .replace('?', "%3F")
         .replace('#', "%23");
     let conn = Connection::open_with_flags(
-        format!("file://{escaped}?mode=ro&readonly_shm=1"),
+        format!("file://{escaped}?mode=ro&readonly_shm={}", u8::from(readonly_shm)),
         OpenFlags::SQLITE_OPEN_READ_ONLY
             | OpenFlags::SQLITE_OPEN_URI
             | OpenFlags::SQLITE_OPEN_NOFOLLOW,
@@ -389,6 +395,11 @@ pub fn saved_days(
 #[cfg(feature = "home-account")]
 pub fn account_connection(root: &Path) -> Option<(Connection, Vec<File>)> {
     open(&local_root(root).ok()?).ok()
+}
+
+#[cfg(feature = "home-account")]
+pub fn editor_connection(root: &Path) -> Option<(Connection, Vec<File>)> {
+    guarded_reader(&local_root(root).ok()?.join("library.sqlite"), false).ok()
 }
 
 pub mod attention;

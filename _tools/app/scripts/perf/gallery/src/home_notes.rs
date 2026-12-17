@@ -79,7 +79,7 @@ pub struct Editor {
 impl Editor {
     #[cfg(feature = "home-account")]
     pub(crate) fn for_assets(root: &std::path::Path) -> Option<Self> {
-        let (db, guards) = super::library::account_connection(root)?;
+        let (db, guards) = super::library::editor_connection(root)?;
         Self::from_reader(root, db, guards)
     }
 
@@ -138,7 +138,11 @@ pub fn account(
     edit: bool,
     writer: Option<std::sync::Arc<Editor>>,
 ) -> Option<Account> {
-    let (db, guards) = super::library::account_connection(root)?;
+    let (db, guards) = if edit && writer.is_none() {
+        super::library::editor_connection(root)?
+    } else {
+        super::library::account_connection(root)?
+    };
     let view = app_lib::library::home::snapshot(root, &db)?;
     let origin = edit
         .then(|| app_lib::library::home::album_origin(&db))

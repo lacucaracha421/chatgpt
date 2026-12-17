@@ -545,7 +545,7 @@ pub fn sample(app: &Trial, fixture: Option<PathBuf>, bench: bool) {
     crate::index_tree::sample(app, fixture.clone());
     super::comics::attach(app, None, false);
     super::works::attach(app, None, None);
-    super::home::attach(app, None, fixture.clone(), Default::default());
+    super::home::attach(app, None, fixture.clone(), Default::default(), None);
     find::attach(app, None, fixture.clone());
     places::attach(app, None, fixture.clone());
     let captions = Captions::new();
@@ -748,13 +748,22 @@ pub fn library_session(app: &Trial, root: PathBuf, interactive: bool) {
     } else {
         None
     };
+    // Open the shared edit session before any background catalog readers.
+    #[cfg(feature = "home-account")]
+    let writer = if interactive && app.get_server_enabled() {
+        crate::server::attach(app, &root)
+    } else {
+        None
+    };
+    #[cfg(not(feature = "home-account"))]
+    let writer = None;
     crate::index_tree::library(app, root.clone());
     app.set_library(true);
     app.set_private_mode(false);
     super::comics::attach(app, Some(root.clone()), interactive);
     super::works::attach(app, Some(root.clone()), cache);
     let references = References::default();
-    super::home::attach(app, Some(root.clone()), None, references.clone());
+    super::home::attach(app, Some(root.clone()), None, references.clone(), writer);
     find::attach(app, Some(root.clone()), None);
     places::attach(app, Some(root.clone()), None);
     bind_folders(app, root.clone());

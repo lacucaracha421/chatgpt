@@ -633,6 +633,7 @@ pub fn attach(
     root: Option<PathBuf>,
     fixture: Option<PathBuf>,
     references: crate::gallery::References,
+    writer: Option<Arc<super::home_notes::Editor>>,
 ) {
     super::home_album::attach(app, root.clone());
     super::home_review::attach(app, root.clone());
@@ -642,7 +643,7 @@ pub fn attach(
     } else {
         calendar::sample_date(0)
     };
-    let asset_writer = Rc::new(RefCell::new(None));
+    let asset_writer = Rc::new(RefCell::new(writer));
     let state = Rc::new(RefCell::new(State {
         notes: Notes::new(root.is_none()),
         scratch: None,

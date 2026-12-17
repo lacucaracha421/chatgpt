@@ -83,8 +83,8 @@ to switch editions in the current list without changing the stored
 representative. With `--edit-manga` in interactive
 library mode, the cover corner and details can add or remove the exact
 catalog edition using the desktop bookmark transaction and outbox. The
-flag is independent of asset editing. No background cloud flush is started
-by this view. Library checks never enable edits.
+flag is independent of asset editing. The optional PC sync session below
+drains the outbox. Library checks never enable edits.
 
 Open a catalog or local title and choose 읽기 or press Enter. The catalog
 reader uses existing page files first, then the desktop resolver and its
@@ -123,12 +123,13 @@ The interactive PC build starts its own executable with `--somi-worker`
 on demand. This internal mode runs the existing Kone transport and Somi
 index in their Tauri event loop. The UI exchanges commands, bounded metadata
 and image bytes over inherited pipes. Cookies and signed URLs stay in the
-worker. The parent never needs a TCP listener or a browser profile copy.
+worker. Board access requires neither a TCP listener nor a profile copy.
 Interactive operations can refresh board entries, availability, thumbnail
 files and page counts. With `--edit-manga`, turning to a successfully
 decoded page saves the reading position and the bookmark controls update
 the desktop Somi index. The standalone worker has no active cloud library.
-The desktop's regular reconciliation handles pending local changes.
+When PC sync is enabled, the parent reconciles saved posts and reading
+positions for the existing signed-in profile. This does not open posts.
 
 Set `LAKOMICS_CHECK_MANGA=1` for the full build's hidden `--library-check`
 to exercise the installed catalog, saved works and local series. It uses
@@ -592,7 +593,31 @@ also offers folder moves and artist assignment. Search the destination list,
 select a row, then confirm. A folder move replaces existing folder links.
 For multiple characters the first determines the series folder. The
 desktop library validates the operation and queues applicable changes
-for later sync. This pilot does not start a catalog sync service.
+for later sync.
+
+### PC sync and Companion
+
+For an authorized, writable library, add `--sync-server` after the library
+path alongside `--edit-assets`. Without both flags, fixture runs, library
+checks and regular read-only sessions never start these services.
+
+```powershell
+& .\target\release\gallery-native.exe --library $root --edit-assets --edit-manga --edit-memos --sync-server
+```
+
+This can immediately send pending changes, including trash moves, and
+apply remote updates. It uses the existing PC settings, credentials and
+sync holds. It handles incremental uploads, incoming captures, metadata,
+albums, classifications, collections, catalog bookmarks, pins and Somi
+state. It does not initiate a historical backfill. The encrypted notes
+and finance vault still requires confirmation of its server in Home.
+
+Companion uses the same paired key and loopback address
+(`127.0.0.1:32145`). The picker reads the window's privacy and rating
+filters on demand and stays locked if the window cannot answer. Close
+other desktop instances before opening the library. Use 상태 to check
+the server and local listener separately or choose 지금 동기화 to retry.
+A listening PC does not establish that a browser is paired.
 
 Port only features that are enabled in the original PC app. Natural language
 image search is disabled there and remains out of scope.

@@ -139,6 +139,7 @@ mod linux_fs;
 pub(crate) mod notes;
 pub use notes::home;
 mod home_editor;
+pub mod native_sync;
 pub use home_editor::MemoEditor;
 mod home_demo;
 pub use home_demo::DemoNotes;

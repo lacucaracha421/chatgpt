@@ -3,6 +3,8 @@
 mod audio;
 #[cfg(feature = "home-account")]
 mod background;
+#[cfg(feature = "home-account")]
+mod server;
 mod bench;
 mod calendar;
 mod comics;
@@ -128,11 +130,15 @@ fn main() -> Result<(), slint::PlatformError> {
             if flag == "--edit-manga" {
                 app.global::<Comics>().set_editable(writable);
             }
+            if flag == "--sync-server" {
+                app.set_server_enabled(writable);
+            }
             if flag == "--edit-assets" {
                 app.set_allow_asset_edit(writable);
             }
         }
         app.set_auto_assets(writable && app.get_allow_asset_edit());
+        app.set_server_enabled(app.get_server_enabled() && app.get_allow_asset_edit());
         #[cfg(windows)]
         let _playback = video::attach(&app, None, decoder);
         return live::run(&app, root, mode == Some("--library-check"));
