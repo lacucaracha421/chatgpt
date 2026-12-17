@@ -165,8 +165,15 @@ export component Trial inherits Window {
     out property <float> work-zoom: work-view.magnification;
     out property <bool> work-focus: work-view.focused;
     in property <image> work-turned;
+    in property <float> work-turn-scale: 1;
     out property <float> work-opening: work-view.opening;
     callback turn-work(float,float);
+    callback case-drag(float,float);
+    callback case-begin(bool,bool);
+    callback case-fold(float);
+    callback case-front();
+    out property <bool> work-straight: work-view.straight;
+    out property <bool> work-physical: shelf.physical;
     callback book-volume(int);
     callback strip-range(int,int);
     callback book-layout(float,float,int,int);
@@ -1107,7 +1114,9 @@ export component Trial inherits Window {
             if home-open {home-action(HomeAction.refresh,"",0);}
         }
     }
-    public function navigate-back() {
+    public function navigate-back() {back-action(false);}
+    public function mouse-back() {back-action(true);}
+    function back-action(mouse:bool) {
         if drop-open && cleanup-page!=0 {clear-drop();return;}
         if more-menu {more-menu=false;keys.focus();return;}
         if cleanup-page!=0 {
@@ -1136,7 +1145,10 @@ export component Trial inherits Window {
         if Board.confirm {Board.confirm = false;return;}
         if board-open { if !private-mode {Board.back();} return; }
         if (find-open) { dismiss-find(); }
-        else if (work-dialog) {if !work-view.close-cover() {close-work();}}
+        else if (work-dialog) {
+            if mouse && work-view.case-open && !work-view.enlarged {close-work();}
+            else if !work-view.close-cover() {close-work();}
+        }
         else if (works-open) {
             if !schedule.close() && !shelf.close-menu() && !private-mode {leave-works();}
             keys.focus();
@@ -2242,8 +2254,12 @@ export component Trial inherits Window {
         visible: root.work-dialog && !root.private-mode && !root.work-failed;
         works: root.work-rows; index: root.work-index; category: root.work-category;
         info: root.work-info; loading: root.work-cover-loading || root.work-info.title == "";
-        turned: root.work-turned;
+        turned: root.work-turned; turn-scale: root.work-turn-scale;
         turn(angle,opening) => {root.turn-work(angle,opening);}
+        case-drag(dx,dy) => {root.case-drag(dx,dy);}
+        case-begin(open,save) => {root.case-begin(open,save);}
+        case-fold(k) => {root.case-fold(k);}
+        case-front => {root.case-front();}
         volume(index) => {root.book-volume(index);}
         volumes: root.book-strip;
         strip-range(first,last) => {root.strip-range(first,last);}

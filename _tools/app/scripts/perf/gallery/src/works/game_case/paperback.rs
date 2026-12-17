@@ -45,12 +45,14 @@ pub(crate) fn draw(
     let d = (spine.width() as f32 / spine.height() as f32).clamp(0.042, 0.15) * 0.5;
     let height = (resolution as f32 / w.max(1.)) as u32;
     let open = opening.clamp(0., 1.);
-    let mut frame = Frame::new(Shell::PlayStation, w * 0.5, angle, height, 0.);
+    let pitch = -(angle.to_radians().sin().abs() * 0.18 + open * 0.11);
+    let rotation = super::Rotation::view(angle, pitch.to_degrees());
+    let mut frame = Frame::new(Shell::PlayStation, w * 0.5, rotation, height, 0.);
+    frame.height = height;
     frame.tint = [249., 246., 237.];
     let camera = &mut frame.camera;
     camera.joint = Joint::new(0., 0., 0., 0.);
     camera.distance = 8. * w.max(1.) + 4. * open;
-    camera.pitch = (-(camera.yaw.0.abs() * 0.18 + open * 0.11)).sin_cos();
     camera.scale = 1.;
     camera.offset = [0.; 2];
     // Use the same sections for the silhouette and the texture. Keep both

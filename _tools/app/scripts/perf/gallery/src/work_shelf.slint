@@ -115,7 +115,7 @@ export component WorkShelf inherits Rectangle {
     private property <ShelfView> films: {shelf: false, density: 8};
     private property <ShelfView> av: {shelf: true, density: 8};
     private property <ShelfView> view: category == 1 ? manga : category == 2 ? games : category == 3 ? films : category == 4 ? av : mixed;
-    private property <bool> physical: view.shelf;
+    out property <bool> physical: view.shelf;
     private property <bool> by-device: true;
     out property <bool> grouped: physical && category == 2 && by-device;
     private property <[string]> names: ["전체","만화","게임","영화","AV"];

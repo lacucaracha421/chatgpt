@@ -174,6 +174,12 @@ async fn compare(app: &Trial, folder: &std::path::Path) {
         wait("reference work", || !app.get_work_cover_loading()).await;
         delay(150).await;
         shot("collection-detail");
+        click(
+            app,
+            width as f32 - 140.,
+            height as f32 - 30.,
+            PointerEventButton::Left,
+        );
         click(app, 164., height as f32 - 64., PointerEventButton::Left);
         assert_eq!(app.get_work_index(), 1);
         app.invoke_navigate_back();
@@ -254,7 +260,14 @@ pub fn run(app: &Trial, folder: PathBuf) {
         })
         .await;
         let moving = app.get_work_turned().size();
-        assert_eq!(moving.height, game.projected.size().height);
+        // The canvas can grow around a tilted package. Its pixel density
+        // must stay at the full front-view resolution throughout the drag.
+        let nominal = game.straight.size().height;
+        assert!(moving.height >= nominal);
+        assert_eq!(
+            (moving.height as f32 / app.get_work_turn_scale()).round() as u32,
+            nominal
+        );
         capture(app, &folder.join("case-drag.jpg"));
         window.dispatch_event(WindowEvent::PointerReleased {
             position: end,
@@ -297,9 +310,19 @@ pub fn run(app: &Trial, folder: PathBuf) {
         wait("open disc case", opened).await;
         delay(120).await;
         capture(app, &folder.join("case-disc.jpg"));
-        click(app, 490., 310., Left);
-        wait("close disc case", || app.get_work_opening() == 0.).await;
-        app.invoke_navigate_back();
+        // Turn the open package over vertically. Its spine should stay in
+        // the same place. Back from the open case returns to the list.
+        let inside = app.get_work_turned();
+        drag_folder(app, (490., 240.), (490., 540.), false).await;
+        delay(100).await;
+        assert_eq!(app.get_work_opening(), 1.);
+        assert!(app.get_work_turned() != inside);
+        capture(app, &folder.join("case-inverted.jpg"));
+        back(app).await;
+        wait("back from open disc case", || {
+            !app.get_work_dialog() && app.get_works_open()
+        })
+        .await;
         click(app, 1102., 26., Left);
         assert!(app.get_work_menu());
         click(app, 915., 169., Left);
@@ -346,7 +369,12 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert_eq!(app.get_work_info().dates.row_count(), 3);
         assert!(!app.get_work_strip_open());
         capture(app, &folder.join("work-detail.jpg"));
-        click(app, app.get_view_width() - 278., 26., Left);
+        click(
+            app,
+            app.get_view_width() - 150.,
+            app.get_view_height() - 30.,
+            Left,
+        );
         wait("sibling covers", || {
             app.get_work_strip_open()
                 && app.get_book_strip().row_count() == 3
@@ -360,7 +388,12 @@ pub fn run(app: &Trial, folder: PathBuf) {
         .await;
         assert_eq!(app.get_work_index(), 0);
         capture(app, &folder.join("manga-strip.jpg"));
-        click(app, app.get_view_width() - 278., 26., Left);
+        click(
+            app,
+            app.get_view_width() - 150.,
+            app.get_view_height() - 30.,
+            Left,
+        );
         let start = LogicalPosition::new(490., 295.);
         let end = LogicalPosition::new(604., 295.);
         for event in [
@@ -435,7 +468,12 @@ pub fn run(app: &Trial, folder: PathBuf) {
         })
         .await;
         assert!(!app.get_work_strip_open());
-        click(app, app.get_view_width() - 278., 26., Left);
+        click(
+            app,
+            app.get_view_width() - 150.,
+            app.get_view_height() - 30.,
+            Left,
+        );
         wait("first printing", || {
             app.get_book_strip()
                 .iter()

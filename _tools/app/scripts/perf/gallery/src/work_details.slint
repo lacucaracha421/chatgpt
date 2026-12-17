@@ -28,7 +28,16 @@ export component WorkDetails inherits Rectangle {
     out property <bool> focused;
     out property <bool> info-open: true;
     in property <image> turned;
+    in property <float> turn-scale;
     callback turn(float,float);
+    callback case-drag(float,float);
+    callback case-begin(bool,bool);
+    callback case-fold(float);
+    callback case-front();
+    out property <bool> case-open: packaged && (opened || fold.running);
+    private property <bool> aligned;
+    private property <bool> saved-aligned;
+    out property <bool> straight: opening == 0 && (packaged ? aligned : angle == 0);
     callback case-sound(bool);
     private property <bool> pending-click;
     out property <float> opening;
@@ -55,6 +64,10 @@ export component WorkDetails inherits Rectangle {
             opening = opened ? 1 : 0;
             rotation = opened ? -10 : saved-angle;
         }
+        if packaged {
+            case-fold(k);
+            aligned = !opened && t >= 1 && saved-aligned;
+        }
         turn(rotation,opening);
     }
     fold := Timer {
@@ -64,7 +77,8 @@ export component WorkDetails inherits Rectangle {
     function toggle-case() {
         if !can-turn || !has-cover || (book && loading) {return;}
         let now = angle;
-        if !opened && !fold.running { saved-angle = now; }
+        if !opened && !fold.running { saved-angle = now; saved-aligned = aligned; }
+        if packaged {case-begin(!opened,!opened && !fold.running);}
         from-angle = now;
         from-open = opening;
         initial = false;
@@ -97,8 +111,8 @@ export component WorkDetails inherits Rectangle {
     private property <length> bar-height: 56px;
     private property <length> stage-top: focused ? 0px : bar-height;
     private property <bool> original-title: info.facts.length > 0 && info.facts[0].label == "원제";
-    private property <image> face: opening == 0 && angle == 0 && info.straight.width > 0 ? info.straight
-        : !can-turn || (opening == 0 && angle == 0) ? info.cover
+    private property <image> face: straight && info.straight.width > 0 ? info.straight
+        : !can-turn || straight ? info.cover
         : !initial && turned.width > 0 ? turned
         : can-turn && info.projected.width > 0 ? info.projected : info.cover;
     changed visible => {
@@ -111,7 +125,7 @@ export component WorkDetails inherits Rectangle {
     }
     in property <bool> loading;
     changed loading => {
-        if !loading && self.visible && !initial && (rotation != 0 || opened) && has-cover {
+        if !loading && self.visible && !initial && !straight && has-cover {
             turn(rotation,opening);
         }
     }
@@ -149,7 +163,7 @@ export component WorkDetails inherits Rectangle {
         dy = 0px;
         return true;
     }
-    // Back closes one layer at a time, including the native mouse Back path.
+    // Escape and ordinary Back close one layer at a time.
     public function close-cover() -> bool {
         if close-original() { return true; }
         if opened {toggle-case(); return true;}
@@ -163,6 +177,7 @@ export component WorkDetails inherits Rectangle {
         opening = 0;
         opened = false;
         initial = true;
+        aligned = false;
         rotation = 0;
         magnification = 1;
         more = false;
@@ -175,6 +190,7 @@ export component WorkDetails inherits Rectangle {
         initial = false;
         magnification = 1;
         if pending-click { pending-click = false; case-sound(false); }
+        if packaged {case-front(); aligned = true;}
         turn(0,opening);
     }
     function go-back() { if !close-cover() { dismiss(); } }
@@ -213,48 +229,41 @@ export component WorkDetails inherits Rectangle {
         TouchArea { scroll-event(_) => {return accept;} }
         if !root.focused: Rectangle {
             y: 0px; height: root.bar-height;
-            WindowMoveArea { x: 0px; y: 0px; width: parent.width - (root.book ? 548px : 448px); height: parent.height; }
+            WindowMoveArea { x: 0px; y: 0px; width: parent.width - (root.book ? 508px : 448px); height: parent.height; }
             Action {
                 x: 16px; width: 36px; height: 36px;
                 label: "목록으로"; icon-only: true; icon: "M8 2L2 8L8 14M2 8H15";
                 trigger => {root.dismiss();} shortcut(e) => {root.key(e.text)}
             }
             Text {
-                x: 56px; y: root.packaged ? 17px : 7px; height: 21px; width: parent.width - (root.book ? 616px : 516px);
+                x: 56px; y: root.packaged ? 17px : 7px; height: 21px; width: parent.width - (root.book ? 576px : 516px);
                 text: root.info.title; font-weight: 600; color: Graphite.ink; font-size: Graphite.body;
                 vertical-alignment: center; overflow: elide;
             }
             if !root.packaged: Text {
-                x: 56px; y: 29px; height: 18px; width: parent.width - (root.book ? 616px : 516px);
+                x: 56px; y: 29px; height: 18px; width: parent.width - (root.book ? 576px : 516px);
                 text: root.info.subtitle != "" ? root.info.subtitle : root.info.kind;
                 color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center; overflow: elide;
             }
             if root.book: Action {
-                x: parent.width - 538px; width: 94px; height: Graphite.row-height;
+                x: parent.width - 498px; width: 94px; height: Graphite.row-height;
                 label: root.opened ? "덮기" : "펼치기";
                 icon: "M1 3Q4 1 8 3Q12 1 15 3V14Q12 12 8 14Q4 12 1 14Z M8 3V14";
                 enabled: root.has-cover && !root.loading;
                 trigger => {root.toggle-case();} shortcut(e) => {root.key(e.text)}
             }
             Action {
-                x: parent.width - 440px; width: 100px; height: Graphite.row-height;
+                x: parent.width - 400px; width: 100px; height: Graphite.row-height;
                 label: root.can-turn ? "정면으로" : "크기 초기화";
                 icon: "M14 7A6 6 0 1 0 13 12 M14 2V7H9";
                 enabled: root.has-cover || root.loading; busy: !root.has-cover;
                 trigger => {root.front();} shortcut(e) => {root.key(e.text)}
             }
             Action {
-                x: parent.width - 336px; width: 36px; height: 36px;
+                x: parent.width - 296px; width: 36px; height: 36px;
                 enabled: root.has-cover || root.loading; busy: !root.has-cover;
                 label: "표지 확대"; icon-only: true; icon: "M11.5 6.5A5 5 0 1 0 1.5 6.5A5 5 0 1 0 11.5 6.5M10 10L15 15M4 6.5H9M6.5 4V9";
                 trigger => {root.enlarge();} shortcut(e) => {root.key(e.text)}
-            }
-            if root.has-shelf: Action {
-                x: parent.width - 296px; width: 36px; height: 36px;
-                label: root.book ? root.shelf-open ? "권별 선반 숨기기" : "권별 선반 보기" : root.shelf-open ? "작품 선반 숨기기" : "작품 선반 보기"; icon-only: true;
-                icon: "M2 2H6V14H2Z M6 2H10V14H6 M11 3L14 2L16 13L13 14Z";
-                checkable: true; active: root.shelf-open;
-                trigger => {root.shelf-open = !root.shelf-open;} shortcut(e) => {root.key(e.text)}
             }
             SegmentTrack {
                 x: parent.width - 248px; width: 154px; framed: true;
@@ -293,8 +302,14 @@ export component WorkDetails inherits Rectangle {
             }
             // Fit once to the front. The physical height remains stable throughout a turn.
             private property <float> front-ratio: root.info.cover.width / max(1,root.info.cover.height);
-            private property <float> fit-ratio: root.can-turn ? max(front-ratio*(1+root.opening)+0.08,root.face.width/max(1,root.face.height)) : front-ratio;
-            private property <length> art-height: min(self.height * 0.75, (self.width - 104px) / max(0.01, fit-ratio)) * root.magnification;
+            private property <float> fit-ratio: root.packaged ? front-ratio*(1+root.opening)+0.08
+                : root.book ? max(front-ratio*(1+root.opening)+0.08,root.face.width/max(1,root.face.height)) : front-ratio;
+            private property <float> bounds: !root.packaged || root.straight ? 1
+                : !root.initial && root.turned.width > 0 ? root.turn-scale
+                : root.info.straight.height > 0 ? root.face.height/root.info.straight.height : 1;
+            private property <length> nominal: min(self.height * 0.75, (self.width - 104px) / max(0.01, fit-ratio));
+            private property <length> art-height: min(nominal * bounds, self.height * 0.96,
+                (self.width - 24px) * max(1,root.face.height) / max(1,root.face.width)) * root.magnification;
             private property <length> art-width: art-height * root.face.width / max(1,root.face.height);
             if root.has-cover: Rectangle {
                 height: stage.art-height; width: stage.art-width;
@@ -320,6 +335,9 @@ export component WorkDetails inherits Rectangle {
             TouchArea {
                 enabled: root.has-cover;
                 private property <length> start;
+                private property <length> start-y;
+                private property <length> last-x;
+                private property <length> last-y;
                 private property <float> start-angle;
                 private property <bool> dragged;
                 mouse-cursor: root.can-turn ? self.pressed ? grabbing : grab : pointer;
@@ -328,6 +346,9 @@ export component WorkDetails inherits Rectangle {
                 pointer-event(e) => {
                     if e.kind == PointerEventKind.down && e.button == PointerEventButton.left {
                         start = self.mouse-x;
+                        start-y = self.mouse-y;
+                        last-x = start;
+                        last-y = start-y;
                         start-angle = root.angle;
                         dragged = false;
                     } else if e.kind == PointerEventKind.cancel {
@@ -336,10 +357,17 @@ export component WorkDetails inherits Rectangle {
                 }
                 moved => {
                     let distance = self.mouse-x - start;
-                    if self.pressed && root.can-turn && !fold.running && (dragged || abs(distance) >= (root.packaged ? 4px : 5px)) {
+                    let movement = root.packaged ? max(abs(distance),abs(self.mouse-y - start-y)) : abs(distance);
+                    if self.pressed && root.can-turn && !fold.running && (dragged || movement >= (root.packaged ? 4px : 5px)) {
                         dragged = true;
                         let degrees = root.wrap-angle(start-angle + distance / 1px * 0.6);
-                        if root.angle != degrees {
+                        if root.packaged || root.angle != degrees {
+                            if root.packaged {
+                                root.case-drag((self.mouse-x - last-x) / 1px * 0.6,(self.mouse-y - last-y) / 1px * 0.6);
+                                last-x = self.mouse-x;
+                                last-y = self.mouse-y;
+                                root.aligned = false;
+                            }
                             root.initial = false;
                             root.rotation = degrees;
                             root.turn(degrees,root.opening);
@@ -404,9 +432,22 @@ export component WorkDetails inherits Rectangle {
                 shortcut(e) => {root.key(e.text)}
             }
         }
+        if root.has-shelf && root.info-open && !root.focused: Rectangle {
+            x: stage.width; width: root.dock; height: 60px; y: parent.height - self.height;
+            background: Graphite.panel;
+            Rectangle {x: 0px; width: 1px; background: Graphite.border;}
+            Rectangle {y: 0px; height: 1px; background: Graphite.border;}
+            Action {
+                x: root.inset; width: parent.width - 2 * root.inset; height: Graphite.row-height;
+                label: root.book ? root.shelf-open ? "권별 선반 숨기기" : "권별 선반 보기" : root.shelf-open ? "작품 선반 숨기기" : "작품 선반 보기";
+                icon: "M2 2H6V14H2Z M6 2H10V14H6 M11 3L14 2L16 13L13 14Z";
+                checkable: true; active: root.shelf-open;
+                trigger => {root.shelf-open = !root.shelf-open;} shortcut(e) => {root.key(e.text)}
+            }
+        }
         viewport := Rectangle {
             visible: root.info-open && !root.focused;
-            x: stage.width; y: stage.y; width: root.dock; height: parent.height - self.y;
+            x: stage.width; y: stage.y; width: root.dock; height: parent.height - self.y - (root.has-shelf ? 60px : 0px);
             clip: true; background: Graphite.panel;
             Rectangle {x: 0px; width: 1px; background: Graphite.border;}
             TouchArea {

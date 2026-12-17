@@ -86,7 +86,7 @@ pub fn event(app: &Trial, event: &WindowEvent) -> EventResult {
     } = event
     {
         if *state == ElementState::Released {
-            app.invoke_navigate_back();
+            app.invoke_mouse_back();
         }
         return EventResult::PreventDefault;
     }

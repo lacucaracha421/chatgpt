@@ -3,6 +3,8 @@
 use super::Pixels;
 use rayon::prelude::*;
 mod inside;
+mod orbit;
+pub(super) use orbit::{Orbit, Rotation};
 mod paperback;
 pub(super) use paperback::draw as book;
 pub(super) use print::{book_back, book_spine, title_spread};
@@ -129,7 +131,7 @@ struct Camera {
     center_x: f32,
     joint: Joint,
     yaw: (f32, f32),
-    pitch: (f32, f32),
+    axes: [[f32; 3]; 3],
     distance: f32,
     scale: f32,
     offset: [f32; 2],
@@ -137,10 +139,7 @@ struct Camera {
 
 impl Camera {
     fn rotate(&self, [x, y, z]: [f32; 3]) -> [f32; 3] {
-        let (s, c) = self.yaw;
-        let (sp, cp) = self.pitch;
-        let depth = c * z - s * x;
-        [c * x + s * z, cp * y - sp * depth, sp * y + cp * depth]
+        self.axes.map(|[a, b, c]| a * x + b * y + c * z)
     }
 
     fn point(&self, pos: [f32; 3], normal: [f32; 3], ambient: f32) -> Vertex {
@@ -196,22 +195,18 @@ enum Surface<'a> {
 }
 
 impl<'a> Frame<'a> {
-    fn new(shell: Shell, half: f32, angle: f32, height: u32, opening: f32) -> Self {
+    fn new(shell: Shell, half: f32, rotation: Rotation, height: u32, opening: f32) -> Self {
         let d = shell.depth() * 0.5;
         let turn = FRAC_PI_2 * opening;
         let base = Joint::new(0., half, 2. * d, 0.);
         let lid = Joint::new(turn, half, 2. * d, -2. * turn);
-        let yaw = angle.to_radians().sin_cos();
-        // Keep the axis in the middle of the package, including the unfolded lid.
-        // A smooth tilt avoids a sudden direction change at the front and rear.
-        let slope = (yaw.0 * 5.).powi(2);
+        let axes = rotation.axes();
         let mut camera = Camera {
             center_x: -(half + d) * opening * opening * (3. - 2. * opening),
             joint: base,
-            yaw,
-            pitch: (-11. * slope / (1. + slope) * (1. - 0.6 * opening))
-                .to_radians()
-                .sin_cos(),
+            // The depth coefficients also tell which side of each panel faces us.
+            yaw: (-axes[2][0], axes[2][2]),
+            axes,
             distance: (9.0 + 9.0 * opening) * (2. * half).max(1.),
             scale: 1.,
             offset: [0.; 2],
@@ -232,12 +227,13 @@ impl<'a> Frame<'a> {
             }
         }
         camera.joint = base;
-        camera.scale = (height as f32 - 2.) / (bottom - top);
-        let width = ((right - left) * camera.scale).ceil() as usize + 2;
-        camera.offset = [
-            width as f32 * 0.5 - (left + right) * camera.scale * 0.5,
-            1. - top * camera.scale,
-        ];
+        // Fix magnification and the pivot. Cropping to the rotated bounds and
+        // refitting each frame made thin edges swell and the case lurch.
+        camera.scale = (height as f32 - 2.) * camera.distance * 0.94;
+        let extent = |radius: f32| (2. * radius * camera.scale).ceil() as usize + 4;
+        let width = extent(right.max(-left));
+        let height = height.max(extent(bottom.max(-top)) as u32);
+        camera.offset = [width as f32 * 0.5, height as f32 * 0.5];
         Self {
             camera,
             width,
@@ -720,14 +716,15 @@ pub(super) fn render(
     angle: f32,
     resolution: u32,
 ) -> Pixels {
-    pose(cover, spine, shell, angle, resolution, 0., None)
+    let rotation = Rotation::view(angle, if angle == 0. { 0. } else { -9.5 });
+    pose(cover, spine, shell, rotation, resolution, 0., None)
 }
 
 pub(super) fn pose(
     cover: &Pixels,
     spine: &Pixels,
     shell: Shell,
-    angle: f32,
+    rotation: Rotation,
     resolution: u32,
     opening: f32,
     prints: Option<&Inserts>,
@@ -740,7 +737,7 @@ pub(super) fn pose(
     let d = 0.5 * shell.depth();
     let turn = opening * FRAC_PI_2;
     let height = (resolution as f32 / ratio.max(1.)).max(8.) as u32;
-    let mut frame = Frame::new(shell, half, angle, height, opening);
+    let mut frame = Frame::new(shell, half, rotation, height, opening);
     let open = opening > 0.;
     frame.tray(half, d, -1., open);
     if let Some(art) = prints {
@@ -759,7 +756,7 @@ pub(super) fn pose(
     }
     frame.camera.joint = Joint::new(turn, half, 2. * d, -2. * turn);
     frame.tray(half, d, 1., open);
-    let front = (angle.to_radians() - 2. * turn).cos();
+    let front = frame.camera.rotate(frame.camera.joint.rotate([0., 0., 1.]))[2];
     if open && front < 0.2 {
         if let Some(art) = prints {
             frame.wrap(half, d, shell, &art.spread, true);

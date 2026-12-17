@@ -170,14 +170,16 @@ search results opens its details. In Home, choose a release in the day
 panel and then 작품 정보 to see that work.
 
 Click a tile to open the full work view. Each viewer opens with the
-bottom shelf collapsed. The books icon in the toolbar toggles it. The
-manga shelf shows covers from the current work and edition. Other shelves
-show nearby works. Left and Right move between works unless the manga
-cover shelf is open, in which case they move between volumes. The
-information panel hides summaries whose letters are mostly ASCII Latin.
+bottom shelf collapsed. Use the button at the foot of the information
+panel to show or hide it. The manga shelf shows covers from the current
+work and edition. Other shelves show nearby works. Left and Right move
+between works unless the manga cover shelf is open, in which case they
+move between volumes. The information panel hides summaries whose letters
+are mostly ASCII Latin.
 Stored descriptions and jacket artwork remain unchanged.
-Drag the active book or case horizontally to turn it. Click a case to open
-it. Nintendo games use the red cartridge case. Other games and AV use the
+Drag a book horizontally to turn it. Drag a game or AV case in any
+direction to rotate it, even when open. Click the case to open or close it.
+Nintendo games use the red cartridge case. Other games and AV use the
 blue disc case. The liner uses a center crop across both panels and the
 spine, preferring alternate local artwork over the backdrop. Use the wheel
 to zoom from 0.6× to 2.5×. Choose 정면으로 or press 0 to restore the front
@@ -188,7 +190,9 @@ For a closed book or film, click the cover to enlarge it, then zoom and drag to 
 For manga, drag through a full turn or press 펼치기 or Space to open the
 book. Click the open spread or press Space to close it. Use the arrows beside
 the volume number in 작품 정보 to switch volumes without leaving the work.
-Escape and mouse Back dismiss one layer at a time. Selecting a
+With a case open, mouse Back returns directly to the collection or
+the screen that opened it. Escape folds the case first. An enlarged
+image still closes before the viewer. Selecting a
 release date opens that day on Home. F8 clears the collection and detail
 models and cancels pending covers.
 
