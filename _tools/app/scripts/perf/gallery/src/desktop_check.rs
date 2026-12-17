@@ -917,6 +917,8 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert!(!app.get_cards_open());
         click(app, 72., 233., Left);
         assert!(app.get_release_open() && releases.get_books());
+        // Turning off new-volume alerts hides the work even with a recent unread notice.
+        assert!(releases.get_cards().iter().all(|r| r.id != "muted"));
         wait("new volume covers", || {
             releases.get_cards().row_count() > 0
                 && releases

@@ -231,18 +231,14 @@ pub(super) fn books(raw: &Value, today: NaiveDate) -> Data {
         inbox.entry(text(&e["collectionId"])).or_default().push(e);
     }
     for b in rows(&raw["board"]) {
+        if b["releaseWatch"]["enabled"] != true {
+            continue;
+        }
         let id = text(&b["collectionId"]);
         let Some(title) = raw["names"][&id].as_str() else {
             continue;
         };
-        let watched = b["releaseWatch"]["enabled"] == true;
-        let mut events = inbox.remove(&id).unwrap_or_default();
-        if !watched {
-            events.retain(|e| {
-                day(&e["event"]["detectedAt"])
-                    .is_some_and(|d| (0..=30).contains(&(today - d).num_days()))
-            });
-        }
+        let events = inbox.remove(&id).unwrap_or_default();
         let note = events
             .iter()
             .map(|e| {
@@ -262,11 +258,7 @@ pub(super) fn books(raw: &Value, today: NaiveDate) -> Data {
             id: id.clone(),
             title: title.into(),
             note,
-            events: events
-                .iter()
-                .filter(|_| watched)
-                .map(|e| text(&e["event"]["id"]))
-                .collect(),
+            events: events.iter().map(|e| text(&e["event"]["id"])).collect(),
             ..Default::default()
         };
         let owned = |edition: Option<i64>| {
@@ -279,139 +271,129 @@ pub(super) fn books(raw: &Value, today: NaiveDate) -> Data {
         let kr = &schedule["kakao"];
         let jp = &schedule["mangadex"];
         let start = data.items.len();
-        if watched {
-            for (i, v) in [kr, jp].iter().enumerate() {
-                data.checked[i] = data.checked[i].clone().max(text(&v["checkedAt"]));
+        for (i, v) in [kr, jp].iter().enumerate() {
+            data.checked[i] = data.checked[i].clone().max(text(&v["checkedAt"]));
+        }
+        let mut released = BTreeSet::new();
+        let mut pending = vec![];
+        let mut latest = None;
+        let count = owned(kr["editionIndex"].as_i64());
+        let mut last_kr = None;
+        for volume in rows(&kr["volumes"]) {
+            let Some(n) = volume["volumeNumber"].as_i64() else {
+                continue;
+            };
+            last_kr = last_kr.max(Some(n));
+            if n <= count.unwrap_or(0) {
+                continue;
             }
-            let mut released = BTreeSet::new();
-            let mut pending = vec![];
-            let mut latest = None;
-            let count = owned(kr["editionIndex"].as_i64());
-            let mut last_kr = None;
-            for volume in rows(&kr["volumes"]) {
-                let Some(n) = volume["volumeNumber"].as_i64() else {
-                    continue;
-                };
-                last_kr = last_kr.max(Some(n));
-                if n <= count.unwrap_or(0) {
-                    continue;
-                }
-                let date = day(&volume["date"]);
-                if date.map_or(volume["status"] == "released", |d| d <= today) {
-                    released.insert(n);
-                    latest = latest.max(date);
+            let date = day(&volume["date"]);
+            if date.map_or(volume["status"] == "released", |d| d <= today) {
+                released.insert(n);
+                latest = latest.max(date);
+            } else {
+                pending.push((date, n, volume["status"] == "upcoming"));
+            }
+        }
+        pending.sort_by_key(|(d, n, _)| (d.is_none(), *d, *n));
+        if !released.is_empty() || !pending.is_empty() {
+            let mut row = base.clone();
+            row.subtitle = count
+                .map(|n| format!("{n}권 소장"))
+                .unwrap_or_else(|| "소장 기록 없음".into());
+            row.info = ranges(&released);
+            row.available = released.iter().map(|&v| v as i32).collect();
+            for (date, number, upcoming) in &pending {
+                if date.is_some() || *upcoming {
+                    row.announced.push(*number as i32);
                 } else {
-                    pending.push((date, n, volume["status"] == "upcoming"));
+                    row.undated.push(*number as i32);
                 }
             }
-            pending.sort_by_key(|(d, n, _)| (d.is_none(), *d, *n));
-            if !released.is_empty() || !pending.is_empty() {
-                let mut row = base.clone();
-                row.subtitle = count
-                    .map(|n| format!("{n}권 소장"))
-                    .unwrap_or_else(|| "소장 기록 없음".into());
-                row.info = ranges(&released);
-                row.available = released.iter().map(|&v| v as i32).collect();
-                for (date, number, upcoming) in &pending {
-                    if date.is_some() || *upcoming {
-                        row.announced.push(*number as i32);
-                    } else {
-                        row.undated.push(*number as i32);
-                    }
-                }
-                if !pending.is_empty() || !row.events.is_empty() {
-                    let mut details = pending
-                        .iter()
-                        .map(|(date, n, _)| {
-                            let when = date
-                                .map(|d| format!("{} 예정", stamp(d, today)))
-                                .unwrap_or_else(|| "발매일 미정".into());
-                            format!("{n}권   {when}")
-                        })
-                        .collect::<Vec<_>>();
-                    if !row.note.is_empty() {
-                        details.push(format!("새 알림   {}", row.note));
-                    }
-                    row.detail = details.join("\n");
-                }
-                row.sort_date = pending.first().and_then(|p| p.0).or(latest);
-                if let Some((date, n, _)) = pending.first() {
-                    if let Some(d) = date {
-                        row.date = format!("{n}권  {} 예정", stamp(*d, today));
-                        row.countdown = countdown(*d, today);
-                    } else {
-                        row.date = format!("{n}권  발매일 미정");
-                    }
-                    if pending.len() > 1 {
-                        row.date.push_str(&format!(" 외 {}권", pending.len() - 1));
-                    }
-                } else if let Some(d) = latest {
-                    row.date = format!("{} 발매", stamp(d, today));
-                } else {
-                    row.date = "발매일 미정".into();
-                }
-                data.items.push(row);
-            }
-            let mut listed = BTreeMap::new();
-            let mut edition = None;
-            let mut highest = None;
-            for volume in rows(&jp["volumes"]) {
-                let Some(n) = volume["volumeNumber"].as_i64() else {
-                    continue;
-                };
-                let ix = volume["editionIndex"].as_i64();
-                listed.entry(n).or_insert(ix);
-                if ix.is_some() && Some(n) > highest {
-                    highest = Some(n);
-                    edition = ix;
-                }
-            }
-            if let Some(n) = jp["latestVolume"]
-                .as_i64()
-                .or_else(|| listed.keys().next_back().copied())
-            {
-                let mut nums: BTreeSet<_> = listed.keys().copied().collect();
-                nums.insert(n);
-                if let Some(k) = last_kr {
-                    nums.extend(k + 1..=n);
-                }
-                for event in &events {
-                    if event["provider"] == "mangadex" {
-                        if let Some(i) = event["event"]["volumeNumber"].as_i64().filter(|i| *i <= n)
-                        {
-                            nums.insert(i);
-                        }
-                    }
-                }
-                nums.retain(|i| {
-                    *i > owned(listed.get(i).copied().flatten().or(edition)).unwrap_or(0)
-                });
-                let mut row = base.clone();
-                row.tab = 1;
-                row.info = ranges(&nums);
-                row.available = nums.iter().map(|&v| v as i32).collect();
+            if !pending.is_empty() || !row.events.is_empty() {
+                let mut details = pending
+                    .iter()
+                    .map(|(date, n, _)| {
+                        let when = date
+                            .map(|d| format!("{} 예정", stamp(d, today)))
+                            .unwrap_or_else(|| "발매일 미정".into());
+                        format!("{n}권   {when}")
+                    })
+                    .collect::<Vec<_>>();
                 if !row.note.is_empty() {
-                    row.detail = format!("새 알림   {}", row.note);
+                    details.push(format!("새 알림   {}", row.note));
                 }
-                row.subtitle = owned(edition)
-                    .map(|k| format!("{k}권 소장"))
-                    .unwrap_or_else(|| "소장 기록 없음".into());
-                row.date = format!("일본 최신 {n}권");
-                if let Some(k) = last_kr.filter(|k| *k < n) {
-                    row.countdown = format!("한국보다 {}권 앞섬", n - k);
-                }
-                data.items.push(row);
+                row.detail = details.join("\n");
             }
+            row.sort_date = pending.first().and_then(|p| p.0).or(latest);
+            if let Some((date, n, _)) = pending.first() {
+                if let Some(d) = date {
+                    row.date = format!("{n}권  {} 예정", stamp(*d, today));
+                    row.countdown = countdown(*d, today);
+                } else {
+                    row.date = format!("{n}권  발매일 미정");
+                }
+                if pending.len() > 1 {
+                    row.date.push_str(&format!(" 외 {}권", pending.len() - 1));
+                }
+            } else if let Some(d) = latest {
+                row.date = format!("{} 발매", stamp(d, today));
+            } else {
+                row.date = "발매일 미정".into();
+            }
+            data.items.push(row);
+        }
+        let mut listed = BTreeMap::new();
+        let mut edition = None;
+        let mut highest = None;
+        for volume in rows(&jp["volumes"]) {
+            let Some(n) = volume["volumeNumber"].as_i64() else {
+                continue;
+            };
+            let ix = volume["editionIndex"].as_i64();
+            listed.entry(n).or_insert(ix);
+            if ix.is_some() && Some(n) > highest {
+                highest = Some(n);
+                edition = ix;
+            }
+        }
+        if let Some(n) = jp["latestVolume"]
+            .as_i64()
+            .or_else(|| listed.keys().next_back().copied())
+        {
+            let mut nums: BTreeSet<_> = listed.keys().copied().collect();
+            nums.insert(n);
+            if let Some(k) = last_kr {
+                nums.extend(k + 1..=n);
+            }
+            for event in &events {
+                if event["provider"] == "mangadex" {
+                    if let Some(i) = event["event"]["volumeNumber"].as_i64().filter(|i| *i <= n) {
+                        nums.insert(i);
+                    }
+                }
+            }
+            nums.retain(|i| *i > owned(listed.get(i).copied().flatten().or(edition)).unwrap_or(0));
+            let mut row = base.clone();
+            row.tab = 1;
+            row.info = ranges(&nums);
+            row.available = nums.iter().map(|&v| v as i32).collect();
+            if !row.note.is_empty() {
+                row.detail = format!("새 알림   {}", row.note);
+            }
+            row.subtitle = owned(edition)
+                .map(|k| format!("{k}권 소장"))
+                .unwrap_or_else(|| "소장 기록 없음".into());
+            row.date = format!("일본 최신 {n}권");
+            if let Some(k) = last_kr.filter(|k| *k < n) {
+                row.countdown = format!("한국보다 {}권 앞섬", n - k);
+            }
+            data.items.push(row);
         }
         if start == data.items.len() && !events.is_empty() {
             let mut row = base;
             row.tab = 2;
-            row.date = if watched {
-                "그 밖의 새 알림"
-            } else {
-                "알림 꺼짐 · 최근 30일"
-            }
-            .into();
+            row.date = "그 밖의 새 알림".into();
             row.info = row.note.clone();
             row.note.clear();
             data.items.push(row);
@@ -475,8 +457,13 @@ pub(super) fn sample(books_mode: bool) -> Data {
                 }
             }));
         }
+        names.insert("muted", "달빛 정원");
+        board.push(json!({"collectionId":"muted","releaseWatch":{"enabled":false}}));
         return books(
-            &json!({"names":names,"board":board,"inbox":[{"collectionId":"여름의 편지","provider":"kakao","event":{"volumeNumber":2,"id":"notice"}}]}),
+            &json!({"names":names,"board":board,"inbox":[
+                {"collectionId":"여름의 편지","provider":"kakao","event":{"volumeNumber":2,"id":"notice"}},
+                {"collectionId":"muted","provider":"kakao","event":{"volumeNumber":1,"id":"previous","detectedAt":"2026-10-30"}}
+            ]}),
             today,
         );
     }
