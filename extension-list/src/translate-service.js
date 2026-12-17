@@ -935,19 +935,48 @@
     if (pieces.length !== expected || raw.replace(tag, "").trim()) return BAD_MARKERS;
     return pieces.join(" ");
   }
-  async function translatePageGoogle(items, epoch) {
-    if (!Array.isArray(items) || items.length < 1 || items.length > MAX_PAGE_ITEMS) return { ok: false, code: "invalid_batch" };
-    const ids = new Set(); let chars = 0;
-    const prepared = [];
-    for (const item of items) {
-      if (!item || typeof item.id !== "string" || !item.id || ids.has(item.id) || typeof item.text !== "string" || !item.text.trim() || item.text.length > MAX_PAGE_ITEM_CHARS) return { ok: false, code: "invalid_batch" };
-      ids.add(item.id); chars += item.text.length;
-      const marked = /⟦\d+⟧/.test(item.text);
-      prepared.push({ id: item.id, text: item.text, marked, query: marked ? encodeGoogleMarked(item.text) : item.text });
+  function stripGoogleMarked(raw) {
+    return unescapeGoogleHtml(String(raw).replace(/<\/?b\b[^>]*>/gi, ""))
+      .replace(/[ \t]{2,}/g, " ")
+      .replace(/ ?\n ?/g, "\n")
+      .trim();
+  }
+  function plainFromMarked(source) {
+    return String(source).replace(/⟦\/?\d+⟧/g, "").replace(/[ \t]{2,}/g, " ").trim();
+  }
+  function fallbackGoogleSourceLang(text) {
+    const source = String(text || "");
+    const kana = (source.match(/[\u3040-\u30ff]/g) || []).length;
+    if (kana >= 2) return "ja";
+    const latin = (source.match(/[A-Za-z]/g) || []).length;
+    const hangul = (source.match(/[가-힣ᄀ-ᇿ㄰-㆏]/g) || []).length;
+    if (latin >= 4 && latin > hangul) return "en";
+    return "";
+  }
+  function decodeGoogleItem(item, raw, lang) {
+    if (typeof raw !== "string") return { id: item.id, ok: false, code: "invalid_translation" };
+    if (item.marked) {
+      const decoded = decodeGoogleMarked(item.text, raw);
+      if (decoded !== BAD_MARKERS) {
+        return lang === "ko" && decoded === item.text
+          ? { id: item.id, ok: true, text: null, untranslated: true }
+          : { id: item.id, ok: true, text: decoded };
+      }
+      const flat = stripGoogleMarked(raw);
+      if (!flat || /[⟦⟧]/.test(flat)) return { id: item.id, ok: false, code: "invalid_markers" };
+      return flat === item.plain
+        ? { id: item.id, ok: true, text: null, untranslated: true }
+        : { id: item.id, ok: true, text: flat, flat: true };
     }
-    if (chars > MAX_PAGE_CHARS) return { ok: false, code: "invalid_batch" };
-    const budget = core.requestBudget(2 * BATCH_TIMEOUT_MS + MAX_INLINE_COOLDOWN_MS + RETRY_DELAY_MS);
-    const body = prepared.map(item => "q=" + encodeURIComponent(item.query)).join("&");
+    const text = raw.trim();
+    if (!text) return { id: item.id, ok: false, code: "invalid_translation" };
+    return text === item.plain
+      ? { id: item.id, ok: true, text: null, untranslated: true }
+      : { id: item.id, ok: true, text };
+  }
+  async function postGoogleBatch(queries, epoch, budget, sl = "auto") {
+    const url = sl === "auto" ? GOOGLE_TRANSLATE_URL : GOOGLE_TRANSLATE_URL.replace("sl=auto", `sl=${encodeURIComponent(sl)}`);
+    const body = queries.map(query => "q=" + encodeURIComponent(query)).join("&");
     let last = { ok: false, code: "network_error" };
     for (let attempt = 0; attempt < 2; attempt += 1) {
       if (epoch !== generation) return { ok: false, code: "disabled" };
@@ -961,7 +990,7 @@
       activeControllers.add(controller);
       try {
         const { response, data } = await budget.run(async signal => {
-          const response = await fetch(GOOGLE_TRANSLATE_URL, {
+          const response = await fetch(url, {
             method: "POST", credentials: "omit", redirect: "error", signal,
             headers: { "content-type": "application/x-www-form-urlencoded;charset=UTF-8" },
             body,
@@ -970,28 +999,8 @@
         }, BATCH_TIMEOUT_MS, controller);
         if (epoch !== generation) return { ok: false, code: "disabled" };
         if (response.ok) {
-          if (!Array.isArray(data) || data.length !== prepared.length) return { ok: false, code: "invalid_translation" };
-          return {
-            ok: true,
-            items: prepared.map((item, index) => {
-              const entry = data[index];
-              const raw = Array.isArray(entry) ? entry[0] : entry;
-              const lang = Array.isArray(entry) ? entry[1] : "";
-              if (typeof raw !== "string") return { id: item.id, ok: false, code: "invalid_translation" };
-              if (item.marked) {
-                const decoded = decodeGoogleMarked(item.text, raw);
-                if (decoded === BAD_MARKERS) return { id: item.id, ok: false, code: "invalid_markers" };
-                return lang === "ko" && decoded === item.text
-                  ? { id: item.id, ok: true, text: null, untranslated: true }
-                  : { id: item.id, ok: true, text: decoded };
-              }
-              const text = raw.trim();
-              if (!text) return { id: item.id, ok: false, code: "invalid_translation" };
-              return text === item.text.trim()
-                ? { id: item.id, ok: true, text: null, untranslated: true }
-                : { id: item.id, ok: true, text };
-            }),
-          };
+          if (!Array.isArray(data) || data.length !== queries.length) return { ok: false, code: "invalid_translation" };
+          return { ok: true, data };
         }
         const code = `http_${response.status}`;
         if (response.status === 429) {
@@ -1018,6 +1027,49 @@
       }
     }
     return last;
+  }
+  async function translatePageGoogle(items, epoch) {
+    if (!Array.isArray(items) || items.length < 1 || items.length > MAX_PAGE_ITEMS) return { ok: false, code: "invalid_batch" };
+    const ids = new Set(); let chars = 0;
+    const prepared = [];
+    for (const item of items) {
+      if (!item || typeof item.id !== "string" || !item.id || ids.has(item.id) || typeof item.text !== "string" || !item.text.trim() || item.text.length > MAX_PAGE_ITEM_CHARS) return { ok: false, code: "invalid_batch" };
+      ids.add(item.id); chars += item.text.length;
+      const marked = /⟦\d+⟧/.test(item.text);
+      prepared.push({ id: item.id, text: item.text, plain: marked ? plainFromMarked(item.text) : item.text.trim(), marked, query: marked ? encodeGoogleMarked(item.text) : item.text });
+    }
+    if (chars > MAX_PAGE_CHARS) return { ok: false, code: "invalid_batch" };
+    const budget = core.requestBudget(2 * BATCH_TIMEOUT_MS + MAX_INLINE_COOLDOWN_MS + RETRY_DELAY_MS);
+    const first = await postGoogleBatch(prepared.map(item => item.query), epoch, budget, "auto");
+    if (!first.ok) return first;
+    const retries = new Map();
+    const out = prepared.map((item, index) => {
+      const entry = first.data[index];
+      const raw = Array.isArray(entry) ? entry[0] : entry;
+      const lang = Array.isArray(entry) ? entry[1] : "";
+      const decoded = decodeGoogleItem(item, raw, lang);
+      if (decoded.untranslated && lang === "ko") {
+        const hint = fallbackGoogleSourceLang(item.plain);
+        if (hint) {
+          if (!retries.has(hint)) retries.set(hint, []);
+          retries.get(hint).push(index);
+        }
+      }
+      return decoded;
+    });
+    for (const [sl, indices] of retries) {
+      if (!budget.remaining()) break;
+      const retry = await postGoogleBatch(indices.map(index => prepared[index].query), epoch, budget, sl);
+      if (epoch !== generation) return { ok: false, code: "disabled" };
+      if (!retry.ok) continue;
+      indices.forEach((origIndex, pos) => {
+        const entry = retry.data[pos];
+        const raw = Array.isArray(entry) ? entry[0] : entry;
+        const decoded = decodeGoogleItem(prepared[origIndex], raw, sl);
+        if (decoded.ok && typeof decoded.text === "string") out[origIndex] = decoded;
+      });
+    }
+    return { ok: true, items: out };
   }
   // Image text translation: the worker fetches (https, redirects, 8 MB, image/*) or accepts a
   // data URL from the page, shrinks it to 1568 px, and asks the image model for

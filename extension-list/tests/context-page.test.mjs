@@ -789,3 +789,114 @@ test('native page translate defaults to free Google, toggles original/translated
   assert.equal(sent.length, beforeSwitch, 'cached Google translation is reused instantly');
   f.close();
 });
+
+test('comment prose in <pre> is translated while author nicknames, handles, and code blocks stay untouched', async () => {
+  const html = `
+    <div class="comment-item">
+      <div class="info-row"><span class="user-info"><a href="/u/ShadowFox">ShadowFox</a></span></div>
+      <div class="message">
+        <div class="text"><pre>This boss fight took me three hours to beat!</pre></div>
+        <div class="text"><pre><code>const hp = 9999;</code></pre></div>
+      </div>
+    </div>
+    <pre class="hljs">function keepCode() { return 1; }</pre>
+    <div class="yt-comment">
+      <a id="author-text"><span>@DarkKnight</span></a>
+      <yt-attributed-string id="content-text"><span><a href="/@BlueBird">@BlueBird</a> I completely agree with your point!</span></yt-attributed-string>
+    </div>
+    <div data-testid="User-Name"><span>CoolArtist</span><span>@cool_artist99</span></div>
+    <p>dark_knight99</p>
+    <p>u/ReverseFan</p>
+  `;
+  const f = fixture(html);
+  await f.toggle(); await settle(f);
+  assert.deepEqual(sentTexts(f).sort(), [
+    'I completely agree with your point!',
+    'This boss fight took me three hours to beat!',
+  ]);
+  assert.equal(f.doc.querySelector('.user-info a').textContent, 'ShadowFox');
+  assert.equal(f.doc.querySelector('#author-text span').textContent, '@DarkKnight');
+  assert.equal(f.doc.querySelector('a[href="/@BlueBird"]').textContent, '@BlueBird');
+  assert.equal(f.doc.querySelector('[data-testid="User-Name"]').textContent, 'CoolArtist@cool_artist99');
+  assert.equal(f.doc.querySelector('.comment-item .message pre').textContent, '한:This boss fight took me three hours to beat!');
+  assert.equal(f.doc.querySelector('.comment-item code').textContent, 'const hp = 9999;');
+  assert.equal(f.doc.querySelector('pre.hljs').textContent, 'function keepCode() { return 1; }');
+  assert.equal(f.doc.querySelector('#content-text').textContent, '@BlueBird 한:I completely agree with your point!');
+  f.close();
+});
+
+test('zero-rect display:contents wrappers and lazy is-empty comments are translated in Chrome-like environments', async () => {
+  const f = fixture('<div id="wrap" style="display:contents"><span id="body">Visible comment inside display contents wrapper.</span></div><div id="lazy" is-empty style="display:none"><p>Lazy comment revealed later.</p></div>');
+  const wrap = f.doc.getElementById('wrap');
+  const body = f.doc.getElementById('body');
+  // Simulate real Chrome: checkVisibility exists, display:contents host has a zero rect while its inner span has a real rect.
+  wrap.checkVisibility = () => true;
+  wrap.getBoundingClientRect = () => ({top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0});
+  f.rect(body, 120, 160);
+  await f.toggle(); await settle(f);
+  assert.equal(body.textContent, '한:Visible comment inside display contents wrapper.');
+
+  // Reveal the lazy comment by dropping display:none and is-empty.
+  const lazy = f.doc.getElementById('lazy');
+  lazy.style.display = '';
+  lazy.removeAttribute('is-empty');
+  f.rect(lazy.querySelector('p'), 200, 240);
+  await f.timer.advance(400);
+  await settle(f);
+  assert.equal(lazy.querySelector('p').textContent, '한:Lazy comment revealed later.');
+  f.close();
+});
+
+test('Google page translate handles rearranged markers in one pass and retries mixed Korean+English comments with sl=en', async () => {
+  const calls = [];
+  const fetchMock = async (url, init) => {
+    const params = new URLSearchParams(init.body);
+    const qs = params.getAll('q');
+    calls.push({url, qs});
+    if (url.includes('sl=auto')) {
+      return {
+        ok: true,
+        json: async () => [
+          ['<b i=1>저는</b> <b i=2>전체 영상</b>을 봤고 <b i=3>정말 좋았습니다!</b>', 'en'],
+          ['ㅋㅋㅋ this is actually insane', 'ko'],
+        ],
+      };
+    }
+    assert.match(url, /sl=en/);
+    assert.deepEqual(qs, ['ㅋㅋㅋ this is actually insane']);
+    return {
+      ok: true,
+      json: async () => ['ㅋㅋㅋ 진짜 미친 퀄리티다'],
+    };
+  };
+  const ctx = vm.createContext({
+    URL, AbortController, Blob, setTimeout, clearTimeout, fetch: fetchMock,
+    chrome: {runtime: {id: 'test'}, storage: {local: {async get() { return {'lakomics:translation:storage-v4': true, 'lakomics:translation:v1': {}}; }, async set() {}, async remove() {}}}},
+  });
+  for (const script of [...core, service]) vm.runInContext(script, ctx);
+  const res = plain(await ctx.LakomicsTranslation.handle({
+    type: 'translation:page',
+    engine: 'google',
+    items: [
+      {id: '0', text: '⟦1⟧I watched⟦/1⟧ ⟦2⟧the whole video⟦/2⟧ ⟦3⟧and loved it!⟦/3⟧'},
+      {id: '1', text: 'ㅋㅋㅋ this is actually insane'},
+    ],
+  }, sender));
+  assert.deepEqual(res, {
+    ok: true,
+    items: [
+      {id: '0', ok: true, text: '저는 전체 영상을 봤고 정말 좋았습니다!', flat: true},
+      {id: '1', ok: true, text: 'ㅋㅋㅋ 진짜 미친 퀄리티다'},
+    ],
+  });
+  assert.equal(calls.length, 2, 'sl=auto batch plus one sl=en fallback for the mixed Korean+English comment');
+
+  // Verify the page controller applies flat:true on the first response without sending a second request.
+  const f = fixture('<p id="p">I watched <a href="/v">the whole video</a> and loved it!</p>', {
+    send: async () => ({ok: true, items: [{id: '0', ok: true, text: '저는 전체 영상을 봤고 정말 좋았습니다!', flat: true}]}),
+  });
+  await f.toggle(); await settle(f);
+  assert.equal(f.sent.length, 1, 'no second request needed when worker returns flat:true');
+  assert.equal(f.doc.getElementById('p').textContent.trim(), '저는 전체 영상을 봤고 정말 좋았습니다!');
+  f.close();
+});

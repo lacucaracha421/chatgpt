@@ -6,8 +6,17 @@
   // later additions (comments, "load more", SPA routes) are picked up by a MutationObserver.
   // The old "show under the original" mode (pageMode "below") is kept as a setting.
   const BLOCKS = "p, li, h1, h2, h3, h4, h5, h6, blockquote, td, figcaption, dd";
-  const SKIP = "script, style, noscript, template, svg, math, canvas, iframe, object, embed, pre, code, kbd, samp, textarea, input, select, option, datalist, head, title, "
-    + "[contenteditable]:not([contenteditable='false']), [translate='no'], .notranslate, .lakomics-translation, .lakomics-translation-toggle, #lakomics-translation-controls";
+  const AUTHOR_SKIP = "#author-text, #author-name, #channel-name, ytd-channel-name, "
+    + ".user-info, .member-info, .gall_writer, .ub-writer, .nickname, .nick, .user-nick, .writer-name, .member-nick, "
+    + "[data-testid='User-Name'], [data-testid='UserName'], [data-testid='comment_author_link'], [slot='authorName'], faceplate-tracker[noun='user_profile'], "
+    + "a.author, span.author, .author-name, .comment-author, .username, .user-name, .user-handle, .hnuser, "
+    + "a[rel='author'], span[rel='author'], [itemprop='author'] [itemprop='name']";
+  const SKIP = "script, style, noscript, template, svg, math, canvas, iframe, object, embed, code, kbd, samp, textarea, input, select, option, datalist, head, title, "
+    + "[contenteditable]:not([contenteditable='false']), [translate='no'], .notranslate, .lakomics-translation, .lakomics-translation-toggle, #lakomics-translation-controls, "
+    + AUTHOR_SKIP;
+  const CODE_PRE = "[class*='code' i], [class*='lang-' i], [class*='language-' i], [class*='hljs' i], [class*='prism' i], [class*='shiki' i], [class*='highlight' i], [class*='syntax' i], [class*='prettyprint' i], [data-language], [data-lang]";
+  const PROSE_PRE_ANCESTOR = ".comment-item, .article-comment, .comment-body, .comment-content, .comment-text, .reply-content, .cmt_txtbox, .message";
+  const MONOSPACE_FONT = /\b(?:monospace|ui-monospace|courier|consolas|menlo|monaco|dejavu sans mono|liberation mono|source code|fira code|jetbrains mono|sfmono|roboto mono|cascadia)\b/i;
   // "Under the original" cards stay on body text; menus, buttons and forms cannot hold a card.
   const CARD_SKIP = "nav, aside, footer, form, button, menu, dialog, [role='navigation'], [role='complementary'], [role='contentinfo'], [role='search'], [role='banner'], [role='dialog'], [role='button'], [role='menu']";
   const INLINE = new Set(["a", "abbr", "b", "bdi", "bdo", "cite", "data", "dfn", "em", "font", "i", "ins", "del", "kbd", "label", "mark", "q", "s", "small", "span", "strong", "sub", "sup", "time", "u", "var", "wbr", "big", "tt", "strike", "nobr"]);
@@ -18,11 +27,12 @@
   const FIRST_LIMIT = 800, LIMIT_STEP = 400, MEMORY_MAX = 3000, MAX_CHURN = 3;
   const DEBOUNCE_MS = 300, SCROLL_MS = 120, HOVER_MS = 400, PRESS_MS = 450, FADE_MS = 110;
   const LETTER = /\p{L}/u, HANGUL = /[가-힣ᄀ-ᇿ㄰-㆏]/;
-  const LOOSE = /^\s*(?:https?:\/\/\S+|www\.\S+|\S+@\S+\.\S+)\s*$/i;
+  const LOOSE = /^\s*(?:https?:\/\/\S+|www\.\S+|\S+@\S+\.\S+|@[\w.-]+|[ur]\/[\w.-]+)\s*$/iu;
+  const HANDLE_ID = /^\s*(?=[A-Za-z0-9._-]*[A-Za-z])(?=[A-Za-z0-9._-]*[_0-9])[A-Za-z0-9._-]{2,}\s*$/;
 
-  // Text worth translating: two characters with letters, not mostly Korean already, not a bare address.
+  // Text worth translating: two characters with letters, not mostly Korean already, not a bare address or handle/ID.
   function translatable(text) {
-    if (text.replace(/\s/g, "").length < 2 || LOOSE.test(text)) return false;
+    if (text.replace(/\s/g, "").length < 2 || LOOSE.test(text) || HANDLE_ID.test(text)) return false;
     const letters = [...text].filter(char => LETTER.test(char));
     if (!letters.length) return false;
     return letters.filter(char => HANGUL.test(char)).length / letters.length <= 0.5;
@@ -68,11 +78,22 @@
       while (el.parentElement && inlineEl(el)) el = el.parentElement;
       return el;
     }
+    // Only skip <pre> when it looks like code; forums like Arca Live render comment prose inside <pre>.
+    function isCodePre(el) {
+      if (el.localName !== "pre") return false;
+      if (el.matches(CODE_PRE) || el.querySelector("code, kbd, samp")) return true;
+      const font = styleOf(el)?.fontFamily || "";
+      if (font && !MONOSPACE_FONT.test(font)) return false;
+      return !el.closest(PROSE_PRE_ANCESTOR);
+    }
+    function isSkippedEl(el, ours) {
+      return el.matches(SKIP) || (ours && el.matches(ours)) || isCodePre(el);
+    }
     // False when the element or an ancestor is not page text (code, fields, hidden, our own UI).
     function usable(el, cards = false) {
       const ours = own();
       for (let node = el; node && node.nodeType === 1; node = node.parentElement || node.getRootNode?.().host) {
-        if (node.matches(SKIP) || (ours && node.matches(ours)) || (cards && node.matches(CARD_SKIP))) return false;
+        if (isSkippedEl(node, ours) || (cards && node.matches(CARD_SKIP))) return false;
         const style = styleOf(node);
         if (style && (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse")) return false;
       }
@@ -89,11 +110,12 @@
           if (child.nodeType === 3) {
             const data = child.data, known = j.info.get(child);
             if (/\S/.test(data)) afterLink = false;
-            if (!data || !LETTER.test(data) || (known && known.ours === data)) { if (data && /\s/.test(data)) run.gap = true; continue; }
+            if (!data || !LETTER.test(data) || LOOSE.test(data) || (known && known.ours === data)) { if (data && /\s/.test(data)) run.gap = true; continue; }
             run.nodes.push(child); run.sep.push(run.pendingBreak ? "\n" : run.gap ? " " : ""); run.pendingBreak = false; run.gap = false;
             continue;
           }
-          if (child.nodeType !== 1 || child.matches(SKIP) || (ours && child.matches(ours))) continue;
+          if (child.nodeType !== 1 || isSkippedEl(child, ours)) continue;
+          if (child.localName === "slot" && child.assignedNodes?.({ flatten: true }).length) continue;
           const style = styleOf(child);
           if (style && (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse")) continue;
           if (child.localName === "br") { run.pendingBreak = true; continue; }
@@ -171,7 +193,7 @@
       if (j.mo) observeOptions(j, root);
     }
     function observeOptions(j, root) {
-      j.mo.observe(root, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["class", "style", "hidden", "open", "aria-expanded"] });
+      j.mo.observe(root, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ["class", "style", "hidden", "open", "aria-expanded", "aria-hidden", "is-empty", "collapsed"] });
     }
 
     // ------------------------------------------------------------------ writing
@@ -217,9 +239,9 @@
       return unit.nodes.every(node => { const info = j.info.get(node); return node.isConnected && info?.unit === unit && node.data === info.original; });
     }
     // Korean per node, or null when the answer lost its markers.
-    function valuesFor(unit, korean) {
+    function valuesFor(unit, korean, flat = false) {
       const text = korean.trim();
-      if (unit.mode === "marked") {
+      if (unit.mode === "marked" && !flat) {
         const pieces = parseMarked(text, unit.nodes.length);
         return pieces && pieces.map((piece, index) => unit.parts[index].lead + piece + unit.parts[index].trail);
       }
@@ -230,9 +252,30 @@
     }
 
     // ------------------------------------------------------------------ queue
+    function hasBox(rect) {
+      return Boolean(rect && (rect.width || rect.height || rect.top || rect.bottom));
+    }
+    function rectOf(unit) {
+      let rect = unit.el.getBoundingClientRect();
+      if (hasBox(rect) || !unit.nodes.length) return rect;
+      const parent = unit.nodes[0].parentElement;
+      if (parent && parent !== unit.el) {
+        rect = parent.getBoundingClientRect();
+        if (hasBox(rect)) return rect;
+      }
+      if (typeof doc.createRange === "function") {
+        try {
+          const range = doc.createRange();
+          range.selectNodeContents(unit.nodes[0]);
+          rect = range.getBoundingClientRect();
+          if (hasBox(rect)) return rect;
+        } catch {}
+      }
+      return rect;
+    }
     function placeOf(unit, view) {
-      const rect = unit.el.getBoundingClientRect();
-      if (!rect.width && !rect.height && !rect.top && !rect.bottom) {
+      const rect = rectOf(unit);
+      if (!hasBox(rect)) {
         return typeof unit.el.checkVisibility === "function" ? null : { group: 1, key: unit.seq };
       }
       if (rect.bottom > 0 && rect.top < view) return { group: 0, key: rect.top };
@@ -261,7 +304,9 @@
         if (!memory.has(unit.text)) { need.push(unit); continue; }
         j.idle.delete(unit); unit.status = "pending";
         const value = memory.get(unit.text);
-        if (value === null) skip(j, unit); else accept(j, unit, value);
+        if (value === null) skip(j, unit);
+        else if (typeof value === "object") accept(j, unit, value.text, { flat: value.flat === true });
+        else accept(j, unit, value);
       }
       j.ready = need.filter(unit => unit.status === "idle").slice(0, READY_MAX);
     }
@@ -321,7 +366,11 @@
         const byId = new Map(result.items.map(item => [item?.id, item]));
         texts.forEach((text, index) => {
           const item = byId.get(String(index)), units = groups.get(text);
-          if (item?.ok === true && typeof item.text === "string" && item.text.trim()) { remember(j, text, item.text.trim()); for (const unit of units) accept(j, unit, item.text); }
+          if (item?.ok === true && typeof item.text === "string" && item.text.trim()) {
+            const flat = item.flat === true;
+            remember(j, text, flat ? { text: item.text.trim(), flat: true } : item.text.trim());
+            for (const unit of units) accept(j, unit, item.text, { flat });
+          }
           else if (item?.ok === true && item.text === null) { remember(j, text, null); for (const unit of units) skip(j, unit); }
           else if (item?.code === "invalid_markers") for (const unit of units) flatten(j, unit);
           else for (const unit of units) fail(j, unit);
@@ -350,10 +399,10 @@
       unit.card.setHidden(job?.hidden === true);
       return unit.card;
     }
-    function accept(j, unit, korean) {
+    function accept(j, unit, korean, { flat = false } = {}) {
       if (unit.mode === "card") { unit.status = "done"; j.done += 1; cardOf(unit).show(korean.trim()); return; }
       if (!nodesIntact(j, unit)) { j.units.delete(unit); unit.status = "stale"; return; }
-      const values = valuesFor(unit, korean);
+      const values = valuesFor(unit, korean, flat);
       if (!values) { memoryOf(j).delete(unit.text); flatten(j, unit); return; }
       unit.korean = values; unit.status = "done"; j.done += 1;
       if (!j.hidden) writeUnit(j, unit, true);
