@@ -320,6 +320,8 @@ pub fn attach(
             .or_else(|| fallback.borrow().clone())
             .or_else(|| active.borrow().clone())
     });
+    let get = writer.clone();
+    crate::release_hub::attach(app, root.clone(), move || get());
     #[cfg(feature = "home-account")]
     if app.get_auto_assets() && app.get_allow_asset_edit() {
         let get = writer.clone();

@@ -226,9 +226,24 @@ as a short. Right or Down draws again. Space pauses and M toggles audio
 when available. The generated library uses a sample clip. External archive folders
 and online manga reading are not connected.
 
-### Release calendar
+### Release calendar and new volumes
 
-From Home, choose 발매 캘린더. Filter by period and type. The default order
+Home and Collections both link to 발매 캘린더 and 신간. In the interactive
+desktop session, the calendar groups upcoming games, movies and anime by
+month and date. The past week starts folded. Use 관심 for the wishlist,
+the bookmark on a cover to change it, and the cover to see dates and
+notices. The calendar uses the desktop backend's local or account data.
+
+신간 shows watched manga by region. Filled spines show available unowned
+volumes, dashed spines show upcoming releases and a plain outline marks
+unknown dates. The number of owned volumes is separate. Use the arrow by
+the date for additional volume information. Open a work and go back to
+keep the current region, search and scroll position. Opening a work leaves
+its notices unread. 확인 marks that work's notices read. 모두 확인 asks
+for confirmation and includes both regions, even during a search.
+
+Choose 일정 목록 for the local agenda. Read-only sessions open this agenda directly.
+Filter by period and type. The default order
 shows today and future dates first, then past releases starting with the most
 recent. Releases share a date heading with a countdown for future dates.
 Choose a row or press Enter to open that day. In the day panel, click
@@ -237,10 +252,10 @@ that work. The panel scrolls separately
 from the calendar and its release section can be collapsed. Escape or mouse
 Back closes the list. Ctrl+Q also accepts work titles and volume numbers.
 
-The pilot reads dated local Korean volumes from watched Kakao series beyond
+This local agenda reads dated Korean volumes from watched Kakao series beyond
 the owned count, plus collection games and films with exact release dates
 through today. It excludes AV, legacy gacha, the server wishlist, notices and
-covers. Opening a release never acknowledges an alert or edits the library.
+covers. Choosing an agenda row never acknowledges an alert or edits the library.
 
 ## Collection browser
 

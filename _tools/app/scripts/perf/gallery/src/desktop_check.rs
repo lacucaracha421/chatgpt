@@ -375,7 +375,8 @@ pub fn run(app: &Trial, folder: PathBuf) {
         })
         .await;
         click(app, 78., 376., Left);
-        assert!(app.get_release_open() && app.get_release_rows().row_count() > 0);
+        let releases = app.global::<super::ReleaseHub>();
+        assert!(app.get_release_open() && releases.get_cards().row_count() > 0);
         key(Key::Escape);
         assert!(!app.get_release_open() && app.get_works_open());
         click(app, 96., 239., Left);
@@ -915,11 +916,38 @@ pub fn run(app: &Trial, folder: PathBuf) {
         key(Key::Escape);
         assert!(!app.get_cards_open());
         click(app, 72., 233., Left);
-        assert!(
-            app.get_release_open()
-                && app.get_release_rows().row_count() > 0
-                && app.get_release_rows().iter().all(|r| r.kind == "만화")
-        );
+        assert!(app.get_release_open() && releases.get_books());
+        wait("new volume covers", || {
+            releases.get_cards().row_count() > 0
+                && releases
+                    .get_cards()
+                    .iter()
+                    .all(|r| r.cover.size().width > 0)
+        })
+        .await;
+        capture(app, &folder.join("new-books.jpg"));
+        let first_book = releases.get_cards().row_data(0).unwrap();
+        assert_eq!(first_book.available.iter().collect::<Vec<_>>(), [1, 2]);
+        assert_eq!(first_book.announced.row_data(0), Some(3));
+        click(app, 440., 205., Left);
+        wait("volume schedule", || releases.get_inspecting()).await;
+        capture(app, &folder.join("new-book-schedule.jpg"));
+        key(Key::Escape);
+        assert!(releases.get_opened() && releases.get_unread() == 1);
+        click(app, 404., 81., Left);
+        assert_eq!(releases.get_tab(), 1);
+        assert!(releases
+            .get_cards()
+            .iter()
+            .any(|r| r.available.row_data(0) == Some(3) && r.announced.row_count() == 0));
+        capture(app, &folder.join("new-books-japan.jpg"));
+        click(app, 350., 160., Left);
+        wait("open manga from new books", || {
+            app.get_work_dialog() && !app.get_work_info().title.is_empty()
+        })
+        .await;
+        key(Key::Escape);
+        assert!(releases.get_opened() && releases.get_tab() == 1);
         key(Key::Escape);
         click(app, 1035., 772., Left);
         wait("manga pick", || {
@@ -989,6 +1017,19 @@ pub fn run(app: &Trial, folder: PathBuf) {
         println!("Calendar covers, drafts, album, new books and picks passed");
         click(app, 72., 201., Left);
         assert!(app.get_release_open());
+        wait("calendar covers", || {
+            releases.get_cards().row_count() > 0
+                && releases
+                    .get_cards()
+                    .iter()
+                    .take(8)
+                    .all(|r| r.cover.size().width > 0)
+        })
+        .await;
+        capture(app, &folder.join("release-calendar.jpg"));
+        click(app, 650., 80., Left);
+        assert!(releases.get_wishlist() && releases.get_cards().iter().all(|r| r.wished));
+        click(app, 407., 26., Left);
         capture(app, &folder.join("release-browser.jpg"));
         click(app, 834., 174., Left);
         click(app, 500., 174., Left);
@@ -1086,10 +1127,10 @@ pub fn run(app: &Trial, folder: PathBuf) {
         })
         .await;
         click(app, 72., 201., Left);
-        assert!(app.get_release_rows().row_count() > 0);
+        assert!(releases.get_cards().row_count() > 0);
         key(Key::F8);
         delay(125).await;
-        assert!(!app.get_release_open() && app.get_release_rows().row_count() == 0);
+        assert!(!app.get_release_open() && releases.get_cards().row_count() == 0);
         assert!(
             app.get_quick_memo().is_empty()
                 && app.get_day_memo().is_empty()

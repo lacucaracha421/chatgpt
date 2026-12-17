@@ -1,0 +1,445 @@
+import { Graphite, SegmentTrack } from "graphite.slint";
+import { Action } from "controls.slint";
+import { IndexScroll } from "folder_index.slint";
+
+export struct ReleaseCard {
+    source-index:int, id:string, title:string, original:string, subtitle:string, info:string,
+    heading:string, date:string, tag:string, note:string, detail:string,
+    wished:bool, unread:int, cover:image, top:length, column:int, span:int,
+    available:[int], announced:[int], undated:[int],
+}
+export global ReleaseHub {
+    in-out property <bool> opened;
+    in-out property <bool> inspecting;
+    in-out property <bool> books;
+    in-out property <int> tab;
+    in-out property <string> query;
+    in-out property <bool> wishlist;
+    in-out property <bool> recent;
+    in-out property <int> columns;
+    in-out property <length> stride;
+    in-out property <bool> loading;
+    in-out property <bool> busy;
+    in-out property <string> message;
+    in-out property <string> checked;
+    in-out property <[int]> counts;
+    in-out property <int> wishes;
+    in-out property <int> recent-count;
+    in-out property <int> missing;
+    in-out property <int> soon;
+    in-out property <int> unread;
+    in-out property <int> revision;
+    in-out property <[ReleaseCard]> cards;
+    in-out property <length> extent;
+    callback request(string,string);
+    callback filter();
+    pure callback cut(length,int) -> int;
+    callback range(int,int);
+}
+
+component Copy inherits Text {
+    font-size: Graphite.label; color: Graphite.secondary;
+    vertical-alignment: center; overflow: elide;
+}
+component Poster inherits Rectangle {
+    in property <ReleaseCard> item;
+    border-radius: Graphite.tile-radius; background: Graphite.surface; clip: true;
+    if root.item.cover.width > 0: Image {
+        width: parent.width; height: parent.height; source:root.item.cover; image-fit:cover;
+    }
+    if root.item.cover.width == 0: Copy {
+        text: ReleaseHub.books ? "만화" : root.item.subtitle; color:Graphite.faint;
+        font-size:Graphite.meta; horizontal-alignment:center;
+    }
+}
+component Bookmark inherits Action {
+    in property <ReleaseCard> item;
+    label: item.title + (item.wished ? " 관심 목록에서 빼기" : " 관심 목록에 추가");
+    checkable:true; active:item.wished; icon-only:true; busy:ReleaseHub.busy;
+    Path {
+        width:16px; height:16px; viewbox-width:16; viewbox-height:16;
+        stroke: Graphite.ink; fill: root.item.wished ? Graphite.ink : transparent; stroke-width:1.35px;
+        commands:"M3 2Q3 1.5 4 1.5H12Q13 1.5 13 2V14L8 10.7L3 14Z";
+    }
+    trigger=>{ReleaseHub.request("watch",root.item.id);}
+}
+
+// Filled spines are available volumes. Open outlines are announcements.
+// A count alone cannot identify the exact volumes in the owner's collection.
+component Spine inherits Rectangle {
+    in property <int> number;
+    in property <int> status;
+    width:30px; height:60px;
+    border-radius:2px;
+    background: status==0 ? Graphite.secondary : status==1 ? Graphite.teal.with-alpha(0.06) : transparent;
+    border-width:status==2 ? 1px : 0px; border-color:Graphite.border-hover;
+    if root.status==0:Rectangle {
+        x:0px; width:3px; background:#00000027;
+    }
+    if root.status==0:Rectangle {y:6px;height:2px;background:Graphite.on-accent.with-alpha(0.42);}
+    if root.status==0:Rectangle {x:8px;y:49px;width:14px;height:2px;background:Graphite.on-accent.with-alpha(0.55);}
+    if root.status==1: Path {
+        width:30px;height:60px;viewbox-width:30;viewbox-height:60;fill:transparent;
+        stroke:Graphite.teal;stroke-width:1.3px;
+        commands:"M1 5V1H5 M8 1H13 M17 1H22 M25 1H29V5 M29 8V13 M29 16V21 M29 24V29 M29 32V37 M29 40V45 M29 48V53 M29 56V59H25 M22 59H17 M13 59H8 M5 59H1V56 M1 53V48 M1 45V40 M1 37V32 M1 29V24 M1 21V16 M1 13V8";
+    }
+    Copy {
+        text:root.number;horizontal-alignment:center; font-size:root.number>99 ? Graphite.meta : Graphite.body;font-weight:650;
+        color:root.status==0 ? Graphite.on-accent : root.status==1 ? Graphite.teal : Graphite.muted;
+    }
+}
+
+component BookRelease inherits Rectangle {
+    in property <ReleaseCard> item;
+    in property <bool> current;
+    callback pick();
+    callback details();
+    callback shortcut(KeyEvent) -> EventResult;
+    private property <length> start: 128px;
+    private property <length> room: self.width - start - 10px;
+    private property <int> count: item.available.length + item.announced.length + item.undated.length;
+    private property <int> slots: max(2,floor(room/34px));
+    private property <int> shown: count>slots ? slots - 1 : count;
+    height:180px; border-radius:Graphite.control-radius;
+    background: current ? Graphite.selected : hit.pressed ? Graphite.pressed : hit.has-hover ? Graphite.hover : transparent;
+    Poster {x:6px; y:12px; width:104px; height:156px; item:root.item;}
+    Copy {
+        x:root.start; y:10px; height:27px; width:root.room - (root.item.unread>0 ? 80px : 0px);
+        text:root.item.title; font-size:Graphite.heading; font-weight:600; color:Graphite.ink;
+    }
+    Copy {
+        x:root.start; y:39px; height:20px; width:root.room;
+        text:root.item.subtitle=="" ? root.item.date : root.item.subtitle+
+            (root.item.available.length>0 ? "   ·   미소장 "+root.item.available.length+"권" : "")+
+            (root.item.undated.length>0 ? "   ·   미정 "+root.item.undated.length+"권" : "");
+        color:Graphite.muted; font-size:Graphite.meta;
+    }
+    if root.count==0: Copy {
+        x:root.start; y:74px; height:38px; width:root.room;
+        text:root.item.subtitle=="" ? root.item.info : "미소장 권 없음";
+        color:Graphite.muted; font-size:Graphite.body;
+    }
+    tag := Copy {
+        x:root.start; y:142px; height:24px; width:self.preferred-width;
+        text:root.item.tag; color:Graphite.teal; font-size:Graphite.label; font-weight:600;
+    }
+    Copy {
+        x:tag.x+tag.width+(tag.width>0px ? 10px : 0px); y:142px; height:24px; width:parent.width - self.x - 32px;
+        text:root.item.subtitle=="" ? "" : root.item.date; color:Graphite.secondary;
+    }
+    Rectangle {x:6px; y:parent.height+3px; width:parent.width - 12px; height:1px; background:Graphite.border;}
+    hit := TouchArea {
+        accessible-role:button; accessible-label:root.item.title+" "+root.item.subtitle+" 미소장 "+root.item.info+" "+root.item.date;
+        accessible-action-default=>{root.pick();}
+        mouse-cursor:pointer; clicked=>{root.pick();}
+    }
+    if root.count>0: Rectangle {
+        x:root.start; y:70px; height:62px; width:min(root.room,root.count*34px);
+        for i in root.shown: Spine {
+            // Keep the newest volumes visible even when the shelf is full.
+            private property <int> pos:root.count - root.shown+i;
+            private property <int> pending:pos - root.item.available.length;
+            x:(root.count>root.slots ? 34px : 0px)+i*34px; y:0px;
+            status:pending<0 ? 0 : pending<root.item.announced.length ? 1 : 2;
+            number:self.status==0 ? root.item.available[pos] : self.status==1 ? root.item.announced[pending] :
+                root.item.undated[pending - root.item.announced.length];
+        }
+        if root.count>root.slots: Copy {
+            x:0px;width:32px;text:"+"+(root.count - root.shown);color:Graphite.muted;font-size:Graphite.meta;
+        }
+        if root.item.detail!="" || root.count>root.slots: TouchArea {
+            mouse-cursor:pointer;accessible-role:button;accessible-label:root.item.title+" 권별 발매 일정";
+            clicked=>{root.details();}accessible-action-default=>{root.details();}
+        }
+    }
+    if root.item.unread > 0: Action {
+        x:parent.width - 82px; y:10px; width:76px; height:28px; label:"확인 "+root.item.unread;
+        icon:"M2 8L6 12L14 4"; active:true; busy:ReleaseHub.busy;
+        trigger=>{ReleaseHub.request("read",root.item.id);}
+        shortcut(e)=>{root.shortcut(e)}
+    }
+    if root.item.detail!="" || root.count>root.slots:Action {
+        x:parent.width - 32px; y:139px; width:28px; height:28px; label:"권별 발매 일정"; icon-only:true;
+        icon:"M6 3L11 8L6 13";trigger=>{root.details();}shortcut(e)=>{root.shortcut(e)}
+    }
+}
+
+export component ReleasePage inherits Rectangle {
+    in property <bool> expanded;
+    callback minimize(); callback maximize(); callback quit();
+    callback dismiss(); callback privacy(); callback dates(); callback work(string); callback focus-page();
+    private property <length> margin: 20px;
+    private property <length> space: self.width - 2 * margin;
+    private property <int> columns: ReleaseHub.books ? max(1,floor((space + 16px)/445px)) : max(1,floor((space + 16px)/140px));
+    private property <length> tile: (space + 16px)/columns - 16px;
+    private property <length> stride: ReleaseHub.books ? 188px : round(tile*1.5/1px)*1px + 114px;
+    private property <length> scroll;
+    private property <length> limit: max(0px,ReleaseHub.extent - list.height + 12px);
+    private property <length> offset:clamp(scroll,0px,limit);
+    private property <int> first:ReleaseHub.cut(offset - stride,ReleaseHub.revision);
+    private property <int> end:ReleaseHub.cut(offset + list.height + 48px,ReleaseHub.revision);
+    private property <{i:int,j:int,n:int}> range:{i:first,j:end,n:ReleaseHub.revision};
+    private property <int> cursor:-1;
+    private property <int> detail:-1;
+    private property <bool> confirm;
+    private property <bool> inspecting:confirm || detail>=0;
+    changed inspecting=>{ReleaseHub.inspecting=inspecting;}
+    private property <ReleaseCard> selected:ReleaseHub.cards[detail];
+    changed range=>{if ReleaseHub.opened {ReleaseHub.range(first,end);}}
+    changed limit=>{if scroll>limit {scroll=limit;}}
+    changed width=>{if ReleaseHub.opened {layout-page();}}
+    function layout-page(){
+        ReleaseHub.columns=columns;
+        ReleaseHub.stride=stride;
+        ReleaseHub.filter();
+    }
+    function update(){
+        scroll=0px;cursor=-1;detail=-1;confirm=false;
+        ReleaseHub.query=field.text;
+        layout-page();
+    }
+    public function close(){
+        if !ReleaseHub.opened {return;}
+        ReleaseHub.opened=false;
+        ReleaseHub.request("close","");
+        field.text="";ReleaseHub.query="";
+        detail=-1;confirm=false;cursor=-1;scroll=0px;
+    }
+    public function show(books:bool){
+        close();
+        ReleaseHub.books=books;ReleaseHub.tab=0;ReleaseHub.wishlist=false;ReleaseHub.recent=false;
+        ReleaseHub.opened=true;
+        update();
+        ReleaseHub.request("open","");
+    }
+    public function back(){
+        if confirm || detail>=0 {confirm=false;detail=-1;}
+        else if field.text!="" {field.text="";update();}
+        else {close();}
+        focus-page();
+    }
+    function pick(i:int){
+        if i<0 || i>=ReleaseHub.cards.length {return;}
+        cursor=i;
+        focus-page();
+        if ReleaseHub.books {work(ReleaseHub.cards[i].id);}
+        else {detail=i;}
+    }
+    public function key(e:KeyEvent)->EventResult {
+        if e.text==Key.F8 {privacy();return accept;}
+        if e.text==Key.Escape {dismiss();return accept;}
+        if confirm || detail>=0 {return accept;}
+        if e.modifiers.control && (e.text=="f" || e.text=="F") {field.focus();return accept;}
+        if e.text==Key.Return {pick(cursor>=0 ? cursor : first);return accept;}
+        if e.text==Key.PageDown || e.text==Key.PageUp {
+            scroll=clamp(offset+(e.text==Key.PageDown ? list.height : -list.height),0px,limit);
+            cursor=-1;return accept;
+        }
+        if ReleaseHub.cards.length>0 && (e.text==Key.DownArrow || e.text==Key.UpArrow || e.text==Key.LeftArrow ||
+            e.text==Key.RightArrow || e.text==Key.Home || e.text==Key.End){
+            let step=columns;
+            let target=e.text==Key.End ? ReleaseHub.cards.length - 1 : e.text==Key.Home ? 0 : cursor<0 ? first :
+                cursor+(e.text==Key.DownArrow ? step : e.text==Key.UpArrow ? -step : e.text==Key.RightArrow ? 1 : -1);
+            cursor=clamp(target,0,ReleaseHub.cards.length - 1);
+            let top=ReleaseHub.cards[cursor].top;
+            scroll=clamp(offset,max(0px,top + stride - list.height),max(0px,top - 42px));
+            return accept;
+        }
+        return reject;
+    }
+    visible:ReleaseHub.opened;
+    background:Graphite.bg;clip:true;
+    TouchArea {clicked=>{root.focus-page();} scroll-event(_)=>{return accept;}}
+    WindowMoveArea {x:0px;y:0px;width:parent.width - 110px;height:52px;}
+    Action {
+        x:10px; y:10px; width:32px; height:32px; icon-only:true; label:"돌아가기";icon:"M13 8H3 M8 3L3 8L8 13";
+        trigger=>{root.close();root.focus-page();} shortcut(e)=>{root.key(e)}
+    }
+    Copy {
+        x:50px; y:0px; width:126px; height:52px; text:ReleaseHub.books ? "신간" : "발매 캘린더";
+        color:Graphite.ink;font-size:Graphite.heading;font-weight:650;
+    }
+    Action {
+        x:ReleaseHub.books ? 104px : 160px;y:12px;width:90px;height:28px;label:"일정 목록";
+        icon:"M2 4H3 M5 4H14 M2 8H3 M5 8H14 M2 12H3 M5 12H14";
+        trigger=>{root.close();root.dates();}shortcut(e)=>{root.key(e)}
+    }
+    search := Rectangle {
+        x:parent.width - self.width - 134px;y:10px;width:clamp(root.width*0.27,180px,340px);height:32px;
+        background:Graphite.surface;border-radius:Graphite.control-radius;
+        border-width:1px;border-color:field.has-focus ? Graphite.focus : Graphite.border;
+        Path {x:10px;width:16px;height:16px;viewbox-width:16;viewbox-height:16;stroke:Graphite.muted;stroke-width:1.4px;fill:transparent;
+            commands:"M11 6.5 A4.5 4.5 0 1 0 2 6.5 A4.5 4.5 0 1 0 11 6.5 M10 10L14.5 14.5";}
+        if field.text=="": Copy {x:34px;text:"작품 제목 검색";color:Graphite.muted;}
+        field := TextInput {
+            x:34px;width:parent.width - 64px;single-line:true;accessible-label:"작품 제목 검색";color:Graphite.ink;
+            vertical-alignment:center;font-size:Graphite.label;selection-background-color:Graphite.accent;selection-foreground-color:Graphite.on-accent;
+            edited=>{root.update();}
+            accepted=>{root.focus-page();}
+            key-pressed(e)=>{if e.text==Key.Escape || e.text==Key.F8 {return root.key(e);}return reject;}
+        }
+        if field.text!="": Action {
+            x:parent.width - 30px;width:28px;height:28px;icon-only:true;label:"검색 지우기";icon:"M4 4L12 12 M4 12L12 4";
+            trigger=>{field.text="";root.update();field.focus();}shortcut(e)=>{root.key(e)}
+        }
+    }
+    for value[i] in ["창 최소화",root.expanded ? "이전 크기로" : "창 최대화","창 닫기"]: Action {
+        x:parent.width - 108px + i*36px; y:12px; width:36px; height:Graphite.tool-height;
+        label:value;icon-only:true;
+        icon:i==0 ? "M3 8H13" : i==2 ? "M3.5 3.5L12.5 12.5 M12.5 3.5L3.5 12.5" :
+            root.expanded ? "M2 5H11V14H2Z M5 5V2H14V11H11" : "M3 3H13V13H3Z";
+        trigger=>{if i==0 {root.minimize();} else if i==1 {root.maximize();}else {root.quit();}}
+        shortcut(e)=>{root.key(e)}
+    }
+    Rectangle {y:51px;height:1px;background:Graphite.border;}
+    tabs := SegmentTrack {
+        x:root.margin;y:64px;framed:true;
+        private property <length> step: ReleaseHub.books ? 120px : root.width<830px ? 72px : 90px;
+        width:6px + self.step * (ReleaseHub.books ? 2 : 4);
+        for name[i] in (ReleaseHub.books ? ["한국 정발","일본"] : ["전체","게임","영화","애니"]):Action {
+            x:3px+i*tabs.step;y:3px;width:tabs.step;height:28px;
+            label:name+"  "+ReleaseHub.counts[i];active:ReleaseHub.tab==i;checkable:true;
+            trigger=>{ReleaseHub.tab=i;root.update();root.focus-page();}shortcut(e)=>{root.key(e)}
+        }
+    }
+    if !ReleaseHub.books:Action {
+        x:tabs.x+tabs.width+8px;y:66px;width:98px;height:30px;
+        icon:"M3 2H13V14L8 11L3 14Z";label:"관심 "+ReleaseHub.wishes;checkable:true;active:ReleaseHub.wishlist;
+        trigger=>{ReleaseHub.wishlist=!ReleaseHub.wishlist;root.update();root.focus-page();} shortcut(e)=>{root.key(e)}
+    }
+    if ReleaseHub.books:Rectangle {
+        x:tabs.x+tabs.width+20px;y:69px;width:parent.width - self.x - 190px;height:24px;
+        Rectangle {x:0px;width:9px;height:17px;border-radius:1px;background:Graphite.secondary;}
+        total := Copy {x:16px;width:self.preferred-width;text:"미소장 "+ReleaseHub.missing+"권";}
+        if ReleaseHub.soon>0: Path {
+            x:total.x+total.width+20px;width:10px;height:18px;viewbox-width:10;viewbox-height:18;
+            fill:transparent;stroke:Graphite.teal;stroke-width:1.2px;
+            commands:"M1 4V1H4 M6 1H9V4 M9 7V11 M9 14V17H6 M4 17H1V14 M1 11V7";
+        }
+        if ReleaseHub.soon>0:Copy {
+            x:total.x+total.width+37px; width:parent.width - self.x;
+            text:"발매 예정 "+ReleaseHub.soon+"권"; color:Graphite.teal;
+        }
+    }
+    if ReleaseHub.unread>0:Action {
+        x:parent.width - 182px;y:66px;width:120px;height:30px;label:"모두 확인  "+ReleaseHub.unread;
+        busy:ReleaseHub.busy;trigger=>{root.confirm=true;root.focus-page();}shortcut(e)=>{root.key(e)}
+    }
+    Action {
+        x:parent.width - 52px;y:65px;width:32px;height:32px;label:"새로고침";icon-only:true;
+        icon:"M14 6Q12 1 7 2A6 6 0 1 0 14 10 M14 2V6H10";
+        busy:ReleaseHub.busy;trigger=>{ReleaseHub.request("refresh","");root.focus-page();}shortcut(e)=>{root.key(e)}
+    }
+    if !ReleaseHub.books && ReleaseHub.recent-count>0: Action {
+        x:root.margin;y:109px;width:134px;height:28px;
+        icon:ReleaseHub.recent ? "M3 10L8 5L13 10" : "M3 6L8 11L13 6";label:"지난 7일   "+ReleaseHub.recent-count;
+        accessible-expandable:true;accessible-expanded:ReleaseHub.recent;
+        trigger=>{ReleaseHub.recent=!ReleaseHub.recent;root.update();root.focus-page();}shortcut(e)=>{root.key(e)}
+    }
+    list := Rectangle {
+        y:!ReleaseHub.books && ReleaseHub.recent-count>0 ? 143px : 108px;
+        height:max(0px,parent.height - self.y - 34px);clip:true;
+        TouchArea {
+            scroll-event(e)=>{root.scroll=clamp(root.offset - e.delta-y,0px,root.limit);return accept;}
+            for n in max(0,root.end - root.first):Rectangle {
+                private property <int> idx:root.first+n;
+                private property <ReleaseCard> item:ReleaseHub.cards[idx];
+                x:root.margin+item.column*(root.tile+16px);y:item.top - root.offset;
+                width:root.tile;height:root.stride;
+                if ReleaseHub.books: BookRelease {
+                    item:parent.item; y:0px; current:root.cursor==parent.idx;
+                    pick=>{root.pick(parent.idx);} details=>{root.detail=parent.idx;root.focus-page();} shortcut(e)=>{root.key(e)}
+                }
+                if !ReleaseHub.books: Rectangle {
+                    private property <ReleaseCard> entry:parent.item;
+                    private property <int> index: parent.idx;
+                    if entry.heading!="":Copy {
+                        x:0px;y:-42px;width:root.space;height:34px;text:parent.entry.heading;
+                        font-size:Graphite.heading;font-weight:600;color:Graphite.ink;
+                    }
+                    if entry.span>0: Rectangle {
+                        x:0px;y:0px;width:parent.entry.span*(root.tile+16px) - 16px;height:25px;
+                        Copy {x:0px;width:parent.width - 44px;text:ReleaseHub.cards[root.first+n].date;color:Graphite.secondary;font-weight:600;}
+                        Copy {x:parent.width - 52px;width:52px;text:ReleaseHub.cards[root.first+n].tag;color:Graphite.teal;horizontal-alignment:right;font-size:Graphite.meta;}
+                        Rectangle {y:parent.height - 1px;height:1px;background:Graphite.border;}
+                    }
+                    face := Poster {
+                        x:0px;y:33px;width:root.tile;height:root.stride - 114px;item:parent.entry;
+                        border-width:root.cursor==parent.index ? 2px : 0px;border-color:Graphite.focus;
+                    }
+                    Copy {
+                        x:0px;y:face.y+face.height+7px;height:38px;text:parent.entry.title;wrap:word-wrap;
+                        color:Graphite.ink;font-size:Graphite.body;vertical-alignment:top;font-weight:500;
+                    }
+                    Copy {
+                        x:0px;y:face.y+face.height+46px;height:20px;text:parent.entry.note!="" ? parent.entry.note : parent.entry.subtitle;
+                        color:parent.entry.unread>0 ? Graphite.teal : Graphite.muted;font-size:Graphite.meta;
+                    }
+                    hit := TouchArea {
+                        mouse-cursor:pointer;accessible-role:button;accessible-label:parent.entry.title+" "+parent.entry.date;
+                        clicked=>{root.pick(parent.index);}accessible-action-default=>{root.pick(parent.index);}
+                    }
+                    Rectangle {
+                        x:parent.width - 36px;y:39px;width:30px;height:30px;background:#141418cb;border-radius:Graphite.control-radius;
+                        Bookmark {item:ReleaseHub.cards[root.first+n];shortcut(e)=>{root.key(e)}}
+                    }
+                }
+            }
+        }
+        IndexScroll {limit:root.limit;offset:root.offset;move-to(y)=>{root.scroll=y;}}
+        if ReleaseHub.cards.length==0: Copy {
+            horizontal-alignment:center;color:Graphite.muted;font-size:Graphite.body;
+            text:ReleaseHub.loading ? "일정을 불러오는 중…" : ReleaseHub.message!="" ? ReleaseHub.message :
+                ReleaseHub.query!="" ? "검색 결과가 없어요" : ReleaseHub.books ?
+                (ReleaseHub.tab==0 ? "소장하지 않은 정발 권이 없어요" : "일본 발매 정보가 없어요") :
+                ReleaseHub.wishlist ? "관심 목록에 표시할 작품이 없어요" : ReleaseHub.recent-count>0 ? "지난 7일을 펼쳐 발매작을 확인하세요" : "6개월 안에 예정된 발매가 없어요";
+        }
+    }
+    Rectangle { y:parent.height - 34px; height:1px; background:Graphite.border; }
+    Copy {
+        x:root.margin;y:parent.height - 33px;height:33px;width:parent.width - 2*root.margin;
+        color:Graphite.faint;font-size:Graphite.meta;
+        text:ReleaseHub.busy ? (ReleaseHub.loading ? "불러오는 중…" : "처리 중…") : ReleaseHub.message!="" ? ReleaseHub.message :
+            (ReleaseHub.checked!="" ? ReleaseHub.checked+"    " : "") + (ReleaseHub.books ? (ReleaseHub.tab==0 ? "카카오 · 한국 정발" : "MangaDex · 일본") :
+            "게임 IGDB · 영화·애니 TMDB    This product uses the TMDB API but is not endorsed or certified by TMDB.");
+    }
+    if root.confirm || root.detail>=0: Rectangle {
+        background:#0009;
+        TouchArea {clicked=>{root.back();} scroll-event(_)=>{return accept;}}
+        Rectangle {
+            width:min(520px,parent.width - 60px);height:root.confirm ? 184px : 386px;
+            border-radius:Graphite.dialog-radius;background:Graphite.panel;border-width:1px;border-color:Graphite.strong;
+            TouchArea {scroll-event(_)=>{return accept;}}
+            Copy {x:22px;y:14px;height:46px;width:parent.width - 72px;font-size:Graphite.heading;font-weight:600;color:Graphite.ink;
+                text:root.confirm ? "새 알림을 모두 확인할까요?" : root.selected.title;}
+            if root.confirm:Copy {
+                x:22px;y:58px;height:52px;width:parent.width - 44px;wrap:word-wrap;
+                text:(ReleaseHub.books ? "한국 정발과 일본의" : "관심 목록의")+" 새 알림 "+ReleaseHub.unread+"개를 읽음으로 바꿔요. 발매 정보는 그대로 남아요.";
+            }
+            if !root.confirm:Poster {x:22px;y:70px;width:154px;height:231px;item:root.selected;}
+            if !root.confirm:Rectangle {
+                x:196px;y:66px;width:parent.width - 206px;height:238px;clip:true;
+                private property <length> scroll;
+                private property <length> limit:max(0px,details.height - self.height);
+                details := Copy {
+                    x:0px;y:-parent.scroll;width:parent.width - 16px;height:self.preferred-height;
+                    vertical-alignment:top;wrap:word-wrap;
+                    text:ReleaseHub.books ? root.selected.subtitle+"\n미소장  "+(root.selected.info=="" ? "없음" : root.selected.info)+"\n\n"+root.selected.detail :
+                    root.selected.date+"   "+root.selected.tag+"\n"+root.selected.subtitle+"\n"+root.selected.original+"\n\n"+root.selected.detail;
+                }
+                TouchArea {scroll-event(e)=>{parent.scroll=clamp(parent.scroll - e.delta-y,0px,parent.limit);return accept;}}
+                IndexScroll {limit:parent.limit;offset:parent.scroll;move-to(y)=>{parent.scroll=y;}}
+            }
+            if !root.confirm && !ReleaseHub.books:Action {
+                x:22px;y:parent.height - 54px;width:130px;height:32px;label:root.selected.wished ? "관심 해제" : "관심에 추가";
+                busy:ReleaseHub.busy;trigger=>{ReleaseHub.request("watch",root.selected.id);root.back();}shortcut(e)=>{root.key(e)}
+            }
+            Action {x:parent.width - 214px;y:parent.height - 54px;width:90px;height:32px;label:root.confirm ? "취소" : "닫기";
+                trigger=>{root.back();}shortcut(e)=>{root.key(e)}}
+            if root.confirm || root.selected.unread>0:Action {
+                x:parent.width - 114px;y:parent.height - 54px;width:92px;height:32px;label:root.confirm ? "모두 확인" : "알림 확인";active:true;busy:ReleaseHub.busy;
+                trigger=>{ReleaseHub.request(root.confirm ? "all" : "read",root.confirm ? "" : root.selected.id);root.back();}shortcut(e)=>{root.key(e)}
+            }
+        }
+    }
+}

@@ -14,6 +14,7 @@ export struct MonthView {
 }
 
 export component HomeLinks inherits Rectangle {
+    in property <int> release-tab:-1;
     in property <bool> release-ready;
     in property <bool> failed;
     in-out property <string> quick;
@@ -43,6 +44,7 @@ export component HomeLinks inherits Rectangle {
     for caption[i] in ["발매 캘린더", "신간", "카드 앨범"]: Action {
         x: 8px; y: 28px + i * Graphite.row-height; width: root.width - 16px; height: Graphite.row-height;
         enabled: i == 2 || root.release-ready;
+        active: root.release-tab==i;
         icon-only: true; label: caption;
         Path {
             x: 12px; width: 15px; height: 15px; viewbox-width: 16; viewbox-height: 16;

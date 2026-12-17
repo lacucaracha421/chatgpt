@@ -21,6 +21,8 @@ import { WorkShelf, WorkTile } from "work_shelf.slint";
 import { WorkDetails, WorkInfo, WorkFact } from "work_details.slint";
 export { WorkTile, WorkInfo, WorkFact, BookRun, VolumeTile }
 import { ReleaseBrowser } from "release_browser.slint";
+import { ReleasePage, ReleaseCard, ReleaseHub } from "release_hub.slint";
+export { ReleaseCard, ReleaseHub }
 import { HomeWorkspace, HomeLinks, HomeAction, MonthView, CalendarDay, DayPreview, AttentionRow, ReleaseRow } from "home_workspace.slint";
 export { HomeAction, MonthView, CalendarDay, DayPreview, AttentionRow, ReleaseRow }
 import { Recovery, RecoveryRow, RecoveryPage, CleanupMenu } from "recovery.slint";
@@ -261,6 +263,7 @@ export component Trial inherits Window {
     function leave-works() {
         close-work();
         if !works-open {return;}
+        editions.close();
         schedule.close();
         shelf.close-menu();
         works-open = false;
@@ -447,7 +450,20 @@ export component Trial inherits Window {
     in property <[ReleaseRow]> release-rows;
     in property <int> release-cursor;
     in property <bool> releases-failed;
-    out property <bool> release-open: schedule.opened;
+    out property <bool> release-open: schedule.opened || ReleaseHub.opened;
+    public function release-page(books:bool) {
+        if private-mode || (!home-open && !works-open) {return;}
+        calendar.close-picker();
+        shelf.close-menu();
+        schedule.close();
+        if library && !allow-asset-edit {
+            if books {schedule.new-books();} else {schedule.open(-1);}
+            keys.focus();
+            return;
+        }
+        editions.show(books);
+        keys.focus();
+    }
     callback browse-releases(int,int,string);
     function open-schedule(index:int) {
         if !home-open || private-mode || home-loading || home-failed { return; }
@@ -467,6 +483,7 @@ export component Trial inherits Window {
         close-extra();
         from-unfiled-review = false;
         home-open = true;
+        editions.close();
         schedule.close();
         if date != "" {calendar.show-panel();}
         calendar.close-picker();
@@ -475,6 +492,7 @@ export component Trial inherits Window {
     }
     function leave-home() {
         if !home-open {return;}
+        editions.close();
         schedule.close();
         close-extra();
         home-open = false;
@@ -642,6 +660,7 @@ export component Trial inherits Window {
     callback find(string, int);
     callback accept-find(int,bool);
     public function open-find() {
+        editions.close();
         if board-open {board-navigate(3); return;}
         if (private-mode || loading || drop-open || catalog-error || find-open || current >= 0) {return;}
         shelf.close-menu();
@@ -1063,6 +1082,7 @@ export component Trial inherits Window {
         clear-drop();
         close-extra();
         calendar.close-picker();
+        editions.close();
         schedule.close();
         shelf.close-menu();
         close-work();
@@ -1273,6 +1293,7 @@ export component Trial inherits Window {
             if mouse && work-view.model-open && !work-view.enlarged {close-work();}
             else if !work-view.close-cover() {close-work();}
         }
+        else if ReleaseHub.opened {editions.back();}
         else if comics-open {
             if !private-mode && !manga-reader.back() && !comics-view.back() {leave-comics();}
             keys.focus();
@@ -1371,6 +1392,7 @@ export component Trial inherits Window {
                 return accept;
             }
             if root.work-dialog {return work-view.key(event.text);}
+            if ReleaseHub.opened {return editions.key(event);}
             if root.album-open {return album.key(event);}
             if root.pick-mode >= 0 {return picks.key(event);}
             if root.task-index >= root.local-task-count {
@@ -1538,6 +1560,7 @@ export component Trial inherits Window {
         more-menu => {root.cancel-peek();root.more-menu=true;keys.focus();}
         if root.board-open && !root.private-mode && Board.ready: NoteIndex {}
         workspace(index) => {
+            editions.close();
             if root.board-open {root.board-navigate(index == 3 ? 4 : index);}
             else if index == 3 {root.show-comics();}
             else if index == 2 {root.show-works();}
@@ -1558,7 +1581,7 @@ export component Trial inherits Window {
                 {category:4, name:"AV", icon:"M8 1A7 7 0 1 0 8 15A7 7 0 1 0 8 1 M8 6A2 2 0 1 0 8 10A2 2 0 1 0 8 6"}
             ]: Action {
                 x: 8px; y: 28px + i * Graphite.row-step; width: parent.width - 17px; height: Graphite.row-height;
-                label: item.name; icon-only: true; checkable: true; active: item.category == root.work-category;
+                label: item.name; icon-only: true; checkable: true; active: !ReleaseHub.opened && item.category == root.work-category;
                 Path {
                     x: 12px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
                     stroke: Graphite.secondary; stroke-width: 1.15px; fill: transparent; commands: item.icon;
@@ -1568,21 +1591,22 @@ export component Trial inherits Window {
                     x: parent.width - 66px; width: 54px; text: root.work-counts[item.category]; font-size: Graphite.meta;
                     color: Graphite.muted; horizontal-alignment: right; vertical-alignment: center;
                 }
-                trigger => {root.choose-works(item.category,root.work-alphabetic);}
+                trigger => {editions.close();root.choose-works(item.category,root.work-alphabetic);}
                 shortcut(e) => {shelf.key(e.text)}
             }
             Rectangle { x: 8px; y: 170px; width: parent.width - 16px; height: 1px; background: Graphite.strong; }
             Text {x: 20px; y: 178px; height: 28px; text: "둘러보기"; font-size: Graphite.caption; font-weight: 600; color: Graphite.muted; vertical-alignment: center;}
-            Action {
-                x: 8px; y: 206px; width: parent.width - 17px; height: Graphite.row-height;
-                label: "발매 캘린더"; icon-only: true; busy: root.works-loading; enabled: !root.works-failed;
+            for title[i] in ["발매 캘린더","신간"]: Action {
+                x: 8px; y: 206px + i * Graphite.row-step; width: parent.width - 17px; height: Graphite.row-height;
+                label: title; icon-only: true; active: ReleaseHub.opened && ReleaseHub.books == (i==1);
                 Path {
                     x: 12px; width: 16px; height: 16px; viewbox-width: 16; viewbox-height: 16;
                     stroke: Graphite.secondary; stroke-width: 1.15px; fill: transparent;
-                    commands: "M2 3H14V14H2Z M2 6H14 M5 1V5 M11 1V5 M5 9H7 M9 9H11 M5 11H7";
+                    commands: i==0 ? "M2 3H14V14H2Z M2 6H14 M5 1V5 M11 1V5 M5 9H7 M9 9H11 M5 11H7" :
+                        "M8 4Q5 2 1.5 3V13Q5 12 8 14Q11 12 14.5 13V3Q11 2 8 4V14";
                 }
                 Text {x: 36px; text: parent.label; color: Graphite.ink; vertical-alignment: center;}
-                trigger => {shelf.close-menu(); schedule.open(-1); keys.focus();}
+                trigger => {root.release-page(i==1);}
                 shortcut(e) => {shelf.key(e.text)}
             }
         }
@@ -1596,10 +1620,12 @@ export component Trial inherits Window {
             connect => {keys.focus(); root.account-notes();}
             quick <=> root.quick-memo; edit(value) => {root.edit-memo("",value);}
             done => {keys.focus();}
-            release-ready: !root.home-loading && !root.home-failed;
-            failed: root.releases-failed; browse => {root.open-schedule(-1);}
-            books => {calendar.close-picker(); schedule.new-books(); keys.focus();}
+            release-tab: ReleaseHub.opened ? (ReleaseHub.books ? 1 : 0) : -1;
+            release-ready: !root.home-loading;
+            failed: root.releases-failed; browse => {root.release-page(false);}
+            books => {root.release-page(true);}
             cards(pack) => {
+                editions.close();
                 calendar.close-picker(); keys.focus();
                 if root.library {root.album-open = true; root.album-request(-2);}
                 else {root.show-pack = pack; root.cards-open = true;}
@@ -2424,6 +2450,15 @@ export component Trial inherits Window {
         cancel => {root.finish-sources(false);}
         apply => {root.finish-sources(true);}
         privacy => {root.toggle-privacy();}
+    }
+    editions := ReleasePage {
+        x:sidebar.width; y:0px; width:parent.width - self.x; height:parent.height;
+        expanded:root.maximized;
+        minimize=>{root.minimized=true;} maximize=>{root.maximized=!root.maximized;} quit=>{root.close();}
+        focus-page=>{keys.focus();}
+        dismiss=>{root.navigate-back();} privacy=>{root.toggle-privacy();}
+        work(id)=>{root.show-work(-1,id);}
+        dates=>{schedule.open(-1);keys.focus();}
     }
     schedule := ReleaseBrowser {
         width: parent.width; height: parent.height;
