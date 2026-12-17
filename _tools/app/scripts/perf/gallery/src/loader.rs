@@ -278,7 +278,7 @@ pub fn attach(
     });
 }
 
-struct Original(SharedPixelBuffer<slint::Rgba8Pixel>);
+pub(super) struct Original(pub(super) SharedPixelBuffer<slint::Rgba8Pixel>);
 
 impl AsMut<[u8]> for Original {
     fn as_mut(&mut self) -> &mut [u8] {

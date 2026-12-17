@@ -153,9 +153,10 @@ pub(super) fn covers(
     client: Arc<SomiClient>,
     tx: mpsc::Sender<Request>,
     mut pending: Vec<PendingCover>,
+    refresh: Option<(slint::Weak<Trial>, Ticket)>,
 ) {
     thread::spawn(move || {
-        for step in 0..=50 {
+        for step in 0..=100 {
             let mut rest = Vec::new();
             for (id, path, ticket, reply) in pending {
                 if ticket.load(Ordering::Relaxed) {
@@ -180,18 +181,40 @@ pub(super) fn covers(
             }
             pending = rest;
             if step == 0 {
-                thread::sleep(Duration::from_millis(125));
+                thread::sleep(Duration::from_millis(35));
                 let ids: Vec<_> = pending
                     .iter()
                     .filter(|v| !v.2.load(Ordering::Relaxed))
                     .map(|v| v.0.clone())
                     .take(60)
                     .collect();
-                if ids.is_empty() || client.request(Command::Covers(ids)).is_err() {
+                if ids.is_empty() {
                     break;
                 }
+                let Ok(reply) = client.request(Command::Covers(ids)) else {
+                    break;
+                };
+                // A refresh of rank zero can discover a completely different first page.
+                // Don't wait for files belonging to the old page or move a scrolled grid.
+                if reply.head_changed {
+                    if let Some((app, ticket)) = refresh.as_ref() {
+                        let ticket = ticket.clone();
+                        let _ = app.upgrade_in_event_loop(move |app| {
+                            let ui = app.global::<Comics>();
+                            if !ticket.load(Ordering::Relaxed)
+                                && ui.get_selected() < 0
+                                && ui.get_offset() == 0.
+                                && !ui.get_loading()
+                                && ui.get_source() == 1
+                                && ui.get_text().is_empty()
+                            {
+                                ui.invoke_load(false);
+                            }
+                        });
+                    }
+                }
             } else {
-                thread::sleep(Duration::from_millis(100));
+                thread::sleep(Duration::from_millis(if step < 40 { 25 } else { 75 }));
             }
         }
     });

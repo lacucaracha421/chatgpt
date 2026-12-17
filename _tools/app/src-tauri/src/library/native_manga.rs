@@ -20,6 +20,23 @@ pub struct BoardEntry {
 
 pub struct Reader(Vec<gallery::RemotePageDescriptor>);
 
+/// Use the desktop static WebP path without bypassing the PC reader's allocation limit.
+pub fn decode_page_webp(bytes: &[u8]) -> Option<image::DynamicImage> {
+    use image::ImageDecoder;
+    let mut decoder = image::codecs::webp::WebPDecoder::new(std::io::Cursor::new(bytes)).ok()?;
+    let (w, h) = decoder.dimensions();
+    if decoder.has_animation()
+        || w > 16384
+        || h > 16384
+        || u64::from(w) * u64::from(h) > 128 * 1024 * 1024 / 4
+        || decoder.orientation().ok()? != image::metadata::Orientation::NoTransforms
+    {
+        return None;
+    }
+    drop(decoder);
+    super::ingestion::thumbnail_decode::decode_webp(std::io::Cursor::new(bytes)).ok()
+}
+
 impl Reader {
     pub fn resolve(
         id: u64,

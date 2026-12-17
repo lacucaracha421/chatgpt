@@ -8,6 +8,32 @@ use std::{thread, time::Instant};
 type Pixels = slint::SharedPixelBuffer<slint::Rgba8Pixel>;
 const RESUME: i32 = -1;
 
+fn decode_page(bytes: &[u8], sample: bool) -> Option<Pixels> {
+    const EDGE: u32 = 3200;
+    if !sample && bytes.starts_with(&[0xff, 0xd8, 0xff]) {
+        if let Some(frame) = lite_image::page_jpeg(bytes, EDGE, |w, h| {
+            crate::loader::Original(Pixels::new(w, h))
+        }) {
+            return Some(frame.0);
+        }
+    }
+    #[cfg(feature = "home-account")]
+    if !sample && bytes.get(8..12) == Some(b"WEBP") {
+        if let Some(mut picture) = app_lib::library::native_manga::decode_page_webp(bytes) {
+            if picture.width() > EDGE || picture.height() > EDGE {
+                picture = picture.thumbnail(EDGE, EDGE);
+            }
+            let rgba = picture.into_rgba8();
+            return Some(Pixels::clone_from_slice(
+                rgba.as_raw(),
+                rgba.width(),
+                rgba.height(),
+            ));
+        }
+    }
+    crate::works::decode_image(bytes, EDGE, sample)
+}
+
 struct Frame {
     number: i32,
     total: Option<i32>,
@@ -27,7 +53,8 @@ struct Turn {
 // a late notification for the same page number in a different edition.
 pub(super) struct Book {
     pages: ImageLoader<i32, Frame>,
-    reader: Arc<Mutex<comics::Reader>>,
+    reader: Arc<comics::Reader>,
+    ahead: i32,
     online: Ticket,
     foreground: Arc<Mutex<std::ops::Range<i32>>>,
     turn: Option<Turn>,
@@ -51,9 +78,10 @@ impl Source {
 
     fn fetch(
         &self,
-        reader: &Mutex<comics::Reader>,
+        reader: &comics::Reader,
         index: i32,
         online: bool,
+        foreground: bool,
     ) -> Result<(i32, Vec<u8>, Option<i32>), String> {
         #[cfg(feature = "home-account")]
         if let Media::Somi {
@@ -63,35 +91,26 @@ impl Source {
             if !online {
                 return Err("offline".into());
             }
-            let reply = self.client.request(SomiCommand::Page {
-                id: id.clone(),
-                number: (index != RESUME).then(|| index as u32 + 1),
-            })?;
+            let reply = if foreground {
+                self.client.request(SomiCommand::Page {
+                    id: id.clone(),
+                    number: (index != RESUME).then(|| index as u32 + 1),
+                })?
+            } else {
+                self.client
+                    .request(SomiCommand::PreparedPage {
+                        id: id.clone(),
+                        number: index as u32 + 1,
+                    })
+                    .map_err(|_| "offline")?
+            };
             return Ok((
                 reply.number as i32 - 1,
                 reply.bytes,
                 Some(reply.total as i32),
             ));
         }
-        let page = if matches!(self.media, Media::Catalog(..)) {
-            // Resolve the manifest once. Decodes and subsequent page fetches can overlap.
-            let mut shared = reader.lock().unwrap();
-            if shared.resolved() {
-                let mut copy = shared.clone();
-                drop(shared);
-                let page = copy.page(&self.media, index as usize, online);
-                if page.is_none() && online {
-                    *reader.lock().unwrap() = Default::default();
-                }
-                page
-            } else {
-                shared.page(&self.media, index as usize, online)
-            }
-        } else {
-            self.media
-                .load(Some(index as usize), false)
-                .map(|data| (data, None))
-        };
+        let page = reader.page(&self.media, index as usize, online, foreground);
         let (data, count) = page.ok_or(if online { "page" } else { "offline" })?;
         Ok((index, data, count.map(|n| n as i32)))
     }
@@ -111,31 +130,46 @@ fn paired(start: i32, total: i32, spread: bool, cover: bool) -> bool {
 }
 
 impl Book {
+    // Keep the in-flight neighbors desired during a turn, even when one half
+    // of a spread is still loading. The visible pair always leads the queue.
+    fn queue(&self, turn: &Turn, start: i32, total: i32, other: Option<i32>, look_ahead: bool) {
+        let mut wanted: Vec<_> = other.into_iter().collect();
+        if look_ahead && self.ahead > 0 {
+            let count = self.ahead + i32::from(turn.spread);
+            if turn.backwards {
+                wanted.extend(((start - count).max(0)..start).rev());
+            } else {
+                let from = start + 1 + i32::from(other.is_some());
+                wanted.extend(from..total.min(from + count));
+            }
+        }
+        self.pages.request(Some(turn.start), &wanted);
+    }
+
     fn new(app: &Trial, source: Source) -> Self {
-        let reader = Arc::new(Mutex::new(comics::Reader::default()));
+        let reader = Arc::new(comics::Reader::default());
         let resolver = reader.clone();
         let online = Ticket::default();
         let active = online.clone();
         let foreground = Arc::new(Mutex::new(0..0));
         let selected = foreground.clone();
         let weak = app.as_weak();
+        // Allow a previous spread to survive while the next one is being prepared.
+        let (workers, ahead, budget) = match &source.media {
+            Media::Catalog(..) => (4, 5, 192),
+            Media::Somi { .. } => (3, 2, 256),
+            Media::Local(..) => (2, 1, 128),
+            Media::Sample(_) => (2, 0, 128),
+        };
         let pages = ImageLoader::with_decoder(
-            128,
+            budget,
+            workers,
             move |index: &i32| {
-                // Read cached neighbors even when the catalog manifest isn't loaded.
-                // Only a user-selected page can trigger initial resolution.
-                let requested = selected.lock().unwrap().contains(index);
-                let network = active.load(Ordering::Acquire)
-                    && (requested
-                        || !matches!(source.media, Media::Catalog(..))
-                        || resolver.lock().unwrap().resolved());
-                let (number, bytes, total) = source.fetch(&resolver, *index, network)?;
-                let pixels = crate::works::decode_image(
-                    &bytes,
-                    3200,
-                    matches!(source.media, Media::Sample(_)),
-                )
-                .ok_or("decode")?;
+                let requested = *index == RESUME || selected.lock().unwrap().contains(index);
+                let network = active.load(Ordering::Acquire);
+                let (number, bytes, total) = source.fetch(&resolver, *index, network, requested)?;
+                let pixels = decode_page(&bytes, matches!(source.media, Media::Sample(_)))
+                    .ok_or("decode")?;
                 let size = pixels.as_bytes().len();
                 Ok((
                     Frame {
@@ -154,6 +188,7 @@ impl Book {
         Self {
             pages,
             reader,
+            ahead,
             online,
             foreground,
             turn: None,
@@ -211,6 +246,9 @@ fn publish(app: &Trial, data: &RefCell<State>) {
         && (key != RESUME || matches!(initial, ImageLookup::Ready(_)));
     let other = if actual == start { start + 1 } else { start };
     let second = pair.then(|| book.pages.lookup(other));
+    if key == RESUME {
+        *book.foreground.lock().unwrap() = start..start + 1 + i32::from(pair);
+    }
     // A disk-only prime can finish just as reading starts. Retry that miss
     // with the active reader, but never loop on a failed online request.
     let mut retry = false;
@@ -223,17 +261,14 @@ fn publish(app: &Trial, data: &RefCell<State>) {
         }
     }
     if retry || matches!(second, Some(ImageLookup::Loading)) {
-        book.pages.request(
-            Some(key),
-            if pair {
-                std::slice::from_ref(&other)
-            } else {
-                &[]
-            },
-        );
+        book.queue(turn, start, total, pair.then_some(other), true);
         return;
     }
-    let turn = book.turn.take().unwrap();
+    let mut turn = book.turn.take().unwrap();
+    if key == RESUME && matches!(initial, ImageLookup::Ready(_)) {
+        book.pages.resolve_target(RESUME, actual);
+        turn.start = actual;
+    }
     let (leading, trailing) = if pair && actual != start {
         (second.unwrap(), Some(initial))
     } else {
@@ -242,26 +277,11 @@ fn publish(app: &Trial, data: &RefCell<State>) {
     let valid = matches!(leading, ImageLookup::Ready(_))
         && !matches!(trailing, Some(ImageLookup::Error(_)));
     let trace = turn.trace;
-    // Retain both displayed pages. Look ahead in local and catalog books. Somi never opens speculatively.
-    let mut wanted = Vec::new();
-    if pair {
-        wanted.push(other);
-    }
+    book.queue(&turn, start, total, pair.then_some(other), valid);
     let Some(card) = state.cards.get(ui.get_selected() as usize) else {
         return;
     };
     let media = &card.media;
-    let book = state.book.as_ref().unwrap();
-    if valid && matches!(media, Media::Local(..) | Media::Catalog(..)) {
-        let n = if turn.spread { 2 } else { 1 };
-        if turn.backwards {
-            wanted.extend((start - n).max(0)..start);
-        } else {
-            let from = start + 1 + i32::from(pair);
-            wanted.extend(from..total.min(from + n));
-        }
-    }
-    book.pages.request(Some(key), &wanted);
     #[cfg(feature = "home-account")]
     if valid && turn.remember && ui.get_editable() {
         if let Media::Somi { id, .. } = media {
@@ -367,17 +387,18 @@ pub(super) fn bind(app: &Trial, state: Rc<RefCell<State>>, online: bool) {
                 ImageLookup::Loading => {}
             }
         }
-        book.turn = Some(Turn {
+        let turn = Turn {
             start: key,
             spread,
             cover,
             backwards: requested < ui.get_page(),
             remember: !opening && page != ui.get_page(),
             trace: trace.then_some((started, hits)),
-        });
+        };
         ui.set_page(requested);
         ui.set_reading(true);
-        book.pages.request(Some(key), adjacent);
+        book.queue(&turn, requested, total, pair.then_some(second), !resume);
+        book.turn = Some(turn);
         drop(s);
         publish(&app, &data);
     });
@@ -434,7 +455,7 @@ pub(super) fn bind(app: &Trial, state: Rc<RefCell<State>>, online: bool) {
                 if ticket.load(Ordering::Relaxed) {
                     return;
                 }
-                let Ok((actual, bytes, _)) = source.fetch(&reader, index, online) else {
+                let Ok((actual, bytes, _)) = source.fetch(&reader, index, online, true) else {
                     continue;
                 };
                 if ticket.load(Ordering::Relaxed) {

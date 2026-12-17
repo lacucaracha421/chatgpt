@@ -89,7 +89,7 @@ impl Media {
             Self::Catalog(root, id, url) => manga_picks::cover(root, *id, url).or_else(|| {
                 #[cfg(feature = "home-account")]
                 if online && !url.is_empty() {
-                    return Library::catalog_thumbnail_bytes(url).ok();
+                    return Library::native_catalog_cover(root, (*id).try_into().ok()?, url).ok();
                 }
                 None
             }),
@@ -610,28 +610,18 @@ fn board(q: &Query, page: u32) -> Result<Page, String> {
     Ok(Page { cards, more })
 }
 
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub struct Reader {
     #[cfg(feature = "home-account")]
-    remote: Option<Arc<app_lib::library::native_manga::Reader>>,
+    remote: std::sync::Mutex<Option<Arc<app_lib::library::native_manga::Reader>>>,
 }
 impl Reader {
-    pub fn resolved(&self) -> bool {
-        #[cfg(feature = "home-account")]
-        {
-            self.remote.is_some()
-        }
-        #[cfg(not(feature = "home-account"))]
-        {
-            false
-        }
-    }
-
     pub fn page(
-        &mut self,
+        &self,
         media: &Media,
         index: usize,
         online: bool,
+        foreground: bool,
     ) -> Option<(Vec<u8>, Option<usize>)> {
         #[cfg(feature = "home-account")]
         if let Media::Catalog(root, id, _) = media {
@@ -643,7 +633,8 @@ impl Reader {
             if !online {
                 return None;
             }
-            if self.remote.is_none() {
+            let mut remote = self.remote.lock().ok()?;
+            if remote.is_none() {
                 let base: Option<String> = {
                     let (db, _guards) = open(root).ok()?;
                     db.query_row(
@@ -654,7 +645,7 @@ impl Reader {
                     .ok()?
                 };
                 let cached = bytes(&cache.join(format!("manifests/khentai-{id}.json")));
-                self.remote = Some(Arc::new(
+                *remote = Some(Arc::new(
                     app_lib::library::native_manga::Reader::resolve(
                         id,
                         cached.as_deref(),
@@ -663,10 +654,17 @@ impl Reader {
                     .ok()?,
                 ));
             }
-            let reader = self.remote.as_ref()?;
+            // Resolve once, then let the first page and its neighbors overlap.
+            let reader = remote.as_ref()?.clone();
+            drop(remote);
             let count = reader.count();
             let Ok(bytes) = reader.page(index) else {
-                self.remote = None;
+                if foreground {
+                    let mut current = self.remote.lock().ok()?;
+                    if current.as_ref().is_some_and(|r| Arc::ptr_eq(r, &reader)) {
+                        *current = None;
+                    }
+                }
                 return None;
             };
             return Some((bytes, Some(count)));

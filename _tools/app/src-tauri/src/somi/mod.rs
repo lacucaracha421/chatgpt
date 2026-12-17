@@ -523,18 +523,25 @@ impl SomiState {
             .map(|(_, url)| url.clone()))
     }
     fn spawn_thumb_downloads(&self, app: &AppHandle, urls: Vec<String>, epoch: u64) {
-        for url in urls {
-            let app = app.clone();
-            tauri::async_runtime::spawn(async move {
-                let Ok(_permit) = thumbs::permits().acquire().await else {
+        // Acquire in display order so offscreen rows cannot take the first slots.
+        let app = app.clone();
+        tauri::async_runtime::spawn(async move {
+            for url in urls {
+                let Ok(permit) = thumbs::permits().acquire().await else {
                     return;
                 };
                 if !app.state::<SomiState>().current(epoch) {
                     return;
                 }
-                let _ = tauri::async_runtime::spawn_blocking(move || thumbs::download(&url)).await;
-            });
-        }
+                let app = app.clone();
+                tauri::async_runtime::spawn_blocking(move || {
+                    let _permit = permit;
+                    if app.state::<SomiState>().current(epoch) {
+                        let _ = thumbs::download(&url);
+                    }
+                });
+            }
+        });
     }
     fn collect_resolved_covers(
         &self,

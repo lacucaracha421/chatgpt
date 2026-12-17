@@ -308,6 +308,8 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
         std::thread::spawn(move || {
             let result = comics::read(path.as_deref(), &query, page, cancel.clone());
             #[cfg(feature = "home-account")]
+            let warm = online && page == 0 && matches!(query.source, 1 | 4) && result.is_ok();
+            #[cfg(feature = "home-account")]
             let result = if online
                 && matches!(query.source, 1 | 4)
                 && matches!(result.as_ref(),Err(e) if e==crate::library::WAL_ERROR)
@@ -315,12 +317,16 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
             {
                 // A cleanly closed original app may have checkpointed both sidecars.
                 board
-                    .request(app_lib::library::native_manga::SomiCommand::Status)
-                    .and_then(|_| comics::read(path.as_deref(), &query, page, cancel))
+                    .request(app_lib::library::native_manga::SomiCommand::Warm)
+                    .and_then(|_| comics::read(path.as_deref(), &query, page, cancel.clone()))
             } else {
                 result
             };
             let _ = send.send(result);
+            #[cfg(feature = "home-account")]
+            if warm && !cancel.load(Ordering::Relaxed) {
+                let _ = board.request(app_lib::library::native_manga::SomiCommand::Warm);
+            }
         });
         let weak = app.as_weak();
         let data = data.clone();
@@ -369,6 +375,8 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
         .unwrap();
     });
     let data = state.clone();
+    #[cfg(feature = "home-account")]
+    let window = app.as_weak();
     panel.on_range(move |first, last| {
         let mut s = data.borrow_mut();
         let span = first.max(0) as usize..s.cards.len().min(last.max(0) as usize);
@@ -447,7 +455,12 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
         }
         #[cfg(feature = "home-account")]
         if !missing.is_empty() {
-            somi::covers(s.somi.clone(), tx.clone(), missing);
+            let latest = s.query.as_ref().is_some_and(|q| {
+                q.source == 1 && q.sort == 3 && q.text.is_empty() && q.days.is_none()
+            }) && first == 0
+                && s.page == 0;
+            let refresh = latest.then(|| (window.clone(), s.pending.clone()));
+            somi::covers(s.somi.clone(), tx.clone(), missing, refresh);
         }
     });
     let weak = app.as_weak();

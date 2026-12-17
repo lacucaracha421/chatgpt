@@ -325,6 +325,39 @@ where
 }
 
 impl super::Library {
+    /// The native reader already checked local files. Reuse the desktop cache
+    /// and its per-key download lock, but don't follow redirected cache paths.
+    pub fn native_catalog_cover(root: &Path, id: u64, url: &str) -> Result<Vec<u8>, LibraryError> {
+        let url =
+            validated_thumbnail_url(Some(url.to_owned())).ok_or(LibraryError::MediaNotFound)?;
+        let identity = super::catalog_provider::CatalogWorkIdentity::khentai(id);
+        let mut folder = root.to_path_buf();
+        for name in [
+            "cache",
+            "remote-manga",
+            "catalog-thumbs",
+            identity.provider.as_str(),
+        ] {
+            folder.push(name);
+            if !folder.exists() {
+                let _ = std::fs::create_dir(&folder);
+            }
+            if folder.canonicalize().ok().as_ref() != Some(&folder) {
+                return fetch_catalog_thumbnail_bytes(&url);
+            }
+        }
+        let file = folder.join(format!("{id}-{:x}.bin", url_hash(url.as_bytes())));
+        if let Ok(meta) = file.symlink_metadata() {
+            if !meta.is_file()
+                || meta.len() > 8 * 1024 * 1024
+                || file.canonicalize().ok().as_ref() != Some(&file)
+            {
+                return fetch_catalog_thumbnail_bytes(&url);
+            }
+        }
+        load_catalog_thumbnail(root, &identity, &url).map(|image| image.bytes)
+    }
+
     /// Use the catalog transport without writing into the library's media cache.
     pub fn catalog_thumbnail_bytes(url: &str) -> Result<Vec<u8>, LibraryError> {
         let url = super::online_catalog::validated_thumbnail_url(Some(url.to_owned()))

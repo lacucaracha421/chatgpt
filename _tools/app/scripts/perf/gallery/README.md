@@ -102,8 +102,10 @@ Escape, the close button or a click outside returns to the same position.
 The sidebar groups pinned filters separately from frequent tags and
 artists. Switch between catalog and Somi bookmarks under 북마크 in the
 expanded sidebar or in the toolbar when collapsed. The interactive
-window checks existing thumbnail files first and can fetch missing covers
-through the desktop catalog transport without writing them to the library.
+window checks existing thumbnail files first and fetches missing covers
+through the desktop catalog transport. It shares the original desktop
+`cache/remote-manga/catalog-thumbs` store, so a restart can reuse covers.
+Library checks stay offline and never populate this cache.
 Separate workers handle local files and downloads. The window reuses up
 to 48 recent catalog and local covers until eviction or privacy mode (F8).
 
@@ -120,14 +122,15 @@ reader uses existing page files first, then the desktop resolver and its
 configured source. Fetched pages and manifests stay in memory. 로컬 lists
 indexed series by modification date and uses the PC manga root for covers
 and pages. The detail view prepares the first page from local data only.
-The manga reader uses Lite View's two image workers and cache with the
-manga page decoder. It gives the latest turn priority, displays cached
-pages immediately and keeps the previous spread visible until both pages
-are ready. The cache has a 128 MiB target and retains at least two entries
-when available. Images held by the UI and active decodes can use more
-memory. Local books and catalog books with cached files or a resolved
-manifest prepare one adjacent spread in the last navigation direction.
-Somi posts are never opened speculatively.
+The manga reader uses Lite View's queue and cache with the manga page
+decoder. The latest turn takes priority. Cached pages appear immediately
+and the previous spread stays visible until both new pages are ready.
+Once reading starts, catalog titles share a single manifest between four
+workers and prepare up to five following pages in single mode or six in
+spread mode. Local titles prepare one adjacent spread. Cache targets are
+192 MiB for catalog titles, 256 MiB for Somi and 128 MiB for local titles, with at least
+two entries retained when available. Images held by the UI and active
+decodes can use more memory.
 
 All three sources share a reader that fills the app window. Move to the
 top or bottom edge or press Tab to reveal the controls. Reading starts right to left.
@@ -150,6 +153,13 @@ Deleted bookmarks stay removable without fetching their covers. The menu
 offers 새 글 확인, 전체 목차 다시 점검 and 로그아웃. When a profile is
 missing, 코네 로그인 opens the desktop sign-in window. Index pins are
 read-only and the two bookmark sources are separate views.
+
+Opening the board prepares the existing hidden transport without opening
+a post. If a cover request discovers a new first post, the unfiltered
+latest list refreshes while still at the top. Inside an open post, three
+workers prepare up to two more pages in single mode or three in spread
+mode. These requests require the post's existing unexpired page list.
+They cannot open an article or advance the saved reading position.
 
 The interactive PC build starts its own executable with `--somi-worker`
 on demand. This internal mode runs the existing Kone transport and Somi

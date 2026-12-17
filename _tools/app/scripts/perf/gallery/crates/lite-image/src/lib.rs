@@ -1,4 +1,4 @@
-//! Two-worker, target-first image cache shared by Lakomics and Lite View.
+//! Target-first image cache shared by Lakomics and Lite View.
 use image::{metadata::Orientation, ColorType, DynamicImage, ImageDecoder, ImageReader, RgbaImage};
 use std::{
     borrow::Borrow,
@@ -175,15 +175,28 @@ impl<K: Eq + Hash + Clone + Send + 'static, I: Send + Sync + 'static> ImageLoade
     /// Keep room for a spread and notify for both halves as they finish.
     pub fn with_decoder(
         budget_mb: usize,
+        workers: usize,
         decode: impl Fn(&K) -> Result<(I, usize), String> + Send + Sync + 'static,
         notify: impl Fn(&K) + Send + Sync + 'static,
     ) -> Self {
-        Self::start(budget_mb, 2, decode, move |key, _| notify(key))
+        Self::start_workers(budget_mb, 2, workers.clamp(1, 4), decode, move |key, _| {
+            notify(key)
+        })
     }
 
     fn start(
         budget_mb: usize,
         keep_min: usize,
+        decode: impl Fn(&K) -> Result<(I, usize), String> + Send + Sync + 'static,
+        notify: impl Fn(&K, bool) + Send + Sync + 'static,
+    ) -> Self {
+        Self::start_workers(budget_mb, keep_min, 2, decode, notify)
+    }
+
+    fn start_workers(
+        budget_mb: usize,
+        keep_min: usize,
+        workers: usize,
         decode: impl Fn(&K) -> Result<(I, usize), String> + Send + Sync + 'static,
         notify: impl Fn(&K, bool) + Send + Sync + 'static,
     ) -> Self {
@@ -206,7 +219,7 @@ impl<K: Eq + Hash + Clone + Send + 'static, I: Send + Sync + 'static> ImageLoade
             )),
         };
         let callbacks = Arc::new((decode, notify));
-        for index in 0..2 {
+        for index in 0..workers {
             let shared = loader.shared.clone();
             let callbacks = callbacks.clone();
             thread::Builder::new()
@@ -255,6 +268,19 @@ impl<K: Eq + Hash + Clone + Send + 'static, I: Send + Sync + 'static> ImageLoade
             return ImageLookup::Error(err.clone());
         }
         ImageLookup::Loading
+    }
+
+    /// Replace a placeholder target with the page number returned by the source.
+    pub fn resolve_target(&self, placeholder: K, key: K) {
+        let mut st = self.shared.0.lock().unwrap();
+        if st.target.as_ref() != Some(&placeholder) || placeholder == key {
+            return;
+        }
+        if let Some(entry) = st.cache.remove(&placeholder) {
+            st.remove(&key);
+            st.target = Some(key.clone());
+            st.cache.insert(key, entry);
+        }
     }
 
     pub fn evict(&self, key: impl Borrow<K>) {
@@ -351,6 +377,25 @@ fn reader(raw: &[u8]) -> Result<ImageReader<Cursor<&[u8]>>, String> {
     ImageReader::new(Cursor::new(raw))
         .with_guessed_format()
         .map_err(|e| format!("포맷 감지 실패: {e}"))
+}
+
+/// Decode an ordinary JPEG directly into a reader's bounded display buffer.
+/// Let the caller handle shrinking, other color spaces and orientation.
+pub fn page_jpeg<I: AsMut<[u8]>>(
+    raw: &[u8],
+    edge: u32,
+    allocate: impl Fn(u32, u32) -> I,
+) -> Option<I> {
+    let mut decoder = reader(raw).ok()?.into_decoder().ok()?;
+    let (w, h) = decoder.dimensions();
+    if w > edge
+        || h > edge
+        || decoder.color_type() != ColorType::Rgb8
+        || checked_orientation(&mut decoder).ok()? != Orientation::NoTransforms
+    {
+        return None;
+    }
+    jpeg_rgba(raw, w, h, &allocate)
 }
 
 // Use the same JPEG decoder as image, requesting RGBA during YCbCr conversion.

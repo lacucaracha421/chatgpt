@@ -37,6 +37,8 @@ pub enum SomiCommand {
     Logout,
     Refresh(bool),
     Status,
+    Warm,
+    PreparedPage { id: String, number: u32 },
     Page { id: String, number: Option<u32> },
     Remember { id: String, number: u32 },
     Bookmark(String),
@@ -45,6 +47,7 @@ pub enum SomiCommand {
 
 #[derive(Default, Deserialize, Serialize)]
 pub struct SomiReply {
+    pub head_changed: bool,
     pub number: u32,
     pub total: u32,
     pub marked: bool,
@@ -76,6 +79,10 @@ async fn handle(app: &AppHandle, cmd: SomiCommand) -> Result<SomiReply, String> 
             state.sync_now(app, matches!(cmd, SomiCommand::Refresh(true)))?;
             result.syncing = true;
         }
+        SomiCommand::Warm => {
+            app.state::<KoneTransport>()
+                .warm(app, state.require_login()?);
+        }
         SomiCommand::Status => {
             result.syncing = current.syncing;
             if !current.syncing && current.sync_error.is_some() {
@@ -85,7 +92,37 @@ async fn handle(app: &AppHandle, cmd: SomiCommand) -> Result<SomiReply, String> 
         SomiCommand::Bookmark(id) => result.marked = state.toggle_bookmark(app, &id)?,
         SomiCommand::Remember { id, number } => state.save_page(app, &id, number)?,
         SomiCommand::Covers(ids) => {
+            let head = || -> Result<_, String> {
+                Ok(super::locked(state.index(app)?)?.place_at(0)?.map(|c| c.id))
+            };
+            let before = head()?;
             state.fill_covers(app, ids).await?;
+            result.head_changed = before != head()?;
+        }
+        // Lookahead must not open (or reopen) an article, increment views,
+        // update the index, or advance the saved reading position.
+        SomiCommand::PreparedPage { id, number } => {
+            let epoch = state.require_login()?;
+            let (url, total) = {
+                let opened = super::locked(&state.opened)?;
+                let post = opened
+                    .get(&id)
+                    .filter(|(at, _)| at.elapsed() < Duration::from_secs(480))
+                    .and_then(|(_, post)| post.as_ref().ok())
+                    .ok_or("SOMI_UNAVAILABLE")?;
+                let offset = number.checked_sub(1).ok_or("SOMI_UNAVAILABLE")?;
+                let url = post
+                    .page_urls
+                    .get(offset as usize)
+                    .ok_or("SOMI_UNAVAILABLE")?;
+                (url.clone(), post.page_urls.len())
+            };
+            result.total = total as u32;
+            result.number = number;
+            result.bytes = thumbs::page(&url)?;
+            if !state.current(epoch) {
+                return Err(LOGIN.into());
+            }
         }
         SomiCommand::Page { id, number } => {
             let epoch = state.require_login()?;
