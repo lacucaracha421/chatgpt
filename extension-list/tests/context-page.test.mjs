@@ -705,3 +705,87 @@ test('the page names its run once for the usage list, and the status shows what 
   assert.match(unpriced.status().box.querySelector('.pv').textContent, /^1개 · 토큰 1\.8k$/, 'without a cost the tokens are shown');
   unpriced.close();
 });
+
+test('native page translate defaults to free Google, toggles original/translated, and switches smoothly to AI and back', async () => {
+  const menuSource = await readFile(new URL('../src/context-menu/menu.js', import.meta.url), 'utf8');
+  const bgSource = await readFile(new URL('../src/background.js', import.meta.url), 'utf8');
+
+  // 1. Background registers top-level "이 페이지 번역" on page context and dispatches click + shortcut
+  const created = [], tabMessages = [];
+  let onInstalled, onMenuClick, onCommand;
+  const bgCtx = vm.createContext({
+    importScripts() {},
+    __LAKOMICS_TEST__: true,
+    LakomicsProfileStore: { async flush() {}, async refresh() {} },
+    chrome: {
+      runtime: { id: 'ext', onMessage: { addListener() {} }, onInstalled: { addListener(fn) { onInstalled = fn; } }, onStartup: { addListener() {} } },
+      storage: { local: { async get() { return {}; } }, onChanged: { addListener() {} } },
+      contextMenus: { create(item, cb) { created.push(item); cb?.(); }, remove(_id, cb) { cb?.(); }, update(_id, _v, cb) { cb?.(); }, onClicked: { addListener(fn) { onMenuClick = fn; } } },
+      commands: { onCommand: { addListener(fn) { onCommand = fn; } } },
+      tabs: { sendMessage(tabId, msg, opts, cb) { tabMessages.push({ tabId, msg, opts }); cb?.(); }, query(_q, cb) { cb([{ id: 9 }]); } },
+    },
+  });
+  vm.runInContext(bgSource, bgCtx);
+  onInstalled();
+  const pageItem = created.find(item => item.id === 'lakomics-page-translate');
+  assert.equal(pageItem.title, '이 페이지 번역');
+  assert.deepEqual(plain(pageItem.contexts), ['page']);
+  onMenuClick({ menuItemId: 'lakomics-page-translate', frameId: 2 }, { id: 5 });
+  onCommand('toggle-page-translate');
+  assert.deepEqual(plain(tabMessages), [
+    { tabId: 5, msg: { type: 'page:translate', engine: 'google', toggle: true }, opts: { frameId: 2 } },
+    { tabId: 9, msg: { type: 'page:translate', engine: 'google', toggle: true }, opts: { frameId: 0 } },
+  ]);
+
+  // 2. Content menu controller runs Google by default, toggles original/translated, and switches Google <-> AI from status bar
+  const sent = [];
+  const f = fixture('<main><p>Read this foreign paragraph today.</p></main>');
+  const send = message => {
+    sent.push(message);
+    return {
+      ok: true,
+      items: message.items.map(item => ({ id: item.id, ok: true, text: `${message.engine === 'google' ? 'G' : 'AI'}:${item.text}` })),
+    };
+  };
+  let onRuntimeMessage;
+  f.w.chrome = { runtime: { id: 'ext', onMessage: { addListener(fn) { onRuntimeMessage = fn; } } } };
+  f.w.LakomicsContextImage = { create: () => ({ translate() {}, close() {} }) };
+  f.w.eval(menuSource);
+  const controller = f.w.LakomicsContextMenu.createController({
+    doc: f.doc, win: f.w, css: '', collector: {}, send, initialSettings: { imageEnabled: true, excludedHosts: ['example.test'] }, watchSession: () => ({ watch() {}, stop() {} }),
+  });
+  // Image-translation excluded host must NOT block page translation
+  onRuntimeMessage({ type: 'page:translate', engine: 'google', toggle: true }, { id: 'ext' }, () => {});
+  await settle(f);
+  assert.equal(f.doc.querySelector('p').textContent, 'G:Read this foreign paragraph today.');
+  assert.equal(sent[0].engine, 'google');
+  assert.equal(controller.page.engine(), 'google');
+  const switchToAi = [...f.status().box.querySelectorAll('.act')].find(btn => btn.textContent === 'AI로 번역');
+  assert.ok(switchToAi);
+
+  // Switch Google -> AI via status bar button
+  f.user(() => switchToAi.click());
+  await settle(f);
+  assert.equal(f.doc.querySelector('p').textContent, 'AI:Read this foreign paragraph today.');
+  assert.equal(controller.page.engine(), 'ai');
+  assert.equal(sent[1].engine, undefined);
+
+  // Clicking the native menu / shortcut again toggles hide/show without resetting AI back to Google
+  onRuntimeMessage({ type: 'page:translate', engine: 'google', toggle: true }, { id: 'ext' }, () => {});
+  assert.equal(controller.page.state(), 'hidden');
+  assert.equal(controller.page.engine(), 'ai');
+  assert.equal(f.doc.querySelector('p').textContent, 'Read this foreign paragraph today.');
+  onRuntimeMessage({ type: 'page:translate', engine: 'google', toggle: true }, { id: 'ext' }, () => {});
+  assert.equal(controller.page.state(), 'on');
+  assert.equal(f.doc.querySelector('p').textContent, 'AI:Read this foreign paragraph today.');
+
+  // Switch AI -> Google restores cached Google translation with zero extra requests
+  const beforeSwitch = sent.length;
+  const switchToGoogle = [...f.status().box.querySelectorAll('.act')].find(btn => btn.textContent === 'Google로 전환');
+  assert.ok(switchToGoogle);
+  f.user(() => switchToGoogle.click());
+  await settle(f);
+  assert.equal(f.doc.querySelector('p').textContent, 'G:Read this foreign paragraph today.');
+  assert.equal(sent.length, beforeSwitch, 'cached Google translation is reused instantly');
+  f.close();
+});

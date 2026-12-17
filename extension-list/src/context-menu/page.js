@@ -384,7 +384,12 @@
     function label(j) {
       const busy = j.active > 0 || j.ready.length > 0, count = `${j.done}개` + (j.failed ? ` · 실패 ${j.failed}` : "") + (j.spend ? " · " + spendText(j.spend) : "");
       const toggle = { key: "toggle", label: j.hidden ? "번역 보기" : "원문만 보기", onClick: () => setHidden(!j.hidden) };
-      const actions = [toggle];
+      const switchEngine = {
+        key: "engine",
+        label: j.engine === "google" ? "AI로 번역" : "Google로 전환",
+        onClick: () => start(j.context, j.origin, j.engine === "google" ? "ai" : "google", { showStatus: true }),
+      };
+      const actions = [toggle, switchEngine];
       if (j.failed && !j.hidden) actions.unshift({ key: "retry", label: "다시 시도", onClick: () => retryAll(j) });
       if (j.halted) return { text: j.haltCode === "api_key_missing" ? "API 키가 필요해요" : "번역을 멈췄어요", count, actions, finished: true };
       if (j.hidden) return { text: "원문 표시 중", count, actions, finished: true };
@@ -530,13 +535,13 @@
       const random = globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
       return { id: `page:${random}`, label: [win.location.hostname, doc.title].filter(Boolean).join(" · ").slice(0, 120) };
     }
-    function start(context, origin, engine = "ai") {
+    function start(context, origin, engine = "ai", { showStatus = false } = {}) {
       stop();
       const mode = settings()?.pageMode === "below" ? "below" : "replace";
       const j = job = {
-        id: ++sequence, engine: engine === "google" ? "google" : "ai", mode, usageJob: usageJobOf(), spend: null, href: win.location.href, info: new WeakMap(), churn: new WeakMap(), elUnits: new WeakMap(), units: new Set(), idle: new Set(), ready: [],
+        id: ++sequence, engine: engine === "google" ? "google" : "ai", mode, context, origin, usageJob: usageJobOf(), spend: null, href: win.location.href, info: new WeakMap(), churn: new WeakMap(), elUnits: new WeakMap(), units: new Set(), idle: new Set(), ready: [],
         active: 0, epoch: 0, requested: 0, limit: FIRST_LIMIT, capped: false, done: 0, failed: 0, seq: 0, hidden: false, halted: false, haltCode: "",
-        status: null, statusShown: false, statusForced: false, statusTimer: 0, busySince: 0, busyTimer: 0, finishedShown: false,
+        status: null, statusShown: showStatus, statusForced: showStatus, statusTimer: 0, busySince: 0, busyTimer: 0, finishedShown: false,
         flushTimer: 0, refreshTimer: 0, fades: new Set(), fadeQueued: false, dirty: new Set(), observed: new Set(), mo: null, watcher: null, listeners: [], note: null, dismiss: null,
       };
       if (!discover(j, doc.body || doc.documentElement)) {
@@ -563,7 +568,8 @@
       const clicked = () => schedule(j, "refreshTimer", 250, () => { refresh(j); pump(j); });
       win.addEventListener("click", clicked, { capture: true, passive: true }); j.listeners.push([win, "click", clicked, { capture: true, passive: true }]);
       bindPointer(j);
-      j.statusTimer = win.setTimeout(() => { j.statusShown = true; updateStatus(j); }, 400);
+      if (showStatus) updateStatus(j);
+      else j.statusTimer = win.setTimeout(() => { j.statusShown = true; updateStatus(j); }, 400);
       refresh(j); pump(j);
     }
     function stop() {
@@ -575,10 +581,12 @@
       j.status?.close(0);
     }
     // The menu item: start (or switch engine), then hide and show the translations.
-    function activate(context, origin, { engine = "ai" } = {}) {
+    // With `toggle: true`, an already active translation (Google or AI) toggles hide/show without changing engines.
+    function activate(context, origin, { engine = "ai", toggle = false } = {}) {
       const nextEngine = engine === "google" ? "google" : "ai";
-      if (!job || job.engine !== nextEngine) start(context, origin, nextEngine);
-      else setHidden(!job.hidden, { forceStatus: true });
+      if (!job) start(context, origin, nextEngine);
+      else if (toggle || job.engine === nextEngine) setHidden(!job.hidden, { forceStatus: true });
+      else start(context, origin, nextEngine);
     }
     return { activate, stop, state, engine: engineOf, destroy: stop, get job() { return job; } };
   }

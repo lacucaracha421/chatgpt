@@ -5,6 +5,7 @@
     const surfaces = globalThis.LakomicsContextSurfaces.createSurfaces({ doc, win, css });
     const alive = context => !context.departed && context.href === win.location.href;
     const translator = globalThis.LakomicsContextImage.create({ doc, win, send, surfaces, collector, watchSession, alive });
+    const page = globalThis.LakomicsContextPage?.create({ doc, win, send, surfaces, collector, settings: () => ({}), watchSession });
     let config, target, request = 0;
 
     function allowed() {
@@ -53,7 +54,14 @@
       if (image) target = { image, event, href: win.location.href, origin: { x: event.clientX, y: event.clientY } };
     }
     function onMessage(message, sender, respond) {
-      if (message?.type !== "image:translate" || sender.id !== chrome.runtime.id || sender.tab) return;
+      if (sender.id !== chrome.runtime.id || sender.tab) return;
+      if (message?.type === "page:translate") {
+        page?.activate({ target: doc.body || doc.documentElement }, { x: 24, y: 24 },
+          { engine: message.engine === "ai" ? "ai" : "google", toggle: message.toggle === true });
+        respond?.({ ok: true });
+        return;
+      }
+      if (message?.type !== "image:translate") return;
       const hit = target;
       target = null;
       if (!allowed()) {
@@ -63,11 +71,11 @@
       } else {
         surfaces.toast({ x: 24, y: 24 }, doc.body).show("이미지를 다시 우클릭해 주세요", { error: true });
       }
-      respond();
+      respond?.();
     }
     win.addEventListener("contextmenu", remember, { capture: true, passive: true });
     chrome.runtime.onMessage?.addListener(onMessage);
-    return { translateImage, update, allowed };
+    return { translateImage, page, update, allowed };
   }
   globalThis.LakomicsContextMenu = { createController };
 })();

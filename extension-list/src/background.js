@@ -8,6 +8,8 @@ importScripts("picker/model.js", "picker/background.js");
   const AV_LOOKUP_MENU_ID = "lakomics-av-lookup";
   const AV_SEND_MENU_ID = "lakomics-av-send";
   const IMAGE_MENU_ID = "lakomics-translate-image";
+  const PAGE_TRANSLATE_MENU_ID = "lakomics-page-translate";
+  const PAGE_TRANSLATE_COMMAND = "toggle-page-translate";
   const IMAGE_SETTINGS = "lakomics:context-menu:v1";
   let ownedConnection = null, ownedCache = new Map();
 
@@ -265,9 +267,19 @@ importScripts("picker/model.js", "picker/background.js");
       void chrome.runtime.lastError;
       chrome.storage?.local?.get([IMAGE_SETTINGS]).then(stored => syncImageMenu(stored[IMAGE_SETTINGS]));
     });
+    chrome.contextMenus?.create?.({
+      id: PAGE_TRANSLATE_MENU_ID, title: "이 페이지 번역", contexts: ["page"],
+      documentUrlPatterns: ["https://*/*", "http://*/*"],
+    }, () => void chrome.runtime.lastError);
     chrome.contextMenus?.remove?.(AV_LOOKUP_MENU_ID, () => void chrome.runtime.lastError);
     if (chrome.contextMenus?.create) chrome.contextMenus.create({ id: AV_SEND_MENU_ID, title: "표지 찾기: “%s”", contexts: ["selection"], documentUrlPatterns: ["https://*/*"] }, () => void chrome.runtime.lastError);
   });
+
+  function sendPageTranslate(tabId, frameId = 0) {
+    if (!Number.isInteger(tabId)) return;
+    chrome.tabs?.sendMessage?.(tabId, { type: "page:translate", engine: "google", toggle: true },
+      { frameId }, () => void chrome.runtime.lastError);
+  }
 
   chrome.contextMenus?.onClicked?.addListener((info, tab) => {
     if (info?.menuItemId === IMAGE_MENU_ID && Number.isInteger(tab?.id) && info.srcUrl) {
@@ -275,9 +287,19 @@ importScripts("picker/model.js", "picker/background.js");
         { frameId: info.frameId ?? 0 }, () => void chrome.runtime.lastError);
       return;
     }
+    if (info?.menuItemId === PAGE_TRANSLATE_MENU_ID && Number.isInteger(tab?.id)) {
+      sendPageTranslate(tab.id, info.frameId ?? 0);
+      return;
+    }
     if (info?.menuItemId === AV_SEND_MENU_ID || info?.menuItemId === AV_LOOKUP_MENU_ID) return sendAvSelection(info, tab);
     return undefined;
   });
 
-  if (globalThis.__LAKOMICS_TEST__) globalThis.LakomicsAvLookupBackground = { AV_LOOKUP_MENU_ID, AV_SEND_MENU_ID, handleMessage, openAvLookup };
+  chrome.commands?.onCommand?.addListener((command, tab) => {
+    if (command !== PAGE_TRANSLATE_COMMAND) return;
+    if (Number.isInteger(tab?.id)) { sendPageTranslate(tab.id, 0); return; }
+    chrome.tabs?.query?.({ active: true, currentWindow: true }, tabs => sendPageTranslate(tabs?.[0]?.id, 0));
+  });
+
+  if (globalThis.__LAKOMICS_TEST__) globalThis.LakomicsAvLookupBackground = { AV_LOOKUP_MENU_ID, AV_SEND_MENU_ID, IMAGE_MENU_ID, PAGE_TRANSLATE_MENU_ID, PAGE_TRANSLATE_COMMAND, handleMessage, openAvLookup };
 })();

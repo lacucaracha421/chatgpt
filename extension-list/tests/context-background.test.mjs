@@ -21,7 +21,8 @@ test('async clipboard uses a single offscreen document, validates senders and ne
 });
 test('clipboard and offscreen permissions with isolated classic collector bundles',()=>{
   for(const permission of ['clipboardWrite','offscreen'])assert.ok(manifest.permissions.includes(permission));
-  for(const bundle of manifest.content_scripts.filter(entry=>entry.js?.includes('src/content.js'))){assert.notEqual(bundle.world,'MAIN');for(const file of ['model','surfaces','image','menu'])assert.ok(bundle.js.includes(`src/context-menu/${file}.js`));assert.ok(bundle.js.indexOf('src/context-menu/menu.js')<bundle.js.indexOf('src/content.js'));}
+  for(const bundle of manifest.content_scripts.filter(entry=>entry.js?.includes('src/content.js'))){assert.notEqual(bundle.world,'MAIN');for(const file of ['model','surfaces','image','page','menu'])assert.ok(bundle.js.includes(`src/context-menu/${file}.js`));assert.ok(bundle.js.indexOf('src/context-menu/page.js')<bundle.js.indexOf('src/context-menu/menu.js'));assert.ok(bundle.js.indexOf('src/context-menu/menu.js')<bundle.js.indexOf('src/content.js'));}
+  assert.ok(manifest.commands['toggle-page-translate']);
   assert.deepEqual(manifest.web_accessible_resources,[{resources:['src/context-menu/menu.css'],matches:['https://*/*','http://*/*']}]);
 });
 test('offscreen writes clipboard with execCommand, rejects page senders',()=>{

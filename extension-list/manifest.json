@@ -82,6 +82,7 @@
         "src/context-menu/model.js",
         "src/context-menu/surfaces.js",
         "src/context-menu/image.js",
+        "src/context-menu/page.js",
         "src/context-menu/menu.js",
         "src/content.js"
       ],
@@ -117,6 +118,7 @@
         "src/context-menu/model.js",
         "src/context-menu/surfaces.js",
         "src/context-menu/image.js",
+        "src/context-menu/page.js",
         "src/context-menu/menu.js",
         "src/content.js"
       ],
@@ -210,6 +212,12 @@
         "default": "Alt+Shift+L"
       },
       "description": "Arca Live 글쓰기: Lakomics 그림 넣기 패널 열기/닫기"
+    },
+    "toggle-page-translate": {
+      "suggested_key": {
+        "default": "Alt+Shift+T"
+      },
+      "description": "현재 페이지 번역 토글 (Google 무료)"
     }
   },
   "options_page": "options/options.html",
