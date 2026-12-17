@@ -23,6 +23,7 @@ const STALE: &str = "목록이 바뀌었어요. 새로고침해 주세요.";
 struct State {
     mode: String,
     overview: Option<overview::Index>,
+    review_source: Option<Arc<Vec<Value>>>,
     verification: bool,
     folded: bool,
     scope: String,
@@ -246,7 +247,7 @@ impl State {
                     changed: self.changed,
                     ..Default::default()
                 };
-                next.overview = Some(overview::Index::new(&rows));
+                next.overview = Some(overview::Index::new(rows.iter()));
                 *self = next;
             }
             "confirm" | "refresh-confirm" | "begin" | "character" | "verification" => {
@@ -283,6 +284,7 @@ impl State {
                 }
                 self.verification = verification;
                 self.queue = self.pending(&rows, true);
+                self.review_source = (self.overview.is_some() && !verification).then_some(rows);
                 self.upcoming.clear();
                 self.regroup();
                 self.transition = self.queue.front().is_some_and(|r| {
@@ -796,6 +798,7 @@ struct Controller {
     writer: Box<dyn Fn() -> Option<Arc<Editor>>>,
     held: Lease,
     session: RefCell<Option<Arc<Editor>>>,
+    cover_ids: RefCell<Vec<String>>,
     state: RefCell<State>,
     version: Cell<usize>,
 }
@@ -813,6 +816,7 @@ impl Controller {
         let ui = app.global::<Organizer>();
         let old = self.state.take();
         self.session.take();
+        self.cover_ids.borrow_mut().clear();
         self.state.borrow().present(app, Images::default());
         ui.set_problem(Default::default());
         ui.set_name(Default::default());
@@ -822,6 +826,9 @@ impl Controller {
         ui.set_total(0);
         ui.set_busy(false);
         if old.changed {
+            if let Some(index) = old.overview.filter(|_| old.mode == "overview") {
+                crate::home::review_count(app, index.total);
+            }
             ui.invoke_updated();
         }
     }
@@ -859,6 +866,12 @@ impl Controller {
             return;
         }
         let mut state = self.state.take();
+        if op == "overview" && state.mode == "confirm" && !state.history.is_empty() {
+            if let Some(rows) = state.review_source.take() {
+                self.return_to_overview(app, rows, &state.history);
+                return;
+            }
+        }
         state.child_name = ui.get_child_name().to_string();
         let write = matches!(
             op.as_str(),
@@ -1021,6 +1034,7 @@ pub fn attach(
         writer: Box::new(writer),
         held,
         session: Default::default(),
+        cover_ids: Default::default(),
         state: Default::default(),
         version: Default::default(),
     });

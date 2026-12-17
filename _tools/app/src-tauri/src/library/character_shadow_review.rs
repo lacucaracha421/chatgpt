@@ -292,6 +292,26 @@ fn open_shadow_cache(root: &Path) -> Result<Option<Connection>> {
     Ok(has_table.then_some(c))
 }
 
+#[cfg(all(windows, target_pointer_width = "64"))]
+fn map_review_scores(c: &Connection) {
+    let _ = c.pragma_update_and_check(None, "mmap_size", 512_i64 * 1024 * 1024, |r| {
+        r.get::<_, i64>(0)
+    });
+}
+
+// A cold mapped scan faults many small pages on Windows. Let the file cache
+// read ahead in larger blocks on the first scan only. SQLite still owns all
+// queries and locks, and a failed speculative read cannot affect the result.
+#[cfg(all(windows, target_pointer_width = "64"))]
+fn prefetch_review_scores(path: &str) {
+    let Ok(file) = std::fs::File::open(path) else {
+        return;
+    };
+    let mut input = file.take(512 * 1024 * 1024);
+    let mut buffer = vec![0; 1024 * 1024];
+    while let Ok(1..) = input.read(&mut buffer) {}
+}
+
 /// The newest `scored_at` in the S36 shadow cache: a cheap change marker for the mobile
 /// candidate feed. `None` when there is no cache.
 pub(crate) fn shadow_cache_scored_marker(root: &Path) -> Result<Option<String>> {
@@ -1519,16 +1539,23 @@ impl Library {
             }
         }
         let rows = match open_shadow_cache(&self.root)? {
-            Some(c) => {
-                // A cold review scans the score file and probes the visual index.
-                // Limit mapping to this short-lived read-only connection. SQLite
-                // can fall back to ordinary reads if mapping is unavailable.
+            Some(c) => std::thread::scope(|_scope| {
                 #[cfg(all(windows, target_pointer_width = "64"))]
-                let _ = c.pragma_update_and_check(None, "mmap_size", 512_i64 * 1024 * 1024, |r| {
-                    r.get::<_, i64>(0)
-                });
-                read_score_rows(&c, false, verification, None)?.map(Arc::new)
-            }
+                {
+                    map_review_scores(&c);
+                    if !verification
+                        && cached.is_none()
+                        && stamp.0.is_some_and(|s| s.0 >= 8 * 1024 * 1024)
+                    {
+                        if let Some(path) = c.path() {
+                            let _ = std::thread::Builder::new()
+                                .spawn_scoped(_scope, move || prefetch_review_scores(path));
+                        }
+                    }
+                }
+                read_score_rows(&c, false, verification, None)
+            })?
+            .map(Arc::new),
             None => None,
         };
         *cached = Some((stamp.clone(), rows.clone()));
@@ -1597,6 +1624,8 @@ impl Library {
             .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let cache = open_shadow_cache(&self.root)?;
         if let (true, Some(c)) = (doubtful, cache.as_ref()) {
+            #[cfg(all(windows, target_pointer_width = "64"))]
+            map_review_scores(c);
             // Only a prior native acceptance can become doubtful. Probe these
             // pairs by the score primary key instead of sorting every negative.
             // prepare_read still checks the latest decision and the series.

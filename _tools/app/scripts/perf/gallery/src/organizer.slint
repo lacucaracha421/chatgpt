@@ -92,6 +92,8 @@ component ReviewOverview inherits Rectangle {
     callback shortcut(KeyEvent)->EventResult;
     background:Graphite.bg;
     private property <int> selection:-1;
+    private property <[ReviewSection]> groups:Organizer.sections;
+    changed groups=>{root.selection=-1;}
     private property <bool> expanded;
     private property <length> rail: min(208px,self.width * 0.23);
     private property <int> cols:max(1,floor((list.width - 48px)/148px));

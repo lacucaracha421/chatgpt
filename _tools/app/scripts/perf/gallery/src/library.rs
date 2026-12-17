@@ -243,6 +243,30 @@ pub fn folder_cover(root: &Path, folder_id: String, safe_only: bool) -> Option<I
     query(root, &q, None, 1, None).ok()?.items.pop()
 }
 
+/// Use one guarded catalog read for the review grid. Release the reader
+/// before starting any thumbnail I/O.
+pub fn review_images(
+    root: &Path,
+    ids: &[&str],
+) -> Result<std::collections::HashMap<String, Item>, String> {
+    let root = local_root(root)?;
+    let (db, _guards) = open(&root)?;
+    let ids = serde_json::to_string(ids).map_err(|_| CATALOG_ERROR)?;
+    let sql = format!(
+        "SELECT {} FROM assets asset WHERE asset.id IN (SELECT value FROM json_each(?1)) AND {}",
+        item_columns(),
+        eligibility()
+    );
+    let mut statement = db.prepare(&sql).map_err(listing_error)?;
+    let rows = statement
+        .query_map([ids], |row| read_item(&root, row))
+        .map_err(listing_error)?;
+    Ok(rows
+        .filter_map(Result::ok)
+        .map(|item| (item.id.clone(), item))
+        .collect())
+}
+
 /// Review and card previews take images only, even after the gallery changes.
 pub fn refresh(root: &Path, id: &str) -> Result<Option<Item>, String> {
     Ok(query(

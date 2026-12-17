@@ -30,6 +30,11 @@ times three individual confirmations and one bulk confirmation, and checks
 that scheduled books stay in place without rebuilding the list. This
 measures local response through the UI model, excluding server sync.
 
+Set `LAKOMICS_CHECK_REVIEWS=1` for the Home classification path in
+`--pc-check`. It measures opening the list, judging the final image,
+pressing Enter to return to the updated list and returning to Home.
+The normal run covers the separate series entry and judgment history.
+
 ## Build and open the gallery
 
 From `_tools/app/scripts/perf/gallery` in PowerShell 7.2 or later, build the

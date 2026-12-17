@@ -35,12 +35,22 @@ pub fn attach(
     held: Rc<RefCell<Option<Arc<Editor>>>>,
 ) {
     let Some(root) = root else { return };
+    // A shared session can start the first read while the gallery loads.
+    // Without one, leave acquiring the writer to the existing idle loop.
+    let mut prepared_reviews = false;
+    if app.get_idle_work() && !app.get_private_mode() && !app.get_safe_only() {
+        if let Some(editor) = writer() {
+            prepared_reviews = true;
+            std::thread::spawn(move || {
+                let _ = editor.reviews.read(&editor, false);
+            });
+        }
+    }
     let weak = app.as_weak();
     slint::spawn_local(async move {
         let mut last = None;
         let mut checked = None;
         let mut automatic = false;
-        let mut prepared_reviews = false;
         let mut more = false;
         loop {
             crate::bench::delay(750).await;

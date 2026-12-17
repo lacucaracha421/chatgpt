@@ -332,44 +332,46 @@ fn prepare_reviews(app: &Trial, state: &Rc<RefCell<State>>) {
         let Ok(count) = rx.await else { return };
         let Some(app) = weak.upgrade() else { return };
         let data = state.borrow();
-        if !visible(&app)
-            || app.get_safe_only()
-            || data.snapshot_epoch != epoch
-            || app.get_task_index() >= 0
-            || data.reading
-        {
+        if data.snapshot_epoch != epoch || data.reading {
             return;
         }
-        let n = app.get_local_task_count() as usize;
-        let mut local = app
-            .get_attention()
-            .iter()
-            .zip(app.get_task_messages().iter())
-            .take(n)
-            .filter(|(r, _)| r.label != "확인")
-            .map(|(r, m)| {
-                (
-                    r.label.to_string(),
-                    r.detail.to_string(),
-                    r.count.to_string(),
-                    m.to_string(),
-                )
-            })
-            .collect::<Vec<_>>();
-        if count > 0 {
-            local.insert(
-                0,
-                (
-                    "확인".into(),
-                    String::new(),
-                    count.to_string(),
-                    String::new(),
-                ),
-            );
-        }
-        attention(&app, Ok(local));
+        review_count(&app, count as i32);
     })
     .unwrap();
+}
+
+pub(crate) fn review_count(app: &Trial, count: i32) {
+    if !visible(app) || app.get_safe_only() || app.get_task_index() >= 0 {
+        return;
+    }
+    let n = app.get_local_task_count() as usize;
+    let mut local = app
+        .get_attention()
+        .iter()
+        .zip(app.get_task_messages().iter())
+        .take(n)
+        .filter(|(r, _)| r.label != "확인")
+        .map(|(r, m)| {
+            (
+                r.label.to_string(),
+                r.detail.to_string(),
+                r.count.to_string(),
+                m.to_string(),
+            )
+        })
+        .collect::<Vec<_>>();
+    if count > 0 {
+        local.insert(
+            0,
+            (
+                "확인".into(),
+                String::new(),
+                count.to_string(),
+                String::new(),
+            ),
+        );
+    }
+    attention(app, Ok(local));
 }
 
 fn attention(app: &Trial, result: Result<Vec<(String, String, String, String)>, String>) {

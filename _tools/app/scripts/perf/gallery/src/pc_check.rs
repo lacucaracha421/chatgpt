@@ -1102,6 +1102,9 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
     })
     .await;
     series_edits(app, folder, second).await;
+    if std::env::var_os("LAKOMICS_CHECK_REVIEWS").is_some() {
+        return;
+    }
     app.invoke_navigate(0);
     wait_for(app, "return to gallery", || !app.get_loading()).await;
     #[cfg(windows)]
@@ -1384,6 +1387,32 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
         started.elapsed()
     );
     capture(app, &folder.join("home-first-photo.jpg"));
+    if std::env::var_os("LAKOMICS_CHECK_REVIEWS").is_some() {
+        let last = Instant::now();
+        press(app, Key::LeftArrow);
+        wait_for(app, "Home last judgment", || !o.get_busy()).await;
+        assert_eq!(o.get_count(), 0, "{}", o.get_problem());
+        assert_eq!(o.get_history_count(), 1);
+        println!("Last judgment to Home summary {:?}", last.elapsed());
+        delay(60).await;
+        let close = Instant::now();
+        press(app, Key::Return);
+        wait_for(app, "Home overview after judgment", || {
+            o.get_mode() == "overview" && !o.get_busy()
+        })
+        .await;
+        assert_eq!(o.get_total(), 0, "{}", o.get_problem());
+        assert_eq!(o.get_tiles().row_count(), 0);
+        println!("Home summary to overview {:?}", close.elapsed());
+        let exit = Instant::now();
+        app.invoke_navigate_back();
+        wait_for(app, "Home after review", || {
+            app.get_home_open() && o.get_mode().is_empty() && task().is_none()
+        })
+        .await;
+        println!("Home overview to updated Home {:?}", exit.elapsed());
+        return;
+    }
     app.invoke_navigate_back();
     wait_for(app, "back to review overview", || !o.get_busy()).await;
     assert_eq!(o.get_mode(), "overview");

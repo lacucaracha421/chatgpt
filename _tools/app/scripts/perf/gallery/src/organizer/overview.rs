@@ -48,8 +48,7 @@ impl ReviewCache {
 
 // The source thumbnail can be substantially larger than the portrait. Keep
 // only a cropped preview while the overview is mounted.
-fn portrait(root: &Path, id: &str) -> Option<Pixels> {
-    let asset = crate::library::refresh(root, id).ok().flatten()?;
+fn portrait(asset: &crate::library::Item) -> Option<Pixels> {
     let image = image::load_from_memory(&asset.bytes(false).ok()?).ok()?;
     let (w, h) = (image.width(), image.height());
     let width = w.min(h * 4 / 5).max(1);
@@ -63,6 +62,7 @@ fn portrait(root: &Path, id: &str) -> Option<Pixels> {
     ))
 }
 
+#[derive(PartialEq)]
 pub(super) struct Tile {
     pub series: String,
     pub target: String,
@@ -72,14 +72,15 @@ pub(super) struct Tile {
     cover: String,
 }
 
+#[derive(PartialEq)]
 pub(super) struct Index {
     pub tiles: Vec<Tile>,
     sections: Vec<(String, i32, usize, usize, bool)>,
-    total: i32,
+    pub(super) total: i32,
 }
 
 impl Index {
-    pub(super) fn new(rows: &[Value]) -> Self {
+    pub(super) fn new<'a>(rows: impl IntoIterator<Item = &'a Value>) -> Self {
         let mut groups = HashMap::new();
         for row in rows {
             let series = text(row, "series");
@@ -164,7 +165,22 @@ impl Index {
                 })
                 .collect::<Vec<_>>(),
         )));
-        let covers = Rc::new(VecModel::from(vec![Image::default(); self.tiles.len()]));
+        // Sorting by the remaining counts can move every tile. Reuse only
+        // portraits with the same asset id, never the previous tile index.
+        let ids = self.tiles.iter().map(|t| t.cover.clone()).collect();
+        let previous: HashMap<_, _> = owner
+            .cover_ids
+            .replace(ids)
+            .into_iter()
+            .zip(ui.get_covers().iter())
+            .filter(|(_, image)| image.size().width > 0)
+            .collect();
+        let covers = Rc::new(VecModel::from(
+            self.tiles
+                .iter()
+                .map(|tile| previous.get(&tile.cover).cloned().unwrap_or_default())
+                .collect::<Vec<_>>(),
+        ));
         ui.set_covers(covers.clone().into());
         let Some(root) = owner.root.clone() else {
             return;
@@ -173,7 +189,7 @@ impl Index {
             .tiles
             .iter()
             .enumerate()
-            .filter(|(_, t)| !t.cover.is_empty())
+            .filter(|(_, t)| !t.cover.is_empty() && !previous.contains_key(&t.cover))
             .map(|(i, t)| {
                 let (tx, rx) = futures_channel::oneshot::channel();
                 ((t.cover.clone(), tx), (i, rx))
@@ -183,10 +199,21 @@ impl Index {
             return;
         }
         std::thread::spawn(move || {
-            for (id, tx) in jobs {
-                if tx.is_canceled() || tx.send(portrait(&root, &id)).is_err() {
+            use rayon::prelude::*;
+            let ids = jobs.iter().map(|(id, _)| id.as_str()).collect::<Vec<_>>();
+            let Ok(images) = crate::library::review_images(&root, &ids) else {
+                return;
+            };
+            // Keep the first visible rows ahead of folded or off-screen tiles.
+            let mut jobs = jobs.into_iter();
+            while jobs.len() > 0 {
+                let batch = jobs.by_ref().take(4).collect::<Vec<_>>();
+                if batch[0].1.is_canceled() {
                     break;
                 }
+                batch.into_par_iter().for_each(|(id, tx)| {
+                    let _ = tx.send(images.get(&id).and_then(portrait));
+                });
             }
         });
         let owner = Rc::downgrade(owner);
@@ -202,5 +229,71 @@ impl Index {
             }
         })
         .unwrap();
+    }
+}
+
+impl Controller {
+    // Show only committed removals immediately. The original backend still
+    // determines which other pairs move in or out of the queues after learning.
+    pub(super) fn return_to_overview(
+        self: &Rc<Self>,
+        app: &Trial,
+        rows: Arc<Vec<Value>>,
+        history: &[Value],
+    ) {
+        let done: HashSet<_> = history
+            .iter()
+            .map(|r| (text(r, "target"), text(r, "id")))
+            .collect();
+        let index = Index::new(
+            rows.iter()
+                .filter(|r| !done.contains(&(text(r, "target"), text(r, "id")))),
+        );
+        let version = self.version.get() + 1;
+        self.version.set(version);
+        let state = State {
+            mode: "overview".into(),
+            changed: true,
+            overview: Some(index),
+            ..Default::default()
+        };
+        app.global::<Organizer>().set_problem(Default::default());
+        state.present(app, Images::default());
+        state.overview.as_ref().unwrap().present(app, self, version);
+        self.state.replace(state);
+
+        #[cfg(feature = "home-account")]
+        if let Some(editor) = self.session.borrow().clone() {
+            let (tx, rx) = futures_channel::oneshot::channel();
+            std::thread::spawn(move || {
+                let result = editor
+                    .reviews
+                    .read(&editor, false)
+                    .map(|rows| Index::new(rows.iter()));
+                let _ = tx.send(result);
+            });
+            let owner = Rc::downgrade(self);
+            let weak = app.as_weak();
+            slint::spawn_local(async move {
+                let result = rx.await;
+                let (Some(owner), Some(app)) = (owner.upgrade(), weak.upgrade()) else {
+                    return;
+                };
+                if owner.version.get() != version || app.get_private_mode() || app.get_safe_only() {
+                    return;
+                }
+                match result {
+                    Ok(Ok(index)) => {
+                        if owner.state.borrow().overview.as_ref() != Some(&index) {
+                            index.present(&app, &owner, version);
+                            owner.state.borrow_mut().overview = Some(index);
+                        }
+                    }
+                    Ok(Err(message)) => app.global::<Organizer>().set_problem(message.into()),
+                    Err(_) => app.global::<Organizer>().set_problem(STALE.into()),
+                }
+            })
+            .unwrap();
+        }
     }
 }
