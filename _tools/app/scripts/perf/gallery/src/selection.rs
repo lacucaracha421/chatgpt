@@ -68,9 +68,10 @@ fn reveal(app: &Trial, index: i32) {
     // The grid places each day four pixels below its layout origin.
     let bottom = tile.top + tile.h + 4.;
     if tile.top < offset {
-        app.invoke_scroll_to(tile.top);
+        app.invoke_scroll_to(app.get_shelf_span() + tile.top);
     } else if bottom > offset + height {
-        app.invoke_scroll_to((bottom - height).min(tile.top));
+        let shelf = app.get_scroll_position().min(app.get_shelf_span());
+        app.invoke_scroll_to(shelf + (bottom - height).min(tile.top));
     }
 }
 

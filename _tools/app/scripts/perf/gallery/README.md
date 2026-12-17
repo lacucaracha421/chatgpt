@@ -418,6 +418,11 @@ Use the strip below the covers for all items, unassigned items, extras,
 items needing review or exclusions. Counts reflect the series before
 applying additional gallery filters.
 
+In both folders and series, scrolling down moves the covers out of view
+and keeps the scope controls above the gallery. Use the arrow at the
+right of that row to see the covers at your current position. Scrolling
+again hides them. Returning to the top restores the full shelf.
+
 An interactive library window saves the layout, column count, date
 headings, sort, video duration, information dock and sidebar preferences
 when closing. The pilot stores them under the user's configuration

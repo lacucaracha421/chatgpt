@@ -1296,6 +1296,13 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     })
     .await;
     capture(app, &folder.join("series-shelf.jpg"));
+    let expanded = app.get_grid_height();
+    app.invoke_scroll_to(300.);
+    delay(160).await;
+    assert!(app.get_grid_height() > expanded);
+    capture(app, &folder.join("series-scrolled.jpg"));
+    app.invoke_scroll_to(0.);
+    assert_eq!(app.get_grid_height(), expanded);
     click(775., 26.);
     assert_eq!(hub.get_dialog(), "series-organize");
     capture(app, &folder.join("series-organize.jpg"));

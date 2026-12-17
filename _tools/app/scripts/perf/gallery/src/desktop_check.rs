@@ -1354,6 +1354,39 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert!(!app.get_direct_only() && app.get_total() == 756);
         delay(160).await;
         capture(app, &folder.join("folders.jpg"));
+        let expanded = app.get_grid_height();
+        let wheel = |delta_y| {
+            window.dispatch_event(WindowEvent::PointerScrolled {
+                position: LogicalPosition::new(640., 420.),
+                delta_x: 0.,
+                delta_y,
+            });
+        };
+        wheel(-60.);
+        delay(160).await;
+        assert!((app.get_grid_height() - expanded - 60.).abs() < 1.);
+        assert_eq!(app.get_offset(), 0.);
+        wheel(-300.);
+        delay(160).await;
+        let compact = app.get_grid_height();
+        wheel(60.);
+        delay(160).await;
+        assert_eq!(app.get_grid_height(), compact);
+        let anchor = app.get_offset();
+        assert!(anchor > 0. && (compact - expanded + anchor - 300.).abs() < 1.);
+        capture(app, &folder.join("folders-scrolled.jpg"));
+        click(app, 1200., 76., Left);
+        delay(220).await;
+        assert_eq!(
+            (app.get_grid_height(), app.get_offset()),
+            (expanded, anchor)
+        );
+        wheel(-60.);
+        delay(220).await;
+        assert_eq!(app.get_grid_height(), compact);
+        assert!((app.get_offset() - anchor - 60.).abs() < 1.);
+        app.invoke_scroll_to(0.);
+        assert_eq!(app.get_grid_height(), expanded);
         drag_folder(app, (80., 351.), (80., 308.), false).await;
         assert_eq!(app.get_folders().row_data(1).unwrap().id, "water");
         capture(app, &folder.join("folder-order.jpg"));

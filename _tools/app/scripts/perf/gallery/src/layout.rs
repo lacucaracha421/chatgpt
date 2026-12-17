@@ -363,7 +363,7 @@ pub fn attach(app: &Trial, images: &Images) -> Windows {
                     model.row_count(),
                     rows.len(),
                 );
-                app.invoke_scroll_to(app.get_offset());
+                app.invoke_scroll_to(app.get_scroll_position());
             }
             return;
         }
@@ -433,8 +433,9 @@ pub fn attach(app: &Trial, images: &Images) -> Windows {
         if rows.len() > old_count {
             app.set_total(rows.len() as i32);
         }
-        app.invoke_scroll_to(offset);
+        let shelf = app.get_scroll_position().min(app.get_shelf_span());
+        app.invoke_scroll_to(shelf + offset);
     });
-    app.invoke_reflow(app.get_grid_width(), app.get_grid_height());
+    app.invoke_reflow(app.get_grid_width(), app.get_layout_height());
     windows
 }

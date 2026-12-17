@@ -49,7 +49,7 @@ pub fn attach(
             }
 
             let session = app.get_session();
-            let cursor = (session, app.get_offset());
+            let cursor = (session, app.get_scroll_position());
             let moved = last.replace(cursor) != Some(cursor);
             if !idle(&app) {
                 last = None;

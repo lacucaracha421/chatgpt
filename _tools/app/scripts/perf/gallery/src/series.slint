@@ -280,20 +280,25 @@ export component SeriesShelf inherits Rectangle {
     in property <bool> loading-series;
     private property <bool> navigable: available && !SeriesHub.saving && (!loading-series || SeriesHub.staging);
     private property <bool> ready: navigable && !loading-series;
-    private property <bool> folded;
+    callback toggle(bool);
+    in property <length> slide;
     private property <SeriesCard> current: SeriesHub.current;
     in property <[Folder]> folders;
     in property <int> matching;
     callback pick(int);
-    public function unfold() {folded=false;}
+    public function unfold() {toggle(true);}
     private property <bool> detail: !SeriesHub.at-root && current.kind != "group";
     private property <string> group-id:current.kind=="group" ? current.id : current.group-id;
     private property <bool> has-heading: !detail && SeriesHub.filter!="excluded";
     private property <bool> excluded-visible:SeriesHub.excluded>0 || SeriesHub.filter=="excluded";
     private property <[int]> children: SeriesHub.at-root && has-heading ? SeriesHub.folder-indices(folders,SeriesHub.folder-ids) : [];
     private property <int> card-count: SeriesHub.cards.length + children.length;
-    private property <bool> expanded: !folded && has-heading && (card-count > 0 || SeriesHub.staging);
-    private property <bool> group-tabs: !SeriesHub.at-root && group-id != "" && (detail || folded);
+    private property <bool> expanded: has-heading && (card-count > 0 || SeriesHub.staging);
+    private property <bool> group-tabs: !SeriesHub.at-root && group-id != "" && (detail || expanded);
+    out property <length> travel: expanded ? (group-tabs ? 139px : 187px) : 0px;
+    // Group tabs enter from below the cards as the strip shortens.
+    private property <length> shift: expanded && group-tabs ? slide * 187 / 139 : slide;
+    private property <length> expand-width: shift < 40px ? 0px : viewport >= 670px ? 188px : 36px;
     private property <length> filter-height: SeriesHub.at-root || group-tabs ? 48px : 0px;
     private property <string> summary: SeriesHub.caption(SeriesHub.member-count, SeriesHub.at-root ? SeriesHub.groups.length : 0,
         SeriesHub.has-extras, SeriesHub.show-proposals ? SeriesHub.proposal-count : 0, children.length);
@@ -310,7 +315,9 @@ export component SeriesShelf inherits Rectangle {
     clip: true;
     private property <bool> show-suggestions: detail && current.kind=="extras" && SeriesHub.editable && SeriesHub.suggestions.length > 0;
     private property <length> suggestion-scroll;
-    height: (expanded ? 187px : has-heading ? 40px : 0px) + (show-suggestions ? 40px : 0px) + filter-height;
+    out property <length> compact-height: (!expanded && has-heading ? 40px : 0px)
+        + (show-suggestions ? 40px : 0px) + filter-height;
+    height: compact-height + travel - slide;
     private property <{start:int,stop:int,scope:string,revision:int,count:int}> range: {
         start:first,stop:expanded ? end : 0,scope:scope + "|" + SeriesHub.filter,revision:SeriesHub.art-revision,count:root.card-count
     };
@@ -349,7 +356,7 @@ export component SeriesShelf inherits Rectangle {
         scroll = clamp(offset,max(0px,(cursor+1)*stride - 12px - viewport),cursor*stride);
     }
     focus := FocusScope {
-        width:0px; enabled:root.ready && root.expanded;
+        width:0px; enabled:root.ready && root.expanded && root.shift < 178px;
         changed has-focus => {if self.has-focus && !drag.dragging {root.point(root.first);}}
         key-pressed(e) => {
             if e.text == Key.Escape && drag.source >= 0 {drag.cancel();}
@@ -367,7 +374,7 @@ export component SeriesShelf inherits Rectangle {
         }
     }
     if root.has-heading: Rectangle {
-        x:16px; width:root.viewport; y:6px; height:32px;
+        x:16px; width:root.viewport; y:6px - root.shift; height:32px;
         private property <bool> review:SeriesHub.at-root && SeriesHub.editable && SeriesHub.filter=="unclassified";
         private property <length> space:(review && SeriesHub.confirm-count>0 ? 94px : 0px) +
             (review && SeriesHub.proposal-count>0 ? 94px : 0px) + (review && SeriesHub.postponed>0 ? 84px : 0px);
@@ -378,10 +385,10 @@ export component SeriesShelf inherits Rectangle {
         }
         fold := SeriesButton {
             x:summary.x + summary.width + 8px; width:30px;
-            label:root.folded ? "캐릭터 펼치기" : "캐릭터 접기"; icon-only:true;
-            icon:root.folded ? "M3 6L8 11L13 6" : "M3 10L8 5L13 10";
-            accessible-expandable:true; accessible-expanded:!root.folded; busy:!root.ready;
-            trigger=>{root.folded = !root.folded;}
+            visible:root.expanded; label:"캐릭터 접기"; icon-only:true;
+            icon:"M3 10L8 5L13 10";
+            accessible-expandable:true; accessible-expanded:true; busy:!root.ready;
+            trigger=>{root.toggle(false);}
             shortcut(e)=>{root.shortcut(e)}
         }
         if review: HorizontalLayout {
@@ -393,18 +400,18 @@ export component SeriesShelf inherits Rectangle {
             }
             if SeriesHub.proposal-count>0: SeriesButton {
                 width:94px; label:SeriesHub.show-proposals ? "제안 숨기기" : "제안 보기"; busy:!root.ready;
-                trigger=>{SeriesHub.proposal-action("toggle",-1);root.folded=false;}
+                trigger=>{SeriesHub.proposal-action("toggle",-1);root.unfold();}
                 shortcut(e)=>{root.shortcut(e)}
             }
             if SeriesHub.postponed>0: SeriesButton {
                 width:84px; label:"보류 " + SeriesHub.number(SeriesHub.postponed); busy:!root.ready;
-                trigger=>{SeriesHub.proposal-action("resume",-1);root.folded=false;}
+                trigger=>{SeriesHub.proposal-action("resume",-1);root.unfold();}
                 shortcut(e)=>{root.shortcut(e)}
             }
         }
     }
     Rectangle {
-        visible:root.expanded; x:16px; y:46px; width:root.viewport; height:132px; clip:true;
+        visible:root.expanded; x:16px; y:46px - root.shift; width:root.viewport; height:132px; clip:true;
         for i in root.expanded ? max(0,root.end - root.first) : 0: Rectangle {
             private property <int> slot:root.first + i;
             private property <bool> child:slot>=SeriesHub.cards.length;
@@ -470,9 +477,9 @@ export component SeriesShelf inherits Rectangle {
             }
         }
     }
-    if root.expanded: Rectangle {x:16px; y:186px; width:root.viewport; height:1px; background:Graphite.border;}
+    if root.expanded: Rectangle {x:16px; y:186px - root.shift; width:root.viewport; height:1px; background:Graphite.border;}
     drag := FolderDrag {
-        x:16px; y:46px; width:root.viewport; height:132px; horizontal:true; enabled:root.expanded && root.navigable;
+        x:16px; y:46px - root.shift; width:root.viewport; height:132px; horizontal:true; enabled:root.expanded && root.navigable;
         stride:root.stride; span:150px; offset:root.offset; count:root.card-count; limit:root.limit;
         siblings(a,b)=>{root.siblings(a,b)}
         move-to(value)=>{root.scroll=value;}
@@ -507,8 +514,16 @@ export component SeriesShelf inherits Rectangle {
             }
         }
     }
+    private property <length> filter-y: expanded ? 187px - shift + 8px : self.height - filter-height + 8px;
+    if root.expand-width > 0px: Action {
+        x:parent.width - self.width - 16px; y:root.filter-y; width:root.expand-width; height:32px;
+        label:root.summary; icon:"M3 6L8 11L13 6"; icon-only:self.width == 36px;
+        accessible-expandable:true; accessible-expanded:false; busy:!root.ready;
+        trigger=>{root.unfold();}
+        shortcut(e)=>{root.shortcut(e)}
+    }
     if root.filter-height > 0px: Rectangle {
-        y:parent.height - root.filter-height + 8px; x:16px; width:root.viewport; height:32px;
+        y:root.filter-y; x:16px; width:max(0px,root.viewport - root.expand-width); height:32px;
         private property <int> segments:root.excluded-visible ? 4 : 3;
         if SeriesHub.at-root: SegmentTrack {
             x:0px; y:0px; framed:true; height:32px; width:min(parent.width - 36px,parent.segments*99px + 6px + (root.excluded-visible ? 34px : 0px));

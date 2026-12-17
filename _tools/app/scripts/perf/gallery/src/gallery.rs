@@ -159,7 +159,7 @@ fn display(
     app.set_loaded(-1);
     app.set_original(Default::default());
     app.set_failed(false);
-    let restore_offset = app.get_keep_position().then(|| app.get_offset());
+    let restore_offset = app.get_keep_position().then(|| app.get_scroll_position());
     app.set_keep_position(false);
     app.invoke_scroll_to(0.);
     app.set_menu_index(-1);
@@ -360,7 +360,7 @@ fn bind_tail(app: &Trial, root: PathBuf, items: layout::Catalog, query: Query) {
                 append(app.get_marks(), rows.iter().map(|_| false));
                 append(app.get_previews(), rows.iter().map(|_| Default::default()));
                 items.write().unwrap().extend(rows);
-                app.invoke_reflow(app.get_grid_width(), app.get_grid_height());
+                app.invoke_reflow(app.get_grid_width(), app.get_layout_height());
                 app.invoke_preload(app.get_day());
                 super::bench::APPEND_TIME.set(started.elapsed());
             }

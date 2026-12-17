@@ -19,22 +19,24 @@ export component FolderShelf inherits Rectangle {
     private property <[int]> entries: selected == "" ? [] : IndexTree.children(folders, selected);
     private property <[int]> parents: selected == "" ? [] : IndexTree.ancestors(folders, selected);
     out property <bool> has-children: entries.length > 0;
-    private property <bool> folded;
-    private property <bool> expanded: has-children && !folded;
+    callback toggle(bool);
+    in property <length> slide;
+    out property <length> travel: has-children ? 46px + card-height + 9px : 0px;
+    out property <length> compact-height: selected == "" ? 0px : has-children ? 48px :
+        can-create || parents.length > 0 ? 40px : 0px;
     private property <length> stride: 162px;
     private property <length> card-height: 132px;
     private property <length> viewport: max(0px, self.width - 32px);
     private property <length> scroll;
     private property <length> limit: max(0px, entries.length * stride - 12px - viewport);
     private property <length> offset: clamp(scroll, 0px, limit);
-    private property <int> first: expanded ? floor(offset / stride) : 0;
-    private property <int> end: expanded ? min(entries.length, ceil((offset + viewport) / stride)) : 0;
+    private property <int> first: has-children ? floor(offset / stride) : 0;
+    private property <int> end: has-children ? min(entries.length, ceil((offset + viewport) / stride)) : 0;
     private property <{start:int, stop:int, safe:bool}> range: {start:first, stop:end, safe:safe-only};
     private property <int> cursor;
     private property <string> pending;
-    private property <length> shelf-height: expanded ? 46px + card-height + 9px :
-        has-children || can-create || parents.length > 0 ? 40px : 0px;
-    height: selected != "" ? shelf-height + (has-children ? 48px : 0px) : 0px;
+    private property <length> shelf-height: travel - slide;
+    height: compact-height + shelf-height;
     clip: true;
 
     function load() {
@@ -61,22 +63,23 @@ export component FolderShelf inherits Rectangle {
         scroll = clamp(offset, max(0px, (cursor + 1) * stride - 12px - viewport), cursor * stride);
     }
     if root.has-children: Action {
-        x: 8px; y: 6px; height: Graphite.tool-height; width: 102px;
+        x: 8px; y: 6px - root.slide; height: Graphite.tool-height; width: 102px;
         label: "폴더 " + root.entries.length;
-        icon: root.folded ? "M6 3L11 8L6 13" : "M3 6L8 11L13 6";
-        accessible-expandable: true; accessible-expanded: root.expanded;
-        trigger => { root.folded = !root.folded; }
+        icon: "M3 10L8 5L13 10";
+        accessible-expandable: true; accessible-expanded: true;
+        busy: !root.available;
+        trigger => { root.toggle(false); }
         shortcut(e) => { root.shortcut(e) }
     }
     if root.can-create: Action {
-        x: root.has-children ? 114px : 8px; y: 6px; width: 128px; height: Graphite.tool-height;
+        x: root.has-children ? 114px : 8px; y: 6px - root.slide; width: 128px; height: Graphite.tool-height;
         label: "시리즈 만들기"; icon: "M2 8H14 M8 2V14";
         busy: !root.available;
         trigger => {root.new-series();}
         shortcut(e) => {root.shortcut(e)}
     }
     if root.parents.length > 0: Action {
-        x: (root.has-children ? 114px : 8px) + (root.can-create ? 132px : 0px); y: 6px; height: Graphite.tool-height;
+        x: (root.has-children ? 114px : 8px) + (root.can-create ? 132px : 0px); y: 6px - root.slide; height: Graphite.tool-height;
         width: min(crumb.preferred-width + 48px, max(32px, root.width - self.x - 82px));
         label: IndexTree.path(root.folders, root.parents); icon-only: true;
         Path {
@@ -94,8 +97,8 @@ export component FolderShelf inherits Rectangle {
         trigger => { root.pick(root.parents[root.parents.length - 1]); }
         shortcut(e) => { root.shortcut(e) }
     }
-    if root.expanded && root.limit > 0px: Rectangle {
-        x: parent.width - 72px; y: 6px; width: 60px; height: Graphite.tool-height;
+    if root.has-children && root.limit > 0px: Rectangle {
+        x: parent.width - 72px; y: 6px - root.slide; width: 60px; height: Graphite.tool-height;
         for i in 2: Action {
             x: i * 32px; width: 28px; icon-only: true;
             enabled: i == 0 ? root.offset > 0px : root.offset < root.limit;
@@ -109,7 +112,7 @@ export component FolderShelf inherits Rectangle {
         }
     }
     keys := FocusScope {
-        width: 0px; enabled: root.available && root.expanded;
+        width: 0px; enabled: root.available && root.shelf-height > 9px;
         changed has-focus => { if self.has-focus && !drag.dragging { root.point(root.first); } }
         key-pressed(e) => {
             if drag.source >= 0 {
@@ -134,8 +137,8 @@ export component FolderShelf inherits Rectangle {
             return accept;
         }
     }
-    if root.expanded: Rectangle {
-        x: 16px; y: 46px; width: root.viewport; height: root.card-height; clip: true;
+    if root.has-children: Rectangle {
+        x: 16px; y: 46px - root.slide; width: root.viewport; height: root.card-height; clip: true;
         TouchArea {
             scroll-event(e) => {
                 if root.limit == 0px { return reject; }
@@ -186,13 +189,14 @@ export component FolderShelf inherits Rectangle {
                 }
                 TransferTarget {
                     key: folder.id; label: folder.name;
-                    active: root.available && Transfer.px >= root.absolute-position.x + 16px
+                    active: root.available && Transfer.py >= root.absolute-position.y
+                        && Transfer.px >= root.absolute-position.x + 16px
                         && Transfer.px < root.absolute-position.x + 16px + root.viewport;
                 }
             }
         }
     }
-    if root.expanded: Rectangle {
+    if root.has-children: Rectangle {
         x: 16px; y: root.shelf-height - 1px; width: root.viewport; height: 1px; background: Graphite.border;
     }
     if root.has-children: SegmentTrack {
@@ -204,9 +208,17 @@ export component FolderShelf inherits Rectangle {
             shortcut(e) => {root.shortcut(e)}
         }
     }
+    if root.slide >= 40px: Action {
+        x: parent.width - self.width - 16px; y: root.shelf-height + 8px; height: 32px;
+        width: root.viewport >= 306px ? 102px : 32px; icon-only: self.width == 32px;
+        label: "폴더 " + root.entries.length; icon: "M3 6L8 11L13 6";
+        accessible-expandable: true; accessible-expanded: false; busy: !root.available;
+        trigger => { root.toggle(true); }
+        shortcut(e) => { root.shortcut(e) }
+    }
     drag := FolderDrag {
-        x: 16px; y: 46px; width: root.viewport; height: root.card-height; horizontal: true;
-        enabled: IndexTree.sortable && root.expanded && root.available && root.entries.length > 1;
+        x: 16px; y: 46px - root.slide; width: root.viewport; height: root.card-height; horizontal: true;
+        enabled: IndexTree.sortable && root.has-children && root.available && root.entries.length > 1;
         stride: root.stride; span: root.stride - 12px; count: root.entries.length; offset: root.offset; limit: root.limit;
         siblings(a,b) => {true}
         tap(index,disclosure) => {root.pick(root.entries[index]);}

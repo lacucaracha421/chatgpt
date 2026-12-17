@@ -126,7 +126,7 @@ export component Trial inherits Window {
     out property <bool> can-extend: library && more && grid-visible && !loading && !catalog-error &&
         !private-mode && !drop-open && subset-position < 0 && !Transfer.dragging && !Transfer.open &&
         !Metadata.editing && Management.op == "" && AssetActions.op == "";
-    private property <bool> near-tail: current >= 0 ? current + 8 >= total : offset + grid.height * 1.5 >= limit;
+    private property <bool> near-tail: current >= 0 ? current + 8 >= total : scroll-position + grid.height * 1.5 >= limit;
     Timer {
         interval: 45ms;
         running: root.can-extend && !root.extending && !root.tail-error && (root.near-tail || root.pending-next);
@@ -833,7 +833,7 @@ export component Trial inherits Window {
     changed justified => { resize-grid(); }
     changed show-dates => { resize-grid(); }
     changed grid-width => { resize-grid(); }
-    changed grid-height => { resize-grid(); }
+    changed layout-height => { resize-grid(); }
     out property <bool> searching: toolbar.editing || group-index.editing;
     out property <bool> strip-visible: viewer.strip-visible;
     callback browse(string, bool, bool, int);
@@ -843,7 +843,7 @@ export component Trial inherits Window {
         cancel-peek();
         menu-index = -1;
         if (session > 0 && self.width >= 960px && self.height >= 600px) {
-            reflow(grid.width,grid.height);
+            reflow(grid.width,layout-height);
             preload(day);
         }
     }
@@ -856,6 +856,26 @@ export component Trial inherits Window {
     in property <bool> catalog-error;
     in property <string> listing-error;
     private property <bool> waiting-for-list;
+    // Preload for the largest viewport. Sliding the cards must not trigger a
+    // layout pass or interrupt the current wheel gesture.
+    out property <length> shelf-span: series-shelf.visible ? series-shelf.travel : folder-shelf.travel;
+    private property <length> compact-top: folder-shelf.y +
+        (series-shelf.visible ? series-shelf.compact-height : folder-shelf.compact-height);
+    out property <length> layout-height: self.height - compact-top - 35px;
+    private property <bool> shelf-revealed;
+    private property <float> reveal: shelf-revealed ? 1 : 0;
+    animate reveal {duration: reduced-motion ? 0ms : 140ms; easing: ease-out;}
+    private property <length> shelf-slide: min(shelf-span, scroll-position) * (1 - reveal);
+    function toggle-shelf(open: bool) {
+        if shelf-span <= 0px {return;}
+        if scroll-position <= shelf-span {
+            glide(open ? 0px : shelf-span);
+        } else {
+            scroll-to(scroll-position);
+            shelf-revealed = open;
+        }
+        keys.focus();
+    }
     // A folder can change its shelf before its page arrives. Keep the
     // previous thumbnails anchored until their replacements are published.
     private property <length> next-grid-top:folder-shelf.y + (series-shelf.visible ? series-shelf.height : folder-shelf.height);
@@ -933,25 +953,32 @@ export component Trial inherits Window {
     private property <duration> wheel-start;
     private property <bool> wheeling;
     private property <float> remaining: wheeling ? clamp(1 - (animation-tick() - wheel-start) / 96ms, 0, 1) : 0;
-    out property <length> offset: wheel-target + (wheel-from - wheel-target) * remaining * remaining;
+    // Spend each wheel delta only once, first on the shelf and then on tiles.
+    out property <length> offset: max(0px, scroll-position - shelf-span);
+    out property <length> scroll-position: wheel-target + (wheel-from - wheel-target) * remaining * remaining;
     changed remaining => { if remaining == 0 { wheeling = false; } }
     function wheel(delta: length) {
         if delta == 0px {return;}
         if reduced-motion || mod(abs(delta), 60px) != 0px {
-            scroll-to(offset + delta);
+            scroll-to(scroll-position + delta);
             return;
         }
-        let here = offset;
+        let here = scroll-position;
         let forward = delta > 0px ? wheel-target >= here : wheel-target <= here;
         let goal = clamp((forward ? wheel-target : here) + delta, 0px, limit);
+        glide(goal);
+    }
+    function glide(goal: length) {
+        shelf-revealed = false;
         if goal == wheel-target {return;}
-        wheel-from = here;
+        if reduced-motion {scroll-to(goal); return;}
+        wheel-from = scroll-position;
         wheel-target = goal;
         wheel-start = animation-tick();
         wheeling = true;
     }
     scroll-idle := Timer { interval: 700ms; running: false; triggered => { self.running = false; } }
-    changed offset => { cancel-peek(); scroll-idle.running = true; scroll-idle.restart(); }
+    changed scroll-position => { cancel-peek(); scroll-idle.running = true; scroll-idle.restart(); }
     in-out property <int> selected: -1;
     changed selected => { if keyboard-peek && peek-id != selected { cancel-peek(); } }
     in property <[bool]> marks;
@@ -993,7 +1020,8 @@ export component Trial inherits Window {
     // Keep tile positions stable while allowing the last row to clear the floating bar.
     private property <length> bar-offset: 52px;
     out property <length> unobscured-height: max(1px, grid.height - (marked-count > 0 ? bar-offset + 8px : 0px));
-    private property <length> limit: max(0px, total-height - unobscured-height);
+    private property <length> limit: shelf-span + max(0px, total-height - layout-height
+        + (marked-count > 0 ? bar-offset + 8px : 0px));
     changed marked-count => {
         if marked-count == 0 && wheel-target > limit { scroll-to(limit); }
     }
@@ -1004,6 +1032,7 @@ export component Trial inherits Window {
     out property <bool> displaced: dx != 0px || dy != 0px;
     forward-focus: keys;
     public function scroll-to(value: length) {
+        if value != scroll-position || value == 0px { shelf-revealed = false; }
         wheeling = false;
         wheel-target = clamp(value, 0px, limit);
     }
@@ -1072,7 +1101,7 @@ export component Trial inherits Window {
         pending-next = false;
         if (!comics-open && !works-open && !work-dialog && !home-open && !overview-open && index >= 0 && index < total && !loading && !catalog-error) {
             leave-fullscreen();
-            scroll-to(offset);
+            scroll-to(scroll-position);
             cancel-peek();
             menu-index = -1;
             toolbar.cancel-search();
@@ -1415,8 +1444,8 @@ export component Trial inherits Window {
                 if (event.text == "-") { root.magnify(0.8); return accept; }
             } else {
                 if (event.modifiers.control && (event.text == "f" || event.text == "F")) { toolbar.focus-search(); return accept; }
-                if (event.modifiers.control && event.text == Key.PageDown) { root.scroll-to(root.offset + grid.height); return accept; }
-                if (event.modifiers.control && event.text == Key.PageUp) { root.scroll-to(root.offset - grid.height); return accept; }
+                if (event.modifiers.control && event.text == Key.PageDown) { root.scroll-to(root.scroll-position + grid.height); return accept; }
+                if (event.modifiers.control && event.text == Key.PageUp) { root.scroll-to(root.scroll-position - grid.height); return accept; }
                 if (event.text == Key.Escape) {
                     root.navigate-back();
                     return accept;
@@ -1477,10 +1506,10 @@ export component Trial inherits Window {
                 if (event.text == Key.End) { root.scroll-to(root.limit); return accept; }
                 if (event.text == Key.Return && root.selected >= 0) { root.open-at(root.selected); return accept; }
                 if (event.text == Key.DownArrow || event.text == Key.PageDown) {
-                    root.scroll-to(root.offset + (event.text == Key.DownArrow ? 64px : 640px)); return accept;
+                    root.scroll-to(root.scroll-position + (event.text == Key.DownArrow ? 64px : 640px)); return accept;
                 }
                 if (event.text == Key.UpArrow || event.text == Key.PageUp) {
-                    root.scroll-to(root.offset - (event.text == Key.UpArrow ? 64px : 640px)); return accept;
+                    root.scroll-to(root.scroll-position - (event.text == Key.UpArrow ? 64px : 640px)); return accept;
                 }
                 if (event.text == Key.Home) { root.scroll-to(0px); return accept; }
             }
@@ -1733,7 +1762,14 @@ export component Trial inherits Window {
         privacy => {root.toggle-privacy();}
         dismiss => {root.navigate-back();}
     }
+    TouchArea {
+        x: grid.x; y: folder-shelf.y; width: grid.width; height: root.next-grid-top - self.y;
+        enabled: root.grid-visible && !root.loading;
+        scroll-event(e) => { root.wheel(-e.delta-y); return accept; }
+    }
     folder-shelf := FolderShelf {
+        slide: self.has-children ? root.shelf-slide : 0px;
+        toggle(open) => {root.toggle-shelf(open);}
         x: grid.x; y: tag-bar.y + (root.show-tag ? tag-bar.height : 0px); width: grid.width;
         folders: root.folders;
         selected: root.grid-visible && root.area == 0 && !root.in-series && !root.private-mode ? root.folder-id : "";
@@ -1752,6 +1788,8 @@ export component Trial inherits Window {
         available:!root.loading && !root.folder-saving && !root.series-loading && !SeriesHub.saving;
     }
     series-shelf := SeriesShelf {
+        slide: self.visible ? root.shelf-slide : 0px;
+        toggle(open) => {root.toggle-shelf(open);}
         folders:root.folders; matching:root.matching-count;
         pick(i)=>{root.pick-folder(i);}
         selection: root.marked-indices;
@@ -1876,7 +1914,7 @@ export component Trial inherits Window {
                     private property <length> down-x;
                     private property <length> down-y;
                     pointer-event(e) => {
-                        if e.kind == PointerEventKind.down && root.wheeling {root.scroll-to(root.offset);}
+                        if e.kind == PointerEventKind.down && root.wheeling {root.scroll-to(root.scroll-position);}
                         if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
                             toggle = e.modifiers.control && !root.private-mode;
                             range = e.modifiers.shift && !root.private-mode;
@@ -1955,29 +1993,33 @@ export component Trial inherits Window {
                 }
             }
         }
-        Rectangle {
-            visible: root.limit > 0px;
-            x: parent.width - 16px; width: 16px;
-            private property <bool> active: track.has-hover || track.pressed;
-            thumb := Rectangle {
-                width: parent.active ? 9px : 4px; height: 38px;
-                y: (parent.height - self.height) * root.offset / max(1px, root.limit);
-                background: parent.active ? Graphite.accent : #787880;
-                border-radius: 5px; opacity: parent.active || scroll-idle.running ? 1 : 0;
-                animate width, opacity { duration: root.reduced-motion ? 0ms : 140ms; easing: ease-out; }
-            }
-            if track.pressed: Rectangle {
-                x: -128px; y: thumb.y; width: 120px; height: 36px; border-radius: Graphite.control-radius; background: Graphite.raised;
-                Text { color: Graphite.ink; text: root.show-dates ? root.days[root.day].label : round(root.offset / max(1px,root.limit)*100) + "%";
-                    vertical-alignment: center; horizontal-alignment: center; }
-            }
-            track := TouchArea {
-                mouse-cursor: pointer;
-                function jump() {root.scroll-to((self.mouse-y - 19px) / max(1px, self.height - 38px) * root.limit);}
-                pointer-event(e) => {if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {jump();}}
-                moved => {if (self.pressed) {jump();}}
-            }
         }
+    }
+    // Keep the scrollbar rail stationary while the shelf travels underneath.
+    Rectangle {
+        visible: root.grid-visible && root.total > 0 && root.limit > 0px;
+        x: grid.x + grid.width - 16px; width: 16px;
+        y: folder-shelf.y; height: parent.height - self.y - 35px;
+        private property <bool> active: track.has-hover || track.pressed;
+        thumb := Rectangle {
+            width: parent.active ? 9px : 4px; height: 38px;
+            y: (parent.height - self.height) * root.scroll-position / max(1px, root.limit);
+            background: parent.active ? Graphite.accent : #787880;
+            border-radius: 5px; opacity: parent.active || scroll-idle.running ? 1 : 0;
+            animate width, opacity { duration: root.reduced-motion ? 0ms : 140ms; easing: ease-out; }
+        }
+        if track.pressed: Rectangle {
+            x: -128px; y: thumb.y; width: 120px; height: 36px; border-radius: Graphite.control-radius; background: Graphite.raised;
+            Text { color: Graphite.ink; text: root.show-dates ? root.days[root.day].label : round(root.scroll-position / max(1px,root.limit)*100) + "%";
+                vertical-alignment: center; horizontal-alignment: center; }
+        }
+        track := TouchArea {
+            enabled: !root.loading;
+            scroll-event(e) => {root.wheel(-e.delta-y); return accept;}
+            mouse-cursor: pointer;
+            function jump() {root.scroll-to((self.mouse-y - 19px) / max(1px, self.height - 38px) * root.limit);}
+            pointer-event(e) => {if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {jump();}}
+            moved => {if (self.pressed) {jump();}}
         }
     }
     if root.waiting-for-list && root.grid-visible && !root.private-mode && root.listing-error == "": Rectangle {
