@@ -154,6 +154,15 @@ impl CharacterChanges {
         }
     }
 
+    pub(super) fn analysis_revision(&self, series: &str) -> u64 {
+        let activity = self.series_activity.lock().unwrap_or_else(PoisonError::into_inner);
+        if series.is_empty() {
+            activity.values().sum()
+        } else {
+            activity.get(series).copied().unwrap_or_default()
+        }
+    }
+
     pub(crate) fn series_revisions(&self) -> BTreeMap<String, u64> {
         self.series_activity
             .lock()

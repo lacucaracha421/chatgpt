@@ -4,7 +4,104 @@ use crate::{
     asset_actions::editing::editor, home_notes::Editor, AssetActions, SeriesHub, Transfer, Trial,
 };
 use slint::ComponentHandle;
-use std::{cell::RefCell, path::PathBuf, rc::Rc, sync::Arc};
+use std::{
+    cell::{Cell, RefCell},
+    path::PathBuf,
+    rc::Rc,
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+thread_local! {
+    static INACTIVE_SINCE: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+pub fn focus_changed(focused: bool) {
+    if focused {
+        INACTIVE_SINCE.set(None);
+    } else if INACTIVE_SINCE.get().is_none() {
+        INACTIVE_SINCE.set(Some(Instant::now()));
+    }
+}
+
+#[derive(Default)]
+struct Updates {
+    inbox: Option<app_lib::library::IdleInbox>,
+    revision: Option<(String, u64)>,
+    last_refresh: Option<Instant>,
+    imported: bool,
+    notice: Option<String>,
+}
+
+impl Updates {
+    fn poll(&mut self, app: &Trial, editor: &Editor) -> bool {
+        let now = Instant::now();
+        let inactive = INACTIVE_SINCE
+            .get()
+            .is_some_and(|at| at.elapsed() >= Duration::from_secs(120));
+        let mut imported = false;
+        if let Some(report) = self
+            .inbox
+            .as_mut()
+            .and_then(|i| i.poll(&editor.inner, inactive, now))
+        {
+            imported = report.imported;
+            self.imported |= imported;
+            if report.failed {
+                self.notice = Some("자동 가져오기 중 일부 항목을 반영하지 못했어요".into());
+            } else if report.recommended > 0 {
+                self.notice = Some(format!(
+                    "자동 태그 반영 · 새 확인 요청 {}건",
+                    report.recommended
+                ));
+            } else if imported {
+                self.notice = Some("자동 태그를 반영했어요".into());
+            }
+        }
+        if app.get_task_index() >= 0
+            || app.get_home_loading()
+            || app.get_marked_count() > 0
+            || !app.global::<AssetActions>().get_message().is_empty()
+        {
+            return imported;
+        }
+        if !app.get_home_open() && INACTIVE_SINCE.get().is_none() {
+            if let Some(message) = self.notice.take() {
+                crate::asset_actions::notify(app, &message, vec![]);
+            }
+        }
+        // Compare only in-memory progress. Reads of the full confirmation list
+        // stay off the UI thread and share the same cache as opening Confirm.
+        let series = if app.get_home_open() {
+            String::new()
+        } else {
+            app.get_series_id().to_string()
+        };
+        let revision = editor.inner.analysis_revision(&series);
+        let changed = self
+            .revision
+            .as_ref()
+            .is_some_and(|(previous, n)| *previous == series && *n != revision);
+        if changed || self.imported {
+            if !self.imported
+                && self
+                    .last_refresh
+                    .is_some_and(|t| t.elapsed() < Duration::from_secs(5))
+            {
+                return imported;
+            }
+            if app.get_home_open() {
+                app.global::<crate::Organizer>().invoke_prepare_reviews();
+            } else if self.imported || !series.is_empty() {
+                app.invoke_reload_assets();
+            }
+            self.last_refresh = Some(now);
+            self.imported = false;
+        }
+        self.revision = Some((series, revision));
+        imported
+    }
+}
 
 fn idle(app: &Trial) -> bool {
     (app.get_can_drop() || app.get_home_open())
@@ -52,6 +149,7 @@ pub fn attach(
         let mut checked = None;
         let mut automatic = false;
         let mut more = false;
+        let mut updates = Updates::default();
         loop {
             crate::bench::delay(750).await;
             let Some(app) = weak.upgrade() else { break };
@@ -85,8 +183,13 @@ pub fn attach(
             if moved {
                 continue;
             }
+            if let Some(owner) = writer() {
+                if updates.poll(&app, &owner) && !automatic {
+                    checked = None;
+                }
+            }
             // The gallery replaces the session after imports, restores and
-            // manual refreshes. A drained queue never polls the database.
+            // manual refreshes. Only the scheduled inbox checks continue.
             if !more && checked == Some(session) {
                 continue;
             }
@@ -133,15 +236,23 @@ pub fn attach(
             let (send, recv) = futures_channel::oneshot::channel();
             let videos = owner.clone();
             let base = root.clone();
+            let setup = updates.inbox.is_none();
             std::thread::spawn(move || {
+                let inbox = setup.then(|| videos.inner.idle_inbox());
                 let result = videos.inner.prepare_idle_video().map(|(id, more)| {
                     let item = id.and_then(|id| crate::library::video_update(&base, &id));
                     (item, more)
                 });
-                let _ = send.send(result);
+                let _ = send.send((inbox, result));
             });
             drop(app);
-            let Some((item, pending)) = recv.await.ok().and_then(Result::ok) else {
+            let Ok((inbox, result)) = recv.await else {
+                continue;
+            };
+            if inbox.is_some() {
+                updates.inbox = inbox;
+            }
+            let Ok((item, pending)) = result else {
                 more = false;
                 continue;
             };

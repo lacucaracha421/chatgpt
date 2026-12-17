@@ -156,6 +156,10 @@ pub(super) fn show(app: &Trial, path: PathBuf) {
 pub fn attach(app: &Trial) {
     let weak = app.as_weak();
     app.window().on_winit_window_event(move |_, e| {
+        #[cfg(feature = "home-account")]
+        if let WindowEvent::Focused(focused) = e {
+            crate::background::focus_changed(*focused);
+        }
         if matches!(
             e,
             WindowEvent::HoveredFile(_)

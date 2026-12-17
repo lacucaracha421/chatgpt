@@ -281,7 +281,7 @@ impl Default for Schedule {
     fn default() -> Self { Self::new(crate::performance::budgets().inbox_success_seconds) }
 }
 impl Schedule {
-    fn new(success_seconds: u64) -> Self {
+    pub(super) fn new(success_seconds: u64) -> Self {
         Self { root: None, due: None, success_seconds, in_flight: None }
     }
     pub(crate) fn running(&mut self, completion: std::sync::mpsc::Receiver<bool>) {

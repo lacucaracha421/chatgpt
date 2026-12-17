@@ -62,6 +62,40 @@ fn auto_tag_inbox_imports_applies_once_and_skips_unchanged() {
 }
 
 #[test]
+fn native_idle_inbox_publishes_new_pixai_candidates_to_confirm() {
+    use crate::library::MemoEditor;
+    use std::time::{Duration, Instant};
+
+    let (f, target) = fixture();
+    Connection::open(f.temp.path().join(FILES[0])).unwrap().execute_batch(
+        "INSERT INTO asset_tags VALUES('asset-6','alice',0.92);
+         INSERT INTO tagger_assets VALUES('asset-6','pixai');
+         INSERT INTO character_scores VALUES('asset-6','pixai','alice',0.92);"
+    ).unwrap();
+    let editor = MemoEditor(f.library.clone());
+    let before = editor.confirmation_marker().unwrap();
+    let mut inbox = editor.idle_inbox();
+    let now = Instant::now();
+    assert!(inbox.poll(&editor, false, now).is_none());
+    let due = now + Duration::from_secs(121);
+    assert!(inbox.poll(&editor, false, due).is_none());
+    let report = loop {
+        if let Some(report) = inbox.poll(&editor, true, due) {
+            break report;
+        }
+        assert!(now.elapsed() < Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(10));
+    };
+    assert!(report.imported && !report.failed);
+    assert_eq!(report.recommended, 1);
+    assert_ne!(before, editor.confirmation_marker().unwrap());
+    let rows = editor.organizer("confirm", &serde_json::Value::Null).unwrap();
+    assert!(rows.as_array().unwrap().iter().any(|r| {
+        r["target"] == target && r["id"] == "asset-6" && r["tags"] == true
+    }));
+}
+
+#[test]
 fn auto_tag_inbox_paused_nl_export_is_left_untouched_while_tags_import() {
     if crate::library::nl_search::enabled() {
         return;

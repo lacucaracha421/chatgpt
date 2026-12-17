@@ -870,6 +870,14 @@ creator fields changed while the form was open, reopen it before saving.
   An editable session prepares pending videos one at a time when idle.
   Existing failures still require 다시 시도. Choose 미리보기 준비 to request
   a specific pending clip. Read-only sessions do not start automatic jobs.
+  With 유휴 시간에 에셋 정리 enabled, leave Home or Assets open and switch
+  away from the window for two minutes. The PC checks the original desktop
+  inbox using its saved folder and performance profile (five minutes on
+  Main, one hour on Laptop). The external tagger keeps its own schedule.
+  Unchanged exports are skipped. When tagger review is enabled, new PixAI
+  recommendations join 확인 without replacing saved decisions. The existing
+  recognition worker handles eligible images and respects its pause setting.
+  Home and the open series refresh after background results arrive.
   Favorite covers are excluded. All ratings are visible on startup.
   Enable NSFW 필터 in 보기 to limit Assets to general-rated images. This
   excludes unrated media and videos. Home calendar dates still open images.

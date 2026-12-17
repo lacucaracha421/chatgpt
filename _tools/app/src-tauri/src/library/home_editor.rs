@@ -13,6 +13,8 @@ mod discovery;
 mod recovery;
 mod releases;
 mod organizer;
+mod inbox;
+pub use inbox::IdleInbox;
 mod style;
 mod media_tools;
 mod series;
