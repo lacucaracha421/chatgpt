@@ -1,0 +1,166 @@
+import { Graphite } from "graphite.slint";
+import { Action } from "controls.slint";
+
+export struct VolumeTile { edition: int, number: string, art: image, dim: bool }
+export struct BookRun { row: int, work: int, first: int, left: float, span: float, caption: string, tiles: [VolumeTile] }
+
+// A shelf run can continue on another board. The label remains under its
+// books and the board stays fixed while the individual prints arrive.
+export component MangaRows inherits Rectangle {
+    in property <[BookRun]> runs;
+    in property <[VolumeTile]> preview;
+    in property <length> offset;
+    in property <length> stride;
+    in property <length> book-height;
+    in property <int> lines;
+    in property <int> cursor;
+    in property <bool> reduced-motion;
+    in property <int> selected: -1;
+    in property <int> volume;
+    private property <length> pop-x;
+    private property <length> pop-y;
+    callback pull(int,int);
+    callback pick(int,int);
+    private property <int> first-line: max(0,floor(offset/stride));
+    private property <int> boards: max(0,min(lines - first-line,ceil(self.height/stride) + 1));
+    for line in root.boards: Rectangle {
+        x: 24px; width: parent.width - 48px;
+        y: (line + root.first-line) * root.stride + 16px - root.offset;
+        height: root.book-height;
+        background: @linear-gradient(0deg, #111115 0%, #222226 10%, #1a1a1e 100%);
+        Rectangle {y: parent.height; height: 7px; background: @linear-gradient(0deg,#35353b 0%,#48484e 75%,#62626a 100%);}
+        Rectangle {y: parent.height + 7px; height: 7px; background: @linear-gradient(0deg,#00000000 0%,#00000057 100%);}
+    }
+    for r in root.runs: Rectangle {
+        x: 24px + r.left * 1px; width: r.span * 1px;
+        y: r.row * root.stride + 16px - root.offset; height: root.book-height;
+        private property <length> pitch: min(1px + root.book-height*14/182, (self.width+1px)/max(1,r.tiles.length));
+        for book[i] in r.tiles: Rectangle {
+            private property <bool> chosen: root.selected == r.work && root.volume == r.first+i;
+            x: i * parent.pitch; y: self.chosen || hit.has-hover ? -7px : 0px;
+            animate y { duration: root.reduced-motion ? 0ms : 90ms; }
+            width: max(1px,parent.pitch - 1px); height: root.book-height;
+            background: Graphite.raised;
+            if book.art.width > 0: Image {
+                width: parent.width; height: parent.height; source: book.art; image-fit: fill;
+                opacity: book.dim && !hit.has-hover && !parent.chosen ? 0.38 : 1;
+            }
+            Rectangle {background: @linear-gradient(90deg,#00000066 0%,#ffffff24 14%,#ffffff00 44%,#00000012 78%,#00000061 100%);}
+            hit := TouchArea {
+                width: parent.width+1px; mouse-cursor: pointer;
+                accessible-role: button; accessible-label: r.caption + " " + (book.number == "" ? "표지" : book.number + "권");
+                accessible-item-selectable: true; accessible-item-selected: parent.chosen;
+                clicked => {
+                    if parent.chosen {root.pick(r.work,r.first+i);return;}
+                    root.pop-x = 24px + r.left*1px + parent.x + parent.width/2;
+                    root.pop-y = r.row * root.stride + 16px + root.book-height;
+                    root.pull(r.work,r.first+i);
+                }
+            }
+        }
+        Text {
+            y: parent.height + 10px; height: 25px; width: parent.width;
+            color: title-hit.has-hover || root.cursor == r.work ? Graphite.ink : Graphite.secondary;
+            font-size: Graphite.label; font-weight: 550; vertical-alignment: center; overflow: elide;
+            text: r.caption + (r.first > 0 ? " ›" : "");
+        }
+        title-hit := TouchArea {
+            y: parent.height + 6px; height: 34px; mouse-cursor: pointer;
+            accessible-role: button; accessible-label: r.caption;
+            clicked => {root.pick(r.work,r.first);}
+        }
+    }
+    if root.selected >= 0 && root.preview.length > 0: Rectangle {
+        private property <VolumeTile> tile: root.preview[0];
+        height: root.book-height + 34px; width: root.book-height*0.74;
+        x: clamp(root.pop-x - self.width/2,12px,root.width - self.width - 12px);
+        y: max(2px,root.pop-y - root.offset - self.height);
+        Rectangle { x: -6px; y: 3px; width: parent.width+12px; height: parent.height+5px; background: #00000077; }
+        Rectangle {y: 0px; height: 30px; background: Graphite.raised;
+            Text { text: (root.preview[0].number == "" ? "" : root.preview[0].number + "권 ") + "크게 보기 ↑";
+                horizontal-alignment: center; vertical-alignment: center; font-size: Graphite.meta; color: Graphite.ink; }
+        }
+        Rectangle {
+            y: 30px; height: root.book-height + 4px; background: Graphite.surface;
+            if parent.tile.art.width > 0: Image { source: root.preview[0].art; image-fit: contain; width: parent.width; height: parent.height; }
+        }
+        TouchArea {mouse-cursor: pointer; accessible-role: button; accessible-label: "꺼낸 책 크게 보기"; clicked => { root.pick(root.selected,root.volume); }}
+    }
+}
+
+export component VolumeStrip inherits Rectangle {
+    in property <[VolumeTile]> books;
+    in property <bool> loading;
+    changed loading => { if !loading {refresh();} }
+    in property <int> begin;
+    in property <int> end;
+    in property <int> selected;
+    in property <bool> reduced-motion;
+    callback request(int,int);
+    callback choose(int);
+    private property <length> pitch: clamp((self.height - 46px)*0.70 + 12px,78px,142px);
+    private property <int> capacity: max(1,floor((self.width - 88px)/pitch));
+    private property <int> limit: max(begin,end - capacity);
+    private property <int> start;
+    private property <int> first: clamp(start,begin,limit);
+    private property <int> count: min(max(0,end - begin),capacity);
+    function recenter() {start = clamp(selected - floor(capacity / 2),begin,limit); refresh();}
+    function refresh() {fetch.running = true;fetch.restart();}
+    init => { recenter(); }
+    changed begin => {recenter();}
+    changed selected => {recenter();}
+    changed capacity => {recenter();}
+    changed first => {refresh();}
+    changed count => {recenter();}
+    fetch := Timer {interval: 1ms; running: false; triggered => {
+        self.running = false; root.request(max(root.begin,root.first - 1),min(root.end,root.first+root.count+1));
+    }}
+    background: Graphite.bg; clip: true;
+    Rectangle { y: 0px; height: 1px; background: Graphite.border; }
+    TouchArea {
+        scroll-event(e) => {
+            let delta = abs(e.delta-x)>abs(e.delta-y) ? e.delta-x : e.delta-y;
+            root.start = clamp(root.first + (delta < 0px ? 1 : -1),root.begin,root.limit);
+            return accept;
+        }
+        for i in root.count: Rectangle {
+            private property <int> idx: root.first+i;
+            private property <VolumeTile> tile: root.books[idx];
+            private property <bool> current: root.selected == idx;
+            x: (root.width - root.pitch * root.count)/2 + i*root.pitch; width: root.pitch;
+            height: root.height;
+            Rectangle {
+                y: parent.current ? 6px : book-hit.has-hover ? 10px : 14px;
+                height: root.height - 46px; width: parent.width - 12px;
+                animate y { duration: root.reduced-motion ? 0ms : 140ms; easing: ease-out; }
+                if parent.tile.art.width > 0: Image {
+                    source: root.books[root.first+i].art; image-fit: contain; width: parent.width; height: parent.height;
+                }
+                if parent.tile.art.width == 0: Rectangle { background: Graphite.raised; }
+            }
+            Text {height: 24px; y: parent.height - 31px;
+                text: parent.tile.number == "" ? "표지" : parent.tile.number + "권";
+                color: parent.current ? Graphite.ink : Graphite.muted;
+                font-size: Graphite.meta; font-weight: parent.current ? 650 : 400;
+                horizontal-alignment: center; vertical-alignment: center;
+            }
+            if root.selected == root.first+i: Rectangle {y: parent.height - 5px; height: 2px; width: 22px; background: Graphite.accent;}
+            book-hit := TouchArea {
+                mouse-cursor: pointer; accessible-role: button;
+                accessible-label: parent.tile.number == "" ? "표지" : parent.tile.number + "권";
+                accessible-item-selectable: true; accessible-item-selected: parent.current;
+                clicked => {if !parent.current {root.choose(parent.idx);}}
+            }
+        }
+    }
+    if root.limit > root.begin: Rectangle {
+        height: 36px;
+        for name[i] in ["이전 권 목록","다음 권 목록"]: Action {
+            x: i == 0 ? 6px : root.width - 42px; width: 36px; height: 36px;
+            label: name; icon-only: true;
+            enabled: i == 0 ? root.first > root.begin : root.first < root.limit;
+            icon: i == 0 ? "M11 3L6 8L11 13" : "M5 3L10 8L5 13";
+            trigger => {root.start=clamp(root.first + (i == 0 ? -root.capacity : root.capacity),root.begin,root.limit);}
+        }
+    }
+}

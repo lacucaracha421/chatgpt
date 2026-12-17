@@ -169,8 +169,13 @@ opens work search and Ctrl+Q searches all destinations. A work in the
 search results opens its details. In Home, choose a release in the day
 panel and then 작품 정보 to see that work.
 
-Click a tile to open the full work view. Choose a thumbnail below the
-cover or use Left or Right to move between works in the current grid.
+Click a tile to open the full work view. Each viewer opens with the
+bottom shelf collapsed. The books icon in the toolbar toggles it. The
+manga shelf shows covers from the current work and edition. Other shelves
+show nearby works. Left and Right move between works unless the manga
+cover shelf is open, in which case they move between volumes. The
+information panel hides summaries whose letters are mostly ASCII Latin.
+Stored descriptions and jacket artwork remain unchanged.
 Drag the active book or case horizontally to turn it. Click a case to open
 it. Nintendo games use the red cartridge case. Other games and AV use the
 blue disc case. The liner uses a center crop across both panels and the
@@ -195,9 +200,19 @@ No changes are written to the collection.
 
 ### Right-bound paperbacks
 
-The shelf and detail viewer use the first linked cover in edition and
-reading order within the local volume range. Without a usable volume
-cover the work retains its representative image. The viewer pairs each
+The manga shelf groups spines by work using the
+[desktop shelf layout](../../../src/collections/mangaShelfLayout.ts).
+Long runs continue on the next board. The first available edition appears
+on the shelf. When ownership is recorded, unowned volumes are dimmed.
+Use 보기 to change book size. Click a spine to pull out the front cover,
+then click the cover to open that volume or press Escape to put it back.
+Click a title to open the first volume of its run.
+
+The viewer lists linked covers in reading order within the local volume
+range. Use the edition buttons above the volume number to switch printings.
+Scroll the cover shelf or use its side arrows to browse longer series.
+Only nearby covers and shelf rows are loaded. Works without linked
+volumes use their representative image. The viewer pairs each
 volume with its own ISBN, preferring Kakao over Aladin, and reads local
 side and back scans independently. It never downloads scans. When artwork
 moves between works, its original storage folder is eligible only if the

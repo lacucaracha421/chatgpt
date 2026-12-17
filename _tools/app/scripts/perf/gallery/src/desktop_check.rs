@@ -234,6 +234,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         wait("game package", || !app.get_work_cover_loading()).await;
         let game = app.get_work_info();
         assert_eq!(game.kind, "게임");
+        assert!(!app.get_work_strip_open());
         assert!(game.projected.size().width > 0 && game.straight.size().width > 0);
         capture(app, &folder.join("case-spine.jpg"));
         let start = LogicalPosition::new(560., 310.);
@@ -317,15 +318,25 @@ pub fn run(app: &Trial, folder: PathBuf) {
         key(Key::Escape);
         assert!(!app.get_release_open() && app.get_works_open());
         click(app, 96., 239., Left);
-        wait("manga grid", || {
-            app.get_work_rows().row_count() > 1
+        wait("manga bookcase", || {
+            app.get_book_runs().row_count() > 1
                 && app
-                    .get_work_rows()
+                    .get_book_runs()
                     .iter()
-                    .all(|r| r.kind == "만화" && r.cover.size().width > 0)
+                    .all(|r| r.tiles.iter().all(|v| v.art.size().width > 0))
         })
         .await;
-        click(app, 300., 180., Left);
+        capture(app, &folder.join("manga-bookcase.jpg"));
+        let edge = app.get_sidebar_width();
+        click(app, edge + 32., 160., Left);
+        wait("pull volume", || {
+            app.get_book_preview()
+                .row_data(0)
+                .is_some_and(|v| v.art.size().width > 0)
+        })
+        .await;
+        capture(app, &folder.join("manga-preview.jpg"));
+        click(app, edge + 65., 165., Left);
         wait("work cover", || {
             app.get_work_dialog()
                 && !app.get_work_cover_loading()
@@ -333,7 +344,23 @@ pub fn run(app: &Trial, folder: PathBuf) {
         })
         .await;
         assert_eq!(app.get_work_info().dates.row_count(), 3);
+        assert!(!app.get_work_strip_open());
         capture(app, &folder.join("work-detail.jpg"));
+        click(app, app.get_view_width() - 278., 26., Left);
+        wait("sibling covers", || {
+            app.get_work_strip_open()
+                && app.get_book_strip().row_count() == 3
+                && app.get_book_strip().iter().all(|v| v.art.size().width > 0)
+        })
+        .await;
+        click(app, 490., 700., Left);
+        wait("second volume", || {
+            app.get_work_info().volume_number == "2" && !app.get_work_cover_loading()
+        })
+        .await;
+        assert_eq!(app.get_work_index(), 0);
+        capture(app, &folder.join("manga-strip.jpg"));
+        click(app, app.get_view_width() - 278., 26., Left);
         let start = LogicalPosition::new(490., 295.);
         let end = LogicalPosition::new(604., 295.);
         for event in [
@@ -403,6 +430,33 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert!(!app.get_work_dialog() && app.get_works_open());
         key(Key::Return);
         assert_eq!(app.get_work_index(), 1);
+        wait("alternate printings", || {
+            !app.get_work_cover_loading() && app.get_work_info().editions.row_count() == 2
+        })
+        .await;
+        assert!(!app.get_work_strip_open());
+        click(app, app.get_view_width() - 278., 26., Left);
+        wait("first printing", || {
+            app.get_book_strip()
+                .iter()
+                .take(8)
+                .all(|v| v.art.size().width > 0)
+        })
+        .await;
+        capture(app, &folder.join("manga-editions.jpg"));
+        click(app, 1176., 160., Left);
+        wait("second printing", || {
+            !app.get_work_cover_loading()
+                && app.get_work_info().edition_index == 1
+                && app
+                    .get_book_strip()
+                    .iter()
+                    .skip(12)
+                    .all(|v| v.art.size().width > 0)
+        })
+        .await;
+        assert!(app.get_book_strip().row_data(0).unwrap().art.size().width == 0);
+        capture(app, &folder.join("manga-alternate.jpg"));
         key(Key::F8);
         assert!(
             app.get_work_rows().row_count() == 0
@@ -1192,10 +1246,11 @@ pub fn run(app: &Trial, folder: PathBuf) {
         .await;
         key(Key::Return);
         wait("search to work", || {
-            app.get_work_info().dates.row_count() == 3
+            app.get_work_info().dates.row_count() == 3 && !app.get_work_cover_loading()
         })
         .await;
-        click(app, 1100., 210., Left);
+        // The first release is below the volume selector, also in direct search results.
+        click(app, 1100., 270., Left);
         assert!(app.get_home_open() && app.get_month_view().date == "2026-09-25");
         key(Key::Escape);
         held(Key::Control, &|| type_text("q"));
@@ -1383,9 +1438,12 @@ pub fn run(app: &Trial, folder: PathBuf) {
         capture(app, &folder.join("home-narrow.jpg"));
         key(Key::Escape);
         app.invoke_show_works();
-        wait("small work shelf", || {
-            app.get_work_rows().row_count() > 0
-                && app.get_work_rows().iter().all(|r| r.cover.size().width > 0)
+        wait("small manga bookcase", || {
+            app.get_book_runs().row_count() > 1
+                && app
+                    .get_book_runs()
+                    .iter()
+                    .all(|r| r.tiles.iter().all(|v| v.art.size().width > 0))
         })
         .await;
         capture(app, &folder.join("works-narrow.jpg"));

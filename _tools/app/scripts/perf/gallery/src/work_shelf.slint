@@ -1,3 +1,4 @@
+import { BookRun, VolumeTile, MangaRows } from "book_shelf.slint";
 import { Graphite, SegmentTrack } from "graphite.slint";
 import { Action } from "controls.slint";
 
@@ -91,6 +92,19 @@ component ShelfHeading inherits Rectangle {
 }
 
 export component WorkShelf inherits Rectangle {
+    in property <[BookRun]> book-runs;
+    in property <[int]> book-positions;
+    in property <[VolumeTile]> preview;
+    in property <int> book-lines;
+    callback layout-books(float,float,int,int);
+    callback preview-book(int,int);
+    callback pick-book(int,int);
+    private property <bool> bookcase: physical && category == 1;
+    private property <float> scale-books: 8 / (view.density * 1.0);
+    private property <length> book-height: 200.2px * scale-books;
+    private property <int> pulled: -1;
+    private property <int> volume;
+    function stow() {if pulled >= 0 {pulled = -1; preview-book(-1,0);}}
     in property <bool> compact;
     in property <int> nintendo-count;
     in property <bool> alphabetic;
@@ -137,18 +151,19 @@ export component WorkShelf inherits Rectangle {
     private property <length> cell: max(1px, span - gap);
     private property <length> cover-height: physical ? min(300px, max(1px,cell - 13px) / (0.8 * (2 / 3)))
         : cell * (category == 2 ? 170 / 105 : category == 1 ? 368 / 256 : 1.5);
-    private property <length> stride: cover-height + (physical ? 80px : 60px);
+    private property <length> stride: bookcase ? book-height + 72px : cover-height + (physical ? 80px : 60px);
     private property <int> split: grouped ? clamp(nintendo-count,0,rows.length) : 0;
     private property <length> header: grouped ? 52px : 0px;
     private property <length> start-y: gap + header + (grouped ? 4px : 0px);
     private property <length> second-y: start-y + ceil(split / columns) * stride + (split > 0 ? header : 0px);
-    private property <length> extent: split == rows.length ? start-y + ceil(split / columns) * stride
+    private property <length> extent: bookcase ? book-lines * stride : split == rows.length ? start-y + ceil(split / columns) * stride
         : second-y + ceil((rows.length - split) / columns) * stride;
     private property <length> scroll;
     private property <length> limit: max(0px, extent + 16px - viewport.height);
     private property <length> offset: clamp(scroll, 0px, limit);
     private property <int> cursor: -1;
     pure function top-of(i:int) -> length {
+        if bookcase {return i >= 0 && i < book-positions.length ? book-positions[i]*stride + 16px : 16px;}
         return i < split ? start-y + floor(i / columns) * stride
             : second-y + floor((i - split) / columns) * stride;
     }
@@ -165,18 +180,24 @@ export component WorkShelf inherits Rectangle {
     private property <{ start: int, stop: int }> window-rows: { start: first, stop: end };
     // Schedule after the current model update so cover delivery cannot reenter the host.
     changed window-rows => { request(); }
+    private property <int> board-first: max(0,floor(offset/stride));
+    private property <int> board-last: ceil((offset+viewport.height)/stride)+1;
+    private property <{active:bool, start:int, stop:int, area:length, size:float}> book-window:
+        {active: ready && bookcase, start: board-first, stop: board-last, area: self.width, size: scale-books};
+    changed book-window => { request(); }
     changed ready => { request(); }
     changed category => { close-menu(); }
     changed visible => { if !self.visible { close-menu(); } }
     scroll-idle := Timer { interval: 700ms; running: false; triggered => { self.running = false; } }
-    changed offset => { scroll-idle.running = true; scroll-idle.restart(); }
+    changed offset => { stow(); scroll-idle.running = true; scroll-idle.restart(); }
     public function close-menu() -> bool {
-        if !menu-open { return false; }
+        if !menu-open { if pulled >= 0 {stow();return true;} return false; }
         menu-open = false;
         return true;
     }
     function set-view(shelf: bool, density: int, device: bool) {
         let anchor = cursor >= first && cursor < last ? cursor : first;
+        stow();
         let old-group = grouped;
         let next = {shelf: shelf, density: clamp(density, 5, 12)};
         if category == 1 { manga = next; }
@@ -197,10 +218,16 @@ export component WorkShelf inherits Rectangle {
         interval: 1ms; running: false;
         triggered => {
             self.running = false;
-            if root.ready && root.end > root.first { root.range(max(0,root.first - root.columns), root.end); }
+            if root.ready && root.bookcase {
+                root.layout-books(max(1, (root.width - 48px)/1px),root.scale-books,max(0,root.board-first - 1),root.board-last);
+            } else if root.ready && root.end > root.first {
+                if root.book-lines > 0 { root.layout-books(0,1,0,0); }
+                root.range(max(0,root.first - root.columns), root.end);
+            }
         }
     }
     public function reset() {
+        stow();
         cursor = -1;
         scroll = 0px;
         request();
@@ -226,10 +253,13 @@ export component WorkShelf inherits Rectangle {
             if text == Key.Tab { return reject; }
             return accept;
         }
-        if text == Key.Escape { dismiss(); return accept; }
+        if text == Key.Escape { if pulled >= 0 {stow();} else {dismiss();} return accept; }
+        if bookcase && pulled >= 0 && (text == Key.Return || text == Key.Space) {
+            let idx=pulled; stow(); pick-book(idx,volume); return accept;
+        }
         if !ready { return reject; }
         let page = max(1, floor(viewport.height / stride)) * columns;
-        let start = cursor < first || cursor >= last ? first : cursor;
+        let start = bookcase ? (cursor >= 0 ? cursor : 0) : cursor < first || cursor >= last ? first : cursor;
         if text == Key.Home { select(0); }
         else if text == Key.End { select(rows.length - 1); scroll-to(limit); }
         else if text == Key.PageUp { select(start - page); }
@@ -333,7 +363,19 @@ export component WorkShelf inherits Rectangle {
                 x: root.inset; y: root.second-y - 42px - root.offset;
                 label: "PS · Xbox · PC"; count: root.rows.length - root.split;
             }
-            for n in max(0, root.end - root.first): Rectangle {
+            if root.bookcase: MangaRows {
+                runs: root.book-runs; offset: root.offset; stride: root.stride; lines: root.book-lines;
+                book-height: root.book-height; cursor: root.cursor; reduced-motion: root.reduced-motion;
+                selected: root.pulled; volume: root.volume; preview: root.preview;
+                pull(index,volume) => {
+                    root.cursor = index; root.pulled = index; root.volume = volume;
+                    root.preview-book(index,volume);
+                }
+                pick(index,volume) => {
+                    root.cursor = index; root.stow(); root.pick-book(index,volume);
+                }
+            }
+            for n in (root.bookcase ? 0 : max(0, root.end - root.first)): Rectangle {
                 private property <int> index: root.first + n;
                 private property <WorkTile> item: root.rows[index];
                 x: root.inset + mod(index < root.split ? index : index - root.split, root.columns) * root.span;
@@ -412,21 +454,25 @@ export component WorkShelf inherits Rectangle {
             clicked => { root.close-menu(); }
             scroll-event(_) => { root.close-menu(); return accept; }
         }
-        Rectangle {
+        options := Rectangle {
             private property <bool> grouping: root.category == 2 && root.physical;
+            private property <int> level: root.bookcase ? 17 - root.view.density : root.view.density;
+            function set-level(value: int) {
+                root.set-view(root.physical,root.bookcase ? 17 - value : value,root.by-device);
+            }
             x: root.width - self.width - 148px; y: 44px; width: 300px;
             height: self.grouping ? 256px : 188px;
             background: Graphite.raised; border-radius: Graphite.dialog-radius;
             border-width: 1px; border-color: Graphite.strong;
             TouchArea { scroll-event(_) => { return accept; } }
             Text { x: 20px; y: 16px; height: 20px; text: "배치"; font-size: Graphite.meta; color: Graphite.muted; vertical-alignment: center; }
-            Text { x: 20px; y: 42px; height: 28px; text: "한 줄에"; font-size: Graphite.label; color: Graphite.ink; vertical-alignment: center; }
+            Text { x: 20px; y: 42px; height: 28px; text: root.bookcase ? "책 크기" : "한 줄에"; font-size: Graphite.label; color: Graphite.ink; vertical-alignment: center; }
             for step[i] in [-1,1]: Action {
                 x: i == 0 ? 76px : 211px; y: 42px; height: 28px; width: 28px;
-                label: i == 0 ? "한 줄에 한 개 줄이기" : "한 줄에 한 개 늘리기";
+                label: root.bookcase ? (i == 0 ? "책 크기 줄이기" : "책 크기 키우기") : i == 0 ? "한 줄에 한 개 줄이기" : "한 줄에 한 개 늘리기";
                 icon-only: true; icon: i == 0 ? "M3 8H13" : "M3 8H13 M8 3V13";
-                enabled: i == 0 ? root.view.density > 5 : root.view.density < 12;
-                trigger => { root.set-view(root.physical,root.view.density + step,root.by-device); }
+                enabled: i == 0 ? parent.level > 5 : parent.level < 12;
+                trigger => { parent.set-level(parent.level + step); }
                 shortcut(e) => { root.shortcut(e) }
             }
             Rectangle {
@@ -434,20 +480,20 @@ export component WorkShelf inherits Rectangle {
                 border-radius: 3px; background: Graphite.border-hover;
                 Rectangle { x: 0px; width: knob.x + 7px; border-radius: 3px; background: Graphite.accent; }
                 knob := Rectangle {
-                    x: (root.view.density - 5) * 85px / 7; width: 14px; height: 14px;
+                    x: (options.level - 5) * 85px / 7; width: 14px; height: 14px;
                     background: Graphite.accent; border-radius: 7px;
                 }
                 TouchArea {
                     height: 28px; mouse-cursor: pointer;
                     function adjust() {
                         let density = clamp(5 + round((self.mouse-x - 7px) * 7 / 85px),5,12);
-                        if density != root.view.density { root.set-view(root.physical,density,root.by-device); }
+                        if density != options.level { options.set-level(density); }
                     }
                     pointer-event(e) => { if e.kind == PointerEventKind.down && e.button == PointerEventButton.left { adjust(); } }
                     moved => { if self.pressed { adjust(); } }
                 }
             }
-            Text { x: 240px; y: 42px; width: 40px; height: 28px; text: root.view.density + "개";
+            Text { x: 240px; y: 42px; width: 40px; height: 28px; text: root.bookcase ? round(root.scale-books * 100) + "%" : root.view.density + "개";
                 horizontal-alignment: right; vertical-alignment: center; font-size: Graphite.label; color: Graphite.ink; }
             for n in (self.grouping ? 2 : 1): Rectangle {
                 private property <bool> group: parent.grouping && n == 0;

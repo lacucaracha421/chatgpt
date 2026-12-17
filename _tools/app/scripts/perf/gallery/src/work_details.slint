@@ -1,3 +1,4 @@
+import { VolumeTile, VolumeStrip } from "book_shelf.slint";
 import { Graphite, SegmentTrack } from "graphite.slint";
 import { WorkTile } from "work_shelf.slint";
 import { Action } from "controls.slint";
@@ -7,7 +8,7 @@ import { IndexScroll } from "folder_index.slint";
 export struct WorkFact { label: string, value: string }
 export struct WorkInfo {
     title: string, kind: string, subtitle: string, facts: [WorkFact],
-    book-back: image, spread: image, volume-count: int, volume-index: int, volume-number: string, volume-error: bool,
+    editions: [int], edition-index: int, book-back: image, spread: image, volume-count: int, volume-index: int, volume-number: string, volume-error: bool,
     description: string, cover: image, projected: image, straight: image, spine: image, backdrop: image, hero: image, dates: [ReleaseRow]
 }
 
@@ -78,8 +79,20 @@ export component WorkDetails inherits Rectangle {
     private property <bool> has-hero: info.kind != "만화" && info.hero.width > 0;
     private property <bool> has-art: has-hero || info.backdrop.width > 0;
     private property <bool> artwork: !studio && has-art;
-    private property <bool> shelf-open: true;
-    private property <bool> has-shelf: index >= 0 && works.length > 1;
+    out property <bool> shelf-open: false;
+    in property <[VolumeTile]> volumes;
+    callback strip-range(int,int);
+    private property <int> edition: info.edition-index;
+    private property <int> begin: info.editions.length > 0 ? info.editions[edition] : 0;
+    private property <int> end: edition+1 < info.editions.length ? info.editions[edition+1] : volumes.length;
+    public function collapse-shelf() {shelf-open = false;}
+    function choose-volume(index:int) {
+        if loading || index < 0 || index >= volumes.length || (index == info.volume-index && !info.volume-error) {return;}
+        reset();
+        volume(index);
+    }
+    changed shelf-open => {if !shelf-open {strip-range(0,0);}}
+    private property <bool> has-shelf: book ? volumes.length > 0 : index >= 0 && works.length > 1;
     private property <length> strip-height: !focused && shelf-open && has-shelf ? clamp(root.height * 0.22,144px,212px) : 0px;
     private property <length> bar-height: 56px;
     private property <length> stage-top: focused ? 0px : bar-height;
@@ -93,7 +106,7 @@ export component WorkDetails inherits Rectangle {
             focused = false;
             studio = false;
             info-open = true;
-            shelf-open = true;
+            shelf-open = false;
         }
     }
     in property <bool> loading;
@@ -179,6 +192,9 @@ export component WorkDetails inherits Rectangle {
         if (text == "b" || text == "B") && has-art { studio = !studio; return accept; }
         if (text == "i" || text == "I") && !focused { info-open = !info-open; return accept; }
         if (text == "0" || (can-turn && text == Key.Home)) && has-cover { front(); return accept; }
+        if book && shelf-open && (text == Key.LeftArrow || text == Key.RightArrow) {
+            choose-volume(clamp(info.volume-index + (text == Key.LeftArrow ? -1 : 1),begin,end - 1)); return accept;
+        }
         if text == Key.LeftArrow && previous { step(-1); return accept; }
         if text == Key.RightArrow && next { step(1); return accept; }
         if !info-open || focused {return reject;}
@@ -235,7 +251,7 @@ export component WorkDetails inherits Rectangle {
             }
             if root.has-shelf: Action {
                 x: parent.width - 296px; width: 36px; height: 36px;
-                label: root.shelf-open ? "작품 선반 숨기기" : "작품 선반 보기"; icon-only: true;
+                label: root.book ? root.shelf-open ? "권별 선반 숨기기" : "권별 선반 보기" : root.shelf-open ? "작품 선반 숨기기" : "작품 선반 보기"; icon-only: true;
                 icon: "M2 2H6V14H2Z M6 2H10V14H6 M11 3L14 2L16 13L13 14Z";
                 checkable: true; active: root.shelf-open;
                 trigger => {root.shelf-open = !root.shelf-open;} shortcut(e) => {root.key(e.text)}
@@ -355,7 +371,13 @@ export component WorkDetails inherits Rectangle {
                 trigger => {root.focused = false;} shortcut(e) => {root.key(e.text)}
             }
         }
-        if root.strip-height > 0px: Rectangle {
+        if root.book && root.strip-height > 0px: VolumeStrip {
+            x: 0px; y: stage.y + stage.height; width: stage.width; height: root.strip-height;
+            books: root.volumes; loading: root.loading; begin: root.begin; end: root.end; selected: root.info.volume-index; reduced-motion: root.reduced-motion;
+            request(first,last) => {root.strip-range(first,last);}
+            choose(index) => {root.choose-volume(index);}
+        }
+        if !root.book && root.strip-height > 0px: Rectangle {
             x: 0px; y: stage.y + stage.height; width: stage.width; height: root.strip-height; background: Graphite.bg;
             private property <int> count: min(root.works.length, max(1, floor((self.width - 16px) / 104px)));
             private property <int> first: clamp(root.index - floor(count / 2),0,max(0,root.works.length - count));
@@ -399,6 +421,18 @@ export component WorkDetails inherits Rectangle {
                         height: max(34px, self.preferred-height); text: root.info.title;
                         wrap: char-wrap; font-size: clamp(root.width * 0.019, 21px, 28px); font-weight: 700; color: Graphite.ink;
                     }
+                    if root.book && root.info.editions.length > 1: Rectangle {
+                        height: 40px * ceil(root.info.editions.length / 2);
+                        for start[i] in root.info.editions: Action {
+                            private property <int> number: root.volumes[start].edition;
+                            x: mod(i,2) * (parent.width/2); y: 4px + floor(i/2)*40px;
+                            width: parent.width/2 - 4px; height: 34px;
+                            label: self.number == 0 ? "기본판" : "대체판 " + self.number;
+                            active: i == root.edition; checkable: true; enabled: !root.loading;
+                            trigger => {if !self.active {root.choose-volume(start);}}
+                            shortcut(e) => {root.key(e.text)}
+                        }
+                    }
                     if root.book && root.info.volume-count > 0: Rectangle {
                         height: 54px;
                         Text {
@@ -411,10 +445,9 @@ export component WorkDetails inherits Rectangle {
                             x: i == 0 ? 0px : parent.width - self.width; width: 36px; height: 36px;
                             label: name; icon-only: true;
                             icon: i == 0 ? "M11 3L6 8L11 13" : "M5 3L10 8L5 13";
-                            enabled: !root.loading && (i == 0 ? root.info.volume-index > 0 : root.info.volume-index + 1 < root.info.volume-count);
+                            enabled: !root.loading && (i == 0 ? root.info.volume-index > root.begin : root.info.volume-index + 1 < root.end);
                             trigger => {
-                                root.reset();
-                                root.volume(root.info.volume-index + (i == 0 ? -1 : 1));
+                                root.choose-volume(root.info.volume-index + (i == 0 ? -1 : 1));
                             }
                             shortcut(e) => {root.key(e.text)}
                         }

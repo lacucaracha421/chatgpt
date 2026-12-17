@@ -12,9 +12,10 @@ import { ReviewPanel, ReviewState } from "home_review.slint";
 export { ReviewState }
 import { Graphite } from "graphite.slint";
 // Graphite roles for the standalone desktop trial. No browser style engine.
+import { BookRun, VolumeTile } from "book_shelf.slint";
 import { WorkShelf, WorkTile } from "work_shelf.slint";
 import { WorkDetails, WorkInfo, WorkFact } from "work_details.slint";
-export { WorkTile, WorkInfo, WorkFact }
+export { WorkTile, WorkInfo, WorkFact, BookRun, VolumeTile }
 import { ReleaseBrowser } from "release_browser.slint";
 import { HomeWorkspace, HomeLinks, HomeAction, MonthView, CalendarDay, DayPreview, AttentionRow, ReleaseRow } from "home_workspace.slint";
 export { HomeAction, MonthView, CalendarDay, DayPreview, AttentionRow, ReleaseRow }
@@ -167,6 +168,16 @@ export component Trial inherits Window {
     out property <float> work-opening: work-view.opening;
     callback turn-work(float,float);
     callback book-volume(int);
+    callback strip-range(int,int);
+    callback book-layout(float,float,int,int);
+    callback preview-book(int,int);
+    in property <[BookRun]> book-runs;
+    in property <[int]> book-positions;
+    in property <int> book-lines;
+    in property <[VolumeTile]> book-preview;
+    in property <[VolumeTile]> book-strip;
+    out property <int> chosen-volume;
+    out property <bool> work-strip-open: work-view.shelf-open;
     callback case-sound(bool);
     in property <string> collection-today;
     in property <bool> collection-dates-failed;
@@ -189,10 +200,12 @@ export component Trial inherits Window {
         if index >= 0 && (!works-open || index >= work-rows.length) {return;}
         dismiss-find();
         cancel-peek();
+        if !work-dialog { work-view.collapse-shelf(); }
         work-view.reset();
         work-index = index;
         work-dialog = true;
         read-work(id);
+        chosen-volume = 0;
         keys.focus();
     }
     function close-work() {
@@ -2121,6 +2134,11 @@ export component Trial inherits Window {
         reduced-motion: root.reduced-motion;
         range(start,end) => {root.work-range(start,end);}
         pick(index) => {root.show-work(index,"");}
+        book-runs: root.book-runs; book-positions: root.book-positions; book-lines: root.book-lines;
+        preview: root.book-preview;
+        layout-books(width,scale,first,last) => {root.book-layout(width,scale,first,last);}
+        preview-book(index,volume) => {root.preview-book(index,volume);}
+        pick-book(index,volume) => {root.chosen-volume = volume; root.show-work(index,"");}
         filter(i) => {root.choose-works(i,root.work-alphabetic);}
         search => {root.search-works();}
         dismiss => {root.navigate-back();}
@@ -2227,6 +2245,8 @@ export component Trial inherits Window {
         turned: root.work-turned;
         turn(angle,opening) => {root.turn-work(angle,opening);}
         volume(index) => {root.book-volume(index);}
+        volumes: root.book-strip;
+        strip-range(first,last) => {root.strip-range(first,last);}
         case-sound(open) => {root.case-sound(open);}
         previous: root.work-index > 0;
         next: root.work-index >= 0 && root.work-index + 1 < root.work-rows.length;

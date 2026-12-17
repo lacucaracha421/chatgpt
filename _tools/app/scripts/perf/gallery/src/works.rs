@@ -1,4 +1,5 @@
 //! Collection metadata, a bounded set of shelf covers and one large detail cover.
+mod bookcase;
 mod case_sound;
 mod game_case;
 const CASE_RESOLUTION: u32 = 1056;
@@ -30,7 +31,11 @@ pub fn catalog(root: Option<&Path>) -> Result<Vec<Work>, String> {
 // AV is reachable only from its dedicated shelf, never from Home or general search.
 fn read_catalog(root: Option<&Path>, include_av: bool) -> Result<Vec<Work>, String> {
     if let Some(path) = root {
-        return works::read(path, include_av);
+        let mut items = works::read(path, include_av)?;
+        if include_av {
+            works::load_volumes(path, &mut items)?;
+        }
+        return Ok(items);
     }
     let mut rows = Vec::<Work>::new();
     let mut games = ["Nintendo Switch 2", "PlayStation 5"].into_iter();
@@ -48,7 +53,27 @@ fn read_catalog(root: Option<&Path>, include_av: bool) -> Result<Vec<Work>, Stri
             facts.push(("플랫폼".into(), games.next().unwrap_or("PC").into()));
         }
         facts.push(("장르".into(), category.into()));
-        rows.push(Work{owned_platform:String::new(),has_spine:false,id:entry.work_id,title:entry.title,kind:entry.kind,
+        let volumes = if entry.kind == "만화" {
+            let count = rows.iter().filter(|w| w.kind == "만화").count();
+            let mut books: Vec<_> = (1..=match count {
+                0 => 3,
+                1 => 12,
+                _ => 8,
+            })
+                .map(works::Volume::sample)
+                .collect();
+            if count == 1 {
+                books.extend((1..=3).map(|n| {
+                    let mut book = works::Volume::sample(n);
+                    book.edition = 1;
+                    book
+                }));
+            }
+            books
+        } else {
+            Vec::new()
+        };
+        rows.push(Work{volumes,owned_platform:String::new(),has_spine:false,id:entry.work_id,title:entry.title,kind:entry.kind,
             subtitle:format!("2026 · {author}"),facts,
             description:"섬과 도시를 오가는 작은 열차. 어느 날 도착한 편지 한 통이 오래된 여행의 기억을 불러온다.".into()});
     }
@@ -190,23 +215,8 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
             let id = work.id.as_str();
             let kind = work.kind.as_str();
             let edge = if large { 1600 } else { 384 };
-            let book = if kind == "만화" {
-                root.as_deref()
-                    .and_then(|path| works::volume(path, id, volume, large))
-            } else {
-                None
-            };
-            let scanned = book
-                .as_ref()
-                .and_then(|v| decode_image(&v.cover, edge, false));
-            let book = book.filter(|_| scanned.is_some());
-            let pixels = scanned.or_else(|| {
-                if volume == 0 {
-                    decode(root.as_deref(), id, edge)
-                } else {
-                    None
-                }
-            });
+            let book = work.volumes.get(volume);
+            let pixels = bookcase::cover(root.as_deref(), &work, volume, edge);
             let mut book_back = None;
             let mut spread = None;
             let number = book.as_ref().map_or("", |v| v.number.as_str());
@@ -239,15 +249,13 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
                 (Some(cover), "만화") => {
                     let size = if large { CASE_RESOLUTION } else { 352 };
                     let side = book
-                        .as_ref()
-                        .and_then(|v| v.side.as_deref())
-                        .and_then(|bytes| decode_image(bytes, size, false))
+                        .and_then(works::Volume::side)
+                        .and_then(|bytes| decode_image(&bytes, size, false))
                         .unwrap_or_else(|| game_case::book_spine(&work, number, cover, large));
                     if large {
                         book_back = Some(
-                            book.as_ref()
-                                .and_then(|v| v.back.as_deref())
-                                .and_then(|bytes| decode_image(bytes, 1440, false))
+                            book.and_then(works::Volume::back)
+                                .and_then(|bytes| decode_image(&bytes, 1440, false))
                                 .unwrap_or_else(|| game_case::book_back(&work, number, cover)),
                         );
                         spread = Some(game_case::title_spread(&work, number, cover));
@@ -333,9 +341,9 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
             } else {
                 None
             };
-            let book_count = book.as_ref().map_or(0, |v| v.count);
+            let book_count = work.volumes.len() as i32;
             let book_number = number.to_owned();
-            drop(book);
+
             let _ = weak.upgrade_in_event_loop(move |app| {
                 if cancel.load(Ordering::Relaxed) || app.get_private_mode() {
                     return;
@@ -343,9 +351,8 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
                 if large && app.get_work_dialog() {
                     let mut info = app.get_work_info();
                     info.hero = hero.map(Image::from_rgba8).unwrap_or_default();
+                    info.volume_error = book_count > 0 && pixels.is_none();
                     if let Some(rgb) = pixels {
-                        info.volume_count = book_count;
-                        info.volume_index = volume as i32;
                         info.volume_number = book_number.into();
                         info.book_back = book_back.map(Image::from_rgba8).unwrap_or_default();
                         info.spread = spread.map(Image::from_rgba8).unwrap_or_default();
@@ -355,9 +362,22 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
                         info.projected = projected.map(Image::from_rgba8).unwrap_or_default();
                         info.backdrop = bg.map(Image::from_rgba8).unwrap_or_default();
                     }
-                    info.volume_error = volume > 0 && book_count == 0;
+
+                    info.volume_index = volume as i32;
+                    info.edition_index = info
+                        .editions
+                        .iter()
+                        .take_while(|start| *start <= volume as i32)
+                        .count()
+                        .saturating_sub(1) as i32;
                     if info.volume_error {
-                        info.volume_index = volume as i32;
+                        info.cover = Image::default();
+                        info.straight = Image::default();
+                        info.projected = Image::default();
+                        info.spine = Image::default();
+                        info.book_back = Image::default();
+                        info.spread = Image::default();
+                        info.backdrop = Image::default();
                     }
                     app.set_work_info(info);
                     app.set_work_cover_loading(false);
@@ -380,6 +400,7 @@ fn worker(app: &Trial, root: Option<PathBuf>, large: bool) -> mpsc::Sender<Job> 
 #[derive(Default)]
 struct State {
     current_book: Option<Arc<Work>>,
+    shelves: bookcase::Shelves,
     inserts: Arc<std::sync::OnceLock<game_case::Inserts>>,
     works: Vec<Arc<Work>>,
     filtered: Vec<usize>,
@@ -397,6 +418,7 @@ impl State {
         self.filtered.clear();
     }
     fn filter(&mut self, app: &Trial) {
+        self.shelves.clear(app);
         // Only carry the current viewport's ready covers across a reordering.
         let rows = app.get_work_rows();
         let mut ready = HashMap::new();
@@ -481,6 +503,16 @@ impl State {
         }
     }
 }
+// English provider synopses are hidden only in the information panel.
+fn visible_summary(text: &str) -> &str {
+    let letters = text.chars().filter(|c| c.is_alphabetic()).count();
+    let latin = text.chars().filter(|c| c.is_ascii_alphabetic()).count();
+    if latin * 2 > letters {
+        ""
+    } else {
+        text
+    }
+}
 fn present(
     app: &Trial,
     w: &Arc<Work>,
@@ -501,12 +533,33 @@ fn present(
         title: w.title.as_str().into(),
         subtitle: w.subtitle.as_str().into(),
         kind: w.kind.as_str().into(),
-        description: w.description.as_str().into(),
+        description: visible_summary(&w.description).into(),
         facts: ModelRc::from(Rc::new(VecModel::from(facts))),
         dates: dates.work(&w.id),
         ..Default::default()
     };
-    if let Ok(index) = usize::try_from(app.get_work_index()) {
+    let volume = if w.kind == "만화" {
+        (app.get_chosen_volume().max(0) as usize).min(w.volumes.len().saturating_sub(1))
+    } else {
+        0
+    };
+    let editions = w
+        .volumes
+        .iter()
+        .enumerate()
+        .filter(|(i, v)| *i == 0 || w.volumes[*i - 1].edition != v.edition)
+        .map(|(i, _)| i as i32)
+        .collect::<Vec<_>>();
+    info.edition_index = editions
+        .partition_point(|&start| start <= volume as i32)
+        .saturating_sub(1) as i32;
+    info.editions = ModelRc::from(Rc::new(VecModel::from(editions)));
+    info.volume_count = w.volumes.len() as i32;
+    info.volume_index = volume as i32;
+    if let Some(index) = usize::try_from(app.get_work_index())
+        .ok()
+        .filter(|_| volume == 0)
+    {
         if let Some(tile) = app.get_work_rows().row_data(index) {
             info.cover = tile.cover;
             info.spine = tile.spine;
@@ -517,7 +570,7 @@ fn present(
     app.set_work_info(info);
     app.set_work_cover_loading(true);
     let _ = tx.send(Job {
-        volume: 0,
+        volume,
         detail: matches!(w.kind.as_str(), "게임" | "AV").then(|| state.inserts.clone()),
         index: 0,
         work: w.clone(),
@@ -636,6 +689,7 @@ fn bind_turn(app: &Trial, state: Rc<RefCell<State>>) {
 pub fn attach(app: &Trial, root: Option<PathBuf>) {
     let state = Rc::new(RefCell::new(State::default()));
     bind_turn(app, state.clone());
+    bookcase::attach(app, root.clone(), state.clone());
     case_sound::attach(app, state.clone());
     let schedule = state.clone();
     let weak = app.as_weak();
@@ -668,6 +722,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
         data.clear_rows();
         data.ticket.store(true, Ordering::Relaxed);
         data.ticket = Cancel::default();
+        data.shelves.clear(&app);
         data.works.clear();
         data.dates = Default::default();
         app.set_work_rows(Default::default());
@@ -766,6 +821,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
         let mut data = state.borrow_mut();
         data.detail.store(true, Ordering::Relaxed);
         data.current_book = None;
+        data.shelves.detail(&app, None);
         data.inserts = Default::default();
         app.set_work_turned(Image::default());
         app.set_work_info(Default::default());
@@ -781,7 +837,9 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
             if let Some(&i) = data.filtered.get(index as usize) {
                 data.shell = shell(&data.works[i]);
                 if data.works[i].kind == "만화" {
-                    data.current_book = Some(data.works[i].clone());
+                    let book = data.works[i].clone();
+                    data.shelves.detail(&app, Some(&book));
+                    data.current_book = Some(book);
                 }
                 present(&app, &data.works[i], &data, &data.dates, &large, ticket);
             } else {
@@ -796,9 +854,14 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
         let id = id.to_string();
         let (send, receive) = futures_channel::oneshot::channel();
         std::thread::spawn(move || {
-            let item = catalog(root.as_deref())
+            let mut item = catalog(root.as_deref())
                 .ok()
                 .and_then(|all| all.into_iter().find(|w| w.id == id));
+            if let (Some(path), Some(book)) = (root.as_deref(), item.as_mut()) {
+                if book.kind == "만화" {
+                    let _ = works::load_volumes(path, std::slice::from_mut(book));
+                }
+            }
             let _ = send.send((item, Schedule::load(root.as_deref())));
         });
         slint::spawn_local(async move {
@@ -812,6 +875,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
             if let Ok((Some(work), dates)) = result {
                 selected.borrow_mut().shell = shell(&work);
                 if work.kind == "만화" {
+                    selected.borrow_mut().shelves.detail(&app, Some(&work));
                     selected.borrow_mut().current_book = Some(Arc::new(work.clone()));
                 }
                 present(
