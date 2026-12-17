@@ -121,21 +121,27 @@ Open a catalog or local title and choose 읽기 or press Enter. The catalog
 reader uses existing page files first, then the desktop resolver and its
 configured source. Fetched pages and manifests stay in memory. 로컬 lists
 indexed series by modification date and uses the PC manga root for covers
-and pages. The detail view prepares the first page from local data only.
+and pages. The detail view checks local data immediately. In online mode,
+leaving a catalog detail open for 250 ms starts preparing the first three
+pages. The configured server can return those pages before it finishes the
+full list. The reader keeps the catalog count until the complete list arrives.
+Closing the detail or changing editions drops that preparation.
 The manga reader uses Lite View's queue and cache with the manga page
-decoder. The latest turn takes priority. Cached pages appear immediately
+decoder. Cached pages appear immediately
 and the previous spread stays visible until both new pages are ready.
-Once reading starts, catalog titles share a single manifest between four
-workers and prepare up to five following pages in single mode or six in
+Once reading starts, catalog titles share a single manifest between six
+workers and prepare up to seven following pages in single mode or eight in
 spread mode. Local titles prepare one adjacent spread. Cache targets are
-192 MiB for catalog titles, 256 MiB for Somi and 128 MiB for local titles, with at least
+256 MiB for catalog titles and Somi and 128 MiB for local titles, with at least
 two entries retained when available. Images held by the UI and active
 decodes can use more memory.
 
 All three sources share a reader that fills the app window. Move to the
 top or bottom edge or press Tab to reveal the controls. Reading starts right to left.
 Use Left and Right, either half of the canvas, the wheel or Page Up and
-Page Down to turn pages. Drag the bottom slider to preview a page number
+Page Down to turn pages. While a spread loads, the wheel queues up to six
+turns in order. Reversing direction cancels queued turns. A slower turn shows
+the requested position in the bottom margin. Drag the bottom slider to preview a page number
 and release to jump. V toggles two pages. The settings menu controls
 direction, a separate cover, margin and gap. The interactive PC app saves
 these choices with its view settings on exit.
@@ -156,15 +162,17 @@ read-only and the two bookmark sources are separate views.
 
 Opening the board prepares the existing hidden transport without opening
 a post. If a cover request discovers a new first post, the unfiltered
-latest list refreshes while still at the top. Inside an open post, three
-workers prepare up to two more pages in single mode or three in spread
+latest list refreshes while still at the top. Opening a post resolves the
+saved position before requesting both sides of a spread together. Six
+workers prepare up to seven more pages in single mode or eight in spread
 mode. These requests require the post's existing unexpired page list.
 They cannot open an article or advance the saved reading position.
 
 The interactive PC build starts its own executable with `--somi-worker`
 on demand. This internal mode runs the existing Kone transport and Somi
 index in their Tauri event loop. The UI exchanges commands, bounded metadata
-and image bytes over inherited pipes. Cookies and signed URLs stay in the
+and image bytes over inherited pipes. Request IDs let image transfers finish
+independently while edits stay ordered. Cookies and signed URLs stay in the
 worker. Board access requires neither a TCP listener nor a profile copy.
 Interactive operations can refresh board entries, availability, thumbnail
 files and page counts. With `--edit-manga`, turning to a successfully

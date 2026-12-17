@@ -271,11 +271,18 @@ impl KoneTransport {
         let deadline = Instant::now() + Duration::from_secs(60);
         let w = window(app, false)?;
         self.watch_idle(app);
+        // Article reads use fetch directly. Once the origin document is
+        // interactive its decorative resources need not delay the first page.
+        let ready = if priority {
+            "location.origin === 'https://kone.gg' && document.readyState !== 'loading'"
+        } else {
+            "window.__lakomicsKoneReady === true"
+        };
         loop {
             if w.url()
                 .ok()
                 .is_some_and(|url| url.scheme() == "https" && url.host_str() == Some("kone.gg"))
-                && evaluate(&w, "window.__lakomicsKoneReady === true", deadline).await? == "true"
+                && evaluate(&w, ready, deadline).await? == "true"
             {
                 break;
             }

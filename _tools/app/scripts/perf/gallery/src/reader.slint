@@ -119,13 +119,15 @@ export component MangaReader inherits Rectangle {
     private property <length> wheel;
     private property <bool> horizontal;
     private property <bool> turned;
+    private property <int> wheel-steps;
+    private property <bool> wheel-forward;
     private property <bool> open:Comics.page >= 0;
     private property <bool> show-tools:(chrome || settings || scrub >= 0) && !overview;
     private property <bool> has-mark:(Comics.catalog || Comics.board) && Comics.editable;
     private property <string> position:(scrub >= 0 ? "" + (scrub+1) : Comics.paired ? (Comics.page+1) + "–" + (Comics.page+2) : "" + (Comics.page+1)) + " / " + Comics.pages;
     changed open=>{
         chrome=false; settings=false; overview=false; scrub=-1; wheel=0px;
-        idle.running=open; turned=false; cooldown.running=false;
+        idle.running=open; turned=false; cooldown.running=false; wheel-steps=0;
     }
     function reveal() {chrome=true;}
     idle := Timer {
@@ -133,19 +135,42 @@ export component MangaReader inherits Rectangle {
         triggered=>{self.running=false;}
     }
     cooldown := Timer {
-        interval:110ms; running:false;
+        interval:36ms; running:false;
         triggered=>{self.running=false; root.wheel=0px; root.turned=false;}
+    }
+    // A wheel detent can arrive before either half of a spread is ready.
+    // Let that spread finish instead of continually replacing the pending read.
+    Timer {
+        interval:40ms;
+        running:root.open && root.wheel-steps > 0 && !Comics.reading && !root.settings && !root.overview;
+        triggered=>{
+            if Comics.page-failed || Comics.second-failed {root.wheel-steps=0;return;}
+            root.wheel-steps -= 1;
+            root.turn(root.wheel-forward);
+        }
+    }
+    function wheel-turn(forward:bool) {
+        if wheel-forward != forward {
+            wheel-steps=0;
+            if Comics.reading && Comics.image.width>0 {wheel-forward=forward;turn(forward);return;}
+        }
+        wheel-forward=forward;
+        if Comics.reading || wheel-steps>0 {
+            wheel-steps=min(6,wheel-steps+1);
+        } else {turn(forward);}
     }
     function turn(forward:bool) {
         let target=Comics.page + (forward ? (Comics.paired ? 2 : 1) : -1);
         if target >= 0 && target < Comics.pages {Comics.read(target);}
     }
     function toggle-spread() {
+        wheel-steps=0;
         Comics.spread=!Comics.spread;
         Comics.read(Comics.page);
         reveal();
     }
     function toggle-list() {
+        wheel-steps=0;
         settings=false;
         if overview {overview=false; Comics.thumbnails(-1,-1); reveal();}
         else if Comics.pages > 0 {overview=true; list.focus-page(Comics.page);}
@@ -157,6 +182,7 @@ export component MangaReader inherits Rectangle {
         return false;
     }
     public function key(e:KeyEvent) -> EventResult {
+        wheel-steps=0;
         if e.text == "t" || e.text == "T" {toggle-list();}
         else if overview {list.key(e);}
         else if e.text == Key.Tab {reveal();}
@@ -186,8 +212,28 @@ export component MangaReader inherits Rectangle {
         y:one.y; height:one.height; slot:root.slot;
         frame:Comics.second-image; failed:Comics.second-failed; number:Comics.page+2;
     }
-    if Comics.reading && Comics.image.width == 0 && !Comics.page-failed: Text {
-        text:"불러오는 중…"; color:Graphite.muted; vertical-alignment:center; horizontal-alignment:center;
+    if Comics.reading && Comics.image.width == 0 && !Comics.page-failed && Comics.selected >= 0 && Comics.selected < Comics.rows.length: Rectangle {
+        private property <image> cover: Comics.rows[Comics.selected].cover;
+        Image {
+            width:min(216px,parent.width / 3);height:min(300px,parent.height / 2);
+            y:(parent.height - self.height)/2 - 22px;x:(parent.width - self.width)/2;
+            image-fit:contain;source:parent.cover;
+        }
+        Text {
+            y:parent.cover.width>0 ? (parent.height + min(300px,parent.height / 2))/2 - 6px : (parent.height - self.height)/2;
+            height:28px;text:"불러오는 중…"; color:Graphite.muted; vertical-alignment:center; horizontal-alignment:center;
+        }
+    }
+    private property <bool> waiting:Comics.reading && Comics.image.width > 0 && open && !overview;
+    private property <bool> delayed;
+    changed waiting=>{delayed=false;wait-indicator.running=waiting;}
+    wait-indicator := Timer {
+        interval:160ms;running:false;
+        triggered=>{self.running=false;root.delayed=root.waiting;}
+    }
+    if waiting && delayed && !show-tools: Text {
+        y:parent.height - 46px;height:28px;text:root.position + "  ·  불러오는 중…";
+        horizontal-alignment:center;vertical-alignment:center;color:Graphite.muted;font-size:Graphite.meta;
     }
     stage := TouchArea {
         mouse-cursor:idle.running || root.show-tools ? default : none;
@@ -197,18 +243,21 @@ export component MangaReader inherits Rectangle {
         }
         clicked=>{
             if self.mouse-y >= 56px && self.mouse-y < self.height - 58px {
+                root.wheel-steps=0;
                 root.turn((self.mouse-x < self.width/2) == Comics.rtl);
             }
         }
         scroll-event(e)=>{
-            if !cooldown.running {cooldown.running=true;}
-            if e.modifiers.control || e.modifiers.meta || root.settings || root.scrub >= 0 {root.turned=true;}
+            if e.modifiers.control || e.modifiers.meta || root.settings || root.scrub >= 0 {return accept;}
+            let sideways=abs(e.delta-x) > abs(e.delta-y);
+            let delta=sideways ? (Comics.rtl ? e.delta-x : -e.delta-x) : -e.delta-y;
+            if sideways != root.horizontal || (delta < 0px) != (root.wheel < 0px) {
+                root.wheel=0px;root.turned=false;
+            }
             if !root.turned {
-                let sideways=abs(e.delta-x) > abs(e.delta-y);
-                let delta=sideways ? (Comics.rtl ? e.delta-x : -e.delta-x) : -e.delta-y;
-                if sideways != root.horizontal || (delta < 0px) != (root.wheel < 0px) {root.wheel=0px;}
                 root.horizontal=sideways; root.wheel+=delta;
-                if abs(root.wheel) >= 48px {root.turned=true; root.turn(root.wheel > 0px);}
+                cooldown.running=true;cooldown.restart();
+                if abs(root.wheel) >= 48px {root.turned=true; root.wheel-turn(root.wheel > 0px);}
             }
             return accept;
         }
@@ -249,7 +298,7 @@ export component MangaReader inherits Rectangle {
         Action {
             x:parent.width - 100px; y:10px; width:38px; height:38px; icon-only:true; label:"읽기 설정"; active:root.settings;
             icon:"M6 1H10L10.5 3L12 4L14 4L15.5 7L14 8V9L15.5 10L14 13L12 12L10.5 13L10 15H6L5.5 13L4 12L2 13L0.5 10L2 9V8L0.5 7L2 4L4 4L5.5 3ZM8 5.5A2.5 2.5 0 1 0 8 10.5A2.5 2.5 0 1 0 8 5.5Z";
-            trigger=>{root.settings=!root.settings; root.reveal();}
+            trigger=>{root.wheel-steps=0; root.settings=!root.settings; root.reveal();}
         }
         Action {
             x:parent.width - 56px; y:10px; width:38px; height:38px; icon-only:true; label:"망가 뷰어 닫기";
@@ -272,7 +321,7 @@ export component MangaReader inherits Rectangle {
             }
             Rectangle {width:14px; height:14px; border-radius:7px; x:parent.width*(Comics.rtl ? 1 - track.progress : track.progress) - 7px; background:Graphite.ink;}
             pointer-event(e)=>{
-                if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {root.scrub=target;}
+                if e.button == PointerEventButton.left && e.kind == PointerEventKind.down {root.wheel-steps=0;root.scrub=target;}
                 else if e.button == PointerEventButton.left && e.kind == PointerEventKind.up && root.scrub >= 0 {
                     Comics.read(target); root.scrub=-1; root.reveal();
                 } else if e.kind == PointerEventKind.cancel {root.scrub=-1;}
@@ -289,7 +338,7 @@ export component MangaReader inherits Rectangle {
         icon:left ? "M11 1L4 8L11 15" : "M5 1L12 8L5 15";
         background:self.highlighted ? Graphite.hover : n < 2 ? #141416aa : transparent;
         enabled:forward ? Comics.page + (Comics.paired ? 2 : 1) < Comics.pages : Comics.page > 0;
-        trigger=>{root.reveal(); root.turn(forward);}
+        trigger=>{root.wheel-steps=0; root.reveal(); root.turn(forward);}
     }
     if settings: TouchArea {y:54px; height:parent.height - self.y; clicked=>{root.settings=false; root.reveal();} scroll-event(e)=>{return accept;}}
     if settings: ReadingMenu {x:parent.width - self.width - 60px; y:54px;}

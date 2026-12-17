@@ -27,6 +27,7 @@ type Request = (
 
 #[derive(Default)]
 struct State {
+    online: bool,
     #[cfg(feature = "home-account")]
     somi: Arc<app_lib::library::native_manga::SomiClient>,
     cards: Vec<Card>,
@@ -177,7 +178,10 @@ fn cover_workers(
 
 pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
     let panel = app.global::<Comics>();
-    let state = Rc::new(RefCell::new(State::default()));
+    let state = Rc::new(RefCell::new(State {
+        online,
+        ..Default::default()
+    }));
     panel.on_pack_tags(detail::layout);
     // A slow network miss must not occupy the workers serving local files.
     let network = online.then(|| cover_workers(6, true, None));

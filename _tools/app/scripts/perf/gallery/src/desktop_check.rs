@@ -803,6 +803,16 @@ pub fn run(app: &Trial, folder: PathBuf) {
                 && comics.get_second_image().size().width > 0
         })
         .await;
+        delay(80).await;
+        window.dispatch_event(WindowEvent::PointerScrolled {
+            position: LogicalPosition::new(400., 300.),
+            delta_x: 0.,
+            delta_y: 60.,
+        });
+        wait("next distinct wheel notch", || {
+            comics.get_page() == comics.get_pages() - 5 && !comics.get_reading()
+        })
+        .await;
         key(Key::F8);
         assert!(
             comics.get_rows().row_count() == 0

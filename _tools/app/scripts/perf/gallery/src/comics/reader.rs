@@ -6,7 +6,6 @@ use lite_image::{ImageLoader, ImageLookup};
 use std::{thread, time::Instant};
 
 type Pixels = slint::SharedPixelBuffer<slint::Rgba8Pixel>;
-const RESUME: i32 = -1;
 
 fn decode_page(bytes: &[u8], sample: bool) -> Option<Pixels> {
     const EDGE: u32 = 3200;
@@ -52,7 +51,7 @@ struct Turn {
 // A book owns its own workers. Replacing it invalidates queued tasks, including
 // a late notification for the same page number in a different edition.
 pub(super) struct Book {
-    pages: ImageLoader<i32, Frame>,
+    pages: Rc<ImageLoader<i32, Frame>>,
     reader: Arc<comics::Reader>,
     ahead: i32,
     online: Ticket,
@@ -94,7 +93,7 @@ impl Source {
             let reply = if foreground {
                 self.client.request(SomiCommand::Page {
                     id: id.clone(),
-                    number: (index != RESUME).then(|| index as u32 + 1),
+                    number: index as u32 + 1,
                 })?
             } else {
                 self.client
@@ -156,8 +155,7 @@ impl Book {
         let weak = app.as_weak();
         // Allow a previous spread to survive while the next one is being prepared.
         let (workers, ahead, budget) = match &source.media {
-            Media::Catalog(..) => (4, 5, 192),
-            Media::Somi { .. } => (3, 2, 256),
+            Media::Catalog(..) | Media::Somi { .. } => (6, 7, 256),
             Media::Local(..) => (2, 1, 128),
             Media::Sample(_) => (2, 0, 128),
         };
@@ -165,7 +163,7 @@ impl Book {
             budget,
             workers,
             move |index: &i32| {
-                let requested = *index == RESUME || selected.lock().unwrap().contains(index);
+                let requested = selected.lock().unwrap().contains(index);
                 let network = active.load(Ordering::Acquire);
                 let (number, bytes, total) = source.fetch(&resolver, *index, network, requested)?;
                 let pixels = decode_page(&bytes, matches!(source.media, Media::Sample(_)))
@@ -186,7 +184,7 @@ impl Book {
             },
         );
         Self {
-            pages,
+            pages: Rc::new(pages),
             reader,
             ahead,
             online,
@@ -196,8 +194,8 @@ impl Book {
     }
 }
 
-// Selecting a card may only read local files. Do not open a Somi post or
-// resolve a catalog manifest until the user starts reading.
+// Start with disk. After the same dwell as the desktop catalog, prepare
+// the opening pages while the detail is still open. Never open a Somi post here.
 pub(super) fn prime(app: &Trial, s: &mut State, index: usize) {
     let ui = app.global::<Comics>();
     let Some(card) = s.cards.get(index) else {
@@ -212,6 +210,23 @@ pub(super) fn prime(app: &Trial, s: &mut State, index: usize) {
     let book = Book::new(app, source);
     let pair = paired(0, card.pages, ui.get_spread(), ui.get_cover_single());
     book.pages.request(Some(0), if pair { &[1] } else { &[] });
+    if s.online && matches!(card.media, Media::Catalog(..)) {
+        let pages = Rc::downgrade(&book.pages);
+        let online = book.online.clone();
+        let count = card.pages.min(3);
+        slint::Timer::single_shot(std::time::Duration::from_millis(250), move || {
+            let Some(pages) = pages.upgrade() else { return };
+            if online.swap(true, Ordering::AcqRel) {
+                return;
+            }
+            for index in 0..count {
+                if matches!(pages.lookup(index), ImageLookup::Error(_)) {
+                    pages.evict(index);
+                }
+            }
+            pages.request(Some(0), &(1..count).collect::<Vec<_>>());
+        });
+    }
     s.book = Some(book);
 }
 
@@ -242,13 +257,9 @@ fn publish(app: &Trial, data: &RefCell<State>) {
         ImageLookup::Error(_) => (key.max(0), ui.get_pages()),
     };
     let start = first(actual, turn.spread, turn.cover);
-    let pair = paired(start, total, turn.spread, turn.cover)
-        && (key != RESUME || matches!(initial, ImageLookup::Ready(_)));
-    let other = if actual == start { start + 1 } else { start };
+    let pair = paired(start, total, turn.spread, turn.cover);
+    let other = start + 1;
     let second = pair.then(|| book.pages.lookup(other));
-    if key == RESUME {
-        *book.foreground.lock().unwrap() = start..start + 1 + i32::from(pair);
-    }
     // A disk-only prime can finish just as reading starts. Retry that miss
     // with the active reader, but never loop on a failed online request.
     let mut retry = false;
@@ -264,16 +275,8 @@ fn publish(app: &Trial, data: &RefCell<State>) {
         book.queue(turn, start, total, pair.then_some(other), true);
         return;
     }
-    let mut turn = book.turn.take().unwrap();
-    if key == RESUME && matches!(initial, ImageLookup::Ready(_)) {
-        book.pages.resolve_target(RESUME, actual);
-        turn.start = actual;
-    }
-    let (leading, trailing) = if pair && actual != start {
-        (second.unwrap(), Some(initial))
-    } else {
-        (initial, second)
-    };
+    let turn = book.turn.take().unwrap();
+    let (leading, trailing) = (initial, second);
     let valid = matches!(leading, ImageLookup::Ready(_))
         && !matches!(trailing, Some(ImageLookup::Error(_)));
     let trace = turn.trace;
@@ -346,7 +349,14 @@ pub(super) fn bind(app: &Trial, state: Rc<RefCell<State>>, online: bool) {
         if page < 0 {
             s.reader.store(true, Ordering::Relaxed);
             s.previews.store(true, Ordering::Relaxed);
-            s.book = None;
+            if ui.get_catalog() {
+                if let Some(book) = s.book.as_mut() {
+                    book.turn = None;
+                    book.pages.request(None, &[]);
+                }
+            } else {
+                s.book = None;
+            }
             clear(&ui);
             return;
         }
@@ -365,11 +375,48 @@ pub(super) fn bind(app: &Trial, state: Rc<RefCell<State>>, online: bool) {
         let spread = ui.get_spread();
         let cover = ui.get_cover_single();
         let requested = first(page, spread, cover);
-        let resume = opening && matches!(source.media, Media::Somi { .. });
-        let key = if resume { RESUME } else { requested };
-        let pair = !resume && paired(requested, total, spread, cover);
+        let pair = paired(requested, total, spread, cover);
         s.reader.store(true, Ordering::Relaxed);
         s.reader = Ticket::default();
+        // Resolve the saved position first so both pages of a resumed spread
+        // can start together. Only this user-initiated action opens the post.
+        #[cfg(feature = "home-account")]
+        if let Media::Somi {
+            id, gone: false, ..
+        } = &source.media
+        {
+            if online && (opening || (s.book.is_none() && ui.get_page_failed())) {
+                let ticket = s.reader.clone();
+                let weak = app.as_weak();
+                let id = id.clone();
+                ui.set_page(0);
+                ui.set_reading(true);
+                ui.set_page_failed(false);
+                thread::spawn(move || {
+                    let result = source.client.request(SomiCommand::Open { id });
+                    let _ = weak.upgrade_in_event_loop(move |app| {
+                        if ticket.load(Ordering::Relaxed) {
+                            return;
+                        }
+                        let ui = app.global::<Comics>();
+                        match result {
+                            Ok(post) => {
+                                let page = post.number as i32 - 1;
+                                ui.set_pages(post.total as i32);
+                                ui.set_page(page);
+                                ui.invoke_read(page);
+                            }
+                            Err(reason) => {
+                                ui.set_reading(false);
+                                ui.set_page_failed(true);
+                                somi::fail(&ui, &reason);
+                            }
+                        }
+                    });
+                });
+                return;
+            }
+        }
         let book = s.book.get_or_insert_with(|| Book::new(&app, source));
         *book.foreground.lock().unwrap() = requested..requested + 1 + i32::from(pair);
         book.online.store(online, Ordering::Release);
@@ -380,7 +427,7 @@ pub(super) fn bind(app: &Trial, state: Rc<RefCell<State>>, online: bool) {
         } else {
             &[]
         };
-        for index in std::iter::once(&key).chain(adjacent) {
+        for index in std::iter::once(&requested).chain(adjacent) {
             match book.pages.lookup(index) {
                 ImageLookup::Ready(_) => hits += 1,
                 ImageLookup::Error(_) => book.pages.evict(index),
@@ -388,7 +435,7 @@ pub(super) fn bind(app: &Trial, state: Rc<RefCell<State>>, online: bool) {
             }
         }
         let turn = Turn {
-            start: key,
+            start: requested,
             spread,
             cover,
             backwards: requested < ui.get_page(),
@@ -397,7 +444,7 @@ pub(super) fn bind(app: &Trial, state: Rc<RefCell<State>>, online: bool) {
         };
         ui.set_page(requested);
         ui.set_reading(true);
-        book.queue(&turn, requested, total, pair.then_some(second), !resume);
+        book.queue(&turn, requested, total, pair.then_some(second), true);
         book.turn = Some(turn);
         drop(s);
         publish(&app, &data);

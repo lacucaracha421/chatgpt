@@ -657,7 +657,6 @@ impl Reader {
             // Resolve once, then let the first page and its neighbors overlap.
             let reader = remote.as_ref()?.clone();
             drop(remote);
-            let count = reader.count();
             let Ok(bytes) = reader.page(index) else {
                 if foreground {
                     let mut current = self.remote.lock().ok()?;
@@ -667,7 +666,7 @@ impl Reader {
                 }
                 return None;
             };
-            return Some((bytes, Some(count)));
+            return Some((bytes, reader.count()));
         }
         if matches!(media, Media::Local(..) | Media::Sample(_)) {
             return Some((media.load(Some(index), false)?, None));

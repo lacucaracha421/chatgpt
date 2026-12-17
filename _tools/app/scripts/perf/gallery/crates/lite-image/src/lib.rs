@@ -179,7 +179,7 @@ impl<K: Eq + Hash + Clone + Send + 'static, I: Send + Sync + 'static> ImageLoade
         decode: impl Fn(&K) -> Result<(I, usize), String> + Send + Sync + 'static,
         notify: impl Fn(&K) + Send + Sync + 'static,
     ) -> Self {
-        Self::start_workers(budget_mb, 2, workers.clamp(1, 4), decode, move |key, _| {
+        Self::start_workers(budget_mb, 2, workers.clamp(1, 6), decode, move |key, _| {
             notify(key)
         })
     }
@@ -268,19 +268,6 @@ impl<K: Eq + Hash + Clone + Send + 'static, I: Send + Sync + 'static> ImageLoade
             return ImageLookup::Error(err.clone());
         }
         ImageLookup::Loading
-    }
-
-    /// Replace a placeholder target with the page number returned by the source.
-    pub fn resolve_target(&self, placeholder: K, key: K) {
-        let mut st = self.shared.0.lock().unwrap();
-        if st.target.as_ref() != Some(&placeholder) || placeholder == key {
-            return;
-        }
-        if let Some(entry) = st.cache.remove(&placeholder) {
-            st.remove(&key);
-            st.target = Some(key.clone());
-            st.cache.insert(key, entry);
-        }
     }
 
     pub fn evict(&self, key: impl Borrow<K>) {

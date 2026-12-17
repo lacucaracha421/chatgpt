@@ -18,7 +18,13 @@ pub struct BoardEntry {
     pub cover: Option<String>,
 }
 
-pub struct Reader(Vec<gallery::RemotePageDescriptor>);
+type Pages = Vec<gallery::RemotePageDescriptor>;
+
+pub struct Reader {
+    pages: Pages,
+    stream: Option<(u64, VpsCatalogSource)>,
+    full: std::sync::OnceLock<Option<Pages>>,
+}
 
 /// Use the desktop static WebP path without bypassing the PC reader's allocation limit.
 pub fn decode_page_webp(bytes: &[u8]) -> Option<image::DynamicImage> {
@@ -38,6 +44,14 @@ pub fn decode_page_webp(bytes: &[u8]) -> Option<image::DynamicImage> {
 }
 
 impl Reader {
+    fn complete(pages: Pages) -> Self {
+        Self {
+            pages,
+            stream: None,
+            full: Default::default(),
+        }
+    }
+
     pub fn resolve(
         id: u64,
         cached: Option<&[u8]>,
@@ -51,27 +65,53 @@ impl Reader {
                 && !manifest.pages.is_empty()
                 && manifest.pages.iter().all(valid)
             {
-                return Ok(Self(manifest.pages));
+                return Ok(Self::complete(manifest.pages));
             }
         }
         let pages = if let Some(base) = base {
             let client = VpsCatalogSource::new(base)?;
-            match client.fetch_gallery_pages(id, None) {
+            match client.fetch_gallery_pages(id, Some(3)) {
                 Ok((pages, true)) if !pages.is_empty() => pages,
+                Ok((pages, false)) if !pages.is_empty() => {
+                    return Ok(Self {
+                        pages,
+                        stream: Some((id, client)),
+                        full: Default::default(),
+                    });
+                }
                 _ => gallery::fetch_khentai_gallery(id, &client)?,
             }
         } else {
             gallery::parse_khentai_gallery(&gallery::fetch_gallery_html_direct(id)?)?
         };
-        Ok(Self(pages))
+        Ok(Self::complete(pages))
     }
 
-    pub fn count(&self) -> usize {
-        self.0.len()
+    // A prefix is enough to start reading, but is never a page count.
+    pub fn count(&self) -> Option<usize> {
+        if self.stream.is_some() {
+            self.full.get()?.as_ref().map(Vec::len)
+        } else {
+            Some(self.pages.len())
+        }
     }
 
     pub fn page(&self, index: usize) -> Result<Vec<u8>, LibraryError> {
-        let p = self.0.get(index).ok_or(LibraryError::MediaNotFound)?;
+        let pages = match &self.stream {
+            Some((id, client)) if index >= self.pages.len() => {
+                // A single follow-up shares the server's in-flight work. It
+                // never blocks the workers fetching the first spread.
+                self.full
+                    .get_or_init(|| match client.fetch_gallery_pages(*id, None) {
+                        Ok((pages, true)) => Some(pages),
+                        _ => gallery::fetch_khentai_gallery(*id, client).ok(),
+                    })
+                    .as_ref()
+                    .ok_or(LibraryError::RemoteGalleryUnavailable)?
+            }
+            _ => &self.pages,
+        };
+        let p = pages.get(index).ok_or(LibraryError::MediaNotFound)?;
         if !valid(p) {
             return Err(LibraryError::InvalidRemoteGallery);
         }
