@@ -49,10 +49,11 @@ export component Filmstrip inherits Rectangle {
         return index < 0 ? 0px : item-width(index) + 6px;
     }
 
-    background: @linear-gradient(180deg, transparent, #00000062);
+    background: @linear-gradient(180deg, transparent 0%, #00000014 30%, #00000050 75%, #00000062 100%);
     clip: true;
-    TouchArea {}
-    HorizontalLayout {
+    // Only the shading extends below the rail. Keep viewer clicks in the bottom margin.
+    TouchArea { y: 0px; height: rail.height + 2 * rail.y; }
+    rail := HorizontalLayout {
         x: root.shift + (root.width - root.item-width(root.current)) / 2
             - root.stride(root.current - 1) - root.stride(root.current - 2)
             - root.stride(root.current - 3) - root.stride(root.current - 4)

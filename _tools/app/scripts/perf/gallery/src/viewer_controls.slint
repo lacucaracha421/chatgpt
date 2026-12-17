@@ -299,7 +299,7 @@ export component ViewerControls inherits Rectangle {
             visible: self.opacity > 0;
             opacity: root.strip-visible ? 1 : 0;
             animate opacity { duration: root.reduced-motion ? 0ms : 200ms; easing: ease-out; }
-            y: stage.height - self.height - 12px; height: 140px; width: stage.width;
+            y: stage.height - self.height; height: 152px; width: stage.width;
             current: root.current; total: root.total; previews: root.previews; order: root.order;
             private-mode: root.private-mode; masked-index: root.masked-index; video-lengths: root.video-lengths;
             open(index) => { root.open(index); }
