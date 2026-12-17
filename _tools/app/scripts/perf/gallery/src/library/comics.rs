@@ -21,7 +21,7 @@ pub struct Query {
     pub text: String,
     pub filter: String,
 }
-#[derive(Clone)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum Media {
     Catalog(PathBuf, i64, String),
     Local(Option<PathBuf>, String, Option<String>),
@@ -42,7 +42,7 @@ pub struct Card {
     pub pages: i32,
     pub meta: String,
     pub marked: bool,
-    pub tags: Vec<(String, String)>,
+    pub language: String,
     pub media: Media,
 }
 pub struct Link {
@@ -119,7 +119,7 @@ impl Media {
     }
 }
 
-fn tag(namespace: &str, value: &str) -> String {
+pub fn tag(namespace: &str, value: &str) -> String {
     format!("{}:{}", namespace, serde_json::to_string(value).unwrap())
 }
 fn sample(q: &Query, page: u32) -> Page {
@@ -154,7 +154,7 @@ fn sample(q: &Query, page: u32) -> Page {
                 "24쪽".into()
             },
             marked: i % 3 == 0,
-            tags: vec![("윤여름".into(), tag("artist", "summer"))],
+            language: "한국어".into(),
             media: Media::Sample(i),
         });
     }
@@ -231,7 +231,7 @@ fn local(db: &rusqlite::Connection, q: &Query, page: u32) -> rusqlite::Result<Pa
                     pages,
                     meta: format!("로컬 · {pages}쪽"),
                     marked: false,
-                    tags: Vec::new(),
+                    language: String::new(),
                     media: Media::Local(root.clone(), r.get(3)?, r.get(4)?),
                 })
             },
@@ -312,7 +312,6 @@ fn entry(
     saved_other: bool,
 ) -> rusqlite::Result<Card> {
     let mut thumb = db.prepare("SELECT Thumb FROM catalog.Works WHERE Id=?1 AND Expunged=0")?;
-    let mut tags=db.prepare("SELECT Namespace,Value FROM catalog.Tags WHERE WorkId=?1 AND Namespace NOT IN ('language','temp') ORDER BY Namespace!='artist',Namespace,Value LIMIT 48")?;
     let id = w
         .identity
         .provider_work_id
@@ -323,13 +322,6 @@ fn entry(
     } else {
         String::new()
     };
-    let tags = tags
-        .query_map([id], |r| {
-            let ns: String = r.get(0)?;
-            let value: String = r.get(1)?;
-            Ok((value.replace('_', " "), tag(&ns, &value)))
-        })?
-        .collect::<Result<Vec<_>, _>>()?;
     let date = chrono::DateTime::from_timestamp(w.posted, 0)
         .map(|d| d.format("%Y.%m.%d").to_string())
         .unwrap_or_default();
@@ -345,18 +337,56 @@ fn entry(
             w.file_count, w.views, date, versions
         ),
         marked: w.bookmarked,
-        tags,
+        language: String::new(),
         media: Media::Catalog(root.to_owned(), id, url),
     })
 }
 
+pub type Labels = std::sync::OnceLock<std::collections::BTreeMap<String, String>>;
+
 #[cfg(feature = "home-account")]
-pub fn index(root: &Path) -> Option<Vec<Link>> {
+fn labels_for<'a>(
+    root: &Path,
+    labels: &'a Labels,
+) -> &'a std::collections::BTreeMap<String, String> {
+    labels.get_or_init(|| {
+        bytes(&root.join("catalogs/tag-ko.json"))
+            .and_then(|b| serde_json::from_slice(&b).ok())
+            .unwrap_or_default()
+    })
+}
+
+#[cfg(feature = "home-account")]
+pub fn detail(
+    root: &Path,
+    id: i64,
+    labels: &Labels,
+) -> Option<app_lib::library::models::CatalogWorkDetail> {
+    let root = local_root(root).ok()?;
+    let translations = labels_for(&root, labels);
+    let (db, _guard) = open(&root).ok()?;
+    let _catalog = manga_picks::attach(&db, &root.join("catalogs")).ok()?;
+    Library::catalog_detail_on(&db, id.try_into().ok()?, Some(translations)).ok()
+}
+
+pub fn language(name: &str) -> &str {
+    match name {
+        "korean" => "한국어",
+        "japanese" => "일본어",
+        "english" => "영어",
+        "chinese" => "중국어",
+        "translated" => "번역",
+        "rewrite" => "재작성",
+        "textless" => "대사 없음",
+        _ => name,
+    }
+}
+
+#[cfg(feature = "home-account")]
+pub fn index(root: &Path, labels: &Labels) -> Option<Vec<Link>> {
     use app_lib::library::manga_index::MangaFrequentIndex;
     let root = local_root(root).ok()?;
-    let translations = bytes(&root.join("catalogs/tag-ko.json"))
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default();
+    let translations = labels_for(&root, labels);
     let (db, _guard) = open(&root).ok()?;
     let _catalog = manga_picks::attach(&db, &root.join("catalogs")).ok()?;
     let mut out = Vec::new();
@@ -377,7 +407,7 @@ pub fn index(root: &Path) -> Option<Vec<Link>> {
     }
     let entries = Library::manga_frequent_on(
         &db,
-        &translations,
+        translations,
         MangaFrequentIndex {
             bookmark_count: 0,
             tags: vec![],
@@ -387,10 +417,32 @@ pub fn index(root: &Path) -> Option<Vec<Link>> {
         },
     )
     .ok()?;
+    if !out.is_empty() {
+        out.insert(
+            0,
+            Link {
+                label: "고정".into(),
+                filter: String::new(),
+                count: 0,
+                heading: true,
+            },
+        );
+    }
     for (title, items, limit) in [
-        ("자주 보는 태그", entries.tags, 8),
-        ("자주 보는 작가", entries.artists, 5),
+        ("자주 찾는 태그", entries.tags, 8),
+        ("작가", entries.artists, 5),
     ] {
+        let items: Vec<_> = items
+            .into_iter()
+            .filter(|item| {
+                let key = tag(&item.identity.namespace, &item.identity.value);
+                if let Some(pin) = out.iter_mut().find(|p| p.filter == key) {
+                    pin.count = item.count as i32;
+                    return false;
+                }
+                true
+            })
+            .collect();
         if items.is_empty() {
             continue;
         }
@@ -419,6 +471,7 @@ pub fn editions(root: Option<&Path>, card: &Card, japanese: bool) -> Option<Vec<
         second.title.push_str(" · 2판");
         second.media = Media::Sample(1);
         second.marked = false;
+        second.language = "일본어".into();
         return Some(vec![card.clone(), second]);
     };
     #[cfg(feature = "home-account")]
@@ -465,8 +518,18 @@ pub fn editions(root: Option<&Path>, card: &Card, japanese: bool) -> Option<Vec<
             query.page += 1;
         }
         let any = out.iter().any(|c| c.marked);
+        let mut languages=tx.prepare("SELECT Value FROM catalog.Tags WHERE WorkId=?1 AND Namespace='language' ORDER BY Value").ok()?;
         for c in &mut out {
             c.saved_other = any && !c.marked;
+            if let Media::Catalog(_, id, _) = &c.media {
+                c.language = languages
+                    .query_map([id], |row| row.get::<_, String>(0))
+                    .ok()?
+                    .flatten()
+                    .find(|name| !matches!(name.as_str(), "translated" | "rewrite"))
+                    .map(|value| language(&value).to_owned())
+                    .unwrap_or_default();
+            }
         }
         return Some(out);
     }
@@ -535,7 +598,7 @@ fn board(q: &Query, page: u32) -> Result<Page, String> {
                 versions: 1,
                 saved_other: false,
                 marked: post.bookmarked,
-                tags: vec![],
+                language: String::new(),
                 media: Media::Somi {
                     id: post.id,
                     path,
@@ -547,12 +610,23 @@ fn board(q: &Query, page: u32) -> Result<Page, String> {
     Ok(Page { cards, more })
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Reader {
     #[cfg(feature = "home-account")]
-    remote: Option<app_lib::library::native_manga::Reader>,
+    remote: Option<Arc<app_lib::library::native_manga::Reader>>,
 }
 impl Reader {
+    pub fn resolved(&self) -> bool {
+        #[cfg(feature = "home-account")]
+        {
+            self.remote.is_some()
+        }
+        #[cfg(not(feature = "home-account"))]
+        {
+            false
+        }
+    }
+
     pub fn page(
         &mut self,
         media: &Media,
@@ -580,14 +654,14 @@ impl Reader {
                     .ok()?
                 };
                 let cached = bytes(&cache.join(format!("manifests/khentai-{id}.json")));
-                self.remote = Some(
+                self.remote = Some(Arc::new(
                     app_lib::library::native_manga::Reader::resolve(
                         id,
                         cached.as_deref(),
                         base.as_deref(),
                     )
                     .ok()?,
-                );
+                ));
             }
             let reader = self.remote.as_ref()?;
             let count = reader.count();

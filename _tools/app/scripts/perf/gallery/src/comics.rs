@@ -14,6 +14,7 @@ use std::{
         mpsc, Arc, Mutex,
     },
 };
+mod detail;
 mod reader;
 #[cfg(feature = "home-account")]
 mod somi;
@@ -39,16 +40,23 @@ struct State {
     previews: Ticket,
     book: Arc<Mutex<reader::Book>>,
     versions: Vec<Card>,
+    edition_jobs: HashMap<usize, Ticket>,
+    detail: Ticket,
+    labels: Arc<comics::Labels>,
     fetching: Ticket,
     suggesting: Ticket,
 }
 impl State {
     fn close_detail(&mut self) {
+        self.detail.store(true, Ordering::Relaxed);
         self.previews.store(true, Ordering::Relaxed);
         self.book = Default::default();
         self.fetching.store(true, Ordering::Relaxed);
         self.reader.store(true, Ordering::Relaxed);
         self.versions.clear();
+        for (_, ticket) in self.edition_jobs.drain() {
+            ticket.store(true, Ordering::Relaxed);
+        }
     }
     fn clear(&mut self) {
         self.close_detail();
@@ -124,6 +132,7 @@ fn tile(card: &Card, catalog: bool) -> ComicTile {
         versions: card.versions as i32,
         gone: matches!(&card.media, Media::Somi { gone: true, .. }),
         meta: card.meta.as_str().into(),
+        language: card.language.as_str().into(),
         ..Default::default()
     }
 }
@@ -158,7 +167,9 @@ fn covers(online: bool) -> mpsc::Sender<Request> {
 pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
     let panel = app.global::<Comics>();
     let state = Rc::new(RefCell::new(State::default()));
-    bind_catalog(app, state.clone(), root.clone());
+    panel.on_pack_tags(detail::layout);
+    let tx = covers(online);
+    bind_catalog(app, state.clone(), root.clone(), tx.clone());
     #[cfg(feature = "home-account")]
     if online && root.is_some() {
         somi::bind(app, state.clone());
@@ -181,7 +192,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
         ui.set_notice(Default::default());
         ui.set_dirty(false);
         ui.set_links(Default::default());
-        ui.set_tags(Default::default());
+        detail::reset(&ui);
         reader::clear(&ui);
         ui.set_loading(false);
         ui.set_selected(-1);
@@ -196,8 +207,9 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
             let weak = app.as_weak();
             let ticket = Ticket::default();
             state.index = ticket.clone();
+            let labels = state.labels.clone();
             std::thread::spawn(move || {
-                let Some(index) = comics::index(&root) else {
+                let Some(index) = comics::index(&root, &labels) else {
                     return;
                 };
                 let _ = weak.upgrade_in_event_loop(move |app| {
@@ -211,6 +223,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
                             filter: i.filter.into(),
                             count: i.count,
                             heading: i.heading,
+                            ..Default::default()
                         })
                         .collect::<Vec<_>>();
                     app.global::<Comics>()
@@ -254,6 +267,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
         };
         s.pending.store(true, Ordering::Relaxed);
         s.close_detail();
+        detail::reset(&ui);
         s.suggesting.store(true, Ordering::Relaxed);
         ui.set_choices(Default::default());
         ui.set_suggestions(Default::default());
@@ -338,7 +352,6 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
         })
         .unwrap();
     });
-    let tx = covers(online);
     let data = state.clone();
     panel.on_range(move |first, last| {
         let mut s = data.borrow_mut();
@@ -416,28 +429,24 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
         ui.set_suggestions(Default::default());
         ui.set_fetching(false);
         reader::clear(&ui);
-        let tags = s
-            .cards
-            .get(index as usize)
-            .map(|card| {
-                card.tags
-                    .iter()
-                    .map(|(label, filter)| ComicLink {
-                        label: label.as_str().into(),
-                        filter: filter.as_str().into(),
-                        ..Default::default()
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
-        ui.set_tags(ModelRc::from(Rc::new(VecModel::from(tags))));
         ui.set_selected(index);
-        ui.set_pages(s.cards.get(index as usize).map_or(0, |c| c.pages));
+        detail::show(&app, &mut s, index as usize);
+        let editions =
+            ui.get_catalog() && s.cards.get(index as usize).is_some_and(|c| c.versions > 1);
+        drop(s);
+        if editions {
+            ui.invoke_list_editions();
+        }
     });
     reader::bind(app, state, online);
 }
 
-fn bind_catalog(app: &Trial, state: Rc<RefCell<State>>, root: Option<PathBuf>) {
+fn bind_catalog(
+    app: &Trial,
+    state: Rc<RefCell<State>>,
+    root: Option<PathBuf>,
+    covers: mpsc::Sender<Request>,
+) {
     let ui = app.global::<Comics>();
     let weak = app.as_weak();
     let data = state.clone();
@@ -480,6 +489,7 @@ fn bind_catalog(app: &Trial, state: Rc<RefCell<State>>, root: Option<PathBuf>) {
                             label: r.label.into(),
                             count: r.count,
                             heading: false,
+                            ..Default::default()
                         })
                         .collect::<Vec<_>>(),
                 ))));
@@ -495,7 +505,7 @@ fn bind_catalog(app: &Trial, state: Rc<RefCell<State>>, root: Option<PathBuf>) {
         let Some(card) = s.cards.get(ui.get_selected() as usize).cloned() else {
             return;
         };
-        if card.versions < 2 || ui.get_fetching() {
+        if card.versions < 2 || ui.get_fetching() || !s.versions.is_empty() {
             return;
         }
         ui.set_fetching(true);
@@ -526,11 +536,75 @@ fn bind_catalog(app: &Trial, state: Rc<RefCell<State>>, root: Option<PathBuf>) {
                 ui.set_notice("판본을 불러올 수 없어요".into());
                 return;
             }
-            ui.set_choices(ModelRc::from(Rc::new(VecModel::from(
+            let row = ui.get_selected() as usize;
+            let active = s
+                .versions
+                .iter()
+                .position(|c| c.media == s.cards[row].media);
+            ui.set_edition(active.map_or(-1, |i| i as i32));
+            let model = Rc::new(VecModel::from(
                 s.versions.iter().map(|c| tile(c, true)).collect::<Vec<_>>(),
-            ))));
+            ));
+            ui.set_choices(ModelRc::from(model.clone()));
         })
         .unwrap();
+    });
+    let data = state.clone();
+    let weak = app.as_weak();
+    ui.on_edition_covers(move |from, to| {
+        let app = weak.unwrap();
+        let ui = app.global::<Comics>();
+        let mut s = data.borrow_mut();
+        let model = ui.get_choices();
+        let span = from.max(0) as usize..s.versions.len().min(to.max(0) as usize);
+        s.edition_jobs.retain(|i, cancel| {
+            if span.contains(i) {
+                return true;
+            }
+            cancel.store(true, Ordering::Relaxed);
+            if let Some(mut choice) = model.row_data(*i) {
+                choice.cover = Default::default();
+                model.set_row_data(*i, choice);
+            }
+            false
+        });
+        for i in span {
+            if s.edition_jobs.contains_key(&i) {
+                continue;
+            }
+            let cancel = Ticket::default();
+            s.edition_jobs.insert(i, cancel.clone());
+            if i as i32 == ui.get_edition() {
+                if let Some(item) = s
+                    .tiles
+                    .row_data(ui.get_selected() as usize)
+                    .filter(|v| v.cover.size().width > 0)
+                {
+                    let mut choice = model.row_data(i).unwrap();
+                    choice.cover = item.cover;
+                    model.set_row_data(i, choice);
+                    continue;
+                }
+            }
+            let (send, recv) = futures_channel::oneshot::channel();
+            let _ = covers.send((s.versions[i].media.clone(), cancel.clone(), send));
+            let model = model.clone();
+            slint::spawn_local(async move {
+                let result = recv.await;
+                if cancel.load(Ordering::Relaxed) {
+                    return;
+                }
+                if let Some(mut choice) = model.row_data(i) {
+                    if let Ok(p) = result {
+                        choice.cover = Image::from_rgba8(p);
+                    } else {
+                        choice.missing = true;
+                    }
+                    model.set_row_data(i, choice);
+                }
+            })
+            .unwrap();
+        }
     });
     let data = state.clone();
     let weak = app.as_weak();
@@ -543,16 +617,30 @@ fn bind_catalog(app: &Trial, state: Rc<RefCell<State>>, root: Option<PathBuf>) {
         let Some(card) = s.versions.get(index as usize).cloned() else {
             return;
         };
-        if s.cards.get(i).is_none_or(|c| c.group != card.group) {
+        if ui.get_saving()
+            || ui.get_page() >= 0
+            || index == ui.get_edition()
+            || s.cards.get(i).is_none_or(|c| c.group != card.group)
+        {
             return;
         }
         if let Some(ticket) = s.active.remove(&i) {
             ticket.store(true, Ordering::Relaxed);
         }
-        s.tiles.set_row_data(i, tile(&card, true));
+        let mut item = tile(&card, true);
+        if let Some(choice) = ui.get_choices().row_data(index as usize) {
+            item.cover = choice.cover;
+        }
+        if item.cover.size().width > 0 {
+            s.active.insert(i, Ticket::default());
+        }
+        s.tiles.set_row_data(i, item);
         s.cards[i] = card;
+        s.reader.store(true, Ordering::Relaxed);
+        s.book = Default::default();
+        ui.set_edition(index);
+        detail::show(&app, &mut s, i);
         drop(s);
-        ui.invoke_inspect(row);
         ui.set_revision(ui.get_revision() + 1);
     });
     let data = state.clone();
@@ -596,6 +684,11 @@ fn bind_catalog(app: &Trial, state: Rc<RefCell<State>>, root: Option<PathBuf>) {
         // removing this one, check the remaining visible editions lazily.
         let refresh=!saved && s.cards[i].versions>1 && s.cards[i].saved_other;
         s.cards[i].marked = saved;
+        for version in &mut s.versions {
+            if matches!(&version.media,Media::Catalog(_,id,_) if id.to_string()==key.as_str()) {version.marked=saved;}
+        }
+        let any=s.versions.iter().any(|v|v.marked);
+        for version in &mut s.versions {version.saved_other=any && !version.marked;}
         if !saved {s.cards[i].saved_other=false;}
         if let Some(mut t) = s.tiles.row_data(i) {
             t.marked = saved;

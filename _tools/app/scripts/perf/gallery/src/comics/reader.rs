@@ -12,6 +12,27 @@ pub(super) struct Book {
     frames: VecDeque<(i32, Pixels)>,
 }
 
+impl Book {
+    fn remember(&mut self, index: i32, frame: Pixels) {
+        // Keep room for two spreads, bounded independently of page count and resolution.
+        let bytes = frame.as_bytes().len();
+        self.frames.retain(|(i, _)| *i != index);
+        while self.frames.len() >= 4
+            || (!self.frames.is_empty()
+                && bytes
+                    + self
+                        .frames
+                        .iter()
+                        .map(|(_, f)| f.as_bytes().len())
+                        .sum::<usize>()
+                    > 64 * 1024 * 1024)
+        {
+            self.frames.pop_front();
+        }
+        self.frames.push_back((index, frame));
+    }
+}
+
 struct Source {
     media: Media,
     online: bool,
@@ -79,11 +100,65 @@ impl Source {
         let pixels =
             crate::works::decode_image(&bytes, 3200, matches!(self.media, Media::Sample(_)))
                 .ok_or("decode")?;
-        if book.frames.len() == 3 {
-            book.frames.pop_front();
-        }
-        book.frames.push_back((actual, pixels.clone()));
+        book.remember(actual, pixels.clone());
         Ok((actual, pixels))
+    }
+}
+
+// Warm only local or already cached data on the detail screen. Never open a
+// remote title (especially a Somi post) as a side effect of selecting a card.
+pub(super) fn prime(s: &State, index: usize, spread: bool, cover: bool) {
+    let Some(card) = s.cards.get(index) else {
+        return;
+    };
+    if !matches!(card.media, Media::Local(..) | Media::Catalog(..)) || card.pages == 0 {
+        return;
+    }
+    let book = s.book.clone();
+    let media = card.media.clone();
+    let cancel = s.reader.clone();
+    let end = if spread && !cover && card.pages > 1 {
+        2
+    } else {
+        1
+    };
+    thread::spawn(move || prepare(&book, &media, 0..end, false, &cancel));
+}
+
+fn prepare(
+    book: &Mutex<Book>,
+    media: &Media,
+    range: std::ops::Range<i32>,
+    online: bool,
+    cancel: &Ticket,
+) {
+    for index in range {
+        let mut reader = {
+            let state = book.lock().unwrap();
+            if cancel.load(Ordering::Relaxed) {
+                return;
+            }
+            if state.frames.iter().any(|(i, _)| *i == index) {
+                continue;
+            }
+            state.reader.clone()
+        };
+        // Don't hold the foreground reader lock during disk, network or decode work.
+        let resolved = online && reader.resolved();
+        let Some((data, _)) = reader.page(media, index as usize, resolved) else {
+            return;
+        };
+        if cancel.load(Ordering::Relaxed) {
+            return;
+        }
+        let Some(frame) = crate::works::decode_image(&data, 3200, false) else {
+            return;
+        };
+        let mut state = book.lock().unwrap();
+        if cancel.load(Ordering::Relaxed) {
+            return;
+        }
+        state.remember(index, frame);
     }
 }
 
@@ -128,12 +203,17 @@ pub(super) fn bind(app: &Trial, state: Rc<RefCell<State>>, online: bool) {
         if page >= total && !(ui.get_board() && page == 0) {
             return;
         }
+        let trace = !online
+            && matches!(source.media, Media::Local(..))
+            && std::env::var_os("LAKOMICS_BENCH_MANGA").is_some();
+        let started = std::time::Instant::now();
         let opening = ui.get_page() < 0 || (ui.get_board() && total == 0);
         #[cfg(feature = "home-account")]
         let remember = !opening && page != ui.get_page();
         let spread = ui.get_spread();
         let cover = ui.get_cover_single();
         let requested = first(page, spread, cover);
+        let backwards = requested < ui.get_page();
         let ticket = Ticket::default();
         s.reader.store(true, Ordering::Relaxed);
         s.reader = ticket.clone();
@@ -142,12 +222,25 @@ pub(super) fn bind(app: &Trial, state: Rc<RefCell<State>>, online: bool) {
         ui.set_reading(true);
         let weak = app.as_weak();
         thread::spawn(move || {
-            let mut book = book.lock().unwrap();
+            let shared = book;
+            let mut book = shared.lock().unwrap();
             if ticket.load(Ordering::Relaxed) {
                 return;
             }
+            let hits = if trace {
+                book.frames
+                    .iter()
+                    .filter(|(i, _)| {
+                        *i == requested
+                            || (spread && (!cover || requested > 0) && *i == requested + 1)
+                    })
+                    .count()
+            } else {
+                0
+            };
             // Somi can resume on the trailing page of a spread.
-            let initial = source.frame(&mut book, requested, opening, &mut total, &ticket);
+            let resume = opening && matches!(source.media, Media::Somi { .. });
+            let initial = source.frame(&mut book, requested, resume, &mut total, &ticket);
             let actual = initial.as_ref().map_or(requested, |(i, _)| *i);
             let start = first(actual, spread, cover);
             let pair = spread && (!cover || start > 0) && start + 1 < total;
@@ -167,6 +260,17 @@ pub(super) fn bind(app: &Trial, state: Rc<RefCell<State>>, online: bool) {
                 (initial, None)
             };
             drop(book);
+            let next = if backwards {
+                first((start - 1).max(0), spread, cover)..start
+            } else {
+                let from = start + if pair { 2 } else { 1 };
+                from..total.min(from + if spread { 2 } else { 1 })
+            };
+            let ahead = matches!(source.media, Media::Local(..) | Media::Catalog(..))
+                && leading.is_ok()
+                && !trailing.as_ref().is_some_and(Result::is_err);
+            let media = source.media.clone();
+            let cancel = ticket.clone();
             let _ = weak.upgrade_in_event_loop(move |app| {
                 if ticket.load(Ordering::Relaxed) {
                     return;
@@ -201,6 +305,12 @@ pub(super) fn bind(app: &Trial, state: Rc<RefCell<State>>, online: bool) {
                         .map(|(_, p)| Image::from_rgba8(p))
                         .unwrap_or_default(),
                 );
+                if trace {
+                    println!(
+                        "Reader {spread} {requested} {hits} {}",
+                        started.elapsed().as_micros()
+                    );
+                }
                 #[cfg(feature = "home-account")]
                 if let Media::Somi { id, .. } = source.media {
                     if remember
@@ -219,6 +329,9 @@ pub(super) fn bind(app: &Trial, state: Rc<RefCell<State>>, online: bool) {
                     }
                 }
             });
+            if ahead {
+                prepare(&shared, &media, next, online, &cancel);
+            }
         });
     });
 

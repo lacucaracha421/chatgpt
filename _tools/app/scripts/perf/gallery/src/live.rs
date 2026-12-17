@@ -402,6 +402,34 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
                         .is_some_and(|r| r.missing || r.cover.size().width > 0)
                 })
                 .await;
+                if source == 2 && std::env::var_os("LAKOMICS_BENCH_MANGA").is_some() {
+                    // Measure the same local title with a brief dwell on details and each page.
+                    let row = rows
+                        .iter()
+                        .position(|r| r.pages >= 9)
+                        .expect("nine local pages") as i32;
+                    for spread in [false, true] {
+                        panel.set_spread(spread);
+                        for _ in 0..5 {
+                            panel.invoke_inspect(row);
+                            delay(250).await;
+                            let turns: &[i32] = if spread {
+                                &[0, 1, 3, 5, 7]
+                            } else {
+                                &[0, 1, 2, 3, 4]
+                            };
+                            for &page in turns {
+                                panel.invoke_read(page);
+                                ready(app, || !panel.get_reading()).await;
+                                assert!(!panel.get_page_failed() && !panel.get_second_failed());
+                                delay(250).await;
+                            }
+                            panel.invoke_read(-1);
+                            panel.invoke_inspect(-1);
+                        }
+                    }
+                    panel.set_spread(false);
+                }
                 panel.invoke_inspect(0);
                 if source == 2 {
                     panel.invoke_read(0);

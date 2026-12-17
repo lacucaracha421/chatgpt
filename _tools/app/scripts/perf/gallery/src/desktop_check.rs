@@ -591,10 +591,16 @@ pub fn run(app: &Trial, folder: PathBuf) {
         .await;
         click(app, app.get_sidebar_width() + 68., 170., Left);
         assert_eq!(comics.get_selected(), 0);
+        wait("inline edition covers", || {
+            comics.get_choices().row_count() == 2
+                && comics
+                    .get_choices()
+                    .iter()
+                    .all(|row| row.cover.size().width > 0)
+        })
+        .await;
         capture(app, &folder.join("catalog-detail.jpg"));
-        comics.invoke_list_editions();
-        wait("edition list", || comics.get_choices().row_count() == 2).await;
-        comics.invoke_select_edition(1);
+        click(app, app.get_sidebar_width() + 140., 520., Left);
         wait("chosen edition cover", || {
             comics
                 .get_rows()
@@ -629,6 +635,12 @@ pub fn run(app: &Trial, folder: PathBuf) {
                 && !comics.get_loading()
                 && comics.get_rows().row_count() > 0
                 && comics.get_rows().iter().all(|v| v.marked)
+        })
+        .await;
+        capture(app, &folder.join("manga-bookmarks.jpg"));
+        click(app, 150., 345., Left);
+        wait("Somi bookmarks from the sidebar", || {
+            comics.get_source() == 4 && !comics.get_loading()
         })
         .await;
         click(app, 80., 241., Left);
