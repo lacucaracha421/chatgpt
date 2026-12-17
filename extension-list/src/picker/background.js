@@ -21,6 +21,9 @@
   function createService({ storage = chrome.storage.local, fetchImpl = (...args) => fetch(...args), runtime = chrome.runtime, tabs = chrome.tabs, base = BASE,
     api = globalThis.LakomicsListApi, userAgent = globalThis.navigator?.userAgent || "", now = () => Date.now() } = {}) {
     const thumbnailTickets = new Map();
+    // A desktop Helium installation with a PC key must honor the local privacy gate.
+    const serverOnly = /Android/i.test(userAgent)
+      || (/Helium/i.test(userAgent) && !/Windows NT|X11/i.test(userAgent));
     const sameConnection = (a, b) => a && b && a.origin === b.origin && a.token === b.token;
     async function readKey() {
       const stored = await storage.get([Model.PC_KEY]);
@@ -84,7 +87,7 @@
     }
 
     async function call(path, options) {
-      if (/Android|Helium/i.test(userAgent) || !await readKey()) return callServer(path, options);
+      if (serverOnly || !await readKey()) return callServer(path, options);
       const pc = await callPC(path, options);
       // A PC refusal (including 401/403/423) is final; only unreachable PCs fall back.
       if (!pc.ok && pc.status === 0 && ["offline", "timeout"].includes(pc.code)) {
@@ -194,7 +197,7 @@
       let result;
       if (entry && entry.expiresAt > now() && sameConnection(entry.connection, await api?.readConnection())) {
         // Cached server tickets still respect desktop PC-first privacy refusals.
-        if (!/Android|Helium/i.test(userAgent) && await readKey()) {
+        if (!serverOnly && await readKey()) {
           const pc = await callPC(path, { timeoutMs: 20000 });
           if (pc.ok) result = await bytes(path, { cap: MAX_THUMBNAIL, timeoutMs: 20000, initialResult: pc });
           else if (pc.status !== 0 || !["offline", "timeout"].includes(pc.code)) return fail(pc);

@@ -25,7 +25,7 @@ function fixture({ ua = '', key = true, pc = () => json(200, { entries: [] }), s
   return { service, calls };
 }
 
-test('Android/Helium and a missing PC key use server pairing directly', async () => {
+test('Android, unrecognized Helium platforms and a missing PC key use server pairing directly', async () => {
   for (const options of [{ ua: 'Android' }, { ua: 'Helium' }, { key: false }]) {
     const f = fixture(options);
     assert.equal((await f.service.folders()).ok, true);
@@ -197,9 +197,9 @@ test('inline tickets are never reused across pairings or delivered after a pairi
   }
 });
 
-test('a cached server ticket cannot bypass a desktop PC privacy refusal', async () => {
+test('a cached server ticket cannot bypass a desktop Helium PC privacy refusal', async () => {
   let reachable = false;
-  const f = fixture({ pc: () => {
+  const f = fixture({ ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Helium/1.0', pc: () => {
     if (!reachable) throw new TypeError('connection refused');
     return json(423, { code: 'pickerLibraryLocked' });
   }, server: () => json(200, inlineBatch()), media: () => { assert.fail('storage must not be contacted'); } });
