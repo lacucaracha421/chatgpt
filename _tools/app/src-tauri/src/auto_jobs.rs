@@ -939,6 +939,20 @@ fn cached_server_calendar_status(db: &Connection) -> Option<serde_json::Value> {
         .ok()?;
     serde_json::from_str(&raw).ok()
 }
+fn inbox_result_count(result: &crate::library::auto_tag_inbox::RunResult) -> Result<u64, LibraryError> {
+    let last = result.settings.last.as_ref();
+    if result.processed.iter().any(|name| {
+        last.and_then(|last| last.get(name))
+            .is_some_and(|last| last.error.is_some())
+    }) {
+        return Err(LibraryError::CatalogTransportUnavailable);
+    }
+    Ok(result.processed.iter()
+        .filter_map(|name| last.and_then(|last| last.get(name)))
+        .map(inbox_count)
+        .sum())
+}
+
 fn inbox_count(last: &crate::library::auto_tag_inbox::Last) -> u64 {
     ["taggedAssets", "imported", "siglip"]
         .iter()
@@ -1062,6 +1076,30 @@ pub(crate) async fn run_auto_job(
         "characters" | "cardCutouts" | "mangaSpines" | "videos"
     );
     Ok(status)
+}
+
+/// The standalone PC uses the same Windows task, reservation and wait
+/// policy. Its caller refreshes the native views instead of emitting Tauri events.
+pub(crate) fn native_auto_tags(library: &Library) -> Result<u64, &'static str> {
+    let mut run = Run::reserve(library, "autoTags", true)
+        .map_err(|_| "다른 가져오기가 끝난 뒤 실행해 주세요.")?;
+    let _scope = ManualScope::enter(library, "autoTags");
+    let import = || {
+        let result = library.run_auto_tag_inbox().map_err(|_| "자동 태그 가져오기에 실패했어요.")?;
+        if result.skipped.is_some() {
+            return Err("지금은 자동 태그를 가져올 수 없어요.");
+        }
+        inbox_result_count(&result).map_err(|_| "일부 결과를 가져오지 못했어요.")
+    };
+    #[cfg(windows)]
+    let result = manual_auto_tags(&mut WindowsTagTask, std::thread::sleep, import);
+    #[cfg(not(windows))]
+    let result = import();
+    match result {
+        Ok(count) => run.finish(true, Some(count)),
+        Err(error) => run.finish_with_error(false, None, Some(error.into())),
+    }
+    result
 }
 
 #[cfg(any(windows, test))]
@@ -1303,19 +1341,7 @@ fn dispatch(app: &tauri::AppHandle, library: &Library, id: &str) -> Result<u64, 
         }
         "autoTags" => {
             let result = crate::commands::auto_tags::run_inbox_and_report(app, library)?;
-            let last = result.settings.last.as_ref();
-            if result.processed.iter().any(|name| {
-                last.and_then(|last| last.get(name))
-                    .is_some_and(|last| last.error.is_some())
-            }) {
-                return Err(LibraryError::CatalogTransportUnavailable);
-            }
-            Ok(result
-                .processed
-                .iter()
-                .filter_map(|name| last.and_then(|last| last.get(name)))
-                .map(inbox_count)
-                .sum())
+            inbox_result_count(&result)
         }
         "similarity" => {
             let before = similarity_counts(library);

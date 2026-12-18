@@ -13,6 +13,12 @@ use serde_json::json;
 mod references;
 
 pub(super) fn runtime() -> Result<crate::library::character_worker::RuntimeConfig> {
+    let (script, settings) = runtime_paths()?;
+    crate::library::character_worker::RuntimeConfig::configured(script, &settings)
+        .map_err(|_| Error::Invalid("캐릭터 인식 환경을 먼저 설정해 주세요."))
+}
+
+pub(super) fn runtime_paths() -> Result<(std::path::PathBuf, std::path::PathBuf)> {
     use std::path::PathBuf;
     #[cfg(windows)]
     let base = std::env::var_os("APPDATA").map(PathBuf::from);
@@ -33,8 +39,7 @@ pub(super) fn runtime() -> Result<crate::library::character_worker::RuntimeConfi
     } else {
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../character-runtime/scan_worker.py")
     };
-    crate::library::character_worker::RuntimeConfig::configured(script, &settings)
-        .map_err(|_| Error::Invalid("캐릭터 인식 환경을 먼저 설정해 주세요."))
+    Ok((script, settings))
 }
 
 #[derive(Deserialize)]

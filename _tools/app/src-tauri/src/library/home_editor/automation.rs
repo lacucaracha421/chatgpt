@@ -1,0 +1,162 @@
+//! Standalone PC controls. Only explicit actions change library or machine settings.
+use super::{series, MemoEditor};
+use crate::library::{auto_tag_inbox::FILES, character_worker::RuntimeConfig};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+
+type Result<T> = std::result::Result<T, &'static str>;
+const INBOX: &str = "자동 태그 폴더 설정을 확인해 주세요.";
+const MODEL: &str = "기존 PC의 캐릭터 인식 환경을 확인해 주세요.";
+const READ: &str = "캐릭터 인식 상태를 읽지 못했어요.";
+
+impl MemoEditor {
+    pub fn automation(&self, op: &str, value: &str) -> Result<Value> {
+        if self.0.machine_settings_path().is_none() {
+            if let Some(path) = super::machine_settings() {
+                self.0.use_machine_settings(path);
+            }
+        }
+        let mut message = String::new();
+        match op {
+            "read" => {}
+            "progress" => return Ok(json!(self.0.character_shadow_backfill_status())),
+            "series" => return self.readiness(value),
+            "clear" => {
+                let n = self
+                    .0
+                    .clear_s36_automatic(value)
+                    .map_err(|_| "학습 인식 분류를 해제하지 못했어요.")?;
+                return Ok(json!(n));
+            }
+            "broad" => self
+                .0
+                .set_character_broad_folder_scope(value == "on")
+                .map_err(|_| "넓은 폴더 인식을 저장하지 못했어요.")?,
+            "enabled" => self
+                .0
+                .set_character_incremental_paused(value != "on")
+                .map_err(|_| "자동 분석 설정을 저장하지 못했어요.")?,
+            "scoring" => {
+                let (script, settings) = series::runtime_paths().map_err(|_| MODEL)?;
+                RuntimeConfig::update_shadow(script, &settings, true).map_err(|_| MODEL)?;
+            }
+            "backfill" => {
+                if !self.start_idle_organizer() {
+                    return Err("자동 분석과 인식 환경을 확인해 주세요.");
+                }
+                self.0.character_shadow_backfill_start().map_err(|_| {
+                    "기존 이미지 분석을 시작하지 못했어요. 외형 분석 상태를 확인해 주세요."
+                })?;
+            }
+            "cancel" => {
+                self.0.character_shadow_backfill_cancel();
+            }
+            "folder" | "disable" | "apply" => {
+                let mut settings = self.0.auto_tag_inbox().map_err(|_| INBOX)?;
+                match op {
+                    "folder" if !value.is_empty() => settings.folder = Some(value.to_owned()),
+                    "disable" => settings.folder = None,
+                    "apply" => settings.apply_tagger_review = value == "on",
+                    _ => return Err(INBOX),
+                }
+                self.0
+                    .set_auto_tag_inbox(settings.folder, settings.apply_tagger_review)
+                    .map_err(|_| INBOX)?;
+            }
+            "import" | "tag" => {
+                if self.0.auto_tag_inbox().map_err(|_| INBOX)?.folder.is_none() {
+                    return Err(INBOX);
+                }
+                message = if op == "tag" {
+                    let count = crate::auto_jobs::native_auto_tags(&self.0)?;
+                    format!("태깅 완료 · 결과 {count}건 가져옴")
+                } else {
+                    let result = self.0.run_auto_tag_inbox().map_err(|_| INBOX)?;
+                    if let Some(reason) = result.skipped {
+                        reason
+                    } else if result.processed.is_empty() {
+                        "새로 가져올 결과가 없어요.".into()
+                    } else if result.processed.iter().any(|name| {
+                        result
+                            .settings
+                            .last
+                            .as_ref()
+                            .and_then(|m| m.get(name))
+                            .is_none_or(|r| r.error.is_some())
+                    }) {
+                        "일부 결과를 가져오지 못했어요.".into()
+                    } else {
+                        "새 결과를 가져왔어요.".into()
+                    }
+                };
+                self.0.wake_auto_characters();
+            }
+            _ => return Err(READ),
+        }
+        let scoring = series::runtime_paths()
+            .ok()
+            .and_then(|(script, path)| RuntimeConfig::s36_publication(script, &path).ok())
+            .map(|s| s.scoring_enabled);
+        let inbox = self.0.auto_tag_inbox().ok();
+        let last = inbox
+            .as_ref()
+            .and_then(|i| i.last.as_ref())
+            .and_then(|m| m.get(FILES[0]));
+        let latest = last.map(|r| {
+            if r.error.is_some() {
+                return "최근 가져오기 실패".to_string();
+            }
+            let n = r.imported.get("taggedAssets").copied().unwrap_or_default();
+            let date = chrono::DateTime::parse_from_rfc3339(&r.imported_at)
+                .ok()
+                .map(|t| {
+                    t.with_timezone(&chrono::Local)
+                        .format("%m.%d %H:%M")
+                        .to_string()
+                })
+                .unwrap_or_default();
+            let review = r
+                .tagger
+                .as_ref()
+                .map(|v| format!(" · 확인 요청 {}건", v.recommend))
+                .unwrap_or_default();
+            format!("{date} · {n}장{review}")
+        });
+        Ok(json!({
+            "status": self.0.character_incremental_status().ok(),
+            "scoring": scoring, "progress": self.0.character_shadow_backfill_status(),
+            "inbox": inbox, "latest": latest, "message": message,
+        }))
+    }
+
+    // Evaluate the selected series only. Cold readiness reads can involve
+    // thousands of judgments and must not block opening Settings.
+    fn readiness(&self, series: &str) -> Result<Value> {
+        if series.is_empty() {
+            return self.organizer("series", &Value::Null);
+        }
+        let counts = self.0.character_s36_readiness(series).map_err(|_| READ)?;
+        let db = self.0.connection().map_err(|_| READ)?;
+        let mut query = db
+            .prepare(
+                "SELECT id,display_name FROM character_targets WHERE series_classification_id=?1",
+            )
+            .map_err(|_| READ)?;
+        let names = query
+            .query_map([series], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })
+            .map_err(|_| READ)?
+            .collect::<rusqlite::Result<HashMap<_, _>>>()
+            .map_err(|_| READ)?;
+        let mut rows = counts
+            .into_iter()
+            .filter_map(|v| {
+                let name = names.get(&v.target_id)?;
+                Some(json!({"name":name,"counts":v}))
+            })
+            .collect::<Vec<_>>();
+        rows.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+        Ok(Value::Array(rows))
+    }
+}

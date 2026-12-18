@@ -96,6 +96,38 @@ fn native_idle_inbox_publishes_new_pixai_candidates_to_confirm() {
 }
 
 #[test]
+fn native_automation_round_trip() {
+    let (f, _) = fixture();
+    let editor = crate::library::MemoEditor(f.library.clone());
+    let set = |op, value| editor.automation(op, value).unwrap();
+    assert_eq!(set("broad", "on")["status"]["broadFolderEnabled"], true);
+    assert_eq!(set("enabled", "off")["status"]["automationEnabled"], false);
+    assert!(!editor.start_idle_organizer());
+    assert_eq!(set("apply", "off")["inbox"]["applyTaggerReview"], false);
+    assert!(set("import", "")["latest"].is_string());
+    assert!(set("read", "")["inbox"]["folder"].is_string());
+    assert!(set("disable", "")["inbox"]["folder"].is_null());
+}
+
+#[test]
+fn native_confirm_keeps_tags_when_member_source_fails() {
+    let (f, target) = fixture();
+    Connection::open(f.temp.path().join(FILES[0])).unwrap().execute_batch(
+        "INSERT INTO asset_tags VALUES('asset-6','alice',0.92);
+         INSERT INTO tagger_assets VALUES('asset-6','pixai');
+         INSERT INTO character_scores VALUES('asset-6','pixai','alice',0.92);"
+    ).unwrap();
+    f.library.run_auto_tag_inbox().unwrap();
+    let editor = crate::library::MemoEditor(f.library.clone());
+    let db = f.library.connection().unwrap();
+    db.execute_batch("DROP VIEW character_member_pending").unwrap();
+    drop(db);
+    let (rows, warning) = editor.confirmation_snapshot("").unwrap();
+    assert!(!warning.is_empty());
+    assert!(rows.iter().any(|r| r["target"] == target && r["tags"] == true));
+}
+
+#[test]
 fn auto_tag_inbox_paused_nl_export_is_left_untouched_while_tags_import() {
     if crate::library::nl_search::enabled() {
         return;

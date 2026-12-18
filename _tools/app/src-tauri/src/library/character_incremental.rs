@@ -67,6 +67,9 @@ thread_local! {
 /// notify directly. The generation makes a wake that arrives during a turn count.
 #[derive(Debug, Default)]
 pub(crate) struct Wake {
+    // Temporary viewer/visibility hold for the standalone PC. Never persist
+    // this as the user's pause setting or discard an in-flight backfill.
+    suspended: AtomicBool,
     generation: Mutex<u64>,
     condvar: Condvar,
     /// Connections the owner loop's thread opened (library and S36 cache).
@@ -74,6 +77,12 @@ pub(crate) struct Wake {
     owner_connections: std::sync::atomic::AtomicUsize,
 }
 impl Wake {
+    pub(super) fn suspend(&self, value: bool) {
+        if self.suspended.swap(value, Ordering::AcqRel) != value {
+            self.notify();
+        }
+    }
+
     pub(crate) fn notify(&self) {
         *self
             .generation
@@ -570,6 +579,12 @@ impl Library {
             }
         };
         while !stop.load(Ordering::Acquire) && Arc::strong_count(&self.lease) > 1 {
+            let generation = wake.generation();
+            if wake.suspended.load(Ordering::Acquire) {
+                wake.wait(generation, Instant::now() + IDLE_SAFETY_TIMEOUT,
+                    interrupted(crate::workload::is_restricted()));
+                continue;
+            }
             let _manual_scope = crate::auto_jobs::ManualScope::owner(self, "characters");
             let manual = crate::auto_jobs::manual(self, "characters");
             self.publish_character_activities();

@@ -13,17 +13,45 @@ fn text<'a>(v: &'a Value, key: &str) -> &'a str {
 
 impl MemoEditor {
     pub fn series_confirm_count(&self, series: &str) -> Option<u32> {
-        let counts = self.0.character_confirm_counts(Some(series)).ok()?;
-        Some(counts.recognition + counts.tag + counts.recheck)
+        if let Ok(counts) = self.0.character_confirm_counts(Some(series)) {
+            return Some(counts.recognition + counts.tag + counts.recheck);
+        }
+        let (rows, warning) = self.confirmation_snapshot(series).ok()?;
+        let count = rows.iter().filter(|r| r["rank"] != 3).count() as u32;
+        (count > 0 || warning.is_empty()).then_some(count)
     }
 
     pub fn confirmation_marker(&self) -> Option<String> {
         self.0.review_marker().ok()
     }
 
+    pub fn confirmation_snapshot(
+        &self,
+        series: &str,
+    ) -> std::result::Result<(Vec<Value>, String), &'static str> {
+        let mut failed = Vec::new();
+        let rows = self
+            .confirmations(series, false, &mut failed)
+            .map_err(|_| "확인 목록을 읽지 못했어요. 새로고침해 주세요.")?;
+        let warning = if failed.is_empty() {
+            String::new()
+        } else {
+            format!(
+                "{} 항목을 불러오지 못했어요. 새로고침해 주세요.",
+                failed.join(" · ")
+            )
+        };
+        Ok((rows, warning))
+    }
+
     // Same priority as the PC ConfirmList. An asset can occur for several
     // characters, but only once per character across all three sources.
-    fn confirmations(&self, series: &str, verification: bool) -> Result<Value> {
+    fn confirmations(
+        &self,
+        series: &str,
+        verification: bool,
+        failed: &mut Vec<&'static str>,
+    ) -> Result<Vec<Value>> {
         use crate::library::character_shadow_review::LocalHint;
         let scope = (!series.is_empty()).then_some(series);
         let (mut members, tags, doubtful) = if verification {
@@ -41,24 +69,39 @@ impl MemoEditor {
             });
             (rows, Vec::new(), Vec::new())
         } else {
-            let mut members = self.0.member_recommendations()?;
+            fn source<T>(
+                result: Result<Vec<T>>,
+                name: &'static str,
+                failed: &mut Vec<&'static str>,
+            ) -> Vec<T> {
+                result.unwrap_or_else(|_| {
+                    failed.push(name);
+                    Vec::new()
+                })
+            }
+            let mut members = source(self.0.member_recommendations(), "캐릭터 추천", failed);
             let known = members
                 .iter()
                 .map(|v| (v.asset_id.clone(), v.target_id.clone()))
                 .collect::<HashSet<_>>();
-            let candidates = self.0.shadow_review_list(false, scope)?;
-            members.extend(
-                candidates
-                    .items
-                    .iter()
-                    .filter(|v| !known.contains(&(v.asset_id.clone(), v.target_id.clone())))
-                    .cloned(),
+            match self.0.shadow_review_list(false, scope) {
+                Ok(list) => members.extend(
+                    list.items
+                        .iter()
+                        .filter(|v| !known.contains(&(v.asset_id.clone(), v.target_id.clone())))
+                        .cloned(),
+                ),
+                Err(_) => failed.push("외형 인식"),
+            }
+            let tags = source(self.0.tagger_review_items(), "자동 태그", failed);
+            let doubtful = source(
+                self.0
+                    .shadow_review_list(true, scope)
+                    .map(|list| list.items.clone()),
+                "재확인",
+                failed,
             );
-            (
-                members,
-                self.0.tagger_review_items()?,
-                self.0.shadow_review_list(true, scope)?.items.clone(),
-            )
+            (members, tags, doubtful)
         };
         // Checking references touches disk. Only assemble characters that
         // actually occur in this review, without reading all folder counts.
@@ -182,7 +225,7 @@ impl MemoEditor {
             );
         }
         rows.sort_by_key(|v| v["rank"].as_i64());
-        Ok(Value::Array(rows))
+        Ok(rows)
     }
 
     fn outside(&self, row: &Value) -> Result<bool> {
@@ -254,7 +297,16 @@ impl MemoEditor {
         let series = text(data, "series");
         let tag = text(data, "tag");
         match op {
-            "confirm" | "verification" => self.confirmations(series, op == "verification"),
+            "confirm" | "verification" => {
+                let mut failed = Vec::new();
+                let rows = self.confirmations(series, op == "verification", &mut failed)?;
+                if !failed.is_empty() {
+                    return Err(Error::Invalid(
+                        "확인 목록을 모두 읽지 못했어요. 새로고침해 주세요.",
+                    ));
+                }
+                Ok(Value::Array(rows))
+            }
             "outside" => Ok(self.outside(data)?.into()),
             "series" => {
                 let scope = self
@@ -388,6 +440,10 @@ impl MemoEditor {
         };
         self.0.start_character_incremental(config);
         true
+    }
+
+    pub fn suspend_organizer(&self, suspended: bool) {
+        self.0.character_wake.suspend(suspended);
     }
 
     pub fn stop_organizer(&self) {

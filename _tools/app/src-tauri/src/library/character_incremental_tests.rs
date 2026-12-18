@@ -2586,6 +2586,28 @@ fn idle_owner_blocks_instead_of_polling_the_queue() {
 }
 
 #[test]
+fn idle_owner_resumes_queued_import_when_reader_closes() {
+    let f = Fixture::new();
+    f.target("A");
+    let editor = crate::library::MemoEditor(f.library.clone());
+    editor.suspend_organizer(true);
+    f.library.start_character_incremental(idle_config(&f));
+    assert!(character_autotag::enqueue(
+        &f.library.connection().unwrap(),
+        "asset-5",
+        character_autotag::Cause::Ingestion
+    )
+    .unwrap());
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(job_state(&f, "asset-5").as_deref(), Some("pending"));
+    editor.suspend_organizer(false);
+    wait_for(Duration::from_secs(10), || {
+        job_state(&f, "asset-5").as_deref() == Some("completed")
+    });
+    editor.stop_organizer();
+}
+
+#[test]
 fn idle_owner_wakes_for_new_work_unpause_retry_time_and_stop() {
     let f = Fixture::new();
     f.target("A");
