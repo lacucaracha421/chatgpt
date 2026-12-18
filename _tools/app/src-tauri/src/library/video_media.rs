@@ -129,13 +129,20 @@ pub(crate) fn render_video_frame_webp(
     )
 }
 
-/// Fast keyframe-seek JPEG thumbnail for external Archive videos: avoids `ffprobe` and slow
-/// single-threaded `libwebp` encoding so dense video folders fill in rapidly.
+/// Use the first frame after a fast seek, even if its timestamp precedes the
+/// requested time. Resynchronizing would decode and discard the intervening
+/// frames. Keep each decoder small so several covers can load together.
 pub(crate) fn render_video_frame_jpeg(
     source: &Path,
     seek_ms: u64,
 ) -> Result<Vec<u8>, LibraryError> {
     let seek = ffmpeg_seek_seconds(seek_ms);
+    // Linux can use a system FFmpeg predating the per-stream option.
+    let (timing, mode) = if cfg!(target_os = "linux") {
+        ("-vsync", "0")
+    } else {
+        ("-fps_mode", "passthrough")
+    };
     run_tool(
         "ffmpeg",
         [
@@ -144,10 +151,19 @@ pub(crate) fn render_video_frame_jpeg(
             "-noaccurate_seek".into(),
             "-ss".into(),
             seek.into(),
+            "-threads".into(),
+            "1".into(),
+            "-filter_threads".into(),
+            "1".into(),
+            "-an".into(),
+            "-sn".into(),
+            "-dn".into(),
             "-i".into(),
             source.as_os_str().to_owned(),
             "-frames:v".into(),
             "1".into(),
+            timing.into(),
+            mode.into(),
             "-vf".into(),
             "scale=400:400:force_original_aspect_ratio=decrease".into(),
             "-c:v".into(),

@@ -13,7 +13,7 @@ use super::{
 
 const THUMB_MAX_EDGE: u32 = 400;
 const MAX_CONCURRENT_IMAGE_THUMBS: usize = 6;
-const MAX_CONCURRENT_VIDEO_THUMBS: usize = 3;
+const MAX_CONCURRENT_VIDEO_THUMBS: usize = 6;
 
 pub struct VideoThumbOutput {
     pub bytes: Vec<u8>,
@@ -45,7 +45,8 @@ fn acquire_thumb_permit(is_video: bool) -> ThumbPermit {
         VIDEO_GATE.get_or_init(|| ThumbGate {
             active: Mutex::new(0),
             ready: Condvar::new(),
-            limit: MAX_CONCURRENT_VIDEO_THUMBS,
+            limit: std::thread::available_parallelism()
+                .map_or(3, |n| (n.get() / 2).clamp(1, MAX_CONCURRENT_VIDEO_THUMBS)),
         })
     } else {
         IMAGE_GATE.get_or_init(|| ThumbGate {
