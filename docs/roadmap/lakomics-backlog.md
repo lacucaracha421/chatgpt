@@ -38,6 +38,13 @@ User rule (2026-10-12): a device/native check the user does not mention afterwar
 - **Laptop update:** update Lakomics before resuming Collection sync. Older builds reject the new `deletedPeople` feed entity after 17 director-only people were deleted on the server (`9bb8e8ad`; controller record 2026-10-18). Laptop update/sync is not confirmed.
 
 <a id="fav-char-001"></a>
+## GAME-BROWSE-001 — Browse games and characters from the parent gallery
+
+`HOLD` — Idea only. The preferred direction is to show all immediate groups above the asset grid when opening a parent such as Other Games. Keep the sidebar short and let people browse without remembering names. The layout and any visibility thresholds remain open.
+
+- **One favourite character per game.** When nearly every saved image from a game features one character, make that character easy to reach without requiring a separate game folder and a nearly identical character view. Preserve the game association.
+- **Minor characters with a known game.** Make it obvious how to assign a character filed under Other to a specific game without creating a dedicated character group. Explore showing the game name alongside its existing Other group and letting people choose the game directly.
+
 ## FAV-CHAR-001 — Favourite characters in Collections (2026-10-22)
 
 Status: `PARTIAL` — user request 2026-10-22; user picked card A + detail A. Server module deployed 2026-10-22 (uncommitted at deploy); PC release build opens the view and the add picker (271 characters listed); grid/detail feedback round 1 (quiet whole-grid fade, no profile scrollbar, no count on the 캐릭터 button) applied; tablet 0.9.139 installed 2026-10-22 (work covers now load; works row wraps instead of scrolling), device check pending. A curated "캐릭터" view in Collections (beside 쇼케이스) that references existing asset characters; it is not a new Collection type and does not duplicate character records.
