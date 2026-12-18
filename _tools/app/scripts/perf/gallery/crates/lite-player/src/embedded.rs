@@ -343,7 +343,7 @@ impl EmbeddedPlayer {
         if self.gl.is_none() {
             self.stop();
         }
-        const INVALID: &str = "로컬 MP4, WebM, MKV 동영상만 재생할 수 있어요.";
+        const INVALID: &str = "로컬 MP4, MOV, WebM, MKV 동영상만 재생할 수 있어요.";
         if !local(path) {
             return Err(INVALID.into());
         }
@@ -353,7 +353,7 @@ impl EmbeddedPlayer {
         }
         let ext = path.extension().and_then(|s| s.to_str()).ok_or(INVALID)?;
         let format = match ext.to_ascii_lowercase().as_str() {
-            "mp4" => "mov",
+            "mp4" | "mov" => "mov",
             "webm" | "mkv" => "matroska",
             _ => return Err(INVALID.into()),
         };
