@@ -93,6 +93,24 @@ fn find_brave() -> Option<PathBuf> {
     None
 }
 
+pub fn av_disc_url(code: &str) -> Option<String> {
+    let code = code.trim().to_ascii_lowercase();
+    if code.contains("--") {
+        return None;
+    }
+    let url = format!("{URL_PREFIX}{code}/");
+    validated_url(&url).map(str::to_owned)
+}
+
+/// Run on a worker. Only a validated product code may reach either browser.
+pub fn open_av_disc(code: &str, fallback: impl FnOnce(&str) -> bool) -> bool {
+    let Some(url) = av_disc_url(code) else {
+        return false;
+    };
+    find_brave().is_some_and(|exe| std::process::Command::new(exe).arg(&url).spawn().is_ok())
+        || fallback(&url)
+}
+
 #[tauri::command]
 pub(crate) async fn open_in_brave(app: tauri::AppHandle, url: String) -> Result<(), String> {
     use tauri_plugin_opener::OpenerExt;
@@ -116,6 +134,17 @@ pub(crate) async fn open_in_brave(app: tauri::AppHandle, url: String) -> Result<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pc_disc_uses_the_normalized_code_and_rejects_non_codes() {
+        assert_eq!(
+            av_disc_url(" Test-091 ").as_deref(),
+            Some("https://jp.jable.tv/videos/test-091/")
+        );
+        assert!(!open_av_disc("bad/extra", |_| panic!(
+            "unexpected fallback"
+        )));
+    }
 
     #[test]
     fn accepts_only_a_jable_video_page_for_a_plain_code() {

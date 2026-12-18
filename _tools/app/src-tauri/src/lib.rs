@@ -1,6 +1,7 @@
 mod activities;
 mod archive;
 mod brave_link;
+pub use brave_link::{av_disc_url, open_av_disc};
 mod card_cutouts;
 mod catalog_source;
 mod catalog_transport;

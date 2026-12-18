@@ -246,25 +246,7 @@ pub async fn refresh_av_performer_profile(
 ) -> Result<Option<crate::library::av_stashdb::AvPerformerProfile>, CommandError> {
     let library = current_required(state)?;
     let profiles = profiles.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        if library.stashdb_routed()? {
-            return library.refresh_av_performer_profile_relay_with(
-                &person_id,
-                force,
-                &profiles,
-                &library.stashdb_relay()?,
-            );
-        }
-        let key = crate::library::credential::read_stashdb_key_os()?;
-        let http = crate::library::av_link::provider::NetworkClient::new();
-        library.refresh_av_performer_profile_with(
-            &person_id,
-            force,
-            &profiles,
-            &http,
-            key.as_ref().map(|k| k.api_key.as_str()),
-        )
-    })
+    tauri::async_runtime::spawn_blocking(move || crate::library::performer_provider::refresh_av_performer_profile(&library, &person_id, force, &profiles))
     .await
     .map_err(|_| super::background_task_error())?
     .map_err(Into::into)
@@ -279,25 +261,7 @@ pub async fn choose_av_performer_profile(
 ) -> Result<crate::library::av_stashdb::AvPerformerProfile, CommandError> {
     let library = current_required(state)?;
     let profiles = profiles.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        if library.stashdb_routed()? {
-            return library.queue_av_performer_profile_relay_with(
-                &person_id,
-                Some(&stashdb_id),
-                &profiles,
-                &library.stashdb_relay()?,
-            );
-        }
-        let key = crate::library::credential::read_stashdb_key_os()?;
-        let http = crate::library::av_link::provider::NetworkClient::new();
-        library.choose_av_performer_profile_with(
-            &person_id,
-            &stashdb_id,
-            &profiles,
-            &http,
-            key.as_ref().map(|k| k.api_key.as_str()),
-        )
-    })
+    tauri::async_runtime::spawn_blocking(move || crate::library::performer_provider::choose_av_performer_profile(&library, &person_id, &stashdb_id, &profiles))
     .await
     .map_err(|_| super::background_task_error())?
     .map_err(Into::into)
@@ -310,19 +274,7 @@ pub async fn search_av_performer_profile(
 ) -> Result<crate::library::av_stashdb::AvPerformerProfile, CommandError> {
     let library = current_required(state)?;
 
-    tauri::async_runtime::spawn_blocking(move || {
-        if library.stashdb_routed()? {
-            return library
-                .search_av_performer_profile_relay_with(&person_id, &library.stashdb_relay()?);
-        }
-        let key = crate::library::credential::read_stashdb_key_os()?;
-        let http = crate::library::av_link::provider::NetworkClient::new();
-        library.search_av_performer_profile_with(
-            &person_id,
-            &http,
-            key.as_ref().map(|k| k.api_key.as_str()),
-        )
-    })
+    tauri::async_runtime::spawn_blocking(move || crate::library::performer_provider::search_av_performer_profile(&library, &person_id))
     .await
     .map_err(|_| super::background_task_error())?
     .map_err(Into::into)
@@ -336,12 +288,7 @@ pub async fn dismiss_av_performer_profile(
 ) -> Result<crate::library::av_stashdb::AvPerformerProfile, CommandError> {
     let library = current_required(state)?;
     let profiles = profiles.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        if library.stashdb_routed()? {
-            return library.dismiss_av_performer_profile_routed(&person_id, &profiles);
-        }
-        library.dismiss_av_performer_profile(&person_id, &profiles)
-    })
+    tauri::async_runtime::spawn_blocking(move || crate::library::performer_provider::dismiss_av_performer_profile(&library, &person_id, &profiles))
     .await
     .map_err(|_| super::background_task_error())?
     .map_err(Into::into)
@@ -355,18 +302,7 @@ pub async fn clear_av_performer_profile(
 ) -> Result<(), CommandError> {
     let library = current_required(state)?;
     let profiles = profiles.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        if library.stashdb_routed()? {
-            library.queue_av_performer_profile_relay_with(
-                &person_id,
-                None,
-                &profiles,
-                &library.stashdb_relay()?,
-            )?;
-            return Ok(());
-        }
-        library.clear_av_performer_profile(&person_id, &profiles)
-    })
+    tauri::async_runtime::spawn_blocking(move || crate::library::performer_provider::clear_av_performer_profile(&library, &person_id, &profiles))
     .await
     .map_err(|_| super::background_task_error())?
     .map_err(Into::into)
@@ -381,25 +317,7 @@ pub async fn preview_av_stashdb_portrait(
 ) -> Result<AvStashdbPreview, CommandError> {
     let library = current_required(state)?;
     let portraits = portraits.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        if library.stashdb_routed()? {
-            return library.preview_av_stashdb_portrait_relay_with(
-                &person_id,
-                &image_id,
-                &portraits,
-                &library.stashdb_relay()?,
-            );
-        }
-        if crate::library::credential::read_stashdb_key_os()?.is_none() {
-            return Err(AvError::Invalid);
-        }
-        library.preview_av_stashdb_portrait_with(
-            &person_id,
-            &image_id,
-            &portraits,
-            &crate::library::av_link::provider::NetworkClient::new(),
-        )
-    })
+    tauri::async_runtime::spawn_blocking(move || crate::library::performer_provider::preview_av_stashdb_portrait(&library, &person_id, &image_id, &portraits))
     .await
     .map_err(|_| super::background_task_error())?
     .map_err(Into::into)
@@ -412,16 +330,7 @@ pub async fn use_av_stashdb_portrait(
 ) -> Result<AvPortrait, CommandError> {
     let library = current_required(state)?;
     let portraits = portraits.inner().clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        if library.stashdb_routed()? {
-            return library.use_av_stashdb_portrait_relay_with(
-                &person_id,
-                &portraits,
-                &library.stashdb_relay()?,
-            );
-        }
-        library.use_av_stashdb_portrait(&person_id, &portraits)
-    })
+    tauri::async_runtime::spawn_blocking(move || crate::library::performer_provider::use_av_stashdb_portrait(&library, &person_id, &portraits))
     .await
     .map_err(|_| super::background_task_error())?
     .map_err(Into::into)
@@ -452,12 +361,7 @@ pub async fn get_av_stashdb_profile_detail(
     state: State<'_, AppState>,
 ) -> Result<Option<crate::library::av_stashdb::AvPerformerProfile>, CommandError> {
     let library = current_required(state)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        if library.stashdb_routed()? {
-            return library.stashdb_profile_detail_with(&person_id, &library.stashdb_relay()?);
-        }
-        library.get_av_performer_profile(&person_id)
-    })
+    tauri::async_runtime::spawn_blocking(move || crate::library::performer_provider::get_av_stashdb_profile_detail(&library, &person_id))
     .await
     .map_err(|_| super::background_task_error())?
     .map_err(Into::into)

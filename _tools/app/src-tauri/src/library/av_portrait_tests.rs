@@ -210,6 +210,36 @@ fn av_series_window_keeps_current_and_shelves_are_bounded() {
     assert_eq!(related.label.unwrap().items.len(), 12);
 }
 #[test]
+fn pc_performer_credit_opens_the_same_page_and_persists_edits() {
+    use crate::library::{MemoEditor, PcPerformerSession};
+    let (_dir, lib) = setup();
+    let id = work(
+        &lib,
+        "Solo",
+        None,
+        None,
+        None,
+        &[("p", "performer"), ("d", "director")],
+    );
+    let editor = MemoEditor(lib);
+    let session = PcPerformerSession::default();
+    for (op, arg) in [("favorite", "1"), ("memo", "note")] {
+        editor
+            .performer_action(&session, "p", op, arg, serde_json::Value::Null)
+            .unwrap();
+    }
+    let index = editor.performer_index().unwrap();
+    assert_eq!(index["people"].as_array().unwrap().len(), 1);
+    let credit = &index["credits"][0];
+    assert_eq!(credit["personId"], index["favorites"][0]);
+    let page = editor
+        .performer_page(credit["personId"].as_str().unwrap())
+        .unwrap();
+    assert_eq!(page["person"]["memo"], "note");
+    assert_eq!(page["works"][0]["collectionId"], id);
+}
+
+#[test]
 fn av_performer_aggregates_distinct_works_roles_solo_and_scores() {
     let (_dir, lib) = setup();
     let a = work(
