@@ -25,7 +25,9 @@ export global Av {
     in-out property <AvRow> profile;
     in-out property <string> memo;
     in-out property <string> draft;
-    in-out property <string> labels;
+    in-out property <[AvField]> facts;
+    in-out property <[AvField]> labels;
+    in-out property <int> total;
     in-out property <string> stats;
     in-out property <string> status;
     in-out property <string> conflict;
@@ -150,40 +152,98 @@ component Cards inherits Rectangle {
     }
 }
 
+component ProfileRule inherits Rectangle {
+    height:15px;
+    Rectangle {height:1px; background:Graphite.strong;}
+}
+
+component ProfilePhoto inherits Rectangle {
+    in property <bool> writable;
+    in property <image> photo;
+    in property <length> available;
+    in property <length> max-size;
+    private property <float> ratio: photo.width / max(1,photo.height);
+    height: photo.width>0 ? min(max-size, available / max(0.01,ratio)) : 138px;
+    Rectangle {
+        width:root.photo.width>0 ? min(root.available, root.height * root.ratio) : root.available;
+        height:parent.height; border-radius:Graphite.frame-radius; clip:true;
+        background:Graphite.raised;
+        if root.photo.width>0: Image {
+            width:100%; height:100%; source:root.photo; image-fit:contain;
+            accessible-label:Av.profile.title + " 프로필 사진";
+        }
+        if root.photo.width==0: Path {
+            width:70px; height:70px; viewbox-width:32; viewbox-height:32; fill:Graphite.faint;
+            commands:"M22 10 A6 6 0 1 1 10 10 A6 6 0 1 1 22 10 M4 29 C4 15 28 15 28 29 Z";
+        }
+        if root.writable: Action {
+            x:parent.width - self.width - 8px; y:parent.height - self.height - 8px;
+            width:32px; height:32px; icon-only:true; label:"사진 변경";
+            background:self.highlighted ? Graphite.pressed : #151519b8;
+            icon:"M2 5H5L6 3H10L11 5H14V13H2Z M10.5 9A2.5 2.5 0 1 1 5.5 9A2.5 2.5 0 1 1 10.5 9";
+            trigger=>{Av.act("photos","");}
+        }
+    }
+}
+
 component SidePanel inherits Rectangle {
     in property <bool> writable;
-    background: Graphite.panel; clip:true;
-    private property <length> limit: max(0px,body.height + 34px - self.height);
+    background:Graphite.panel; clip:true;
+    private property <length> limit:max(0px,body.height + 36px - self.height);
     private property <length> scroll;
-    private property <length> offset: clamp(scroll,0px,limit);
+    private property <length> offset:clamp(scroll,0px,limit);
+    private property <string> person:Av.person;
+    changed person=>{scroll=0px;}
     TouchArea {
-        scroll-event(e) => {root.scroll=clamp(root.offset - e.delta-y,0px,root.limit);return accept;}
+        scroll-event(e)=>{root.scroll=clamp(root.offset - e.delta-y,0px,root.limit);return accept;}
         body := VerticalLayout {
-            x: 20px; y: 16px - root.offset; width: parent.width - 40px; height:self.preferred-height; spacing: 5px;
+            x:18px; y:16px - root.offset; width:parent.width - 36px; height:self.preferred-height; spacing:4px;
+            ProfilePhoto {
+                photo:Av.profile.art; writable:root.writable;
+                available:root.width - 36px; max-size:min(root.height * 0.51,(root.width - 36px)*1.55);
+            }
             Rectangle {
-                height:148px;
-                Portrait {width:144px; height:144px; photo: Av.profile.art;}
+                height:Av.profile.sub=="" ? 48px : 66px;
+                Name {
+                    x:0px; y:8px; width:parent.width - 44px; height:30px;
+                    font-size:21px; font-weight:700; text:Av.profile.title;
+                }
+                if Av.profile.sub!="": Caption {
+                    x:0px; y:38px; width:parent.width - 44px; height:20px; text:Av.profile.sub;
+                }
+                if root.writable || Av.profile.marked: Action {
+                    x:parent.width - self.width; width:36px; height:36px;
+                    label:Av.profile.marked ? "즐겨찾기 해제" : "즐겨찾기 추가"; icon-only:true;
+                    enabled:root.writable; busy:Av.busy;
+                    trigger=>{Av.act("favorite",Av.profile.marked ? "0" : "1");}
+                    Path {
+                        width:21px; height:21px; viewbox-width:24; viewbox-height:24;
+                        stroke:Av.profile.marked ? Graphite.ochre : Graphite.secondary; stroke-width:1.7px;
+                        fill:Av.profile.marked ? Graphite.ochre : transparent;
+                        commands:"M12 2L15 8.6L22 9.5L16.9 14.4L18.1 21.5L12 18.1L5.9 21.5L7.1 14.4L2 9.5L9 8.6Z";
+                    }
+                }
             }
-            Name {height:28px; font-size:19px; horizontal-alignment:center; text:Av.profile.title;}
-            if Av.profile.sub != "": Caption {height:21px; horizontal-alignment:center; text:Av.profile.sub;}
-            if root.writable: HorizontalLayout {
-                height:32px; spacing:4px;
-                Action {label:Av.profile.marked ? "★ 즐겨찾기" : "☆ 즐겨찾기"; active:Av.profile.marked;
-                    trigger=>{Av.act("favorite",Av.profile.marked ? "0" : "1");}}
-                Action {label:"사진 변경"; trigger=>{Av.act("photos","");}}
+            if Av.facts.length>0: ProfileRule {}
+            for fact in Av.facts: Rectangle {
+                height:max(24px,value.preferred-height + 6px);
+                Caption {x:0px;y:0px;width:76px;height:24px;text:fact.label;}
+                value := Text {
+                    x:80px; y:3px; width:parent.width - 80px; height:self.preferred-height;
+                    wrap:char-wrap; font-size:Graphite.body; color:Graphite.ink; text:fact.value;
+                }
             }
-            Rectangle {height:12px;Rectangle {height:1px; background:Graphite.strong;}}
-            if Av.profile.info!="": Text {
-                height:self.preferred-height + 6px; text: Av.profile.info; color:Graphite.secondary; font-size:Graphite.label; wrap:char-wrap;
-            }
-            Caption {height:22px; text:Av.stats;}
-            if Av.status != "": Caption {height:24px; text: Av.status;}
-            if Av.links: Action { height:32px;label:"관련 링크";trigger=>{Av.act("links","");} }
-            if root.writable: HorizontalLayout {
-                height:32px; spacing:4px;
-                if Av.editable: Action {label:"프로필 편집";trigger=>{Av.act("edit","");}}
-                Action {label:"StashDB";trigger=>{Av.act("provider","");}}
-                if Av.mergeable: Action {label:"배우 합치기";trigger=>{Av.act("merge-list","");}}
+            if Av.status!="": Caption {height:26px;text:Av.status;}
+            if (root.writable && Av.editable) || Av.links: HorizontalLayout {
+                height:34px; spacing:6px;
+                if root.writable && Av.editable: Action {
+                    label:"프로필 편집";icon:"M3 11L11 3L13 5L5 13L2 14Z M9 5L11 7";
+                    trigger=>{Av.act("edit","");}
+                }
+                if Av.links: Action {
+                    label:"관련 링크";icon:"M9 2H14V7 M14 2L7 9 M6 3H2V14H13V10";
+                    trigger=>{Av.act("links","");}
+                }
             }
             if root.writable && Av.failed-merge!="": Action {
                 height:32px; label:"실패한 합치기 요청 버리기"; trigger=>{Av.act("discard-merge",Av.failed-merge);}
@@ -193,17 +253,38 @@ component SidePanel inherits Rectangle {
                 Action {label:"서버 값 사용"; trigger=>{Av.act("resolve","0");}}
                 if Av.overwrite: Action {label:"내 변경 적용"; trigger=>{Av.act("resolve","1");}}
             }
+            ProfileRule {}
             Rectangle {
                 height:32px;
                 Name {x:0px; text:"메모";}
-                if root.writable: Action {x:parent.width - 60px; width:60px; label: Av.memo=="" ? "추가" : "수정";
-                    trigger=>{Av.notice="";Av.draft=Av.memo;Av.modal="memo";}}
+                if root.writable: Action {
+                    x:parent.width - 52px; width:52px; label:Av.memo=="" ? "추가" : "수정";
+                    trigger=>{Av.notice="";Av.draft=Av.memo;Av.modal="memo";}
+                }
             }
-            Text {height:self.preferred-height + 6px; text: Av.memo=="" ? "메모 없음" : Av.memo; wrap:char-wrap; color:Graphite.muted; font-size:Graphite.label;}
-            if Av.related.length>0: Name {height:32px;text:"자주 함께 나온 배우";}
+            if Av.memo!="": Text {
+                height:self.preferred-height + 6px; text:Av.memo; wrap:char-wrap;
+                color:Graphite.secondary; font-size:Graphite.label;
+            }
+            if Av.related.length>0: ProfileRule {}
+            if Av.related.length>0: Name {height:28px;text:"자주 함께 나온 배우";}
             for actor in Av.related: CastLine {height:46px; item:actor;}
-            if Av.labels!="": Name {height:30px;text:"레이블";}
-            if Av.labels!="": Text {height:self.preferred-height; text:Av.labels; wrap:char-wrap; color:Graphite.muted; font-size:Graphite.label;}
+            if Av.labels.length>0: ProfileRule {}
+            if Av.labels.length>0: Name {height:28px;text:"레이블";}
+            for label in Av.labels: Rectangle {
+                height:max(23px,maker.preferred-height + 4px);
+                maker := Text {
+                    x:0px; width:parent.width - 52px; height:self.preferred-height;
+                    text:label.label; wrap:char-wrap; color:Graphite.secondary; font-size:Graphite.label;
+                }
+                Caption {x:parent.width - 50px; width:50px; text:label.value; horizontal-alignment:right;}
+            }
+            if root.writable: ProfileRule {}
+            if root.writable: HorizontalLayout {
+                height:32px; spacing:4px;
+                Action {label:"StashDB";trigger=>{Av.act("provider","");}}
+                if Av.mergeable: Action {label:"배우 합치기";trigger=>{Av.act("merge-list","");}}
+            }
         }
     }
     if root.limit>0px: ScrollRail {
@@ -349,7 +430,15 @@ export component PerformerView inherits FocusScope {
         side := SidePanel { x:0px; width:clamp(parent.width * 0.29,282px,346px); writable:root.writable; }
         Rectangle {
             x:side.width; width:parent.width - self.x;
-            Name {x:22px;y:14px;height:34px; text:"작품  " + Av.films.length;}
+            Name {
+                x:22px; y:Av.stats=="" || Av.solo ? 14px : 8px; height:Av.stats=="" || Av.solo ? 34px : 24px;
+                width:parent.width - 224px;
+                text:Av.solo ? "단독 출연 " + Av.films.length + "편  /  전체 " + Av.total + "편" : "보유 작품  " + Av.total + "편";
+            }
+            if Av.stats!="" && !Av.solo: Caption {
+                x:22px; y:33px; height:21px; width:parent.width - 224px;
+                text:Av.stats; font-size:Graphite.meta;
+            }
             Action {x:parent.width - 198px;y:14px;height:34px;width:96px;label:"단독 출연";active:Av.solo;
                 trigger=>{Av.solo=!Av.solo;Av.filter();films.reset();}}
             for name[i] in ["−","+"]: Action {x:parent.width - 92px + i*36px;y:14px;height:34px;width:34px;label:name;

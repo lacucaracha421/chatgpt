@@ -21,9 +21,9 @@ fn list(v: &Value) -> &[Value] {
 fn image(p: Option<Pixels>) -> Image {
     p.map(Image::from_rgba8).unwrap_or_default()
 }
-fn photo(v: &Value) -> Option<Pixels> {
+fn photo(v: &Value, max: u32) -> Option<Pixels> {
     let (_, encoded) = text(&v["dataUrl"]).split_once(',')?;
-    works::decode_image(&STANDARD.decode(encoded).ok()?, 320, false)
+    works::decode_image(&STANDARD.decode(encoded).ok()?, max, false)
 }
 fn cropped(p: &Pixels, rect: &Value) -> Option<Pixels> {
     let coord =
@@ -84,6 +84,85 @@ fn age(p: &Value) -> (String, String) {
     };
     (format!("{age:04}"), label)
 }
+fn fact(label: &str, value: String) -> AvField {
+    AvField {
+        label: label.into(),
+        value: value.into(),
+        ..Default::default()
+    }
+}
+
+fn profile_facts(profile: &Value, row: &AvRow) -> Vec<AvField> {
+    let mut facts = Vec::new();
+    let birth = text(&profile["birthDate"]);
+    if !birth.is_empty() {
+        let age = age(profile).1;
+        let value = if age.starts_with("만 ") {
+            format!("{birth}   {age}")
+        } else {
+            birth.to_owned()
+        };
+        facts.push(fact(
+            if birth.len() == 4 {
+                "출생 연도"
+            } else {
+                "생년월일"
+            },
+            value,
+        ));
+    }
+    if let Some(h) = profile["heightCm"].as_i64() {
+        facts.push(fact("키", format!("{h} cm")));
+    }
+    let sizes = [("bandIn", "B"), ("waistIn", "W"), ("hipIn", "H")]
+        .into_iter()
+        .filter_map(|(k, s)| profile[k].as_f64().map(|n| format!("{s}{:.0}", n * 2.54)))
+        .collect::<Vec<_>>();
+    if !sizes.is_empty() {
+        facts.push(fact("신체 치수", sizes.join("   ")));
+    }
+    let mut bust = Vec::new();
+    let cup = text(&profile["cup"]);
+    if !cup.is_empty() {
+        bust.push(format!("{cup}컵"));
+    }
+    match text(&profile["breastType"]) {
+        "NATURAL" => bust.push("자연".into()),
+        "FAKE" => bust.push("수술".into()),
+        _ => {}
+    }
+    if !bust.is_empty() {
+        facts.push(fact("가슴", bust.join(" · ")));
+    }
+    match (
+        profile["careerStart"].as_i64(),
+        profile["careerEnd"].as_i64(),
+    ) {
+        (Some(a), Some(b)) => facts.push(fact("활동 기간", format!("{a} – {b}년"))),
+        (Some(a), None) => facts.push(fact("활동 시작", format!("{a}년"))),
+        (None, Some(b)) => facts.push(fact("활동 종료", format!("{b}년"))),
+        _ => {}
+    }
+    let mut aliases = Vec::new();
+    for name in
+        std::iter::once(text(&profile["name"])).chain(list(&profile["aliases"]).iter().map(text))
+    {
+        if !name.is_empty()
+            && !name.eq_ignore_ascii_case(&row.title)
+            && !name.eq_ignore_ascii_case(&row.sub)
+            && !aliases
+                .iter()
+                .any(|other: &&str| other.eq_ignore_ascii_case(name))
+        {
+            aliases.push(name);
+        }
+    }
+    if !aliases.is_empty() {
+        facts.push(fact("다른 이름", aliases.join(" · ")));
+    }
+    facts
+}
+
 struct Person {
     row: AvRow,
     search: String,
@@ -114,13 +193,20 @@ struct Data {
 }
 fn sample(id: &str) -> Data {
     let mut data = Data::default();
-    let people = json!([{"id":"alpha","displayName":"가람","nameJa":"カラム","profile":{"birthDate":"1991-05-01","heightCm":166}},{"id":"beta","displayName":"유진","nameJa":"ユジン"}]);
+    let people = json!([{"id":"alpha","displayName":"가람","nameJa":"カラム",
+        "profile":{"birthDate":"1991-05-01","heightCm":166,"careerStart":2017,
+            "aliases":["Garam","カラム"],"bandIn":33,"waistIn":24,"hipIn":35,"cup":"C",
+            "urls":[{"site":"홈페이지","url":"https://example.org/"}]}},
+        {"id":"beta","displayName":"유진","nameJa":"ユジン"}]);
     data.index = json!({"people":people,"credits":[{"collectionId":"sample-film-1","personId":"alpha"},{"collectionId":"sample-film-2","personId":"alpha"},{"collectionId":"sample-film-2","personId":"beta"},{"collectionId":"sample-film-3","personId":"beta"}],"favorites":["alpha"]});
     if !id.is_empty() {
         let a = usize::from(id == "beta");
-        data.page = json!({"person":people[a],"coPerformers":[{"id":people[1-a]["id"],"count":1}],
+        if a == 0 {
+            data.preview = works::decode(None, "sample-film-3", 780);
+        }
+        data.page = json!({"person":people[a],"state":{"profileFieldsSupported":true,"mergeSupported":true},"coPerformers":[{"id":people[1-a]["id"],"count":1}],
             "works":[{"collectionId":format!("sample-film-{}",1+2*a),"productCode":if a==0{"TEST-001"}else{"TEST-003"},"releaseDate":"2026-01-05","solo":true},{"collectionId":"sample-film-2","productCode":"TEST-002","releaseDate":"2025-08-04","solo":false}],
-            "stats":{"workCount":2},"labels":[{"name":"스튜디오","count":2}]});
+            "stats":{"workCount":2,"firstRelease":"2025-08-04","lastRelease":"2026-01-05"},"labels":[{"name":"스튜디오","count":2}]});
     }
     data
 }
@@ -142,7 +228,7 @@ impl Data {
             if !op.is_empty() {
                 d.result = db.performer_action(&session, id, op, arg, payload)?;
                 if matches!(op, "commons" | "photo" | "find" | "detail" | "merge-check") {
-                    d.preview = photo(&d.result);
+                    d.preview = photo(&d.result, 900);
                     return Ok(d);
                 }
             }
@@ -151,6 +237,9 @@ impl Data {
             }
             if !id.is_empty() {
                 d.page = db.performer_page(id)?;
+                // Keep only the open portrait at detail resolution. Cover crops
+                // already use a 1024 px source in the credit index.
+                d.preview = photo(&d.page["person"]["portrait"], 1024);
             }
         } else {
             d = sample(id);
@@ -175,7 +264,7 @@ impl Data {
                         .and_then(|w| works::decode(path, text(&w[0]), 1024))
                         .and_then(|p| cropped(&p, &portrait["rect"]))
                 } else {
-                    photo(&portrait)
+                    photo(&portrait, 320)
                 };
                 if let Some(p) = pic {
                     d.photos.insert(id, p);
@@ -352,7 +441,7 @@ impl State {
         ));
     }
 
-    fn show(&self, av: &Av) {
+    fn show(&self, av: &Av, portrait: Option<Pixels>) {
         self.filter(av);
         let p = &self.page["person"];
         let id = text(&p["id"]);
@@ -368,65 +457,29 @@ impl State {
         } else {
             &p["profile"]
         };
-        let mut info = Vec::new();
-        let birth = text(&profile["birthDate"]);
-        if !birth.is_empty() {
-            info.push(format!("{}   {}", birth, age(profile).1));
+        if let Some(pixels) = portrait {
+            row.art = Image::from_rgba8(pixels);
         }
-        let mut sizes = Vec::new();
-        if let Some(h) = profile["heightCm"].as_i64() {
-            sizes.push(format!("{h}cm"));
-        }
-        for (k, s) in [("bandIn", "B"), ("waistIn", "W"), ("hipIn", "H")] {
-            if let Some(n) = profile[k].as_f64() {
-                sizes.push(format!("{s}{:.0}", n * 2.54));
-            }
-        }
-        let cup = text(&profile["cup"]);
-        if !cup.is_empty() {
-            sizes.push(format!("{cup}컵"));
-        }
-        if !sizes.is_empty() {
-            info.push(sizes.join("  "));
-        }
-        match text(&profile["breastType"]) {
-            "NATURAL" => info.push("자연".into()),
-            "FAKE" => info.push("수술".into()),
-            _ => {}
-        }
-        if let Some(start) = profile["careerStart"].as_i64() {
-            info.push(format!(
-                "활동   {start} – {}",
-                profile["careerEnd"]
-                    .as_i64()
-                    .map(|v| v.to_string())
-                    .unwrap_or_default()
-            ));
-        }
-        let aliases = list(&profile["aliases"])
-            .iter()
-            .map(text)
-            .collect::<Vec<_>>()
-            .join(" · ");
-        if !aliases.is_empty() {
-            info.push(aliases);
-        }
-        row.info = info.join("\n").into();
+        av.set_facts(rows(profile_facts(profile, &row)));
         av.set_links(!list(&profile["urls"]).is_empty());
         av.set_profile(row);
         av.set_memo(text(&p["memo"]).into());
+
         let stats = &self.page["stats"];
-        let mut line = format!("보유 {}편", stats["workCount"]);
+        av.set_total(list(&self.page["works"]).len() as i32);
+        let first = text(&stats["firstRelease"]);
+        let last = text(&stats["lastRelease"]);
+        let mut summary = Vec::new();
+        match (first, last) {
+            ("", "") => {}
+            ("", date) | (date, "") => summary.push(format!("발매일  {date}")),
+            (a, b) if a == b => summary.push(format!("발매일  {a}")),
+            (a, b) => summary.push(format!("발매 기간  {a} – {b}")),
+        }
         if let Some(score) = stats["averageScore"].as_f64() {
-            line.push_str(&format!("   평점 {score:.1}"));
+            summary.push(format!("평균 평점  {score:.1}"));
         }
-        for k in ["firstRelease", "lastRelease"] {
-            let date = text(&stats[k]);
-            if date.len() >= 4 {
-                line.push_str(&format!("   {}", date));
-            }
-        }
-        av.set_stats(line.into());
+        av.set_stats(summary.join("   ·   ").into());
         av.set_related(rows(
             list(&self.page["coPerformers"])
                 .iter()
@@ -437,14 +490,12 @@ impl State {
                 })
                 .collect(),
         ));
-        av.set_labels(
+        av.set_labels(rows(
             list(&self.page["labels"])
                 .iter()
-                .map(|v| format!("{} {}편", text(&v["name"]), v["count"]))
-                .collect::<Vec<_>>()
-                .join("   ·   ")
-                .into(),
-        );
+                .map(|v| fact(text(&v["name"]), format!("{}편", v["count"])))
+                .collect(),
+        ));
         let conflict = &state["profileConflicts"][0];
         av.set_conflict(text(&conflict["operationId"]).into());
         av.set_overwrite(conflict["code"] == "revisionConflict");
@@ -725,10 +776,11 @@ impl Hub {
                         .into_iter()
                         .map(|(k, p)| (k, Image::from_rgba8(p)))
                         .collect();
+                    let portrait = d.preview.take();
                     if d.index.is_object() {
                         s.index(d);
                     }
-                    s.show(&av);
+                    s.show(&av, portrait);
                 }
             }
         })
@@ -901,6 +953,8 @@ fn close_page(av: &Av) {
     av.set_memo(Default::default());
     av.set_draft(Default::default());
     av.set_labels(Default::default());
+    av.set_facts(Default::default());
+    av.set_total(0);
     av.set_stats(Default::default());
     av.set_status(Default::default());
     av.set_conflict(Default::default());

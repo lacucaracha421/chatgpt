@@ -610,6 +610,14 @@ pub fn run(app: &Trial, folder: PathBuf) {
             click(app, 300., 202., Left);
             wait("performer credits", || av.get_films().row_count() == 2).await;
             capture(app, &folder.join("av-profile.jpg"));
+            // A full portrait can push the related cast and labels below the fold.
+            window.dispatch_event(WindowEvent::PointerScrolled {
+                position: LogicalPosition::new(320., 470.),
+                delta_x: 0.,
+                delta_y: -560.,
+            });
+            delay(50).await;
+            capture(app, &folder.join("av-profile-scrolled.jpg"));
             av.set_solo(true);
             av.invoke_filter();
             assert_eq!(av.get_films().row_count(), 1);
