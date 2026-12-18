@@ -344,6 +344,7 @@ export component Trial inherits Window {
     in property <string> expense;
     in property <bool> amounts-hidden;
     callback toggle-amounts();
+    callback refresh-home-plan();
     in property <[AttentionRow]> payments;
     in property <bool> allow-memo-edit;
     in property <bool> notes-writable;
@@ -2313,7 +2314,10 @@ export component Trial inherits Window {
         quit => {root.close();}
         done => {keys.focus();}
         release(i) => {root.open-schedule(i);}
-        work(id) => {root.show-work(-1,id);}
+        work(id,wished) => {
+            if wished {editions.show-wish(id);keys.focus();}
+            else {root.show-work(-1,id);}
+        }
     }
     if root.board-open: Rectangle {
         x: sidebar.width; y: 0px; width: root.width - self.x; height: root.height;

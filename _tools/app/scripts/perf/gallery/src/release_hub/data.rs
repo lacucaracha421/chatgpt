@@ -82,7 +82,40 @@ fn event_line(e: &Value) -> String {
     }
 }
 
-pub(super) fn calendar(raw: &Value, today: NaiveDate) -> Data {
+fn category(v: &Value) -> Option<(usize, &'static str)> {
+    match v["kind"].as_str() {
+        Some("game") => Some((1, "게임")),
+        Some("movie") => Some((2, "영화")),
+        Some("anime") => Some((3, "애니")),
+        _ => None,
+    }
+}
+
+pub(crate) fn home_wishes(raw: &Value, today: NaiveDate) -> Vec<crate::library::releases::Release> {
+    rows(&raw["wishlist"])
+        .iter()
+        .filter_map(|v| {
+            let date = day(&v["date"])?;
+            if v["precision"] != "exact"
+                || (date <= today && v["muted"] == true)
+                || (date > today && v["released"] == true)
+            {
+                return None;
+            }
+            Some(crate::library::releases::Release {
+                work_id: text(&v["id"]),
+                title: text(&v["title"]),
+                date,
+                kind: category(v)?.1.into(),
+                source: "발매 캘린더".into(),
+                detail: "관심 목록".into(),
+                interest: Some((text(&v["provider"]), text(&v["cover"]))),
+            })
+        })
+        .collect()
+}
+
+pub(super) fn calendar(raw: &Value, today: NaiveDate, focus: &str) -> Data {
     let mut data = Data::default();
     let mut problems = vec![];
     for s in rows(&raw["calendar"]["sources"]) {
@@ -112,11 +145,10 @@ pub(super) fn calendar(raw: &Value, today: NaiveDate) -> Data {
     ) {
         let id = text(&v["id"]);
         let wish = wishes.get(&id).copied();
-        let (tab, kind) = match v["kind"].as_str() {
-            Some("game") => (1, "게임"),
-            Some("movie") => (2, "영화"),
-            Some("anime") => (3, "애니"),
-            _ => continue,
+        let focused = !focus.is_empty() && id == focus && wish.is_some();
+        let v = if focused { wish.unwrap() } else { v };
+        let Some((tab, kind)) = category(v) else {
+            continue;
         };
         let mut item = Item {
             id,
@@ -138,16 +170,22 @@ pub(super) fn calendar(raw: &Value, today: NaiveDate) -> Data {
                 Some("year") => 12,
                 _ => m,
             };
-            if (yr, end) < (start.year(), start.month()) {
+            if !focused && (yr, end) < (start.year(), start.month()) {
                 continue;
             }
             item.sort_date = Some(d);
             if v["precision"] == "exact" && d < today {
-                if d < start {
+                if d < start && !focused {
                     continue;
                 }
-                item.group = "0".into();
-                item.heading = "지난 7일".into();
+                if d < start {
+                    item.group = "-1".into();
+                    item.heading = "지난 발매".into();
+                    item.outside = true;
+                } else {
+                    item.group = "0".into();
+                    item.heading = "지난 7일".into();
+                }
             } else if v["precision"] == "quarter" {
                 item.group = format!("{yr}-{end:02}-b");
                 item.heading = format!("{yr}년 {q}분기 · 월 미정");
@@ -461,11 +499,12 @@ pub(super) fn sample(books_mode: bool) -> Data {
             today,
         );
     }
+    calendar(&sample_calendar(), today, "")
+}
+
+pub(super) fn sample_calendar() -> Value {
     let entries=[("하늘 정원","game","10-27"),("새벽 열차","movie","10-31"),("열두 번째 역","game","10-31"),("바람의 소리","anime","11-02"),("산책자의 지도","movie","11-03"),("숲의 경계","game","11-03"),("은하의 조각","anime","11-06"),("한낮의 별","movie","11-08"),("안개 항구","game","11-12"),("파도의 노래","movie","12-01")].map(|(name,kind,date)|json!({"id":name,"title":name,"kind":kind,"date":format!("2026-{date}"),"precision":"exact","platforms":if kind=="game"{vec!["PC","Switch"]}else{vec![]}}));
     let mut wish = entries[1].clone();
     wish["unread"] = json!([{"id":"event","kind":"released","currentValue":"2026-10-31"}]);
-    calendar(
-        &json!({"calendar":{"entries":entries},"wishlist":[wish]}),
-        today,
-    )
+    json!({"calendar":{"entries":entries},"wishlist":[wish]})
 }

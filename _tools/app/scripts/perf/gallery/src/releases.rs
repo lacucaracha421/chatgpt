@@ -30,6 +30,7 @@ fn samples() -> Vec<Release> {
         kind: kind.into(),
         detail: detail.into(),
         work_id: title.into(),
+        interest: None,
         source: if kind == "만화" {
             "한국 정발"
         } else {
@@ -40,7 +41,7 @@ fn samples() -> Vec<Release> {
     .collect()
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Schedule(Vec<Release>);
 
 fn model(rows: impl Iterator<Item = Release>, today: Option<NaiveDate>) -> ModelRc<ReleaseRow> {
@@ -48,6 +49,9 @@ fn model(rows: impl Iterator<Item = Release>, today: Option<NaiveDate>) -> Model
         rows.map(|r| ReleaseRow {
             date: r.date.to_string().into(),
             days_until: today.map_or(-1, |day| (r.date - day).num_days() as i32),
+            wished: r.interest.is_some(),
+            provider: r.interest.as_ref().map_or("", |(p, _)| p.as_str()).into(),
+            art: r.interest.as_ref().map_or("", |(_, k)| k.as_str()).into(),
             work_id: r.work_id.into(),
             title: r.title.into(),
             kind: r.kind.into(),
@@ -66,6 +70,23 @@ impl Schedule {
         };
         entries.sort_by(|a, b| a.date.cmp(&b.date).then_with(|| a.title.cmp(&b.title)));
         Ok(Self(entries))
+    }
+    // Keep the original local rows so removing a wish restores the collection link.
+    pub fn home(&self, wishes: &[Release]) -> std::borrow::Cow<'_, Self> {
+        if wishes.is_empty() {
+            return std::borrow::Cow::Borrowed(self);
+        }
+        let followed: std::collections::HashSet<_> =
+            wishes.iter().map(|r| (r.date, &r.title)).collect();
+        let mut entries: Vec<_> = self
+            .0
+            .iter()
+            .filter(|r| r.kind == "만화" || !followed.contains(&(r.date, &r.title)))
+            .chain(wishes)
+            .cloned()
+            .collect();
+        entries.sort_by(|a, b| a.date.cmp(&b.date).then_with(|| a.title.cmp(&b.title)));
+        std::borrow::Cow::Owned(Self(entries))
     }
     pub fn into_entries(self) -> Vec<Release> {
         self.0

@@ -12,6 +12,7 @@ pub struct Release {
     pub kind: String,
     pub detail: String,
     pub source: String,
+    pub interest: Option<(String, String)>, // Provider and cover key for a calendar title.
 }
 
 // Mirror committed_tracking and committed_release_schedule in cloud/collections.rs.
@@ -98,6 +99,7 @@ pub fn read(root: &Path) -> Result<Vec<Release>, String> {
             kind: kind.into(),
             detail: volume.map(|v| format!("{v}권")).unwrap_or_default(),
             source: source.into(),
+            interest: None,
         });
     }
     Ok(releases)

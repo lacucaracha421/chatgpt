@@ -996,6 +996,31 @@ pub fn run(app: &Trial, folder: PathBuf) {
                 })
         })
         .await;
+        let plan = app.get_month_view();
+        let wish = plan.releases.row_data(1).unwrap();
+        assert!(wish.wished);
+        let charges = plan
+            .events
+            .iter()
+            .find(|day| day.date == "2026-10-05")
+            .unwrap()
+            .payments;
+        assert_eq!(charges.row_count(), 2);
+        assert!(charges.iter().any(|row| row.detail == "무료 끝남"));
+        click(app, 1035., 246., Left);
+        wait("Home wishlist detail", || releases.get_inspecting()).await;
+        assert_eq!(
+            releases
+                .get_cards()
+                .row_data(releases.get_detail() as usize)
+                .unwrap()
+                .id,
+            wish.work_id
+        );
+        capture(app, &folder.join("home-wish.jpg"));
+        key(Key::Escape);
+        key(Key::Escape);
+        assert!(app.get_home_open() && !app.get_release_open());
         // Switch to Assets and back without giving a new Home read time to complete.
         click(app, 65., 114., Left);
         assert!(!app.get_home_open());
@@ -1064,7 +1089,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
             .get_month_view()
             .days
             .iter()
-            .all(|day| !day.payment.contains('₩')));
+            .all(|day| day.payments.iter().all(|row| !row.detail.contains('₩'))));
         capture(app, &folder.join("ledger-hidden.jpg"));
         app.invoke_toggle_amounts();
         // Show only the confirmation surface. This fixture never opens a vault.

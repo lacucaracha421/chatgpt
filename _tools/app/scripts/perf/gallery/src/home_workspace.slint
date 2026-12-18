@@ -97,7 +97,7 @@ export component HomeWorkspace inherits Rectangle {
     callback quit();
     callback done();
     callback release(int);
-    callback work(string);
+    callback work(string,bool);
     callback edit-day(string);
     callback finish-memo();
     out property <bool> editing: day.editing;
@@ -170,7 +170,7 @@ export component HomeWorkspace inherits Rectangle {
         selected-date: root.data.date; reduced-motion: root.reduced-motion;
         covers: root.data.days[root.data.selected-slot].covers;
         weekday-index: root.data.days[root.data.selected-slot].weekday;
-        releases: root.data.releases; release(i) => {root.release(i);} work(id) => {root.work(id);}
+        releases: root.data.releases; release(i) => {root.release(i);} work(id,wished) => {root.work(id,wished);}
         notes-connected: root.notes-connected; notes-loading: root.notes-loading;
         entries: root.entries; subscriptions: root.subscriptions;
         ledger-month: root.ledger-month; income: root.income; expense: root.expense;

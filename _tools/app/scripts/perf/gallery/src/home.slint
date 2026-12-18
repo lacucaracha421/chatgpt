@@ -1,11 +1,11 @@
 import { Graphite } from "graphite.slint";
-import { ReleaseRow } from "home_day.slint";
+import { ReleaseRow, AttentionRow } from "home_day.slint";
 import { Action } from "controls.slint";
 
 export struct CalendarDay {
     date: string, number: int, weekday: int, in-month: bool, today: bool,
     count: int, holiday: string, agenda-extra: int,
-    has-memo: bool, memo-title: string, payment: string,
+    has-memo: bool, memo-title: string, payments: [AttentionRow],
     covers: [image],
     release-title: string, release-kind: string, release-count: int, release-rows: [ReleaseRow]
 }
@@ -22,12 +22,13 @@ component DayItem inherits Rectangle {
     private property <bool> charge: slot >= day.release-count;
     private property <bool> work: slot >= 0 && slot < day.release-rows.length;
     // Reserve the cover column before the background read so titles stay put.
-    private property <bool> illustrated: work && (agenda || (slot == 0 && day.release-count + (day.payment != "" ? 1 : 0) <= 2));
+    private property <bool> illustrated: work && (agenda || (slot == 0 && day.release-count + day.payments.length <= 2));
     private property <bool> has-cover: illustrated && slot < day.covers.length && day.covers[slot].width > 0;
-    private property <bool> large: !agenda && !dense && day.release-count == 1 && !day.has-memo && day.payment == "";
+    private property <bool> large: !agenda && !dense && day.release-count == 1 && !day.has-memo && day.payments.length == 0;
     private property <length> art-width: large ? 31px : short-grid ? 12px : 13px;
     private property <length> indent: illustrated ? art-width + 4px : 10px;
-    private property <string> volume: work && day.release-rows[slot].kind == "만화" ? day.release-rows[slot].detail : "";
+    private property <int> payment-index: slot - day.release-count;
+    private property <string> volume: charge ? day.payments[payment-index].detail : work && day.release-rows[slot].kind == "만화" ? day.release-rows[slot].detail : "";
     private property <bool> stacked: !agenda && volume != "" && self.height >= 48px && self.width > 72px;
     private property <bool> show-detail: volume != "" && (agenda || self.width > 92px || stacked);
     clip: true;
@@ -47,7 +48,7 @@ component DayItem inherits Rectangle {
         width: min(self.preferred-width, max(0px, parent.width - self.x - (root.stacked || !root.show-detail ? 0px : detail.width + 4px)));
         height: parent.height - (root.stacked ? 16px : 0px);
         text: root.note ? (root.day.memo-title == "" ? "메모" : root.day.memo-title)
-            : root.charge ? root.day.payment : root.work ? root.day.release-rows[root.slot].title : "";
+            : root.charge ? root.day.payments[root.payment-index].label : root.work ? root.day.release-rows[root.slot].title : "";
         font-size: Graphite.meta; color: Graphite.ink;
         wrap: root.agenda ? TextWrap.no-wrap : TextWrap.word-wrap;
         overflow: elide; vertical-alignment: root.agenda ? TextVerticalAlignment.center : TextVerticalAlignment.top;
@@ -55,7 +56,7 @@ component DayItem inherits Rectangle {
     detail := Text {
         x: root.stacked ? root.indent : caption.x + caption.width + 4px;
         y: root.stacked ? min(caption.height, caption.preferred-height) : root.agenda ? (parent.height - self.height) / 2 : 0px;
-        width: min(parent.width / 3, self.preferred-width); height: 16px; overflow: elide;
+        width: min(parent.width * (root.charge ? 0.55 : 0.33), self.preferred-width); height: 16px; overflow: elide;
         text: root.show-detail ? root.volume : ""; font-size: Graphite.caption; color: Graphite.muted;
         vertical-alignment: center;
     }
@@ -68,7 +69,7 @@ component DayItems inherits Rectangle {
     in property <bool> short-grid;
     private property <length> line: short-grid ? 16px : 18px;
     private property <int> capacity: clamp(floor(self.height / line), 1, 3);
-    private property <int> total: day.release-count + (day.has-memo ? 1 : 0) + (day.payment != "" ? 1 : 0);
+    private property <int> total: day.release-count + (day.has-memo ? 1 : 0) + day.payments.length;
     private property <int> shown: total > capacity ? capacity - 1 : total;
     private property <int> extra: total - shown;
     private property <length> stride: shown > 0 ? min(80px, (self.height - (extra > 0 ? line : 0px)) / shown) : 0px;
@@ -125,7 +126,7 @@ component MonthCell inherits Rectangle {
             text: root.day.holiday; font-size: Graphite.caption; color: Graphite.danger;
             vertical-alignment: center; overflow: elide;
         }
-        if root.day.release-count > 0 || root.day.has-memo || root.day.payment != "": DayItems {
+        if root.day.release-count > 0 || root.day.has-memo || root.day.payments.length > 0: DayItems {
             x: root.inset; y: root.head-end;
             width: parent.width - 2 * root.inset; height: max(0px, parent.height - self.y - (root.short-grid ? 2px : 4px));
             day: root.day; short-grid: root.short-grid; dense: root.dense;
@@ -187,7 +188,7 @@ export component Home inherits Rectangle {
         return index * 62px + events[index].agenda-extra * agenda-line;
     }
     pure function item-count(entry: CalendarDay) -> int {
-        return entry.release-count + (entry.has-memo ? 1 : 0) + (entry.payment != "" ? 1 : 0);
+        return entry.release-count + (entry.has-memo ? 1 : 0) + entry.payments.length;
     }
     pure function row-height(index: int) -> length {
         return 62px + max(0, item-count(events[index]) - 1) * agenda-line;
@@ -196,7 +197,7 @@ export component Home inherits Rectangle {
         return entry.date + " " + entry.holiday
             + (entry.has-memo ? " 메모 " + entry.memo-title : "")
             + (entry.release-count > 0 ? " 발매 " + entry.release-count + "개 " + entry.release-kind + " " + entry.release-title : "")
-            + (entry.payment != "" ? " 결제 예정 " + entry.payment : "")
+            + (entry.payments.length > 0 ? " 결제 예정 " + entry.payments.length + "개" : "")
             + (entry.count > 0 ? " 저장 " + entry.count + "장" : "");
     }
     function select-day(entry: CalendarDay) {

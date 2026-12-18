@@ -1,7 +1,12 @@
 //! Calendar and volume ledger. Keep the date browser for individual Home days.
 mod data;
 use crate::{home_notes::Editor, works, ReleaseCard, ReleaseHub, Trial};
+pub(crate) use data::home_wishes;
 use data::{Data, Item};
+
+pub(crate) fn sample_wishes(today: chrono::NaiveDate) -> Vec<crate::library::releases::Release> {
+    home_wishes(&data::sample_calendar(), today)
+}
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
 use std::{
     cell::RefCell,
@@ -277,10 +282,18 @@ fn load(editor: &Editor, req: Request, current: impl Fn() -> bool) -> Result<Upd
         if req.books {
             data::books(&raw, today)
         } else {
-            data::calendar(&raw, today)
+            data::calendar(&raw, today, if req.op == "open" { &req.id } else { "" })
         },
         message,
     ))
+}
+
+fn reveal(ui: &ReleaseHub, id: &str) {
+    if !id.is_empty() {
+        if let Some(i) = ui.get_cards().iter().position(|card| card.id == id) {
+            ui.set_detail(i as i32);
+        }
+    }
 }
 
 fn sample(req: &Request, state: &mut Data) {
@@ -383,6 +396,9 @@ pub fn attach(
             }
             sample(&req, &mut state.borrow_mut());
             project(&ui, &state.borrow());
+            if op == "open" {
+                reveal(&ui, &id);
+            }
             return;
         }
         if !app.get_allow_asset_edit() {
@@ -398,7 +414,8 @@ pub fn attach(
         ui.set_loading(op == "open");
         ui.set_busy(op != "sync");
         let (tx, rx) = futures_channel::oneshot::channel();
-        let revalidate = op == "open" && !req.books && req.sync;
+        let revalidate = op == "open" && id.is_empty() && !req.books && req.sync;
+        let changed = !req.books && matches!(op.as_str(), "watch" | "sync" | "refresh");
         let quiet = op == "sync";
         std::thread::spawn(move || {
             #[cfg(feature = "home-account")]
@@ -417,6 +434,10 @@ pub fn attach(
             let Some(app) = weak.upgrade() else {
                 return;
             };
+            // A watch edit may finish after its page was dismissed.
+            if changed && app.get_home_open() && !app.get_private_mode() {
+                app.invoke_refresh_home_plan();
+            }
             let ui = app.global::<ReleaseHub>();
             if generation.load(Ordering::Relaxed) != ticket
                 || !ui.get_opened()
@@ -452,6 +473,9 @@ pub fn attach(
                     );
                     *state.borrow_mut() = data;
                     project(&ui, &state.borrow());
+                    if op == "open" {
+                        reveal(&ui, &id);
+                    }
                     if revalidate {
                         ui.invoke_request("sync".into(), Default::default());
                     }

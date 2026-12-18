@@ -11,6 +11,7 @@ export struct ReleaseCard {
 export global ReleaseHub {
     in-out property <bool> opened;
     in-out property <bool> inspecting;
+    in-out property <int> detail: -1;
     in-out property <bool> books;
     in-out property <int> tab;
     in-out property <string> query;
@@ -180,7 +181,13 @@ export component ReleasePage inherits Rectangle {
     private property <int> end:ReleaseHub.cut(offset + list.height + 48px,ReleaseHub.revision);
     private property <{i:int,j:int,n:int}> range:{i:first,j:end,n:ReleaseHub.revision};
     private property <int> cursor:-1;
-    private property <int> detail:-1;
+    private property <int> detail <=> ReleaseHub.detail;
+    changed detail => {
+        if detail >= 0 && detail < ReleaseHub.cards.length {
+            cursor = detail;
+            scroll = clamp(selected.top - 42px, 0px, limit);
+        }
+    }
     private property <bool> confirm;
     private property <bool> inspecting:confirm || detail>=0;
     changed inspecting=>{ReleaseHub.inspecting=inspecting;}
@@ -205,12 +212,14 @@ export component ReleasePage inherits Rectangle {
         field.text="";ReleaseHub.query="";
         detail=-1;confirm=false;cursor=-1;scroll=0px;
     }
-    public function show(books:bool){
+    public function show(books:bool){open-page(books,"");}
+    public function show-wish(id:string){open-page(false,id);}
+    function open-page(books:bool,id:string){
         close();
-        ReleaseHub.books=books;ReleaseHub.tab=0;ReleaseHub.wishlist=false;ReleaseHub.recent=false;
+        ReleaseHub.books=books;ReleaseHub.tab=0;ReleaseHub.wishlist=id!="";ReleaseHub.recent=id!="";
         ReleaseHub.opened=true;
         update();
-        ReleaseHub.request("open","");
+        ReleaseHub.request("open",id);
     }
     public function back(){
         if confirm || detail>=0 {confirm=false;detail=-1;}

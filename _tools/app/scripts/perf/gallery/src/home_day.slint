@@ -3,7 +3,7 @@ import { Graphite } from "graphite.slint";
 import { Action } from "controls.slint";
 
 export struct DayPreview { title: string, cover: image }
-export struct ReleaseRow { work-id:string, date: string, days-until: int, title: string, kind: string, detail: string, source: string }
+export struct ReleaseRow { work-id:string, wished:bool, provider:string, art:string, date: string, days-until: int, title: string, kind: string, detail: string, source: string }
 export struct AttentionRow { label: string, detail: string, count: string }
 
 component AttentionCopy inherits Rectangle {
@@ -136,7 +136,7 @@ export component HomeDay inherits Rectangle {
     in property <[image]> covers;
     in property <int> weekday-index;
     callback release(int);
-    callback work(string);
+    callback work(string,bool);
     in-out property <string> day-memo;
     in property <bool> notes-connected;
     in property <bool> notes-writable;
@@ -251,7 +251,7 @@ export component HomeDay inherits Rectangle {
                             x: 0px; width: parent.width - 36px;
                             label: entry.kind + " " + entry.title + " " + entry.detail;
                             reveal(y, h) => { root.reveal(y, h); }
-                            activate => { root.work(entry.work-id); }
+                            activate => { root.work(entry.work-id,entry.wished); }
                             shortcut(e) => { root.shortcut(e) }
                             art := Rectangle {
                                 private property <bool> available: i < root.covers.length && root.covers[i].width > 0;
@@ -349,9 +349,18 @@ export component HomeDay inherits Rectangle {
                 details := VerticalLayout {
                     x: root.inset; y: root.release-height + root.image-height;
                     width: root.inner; height: self.preferred-height;
-                    if root.payments.length > 0: Text {
-                        height: 26px; text: "결제 예정"; color: Graphite.ochre;
-                        font-size: Graphite.meta; font-weight: 600; vertical-alignment: center;
+                    if root.payments.length > 0: Rectangle {
+                        height: 30px;
+                        Text {
+                            text: "결제 예정"; color: Graphite.ochre;
+                            font-size: Graphite.meta; font-weight: 600; vertical-alignment: center;
+                        }
+                        if !root.notes-connected && root.subscriptions.length == 0: Action {
+                            x: parent.width - self.width; width: 92px; height: 28px;
+                            label: root.amounts-hidden ? "금액 보기" : "금액 숨기기";
+                            trigger => { root.toggle-amounts(); }
+                            shortcut(e) => { root.shortcut(e) }
+                        }
                     }
                     for row in root.payments: AttentionCopy {
                         entry: row; tone: Graphite.ochre; height: row.detail == "" ? Graphite.row-step : 52px;

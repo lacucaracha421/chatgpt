@@ -21,6 +21,7 @@ use std::{
 #[path = "board.rs"]
 pub(crate) mod board;
 mod editor;
+mod plan;
 
 type Dates = BTreeMap<NaiveDate, i32>;
 type Covers = Vec<(String, String, slint::SharedPixelBuffer<slint::Rgb8Pixel>)>;
@@ -104,6 +105,7 @@ struct State {
     snapshot_epoch: usize,
     dates: Dates,
     releases: Schedule,
+    plan: plan::Plan,
     preview_date: Option<NaiveDate>,
     keys: Vec<String>,
     version: Arc<AtomicUsize>,
@@ -111,23 +113,15 @@ struct State {
 impl State {
     fn view(&self) -> MonthView {
         let date = self.selected;
-        let mut days = calendar::grid(self.shown, self.today, &self.dates, &self.releases);
+        let releases = self.releases.home(&self.plan.wishes);
+        let mut days = calendar::grid(self.shown, self.today, &self.dates, &releases);
         for day in &mut days {
             if let Some(note) = self.notes.days.get(day.date.as_str()) {
                 let first = note.trim().lines().next().unwrap_or_default();
                 day.has_memo = !first.is_empty();
                 day.memo_title = first.into();
             }
-            if let Some(items) = self.notes.payments.get(day.date.as_str()) {
-                if let Some(item) = items.first() {
-                    day.payment = if items.len() == 1 {
-                        format!("{} {}", item.label, item.detail)
-                    } else {
-                        format!("{} 외 {}건", item.label, items.len() - 1)
-                    }
-                    .into();
-                }
-            }
+            day.payments = payment_rows(&self.notes, day.date.as_str());
         }
         // Store prefix counts, not pixels. The agenda owns row dimensions
         // and can reveal the selected day without laying out every release.
@@ -137,18 +131,17 @@ impl State {
             .filter(|d| {
                 d.in_month
                     && (d.has_memo
-                        || !d.payment.is_empty()
+                        || d.payments.row_count() > 0
                         || d.release_count > 0
                         || !d.holiday.is_empty())
             })
             .cloned()
             .map(|mut day| {
                 day.agenda_extra = extra;
-                extra += (day.release_count
-                    + i32::from(day.has_memo)
-                    + i32::from(!day.payment.is_empty())
-                    - 1)
-                .max(0);
+                extra +=
+                    (day.release_count + i32::from(day.has_memo) + day.payments.row_count() as i32
+                        - 1)
+                    .max(0);
                 day
             })
             .collect();
@@ -183,7 +176,7 @@ impl State {
                 .map_or(-1, |i| i as i32),
             monthly,
             today: self.today.to_string().into(),
-            releases: self.releases.day(date),
+            releases: releases.day(date),
             days: model(days),
             events: model(events),
             recent: model(recent),
@@ -263,12 +256,31 @@ fn ledger_rows(rows: Vec<super::home_notes::Payment>) -> ModelRc<AttentionRow> {
     )
 }
 
+fn payment_rows(notes: &Notes, date: &str) -> ModelRc<AttentionRow> {
+    let Some(items) = notes.payments.get(date) else {
+        return Default::default();
+    };
+    model(
+        items
+            .iter()
+            .map(|item| AttentionRow {
+                label: item.label.as_str().into(),
+                detail: item.detail.as_str().into(),
+                ..Default::default()
+            })
+            .collect(),
+    )
+}
+
 fn present(app: &Trial, data: &mut State) {
     let hidden = app.get_amounts_hidden();
-    if !data.notes.ledger.is_empty() {
-        data.notes.payments =
-            super::home_ledger::payments(&data.notes.ledger, data.today, data.shown);
-    }
+    // Connected edits supersede the read-only projection, including deletion of the last ledger.
+    let ledger = if data.scratch.is_some() || data.root.is_none() {
+        &data.notes.ledger
+    } else {
+        &data.plan.ledger
+    };
+    data.notes.payments = super::home_ledger::payments(ledger, data.today, data.shown);
     if hidden {
         for payment in data.notes.payments.values_mut().flatten() {
             if payment.detail.starts_with('₩') {
@@ -288,19 +300,7 @@ fn present(app: &Trial, data: &mut State) {
     let date = data.selected.to_string();
     app.set_day_memo(data.notes.days.get(&date).map_or("", String::as_str).into());
     app.set_quick_memo(data.notes.quick.as_str().into());
-    app.set_payments(model(
-        data.notes
-            .payments
-            .get(&date)
-            .into_iter()
-            .flatten()
-            .map(|item| AttentionRow {
-                label: item.label.as_str().into(),
-                detail: item.detail.as_str().into(),
-                ..Default::default()
-            })
-            .collect(),
-    ));
+    app.set_payments(payment_rows(&data.notes, &date));
     app.set_month_view(data.view());
     super::home_covers::load(app, data.root.as_deref());
 }
@@ -330,7 +330,9 @@ fn prepare_reviews(app: &Trial, state: &Rc<RefCell<State>>) {
         }
     });
     slint::spawn_local(async move {
-        let Ok((count, partial)) = rx.await else { return };
+        let Ok((count, partial)) = rx.await else {
+            return;
+        };
         let Some(app) = weak.upgrade() else { return };
         let data = state.borrow();
         if data.snapshot_epoch != epoch || data.reading {
@@ -366,8 +368,16 @@ pub(crate) fn review_count(app: &Trial, count: i32, partial: bool) {
             0,
             (
                 "확인".into(),
-                if partial { "일부 항목 읽기 실패".into() } else { String::new() },
-                if partial && count == 0 { "–".into() } else { count.to_string() },
+                if partial {
+                    "일부 항목 읽기 실패".into()
+                } else {
+                    String::new()
+                },
+                if partial && count == 0 {
+                    "–".into()
+                } else {
+                    count.to_string()
+                },
                 String::new(),
             ),
         );
@@ -523,6 +533,8 @@ fn refresh(app: &Trial, state: &Rc<RefCell<State>>) {
         data.keys.clear();
         data.dates.clear();
         data.releases = Schedule::default();
+        data.plan.clear();
+        data.notes.payments.clear();
         app.set_home_previews(Default::default());
         app.set_month_view(Default::default());
         super::home_covers::load(app, data.root.as_deref());
@@ -556,6 +568,7 @@ fn refresh(app: &Trial, state: &Rc<RefCell<State>>) {
         attention(app, library::attention::read(None));
         data.dates = sample_counts();
         data.releases = Schedule::load(None).unwrap();
+        data.plan.wishes = crate::release_hub::sample_wishes(data.today);
         data.loaded = true;
     }
     app.set_home_failed(false);
@@ -568,6 +581,7 @@ fn refresh(app: &Trial, state: &Rc<RefCell<State>>) {
         drop(data);
     }
     read_snapshot(app, state);
+    app.invoke_refresh_home_plan();
 }
 
 // Warm only local data. Account access still requires an explicit user action.
@@ -664,6 +678,7 @@ pub fn attach(
         snapshot_epoch: 0,
         dates: Dates::new(),
         releases: Schedule::default(),
+        plan: plan::Plan::default(),
         preview_date: None,
         keys: Vec::new(),
         version: Default::default(),
@@ -680,6 +695,9 @@ pub fn attach(
             });
     }
     read_snapshot(app, &state);
+    let weak = app.as_weak();
+    let plan_state = state.clone();
+    app.on_refresh_home_plan(move || plan::read(&weak.unwrap(), &plan_state));
     editor::attach(app, &state);
     board::attach(app, &state);
     let shared = state.clone();
@@ -705,8 +723,13 @@ pub fn attach(
         let app = weak.unwrap();
         let rows = if visible(&app) && index >= -1 && !app.get_home_loading() {
             let data = browser_state.borrow();
-            data.releases
-                .list(data.today, data.selected, index, period, kind.as_str())
+            data.releases.home(&data.plan.wishes).list(
+                data.today,
+                data.selected,
+                index,
+                period,
+                kind.as_str(),
+            )
         } else {
             Default::default()
         };

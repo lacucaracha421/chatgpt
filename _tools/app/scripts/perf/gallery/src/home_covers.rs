@@ -1,5 +1,5 @@
 //! Home's month and agenda share a small set of UI-thread images. The worker
-//! only receives work IDs and returns downsampled pixels from the shelf reader.
+//! resolves library covers and calendar artwork on their respective backends.
 use super::{works, Trial};
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
 use std::{
@@ -40,7 +40,9 @@ pub fn load(app: &Trial, root: Option<&Path>) {
         for day in selected.into_iter().chain(view.days.iter()) {
             for row in day.release_rows.iter() {
                 if !row.work_id.is_empty() && requested.insert(row.work_id.to_string()) {
-                    queue.push(row.work_id.to_string());
+                    let art = (row.wished && root.is_some())
+                        .then(|| (row.provider.to_string(), row.art.to_string()));
+                    queue.push((row.work_id.to_string(), art));
                 }
             }
         }
@@ -61,7 +63,7 @@ pub fn load(app: &Trial, root: Option<&Path>) {
             cache.root = root.map(Path::to_owned);
             cache.images.retain(|id, _| requested.contains(id));
             cache.requested = requested;
-            queue.retain(|id| !cache.images.contains_key(id));
+            queue.retain(|(id, _)| !cache.images.contains_key(id));
         }
         cache.slots.clear();
         let mut models = HashMap::new();
@@ -108,13 +110,23 @@ pub fn load(app: &Trial, root: Option<&Path>) {
             return;
         }
         std::thread::spawn(move || {
-            for id in queue {
+            // Slow remote posters must not hold up the local covers.
+            queue.sort_by_key(|(_, art)| art.is_some());
+            for (id, art) in queue {
                 if cancelled.load(Ordering::Relaxed) {
                     break;
                 }
-                let Some(pixels) = works::decode(root.as_deref(), &id, 128) else {
-                    continue;
+                let image = match art {
+                    None => works::decode(root.as_deref(), &id, 128),
+                    #[cfg(feature = "home-account")]
+                    Some((provider, key)) => {
+                        app_lib::library::MemoEditor::pc_release_cover(&provider, &key)
+                            .and_then(|b| works::decode_image(&b, 128, false))
+                    }
+                    #[cfg(not(feature = "home-account"))]
+                    Some(_) => None,
                 };
+                let Some(pixels) = image else { continue };
                 let stale = cancelled.clone();
                 if weak
                     .upgrade_in_event_loop(move |app| {
