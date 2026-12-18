@@ -2219,6 +2219,7 @@ dependencies = [
  "lite-player",
  "qrcodegen",
  "rayon",
+ "rfd",
  "rusqlite",
  "serde_json",
  "slint",

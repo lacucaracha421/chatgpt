@@ -324,23 +324,24 @@ fn prepare_reviews(app: &Trial, state: &Rc<RefCell<State>>) {
     let weak = app.as_weak();
     let (tx, rx) = futures_channel::oneshot::channel();
     std::thread::spawn(move || {
-        if let Ok(rows) = editor.reviews.read(&editor, false) {
-            let _ = tx.send(rows.iter().filter(|r| r["rank"] != 3).count());
+        if let Ok((rows, warning)) = editor.reviews.read(&editor, false) {
+            let count = rows.iter().filter(|r| r["rank"] != 3).count();
+            let _ = tx.send((count, !warning.is_empty()));
         }
     });
     slint::spawn_local(async move {
-        let Ok(count) = rx.await else { return };
+        let Ok((count, partial)) = rx.await else { return };
         let Some(app) = weak.upgrade() else { return };
         let data = state.borrow();
         if data.snapshot_epoch != epoch || data.reading {
             return;
         }
-        review_count(&app, count as i32);
+        review_count(&app, count as i32, partial);
     })
     .unwrap();
 }
 
-pub(crate) fn review_count(app: &Trial, count: i32) {
+pub(crate) fn review_count(app: &Trial, count: i32, partial: bool) {
     if !visible(app) || app.get_safe_only() || app.get_task_index() >= 0 {
         return;
     }
@@ -360,13 +361,13 @@ pub(crate) fn review_count(app: &Trial, count: i32) {
             )
         })
         .collect::<Vec<_>>();
-    if count > 0 {
+    if count > 0 || partial {
         local.insert(
             0,
             (
                 "확인".into(),
-                String::new(),
-                count.to_string(),
+                if partial { "일부 항목 읽기 실패".into() } else { String::new() },
+                if partial && count == 0 { "–".into() } else { count.to_string() },
                 String::new(),
             ),
         );

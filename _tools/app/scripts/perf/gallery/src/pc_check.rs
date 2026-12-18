@@ -1411,6 +1411,45 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
         })
         .await;
         println!("Home overview to updated Home {:?}", exit.elapsed());
+        // Inspect native controls on the generated library, without starting
+        // a scheduled task or changing the user's machine configuration.
+        wait_for(app, "assets after final judgment", || {
+            !app.get_loading() && !app.get_home_loading() && !app.get_catalog_error()
+        }).await;
+        app.set_auto_assets(true);
+        app.invoke_visit(5, "settings".into(), Default::default());
+        assert!(app.get_settings_open());
+        let click = |x, y| super::desktop_check::click(app, x, y, slint::platform::PointerEventButton::Left);
+        delay(80).await;
+        click(92., 110.);
+        let a = app.global::<super::Automation>();
+        delay(120).await;
+        wait_for(app, "automatic settings", || !a.get_busy()).await;
+        capture(app, &folder.join("automation-overview.jpg"));
+        assert!(a.get_available(), "{} {}", a.get_status(), a.get_note());
+        let rail = app.get_sidebar_width().clamp(188.,256.);
+        let width = app.window().size().to_logical(app.window().scale_factor()).width;
+        let x = rail + ((width - rail - 800.) / 2.).max(28.);
+        click(x + 150.,86.);
+        delay(80).await;
+        wait_for(app, "recognition settings", || !a.get_busy()).await;
+        capture(app, &folder.join("automation.jpg"));
+        click(x + 80.,410.);
+        delay(80).await;
+        wait_for(app, "recognition series", || !a.get_busy()).await;
+        capture(app, &folder.join("recognition-series.jpg"));
+        let index = a.get_rows().iter().position(|r| r.id == id).expect("registered series");
+        click(x + 64., 182. + index as f32 * 38.);
+        delay(80).await;
+        wait_for(app, "recognition counts", || !a.get_busy()).await;
+        capture(app, &folder.join("readiness.jpg"));
+        assert!(a.get_rows().iter().any(|r| r.name == "하늘"), "{}", a.get_note());
+        click(x + 260.,86.);
+        delay(80).await;
+        wait_for(app, "tag settings", || !a.get_busy()).await;
+        capture(app, &folder.join("inbox.jpg"));
+        app.invoke_navigate_back();
+        app.set_auto_assets(false);
         return;
     }
     app.invoke_navigate_back();

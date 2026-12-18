@@ -23,6 +23,7 @@ const STALE: &str = "목록이 바뀌었어요. 새로고침해 주세요.";
 struct State {
     mode: String,
     overview: Option<overview::Index>,
+    warning: String,
     review_source: Option<Arc<Vec<Value>>>,
     verification: bool,
     folded: bool,
@@ -142,8 +143,8 @@ impl State {
     // otherwise start with the busiest character in the busiest series.
     // Keep it out of the active count until Enter explicitly changes scope.
     #[cfg(feature = "home-account")]
-    fn propose_series(&mut self, rows: Value) -> Result<()> {
-        let mut rows = self.pending(rows.as_array().ok_or(STALE)?, false);
+    fn propose_series(&mut self, rows: &[Value]) -> Result<()> {
+        let mut rows = self.pending(rows, false);
         let mut counts = std::collections::HashMap::new();
         for row in &rows {
             let series = text(row, "series");
@@ -241,9 +242,10 @@ impl State {
         self.message.clear();
         match op {
             "overview" | "refresh-overview" => {
-                let rows = editor.reviews.read(editor, op == "refresh-overview")?;
+                let (rows, warning) = editor.reviews.read(editor, op == "refresh-overview")?;
                 let mut next = State {
                     mode: "overview".into(),
+                    warning,
                     changed: self.changed,
                     ..Default::default()
                 };
@@ -254,21 +256,23 @@ impl State {
                 let previous = self.queue.front().map(|r| r["target"].clone());
                 let verification =
                     op == "verification" || (op == "refresh-confirm" && self.verification);
-                let rows = if !verification && (self.overview.is_some() || self.scope.is_empty()) {
-                    editor.reviews.read(editor, op == "refresh-confirm")?
-                } else if op == "confirm" && !verification {
-                    editor.reviews.for_series(editor, &self.scope)?
-                } else {
-                    let action = if verification {
-                        "verification"
-                    } else {
-                        "confirm"
-                    };
-                    let Value::Array(rows) = call(action, &json!({"series":self.scope}))? else {
+                let (rows, warning) = if verification {
+                    let Value::Array(rows) = call("verification", &json!({"series":self.scope}))?
+                    else {
                         return Err(STALE);
                     };
-                    Arc::new(rows)
+                    (Arc::new(rows), String::new())
+                } else {
+                    let series = if self.overview.is_some() {
+                        ""
+                    } else {
+                        &self.scope
+                    };
+                    editor
+                        .reviews
+                        .for_series(editor, series, op == "refresh-confirm")?
                 };
+                self.warning = warning;
                 if op == "begin" || op == "character" {
                     let entry = self.overview.as_ref().ok_or(STALE)?;
                     self.scope.clear();
@@ -558,7 +562,13 @@ impl State {
                     | "classification_excluded"
             )
         {
-            self.propose_series(call("confirm", &Value::Null)?)?;
+            match editor.reviews.read(editor, false) {
+                Ok((rows, warning)) => {
+                    self.warning = warning;
+                    self.propose_series(&rows)?;
+                }
+                Err(message) => self.warning = message.into(),
+            }
         }
         if self.mode == "confirm" && !self.transition {
             if let Some(row) = self.queue.front_mut() {
@@ -571,6 +581,7 @@ impl State {
     fn present(&self, app: &Trial, images: Images) {
         let ui = app.global::<Organizer>();
         let row = self.review_row().unwrap_or(&Value::Null);
+        ui.set_warning(self.warning.as_str().into());
         ui.set_from_home(self.overview.is_some());
         ui.set_child_name(self.child_name.as_str().into());
         ui.set_history_count(self.history.len() as i32);
@@ -827,7 +838,7 @@ impl Controller {
         ui.set_busy(false);
         if old.changed {
             if let Some(index) = old.overview.filter(|_| old.mode == "overview") {
-                crate::home::review_count(app, index.total);
+                crate::home::review_count(app, index.total, !old.warning.is_empty());
             }
             ui.invoke_updated();
         }
@@ -868,7 +879,7 @@ impl Controller {
         let mut state = self.state.take();
         if op == "overview" && state.mode == "confirm" && !state.history.is_empty() {
             if let Some(rows) = state.review_source.take() {
-                self.return_to_overview(app, rows, &state.history);
+                self.return_to_overview(app, rows, &state.history, state.warning);
                 return;
             }
         }
@@ -1040,6 +1051,16 @@ pub fn attach(
     });
     let ui = app.global::<Organizer>();
     let (weak, owner) = (app.as_weak(), control.clone());
+    #[cfg(feature = "home-account")]
+    {
+        let weak = weak.clone();
+        let owner = owner.clone();
+        ui.on_refresh_pending(move || {
+            if let Some(app) = weak.upgrade() {
+                owner.refresh_overview(&app);
+            }
+        });
+    }
     ui.on_proposal(move |scope, name, tag, merge| {
         let app = weak.unwrap();
         let ui = app.global::<Organizer>();

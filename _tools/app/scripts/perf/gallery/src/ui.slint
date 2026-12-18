@@ -1,4 +1,5 @@
-import { SettingsPage } from "settings.slint";
+import { SettingsPage, Automation, RecognitionRow } from "settings.slint";
+export { Automation, RecognitionRow }
 import { MangaReader } from "reader.slint";
 import { Comics, ComicTile, ComicLink, MangaBrowser, MangaPopup, ComicIndex } from "comics.slint";
 export { Comics, ComicTile, ComicLink }
@@ -574,7 +575,7 @@ export component Trial inherits Window {
     in-out property <bool> hover-playback: true;
     in-out property <bool> idle-work: true;
     in property <string> library-location;
-    private property <bool> settings-open;
+    out property <bool> settings-open;
     in-out property <int> media-filter;
     in-out property <int> aspect;
     in-out property <int> duration-filter;

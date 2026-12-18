@@ -323,6 +323,11 @@ pub fn attach(
     let get = writer.clone();
     crate::release_hub::attach(app, root.clone(), move || get());
     #[cfg(feature = "home-account")]
+    if let Some(directory) = root.clone() {
+        let get = writer.clone();
+        crate::automation::attach(app, directory, move || get(), recognition.clone());
+    }
+    #[cfg(feature = "home-account")]
     if app.get_auto_assets() && app.get_allow_asset_edit() {
         let get = writer.clone();
         crate::background::attach(app, root.clone(), move || get(), recognition.clone());

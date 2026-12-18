@@ -4,45 +4,40 @@ use slint::Model;
 use std::collections::HashMap;
 
 #[cfg(feature = "home-account")]
+type Snapshot = (Arc<Vec<Value>>, String);
+
+#[cfg(feature = "home-account")]
 #[derive(Default)]
 pub(crate) struct ReviewCache(std::sync::Mutex<Option<(String, Arc<Vec<Value>>)>>);
 
 #[cfg(feature = "home-account")]
 impl ReviewCache {
-    pub(super) fn for_series(&self, editor: &Editor, series: &str) -> Result<Arc<Vec<Value>>> {
-        // A prepared global list can be filtered in State::pending. If there
-        // isn't one, limit the cold query to the requested series.
-        if let Some((key, rows)) = &*self.0.lock().map_err(|_| STALE)? {
-            if editor.inner.confirmation_marker().as_ref() == Some(key) {
-                return Ok(rows.clone());
-            }
-        }
-        let Value::Array(rows) = editor
-            .inner
-            .organizer("confirm", &json!({"series":series}))?
-        else {
-            return Err(STALE);
-        };
-        Ok(Arc::new(rows))
+    pub(crate) fn read(&self, editor: &Editor, fresh: bool) -> Result<Snapshot> {
+        self.for_series(editor, "", fresh)
     }
 
-    pub(crate) fn read(&self, editor: &Editor, fresh: bool) -> Result<Arc<Vec<Value>>> {
+    pub(super) fn for_series(
+        &self,
+        editor: &Editor,
+        series: &str,
+        fresh: bool,
+    ) -> Result<Snapshot> {
         let mut cached = self.0.lock().map_err(|_| STALE)?;
         let marker = editor.inner.confirmation_marker();
         if !fresh {
             if let Some((key, rows)) = &*cached {
                 if marker.as_ref() == Some(key) {
-                    return Ok(rows.clone());
+                    return Ok((rows.clone(), String::new()));
                 }
             }
         }
         *cached = None;
-        let Value::Array(rows) = editor.inner.organizer("confirm", &Value::Null)? else {
-            return Err(STALE);
-        };
+        let (rows, warning) = editor.inner.confirmation_snapshot(series)?;
         let rows = Arc::new(rows);
-        *cached = marker.map(|key| (key, rows.clone()));
-        Ok(rows)
+        if series.is_empty() && warning.is_empty() && marker == editor.inner.confirmation_marker() {
+            *cached = marker.map(|key| (key, rows.clone()));
+        }
+        Ok((rows, warning))
     }
 }
 
@@ -240,6 +235,7 @@ impl Controller {
         app: &Trial,
         rows: Arc<Vec<Value>>,
         history: &[Value],
+        warning: String,
     ) {
         let done: HashSet<_> = history
             .iter()
@@ -254,6 +250,7 @@ impl Controller {
         let state = State {
             mode: "overview".into(),
             changed: true,
+            warning,
             overview: Some(index),
             ..Default::default()
         };
@@ -261,15 +258,20 @@ impl Controller {
         state.present(app, Images::default());
         state.overview.as_ref().unwrap().present(app, self, version);
         self.state.replace(state);
-
         #[cfg(feature = "home-account")]
+        self.refresh_overview(app);
+    }
+
+    #[cfg(feature = "home-account")]
+    pub(super) fn refresh_overview(self: &Rc<Self>, app: &Trial) {
+        let version = self.version.get();
         if let Some(editor) = self.session.borrow().clone() {
             let (tx, rx) = futures_channel::oneshot::channel();
             std::thread::spawn(move || {
                 let result = editor
                     .reviews
                     .read(&editor, false)
-                    .map(|rows| Index::new(rows.iter()));
+                    .map(|(rows, warning)| (Index::new(rows.iter()), warning));
                 let _ = tx.send(result);
             });
             let owner = Rc::downgrade(self);
@@ -283,7 +285,11 @@ impl Controller {
                     return;
                 }
                 match result {
-                    Ok(Ok(index)) => {
+                    Ok(Ok((index, warning))) => {
+                        app.global::<Organizer>().set_problem(Default::default());
+                        app.global::<Organizer>()
+                            .set_warning(warning.as_str().into());
+                        owner.state.borrow_mut().warning = warning;
                         if owner.state.borrow().overview.as_ref() != Some(&index) {
                             index.present(&app, &owner, version);
                             owner.state.borrow_mut().overview = Some(index);

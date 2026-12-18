@@ -27,7 +27,8 @@ pub fn focus_changed(focused: bool) {
 #[derive(Default)]
 struct Updates {
     inbox: Option<app_lib::library::IdleInbox>,
-    revision: Option<(String, u64)>,
+    home_revision: u64,
+    series_revision: Option<(String, u64)>,
     last_refresh: Option<Instant>,
     imported: bool,
     notice: Option<String>,
@@ -58,7 +59,9 @@ impl Updates {
                 self.notice = Some("자동 태그를 반영했어요".into());
             }
         }
-        if app.get_task_index() >= 0
+        // Keep results pending while another library surface is visible.
+        if (!app.get_home_open() && !app.get_can_drop())
+            || app.get_task_index() >= 0
             || app.get_home_loading()
             || app.get_marked_count() > 0
             || !app.global::<AssetActions>().get_message().is_empty()
@@ -72,16 +75,20 @@ impl Updates {
         }
         // Compare only in-memory progress. Reads of the full confirmation list
         // stay off the UI thread and share the same cache as opening Confirm.
-        let series = if app.get_home_open() {
+        let home = app.get_home_open();
+        let series = if home {
             String::new()
         } else {
             app.get_series_id().to_string()
         };
         let revision = editor.inner.analysis_revision(&series);
-        let changed = self
-            .revision
-            .as_ref()
-            .is_some_and(|(previous, n)| *previous == series && *n != revision);
+        let changed = if home {
+            self.home_revision != revision
+        } else {
+            self.series_revision.as_ref().is_some_and(|(previous, n)| {
+                !series.is_empty() && previous == &series && *n != revision
+            })
+        };
         if changed || self.imported {
             if !self.imported
                 && self
@@ -92,28 +99,40 @@ impl Updates {
             }
             if app.get_home_open() {
                 app.global::<crate::Organizer>().invoke_prepare_reviews();
-            } else if self.imported || !series.is_empty() {
+            } else if self.imported || !app.get_series_id().is_empty() {
                 app.invoke_reload_assets();
             }
             self.last_refresh = Some(now);
             self.imported = false;
         }
-        self.revision = Some((series, revision));
+        if home {
+            self.home_revision = revision;
+        } else {
+            self.series_revision = Some((series, revision));
+        }
         imported
     }
 }
 
+fn suspended(app: &Trial) -> bool {
+    !app.get_idle_work()
+        || app.get_private_mode()
+        || app.get_safe_only()
+        || app.get_current() >= 0
+        || app.get_drop_video()
+        || app.get_pick_mode() > 0
+        || app.get_work_enlarged()
+        || app.global::<crate::Comics>().get_page() >= 0
+}
+
 fn idle(app: &Trial) -> bool {
-    (app.get_can_drop() || app.get_home_open())
-        && app.get_idle_work()
-        && !app.get_private_mode()
-        && !app.get_safe_only()
+    (app.get_can_drop() || app.get_home_open() || app.get_comics_open() || app.get_works_open())
+        && !suspended(app)
         && !app.get_loading()
         && !app.get_extending()
         && !app.get_notes_loading()
         && !app.get_memo_pending()
         && !app.get_drop_open()
-        && app.get_current() < 0
         && app.get_hover_video() < 0
         && app.get_peek_id() < 0
         && app.get_pick_mode() < 0
@@ -148,8 +167,13 @@ pub fn attach(
         let mut last = None;
         let mut checked = None;
         let mut automatic = false;
+        let mut retry = Instant::now();
         let mut more = false;
         let mut updates = Updates::default();
+        let mut overview_revision = 0;
+        let mut refreshed = None::<Instant>;
+        let mut restart = 0;
+        let mut revision = 0;
         loop {
             crate::bench::delay(750).await;
             let Some(app) = weak.upgrade() else { break };
@@ -157,27 +181,43 @@ pub fn attach(
                 break;
             }
 
+            let settings = app.global::<crate::Automation>();
+            if restart != settings.get_restart() {
+                restart = settings.get_restart();
+                retry = Instant::now();
+                checked = None;
+                automatic = false;
+            }
+            if revision != settings.get_revision()
+                && !app.get_settings_open()
+                && !app.get_private_mode()
+                && !app.get_safe_only()
+                && !app.get_loading()
+                && app.global::<crate::Organizer>().get_mode().is_empty()
+            {
+                revision = settings.get_revision();
+                app.global::<crate::Organizer>().invoke_updated();
+            }
             let session = app.get_session();
             let cursor = (session, app.get_scroll_position());
             let moved = last.replace(cursor) != Some(cursor);
+            if let Some(owner) = writer() {
+                let hold = suspended(&app);
+                owner.inner.suspend_organizer(hold);
+                let ui = app.global::<crate::Organizer>();
+                if !hold && ui.get_mode() == "overview" && !ui.get_busy() {
+                    let current = owner.inner.analysis_revision("");
+                    if current != overview_revision
+                        && refreshed.is_none_or(|t| t.elapsed() >= Duration::from_secs(5))
+                    {
+                        overview_revision = current;
+                        refreshed = Some(Instant::now());
+                        ui.invoke_refresh_pending();
+                    }
+                }
+            }
             if !idle(&app) {
                 last = None;
-                // Stopping the worker must never toggle the user's persistent
-                // pause flag. It can resume after the next idle transition.
-                if automatic
-                    && (!app.get_idle_work()
-                        || app.get_private_mode()
-                        || app.get_safe_only()
-                        || app.get_current() >= 0
-                        || app.get_drop_video()
-                        || app.get_pick_mode() > 0)
-                {
-                    if let Some(owner) = writer() {
-                        std::thread::spawn(move || owner.inner.stop_organizer());
-                    }
-                    automatic = false;
-                    checked = None;
-                }
                 continue;
             }
             if moved {
@@ -185,15 +225,20 @@ pub fn attach(
             }
             if let Some(owner) = writer() {
                 if updates.poll(&app, &owner) && !automatic {
-                    checked = None;
+                    retry = Instant::now();
                 }
             }
-            // The gallery replaces the session after imports, restores and
-            // manual refreshes. Only the scheduled inbox checks continue.
-            if !more && checked == Some(session) {
+            // Video preparation belongs to Home and Assets only. A long
+            // video queue must not starve the inbox or character worker.
+            let videos_allowed = app.get_can_drop() || app.get_home_open();
+            let prepare = videos_allowed && (more || checked != Some(session));
+            if !prepare && (Instant::now() < retry || (updates.inbox.is_some() && automatic)) {
                 continue;
             }
-            checked = Some(session);
+            retry = Instant::now() + Duration::from_secs(60);
+            if prepare {
+                checked = Some(session);
+            }
             let current = writer();
             drop(app);
             let owner = if let Some(owner) = current {
@@ -215,9 +260,11 @@ pub fn attach(
                 break;
             }
             if !idle(&app) || session != app.get_session() {
+                retry = Instant::now();
                 checked = None;
                 continue;
             }
+            owner.inner.suspend_organizer(false);
             let first = held.replace(Some(owner.clone())).is_none();
             if first && app.get_home_open() {
                 app.global::<crate::Organizer>().invoke_prepare_reviews();
@@ -233,13 +280,35 @@ pub fn attach(
                     });
                 }
             }
+            if !automatic {
+                let (send, recv) = futures_channel::oneshot::channel();
+                let starter = owner.clone();
+                std::thread::spawn(move || {
+                    let _ = send.send(starter.inner.start_idle_organizer());
+                });
+                drop(app);
+                automatic = recv.await.unwrap_or(false);
+            } else {
+                drop(app);
+            }
+            let Some(app) = weak.upgrade() else { break };
+            if !idle(&app) || session != app.get_session() {
+                retry = Instant::now();
+                checked = None;
+                continue;
+            }
             let (send, recv) = futures_channel::oneshot::channel();
             let videos = owner.clone();
             let base = root.clone();
             let setup = updates.inbox.is_none();
             std::thread::spawn(move || {
                 let inbox = setup.then(|| videos.inner.idle_inbox());
-                let result = videos.inner.prepare_idle_video().map(|(id, more)| {
+                let result = if prepare {
+                    videos.inner.prepare_idle_video()
+                } else {
+                    Ok((None, false))
+                }
+                .map(|(id, more)| {
                     let item = id.and_then(|id| crate::library::video_update(&base, &id));
                     (item, more)
                 });
@@ -267,18 +336,6 @@ pub fn attach(
                     item.preparation,
                     item.thumbnail.to_string_lossy().as_ref().into(),
                 );
-            }
-            if !more && !automatic {
-                if !idle(&app) {
-                    checked = None;
-                    continue;
-                }
-                let (send, recv) = futures_channel::oneshot::channel();
-                std::thread::spawn(move || {
-                    let _ = send.send(owner.inner.start_idle_organizer());
-                });
-                drop(app);
-                automatic = recv.await.unwrap_or(false);
             }
         }
     })

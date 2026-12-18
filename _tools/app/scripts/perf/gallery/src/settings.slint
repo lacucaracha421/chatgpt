@@ -2,6 +2,7 @@ import { Graphite, SegmentTrack } from "graphite.slint";
 import { Action } from "controls.slint";
 import { Toggle } from "options.slint";
 import { Comics } from "comics.slint";
+import { ListView } from "std-widgets.slint";
 
 component Heading inherits Rectangle {
     in property <string> label;
@@ -34,6 +35,153 @@ component Choice inherits Setting {
             trigger => {root.choose(i);}
         }
     }
+}
+
+export struct RecognitionRow { id:string, name:string, status:string, reviewed:string, examples:string, wrong:string }
+
+export global Automation {
+    in property <bool> busy;
+    in property <bool> available;
+    in property <bool> enabled;
+    in property <bool> broad;
+    in property <bool> configured;
+    in property <bool> scoring;
+    in property <bool> running;
+    in property <bool> inbox;
+    in property <bool> apply;
+    in property <bool> learning;
+    in property <string> folder;
+    in property <string> latest;
+    in property <string> status;
+    in property <string> progress;
+    in property <string> note;
+    in property <[RecognitionRow]> rows;
+    in property <int> restart;
+    in property <int> revision;
+    callback run(string, string);
+}
+
+component Hint inherits Text {
+    x:0px; height:28px; vertical-alignment:center;
+    color:Graphite.muted; font-size:Graphite.meta; overflow:elide;
+}
+
+component AutomationPanel inherits Rectangle {
+    in property <bool> available;
+    in-out property <bool> idle;
+    in property <bool> safe;
+    in property <[string]> connections;
+    private property <bool> editable: available && !safe;
+    private property <bool> ready: editable && !Automation.busy;
+    private property <int> page;
+    private property <string> series;
+    private property <string> name;
+    private property <bool> confirm;
+    function read() {
+        if !root.editable {return;}
+        if root.page == 3 {Automation.run("series",root.series);}
+        else {Automation.run("read","");}
+    }
+    init => {root.read();}
+    Timer {interval:2s; running:root.ready && root.page == 1 && Automation.running;
+        triggered=>{Automation.run("progress","");}}
+    SegmentTrack {
+        x:0px; y:0px; width:324px; height:34px; framed:true;
+        for title[i] in ["기본", "캐릭터 인식", "자동 태그"]: Action {
+            x:3px + i*106px; y:3px; width:106px; height:28px; label:title; active:i == (root.page == 3 ? 1 : root.page);
+            enabled:i==0 || root.editable; busy:Automation.busy; checkable:true;
+            trigger=>{root.page=i; root.confirm=false; root.read();}
+        }
+    }
+    if root.editable: Action {x:parent.width - 88px; y:1px; width:88px; height:32px;
+        label:"새로고침"; busy:Automation.busy; trigger=>{root.confirm=false;root.read();}}
+    if root.page==0: Rectangle {
+        y:50px; height:parent.height - self.y;
+        Heading {y:0px; label:"백그라운드";}
+        Toggle {y:42px; label:"유휴 시간에 에셋 정리"; enabled:root.available; active:root.available && root.idle; flip=>{root.idle=!root.idle;}}
+        Hint {y:78px; text:!root.available?"에셋을 편집할 수 있는 창에서 사용할 수 있어요.":root.safe?"전연령 필터가 켜져 있어 자동 작업을 쉬고 있어요.":"영상 미리보기를 준비하고 자동 태그 결과 가져오기와 캐릭터 분류를 진행해요.";}
+        Heading {y:130px; label:"자동 동기화";}
+        for title[i] in ["에셋 전송", "서버 수집함", "소미 북마크·진도"]: Setting {y:166px + i*48px; label:title; value:root.connections[i];}
+    }
+    if root.page==1: Rectangle {
+        y:50px; height:parent.height - self.y;
+        Heading {y:0px; label:"자동 분류";}
+        Toggle {y:42px; label:"캐릭터 자동 분석"; hint:!root.idle?"유휴 작업 꺼짐":Automation.status;
+            enabled:root.ready && Automation.available; active:Automation.enabled;
+            flip=>{Automation.run("enabled",Automation.enabled?"off":"on");}}
+        Toggle {y:84px; label:"넓은 폴더 인식"; hint:"상위 폴더 포함";
+            enabled:root.ready && Automation.available; active:Automation.broad;
+            flip=>{Automation.run("broad",Automation.broad?"off":"on");}}
+        Heading {y:144px; label:"학습 인식  ·  S36";}
+        Setting {y:184px; label:"외형 분석";
+            Hint {x:100px; y:10px; width:parent.width - 260px; text:!Automation.configured?"분석 환경 확인 필요":Automation.scoring?"켜짐":"꺼짐";}
+            if Automation.configured && !Automation.scoring: Action {
+                x:parent.width - 70px; width:70px; height:32px; label:"켜기"; enabled:root.ready;
+                trigger=>{Automation.run("scoring","");}}
+            if Automation.scoring || Automation.running: Action {
+                x:parent.width - 148px; width:148px; height:32px; label:Automation.running?"분석 중단":"기존 이미지 분석";
+                enabled:root.ready && (Automation.running || (root.idle && Automation.enabled));
+                trigger=>{Automation.run(Automation.running?"cancel":"backfill","");}}
+        }
+        Hint {y:228px; text:Automation.progress;}
+        Action {x:0px;y:272px;width:190px;height:36px;label:"시리즈별 인식 상태";
+            enabled:root.ready; trigger=>{root.series="";root.page=3;root.read();}}
+        Hint {y:318px; text:"시리즈를 선택하면 캐릭터별 판정 수와 맞음 예시, 오판 수를 볼 수 있어요.";}
+    }
+    if root.page==2: Rectangle {
+        y:50px; height:parent.height - self.y;
+        Heading {y:0px; label:"자동 태그 결과 폴더";}
+        Text {x:0px;y:42px;height:40px;width:parent.width - 204px;vertical-alignment:center;overflow:elide;
+            color:Graphite.ink;font-size:Graphite.label;text:!Automation.inbox?"이 PC의 설정을 읽지 못했어요.":Automation.folder==""?"폴더 미지정":Automation.folder;}
+        Action {x:parent.width - 196px;y:46px;width:94px;height:32px;label:"폴더 선택";enabled:root.ready && Automation.inbox;trigger=>{Automation.run("folder","");}}
+        Action {x:parent.width - 94px;y:46px;width:94px;height:32px;label:"사용 안 함";enabled:root.ready && Automation.folder!="";trigger=>{Automation.run("disable","");}}
+        Toggle {y:96px; label:"가져온 뒤 자동 태그 판단 반영"; enabled:root.ready && Automation.inbox; active:Automation.apply;
+            flip=>{Automation.run("apply",Automation.apply?"off":"on");}}
+        Heading {y:160px;label:"가져오기";}
+        Setting {y:200px; label:"최근 결과"; value:Automation.latest==""?"기록 없음":Automation.latest;}
+        Action {x:0px; y:262px; width:136px; height:36px; label:"지금 태깅"; active:true;enabled:root.ready && Automation.folder!="";trigger=>{Automation.run("tag","");}}
+        Action {x:144px; y:262px; width:148px; height:36px; label:"결과만 가져오기"; enabled:root.ready && Automation.folder!="";trigger=>{Automation.run("import","");}}
+        Hint {y:306px; text:"등록된 태깅 작업이 있으면 실행한 뒤 새 결과를 가져와요.";}
+    }
+    if root.page==3: Rectangle {
+        y:52px;height:parent.height - self.y - 42px;
+        Heading {y:0px;label:root.series==""?"시리즈 선택":root.name;}
+        if root.series!="": Action {x:parent.width - 112px;y:0px;width:112px;height:32px;label:"시리즈 목록";enabled:root.ready;
+            trigger=>{root.series="";root.confirm=false;root.read();}}
+        if root.series!="": Rectangle {
+            y:44px;height:26px;
+            for title[i] in ["캐릭터","상태","판정","맞음 예시","오판 / 허용"]: Hint {
+                x:parent.width * (i==0?0:i==1?0.26:i==2?0.42:i==3?0.62:0.76);text:title;}
+        }
+        if !Automation.busy && Automation.note=="" && Automation.rows.length==0: Hint {y:80px; text:"등록된 항목이 없어요.";}
+        if !Automation.busy: ListView {
+            y:root.series==""?42px:74px;height:parent.height - self.y - (Automation.learning?92px:0px);
+            for row in Automation.rows: Rectangle {
+                height:38px;
+                if root.series=="": Action {
+                    x:0px; y:1px; height:36px;width:parent.width;label:row.name;icon-only:true;
+                    Text {x:8px;width:parent.width - 40px;text:row.name;vertical-alignment:center;color:Graphite.ink;font-size:Graphite.body;overflow:elide;}
+                    Text {x:parent.width - 26px;text:"›";vertical-alignment:center;color:Graphite.muted;}
+                    trigger=>{root.series=row.id;root.name=row.name;root.read();}}
+                if root.series!="": Rectangle {
+                    for field[i] in [row.name,row.status,row.reviewed,row.examples,row.wrong]: Text {
+                        x:parent.width * (i==0?0:i==1?0.26:i==2?0.42:i==3?0.62:0.76);
+                        width:parent.width * (i==0?0.25:i==1?0.15:i==2?0.19:i==3?0.13:0.23);
+                        text:field;color:i==0?Graphite.ink:Graphite.secondary;font-size:Graphite.label;vertical-alignment:center;overflow:elide;}
+                }
+            }
+        }
+        if Automation.learning && root.series!="": Rectangle {
+            y:parent.height - 84px;height:84px;
+            if !root.confirm: Action {x:0px;y:40px;width:208px;height:34px;label:"학습 인식 분류 되돌리기";enabled:root.ready;trigger=>{root.confirm=true;}}
+            if root.confirm: Rectangle {
+                Hint {y:0px;text:"이 시리즈에서 학습 인식이 넣은 미확인 분류만 해제해요. 직접 판정한 항목은 유지해요.";}
+                Action {x:0px;y:40px;width:88px;height:34px;label:"취소";trigger=>{root.confirm=false;}}
+                Action {x:96px;y:40px;width:112px;height:34px;label:"분류 해제";destructive:true;enabled:root.ready;trigger=>{root.confirm=false;Automation.run("clear",root.series);}}
+            }
+        }
+    }
+    if root.editable: Hint {y:parent.height - 42px; text:Automation.busy && !Automation.running && Automation.note==""?"불러오는 중…":Automation.note;}
 }
 
 export component SettingsPage inherits Rectangle {
@@ -160,21 +308,9 @@ export component SettingsPage inherits Rectangle {
                         flip => {root.groups=!root.groups;}
                     }
                 }
-                if root.section == 1: Rectangle {
-                    Heading { y: 0px; label: "백그라운드"; }
-                    Toggle {
-                        y: 44px; label: "유휴 시간에 에셋 정리"; enabled: root.idle-available;
-                        active: root.idle-available && root.idle-work;
-                        flip => {root.idle-work=!root.idle-work;}
-                    }
-                    Text {
-                        y: 82px; x: 0px; text: root.idle-available ? "영상 미리보기를 준비하고 캐릭터를 자동 분류해요." : "에셋을 편집할 수 있는 창에서 사용할 수 있어요.";
-                        color: Graphite.muted; font-size: Graphite.meta;
-                    }
-                    Heading { y: 144px; label: "자동 동기화"; }
-                    Setting { y: 180px; label: "에셋 전송"; value: root.connection(1); }
-                    Setting { y: 228px; label: "서버 수집함"; value: root.connection(2); }
-                    Setting { y: 276px; label: "소미 북마크·진도"; value: root.connection(4); }
+                if root.section == 1: AutomationPanel {
+                    available:root.idle-available; idle <=> root.idle-work; safe:root.safe-only;
+                    connections:[root.connection(1),root.connection(2),root.connection(4)];
                 }
                 if root.section == 2: Rectangle {
                     Heading { y: 0px; label: "화면 효과"; }
