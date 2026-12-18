@@ -742,6 +742,9 @@ pub fn library(app: &Trial, root: PathBuf) {
     library_session(app, root, false);
 }
 
+#[cfg(all(windows, feature = "home-account"))]
+mod lite_clip;
+
 pub fn library_session(app: &Trial, root: PathBuf, interactive: bool) {
     let cache = if interactive {
         super::works::previews::Cache::open(&root)
@@ -757,6 +760,12 @@ pub fn library_session(app: &Trial, root: PathBuf, interactive: bool) {
     };
     #[cfg(not(feature = "home-account"))]
     let writer = None;
+    #[cfg(all(windows, feature = "home-account"))]
+    if interactive && app.get_allow_asset_edit() {
+        if let Err(error) = lite_clip::attach(app, root.clone(), writer.as_ref()) {
+            eprintln!("Lite Clip unavailable: {error}");
+        }
+    }
     crate::index_tree::library(app, root.clone());
     app.set_library(true);
     app.set_library_location(root.to_string_lossy().as_ref().into());
