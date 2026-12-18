@@ -18,6 +18,8 @@ export { ReviewState }
 import { Graphite } from "graphite.slint";
 // Graphite roles for the standalone desktop trial. No browser style engine.
 import { BookRun, VolumeTile } from "book_shelf.slint";
+import { Av, AvRow, AvField, PerformerView } from "performers.slint";
+export { Av, AvRow, AvField }
 import { WorkShelf, WorkTile } from "work_shelf.slint";
 import { WorkDetails, WorkInfo, WorkFact } from "work_details.slint";
 export { WorkTile, WorkInfo, WorkFact, BookRun, VolumeTile }
@@ -257,11 +259,13 @@ export component Trial inherits Window {
         if !work-dialog {return;}
         work-view.reset();
         work-dialog = false;
+        Av.behind = false;
         work-index = -1;
         read-work("");
         keys.focus();
     }
     function leave-works() {
+        Av.clear();
         close-work();
         if !works-open {return;}
         editions.close();
@@ -290,6 +294,7 @@ export component Trial inherits Window {
     }
     public function choose-works(category:int,alphabetic:bool) {
         if private-mode || !works-open || (category == work-category && alphabetic == work-alphabetic) {return;}
+        if category != 4 { Av.clear(); }
         work-category = category;
         work-alphabetic = alphabetic;
         filter-works();
@@ -454,6 +459,7 @@ export component Trial inherits Window {
     out property <bool> release-open: schedule.opened || ReleaseHub.opened;
     public function release-page(books:bool) {
         if private-mode || (!home-open && !works-open) {return;}
+        if Av.shown { Av.clear(); }
         calendar.close-picker();
         shelf.close-menu();
         schedule.close();
@@ -1085,6 +1091,7 @@ export component Trial inherits Window {
         editions.close();
         schedule.close();
         shelf.close-menu();
+        Av.clear();
         close-work();
         confirm-sync = false;
         leave-fullscreen();
@@ -1291,6 +1298,7 @@ export component Trial inherits Window {
         if Board.confirm {Board.confirm = false;return;}
         if board-open { if !private-mode {Board.back();} return; }
         if (find-open) { dismiss-find(); }
+        else if Av.shown {Av.back();keys.focus();}
         else if (work-dialog) {
             if mouse && work-view.model-open && !work-view.enlarged {close-work();}
             else if !work-view.close-cover() {close-work();}
@@ -1372,6 +1380,10 @@ export component Trial inherits Window {
             }
             if (root.catalog-error) { return reject; }
             if (event.text == Key.F8) { root.toggle-privacy(); return accept; }
+            if Av.shown && !root.find-open {
+                if event.text == Key.Escape { root.navigate-back(); }
+                return accept;
+            }
             if root.confirm-sync || root.memo-failed {
                 if event.text == Key.Escape { root.dismiss-memo-prompt(); }
                 return accept;
@@ -1595,7 +1607,7 @@ export component Trial inherits Window {
                     x: parent.width - 66px; width: 54px; text: root.work-counts[item.category]; font-size: Graphite.meta;
                     color: Graphite.muted; horizontal-alignment: right; vertical-alignment: center;
                 }
-                trigger => {editions.close();root.choose-works(item.category,root.work-alphabetic);}
+                trigger => {editions.close();if Av.shown && item.category == 4 {Av.clear();}root.choose-works(item.category,root.work-alphabetic);}
                 shortcut(e) => {shelf.key(e.text)}
             }
             Rectangle { x: 8px; y: 170px; width: parent.width - 16px; height: 1px; background: Graphite.strong; }
@@ -2506,6 +2518,14 @@ export component Trial inherits Window {
         TouchArea { clicked => {root.close-work();} scroll-event(_) => {return accept;} }
         Text {text: "작품 정보를 불러올 수 없어요"; color: Graphite.ink; horizontal-alignment: center; vertical-alignment: center;}
         Action { y: parent.height / 2 + 32px; width: 100px; height: Graphite.row-height; active: true; label: "닫기"; trigger => {root.close-work();} }
+    }
+    if root.works-open && root.work-category == 4 && !root.private-mode && (Av.grid || Av.person != ""): PerformerView {
+        visible: Av.shown;
+        x: root.work-dialog ? 0px : sidebar.width; y: 0px;
+        width: parent.width - self.x; height: parent.height;
+        writable: root.allow-asset-edit;
+        privacy => {root.toggle-privacy();}
+        dismiss => {root.navigate-back();}
     }
     palette := Palette {
         x: 0px; y: 0px; width: root.width; height: root.height;

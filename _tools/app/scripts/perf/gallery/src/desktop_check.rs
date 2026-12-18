@@ -592,6 +592,88 @@ pub fn run(app: &Trial, folder: PathBuf) {
             !app.get_works_loading() && app.get_work_rows().row_count() > 0
         })
         .await;
+        #[cfg(feature = "home-account")]
+        {
+            let av = app.global::<crate::Av>();
+            let previous = (
+                app.get_work_category(),
+                app.get_work_alphabetic(),
+                app.get_allow_asset_edit(),
+            );
+            app.set_allow_asset_edit(true);
+            app.invoke_choose_works(4, false);
+            delay(60).await;
+            capture(app, &folder.join("av-shelf.jpg"));
+            click(app, app.get_view_width() - 357., 26., Left);
+            wait("AV cast index", || av.get_people().row_count() == 2).await;
+            capture(app, &folder.join("av-grid.jpg"));
+            click(app, 300., 202., Left);
+            wait("performer credits", || av.get_films().row_count() == 2).await;
+            capture(app, &folder.join("av-profile.jpg"));
+            av.set_solo(true);
+            av.invoke_filter();
+            assert_eq!(av.get_films().row_count(), 1);
+            click(app, 600., 210., Left);
+            wait("AV package", || {
+                !app.get_work_cover_loading() && av.get_cast().row_count() == 1
+            })
+            .await;
+            assert_eq!(av.get_code(), "TEST-001");
+            let launches = std::rc::Rc::new(std::cell::Cell::new(0));
+            let calls = launches.clone();
+            av.on_open_disc(move || calls.set(calls.get() + 1));
+            click(app, 490., 310., Left);
+            wait("projected disc", || {
+                app.get_work_opening() == 1. && av.invoke_hit(0.75, 0.5, av.get_frame())
+            })
+            .await;
+            capture(app, &folder.join("av-disc.jpg"));
+            click(app, 650., 390., Left);
+            assert_eq!(launches.get(), 1);
+            let position = LogicalPosition::new(650., 390.);
+            window.dispatch_event(WindowEvent::PointerPressed {
+                position,
+                button: Left,
+            });
+            delay(650).await;
+            assert_eq!(launches.get(), 2);
+            window.dispatch_event(WindowEvent::PointerReleased {
+                position,
+                button: Left,
+            });
+            window.dispatch_event(WindowEvent::PointerPressed {
+                position,
+                button: Left,
+            });
+            let position = LogicalPosition::new(676., 390.);
+            window.dispatch_event(WindowEvent::PointerMoved { position });
+            window.dispatch_event(WindowEvent::PointerReleased {
+                position,
+                button: Left,
+            });
+            assert_eq!(launches.get(), 2);
+            app.invoke_navigate_back();
+            if app.get_work_dialog() {
+                app.invoke_navigate_back();
+            }
+            assert!(av.get_shown() && av.get_person() == "alpha");
+            key(Key::F8);
+            assert!(
+                !av.get_shown()
+                    && av.get_people().row_count() == 0
+                    && av.get_profile().id.is_empty()
+            );
+            key(Key::F8);
+            app.set_allow_asset_edit(previous.2);
+            app.invoke_choose_works(previous.0, previous.1);
+            wait("collection after AV", || {
+                !app.get_works_loading() && app.get_work_rows().row_count() > 0
+            })
+            .await;
+            println!(
+                "Performer grid, solo credits, AV case, disc activation, return and privacy passed"
+            );
+        }
         key(Key::Escape);
         assert!(!app.get_works_open());
         println!(

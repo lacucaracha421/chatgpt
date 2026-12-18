@@ -1,3 +1,4 @@
+import { Av, CastLine } from "performers.slint";
 import { VolumeTile, VolumeStrip } from "book_shelf.slint";
 import { Graphite, SegmentTrack } from "graphite.slint";
 import { WorkTile } from "work_shelf.slint";
@@ -321,14 +322,30 @@ export component WorkDetails inherits Rectangle {
                 text: "표지 없음"; color: Graphite.muted; font-size: Graphite.body;
                 horizontal-alignment: center; vertical-alignment: center;
             }
-            TouchArea {
+            hold := Timer {
+                interval: 550ms; running: false;
+                triggered => {
+                    self.running = false;
+                    if drag.pressed && !drag.dragged && drag.over-disc {
+                        drag.followed = true;
+                        Av.open-disc();
+                    }
+                }
+            }
+            drag := TouchArea {
                 enabled: root.has-cover;
+                property <bool> followed;
+                property <bool> started-on-disc;
+                property <bool> over-disc: root.info.kind == "AV" && root.opened && !fold.running
+                    && Av.code != "" && root.turned.width > 0 && Av.hit(
+                        (self.mouse-x - (self.width - stage.art-width)/2) / max(1px,stage.art-width),
+                        (self.mouse-y - (self.height - stage.art-height)/2) / max(1px,stage.art-height),Av.frame);
                 private property <length> start;
                 private property <length> start-y;
                 private property <length> last-x;
 
-                private property <bool> dragged;
-                mouse-cursor: root.can-turn ? self.pressed ? grabbing : grab : pointer;
+                property <bool> dragged;
+                mouse-cursor: over-disc && (!self.pressed || !dragged) ? pointer : root.can-turn ? self.pressed ? grabbing : grab : pointer;
                 accessible-role: button; accessible-label: root.info.title + (root.packaged ? root.opened ? " 케이스 닫기" : " 케이스 열기" : " 표지 확대");
                 accessible-action-default => {if root.packaged {root.toggle-case();} else {root.enlarge();}}
                 pointer-event(e) => {
@@ -337,8 +354,13 @@ export component WorkDetails inherits Rectangle {
                         start-y = self.mouse-y;
                         last-x = start;
                         dragged = false;
-                    } else if e.kind == PointerEventKind.cancel {
-                        dragged = true;
+                        followed = false;
+                        started-on-disc = over-disc;
+                        hold.running = started-on-disc;
+                        if started-on-disc {hold.restart();}
+                    } else {
+                        hold.running = false;
+                        if e.kind == PointerEventKind.cancel {dragged = true;}
                     }
                 }
                 moved => {
@@ -358,7 +380,8 @@ export component WorkDetails inherits Rectangle {
                     }
                 }
                 clicked => {
-                    if dragged {return;}
+                    if dragged || followed {return;}
+                    if started-on-disc && over-disc {Av.open-disc();return;}
                     if !root.packaged && !root.opened {root.enlarge(); return;}
                     if root.opened || (abs(self.mouse-x - self.width/2) <= stage.art-width/2
                         && abs(self.mouse-y - self.height/2) <= stage.art-height/2) {root.toggle-case();}
@@ -502,6 +525,16 @@ export component WorkDetails inherits Rectangle {
                         Path { x: parent.width - 24px; width: 14px; height: 14px; viewbox-width: 16; viewbox-height: 16;
                             stroke: Graphite.muted; stroke-width: 1.4px; fill: transparent; commands: "M6 3L11 8L6 13"; }
                     }
+                    if root.info.kind == "AV" && Av.code != "": Action {
+                        height: 36px; label: Av.link-error ? "다시 열기" : "Jable에서 " + Av.code + " 열기";
+                        icon: "M9 2H14V7 M14 2L7 9 M6 3H2V14H13V10";
+                        trigger => {Av.open-disc();}
+                        shortcut(e) => {root.key(e.text)}
+                    }
+                    if root.info.kind == "AV" && (Av.cast.length > 0 || Av.error != ""): Text {
+                        height: 36px; text: Av.error != "" ? Av.error : "출연 배우"; color: Graphite.muted; font-size: Graphite.label;
+                    }
+                    for actor in Av.cast: CastLine { height: 48px; item: actor; }
                     if root.info.facts.length > (root.original-title ? 1 : 0): Rectangle {
                         height: 62px;
                         Rectangle { y: 16px; height: 1px; background: Graphite.border; }

@@ -733,7 +733,7 @@ pub(super) fn render(
     resolution: u32,
 ) -> Pixels {
     let rotation = Rotation::model(angle, 0., false, angle == 0.);
-    pose(cover, spine, shell, rotation, resolution, 0., None)
+    pose(cover, spine, shell, rotation, resolution, 0., None, None)
 }
 
 pub(super) fn pose(
@@ -744,6 +744,7 @@ pub(super) fn pose(
     resolution: u32,
     opening: f32,
     prints: Option<&Inserts>,
+    hit: Option<&mut Vec<[f32; 2]>>,
 ) -> Pixels {
     if cover.width() == 0 || cover.height() == 0 {
         return cover.clone();
@@ -761,7 +762,10 @@ pub(super) fn pose(
             frame.wrap(half, d, shell, &art.spread, false);
             match shell {
                 Shell::Switch => frame.cartridge(half, -d + 0.005, &art.label),
-                Shell::PlayStation => frame.optical_disc(half, -d + 0.005, &art.label),
+                Shell::PlayStation => {
+                    let visible = opening == 1. && frame.camera.yaw.1 > 0.10;
+                    frame.optical_disc(half, -d + 0.005, &art.label, hit.filter(|_| visible));
+                }
             }
         }
     }

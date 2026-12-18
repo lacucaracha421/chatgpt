@@ -79,6 +79,16 @@ impl MemoEditor {
                 lib.resolve_av_person_profile_conflict(id, arg, data == true)
                     .map_err(|_| SAVE)?;
             }
+            "discard-merge" => {
+                let state = lib.av_person_profile_state(id).map_err(|_| READ)?;
+                if !state["mergeConflicts"]
+                    .as_array()
+                    .is_some_and(|items| items.iter().any(|item| item["operationId"] == arg))
+                {
+                    return Err(SAVE);
+                }
+                lib.discard_av_people_merge(arg).map_err(|_| SAVE)?;
+            }
             "merge-check" => {
                 let read = |id: &str| lib.refresh_av_person_profile_state(id).map_err(|_| ONLINE);
                 let a = read(id)?;
@@ -94,7 +104,7 @@ impl MemoEditor {
             }
             "merge" => {
                 let rev = |i: usize| data[i]["entityRevision"].as_i64().ok_or(SAVE);
-                if data[0]["id"] != id || data[1]["id"] != arg {
+                if data[0]["personId"] != id || data[1]["personId"] != arg {
                     return Err(SAVE);
                 }
                 lib.merge_av_people(id, arg, rev(0)?, rev(1)?)

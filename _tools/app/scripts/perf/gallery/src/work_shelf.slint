@@ -1,3 +1,4 @@
+import { Av } from "performers.slint";
 import { BookRun, VolumeTile, MangaRows } from "book_shelf.slint";
 import { Graphite, SegmentTrack } from "graphite.slint";
 import { Action, ScrollRail } from "controls.slint";
@@ -304,7 +305,7 @@ export component WorkShelf inherits Rectangle {
             }
         }
         if root.compact: Rectangle {
-            x: 12px; width: min(282px, root.width - 274px - root.modes-width); height: 34px;
+            x: 12px; width: min(282px, root.width - (root.category == 4 ? 350px : 274px) - root.modes-width); height: 34px;
             private property <length> step: (self.width - 2px) / root.categories.length;
             SegmentTrack { width: parent.width; }
             for kind[i] in root.categories: Action {
@@ -313,6 +314,13 @@ export component WorkShelf inherits Rectangle {
                 trigger => { if root.category != kind { root.filter(kind); } }
                 shortcut(e) => { root.shortcut(e) }
             }
+        }
+        if root.category == 4 && Av.available: Action {
+            x: root.width - root.modes-width - 329px; width: 72px; height: Graphite.tool-height;
+            label: "배우"; enabled: root.ready;
+            icon: "M11 5 A3 3 0 1 1 5 5 A3 3 0 1 1 11 5 M2 14 C2 8 14 8 14 14";
+            trigger => { root.close-menu(); Av.browse(); }
+            shortcut(e) => {root.shortcut(e)}
         }
         SegmentTrack { x: root.width - 249px - root.modes-width; y: 9px; width: root.modes-width; height: 34px; }
         if root.category == 1: Rectangle {

@@ -390,6 +390,8 @@ pub fn attach(
     });
     #[cfg(feature = "home-account")]
     {
+        let get = library.clone();
+        crate::performers::attach(app, library.root.clone(), move || (get.writer)());
         let edits = library.clone();
         let weak = app.as_weak();
         app.global::<crate::Comics>().on_persist(move |key, saved| {

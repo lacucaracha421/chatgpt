@@ -78,6 +78,22 @@ fn read_catalog(root: Option<&Path>, include_av: bool) -> Result<Vec<Work>, Stri
             subtitle:format!("2026 · {author}"),facts,
             description:"섬과 도시를 오가는 작은 열차. 어느 날 도착한 편지 한 통이 오래된 여행의 기억을 불러온다.".into()});
     }
+    if include_av {
+        for i in 1..=3 {
+            rows.push(Work {
+                kind: "AV".into(),
+                id: format!("sample-film-{i}"),
+                title: format!("테스트 작품 {i}"),
+                facts: vec![("품번".into(), format!("TEST-00{i}"))],
+                subtitle: String::new(),
+                volumes: Vec::new(),
+                prints: Default::default(),
+                owned_platform: String::new(),
+                has_spine: false,
+                description: String::new(),
+            });
+        }
+    }
     Ok(rows)
 }
 
@@ -738,6 +754,26 @@ fn bind_turn(app: &Trial, state: Rc<RefCell<State>>) {
         spine: Option<Pixels>,
         cancel: Cancel,
     }
+    let disc = Arc::new(Mutex::new(Vec::<[f32; 2]>::new()));
+    let region = disc.clone();
+    app.global::<crate::Av>().on_hit(move |x, y, _| {
+        // A projected circle is convex. Test the actual on-screen rim, including perspective.
+        let points = region.lock().unwrap();
+        if points.is_empty() {
+            return false;
+        }
+        let mut sign = 0.;
+        for (a, b) in points.iter().zip(points.iter().cycle().skip(1)) {
+            let side = (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]);
+            if sign * side < 0. {
+                return false;
+            }
+            if side != 0. {
+                sign = side.signum();
+            }
+        }
+        sign != 0.
+    });
     let latest = Arc::new(Mutex::new(None::<Turn>));
     let queue = latest.clone();
     let (wake, rx) = mpsc::sync_channel::<()>(1);
@@ -753,6 +789,7 @@ fn bind_turn(app: &Trial, state: Rc<RefCell<State>>) {
             let Some(spine) = frame.spine.as_ref() else {
                 continue;
             };
+            let mut rim = Vec::new();
             let view = if frame.manga {
                 game_case::book(
                     &frame.cover,
@@ -772,6 +809,7 @@ fn bind_turn(app: &Trial, state: Rc<RefCell<State>>) {
                     CASE_RESOLUTION,
                     frame.opening,
                     frame.inserts.get(),
+                    Some(&mut rim),
                 )
             };
             // A drag can start while only a small shelf preview is ready.
@@ -784,12 +822,16 @@ fn bind_turn(app: &Trial, state: Rc<RefCell<State>>) {
             };
             let nominal = (CASE_RESOLUTION as f32 / ratio.max(1.)).max(8.) as u32;
             let scale = view.height() as f32 / nominal as f32;
+            let region = disc.clone();
             let _ = weak.upgrade_in_event_loop(move |app| {
                 if !frame.cancel.load(Ordering::Relaxed)
                     && app.get_work_dialog()
                     && !app.get_private_mode()
                     && !app.get_work_straight()
                 {
+                    *region.lock().unwrap() = rim;
+                    let av = app.global::<crate::Av>();
+                    av.set_frame(av.get_frame().wrapping_add(1));
                     app.set_work_turn_scale(scale);
                     app.set_work_turned(Image::from_rgba8(view));
                 }
@@ -842,6 +884,24 @@ fn bind_turn(app: &Trial, state: Rc<RefCell<State>>) {
 pub fn attach(app: &Trial, root: Option<PathBuf>, cache: Option<previews::Cache>) {
     let state = Rc::new(RefCell::new(State::default()));
     bind_turn(app, state.clone());
+    let weak = app.as_weak();
+    let list = state.clone();
+    app.global::<crate::Av>().on_film(move |id| {
+        let app = weak.unwrap();
+        if app.get_private_mode() || !app.get_works_open() || app.get_work_category() != 4 {
+            return;
+        }
+        let data = list.borrow();
+        let index = data
+            .filtered
+            .iter()
+            .position(|&i| data.works[i].id == id.as_str());
+        drop(data);
+        if let Some(index) = index {
+            app.global::<crate::Av>().set_behind(true);
+            app.invoke_show_work(index as i32, "".into());
+        }
+    });
     bookcase::attach(app, root.clone(), state.clone(), cache.clone());
     case_sound::attach(app, state.clone());
     let schedule = state.clone();
@@ -995,6 +1055,11 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, cache: Option<previews::Cache>
         let app = weak.unwrap();
         let mut data = state.borrow_mut();
         data.detail.store(true, Ordering::Relaxed);
+        let av = app.global::<crate::Av>();
+        av.set_code(Default::default());
+        av.set_work(Default::default());
+        av.set_cast(Default::default());
+        av.set_link_error(false);
         data.current_book = None;
         data.shelves.detail(&app, None);
         data.inserts = Default::default();
@@ -1011,6 +1076,16 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, cache: Option<previews::Cache>
         if index >= 0 {
             if let Some(&i) = data.filtered.get(index as usize) {
                 let work = data.works[i].clone();
+                if work.kind == "AV" && app.get_work_category() == 4 {
+                    av.set_work(work.id.as_str().into());
+                    av.invoke_load();
+                    #[cfg(feature = "home-account")]
+                    if let Some((_, code)) = work.facts.iter().find(|(key, _)| key == "품번") {
+                        if app_lib::av_disc_url(code).is_some() {
+                            av.set_code(code.as_str().into());
+                        }
+                    }
+                }
                 data.select_work(&app, &work);
                 present(&app, &work, &data, &data.dates, &large, ticket);
             } else {

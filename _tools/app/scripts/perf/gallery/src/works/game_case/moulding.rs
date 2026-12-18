@@ -340,7 +340,13 @@ impl<'a> Frame<'a> {
         }
     }
 
-    pub(super) fn optical_disc(&mut self, half: f32, floor: f32, label: &'a Pixels) {
+    pub(super) fn optical_disc(
+        &mut self,
+        half: f32,
+        floor: f32,
+        label: &'a Pixels,
+        hit: Option<&mut Vec<[f32; 2]>>,
+    ) {
         let r = (half * 0.89).min(0.36);
         let z = floor + 0.001;
         let center = [0., 0.];
@@ -381,6 +387,12 @@ impl<'a> Frame<'a> {
         );
         let bottom = self.circle(center, r, z + 0.010);
         let top = self.circle(center, r, z + 0.017);
+        if let Some(hit) = hit {
+            hit.extend(
+                top.iter()
+                    .map(|v| [v.x / self.width as f32, v.y / self.height as f32]),
+            );
+        }
         self.connect(&bottom, &top);
         self.face(&top, Surface::Solid([179., 195., 212.]));
         self.round(center, r * 0.994, z + 0.0174, [52., 55., 64.]);

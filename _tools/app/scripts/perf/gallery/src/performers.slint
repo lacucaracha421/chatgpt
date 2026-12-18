@@ -1,0 +1,366 @@
+import { Graphite, SegmentTrack } from "graphite.slint";
+import { Action, ScrollRail } from "controls.slint";
+
+export struct AvRow { id:string, title:string, sub:string, info:string, art:image, marked:bool }
+export struct AvField { key:string, label:string, value:string, overridden:bool, reset:bool }
+
+export global Av {
+    in-out property <bool> available;
+    in-out property <bool> grid;
+    in-out property <bool> behind;
+    in-out property <string> person;
+    out property <bool> shown: !behind && (grid || person != "");
+    in-out property <string> work;
+    in-out property <string> code;
+    in-out property <int> frame;
+    in-out property <bool> link-error;
+    pure callback hit(float,float,int) -> bool;
+    callback open-disc();
+    in-out property <[AvRow]> cast;
+    in-out property <[AvRow]> people;
+    in-out property <[AvRow]> films;
+    in-out property <[AvRow]> related;
+    in-out property <[AvRow]> options;
+    in-out property <[AvField]> fields;
+    in-out property <AvRow> profile;
+    in-out property <string> memo;
+    in-out property <string> draft;
+    in-out property <string> labels;
+    in-out property <string> stats;
+    in-out property <string> status;
+    in-out property <string> conflict;
+    in-out property <bool> overwrite;
+    in-out property <string> failed-merge;
+    in-out property <bool> editable;
+    in-out property <bool> mergeable;
+    in-out property <bool> links;
+    in-out property <bool> solo;
+    in-out property <bool> busy;
+    in-out property <string> error;
+    in-out property <string> query;
+    in-out property <int> sort;
+    in-out property <bool> ascending;
+    in-out property <bool> stars;
+    in-out property <string> modal;
+    in-out property <string> target;
+    in-out property <string> notice;
+    in-out property <image> preview;
+    in-out property <float> size: 0.65;
+    in-out property <float> cx: 0.5;
+    in-out property <float> cy: 0.5;
+    callback load();
+    callback filter();
+    callback pick(string);
+    callback film(string);
+    callback act(string,string);
+    callback clear();
+    callback back();
+    public function browse() { grid = true; load(); }
+}
+
+component Caption inherits Text {
+    color: Graphite.muted; font-size: Graphite.label; vertical-alignment: center; overflow: elide;
+}
+component Name inherits Caption {
+    color: Graphite.ink; font-size: Graphite.body; font-weight: 600;
+}
+component Portrait inherits Rectangle {
+    in property <image> photo;
+    background: Graphite.raised; border-radius: min(self.width,self.height)/2; clip: true;
+    if root.photo.width > 0: Image { width:100%; height:100%; source: root.photo; image-fit: cover; }
+    if root.photo.width == 0: Path {
+        width: parent.width * 0.60; height: self.width; viewbox-width: 32; viewbox-height: 32;
+        fill: Graphite.faint; commands: "M22 10 A6 6 0 1 1 10 10 A6 6 0 1 1 22 10 M4 29 C4 15 28 15 28 29 Z";
+    }
+}
+export component CastLine inherits Action {
+    in property <AvRow> item;
+    label: item.title; icon-only: true;
+    trigger => { Av.pick(root.item.id); }
+    Portrait {x: 5px; width: 36px; height: 36px; photo: root.item.art;}
+    Name {x: 52px; width: parent.width - 108px; text: root.item.title;}
+    Caption {x: parent.width - 55px; width: 48px; horizontal-alignment:right; text: root.item.info;}
+}
+component Input inherits Rectangle {
+    in-out property <string> value;
+    in property <string> hint;
+    in property <bool> enabled:true;
+    in property <bool> multi;
+    clip:true;
+    callback edit();
+    background: Graphite.surface; border-radius: Graphite.control-radius;
+    border-width: 1px; border-color: field.has-focus ? Graphite.focus : Graphite.strong;
+    if root.value == "": Caption { x: 10px; width: parent.width - 20px; text: root.hint; }
+    field := TextInput {
+        enabled:root.enabled; text <=> root.value; x:10px; width: parent.width - 20px; height: parent.height - 8px;
+        color:Graphite.ink; font-size: Graphite.body; single-line: !root.multi;
+        wrap: root.multi ? char-wrap : no-wrap; vertical-alignment: root.multi ? top : center;
+        accessible-label: root.hint; selection-background-color: Graphite.accent; selection-foreground-color: Graphite.on-accent;
+        edited => {root.edit();}
+    }
+}
+
+component Cards inherits Rectangle {
+    in property <[AvRow]> items;
+    in property <bool> films;
+    in property <int> density: 7;
+    private property <int> cols: max(2,min(floor((self.width - 32px)/128px),round((self.width - 32px)/1110px * density)));
+    private property <length> step: (self.width - 32px) / cols;
+    private property <length> line: (films ? min(270px,step * 1.38) : min(148px,step - 26px)) + 86px;
+    private property <length> limit: max(0px,ceil(items.length/cols)*line + 18px - self.height);
+    private property <length> scroll;
+    private property <length> offset: clamp(scroll,0px,limit);
+    private property <int> first: floor(offset/line)*cols;
+    private property <int> count: min(max(0,items.length - first),(ceil(self.height/line)+1)*cols);
+    public function reset() {scroll=0px;}
+    clip: true;
+    TouchArea {
+        scroll-event(e) => {root.scroll=clamp(root.offset - e.delta-y,0px,root.limit); return accept;}
+        for i in root.count: Action {
+            private property <AvRow> item: root.items[root.first+i];
+            x: 16px + mod(i,root.cols)*root.step;
+            y: 8px + floor((root.first+i)/root.cols)*root.line - root.offset;
+            width: root.step; height: root.line - 4px;
+            label: item.title; icon-only: true;
+            trigger => { if root.films {Av.film(self.item.id);} else {Av.pick(self.item.id);} }
+            if !root.films: Portrait {
+                y: 8px; width: root.line - 86px; height: self.width; photo: parent.item.art;
+            }
+            if root.films: Rectangle {
+                property <image> cover:parent.item.art;
+                y: 8px; width: parent.width - 14px; height: root.line - 86px;
+                Image {width:100%;height:100%;source:parent.cover;image-fit:contain;vertical-alignment:bottom;}
+                if parent.item.art.width == 0: Caption {text:"표지 없음";horizontal-alignment:center;}
+            }
+            Name { x:6px; y:root.line - 73px; height:23px; width:parent.width - 12px;
+                text: (!root.films && parent.item.marked ? "★ " : "") + parent.item.title; horizontal-alignment:center; }
+            Caption { x:6px; y:root.line - 50px; height:20px; width:parent.width - 12px;
+                text: parent.item.sub; horizontal-alignment:center; }
+            Caption { x:6px; y:root.line - 30px; height:19px; width:parent.width - 12px;
+                text: parent.item.info; horizontal-alignment:center; font-size:Graphite.meta; }
+        }
+    }
+    if root.limit > 0px: ScrollRail {
+        x: parent.width - self.width; offset:root.offset; limit:root.limit;
+        hint: (root.first + 1) + " / " + root.items.length;
+        jump(v) => {root.scroll=v;} wheel(d) => {root.scroll=clamp(root.offset - d,0px,root.limit);}
+    }
+    if root.items.length == 0 && !Av.busy && Av.error == "": Caption {
+        horizontal-alignment:center; text: root.films ? "조건에 맞는 작품이 없어요" : "표시할 배우가 없어요";
+    }
+}
+
+component SidePanel inherits Rectangle {
+    in property <bool> writable;
+    background: Graphite.panel; clip:true;
+    private property <length> limit: max(0px,body.height + 34px - self.height);
+    private property <length> scroll;
+    private property <length> offset: clamp(scroll,0px,limit);
+    TouchArea {
+        scroll-event(e) => {root.scroll=clamp(root.offset - e.delta-y,0px,root.limit);return accept;}
+        body := VerticalLayout {
+            x: 20px; y: 16px - root.offset; width: parent.width - 40px; height:self.preferred-height; spacing: 5px;
+            Rectangle {
+                height:148px;
+                Portrait {width:144px; height:144px; photo: Av.profile.art;}
+            }
+            Name {height:28px; font-size:19px; horizontal-alignment:center; text:Av.profile.title;}
+            if Av.profile.sub != "": Caption {height:21px; horizontal-alignment:center; text:Av.profile.sub;}
+            if root.writable: HorizontalLayout {
+                height:32px; spacing:4px;
+                Action {label:Av.profile.marked ? "★ 즐겨찾기" : "☆ 즐겨찾기"; active:Av.profile.marked;
+                    trigger=>{Av.act("favorite",Av.profile.marked ? "0" : "1");}}
+                Action {label:"사진 변경"; trigger=>{Av.act("photos","");}}
+            }
+            Rectangle {height:12px;Rectangle {height:1px; background:Graphite.strong;}}
+            if Av.profile.info!="": Text {
+                height:self.preferred-height + 6px; text: Av.profile.info; color:Graphite.secondary; font-size:Graphite.label; wrap:char-wrap;
+            }
+            Caption {height:22px; text:Av.stats;}
+            if Av.status != "": Caption {height:24px; text: Av.status;}
+            if Av.links: Action { height:32px;label:"관련 링크";trigger=>{Av.act("links","");} }
+            if root.writable: HorizontalLayout {
+                height:32px; spacing:4px;
+                if Av.editable: Action {label:"프로필 편집";trigger=>{Av.act("edit","");}}
+                Action {label:"StashDB";trigger=>{Av.act("provider","");}}
+                if Av.mergeable: Action {label:"배우 합치기";trigger=>{Av.act("merge-list","");}}
+            }
+            if root.writable && Av.failed-merge!="": Action {
+                height:32px; label:"실패한 합치기 요청 버리기"; trigger=>{Av.act("discard-merge",Av.failed-merge);}
+            }
+            if root.writable && Av.conflict!="": HorizontalLayout {
+                height:32px;
+                Action {label:"서버 값 사용"; trigger=>{Av.act("resolve","0");}}
+                if Av.overwrite: Action {label:"내 변경 적용"; trigger=>{Av.act("resolve","1");}}
+            }
+            Rectangle {
+                height:32px;
+                Name {x:0px; text:"메모";}
+                if root.writable: Action {x:parent.width - 60px; width:60px; label: Av.memo=="" ? "추가" : "수정";
+                    trigger=>{Av.notice="";Av.draft=Av.memo;Av.modal="memo";}}
+            }
+            Text {height:self.preferred-height + 6px; text: Av.memo=="" ? "메모 없음" : Av.memo; wrap:char-wrap; color:Graphite.muted; font-size:Graphite.label;}
+            if Av.related.length>0: Name {height:32px;text:"자주 함께 나온 배우";}
+            for actor in Av.related: CastLine {height:46px; item:actor;}
+            if Av.labels!="": Name {height:30px;text:"레이블";}
+            if Av.labels!="": Text {height:self.preferred-height; text:Av.labels; wrap:char-wrap; color:Graphite.muted; font-size:Graphite.label;}
+        }
+    }
+    if root.limit>0px: ScrollRail {
+        x:parent.width - self.width; limit:root.limit; offset:root.offset; hint:"프로필";
+        jump(v)=>{root.scroll=v;} wheel(d)=>{root.scroll=clamp(root.offset - d,0px,root.limit);}
+    }
+}
+
+component PhotoCrop inherits Rectangle {
+    background:Graphite.bg; clip:true;
+    private property <float> ratio: Av.preview.width/max(1,Av.preview.height);
+    picture := Image {
+        source:Av.preview; width:min(parent.width,parent.height*root.ratio); height:self.width/max(0.01,root.ratio);
+        if Av.modal=="crop": Rectangle {
+            width:min(parent.width,parent.height)*Av.size; height:self.width;
+            x:clamp(Av.cx*parent.width - self.width/2,0px,parent.width - self.width);
+            y:clamp(Av.cy*parent.height - self.height/2,0px,parent.height - self.height);
+            border-width:2px; border-color: white; border-radius:self.width/2;
+        }
+        TouchArea {
+            enabled:Av.modal=="crop";
+            function move() {Av.cx=clamp(self.mouse-x / self.width,0,1);Av.cy=clamp(self.mouse-y / self.height,0,1);}
+            pointer-event(e)=>{if e.kind==PointerEventKind.down {self.move();}}
+            moved=>{if self.pressed {self.move();}}
+            scroll-event(e)=>{Av.size=clamp(Av.size + e.delta-y/1300px,0.08,1);return accept;}
+        }
+    }
+}
+component Editor inherits Rectangle {
+    background:#00000092;
+    TouchArea {scroll-event(e)=>{return accept;}}
+    private property <bool> photo: Av.modal=="crop" || Av.modal=="use-photo" || Av.modal=="use-commons";
+    private property <bool> list: Av.modal=="photos" || Av.modal=="merge-list" || Av.modal=="provider" || Av.modal=="links";
+    private property <bool> fields: Av.modal=="fields";
+    private property <string> title: fields ? "프로필 편집" : Av.modal=="memo" ? "메모" : Av.modal=="provider" ? "StashDB" :
+        Av.modal=="merge" || Av.modal=="merge-list" ? "다른 배우와 합치기" : Av.modal=="links" ? "관련 링크" : "프로필 사진";
+    Rectangle {
+        width:min(536px,parent.width - 40px);
+        height:min(parent.height - 42px, Av.modal=="memo" ? 360px : Av.modal=="merge" || Av.modal=="unlink" || Av.modal=="remove-photo" ? 258px : 650px);
+        background:Graphite.panel; border-color:Graphite.strong; border-width:1px; border-radius:Graphite.control-radius;
+        Name {x:20px;y:12px;height:32px;text:root.title;font-size:Graphite.heading;}
+        if Av.modal=="memo": Input {
+            x:20px;y:58px;width:parent.width - 40px;height:parent.height - 152px;
+            value <=> Av.draft; hint:"배우 메모";multi:true;
+        }
+        if root.photo: PhotoCrop {x:20px;y:54px;width:parent.width - 40px;height:parent.height - 188px;}
+        if root.fields || root.list: Rectangle {
+            property <length> current: self.scroll;
+            x:16px;y:56px;width:parent.width - 32px;height:parent.height - 156px;clip:true;
+            private property <length> limit:max(0px,(root.fields ? Av.fields.length*42px : Av.options.length*48px) - self.height);
+            private property <length> scroll;
+            changed limit=>{scroll=0px;}
+            TouchArea {
+                property <length> shift: parent.current;
+                scroll-event(e)=>{parent.scroll=clamp(parent.scroll - e.delta-y,0px,parent.limit);return accept;}
+                if root.fields: Rectangle {
+                    height:Av.fields.length * 42px;
+                    y:0px - parent.shift;
+                    for f[i] in Av.fields: Rectangle {
+                        y:i*42px; height:40px;
+                        Caption {x:5px; width:112px;text:f.label;}
+                        Input { x:120px;width:parent.width - 212px;height:34px;hint:f.label; value:f.value;enabled:!f.reset;
+                            edit=>{f.value=self.value;}}
+                        if f.overridden: Action {x:parent.width - 88px;width:74px;height:32px;label:f.reset ? "취소" : "원본 복원";
+                            trigger=>{f.reset=!f.reset;}}
+                    }
+                }
+                if root.list: Rectangle {
+                    height:Av.options.length * 48px;
+                    y:0px - parent.shift;
+                    for option[i] in Av.options: Action {
+                        y:i*48px;height:46px;x:0px;width:parent.width - 15px;
+                        label:option.title;icon-only:true;
+                        trigger=>{Av.act(option.info,option.id);}
+                        if option.art.width>0: Portrait {x:4px; width:38px; height:38px;photo:option.art;}
+                        Name {x:option.art.width>0 ? 52px : 6px; y:option.sub=="" ? 10px : 2px; height:24px;
+                            width:parent.width - self.x - 5px;text:option.title;}
+                        Caption {x:option.art.width>0 ? 52px : 6px; y:24px;height:20px;
+                            width:parent.width - self.x - 5px;text:option.sub;font-size:Graphite.meta;}
+                    }
+                }
+            }
+            if self.limit>0px: ScrollRail {
+                x:parent.width - self.width;limit:parent.limit;offset:parent.scroll;hint:root.title;
+                jump(v)=>{parent.scroll=v;}wheel(d)=>{parent.scroll=clamp(parent.scroll - d,0px,parent.limit);}
+            }
+        }
+        Text {
+            x:20px; width:parent.width - 40px; y:root.list || root.fields || Av.modal=="memo" ? parent.height - 96px : parent.height - 125px;
+            height:root.list || root.fields || Av.modal=="memo" ? 40px : 66px;wrap:char-wrap;vertical-alignment:center;
+            text:Av.error!="" ? Av.error : Av.busy ? "처리 중…" : Av.notice; color:Av.error!="" ? Graphite.danger : Graphite.secondary; font-size:Graphite.label;
+        }
+        Action {x:parent.width - (root.list ? 104px : 200px); y:parent.height - 50px; width:88px; height:34px;
+            label:root.list ? "닫기" : "취소";trigger=>{Av.back();}}
+        if !root.list: Action {
+            x:parent.width - 104px; y:parent.height - 50px;width:88px;height:34px;
+            label:Av.modal=="merge" ? "합치기" : Av.modal=="unlink" ? "연결 해제" : Av.modal=="remove-photo" ? "삭제" : "저장";
+            active:true; busy:Av.busy;
+            trigger=>{Av.act(Av.modal,Av.modal=="memo" ? Av.draft : Av.target);}
+        }
+    }
+}
+
+export component PerformerView inherits FocusScope {
+    in property <bool> writable;
+    callback dismiss();
+    callback privacy();
+    key-pressed(e) => {
+        if e.text == Key.F8 {root.privacy(); return accept;}
+        if e.text == Key.Escape {root.dismiss();return accept;}
+        return reject;
+    }
+    Rectangle {background: Graphite.bg;}
+    private property <bool> page: Av.person!="";
+    private property <int> density: 7;
+    TouchArea {scroll-event(e)=>{return accept;}}
+    Rectangle {
+        y:0px; height:Graphite.title-height;
+        WindowMoveArea {}
+        Action {x:12px; width:36px; height:32px; icon-only:true; label:"뒤로"; icon:"M10 3L5 8L10 13";trigger=>{root.dismiss();}}
+        Name {x:56px;width:parent.width - 252px;font-size:Graphite.heading; text:root.page ? Av.profile.title : "배우  " + Av.people.length;}
+        Rectangle {y:parent.height - 1px; height:1px; background:Graphite.border;}
+    }
+    if Av.grid: Rectangle {
+        visible:!root.page;
+        y:Graphite.title-height; height:parent.height - self.y;
+        Input {x:20px; y:14px; height:34px; width:max(96px,min(252px,parent.width - 557px));
+            hint:"배우 이름 검색";value <=> Av.query;edit=>{Av.filter();people.reset();}}
+        Action {x:parent.width - 521px;y:14px;height:34px;width:95px;label:"즐겨찾기";active:Av.stars;
+            trigger=>{Av.stars=!Av.stars;Av.filter();people.reset();}}
+        SegmentTrack {x:parent.width - 419px;y:14px;height:34px;width:354px;}
+        for name[i] in ["작품 수","이름","나이","키","컵","최근작"]: Action {
+            x:parent.width - 416px + i*58px;y:17px;width:58px;height:28px;active:Av.sort==i;label:name;
+            trigger=>{Av.sort=i;Av.ascending=i==1;Av.filter();people.reset();}
+        }
+        Action {x:parent.width - 59px;y:14px;width:38px;height:34px;icon-only:true;label:Av.ascending ? "오름차순" : "내림차순";
+            icon:Av.ascending ? "M8 14V2 M3 7L8 2L13 7" : "M8 2V14 M3 9L8 14L13 9";
+            trigger=>{Av.ascending=!Av.ascending;Av.filter();people.reset();}}
+        people := Cards { y:64px;height:parent.height - self.y;items:Av.people;}
+    }
+    if root.page && Av.profile.id==Av.person: Rectangle {
+        y:Graphite.title-height; height:parent.height - self.y;
+        side := SidePanel { x:0px; width:clamp(parent.width * 0.29,282px,346px); writable:root.writable; }
+        Rectangle {
+            x:side.width; width:parent.width - self.x;
+            Name {x:22px;y:14px;height:34px; text:"작품  " + Av.films.length;}
+            Action {x:parent.width - 198px;y:14px;height:34px;width:96px;label:"단독 출연";active:Av.solo;
+                trigger=>{Av.solo=!Av.solo;Av.filter();films.reset();}}
+            for name[i] in ["−","+"]: Action {x:parent.width - 92px + i*36px;y:14px;height:34px;width:34px;label:name;
+                trigger=>{root.density=clamp(root.density + (i==0 ? 1 : -1),5,12);}}
+            films := Cards {y:64px;height:parent.height - self.y;items:Av.films;films:true;density:root.density;}
+        }
+    }
+    if Av.modal=="" && (Av.busy || Av.error!=""): Rectangle {
+        y:parent.height - 50px;height:40px;width:min(parent.width - 40px,488px);
+        background: Graphite.raised; border-radius:Graphite.control-radius;
+        Caption {horizontal-alignment:center;text:Av.error!="" ? Av.error : "불러오는 중…";}
+    }
+    if Av.modal!="": Editor {}
+}

@@ -16,6 +16,8 @@ use home::board;
 mod artist_data;
 mod artists;
 mod asset_actions;
+#[cfg(feature = "home-account")]
+mod performers;
 mod captions;
 mod desktop_check;
 mod details;
@@ -61,7 +63,7 @@ use slint::ComponentHandle;
 use std::path::PathBuf;
 mod scenario;
 
-slint::slint! { #[edition = "1.19"] export { Automation, RecognitionRow, Comics, ComicLink, ComicTile, VideoControls, CharacterLink, Promotion, PromotionTile, Discovery, DiscoveryTile, Organizer, OrganizeOption, StyleImage, Recovery, RecoveryRow, Similarity, TrashHub, TrashItem, SeriesHub, SeriesCard, SeriesOption, ArtistHub, ViewerActions, ViewerLine, AssetActions, Management, Transfer, Metadata, InspectorData, WorkLink, Board, NoteUI, NoteTask, NoteTile, NoteScope, Finance, FinanceRow, Trial, ReviewState, AlbumCard, MangaPick, Tile, Day, Detail, Folder, TreeRow, IndexTree, Group, Facts, MatchRow, PostImage, TagChip, TagFilter, CalendarDay, DayPreview, AttentionRow, ReleaseRow, ReleaseHub, ReleaseCard, BookRun, VolumeTile, WorkTile, WorkInfo, WorkFact, MonthView, HomeAction } from "src/ui.slint"; }
+slint::slint! { #[edition = "1.19"] export { Av, AvRow, AvField, Automation, RecognitionRow, Comics, ComicLink, ComicTile, VideoControls, CharacterLink, Promotion, PromotionTile, Discovery, DiscoveryTile, Organizer, OrganizeOption, StyleImage, Recovery, RecoveryRow, Similarity, TrashHub, TrashItem, SeriesHub, SeriesCard, SeriesOption, ArtistHub, ViewerActions, ViewerLine, AssetActions, Management, Transfer, Metadata, InspectorData, WorkLink, Board, NoteUI, NoteTask, NoteTile, NoteScope, Finance, FinanceRow, Trial, ReviewState, AlbumCard, MangaPick, Tile, Day, Detail, Folder, TreeRow, IndexTree, Group, Facts, MatchRow, PostImage, TagChip, TagFilter, CalendarDay, DayPreview, AttentionRow, ReleaseRow, ReleaseHub, ReleaseCard, BookRun, VolumeTile, WorkTile, WorkInfo, WorkFact, MonthView, HomeAction } from "src/ui.slint"; }
 
 fn main() -> Result<(), slint::PlatformError> {
     let mut args = std::env::args_os().skip(1).peekable();

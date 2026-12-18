@@ -7,7 +7,7 @@ publish = false
 [features]
 default = ["baseline"]
 baseline = ["dep:tao", "dep:wry"]
-native = ["dep:rayon", "dep:swash", "dep:webbrowser", "dep:serde_json", "dep:lite-image", "dep:lite-player", "dep:glow", "dep:chrono", "dep:rusqlite", "dep:url", "image/png", "image/webp", "dep:slint", "dep:futures-channel", "dep:i-slint-core", "fixtures"]
+native = ["dep:base64", "dep:rayon", "dep:swash", "dep:webbrowser", "dep:serde_json", "dep:lite-image", "dep:lite-player", "dep:glow", "dep:chrono", "dep:rusqlite", "dep:url", "image/png", "image/webp", "dep:slint", "dep:futures-channel", "dep:i-slint-core", "fixtures"]
 fixtures = ["dep:image"]
 home-account = ["native", "dep:lakomics", "dep:drag", "dep:qrcodegen", "dep:rfd"]
 
@@ -32,6 +32,7 @@ glow = { version = "0.18", optional = true }
 lite-player = { path = "crates/lite-player", optional = true }
 
 [dependencies]
+base64 = { version = "0.22.1", optional = true }
 rfd = { version = "0.16.1", optional = true, default-features = false }
 qrcodegen = { version = "1.8", optional = true }
 rayon = { version = "1.12", optional = true }
