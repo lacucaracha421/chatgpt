@@ -129,41 +129,7 @@ impl<I: Send + Sync + 'static> ImageLoader<usize, I> {
             0,
             move |key| {
                 let raw = read(*key)?;
-                let reader = reader(&raw)?;
-                let jpeg = reader.format() == Some(image::ImageFormat::Jpeg);
-                let mut decoder = reader
-                    .into_decoder()
-                    .map_err(|e| format!("디코더 초기화 실패: {e}"))?;
-                let orientation = checked_orientation(&mut decoder)?;
-                if orientation == Orientation::NoTransforms {
-                    let (w, h) = decoder.dimensions();
-                    let size = w as usize * h as usize * 4;
-                    if decoder.color_type() == ColorType::Rgba8 {
-                        let mut output = allocate(w, h);
-                        let bytes = output.as_mut();
-                        if bytes.len() != size {
-                            return Err("이미지 버퍼 크기 불일치".into());
-                        }
-                        decoder
-                            .read_image(bytes)
-                            .map_err(|e| format!("이미지 디코딩 실패: {e}"))?;
-                        return Ok((output, size));
-                    }
-                    if jpeg && decoder.color_type() == ColorType::Rgb8 {
-                        if let Some(output) = jpeg_rgba(&raw, w, h, &allocate) {
-                            return Ok((output, size));
-                        }
-                    }
-                }
-                let rgba = oriented_rgba(decoder, orientation)?;
-                let mut output = allocate(rgba.width(), rgba.height());
-                let bytes = output.as_mut();
-                let size = bytes.len();
-                if size != rgba.as_raw().len() {
-                    return Err("이미지 버퍼 크기 불일치".into());
-                }
-                bytes.copy_from_slice(rgba.as_raw());
-                Ok((output, size))
+                decode_rgba(&raw, image::Limits::default(), u32::MAX, &allocate)
             },
             move |key, _| notify(*key),
         )
@@ -364,6 +330,60 @@ fn reader(raw: &[u8]) -> Result<ImageReader<Cursor<&[u8]>>, String> {
     ImageReader::new(Cursor::new(raw))
         .with_guessed_format()
         .map_err(|e| format!("포맷 감지 실패: {e}"))
+}
+
+/// Decode a still image for direct upload, respecting the host's input and display limits.
+pub fn decode_rgba<I: AsMut<[u8]>>(
+    raw: &[u8],
+    mut limits: image::Limits,
+    edge: u32,
+    allocate: impl Fn(u32, u32) -> I,
+) -> Result<(I, usize), String> {
+    let mut reader = reader(raw)?;
+    reader.limits(limits.clone());
+    let jpeg = reader.format() == Some(image::ImageFormat::Jpeg);
+    let mut decoder = reader
+        .into_decoder()
+        .map_err(|e| format!("디코더 초기화 실패: {e}"))?;
+    limits
+        .reserve(decoder.total_bytes())
+        .map_err(|e| e.to_string())?;
+    let orientation = checked_orientation(&mut decoder)?;
+    let (w, h) = decoder.dimensions();
+    if orientation == Orientation::NoTransforms && w.max(h) <= edge {
+        let size = w as usize * h as usize * 4;
+        if decoder.color_type() == ColorType::Rgba8 {
+            let mut output = allocate(w, h);
+            let bytes = output.as_mut();
+            if bytes.len() != size {
+                return Err("이미지 버퍼 크기 불일치".into());
+            }
+            decoder
+                .read_image(bytes)
+                .map_err(|e| format!("이미지 디코딩 실패: {e}"))?;
+            return Ok((output, size));
+        }
+        if jpeg && decoder.color_type() == ColorType::Rgb8 {
+            if let Some(output) = jpeg_rgba(raw, w, h, &allocate) {
+                return Ok((output, size));
+            }
+        }
+    }
+    let rgba = if w.max(h) > edge {
+        let mut image = DynamicImage::from_decoder(decoder).map_err(|e| e.to_string())?;
+        image.apply_orientation(orientation);
+        image.thumbnail(edge, edge).into_rgba8()
+    } else {
+        oriented_rgba(decoder, orientation)?
+    };
+    let mut output = allocate(rgba.width(), rgba.height());
+    let bytes = output.as_mut();
+    let size = bytes.len();
+    if size != rgba.as_raw().len() {
+        return Err("이미지 버퍼 크기 불일치".into());
+    }
+    bytes.copy_from_slice(rgba.as_raw());
+    Ok((output, size))
 }
 
 /// Decode an ordinary JPEG directly into a reader's bounded display buffer.

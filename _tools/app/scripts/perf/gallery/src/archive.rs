@@ -436,13 +436,14 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
     let session = Rc::new(RefCell::new(Session::default()));
     let ui = app.global::<Archive>();
     ui.set_available(true);
-    media(app, root.clone(), session.clone());
+    let covers_queue = media(app, root.clone(), session.clone());
     let weak = app.as_weak();
     ui.on_request(move |op, index, value| {
         let app = weak.unwrap();
         let ui = app.global::<Archive>();
         let mut s = session.borrow_mut();
         if op == "close" {
+            covers_queue.clear();
             s.revision.fetch_add(1, Ordering::Relaxed);
             s.media.fetch_add(1, Ordering::Relaxed);
             s.page = Page::default();
@@ -594,6 +595,7 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
             reveal_folder,
         };
         let root = root.clone();
+        covers_queue.clear();
         let ticket = s.revision.fetch_add(1, Ordering::Relaxed) + 1;
         let state = session.clone();
         let weak = app.as_weak();
@@ -687,18 +689,100 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
     });
 }
 
-fn media(app: &Trial, root: PathBuf, state: Rc<RefCell<Session>>) {
-    let pool = Arc::new(
-        rayon::ThreadPoolBuilder::new()
-            .num_threads(3)
-            .build()
-            .unwrap(),
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct FrameKey {
+    revision: i32,
+    index: usize,
+    id: String,
+}
+
+type Images = lite_image::ImageLoader<FrameKey, Pixels>;
+type History = std::sync::mpsc::Sender<(String, Option<i64>, bool)>;
+
+// The grid and the viewer have separate queues so a folder full of videos
+// cannot delay a full-size picture. Never put pixels into the event queue.
+fn image_loader(
+    app: &Trial,
+    budget_mb: usize,
+    workers: usize,
+    decode: impl Fn(&str) -> Result<Pixels, String> + Send + Sync + 'static,
+    present: impl Fn(&Archive, &FrameKey, &Images) + Send + Sync + 'static,
+) -> Arc<Images> {
+    let weak = app.as_weak();
+    let present = Arc::new(present);
+    Arc::new_cyclic(|loader: &std::sync::Weak<Images>| {
+        let loader = loader.clone();
+        Images::with_decoder(
+            budget_mb,
+            workers,
+            move |key: &FrameKey| {
+                let pixels = decode(&key.id)?;
+                let size = pixels.as_bytes().len();
+                Ok((pixels, size))
+            },
+            move |key| {
+                let loader = loader.clone();
+                let key = key.clone();
+                let present = present.clone();
+                let _ = weak.upgrade_in_event_loop(move |app| {
+                    let ui = app.global::<Archive>();
+                    if !ui.get_opened()
+                        || app.get_private_mode()
+                        || ui.get_revision() != key.revision
+                    {
+                        return;
+                    }
+                    if let Some(loader) = loader.upgrade() {
+                        present(&ui, &key, &loader);
+                    }
+                });
+            },
+        )
+    })
+}
+
+fn present_picture(ui: &Archive, key: &FrameKey, images: &Images, history: &History) {
+    if ui.get_current() != key.index as i32 || ui.get_original().size().width > 0 {
+        return;
+    }
+    match images.lookup(key) {
+        lite_image::ImageLookup::Ready(pixels) => {
+            ui.set_original(Image::from_rgba8((*pixels).clone()));
+            let _ = history.send((key.id.clone(), None, true));
+        }
+        lite_image::ImageLookup::Error(_) => {
+            ui.set_error(true);
+            images.evict(key);
+        }
+        lite_image::ImageLookup::Loading => {}
+    }
+}
+
+fn media(app: &Trial, root: PathBuf, state: Rc<RefCell<Session>>) -> Arc<Images> {
+    let path = root.clone();
+    let covers = image_loader(
+        app,
+        16,
+        6,
+        move |id| {
+            let bytes = api::load_or_generate_thumbnail(&path, id)?;
+            crate::works::decode_image(&bytes, 320, false).ok_or_else(|| "thumbnail".into())
+        },
+        |ui, key, covers| {
+            let model = ui.get_tiles();
+            if let (Some(mut row), lite_image::ImageLookup::Ready(pixels)) =
+                (model.row_data(key.index), covers.lookup(key))
+            {
+                row.cover = Image::from_rgba8((*pixels).clone());
+                model.set_row_data(key.index, row);
+            }
+            // The model now owns the buffer. A failed cover may retry on a later visit.
+            covers.evict(key);
+        },
     );
     let snapshot = state.clone();
-    let path = root.clone();
     let weak = app.as_weak();
-    let visible = Arc::new(AtomicUsize::new(0));
-    let workers = pool.clone();
+    let queue = covers.clone();
     app.global::<Archive>().on_range(move |first, end| {
         let app = weak.unwrap();
         let ui = app.global::<Archive>();
@@ -706,45 +790,19 @@ fn media(app: &Trial, root: PathBuf, state: Rc<RefCell<Session>>) {
             return;
         }
         let s = snapshot.borrow();
-        let batch = visible.fetch_add(1, Ordering::Relaxed) + 1;
         let tiles = ui.get_tiles();
+        let mut needed = Vec::new();
         for i in first.max(0) as usize..(end as usize).min(s.page.rows.len()) {
-            if !tiles.row_data(i).is_some_and(|t| t.cover.size().width == 0) {
-                continue;
-            }
-            let id = s.page.rows[i].cover.clone();
-            if id.is_empty() {
-                continue;
-            }
-            let weak = app.as_weak();
-            let path = path.clone();
-            let seen = visible.clone();
-            let generation = s.revision.clone();
-            let ticket = generation.load(Ordering::Relaxed);
-            workers.spawn(move || {
-                if batch != seen.load(Ordering::Relaxed)
-                    || ticket != generation.load(Ordering::Relaxed)
-                {
-                    return;
-                }
-                let Some(pixels) = api::load_or_generate_thumbnail(&path, &id)
-                    .ok()
-                    .and_then(|b| crate::works::decode_image(&b, 320, false))
-                else {
-                    return;
-                };
-                let _ = weak.upgrade_in_event_loop(move |app| {
-                    if ticket != generation.load(Ordering::Relaxed) || app.get_private_mode() {
-                        return;
-                    }
-                    let model = app.global::<Archive>().get_tiles();
-                    if let Some(mut row) = model.row_data(i) {
-                        row.cover = Image::from_rgba8(pixels);
-                        model.set_row_data(i, row);
-                    }
+            let id = &s.page.rows[i].cover;
+            if !id.is_empty() && tiles.row_data(i).is_some_and(|t| t.cover.size().width == 0) {
+                needed.push(FrameKey {
+                    revision: ui.get_revision(),
+                    index: i,
+                    id: id.clone(),
                 });
-            });
+            }
         }
+        queue.request(None, &needed);
     });
     let log = root.clone();
     let (tx, rx) = std::sync::mpsc::channel::<(String, Option<i64>, bool)>();
@@ -756,6 +814,15 @@ fn media(app: &Trial, root: PathBuf, state: Rc<RefCell<Session>>) {
         }
     });
     let weak = app.as_weak();
+    let path = root.clone();
+    let history = tx.clone();
+    let pictures = image_loader(
+        app,
+        128,
+        2,
+        move |id| read_picture(&path, id),
+        move |ui, key, images| present_picture(ui, key, images, &history),
+    );
     let view = rayon::ThreadPoolBuilder::new()
         .num_threads(2)
         .build()
@@ -796,6 +863,7 @@ fn media(app: &Trial, root: PathBuf, state: Rc<RefCell<Session>>) {
         ui.set_error(false);
         ui.set_resume_at(0);
         if index < 0 || app.get_private_mode() || !ui.get_opened() {
+            pictures.clear();
             return;
         }
         let Some(row) = s
@@ -807,18 +875,45 @@ fn media(app: &Trial, root: PathBuf, state: Rc<RefCell<Session>>) {
             return;
         };
         let id = row.id.clone();
-        let root = root.clone();
-        let weak = app.as_weak();
-        let tx = tx.clone();
-        let video = row.video;
         let resume = row.resume;
         ui.set_current(index);
         ui.set_cursor(index);
+        if !row.video {
+            let revision = ui.get_revision();
+            let key = FrameKey {
+                revision,
+                index: index as usize,
+                id,
+            };
+            let direction = if prev > index { -1 } else { 1 };
+            let nearby: Vec<_> = [direction, -direction, 2 * direction]
+                .into_iter()
+                .filter_map(|offset| {
+                    let index = (index + offset) as usize;
+                    let row = s.page.rows.get(index)?;
+                    (!row.video && row.folder.is_none()).then(|| FrameKey {
+                        revision,
+                        index,
+                        id: row.id.clone(),
+                    })
+                })
+                .collect();
+            pictures.request(Some(key.clone()), &nearby);
+            present_picture(&ui, &key, &pictures, &tx);
+            return;
+        }
+        pictures.request(None, &[]);
+        let root = root.clone();
+        let weak = app.as_weak();
+        let tx = tx.clone();
         view.spawn(move || {
             if ticket != epoch.load(Ordering::Relaxed) {
                 return;
             }
-            let result = read_media(&root, &id, video);
+            let path = api::resolve_item_open_path(&root, &id)
+                .ok()
+                .and_then(|path| PathBuf::from(path).canonicalize().ok())
+                .and_then(|path| crate::drop_preview::video_path(&path));
             let _ = weak.upgrade_in_event_loop(move |app| {
                 let ui = app.global::<Archive>();
                 if ticket != epoch.load(Ordering::Relaxed)
@@ -827,43 +922,37 @@ fn media(app: &Trial, root: PathBuf, state: Rc<RefCell<Session>>) {
                 {
                     return;
                 }
-                match result {
-                    Some(Media::Picture(pixels)) => ui.set_original(Image::from_rgba8(pixels)),
-                    Some(Media::Video(path)) if app.get_can_play_drop() => {
-                        ui.set_resume_at(resume as i32);
-                        app.invoke_play_drop_video(path.into());
-                    }
-                    _ => {
-                        ui.set_error(true);
-                        return;
-                    }
-                }
+                let Some(path) = path.filter(|_| app.get_can_play_drop()) else {
+                    ui.set_error(true);
+                    return;
+                };
+                ui.set_resume_at(resume as i32);
+                app.invoke_play_drop_video(path.into());
                 let _ = tx.send((id, None, true));
             });
         });
     });
+    covers
 }
 
-enum Media {
-    Picture(Pixels),
-    Video(String),
-}
-fn read_media(root: &Path, id: &str, video: bool) -> Option<Media> {
-    if video {
-        let path = PathBuf::from(api::resolve_item_open_path(root, id).ok()?)
-            .canonicalize()
-            .ok()?;
-        return crate::drop_preview::video_path(&path).map(Media::Video);
+fn read_picture(root: &Path, id: &str) -> Result<Pixels, String> {
+    const LIMIT: u64 = 128 * 1024 * 1024;
+    let (media, kind) = api::resolve_item_media(root, id)?;
+    if kind != "image" || media.length > LIMIT {
+        return Err("unsupported archive image".into());
     }
-    let (media, kind) = api::resolve_item_media(root, id).ok()?;
-    if kind != "image" || media.length > 128 * 1024 * 1024 {
-        return None;
-    }
-    let mut bytes = Vec::new();
+    let mut bytes = Vec::with_capacity(media.length as usize);
     media
         .file
-        .take(128 * 1024 * 1024)
+        .take(LIMIT)
         .read_to_end(&mut bytes)
-        .ok()?;
-    crate::works::decode_image(&bytes, 4096, false).map(Media::Picture)
+        .map_err(|e| e.to_string())?;
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(LIMIT);
+    limits.max_image_width = Some(16384);
+    limits.max_image_height = Some(16384);
+    let (pixels, _) = lite_image::decode_rgba(&bytes, limits, 4096, |w, h| {
+        crate::loader::Original(Pixels::new(w, h))
+    })?;
+    Ok(pixels.0)
 }
