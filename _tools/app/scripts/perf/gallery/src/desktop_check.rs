@@ -220,6 +220,11 @@ pub fn run(app: &Trial, folder: PathBuf) {
             assert!(app.get_searching());
             window.dispatch_event(WindowEvent::KeyPressed { text: text.into() });
         };
+        assert!(app.get_home_open());
+        wait("startup Home", || app.get_home_previews().row_count() == 9).await;
+        capture(app, &folder.join("startup.jpg"));
+        click(app, 65., 114., Left);
+        assert!(!app.get_home_open());
         wait("tiles", || app.get_thumb_decodes() >= 83).await;
         if std::env::var_os("LAKOMICS_COMPARE_PC").is_some() {
             compare(app, &folder).await;
@@ -1349,6 +1354,8 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert!(!app.get_home_open() && app.get_area() == 0 && app.get_total() == 1008);
         println!("Home, saved date viewer, calendar return and privacy passed");
         #[cfg(feature = "home-account")]
+        archive_check(app, &folder).await;
+        #[cfg(feature = "home-account")]
         {
             use crate::{Board, Finance, NoteUI};
             let b = app.global::<Board>();
@@ -2129,4 +2136,90 @@ pub fn run(app: &Trial, folder: PathBuf) {
         app.hide().unwrap();
     })
     .unwrap();
+}
+
+#[cfg(feature = "home-account")]
+async fn archive_check(app: &Trial, folder: &std::path::Path) {
+    use app_lib::archive as db;
+    let lib = folder.join("archive-test");
+    let media = folder.join("external");
+    fs::create_dir_all(media.join("여행")).unwrap();
+    for (i, name) in [
+        "여행/산책",
+        "정원",
+        "여름",
+        "바다",
+        "건축",
+        "풍경",
+        "낮",
+        "풍경 2",
+    ]
+    .iter()
+    .enumerate()
+    {
+        fs::write(media.join(format!("{name}.jpg")), media::PAIRS[i].1).unwrap();
+    }
+    #[cfg(windows)]
+    fs::copy(
+        std::env::current_exe()
+            .unwrap()
+            .with_file_name("gallery-clip.mp4"),
+        media.join("영상.mp4"),
+    )
+    .unwrap();
+    let mut conn = db::open_archive_db(&lib).unwrap();
+    let root = db::add_root(&conn, &media, Some("사진과 영상")).unwrap();
+    db::scan_root(&mut conn, &root.id).unwrap();
+    crate::archive::attach(app, lib, std::rc::Rc::new(|| None));
+    let ui = app.global::<crate::Archive>();
+    click(app, 180., 114., PointerEventButton::Left);
+    wait("archive folders and covers", || {
+        ui.get_opened()
+            && ui.get_tiles().row_count() >= 8
+            && ui
+                .get_tiles()
+                .iter()
+                .filter(|r| !r.video)
+                .all(|r| r.cover.size().width > 0)
+    })
+    .await;
+    capture(app, &folder.join("archive.jpg"));
+    assert!(ui.get_tiles().row_data(0).unwrap().folder);
+    ui.invoke_request("folder".into(), 0, Default::default());
+    wait("nested archive", || !ui.get_busy() && ui.get_total() == 1).await;
+    ui.invoke_request("favorite".into(), 0, Default::default());
+    wait("archive favorite", || {
+        !ui.get_busy() && ui.get_tiles().row_data(0).unwrap().favorite
+    })
+    .await;
+    ui.invoke_request("tags".into(), 0, "산책".into());
+    wait("archive tags", || {
+        !ui.get_busy() && ui.get_tiles().row_data(0).unwrap().tags == "산책"
+    })
+    .await;
+    click(app, 290., 166., PointerEventButton::Left);
+    wait("archive original", || ui.get_original().size().width > 0).await;
+    capture(app, &folder.join("archive-image.jpg"));
+    press(app, Key::Escape);
+    assert_eq!(ui.get_current(), -1);
+    press(app, Key::Escape);
+    wait("archive back", || !ui.get_busy() && ui.get_total() > 1).await;
+    #[cfg(windows)]
+    {
+        let idx = ui.get_tiles().iter().position(|r| r.video).unwrap();
+        ui.invoke_view(idx as i32);
+        wait("archive video", || {
+            app.get_archive_video() && app.get_frame_number() > 0
+        })
+        .await;
+        capture(app, &folder.join("archive-video.jpg"));
+    }
+    press(app, Key::F8);
+    assert!(app.get_private_mode() && ui.get_tiles().row_count() == 0 && ui.get_current() == -1);
+    press(app, Key::F8);
+    wait("archive restore", || !ui.get_busy() && ui.get_total() > 1).await;
+    click(app, 65., 114., PointerEventButton::Left);
+    assert!(!ui.get_opened());
+    assert!(media.join("여행/산책.jpg").exists());
+    println!("Archive folders, favorites, tags, viewer, back and privacy passed");
 }

@@ -68,13 +68,15 @@ export struct Day {
 }
 
 import { Action, Toolbar, ScrollRail } from "controls.slint";
+import { Archive, ArchiveNav, ArchiveTile, ArchivePage, ArchiveIndex, ArchiveViewer } from "archive.slint";
+export { Archive, ArchiveNav, ArchiveTile }
 import { ViewerControls, VideoControls } from "viewer_controls.slint";
 export { VideoControls }
 
 export component Trial inherits Window {
     no-frame: true;
     resize-border-width: self.maximized || VideoControls.expanded ? 0px : 5px;
-    title: library && !allow-asset-edit ? "Lakomics    /    에셋    ·    읽기 전용" : "Lakomics    /    에셋    ·    Rust";
+    title: home-open ? "Lakomics    /    홈    ·    Rust" : Archive.opened ? "Lakomics    /    서고    ·    Rust" : library && !allow-asset-edit ? "Lakomics    /    에셋    ·    읽기 전용" : "Lakomics    /    에셋    ·    Rust";
     preferred-width: 1280px;
     preferred-height: 800px;
     min-width: 960px;
@@ -90,7 +92,7 @@ export component Trial inherits Window {
     in property <bool> can-play-drop;
     in-out property <bool> drop-video;
     callback play-drop-video(string);
-    out property <bool> can-drop: cleanup-page == 0 && !settings-open && !server-panel && !more-menu && !Promotion.open && !Discovery.open && Organizer.mode == "" && SeriesHub.dialog == "" && menu-index < 0 && !options-open && Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && AssetActions.op == "" && !comics-open && !works-open && !work-dialog && !home-open && !find-open && !private-mode && !loading && !catalog-error && current < 0 && !drop-open;
+    out property <bool> can-drop: cleanup-page == 0 && !settings-open && !server-panel && !more-menu && !Promotion.open && !Discovery.open && Organizer.mode == "" && SeriesHub.dialog == "" && menu-index < 0 && !options-open && Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && AssetActions.op == "" && !Archive.opened && !comics-open && !works-open && !work-dialog && !home-open && !find-open && !private-mode && !loading && !catalog-error && current < 0 && !drop-open;
     changed can-drop => { if (!can-drop) { hover-drop = false; } }
     public function begin-drop() {
         cancel-peek();
@@ -182,10 +184,25 @@ export component Trial inherits Window {
     private property <length> menu-x;
     private property <length> menu-y;
     private property <bool> strip-on: true;
+    out property <bool> archive-video: Archive.opened && Archive.current >= 0 && Archive.tiles[Archive.current].video;
+    public function show-archive() {
+        if !Archive.available || private-mode || current >= 0 || drop-open || Archive.opened {return;}
+        dismiss-find(); leave-home(); leave-comics(); leave-works();
+        cancel-peek(); toolbar.cancel-search(); options-open = false; menu-index = -1;
+        Archive.opened = true;
+        Archive.request("load",-1,""); keys.focus();
+    }
+    function leave-archive() {
+        if !Archive.opened {return;}
+        archive-page.reset();
+        Archive.request("close",-1,""); Archive.opened = false;
+        keys.focus();
+    }
     out property <bool> comics-open;
     public function show-comics() {
         if private-mode || loading || catalog-error || current >= 0 || drop-open {return;}
         dismiss-find();
+        leave-archive();
         if comics-open {return;}
         leave-works(); leave-home(); cancel-peek(); toolbar.cancel-search();
         options-open = false; menu-index = -1; comics-open = true;
@@ -279,6 +296,7 @@ export component Trial inherits Window {
     public function show-works() {
         if (private-mode || loading || catalog-error || current >= 0 || drop-open) {return;}
         dismiss-find();
+        leave-archive();
         leave-comics();
         if works-open && !works-failed && !collection-dates-failed {return;}
         close-work();
@@ -315,7 +333,7 @@ export component Trial inherits Window {
     public function show-board() {
         if private-mode || loading || current >= 0 || catalog-error || drop-open {return;}
         if board-open {Board.back(); return;}
-        board-from = comics-open ? 4 : works-open ? 2 : home-open ? 0 : 1;
+        board-from = Archive.opened ? 5 : comics-open ? 4 : works-open ? 2 : home-open ? 0 : 1;
         show-home("");
         board-open = true;
         keys.focus();
@@ -329,6 +347,7 @@ export component Trial inherits Window {
         else if destination == 1 {leave-home();}
         else if destination == 2 {show-works();}
         else if destination == 4 {show-comics();}
+        else if destination == 5 {show-archive();}
         else if destination == 3 {leave-home(); open-find();}
         else {show-home("");}
     }
@@ -486,6 +505,7 @@ export component Trial inherits Window {
         toolbar.cancel-search();
         options-open = false;
         menu-index = -1;
+        leave-archive();
         leave-comics();
         leave-works();
         close-extra();
@@ -542,7 +562,7 @@ export component Trial inherits Window {
     out property <bool> overview-open: indexed && group-id == "";
     in property <int> displayed-area;
     in property <string> displayed-group;
-    private property <bool> grid-visible: (!safe-only || displayed-safe) && !comics-open && !works-open && !home-open && !post-mode && !overview-open && area == displayed-area && group-id == displayed-group;
+    private property <bool> grid-visible: (!safe-only || displayed-safe) && !Archive.opened && !comics-open && !works-open && !home-open && !post-mode && !overview-open && area == displayed-area && group-id == displayed-group;
     callback request-places();
     callback filter-places(string);
     callback load-covers(bool, int, int);
@@ -652,7 +672,7 @@ export component Trial inherits Window {
     in property <int> facts-owner: -1;
     in property <bool> facts-failed;
     in property <bool> copied;
-    out property <int> facts-index: !comics-open && !works-open && !home-open && info-open && reveal-info && !loading ? info-index : -1;
+    out property <int> facts-index: !Archive.opened && !comics-open && !works-open && !home-open && info-open && reveal-info && !loading ? info-index : -1;
     callback read-facts(int);
     callback copy-source();
     changed facts-index => {
@@ -695,6 +715,7 @@ export component Trial inherits Window {
         if kind == 5 && key == "settings" {show-settings();return;}
         if kind == 5 && (key == "similarity" || key == "trash") {show-cleanup(key=="trash" ? 3 : 1);return;}
         if kind == 5 && key == "comics" {show-comics();return;}
+        leave-archive();
         leave-comics();
         if (kind == 5 && key == "works") {show-works();return;}
         leave-works();
@@ -768,6 +789,7 @@ export component Trial inherits Window {
     }
     public function navigate(target: int) {
         if (private-mode || loading || current >= 0 || (places-loading && area == target)) { return; }
+        leave-archive();
         leave-comics();
         leave-works();
         leave-home();
@@ -1097,7 +1119,12 @@ export component Trial inherits Window {
         confirm-sync = false;
         leave-fullscreen();
         preview-epoch+=1;
+        if Archive.opened {
+            archive-page.reset();
+            if !private-mode {Archive.request("close",-1,"");}
+        }
         private-mode = !private-mode;
+        if Archive.opened && !private-mode {Archive.request("load",-1,"");}
         if board-open && private-mode {
             Board.confirm = false;
             if !Board.dirty && !Board.busy {
@@ -1129,7 +1156,7 @@ export component Trial inherits Window {
     }
     public function open-at(index: int) {
         pending-next = false;
-        if (!comics-open && !works-open && !work-dialog && !home-open && !overview-open && index >= 0 && index < total && !loading && !catalog-error) {
+        if (!Archive.opened && !comics-open && !works-open && !work-dialog && !home-open && !overview-open && index >= 0 && index < total && !loading && !catalog-error) {
             leave-fullscreen();
             scroll-to(scroll-position);
             cancel-peek();
@@ -1174,7 +1201,7 @@ export component Trial inherits Window {
     private property <bool> keyboard-peek;
     private property <length> anchor-x;
     private property <length> anchor-y;
-    private property <bool> can-peek: cleanup-page == 0 && !settings-open && !server-panel && !more-menu && !Promotion.open && !Discovery.open && Organizer.mode == "" && SeriesHub.dialog == "" && Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && AssetActions.op == "" && !comics-open && !works-open && !work-dialog && !home-open && !find-open && !overview-open && current < 0 && !private-mode && !drop-open && !loading && !catalog-error && !options-open && menu-index < 0;
+    private property <bool> can-peek: cleanup-page == 0 && !settings-open && !server-panel && !more-menu && !Promotion.open && !Discovery.open && Organizer.mode == "" && SeriesHub.dialog == "" && Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && AssetActions.op == "" && !Archive.opened && !comics-open && !works-open && !work-dialog && !home-open && !find-open && !overview-open && current < 0 && !private-mode && !drop-open && !loading && !catalog-error && !options-open && menu-index < 0;
     out property <bool> peeking: can-peek && peek-id >= 0 && peek-image.width > 0;
     callback peek(int);
     changed can-peek => { if (!can-peek) { cancel-peek(); } }
@@ -1305,6 +1332,10 @@ export component Trial inherits Window {
             else if !work-view.close-cover() {close-work();}
         }
         else if ReleaseHub.opened {editions.back();}
+        else if Archive.opened {
+            if !private-mode && !archive-page.back() {leave-archive();}
+            keys.focus();
+        }
         else if comics-open {
             if !private-mode && !manga-reader.back() && !comics-view.back() {leave-comics();}
             keys.focus();
@@ -1420,6 +1451,10 @@ export component Trial inherits Window {
             if root.memo-open || root.cards-open {
                 if event.text == Key.Escape {root.navigate-back();}
                 return accept;
+            }
+            if Archive.opened {
+                if root.private-mode {return accept;}
+                return archive-page.key(event);
             }
             if (event.modifiers.control && (event.text == "q" || event.text == "Q")) {
                 root.open-find();
@@ -1568,6 +1603,7 @@ export component Trial inherits Window {
         x: 0px; y: 0px; height: root.height; counts: root.private-mode ? [] : root.sidebar-counts;
         active: root.folder-id == "" && !root.favorite && root.query == "" && root.tag-filters.length == 0; available: !root.private-mode; loading: root.loading;
         area: root.area;
+        archive: Archive.opened; archive-available: Archive.available;
         home: root.home-open; works: root.works-open; comics: root.comics-open; notes: root.board-open;
         memos => {root.show-board();}
         server-enabled: root.server-enabled;
@@ -1578,16 +1614,21 @@ export component Trial inherits Window {
         if root.board-open && !root.private-mode && Board.ready: NoteIndex {}
         workspace(index) => {
             editions.close();
-            if root.board-open {root.board-navigate(index == 3 ? 4 : index);}
+            if root.board-open {root.board-navigate(index >= 3 ? index + 1 : index);}
+            else if index == 4 {root.show-archive();}
             else if index == 3 {root.show-comics();}
             else if index == 2 {root.show-works();}
             else if index == 0 {root.show-home("");}
+            else if Archive.opened {root.leave-archive();}
             else if root.comics-open {root.leave-comics();}
             else if root.works-open {root.leave-works();}
             else if root.home-open {root.leave-home();}
             else {root.reset();}
         }
         navigate(i) => { root.navigate(i); }
+        if Archive.opened && !root.private-mode: ArchiveIndex {
+            focus-page => {keys.focus();}
+        }
         if root.comics-open && !root.private-mode: ComicIndex {}
         if root.works-open && !root.private-mode: Rectangle {
             Text {x: 20px; y: 2px; height: 28px; text: "분류"; font-size: Graphite.caption; font-weight: 600; color: Graphite.muted; vertical-alignment: center;}
@@ -1651,7 +1692,7 @@ export component Trial inherits Window {
         }
         search => { root.open-find(); } all => { root.reset(); } toggled => { keys.focus(); }
         group-index := GroupIndex {
-            visible: !root.comics-open && !root.works-open && !root.home-open && root.indexed && !root.private-mode && !sidebar.collapsed;
+            visible: !Archive.opened && !root.comics-open && !root.works-open && !root.home-open && root.indexed && !root.private-mode && !sidebar.collapsed;
             x: 0px; y: 0px; width: sidebar.width - 1px; height: sidebar.content-height;
             area: root.area; groups: root.places; selected: root.group-id;
             query: root.private-mode ? "" : root.place-filter;
@@ -1667,7 +1708,7 @@ export component Trial inherits Window {
             finished => {keys.focus();}
             privacy => {root.toggle-privacy();}
         }
-        if !root.comics-open && !root.works-open && !root.home-open && !root.indexed: Rectangle {
+        if !Archive.opened && !root.comics-open && !root.works-open && !root.home-open && !root.indexed: Rectangle {
             if !root.private-mode: FolderIndex {
                 x: 0px; y: 0px; width: sidebar.width; height: parent.height;
                 shortcut(e) => {root.nav-key(e)}
@@ -1682,7 +1723,7 @@ export component Trial inherits Window {
         }
     }
     toolbar := Toolbar {
-        visible: !root.comics-open && !root.works-open && !root.home-open;
+        visible: !Archive.opened && !root.comics-open && !root.works-open && !root.home-open;
         x: sidebar.width; y: 0px; width: root.width - self.x; height: Graphite.title-height;
         total: root.total; library: root.library; editable: root.allow-asset-edit; query: root.query; favorite: root.favorite;
         oldest: root.oldest; private-mode: root.private-mode; loading: root.loading;
@@ -1715,7 +1756,7 @@ export component Trial inherits Window {
         finished => { keys.focus(); }
     }
     overview := Overview {
-        visible: !root.comics-open && !root.works-open && !root.home-open && root.overview-open && !root.private-mode;
+        visible: !Archive.opened && !root.comics-open && !root.works-open && !root.home-open && root.overview-open && !root.private-mode;
         x: sidebar.width; y: Graphite.title-height; width: root.width - self.x; height: root.height - self.y;
         area: root.area; groups: root.places; loading: root.places-loading; failed: root.places-error;
         filtered: root.place-filter != ""; reduced-motion: root.reduced-motion;
@@ -2117,7 +2158,7 @@ export component Trial inherits Window {
     if Metadata.editing: TouchArea {
         scroll-event(_) => {return accept;}
     }
-    if !root.comics-open && !root.works-open && !root.home-open && !root.overview-open && !VideoControls.expanded && root.dock-width > 0px: Inspector {
+    if !Archive.opened && !root.comics-open && !root.works-open && !root.home-open && !root.overview-open && !VideoControls.expanded && root.dock-width > 0px: Inspector {
         x: root.width - root.dock-width; y: root.current >= 0 ? 0px : 52px;
         width: root.dock-width; height: root.height - self.y;
         library: root.library;
@@ -2394,7 +2435,24 @@ export component Trial inherits Window {
         maximize => {root.maximized = !root.maximized;}
         quit => {root.close();}
     }
-    if (root.comics-open || root.works-open || root.home-open) && root.private-mode: Rectangle {
+    archive-page := ArchivePage {
+        x: sidebar.width; width: parent.width - self.x; height: parent.height;
+        visible: Archive.opened && !root.private-mode;
+        expanded: root.maximized; reduced-motion: root.reduced-motion;
+        focus-page => {keys.focus();}
+        minimize => {root.minimized=true;} maximize => {root.maximized=!root.maximized;} quit => {root.close();}
+        dismiss => {root.navigate-back();} privacy => {root.toggle-privacy();}
+        global-find => {root.open-find();}
+        pause => {root.paused = !root.paused;}
+        mute => {root.sound-on = !root.sound-on;}
+    }
+    if Archive.opened && !root.private-mode && Archive.current >= 0: ArchiveViewer {
+        width: parent.width; height: parent.height;
+        frame: root.video-frame; video-error: root.video-error; paused <=> root.paused;
+        sound-on <=> root.sound-on; has-sound: root.has-sound;
+
+    }
+    if (Archive.opened || root.comics-open || root.works-open || root.home-open) && root.private-mode: Rectangle {
         x: sidebar.width; width: parent.width - self.x; background: Graphite.bg;
         WindowMoveArea { y: 0px; height: Graphite.title-height; }
         Action { x: parent.width - 88px; y: 12px; width: 72px; height: Graphite.tool-height; label: "닫기"; trigger => {root.close();} }

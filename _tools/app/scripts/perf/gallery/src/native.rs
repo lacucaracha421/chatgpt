@@ -15,6 +15,8 @@ mod note_board;
 use home::board;
 mod artist_data;
 mod artists;
+#[cfg(feature = "home-account")]
+mod archive;
 mod asset_actions;
 #[cfg(feature = "home-account")]
 mod performers;
@@ -63,7 +65,7 @@ use slint::ComponentHandle;
 use std::path::PathBuf;
 mod scenario;
 
-slint::slint! { #[edition = "1.19"] export { Av, AvRow, AvField, Automation, RecognitionRow, Comics, ComicLink, ComicTile, VideoControls, CharacterLink, Promotion, PromotionTile, Discovery, DiscoveryTile, Organizer, OrganizeOption, StyleImage, Recovery, RecoveryRow, Similarity, TrashHub, TrashItem, SeriesHub, SeriesCard, SeriesOption, ArtistHub, ViewerActions, ViewerLine, AssetActions, Management, Transfer, Metadata, InspectorData, WorkLink, Board, NoteUI, NoteTask, NoteTile, NoteScope, Finance, FinanceRow, Trial, ReviewState, AlbumCard, MangaPick, Tile, Day, Detail, Folder, TreeRow, IndexTree, Group, Facts, MatchRow, PostImage, TagChip, TagFilter, CalendarDay, DayPreview, AttentionRow, ReleaseRow, ReleaseHub, ReleaseCard, BookRun, VolumeTile, WorkTile, WorkInfo, WorkFact, MonthView, HomeAction } from "src/ui.slint"; }
+slint::slint! { #[edition = "1.19"] export { Archive, ArchiveTile, ArchiveNav, Av, AvRow, AvField, Automation, RecognitionRow, Comics, ComicLink, ComicTile, VideoControls, CharacterLink, Promotion, PromotionTile, Discovery, DiscoveryTile, Organizer, OrganizeOption, StyleImage, Recovery, RecoveryRow, Similarity, TrashHub, TrashItem, SeriesHub, SeriesCard, SeriesOption, ArtistHub, ViewerActions, ViewerLine, AssetActions, Management, Transfer, Metadata, InspectorData, WorkLink, Board, NoteUI, NoteTask, NoteTile, NoteScope, Finance, FinanceRow, Trial, ReviewState, AlbumCard, MangaPick, Tile, Day, Detail, Folder, TreeRow, IndexTree, Group, Facts, MatchRow, PostImage, TagChip, TagFilter, CalendarDay, DayPreview, AttentionRow, ReleaseRow, ReleaseHub, ReleaseCard, BookRun, VolumeTile, WorkTile, WorkInfo, WorkFact, MonthView, HomeAction } from "src/ui.slint"; }
 
 fn main() -> Result<(), slint::PlatformError> {
     let mut args = std::env::args_os().skip(1).peekable();
@@ -180,6 +182,7 @@ fn main() -> Result<(), slint::PlatformError> {
     gallery::sample(&app, fixture, mode == Some("--bench"));
     match mode {
         Some("--desktop-check") => {
+            app.invoke_show_home(Default::default());
             desktop_check::run(&app, args.next().expect("snapshot folder").into())
         }
         Some("--check") => scenario::run(&app, args.next().expect("snapshot folder").into()),
@@ -191,7 +194,7 @@ fn main() -> Result<(), slint::PlatformError> {
             playback.as_ref().unwrap(),
         ),
         Some("--bench") => bench::run(&app, args.next().expect("report folder").into()),
-        _ => {}
+        _ => app.invoke_show_home(Default::default()),
     }
     app.run()
 }

@@ -200,6 +200,13 @@ fn restore_window(app: &Trial, path: &Path, view: Option<PathBuf>) {
                     eprintln!("Could not save gallery view settings: {error}");
                 }
             }
+            let archive = app.global::<super::Archive>();
+            if archive.get_saving() {
+                if archive.get_opened() && !app.get_private_mode() {
+                    archive.set_message("서고 작업이 끝나면 창을 닫을 수 있어요.".into());
+                }
+                return CloseRequestResponse::KeepWindowShown;
+            }
             if app.global::<super::Comics>().get_saving()
                 || app.global::<super::AssetActions>().get_saving()
                 || app.global::<super::Organizer>().get_saving()

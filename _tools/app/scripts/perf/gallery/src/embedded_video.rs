@@ -221,7 +221,7 @@ fn worker(rx: mpsc::Receiver<Command>, window: slint::Weak<Trial>, generation: A
                             app.global::<crate::ViewerActions>()
                                 .set_software_ms(position);
                             let ui = app.global::<crate::VideoControls>();
-                            if app.get_current() >= 0
+                            if (app.get_current() >= 0 || app.get_archive_video())
                                 && duration > 0
                                 && ui.get_duration_ms() != duration
                             {
@@ -283,7 +283,7 @@ pub fn attach(
         let app = owner.unwrap();
         let ui = app.global::<crate::VideoControls>();
         if !enabled.get()
-            || app.get_current() < 0
+            || (app.get_current() < 0 && !app.get_archive_video())
             || app.get_private_mode()
             || app.get_video_error()
             || ui.get_duration_ms() <= 0
@@ -341,7 +341,10 @@ pub fn attach(
             let mut tick = 0;
             timer.start(TimerMode::Repeated, Duration::from_millis(40), move || {
                 let Some(app) = weak.upgrade() else { return };
-                if app.get_current() >= 0 && !app.get_private_mode() && !app.get_video_error() {
+                if (app.get_current() >= 0 || app.get_archive_video())
+                    && !app.get_private_mode()
+                    && !app.get_video_error()
+                {
                     if tick == 0 || app.get_paused() {
                         let ui = app.global::<crate::VideoControls>();
                         let position = clock

@@ -909,6 +909,10 @@ pub fn library_session(app: &Trial, root: PathBuf, interactive: bool) {
             });
         });
     });
+    // Enter Home before the asset request sets its busy flag and before the first frame.
+    if interactive {
+        app.invoke_show_home(Default::default());
+    }
     app.invoke_browse(Default::default(), false, app.get_oldest(), 0);
 }
 
