@@ -1,6 +1,6 @@
 # Lakomics
 
-This guide covers the Tauri desktop client and npm package. For default PC development, open the [Rust/Slint gallery guide](scripts/perf/gallery/README.md). The gallery uses a separate Cargo package and its own checks.
+This guide covers the Tauri client retained for maintenance and compatibility, and the npm package. For the primary PC client, open the [Rust/Slint gallery guide](scripts/perf/gallery/README.md). The gallery uses a separate Cargo package and its own checks.
 
 Lakomics is a local-first media library with Windows and Linux desktop implementations, built with React/TypeScript, Vite, Tauri 2, and Rust. It manages assets, classifications, albums, typed Works/Collections, and an independent Online Catalog.
 

@@ -9,7 +9,7 @@ Read the [repository instructions](../../../AGENTS.md) and nearest component ins
 
 ## Choose the PC client
 
-Default to **Rust/Slint** (`gallery-native`) for Lakomics PC work even where guides call it a trial. Honor explicit client and platform requests. For a running or installed copy, check the process path or shortcut target and launch arguments before attributing behavior to a build.
+[Rust/Slint](../../../docs/adr/0040-rust-slint-primary-pc.md) (`gallery-native`) is the primary PC client. Retain Tauri for feature maintenance and compatibility. Honor explicit client and platform requests. For a running or installed copy, check the process path or shortcut target and launch arguments before attributing behavior to a build.
 
 Read the [gallery instructions](../../../_tools/app/scripts/perf/gallery/AGENTS.md) and [gallery guide](../../../_tools/app/scripts/perf/gallery/README.md). Follow callbacks from [ui.slint](../../../_tools/app/scripts/perf/gallery/src/ui.slint) into Rust and check [native.rs](../../../_tools/app/scripts/perf/gallery/src/native.rs) for startup. The `home-account` feature links the `lakomics` package from `_tools/app/src-tauri/`. Trace actual `app_lib` calls before changing shared behavior. A backend dependency alone does not require a Tauri UI edit.
 

@@ -2,7 +2,7 @@
 
 **Windows pilot · 2026-12-15 · [Backlog](lakomics-backlog.md#native-ui-001)**
 
-This record preserves the pilot decision and measurements. For current PC development, follow the [client selection rules](../../AGENTS.md#repository-map-and-compatibility) and [gallery guide](../../_tools/app/scripts/perf/gallery/README.md). Development defaults and production rollout are separate decisions.
+This record preserves the pilot decision and measurements. For current PC development, follow the [client selection rules](../../AGENTS.md#repository-map-and-compatibility) and [gallery guide](../../_tools/app/scripts/perf/gallery/README.md). [ADR 0040](../adr/0040-rust-slint-primary-pc.md) selected Rust/Slint as the primary PC client on 2026-12-20. The adoption questions below record the earlier evaluation. Android migration and deployment remain separate decisions.
 
 **Decision on 2026-12-15.** Develop the native gallery and viewer on PC first.
 Start with Windows on the main PC, then check Linux. Leave the Galaxy Tab app in place

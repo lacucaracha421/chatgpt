@@ -9,8 +9,8 @@ through the Cloud API, and a browser collector saves media while browsing.
 
 | Component | What it is for | Platform | Documentation |
 | --- | --- | --- | --- |
-| PC development default | Work on the native gallery, viewer and PC workflows | Rust/Slint, Windows first | [Gallery guide](_tools/app/scripts/perf/gallery/README.md) |
-| Tauri desktop | Import and organize Assets, manage characters, browse Works and manga, and publish library data | Windows and Linux, Tauri 2, React, Rust | [Tauri guide](_tools/app/README.md) |
+| [Primary PC app](docs/adr/0040-rust-slint-primary-pc.md) | Native gallery, viewer and PC workflows | Rust/Slint, Windows first | [Gallery guide](_tools/app/scripts/perf/gallery/README.md) |
+| Tauri desktop | Existing features and compatibility | Windows and Linux, Tauri 2, React, Rust | [Tauri guide](_tools/app/README.md) |
 | Android tablet | Browse shared media, change supported library and Collection data, read manga, and exchange files | Android; React frontend in a Java WebView shell | [Android guide](android/README.md) |
 | Cloud API | Serve shared library reads, authoritative changes, captures, releases, cards, and transfers | FastAPI server and object storage | [Cloud reference](docs/agents/cloud-capture.md) |
 | Browser collector | Capture media, translate text/images, process YouTube subtitles, and insert library images into Arca Live posts | Chromium MV3; desktop browsers and supported Android extension browsers | [Lakomics Companion](extension-list/README.md) |

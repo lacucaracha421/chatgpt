@@ -22,7 +22,7 @@ This is the shared entry point for Codex, Gemini and other hosts. Read the neare
 
 ## Repository map and compatibility
 
-- Default to the Rust/Slint gallery (`gallery-native`) for Lakomics PC work, including unqualified desktop UI, performance, build and launch requests. Follow an explicit client or platform request first. Keep Tauri/React UI edits scoped to tasks that involve that client. This default concerns development work and leaves release and migration decisions unchanged.
+- [Rust/Slint is the primary Lakomics PC app](docs/adr/0040-rust-slint-primary-pc.md). Use `gallery-native` for PC features, performance, builds and launches. Maintain the Tauri client for existing features and compatibility. Honor explicit client and platform requests. Keep shared Rust services available to both.
 - For the gallery, read its [component instructions](_tools/app/scripts/perf/gallery/AGENTS.md) and [guide](_tools/app/scripts/perf/gallery/README.md). When reproducing an issue in an existing installation, identify the running executable or shortcut target and launch arguments. Build numbers change. If the observed client conflicts with the request, resolve the mismatch before editing.
 - Canonical checkouts: `V:\chatgpt` (Windows, Dev Drive) and `/home/laku/chatgpt` (Linux). Verify the working directory before host-specific commands.
 

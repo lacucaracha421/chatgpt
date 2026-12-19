@@ -12,6 +12,10 @@
 
 동일한 `0013` 번호를 가진 두 파일은 서로 다른 결정입니다. 기존 파일을 재번호화하지 않고 제목과 전체 경로로 구분합니다. 아래 상태는 결정의 적용 범위이며 모든 세부 동작의 구현/검증 완료를 뜻하지 않습니다.
 
+## PC client scope
+
+[ADR 0040](0040-rust-slint-primary-pc.md) selects Rust/Slint as the primary PC client. Tauri retains its existing features for maintenance and compatibility. References to browser engines and React in earlier decisions describe the respective client.
+
 ## Status index
 
 | ADR | Status | Note |
@@ -33,16 +37,16 @@
 | [0014 기존 Lakomics 데이터는 한 번 가져오고 형식 호환은 유지하지 않는다](0014-one-time-legacy-lakomics-import.md) | Accepted | 복사 기반 이전과 원본 보존; 기존 rollout을 재실행하는 지시가 아님 |
 | [0015 이미지 5만 개와 영상 5천 개를 성능 목표로 삼는다](0015-fifty-thousand-images-five-thousand-videos.md) | Accepted; partially superseded by ADR-0025 | Status reconciled 2026-10-22; scale/virtualization retained, video-original restriction replaced. |
 | [0016 첫 버전은 영상을 관리하되 직접 재생하지 않는다](0016-manage-video-before-building-a-player.md) | Superseded by ADR-0025 | 외부 플레이어만 사용하던 초기 범위 |
-| [0017 데스크톱 앱은 Tauri와 작은 Rust 핵심부로 만든다](0017-tauri-desktop-with-a-small-rust-core.md) | Accepted | Tauri + React/TypeScript + Rust 경계; Windows WebView2, Linux WebKitGTK |
+| [0017 Tauri desktop](0017-tauri-desktop-with-a-small-rust-core.md) | Partially superseded by ADR 0040 | Retain the Tauri host and shared Rust backend. |
 | [0018 라이브러리는 SQLite와 일반 미디어 폴더로 구성한다](0018-self-contained-library-folder.md) | Accepted | SQLite와 미디어/백업 폴더 소유 경계 |
 | [0019 자산 파일은 내용 해시로 이름을 정한다](0019-content-addressed-asset-files.md) | Accepted | 내용 해시 기반 저장과 사용자 파일명 메타데이터 분리 |
 | [0020 확장 프로그램은 인증된 로컬 HTTP로 앱과 연결한다](0020-authenticated-loopback-extension-interface.md) | Accepted for direct PC transport | 선택적 Cloud 경로는 ADR-0033과 현재 X Collector reference를 함께 확인 |
 | [0021 X를 우선하고 Pixiv를 보조하는 출처 어댑터를 만든다](0021-twitter-first-source-adapters.md) | Historical initial scope | Clarified 2026-10-22; use [Companion](../../extension-list/README.md) for current supported sources. |
 | [0022 SQLite 메타데이터 백업을 자동으로 순환 보관한다](0022-rotating-sqlite-metadata-backups.md) | Accepted | 순환 백업 및 복구 전 보존 원칙 |
 | [0023 백그라운드 작업은 중단 후 다시 이어갈 수 있어야 한다](0023-resumable-background-jobs.md) | Accepted | 중단 복구 및 파일/메타데이터 commit 안전성 |
-| [0024 기존 공통 UI를 발전시키고 shadcn을 도입하지 않는다](0024-evolve-existing-ui-system-without-shadcn.md) | Accepted; icon detail updated | 기존 공통 UI/CSS 유지; 현재 아이콘 구현은 app/package.json의 Heroicons |
+| [0024 Existing UI system](0024-evolve-existing-ui-system-without-shadcn.md) | Accepted, clarified by ADR 0040 | Use the existing controls and tokens of each framework. |
 | [0025 영상은 원본을 우선 재생하고 필요할 때만 호환 재생본을 만든다](0025-original-first-video-playback.md) | Accepted | ADR-0016 및 ADR-0015의 원본 접근 제한 대체 |
-| [0026 아이콘 버튼에 툴팁을 두지 않고 설정 보기의 버튼 설명으로 모은다](0026-icon-buttons-without-tooltips.md) | **Superseded by ADR-0034** | 모호한 명시적 PC shell icon에는 짧은 tooltip 허용 |
+| [0026 Icon descriptions](0026-icon-buttons-without-tooltips.md) | Superseded by ADR 0034 | Its later amendment removes hover and focus tooltips. Keep accessible names. |
 | [0027 안전 설정을 설정 보기의 [안전] 섹션으로 통합한다](0027-safety-settings-in-settings-view.md) | Accepted | 안전 설정 통합; 현재 UI 구성은 구현과 함께 확인 |
 | [0028 망가 시리즈는 라이브러리 밖 폴더를 참조한다](0028-manga-series-reference-external-folders.md) | Accepted for local manga folders | 외부 사용자 폴더 참조; 타입별 Works Collection과 구분 |
 | [0029 분류 항목을 폴더처럼 조작하되 저장 위치로 만들지 않는다](0029-classification-folders-are-navigation.md) | Partly superseded by ADR-0030 | 다중 직접 소속/추가형 드롭은 대체; 파일 저장 경로와 분류의 분리는 유지 |
@@ -50,11 +54,12 @@
 | [0031 컬렉션을 타입별 작품 모델로 재정의하고 외부 메타데이터를 연동한다](0031-collection-as-typed-work-model.md) | Accepted | 타입별 Works 경계; 초기 구현 순서는 완료 상태를 증명하지 않음 |
 | [0032 Provider artwork stays outside the Asset Library](0032-provider-artwork-stays-out-of-the-asset-library.md) | Accepted | WorkArtwork와 사용자 Asset 생명주기 구분 |
 | [0033 Local authority with optional cloud sync](0033-local-authority-with-optional-cloud-sync.md) | Partially superseded; amended 2026-10-22 | ADR-0036/0038 and Collections cutover replace universal local authority; offline replicas remain. |
-| [0034 PC shell and browsing defaults](0034-current-pc-archive-shell-and-browsing-defaults.md) | Accepted in part | [Top Deck](../agents/theme-cassettepunk-spec.md) replaces the left navigation. See DESIGN.md for current controls. |
+| [0034 PC shell and browsing defaults](0034-current-pc-archive-shell-and-browsing-defaults.md) | Accepted with amendments | [Graphite sidebar](../agents/graphite-workspace.md) for current screens. Top Deck remains specific to older layouts. |
 | [0035 Encrypted personal Notes](0035-encrypted-personal-notes.md) | Accepted; amended 2026-10-22 | Shared plain Text/To-do editor and sections (2026-10-02); encryption, revision sync and conflict-copy history retained. |
 | [0036 Staged server authority](0036-staged-server-authority.md) | **Accepted** | Staged domain cutover pattern; Catalog bookmarks activated first, remaining domains migrate explicitly. **Collections authority activated in production 2026-10-06** (epoch 1): the server owns Collection works, artwork, bindings and trash; PC and tablet write through authority commands, and operations without a command yet stay fenced on the PC (tracked in `docs/roadmap/lakomics-backlog.md`, e.g. `AV-AUTHORITY-001`). Runbook and rollback: `docs/research/collection-authority-1b-plan-20261006.md` §7 |
 | [0037 Server Authority v2 replica and command contract](0037-server-authority-v2-replica-and-command-contract.md) | Proposed | Per-domain cursors/epochs, aggregate wake/status, durable PC/Android replicas, fenced recovery and migration order |
 | [0038 Asset lifecycle authority](0038-asset-lifecycle-authority.md) | **Accepted** | Server-owned Asset identity/lifecycle + cloud-first Capture promotion; PC materializes under the same ID, Android/PC replicate lifecycle, mobile invalidates cached views from a list generation. **Activated in production 2026-09-19** (library `e6395585…`, epoch 1) and accepted on a disposable canary Asset. Physical R2 GC remains deferred |
 | [0039 Encrypted Private Vault](0039-lakomics-encrypted-private-vault.md) | Retired | USB browsing and management UI removed in `62f5b02d`. Retain format history. |
+| [0040 Primary PC client](0040-rust-slint-primary-pc.md) | **Accepted** | Rust/Slint leads PC development. Maintain Tauri for existing features and compatibility. |
 
 새 ADR을 추가하거나 기존 결정을 대체할 때 이 인덱스와 해당 ADR의 `Status`/`Supersedes`/`Clarifies` 관계도 같이 갱신합니다.

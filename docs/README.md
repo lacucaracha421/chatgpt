@@ -4,8 +4,8 @@ Start with [AGENTS.md](../AGENTS.md) for permissions and working rules. Choose t
 
 | Client | Development entry | Evidence |
 | --- | --- | --- |
-| **Rust/Slint PC (default)** | [Gallery instructions](../_tools/app/scripts/perf/gallery/AGENTS.md), [feature locations](../.agents/skills/lakomics-development/SKILL.md#choose-the-pc-client), [Slint UI](../.agents/skills/lakomics-ui/SKILL.md) | [Focused checks](../_tools/app/scripts/perf/gallery/README.md#choose-a-focused-check), [numbered Windows releases](../_tools/app/scripts/perf/gallery/README.md#numbered-windows-releases) |
-| Tauri desktop | [Tauri package](../_tools/app/README.md), [Windows](operations/windows-desktop.md#tauri-desktop), [Linux](operations/linux-desktop.md) | [Repository checks](agents/implementation.md#project-health-commands), [Linux Tauri runner](../_tools/app/scripts/native-check/README.md) |
+| [Primary PC app (Rust/Slint)](adr/0040-rust-slint-primary-pc.md) | [Gallery instructions](../_tools/app/scripts/perf/gallery/AGENTS.md), [feature locations](../.agents/skills/lakomics-development/SKILL.md#choose-the-pc-client), [Slint UI](../.agents/skills/lakomics-ui/SKILL.md) | [Focused checks](../_tools/app/scripts/perf/gallery/README.md#choose-a-focused-check), [numbered Windows releases](../_tools/app/scripts/perf/gallery/README.md#numbered-windows-releases) |
+| Tauri maintenance and compatibility | [Tauri package](../_tools/app/README.md), [Windows](operations/windows-desktop.md#tauri-desktop), [Linux](operations/linux-desktop.md) | [Repository checks](agents/implementation.md#project-health-commands), [Linux Tauri runner](../_tools/app/scripts/native-check/README.md) |
 | Android tablet | [Build and capabilities](../android/README.md), [mobile direction](agents/mobile.md), [consumption UX](agents/mobile-consumption-ux.md) | [Device checks](../android/tools/PERFORMANCE.md) |
 | Companion and server | [Collector rules](../extension-list/AGENTS.md), [Cloud Capture](agents/cloud-capture.md) | [Collector verification](../extension-list/README.md#verification), [local API](../server/lakomics-api/tools/PERFORMANCE.md) |
 

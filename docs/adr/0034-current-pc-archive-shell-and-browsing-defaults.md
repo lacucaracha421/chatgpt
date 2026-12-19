@@ -1,6 +1,6 @@
 # ADR 0034 — Current PC archive shell and browsing defaults
 
-**Status:** Accepted with amendments. The [Top Deck](../agents/theme-cassettepunk-spec.md) supersedes the left rail. Follow [DESIGN.md](../../DESIGN.md) for current controls and tooltip rules. The original decisions below record the earlier design.
+**Status** — Accepted with amendments. The [Graphite sidebar](../agents/graphite-workspace.md#left-sidebar-reference) governs current screens. [Top Deck](../agents/theme-cassettepunk-spec.md) applies only to retained layouts outside Graphite. Follow [DESIGN.md](../../DESIGN.md) for current controls, including the removal of hover and focus tooltips. [ADR 0040](0040-rust-slint-primary-pc.md) identifies the primary PC client.
 
 **Supersedes:**
 - `0013-justified-row-asset-gallery.md` as the exclusive/default PC Asset layout decision;

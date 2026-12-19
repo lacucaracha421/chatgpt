@@ -1,6 +1,8 @@
 # 아이콘 버튼에 툴팁을 두지 않고 설정 보기의 버튼 설명으로 모은다
 
-**Status:** Superseded by ADR-0034
+**Status** — Superseded by [ADR 0034](0034-current-pc-archive-shell-and-browsing-defaults.md). Its 2026-09-12 amendment removed the interim tooltip exception. Follow [current controls](../../DESIGN.md) and keep meaningful accessible names.
+
+## Historical interpretation before the amendment
 
 이 문서는 모든 아이콘 버튼의 tooltip을 제거하던 초기 PC 규칙의 역사 기록이다. 현재는 모호한 명시적 PC shell icon control에 짧은 비대화형 tooltip을 허용하며, `aria-label`과 키보드 설명 경로를 유지한다. 모든 버튼에 tooltip을 붙이라는 뜻은 아니다.
 
