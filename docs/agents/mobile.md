@@ -170,12 +170,9 @@ visual acceptance are recorded complete. Catalog v2 server/projection and Reader
 deployment evidence is recorded under `MOBILE-006`; no live deployment or device
 state was checked by this documentation refresh. Do not rerun completed backfill.
 
-Remaining work follows the [living backlog](../roadmap/lakomics-backlog.md):
-0.4.3 native reader/media timing and recipient Picker/SAF compatibility gates;
-`MOBILE-007` bookmark mutations and `MOBILE-008` refresh/updater authority;
-System Share quick-save and extension update management. Temporary image saves
-and integrated picker code already exist; remaining recipient compatibility does
-not mean these features are unimplemented.
+The 0.4.3 checkpoint distinguished temporary image saves and the integrated
+picker from recipient compatibility. Check the current Android build before
+drawing conclusions from those results.
 
 The dated checkpoints and initial product proposals below retain their original
 scope. This current summary and the living backlog supersede their older rollout
@@ -191,7 +188,7 @@ production write, or rerun of completed deployment/backfill work.
 - Mobile feature polish is intentionally paused at this checkpoint. The next major Mobile milestones remain Phase 3 native Android shell and Phase 4 `DocumentsProvider`, not more browser-only Home features.
 - Historical (2026-09-03 browser checkpoint, superseded by the current direct/native source): the browser prototype still uses the extension runtime for authenticated Cloud API mediation, so the long-term direct/native client boundary described below remained future work at that checkpoint.
 
-This document defines the intended role, scope, UX, and implementation order for Lakomics Mobile. It is a durable product reference, not a second backlog. Concrete implementation work remains tracked in `docs/roadmap/lakomics-backlog.md`, especially the full-library cloud replication work under `CLOUD-006`.
+This document describes the intended role, scope and UX of Lakomics Mobile. Use the [backlog](../roadmap/lakomics-backlog.md) to identify current requests.
 
 ## Product definition
 

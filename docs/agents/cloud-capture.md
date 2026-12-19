@@ -239,7 +239,7 @@ The repository implementation now includes the core `CLOUD-001` / `CLOUD-002` pa
 
 The backlog records the `CLOUD-001` / `CLOUD-002` rollout and `VERIFY-001` real-image/video verification as completed. These are retained results, not pending rollout tasks.
 
-Historical rollout/acceptance limits for CLOUD-UI-001 and CLOUD-006 are recorded in the [completed ledger](../roadmap/lakomics-completed.md). The full-library backfill is complete and must not be rerun by default; incident recovery requires separate scope.
+The full-library backfill is complete. Do not rerun it for verification. Incident recovery requires separate approval.
 
 ## Batch-drain semantics
 
@@ -296,7 +296,7 @@ Since 2026-10-17 this address is served by the Vultr Seoul VPS (public IP 141.16
 
 ## Current implementation order
 
-Use the [living backlog](../roadmap/lakomics-backlog.md) for current work and the [completed ledger](../roadmap/lakomics-completed.md) for CLOUD-006/CLOUD-UI-001 delivery and dated acceptance limits. Do not repeat the completed inbound rollout, E2E verification or full backfill because an older procedure mentions them. Production writes and deployments require separate explicit authorization.
+Use the [living backlog](../roadmap/lakomics-backlog.md) for current work. Do not repeat the completed inbound rollout, E2E verification or full backfill because an older procedure mentions them. Production writes and deployments require separate explicit authorization.
 
 
 ## Historical Settings reorganization checkpoint (2026-09-06)

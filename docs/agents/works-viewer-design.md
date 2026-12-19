@@ -181,6 +181,6 @@ Do not turn Works into:
 
 ## 10. Backlog boundary
 
-Use the [backlog](../roadmap/lakomics-backlog.md) for the current status of AV-AUTHORITY-001 and COLLECTION-READ-001. The [completed ledger](../roadmap/lakomics-completed.md) records retired WORKS/LONG presentation IDs.
+Check the [backlog](../roadmap/lakomics-backlog.md) for current requests. The earlier Works and Collection identifiers in this document have historical scope.
 
 The retired `docs/archive/roadmap/works-collection-visual-redesign-plan.md` is historical planning context and must not compete with the living backlog or this reference.

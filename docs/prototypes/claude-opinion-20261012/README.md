@@ -1,6 +1,6 @@
 # Claude opinion marker, ordering and settings — design spec (2026-10-12)
 
-Status: proposal for `CHAR-CLAUDE-001` slice 1 (see `docs/roadmap/lakomics-backlog.md#char-claude-001`). Not implemented. Open `index.html`: it loads the app's real `fonts.css`, `tokens.css`, `shared-base.css`, `settings.css`, `shared-management.css`, `controls.css`, `characters/ConfirmList.css` and `mobile-client/characterReview.css`. Only the document frame and the rules marked "Proposed additions" in its `<style>` are local. Page text is Korean for the user. The real tokens have no light theme (`DESIGN.md` §12 Theme: 종이 is a later option), so the mockup is dark only.
+Status: proposal for `CHAR-CLAUDE-001` slice 1 at the time of this mockup. Open `index.html`: it loads the app's real `fonts.css`, `tokens.css`, `shared-base.css`, `settings.css`, `shared-management.css`, `controls.css`, `characters/ConfirmList.css` and `mobile-client/characterReview.css`. Only the document frame and the rules marked "Proposed additions" in its `<style>` are local. Page text is Korean for the user. The real tokens have no light theme (`DESIGN.md` §12 Theme: 종이 is a later option), so the mockup is dark only.
 
 Rendering was checked with headless Edge (1400 px wide, every section). The running app was not opened.
 

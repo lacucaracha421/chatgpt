@@ -80,8 +80,7 @@ Windows/Linux PC reconciliation without lost changes. Server deployment, active
 data migration and service provisioning remain separately authorized actions.
 
 Current character read projection: [mobile character contract](../agents/mobile-character-contract.md).
-The broader client/replica contract is clarified by [ADR-0037](0037-server-authority-v2-replica-and-command-contract.md);
-active follow-up is tracked in [CLOUD-POST-001](../roadmap/lakomics-backlog.md#cloud-post-001--서버-원천화-이후-클라이언트-구조-정리).
+The [proposed replica and command contract](0037-server-authority-v2-replica-and-command-contract.md) describes the broader architecture.
 
 Implementation checkpoint (2026-09-13): MOBILE-008 adds a bounded server worker for
 new catalog works after an existing PC publication. An additive ledger protects

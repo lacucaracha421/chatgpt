@@ -1,6 +1,6 @@
 # Heavy-load performance audit and fix plan (2026-11-10)
 
-Backlog item: [`PERF-AUDIT-20261110`](../roadmap/lakomics-backlog.md#perf-audit-20261110).
+Historical analysis. The stages below carry no current backlog priority.
 Source: `main` at `57c2a35e`. Question: where does Lakomics degrade when many jobs run at once, or when many heavy images, videos or WebGL covers load together?
 
 ## Method and evidence level
@@ -10,7 +10,7 @@ Source: `main` at `57c2a35e`. Question: where does Lakomics degrade when many jo
   - Claude Opus subagents covered the image pipeline, the video pipeline, 3D/WebGL and card rendering, and tablet/server/PC→cloud.
 - **Round 2:** adversarial re-verification by a different worker for each area. Sol re-checked video, cards, image and tablet; Claude re-checked jobs and database. The controller read the source of the top claims and of the round-2 additions.
 - **Not measured.** Nothing was run, profiled or measured. Every impact rating below is a static judgement. Under [Performance work](../agents/implementation.md#performance-work), each item is a suspected cost until stage 0 measures it. Items marked *confirmed* are confirmed mechanisms, not measured latencies.
-- This does not repeat [`PERF-AUDIT-20261029`](../roadmap/lakomics-backlog.md#perf-audit-20261029), whose items 1–8 were partly fixed by `bb493307`, `78cab78e`, `ab181315`, `f1f40486`, `afbf8a11`, `bd974329`, `3d926468` and `1be7a1a1`. Where an item here continues one of those, it says so.
+- This does not repeat `PERF-AUDIT-20261029`, whose items 1–8 were partly fixed by `bb493307`, `78cab78e`, `ab181315`, `f1f40486`, `afbf8a11`, `bd974329`, `3d926468` and `1be7a1a1`. Where an item here continues one of those, it says so.
 
 Path abbreviations: `R/` = `_tools/app/src-tauri/src/`, `F/` = `_tools/app/src/`, `M/` = `_tools/app/mobile-client/`, `A/` = `android/src/com/lakomics/mobile/`, `S/` = `server/lakomics-api/`.
 

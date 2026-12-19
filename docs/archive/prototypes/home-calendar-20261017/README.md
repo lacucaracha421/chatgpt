@@ -1,6 +1,6 @@
 # Home month calendar, day memo and ledger (HOME-CAL-001, 2026-10-17)
 
-Status: proposal (design mockup and spec). App source is unchanged. Backlog: [`HOME-CAL-001`](../../../roadmap/lakomics-backlog.md#home-cal-001). Decisions recorded there (month grid, 링크 보관 off Home, right column order, one memo per day, ledger v1 with read-only subscriptions, privacy hides amounts, tablet follows) are taken as final; the open points are listed at the end.
+Status: proposal (design mockup and spec). App source is unchanged. The original design decisions (month grid, 링크 보관 off Home, right column order, one memo per day, ledger v1 with read-only subscriptions, privacy hides amounts, tablet follows) are taken as final; the open points are listed at the end.
 
 ## Files
 

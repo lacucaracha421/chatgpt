@@ -4,8 +4,7 @@
 
 The 2026-10-22 checkpoint used `2e8db984` and Android 0.9.140 (277).
 The Manga, Somi and Collection notes reflect the 2026-12-15 working tree.
-See the [completed ledger](../roadmap/lakomics-completed.md) for recorded rollout
-evidence. This source review did not verify installed clients or a live server.
+This source review did not verify installed clients or a live server.
 
 ## PC-only work
 

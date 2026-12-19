@@ -33,7 +33,7 @@
 
 | 확인 사실 | 근거 |
 | --- | --- |
-| SIMILARITY-003은 시간축 제한 샘플링, duration/window gate, 재인코딩·해상도 변형, trim/crop/watermark 평가와 기존 Review 재사용을 요구한다. audio는 후속이다. | `docs/roadmap/lakomics-backlog.md:652-660`, 순서 `1335-1339` |
+| SIMILARITY-003은 시간축 제한 샘플링, duration/window gate, 재인코딩·해상도 변형, trim/crop/watermark 평가와 기존 Review 재사용을 요구한다. audio는 후속이다. | Original SIMILARITY-003 proposal |
 | 영상 수집은 exact hash를 먼저 확인한 뒤 probe, content-addressed 원본 설치, video row/pending 준비 작업 등록을 수행한다. 유사 후보 경로는 없다. | `app/src-tauri/src/library/ingestion.rs:276-331`, `407-416`, `505-568`; 기존 테스트 `1439`, `1503`, `1567` |
 | 현재 ingest/probe에서 지원하는 영상 확장자는 mp4/webm/mov이며 probe는 첫 video stream·폭·높이·양의 format duration을 읽는다. rotation/display aspect/VFR timestamp는 DTO에 없다. | `ingestion.rs:576-593`; `video_media.rs:19-45`, `606-663` |
 | 이미지/GIF만 `assets.perceptual_hash` 검색·누락 hash 집계 대상이다. 이미지 정책은 quality ≥50, distance ≤20, aspect ratio factor ≤1.15이다. | `similarity.rs:27-29`, `390-443`, `451-494`; `image_fingerprint.rs:91-100` |

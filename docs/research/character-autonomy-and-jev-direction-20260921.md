@@ -8,7 +8,7 @@ Inspected repository baseline: `5b0690b153ac058b9a0cd4ac688bb7ab177f9c71` on `ma
 
 This record consolidates the user's discussion about character classification, lookalikes, cosplay, multi-character images, reference maintenance, and TypeSafe AI's Jev. It distinguishes user requirements, inspected implementation, hypotheses, and proposed experiments. It is not a claim that the reported failures have been reproduced on the active library.
 
-Execution status remains in [the living backlog](../roadmap/lakomics-backlog.md). Reuse `AI-JEV-001` for decision-model evaluation; do not silently reopen the closed `CHAR-AUTO-001` improvement pass or create a second live backlog here. Activate concrete engineering follow-ups in that backlog before implementation.
+This is a dated design reference. Check the [living backlog](../roadmap/lakomics-backlog.md) for current requests before treating any proposal here as active.
 
 ## 1. Decision summary
 

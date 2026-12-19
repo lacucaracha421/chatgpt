@@ -1,10 +1,10 @@
 # 서버 원본 전환 — PC·서버·모바일 데이터 대응 조사
 
-후속 구현: 같은 날짜의 [캐릭터 읽기 계약](../../agents/mobile-character-contract.md)에 시리즈·그룹·캐릭터·일반 폴더 발행/API/모바일 탐색이 추가되었다. 아래 대응표는 구현 전 조사 기록이다. 최신 상태는 CLOUD-AUTH-001과 현재 소스가 소유한다.
+후속 구현: 같은 날짜의 [캐릭터 읽기 계약](../../agents/mobile-character-contract.md)에 시리즈·그룹·캐릭터·일반 폴더 발행/API/모바일 탐색이 추가되었다. 아래 대응표는 구현 전 조사 기록이다.
 
 조사일: 2026-09-13. 기준 checkout: `/home/laku/chatgpt`, `main`, HEAD `dd2baa2c6638005afd77f89b2c4c44758a78378e`와 조사 시점의 미커밋·미추적 관련 소스.
 
-사용자 요청은 서버를 데이터의 원천으로 만들고, 최근 PC의 캐릭터 폴더 등 변경을 반영해 모바일을 PC 없이 사용할 수 있게 하는 것이다. 이 문서는 현재 구현의 대응 관계와 설계 입력을 기록한다. 실행 상태와 순서는 [CLOUD-AUTH-001](../../roadmap/lakomics-backlog.md#cloud-auth-001--서버-원본과-최신-pc-모델을-공유하는-모바일)이 소유한다.
+사용자 요청은 서버를 데이터의 원천으로 만들고, 최근 PC의 캐릭터 폴더 등 변경을 반영해 모바일을 PC 없이 사용할 수 있게 하는 것이다. 이 문서는 현재 구현의 대응 관계와 설계 입력을 기록한다.
 
 이 조사는 소스·스키마·API·화면 계약 대조다. 운영 서버, 활성 라이브러리, 설치 APK를 확인한 결과가 아니다. 진행 중인 캐릭터 갱신과 컬렉션 일일 갱신(v73)도 읽었지만, 그 작업의 구현·테스트·운영 적용을 이 문서의 성과로 간주하지 않는다. 특히 v73 파일이 존재한다는 사실은 실제 라이브러리의 스키마 버전을 뜻하지 않는다.
 
@@ -124,9 +124,9 @@ PC 대량 가져오기는 계속 지원할 수 있다. 오프라인 수집은 �
 - 분류/자산/Capture/복제/앨범 API: [app.py](../../../server/lakomics-api/app.py), [sync.rs](../../../_tools/app/src-tauri/src/cloud/sync.rs), [captures.rs](../../../_tools/app/src-tauri/src/cloud/captures.rs), [albums.rs](../../../_tools/app/src-tauri/src/cloud/albums.rs).
 - 캐릭터 저장/판단: [0044](../../../_tools/app/src-tauri/migrations/0044_characters.sql), [0053 그룹](../../../_tools/app/src-tauri/migrations/0053_character_groups.sql), [0071 제외](../../../_tools/app/src-tauri/migrations/0071_character_folder_exclusions.sql), [character_folders.rs](../../../_tools/app/src-tauri/src/library/character_folders.rs), [character_reference_refresh.rs](../../../_tools/app/src-tauri/src/library/character_reference_refresh.rs), [character_incremental.rs](../../../_tools/app/src-tauri/src/library/character_incremental.rs).
 - 컬렉션 전송과 모바일: [collections.rs](../../../_tools/app/src-tauri/src/cloud/collections.rs), [mobile_collections.py](../../../server/lakomics-api/mobile_collections.py), [collectionModel.ts](../../../_tools/app/mobile-client/collectionModel.ts), [Collections.tsx](../../../_tools/app/mobile-client/Collections.tsx).
-- 최근 소장/갱신: [0073](../../../_tools/app/src-tauri/migrations/0073_collection_daily_updates.sql), [collection_updates.rs](../../../_tools/app/src-tauri/src/library/collection_updates.rs), [collection_tracking.rs](../../../_tools/app/src-tauri/src/library/collection_tracking.rs), [useReleaseWatchCheck.ts](../../../_tools/app/src/app/useReleaseWatchCheck.ts), [ReleaseInbox.tsx](../../../_tools/app/src/collections/ReleaseInbox.tsx).
+- 최근 소장/갱신: [0073](../../../_tools/app/src-tauri/migrations/0073_collection_daily_updates.sql), [collection_updates.rs](../../../_tools/app/src-tauri/src/library/collection_updates.rs), [collection_tracking.rs](../../../_tools/app/src-tauri/src/library/collection_tracking.rs), [useReleaseWatchCheck.ts](../../../_tools/app/src/app/useReleaseWatchCheck.ts), `ReleaseInbox.tsx` (historical).
 - 카탈로그: [catalog.rs](../../../_tools/app/src-tauri/src/cloud/catalog.rs), [mobile_catalog.py](../../../server/lakomics-api/mobile_catalog.py), [mobile_catalog_replica.py](../../../server/lakomics-api/mobile_catalog_replica.py), [CatalogReader.tsx](../../../_tools/app/mobile-client/CatalogReader.tsx).
-- Android/모바일: [types.ts](../../../_tools/app/mobile-client/types.ts), [ClassificationIndex.tsx](../../../_tools/app/mobile-client/ClassificationIndex.tsx), [transport.ts](../../../_tools/app/mobile-client/transport.ts), [MainActivity.java](../../../android/src/com/lakomics/mobile/MainActivity.java), [PickerLibrary.java](../../../android/src/com/lakomics/mobile/PickerLibrary.java), [SecureSettings.java](../../../android/src/com/lakomics/mobile/SecureSettings.java).
+- Android/모바일: [types.ts](../../../_tools/app/mobile-client/types.ts), `ClassificationIndex.tsx` (historical), [transport.ts](../../../_tools/app/mobile-client/transport.ts), [MainActivity.java](../../../android/src/com/lakomics/mobile/MainActivity.java), [PickerLibrary.java](../../../android/src/com/lakomics/mobile/PickerLibrary.java), [SecureSettings.java](../../../android/src/com/lakomics/mobile/SecureSettings.java).
 - 복구/메모: [metadata_backup.rs](../../../_tools/app/src-tauri/src/cloud/metadata_backup.rs), [notes.py](../../../server/lakomics-api/notes.py), [ADR-0035](../../adr/0035-encrypted-personal-notes.md).
 
 전체 PC 기능의 완전한 명세나 원격 운영 감사는 아니다. 통계/테마의 세부 동작, 모든 provider의 서버 실행 적합성, 실제 서버의 CPU/RAM/저장 용량과 미디어 크기 분포, 모든 UI 설정의 공유 여부는 후속 영역 조사에서 정한다. 현재 코드로 확인 가능한 대응 차이를 먼저 기록했으며 새 서비스 비용·일정은 아직 산정하지 않았다.

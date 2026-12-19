@@ -1,7 +1,7 @@
 # Notes v2: checklists, colours, Markdown — design (2026-09-24)
 
 Status: Accepted 2026-09-24, extended 2026-09-25 (see "Scope additions"); implementation started 2026-09-25. Scope comes from the user decision on
-2026-09-24 (`docs/roadmap/lakomics-backlog.md:195`): checklist notes (items can be
+2026-09-24: checklist notes (items can be
 checked and reordered), note colours, and Markdown rendering, on PC and mobile, within
 the existing encrypted Notes sync (ADR-0035).
 

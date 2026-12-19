@@ -327,7 +327,7 @@ With `QUIET`, background status reads return stable objects. Interaction numbers
 - **Time:** fake timers (`vi.advanceTimersByTimeAsync`). jsdom layout is stubbed to a 1200×900 viewport, which shows about 29 masonry tiles.
 - **Determinism:** two full runs in each mode gave identical counts (diffed with durations removed). **Confidence: high** for these counts as properties of the React code.
 - **Limits:** jsdom has no paint or layout. The Profiler's `actualDuration` is jsdom time and is not a latency. None of this proves WebView2/WebKitGTK frame cost. Native IPC latency is not included.
-- **Idle-request table:** built from reading the code (intervals, gates, ETags). It is cross-checked against the 2026-09-24 server access log in `lakomics-completed.md#PC-POLL-001`. Confidence is marked per row.
+- **Idle-request table:** built from reading the code (intervals, gates, ETags). It is cross-checked against the 2026-09-24 server access log cited at the time as `PC-POLL-001`. Confidence is marked per row.
 
 ### 1. Render/commit counts per interaction
 

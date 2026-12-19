@@ -69,8 +69,7 @@ backlog to establish scope. Superseded bundles are indexed in the archive below.
 ## Work tracking, brand and history
 
 Follow the [tracking rules](agents/issue-tracker.md). The [backlog](roadmap/lakomics-backlog.md) is the single active work queue.
-Completed, superseded and historical entries belong in the [completed ledger](roadmap/lakomics-completed.md),
-with existing anchors preserved; neither dated plans nor the archive create new tasks.
+The [completed ledger](roadmap/lakomics-completed.md) and backlog start on 2026-12-01. Earlier references in dated documents describe their original context and carry no current priority.
 
 The [brand guide](brand/README.md) distinguishes the selected identity and production
 assets from retained design studies.

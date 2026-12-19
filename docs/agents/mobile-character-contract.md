@@ -7,7 +7,7 @@ The server was deployed and Android 0.6.7 (23) was installed on Galaxy Tab S11.
 An upgraded Linux PC published the feature-aware projection. A user-submitted Galaxy
 Tab exclusion was verified while the PC was closed, then received and acknowledged
 by the PC. This establishes the named live flow, not Windows native acceptance.
-Broader authority work remains tracked in [CLOUD-AUTH-001](../roadmap/lakomics-backlog.md).
+See [ADR 0036](../adr/0036-staged-server-authority.md) for staged authority changes.
 
 ## Publication and authority
 

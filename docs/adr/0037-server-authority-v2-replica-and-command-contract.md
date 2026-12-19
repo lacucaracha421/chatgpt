@@ -2,7 +2,7 @@
 
 Scope clarification — 2026-10-22: **Proposed** remains the status of this generic architecture. Shipped Classification/Asset subcontracts and implementation appendices do not ratify the whole proposal. References below to frozen `extension/` are historical: that collector was removed on 2026-09-26; [Companion](../../extension-list/README.md) is the active collector.
 
-Status: Proposed — architecture checkpoint for broader `CLOUD-POST-001` work.
+Status: Proposed for the broader server authority architecture.
 
 Clarifies [ADR-0036](0036-staged-server-authority.md). It does not replace the
 Notes encryption boundary in [ADR-0035](0035-encrypted-personal-notes.md).
@@ -83,8 +83,7 @@ Classification editing therefore remains disabled until every accepted structura
 command can be enforced by the authoritative contract. **Mobile membership/assignment
 editing has since been added independently, as this checkpoint anticipated:** Android
 now issues `setAssetClassification` only, through a durable single-Asset outbox, while
-structural Classification commands stay PC/publisher-only. See the 2026-09-18 Android
-write record in `roadmap/lakomics-completed.md`.
+structural Classification commands stay PC/publisher-only.
 
 ## Decision 2: common command envelope, domain-specific semantics
 All mutable server-authority domains reuse the same command conventions:
