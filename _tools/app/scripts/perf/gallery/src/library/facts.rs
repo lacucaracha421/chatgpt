@@ -122,7 +122,8 @@ pub fn facts(root: &Path, id: &str, safe_only: bool, series: &str) -> Result<Fac
     // Read the selection and its artist from the same snapshot, even if the
     // main app changes an asset's status or artist while the panel is opening.
     let tx = conn.transaction().map_err(|_| CATALOG_ERROR)?;
-    let eligible = gallery_eligibility(safe_only);
+    // An unfinished poster must not hide the selected video's metadata.
+    let selected = super::listing_eligibility(safe_only);
     let sql = format!(
         "SELECT asset.source_url,
             (SELECT s.scope_ref FROM asset_artist_scope s
@@ -130,7 +131,7 @@ pub fn facts(root: &Path, id: &str, safe_only: bool, series: &str) -> Result<Fac
              WHERE s.asset_id=?1 AND s.scope_ref NOT GLOB 'unknown:*'
                AND coalesce(a.hidden,0)=0 AND coalesce(a.reposter,0)=0),
             coalesce(asset.creator_name,''),coalesce(asset.creator_handle,''),coalesce(asset.creator_url,'')
-        FROM assets asset WHERE asset.id=?1 AND {eligible}"
+        FROM assets asset WHERE asset.id=?1 AND {selected}"
     );
     let mut result = tx
         .query_row(&sql, [id], |row| {
@@ -184,6 +185,7 @@ pub fn facts(root: &Path, id: &str, safe_only: bool, series: &str) -> Result<Fac
             .map_err(|_| CATALOG_ERROR)?;
     }
     result.works = linked_works(&tx, id).unwrap_or_default();
+    let eligible = gallery_eligibility(safe_only);
     if result.artist_id.is_empty() {
         result.suggestion = suggestion(&root, &tx, id, &eligible);
         return Ok(result);

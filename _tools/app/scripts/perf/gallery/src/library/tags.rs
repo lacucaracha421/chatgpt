@@ -109,7 +109,7 @@ pub fn vocabulary(root: &Path, safe_only: bool) -> Result<Vec<(Tag, i32)>, Strin
 pub fn tags(root: &Path, id: &str, safe_only: bool) -> Result<Vec<Tag>, String> {
     let root = local_root(root)?;
     let (conn, _guards) = open(&root)?;
-    let eligible = gallery_eligibility(safe_only);
+    let eligible = super::listing_eligibility(safe_only);
     let matches = visible("asset_id=?2", "?1");
     let sql = format!(
         "WITH {LABELS}

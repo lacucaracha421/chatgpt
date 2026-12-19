@@ -1185,6 +1185,11 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
             .position(|v| v == 3)
             .expect("failed poster is visible");
         capture(app, &folder.join("poster-failed.jpg"));
+        app.set_info_open(true);
+        app.invoke_choose(failed as i32, false, false);
+        wait_for(app, "failed video details", || app.get_facts_owner() == failed as i32).await;
+        assert!(!app.get_facts_failed() && !app.get_related_failed());
+        app.set_info_open(false);
         let transfer = app.global::<super::Transfer>();
         transfer.invoke_prepare_video(failed as i32);
         let started = Instant::now();

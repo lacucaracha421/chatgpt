@@ -336,6 +336,8 @@ impl VideoTool for ProcessVideoTool<'_> {
             .ok_or(LibraryError::VideoPreparationFailed)?;
         fs::create_dir(destination).map_err(|_| LibraryError::VideoPreparationFailed)?;
         let output_pattern = destination.join("%03d.webp");
+        // A VFR clip can hold its final picture for several seconds without
+        // another timestamp. Fill only the missing tail of the bounded strip.
         self.run(
             "ffmpeg",
             [
@@ -346,7 +348,7 @@ impl VideoTool for ProcessVideoTool<'_> {
                 source.as_os_str().to_owned(),
                 "-vf".into(),
                 format!(
-                    "fps={count}000/{duration_ms},scale=640:640:force_original_aspect_ratio=decrease"
+                    "fps={count}000/{duration_ms},tpad=stop_mode=clone:stop={count},scale=640:640:force_original_aspect_ratio=decrease"
                 )
                 .into(),
                 "-frames:v".into(),
