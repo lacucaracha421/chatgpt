@@ -65,7 +65,7 @@ export async function readTocPage(view:View, filters:AssetFiltersValue, cursor:s
   const reply=await api<AlbumAssetPage&Page&{listGeneration?:string}>(pagePath(view,cursor,filters),signal);
   const page=view.album?albumPage(reply):normalizePage(reply);
   if(hasActiveFilters(filters)&&page.filter_version!==ASSET_FILTER_VERSION)throw new Error('자산 필터 응답을 확인할 수 없습니다. 서버를 업데이트해 주세요.');
-  if(!view.album)assertAppliedQuery(reply,filters);
+  if(!view.album)assertAppliedQuery(reply,filters,view.savedDay);
   return {...page,list_generation:reply.listGeneration};
 }
 export class AssetListChanged extends Error {}

@@ -50,6 +50,14 @@ class MobileSavedDaysTests(AssetAuthorityFixture):
         self.publish("f-before", "2026-09-23T14:59:59Z")
         self.publish("g-after", "2026-09-26T15:00:00Z")
         self.assertEqual(self.counts(), {"2026-09-24": 2, "2026-09-25": 3, "2026-09-26": 0})
+        day = ",".join(["2026-09-24", *KST[:2]])
+        params = {"saved_day": day, "media_kind": "images", "limit": 1}
+        first = self.client.get("/v1/library/assets", headers=self.admin, params=params).json()
+        self.assertEqual(first["searchFilters"]["saved_day"], day)
+        second = self.client.get("/v1/library/assets", headers=self.admin,
+                                 params={**params, "cursor": first["next_cursor"]}).json()
+        self.assertEqual([item["id"] for item in first["items"] + second["items"]], ["b-24", "a-start"])
+        self.assertFalse(second["has_more"])
 
     def test_trash_video_and_uncommitted_are_not_counted(self):
         self.publish("keep", "2026-09-24T20:00:00Z")

@@ -21,7 +21,7 @@ import {TabletHomeToday} from './HomeToday';
 import {BusyLabel} from '../src/shared/ui/BusyLabel';
 import {HomeQuickMemo} from '../src/home/HomeQuickMemo';
 import {paymentEvents} from '../src/home/homeCalendarModel';
-import {gridDates, homeLedger, monthDays, monthOf, monthTotals, type MonthRelease} from '../src/home/homeMonthModel';
+import {gridDates, homeLedger, monthDays, monthOf, monthTotals, savedDayRange, type MonthRelease} from '../src/home/homeMonthModel';
 import {dayMemos, dayMemoTitle, isDayMemoNote} from '../src/notes/dayMemo';
 import {ledgerEntries, monthNotesOf} from '../src/notes/ledger/summary';
 import type {LedgerEntry} from '../src/notes/ledger/model';
@@ -57,7 +57,7 @@ export interface HomeProps {
   /** The 확인 list (only when the PC has published one) and the key that re-reads its count. */
   review: {enabled: boolean; refreshKey: unknown}; similarityKey: unknown;
   onPending(): void; onReview(): void; onSimilarity(): void; onDuplicates(): void; onExchange(): void;
-  onReleases(): void; onWork(id: string): void; onSettings(): void; onRecent(): void; onLibrary(): void; onUnclassified(): void;
+  onReleases(): void; onWork(id: string): void; onSettings(): void; onRecent(): void; onLibrary(day: ReturnType<typeof savedDayRange>): void; onUnclassified(): void;
   /** No longer used: Home has no 다시 보기 section. */
   onRevisit?(key: string, title: string): void; onArtists?(): void; onNotes(id?: string): void; onRefresh?(): void;
   /** Opens the card album from 오늘의 카드. */
@@ -319,11 +319,11 @@ export function Home(props: HomeProps) {
         else if (row.key === 'connection:exchange') props.onExchange();
         else if (row.key.startsWith('connection:')) props.onSettings();
       }} /></div>
-      <div className="home-tablet-card"><TabletDailyCard privacy={privacy} root={props.scope} active={!paused} onOpenAlbum={() => props.onAlbum?.()} /></div>
       <HomeQuickMemo store={notesStore} root={props.scope} onOpenNotes={() => props.onNotes()} />
+      <div className="home-tablet-card"><TabletDailyCard privacy={privacy} root={props.scope} active={!paused} onOpenAlbum={() => props.onAlbum?.()} /></div>
     </div>
     </div>}
-    {sheetDate && <TabletDaySheet key={sheetDate} date={sheetDate} today={today} savedCount={sheetDate <= today ? saved.find(bucket => bucket.date === sheetDate)?.count ?? 0 : 0} onOpenSaved={() => { setDaySheet(null); props.onLibrary(); }} releases={monthReleases.filter(row => row.date === sheetDate)} hideAmounts={privacy} store={notesStore} ledger={ledger}
+    {sheetDate && <TabletDaySheet key={sheetDate} date={sheetDate} today={today} savedCount={sheetDate <= today ? saved.find(bucket => bucket.date === sheetDate)?.count ?? 0 : 0} onOpenSaved={() => { setDaySheet(null); props.onLibrary(savedDayRange(sheetDate)); }} releases={monthReleases.filter(row => row.date === sheetDate)} hideAmounts={privacy} store={notesStore} ledger={ledger}
       notesUnavailable={notesUnavailable} syncing={notesState.syncing} memo={memosByDate.get(sheetDate) ?? ''} memoNote={memoNote} entries={ledgerRecords.filter(entry => entry.date === sheetDate)} allEntries={ledgerRecords}
       payments={payments.filter(payment => payment.date === sheetDate)} onOpenNotes={() => { setDaySheet(null); props.onNotes(); }} onClose={() => setDaySheet(null)} />}
     {secondaryError && <p className="hint" role="status">{secondaryError}</p>}

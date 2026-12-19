@@ -74,7 +74,7 @@ import {albumAncestors,albumPage,albumView,type AlbumAssetPage} from './albumMod
 import {ALL_ASSETS,LIBRARY_ROOT,mergeLibraryEntries,ancestorsOf,entryView,type Entry} from './libraryModel';
 import './library.css';
 import {Gallery} from './Gallery';
-import {displayCount} from '../src/shared/displayDate';
+import {displayCount, displayDate} from '../src/shared/displayDate';
 import {readAssetIds, readAssetToc, supportsAssetToc, useAssetToc, type AssetTocPage} from './assetToc';
 import {AlbumBatchSheet} from './AlbumBatchSheet';
 import {RecentDestinationsContext,useTabletRecentAlbums} from './recentDestinationHistory';
@@ -135,7 +135,7 @@ async function readPage(view:View,cursor:string|null,filters:AssetFiltersValue,s
   const reply=await api<AlbumAssetPage&Page>(path,signal);
   const page=view.album ? albumPage(reply) : normalizePage(reply);
   // A shuffle or a subtree answered by a server that ignored the parameters is a wrong list, not a filtered one.
-  if (path.startsWith('/v1/library/assets?')) assertAppliedQuery(reply, filters);
+  if (path.startsWith('/v1/library/assets?')) assertAppliedQuery(reply, filters, view.savedDay);
   const generation=pageGenerationOf(reply);
   const described=view.description ? {...page,description:descriptionMeta(reply)} : page;
   return generation ? {...described,list_generation:generation} : described;
@@ -1051,7 +1051,7 @@ export function App() {
     void api<ClassificationList>('/v1/library/classifications?subtree_counts=1',controller.signal).then(value=>{if(!controller.signal.aborted){setClassifications(value.items);setListVersion(typeof value.listVersion==='number'?value.listVersion:0);setFolderAuthority(value.authority&&typeof value.authority.libraryId==='string'&&Number.isInteger(value.authority.epoch)&&Number.isInteger(value.authority.contractVersion)?value.authority:null);setIndexReady(true);}}).catch(reason=>{if(!controller.signal.aborted)setIndexError(errorText(reason));});
     return()=>controller.abort();
   },[status.endpoint,status.configured,connectionRevision,indexRevision]);
-  const filterable = area==='assets' && page.view.tab==='library' && !page.view.root && !page.view.characters && !page.view.revisit && !page.view.description;
+  const filterable = area==='assets' && page.view.tab==='library' && !page.view.root && !page.view.characters && !page.view.revisit && !page.view.description && !page.view.savedDay;
   // 종류 (전체 · 이미지 · 영상) is the gallery's first row; scrolled away, the top bar pulls it down.
   const assetTools=<SectionTool label="보기" icon={AdjustmentsHorizontalIcon} onClick={()=>{setViewSettings(true);}}/>;
   // 최근 folders: the tablet's own history of folders the user stayed in, opened an image in or filed images into.
@@ -1125,7 +1125,7 @@ export function App() {
   // The folder drawer: where the user is now, and the PC quick views the tablet can open.
   const drawerFolderId=tabletRecentFolderId(page.view,focusedCharacter,entries);
   const quickCurrent:DrawerQuick|null=area!=='assets'||page.view.tab!=='library'?null:page.view.root?(librarySegment==='artists'?'artists':librarySegment==='albums'?'albums':null)
-    :!page.view.classification&&!page.view.album&&!page.view.characters&&!page.view.revisit&&!page.view.description&&!page.view.search?.length?'all':null;
+    :!page.view.classification&&!page.view.album&&!page.view.characters&&!page.view.revisit&&!page.view.description&&!page.view.savedDay&&!page.view.search?.length?'all':null;
   const openDrawer=()=>setDrawerOpen(true);
   /** A drawer row that opens a place also closes the drawer. */
   const fromDrawer=<A extends unknown[]>(run:(...args:A)=>void)=>(...args:A)=>{setDrawerOpen(false);run(...args);};
@@ -1285,7 +1285,7 @@ export function App() {
     <HeaderTools active={area==='assets'&&page.view.tab==='home'} target="context-location"><div className="gallery-heading"><h2>{page.view.title}</h2></div></HeaderTools>
     <Home onUnsortedCount={setUnsortedCount} notes={findStore} onAlbum={()=>setCardAlbumOpen(true)} items={visibleItems} hasMore={page.has_more} captures={captures} busy={busy} paused={paused} secondaryError={secondaryError} scope={status.endpoint} exchange={exchange.snapshot} characters={characterIndex}
           review={{enabled:!!reviewLibrary,refreshKey:`${characterIndex?.revision}:${reviewClosed}`}} similarityKey={similarityClosed} onArtists={() => {closeArtists();fromHome(LIBRARY);setLibrarySegment('artists');openRoot();}}
-          onRecent={() => {fromHome({tab:'library',title:'최근 저장'});select({tab:'library',title:'최근 저장'});}} onRevisit={(key,title) => {const view:View={tab:'library',revisit:key,title};fromHome(view);select(view);}} onUnclassified={() => {const view:View={tab:'library',unclassified:true,title:'미분류'};fromHome(view);select(view);}} onLibrary={() => {fromHome(lastLibrary.current?.view ?? LIBRARY);openLibrary();}} onRefresh={refresh}
+          onRecent={() => {fromHome({tab:'library',title:'최근 저장'});select({tab:'library',title:'최근 저장'});}} onRevisit={(key,title) => {const view:View={tab:'library',revisit:key,title};fromHome(view);select(view);}} onUnclassified={() => {const view:View={tab:'library',unclassified:true,title:'미분류'};fromHome(view);select(view);}} onLibrary={savedDay => {const view:View={tab:'library',savedDay,title:`${displayDate(savedDay.localDate)} 저장한 이미지`};fromHome(view);select(view);}} onRefresh={refresh}
           onNotes={id => {setHomeOrigin(id ? {area:'notes'} : null);setNotesVisited(true);setArea('notes');if (id) setNoteRequest(current => ({id,key:(current?.key ?? 0)+1}));}}
           onPending={openPending}
           onReview={() => setReviewOverview(true)} onSimilarity={() => setSimilarity(true)} onExchange={() => setExchangeOpen(true)} onSettings={() => setSettings(true)}

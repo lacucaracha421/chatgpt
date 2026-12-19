@@ -287,6 +287,7 @@ def _classification_parents(db, active):
 def list_mobile_classification_assets(
     classification_id: list[str] | None = Query(default=None),
     unclassified: int = Query(default=0, ge=0, le=1),
+    saved_day: str | None = Query(default=None, max_length=64),
     tag: list[str] | None = Query(default=None),
     artist: str | None = Query(default=None),
     authorization: str | None = Header(default=None),
@@ -356,6 +357,12 @@ def list_mobile_classification_assets(
         # A subtree listing is a different list from the direct one, so its cursors and TOC
         # bind the mode: a direct cursor cannot be resumed here, nor this one there.
         scope_identity = {"classification_id": classification_id, "subtree": 1}
+    if saved_day is not None:
+        first, _, bounds = saved_day.partition(",")
+        if media_kind != "images" or bounds.count(",") != 1:
+            raise HTTPException(status_code=400, detail="saved_day requires images and two midnight bounds")
+        _, cuts = _saved_day_bounds(first, bounds)
+        scope_identity = {"scope": scope_identity, "saved_day": saved_day}
     sort_slot = asset_list_query.sort_identity(sort, seed)
     classification_clause = ""
     after = None
@@ -368,7 +375,7 @@ def list_mobile_classification_assets(
         parsed = asset_filters.decode_cursor(cursor, "library-assets", filters,
                                              400, "Invalid cursor")
         if len(parsed) == 3:
-            if unclassified or len(classifications) > 1 or subtree or ranked:
+            if unclassified or len(classifications) > 1 or subtree or ranked or saved_day is not None:
                 raise HTTPException(status_code=400, detail="Invalid cursor")
             # Pre-filter layout. It has no scope slots — the classification is the parameter
             # the request arrived with — so the sort slot is all there is to bind.
@@ -452,6 +459,10 @@ def list_mobile_classification_assets(
             classified_sql, classified_params = api._classified_asset_sql(active)
             classification_clause += f" AND NOT {classified_sql}"
             clause_params.extend(classified_params)
+        if saved_day is not None:
+            classification_clause += """ AND COALESCE(asset.collected_at, asset.created_at) >= ?
+                                         AND COALESCE(asset.collected_at, asset.created_at) < ?"""
+            clause_params.extend(cut.strftime("%Y-%m-%dT%H:%M:%S") for cut in cuts)
         where_clause = f"asset.committed = 1 {classification_clause} {filter_clause}"
         if ranked:
             liked_sql, liked_params = "0", []
@@ -473,14 +484,15 @@ def list_mobile_classification_assets(
             query = asset_list_query.AssetListQuery(
                 "visible_assets AS asset", where_clause, clause_params + filter_params, sort,
                 prefer_id_lookup=filters.artist is not None and filters.artist not in asset_filters.UNKNOWN_ARTISTS)
+        cache_scope = scope_identity if unclassified or subtree or saved_day is not None else list(classifications)
         if ids_only:
             return asset_filters.search_response(
                 query.ids(db, generation), filters, if_none_match,
-                [scope_identity if unclassified or subtree else list(classifications), "ids"])
+                [cache_scope, "ids"])
         if toc:
             payload = query.toc(db, generation, lambda previous: asset_filters.encode_cursor(
                 "library-assets", filters, [sort, scope_identity, *previous]), applied_offset)
-            return asset_filters.search_response(payload, filters, if_none_match, scope_identity if unclassified or subtree else list(classifications))
+            return asset_filters.search_response(payload, filters, if_none_match, cache_scope)
         rows = query.page(db, limit + 1, after)
         has_more = len(rows) > limit
         page_rows = image_text_flags(db, rows[:limit])
@@ -541,6 +553,7 @@ def list_mobile_classification_assets(
          "filterVersion": asset_filters.FILTER_VERSION, "searchVersion": 1, "listGeneration": generation,
          "searchFilters": {"tag": list(filters.tags), "artist": filters.artist, "classification_id": list(classifications),
                            **({"unclassified": 1} if unclassified else {}),
+                           **({"saved_day": saved_day} if saved_day is not None else {}),
                            # Echoed so a client can tell a server that applied these
                            # parameters from one that ignored them.
                            **({"subtree": 1} if subtree else {}),
@@ -806,8 +819,11 @@ def _saved_day_bounds(first: str, bounds: str) -> tuple[list[str], list[datetime
     if not 2 <= len(parts) <= SAVED_DAYS_MAX + 1 or not all(_SAVED_BOUND.fullmatch(part) for part in parts):
         raise HTTPException(
             status_code=400, detail=f"bounds must list 2 to {SAVED_DAYS_MAX + 1} UTC instants")
-    cuts = [datetime.strptime(part[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
-            for part in parts]
+    try:
+        cuts = [datetime.strptime(part[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
+                for part in parts]
+    except ValueError:
+        raise HTTPException(status_code=400, detail="bounds must be valid UTC instants") from None
     if any(not timedelta(hours=20) <= later - earlier <= timedelta(hours=28)
            for earlier, later in zip(cuts, cuts[1:])):
         raise HTTPException(status_code=400, detail="bounds must cut consecutive local days")

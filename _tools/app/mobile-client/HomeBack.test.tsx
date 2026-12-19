@@ -3,6 +3,7 @@ import {act, cleanup, fireEvent, render, screen, waitFor, within} from '@testing
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import type {Asset} from './types';
 import type {HomeProps} from './Home';
+import {savedDayRange} from '../src/home/homeMonthModel';
 
 // App-level Back routing for screens opened from Home. The destinations are stand-ins that
 // behave like their entry level: Back there calls `onReturnHome` when App passes it.
@@ -18,7 +19,7 @@ vi.mock('./Home', () => ({Home:(props:HomeProps) => <div className="home-scroll"
   <button onClick={props.onDuplicates}>home 중복</button>
   <button onClick={props.onRecent}>home 최근</button>
   <button onClick={props.onUnclassified}>home 미분류</button>
-  <button onClick={props.onLibrary}>home 라이브러리</button>
+  <button onClick={() => props.onLibrary(savedDayRange('2026-09-22'))}>home 저장한 이미지</button>
   <button onClick={props.onReview}>home 확인</button>
   <button onClick={() => props.onAlbum?.()}>home 앨범</button>
   <span aria-label="home-notes">{props.notes ? 'shared' : 'none'}</span>
@@ -75,6 +76,8 @@ beforeEach(() => {
     if (path === '/v1/library/characters') return {version:1,authority:'pc',authorityEpoch:0,ready:false,revision:null,libraryId:'e'.repeat(32),capabilities:{read:true,characterReview:true},nodes:[],scopes:[],contentRatings:{}};
     if (path.includes('classifications')) return {items:[{id:'b',name:'분류 B',asset_count:1,parent_id:null}]};
     if (path.includes('revisit')) return {bundles:[]}; if (path.includes('captures')) return {captures:[]};
+    const savedDay = new URL(path,'https://example.invalid').searchParams.get('saved_day');
+    if (savedDay) return {items:[a[0]],has_more:false,next_cursor:null,searchFilters:{saved_day:savedDay}};
     return {items:path.includes('classification_id=b') ? b : a,has_more:false,next_cursor:null};
   });
 });
@@ -132,14 +135,17 @@ it('returns from the recent saves opened from Home to Home, restoring its scroll
   expect(finished()).toBe(false);
 });
 
-it('steps back inside Library before returning Home when the Library was opened from Home',async() => {
+it('returns from a folder to the selected day of saved images before going back Home',async() => {
   await startHome();
-  fireEvent.click(screen.getByRole('button',{name:'home 라이브러리'}));
-  fireEvent.click(await screen.findByRole('button',{name:'분류 B, 1개'}));
+  fireEvent.click(screen.getByRole('button',{name:'home 저장한 이미지'}));
+  await screen.findByText('tile-a1');
+  fireEvent.click(screen.getByRole('button',{name:'폴더 서랍'}));
+  const drawer=await screen.findByRole('dialog',{name:'폴더 서랍'});
+  fireEvent.click(within(drawer).getByRole('button',{name:'분류 B',exact:true}));
   await screen.findByText('tile-b1');
   back();
-  // The folder was a deeper level: Back goes to the Library entry first.
-  await screen.findByRole('heading',{name:'에셋'});
+  await screen.findByText('tile-a1');
+  expect(screen.queryByText('tile-a2')).toBeNull();
   expect(onHome()).toBe(false);
   back();
   expect((await screen.findByLabelText('홈 대시보드')).scrollTop).toBe(300);

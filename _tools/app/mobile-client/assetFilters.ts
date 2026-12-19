@@ -10,7 +10,7 @@ export { DURATION_LABELS } from "../src/shared/assetDurationFilter";
  *
  * Duration labels and bounds are shared with the PC.
  */
-import type {AssetFiltersValue, AssetMediaFilter, AssetAspectFilter} from './types';
+import type {AssetFiltersValue, AssetMediaFilter, AssetAspectFilter, View} from './types';
 
 /**
  * Sort values of the ordinary tablet library endpoint. `newest` and `oldest` are the
@@ -138,6 +138,8 @@ export function filterParams(filters: AssetFiltersValue) {
   if (subtreeOf(filters)) params.set('subtree', '1');
   return params;
 }
+export const savedDayKey = (day: NonNullable<View['savedDay']>) => [day.localDate,day.startUtc,day.endUtc].join(',');
+
 /** Append the active filters to an already-built path. No filters leaves the path untouched. */
 export function withFilters(path: string, filters: AssetFiltersValue) {
   const params = filterParams(filters);
@@ -152,7 +154,10 @@ export function withFilters(path: string, filters: AssetFiltersValue) {
  * parameters, and presenting its direct, date-ordered page as a shuffle or a subtree would be
  * a wrong list under a right-looking title. `searchFilters` echoes what the server applied.
  */
-export function assertAppliedQuery(reply: unknown, filters: AssetFiltersValue): void {
+export function assertAppliedQuery(reply: unknown, filters: AssetFiltersValue, day?: View['savedDay']): void {
+  if (day && (reply as {searchFilters?: {saved_day?: string}})?.searchFilters?.saved_day !== savedDayKey(day)) {
+    throw new Error('이 서버는 날짜별 이미지 보기를 지원하지 않습니다. 서버를 업데이트해 주세요.');
+  }
   const sort = sortOf(filters), subtree = subtreeOf(filters);
   if (!subtree && (sort === 'newest' || sort === 'oldest')) return;
   const applied = (reply as {searchFilters?: {sort?: unknown; subtree?: unknown}} | null | undefined)?.searchFilters;

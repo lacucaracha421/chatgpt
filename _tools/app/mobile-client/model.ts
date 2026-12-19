@@ -1,7 +1,7 @@
 import {assetSearchParams,assetSearchSelectionKey} from '../src/assets/assetSearch';
 import {displayDate} from '../src/shared/displayDate';
 import type {Asset, AssetFiltersValue, Page, PageWire, View} from './types';
-import {EMPTY_FILTERS, filterKey, filterVersionOf, withFilters} from './assetFilters';
+import {EMPTY_FILTERS, filterKey, filterVersionOf, savedDayKey, withFilters} from './assetFilters';
 import {formatDuration} from '../src/assets/assetMetadata';
 import {descriptionPath} from './descriptionSearch';
 export const PAGE_SIZE = 40;
@@ -22,7 +22,7 @@ export function rowHeight(density: number, width: number) { return Math.min(290 
  * restored position or a cached page from one filter set be reused for another.
  */
 export function viewKey(view: View, filters: AssetFiltersValue = EMPTY_FILTERS) {
-  const base = `${view.tab}:${view.root?'root':''}:${view.characters?`characters:${view.characterNode??''}`:''}:${view.classification ?? ''}:${view.revisit ?? ''}${view.description?`:description:${view.description.force?'force':'gated'}:${view.description.query}`:''}`;
+  const base = `${view.tab}:${view.savedDay ? savedDayKey(view.savedDay) + ":" : ""}${view.root?'root':''}:${view.characters?`characters:${view.characterNode??''}`:''}:${view.classification ?? ''}:${view.revisit ?? ''}${view.description?`:description:${view.description.force?'force':'gated'}:${view.description.query}`:''}`;
   const unsorted = view.unclassified ? `${base}:unclassified` : base;
   const scope = view.album ? `${base}:album:${JSON.stringify(view.album)}` : unsorted;
   const key = [filterKey(filters),assetSearchSelectionKey(view.search)].filter(Boolean).join(':');
@@ -33,6 +33,11 @@ export function pagePath(view: View, cursor: string | null, filters: AssetFilter
   if (view.description) return descriptionPath(view.description);
   const params = assetSearchParams(new URLSearchParams({limit: String(limit)}),view.search,!view.album);
   if (cursor) params.set('cursor', cursor);
+  if (view.savedDay) {
+    params.set('saved_day',savedDayKey(view.savedDay));
+    params.set('media_kind','images');
+    return `/v1/library/assets?${params}`;
+  }
   if (view.unclassified) params.set('unclassified', '1');
   if (view.album) {
     params.set('libraryId',view.album.libraryId);params.set('epoch',String(view.album.epoch));params.set('albumId',view.album.id);

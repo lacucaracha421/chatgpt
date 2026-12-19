@@ -2,13 +2,17 @@
 .home-tablet-layout { min-height:100%; display:flex; flex-direction:column; gap:var(--space-8); }
 .home-tablet-tools { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-6); align-items:start; min-width:0; }
 .home-tablet-card, .home-tablet-today { min-width:0; }
-.home-tablet-tools .home-qmemo { grid-column:1 / -1; }
+.home-tablet-today { grid-row:span 2; }
 @media (max-width:639px) {
   .home-tablet-tools { grid-template-columns:minmax(0,1fr); }
+  .home-tablet-today { grid-row:auto; }
 }
 
 /* Month calendar (HOME-CAL-001): the PC month grid with touch-sized controls; a sideways swipe pages months. */
 .home-tablet-month { touch-action:pan-y; }
+.home-tablet-month .home-month-jump, .home-month-picker :is(.ui-button,.ui-text-input) { min-height:var(--touch-target); }
+.home-month-picker .ui-button--icon { min-width:var(--touch-target); }
+.ui-anchored-panel:has(.home-month-picker) { position:fixed; z-index:50; max-height:calc(100dvh - 24px); overflow:auto; box-sizing:border-box; padding:var(--space-3); background:var(--color-bg); border:1px solid var(--color-border); border-radius:var(--radius-dialog); }
 .home-attention-mobile .home-month__nav .ui-button--icon { width:44px; min-height:44px; }
 .home-attention-mobile .home-month__nav .ui-button--quiet, .home-attention-mobile .home-month__head .home-link { min-height:44px; }
 .home-attention-mobile .home-month__totals dd { font-size:var(--type-meta); }

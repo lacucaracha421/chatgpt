@@ -245,13 +245,15 @@ body[data-design="graphite"] .catalog-card > span,
   }
   .library-main[data-design="graphite"] .home-tablet-tools {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto auto 1fr;
+    grid-template-rows: auto 1fr 1fr;
     align-items: stretch;
     padding: var(--space-4);
     background: var(--home-panel);
     border-top: 0;
     border-left: 1px solid var(--color-border-strong);
   }
+  .library-main[data-design="graphite"] .home-tablet-today { grid-row: auto; }
+  .library-main[data-design="graphite"] .home-tablet-card { display: grid; align-items: center; }
   .library-main[data-design="graphite"] .home-tablet-tools > * + * {
     border-top: 1px solid var(--color-border);
     padding-top: var(--space-3);

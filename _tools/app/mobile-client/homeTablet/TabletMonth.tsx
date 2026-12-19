@@ -1,6 +1,12 @@
 import {useRef, type ComponentProps, type MouseEvent, type TouchEvent} from 'react';
 import {HomeMonth} from '../../src/home/HomeMonth';
 import {shiftMonth} from '../../src/home/homeMonthModel';
+import {useAndroidBack} from '../cards/useAndroidBack';
+
+function MonthPickerBack({close}:{close():void}) {
+  useAndroidBack(close);
+  return null;
+}
 
 const SWIPE_DISTANCE = 56;
 /** A second tap on the same day within this window opens it (the viewer's double-tap window). */
@@ -35,6 +41,6 @@ export function TabletMonth({onOpenDay, ...props}: Omit<ComponentProps<typeof Ho
   return <div className="home-tablet-month home-view--workspace" onClick={onClick}
     onTouchStart={event => { const point = event.touches[0]; touch.current = point ? {x: point.clientX, y: point.clientY} : null; }}
     onTouchEnd={onTouchEnd} onTouchCancel={() => { touch.current = null; }}>
-    <HomeMonth {...props} chargeAmounts={false} onEnterPanel={onOpenDay} />
+    <HomeMonth {...props} chargeAmounts={false} pickerBack={close=><MonthPickerBack close={close}/>} onEnterPanel={onOpenDay} />
   </div>;
 }

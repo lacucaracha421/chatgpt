@@ -226,7 +226,7 @@ it('shows the kept shelf before paging finishes and converges to the refreshed s
       expect(tasks[index].textContent).toContain(label);
     }
     await monthRegion();
-    expect(screen.getAllByRole('region').map(r => r.getAttribute('aria-label'))).toEqual(['달력','오늘 할 것','오늘의 카드','빠른 메모']);
+    expect(screen.getAllByRole('region').map(r => r.getAttribute('aria-label'))).toEqual(['달력','오늘 할 것','빠른 메모','오늘의 카드']);
     for (const name of ['1년 전 오늘','오늘의 한 장','지금 하는 중','2주 안에 발매','자산 현황','AV 배우','작가','메모','검토','이어지는 시리즈']) expect(screen.queryByRole('region',{name})).toBeNull();
     expect(mocks.api.mock.calls.some(([path]) => ['/v1/home/av-pick','/v1/library/artists'].includes(path) || path.startsWith('/v1/library/revisit') || path.startsWith('/v1/albums/'))).toBe(false);
     expect(mocks.native.mock.calls.some(([op]) => op === 'albumTree')).toBe(false);
@@ -583,7 +583,7 @@ describe('tablet Home month saved-image counts', () => {
     expect(row.textContent).toContain('1,234장');
     expect(row.compareDocumentPosition(sheet.getByRole('region', {name: '메모'})) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(row);
-    expect(p.onLibrary).toHaveBeenCalledTimes(1);
+    expect(p.onLibrary).toHaveBeenCalledWith(expect.objectContaining({localDate:'2026-09-24'}));
     expect(screen.queryByRole('dialog')).toBeNull();
     // A day without saved images has no row.
     expect(within(await openDay('2026-09-22')).queryByRole('button', {name: /저장한 이미지/})).toBeNull();
