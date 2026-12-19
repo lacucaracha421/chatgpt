@@ -1,6 +1,6 @@
 # What still needs the PC
 
-> See [feature parity](feature-parity.md) for differences between clients and planned work.
+> This page describes PC responsibilities. For a particular interface, check the [owning client](../../.agents/skills/lakomics-development/SKILL.md#choose-the-pc-client). The [feature comparison](feature-parity.md) records Tauri and tablet evidence.
 
 The 2026-10-22 checkpoint used `2e8db984` and Android 0.9.140 (277).
 The Manga, Somi and Collection notes reflect the 2026-12-15 working tree.
@@ -29,7 +29,7 @@ Natural-language search is paused (`7b9e092e`); retained Python workers/routes d
 - Curated favourite characters, manual name entries, related Works and later Asset-character links. Cover-only media stays out of ordinary Asset lists/counts/search/Home; existing Assets reused as covers stay ordinary. Recognition remains PC-owned.
 - Encrypted Notes/ledger, Home calendar/day memo, cards/card album, catalog bookmarks/server refresh, and device transfer (direct where reachable, otherwise server relay).
 - [Somi](somi-state-contract.md) uses a separate kone login per device. The tablet can browse and read posts, keep bookmarks and page positions locally, and reconcile metadata with the server. The [combined bookmark view](manga-index-contract.md#sources-and-bookmarks) keeps catalog and Somi data separate. 로컬 remains PC only.
-- [Character browsing](lakomics-works-handoff-v2.md#collection-browsing-and-showcase) and [viewer background selection](works-viewer-design.md#viewer-background) use shared components on both clients. The character index relies on available character data. Recognition and publication still require the PC.
+- [Character browsing](lakomics-works-handoff-v2.md#collection-browsing-and-showcase) and [viewer background selection](works-viewer-design.md#viewer-background) used shared React components in the Tauri and tablet review. The character index relies on available character data. Recognition and publication still require the PC.
 
 ## Publication and delayed application
 

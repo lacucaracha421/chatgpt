@@ -4,24 +4,7 @@ Lakomics distinguishes current rules and plans from intentionally retained histo
 
 ## Before work
 
-Read the smallest relevant set:
-
-- `AGENTS.md`
-- `CONTEXT.md`
-- [Graphite appearance](graphite-workspace.md), [shared behavior](../../DESIGN.md#12-foundation-pc-and-tablet) and [PC interactions](pc-design-reference.md) for UI work
-- `docs/adr/README.md` and relevant Accepted ADRs for architecture work
-- `docs/roadmap/lakomics-backlog.md` when the task comes from the current product backlog
-- the relevant subsystem reference under `docs/agents/`
-
-Useful subsystem references:
-
-- Cloud Capture / cloud sync: `docs/agents/cloud-capture.md`
-- Works / Collection: `docs/agents/lakomics-works-handoff-v2.md`
-- Browser capture, translation and picker work uses `extension-list/AGENTS.md` and `extension-list/README.md`.
-- For Manga, distinguish the [browser index](manga-index-contract.md), [Somi state](somi-state-contract.md) and Collection Works.
-- Catalog changes and deployment/canary safeguards: `docs/agents/catalog-troubleshooting.md`
-- Backup/recovery and PC migration: `docs/operations/pc-migration.md`
-- Review scope and evidence reuse: `docs/agents/implementation.md`
+Use [AGENTS.md](../../AGENTS.md) for permissions and the [documentation map](../README.md) to select the client and subsystem. Read the references needed for the requested behavior. Use this page when sources disagree.
 
 ## Current repository document structure
 
@@ -35,6 +18,7 @@ Useful subsystem references:
     ├── agents/       # current subsystem and implementation references
     ├── adr/          # architecture decisions, including superseded history
     ├── operations/   # platform, backup and recovery instructions
+    ├── archive/      # historical evidence with dated paths and measurements
     ├── research/     # investigations and dated evidence
     ├── prototypes/   # explicitly retained visual references
     └── roadmap/      # living backlog / bug log
@@ -42,6 +26,7 @@ Useful subsystem references:
 
 ## Authority and conflicts
 
+- First identify the client, platform and revision. A Tauri screen, a Slint window and a tablet view may expose different paths to the same backend. Preserve the scope of older comparisons.
 - Current checkout code, migrations, schemas, and type/interfaces describe implemented behavior; `main` is the integration baseline, not a substitute for inspecting in-progress task changes. Code is evidence, not authorization to change data or override repository policy.
 - `AGENTS.md`, `CONTEXT.md`, and `DESIGN.md` define current repository and product rules.
 - Accepted ADRs are active architecture constraints. Superseded ADRs are history only.

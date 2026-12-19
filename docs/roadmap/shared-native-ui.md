@@ -2,6 +2,8 @@
 
 **Windows pilot · 2026-12-15 · [Backlog](lakomics-backlog.md#native-ui-001)**
 
+This record preserves the pilot decision and measurements. For current PC development, follow the [client selection rules](../../AGENTS.md#repository-map-and-compatibility) and [gallery guide](../../_tools/app/scripts/perf/gallery/README.md). Development defaults and production rollout are separate decisions.
+
 **Decision on 2026-12-15.** Develop the native gallery and viewer on PC first.
 Start with Windows on the main PC, then check Linux. Leave the Galaxy Tab app in place
 until the desktop trial has demonstrated a benefit. Keep the shared UI goal.
@@ -11,8 +13,7 @@ original and returning to the same spot feels smoother on the PC without losing
 any of the current controls. The first deliverable is a reproducible Windows
 baseline and the matching interaction sequence for the Rust prototype.
 
-[ADR 0017](../adr/0017-tauri-desktop-with-a-small-rust-core.md) still governs the shipping
-desktop. Slint is an experiment. Production adoption, migration and rollout remain open.
+At that checkpoint [ADR 0017](../adr/0017-tauri-desktop-with-a-small-rust-core.md) governed the shipping desktop. The Slint experiment left production adoption, migration and rollout open.
 
 ## Windows pilot results
 

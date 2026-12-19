@@ -1,12 +1,15 @@
 # PC / Galaxy Tab feature parity
 
-Use the [current source status](#current-source-status) before treating a difference as open. The original 2026-10-22 audit at `9cc31809` assigned the U, D and I identifiers. Its counts, file line references and proposed batches describe that audit. Later notes within each row preserve the work completed since then.
+This comparison covers the Tauri desktop and Android tablet at the cited checkpoints. For Rust/Slint, inspect the [gallery feature](../../.agents/skills/lakomics-development/SKILL.md#choose-the-pc-client) separately. Use the [source review](#current-source-status) and current backlog before treating a difference as open.
 
-## Current source status
+The original 2026-10-22 audit at `9cc31809` assigned the U, D and I identifiers. Its counts, file line references and proposed batches describe that audit. Later notes within each row preserve the work completed since then.
+
+<a id="current-source-status"></a>
+## Tauri and tablet source review (2026-12-15)
 
 On 2026-12-15 the following checks compared the working tree. For deployment, device checks and outstanding work, see [PARITY-20261022](../roadmap/lakomics-backlog.md#parity-20261022--unify-features-that-exist-on-only-one-client-2026-10-22). Follow the [Graphite reference](graphite-workspace.md#left-sidebar-reference) for shared controls.
 
-| Area | Current guidance |
+| Area | Guidance at the review date |
 | --- | --- |
 | Home and links | Both clients use the [month grid](../../_tools/app/src/home/HomeMonth.tsx) and year and month picker. The PC day panel and [tablet sheet](../../_tools/app/mobile-client/Home.tsx) open the selected day's saved images. The [tablet link sheet](../../_tools/app/mobile-client/homeTablet/TabletLinks.tsx) supports copy, delete and filtering to links with images (U01). |
 | Assets | [Viewer](../../_tools/app/mobile-client/Viewer.tsx) and [information](../../_tools/app/mobile-client/ViewerInfo.tsx) support saving and sharing ordinary originals, same post navigation, artist links and classification paths (U04, U06–U08). [Album moves](../../_tools/app/mobile-client/AlbumManagement.tsx) and classification root creation (U11–U12) depend on authority. Gallery headings are distinct from the saved day filter. |

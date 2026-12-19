@@ -15,6 +15,8 @@ through the Cloud API, and a browser collector saves media while browsing.
 | Cloud API | Serve shared library reads, authoritative changes, captures, releases, cards, and transfers | FastAPI server and object storage | [Cloud reference](docs/agents/cloud-capture.md) |
 | Browser collector | Capture media, translate text/images, process YouTube subtitles, and insert library images into Arca Live posts | Chromium MV3; desktop browsers and supported Android extension browsers | [Lakomics Companion](extension-list/README.md) |
 
+The desktop entries in the following inventory describe the Tauri client unless explicitly marked. Check the [gallery guide](_tools/app/scripts/perf/gallery/README.md) and affected source for Rust/Slint coverage.
+
 The original inventory covers source at `2e8db984` (2026-10-22). The 2026-12-15
 review checked navigation, Home, Asset date filters, Collection presentation
 and Manga against the working tree. Other entries retain their earlier scope.

@@ -1,15 +1,13 @@
-# Windows gallery trial
+<a id="windows-gallery-trial"></a>
+# Lakomics PC gallery (Rust/Slint)
 
-This [PC pilot](../../../../../docs/roadmap/shared-native-ui.md#windows-pilot-results)
-has its own Cargo package. The window starts at 1280 × 800 and can shrink to
-960 × 600. Automated comparisons still use 1280 × 800. The trial uses generated
-media by default. An explicit library path opens a read-only session by
-default. The optional `home-account` feature reuses the desktop backend for
-Home, Notes and Assets. The optional editors below can write to the library.
+This guide covers `gallery-native`, the default [PC development target](../../../../../AGENTS.md#repository-map-and-compatibility). The [Windows pilot results](../../../../../docs/roadmap/shared-native-ui.md#windows-pilot-results) describe earlier measurements. Follow the [component instructions](AGENTS.md) for numbered Windows releases.
+
+The gallery has its own Cargo package. The window starts at 1280 × 800 and can shrink to 960 × 600. Automated comparisons still use 1280 × 800. The gallery uses generated media by default. An explicit library path opens a read-only session by default. The optional `home-account` feature reuses the desktop backend for Home, Notes and Assets. Optional editors can write to the library. Follow the [data rules](../../../../../AGENTS.md#data-credentials-and-user-work).
 
 ## Choose a focused check
 
-For changes confined to this standalone pilot, run the affected checks once.
+For changes confined to this gallery, run the affected checks once.
 The repository suite does not build or exercise this Cargo package.
 
 | Change | Check |

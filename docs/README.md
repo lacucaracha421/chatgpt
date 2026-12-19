@@ -1,47 +1,35 @@
 # Lakomics Documentation Map
 
-Start with the [repository overview](../README.md) for the product and applications.
-The 2026-12-15 review aligned the active workspace, client and development
-guides with the working tree. Earlier records retain their original dates,
-revisions and evidence. Use source checks for the current checkout and
-separate checks for installed clients or deployed services.
+Start with [AGENTS.md](../AGENTS.md) for permissions and working rules. Choose the client below, then open the relevant task reference. See the [product overview](../README.md) for terminology and features.
 
-For a new session, start with [AGENTS.md](../AGENTS.md). It also lists repository-local development and design tools.
+| Client | Development entry | Evidence |
+| --- | --- | --- |
+| **Rust/Slint PC (default)** | [Gallery instructions](../_tools/app/scripts/perf/gallery/AGENTS.md), [feature locations](../.agents/skills/lakomics-development/SKILL.md#choose-the-pc-client), [Slint UI](../.agents/skills/lakomics-ui/SKILL.md) | [Focused checks](../_tools/app/scripts/perf/gallery/README.md#choose-a-focused-check), [numbered Windows releases](../_tools/app/scripts/perf/gallery/README.md#numbered-windows-releases) |
+| Tauri desktop | [Tauri package](../_tools/app/README.md), [Windows](operations/windows-desktop.md#tauri-desktop), [Linux](operations/linux-desktop.md) | [Repository checks](agents/implementation.md#project-health-commands), [Linux Tauri runner](../_tools/app/scripts/native-check/README.md) |
+| Android tablet | [Build and capabilities](../android/README.md), [mobile direction](agents/mobile.md), [consumption UX](agents/mobile-consumption-ux.md) | [Device checks](../android/tools/PERFORMANCE.md) |
+| Companion and server | [Collector rules](../extension-list/AGENTS.md), [Cloud Capture](agents/cloud-capture.md) | [Collector verification](../extension-list/README.md#verification), [local API](../server/lakomics-api/tools/PERFORMANCE.md) |
 
 ## Start by task
 
 | Task | References |
 | --- | --- |
 | Shared UI and design review | [Graphite sidebar and control states](agents/graphite-workspace.md#left-sidebar-reference), [corners by role](agents/graphite-workspace.md#corners-by-role), [shared behavior](../DESIGN.md#12-foundation-pc-and-tablet), [PC interactions](agents/pc-design-reference.md) |
-| Home and saved images | [Calendar and date panel](../DESIGN.md#home-accepted-2026-10-02), [PC Home](../_tools/app/src/home/), [tablet Home](../_tools/app/mobile-client/Home.tsx) |
+| Home and saved images | [Calendar and date panel](../DESIGN.md#home-accepted-2026-10-02), [Slint Home](../_tools/app/scripts/perf/gallery/src/home.rs), [Tauri Home](../_tools/app/src/home/), [tablet Home](../_tools/app/mobile-client/Home.tsx) |
 | Manga browser and bookmarks | [Sources and indexes](agents/manga-index-contract.md), [Somi state](agents/somi-state-contract.md), [Catalog operations](agents/catalog-troubleshooting.md) |
-| Desktop setup | [Desktop package](../_tools/app/README.md), [Windows](operations/windows-desktop.md), [Linux](operations/linux-desktop.md) |
-| Android | [Build and capabilities](../android/README.md), [mobile direction](agents/mobile.md), [consumption UX](agents/mobile-consumption-ux.md) |
 | Browser capture, translation and picker | [Active Companion collector](../extension-list/README.md), [Cloud Capture](agents/cloud-capture.md) |
 | Cloud and domain authority | [Capture and sync](agents/cloud-capture.md), [authority product decisions](research/server-authority-v2-product-decisions-20260915.md), [ADR index](adr/README.md) |
 | Works and AV | [Product boundaries](agents/lakomics-works-handoff-v2.md), [presentation](agents/works-viewer-design.md), [server inbox](research/av-inbox-server-20261009.md), [person profiles](research/av-person-profile-edit-20261009.md) |
-| Archive (서고) | [Product scope](../README.md#archive-서고-pc-only), [desktop viewer](../_tools/app/src/archive/), [native index](../_tools/app/src-tauri/crates/lakomics-archive/) |
+| Archive (서고) | [Product scope](../README.md#archive-서고-pc-only), [Slint viewer](../_tools/app/scripts/perf/gallery/src/archive.rs), [Tauri viewer](../_tools/app/src/archive/), [native index](../_tools/app/src-tauri/crates/lakomics-archive/) |
 | Assets and characters | [Character folders, games and Extras](agents/character-folders.md), [PC design](agents/pc-design-reference.md), [quiet classification](research/character-classification-quiet-workflow-design-20260911.md), [mobile character contract](agents/mobile-character-contract.md) |
 | Notes and ledger | [Accepted design](../DESIGN.md#notes-and-ledger-accepted-2026-10-02), [retained ledger contract](research/budget-notes-design-20260925.md) |
 | Performance or recovery | [Measurement method](agents/implementation.md#performance-work), [catalog troubleshooting](agents/catalog-troubleshooting.md), [PC migration and recovery](operations/pc-migration.md) |
-| Product audit | [Experience and reliability audit, 2026-12-12](research/lakomics-experience-audit-20261212.md) |
-| UI and UX inspection | [120 task checks and public references](agents/ui-ux-audit.md) and [inspection results, 2026-12-12](research/lakomics-ui-ux-audit-20261212.md) |
+| UI and UX inspection | [Task checks and references](agents/ui-ux-audit.md), [component ownership](agents/implementation.md#client-ui) |
 
 ## Product, design and architecture
 
-Read applicable repository instructions and only the references needed for the task.
-Separate implemented facts from authority to change them:
+Use [CONTEXT.md](../CONTEXT.md) for vocabulary, [DESIGN.md](../DESIGN.md) for shared behavior, [Graphite](agents/graphite-workspace.md) for appearance and [PC design](agents/pc-design-reference.md) for interactions. Follow [user preferences](agents/user-preferences.md) for communication and workflow.
 
-1. Current code, migrations, schemas and contracts define the inspected implementation.
-2. [Repository instructions](../AGENTS.md), [domain vocabulary](../CONTEXT.md), [design language](../DESIGN.md) and the [Graphite workspace](agents/graphite-workspace.md) define repository and product rules. PC is the reference for shared tablet components.
-3. [Accepted ADRs](adr/README.md) define architecture constraints. Proposed ADRs, including ADR-0037, remain proposals within their stated scope.
-4. [PC design](agents/pc-design-reference.md), [Works presentation](agents/works-viewer-design.md) and relevant subsystem contracts define stable intent. Dated implementation sections are evidence for their recorded checkpoint.
-5. The [backlog](roadmap/lakomics-backlog.md) records intended work; the [completed ledger](roadmap/lakomics-completed.md) and Git history record closure and provenance.
-
-Device differences: [PC / Galaxy Tab feature parity](agents/feature-parity.md) (what exists on one client only, and the unification plan).
-
-See also [domain conflict resolution](agents/domain.md), [implementation and review](agents/implementation.md)
-and [portable user preferences](agents/user-preferences.md).
+For architecture, check [ADR status](adr/README.md). For a mismatch between a record and the current client, follow [conflict resolution](agents/domain.md#authority-and-conflicts). Confirm behavior from the affected source and build.
 
 ## Subsystem contracts and retained research
 
@@ -54,21 +42,17 @@ Research is scoped evidence or design input, not runtime activation or an execut
 
 ## Operations and verification
 
-Use the current [Windows](operations/windows-desktop.md), [Linux](operations/linux-desktop.md)
-and [migration](operations/pc-migration.md) guides for commands and recovery boundaries.
-Follow the [verification rules](../AGENTS.md#verification) for scope. From the repository root, use
-[Windows Rust tests](../scripts/cargo-test.ps1) and [project checks](../scripts/check-project.ps1)
-with PowerShell 7.2+ or the [Linux Rust tests](../scripts/cargo-test.sh) and
-[project checks](../scripts/check-project.sh) with Bash. Run npm scripts in
-`_tools/app/`. Follow the [Android guide](../android/README.md) for the
-frontend bundle and native packaging sequence.
+Use [verification by scope](../AGENTS.md#verification) and [implementation checks](agents/implementation.md#project-health-commands). The repository suites omit the standalone Slint package. For shared backend changes, include affected gallery behavior. See [performance measurements](agents/implementation.md#how-to-measure) for the individual kits.
 
-Measurement kits: [native desktop](../_tools/app/scripts/native-check/README.md),
-[frontend](../_tools/app/scripts/perf/README.md), [Android device](../android/tools/PERFORMANCE.md)
-and [local API](../server/lakomics-api/tools/PERFORMANCE.md).
-Static checks, frontend fixtures, native acceptance, device checks and production sync
-are separate evidence levels. Source versions do not establish installed or deployed
-versions. Historical recovery records do not authorize a backfill or catalog replacement.
+Follow [Windows](operations/windows-desktop.md), [Linux](operations/linux-desktop.md) and [migration](operations/pc-migration.md) instructions for the selected client. Installed builds, deployments and production sync require separate evidence. A recovery record grants no permission to backfill or replace a catalog.
+
+## Dated comparisons and audits
+
+| Record | What it establishes |
+| --- | --- |
+| [Windows pilot](roadmap/shared-native-ui.md#windows-pilot-results) | Native UI measurements and decisions under the recorded conditions. See the [gallery guide](../_tools/app/scripts/perf/gallery/README.md) for current commands. |
+| [PC and tablet comparison](agents/feature-parity.md#current-source-status) | Tauri and tablet observations at the cited revisions. Check Slint separately before deciding a feature is missing. |
+| [Product audit](research/lakomics-experience-audit-20261212.md) and [UX findings](research/lakomics-ui-ux-audit-20261212.md) | Findings from 2026-12-12. Use the [UX checklist](agents/ui-ux-audit.md) to inspect a current screen. |
 
 ## Prototype references
 
@@ -84,7 +68,7 @@ backlog to establish scope. Superseded bundles are indexed in the archive below.
 
 ## Work tracking, brand and history
 
-The [backlog](roadmap/lakomics-backlog.md) is the single active work queue.
+Follow the [tracking rules](agents/issue-tracker.md). The [backlog](roadmap/lakomics-backlog.md) is the single active work queue.
 Completed, superseded and historical entries belong in the [completed ledger](roadmap/lakomics-completed.md),
 with existing anchors preserved; neither dated plans nor the archive create new tasks.
 
