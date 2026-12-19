@@ -18,15 +18,10 @@ mod character_claude_migration_tests;
 /// Tests that simulate an older library run this before lowering `user_version`; extend it
 /// whenever a later migration adds objects.
 #[cfg(test)]
-pub(crate) const UNDO_AFTER_102: &str = "
-    DROP TRIGGER IF EXISTS character_shadow_invalidate;
-    DROP TABLE IF EXISTS character_shadow_jobs;
-    DROP INDEX IF EXISTS auto_jobs_similarity_pending;
-    DROP INDEX IF EXISTS auto_jobs_similarity_failed;
-    DROP INDEX IF EXISTS auto_jobs_trash_expired;
-    DROP INDEX IF EXISTS auto_jobs_spine_status;
-    DROP TABLE IF EXISTS manga_scan_publications;
-    DROP TABLE IF EXISTS manga_spine_scans;
+pub(crate) const UNDO_AFTER_138: &str = include_str!("db_undo_after_138.sql");
+
+#[cfg(test)]
+pub(crate) const UNDO_AFTER_102: &str = concat!(include_str!("db_undo_after_138.sql"), "
     DROP TABLE character_member_exclusion_state;
     DROP TABLE character_member_excluded_folders;
     DROP VIEW character_member_pending;
@@ -146,7 +141,7 @@ pub(crate) const UNDO_AFTER_102: &str = "
     ALTER TABLE collection_av_details DROP COLUMN genres_json;
     ALTER TABLE collection_people DROP COLUMN name_ja;
     ALTER TABLE collection_people DROP COLUMN wikidata_id;
-    ALTER TABLE collection_people DROP COLUMN fanza_actress_id;";
+    ALTER TABLE collection_people DROP COLUMN fanza_actress_id;");
 const INITIAL_SCHEMA: &str = include_str!("../../migrations/0001_initial.sql");
 const VAULT_SAFETY_SCHEMA: &str = include_str!("../../migrations/0002_vault_safety.sql");
 const SIMILARITY_REVIEW_SCHEMA: &str = include_str!("../../migrations/0003_similarity_review.sql");
