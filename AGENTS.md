@@ -6,7 +6,7 @@ This is the shared entry point for Codex, Gemini and other hosts. Read the neare
 
 - Follow host/system instructions, the current request, and applicable repository instructions. Skills provide methods, not permissions or mandatory process gates.
 - Keep changes focused; preserve unrelated code, user changes, and pre-existing failures.
-- Carry clear, authorized work through relevant verification. Ask only when a missing decision materially changes scope, risk, or authorization; do not repeatedly request design approval or stop at a first draft.
+- Proceed with authorized work through verification. Ask the user when a choice materially affects the result, scope or permissions. Explain the tradeoff and continue independent work while waiting. Resolve routine details without extra approval rounds.
 - For long multi-step work, keep a checklist in the session scratchpad (not the repository) and update it as items finish, so progress survives context summarization.
 - The user has explicitly authorized [automatic local commits](#local-commits) in this repository. All other Git writes, including pushes, merges, tags, history rewrites and branch or worktree changes, still require separate explicit permission. Deployment, service provisioning and production data writes also require separate permission.
 - Never broaden tool access, disable sandboxing, modify managed/plugin caches, or install dependencies to satisfy a skill or workflow. Use a supported equivalent or work inline, and disclose the limitation.
@@ -55,7 +55,7 @@ This is the shared entry point for Codex, Gemini and other hosts. Read the neare
 
 ## Skills and delegation
 
-- Project skills live in `.agents/skills/` (see its `README.md`): `lakomics-development` for component routing/contracts and `ui-ux-pro-max` for Lakomics UI/UX guardrails.
+- Use [lakomics-development](.agents/skills/lakomics-development/SKILL.md) to locate components and contracts, and [lakomics-ui](.agents/skills/lakomics-ui/SKILL.md) for the Rust/Slint interface. See the [project skill index](.agents/skills/README.md).
 - Delegate only substantive independent investigation or implementation; trivial edits and tightly coupled changes stay inline unless the user explicitly delegates them. Parallel implementation requires disjoint write sets; serialize overlapping work. Workers and reviewers never delegate further.
 - The controller owns scope, integration, and final claims. Brief each worker with a bounded goal, context, exact read/write scope, constraints, acceptance criteria, and required evidence.
 - Use the current host’s supported delegation tools only when permitted. If unavailable, work inline and state the review scope. On handoff, identify the current revision, existing edits, checks performed and outstanding decisions.
@@ -64,20 +64,17 @@ This is the shared entry point for Codex, Gemini and other hosts. Read the neare
 ## Verification
 
 - For gallery-only changes, use the [focused gallery checks](_tools/app/scripts/perf/gallery/README.md#choose-a-focused-check) once for the affected behavior. The repository test wrappers do not build or exercise `gallery-native`. When a shared backend change affects the gallery, include its focused check alongside the relevant workspace checks.
-- For the `src-tauri` workspace, run targeted Rust tests through `pwsh -NoProfile -File scripts/cargo-test.ps1 -- <filter>` on Windows or `bash scripts/cargo-test.sh -- <filter>` on Linux (several filters: `-- -- <f1> <f2>`) for process preflight, lock/hang visibility, and a timeout. Workers set `CARGO_TARGET_DIR=_tools/app/src-tauri/target-worker` (`$env:CARGO_TARGET_DIR=...` in PowerShell) from the repository root.
-- For code batches affecting shared code or other clients and services, run `pwsh -NoProfile -File scripts/check-project.ps1` on Windows or `bash scripts/check-project.sh` on Linux for the full pre-commit check (suite table and logs, `CARGO_BUILD_JOBS` defaults to 2).
-- Start with the smallest relevant check. For frontend behavior use `npm test -- <desktop-test-path>` or `npm run mobile:test -- <tablet-test-path>` in `_tools/app/`. See [implementation checks](docs/agents/implementation.md) for scope and logs. Add tests when requested or when a realistic regression would otherwise escape coverage.
+- Use the [repository wrappers](docs/agents/implementation.md#project-health-commands) for targeted `src-tauri` tests and the full pre-commit check for code batches affecting shared code, other clients or services. Workers set `CARGO_TARGET_DIR` to the checkout's `_tools/app/src-tauri/target-worker`.
+- Start with the smallest relevant check. For React behavior use `npm test -- <desktop-test-path>` or `npm run mobile:test -- <tablet-test-path>` in `_tools/app/`. Add tests on request or for a [realistic regression gap](docs/agents/implementation.md#writing-tests). Avoid source text, styling and framework tests.
 - For documentation changes, verify affected links, commands and product claims against current sources. Keep previously observed test, deployment and device results dated. Documentation work alone needs no app build.
 - When packaging Android, run `npm run mobile:build` from `_tools/app/` before the native packaging step in the [Android guide](android/README.md). An existing `android/assets/index.html` can be stale. Respect the requested build scope and distinguish packaging from installation.
-- Do not write over-cautious or text-pinning tests (user, 2026-10-16): no tests for situations this single-user, own-devices app cannot meet, no exact CSS values or source text, no re-testing of frameworks or libraries, and no production code that exists only to satisfy such a test. See `docs/agents/implementation.md` (Writing tests).
-- Before reporting a code change, review its actual diff for bugs; a worker's or your own summary is not a review. Use a separate reviewer when risk warrants and tools allow; otherwise disclose that the review was inline.
+- Review the actual [task diff](docs/agents/implementation.md#review-scope) for bugs. Use independent review when warranted and permitted. Otherwise disclose inline review.
 - For investigation or research, mark what could not be confirmed and say where you looked.
 - For performance work, measure before optimizing and follow `docs/agents/implementation.md` (Performance work).
-- Reuse inspected successful evidence unless later edits or changed inputs invalidate it. Planning, review, delegation, commit, or completion is not itself a reason to rerun checks.
-- For purely visual changes (CSS, spacing, typography, color, shadow, animation), skip automated tests and production builds unless there is plausible compile or behavioral risk; report whether rendering was inspected.
-- Batch the relevant checks once per round before the commit; visual-only edits skip automated tests.
+- Batch checks once per change set. Reuse successful evidence until the relevant inputs change.
+- For purely visual changes, inspect the affected rendering where practical and report any gaps. Skip automated tests and production builds unless there is a credible compile or behavior risk.
 - Report static checks, browser checks, Rust/Slint runs, Tauri runs, Android device checks and production sync separately. Identify the binary and fixture or library used for native checks. Never claim tests passed from source inspection or a native fix from compilation alone.
-- Report checks actually run with results, and remaining gaps.
+- State results and remaining gaps.
 
 ## Formatting and runtime safety
 

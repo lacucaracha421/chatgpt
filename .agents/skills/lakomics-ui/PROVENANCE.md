@@ -1,4 +1,6 @@
-# UI/UX Pro Max: provenance and Lakomics adaptation
+# Lakomics UI adaptation history
+
+The current [lakomics-ui skill](SKILL.md) is a short Rust/Slint guide. The project retains the upstream attribution and [license](../LICENSE-UI-UX-PRO-MAX.txt). It ships no upstream search scripts, datasets or installation workflow. The notes below record the earlier adaptation.
 
 Reviewed and adapted on 2026-09-19. This is a project-local instruction adaptation, not a full plugin installation or endorsement of all upstream recommendations.
 
@@ -22,9 +24,9 @@ Metadata sources: GitHub REST `/repos/nextlevelbuilder/ui-ux-pro-max-skill`, `/r
 - License source: [`LICENSE`](https://github.com/nextlevelbuilder/ui-ux-pro-max-skill/blob/de5f12b400775997d213524ef02a7c7d2746806f/LICENSE). Copyright (c) 2024 Next Level Builder. Terms retained in [LICENSE-UI-UX-PRO-MAX.txt](../LICENSE-UI-UX-PRO-MAX.txt).
 - Local starting checkout: `fdd6c184cbd168935eef8a42759c6c77bdcdbdc0`. It already contained `.claude/skills/ui-ux-pro-max/SKILL.md`, `data/`, `references/`, and `scripts/`. The existing instructions and relevant local references were inspected before adaptation.
 
-The pinned revision records the instruction/license source reviewed for this change. It does not claim every pre-existing local CSV, script, or reference is byte-identical to that upstream revision. Those resources are retained unchanged, including their existing provenance metadata and tests; this change does not refresh or recertify the entire corpus.
+The pinned revision records the instruction/license source reviewed for this change. It does not claim every pre-existing local CSV, script, or reference is byte-identical to that upstream revision. The earlier review covered the resources in that checkout.
 
-## Intentional changes
+## Earlier adaptation decisions
 
 - Preserve accessibility, feedback, responsive layout, state clarity, performance, and narrowly targeted domain/stack lookup.
 - Make existing Lakomics design references, shared UI, typography, and tokens the starting point, rather than generating a new visual system for each page.
@@ -34,8 +36,7 @@ The pinned revision records the instruction/license source reviewed for this cha
 - Remove required `--design-system`/persistence workflows, design dials, plugin-root environment assumptions, mandatory package/runtime setup, and generic SaaS fallbacks.
 - Reuse the existing local corpus through optional repository-relative, non-persisting Python searches. Search results and upstream reference prose are subordinate recommendations, not authority to install packages or override product rules.
 
-## Installation and maintenance
+## Maintenance
 
 - Canonical instructions: [SKILL.md](SKILL.md).
-- No global configuration, plugin installer, network-on-use requirement, lifecycle hook, dependency, browser runtime, app code, production-data write, or Git write was added.
 - Review upstream changes manually before porting them. Preserve local product and permission boundaries; record a new source revision and retain the license when adopting an update.

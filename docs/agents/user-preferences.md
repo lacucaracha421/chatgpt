@@ -8,12 +8,12 @@ Status: current. Portable preferences the user stated in earlier sessions, for a
 - Report in user-experience terms (see `AGENTS.md`); lead with anything waiting on the user.
 - When a screen issue is reported, distinguish the affected work from untouched areas. Record follow-ups in the existing backlog when requested.
 - When guiding the user through commands they run themselves, reply to each pasted output with only the next commands; add one short warning only if something looks wrong.
-- Keep a short session checklist for multiple requests. Group related tasks and preserve later corrections. Follow the user's direction on parallel work and keep write scopes separate. Update the [backlog](../roadmap/lakomics-backlog.md) when asked.
+- Group related requests and preserve later corrections. Explain the practical tradeoff when [asking for a decision](../../AGENTS.md#scope-and-authority).
 - If the host offers push notifications, send one short Korean line when a final report is ready or a decision/approval is needed, not for routine progress.
 
 ## Runs and verification
 
-- The user authorizes automatic local commits as each unit of work is ready. Follow [Local commits](../../AGENTS.md#local-commits) for timing, scope and reporting. Ask separately before pushing.
+- Follow [local commit and push permissions](../../AGENTS.md#local-commits).
 - Keep checks proportional to the change. Follow [verification by client](../../AGENTS.md#verification) and [realistic regression coverage](implementation.md#writing-tests).
 - Do not start a release build after every fix; build when the user asks or a batch is ready to try.
 - Watch long background jobs (builds, test suites, workers) for errors and report failures immediately; never mask an exit code.

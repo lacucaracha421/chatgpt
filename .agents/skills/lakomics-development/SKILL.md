@@ -39,10 +39,10 @@ Ignore obsolete references to root `app/`, `mobile/`, `extension/` and `_tools/l
 
 ## Load only relevant context
 
-Use `docs/README.md` as the map:
+Choose references from the [documentation map](../../../docs/README.md).
 
 - Product vocabulary: `CONTEXT.md`; accepted architectural decisions: `docs/adr/README.md` and relevant Accepted ADRs.
-- For UI, use [ui-ux-pro-max](../ui-ux-pro-max/SKILL.md) and match the [Graphite sidebar and role tokens](../../../docs/agents/graphite-workspace.md#left-sidebar-reference). Follow `DESIGN.md` §12 and `docs/agents/pc-design-reference.md` for shared behavior. Keep supported tablet screens aligned with PC using each framework's components.
+- For Rust/Slint UI, use [lakomics-ui](../lakomics-ui/SKILL.md). For other clients, use [shared design rules](../../../DESIGN.md#12-foundation-pc-and-tablet) and the relevant client guide.
 - Substantial Works/Collection changes: `docs/agents/lakomics-works-handoff-v2.md`, `docs/agents/pc-design-reference.md`, `docs/agents/works-viewer-design.md`. Historical prototype HTML is not production code to copy.
 - Catalog operations: `docs/agents/catalog-troubleshooting.md`.
 - Windows (main development PC): `docs/operations/windows-desktop.md`; Linux: `docs/operations/linux-desktop.md`; backup and migration: `docs/operations/pc-migration.md`.
@@ -54,23 +54,12 @@ For an ordinary UI edit, stay in the affected component. For persistence or cros
 
 `UI -> Slint callback, client bridge or HTTP route -> domain handler -> transaction/state -> read projection or replica -> UI refresh`
 
-Inspect callers, schemas, migrations, and tests before changing a contract. For authority work, identify activation/fences, library/epoch identity, entity versus assignment revisions, receipts/idempotency, outbox delivery, changes/baselines, deletion semantics, and legacy read/write fallbacks. Confirm reachability before labeling a fallback an authority violation. Do not assume production activation from source presence; the activated domains are recorded in `docs/adr/README.md` (Asset lifecycle since 2026-09-19, Collections since 2026-10-06). In an activated domain every write goes through authority commands or is fenced with a clear message; never add a local-only write path.
+Inspect callers, schemas, migrations, and tests before changing a contract. For authority work, identify activation/fences, library/epoch identity, entity versus assignment revisions, receipts/idempotency, outbox delivery, changes/baselines, deletion semantics, and legacy read/write fallbacks. Confirm reachability before labeling a fallback an authority violation. Check the [ADR index](../../../docs/adr/README.md) for recorded production activation and its scope. In an activated domain every write goes through authority commands or is fenced with a clear message; never add a local-only write path.
 
 Do not branch application behavior on user-editable names or machine-specific paths. Resolve configured paths and stable identifiers. Keep filesystem, SQLite, media processing, and native credentials behind their owning interfaces.
 
 ## Select the method and evidence
 
-Follow [repository verification](../../../AGENTS.md#verification) and the [implementation guide](../../../docs/agents/implementation.md). Choose checks for the code and clients affected.
+Choose checks by [affected client](../../../AGENTS.md#verification). The [gallery checks](../../../_tools/app/scripts/perf/gallery/README.md#choose-a-focused-check) run separately from the [repository suites](../../../docs/agents/implementation.md#project-health-commands). Use the [numbered release guide](../../../_tools/app/scripts/perf/gallery/README.md#numbered-windows-releases) for Windows `target/matchN` builds and the [Android guide](../../../android/README.md#build) for tablet packages.
 
-- **Rust/Slint** — Run Cargo from `_tools/app/scripts/perf/gallery/`. Use the [focused check table](../../../_tools/app/scripts/perf/gallery/README.md#choose-a-focused-check) to select visual inspection, `--desktop-check`, `--pc-check`, `--scroll-bench` or `--library-check`. Prefer generated media. Use only an authorized library for real reads.
-- **Windows gallery releases** — Follow the [build guide](../../../_tools/app/scripts/perf/gallery/README.md#build-and-open-the-gallery) and verify the requested executable. For new `target/matchN` builds, follow the [numbered release procedure](../../../_tools/app/scripts/perf/gallery/README.md#numbered-windows-releases) for `complete-match.ps1`, including shortcut updates and cleanup. Reuse a passing check for that binary when available.
-- **Shared Rust and Tauri** — The repository Cargo wrappers target `_tools/app/src-tauri/`. The full project check also omits the gallery. Include the affected gallery check when shared code reaches Slint. Use `npm run tauri -- dev` in `_tools/app/` only for Tauri development checks.
-- **Android** — Regenerate the React bundle with `npm run mobile:build` in `_tools/app/` before following the [native packaging steps](../../../android/README.md). Check the requested artifact separately from any installation or device check.
-
-Name the client, platform and build actually tested. Never test by modifying the active production library or repeating a backfill without separate authorization.
-
-## Efficient execution
-
-Search symbols before guessing paths; batch known related reads and independent searches. With a remote bridge, reuse a session only if the tool supports it. Bound output and long-running checks without hiding exit status or failure context. Keep dev servers in supported dedicated sessions; do not bypass a tool's prohibition on persistent processes.
-
-Before reporting completion, inspect the task diff for unrelated changes, check supplied evidence, and name any blocked or unverified behavior. Keep new or rewritten instruction documents in English.
+Use generated media where possible. Follow [data boundaries](../../../AGENTS.md#data-credentials-and-user-work) for real libraries.
