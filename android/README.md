@@ -1,24 +1,28 @@
 # Lakomics Android client
 
-Current source version: **0.9.166 (303)**, declared in [AndroidManifest.xml](AndroidManifest.xml). Older releases below retain their dated evidence.
+Read [AndroidManifest.xml](AndroidManifest.xml) for the source version. On 2026-12-15 it declares **0.9.177 (314)**. This identifies the source tree only. Installation, service deployment and device acceptance each need separate evidence.
+
+Start with [current functionality](#current-functionality-and-remaining-gates), [build](#build) and [first use and preview](#first-use-and-preview). Treat versioned entries as records of those releases.
 
 ## 0.9.166 — Somi source (installed; the user reported it working on the Tab S11, 2026-11-01)
 
 - Catalog adds Somi with local title/writer search, sorting, periods, bookmarks and the shared reader. Bookmark and reading changes save locally first and reconcile through the existing cloud credential using [Somi state v1](../docs/agents/somi-state-contract.md).
 - `KoneLoginActivity` and `KoneService` are private components in `:kone`, retaining the probe's `kone` WebView data-directory suffix. The main process keeps cookies disabled. The probe and its launcher entry have been removed.
 - The service uses a detached WebView, a fixed request allow-list, bounded response chunks and a 60-second idle teardown. Images use the existing native media cache without cookies; saved covers are reduced for the tablet's density.
-- Offline Java checks cover SEF request vectors, SQLite reopen/resume and transaction rollback, the persisted hourly gate, search/period rules and shared conflict handling. Bookmarks are viewed from the 북마크 section's `카탈로그 / 소미` switch, which is not yet checked on the device.
+- Offline Java checks cover SEF request vectors, SQLite reopen/resume and transaction rollback, the persisted hourly gate, search/period rules and shared conflict handling. The two choices in the original bookmark switch were 카탈로그 and 소미. The current switch is described below.
 
 ## Current functionality and remaining gates
 
 - Authenticated Home, Assets, Collections, Catalog and Notes; authority-backed Collection creation/edits, AV lookup/apply and performer profiles/portraits work without waiting for PC publication.
 - Manage Albums and child folders, folder icons/colors, shared pins, folder drawers and recent destinations; use long-press sheets, select all and drag selection. Folder move/delete and deep character management remain PC-only.
-- Home has a Sun–Sat month grid, day memo, ledger entry/edit and monthly total, quick memo, daily cards/card album and Transfer. Collections includes curated favourite characters, manual name entries and later Asset-character linking.
+- Home uses a Sunday to Saturday calendar. Tap the month title to jump to a year and month. Tap a day for its memo, releases, subscriptions and saved images. The saved count opens only images from that local day. Quick memo and daily cards remain on Home. Transfer has a separate destination.
+- Collections supports manual favourite characters, later Asset character linking and profile editing. The shared Work exhibit starts in 아트워크 when suitable art is available and privacy is off. 스튜디오 remains available.
 - Notes uses the shared plain editor with Text/To-do sections; older Markdown descriptions below are release history.
-- Shared Manga Catalog search, detail, editions and bookmark filtering. The reader shows one page in portrait and Japanese two-page spreads after the cover in landscape, with hidden-by-default overlay controls, horizontal navigation, 1x–5x zoom and bounded pan, device-local position, nearby-page prefetch and one expired-manifest refresh.
+- The tablet 카탈로그 area offers 카탈로그, 소미 and 북마크. Under 북마크 choose 전체, 카탈로그 or 소미. 전체 shows both lists side by side. A × before a Somi title means the post was marked unavailable. A temporary connection failure alone must never mark a post.
+- Catalog supports search, details, edition selection and bookmarks inside the reader. The reader shows one page in portrait and Japanese spreads after the cover in landscape, with horizontal navigation, zoom, nearby page prefetch and one expired manifest refresh. Somi bookmarks and reading progress use [Somi state v1](../docs/agents/somi-state-contract.md).
 - Shared 1 GiB native media cache and cache-clear controls; Asset videos request autoplay and looping while preserving a paused retry state.
 - Read-only DocumentsProvider and integrated CloudMediaProvider, plus device-only temporary image saves. Provider implementation does not guarantee every receiving app's picker compatibility.
-- Remaining work is tracked in the [backlog](../docs/roadmap/lakomics-backlog.md), including laptop update/sync, card pack/reveal/album measurements and favourite-character feedback. Recipient picker compatibility remains device/app-specific; old install/reader/bookmark gates are historical.
+- Check the [backlog](../docs/roadmap/lakomics-backlog.md) for remaining work. Confirm device behavior in the affected app before closing a picker issue.
 
 Collections and Catalog deployment evidence is recorded in the version history and backlog. An APK build alone does not publish their data or establish device acceptance.
 
@@ -454,19 +458,22 @@ APK: `android/build/lakomics-mobile-0.6.5-release.apk`, SHA-256 `eddedb3266781d6
 
 Requirements: JDK 17 or newer (`JAVA_HOME`; the Windows PC builds with Temurin JDK 21), Android SDK platform 35 and build-tools 35.0.0, Python 3 for the release builder (or PowerShell for the older debug builder), and frontend dependencies already installed in `_tools/app`. No Gradle/Kotlin/Capacitor dependencies are added.
 
-Release packaging on Linux or Windows: run `npm run mobile:build` in `_tools/app`, then from the repository root:
+Both packagers consume the existing `android/assets` directory. Neither compiles the React frontend. Before packaging on Windows or Linux, run `npm run mobile:build` from [the app package](../_tools/app/package.json). This checks the tablet TypeScript entry and refreshes the Vite assets. Stop on failure to avoid packaging an older bundle. A byte comparison against the local assets cannot establish their freshness.
+
+For a release APK, set `ANDROID_SDK_ROOT` and `JAVA_HOME`, then run from the repository root. The builder also accepts `--sdk-root` and `--java-home`.
 
 ```sh
-python android/build.py --sdk-root <SDK-path> --java-home <JDK-17-or-newer-path>
+python android/build.py
 ```
 
 The builder uses `d8 --release`, validates `android:debuggable=false`, verifies bundled asset bytes and portable ZIP paths, aligns the APK and verifies its v2/v3 signatures. It requires the existing ignored `android/build/debug.keystore` and never creates or replaces a signing key. This is a release configuration signed with the existing personal-install development certificate, not a new store-distribution identity.
 
-From the repository root, build the mobile TypeScript/Vite entry into `android/assets`, then package it:
+The release output is `android/build/lakomics-mobile-<versionName>-release.apk`. For native compilation and offline checks without APK packaging, assets or signing, use `python android/build.py --check-only`.
+
+For the Windows debug package, refresh the same frontend assets first, then run from the repository root with the same SDK and JDK environment variables.
 
 ```powershell
-npm --prefix _tools/app run mobile:build
-.\android\build.ps1 -SdkRoot C:\LakomicsCloudMediaPoC\sdk
+pwsh -NoProfile -File android/build.ps1
 ```
 
 Use `-CompileOnly` for native compilation and offline network-policy, document-tree, disk-cache, media-transfer and Picker snapshot checks without requiring frontend assets. The same step compiles and runs the Album and Classification replica/write checks (`AlbumReplicaTest`, `AlbumReplicaScheduleTest`, `ClassificationReplicaTest`, `ClassificationAssignmentTest`); their source set is derived from the tree as "replica sources importing neither the Android runtime nor `org.json`", so adding a new replica class does not require editing a hand-maintained list. Every external command's actual failure exit code is preserved. Full build packages assets and DEX, aligns the APK, signs it, verifies the signature, and prints SHA-256. Output: `android/build/lakomics-mobile-debug.apk`. `assets/` and `build/` are ignored. The debug signing key is generated once at `android/build/debug.keystore` and retained by subsequent builds; preserve that local key for in-place APK updates. Do not commit it. This is a personal debug-signed distribution, not a Play Store/release signing workflow; timestamps and first-time key generation mean builds are not byte-identical.
@@ -475,12 +482,12 @@ No device installation, provider selection, or production service/data changes a
 
 ## First use and preview
 
-1. Install `build/lakomics-mobile-debug.apk` on the intended Android device when authorized. This package coexists with the prior CloudMediaProvider PoC; it does not replace that package or change Android Photo Picker settings.
+1. Install the intended signed APK only on an explicitly authorized device. Check its package and installed version. Updating the app does not change the Android Photo Picker provider selection.
 2. Open Lakomics → 라이브러리 연결. Enter the same Cloud API origin and device token configured for your library. Enable the private HTTP option only if using an HTTP Tailscale/internal numeric IP. Tailscale must be connected when that route requires it. Connection is checked before it replaces a previously working configuration.
-3. Home shows canonical Recent, with separate Revisit and 처리 대기 access. Library opens the actual classification hierarchy. Original viewing uses existing cloud media tickets; the PC need not be running to read already replicated media. Pending Captures remain outside the canonical library.
+3. Home opens the month calendar. Use 에셋 to browse the actual classification hierarchy. Original viewing uses cloud media tickets. Already replicated media remains accessible while the PC is offline. Pending captures stay outside the canonical library.
 4. In a compatible app's **file/document picker**, choose Lakomics from the locations drawer. Browse All assets or classifications, then select one or multiple files as permitted by the receiving app. For Android Photo Picker, the APK includes its own CloudMediaProvider. Availability depends on OS eligibility, provider selection and the recipient; use the integrated Picker guidance below. The separate PoC is a historical experiment, not a required browsing dependency.
 
-For browser layout review, run `npm --prefix _tools/app run mobile:dev`, then open `http://127.0.0.1:1448/?demo`. The labelled sample illustrations are development fixtures, excluded from production APK output. Without `?demo`, a browser shows the connection welcome screen; authenticated browsing belongs to the Android bridge, not browser token storage. `npm --prefix _tools/app run mobile:test` runs the focused client checks. The existing `mobile/` site and `extension/` source remain unchanged.
+For browser layout review, run `npm run mobile:dev` from `_tools/app` and open `http://127.0.0.1:1448/?demo`. The illustrations are development fixtures. Without `?demo`, a browser shows the connection welcome screen. Use the Android bridge for authenticated browsing. From the same package, run focused client checks such as `npm run mobile:test -- mobile-client/Home.test.tsx`. The active collector lives under [extension-list](../extension-list/README.md) and runs independently of this app.
 
 ## Historical implementation and acceptance checkpoints
 

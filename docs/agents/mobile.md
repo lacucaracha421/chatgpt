@@ -1,13 +1,15 @@
 # Lakomics Mobile product direction
 
-Current source checkpoint — 2026-10-22: Android **0.9.140 (277)** at `2e8db984`, with a Java WebView shell and shared React frontend (the earlier Kotlin suggestion is historical). Activated per-domain authority supports shared Album/folder management, Collection creation/edits and AV/provider tools; Home has calendar/day memo/ledger, cards and Transfer. Favourite characters include manual entries and cover-only images. Recognition and deep character management remain PC-owned. See [Android capabilities](../../android/README.md) and [remaining checks](../roadmap/lakomics-backlog.md). No new device/deployment check is claimed. All 0.4/0.5/0.6 rollout, read-only Collections, later-Catalog and proposed-authority descriptions below are dated history, not current gates.
+## Current tablet guidance
 
-Status: current product direction with retained rollout history
+Source review on 2026-12-15 covers the working tree. Check the [manifest](../../android/AndroidManifest.xml) for the source version, the [Android guide](../../android/README.md#current-functionality-and-remaining-gates) for capabilities and [build steps](../../android/README.md#build), and the [backlog](../roadmap/lakomics-backlog.md) for remaining work. A source change alone establishes neither device installation nor server deployment.
 
-Current visual foundation: `DESIGN.md` §12 covers both PC and the Android tablet.
-PC is canonical; design each screen on PC first with shared components, then bring
-the tablet along in the same round with differences only for touch, portrait layout
-and gestures.
+- The active client is [React and TypeScript](../../_tools/app/mobile-client/) in a [Java WebView shell](../../android/src/com/lakomics/mobile/). Use the shared [Graphite sidebar reference](graphite-workspace.md#left-sidebar-reference) and [foundation](../../DESIGN.md#12-foundation-pc-and-tablet). Design on PC first, then adapt touch targets, portrait layout and gestures in the same round.
+- Open 홈, 에셋, 컬렉션, 카탈로그 and 메모 from bottom navigation. See [consumption UX](mobile-consumption-ux.md#home) for calendar, day navigation, gallery and viewer behavior. The tablet uses a day sheet and a folder drawer.
+- Use the existing authority for Album and folder edits, Asset organization, Collection creation and editing, AV and provider actions. The PC still owns recognition, deep character management, bulk ingestion and recovery. Follow the [character contract](mobile-character-contract.md#mobile-behavior) for tablet browsing and exclusions.
+- 카탈로그 offers 카탈로그, 소미 and 북마크. See [feature parity](feature-parity.md#current-source-status) for differences from PC and [Somi state](somi-state-contract.md) for shared progress. Local manga folders and Archive remain PC responsibilities.
+
+The previous 2026-10-22 checkpoint covered Android 0.9.140 (277) at `2e8db984`. Dated releases, v1 goals and implementation phases below preserve their original scope. Read them as history when they differ from the current guidance.
 
 <a id="character-source-checkpoint--2026-09-13"></a>
 ## Historical character source checkpoint — 2026-09-13
@@ -148,7 +150,8 @@ APK 0.5.0 (15) is built, aligned and signed with the previous update identity;
 see [Android build evidence](../../android/README.md#050--server-catalog-refresh-and-s11-browsing-2026-09-13).
 Device installation was explicitly deferred because the Galaxy Tab is unavailable.
 
-## Current source and recorded acceptance — 2026-09-09
+<a id="current-source-and-recorded-acceptance--2026-09-09"></a>
+## Historical source and recorded acceptance — 2026-09-09
 
 Reconciled against source commit `0c61206`. Android source declares **0.4.3 (14)**;
 this is not a claim about the currently installed device version. The recorded
@@ -247,7 +250,7 @@ V1 responsibilities:
 - Android file-picker selection
 - deletion with library-wide semantics
 
-V1 does **not** need classification/tag editing or bulk organization features.
+The original v1 scope excluded organization. The current client supports the scoped writes above, including batch organization and Album moves.
 
 ### Browser extension relationship
 
@@ -486,15 +489,9 @@ The file picker may eventually prefer a compatible efficient representation whil
 
 ## Technical client direction
 
-Recommended direction, not yet a hard architecture lock:
+Use the existing React client, Java bridge and Android package. The native layer owns secure credentials, media and file streams, provider integration and Android lifecycle. Keep product UI and display rules shared with PC. The browser demo uses fixtures and cannot exercise native authentication or picker paths.
 
-- React + TypeScript for the main Mobile UI
-- Historical prototype direction: reuse/replace the former `mobile/` prototype incrementally rather than rewriting the experience twice. The active client is under `_tools/app/mobile-client/`.
-- Android application shell around the web UI
-- a small Kotlin/native layer for Android-specific capabilities such as `DocumentsProvider`, secure token storage, lifecycle/back behavior, and sharing/file streams
-- Capacitor is a reasonable wrapper candidate; Tauri Mobile can be revisited if its native/file integration becomes preferable
-
-The Android shell should stay thin. Product UI and cloud contracts should not be duplicated in a separate native UI unless there is a demonstrated need.
+Kotlin, Capacitor and Tauri Mobile were early alternatives in the v1 proposal. The current Android build uses Java and the existing scripts.
 
 ## Relationship to the existing mobile prototype
 
@@ -504,14 +501,14 @@ were useful prototypes and informed the migration.
 
 They are not the desired final dependency structure.
 
-Current prototype behavior demonstrates:
+The prototype demonstrated the following interactions.
 - tablet-oriented responsive layout
 - classification tree interaction
 - live classification injection
 - Cloud Capture asset rendering
 - image/video viewer paths
 
-Migration goal:
+Original migration goals
 - Mobile calls the Cloud Library API directly
 - the extension no longer has to inject classification/assets into the Mobile runtime
 - Cloud Capture-specific views are replaced by full-library queries after `CLOUD-006` is correct
@@ -521,12 +518,13 @@ Migration goal:
 Historical scope note: Collections (games/manga/anime/movies) and richer Showcase
 behavior were explicitly later work in the original v1 plan.
 
-The current source checkpoint above records read-only Collections shipped; Showcase
-remains consumption-oriented and should not recreate desktop management screens.
+The initial release offered browsing only. The current tablet supports authority backed Work edits, AV tools and favourite character profiles. The [shared exhibit](../../_tools/app/src/collections/work/WorkExhibit.tsx) opens with 아트워크 when art is available and privacy permits it. Keep 스튜디오 selectable and preserve the separate shelf and image strip controls.
 
 Historical original-plan guidance: when added, their mobile purpose should stay consumption-oriented: revisit favorites, browse covers/artwork, resume previously viewed works, and surface meaningful personal library history rather than recreating desktop management screens.
 
 ## Implementation phases
+
+This is the original sequence with dated evidence. Check current source and the backlog before acting. Completed backfills and publications are historical records and carry no authorization to repeat them.
 
 ### Phase 0 — freeze product scope and audit the prototype
 
@@ -754,6 +752,8 @@ Exit condition:
 
 ## Decision summary
 
+These are the original v1 decisions. The [current tablet guidance](#current-tablet-guidance) supersedes the early limits on editing, Home and Collections.
+
 - Primary use: **viewing/consumption**.
 - Target: **Galaxy Tab S11, portrait + landscape**.
 - Long-term library scope: **all Lakomics assets**, not only Cloud Capture.
@@ -774,7 +774,7 @@ Exit condition:
 
 ## Native APK implementation plan — 2026-09-07
 
-User delegated design and implementation overnight. This section owns the current implementation plan; the living backlog remains the only product task tracker. Existing edits above are preserved. Start HEAD: b83e8ccbcf20017b06c064d6f10c73dc45aab10a.
+This initial plan started at `b83e8ccbcf20017b06c064d6f10c73dc45aab10a`. The following scope, bridge operations and build instructions document that September milestone. Use the [current build guide](../../android/README.md#build) and [backlog](../roadmap/lakomics-backlog.md) today.
 
 Goal: build an installable independent Galaxy Tab consumption APK, with direct authenticated cloud browsing and a read-only Android document source. Preserve the browser prototype and CloudMediaProvider PoC.
 

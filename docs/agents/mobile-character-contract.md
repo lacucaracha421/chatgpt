@@ -1,7 +1,9 @@
 # Mobile character projection and manual exclusion contract
 
-Source checkpoint: 2026-09-20, manual exclusion working changes on `1a8ede1`.
-Server code is deployed and Android 0.6.7 (23) is installed on Galaxy Tab S11.
+The [tablet browser](../../_tools/app/mobile-client/CharacterBrowser.tsx) and [mobile behavior](#mobile-behavior) were compared on 2026-12-15. Character structure and recognition remain on PC. Keep review and exclusion intents separate from favourite character profile edits in Collections.
+
+Historical checkpoint on 2026-09-20 for manual exclusion changes on `1a8ede1`.
+The server was deployed and Android 0.6.7 (23) was installed on Galaxy Tab S11.
 An upgraded Linux PC published the feature-aware projection. A user-submitted Galaxy
 Tab exclusion was verified while the PC was closed, then received and acknowledged
 by the PC. This establishes the named live flow, not Windows native acceptance.
@@ -29,7 +31,7 @@ The envelope is `version: 1`, `authority: "pc"`, `authorityEpoch: 0`, with
 reference management and full character metadata import remain PC-owned. The separate
 `capabilities.manualExclusion` flag enables only the scoped correction channel below,
 not a general character authority switch. ADR-0033 still describes current authority.
-The future transition is proposed in [ADR-0036](../adr/0036-staged-server-authority.md).
+[ADR-0036](../adr/0036-staged-server-authority.md) records the broader staged authority design. Apply the character decision below to this domain.
 
 **Decision (user, 2026-10-10):** character data stays PC-owned. Structure, references and
 inference remain on the PC; the server keeps this read projection and the tablet exclusion
@@ -245,19 +247,11 @@ and APK installation require separate authorization.
 
 ## Mobile behavior
 
-Library exposes **시리즈·캐릭터**. Series cards lead to group/character/folder cards
-and the existing media gallery/viewer. Series filters expose all/unclassified/
-needs-review galleries. Cards use at most two rows per page; six recently visited
-scope pages and scroll positions are cached in memory. Android back moves to the
-parent, then Home. Late responses cannot replace a newly selected scope.
+The [character browser](../../_tools/app/mobile-client/CharacterBrowser.tsx) opens each scope on 전체. The series 이미지 범위 switch offers 전체 and 미정리. The API still supports `needs_review`. Review uses separate chips for eligible series and characters when the host supplies the review capability. Do not add a third scope button just because the API accepts that value.
 
-S11 landscape is the PC-alignment reference. On wide landscape screens (at least
-900 CSS pixels), the explicit hero, 3:4 character cards, group mosaics and gallery
-share one scroll container. Breadcrumbs preserve series/group context; groups,
-ungrouped characters and ordinary folders keep that display order. Cards remain
-bounded to two rows, with stable page height. In portrait the compact overview
-and separate gallery scrolling are retained. Mobile gallery rows and read-only
-controls remain distinct from PC masonry and editing tools.
+Use the shared folder shelf above the [gallery](../../_tools/app/mobile-client/Gallery.tsx). Keep the shelf, scope controls and gallery in the same scroll flow across orientations. A landscape viewport at least 900 CSS pixels wide may show the published series hero when the shelf is expanded. Groups use member covers first and can fill remaining mosaic slots from 기타. Keep ordinary folder navigation distinct from character membership.
+
+Keep up to six recently visited scopes and their scroll positions in memory. A pending filter or folder change retains the visible gallery until its replacement commits. Back clears active Asset filters first and restores 전체 from 미정리 before leaving a series. Walk back through actual drill downs. A folder entered directly from the index returns to the host context without inserting a synthetic parent.
 
 The screen distinguishes an older server (404), an unpublished projection, an empty
 scope, missing cloud assets and failed/stale requests. Refresh reads a new index;

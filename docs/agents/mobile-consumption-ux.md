@@ -1,17 +1,8 @@
 # Lakomics Mobile consumption UX
 
-Status: approved consumption design with historical implementation checkpoints.
-Current source checkpoint: 2026-10-22 at `2e8db984`, Android **0.9.140 (277)**.
-See the [Android README](../../android/README.md) and [backlog](../roadmap/lakomics-backlog.md)
-for capabilities and separately recorded installation/acceptance. Earlier release
-gates below are historical; this pass performed no device checks.
+Source review on 2026-12-15 supersedes the 2026-10-22 snapshot at `2e8db984` (Android 0.9.140). Use the [Android guide](../../android/README.md) for current capabilities and packaging. Keep [device checks and deployment evidence](../roadmap/lakomics-backlog.md) separate from browser previews.
 
-The shared visual foundation for the PC and Android tablet is `DESIGN.md` §12. PC is
-canonical; the tablet follows in the same design round and differs only for touch,
-portrait layout and gestures. Current tablet navigation is verified in
-`_tools/app/mobile-client/App.tsx`.
-
-The shipped `_tools/app/mobile-client` / `android` client includes Collections authority, Catalog/Reader and supported organization writes. Earlier MOBILE-004 preview/device gates below record their original scope; current residual work belongs in the backlog.
+Use the [Graphite sidebar reference](graphite-workspace.md#left-sidebar-reference) and [shared foundation](../../DESIGN.md#12-foundation-pc-and-tablet). Apply the same roles, states and display rules in the same design round. Follow [tablet sizing](../../_tools/app/mobile-client/graphite.css) for touch, portrait and gestures. Keep bottom navigation and sheets.
 
 This document defines the consumption-oriented UI and loading behavior for the
 Galaxy Tab Lakomics client. It refines the product direction in `mobile.md`;
@@ -67,18 +58,17 @@ initial bottom navigation contained two destinations:
   or discovery experiences;
 - **Library** — browse the existing classification hierarchy and its assets.
 
-The current tablet bottom navigation is **홈 · 에셋 · 컬렉션 · 카탈로그 · 메모**. More reaches secondary tools. Use shared pins and the folder drawer, recent destinations, long-press action sheets, select all and drag selection. Android Back closes the foremost surface before navigating away. Supported writes include Albums, child folders/icon/color, Asset organization and authority-backed Collections/AV; folder move/delete and deep character management remain PC-only.
+The current tablet bottom navigation is **홈 · 에셋 · 컬렉션 · 카탈로그 · 메모**. More reaches secondary tools. Use shared pins and the folder drawer, recent destinations, long-press action sheets, select all and drag selection. Android Back closes the foremost surface before navigating away.
 
-Connection status and settings move to the top-right overflow menu. They must
-remain accessible without occupying a persistent consumption tab. Empty future
-destinations are not shown merely to reserve space.
+With folder editing enabled, use 새 폴더 in the 분류 header to create a top-level folder. Ordinary folders also support child creation, renaming and icon or color changes. The tablet supports Albums, Asset organization and authorized Collections and AV edits. Folder moves, folder deletion and deep character management remain PC-only.
+
+Use 더보기 for settings, transfer and secondary destinations. Keep bottom navigation available for primary destinations.
 
 ## Home
 
-Current Home (amended 2026-10-22) uses the Sun–Sat month grid, selected-day
-memo and ledger entry/edit/month total, daily cards, Transfer and quick memo.
-Subscription/wishlist lists start folded; kept links are reached through More/Find.
-The earlier dominant Recent/revisit gallery is superseded. Do not add Continue.
+[Home](../../_tools/app/mobile-client/Home.tsx) uses the shared Sunday to Saturday month grid. The month title opens a year and month picker. The [day sheet](../../_tools/app/mobile-client/homeTablet/TabletDaySheet.tsx) offers a memo, releases, saved images and subscription information. Manage entries in 메모. Keep quick memo, daily cards and attention shortcuts available. Open kept links from More or Find. Continue and the initial Recent gallery are historical.
+
+**Saved images.** Tapping 저장한 이미지 opens only images from the selected local day. Use the [shared day range](../../_tools/app/src/home/homeMonthModel.ts) from local midnight to the next local midnight, with an exclusive end. Keep the day in [request and view identity](../../_tools/app/mobile-client/model.ts). The [server](../../server/lakomics-api/library_assets.py) must echo the requested `saved_day`. If that filter is unavailable, surface the failure instead of showing the whole library.
 
 ## Aspect-ratio-preserving gallery
 
@@ -96,16 +86,9 @@ an image must not change the geometry of already laid-out rows.
 
 ### Density control
 
-A control in the gallery toolbar cycles through three target row heights:
+The 타일 크기 slider in 보기 has five steps from 크게 to 촘촘하게. 균형 is the default. [Density settings](../../_tools/app/mobile-client/model.ts) select the target row height. Persist the preference on the device and retain the visible anchor during reflow when practical.
 
-1. **Large** — fewer, larger items;
-2. **Balanced** — the default portrait density;
-3. **Compact** — more, smaller items.
-
-The control changes target row height, not a fixed column count. Its accessible
-name includes the active density. The last selection is stored on the device
-and reused for Home and Library galleries. A density change reflows the current
-gallery while preserving the current visual anchor where practical.
+The [shared tablet gallery](../../_tools/app/mobile-client/Gallery.tsx) uses collection dates for chronological headings. Retain the headings below folder shelves. A shuffled or favourites ranking has no chronological month index. Preserve the query order.
 
 ## Navigation and state continuity
 
@@ -114,13 +97,14 @@ gallery while preserving the current visual anchor where practical.
 - Responses from superseded queries or selections are ignored.
 - Returning from the viewer restores the gallery, density, selected view, and
   scroll position.
-- Portrait opens the classification hierarchy as a drawer or sheet. Landscape
-  may keep the persistent classification sidebar defined in `mobile.md`.
+- Use the shared folder drawer and recent destinations for the hierarchy. Preserve the current folder when the tablet rotates.
 - Cursor requests remain bounded, while continuous scrolling appends subsequent
   batches. Virtualized rows keep the full library out of the DOM. The next batch
   is prefetched as metadata only; visible thumbnails never block a list commit.
 
 ## Media viewer
+
+For ordinary library Assets, the viewer offers 원본 저장 and sharing when privacy permits. Pending captures and masked views have separate restrictions. [Information](../../_tools/app/mobile-client/ViewerInfo.tsx) can open the artist, show assigned classification paths and list other images from the same post when data is available.
 
 The viewer opens immediately and prioritizes the media surface.
 
@@ -147,8 +131,7 @@ The viewer opens immediately and prioritizes the media surface.
 ### Video
 
 - Video always starts contained within the usable viewport.
-- Normal native playback controls remain operable and must not be interpreted
-  as gallery swipe gestures.
+- The shared video player controls remain operable. Their gestures must never trigger a gallery swipe.
 - The poster remains visible until the video can present a frame.
 - Metadata remains available on demand rather than permanently reducing the
   media area.
@@ -205,7 +188,7 @@ latency. Originals must not be destructively replaced as part of that decision.
 
 ## Loading and failure behavior
 
-- Recent content paints before slower Revisit or discovery requests finish.
+- Home keeps the calendar available as secondary data arrives. Preserve the selected month and date during refresh.
 - An already useful grid or viewer thumbnail is never replaced by a global
   loading message.
 - Loading uses the §12 skeleton blocks in the shape of the content; content areas
@@ -221,10 +204,10 @@ latency. Originals must not be destructively replaced as part of that decision.
 
 ## Verification
 
-Automated coverage should verify:
+Select checks for the changed behavior from the following list.
 
 - justified-row calculations preserve order and complete aspect ratios;
-- all three density modes reflow predictably and the selected mode persists;
+- the five density steps reflow predictably and the chosen step persists
 - an already rendered thumbnail remains visible until the decoded original
   replaces it;
 - stale original and preload responses cannot replace the active asset;
@@ -235,16 +218,16 @@ Automated coverage should verify:
 
 The Galaxy Tab S11 device gate should cover portrait first and then landscape:
 
-1. Home opens with useful Recent media before secondary modules finish.
+1. The month picker opens the chosen month. A day with saved images opens the matching image list.
 2. Every gallery tile shows the complete media aspect ratio without cropping or
    layout shifts.
-3. Density cycles Large -> Balanced -> Compact and survives reload.
+3. Changing 타일 크기 reflows the gallery and survives reload.
 4. Tapping a loaded tile produces no blank or black intermediate viewer frame.
 5. A preloaded previous or next image appears without a content spinner.
 6. Large portrait and landscape images initially fit without page scrolling or
    dragging; panning begins only after pinch zoom.
 7. Videos initially fit the viewport, keep their poster until ready, and retain
-   usable native controls.
+   usable player controls.
 
 Record cold and warm timings for tap-to-first-visual, tap-to-original-replace,
 adjacent navigation, and video first-frame presentation. Measurements decide
@@ -253,6 +236,8 @@ by this design.
 
 ## 2026-09-07 Home and transfer update (0.2.0)
 
-The latest direction replaces the introductory/Continue blocks with a compact Recent entry and varied real-library exploration. Home presents recent 12, up to six visited classifications, four daily classification covers chosen across top-level branches before filling remaining slots, and date/creator Revisit image groups. Classifications use saved IDs/counts/breadcrumbs, with no fixed personal folders. Recent is usable before up to four cover metadata requests finish (concurrency two). Classification collages may crop their previews; Library/gallery and viewer preserve complete media aspect ratios.
+This September checkpoint describes a superseded Home. The [current Home](#home) uses the calendar and day sheet.
+
+The September design replaced the introductory/Continue blocks with a compact Recent entry and varied real-library exploration. Home presents recent 12, up to six visited classifications, four daily classification covers chosen across top-level branches before filling remaining slots, and date/creator Revisit image groups. Classifications use saved IDs/counts/breadcrumbs, with no fixed personal folders. Recent is usable before up to four cover metadata requests finish (concurrency two). Classification collages may crop their previews; Library/gallery and viewer preserve complete media aspect ratios.
 
 Leaving the viewer cancels native original requests. Gallery thumbnails pause beneath the viewer and adjacent original preload is reduced to one known-size image no larger than 8 MiB. Viewed image originals up to 32 MiB share the native 1 GiB media cache; videos use direct signed streaming URLs. A delayed video offers retry with a renewed URL and preserved playback position. The device timing gates above remain required; build/browser checks do not establish a measured speedup.
