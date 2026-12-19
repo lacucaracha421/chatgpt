@@ -5,7 +5,7 @@ Use the [Graphite workspace](graphite-workspace.md) for current PC presentation.
 > Status: current PC visual/interaction reference. The Android tablet shares the `DESIGN.md` §12 Foundation; PC is canonical and tablet differences are limited to touch, portrait layout and gestures.
 > Match the [expanded left sidebar](graphite-workspace.md#left-sidebar-reference) for current Graphite controls, including [corners by role](graphite-workspace.md#corners-by-role). Use the shared foundation in `DESIGN.md` for control behavior. Earlier shell examples apply only to retained layouts.
 > `DESIGN.md` is the short constitution; this file holds implementation-level design contracts. Product terms come from `CONTEXT.md`; feature behavior lives in its subsystem reference (Works: `lakomics-works-handoff-v2.md` and `works-viewer-design.md`; characters: `docs/research/character-classification-quiet-workflow-design-20260911.md`). Verification history lives in `docs/roadmap/lakomics-completed.md`.
-> Use the shared [Graphite tokens](../../_tools/app/src/styles/graphite-tokens.css) and base [tokens](../../_tools/app/src/styles/tokens.css). Avoid copying hex values.
+> Use the [Graphite references for each client](graphite-workspace.md#client-references). CSS and TypeScript examples describe React. For Rust/Slint, use the same interaction rules and verify them in the gallery.
 
 ## 1. Scope and superseded records
 

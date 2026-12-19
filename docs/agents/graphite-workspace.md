@@ -2,6 +2,10 @@
 
 Approved on 2026-12-13 for the Lakomics PC workspace and its shared tablet components. The left sidebar became the visual reference on 2026-12-15. This guide governs Graphite appearance wherever older foundation, Top Deck or Cassettepunk examples differ. Keep the shared [foundation](../../DESIGN.md#12-foundation-pc-and-tablet) for behavior, accessibility, motion and reuse.
 
+## Client references
+
+The Rust/Slint PC client uses [graphite.slint](../../_tools/app/scripts/perf/gallery/src/graphite.slint) and [sidebar.slint](../../_tools/app/scripts/perf/gallery/src/sidebar.slint). Compare the rendered role, interaction and clipping. CSS names, selectors, portals and computed styles below refer to the React clients. Use [Graphite CSS tokens](../../_tools/app/src/styles/graphite-tokens.css) there and [tablet overrides](../../_tools/app/mobile-client/graphite.css) for touch sizing.
+
 ## Left sidebar reference
 
 Use the **expanded PC left sidebar** as the reference for controls throughout the app. Compare a new row with **망가 → 북마크**, a tree with **에셋 → folders**, and a filter with **북마크 → 전체 / 카탈로그 / 소미**. Match equivalent controls in the main view, right sidebar, settings and floating menus. Each surface keeps its background, content density and navigation behavior.
@@ -24,7 +28,7 @@ The area shortcuts at the top use a stacked icon and caption (46 px high, select
 
 ### Corners by role
 
-Choose the role first. Use the [Graphite tokens](../../_tools/app/src/styles/graphite-tokens.css) in shared components. Pixel values below describe the target at default scale. Existing screen overrides may still differ.
+Choose the role first. Use the [owning client's tokens](#client-references) in shared components. Pixel values below describe the target at default scale. Existing screen overrides may still differ.
 
 | Role | Radius | Examples |
 | --- | --- | --- |
@@ -43,7 +47,7 @@ Choose the role first. Use the [Graphite tokens](../../_tools/app/src/styles/gra
 
 ## Start with the content
 
-Use the Assets workspace as the reference for density and alignment. Review the dark appearance first. Keep the neutral surfaces and semantic colors from [Graphite tokens](../../_tools/app/src/styles/graphite-tokens.css). Covers, photos and reading surfaces carry the visual emphasis. Use spacing to group information before adding a divider or a background. Give selected controls one clear highlight. Keep keyboard focus visible.
+Use the Assets workspace as the reference for density and alignment. Review the dark appearance first. Keep the neutral surfaces and semantic colors from the [client references](#client-references). Covers, photos and reading surfaces carry the visual emphasis. Use spacing to group information before adding a divider or a background. Give selected controls one clear highlight. Keep keyboard focus visible.
 
 | Area | Reference | Apply in Lakomics |
 | --- | --- | --- |
@@ -83,7 +87,7 @@ Use the same labels, selection states, control order and shared components on ta
 
 ## Review
 
-Compare affected views at 1120 × 705 and 1360 × 820 in the PC preview. Start with the sidebar open. Compare the same role side by side at rest, on hover, selected and with keyboard focus. Inspect the computed radius, height, padding, label baseline and fill if they differ. Check the visible background and its clipping layer. A matching token on the wrapper alone can hide a different inner radius.
+Inspect the affected Slint window at a representative size. Its preferred size is 1280 × 800. Check the 960 × 600 minimum when layout or overflow is at risk. For the React PC preview, compare 1120 × 705 and 1360 × 820. Start with the sidebar open. Compare the same role side by side at rest, on hover, selected and with keyboard focus. Inspect the computed radius, height, padding, label baseline and fill if they differ. Check the visible background and its clipping layer. A matching token on the wrapper alone can hide a different inner radius.
 
 Check a collapsed sidebar or a narrow toolbar when it changes which controls are available. Verify focus return and overflow in the affected workflow. Run the focused behavior tests for changed interactions. For styling alone, inspect the rendered view.
 

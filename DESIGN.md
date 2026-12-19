@@ -2,6 +2,7 @@
 
 > **Graphite appearance** follows the [expanded PC left sidebar](docs/agents/graphite-workspace.md#left-sidebar-reference). Match the same control across screens using [corners by role](docs/agents/graphite-workspace.md#corners-by-role), type, spacing and state colors. These rules take precedence over older visual examples in this document.
 > 상세 구현 기준은 `docs/agents/pc-design-reference.md`를 따른다. 매체별 Works 문법은 `docs/agents/works-viewer-design.md`를 따른다.
+> **Client scope** follows the [implementation guide](docs/agents/implementation.md#client-ui). Component names, DOM attributes, CSS variables and TypeScript paths describe the React clients. Use the equivalent Slint roles and behavior in the native gallery. A reference to a component here does not establish feature availability.
 > **Shared behavior** follows [section 12](#12-foundation-pc-and-tablet) for PC and tablet. Its original visual measurements remain applicable to retained screens outside Graphite.
 > Previous PC examples using the Top Deck and [Cassettepunk surfaces](docs/agents/theme-cassettepunk-spec.md) apply only to retained screens outside Graphite.
 
@@ -134,13 +135,13 @@ Reference: [accepted calm Asset grid](docs/prototypes/assets-calm-20261002/READM
 
 ## 10. Motion과 성능
 
-- Motion은 90/140/200 ms 역할을 따른다: 작은 feedback, open/close, screen transition 순서이며 `--ease-standard`와 no bounce를 쓴다. The accepted motion set below (2026-10-02) adds longer screen-level moves.
+- Use 90 ms for small feedback, 140 ms for opening or closing controls and 200 ms for the named spatial transitions. Use `--ease-standard` unless a specific motion below overrides it. Main areas and tabs follow [No flash on change](#no-flash-on-change).
 - No bounce or overshoot and no looping decoration. A critically damped spring (no overshoot) is allowed where the accepted set names it; entrance motion is limited to a list's first load and to tiles arriving by refresh (First appearance, below).
 - **Exception (user, 2026-10-05): the "toggle pop".** Turning ON an affection toggle — 좋아요 heart, bookmark / 관심, 쇼케이스, AV favorite — squashes the icon, overshoots and settles (~420 ms on `--spring-gentle`) with six dots bursting ~15 px in the on colour; turning OFF only dips (~180 ms, no burst). It plays only when the control actually shows the new state after a user action, never on load or refresh, and not under reduced motion. Shared helper: `src/shared/motion/togglePop.ts`. No other control may overshoot.
 - The 2026-10-18 Home transfer tile motion belongs to the retained `TransferMark` component. Current Home has no dedicated file transfer tile. Keep send progress and recovery in 전송.
 - **Accepted motion set (user, 2026-10-02; choices "ABAD+ABAB" in `docs/prototypes/motion-2026-10-02.html`, PC and tablet):**
   - Curves: `--ease-standard` for small feedback and open/close; `--ease-sheet` = `cubic-bezier(.32,.72,0,1)` for screen and sheet moves; `--ease-spring` = a critically damped spring sampled as CSS `linear()` (fallback `cubic-bezier(.22,1,.36,1)`).
-  - Area/tab switch (A): the old view stays until the new one is ready (no blank), then the new view replaces it at once without cross-dissolve or rise (user 2026-10-04: overlap looked like an afterimage).
+  - Area and tab switches follow the [immediate swap rule](#no-flash-on-change), including return visits. The original 2026-10-04 decision avoids overlapping images.
   - Folder to folder (amended 2026-10-22): keep the old folder and shelf until the new first screen is ready. PC swaps in one step. The later tablet gallery exception (2026-10-21, `364ddcce`) uses a short fade only; no slide, resize or empty flash.
   - First appearance (B): on a list's first load only, tiles rise 8 px and scale 0.98 → 1 over 560 ms (`--ease-spring`), staggered 24 ms (at most 18 steps). Revisits, filters, sorts, scope changes and paging do not animate. **Arrivals (user 2026-10-13):** after a refresh in the same scope, tiles whose asset id was not in the previous render fade in alone (200 ms, `--ease-out`, opacity only, no rise or scale) once their thumbnail is ready; tiles already on screen stay untouched, a tile scrolled out and back never replays, and paged-in tiles (after the old items while a next page existed, before them while a previous page existed) do not fade. A scope, filter or sort change restarts the baseline silently. Reduced motion shows arrivals at once. Shared helper: `src/shared/motion/arrivalFade.ts` (PC `AssetGallery`, tablet `Gallery`).
   - Viewer open/close (A): the tapped tile grows into the viewer (open 380 ms, close about 320 ms, `--ease-sheet`); closing shrinks into the tile of the asset shown last.
@@ -168,9 +169,9 @@ Reference: [accepted calm Asset grid](docs/prototypes/assets-calm-20261002/READM
 
 ## 12. Foundation (PC and tablet)
 
-The original foundation was agreed on 2026-09-28 using `docs/prototypes/design-foundation-20260928/`. Use [shared controls](_tools/app/src/styles/controls.css) and base [tokens](_tools/app/src/styles/tokens.css). Graphite applies [role tokens](_tools/app/src/styles/graphite-tokens.css) and [tablet overrides](_tools/app/mobile-client/graphite.css). Use the [sidebar reference](docs/agents/graphite-workspace.md#left-sidebar-reference) to resolve any visual conflict.
+The [original foundation](docs/prototypes/design-foundation-20260928/) records the 2026-09-28 decisions. Use the [Graphite sidebar](docs/agents/graphite-workspace.md#left-sidebar-reference) to resolve visual differences.
 
-**PC first, tablet follows (user, 2026-09-29).** The PC is canonical. A screen is (re)designed on the PC first from the shared components; anything it lacks becomes a new shared component or variant, not a screen-local copy; the tablet then ports the finished screen with the same components and differs only where the tablet needs it (touch targets, portrait width, gestures, bottom sheets). When one client changes a shared screen, the other follows in the same round. On the tablet the foundation CSS (`mobile.css`, which imports tokens and controls) is loaded before any screen stylesheet (`mobile-client/main.tsx`), as on the PC, so a screen rule wins over a shared rule of equal specificity; screen CSS positions shared components but does not restyle their colour or size.
+**PC first, tablet follows (2026-09-29).** Establish the design on PC. Bring the supported tablet screen along in the same round, adapting touch targets, portrait layout, bottom sheets and gestures. Match the visible result and interaction across frameworks. Follow [component reuse by client](docs/agents/implementation.md#client-ui).
 
 ### Direction
 
@@ -287,19 +288,19 @@ Graphite uses the [floating container and row roles](docs/agents/graphite-worksp
 ### States
 
 - **Loading:** skeleton blocks in the shape of the content, `color-mix` of surface toward the page background, breathing slowly (opacity .55 → 1, 2.4 s); they fade in only after 300 ms so fast loads show nothing; with reduced motion they are static. No "…불러오는 중" text and no spinners in content areas.
-- **Launch (user, 2026-10-05):** on app start, PC and tablet show one shared splash (`src/shared/launch/LaunchSplash.tsx`) instead of Home's first-load skeleton: the Lakomics mark (88×96, `--color-accent`) centred on `--color-bg`, painted by `index.html` before any script runs. It stays until the first screen is ready — Home's first-load data and its on-screen images (images at most 1.5 s), or the setup / connection screen — with an 8 s cap from page start, then fades once (`--motion-screen`; reduced motion snaps). A start slower than 3 s shows the thin loading line under the mark; no text, no spinner. Never shown again in the same run. On Android 12+ the system splash shows the same mark at the same size.
+- **Launch (React clients, 2026-10-05)** — On app start, the Tauri desktop and tablet show one shared splash (`src/shared/launch/LaunchSplash.tsx`) instead of Home's first-load skeleton: the Lakomics mark (88×96, `--color-accent`) centred on `--color-bg`, painted by `index.html` before any script runs. It stays until the first screen is ready — Home's first-load data and its on-screen images (images at most 1.5 s), or the setup / connection screen — with an 8 s cap from page start, then fades once (`--motion-screen`; reduced motion snaps). A start slower than 3 s shows the thin loading line under the mark; no text, no spinner. Never shown again in the same run. On Android 12+ the system splash shows the same mark at the same size.
 - **Empty:** a faint 32px icon and one line ("이미지 없음"); one button only when there is a real next step. Use `EmptyState` (`title`, optional `icon`, one `hint` line, one `action`); inside a list, picker, palette or section use its `inline` form (one faint meta line). No search results read "검색 결과 없음" on both clients.
 - **Error:** one line and "다시 시도"; codes and explanations go behind the ⓘ help button.
 
 ### No flash on change
 
-Rule (user, 2026-09-29): content never blanks, flickers or jumps while it changes.
+**Tabs and main screens.** Keep A visible until B can paint its first usable view. Replace A with B in one frame, including on return visits. Even one intervening black, blank or background-only frame is a failure. Avoid fading, sliding or replaying an entrance on the incoming screen. An intentional empty result or error can be B when it is ready.
 
-- Switching a filter, scope, sort, folder or item keeps the current content on screen until the next content is ready, then swaps in one step. A skeleton appears only on a screen's first load, when there is nothing to keep showing. Stale content is non-interactive (`inert`) while it waits and is never dimmed.
-- Images: the element that loaded and decoded the next image is the one shown (two-slot swap, see `StableImage`); never swap `src` on the visible `<img>` — WebKitGTK does not reuse a preloaded `lakomics://` image and flashes blank. Hide a loading element with inline style, not the `hidden` attribute (component classes override it).
+- Switching a filter, scope, sort, folder or item keeps the current content on screen until the next content is ready, then swaps in one step. A skeleton appears only on a screen's first load, when there is nothing to keep showing. Keep stale content visible at normal brightness and prevent actions on it.
+- Keep the displayed image until its replacement has decoded and can be shown in the same place.
 - Video seeks hold the last good frame until the final seek lands.
-- No fade or slide on content switches; motion belongs to controls (a segmented thumb may slide, the list under it switches at once). Area/tab switches keep the old view until the new one is ready, then swap atomically without cross-dissolve or rise (user 2026-10-04, §10). Exceptions are the accepted first-load appearance and viewer open/close zoom in §10; each still keeps the old content until the new content is ready.
-- New views must follow this; `src/shared/noFlash.test.ts` fails on new resets to empty or `<img hidden>` (checklist in `docs/agents/implementation.md`).
+- Keep motion local to the controls, panels and specific interactions described in [§10](#10-motion과-성능) and [Feedback and motion](#feedback-and-motion). A filter inside a screen is distinct from changing tabs. No transition may uncover an empty frame.
+- See [implementation checks](docs/agents/implementation.md#no-flash-on-change) for client-specific safeguards.
 
 ### Dates and numbers
 
@@ -312,10 +313,10 @@ Release calendars (PC and tablet, 2026-09-29): covers released on the same day s
 - **Press (tablet):** the face darkens to `--color-surface-pressed` while pressed and returns immediately on release; no scaling, no lingering pressed state. **Hover (PC):** the face lightens. Keyboard focus is a separate blue outline.
 - **Selected chips** use the `--color-filter-selected` face and weight 600. Unselected text is muted. Use the shared segmented control for mutually exclusive choices.
 - **Segmented drag exception:** the selected thumb lifts to scale 1.04 while it is dragged; this is the only scaling press feedback in the foundation.
-- **Motion:** 90 ms small feedback (press, colour), 140 ms open/close (menus, sheets, popovers), 200 ms screen transitions; `--ease-standard`; no bounce, no looping decoration except the skeleton breathing. The accepted motion set in §10 (2026-10-02) defines the longer area switch, first-load appearance, viewer zoom, viewer strip, video strip and shelf pick motions.
+- **Motion** follows [§10](#10-motion과-성능). Menus, sheets and popovers open and close briefly. Respect reduced motion and the [immediate swap rule](#no-flash-on-change) for tabs.
 - **Segment switch:** changing a segmented filter (e.g. 전체/게임/영화/애니, 관심) slides the list 16 px in from the side of the chosen segment and fades it from 0.5 in 200 ms, on both clients (tablet `useSegmentMotion`, PC the same values). Exception (user 2026-10-13): the series 미분류/전체 scope switch in 에셋 swaps in one quiet step once the new page is ready, like folder-to-folder moves.
 - **Side panels (2026-10-02):** the Asset information panel docks beside the grid and pushes it aside, replacing the former overlay rule. It slides in 200 ms while visible tiles glide into place; a viewer panel also pushes its single image aside. Hover controls fade in 90 ms. Home attention rows expand/collapse in 140 ms. Reduced motion switches instantly, and refreshes never blank content.
-- **Shared list scrubber (2026-10-02):** PC Assets, Collections grids/shelves, local Manga and online catalog/bookmarks use the same scrubber as the tablet, owned by `src/shared/ui/scrubber/`. A thin bar grows on use with a date/position bubble and hides shortly after release. PC Asset labels currently use loaded tiles; a full PC month TOC is not implemented.
+- **Shared list scrubber (React clients, 2026-10-02)** — Tauri Assets, Collections grids/shelves, local Manga and online catalog/bookmarks use the same scrubber as the tablet, owned by `src/shared/ui/scrubber/`. A thin bar grows on use with a date/position bubble and hides shortly after release. The original Tauri implementation derived Asset labels from loaded tiles. Check the current client before assuming month index coverage.
 - **Tablet scrubber:** a tap on the bottom band shows the date scrubber at the current position (it hides after about 2.6 s); dragging scrubs. The bar rises in with a slight settle (a small overshoot, the one approved exception to "no bounce", user 2026-09-29), the date bubble grows from the thumb and the list dims; leaving reverses it. The bubble stays on screen at both ends and its pointer follows the thumb.
 - **Toasts:** success is shown in place (the changed row briefly tints toward `--color-success` and a check fades) — no success toast, except "되돌리기" after an undoable action (e.g. moving to the trash). Failures always show a one-line toast with "다시 시도".
 
@@ -337,7 +338,7 @@ Reference: [accepted Notes / Ledger design](docs/prototypes/notes-ledger-2026100
 
 ### Shared components first
 
-Buttons, inputs, checkboxes, toggles, badges, segmented controls and tabs always come from the shared components in `_tools/app/src/shared/ui/` (used by both PC and tablet): `Button` (including `variant="quiet"`), `TextInput`/`Field`, `Checkbox`, `Switch`, `Badge`, `SegmentedControl`, `Tabs`. The small pieces are shared the same way (the tablet imports them through `mobile-client/ui.tsx`):
+Use each framework's shared controls for buttons, inputs, checkboxes, toggles, badges, segmented controls and tabs. Extend an existing control when a new variant is needed. The React names below identify the reference behavior for equivalent Slint controls.
 
 | Piece | Component | Use |
 | --- | --- | --- |
@@ -347,23 +348,19 @@ Buttons, inputs, checkboxes, toggles, badges, segmented controls and tabs always
 | Loading placeholder | `Skeleton` | one block per content shape; `label={null}` for siblings a parent already announces |
 | Dates, D-day, durations | `displayDate.ts`, `DDay` | see Dates and numbers |
 
-A screen's CSS may position these pieces (margin, absolute placement) but does not restyle their colour, size or type. If a screen needs a shape they lack, add a variant to the shared component instead of styling a local copy. Screen-specific controls are allowed only for surfaces designed as their own object — the media viewer, the manga reader, Works covers and cases, and the NieR selection marks — and the code says why. The older `Toggle` (a checkbox) and `TextField` are legacy; screens move to `Checkbox` and `TextInput` when they are migrated.
+Screens arrange the controls. Their appearance comes from shared roles. Reserve custom controls for surfaces with distinct interactions such as the viewer, manga reader, Works covers and cases, and NieR selection marks. Document why a custom control is needed.
 
 ### What PC and tablet share (user, 2026-09-30)
 
-Sharing is decided per layer, not per screen:
-
-| Layer | Rule |
+| Layer | Shared expectation |
 | --- | --- |
-| Rules and wording: dates, D-day, sorting, grouping, labels, captions, counts | Always one shared module under `_tools/app/src/`; the tablet imports it and keeps no copy |
-| Basic parts: buttons, badges, shelf cards, tiles, selection marks, empty states, skeletons | Always the shared component; the clients differ only through size tokens |
-| Screen pieces: info panel contents, filmstrip, folder shelf, selection bar, toolbars | Shared by default; each client arranges them in its own layout |
-| Screen frame and input: portrait layout, bottom sheets, long-press, swipe, bottom navigation | Tablet-owned |
-| Data access: PC local library commands, tablet server reads | Separate per client; a shared piece takes plain data as props |
+| Dates, D-day, sorting, grouping, labels, captions and counts | Use the same rules and wording. Reuse shared code wherever clients use the same framework. |
+| Buttons, badges, shelf cards, tiles, selection, empty and loading states | Use common components in each framework with matching roles and device sizing. |
+| Panel contents, filmstrips, shelves, selection bars and toolbars | Share components by default within a framework. Each client owns the surrounding layout. |
+| Portrait layout, bottom sheets, long press, swipe and bottom navigation | The tablet owns its frame and input behavior. |
+| Local library commands and server reads | Keep access and permissions in the owning client. Give reusable controls plain data. |
 
-- A shared piece does not branch on the client. Differences are absorbed by size tokens and by the layout that places the piece; when that is not enough, that part stays tablet-owned rather than growing a "tablet mode" inside a PC component.
-- Both clients are mid-redesign, so this applies **round by round**: a screen adopts the layers when its redesign round reaches it (PC first, tablet in the same round). Screens not yet redesigned on the PC are not refactored for sharing ahead of their round, and a PC design that is still changing is shared only once it is decided. Tablet copies made in earlier rounds are replaced when a later round touches the same piece, not in a separate sweep.
-- While the tablet is still catching up, a tablet screen may trail the PC; it may not gain a **new** copy of a PC rule or basic part.
+Use layout and sizing to accommodate devices. Keep device-specific interactions outside reusable controls. Apply this to the screen under redesign once its PC design is settled. Retire duplicate React pieces as their screen comes up, without sweeping unrelated screens.
 
 ### Icons and rows
 

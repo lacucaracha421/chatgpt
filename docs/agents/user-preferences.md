@@ -20,11 +20,11 @@ Status: current. Portable preferences the user stated in earlier sessions, for a
 
 ## Interface feel
 
-- **No flash on change** and the rest of the shared UI rules: `DESIGN.md` §12 (keep old content until the new is ready, swap in one step; skeleton only on first load).
-- **Nothing pops in from nothing.** Unless speed is the point (scrubbing, typing, rapid viewer navigation), new panels, sections, menus and tab content ease in (short fade/rise, roughly 150–250 ms, reduced motion respected); tab entrance motion plays on every visit.
+- Follow [No flash on change](../../DESIGN.md#no-flash-on-change). Keep the old screen until the new one is ready, then switch immediately with no black frame, including on return visits.
+- Let panels, sections and menus open gently. Respect reduced motion. Keep typing, scrubbing and rapid viewer navigation immediate.
 - **Busy labels only after ~400 ms** ("~ 중" text such as 불러오는 중, 확인 중): quick work shows nothing; once shown, keep the label briefly so it never blinks. Use the shared delayed-busy helper.
 - For matching controls use the [expanded Graphite left sidebar](graphite-workspace.md#left-sidebar-reference). Preserve its spacing, neutral selection, Pretendard labels and role-based corners. Avoid colored edge stripes for state.
-- PC is canonical; the tablet follows in the same round with shared components: `AGENTS.md`, `DESIGN.md` §12.
+- Follow the [PC first design rule](../../DESIGN.md#12-foundation-pc-and-tablet) for shared screens.
 - Use plain HTML in `docs/prototypes/<topic>-<date>/` for repository mockups. Load the real tokens and controls, apply the intended design scope and check the render before showing it.
 
 ## Product usage

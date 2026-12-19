@@ -13,6 +13,12 @@ Use the [repository map](../../AGENTS.md#repository-map-and-compatibility) for p
 - 포트, 파일 크기 제한, 시간 제한처럼 환경이나 정책에 따라 달라질 수 있는 값은 그 값을 소유한 Module 한곳에서 정의합니다.
 - 같은 숫자나 문자열이 우연히 두 번 등장했다는 이유만으로 공통 상수를 만들지는 않습니다. 하나의 의미가 여러 곳에서 반복될 때만 이름을 붙입니다.
 
+## Client UI
+
+- **Rust/Slint** — Start with [ui.slint](../../_tools/app/scripts/perf/gallery/src/ui.slint). Follow imports to the control, inspect the Rust callback and state owner, and use the [Slint role definitions](../../_tools/app/scripts/perf/gallery/src/graphite.slint). The [sidebar](../../_tools/app/scripts/perf/gallery/src/sidebar.slint) shows how the focus ring, keyboard input and accessible actions work together.
+- **Tauri and tablet React** — Share rules and [components](../../_tools/app/src/shared/ui/) through the [tablet exports](../../_tools/app/mobile-client/ui.tsx). Use [base tokens](../../_tools/app/src/styles/tokens.css), [controls](../../_tools/app/src/styles/controls.css), [Graphite tokens](../../_tools/app/src/styles/graphite-tokens.css) and [tablet overrides](../../_tools/app/mobile-client/graphite.css). Check stylesheet order in [main.tsx](../../_tools/app/mobile-client/main.tsx). Screen CSS handles placement. When migrating legacy `Toggle` or `TextField`, use `Checkbox` or `TextInput` respectively.
+- Keep [shared behavior](../../DESIGN.md#what-pc-and-tablet-share-user-2026-09-30) aligned through the same user actions and results. Preserve each client's feature and permission boundaries.
+
 ## 공통 UI
 
 For Graphite, use the [expanded left sidebar](graphite-workspace.md#left-sidebar-reference) as the visual reference for equivalent controls. Follow [corners by role](graphite-workspace.md#corners-by-role) and the [shared foundation](../../DESIGN.md#12-foundation-pc-and-tablet). Check the actual background, clipping layer and token scope when a portal or screen override changes the result.
@@ -24,11 +30,17 @@ For Graphite, use the [expanded left sidebar](graphite-workspace.md#left-sidebar
 
 ## No flash on change
 
-Every data view follows `DESIGN.md` §12 "No flash on change". Check it when building and when reviewing a diff:
+Apply the [no-flash rule](../../DESIGN.md#no-flash-on-change) in the affected renderer.
+
+**For tab and main screen changes**, inspect the handoff as well as the final state. Check for even a single black or empty frame. When the timing is hard to see, inspect a recording frame by frame. A still image after navigation cannot verify the handoff.
+
+**Rust/Slint** — Keep the current model and visible media until the replacement is ready. Ensure a late callback cannot apply a previous request. Inspect the affected window, including the return path when relevant.
+
+**React clients**
 
 - A filter, scope, sort, folder or item change keeps the current content until the next first page/result arrives, then swaps once; stale content is `inert`, not dimmed. Do not reset list/page/data state to empty on such a change, and do not remount the view through a changing `key`.
-- A skeleton appears only on a screen's first load. Images swap through `StableImage` (the element that loaded the next image is the one shown); hide a loading element with inline style, never the `hidden` attribute. Video seeks hold the last good frame.
-- Keep folder changes on PC immediate once ready. Preserve the existing [shared transitions](../../_tools/app/src/shared/motion/viewSwap.ts) for segments and searches, the tablet gallery fade and the [motion rules](../../DESIGN.md#10-motion과-성능). A transition must preserve visible content until the replacement is ready. Respect reduced motion.
+- Show skeletons only on first load. Use [StableImage](../../_tools/app/src/shared/ui/StableImage.tsx) to display the element that decoded the new image. WebKitGTK can flash when a visible element switches to a preloaded `lakomics://` URL. Inline visibility keeps the loading slot hidden even when component classes override `hidden`. Hold the last good frame during video seeks.
+- Keep folder changes on PC immediate once ready. For filters and searches, preserve the [shared transitions](../../_tools/app/src/shared/motion/viewSwap.ts) where specified. Follow the [motion rules](../../DESIGN.md#10-motion과-성능) for the tablet folder fade. A transition must preserve visible content until the replacement is ready. Respect reduced motion.
 - `src/shared/noFlash.test.ts` ratchets the patterns that caused past flashes (resets to empty, `<img hidden>`); a new occurrence fails. A deliberate reset (a different screen's first load, unmount) carries a `no-flash-ok: <reason>` comment on the same line. Lower the baseline with `UPDATE_NOFLASH_BASELINE=1` when a count goes down.
 - Inspect transitions in the affected client. Slint renders its own views. Tauri uses WebView2 on Windows and WebKitGTK on Linux. Browser and jsdom checks can miss native flashes.
 
@@ -123,13 +135,15 @@ libraries, Git data, node_modules, keystores, APKs, and the main debug/release o
 
 ### How to measure
 
-Use the [performance kit commands and metric definitions](../../_tools/app/scripts/native-check/README.md#one-command-per-kit), with the detailed [PC render kit](../../_tools/app/scripts/perf/README.md), [tablet/device kit](../../android/tools/PERFORMANCE.md) and [local API kit](../../server/lakomics-api/tools/PERFORMANCE.md).
+For Rust/Slint, use the gallery's [scroll and paging benchmark](../../_tools/app/scripts/perf/gallery/README.md#check-wheel-motion-and-continuous-paging), [visible step sampling](../../_tools/app/scripts/perf/gallery/README.md#sample-visible-scroll-steps) or [memory comparison](../../_tools/app/scripts/perf/gallery/README.md#compare-private-memory) as relevant.
+
+For Linux Tauri, React, Android and server work, use the [performance kit commands and metric definitions](../../_tools/app/scripts/native-check/README.md#one-command-per-kit), with the detailed [PC render kit](../../_tools/app/scripts/perf/README.md), [tablet/device kit](../../android/tools/PERFORMANCE.md) and [local API kit](../../server/lakomics-api/tools/PERFORMANCE.md).
 From the repository root:
 
 ```sh
-# Real Linux window: controller-provided binary + disposable fixture required.
+# Real Linux Tauri window: controller-provided binary + disposable fixture required.
 node _tools/app/scripts/native-check/run.mjs --perf _tools/app/scripts/native-check/scenarios/perf-all.json /tmp/native-perf
-# PC deterministic work counts and diagnostic React timing.
+# React desktop deterministic work counts and diagnostic React timing.
 (cd _tools/app && node scripts/perf/run.mjs --out /tmp/pc-perf.json)
 # Tablet jsdom counts; device adb collection is documented in android/tools/PERFORMANCE.md.
 (cd _tools/app && npm run mobile:test -- --maxWorkers=2 --reporter=verbose mobile-client/perf.test.ts mobile-client/Collections.perf.test.tsx mobile-client/thumbnailWarm.perf.test.ts)

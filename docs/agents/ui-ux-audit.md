@@ -108,7 +108,7 @@ The IDs and pass conditions below are local applications of published guidance. 
 | M01 | Record a Collection detail opening | Header appears once with no intermediate shell flash | MS, L | P2 |
 | M02 | Return from detail by Back and Escape | The previous header never reappears after the shelf takes over | MS, L | P2 |
 | M03 | Follow a shared cover in both directions | Recognizable art remains continuous without an unintended crop or double image | MS, L | P2 |
-| M04 | Switch a populated folder or filter slowly | Existing content remains visible until replacement is ready | AH, L | P2 |
+| M04 | Switch tabs or main screens and return. Also check folder or filter changes where relevant. | The previous view stays visible until the next is ready. Tabs and main screens swap immediately with no black or empty frame. | AH, L | P2 |
 | M05 | Try selecting during that switch | No action can target stale content under a new label | H5, L | P1 |
 | M06 | Move quickly through large images | A previously decoded image bridges loading without a blank | AH, L | P2 |
 | M07 | Seek several times in a video | The last good frame holds until the final seek lands | AH, L | P2 |
