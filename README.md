@@ -9,7 +9,8 @@ through the Cloud API, and a browser collector saves media while browsing.
 
 | Component | What it is for | Platform | Documentation |
 | --- | --- | --- | --- |
-| Desktop | Import and organize Assets, manage characters, browse Works and manga, and publish library data | Windows and Linux; Tauri 2, React, Rust | [Desktop guide](_tools/app/README.md) |
+| PC development default | Work on the native gallery, viewer and PC workflows | Rust/Slint, Windows first | [Gallery guide](_tools/app/scripts/perf/gallery/README.md) |
+| Tauri desktop | Import and organize Assets, manage characters, browse Works and manga, and publish library data | Windows and Linux, Tauri 2, React, Rust | [Tauri guide](_tools/app/README.md) |
 | Android tablet | Browse shared media, change supported library and Collection data, read manga, and exchange files | Android; React frontend in a Java WebView shell | [Android guide](android/README.md) |
 | Cloud API | Serve shared library reads, authoritative changes, captures, releases, cards, and transfers | FastAPI server and object storage | [Cloud reference](docs/agents/cloud-capture.md) |
 | Browser collector | Capture media, translate text/images, process YouTube subtitles, and insert library images into Arca Live posts | Chromium MV3; desktop browsers and supported Android extension browsers | [Lakomics Companion](extension-list/README.md) |
@@ -442,22 +443,11 @@ contracts take precedence over historical summaries.
 
 ## Development
 
-Desktop prerequisites are pinned by [.node-version](.node-version),
-[_tools/app/package.json](_tools/app/package.json), and
-[_tools/app/rust-toolchain.toml](_tools/app/rust-toolchain.toml). Follow the
-[desktop README](_tools/app/README.md), [Windows guide](docs/operations/windows-desktop.md)
-and [Linux guide](docs/operations/linux-desktop.md) for platform setup and limitations.
+Start PC work with the [Rust/Slint gallery](_tools/app/scripts/perf/gallery/README.md). Its Cargo package lives in `_tools/app/scripts/perf/gallery/`. Use the [focused gallery checks](_tools/app/scripts/perf/gallery/README.md#choose-a-focused-check) for this client.
 
-After platform setup, run from `_tools/app/` on either Windows or Linux:
+For Tauri, see the [package guide](_tools/app/README.md), [Windows setup](docs/operations/windows-desktop.md) and [Linux setup](docs/operations/linux-desktop.md). Versions are pinned by [.node-version](.node-version), [package.json](_tools/app/package.json) and [rust-toolchain.toml](_tools/app/rust-toolchain.toml). After setup, run `npm run tauri -- dev` in `_tools/app/`.
 
-```sh
-npm ci
-npm run tauri -- dev
-```
-
-The current desktop package and shared mobile frontend are under `_tools/app/`.
-Run the [project checks](docs/agents/implementation.md#project-health-commands) from the repository root.
-Use `pwsh -NoProfile -File scripts/check-project.ps1` on Windows or `bash scripts/check-project.sh` on Linux.
+The [repository checks](docs/agents/implementation.md#project-health-commands) cover the shared backend, React clients, server, performance tools and collector. The gallery has its own checks.
 
 Use a disposable library for development verification. Read [AGENTS.md](AGENTS.md)
 for repository workflow and production-library boundaries. Android uses its own

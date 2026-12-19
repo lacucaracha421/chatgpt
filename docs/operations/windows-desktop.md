@@ -1,6 +1,10 @@
 # Windows desktop development
 
+For PC work, start with the [Rust/Slint gallery](../../_tools/app/scripts/perf/gallery/README.md). Before a build, follow [Desktop app](#desktop-app) below.
+
 ## Checks from the repository root
+
+The following wrappers cover the Tauri workspace and repository suites. For `gallery-native`, use the [focused gallery checks](../../_tools/app/scripts/perf/gallery/README.md#choose-a-focused-check).
 
 Use PowerShell 7.2 or later (`pwsh`) for the scripts below. In the December 2026 Windows session, Git Bash failed during initialization and Windows PowerShell 5.1 could not authorize the script. PowerShell 7 ran the targeted Rust tests and Vitest workers ran normally. Preserve host security settings.
 
@@ -10,10 +14,6 @@ pwsh -NoProfile -File scripts/check-project.ps1
 ```
 
 For a subset, run `./scripts/check-project.ps1 -Suite pc-tsc,tablet-tsc` inside PowerShell 7. The full command runs all eight groups. See [verification and log handling](../agents/implementation.md#project-health-commands). The ignored `.tmp/check-project/` and `.tmp/cargo-test/` directories retain logs across shell sessions. Use `npm.cmd` in PowerShell to avoid shell-specific script resolution.
-
-The main development PC runs Windows 11 since the 2026-10-04 move from Linux. This page records how
-work is done there; the application itself is the same React/Vite + Tauri app as on Linux
-(`linux-desktop.md`).
 
 ## Paths
 
@@ -33,10 +33,16 @@ work is done there; the application itself is the same React/Vite + Tauri app as
 ## Desktop app
 
 - Before a desktop build, close the running Lakomics app. If closing the window leaves it in the system tray, use the tray menu's **종료** action. Preserve unsaved work and allow saves to finish. If a background process remains after normal exit, verify its executable path, PID and start time, then terminate that Lakomics process without another prompt. Verify exit before building. Leave the app closed unless a launch is requested or needed for an authorized runtime check.
-- For native development run `npm.cmd run tauri -- dev` in `_tools/app/`. Tauri starts Vite on port 1420. Never launch `target\debug\lakomics.exe` directly. Check the package directory, served frontend and native restart before attributing behavior to an edit.
-- For a requested local release run `npm.cmd run tauri -- build` in `_tools/app/`. The [Tauri wrapper](../../_tools/app/scripts/run-tauri.mjs) selects the main binary and [Tauri configuration](../../_tools/app/src-tauri/tauri.conf.json) runs the frontend build. Wait for the command to exit and verify the requested artifacts under `src-tauri/target/release/` and `bundle/` there, allowing for a custom `CARGO_TARGET_DIR`. Report installation or restart separately. A running instance keeps its loaded code.
+### Rust/Slint gallery
+
+Use PowerShell in `_tools/app/scripts/perf/gallery/`. Follow the [build and fixture instructions](../../_tools/app/scripts/perf/gallery/README.md#build-and-open-the-gallery) for `gallery-native.exe`. For numbered builds, follow the [component instructions](../../_tools/app/scripts/perf/gallery/AGENTS.md) and [release procedure](../../_tools/app/scripts/perf/gallery/README.md#numbered-windows-releases). Check the requested binary and any affected shortcut targets and arguments. A shortcut may select a different decoder or an older build.
+
+### Tauri desktop
+
+- For Tauri development run `npm.cmd run tauri -- dev` in `_tools/app/`. Tauri starts Vite on port 1420. Never launch `target\debug\lakomics.exe` directly. Check the package directory, served frontend and native restart before attributing behavior to an edit.
+- For a requested Tauri release run `npm.cmd run tauri -- build` in `_tools/app/`. The [Tauri wrapper](../../_tools/app/scripts/run-tauri.mjs) selects the main binary and [Tauri configuration](../../_tools/app/src-tauri/tauri.conf.json) runs the frontend build. Wait for the command to exit and verify the requested artifacts under `src-tauri/target/release/` and `bundle/` there, allowing for a custom `CARGO_TARGET_DIR`. Report installation or restart separately. A running instance keeps its loaded code.
 - The desktop shortcut "라쿠믹스 릴리즈 빌드" was used for pushed `main`. A local source build needs no Git write. Check the shortcut target before relying on which checkout it builds.
-- Login start: the Startup-folder shortcut `Lakomics.lnk` runs `C:\laku\autostart\start-lakomics.vbs`
+- In the earlier Tauri setup, the Startup-folder shortcut `Lakomics.lnk` ran `C:\laku\autostart\start-lakomics.vbs`
   (outside the repository), which waits up to 3 minutes for `V:` to attach and then starts the release
   build. A second launch of the same build kind exits at once and brings the running window forward
   (`src-tauri/src/single_instance.rs`); dev and release builds do not block each other.

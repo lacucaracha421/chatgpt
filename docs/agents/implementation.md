@@ -4,9 +4,7 @@ Lakomics를 구현하거나 수정할 때 다음 규칙을 적용합니다.
 
 ## 작업 경로
 
-- 현재 앱 패키지는 저장소 루트 기준 `_tools/app/`입니다. React 코드는 `src/`, Rust 코드는 `src-tauri/`, 공유 모바일 프런트엔드는 `mobile-client/`에 있습니다.
-- npm 명령은 `_tools/app/`, Cargo 명령은 `_tools/app/src-tauri/`에서 실행해 해당 패키지의 설정과 고정 도구 버전을 사용합니다. dev 실행과 플랫폼별 체크아웃 경로는 루트 `AGENTS.md`를 따릅니다.
-- 과거 문서의 `app/` 경로를 현재 실행 위치로 가정하지 않습니다. 파일 이동 시 README의 상대 링크, 보조 스크립트의 입력·출력 경로도 실제 패키지와 대조합니다.
+Use the [repository map](../../AGENTS.md#repository-map-and-compatibility) for package roots. Start PC work in the [Rust/Slint gallery](../../_tools/app/scripts/perf/gallery/README.md). Follow its callbacks to the shared Rust backend where applicable. The Tauri host and its React UI have separate entry points. Check paths in scripts and documentation when moving files.
 
 ## 하드코딩
 
@@ -32,7 +30,7 @@ Every data view follows `DESIGN.md` §12 "No flash on change". Check it when bui
 - A skeleton appears only on a screen's first load. Images swap through `StableImage` (the element that loaded the next image is the one shown); hide a loading element with inline style, never the `hidden` attribute. Video seeks hold the last good frame.
 - Keep folder changes on PC immediate once ready. Preserve the existing [shared transitions](../../_tools/app/src/shared/motion/viewSwap.ts) for segments and searches, the tablet gallery fade and the [motion rules](../../DESIGN.md#10-motion과-성능). A transition must preserve visible content until the replacement is ready. Respect reduced motion.
 - `src/shared/noFlash.test.ts` ratchets the patterns that caused past flashes (resets to empty, `<img hidden>`); a new occurrence fails. A deliberate reset (a different screen's first load, unmount) carries a `no-flash-ok: <reason>` comment on the same line. Lower the baseline with `UPDATE_NOFLASH_BASELINE=1` when a count goes down.
-- The native views use WebView2 on Windows and WebKitGTK on Linux. Report which view was inspected. Browser and jsdom checks can miss native flashes.
+- Inspect transitions in the affected client. Slint renders its own views. Tauri uses WebView2 on Windows and WebKitGTK on Linux. Browser and jsdom checks can miss native flashes.
 
 ## Module 설계
 
@@ -91,16 +89,16 @@ Keep coverage for real risks such as data loss, recovery, sync conflicts, creden
 
 ## Project health commands
 
-From the repository root use the command for the current platform.
+For Rust/Slint, choose a [focused gallery check](../../_tools/app/scripts/perf/gallery/README.md#choose-a-focused-check) in `_tools/app/scripts/perf/gallery/`. The commands below run from the repository root and omit `gallery-native`. For shared changes, follow [verification](../../AGENTS.md#verification) for both scopes.
 
 | Scope | Windows (PowerShell 7.2+) | Linux (Bash and GNU coreutils) |
 | --- | --- | --- |
-| Targeted Rust | `pwsh -NoProfile -File scripts/cargo-test.ps1 -- <filter>` | `bash scripts/cargo-test.sh -- <filter>` |
+| Targeted Rust in `src-tauri` | `pwsh -NoProfile -File scripts/cargo-test.ps1 -- <filter>` | `bash scripts/cargo-test.sh -- <filter>` |
 | Full project | `pwsh -NoProfile -File scripts/check-project.ps1` | `bash scripts/check-project.sh` |
 
 The targeted wrappers check concurrent processes, report lock waits and slow tests, and enforce a timeout. Pass multiple filters after `-- --`. See `AGENTS.md` for the worker target directory and verification cadence.
 
-The full runners execute PC and tablet Vitest, both TypeScript checks, workspace Rust library tests, server discovery, performance kit tests and collector tests. They continue after a failed suite, print exit codes and durations, and return a nonzero exit code on failure. Logs are in the printed directory. On Windows the full runner keeps stdout and stderr separately in the ignored `.tmp/check-project/` directory. Targeted Rust logs go to `.tmp/cargo-test/`. Linux uses the system temporary directory. In PowerShell 7, `./scripts/check-project.ps1 -Suite perf,collector` selects only those groups. A subset provides evidence only for those groups.
+The full runners execute Tauri frontend and tablet Vitest, both TypeScript checks, workspace Rust library tests, server discovery, performance kit tests and collector tests. They continue after a failed suite, print exit codes and durations, and return a nonzero exit code on failure. Logs are in the printed directory. On Windows the full runner keeps stdout and stderr separately in the ignored `.tmp/check-project/` directory. Targeted Rust logs go to `.tmp/cargo-test/`. Linux uses the system temporary directory. In PowerShell 7, `./scripts/check-project.ps1 -Suite perf,collector` selects only those groups. A subset provides evidence only for those groups.
 
 The default timeout is 900 seconds per group (`CHECK_TIMEOUT_SECONDS`). Both runners warn below 20 GiB free and default to two Cargo jobs. Set `SERVER_PYTHON` to override the server interpreter under `server/lakomics-api/.venv` (`Scripts/python.exe` on Windows, `bin/python` on Linux). They use installed dependencies and the working tree, including current edits. Native UI, device and production checks need separate evidence.
 
@@ -121,7 +119,7 @@ libraries, Git data, node_modules, keystores, APKs, and the main debug/release o
 2. Choose a metric that is deterministic enough to compare run to run: render/commit counts per interaction, function or query counts, layout recalculations, bytes transferred, or instruction counts. Wall-clock milliseconds are what users feel and belong in the report, but they are too noisy to be a pass/fail gate on their own.
 3. Confirm the metric moves with real latency on that path before relying on it; drop a metric that does not.
 4. Add a regression check only for a credible gap with a stable metric. Keep existing thresholds tight and justify any deliberate change to them.
-5. Report before/after numbers with platform and conditions. Browser or fixture numbers do not prove native Tauri or Galaxy Tab performance.
+5. Report before/after numbers with platform and conditions. Browser or fixture numbers do not prove Rust/Slint, native Tauri or Galaxy Tab performance.
 
 ### How to measure
 

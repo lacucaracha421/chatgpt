@@ -10,13 +10,11 @@ Status: current. Portable preferences the user stated in earlier sessions, for a
 - When guiding the user through commands they run themselves, reply to each pasted output with only the next commands; add one short warning only if something looks wrong.
 - Keep a short session checklist for multiple requests. Group related tasks and preserve later corrections. Follow the user's direction on parallel work and keep write scopes separate. Update the [backlog](../roadmap/lakomics-backlog.md) when asked.
 - If the host offers push notifications, send one short Korean line when a final report is ready or a decision/approval is needed, not for routine progress.
-- Before planning, large idea generation or hard architecture decisions, say in one line that a higher reasoning effort would help; the user switches it by hand.
 
 ## Runs and verification
 
 - The user authorizes automatic local commits as each unit of work is ready. Follow [Local commits](../../AGENTS.md#local-commits) for timing, scope and reporting. Ask separately before pushing.
-- Keep test runs short: compile check plus the directly related tests for small fixes; no tests for purely visual edits. For code batches run the full project check in `AGENTS.md` once before committing. It covers both desktop and tablet. Purely visual changes follow the rendering rule in `AGENTS.md`.
-- No over-cautious tests (2026-10-16): skip tests for situations this app cannot meet, exact CSS/source-text pins, and framework re-tests; see `docs/agents/implementation.md` (Writing tests).
+- Keep checks proportional to the change. Follow [verification by client](../../AGENTS.md#verification) and [realistic regression coverage](implementation.md#writing-tests).
 - Do not start a release build after every fix; build when the user asks or a batch is ready to try.
 - Watch long background jobs (builds, test suites, workers) for errors and report failures immediately; never mask an exit code.
 
