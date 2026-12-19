@@ -441,6 +441,8 @@ pub use facts::{facts, Facts};
 #[path = "asset_trash.rs"]
 pub mod asset_trash;
 mod series;
+#[cfg(feature = "home-account")]
+pub use series::series_group_counts;
 #[path = "similarity_review.rs"]
 pub mod similarity_review;
 pub use series::{series, Series, SeriesEntry};
@@ -730,6 +732,9 @@ fn query(
         eligible.push(')');
     }
     let (conn, _guards) = open(&root)?;
+    if !q.series_filter.is_empty() {
+        series::tune_reader(&conn);
+    }
     // SQLite retries short locks itself. Never hold folder navigation for
     // the default five seconds while a writer has exclusive access.
     if id.is_none() && q.after.is_none() && limit >= PAGE_SIZE {

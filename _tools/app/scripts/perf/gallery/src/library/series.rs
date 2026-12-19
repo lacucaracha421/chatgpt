@@ -141,6 +141,36 @@ pub(super) fn scope(q: &Query) -> Result<(String, &str), &'static str> {
     Ok((sql, id))
 }
 
+// Series views jump between decisions and the linked media rows. Map a
+// bounded prefix on these short-lived readers. SQLite may decline the hint.
+pub(super) fn tune_reader(db: &Connection) {
+    let _ = db.pragma_update_and_check(None, "mmap_size", 256_i64 << 20, |r| r.get::<_, i64>(0));
+}
+
+// Use the same scoped memberships and displayable media as the gallery.
+// A shared image counts once per group, including when two targets match.
+#[cfg(feature = "home-account")]
+pub fn series_group_counts(db: &mut Connection) -> rusqlite::Result<HashMap<String, i32>> {
+    tune_reader(db);
+    let snapshot = db.transaction()?;
+    let mut owners = snapshot.prepare("SELECT DISTINCT series_id FROM character_groups")?;
+    let eligible = super::listing_eligibility(false);
+    let mut counts = snapshot.prepare(&format!(
+        "{BASE}{MEMBERS}
+         SELECT s.group_id,count(DISTINCT s.asset_id) FROM shown s
+         CROSS JOIN assets asset ON asset.id=s.asset_id
+         WHERE s.group_id IS NOT NULL AND {eligible} GROUP BY s.group_id"
+    ))?;
+    let mut groups = HashMap::new();
+    for owner in owners.query_map([], |row| row.get::<_, String>(0))? {
+        let mut rows = counts.query([owner?])?;
+        while let Some(row) = rows.next()? {
+            groups.insert(row.get(0)?, row.get(1)?);
+        }
+    }
+    Ok(groups)
+}
+
 pub fn series(
     root: &Path,
     series_id: &str,
@@ -149,6 +179,7 @@ pub fn series(
 ) -> Result<Series, String> {
     let root = local_root(root)?;
     let (mut db, _guards) = open(&root)?;
+    tune_reader(&db);
     let snapshot = db.transaction().map_err(|_| CATALOG_ERROR)?;
     load(&snapshot, &root, series_id, safe_only, preview).map_err(|_| CATALOG_ERROR.into())
 }

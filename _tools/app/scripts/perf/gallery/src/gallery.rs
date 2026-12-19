@@ -713,10 +713,10 @@ fn bind_folders(app: &Trial, root: PathBuf) {
             });
             #[cfg(feature = "home-account")]
             if needs_counts {
-                let Some((reader, _guards)) = library::account_connection(&root) else {
+                let Some((mut reader, _guards)) = library::account_connection(&root) else {
                     return;
                 };
-                if let Ok(counts) = app_lib::library::character_hub::sidebar_counts_in(&reader) {
+                if let Ok(counts) = library::series_group_counts(&mut reader) {
                     let _ = count_weak.upgrade_in_event_loop(move |app| {
                         if revision.load(Ordering::Relaxed) != epoch
                             || app.get_private_mode()
@@ -726,10 +726,8 @@ fn bind_folders(app: &Trial, root: PathBuf) {
                         }
                         let model = app.global::<crate::IndexTree>().get_groups();
                         for (i, mut group) in model.iter().enumerate() {
-                            if let Some(n) = counts.groups.get(group.group_key.as_str()) {
-                                group.count = *n as i32;
-                                model.set_row_data(i, group);
-                            }
+                            group.count = counts.get(group.group_key.as_str()).copied().unwrap_or(0);
+                            model.set_row_data(i, group);
                         }
                     });
                 }

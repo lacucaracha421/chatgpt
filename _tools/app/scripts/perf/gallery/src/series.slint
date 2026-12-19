@@ -421,7 +421,7 @@ export component SeriesShelf inherits Rectangle {
                 count:folder.count, cover:IndexTree.covers[source]} : SeriesHub.cards[slot];
             private property <bool> marked:drag.hovered == slot || (focus.has-focus && root.cursor == slot);
             x:slot*root.stride - root.offset; width:150px;
-            accessible-role:button; accessible-label:item.name + " 열기 " + item.count + "장"; accessible-enabled:root.navigable;
+            accessible-role:button; accessible-label:item.name + " 열기" + (item.count < 0 ? "" : " " + item.count + "장"); accessible-enabled:root.navigable;
             accessible-action-default=>{root.open(slot,false);}
             opacity:drag.dragging && drag.source == slot ? 0.5 : 1;
             if drag.target == slot: Rectangle {
@@ -537,7 +537,7 @@ export component SeriesShelf inherits Rectangle {
                 visible:i!=3 || root.excluded-visible;
                 x:3px + i*parent.step; y:3px; width:parent.step + (i==3 ? 34px : 0px); height:26px;
                 private property <int> amount:self.active && root.matching>=0 && !SeriesHub.staging ? root.matching : item.count;
-                label:item.name + " " + SeriesHub.number(amount); icon-only:true;
+                label:item.name + (amount < 0 ? "" : " " + SeriesHub.number(amount)); icon-only:true;
                 checkable:true; active:SeriesHub.filter == item.id; busy:!root.ready;
                 HorizontalLayout {
                     alignment:center; spacing:5px;

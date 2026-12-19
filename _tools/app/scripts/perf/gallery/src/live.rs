@@ -254,12 +254,35 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
         );
     }
     if let Some(folder) = folders.iter().find(|f| f.series && f.count > 0) {
+        let started = Instant::now();
         app.invoke_visit(2, folder.id.clone(), folder.name);
         ready(app, || !app.get_loading() && !app.get_series_loading()).await;
         let series = app.global::<super::SeriesHub>();
         assert_eq!(app.get_series_id(), folder.id);
         assert_eq!(series.get_total(), folder.count);
         assert_eq!(app.get_matching_count(), series.get_total());
+        println!("Series and counts ready in {:?}", started.elapsed());
+        if let Some(group) = series.get_cards().iter()
+            .filter(|c| c.kind == "group" && c.count > 0)
+            .max_by_key(|c| c.count)
+        {
+            #[cfg(feature = "home-account")]
+            {
+                let sidebar = app.global::<super::IndexTree>();
+                ready(app, || sidebar.get_groups().iter()
+                    .any(|g| g.group_key == group.id && g.count >= 0)).await;
+                for card in series.get_cards().iter().filter(|c| c.kind == "group") {
+                    let row = sidebar.get_groups().iter().find(|g| g.group_key == card.id).unwrap();
+                    assert_eq!(row.count, card.count, "sidebar and gallery disagree");
+                }
+            }
+            let opened = Instant::now();
+            series.invoke_select(group.kind, group.id.clone());
+            ready(app, || !app.get_loading()).await;
+            assert_eq!(series.get_current().id, group.id);
+            assert_eq!(app.get_matching_count(), group.count);
+            println!("Group of {} opened in {:?}", group.count, opened.elapsed());
+        }
         if let Some(target) = series.get_members().iter().find(|m| m.count > 0) {
             series.invoke_select(target.kind, target.id);
             ready(app, || !app.get_loading()).await;
