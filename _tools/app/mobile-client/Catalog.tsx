@@ -69,7 +69,7 @@ const WARM_COVER_CAP_MS=10_000;
 /** The cover revision a page without a publication revision is shown under (see `revision` below). */
 const NO_REVISION='0'.repeat(64);
 const SOURCES=CATALOG_SOURCES;
-function CatalogContent({active,visible=active,prefetch=false,paused,backRef,endpoint='',openDuplicates=0,onReturnHome,source,onSourceChange,onReady,bookmarkSwitch,sectionSource}:{active:boolean;visible?:boolean;prefetch?:boolean;paused:boolean;backRef:MutableRefObject<(()=>boolean)|null>;endpoint?:string;
+function CatalogContent({combined,active,visible=active,prefetch=false,paused,backRef,endpoint='',openDuplicates=0,onReturnHome,source,onSourceChange,onReady,bookmarkSwitch,sectionSource}:{combined?:boolean;active:boolean;visible?:boolean;prefetch?:boolean;paused:boolean;backRef:MutableRefObject<(()=>boolean)|null>;endpoint?:string;
   /** Bumped by Home's 중복 판본 tile: opens the duplicate-edition review. */
   openDuplicates?:number;
   /** Set while 중복 검토 was opened from Home: closing it returns there. */
@@ -606,18 +606,17 @@ function CatalogContent({active,visible=active,prefetch=false,paused,backRef,end
         </form>
   </>;
   useLayoutEffect(()=>{if(active&&source!=='somi'&&(!source||query.scope===source)&&(duplicates||selected||(!busy&&committed.current===key&&page)||page?.ready===false||capability==='failed'))onReady?.();},[active,source,query.scope,duplicates,selected,busy,key,page,capability,onReady]);
-  return <section ref={section} className="mobile-catalog" style={{display:visible?'flex':'none'}} aria-label="만화 카탈로그">
+  return <section ref={section} className="mobile-catalog" style={{display:visible?combined&&!selected?'contents':'flex':'none'}} aria-label="만화 카탈로그">
     {refreshLanguage&&<BottomSheet title="가져올 언어" onClose={()=>setRefreshLanguage(false)}><div role="radiogroup" aria-label="가져올 언어">{(['korean','japanese'] as const).map(value=><button key={value} className="sheet-option" role="radio" aria-checked={false} onClick={()=>{setRefreshLanguage(false);void refreshState.request(value);}}>{value==='korean'?'한국어':'일본어'}<span className="radio-dot"/></button>)}</div></BottomSheet>}
-    <div className="catalog-content" style={{display:selected?'none':undefined}}>
+    <div className="catalog-content" style={{display:selected?'none':combined?'contents':undefined}}>
       {searching?<TopBarSearch title="카탈로그" search={localFind} menu={refreshMenu} loading={(source==='somi'||busy||refreshState.sending||refreshState.running)&&'카탈로그 불러오는 중'} onClose={closeSearch}>{searchForm}</TopBarSearch>
-      :<TopBar barRef={sources.barRef} loading={(source==='somi'||busy||refreshState.sending||refreshState.running)&&'카탈로그 불러오는 중'} title={<>{sources.title('카탈로그')}{page?.countStatus==='ready'&&page.totalCount!=null&&<span className="numeric muted catalog-total">{displayCount(page.totalCount)}</span>}</>}
+      :<TopBar barRef={sources.barRef} loading={(source==='somi'||busy||refreshState.sending||refreshState.running)&&'카탈로그 불러오는 중'} title={<>{combined?'북마크':sources.title('카탈로그')}{!combined&&page?.countStatus==='ready'&&page.totalCount!=null&&<span className="numeric muted catalog-total">{displayCount(page.totalCount)}</span>}</>}
         itemAction={!bookmarkScope&&!indexFilter&&!query.text?<SegmentedControl className="catalog-topbar-quick" label="인기 정렬" options={HOT_SORT_OPTIONS} value={catalogQuery.sort as 'hotDay'|'hotWeek'|'hotMonth'} onChange={value=>{if(query.sort!==value)change({sort:value});}}/>:undefined}
         search={localFind} menu={refreshMenu}/>}
-      {!searching&&sources.shade}
+      {combined?<div className="catalog-bookmark-controls">{sources.inline}{bookmarkSwitch}</div>:!searching&&sources.shade}
       <div ref={list} className="catalog-scroll" onScroll={event=>{scroll.current=event.currentTarget.scrollTop;if(nearEnd(event.currentTarget))loadMore();}}>
         {listPull}
-        {sources.inline}
-        {bookmarkSwitch}
+        {combined?<SectionLabel title="카탈로그" count={page?.totalCount??undefined}/>:<>{sources.inline}{bookmarkSwitch}</>}
         {indexFilter&&<div className="catalog-index-token"><span>{indexFilter.label}</span><button type="button" aria-label={`${indexFilter.label} 필터 빼기`} onClick={()=>setIndexFilter(null)}>×</button></div>}
         <CatalogRefreshBanner state={refreshState}/>
         {browseSort!==null&&browseSort!=='latest'&&query.sort==='latest'&&!bookmarkScope&&<p className="catalog-search-note muted" style={{margin:'0 0 8px',fontSize:12}}>검색 중 최신순 표시</p>}
@@ -657,19 +656,29 @@ function CatalogContent({active,visible=active,prefetch=false,paused,backRef,end
 }
 
 /** Retain each source's list and scroll state when visiting the other source. */
-export function Catalog(props:Omit<Parameters<typeof CatalogContent>[0],'source'|'onSourceChange'|'visible'|'onReady'|'bookmarkSwitch'|'sectionSource'>){
+export function Catalog(props:Omit<Parameters<typeof CatalogContent>[0],'source'|'onSourceChange'|'visible'|'onReady'|'bookmarkSwitch'|'sectionSource'|'combined'>){
   const [source,setSource]=useState<CatalogSource>('all'),[shownView,setShownView]=useState<'catalog'|'board'|'bookmarks'>('catalog'),[somiVisited,setSomiVisited]=useState(false);
   const [bookmarkSource,setBookmarkSource]=useState<BookmarkSource>(readBookmarkSource);
+  const combined=source==='bookmarked'&&bookmarkSource==='all';
+  const [catalogBookmarksReady,setCatalogBookmarksReady]=useState(false);
+  const split=combined&&shownView==='catalog'&&catalogBookmarksReady&&props.active;
   const wantsSomi=source==='somi'||(source==='bookmarked'&&bookmarkSource==='somi');
   const targetView:'catalog'|'board'|'bookmarks'=wantsSomi?source==='bookmarked'?'bookmarks':'board':'catalog';
   const requestedView=useRef(targetView);requestedView.current=targetView;
   const catalogBack=useRef<(()=>boolean)|null>(null),somiBack=useRef<(()=>boolean)|null>(null);
-  const choose=(next:CatalogSource)=>{if(next==='somi'||(next==='bookmarked'&&bookmarkSource==='somi'))setSomiVisited(true);setSource(next);};
-  const chooseBookmarks=(next:BookmarkSource)=>{setBookmarkSource(next);writeBookmarkSource(next);if(next==='somi')setSomiVisited(true);};
+  const choose=(next:CatalogSource)=>{if(next==='somi'||(next==='bookmarked'&&bookmarkSource!=='catalog'))setSomiVisited(true);setSource(next);};
+  const chooseBookmarks=(next:BookmarkSource)=>{setBookmarkSource(next);writeBookmarkSource(next);if(next!=='catalog')setSomiVisited(true);};
   const bookmarkSwitch=source==='bookmarked'?<BookmarkSourceSwitch value={bookmarkSource} onChange={chooseBookmarks} fullWidth/>:undefined;
   const somiReady=useCallback(()=>{if(requestedView.current!=='catalog')setShownView(requestedView.current);},[]);
-  const catalogReady=useCallback(()=>{if(requestedView.current==='catalog')setShownView('catalog');},[]);
-  useEffect(()=>{props.backRef.current=()=> (shownView==='catalog'?catalogBack:somiBack).current?.()??false;return()=>{props.backRef.current=null;};},[props.backRef,shownView]);
+  const catalogReady=useCallback(()=>{
+    if(requestedView.current!=='catalog')return;
+    setCatalogBookmarksReady(source==='bookmarked');
+    setShownView('catalog');
+  },[source]);
+  useEffect(()=>{props.backRef.current=()=> (split&&somiBack.current?.())||(shownView==='catalog'?catalogBack:somiBack).current?.()||false;return()=>{props.backRef.current=null;};},[props.backRef,shownView,split]);
   useEffect(()=>{if(props.openDuplicates)setSource('all');},[props.openDuplicates]);
-  return <><CatalogContent {...props} active={props.active&&(!wantsSomi||shownView==='catalog')} visible={props.active&&shownView==='catalog'} prefetch={!wantsSomi&&props.prefetch} backRef={catalogBack} source={wantsSomi?'somi':source} sectionSource={source} bookmarkSwitch={bookmarkSwitch} onSourceChange={choose} onReady={catalogReady}/>{somiVisited&&<Somi active={props.active&&wantsSomi} visible={props.active&&shownView!=='catalog'} bookmarked={targetView==='bookmarks'} source={source} bookmarkSwitch={bookmarkSwitch} paused={props.paused} backRef={somiBack} onSourceChange={choose} onReady={somiReady}/>}</>;
+  return <div className={split?'catalog-bookmark-panes':'catalog-single-pane'}>
+    <CatalogContent {...props} combined={split} active={props.active&&(!wantsSomi||shownView==='catalog')} visible={props.active&&shownView==='catalog'} prefetch={!wantsSomi&&props.prefetch} backRef={catalogBack} source={wantsSomi?'somi':source} sectionSource={source} bookmarkSwitch={bookmarkSwitch} onSourceChange={choose} onReady={catalogReady}/>
+    {somiVisited&&<Somi combined={split} active={props.active&&(wantsSomi||combined)} visible={props.active&&(shownView!=='catalog'||split)} bookmarked={targetView==='bookmarks'||combined} source={source} bookmarkSwitch={bookmarkSwitch} paused={props.paused} backRef={somiBack} onSourceChange={choose} onReady={somiReady}/>}
+  </div>;
 }

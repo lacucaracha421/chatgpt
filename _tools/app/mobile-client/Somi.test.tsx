@@ -95,11 +95,12 @@ it('keeps 북마크 selected for Somi bookmarks, remembers the switch and reuses
   mocks.api.mockImplementation(async(path:string)=>path.includes('/status')?{publicationRevision:'p1',capabilities:{displayPreferencesVersion:1}}:{ready:true,publicationRevision:'p1',items:[catalogItem],nextCursor:null,totalCount:1,countStatus:'ready'});
   const view=render(<Catalog active paused={false} backRef={{current:null}}/>);
   await screen.findByText(catalogItem.title);
+  let finish!:(value:unknown)=>void;const base=mocks.native.getMockImplementation()!;
+  mocks.native.mockImplementation((op:string,p:Record<string,unknown>)=>op==='somiSearch'?new Promise(resolve=>{finish=resolve;}):base(op,p));
   fireEvent.click(within(screen.getByRole('radiogroup',{name:'카탈로그 출처'})).getByRole('radio',{name:'북마크'}));
   await waitFor(()=>expect(mocks.api.mock.calls.some(([path])=>path.includes('scope=bookmarked')&&path.includes('sort=bookmarkAdded')&&path.includes('language=korean'))).toBe(true));
   const card=screen.getByText(catalogItem.title),calls=mocks.api.mock.calls.filter(([path])=>path.includes('/search?')).length;
-  let finish!:(value:unknown)=>void;const base=mocks.native.getMockImplementation()!;
-  mocks.native.mockImplementation((op:string,p:Record<string,unknown>)=>op==='somiSearch'?new Promise(resolve=>{finish=resolve;}):base(op,p));
+  expect(within(screen.getByRole('radiogroup',{name:'북마크 출처'})).getByRole('radio',{name:'전체'}).getAttribute('aria-checked')).toBe('true');
   fireEvent.click(within(screen.getByRole('radiogroup',{name:'북마크 출처'})).getByRole('radio',{name:'소미'}));
   await waitFor(()=>expect(requests('somiSearch').at(-1)?.[1]).toMatchObject({bookmarked:true,sort:'added'}));
   expect(card.closest('section')?.style.display).toBe('flex');
@@ -110,6 +111,9 @@ it('keeps 북마크 selected for Somi bookmarks, remembers the switch and reuses
   await screen.findByRole('region',{name:'만화 카탈로그'});
   expect(screen.getByText(catalogItem.title)).toBe(card);
   expect(mocks.api.mock.calls.filter(([path])=>path.includes('/search?'))).toHaveLength(calls);
+  fireEvent.click(within(screen.getByRole('radiogroup',{name:'북마크 출처'})).getByRole('radio',{name:'전체'}));
+  expect(screen.getByRole('region',{name:'만화 카탈로그'})).toBeTruthy();
+  expect(screen.getByRole('region',{name:'소미'})).toBeTruthy();
   fireEvent.click(within(screen.getByRole('radiogroup',{name:'북마크 출처'})).getByRole('radio',{name:'소미'}));
   await screen.findByRole('region',{name:'소미'});view.unmount();
   status={...loggedIn,loggedIn:false};
@@ -200,6 +204,7 @@ it('removes gone posts from the board in place and marks gone bookmarks without 
 
   view.rerender(<Somi {...props} bookmarked/>);
   await screen.findByText('삭제됨');
+  expect(screen.getByText('× '+post.title)).toBeTruthy();
   expect(requests('somiImage')).toHaveLength(0);
   expect(requests('somiFillCovers')).toHaveLength(0);
 });

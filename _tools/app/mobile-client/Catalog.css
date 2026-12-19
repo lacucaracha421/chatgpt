@@ -1,6 +1,18 @@
 /* Catalog: own title bar, inline search, section-bar view controls + sheets, a continuously scrolled
    grid and a full-screen detail. The layout is the same in portrait and landscape; wider
    screens only add grid columns. */
+.catalog-single-pane{display:contents}
+.catalog-bookmark-panes{display:grid;position:relative;flex:1;min-width:0;min-height:0;grid-template-columns:repeat(2,minmax(0,1fr));grid-template-rows:auto auto minmax(0,1fr)}
+.catalog-bookmark-panes .catalog-content>.top-bar,.catalog-bookmark-controls{grid-column:1/-1}
+.catalog-bookmark-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:var(--space-2);padding:var(--space-2) var(--mobile-gutter)}
+.catalog-bookmark-controls>.section-shade-rows{display:contents}
+.catalog-bookmark-controls>.ui-segmented{grid-column:1/-1}
+.catalog-bookmark-panes .catalog-content>.catalog-scroll{grid-area:3/1;min-width:0}
+.catalog-bookmark-panes>.somi{grid-area:3/2;border-inline-start:1px solid var(--color-border)}
+.catalog-bookmark-panes>.mobile-catalog:has(.catalog-detail){grid-area:1/1/-1/-1}
+.catalog-bookmark-panes:has(.catalog-detail)>.somi{display:none!important}
+@media(max-width:640px){.catalog-bookmark-controls{grid-template-columns:minmax(0,1fr)}}
+.catalog-bookmark-panes .catalog-scroll>.ui-section-label{margin-block:12px}
 .mobile-catalog{flex:1;min-width:0;min-height:0;flex-direction:column;background:var(--color-bg);position:relative}
 .catalog-content{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0}
 .catalog-top{display:flex;align-items:center;gap:6px;min-height:var(--mobile-header);padding:0 calc(var(--mobile-gutter) - 10px) 0 var(--mobile-gutter);flex-shrink:0;background:var(--color-bg);position:relative;z-index:2}
