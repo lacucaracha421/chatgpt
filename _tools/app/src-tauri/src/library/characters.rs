@@ -1717,9 +1717,15 @@ impl Library {
             if request.decision == DecisionKind::Accepted {
                 if let Some(series) = target.series_classification_id.as_deref() {
                     for asset_id in &ids {
-                        if has_real_character(transaction, series, asset_id)? {
+                        let blocked = match target.extras_group_id.as_deref() {
+                            Some(group_id) => {
+                                has_real_character_in_group(transaction, series, group_id, asset_id)?
+                            }
+                            None => has_real_character(transaction, series, asset_id)?,
+                        };
+                        if blocked {
                             return Err(Error::Invalid(
-                                "이미 캐릭터가 있는 이미지는 기타에 넣을 수 없습니다. 먼저 그 캐릭터에서 빼 주세요.",
+                                "이미 같은 범위의 캐릭터가 있는 이미지는 미등록에 넣을 수 없습니다. 먼저 그 캐릭터에서 빼 주세요.",
                             ));
                         }
                     }
@@ -1822,6 +1828,7 @@ impl Library {
             transaction.execute("INSERT INTO character_decisions
                 (target_id,asset_id,source_asset_id,asset_hash,decision,target_fingerprint,baseline_fingerprint,reference_snapshot,created_at)
                 VALUES(?1,?2,?2,?3,?4,?5,?6,?7,?8)", params![target.id,asset_id,hash,request.decision.stored(),target.fingerprint,request.baseline_fingerprint,snapshot,now])?;
+            super::character_scope::mark_user_corrected(transaction, asset_id)?;
             super::character_autotag::reopen_character_review(transaction, asset_id)?;
             changed += 1;
         }
@@ -1920,6 +1927,7 @@ impl Library {
                 VALUES(?1,?2,?2,?3,?7,?4,NULL,?5,?6)",
             params![target.id, asset_id, hash, target.fingerprint, references, now, stored],
         )?;
+        super::character_scope::mark_user_corrected(transaction, asset_id)?;
         super::character_autotag::reopen_character_review(transaction, asset_id)?;
         Ok(true)
     }
@@ -2118,7 +2126,8 @@ pub(super) fn target_fingerprint(
 }
 
 /// The image already belongs to a real character of this series (an accepted placement, a
-/// reference or a learned reference). 기타 is only for people who have no character yet.
+/// reference or a learned reference). Series-level 미등록 is only for people who have no
+/// character in this series yet.
 pub(super) fn has_real_character(
     connection: &Connection,
     series: &str,
@@ -2132,6 +2141,27 @@ pub(super) fn has_real_character(
                 OR EXISTS(SELECT 1 FROM character_references r WHERE r.target_id=t.id AND r.asset_id=?2)
                 OR EXISTS(SELECT 1 FROM character_learned_references r WHERE r.target_id=t.id AND r.asset_id=?2)))",
         params![series, asset_id],
+        |row| row.get(0),
+    )?)
+}
+
+/// The image already belongs to a real character inside `group_id` of this series.
+/// Allows crossover art with a character from another group to still join this group's 미등록.
+pub(super) fn has_real_character_in_group(
+    connection: &Connection,
+    series: &str,
+    group_id: &str,
+    asset_id: &str,
+) -> Result<bool> {
+    Ok(connection.query_row(
+        "SELECT EXISTS(
+            SELECT 1 FROM character_targets t
+            JOIN character_group_members m ON m.target_id=t.id AND m.group_id=?2
+            WHERE t.series_classification_id=?1 AND t.role='character' AND (
+                EXISTS(SELECT 1 FROM character_relations r WHERE r.target_id=t.id AND r.asset_id=?3)
+                OR EXISTS(SELECT 1 FROM character_references r WHERE r.target_id=t.id AND r.asset_id=?3)
+                OR EXISTS(SELECT 1 FROM character_learned_references r WHERE r.target_id=t.id AND r.asset_id=?3)))",
+        params![series, group_id, asset_id],
         |row| row.get(0),
     )?)
 }

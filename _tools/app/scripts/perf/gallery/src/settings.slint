@@ -38,6 +38,7 @@ component Choice inherits Setting {
 }
 
 export struct RecognitionRow { id:string, name:string, status:string, reviewed:string, examples:string, wrong:string }
+export struct BroadFallbackRow { folder-id:string, folder-name:string, target-name:string, next-value:string }
 
 export global Automation {
     in property <bool> busy;
@@ -56,6 +57,7 @@ export global Automation {
     in property <string> progress;
     in property <string> note;
     in property <[RecognitionRow]> rows;
+    in property <[BroadFallbackRow]> fallbacks;
     in property <int> restart;
     in property <int> revision;
     callback run(string, string);
@@ -73,6 +75,7 @@ component AutomationPanel inherits Rectangle {
     in property <[string]> connections;
     private property <bool> editable: available && !safe;
     private property <bool> ready: editable && !Automation.busy;
+    private property <length> fallback-shift: Automation.broad ? Automation.fallbacks.length * 42px : 0px;
     private property <int> page;
     private property <string> series;
     private property <string> name;
@@ -109,11 +112,24 @@ component AutomationPanel inherits Rectangle {
         Toggle {y:42px; label:"캐릭터 자동 분석"; hint:!root.idle?"유휴 작업 꺼짐":Automation.status;
             enabled:root.ready && Automation.available; active:Automation.enabled;
             flip=>{Automation.run("enabled",Automation.enabled?"off":"on");}}
-        Toggle {y:84px; label:"넓은 폴더 인식"; hint:"상위 폴더 포함";
+        Toggle {y:84px; label:"넓은 폴더 인식"; hint:"상위 폴더 저장 시 자동 분류·이동";
             enabled:root.ready && Automation.available; active:Automation.broad;
             flip=>{Automation.run("broad",Automation.broad?"off":"on");}}
-        Heading {y:144px; label:"학습 인식  ·  S36";}
-        Setting {y:184px; label:"외형 분석";
+        if Automation.broad: Rectangle {
+            y:126px; width:parent.width; height:root.fallback-shift;
+            for row[i] in Automation.fallbacks: Setting {
+                y:i * 42px; height:40px;
+                label:row.folder-name + " 미매칭 보관처";
+                Action {
+                    x:parent.width - 176px; y:4px; width:176px; height:32px;
+                    label:row.target-name; enabled:root.ready;
+                    background:Graphite.surface; border-color:Graphite.border; border-width:1px;
+                    trigger=>{Automation.run("fallback", row.next-value);}
+                }
+            }
+        }
+        Heading {y:144px + root.fallback-shift; label:"학습 인식  ·  S36";}
+        Setting {y:184px + root.fallback-shift; label:"외형 분석";
             Hint {x:100px; y:10px; width:parent.width - 260px; text:!Automation.configured?"분석 환경 확인 필요":Automation.scoring?"켜짐":"꺼짐";}
             if Automation.configured && !Automation.scoring: Action {
                 x:parent.width - 70px; width:70px; height:32px; label:"켜기"; enabled:root.ready;
@@ -123,10 +139,10 @@ component AutomationPanel inherits Rectangle {
                 enabled:root.ready && (Automation.running || (root.idle && Automation.enabled));
                 trigger=>{Automation.run(Automation.running?"cancel":"backfill","");}}
         }
-        Hint {y:228px; text:Automation.progress;}
-        Action {x:0px;y:272px;width:190px;height:36px;label:"시리즈별 인식 상태";
+        Hint {y:228px + root.fallback-shift; text:Automation.progress;}
+        Action {x:0px;y:272px + root.fallback-shift;width:190px;height:36px;label:"시리즈별 인식 상태";
             enabled:root.ready; trigger=>{root.series="";root.page=3;root.read();}}
-        Hint {y:318px; text:"시리즈를 선택하면 캐릭터별 판정 수와 맞음 예시, 오판 수를 볼 수 있어요.";}
+        Hint {y:318px + root.fallback-shift; text:"시리즈를 선택하면 캐릭터별 판정 수와 맞음 예시, 오판 수를 볼 수 있어요.";}
     }
     if root.page==2: Rectangle {
         y:50px; height:parent.height - self.y;

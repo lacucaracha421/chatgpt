@@ -474,6 +474,46 @@ impl Library {
         Ok(library)
     }
 
+    /// Acquires the library lease, creates a verified pre-migration backup snapshot
+    /// when needed, and migrates `library.sqlite` to the current schema version
+    /// without starting desktop background maintenance jobs.
+    pub fn migrate_database(root: impl AsRef<Path>) -> Result<i64, LibraryError> {
+        let root = root.as_ref();
+        let db_path = root.join("library.sqlite");
+        if !db_path.is_file() {
+            return Err(LibraryError::ReadMedia {
+                path: db_path,
+                source: std::io::Error::new(
+                    std::io::ErrorKind::NotFound,
+                    "library.sqlite not found",
+                ),
+            });
+        }
+        let _lease = LibraryLease::acquire(root)?;
+        backup::check_interrupted_restore(root)?;
+        fs::create_dir_all(root.join("backups")).map_err(|source| {
+            LibraryError::CreateDirectory {
+                path: root.join("backups"),
+                source,
+            }
+        })?;
+        let conn = db::initialize_database(&db_path)?;
+        let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        // Keep the WAL/SHM sidecars on close so standalone gallery-native's
+        // read-only WAL guard (`guarded_reader`) can open the upgraded library
+        // immediately without needing another writer open first.
+        let mut persist: std::os::raw::c_int = 1;
+        unsafe {
+            rusqlite::ffi::sqlite3_file_control(
+                conn.handle(),
+                std::ptr::null(),
+                rusqlite::ffi::SQLITE_FCNTL_PERSIST_WAL,
+                &mut persist as *mut std::os::raw::c_int as *mut std::ffi::c_void,
+            );
+        }
+        Ok(version)
+    }
+
     fn from_lease(root: PathBuf, canonical_root: PathBuf, lease: Arc<LibraryLease>) -> Self {
         Self {
             root,

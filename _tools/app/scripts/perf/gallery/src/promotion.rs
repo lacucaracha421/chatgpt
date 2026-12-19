@@ -1,5 +1,4 @@
-//! Promote selected images from one 기타. The editor rechecks membership and
-//! the original fingerprint. Moving to another group is a separate operation.
+//! Promote one selection or a full tag suggestion, including group placement, atomically.
 use crate::{home_notes::Editor, Promotion, PromotionTile, Trial};
 use serde_json::{json, Value};
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
@@ -111,6 +110,7 @@ impl Dialog {
         ui.set_count(0);
         ui.set_reference_count(0);
         ui.set_picking(false);
+        ui.set_auto_refresh(true);
     }
 
     fn show(
@@ -127,8 +127,9 @@ impl Dialog {
             || ui.get_open()
             || series.is_empty()
             || source.is_empty()
-            || !(1..=200).contains(&ids.len())
-            || app.get_series_id().as_str() != series
+            || ids.is_empty()
+            || (ids.len() > 200 && tag.is_empty())
+            || (!app.get_home_open() && app.get_series_id().as_str() != series)
         {
             return;
         }
@@ -236,17 +237,36 @@ impl Dialog {
                 ui.set_saving(false);
             }
             let changed = op == "promote" && result.is_ok();
+            let mut auto_refresh_data = None;
             if version == owner.version.get() {
                 ui.set_busy(false);
-                if !allowed(&app) || owner.draft.borrow().series != app.get_series_id().as_str() {
+                if !allowed(&app)
+                    || (!app.get_home_open()
+                        && owner.draft.borrow().series != app.get_series_id().as_str())
+                {
                     owner.clear(&app);
                 } else if let Err(problem) = result.and_then(|value| owner.apply(&ui, op, value)) {
                     ui.set_problem(problem.into());
+                } else if op == "promote"
+                    && ui.get_done()
+                    && ui.get_recognition()
+                    && ui.get_auto_refresh()
+                    && ui.get_notice().is_empty()
+                {
+                    let draft = owner.draft.borrow();
+                    auto_refresh_data = Some(json!({
+                        "targetId": draft.target["id"],
+                        "expectedRevision": draft.target["revision"]
+                    }));
                 }
+            }
+            if let Some(data) = auto_refresh_data {
+                owner.query(&app, "refresh", data);
             }
             // Defer refreshing the gallery until "닫기". "캐릭터 열기" navigates
             // directly instead, so the previous scope never competes with it.
             if changed && !ui.get_done() {
+                app.global::<crate::HomeDiscovery>().invoke_refresh();
                 ui.invoke_updated();
             }
         })
@@ -254,7 +274,7 @@ impl Dialog {
     }
     fn apply(&self, ui: &Promotion, op: &str, value: Value) -> Result<(), &'static str> {
         let mut draft = self.draft.borrow_mut();
-        const STALE: &str = "기타 목록을 다시 열어 주세요.";
+        const STALE: &str = "미등록 목록을 다시 열어 주세요.";
         match op {
             "extras" => {
                 let target = &value["target"];
@@ -321,15 +341,29 @@ impl Dialog {
             return;
         }
         let draft = self.draft.borrow();
-        if draft.series != app.get_series_id().as_str() {
+        if !app.get_home_open() && draft.series != app.get_series_id().as_str() {
             return;
         }
         if ui.get_done() {
             match op {
                 "visit" => {
                     let id = draft.target["id"].as_str().unwrap_or_default().to_owned();
+                    let series = draft.series.clone();
                     drop(draft);
                     self.clear(app);
+                    app.global::<crate::HomeDiscovery>().invoke_refresh();
+                    if app.get_home_open() {
+                        if let Some(f) = app
+                            .get_folders()
+                            .iter()
+                            .find(|f| f.series && f.id.as_str() == series)
+                        {
+                            app.global::<crate::SeriesHub>()
+                                .set_filter(format!("target:{id}").into());
+                            app.invoke_visit(2, series.into(), f.name);
+                            return;
+                        }
+                    }
                     ui.invoke_visit(id.into());
                 }
                 "refresh" if ui.get_recognition() && ui.get_notice().is_empty() => {
@@ -372,6 +406,9 @@ impl Dialog {
             "group" if draft.groups.get(i as usize).is_some() => {
                 ui.set_group_index(i);
                 ui.set_picking(false);
+            }
+            "auto-refresh" => {
+                ui.set_auto_refresh(!ui.get_auto_refresh());
             }
             "submit" => {
                 let name = ui.get_name();
@@ -435,6 +472,7 @@ pub fn attach(
         let saved = ui.get_done();
         owner.clear(&app);
         if saved {
+            app.global::<crate::HomeDiscovery>().invoke_refresh();
             ui.invoke_updated();
         }
     });

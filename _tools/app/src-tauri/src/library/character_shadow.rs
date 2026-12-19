@@ -623,6 +623,17 @@ impl Library {
         if current.as_deref() != Some(pending.content_hash.as_str()) {
             return Ok(0);
         }
+        // A late score must not silently settle a crossover or replace a manual placement.
+        if super::character_scope::has_manual_membership(tx, &pending.asset_id, true)?
+            || tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM character_autotag_jobs j
+                 JOIN character_autotag_evidence e ON e.asset_id=j.asset_id AND e.generation=j.generation
+                 WHERE j.asset_id=?1 AND e.id GLOB 'autotag:crossover:*')",
+                [&pending.asset_id], |r| r.get::<_, bool>(0),
+            )?
+        {
+            return Ok(0);
+        }
         let mut published = 0;
         // One person is one character: among confident S36 targets, each person crop
         // keeps only its closest character. Characters 학습 인식 does not place (yet) and
@@ -659,6 +670,13 @@ impl Library {
             if winners.get(&crop).is_none_or(|(best, _)| score < *best) {
                 winners.insert(crop, (score, target));
             }
+        }
+        // Scores for distinct people in different series remain available to the
+        // S36 review list. Do not let their processing order decide the series.
+        if winners.values().filter_map(|(_, t)| t.series_classification_id.as_deref())
+            .collect::<std::collections::BTreeSet<_>>().len() > 1
+        {
+            return Ok(0);
         }
         for (score, target) in winners.into_values() {
             // Check current links again under the write lock. Characters without a

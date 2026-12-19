@@ -655,7 +655,10 @@ fn move_preserves_identity_references_history_shared_gallery_and_never_enqueues(
     f.library
         .move_character_to_series(&other.id, &f.child, &preview.token)
         .unwrap();
-    assert!(f.library.character_groups(&f.series).unwrap().is_empty());
+    let kept = f.library.character_groups(&f.series).unwrap();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].id, groups[0].id);
+    assert!(kept[0].target_ids.is_empty());
     assert_eq!(
         scalar(&f, "SELECT COUNT(*) FROM character_autotag_jobs"),
         jobs

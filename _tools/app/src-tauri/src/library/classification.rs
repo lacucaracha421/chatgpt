@@ -515,6 +515,9 @@ impl Library {
                 continue;
             }
             changed += 1;
+            if !before.is_empty() {
+                super::character_scope::mark_user_corrected(&transaction, asset_id)?;
+            }
             if managed {
                 // The authority cannot represent more than one Classification per Asset,
                 // so a patch that would leave several is refused *before* committing
@@ -537,6 +540,38 @@ impl Library {
             character_autotag::enqueue(&transaction,asset_id,character_autotag::Cause::Classification)?;
         }
         Ok(changed)
+    }
+
+    /// Move a single-folder asset during automatic v2 routing without marking it
+    /// `user_corrected` or re-enqueueing the job that just classified it.
+    pub(super) fn auto_move_asset_classification_in(
+        transaction: &Connection,
+        asset_id: &str,
+        from_id: &str,
+        to_id: &str,
+    ) -> Result<bool, LibraryError> {
+        if from_id == to_id || find_classification(transaction, to_id)?.is_none() {
+            return Ok(false);
+        }
+        let current = transaction
+            .prepare("SELECT classification_id FROM asset_classifications WHERE asset_id=?1 ORDER BY classification_id")?
+            .query_map([asset_id], |r| r.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        if current.as_slice() != [from_id] {
+            return Ok(false);
+        }
+        transaction.execute(
+            "DELETE FROM asset_classifications WHERE asset_id = ?1 AND classification_id = ?2",
+            params![asset_id, from_id],
+        )?;
+        transaction.execute(
+            "INSERT OR IGNORE INTO asset_classifications (asset_id, classification_id) VALUES (?1, ?2)",
+            params![asset_id, to_id],
+        )?;
+        if authority_adopted(transaction)? {
+            Self::enqueue_classification_assignment_intent(transaction, asset_id, Some(to_id))?;
+        }
+        Ok(true)
     }
 }
 

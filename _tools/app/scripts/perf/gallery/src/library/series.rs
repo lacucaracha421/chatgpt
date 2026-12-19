@@ -63,9 +63,13 @@ const MEMBERS: &str = "), memberships(target_id,asset_id,accepted) AS (
 )";
 
 // A pending tag may point outside this subtree. It is eligible only for 확인.
-const PENDING: &str = ", pending(id) AS MATERIALIZED (
+const PENDING: &str = concat!(
+    ", pending(id) AS MATERIALIZED (
     SELECT asset_id FROM character_tagger_pending WHERE series_id=?1
-)";
+    UNION SELECT asset_id FROM (",
+    include_str!("../../../../../src-tauri/src/library/character_crossover_pending.sql"),
+    ") WHERE series_id=?1)"
+);
 const NO_PENDING: &str = ", pending(id) AS (SELECT NULL WHERE FALSE)";
 
 // Do not mix nested series into the parent's 미분류 count.
@@ -242,7 +246,7 @@ fn load(
         Ok(SeriesEntry {
             id: r.get(0)?,
             name: if extras {
-                "기타".to_owned()
+                "미등록".to_owned()
             } else {
                 r.get(1)?
             },

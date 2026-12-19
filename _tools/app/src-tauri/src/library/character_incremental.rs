@@ -1699,13 +1699,43 @@ impl Library {
                 accepted.push(p);
             }
         }
+        let user_protected = super::character_scope::is_user_corrected(tx, &job.asset_id)?;
+        // Only an explicit history search may revisit a manual Extras placement.
+        let has_manual_accept = user_protected && super::character_scope::has_manual_membership(
+            tx, &job.asset_id, job.cause != "reconsideration",
+        )?;
+        let accepted_series: BTreeSet<&str> = accepted
+            .iter()
+            .filter_map(|p| {
+                context
+                    .targets
+                    .iter()
+                    .find(|t| t.id == p.target_id)
+                    .and_then(|t| t.series_classification_id.as_deref())
+            })
+            .collect();
+        // Keep the winning targets for human review, without filing the asset
+        // or silently accepting characters from different series.
+        let cross_series_crossover = accepted_series.len() > 1;
+        let pending = if cross_series_crossover {
+            std::mem::take(&mut accepted)
+        } else {
+            Vec::new()
+        };
+        if has_manual_accept || cross_series_crossover {
+            accepted.clear();
+            covered.clear();
+        }
         let unresolved = boxes
             .iter()
             .filter(|b| box_array(b).is_none_or(|r| !covered.iter().any(|c| same_person(&r, c))))
             .cloned()
             .collect::<Vec<_>>();
-        let resolved = (known && boxes.len() == 1) || (!boxes.is_empty() && unresolved.is_empty());
-        let review = if resolved {
+        let resolved = !cross_series_crossover
+            && ((known && boxes.len() == 1) || (!boxes.is_empty() && unresolved.is_empty()));
+        let review = if cross_series_crossover {
+            ReviewState::Crossover(pending.iter().map(|p| p.target_id.clone()).collect())
+        } else if resolved {
             ReviewState::Resolved
         } else if known || !accepted.is_empty() {
             ReviewState::PartiallyResolved
@@ -1737,7 +1767,17 @@ impl Library {
             tx.execute("INSERT INTO character_decisions(target_id,asset_id,source_asset_id,asset_hash,decision,target_fingerprint,baseline_fingerprint,reference_snapshot,origin,created_at)
                 VALUES(?1,?2,?2,?3,'accepted',?4,?5,?6,'automatic',?7)",params![target.id,job.asset_id,job.content_hash,target.fingerprint,context.runtime,serde_json::to_string(&snapshot)?,chrono::Utc::now().to_rfc3339()])?;
         }
-        // Inference adds character membership, never changes the user's saved folder.
+        self.apply_v2_auto_routing(
+            tx,
+            job,
+            context,
+            predictions,
+            &accepted,
+            &accepted_series,
+            known,
+            cross_series_crossover,
+            user_protected,
+        )?;
         self.complete_reference_refresh_item(tx, job, refresh_delta_targets, true, true)?;
         tx.execute("UPDATE character_autotag_control SET completed=completed+1,confirmed=confirmed+?1 WHERE singleton=1",[accepted.len() as i64])?;
         // The UI refreshes only these series' galleries and counts for this result. Callers
@@ -1748,6 +1788,157 @@ impl Library {
                 .iter()
                 .filter_map(|target| target.series_classification_id.as_deref()),
         );
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn apply_v2_auto_routing(
+        &self,
+        tx: &rusqlite::Transaction<'_>,
+        job: &Job,
+        context: &Context,
+        predictions: &[Prediction],
+        accepted: &[&Prediction],
+        accepted_series: &BTreeSet<&str>,
+        known: bool,
+        cross_series_crossover: bool,
+        user_protected: bool,
+    ) -> Result<()> {
+        if user_protected || cross_series_crossover {
+            return Ok(());
+        }
+        let [current_folder] = job.classification_ids.as_slice() else {
+            return Ok(());
+        };
+        // 1. Broad-folder single-series match -> move asset to the matched series folder
+        //    and preserve its original save folder in `initial_classification_id`.
+        if !accepted.is_empty() && accepted_series.len() == 1 {
+            let target_series = *accepted_series.iter().next().unwrap();
+            if super::character_scope::nearest_registered_series(tx, current_folder)?.is_none()
+                && Self::auto_move_asset_classification_in(
+                    tx,
+                    &job.asset_id,
+                    current_folder,
+                    target_series,
+                )?
+            {
+                tx.execute(
+                    "UPDATE character_autotag_jobs SET classification_ids=?2 WHERE asset_id=?1",
+                    params![job.asset_id, serde_json::to_string(&[target_series])?],
+                )?;
+                super::character_scope::record_auto_move(
+                    tx,
+                    &job.asset_id,
+                    current_folder,
+                    super::character_scope::ASSIGNMENT_MANUAL,
+                )?;
+            }
+            return Ok(());
+        }
+        // 2. Normal unmatched: no automatic match, no active review-queue item in
+        //    `attention.rs` (`character_tagger_pending` / `character_member_pending`),
+        //    no strong automatic-threshold candidate held for arbitration/S36, and
+        //    every candidate completed normally without error/fallback/0-target
+        //    -> route to the series' 미등록 bucket or broad-folder fallback series' 미등록 bucket.
+        let normal_completion = !predictions.is_empty()
+            && predictions.iter().all(|p| {
+                p.result.error.is_none()
+                    && matches!(p.result.state.as_str(), "unmatched" | "recommended")
+                    && p.result
+                        .evidence
+                        .as_ref()
+                        .and_then(|e| e["wholeFallback"].as_bool())
+                        != Some(true)
+            });
+        let has_strong_automatic_candidate = predictions.iter().any(|p| {
+            p.result.state == "recommended"
+                && super::character_scan::automatic_evidence_regions(p.result.evidence.as_ref())
+                    .is_some_and(|regions| !regions.is_empty())
+        });
+        if !accepted.is_empty()
+            || known
+            || context.targets.is_empty()
+            || !normal_completion
+            || has_strong_automatic_candidate
+        {
+            return Ok(());
+        }
+        let in_attention_review_queue: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM character_tagger_pending WHERE asset_id=?1)
+                 OR EXISTS(SELECT 1 FROM character_member_pending WHERE asset_id=?1)",
+            [&job.asset_id],
+            |r| r.get(0),
+        )?;
+        if in_attention_review_queue {
+            return Ok(());
+        }
+        let already_in_extras: bool = tx.query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM character_relations r
+                JOIN character_targets t ON t.id = r.target_id
+                WHERE r.asset_id = ?1 AND t.role = 'extras'
+             )",
+            [&job.asset_id],
+            |r| r.get(0),
+        )?;
+        if already_in_extras {
+            return Ok(());
+        }
+        let destination_series =
+            if let Some(series_id) = super::character_scope::nearest_registered_series(tx, current_folder)? {
+                super::character_scope::set_assignment_source(
+                    tx,
+                    &job.asset_id,
+                    super::character_scope::ASSIGNMENT_AUTO_UNMATCHED,
+                )?;
+                series_id
+            } else if let Some(fallback_series_id) =
+                super::character_scope::broad_folder_fallback_in(tx, current_folder)?
+            {
+                // The claim was revalidated at publication. A previously configured
+                // series may now be outside this folder, opted out or excluded.
+                if !context.scope["registeredSeriesIds"].as_array().is_some_and(|ids| {
+                    ids.iter().any(|id| id.as_str() == Some(fallback_series_id.as_str()))
+                }) {
+                    return Ok(());
+                }
+                if !Self::auto_move_asset_classification_in(
+                    tx,
+                    &job.asset_id,
+                    current_folder,
+                    &fallback_series_id,
+                )? {
+                    return Err(Error::Stale);
+                }
+                tx.execute(
+                    "UPDATE character_autotag_jobs SET classification_ids=?2 WHERE asset_id=?1",
+                    params![job.asset_id, serde_json::to_string(&[&fallback_series_id])?],
+                )?;
+                super::character_scope::record_auto_move(
+                    tx,
+                    &job.asset_id,
+                    current_folder,
+                    super::character_scope::ASSIGNMENT_AUTO_UNMATCHED,
+                )?;
+                fallback_series_id
+            } else {
+                return Ok(());
+            };
+        // Propagate failure so the folder move and its sync intent roll back too.
+        let extras_id = super::character_extras::ensure_extras_in(tx, &destination_series, None)?;
+        tx.execute(
+            "INSERT INTO character_decisions
+                (target_id,asset_id,source_asset_id,asset_hash,decision,target_fingerprint,baseline_fingerprint,reference_snapshot,origin,created_at)
+             VALUES(?1,?2,?2,?3,'accepted','auto-unmatched',NULL,'{\"reason\":\"auto_unmatched\"}','automatic',?4)",
+            params![
+                extras_id,
+                job.asset_id,
+                job.content_hash,
+                chrono::Utc::now().to_rfc3339()
+            ],
+        )?;
+        self.character_changes
+            .series_analysed([destination_series.as_str()]);
         Ok(())
     }
 }

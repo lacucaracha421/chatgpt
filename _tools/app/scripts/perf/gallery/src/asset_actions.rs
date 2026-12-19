@@ -341,6 +341,8 @@ pub fn attach(
     crate::discovery::attach(app, root.clone(), move || get());
     let get = writer.clone();
     crate::promotion::attach(app, root.clone(), move || get());
+    let get = writer.clone();
+    crate::home_discovery::attach(app, root.clone(), move || get());
     let weak = app.as_weak();
     app.global::<crate::Organizer>().on_discover(move |scope| {
         weak.unwrap()

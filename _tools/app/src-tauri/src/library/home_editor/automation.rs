@@ -32,6 +32,15 @@ impl MemoEditor {
                 .0
                 .set_character_broad_folder_scope(value == "on")
                 .map_err(|_| "넓은 폴더 인식을 저장하지 못했어요.")?,
+            "fallback" => {
+                let (folder_id, series_id) = value
+                    .split_once('|')
+                    .ok_or("미매칭 보관처 설정 값이 올바르지 않아요.")?;
+                let target = (!series_id.trim().is_empty()).then_some(series_id.trim());
+                self.0
+                    .set_character_broad_folder_fallback(folder_id, target)
+                    .map_err(|_| "미매칭 보관처를 저장하지 못했어요.")?;
+            }
             "enabled" => self
                 .0
                 .set_character_incremental_paused(value != "on")
@@ -126,7 +135,38 @@ impl MemoEditor {
             "status": self.0.character_incremental_status().ok(),
             "scoring": scoring, "progress": self.0.character_shadow_backfill_status(),
             "inbox": inbox, "latest": latest, "message": message,
+            "broadFallbacks": self.broad_fallbacks()?,
         }))
+    }
+
+    fn broad_fallbacks(&self) -> Result<Value> {
+        use crate::library::character_scope::{broad_folder_fallback_in, fallback_choices};
+        let db = self.0.connection().map_err(|_| READ)?;
+        let rows = fallback_choices(&db).map_err(|_| READ)?;
+        let mut out = Vec::new();
+        for group in rows.chunk_by(|a, b| a.0 == b.0) {
+            let (folder_id, folder_name, _, _) = &group[0];
+            let current = broad_folder_fallback_in(&db, folder_id).map_err(|_| READ)?;
+            let candidates: Vec<_> = group.iter().map(|(_, _, id, name)| (id, name)).collect();
+            let current_pos = current
+                .as_deref()
+                .and_then(|id| candidates.iter().position(|(cid, _)| *cid == id));
+            let target_name = current_pos
+                .map(|i| format!("{} → 미등록", candidates[i].1))
+                .unwrap_or_else(|| "사용 안 함".into());
+            let next_id = match current_pos {
+                None => candidates[0].0.as_str(),
+                Some(i) if i + 1 < candidates.len() => candidates[i + 1].0.as_str(),
+                Some(_) => "",
+            };
+            out.push(json!({
+                "folderId": folder_id,
+                "folderName": folder_name,
+                "targetName": target_name,
+                "nextValue": format!("{folder_id}|{next_id}"),
+            }));
+        }
+        Ok(Value::Array(out))
     }
 
     // Evaluate the selected series only. Cold readiness reads can involve

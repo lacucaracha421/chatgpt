@@ -1,0 +1,405 @@
+import { Graphite } from "graphite.slint";
+import { Action } from "controls.slint";
+import { ListView } from "std-widgets.slint";
+
+export struct HomeDiscoveryItem {
+    name: string,
+    uncertain: bool,
+    location: string,
+    count: int,
+    cover: image,
+}
+
+export struct LinkChoice {
+    id: string,
+    name: string,
+}
+
+export global HomeDiscovery {
+    in property <[HomeDiscoveryItem]> items;
+    in property <bool> dialog-open;
+    in property <bool> linking;
+    in property <int> selected-index: -1;
+    in property <bool> busy;
+    in property <string> problem;
+    in property <[LinkChoice]> choices;
+    callback refresh();
+    callback open-all();
+    callback register(int);
+    callback start-link(int);
+    callback confirm-link(string);
+    callback cancel-link();
+    callback ignore(int);
+    callback close();
+}
+
+component DiscoveryCard inherits Rectangle {
+    in property <HomeDiscoveryItem> entry;
+    in property <int> index;
+    in property <bool> compact: true;
+    callback shortcut(KeyEvent) -> EventResult;
+
+    height: compact ? 74px : 82px;
+    background: Graphite.surface;
+    border-radius: Graphite.frame-radius;
+    border-width: 1px;
+    border-color: Graphite.border;
+
+    Rectangle {
+        x: 8px;
+        y: (parent.height - self.height) / 2;
+        width: compact ? 44px : 52px;
+        height: compact ? 58px : 66px;
+        border-radius: Graphite.tile-radius;
+        background: Graphite.bg;
+        clip: true;
+        Image {
+            width: 100%;
+            height: 100%;
+            source: root.entry.cover;
+            image-fit: cover;
+        }
+    }
+
+    private property <length> body-x: compact ? 62px : 72px;
+    private property <length> body-w: max(0px, self.width - body-x - 8px);
+
+    Text {
+        x: root.body-x;
+        y: compact ? 7px : 9px;
+        width: max(0px, root.body-w - badge.preferred-width - 8px);
+        height: 20px;
+        text: root.entry.name != "" ? root.entry.name : "이름 미확인";
+        color: Graphite.ink;
+        font-size: Graphite.label;
+        font-weight: 600;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    badge := Text {
+        x: root.body-x + root.body-w - self.preferred-width;
+        y: compact ? 7px : 9px;
+        height: 20px;
+        text: root.entry.count + "장";
+        color: Graphite.teal;
+        font-size: Graphite.meta;
+        font-weight: 600;
+        vertical-alignment: center;
+    }
+
+    Text {
+        x: root.body-x;
+        y: compact ? 26px : 29px;
+        width: root.body-w;
+        height: 16px;
+        text: root.entry.location;
+        color: Graphite.muted;
+        font-size: Graphite.caption;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    HorizontalLayout {
+        x: root.body-x;
+        y: parent.height - 30px;
+        width: root.body-w;
+        height: 24px;
+        spacing: 4px;
+
+        Action {
+            label: "등록하기";
+            horizontal-stretch: 1;
+            height: 24px;
+            busy: HomeDiscovery.busy;
+            background: Graphite.control;
+            border-color: Graphite.strong;
+            border-width: 1px;
+            trigger => { HomeDiscovery.register(root.index); }
+            shortcut(e) => { root.shortcut(e) }
+        }
+        Action {
+            label: compact ? "연결" : "기존 캐릭터에 연결";
+            horizontal-stretch: compact ? 1 : 2;
+            height: 24px;
+            busy: HomeDiscovery.busy;
+            border-color: Graphite.border;
+            border-width: 1px;
+            trigger => { HomeDiscovery.start-link(root.index); }
+            shortcut(e) => { root.shortcut(e) }
+        }
+        Action {
+            label: compact ? "숨기기" : "제안 숨기기";
+            horizontal-stretch: 1;
+            height: 24px;
+            busy: HomeDiscovery.busy;
+            trigger => { HomeDiscovery.ignore(root.index); }
+            shortcut(e) => { root.shortcut(e) }
+        }
+    }
+}
+
+export component HomeDiscoveryStrip inherits VerticalLayout {
+    callback shortcut(KeyEvent) -> EventResult;
+    spacing: 0px;
+
+    Rectangle {
+        height: 44px;
+        Rectangle { y: 8px; height: 1px; background: Graphite.strong; }
+        title := Text {
+            x: 0px;
+            y: 16px;
+            height: 24px;
+            width: self.preferred-width;
+            text: "새로 발견한 캐릭터";
+            color: Graphite.teal;
+            font-size: Graphite.meta;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        Text {
+            x: title.width + 8px;
+            y: title.y;
+            height: title.height;
+            text: HomeDiscovery.items.length;
+            color: Graphite.muted;
+            font-size: Graphite.caption;
+            vertical-alignment: center;
+        }
+        if HomeDiscovery.items.length > 0: Action {
+            x: parent.width - self.width;
+            y: 14px;
+            width: 78px;
+            height: 26px;
+            label: "전체 보기";
+            busy: HomeDiscovery.busy;
+            trigger => { HomeDiscovery.open-all(); }
+            shortcut(e) => { root.shortcut(e) }
+        }
+    }
+
+    for row[i] in HomeDiscovery.items: Rectangle {
+        visible: i < 3;
+        height: i < 3 ? 80px : 0px;
+        clip: true;
+        if i < 3: DiscoveryCard {
+            y: 0px;
+            width: parent.width;
+            entry: row;
+            index: i;
+            compact: true;
+            shortcut(e) => { root.shortcut(e) }
+        }
+    }
+
+    if HomeDiscovery.problem != "" && !HomeDiscovery.dialog-open: Text {
+        text: HomeDiscovery.problem;
+        color: Graphite.danger;
+        font-size: Graphite.caption;
+        wrap: word-wrap;
+    }
+}
+
+export component HomeDiscoveryDialog inherits Rectangle {
+    callback privacy();
+    background: #0008;
+
+    private property <bool> has-selected:
+        HomeDiscovery.selected-index >= 0 && HomeDiscovery.selected-index < HomeDiscovery.items.length;
+    private property <HomeDiscoveryItem> active-item:
+        has-selected ? HomeDiscovery.items[HomeDiscovery.selected-index] : {
+            name: "", uncertain: false, location: "", count: 0
+        };
+
+    function dismiss() {
+        if HomeDiscovery.busy { return; }
+        if HomeDiscovery.linking {
+            HomeDiscovery.cancel-link();
+        } else {
+            HomeDiscovery.close();
+        }
+    }
+
+    function key(e: KeyEvent) -> EventResult {
+        if e.text == Key.F8 { privacy(); return accept; }
+        if e.text == Key.Escape { dismiss(); return accept; }
+        return reject;
+    }
+
+    keys := FocusScope {
+        width: 0px;
+        key-pressed(e) => { root.key(e) }
+    }
+
+    TouchArea {
+        clicked => { root.dismiss(); }
+        scroll-event(_) => { return accept; }
+    }
+
+    panel := Rectangle {
+        width: min(parent.width - 32px, 560px);
+        height: min(parent.height - 32px, 560px);
+        border-width: 1px;
+        border-color: Graphite.strong;
+        border-radius: Graphite.dialog-radius;
+        background: Graphite.panel;
+
+        TouchArea {
+            clicked => { keys.focus(); }
+            scroll-event(_) => { return accept; }
+        }
+
+        Text {
+            x: 20px;
+            y: 12px;
+            width: parent.width - 120px;
+            height: 32px;
+            text: HomeDiscovery.linking ? "기존 캐릭터에 연결" : "새로 발견한 캐릭터";
+            color: Graphite.ink;
+            font-size: Graphite.heading;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        if HomeDiscovery.linking: Action {
+            x: parent.width - 96px;
+            y: 14px;
+            width: 76px;
+            height: 28px;
+            label: "목록으로";
+            busy: HomeDiscovery.busy;
+            trigger => { HomeDiscovery.cancel-link(); }
+            shortcut(e) => { root.key(e) }
+        }
+
+        if !HomeDiscovery.linking: Rectangle {
+            x: 20px;
+            y: 52px;
+            width: parent.width - 40px;
+            height: parent.height - 112px;
+
+            Text {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: 22px;
+                text: "미등록에 5장 이상 모인 캐릭터 후보예요. 숨긴 제안은 설정의 숨긴 제안에서 복원할 수 있어요.";
+                color: Graphite.muted;
+                font-size: Graphite.meta;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            ListView {
+                x: 0px;
+                y: 28px;
+                width: parent.width;
+                height: max(0px, parent.height - 28px);
+                for row[i] in HomeDiscovery.items: Rectangle {
+                    height: 90px;
+                    DiscoveryCard {
+                        x: 0px;
+                        y: 0px;
+                        width: parent.width - 8px;
+                        entry: row;
+                        index: i;
+                        compact: false;
+                        shortcut(e) => { root.key(e) }
+                    }
+                }
+            }
+        }
+
+        if HomeDiscovery.linking: Rectangle {
+            x: 20px;
+            y: 52px;
+            width: parent.width - 40px;
+            height: parent.height - 112px;
+
+            Text {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: 22px;
+                text: (root.active-item.name != "" ? root.active-item.name : "이름 미확인")
+                    + " (" + root.active-item.count + "장) 이미지를 옮길 기존 캐릭터를 선택해 주세요.";
+                color: Graphite.secondary;
+                font-size: Graphite.label;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            Text {
+                x: 0px;
+                y: 22px;
+                width: parent.width;
+                height: 18px;
+                text: root.active-item.location + " · 연결 시 태그도 자동으로 묶여요.";
+                color: Graphite.muted;
+                font-size: Graphite.caption;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+
+            if HomeDiscovery.choices.length == 0 && !HomeDiscovery.busy: Text {
+                x: 0px;
+                y: 64px;
+                width: parent.width;
+                text: "이 시리즈에 아직 등록된 캐릭터가 없어요. '등록하기'로 새 캐릭터를 만들어 주세요.";
+                color: Graphite.muted;
+                font-size: Graphite.body;
+                wrap: word-wrap;
+            }
+
+            if HomeDiscovery.choices.length > 0: ListView {
+                x: 0px;
+                y: 48px;
+                width: parent.width;
+                height: max(0px, parent.height - 48px);
+                for choice in HomeDiscovery.choices: Rectangle {
+                    height: 40px;
+                    Action {
+                        x: 0px;
+                        y: 2px;
+                        width: parent.width - 8px;
+                        height: 34px;
+                        label: choice.name;
+                        busy: HomeDiscovery.busy;
+                        background: Graphite.surface;
+                        border-color: Graphite.border;
+                        border-width: 1px;
+                        trigger => { HomeDiscovery.confirm-link(choice.id); }
+                        shortcut(e) => { root.key(e) }
+                    }
+                }
+            }
+        }
+
+        if HomeDiscovery.problem != "": Text {
+            x: 20px;
+            y: parent.height - 54px;
+            width: parent.width - 130px;
+            height: 22px;
+            text: HomeDiscovery.problem;
+            color: Graphite.danger;
+            font-size: Graphite.meta;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Action {
+            x: parent.width - 96px;
+            y: parent.height - 48px;
+            width: 76px;
+            height: 32px;
+            label: "닫기";
+            busy: HomeDiscovery.busy;
+            background: Graphite.control;
+            border-color: Graphite.strong;
+            border-width: 1px;
+            trigger => { HomeDiscovery.close(); }
+            shortcut(e) => { root.key(e) }
+        }
+    }
+}

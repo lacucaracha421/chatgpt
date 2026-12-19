@@ -748,12 +748,12 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::galle
         for (label, n) in [
             ("캐릭터", members),
             ("그룹", groups),
-            ("기타", i32::from(extras)),
+            ("미등록", i32::from(extras)),
             ("제안", proposals),
             ("폴더", folders),
         ] {
             if n > 0 {
-                parts.push(if label == "기타" {
+                parts.push(if label == "미등록" {
                     label.to_owned()
                 } else {
                     format!("{label} {n}")

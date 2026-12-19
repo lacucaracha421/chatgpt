@@ -20,8 +20,9 @@ pub(super) struct Context {
     pub targets: Vec<super::characters::Target>,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(super) enum ReviewState {
+    Crossover(Vec<String>),
     AwaitingCandidates,
     Unresolved,
     PartiallyResolved,
@@ -31,7 +32,7 @@ impl ReviewState {
     fn stored(self) -> &'static str {
         match self {
             Self::AwaitingCandidates => "awaiting_candidates",
-            Self::Unresolved => "unresolved",
+            Self::Unresolved | Self::Crossover(_) => "unresolved",
             Self::PartiallyResolved => "partially_resolved",
             Self::Resolved => "resolved",
         }
@@ -820,10 +821,18 @@ impl Library {
                 return Err(Error::Invalid("분석 결과 식별자가 올바르지 않습니다."));
             }
         }
-        let id = format!("autotag:{}", uuid::Uuid::new_v4());
+        // Keep crossover winners with their immutable claim. The ID prefix lets the
+        // review projection seek the evidence primary key without scanning predictions.
+        let (id, scope) = if let ReviewState::Crossover(ids) = &review {
+            let mut scope = context.scope.clone();
+            scope["crossoverTargets"] = json!(ids);
+            (format!("autotag:crossover:{}", uuid::Uuid::new_v4()), serde_json::to_string(&scope)?)
+        } else {
+            (format!("autotag:{}", uuid::Uuid::new_v4()), serde_json::to_string(&context.scope)?)
+        };
         connection.execute("INSERT INTO character_autotag_evidence(id,asset_id,generation,content_hash,context_hash,runtime_fingerprint,scope_json,unresolved_regions,created_at,source_generation)
             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)", params![id,job.asset_id,job.generation,job.content_hash,context.hash,context.runtime,
-            serde_json::to_string(&context.scope)?,serde_json::to_string(unresolved_regions)?,chrono::Utc::now().to_rfc3339(),job.source_generation])?;
+            scope,serde_json::to_string(unresolved_regions)?,chrono::Utc::now().to_rfc3339(),job.source_generation])?;
         for prediction in predictions {
             let target = context
                 .targets

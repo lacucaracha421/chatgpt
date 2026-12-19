@@ -22,6 +22,7 @@ export global Promotion {
     in property <string> problem;
     in-out property <string> name;
     in-out property <bool> picking;
+    in-out property <bool> auto-refresh;
     callback show(string,string,[string],string);
     callback run(string,int);
     callback visible-range(int,int);
@@ -139,20 +140,29 @@ export component PromotionDialog inherits Rectangle {
             if Promotion.uncertain:Copy {x:0px;y:64px;height:22px;text:"한국어 이름 불확실 · 확인 필요";font-size:Graphite.meta;color:Graphite.muted;}
             Copy {x:0px;y:90px;height:28px;text:"레퍼런스   "+Promotion.reference-count+"장   ·   5장부터 자동 인식";font-weight:600;}
             PromotionPhotos {
-                x:0px;y:124px;width:parent.width;height:max(1px,parent.height - 184px);
+                x:0px;y:124px;width:parent.width;height:max(1px,parent.height - 220px);
                 handle(e)=>{root.key(e)}
             }
             Copy {
-                x:0px;y:parent.height - 54px;height:24px;width:parent.width;
-                text:"고른 "+Promotion.count+"장이 기타에서 "+(Promotion.name==""?"새 캐릭터":Promotion.name+(Promotion.group-index>0?" ("+root.group+")":""))+"로 옮겨집니다.";
+                x:0px;y:parent.height - 90px;height:24px;width:parent.width;
+                text:"고른 "+Promotion.count+"장이 미등록에서 "+(Promotion.name==""?"새 캐릭터":Promotion.name+(Promotion.group-index>0?" ("+root.group+")":""))+"로 옮겨집니다.";
             }
-            Copy {x:0px;y:parent.height - 30px;height:24px;width:parent.width;color:Graphite.muted;font-size:Graphite.label;
+            Copy {x:0px;y:parent.height - 66px;height:24px;width:parent.width;color:Graphite.muted;font-size:Graphite.label;
                 text:Promotion.reference-count>=5?"새로 들어오는 이미지부터 자동 인식합니다.":"레퍼런스가 5장 미만이라 수동으로 시작합니다.";}
+            if Promotion.reference-count>=5:Tool {
+                x:0px;y:parent.height - 36px;width:236px;height:32px;
+                checkable:true;active:Promotion.auto-refresh;
+                label:Promotion.auto-refresh?"✓ 과거 미분류 이미지도 함께 찾기":"과거 미분류 이미지도 함께 찾기";
+                background:self.active?Graphite.selected:Graphite.control;
+                border-color:self.active?Graphite.accent:Graphite.strong;
+                enabled:Promotion.ready && !Promotion.saving;
+                trigger=>{Promotion.run("auto-refresh",-1);}shortcut(e)=>{root.key(e)}
+            }
         }
         if Promotion.done:Rectangle {
             x:20px;y:52px;width:parent.width - 40px;height:parent.height - 144px;
             Copy {x:0px;y:0px;height:32px;width:parent.width;text:Promotion.name;color:Graphite.ink;font-weight:600;}
-            Copy {x:0px;y:38px;height:28px;text:"기타에서 "+Promotion.moved+"장을 옮겼어요.";}
+            Copy {x:0px;y:38px;height:28px;text:"미등록에서 "+Promotion.moved+"장을 옮겼어요.";}
             Copy {x:0px;y:66px;height:28px;text:Promotion.recognition?"자동 인식 켜짐":"수동으로 시작 (레퍼런스 "+Promotion.reference-count+"/5)";}
             Copy {x:0px;y:104px;height:32px;width:parent.width;text:Promotion.group-note;color:Graphite.orange;}
             Copy {x:0px;y:140px;height:32px;width:parent.width;text:Promotion.notice;}

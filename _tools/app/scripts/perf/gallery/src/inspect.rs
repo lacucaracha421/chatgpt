@@ -86,7 +86,7 @@ fn present(data: library::Facts) -> Facts {
                 .into_iter()
                 .map(|(id, name, extras, reference)| crate::CharacterLink {
                     id: id.into(),
-                    name: if extras { "기타".into() } else { name.into() },
+                    name: if extras { "미등록".into() } else { name.into() },
                     extras,
                     reference,
                 })

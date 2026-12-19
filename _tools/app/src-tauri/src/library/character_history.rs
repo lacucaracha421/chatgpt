@@ -28,8 +28,16 @@ impl Library {
     pub fn member_recommendations(
         &self,
     ) -> Result<Vec<super::character_shadow_review::ShadowReviewItem>> {
-        let rows=self.connection()?.prepare("SELECT p.asset_id,p.asset_hash,p.target_id,a.original_name,a.width,a.height FROM character_member_pending p JOIN assets a ON a.id=p.asset_id ORDER BY p.target_id,p.asset_id")?
-            .query_map([],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,r.get::<_,String>(3)?,r.get::<_,u32>(4)?,r.get::<_,u32>(5)?)))?.collect::<rusqlite::Result<Vec<_>>>()?;
+        let rows = self.connection()?.prepare(concat!(
+            "WITH pending AS (SELECT asset_id,asset_hash,target_id,'claude' AS origin FROM character_member_pending
+              UNION ALL SELECT asset_id,asset_hash,target_id,'crossover' FROM (",
+            include_str!("character_crossover_pending.sql"),
+            ")) SELECT p.asset_id,p.asset_hash,p.target_id,a.original_name,COALESCE(a.width,0),COALESCE(a.height,0),MIN(p.origin)
+             FROM pending p JOIN assets a ON a.id=p.asset_id
+             GROUP BY p.target_id,p.asset_id ORDER BY p.target_id,p.asset_id"
+        ))?.query_map([], |r| Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?,r.get::<_,String>(2)?,
+            r.get::<_,String>(3)?,r.get::<_,u32>(4)?,r.get::<_,u32>(5)?,r.get::<_,String>(6)?)))?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
         let ids = rows
             .iter()
             .map(|r| r.2.clone())
@@ -44,7 +52,7 @@ impl Library {
         Ok(rows
             .into_iter()
             .filter_map(
-                |(asset_id, content_hash, id, original_name, width, height)| {
+                |(asset_id, content_hash, id, original_name, width, height, origin)| {
                     let t = targets.get(&id)?;
                     Some(super::character_shadow_review::ShadowReviewItem {
                         local_hint: None,
@@ -65,7 +73,7 @@ impl Library {
                             .filter_map(|r| r.asset_id.clone())
                             .collect(),
                         verdict: "recommended".into(),
-                        origin: "claude".into(),
+                        origin,
                         knn3: None,
                         native_outcome: "none".into(),
                         scored_at: String::new(),

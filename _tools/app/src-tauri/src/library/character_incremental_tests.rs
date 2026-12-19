@@ -1364,7 +1364,7 @@ fn parent_inference_reuses_one_query_per_image_across_two_dozen_characters() {
 }
 
 #[test]
-fn parent_inference_arbitrates_across_series_and_preserves_the_saved_folder() {
+fn parent_inference_moves_only_unambiguous_matches_and_records_the_saved_folder() {
     use super::super::characters::{DecisionKind, DecisionRequest};
     // An intermediate parent exercises the same policy as a top-level category.
     for (intermediate, competing_votes, expected) in [(false, 0, 1), (true, 0, 1), (true, 2, 0)] {
@@ -1445,8 +1445,16 @@ fn parent_inference_arbitrates_across_series_and_preserves_the_saved_folder() {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(saved, parent);
         drop(c);
+        if expected == 1 {
+            assert_eq!(saved, f.series);
+            assert_eq!(
+                f.library.asset_routing_state("asset-5").unwrap(),
+                Some((Some(parent.clone()), "manual".into()))
+            );
+        } else {
+            assert_eq!(saved, parent);
+        }
         assert_eq!(
             f.library
                 .character_relations_for_asset("asset-5")
@@ -1597,7 +1605,13 @@ fn arbitration_uses_latest_judgment_and_keeps_ambiguous_people_for_review() {
             .unwrap();
         tx.commit().unwrap();
         drop(c);
-        let relations = f.library.character_relations_for_asset("asset-5").unwrap();
+        let relations: Vec<String> = f
+            .library
+            .character_relations_for_asset("asset-5")
+            .unwrap()
+            .into_iter()
+            .filter(|id| id == &a.id || id == &b.id)
+            .collect();
         assert_eq!(relations.len(), expected);
         if reaccepted {
             assert_eq!(relations, vec![a.id]);
@@ -3261,4 +3275,573 @@ fn character_shadow_queue_bulk_restart_and_replacement() {
     assert_eq!(seen.len(), 600);
     assert_eq!(shadow_queue::counts(&tx).unwrap().remaining, 0);
     tx.commit().unwrap();
+}
+
+#[test]
+fn v2_cross_series_crossover_routes_to_review_without_auto_assignment() {
+    let f = Fixture::new();
+    f.library.set_character_broad_folder_scope(true).unwrap();
+    let a = f.ready("A");
+    let b = f.ready_in_series("B", &f.child);
+    add_learned_reference(&f, &a.id);
+    add_learned_reference(&f, &b.id);
+    let parent: String = f
+        .library
+        .connection()
+        .unwrap()
+        .query_row(
+            "SELECT parent_id FROM classification_entries WHERE id=?1",
+            [&f.series],
+            |r| r.get(0),
+        )
+        .unwrap();
+    {
+        let c = f.library.connection().unwrap();
+        c.execute(
+            "UPDATE asset_classifications SET classification_id=?1 WHERE asset_id='asset-5'",
+            [&parent],
+        )
+        .unwrap();
+        assert!(
+            character_autotag::enqueue(&c, "asset-5", character_autotag::Cause::Ingestion).unwrap()
+        );
+    }
+    let job = f.library.claim_character_autotag().unwrap().unwrap();
+    let mut c = f.library.connection().unwrap();
+    let tx = c.transaction().unwrap();
+    let context = f
+        .library
+        .character_autotag_context(&tx, &job, &"a".repeat(64))
+        .unwrap();
+    let boxes = json!([[0, 0, 40, 100], [60, 0, 100, 100]]);
+    let predictions = [(&a, 0usize), (&b, 1usize)]
+        .into_iter()
+        .map(|(target, person)| {
+            let mut rows = vec![
+                json!({"matchedReferences": [], "referenceDistances": vec![0.4; 6]}),
+                json!({"matchedReferences": [], "referenceDistances": vec![0.4; 6]}),
+            ];
+            rows[person] = json!({
+                "matchedReferences": [0, 1, 2, 3, 4, 5],
+                "referenceDistances": vec![0.1; 6]
+            });
+            Prediction {
+                target_id: target.id.clone(),
+                result: ScanResult {
+                    asset_id: job.asset_id.clone(),
+                    content_hash: job.content_hash.clone(),
+                    state: "recommended".into(),
+                    error: None,
+                    evidence: Some(json!({
+                        "passed": true,
+                        "wholeFallback": false,
+                        "queryBoxes": boxes,
+                        "evidence": rows
+                    })),
+                },
+            }
+        })
+        .collect::<Vec<_>>();
+    f.library
+        .finalize_incremental(
+            &tx,
+            &job,
+            &context,
+            &predictions,
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+        )
+        .unwrap();
+    tx.commit().unwrap();
+    let saved_folder: String = c
+        .query_row(
+            "SELECT classification_id FROM asset_classifications WHERE asset_id='asset-5'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    drop(c);
+    assert_eq!(saved_folder, parent);
+    assert!(f.library.character_relations_for_asset("asset-5").unwrap().is_empty());
+    assert_eq!(
+        f.library.character_autotag_job("asset-5").unwrap().unwrap().review_state,
+        "unresolved"
+    );
+    let editor = crate::library::MemoEditor(f.library.clone());
+    let pending = || {
+        let (rows, _) = editor.confirmation_snapshot("").unwrap();
+        rows.into_iter()
+            .filter(|r| r["id"] == "asset-5")
+            .map(|r| r["target"].as_str().unwrap().to_owned())
+            .collect::<BTreeSet<_>>()
+    };
+    assert_eq!(pending(), BTreeSet::from([a.id.clone(), b.id.clone()]));
+    assert_eq!(editor.series_confirm_count(&f.series), Some(1));
+    f.library.record_character_decisions(super::super::characters::DecisionRequest {
+        target_id: a.id.clone(),
+        expected_fingerprint: a.fingerprint.clone(),
+        asset_ids: vec!["asset-5".into()],
+        decision: super::super::characters::DecisionKind::Accepted,
+        baseline_fingerprint: None,
+        scan_id: None,
+    }).unwrap();
+    assert_eq!(pending(), BTreeSet::from([b.id.clone()]));
+}
+
+#[test]
+fn v2_normal_unmatched_routes_series_and_broad_folder_to_extras() {
+    let f = Fixture::new();
+    f.library.set_character_broad_folder_scope(true).unwrap();
+    let a = f.ready("A");
+    // 1. Direct series save (e.g. 젠레스/명조/리버스) -> own series 미등록.
+    {
+        let c = f.library.connection().unwrap();
+        assert!(
+            character_autotag::enqueue(&c, "asset-5", character_autotag::Cause::Ingestion).unwrap()
+        );
+    }
+    let job = f.library.claim_character_autotag().unwrap().unwrap();
+    let mut c = f.library.connection().unwrap();
+    let tx = c.transaction().unwrap();
+    let context = f
+        .library
+        .character_autotag_context(&tx, &job, &"a".repeat(64))
+        .unwrap();
+    let unmatched = vec![Prediction {
+        target_id: a.id.clone(),
+        result: ScanResult {
+            asset_id: job.asset_id.clone(),
+            content_hash: job.content_hash.clone(),
+            state: "unmatched".into(),
+            error: None,
+            evidence: Some(json!({
+                "passed": false,
+                "wholeFallback": false,
+                "queryBoxes": [[0, 0, 40, 100]],
+                "evidence": [{"matchedReferences": [], "referenceDistances": vec![0.4; 5]}]
+            })),
+        },
+    }];
+    f.library
+        .finalize_incremental(
+            &tx,
+            &job,
+            &context,
+            &unmatched,
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+        )
+        .unwrap();
+    tx.commit().unwrap();
+    let series_extras: String = c
+        .query_row(
+            "SELECT id FROM character_targets WHERE series_classification_id=?1 AND role='extras' AND extras_group_id IS NULL",
+            [&f.series],
+            |r| r.get(0),
+        )
+        .unwrap();
+    drop(c);
+    assert_eq!(
+        f.library.character_relations_for_asset("asset-5").unwrap(),
+        vec![series_extras]
+    );
+    assert_eq!(
+        f.library.asset_routing_state("asset-5").unwrap(),
+        Some((None, "auto_unmatched".into()))
+    );
+
+    // 2. Broad folder save (e.g. 게임) with fallback series (게임 모음) -> fallback series 미등록.
+    f.library
+        .save_character_series(crate::library::character_hub::Series {
+            classification_id: f.child.clone(),
+            hero_asset_id: None,
+            auto_classify: true,
+        })
+        .unwrap();
+    let parent: String = f
+        .library
+        .connection()
+        .unwrap()
+        .query_row(
+            "SELECT parent_id FROM classification_entries WHERE id=?1",
+            [&f.series],
+            |r| r.get(0),
+        )
+        .unwrap();
+    f.library
+        .set_character_broad_folder_fallback(&parent, Some(&f.child))
+        .unwrap();
+    {
+        let c = f.library.connection().unwrap();
+        c.execute(
+            "UPDATE asset_classifications SET classification_id=?1 WHERE asset_id='asset-6'",
+            [&parent],
+        )
+        .unwrap();
+        assert!(
+            character_autotag::enqueue(&c, "asset-6", character_autotag::Cause::Ingestion).unwrap()
+        );
+    }
+    let job = f.library.claim_character_autotag().unwrap().unwrap();
+    let mut c = f.library.connection().unwrap();
+    let tx = c.transaction().unwrap();
+    let context = f
+        .library
+        .character_autotag_context(&tx, &job, &"a".repeat(64))
+        .unwrap();
+    let unmatched = context
+        .targets
+        .iter()
+        .map(|t| Prediction {
+            target_id: t.id.clone(),
+            result: ScanResult {
+                asset_id: job.asset_id.clone(),
+                content_hash: job.content_hash.clone(),
+                state: "unmatched".into(),
+                error: None,
+                evidence: Some(json!({
+                    "passed": false,
+                    "wholeFallback": false,
+                    "queryBoxes": [[0, 0, 40, 100]],
+                    "evidence": [{"matchedReferences": [], "referenceDistances": vec![0.4; 5]}]
+                })),
+            },
+        })
+        .collect::<Vec<_>>();
+    f.library
+        .finalize_incremental(
+            &tx,
+            &job,
+            &context,
+            &unmatched,
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+        )
+        .unwrap();
+    tx.commit().unwrap();
+    let moved_folder: String = c
+        .query_row(
+            "SELECT classification_id FROM asset_classifications WHERE asset_id='asset-6'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let fallback_extras: String = c
+        .query_row(
+            "SELECT id FROM character_targets WHERE series_classification_id=?1 AND role='extras' AND extras_group_id IS NULL",
+            [&f.child],
+            |r| r.get(0),
+        )
+        .unwrap();
+    drop(c);
+    assert_eq!(moved_folder, f.child);
+    assert_eq!(
+        f.library.character_relations_for_asset("asset-6").unwrap(),
+        vec![fallback_extras]
+    );
+    assert_eq!(
+        f.library.asset_routing_state("asset-6").unwrap(),
+        Some((Some(parent), "auto_unmatched".into()))
+    );
+}
+
+#[test]
+fn v2_user_edit_protection_guards_in_flight_result_and_refresh_selection() {
+    use super::super::characters::{DecisionKind, DecisionRequest};
+    let f = Fixture::new();
+    let a = f.ready("A");
+    let b = f.ready("B");
+    add_learned_reference(&f, &a.id);
+    {
+        let c = f.library.connection().unwrap();
+        assert!(
+            character_autotag::enqueue(&c, "asset-5", character_autotag::Cause::Ingestion).unwrap()
+        );
+    }
+    let job = f.library.claim_character_autotag().unwrap().unwrap();
+    // User manually assigns B while analysis for asset-5 is in flight.
+    f.library
+        .record_character_decisions(DecisionRequest {
+            target_id: b.id.clone(),
+            expected_fingerprint: b.fingerprint.clone(),
+            asset_ids: vec!["asset-5".into()],
+            decision: DecisionKind::Accepted,
+            baseline_fingerprint: None,
+            scan_id: None,
+        })
+        .unwrap();
+    assert_eq!(
+        f.library.asset_routing_state("asset-5").unwrap(),
+        Some((None, "user_corrected".into()))
+    );
+    // Late-arriving automatic result recommends A -> must preserve user's B without adding A.
+    let mut c = f.library.connection().unwrap();
+    let tx = c.transaction().unwrap();
+    let context = f
+        .library
+        .character_autotag_context(&tx, &job, &"a".repeat(64))
+        .unwrap();
+    let predictions = vec![
+        Prediction {
+            target_id: a.id.clone(),
+            result: ScanResult {
+                asset_id: job.asset_id.clone(),
+                content_hash: job.content_hash.clone(),
+                state: "recommended".into(),
+                error: None,
+                evidence: Some(json!({
+                    "passed": true,
+                    "wholeFallback": false,
+                    "queryBoxes": [[0, 0, 40, 100]],
+                    "evidence": [{"matchedReferences": [0, 1, 2, 3, 4, 5], "referenceDistances": vec![0.1; 6]}]
+                })),
+            },
+        },
+        Prediction {
+            target_id: b.id.clone(),
+            result: ScanResult {
+                asset_id: job.asset_id.clone(),
+                content_hash: job.content_hash.clone(),
+                state: "unmatched".into(),
+                error: None,
+                evidence: Some(json!({
+                    "passed": false,
+                    "wholeFallback": false,
+                    "queryBoxes": [[0, 0, 40, 100]],
+                    "evidence": [{"matchedReferences": [], "referenceDistances": vec![0.4; 5]}]
+                })),
+            },
+        },
+    ];
+    f.library
+        .finalize_incremental(
+            &tx,
+            &job,
+            &context,
+            &predictions,
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+        )
+        .unwrap();
+    tx.commit().unwrap();
+    drop(c);
+    assert_eq!(
+        f.library.character_relations_for_asset("asset-5").unwrap(),
+        vec![b.id.clone()]
+    );
+}
+
+#[test]
+fn v2_weak_recommended_not_in_attention_queue_routes_to_extras() {
+    weak_recommendation_with_fallback(true);
+}
+
+#[test]
+fn v2_disabled_fallback_keeps_the_original_folder() {
+    weak_recommendation_with_fallback(false);
+}
+
+fn weak_recommendation_with_fallback(enabled: bool) {
+    let f = Fixture::new();
+    f.library.set_character_broad_folder_scope(true).unwrap();
+    let a = f.ready("A");
+    let b = f.ready("B");
+    f.library
+        .save_character_series(crate::library::character_hub::Series {
+            classification_id: f.child.clone(),
+            hero_asset_id: None,
+            auto_classify: true,
+        })
+        .unwrap();
+    let parent: String = f
+        .library
+        .connection()
+        .unwrap()
+        .query_row(
+            "SELECT parent_id FROM classification_entries WHERE id=?1",
+            [&f.series],
+            |r| r.get(0),
+        )
+        .unwrap();
+    f.library
+        .set_character_broad_folder_fallback(&parent, Some(&f.child))
+        .unwrap();
+    if !enabled {
+        f.library.save_character_series(crate::library::character_hub::Series {
+            classification_id: f.child.clone(),
+            hero_asset_id: None,
+            auto_classify: false,
+        }).unwrap();
+        assert!(f.library.set_character_broad_folder_fallback(&parent, Some(&f.child)).is_err());
+    }
+    {
+        let c = f.library.connection().unwrap();
+        c.execute(
+            "UPDATE asset_classifications SET classification_id=?1 WHERE asset_id='asset-6'",
+            [&parent],
+        )
+        .unwrap();
+        assert!(
+            character_autotag::enqueue(&c, "asset-6", character_autotag::Cause::Ingestion).unwrap()
+        );
+    }
+    let job = f.library.claim_character_autotag().unwrap().unwrap();
+    let mut c = f.library.connection().unwrap();
+    let tx = c.transaction().unwrap();
+    let context = f
+        .library
+        .character_autotag_context(&tx, &job, &"a".repeat(64))
+        .unwrap();
+    // Real-world case: 1 weak raw `recommended` (2 matched refs, below automatic threshold)
+    // alongside `unmatched` targets, with nothing in `character_tagger_pending` or
+    // `character_member_pending` -> must route to fallback series 미등록.
+    let predictions = vec![
+        Prediction {
+            target_id: a.id.clone(),
+            result: ScanResult {
+                asset_id: job.asset_id.clone(),
+                content_hash: job.content_hash.clone(),
+                state: "recommended".into(),
+                error: None,
+                evidence: Some(json!({
+                    "passed": true,
+                    "wholeFallback": false,
+                    "distance": 0.1946,
+                    "queryBoxes": [[0, 0, 40, 100], [50, 0, 90, 100], [1418, 698, 1539, 794]],
+                    "evidence": [
+                        {"matchedReferences": [], "referenceDistances": vec![0.4; 5]},
+                        {"matchedReferences": [], "referenceDistances": vec![0.4; 5]},
+                        {"matchedReferences": [14, 23], "referenceDistances": vec![0.1946, 0.201, 0.35, 0.4, 0.45]}
+                    ]
+                })),
+            },
+        },
+        Prediction {
+            target_id: b.id.clone(),
+            result: ScanResult {
+                asset_id: job.asset_id.clone(),
+                content_hash: job.content_hash.clone(),
+                state: "unmatched".into(),
+                error: None,
+                evidence: Some(json!({
+                    "passed": false,
+                    "wholeFallback": false,
+                    "queryBoxes": [[0, 0, 40, 100], [50, 0, 90, 100], [1418, 698, 1539, 794]],
+                    "evidence": [
+                        {"matchedReferences": [], "referenceDistances": vec![0.4; 5]},
+                        {"matchedReferences": [], "referenceDistances": vec![0.4; 5]},
+                        {"matchedReferences": [], "referenceDistances": vec![0.4; 5]}
+                    ]
+                })),
+            },
+        },
+    ];
+    f.library
+        .finalize_incremental(
+            &tx,
+            &job,
+            &context,
+            &predictions,
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+        )
+        .unwrap();
+    tx.commit().unwrap();
+    let moved_folder: String = c
+        .query_row(
+            "SELECT classification_id FROM asset_classifications WHERE asset_id='asset-6'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    if !enabled {
+        drop(c);
+        assert_eq!(moved_folder, parent);
+        assert!(f.library.character_relations_for_asset("asset-6").unwrap().is_empty());
+        assert_eq!(f.library.asset_routing_state("asset-6").unwrap(), None);
+        return;
+    }
+    let fallback_extras: String = c
+        .query_row(
+            "SELECT id FROM character_targets WHERE series_classification_id=?1 AND role='extras' AND extras_group_id IS NULL",
+            [&f.child],
+            |r| r.get(0),
+        )
+        .unwrap();
+    drop(c);
+    assert_eq!(moved_folder, f.child);
+    assert_eq!(
+        f.library.character_relations_for_asset("asset-6").unwrap(),
+        vec![fallback_extras]
+    );
+    assert_eq!(
+        f.library.asset_routing_state("asset-6").unwrap(),
+        Some((Some(parent), "auto_unmatched".into()))
+    );
+}
+
+#[test]
+fn v2_attention_review_queue_item_stays_out_of_extras() {
+    let f = Fixture::new();
+    let a = f.ready("A");
+    {
+        let c = f.library.connection().unwrap();
+        let (asset_hash, revision): (String, i64) = c
+            .query_row(
+                "SELECT (SELECT content_hash FROM assets WHERE id='asset-5'),
+                        (SELECT revision FROM character_targets WHERE id=?1)",
+                [&a.id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        c.execute(
+            "INSERT INTO character_member_recommendations(asset_id,asset_hash,target_id,target_revision,evidence_json)
+             VALUES('asset-5',?1,?2,?3,'{}')",
+            params![asset_hash, a.id, revision],
+        )
+        .unwrap();
+        assert!(
+            character_autotag::enqueue(&c, "asset-5", character_autotag::Cause::Ingestion).unwrap()
+        );
+    }
+    let job = f.library.claim_character_autotag().unwrap().unwrap();
+    let mut c = f.library.connection().unwrap();
+    let tx = c.transaction().unwrap();
+    let context = f
+        .library
+        .character_autotag_context(&tx, &job, &"a".repeat(64))
+        .unwrap();
+    let unmatched = vec![Prediction {
+        target_id: a.id.clone(),
+        result: ScanResult {
+            asset_id: job.asset_id.clone(),
+            content_hash: job.content_hash.clone(),
+            state: "unmatched".into(),
+            error: None,
+            evidence: Some(json!({
+                "passed": false,
+                "wholeFallback": false,
+                "queryBoxes": [[0, 0, 40, 100]],
+                "evidence": [{"matchedReferences": [], "referenceDistances": vec![0.4; 5]}]
+            })),
+        },
+    }];
+    f.library
+        .finalize_incremental(
+            &tx,
+            &job,
+            &context,
+            &unmatched,
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+        )
+        .unwrap();
+    tx.commit().unwrap();
+    drop(c);
+    assert!(f
+        .library
+        .character_relations_for_asset("asset-5")
+        .unwrap()
+        .is_empty());
+    assert_eq!(f.library.asset_routing_state("asset-5").unwrap(), None);
 }

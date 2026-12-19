@@ -158,3 +158,217 @@ fn resolve_character_scope_with(
         series_classification_ids,
     }))
 }
+
+pub(crate) const ASSIGNMENT_MANUAL: &str = "manual";
+pub(crate) const ASSIGNMENT_USER_CORRECTED: &str = "user_corrected";
+pub(crate) const ASSIGNMENT_AUTO_UNMATCHED: &str = "auto_unmatched";
+#[allow(dead_code)]
+pub(crate) const ASSIGNMENT_AUTO_WORK_TAG: &str = "auto_work_tag";
+
+pub(super) fn mark_user_corrected(
+    connection: &Connection,
+    asset_id: &str,
+) -> std::result::Result<(), LibraryError> {
+    set_assignment_source(connection, asset_id, ASSIGNMENT_USER_CORRECTED)
+}
+
+pub(super) fn set_assignment_source(
+    connection: &Connection,
+    asset_id: &str,
+    source: &str,
+) -> std::result::Result<(), LibraryError> {
+    connection.execute(
+        "INSERT INTO asset_routing_state(asset_id, assignment_source, updated_at)
+         VALUES(?1, ?2, ?3)
+         ON CONFLICT(asset_id) DO UPDATE SET
+             assignment_source = excluded.assignment_source,
+             updated_at = excluded.updated_at",
+        params![asset_id, source, chrono::Utc::now().to_rfc3339()],
+    )?;
+    Ok(())
+}
+
+pub(super) fn record_auto_move(
+    connection: &Connection,
+    asset_id: &str,
+    from_classification_id: &str,
+    source: &str,
+) -> std::result::Result<(), LibraryError> {
+    connection.execute(
+        "INSERT INTO asset_routing_state(asset_id, initial_classification_id, assignment_source, updated_at)
+         VALUES(?1, ?2, ?3, ?4)
+         ON CONFLICT(asset_id) DO UPDATE SET
+             initial_classification_id = COALESCE(asset_routing_state.initial_classification_id, excluded.initial_classification_id),
+             assignment_source = excluded.assignment_source,
+             updated_at = excluded.updated_at",
+        params![
+            asset_id,
+            from_classification_id,
+            source,
+            chrono::Utc::now().to_rfc3339()
+        ],
+    )?;
+    Ok(())
+}
+
+/// True when the user has explicitly corrected this asset's folder or character assignment.
+pub(super) fn is_user_corrected(
+    connection: &Connection,
+    asset_id: &str,
+) -> std::result::Result<bool, LibraryError> {
+    Ok(connection.query_row(
+        "SELECT EXISTS(
+            SELECT 1 FROM asset_routing_state
+            WHERE asset_id=?1 AND assignment_source='user_corrected'
+         ) OR EXISTS(
+            SELECT 1 FROM character_decisions
+            WHERE source_asset_id=?1 AND origin='manual'
+         )",
+        [asset_id],
+        |row| row.get(0),
+    )?)
+}
+
+/// A cleared manual placement must not keep unrelated future matches blocked.
+pub(super) fn has_manual_membership(
+    connection: &Connection,
+    asset_id: &str,
+    include_extras: bool,
+) -> rusqlite::Result<bool> {
+    connection.query_row(
+        "SELECT EXISTS(SELECT 1 FROM character_decisions d
+         JOIN character_targets t ON t.id=d.target_id
+         WHERE d.source_asset_id=?1 AND d.origin='manual' AND d.decision='accepted'
+           AND (?2 OR t.role='character')
+           AND d.sequence=(SELECT MAX(x.sequence) FROM character_decisions x
+              WHERE x.target_id=d.target_id AND x.source_asset_id=d.source_asset_id))",
+        params![asset_id, include_extras],
+        |r| r.get(0),
+    )
+}
+
+/// Nearest registered character series covering `classification_id` (itself or an ancestor).
+pub(super) fn nearest_registered_series(
+    connection: &Connection,
+    classification_id: &str,
+) -> std::result::Result<Option<String>, LibraryError> {
+    Ok(connection
+        .query_row(
+            "WITH RECURSIVE lineage(id, parent_id, depth) AS (
+                SELECT id, parent_id, 0 FROM classification_entries WHERE id=?1
+                UNION ALL
+                SELECT c.id, c.parent_id, p.depth + 1
+                FROM classification_entries c JOIN lineage p ON c.id = p.parent_id
+             )
+             SELECT l.id FROM lineage l
+             JOIN character_series s ON s.classification_id = l.id
+             ORDER BY l.depth, l.id LIMIT 1",
+            [classification_id],
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
+/// Configured unmatched fallback series for a broad folder (e.g. 게임 -> 게임 모음).
+pub(super) fn broad_folder_fallback_in(
+    connection: &Connection,
+    folder_id: &str,
+) -> std::result::Result<Option<String>, LibraryError> {
+    Ok(connection
+        .query_row(
+            "SELECT fallback_series_id FROM character_broad_folder_fallbacks WHERE folder_id=?1",
+            [folder_id],
+            |row| row.get(0),
+        )
+        .optional()?)
+}
+
+/// Only broad ancestors of eligible series are valid destinations in Settings.
+pub(super) fn fallback_choices(
+    connection: &Connection,
+) -> rusqlite::Result<Vec<(String, String, String, String)>> {
+    let mut stmt = connection.prepare(
+        "WITH RECURSIVE ancestors(folder, series) AS (
+            SELECT c.parent_id, c.id FROM character_series s
+            JOIN classification_entries c ON c.id=s.classification_id
+            WHERE s.auto_classify=1 AND c.parent_id IS NOT NULL
+              AND c.id NOT IN (SELECT id FROM character_excluded_folders)
+            UNION
+            SELECT c.parent_id, a.series FROM ancestors a
+            JOIN classification_entries c ON c.id=a.folder WHERE c.parent_id IS NOT NULL
+         ), covered(id) AS (
+            SELECT classification_id FROM character_series
+            UNION SELECT classification_id FROM classification_roles WHERE role='originals'
+            UNION SELECT c.id FROM classification_entries c JOIN covered p ON p.id=c.parent_id
+         ), originals(id) AS (
+            SELECT classification_id FROM classification_roles WHERE role='originals'
+            UNION SELECT c.id FROM classification_entries c JOIN originals p ON p.id=c.parent_id
+         )
+         SELECT f.id, f.name, s.id, s.name FROM ancestors a
+         JOIN classification_entries f ON f.id=a.folder
+         JOIN classification_entries s ON s.id=a.series
+         WHERE f.id NOT IN covered AND s.id NOT IN originals
+         ORDER BY f.name COLLATE NOCASE,f.id,s.name COLLATE NOCASE,s.id",
+    )?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?;
+    rows.collect()
+}
+
+impl super::Library {
+    pub fn set_character_broad_folder_fallback(
+        &self,
+        folder_id: &str,
+        fallback_series_id: Option<&str>,
+    ) -> std::result::Result<(), LibraryError> {
+        let mut db = self.connection()?;
+        let connection = db.transaction()?;
+        match fallback_series_id {
+            Some(series_id) => {
+                if !fallback_choices(&connection)?.iter().any(|(folder, _, series, _)|
+                    folder == folder_id && series == series_id)
+                {
+                    return Err(LibraryError::InvalidAssetSelection);
+                }
+                connection.execute(
+                    "INSERT INTO character_broad_folder_fallbacks(folder_id, fallback_series_id, updated_at)
+                     VALUES(?1, ?2, ?3)
+                     ON CONFLICT(folder_id) DO UPDATE SET
+                         fallback_series_id = excluded.fallback_series_id,
+                         updated_at = excluded.updated_at",
+                    params![folder_id, series_id, chrono::Utc::now().to_rfc3339()],
+                )?;
+            }
+            None => {
+                connection.execute(
+                    "DELETE FROM character_broad_folder_fallbacks WHERE folder_id=?1",
+                    [folder_id],
+                )?;
+            }
+        }
+        connection.commit()?;
+        Ok(())
+    }
+
+    pub fn character_broad_folder_fallback(
+        &self,
+        folder_id: &str,
+    ) -> std::result::Result<Option<String>, LibraryError> {
+        let connection = self.connection()?;
+        broad_folder_fallback_in(&connection, folder_id)
+    }
+
+    pub fn asset_routing_state(
+        &self,
+        asset_id: &str,
+    ) -> std::result::Result<Option<(Option<String>, String)>, LibraryError> {
+        let connection = self.connection()?;
+        Ok(connection
+            .query_row(
+                "SELECT initial_classification_id, assignment_source
+                 FROM asset_routing_state WHERE asset_id=?1",
+                [asset_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?)
+    }
+}

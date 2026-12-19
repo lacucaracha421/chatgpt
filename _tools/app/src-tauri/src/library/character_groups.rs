@@ -156,24 +156,7 @@ pub(super) fn save_character_group_in(
         connection.execute("DELETE FROM character_groups WHERE id=?1", [&id])?;
         return Ok(id);
     }
-    if draft.id.is_some() && target_ids.is_empty() {
-        if extras_has_images {
-            // A group that only keeps its 기타: release the real members, keep the group.
-            connection.execute(
-                "DELETE FROM character_group_members WHERE group_id=?1
-                 AND target_id IN (SELECT id FROM character_targets WHERE role='character')",
-                [&id],
-            )?;
-            connection.execute(
-                "UPDATE character_groups SET revision=revision+1 WHERE id=?1",
-                [&id],
-            )?;
-            return Ok(id);
-        }
-        connection.execute("DELETE FROM character_groups WHERE id=?1", [&id])?;
-        return Ok(id);
-    }
-    if target_ids.is_empty() {
+    if draft.id.is_none() && target_ids.is_empty() {
         return Err(Error::Invalid(
             "그룹에 넣을 캐릭터를 하나 이상 선택해 주세요.",
         ));
@@ -209,8 +192,7 @@ pub(super) fn save_character_group_in(
          ON CONFLICT(id) DO UPDATE SET name=excluded.name,revision=revision+1",
         params![id, draft.series_id, name],
     )?;
-    // Add first, then remove only deselected members. Temporarily clearing the
-    // group would activate the empty-group trigger during an ordinary edit.
+    // A member edit may leave an empty group. Only explicit dissolution removes it.
     for target in &target_ids {
         connection.execute(
             "INSERT INTO character_group_members(target_id,group_id) VALUES(?1,?2) ON CONFLICT(target_id) DO NOTHING",
@@ -615,7 +597,7 @@ mod tests {
                     expected_revision: Some(revision),
                     name: "x".into(),
                     target_ids: vec![],
-                    delete: false,
+                    delete: true,
                 })
                 .unwrap();
         }
@@ -639,7 +621,9 @@ mod tests {
         assert_eq!(replaced.target_ids, vec![b.id.clone()]);
         assert!(save(&f, Some(&original), vec![]).is_err());
         save(&f, Some(&replaced), vec![]).unwrap();
-        assert!(f.library.character_groups(&f.series).unwrap().is_empty());
+        let kept = f.library.character_groups(&f.series).unwrap().remove(0);
+        assert_eq!(kept.id, original.id);
+        assert!(kept.target_ids.is_empty());
         assert!(save(&f, None, vec![]).is_err());
         for target in [&a, &b] {
             assert_eq!(
@@ -662,7 +646,7 @@ mod tests {
     }
 
     #[test]
-    fn empty_character_groups_cascade_removes_only_last_members_group() {
+    fn empty_character_groups_survive_member_deletion() {
         let f = Fixture::new();
         let a = f.ready("A");
         let b = f.ready("B");
@@ -676,7 +660,9 @@ mod tests {
         c.execute("DELETE FROM character_targets WHERE id=?1", [&b.id])
             .unwrap();
         drop(c);
-        assert!(f.library.character_groups(&f.series).unwrap().is_empty());
+        let groups = f.library.character_groups(&f.series).unwrap();
+        assert_eq!(groups.len(), 1);
+        assert!(groups[0].target_ids.is_empty());
         let c = f.library.connection().unwrap();
         assert_eq!(
             c.query_row("SELECT COUNT(*) FROM assets", [], |r| r.get::<_, i64>(0))
@@ -747,6 +733,9 @@ mod tests {
         )
         .unwrap();
         drop(c);
-        assert!(reopened.character_groups("series").unwrap().is_empty());
+        let groups = reopened.character_groups("series").unwrap();
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].id, "populated");
+        assert!(groups[0].target_ids.is_empty());
     }
 }

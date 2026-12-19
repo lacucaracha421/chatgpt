@@ -261,16 +261,7 @@ fn change_group(lib: &Library, op: &str, series: &str, id: &str, value: &str) ->
         .find(|g| g.id == group_id)
         .ok_or(Error::Stale)?;
     match op {
-        "group-rename" => {
-            // The domain treats a save with zero real members as dissolving
-            // the group. Do not send such a draft from a rename action.
-            if group.target_ids.is_empty() {
-                return Err(Error::Invalid(
-                    "캐릭터를 추가한 뒤 그룹 이름을 변경해 주세요.",
-                ));
-            }
-            group.name = value.into();
-        }
+        "group-rename" => group.name = value.into(),
         "group-add" if !group.target_ids.iter().any(|target| target == id) => {
             group.target_ids.push(id.into())
         }

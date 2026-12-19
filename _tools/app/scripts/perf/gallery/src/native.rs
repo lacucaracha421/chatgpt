@@ -30,6 +30,7 @@ mod gallery;
 mod home;
 mod home_album;
 mod home_covers;
+mod home_discovery;
 mod home_ledger;
 mod home_notes;
 mod home_picks;
@@ -65,7 +66,7 @@ use slint::ComponentHandle;
 use std::path::PathBuf;
 mod scenario;
 
-slint::slint! { #[edition = "1.19"] export { Archive, ArchiveTile, ArchiveNav, Av, AvRow, AvField, Automation, RecognitionRow, Comics, ComicLink, ComicTile, VideoControls, CharacterLink, Promotion, PromotionTile, Discovery, DiscoveryTile, Organizer, OrganizeOption, StyleImage, Recovery, RecoveryRow, Similarity, TrashHub, TrashItem, SeriesHub, SeriesCard, SeriesOption, ArtistHub, ViewerActions, ViewerLine, AssetActions, Management, Transfer, Metadata, InspectorData, WorkLink, Board, NoteUI, NoteTask, NoteTile, NoteScope, Finance, FinanceRow, Trial, ReviewState, AlbumCard, MangaPick, Tile, Day, Detail, Folder, TreeRow, IndexTree, Group, Facts, MatchRow, PostImage, TagChip, TagFilter, CalendarDay, DayPreview, AttentionRow, ReleaseRow, ReleaseHub, ReleaseCard, BookRun, VolumeTile, WorkTile, WorkInfo, WorkFact, MonthView, HomeAction } from "src/ui.slint"; }
+slint::slint! { #[edition = "1.19"] export { Archive, ArchiveTile, ArchiveNav, Av, AvRow, AvField, Automation, RecognitionRow, BroadFallbackRow, Comics, ComicLink, ComicTile, VideoControls, CharacterLink, Promotion, PromotionTile, HomeDiscovery, HomeDiscoveryItem, LinkChoice, Discovery, DiscoveryTile, Organizer, OrganizeOption, StyleImage, Recovery, RecoveryRow, Similarity, TrashHub, TrashItem, SeriesHub, SeriesCard, SeriesOption, ArtistHub, ViewerActions, ViewerLine, AssetActions, Management, Transfer, Metadata, InspectorData, WorkLink, Board, NoteUI, NoteTask, NoteTile, NoteScope, Finance, FinanceRow, Trial, ReviewState, AlbumCard, MangaPick, Tile, Day, Detail, Folder, TreeRow, IndexTree, Group, Facts, MatchRow, PostImage, TagChip, TagFilter, CalendarDay, DayPreview, AttentionRow, ReleaseRow, ReleaseHub, ReleaseCard, BookRun, VolumeTile, WorkTile, WorkInfo, WorkFact, MonthView, HomeAction } from "src/ui.slint"; }
 
 fn main() -> Result<(), slint::PlatformError> {
     let mut args = std::env::args_os().skip(1).peekable();
@@ -73,6 +74,14 @@ fn main() -> Result<(), slint::PlatformError> {
     if args.peek().is_some_and(|arg| arg == "--somi-worker") {
         return app_lib::library::native_manga::run_somi_worker()
             .map_err(|_| slint::PlatformError::Other("Somi worker unavailable".into()));
+    }
+    #[cfg(feature = "home-account")]
+    if args.peek().is_some_and(|arg| arg == "--migrate") {
+        args.next();
+        let root = PathBuf::from(args.next().expect("absolute library directory"));
+        app_lib::library::Library::migrate_database(&root)
+            .map_err(|error| slint::PlatformError::Other(format!("Migration failed: {error}")))?;
+        return Ok(());
     }
     if args.peek().is_some_and(|arg| arg == "--prepare-collection") {
         args.next();

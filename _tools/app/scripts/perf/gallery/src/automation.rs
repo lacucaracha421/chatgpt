@@ -1,6 +1,7 @@
 //! Automation runs on the shared desktop editor. No I/O in Slint callbacks.
 use crate::{
-    asset_actions::editing::editor, home_notes::Editor, Automation, RecognitionRow, Trial,
+    asset_actions::editing::editor, home_notes::Editor, Automation, BroadFallbackRow,
+    RecognitionRow, Trial,
 };
 use serde_json::Value;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
@@ -95,6 +96,18 @@ fn present(ui: &Automation, data: &Value) {
     ui.set_apply(inbox["applyTaggerReview"] == true);
     ui.set_latest(text(&data["latest"]));
     ui.set_note(text(&data["message"]));
+    let fallbacks = data["broadFallbacks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|row| BroadFallbackRow {
+            folder_id: text(&row["folderId"]),
+            folder_name: text(&row["folderName"]),
+            target_name: text(&row["targetName"]),
+            next_value: text(&row["nextValue"]),
+        })
+        .collect::<Vec<_>>();
+    ui.set_fallbacks(ModelRc::new(VecModel::from(fallbacks)));
     progress(ui, &data["progress"]);
 }
 

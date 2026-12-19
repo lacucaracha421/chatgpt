@@ -189,14 +189,16 @@ fn migration_adds_extras_columns_without_changing_existing_characters() {
         .unwrap()
         .exists([])
         .unwrap());
-    // The old empty-group rule still holds for groups without a 기타.
+    // v2 Phase 1 preserves empty groups even after the last member leaves.
     c.execute(
         "DELETE FROM character_group_members WHERE target_id='target'",
         [],
     )
     .unwrap();
     drop(c);
-    assert!(reopened.character_groups("series").unwrap().is_empty());
+    let groups = reopened.character_groups("series").unwrap();
+    assert_eq!(groups.len(), 1);
+    assert!(groups[0].target_ids.is_empty());
 }
 
 #[test]
@@ -432,17 +434,34 @@ fn a_group_with_only_extras_is_allowed_and_survives_losing_its_last_member() {
 }
 
 #[test]
-fn an_empty_extras_does_not_keep_a_group_alive_and_leaves_no_orphan() {
+fn an_empty_group_survives_losing_its_last_member_until_deleted() {
     let f = Fixture::new();
     let a = f.ready("A");
     let group = real_group(&f, &f.series, "Team", &[&a]);
-    f.library
+    let extras = f
+        .library
         .ensure_character_extras(&f.series, Some(&group))
         .unwrap();
     f.library
         .connection()
         .unwrap()
         .execute("DELETE FROM character_targets WHERE id=?1", [&a.id])
+        .unwrap();
+    let remaining = f.library.character_groups(&f.series).unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].id, group);
+    assert!(remaining[0].target_ids.is_empty());
+    assert_eq!(remaining[0].extras_target_id.as_deref(), Some(extras.id.as_str()));
+    // Explicit deletion still removes the group and its empty extras cleanly.
+    f.library
+        .save_character_group(GroupDraft {
+            id: Some(group),
+            series_id: f.series.clone(),
+            expected_revision: Some(remaining[0].revision),
+            name: "Team".into(),
+            target_ids: vec![],
+            delete: true,
+        })
         .unwrap();
     assert!(f.library.character_groups(&f.series).unwrap().is_empty());
     assert_eq!(
@@ -778,6 +797,7 @@ fn promote(f: &Fixture, extras: &Target, name: &str, ids: &[&str]) -> Result<Pro
         thumbnail_asset_id: None,
         reference_asset_ids: None,
         tag: None,
+        group_id: None,
     })
 }
 
@@ -893,6 +913,7 @@ fn promotion_inside_a_group_joins_the_group_and_links_the_tag() {
             thumbnail_asset_id: Some("asset-5".into()),
             reference_asset_ids: None,
             tag: Some("ren".into()),
+            group_id: None,
         })
         .unwrap();
     assert_eq!(result.target.thumbnail_asset_id.as_deref(), Some("asset-5"));
@@ -936,6 +957,7 @@ fn a_failed_promotion_changes_nothing() {
         thumbnail_asset_id: None,
         reference_asset_ids: Some(all[..5].iter().map(|id| id.to_string()).collect()),
         tag: None,
+        group_id: None,
     });
     assert!(result.is_err());
     let after = (
@@ -1007,4 +1029,217 @@ fn an_extras_cannot_become_a_folder_move_to_another_series_or_a_tag_target() {
         .library
         .character_series_move_preview(&extras.id, &f.child)
         .is_err());
+}
+
+#[test]
+fn crossover_preserves_other_groups_extras_and_allows_adding_to_other_group_extras() {
+    let f = Fixture::new();
+    let mira = f.ready("Mira");
+    let game_a = real_group(&f, &f.series, "Game A", &[&mira]);
+    let game_b = f
+        .library
+        .create_character_extras_group(&f.series, "Game B")
+        .unwrap();
+    let game_a_extras = f
+        .library
+        .ensure_character_extras(&f.series, Some(&game_a))
+        .unwrap();
+    let series_extras = f.library.ensure_character_extras(&f.series, None).unwrap();
+    add_asset(&f, "cross-1", &f.child);
+    add_asset(&f, "cross-2", &f.child);
+
+    // Put cross-1 into Game B extras, Game A extras, and series extras.
+    put(&f, &game_b.extras, &["cross-1"], DecisionKind::Accepted).unwrap();
+    put(&f, &game_a_extras, &["cross-1"], DecisionKind::Accepted).unwrap();
+    put(&f, &series_extras, &["cross-1"], DecisionKind::Accepted).unwrap();
+
+    // Accepting Mira (in Game A) clears Game A extras and series extras,
+    // but preserves Game B extras for the crossover.
+    put(&f, &mira, &["cross-1"], DecisionKind::Accepted).unwrap();
+    assert_eq!(members(&f, &mira), set(&["cross-1"]));
+    assert!(members(&f, &game_a_extras).is_empty());
+    assert!(members(&f, &series_extras).is_empty());
+    assert_eq!(members(&f, &game_b.extras), set(&["cross-1"]));
+
+    // Reverse direction: an image already assigned to Mira (Game A) can still be added
+    // to Game B extras, while adding to Game A extras or series extras remains blocked.
+    put(&f, &mira, &["cross-2"], DecisionKind::Accepted).unwrap();
+    let game_b_extras = f.library.get_character_target(&game_b.extras.id).unwrap();
+    put(&f, &game_b_extras, &["cross-2"], DecisionKind::Accepted).unwrap();
+    assert_eq!(members(&f, &game_b_extras), set(&["cross-1", "cross-2"]));
+
+    let game_a_extras = f.library.get_character_target(&game_a_extras.id).unwrap();
+    assert!(put(&f, &game_a_extras, &["cross-2"], DecisionKind::Accepted).is_err());
+    let series_extras = f.library.get_character_target(&series_extras.id).unwrap();
+    assert!(put(&f, &series_extras, &["cross-2"], DecisionKind::Accepted).is_err());
+}
+
+#[test]
+fn promotion_to_another_group_runs_in_one_transaction() {
+    let f = Fixture::new();
+    let a = f.ready("A");
+    let game_a = real_group(&f, &f.series, "Game A", &[&a]);
+    let game_b = f
+        .library
+        .create_character_extras_group(&f.series, "Game B")
+        .unwrap();
+    add_asset(&f, "p-1", &f.child);
+    add_asset(&f, "p-2", &f.child);
+    put(&f, &game_b.extras, &["p-1", "p-2"], DecisionKind::Accepted).unwrap();
+    let source = f.library.get_character_target(&game_b.extras.id).unwrap();
+
+    // Invalid destination group fails cleanly without creating an orphan character.
+    let before = count(&f, "SELECT COUNT(*) FROM character_targets");
+    let bad = f.library.promote_character_extras(PromoteExtrasRequest {
+        target_id: source.id.clone(),
+        expected_fingerprint: source.fingerprint.clone(),
+        display_name: "Moved".into(),
+        asset_ids: vec!["p-1".into()],
+        thumbnail_asset_id: None,
+        reference_asset_ids: None,
+        tag: None,
+        group_id: Some(Some("missing-group".into())),
+    });
+    assert!(bad.is_err());
+    assert_eq!(count(&f, "SELECT COUNT(*) FROM character_targets"), before);
+
+    // Valid explicit destination group moves directly into Game A in one transaction.
+    let ok = f
+        .library
+        .promote_character_extras(PromoteExtrasRequest {
+            target_id: source.id.clone(),
+            expected_fingerprint: source.fingerprint.clone(),
+            display_name: "Moved".into(),
+            asset_ids: vec!["p-1".into()],
+            thumbnail_asset_id: None,
+            reference_asset_ids: None,
+            tag: None,
+            group_id: Some(Some(game_a.clone())),
+        })
+        .unwrap();
+    let groups = f.library.character_groups(&f.series).unwrap();
+    let a_group = groups.iter().find(|g| g.id == game_a).unwrap();
+    let b_group = groups.iter().find(|g| g.id == game_b.group.id).unwrap();
+    assert!(a_group.target_ids.contains(&ok.target.id));
+    assert!(!b_group.target_ids.contains(&ok.target.id));
+
+    // Explicit `Some(None)` creates an ungrouped character even from a group's extras.
+    let source = f.library.get_character_target(&game_b.extras.id).unwrap();
+    let ungrouped = f
+        .library
+        .promote_character_extras(PromoteExtrasRequest {
+            target_id: source.id.clone(),
+            expected_fingerprint: source.fingerprint.clone(),
+            display_name: "Solo".into(),
+            asset_ids: vec!["p-2".into()],
+            thumbnail_asset_id: None,
+            reference_asset_ids: None,
+            tag: None,
+            group_id: Some(None),
+        })
+        .unwrap();
+    let groups = f.library.character_groups(&f.series).unwrap();
+    assert!(groups
+        .iter()
+        .all(|g| !g.target_ids.contains(&ungrouped.target.id)));
+}
+
+#[test]
+fn home_extras_suggestions_link_and_ignore_roundtrip() {
+    let f = Fixture::new();
+    let existing = f.ready("Mira");
+    let game = f
+        .library
+        .create_character_extras_group(&f.series, "Game B")
+        .unwrap();
+    f.library
+        .connection()
+        .unwrap()
+        .execute(
+            "INSERT INTO tagger_character_vocabulary(source,tag) VALUES('pixai','mira_alt'),('pixai','luna')",
+            [],
+        )
+        .unwrap();
+    let ids = ["asset-0", "asset-1", "asset-2", "asset-3", "asset-4"];
+    put(&f, &game.extras, &ids, DecisionKind::Accepted).unwrap();
+    for id in &ids {
+        tag_asset(&f, id, "mira_alt", 0.92, 0.0);
+        tag_asset(&f, id, "luna", 0.90, 0.0);
+    }
+
+    let list = f.library.all_character_extras_suggestions().unwrap();
+    assert_eq!(list.len(), 2);
+    assert_eq!(list[0].group_name.as_deref(), Some("Game B"));
+    assert_eq!(list[0].image_count, 5);
+
+    // Ignore 'luna' -> disappears from Home suggestions, and can be restored.
+    f.library
+        .set_character_suggestion_ignored("luna", true)
+        .unwrap();
+    let after_ignore = f.library.all_character_extras_suggestions().unwrap();
+    assert_eq!(after_ignore.len(), 1);
+    assert_eq!(after_ignore[0].tag, "mira_alt");
+    f.library
+        .set_character_suggestion_ignored("luna", false)
+        .unwrap();
+    assert_eq!(f.library.all_character_extras_suggestions().unwrap().len(), 2);
+
+    // Link 'mira_alt' to existing Mira -> moves images and auto-links the tag.
+    let linked = f
+        .library
+        .link_extras_suggestion_to_character(LinkExtrasSuggestionRequest {
+            extras_target_id: game.extras.id.clone(),
+            character_target_id: existing.id.clone(),
+            tag: Some("mira_alt".into()),
+            asset_ids: ids.iter().map(|s| s.to_string()).collect(),
+        })
+        .unwrap();
+    assert_eq!(linked.moved_count, 5);
+    assert!(linked.linked_tag);
+    assert!(members(&f, &game.extras).is_empty());
+    assert_eq!(
+        count(
+            &f,
+            "SELECT COUNT(*) FROM character_target_tagger_tags WHERE tag='mira_alt'"
+        ),
+        1
+    );
+    assert!(f.library.all_character_extras_suggestions().unwrap().is_empty());
+}
+
+#[test]
+fn home_extras_moves_the_entire_suggestion_before_linking_its_tag() {
+    let f = Fixture::new();
+    let existing = f.ready("Mira");
+    let extras = f.library.ensure_character_extras(&f.series, None).unwrap();
+    // Seed a real sized suggestion without opening a database connection per tag and image.
+    {
+        let mut connection = f.library.connection().unwrap();
+        let tx = connection.transaction().unwrap();
+        tx.execute("INSERT INTO tagger_character_vocabulary(source,tag) VALUES('pixai','mira_alt')", []).unwrap();
+        for i in 0..201 {
+            let id = format!("batch-{i}");
+            let hash = format!("{i:064x}");
+            tx.execute("INSERT INTO assets(id,content_hash,media_kind,original_name,relative_path,thumbnail_relative_path,
+                byte_size,width,height,collected_at,status)
+                VALUES(?1,?2,'image',?1,'assets/'||?1||'.png','thumbnails/'||?1||'.webp',7,1,1,'2026-09-08','normal')",
+                params![id,hash]).unwrap();
+            tx.execute("INSERT INTO asset_classifications VALUES(?1,?2)", params![id,f.child]).unwrap();
+            tx.execute("INSERT INTO asset_tagger_coverage(asset_id,source) VALUES(?1,'pixai')", [&id]).unwrap();
+            tx.execute("INSERT INTO asset_tagger_character_scores(asset_id,source,tag,score) VALUES(?1,'pixai','mira_alt',0.92)", [&id]).unwrap();
+            tx.execute("INSERT INTO character_decisions(target_id,asset_id,source_asset_id,asset_hash,decision,target_fingerprint,reference_snapshot,origin,created_at)
+                VALUES(?1,?2,?2,?3,'accepted',?4,'{}','automatic','2026-09-08')", params![extras.id,id,hash,extras.fingerprint]).unwrap();
+        }
+        tx.commit().unwrap();
+    }
+    let row = f.library.all_character_extras_suggestions().unwrap().remove(0);
+    let result = f.library.link_extras_suggestion_to_character(LinkExtrasSuggestionRequest {
+        extras_target_id: row.extras_target_id,
+        character_target_id: existing.id.clone(),
+        tag: Some(row.tag),
+        asset_ids: row.asset_ids,
+    }).unwrap();
+    assert_eq!(result.moved_count, row.image_count);
+    assert!(members(&f, &extras).is_empty());
+    assert_eq!(members(&f, &existing).len(), 201);
 }

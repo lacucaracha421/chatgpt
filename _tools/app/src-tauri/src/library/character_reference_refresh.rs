@@ -82,6 +82,9 @@ const REFRESH_ELIGIBLE: &str = r#"a.status='normal' AND a.media_kind='image'
     AND NOT EXISTS(SELECT 1 FROM character_references r WHERE r.asset_id=a.id)
     AND NOT EXISTS(SELECT 1 FROM character_learned_references r WHERE r.asset_id=a.id)
     AND NOT EXISTS(SELECT 1 FROM character_relations r WHERE r.target_id=?1 AND r.asset_id=a.id)
+    AND (NOT EXISTS(SELECT 1 FROM asset_routing_state rs WHERE rs.asset_id=a.id AND rs.assignment_source='user_corrected')
+         OR EXISTS(SELECT 1 FROM character_relations r JOIN character_targets t ON t.id=r.target_id
+                   WHERE r.asset_id=a.id AND t.role='extras' AND t.series_classification_id=?2))
     AND COALESCE((SELECT origin FROM character_decisions
         WHERE target_id=?1 AND source_asset_id=a.id ORDER BY sequence DESC LIMIT 1),'')<>'manual'"#;
 

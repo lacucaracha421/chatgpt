@@ -787,6 +787,7 @@ struct CachedList {
 
 #[derive(Debug, Clone, PartialEq)]
 struct SummaryKey {
+    crossovers: String,
     definitions: u64,
     publication: i64,
     list: ListKey,
@@ -1360,7 +1361,10 @@ impl Library {
             let recheck = self.prepared_list(true, series_id)?;
             let cache = open_shadow_cache(&self.root)?;
             let tags = self.read(|c| pending_tag_rows(c, series_id))?;
-            let members=self.read(|c| Ok(c.prepare("SELECT target_id,asset_id FROM character_member_pending WHERE ?1 IS NULL OR series_id=?1")?.query_map([series_id],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?))?;
+            let members=self.read(|c| Ok(c.prepare(concat!(
+                "SELECT target_id,asset_id FROM character_member_pending WHERE ?1 IS NULL OR series_id=?1
+                 UNION SELECT target_id,asset_id FROM (", include_str!("character_crossover_pending.sql"),
+                ") WHERE ?1 IS NULL OR series_id=?1"))?.query_map([series_id],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?)))?.collect::<rusqlite::Result<Vec<_>>>()?))?;
             confirm_totals_from(self, cache.as_ref(), &recognition, &recheck, tags, members)
         })
     }
@@ -1378,6 +1382,12 @@ impl Library {
         let shadow = shadow_cache_stamp(&self.root);
         self.read(|c| {
             Ok(SummaryKey {
+                crossovers: c.query_row(
+                    "SELECT json_group_array(e.id) FROM character_autotag_evidence e
+                     CROSS JOIN character_autotag_jobs j ON j.asset_id=e.asset_id AND j.generation=e.generation
+                     WHERE e.id GLOB 'autotag:crossover:*' AND j.state='completed'",
+                    [], |r| r.get(0),
+                )?,
                 definitions: self.character_changes.definition_revision(),
                 // Candidate rows are WITHOUT ROWID: their existing publication triggers
                 // provide a committed revision even when SQLite's update hook skips them.

@@ -525,6 +525,7 @@ fn refresh(app: &Trial, state: &Rc<RefCell<State>>) {
         clear_account(app, &mut data);
     }
     if app.get_private_mode() {
+        app.global::<crate::HomeDiscovery>().invoke_refresh();
         data.version.fetch_add(1, Ordering::Relaxed);
         data.snapshot_epoch += 1;
         data.reading = false;
@@ -582,6 +583,7 @@ fn refresh(app: &Trial, state: &Rc<RefCell<State>>) {
     }
     read_snapshot(app, state);
     app.invoke_refresh_home_plan();
+    app.global::<crate::HomeDiscovery>().invoke_refresh();
 }
 
 // Warm only local data. Account access still requires an explicit user action.

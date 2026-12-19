@@ -6,13 +6,17 @@ type Task = (String, String, String, String);
 
 // Merge the two local projections by character/image pair using confirmModel's
 // precedence. The independent recognition cache is not opened by the pilot.
-const PAIRS: &str = "
+const PAIRS: &str = concat!(
+    "
     SELECT target_id, asset_id, max(priority) AS priority FROM (
         SELECT target_id, asset_id, CASE WHEN reason='veto' THEN 2 ELSE 0 END AS priority
         FROM character_tagger_pending
         UNION ALL
         SELECT target_id, asset_id, 1 FROM character_member_pending
-    ) GROUP BY target_id, asset_id";
+        UNION ALL SELECT target_id, asset_id, 1 FROM (",
+    include_str!("../../../../../src-tauri/src/library/character_crossover_pending.sql"),
+    ") ) GROUP BY target_id, asset_id"
+);
 
 const UNSORTED: &str = "미분류 에셋";
 const SIMILAR: &str = "유사 이미지 검토";

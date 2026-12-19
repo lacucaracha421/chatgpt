@@ -253,8 +253,8 @@ export component SeriesMenu inherits Rectangle {
             padding:16px; spacing:8px;
             Text {text:"시리즈 보기 범위"; font-size:Graphite.body; font-weight:600; color:Graphite.ink;}
             for line in ["전체에는 시리즈와 하위 폴더의 이미지가 모두 보여요.",
-                "미정리에는 아직 캐릭터를 지정하거나 기타에 넣지 않은 이미지가 보여요.",
-                "기타에서는 이 시리즈와 각 그룹의 기타에 넣은 이미지를 모아 볼 수 있어요."]: Text {
+                "미정리에는 아직 캐릭터를 지정하거나 미등록에 넣지 않은 이미지가 보여요.",
+                "미등록에서는 이 시리즈와 각 그룹의 미등록에 넣은 이미지를 모아 볼 수 있어요."]: Text {
                 text:line; wrap:word-wrap; font-size:Graphite.label; color:Graphite.secondary;
             }
         }
@@ -531,7 +531,7 @@ export component SeriesShelf inherits Rectangle {
             for item[i] in [
                 {id:"all",name:"전체",count:SeriesHub.total},
                 {id:"unclassified",name:"미정리",count:SeriesHub.unclassified},
-                {id:"extras",name:"기타",count:SeriesHub.extras},
+                {id:"extras",name:"미등록",count:SeriesHub.extras},
                 {id:"excluded",name:"제외한 이미지",count:SeriesHub.excluded}
             ]: Action {
                 visible:i!=3 || root.excluded-visible;
@@ -890,7 +890,7 @@ export component SeriesDialog inherits Rectangle {
             }
             SeriesButton {x:0px; y:164px; width:132px; label:"시리즈 등록 해제"; enabled:SeriesHub.editable;
                 trigger=>{root.send("unregister-preview","","");} shortcut(e)=>{root.handle(e)}}
-            SeriesButton {x:138px; y:164px; width:116px; label:"기타 추가"; enabled:SeriesHub.editable;
+            SeriesButton {x:138px; y:164px; width:116px; label:"미등록 추가"; enabled:SeriesHub.editable;
                 trigger=>{root.send("extras",root.group-id,"");} shortcut(e)=>{root.handle(e)}}
         }
         if root.selection: Rectangle {
@@ -1052,7 +1052,7 @@ export component SeriesDialog inherits Rectangle {
             color:Graphite.ink; font-size:Graphite.body;
             text:root.op == "register" ? "「" + SeriesHub.register-name + "」 폴더를 시리즈로 등록할까요?\n캐릭터와 그룹을 만들 수 있어요." :
                 root.op == "group-delete" ? "「" + root.item.name + "」 그룹을 해제할까요? 캐릭터는 유지돼요." :
-                root.op == "group-remove" ? "「" + root.item.name + "」 캐릭터를 그룹에서 뺄까요? 캐릭터와 기타 이미지가 모두 없으면 그룹이 해제돼요." :
+                root.op == "group-remove" ? "「" + root.item.name + "」 캐릭터를 그룹에서 뺄까요?" :
                 root.op == "reference-remove" ? "「" + root.item.name + "」의 " + (root.ref-index+1) + "번째 레퍼런스를 제거할까요?" :
                 root.op == "move" ? root.item.name + "   →   " + root.destination-name + "\n" + SeriesHub.summary :
                 root.op == "unregister" ? SeriesHub.name + "\n" + SeriesHub.summary + "\n이미지와 폴더는 유지돼요." : SeriesHub.summary;
@@ -1082,7 +1082,7 @@ export component SeriesDialog inherits Rectangle {
             x:20px; y:parent.height - 96px; width:parent.width - 40px; height:38px; vertical-alignment:center;
             wrap:word-wrap; overflow:elide; font-size:Graphite.label; color:SeriesHub.problem != "" ? Graphite.danger : Graphite.muted;
             text:SeriesHub.problem != "" ? SeriesHub.problem :
-                root.op == "group-create" ? "기타만 있는 그룹을 만들어요. 캐릭터 설정에서 그룹에 넣을 수 있어요." :
+                root.op == "group-create" ? "미등록만 있는 그룹을 만들어요. 캐릭터 설정에서 그룹에 넣을 수 있어요." :
                 root.op == "group" ? "캐릭터 설정에서 그룹에 넣거나 뺄 수 있어요." :
                 root.op == "manual" ? (root.group-id != "" ? SeriesHub.current.name + "   ·   " : "") + "선택한 이미지 " + SeriesHub.selection-count + "장으로 수동 캐릭터를 만들어요." :
                 root.op == "create" ? (root.group-id != "" ? SeriesHub.current.name : SeriesHub.name) + "에 캐릭터를 만들어요." :

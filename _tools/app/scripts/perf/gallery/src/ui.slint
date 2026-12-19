@@ -1,5 +1,5 @@
-import { SettingsPage, Automation, RecognitionRow } from "settings.slint";
-export { Automation, RecognitionRow }
+import { SettingsPage, Automation, RecognitionRow, BroadFallbackRow } from "settings.slint";
+export { Automation, RecognitionRow, BroadFallbackRow }
 import { MangaReader } from "reader.slint";
 import { Comics, ComicTile, ComicLink, MangaBrowser, MangaPopup, ComicIndex } from "comics.slint";
 export { Comics, ComicTile, ComicLink }
@@ -39,6 +39,8 @@ import { Organizer, ReviewSection, OrganizeOption, OrganizerDialog, OrganizerBar
 export { Organizer, ReviewSection, OrganizeOption }
 import { Discovery, DiscoveryTile, DiscoveryDialog } from "discovery.slint";
 export { Discovery, DiscoveryTile }
+import { HomeDiscovery, HomeDiscoveryItem, LinkChoice, HomeDiscoveryDialog } from "home_discovery.slint";
+export { HomeDiscovery, HomeDiscoveryItem, LinkChoice }
 import { Promotion, PromotionTile, PromotionDialog } from "promotion.slint";
 export { Promotion, PromotionTile }
 import { StyleImage, ArtistHub, ArtistStrip, ArtistDialog } from "artists.slint";
@@ -92,7 +94,7 @@ export component Trial inherits Window {
     in property <bool> can-play-drop;
     in-out property <bool> drop-video;
     callback play-drop-video(string);
-    out property <bool> can-drop: cleanup-page == 0 && !settings-open && !server-panel && !more-menu && !Promotion.open && !Discovery.open && Organizer.mode == "" && SeriesHub.dialog == "" && menu-index < 0 && !options-open && Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && AssetActions.op == "" && !Archive.opened && !comics-open && !works-open && !work-dialog && !home-open && !find-open && !private-mode && !loading && !catalog-error && current < 0 && !drop-open;
+    out property <bool> can-drop: cleanup-page == 0 && !settings-open && !server-panel && !more-menu && !Promotion.open && !HomeDiscovery.dialog-open && !Discovery.open && Organizer.mode == "" && SeriesHub.dialog == "" && menu-index < 0 && !options-open && Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && AssetActions.op == "" && !Archive.opened && !comics-open && !works-open && !work-dialog && !home-open && !find-open && !private-mode && !loading && !catalog-error && current < 0 && !drop-open;
     changed can-drop => { if (!can-drop) { hover-drop = false; } }
     public function begin-drop() {
         cancel-peek();
@@ -611,6 +613,7 @@ export component Trial inherits Window {
     private property <string> shape: aspect == 1 ? "정사각형" : aspect == 2 ? "가로형" : aspect == 3 ? "세로형" : "";
     private property <string> length-label: media-filter == 1 ? "" : duration-filter == 1 ? "30초 미만" : duration-filter == 2 ? "30초–1분" : duration-filter == 3 ? "1–5분" : duration-filter == 4 ? "5분 이상" : "";
     changed safe-only => {
+        if safe-only || home-open { HomeDiscovery.refresh(); }
         request-counts();
         request-folders();
         if indexed {request-places();}
@@ -1309,6 +1312,13 @@ export component Trial inherits Window {
             else {show-cleanup(0);}
             return;
         }
+        if HomeDiscovery.dialog-open {
+            if !HomeDiscovery.busy {
+                if HomeDiscovery.linking {HomeDiscovery.cancel-link();}
+                else {HomeDiscovery.close();keys.focus();}
+            }
+            return;
+        }
         if Promotion.open {if Promotion.picking {Promotion.picking=false;} else if !Promotion.saving {Promotion.close(); keys.focus();} return;}
         if Discovery.open {
             if Discovery.zoom || Discovery.picker != "" {Discovery.run("back",0);}
@@ -1388,7 +1398,7 @@ export component Trial inherits Window {
                 else if event.text==Key.Tab {return reject;}
                 return accept;
             }
-            if ArtistHub.dialog != "" || SeriesHub.dialog != "" || Promotion.open || Discovery.open || Organizer.mode != "" {
+            if ArtistHub.dialog != "" || SeriesHub.dialog != "" || Promotion.open || HomeDiscovery.dialog-open || Discovery.open || Organizer.mode != "" {
                 if event.text == Key.F8 {root.toggle-privacy();}
                 else if event.text == Key.Escape {root.navigate-back();}
                 else if Organizer.mode=="confirm" && event.text==Key.Return && !event.repeat
@@ -2703,6 +2713,9 @@ export component Trial inherits Window {
             x: (i + 1) * 12px; y: 0px; width: 12px; height: 12px;
             background: mod(floor(root.probe-step / Math.pow(2, i)), 2) == 1 ? white : black;
         }
+    }
+    if HomeDiscovery.dialog-open && !root.private-mode && !root.safe-only: HomeDiscoveryDialog {
+        privacy=>{root.toggle-privacy();}
     }
     if Promotion.open && !root.private-mode: PromotionDialog {
         privacy=>{root.toggle-privacy();}

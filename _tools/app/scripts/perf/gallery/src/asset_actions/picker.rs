@@ -33,7 +33,7 @@ fn model<T: 'static + Clone>(v: Vec<T>) -> ModelRc<T> {
 fn display(v: &Value) -> String {
     let mut parts = vec![text(v, "seriesName"), text(v, "groupName")];
     if v["kind"] == "extras" {
-        parts.push("기타");
+        parts.push("미등록");
     } else {
         parts.push(text(v, "name"));
     }
@@ -167,7 +167,7 @@ impl Picker {
                 })
                 .ok_or(STALE)?;
             ui.set_context(if source.is_empty() {
-                "기타에 추가해요.".into()
+                "미등록에 추가해요.".into()
             } else {
                 format!("{source_label}에서 빼고 옮겨요.").into()
             });

@@ -467,7 +467,7 @@ export component Inspector inherits Rectangle {
                         x:0px;y:34px;height:30px;text:"미정리";color:Graphite.secondary;vertical-alignment:center;
                     }
                     if root.facts.characters.length == 0: Action {
-                        x:parent.width - 96px;y:34px;width:96px;height:30px;label:"기타로 이동";busy:Metadata.editing;
+                        x:parent.width - 108px;y:34px;width:108px;height:30px;label:"미등록으로 이동";busy:Metadata.editing;
                         trigger=>{root.classify("character-extras","");} shortcut(e)=>{root.shortcut(e)}
                     }
                     for link[i] in root.facts.characters: Rectangle {
@@ -480,9 +480,9 @@ export component Inspector inherits Rectangle {
                         if !link.reference: HorizontalLayout {
                             x:0px;y:26px;height:30px;spacing:2px;
                             Action {label:"변경";busy:Metadata.editing;trigger=>{root.classify("character-correct",link.id);}shortcut(e)=>{root.shortcut(e)}}
-                            Action {label:link.extras?"기타에서 빼기":"지정 해제";busy:Metadata.editing;trigger=>{root.classify("character-remove",link.id);}shortcut(e)=>{root.shortcut(e)}}
+                            Action {label:link.extras?"미등록에서 빼기":"지정 해제";busy:Metadata.editing;trigger=>{root.classify("character-remove",link.id);}shortcut(e)=>{root.shortcut(e)}}
                             if !link.extras && root.facts.sole-character: Action {
-                                label:"기타로 이동";busy:Metadata.editing;trigger=>{root.classify("character-extras",link.id);}shortcut(e)=>{root.shortcut(e)}
+                                label:"미등록으로 이동";busy:Metadata.editing;trigger=>{root.classify("character-extras",link.id);}shortcut(e)=>{root.shortcut(e)}
                             }
                         }
                     }

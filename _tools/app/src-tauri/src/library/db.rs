@@ -4,7 +4,7 @@ use rusqlite::Connection;
 
 use super::{backup, error::LibraryError};
 
-pub(crate) const SCHEMA_VERSION: i64 = 143;
+pub(crate) const SCHEMA_VERSION: i64 = 145;
 
 #[cfg(test)]
 #[path = "db_character_folder_perf_migration_tests.rs"]
@@ -46,7 +46,7 @@ pub(crate) const UNDO_AFTER_102: &str = concat!(include_str!("db_undo_after_138.
     DROP TRIGGER character_extras_member_guard;
     DROP TRIGGER character_extras_leave_on_accept;
     DROP TRIGGER character_extras_group_deleted;
-    DROP TRIGGER character_group_remove_empty;
+    DROP TRIGGER IF EXISTS character_group_remove_empty;
     CREATE TRIGGER character_group_remove_empty
     AFTER DELETE ON character_group_members
     BEGIN
@@ -860,6 +860,14 @@ fn migrate_to_latest(connection: &mut Connection, version: i64) -> Result<(), Li
         if version < 143 {
             transaction
                 .execute_batch(include_str!("../../migrations/0143_character_shadow_jobs.sql"))?;
+        }
+        if version < 144 {
+            transaction
+                .execute_batch(include_str!("../../migrations/0144_character_extras_v2_safety.sql"))?;
+        }
+        if version < 145 {
+            transaction
+                .execute_batch(include_str!("../../migrations/0145_character_v2_auto_routing.sql"))?;
         }
         // Validate before commit so a failed migration leaves the old DB intact.
         if transaction

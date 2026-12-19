@@ -1,12 +1,6 @@
-//! 기타 (extras): one unnamed bucket per character group and per series.
-//!
-//! A 기타 is stored like a manual character, so membership, counts, publication and
-//! "빼기" use the paths every character uses. It is never a recognition target and never a
-//! learning source (see migration 0127 and the `role='character'` filters of every query
-//! that enumerates a series' characters). Images enter it by a person's hand, and leave it
-//! when they join a real character of the same series (trigger `character_extras_leave_on_accept`).
-//! The screens show just "기타"; the stored name ("<group> 기타") is internal and is only seen
-//! by an older tablet that lists it as a character.
+//! A series or group can hold unnamed images without becoming a recognition target.
+//! Accepting a character clears only the series and that character's own group bucket.
+//! The stored name is retained for compatibility with older clients.
 use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
@@ -43,18 +37,59 @@ pub struct ExtrasSuggestion {
     /// The automatic tag (its readable name is the screen's job, as in tag suggestions).
     pub tag: String,
     pub image_count: usize,
-    /// The 기타 images read under this tag, strongest reading first.
+    /// The 미등록 images read under this tag, strongest reading first.
+    pub asset_ids: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HomeExtrasSuggestion {
+    pub series_id: String,
+    pub series_name: String,
+    pub extras_target_id: String,
+    pub group_id: Option<String>,
+    pub group_name: Option<String>,
+    pub tag: String,
+    pub image_count: usize,
+    pub cover_asset_id: String,
     pub asset_ids: Vec<String>,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct LinkExtrasSuggestionRequest {
+    pub extras_target_id: String,
+    pub character_target_id: String,
+    #[serde(default)]
+    pub tag: Option<String>,
+    pub asset_ids: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkExtrasSuggestionResult {
+    pub moved_count: usize,
+    pub linked_tag: bool,
+}
+
+fn deserialize_optional_group_id<'de, D>(
+    deserializer: D,
+) -> std::result::Result<Option<Option<String>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = Option::<String>::deserialize(deserializer)?;
+    Ok(Some(value.filter(|id| !id.trim().is_empty())))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PromoteExtrasRequest {
-    /// The 기타 the images come from.
+    /// The 미등록 (extras) bucket the images come from.
     pub target_id: String,
     pub expected_fingerprint: String,
     pub display_name: String,
-    /// The images that move to the new character (1~200, all currently in the 기타).
+    /// Manual selections are capped at 200. A complete tag suggestion can be larger.
     pub asset_ids: Vec<String>,
     /// Representative image; defaults to the first normal image of `asset_ids`.
     #[serde(default)]
@@ -66,6 +101,11 @@ pub struct PromoteExtrasRequest {
     /// The automatic tag these images were read under; it is linked to the new character.
     #[serde(default)]
     pub tag: Option<String>,
+    /// Optional explicit destination group in the same series.
+    /// `None` (omitted) inherits the source bucket's group; `Some(None)` creates an ungrouped
+    /// character; `Some(Some(id))` places the new character in `id` within the same transaction.
+    #[serde(default, deserialize_with = "deserialize_optional_group_id")]
+    pub group_id: Option<Option<String>>,
 }
 
 #[derive(Debug, Serialize)]
@@ -354,17 +394,18 @@ impl Library {
         Ok(suggestions)
     }
 
-    /// "캐릭터로": one transaction that makes a character of the chosen 기타 images.
-    ///
-    /// The new character lives in the 기타's group (or in no group for the series' 기타),
-    /// gets "맞음" for the images, and the 기타 gets "빼기" (never "아님"). References are
-    /// chosen with the usual selection (single-person images first, spread apart), or are the
-    /// person's list. With five or more references the character starts recognition,
-    /// otherwise it starts as a manual character. No historical comparison is queued; the
-    /// screen offers "과거 미분류 이미지 갱신" afterwards. Any failure changes nothing.
+    /// Move a selection into a new character, including its group, references and tag.
     pub fn promote_character_extras(
         &self,
         request: PromoteExtrasRequest,
+    ) -> Result<PromoteExtrasResult> {
+        self.promote_extras_in_group(request, false)
+    }
+
+    pub(super) fn promote_extras_in_group(
+        &self,
+        request: PromoteExtrasRequest,
+        from_suggestion: bool,
     ) -> Result<PromoteExtrasResult> {
         let name = request.display_name.trim();
         if name.is_empty() {
@@ -377,9 +418,9 @@ impl Library {
                 ordered.push(id.clone());
             }
         }
-        if ordered.is_empty() || ordered.len() > 200 {
+        if ordered.is_empty() || (ordered.len() > 200 && request.tag.is_none()) {
             return Err(Error::Invalid(
-                "기타에서 옮길 이미지를 1~200장 선택해 주세요.",
+                "미등록에서 옮길 이미지를 1~200장 선택해 주세요.",
             ));
         }
         if let Some(references) = &request.reference_asset_ids {
@@ -401,6 +442,9 @@ impl Library {
         }
         if extras.fingerprint != request.expected_fingerprint {
             return Err(Error::Stale);
+        }
+        if from_suggestion || ordered.len() > 200 {
+            Self::check_suggestion(&tx, &extras.id, request.tag.as_deref(), &chosen)?;
         }
         let series = extras
             .series_classification_id
@@ -466,15 +510,12 @@ impl Library {
             "INSERT INTO character_manual_targets(target_id,created_at) VALUES(?1,?2)",
             params![id, now],
         )?;
-        if let Some(group) = &extras.extras_group_id {
-            tx.execute(
-                "INSERT INTO character_group_members(target_id,group_id) VALUES(?1,?2)",
-                params![id, group],
-            )?;
-            tx.execute(
-                "UPDATE character_groups SET revision=revision+1 WHERE id=?1",
-                [group],
-            )?;
+        let destination_group = match &request.group_id {
+            Some(explicit) => explicit.as_deref(),
+            None => extras.extras_group_id.as_deref(),
+        };
+        if let Some(group) = destination_group {
+            super::character_groups::add_new_member(&tx, group, &series, &id)?;
         }
         // 빼기 for the 기타, then 맞음 for the new character: a removal and a confirmation,
         // never a rejection.
@@ -566,6 +607,155 @@ impl Library {
             reference_count: target.usable_references().count(),
             recognition: target.ready && !target.manual_only,
             target,
+        })
+    }
+
+    /// All 5+ image tag suggestions across every 미등록 (extras) bucket in the library,
+    /// for surfacing on the Home screen.
+    pub fn all_character_extras_suggestions(&self) -> Result<Vec<HomeExtrasSuggestion>> {
+        let connection = self.connection()?;
+        Self::all_extras_suggestions_in(&connection)
+    }
+
+    pub(super) fn all_extras_suggestions_in(
+        connection: &rusqlite::Connection,
+    ) -> Result<Vec<HomeExtrasSuggestion>> {
+        let buckets = connection
+            .prepare(
+                "SELECT t.id,t.series_classification_id,c.name,t.extras_group_id,g.name
+                 FROM character_targets t
+                 JOIN classification_entries c ON c.id=t.series_classification_id
+                 LEFT JOIN character_groups g ON g.id=t.extras_group_id
+                 WHERE t.role='extras' AND t.series_classification_id IS NOT NULL
+                 ORDER BY c.name,g.name,t.id",
+            )?
+            .query_map([], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, Option<String>>(3)?,
+                    row.get::<_, Option<String>>(4)?,
+                ))
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        let mut out = Vec::new();
+        for (extras_target_id, series_id, series_name, group_id, group_name) in buckets {
+            for suggestion in Self::extras_suggestions_in(connection, &extras_target_id)? {
+                let Some(cover_asset_id) = suggestion.asset_ids.first().cloned() else {
+                    continue;
+                };
+                let asset_ids = suggestion.asset_ids;
+                out.push(HomeExtrasSuggestion {
+                    series_id: series_id.clone(),
+                    series_name: series_name.clone(),
+                    extras_target_id: extras_target_id.clone(),
+                    group_id: group_id.clone(),
+                    group_name: group_name.clone(),
+                    tag: suggestion.tag,
+                    image_count: suggestion.image_count,
+                    cover_asset_id,
+                    asset_ids,
+                });
+            }
+        }
+        out.sort_by(|a, b| {
+            b.image_count
+                .cmp(&a.image_count)
+                .then_with(|| a.tag.cmp(&b.tag))
+                .then_with(|| a.extras_target_id.cmp(&b.extras_target_id))
+        });
+        Ok(out)
+    }
+
+    // Check the exact displayed set under the write lock. Linking the tag suppresses
+    // future suggestions, so a stale or incomplete batch must never be accepted.
+    fn check_suggestion(
+        tx: &Connection,
+        extras: &str,
+        tag: Option<&str>,
+        selected: &BTreeSet<String>,
+    ) -> Result<()> {
+        let tag = tag.ok_or(Error::Stale)?;
+        let current = Self::extras_suggestions_in(tx, extras)?
+            .into_iter()
+            .find(|s| s.tag == tag)
+            .ok_or(Error::Stale)?;
+        if current.asset_ids.len() != selected.len()
+            || !current.asset_ids.iter().all(|id| selected.contains(id))
+        {
+            return Err(Error::Stale);
+        }
+        Ok(())
+    }
+
+    pub fn link_extras_suggestion_to_character(
+        &self,
+        request: LinkExtrasSuggestionRequest,
+    ) -> Result<LinkExtrasSuggestionResult> {
+        let mut ordered = Vec::<String>::new();
+        let mut seen = BTreeSet::<String>::new();
+        for id in request.asset_ids {
+            if seen.insert(id.clone()) {
+                ordered.push(id);
+            }
+        }
+        if ordered.is_empty() {
+            return Err(Error::Invalid("연결할 이미지가 없어요."));
+        }
+        let mut connection = self.connection()?;
+        let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let extras = self.read_character_target(&tx, &request.extras_target_id)?;
+        let character = self.read_character_target(&tx, &request.character_target_id)?;
+        if !extras.is_extras() || character.is_extras() {
+            return Err(Error::Invalid(
+                "미등록 보관함과 정식 캐릭터를 확인해 주세요.",
+            ));
+        }
+        let Some(series) = extras.series_classification_id.as_deref() else {
+            return Err(Error::Invalid("시리즈 폴더를 다시 연결해 주세요."));
+        };
+        if character.series_classification_id.as_deref() != Some(series) {
+            return Err(Error::Invalid(
+                "같은 시리즈의 캐릭터에만 연결할 수 있습니다.",
+            ));
+        }
+        let tag = request.tag.as_deref().ok_or(Error::Stale)?;
+        Self::check_suggestion(&tx, &extras.id, Some(tag), &seen)?;
+        for chunk in ordered.chunks(200) {
+            let current = self.read_character_target(&tx, &extras.id)?;
+            self.write_character_decisions(
+                &tx,
+                DecisionRequest {
+                    target_id: extras.id.clone(),
+                    expected_fingerprint: current.fingerprint,
+                    asset_ids: chunk.to_vec(),
+                    decision: DecisionKind::Cleared,
+                    baseline_fingerprint: None,
+                    scan_id: None,
+                },
+            )?;
+        }
+        for chunk in ordered.chunks(200) {
+            let current = self.read_character_target(&tx, &character.id)?;
+            self.write_character_decisions(
+                &tx,
+                DecisionRequest {
+                    target_id: character.id.clone(),
+                    expected_fingerprint: current.fingerprint,
+                    asset_ids: chunk.to_vec(),
+                    decision: DecisionKind::Accepted,
+                    baseline_fingerprint: None,
+                    scan_id: None,
+                },
+            )?;
+        }
+        super::character_tagger_tags::explicitly_link(&tx, &character.id, tag)?;
+        tx.commit()?;
+        self.character_changes.suggestion_inputs_changed();
+        Ok(LinkExtrasSuggestionResult {
+            moved_count: ordered.len(),
+            linked_tag: true,
         })
     }
 }

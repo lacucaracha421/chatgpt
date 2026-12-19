@@ -2,8 +2,7 @@
 use super::MemoEditor;
 use crate::library::{
     character_containers::{RegistrationMode, RegistrationPreviewRequest},
-    character_extras::PromoteExtrasRequest,
-    character_groups::{groups_in, save_character_group_in, GroupDraft},
+    character_extras::{HomeExtrasSuggestion, LinkExtrasSuggestionRequest, PromoteExtrasRequest},
     character_hub::Series,
     character_workflow::ManualCharacterRequest,
     characters::{CharacterMoveTarget, DecisionKind, DecisionRequest, Error, Result, Target},
@@ -70,7 +69,7 @@ fn choices(lib: &Library, data: &Value) -> Result<Value> {
         if optional(data, "targetId") == Some(t.id.as_str()) {
             blocked = protected;
         }
-        rows.push(json!({"id":t.id,"name":if t.is_extras(){"기타"}else{t.display_name.as_str()},
+        rows.push(json!({"id":t.id,"name":if t.is_extras(){"미등록"}else{t.display_name.as_str()},
             "seriesId":s,"seriesName":title,"groupId":group.map(|g|&g.id),"groupName":group.map(|g|&g.name),
             "kind":t.role,"fingerprint":t.fingerprint,"blocked":protected,
             "matched":suggestions.get(&t.id).copied().unwrap_or(0),
@@ -82,7 +81,7 @@ fn choices(lib: &Library, data: &Value) -> Result<Value> {
         for group in grouped.chain(std::iter::once(None)) {
             let id = group.map(|g| g.id.clone());
             if !extras.contains(&(s.id.clone(), id.clone())) {
-                rows.push(json!({"id":"","name":"기타","seriesId":s.id,"seriesName":s.name,"groupId":id,
+                rows.push(json!({"id":"","name":"미등록","seriesId":s.id,"seriesName":s.name,"groupId":id,
                     "groupName":group.map(|g|&g.name),"kind":"extras","fingerprint":"","matched":0,"blocked":false}));
             }
         }
@@ -209,48 +208,6 @@ fn create(lib: &Library, data: &Value) -> Result<Value> {
     Ok(json!(target))
 }
 
-// Promotion commits first, just as on desktop. Keep both halves of a
-// subsequent group change together so failure preserves the initial group.
-fn regroup(
-    lib: &Library,
-    series: &str,
-    target: &str,
-    from: Option<&str>,
-    to: Option<&str>,
-) -> Result<()> {
-    if from == to {
-        return Ok(());
-    }
-    let mut db = lib.connection()?;
-    let tx = db.transaction()?;
-    let groups = groups_in(&tx, Some(series))?;
-    for id in [from, to].into_iter().flatten() {
-        let group = groups.iter().find(|g| g.id == id).ok_or(Error::Stale)?;
-        let mut members = group.target_ids.clone();
-        if Some(id) == from {
-            if !members.iter().any(|v| v == target) {
-                return Err(Error::Stale);
-            }
-            members.retain(|v| v != target);
-        } else {
-            members.push(target.into());
-        }
-        save_character_group_in(
-            &tx,
-            GroupDraft {
-                id: Some(group.id.clone()),
-                series_id: series.into(),
-                name: group.name.clone(),
-                expected_revision: Some(group.revision),
-                target_ids: members,
-                delete: false,
-            },
-        )?;
-    }
-    tx.commit()?;
-    Ok(())
-}
-
 fn promote(lib: &Library, data: &Value) -> Result<Value> {
     let request: PromoteExtrasRequest = serde_json::from_value(data.clone())?;
     let series = required(data, "seriesId")?;
@@ -263,18 +220,10 @@ fn promote(lib: &Library, data: &Value) -> Result<Value> {
         mode: RegistrationMode::Promotion,
         reference_ids: request.reference_asset_ids.clone().unwrap_or_default(),
     })?;
-    let result = lib.promote_character_extras(request)?;
-    let note = regroup(
-        lib,
-        series,
-        &result.target.id,
-        source.extras_group_id.as_deref(),
-        optional(data, "groupId"),
-    )
-    .err()
-    .map(|_| "그룹은 바꾸지 못했어요. 캐릭터는 만들었어요.");
+    let from_suggestion = request.tag.is_some();
+    let result = lib.promote_extras_in_group(request, from_suggestion)?;
     let mut response = json!(result);
-    response["groupNote"] = json!(note);
+    response["groupNote"] = json!(Option::<&str>::None);
     Ok(response)
 }
 
@@ -305,6 +254,14 @@ fn action(lib: &Library, op: &str, data: &Value) -> Result<Value> {
             )
         }
         "promote" => promote(lib, data),
+        "link-suggestion" => {
+            let request: LinkExtrasSuggestionRequest = serde_json::from_value(data.clone())?;
+            Ok(json!(lib.link_extras_suggestion_to_character(request)?))
+        }
+        "ignore-suggestion" => {
+            lib.set_character_suggestion_ignored(required(data, "tag")?, true)?;
+            Ok(json!({"ignored": true}))
+        }
         "refresh" => Ok(json!(lib.request_character_reference_refresh(
             required(data, "targetId")?,
             data["expectedRevision"].as_i64().ok_or(Error::Stale)?
@@ -334,6 +291,26 @@ impl MemoEditor {
         }
         let items = Library::extras_suggestions_in(&tx, target).ok()?;
         Some(items.into_iter().map(|v| (v.tag, v.asset_ids)).collect())
+    }
+
+    /// Read-only list of 5+ image suggestions across all 미등록 buckets for Home.
+    pub fn home_extras_suggestions(reader: &rusqlite::Connection) -> Vec<HomeExtrasSuggestion> {
+        Library::all_extras_suggestions_in(reader).unwrap_or_default()
+    }
+
+    /// Existing named characters in a series for linking a Home suggestion.
+    pub fn series_characters(reader: &rusqlite::Connection, series_id: &str) -> Vec<(String, String)> {
+        let Ok(mut stmt) = reader.prepare(
+            "SELECT id,display_name FROM character_targets
+             WHERE series_classification_id=?1 AND role='character'
+             ORDER BY display_name COLLATE NOCASE,id",
+        ) else {
+            return Vec::new();
+        };
+        stmt.query_map([series_id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+            .ok()
+            .map(|rows| rows.filter_map(|r| r.ok()).collect())
+            .unwrap_or_default()
     }
 
     pub fn character_action(
@@ -394,7 +371,7 @@ mod tests {
     }
 
     #[test]
-    fn extras_promotion_preserves_the_new_character_when_the_chosen_group_disappears() {
+    fn extras_promotion_keeps_the_source_when_the_chosen_group_disappears() {
         let f = Fixture::new();
         let editor = MemoEditor(f.library.clone());
         f.library
@@ -423,11 +400,11 @@ mod tests {
         let promoted=editor.character_action("promote",&json!({"seriesId":f.series,"groupId":"deleted",
             "targetId":extras.id,"expectedFingerprint":view["fingerprint"],"displayName":"New",
             "assetIds":["asset-5"],"thumbnailAssetId":"asset-5","referenceAssetIds":[]
-        })).unwrap();
-        assert!(promoted["groupNote"].is_string());
-        assert_eq!(promoted["movedCount"], 1);
+        }));
+        assert!(promoted.is_err());
         let after = f.library.character_groups(&f.series).unwrap();
         assert_eq!(after[0].id, initial.group.id);
-        assert_eq!(after[0].target_ids[0], promoted["target"]["id"]);
+        assert!(after[0].target_ids.is_empty());
+        assert_eq!(f.library.character_relations_for_asset("asset-5").unwrap(), vec![extras.id]);
     }
 }

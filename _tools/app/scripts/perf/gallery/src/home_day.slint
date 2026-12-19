@@ -1,4 +1,5 @@
 import { DraftField } from "home_notes.slint";
+import { HomeDiscovery, HomeDiscoveryStrip } from "home_discovery.slint";
 import { Graphite } from "graphite.slint";
 import { Action } from "controls.slint";
 
@@ -374,6 +375,9 @@ export component HomeDay inherits Rectangle {
                             if self.editing {root.reveal(self.absolute-position.y,self.height);}
                             else {root.finish-memo();}
                         }
+                    }
+                    if HomeDiscovery.items.length > 0: HomeDiscoveryStrip {
+                        shortcut(e) => { root.shortcut(e) }
                     }
                     if root.attention.length > 0: Rectangle {
                         height: 44px;

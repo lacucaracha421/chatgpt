@@ -41,7 +41,7 @@ fn select(app: &Trial, source: &str, choice: Suggestion) {
     let indices: Vec<_> = (0..app.get_total())
         .filter(|&i| ids.contains(actions.invoke_asset_id(i).as_str()))
         .collect();
-    if indices.len() == ids.len() {
+    if indices.len() == ids.len() && ids.len() <= 200 {
         app.invoke_mark_extras(rows(indices.into_iter()));
         ui.set_suggested_tag(choice.tag.into());
     } else {
@@ -112,9 +112,8 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>) {
                     return;
                 };
                 rows.into_iter()
-                    .map(|(tag, mut ids)| {
+                    .map(|(tag, ids)| {
                         let count = ids.len();
-                        ids.truncate(200);
                         Suggestion { tag, count, ids }
                     })
                     .collect::<Vec<_>>()
@@ -215,11 +214,13 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>) {
         let st = state.borrow();
         if let Some(choice) = st.names.iter().find(|v| v.tag == tag.as_str()) {
             let set: HashSet<_> = choice.ids.iter().map(String::as_str).collect();
-            if ids.iter().any(|id| !set.contains(id.as_str())) {
+            if ids.len() != set.len() || ids.iter().any(|id| !set.contains(id.as_str())) {
                 tag = Default::default();
             } else {
                 ids.sort_by_key(|id| choice.ids.iter().position(|v| v == id.as_str()));
             }
+        } else {
+            tag = Default::default();
         }
         app.invoke_cancel_peek();
         app.global::<Promotion>().invoke_show(
