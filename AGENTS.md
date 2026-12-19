@@ -22,22 +22,25 @@ This is the shared entry point for Codex, Gemini and other hosts. Read the neare
 
 ## Repository map and compatibility
 
+- Default to the Rust/Slint gallery (`gallery-native`) for Lakomics PC work, including unqualified desktop UI, performance, build and launch requests. Follow an explicit client or platform request first. Keep Tauri/React UI edits scoped to tasks that involve that client. This default concerns development work and leaves release and migration decisions unchanged.
+- For the gallery, read its [component instructions](_tools/app/scripts/perf/gallery/AGENTS.md) and [guide](_tools/app/scripts/perf/gallery/README.md). When reproducing an issue in an existing installation, identify the running executable or shortcut target and launch arguments. Build numbers change. If the observed client conflicts with the request, resolve the mismatch before editing.
 - Canonical checkouts: `V:\chatgpt` (Windows, Dev Drive) and `/home/laku/chatgpt` (Linux). Verify the working directory before host-specific commands.
 
   | Component | Path |
   | --- | --- |
-  | Desktop package (npm) | `_tools/app/` |
-  | Desktop React | `_tools/app/src/` |
-  | Rust / Tauri (Cargo) | `_tools/app/src-tauri/` |
+  | PC default (Rust/Slint, separate Cargo package) | `_tools/app/scripts/perf/gallery/` |
+  | Tauri and Android frontend package (npm) | `_tools/app/` |
+  | Tauri desktop React | `_tools/app/src/` |
+  | Shared Rust backend and Tauri host (Cargo workspace) | `_tools/app/src-tauri/` |
   | Android frontend source (built by `_tools/app/` `mobile:*` scripts) | `_tools/app/mobile-client/` |
   | Android native | `android/` |
   | Cloud API | `server/lakomics-api/` |
   | Active collector (has its own `AGENTS.md`) | `extension-list/` |
 
-- Run package commands from `_tools/app/` and direct Cargo commands from `_tools/app/src-tauri/`. Run the repository test wrappers from the checkout root. Root `app/` and `mobile/` are inactive. Use `extension-list/` for the collector.
+- Run Cargo in the owning package or workspace above, npm in `_tools/app/`, and repository test wrappers at the checkout root. Root `app/` and `mobile/` are inactive. Use `extension-list/` for the collector.
 - Before editing, inspect the branch, staged/unstaged changes, and relevant untracked files. `main` is the integration baseline, not a substitute for current worktree state.
 - Support Windows and Linux: preserve portable paths, media protocols, filesystem behavior, and credential backends; report unavailable native verification explicitly.
-- PC is canonical for design: design each screen on the PC first with shared components, then bring the tablet along in the same round; tablet differences are limited to touch targets, portrait layout, and gestures, as defined in `DESIGN.md` §12. Display rules and basic parts are always shared and screen pieces are shared by default (`DESIGN.md` §12, "What PC and tablet share"); apply this round by round as each screen is redesigned, never as a sweep over screens whose PC design is not settled.
+- PC is canonical for design. Design each shared screen on PC first and bring the tablet along in the same round under `DESIGN.md` §12. Share display rules and behavior across Slint and React. Reuse basic parts and screen components within the same UI framework. Limit tablet differences to touch targets, portrait layout and gestures. Apply this per screen as its design settles.
 - Preserve the current framework, custom UI, and package manager. Ordinary work does not authorize Next.js, shadcn, Vercel hosting, AI SDK, new persistence, or another browser runtime; the existing Vercel AI Gateway integration is not approval to adopt that stack.
 
 ## Data, credentials, and user work
@@ -60,8 +63,9 @@ This is the shared entry point for Codex, Gemini and other hosts. Read the neare
 
 ## Verification
 
-- Run targeted Rust tests through `pwsh -NoProfile -File scripts/cargo-test.ps1 -- <filter>` on Windows or `bash scripts/cargo-test.sh -- <filter>` on Linux (several filters: `-- -- <f1> <f2>`) for process preflight, lock/hang visibility, and a timeout; workers set `CARGO_TARGET_DIR=_tools/app/src-tauri/target-worker` (`$env:CARGO_TARGET_DIR=...` in PowerShell) from the repository root.
-- Run `pwsh -NoProfile -File scripts/check-project.ps1` on Windows or `bash scripts/check-project.sh` on Linux for the full pre-commit check (suite table and logs; `CARGO_BUILD_JOBS` defaults to 2).
+- For gallery-only changes, use the [focused gallery checks](_tools/app/scripts/perf/gallery/README.md#choose-a-focused-check) once for the affected behavior. The repository test wrappers do not build or exercise `gallery-native`. When a shared backend change affects the gallery, include its focused check alongside the relevant workspace checks.
+- For the `src-tauri` workspace, run targeted Rust tests through `pwsh -NoProfile -File scripts/cargo-test.ps1 -- <filter>` on Windows or `bash scripts/cargo-test.sh -- <filter>` on Linux (several filters: `-- -- <f1> <f2>`) for process preflight, lock/hang visibility, and a timeout. Workers set `CARGO_TARGET_DIR=_tools/app/src-tauri/target-worker` (`$env:CARGO_TARGET_DIR=...` in PowerShell) from the repository root.
+- For code batches affecting shared code or other clients and services, run `pwsh -NoProfile -File scripts/check-project.ps1` on Windows or `bash scripts/check-project.sh` on Linux for the full pre-commit check (suite table and logs, `CARGO_BUILD_JOBS` defaults to 2).
 - Start with the smallest relevant check. For frontend behavior use `npm test -- <desktop-test-path>` or `npm run mobile:test -- <tablet-test-path>` in `_tools/app/`. See [implementation checks](docs/agents/implementation.md) for scope and logs. Add tests when requested or when a realistic regression would otherwise escape coverage.
 - For documentation changes, verify affected links, commands and product claims against current sources. Keep previously observed test, deployment and device results dated. Documentation work alone needs no app build.
 - When packaging Android, run `npm run mobile:build` from `_tools/app/` before the native packaging step in the [Android guide](android/README.md). An existing `android/assets/index.html` can be stale. Respect the requested build scope and distinguish packaging from installation.
@@ -72,7 +76,7 @@ This is the shared entry point for Codex, Gemini and other hosts. Read the neare
 - Reuse inspected successful evidence unless later edits or changed inputs invalidate it. Planning, review, delegation, commit, or completion is not itself a reason to rerun checks.
 - For purely visual changes (CSS, spacing, typography, color, shadow, animation), skip automated tests and production builds unless there is plausible compile or behavioral risk; report whether rendering was inspected.
 - Batch the relevant checks once per round before the commit; visual-only edits skip automated tests.
-- Keep evidence levels distinct: static checks, frontend/browser checks, native Tauri acceptance, Android device checks, and production sync. Fixture or browser success does not prove native integration or live deployment. Never claim tests passed from source inspection or a native fix from compilation alone.
+- Report static checks, browser checks, Rust/Slint runs, Tauri runs, Android device checks and production sync separately. Identify the binary and fixture or library used for native checks. Never claim tests passed from source inspection or a native fix from compilation alone.
 - Report checks actually run with results, and remaining gaps.
 
 ## Formatting and runtime safety
@@ -81,8 +85,9 @@ This is the shared entry point for Codex, Gemini and other hosts. Read the neare
 - Format only task-changed files. For Rust, run `rustfmt` directly with the owning crate's edition and `--config skip_children=true` (including `lib.rs`, `main.rs`, `mod.rs`); if unsupported, stop rather than format more broadly.
 - Keep the target-file diff before formatting; afterward check status, diff statistics, and the target diff. Isolate formatter mistakes without reverting user work; prefer check-only formatting when appropriate.
 - Before a desktop build, close the running Lakomics app and verify that it has exited. The user authorizes this for future builds without a separate prompt. Try normal exit first, including the Windows [system tray](docs/operations/windows-desktop.md#desktop-app). If the window closes but the process remains, verify its executable path and process identity, then terminate that Lakomics process without asking again. Preserve unsaved work and let active saves finish.
-- Never launch `_tools/app/src-tauri/target/debug/lakomics(.exe)` directly; a localhost failure from it is not an app regression. For authorized runtime checks, run `npm run tauri -- dev` from `_tools/app/`. Use `target/release/lakomics(.exe)` only for standalone release verification.
-- Before claiming a running dev instance includes changes, verify its package directory and current Vite response or Rust rebuild/restart evidence. Served code alone does not prove an open window received HMR or that native interactions passed.
+- For Rust/Slint, follow the [gallery build guide](_tools/app/scripts/perf/gallery/README.md#build-and-open-the-gallery). Verify the actual `gallery-native` binary in the requested output directory. For new Windows `target/matchN` releases, follow the [numbered release procedure](_tools/app/scripts/perf/gallery/README.md#numbered-windows-releases) and component instructions. The completion script updates shortcuts and retires eligible older builds. Respect existing permissions for those operations.
+- For Tauri only, run `npm run tauri -- dev` from `_tools/app/` for authorized development checks. Never launch `_tools/app/src-tauri/target/debug/lakomics(.exe)` directly. Use `target/release/lakomics(.exe)` only for standalone release verification.
+- Before claiming a running Tauri dev instance includes changes, verify its package directory and current Vite response or Rust rebuild/restart evidence. Served code alone does not prove an open window received HMR or that native interactions passed.
 
 ## References and records
 
