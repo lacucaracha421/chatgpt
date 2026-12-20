@@ -6,25 +6,10 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-import time
 from unittest import mock
 
-from tests.test_image_thumbnails import Fixture, Image, png_bytes, requires_pillow, requires_posix
+from tests.test_image_thumbnails import _wait_for_exit, Fixture, Image, png_bytes, requires_pillow
 import image_thumbnails as worker_module
-
-
-def _process_alive(pid):
-    """True while ``pid`` exists and is not a zombie.
-
-    The process can exit and be reaped between any two reads, so a missing
-    ``/proc/<pid>/stat`` at any point means the process is gone.
-    """
-    try:
-        stat = (Path('/proc') / str(pid) / 'stat').read_text()
-    except (FileNotFoundError, ProcessLookupError):
-        return False
-    # The comm field is parenthesized and may contain spaces; the state follows it.
-    return stat.rsplit(')', 1)[1].split()[0] != 'Z'
 
 
 def gif_bytes():
@@ -35,7 +20,6 @@ def gif_bytes():
 
 
 @requires_pillow
-@requires_posix
 class MediaWorkerTests(Fixture):
     def metadata(self, asset):
         return tuple(self.db.execute('SELECT width,height,duration_ms FROM assets WHERE id=?', [asset]).fetchone())
@@ -207,25 +191,23 @@ class MediaWorkerTests(Fixture):
         self.assertEqual(worker_module.ImageThumbnailWorker._read_metadata(path, 'video')['duration_ms'], 0)
 
     def test_outer_timeout_or_early_exit_kills_tool_descendants(self):
-        if not Path('/proc/self/stat').exists():
-            self.skipTest('Linux process-state inspection required')
         for early_exit in (False, True):
             with self.subTest(early_exit=early_exit):
                 pid_file = Path(self.temp.name) / ('pid-' + str(early_exit))
                 script = Path(self.temp.name) / ('supervisor-' + str(early_exit) + '.py')
                 script.write_text('import subprocess,sys,time\n'
+                                  f"sys.path.insert(0, {str(Path(worker_module.__file__).parent)!r})\n"
+                                  "from windows_encoder import bound_encoder\n"
+                                  "assert bound_encoder(384 * 1024 * 1024, 10)\n"
                                   "child=subprocess.Popen([sys.executable,'-c','import time; time.sleep(120)'])\n"
-                                  f'open({str(pid_file)!r},"w").write(str(child.pid))\n'
+                                  f'with open({str(pid_file)!r},"w") as f: f.write(str(child.pid))\n'
                                   + ('' if early_exit else 'time.sleep(120)\n'))
                 worker = self.worker(encoder_script=str(script))
-                with mock.patch.object(worker_module, 'ENCODE_TIMEOUT_SECONDS', 0.5):
+                with mock.patch.object(worker_module, 'ENCODE_TIMEOUT_SECONDS', 2):
                     if early_exit:
                         worker._encode('test', 'unused', 'unused')
                     else:
                         with self.assertRaises(worker_module._TransientError):
                             worker._encode('test', 'unused', 'unused')
                 pid = int(pid_file.read_text())
-                deadline = time.monotonic() + 2
-                while _process_alive(pid) and time.monotonic() < deadline:
-                    time.sleep(0.02)
-                self.assertFalse(_process_alive(pid), 'tool survived encoder cleanup')
+                self.assertTrue(_wait_for_exit(pid), 'tool survived encoder cleanup')

@@ -7,7 +7,6 @@ actually verified instead of passing vacuously.
 """
 from __future__ import annotations
 
-import ast
 import io
 import hashlib
 import os
@@ -36,7 +35,6 @@ except ImportError:  # pragma: no cover - the production venv installs Pillow
     Image = None
 
 requires_pillow = unittest.skipIf(Image is None, "Pillow is unavailable in this environment")
-requires_posix = unittest.skipUnless(os.name == "posix", "POSIX resource limits are required")
 
 ASSET_IMAGE = "10000000-0000-4000-8000-000000000001"
 ASSET_VIDEO = "10000000-0000-4000-8000-000000000002"
@@ -136,6 +134,21 @@ def palette_transparent_png_bytes(size=(256, 256)):
     buffer = io.BytesIO()
     image.save(buffer, format="PNG", transparency=0)
     return buffer.getvalue()
+
+
+def _wait_for_exit(pid):
+    """A venv launcher can exit before Windows finishes stopping its child."""
+    import _winapi
+    try:
+        handle = _winapi.OpenProcess(0x100000, False, pid)  # SYNCHRONIZE
+    except OSError as exc:
+        if exc.winerror == 87:  # Process already gone.
+            return True
+        raise
+    try:
+        return _winapi.WaitForSingleObject(handle, 1000) == _winapi.WAIT_OBJECT_0
+    finally:
+        _winapi.CloseHandle(handle)
 
 
 class FakeS3:
@@ -630,7 +643,6 @@ class EncoderBehaviourTests(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 @requires_pillow
-@requires_posix
 class WorkerRunTests(Fixture):
     def test_pending_upload_wait_preserves_attempts_and_resumes_at_expiry(self):
         for attempts in (0, worker_module.MAX_ATTEMPTS - 1):
@@ -1136,7 +1148,6 @@ class WorkerLifecycleTests(Fixture):
         second._lock.release()
 
     @requires_pillow
-    @requires_posix
     def test_the_running_thread_does_the_work_while_the_api_thread_stays_free(self):
         digest = self.seed(ASSET_IMAGE, png_bytes())
         worker = self.worker(poll_seconds=0.05)
@@ -1181,58 +1192,6 @@ class GuardTests(unittest.TestCase):
         self.assertEqual(completed.returncode, encoder.EXIT_UNSUPPORTED_PLATFORM)
         self.assertEqual(completed.stdout, b"")
         self.assertFalse(os.path.exists(output))
-
-    def test_resource_limits_reports_failure_when_the_platform_cannot_bound_it(self):
-        # ``resource`` is POSIX-only. Faking its absence is how a Windows host appears
-        # to this function, and the answer must be "cannot bound myself", not a
-        # hopeful True that would let the process decode unbounded.
-        import builtins
-        real_import = builtins.__import__
-
-        def refuse_resource(name, *args, **kwargs):
-            if name == "resource":
-                raise ImportError("no resource module")
-            return real_import(name, *args, **kwargs)
-
-        builtins.__import__ = refuse_resource
-        try:
-            self.assertFalse(encoder._apply_own_resource_limits())
-        finally:
-            builtins.__import__ = real_import
-
-    @requires_posix
-    def test_the_encoder_applies_its_own_limits_before_decoding(self):
-        # The child is asked to prove it is capped from the inside, which is the
-        # property the parent relies on when it passes no preexec callback at all.
-        program = (
-            "import sys, resource\n"
-            f"sys.path.insert(0, {str(SERVER_DIR)!r})\n"
-            "import image_thumbnail_encode as encoder\n"
-            "assert encoder._apply_own_resource_limits() is True\n"
-            "soft, _hard = resource.getrlimit(resource.RLIMIT_AS)\n"
-            "assert soft == encoder.ADDRESS_SPACE_BYTES, soft\n"
-            "print('bounded')\n"
-        )
-        completed = subprocess.run([sys.executable, "-c", program], capture_output=True,
-                                   timeout=60, check=False)
-        self.assertEqual(completed.returncode, 0, completed.stderr[-400:])
-        self.assertEqual(completed.stdout.strip(), b"bounded")
-
-    def test_the_worker_passes_no_preexec_callback_to_the_child(self):
-        # A preexec_fn runs between fork and exec in the threaded API process, where
-        # another thread may hold a lock, so it must never be reintroduced. The check is
-        # aimed at the spawn call rather than the whole file, because the module also
-        # documents why the callback is absent.
-        source = Path(SERVER_DIR / "image_thumbnails.py").read_text()
-        calls = [node for node in ast.walk(ast.parse(source))
-                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
-                 and isinstance(node.func.value, ast.Name)
-                 and node.func.value.id == "subprocess" and node.func.attr == "Popen"]
-        self.assertEqual(len(calls), 1)
-        keywords = {item.arg: item.value for item in calls[0].keywords}
-        self.assertNotIn("preexec_fn", keywords)
-        self.assertNotIn(None, keywords, "expanded kwargs could hide a preexec callback")
-        self.assertIs(ast.literal_eval(keywords["start_new_session"]), True)
 
     def test_the_worker_bounds_the_artifact_it_reads_back(self):
         # The output file is written by a child process, so the parent re-applies the

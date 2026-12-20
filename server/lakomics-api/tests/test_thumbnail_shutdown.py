@@ -1,13 +1,12 @@
 """Cooperative shutdown during media work, using fixture storage and a real child."""
 import io
-import os
 from pathlib import Path
 import threading
 import time
 from unittest import mock
 
 import image_thumbnails as thumbnails
-from tests.test_image_thumbnails import Fixture, ASSET_IMAGE, png_bytes
+from tests.test_image_thumbnails import _wait_for_exit, Fixture, ASSET_IMAGE, png_bytes
 
 
 class ThumbnailShutdownTests(Fixture):
@@ -52,8 +51,6 @@ class ThumbnailShutdownTests(Fixture):
         spawn.assert_not_called()
 
     def test_stop_kills_and_reaps_encoder_promptly(self):
-        if os.name != 'posix':
-            self.skipTest('POSIX encoder process group required')
         pid_file = Path(self.temp.name) / 'encoder.pid'
         script = Path(self.temp.name) / 'encoder.py'
         script.write_text('import os,time\n' + f'open({str(pid_file)!r},"w").write(str(os.getpid()))\n'
@@ -79,8 +76,7 @@ class ThumbnailShutdownTests(Fixture):
             self.assertLess(time.monotonic() - began, 1)
             self.assertEqual(len(results), 1)
             self.assertIsInstance(results[0], thumbnails._StopRequested)
-            with self.assertRaises(ProcessLookupError):
-                os.kill(int(pid_file.read_text()), 0)
+            self.assertTrue(_wait_for_exit(int(pid_file.read_text())))
         finally:
             worker.stop(0)
             thread.join(2)

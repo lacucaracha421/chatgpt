@@ -5,16 +5,9 @@ process: Pillow is imported here *only*, so a decoder crash, a decompression bom
 or an unbounded allocation cannot take the API down with it. Only video sources
 reach the external FFmpeg toolchain; images and GIFs are decoded by Pillow alone.
 
-This process bounds *itself*, at the very start of :func:`main` and before Pillow
-is imported: CPU time, address space and scheduling priority. That ordering is
-deliberate. The parent spawns this child from a threaded request-serving process
-and passes no ``preexec_fn``: it still supplies the wall-clock timeout, which is
-the one bound that cannot be self-applied.
-
-Because that timeout can only kill the whole outer process, this process never
-calls ``setsid`` or otherwise leaves the session or process group it was started
-in. Its tool subprocesses stay inside the same group, so the parent's group kill
-reaches them even when this process is killed first.
+Before importing Pillow, the encoder joins a Windows job with CPU and memory
+limits. The worker controls priority and wall time. When the encoder exits,
+closing the last job handle also ends any remaining tools.
 
 Usage::
 
@@ -57,9 +50,7 @@ import io
 import json
 import math
 import os
-import selectors
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -86,8 +77,15 @@ EXIT_TIMED_OUT = 8
 #: A PATH lookup with no ``PATH`` in the environment still finds the system directories,
 #: which would make this process behave differently depending on how it was spawned.
 #: Overridable as a whole, for a host that installs its tools somewhere else.
-FFMPEG = os.environ.get("LAKOMICS_FFMPEG") or "/usr/bin/ffmpeg"
-FFPROBE = os.environ.get("LAKOMICS_FFPROBE") or "/usr/bin/ffprobe"
+def _tool_path(name):
+    configured = os.environ.get("LAKOMICS_" + name.upper())
+    if configured:
+        return configured if os.path.isabs(configured) else ""
+    return os.path.join(os.path.dirname(sys.executable), name + ".exe")
+
+
+FFMPEG = _tool_path("ffmpeg")
+FFPROBE = _tool_path("ffprobe")
 
 #: Longest output edge, in pixels. The product wants one dense-list thumbnail size
 #: for now; MEDIA-R2-001 can add further immutable variants later. A source whose
@@ -98,7 +96,7 @@ MAX_VARIANT_EDGE = 1024
 
 #: Hard ceiling on decoded pixels, well below Pillow's default bomb threshold of
 #: ~89 MP. A 24 MP source is already far beyond what a 512 px tile needs and keeps
-#: the worst-case decoded buffer inside the address-space limit below.
+#: the worst-case decoded buffer inside the memory limit below.
 MAX_PIXELS = 24_000_000
 
 #: Hard ceiling on the encoded artifact. A 512 px WebP is normally tens of KB, so
@@ -118,20 +116,12 @@ MAX_METADATA_BYTES = 4096
 WEBP_QUALITY = 80
 WEBP_METHOD = 4
 
-#: Address-space and CPU ceilings this process applies to itself, and CPU for its tool
-#: children. Sized for a 512 px encode: a bounded 24 MP decode plus a Lanczos resize fits
-#: within the cap for ordinary inputs; larger allocations fail closed. Tool children
-#: inherit resource limits across fork/exec, independently of session membership.
+#: Total committed memory and user CPU time for the encoder and its tools.
 ADDRESS_SPACE_BYTES = 384 * 1024 * 1024
 CPU_LIMIT_SECONDS = 10
-#: Video decodes need more: a 4K H.264 frame fails to decode inside 384 MiB of address
-#: space (measured peak RSS ~180 MiB, but the decoder's virtual mappings exceed the cap),
-#: and seeking a few seconds into a high-bitrate 4K clip took ~7 s of CPU on the host.
+#: Allow more memory and seeking time for video frames.
 VIDEO_ADDRESS_SPACE_BYTES = 768 * 1024 * 1024
 VIDEO_CPU_LIMIT_SECONDS = 30
-#: Linux niceness. The host is a 1 vCPU VPS serving live requests, so encoding must
-#: yield to the API under any contention. Ignored where the host has no such notion.
-NICENESS = 10
 
 #: Source formats this worker accepts as static images. Animated WebP/PNG stay out of
 #: scope: an animated tile is a product decision, and taking frame 0 silently would be a
@@ -153,18 +143,16 @@ GIF_FORMATS = ("GIF",)
 #: outer wall clock below exists as well.
 PROBE_TIMEOUT_MICROSECONDS = 5_000_000
 #: Outer wall clock on FFprobe, above its own I/O timeout. A probe that never reaches I/O
-#: would otherwise run until the worker's outer timeout killed the whole group, turning a
+#: would otherwise run until the worker's outer timeout ended the job, turning a
 #: single rejected object into a timed-out job. Kept under the worker's 20-second child
 #: budget so this process always gets to report its own exit code.
 PROBE_WALL_SECONDS = 6.0
 DECODE_TIMEOUT_SECONDS = 8.0
 VIDEO_DECODE_TIMEOUT_SECONDS = 20.0
-#: Grace between SIGTERM and SIGKILL when a timed-out tool is reaped.
 GRACE_SECONDS = 1.0
-#: Bound on how many times a timed-out tool may be signalled before the encoder gives up.
-#: Only a child that ignores SIGKILL could reach this, and it must not hang the worker.
+#: Bound the wait for a terminated tool.
 MAX_REAP_ATTEMPTS = 2
-#: Per-stream read cap inside :func:`_read_capped`. Small enough that a tool flooding a
+#: Per-stream read cap. Small enough that a tool flooding a
 #: pipe is dropped quickly, large enough that no single read needs a large allocation.
 TOOL_READ_CHUNK_BYTES = 64 * 1024
 
@@ -259,7 +247,7 @@ def main(argv):
         return EXIT_USAGE
     if len(argv) == 5:
         # A larger variant of the same recipe (card art, 768 px). Never below the tile
-        # size, and bounded so the pixel and address-space ceilings stay meaningful.
+        # size, and bounded so the pixel and memory ceilings stay meaningful.
         global MAX_EDGE
         if not (argv[4].isascii() and argv[4].isdigit() and MAX_EDGE <= int(argv[4]) <= MAX_VARIANT_EDGE):
             return EXIT_USAGE
@@ -267,7 +255,7 @@ def main(argv):
 
     _use_kind_limits(kind)
     if not _apply_own_resource_limits():
-        # Fail closed. Without an address-space cap an image that decodes to gigabytes
+        # Fail closed. Without an memory cap an image that decodes to gigabytes
         # would be bounded only by luck, and the host has under a gigabyte to spare.
         return EXIT_UNSUPPORTED_PLATFORM
 
@@ -392,43 +380,12 @@ def _pillow_available():
 
 
 def _apply_own_resource_limits():
-    """Bound this process before any decoding is possible. Returns success.
-
-    Called first thing in :func:`main`, ahead of the Pillow import, so the limits are
-    in force for the entire decode. ``resource`` is POSIX-only and the memory limit is
-    not meaningful on Windows, so both are treated as "cannot bound myself" and the
-    caller refuses to encode rather than proceeding unbounded.
-    """
+    """Fail closed before decoding if Windows cannot enforce the job limits."""
     try:
-        import resource
-    except ImportError:
+        from windows_encoder import bound_encoder
+        return bound_encoder(_active_limits["address_space"], _active_limits["cpu"])
+    except (ImportError, OSError, ValueError):
         return False
-    try:
-        os.nice(NICENESS)
-    except (AttributeError, OSError):
-        # Priority is a courtesy, not a safety bound: a host without ``nice`` still
-        # gets the CPU and memory caps below. A failure here is deliberately fatal on
-        # Linux anyway, because it means this is not the POSIX platform assumed.
-        if os.name != "posix":
-            return False
-    try:
-        _soft, hard = resource.getrlimit(resource.RLIMIT_AS)
-        limit = _active_limits["address_space"]
-        if hard != resource.RLIM_INFINITY:
-            limit = min(limit, hard)
-        resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
-        cpu = _active_limits["cpu"]
-        resource.setrlimit(resource.RLIMIT_CPU, (cpu, cpu + 5))
-    except (AttributeError, ValueError, OSError):
-        return False
-    # Read the effective limit back: a platform that accepts setrlimit but does not
-    # enforce it would otherwise let this process decode unbounded while believing
-    # it is capped.
-    try:
-        effective, _hard = resource.getrlimit(resource.RLIMIT_AS)
-    except (AttributeError, ValueError, OSError):
-        return False
-    return effective != resource.RLIM_INFINITY
 
 
 def _discard(path):
@@ -566,7 +523,8 @@ def _run_bounded(command, timeout, limit_bytes):
     _last_run_timed_out = False
     try:
         process = subprocess.Popen(
-            list(command), stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            list(command), creationflags=subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS,
+            stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE)
     except OSError:
         return None, b""
@@ -577,9 +535,6 @@ def _run_bounded(command, timeout, limit_bytes):
         stdout, over_budget, timed_out = _read_tool(process, deadline, limit_bytes)
         _reap(process, over_budget or timed_out)
     except BaseException:
-        # Includes the outer wall clock reaching this process: what this call started is
-        # inside the worker's group, so the worker's kill reaches it too, but it must not
-        # be left running by an exception here either.
         _reap(process, force=True)
         raise
     finally:
@@ -595,96 +550,16 @@ def _run_bounded(command, timeout, limit_bytes):
         # Over its output bound, out of wall clock, or finished exactly as the clock ran
         # out. None of the three produced a result this process can use.
         return None, b""
-    # Reaped by ``_reap`` above, never ``None`` here, and negative for a tool that died
-    # from a signal, so a failure is never mistaken for success.
     return process.returncode, stdout
 
 
 def _read_tool(process, deadline, limit_bytes):
-    """Read both pipes within every bound. Returns ``(stdout, over_budget, timed_out)``.
-
-    One loop, one selector, and a hard stop at the first bound of any kind:
-
-    * the result stream past ``limit_bytes`` sets ``over_budget`` and ends the loop,
-    * the tool's stderr past :data:`MAX_TOOL_STDERR_BYTES` sets ``over_budget`` and ends
-      the loop as well, because a flood there is not a reason to keep the tool alive,
-    * the deadline ends the loop with ``timed_out``.
-
-    ``os.read`` on a non-blocking descriptor is used rather than a buffered ``read``: a
-    buffered read on a ready pipe waits for its own chunk size or EOF, which a tool that
-    writes one byte and then sleeps would never satisfy.
-
-    stdout is kept, within its bound. stderr is never kept, never returned, never logged
-    and never shown to anyone: it is only counted, because the pipe has to be drained for
-    the tool to run at all. Past its cap a flood there is a failure like any other, and the
-    run stops instead of draining whatever the tool cares to write.
-    """
-    selector = selectors.DefaultSelector()
-    stdout = b""
-    stderr_bytes = 0
-    over_budget = False
-    timed_out = False
-    try:
-        for stream in (process.stdout, process.stderr):
-            if stream is None:
-                continue
-            # Non-blocking reads are what keep a ready-but-short pipe from stalling the
-            # whole loop; without this a single byte would not be read until more arrived.
-            os.set_blocking(stream.fileno(), False)
-            selector.register(stream.fileno(), selectors.EVENT_READ)
-        while selector.get_map():
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                timed_out = True
-                break
-            for key, _events in selector.select(timeout=remaining):
-                try:
-                    chunk = os.read(key.fd, TOOL_READ_CHUNK_BYTES)
-                except BlockingIOError:
-                    # Spurious readiness on a non-blocking descriptor: nothing to read yet.
-                    continue
-                except OSError:
-                    selector.unregister(key.fd)
-                    continue
-                if not chunk:
-                    selector.unregister(key.fd)
-                    continue
-                if key.fd == process.stdout.fileno():
-                    if len(stdout) + len(chunk) > limit_bytes:
-                        over_budget = True
-                        break
-                    stdout += chunk
-                else:
-                    stderr_bytes += len(chunk)
-                    if stderr_bytes > MAX_TOOL_STDERR_BYTES:
-                        over_budget = True
-                        break
-            if over_budget:
-                break
-    except OSError:
-        # A pipe that cannot be made non-blocking or registered at all cannot be read
-        # within any bound, so nothing about this tool's output can be trusted.
-        return b"", True, False
-    finally:
-        selector.close()
-    if over_budget or timed_out:
-        return b"", over_budget, timed_out
-    return stdout, False, False
+    from windows_encoder import read_pipes
+    return read_pipes(process, deadline, limit_bytes, MAX_TOOL_STDERR_BYTES, TOOL_READ_CHUNK_BYTES)
 
 
 def _reap(process, force):
-    """Wait for the tool, signalling it first when it passed a bound. Returns success.
-
-    On a clean finish this is a plain ``wait`` on a process whose pipes have just hit EOF.
-    Otherwise the tool may still be running, and waiting for it without asking it to stop
-    would defeat the bound, so it is signalled and waited for within a bounded grace; a
-    tool that survives that is killed. Either way this returns only once the direct child
-    is reaped, so ``returncode`` is meaningful.
-
-    The tool is left in the process group it was started in. What it spawned itself is the
-    worker's group kill to end, not this function's: signalling the group here would reach
-    processes that this call did not start.
-    """
+    """Wait a bounded time for the direct child. The job owns descendants."""
     if force:
         try:
             process.terminate()
@@ -710,11 +585,7 @@ def _reap(process, force):
 
 
 def _ran_out_of_time(code):
-    """A run stopped at its wall clock, or killed for exceeding its CPU limit (SIGXCPU)."""
-    if code is None:
-        return _last_run_timed_out
-    sigxcpu = getattr(signal, "SIGXCPU", None)
-    return sigxcpu is not None and code == -sigxcpu
+    return code is None and _last_run_timed_out
 
 
 def _probe_display(input_path):
@@ -933,7 +804,7 @@ def _decode_frame(input_path, seek_seconds, limit, output_path):
     option rather than a limit on the filesystem, so a tool that ignored it is caught by the
     read returning more than the bound rather than by the write that overshot it. The outer
     process resource limits are the other half: both this process and the tool it spawns
-    inherit the address-space and CPU ceilings applied in :func:`main`.
+    inherit the memory and CPU ceilings applied in :func:`main`.
 
     ``-ss`` sits after ``-i`` so the seek is a decode seek: FFmpeg decodes from the preceding
     seek point and discards frames until the requested timestamp, rather than approximating
@@ -949,7 +820,7 @@ def _decode_frame(input_path, seek_seconds, limit, output_path):
         # Pass timestamps through untouched instead of duplicating frames onto a
         # constant-rate timeline, which is what the shortest clips need to produce any
         # frame at all. ``-fps_mode`` is the modern spelling of the same option.
-        "-vsync", "0",
+        "-fps_mode", "passthrough",
         "-threads", "1", "-filter_threads", "1", "-filter_complex_threads", "1",
         # ``decrease`` alone only ever shrinks; the explicit ``min`` is what guarantees a
         # source smaller than the tile is written at its own size rather than upscaled.

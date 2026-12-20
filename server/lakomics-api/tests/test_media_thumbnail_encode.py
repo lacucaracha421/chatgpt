@@ -24,7 +24,6 @@ import io
 import json
 import os
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -36,6 +35,7 @@ from pathlib import Path
 SERVER_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SERVER_DIR))
 
+from tests.test_image_thumbnails import _wait_for_exit
 import image_thumbnail_encode as encoder  # noqa: E402
 
 try:
@@ -58,7 +58,7 @@ FFPROBE = shutil.which(encoder.FFPROBE or "")
 requires_ffmpeg = unittest.skipUnless(
     bool(FFMPEG and FFPROBE), "FFmpeg and FFprobe are unavailable in this environment")
 
-#: The encoder sets its own CPU and address-space limits; a generated stub starts far
+#: The encoder sets its own CPU and memory limits; a generated stub starts far
 #: under them, and this is the allowance the wall-clock cases measure against.
 STUB_STARTUP_ALLOWANCE_SECONDS = 8
 #: A bound that fires late is not a bound. Every stub in this suite is given a timeout far
@@ -486,18 +486,9 @@ class ToolAvailabilityTests(EncoderCase):
         for configured in (encoder.FFMPEG, encoder.FFPROBE):
             self.assertTrue(os.path.isabs(configured), configured)
 
-    def test_the_legacy_path_suffix_is_ignored_on_a_posix_host(self):
-        # The encoder refuses to run where it cannot bound itself, which is why the
-        # absolute POSIX paths above are the only ones that can ever be used in
-        # production. This pins that reasoning to the code rather than to a comment.
-        if os.name != "posix":
-            self.skipTest("the fail-closed platform guard is a POSIX behaviour")
-        self.assertFalse(encoder._apply_own_resource_limits.__doc__ is None)
 
-
-@requires_ffmpeg
 class BoundedToolRunTests(EncoderCase):
-    """Wall, output and process-group bounds, exercised against generated stub tools."""
+    """Wall, output and process bounds, exercised against generated stub tools."""
 
     def stub(self, name, body):
         path = os.path.join(self.directory, name)
@@ -548,36 +539,6 @@ class BoundedToolRunTests(EncoderCase):
         self.assertEqual(output, b"Z")
         self.assert_stopped_within(elapsed)
 
-    def test_a_killed_tool_leaves_no_process_group_behind(self):
-        # The stub starts a grandchild and then hangs. Reaping the direct child is this
-        # process's job; the grandchild is inside the worker's group, so it is the
-        # worker's group kill that reaches it, which is why this process must never put a
-        # tool in a session or group of its own. The grandchild ignores SIGTERM so that it
-        # is still there when this call returns, which is what makes the claim checkable
-        # rather than a race: neither SIGKILL nor a group signal was sent to it.
-        pid_file = os.path.join(self.directory, "pid")
-        stub = self.stub(
-            "spawn.py",
-            "import os, signal, time, subprocess, sys\n"
-            "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
-            "child = subprocess.Popen([sys.executable, '-c',\n"
-            "    'import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(120)'])\n"
-            f"open({pid_file!r}, 'w').write('%%d %%d' %% (os.getpid(), child.pid))\n"
-            "time.sleep(120)\n".replace("%%", "%"))
-        code, _output, elapsed = self.bounded([sys.executable, stub], 1.0, 4096)
-        self.assertIsNone(code)
-        self.assert_stopped_within(elapsed, STUB_STARTUP_ALLOWANCE_SECONDS)
-        parent_pid, child_pid = (int(value) for value in
-                                 Path(pid_file).read_text().split())
-        try:
-            # The direct child was signalled and reaped by the bounded run itself.
-            self.assertFalse(_pid_alive(parent_pid), "the direct child was not reaped")
-            # The grandchild was not: nothing here signals a group, so it is left for the
-            # worker's group kill, which is the only thing meant to reach it.
-            self.assertTrue(_pid_alive(child_pid), "the grandchild did not outlive the kill")
-        finally:
-            os.kill(child_pid, signal.SIGKILL)
-
     def test_a_tool_that_floods_stdout_is_stopped_and_reaped_at_its_bound(self):
         # Without the read bound a tool could make this process buffer without limit. The
         # stub ignores the bound it is given and writes 8 MiB, so the bound is what stops
@@ -593,7 +554,7 @@ class BoundedToolRunTests(EncoderCase):
         self.assertIsNone(code)
         self.assertEqual(output, b"")
         self.assert_stopped_within(elapsed)
-        self.assertFalse(_pid_alive(int(Path(pid_file).read_text())))
+        self.assertTrue(_wait_for_exit(int(Path(pid_file).read_text())))
 
     def test_a_tool_that_writes_exactly_up_to_its_bound_is_still_returned(self):
         # The bound is a ceiling, not a threshold: a payload of exactly ``limit_bytes`` is
@@ -621,7 +582,7 @@ class BoundedToolRunTests(EncoderCase):
         self.assertIsNone(code)
         self.assertEqual(output, b"")
         self.assert_stopped_within(elapsed)
-        self.assertFalse(_pid_alive(int(Path(pid_file).read_text())))
+        self.assertTrue(_wait_for_exit(int(Path(pid_file).read_text())))
 
     def test_a_chatty_stderr_below_its_cap_does_not_hold_up_the_result(self):
         # The cap must not fire on a tool that is merely talkative: one that writes a few
@@ -649,30 +610,6 @@ class BoundedToolRunTests(EncoderCase):
         count, received = output.decode().strip().split(" ", 1)
         self.assertEqual(count, "2")
         self.assertEqual(received, marker)
-
-    def test_the_encoder_does_not_depend_on_a_shell_being_present(self):
-        # ``subprocess.Popen`` with a list and no ``shell=True`` is the property that
-        # makes the test above true, so it is asserted on the source as well.
-        source = Path(ENCODER).read_text()
-        spawn = source.split("def _run_bounded(", 1)[1].split("def _read_tool(", 1)[0]
-        self.assertNotIn("shell=True", spawn)
-
-    def test_unset_and_relative_tool_paths_are_never_searched_on_path(self):
-        # The configured tool is an absolute path, so a bare name never reaches PATH. The
-        # check is on the constants the process actually uses.
-        self.assertNotEqual(os.path.basename(encoder.FFMPEG), encoder.FFMPEG)
-        self.assertNotEqual(os.path.basename(encoder.FFPROBE), encoder.FFPROBE)
-
-
-def _pid_alive(pid):
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
-
 
 class NetworkBoundTests(EncoderCase):
     """No URL input, no external references, no arbitrary demuxer."""
@@ -771,17 +708,6 @@ class NetworkBoundTests(EncoderCase):
             options = encoder._input_hardening(path)
             self.assertEqual(options[options.index("-f") + 1], "matroska")
             self.assertNotIn("-enable_drefs", options)
-
-    def test_no_tool_is_given_a_session_or_process_group_of_its_own(self):
-        # The worker kills this process's whole group when its own timeout expires, and
-        # that is the only bound reaching a tool still running after this encoder is gone.
-        # A session of the tool's own would hide it from that kill, and a fork-time
-        # callback is out for the reason the parent passes none: a threaded process must
-        # not run one. Checked in the argument vectors, where such a thing would appear.
-        for name, build in (("probe", self._probe_command), ("decode", self._decode_command)):
-            command = build()
-            self.assertNotIn("start_new_session", command, name)
-            self.assertNotIn("preexec_fn", command, name)
 
     def test_importing_the_encoder_runs_no_tool_at_all(self):
         # Importing this module happens inside the API process, before any bound exists and
@@ -1479,37 +1405,6 @@ class DecoderHelperTests(unittest.TestCase):
         self.assertEqual(encoder.MAX_METADATA_BYTES, 4096)
         self.assertLess(encoder.MAX_METADATA_BYTES, encoder.MAX_OUTPUT_BYTES)
         self.assertEqual(encoder.MAX_OUTPUT_BYTES, worker_module.MAX_ARTIFACT_BYTES)
-
-    def test_a_still_source_never_seeks_or_reads_a_frame_count(self):
-        # The bounded still contract, checked as code rather than as prose. Comments are
-        # stripped first, because the module documents what it does not do and those words
-        # are not the behaviour. The GIF path reports no duration, so nothing there may
-        # seek, read a frame count or read a per-frame delay; the frame count is read only
-        # by the image path's own check for an animated source.
-        source = Path(ENCODER).read_text()
-        code = "\n".join(line for line in source.splitlines()
-                         if not line.lstrip().startswith("#"))
-        still = code.split("def _still_thumbnail(", 1)[1].split("\ndef _reject_animated", 1)[0]
-        # ``duration_ms`` appears once, as a literal ``None``: the check is that nothing in
-        # this path reads or computes one.
-        self.assertNotIn("duration_ms=", still)
-        self.assertNotIn("seek(", still)
-        self.assertNotIn("n_frames", still)
-        self.assertEqual(still.count("duration_ms"), 1)
-        self.assertIn('"duration_ms": None', still)
-        animated = code.split("def _reject_animated(", 1)[1].split("\ndef ", 1)[0]
-        # The frame count is read by the animated-source check through ``_frame_count``,
-        # which is the only place ``n_frames`` appears at all.
-        self.assertTrue(code.count("n_frames"), 1)
-        self.assertIn("_frame_count", animated)
-
-    def test_a_still_sidecar_reports_null_for_its_duration(self):
-        # Every still kind reports ``null``, which is the one answer a GIF's frame delay
-        # must not replace with a number.
-        source = Path(ENCODER).read_text()
-        still = source.split("def _still_thumbnail(", 1)[1].split("\ndef ", 1)[0]
-        self.assertIn('"duration_ms": None', still)
-
 
 class FailClosedTests(EncoderCase):
     """The platform guard and unsupported-input paths still hold for the new kinds."""

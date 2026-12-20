@@ -1,5 +1,5 @@
 #Requires -Version 7.2
-# Windows counterpart of check-project.sh. Omit -Suite for the full check.
+# Windows project checks. Omit -Suite for the full check.
 [CmdletBinding()]
 param(
     [ValidateSet('ui-copy','pc-vitest','tablet-vitest','pc-tsc','tablet-tsc','rust','server','perf','collector')]
@@ -62,7 +62,19 @@ Invoke-LakomicsCheck tablet-vitest $app $env:ComSpec @('/d','/c','npm.cmd','run'
 Invoke-LakomicsCheck pc-tsc $app node @('node_modules/typescript/bin/tsc','--noEmit')
 Invoke-LakomicsCheck tablet-tsc $app node @('node_modules/typescript/bin/tsc','-p','tsconfig.mobile.json','--noEmit')
 Invoke-LakomicsCheck rust (Join-Path $app 'src-tauri') cargo @('test','--workspace','--lib')
-Invoke-LakomicsCheck server $server $python @('-B','-m','unittest','discover','-s','tests','-t','.')
+if (!$Suite -or 'server' -in $Suite) {
+    # The encoder accepts explicit tool paths. Resolve them in the test runner only.
+    $savedFfmpeg = $env:LAKOMICS_FFMPEG
+    $savedFfprobe = $env:LAKOMICS_FFPROBE
+    try {
+        $env:LAKOMICS_FFMPEG ??= (Get-Command ffmpeg.exe -CommandType Application -ErrorAction SilentlyContinue).Source
+        $env:LAKOMICS_FFPROBE ??= (Get-Command ffprobe.exe -CommandType Application -ErrorAction SilentlyContinue).Source
+        Invoke-LakomicsCheck server $server $python @('-X','utf8','-B','-m','unittest','discover','-s','tests','-t','.')
+    } finally {
+        $env:LAKOMICS_FFMPEG = $savedFfmpeg
+        $env:LAKOMICS_FFPROBE = $savedFfprobe
+    }
+}
 Invoke-LakomicsCheck perf $root node @('--test','--test-isolation=none','_tools/app/scripts/native-check/perf.test.mjs','_tools/app/scripts/perf/report.test.mjs')
 Invoke-LakomicsCheck collector (Join-Path $root 'extension-list') $env:ComSpec @('/d','/c','npm.cmd','test')
 $results | Format-Table -AutoSize

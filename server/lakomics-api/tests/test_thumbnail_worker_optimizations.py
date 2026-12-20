@@ -5,12 +5,11 @@ from unittest import mock
 
 import head_cache
 import library_thumbnails as thumbs
-from tests.test_image_thumbnails import Fixture, ASSET_IMAGE, png_bytes, requires_pillow, requires_posix
+from tests.test_image_thumbnails import Fixture, ASSET_IMAGE, png_bytes, requires_pillow
 
 
 class WorkerOptimizationTests(Fixture):
     @requires_pillow
-    @requires_posix
     def test_wake_interrupts_idle_wait_without_changing_poll_interval(self):
         worker = self.worker(poll_seconds=60)
         waiting, finished = threading.Event(), threading.Event()
@@ -39,7 +38,6 @@ class WorkerOptimizationTests(Fixture):
         self.assertIsNotNone(self.thumbnail_key(ASSET_IMAGE))
 
     @requires_pillow
-    @requires_posix
     def test_publishing_derived_bytes_invalidates_previous_ticket_metadata(self):
         digest = self.seed(ASSET_IMAGE, png_bytes())
         worker = self.worker()

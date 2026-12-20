@@ -19,14 +19,14 @@ Shape of the contract
   is not visible, committed, missing-thumbnail media, and it preserves a terminal
   failure unless the caller passes ``retry_terminal=True`` with a reason.
 * :class:`ImageThumbnailWorker` owns one daemon thread that polls, claims one job at a
-  time and never runs more than one encode concurrently. A cross-process ``fcntl``
+  time and never runs more than one encode concurrently. A cross-process Windows
   advisory lock keeps a second API process from processing the same queue.
 
 Safety rules enforced here, in order of how they fail
 -----------------------------------------------------
 
 * *Nothing is decoded in the API process.* The child is the only place Pillow exists,
-  and it is bounded by wall clock, CPU time, address space and priority.
+  and it is bounded by wall clock, CPU time, memory and priority.
 * *Originals are never replaced.* The derived key is content-addressed
   (the encoded thumbnail byte digest), distinct from
   legacy ``library/{asset_id}/...`` keys, and it can be shared by identical content.
@@ -49,8 +49,8 @@ import contextlib
 import hashlib
 import json
 import logging
+import msvcrt
 import os
-import signal
 import sqlite3
 import subprocess
 import sys
@@ -103,11 +103,8 @@ DOWNLOAD_TIMEOUT_SECONDS = 60.0
 #: may take 60 s more, so videos get 180 s (about 1.4 MB/s for a full 256 MiB clip).
 VIDEO_DOWNLOAD_TIMEOUT_SECONDS = 180.0
 
-#: Child-process wall-clock bound. The child applies its own CPU, address-space and
-#: priority limits, so this is the only bound the parent must supply — it is the one
-#: that cannot be self-applied. Nothing else is passed to the child: a ``preexec_fn``
-#: callback would run between fork and exec in a threaded process and is a documented
-#: deadlock risk, so it is deliberately not used.
+#: The parent enforces the wall clock and starts the child at low priority.
+#: The child's Windows job limits total CPU time and committed memory.
 ENCODE_TIMEOUT_SECONDS = 20.0
 #: A video run may probe (6 s) and decode twice (20 s each, the first-frame fallback)
 #: at low priority on the 1 vCPU host, so its outer bound is wider.
@@ -306,23 +303,11 @@ class _TransientError(Exception):
 
 
 class _WorkerLock:
-    """One cross-process worker lock, held for the lifetime of the thread.
-
-    The database lease below already prevents two workers from *processing* the same
-    job; this lock prevents a second worker from polling that queue at all, so an
-    accidental double start costs nothing instead of doubling encoder load on a
-    1 vCPU host.
-
-    ``fcntl`` advisory locking is the Linux mechanism. It is unavailable on Windows,
-    where ``msvcrt.locking`` is the equivalent; both are used when present, and when
-    neither is importable the worker reports itself unavailable and processes nothing,
-    which fails closed rather than running unlocked.
-    """
+    """Hold an exclusive byte-range lock while the thread polls the queue."""
 
     def __init__(self, path: str):
         self.path = path
         self._handle = None
-        self._kind = None
 
     def acquire(self) -> bool:
         if self._handle is not None:
@@ -332,41 +317,18 @@ class _WorkerLock:
         except OSError:
             return False
         try:
-            try:
-                import fcntl
-            except ImportError:
-                import msvcrt  # type: ignore[import-not-found]
-                handle.seek(0)
-                handle.write(b"\0")
-                handle.flush()
-                handle.seek(0)
-                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-                self._kind = "msvcrt"
-            else:
-                fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                self._kind = "fcntl"
-        except (OSError, ImportError):
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
             handle.close()
             return False
         self._handle = handle
         return True
 
     def release(self) -> None:
-        handle, kind = self._handle, self._kind
-        self._handle = self._kind = None
-        if handle is None:
-            return
-        try:
-            if kind == "fcntl":
-                import fcntl
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
-            elif kind == "msvcrt":
-                import msvcrt  # type: ignore[import-not-found]
-                handle.seek(0)
-                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
-        except (OSError, ImportError):
-            pass
-        handle.close()
+        if self._handle is not None:
+            self._handle.close()  # Releases the range even after a worker error.
+            self._handle = None
 
 
 #: Exit codes the encoder documents. Anything else is a transient process failure.
@@ -739,22 +701,15 @@ class ImageThumbnailWorker:
             raise _TerminalError(E_TERMINAL["sourceDigestMismatch"])
 
     def _encode(self, asset_id, source, output, kind=IMAGE_KIND, max_edge=None):
-        """Bound the entire encoder/tool process group, including a crashed supervisor.
-
-        Resource limits are applied after exec by the child, never by a threaded
-        preexec_fn. Windows fails closed because this worker needs POSIX limits and
-        process-group cleanup; other application paths remain portable.
-        """
+        """The encoder joins a private Windows job before starting a decoder."""
         self._check_stop()
-        if os.name != "posix":
-            raise _TerminalError(E_TERMINAL["encodeUnsupportedPlatform"])
         command = [sys.executable, self.encoder_script, source, output, kind]
         if max_edge is not None:
             command.append(str(int(max_edge)))
         process = None
         try:
             process = subprocess.Popen(
-                command, start_new_session=True,
+                command, creationflags=subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS,
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 stdin=subprocess.DEVNULL)
             deadline = time.monotonic() + (
@@ -776,10 +731,10 @@ class ImageThumbnailWorker:
             raise _TransientError(E_RETRY["encodeFailed"])
         finally:
             if process is not None:
-                # The leader may have exited but left a tool behind. Always address
-                # the session's original group id, not getpgid(a now-reaped leader).
-                with contextlib.suppress(ProcessLookupError):
-                    os.killpg(process.pid, signal.SIGKILL)
+                # The encoder owns the only job handle. Exiting closes it
+                # and Windows terminates any tools left in that job.
+                if process.poll() is None:
+                    process.kill()
                 process.wait(timeout=1)
         if code == 0:
             return
