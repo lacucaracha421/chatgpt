@@ -21,6 +21,39 @@ pub(super) async fn work_editor_check(app: &Trial, folder: &std::path::Path) {
         assert_eq!(ui.get_page(), "new");
         act("close", "");
     }
+    act("new", "game");
+    act("manual", "");
+    ui.set_draft_name("별을 따라서".into());
+    act("submit", "");
+    wait_for(app, "game created", || !ui.get_busy()).await;
+    edit("platforms", "Switch · PS5");
+    edit("myScore", "4.5");
+    act("submit", "");
+    wait_for(app, "game metadata", || !ui.get_busy()).await;
+    act("tab", "record");
+    wait_for(app, "personal record", || !ui.get_busy()).await;
+    let marked = |key: &str| ui.get_items().iter().any(|f| f.key == key && f.marked);
+    for key in [
+        "status:playing",
+        "ownedPlatform:PC",
+        "ownedPlatform:PS5",
+        "status:",
+    ] {
+        act("pick", key);
+        wait_for(app, "personal edit", || !ui.get_busy()).await;
+        assert!(marked(key), "{} {}", key, ui.get_notice());
+    }
+    act("close", "");
+    let db = rusqlite::Connection::open(folder.join("asset-edits/library.sqlite")).unwrap();
+    let game:String=db.query_row("SELECT id FROM collections WHERE name='별을 따라서' AND platforms='Switch · PS5' AND my_score=4.5",[],|r|r.get(0)).unwrap();
+    act("open", &game);
+    wait_for(app, "reopen game", || !ui.get_busy()).await;
+    act("tab", "record");
+    wait_for(app, "reopen game record", || !ui.get_busy()).await;
+    assert!(marked("ownedPlatform:PS5") && marked("status:"));
+    capture(app, &folder.join("work-record.jpg"));
+    act("close", "");
+    drop(db);
     act("new", "manga");
     crate::work_editor::check_suggestions(&ui);
     capture(app, &folder.join("work-registration.jpg"));

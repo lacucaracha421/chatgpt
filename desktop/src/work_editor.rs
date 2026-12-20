@@ -111,6 +111,9 @@ impl State {
             return;
         }
         let mut tabs = vec![("info", "작품 정보")];
+        if !self.id().is_empty() {
+            tabs.push(("record", "내 기록"));
+        }
         if self.kind() == "manga" && !self.id().is_empty() {
             tabs.push(("books", "소장·발매"));
         }
@@ -142,6 +145,63 @@ impl State {
         } else {
             text(&self.work["name"]).into()
         });
+    }
+    fn record(&self, ui: &WorkEdit, record: &Value) {
+        let (label, choices): (&str, &[(&str, &str)]) = match self.kind() {
+            "game" => (
+                "플레이",
+                &[
+                    ("done", "다 함"),
+                    ("playing", "하는 중"),
+                    ("unplayed", "안 함"),
+                ],
+            ),
+            "manga" => (
+                "수집",
+                &[("collecting", "모으는 중"), ("complete", "다 모음")],
+            ),
+            "av" => ("시청", &[("watched", "다 봄"), ("unwatched", "안 봄")]),
+            _ => (
+                "시청",
+                &[
+                    ("watched", "다 봄"),
+                    ("watching", "보는 중"),
+                    ("unwatched", "안 봄"),
+                ],
+            ),
+        };
+        let mut rows = vec![row("section", label, "")];
+        let mut add = |field: &str, key: &str, label: &str| {
+            rows.push(WorkEntry {
+                marked: text(&record[field]) == key,
+                ..row(&format!("{field}:{key}"), label, "")
+            });
+        };
+        add("status", "", "미입력");
+        for &(key, title) in choices {
+            add("status", key, title);
+        }
+        if self.kind() == "game" {
+            let current = text(&record["ownedPlatform"]);
+            let platforms = ["Switch", "Switch 2", "PS4", "PS5", "PC"];
+            let title = if current.is_empty() || platforms.contains(&current) {
+                "소유 기기".to_owned()
+            } else {
+                format!("소유 기기 · {current}")
+            };
+            rows.push(row("section", &title, ""));
+            for key in std::iter::once("").chain(platforms) {
+                rows.push(WorkEntry {
+                    marked: current == key,
+                    ..row(
+                        &format!("ownedPlatform:{key}"),
+                        if key.is_empty() { "미입력" } else { key },
+                        "",
+                    )
+                });
+            }
+        }
+        show(ui, "record", "내 기록", "", rows);
     }
     fn info(&mut self, ui: &WorkEdit) {
         self.nav(ui, "info");
@@ -313,7 +373,13 @@ impl State {
                 && ui.get_docked()
                 && matches!(
                     page.as_str(),
-                    "books" | "assets" | "favorites" | "presentation" | "connections" | "more"
+                    "books"
+                        | "assets"
+                        | "favorites"
+                        | "presentation"
+                        | "connections"
+                        | "more"
+                        | "record"
                 )
             || op == "back" && self.settings && page == "keys"
             || op == "back" && matches!(page.as_str(), "new" | "info" | "asset-picker" | "loading")
@@ -437,6 +503,18 @@ impl State {
         if page == "new" {
             return self.draft_action(&ui, op, arg);
         }
+        if page == "record" && op == "pick" {
+            if !ui.get_items().iter().any(|f| f.key == arg && !f.marked) {
+                return Ok(None);
+            }
+            if let Some((field, value)) = arg.split_once(':') {
+                return call(
+                    "set-record",
+                    json!({"field":field, "value":(!value.is_empty()).then_some(value)}),
+                );
+            }
+            return Ok(None);
+        }
         if page == "info" && op == "pick" && arg == "retry-kakao" && self.retry.is_object() {
             self.nav(&ui, "provider");
             return call("apply", self.retry.clone());
@@ -481,6 +559,7 @@ impl State {
         self.nav(ui, target);
         match target {
             "info" => self.info(ui),
+            "record" if !self.id().is_empty() => return call("record", Value::Null),
             "presentation" => self.presentation(ui),
             "trash" => show(ui, "trash", "휴지통", "", vec![]),
             "more" => {
@@ -543,6 +622,14 @@ impl State {
                     }
                 }
                 ui.set_notice(text(&v["notice"]).into());
+                Ok(None)
+            }
+            "record" | "set-record" => {
+                self.record(ui, &v);
+                if op == "set-record" {
+                    self.saved = true;
+                    ui.set_notice("저장 완료".into());
+                }
                 Ok(None)
             }
             "open" | "save" | "showcase" => {

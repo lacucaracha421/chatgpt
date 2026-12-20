@@ -30,6 +30,10 @@ export component WorkNavigation inherits Rectangle {
                 label:"개요"; active:root.current=="overview"; enabled:root.available;
                 trigger=>{if !self.active {root.choose("overview");}}
             }
+            WorkTab {
+                label:"내 기록"; active:root.current=="record"; enabled:root.available;
+                trigger=>{root.choose("record");}
+            }
             if root.links: WorkTab {
                 label:"에셋"; active:root.current=="assets"; enabled:root.available;
                 trigger=>{root.choose("assets");}

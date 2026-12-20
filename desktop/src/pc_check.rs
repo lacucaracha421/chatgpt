@@ -81,6 +81,13 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert_eq!(app.get_previews().row_data(2).unwrap().size().width, 0);
         assert_eq!(app.get_thumb_decodes(), 83);
         #[cfg(feature = "home-account")]
+        if std::env::var_os("LAKOMICS_CHECK_WORKS").is_some() {
+            catalog_edits(app, &folder).await;
+            std::fs::write(folder.join("complete.txt"), "PC trial completed\n").unwrap();
+            app.hide().unwrap();
+            return;
+        }
+        #[cfg(feature = "home-account")]
         if std::env::var_os("LAKOMICS_CHECK_MANGA_EDITS").is_some() {
             manga::run(app, &folder).await;
             std::fs::write(folder.join("complete.txt"), "PC trial completed\n").unwrap();
@@ -623,6 +630,10 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
     .await;
     app.set_allow_asset_edit(true);
     wait_for(app, "folders", || app.get_folders_ready()).await;
+    if std::env::var_os("LAKOMICS_CHECK_WORKS").is_some() {
+        work_editor_check(app, folder).await;
+        return;
+    }
     let folders = || {
         app.get_folders()
             .iter()

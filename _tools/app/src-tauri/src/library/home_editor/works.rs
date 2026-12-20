@@ -103,6 +103,22 @@ impl MemoEditor {
                     serde_json::from_value(work).map_err(|_| "작품 정보 확인 필요")?;
                 Ok(json!(db.update_collection(id, request).map_err(failure)?))
             }
+            "record" => Ok(json!(db.collection_work_record(id).map_err(failure)?)),
+            "set-record" => {
+                use crate::library::collection_pc::WorkRecordEdit;
+                // Keep the existing field-scoped replica write and status validation.
+                let edit: WorkRecordEdit =
+                    serde_json::from_value(input).map_err(|_| "기록 항목 확인 필요")?;
+                if !matches!(
+                    edit,
+                    WorkRecordEdit::Status { .. } | WorkRecordEdit::OwnedPlatform { .. }
+                ) {
+                    return Err("기록 항목 확인 필요");
+                }
+                Ok(json!(db
+                    .save_collection_work_record(id, edit)
+                    .map_err(failure)?))
+            }
             "showcase" => Ok(json!(db
                 .set_collection_showcase(id, input.as_bool().ok_or("전시 상태 확인 필요")?)
                 .map_err(failure)?)),

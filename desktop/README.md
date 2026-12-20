@@ -31,6 +31,9 @@ Rebuild the native binary once when required. Reuse existing fixtures and
 results for unchanged behavior. For shared changes and releases, follow the
 [repository verification policy](../AGENTS.md#verification) alongside these checks.
 
+Set `LAKOMICS_CHECK_WORKS=1` for the collection editor and shelf checks
+within `--pc-check`. They use an isolated catalog with generated works and media.
+
 Set `LAKOMICS_CHECK_MANGA_EDITS=1` for a focused `--pc-check` with a
 generated offline catalog. It checks hidden categories, blocked tags and
 access to temporarily revealed editions, saved representatives and sidebar
@@ -462,6 +465,10 @@ match a half-star score exactly, select 미평가 for unrated works, or choose
 전체 to clear the filter. The view settings stay with each type for the session. Films use flat posters. AV has a
 separate shelf and stays out of Home and general search.
 Leaving the AV shelf for another workspace resets the category to games.
+Open 내 기록 in an existing work to update the play, viewing or collecting
+status. A game can also record its owned device separately from the release
+platforms. Choose 미입력 to clear either field. Each click saves one field.
+
 The sidebar shows counts by type and opens 발매 캘린더 without leaving
 the shelf. Select 쇼케이스 in the sidebar (in 보기 when collapsed) to see
 only exhibited works of the current type in their saved order. The wall
