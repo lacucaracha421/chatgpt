@@ -28,6 +28,7 @@ pub struct SeriesEntry {
     pub name: String,
     pub group_id: String,
     pub is_group: bool,
+    pub group_revision: i64,
     pub extras: bool,
     pub enabled: bool,
     pub manual: bool,
@@ -317,12 +318,13 @@ fn load(
         )?
         .query_map([id], |row| row.get(0))?
         .collect::<rusqlite::Result<_>>()?;
-    let mut groups = db.prepare("SELECT id,name FROM character_groups WHERE series_id=?1 ORDER BY position IS NULL,position,name,id")?;
+    let mut groups = db.prepare("SELECT id,name,revision FROM character_groups WHERE series_id=?1 ORDER BY position IS NULL,position,name,id")?;
     for row in groups.query_map([id], |r| {
         Ok(SeriesEntry {
             id: r.get(0)?,
             name: r.get(1)?,
             is_group: true,
+            group_revision: r.get(2)?,
             ..Default::default()
         })
     })? {
@@ -474,6 +476,7 @@ fn shelf(data: &Series, ranked: bool) -> Series {
             name: item.name.clone(),
             group_id: item.group_id.clone(),
             is_group: item.is_group,
+            group_revision: item.group_revision,
             extras: item.extras,
             count: if ranked { item.count } else { -1 },
             ..Default::default()

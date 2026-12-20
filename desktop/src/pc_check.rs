@@ -1821,7 +1821,16 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     capture(app, &folder.join("series-add.jpg"));
     click(823., 104.);
     assert_eq!(hub.get_dialog(), "group-create");
-    save(app, "group-create", "", "주인공").await;
+    let group_ready_after_save = || {
+        !hub.get_saving()
+            && hub.get_dialog().is_empty()
+            && !app.get_loading()
+            && !app.get_series_loading()
+            && app.get_folders_ready()
+    };
+    commit(app, "주인공");
+    press(app, Key::Return);
+    wait_for(app, "empty group", group_ready_after_save).await;
     let group = hub.get_groups().row_data(0).unwrap();
     // Before a first member joins, the bucket is the group's only destination.
     app.invoke_open_find();
@@ -1952,6 +1961,43 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     let next = hub.get_members().iter().find(|m| m.name == "바다").unwrap();
     hub.invoke_manage(next.clone());
     save(app, "group-add", &next.id, &group.id).await;
+    let actions = app.global::<super::AssetActions>();
+    assert!(actions.get_can_undo() && actions.get_undo_ids().row_count() == 0);
+    capture(app, &folder.join("group-undo.jpg"));
+    actions.invoke_undo();
+    wait_for(app, "undo join", group_ready_after_save).await;
+    let grouped = || {
+        hub.get_members()
+            .iter()
+            .filter(|r| r.group_id == group.id)
+            .map(|r| r.id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(grouped(), [first.id.clone()]);
+    assert!(!actions.get_can_undo());
+    save(app, "group-add", &next.id, &group.id).await;
+    let order = grouped();
+    assert_eq!(order, [first.id.clone(), next.id.clone()]);
+    save(app, "group-remove", &first.id, &group.id).await;
+    assert_eq!(grouped(), [next.id.clone()]);
+    actions.invoke_undo();
+    wait_for(app, "restore first member", group_ready_after_save).await;
+    assert_eq!(grouped(), order);
+    save(app, "group-remove", &next.id, &group.id).await;
+    review_db
+        .execute(
+            "UPDATE character_groups SET revision=revision+1 WHERE id=?1",
+            [group.id.as_str()],
+        )
+        .unwrap();
+    actions.invoke_undo();
+    wait_for(app, "reject changed group", || {
+        !hub.get_saving() && actions.get_message().contains("목록이 변경")
+    })
+    .await;
+    assert_eq!(grouped(), [first.id.clone()]);
+    save(app, "group-add", &next.id, &group.id).await;
+    println!("Undo joins, restore prior member order and reject updated group passed");
     hub.invoke_select("all".into(), "".into());
     wait_for(app, "two member cover", || {
         !app.get_loading()
@@ -1971,6 +2017,73 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
         2
     );
     capture(app, &folder.join("series-group.jpg"));
+
+    let edit_group = |id: &str| {
+        let card = hub.get_cards().iter().find(|r| r.id == id).unwrap();
+        hub.invoke_manage(card);
+        assert_eq!(hub.get_dialog(), "group");
+    };
+    let toggle_pair = || {
+        for id in [&first.id, &next.id] {
+            let i = hub
+                .get_group_choices()
+                .iter()
+                .position(|r| r.id == *id)
+                .unwrap();
+            hub.invoke_toggle_member(i as i32);
+        }
+    };
+    // Unchecking the last members keeps this group's separate Extras bucket.
+    edit_group(group.id.as_str());
+    assert_eq!(hub.get_group_count(), 2);
+    toggle_pair();
+    assert_eq!(hub.get_group_count(), 0);
+    press(app, Key::Return);
+    wait_for(app, "remove both members", group_ready_after_save).await;
+    assert!(hub.get_members().iter().all(|r| r.group_id.is_empty()));
+    assert!(hub.get_groups().iter().any(|r| r.id == group.id));
+    hub.invoke_ask("group-create".into());
+    delay(50).await;
+    commit(app, "임시 그룹");
+    toggle_pair();
+    assert_eq!(hub.get_group_count(), 2);
+    capture(app, &folder.join("group-create-members.jpg"));
+    press(app, Key::Return);
+    wait_for(app, "create populated group", group_ready_after_save).await;
+    let temporary = hub
+        .get_groups()
+        .iter()
+        .find(|r| r.name == "임시 그룹")
+        .unwrap();
+    assert_eq!(
+        hub.get_members()
+            .iter()
+            .filter(|r| r.group_id == temporary.id)
+            .count(),
+        2
+    );
+    edit_group(group.id.as_str());
+    assert_eq!(hub.get_group_choices().row_count(), 0);
+    hub.invoke_close();
+    edit_group(temporary.id.as_str());
+    hub.invoke_ask("group-delete".into());
+    save(app, "group-delete", temporary.id.as_str(), "").await;
+    edit_group(group.id.as_str());
+    delay(50).await;
+    toggle_pair();
+    capture(app, &folder.join("group-edit-members.jpg"));
+    press(app, Key::Return);
+    wait_for(app, "edit members without renaming", group_ready_after_save).await;
+    assert_eq!(
+        hub.get_members()
+            .iter()
+            .filter(|r| r.group_id == group.id)
+            .count(),
+        2
+    );
+    println!(
+        "Group creation, member editing, Extras retention and exclusion of other groups passed"
+    );
     // One new photo, two possible identities. Switching the selected person
     // and holding the whole photo must leave both decisions pending.
     let photo: String = review_db

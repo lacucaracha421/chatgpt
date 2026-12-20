@@ -10,6 +10,7 @@ use crate::library::{
 };
 use serde::Deserialize;
 use serde_json::json;
+mod groups;
 mod references;
 
 pub(super) fn runtime() -> Result<crate::library::character_worker::RuntimeConfig> {
@@ -220,7 +221,25 @@ fn apply(lib: &Library, op: &str, series: &str, id: &str, value: &str) -> Result
             )?;
             "캐릭터 순서 저장 완료"
         }
-        "group-create" | "group-delete" | "group-rename" | "group-add" | "group-remove" => {
+        "group-save" => {
+            let draft: GroupDraft = serde_json::from_str(value)?;
+            if draft.delete
+                || draft.id.as_deref().unwrap_or_default() != id
+                || draft.series_id != series
+            {
+                return Err(Error::Stale);
+            }
+            if draft.id.is_none() && draft.target_ids.is_empty() {
+                lib.create_character_extras_group(series, &draft.name)?;
+            } else {
+                lib.save_character_group(draft)?;
+            }
+            "그룹 저장 완료"
+        }
+        "group-add" | "group-remove" | "group-undo" => {
+            return groups::transfer(lib, series, op, id, value)
+        }
+        "group-create" | "group-delete" | "group-rename" => {
             change_group(lib, op, series, id, value)?;
             "그룹 변경 완료"
         }
@@ -250,24 +269,13 @@ fn change_group(lib: &Library, op: &str, series: &str, id: &str, value: &str) ->
             delete: false,
         });
     }
-    let group_id = if matches!(op, "group-add" | "group-remove") {
-        value
-    } else {
-        id
-    };
     let mut group = lib
         .character_groups(series)?
         .into_iter()
-        .find(|g| g.id == group_id)
+        .find(|g| g.id == id)
         .ok_or(Error::Stale)?;
     match op {
         "group-rename" => group.name = value.into(),
-        "group-add" if !group.target_ids.iter().any(|target| target == id) => {
-            group.target_ids.push(id.into())
-        }
-        "group-remove" if group.target_ids.iter().any(|target| target == id) => {
-            group.target_ids.retain(|target| target != id)
-        }
         "group-delete" => (),
         _ => return Err(Error::Stale),
     }

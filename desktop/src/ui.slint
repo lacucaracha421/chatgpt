@@ -1123,6 +1123,7 @@ export component Trial inherits Window {
         AssetActions.cancel();
         AssetActions.message = "";
         AssetActions.undo-ids = [];
+        AssetActions.group-undo = "";
         dismiss-find();
         cancel-peek();
         menu-index = -1;
@@ -1263,6 +1264,7 @@ export component Trial inherits Window {
     public function cleanup-changed() {
         changed-assets = true;
         AssetActions.undo-ids = [];
+        AssetActions.group-undo = "";
         AssetActions.message = "";
         folders-ready = false;
     }
@@ -2316,12 +2318,13 @@ export component Trial inherits Window {
     if !root.private-mode: TransferLayer { privacy => {root.toggle-privacy();} }
     if AssetActions.message != "" && !Transfer.open && Management.op == "" && !root.private-mode && !root.comics-open && !root.home-open && !root.works-open: Rectangle {
         x: (parent.width - self.width)/2; y: parent.height - 142px;
-        width: toast.preferred-width + (AssetActions.undo-ids.length > 0 ? 110px : 36px); height: 38px;
+        width: toast.preferred-width + (AssetActions.can-undo ? 110px : 36px); height: 38px;
         background: Graphite.control; border-radius: Graphite.dialog-radius;
         TouchArea {}
-        if AssetActions.undo-ids.length > 0: Action {
+        if AssetActions.can-undo: Action {
             x:parent.width - 80px; width:74px; height:30px;
-            enabled: !root.loading && root.current < 0 && AssetActions.op == "";
+            enabled: !root.loading && root.current < 0 && AssetActions.op == "" &&
+                (AssetActions.group-undo=="" || (SeriesHub.editable && !root.series-loading && !SeriesHub.saving && SeriesHub.dialog==""));
             active:true; label:"되돌리기"; trigger => {AssetActions.undo();}
             shortcut(e) => {root.nav-key(e)}
         }

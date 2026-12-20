@@ -66,9 +66,88 @@ struct State {
     proposals: Vec<tags::Proposal>,
     hidden: bool,
     postponed: std::collections::HashSet<String>,
+    group_edit: Option<GroupEdit>,
+}
+
+struct GroupEdit {
+    owner: String,
+    id: String,
+    revision: Option<i64>,
+    original: Vec<bool>,
 }
 
 type Shared = Rc<RefCell<State>>;
+
+fn group_editor(app: &Trial, shared: &Shared) {
+    let state = shared.clone();
+    let weak = app.as_weak();
+    app.global::<SeriesHub>().on_choose_members(move |id| {
+        let app = weak.unwrap();
+        let ui = app.global::<SeriesHub>();
+        let mut st = state.borrow_mut();
+        let revision = st
+            .data
+            .entries
+            .iter()
+            .find(|e| e.is_group && e.id == id.as_str())
+            .map(|e| e.group_revision);
+        let choices = st
+            .data
+            .entries
+            .iter()
+            .filter(|e| {
+                !e.is_group && !e.extras && (e.group_id.is_empty() || e.group_id == id.as_str())
+            })
+            .map(|e| SeriesOption {
+                name: e.name.as_str().into(),
+                id: e.id.as_str().into(),
+                checked: !e.group_id.is_empty(),
+                ..Default::default()
+            })
+            .collect::<Vec<_>>();
+        let original: Vec<_> = choices.iter().map(|v| v.checked).collect();
+        ui.set_group_count(original.iter().filter(|&&v| v).count() as i32);
+        ui.set_group_changed(false);
+        ui.set_group_choices(ModelRc::new(VecModel::from(choices)));
+        st.group_edit = Some(GroupEdit {
+            owner: st.owner.clone(),
+            id: id.to_string(),
+            revision,
+            original,
+        });
+    });
+    let state = shared.clone();
+    let weak = app.as_weak();
+    app.global::<SeriesHub>().on_toggle_member(move |i| {
+        let app = weak.unwrap();
+        let ui = app.global::<SeriesHub>();
+        if ui.get_saving()
+            || !ui.get_editable()
+            || app.get_private_mode()
+            || app.get_safe_only()
+            || !matches!(ui.get_dialog().as_str(), "group" | "group-create")
+        {
+            return;
+        }
+        let st = state.borrow();
+        let Some(draft) = &st.group_edit else {
+            return;
+        };
+        let choices = ui.get_group_choices();
+        let Some(mut row) = choices.row_data(i as usize) else {
+            return;
+        };
+        row.checked = !row.checked;
+        ui.set_group_count(ui.get_group_count() + if row.checked { 1 } else { -1 });
+        choices.set_row_data(i as usize, row);
+        ui.set_group_changed(
+            choices
+                .iter()
+                .map(|r| r.checked)
+                .ne(draft.original.iter().copied()),
+        );
+    });
+}
 
 fn options(app: &Trial) {
     let ui = app.global::<SeriesHub>();
@@ -353,6 +432,11 @@ fn sync(app: &Trial, library: &Rc<Library>, shared: &Shared) -> SharedString {
     st.proposals.clear();
     ui.set_proposal_count(0);
     if !same {
+        let actions = app.global::<AssetActions>();
+        if !actions.get_group_undo().is_empty() {
+            actions.set_group_undo(Default::default());
+            actions.set_message(Default::default());
+        }
         st.hidden = false;
         st.postponed.clear();
         ui.set_postponed(0);
@@ -602,6 +686,33 @@ fn apply(app: &Trial, library: &Library, state: Shared, op: String, id: String, 
         && ui.get_filter() == "excluded"
         && st.selection.len() as i32 == ui.get_excluded();
     let payload = match op.as_str() {
+        "group-save" => {
+            let Some(draft) = &st.group_edit else {
+                return;
+            };
+            if series != draft.owner
+                || id != draft.id
+                || (!id.is_empty() && draft.revision.is_none())
+                || !matches!(ui.get_dialog().as_str(), "group" | "group-create")
+            {
+                ui.set_problem("그룹 정보 변경됨 · 다시 열기".into());
+                return;
+            }
+            let selected = ui
+                .get_group_choices()
+                .iter()
+                .filter(|r| r.checked)
+                .map(|r| r.id.to_string())
+                .collect::<Vec<_>>();
+            serde_json::json!({
+                "id":(!id.is_empty()).then_some(&id),
+                "seriesId":series,
+                "expectedRevision":draft.revision,
+                "name":value.trim(),
+                "targetIds":selected,
+            })
+            .to_string()
+        }
         "reinforce-undo" | "reinforce-ack" => {
             if ui.get_dialog() != "recommend"
                 || ui.get_target().id.as_str() != id
@@ -714,7 +825,7 @@ fn apply(app: &Trial, library: &Library, state: Shared, op: String, id: String, 
             app.invoke_finish_asset_command();
             if op == "register" {
                 app.invoke_request_folders();
-                app.invoke_visit(2, series.into(), ui.get_register_name());
+                app.invoke_visit(2, series.as_str().into(), ui.get_register_name());
             } else {
                 if last_excluded {
                     ui.set_filter("unclassified".into());
@@ -726,7 +837,18 @@ fn apply(app: &Trial, library: &Library, state: Shared, op: String, id: String, 
                 }
                 app.invoke_reload_assets();
             }
-            notify(&app, &result, vec![]);
+            if matches!(op.as_str(), "group-add" | "group-remove") {
+                if series == app.get_series_id().as_str() {
+                    let message = if op == "group-add" {
+                        "그룹에 넣음"
+                    } else {
+                        "그룹에서 뺌"
+                    };
+                    super::notice(&app, message, Vec::new(), result);
+                }
+            } else {
+                notify(&app, &result, vec![]);
+            }
         },
     );
 }
@@ -735,6 +857,7 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::galle
     extras::attach(app, library.clone());
     let shared = Shared::default();
     tags::attach(app, library.clone(), shared.clone());
+    group_editor(app, &shared);
     let ui = app.global::<SeriesHub>();
     ui.on_number(|n| {
         let mut digits = n.to_string();

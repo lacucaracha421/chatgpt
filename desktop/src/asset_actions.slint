@@ -45,6 +45,8 @@ export global AssetActions {
     callback cancel();
     callback undo();
     in-out property <[string]> undo-ids;
+    in-out property <string> group-undo;
+    out property <bool> can-undo:undo-ids.length>0 || group-undo!="";
     in-out property <int> notice-id;
     pure callback all-liked([int],[bool]) -> bool;
     pure callback source-count([int]) -> int;

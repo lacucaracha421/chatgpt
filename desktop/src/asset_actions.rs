@@ -174,13 +174,22 @@ fn dismiss(app: &Trial, state: &Shared) {
 }
 
 pub(crate) fn notify(app: &Trial, message: &str, undo: Vec<String>) {
+    notice(app, message, undo, String::new());
+}
+
+fn notice(app: &Trial, message: &str, undo: Vec<String>, group_undo: String) {
     if app.get_private_mode() {
         return;
     }
     let ui = app.global::<AssetActions>();
     ui.set_message(message.into());
     let weak = app.as_weak();
-    let duration = if undo.is_empty() { 2200 } else { 8000 };
+    let duration = if undo.is_empty() && group_undo.is_empty() {
+        2200
+    } else {
+        8000
+    };
+    ui.set_group_undo(group_undo.into());
     let ticket = ui.get_notice_id().wrapping_add(1);
     ui.set_notice_id(ticket);
     ui.set_undo_ids(ModelRc::new(VecModel::from(
@@ -191,6 +200,7 @@ pub(crate) fn notify(app: &Trial, message: &str, undo: Vec<String>) {
             let ui = app.global::<AssetActions>();
             if ui.get_notice_id() == ticket {
                 ui.set_undo_ids(Default::default());
+                ui.set_group_undo(Default::default());
                 ui.set_message(Default::default());
             }
         }
@@ -510,6 +520,7 @@ pub fn attach(
         }
         app.invoke_cancel_peek();
         ui.set_undo_ids(Default::default());
+        ui.set_group_undo(Default::default());
         ui.set_message(Default::default());
         ui.set_count(ids.len() as i32);
         let generation = p.borrow().generation + 1;
@@ -537,6 +548,21 @@ pub fn attach(
             || app.get_current() >= 0
             || !ui.get_op().is_empty()
         {
+            return;
+        }
+        if !ui.get_group_undo().is_empty() {
+            let series = app.global::<crate::SeriesHub>();
+            if series.get_editable()
+                && !series.get_saving()
+                && !app.get_series_loading()
+                && series.get_dialog().is_empty()
+            {
+                series.invoke_submit("group-undo".into(), Default::default(), ui.get_group_undo());
+                if series.get_saving() {
+                    ui.set_message(Default::default());
+                    ui.set_group_undo(Default::default());
+                }
+            }
             return;
         }
         let ids = ui
