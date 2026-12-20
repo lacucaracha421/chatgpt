@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
 mod creation;
+mod editing;
 
 fn optional<'a>(data: &'a Value, key: &str) -> Option<&'a str> {
     data[key].as_str().filter(|s| !s.is_empty())
@@ -239,6 +240,8 @@ fn action(lib: &Library, op: &str, data: &Value) -> Result<Value> {
     match op {
         "choices" => choices(lib, data),
         "creation" => creation::options(lib, data),
+        "edit-draft" => editing::open(lib, data),
+        "edit-character" => editing::save(lib, data),
         "images" => creation::images(lib, data),
         "inspect" => creation::inspect(lib, data),
         "compose" => creation::save(lib, data),
@@ -334,7 +337,7 @@ impl MemoEditor {
             Error::Invalid(reason) => reason,
             Error::Stale | Error::NotFound => "목록이 변경됐습니다. 새로고침 후 다시 선택하십시오.",
             Error::Json(_) => "입력값과 선택 항목 확인 필요",
-            Error::InvalidMessage(_) if matches!(op, "compose" | "promote") => {
+            Error::InvalidMessage(_) if matches!(op, "compose" | "promote" | "edit-character") => {
                 "다른 캐릭터와 공유하는 레퍼런스는 확대 후 인물을 지정하거나 선택을 해제하십시오."
             }
             Error::Worker(_) => "인물 분석 실패 · 인식 환경 및 원본 이미지 확인 필요",

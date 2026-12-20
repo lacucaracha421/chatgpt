@@ -13,6 +13,7 @@ use std::collections::HashSet;
 pub(super) fn options(lib: &Library, data: &Value) -> Result<Value> {
     let series = required(data, "seriesId")?;
     let source = optional(data, "targetId");
+    let editing = optional(data, "editId");
     let ids: Vec<String> = serde_json::from_value(data["assetIds"].clone())?;
     let folders = lib.list_classifications()?;
     let registered = lib.character_series()?;
@@ -34,8 +35,8 @@ pub(super) fn options(lib: &Library, data: &Value) -> Result<Value> {
     let target = source.map(|id| lib.get_character_target(id)).transpose()?;
     let db = lib.connection()?;
     let names = db
-        .prepare("SELECT series_classification_id,display_name FROM character_targets")?
-        .query_map([], |row| {
+        .prepare("SELECT series_classification_id,display_name FROM character_targets WHERE id IS NOT ?1")?
+        .query_map([editing], |row| {
             Ok((row.get::<_, Option<String>>(0)?, row.get::<_, String>(1)?))
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
@@ -48,15 +49,17 @@ pub(super) fn options(lib: &Library, data: &Value) -> Result<Value> {
     let mut query = db.prepare(
         "SELECT a.media_kind, a.content_hash, ac.classification_id,
         EXISTS(SELECT 1 FROM character_relations r JOIN character_targets t ON t.id=r.target_id
-               WHERE r.asset_id=a.id AND t.role='character')
-        OR EXISTS(SELECT 1 FROM character_references WHERE asset_id=a.id)
-        OR EXISTS(SELECT 1 FROM character_learned_references WHERE asset_id=a.id)
+               WHERE r.asset_id=a.id AND t.role='character' AND t.id IS NOT ?2)
+        OR EXISTS(SELECT 1 FROM character_references WHERE asset_id=a.id AND target_id IS NOT ?2)
+        OR EXISTS(SELECT 1 FROM character_learned_references WHERE asset_id=a.id AND target_id IS NOT ?2)
         FROM assets a LEFT JOIN asset_classifications ac ON ac.asset_id=a.id
         WHERE a.id=?1 AND a.status='normal'",
     )?;
     for id in ids {
         let (kind, hash, folder, shared): (String, String, Option<String>, bool) = query
-            .query_row([&id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .query_row(rusqlite::params![&id, editing], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+            })
             .optional()?
             .ok_or(Error::Stale)?;
         let fingerprint =
@@ -99,7 +102,7 @@ pub(super) fn inspect(lib: &Library, data: &Value) -> Result<Value> {
     let row = lib
         .inspect_character_reference_regions(
             required(data, "seriesId")?,
-            None,
+            optional(data, "editId"),
             &[id.to_owned()],
             &super::super::series::runtime()?,
         )?
@@ -133,7 +136,7 @@ pub(super) fn bindings(lib: &Library, series: &str, data: &Value) -> Result<Regi
     Ok(regions)
 }
 
-fn check_assets(db: &Connection, ids: &[String], data: &Value) -> Result<()> {
+pub(super) fn check_assets(db: &Connection, ids: &[String], data: &Value) -> Result<()> {
     let mut read = db.prepare(
         "SELECT a.content_hash,ac.classification_id FROM assets a
         LEFT JOIN asset_classifications ac ON ac.asset_id=a.id WHERE a.status='normal' AND a.id=?1",
