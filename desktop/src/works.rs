@@ -690,6 +690,7 @@ fn present(
         })
         .collect::<Vec<_>>();
     let mut info = WorkInfo {
+        id: w.id.as_str().into(),
         title: w.title.as_str().into(),
         subtitle: w.subtitle.as_str().into(),
         kind: w.kind.as_str().into(),
@@ -995,6 +996,15 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, cache: Option<previews::Cache>
                     .map(|kind| data.works.iter().filter(|w| in_category(w, kind)).count() as i32);
                 app.set_work_counts(ModelRc::from(Rc::new(VecModel::from(counts.to_vec()))));
                 data.filter(&app);
+                if app.get_work_dialog() {
+                    let id = app.get_work_info().id;
+                    let index = data.filtered.iter().position(|&i| data.works[i].id == id.as_str());
+                    drop(data);
+                    if let Some(i) = index {
+                        app.set_chosen_volume(app.get_work_info().volume_index);
+                        app.invoke_show_work(i as i32, "".into());
+                    }
+                }
             } else {
                 app.set_works_failed(true);
             }

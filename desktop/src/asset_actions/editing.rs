@@ -14,7 +14,7 @@ pub(crate) fn editor(root: Option<PathBuf>, writer: Option<Arc<Editor>>) -> Resu
 }
 
 impl Library {
-    pub(super) fn write<T: Send + 'static>(
+    pub(crate) fn write<T: Send + 'static>(
         &self,
         app: &Trial,
         action: impl FnOnce(&Editor) -> Result<T> + Send + 'static,

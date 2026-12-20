@@ -296,6 +296,8 @@ export component Inspector inherits Rectangle {
     callback copy-source();
     callback open-source();
     callback open-work(string);
+    in property <bool> can-link-work;
+    callback link-work();
 
     private property <bool> multiple: !viewing && !masked && marked-indices.length > 1;
     private property <bool> show-record: true;
@@ -717,8 +719,10 @@ export component Inspector inherits Rectangle {
                 }
                 works := VerticalLayout {
                     y: related.y + related.height; width: parent.width; height: self.preferred-height;
-                    if root.ready && root.facts.works.length > 0: Text {
-                        height:32px; text:"컬렉션"; color:Graphite.ink; font-size:Graphite.label; font-weight:640; vertical-alignment:center;
+                    if root.ready && (root.facts.works.length > 0 || root.can-link-work): HorizontalLayout {
+                        height:36px;
+                        Text {text:"컬렉션"; color:Graphite.ink; font-size:Graphite.label; font-weight:640; vertical-alignment:center;}
+                        if root.can-link-work: Action { width:94px; height:32px; label:"작품 연결"; trigger=>{root.link-work();} }
                     }
                     for work in root.facts.works: VerticalLayout {
                         spacing:4px; padding-bottom:14px;

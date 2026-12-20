@@ -4,7 +4,7 @@ use crate::cloud::client::favorite_characters::{FavoriteCharacters, FavoriteComm
 use crate::library::{credential, error::LibraryError, Library};
 use tauri::State;
 
-fn client(
+pub(crate) fn client(
     library: &Library,
 ) -> Result<
     (

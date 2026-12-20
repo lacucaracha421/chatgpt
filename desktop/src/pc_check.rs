@@ -1,4 +1,8 @@
 //! Check the mixed-media pilot separately from the all-image comparison.
+#[cfg(feature = "home-account")]
+mod work_editor;
+#[cfg(feature = "home-account")]
+use work_editor::work_editor_check;
 use super::{
     bench::delay,
     scenario::{capture, press},
@@ -1101,6 +1105,7 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
         !app.get_loading() && app.get_folders_ready()
     })
     .await;
+    work_editor_check(app, folder).await;
     series_edits(app, folder, second).await;
     if std::env::var_os("LAKOMICS_CHECK_REVIEWS").is_some() {
         return;

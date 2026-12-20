@@ -209,6 +209,7 @@ export component SettingsPage inherits Rectangle {
     in property <string> location;
     in property <[int]> counts;
     in property <bool> writable;
+    callback credentials();
     in property <bool> server-enabled;
     in property <bool> ready;
     in property <[string]> status;
@@ -371,6 +372,14 @@ export component SettingsPage inherits Rectangle {
                         x: parent.width - self.width; y: 240px; width: 114px; height: Graphite.row-height;
                         label: "지금 동기화"; enabled: root.ready; background: self.highlighted ? Graphite.control-hover : Graphite.control;
                         trigger => {root.sync();}
+                    }
+                    if root.writable: Setting {
+                        y: 446px; label: "컬렉션 외부 서비스";
+                        Action {
+                            x:parent.width - self.width; width:114px; height:Graphite.row-height;
+                            label:"API 설정"; icon:"M6 3L11 8L6 13";
+                            trigger=>{root.credentials();}
+                        }
                     }
                     Heading { y: 292px; label: "브라우저 확장프로그램"; }
                     for device[i] in ["태블릿", "PC"]: Setting {

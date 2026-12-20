@@ -123,6 +123,8 @@ export component WorkShelf inherits Rectangle {
     out property <bool> physical: view.mode == ShelfMode.model;
     private property <bool> by-device: true;
     out property <bool> grouped: physical && category == 2 && by-device;
+    in property <bool> editable;
+    callback add();
     private property <[string]> names: ["","만화","게임","영화","AV"];
     private property <[int]> categories: [2,1,3,4];
     private property <length> modes-width: category == 1 ? 186px : 64px;
@@ -307,7 +309,7 @@ export component WorkShelf inherits Rectangle {
             }
         }
         if root.compact: Rectangle {
-            x: 12px; width: min(282px, root.width - (root.category == 4 ? 350px : 274px) - root.modes-width); height: 34px;
+            x: 12px; width: min(282px, root.width - (root.category == 4 || root.editable ? 350px : 274px) - root.modes-width); height: 34px;
             private property <length> step: (self.width - 2px) / root.categories.length;
             SegmentTrack { width: parent.width; }
             for kind[i] in root.categories: Action {
@@ -316,6 +318,12 @@ export component WorkShelf inherits Rectangle {
                 trigger => { if root.category != kind { root.filter(kind); } }
                 shortcut(e) => { root.shortcut(e) }
             }
+        }
+        if root.editable && root.category != 4: Action {
+            x: root.width - root.modes-width - 329px; width: 72px; height: Graphite.tool-height;
+            label: "추가"; enabled: !root.loading && !root.failed;
+            icon: "M8 2V14 M2 8H14";
+            trigger => { root.close-menu(); root.add(); }
         }
         if root.category == 4 && Av.available: Action {
             x: root.width - root.modes-width - 329px; width: 72px; height: Graphite.tool-height;

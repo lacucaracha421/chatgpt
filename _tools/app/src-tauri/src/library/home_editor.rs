@@ -5,6 +5,7 @@ use rusqlite::Connection;
 use std::{path::Path, sync::Arc};
 
 mod artists;
+mod works;
 mod performers;
 pub use performers::PcPerformerSession;
 mod automation;

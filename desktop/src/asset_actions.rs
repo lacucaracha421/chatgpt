@@ -195,7 +195,7 @@ pub(crate) fn notify(app: &Trial, message: &str, undo: Vec<String>) {
     });
 }
 
-struct Library {
+pub(crate) struct Library {
     root: Option<PathBuf>,
     writer: Box<dyn Fn() -> Option<Arc<Editor>>>,
 }
@@ -397,6 +397,7 @@ pub fn attach(
     {
         let get = library.clone();
         crate::performers::attach(app, library.root.clone(), move || (get.writer)());
+        crate::work_editor::attach(app, library.clone());
         let edits = library.clone();
         let weak = app.as_weak();
         app.global::<crate::Comics>().on_persist(move |key, saved| {

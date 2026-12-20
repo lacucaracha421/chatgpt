@@ -21,6 +21,8 @@ import { Graphite } from "graphite.slint";
 import { BookRun, VolumeTile } from "book_shelf.slint";
 import { Av, AvRow, AvField, PerformerView } from "performers.slint";
 export { Av, AvRow, AvField }
+import { WorkEdit, WorkEditor, WorkEntry } from "work_editor.slint";
+export { WorkEdit, WorkEntry }
 import { WorkShelf, WorkTile } from "work_shelf.slint";
 import { WorkDetails, WorkInfo, WorkFact } from "work_details.slint";
 export { WorkTile, WorkInfo, WorkFact, BookRun, VolumeTile }
@@ -96,7 +98,7 @@ export component Trial inherits Window {
     in property <bool> can-play-drop;
     in-out property <bool> drop-video;
     callback play-drop-video(string);
-    out property <bool> can-drop: cleanup-page == 0 && !settings-open && !server-panel && !more-menu && !Promotion.open && !HomeDiscovery.dialog-open && !Discovery.open && Organizer.mode == "" && SeriesHub.dialog == "" && menu-index < 0 && !options-open && Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && AssetActions.op == "" && !Archive.opened && !comics-open && !works-open && !work-dialog && !home-open && !find-open && !private-mode && !loading && !catalog-error && current < 0 && !drop-open;
+    out property <bool> can-drop: !WorkEdit.opened && cleanup-page == 0 && !settings-open && !server-panel && !more-menu && !Promotion.open && !HomeDiscovery.dialog-open && !Discovery.open && Organizer.mode == "" && SeriesHub.dialog == "" && menu-index < 0 && !options-open && Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && AssetActions.op == "" && !Archive.opened && !comics-open && !works-open && !work-dialog && !home-open && !find-open && !private-mode && !loading && !catalog-error && current < 0 && !drop-open;
     changed can-drop => { if (!can-drop) { hover-drop = false; } }
     public function begin-drop() {
         cancel-peek();
@@ -244,7 +246,7 @@ export component Trial inherits Window {
     in property <int> book-anchor;
     in property <[VolumeTile]> book-preview;
     in property <[VolumeTile]> book-strip;
-    out property <int> chosen-volume;
+    in-out property <int> chosen-volume;
     out property <bool> work-strip-open: work-view.shelf-open;
     callback case-sound(bool);
     in property <string> collection-today;
@@ -1084,6 +1086,7 @@ export component Trial inherits Window {
         wheel-target = clamp(value, 0px, limit);
     }
     public function toggle-privacy() {
+        if WorkEdit.opened {WorkEdit.act("privacy","");}
         settings-open=false;
         server-panel=false;
         more-menu=false;
@@ -1200,7 +1203,7 @@ export component Trial inherits Window {
     private property <bool> keyboard-peek;
     private property <length> anchor-x;
     private property <length> anchor-y;
-    private property <bool> can-peek: cleanup-page == 0 && !settings-open && !server-panel && !more-menu && !Promotion.open && !Discovery.open && Organizer.mode == "" && SeriesHub.dialog == "" && Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && AssetActions.op == "" && !Archive.opened && !comics-open && !works-open && !work-dialog && !home-open && !find-open && !overview-open && current < 0 && !private-mode && !drop-open && !loading && !catalog-error && !options-open && menu-index < 0;
+    private property <bool> can-peek: !WorkEdit.opened && cleanup-page == 0 && !settings-open && !server-panel && !more-menu && !Promotion.open && !Discovery.open && Organizer.mode == "" && SeriesHub.dialog == "" && Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && AssetActions.op == "" && !Archive.opened && !comics-open && !works-open && !work-dialog && !home-open && !find-open && !overview-open && current < 0 && !private-mode && !drop-open && !loading && !catalog-error && !options-open && menu-index < 0;
     out property <bool> peeking: can-peek && peek-id >= 0 && peek-image.width > 0;
     callback peek(int);
     changed can-peek => { if (!can-peek) { cancel-peek(); } }
@@ -1294,6 +1297,7 @@ export component Trial inherits Window {
     public function navigate-back() {back-action(false);}
     public function mouse-back() {back-action(true);}
     function back-action(mouse:bool) {
+        if WorkEdit.opened {WorkEdit.back();return;}
         if server-panel {server-panel=false;keys.focus();return;}
         if pairing-mode!=0 {pair(0);return;}
         if settings-open {settings-open=false;keys.focus();return;}
@@ -1388,6 +1392,11 @@ export component Trial inherits Window {
     }
     keys := FocusScope {
         key-pressed(event) => {
+            if WorkEdit.opened {
+                if event.text==Key.Escape {WorkEdit.back();}
+                if event.text==Key.F8 {root.toggle-privacy();}
+                return accept;
+            }
             if (root.cleanup-page!=0 && !root.drop-open) || root.more-menu || root.server-panel || root.settings-open {
                 if event.text==Key.F8 {root.toggle-privacy();}
                 else if event.text==Key.Escape {root.navigate-back();}
@@ -2204,6 +2213,10 @@ export component Trial inherits Window {
         copied: root.copied;
         copy-source => { root.copy-source(); }
         open-source => { InspectorData.open-source(root.info-index); }
+        can-link-work: WorkEdit.available && root.allow-asset-edit && !root.safe-only && root.reveal-info && !root.multi-info;
+        link-work => {
+            if root.reveal-info && !root.multi-info && !root.safe-only && root.info-index>=0 { WorkEdit.act("asset",AssetActions.asset-id(root.info-index)); }
+        }
         open-work(id) => {
             if root.current >= 0 {root.close-viewer();}
             root.show-work(-1,id);
@@ -2420,6 +2433,8 @@ export component Trial inherits Window {
         dismiss => {root.navigate-back();}
     }
     shelf := WorkShelf {
+        editable: WorkEdit.available && root.allow-asset-edit && !root.private-mode;
+        add => {WorkEdit.act("new",root.work-category==1 ? "manga" : root.work-category==2 ? "game" : "movie");}
         visible: root.works-open && !root.private-mode;
         x: sidebar.width; y: 0px; width: parent.width - self.x; height: parent.height;
         compact: sidebar.collapsed; nintendo-count: root.work-nintendo-count;
@@ -2561,6 +2576,8 @@ export component Trial inherits Window {
         dismiss => {root.navigate-back();}
     }
     work-view := WorkDetails {
+        editable: WorkEdit.available && root.allow-asset-edit && !root.private-mode;
+        edit => {WorkEdit.act("open",root.work-info.id);}
         width: parent.width; height: parent.height;
         visible: root.work-dialog && !root.private-mode && !root.work-failed;
         works: root.work-rows; index: root.work-index; category: root.work-category;
@@ -2583,6 +2600,14 @@ export component Trial inherits Window {
                 shelf.follow(target);
                 root.show-work(target,"");
             }
+        }
+    }
+    public function work-edit-finished(id:string,assets:bool) {
+        keys.focus();
+        if (assets || id!="") && root.facts-index>=0 && !root.private-mode {root.read-facts(root.facts-index);}
+        if id!="" && !root.private-mode {
+            if root.works-open {root.read-works();}
+            else if root.work-dialog {root.show-work(-1,id);}
         }
     }
     if root.work-dialog && root.work-failed: Rectangle {
@@ -2647,6 +2672,7 @@ export component Trial inherits Window {
         minimize=>{root.minimized=true;} maximize=>{root.maximized=!root.maximized;} quit=>{root.close();}
     }
     if root.settings-open && !root.private-mode: SettingsPage {
+        credentials=>{WorkEdit.act("settings","");}
         expanded:root.maximized; rail:clamp(root.sidebar-width,188px,256px);
         location:root.library-location; counts:root.sidebar-counts; writable:root.allow-asset-edit;
         server-enabled:root.server-enabled; ready:root.server-ready; status:root.server-status;
@@ -2668,6 +2694,7 @@ export component Trial inherits Window {
         back=>{root.navigate-back();}
         minimize=>{root.minimized=true;} maximize=>{root.maximized=!root.maximized;} quit=>{root.close();}
     }
+    WorkEditor {visible: WorkEdit.opened && !root.private-mode; privacy=>{root.toggle-privacy();}}
     if root.memo-failed || (root.confirm-sync && !root.private-mode && root.notes-connected): Rectangle {
         background: #0009;
         TouchArea { scroll-event(_) => {return accept;} }

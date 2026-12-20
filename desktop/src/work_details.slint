@@ -8,12 +8,15 @@ import { IndexScroll } from "folder_index.slint";
 
 export struct WorkFact { label: string, value: string }
 export struct WorkInfo {
+    id: string,
     title: string, kind: string, subtitle: string, facts: [WorkFact],
     editions: [int], edition-index: int, book-back: image, spread: image, volume-count: int, volume-index: int, volume-number: string, volume-error: bool,
     description: string, cover: image, projected: image, straight: image, spine: image, backdrop: image, hero: image, dates: [ReleaseRow]
 }
 
 export component WorkDetails inherits Rectangle {
+    in property <bool> editable;
+    callback edit();
     in property <WorkInfo> info;
     in property <[WorkTile]> works;
     in property <int> index;
@@ -227,14 +230,20 @@ export component WorkDetails inherits Rectangle {
                 trigger => {root.dismiss();} shortcut(e) => {root.key(e.text)}
             }
             Text {
-                x: 56px; y: root.packaged ? 17px : 7px; height: 21px; width: parent.width - (root.book ? 576px : 516px);
+                x: 56px; y: root.packaged ? 17px : 7px; height: 21px; width: parent.width - (root.book ? 576px : 516px) - (root.editable ? 84px : 0px);
                 text: root.info.title; font-weight: 600; color: Graphite.ink; font-size: Graphite.body;
                 vertical-alignment: center; overflow: elide;
             }
             if !root.packaged: Text {
-                x: 56px; y: 29px; height: 18px; width: parent.width - (root.book ? 576px : 516px);
+                x: 56px; y: 29px; height: 18px; width: parent.width - (root.book ? 576px : 516px) - (root.editable ? 84px : 0px);
                 text: root.info.subtitle != "" ? root.info.subtitle : root.info.kind;
                 color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center; overflow: elide;
+            }
+            if root.editable: Action {
+                x: parent.width - (root.book ? 582px : 484px); width: 80px; height: Graphite.row-height;
+                label: "편집"; enabled: root.info.id != "";
+                icon: "M3 11L11 3L13 5L5 13L2 14Z M9 5L11 7";
+                trigger => { root.edit(); }
             }
             if root.book: Action {
                 x: parent.width - 498px; width: 94px; height: Graphite.row-height;
