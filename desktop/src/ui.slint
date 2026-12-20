@@ -2,8 +2,8 @@ import { BusyDelay } from "busy.slint";
 import { SettingsPage, Automation, RecognitionRow, BroadFallbackRow } from "settings.slint";
 export { Automation, RecognitionRow, BroadFallbackRow }
 import { MangaReader } from "reader.slint";
-import { Comics, ComicTile, ComicLink, MangaBrowser, MangaPopup, ComicIndex } from "comics.slint";
-export { Comics, ComicTile, ComicLink }
+import { Comics, ComicTile, ComicLink, ReviewPair, ReviewTitle, CatalogReview, MangaBrowser, MangaPopup, ComicIndex } from "comics.slint";
+export { Comics, ComicTile, ComicLink, ReviewPair, ReviewTitle }
 import {Board, NoteTitle} from "board_state.slint";
 import {NoteIndex, NoteBoard, NoteUI, NoteTask, NoteTile, NoteScope} from "note_board.slint";
 import {Finance, FinanceRow} from "finance.slint";
@@ -2434,6 +2434,9 @@ export component Trial inherits Window {
     if root.comics-open && !root.private-mode && !Comics.board && Comics.selected >= 0 && Comics.selected < Comics.rows.length: MangaPopup {
         dismiss=>{root.navigate-back();keys.focus();}
         focus-grid=>{keys.focus();}
+    }
+    if root.comics-open && !root.private-mode && Comics.review-open: CatalogReview {
+        dismiss=>{root.navigate-back();keys.focus();}
     }
     manga-reader := MangaReader {
         visible: root.comics-open && !root.private-mode && Comics.page >= 0;

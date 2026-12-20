@@ -14,6 +14,7 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>) {
                 || app.get_catalog_error()
                 || app.get_private_mode()
                 || ui.get_tools_busy()
+                || ui.get_review_busy()
                 || ui.get_saving()
                 || ui.get_schedule_busy()
                 || ui.get_policy_busy()

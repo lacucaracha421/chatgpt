@@ -392,3 +392,26 @@ fn valid(p: &gallery::RemotePageDescriptor) -> bool {
                     .is_some_and(|h| h == "siam-cdn.net" || h.ends_with(".siam-cdn.net"))
         })
 }
+
+pub use super::catalog_review::{ReviewDecision, ReviewPage, ReviewWork};
+
+impl super::MemoEditor {
+    pub fn pc_review_pairs(&self, generate: bool) -> Result<ReviewPage, &'static str> {
+        if generate {
+            self.0.generate_catalog_review()
+        } else {
+            self.0.list_catalog_review()
+        }
+        .map_err(|_| "검토 목록 불러오기 실패 · 카탈로그 확인 필요")
+    }
+
+    pub fn pc_review_decide(&self, decision: ReviewDecision) -> Result<(), &'static str> {
+        // Standalone edit leases can use a fresh Library for each action. Load
+        // its persisted queue before checking the exact evidence token sent
+        // by the window. The shared writer rechecks it in its transaction.
+        self.pc_review_pairs(false)?;
+        self.0
+            .decide_catalog_review(decision)
+            .map_err(|_| "결정 저장 실패 · 새로고침 후 후보 확인 필요")
+    }
+}

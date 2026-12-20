@@ -338,6 +338,7 @@ fn restore_window(app: &Trial, path: &Path, view: Option<PathBuf>) {
                 || app.global::<super::Comics>().get_schedule_busy()
                 || app.global::<super::Comics>().get_policy_busy()
                 || app.global::<super::Comics>().get_tools_busy()
+                || app.global::<super::Comics>().get_review_busy()
                 || app.global::<super::Comics>().get_local_busy()
                 || app.global::<super::AssetActions>().get_saving()
                 || app.global::<super::Organizer>().get_saving()

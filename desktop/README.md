@@ -38,6 +38,7 @@ pins, local folders, covers, import and cleanup without changing a user
 library. With `LAKOMICS_CHECK_MANGA_EDITS=setup`, the same check uses a
 generated VCK source and a fresh destination to exercise initial catalog
 installation, Japanese checkpoint reset and remote cache cleanup.
+Use the value `review` for a two-pair catalog with independent decisions.
 
 With the full build, set `LAKOMICS_CHECK_RELEASES=1` for a focused
 `--pc-check` of new-volume confirmations. It creates a temporary catalog,
@@ -144,6 +145,10 @@ visibility predicates come from the desktop library. A single click on a
 catalog or local title opens a centered popup above the current grid.
 Scroll inside it to see longer tag lists, editions and publication data.
 Escape, the close button or a click outside returns to the same position.
+Choose 중복 후보 검토 in an editable catalog to compare two editions,
+confirm a link, exclude a false match or separate a confirmed pair.
+This view includes hidden titles and shows prior decisions. Saving a
+decision revalidates the displayed evidence and updates the catalog grid.
 The sidebar groups pinned filters separately from frequent tags and
 artists. Choose 모두 보기 for the full section and 접기 to collapse it.
 With `--edit-manga`, use the pin next to a tag or artist to keep it at the top

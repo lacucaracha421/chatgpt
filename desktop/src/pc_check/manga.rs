@@ -43,6 +43,16 @@ fn catalog(root: &Path) -> rusqlite::Connection {
             )
             .unwrap();
     }
+    if std::env::var("LAKOMICS_CHECK_MANGA_EDITS").as_deref() == Ok("review") {
+        catalog.execute_batch("INSERT OR REPLACE INTO CrawlState VALUES('lakomics.catalog.contentRevision','pairs');
+            INSERT INTO Works(Id,Token,Title,TitleJpn,FileCount,Category,Posted,Views) VALUES
+              (4,'four','The same blue sea','遠くに見える青い海',24,2,1000,20),
+              (5,'five','The same blue sea','遠くに見える青い海',24,2,1500,30),
+              (6,'six','Letters from the forest','森からの手紙',28,2,1800,5),
+              (7,'seven','Letters from the forest','森からの手紙',28,2,1900,7);
+            INSERT INTO Tags VALUES(4,'artist','yu'),(5,'artist','yu'),(6,'artist','wood'),(7,'artist','wood'),
+              (4,'language','korean'),(5,'language','korean'),(6,'language','korean'),(7,'language','korean');").unwrap();
+    }
     // The same policy write as the original client schedules membership preparation.
     db.set_catalog_category_hidden(1, true).unwrap();
     db.search_catalog_groups(
@@ -72,6 +82,7 @@ pub(super) async fn run(app: &Trial, folder: &Path) {
         return;
     }
     let _catalog = catalog(&root);
+    let review = std::env::var("LAKOMICS_CHECK_MANGA_EDITS").as_deref() == Ok("review");
     let main = rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
     main.execute_batch("PRAGMA journal_mode=WAL; SELECT count(*) FROM assets;")
         .unwrap();
@@ -91,6 +102,10 @@ pub(super) async fn run(app: &Trial, folder: &Path) {
     })
     .await;
     assert!(ui.get_policy_ready(), "{}", ui.get_policy_error());
+    if review {
+        review_pairs(app, folder, &main).await;
+        return;
+    }
     assert_eq!(ui.get_hidden_categories().row_data(0), Some(true));
     assert_eq!(ui.get_rows().row_count(), 2, "{}", ui.get_notice());
     app.invoke_visit(5, "settings".into(), Default::default());
@@ -600,4 +615,77 @@ async fn setup(app: &Trial, folder: &Path) {
         3
     );
     println!("Initial VCK install, intact source, Japanese-only checkpoint reset and scoped cache clear passed");
+}
+
+async fn review_pairs(app: &Trial, folder: &Path, db: &rusqlite::Connection) {
+    let ui = app.global::<crate::Comics>();
+    let click =
+        |x, y| crate::desktop_check::click(app, x, y, slint::platform::PointerEventButton::Left);
+    delay(80).await;
+    click(app.get_view_width() - 285., 25.);
+    wait_for(app, "catalog review", || {
+        ui.get_review_open() && !ui.get_review_busy()
+    })
+    .await;
+    assert_eq!(
+        ui.get_review_rows().row_count(),
+        2,
+        "{}",
+        ui.get_review_message()
+    );
+    ui.invoke_review("generate".into(), -1);
+    wait_for(app, "review generation", || !ui.get_review_busy()).await;
+    assert!(ui
+        .get_review_rows()
+        .iter()
+        .all(|row| row.state == "pending" && row.allowed));
+    delay(100).await;
+    capture(app, &folder.join("pairs.jpg"));
+    let pair = ui.get_review_rows().row_data(0).unwrap();
+    let linked = || {
+        db.query_row("SELECT a.group_id=b.group_id FROM online_catalog_group_members a JOIN online_catalog_group_members b ON b.provider=a.provider WHERE a.provider='kHentai' AND a.work_id=?1 AND b.work_id=?2",[pair.left.as_str(),pair.right.as_str()],|r|r.get::<_,bool>(0)).unwrap()
+    };
+    click(
+        app.get_view_width() / 2. + 386.,
+        app.get_view_height() / 2. + 220.,
+    );
+    wait_for(app, "pair confirm", || {
+        !ui.get_review_busy() && !ui.get_loading()
+    })
+    .await;
+    assert!(linked(), "{}", ui.get_review_message());
+    let same = ui
+        .get_review_rows()
+        .iter()
+        .position(|r| r.state == "confirm")
+        .unwrap();
+    assert_eq!(same, 0);
+    ui.invoke_review("split".into(), same as i32);
+    wait_for(app, "pair split", || {
+        !ui.get_review_busy() && !ui.get_loading()
+    })
+    .await;
+    assert!(!linked(), "{}", ui.get_review_message());
+    let other = ui
+        .get_review_rows()
+        .iter()
+        .position(|r| r.state == "pending")
+        .unwrap();
+    ui.invoke_review("falsePositive".into(), other as i32);
+    wait_for(app, "exclude other pair", || {
+        !ui.get_review_busy() && !ui.get_loading()
+    })
+    .await;
+    press(app, Key::Escape);
+    assert!(!ui.get_review_open());
+    ui.invoke_review("list".into(), -1);
+    wait_for(app, "review history", || !ui.get_review_busy()).await;
+    for state in ["split", "falsePositive"] {
+        assert!(
+            ui.get_review_rows().iter().any(|r| r.state == state),
+            "{}",
+            ui.get_review_message()
+        );
+    }
+    println!("Candidate generation, group confirmation, separation, exclusion and history passed");
 }

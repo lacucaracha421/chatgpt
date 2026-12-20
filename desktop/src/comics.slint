@@ -4,7 +4,15 @@ import { Action, ScrollRail } from "controls.slint";
 
 export struct ComicTile { gallery:string, local-id:string, group:string, work-id:string, title:string, original:string, language:string, artist:string, pages:int, meta:string, cover:image, missing:bool, marked:bool, related:bool, versions:int, gone:bool }
 export struct ComicLink { chosen:bool, pinned:bool, extra:bool, more:bool, label:string, filter:string, namespace:string, raw:string, count:int, heading:bool, section:string, px:length, py:length, span:length }
+export struct ReviewTitle { name:string, original:string, creators:string, details:string, ids:string }
+export struct ReviewPair { a:ReviewTitle, b:ReviewTitle, left:string, right:string, ticket:string, state:string, status:string, reason:string, allowed:bool }
 export global Comics {
+    in-out property <bool> review-open;
+    in-out property <bool> review-busy;
+    in-out property <string> review-message;
+    in-out property <string> review-summary;
+    in-out property <[ReviewPair]> review-rows;
+    callback review(string,int);
     in-out property <[ComicTile]> rows;
     in-out property <[ComicTile]> choices;
     in-out property <[ComicLink]> suggestions;
@@ -197,6 +205,89 @@ component Sources inherits Rectangle {
 
 component Section inherits Text {
     color:Graphite.muted; font-size:Graphite.caption; font-weight:600; vertical-alignment:center;
+}
+
+component ReviewColumn inherits Rectangle {
+    in property <ReviewTitle> work;
+    height:authors.y + authors.height;
+    Text {y:0px;height:24px;text:root.work.ids;font-size:Graphite.meta;color:Graphite.muted;overflow:elide;}
+    Text {y:28px;height:24px;text:root.work.details;font-size:Graphite.label;color:Graphite.secondary;overflow:elide;}
+    title := Text {y:64px;width:parent.width;height:self.preferred-height;wrap:char-wrap;
+        text:root.work.name;font-size:Graphite.body;color:Graphite.ink;font-weight:600;}
+    original := Text {y:title.y + title.height + 8px;width:parent.width;height:root.work.original=="" ? 0px : self.preferred-height;
+        wrap:char-wrap;text:root.work.original;font-size:Graphite.label;color:Graphite.secondary;}
+    authors := Text {y:original.y + original.height + 10px;width:parent.width;height:self.preferred-height;
+        wrap:char-wrap;text:root.work.creators;font-size:Graphite.label;color:Graphite.muted;}
+}
+
+export component CatalogReview inherits Rectangle {
+    callback dismiss();
+    background:#08080b99;
+    TouchArea {scroll-event(e)=>{return accept;}}
+    dialog := Rectangle {
+        width:min(968px,parent.width - 48px); height:min(620px,parent.height - 56px);
+        background:Graphite.panel;border-radius:Graphite.dialog-radius;border-width:1px;border-color:Graphite.border-hover;
+        private property <int> current;
+        private property <int> index:min(max(0,Comics.review-rows.length - 1),self.current);
+        Text {x:22px;y:17px;height:36px;text:"중복 후보 검토";font-size:Graphite.heading;font-weight:600;color:Graphite.ink;vertical-alignment:center;}
+        Text {x:178px;y:17px;height:36px;text:Comics.review-summary;font-size:Graphite.label;color:Graphite.muted;vertical-alignment:center;}
+        for name[i] in ["후보 생성","새로고침","닫기"]: Action {
+            x:parent.width - 310px + i*98px;y:18px; width:92px;height:32px;label:name;
+            enabled:!Comics.review-busy || i==2;
+            trigger=>{if i==2 {root.dismiss();} else {Comics.review(i==0 ? "generate" : "list",-1);}}
+        }
+        Text {x:22px;y:57px;height:34px;width:parent.width - 44px;wrap:word-wrap;font-size:Graphite.label;color:Graphite.muted;
+            text:"숨긴 작품도 포함합니다. 분리 결정은 후보를 다시 생성해도 유지됩니다. 원본에 기록된 관계는 유지됩니다.";}
+        Rectangle {y:98px;height:1px;background:Graphite.border;}
+        Flickable {
+            x:14px;y:112px;width:216px;height:parent.height - self.y - 62px;content-width:self.width;
+            content-height:max(self.height,Comics.review-rows.length*60px);
+            private property <int> start:max(0,floor(-self.content-y / 60px));
+            for n in max(0,min(Comics.review-rows.length - start,ceil(self.height/60px)+1)): Action {
+                private property <int> idx:parent.start+n;
+                private property <ReviewPair> pair:Comics.review-rows[idx];
+                y:idx*60px;width:parent.width;height:56px;active:idx==dialog.index;checkable:true;icon-only:true;
+                label:pair.a.name;enabled:!Comics.review-busy;
+                Text {x:10px;y:6px;width:parent.width - 18px;height:22px;text:parent.pair.status;color:Graphite.muted;font-size:Graphite.meta;overflow:elide;}
+                Text {x:10px;y:28px;width:parent.width - 18px;height:22px;text:parent.pair.a.name;color:Graphite.ink;font-size:Graphite.label;overflow:elide;}
+                trigger=>{dialog.current=idx;Comics.review-message="";}
+            }
+        }
+        Rectangle {x:242px;y:112px;width:1px;height:parent.height - self.y - 60px;background:Graphite.border;}
+        if Comics.review-rows.length>0: Rectangle {
+            x:264px;y:112px;width:parent.width - self.x - 24px;height:parent.height - self.y - 64px;
+            private property <ReviewPair> pair:Comics.review-rows[dialog.index];
+            Text {y:0px;height:34px;text:parent.pair.status + (!parent.pair.allowed && parent.pair.state=="pending" ? " · 새로고침 필요" : "");
+                font-size:Graphite.body;font-weight:600;color:Graphite.ink;vertical-alignment:center;}
+            comparison := Flickable {
+                y:51px;height:parent.height - self.y - 64px;content-width:self.width;
+                content-height:max(self.height,reason.y + reason.height + 16px);
+                private property <ReviewPair> evidence:Comics.review-rows[dialog.index];
+                changed evidence=>{self.content-y=0px;}
+                first := ReviewColumn {x:0px;y:0px;width:parent.width/2 - 16px;work:comparison.evidence.a;}
+                second := ReviewColumn {x:parent.width/2 + 16px;y:0px;width:parent.width/2 - 16px;work:comparison.evidence.b;}
+                reason := Text {y:max(first.height,second.height)+32px;width:parent.width;height:self.preferred-height;wrap:word-wrap;
+                    text:comparison.evidence.reason;font-size:Graphite.label;color:Graphite.secondary;}
+            }
+            if pair.state=="pending": Rectangle {
+                y:parent.height - 42px;height:36px;
+                for name[i] in ["다른 작품으로 제외","같은 작품으로 묶기"]: Action {
+                    x:parent.width - 306px + i*158px;width:148px;height:36px;label:name;active:i==1;
+                    enabled:!Comics.review-busy && Comics.review-rows[dialog.index].allowed;
+                    trigger=>{Comics.review(i==0 ? "falsePositive" : "confirm",dialog.index);}
+                }
+            }
+            if pair.state=="confirm": Action {
+                x:0px;y:parent.height - 42px;width:128px;height:36px;
+                label:"판본 분리";enabled:!Comics.review-busy && Comics.review-rows[dialog.index].allowed;
+                trigger=>{Comics.review("split",dialog.index);}
+            }
+        }
+        if Comics.review-rows.length==0: Text {text:Comics.review-busy ? "검토 목록 확인 중" : Comics.review-message=="" ? "검토 후보 없음" : "";
+            font-size:Graphite.body;color:Graphite.muted;vertical-alignment:center;horizontal-alignment:center;}
+        Text {x:22px;y:parent.height - 52px;height:36px;width:parent.width - 44px;text:Comics.review-busy ? "검토 목록 처리 중" : Comics.review-message;
+            font-size:Graphite.label;color:Graphite.secondary;vertical-alignment:center;overflow:elide;}
+    }
 }
 
 component MissingFolders inherits Rectangle {
@@ -663,6 +754,7 @@ export component MangaBrowser inherits Rectangle {
         root.focus-grid();Comics.load(0);
     }
     public function back() -> bool {
+        if Comics.review-open {Comics.review-open=false;Comics.review-rows=[];return true;}
         if Comics.import-count>0 {Comics.import-action("cancel");return true;}
         if Comics.cleanup-open {if !Comics.local-busy {Comics.cleanup-open=false;}return true;}
         if Comics.folder-menu {Comics.folder-menu=false;return true;}
@@ -683,6 +775,7 @@ export component MangaBrowser inherits Rectangle {
     public function key(e:KeyEvent) -> EventResult {
         if e.text == Key.Escape {dismiss();return accept;}
         if e.text == Key.F8 {privacy();return accept;}
+        if Comics.review-open {return accept;}
         if e.modifiers.control && (e.text == "q" || e.text == "Q") {search-all();return accept;}
         if Comics.import-count>0 || Comics.cleanup-open || Comics.board-menu || Comics.folder-menu {return accept;}
         if Comics.page >= 0 {return accept;}
@@ -726,7 +819,7 @@ export component MangaBrowser inherits Rectangle {
         WindowMoveArea {width:parent.width - 116px;}
         Text {x:20px;width:102px;text:Comics.source >= 3 ? "북마크" : Comics.source == 1 ? "소미" : Comics.source == 2 ? "로컬" : "카탈로그";font-weight:650;font-size:Graphite.heading;color:Graphite.ink;vertical-alignment:center;}
         search := Rectangle {
-            x:112px; width:min(470px,parent.width - (root.can-update ? 364px : 250px));height:32px;background:Graphite.surface;border-radius:Graphite.control-radius;
+            x:112px; width:min(470px,parent.width - (root.can-update ? 472px : 250px));height:32px;background:Graphite.surface;border-radius:Graphite.control-radius;
             border-color:field.has-focus ? Graphite.border-hover : Graphite.border;border-width:1px;
             Path {x:10px; width:15px; height:15px; viewbox-width:16; viewbox-height:16; stroke:Graphite.muted;stroke-width:1.2px;fill:transparent;commands:"M11 11L15 15M12 7A5 5 0 1 1 2 7A5 5 0 1 1 12 7";}
             if Comics.text == "": Text {x:34px; text:Comics.split ? "북마크 검색" : Comics.board ? "제목 또는 작성자 검색" : Comics.source == 2 ? "제목 또는 작가 검색" : Comics.japanese ? "제목 또는 일본어 태그 검색" : "제목 또는 한국어 태그 검색";font-size:Graphite.label;color:Graphite.muted;vertical-alignment:center;}
@@ -737,6 +830,12 @@ export component MangaBrowser inherits Rectangle {
                 key-pressed(e)=>{root.key(e)}
             }
             if Comics.text != "": Action {x:parent.width - 31px; width:27px;height:26px; icon:"M4 4L12 12M12 4L4 12";icon-only:true;label:"검색어 지우기";trigger=>{Comics.text="";if Comics.source == 0 && Comics.filter == "" {Comics.sort=1;}Comics.load(0);root.focus-grid();}}
+        }
+        if root.can-update: Action {
+            x:parent.width - 338px;width:104px;height:Graphite.tool-height;
+            label:"중복 후보 검토";
+            enabled:Comics.tools-ready && !Comics.catalog-missing && !Comics.review-busy;
+            trigger=>{root.focus-grid();Comics.review("list",-1);}
         }
         refresh := Action {
             visible:root.can-update;

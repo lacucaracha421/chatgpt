@@ -27,6 +27,8 @@ mod preferences;
 #[cfg(feature = "home-account")]
 mod maintenance;
 #[cfg(feature = "home-account")]
+mod review;
+#[cfg(feature = "home-account")]
 mod local;
 #[cfg(feature = "home-account")]
 mod orphans;
@@ -324,6 +326,8 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
         ui.set_links(Default::default());
         ui.set_folder_menu(false);
         ui.set_hover_manga(false);
+        ui.set_review_open(false);
+        ui.set_review_rows(Default::default());
         ui.invoke_import_action("cancel".into());
         ui.set_cleanup_open(false);
         ui.set_missing(Default::default());
