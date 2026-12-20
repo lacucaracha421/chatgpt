@@ -57,13 +57,16 @@ export global Archive {
     in property <image> original;
     in property <bool> error;
     in-out property <int> resume-at;
+    in-out property <int> resumed;
+    in-out property <string> viewer-menu;
+    callback restart();
     in-out property <float> zoom:1;
     callback request(string,int,string);
     callback range(length,length);
     callback view(int);
     public function step(n:int) {
         let i=current+n;
-        if i>=0 && i<tiles.length && !tiles[i].folder {view(i);}
+        if !busy && viewer-menu=="" && tag-mode=="" && i>=0 && i<tiles.length && !tiles[i].folder {view(i);}
     }
 }
 component Copy inherits Text {
@@ -181,6 +184,7 @@ export component ArchivePage inherits Rectangle {
         menu="";dialog="";search.text="";draft.text="";
     }
     public function back()->bool {
+        if Archive.viewer-menu!="" {Archive.viewer-menu="";return true;}
         if Archive.tag-mode!="" {Archive.tag-mode="";Archive.tags=[];focus-page();return true;}
         if dialog!="" {dialog="";focus-page();return true;}
         if menu!="" {menu="";return true;}
@@ -195,7 +199,7 @@ export component ArchivePage inherits Rectangle {
     public function key(e:KeyEvent)->EventResult {
         if e.text==Key.F8 {privacy();return accept;}
         if e.text==Key.Escape {dismiss();return accept;}
-        if Archive.tag-mode!="" {return accept;}
+        if Archive.tag-mode!="" || Archive.viewer-menu!="" {return accept;}
         if dialog!="" {if e.text==Key.Return && !danger {submit();} return accept;}
         if menu!="" || Archive.busy {return accept;}
         if Archive.current>=0 {
@@ -489,16 +493,21 @@ export component ArchiveViewer inherits Rectangle {
     private property <bool> failed:Archive.error || (entry.video && video-error);
     private property <image> picture:entry.video && frame.width>0 ? frame : Archive.original.width>0 ? Archive.original : entry.cover;
     private property <int> duration:VideoControls.duration-ms;
-    private property <bool> controls:!entry.video || paused || idle.running || failed;
+    private property <bool> controls:!entry.video || paused || idle.running || failed || Archive.viewer-menu!="" || Archive.busy;
     background:#101012;clip:true;
     init=>{root.show-controls();Archive.zoom=1;}
     changed index=>{Archive.zoom=1;dx=0px;dy=0px;show-controls();}
     changed duration=>{
         if entry.video && duration>0 && Archive.resume-at>0 {
-            if Archive.resume-at<duration - 1500 {VideoControls.seek(Archive.resume-at);}
+            if Archive.resume-at>2000 && Archive.resume-at<duration - 3000 && VideoControls.position-ms<1000 {
+                Archive.resumed=Archive.resume-at;
+                VideoControls.seek(Archive.resume-at);
+                resume-timer.running=true;resume-timer.restart();
+            }
             Archive.resume-at=0;
         }
     }
+    resume-timer:=Timer {running:false;interval:4500ms;triggered=>{self.running=false;Archive.resumed=0;}}
     idle:=Timer {running:false;interval:2200ms;triggered=>{self.running=false;}}
     Timer {running:root.entry.video && !root.paused && !root.failed;interval:5s;triggered=>{Archive.view(-2);}}
     function show-controls(){idle.running=true;idle.restart();}
@@ -530,11 +539,18 @@ export component ArchiveViewer inherits Rectangle {
     if root.failed:Rectangle {
         height:94px;width:360px;background:Graphite.panel;border-radius:Graphite.dialog-radius;
         Copy {y:10px;height:34px;text:"원본 열기 실패";horizontal-alignment:center;}
-        Action {width:132px;height:32px;y:48px;label:"외부 앱으로 열기";active:true;trigger=>{let i=Archive.current;Archive.view(-1);Archive.request("external",i,"");}}
+        Action {width:132px;height:32px;y:48px;label:"외부 앱으로 열기";active:true;trigger=>{Archive.request("external",Archive.current,"");}}
     }
     if root.controls:Rectangle {
         height:60px;y:0px;background:@linear-gradient(180deg,#000000b0,#00000000);
-        Copy {x:20px;y:0px;height:48px;width:parent.width - 270px;text:root.entry.name;color:Graphite.ink;font-weight:600;}
+        Copy {x:20px;y:0px;height:48px;width:parent.width - 498px;text:root.entry.name;color:Graphite.ink;font-weight:600;}
+        Action {x:parent.width - 470px;y:9px;height:32px;width:100px;label:"즐겨찾기";checkable:true;active:root.entry.favorite;
+            icon:"M8 14L2 8C-2 2 5 0 8 4C11 0 18 2 14 8Z";enabled:!Archive.busy;
+            trigger=>{root.show-controls();Archive.request("favorite",root.index,"");}}
+        Action {x:parent.width - 366px;y:9px;height:32px;width:94px;label:"태그 편집";enabled:!Archive.busy;
+            trigger=>{root.show-controls();Archive.edit-tags("tags",root.index);}}
+        Action {x:parent.width - 264px;y:9px;height:32px;width:44px;label:"항목 작업";icon-only:true;icon:"M2 8H3 M7 8H8 M12 8H13";
+            enabled:!Archive.busy;trigger=>{root.show-controls();Archive.viewer-menu="actions";}}
         if !root.entry.video:Action {x:parent.width - 208px;y:9px;height:32px;width:98px;label:Archive.zoom==1 ? "확대" : "화면 맞춤";trigger=>{root.zoom(Archive.zoom==1 ? 2 : 0.1);}}
         Action {x:parent.width - 102px;y:9px;width:40px;height:32px;icon-only:true;label:"전체 화면";icon:"M2 6V2H6M10 2H14V6M2 10V14H6M10 14H14V10";trigger=>{VideoControls.expand(!VideoControls.expanded);}}
         Action {x:parent.width - 54px;y:9px;width:40px;height:32px;icon-only:true;label:"닫기";icon:"M3 3L13 13M13 3L3 13";trigger=>{Archive.view(-1);if VideoControls.expanded {VideoControls.expand(false);}}}
@@ -555,5 +571,49 @@ export component ArchiveViewer inherits Rectangle {
         Action {x:parent.width - 188px;y:22px;height:34px;width:74px;label:root.sound-on ? "음소거" : "소리 켜기";enabled:root.has-sound;trigger=>{root.sound-on=!root.sound-on;root.show-controls();}}
         PlayerRange {x:parent.width - 112px;y:22px;height:34px;width:92px;label:"음량";ratio:VideoControls.volume/100;
             update(p)=>{root.sound-on=true;VideoControls.set-volume(round(p*100));root.show-controls();}}
+    }
+
+    if Archive.resumed>0 && entry.video && !failed: Rectangle {
+        x:22px;y:parent.height - 140px;width:274px;height:46px;background:Graphite.panel;border-radius:Graphite.control-radius;
+        Copy {x:12px;width:158px;color:Graphite.ink;text:VideoControls.time(Archive.resumed)+"부터 이어보기";}
+        Action {x:172px;width:94px;height:32px;label:"처음부터";active:true;trigger=>{Archive.restart();root.show-controls();}}
+    }
+    if Archive.message!="" && Archive.viewer-menu=="": Rectangle {
+        y:62px;width:min(parent.width - 100px,520px);height:42px;background:Graphite.panel;border-radius:Graphite.control-radius;
+        Copy {x:12px;width:parent.width - 24px;text:Archive.message;color:Graphite.ink;horizontal-alignment:center;}
+    }
+    if Archive.viewer-menu=="actions": Rectangle {
+        TouchArea {clicked=>{Archive.viewer-menu="";}scroll-event(_)=>{return accept;}}
+        Rectangle {
+            x:parent.width - 420px;y:48px; width:200px;height:152px;
+            background:Graphite.raised;border-color:Graphite.border-hover;border-width:1px;border-radius:Graphite.control-radius;
+            for name[i] in ["에셋으로 가져오기","파일 위치 열기","외부 앱으로 열기","휴지통으로"]:Action {
+                x:6px;y:8px+i*34px;width:parent.width - 12px;height:34px;label:name;destructive:i==3;
+                trigger=>{
+                    if i==0 || i==3 {Archive.viewer-menu=i==0 ? "import" : "trash";}
+                    else {Archive.viewer-menu="";Archive.request(i==1 ? "reveal" : "external",root.index,"");}
+                }
+            }
+        }
+    }
+    if Archive.viewer-menu=="import" || Archive.viewer-menu=="trash":Rectangle {
+        background:#09090b99;
+        TouchArea {scroll-event(_)=>{return accept;}}
+        dialog:=Rectangle {
+            width:444px;height:198px;border-radius:Graphite.dialog-radius;background:Graphite.panel;
+            private property <bool> trash:Archive.viewer-menu=="trash";
+            Copy {x:22px;y:20px;height:32px;font-size:Graphite.heading;font-weight:600;color:Graphite.ink;text:dialog.trash ? "원본을 휴지통으로" : "에셋으로 가져오기";}
+            Copy {x:22px;y:58px;height:28px;width:parent.width - 44px;text:root.entry.name;}
+            Copy {x:22px;y:89px;height:30px;width:parent.width - 44px;text:dialog.trash ? "서고의 원본 파일을 휴지통으로 옮깁니다." : "보관함에 복사합니다. 서고 원본은 유지됩니다.";}
+            Action {x:212px;y:142px;width:92px;height:34px;label:"취소";trigger=>{Archive.viewer-menu="";}}
+            Action {x:310px;y:142px;width:112px;height:34px;destructive:dialog.trash;active:!dialog.trash;label:dialog.trash ? "휴지통으로" : "가져오기";
+                trigger=>{
+                    let index=Archive.current;
+                    let op=Archive.viewer-menu;
+                    Archive.viewer-menu="";
+                    if op=="trash" {Archive.view(-1);if VideoControls.expanded {VideoControls.expand(false);}}
+                    Archive.request(op,index,"");
+                }}
+        }
     }
 }

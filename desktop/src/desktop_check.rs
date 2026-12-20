@@ -2288,9 +2288,24 @@ async fn archive_check(app: &Trial, folder: &std::path::Path) {
         media.join("영상.mp4"),
     )
     .unwrap();
+    drop(app_lib::library::Library::open(&lib).unwrap());
+    let assets = rusqlite::Connection::open(lib.join("library.sqlite")).unwrap();
+    assets
+        .execute_batch("PRAGMA journal_mode=WAL;SELECT count(*) FROM assets;")
+        .unwrap();
     let mut conn = db::open_archive_db(&lib).unwrap();
     let root = db::add_root(&conn, &media, Some("사진과 영상")).unwrap();
     db::scan_root(&mut conn, &root.id).unwrap();
+    #[cfg(windows)]
+    let video_id = conn
+        .query_row(
+            "SELECT id FROM archive_items WHERE media_kind='video'",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+        .unwrap();
+    #[cfg(windows)]
+    db::update_item_playback(&conn, &video_id, Some(3200), false).unwrap();
     crate::archive::attach(app, lib, std::rc::Rc::new(|| None));
     let ui = app.global::<crate::Archive>();
     click(app, 180., 114., PointerEventButton::Left);
@@ -2388,6 +2403,45 @@ async fn archive_check(app: &Trial, folder: &std::path::Path) {
     click(app, 290., 166., PointerEventButton::Left);
     wait("archive original", || ui.get_original().size().width > 0).await;
     capture(app, &folder.join("archive-image.jpg"));
+    let right = app.get_view_width();
+    let viewer = |x, y| click(app, right - x, y, PointerEventButton::Left);
+    viewer(418., 25.);
+    wait("favorite in viewer", || {
+        !ui.get_busy() && !ui.get_tiles().row_data(0).unwrap().favorite
+    })
+    .await;
+    assert_eq!(ui.get_current(), 0);
+    viewer(315., 25.);
+    delay(80).await;
+    assert!(ui.get_tags().iter().any(|t| t.chosen && t.name == "풍경"));
+    press(app, Key::Escape);
+    viewer(242., 25.);
+    delay(70).await;
+    capture(app, &folder.join("archive-viewer-actions.jpg"));
+    viewer(310., 175.);
+    assert_eq!(ui.get_viewer_menu(), "trash");
+    press(app, Key::Escape);
+    assert!(ui.get_current() == 0 && media.join("여행/제주/산책.jpg").exists());
+    viewer(242., 25.);
+    viewer(310., 73.);
+    assert_eq!(ui.get_viewer_menu(), "import");
+    click(
+        app,
+        app.get_view_width() / 2. + 146.,
+        app.get_view_height() / 2. + 60.,
+        PointerEventButton::Left,
+    );
+    wait("archive copy", || !ui.get_busy()).await;
+    assert_eq!(
+        assets
+            .query_row("SELECT count(*) FROM assets", [], |r| r.get::<_, i32>(0))
+            .unwrap(),
+        1,
+        "{}",
+        ui.get_message()
+    );
+    assert_eq!(ui.get_current(), 0);
+    assert!(ui.get_original().size().width > 0);
     press(app, Key::Escape);
     assert_eq!(ui.get_current(), -1);
     press(app, Key::Escape);
@@ -2400,7 +2454,32 @@ async fn archive_check(app: &Trial, folder: &std::path::Path) {
             app.get_archive_video() && app.get_frame_number() > 0
         })
         .await;
+        let player = app.global::<crate::VideoControls>();
+        wait("archive video resume", || {
+            ui.get_resumed() == 3200 && player.get_position_ms() >= 3000
+        })
+        .await;
         capture(app, &folder.join("archive-video.jpg"));
+        click(
+            app,
+            236.,
+            app.get_view_height() - 116.,
+            PointerEventButton::Left,
+        );
+        wait("restart from beginning", || {
+            ui.get_resumed() == 0
+                && player.get_position_ms() < 1600
+                && conn
+                    .query_row(
+                        "SELECT resume_ms FROM archive_items WHERE id=?1",
+                        [&video_id],
+                        |r| r.get::<_, i64>(0),
+                    )
+                    .ok()
+                    == Some(0)
+        })
+        .await;
+        assert!(app.get_archive_video());
     }
     press(app, Key::F8);
     assert!(app.get_private_mode() && ui.get_tiles().row_count() == 0 && ui.get_current() == -1);

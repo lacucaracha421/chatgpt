@@ -664,7 +664,16 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
             ui.set_marked(0);
             return;
         }
-        if !ui.get_opened() || app.get_private_mode() || ui.get_busy() || ui.get_current() >= 0 {
+        if !ui.get_opened() || app.get_private_mode() || ui.get_busy() {
+            return;
+        }
+        if ui.get_current() >= 0
+            && (index != ui.get_current()
+                || !matches!(
+                    op.as_str(),
+                    "edit-tags" | "favorite" | "import" | "reveal" | "external"
+                ))
+        {
             return;
         }
         let mut loc = s.loc.clone();
@@ -897,6 +906,23 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
                     }
                 }
             }
+            // A favorite or tag edit can move an item or remove it from
+            // the current scope. Never display another file at its old index.
+            let viewing = ui.get_current();
+            let viewer = s.page.rows.get(viewing as usize).and_then(|r| {
+                page.rows
+                    .iter()
+                    .position(|next| next.id == r.id && next.folder.is_none())
+            });
+            if viewing >= 0 && viewer.is_none() {
+                drop(s);
+                ui.invoke_view(-1);
+                let player = app.global::<VideoControls>();
+                if player.get_expanded() {
+                    player.invoke_expand(false);
+                }
+                s = state.borrow_mut();
+            }
             s.loc = loc;
             s.page = page;
             if reset && restore.is_none() {
@@ -904,6 +930,17 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
                 ui.set_cursor(-1);
             }
             publish(&ui, &s, &covers);
+            if let Some(index) = viewer {
+                ui.set_current(index as i32);
+                ui.set_cursor(index as i32);
+                if !s.page.rows[index].video
+                    && ui.get_original().size().width == 0
+                    && !ui.get_error()
+                {
+                    drop(s);
+                    ui.invoke_view(index as i32);
+                }
+            }
         })
         .unwrap();
     });
@@ -1085,6 +1122,32 @@ fn media(app: &Trial, root: PathBuf, state: Rc<RefCell<Session>>) -> Arc<Images>
         .num_threads(2)
         .build()
         .unwrap();
+    let restart = state.clone();
+    let history = tx.clone();
+    let owner = app.as_weak();
+    app.global::<Archive>().on_restart(move || {
+        let app = owner.unwrap();
+        let ui = app.global::<Archive>();
+        if !app.get_archive_video() || app.get_private_mode() || ui.get_resumed() <= 0 {
+            return;
+        }
+        let index = ui.get_current() as usize;
+        let mut s = restart.borrow_mut();
+        let Some(row) = s.page.rows.get_mut(index) else {
+            return;
+        };
+        row.resume = 0;
+        let _ = history.send((row.id.clone(), Some(0), false));
+        let tiles = ui.get_tiles();
+        if let Some(mut tile) = tiles.row_data(index) {
+            tile.resume = 0;
+            tiles.set_row_data(index, tile);
+        }
+        ui.set_resumed(0);
+        let clock = app.global::<VideoControls>();
+        clock.set_position_ms(0);
+        clock.invoke_seek(0);
+    });
     app.global::<Archive>().on_view(move |index| {
         let app = weak.unwrap();
         let ui = app.global::<Archive>();
@@ -1119,6 +1182,8 @@ fn media(app: &Trial, root: PathBuf, state: Rc<RefCell<Session>>) -> Arc<Images>
         ui.set_current(-1);
         ui.set_original(Default::default());
         ui.set_error(false);
+        ui.set_resumed(0);
+        ui.set_viewer_menu(Default::default());
         ui.set_resume_at(0);
         if index < 0 || app.get_private_mode() || !ui.get_opened() {
             pictures.clear();
@@ -1132,6 +1197,7 @@ fn media(app: &Trial, root: PathBuf, state: Rc<RefCell<Session>>) -> Arc<Images>
         else {
             return;
         };
+        ui.set_message(Default::default());
         let id = row.id.clone();
         let resume = row.resume;
         ui.set_current(index);

@@ -409,6 +409,12 @@ Right-click a file or folder and choose 태그 편집. Check existing tags,
 clear ones to remove and enter additional names separated by commas.
 For multiple items, 태그 추가 and 태그 빼기 change just the chosen tags.
 
+The viewer toolbar can toggle favorites and edit tags. The item menu
+opens the file location or external application, copies the item to
+Assets, or moves the source to the Recycle Bin. Copying and removal
+require confirmation. Videos resume away from the beginning and end.
+Choose 처음부터 on the resume notice to restart and reset the position.
+
 ### Release calendar and new volumes
 
 Home and Collections both link to 발매 캘린더 and 신간. In the interactive
