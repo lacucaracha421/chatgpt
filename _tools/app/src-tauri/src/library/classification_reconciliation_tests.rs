@@ -1662,84 +1662,58 @@ fn a_page_that_stops_short_of_its_cursor_is_refused() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn a_create_change_materializes_a_new_classification() {
+fn a_classification_keeps_its_identity_through_rename_move_and_styling() {
     let (_temp, library) = open();
     adopt_one_root(&library, 0);
-    library
-        .apply_classification_page_for_test(
-            &[classification_change(1, classification("new-root", "새 분류", None, 1))],
-            1,
-        )
-        .unwrap();
-    let connection = library.connection().unwrap();
-    assert!(entries(&connection)
-        .iter()
-        .any(|(id, kind, name, parent)| id == "new-root"
-            && kind == "root"
-            && name == "새 분류"
-            && parent.is_none()));
-    assert!(revision_cache(&connection)
-        .contains(&("new-root".to_owned(), 1, 0)));
-}
+    let apply = |item: ClassificationProjection| {
+        let revision = item.entity_revision;
+        library
+            .apply_classification_page_for_test(&[classification_change(revision, item)], revision)
+            .unwrap();
+    };
 
-#[test]
-fn a_rename_change_updates_the_live_name_and_revision() {
-    let (_temp, library) = open();
-    adopt_one_root(&library, 0);
-    library
-        .apply_classification_page_for_test(&[classification_change(1, classification("originals", "오리지널", None, 1))], 1)
-        .unwrap();
-    library
-        .apply_classification_page_for_test(&[classification_change(2, classification("originals", "새 이름", None, 2))], 2)
-        .unwrap();
-    let connection = library.connection().unwrap();
-    assert!(entries(&connection)
-        .iter()
-        .any(|(id, _, name, _)| id == "originals" && name == "새 이름"));
-    assert!(revision_cache(&connection).contains(&("originals".to_owned(), 2, 0)));
-}
-
-#[test]
-fn a_move_change_updates_kind_and_parent() {
-    let (_temp, library) = open();
-    adopt_one_root(&library, 0);
-    library
-        .apply_classification_page_for_test(&[classification_change(1, classification("mover", "이동", None, 1))], 1)
-        .unwrap();
-    // A root moved under a parent becomes a tag on the server, and the projection
-    // carries that derived kind.
-    let mut moved = classification("mover", "이동", Some("originals"), 2);
-    moved.kind = "tag".to_owned();
-    library
-        .apply_classification_page_for_test(&[classification_change(2, moved)], 2)
-        .unwrap();
-    let connection = library.connection().unwrap();
-    assert!(entries(&connection).iter().any(|(id, kind, _, parent)| id == "mover"
-        && kind == "tag"
-        && parent.as_deref() == Some("originals")));
-}
-
-#[test]
-fn an_appearance_change_updates_keys_and_revision() {
-    let (_temp, library) = open();
-    adopt_one_root(&library, 0);
-    let mut styled = classification("originals", "오리지널", None, 1);
+    apply(classification("new-root", "새 분류", None, 1));
+    {
+        let connection = library.connection().unwrap();
+        assert!(entries(&connection)
+            .iter()
+            .any(|(id, kind, name, parent)| id == "new-root"
+                && kind == "root"
+                && name == "새 분류"
+                && parent.is_none()));
+    }
+    apply(classification("new-root", "새 이름", None, 2));
+    {
+        let connection = library.connection().unwrap();
+        assert!(entries(&connection)
+            .iter()
+            .any(|(id, _, name, _)| id == "new-root" && name == "새 이름"));
+        assert!(revision_cache(&connection).contains(&("new-root".to_owned(), 2, 0)));
+    }
+    apply(classification("new-root", "새 이름", Some("originals"), 3));
+    {
+        let connection = library.connection().unwrap();
+        assert!(entries(&connection)
+            .iter()
+            .any(|(id, kind, _, parent)| id == "new-root"
+                && kind == "tag"
+                && parent.as_deref() == Some("originals")));
+    }
+    let mut styled = classification("new-root", "새 이름", Some("originals"), 4);
     styled.icon_key = Some("star".to_owned());
     styled.color_key = Some("blue".to_owned());
-    library
-        .apply_classification_page_for_test(&[classification_change(1, styled)], 1)
-        .unwrap();
+    apply(styled);
     let connection = library.connection().unwrap();
     let (icon, color): (Option<String>, Option<String>) = connection
         .query_row(
-            "SELECT icon_key, color_key FROM classification_entries WHERE id = 'originals'",
+            "SELECT icon_key, color_key FROM classification_entries WHERE id = 'new-root'",
             [],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .unwrap();
     assert_eq!(icon.as_deref(), Some("star"));
     assert_eq!(color.as_deref(), Some("blue"));
-    assert!(revision_cache(&connection).contains(&("originals".to_owned(), 1, 0)));
+    assert!(revision_cache(&connection).contains(&("new-root".to_owned(), 4, 0)));
 }
 
 // ---------------------------------------------------------------------------
@@ -1747,90 +1721,32 @@ fn an_appearance_change_updates_keys_and_revision() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn an_assignment_change_materializes_exactly_one_relation() {
+fn an_asset_has_one_assignment_until_it_is_cleared() {
     let (_temp, library) = open();
     insert_asset(&library, "asset-1");
     adopt_one_root(&library, 0);
+    let other = classification("other", "기타", Some("originals"), 1);
     library
-        .apply_classification_page_for_test(
-            &[assignment_change(1, assignment("asset-1", Some("originals"), 1))],
-            1,
-        )
+        .apply_classification_page_for_test(&[classification_change(1, other)], 1)
         .unwrap();
-    let connection = library.connection().unwrap();
-    assert_eq!(projections(&connection), [("asset-1".to_owned(), "originals".to_owned())]);
-}
-
-#[test]
-fn an_assignment_change_replaces_a_previous_relation_because_assignment_is_single_valued() {
-    let (_temp, library) = open();
-    insert_asset(&library, "asset-1");
-    library
-        .connection()
-        .unwrap()
-        .execute(
-            "INSERT INTO classification_entries (id, kind, name, parent_id, created_at)
-             VALUES ('originals', 'root', '오리지널', NULL, '2026-09-16T00:00:00Z'),
-                    ('other', 'tag', '기타', 'originals', '2026-09-16T00:00:00Z')",
-            [],
-        )
-        .unwrap();
-    library
-        .install_classification_baseline_for_test(
-            &[
-                classification("originals", "오리지널", None, 1),
-                classification("other", "기타", Some("originals"), 1),
-            ],
-            &[assignment("asset-1", Some("originals"), 1)],
-            &[originals("originals")],
-            LIBRARY,
-            1,
-            1,
-            1,
-        )
-        .unwrap();
-    library
-        .apply_classification_page_for_test(
-            &[assignment_change(2, assignment("asset-1", Some("other"), 2))],
-            2,
-        )
-        .unwrap();
-    let connection = library.connection().unwrap();
-    assert_eq!(
-        projections(&connection),
-        [("asset-1".to_owned(), "other".to_owned())],
-        "an Asset holds one Classification, so the old relation is replaced"
-    );
-}
-
-#[test]
-fn a_null_assignment_change_clears_the_local_relation() {
-    let (_temp, library) = open();
-    insert_asset(&library, "asset-1");
-    library
-        .install_classification_baseline_for_test(
-            &[classification("originals", "오리지널", None, 1)],
-            &[assignment("asset-1", Some("originals"), 1)],
-            &[originals("originals")],
-            LIBRARY,
-            1,
-            1,
-            1,
-        )
-        .unwrap();
-    library
-        .apply_classification_page_for_test(
-            &[assignment_change(2, assignment("asset-1", None, 2))],
-            2,
-        )
-        .unwrap();
-    let connection = library.connection().unwrap();
-    assert!(projections(&connection).is_empty());
-    // The cleared lineage keeps a row at a real revision rather than reverting to 0.
-    assert_eq!(
-        assignment_cache(&connection),
-        [("asset-1".to_owned(), None, 2)]
-    );
+    for (revision, target) in [(1, Some("originals")), (2, Some("other")), (3, None)] {
+        let cursor = revision + 1;
+        let change = assignment_change(cursor, assignment("asset-1", target, revision));
+        library
+            .apply_classification_page_for_test(&[change], cursor)
+            .unwrap();
+        let connection = library.connection().unwrap();
+        let expected: Vec<_> = target
+            .map(|id| ("asset-1".to_owned(), id.to_owned()))
+            .into_iter()
+            .collect();
+        assert_eq!(projections(&connection), expected);
+        // Clearing the relation must keep its revision for the next edit.
+        assert_eq!(
+            assignment_cache(&connection),
+            [("asset-1".to_owned(), target.map(str::to_owned), revision)]
+        );
+    }
 }
 
 #[test]
@@ -2520,65 +2436,35 @@ fn a_baseline_without_the_originals_role_is_refused() {
 }
 
 #[test]
-fn a_baseline_page_with_a_mismatched_section_is_refused() {
-    let page = crate::cloud::client::ClassificationBaselinePage {
-        library_id: LIBRARY.to_owned(),
-        epoch: 1,
-        contract_version: 1,
-        snapshot_cursor: 3,
-        // Declares the classification section while carrying assignment-shaped items.
-        section: "classifications".to_owned(),
-        roles: vec![originals("originals")],
-        items: serde_json::json!([{"assetId": "a", "classificationId": null, "entityRevision": 1}]),
-        next_after: None,
-        has_more: false,
-        complete: true,
-    };
-    assert!(matches!(
-        page.decode(),
-        Err(LibraryError::InvalidCloudResponse)
-    ));
-}
-
-#[test]
-fn a_baseline_page_with_an_unknown_section_is_refused() {
-    let page = crate::cloud::client::ClassificationBaselinePage {
-        library_id: LIBRARY.to_owned(),
-        epoch: 1,
-        contract_version: 1,
-        snapshot_cursor: 3,
-        section: "something-else".to_owned(),
-        roles: vec![],
-        items: serde_json::json!([]),
-        next_after: None,
-        has_more: false,
-        complete: true,
-    };
-    assert!(matches!(
-        page.decode(),
-        Err(LibraryError::InvalidCloudResponse)
-    ));
-}
-
-#[test]
-fn a_baseline_page_with_malformed_items_is_refused() {
-    let page = crate::cloud::client::ClassificationBaselinePage {
-        library_id: LIBRARY.to_owned(),
-        epoch: 1,
-        contract_version: 1,
-        snapshot_cursor: 3,
-        section: "classifications".to_owned(),
-        roles: vec![originals("originals")],
-        // `entityRevision` is missing, so this is not a Classification projection.
-        items: serde_json::json!([{"id": "a", "kind": "root", "name": "x"}]),
-        next_after: None,
-        has_more: false,
-        complete: true,
-    };
-    assert!(matches!(
-        page.decode(),
-        Err(LibraryError::InvalidCloudResponse)
-    ));
+fn baseline_sections_reject_unknown_or_mismatched_items() {
+    for (section, items) in [
+        ("unknown", serde_json::json!([])),
+        (
+            "classifications",
+            serde_json::json!([{"assetId": "a", "classificationId": null, "entityRevision": 1}]),
+        ),
+        (
+            "classifications",
+            serde_json::json!([{"id": "a", "kind": "root", "name": "x"}]),
+        ),
+    ] {
+        let page = crate::cloud::client::ClassificationBaselinePage {
+            library_id: LIBRARY.to_owned(),
+            epoch: 1,
+            contract_version: 1,
+            snapshot_cursor: 3,
+            section: section.to_owned(),
+            roles: vec![originals("originals")],
+            items,
+            next_after: None,
+            has_more: false,
+            complete: true,
+        };
+        assert!(matches!(
+            page.decode(),
+            Err(LibraryError::InvalidCloudResponse)
+        ));
+    }
 }
 
 // ---------------------------------------------------------------------------
