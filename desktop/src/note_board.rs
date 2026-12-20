@@ -55,7 +55,7 @@ fn tasks(ui: &NoteUI) {
     ui.set_tasks(model(rows));
 }
 
-fn tile(n: &Value, rows: &[Value], today: chrono::NaiveDate) -> Option<NoteTile> {
+fn visible_kind(n: &Value) -> Option<&str> {
     let kind = n["type"].as_str().unwrap_or("text");
     if !matches!(kind, "text" | "checklist" | "ledger")
         || n["concealed"] == true
@@ -64,6 +64,35 @@ fn tile(n: &Value, rows: &[Value], today: chrono::NaiveDate) -> Option<NoteTile>
     {
         return None;
     }
+    Some(kind)
+}
+
+// Only project already available titles. Opening Find must never unlock or sync a vault.
+pub fn titles(rows: &[Value]) -> ModelRc<crate::NoteTitle> {
+    model(
+        rows.iter()
+            .filter_map(|n| {
+                visible_kind(n)?;
+                if n["deleted"] == true {
+                    return None;
+                }
+                let title = text(n, "title").trim();
+                Some(crate::NoteTitle {
+                    id: n["id"].as_str()?.into(),
+                    name: if title.is_empty() {
+                        "제목 없는 메모"
+                    } else {
+                        title
+                    }
+                    .into(),
+                })
+            })
+            .collect(),
+    )
+}
+
+fn tile(n: &Value, rows: &[Value], today: chrono::NaiveDate) -> Option<NoteTile> {
+    let kind = visible_kind(n)?;
     let mut body = String::new();
     if kind == "checklist" {
         let mut items: Vec<_> = n["items"].as_array()?.iter().collect();
@@ -245,6 +274,22 @@ fn filter(ui: &NoteUI) {
         0
     });
     ui.set_tiles(model(result));
+}
+
+pub fn open_requested(app: &Trial) {
+    let board = app.global::<Board>();
+    let id = board.get_requested_note();
+    if id.is_empty() {
+        return;
+    }
+    board.set_requested_note(Default::default());
+    let ui = app.global::<NoteUI>();
+    let found = ui.get_all_notes().iter().find(|n| n.id == id && !n.deleted);
+    match found {
+        Some(n) if n.ledger => board.set_ledger_id(id),
+        Some(n) => edit(app, n),
+        None => board.set_error("메모를 찾을 수 없음".into()),
+    }
 }
 
 fn edit(app: &Trial, n: NoteTile) {

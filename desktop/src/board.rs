@@ -52,6 +52,7 @@ pub(super) fn publish(app: &Trial, data: &State) {
         return;
     }
     note_board::present(app, &data.notes.board);
+    note_board::open_requested(app);
     let id = b.get_ledger_id();
     if !id.is_empty() {
         if let Some(ledger) = data
@@ -264,6 +265,7 @@ fn leave(app: &Trial, target: i32) {
 }
 
 pub(super) fn clear(app: &Trial) {
+    app.global::<Board>().set_requested_note(Default::default());
     note_board::clear(app);
     finance::clear(app);
     let b = app.global::<Board>();
@@ -283,6 +285,14 @@ pub(super) fn attach(app: &Trial, state: &Shared) {
     let b = app.global::<Board>();
     let (weak, s) = (app.as_weak(), state.clone());
     app.on_load_board(move || load(&weak.unwrap(), &s));
+    let (weak, s) = (app.as_weak(), state.clone());
+    b.on_find_titles(move || {
+        let app = weak.unwrap();
+        if app.get_private_mode() || (app.get_library() && !app.get_notes_connected()) {
+            return Default::default();
+        }
+        note_board::titles(&s.borrow().notes.board)
+    });
     let weak = app.as_weak();
     app.on_lock_board(move || clear(&weak.unwrap()));
     let (weak, s) = (app.as_weak(), state.clone());

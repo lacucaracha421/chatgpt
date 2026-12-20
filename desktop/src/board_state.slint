@@ -1,4 +1,7 @@
+export struct NoteTitle { id: string, name: string }
 export global Board {
+    in-out property <string> requested-note;
+    callback find-titles() -> [NoteTitle];
     in-out property <bool> writable;
     in-out property <bool> ready;
     in-out property <bool> confirm;

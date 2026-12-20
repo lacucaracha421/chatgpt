@@ -208,6 +208,19 @@ pub fn run(app: &Trial, folder: PathBuf) {
         let app = &app;
         let window = app.window();
         let key = |k| press(app, k);
+        let type_text = |value: &str| {
+            window.dispatch_event(WindowEvent::KeyPressed { text: value.into() });
+            window.dispatch_event(WindowEvent::KeyReleased { text: value.into() });
+        };
+        let held = |modifier: Key, action: &dyn Fn()| {
+            window.dispatch_event(WindowEvent::KeyPressed {
+                text: modifier.into(),
+            });
+            action();
+            window.dispatch_event(WindowEvent::KeyReleased {
+                text: modifier.into(),
+            });
+        };
         let search = |text: &str| {
             window.dispatch_event(WindowEvent::KeyPressed {
                 text: Key::Control.into(),
@@ -1489,7 +1502,28 @@ pub fn run(app: &Trial, folder: PathBuf) {
             assert!(b.get_ledger_id().is_empty());
             b.invoke_back();
             assert!(!app.get_board_open() && !app.get_home_open());
-            println!("Encrypted notes, entry and subscription editing passed");
+            held(Key::Control, &|| type_text("q"));
+            type_text("ㄷㅅㄱㄹ");
+            wait("note title search", || !app.get_find_loading()).await;
+            let result = app.get_find_rows().row_data(0).unwrap();
+            assert_eq!(result.kind, 10);
+            assert_eq!(result.name, "독서 기록");
+            capture(app, &folder.join("find-note.jpg"));
+            key(Key::Return);
+            wait("note from search", || n.get_editing()).await;
+            assert_eq!(n.get_body(), "1권 읽음");
+            b.invoke_back();
+            b.invoke_back();
+            held(Key::Control, &|| type_text("q"));
+            wait("recent note", || !app.get_find_loading()).await;
+            let recent = app.get_find_rows().row_data(0).unwrap();
+            assert_eq!(recent.name, "독서 기록");
+            assert!(recent.detail.starts_with("최근"));
+            type_text("1권 읽음");
+            assert!(!app.get_find_rows().iter().any(|r| r.kind == 10));
+            key(Key::Escape);
+            assert!(!app.get_home_open() && !app.get_find_open());
+            println!("Encrypted notes, title-only search, recents, entry and subscription editing passed");
         }
         // Hover the lens of a different tile without opening or selecting it.
         click(app, 475., 160., Left);
@@ -1525,19 +1559,6 @@ pub fn run(app: &Trial, folder: PathBuf) {
         println!("Original on hover, pointer leave and privacy cancellation passed");
         // A plain click only anchors the next range. Exercise real modifier
         // events, then open a sparse sequence whose second image is not #1.
-        let type_text = |value: &str| {
-            window.dispatch_event(WindowEvent::KeyPressed { text: value.into() });
-            window.dispatch_event(WindowEvent::KeyReleased { text: value.into() });
-        };
-        let held = |modifier: Key, action: &dyn Fn()| {
-            window.dispatch_event(WindowEvent::KeyPressed {
-                text: modifier.into(),
-            });
-            action();
-            window.dispatch_event(WindowEvent::KeyReleased {
-                text: modifier.into(),
-            });
-        };
         click(app, 275., 146., Left);
         assert_eq!(app.get_marked_count(), 0);
         held(Key::Shift, &|| click(app, 957., 146., Left));

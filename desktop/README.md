@@ -547,7 +547,7 @@ again hides them. Returning to the top restores the full shelf.
 An interactive library window saves the layout, column count, date
 headings, sort, video duration, information dock and sidebar preferences
 when closing. The pilot stores them under the user's configuration
-directory in `com.lakomics.desktop/native-asset-view-v1.json`. Search,
+directory in `com.lakomics.desktop/native-asset-view-v1.json`. Search text,
 privacy and the rating filter remain local to the session.
 
 With asset editing enabled, drag a row to change its position among
@@ -566,8 +566,13 @@ original desktop app can publish its own locally stored order again.
   and artist thresholds. The sample and general rating views use only
   the eligible rows available to them.
 - Ctrl+Q opens search across Assets, folders, artists, albums, tags, saved
-  dates, releases and supported menu destinations. Use Tab to change scope, arrows to choose a result and
-  Enter to open it. Choose the asset search row to search all eligible pages.
+  dates, releases, collections, available note titles and menu destinations.
+  Use Tab to change scope, arrows to choose a result and Enter to open it.
+  Choose the asset search row to search all eligible pages.
+  Korean initials and earlier artist credits or account handles work in
+  the palette. Searching notes never opens a vault or searches note bodies.
+  An empty query shows up to five recent destinations from the current
+  library. Only identifiers are saved. Each result must still be visible.
   Escape or mouse Back dismisses search without changing the current view.
 - In a library, use 전체 or 폴더·캐릭터 to open a character, a group or its
   미등록 bucket. The second line shows the series and group path. Add the

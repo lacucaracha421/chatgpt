@@ -1,5 +1,5 @@
-//! Search the destinations supported by the read-only Assets workspace.
-//! One directory snapshot per open palette, with no saved search history.
+//! Find takes a fresh directory snapshot on each open. Only opaque destination
+//! identifiers survive a session, never queries, note titles or other result text.
 mod series;
 
 use super::{layout::Images, library, loader, places, related, MatchRow, Trial};
@@ -168,6 +168,17 @@ fn text_rank(text: &str, key: &str) -> Option<i32> {
 }
 
 impl Target {
+    // A raw creator key can be a handle. Keep it and the library path out of the view file.
+    fn recent_id(&self) -> Option<String> {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        if !matches!(self.kind, 2..=4 | 7 | 9 | 10) {
+            return None;
+        }
+        let mut h = DefaultHasher::new();
+        (self.kind, &self.id, self.series.as_ref().map(|s| &s.filter)).hash(&mut h);
+        Some(format!("{:016x}", h.finish()))
+    }
+
     fn rank(&self, key: &str, words: &[String]) -> Option<(i32, Option<&str>)> {
         if key.is_empty() {
             return None;
@@ -219,8 +230,39 @@ impl Target {
     }
 }
 
+const RECENT_LIMIT: usize = 5;
+pub(crate) const SAVED_LIMIT: usize = 40;
+
+fn library_key(app: &Trial) -> String {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    app.get_library_location().as_str().hash(&mut h);
+    format!("{:016x}", h.finish())
+}
+
+fn remember(app: &Trial, id: &str) {
+    let prefix = library_key(app);
+    let key = format!("{prefix}{id}");
+    let mut count = 1;
+    let mut keys = vec![slint::SharedString::from(key.as_str())];
+    for previous in app.get_recent_destinations().iter() {
+        if previous.as_str() == key || keys.len() >= SAVED_LIMIT {
+            continue;
+        }
+        if previous.starts_with(&prefix) {
+            if count >= RECENT_LIMIT {
+                continue;
+            }
+            count += 1;
+        }
+        keys.push(previous);
+    }
+    app.set_recent_destinations(ModelRc::new(VecModel::from(keys)));
+}
+
 #[derive(Default)]
 struct Search {
+    recent: Vec<usize>,
     entries: Vec<Target>,
     query: String,
     scope: i32,
@@ -246,8 +288,10 @@ impl Search {
                 continue;
             }
             if key.is_empty() {
-                if self.scope != 0 || row.kind == 5 {
-                    ranks.push((0, index));
+                if let Some(position) = self.recent.iter().position(|i| *i == index) {
+                    ranks.push((position as i32, index));
+                } else if self.scope != 0 || row.kind == 5 {
+                    ranks.push((RECENT_LIMIT as i32, index));
                 }
                 continue;
             }
@@ -298,9 +342,13 @@ impl Search {
             }
             rows.push(MatchRow {
                 name: row.name.as_str().into(),
-                detail: match row.rank(&tag_key, &words).and_then(|(_, alias)| alias) {
-                    Some(alias) => format!("작가 · {alias}").into(),
-                    None => row.detail.as_str().into(),
+                detail: if key.is_empty() && self.recent.contains(&index) {
+                    format!("최근 · {}", row.detail).into()
+                } else {
+                    match row.rank(&tag_key, &words).and_then(|(_, alias)| alias) {
+                        Some(alias) => format!("작가 · {alias}").into(),
+                        None => row.detail.as_str().into(),
+                    }
                 },
                 count: row.count,
                 kind: row.kind,
@@ -460,8 +508,39 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
                 Ok(groups) => entries.extend(groups),
                 Err(_) => app.set_find_failed(true),
             }
-            current.borrow_mut().entries = entries;
-            current.borrow_mut().refresh(&app, fixture);
+            for note in app.global::<crate::Board>().invoke_find_titles().iter() {
+                entries.push(Target {
+                    kind: 10,
+                    id: note.id.to_string(),
+                    name: note.name.to_string(),
+                    detail: "메모".into(),
+                    count: -1,
+                    ..Default::default()
+                });
+            }
+            let prefix = library_key(&app);
+            let ids = app
+                .get_recent_destinations()
+                .iter()
+                .filter_map(|k| k.strip_prefix(&prefix).map(str::to_owned))
+                .take(RECENT_LIMIT)
+                .collect::<Vec<_>>();
+            let mut search = current.borrow_mut();
+            if !ids.is_empty() {
+                let mut resolved = vec![None; ids.len()];
+                for (i, row) in entries.iter().enumerate() {
+                    if let Some(rank) = row
+                        .recent_id()
+                        .and_then(|key| ids.iter().position(|id| *id == key))
+                    {
+                        resolved[rank] = Some(i);
+                    }
+                }
+                search.recent = resolved.into_iter().flatten().collect();
+            }
+            search.entries = entries;
+            search.refresh(&app, fixture);
+            drop(search);
             app.set_find_loading(false);
         })
         .unwrap();
@@ -489,15 +568,16 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
         let Some(row) = app.get_find_rows().row_data(index as usize) else {
             return;
         };
-        let (id, filter) = {
+        let (id, filter, recent) = {
             let search = state.borrow();
             if row.kind == 1 {
-                (search.query.trim().to_owned(), None)
+                (search.query.trim().to_owned(), None, None)
             } else {
                 let target = &search.entries[search.results[index as usize]];
                 (
                     target.id.clone(),
                     target.series.as_ref().map(|link| link.filter.clone()),
+                    target.recent_id(),
                 )
             }
         };
@@ -516,6 +596,21 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
                 return;
             }
             app.invoke_visit(2, folder.id, folder.name);
+        } else if row.kind == 10 {
+            let board = app.global::<crate::Board>();
+            if !board
+                .invoke_find_titles()
+                .iter()
+                .any(|n| n.id.as_str() == id)
+            {
+                return;
+            }
+            board.set_requested_note(id.into());
+            app.invoke_show_board();
+            if !app.get_board_open() {
+                board.set_requested_note(Default::default());
+                return;
+            }
         } else if row.kind == 9 {
             app.invoke_show_work(-1, id.into());
         } else if matches!(row.kind, 7 | 8) {
@@ -524,6 +619,9 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
             app.invoke_apply_tag(id.into(), row.name, excluded);
         } else {
             app.invoke_visit(row.kind, id.into(), row.name);
+        }
+        if let Some(key) = recent.filter(|_| !app.get_find_open()) {
+            remember(&app, &key);
         }
     });
 }

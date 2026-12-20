@@ -43,6 +43,8 @@ fn view_settings(app: &Trial) -> Value {
         "info": app.get_preferred_info(),
         "sidebarWidth": app.get_sidebar_width().round() as i32,
         "collapsed": app.get_collapsed(),
+        "recentDestinations": app.get_recent_destinations().iter()
+            .map(|key| key.to_string()).collect::<Vec<_>>(),
         "postponedGroups": app.global::<super::Discovery>().get_postponed_keys().iter()
             .map(|key| key.to_string()).collect::<Vec<_>>()
     })
@@ -53,6 +55,16 @@ fn load_view(app: &Trial, path: &Path) {
     let Ok(view) = serde_json::from_slice::<Value>(&bytes) else {
         return;
     };
+    if let Some(keys) = view["recentDestinations"].as_array() {
+        let keys = keys
+            .iter()
+            .filter_map(Value::as_str)
+            .filter(|key| key.len() == 32 && key.bytes().all(|b| b.is_ascii_hexdigit()))
+            .take(super::find::SAVED_LIMIT)
+            .map(slint::SharedString::from)
+            .collect::<Vec<_>>();
+        app.set_recent_destinations(slint::ModelRc::new(slint::VecModel::from(keys)));
+    }
     if let Some(keys) = view["postponedGroups"].as_array() {
         let keys = keys
             .iter()
@@ -139,6 +151,7 @@ pub fn check_view(app: &Trial, path: &Path) {
     // Use the layout, zoom and sort chosen earlier by the desktop driver.
     let expected = view_settings(app);
     save_view(app, path).unwrap();
+    app.set_recent_destinations(Default::default());
     app.global::<super::Comics>().set_rtl(true);
     app.global::<super::Comics>().set_spread(false);
     app.set_motion_choice((app.get_motion_choice() + 1) % 3);

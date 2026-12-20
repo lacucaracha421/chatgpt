@@ -4,10 +4,10 @@ export { Automation, RecognitionRow, BroadFallbackRow }
 import { MangaReader } from "reader.slint";
 import { Comics, ComicTile, ComicLink, MangaBrowser, MangaPopup, ComicIndex } from "comics.slint";
 export { Comics, ComicTile, ComicLink }
-import {Board} from "board_state.slint";
+import {Board, NoteTitle} from "board_state.slint";
 import {NoteIndex, NoteBoard, NoteUI, NoteTask, NoteTile, NoteScope} from "note_board.slint";
 import {Finance, FinanceRow} from "finance.slint";
-export {Board, NoteUI, NoteTask, NoteTile, NoteScope, Finance, FinanceRow}
+export {Board, NoteTitle, NoteUI, NoteTask, NoteTile, NoteScope, Finance, FinanceRow}
 import { AlbumPanel, AlbumCard } from "home_album.slint";
 export { AlbumCard }
 import { CardAlbum } from "home_cards.slint";
@@ -694,6 +694,8 @@ export component Trial inherits Window {
     in property <bool> find-loading;
     in property <bool> find-failed;
     in property <[MatchRow]> find-rows;
+    in-out property <[string]> recent-destinations;
+    changed notes-connected => { if !notes-connected && find-open { dismiss-find(); } }
     callback prepare-find(bool);
     callback find(string, int);
     callback accept-find(int,bool);
