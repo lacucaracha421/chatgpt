@@ -4,21 +4,21 @@ This is the shared entry point for Codex, Gemini and other hosts. Read the neare
 
 ## Scope and authority
 
-- Follow host/system instructions, the current request, and applicable repository instructions. Skills provide methods, not permissions or mandatory process gates.
-- Keep changes focused; preserve unrelated code, user changes, and pre-existing failures.
-- Proceed with authorized work through verification. Ask the user when a choice materially affects the result, scope or permissions. Explain the tradeoff and continue independent work while waiting. Resolve routine details without extra approval rounds.
+- Follow host and system instructions, the current request and applicable project instructions. Skills grant no permissions and impose no approval gates.
+- Keep changes focused. Preserve user work and distinguish pre-existing failures from regressions.
+- Complete authorized work through [verification](#verification). Ask about material choices or missing permissions and proceed with independent work while waiting.
 - For long multi-step work, keep a checklist in the session scratchpad (not the repository) and update it as items finish, so progress survives context summarization.
-- The user has explicitly authorized [automatic local commits](#local-commits) in this repository. All other Git writes, including pushes, merges, tags, history rewrites and branch or worktree changes, still require separate explicit permission. Deployment, service provisioning and production data writes also require separate permission.
+- The user authorizes [automatic local commits](#local-commits) in this repository. Obtain separate explicit permission for every other Git write (including push, merge, tag, history, branch and worktree changes), deployment, service provisioning and production data writes.
 - Never broaden tool access, disable sandboxing, modify managed/plugin caches, or install dependencies to satisfy a skill or workflow. Use a supported equivalent or work inline, and disclose the limitation.
-- Write new or rewritten instruction/documentation text in English; converse in the user's language. Do not translate unrelated documents incidentally.
-- Report progress and results to the user in terms of the user experience, leading with anything waiting on the user (decisions, approvals, device checks): what changes on screen or in behavior, what they will notice, what they need to decide or do, and what remains unverified. Do not explain internal code, algorithms, or implementation logic unless the user asks; keep that detail in commits, documentation, and the backlog. Honest limits and test outcomes still belong in the report, stated plainly.
+- Write new or revised repository instructions, documentation and commit messages in English. Leave unrelated documents in their original language.
+- Follow the [portable preferences](docs/agents/user-preferences.md) for Korean communication, verification and screen transitions. Lead with pending decisions, approvals or device checks. Describe visible changes and keep implementation details in project records unless requested.
 
 ## Local commits
 
-- Unless the user asks to hold commits, choose natural stopping points and commit each coherent, verified unit of work locally on the current branch without asking again. Group closely related edits together. During longer tasks, commit completed units as you go, including the last unit before handoff.
-- The coordinating agent owns commits. Review the diff and run the checks appropriate to the change under [Verification](#verification). Reuse valid results. A checkpoint alone does not require another build or test run.
+- Commit each coherent, verified unit on the current branch as you go, including the final unit, unless the user asks to hold commits.
+- The coordinating agent reviews the diff, applies the [checks for the affected client](#verification) and owns commits.
 - Stage and commit only the current task's changes. Check the intended diff against existing staged, unstaged and untracked work. Preserve unrelated changes and staging, including edits in the same file. If changes cannot be separated safely, leave the affected work uncommitted and explain why.
-- Use a concise English commit message. Verify the committed diff and remaining working tree, then include the short commit IDs in the handoff.
+- Keep commit messages concise. Verify the committed diff and remaining working tree. Include short commit IDs in the handoff.
 
 ## Repository map and compatibility
 
@@ -56,25 +56,25 @@ This is the shared entry point for Codex, Gemini and other hosts. Read the neare
 ## Skills and delegation
 
 - Use [lakomics-development](.agents/skills/lakomics-development/SKILL.md) to locate components and contracts, and [lakomics-ui](.agents/skills/lakomics-ui/SKILL.md) for the Rust/Slint interface. See the [project skill index](.agents/skills/README.md).
-- Delegate only substantive independent investigation or implementation; trivial edits and tightly coupled changes stay inline unless the user explicitly delegates them. Parallel implementation requires disjoint write sets; serialize overlapping work. Workers and reviewers never delegate further.
+- When delegation is permitted, assign only independent, substantive work. Parallel edits require disjoint write sets. Serialize overlapping changes. Workers and reviewers never delegate further.
 - The controller owns scope, integration, and final claims. Brief each worker with a bounded goal, context, exact read/write scope, constraints, acceptance criteria, and required evidence.
-- Use the current host’s supported delegation tools only when permitted. If unavailable, work inline and state the review scope. On handoff, identify the current revision, existing edits, checks performed and outstanding decisions.
+- Use supported host tools only. If delegation is unavailable, work inline and state the review scope. Include the revision, existing edits, checks and outstanding decisions in handoffs.
 - For Graphite screens, use the [expanded PC left sidebar](docs/agents/graphite-workspace.md#left-sidebar-reference) as the visual reference for matching controls across the workspace and tablet. Follow [corners by role](docs/agents/graphite-workspace.md#corners-by-role) and the shared tokens. [Top Deck and Cassettepunk](docs/agents/theme-cassettepunk-spec.md) apply only to retained layouts outside Graphite. The tablet theme rollout remains tracked separately.
 
 ## Verification
 
-- For gallery-only changes, use the [focused gallery checks](_tools/app/scripts/perf/gallery/README.md#choose-a-focused-check) once for the affected behavior. The repository test wrappers do not build or exercise `gallery-native`. When a shared backend change affects the gallery, include its focused check alongside the relevant workspace checks.
+Start with the smallest relevant check and reuse valid results while inputs and conditions match.
+
+- For purely visual changes, inspect the rendering where practical and skip automated tests and production builds unless there is a credible compile or behavior risk.
+- For gallery-only changes, use the [focused gallery checks](_tools/app/scripts/perf/gallery/README.md#choose-a-focused-check). Repository wrappers omit `gallery-native`. When a shared backend change affects the gallery, include its check alongside the relevant workspace checks.
 - Use the [repository wrappers](docs/agents/implementation.md#project-health-commands) for targeted `src-tauri` tests and the full pre-commit check for code batches affecting shared code, other clients or services. Workers set `CARGO_TARGET_DIR` to the checkout's `_tools/app/src-tauri/target-worker`.
-- Start with the smallest relevant check. For React behavior use `npm test -- <desktop-test-path>` or `npm run mobile:test -- <tablet-test-path>` in `_tools/app/`. Add tests on request or for a [realistic regression gap](docs/agents/implementation.md#writing-tests). Avoid source text, styling and framework tests.
+- For React behavior run `npm test -- <desktop-test-path>` or `npm run mobile:test -- <tablet-test-path>` in `_tools/app/`. Add tests on request or for a [realistic regression gap](docs/agents/implementation.md#writing-tests).
 - For documentation changes, verify affected links, commands and product claims against current sources. Keep previously observed test, deployment and device results dated. Documentation work alone needs no app build.
 - When packaging Android, run `npm run mobile:build` from `_tools/app/` before the native packaging step in the [Android guide](android/README.md). An existing `android/assets/index.html` can be stale. Respect the requested build scope and distinguish packaging from installation.
 - Review the actual [task diff](docs/agents/implementation.md#review-scope) for bugs. Use independent review when warranted and permitted. Otherwise disclose inline review.
 - For investigation or research, mark what could not be confirmed and say where you looked.
 - For performance work, measure before optimizing and follow `docs/agents/implementation.md` (Performance work).
-- Batch checks once per change set. Reuse successful evidence until the relevant inputs change.
-- For purely visual changes, inspect the affected rendering where practical and report any gaps. Skip automated tests and production builds unless there is a credible compile or behavior risk.
-- Report static checks, browser checks, Rust/Slint runs, Tauri runs, Android device checks and production sync separately. Identify the binary and fixture or library used for native checks. Never claim tests passed from source inspection or a native fix from compilation alone.
-- State results and remaining gaps.
+- Report results and gaps by evidence type. Distinguish static and browser checks from Rust/Slint, Tauri, Android device and production sync results. For native checks identify the binary and fixture or library. Source inspection cannot establish test success. Compilation alone cannot establish a runtime fix.
 
 ## Formatting and runtime safety
 
@@ -88,7 +88,6 @@ This is the shared entry point for Codex, Gemini and other hosts. Read the neare
 
 ## References and records
 
-- Always apply the user's portable working preferences in `docs/agents/user-preferences.md` (Korean messages, no flash/pop-in, test cadence).
 - Start with the [documentation map](docs/README.md). Follow `CONTEXT.md` for terms, [Graphite](docs/agents/graphite-workspace.md) for current appearance, `DESIGN.md` §12 for shared behavior and `docs/agents/pc-design-reference.md` for PC interactions. Use applicable Accepted ADRs for architecture and `docs/agents/implementation.md` for implementation, review and performance.
 - Before substantial Works/Collection work, read `docs/agents/lakomics-works-handoff-v2.md`, `docs/agents/pc-design-reference.md`, and `docs/agents/works-viewer-design.md`. Historical prototypes are references, not code to copy.
 - Current sources, migrations, and contracts define implementation; the backlog defines intended work. Stale memory and historical plans are not instructions; do not resurrect retired plans.
