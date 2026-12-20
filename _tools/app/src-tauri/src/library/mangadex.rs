@@ -201,8 +201,10 @@ pub(crate) fn parse_work_preview(
                 relationship.relationship_type == "manga" && relationship.id == result.manga_id
             })
         })
+        .filter(|cover| {
+            validate_cover_identity(&result.manga_id, &cover.attributes.file_name).is_ok()
+        })
         .map(|cover| {
-            validate_cover_identity(&result.manga_id, &cover.attributes.file_name)?;
             uuid::Uuid::parse_str(&cover.id).map_err(|_| LibraryError::InvalidMangaDexResponse)?;
             Ok(MangaDexCoverCandidate {
                 cover_id: cover.id,
@@ -481,10 +483,9 @@ fn map_search_result(data: MangaData) -> Result<MangaDexSearchResult, LibraryErr
         .iter()
         .find(|relationship| relationship.relationship_type == "cover_art")
         .and_then(|relationship| relationship.attributes.as_ref())
-        .and_then(|attributes| attributes.file_name.clone());
-    if let Some(file_name) = &primary_cover_file_name {
-        validate_cover_identity(&data.id, file_name)?;
-    }
+        .and_then(|attributes| attributes.file_name.clone())
+        // Some live results use GIF. Never request an unsupported image or drop the work.
+        .filter(|file_name| validate_cover_identity(&data.id, file_name).is_ok());
     Ok(MangaDexSearchResult {
         manga_id: data.id,
         title,
@@ -599,6 +600,21 @@ mod tests {
         assert_eq!(result.year, Some(2014));
         assert_eq!(result.status.as_deref(), Some("completed"));
         assert_eq!(result.primary_cover_file_name.as_deref(), Some(COVER_FILE));
+    }
+
+    #[test]
+    fn unsupported_cover_does_not_hide_search_results_or_other_volumes() {
+        let gif = COVER_FILE.replace(".jpg", ".gif");
+        let search = include_str!("fixtures/mangadex_search.json").replace(COVER_FILE, &gif);
+        let results = parse_search(&search).unwrap();
+        assert_eq!(results[0].manga_id, MANGA_ID);
+        assert!(results[0].primary_cover_file_name.is_none());
+
+        let covers = include_str!("fixtures/mangadex_covers.json").replace(COVER_FILE, &gif);
+        let preview =
+            parse_work_preview(include_str!("fixtures/mangadex_detail.json"), &covers).unwrap();
+        assert_eq!(preview.covers.len(), 1);
+        assert_eq!(preview.covers[0].language.as_deref(), Some("ko"));
     }
 
     #[test]
