@@ -17,7 +17,7 @@ const PAGE: i64 = 120;
 type Pixels = SharedPixelBuffer<Rgba8Pixel>;
 type Writer = Rc<dyn Fn() -> Option<Arc<Editor>>>;
 
-#[derive(Clone, Default, PartialEq)]
+#[derive(Clone, Default, PartialEq, Eq, Hash)]
 struct Place {
     scope: String,
     root: String,
@@ -262,25 +262,29 @@ fn load(db: &rusqlite::Connection, loc: &mut Location, mut out: Page) -> Result<
             } else {
                 format!("{}  ›  {}", r.name, place.folder.replace('/', "  ›  "))
             };
-            for f in api::list_root_folders(db, &r.id)? {
-                let parent = f.parent_rel_path.as_deref().unwrap_or("");
-                if !parent.is_empty()
-                    && parent != place.folder
-                    && !place
-                        .folder
-                        .strip_prefix(parent)
-                        .is_some_and(|s| s.starts_with('/'))
-                {
-                    continue;
-                }
-                out.nav.push(Link {
-                    place: Place::folder(&r.id, &f.rel_path),
-                    name: f.name,
-                    count: f.recursive_item_count,
-                    depth: 1 + f.rel_path.matches('/').count() as i32,
-                    offline: false,
-                });
+        }
+        // SQL sorts by relative path. A similarly named sibling can occur
+        // between a parent and its children, so walk parent links explicitly.
+        let mut by_parent = std::collections::HashMap::<String, Vec<_>>::new();
+        for f in api::list_root_folders(db, &r.id)? {
+            by_parent
+                .entry(f.parent_rel_path.clone().unwrap_or_default())
+                .or_default()
+                .push(f);
+        }
+        let mut pending = by_parent.remove("").unwrap_or_default();
+        pending.reverse();
+        while let Some(f) = pending.pop() {
+            if let Some(children) = by_parent.remove(&f.rel_path) {
+                pending.extend(children.into_iter().rev());
             }
+            out.nav.push(Link {
+                place: Place::folder(&r.id, &f.rel_path),
+                name: f.name,
+                count: f.recursive_item_count,
+                depth: 1 + f.rel_path.matches('/').count() as i32,
+                offline: !r.accessible,
+            });
         }
     }
     for tag in api::list_tags(db)? {
@@ -379,28 +383,60 @@ fn load(db: &rusqlite::Connection, loc: &mut Location, mut out: Page) -> Result<
 
 #[derive(Default)]
 struct Session {
+    expanded: std::collections::HashMap<Place, bool>,
     loc: Location,
     page: Page,
     revision: Arc<AtomicUsize>,
     media: Arc<AtomicUsize>,
     history: Vec<(Location, f32, i32)>,
 }
+fn publish_nav(ui: &Archive, session: &Session) {
+    let selected = &session.loc.place;
+    let links = &session.page.nav;
+    let mut hidden = None;
+    let mut nav = Vec::new();
+    for (index, item) in links.iter().enumerate() {
+        if hidden.is_some_and(|depth| item.depth > depth) {
+            continue;
+        }
+        hidden = None;
+        let branch = links
+            .get(index + 1)
+            .is_some_and(|next| next.depth > item.depth);
+        let place = &item.place;
+        let ancestor = place.root == selected.root
+            && selected
+                .folder
+                .strip_prefix(&place.folder)
+                .is_some_and(|s| s.starts_with('/'));
+        let expanded = branch
+            && session
+                .expanded
+                .get(place)
+                .copied()
+                .unwrap_or(item.depth == 0 || ancestor);
+        if branch && !expanded {
+            hidden = Some(item.depth);
+        }
+        nav.push(ArchiveNav {
+            index: index as i32,
+            branch,
+            expanded,
+            name: item.name.as_str().into(),
+            count: item.count as i32,
+            depth: item.depth,
+            offline: item.offline,
+            kind: place.scope.as_str().into(),
+            active: place == selected,
+        });
+    }
+    ui.set_nav(ModelRc::new(VecModel::from(nav)));
+}
+
 fn publish(ui: &Archive, s: &Session, covers: &std::collections::HashMap<String, Image>) {
     let p = &s.page;
     let loc = &s.loc;
-    ui.set_nav(ModelRc::new(VecModel::from(
-        p.nav
-            .iter()
-            .map(|n| ArchiveNav {
-                name: n.name.as_str().into(),
-                count: n.count as i32,
-                depth: n.depth,
-                offline: n.offline,
-                kind: n.place.scope.as_str().into(),
-                active: n.place == loc.place,
-            })
-            .collect::<Vec<_>>(),
-    )));
+    publish_nav(ui, s);
     ui.set_tiles(ModelRc::new(VecModel::from(
         p.rows
             .iter()
@@ -577,10 +613,21 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
                     .to_owned();
                 push = true;
             }
-            "nav" => {
-                let Some(n) = s.page.nav.get(index as usize) else {
+            "nav" | "toggle" => {
+                let Some(entry) = ui.get_nav().row_data(index as usize) else {
                     return;
                 };
+                let Some(n) = s.page.nav.get(entry.index as usize) else {
+                    return;
+                };
+                if op == "toggle" {
+                    if entry.branch {
+                        let key = n.place.clone();
+                        s.expanded.insert(key, !entry.expanded);
+                        publish_nav(&ui, &s);
+                    }
+                    return;
+                }
                 loc.place = n.place.clone();
                 push = true;
             }

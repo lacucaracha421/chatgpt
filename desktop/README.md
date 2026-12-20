@@ -396,6 +396,10 @@ and online manga reading are not connected.
 
 ### Archive
 
+Use a chevron to expand or collapse a connected folder without changing
+the current listing. Click its name to open it. The sidebar remembers
+expanded branches during the session.
+
 Choose 서고 → 보기 설정 to switch between a photo wall with the original
 aspect ratios (비율 맞춤) and equal cells (격자). Use two to eight columns.
 파일명 표시 controls media captions. Folders always keep their names.

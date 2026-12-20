@@ -2264,9 +2264,9 @@ async fn archive_check(app: &Trial, folder: &std::path::Path) {
     use app_lib::archive as db;
     let lib = folder.join("archive-test");
     let media = folder.join("external");
-    fs::create_dir_all(media.join("여행")).unwrap();
+    fs::create_dir_all(media.join("여행/제주")).unwrap();
     for (i, name) in [
-        "여행/산책",
+        "여행/제주/산책",
         "정원",
         "여름",
         "바다",
@@ -2338,7 +2338,21 @@ async fn archive_check(app: &Trial, folder: &std::path::Path) {
     ui.set_cursor(1);
     press(app, Key::DownArrow);
     assert_eq!(ui.get_cursor(), 5);
-    ui.invoke_request("folder".into(), 0, Default::default());
+    let heading = ui.get_heading();
+    assert_eq!(ui.get_nav().row_count(), 4);
+    let toggle = |x, y| click(app, x, y, PointerEventButton::Left);
+    toggle(32., 313.);
+    assert_eq!(ui.get_nav().row_count(), 5);
+    assert_eq!(ui.get_nav().row_data(4).unwrap().name, "제주");
+    toggle(20., 279.);
+    assert_eq!(ui.get_nav().row_count(), 3);
+    toggle(20., 279.);
+    assert_eq!(ui.get_nav().row_count(), 5);
+    assert_eq!(ui.get_heading(), heading);
+    assert_eq!(ui.get_cursor(), 5);
+    delay(90).await;
+    capture(app, &folder.join("archive-tree.jpg"));
+    toggle(90., 347.);
     wait("nested archive", || !ui.get_busy() && ui.get_total() == 1).await;
     ui.invoke_request("favorite".into(), 0, Default::default());
     wait("archive favorite", || {
@@ -2373,6 +2387,6 @@ async fn archive_check(app: &Trial, folder: &std::path::Path) {
     wait("archive restore", || !ui.get_busy() && ui.get_total() > 1).await;
     click(app, 65., 114., PointerEventButton::Left);
     assert!(!ui.get_opened());
-    assert!(media.join("여행/산책.jpg").exists());
+    assert!(media.join("여행/제주/산책.jpg").exists());
     println!("Archive folders, favorites, tags, viewer, back and privacy passed");
 }

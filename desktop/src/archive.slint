@@ -4,7 +4,7 @@ import {Action, MediaSwitch, ScrollRail} from "controls.slint";
 import {IndexScroll} from "folder_index.slint";
 import {VideoControls, PlayerRange} from "viewer_controls.slint";
 
-export struct ArchiveNav {name:string,kind:string,depth:int,count:int,active:bool,offline:bool}
+export struct ArchiveNav {index:int,branch:bool,expanded:bool,name:string,kind:string,depth:int,count:int,active:bool,offline:bool}
 export struct ArchiveTile {name:string,meta:string,tags:string,folder:bool,video:bool,favorite:bool,marked:bool,cover:image,duration:int,resume:int}
 export struct ArchiveSlot { column:int, top:length, height:length }
 export global Archive {
@@ -79,13 +79,20 @@ export component ArchiveIndex inherits Rectangle {
         x:8px;y:idx*34px + (idx>=2 ? 38px : 0px) - min(root.offset,root.limit);
         height:32px;width:parent.width - 16px;border-radius:Graphite.control-radius;
         background:entry.active ? Graphite.selected : hit.has-hover ? Graphite.hover : transparent;
-        icon := Path {x:8px+min(5,parent.entry.depth)*11px;width:15px;height:15px;viewbox-width:16;viewbox-height:16;stroke:parent.entry.offline ? Graphite.ochre : Graphite.secondary;stroke-width:1.25px;fill:transparent;
+        icon := Path {x:(parent.entry.kind=="folder" ? 27px : 8px)+min(5,parent.entry.depth)*11px;width:15px;height:15px;viewbox-width:16;viewbox-height:16;stroke:parent.entry.offline ? Graphite.ochre : Graphite.secondary;stroke-width:1.25px;fill:transparent;
             commands:parent.idx==0 ? "M8 14L2 8C-2 2 5 0 8 4C11 0 18 2 14 8Z" : parent.idx==1 ? "M14.5 8A6.5 6.5 0 1 1 1.5 8A6.5 6.5 0 1 1 14.5 8M8 4V8L11 10" :
                 parent.entry.kind=="tag" ? "M6 2L4 14M12 2L10 14M2 6H14M2 10H14" : "M1 3H6L8 5H15V14H1ZM1 7H15";}
         Copy {x:icon.x+23px;width:max(0px,parent.width - self.x - count.width - 12px);text:parent.entry.name;color:parent.entry.active ? Graphite.ink : Graphite.secondary;}
         count := Copy {x:parent.width - self.width - 7px;width:self.preferred-width;text:parent.entry.offline ? "오프라인" : parent.entry.count<0 ? "" : ""+parent.entry.count;font-size:Graphite.meta;color:Graphite.muted;}
         hit := TouchArea {enabled:!Archive.busy;mouse-cursor:pointer;accessible-role:button;accessible-label:parent.entry.name;
             clicked=>{Archive.request("nav",parent.idx,"");root.focus-page();}}
+        if entry.branch: Action {
+            x:icon.x - 26px;width:25px;height:28px;icon-only:true;
+            label:parent.entry.name + (parent.entry.expanded ? " 접기" : " 펼치기");
+            icon:parent.entry.expanded ? "M4 6L8 10L12 6" : "M6 4L10 8L6 12";
+            enabled:!Archive.busy;
+            trigger=>{Archive.request("toggle",parent.idx,"");root.focus-page();}
+        }
     }
     if root.limit>0px:IndexScroll {x:parent.width - self.width;limit:root.limit;offset:min(root.offset,root.limit);move-to(y)=>{root.offset=y;}}
 }
