@@ -273,13 +273,18 @@ class LiveCatalogPruneTests(unittest.TestCase):
         self.assertEqual(response.status_code, 409, response.text)
         self.assertIn("refresh", response.json()["detail"])
 
-    def test_reader_that_opened_before_deletion_keeps_reading(self):
+    def test_windows_reader_defers_deletion_until_close(self):
         revision = self.publish().json()["publicationRevision"]
+        files = list(self.current_files())
         with replica.open_publication(self.artifacts, self.get_db, revision) as (db, _):
-            for path in self.current_files():
-                path.unlink()
+            for path in files:
+                with self.assertRaises(PermissionError):
+                    path.unlink()
             self.assertGreater(db.execute("SELECT COUNT(*) FROM catalog.Works").fetchone()[0], 0)
             self.assertGreater(db.execute("SELECT COUNT(*) FROM mobile_catalog_work_state").fetchone()[0], 0)
+
+        for path in files:
+            path.unlink()
 
     def test_reupload_of_existing_digest_counts_as_newest_pc_upload(self):
         source = self.root / "upload.ndjson"

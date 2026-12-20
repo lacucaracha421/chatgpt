@@ -13,10 +13,7 @@ import threading
 import time
 from contextlib import contextmanager, closing
 from pathlib import Path
-try:
-    import fcntl
-except ImportError:  # Non-POSIX hosts import this module; they get no lock and no auto-prune.
-    fcntl = None
+import windows_catalog
 from fastapi import HTTPException
 import catalog_bookmarks
 import read_budget
@@ -89,21 +86,15 @@ _held = threading.local()
 
 
 @contextmanager
-def catalog_lock(root=None, *, exclusive=False, blocking=True, dir_fd=None):
+def catalog_lock(root=None, *, exclusive=False, blocking=True, pinned_root=None):
     """Cross-process lock on ``<root>/.catalog.lock``; yields whether it is held.
 
     Writers that create, link or register catalog files hold it shared, so they
     never block each other; the pruner holds it exclusively for plan + delete.
-    Every acquisition opens its own descriptor, because flock belongs to the open
-    file description: threads and processes then exclude each other alike. A
-    thread that already holds the lock for ``root`` re-enters without a second
-    acquisition (publish -> materialize -> prepare_users). Take it before any
-    control-database transaction, never inside one, so the order is always
-    lock -> database. Without fcntl (non-POSIX) this is a no-op.
+    Re-enter on the same thread for publish -> materialize -> prepare_users.
+    The pruner passes a pinned directory and must always acquire its own lock.
+    Take this lock before starting a control database transaction.
     """
-    if fcntl is None:
-        yield True
-        return
     key = os.path.realpath(root) if root is not None else None
     held = getattr(_held, "roots", None)
     if held is None:
@@ -111,38 +102,17 @@ def catalog_lock(root=None, *, exclusive=False, blocking=True, dir_fd=None):
     if key is not None and key in held and (held[key] or not exclusive):
         yield True
         return
-    if dir_fd is None:
+    if pinned_root is None:
         Path(root).mkdir(parents=True, exist_ok=True)
-    flags = os.O_RDONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_CLOEXEC", 0)
-    if dir_fd is None:
-        fd = os.open(Path(root) / LOCK_NAME, flags, 0o644)
-    else:
-        fd = os.open(LOCK_NAME, flags, 0o644, dir_fd=dir_fd)
-    try:
-        # Whoever creates it (API or an operator CLI) leaves it openable by the
-        # other; flock needs only read access. A umask must not lock anyone out.
-        if os.fstat(fd).st_mode & 0o777 != 0o644:
-            try:
-                os.fchmod(fd, 0o644)
-            except OSError:
-                pass
-        try:
-            fcntl.flock(fd, (fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH) | (0 if blocking else fcntl.LOCK_NB))
-            acquired = True
-        except BlockingIOError:
-            acquired = False
-        if not acquired:
-            yield False
-            return
-        if key is not None:
+    path = Path(root if pinned_root is None else pinned_root) / LOCK_NAME
+    with windows_catalog.lock(path, exclusive, blocking) as acquired:
+        if acquired and key is not None:
             held[key] = exclusive
         try:
-            yield True
+            yield acquired
         finally:
-            if key is not None:
+            if acquired and key is not None:
                 held.pop(key, None)
-    finally:
-        os.close(fd)
 
 
 def startup(get_db):

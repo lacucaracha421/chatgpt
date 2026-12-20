@@ -76,7 +76,7 @@ class PruneCatalogTests(unittest.TestCase):
                 db.execute("BEGIN IMMEDIATE")
                 return {entry.name: entry for entry in prune.plan(db, fd, self.db_path.stat(), self.now)}
         finally:
-            os.close(fd)
+            fd.close()
 
     def execute(self, apply=False):
         output = io.StringIO()
@@ -113,7 +113,7 @@ class PruneCatalogTests(unittest.TestCase):
                 entries = {e.name: e for e in prune.plan(
                     db, fd, self.db_path.stat(), self.now, retention=0)}
         finally:
-            os.close(fd)
+            fd.close()
         self.assertFalse(entries[fresh.name].delete)
         self.assertTrue(all(entries[path.name].delete for path in expired))
 
@@ -297,18 +297,18 @@ class PruneCatalogTests(unittest.TestCase):
 
     def test_database_rows_commit_before_unlink_and_missing_file_is_tolerated(self):
         digest, path = self.artifact("gone")
-        original = os.unlink
+        original = prune.remove_entry
 
-        def unlink(name, **kwargs):
+        def unlink(name, expected):
             with self.get_db() as db:
                 self.assertIsNone(db.execute("SELECT * FROM mobile_catalog_artifacts WHERE digest=?", [digest]).fetchone())
                 db.execute("BEGIN IMMEDIATE")  # Row deletion already committed.
             with replica.catalog_lock(self.root, blocking=False) as acquired:
                 self.assertFalse(acquired)  # Writers stay excluded through unlinking.
-            original(name, **kwargs)
+            original(name, expected)
             raise FileNotFoundError(name)
 
-        with mock.patch.object(prune.os, "unlink", side_effect=unlink):
+        with mock.patch.object(prune, "remove_entry", side_effect=unlink):
             result, output = self.execute(apply=True)
         self.assertEqual(result, 0)
         self.assertFalse(path.exists())
@@ -423,7 +423,7 @@ class PruneCatalogTests(unittest.TestCase):
             with self.get_db() as db:
                 entries = {e.name: e for e in prune.plan(db, fd, self.db_path.stat(), self.now, 72 * 3600)}
         finally:
-            os.close(fd)
+            fd.close()
         self.assertIn("mtime within 72h", entries[path.name].reasons)
         with redirect_stdout(io.StringIO()), mock.patch.object(prune.time, "time", return_value=self.now):
             self.assertEqual(prune.main(["--db", str(self.db_path), "--apply", "--retention-hours", "72"]), 0)
@@ -558,7 +558,7 @@ class PrunedReaderTests(unittest.TestCase):
                 entries = prune.plan(db, fd, (fixture.root / "control.sqlite").stat(), time.time())
                 prune.execute_plan(db, fd, entries, apply=True, output=io.StringIO())
         finally:
-            os.close(fd)
+            fd.close()
         self.assertFalse(replica.artifact_path(root, fixture.digest).exists())
         self.assertFalse(replica.users_path(root, revision).exists())
         with fixture.get_db() as db:

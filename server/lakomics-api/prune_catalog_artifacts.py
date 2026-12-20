@@ -20,8 +20,8 @@ lock is running (an older API build without the lock must still be stopped).
 If a writer or another pruner holds the lock, --apply refuses; retry. Dry runs
 take no lock and are advisory snapshots. From the API package directory:
 
-    .venv/bin/python prune_catalog_artifacts.py --db data/lakomics.sqlite3 --dry-run
-    .venv/bin/python prune_catalog_artifacts.py --db data/lakomics.sqlite3 --apply
+    .venv/Scripts/python.exe prune_catalog_artifacts.py --db data/lakomics.sqlite3 --dry-run
+    .venv/Scripts/python.exe prune_catalog_artifacts.py --db data/lakomics.sqlite3 --apply
 
 --api-stopped is still accepted and no longer required. Queued/running refresh
 jobs retain every catalog file conservatively, even with expired leases.
@@ -49,6 +49,7 @@ from app_lifecycle import join_worker
 
 import api_auth
 import mobile_catalog_replica as replica
+from windows_catalog import PinnedDirectory as open_directory, shared_file, remove_entry
 from mobile_catalog import TTL
 
 RETENTION_SAFETY_SECONDS = 60 * 60
@@ -105,20 +106,6 @@ class Entry:
         return not self.reasons
 
 
-def open_directory(path):
-    """Pin the directory and reject symlinks in every path component."""
-    path = Path(os.path.abspath(path))
-    fd = os.open(path.anchor, os.O_RDONLY | os.O_DIRECTORY)
-    try:
-        for part in path.parts[1:]:
-            child = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
-            os.close(fd)
-            fd = child
-        return fd
-    except BaseException:
-        os.close(fd)
-        raise
-
 
 def timestamp(value):
     try:
@@ -128,30 +115,30 @@ def timestamp(value):
         return None
 
 
-def control_backup(root_fd, entry):
+def control_backup(directory, entry):
     """Protect renamed SQLite control backups even with an artifact-like name.
 
     Open through a pinned, non-symlink descriptor. immutable avoids creating WAL
     or journal sidecars while inspecting a sealed file. A damaged SQLite header
     is ambiguous, so retain it rather than guessing what the file used to be.
     """
-    fd = os.open(entry.name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=root_fd)
+    path = Path(directory) / entry.name
     try:
-        if os.read(fd, 16) != b"SQLite format 3\x00":
-            return False
-        try:
-            db = sqlite3.connect(f"file:/proc/self/fd/{fd}?mode=ro&immutable=1", uri=True)
-            try:
+        with shared_file(path, writable=False) as stream:
+            if not os.path.samestat(os.fstat(stream.fileno()), entry.info):
+                return True
+            if stream.read(16) != b"SQLite format 3\x00":
+                return False
+            uri = path.as_uri() + "?mode=ro&immutable=1"
+            with closing(sqlite3.connect(uri, uri=True)) as db:
                 return db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name IN ('mobile_catalog_current','mobile_catalog_artifacts','mobile_catalog_publications') LIMIT 1").fetchone() is not None
-            finally:
-                db.close()
-        except sqlite3.Error:
-            return True
-    finally:
-        os.close(fd)
+    except FileNotFoundError:
+        raise
+    except (OSError, sqlite3.Error):
+        return True
 
 
-def plan(db, root_fd, control_info, now, retention=RETENTION_SECONDS):
+def plan(db, directory, control_info, now, retention=RETENTION_SECONDS):
     """Read one DB snapshot; applying additionally requires the exclusive catalog lock."""
     retention = max(MIN_RETENTION_SECONDS, retention)
     window = hours_label(retention)
@@ -207,14 +194,14 @@ def plan(db, root_fd, control_info, now, retention=RETENTION_SECONDS):
     has_jobs = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='mobile_catalog_refresh_jobs'").fetchone()
     active = has_jobs and db.execute("SELECT 1 FROM mobile_catalog_refresh_jobs WHERE state IN ('queued','running') LIMIT 1").fetchone()
     entries = []
-    for name in sorted(os.listdir(root_fd)):
+    for name in sorted(os.listdir(directory)):
         try:
-            info = os.stat(name, dir_fd=root_fd, follow_symlinks=False)
+            info = os.lstat(Path(directory) / name)
         except FileNotFoundError:
             continue
         entry = Entry(name, info)
         entries.append(entry)
-        if not stat.S_ISREG(info.st_mode):
+        if not stat.S_ISREG(info.st_mode) or info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
             entry.reasons.add("symlink or non-regular entry")
             continue
         if name == replica.LOCK_NAME:
@@ -242,7 +229,7 @@ def plan(db, root_fd, control_info, now, retention=RETENTION_SECONDS):
         if info.st_mtime >= now - cutoff:
             entry.reasons.add("mtime within 1h" if entry.kind == "temp" else f"mtime within {window}")
         try:
-            if control_backup(root_fd, entry):
+            if control_backup(directory, entry):
                 entry.reasons.add("control backup or uncertain SQLite file")
         except FileNotFoundError:
             entry.reasons.add("disappeared during scan")
@@ -297,7 +284,7 @@ class Summary:
         return 1 if self.errors else 0
 
 
-def execute_plan(db, root_fd, entries, *, apply=False, output=None, verbose=True):
+def execute_plan(db, directory, entries, *, apply=False, output=None, verbose=True):
     """Report and optionally apply a plan; apply requires the exclusive catalog lock.
 
     Returns a Summary; ``exit_code`` is 1 when any selected file could not be removed.
@@ -309,7 +296,7 @@ def execute_plan(db, root_fd, entries, *, apply=False, output=None, verbose=True
     if apply:
         for entry in selected:
             try:
-                info = os.stat(entry.name, dir_fd=root_fd, follow_symlinks=False)
+                info = os.lstat(Path(directory) / entry.name)
             except FileNotFoundError:
                 continue
             if fingerprint(info) != fingerprint(entry.info):
@@ -330,14 +317,7 @@ def execute_plan(db, root_fd, entries, *, apply=False, output=None, verbose=True
         # files are interpreted as an expired snapshot by open_publication.
         for entry in selected:
             try:
-                info = os.stat(entry.name, dir_fd=root_fd, follow_symlinks=False)
-                # st_nlink/ctime may have changed after unlinking another name
-                # of the same inode. Never follow or remove a replacement.
-                if (info.st_dev, info.st_ino, info.st_mode, info.st_size, info.st_mtime_ns) != (
-                        entry.info.st_dev, entry.info.st_ino, entry.info.st_mode,
-                        entry.info.st_size, entry.info.st_mtime_ns):
-                    raise ValueError("file replaced; retained")
-                os.unlink(entry.name, dir_fd=root_fd)
+                remove_entry(Path(directory) / entry.name, entry.info)
                 summary.deleted += 1
             except FileNotFoundError:
                 summary.missing += 1
@@ -352,7 +332,7 @@ def execute_plan(db, root_fd, entries, *, apply=False, output=None, verbose=True
         identity = (entry.info.st_dev, entry.info.st_ino)
         group = inodes.setdefault(identity, [entry.info, 0])
         group[1] += 1
-    summary.freed_bytes = sum(info.st_blocks * 512 for info, count in inodes.values() if count == info.st_nlink)
+    summary.freed_bytes = sum(info.st_size for info, count in inodes.values() if count == info.st_nlink)
     summary.total_bytes = sum(entry.info.st_size for entry in selected)
     if verbose:
         mode = "APPLY" if apply else "DRY RUN"
@@ -367,7 +347,7 @@ def execute_plan(db, root_fd, entries, *, apply=False, output=None, verbose=True
     return summary
 
 
-def plan_and_execute(db, root_fd, control_info, *, apply, now=None, retention=RETENTION_SECONDS,
+def plan_and_execute(db, directory, control_info, *, apply, now=None, retention=RETENTION_SECONDS,
                      output=None, verbose=True):
     """Plan in a deferred read snapshot, then apply outside it.
 
@@ -377,10 +357,10 @@ def plan_and_execute(db, root_fd, control_info, *, apply, now=None, retention=RE
     """
     db.execute("BEGIN")
     try:
-        entries = plan(db, root_fd, control_info, time.time() if now is None else now, retention)
+        entries = plan(db, directory, control_info, time.time() if now is None else now, retention)
     finally:
         db.rollback()
-    return execute_plan(db, root_fd, entries, apply=apply, output=output, verbose=verbose)
+    return execute_plan(db, directory, entries, apply=apply, output=output, verbose=verbose)
 
 
 def control_database_info(db):
@@ -397,21 +377,21 @@ def prune_live(root, get_db, *, now=None, retention=None, output=None, verbose=F
     and when the catalog directory does not exist yet.
     """
     try:
-        root_fd = open_directory(root)
+        directory = open_directory(root)
     except FileNotFoundError:
         return None
     try:
-        with replica.catalog_lock(dir_fd=root_fd, exclusive=True, blocking=False) as acquired:
+        with replica.catalog_lock(pinned_root=directory, exclusive=True, blocking=False) as acquired:
             if not acquired:
                 return None
             with get_db() as db:
                 db.row_factory = sqlite3.Row
                 return plan_and_execute(
-                    db, root_fd, control_database_info(db), apply=True, now=now,
+                    db, directory, control_database_info(db), apply=True, now=now,
                     retention=retention_seconds() if retention is None else retention,
                     output=output or sys.stdout, verbose=verbose)
     finally:
-        os.close(root_fd)
+        directory.close()
 
 
 class AutoPruner:
@@ -433,9 +413,6 @@ class AutoPruner:
     def start(self):
         if not auto_prune_enabled():
             LOG.warning("Catalog auto-prune disabled by %s", AUTO_PRUNE_ENV)
-            return
-        if replica.fcntl is None:
-            LOG.warning("Catalog auto-prune unavailable on this platform")
             return
         if self.thread is not None and self.thread.is_alive():
             return
@@ -501,25 +478,24 @@ def main(argv=None):
     root = args.root if args.root is not None else db_path.parent / "mobile-catalog"
     try:
         with ExitStack() as stack:
-            parent_fd = open_directory(db_path.parent)
-            stack.callback(os.close, parent_fd)
-            db_fd = os.open(db_path.name, os.O_RDONLY | os.O_NOFOLLOW, dir_fd=parent_fd)
-            stack.callback(os.close, db_fd)
-            control_info = os.fstat(db_fd)
+            parent_dir = open_directory(db_path.parent)
+            stack.callback(parent_dir.close)
+            control = stack.enter_context(shared_file(db_path))
+            control_info = os.fstat(control.fileno())
             if not stat.S_ISREG(control_info.st_mode):
                 raise ValueError("Control database must be a regular file")
-            root_fd = open_directory(root)
-            stack.callback(os.close, root_fd)
+            directory = open_directory(root)
+            stack.callback(directory.close)
             if args.apply:
                 # The same lock every API catalog writer holds shared: plan and
                 # delete never interleave with an upload, publish or refresh.
-                if not stack.enter_context(replica.catalog_lock(dir_fd=root_fd, exclusive=True, blocking=False)):
+                if not stack.enter_context(replica.catalog_lock(pinned_root=directory, exclusive=True, blocking=False)):
                     raise ValueError("A catalog writer or another prune holds the catalog lock; retry shortly")
             access = "rw" if args.apply else "ro"
             db = stack.enter_context(closing(sqlite3.connect(
                 db_path.as_uri() + f"?mode={access}", uri=True, timeout=10)))
             db.row_factory = sqlite3.Row
-            return plan_and_execute(db, root_fd, control_info, apply=args.apply,
+            return plan_and_execute(db, directory, control_info, apply=args.apply,
                                     retention=retention).exit_code
     except (OSError, sqlite3.Error, ValueError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
