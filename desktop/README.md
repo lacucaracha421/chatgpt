@@ -34,7 +34,10 @@ results for unchanged behavior. For shared changes and releases, follow the
 Set `LAKOMICS_CHECK_MANGA_EDITS=1` for a focused `--pc-check` with a
 generated offline catalog. It checks hidden categories, blocked tags and
 access to temporarily revealed editions, saved representatives and sidebar
-pins without changing a user library.
+pins, local folders, covers, import and cleanup without changing a user
+library. With `LAKOMICS_CHECK_MANGA_EDITS=setup`, the same check uses a
+generated VCK source and a fresh destination to exercise initial catalog
+installation, Japanese checkpoint reset and remote cache cleanup.
 
 With the full build, set `LAKOMICS_CHECK_RELEASES=1` for a focused
 `--pc-check` of new-volume confirmations. It creates a temporary catalog,
@@ -170,6 +173,12 @@ the configured server and saved credentials. **한·일 갱신** beside catalog
 search requests both Korean and Japanese immediately, regardless of the
 selected language or automatic schedule. Hover over the button to see the
 last result in this session. Reading continues while updates run.
+
+If there is no catalog, choose VCK 폴더에서 가져오기 on 카탈로그. In
+설정 → 망가 → 카탈로그 관리, install or replace it from a VCK folder,
+reset the Japanese checkpoint or clear the remote manga image cache.
+Replacement, reset and cache deletion each have a separate confirmation.
+These controls require `--edit-manga`.
 
 In 설정 → 망가 → 숨김 관리, hide categories or block individual tags by
 namespace and value. Right-click a detail tag to toggle its block.

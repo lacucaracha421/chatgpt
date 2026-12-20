@@ -91,6 +91,52 @@ impl super::MemoEditor {
     }
 }
 
+pub enum CatalogMaintenance {
+    Import {
+        path: std::path::PathBuf,
+        replace: bool,
+    },
+    ClearCache,
+    ResetJapanese,
+}
+
+impl super::MemoEditor {
+    pub fn pc_catalog_installed(&self) -> bool {
+        self.0.root().join("catalogs/kdata.db").is_file()
+    }
+    pub fn pc_catalog_maintenance(
+        &self,
+        operation: CatalogMaintenance,
+    ) -> Result<String, &'static str> {
+        let root = self.0.root();
+        match operation {
+            CatalogMaintenance::Import { path, replace } => {
+                if !replace && !matches!(root.join("catalogs/kdata.db").try_exists(), Ok(false)) {
+                    return Err("기존 카탈로그 확인 필요 · 망가 설정에서 교체 가능");
+                }
+                let status = self
+                    .0
+                    .import_vck_catalog(&path)
+                    .map_err(|_| "가져오기 실패 · VCK 데이터와 태그 파일 확인 필요")?;
+                Ok(format!(
+                    "카탈로그 가져오기 완료 · 작품 {}개",
+                    status.work_count
+                ))
+            }
+            CatalogMaintenance::ClearCache => {
+                super::remote_media::clear_remote_cache(root)
+                    .map_err(|_| "망가 이미지 캐시 삭제 실패")?;
+                Ok("망가 이미지 캐시 삭제 완료".into())
+            }
+            CatalogMaintenance::ResetJapanese => {
+                super::catalog_checkpoint::reset_japanese(&root.join("catalogs/kdata.db"))
+                    .map_err(|_| "일본어 체크포인트 재설정 실패")?;
+                Ok("일본어 체크포인트 재설정 완료".into())
+            }
+        }
+    }
+}
+
 pub enum LocalAction {
     Status,
     SetRoot(String),

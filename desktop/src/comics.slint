@@ -45,6 +45,12 @@ export global Comics {
     in-out property <bool> show-result;
     in-out property <int> catalog-revision;
     callback update-catalog(bool);
+    in-out property <bool> catalog-missing;
+    in-out property <bool> tools-busy;
+    in-out property <string> tools-message;
+    callback maintain-catalog(string,string);
+    callback catalog-changed(bool);
+    out property <bool> tools-ready: editable && !tools-busy && !update-busy && !schedule-busy && !policy-busy && !saving && !local-busy && !loading && selected<0;
     in-out property <bool> schedule-busy;
     in-out property <bool> schedule-enabled;
     in-out property <int> schedule-seconds;
@@ -845,8 +851,14 @@ export component MangaBrowser inherits Rectangle {
     }
     if !Comics.loading && (Comics.failed || Comics.rows.length == 0): Rectangle {
         y:grid.y;height:grid.height;background:Graphite.bg;
-        Text {text:Comics.login ? "코네 로그인이 필요합니다" : Comics.failed ? "목록 불러오기 실패" : "표시할 작품 없음";color:Graphite.muted;font-size:Graphite.body;vertical-alignment:center;horizontal-alignment:center;}
-        if Comics.failed: Action {
+        private property <bool> missing: Comics.catalog && Comics.catalog-missing && Comics.editable;
+        Text {text:parent.missing ? "온라인 카탈로그 없음" : Comics.login ? "코네 로그인이 필요합니다" : Comics.failed ? "목록 불러오기 실패" : "표시할 작품 없음";color:Graphite.muted;font-size:Graphite.body;vertical-alignment:center;horizontal-alignment:center;}
+        if missing: Action {
+            y:parent.height / 2 + 24px; width:194px; height:34px;
+            label:Comics.tools-busy ? "카탈로그 가져오는 중" : "VCK 폴더에서 가져오기";
+            enabled:Comics.tools-ready;active:true;trigger=>{Comics.maintain-catalog("install","");}
+        }
+        if Comics.failed && !missing: Action {
             y:parent.height / 2 + 24px;width:128px;height:32px;enabled:!Comics.board-busy;
             label:Comics.login && Comics.connected ? (login-progress.shown ? "로그인 중…" : "코네 로그인") : "다시 시도";
             active:true;trigger=>{if Comics.login && Comics.connected {Comics.board-action("login");}else{Comics.load(0);}}

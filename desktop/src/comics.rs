@@ -25,6 +25,8 @@ mod visibility;
 #[cfg(feature = "home-account")]
 mod preferences;
 #[cfg(feature = "home-account")]
+mod maintenance;
+#[cfg(feature = "home-account")]
 mod local;
 #[cfg(feature = "home-account")]
 mod orphans;
@@ -54,6 +56,7 @@ struct State {
     book: Option<reader::Book>,
     recent: Rc<RefCell<VecDeque<(Media, Image)>>>,
     refresh_local_covers: bool,
+    refresh_catalog_covers: bool,
     versions: Vec<Card>,
     edition_jobs: HashMap<usize, Ticket>,
     detail: Ticket,
@@ -221,6 +224,19 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
     }));
     let data = state.clone();
     let weak = app.as_weak();
+    panel.on_catalog_changed(move |imported| {
+        let mut state = data.borrow_mut();
+        state
+            .recent
+            .borrow_mut()
+            .retain(|(key, _)| !matches!(key, Media::Catalog(..)));
+        if imported {
+            state.labels = Arc::default();
+            state.suggesting.store(true, Ordering::Relaxed);
+            state.refresh_catalog_covers = true;
+        }
+    });
+    let data = state.clone();
     panel.on_local_changed(move || {
         let app = weak.unwrap();
         let ui = app.global::<Comics>();
@@ -513,8 +529,10 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
             let continuing = s.query.as_ref().is_some_and(|old| old.source == q.source);
             // Refreshing the first page can leave the series timestamp unchanged.
             // Discard both cache layers only after replacement rows are ready.
-            let fresh = q.source == 2 && std::mem::take(&mut s.refresh_local_covers);
-            if fresh {
+            let local_fresh = q.source == 2 && std::mem::take(&mut s.refresh_local_covers);
+            let fresh = local_fresh
+                || matches!(q.source, 0 | 3) && std::mem::take(&mut s.refresh_catalog_covers);
+            if local_fresh {
                 s.recent
                     .borrow_mut()
                     .retain(|(key, _)| !matches!(key, Media::Local { .. }));

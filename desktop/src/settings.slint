@@ -204,6 +204,36 @@ component AutomationPanel inherits Rectangle {
     if root.editable: Hint {y:parent.height - 42px; text:progress.shown && progress.active?"불러오는 중…":Automation.note;}
 }
 
+component CatalogTools inherits Rectangle {
+    callback back();
+    private property <int> confirm:-1;
+    Heading {y:0px; label:"카탈로그 관리";}
+    Action {x:parent.width - 100px;y:0px;width:100px;height:32px;label:"망가 설정";icon:"M10 3L5 8L10 13";trigger=>{root.back();}}
+    for name[i] in ["VCK 폴더","일본어 체크포인트","원격 망가 이미지 캐시"]: Rectangle {
+        y:52px + i*124px;height:120px;
+        Text {x:0px; y:0px; height:36px; text:name; font-size:Graphite.body;font-weight:600;color:Graphite.ink;vertical-alignment:center;}
+        Text {x:0px; y:44px; height:58px; wrap:word-wrap;color:Graphite.muted;font-size:Graphite.label;
+            text:i==0 ? (Comics.catalog-missing ? "VCK 데이터와 한국어 태그를 이 라이브러리로 복사합니다." :
+                "선택한 VCK 폴더의 데이터로 현재 카탈로그를 교체합니다. 북마크는 유지됩니다.") :
+                i==1 ? "다음 갱신에서 일본어 수집을 다시 시작합니다. 기존 작품과 한국어 진행 기록은 유지됩니다." :
+                "저장된 원격 표지와 페이지를 삭제합니다. 다시 열면 이미지를 내려받습니다.";}
+        if root.confirm!=i: Action {
+            x:parent.width - 114px;y:0px;width:114px;height:32px;
+            label:i==0 ? (Comics.catalog-missing ? "가져오기" : "교체") : i==1 ? "재설정" : "캐시 삭제";
+            enabled:Comics.tools-ready && !(i==1 && Comics.catalog-missing);
+            trigger=>{if i==0 && Comics.catalog-missing {Comics.maintain-catalog("install","");} else {root.confirm=i;}}
+        }
+        if root.confirm==i: Rectangle {
+            x:parent.width - 220px;y:0px;width:220px;height:34px;
+            Action {x:0px;width:84px;height:32px;label:"취소";trigger=>{root.confirm=-1;}}
+            Action {x:88px;width:132px;height:32px;label:["교체할 폴더 선택","재설정 확인","삭제 확인"][i];
+                enabled:Comics.tools-ready;destructive:true;trigger=>{root.confirm=-1;Comics.maintain-catalog(["replace","reset","clear"][i],"");}}
+        }
+        Rectangle {y:112px;height:1px; background:Graphite.border;}
+    }
+    Hint {y:438px; text:Comics.tools-busy ? "카탈로그 작업 중" : Comics.tools-ready ? Comics.tools-message : "진행 중인 작업이나 망가 상세를 닫은 뒤 사용 가능";}
+}
+
 export component SettingsPage inherits Rectangle {
     in property <string> app-version;
     in property <int> app-zoom;
@@ -248,7 +278,8 @@ export component SettingsPage inherits Rectangle {
 
     private property <int> section;
     private property <bool> policy;
-    changed section => {policy=false;}
+    private property <bool> catalog-tools;
+    changed section => {policy=false;catalog-tools=false;}
     private property <[string]> sections: ["자주 쓰는 것", "자동 작업", "화면", "라이브러리", "연결", "망가", "정보"];
     private property <[string]> icons: [
         "M8 1L10 5.5L15 6L11 9.5L12.5 14.5L8 12L3.5 14.5L5 9.5L1 6L6 5.5Z",
@@ -268,7 +299,8 @@ export component SettingsPage inherits Rectangle {
     keys := FocusScope {
         enabled: root.pairing-mode == 0;
         key-pressed(e) => {
-            if e.text == Key.Escape && root.policy {root.policy=false;}
+            if e.text == Key.Escape && root.catalog-tools {root.catalog-tools=false;}
+            else if e.text == Key.Escape && root.policy {root.policy=false;}
             else if e.text == Key.Escape {root.back();}
             else if e.text == Key.F8 {root.privacy();}
             else if e.text == Key.UpArrow {root.section=max(0,root.section - 1);}
@@ -454,13 +486,20 @@ export component SettingsPage inherits Rectangle {
                     back=>{root.policy=false; keys.focus();}
                     privacy=>{root.privacy();}
                 }
-                if root.section == 5 && !root.policy: Rectangle {
+                if root.section == 5 && root.catalog-tools: CatalogTools {
+                    back=>{root.catalog-tools=false;keys.focus();}
+                }
+                if root.section == 5 && !root.policy && !root.catalog-tools: Rectangle {
                     init => {if Comics.editable {Comics.schedule(false,0);}}
                     if Comics.editable: Action {
                         x:parent.width - 110px; y:342px; width:110px; height:32px;
                         label:"숨김 관리"; trigger=>{root.policy=true;}
                     }
-                    private property <bool> ready: Comics.editable && !Comics.schedule-busy && Comics.schedule-seconds > 0;
+                    if Comics.editable: Action {
+                        x:parent.width - 242px; y:342px; width:125px; height:32px;
+                        label:"카탈로그 관리"; trigger=>{root.catalog-tools=true;}
+                    }
+                    private property <bool> ready: Comics.editable && !Comics.tools-busy && !Comics.schedule-busy && Comics.schedule-seconds > 0;
                     Heading { y: 342px; label: "온라인 카탈로그"; }
                     Toggle {
                         y: 380px; label: "자동 갱신"; hint:"한국어 · 일본어";

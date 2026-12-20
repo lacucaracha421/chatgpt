@@ -67,6 +67,10 @@ pub(super) async fn run(app: &Trial, folder: &Path) {
     crate::library::comics::MACHINE_FILE
         .set(Some(folder.join("config/library-machine.json")))
         .unwrap();
+    if std::env::var("LAKOMICS_CHECK_MANGA_EDITS").as_deref() == Ok("setup") {
+        setup(app, folder).await;
+        return;
+    }
     let _catalog = catalog(&root);
     let main = rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
     main.execute_batch("PRAGMA journal_mode=WAL; SELECT count(*) FROM assets;")
@@ -496,4 +500,104 @@ async fn local(app: &Trial, folder: &Path, main: &rusqlite::Connection) {
     assert_eq!(ui.get_rows().row_count(), 2);
     assert!(!ui.get_import_undo());
     println!("Local manga Explorer drop, partial failure, retry and last batch undo passed");
+}
+
+async fn setup(app: &Trial, folder: &Path) {
+    use std::fs;
+    let source = folder.join("vck");
+    let data = source.join("data");
+    let tags = source.join("resources/app/violet-web/packages/frontend/dist/assets");
+    fs::create_dir_all(&data).unwrap();
+    fs::create_dir_all(&tags).unwrap();
+    fs::write(
+        tags.join("tag-ko-sample.js"),
+        r#"const a={"artist:sky":"하늘"};export{a as default};"#,
+    )
+    .unwrap();
+    let seed = catalog(&folder.join("catalog-source"));
+    let file = data.join("kdata.db");
+    seed.execute("VACUUM INTO ?1", [file.to_str().unwrap()])
+        .unwrap();
+    let bytes = fs::read(&file).unwrap();
+    let root = folder.join("setup");
+    let library = Library::open(&root).unwrap();
+    library.set_catalog_update_settings(false, 3600).unwrap();
+    drop(library);
+    let main = rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
+    main.execute_batch("PRAGMA journal_mode=WAL;SELECT count(*) FROM assets;")
+        .unwrap();
+    let ui = app.global::<crate::Comics>();
+    ui.set_editable(true);
+    crate::gallery::library(app, root.clone());
+    wait_for(app, "fresh library", || {
+        !app.get_loading() && app.get_total() == 0
+    })
+    .await;
+    ui.set_source(0);
+    ui.set_sort(3);
+    app.invoke_show_comics();
+    wait_for(app, "no installed catalog", || {
+        !ui.get_loading() && !ui.get_policy_busy()
+    })
+    .await;
+    assert!(ui.get_catalog_missing(), "{}", ui.get_policy_error());
+    capture(app, &folder.join("catalog-empty.jpg"));
+    ui.invoke_maintain_catalog("install".into(), source.to_str().unwrap().into());
+    wait_for(app, "VCK installation", || {
+        !ui.get_tools_busy() && !ui.get_loading()
+    })
+    .await;
+    assert!(!ui.get_catalog_missing(), "{}", ui.get_tools_message());
+    assert_eq!(fs::read(&file).unwrap(), bytes);
+    assert_eq!(ui.get_rows().row_count(), 2, "{}", ui.get_notice());
+    let catalog = rusqlite::Connection::open(root.join("catalogs/kdata.db")).unwrap();
+    catalog.execute_batch("INSERT OR REPLACE INTO CrawlState(Key,Value) VALUES
+        ('lakomics.catalog.kHentai.japanese.checkpoint','{}'),('lakomics.catalog.kHentai.korean.checkpoint','{}');").unwrap();
+    app.invoke_visit(5, "settings".into(), Default::default());
+    let click =
+        |x, y| crate::desktop_check::click(app, x, y, slint::platform::PointerEventButton::Left);
+    delay(80).await;
+    click(90., 246.);
+    delay(60).await;
+    wait_for(app, "schedule read", || !ui.get_schedule_busy()).await;
+    click(966., 428.);
+    delay(70).await;
+    click(1086., 263.);
+    delay(50).await;
+    capture(app, &folder.join("catalog-tools.jpg"));
+    ui.invoke_maintain_catalog("reset".into(), Default::default());
+    wait_for(app, "Japanese checkpoint reset", || !ui.get_tools_busy()).await;
+    let count = |key: &str| {
+        catalog
+            .query_row("SELECT count(*) FROM CrawlState WHERE Key=?1", [key], |r| {
+                r.get::<_, i32>(0)
+            })
+            .unwrap()
+    };
+    assert_eq!(
+        count("lakomics.catalog.kHentai.japanese.checkpoint"),
+        0,
+        "{}",
+        ui.get_tools_message()
+    );
+    assert_eq!(count("lakomics.catalog.kHentai.korean.checkpoint"), 1);
+    let cache = root.join("cache/remote-manga/catalog-thumbs");
+    fs::create_dir_all(&cache).unwrap();
+    fs::write(cache.join("cover.webp"), b"cover").unwrap();
+    let keep = root.join("cache/keep.txt");
+    fs::write(&keep, b"other").unwrap();
+    ui.invoke_maintain_catalog("clear".into(), Default::default());
+    wait_for(app, "remote image cache", || !ui.get_tools_busy()).await;
+    assert!(
+        !cache.join("cover.webp").exists() && keep.exists(),
+        "{}",
+        ui.get_tools_message()
+    );
+    assert_eq!(
+        catalog
+            .query_row("SELECT count(*) FROM Works", [], |r| r.get::<_, i32>(0))
+            .unwrap(),
+        3
+    );
+    println!("Initial VCK install, intact source, Japanese-only checkpoint reset and scoped cache clear passed");
 }

@@ -52,7 +52,12 @@ fn request(app: &Trial, library: &Library, change: Option<VisibilityChange>) {
     ui.set_policy_error(Default::default());
     library.catalog_write(
         app,
-        move |editor| editor.inner.pc_catalog_visibility(change),
+        move |editor| {
+            editor
+                .inner
+                .pc_catalog_visibility(change)
+                .map(|policy| (policy, editor.inner.pc_catalog_installed()))
+        },
         move |app, result| {
             let ui = app.global::<Comics>();
             ui.set_policy_busy(false);
@@ -60,7 +65,8 @@ fn request(app: &Trial, library: &Library, change: Option<VisibilityChange>) {
                 return;
             }
             match result {
-                Ok(policy) => {
+                Ok((policy, installed)) => {
+                    ui.set_catalog_missing(!installed);
                     let hidden = (1..super::detail::CATEGORIES.len() as i64)
                         .map(|category| policy.hidden_categories.contains(&category))
                         .collect::<Vec<_>>();

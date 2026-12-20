@@ -8,6 +8,7 @@ pub(crate) fn attach(app: &Trial, library: Rc<Library>) {
     super::orphans::attach(app, library.clone());
     super::imports::attach(app, library.clone());
     super::preferences::attach(app, library.clone());
+    super::maintenance::attach(app, library.clone());
     attach_schedule(app, library.clone());
     super::visibility::attach(app, library.clone());
     let tick = Timer::default();
@@ -28,6 +29,7 @@ pub(crate) fn attach(app: &Trial, library: Rc<Library>) {
         let ui = app.global::<Comics>();
         if !ui.get_editable()
             || ui.get_update_busy()
+            || ui.get_tools_busy()
             || ui.get_schedule_busy()
             || app.get_private_mode()
             || app.get_catalog_error()
@@ -96,12 +98,20 @@ fn attach_schedule(app: &Trial, library: Rc<Library>) {
         ui.set_schedule_error(Default::default());
         library.catalog_write(
             &app,
-            move |editor| editor.inner.pc_catalog_schedule(change),
+            move |editor| {
+                editor
+                    .inner
+                    .pc_catalog_schedule(change)
+                    .map(|(enabled, seconds)| {
+                        (enabled, seconds, editor.inner.pc_catalog_installed())
+                    })
+            },
             |app, result| {
                 let ui = app.global::<Comics>();
                 ui.set_schedule_busy(false);
                 match result {
-                    Ok((enabled, seconds)) => {
+                    Ok((enabled, seconds, installed)) => {
+                        ui.set_catalog_missing(!installed);
                         ui.set_schedule_enabled(enabled);
                         ui.set_schedule_seconds(seconds.try_into().unwrap_or_default());
                     }
