@@ -2697,4 +2697,108 @@ async fn artist_connections(
         .iter()
         .any(|row| row.name == "여름" && row.count == 1));
     println!("Independent account, merge dismissal, direct assignment and original credit passed");
+
+    // Preview one URL that cannot be resolved, then an existing and a new account.
+    db.execute_batch("UPDATE assets SET creator_handle=NULL, creator_name=NULL,
+            source_url='https://x.com/artist/status/104' WHERE original_name='incoming.png';
+        UPDATE assets SET source_url='https://x.com/i/web/status/105' WHERE original_name='32.png';").unwrap();
+    app.invoke_request_places();
+    wait_for(app, "URL without a handle", || {
+        overview() && hub.get_fillable() == 1
+    })
+    .await;
+    assert!(
+        hub.get_source_info().contains("핸들 없음 1장"),
+        "{}",
+        hub.get_source_info()
+    );
+    let replace = |name: &str| {
+        assert_eq!(
+            db.execute(
+                "UPDATE assets SET source_url=?1 WHERE original_name='32.png'",
+                [format!("https://x.com/{name}/status/105")]
+            )
+            .unwrap(),
+            1
+        );
+    };
+    replace("new_artist");
+    app.invoke_request_places();
+    wait_for(app, "source targets", || {
+        overview() && hub.get_fillable() == 2
+    })
+    .await;
+    hub.invoke_ask("source".into());
+    let target = |kind: &str| hub.get_source_rows().iter().find(|row| row.kind == kind);
+    wait_for(app, "source samples", || {
+        hub.get_source_rows()
+            .iter()
+            .filter(|row| row.covers.row_count() == 1)
+            .count()
+            == 2
+    })
+    .await;
+    assert_eq!(target("known").unwrap().target, "여름");
+    assert_eq!(target("new").unwrap().title, "@new_artist");
+    assert!(
+        hub.get_source_info().contains("기존 작가 1명")
+            && hub.get_source_info().contains("새 작가 1명")
+    );
+    capture(app, &folder.join("source-preview.jpg"));
+    replace("changed_artist");
+    press(app, Key::Return);
+    wait_for(app, "stale preview", || {
+        !hub.get_saving() && !hub.get_problem().is_empty()
+    })
+    .await;
+    let assignments = || {
+        db.query_row(
+            "SELECT count(*) FROM asset_artist_assignments WHERE source='source_url'",
+            [],
+            |r| r.get::<_, i32>(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(assignments(), 0);
+    assert!(
+        hub.get_problem().contains("대상 변경"),
+        "{}",
+        hub.get_problem()
+    );
+    hub.invoke_close();
+    app.invoke_request_places();
+    wait_for(app, "updated preview", || {
+        overview() && target("new").is_some_and(|row| row.title == "@changed_artist")
+    })
+    .await;
+    hub.invoke_ask("source".into());
+    delay(60).await;
+    press(app, Key::Return);
+    wait_for(app, "confirm preview", || {
+        overview() && hub.get_dialog().is_empty()
+    })
+    .await;
+    assert_eq!(assignments(), 2);
+    assert_eq!(hub.get_fillable(), 0);
+    open();
+    wait_for(app, "source links", || link("source_url").is_some()).await;
+    hub.invoke_detach(link("source_url").unwrap() as i32);
+    delay(60).await;
+    press(app, Key::Return);
+    wait_for(app, "detach URL sources", || {
+        overview() && hub.get_dialog().is_empty()
+    })
+    .await;
+    assert_eq!(assignments(), 1);
+    assert_eq!(hub.get_fillable(), 1);
+    assert_eq!(
+        db.query_row(
+            "SELECT source_url FROM assets WHERE original_name='incoming.png'",
+            [],
+            |r| r.get::<_, String>(0)
+        )
+        .unwrap(),
+        "https://x.com/artist/status/104"
+    );
+    println!("Missing handle, sample covers, existing and new target, changed preview and source detachment passed");
 }

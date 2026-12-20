@@ -1409,6 +1409,21 @@ struct FillPlan {
     targets: HashMap<String, String>,
 }
 
+impl FillPlan {
+    // Compare the exact assignment set across a native preview and its confirmation.
+    // This token lives only for the duration of the open dialog.
+    fn selection_token(&self) -> String {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let mut hash = DefaultHasher::new();
+        for (handle, ids) in &self.assets {
+            handle.hash(&mut hash);
+            ids.hash(&mut hash);
+            self.targets.get(handle).hash(&mut hash);
+        }
+        hash.finish().to_string()
+    }
+}
+
 fn source_fill_plan(snapshot: &Snapshot, now: &DateTime<Utc>, asset_id: Option<&str>) -> FillPlan {
     // Existing keys by lower-case handle, with how many assets use each spelling.
     let mut known: HashMap<String, BTreeMap<String, usize>> = HashMap::new();
@@ -1579,15 +1594,15 @@ pub(crate) fn apply_source_fill(
 fn apply_source_fill_checked(
     connection: &Connection,
     now_utc: &str,
-    expected_count: Option<u32>,
+    expected: Option<(u32, &str)>,
 ) -> Result<SourceFillResult, LibraryError> {
     let now = parse_utc_timestamp(now_utc)?;
     let transaction = connection.unchecked_transaction()?;
     let plan = source_fill_plan(&Snapshot::load(&transaction)?, &now, None);
-    if expected_count.is_some_and(|count| count != plan.preview.fillable) {
-        return Err(LibraryError::InvalidArtist(
-            "출처에서 작가를 채울 작품 수가 달라졌어요".into(),
-        ));
+    if expected.is_some_and(|(count, token)| {
+        count != plan.preview.fillable || token != plan.selection_token()
+    }) {
+        return Err(LibraryError::InvalidArtist("작가 연결 대상 변경됨".into()));
     }
     let result = write_source_fill(&transaction, &plan, now_utc)?;
     collect_empty_artists(&transaction)?;

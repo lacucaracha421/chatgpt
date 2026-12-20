@@ -2,7 +2,7 @@
 //! connection, while all edits go through the existing desktop writer lease.
 use super::{
     apply_source_fill_checked, detail, merge_suggestions_from, now_utc, parse_utc_timestamp,
-    source_fill_from, today_from, ArtistDetail, ArtistSettings, LibraryError, Snapshot,
+    source_fill_plan, today_from, ArtistDetail, ArtistSettings, LibraryError, Snapshot,
 };
 use crate::library::Library;
 use rusqlite::Connection;
@@ -28,6 +28,8 @@ pub struct Hub {
     pub unknown_none: u32,
     pub unknown_source: u32,
     pub source_fillable: u32,
+    pub source_preview: Option<super::SourceFillPreview>,
+    pub source_token: String,
     pub merges: Vec<(String, String, String, bool)>,
 }
 
@@ -70,6 +72,7 @@ pub fn load(
             )
         })
         .collect();
+    let plan = source_fill_plan(&snapshot, &now, None);
     Ok(Hub {
         main_min_count: snapshot.settings.main_min_count,
         recent_min_count: snapshot.settings.recent_min_count,
@@ -81,7 +84,9 @@ pub fn load(
             .collect(),
         unknown_none,
         unknown_source,
-        source_fillable: source_fill_from(&snapshot, &now).fillable,
+        source_fillable: plan.preview.fillable,
+        source_token: plan.selection_token(),
+        source_preview: Some(plan.preview),
         merges: merge_suggestions_from(&snapshot, &now)
             .into_iter()
             .map(|pair| (pair.left.id, pair.right.id, pair.kind, pair.uncertain))
@@ -183,14 +188,11 @@ pub(crate) fn edit_native(
         "fill" => {
             let expected = value.parse::<u32>().ok().filter(|&n| n > 0).ok_or(FAILED)?;
             let db = library.connection().map_err(|_| FAILED)?;
-            apply_source_fill_checked(&db, &now_utc(), Some(expected)).map_err(
-                |error| match error {
-                    LibraryError::InvalidArtist(_) => {
-                        "채울 작품 수가 달라졌어요. 다시 확인해 주세요."
-                    }
-                    _ => FAILED,
-                },
-            )?;
+            let preview = Some((expected, id));
+            apply_source_fill_checked(&db, &now_utc(), preview).map_err(|error| match error {
+                LibraryError::InvalidArtist(_) => "연결 대상 변경됨 · 새로고침 후 미리보기 다시 확인",
+                _ => FAILED,
+            })?;
             drop(db);
             library.publication_inputs.signal(&[10]);
             return Ok(String::new());

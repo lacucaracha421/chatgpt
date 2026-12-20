@@ -3,6 +3,10 @@ import { ListView } from "std-widgets.slint";
 import { Action } from "controls.slint";
 import { Graphite } from "graphite.slint";
 
+export struct ArtistSource {
+    kind:string, title:string, target:string, count:int, samples:[string], covers:[image]
+}
+
 export struct ArtistLink { op:string, key:string, title:string, detail:string, count:int }
 
 export struct Group {
@@ -73,6 +77,10 @@ export global ArtistHub {
     in property <int> unknown-none;
     in property <int> unknown-source;
     in property <int> fillable;
+    in property <string> source-token;
+    in property <string> source-info;
+    in property <[ArtistSource]> source-rows;
+    callback source-samples(bool);
     in property <Group> selected;
     in property <[Group]> candidates;
     in property <[Group]> pairs-left;
@@ -100,6 +108,7 @@ export global ArtistHub {
     callback read-profile(string);
 
     public function close() {
+        if dialog=="source" {source-samples(false);}
         if dialog=="styles" { clear-styles(); }
         if dialog=="exclusions" {exclusion-close();}
         dialog = "";
@@ -118,6 +127,7 @@ export global ArtistHub {
         if saving {return;}
         problem = "";
         dialog = op;
+        if op == "source" {source-samples(true);}
         if op == "choose" {search("");}
         if op == "pairs" {pair-filter(0);}
         if op == "exclusions" {exclusion-list("");}
@@ -430,7 +440,9 @@ export component ArtistDialog inherits Rectangle {
         if editing {
             if name.text != target.name && name.text != "" {ArtistHub.submit("rename",target.id,name.text);}
         } else if op == "settings" {ArtistHub.submit(op,"",minimum.text + "," + recent.text + "," + days.text);}
-        else if op == "source" && ArtistHub.fillable > 0 {ArtistHub.submit("fill","",ArtistHub.fillable + "");}
+        else if op == "source" && ArtistHub.fillable > 0 && ArtistHub.source-token!="" {
+            ArtistHub.submit("fill", ArtistHub.source-token, ArtistHub.fillable + "");
+        }
         else if op == "detach" {
             ArtistHub.submit(ArtistHub.detaching.op, target.id, ArtistHub.detaching.count + "|" + ArtistHub.detaching.key);
         }
@@ -485,9 +497,9 @@ export component ArtistDialog inherits Rectangle {
     }
     panel := Rectangle {
         visible:root.op!="styles";
-        width: min(540px,root.width - 32px);
+        width: min(root.op=="source" ? 630px : 540px,root.width - 32px);
         height: root.listing ? min(516px,root.height - 48px) : root.editing ? min(536px, root.height - 40px) :
-            root.op == "settings" ? 296px : root.op == "source" ? 294px : 226px;
+            root.op == "settings" ? 296px : root.op == "source" ? min(568px,root.height - 40px) : 226px;
         background: Graphite.panel; border-radius: Graphite.dialog-radius; border-color: Graphite.strong; border-width: 1px;
         TouchArea {scroll-event(_) => {return accept;}}
         Text {x:20px; y:14px; height:32px; text:root.heading; color:Graphite.ink; font-size:Graphite.heading; font-weight:600; vertical-alignment:center;}
@@ -551,7 +563,7 @@ export component ArtistDialog inherits Rectangle {
             trigger=>{ArtistHub.ask("exclusions");} shortcut(e)=>{root.handle(e)}
         }
         if root.op == "source": Rectangle {
-            x:20px; y:56px; width:parent.width - 40px; height:142px;
+            x:20px; y:56px; width:parent.width - 40px; height:parent.height - 154px;
             for row[i] in [
                 {name:"출처 있음", count:ArtistHub.unknown-source, id:"unknown:source"},
                 {name:"출처 없음", count:ArtistHub.unknown-none, id:"unknown:none"}
@@ -562,8 +574,46 @@ export component ArtistDialog inherits Rectangle {
                     enabled:row.count>0 && !ArtistHub.saving;
                     trigger=>{root.dismiss(); ArtistHub.visit(row.id, "작가 미상 · " + row.name);} shortcut(e)=>{root.handle(e)} }
             }
-            Text {x:0px; y:94px; width:parent.width; height:46px; color:Graphite.secondary; wrap:word-wrap;
-                text:"X 게시물 주소에서 읽은 핸들로 " + ArtistHub.fillable + "장에 작가를 연결합니다. 원본 파일은 유지됩니다.";}
+            Text {x:0px;y:88px;height:32px;width:parent.width;vertical-alignment:center;
+                text:"연결 미리보기   ·   "+ArtistHub.source-info; font-size:Graphite.label;
+                color:Graphite.secondary; overflow:elide;}
+            if ArtistHub.source-rows.length==0:Text {
+                x:0px;y:124px;width:parent.width;height:parent.height - self.y;vertical-alignment:center;
+                text:"출처가 있는 작가 미상 이미지 없음";color:Graphite.muted; horizontal-alignment:center;
+            }
+            ListView {
+                x:0px;y:124px; width:parent.width;height:parent.height - self.y;
+                for row in ArtistHub.source-rows: Rectangle {
+                    private property <bool> site: row.kind=="site";
+                    private property <length> samples: site ? 0px : min(128px,(self.width - 260px)/2);
+                    height:site ? 36px : 52px; width:parent.width; clip:true;
+                    background:site ? Graphite.surface : transparent;
+                    if row.kind!="site": Rectangle {
+                        x:0px;y:4px;height:44px;width:parent.samples;
+                        for example[j] in row.covers: Image {
+                            width:min(38px,parent.width / 3 - 3px);height:38px;y:3px;
+                            x:j*(self.width + 3px);source:example;image-fit:cover;
+                        }
+                    }
+                    Text {
+                        x:parent.samples+6px; width:(parent.width - parent.samples - 72px)*0.45;
+                        text:row.title;color:Graphite.ink;font-size:Graphite.label;
+                        vertical-alignment:center;overflow:elide;
+                    }
+                    Text {
+                        x:parent.samples+8px+(parent.width - parent.samples - 72px)*0.45;
+                        width:parent.width - self.x - 72px;
+                        text:parent.site ? row.target : (row.kind=="new" ? "새 작가   " : "기존   ")+row.target;
+                        color:row.kind=="new" ? Graphite.accent : Graphite.secondary;
+                        vertical-alignment:center;overflow:elide; font-size:Graphite.label;
+                    }
+                    Text {
+                        x:parent.width - 70px; width:62px; text:row.count+"장";
+                        color:Graphite.secondary;vertical-alignment:center;horizontal-alignment:right;
+                        font-size:Graphite.label;
+                    }
+                }
+            }
         }
         if root.op == "detach": Rectangle {
             x:20px;y:52px;width:parent.width - 40px;height:86px;
@@ -626,7 +676,8 @@ export component ArtistDialog inherits Rectangle {
             }
         }
         Text {x:20px; y:parent.height - 94px; height:34px; width:parent.width - 40px; color:ArtistHub.problem != "" ? Graphite.danger : Graphite.muted;
-            text:ArtistHub.problem != "" ? ArtistHub.problem : root.op == "settings" ? "고정한 작가는 정렬 기준과 관계없이 맨 위에 표시됩니다." :
+            text:ArtistHub.problem != "" ? ArtistHub.problem : root.op == "source" ?
+                "X 게시물 주소에 핸들이 있는 이미지만 연결합니다. 원본 파일은 유지됩니다." : root.op == "settings" ? "고정한 작가는 정렬 기준과 관계없이 맨 위에 표시됩니다." :
                 root.exclusions ? "하위 폴더까지 작가 목록, 작가 미상, 추천에서 제외합니다. 원본 파일은 유지됩니다." : root.choosing ? root.target.name + " 작가로 합칠 대상 선택" : root.pairs ? "따로 두기로 지정한 작가 쌍은 다시 표시되지 않습니다." : "";
             vertical-alignment:center; wrap:root.exclusions ? word-wrap : no-wrap; overflow:elide;}
         Action {x:parent.width - (root.listing || !ArtistHub.editable ? 102px : 226px); y:parent.height - 54px; width:82px; height:34px;
@@ -636,7 +687,7 @@ export component ArtistDialog inherits Rectangle {
             label:save-progress.shown && ArtistHub.saving ? "저장 중…" : root.op == "merge" ? "합치기" : root.op == "hide" ? "숨기기" :
                 root.op == "detach" ? (ArtistHub.detaching.op=="detach-member" ? "계정 분리" : "지정 해제") :
                 root.op == "source" ? ArtistHub.fillable + "장 채우기" : root.op == "repost" ? "표시" : "저장";
-            enabled:root.writable && (!root.editing || (name.text != "" && name.text != root.target.name)) && (root.op != "source" || ArtistHub.fillable>0);
+            enabled:root.writable && (!root.editing || (name.text != "" && name.text != root.target.name)) && (root.op != "source" || (ArtistHub.fillable>0 && ArtistHub.source-token!=""));
             trigger=>{root.apply();} shortcut(e)=>{root.handle(e)}
         }
     }

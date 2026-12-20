@@ -42,6 +42,7 @@ pub fn present(app: &Trial, rows: Vec<Group>, data: Option<&Hub>) {
         ui.set_fillable(0);
         ui.set_section(0);
     }
+    source::present(app, data);
     ui.set_date(chrono::Local::now().format("%-m.%-d").to_string().into());
     ui.set_details(data.is_some());
     ui.set_editable(data.is_some() && app.get_allow_asset_edit());
@@ -61,6 +62,7 @@ pub fn attach(
     let writer = std::rc::Rc::new(writer);
     crate::rediscover::attach(app, root.clone(), writer.clone());
     style::attach(app, root.clone(), writer.clone());
+    source::attach(app, root.clone());
     let weak = app.as_weak();
     ui.on_pair_filter(move |filter| {
         let app = weak.unwrap();
@@ -276,5 +278,7 @@ pub fn attach(
     });
 }
 
+#[path = "artist_sources.rs"]
+mod source;
 #[path = "artist_styles.rs"]
 mod style;

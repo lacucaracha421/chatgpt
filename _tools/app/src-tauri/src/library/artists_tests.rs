@@ -66,11 +66,13 @@ fn native_artist_editor_rechecks_source_fill_after_import() {
             &db,
             Asset::new("next").source("https://x.com/Story/status/2"),
         );
-        hub.source_fillable.to_string()
+        hub
     };
-    assert!(artists::edit_native(&library, "fill", "", &preview).is_err());
+    assert!(artists::edit_native(&library, "fill", &preview.source_token, "1").is_err());
     assert_eq!(library.artist_source_fill_preview().unwrap().fillable, 2);
-    artists::edit_native(&library, "fill", "", "2").unwrap();
+    let updated =
+        artists::native::load(&library.connection().unwrap(), "2026-09-26", 540, 0, &[]).unwrap();
+    artists::edit_native(&library, "fill", &updated.source_token, "2").unwrap();
     assert_eq!(
         library.asset_artist("first").unwrap().unwrap().asset_count,
         2
