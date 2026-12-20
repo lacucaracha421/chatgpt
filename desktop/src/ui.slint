@@ -606,6 +606,10 @@ export component Trial inherits Window {
     in property <bool> system-reduced-motion;
     in-out property <int> motion-choice;
     private property <bool> reduced-motion: motion-choice == 0 ? system-reduced-motion : motion-choice == 2;
+    in property <string> app-version;
+    in-out property <int> app-zoom: 100;
+    in property <int> effective-zoom: 100;
+    callback apply-zoom(int);
     in-out property <bool> case-sounds: true;
     in-out property <bool> hover-playback: true;
     in-out property <bool> idle-work: true;
@@ -2697,6 +2701,8 @@ export component Trial inherits Window {
     if root.settings-open && !root.private-mode: SettingsPage {
         credentials=>{WorkEdit.act("settings","");}
         expanded:root.maximized; rail:clamp(root.sidebar-width,188px,256px);
+        app-version:root.app-version; app-zoom:root.app-zoom; effective-zoom:root.effective-zoom;
+        choose-zoom(value) => {root.apply-zoom(value);}
         location:root.library-location; counts:root.sidebar-counts; writable:root.allow-asset-edit;
         server-enabled:root.server-enabled; ready:root.server-ready; status:root.server-status;
         sync=>{root.sync-now();}

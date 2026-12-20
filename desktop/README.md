@@ -544,7 +544,13 @@ and keeps the scope controls above the gallery. Use the arrow at the
 right of that row to see the covers at your current position. Scrolling
 again hides them. Returning to the top restores the full shelf.
 
-An interactive library window saves the layout, column count, date
+Open 설정 with Ctrl+, in a library. 정보 lists the native package version and
+keyboard shortcuts. 화면 → 앱 배율 changes the entire application from 80%
+to 150%. The window keeps its physical size. When the minimum layout limits
+magnification, the hint shows the effective percentage. Enlarge the window
+to restore the selected percentage or choose 100% to reset.
+
+An interactive library window saves the app zoom, layout, column count, date
 headings, sort, video duration, information dock and sidebar preferences
 when closing. Folder and album branches are restored for the same library.
 Use an album arrow to fold its children. The overview and search still show

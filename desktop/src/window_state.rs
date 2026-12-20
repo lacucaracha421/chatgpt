@@ -15,6 +15,69 @@ pub(crate) fn library_key(app: &Trial) -> String {
     format!("{:016x}", h.finish())
 }
 
+fn supported_zoom(percent: i32) -> bool {
+    matches!(percent, 80 | 90 | 100 | 110 | 125 | 150)
+}
+
+fn system_scale(app: &Trial) -> f32 {
+    use slint::winit_030::WinitWindowAccessor;
+    let window = app.window();
+    std::env::var("SLINT_SCALE_FACTOR")
+        .ok()
+        .and_then(|value| value.parse::<f32>().ok())
+        .filter(|v| v.is_finite() && *v > 0.)
+        .or_else(|| window.with_winit_window(|w| w.scale_factor() as f32))
+        .unwrap_or_else(|| window.scale_factor() * 100. / app.get_effective_zoom() as f32)
+}
+
+fn apply_zoom(app: &Trial) {
+    use slint::platform::WindowEvent;
+    let window = app.window();
+    let size = window.size();
+    if size.width == 0 || size.height == 0 || window.is_minimized() {
+        return;
+    }
+    // Limit only magnification. The minimum layout still needs 960 by 600
+    // logical pixels, even if the user selected 150% in a smaller window.
+    let base = system_scale(app);
+    let fit =
+        ((size.width as f32 / 960.).min(size.height as f32 / 600.) * 100. / base).floor() as i32;
+    let effective = app.get_app_zoom().min(fit.max(100));
+    app.set_effective_zoom(effective);
+    let scale = base * effective as f32 / 100.;
+    if (scale - window.scale_factor()).abs() < 0.0001 {
+        return;
+    }
+    window.dispatch_event(WindowEvent::ScaleFactorChanged {
+        scale_factor: scale,
+    });
+    window.dispatch_event(WindowEvent::Resized {
+        size: size.to_logical(scale),
+    });
+    window.request_redraw();
+}
+
+// The platform delivers a size or monitor change after the Winit event filter.
+// Recalculate once it has installed the new DPI and physical dimensions.
+pub fn schedule_zoom(app: &Trial) {
+    let weak = app.as_weak();
+    slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+        if let Some(app) = weak.upgrade() {
+            apply_zoom(&app);
+        }
+    });
+}
+
+pub fn attach_zoom(app: &Trial) {
+    let weak = app.as_weak();
+    app.on_apply_zoom(move |percent| {
+        if let Some(app) = weak.upgrade().filter(|_| supported_zoom(percent)) {
+            app.set_app_zoom(percent);
+            schedule_zoom(&app);
+        }
+    });
+}
+
 fn view_path() -> Option<PathBuf> {
     #[cfg(windows)]
     let config = PathBuf::from(env::var_os("APPDATA")?);
@@ -38,6 +101,7 @@ fn view_settings(app: &Trial) -> Value {
         "mangaCoverSingle": manga.get_cover_single(),
         "mangaMargin": manga.get_margin_preset(),
         "mangaGap": manga.get_gap_preset(),
+        "appZoom": app.get_app_zoom(),
         "motionChoice": app.get_motion_choice(),
         "caseSounds": app.get_case_sounds(),
         "idleWork": app.get_idle_work(),
@@ -124,6 +188,9 @@ fn load_view(app: &Trial, path: &Path) {
     if let Some(gap) = number("mangaGap", 0, 2) {
         manga.set_gap_preset(gap);
     }
+    if let Some(percent) = number("appZoom", 80, 150).filter(|value| supported_zoom(*value)) {
+        app.set_app_zoom(percent);
+    }
     if let Some(choice) = number("motionChoice", 0, 2) {
         app.set_motion_choice(choice);
     }
@@ -192,6 +259,7 @@ pub fn check_view(app: &Trial, path: &Path) {
     app.set_recent_destinations(Default::default());
     app.global::<super::Comics>().set_rtl(true);
     app.global::<super::Comics>().set_spread(false);
+    app.set_app_zoom(90);
     app.set_motion_choice((app.get_motion_choice() + 1) % 3);
     app.set_case_sounds(!app.get_case_sounds());
     app.set_idle_work(!app.get_idle_work());
@@ -222,6 +290,9 @@ pub fn restore(app: &Trial, library: bool) {
         load_view(app, path);
     }
     restore_window(app, &exe.with_file_name("gallery-window-size.txt"), view);
+    if app.get_app_zoom() != 100 {
+        schedule_zoom(app);
+    }
 }
 
 pub fn restore_from(app: &Trial, path: &Path) {
@@ -293,7 +364,7 @@ pub fn save(app: &Trial, path: &Path) {
     if window.is_minimized() || window.is_maximized() || window.is_fullscreen() {
         return;
     }
-    let size = window.size().to_logical(window.scale_factor());
+    let size = window.size().to_logical(system_scale(app));
     let _ = fs::write(path, format!("{:.0} {:.0}\n", size.width, size.height));
 }
 

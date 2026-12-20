@@ -203,6 +203,10 @@ component AutomationPanel inherits Rectangle {
 }
 
 export component SettingsPage inherits Rectangle {
+    in property <string> app-version;
+    in property <int> app-zoom;
+    in property <int> effective-zoom;
+    callback choose-zoom(int);
     pair-progress := BusyDelay { active: root.pairing-busy; }
     in property <length> rail;
     in property <bool> expanded;
@@ -241,14 +245,15 @@ export component SettingsPage inherits Rectangle {
     callback quit();
 
     private property <int> section;
-    private property <[string]> sections: ["자주 쓰는 것", "자동 작업", "화면", "라이브러리", "연결", "망가 뷰어"];
+    private property <[string]> sections: ["자주 쓰는 것", "자동 작업", "화면", "라이브러리", "연결", "망가 뷰어", "정보"];
     private property <[string]> icons: [
         "M8 1L10 5.5L15 6L11 9.5L12.5 14.5L8 12L3.5 14.5L5 9.5L1 6L6 5.5Z",
         "M2 2V6H6 M14 14V10H10 M2 6A6.3 6.3 0 0 1 14 6 M14 10A6.3 6.3 0 0 1 2 10",
         "M1 2H15V12H1Z M8 12V15 M5 15H11",
         "M1 3H6L8 5H15V14H1Z M1 7H15",
         "M6 5L8 3A3.5 3.5 0 0 1 13 8L11 10 M10 11L8 13A3.5 3.5 0 0 1 3 8L5 6 M5.5 10.5L10.5 5.5",
-        "M1 3Q4 1 8 3Q12 1 15 3V14Q12 12 8 14Q4 12 1 14Z M8 3V14"
+        "M1 3Q4 1 8 3Q12 1 15 3V14Q12 12 8 14Q4 12 1 14Z M8 3V14",
+        "M8 1A7 7 0 1 1 8 15A7 7 0 1 1 8 1 M8 7V12 M8 4V5"
     ];
     pure function connection(i:int) -> string {
         return !server-enabled ? "꺼짐" : status.length > i ? status[i] : "확인 중";
@@ -352,6 +357,16 @@ export component SettingsPage inherits Rectangle {
                         Text { x: parent.width - 84px; width: 52px; text: root.columns + "개"; color: Graphite.ink; horizontal-alignment: center; vertical-alignment: center; }
                         Action { x: parent.width - 32px; width: 32px; height: 32px; label: "늘리기"; icon: "M3 8H13 M8 3V13"; icon-only: true; enabled: root.columns<12; trigger => {root.columns += 1;} }
                     }
+                    Choice {
+                        y: 352px; label: "앱 배율";
+                        items: ["80%","90%","100%","110%","125%","150%"];
+                        selected: root.app-zoom == 80 ? 0 : root.app-zoom == 90 ? 1 : root.app-zoom == 110 ? 3 :
+                            root.app-zoom == 125 ? 4 : root.app-zoom == 150 ? 5 : 2;
+                        choose(i) => {root.choose-zoom([80,90,100,110,125,150][i]);}
+                    }
+                    if root.effective-zoom != root.app-zoom: Hint {
+                        y: 400px; text: "현재 " + root.effective-zoom + "% 적용 · 창을 넓히면 선택한 배율로 복원";
+                    }
                     Toggle { y: 296px; label: "날짜 구분"; hint: "최신순 · 오래된순"; active: root.groups; flip => {root.groups=!root.groups;} }
                 }
                 if root.section == 3: Rectangle {
@@ -396,6 +411,26 @@ export component SettingsPage inherits Rectangle {
                             background: self.highlighted ? Graphite.control-hover : Graphite.control;
                             trigger => {root.pair(i + 1);}
                         }
+                    }
+                }
+                if root.section == 6: Rectangle {
+                    Heading { y: 0px; label: "Lakomics PC"; }
+                    Setting { y: 36px; label: "앱 버전"; value: root.app-version + " · Rust/Slint"; }
+                    Heading { y: 100px; label: "단축키"; }
+                    for row[i] in [
+                        {keys:"Ctrl + Q", action:"통합 검색"},
+                        {keys:"Ctrl + F", action:"현재 화면에서 찾기"},
+                        {keys:"Ctrl + ,", action:"설정 열기"},
+                        {keys:"F8", action:"비공개 모드 전환"},
+                        {keys:"Esc", action:"닫기 · 뒤로 가기"},
+                        {keys:"Enter", action:"선택 항목 열기"},
+                        {keys:"←  /  →", action:"이전 · 다음 항목"},
+                        {keys:"Shift + 클릭", action:"에셋 범위 선택"},
+                        {keys:"P", action:"선택한 에셋 원본 미리보기"},
+                        {keys:"Shift + F10", action:"선택한 에셋 메뉴 열기"}
+                    ]: Setting {
+                        y: 144px + 36px * i; height: 36px;
+                        label: row.keys; value: row.action;
                     }
                 }
                 if root.section == 5: Rectangle {

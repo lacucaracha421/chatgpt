@@ -91,6 +91,8 @@ fn main() -> Result<(), slint::PlatformError> {
         return works::previews::prepare_all(&root).map_err(slint::PlatformError::Other);
     }
     let app = Trial::new()?;
+    app.set_app_version(env!("CARGO_PKG_VERSION").into());
+    window_state::attach_zoom(&app);
     let weak = app.as_weak();
     app.global::<VideoControls>().on_expand(move |expand| {
         if let Some(app) = weak.upgrade() {

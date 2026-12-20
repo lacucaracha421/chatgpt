@@ -2144,6 +2144,38 @@ pub fn run(app: &Trial, folder: PathBuf) {
             app.set_server_ready(true);
             app.invoke_visit(5, "settings".into(), Default::default());
             delay(80).await;
+            click(app, 92., 280., Left);
+            delay(50).await;
+            capture(app, &folder.join("settings-info.jpg"));
+            click(app, 92., 144., Left);
+            let initial_size = app.window().size();
+            let zoom_button = |index: i32| {
+                let width = app.get_view_width();
+                let rail = app.get_sidebar_width().clamp(188.,256.);
+                let right = (width + rail + (width - rail - 56.).min(800.)) / 2.;
+                click(app, right - 3. - (5.5 - index as f32) * 78., 446., Left);
+            };
+            zoom_button(4);
+            delay(70).await;
+            assert_eq!(app.get_app_zoom(), 125);
+            assert_eq!(app.get_effective_zoom(), 100);
+            capture(app, &folder.join("settings-zoom.jpg"));
+            window.set_size(LogicalSize::new(1280., 800.));
+            wait("apply requested zoom on resize", || {
+                app.get_effective_zoom() == 125 && (app.get_view_width() - 1024.).abs() < 2.
+            })
+            .await;
+            window.set_size(initial_size);
+            wait("fit narrow settings", || {
+                app.get_effective_zoom() == 100 && (app.get_view_width() - 960.).abs() < 2.
+            })
+            .await;
+            zoom_button(0);
+            wait("scale down", || app.get_view_width() > 1198.).await;
+            assert_eq!(app.window().size(), initial_size);
+            zoom_button(2);
+            wait("restore 100 percent", || app.get_view_width() < 962.).await;
+            assert_eq!(app.get_app_zoom(), 100);
             click(app, 92., 212., Left);
             delay(60).await;
             click(app, 872., 422., Left);

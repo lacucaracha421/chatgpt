@@ -156,6 +156,14 @@ pub(super) fn show(app: &Trial, path: PathBuf) {
 pub fn attach(app: &Trial) {
     let weak = app.as_weak();
     app.window().on_winit_window_event(move |_, e| {
+        if matches!(
+            e,
+            WindowEvent::ScaleFactorChanged { .. } | WindowEvent::Resized(_)
+        ) {
+            if let Some(app) = weak.upgrade().filter(|app| app.get_app_zoom() != 100) {
+                crate::window_state::schedule_zoom(&app);
+            }
+        }
         #[cfg(feature = "home-account")]
         if let WindowEvent::Focused(focused) = e {
             crate::background::focus_changed(*focused);
