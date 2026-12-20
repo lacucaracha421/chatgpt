@@ -1,4 +1,6 @@
 //! Use the same local/server route, collection writer and inbox acknowledgements as Tauri.
+mod genres;
+
 use super::{MemoEditor, Reply};
 use crate::library::av_models::AvError;
 use serde_json::{json, Value};
@@ -31,9 +33,13 @@ impl MemoEditor {
         let db = &self.0;
         if op == "av-candidate" {
             let id = v["id"].as_str().ok_or("품번 선택 필요")?;
-            return Ok(json!(db
+            let candidate = db
                 .get_av_link_candidate(id, v["work"].as_str())
-                .map_err(message)?));
+                .map_err(message)?;
+            let mut view = json!(candidate);
+            view["visibleGenres"] =
+                genres::display(candidate.fields.genres.as_deref().unwrap_or_default());
+            return Ok(view);
         }
         if op == "av-change" {
             let id = v["item"]["id"].as_str().ok_or("품번 선택 필요")?;

@@ -423,7 +423,7 @@ async fn check_av_inbox(
             VALUES(?1,?1,?2,?2,'2026-12-01T00:00:00Z',?3,?4)",rusqlite::params![id,code,status,url]).unwrap();
         if *status == "found" {
             let movie = serde_json::json!({"normalized_id":code,"title":format!("시험 작품 {i}"),"date":"2026-11-03T00:00:00+09:00","labels":["예시 레이블"],"makers":["작업실"],"series":"여름",
-                "actresses":[{"name":"하늘"}],"directors":["봄"],"genres":["기록"],"cover_image_url":"https://example.invalid/sample.jpg"});
+                "actresses":[{"name":"하늘"}],"directors":["봄"],"genres":["単体作品","４Ｋ","기록","単体作品"],"cover_image_url":"https://example.invalid/sample.jpg"});
             image::RgbImage::from_fn(800, 538, |x, _| {
                 if x < 360 {
                     image::Rgb([220u8, 58, 42])
@@ -472,6 +472,10 @@ async fn check_av_inbox(
     act("pick", "next");
     wait_for(app, "second product", ready).await;
     assert!(ui.get_items().iter().any(|f| f.label == "시험 작품 3"));
+    assert!(ui
+        .get_items()
+        .iter()
+        .any(|f| f.label == "장르" && f.value == "단독 출연작 · 기록"));
     capture(app, &folder.join("av-candidate.jpg"));
     act("pick", "dismiss");
     act("back", "");

@@ -158,6 +158,13 @@ impl Inbox {
                 rows.push(row("", label, value));
             }
         }
+        let genres = list(&c["visibleGenres"])
+            .iter()
+            .map(|g| text(&g["name"]))
+            .collect::<Vec<_>>();
+        if !genres.is_empty() {
+            rows.push(row("", "장르", &genres.join(" · ")));
+        }
         rows.push(row("dismiss", "후보 버리기", "수신 목록에서 제외"));
         show(
             ui,
