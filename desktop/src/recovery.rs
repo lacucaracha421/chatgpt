@@ -27,6 +27,7 @@ struct Row {
 #[derive(Default)]
 struct Data {
     items: Vec<Row>,
+    frames: Vec<String>,
     status: String,
     active: bool,
     resume: bool,
@@ -107,6 +108,11 @@ fn works(editor: &Editor, previous: Option<(Value, usize)>) -> Result<Data> {
 }
 
 #[cfg(feature = "home-account")]
+fn frame_time(ms: u64) -> String {
+    let seconds = ms / 1000;
+    format!("{}:{:02}.{:03}", seconds / 60, seconds % 60, ms % 1000)
+}
+
 fn videos(
     root: &Path,
     editor: &Editor,
@@ -134,8 +140,23 @@ fn videos(
         )
     };
     let mut items = Vec::new();
+    let mut frames = Vec::new();
     if !pair.is_null() {
         let evidence = &pair["evidence"];
+        for row in evidence["matches"].as_array().into_iter().flatten() {
+            let (Some(left), Some(right), Some(distance)) = (
+                row["leftRequestedAtMs"].as_u64(),
+                row["rightRequestedAtMs"].as_u64(),
+                row["distance"].as_u64(),
+            ) else {
+                continue;
+            };
+            frames.push(format!(
+                "{}      ↔      {}          차이 {distance}",
+                frame_time(left),
+                frame_time(right)
+            ));
+        }
         status.push_str(&format!(
             "    ·    검토 {}쌍    ·    일치 {}/{}프레임    ·    구간 {:.0}%    ·    유효 {}프레임",
             page["count"],
@@ -177,6 +198,7 @@ fn videos(
     Ok(Data {
         items,
         status,
+        frames,
         active: matches!(state, "queued" | "running"),
         resume: matches!(state, "failed" | "cancelled" | "paused"),
         scan: text(scan, "id").into(),
@@ -265,6 +287,8 @@ pub fn attach(
         let app = weak.unwrap();
         let ui = app.global::<Recovery>();
         ui.set_rows(Default::default());
+        ui.set_frame_matches(Default::default());
+        ui.set_show_matches(false);
         ui.set_status(Default::default());
         ui.set_error(Default::default());
         ui.set_loading(false);
@@ -406,6 +430,15 @@ pub fn attach(
                     ui.set_running(data.active);
                     ui.set_resumable(data.resume);
                     ui.set_status(data.status.as_str().into());
+                    if data.review != snapshot.borrow().review {
+                        ui.set_show_matches(false);
+                    }
+                    ui.set_frame_matches(ModelRc::new(VecModel::from(
+                        data.frames
+                            .iter()
+                            .map(slint::SharedString::from)
+                            .collect::<Vec<_>>(),
+                    )));
                     ui.set_rows(ModelRc::new(VecModel::from(
                         data.items
                             .iter_mut()

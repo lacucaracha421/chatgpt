@@ -1504,6 +1504,34 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
             capture(app, &folder.join("video-scan.jpg"));
             println!("Video comparison: {}", other.get_status());
             assert_eq!(other.get_rows().row_count(), 2, "{}", other.get_status());
+            let raw: String = probe
+                .query_row(
+                    "SELECT evidence_json FROM video_similarity_reviews WHERE state='open'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            let evidence: serde_json::Value = serde_json::from_str(&raw).unwrap();
+            let pairs = evidence["matches"].as_array().unwrap();
+            assert!(!pairs.is_empty());
+            assert_eq!(other.get_frame_matches().row_count(), pairs.len());
+            for (line, pair) in other.get_frame_matches().iter().zip(pairs) {
+                let mut fields = line.split_whitespace();
+                for side in ["leftRequestedAtMs", "rightRequestedAtMs"] {
+                    let (min, rest) = fields.next().unwrap().split_once(':').unwrap();
+                    let ms = min.parse::<u64>().unwrap() * 60_000
+                        + rest.replace('.', "").parse::<u64>().unwrap();
+                    assert_eq!(ms, pair[side].as_u64().unwrap());
+                    fields.next();
+                }
+                assert_eq!(
+                    fields.next().unwrap().parse::<u64>().unwrap(),
+                    pair["distance"].as_u64().unwrap()
+                );
+            }
+            other.set_show_matches(true);
+            delay(80).await;
+            capture(app, &folder.join("video-frames.jpg"));
             other.invoke_toggle_side(0);
             other.invoke_toggle_side(1);
             wait_for(app, "side by side", || {
@@ -1514,6 +1542,7 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
             other.invoke_run("keep_both".into(), -1);
             wait_for(app, "keep both videos", || !other.get_busy()).await;
             assert_eq!(other.get_rows().row_count(), 0, "{}", other.get_error());
+            assert!(!other.get_show_matches() && other.get_frame_matches().row_count() == 0);
             assert_eq!(
                 other.get_left_frame().size().width + other.get_right_frame().size().width,
                 0

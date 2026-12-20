@@ -1215,8 +1215,9 @@ also exercises artist suggestions, a character decision and undo, cancelled
 file staging and a retry after video poster preparation fails.
 On Windows, set `LAKOMICS_COMPARE_VIDEOS=1` for the longer FFmpeg check
 that prepares one pending video while keeping it selected, leaves a failed
-item for manual retry, compares two copies with different container padding
-and keeps both from the video review screen.
+item for manual retry, compares two copies with different container padding,
+checks both timestamps and the distance of each matched frame against the
+stored evidence and keeps both from the video review screen.
 
 ## Check desktop interactions
 
