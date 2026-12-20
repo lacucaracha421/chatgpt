@@ -238,6 +238,8 @@ export component Trial inherits Window {
     callback turn-work(float,float,bool);
     out property <bool> work-straight: work-view.straight;
     out property <bool> work-physical: shelf.physical;
+    out property <bool> work-spines: shelf.spines;
+    out property <length> work-spine-height: shelf.spine-height;
     callback book-volume(int);
     callback strip-range(int,int);
     callback book-layout(float,float,int,int);

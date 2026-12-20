@@ -450,7 +450,10 @@ covers. Choosing an agenda row never acknowledges an alert or edits the library.
 
 Choose 컬렉션 to browse local games, manga and films. The first visit opens
 the game shelf, grouped by 닌텐도 and PS · Xbox · PC. Switch between 선반
-and 격자 in the toolbar. In 보기, adjust the row size from 5 to 12, group
+and 격자 in the toolbar. In 책장, click a spine to pull out its cover and
+click the cover or press Enter to open the work. Click empty space or press
+Escape to put it back. Each type remembers its own spine size for the
+session. In 보기, adjust the row size from 5 to 12, group
 games by device or year, films by decade or director, and AV by performer.
 When several performers share a work, it appears under each name but counts
 once in the total. Sort by edit time, release date, date added or title.

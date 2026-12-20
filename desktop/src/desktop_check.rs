@@ -421,6 +421,20 @@ pub fn run(app: &Trial, folder: PathBuf) {
             !app.get_work_menu() && app.get_works_open()
         })
         .await;
+        click(app, 954., 26., Left);
+        wait("game spines", || app.get_work_spines() && app.get_work_rows().iter().all(|r| r.spine.size().width > 0)).await;
+        click(app, 1102., 26., Left);
+        click(app, 1070., 99., Left);
+        delay(100).await;
+        capture(app, &folder.join("game-spines.jpg"));
+        key(Key::Escape);
+        click(app, 242., 196., Left);
+        delay(70).await;
+        capture(app, &folder.join("game-pulled.jpg"));
+        key(Key::Return);
+        assert!(app.get_work_dialog());
+        key(Key::Escape);
+        click(app, 1014., 26., Left);
         app.invoke_choose_works(3);
         delay(80).await;
         click(app, 1102., 26., Left);
@@ -429,6 +443,10 @@ pub fn run(app: &Trial, folder: PathBuf) {
         click(app, 1060., 169., Left);
         assert_eq!(app.get_work_sections().row_data(0).unwrap().label, "박하늘");
         key(Key::Escape);
+        click(app, 954., 26., Left);
+        wait("poster spines", || app.get_work_spines() && app.get_work_rows().iter().all(|r| r.spine.size().width > 0)).await;
+        capture(app, &folder.join("film-spines.jpg"));
+        click(app, 983., 26., Left);
         app.invoke_choose_works(2);
         click(app, 78., 376., Left);
         let releases = app.global::<super::ReleaseHub>();
@@ -665,6 +683,16 @@ pub fn run(app: &Trial, folder: PathBuf) {
             app.invoke_choose_works(4);
             delay(60).await;
             capture(app, &folder.join("av-shelf.jpg"));
+            click(app, 954., 26., Left);
+            wait("AV spines", || app.get_work_spines() && app.get_work_rows().iter().all(|r| r.spine.size().width > 0)).await;
+            click(app, 1102., 26., Left);
+            click(app, 1074., 99., Left);
+            wait("high resolution AV spines", || {
+                app.get_work_rows().iter().all(|tile| tile.spine.size().height >= 600)
+            }).await;
+            capture(app, &folder.join("av-spines.jpg"));
+            key(Key::Escape);
+            click(app, 1014., 26., Left);
             click(app, 1102., 26., Left);
             click(app, 1042., 169., Left);
             assert_eq!(app.get_work_total(), 3);

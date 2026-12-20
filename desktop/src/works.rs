@@ -224,8 +224,16 @@ fn same_print(a: &Pixels, b: &Pixels) -> bool {
 }
 
 type Cancel = Arc<AtomicBool>;
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Surface {
+    Flat,
+    Spine,
+    FullSpine,
+    Model,
+}
+
 struct Job {
-    model: bool,
+    surface: Surface,
     volume: usize,
     detail: Option<Arc<std::sync::OnceLock<game_case::Inserts>>>,
     index: usize,
@@ -240,6 +248,45 @@ struct Frame {
     straight: Option<Pixels>,
     book_back: Option<Pixels>,
     spread: Option<Pixels>,
+}
+
+fn spine_print(root: Option<&Path>, work: &Work, cover: &Pixels, large: bool) -> Pixels {
+    let shell = shell(work);
+    let id = work.id.as_str();
+    let scan = root
+        .filter(|_| work.has_spine)
+        .and_then(|path| works::case_art(path, id, "spine"))
+        .and_then(|bytes| decode_image(&bytes, if large { 1024 } else { 384 }, false));
+    scan.unwrap_or_else(|| game_case::print_spine(work, device(work), shell, cover, large))
+}
+
+// The shelf needs only two planes. Do not render two full projections per spine.
+fn spine_frame(
+    full: bool,
+    root: Option<&Path>,
+    work: &Work,
+    entry: Option<&previews::Entry>,
+    cancel: &AtomicBool,
+) -> Frame {
+    if let Some([cover, side]) = entry.filter(|_| !full).and_then(previews::Entry::read) {
+        return Frame {
+            pixels: Some(cover),
+            spine: Some(side),
+            ..Default::default()
+        };
+    }
+    let pixels = bookcase::cover(root, work, 0, 384);
+    if cancel.load(Ordering::Relaxed) {
+        return Frame::default();
+    }
+    let spine = pixels
+        .as_ref()
+        .map(|cover| spine_print(root, work, cover, full));
+    Frame {
+        pixels,
+        spine,
+        ..Default::default()
+    }
 }
 
 fn render_frame(
@@ -270,7 +317,6 @@ fn render_frame(
         };
     }
     let kind = work.kind.as_str();
-    let id = work.id.as_str();
     let edge = if large { 1600 } else { 384 };
     let book = work.volumes.get(volume);
     let pixels = bookcase::cover(root, work, volume, edge);
@@ -285,12 +331,7 @@ fn render_frame(
         _ if !model => (None, None),
         (Some(cover), "게임" | "AV") => {
             let shell = shell(work);
-            let scan = root
-                .filter(|_| work.has_spine)
-                .and_then(|path| works::case_art(path, id, "spine"))
-                .and_then(|bytes| decode_image(&bytes, if large { 1024 } else { 384 }, false));
-            let print = scan
-                .unwrap_or_else(|| game_case::print_spine(work, device(work), shell, cover, large));
+            let print = spine_print(root, work, cover, large);
             let size = if large { CASE_RESOLUTION } else { 352 };
             let view = game_case::render(cover, &print, shell, 32., size);
             if cancel.load(Ordering::Relaxed) {
@@ -360,7 +401,7 @@ fn worker(
         std::thread::spawn(move || {
             loop {
                 let Ok(Job {
-                    model,
+                    surface,
                     volume,
                     detail,
                     index,
@@ -387,15 +428,25 @@ fn worker(
                     straight,
                     book_back,
                     spread,
-                } = render_frame(
-                    root.as_deref(),
-                    &work,
-                    volume,
-                    model,
-                    large,
-                    &cancel,
-                    entry.as_ref(),
-                );
+                } = if matches!(surface, Surface::Spine | Surface::FullSpine) {
+                    spine_frame(
+                        surface == Surface::FullSpine,
+                        root.as_deref(),
+                        &work,
+                        entry.as_ref(),
+                        &cancel,
+                    )
+                } else {
+                    render_frame(
+                        root.as_deref(),
+                        &work,
+                        volume,
+                        surface == Surface::Model,
+                        large,
+                        &cancel,
+                        entry.as_ref(),
+                    )
+                };
                 if cancel.load(Ordering::Relaxed) {
                     continue;
                 }
@@ -563,7 +614,7 @@ struct State {
     works: Vec<Arc<Work>>,
     filtered: Vec<usize>,
     dates: Schedule,
-    active: HashMap<usize, (Cancel, bool)>,
+    active: HashMap<usize, (Cancel, Surface)>,
     ticket: Cancel,
     detail: Cancel,
     shell: Shell,
@@ -646,7 +697,15 @@ impl State {
                         index,
                         (
                             Cancel::default(),
-                            tile.projected.size().width > 0 || tile.kind == "영화",
+                            if tile.projected.size().width > 0 {
+                                Surface::Model
+                            } else if tile.spine.size().height > 384 {
+                                Surface::FullSpine
+                            } else if tile.spine.size().width > 0 {
+                                Surface::Spine
+                            } else {
+                                Surface::Flat
+                            },
                         ),
                     );
                     return tile;
@@ -669,10 +728,20 @@ impl State {
     fn range(&mut self, app: &Trial, start: i32, end: i32, tx: &mpsc::Sender<Job>) {
         let visible = start.max(0) as usize..(end.max(0) as usize).min(self.filtered.len());
         let rows = app.get_work_rows();
-        let model = app.get_work_physical();
-        self.active.retain(|i, (flag, has_model)| {
+        let surface = if app.get_work_spines() {
+            if app.get_work_spine_height() * app.window().scale_factor() > 384. {
+                Surface::FullSpine
+            } else {
+                Surface::Spine
+            }
+        } else if app.get_work_physical() && app.get_work_category() != 3 {
+            Surface::Model
+        } else {
+            Surface::Flat
+        };
+        self.active.retain(|i, (flag, loaded)| {
             if visible.contains(i) {
-                if model && !*has_model {
+                if surface > *loaded || surface == Surface::FullSpine && *loaded == Surface::Model {
                     flag.store(true, Ordering::Relaxed);
                     return false;
                 }
@@ -693,10 +762,10 @@ impl State {
                 continue;
             }
             let cancel = Cancel::default();
-            self.active.insert(index, (cancel.clone(), model));
+            self.active.insert(index, (cancel.clone(), surface));
             let work = &self.works[self.filtered[index]];
             let _ = tx.send(Job {
-                model,
+                surface,
                 volume: 0,
                 detail: None,
                 index,
@@ -774,7 +843,7 @@ fn present(
     app.set_work_info(info);
     app.set_work_cover_loading(true);
     let _ = tx.send(Job {
-        model: true,
+        surface: Surface::Model,
         volume,
         detail: matches!(w.kind.as_str(), "게임" | "AV").then(|| state.inserts.clone()),
         index: 0,
@@ -1097,7 +1166,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, cache: Option<previews::Cache>
         app.set_work_cover_loading(true);
         app.set_work_turned(Image::default());
         let _ = book_tx.send(Job {
-            model: true,
+            surface: Surface::Model,
             work,
             volume: index as usize,
             index: 0,

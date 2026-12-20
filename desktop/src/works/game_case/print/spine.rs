@@ -280,6 +280,9 @@ fn jacket(sheet: &mut Sheet, cover: &Pixels, shell: Shell) -> Color {
 }
 
 pub(super) fn platform<'a>(work: &Work, device: &'a str) -> &'a str {
+    if work.kind == "영화" {
+        return "영화";
+    }
     if work.kind == "AV" {
         return "AV";
     }
