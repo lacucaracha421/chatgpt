@@ -822,6 +822,47 @@ pub fn run(app: &Trial, folder: PathBuf) {
         })
         .await;
         click(app, 80., 308., Left);
+        wait("catalog and Somi bookmarks", || {
+            let rows = comics.get_rows();
+            comics.get_split()
+                && !comics.get_loading()
+                && comics.get_main_count() == 60
+                && rows.row_count() == 120
+                && [0, 60].iter().all(|&i| {
+                    rows.row_data(i)
+                        .is_some_and(|r| r.marked && r.cover.size().width > 0)
+                })
+        })
+        .await;
+        let middle = (app.get_view_width() + app.get_sidebar_width()) / 2.;
+        delay(150).await;
+        capture(app, &folder.join("manga-bookmarks-all.jpg"));
+        click(app, app.get_view_width() - 27., 119., Left);
+        wait("second Somi bookmark page", || {
+            !comics.get_loading()
+                && comics.get_other_page() == 2
+                && comics.get_rows().row_count() == 106
+        })
+        .await;
+        assert_eq!(comics.get_list_page(), 1);
+        click(app, middle + 66., 182., Left);
+        wait("saved Somi post", || {
+            comics.get_page() == 0 && comics.get_image().size().width > 0
+        })
+        .await;
+        assert!(comics.get_board());
+        key(Key::Escape);
+        assert!(comics.get_selected() < 0);
+        click(app, middle - 27., 119., Left);
+        wait("second catalog bookmark page", || {
+            !comics.get_loading() && comics.get_list_page() == 2 && comics.get_rows().row_count() == 92
+        })
+        .await;
+        assert_eq!(comics.get_other_page(), 2);
+        click(app, app.get_sidebar_width() + 66., 182., Left);
+        assert!(comics.get_catalog() && comics.get_selected() == 0 && comics.get_page() < 0);
+        key(Key::Escape);
+        click(app, 100., 345., Left);
         wait("catalog bookmarks", || {
             comics.get_source() == 3
                 && !comics.get_loading()
@@ -830,7 +871,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         })
         .await;
         capture(app, &folder.join("manga-bookmarks.jpg"));
-        click(app, 150., 345., Left);
+        click(app, 163., 345., Left);
         wait("Somi bookmarks from the sidebar", || {
             comics.get_source() == 4 && !comics.get_loading()
         })

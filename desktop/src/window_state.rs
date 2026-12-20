@@ -97,6 +97,7 @@ fn view_settings(app: &Trial) -> Value {
     let manga = app.global::<super::Comics>();
     json!({
         "mangaRtl": manga.get_rtl(),
+        "mangaBookmarkSource": manga.get_bookmark_source(),
         "mangaSpread": manga.get_spread(),
         "mangaCoverSingle": manga.get_cover_single(),
         "mangaMargin": manga.get_margin_preset(),
@@ -173,6 +174,9 @@ fn load_view(app: &Trial, path: &Path) {
             .filter(|v| (min..=max).contains(v))
     };
     let manga = app.global::<super::Comics>();
+    if let Some(source) = number("mangaBookmarkSource", 3, 5) {
+        manga.set_bookmark_source(source);
+    }
     if let Some(rtl) = view["mangaRtl"].as_bool() {
         manga.set_rtl(rtl);
     }
@@ -257,6 +261,7 @@ pub fn check_view(app: &Trial, path: &Path) {
     let expected = view_settings(app);
     save_view(app, path).unwrap();
     app.set_recent_destinations(Default::default());
+    app.global::<super::Comics>().set_bookmark_source(3);
     app.global::<super::Comics>().set_rtl(true);
     app.global::<super::Comics>().set_spread(false);
     app.set_app_zoom(90);

@@ -402,8 +402,11 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
         }
         let mut s = data.borrow_mut();
         #[cfg(feature = "home-account")]
-        if !ui.get_board()
-            && (ui.get_board_busy() || s.query.as_ref().is_some_and(|q| matches!(q.source, 1 | 4)))
+        if !matches!(ui.get_source(), 1 | 4 | 5)
+            && (ui.get_board_busy()
+                || s.query
+                    .as_ref()
+                    .is_some_and(|q| matches!(q.source, 1 | 4 | 5)))
         {
             somi::reset(&ui, &mut s);
         }
@@ -435,6 +438,11 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
         let ticket = Ticket::default();
         s.pending = ticket.clone();
         let page = (requested.max(1) - 1) as u32;
+        let other_page = if requested > 0 && q.source == 5 {
+            (ui.get_other_page().max(1) - 1) as u32
+        } else {
+            0
+        };
         let known_pages = if page != s.page && s.query.as_ref() == Some(&q) {
             ui.get_list_pages()
         } else {
@@ -453,7 +461,29 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
         #[cfg(feature = "home-account")]
         let board = s.somi.clone();
         std::thread::spawn(move || {
-            let result = comics::read(path.as_deref(), &query, page, cancel.clone());
+            let read = |q: &Query, p| comics::read(path.as_deref(), q, p, cancel.clone());
+            // A missing catalog or a signed-out board must leave the other pane usable.
+            let other = (query.source == 5).then(|| {
+                let q = Query {
+                    source: 4,
+                    sort: 5,
+                    days: None,
+                    filter: String::new(),
+                    ..query.clone()
+                };
+                let result = read(&q, other_page);
+                #[cfg(feature = "home-account")]
+                if online
+                    && matches!(&result,Err(e) if e==crate::library::WAL_ERROR)
+                    && !cancel.load(Ordering::Relaxed)
+                {
+                    return board
+                        .request(app_lib::library::native_manga::SomiCommand::Warm)
+                        .and_then(|_| read(&q, other_page));
+                }
+                result
+            });
+            let result = read(&query, page);
             #[cfg(feature = "home-account")]
             let warm = online && page == 0 && matches!(query.source, 1 | 4) && result.is_ok();
             #[cfg(feature = "home-account")]
@@ -470,11 +500,11 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
                 result
             };
             let count = known_pages == 0
-                && matches!(query.source, 0 | 3)
+                && matches!(query.source, 0 | 3 | 5)
                 && result
                     .as_ref()
                     .is_ok_and(|r| r.total.is_none() && r.cards.len() == comics::SIZE);
-            let _ = send.send(result);
+            let _ = send.send((result, other));
             if count && !cancel.load(Ordering::Relaxed) {
                 #[cfg(feature = "home-account")]
                 if let Some(total) = path
@@ -501,8 +531,15 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
             };
             let ui = app.global::<Comics>();
             ui.set_loading(false);
-            let Ok(Ok(result)) = result else {
-                let login = matches!(result, Ok(Err(ref msg)) if msg=="SOMI_LOGIN_REQUIRED");
+            let (result, other) = result.unwrap_or_else(|_| (Err(String::new()), None));
+            let split = other.is_some();
+            let catalog_failed = split && result.is_err();
+            let mut result = if split {
+                result.unwrap_or_default()
+            } else if let Ok(page) = result {
+                page
+            } else {
+                let login = matches!(result, Err(ref msg) if msg=="SOMI_LOGIN_REQUIRED");
                 if login {
                     data.borrow_mut().clear();
                     ui.set_rows(Default::default());
@@ -514,7 +551,11 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
                 return;
             };
             // The last bookmark may have disappeared while its detail was open.
-            if page > 0 && result.cards.is_empty() {
+            if page > 0 && !catalog_failed && result.cards.is_empty() {
+                if split {
+                    ui.invoke_load(page as i32);
+                    return;
+                }
                 if ui.get_list_page() == page as i32 && data.borrow().query.as_ref() == Some(&q) {
                     // A full page can be the last one when no count is available.
                     ui.set_list_pages(page as i32);
@@ -524,6 +565,26 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
                 }
                 return;
             }
+            if split && requested == 0 {
+                ui.set_reset_panes(ui.get_reset_panes().wrapping_add(1));
+            }
+            let count = result.cards.len();
+            ui.set_main_count(count as i32);
+            ui.set_main_failed(catalog_failed);
+            if let Some(other) = other {
+                ui.set_login(matches!(&other,Err(e) if e=="SOMI_LOGIN_REQUIRED"));
+                ui.set_other_failed(other.is_err());
+                let mut saved = other.unwrap_or_default();
+                let pages = saved.total.map(page_count).unwrap_or(1).max(1);
+                if other_page >= pages as u32 && !ui.get_other_failed() {
+                    ui.set_other_page(pages);
+                    ui.invoke_load(page as i32 + 1);
+                    return;
+                }
+                ui.set_other_page(other_page as i32 + 1);
+                ui.set_other_pages(pages);
+                result.cards.append(&mut saved.cards);
+            }
             let mut s = data.borrow_mut();
             let refresh = requested > 0 && s.page == page && s.query.as_ref() == Some(&q);
             let continuing = s.query.as_ref().is_some_and(|old| old.source == q.source);
@@ -531,7 +592,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
             // Discard both cache layers only after replacement rows are ready.
             let local_fresh = q.source == 2 && std::mem::take(&mut s.refresh_local_covers);
             let fresh = local_fresh
-                || matches!(q.source, 0 | 3) && std::mem::take(&mut s.refresh_catalog_covers);
+                || matches!(q.source, 0 | 3 | 5) && std::mem::take(&mut s.refresh_catalog_covers);
             if local_fresh {
                 s.recent
                     .borrow_mut()
@@ -540,11 +601,14 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
             let mut tiles = result
                 .cards
                 .iter()
-                .map(|card| tile(card, matches!(q.source, 0 | 3)))
+                .enumerate()
+                .map(|(i, card)| tile(card, matches!(q.source, 0 | 3 | 5) && i < count))
                 .collect::<Vec<_>>();
             if continuing && !tiles.is_empty() && !s.cards.is_empty() {
-                ui.set_previous_offset(ui.get_offset());
-                ui.set_previous(ui.get_rows());
+                if !split {
+                    ui.set_previous_offset(ui.get_offset());
+                    ui.set_previous(ui.get_rows());
+                }
                 // Keep only exact media matches. In particular a Somi cover
                 // never survives a session boundary or a changed cover key.
                 if !fresh {
@@ -560,7 +624,6 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
             s.clear();
             s.query = Some(q);
             s.page = page;
-            let count = tiles.len();
             let folders = result
                 .folders
                 .into_iter()
@@ -612,12 +675,13 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
     let data = state.clone();
     #[cfg(feature = "home-account")]
     let window = app.as_weak();
-    panel.on_range(move |first, last| {
+    panel.on_range(move |first, last, other_first, other_last| {
         let mut s = data.borrow_mut();
         let span = first.max(0) as usize..s.cards.len().min(last.max(0) as usize);
+        let right = other_first.max(0) as usize..s.cards.len().min(other_last.max(0) as usize);
         let tiles = s.tiles.clone();
         s.active.retain(|i, cancel| {
-            if span.contains(i) {
+            if span.contains(i) || right.contains(i) {
                 return true;
             }
             cancel.store(true, Ordering::Relaxed);
@@ -630,7 +694,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
         });
         #[cfg(feature = "home-account")]
         let mut missing = Vec::new();
-        for i in span {
+        for i in span.chain(right) {
             if s.active.contains_key(&i) {
                 continue;
             }
@@ -747,7 +811,7 @@ fn bind_catalog(
         s.suggesting.store(true, Ordering::Relaxed);
         ui.set_suggestions(Default::default());
         if term.trim().is_empty()
-            || !matches!(ui.get_source(), 0 | 3)
+            || !matches!(ui.get_source(), 0 | 3 | 5)
             || !app.get_comics_open()
             || app.get_private_mode()
         {
@@ -952,7 +1016,7 @@ fn bind_catalog(
         if !ui.get_editable()
             || ui.get_saving()
             || ui.get_loading()
-            || !matches!(ui.get_source(), 0 | 3)
+            || !matches!(ui.get_source(), 0 | 3 | 5)
         {
             return;
         }
@@ -991,7 +1055,7 @@ fn bind_catalog(
             t.related = !saved && s.cards[i].saved_other;
             s.tiles.set_row_data(i, t);
         }
-        if ui.get_source() == 3 {
+        if matches!(ui.get_source(), 3 | 5) {
             ui.set_dirty(true);
         }
         if refresh {

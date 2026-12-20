@@ -128,7 +128,7 @@ pub(super) fn bookmark(app: &Trial, data: &Rc<RefCell<State>>, index: i32) {
                     tile.marked = reply.marked;
                     model.set_row_data(i, tile);
                 }
-                if ui.get_source() == 4 {
+                if matches!(ui.get_source(), 4 | 5) {
                     if ui.get_selected() >= 0 {
                         ui.set_dirty(true);
                     } else {

@@ -147,8 +147,10 @@ Escape, the close button or a click outside returns to the same position.
 The sidebar groups pinned filters separately from frequent tags and
 artists. Choose 모두 보기 for the full section and 접기 to collapse it.
 With `--edit-manga`, use the pin next to a tag or artist to keep it at the top
-or remove it from the pinned group. Switch between catalog and Somi bookmarks under 북마크 in the
-expanded sidebar or in the toolbar when collapsed. The interactive
+or remove it from the pinned group. Open 북마크 → 전체 to browse catalog
+and Somi bookmarks side by side. Each pane scrolls and pages independently.
+Tab switches keyboard navigation between panes. Switch to either source in
+the sidebar or collapsed toolbar. The app remembers this choice. The interactive
 window checks existing thumbnail files first and fetches missing covers
 through the desktop catalog transport. It shares the original desktop
 `cache/remote-manga/catalog-thumbs` store, so a restart can reuse covers.

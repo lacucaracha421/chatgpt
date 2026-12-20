@@ -144,7 +144,11 @@ pub fn tag(namespace: &str, value: &str) -> String {
 }
 fn sample(q: &Query, page: u32) -> Page {
     let mut result = Page::default();
-    let works = if q.source == 1 { 316 } else { 76 };
+    let works = if matches!(q.source, 1 | 4 | 5) {
+        316
+    } else {
+        76
+    };
     for i in 0..works {
         let name = format!(
             "{} {}",
@@ -156,7 +160,7 @@ fn sample(q: &Query, page: u32) -> Page {
             ][i % 4],
             i + 1
         );
-        if (matches!(q.source, 3 | 4) && i % 3 != 0)
+        if (matches!(q.source, 3..=5) && i % 3 != 0)
             || (q.source == 2 && i >= 8)
             || (!q.text.is_empty() && !name.contains(&q.text))
         {
@@ -164,7 +168,7 @@ fn sample(q: &Query, page: u32) -> Page {
         }
         result.cards.push(Card {
             group: i.to_string(),
-            versions: if matches!(q.source, 0 | 3) { 2 } else { 1 },
+            versions: if matches!(q.source, 0 | 3 | 5) { 2 } else { 1 },
             saved_other: false,
             title: name,
             subtitle: "윤여름".into(),
@@ -269,7 +273,7 @@ fn catalog_query(q: &Query, page: u32) -> app_lib::library::models::CatalogSearc
             5 => Sort::BookmarkAdded,
             _ => Sort::HotDay,
         },
-        scope: if q.source == 3 {
+        scope: if matches!(q.source, 3 | 5) {
             CatalogScope::Bookmarked
         } else {
             CatalogScope::All
