@@ -88,6 +88,21 @@ fn message(error: &LibraryError) -> &'static str {
 }
 
 impl MemoEditor {
+    /// Read or change the settings consumed by both native catalog streams.
+    pub fn pc_catalog_schedule(
+        &self,
+        change: Option<(bool, u64)>,
+    ) -> Result<(bool, u64), &'static str> {
+        let status = if let Some((enabled, seconds)) = change {
+            self.0
+                .set_catalog_update_settings(enabled, seconds)
+                .map_err(|_| "갱신 설정 저장 실패")?
+        } else {
+            self.0.catalog_status().map_err(|_| "갱신 설정 확인 실패")?
+        };
+        Ok((status.update_enabled, status.update_interval_seconds))
+    }
+
     /// Called off the UI thread. A manual refresh bypasses the schedule only.
     pub fn pc_refresh_catalogs(&self, manual: bool) -> Result<Option<String>, &'static str> {
         let db = &self.0;

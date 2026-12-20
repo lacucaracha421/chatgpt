@@ -330,6 +330,7 @@ fn restore_window(app: &Trial, path: &Path, view: Option<PathBuf>) {
                 return CloseRequestResponse::KeepWindowShown;
             }
             if app.global::<super::Comics>().get_saving()
+                || app.global::<super::Comics>().get_schedule_busy()
                 || app.global::<super::AssetActions>().get_saving()
                 || app.global::<super::Organizer>().get_saving()
                 || app.global::<super::Promotion>().get_saving()

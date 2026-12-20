@@ -4,6 +4,7 @@ use slint::{ComponentHandle, Timer, TimerMode};
 use std::{rc::Rc, time::Duration};
 
 pub(crate) fn attach(app: &Trial, library: Rc<Library>) {
+    attach_schedule(app, library.clone());
     let tick = Timer::default();
     let weak = app.as_weak();
     let check = move || {
@@ -22,6 +23,7 @@ pub(crate) fn attach(app: &Trial, library: Rc<Library>) {
         let ui = app.global::<Comics>();
         if !ui.get_editable()
             || ui.get_update_busy()
+            || ui.get_schedule_busy()
             || app.get_private_mode()
             || app.get_catalog_error()
             || manual && (!app.get_comics_open() || !ui.get_catalog())
@@ -57,6 +59,48 @@ pub(crate) fn attach(app: &Trial, library: Rc<Library>) {
                             app.global::<Comics>().set_show_result(false);
                         }
                     });
+                }
+            },
+        );
+    });
+}
+
+fn attach_schedule(app: &Trial, library: Rc<Library>) {
+    let weak = app.as_weak();
+    app.global::<Comics>().on_schedule(move |enabled, seconds| {
+        let app = weak.unwrap();
+        let ui = app.global::<Comics>();
+        if !ui.get_editable()
+            || !app.get_settings_open()
+            || app.get_private_mode()
+            || app.get_catalog_error()
+            || ui.get_schedule_busy()
+        {
+            return;
+        }
+        // Zero refreshes the display without changing the shared schedule.
+        let change = match seconds {
+            0 => None,
+            3600 | 21600 | 86400 => Some((enabled, seconds as u64)),
+            value if value == ui.get_schedule_seconds() && value >= 60 => {
+                Some((enabled, value as u64))
+            }
+            _ => return,
+        };
+        ui.set_schedule_busy(true);
+        ui.set_schedule_error(Default::default());
+        library.write(
+            &app,
+            move |editor| editor.inner.pc_catalog_schedule(change),
+            |app, result| {
+                let ui = app.global::<Comics>();
+                ui.set_schedule_busy(false);
+                match result {
+                    Ok((enabled, seconds)) => {
+                        ui.set_schedule_enabled(enabled);
+                        ui.set_schedule_seconds(seconds.try_into().unwrap_or_default());
+                    }
+                    Err(message) => ui.set_schedule_error(message.into()),
                 }
             },
         );

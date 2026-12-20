@@ -15,6 +15,11 @@ export global Comics {
     in-out property <bool> show-result;
     in-out property <int> catalog-revision;
     callback update-catalog(bool);
+    in-out property <bool> schedule-busy;
+    in-out property <bool> schedule-enabled;
+    in-out property <int> schedule-seconds;
+    in-out property <string> schedule-error;
+    callback schedule(bool, int);
     in-out property <bool> saving;
     in-out property <bool> dirty;
     in-out property <bool> fetching;

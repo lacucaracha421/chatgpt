@@ -25,6 +25,7 @@ component Setting inherits Rectangle {
 }
 
 component Choice inherits Setting {
+    in property <bool> available: true;
     in property <[string]> items;
     in property <int> selected;
     callback choose(int);
@@ -32,7 +33,7 @@ component Choice inherits Setting {
         x: parent.width - self.width; width: 78px * root.items.length + 6px; height: 34px; framed: true;
         for name[i] in root.items: Action {
             x: 3px + i*78px; y: 3px; width: 78px; height: 28px;
-            label: name; checkable: true; active: root.selected == i;
+            label: name; checkable: true; active: root.selected == i; enabled: root.available;
             trigger => {root.choose(i);}
         }
     }
@@ -245,7 +246,7 @@ export component SettingsPage inherits Rectangle {
     callback quit();
 
     private property <int> section;
-    private property <[string]> sections: ["자주 쓰는 것", "자동 작업", "화면", "라이브러리", "연결", "망가 뷰어", "정보"];
+    private property <[string]> sections: ["자주 쓰는 것", "자동 작업", "화면", "라이브러리", "연결", "망가", "정보"];
     private property <[string]> icons: [
         "M8 1L10 5.5L15 6L11 9.5L12.5 14.5L8 12L3.5 14.5L5 9.5L1 6L6 5.5Z",
         "M2 2V6H6 M14 14V10H10 M2 6A6.3 6.3 0 0 1 14 6 M14 10A6.3 6.3 0 0 1 2 10",
@@ -434,6 +435,28 @@ export component SettingsPage inherits Rectangle {
                     }
                 }
                 if root.section == 5: Rectangle {
+                    init => {if Comics.editable {Comics.schedule(false,0);}}
+                    private property <bool> ready: Comics.editable && !Comics.schedule-busy && Comics.schedule-seconds > 0;
+                    Heading { y: 342px; label: "온라인 카탈로그"; }
+                    Toggle {
+                        y: 380px; label: "자동 갱신"; hint:"한국어 · 일본어";
+                        enabled: parent.ready; active: Comics.editable && Comics.schedule-enabled;
+                        flip => {Comics.schedule(!Comics.schedule-enabled, Comics.schedule-seconds);}
+                    }
+                    Choice {
+                        y: 426px; label:"갱신 간격"; items:["1시간","6시간","24시간"];
+                        available: parent.ready;
+                        selected: Comics.schedule-seconds == 3600 ? 0 : Comics.schedule-seconds == 21600 ? 1 : Comics.schedule-seconds == 86400 ? 2 : -1;
+                        choose(i) => {Comics.schedule(Comics.schedule-enabled,[3600,21600,86400][i]);}
+                    }
+                    Hint { y: 476px; width:parent.width - 104px;
+                        text: !Comics.editable ? "망가 편집이 가능한 창에서 설정할 수 있습니다." :
+                            Comics.schedule-error != "" ? Comics.schedule-error :
+                            "망가 화면에서 자동 갱신 설정과 관계없이 직접 갱신할 수 있습니다.";
+                    }
+                    if Comics.schedule-error != "": Action {x:parent.width - 94px; y:476px; width:94px; height:Graphite.row-height;
+                        label:"다시 확인"; trigger=>{Comics.schedule(false,0);}}
+
                     Heading { y: 0px; label: "읽기"; }
                     Toggle { y: 44px; label: "오른쪽에서 왼쪽으로 읽기"; active: Comics.rtl; flip => {Comics.rtl=!Comics.rtl;} }
                     Toggle { y: 92px; label: "두 쪽씩 보기"; active: Comics.spread; flip => {Comics.spread=!Comics.spread;} }

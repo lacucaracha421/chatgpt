@@ -605,6 +605,8 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
     app.set_duration_filter(0);
     app.set_folder_id(Default::default());
     app.set_folders_ready(false);
+    let manga = app.global::<super::Comics>();
+    manga.set_editable(true);
     super::gallery::library(app, root.clone());
     wait_for(app, "generated edit gallery", || {
         !app.get_loading() && app.get_total() == 2
@@ -650,6 +652,28 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
         !app.get_loading() && app.get_total() == 2
     })
     .await;
+    app.invoke_visit(5, "settings".into(), Default::default());
+    delay(90).await;
+    super::desktop_check::click(app, 92., 246., slint::platform::PointerEventButton::Left);
+    wait_for(app, "catalog interval", || manga.get_schedule_seconds() > 0).await;
+    manga.invoke_schedule(false, 21600);
+    wait_for(app, "disable automatic updates", || {
+        !manga.get_schedule_busy()
+    })
+    .await;
+    assert!(
+        manga.get_schedule_error().is_empty(),
+        "{}",
+        manga.get_schedule_error()
+    );
+    assert_eq!(db.query_row("SELECT update_enabled, update_interval_seconds FROM online_catalog_settings WHERE singleton=1",
+        [], |r| Ok((r.get::<_,bool>(0)?,r.get::<_,i32>(1)?))).unwrap(), (false,21600));
+    assert_eq!(manga.get_schedule_seconds(), 21600);
+    assert!(!manga.get_schedule_enabled());
+    capture(app, &folder.join("catalog-update-settings.jpg"));
+    press(app, Key::Escape);
+    assert!(!app.get_settings_open());
+    manga.set_editable(false);
     app.global::<super::IndexTree>()
         .invoke_reorder(second.clone(), first, false);
     wait_for(app, "folder reorder", || !app.get_folder_saving()).await;

@@ -155,7 +155,9 @@ flag is independent of asset editing. The optional PC sync session below
 drains the outbox. Library checks never enable edits.
 
 In an interactive library with `--edit-manga`, the PC checks the installed
-catalog's automatic update schedule at startup and once a minute. It uses
+catalog's automatic update schedule at startup and once a minute. In
+설정 → 망가, toggle 자동 갱신 and choose a 1, 6 or 24 hour interval.
+Both languages use the same setting as the Tauri app. The updater uses
 the configured server and saved credentials. **한·일 갱신** beside catalog
 search requests both Korean and Japanese immediately, regardless of the
 selected language or automatic schedule. Hover over the button to see the
