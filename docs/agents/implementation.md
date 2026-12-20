@@ -93,6 +93,8 @@ Before adding a case, identify the user action or supported input, the regressio
 - **Duplicate matrices.** The same rejection table copied across routes that share one parser; test the shared parser once and keep only route-specific cases.
 - **Defensive code for such tests.** Production branches whose only trigger is an impossible situation.
 
+Keep shared tests in one suite. For example, run the scrubber tests in `src/shared/ui/scrubber/` for changes to the shared controls, including changes made for the tablet. Cover tablet-specific gestures in the tablet suite. Share server setup through fixtures without test methods. Repeat a scenario only when a different execution path matters, such as serving a cached response after a write.
+
 Keep coverage for real risks such as data loss, recovery, sync conflicts, credentials, untrusted file paths, server access control and blanking during navigation. Exercise failures with safe fixtures. For purely visual changes, inspect the rendered view when practical and report the scope. Avoid new checks that pin source text or styling. Existing guards can require baseline updates even for a decrease, as in the no-flash check above.
 
 ## Verification evidence
@@ -106,6 +108,10 @@ For Rust/Slint, choose a [focused gallery check](../../desktop/README.md#choose-
 | Scope | Windows (PowerShell 7.2+) |
 | --- | --- |
 | Targeted Rust in `src-tauri` | `pwsh -NoProfile -File scripts/cargo-test.ps1 -- <filter>` |
+| Tauri frontend | `./scripts/check-project.ps1 -Suite pc-vitest,pc-tsc` |
+| Android frontend | `./scripts/check-project.ps1 -Suite tablet-vitest,tablet-tsc` |
+| Cloud API | `./scripts/check-project.ps1 -Suite server` |
+| Browser collector | `./scripts/check-project.ps1 -Suite collector` |
 | Full project | `pwsh -NoProfile -File scripts/check-project.ps1` |
 
 The targeted wrapper checks concurrent processes, reports lock waits and slow tests, and enforces a timeout. Pass multiple filters after `-- --`. See `AGENTS.md` for the worker target directory and verification cadence.

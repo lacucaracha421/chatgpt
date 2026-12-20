@@ -28,8 +28,8 @@ Use [BusyDelay](src/busy.slint) for transient progress text. Keep action
 guards on the actual operation state so a delayed label never delays input.
 
 Rebuild the native binary once when required. Reuse existing fixtures and
-results for unchanged behavior. Run the full project check when shared code
-or the shipping clients are affected.
+results for unchanged behavior. For shared changes and releases, follow the
+[repository verification policy](../AGENTS.md#verification) alongside these checks.
 
 With the full build, set `LAKOMICS_CHECK_RELEASES=1` for a focused
 `--pc-check` of new-volume confirmations. It creates a temporary catalog,
