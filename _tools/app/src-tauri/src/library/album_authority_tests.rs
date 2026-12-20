@@ -504,12 +504,16 @@ mod integration {
         let client = CloudClient::new(&format!("http://{}/v1", server.server_addr())).unwrap();
         let handle = thread::spawn(move || {
             let mut seen = Vec::new();
-            while let Some(mut request) = server
-                .recv_timeout(std::time::Duration::from_millis(300))
-                .unwrap()
-            {
+            // The following create completes the flush. A quiet 300 ms between
+            // requests is not a completion signal on a busy test machine.
+            loop {
+                let mut request = server
+                    .recv_timeout(std::time::Duration::from_secs(10))
+                    .unwrap()
+                    .expect("expected the following createAlbum request");
                 let body = read_body(&mut request);
-                let response = if body["commandType"] == "deleteAlbum" {
+                let deleting = body["commandType"] == "deleteAlbum";
+                let response = if deleting {
                     json_response(serde_json::json!({"detail": {"code": "albumNotFound"}}))
                         .with_status_code(404)
                 } else {
@@ -526,8 +530,10 @@ mod integration {
                 };
                 seen.push(body);
                 request.respond(response).unwrap();
+                if !deleting {
+                    break seen;
+                }
             }
-            seen
         });
         let report = library
             .flush_album_outbox_with(&client, "publisher-token")
