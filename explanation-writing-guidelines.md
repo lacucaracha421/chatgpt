@@ -1,6 +1,8 @@
 # Explanation writing guidelines
 
-Use the full version as a system prompt or a skill. Use the short version in CLAUDE.md or a single message.
+This optional reference covers explanatory copy for a publication or handoff when requested. The short and full templates are alternatives. Use the formal Korean examples only for audiences that expect that register.
+
+For Lakomics, follow [repository guidance](AGENTS.md) and [communication preferences](docs/agents/user-preferences.md#communication). Write repository documentation in English and address 라쿠님 in Korean 해요체 in conversation.
 
 ## Short version
 

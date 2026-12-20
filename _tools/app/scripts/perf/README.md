@@ -1,4 +1,8 @@
-# PC React measurement harness
+# Tauri and React performance measurements
+
+For the primary Rust/Slint PC client, use the [gallery measurements](gallery/README.md#choose-a-focused-check).
+The timing log and WebView2 session below cover the Tauri client.
+The snapshot probes measure shared backend operations separately from either UI.
 
 ## PC timing log (Windows/Linux, real app)
 
@@ -210,7 +214,7 @@ existing idle/cache gates; establish correlation with the native kit before crea
 any new tighten-only count thresholds. No native latency claim follows from these tests.
 
 
-## Heavy snapshot backend probes (PERF-AUDIT-20261110 stage 0a)
+## Heavy snapshot backend probes
 
 These are opt-in measurements, selected with `--only heavy` or a `heavy_*`
 substring. Close the source app first. SQLite opens only the disposable snapshot;
@@ -219,7 +223,7 @@ Run from `V:\chatgpt\_tools\app\src-tauri` in Windows PowerShell:
 
 ```powershell
 $env:CARGO_TARGET_DIR='V:\chatgpt\_tools\app\src-tauri\target-worker'
-# Replace these with controller-provided paths. The snapshot parent must be outside the source.
+# Use paths to a closed test library and a copy of its tags. The snapshot parent must be outside the source.
 $probeSource='V:\perf-input\closed-library'
 $probeSnapshots='V:\perf-snapshots'
 $probeTags='V:\perf-input\auto-tags-copy.sqlite'

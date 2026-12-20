@@ -1,6 +1,6 @@
 # Lakomics Companion Privacy Policy
 
-Implementation/data-flow reconciliation: 2026-10-22, source `2e8db984` (Companion 3.5.64). This updates the August 30, 2026 description; it is not a legal review.
+The 2026-10-22 review covered Companion 3.5.64 at `2e8db984`. The page translation update below covers the 2026-12-17 source at `33620d48` (manifest 3.5.72). This describes implementation data flows. It does not assess legal compliance or confirm which version is installed.
 
 ## Data processed and purpose
 
@@ -20,7 +20,9 @@ Permanent capture sends source/media URLs and relevant metadata to the paired La
 
 ## Optional providers
 
-Text translation uses the configured OpenRouter, Anthropic or Neuralwatt/DeepSeek path. Image translation supports the configured Claude, Gemini or Neuralwatt DeepSeek vision option. YouTube processing uses Anthropic and the shared dictionary/key settings; it has no Gemini subtitle provider. Credentials are used by the extension worker for the selected provider. Content sent to a provider is subject to that provider's retention practices. See the [Companion guide](extension-list/README.md) for current model/settings choices and [local ASR setup](_tools/asr/README.md) for the separate PC service.
+Starting **이 페이지 번역** from the browser menu sends eligible page text in the selected frame to Google Translate (`translate.googleapis.com`). Choosing **AI로 번역** sends eligible text to the configured AI provider. Choose **Google로 전환** to return to Google. Hiding the translation changes the display and cannot retract earlier requests. Image translation exclusions apply separately.
+
+AI text translation uses the configured OpenRouter, Anthropic or Neuralwatt/DeepSeek path. Image translation supports the configured Claude, Gemini or Neuralwatt DeepSeek vision option. YouTube processing uses Anthropic and the shared dictionary/key settings; it has no Gemini subtitle provider. Credentials are used by the extension worker for the selected provider. Content sent to a provider is subject to that provider's retention practices. See the [Companion guide](extension-list/README.md) for current model/settings choices and [local ASR setup](_tools/asr/README.md) for the separate PC service.
 
 ## Downloads and control
 

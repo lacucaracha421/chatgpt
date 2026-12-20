@@ -55,6 +55,13 @@ installing this extension alone does not activate the endpoint.
 
 ## Image translation and browser menus
 
+On an HTTP or HTTPS page, right-click the page background and choose **이 페이지 번역**.
+The first request sends eligible text from the selected frame to Google Translate.
+Choose **AI로 번역** to use the configured AI translation provider or **Google로 전환**
+to switch back. Choosing the browser command again hides or shows the translation
+and keeps the active engine. Image translation has separate controls and exclusions.
+See [data sent to translation providers](../PRIVACY.md#optional-providers).
+
 On desktop, right-click an image and choose 이미지 번역 from the browser menu.
 Lakomics never replaces that menu or intercepts its keyboard shortcuts. Sites that
 block the browser menu retain their own behavior. On desktop and touch devices,
@@ -130,8 +137,7 @@ list-price table (Haiku 5.5, Sonnet 5.5). Neuralwatt cost uses prompt/completion
 and verified 2026-10-21 rates for DeepSeek V4 Flash and V4.1 Flash. OpenRouter cost comes from
 `usage.cost` in its answer (requested with `usage: { include: true }`); a call whose cost is
 unknown shows as "비용 모름". Calls that were billed but rejected and retried are counted too.
-The log retains daily totals for 400 days and the latest 50 jobs. Older
-selection and page translation entries remain visible when they have usage.
+The log retains daily totals for 400 days and the latest 50 jobs. Selection and page translation entries appear when they have recorded usage.
 The 사용량 section shows costs and tokens for today, this month and all time.
 
 ## AV code sending (3.0.0.44 / 3.0.0-alpha.44)
@@ -476,7 +482,7 @@ browser setting; Android keeps the native temporary-album path.
 
 ## Verification
 
-Run `npm test` from this directory for the collector suite. For a focused native menu routing check use `node --test tests/context-menu-scope.test.mjs`. DOM tests use the existing jsdom installation
+Run `npm test` from this directory for the collector suite. For a focused native menu routing check use `node --test tests/context-menu-scope.test.mjs tests/context-background.test.mjs tests/context-page.test.mjs`. DOM tests use the existing jsdom installation
 in `../_tools/app/node_modules`; no separate dependency installation is needed.
 They cover navigation, runtime dial motion, settings paging, stable slots,
 input-release protection, explicit save, retries, and existing collector behavior. Browser fixture checks do not

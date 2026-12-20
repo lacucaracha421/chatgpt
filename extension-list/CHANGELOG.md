@@ -1,5 +1,10 @@
 # Changelog
 
+## Source update on 2026-12-17
+
+- Added **이 페이지 번역** to the browser menu in `33620d48`. Google Translate starts the first translation. Users can switch to AI or show the original text.
+- The manifest still reads 3.5.72. Check the loaded copy for the [page action](README.md#image-translation-and-browser-menus) before relying on the version alone.
+
 ## 3.5.72 — 2026-12-14
 
 - Keep the browser menu and offer image translation directly on images.

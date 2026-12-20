@@ -1,6 +1,11 @@
 # Tablet performance measurements
 
-From `_tools/app/`, the single fixture command is:
+For device measurements, identify the installed build and confirm it emits the
+events you intend to compare. If packaging a new APK, run `npm run mobile:build`
+from `_tools/app/` before [Android packaging](../README.md#build). Check the
+installed version separately. The fixture checks below need no device or APK.
+
+Run the fixture comparison from `_tools/app/`.
 
 ```sh
 npm run mobile:test -- --maxWorkers=2 --reporter=verbose mobile-client/perf.test.ts mobile-client/Collections.perf.test.tsx mobile-client/thumbnailWarm.perf.test.ts
@@ -18,8 +23,8 @@ For the whole mobile suite use `npm run mobile:test -- --maxWorkers=2`.
 ## Startup
 
 Startup instrumentation uses the same opt-in `LakomicsPerf=DEBUG` property as
-Catalog. Install a controller-supplied instrumentation-only build first; this
-step changes no request order, pool limits, launch readiness or cache policy.
+Catalog. For a baseline, use a build that preserves request order, pool limits,
+launch readiness and cache policy.
 Keep the connection, library, orientation, network, cache, device and power
 conditions identical across runs. Force-stop gives a new process, not an empty
 cache. Do not clear storage or caches. Repeat each build at least three times.
@@ -139,9 +144,8 @@ Keep the list still until the summary, then scroll. Leaving before 90% produces
 `status=incomplete` and `visible90Ms=-1`. These timings are decode readiness, not
 GPU paint timings. Cache-only or already decoded revisits remain distinct.
 
-Older builds have no catalog timing. For an equivalent logged baseline the
-controller must supply a build with only this instrumentation and the original
-scheduling/range. Otherwise record both builds' screens and count frames from
+For older builds without catalog timing, use a baseline with the same
+instrumentation and the original scheduling and ranges when available. Otherwise record both builds' screens and count frames from
 list appearance to first/90% visible covers; native catalog breakdown is then
 available only after the change. `perf_summary.py` parses native cover and JS screen lines.
 Compare screen median/p90, request miss/cancel/error counts, total bytes and 429
@@ -234,7 +238,7 @@ python -m unittest discover -s android/tests -p test_perf_summary.py
 
 ## Whole-experience screen and HTTP round
 
-Use a controller-provided instrumentation APK on the Galaxy Tab S11. This kit does
+Use a build with the relevant timing events on the Galaxy Tab S11. This kit does
 not install, bump a version, change readiness, start downloads, clear caches, or
 change request order or lane limits. Enable DEBUG before the round and leave it on
 until capture and pending calls have settled. INFO disables the new helpers and

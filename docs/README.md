@@ -46,6 +46,13 @@ Use [verification by scope](../AGENTS.md#verification) and [implementation check
 
 Follow [Windows](operations/windows-desktop.md), [Linux](operations/linux-desktop.md) and [migration](operations/pc-migration.md) instructions for the selected client. Installed builds, deployments and production sync require separate evidence. A recovery record grants no permission to backfill or replace a catalog.
 
+### Specialist guides
+
+- For performance, match the target to the [Rust/Slint gallery](../_tools/app/scripts/perf/gallery/README.md#choose-a-focused-check), [Tauri and backend probes](../_tools/app/scripts/perf/README.md), [tablet measurements](../android/tools/PERFORMANCE.md) or [local API kit](../server/lakomics-api/tools/PERFORMANCE.md).
+- For character recognition, start with the [runtime](../_tools/app/character-runtime/README.md), [classifier](../_tools/app/character-runtime/CLASSIFIER.md) and [holdout](../_tools/app/character-runtime/HOLDOUT.md). [Natural-language search](../_tools/app/nl-search-runtime/README.md) is paused independently.
+- For server work, use [test setup](../server/lakomics-api/tests/README.md), the [offline Collection baseline](../server/lakomics-api/tools/COLLECTION_BASELINE.md), [tag search](../server/lakomics-api/ASSET_SEARCH.md) and [thumbnail upload](../server/lakomics-api/THUMBNAIL_UPLOAD.md). The [query plan audit](../server/lakomics-api/tools/QUERY_PLAN_AUDIT.md) records October 2026 results.
+- For Companion, check [browser actions](../extension-list/README.md#image-translation-and-browser-menus), [provider data flows](../PRIVACY.md#optional-providers) and the optional [local speech service](../_tools/asr/README.md).
+
 ## Dated comparisons and audits
 
 | Record | What it establishes |
