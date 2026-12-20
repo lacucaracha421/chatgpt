@@ -22,7 +22,12 @@ impl MemoEditor {
                 )
             }
             "links" => db
-                .pc_assets_for_work(id, v["query"].as_str().unwrap_or_default())
+                .pc_assets_for_work(
+                    id,
+                    v["query"].as_str().unwrap_or_default(),
+                    v["media"].as_str().unwrap_or_default(),
+                    v["offset"].as_i64().unwrap_or(0).max(0),
+                )
                 .map_err(failure),
             "membership" => {
                 let patch: AssetCollectionPatch =
@@ -125,15 +130,21 @@ impl MemoEditor {
     }
 }
 impl Library {
-    fn pc_assets_for_work(&self, id: &str, query: &str) -> Result<Value, LibraryError> {
+    fn pc_assets_for_work(
+        &self,
+        id: &str,
+        query: &str,
+        media: &str,
+        offset: i64,
+    ) -> Result<Value, LibraryError> {
         let db = self.connection()?;
         let mut stmt=db.prepare("SELECT a.id,coalesce(nullif(a.title,''),a.original_name),a.media_kind,
             EXISTS(SELECT 1 FROM collection_assets ca WHERE ca.collection_id=?1 AND ca.asset_id=a.id) AS linked
-            FROM assets a WHERE a.status='normal' AND
+            FROM assets a WHERE a.status='normal' AND (?3='' OR a.media_kind=?3) AND
             ((?2='' AND a.id IN (SELECT asset_id FROM collection_assets WHERE collection_id=?1))
             OR (?2<>'' AND (instr(lower(a.title),lower(?2)) OR instr(lower(a.original_name),lower(?2)))))
-            ORDER BY linked DESC,2 COLLATE NOCASE,a.id LIMIT 301")?;
-        let rows=stmt.query_map([id,query],|r|Ok(json!({"id":r.get::<_,String>(0)?,"title":r.get::<_,String>(1)?,"type":r.get::<_,String>(2)?,"linked":r.get::<_,bool>(3)?})))?.collect::<Result<Vec<_>,_>>()?;
+            ORDER BY linked DESC,2 COLLATE NOCASE,a.id LIMIT 49 OFFSET ?4")?;
+        let rows=stmt.query_map(rusqlite::params![id,query,media,offset],|r|Ok(json!({"id":r.get::<_,String>(0)?,"title":r.get::<_,String>(1)?,"type":r.get::<_,String>(2)?,"linked":r.get::<_,bool>(3)?})))?.collect::<Result<Vec<_>,_>>()?;
         Ok(json!(rows))
     }
 }

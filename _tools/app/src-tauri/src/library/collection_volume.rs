@@ -307,6 +307,37 @@ impl Library {
 
         let connection = self.connection()?;
         let projection_connected = std::time::Instant::now();
+        let volumes = self.projected_volumes(&connection, collection_id, volume_range)?;
+        drop(connection);
+        if crate::perf_log::perf_log_enabled() {
+            let ms = |end: std::time::Instant, start: std::time::Instant| {
+                end.duration_since(start).as_secs_f64() * 1000.0
+            };
+            crate::perf_log::native_record(
+                "collection.volumes",
+                serde_json::json!({
+                    "volumes": volumes.len(), "totalMs": started.elapsed().as_secs_f64() * 1000.0,
+                    "authorityMs": ms(authority_ready, started),
+                    "bindingMs": ms(binding_loaded, authority_ready),
+                    "materializeMs": ms(materialized, binding_loaded),
+                    "importLockWaitMs": ms(import_locked, materialized),
+                    "coversMs": ms(covers_loaded, import_locked),
+                    "localImportMs": ms(imported, covers_loaded),
+                    "projectionConnectionMs": ms(projection_connected, imported),
+                    "projectionMs": projection_connected.elapsed().as_secs_f64() * 1000.0,
+                }),
+            );
+        }
+        Ok(volumes)
+    }
+
+    // Read-only volume details for the viewer. Local import stays an explicit operation.
+    pub(crate) fn projected_volumes(
+        &self,
+        connection: &rusqlite::Connection,
+        collection_id: &str,
+        volume_range: super::collection_volume_range::CollectionVolumeRange,
+    ) -> Result<Vec<CollectionVolume>, LibraryError> {
         let mut statement = connection.prepare(
             "WITH source_json AS (
                  SELECT *, CASE WHEN json_valid(provider_data_json)
@@ -386,26 +417,6 @@ impl Library {
             )?
             .collect::<Result<Vec<_>, _>>()?;
         drop(statement);
-        drop(connection);
-        if crate::perf_log::perf_log_enabled() {
-            let ms = |end: std::time::Instant, start: std::time::Instant| {
-                end.duration_since(start).as_secs_f64() * 1000.0
-            };
-            crate::perf_log::native_record(
-                "collection.volumes",
-                serde_json::json!({
-                    "volumes": volumes.len(), "totalMs": started.elapsed().as_secs_f64() * 1000.0,
-                    "authorityMs": ms(authority_ready, started),
-                    "bindingMs": ms(binding_loaded, authority_ready),
-                    "materializeMs": ms(materialized, binding_loaded),
-                    "importLockWaitMs": ms(import_locked, materialized),
-                    "coversMs": ms(covers_loaded, import_locked),
-                    "localImportMs": ms(imported, covers_loaded),
-                    "projectionConnectionMs": ms(projection_connected, imported),
-                    "projectionMs": projection_connected.elapsed().as_secs_f64() * 1000.0,
-                }),
-            );
-        }
         Ok(volumes)
     }
 

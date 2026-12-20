@@ -118,6 +118,8 @@ impl RequestSchedule {
     }
 }
 
+const ALADIN_SPINE: &str = "https://www.aladin.co.kr/shop/book/wbookspine_down.aspx?itemid=";
+
 /// Aladin answers HTTP 200 with an HTML page when a book has no spine, and an oversized body is
 /// not a spine either, so only a network failure or cancellation stops the volume.
 fn soft_get(
@@ -164,7 +166,7 @@ fn fetch_volume(
             found = true;
             let bytes = soft_get(
                 &mut get,
-                &format!("https://www.aladin.co.kr/shop/book/wbookspine_down.aspx?itemid={item}"),
+                &format!("{ALADIN_SPINE}{item}"),
             )?;
             if !is_active() {
                 return Err(FetchError::Cancelled);
@@ -232,6 +234,82 @@ fn fetch_volume(
     result
 }
 
+// Both desktop hosts use the same request limits, cooldown and image validation.
+struct Bookstore {
+    agent: ureq::Agent,
+    schedule: RequestSchedule,
+}
+
+impl Bookstore {
+    fn new() -> Self {
+        let agent: ureq::Agent = ureq::Agent::config_builder()
+            .https_only(true)
+            .max_redirects(0)
+            .http_status_as_error(false)
+            .timeout_global(Some(Duration::from_secs(8)))
+            .build()
+            .into();
+        let schedule = RequestSchedule {
+            next: Instant::now(),
+            failures: 0,
+        };
+        Self { agent, schedule }
+    }
+
+    fn fetch(
+        &mut self,
+        library: &Library,
+        isbn: &str,
+        active: impl Fn() -> bool,
+    ) -> Result<&'static str, FetchError> {
+        fetch_volume(
+            library,
+            isbn,
+            |url| {
+                if !pause_until(self.schedule.next, &active) {
+                    return Err(FetchError::Cancelled);
+                }
+                self.schedule.requested(Instant::now());
+                let result = (|| {
+                    // The public spine download is an empty form POST. A GET now
+                    // returns an HTML error page with status 200 even for available spines.
+                    let mut response = if url.starts_with(ALADIN_SPINE) {
+                        self.agent
+                            .post(url)
+                            .header("User-Agent", "Mozilla/5.0")
+                            .header("Content-Type", "application/x-www-form-urlencoded")
+                            .send_empty()
+                    } else {
+                        self.agent.get(url).header("User-Agent", "Mozilla/5.0").call()
+                    }
+                    .map_err(|_| FetchError::Network)?;
+                    if !response.status().is_success() {
+                        return Err(FetchError::Network);
+                    }
+                    let mut bytes = Vec::new();
+                    response
+                        .body_mut()
+                        .as_reader()
+                        .take(12 * 1024 * 1024 + 1)
+                        .read_to_end(&mut bytes)
+                        .map_err(|_| FetchError::Network)?;
+                    if bytes.len() > 12 * 1024 * 1024 {
+                        return Err(FetchError::Invalid);
+                    }
+                    Ok(bytes)
+                })();
+                if self.schedule.completed(&result, Instant::now()) {
+                    eprintln!("[manga scans] repeated HTTP failures; pausing 10 minutes");
+                }
+                result
+            },
+            &active,
+        )
+    }
+}
+
+mod native;
+
 pub(crate) fn start(app: tauri::AppHandle, state: AppState) {
     std::thread::Builder::new()
         .name("manga-spine-scans".into())
@@ -243,17 +321,7 @@ pub(crate) fn start(app: tauri::AppHandle, state: AppState) {
             }) {
                 return;
             }
-            let agent: ureq::Agent = ureq::Agent::config_builder()
-                .https_only(true)
-                .max_redirects(0)
-                .http_status_as_error(false)
-                .timeout_global(Some(Duration::from_secs(8)))
-                .build()
-                .into();
-            let mut schedule = RequestSchedule {
-                next: Instant::now(),
-                failures: 0,
-            };
+            let mut store = Bookstore::new();
             let mut runtime: Option<Library> = None;
             loop {
                 if control().stop.load(Ordering::Acquire) {
@@ -343,44 +411,7 @@ pub(crate) fn start(app: tauri::AppHandle, state: AppState) {
                     if !active(&state, &library) {
                         break;
                     }
-                    let result = fetch_volume(
-                        &library,
-                        &isbn,
-                        |url| {
-                            if !pause_until(schedule.next, || active(&state, &library)) {
-                                return Err(FetchError::Cancelled);
-                            }
-                            schedule.requested(Instant::now());
-                            let result = (|| {
-                                let mut response = agent
-                                    .get(url)
-                                    .header("User-Agent", "Mozilla/5.0")
-                                    .call()
-                                    .map_err(|_| FetchError::Network)?;
-                                if !response.status().is_success() {
-                                    return Err(FetchError::Network);
-                                }
-                                let mut bytes = Vec::new();
-                                response
-                                    .body_mut()
-                                    .as_reader()
-                                    .take(12 * 1024 * 1024 + 1)
-                                    .read_to_end(&mut bytes)
-                                    .map_err(|_| FetchError::Network)?;
-                                if bytes.len() > 12 * 1024 * 1024 {
-                                    return Err(FetchError::Invalid);
-                                }
-                                Ok(bytes)
-                            })();
-                            if schedule.completed(&result, Instant::now()) {
-                                eprintln!(
-                                    "[manga scans] repeated HTTP failures; pausing 10 minutes"
-                                );
-                            }
-                            result
-                        },
-                        || active(&state, &library),
-                    );
+                    let result = store.fetch(&library, &isbn, || active(&state, &library));
                     if result == Err(FetchError::Cancelled) {
                         break;
                     }
