@@ -52,6 +52,7 @@ export component Action inherits Rectangle {
     in property <string> icon;
     in property <bool> icon-only;
     callback trigger();
+    callback context-action();
     callback shortcut(KeyEvent) -> EventResult;
 
     accessible-role: button;
@@ -92,6 +93,9 @@ export component Action inherits Rectangle {
         enabled: root.interactive;
         mouse-cursor: pointer;
         clicked => { root.trigger(); }
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down && e.button == PointerEventButton.right { root.context-action(); }
+        }
     }
     keys := FocusScope {
         width: 0px;

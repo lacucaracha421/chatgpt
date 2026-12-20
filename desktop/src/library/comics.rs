@@ -17,6 +17,7 @@ pub struct Query {
     pub source: i32,
     pub sort: i32,
     pub japanese: bool,
+    pub reveal: bool,
     pub days: Option<u32>,
     pub text: String,
     pub filter: String,
@@ -265,7 +266,7 @@ fn catalog_query(q: &Query, page: u32) -> app_lib::library::models::CatalogSearc
         } else {
             Lang::Korean
         }),
-        reveal_blocked: false,
+        reveal_blocked: q.reveal,
         text,
         sort: match q.sort {
             1 => Sort::HotWeek,
@@ -481,7 +482,12 @@ pub fn index(root: &Path, labels: &Labels) -> Option<Vec<Link>> {
     Some(out)
 }
 
-pub fn editions(root: Option<&Path>, card: &Card, japanese: bool) -> Option<Vec<Card>> {
+pub fn editions(
+    root: Option<&Path>,
+    card: &Card,
+    japanese: bool,
+    reveal: bool,
+) -> Option<Vec<Card>> {
     let Some(root) = root else {
         let mut second = card.clone();
         second.title.push_str(" · 2판");
@@ -505,7 +511,7 @@ pub fn editions(root: Option<&Path>, card: &Card, japanese: bool) -> Option<Vec<
             } else {
                 CatalogLanguage::Korean
             }),
-            reveal_blocked: false,
+            reveal_blocked: reveal,
             page: 0,
             page_size: 100,
         };

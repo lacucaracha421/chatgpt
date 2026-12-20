@@ -5,6 +5,29 @@ use crate::catalog_source::VpsCatalogSource;
 
 pub use crate::somi::native::{run_somi_worker, SomiClient, SomiCommand, SomiReply};
 
+pub enum VisibilityChange {
+    Category(i64, bool),
+    Tag(super::models::CatalogBlockedTag, bool),
+}
+
+impl super::MemoEditor {
+    pub fn pc_catalog_visibility(
+        &self,
+        change: Option<VisibilityChange>,
+    ) -> Result<super::models::CatalogVisibilityPolicy, &'static str> {
+        match change {
+            None => self.0.catalog_visibility_policy(),
+            Some(VisibilityChange::Category(id, hidden)) => {
+                self.0.set_catalog_category_hidden(id, hidden)
+            }
+            Some(VisibilityChange::Tag(tag, blocked)) => {
+                self.0.set_catalog_tag_blocked(tag, blocked)
+            }
+        }
+        .map_err(|_| "카탈로그 숨김 설정 처리 실패")
+    }
+}
+
 pub struct BoardEntry {
     pub id: String,
     pub title: String,

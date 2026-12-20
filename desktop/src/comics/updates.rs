@@ -5,6 +5,7 @@ use std::{rc::Rc, time::Duration};
 
 pub(crate) fn attach(app: &Trial, library: Rc<Library>) {
     attach_schedule(app, library.clone());
+    super::visibility::attach(app, library.clone());
     let tick = Timer::default();
     let weak = app.as_weak();
     let check = move || {
@@ -35,7 +36,7 @@ pub(crate) fn attach(app: &Trial, library: Rc<Library>) {
         if manual {
             ui.set_show_result(false);
         }
-        library.write(
+        library.catalog_write(
             &app,
             move |editor| editor.inner.pc_refresh_catalogs(manual),
             move |app, result| {
@@ -89,7 +90,7 @@ fn attach_schedule(app: &Trial, library: Rc<Library>) {
         };
         ui.set_schedule_busy(true);
         ui.set_schedule_error(Default::default());
-        library.write(
+        library.catalog_write(
             &app,
             move |editor| editor.inner.pc_catalog_schedule(change),
             |app, result| {
@@ -107,7 +108,7 @@ fn attach_schedule(app: &Trial, library: Rc<Library>) {
     });
 }
 
-fn reload_grid(app: &Trial) {
+pub(super) fn reload_grid(app: &Trial) {
     let ui = app.global::<Comics>();
     if !app.get_comics_open() || app.get_private_mode() || !ui.get_catalog() {
         return;

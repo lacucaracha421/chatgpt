@@ -1,6 +1,22 @@
 //! Only the selected catalog work needs translated tags and publication details.
 use super::*;
 
+#[cfg(feature = "home-account")]
+pub(super) const CATEGORIES: [&str; 12] = [
+    "",
+    "동인지",
+    "만화",
+    "아티스트 CG",
+    "게임 CG",
+    "서양",
+    "이미지 세트",
+    "비성인",
+    "코스프레",
+    "아시아 포르노",
+    "기타",
+    "비공개",
+];
+
 fn link(label: &str, value: &str) -> ComicLink {
     ComicLink {
         label: label.into(),
@@ -27,6 +43,8 @@ fn chip(namespace: &str, value: &str, label: &str) -> ComicLink {
     };
     ComicLink {
         section: group.into(),
+        namespace: namespace.into(),
+        raw: value.into(),
         ..link(&label.replace('_', " "), &comics::tag(namespace, value))
     }
 }
@@ -142,23 +160,9 @@ fn publish(ui: &Comics<'_>, work: app_lib::library::models::CatalogWorkDetail) {
             tags.push(chip(ns, &value, label));
         }
     }
-    let categories = [
-        "",
-        "동인지",
-        "만화",
-        "아티스트 CG",
-        "게임 CG",
-        "서양",
-        "이미지 세트",
-        "비성인",
-        "코스프레",
-        "아시아 포르노",
-        "기타",
-        "비공개",
-    ];
     if let Some(name) = work
         .category
-        .and_then(|n| categories.get(n as usize))
+        .and_then(|n| CATEGORIES.get(n as usize))
         .filter(|s| !s.is_empty())
     {
         headline.push(name.to_string());

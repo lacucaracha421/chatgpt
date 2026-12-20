@@ -20,6 +20,8 @@ mod reader;
 mod somi;
 #[cfg(feature = "home-account")]
 pub(crate) mod updates;
+#[cfg(feature = "home-account")]
+mod visibility;
 type Ticket = Arc<AtomicBool>;
 type Request = (
     Media,
@@ -201,7 +203,6 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
     }
     let data = state.clone();
     let weak = app.as_weak();
-    let path = root.clone();
     panel.on_session(move |open| {
         let app = weak.unwrap();
         let ui = app.global::<Comics>();
@@ -229,11 +230,30 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
         ui.set_selected(-1);
         ui.set_more(false);
         ui.set_failed(false);
+        ui.set_reveal_hidden(false);
+        ui.set_blocked_tags(Default::default());
+        ui.set_policy_ready(false);
         if !open {
+            return;
+        }
+        drop(state);
+        if ui.get_editable() {
+            ui.invoke_read_policy();
+        }
+        ui.invoke_reload_index();
+    });
+    let data = state.clone();
+    let weak = app.as_weak();
+    let path = root.clone();
+    panel.on_reload_index(move || {
+        let app = weak.unwrap();
+        if !app.get_comics_open() || app.get_private_mode() {
             return;
         }
         #[cfg(feature = "home-account")]
         if let Some(root) = path.clone() {
+            let mut state = data.borrow_mut();
+            state.index.store(true, Ordering::Relaxed);
             let weak = app.as_weak();
             let ticket = Ticket::default();
             state.index = ticket.clone();
@@ -281,6 +301,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
             source: ui.get_source(),
             sort: ui.get_sort(),
             japanese: ui.get_japanese(),
+            reveal: ui.get_reveal_hidden(),
             days: (ui.get_days() > 0).then_some(ui.get_days() as u32),
             text: ui.get_text().trim().into(),
             filter: ui.get_filter().to_string(),
@@ -652,11 +673,12 @@ fn bind_catalog(
         s.fetching = ticket.clone();
         let path = root.clone();
         let jp = ui.get_japanese();
+        let reveal = ui.get_reveal_hidden();
         let data = data.clone();
         let weak = app.as_weak();
         let (tx, rx) = futures_channel::oneshot::channel();
         std::thread::spawn(move || {
-            let _ = tx.send(comics::editions(path.as_deref(), &card, jp));
+            let _ = tx.send(comics::editions(path.as_deref(), &card, jp, reveal));
         });
         slint::spawn_local(async move {
             let result = rx.await;
@@ -839,12 +861,13 @@ fn bind_catalog(
         if refresh {
             let card=s.cards[i].clone();
             let jp=ui.get_japanese();
+            let reveal=ui.get_reveal_hidden();
             let model=s.tiles.clone();
             let state=state.clone();
             let (send,recv)=futures_channel::oneshot::channel();
             std::thread::spawn(move||{
                 if let Media::Catalog(path,_,_)=&card.media {
-                    let other=comics::editions(Some(path),&card,jp).is_some_and(|v|v.iter().any(|c|c.marked));
+                    let other=comics::editions(Some(path),&card,jp,reveal).is_some_and(|v|v.iter().any(|c|c.marked));
                     let _=send.send(other);
                 }
             });

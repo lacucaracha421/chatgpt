@@ -3,7 +3,7 @@ import { Graphite } from "graphite.slint";
 import { Action, ScrollRail } from "controls.slint";
 
 export struct ComicTile { title:string, original:string, language:string, artist:string, pages:int, meta:string, cover:image, missing:bool, marked:bool, related:bool, versions:int, gone:bool }
-export struct ComicLink { label:string, filter:string, count:int, heading:bool, section:string, px:length, py:length, span:length }
+export struct ComicLink { label:string, filter:string, namespace:string, raw:string, count:int, heading:bool, section:string, px:length, py:length, span:length }
 export global Comics {
     in-out property <[ComicTile]> rows;
     in-out property <[ComicTile]> choices;
@@ -20,6 +20,18 @@ export global Comics {
     in-out property <int> schedule-seconds;
     in-out property <string> schedule-error;
     callback schedule(bool, int);
+    in-out property <bool> reveal-hidden;
+    in-out property <bool> policy-busy;
+    in-out property <bool> policy-ready;
+    in-out property <string> policy-error;
+    in property <[string]> category-labels;
+    in-out property <[bool]> hidden-categories;
+    in-out property <[ComicLink]> blocked-tags;
+    callback read-policy();
+    callback hide-category(int, bool);
+    callback block-tag(string, string, bool);
+    pure callback blocked([ComicLink], string) -> bool;
+    callback reload-index();
     in-out property <bool> saving;
     in-out property <bool> dirty;
     in-out property <bool> fetching;
@@ -92,6 +104,7 @@ export global Comics {
         if saving {return;}
         board-menu=false;
         if source != i {
+            reveal-hidden = false;
             source = i; days=i == 1 ? 7 : 0;
             text = ""; filter = ""; token = "";
             sort = i >= 3 ? 5 : i == 0 ? 1 : 0;
@@ -212,8 +225,19 @@ component MangaDetail inherits Rectangle {
                 x:0px; y:tag.py; height:26px; width:chips.width;
                 if tag.heading: Text {x:0px;width:84px;text:tag.section;font-size:Graphite.meta;color:Graphite.faint;vertical-alignment:center;horizontal-alignment:left;}
                 Action {
-                    x:88px + tag.px; width:tag.span; height:26px; label:tag.label; icon-only:true;
-                    background:self.highlighted ? Graphite.control : Graphite.surface; border-width:1px; border-color:Graphite.border; border-radius:Graphite.mark-radius;
+                    private property <bool> blocked: Comics.blocked(Comics.blocked-tags,tag.filter);
+                    x:88px + tag.px; width:tag.span; height:26px;
+                    label:tag.label + (blocked ? " · 차단됨" : ""); icon-only:true;
+                    context-action => {
+                        if Comics.editable && Comics.policy-ready && !Comics.policy-busy {
+                            Comics.block-tag(tag.namespace,tag.raw,!blocked);
+                        }
+                    }
+                    shortcut(e) => {
+                        if e.text == Key.F10 && e.modifiers.shift {self.context-action();return accept;}
+                        return reject;
+                    }
+                    background:self.highlighted ? Graphite.control : Graphite.surface; border-width:1px; border-color:blocked ? Graphite.danger : Graphite.border; border-radius:Graphite.mark-radius;
                     Text {x:7px;width:parent.width - 14px;text:tag.label;font-size:Graphite.meta;overflow:elide;color:Graphite.ink;vertical-alignment:center;horizontal-alignment:center;}
                     trigger=>{Comics.text="";Comics.narrow(tag.filter,tag.label);root.focus-grid();}
                 }
@@ -482,7 +506,8 @@ export component MangaBrowser inherits Rectangle {
     }
     if root.compact: Sources {compact:true;x:16px;y:58px;width:310px;height:32px;}
     controls := Rectangle {
-        y:root.compact ? 94px : 52px; height:46px;
+        private property <bool> extra-row: Comics.catalog && Comics.token != "" && root.width < 818px;
+        y:root.compact ? 94px : 52px; height:extra-row ? 78px : 46px;
         if root.compact && Comics.source >= 3: Rectangle {
             x:16px;width:142px;
             for name[i] in ["카탈로그","소미"]: Action {
@@ -512,6 +537,7 @@ export component MangaBrowser inherits Rectangle {
             trigger=>{Comics.board-menu=true;root.focus-grid();}
         }
         if Comics.catalog: Rectangle {
+            y:0px; height:46px;
             for caption[i] in (Comics.source == 3 ? ["추가순","최신순","조회순"] : ["오늘 인기","주간 인기","월간 인기","최신순","조회순"]): Action {
                 private property <int> sort-id: Comics.source == 3 ? (i == 0 ? 5 : i + 2) : i;
                 x:(root.compact && Comics.source == 3 ? 166px : 18px) + i * 75px; width:74px;height:28px;label:caption;active:Comics.sort == sort-id;checkable:true;
@@ -521,7 +547,17 @@ export component MangaBrowser inherits Rectangle {
                 x:root.width - 151px + i * 65px;width:64px;height:28px;label:name;active:Comics.japanese == (i == 1);checkable:true;
                 trigger=>{if Comics.japanese != (i == 1) {Comics.japanese=i == 1;Comics.load(0);}root.focus-grid();}
             }
-            if Comics.token != "": Action {x:401px;width:min(164px,root.width - 560px);height:28px;active:true;label:Comics.token + "  ×";trigger=>{Comics.narrow("","");}}
+            Action {
+                x:root.width - 239px; width:84px; height:28px;
+                label:"숨김 포함"; checkable:true; active:Comics.reveal-hidden;
+                enabled:!Comics.loading && !Comics.saving;
+                trigger=>{Comics.reveal-hidden=!Comics.reveal-hidden; Comics.load(0);root.focus-grid();}
+            }
+            if Comics.token != "": Action {
+                x:controls.extra-row ? 18px : 401px; y:controls.extra-row ? 41px : 9px;
+                width:controls.extra-row ? min(260px,root.width - 36px) : min(164px,root.width - 644px);
+                height:28px;active:true;label:Comics.token + "  ×";trigger=>{Comics.narrow("","");}
+            }
         }
         if Comics.source == 2: Section {x:24px; text:"최근 수정순";}
         Rectangle {y:parent.height - 1px;height:1px;background:Graphite.border;}

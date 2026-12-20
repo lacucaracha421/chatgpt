@@ -20,16 +20,51 @@ impl Library {
         action: impl FnOnce(&Editor) -> Result<T> + Send + 'static,
         done: impl FnOnce(Trial, Result<T>) + 'static,
     ) {
+        self.write_inner(app, action, done, false);
+    }
+
+    // A visibility change schedules a background recount. Without a persistent
+    // sync editor the recount briefly keeps the previous exclusive lease alive.
+    #[cfg(feature = "home-account")]
+    pub(crate) fn catalog_write<T: Send + 'static>(
+        &self,
+        app: &Trial,
+        action: impl FnOnce(&Editor) -> Result<T> + Send + 'static,
+        done: impl FnOnce(Trial, Result<T>) + 'static,
+    ) {
+        self.write_inner(app, action, done, true);
+    }
+
+    fn write_inner<T: Send + 'static>(
+        &self,
+        app: &Trial,
+        action: impl FnOnce(&Editor) -> Result<T> + Send + 'static,
+        done: impl FnOnce(Trial, Result<T>) + 'static,
+        wait_for_catalog: bool,
+    ) {
         let weak = app.as_weak();
         let root = self.root.clone();
         let writer = (self.writer)();
         let (send, receive) = futures_channel::oneshot::channel();
         std::thread::spawn(move || {
             #[cfg(feature = "home-account")]
-            let result = editor(root, writer).and_then(|editor| action(&editor));
+            let result = {
+                let mut lease = editor(root.clone(), writer);
+                if wait_for_catalog {
+                    for _ in 0..20 {
+                        if lease.is_ok() {
+                            break;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                        lease = editor(root.clone(), None);
+                    }
+                }
+                // Never replay a write, even if the operation itself failed.
+                lease.and_then(|editor| action(&editor))
+            };
             #[cfg(not(feature = "home-account"))]
             let result = {
-                let _ = (root, writer, action);
+                let _ = (root, writer, action, wait_for_catalog);
                 Err("읽기 전용")
             };
             let _ = send.send(result);

@@ -1,5 +1,7 @@
 //! Check the mixed-media pilot separately from the all-image comparison.
 #[cfg(feature = "home-account")]
+mod manga;
+#[cfg(feature = "home-account")]
 mod work_editor;
 #[cfg(feature = "home-account")]
 use work_editor::work_editor_check;
@@ -78,6 +80,13 @@ pub fn run(app: &Trial, folder: PathBuf) {
         .await;
         assert_eq!(app.get_previews().row_data(2).unwrap().size().width, 0);
         assert_eq!(app.get_thumb_decodes(), 83);
+        #[cfg(feature = "home-account")]
+        if std::env::var_os("LAKOMICS_CHECK_MANGA_EDITS").is_some() {
+            manga::run(app, &folder).await;
+            std::fs::write(folder.join("complete.txt"), "PC trial completed\n").unwrap();
+            app.hide().unwrap();
+            return;
+        }
         #[cfg(feature = "home-account")]
         if std::env::var_os("LAKOMICS_CHECK_RELEASES").is_some() {
             release_latency(app, &folder).await;

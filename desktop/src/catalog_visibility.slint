@@ -1,0 +1,82 @@
+import { Graphite } from "graphite.slint";
+import { Action } from "controls.slint";
+import { Toggle } from "options.slint";
+import { Comics } from "comics.slint";
+
+component TagField inherits Rectangle {
+    in-out property <string> value;
+    in property <string> label;
+    callback key(KeyEvent) -> EventResult;
+    forward-focus: field;
+    height: 32px; background:Graphite.surface;
+    border-radius:Graphite.control-radius; border-width:1px;
+    border-color:field.has-focus ? Graphite.focus : Graphite.border;
+    TouchArea {mouse-cursor:text; clicked=>{field.focus();}}
+    if !field.has-focus && field.text=="": Text {
+        x:10px; width:parent.width - 20px; text:root.label;
+        color:Graphite.muted; font-size:Graphite.label; vertical-alignment:center;
+    }
+    field := TextInput {
+        x:10px; width:parent.width - 20px; text <=> root.value; single-line:true;
+        color:Graphite.ink; font-size:Graphite.label; vertical-alignment:center;
+        accessible-label:root.label;
+        key-pressed(e)=>{root.key(e)}
+    }
+}
+
+export component CatalogVisibility inherits Rectangle {
+    callback back();
+    callback privacy();
+    private property <bool> ready: Comics.policy-ready && !Comics.policy-busy;
+    init=>{Comics.read-policy();}
+    function add() {
+        if ready && ns.value!="" && tag.value!="" {
+            Comics.block-tag(ns.value,tag.value,true);
+        }
+    }
+    function key(e: KeyEvent) -> EventResult {
+        if e.text==Key.F8 {privacy(); return accept;}
+        if e.text==Key.Escape {back(); return accept;}
+        if e.text==Key.Return {add(); return accept;}
+        return reject;
+    }
+    Text {y:0px; height:34px; text:"분류 숨기기"; color:Graphite.ink; font-size:Graphite.body; font-weight:600; vertical-alignment:center;}
+    Action {x:parent.width - 100px; y:0px; width:100px; height:32px; label:"망가 설정"; icon:"M10 3L5 8L10 13"; trigger=>{root.back();}}
+    for name[i] in Comics.category-labels: Toggle {
+        x:mod(i,3)*(parent.width + 28px)/3; y:44px + floor(i/3)*38px;
+        width:(parent.width - 56px)/3; label:name;
+        active:Comics.hidden-categories.length > i && Comics.hidden-categories[i];
+        enabled:root.ready;
+        flip=>{Comics.hide-category(i + 1,!self.active);}
+    }
+    Rectangle {y:206px; height:1px; background:Graphite.border;}
+    Text {x:0px; y:224px; height:22px; text:"차단 태그"; color:Graphite.ink; font-size:Graphite.body; font-weight:600; vertical-alignment:center;}
+    Text {
+        x:98px; y:224px; width:parent.width - 98px; height:22px;
+        text:"작품 상세에서 태그를 우클릭해 차단하거나 해제할 수 있습니다.";
+        color:Graphite.muted; font-size:Graphite.meta; vertical-alignment:center; overflow:elide;
+    }
+    ns := TagField { x:0px; y:260px; width:158px; label:"분류 (예: artist)"; key(e)=>{root.key(e)} }
+    tag := TagField { x:168px; y:260px; width:parent.width - 278px; label:"원문 태그"; key(e)=>{root.key(e)} }
+    Action {x:parent.width - 100px; y:260px; width:100px; height:32px; label:"태그 차단";
+        enabled:root.ready && ns.value!="" && tag.value!=""; trigger=>{root.add();}}
+    if Comics.policy-error!="": Rectangle {
+        y:300px; height:34px;
+        Text { x:0px; text:Comics.policy-error; color:Graphite.danger; font-size:Graphite.label; vertical-alignment:center; }
+        Action { x:parent.width - 104px; width:104px; height:32px; label:"다시 확인"; trigger=>{Comics.read-policy();} }
+    }
+    if root.ready && Comics.blocked-tags.length==0 && Comics.policy-error=="": Text {
+        x:0px; y:306px; height:36px; text:"차단한 태그 없음"; color:Graphite.muted; font-size:Graphite.label; vertical-alignment:center;
+    }
+    list := Flickable {
+        y:Comics.policy-error!="" ? 344px : 306px; height:max(0px,parent.height - self.y - 16px);
+        content-width:self.width; content-height:max(self.height,Comics.blocked-tags.length*38px);
+        for entry[i] in Comics.blocked-tags: Rectangle {
+            y:i*38px; height:38px; width:list.width;
+            Text { x:0px; width:parent.width - 100px; text:entry.label; color:Graphite.ink;
+                font-size:Graphite.label; vertical-alignment:center; overflow:elide; }
+            Action { x:parent.width - 76px; width:76px; height:30px; label:"해제";
+                enabled:root.ready; trigger=>{Comics.block-tag(entry.namespace,entry.raw,false);} }
+        }
+    }
+}

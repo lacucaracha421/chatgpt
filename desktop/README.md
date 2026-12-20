@@ -31,6 +31,10 @@ Rebuild the native binary once when required. Reuse existing fixtures and
 results for unchanged behavior. For shared changes and releases, follow the
 [repository verification policy](../AGENTS.md#verification) alongside these checks.
 
+Set `LAKOMICS_CHECK_MANGA_EDITS=1` for a focused `--pc-check` with a
+generated offline catalog. It checks hidden categories, blocked tags and
+access to temporarily revealed editions without changing a user library.
+
 With the full build, set `LAKOMICS_CHECK_RELEASES=1` for a focused
 `--pc-check` of new-volume confirmations. It creates a temporary catalog,
 times three individual confirmations and one bulk confirmation, and checks
@@ -162,6 +166,11 @@ the configured server and saved credentials. **한·일 갱신** beside catalog
 search requests both Korean and Japanese immediately, regardless of the
 selected language or automatic schedule. Hover over the button to see the
 last result in this session. Reading continues while updates run.
+
+In 설정 → 망가 → 숨김 관리, hide categories or block individual tags by
+namespace and value. Right-click a detail tag to toggle its block.
+숨김 포함 also lists hidden editions for this visit. Leaving the manga
+workspace or entering privacy mode resets this temporary view.
 
 Open a catalog or local title and choose 읽기 or press Enter. The catalog
 reader uses existing page files first, then the desktop resolver and its
