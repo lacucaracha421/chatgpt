@@ -491,7 +491,11 @@ failed codes, retry, open a LibreDMM source, step through found candidates
 or confirm disposal. The list refreshes every five seconds while open.
 Background reception and local queue processing use the existing idle
 worker in writable sessions with `--sync-server`. They pause with idle work.
-The PC check uses generated inbox rows and two color charts offline.
+Choose 작품 선택 to create a work or search existing AV works. A different
+product code prevents applying the candidate to that work. Check the
+proposed changes, add genres and choose whether to link or create each
+performer. Existing values are kept unless selected. Confirm the summary
+to apply. The PC check uses generated inbox rows and color charts offline.
 
 On the AV shelf, 추가 registers a title and optional note without searching
 an external provider. 배우 stays available beside it.

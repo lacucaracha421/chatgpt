@@ -31,7 +31,40 @@ impl MemoEditor {
 
     pub(super) fn pc_av_inbox(&self, op: &str, v: Value) -> Reply {
         let db = &self.0;
-        if op == "av-candidate" {
+        if op == "av-works" {
+            let con = db.connection().map_err(super::failure)?;
+            let error = |_| "AV 작품 목록 읽기 실패";
+            let mut query = con
+                .prepare(
+                    "SELECT c.id,c.name,d.product_code FROM collections c
+                LEFT JOIN collection_av_details d ON d.collection_id=c.id
+                WHERE c.type='av' ORDER BY c.name,c.id",
+                )
+                .map_err(error)?;
+            let rows = query
+                .query_map([], |r| {
+                    Ok(json!({
+                        "id":r.get::<_, String>(0)?, "name":r.get::<_, String>(1)?,
+                        "productCode":r.get::<_, Option<String>>(2)?
+                    }))
+                })
+                .map_err(error)?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(error)?;
+            return Ok(Value::Array(rows));
+        }
+        if op == "av-people" {
+            return Ok(json!(db
+                .search_av_people(v.as_str().unwrap_or_default())
+                .map_err(message)?));
+        }
+        if op == "av-apply" {
+            let id = v["id"].as_str().ok_or("품번 선택 필요")?;
+            let request =
+                serde_json::from_value(v["request"].clone()).map_err(|_| "선택 항목 확인 필요")?;
+            return Ok(json!(db.apply_av_link(id, request).map_err(message)?));
+        }
+        if matches!(op, "av-candidate" | "av-target") {
             let id = v["id"].as_str().ok_or("품번 선택 필요")?;
             let candidate = db
                 .get_av_link_candidate(id, v["work"].as_str())

@@ -396,7 +396,7 @@ async fn check_av_inbox(
     app: &Trial,
     folder: &std::path::Path,
     db: &rusqlite::Connection,
-    _av_id: &str,
+    av_id: &str,
 ) {
     use slint::platform::PointerEventButton::Left;
     assert!(!app.get_server_enabled());
@@ -415,7 +415,18 @@ async fn check_av_inbox(
     };
     let media = folder.join("asset-edits/av-link-candidates");
     std::fs::create_dir_all(&media).unwrap();
-    for (i, status) in ["error", "not_found", "found", "found"].iter().enumerate() {
+    db.execute(
+        r#"INSERT INTO collection_av_details(collection_id,product_code,label,genres_json)
+        VALUES(?1,'TEST-0102','기존 레이블','["직접 입력","４Ｋ"]')
+        ON CONFLICT(collection_id) DO UPDATE SET product_code=excluded.product_code,
+        label=excluded.label,genres_json=excluded.genres_json"#,
+        [av_id],
+    )
+    .unwrap();
+    for (i, status) in ["error", "not_found", "found", "found", "found"]
+        .iter()
+        .enumerate()
+    {
         let id = format!("sample-{i}");
         let code = format!("TEST-10{i}");
         let url = format!("https://www.libredmm.com/movies/{code}");
@@ -485,6 +496,71 @@ async fn check_av_inbox(
     wait_for(app, "discard candidate", ready).await;
     assert_eq!(ui.get_page(), "av-inbox", "{}", ui.get_notice());
     assert!(media.join("sample-2.jpg").exists() && !media.join("sample-3.jpg").exists());
-    act("close", "");
     println!("Generated product inbox, correction, retry, candidates and explicit disposal passed");
+
+    act("pick", "inbox:sample-2");
+    wait_for(app, "existing candidate", ready).await;
+    act("submit", "");
+    wait_for(app, "existing destination", ready).await;
+    set("query", "온실");
+    act("submit", "");
+    let target = format!("target:{av_id}");
+    assert!(ui.get_items().iter().any(|f| f.key == target.as_str()));
+    act("pick", &target);
+    wait_for(app, "compare with existing", ready).await;
+    assert_eq!(ui.get_page(), "av-compare", "{}", ui.get_notice());
+    let checked = |key: &str| ui.get_items().iter().find(|f| f.key == key).unwrap().marked;
+    assert!(!checked("work:label") && checked("work:maker") && !checked("work:genre:0"));
+    act("pick", "work:maker");
+    act("pick", "work:genre:0");
+    capture(app, &folder.join("av-compare.jpg"));
+    act("pick", "person:0");
+    wait_for(app, "credit draft", ready).await;
+    set("query", "푸른 하늘");
+    act("pick", "create");
+    act("submit", "");
+    assert_eq!(ui.get_page(), "av-confirm", "{}", ui.get_notice());
+    act("back", "");
+    assert!(!checked("work:maker") && checked("work:genre:0"));
+    act("submit", "");
+    capture(app, &folder.join("av-confirm.jpg"));
+    act("submit", "");
+    wait_for(app, "apply selected fields", ready).await;
+    assert_eq!(ui.get_page(), "av-inbox", "{}", ui.get_notice());
+    let (label,series,genres,actor):(String,String,String,String)=db.query_row(
+        "SELECT d.label,d.series,d.genres_json,p.display_name FROM collection_av_details d
+         JOIN collection_person_relations r ON r.collection_id=d.collection_id
+         JOIN collection_people p ON p.id=r.person_id WHERE d.collection_id=?1 AND d.maker IS NULL AND r.role='performer'",
+        [av_id],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).unwrap();
+    assert_eq!(
+        (label.as_str(), series.as_str(), actor.as_str()),
+        ("기존 레이블", "여름", "푸른 하늘")
+    );
+    assert_eq!(
+        serde_json::from_str::<Vec<String>>(&genres).unwrap(),
+        ["직접 입력", "４Ｋ", "単体作品"]
+    );
+
+    act("pick", "inbox:sample-4");
+    wait_for(app, "new candidate", ready).await;
+    act("submit", "");
+    wait_for(app, "new destination", ready).await;
+    assert!(!ui.get_items().iter().any(|f| f.key == target.as_str()));
+    act("pick", "new");
+    set("name", "새 작품");
+    act("submit", "");
+    act("submit", "");
+    wait_for(app, "apply new work", ready).await;
+    assert_eq!(ui.get_page(), "av-inbox", "{}", ui.get_notice());
+    assert!(!ui.get_items().iter().any(|f| f.key == "start"));
+    let count:i64=db.query_row("SELECT COUNT(*) FROM collections c JOIN collection_av_details d ON d.collection_id=c.id
+        JOIN collection_person_relations r ON r.collection_id=c.id JOIN collection_people p ON p.id=r.person_id
+        WHERE c.name='새 작품' AND d.product_code='TEST-104' AND d.maker='작업실' AND p.display_name='푸른 하늘'",[],|r|r.get(0)).unwrap();
+    assert_eq!(count, 1);
+    act("close", "");
+    wait_for(app, "AV work from candidate", || {
+        !app.get_works_loading() && app.get_work_rows().iter().any(|w| w.title == "새 작품")
+    })
+    .await;
+    println!("Selected metadata, existing genres, credit reuse, new and existing AV works passed");
 }

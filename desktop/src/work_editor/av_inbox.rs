@@ -1,11 +1,15 @@
 //! AV inbox stays within the dedicated shelf. Commands refer to stable inbox IDs.
 use super::*;
+mod selection;
 
 #[derive(Default)]
 pub(super) struct Inbox {
     items: Value,
     selected: String,
     candidate: Value,
+    destinations: Value,
+    query: String,
+    choice: selection::Selection,
 }
 
 fn locked(item: &Value) -> bool {
@@ -170,7 +174,7 @@ impl Inbox {
             ui,
             "av-candidate",
             &format!("후보 검토  ·  {} / {}", i + 1, ready.len()),
-            "",
+            "작품 선택",
             rows,
         );
         Ok(None)
@@ -187,6 +191,46 @@ impl Inbox {
 impl State {
     pub(super) fn inbox_result(&mut self, ui: &WorkEdit, op: &str, v: Value) -> Next {
         let b = self.inbox.as_mut().ok_or("수신함 확인 필요")?;
+        match op {
+            "av-works" => {
+                b.destinations = v;
+                b.query.clear();
+                return b.destinations(ui);
+            }
+            "av-people" => return b.choice.people(ui, v),
+            "av-target" => {
+                if v["inbox"]["id"] != b.selected
+                    || !found(&v["inbox"])
+                    || code(&v["inbox"]) != code(b.current()?)
+                {
+                    return Err("수신함 변경됨 · 새로고침 필요");
+                }
+                b.candidate = v;
+                return b.compare(ui, false);
+            }
+            "av-apply" => {
+                self.work = json!({"id":v["collectionId"]});
+                self.saved = true;
+                let restored = v["restoredFromTrash"] == true;
+                let id = std::mem::take(&mut b.selected);
+                if let Some(items) = b.items.as_array_mut() {
+                    items.retain(|i| i["id"] != id);
+                }
+                b.candidate = Value::Null;
+                b.choice = Default::default();
+                b.overview(ui);
+                ui.set_notice(
+                    if restored {
+                        "휴지통에서 복원 후 반영 완료"
+                    } else {
+                        "선택 항목 반영 완료"
+                    }
+                    .into(),
+                );
+                return call("av-inbox", Value::Null);
+            }
+            _ => {}
+        }
         if op == "av-candidate" {
             let id = text(&v["inbox"]["id"]);
             if !list(&b.items)
@@ -214,6 +258,14 @@ impl State {
     pub(super) fn inbox_action(&mut self, ui: &WorkEdit, op: &str, arg: &str) -> Next {
         let b = self.inbox.as_mut().ok_or("수신함 확인 필요")?;
         let page = ui.get_page();
+        if op != "tab"
+            && matches!(
+                page.as_str(),
+                "av-destination" | "av-compare" | "av-confirm" | "av-performer"
+            )
+        {
+            return b.choose(ui, op, arg);
+        }
         if op == "tab" || op == "back" {
             if op == "back" && matches!(page.as_str(), "av-discard" | "av-code") {
                 if found(b.current()?) {
@@ -228,6 +280,9 @@ impl State {
             return call("av-inbox", Value::Null);
         }
         if op == "submit" {
+            if page == "av-candidate" {
+                return call("av-works", Value::Null);
+            }
             if page == "av-discard" {
                 return b.change("dismiss", "");
             }
