@@ -59,6 +59,7 @@ mod catalog_revision;
 pub(crate) mod catalog_update;
 mod catalog_visibility;
 mod character_augmentation;
+mod character_active;
 pub mod character_autotag;
 // The retired inference implementation is compiled only for historical fixtures.
 #[cfg(test)]

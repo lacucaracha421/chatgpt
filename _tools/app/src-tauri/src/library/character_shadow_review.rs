@@ -563,13 +563,18 @@ fn asset_id_batches(rows: &[ShadowRow]) -> Vec<Vec<&str>> {
 fn eligible_assets(
     reader: &impl ReviewRead,
     rows: &[ShadowRow],
-) -> Result<BTreeMap<(String, String), (String, i64, i64)>> {
+) -> Result<BTreeMap<(String, String), (String, i64, i64, bool)>> {
     let mut assets = BTreeMap::new();
     for batch in asset_id_batches(rows) {
         let requested = serde_json::to_string(&batch)?;
         let found = reader.read(|connection| {
             let mut statement = connection.prepare(
-                "SELECT id,content_hash,original_name,width,height FROM assets
+                "SELECT id,content_hash,original_name,width,height,
+                    EXISTS(SELECT 1 FROM character_autotag_jobs j
+                        JOIN character_autotag_evidence e ON e.asset_id=j.asset_id AND e.generation=j.generation
+                          AND e.source_generation=j.source_generation AND e.content_hash=assets.content_hash
+                        WHERE j.asset_id=assets.id AND j.state='completed' AND e.id GLOB 'autotag:active:*')
+                 FROM assets
                  WHERE id IN (SELECT value FROM json_each(?1))
                    AND status='normal' AND media_kind='image'",
             )?;
@@ -581,13 +586,14 @@ fn eligible_assets(
                         row.get::<_, String>(2)?,
                         row.get::<_, i64>(3)?,
                         row.get::<_, i64>(4)?,
+                        row.get::<_, bool>(5)?,
                     ))
                 })?
                 .collect::<std::result::Result<Vec<_>, _>>()?;
             Ok(found)
         })?;
-        for (asset_id, content_hash, original_name, width, height) in found {
-            assets.insert((asset_id, content_hash), (original_name, width, height));
+        for (asset_id, content_hash, original_name, width, height, active) in found {
+            assets.insert((asset_id, content_hash), (original_name, width, height, active));
         }
     }
     Ok(assets)
@@ -978,7 +984,7 @@ fn prepare_read(
                 continue;
             }
         }
-        let Some((original_name, width, height)) =
+        let Some((original_name, width, height, active)) =
             assets.get(&(row.asset_id.clone(), row.content_hash.clone()))
         else {
             continue;
@@ -994,7 +1000,9 @@ fn prepare_read(
             original_name: original_name.clone(),
             width: u32::try_from(*width).unwrap_or(0),
             height: u32::try_from(*height).unwrap_or(0),
-            folded: !doubtful && policy.far.contains(&row.target_id),
+            // Keep a lone appearance suggestion accessible in the folded list.
+            // Explicit tag collisions are projected separately at full priority.
+            folded: !doubtful && (*active || policy.far.contains(&row.target_id)),
             row,
         });
     }
@@ -1106,8 +1114,23 @@ fn agreed_pairs_read(
         return Ok(BTreeSet::new());
     }
     let judged = judgments_of_read(c, cache, &targets, Auto::Full)?;
+    let mut conflicts = BTreeSet::new();
+    for batch in pairs.chunks(READ_BATCH_ROWS) {
+        let ids = serde_json::to_string(&batch.iter().map(|(_, id)| id).collect::<Vec<_>>())?;
+        conflicts.extend(c.read(|db| {
+            let mut q = db.prepare("SELECT j.asset_id FROM character_autotag_jobs j
+                JOIN character_autotag_evidence e ON e.asset_id=j.asset_id AND e.generation=j.generation
+                  AND e.source_generation=j.source_generation AND e.content_hash=j.content_hash
+                WHERE j.asset_id IN (SELECT value FROM json_each(?1))
+                  AND j.state='completed' AND e.id GLOB 'autotag:active:*'")?;
+            let found = q.query_map([ids], |r| r.get::<_,String>(0))?
+                .collect::<std::result::Result<Vec<_>,_>>()?;
+            Ok(found)
+        })?);
+    }
     Ok(pairs
         .iter()
+        .filter(|(_, asset)| !conflicts.contains(*asset))
         .filter(|(target, asset)| {
             judged
                 .agreed
@@ -2242,7 +2265,7 @@ impl Library {
                      OR EXISTS(SELECT 1 FROM character_tagger_pending WHERE target_id=?1 AND asset_id=?2 AND reason='veto')",
                     params![target_id, asset_id], |r| r.get(0),
                 )?;
-                if blocked {
+                if blocked || super::character_active::managed(c, &asset_id)? {
                     continue;
                 }
                 // Reuse ordinary automatic scope/reference checks; cached scores cannot

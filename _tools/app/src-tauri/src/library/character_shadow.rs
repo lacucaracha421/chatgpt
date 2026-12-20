@@ -624,7 +624,8 @@ impl Library {
             return Ok(0);
         }
         // A late score must not silently settle a crossover or replace a manual placement.
-        if super::character_scope::has_manual_membership(tx, &pending.asset_id, true)?
+        if super::character_active::managed(tx, &pending.asset_id)?
+            || super::character_scope::has_manual_membership(tx, &pending.asset_id, true)?
             || tx.query_row(
                 "SELECT EXISTS(SELECT 1 FROM character_autotag_jobs j
                  JOIN character_autotag_evidence e ON e.asset_id=j.asset_id AND e.generation=j.generation

@@ -850,6 +850,7 @@ impl Library {
                 ReviewState::AwaitingCandidates,
                 &json!([]),
             )?;
+            self.apply_active_import(&tx, &job.asset_id)?;
             self.complete_reference_refresh_item(&tx, job, &BTreeSet::new(), false, true)?;
             tx.commit()?;
             return Ok(());
@@ -1767,17 +1768,21 @@ impl Library {
             tx.execute("INSERT INTO character_decisions(target_id,asset_id,source_asset_id,asset_hash,decision,target_fingerprint,baseline_fingerprint,reference_snapshot,origin,created_at)
                 VALUES(?1,?2,?2,?3,'accepted',?4,?5,?6,'automatic',?7)",params![target.id,job.asset_id,job.content_hash,target.fingerprint,context.runtime,serde_json::to_string(&snapshot)?,chrono::Utc::now().to_rfc3339()])?;
         }
-        self.apply_v2_auto_routing(
-            tx,
-            job,
-            context,
-            predictions,
-            &accepted,
-            &accepted_series,
-            known,
-            cross_series_crossover,
-            user_protected,
-        )?;
+        let active = accepted.is_empty() && !known && !user_protected && !cross_series_crossover
+            && self.apply_active_import(tx, &job.asset_id)?;
+        if !active {
+            self.apply_v2_auto_routing(
+                tx,
+                job,
+                context,
+                predictions,
+                &accepted,
+                &accepted_series,
+                known,
+                cross_series_crossover,
+                user_protected,
+            )?;
+        }
         self.complete_reference_refresh_item(tx, job, refresh_delta_targets, true, true)?;
         tx.execute("UPDATE character_autotag_control SET completed=completed+1,confirmed=confirmed+?1 WHERE singleton=1",[accepted.len() as i64])?;
         // The UI refreshes only these series' galleries and counts for this result. Callers

@@ -390,7 +390,7 @@ pub(super) fn enqueue(
     Ok(changed > 0)
 }
 
-fn read_job(connection: &Connection, id: &str) -> Result<Option<Job>> {
+pub(super) fn read_job(connection: &Connection, id: &str) -> Result<Option<Job>> {
     let data = connection.query_row("SELECT asset_id,generation,content_hash,relative_path,classification_ids,
         state,review_state,claim_id,attempts,error,source_generation,cause FROM character_autotag_jobs WHERE asset_id=?1", [id], |r| {
         Ok((Job { asset_id:r.get(0)?,generation:r.get(1)?,source_generation:r.get(10)?,content_hash:r.get(2)?,relative_path:r.get(3)?,
@@ -828,7 +828,14 @@ impl Library {
             scope["crossoverTargets"] = json!(ids);
             (format!("autotag:crossover:{}", uuid::Uuid::new_v4()), serde_json::to_string(&scope)?)
         } else {
-            (format!("autotag:{}", uuid::Uuid::new_v4()), serde_json::to_string(&context.scope)?)
+            // Only fresh imports analysed under this policy may be revisited
+            // when the independent tagger finishes. Never replay old scans.
+            let prefix = if job.cause == "ingestion" && job.generation == 1 {
+                "autotag:active:"
+            } else {
+                "autotag:"
+            };
+            (format!("{prefix}{}", uuid::Uuid::new_v4()), serde_json::to_string(&context.scope)?)
         };
         connection.execute("INSERT INTO character_autotag_evidence(id,asset_id,generation,content_hash,context_hash,runtime_fingerprint,scope_json,unresolved_regions,created_at,source_generation)
             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)", params![id,job.asset_id,job.generation,job.content_hash,context.hash,context.runtime,

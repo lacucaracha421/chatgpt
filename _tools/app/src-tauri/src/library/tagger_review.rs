@@ -222,6 +222,12 @@ SELECT t.id,t.display_name,t.series_classification_id,c.name,a.id,a.content_hash
  JOIN asset_tagger_coverage p ON p.asset_id=seed.asset_id AND p.source='pixai'
  WHERE EXISTS(SELECT 1 FROM character_target_tagger_tags m JOIN tagger_character_vocabulary v ON v.tag=m.tag WHERE m.target_id=t.id AND v.source='pixai')
  AND NOT EXISTS(SELECT 1 FROM character_tagger_candidates q WHERE q.target_id=t.id AND q.asset_id=a.id AND q.asset_hash=a.content_hash)
+ AND NOT EXISTS(SELECT 1 FROM asset_routing_state r
+    JOIN character_autotag_jobs j ON j.asset_id=r.asset_id AND j.content_hash=a.content_hash AND j.state='completed'
+    JOIN character_autotag_evidence e ON e.asset_id=j.asset_id AND e.generation=j.generation
+    JOIN character_autotag_predictions p ON p.evidence_id=e.id AND p.target_id=t.id
+    WHERE r.asset_id=a.id AND r.assignment_source='auto_work_tag' AND e.id GLOB 'autotag:active:*'
+      AND json_extract(p.result_json,'$.state')='unmatched')
  AND NOT EXISTS(SELECT 1 FROM character_series_asset_exclusions x WHERE x.series_id=t.series_classification_id AND x.asset_id=a.id)
  AND NOT EXISTS(SELECT 1 FROM asset_classifications ac JOIN character_excluded_folders f ON f.id=ac.classification_id WHERE ac.asset_id=a.id)
  AND NOT EXISTS(SELECT 1 FROM character_decisions d WHERE d.target_id=t.id AND d.source_asset_id=a.id)
@@ -508,6 +514,21 @@ impl Library {
         let tx = c.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
         let pairs = recommendation_pairs(&tx)?;
         self.apply_recommendations(&tx, &pairs)?;
+        // A late copyright tag may be the only new signal. Only consider
+        // first-import evidence from this policy, never historical scans.
+        let work_only = tx.prepare(
+            "SELECT e.asset_id FROM character_autotag_evidence e
+             JOIN character_autotag_jobs j ON j.asset_id=e.asset_id AND e.generation=j.generation
+             WHERE e.id GLOB 'autotag:active:*' AND j.state='completed'
+               AND NOT EXISTS(SELECT 1 FROM asset_routing_state s WHERE s.asset_id=e.asset_id
+                 AND s.assignment_source IN ('auto_work_tag','user_corrected'))
+               AND EXISTS(SELECT 1 FROM asset_auto_tags q JOIN auto_tag_vocabulary v USING(tag)
+                 WHERE q.asset_id=e.asset_id AND v.category='copyright' AND q.score>=0.85)")?
+            .query_map([], |r| r.get::<_,String>(0))?
+            .collect::<std::result::Result<Vec<_>,_>>()?;
+        for id in work_only {
+            self.apply_active_import(&tx, &id)?;
+        }
         tx.commit()?;
         Ok(pairs.len())
     }
@@ -536,6 +557,7 @@ impl Library {
         }
         drop(insert);
         for asset_id in changed {
+            self.apply_active_import(tx, asset_id)?;
             super::character_autotag::reopen_character_review(tx, asset_id)?;
         }
         self.publish_agreed_pairs_in(tx)?;

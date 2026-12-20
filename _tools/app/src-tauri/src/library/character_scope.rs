@@ -81,7 +81,15 @@ fn resolve_character_scope_with(
     let [classification_id] = classification_ids.as_slice() else {
         return Ok(None);
     };
+    resolve_from_folder(connection, asset_id, classification_id, broad)
+}
 
+pub(super) fn resolve_from_folder(
+    connection: &Connection,
+    asset_id: &str,
+    classification_id: &str,
+    broad: bool,
+) -> std::result::Result<Option<CharacterScope>, LibraryError> {
     let folder_excluded: bool = connection.query_row(
         "SELECT EXISTS(SELECT 1 FROM character_excluded_folders WHERE id=?1)",
         [classification_id],
@@ -162,7 +170,6 @@ fn resolve_character_scope_with(
 pub(crate) const ASSIGNMENT_MANUAL: &str = "manual";
 pub(crate) const ASSIGNMENT_USER_CORRECTED: &str = "user_corrected";
 pub(crate) const ASSIGNMENT_AUTO_UNMATCHED: &str = "auto_unmatched";
-#[allow(dead_code)]
 pub(crate) const ASSIGNMENT_AUTO_WORK_TAG: &str = "auto_work_tag";
 
 pub(super) fn mark_user_corrected(

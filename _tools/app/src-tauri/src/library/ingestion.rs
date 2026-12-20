@@ -600,6 +600,21 @@ impl Library {
             Some(requested_id) => current_ids.as_slice() != [requested_id],
             None => !current_ids.is_empty(),
         };
+        // Saving the same picture to a broad category (or without a folder)
+        // must not undo an existing character placement or manual correction.
+        let protected = if classification_changed && !current_ids.is_empty() {
+            let db = self.connection()?;
+            let broad = match request.classification_id.as_deref() {
+                None => true,
+                Some(id) => super::character_scope::broad_folder_scope_enabled(&db)?
+                    && super::character_scope::nearest_registered_series(&db, id)?.is_none(),
+            };
+            broad && (super::character_scope::is_user_corrected(&db, &existing_asset_id)?
+                || db.query_row("SELECT EXISTS(SELECT 1 FROM character_relations WHERE asset_id=?1)
+                       OR EXISTS(SELECT 1 FROM asset_routing_state WHERE asset_id=?1 AND initial_classification_id IS NOT NULL)",
+                    [&existing_asset_id], |r| r.get::<_, bool>(0))?)
+        } else { false };
+        let classification_changed = classification_changed && !protected;
         if classification_changed {
             self.set_asset_classification(SetAssetClassification {
                 asset_ids: vec![existing_asset_id.clone()],

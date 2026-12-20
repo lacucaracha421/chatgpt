@@ -3278,6 +3278,92 @@ fn character_shadow_queue_bulk_restart_and_replacement() {
 }
 
 #[test]
+fn active_import_groups_people_and_holds_rivals_even_when_tags_arrive_late() {
+    use super::super::tagger_review::tests::signals;
+    for mode in ["pair", "collision", "series", "crossover", "corrected", "fallback", "work"] {
+        let f = Fixture::new();
+        f.library.set_character_broad_folder_scope(true).unwrap();
+        let a = f.ready("A");
+        let b = if mode == "crossover" {
+            f.ready_in_series("B", &f.child)
+        } else {
+            f.ready("B")
+        };
+        let mut c = f.library.connection().unwrap();
+        let parent: String = c.query_row("SELECT parent_id FROM classification_entries WHERE id=?1",
+            [&f.series], |r| r.get(0)).unwrap();
+        c.execute("UPDATE asset_classifications SET classification_id=?1 WHERE asset_id='asset-5'", [&parent]).unwrap();
+        character_autotag::enqueue(&c, "asset-5", character_autotag::Cause::Ingestion).unwrap();
+        drop(c);
+        if mode == "fallback" {
+            f.library.save_character_series(crate::library::character_hub::Series {
+                classification_id: f.child.clone(), hero_asset_id: None, auto_classify: true,
+            }).unwrap();
+            f.library.set_character_broad_folder_fallback(&parent, Some(&f.child)).unwrap();
+        }
+        let late = matches!(mode, "collision" | "corrected" | "fallback" | "work");
+        let tag = || {
+            if mode == "work" {
+                f.library.connection().unwrap().execute_batch(
+                    "INSERT INTO auto_tag_vocabulary VALUES('story','copyright');
+                     INSERT INTO asset_auto_tags SELECT id,'story',0.95 FROM assets
+                       WHERE id IN ('asset-0','asset-1','asset-2','asset-3','asset-5');"
+                ).unwrap();
+                return;
+            }
+            signals(&f, &a, 0.91, 0.0);
+            signals(&f, &b, 0.91, 0.0);
+        };
+        if !late { tag(); }
+        let job = f.library.claim_character_autotag().unwrap().unwrap();
+        c = f.library.connection().unwrap();
+        let tx = c.transaction().unwrap();
+        let context = f.library.character_autotag_context(&tx, &job, &"a".repeat(64)).unwrap();
+        let pass = mode != "series";
+        let predictions = [&a, &b].into_iter().enumerate().map(|(i, target)| Prediction {
+            target_id: target.id.clone(),
+            result: ScanResult {
+                asset_id: job.asset_id.clone(), content_hash: job.content_hash.clone(),
+                state: if pass { "recommended" } else { "unmatched" }.into(), error: None,
+                evidence: Some(json!({"passed":pass,"wholeFallback":false,
+                    "bestQueryCrop":if mode == "collision" {0} else {i},
+                    "queryBoxes":[[0,0,40,100],[60,0,100,100]],
+                    "evidence":[{"matchedReferences":[0,1]},{"matchedReferences":[0,1]}]})),
+            },
+        }).collect::<Vec<_>>();
+        let learning = super::super::character_shadow_review::LearningTargets::of(
+            context.targets.iter().map(|t| t.id.clone()));
+        f.library.finalize_incremental_augmented(&tx, &job, &context, &predictions,
+            &BTreeSet::new(), &BTreeSet::new(), None, &learning).unwrap();
+        tx.commit().unwrap();
+        drop(c);
+        if late {
+            if mode == "fallback" {
+                assert_eq!(f.library.asset_routing_state("asset-5").unwrap(),
+                    Some((Some(parent.clone()), "auto_unmatched".into())));
+            }
+            tag();
+            let mut db = f.library.connection().unwrap();
+            if mode == "corrected" {
+                super::super::character_scope::mark_user_corrected(&db, "asset-5").unwrap();
+            }
+            f.library.apply_imported_recommendations(&mut db).unwrap();
+        }
+        let db = f.library.connection().unwrap();
+        let folder: String = db.query_row("SELECT classification_id FROM asset_classifications WHERE asset_id='asset-5'",
+            [], |r| r.get(0)).unwrap();
+        assert_eq!(folder, if matches!(mode,"crossover" | "corrected") {parent} else {f.series.clone()}, "{mode}");
+        let count = |role: &str| db.query_row("SELECT COUNT(*) FROM character_relations r JOIN character_targets t ON t.id=r.target_id
+            WHERE r.asset_id='asset-5' AND t.role=?1", [role], |r| r.get::<_,i64>(0)).unwrap();
+        assert_eq!(count("character"), if matches!(mode,"pair" | "fallback") {2} else {0}, "{mode}");
+        assert_eq!(count("extras"), i64::from(matches!(mode,"series" | "work")), "{mode}");
+        let pending: i64 = db.query_row("SELECT COUNT(*) FROM character_tagger_pending WHERE asset_id='asset-5'",
+            [], |r| r.get(0)).unwrap();
+        assert_eq!(pending, if matches!(mode,"pair" | "series" | "fallback" | "work") {0} else {2}, "{mode}");
+    }
+}
+
+#[test]
 fn v2_cross_series_crossover_routes_to_review_without_auto_assignment() {
     let f = Fixture::new();
     f.library.set_character_broad_folder_scope(true).unwrap();

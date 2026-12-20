@@ -149,7 +149,7 @@ fn publish(
             AND NOT EXISTS(SELECT 1 FROM character_tagger_candidates WHERE asset_id=?1 AND target_id=?3 AND reason='veto')
             AND NOT EXISTS(SELECT 1 FROM character_review_completions r WHERE r.asset_id=?1 AND r.generation=j.generation))",
         params![asset,hash,id],|r|r.get(0))?;
-    if !open {
+    if !open || crate::library::character_active::managed(c, asset)? {
         return Ok(0);
     }
     let Some(target) = library

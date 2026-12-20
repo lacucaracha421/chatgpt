@@ -1,6 +1,6 @@
 # Character folders, games and Extras in Lakomics
 
-This guide describes the Windows Rust gallery and its shared library rules as of 2026-12-19 (PC build `match97`). It is intended for someone designing navigation or classification without opening the repository. Korean labels identify controls in the app. The final section describes a proposal on hold.
+This guide describes the Windows Rust gallery and its shared library rules. The 2026-12-19 browsing examples use PC build `match97` and its older label 기타 for the current 미등록 bucket. The active classification section covers the subsequent implementation. The proposed navigation changes remain on hold.
 
 ## Start with the user's task
 
@@ -70,6 +70,17 @@ For precise membership, the Rust character gallery combines accepted links, asse
 | Know only the broader series | Use **Other Games → 기타** to deliberately set the image aside at series level. Leave it in **미정리** if it still needs attention. |
 | Correct a series-level Extras assignment | Open the specific source bucket and use **옮기기** to choose the intended destination. Check the full path. A shortcut that sends an image to Extras derives its destination from the current context or source character. |
 | Remove an association without teaching a negative | Use **이 캐릭터에서 빼기**, **기타에서 빼기** or **연결 해제**. Removing a link preserves the asset. A wrong identification, a classification exclusion and an ordinary unlink carry different review meanings. |
+
+### Active classification
+
+The [first-import policy](../../_tools/app/src-tauri/src/library/character_active.rs) uses the existing automatic analysis owner. A specific series limits comparisons to that series. With 넓은 폴더 인식 enabled, saving directly to a broader folder such as a game category allows the enabled series under it. An excluded folder, an original, a disabled series or an image with no folder is outside this route. Only generation-one ingestion evidence recorded under this policy can take the new route. Opening the client does not run a historical conversion.
+
+- A linked PixAI name scoring at least 0.85 and a positive appearance recommendation for a detected person can connect the image to that character. Separate people can all qualify. A full-image fallback cannot identify a person.
+- Overlapping person matches stay pending. A collision involving different series keeps the proposed names for review. The regular check list groups candidates by photo within the selected scope. Switching candidates changes the displayed references. Holding the photo skips it for this pass without recording a rejection.
+- When linked names identify one series but no person qualifies, use that series' 미등록. Without a linked name, a copyright tag at 0.85 or higher can identify a series if the same tag scores at least 0.85 on three distinct reference images and identifies only one series. All usable work tags must agree. Otherwise the existing unmatched rules apply, including an optional category fallback.
+- A late automatic tag inbox import with recommendations enabled can complete the same decision, including after an automatic fallback. The worker rechecks the image identity, current scope, existing decisions and reference fingerprints. Manual corrections and rejections take precedence. Use 오분류 수정 for a wrong link.
+
+Automatic filing changes the classification link and records the initial folder. The original file stays in place. A virtual group is reached through its members. It is never the destination of a folder move.
 
 ### Reading the assignment picker
 
