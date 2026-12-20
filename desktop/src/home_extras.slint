@@ -1,6 +1,7 @@
 import { BusyDelay } from "busy.slint";
 import { Graphite } from "graphite.slint";
 import { Action } from "controls.slint";
+import { ClipStage, Clips } from "home_clips.slint";
 
 export component TaskPanel inherits Rectangle {
     in property <string> heading;
@@ -41,6 +42,7 @@ export component PickPanel inherits Rectangle {
     progress := BusyDelay { active: root.loading || (root.playing && !root.ready && !root.failed); }
     in property <int> mode;
     in property <int> threshold;
+    in property <bool> can-like;
     in property <string> heading;
     in property <[MangaPick]> rows;
     in property <int> source-filter;
@@ -74,6 +76,9 @@ export component PickPanel inherits Rectangle {
         if e.text == Key.Escape && detail-open {reset-detail();}
         else if e.text == Key.Escape {dismiss();}
         else if e.text == Key.F8 {privacy();}
+        else if mode==2 && !loading && (e.text==Key.UpArrow || e.text==Key.LeftArrow) {Clips.act("previous",0);}
+        else if mode==2 && !loading && e.text==Key.Return {Clips.act("viewer",0);}
+        else if playing && can-like && (e.text=="f" || e.text=="F"){Clips.act("like",Clips.index);}
         else if playing && e.text == Key.Space {paused = !paused;}
         else if playing && has-sound && (e.text == "m" || e.text == "M") {sound = !sound;}
         else if detail-open && e.text == Key.LeftArrow {selected = max(0,selected - 1);}
@@ -105,6 +110,13 @@ export component PickPanel inherits Rectangle {
             x: parent.width - 202px; width: 94px; height: Graphite.row-height;
             label: "출처 설정"; busy: root.loading; trigger => {root.settings();} shortcut(e) => {root.key(e)}
         }
+        if root.mode>0 && Clips.removed>0: Action {
+            x:parent.width - 340px;width:134px;height:Graphite.row-height;
+            label:"제외 해제  " + Clips.removed;busy:root.loading;
+            trigger=>{Clips.act("reset",0);}shortcut(e)=>{root.key(e)}
+        }
+        if root.mode>0: Text {x:352px;width:max(0px,parent.width - 702px);text:Clips.notice;
+            color:Graphite.muted;font-size:Graphite.meta;vertical-alignment:center;overflow:elide;}
         if root.mode == 0 && root.excluded > 0: Action {
             x: parent.width - 256px; width: 150px; height: Graphite.row-height;
             label: "제외 해제  " + root.excluded; busy: root.loading;
@@ -117,10 +129,11 @@ export component PickPanel inherits Rectangle {
     Rectangle {
         y: Graphite.title-height; height: parent.height - self.y - 62px;
         clip: true; background: root.mode == 0 ? Graphite.bg : #111113;
-        if root.playing && root.ready && !root.failed: Image {
-            x: 0px; y: 0px; width: 100%; height: 100%;
-            source: root.frame; image-fit: contain;
-            TouchArea { clicked => {root.paused = !root.paused;} }
+        if root.mode>0 && Clips.rows.length>0: ClipStage {
+            shorts:root.mode==2;frame:root.frame;ready:root.ready && !root.failed;
+            sound<=>root.sound;paused<=>root.paused;has-sound:root.has-sound;
+            busy:root.loading;can-like:root.can-like;
+            key(e)=>{root.key(e)} step=>{root.draw(root.threshold);}
         }
         if root.mode == 0 && !root.detail-open && root.rows.length > 0: Rectangle {
             private property <length> tile: min(410px, (parent.width - 80px) / 3);
@@ -177,7 +190,7 @@ export component PickPanel inherits Rectangle {
                     color: Graphite.muted; font-size: Graphite.body; wrap: word-wrap; overflow: elide; vertical-alignment: top; }
             }
         }
-        if (root.mode == 0 && root.rows.length == 0) || (root.mode > 0 && (!root.playing || !root.ready || root.failed)): Text {
+        if (root.mode == 0 && root.rows.length == 0) || (root.mode > 0 && (Clips.rows.length==0 || (root.mode==2 && (!root.ready || root.failed)))): Text {
             color: Graphite.secondary; horizontal-alignment: center; vertical-alignment: center;
             text: root.loading ? (progress.shown ? "고르는 중…" : "") : !root.playing ? root.heading : root.failed ? "영상 재생 실패" : progress.shown ? "영상 불러오는 중…" : "";
         }

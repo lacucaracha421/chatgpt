@@ -1,10 +1,13 @@
 //! The pilot never requests a video until the user chooses a Pick mode.
 mod sources;
-use super::{drop_preview, library, works, MangaPick, Trial};
+mod clips;
+pub(crate) use clips::bind_viewer;
+#[cfg(feature = "home-account")]
+pub(crate) use clips::bind_likes;
+use super::{library, works, MangaPick, Trial};
 use slint::{ComponentHandle, Image, Model, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use std::{
     cell::RefCell,
-    fs::File,
     path::{Path, PathBuf},
     rc::Rc,
 };
@@ -86,40 +89,10 @@ fn books(
         .collect())
 }
 
-enum Choice {
-    Books(Vec<Book>),
-    Clip(String, String, File),
-    Empty,
-}
-
-fn clip(
-    root: Option<&Path>,
-    mode: i32,
-    seconds: i32,
-    recent: &[String],
-    folders: &[String],
-) -> Result<Choice, String> {
-    let (id, path, file) = if let Some(root) = root {
-        let Some(row) = library::picks::video_from(root, mode == 2, seconds, recent, folders)?
-        else {
-            return Ok(Choice::Empty);
-        };
-        row
-    } else {
-        let path = std::env::current_exe()
-            .and_then(|exe| exe.with_file_name("gallery-clip.mp4").canonicalize())
-            .map_err(|_| String::new())?;
-        let file = File::open(&path).map_err(|_| String::new())?;
-        ("sample".into(), path, file)
-    };
-    let path = drop_preview::video_path(&path).ok_or_else(String::new)?;
-    Ok(Choice::Clip(id, path, file))
-}
-
 #[derive(Default)]
 struct Session {
     epoch: usize,
-    guard: Option<File>,
+    clips: clips::Strip,
     recent: Vec<String>,
     excluded: Vec<String>,
     folders: Vec<String>,
@@ -137,6 +110,7 @@ impl Session {
 pub fn attach(app: &Trial, root: Option<PathBuf>) {
     let session = Rc::new(RefCell::new(Session::default()));
     sources::attach(app, root.clone(), session.clone());
+    clips::attach(app, root.clone(), session.clone());
     let weak = app.as_weak();
     app.on_choose_manga_source(move |source| {
         let app = weak.unwrap();
@@ -155,6 +129,21 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
     app.on_draw_pick(move |mode, seconds, slot, exclude| {
         let app = weak.unwrap();
         let mut data = session.borrow_mut();
+        if mode > 0 {
+            app.set_manga_rows(Default::default());
+            data.epoch += 1;
+            drop(data);
+            clips::draw(
+                &app,
+                &session,
+                root.clone(),
+                mode,
+                seconds,
+                clips::Request::Next,
+            );
+            return;
+        }
+        data.clips.clear(&app);
         let mut rows: Vec<_> = app.get_manga_rows().iter().collect();
         let target = usize::try_from(slot).ok();
         if let Some(i) = target {
@@ -167,9 +156,6 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
             app.set_excluded_count(0);
         }
         data.epoch += 1;
-        if let Some(_guard) = data.guard.take() {
-            app.invoke_play_drop_video(Default::default());
-        }
         if mode != 0 {
             app.set_manga_rows(Default::default());
             rows.clear();
@@ -180,15 +166,10 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
         if !app.get_home_open() || app.get_private_mode() || !(0..=2).contains(&mode) {
             return;
         }
-        if mode > 0 && !app.get_can_play_drop() {
-            app.set_pick_title("이 환경에서는 동영상 재생 미지원".into());
-            return;
-        }
         let epoch = data.epoch;
         let source = app.get_manga_source();
         let mut recent = data.recent.clone();
         let mut excluded = data.excluded.clone();
-        let folders = data.folders.clone();
         // Replacing a single card must never repeat one of its neighbours.
         if target.is_some() {
             excluded.extend(rows.iter().map(|r| r.id.to_string()));
@@ -201,18 +182,13 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
         app.set_pick_loading(true);
         let (tx, rx) = futures_channel::oneshot::channel();
         std::thread::spawn(move || {
-            let result = if mode == 0 {
-                books(
-                    root.as_deref(),
-                    source,
-                    &recent,
-                    &excluded,
-                    if target.is_some() { 1 } else { SLOTS },
-                )
-                .map(Choice::Books)
-            } else {
-                clip(root.as_deref(), mode, seconds, &recent, &folders)
-            };
+            let result = books(
+                root.as_deref(),
+                source,
+                &recent,
+                &excluded,
+                if target.is_some() { 1 } else { SLOTS },
+            );
             let _ = tx.send(result);
         });
         slint::spawn_local(async move {
@@ -228,7 +204,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
             }
             app.set_pick_loading(false);
             match result {
-                Ok(Ok(Choice::Books(books))) => {
+                Ok(Ok(books)) => {
                     for book in &books {
                         data.remember(book.id.clone());
                     }
@@ -254,15 +230,6 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
                         app.set_pick_title("추천할 망가 없음".into());
                     }
                     app.set_manga_rows(Rc::new(VecModel::from(rows)).into());
-                }
-                Ok(Ok(Choice::Clip(id, path, file))) => {
-                    data.guard = Some(file);
-                    app.invoke_play_drop_video(path.into());
-                    app.set_pick_id(id.as_str().into());
-                    data.remember(id);
-                }
-                Ok(Ok(Choice::Empty)) => {
-                    app.set_pick_title("선택한 폴더와 길이에 맞는 영상 없음".into())
                 }
                 _ => app.set_pick_title("목록 불러오기 실패".into()),
             }

@@ -15,6 +15,8 @@ export {Packs,PackChoice}
 import { AlbumPanel, AlbumCard, CardIndex, CardSeries } from "home_album.slint";
 export { AlbumCard, CardIndex, CardSeries }
 import { CardAlbum } from "home_cards.slint";
+import { Clips, ClipTile } from "home_clips.slint";
+export {Clips,ClipTile}
 import { PickPanel, TaskPanel, MangaPick } from "home_extras.slint";
 export { MangaPick }
 import { PickSources } from "pick_sources.slint";
@@ -438,6 +440,22 @@ export component Trial inherits Window {
         else {task-index = i;keys.focus();}
     }
     out property <int> pick-mode: -1;
+    public function view-clip(){
+        if !home-open || private-mode || pick-mode<=0 || loading {return;}
+        play-drop-video("");
+        home-open=false;
+        Clips.viewing=true;
+        open-reference(0);
+        if current<0 {return-clip();}
+    }
+    function return-clip(){
+        if !Clips.viewing {return;}
+        Clips.viewing=false;
+        if !private-mode && pick-mode>0 {
+            home-open=true;
+            Clips.act("return",Clips.index);
+        }
+    }
     in property <string> pick-id;
     in property <[MangaPick]> manga-rows;
     in property <int> excluded-count;
@@ -581,7 +599,7 @@ export component Trial inherits Window {
     in-out property <string> place-filter;
     private property <length> places-offset;
     private property <bool> indexed: area == 1 || area == 2;
-    out property <bool> overview-open: indexed && group-id == "";
+    out property <bool> overview-open: indexed && group-id == "" && !Clips.viewing;
     in property <int> displayed-area;
     in property <string> displayed-group;
     private property <bool> grid-visible: (!safe-only || displayed-safe) && !Archive.opened && !comics-open && !works-open && !home-open && !post-mode && !overview-open && area == displayed-area && group-id == displayed-group;
@@ -1212,7 +1230,11 @@ export component Trial inherits Window {
         current = -1;
         subset-position = -1;
         load(-1);
+        if Clips.viewing && current<0 && likes.length>0 && Clips.index>=0 {
+            Clips.liked(Clips.rows[Clips.index].id,likes[0]);
+        }
         if (post-mode) {post-image(-1);}
+        if Clips.viewing {return-clip();}
         if pending-refresh && !private-mode {reload-assets();}
         keys.focus();
     }
@@ -1490,7 +1512,7 @@ export component Trial inherits Window {
             if root.work-dialog {return work-view.key(event.text);}
             if ReleaseHub.opened {return editions.key(event);}
             if root.album-open {return album.key(event);}
-            if root.pick-mode >= 0 {return picks.key(event);}
+            if root.pick-mode >= 0 && !Clips.viewing {return picks.key(event);}
             if root.task-index >= root.local-task-count {
                 if event.text == Key.Escape {root.close-extra();}
                 return accept;
@@ -2614,7 +2636,8 @@ export component Trial inherits Window {
         dismiss => {root.close-extra();} privacy => {root.toggle-privacy();}
     }
     picks := PickPanel {
-        visible: root.pick-mode >= 0;
+        visible: root.pick-mode >= 0 && !Clips.viewing;
+        can-like:!root.library || root.allow-asset-edit;
         mode: root.pick-mode; threshold: root.threshold;
         rows: root.manga-rows; excluded: root.excluded-count; source-filter: root.manga-source;
         swap(i,exclude) => {root.draw-pick(0,0,i,exclude); keys.focus();}

@@ -87,6 +87,18 @@ pub fn video_from(
     exclude: &[String],
     folders: &[String],
 ) -> Result<Option<Video>, String> {
+    Ok(choices(root, short, seconds, exclude, folders, &[], 1)?.pop())
+}
+
+pub fn choices(
+    root: &Path,
+    short: bool,
+    seconds: i32,
+    recent: &[String],
+    folders: &[String],
+    excluded: &[String],
+    limit: usize,
+) -> Result<Vec<Video>, String> {
     let root = local_root(root)?;
     let (conn, _guards) = open(&root)?;
     let sql = format!(
@@ -101,7 +113,8 @@ pub fn video_from(
         WHERE (v.duration_ms<=?1)=?2
           AND EXISTS (SELECT 1 FROM asset_classifications ac
                       WHERE ac.asset_id=v.id AND ac.classification_id IN folders)
-        ORDER BY random()"
+          AND v.id NOT IN (SELECT value FROM json_each(?4))
+        ORDER BY v.id=?6, v.id IN (SELECT value FROM json_each(?5)), random()"
     );
     let mut statement = conn.prepare(&sql).map_err(|_| CATALOG_ERROR)?;
     let selected = serde_json::to_string(folders).map_err(|_| CATALOG_ERROR)?;
@@ -109,16 +122,15 @@ pub fn video_from(
         .query(rusqlite::params![
             i64::from(seconds) * 1000,
             short,
-            selected
+            selected,
+            serde_json::to_string(excluded).map_err(|_| CATALOG_ERROR)?,
+            serde_json::to_string(recent).map_err(|_| CATALOG_ERROR)?,
+            recent.last().map_or("", String::as_str)
         ])
         .map_err(|_| CATALOG_ERROR)?;
-    let mut recent = None;
+    let mut result = Vec::new();
     while let Some(row) = rows.next().map_err(|_| CATALOG_ERROR)? {
         let id: String = row.get(0).map_err(|_| CATALOG_ERROR)?;
-        let repeated = exclude.contains(&id);
-        if repeated && recent.is_some() {
-            continue;
-        }
         let hash: String = row.get(1).map_err(|_| CATALOG_ERROR)?;
         let relative: String = row.get(2).map_err(|_| CATALOG_ERROR)?;
         if hash.len() != 64 || !hash.bytes().all(|c| c.is_ascii_hexdigit()) {
@@ -138,11 +150,10 @@ pub fn video_from(
         let Some(file) = video_file(&path) else {
             continue;
         };
-        let candidate = Some((id, path, file));
-        if !repeated {
-            return Ok(candidate);
+        result.push((id, path, file));
+        if result.len() >= limit {
+            break;
         }
-        recent = candidate;
     }
-    Ok(recent)
+    Ok(result)
 }

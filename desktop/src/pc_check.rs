@@ -1353,6 +1353,13 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
         let video_root = folder.join("poster-edit");
         std::fs::create_dir(&video_root).unwrap();
         let fixture = Library::open(&video_root).unwrap();
+        let source_folder = fixture
+            .create_classification(CreateClassification {
+                kind: ClassificationKind::Root,
+                name: "픽 확인".into(),
+                parent_id: None,
+            })
+            .unwrap();
         // A second MP4 with the same frames but different container padding.
         let clip = std::env::current_exe()
             .unwrap()
@@ -1562,6 +1569,21 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
                 0
             );
             app.invoke_navigate_back();
+        }
+        if video_count == 1 {
+            let id: String = probe
+                .query_row("SELECT asset_id FROM video_assets LIMIT 1", [], |r| {
+                    r.get(0)
+                })
+                .unwrap();
+            app.set_auto_assets(false);
+            let editor = crate::home_notes::Editor::for_assets(&video_root).unwrap();
+            editor
+                .inner
+                .manage_assets("folder-add", &[id.clone()], &source_folder.id)
+                .unwrap();
+            drop(editor);
+            pick_viewer(app, folder, &source_folder.id, &id, &probe).await;
         }
         println!("Artist assignment, pin and video poster persistence passed");
     }
@@ -3164,4 +3186,67 @@ async fn accuracy_check(
         );
     }
     println!("Automatic and recommended judgments and empty review denominator passed");
+}
+
+#[cfg(all(feature = "home-account", windows))]
+async fn pick_viewer(
+    app: &Trial,
+    folder: &std::path::Path,
+    source: &str,
+    id: &str,
+    db: &rusqlite::Connection,
+) {
+    let clips = app.global::<crate::Clips>();
+    wait_for(app, "gallery before pick", || {
+        !app.get_loading() && app.get_current() < 0
+    })
+    .await;
+    app.invoke_show_home(Default::default());
+    wait_for(app, "home before pick", || {
+        app.get_home_open() && !app.get_home_loading()
+    })
+    .await;
+    super::desktop_check::click(app, 1230., 772., slint::platform::PointerEventButton::Left);
+    wait_for(app, "open shorts", || {
+        app.get_pick_mode() == 2 && !app.get_pick_loading()
+    })
+    .await;
+    app.set_source_chosen(slint::ModelRc::new(slint::VecModel::from(vec![
+        source.into()
+    ])));
+    app.invoke_edit_sources(false, true);
+    app.invoke_pick_next(2, 60);
+    wait_for(app, "catalog short", || {
+        app.get_frame_number() > 0 && app.get_pick_id() == id
+    })
+    .await;
+    clips.invoke_act("like".into(), 0);
+    wait_for(app, "pick like", || !clips.get_saving()).await;
+    assert!(
+        clips.get_rows().row_data(0).unwrap().liked,
+        "{}",
+        clips.get_notice()
+    );
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM asset_likes WHERE asset_id=?1",
+            [id],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        1
+    );
+    clips.invoke_act("viewer".into(), 0);
+    wait_for(app, "full pick viewer", || {
+        clips.get_viewing() && app.get_current() == 0 && app.get_frame_number() > 0
+    })
+    .await;
+    capture(app, &folder.join("short-viewer.jpg"));
+    app.invoke_close_viewer();
+    wait_for(app, "return to short", || {
+        app.get_home_open() && app.get_pick_mode() == 2 && app.get_frame_number() > 0
+    })
+    .await;
+    app.invoke_navigate_back();
+    println!("Catalog short, stored like, full viewer and return passed");
 }

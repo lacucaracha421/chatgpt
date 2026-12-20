@@ -207,7 +207,7 @@ impl State {
             }
             let ready = stream.player.poll()?;
             app.set_has_sound(stream.player.audio_available());
-            if app.get_current() >= 0 || app.get_archive_video() {
+            if app.get_current() >= 0 || app.get_archive_video() || app.get_pick_mode() > 0 {
                 if let Some(duration) = stream.player.duration_ms() {
                     let ui = app.global::<crate::VideoControls>();
                     if ui.get_duration_ms() != duration {

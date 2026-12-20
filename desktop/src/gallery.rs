@@ -207,6 +207,7 @@ fn display(
     let revisit = crate::rediscover::bind(app);
     if let Media::Catalog(root, _) = &media {
         crate::asset_actions::transfer::bind_viewer(app, root.clone(), revisit.clone());
+        crate::home_picks::bind_viewer(app, root.clone(), revisit.clone());
     }
     media.bind(app, source.clone(), windows.clone(), group.clone(), cached);
     if let Some(index) = open_index {

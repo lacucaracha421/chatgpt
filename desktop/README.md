@@ -423,8 +423,13 @@ opens the first card. The Windows player defaults to ready videos from
 including their descendants. The choice applies to both modes until exit.
 Choose a minimum length for videos or an upper
 limit for shorts. Both start at 60 seconds, with exactly 60 seconds counted
-as a short. Right or Down draws again. Space pauses and M toggles audio
-when available. The generated library uses a sample clip. External archive folders
+as a short. Hover a video recommendation to preview it. Swap or exclude
+individual cards. Move through shorts with Up/Down, Left/Right or the wheel.
+The history follows the current source and threshold. Drag the playback
+and volume controls, use Space to pause, M to toggle sound and F to like.
+전체 뷰어 opens the library item in the regular viewer. Back returns to the
+pick. Video exclusions last for the current selection. The generated library
+uses a sample clip. External archive folders
 and online manga reading are not connected.
 
 ### Archive

@@ -1392,7 +1392,42 @@ pub fn run(app: &Trial, folder: PathBuf) {
                 app.get_pick_mode() == 2 && app.get_frame_number() > 0
             })
             .await;
+            let clips=app.global::<crate::Clips>();
+            let first=app.get_pick_id();
+            let clock=app.global::<crate::VideoControls>();
+            wait("pick duration",||clock.get_duration_ms()>1800).await;
+            app.set_paused(true);
+            delay(100).await;
+            clock.invoke_seek(1500);
+            wait("short paused seek",||(clock.get_position_ms()-1500).abs()<240).await;
+            clock.invoke_set_volume(43);
+            assert!(app.get_paused() && clock.get_volume()==43);
             capture(app, &folder.join("short-pick.jpg"));
+            key(Key::DownArrow);
+            wait("second short",||!app.get_pick_loading() && clips.get_before()).await;
+            let second=app.get_pick_id();
+            assert_ne!(first,second);
+            key(Key::UpArrow);
+            wait("previous short",||!app.get_pick_loading() && app.get_pick_id()==first).await;
+            key(Key::DownArrow);
+            wait("short forward",||!app.get_pick_loading() && app.get_pick_id()==second).await;
+            click(app,216.,26.,Left);
+            wait("video recommendations",||app.get_pick_mode()==1 && clips.get_rows().row_count()==3).await;
+            let cards:Vec<_>=clips.get_rows().iter().map(|r|r.id).collect();
+            clips.invoke_act("replace".into(),1);
+            wait("one replacement",||!app.get_pick_loading()).await;
+            for (i,row) in clips.get_rows().iter().enumerate(){
+                assert_eq!(row.id==cards[i],i!=1);
+            }
+            clips.invoke_act("preview".into(),1);
+            wait("video preview",||app.get_frame_number()>0).await;
+            delay(90).await;
+            capture(app,&folder.join("video-picks.jpg"));
+            clips.invoke_act("exclude".into(),1);
+            wait("video exclusion",||!app.get_pick_loading() && clips.get_removed()==1).await;
+            click(app,290.,26.,Left);
+            wait("return to shorts",||app.get_pick_mode()==2 && !app.get_pick_loading() && app.get_frame_number()>0).await;
+            println!("Short seek, volume, back and forward, one video replacement and exclusion passed");
             click(app, 1120., 26., Left);
             wait("video source folders", || {
                 app.get_sources_open() && app.get_source_folders().row_count() > 0
