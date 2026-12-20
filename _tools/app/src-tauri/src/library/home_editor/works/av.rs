@@ -86,6 +86,23 @@ impl MemoEditor {
         ))
     }
 
+    pub fn pc_av_related(c: &rusqlite::Connection, id: &str) -> Reply {
+        Ok(json!(
+            crate::library::Library::av_related_on(c, id).map_err(message)?
+        ))
+    }
+
+    pub fn pc_av_genre_names(tags: &[String]) -> String {
+        let shown = genres::display(tags);
+        shown
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|g| g["name"].as_str())
+            .collect::<Vec<_>>()
+            .join(" · ")
+    }
+
     pub(super) fn pc_av_details(&self, id: &str, op: &str, input: Value) -> Reply {
         if op == "av-details" {
             return Ok(json!(self.0.get_av_details(id).map_err(message)?));

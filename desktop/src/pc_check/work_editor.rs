@@ -337,6 +337,7 @@ pub(super) async fn work_editor_check(app: &Trial, folder: &std::path::Path) {
     check_av_inbox(app, folder, &db, &av_id).await;
     check_av_artwork(app, folder, &db, &av_id).await;
     check_av_credits(app, folder, &db, &av_id).await;
+    check_av_related(app, folder, &db, &av_id).await;
     app.invoke_navigate_back();
     println!("AV-only manual registration and reopening passed");
     println!(
@@ -750,4 +751,54 @@ async fn check_av_credits(
     act("close", "");
     wait_for(app, "shelf after credit save", || !app.get_works_loading()).await;
     println!("AV code, label, series, performer reuse, order and independent credit names passed");
+}
+
+async fn check_av_related(
+    app: &Trial,
+    folder: &std::path::Path,
+    db: &rusqlite::Connection,
+    id: &str,
+) {
+    let other: String = db
+        .query_row(
+            "SELECT collection_id FROM collection_av_details WHERE product_code='TEST-104'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    db.execute(
+        "UPDATE collection_av_details SET label='기록실',series='계절' WHERE collection_id=?1",
+        [&other],
+    )
+    .unwrap();
+    let av = app.global::<crate::Av>();
+    app.invoke_show_work(-1, id.into());
+    wait_for(app, "AV detail for related works", || {
+        app.get_work_info().id == id && !app.get_work_cover_loading()
+    })
+    .await;
+    assert!(app
+        .get_work_info()
+        .facts
+        .iter()
+        .any(|r| r.label == "시리즈" && r.value == "계절"));
+    av.set_related_open(true);
+    av.invoke_load_links();
+    wait_for(app, "AV work links", || !av.get_related_loading()).await;
+    assert!(av.get_related_ready());
+    let links = av.get_work_links();
+    assert_eq!(links.iter().filter(|r| r.id == other.as_str()).count(), 3);
+    assert!(links.iter().any(|r| r.id == id && r.marked));
+    capture(app, &folder.join("av-related.jpg"));
+    av.invoke_jump_work(other.as_str().into());
+    wait_for(app, "open related", || {
+        app.get_work_info().id == other.as_str()
+    })
+    .await;
+    assert_eq!(av.get_work_links().row_count(), 0);
+    crate::desktop_check::click(app, 34., 28., slint::platform::PointerEventButton::Left);
+    wait_for(app, "return to origin", || app.get_work_info().id == id).await;
+    app.invoke_navigate_back();
+    wait_for(app, "close AV work", || !app.get_work_dialog()).await;
+    println!("AV related series, label, cast, work switch and Back passed");
 }

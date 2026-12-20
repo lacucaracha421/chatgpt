@@ -1357,8 +1357,9 @@ export component Trial inherits Window {
         if (find-open) { dismiss-find(); }
         else if Av.shown {Av.back();keys.focus();}
         else if (work-dialog) {
-            if mouse && work-view.model-open && !work-view.enlarged {close-work();}
-            else if !work-view.close-cover() {close-work();}
+            if mouse && work-view.model-open && !work-view.enlarged {
+                if !Av.return-work() {close-work();}
+            } else if !work-view.close-cover() && !Av.return-work() {close-work();}
         }
         else if ReleaseHub.opened {editions.back();}
         else if Archive.opened {
@@ -2670,7 +2671,7 @@ export component Trial inherits Window {
         previous: root.work-index > 0;
         next: root.work-index >= 0 && root.work-index + 1 < root.work-rows.length;
         reduced-motion: root.reduced-motion;
-        dismiss => {root.close-work();}
+        dismiss => {if !Av.return-work() {root.close-work();}}
         privacy => {root.toggle-privacy();}
         choose(date) => {root.show-home(date);}
         step(delta) => {

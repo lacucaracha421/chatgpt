@@ -17,6 +17,15 @@ export global Av {
     in-out property <bool> link-error;
     pure callback hit(float,float,int) -> bool;
     callback open-disc();
+    callback copy-code();
+    in-out property <bool> copied;
+    in-out property <bool> related-open;
+    in-out property <bool> related-loading;
+    in-out property <bool> related-ready;
+    in-out property <[AvRow]> work-links;
+    callback load-links();
+    callback jump-work(string);
+    callback return-work() -> bool;
     in-out property <[AvRow]> cast;
     in-out property <[AvRow]> people;
     in-out property <[AvRow]> films;

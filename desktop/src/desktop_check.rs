@@ -748,6 +748,9 @@ pub fn run(app: &Trial, folder: PathBuf) {
             })
             .await;
             assert_eq!(av.get_code(), "TEST-001");
+            av.invoke_copy_code();
+            assert!(av.get_copied());
+            assert_eq!(clipboard.borrow().as_str(),"TEST-001");
             let launches = std::rc::Rc::new(std::cell::Cell::new(0));
             let calls = launches.clone();
             av.on_open_disc(move || calls.set(calls.get() + 1));

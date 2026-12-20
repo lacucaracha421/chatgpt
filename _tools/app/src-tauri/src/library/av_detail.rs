@@ -27,16 +27,19 @@ fn work_ids(
 }
 impl Library {
     pub fn get_av_related(&self, id: &str) -> Result<AvRelated, AvError> {
-        let c = self.connection()?;
-        require_av(&c, id)?;
-        let detail = details(&c, id)?;
+        Self::av_related_on(&*self.connection()?, id)
+    }
+
+    pub(crate) fn av_related_on(c: &Connection, id: &str) -> Result<AvRelated, AvError> {
+        require_av(c, id)?;
+        let detail = details(c, id)?;
         let mut performers = Vec::new();
         for person in detail
             .people
             .into_iter()
             .filter(|p| p.role == AvPersonRole::Performer)
         {
-            let ids = work_ids(&c,"EXISTS(SELECT 1 FROM collection_person_relations r WHERE r.collection_id=c.id AND r.person_id=?1 AND r.role='performer')",&person.id,id,false)?;
+            let ids = work_ids(c,"EXISTS(SELECT 1 FROM collection_person_relations r WHERE r.collection_id=c.id AND r.person_id=?1 AND r.role='performer')",&person.id,id,false)?;
             performers.push(AvPerformerShelf {
                 profile_metadata: person.profile_metadata.clone(),
                 name_ja: person.name_ja.clone(),
@@ -46,12 +49,12 @@ impl Library {
                 items: ids
                     .iter()
                     .take(12)
-                    .map(|id| work_card(&c, id))
+                    .map(|id| work_card(c, id))
                     .collect::<Result<_, _>>()?,
             });
         }
         let series = if let Some(name) = detail.series {
-            let ids = work_ids(&c, "TRIM(d.series)=?1", &name, "", true)?;
+            let ids = work_ids(c, "TRIM(d.series)=?1", &name, "", true)?;
             if ids.len() <= 1 {
                 None
             } else {
@@ -69,7 +72,7 @@ impl Library {
                         .take(12)
                         .map(|item| {
                             Ok(AvSeriesWork {
-                                work: work_card(&c, item)?,
+                                work: work_card(c, item)?,
                                 current: item == id,
                             })
                         })
@@ -80,7 +83,7 @@ impl Library {
             None
         };
         let label = if let Some(name) = detail.label {
-            let ids = work_ids(&c, "TRIM(d.label)=?1", &name, id, false)?;
+            let ids = work_ids(c, "TRIM(d.label)=?1", &name, id, false)?;
             if ids.is_empty() {
                 None
             } else {
@@ -90,7 +93,7 @@ impl Library {
                     items: ids
                         .iter()
                         .take(12)
-                        .map(|id| work_card(&c, id))
+                        .map(|id| work_card(c, id))
                         .collect::<Result<_, _>>()?,
                 })
             }

@@ -1,5 +1,6 @@
 //! Collection metadata, a bounded set of shelf covers and one large detail cover.
 mod bookcase;
+mod related;
 mod case_sound;
 mod game_case;
 mod grouping;
@@ -622,6 +623,7 @@ fn worker(
 
 #[derive(Default)]
 struct State {
+    linked_from: Vec<String>,
     current_book: Option<Arc<Work>>,
     shelves: bookcase::Shelves,
     inserts: Arc<std::sync::OnceLock<game_case::Inserts>>,
@@ -1032,6 +1034,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, cache: Option<previews::Cache>
     let state = Rc::new(RefCell::new(State::default()));
     grouping::attach(app);
     bind_turn(app, state.clone());
+    related::attach(app, state.clone(), root.clone());
     let weak = app.as_weak();
     let list = state.clone();
     app.global::<crate::Av>().on_film(move |id| {
@@ -1210,6 +1213,10 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, cache: Option<previews::Cache>
         let mut data = state.borrow_mut();
         data.detail.store(true, Ordering::Relaxed);
         let av = app.global::<crate::Av>();
+        related::clear(&av);
+        if !app.get_work_dialog() || app.get_private_mode() || app.get_work_category() != 4 {
+            data.linked_from.clear();
+        }
         av.set_code(Default::default());
         av.set_work(Default::default());
         av.set_cast(Default::default());

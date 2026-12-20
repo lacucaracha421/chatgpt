@@ -508,6 +508,9 @@ choose 품번·출연자 편집 to update the code, label and series or edit cre
 Search for an existing performer or add one, reorder the credits and edit
 the name shown on this work only. Existing director credits stay editable.
 New credits are for performers only, matching the Tauri panel.
+On the AV detail panel, copy the product code beside its value. Expand
+관련 작품 for the same series, label and cast. Back returns from a linked
+work to the previous one even when shelf filters exclude the target.
 
 Open 내 기록 in an existing work to update the play, viewing or collecting
 status. A game can also record its owned device separately from the release

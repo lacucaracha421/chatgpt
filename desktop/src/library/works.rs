@@ -38,6 +38,8 @@ const WORKS: &str = "
            collections.release_date, author, director, developer, publisher, platforms,
            production_company, genres, overview, runtime_minutes,
            av.product_code AS av_code, av.maker AS av_maker, av.release_date AS av_date,
+           av.label AS av_label, av.series AS av_series, av.title_ja AS av_title,
+           av.genres_json AS av_genres,
            (SELECT owned_platform FROM collection_pc_records WHERE collection_id=collections.id) AS owned_platform,
            EXISTS(SELECT 1 FROM collection_work_artworks WHERE collection_id=collections.id AND kind='spine') AS has_spine
     FROM collections LEFT JOIN collection_av_details av ON av.collection_id=collections.id
@@ -69,7 +71,10 @@ fn work(row: &rusqlite::Row<'_>) -> rusqlite::Result<Work> {
     let release_key = date_key(&release)
         .or_else(|| date_key(&text("av_date").ok()?))
         .or_else(|| date_key(&year));
-    let original = text("original_title")?;
+    let mut original = text("original_title")?;
+    if original.is_empty() && text("type")? == "av" {
+        original = text("av_title")?;
+    }
     let mut facts = Vec::new();
     let mut add = |label: &str, value: String| {
         if !value.is_empty() {
@@ -107,7 +112,10 @@ fn work(row: &rusqlite::Row<'_>) -> rusqlite::Result<Work> {
             add("품번", text("av_code")?);
             let maker = text("av_maker")?;
             add("제작사", maker.clone());
-            add("발매일", text("av_date")?);
+            let date = text("av_date")?;
+            add("발매일", if date.is_empty() { release } else { date });
+            add("시리즈", text("av_series")?);
+            add("레이블", text("av_label")?);
             ("AV", maker)
         }
         "movie" => {
@@ -125,7 +133,17 @@ fn work(row: &rusqlite::Row<'_>) -> rusqlite::Result<Work> {
         }
         _ => return Err(rusqlite::Error::InvalidQuery),
     };
-    add("장르", text("genres")?);
+    let genres = text("genres")?;
+    #[cfg(feature = "home-account")]
+    let genres = if kind == "AV" {
+        match serde_json::from_str::<Vec<String>>(&text("av_genres")?) {
+            Ok(tags) if !tags.is_empty() => app_lib::library::MemoEditor::pc_av_genre_names(&tags),
+            _ => genres,
+        }
+    } else {
+        genres
+    };
+    add("장르", genres);
     Ok(Work {
         cast: Vec::new(),
         volumes: Vec::new(),
@@ -155,6 +173,13 @@ fn work(row: &rusqlite::Row<'_>) -> rusqlite::Result<Work> {
         has_spine: row.get("has_spine")?,
         prints: Prints::default(),
     })
+}
+
+#[cfg(feature = "home-account")]
+pub fn related(root: &Path, id: &str) -> Result<serde_json::Value, String> {
+    let root = local_root(root)?;
+    let (conn, _guards) = open(&root)?;
+    app_lib::library::MemoEditor::pc_av_related(&conn, id).map_err(str::to_owned)
 }
 
 pub fn read(root: &Path, include_av: bool) -> Result<Vec<Work>, String> {

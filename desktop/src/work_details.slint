@@ -138,6 +138,7 @@ export component WorkDetails inherits Rectangle {
     private property <bool> studio;
     private property <bool> more;
     private property <length> scroll;
+    Timer {running:Av.copied; interval:1500ms; triggered=>{Av.copied=false;}}
     private property <length> limit: max(0px, content.height + 52px - viewport.height);
     private property <length> offset: clamp(scroll, 0px, limit);
     private property <string> close-icon: "M3 3L13 13M3 13L13 3";
@@ -236,7 +237,7 @@ export component WorkDetails inherits Rectangle {
             WindowMoveArea { x: 0px; y: 0px; width: parent.width - (root.book ? 508px : 448px); height: parent.height; }
             Action {
                 x: 16px; width: 36px; height: 36px;
-                label: "목록으로"; icon-only: true; icon: "M8 2L2 8L8 14M2 8H15";
+                label: root.info.kind=="AV" ? "뒤로" : "목록으로"; icon-only: true; icon: "M8 2L2 8L8 14M2 8H15";
                 trigger => {root.dismiss();} shortcut(e) => {root.key(e.text)}
             }
             Text {
@@ -561,11 +562,39 @@ export component WorkDetails inherits Rectangle {
                     }
                     for i in (root.info.facts.length - (root.original-title ? 1 : 0)): Rectangle {
                         private property <WorkFact> fact: root.info.facts[i + (root.original-title ? 1 : 0)];
+                        private property <bool> code: root.info.kind=="AV" && self.fact.label=="품번";
                         height: max(32px, value-text.preferred-height + 12px);
                         Text { x: 0px; y: 6px; width: 64px; height: 20px; text: parent.fact.label; color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center; overflow: elide; }
                         value-text := Text {
-                            x: 72px; y: 6px; height: parent.height - 12px; width: parent.width - 72px;
+                            x: 72px; y: 6px; height: parent.height - 12px; width: parent.width - (parent.code ? 108px : 72px);
                             text: parent.fact.value; horizontal-alignment: right; font-size: Graphite.label; color: Graphite.ink; wrap: char-wrap; vertical-alignment: center;
+                        }
+                        if self.code: Action {
+                            x:parent.width - 31px;y:(parent.height - 30px)/2;width:30px;height:30px;icon-only:true;
+                            label:Av.copied ? "복사 완료" : "품번 복사";
+                            icon:Av.copied ? "M2 8L6 12L14 4" : "M5 5H14V14H5Z M2 11V2H11";
+                            trigger=>{Av.copy-code();}
+                            shortcut(e)=>{root.key(e.text)}
+                        }
+                    }
+                    if root.info.kind=="AV" && Av.work!="": Action {
+                        height:40px;label:Av.related-open ? "관련 작품 접기" : "관련 작품";
+                        icon:Av.related-open ? "M3 10L8 5L13 10" : "M3 6L8 11L13 6";
+                        trigger=>{Av.related-open=!Av.related-open;if Av.related-open && !Av.related-ready && !Av.related-loading {Av.load-links();}}
+                        shortcut(e)=>{root.key(e.text)}
+                    }
+                    if Av.related-open && !Av.related-loading && Av.work-links.length==0: Text {
+                        height:32px;text:Av.related-ready ? "관련 작품 없음" : "관련 작품 불러오기 실패";
+                        font-size:Graphite.label;color:Graphite.muted;vertical-alignment:center;
+                    }
+                    for i in (Av.related-open ? Av.work-links.length : 0): Rectangle {
+                        height:Av.work-links[i].id=="" ? 34px : 40px;
+                        if Av.work-links[i].id=="": Text {text:Av.work-links[i].title;font-size:Graphite.label;color:Graphite.secondary;vertical-alignment:center;font-weight:600;overflow:elide;}
+                        if Av.work-links[i].id!="": Action {
+                            label:Av.work-links[i].title;active:Av.work-links[i].marked;enabled:!Av.work-links[i].marked;icon-only:true;
+                            opacity:1;trigger=>{Av.jump-work(Av.work-links[i].id);}shortcut(e)=>{root.key(e.text)}
+                            Text {x:10px;width:parent.width - 118px;text:Av.work-links[i].title;font-size:Graphite.label;color:Graphite.ink;vertical-alignment:center;overflow:elide;}
+                            Text {x:parent.width - 102px;width:92px;text:Av.work-links[i].marked ? "현재 작품" : Av.work-links[i].sub;font-size:Graphite.meta;color:Graphite.muted;vertical-alignment:center;horizontal-alignment:right;overflow:elide;}
                         }
                     }
                     if !root.packaged && root.info.description != "": Rectangle {
