@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>새 캐릭터 만들기 · Lakomics 목업</title>
+  <link rel="stylesheet" href="../../../_tools/app/src/styles/tokens.css">
+  <link rel="stylesheet" href="../../../_tools/app/src/styles/shared-base.css">
+  <link rel="stylesheet" href="../../../_tools/app/src/styles/controls.css">
+  <link rel="stylesheet" href="mockup.css">
+  <script defer src="mockup.js"></script>
+</head>
+<body data-design="graphite">
+  <div id="workspace" aria-hidden="true">
+    <aside>
+      <strong><i data-icon="book"></i>Lakomics</strong>
+      <div class="search"><i data-icon="search"></i>통합 검색</div>
+      <nav><span><i data-icon="home"></i>홈</span><span class="active"><i data-icon="image"></i>에셋</span><span><i data-icon="book"></i>컬렉션</span><span><i data-icon="layers"></i>망가</span></nav>
+      <div><i data-icon="grid"></i>전체</div><div><i data-icon="heart"></i>좋아요</div><div><i data-icon="tray"></i>정리함</div>
+      <hr>
+      <small>폴더</small>
+      <div><i data-icon="folder"></i>일러스트</div>
+      <div class="active"><i data-icon="down"></i>별의 연대기</div>
+      <div class="indent"><i data-icon="people"></i>왕립 기사단</div>
+      <div class="indent"><i data-icon="people"></i>마법 학회</div>
+      <div><i data-icon="folder"></i>기타 게임</div>
+      <div class="settings"><i data-icon="gear"></i>설정</div>
+    </aside>
+    <section>
+      <header><i data-icon="left"></i><i data-icon="right"></i><b>별의 연대기</b><span>12장</span><span class="push">전체　 이미지　 영상</span><i data-icon="grid"></i>보기</header>
+      <div class="tabs">전체　　 미정리　　 미등록</div>
+      <div id="wall"></div>
+    </section>
+  </div>
+  <main>
+    <div class="launch">
+      <h1>캐릭터 만들기 목업</h1>
+      <button class="ui-button ui-button--primary" id="restart">이미지 12장으로 시작</button>
+      <button class="ui-button ui-button--secondary" id="blank">이미지 없이 시작</button>
+    </div>
+  </main>
+  <dialog id="editor" aria-labelledby="title">
+    <header><h1 id="title">새 캐릭터 만들기</h1>
+      <button id="close" class="icon push" aria-label="닫기"><i data-icon="close"></i></button>
+    </header>
+    <div class="columns">
+      <section class="profile">
+        <button class="hero" id="cover" aria-label="대표 이미지 크게 보기"></button>
+        <div class="fields">
+          <label for="character">캐릭터 이름</label>
+          <input id="character" class="ui-text-input" maxlength="100" placeholder="이름 입력" autocomplete="off" autofocus>
+          <small id="duplicate" role="alert" hidden>이 시리즈에 같은 이름의 캐릭터가 있습니다.</small>
+          <label for="series">시리즈</label>
+          <div class="select"><select id="series" class="ui-text-input"></select><i data-icon="down"></i></div>
+          <label for="group">그룹</label>
+          <div class="row">
+            <div class="select"><select id="group" class="ui-text-input"></select><i data-icon="down"></i></div>
+            <button class="ui-button ui-button--secondary icon" id="addGroup" aria-label="새 그룹 만들기" title="새 그룹 만들기"><i data-icon="plus"></i></button>
+          </div>
+        </div>
+      </section>
+      <section class="gallery">
+        <div class="row">
+          <h2>연결할 이미지 <span id="total"></span></h2>
+          <button class="ui-button ui-button--secondary push" id="add"><i data-icon="plus"></i>이미지 추가</button>
+          <input type="file" id="files" multiple accept="image/*" hidden>
+        </div>
+        <p>모든 이미지를 캐릭터에 연결하고, 체크한 이미지만 레퍼런스로 사용합니다.</p>
+        <div id="grid"></div>
+        <div class="row tools">
+          <strong id="refs"></strong>
+          <button class="ui-button ui-button--ghost push" id="suggest"><i data-icon="spark"></i>추천 5장</button>
+          <button class="ui-button ui-button--ghost" id="clear">선택 해제</button>
+        </div>
+        <div class="recognition">
+          <div class="row" aria-live="polite"><span id="status"></span><span id="reason"></span></div>
+          <label class="history"><input type="checkbox" id="history">과거 미분류 이미지에서도 찾기</label>
+        </div>
+      </section>
+    </div>
+    <footer>
+      <span id="hint" role="status"></span>
+      <button class="ui-button ui-button--ghost push" id="cancel">취소</button>
+      <button class="ui-button ui-button--primary" id="create">캐릭터 만들기</button>
+    </footer>
+  </dialog>
+  <dialog id="newGroup" aria-labelledby="groupTitle">
+    <form>
+      <h2 id="groupTitle">새 그룹 만들기</h2>
+      <input id="groupName" class="ui-text-input" aria-label="그룹 이름" placeholder="그룹 이름" maxlength="60" required autofocus>
+      <footer><button type="button" class="ui-button ui-button--ghost push" data-close>취소</button><button class="ui-button ui-button--primary">그룹 추가</button></footer>
+    </form>
+  </dialog>
+  <dialog id="viewer" aria-label="이미지 확인">
+    <header><h2 id="position"></h2><button class="icon push" data-close aria-label="닫기"><i data-icon="close"></i></button></header>
+    <div class="stage">
+      <button class="icon" id="previous" aria-label="이전 이미지"><i data-icon="left"></i></button>
+      <div id="zoom"><div id="region" hidden></div></div>
+      <button class="icon" id="next" aria-label="다음 이미지"><i data-icon="right"></i></button>
+    </div>
+    <p id="cropHelp" aria-live="polite"></p>
+    <footer>
+      <button class="ui-button ui-button--ghost" id="regionButton"></button>
+      <button class="ui-button ui-button--ghost" id="remove">연결에서 빼기</button>
+      <button class="ui-button ui-button--secondary push" id="setCover">대표로 지정</button>
+      <button class="ui-button ui-button--primary" data-close>완료</button>
+    </footer>
+  </dialog>
+  <dialog id="result" aria-labelledby="resultTitle">
+    <div class="resultArt"></div><h2 id="resultTitle"></h2><p id="summary"></p>
+    <small>목업 미리보기 · 실제 라이브러리에 저장되지 않습니다.</small>
+    <footer><button class="ui-button ui-button--secondary" id="edit">다시 편집</button>
+      <button class="ui-button ui-button--primary" data-close>닫기</button></footer>
+  </dialog>
+</body>
+</html>
