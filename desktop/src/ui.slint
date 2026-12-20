@@ -12,8 +12,8 @@ import {Finance, FinanceRow} from "finance.slint";
 export {Board, NoteTitle, NoteUI, NoteTask, NoteTile, NoteScope, Finance, FinanceRow}
 import {Packs,PackChoice} from "home_pack.slint";
 export {Packs,PackChoice}
-import { AlbumPanel, AlbumCard } from "home_album.slint";
-export { AlbumCard }
+import { AlbumPanel, AlbumCard, CardIndex, CardSeries } from "home_album.slint";
+export { AlbumCard, CardIndex, CardSeries }
 import { CardAlbum } from "home_cards.slint";
 import { PickPanel, TaskPanel, MangaPick } from "home_extras.slint";
 export { MangaPick }
@@ -2590,6 +2590,7 @@ export component Trial inherits Window {
         dismiss => {root.close-extra();} privacy => {root.toggle-privacy();}
     }
     album := AlbumPanel {
+        editable:root.allow-asset-edit;
         reduced-motion:root.reduced-motion;
         visible: root.album-open && !root.private-mode;
         rows: root.album-rows; page: root.album-page; more: root.album-more;

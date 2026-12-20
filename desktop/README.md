@@ -354,7 +354,12 @@ includes five example cards. With a real library, both album shortcuts show
 the configured server. HTTPS is supported, as is a shared IPv4 address
 when Windows routes it through the Tailscale adapter without an HTTP proxy.
 Choose 앨범 불러오기 to request that album. Each
-page has up to twelve cards. Artwork uses available local thumbnails.
+page shows up to twelve characters at their highest matching tier. 더 불러오기
+adds another server page to the series and tier filters. Changed revisions
+restart the list. Select a character for other tiers, first draw, card back,
+original asset and character folder. 원화 보기 uses the local image or a
+signed remote ticket when needed. With asset editing enabled, trash and
+restore move all copies of one tier. Pack mutations also require asset editing.
 Choose 카드팩 to request the sealed packs and unfinished results from the
 displayed origin. 개봉 opens one specific pack. Turn individual cards, reveal
 all but the best, or skip the animation. Select cards and confirm the keep,

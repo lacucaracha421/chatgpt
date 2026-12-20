@@ -309,6 +309,10 @@ fn bind(app: &Trial, root: Option<PathBuf>, fixture: Option<(PathBuf, Service)>)
         {
             return;
         }
+        if matches!(op.as_str(), "open" | "keep") && !app.get_allow_asset_edit() {
+            ui.set_note("읽기 전용".into());
+            return;
+        }
         let Some(root) = root.clone() else { return };
         let mut state = session.borrow_mut();
         let mut id = arg.to_string();
@@ -402,7 +406,12 @@ fn bind(app: &Trial, root: Option<PathBuf>, fixture: Option<(PathBuf, Service)>)
                     ui.set_cards(ModelRc::new(VecModel::from(
                         draw.cards
                             .into_iter()
-                            .map(Card::into_row)
+                            .map(|mut card| {
+                                if app.get_safe_only() {
+                                    card.art = None;
+                                }
+                                card.into_row()
+                            })
                             .collect::<Vec<_>>(),
                     )));
                     let reveal_all = op != "open" || draw.raw["alreadyOpened"] == true;

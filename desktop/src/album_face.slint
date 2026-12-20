@@ -2,6 +2,7 @@ import { Graphite } from "graphite.slint";
 
 export struct AlbumCard {
     name: string, series: string, tier: string, level: int, count: int, art: image, serial: string,
+    character:string, asset:string, first:string, day:string, tiers:[string],
 }
 
 export component AlbumFace inherits Rectangle {
@@ -29,12 +30,12 @@ export component AlbumFace inherits Rectangle {
         background: @linear-gradient(180deg, transparent, #101014ed 64%, #101014fa);
         Text {
             x: 10px; y: 30px; width: parent.width - 20px; height: 24px;
-            text: root.card.name; color: Graphite.ink; font-size: Graphite.body; font-weight: 600;
+            text: root.card.name; color: #f5f5f7; font-size: Graphite.body; font-weight: 600;
             overflow: elide; vertical-alignment: center;
         }
         Text {
             x: 10px; y: 54px; width: parent.width - 20px; height: 18px;
-            text: root.card.series; color: Graphite.secondary; font-size: Graphite.meta;
+            text: root.card.series; color: #d6d6dc; font-size: Graphite.meta;
             overflow: elide; vertical-alignment: center;
         }
     }
@@ -50,7 +51,7 @@ export component AlbumFace inherits Rectangle {
         x: parent.width - self.width - 8px; y: 8px; width: copies.preferred-width + 12px; height: 21px;
         border-radius: Graphite.mark-radius; background: #111116e0;
         copies := Text {
-            text: "×" + root.card.count; color: Graphite.ink; font-size: Graphite.meta;
+            text: "×" + root.card.count; color: #f5f5f7; font-size: Graphite.meta;
             horizontal-alignment: center; vertical-alignment: center;
         }
     }

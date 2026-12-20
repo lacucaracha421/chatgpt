@@ -27,6 +27,7 @@ component Title inherits Text {
 }
 
 export component PackPanel inherits Rectangle {
+    in property <bool> editable;
     in property <bool> reduced-motion;
     callback back();
     callback album();
@@ -64,7 +65,7 @@ export component PackPanel inherits Rectangle {
                 Rectangle { y:0px;height:1px;background:Graphite.border; }
                 if choice.op=="open": DailyPack {
                     x:14px;width:44px;height:82px;
-                    open=>{Packs.act(choice.op,choice.id);}privacy=>{root.privacy();}dismiss=>{root.back();}
+                    open=>{if root.editable {Packs.act(choice.op,choice.id);}}privacy=>{root.privacy();}dismiss=>{root.back();}
                 }
                 if choice.op=="read": Rectangle {
                     x:10px;width:52px;height:74px;border-radius:Graphite.frame-radius;
@@ -75,7 +76,7 @@ export component PackPanel inherits Rectangle {
                     color:Graphite.ink;font-size:Graphite.heading;font-weight:600;}
                 Title {x:88px;y:54px;height:24px;width:parent.width - 222px;color:Graphite.muted;
                     text:choice.op=="open" ? "카드 5장" : choice.expiry!="" ? "미정리  ·  " + choice.expiry : "이 PC에서 최근에 확인한 팩";}
-                Action {x:parent.width - 124px;width:120px;height:36px;label:choice.caption;busy:Packs.busy;active:true;
+                Action {x:parent.width - 124px;width:120px;height:36px;label:choice.op=="open" && !root.editable ? "읽기 전용":choice.caption;enabled:choice.op!="open" || root.editable;busy:Packs.busy;active:true;
                     trigger=>{Packs.act(choice.op,choice.id);}shortcut(e)=>{root.key(e)}}
             }
         }
@@ -132,8 +133,8 @@ export component PackPanel inherits Rectangle {
                 trigger=>{if Packs.confirm {Packs.confirm=false;}else{root.back();}}shortcut(e)=>{root.key(e)}}
             if !Packs.confirm: Action {x:138px;width:140px;busy:Packs.busy;label:Packs.selected==5?"선택 해제":"전체 선택";
                 trigger=>{Packs.act("all","");}shortcut(e)=>{root.key(e)}}
-            Action {x:286px;width:214px;busy:Packs.busy;active:true;destructive:Packs.selected==0;
-                label:Packs.confirm ? (Packs.selected==0 ? "모두 건너뛰기 확정":"보관 확정") :
+            Action {x:286px;width:214px;enabled:root.editable;busy:Packs.busy;active:true;destructive:Packs.selected==0;
+                label:!root.editable ? "읽기 전용" : Packs.confirm ? (Packs.selected==0 ? "모두 건너뛰기 확정":"보관 확정") :
                     (Packs.selected==0 ? "넣지 않고 완료":"앨범에 넣기 (" + Packs.selected + "장)");
                 trigger=>{if Packs.confirm {Packs.act("keep","");}else{Packs.confirm=true;}}shortcut(e)=>{root.key(e)}}
         }

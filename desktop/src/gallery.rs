@@ -853,8 +853,20 @@ pub fn library_session(app: &Trial, root: PathBuf, interactive: bool) {
                         .map(|f| f.count)
                 })
                 .flatten();
+        let target = (query.area == 4)
+            .then(|| app.get_open_preview().to_string())
+            .filter(|s| !s.is_empty());
         std::thread::spawn(move || {
-            let result = library::reload(&root, &query, loaded, series_total);
+            let mut result = library::reload(&root, &query, loaded, series_total);
+            if let Some(id) = target {
+                while let Ok(page) = &result {
+                    if !page.more || page.items.iter().any(|item| item.id == id) {
+                        break;
+                    }
+                    let limit = page.items.len().saturating_mul(2);
+                    result = library::reload(&root, &query, limit, series_total);
+                }
+            }
             let mut initial = result
                 .as_ref()
                 .map(|p| first_paint(p, limit, &ready))

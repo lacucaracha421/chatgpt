@@ -1307,6 +1307,8 @@ pub fn run(app: &Trial, folder: PathBuf) {
         check_links(app, &folder, &clipboard).await;
         #[cfg(feature = "home-account")]
         check_packs(app, &folder).await;
+        #[cfg(feature="home-account")]
+        check_album(app, &folder).await;
         click(app, 72., 265., Left);
         wait("album", || app.get_cards_open()).await;
         delay(45).await;
@@ -2674,6 +2676,8 @@ async fn check_links(
 async fn check_packs(app: &Trial, folder: &std::path::Path) {
     use crate::home_album::packs;
     app.set_library(true);
+    let before = app.get_allow_asset_edit();
+    app.set_allow_asset_edit(true);
     packs::check_session(app, folder);
     click(app, 72., 265., PointerEventButton::Left);
     wait("pack origin", || app.get_album_open()).await;
@@ -2724,6 +2728,84 @@ async fn check_packs(app: &Trial, folder: &std::path::Path) {
     app.invoke_toggle_privacy();
     app.set_library(false);
     packs::attach(app, None);
+    app.set_allow_asset_edit(before);
     delay(80).await;
     println!("Daily pack, best-last reveal, pending selection, persisted retry and lost reply recovery passed");
+}
+
+#[cfg(feature = "home-account")]
+async fn check_album(app: &Trial, folder: &std::path::Path) {
+    let before = app.get_allow_asset_edit();
+    app.set_library(true);
+    crate::home_album::check_session(app);
+    click(app, 72., 265., PointerEventButton::Left);
+    wait("album approval", || app.get_album_open()).await;
+    app.set_album_origin("https://example.invalid".into());
+    app.invoke_album_request(0);
+    let ui = app.global::<crate::CardIndex>();
+    let act = |op: &str, arg: &str| ui.invoke_act(op.into(), arg.into());
+    let idle = || !app.get_album_loading();
+    wait("album index", idle).await;
+    assert_eq!(
+        app.get_album_rows().row_count(),
+        2,
+        "{}",
+        app.get_album_error()
+    );
+    act("tier", "N");
+    wait("N filter", idle).await;
+    assert_eq!(app.get_album_rows().row_data(0).unwrap().tier, "N");
+    act("tier", "");
+    wait("all tiers", idle).await;
+    act("series", "오후의 도서관");
+    wait("series filter", idle).await;
+    let best = app.get_album_rows().row_data(0).unwrap();
+    assert_eq!(app.get_album_rows().row_count(), 1);
+    assert_eq!(best.tier, "UR");
+    assert_eq!(best.tiers.row_count(), 2);
+    assert_eq!(best.first, "2026.10.21");
+    ui.set_index(0);
+    delay(100).await;
+    act("variant", "N");
+    wait("variant", idle).await;
+    assert_eq!(app.get_album_rows().row_data(0).unwrap().tier, "N");
+    act("variant", "UR");
+    wait("return to UR", idle).await;
+    ui.set_face(1);
+    delay(330).await;
+    capture(app, &folder.join("card-back.jpg"));
+    act("art", "");
+    wait("sharp art", || !ui.get_art_loading()).await;
+    assert_eq!(ui.get_face(), 2);
+    assert!(ui.get_original().size().width > 0);
+    ui.set_face(0);
+    app.set_allow_asset_edit(true);
+    ui.set_confirm(true);
+    delay(340).await;
+    capture(app, &folder.join("card-detail.jpg"));
+    act("move", "");
+    wait("card trash", idle).await;
+    assert_eq!(app.get_album_rows().row_data(0).unwrap().tier, "N");
+    act("switch", "");
+    wait("card trash listing", idle).await;
+    assert!(ui.get_trashed() && app.get_album_rows().row_count() == 1);
+    delay(130).await;
+    capture(app, &folder.join("card-trash.jpg"));
+    ui.set_index(0);
+    delay(80).await;
+    ui.set_confirm(true);
+    act("move", "");
+    wait("restore card", idle).await;
+    assert_eq!(app.get_album_rows().row_count(), 0);
+    act("switch", "");
+    wait("restored listing", idle).await;
+    assert!(app.get_album_rows().iter().any(|r| r.tier == "UR"));
+    app.invoke_toggle_privacy();
+    assert_eq!(app.get_album_rows().row_count(), 0);
+    app.invoke_toggle_privacy();
+    app.set_library(false);
+    app.set_allow_asset_edit(before);
+    crate::home_album::attach(app, None);
+    delay(80).await;
+    println!("Album tiers, series, first draw, art, trash and restore passed");
 }

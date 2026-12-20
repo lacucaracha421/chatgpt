@@ -214,13 +214,61 @@ pub fn pack(db: &Connection, approved: &str, request: PackRequest<'_>) -> Option
     .ok()
 }
 
-pub fn album(db: &Connection, approved: &str, cursor: Option<&str>) -> Option<Value> {
+pub enum AlbumRequest<'a> {
+    Page {
+        cursor: Option<&'a str>,
+        trashed: bool,
+    },
+    Move {
+        character: &'a str,
+        tier: &'a str,
+        trashed: bool,
+    },
+}
+
+pub fn album(db: &Connection, approved: &str, request: AlbumRequest<'_>) -> Option<Value> {
     if album_origin(db)?.as_str() != approved {
         return None;
     }
     let client = crate::cloud::client::CloudClient::new(approved).ok()?;
-    let token = credential::read_cloud_api_token_os().ok()?;
-    client.card_album(cursor, 12, false, token.expose()).ok()
+    let credential = credential::read_cloud_api_token_os().ok()?;
+    let token = credential.expose();
+    match request {
+        AlbumRequest::Page { cursor, trashed } => client.card_album(cursor, 50, trashed, token),
+        AlbumRequest::Move {
+            character,
+            tier,
+            trashed,
+        } => client.card_set_trashed(character, tier, trashed, token),
+    }
+    .ok()
+}
+
+/// Resolve the existing signed card ticket entirely in Rust. Do not send the
+/// account token to the media host or persist URLs or downloaded originals.
+pub fn album_art(db: &Connection, approved: &str, id: &str) -> Option<Vec<u8>> {
+    if album_origin(db)?.as_str() != approved {
+        return None;
+    }
+    let client = crate::cloud::client::CloudClient::new(approved).ok()?;
+    let credential = credential::read_cloud_api_token_os().ok()?;
+    let url = client.card_ticket(id, false, credential.expose()).ok()?;
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .https_only(true)
+        .max_redirects(0)
+        .timeout_global(Some(std::time::Duration::from_secs(20)))
+        .build()
+        .into();
+    let mut response = agent.get(&url).call().ok()?;
+    if response.status().as_u16() != 200 {
+        return None;
+    }
+    response
+        .body_mut()
+        .with_config()
+        .limit(32 * 1024 * 1024)
+        .read_to_vec()
+        .ok()
 }
 
 #[cfg(test)]
