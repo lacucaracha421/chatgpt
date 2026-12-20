@@ -72,6 +72,44 @@ impl MemoEditor {
         Some(bytes)
     }
 
+    pub fn pc_av_preview(
+        &self,
+        path: &str,
+        surface: &str,
+    ) -> Result<(Value, Vec<u8>), &'static str> {
+        let side = serde_json::from_value(json!(surface)).map_err(|_| "표지 위치 확인 필요")?;
+        let preview = self.0.preview_av_artwork(path, side).map_err(message)?;
+        Ok((
+            json!({"surface":surface,"width":preview.width,"height":preview.height,
+            "choice":{"kind":"local","path":preview.path,"sha256":preview.sha256}}),
+            preview.thumbnail_bytes,
+        ))
+    }
+
+    pub(super) fn pc_av_details(&self, id: &str, op: &str, input: Value) -> Reply {
+        if op == "av-details" {
+            return Ok(json!(self.0.get_av_details(id).map_err(message)?));
+        }
+        let request = serde_json::from_value(input).map_err(|_| "작품 정보 확인 필요")?;
+        self.0.save_av_details(id, request).map_err(|e| match e {
+            AvError::Invalid => "입력 길이와 중복된 출연자 확인 필요",
+            other => message(other),
+        })?;
+        Ok(Value::Null)
+    }
+
+    pub(super) fn pc_av_artwork(&self, id: &str, op: &str, input: Value) -> Reply {
+        if op == "av-art" {
+            return Ok(json!(self.0.get_av_cover_set(id).map_err(message)?));
+        }
+        let choices = serde_json::from_value(input).map_err(|_| "표지 선택 확인 필요")?;
+        self.0.apply_av_artwork(id, choices).map_err(|e| match e {
+            AvError::Image => "파일이 바뀌었거나 읽을 수 없습니다. 다시 선택하십시오.",
+            other => message(other),
+        })?;
+        Ok(Value::Null)
+    }
+
     pub(super) fn pc_av_inbox(&self, op: &str, v: Value) -> Reply {
         let db = &self.0;
         if op == "av-works" {

@@ -706,7 +706,7 @@ export component WorkShelf inherits Rectangle {
                 if root.editable && root.category==1: WorkCommand {label:"소장·발매";glyph:"M1 3Q4 1 8 3Q12 1 15 3V14Q12 12 8 14Q4 12 1 14Z M8 3V14";trigger=>{root.command("books");}}
                 if root.editable: Rectangle {height:11px;Rectangle{height:1px;background:Graphite.strong;}}
                 if root.editable: WorkCommand {label:"편집";glyph:"M2 14L3 10L11 2L14 5L6 13Z M9 4L12 7";trigger=>{root.command("info");}}
-                if root.editable: WorkCommand {label:root.category==4 ? "전시" : "표지·전시";glyph:"M1 2H15V12H1Z M8 12V15 M4 15H12 M4 9L7 6L10 9";trigger=>{root.command("presentation");}}
+                if root.editable: WorkCommand {label:"표지·전시";glyph:"M1 2H15V12H1Z M8 12V15 M4 15H12 M4 9L7 6L10 9";trigger=>{root.command("presentation");}}
                 if root.editable && root.category!=4: WorkCommand {label:"외부 연동";glyph:"M6 5L8 3Q12 -1 15 4Q16 6 11 10 M10 11L8 13Q4 17 1 12Q0 10 5 6 M5 11L11 5";trigger=>{root.command("provider");}}
                 if root.editable: WorkCommand {label:"관리";glyph:"M1 5H5 M8 5H15 M1 11H9 M12 11H15 M5 3H8V7H5Z M9 9H12V13H9Z";trigger=>{root.command("more");}}
                 if root.editable: Rectangle {height:11px;Rectangle{height:1px;background:Graphite.strong;}}

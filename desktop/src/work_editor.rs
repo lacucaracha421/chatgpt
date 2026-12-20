@@ -1,5 +1,7 @@
 //! Native work editor. Snapshot a stable work ID and run blocking operations off the UI thread.
 mod av_inbox;
+mod credits;
+mod av_art;
 mod books;
 mod kakao;
 pub(crate) use kakao::check_kakao_selection;
@@ -85,6 +87,8 @@ struct State {
     books: books::Books,
     review: Option<kakao::Review>,
     inbox: Option<av_inbox::Inbox>,
+    artwork: av_art::Artwork,
+    credits: credits::Credits,
     landing: String,
     trash_only: bool,
 }
@@ -212,6 +216,16 @@ impl State {
     fn info(&mut self, ui: &WorkEdit) {
         self.nav(ui, "info");
         let mut fields = vec![field("name", "작품명", &self.work["name"], "필수")];
+        if self.kind() == "av" && !self.safe && !self.id().is_empty() {
+            fields.insert(
+                0,
+                row(
+                    "av-details",
+                    "품번·출연자 편집",
+                    "레이블, 시리즈, 출연 순서, 작품 내 표기",
+                ),
+            );
+        }
         if self.retry.is_object() {
             fields.insert(
                 0,
@@ -267,7 +281,13 @@ impl State {
     }
     fn presentation(&self, ui: &WorkEdit) {
         let mut fields = vec![];
-        if self.kind() != "av" {
+        if self.kind() == "av" {
+            fields.push(row(
+                "av-art",
+                "재킷 이미지",
+                "앞표지, 책등, 뒤표지 파일 선택",
+            ));
+        } else {
             fields.push(row("cover-file", "표지 변경", "이미지 파일에서 선택"));
             if self.kind() != "manga" {
                 fields.push(row("background-file", "배경 변경", "이미지 파일에서 선택"));
@@ -289,17 +309,7 @@ impl State {
                 "연결된 작품 폴더",
             ));
         }
-        show(
-            ui,
-            "presentation",
-            if self.kind() == "av" {
-                "전시"
-            } else {
-                "작품 이미지와 전시"
-            },
-            "",
-            fields,
-        );
+        show(ui, "presentation", "작품 이미지와 전시", "", fields);
     }
     fn save(&self, ui: &WorkEdit) -> Next {
         let name = value(ui, "name");
@@ -372,9 +382,9 @@ impl State {
             let (op, arg) = std::mem::take(&mut self.pending);
             ui.set_discard(false);
             for (i, mut f) in ui.get_items().iter().enumerate() {
-                if f.edit || f.key.starts_with("work:") || page == "range" {
+                if f.edit || f.key.starts_with("work:") || page == "range" || page == "av-art" {
                     f.value = f.original.clone();
-                    f.marked = f.initial;
+                    f.marked = page != "av-art" && f.initial;
                     ui.get_items().set_row_data(i, f);
                 }
             }
@@ -396,6 +406,7 @@ impl State {
             && ui.get_items().iter().any(|f| {
                 f.edit && f.key != "query" && f.original != f.value
                     || (f.key.starts_with("work:") || page == "range") && f.marked != f.initial
+                    || page == "av-art" && f.marked
             })
         {
             self.pending = (op.into(), arg.into());
@@ -512,6 +523,26 @@ impl State {
             ui.set_docked(false);
             return self.favorite_index(&ui);
         }
+        if page == "av-art" && self.kind() == "av" && !self.safe && op != "tab" {
+            if op == "back" {
+                self.artwork = Default::default();
+                self.presentation(&ui);
+                return Ok(None);
+            }
+            return self.artwork.action(&ui, op, arg);
+        }
+        if matches!(page.as_str(), "av-credits" | "av-person")
+            && self.kind() == "av"
+            && !self.safe
+            && op != "tab"
+        {
+            if page == "av-credits" && op == "back" {
+                self.credits = Default::default();
+                self.info(&ui);
+                return Ok(None);
+            }
+            return self.credits.action(&ui, op, arg);
+        }
         if op == "back" && page == "favorite-cover" {
             return self.favorite_profile(&ui);
         }
@@ -589,6 +620,12 @@ impl State {
         }
         if page == "info" || page == "presentation" {
             return match (op, arg) {
+                ("pick", "av-art") if self.kind() == "av" && !self.safe => {
+                    call("av-art", Value::Null)
+                }
+                ("pick", "av-details") if self.kind() == "av" && !self.safe => {
+                    call("av-details", Value::Null)
+                }
                 ("pick", "cover-file" | "background-file") => {
                     let Some(path) = rfd::FileDialog::new()
                         .add_filter("이미지", &["png", "jpg", "jpeg", "webp"])
@@ -730,6 +767,28 @@ impl State {
                 self.books.loaded(ui, op, v);
                 Ok(None)
             }
+            "av-art-save" => {
+                self.saved = true;
+                self.artwork = Default::default();
+                self.presentation(ui);
+                ui.set_notice("재킷 저장 완료".into());
+                Ok(None)
+            }
+            "av-details" => {
+                self.credits.open(ui, v);
+                Ok(None)
+            }
+            "av-people" => {
+                self.credits.search(ui, v);
+                Ok(None)
+            }
+            "av-details-save" => {
+                self.saved = true;
+                self.credits = Default::default();
+                self.info(ui);
+                ui.set_notice("품번·출연자 저장 완료".into());
+                Ok(None)
+            }
             "local-image" => {
                 self.saved = true;
                 ui.set_notice("이미지 변경 완료".into());
@@ -765,6 +824,10 @@ impl Session {
             Ok(Some(req)) => req,
         };
         ui.set_busy(true);
+        if op == "av-art" || op == "av-file" {
+            self.av_artwork(app, op, data);
+            return;
+        }
         if op == "av-jacket" {
             self.load_jacket(app, data);
             return;
@@ -857,6 +920,20 @@ pub(crate) fn attach(app: &Trial, library: Rc<Library>) {
                             && matches!(arg.as_str(), "assets" | "favorites")))
         {
             return;
+        }
+        if op == "pick" && ui.get_page() == "av-art" {
+            if let Some(face) = arg.strip_prefix("file:") {
+                if let Some(path) = rfd::FileDialog::new()
+                    .add_filter("이미지", &["jpg", "jpeg", "png", "webp"])
+                    .pick_file()
+                {
+                    ui.invoke_act(
+                        "av-file".into(),
+                        format!("{face}:{}", path.display()).into(),
+                    );
+                }
+                return;
+            }
         }
         if ui.get_page() == "new" && matches!(op.as_str(), "typed" | "suggest" | "manual") {
             if op == "manual" {

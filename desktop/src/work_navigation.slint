@@ -56,7 +56,7 @@ export component WorkNavigation inherits Rectangle {
             trigger=>{root.choose("info");}
         }
         Action {
-            label:root.av ? "전시" : "표지·전시"; icon:"M1 2H15V12H1Z M8 12V15 M4 15H12 M4 9L7 6L10 9";
+            label:"표지·전시"; icon:"M1 2H15V12H1Z M8 12V15 M4 15H12 M4 9L7 6L10 9";
             active:root.current=="presentation";enabled:root.available;
             trigger=>{root.choose("presentation");}
         }

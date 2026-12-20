@@ -335,6 +335,8 @@ pub(super) async fn work_editor_check(app: &Trial, folder: &std::path::Path) {
         .any(|r| r.key == "description" && r.value == "자료 정리"));
     act("close", "");
     check_av_inbox(app, folder, &db, &av_id).await;
+    check_av_artwork(app, folder, &db, &av_id).await;
+    check_av_credits(app, folder, &db, &av_id).await;
     app.invoke_navigate_back();
     println!("AV-only manual registration and reopening passed");
     println!(
@@ -611,4 +613,141 @@ async fn check_av_inbox(
     })
     .await;
     println!("Selected metadata, existing genres, credit reuse, new and existing AV works passed");
+}
+
+async fn check_av_artwork(
+    app: &Trial,
+    folder: &std::path::Path,
+    db: &rusqlite::Connection,
+    id: &str,
+) {
+    let ui = app.global::<crate::WorkEdit>();
+    let act = |op: &str, arg: &str| ui.invoke_act(op.into(), arg.into());
+    let ready = || !ui.get_busy();
+    let selected = || {
+        let mut stmt=db.prepare("SELECT kind,id FROM collection_work_artworks WHERE collection_id=?1 AND selected=1 ORDER BY kind").unwrap();
+        let ids = stmt
+            .query_map([id], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        ids
+    };
+    let preserved = selected();
+    act("open", id);
+    wait_for(app, "AV editor", ready).await;
+    act("tab", "presentation");
+    assert!(ui.get_items().iter().any(|e| e.key == "av-art"));
+    act("pick", "av-art");
+    wait_for(app, "selected artwork", ready).await;
+    assert_eq!(ui.get_page(), "av-art", "{}", ui.get_notice());
+    let preview = |pos: usize| ui.get_items().row_data(pos).unwrap().art.size().width;
+    assert!(preview(0) > 0 && preview(1) > 0 && preview(2) == 0);
+    act("pick", "clear:spine");
+    assert_eq!(preview(1), 0);
+    act("pick", "keep:spine");
+    assert!(preview(1) > 0);
+    let path = folder.join("local-back.png");
+    let arg = format!("back:{}", path.display());
+    image::RgbImage::from_pixel(300, 448, image::Rgb([182u8, 115, 46]))
+        .save(&path)
+        .unwrap();
+    act("av-file", &arg);
+    wait_for(app, "local face preview", ready).await;
+    assert!(preview(2) > 0, "{}", ui.get_notice());
+    image::RgbImage::from_pixel(320, 448, image::Rgb([191u8, 98, 65]))
+        .save(&path)
+        .unwrap();
+    act("submit", "");
+    wait_for(app, "changed preview refused", ready).await;
+    assert_eq!(ui.get_page(), "av-art");
+    assert_eq!(selected(), preserved);
+    act("av-file", &arg);
+    wait_for(app, "new preview", ready).await;
+    capture(app, &folder.join("av-artwork.jpg"));
+    act("submit", "");
+    wait_for(app, "selected artwork save", ready).await;
+    assert_eq!(ui.get_page(), "presentation", "{}", ui.get_notice());
+    let after = selected();
+    assert_eq!(after[0].0, "back");
+    assert_eq!(&after[1..], preserved.as_slice());
+    act("pick", "av-art");
+    wait_for(app, "reopen artwork", ready).await;
+    assert!(preview(2) > 0 && ui.get_items().iter().all(|e| !e.marked));
+    act("back", "");
+    act("close", "");
+    wait_for(app, "shelf after art save", || !app.get_works_loading()).await;
+    println!("AV file preview, content change refusal, per-face save and reopening passed");
+}
+
+async fn check_av_credits(
+    app: &Trial,
+    folder: &std::path::Path,
+    db: &rusqlite::Connection,
+    id: &str,
+) {
+    let ui = app.global::<crate::WorkEdit>();
+    let act = |op: &str, arg: &str| ui.invoke_act(op.into(), arg.into());
+    let ready = || !ui.get_busy();
+    let set = |key: &str, v: &str| {
+        let (index, mut f) = ui
+            .get_items()
+            .iter()
+            .enumerate()
+            .find(|(_, f)| f.key == key)
+            .unwrap();
+        f.value = v.into();
+        ui.get_items().set_row_data(index, f);
+    };
+    let person:String=db.query_row("SELECT person_id FROM collection_person_relations WHERE role='performer' AND collection_id=?1",[id],|r|r.get(0)).unwrap();
+    act("open", id);
+    wait_for(app, "AV work", ready).await;
+    act("pick", "av-details");
+    wait_for(app, "current AV data", ready).await;
+    assert_eq!(ui.get_page(), "av-credits", "{}", ui.get_notice());
+    set("productCode", "TEST-102");
+    set("label", "기록실");
+    set("series", "계절");
+    act("pick", "unlink:0");
+    act("pick", "work:people");
+    set("query", "푸른");
+    act("submit", "");
+    wait_for(app, "find linked performer", ready).await;
+    let hit = format!("existing:{person}");
+    assert!(ui.get_items().iter().any(|f| f.key == hit.as_str()));
+    act("pick", &hit);
+    set("credit:0", "하늘 역");
+    act("pick", "work:people");
+    set("query", "유리");
+    act("pick", "add");
+    act("pick", "up:1");
+    assert!(ui
+        .get_items()
+        .iter()
+        .any(|f| f.key == "credit:1" && f.value == "하늘 역"));
+    capture(app, &folder.join("av-credits.jpg"));
+    act("submit", "");
+    wait_for(app, "AV details save", ready).await;
+    assert_eq!(ui.get_page(), "info", "{}", ui.get_notice());
+    let count:i64=db.query_row("SELECT COUNT(*) FROM collection_av_details d JOIN collection_person_relations r
+        ON d.collection_id=r.collection_id JOIN collection_people p ON p.id=r.person_id
+        WHERE d.collection_id=?1 AND d.product_code='TEST-102' AND d.label='기록실' AND d.series='계절' AND r.role='performer'
+        AND ((r.sort_order=0 AND p.display_name='유리') OR (r.sort_order=1 AND r.person_id=?2 AND r.credit_name='하늘 역' AND p.display_name='푸른 하늘'))",
+        rusqlite::params![id,person],|r|r.get(0)).unwrap();
+    assert_eq!(count, 2);
+    let other:i64=db.query_row("SELECT COUNT(*) FROM collection_person_relations WHERE collection_id<>?1 AND person_id=?2 AND credit_name='하늘'",
+        rusqlite::params![id,person],|r|r.get(0)).unwrap();
+    assert_eq!(other, 1);
+    act("pick", "av-details");
+    wait_for(app, "AV details reopened", ready).await;
+    assert!(ui
+        .get_items()
+        .iter()
+        .any(|f| f.key == "credit:1" && f.value == "하늘 역"));
+    act("back", "");
+    act("close", "");
+    wait_for(app, "shelf after credit save", || !app.get_works_loading()).await;
+    println!("AV code, label, series, performer reuse, order and independent credit names passed");
 }

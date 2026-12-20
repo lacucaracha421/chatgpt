@@ -45,7 +45,7 @@ fn cropped(p: &Pixels, rect: &Value) -> Option<Pixels> {
     Some(out)
 }
 
-fn display(p: &Value) -> (&str, &str) {
+pub(crate) fn display(p: &Value) -> (&str, &str) {
     let name = text(&p["displayName"]);
     let roman = [
         text(&p["stashdbProfile"]["name"]),

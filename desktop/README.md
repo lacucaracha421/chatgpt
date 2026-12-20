@@ -500,7 +500,14 @@ one pixel at a time. Choose which faces to keep, use or remove. Confirm the summ
 to apply. The PC check uses generated inbox rows and color charts offline.
 
 On the AV shelf, 추가 registers a title and optional note without searching
-an external provider. 배우 stays available beside it.
+an external provider. 배우 stays available beside it. Use 표지·전시 →
+재킷 이미지 to preview JPEG, PNG or WebP files for individual faces.
+Saving rechecks the file contents and the work revision. 선택 해제 clears
+the selected face without deleting the original image. In 작품 정보,
+choose 품번·출연자 편집 to update the code, label and series or edit credits.
+Search for an existing performer or add one, reorder the credits and edit
+the name shown on this work only. Existing director credits stay editable.
+New credits are for performers only, matching the Tauri panel.
 
 Open 내 기록 in an existing work to update the play, viewing or collecting
 status. A game can also record its owned device separately from the release

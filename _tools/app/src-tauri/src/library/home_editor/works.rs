@@ -126,6 +126,8 @@ impl MemoEditor {
             "showcase" => Ok(json!(db
                 .set_collection_showcase(id, input.as_bool().ok_or("전시 상태 확인 필요")?)
                 .map_err(failure)?)),
+            "av-details" | "av-details-save" => self.pc_av_details(id, op, input),
+            "av-art" | "av-art-save" => self.pc_av_artwork(id, op, input),
             "av-inbox" | "av-change" | "av-candidate" | "av-works" | "av-target" | "av-apply"
             | "av-people" => self.pc_av_inbox(op, input),
             "review-list" | "review-change" => self.pc_kakao_review(op, id, input),
