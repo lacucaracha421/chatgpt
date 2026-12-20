@@ -399,6 +399,15 @@ Quick and day memos save through the original encrypted store after
 survives tab changes. 임시 메모 returns to the separate scratch drafts.
 F8 hides the data. An unsaved form stays masked until you return with F8.
 
+If 메모 cannot open a vault on an edit-enabled PC, 메모 암호화 설정
+can retry the device credential store or register an existing 64-digit
+recovery key. For a new vault, confirm separate storage before registration.
+In 메모 관리 choose 복구키와 QR 보기. The mobile QR encodes only the recovery
+key. An existing device PIN is required when its session is locked.
+Back, F8, minimizing and a five-minute timeout hide the key and QR.
+The copy action attempts to clear its own clipboard entry after 30 seconds.
+The desktop check uses an isolated test response and a private clipboard.
+
 In 메모, search by text or filter by label, pin, archive or trash. Choose
 새 메모 to write or switch to 할 일. Save explicitly or go back to save.
 The list excludes secret and concealed notes and calendar storage rows.

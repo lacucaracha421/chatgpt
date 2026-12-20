@@ -1312,6 +1312,8 @@ pub fn run(app: &Trial, folder: PathBuf) {
         app.set_library(false);
         #[cfg(feature = "home-account")]
         check_links(app, &folder, &clipboard).await;
+        #[cfg(feature="home-account")]
+        check_vault(app,&folder,&clipboard).await;
         #[cfg(feature = "home-account")]
         check_packs(app, &folder).await;
         #[cfg(feature="home-account")]
@@ -2850,4 +2852,57 @@ async fn check_album(app: &Trial, folder: &std::path::Path) {
     crate::home_album::attach(app, None);
     delay(80).await;
     println!("Album tiers, series, first draw, art, trash and restore passed");
+}
+
+#[cfg(feature = "home-account")]
+async fn check_vault(
+    app: &Trial,
+    folder: &std::path::Path,
+    clipboard: &std::cell::RefCell<String>,
+) {
+    let ui = app.global::<crate::Vault>();
+    let b = app.global::<crate::Board>();
+    app.invoke_show_board();
+    wait("demo notebook", || b.get_ready() && !b.get_busy()).await;
+    crate::home::vault::check_access(app);
+    let act = |op: &str| ui.invoke_action(op.into());
+    let done = || !ui.get_busy();
+    act("setup");
+    assert_eq!(ui.get_page(), "setup");
+    delay(80).await;
+    capture(app, &folder.join("notes-setup.jpg"));
+    act("new");
+    wait("generate disposable key", done).await;
+    assert_eq!(ui.get_recovery().len(), 64);
+    assert!(ui.get_qr().size().width > 0 && !ui.get_confirmed());
+    act("submit");
+    assert_eq!(ui.get_page(), "generated");
+    assert!(!ui.get_notice().is_empty());
+    ui.set_confirmed(true);
+    act("submit");
+    wait("confirm key storage", done).await;
+    assert!(ui.get_recovery().is_empty() && ui.get_qr().size().width == 0);
+    act("manage");
+    act("reveal");
+    wait("require device PIN", done).await;
+    assert_eq!(ui.get_page(), "reveal-pin");
+    assert!(ui.get_recovery().is_empty());
+    delay(60).await;
+    capture(app, &folder.join("notes-pin.jpg"));
+    ui.set_pin("6735".into());
+    act("submit");
+    wait("reveal disposable recovery QR", done).await;
+    assert!(ui.get_pin().is_empty() && ui.get_qr().size().width > 0);
+    act("copy");
+    assert!(clipboard.borrow().as_str() == ui.get_recovery().as_str());
+    clipboard.borrow_mut().clear();
+    app.invoke_navigate_back();
+    assert!(
+        ui.get_recovery().is_empty() && ui.get_qr().size().width == 0 && ui.get_page() == "manage"
+    );
+    app.invoke_navigate_back();
+    assert!(ui.get_page().is_empty());
+    b.invoke_back();
+    assert!(!app.get_board_open() && app.get_home_open());
+    println!("Recovery setup, storage confirmation, gated QR and clearing on Back passed");
 }

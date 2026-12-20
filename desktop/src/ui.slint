@@ -4,6 +4,8 @@ export { Automation, RecognitionRow, VerdictRow, RefreshTask, BroadFallbackRow }
 import { MangaReader } from "reader.slint";
 import { Comics, ComicTile, ComicLink, ReviewPair, ReviewTitle, CatalogReview, MangaLink, MangaRecovery, MangaBrowser, MangaPopup, ComicIndex } from "comics.slint";
 export { Comics, ComicTile, ComicLink, ReviewPair, ReviewTitle, MangaLink }
+import { Vault, VaultPanel } from "vault.slint";
+export {Vault}
 import {LinkVault, WebLink, LinkShelf} from "link_vault.slint";
 export {LinkVault, WebLink}
 import {Board, NoteTitle} from "board_state.slint";
@@ -1038,7 +1040,7 @@ export component Trial inherits Window {
     callback sync-audio();
     changed paused => { sync-audio(); }
     changed sound-on => { sync-audio(); }
-    changed minimized => { if (self.minimized) { cancel-peek(); if (video || drop-video || pick-mode > 0) { paused = true; } } }
+    changed minimized => { if (self.minimized) { Vault.reset(); cancel-peek(); if (video || drop-video || pick-mode > 0) { paused = true; } } }
     in property <image> video-frame;
     in property <int> frame-number;
     in property <int> probe-step;
@@ -1183,6 +1185,7 @@ export component Trial inherits Window {
         private-mode = !private-mode;
         if Archive.opened && !private-mode {Archive.request("load",-1,"");}
         if board-open && private-mode {
+            Vault.reset();
             Board.confirm = false;
             if !Board.dirty && !Board.busy {
                 lock-board();
@@ -1507,6 +1510,7 @@ export component Trial inherits Window {
             if root.board-open {
                 if root.private-mode {return accept;}
                 if event.text == Key.Escape {root.navigate-back(); return accept;}
+                if Vault.page!="" {return Vault.key(event);}
                 if Board.confirm || Board.busy {return accept;}
                 if LinkVault.opened {
                     if event.modifiers.control && (event.text == "v" || event.text == "V") {LinkVault.act("paste","");}
@@ -2518,8 +2522,12 @@ export component Trial inherits Window {
                 horizontal-alignment: center; color: Graphite.secondary; font-size: Graphite.body;
             }
             if !Board.busy: Action {
-                y: parent.height / 2; width: 100px; height: Graphite.row-height;
+                y: parent.height / 2; width: 124px; height: Graphite.row-height;
                 label: "다시 열기"; active: true; trigger => {root.load-board();}
+            }
+            if !Board.busy && root.library && root.allow-memo-edit: Action {
+                y:parent.height / 2 + 46px;width:188px;height:Graphite.row-height;
+                label:"메모 암호화 설정";trigger=>{Vault.action("setup");}
             }
         }
         for value[i] in ["창 최소화",root.maximized ? "이전 크기로" : "창 최대화","창 닫기"]: Action {
@@ -2810,6 +2818,7 @@ export component Trial inherits Window {
             Action { x: 282px; y: 85px; width: 90px; height: Graphite.row-height; active: true; label: "저장"; trigger => {root.resolve-board(true);} }
         }
     }
+    if root.board-open && !root.private-mode && Vault.page!="": VaultPanel {}
     if root.more-menu && !root.private-mode: CleanupMenu {
         rail:sidebar.width;
         select(page)=>{if page==6 {root.show-settings();} else {root.show-cleanup(page);}}

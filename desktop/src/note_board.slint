@@ -1,4 +1,5 @@
 import { Action } from "controls.slint";
+import {Vault} from "vault.slint";
 import { Graphite } from "graphite.slint";
 import { Board } from "board_state.slint";
 import { FinanceView } from "finance.slint";
@@ -60,8 +61,14 @@ export component NoteIndex inherits Rectangle {
         x: 20px; y: 3px; height: 20px; text: "메모"; color: Graphite.muted;
         vertical-alignment: center; font-size: Graphite.caption; font-weight: 600;
     }
+    if Vault.available && Board.writable: NoteButton {
+        x:8px;y:parent.height - Graphite.row-step - 6px;width:parent.width - 16px;
+        label:"메모 관리";enabled:NoteUI.browsing && !Board.dirty;
+        icon:"M4 7V5A4 4 0 0 1 12 5V7 M2 7H14V15H2Z M8 10V12";
+        trigger=>{Vault.action("manage");}
+    }
     Flickable {
-        x: 0px; y: 28px; width: parent.width; height: max(0px,parent.height - 28px);
+        x: 0px; y: 28px; width: parent.width; height: max(0px,parent.height - 28px - (Vault.available && Board.writable ? Graphite.row-step + 12px : 0px));
         content-width: self.width; content-height: max(self.height,NoteUI.scopes.length * Graphite.row-step + 38px);
         if NoteUI.scopes.length > 4: Text {
             x: 20px; y: 4 * Graphite.row-step + 10px; height: 20px;

@@ -18,6 +18,7 @@ mod recovery;
 mod releases;
 mod organizer;
 mod inbox;
+mod vault;
 pub use inbox::IdleInbox;
 mod style;
 mod media_tools;

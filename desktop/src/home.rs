@@ -22,6 +22,8 @@ use std::{
 pub(crate) mod board;
 mod editor;
 mod plan;
+#[cfg(feature = "home-account")]
+pub(crate) mod vault;
 
 type Dates = BTreeMap<NaiveDate, i32>;
 type Covers = Vec<(String, String, slint::SharedPixelBuffer<slint::Rgb8Pixel>)>;

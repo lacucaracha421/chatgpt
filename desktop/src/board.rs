@@ -284,6 +284,7 @@ fn leave(app: &Trial, target: i32) {
 }
 
 pub(super) fn clear(app: &Trial) {
+    app.global::<crate::Vault>().invoke_reset();
     app.global::<crate::LinkVault>().invoke_reset();
     app.global::<Board>().set_requested_note(Default::default());
     note_board::clear(app);
@@ -301,6 +302,8 @@ pub(super) fn clear(app: &Trial) {
 
 pub(super) fn attach(app: &Trial, state: &Shared) {
     crate::link_vault::attach(app, state.borrow().board.links.clone());
+    #[cfg(feature = "home-account")]
+    super::vault::attach(app, state);
     finance::attach(app);
     note_board::attach(app);
     let b = app.global::<Board>();
@@ -357,6 +360,14 @@ pub(super) fn attach(app: &Trial, state: &Shared) {
     let (weak, s) = (app.as_weak(), state.clone());
     app.on_board_navigate(move |target| {
         let app = weak.unwrap();
+        let vault = app.global::<crate::Vault>();
+        if !vault.get_page().is_empty() {
+            if target == -1 {
+                vault.invoke_action("back".into());
+                return;
+            }
+            vault.invoke_reset();
+        }
         let b = app.global::<Board>();
         if b.get_busy() {
             if s.borrow().board.saving {
