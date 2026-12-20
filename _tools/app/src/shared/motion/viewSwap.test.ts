@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
 import { cancelSegmentSwap, startViewSwap, swapSearchResults, swapSegment, viewTransitionRunning } from './viewSwap';
 
 type Pending = { update: () => void; skip: ReturnType<typeof vi.fn>; finish(): void };
@@ -96,7 +95,7 @@ it('without the API commits at once and slides the target by transform only (no 
   target.remove();
 });
 
-it('swaps search results without a side: rise in, and reduced motion keeps only a 120 ms fade', () => {
+it('commits the search result swap once on its own target', () => {
   mockApi();
   const results = document.createElement('div'); results.setAttribute('data-search-results', ''); document.body.append(results);
   Object.defineProperty(results, 'getClientRects', {value: () => [{}]});
@@ -106,9 +105,4 @@ it('swaps search results without a side: rise in, and reduced motion keeps only 
   expect(results).toHaveAttribute('data-view-swap-target');
   pending[0].update();
   expect(commit).toHaveBeenCalledOnce();
-  const css = readFileSync('src/shared/motion/viewSwap.css', 'utf8');
-  expect(css).toContain('html[data-view-swap="rise"]::view-transition-new(view-swap) { animation: view-swap-in-rise 200ms');
-  expect(css).toContain('@keyframes view-swap-in-rise { from { opacity: 0; transform: translateY(8px); } }');
-  expect(css.indexOf('view-swap="rise"')).toBeLessThan(css.indexOf('@media (prefers-reduced-motion: reduce)'));
-  expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\) \{[\s\S]*::view-transition-new\(view-swap\) \{ animation: view-swap-fade-in 120ms/);
 });

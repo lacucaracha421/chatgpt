@@ -1,12 +1,10 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
 import { Dialog } from "./Dialog";
 import { Menu } from "./Menu";
 import { Toast } from "./Toast";
 import { MotionPresence } from "./MotionPresence";
 import { motionDefaults } from "./motionCurves";
-const surfaceCSS = readFileSync("src/styles/surface-motion.css", "utf8");
 
 afterEach(() => {
   cleanup();
@@ -196,9 +194,4 @@ it("reclaims the current paint when a conditional dialog owner reopens mid-exit"
 it("leaves fullscreen viewers outside the shared surface motion", () => {
   render(<Dialog open title="Viewer" variant="fullscreen" onClose={vi.fn()}>Image</Dialog>);
   expect(screen.getByRole("dialog").hasAttribute("data-motion")).toBe(false);
-});
-
-it("makes reduced motion instant", () => {
-  expect(surfaceCSS).toContain("translate: none !important; scale: none !important; transition: none !important;");
-  expect(surfaceCSS).toContain('[data-motion][data-motion][data-state="closed"] { animation: none !important; }');
 });

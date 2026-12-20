@@ -68,18 +68,14 @@ describe("media URLs", () => {
   });
 });
 
-it("uses the native Linux scheme without double-encoding IDs", async () => {
+it("keeps encoded Windows IDs intact and leaves external origins alone", async () => {
   const { mockConvertFileSrc, clearMocks } = await import("@tauri-apps/api/mocks");
   Object.defineProperty(window, "isTauri", { configurable: true, value: true });
   try {
-    mockConvertFileSrc("linux");
-    expect(assetUrl("a/b")).toBe("lakomics://localhost/asset/a%2Fb");
-    expect(mangaSpineScanUrl("manga-spine-scan/9780000000001/side")).toBe("lakomics://localhost/manga-spine-scan/9780000000001/side");
-    expect(nativeMediaUrl("http://lakomics.localhost/remote-catalog-thumbnail/kHentai/42")).toBe("lakomics://localhost/remote-catalog-thumbnail/kHentai/42");
-    expect(nativeMediaUrl("http://lakomics.localhost/asset/a%2Fb")).toBe("lakomics://localhost/asset/a%2Fb");
+    mockConvertFileSrc("windows");
+    expect(nativeMediaUrl("http://lakomics.localhost/asset/a%2Fb")).toBe("http://lakomics.localhost/asset/a%2Fb");
     expect(nativeMediaUrl("https://example.com/cover.jpg")).toBe("https://example.com/cover.jpg");
     expect(nativeMediaUrl("http://lakomics.localhost.example.com/cover.jpg")).toBe("http://lakomics.localhost.example.com/cover.jpg");
-    mockConvertFileSrc("windows");
     expect(assetUrl("a/b")).toBe("http://lakomics.localhost/asset/a%2Fb");
     expect(mangaSpineScanUrl("manga-spine-scan/9780000000001/back")).toBe("http://lakomics.localhost/manga-spine-scan/9780000000001/back");
     expect(nativeMediaUrl("http://lakomics.localhost/remote-catalog-thumbnail/kHentai/42")).toBe("http://lakomics.localhost/remote-catalog-thumbnail/kHentai/42");

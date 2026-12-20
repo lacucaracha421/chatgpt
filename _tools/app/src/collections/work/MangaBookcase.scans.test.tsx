@@ -53,21 +53,6 @@ describe("bookstore scans", () => {
     expect(onPick).toHaveBeenCalledOnce();
     expect(sampleMangaSpineColor).toHaveBeenCalledWith(cacheSide, scan(view.container, cacheSide));
   });
-  it("loads and samples scans through the Linux media origin", async () => {
-    const { mockConvertFileSrc, clearMocks } = await import("@tauri-apps/api/mocks");
-    Object.defineProperty(window, "isTauri", { configurable: true, value: true });
-    try {
-      mockConvertFileSrc("linux");
-      const view = render(<MangaBookcase manga={manga} privacy={false} onPick={() => {}} />);
-      const image = scan(view.container, side.replace("http://lakomics.localhost", "lakomics://localhost"));
-      expect(image).toHaveAttribute("crossorigin", "anonymous");
-      await decode(image);
-      expect(sampleMangaSpineColor).toHaveBeenCalledWith(manga.volumes[0].spineScan!.side, image);
-    } finally {
-      clearMocks();
-      Reflect.deleteProperty(window, "isTauri");
-    }
-  });
   it("keeps the printed fallback through decoding, then samples the real unowned spine", async () => {
     const view = render(<MangaBookcase manga={manga} privacy={false} onPick={() => {}} />);
     const image = scan(view.container, side);

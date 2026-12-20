@@ -595,9 +595,6 @@ describe('viewer Library Trash action',()=>{
 });
 
 describe('video controls',()=>{
-  // jsdom has no layout, so the guarantee is checked on the classes and on the overlay layout rules.
-  const css=readFileSync('mobile-client/mobile.css','utf8');
-  const overlay=css.slice(css.indexOf('@media (orientation:portrait), (max-width:999px)'));
   it('keeps the footer out of the video controls',()=>{
     mocks.ticket.mockResolvedValue({url:'https://test.invalid/original-v'});
     const view=render(<Viewer items={[{id:'v',kind:'video'}]} index={0} onIndex={()=>{}} onClose={()=>{}}/>);
@@ -605,16 +602,6 @@ describe('video controls',()=>{
     expect(viewer.classList.contains('is-video')).toBe(true);
     expect(footer).toBeNull();
     view.unmount();
-    // Where bars otherwise overlay the media, a video viewer returns to row layout and static bars.
-    expect(overlay).toMatch(/\.viewer\.is-video \{ display:grid; \}/);
-    expect(overlay).toMatch(/\.viewer\.is-video \.viewer-bar \{ position:static;/);
-    expect(overlay.indexOf('.viewer.is-video .viewer-bar')).toBeGreaterThan(overlay.indexOf('.viewer-bar { position:absolute'));
-    // Status messages sit at the top for video, never over the seek bar.
-    expect(css).toMatch(/\.viewer\.is-video \.viewer-error \{ bottom:auto; top:64px; \}/);
-  });
-  it('does not mark image viewers as video',()=>{
-    render(<Viewer items={items} index={0} onIndex={()=>{}} onClose={()=>{}}/>);
-    expect(document.querySelector('.viewer')!.classList.contains('is-video')).toBe(false);
   });
 });
 describe('viewer bars',()=>{

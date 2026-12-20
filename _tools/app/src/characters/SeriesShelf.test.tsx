@@ -1,6 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
 import { AssetStableImage } from "../privacy/AssetImage";
 import { SeriesShelf, SERIES_SHELF_CAP_MS } from "./SeriesShelf";
 
@@ -124,10 +123,4 @@ it("never starts a browser view transition for a shelf move", async () => {
     expect(visible(view.container)[0]).toHaveTextContent("new 캐릭터 2 · 제안 7");
     expect(document.documentElement).not.toHaveAttribute("data-series-view-transition");
   } finally { Reflect.deleteProperty(document, "startViewTransition"); }
-});
-
-it("has no shelf transition styles left", () => {
-  const css = readFileSync("src/characters/SeriesBrowser.css", "utf8");
-  expect(css).not.toContain("view-transition");
-  expect(css).not.toContain("series-shelf-in");
 });

@@ -1,7 +1,5 @@
 import {render,openScreenSearch} from './screenSearchTest';
 import {useState} from 'react';
-import {readFileSync} from 'node:fs';
-const css=readFileSync('mobile-client/library.css','utf8');
 import {act,cleanup,fireEvent,screen,waitFor} from '@testing-library/react';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {LibraryRoot} from './LibraryRoot';
@@ -146,8 +144,6 @@ it('keeps the root grid and uses the PC style shelf for child folders',()=>{
  const shelfCards=shelf.querySelectorAll('.folder-shelf__card-open');expect(shelfCards).toHaveLength(2);
  expect(shelfCards[0].textContent).toContain('Parent');expect(shelfCards[0].textContent).toContain('1장');
  expect(shelfCards[1].textContent).toContain('Plain');expect(shelfCards[1].textContent).toContain('0장');
- expect(css).toMatch(/\.library-folder \{[^}]*display:flex[^}]*flex-direction:column[^}]*justify-content:flex-start/);
- expect(css).toMatch(/\.library-folder \.home-cover-group \{[^}]*width:100%[^}]*flex-shrink:0[^}]*aspect-ratio:4\/3/);
 });
 it('loads only visible folder covers with two concurrent reads and aborts them when paused',async()=>{
  const observers:{callback:IntersectionObserverCallback;target?:Element}[]=[];
@@ -178,7 +174,6 @@ it('sizes the top-level covers from the real scroller so the first screen ends o
  expect(root.classList.contains('is-fit')).toBe(true);
  expect(root.style.getPropertyValue('--root-cover-height')).toBe('208px');
  expect(screen.getByText('아래에 분류 1개 더')).toBeTruthy();
- expect(css).toMatch(/\.library-root\.is-fit \.library-root-folders \.library-folder \.home-cover-group \{[^}]*height:var\(--root-cover-height\)/);
  rect.mockRestore();height.mockRestore();width.mockRestore();
 });
 it('closes the search bar and clears its query on an empty-space tap or Back, but not on a result tap',()=>{

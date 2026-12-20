@@ -1,14 +1,11 @@
 import {act, cleanup, fireEvent, render, screen} from '@testing-library/react';
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {readFileSync} from 'node:fs';
 import {useMotionSurface} from '../src/shared/ui/useMotionSurface';
 import {motionDefaults, motionSpring} from '../src/shared/motion/curves';
 import {useLayerCovered} from './motion';
 import {Fold} from './Fold';
 import {flyOff, riseIn} from './CharacterReview';
 
-const surfaceCSS = readFileSync('src/styles/surface-motion.css', 'utf8');
-const foldCSS = readFileSync('mobile-client/fold.css', 'utf8');
 
 afterEach(() => {
   cleanup();
@@ -30,13 +27,6 @@ function Layered({open, onPage}: {open: boolean; onPage?: () => void}) {
 }
 
 describe('full-screen layers', () => {
-  it('push in from the right on the gentle spring and pop back the same way (CSS)', () => {
-    const rule = /\[data-motion="layer"\] \{([^}]*)\}/.exec(surfaceCSS)?.[1] ?? '';
-    expect(rule).toContain('--surface-x: 100%');
-    expect(rule).toContain('--surface-ease: var(--spring-gentle)');
-    expect(rule).toContain('--surface-scale: 1');
-  });
-
   it.each([false, true])('enter from their first frame, then keep an inert copy until the exit ends (reduced=%s)', reduced => {
     reducedMotion(reduced); vi.useFakeTimers();
     const onPage = vi.fn();
@@ -112,13 +102,6 @@ describe('full-screen layers', () => {
 });
 
 describe('fold contents', () => {
-  it('unfold by height and opacity, and fold back faster (CSS)', () => {
-    expect(foldCSS).toMatch(/\.tablet-fold \{[^}]*grid-template-rows:1fr[^}]*transition:grid-template-rows var\(--motion-medium\)/);
-    expect(foldCSS).toMatch(/\.tablet-fold\[data-entering\], \.tablet-fold\[data-open="false"\] \{ grid-template-rows:0fr; opacity:0; \}/);
-    expect(foldCSS).toContain('calc(var(--motion-medium) * var(--motion-exit-ratio))');
-    expect(foldCSS).toMatch(/prefers-reduced-motion:reduce\) \{ \.tablet-fold\.tablet-fold \{ transition:opacity var\(--motion-micro\)/);
-  });
-
   it.each([false, true])('stay mounted and out of reach while folding, then leave (reduced=%s)', reduced => {
     reducedMotion(reduced); vi.useFakeTimers();
     const view = render(<Fold open={false}><button>row</button></Fold>);

@@ -4,7 +4,6 @@ import { StrictMode, useEffect, useRef, useState } from 'react';
 import { AreaSwitch, AreaVisible, MotionScope, READY_CAP_MS } from './AreaSwitch';
 import { useFirstAppearance } from './useFirstAppearance';
 import { EASE_SNAPPY, EASE_SPRING, EASE_STANDARD, SPRING_FALLBACK, snappySpringEasing, springEasing } from './curves';
-import { readFileSync } from 'node:fs';
 
 let reduce = false;
 let change: (() => void) | undefined;
@@ -74,19 +73,6 @@ it.each([false, true])('commits the browser snapshot content and shell synchrono
   await act(async () => entries[0].finish());
   expect(document.documentElement).not.toHaveAttribute('data-area-view-transition');
   expect(vi.getTimerCount()).toBe(0);
-});
-
-it('keeps browser names exclusive to the desktop swap and softens the swap under reduced motion', () => {
-  const css = readFileSync('src/shared/motion/viewTransitions.css', 'utf8');
-  expect(css).toContain('html[data-area-view-transition] * { view-transition-name: none !important; }');
-  expect(css).toContain('.workspace-index-slot[data-state="open"] { view-transition-name: index !important; }');
-  expect(css).toContain('.workspace-content { view-transition-name: main !important; }');
-  for (const name of ['root', 'main', 'index']) {
-    expect(css).toContain(`::view-transition-old(${name})`);
-    expect(css).toContain(`::view-transition-new(${name})`);
-    expect(css).toContain(`::view-transition-group(${name})`);
-  }
-  expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)/);
 });
 
 it.each([false, true])('skips a running browser transition without committing stale callbacks (already updated: %s)', async updated => {

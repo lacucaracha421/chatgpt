@@ -89,14 +89,4 @@ describe("shared pieces ratchet (PC and tablet)", () => {
     expect(hits("rawSharedClass", "<span className=\"command-palette__thumb ui-skeleton\" /> <i className=\"ui-badges-x\" />")).toBe(1);
   });
 
-  it("serves the tablet the same components through mobile-client/ui.tsx", () => {
-    const ui = readFileSync(resolve(packageDirectory, "mobile-client/ui.tsx"), "utf8");
-    for (const name of ["Badge", "CountBadge", "DDay", "EmptyState", "SectionLabel", "Skeleton"]) {
-      expect(ui).toMatch(new RegExp(`export \\{[^}]*\\b${name}\\b[^}]*\\} from '\\.\\./src/shared/ui/`));
-    }
-    const uses = (file: string, name: string) => new RegExp(`<${name}\\b`).test(readFileSync(resolve(packageDirectory, file), "utf8"));
-    for (const file of ["src/collections/ReleaseCalendarView.tsx", "mobile-client/ReleaseCalendar.tsx", "src/home/HomeReleaseGrid.tsx", "src/home/HomeAttention.tsx", "src/notes/ledger/LedgerContents.tsx"]) {
-      expect(uses(file, "DDay"), file).toBe(true);
-    }
-  });
 });

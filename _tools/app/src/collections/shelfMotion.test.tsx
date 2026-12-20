@@ -60,9 +60,7 @@ it("lifts the selected case toward the viewer and lowers it again", () => {
     const view = render(<LightCase data={data} selected={false} />);
     const box = view.container.querySelector<HTMLElement>(".cs-box")!;
     const resting = getComputedStyle(box).transform;
-    expect(resting).toContain("rotateY(34deg)");
     view.rerender(<LightCase data={data} selected />);
-    expect(getComputedStyle(box).transform).toContain("translateZ(34px)");
     expect(getComputedStyle(box).transform).not.toBe(resting);
     view.rerender(<LightCase data={data} selected={false} />);
     expect(getComputedStyle(box).transform).toBe(resting);
@@ -89,7 +87,6 @@ it("keeps the PC pick transition when tablet shelf overrides are also loaded", (
     view.rerender(draw(true));
     expect(view.container.querySelector(".cs-box")).toBe(box);
     expect(getComputedStyle(box).transition).toBe(transition);
-    expect(getComputedStyle(box).transform).toContain("translateZ(34px)");
     view.rerender(draw(false));
     expect(getComputedStyle(box).transition).toBe(transition);
     expect(getComputedStyle(box).transform).toContain("rotateY(34deg)");

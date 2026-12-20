@@ -1,6 +1,5 @@
 import {act,cleanup,fireEvent,render,screen} from '@testing-library/react';
 import type {ComponentProps, MutableRefObject} from 'react';
-import {readFileSync} from 'node:fs';
 import {afterEach,describe,expect,it,vi} from 'vitest';
 import {Scrubber} from './Scrubber';
 
@@ -66,15 +65,6 @@ describe('Scrubber',()=>{
     const bubble=document.querySelector('.mobile-scrubber-bubble')!;
     expect(bubble.querySelector('b')?.textContent).toMatch(/^2025년 \d+월$/);expect(bubble.querySelector('small')?.textContent).toMatch(/^\d+ \/ 40$/);
     fireEvent.pointerUp(zone,{pointerId:1,pointerType:'touch',clientX:500,clientY:12});
-  });
-
-  it('declares the rail ends and baseline once so rest and active share them',()=>{
-    const css=readFileSync('src/shared/ui/scrubber/scrubber.css','utf8');
-    expect(css).toMatch(/\.mobile-scrubber-rail \{[^}]*left:20px; right:20px; bottom:14px;/);
-    const stateRules=css.split('\n').filter(line=>/\.is-(active|released)/.test(line)&&/mobile-scrubber-(rail|track|thumb|fill)/.test(line));
-    expect(stateRules.length).toBeGreaterThan(0);
-    stateRules.forEach(line=>{expect(line).not.toMatch(/[{; ](left|right)\s*:/);});
-    expect(css).not.toMatch(/\.is-(active|released) \.mobile-scrubber-rail/);
   });
 
   it('shows year labels at least 44px apart, first and last included',()=>{

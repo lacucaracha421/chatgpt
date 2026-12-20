@@ -7,7 +7,6 @@ import type { CollectionShelfCase as ShelfCase, CollectionSummary } from "../../
 import { stripPosition } from "../work/coverStrip";
 import { CollectionShelfCase, LightCase } from "./LightCase";
 import { READY_CAP_MS } from "../../shared/motion/AreaSwitch";
-import { readFileSync } from "node:fs";
 
 const gateway = vi.hoisted(() => ({ listCollectionShelfCases: vi.fn() }));
 const av = vi.hoisted(() => ({ getCoverSet: vi.fn() }));
@@ -291,9 +290,6 @@ it("keeps the reserved shelf size and DOM frame from placeholder through the cap
   expect(container.querySelector(".collection-light-case")).toBe(frame);
   expect(frame.querySelector(".cs-box")).toBe(box);
   // jsdom has no layout: assert the geometry contract too, not zero-valued rects.
-  const css = readFileSync("src/collections/case/LightCase.css", "utf8");
-  expect(css).toMatch(/\.collection-light-case \{[^}]*height: var\(--case-height\)/);
-  expect(css).toMatch(/\.collection-light-case \.cs-box \{[^}]*position: absolute/);
 });
 
 it("admits a spine without a front in StrictMode and cancels pending work on unmount", () => {

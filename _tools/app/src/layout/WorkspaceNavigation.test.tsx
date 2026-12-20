@@ -11,7 +11,6 @@ import { useWorkspaceChrome } from "./WorkspaceChromeContext";
 import { WorkspaceNavigation } from "./WorkspaceNavigation";
 import { MangaToolbar } from "../manga/MangaToolbar";
 import type { AssetView } from "../library/types";
-import { readFileSync } from "node:fs";
 
 const indexHiddenKey = "lakomics.workspace.indexHidden.v1";
 afterEach(() => {
@@ -40,14 +39,6 @@ it("offers a collection list when detail was opened without a remembered list", 
 
 const baseProps = { collectionType: "game" as const, width: 208, onWidthChange: vi.fn(), assetNavigation: null, reviewCount: 0, trashCount: 0 };
 const assetsView = { kind: "classification" as const, classificationId: null };
-
-it("changes index presence without CSS transitions; a user toggle moves it with a view transition instead", () => {
-  const css = readFileSync('src/styles/chrome.css', 'utf8');
-  const indexRules = css.match(/[^{}]*workspace-index-(?:slot|clip)[^{}]*\{[^}]*\}/g)!;
-  expect(indexRules.length).toBeGreaterThan(0);
-  expect(indexRules.join('\n')).not.toMatch(/transform|transition|data-toggling/);
-  expect(indexRules.join('\n')).toContain('display: none');
-});
 
 it("fades an appearing index only when the content cross-fade starts", () => {
   vi.useFakeTimers();

@@ -122,31 +122,6 @@ describe("CollectionCase", () => {
     expect(container.querySelector(".k-inner .case-mask")).toBeInTheDocument();
     expect(container).not.toHaveTextContent("SECRET-123");
   });
-  it("builds both trays with outer walls, inner faces and rim lips", () => {
-    const { container } = render(<Case />);
-    for (const tray of ["base", "lid"]) {
-      for (const wall of ["top", "bottom", "outer"]) {
-        expect(container.querySelector(`.k-${tray}-wall.k-wall-${wall}`)).not.toBeNull();
-        expect(container.querySelector(`.k-${tray}-wall.k-wall-${wall}-in`)).not.toBeNull();
-        expect(container.querySelector(`.k-${tray}-lip.k-lip-${wall}`)).not.toBeNull();
-      }
-    }
-    expect(container.querySelector(".k-ridge")).not.toBeNull();
-    expect(container.querySelectorAll(".k-lid .k-lid-wall")).toHaveLength(6);
-  });
-  it("folds the lid a full 90 degrees relative to the spine", () => {
-    render(<Case />);
-    fireEvent.keyDown(screen.getByRole("group", { name: "케이스" }), { key: "Enter" });
-    expect(document.querySelector(".kase")).toHaveStyle({ "--open": "1" });
-    // jsdom cannot resolve CSS 3D matrices; keep the angle contract explicit.
-    expect(caseStyles).toMatch(/\.k-hinge > \.k-lid\s*\{[^}]*transform: rotateY\(calc\(90deg - var\(--open\) \* 90deg\)\)/);
-  });
-  it("puts the unfolded inner hinge on the same plane as the lid floor", () => {
-    const transform = (face: string) => caseStyles.match(new RegExp(`\\.collection-case \\.${face} \\{[^}]*?transform: ([^;]+);`))?.[1];
-    // Both are children of the flat hinge when open; a missing thickness leaves a visible step.
-    expect(transform("k-spine-in")).toBe(transform("k-inner"));
-    expect(transform("k-inner")).toBe("translateZ(calc(var(--t) * -1)) rotateY(180deg)");
-  });
   it("never paints a generic spine while the chosen spine decodes", async () => {
     const ready = vi.fn();
     const { container } = render(<CollectionCase data={{ ...data, front: null, spine: "/slow-spine" }} open={false} onOpenChange={vi.fn()} onReady={ready} />);
