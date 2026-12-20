@@ -3,7 +3,7 @@ import { Graphite } from "graphite.slint";
 import { Action, ScrollRail } from "controls.slint";
 
 export struct ComicTile { gallery:string, local-id:string, group:string, work-id:string, title:string, original:string, language:string, artist:string, pages:int, meta:string, cover:image, missing:bool, marked:bool, related:bool, versions:int, gone:bool }
-export struct ComicLink { pinned:bool, extra:bool, more:bool, label:string, filter:string, namespace:string, raw:string, count:int, heading:bool, section:string, px:length, py:length, span:length }
+export struct ComicLink { chosen:bool, pinned:bool, extra:bool, more:bool, label:string, filter:string, namespace:string, raw:string, count:int, heading:bool, section:string, px:length, py:length, span:length }
 export global Comics {
     in-out property <[ComicTile]> rows;
     in-out property <[ComicTile]> choices;
@@ -18,6 +18,12 @@ export global Comics {
     in-out property <string> local-message;
     callback local-action(string,string);
     callback local-changed();
+    in-out property <bool> cleanup-open;
+    in-out property <string> cleanup-error;
+    in-out property <[ComicLink]> missing;
+    in-out property <int> missing-count;
+    callback pick-missing(int);
+    callback check-missing(bool);
     in-out property <[ComicLink]> local-folders;
     in-out property <bool> folder-menu;
     callback open-gallery();
@@ -122,7 +128,8 @@ export global Comics {
     callback read(int);
     callback pages-ready();
     public function choose(i:int) {
-        if saving {return;}
+        if saving || (cleanup-open && local-busy) {return;}
+        cleanup-open=false;
         board-menu=false;
         folder-menu=false;
         if source != i {
@@ -161,6 +168,45 @@ component Sources inherits Rectangle {
 
 component Section inherits Text {
     color:Graphite.muted; font-size:Graphite.caption; font-weight:600; vertical-alignment:center;
+}
+
+component MissingFolders inherits Rectangle {
+    background:#08080b99;
+    TouchArea {scroll-event(e)=>{return accept;}}
+    Rectangle {
+        width:min(548px,parent.width - 72px); height:min(508px,parent.height - 80px);
+        background:Graphite.panel; border-radius:Graphite.dialog-radius;
+        border-width:1px;border-color:Graphite.border-hover;
+        Text {x:22px;y:18px;height:30px; text:"사라진 폴더 정리";color:Graphite.ink;font-size:Graphite.heading;font-weight:600;}
+        Text {x:22px;y:52px;height:24px;width:parent.width - 44px; text:Comics.local-root;overflow:elide;color:Graphite.muted;font-size:Graphite.meta;}
+        Text {x:22px;y:84px;width:parent.width - 44px;height:52px;wrap:word-wrap;
+            text:"선택한 폴더의 작품을 백업 후 목록에서만 제거합니다. 원본 파일과 카탈로그 북마크는 유지됩니다.";
+            color:Graphite.ink;font-size:Graphite.label;}
+        if Comics.missing.length==0: Text {
+            x:22px;y:144px;width:parent.width - 44px;height:parent.height - 220px;wrap:word-wrap;
+            text:Comics.local-busy ? "폴더 확인 중" : Comics.cleanup-error!="" ? Comics.cleanup-error : "사라진 폴더 없음";
+            color:Graphite.muted;font-size:Graphite.label;vertical-alignment:center;horizontal-alignment:center;
+        }
+        list := Flickable {
+            x:18px;y:138px;width:parent.width - 36px;height:parent.height - 208px;
+            content-width:self.width; content-height:max(self.height,Comics.missing.length*40px);
+            private property <int> start:max(0,floor(-self.content-y / 40px));
+            for n in max(0,min(Comics.missing.length - start,ceil(list.height / 40px)+1)): Action {
+                private property <ComicLink> item:Comics.missing[list.start+n];
+                y:(list.start+n)*40px; height:38px; width:list.width; checkable:true;
+                enabled:!Comics.local-busy; active:item.chosen; label:item.label; icon-only:true;
+                Text {x:12px; width:24px; text:parent.item.chosen ? "✓" : "○"; color:Graphite.ink; font-size:Graphite.label; vertical-alignment:center;}
+                Text {x:40px; width:parent.width - 132px; text:parent.item.label; color:Graphite.ink; font-size:Graphite.label; vertical-alignment:center; overflow:elide;}
+                Text {x:parent.width - 84px; width:72px;text:parent.item.count + "개"; color:Graphite.muted; font-size:Graphite.meta;vertical-alignment:center; horizontal-alignment:right;}
+                trigger=>{Comics.pick-missing(list.start+n);}
+            }
+        }
+        Action {x:16px;y:parent.height - 54px;width:96px;height:34px; label:"다시 확인";enabled:!Comics.local-busy;trigger=>{Comics.check-missing(false);}}
+        Action {x:parent.width - 252px;y:parent.height - 54px;width:76px;height:34px;label:"닫기";enabled:!Comics.local-busy;trigger=>{Comics.cleanup-open=false;}}
+        Action {x:parent.width - 168px;y:parent.height - 54px;width:150px;height:34px;
+            label:Comics.missing-count>0 ? Comics.missing-count + "개 백업 후 정리" : "백업 후 정리";
+            enabled:Comics.missing-count>0;busy:Comics.local-busy;destructive:true;trigger=>{Comics.check-missing(true);}}
+    }
 }
 
 component LocalFolders inherits Flickable {
@@ -489,6 +535,7 @@ export component MangaBrowser inherits Rectangle {
         root.focus-grid();Comics.load(0);
     }
     public function back() -> bool {
+        if Comics.cleanup-open {if !Comics.local-busy {Comics.cleanup-open=false;}return true;}
         if Comics.folder-menu {Comics.folder-menu=false;return true;}
         if Comics.board-menu {Comics.board-menu=false;return true;}
         if suggesting {Comics.suggest("");return true;}
@@ -508,7 +555,7 @@ export component MangaBrowser inherits Rectangle {
         if e.text == Key.Escape {dismiss();return accept;}
         if e.text == Key.F8 {privacy();return accept;}
         if e.modifiers.control && (e.text == "q" || e.text == "Q") {search-all();return accept;}
-        if Comics.board-menu || Comics.folder-menu {return accept;}
+        if Comics.cleanup-open || Comics.board-menu || Comics.folder-menu {return accept;}
         if Comics.page >= 0 {return accept;}
         if Comics.selected >= 0 {
             if !Comics.board && Comics.pages > 0 && e.text == Key.Return {Comics.read(0);}
@@ -641,7 +688,12 @@ export component MangaBrowser inherits Rectangle {
                 trigger=>{Comics.sort=i;Comics.load(0);root.focus-grid();}
             }
             if Comics.editable: Rectangle {
-                x:parent.width - 316px; width:296px;
+                x:parent.width - 400px; width:380px;
+                Action {
+                    x:300px; width:80px; height:30px; label:"폴더 정리";
+                    enabled:!Comics.loading && !Comics.local-busy;
+                    trigger=>{Comics.cleanup-open=true;Comics.check-missing(false);root.focus-grid();}
+                }
                 for name[i] in ["폴더 변경","폴더 스캔","썸네일 갱신"]: Action {
                     x:i * 100px; width:96px; height:30px; label:name;
                     enabled:!Comics.loading; busy:Comics.local-busy;
@@ -777,6 +829,7 @@ export component MangaBrowser inherits Rectangle {
             active:true;trigger=>{if Comics.login && Comics.connected {Comics.board-action("login");}else{Comics.load(0);}}
         }
     }
+    if Comics.cleanup-open && Comics.source==2: MissingFolders {}
     if Comics.folder-menu && Comics.source==2: Rectangle {
         TouchArea {clicked=>{Comics.folder-menu=false;}scroll-event(e)=>{return accept;}}
         Rectangle {

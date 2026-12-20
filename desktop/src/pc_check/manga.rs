@@ -388,4 +388,68 @@ async fn local(app: &Trial, folder: &Path, main: &rusqlite::Connection) {
     wait_for(app, "all local titles", || !ui.get_loading()).await;
     assert_eq!(ui.get_rows().row_count(), 2);
     println!("Local title, author, page count, folder, Korean initials and original gallery destination passed");
+    let original = books.join("night");
+    let moved = folder.join("relocated-night");
+    std::fs::rename(&original, &moved).unwrap();
+    for returned in [true, false] {
+        ui.set_cleanup_open(true);
+        ui.invoke_check_missing(false);
+        wait_for(app, "missing local folder", || !ui.get_local_busy()).await;
+        assert_eq!(
+            ui.get_missing().row_count(),
+            1,
+            "{}",
+            ui.get_cleanup_error()
+        );
+        assert_eq!(ui.get_missing_count(), 0);
+        assert_eq!(ui.get_missing().row_data(0).unwrap().raw, "night");
+        ui.invoke_pick_missing(0);
+        assert_eq!(ui.get_missing_count(), 1);
+        if returned {
+            std::fs::rename(&moved, &original).unwrap();
+        } else {
+            capture(app, &folder.join("local-missing.jpg"));
+        }
+        ui.invoke_check_missing(true);
+        wait_for(app, "orphan check and backup", || {
+            !ui.get_local_busy() && !ui.get_loading()
+        })
+        .await;
+        if returned {
+            assert!(!ui.get_cleanup_error().is_empty());
+            assert_eq!(
+                main.query_row("SELECT COUNT(*) FROM manga_series", [], |r| r
+                    .get::<_, i32>(0))
+                    .unwrap(),
+                2
+            );
+            std::fs::rename(&original, &moved).unwrap();
+        }
+    }
+    assert!(!ui.get_cleanup_open(), "{}", ui.get_cleanup_error());
+    assert_eq!(ui.get_rows().row_count(), 1);
+    assert!(moved.join("1.png").is_file() && books.join("day/1.png").is_file());
+    let backups = folder.join("manga-edits/backups");
+    let file = std::fs::read_dir(backups)
+        .unwrap()
+        .flatten()
+        .find(|item| {
+            item.file_name()
+                .to_string_lossy()
+                .starts_with("pre-migration-")
+        })
+        .unwrap();
+    let saved = rusqlite::Connection::open_with_flags(
+        file.path(),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    assert_eq!(
+        saved
+            .query_row("SELECT COUNT(*) FROM manga_series", [], |r| r
+                .get::<_, i32>(0))
+            .unwrap(),
+        2
+    );
+    println!("Restored folder protected, verified snapshot and selected orphan removal passed");
 }

@@ -26,6 +26,8 @@ mod visibility;
 mod preferences;
 #[cfg(feature = "home-account")]
 mod local;
+#[cfg(feature = "home-account")]
+mod orphans;
 type Ticket = Arc<AtomicBool>;
 type Request = (
     Media,
@@ -303,6 +305,9 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
         ui.set_dirty(false);
         ui.set_links(Default::default());
         ui.set_folder_menu(false);
+        ui.set_cleanup_open(false);
+        ui.set_missing(Default::default());
+        ui.set_missing_count(0);
         ui.set_local_folders(Default::default());
         detail::reset(&ui);
         reader::clear(&ui);

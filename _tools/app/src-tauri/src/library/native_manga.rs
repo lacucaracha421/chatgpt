@@ -5,6 +5,57 @@ use crate::catalog_source::VpsCatalogSource;
 
 pub use crate::somi::native::{run_somi_worker, SomiClient, SomiCommand, SomiReply};
 
+pub struct Orphans {
+    pub root: String,
+    pub folders: Vec<super::manga_index::MangaLocalFolder>,
+}
+
+impl super::MemoEditor {
+    pub fn pc_missing_folders(&self, settings: &std::path::Path) -> Result<Orphans, &'static str> {
+        self.pc_manga_settings(settings)?;
+        let root = self
+            .0
+            .manga_root()
+            .ok()
+            .flatten()
+            .ok_or("이 PC의 망가 폴더 설정 필요")?;
+        let index = self
+            .0
+            .manga_local_index()
+            .map_err(|_| "망가 폴더와 드라이브 연결 확인 필요")?;
+        Ok(Orphans {
+            root,
+            folders: index.vanished,
+        })
+    }
+
+    pub fn pc_purge_missing(
+        &self,
+        settings: &std::path::Path,
+        selection: Orphans,
+    ) -> Result<super::manga_index::MangaFolderPurgeResult, &'static str> {
+        let mut current = self.pc_missing_folders(settings)?;
+        for folder in &mut current.folders {
+            folder.series_ids.sort();
+        }
+        let mut paths = Vec::new();
+        for mut item in selection.folders {
+            item.series_ids.sort();
+            if selection.root != current.root
+                || !current.folders.iter().any(|now| {
+                    now.relative_path == item.relative_path && now.series_ids == item.series_ids
+                })
+            {
+                return Err("폴더 상태 변경 · 목록 다시 확인 필요");
+            }
+            paths.push(item.relative_path);
+        }
+        self.0
+            .purge_vanished_manga_folders(paths)
+            .map_err(|_| "정리 실패 · 폴더 연결과 백업 상태 확인 필요")
+    }
+}
+
 pub enum LocalAction {
     Status,
     SetRoot(String),
