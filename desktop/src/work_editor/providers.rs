@@ -1,7 +1,8 @@
 use super::*;
+pub(super) mod setup;
 use std::collections::BTreeSet;
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Providers {
     connections: Value,
     name: String,
@@ -75,6 +76,15 @@ impl Providers {
         }
         for (i, v) in list(&self.results).iter().enumerate() {
             let mut title = text(&v["title"]).to_string();
+            if self.name == "tmdb" {
+                title.push_str(
+                    if v["mediaType"] == "tv" || (v["mediaType"].is_null() && self.media == "tv") {
+                        "   ·   시리즈"
+                    } else {
+                        "   ·   영화"
+                    },
+                );
+            }
             if self.name == "kakao" {
                 let vols = list(&v["volumes"]);
                 title.push_str(&format!("   ·   {}권", vols.len()));
@@ -91,7 +101,11 @@ impl Providers {
             if self.groups.is_empty() {
                 "검색"
             } else {
-                "선택한 시리즈 연결"
+                if ui.get_registering() {
+                    "선택 적용"
+                } else {
+                    "선택한 시리즈 연결"
+                }
             },
             rows,
         );
@@ -110,9 +124,6 @@ impl Providers {
     pub(super) fn preview(&self, ui: &WorkEdit, new: bool) {
         let v = &self.preview;
         let mut rows = vec![row("", text(&v["proposedTitle"]), &summary(v))];
-        if self.name == "mangadex" && new {
-            rows.push(field("name", "작품명", &v["proposedTitle"], "필수"));
-        }
         if !text(&v["overview"]).is_empty() {
             rows.push(row("", "소개", text(&v["overview"])));
         }
@@ -134,6 +145,9 @@ impl Providers {
                 ));
             }
         }
+        if new {
+            rows.push(row("repick", "다른 작품 선택", "검색 결과로 돌아가기"));
+        }
         let reconnect = !self.connections[&self.name].is_null();
         show(
             ui,
@@ -142,7 +156,7 @@ impl Providers {
             if self.replace {
                 "이미지 저장"
             } else if new {
-                "작품 추가"
+                "선택 적용"
             } else if reconnect {
                 "다시 연결"
             } else {
@@ -220,7 +234,13 @@ fn thumbnails(ui: &WorkEdit, provider: &str) {
     let items = model
         .iter()
         .enumerate()
-        .filter_map(|(i, r)| Some((i, r.key.strip_prefix("image:")?.to_owned())))
+        .filter_map(|(i, r)| {
+            if r.key.starts_with("find:") && !r.hint.is_empty() {
+                Some((i, r.hint.to_string()))
+            } else {
+                Some((i, r.key.strip_prefix("image:")?.to_owned()))
+            }
+        })
         .collect::<Vec<_>>();
     let p = provider.to_owned();
     slint::spawn_local(async move {
@@ -356,6 +376,9 @@ impl State {
             "preview" => {
                 p.preview = v;
                 p.art = Default::default();
+                if new {
+                    p.defaults();
+                }
                 p.preview(ui, new);
             }
             "apply" | "refresh" | "artwork" | "volumes" => {
@@ -376,6 +399,9 @@ impl State {
                     }
                     _ => "변경 완료".into(),
                 };
+                if op == "apply" && (p.name == "kakao" || ui.get_page() == "info") {
+                    self.retry = Value::Null;
+                }
                 self.saved = true;
                 let id = if new {
                     text(&v["id"])
@@ -504,28 +530,36 @@ impl State {
                         }
                         p.search(ui);
                     } else {
+                        if p.name == "tmdb" {
+                            if let Some(media) = p.results[i]["mediaType"].as_str() {
+                                p.media = media.into();
+                            }
+                        }
                         return call(
                             "preview",
                             json!({"provider":p.name,"external":external(&p.results[i]),"mediaType":p.media}),
                         );
                     }
                 } else if !p.groups.is_empty() && p.query == q {
-                    let groups=p.groups.iter().map(|&i|json!({"anchorItemId":p.results[i]["anchorItemId"],"groupFingerprint":p.results[i]["groupFingerprint"]})).collect::<Vec<_>>();
-                    return call(
-                        "apply",
-                        json!({"provider":"kakao","request":{"collectionId":id,"query":q,"groups":groups}}),
-                    );
+                    if new {
+                        return self.choose(ui);
+                    }
+                    return call("apply", p.kakao_request(&id));
                 } else {
                     if q.is_empty() {
                         return Err("검색어 입력 필요");
                     }
                     p.query = q;
+                    p.results = Value::Null;
+                    p.groups.clear();
+                    p.search(ui);
                     return call(
                         "search",
                         json!({"provider":p.name,"query":p.query,"mediaType":p.media}),
                     );
                 }
             }
+            "preview" if action == "repick" && new => p.search(ui),
             "preview" if action == "slot" => {
                 p.slot = usize::from(key == "1");
                 p.offset = 0;
@@ -544,21 +578,14 @@ impl State {
                     p.preview(ui, new);
                 }
             }
+            "preview" if new => return self.choose(ui),
             "preview" => {
                 let ext = external(&p.preview);
                 let choice =
                     |n: usize| (!matches!(p.art[n].as_str(), "" | "-")).then_some(&p.art[n]);
                 let req = match p.name.as_str() {
                     "mangadex" => {
-                        let target = if new {
-                            let name = value(ui, "name");
-                            if name.is_empty() {
-                                return Err("작품명 입력 필요");
-                            }
-                            json!({"kind":"new","name":name})
-                        } else {
-                            json!({"kind":"existing","collectionId":id})
-                        };
+                        let target = json!({"kind":"existing","collectionId":id});
                         json!({"target":target,"mangaId":ext})
                     }
                     "igdb" if p.replace => {
@@ -571,11 +598,7 @@ impl State {
                         json!({"collectionId":id,"poster":decision(&p.art[0]),"backdrop":decision(&p.art[1])})
                     }
                     _ => {
-                        let target = if new {
-                            json!({"kind":"new"})
-                        } else {
-                            json!({"kind":if p.connections["tmdb"].is_null(){"existing"}else{"reconnect"},"collectionId":id})
-                        };
+                        let target = json!({"kind":if p.connections["tmdb"].is_null(){"existing"}else{"reconnect"},"collectionId":id});
                         json!({"target":target,"movieId":ext,"mediaType":p.media,"posterPath":choice(0),"backdropPath":choice(1)})
                     }
                 };

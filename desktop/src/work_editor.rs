@@ -3,6 +3,7 @@ mod books;
 mod links;
 mod media;
 mod providers;
+pub(crate) use providers::setup::check_suggestions;
 mod scans;
 
 use crate::{asset_actions::Library, Trial, WorkEdit, WorkEntry};
@@ -73,6 +74,8 @@ struct State {
     asset_changed: bool,
     tab: String,
     pending: (String, String),
+    setup: providers::setup::Setup,
+    retry: Value,
     providers: providers::Providers,
     links: links::Links,
     books: books::Books,
@@ -95,12 +98,19 @@ impl State {
             }]));
             return;
         }
+        if ui.get_registering() {
+            ui.set_tabs(model(vec![
+                row("new", "등록 화면", ""),
+                WorkEntry {
+                    marked: tab == "keys",
+                    ..row("keys", "API 설정", "")
+                },
+            ]));
+            return;
+        }
         let mut tabs = vec![("info", "작품 정보")];
         if self.kind() == "manga" && !self.id().is_empty() {
             tabs.push(("books", "소장·발매"));
-        }
-        if self.id().is_empty() && self.kind() != "av" {
-            tabs.push(("provider", "외부 연동"));
         }
         if !self.safe && !self.id().is_empty() {
             tabs.push(("assets", "에셋"));
@@ -134,9 +144,18 @@ impl State {
     }
     fn info(&mut self, ui: &WorkEdit) {
         self.nav(ui, "info");
-        let new = self.id().is_empty();
         let mut fields = vec![field("name", "작품명", &self.work["name"], "필수")];
-        if !new {
+        if self.retry.is_object() {
+            fields.insert(
+                0,
+                row(
+                    "retry-kakao",
+                    "카카오 도서 다시 연결",
+                    "선택한 시리즈로 재시도",
+                ),
+            );
+        }
+        {
             let mut add = |k: &str, l: &str, h: &str| fields.push(field(k, l, &self.work[k], h));
             add("originalTitle", "원제", "");
             add("year", "연도", "YYYY");
@@ -175,16 +194,9 @@ impl State {
             ui,
             "info",
             &format!("{kind}   /   기본 정보"),
-            if new {
-                "작품 추가"
-            } else {
-                "변경 저장"
-            },
+            "변경 저장",
             fields,
         );
-        if new {
-            ui.set_notice("외부 연동에서 검색한 작품을 바로 추가할 수 있습니다.".into());
-        }
     }
     fn presentation(&self, ui: &WorkEdit) {
         let mut fields = vec![];
@@ -227,12 +239,6 @@ impl State {
         if name.is_empty() {
             return Err("작품명 입력 필요");
         }
-        if self.id().is_empty() {
-            return call(
-                "create",
-                json!({"name":name,"type":self.kind(),"description":value(ui,"description")}),
-            );
-        }
         let mut changes = json!({});
         for f in ui
             .get_items()
@@ -264,6 +270,9 @@ impl State {
     fn action(&mut self, app: &Trial, op: &str, arg: &str) -> Next {
         let ui = app.global::<WorkEdit>();
         let page = ui.get_page();
+        if op == "discard" && self.pending.0 == "close" && ui.get_registering() {
+            ui.set_registering(false);
+        }
         if op == "discard" {
             let (op, arg) = std::mem::take(&mut self.pending);
             ui.set_discard(false);
@@ -275,6 +284,14 @@ impl State {
                 }
             }
             return self.action(app, &op, &arg);
+        }
+        if ui.get_registering()
+            && (op == "close" || (op == "back" && page == "new"))
+            && (!ui.get_draft_name().is_empty() || !ui.get_draft_note().is_empty())
+        {
+            self.pending = ("close".into(), String::new());
+            ui.set_discard(true);
+            return Ok(None);
         }
         if (matches!(op, "close" | "back" | "tab")
             || op == "pick"
@@ -291,7 +308,7 @@ impl State {
         if op == "close"
             || op == "privacy"
             || op == "back" && self.settings && page == "keys"
-            || op == "back" && matches!(page.as_str(), "info" | "asset-picker" | "loading")
+            || op == "back" && matches!(page.as_str(), "new" | "info" | "asset-picker" | "loading")
         {
             let id = if self.saved {
                 self.id().to_owned()
@@ -304,6 +321,10 @@ impl State {
             ui.set_tabs(Default::default());
             ui.set_title("".into());
             ui.set_opened(false);
+            ui.set_registering(false);
+            ui.set_suggesting(false);
+            ui.set_draft_name("".into());
+            ui.set_draft_note("".into());
             ui.set_docked(false);
             ui.set_discard(false);
             if op != "privacy" {
@@ -344,7 +365,12 @@ impl State {
                 return call("open", Value::Null);
             }
             self.work = json!({"type":arg});
-            self.info(&ui);
+            ui.set_registering(true);
+            ui.set_manual(false);
+            ui.set_draft_name("".into());
+            ui.set_draft_note("".into());
+            self.setup.reset(arg, "", false);
+            self.draft(&ui);
             return Ok(None);
         }
         if op == "back" && page == "art" {
@@ -363,6 +389,13 @@ impl State {
         {
             return self.link_back(&ui);
         }
+        if ui.get_registering()
+            && ((op == "back" && matches!(page.as_str(), "search" | "keys" | "connections"))
+                || op == "tab" && arg == "new")
+        {
+            self.draft(&ui);
+            return Ok(None);
+        }
         if op == "tab" || op == "back" {
             let target = if op == "back" {
                 match page.as_str() {
@@ -375,6 +408,13 @@ impl State {
                 arg.into()
             };
             return self.navigate(&ui, &target);
+        }
+        if page == "new" {
+            return self.draft_action(&ui, op, arg);
+        }
+        if page == "info" && op == "pick" && arg == "retry-kakao" && self.retry.is_object() {
+            self.nav(&ui, "provider");
+            return call("apply", self.retry.clone());
         }
         if page == "more" && op == "pick" {
             if arg == "book-import" {
@@ -454,7 +494,32 @@ impl State {
     }
     fn result(&mut self, ui: &WorkEdit, op: &str, v: Value) -> Next {
         match op {
-            "open" | "save" | "create" | "showcase" => {
+            "register" => {
+                self.work = v["work"].clone();
+                self.retry = v["retry"].clone();
+                self.saved = true;
+                self.setup = Default::default();
+                self.providers = Default::default();
+                ui.set_registering(false);
+                ui.set_draft_name("".into());
+                let memo = ui.get_draft_note();
+                ui.set_draft_note("".into());
+                self.info(ui);
+                if v["memoFailed"] == true {
+                    if let Some((i, mut f)) = ui
+                        .get_items()
+                        .iter()
+                        .enumerate()
+                        .find(|(_, f)| f.key == "description")
+                    {
+                        f.value = memo;
+                        ui.get_items().set_row_data(i, f);
+                    }
+                }
+                ui.set_notice(text(&v["notice"]).into());
+                Ok(None)
+            }
+            "open" | "save" | "showcase" => {
                 self.work = v;
                 if op == "open" && !self.landing.is_empty() {
                     let target = std::mem::take(&mut self.landing);
@@ -499,6 +564,7 @@ struct Session {
     state: RefCell<State>,
     library: Rc<Library>,
     preview: media::Preview,
+    delay: slint::Timer,
 }
 impl Session {
     fn run(self: &Rc<Self>, app: &Trial, next: Next) {
@@ -514,9 +580,13 @@ impl Session {
         ui.set_busy(true);
         let id = self.state.borrow().id().to_owned();
         let session = self.clone();
+        let root = self.library.root.clone();
         self.library.write(
             app,
             move |db| {
+                if op == "register" {
+                    return providers::setup::register(&db.inner, root.as_deref(), data);
+                }
                 if op == "local-image" {
                     use std::io::Read;
                     let file =
@@ -554,6 +624,7 @@ pub(crate) fn attach(app: &Trial, library: Rc<Library>) {
         state: RefCell::default(),
         library,
         preview: Default::default(),
+        delay: Default::default(),
     });
     let scans = scans::Scans::attach(app, session.library.clone());
     let weak = app.as_weak();
@@ -569,6 +640,16 @@ pub(crate) fn attach(app: &Trial, library: Rc<Library>) {
                         || matches!(op.as_str(), "tab" | "inspect")
                             && matches!(arg.as_str(), "assets" | "favorites")))
         {
+            return;
+        }
+        if ui.get_page() == "new" && matches!(op.as_str(), "typed" | "suggest" | "manual") {
+            if op == "manual" {
+                ui.set_manual(!ui.get_manual());
+            }
+            session.suggest(&app, ui.get_manual(), op == "suggest");
+            return;
+        }
+        if ui.get_suggesting() && matches!(op.as_str(), "tab" | "pick" | "submit") {
             return;
         }
         if op == "privacy" || ui.get_page() == "asset-detail" {

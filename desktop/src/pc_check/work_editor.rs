@@ -13,11 +13,32 @@ pub(super) async fn work_editor_check(app: &Trial, folder: &std::path::Path) {
         f.value = value.into();
         ui.get_items().set_row_data(i, f);
     };
+    for (kind, key) in [("game", "find:igdb"), ("movie", "find:tmdb")] {
+        act("new", kind);
+        act("pick", key);
+        assert_eq!(ui.get_page(), "search");
+        act("back", "");
+        assert_eq!(ui.get_page(), "new");
+        act("close", "");
+    }
     act("new", "manga");
-    edit("name", "별빛 도서관");
+    crate::work_editor::check_suggestions(&ui);
+    capture(app, &folder.join("work-registration.jpg"));
+    ui.set_draft_name("별빛 도서관 수정".into());
+    act("typed", "");
+    assert!(ui.get_suggesting());
+    assert!(ui.get_items().iter().all(|r| !r.marked));
+    act("manual", "");
+    assert!(!ui.get_suggesting());
+    ui.set_draft_name("별빛 도서관".into());
+    ui.set_draft_note("첫 소장".into());
     act("submit", "");
     wait_for(app, "new work", || !ui.get_busy()).await;
     assert_eq!(ui.get_title(), "별빛 도서관", "{}", ui.get_notice());
+    assert!(ui
+        .get_items()
+        .iter()
+        .any(|f| f.key == "description" && f.value == "첫 소장"));
     edit("author", "서하");
     edit("myScore", "4.5");
     act("submit", "");
@@ -175,9 +196,8 @@ pub(super) async fn video_in_work(app: &Trial, db: &rusqlite::Connection) {
     let ui = app.global::<crate::WorkEdit>();
     let act = |op: &str, arg: &str| ui.invoke_act(op.into(), arg.into());
     act("new", "manga");
-    let mut title = ui.get_items().row_data(0).unwrap();
-    title.value = "영상 연결 확인".into();
-    ui.get_items().set_row_data(0, title);
+    act("manual", "");
+    ui.set_draft_name("영상 연결 확인".into());
     act("submit", "");
     wait_for(app, "video fixture work", || !ui.get_busy()).await;
     act("close", "");
