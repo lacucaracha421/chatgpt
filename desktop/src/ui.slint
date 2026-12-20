@@ -239,6 +239,7 @@ export component Trial inherits Window {
     out property <bool> work-straight: work-view.straight;
     out property <bool> work-physical: shelf.physical;
     out property <bool> work-spines: shelf.spines;
+    out property <bool> work-showcase: shelf.showcase;
     out property <length> work-spine-height: shelf.spine-height;
     callback book-volume(int);
     callback strip-range(int,int);
@@ -1367,7 +1368,9 @@ export component Trial inherits Window {
             keys.focus();
         }
         else if (works-open) {
-            if !schedule.close() && !shelf.close-menu() && !private-mode {leave-works();}
+            if !schedule.close() && !shelf.close-menu() && !private-mode {
+                if shelf.showcase {shelf.exhibit();} else {leave-works();}
+            }
             keys.focus();
         }
         else if (album-open) {album.back();}
@@ -1685,6 +1688,15 @@ export component Trial inherits Window {
             }
             Rectangle { x: 8px; y: 170px; width: parent.width - 16px; height: 1px; background: Graphite.strong; }
             Text {x: 20px; y: 178px; height: 28px; text: "둘러보기"; font-size: Graphite.caption; font-weight: 600; color: Graphite.muted; vertical-alignment: center;}
+            Action {
+                x:8px;y:206px + 2*Graphite.row-step;width:parent.width - 17px;height:Graphite.row-height;
+                label:"쇼케이스";icon-only:true;checkable:true;active:!ReleaseHub.opened && shelf.showcase;
+                Path {x:12px;width:16px;height:16px;viewbox-width:16;viewbox-height:16;stroke-width:1.15px;fill:transparent;
+                    stroke:Graphite.secondary;commands:"M7 1Q7 8 1 8Q7 8 7 15Q7 8 13 8Q7 8 7 1 M13 1V6 M10.5 3.5H15.5";}
+                Text {x:36px;text:parent.label;font-weight:parent.active ? 600 : 400;color:Graphite.ink;vertical-alignment:center;}
+                trigger=>{editions.close();Av.clear();shelf.exhibit();keys.focus();}
+                shortcut(e)=>{shelf.key(e.text)}
+            }
             for title[i] in ["발매 캘린더","신간"]: Action {
                 x: 8px; y: 206px + i * Graphite.row-step; width: parent.width - 17px; height: Graphite.row-height;
                 label: title; icon-only: true; active: ReleaseHub.opened && ReleaseHub.books == (i==1);

@@ -393,6 +393,18 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert_eq!(app.get_work_rows().row_count(), 1);
         assert_eq!(first_title(), "하늘 정원");
         capture(app, &folder.join("shelf-rating.jpg"));
+        key(Key::Escape);
+        click(app, 78., 444., Left);
+        wait("showcase independent of rating", || app.get_work_showcase() && app.get_work_total()==2 && app.get_work_rows().iter().all(|t| t.cover.size().width>0)).await;
+        assert_eq!(first_title(), "열두 번째 역");
+        capture(app, &folder.join("showcase.jpg"));
+        key(Key::Return);
+        wait("showcase work",|| app.get_work_dialog() && app.get_work_info().title=="열두 번째 역").await;
+        back(app).await;
+        wait("return to showcase", || app.get_work_showcase() && !app.get_work_dialog()).await;
+        back(app).await;
+        wait("restore shelf filter", || !app.get_work_showcase() && app.get_work_total()==1 && first_title()=="하늘 정원").await;
+        click(app,1102.,26.,Left);
         click(app, 1080., 318., Left);
         assert_eq!(app.get_work_rows().row_count(), 1);
         assert_eq!(first_title(), "열두 번째 역");

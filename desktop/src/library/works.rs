@@ -19,6 +19,7 @@ pub struct Work {
     pub id: String,
     pub title: String,
     pub score: Option<f64>,
+    pub showcase: Option<i64>,
     pub release_key: Option<u32>,
     pub created: String,
     pub updated: String,
@@ -33,7 +34,7 @@ pub struct Work {
 
 // Collections.description holds personal notes. Only project the public overview.
 const WORKS: &str = "
-    SELECT id, name, type, original_title, my_score, created_at, updated_at, CAST(year AS TEXT) AS year_text,
+    SELECT id, name, type, original_title, my_score, created_at, updated_at, showcase, showcase_order, CAST(year AS TEXT) AS year_text,
            collections.release_date, author, director, developer, publisher, platforms,
            production_company, genres, overview, runtime_minutes,
            av.product_code AS av_code, av.maker AS av_maker, av.release_date AS av_date,
@@ -131,6 +132,14 @@ fn work(row: &rusqlite::Row<'_>) -> rusqlite::Result<Work> {
         id: row.get("id")?,
         title,
         score: row.get("my_score")?,
+        showcase: if row.get::<_, bool>("showcase")? {
+            Some(
+                row.get::<_, Option<i64>>("showcase_order")?
+                    .unwrap_or(i64::MAX),
+            )
+        } else {
+            None
+        },
         release_key,
         created: text("created_at")?,
         updated: text("updated_at")?,

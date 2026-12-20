@@ -463,7 +463,10 @@ match a half-star score exactly, select 미평가 for unrated works, or choose
 separate shelf and stays out of Home and general search.
 Leaving the AV shelf for another workspace resets the category to games.
 The sidebar shows counts by type and opens 발매 캘린더 without leaving
-the shelf. When collapsed, the type filters move to the toolbar. Ctrl+F
+the shelf. Select 쇼케이스 in the sidebar (in 보기 when collapsed) to see
+only exhibited works of the current type in their saved order. The wall
+shows 3 by 3 or 4 by 4 covers per page. Back returns from a work to the wall
+and then to the original filtered list. When collapsed, the type filters move to the toolbar. Ctrl+F
 opens work search and Ctrl+Q searches all destinations. A work in the
 search results opens its details. In Home, choose a release in the day
 panel and then 작품 정보 to see that work.

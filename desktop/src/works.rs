@@ -76,11 +76,24 @@ fn read_catalog(root: Option<&Path>, include_av: bool) -> Result<Vec<Work>, Stri
             Vec::new()
         };
         let sample_index = rows.len();
-        rows.push(Work{volumes,cast:Vec::new(),score: (sample_index%2==1).then_some(4.5),
-            release_key:works::date_key(&entry.date.to_string()),
-            created:format!("{:04}",1000-sample_index),updated:format!("{:04}",1000-sample_index),prints:Default::default(),owned_platform:String::new(),has_spine:false,id:entry.work_id,title:entry.title,kind:entry.kind,
-            subtitle:format!("2026 · {author}"),facts,
-            description:"섬과 도시를 오가는 작은 열차. 어느 날 도착한 편지 한 통이 오래된 여행의 기억을 불러온다.".into()});
+        rows.push(Work {
+            volumes,
+            cast: Vec::new(),
+            score: (sample_index%2==1).then_some(4.5),
+            showcase: (entry.kind=="게임" || sample_index%3==0).then_some(100 - sample_index as i64),
+            release_key: works::date_key(&entry.date.to_string()),
+            created:format!("{:04}",1000-sample_index),
+            updated:format!("{:04}",1000-sample_index),
+            prints:Default::default(),
+            owned_platform:String::new(),
+            has_spine:false,
+            id:entry.work_id,
+            title:entry.title,
+            kind:entry.kind,
+            subtitle:format!("2026 · {author}"),
+            facts,
+            description:"섬과 도시를 오가는 작은 열차. 어느 날 도착한 편지 한 통이 오래된 여행의 기억을 불러온다.".into(),
+        });
     }
     if include_av {
         for i in 1..=3 {
@@ -96,6 +109,7 @@ fn read_catalog(root: Option<&Path>, include_av: bool) -> Result<Vec<Work>, Stri
                     })
                     .collect(),
                 score: None,
+                showcase: (i == 1).then_some(0),
                 release_key: None,
                 created: String::new(),
                 updated: String::new(),
@@ -645,18 +659,31 @@ impl State {
         }
         self.clear_rows();
         let kind = CATEGORIES[app.get_work_category() as usize];
+        let show = app.get_work_showcase();
+        let counts = CATEGORIES.map(|kind| {
+            self.works
+                .iter()
+                .filter(|w| in_category(w, kind) && (!show || w.showcase.is_some()))
+                .count() as i32
+        });
+        app.set_work_counts(ModelRc::new(VecModel::from(counts.to_vec())));
         let rating = app.get_work_rating();
         self.filtered.extend(
             self.works
                 .iter()
                 .enumerate()
                 .filter(|(_, w)| {
-                    in_category(w, kind)
-                        && match rating {
-                            0 => true,
-                            -1 => w.score.is_none(),
-                            _ => w.score == Some(rating as f64 / 2.),
-                        }
+                    if !in_category(w, kind) {
+                        return false;
+                    }
+                    if show {
+                        return w.showcase.is_some();
+                    }
+                    match rating {
+                        0 => true,
+                        -1 => w.score.is_none(),
+                        _ => w.score == Some(rating as f64 / 2.),
+                    }
                 })
                 .map(|(i, _)| i),
         );
@@ -670,6 +697,13 @@ impl State {
         self.filtered.sort_by(|i, j| {
             let (a, b) = (&self.works[*i], &self.works[*j]);
             let title = || super::library::name_order(&names[i], &names[j]);
+            if show {
+                return a
+                    .showcase
+                    .cmp(&b.showcase)
+                    .then_with(title)
+                    .then_with(|| a.id.cmp(&b.id));
+            }
             let primary = match sort {
                 1 => match (a.release_key, b.release_key) {
                     (Some(x), Some(y)) => y.cmp(&x),
@@ -1105,9 +1139,6 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, cache: Option<previews::Cache>
                 }
                 app.set_collection_dates_failed(dates.is_err());
                 data.dates = dates.unwrap_or_default();
-                let counts = CATEGORIES
-                    .map(|kind| data.works.iter().filter(|w| in_category(w, kind)).count() as i32);
-                app.set_work_counts(ModelRc::from(Rc::new(VecModel::from(counts.to_vec()))));
                 data.filter(&app);
                 if app.get_work_dialog() {
                     let id = app.get_work_info().id;
