@@ -13,6 +13,7 @@ Start with [AGENTS.md](../AGENTS.md) for permissions and working rules. Choose t
 
 | Task | References |
 | --- | --- |
+| Port a Tauri feature to the native PC app | [Scope, evidence and resuming work](agents/pc-feature-ports.md) |
 | Shared UI and design review | [Graphite sidebar and control states](agents/graphite-workspace.md#left-sidebar-reference), [corners by role](agents/graphite-workspace.md#corners-by-role), [shared behavior](../DESIGN.md#12-foundation-pc-and-tablet), [PC interactions](agents/pc-design-reference.md) |
 | Home and saved images | [Calendar and date panel](../DESIGN.md#home-accepted-2026-10-02), [Slint Home](../desktop/src/home.rs), [Tauri Home](../_tools/app/src/home/), [tablet Home](../_tools/app/mobile-client/Home.tsx) |
 | Manga browser and bookmarks | [Sources and indexes](agents/manga-index-contract.md), [Somi state](agents/somi-state-contract.md), [Catalog operations](agents/catalog-troubleshooting.md) |
