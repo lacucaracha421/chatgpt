@@ -4,6 +4,8 @@ export { Automation, RecognitionRow, VerdictRow, RefreshTask, BroadFallbackRow }
 import { MangaReader } from "reader.slint";
 import { Comics, ComicTile, ComicLink, ReviewPair, ReviewTitle, CatalogReview, MangaLink, MangaRecovery, MangaBrowser, MangaPopup, ComicIndex } from "comics.slint";
 export { Comics, ComicTile, ComicLink, ReviewPair, ReviewTitle, MangaLink }
+import {LinkVault, WebLink, LinkShelf} from "link_vault.slint";
+export {LinkVault, WebLink}
 import {Board, NoteTitle} from "board_state.slint";
 import {NoteIndex, NoteBoard, NoteUI, NoteTask, NoteTile, NoteScope} from "note_board.slint";
 import {Finance, FinanceRow} from "finance.slint";
@@ -1464,6 +1466,10 @@ export component Trial inherits Window {
                 if root.private-mode {return accept;}
                 if event.text == Key.Escape {root.navigate-back(); return accept;}
                 if Board.confirm || Board.busy {return accept;}
+                if LinkVault.opened {
+                    if event.modifiers.control && (event.text == "v" || event.text == "V") {LinkVault.act("paste","");}
+                    return accept;
+                }
                 if event.modifiers.control && (event.text == "n" || event.text == "N") && Board.writable {
                     if Board.ledger-id != "" && !Finance.editing {Finance.show(Finance.records ? 1 : 2,"","");}
                     else if NoteUI.browsing {NoteUI.create("text");}
@@ -1651,7 +1657,7 @@ export component Trial inherits Window {
         more-enabled: root.library && !root.board-open;
         more-active: root.more-menu || root.cleanup-page>0;
         more-menu => {root.cancel-peek();root.more-menu=true;keys.focus();}
-        if root.board-open && !root.private-mode && Board.ready: NoteIndex {}
+        if root.board-open && !root.private-mode && Board.ready && !LinkVault.opened: NoteIndex {}
         workspace(index) => {
             editions.close();
             if root.board-open {root.board-navigate(index >= 3 ? index + 1 : index);}
@@ -1758,6 +1764,13 @@ export component Trial inherits Window {
             release-ready: !root.home-loading;
             failed: root.releases-failed; browse => {root.release-page(false);}
             books => {root.release-page(true);}
+            links => {
+                editions.close();
+                calendar.close-picker();
+                LinkVault.opened = true;
+                root.show-board();
+                if !root.board-open { LinkVault.opened = false; }
+            }
             cards(pack) => {
                 editions.close();
                 calendar.close-picker(); keys.focus();
@@ -2449,7 +2462,8 @@ export component Trial inherits Window {
         x: sidebar.width; y: 0px; width: root.width - self.x; height: root.height;
         visible: !root.private-mode;
         background: Graphite.bg; clip: true;
-        if Board.ready: NoteBoard {}
+        if Board.ready && !LinkVault.opened: NoteBoard {}
+        if Board.ready && LinkVault.opened: LinkShelf {}
         if !Board.ready: Rectangle {
             WindowMoveArea {y: 0px; height: Graphite.title-height;}
             if !Board.busy: Text {

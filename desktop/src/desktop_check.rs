@@ -1226,7 +1226,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
             position: LogicalPosition::new(1230., 772.),
         });
         capture(app, &folder.join("home-return.jpg"));
-        click(app, 72., 360., Left);
+        click(app, 72., 392., Left);
         window.dispatch_event(WindowEvent::KeyPressed {
             text: "읽을 책".into(),
         });
@@ -1293,7 +1293,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         app.set_notes_origin("https://sync.example.invalid".into());
         delay(50).await;
         capture(app, &folder.join("memo-tools.jpg"));
-        click(app, 96., 316., Left);
+        click(app, 96., 348., Left);
         assert!(app.get_confirm_sync());
         delay(50).await;
         capture(app, &folder.join("memo-sync.jpg"));
@@ -1303,6 +1303,8 @@ pub fn run(app: &Trial, folder: PathBuf) {
         app.set_notes_connected(false);
         app.set_notes_writable(false);
         app.set_library(false);
+        #[cfg(feature = "home-account")]
+        check_links(app, &folder, &clipboard).await;
         click(app, 72., 265., Left);
         wait("album", || app.get_cards_open()).await;
         delay(45).await;
@@ -2606,4 +2608,62 @@ async fn archive_check(app: &Trial, folder: &std::path::Path) {
     assert!(!ui.get_opened());
     assert!(media.join("여행/제주/산책.jpg").exists());
     println!("Archive folders, favorites, tags, viewer, back and privacy passed");
+}
+
+#[cfg(feature = "home-account")]
+async fn check_links(
+    app: &Trial,
+    folder: &std::path::Path,
+    clipboard: &std::cell::RefCell<String>,
+) {
+    crate::link_vault::check_format();
+    let links = app.global::<crate::LinkVault>();
+    let board = app.global::<crate::Board>();
+    click(app, 72., 297., PointerEventButton::Left);
+    wait("open links", || {
+        links.get_opened() && board.get_ready() && !board.get_busy()
+    })
+    .await;
+    #[cfg(windows)]
+    wait("browser URL drop zone", || links.get_accepts_url()).await;
+    let shortcut = folder.join("example.url");
+    std::fs::write(
+        &shortcut,
+        "[InternetShortcut]\r\nURL=https://example.org\r\n",
+    )
+    .unwrap();
+    let drop = slint::winit_030::winit::event::WindowEvent::DroppedFile(shortcut);
+    crate::drop_preview::event(app, &drop);
+    wait("link save", || !board.get_busy()).await;
+    assert_eq!(links.get_total(), 1, "{}", board.get_error());
+    links.invoke_act("add".into(), "https://example.org/".into());
+    wait("link dedup", || !board.get_busy()).await;
+    assert_eq!(links.get_total(), 1);
+    board.invoke_back();
+    assert!(!links.get_opened() && app.get_home_open());
+    delay(70).await;
+    click(app, 72., 297., PointerEventButton::Left);
+    wait("restore links", || {
+        links.get_opened() && board.get_ready() && !board.get_busy()
+    })
+    .await;
+    let url = links.get_rows().row_data(0).unwrap().url;
+    assert_eq!(url, "https://example.org/");
+    links.invoke_act("copy".into(), url.clone());
+    assert_eq!(clipboard.borrow().as_str(), url.as_str());
+    links.invoke_act("filter".into(), "images".into());
+    assert_eq!(links.get_rows().row_count(), 0);
+    links.invoke_act("filter".into(), "all".into());
+    delay(90).await;
+    capture(app, &folder.join("links.jpg"));
+    links.set_deleting(url.clone());
+    board.invoke_back();
+    assert!(links.get_deleting().is_empty() && links.get_total() == 1);
+    links.set_deleting(url.clone());
+    links.invoke_act("delete".into(), url);
+    wait("delete link", || !board.get_busy()).await;
+    assert_eq!(links.get_total(), 0);
+    board.invoke_back();
+    delay(60).await;
+    println!("Link notebook, drop, normalized duplicate, restore, copy, filter and delete passed");
 }

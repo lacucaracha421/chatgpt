@@ -31,6 +31,7 @@ export component HomeLinks inherits Rectangle {
     callback browse();
     callback books();
     callback cards(bool);
+    callback links();
     callback edit(string);
     callback privacy();
     callback dismiss();
@@ -41,9 +42,9 @@ export component HomeLinks inherits Rectangle {
         return reject;
     }
     Text { x: 20px; y: 3px; height: 20px; text: "바로가기"; font-size: Graphite.caption; font-weight: 600; color: Graphite.muted; vertical-alignment: center; }
-    for caption[i] in ["발매 캘린더", "신간", "카드 앨범"]: Action {
+    for caption[i] in ["발매 캘린더", "신간", "카드 앨범", "링크 보관"]: Action {
         x: 8px; y: 28px + i * Graphite.row-height; width: root.width - 16px; height: Graphite.row-height;
-        enabled: i == 2 || root.release-ready;
+        enabled: i >= 2 || root.release-ready;
         active: root.release-tab==i;
         icon-only: true; label: caption;
         Path {
@@ -51,17 +52,18 @@ export component HomeLinks inherits Rectangle {
             stroke: Graphite.secondary; stroke-width: 1.1px; fill: transparent;
             commands: i == 0 ? "M2 3H14V14H2Z M2 6H14 M5 1V5 M11 1V5 M4 9H6 M7 9H9 M10 9H12 M4 11.5H6 M7 11.5H9" :
                 i == 1 ? "M8 4Q5 2 1.5 3V13Q5 12 8 14Q11 12 14.5 13V3Q11 2 8 4V14" :
-                "M1 2H15V5H1Z M2 5L3 14H13L14 5 M6 8H10";
+                i == 2 ? "M1 2H15V5H1Z M2 5L3 14H13L14 5 M6 8H10" :
+                "M6 6L9 3Q12 0 14 2Q16 4 13 7L10 10 M10 10L7 13Q4 16 2 14Q0 12 3 9L6 6 M5 11L11 5";
         }
         Text { x: 36px; text: root.failed && i == 0 ? "발매 일정 다시 보기" : caption; font-size: Graphite.label; font-weight: 400; color: root.failed && i == 0 ? Graphite.danger : Graphite.ink; vertical-alignment: center; }
         trigger => {
-            if i == 0 {root.browse();} else if i == 1 {root.books();} else {root.cards(false);}
+            if i == 0 {root.browse();} else if i == 1 {root.books();} else if i == 2 {root.cards(false);} else {root.links();}
         }
         shortcut(e) => {root.shortcut(e)}
     }
-    Rectangle { x: 16px; y: 136px; width: parent.width - 32px; height: 1px; background: Graphite.border; }
+    Rectangle { x: 16px; y: 168px; width: parent.width - 32px; height: 1px; background: Graphite.border; }
     memo := QuickMemo {
-        y: 149px; height: clamp(root.height - 306px, 105px, 179px);
+        y: 181px; height: clamp(root.height - 338px, 105px, 179px);
         library: root.library; connected: root.notes-connected; loading: root.notes-loading;
         allow-edit: root.allow-memo-edit; writable: root.notes-writable; can-sync: root.can-sync;
         sync => {root.sync();} finished => {root.finished();}

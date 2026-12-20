@@ -9,7 +9,7 @@ default = ["baseline"]
 baseline = ["dep:tao", "dep:wry"]
 native = ["dep:base64", "dep:rayon", "dep:swash", "dep:webbrowser", "dep:serde_json", "dep:lite-image", "dep:lite-player", "dep:glow", "dep:chrono", "dep:rusqlite", "dep:url", "image/png", "image/webp", "dep:slint", "dep:futures-channel", "dep:i-slint-core", "fixtures"]
 fixtures = ["dep:image"]
-home-account = ["native", "dep:lakomics", "dep:drag", "dep:qrcodegen", "dep:rfd", "dep:clipboard-win", "image/bmp"]
+home-account = ["native", "dep:lakomics", "dep:drag", "dep:qrcodegen", "dep:rfd", "dep:clipboard-win", "dep:windows", "dep:windows-core", "image/bmp"]
 
 [[bin]]
 name = "gallery-fixture"
@@ -27,6 +27,13 @@ path = "src/native.rs"
 required-features = ["native"]
 
 [target.'cfg(windows)'.dependencies]
+# Reuse the existing Windows bindings for the URL-only OLE drop zone.
+windows-core = { version = "0.61.2", optional = true }
+windows = { version = "0.61.3", optional = true, features = [
+    "Win32_Foundation", "Win32_Graphics_Gdi", "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage", "Win32_System_Memory", "Win32_System_Ole",
+    "Win32_System_SystemServices", "Win32_UI_WindowsAndMessaging",
+] }
 clipboard-win = { version = "5.5.0", optional = true }
 drag = { version = "2.1.1", optional = true }
 glow = { version = "0.18", optional = true }

@@ -1,0 +1,127 @@
+import { Action } from "controls.slint";
+import { Graphite } from "graphite.slint";
+import { Board } from "board_state.slint";
+
+export struct WebLink { url:string, title:string, detail:string, picture:image, importable:bool }
+export global LinkVault {
+    in-out property <bool> opened;
+    in-out property <bool> editable;
+    in-out property <bool> only-images;
+    in-out property <bool> can-import;
+    in-out property <string> draft;
+    in-out property <string> deleting;
+    in-out property <string> status;
+    in property <int> total;
+    in property <int> images;
+    in property <[WebLink]> rows;
+    callback act(string,string);
+    callback reset();
+    in property <bool> accepts-url;
+    callback drop-zone(length,length,length,length);
+    public function key(e:KeyEvent)->EventResult {
+        if e.text==Key.F8 { Board.privacy();return accept; }
+        if e.text==Key.Escape { Board.back();return accept; }
+        if e.modifiers.control && (e.text=="v" || e.text=="V") {
+            LinkVault.act("paste","");return accept;
+        }
+        return reject;
+    }
+}
+
+component Button inherits Action {
+    height:Graphite.row-height;
+    busy:Board.busy;
+    shortcut(e)=>{LinkVault.key(e)}
+}
+
+component Caption inherits Text {
+    font-size:Graphite.meta;color:Graphite.muted;
+    vertical-alignment:center;overflow:elide;
+}
+
+export component LinkShelf inherits Rectangle {
+    background:Graphite.bg;
+    clip:true;
+    WindowMoveArea { x:0px;y:0px;width:root.width - 108px;height:Graphite.title-height; }
+    Button {x:12px;y:10px;width:56px;label:"뒤로";trigger=>{Board.back();}}
+    Text {
+        x:84px;y:0px;height:Graphite.title-height;text:"링크 보관";
+        font-size:Graphite.heading;font-weight:600;color:Graphite.ink;vertical-alignment:center;
+    }
+    if LinkVault.editable: Caption {
+        x:180px; y:8px; width:164px; height:36px;
+        text:LinkVault.accepts-url ? "여기에 웹 주소 끌어놓기" : ".url 파일 끌어놓기";
+        horizontal-alignment:center;
+        private property <length> left-edge:self.absolute-position.x;
+        function place() { LinkVault.drop-zone(self.absolute-position.x,self.absolute-position.y,self.width,self.height); }
+        changed left-edge=>{place();}
+        init=>{place();}
+    }
+    Rectangle {y:Graphite.title-height - 1px;height:1px;background:Graphite.border;}
+    content := Rectangle {
+        y:Graphite.title-height + 16px;
+        width:min(960px,root.width - 44px);
+        height:root.height - self.y - 8px;
+        address := Rectangle {
+            x:0px;y:0px;width:parent.width - 166px;height:36px;
+            border-width:1px;border-color:field.has-focus ? Graphite.border-hover : Graphite.border;
+            border-radius:Graphite.control-radius;background:Graphite.surface;
+            if LinkVault.draft=="" && !field.has-focus: Caption {
+                x:12px;text:"웹 주소 입력 또는 붙여넣기";font-size:Graphite.label;
+            }
+            field := TextInput {
+                x:12px;width:parent.width - 24px;single-line:true;text <=> LinkVault.draft;
+                read-only:!LinkVault.editable || Board.busy;
+                color:Graphite.ink;font-size:Graphite.body;vertical-alignment:center;
+                accessible-label:"웹 주소";
+                key-pressed(e)=>{LinkVault.key(e)}
+                accepted=>{LinkVault.act("add",self.text);}
+            }
+        }
+        Button {x:address.width + 6px;y:2px;width:88px;label:"붙여넣기";enabled:LinkVault.editable;
+            trigger=>{LinkVault.act("paste","");}}
+        Button {x:parent.width - 66px;y:2px;width:66px;label:"저장";active:true;
+            enabled:LinkVault.editable && LinkVault.draft!="";trigger=>{LinkVault.act("add",LinkVault.draft);}}
+        for title[i] in ["전체  " + LinkVault.total,"이미지 있음  " + LinkVault.images]: Button {
+            x:i==0 ? 0px:94px;y:50px;width:i==0 ? 88px:134px;label:title;active:LinkVault.only-images==(i==1);
+            trigger=>{LinkVault.act("filter",i==0 ? "all":"images");list.content-y=0px;}
+        }
+        Caption {
+            x:242px;y:50px;height:32px;width:parent.width - self.x;
+            horizontal-alignment:right;
+            color:Board.error!="" ? Graphite.danger:Graphite.muted;
+            text:Board.error!="" ? Board.error:LinkVault.status;
+        }
+        list := Flickable {
+            x:0px;y:94px;height:parent.height - self.y;
+            content-height:max(self.height,LinkVault.rows.length*86px);content-width:self.width;
+            if LinkVault.rows.length==0: Caption {
+                text:LinkVault.only-images ? "이미지가 있는 링크 없음" : "저장한 링크 없음";
+                horizontal-alignment:center;font-size:Graphite.body;
+            }
+            for link[i] in LinkVault.rows: Rectangle {
+                y:i*86px;height:86px;width:list.width;
+                Rectangle {y:0px;height:1px;background:Graphite.border;}
+                private property <bool> confirm: LinkVault.deleting==link.url;
+                private property <bool> picture: link.picture.width>0;
+                private property <length> left-pad: picture ? 80px : 4px;
+                if picture: Image {x:0px;width:66px;height:62px;source:link.picture;image-fit:cover;}
+                Rectangle {
+                    x:parent.left-pad;width:parent.width - self.x - (parent.confirm ? 188px : link.importable ? 248px : 122px);
+                    Caption {x:0px;y:10px;width:parent.width;height:22px;text:link.title;font-size:Graphite.body;font-weight:600;color:Graphite.ink;}
+                    Caption {x:0px;y:32px;width:parent.width;height:20px;text:link.url;color:Graphite.secondary;}
+                    Caption {x:0px;y:53px;width:parent.width;height:20px;text:LinkVault.deleting==link.url ? "가져온 이미지는 유지됩니다." : link.detail;}
+                    TouchArea {mouse-cursor:pointer;clicked=>{LinkVault.act("open",link.url);}}
+                }
+                if !confirm && link.importable: Button {x:parent.width - 246px;width:128px;label:"이미지를 에셋으로";
+                    enabled:LinkVault.can-import && LinkVault.editable;trigger=>{LinkVault.act("import",link.url);}}
+                if !confirm: Button {x:parent.width - 116px;width:58px;label:"복사";trigger=>{LinkVault.act("copy",link.url);}}
+                if !confirm: Button {x:parent.width - 56px;width:56px;label:"삭제";destructive:true;enabled:LinkVault.editable;
+                    trigger=>{LinkVault.deleting=link.url;}}
+                if confirm: Button {x:parent.width - 176px;width:64px;label:"취소";trigger=>{LinkVault.deleting="";}}
+                if confirm: Button {x:parent.width - 108px;width:108px;label:"링크만 삭제";destructive:true;
+                    trigger=>{LinkVault.act("delete",link.url);}}
+            }
+        }
+    }
+}

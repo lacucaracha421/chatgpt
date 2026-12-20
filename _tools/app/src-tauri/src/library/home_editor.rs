@@ -64,6 +64,24 @@ impl MemoEditor {
         home::save_memo(&self.0, date, expected, value)
     }
 
+    /// The desktop notebook shares the same public-URL checks, preview cache
+    /// and explicit image ingestion as Home in the web client.
+    pub fn link_preview(url: &str) -> Result<serde_json::Value, String> {
+        crate::link_preview::preview(url).map(|data| serde_json::json!(data))
+    }
+
+    pub fn link_thumbnail(url: &str) -> Result<String, String> {
+        crate::link_preview::thumbnail(url)
+    }
+
+    pub fn import_link_images(
+        &self,
+        url: &str,
+        image: Option<&str>,
+    ) -> Result<serde_json::Value, String> {
+        crate::link_preview::import_images(&self.0, url, image).map(|data| serde_json::json!(data))
+    }
+
     pub fn apply(&self, command: serde_json::Value) -> Result<String, home::MemoError> {
         home::apply(&self.0, command)
     }

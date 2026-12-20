@@ -357,6 +357,12 @@ Choose 앨범 불러오기 to request that album. Each
 page has up to twelve cards. Artwork uses available local thumbnails. The
 pilot never requests daily pack state, opens packs or changes the album.
 
+링크 보관 uses the original text note and its JSON list. Paste an HTTP(S)
+address, drop browser text on the drop label or drag a Windows .url shortcut.
+Titles and pictures use the existing preview service. Only 이미지를 에셋으로
+imports a picture into 기타 and requires asset and memo editing. Removing the
+link leaves the imported asset in place. Generated media does not fetch URLs.
+
 In scratch mode the quick memo and date drafts stay in memory until exit.
 Choose 원본 보기 to read existing notes, checklists and charges through
 the desktop credential backend. Open 가계부 in the day panel for the

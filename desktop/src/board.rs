@@ -13,6 +13,7 @@ pub(super) struct Session {
     pub waiting: bool,
     #[cfg(feature = "home-account")]
     demo: Option<Arc<app_lib::library::DemoNotes>>,
+    links: crate::link_vault::Shared,
     saving: bool,
     after_save: Option<i32>,
 }
@@ -49,6 +50,15 @@ pub(super) fn publish(app: &Trial, data: &State) {
     b.set_hidden(app.get_amounts_hidden());
     b.set_error(app.get_notes_status());
     if !b.get_ready() {
+        return;
+    }
+    if app.global::<crate::LinkVault>().get_opened() {
+        crate::link_vault::present(
+            app,
+            &data.board.links,
+            &data.notes.board,
+            data.edit.writer.clone(),
+        );
         return;
     }
     note_board::present(app, &data.notes.board);
@@ -165,6 +175,7 @@ fn commit(app: &Trial, state: &Shared, command: Value) {
     data.board.saving = true;
     b.set_busy(true);
     b.set_error(Default::default());
+    let links = app.global::<crate::LinkVault>().get_opened();
     let is_note = command["op"] == "note";
     let new_ledger = is_note && command["id"] == "" && command["type"] == "ledger";
     let state = state.clone();
@@ -207,7 +218,9 @@ fn commit(app: &Trial, state: &Shared, command: Value) {
             }
         };
         b.set_dirty(false);
-        if is_note {
+        if links {
+            crate::link_vault::saved(&app, &data.board.links, &id);
+        } else if is_note {
             note_board::saved(&app, &id);
         } else {
             finance::saved(&app);
@@ -256,7 +269,13 @@ fn leave(app: &Trial, target: i32) {
             }
             return;
         }
-        if note_board::back(app) {
+        if app.global::<crate::LinkVault>().get_opened() {
+            let links = app.global::<crate::LinkVault>();
+            if !links.get_deleting().is_empty() {
+                links.set_deleting(Default::default());
+                return;
+            }
+        } else if note_board::back(app) {
             return;
         }
     }
@@ -265,6 +284,7 @@ fn leave(app: &Trial, target: i32) {
 }
 
 pub(super) fn clear(app: &Trial) {
+    app.global::<crate::LinkVault>().invoke_reset();
     app.global::<Board>().set_requested_note(Default::default());
     note_board::clear(app);
     finance::clear(app);
@@ -280,6 +300,7 @@ pub(super) fn clear(app: &Trial) {
 }
 
 pub(super) fn attach(app: &Trial, state: &Shared) {
+    crate::link_vault::attach(app, state.borrow().board.links.clone());
     finance::attach(app);
     note_board::attach(app);
     let b = app.global::<Board>();

@@ -77,6 +77,19 @@ fn preview(path: &Path) -> Option<Preview> {
 }
 
 pub fn event(app: &Trial, event: &WindowEvent) -> EventResult {
+    if app.global::<crate::LinkVault>().get_opened()
+        && matches!(
+            event,
+            WindowEvent::DroppedFile(_)
+                | WindowEvent::HoveredFile(_)
+                | WindowEvent::HoveredFileCancelled
+        )
+    {
+        if let WindowEvent::DroppedFile(path) = event {
+            crate::link_vault::shortcut(app, path);
+        }
+        return EventResult::PreventDefault;
+    }
     // Consume both halves before Slint dispatches them to the hovered widget.
     // Like the PC app, navigate once on release, including over a playing video.
     if let WindowEvent::MouseInput {

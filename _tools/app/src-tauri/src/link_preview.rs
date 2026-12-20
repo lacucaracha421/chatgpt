@@ -566,7 +566,7 @@ fn fallback_preview(provider: &Provider, bytes: &[u8]) -> Result<Preview> {
         image_url: web_url(string("thumbnail_url")).ok().map(|v| v.to_string()),
     })
 }
-fn preview(url: &str) -> Result<Preview> {
+pub(crate) fn preview(url: &str) -> Result<Preview> {
     let original = network_url(url)?;
     let fallback = fallback_url(&original);
     let deadline = Instant::now() + TIMEOUT;
@@ -649,7 +649,7 @@ fn image_bytes(url: &str) -> Result<(Vec<u8>, image::ImageFormat)> {
 }
 type ThumbnailCache = VecDeque<(String, String)>;
 static THUMBNAILS: LazyLock<Mutex<ThumbnailCache>> = LazyLock::new(|| Mutex::new(VecDeque::new()));
-fn thumbnail(url: &str) -> Result<String> {
+pub(crate) fn thumbnail(url: &str) -> Result<String> {
     web_url(url)?;
     if let Some((_, value)) = THUMBNAILS
         .lock()
@@ -687,7 +687,11 @@ fn thumbnail(url: &str) -> Result<String> {
     Ok(value)
 }
 
-fn import_images(library: &Library, url: &str, image_url: Option<&str>) -> Result<ImportReport> {
+pub(crate) fn import_images(
+    library: &Library,
+    url: &str,
+    image_url: Option<&str>,
+) -> Result<ImportReport> {
     web_url(url)?;
     let mut sources = Vec::new();
     if let Some(image_url) = image_url {
