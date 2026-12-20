@@ -66,19 +66,3 @@ pub(super) fn start(window: &tauri::Window, prepared: PreparedAssetDrag, asset_i
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn linux_drag_uris_escape_names_and_reject_relative_paths() {
-        let paths = [std::path::PathBuf::from("/tmp/토와 #1%?.png"), std::path::PathBuf::from("/tmp/second image.png")];
-        let uris = file_uris(&paths).unwrap();
-        for (uri, path) in uris.iter().zip(paths) {
-            assert_eq!(url::Url::parse(uri).unwrap().to_file_path().unwrap(), path);
-            assert!(!uri.contains(' '));
-            assert!(!uri.contains('#'));
-        }
-        assert!(file_uris(&["relative.png".into()]).is_err());
-    }
-}

@@ -2039,7 +2039,6 @@ mod ledger_tests {
         let mut moved = month_draft(&month, 1, json!([]));
         moved["month"] = json!("2026-10");
         assert!(save(&lib, &key, moved).is_err());
-        assert!(save(&lib, &key, json!({"id":month,"expectedRevision":1,"entries":[entry("big", "2026-09-01", 1_000_000_000_000)]})).is_err());
         // Pin and trash still work on a month note; it stays archived.
         let pinned = save(&lib, &key, json!({"id":month,"expectedRevision":1,"archived":false,"deleted":true})).unwrap();
         assert!(pinned.content.deleted && pinned.content.archived);

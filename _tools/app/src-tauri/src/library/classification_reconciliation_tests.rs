@@ -1621,39 +1621,24 @@ fn a_gap_in_the_change_sequence_rolls_back_the_page_and_the_cursor() {
 }
 
 #[test]
-fn a_repeated_change_sequence_is_refused() {
+fn replayed_or_backwards_changes_never_advance_the_cursor() {
     let (_temp, library) = open();
     adopt_one_root(&library, 3);
-    let error = library
-        .apply_classification_page_for_test(
-            &[
-                classification_change(4, classification("series", "시리즈", Some("originals"), 1)),
-                classification_change(4, classification("other", "기타", Some("originals"), 1)),
-            ],
-            4,
-        )
-        .unwrap_err();
-    assert!(matches!(error, LibraryError::InvalidCloudResponse));
-    let connection = library.connection().unwrap();
-    assert_eq!(authority(&connection), Some((LIBRARY.to_owned(), 1, 1, 3)));
-}
-
-#[test]
-fn a_backwards_change_sequence_is_refused() {
-    let (_temp, library) = open();
-    adopt_one_root(&library, 3);
-    let error = library
-        .apply_classification_page_for_test(
-            &[
-                classification_change(4, classification("series", "시리즈", Some("originals"), 1)),
-                classification_change(3, classification("other", "기타", Some("originals"), 1)),
-            ],
-            4,
-        )
-        .unwrap_err();
-    assert!(matches!(error, LibraryError::InvalidCloudResponse));
-    let connection = library.connection().unwrap();
-    assert_eq!(authority(&connection), Some((LIBRARY.to_owned(), 1, 1, 3)));
+    for sequence in [4, 3] {
+        let page = [
+            classification_change(4, classification("series", "시리즈", Some("originals"), 1)),
+            classification_change(
+                sequence,
+                classification("other", "기타", Some("originals"), 1),
+            ),
+        ];
+        let error = library
+            .apply_classification_page_for_test(&page, 4)
+            .unwrap_err();
+        assert!(matches!(error, LibraryError::InvalidCloudResponse));
+        let connection = library.connection().unwrap();
+        assert_eq!(authority(&connection), Some((LIBRARY.to_owned(), 1, 1, 3)));
+    }
 }
 
 #[test]
@@ -2056,17 +2041,6 @@ fn a_transition_count_mismatch_rolls_back_the_cursor_and_the_state() {
 }
 
 #[test]
-fn a_bare_tombstone_without_its_transition_is_refused() {
-    let (_temp, library) = open();
-    adopt_one_root(&library, 0);
-    let mut change = classification_change(1, tombstone("series", "시리즈", 2));
-    change.classification = Some(tombstone("series", "시리즈", 2));
-    change.assignment_transition = None;
-    let error = library.apply_classification_page_for_test(&[change], 1).unwrap_err();
-    assert!(matches!(error, LibraryError::InvalidCloudResponse));
-}
-
-#[test]
 fn a_transition_that_names_a_different_classification_is_refused() {
     let (_temp, library) = open();
     adopt_one_root(&library, 0);
@@ -2084,58 +2058,6 @@ fn a_transition_that_names_a_different_classification_is_refused() {
     let connection = library.connection().unwrap();
     assert!(authority(&connection).is_some(), "the adopt row is untouched");
     assert_eq!(authority(&connection).unwrap().3, 0);
-}
-
-#[test]
-fn a_transition_on_a_live_classification_is_refused() {
-    let (_temp, library) = open();
-    adopt_one_root(&library, 0);
-    let mut change = classification_change(1, classification("series", "시리즈", None, 2));
-    change.assignment_transition = Some(transition("series", None, 0));
-    let error = library.apply_classification_page_for_test(&[change], 1).unwrap_err();
-    assert!(matches!(error, LibraryError::InvalidCloudResponse));
-}
-
-#[test]
-fn an_assignment_change_carrying_a_transition_is_refused() {
-    let (_temp, library) = open();
-    adopt_one_root(&library, 0);
-    let mut change = assignment_change(1, assignment("asset-1", Some("originals"), 1));
-    change.assignment_transition = Some(transition("originals", None, 0));
-    let error = library.apply_classification_page_for_test(&[change], 1).unwrap_err();
-    assert!(matches!(error, LibraryError::InvalidCloudResponse));
-}
-
-#[test]
-fn a_change_carrying_no_delta_is_refused() {
-    let (_temp, library) = open();
-    adopt_one_root(&library, 0);
-    let error = library
-        .apply_classification_page_for_test(
-            &[ClassificationChange {
-                sequence: 1,
-                authority_cursor: 1,
-                command_type: "renameClassification".to_owned(),
-                operation_id: "op-1".to_owned(),
-                changed_at: "2026-09-16T00:00:00Z".to_owned(),
-                classification: None,
-                assignment: None,
-                assignment_transition: None,
-            }],
-            1,
-        )
-        .unwrap_err();
-    assert!(matches!(error, LibraryError::InvalidCloudResponse));
-}
-
-#[test]
-fn a_change_carrying_both_a_classification_and_an_assignment_is_refused() {
-    let (_temp, library) = open();
-    adopt_one_root(&library, 0);
-    let mut change = classification_change(1, classification("series", "시리즈", None, 1));
-    change.assignment = Some(assignment("asset-1", Some("series"), 1));
-    let error = library.apply_classification_page_for_test(&[change], 1).unwrap_err();
-    assert!(matches!(error, LibraryError::InvalidCloudResponse));
 }
 
 // ---------------------------------------------------------------------------
@@ -3338,6 +3260,19 @@ fn a_change_row_must_label_the_payload_it_carries() {
         (
             "classification and assignment together",
             make("renameClassification", Some(live()), Some(assign()), None),
+        ),
+        (
+            "transition on assignment",
+            make(
+                "setAssetClassification",
+                None,
+                Some(assign()),
+                Some(trans()),
+            ),
+        ),
+        (
+            "missing change payload",
+            make("renameClassification", None, None, None),
         ),
         (
             "transition without a payload",

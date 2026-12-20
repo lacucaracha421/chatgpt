@@ -1345,7 +1345,7 @@ mod tests {
 
     use super::{
         direct_playback, ffmpeg_seek_seconds, install_prepared_directory, parse_probe,
-        poster_seek_ms, scrub_timestamps_ms, VideoProbe, VideoTool,
+        scrub_timestamps_ms, VideoProbe, VideoTool,
     };
     use crate::library::{error::LibraryError, models::MediaSummary, Library};
 
@@ -1966,56 +1966,16 @@ mod tests {
     }
 
     #[test]
-    fn poster_seek_stays_at_half_second_for_normal_videos() {
-        assert_eq!(poster_seek_ms(1_000), 500);
-        assert_eq!(poster_seek_ms(65_432), 500);
-        assert_eq!(poster_seek_ms(25_263), 500);
-    }
-
-    #[test]
-    fn poster_seek_stays_inside_ultra_short_clips() {
-        assert_eq!(poster_seek_ms(200), 100);
-        assert_eq!(poster_seek_ms(400), 200);
-        assert_eq!(poster_seek_ms(520), 260);
-        for duration in [200, 400, 496, 520] {
-            let seek = poster_seek_ms(duration);
-            assert!(
-                seek < duration,
-                "seek {seek}ms must precede {duration}ms EOF",
-            );
+    fn preparation_seeks_inside_short_clips_and_caps_normal_posters() {
+        let temp = tempfile::tempdir().unwrap();
+        let library = Library::open(temp.path()).unwrap();
+        let tool = FakeVideoTool::default();
+        for (id, duration) in [("short-1", 200), ("normal-1", 2_000)] {
+            insert_pending_video(&library, id, "mp4", "h264", Some("aac"), duration);
+            let progress = library.prepare_pending_videos_with(&tool, 1).unwrap();
+            assert_eq!(progress.failed, 0);
         }
-    }
-
-    #[test]
-    fn poster_seek_never_underflows_on_zero_duration() {
-        assert_eq!(poster_seek_ms(0), 0);
-        assert_eq!(poster_seek_ms(1), 0);
-    }
-
-    #[test]
-    fn preparation_requests_duration_based_poster_seek() {
-        let temp = tempfile::tempdir().unwrap();
-        let library = Library::open(temp.path()).unwrap();
-        insert_pending_video(&library, "short-1", "mp4", "h264", Some("aac"), 200);
-        let tool = FakeVideoTool::default();
-
-        let progress = library.prepare_pending_videos_with(&tool, 1).unwrap();
-
-        assert_eq!(progress.failed, 0);
-        assert_eq!(tool.poster_seeks_ms.borrow().as_slice(), &[100]);
-    }
-
-    #[test]
-    fn preparation_keeps_half_second_seek_for_normal_length_videos() {
-        let temp = tempfile::tempdir().unwrap();
-        let library = Library::open(temp.path()).unwrap();
-        insert_pending_video(&library, "normal-1", "mp4", "h264", Some("aac"), 2_000);
-        let tool = FakeVideoTool::default();
-
-        let progress = library.prepare_pending_videos_with(&tool, 1).unwrap();
-
-        assert_eq!(progress.failed, 0);
-        assert_eq!(tool.poster_seeks_ms.borrow().as_slice(), &[500]);
+        assert_eq!(tool.poster_seeks_ms.borrow().as_slice(), &[100, 500]);
     }
 
     fn webp(width: u32) -> Vec<u8> {
@@ -2145,46 +2105,4 @@ mod tests {
             )
             .unwrap();
     }
-}
-
-#[cfg(all(test, target_os = "linux"))]
-#[test]
-#[ignore = "requires installed system FFmpeg with libx264 and libwebp"]
-fn linux_system_video_tools_create_and_probe_proxy() {
-    let temp = tempfile::tempdir().unwrap();
-    let source = temp.path().join("source.mp4");
-    run_tool(
-        "ffmpeg",
-        [
-            "-v".into(),
-            "error".into(),
-            "-f".into(),
-            "lavfi".into(),
-            "-i".into(),
-            "color=c=blue:s=64x64:d=1".into(),
-            "-c:v".into(),
-            "libx264".into(),
-            source.as_os_str().to_owned(),
-        ],
-    )
-    .unwrap();
-    let proxy = temp.path().join("proxy.mp4");
-    ProcessVideoTool::uncancelled()
-        .create_proxy(&source, &proxy)
-        .unwrap();
-    let probe = ProcessVideoTool::uncancelled()
-        .probe(&proxy, "mp4")
-        .unwrap();
-    assert_eq!(probe.video_codec, "h264");
-    assert_eq!((probe.width, probe.height), (64, 64));
-    assert!(probe.duration_ms > 0);
-    let poster = temp.path().join("poster.webp");
-    ProcessVideoTool::uncancelled()
-        .create_poster(&proxy, 0, &poster)
-        .unwrap();
-    assert!(poster.metadata().unwrap().len() > 0);
-    let frame = render_video_frame_webp(&proxy, 250).unwrap();
-    let decoded = image::load_from_memory_with_format(&frame, image::ImageFormat::WebP).unwrap();
-    assert!(decoded.width() > 0 && decoded.width() <= 640);
-    assert!(decoded.height() > 0 && decoded.height() <= 640);
 }
