@@ -95,6 +95,26 @@ fn present(ui: &Automation, data: &Value) {
     ui.set_folder(text(&inbox["folder"]));
     ui.set_apply(inbox["applyTaggerReview"] == true);
     ui.set_latest(text(&data["latest"]));
+    let result = &data["tagImport"];
+    ui.set_tag_model(text(&result["model"]));
+    ui.set_tag_import(if result.is_object() {
+        let time = result["importedAt"]
+            .as_str()
+            .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
+            .map(|t| {
+                t.with_timezone(&chrono::Local)
+                    .format("%Y.%m.%d %H:%M")
+                    .to_string()
+            })
+            .unwrap_or_default();
+        format!(
+            "이미지 {}장 · 태그 {}개 · 미등록 {}장 건너뜀    {}",
+            result["taggedAssets"], result["tagRows"], result["skippedAssets"], time
+        )
+        .into()
+    } else {
+        Default::default()
+    });
     ui.set_note(text(&data["message"]));
     let fallbacks = data["broadFallbacks"]
         .as_array()
@@ -118,6 +138,7 @@ pub fn attach(
     held: Rc<RefCell<Option<Arc<Editor>>>>,
 ) {
     let weak = app.as_weak();
+    let preview = Rc::new(RefCell::new(None::<String>));
     app.global::<Automation>().on_run(move |action, value| {
         let Some(app) = weak.upgrade() else { return };
         let ui = app.global::<Automation>();
@@ -145,6 +166,31 @@ pub fn attach(
             };
             value = path.to_owned();
         }
+        if op == "file" && value.is_empty() {
+            let Some(path) = rfd::FileDialog::new()
+                .set_title("자동 태그 파일 가져오기")
+                .add_filter("자동 태그 파일", &["sqlite", "db"])
+                .pick_file()
+            else {
+                return;
+            };
+            let Some(path) = path.to_str() else {
+                ui.set_note("파일 경로 확인 필요".into());
+                return;
+            };
+            value = path.to_owned();
+        }
+        if op == "accept" {
+            let Some(token) = preview.borrow_mut().take() else {
+                return;
+            };
+            value = token;
+        }
+        if op != "progress" {
+            preview.replace(None);
+            ui.set_review_count(-1);
+            ui.set_review_targets(Default::default());
+        }
         if op == "backfill" && !app.get_idle_work() {
             return;
         }
@@ -164,6 +210,7 @@ pub fn attach(
         let directory = root.clone();
         let (tx, rx) = futures_channel::oneshot::channel();
         let command = op.clone();
+        let preview = preview.clone();
         std::thread::spawn(move || {
             let result = editor(Some(directory), current).map(|owner| {
                 let result = owner.inner.automation(&command, &value);
@@ -182,7 +229,10 @@ pub fn attach(
                 held.replace(Some(owner));
                 result
             });
-            if matches!(op.as_str(), "import" | "tag" | "clear" | "broad") {
+            if matches!(
+                op.as_str(),
+                "import" | "tag" | "clear" | "broad" | "file" | "accept"
+            ) {
                 ui.set_revision(ui.get_revision().wrapping_add(1));
             }
             if matches!(op.as_str(), "enabled" | "scoring" | "backfill") {
@@ -193,6 +243,29 @@ pub fn attach(
             }
             match data {
                 Err(problem) => ui.set_note(problem.into()),
+                Ok(data) if op == "preview" => {
+                    let counts = &data["recommend"];
+                    let count = counts["count"].as_u64().unwrap_or_default();
+                    let mut targets: Vec<_> =
+                        counts["targets"].as_array().into_iter().flatten().collect();
+                    targets.sort_by_key(|row| std::cmp::Reverse(row["count"].as_u64()));
+                    let labels = targets
+                        .into_iter()
+                        .map(|row| {
+                            SharedString::from(format!(
+                                "{}  ›  {}   {}건",
+                                text(&row["seriesName"]),
+                                text(&row["targetName"]),
+                                row["count"]
+                            ))
+                        })
+                        .collect::<Vec<_>>();
+                    ui.set_review_targets(ModelRc::new(VecModel::from(labels)));
+                    ui.set_review_count(count.try_into().unwrap_or(i32::MAX));
+                    if count > 0 {
+                        preview.replace(data["previewToken"].as_str().map(String::from));
+                    }
+                }
                 Ok(data) if op == "series" => rows(&ui, &data),
                 Ok(data) if op == "progress" => progress(&ui, &data),
                 Ok(data) if op == "clear" => {

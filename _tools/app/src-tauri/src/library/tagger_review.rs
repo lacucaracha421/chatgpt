@@ -218,7 +218,7 @@ SELECT t.id,t.display_name,t.series_classification_id,c.name,a.id,a.content_hash
  FROM seeds seed
  JOIN character_targets t ON t.id=seed.target_id AND t.role='character'
  JOIN classification_entries c ON c.id=t.series_classification_id
- JOIN assets a ON a.id=seed.asset_id AND a.status='normal' AND a.media_kind='image'
+ JOIN assets a ON a.id=seed.asset_id AND a.status='normal' AND a.media_kind='image' AND a.import_source IS NOT 'favorite_cover'
  JOIN asset_tagger_coverage p ON p.asset_id=seed.asset_id AND p.source='pixai'
  WHERE EXISTS(SELECT 1 FROM character_target_tagger_tags m JOIN tagger_character_vocabulary v ON v.tag=m.tag WHERE m.target_id=t.id AND v.source='pixai')
  AND NOT EXISTS(SELECT 1 FROM character_tagger_candidates q WHERE q.target_id=t.id AND q.asset_id=a.id AND q.asset_hash=a.content_hash)

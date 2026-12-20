@@ -53,6 +53,8 @@ measures local response through the UI model, excluding server sync.
 Set `LAKOMICS_CHECK_REVIEWS=1` for the Home classification path in
 `--pc-check`. It measures opening the list, judging the final image,
 pressing Enter to return to the updated list and returning to Home.
+This path also imports a generated tag database, checks the counts and
+applies a fresh recommendation after verifying a stale preview is refused.
 The normal run covers the separate series entry and judgment history.
 
 ## Windows releases
@@ -1104,6 +1106,11 @@ creator fields changed while the form was open, reopen it before saving.
   recommendations join 확인 without replacing saved decisions. The existing
   recognition worker handles eligible images and respects its pause setting.
   Home and the open series refresh after background results arrive.
+  In 자동 태그, 파일 가져오기 imports one SQLite or DB export without
+  configuring a folder. The latest import shows the model, image and tag
+  counts, and skipped unregistered images. Under 캐릭터 태그 추천, choose
+  미리보기 for per-character counts. 적용 adds those recommendations to
+  확인 only if the preview is still current.
   Favorite covers are excluded. All ratings are visible on startup.
   Enable NSFW 필터 in 보기 to limit Assets to general-rated images. This
   excludes unrated media and videos. Home calendar dates still open images.

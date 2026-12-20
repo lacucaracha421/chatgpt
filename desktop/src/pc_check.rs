@@ -1588,6 +1588,7 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
         delay(80).await;
         wait_for(app, "tag settings", || !a.get_busy()).await;
         capture(app, &folder.join("inbox.jpg"));
+        tag_import_check(app, folder, &review_db, &first.id).await;
         app.invoke_navigate_back();
         app.set_auto_assets(false);
         return;
@@ -2352,4 +2353,115 @@ async fn creation_check(app: &Trial, folder: &std::path::Path) {
         .iter()
         .all(|p| p.series_id == app.get_series_id().as_str()));
     assert!(visible.iter().any(|p| p.id == item.id.as_str()));
+}
+
+#[cfg(feature = "home-account")]
+async fn tag_import_check(
+    app: &Trial,
+    folder: &std::path::Path,
+    db: &rusqlite::Connection,
+    target: &str,
+) {
+    let source = folder.join("auto-tags.sqlite");
+    let photo: String = db
+        .query_row(
+            "SELECT id FROM assets WHERE original_name='incoming.png'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let portrait: String = db
+        .query_row(
+            "SELECT id FROM assets WHERE import_source='favorite_cover'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    {
+        let export = rusqlite::Connection::open(&source).unwrap();
+        export.execute_batch(
+            "CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             INSERT INTO meta VALUES('format','lakomics-auto-tags'),('version','1'),('model','PC fixture'),('tagger_review_version','1');
+             CREATE TABLE vocabulary(tag TEXT PRIMARY KEY,category TEXT NOT NULL);
+             INSERT INTO vocabulary VALUES('sky','general'),('blue_sky','character');
+             CREATE TABLE asset_tags(asset_id TEXT,tag TEXT,score REAL,PRIMARY KEY(asset_id,tag));
+             INSERT INTO asset_tags VALUES('unknown','sky',0.91);
+             CREATE TABLE tagger_vocabulary(source TEXT,tag TEXT);
+             INSERT INTO tagger_vocabulary VALUES('pixai','blue_sky');
+             CREATE TABLE tagger_assets(asset_id TEXT,source TEXT);
+             CREATE TABLE character_scores(asset_id TEXT,source TEXT,tag TEXT,score REAL);
+             CREATE TABLE target_tags(target_id TEXT,tag TEXT);"
+        ).unwrap();
+        export
+            .execute("INSERT INTO target_tags VALUES(?1,'blue_sky')", [target])
+            .unwrap();
+        for asset in [&photo, &portrait] {
+            export
+                .execute("INSERT INTO asset_tags VALUES(?1,'blue_sky',0.95)", [asset])
+                .unwrap();
+            export
+                .execute("INSERT INTO tagger_assets VALUES(?1,'pixai')", [asset])
+                .unwrap();
+            export
+                .execute(
+                    "INSERT INTO character_scores VALUES(?1,'pixai','blue_sky',0.95)",
+                    [asset],
+                )
+                .unwrap();
+        }
+    }
+    let bytes = std::fs::read(&source).unwrap();
+    let ui = app.global::<super::Automation>();
+    let run = |op: &str| ui.invoke_run(op.into(), Default::default());
+    let count = || {
+        db.query_row("SELECT count(*) FROM character_tagger_candidates WHERE target_id=?1 AND asset_id IN (?2,?3)",
+        [target, &photo, &portrait], |r| r.get::<_,i32>(0)).unwrap()
+    };
+    ui.invoke_run("file".into(), source.to_str().unwrap().into());
+    wait_for(app, "single tag export", || !ui.get_busy()).await;
+    assert_eq!(ui.get_tag_model(), "PC fixture", "{}", ui.get_note());
+    assert!(
+        ui.get_tag_import()
+            .contains("이미지 2장 · 태그 2개 · 미등록 1장 건너뜀"),
+        "{}",
+        ui.get_tag_import()
+    );
+    assert_eq!(std::fs::read(&source).unwrap(), bytes);
+    run("read");
+    wait_for(app, "tag summary reload", || !ui.get_busy()).await;
+    assert_eq!(ui.get_tag_model(), "PC fixture");
+    run("preview");
+    wait_for(app, "tag preview", || !ui.get_busy()).await;
+    assert_eq!(ui.get_review_count(), 1, "{}", ui.get_note());
+    assert!(ui
+        .get_review_targets()
+        .row_data(0)
+        .unwrap()
+        .contains("하늘"));
+    assert_eq!(count(), 0);
+    capture(app, &folder.join("tag-review.jpg"));
+    // A background import can change the candidates after the preview.
+    db.execute(
+        "UPDATE asset_tagger_character_scores SET score=0.4 WHERE asset_id=?1",
+        [&photo],
+    )
+    .unwrap();
+    run("accept");
+    wait_for(app, "changed tag preview", || !ui.get_busy()).await;
+    assert!(ui.get_note().contains("다시 실행"), "{}", ui.get_note());
+    assert_eq!(count(), 0);
+    db.execute(
+        "UPDATE asset_tagger_character_scores SET score=0.95 WHERE asset_id=?1",
+        [&photo],
+    )
+    .unwrap();
+    run("preview");
+    wait_for(app, "tag preview refresh", || !ui.get_busy()).await;
+    run("accept");
+    wait_for(app, "tag review apply", || !ui.get_busy()).await;
+    assert_eq!(count(), 1, "{}", ui.get_note());
+    assert_eq!(db.query_row("SELECT asset_id FROM character_tagger_candidates WHERE target_id=?1 AND asset_id IN (?2,?3)",
+        [target, &photo, &portrait], |r| r.get::<_,String>(0)).unwrap(), photo);
+    capture(app, &folder.join("tag-applied.jpg"));
+    println!("Tag file, summary, review, protected portraits and changed preview passed");
 }

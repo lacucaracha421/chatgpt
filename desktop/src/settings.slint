@@ -56,6 +56,10 @@ export global Automation {
     in property <bool> learning;
     in property <string> folder;
     in property <string> latest;
+    in property <string> tag-model;
+    in property <string> tag-import;
+    in property <int> review-count: -1;
+    in property <[string]> review-targets;
     in property <string> status;
     in property <string> progress;
     in property <string> note;
@@ -155,13 +159,30 @@ component AutomationPanel inherits Rectangle {
             color:Graphite.ink;font-size:Graphite.label;text:!Automation.inbox?"이 PC의 설정 불러오기 실패":Automation.folder==""?"폴더 미지정":Automation.folder;}
         Action {x:parent.width - 196px;y:46px;width:94px;height:32px;label:"폴더 선택";enabled:root.ready && Automation.inbox;trigger=>{Automation.run("folder","");}}
         Action {x:parent.width - 94px;y:46px;width:94px;height:32px;label:"사용 안 함";enabled:root.ready && Automation.folder!="";trigger=>{Automation.run("disable","");}}
-        Toggle {y:96px; label:"가져온 뒤 자동 태그 판단 반영"; enabled:root.ready && Automation.inbox; active:Automation.apply;
+        Toggle {y:84px; label:"폴더에서 가져온 뒤 추천 자동 적용"; enabled:root.ready && Automation.inbox; active:Automation.apply;
             flip=>{Automation.run("apply",Automation.apply?"off":"on");}}
-        Heading {y:160px;label:"가져오기";}
-        Setting {y:200px; label:"최근 결과"; value:Automation.latest==""?"기록 없음":Automation.latest;}
-        Action {x:0px; y:262px; width:136px; height:36px; label:"지금 태깅"; active:true;enabled:root.ready && Automation.folder!="";trigger=>{Automation.run("tag","");}}
-        Action {x:144px; y:262px; width:148px; height:36px; label:"결과만 가져오기"; enabled:root.ready && Automation.folder!="";trigger=>{Automation.run("import","");}}
-        Hint {y:306px; text:"등록된 태깅 작업을 실행한 뒤 새 결과를 가져옵니다.";}
+        Hint {y:130px; text:Automation.latest=="" ? "폴더에서 가져온 기록 없음" : "최근 폴더 작업 · " + Automation.latest;}
+        Action {x:0px; y:168px; width:114px; height:36px; label:"지금 태깅"; active:true;enabled:root.ready && Automation.folder!="";trigger=>{Automation.run("tag","");}}
+        Action {x:122px; y:168px; width:146px; height:36px; label:"폴더 결과 가져오기"; enabled:root.ready && Automation.folder!="";trigger=>{Automation.run("import","");}}
+        Action {x:276px; y:168px; width:128px; height:36px; label:"파일 가져오기"; enabled:root.ready;trigger=>{Automation.run("file","");}}
+        Text {x:0px; y:216px; width:parent.width; height:26px; vertical-alignment:center; color:Graphite.ink;
+            text:Automation.tag-model=="" ? "가져온 자동 태그 없음" : "최근 모델 · " + Automation.tag-model;
+            font-size:Graphite.label; overflow:elide;}
+        Hint {y:242px; text:Automation.tag-import=="" ? "자동 태그 파일 형식 · SQLite, DB" : Automation.tag-import;}
+        Heading {y:286px;label:"캐릭터 태그 추천";}
+        Action {x:parent.width - 194px; y:286px; width:100px; height:32px; label:"미리보기";
+            enabled:root.ready;trigger=>{Automation.run("preview","");}}
+        Action {x:parent.width - 90px; y:286px; width:90px; height:32px; label:"적용"; active:Automation.review-count>0;
+            enabled:root.ready && Automation.review-count>0; trigger=>{Automation.run("accept","");}}
+        Hint {y:330px; text:Automation.review-count<0 ? "추천 수를 확인한 뒤 확인 목록에 추가합니다." :
+            Automation.review-count==0 ? "적용할 추천 없음" : "적용할 추천 " + Automation.review-count + "건";}
+        if Automation.review-count>0: ListView {
+            y:360px; height:max(0px,parent.height - self.y - 46px);
+            for target in Automation.review-targets: Text {
+                height:30px; width:parent.width; text:target;
+                color:Graphite.ink; font-size:Graphite.label; vertical-alignment:center; overflow:elide;
+            }
+        }
     }
     if root.page==3: Rectangle {
         y:52px;height:parent.height - self.y - 42px;

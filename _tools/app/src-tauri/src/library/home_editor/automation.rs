@@ -100,6 +100,28 @@ impl MemoEditor {
                     .set_auto_tag_inbox(settings.folder, settings.apply_tagger_review)
                     .map_err(|_| INBOX)?;
             }
+            "file" => {
+                self.0
+                    .import_auto_tags(std::path::Path::new(value))
+                    .map_err(|_| "가져오기 실패 · 자동 태그 파일 형식과 경로 확인 필요")?;
+                message = "자동 태그 파일 가져오기 완료".into();
+            }
+            "preview" => {
+                let preview = self
+                    .0
+                    .preview_tagger_review()
+                    .map_err(|_| "태그 추천 계산 실패")?;
+                return Ok(json!(preview));
+            }
+            "accept" => {
+                let applied = self.0.apply_tagger_review(value).map_err(|err| match err {
+                    crate::library::characters::Error::Stale => {
+                        "추천 대상 변경됨 · 미리보기 다시 실행 필요"
+                    }
+                    _ => "태그 추천 적용 실패",
+                })?;
+                message = format!("태그 추천 {}건 적용 완료", applied.recommend.count);
+            }
             "import" | "tag" => {
                 if self.0.auto_tag_inbox().map_err(|_| INBOX)?.folder.is_none() {
                     return Err(INBOX);
@@ -163,6 +185,7 @@ impl MemoEditor {
             "status": self.0.character_incremental_status().ok(),
             "scoring": scoring, "progress": self.0.character_shadow_backfill_status(),
             "inbox": inbox, "latest": latest, "message": message,
+            "tagImport": self.0.auto_tag_import_summary().ok().flatten(),
             "broadFallbacks": self.broad_fallbacks()?,
         }))
     }
