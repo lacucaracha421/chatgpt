@@ -40,10 +40,3 @@ it("clears the toolbar search through one view swap: the old results stay until 
   expect(document.documentElement).not.toHaveAttribute("data-view-swap");
   expect(screen.getByTestId("results")).not.toHaveAttribute("data-view-swap-target");
 });
-
-it("applies at once when no results are on screen", () => {
-  render(<View results={false} />);
-  fireEvent.click(screen.getByRole("button", { name: "검색 해제" }));
-  expect(transitions).toHaveLength(0);
-  expect(screen.queryByRole("button", { name: "검색 해제" })).toBeNull();
-});

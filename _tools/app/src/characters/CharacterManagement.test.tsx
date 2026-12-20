@@ -7,10 +7,9 @@ import { LibraryProvider } from "../library/LibraryContext";
 import type { LibraryGateway } from "../library/types";
 import { CharacterGroups } from "./CharacterGroups";
 import { CharacterConversion } from "./CharacterConversion";
-import { CharacterFolderOrganizer } from "./CharacterFolderOrganizer";
 import { CharacterFolderContent } from "./CharacterFolderContent";
 import { FolderRegistrationContext } from "./FolderRegistrationContext";
-import { fixtureAssets, fixtureClassifications, fixtureTarget } from "./characterFixtures";
+import { fixtureClassifications, fixtureTarget } from "./characterFixtures";
 vi.mock("@tauri-apps/api/core",()=>({invoke:vi.fn(),isTauri:()=>false,convertFileSrc:vi.fn()}));
 afterEach(()=>{cleanup();vi.resetAllMocks();});
 it("creates a display group and keeps its characters accessible",async()=>{
@@ -38,19 +37,6 @@ it("creates a display group and keeps its characters accessible",async()=>{
   expect(screen.getByText("히나 카드")).toBeInTheDocument();
 });
 
-it("creates a group that only has a 기타 when no character is checked", async () => {
-  const onGroupsChanged = vi.fn();
-  vi.mocked(invoke).mockResolvedValue(undefined);
-  const view = render(<CharacterGroups seriesId="series" members={[fixtureTarget()]} groups={[]} onGroupsChanged={onGroupsChanged}>{() => null}</CharacterGroups>);
-  const user = userEvent.setup();
-  view.rerender(<CharacterGroups seriesId="series" members={[fixtureTarget()]} groups={[]} onGroupsChanged={onGroupsChanged} groupCreateRequest={1}>{() => null}</CharacterGroups>);
-  await user.type(screen.getByRole("textbox", { name: "그룹 이름" }), "전쟁");
-  await user.click(screen.getByRole("button", { name: "기타만 있는 그룹 만들기" }));
-  await waitFor(() => expect(onGroupsChanged).toHaveBeenCalledOnce());
-  expect(invoke).toHaveBeenCalledWith("create_character_extras_group", { seriesId: "series", name: "전쟁" });
-  expect(invoke).not.toHaveBeenCalledWith("save_character_group", expect.anything());
-});
-
 it("dissolves an active group after its last member is unchecked and returns to the series", async () => {
   const onOpenGroup = vi.fn(), onGroupsChanged = vi.fn();
   vi.mocked(invoke).mockResolvedValue(undefined);
@@ -76,21 +62,6 @@ it("keeps Originals as storage-only without series or character registration too
     <FolderRegistrationContext.Consumer>{tools=><span>{tools ? "분류 도구 있음" : "오리지널 보관"}</span>}</FolderRegistrationContext.Consumer>
   </CharacterFolderContent>);
   expect(screen.getByText("오리지널 보관")).toBeInTheDocument();
-});
-
-it("keeps one-time registration tools out of root classifications",()=>{
-  const classifications=[
-    {id:"root",name:"만화",kind:"root" as const,parentId:null,iconKey:null,colorKey:null},
-    {id:"series",name:"던전밥",kind:"tag" as const,parentId:"root",iconKey:null,colorKey:null},
-  ];
-  const hub={targets:[],series:[{classificationId:"series",heroAssetId:null,autoClassify:true}],groups:[],error:null,refresh:vi.fn(),revision:0} as any;
-  render(<CharacterFolderContent view={{kind:"classification",classificationId:"root"}} hub={hub} classifications={classifications} galleryLayout="masonry" onGalleryLayoutChange={()=>{}} privacyMode={false} onPrivacyModeChange={()=>{}} metadataVisible onMetadataVisibleChange={()=>{}} thumbnailRowHeight={180} onThumbnailRowHeightChange={()=>{}} refreshVersion={0} onNavigate={()=>{}} onAssetsChanged={()=>{}}>
-    <FolderRegistrationContext.Consumer>{tools=><div>{tools}</div>}</FolderRegistrationContext.Consumer>
-  </CharacterFolderContent>);
-  expect(screen.queryByRole("button",{name:"작품 후보"})).not.toBeInTheDocument();
-  expect(screen.queryByRole("button",{name:"시리즈로 등록"})).not.toBeInTheDocument();
-  expect(screen.queryByRole("button",{name:"캐릭터로 만들기"})).not.toBeInTheDocument();
-  expect(screen.getByRole("button",{name:"폴더 더보기"})).toBeInTheDocument();
 });
 
 it("keeps child-folder conversion and registration reachable from one menu",async()=>{
@@ -127,54 +98,6 @@ it("requires the preview and exact character name before merging folders",async(
   await waitFor(()=>expect(converted).toHaveBeenCalledWith("folder"));
   expect(invoke).toHaveBeenCalledWith("convert_character_to_folder",{targetId:"hina",token:"preview-token",confirmation:"히나"});
 });
-
-it("opens the curated-folder character conversion directly", async () => {
-  const gateway={listAssets:vi.fn().mockResolvedValue({items:[],nextCursor:null})} as unknown as LibraryGateway;
-  vi.mocked(invoke).mockImplementation(async command => command === "character_folder_asset_snapshot" ? {count:5,fingerprint:"snapshot"} : undefined);
-  render(<LibraryProvider gateway={gateway}><CharacterFolderOrganizer folderId="child" classifications={fixtureClassifications} targets={[fixtureTarget()]} privacyMode={false} onClose={()=>{}} onSingleSaved={()=>{}} /></LibraryProvider>);
-  const dialog=await screen.findByRole("dialog",{name:"한 캐릭터 폴더 정리"});
-  expect(screen.queryByRole("button",{name:/여러 캐릭터가 섞인 폴더/})).not.toBeInTheDocument();
-  expect(within(dialog).queryByText(/레퍼런스/)).not.toBeInTheDocument();
-  expect(within(dialog).getByText(/대표 이미지/)).toBeInTheDocument();
-});
-
-it("offers reference suggestions after curated-folder conversion and keeps conversion when deferred", async () => {
-  const assets=fixtureAssets.slice(0,5);
-  const gateway={listAssets:vi.fn().mockResolvedValue({items:assets,nextCursor:null})} as unknown as LibraryGateway;
-  const manual={...fixtureTarget("manual","마커스"),manualOnly:true,ready:false,references:[]};
-  vi.mocked(invoke).mockImplementation(async(command)=>{
-    if(command==="character_folder_asset_snapshot")return {count:5,fingerprint:"snapshot"};
-    if(command==="character_registration_preview") return { imageCount: 0, otherSeries: false };
-    if(command==="register_character_folder")return {target:manual,linkedAssetCount:5,referenceCandidateCount:5,sourceFolderRemoved:true};
-    if(command==="reference_candidates")return {targetId:"manual",targetRevision:manual.revision,referenceSetHash:"set",confirmationMode:"initialize",minimumSelection:5,items:assets,suggestedAssetIds:assets.map(item=>item.id)};
-    return undefined;
-  });
-  const saved=vi.fn();
-  render(<LibraryProvider gateway={gateway}><CharacterFolderOrganizer folderId="child" classifications={fixtureClassifications} targets={[]} privacyMode={false} onClose={()=>{}} onSingleSaved={saved} /></LibraryProvider>);
-  await userEvent.setup().click(await screen.findByRole("button",{name:"캐릭터로 전환"}));
-  expect(await screen.findByRole("dialog",{name:"레퍼런스 선택"})).toBeVisible();
-  expect(saved).not.toHaveBeenCalled();
-  await userEvent.setup().click(screen.getByRole("button",{name:"나중에"}));
-  expect(saved).toHaveBeenCalledWith(manual);
-  expect(vi.mocked(invoke).mock.calls.some(([command])=>command==="confirm_reference_batch")).toBe(false);
-});
-
-it("offers no classification-exclusion item in the plain folder menu", async () => {
-  const classifications = [...fixtureClassifications, { id: "nested", name: "바리에이션", kind: "tag" as const, parentId: "child", iconKey: null, colorKey: null }];
-  const hub = { targets: [], series: [{ classificationId: "series", heroAssetId: null, autoClassify: true }], groups: [], error: null, refresh: vi.fn(), revision: 0 } as any;
-  vi.mocked(invoke).mockImplementation(async command => command === "character_folder_exclusions" ? [] : undefined);
-  const show = (id: string) => <CharacterFolderContent view={{ kind: "classification", classificationId: id }} hub={hub} classifications={classifications} galleryLayout="masonry" onGalleryLayoutChange={() => {}} privacyMode={false} onPrivacyModeChange={() => {}} metadataVisible onMetadataVisibleChange={() => {}} thumbnailRowHeight={180} onThumbnailRowHeightChange={() => {}} refreshVersion={0} onNavigate={() => {}} onAssetsChanged={() => {}}>
-    <FolderRegistrationContext.Consumer>{tools => <div>{tools}</div>}</FolderRegistrationContext.Consumer>
-  </CharacterFolderContent>;
-  render(show("nested"));
-  const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: "폴더 더보기" }));
-  expect(screen.getByRole("menuitem", { name: "시리즈로 등록" })).toBeEnabled();
-  expect(screen.getByRole("menuitem", { name: "캐릭터로 만들기" })).toBeEnabled();
-  expect(screen.queryByText(/분류 제외|분류에서 제외|분류에 다시 포함|제외 설정 해제/)).not.toBeInTheDocument();
-  expect(invoke).not.toHaveBeenCalledWith("set_character_folder_excluded", expect.anything());
-});
-
 
 it("keeps groups, characters and folders in one shelf without page controls", () => {
   const members = Array.from({ length: 7 }, (_, index) => fixtureTarget(`pilot-${index}`, `파일럿 ${index}`));

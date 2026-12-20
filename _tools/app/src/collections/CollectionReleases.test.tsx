@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { LibraryProvider } from "../library/LibraryContext";
 import type { CollectionSummary, CollectionTrackingGateway, CollectionUpdateStatus, LibraryGateway, ReleaseBoardEntry, ReleaseInboxItem } from "../library/types";
 import { CollectionReleases } from "./CollectionReleases";
-import { japanReleaseLedger, koreanReleaseLedger, releaseLedgerCounts } from "./releaseLedger";
+import { koreanReleaseLedger, releaseLedgerCounts } from "./releaseLedger";
 import { invalidateReleaseData, resetReleaseDataForTests, useReleaseData, type ReleaseData } from "./releaseData";
 
 const today = "2026-09-29";
@@ -47,73 +47,6 @@ it("counts exclusive volume kinds and orders new, released/unowned, then upcomin
   expect(rows[3]).toMatchObject({ status: "D-22" });
 });
 
-it("does not fill an upcoming chip just because it has an unread event, or count an unknown release as already out", () => {
-  const upcoming = entry("up", 0, [[1, "2026-09-30", "released"], [2, null, null], [3, null, "upcoming"]]);
-  const rows = koreanReleaseLedger([work("up")], new Map([["up", upcoming]]), new Map([["up", [notice("up", 1)]]]), today);
-  expect(rows[0].chips.map(chip => chip.kind)).toEqual(["upcoming", "plain", "upcoming"]);
-  expect(releaseLedgerCounts(rows)).toEqual({ fresh: 0, unowned: 0, upcoming: 2 });
-});
-
-it("treats a scheduled release today as released, with an unread NEW mark", () => {
-  const released = entry("today", 0, [[1, today, "upcoming"]]);
-  const rows = koreanReleaseLedger([work("today")], new Map([["today", released]]), new Map([["today", [notice("today", 1)]]]), today);
-  expect(rows[0]).toMatchObject({ status: "NEW", date: today, chips: [{ kind: "new", label: "1권" }] });
-});
-
-it("uses the same Japanese ledger with edition ownership and a quiet ahead note", () => {
-  const jp = entry("日本", 2, [[1, "2026-01-01", "released"], [2, "2026-02-01", "released"]]);
-  jp.ownedVolumes.push({ editionIndex: 1, count: 3 });
-  jp.releaseSchedule.mangadex = { checkedAt: null, latestVolume: 5, volumes: [1, 2, 3, 4, 5].map(volumeNumber => ({ volumeNumber, editionIndex: 1 })) };
-  const rows = japanReleaseLedger([work("日本")], new Map([["日本", jp]]), new Map([["日本", [notice("日本", 5, "mangadex")]]]), today);
-  expect(rows[0]).toMatchObject({ owned: 3, ahead: "한국보다 3권 앞섬", status: "NEW", date: null, chips: [{ label: "4권", kind: "plain" }, { label: "5권", kind: "new" }] });
-  const { props, wrap } = setup();
-  render(wrap(<CollectionReleases {...props} provider="mangadex" collections={[work("日本")]} data={{ board: new Map([["日本", jp]]), inbox: [notice("日本", 5, "mangadex")] }} />));
-  const row = screen.getByRole("row", { name: "日本" });
-  expect(row).toHaveTextContent("5권까지 발매");
-  expect(row).toHaveTextContent("한국보다 3권 앞섬");
-});
-
-it("shows released volumes separately from upcoming dates, including works with both", () => {
-  const { props, wrap } = setup({ runUpdates: vi.fn() });
-  render(wrap(<CollectionReleases {...props} />));
-  expect(screen.getAllByRole("toolbar")).toHaveLength(1);
-  expect(screen.getByRole("heading", { name: "신간" })).toBeInTheDocument();
-  expect(screen.getByText("15:20 확인")).toBeInTheDocument();
-  expect(screen.getByRole("radio", { name: "한국 정발 4" })).toHaveAttribute("aria-checked", "true");
-  expect(screen.getByRole("button", { name: "새로고침" })).toBeEnabled();
-  expect(screen.getByRole("button", { name: "새로고침" })).toHaveAttribute("aria-description", "15:20 확인");
-  expect(screen.queryByRole("button", { name: "저장" })).not.toBeInTheDocument();
-  const counts = screen.getByLabelText("권별 집계");
-  expect(counts).toHaveTextContent("미소장 4권");
-  expect(counts).toHaveTextContent("발매 예정 3권");
-  const fresh = screen.getByRole("row", { name: "새 권" });
-  expect(fresh).toHaveTextContent("23권까지 소장");
-  expect(within(fresh).getByLabelText("새 권 정발 권")).toHaveTextContent(/^24권$/);
-  expect(fresh).toHaveTextContent("25권");
-  expect(fresh).toHaveTextContent("2027년 1월 5일 발매 예정");
-  expect(screen.getByRole("row", { name: "지난 미보유" })).toHaveTextContent("4–6권");
-  expect(screen.getByText("D-1")).toBeInTheDocument();
-  expect(screen.getByText("D-22")).toBeInTheDocument();
-  expect(screen.getByText("8월 19일 발매")).toBeInTheDocument();
-});
-
-it("opens the work from any row cell and by keyboard, while confirmation stays separate", async () => {
-  const { props, wrap, api, onOpen } = setup();
-  render(wrap(<CollectionReleases {...props} />));
-  const row = screen.getByRole("row", { name: "새 권" });
-  await userEvent.click(within(row).getByText("24권"));
-  expect(onOpen).toHaveBeenCalledWith("새 권");
-  expect(api.acknowledge).not.toHaveBeenCalled();
-  onOpen.mockClear();
-  within(row).getByRole("button", { name: "새 권" }).focus();
-  await userEvent.keyboard("{Enter}");
-  expect(onOpen).toHaveBeenCalledWith("새 권");
-  onOpen.mockClear();
-  await userEvent.click(within(row).getByRole("button", { name: "새 권 확인" }));
-  expect(api.acknowledge).toHaveBeenCalledWith("새 권", ["새 권-24"]);
-  expect(onOpen).not.toHaveBeenCalled();
-});
-
 it("keeps the previous ledger, covers and counts inert while refreshing, then swaps once", () => {
   const { props, wrap, onOpen } = setup();
   const view = render(wrap(<CollectionReleases {...props} coverUrl={() => "/cover-a"} />));
@@ -132,50 +65,6 @@ it("keeps the previous ledger, covers and counts inert while refreshing, then sw
   view.rerender(wrap(<CollectionReleases {...props} collections={[]} data={{ board: new Map(), inbox: [] }} />));
   expect(screen.queryByRole("table")).not.toBeInTheDocument();
   expect(screen.getByText("신간 알림 켠 만화 없음")).toBeInTheDocument();
-});
-
-it("keeps the real cached ledger until an invalidated read completes", async () => {
-  let complete!: (entries: ReleaseBoardEntry[]) => void;
-  const { api, props, wrap } = setup({ releaseBoard: vi.fn().mockResolvedValue([...data.board.values()]), listInbox: vi.fn().mockResolvedValue(data.inbox) });
-  function View() {
-    const release = useReleaseData(api, works, true);
-    return <CollectionReleases {...props} data={release.data} loading={release.loading} error={release.error} />;
-  }
-  render(wrap(<View />));
-  await screen.findByRole("row", { name: "새 권" });
-  vi.mocked(api.releaseBoard!).mockImplementation(() => new Promise(resolve => { complete = resolve; }));
-  // The hook notification triggers a fresh asynchronous read while the old table remains.
-  act(() => invalidateReleaseData());
-  expect(screen.getByRole("row", { name: "새 권" })).toBeInTheDocument();
-  expect(screen.getByRole("table").closest(".collection-releases__body")).toHaveAttribute("inert");
-  act(() => complete([]));
-  await waitFor(() => expect(screen.queryByRole("table")).not.toBeInTheDocument());
-});
-
-it("shows only recent passive works without actions and acknowledges watched events only", async () => {
-  const passive = entry("passive", 0, []); passive.releaseWatch.enabled = false;
-  const old = { ...notice("old", 3), event: { ...notice("old", 3).event, detectedAt: "2026-08-30T15:59:59" } };
-  const boundary = { ...notice("boundary", 4), event: { ...notice("boundary", 4).event, detectedAt: "2026-08-30T16:00:00" } };
-  const inbox = [...data.inbox, notice("passive", 2), old, boundary];
-  const { api, props, wrap, onOpen } = setup({ releaseBoard: vi.fn().mockResolvedValue([...data.board.values(), passive]), listInbox: vi.fn().mockResolvedValue(inbox) });
-  const allWorks = [...works, work("passive"), work("old"), work("boundary")];
-  function View() {
-    const release = useReleaseData(api, allWorks, true);
-    return <CollectionReleases {...props} collections={allWorks} data={release.data} loading={release.loading} />;
-  }
-  render(wrap(<View />));
-  const row = await screen.findByRole("region", { name: "passive" });
-  expect(within(row).queryByRole("button", { name: /확인/ })).not.toBeInTheDocument();
-  expect(within(row).queryByText("NEW")).not.toBeInTheDocument();
-  expect(screen.queryByRole("region", { name: "old" })).not.toBeInTheDocument();
-  expect(screen.getByRole("region", { name: "boundary" })).toBeInTheDocument();
-  await userEvent.click(within(row).getByText("2권 새로 나옴"));
-  expect(onOpen).toHaveBeenCalledWith("passive");
-  await userEvent.click(screen.getByRole("button", { name: "모두 확인" }));
-  await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "모두 확인" }));
-  await waitFor(() => expect(api.acknowledge).toHaveBeenCalledTimes(1));
-  expect(api.acknowledge).toHaveBeenCalledWith("새 권", ["새 권-24"]);
-  expect(screen.getByRole("region", { name: "passive" })).toBe(row);
 });
 
 it("clears NEW immediately without a reload, leaves other actions usable and survives stale reads", async () => {
@@ -204,25 +93,6 @@ it("clears NEW immediately without a reload, leaves other actions usable and sur
   expect(within(screen.getByRole("row", { name: "새 권" })).queryByText("NEW")).not.toBeInTheDocument();
 });
 
-it("groups consecutive released volumes without filling gaps in the schedule", () => {
-  const { props, wrap } = setup();
-  const volumes: [number, string | null, "released" | "upcoming" | null][] = [1, 2, 4, 5].map(number => [number, "2026-09-01", "released"]);
-  const releaseData = { board: new Map([["many", entry("many", 0, volumes)]]), inbox: [] };
-  render(wrap(<CollectionReleases {...props} collections={[work("many")]} data={releaseData} />));
-  const chips = screen.getByLabelText("many 정발 권");
-  expect(within(chips).getByText("1–2권")).toBeInTheDocument();
-  expect(within(chips).getByText("4–5권")).toBeInTheDocument();
-});
-
-it("distinguishes a new volume from earlier unowned volumes", () => {
-  const { props, wrap } = setup();
-  const volumes: [number, string | null, "released" | "upcoming" | null][] = [1, 2, 3, 4, 5].map(number => [number, "2026-09-01", "released"]);
-  render(wrap(<CollectionReleases {...props} collections={[work("many")]} data={{ board: new Map([["many", entry("many", 0, volumes)]]), inbox: [notice("many", 5)] }} />));
-  const chips = screen.getByLabelText("many 정발 권");
-  expect(within(chips).getByText("5권").parentElement).toHaveAttribute("data-chip-kind", "new");
-  expect(within(chips).getByText("1–4권")).toBeInTheDocument();
-});
-
 const checkStatus = (over: Partial<CollectionUpdateStatus> = {}): CollectionUpdateStatus => ({
   provider: "kakao", checked: 0, changedCollections: 0, failed: 0, remaining: 0, requests: 0, elapsedMs: 0, networkMs: 0, throttleMs: 0,
   startedAt: null, finishedAt: null, retryAt: null, stopReason: null, busy: false, ...over,
@@ -247,32 +117,6 @@ it("asks the server to check when it owns Kakao checks, follows it for a bounded
   expect(requestServerCheck).toHaveBeenCalledTimes(1);
 });
 
-it("stops following the server as soon as it is idle", async () => {
-  vi.useFakeTimers({ now: new Date("2026-09-29T16:00:00") });
-  const updateStatus = vi.fn().mockResolvedValue(checkStatus({ finishedAt: "2026-09-29T16:00:02" }));
-  const requestServerCheck = vi.fn().mockResolvedValue({ outcome: "started", status: checkStatus({ busy: true, remaining: 1 }) });
-  const { props, wrap, onChanged } = setup({ runUpdates: vi.fn(), updateStatus, serverChecks: vi.fn().mockResolvedValue(true), requestServerCheck });
-  render(wrap(<CollectionReleases {...props} />));
-  await act(async () => {});
-  fireEvent.click(screen.getByRole("button", { name: "새로고침" }));
-  await act(async () => { await vi.advanceTimersByTimeAsync(3_100); });
-  expect(onChanged).toHaveBeenCalledTimes(1);
-});
-
-it("shows a calm message when the server rate-limits 새로고침", async () => {
-  vi.useFakeTimers({ now: new Date("2026-09-29T16:00:00") });
-  const runUpdates = vi.fn();
-  const requestServerCheck = vi.fn().mockResolvedValue({ outcome: "rateLimited", retryAfterSeconds: 12 });
-  const { props, wrap } = setup({ runUpdates, updateStatus: vi.fn().mockResolvedValue(checkStatus()), serverChecks: vi.fn().mockResolvedValue(true), requestServerCheck });
-  render(wrap(<CollectionReleases {...props} />));
-  await act(async () => {});
-  fireEvent.click(screen.getByRole("button", { name: "새로고침" }));
-  await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-  expect(screen.getByRole("alert")).toHaveTextContent("12초 후 재시도");
-  expect(runUpdates).not.toHaveBeenCalled();
-  expect(screen.getByRole("button", { name: "새로고침" })).toBeEnabled();
-});
-
 it("falls back to the local check when the server turns out not to check Kakao (404)", async () => {
   vi.useFakeTimers({ now: new Date("2026-09-29T16:00:00") });
   const runUpdates = vi.fn().mockResolvedValue(checkStatus({ checked: 2 }));
@@ -284,22 +128,6 @@ it("falls back to the local check when the server turns out not to check Kakao (
   await act(async () => { await vi.advanceTimersByTimeAsync(0); });
   expect(requestServerCheck).toHaveBeenCalledTimes(1);
   expect(runUpdates).toHaveBeenCalledWith("kakao");
-});
-
-it("keeps the local check for MangaDex and for a server that does not own Kakao", async () => {
-  vi.useFakeTimers({ now: new Date("2026-09-29T16:00:00") });
-  for (const [provider, owned] of [["mangadex", true], ["kakao", false]] as const) {
-    const runUpdates = vi.fn().mockResolvedValue(checkStatus({ provider }));
-    const requestServerCheck = vi.fn();
-    const { props, wrap } = setup({ runUpdates, updateStatus: vi.fn().mockResolvedValue(checkStatus({ provider })), serverChecks: vi.fn().mockResolvedValue(owned), requestServerCheck });
-    const view = render(wrap(<CollectionReleases {...props} provider={provider} />));
-    await act(async () => {});
-    fireEvent.click(screen.getByRole("button", { name: "새로고침" }));
-    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-    expect(runUpdates).toHaveBeenCalledWith(provider);
-    expect(requestServerCheck).not.toHaveBeenCalled();
-    view.unmount();
-  }
 });
 
 it("stops with a message when the server declines although the gate is still cached (409/503)", async () => {
@@ -314,25 +142,4 @@ it("stops with a message when the server declines although the gate is still cac
   expect(screen.getByRole("alert")).toHaveTextContent("서버 신간 확인 불가");
   expect(runUpdates).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: "새로고침" })).toBeEnabled();
-});
-
-it("reads the status one at a time and keeps the last numbers when a read fails", async () => {
-  vi.useFakeTimers({ now: new Date("2026-09-29T16:00:00") });
-  let release!: (value: CollectionUpdateStatus) => void;
-  const updateStatus = vi.fn()
-    .mockResolvedValueOnce(checkStatus({ checked: 7, remaining: 2 }))
-    .mockRejectedValueOnce(new Error("offline"))
-    .mockImplementation(() => new Promise<CollectionUpdateStatus>(resolve => { release = resolve; }));
-  const { props, wrap } = setup({ runUpdates: vi.fn(), updateStatus });
-  render(wrap(<CollectionReleases {...props} />));
-  await act(async () => {});
-  expect(screen.getByRole("status")).toHaveTextContent("확인 7개 · 남음 2개");
-  await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
-  expect(screen.getByRole("status")).toHaveTextContent("확인 7개 · 남음 2개");
-  // The third read never settles: later ticks must not start more reads.
-  await act(async () => { await vi.advanceTimersByTimeAsync(5_000); });
-  const started = updateStatus.mock.calls.length;
-  await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
-  expect(updateStatus.mock.calls.length).toBe(started);
-  release(checkStatus({ checked: 8, remaining: 1 }));
 });

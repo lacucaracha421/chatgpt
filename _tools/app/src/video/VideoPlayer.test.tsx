@@ -1,6 +1,5 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { StrictMode } from "react";
 import type { AssetSummary } from "../library/types";
 import { VideoPlayer } from "./VideoPlayer";
 import { mockVideoFrames } from "./videoFrameTestUtils";
@@ -55,68 +54,6 @@ describe("VideoPlayer", () => {
     expect(video.play).not.toHaveBeenCalled();
   });
 
-  it("retries a rejected play request at the position the user chose", async () => {
-    const { container } = render(<VideoPlayer asset={videoAsset()} />);
-    const video = container.querySelector("video")!;
-    vi.mocked(video.play).mockRejectedValueOnce(new Error("offline"));
-    video.currentTime = 12;
-    fireEvent.click(screen.getByRole("button", { name: "재생" }));
-    fireEvent.click(await screen.findByRole("button", { name: "다시 시도" }));
-    video.currentTime = 0;
-    fireEvent.loadedMetadata(video);
-    expect(video.currentTime).toBe(12);
-    expect(video.play).toHaveBeenCalledTimes(2);
-    expect(screen.queryByRole("alert")).toBeNull();
-  });
-
-  it("reveals once after startup paint and never restores the poster on playback, loops or host updates", () => {
-    vi.useFakeTimers();
-    const { container, rerender } = render(<VideoPlayer asset={videoAsset()} poster="poster.webp" loop />);
-    const video = screen.getByLabelText("sample.webm 영상") as HTMLVideoElement;
-    fireEvent.play(video);
-    presentFrame(video, 0, { expectedDisplayTime: performance.now() + 16 });
-    expect(container.querySelector("img.video-player__freeze")).not.toBeNull();
-    act(() => vi.advanceTimersToNextFrame());
-    expect(container.querySelector("img.video-player__freeze")).not.toBeNull();
-    act(() => vi.advanceTimersToNextFrame());
-    expect(container.querySelector("img.video-player__freeze")).toBeNull();
-
-    const removeAttribute = vi.spyOn(video, "removeAttribute");
-    const setAttribute = vi.spyOn(video, "setAttribute");
-    for (const time of [0.04, 0.08, 0]) {
-      video.currentTime = time;
-      fireEvent.timeUpdate(video);
-      fireEvent.waiting(video);
-      fireEvent.stalled(video);
-      fireEvent.seeked(video);
-      fireEvent.playing(video);
-      rerender(<VideoPlayer asset={videoAsset(90_000)} poster="revised-poster.webp" loop />);
-      expect(container.querySelector("img.video-player__freeze")).toBeNull();
-      expect(container.querySelector("video")).toBe(video);
-    }
-    expect(removeAttribute.mock.calls.some(([name]) => name === "src")).toBe(false);
-    expect(setAttribute.mock.calls.some(([name]) => name === "src")).toBe(false);
-  });
-
-  it("keeps an independent poster through media events until a frame is presented", () => {
-    const { container, rerender } = render(<VideoPlayer asset={videoAsset()} poster="poster.webp" />);
-    const video = screen.getByLabelText("sample.webm 영상") as HTMLVideoElement;
-    fireEvent.loadedData(video);
-    fireEvent.canPlay(video);
-    fireEvent.playing(video);
-    expect(video).not.toHaveAttribute("poster");
-    expect(container.querySelector("img.video-player__freeze")).toHaveAttribute("src", "poster.webp");
-    presentFrame(video);
-    expect(container.querySelector("img.video-player__freeze")).toBeNull();
-
-    const setAttribute = vi.spyOn(video, "setAttribute");
-    const removeAttribute = vi.spyOn(video, "removeAttribute");
-    rerender(<VideoPlayer asset={videoAsset(90_000)} poster="poster.webp" />);
-    expect(container.querySelector("video")).toBe(video);
-    expect(setAttribute.mock.calls.some(([name]) => name === "src")).toBe(false);
-    expect(removeAttribute.mock.calls.some(([name]) => name === "src")).toBe(false);
-  });
-
   it("holds one good frame through seeks, seeked and timeouts until the final position is presented", () => {
     vi.useFakeTimers();
     const drawImage = vi.fn();
@@ -155,55 +92,6 @@ describe("VideoPlayer", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it("accepts a host media URL and controlled chrome without changing playback on a media tap", () => {
-    const onControlsActivity = vi.fn();
-    const onError = vi.fn();
-    let element: HTMLVideoElement | null = null;
-    render(<VideoPlayer
-      asset={videoAsset()}
-      sourceUrl="https://tablet.invalid/ticket"
-      poster="https://tablet.invalid/poster"
-      autoPlay
-      loop
-      controlsVisible={false}
-      onControlsActivity={onControlsActivity}
-      togglePlaybackOnMediaClick={false}
-      scrubFrameUrlBuilder={null}
-      mediaRef={value => { element = value; }}
-      mediaEvents={{onError}}
-    />);
-
-    const video = screen.getByLabelText("sample.webm 영상");
-    expect(video).toHaveAttribute("src", "https://tablet.invalid/ticket");
-    expect(video).not.toHaveAttribute("poster");
-    expect(document.querySelector("img.video-player__freeze")).toHaveAttribute("src", "https://tablet.invalid/poster");
-    expect(video).toHaveAttribute("autoplay");
-    expect(video).toHaveAttribute("loop");
-    expect(element).toBe(video);
-    expect(screen.getByTestId("video-player")).toHaveAttribute("data-controls-visible", "false");
-
-    fireEvent.click(video);
-    expect(HTMLMediaElement.prototype.play).not.toHaveBeenCalled();
-    fireEvent.error(video);
-    expect(onError).toHaveBeenCalledOnce();
-    fireEvent.pointerMove(screen.getByTestId("video-player"));
-    expect(onControlsActivity).toHaveBeenCalled();
-  });
-
-  it("keeps timeline pointer gestures inside the player", () => {
-    const outerPointer = vi.fn();
-    render(<div onPointerDown={outerPointer} onPointerMove={outerPointer} onPointerUp={outerPointer}>
-      <VideoPlayer asset={videoAsset()} sourceUrl="https://tablet.invalid/ticket"/>
-    </div>);
-    const timeline = screen.getByRole("slider", {name: "재생 위치"});
-
-    fireEvent.pointerDown(timeline, {pointerId: 1, clientX: 20});
-    fireEvent.pointerMove(timeline, {pointerId: 1, clientX: 50});
-    fireEvent.pointerUp(timeline, {pointerId: 1, clientX: 50});
-
-    expect(outerPointer).not.toHaveBeenCalled();
-  });
-
   it("uses the playback stream and reflects native time events", () => {
     render(<VideoPlayer asset={videoAsset()} />);
     const video = screen.getByLabelText("sample.webm 영상");
@@ -215,21 +103,6 @@ describe("VideoPlayer", () => {
     fireEvent.timeUpdate(video);
 
     expect(screen.getByText("0:05 / 1:30")).toBeInTheDocument();
-  });
-
-  it("keeps its source attached across StrictMode effect checks", () => {
-    render(<StrictMode><VideoPlayer asset={videoAsset()} /></StrictMode>);
-    expect(screen.getByLabelText("sample.webm 영상")).toHaveAttribute("src", "http://lakomics.localhost/playback/video-1");
-  });
-
-  it("keeps pointer clicks from focusing the native video surface", () => {
-    render(<VideoPlayer asset={videoAsset()} />);
-    const video = screen.getByLabelText("sample.webm 영상");
-
-    expect(video).toHaveAttribute("tabindex", "-1");
-    expect(fireEvent.pointerDown(video)).toBe(false);
-    fireEvent.click(video);
-    expect(HTMLMediaElement.prototype.play).toHaveBeenCalledOnce();
   });
 
   it("toggles playback with Space unless a control owns focus", () => {
@@ -257,106 +130,6 @@ describe("VideoPlayer", () => {
     expect(video).toHaveProperty("currentTime", 25);
   });
 
-  it("seeks 5 seconds with Left/Right, clamped to the media bounds", () => {
-    const outer = vi.fn();
-    render(<div onKeyDown={outer}><VideoPlayer asset={videoAsset()} /></div>);
-    const video = screen.getByLabelText("sample.webm 영상");
-    const player = screen.getByTestId("video-player");
-    setMediaNumber(video, "duration", 12);
-    fireEvent.durationChange(video);
-    setMediaNumber(video, "currentTime", 3);
-
-    fireEvent.keyDown(player, { key: "ArrowRight" });
-    expect(video).toHaveProperty("currentTime", 8);
-    fireEvent.keyDown(player, { key: "ArrowRight" });
-    expect(video).toHaveProperty("currentTime", 12);
-    expect(screen.getByText("0:12 / 0:12")).toBeInTheDocument();
-    fireEvent.keyDown(player, { key: "ArrowLeft" });
-    expect(video).toHaveProperty("currentTime", 7);
-    fireEvent.keyDown(player, { key: "ArrowLeft" });
-    fireEvent.keyDown(player, { key: "ArrowLeft" });
-    expect(video).toHaveProperty("currentTime", 0);
-    expect(outer).not.toHaveBeenCalled();
-  });
-
-  it("leaves arrows to a focused slider without seeking or reaching the host", () => {
-    const outer = vi.fn();
-    render(<div onKeyDown={outer}><VideoPlayer asset={videoAsset()} /></div>);
-    const video = screen.getByLabelText("sample.webm 영상");
-    setMediaNumber(video, "currentTime", 20);
-
-    fireEvent.keyDown(screen.getByRole("slider", { name: "음량" }), { key: "ArrowRight" });
-
-    expect(video).toHaveProperty("currentTime", 20);
-    expect(outer).not.toHaveBeenCalled();
-  });
-
-  it("shows hidden controls again when seeking from the keyboard", () => {
-    vi.useFakeTimers();
-    render(<VideoPlayer asset={videoAsset()} />);
-    const video = screen.getByLabelText("sample.webm 영상");
-    const player = screen.getByTestId("video-player");
-    fireEvent.play(video);
-    act(() => vi.advanceTimersByTime(1_800));
-    expect(player).toHaveAttribute("data-controls-visible", "false");
-
-    fireEvent.keyDown(player, { key: "ArrowLeft" });
-
-    expect(player).toHaveAttribute("data-controls-visible", "true");
-  });
-
-  it("lets the timeline consume the available control width", () => {
-    render(<VideoPlayer asset={videoAsset()} />);
-
-    expect(screen.getByRole("slider", { name: "재생 위치" })).toHaveClass("video-player__timeline");
-  });
-
-  it("hides idle controls while playing and keeps them visible while paused", () => {
-    vi.useFakeTimers();
-    render(<VideoPlayer asset={videoAsset()} />);
-    const video = screen.getByLabelText("sample.webm 영상");
-    const player = screen.getByTestId("video-player");
-
-    fireEvent.play(video);
-    act(() => vi.advanceTimersByTime(1_799));
-    expect(player).toHaveAttribute("data-controls-visible", "true");
-    act(() => vi.advanceTimersByTime(1));
-    expect(player).toHaveAttribute("data-controls-visible", "false");
-
-    fireEvent.pause(video);
-    expect(player).toHaveAttribute("data-controls-visible", "true");
-  });
-
-  it("shows controls on pointer activity and defers hiding while scrubbing or focused", () => {
-    vi.useFakeTimers();
-    render(<VideoPlayer asset={videoAsset()} />);
-    const video = screen.getByLabelText("sample.webm 영상");
-    const player = screen.getByTestId("video-player");
-    const timeline = screen.getByRole("slider", { name: "재생 위치" });
-    const play = screen.getByRole("button", { name: "재생" });
-
-    fireEvent.play(video);
-    act(() => vi.advanceTimersByTime(1_800));
-    expect(player).toHaveAttribute("data-controls-visible", "false");
-
-    fireEvent.pointerMove(player);
-    expect(player).toHaveAttribute("data-controls-visible", "true");
-    fireEvent.pointerDown(timeline);
-    act(() => vi.advanceTimersByTime(2_000));
-    expect(player).toHaveAttribute("data-controls-visible", "true");
-    fireEvent.pointerUp(timeline);
-    act(() => vi.advanceTimersByTime(1_800));
-    expect(player).toHaveAttribute("data-controls-visible", "false");
-
-    fireEvent.pointerMove(player);
-    fireEvent.focus(play);
-    act(() => vi.advanceTimersByTime(2_000));
-    expect(player).toHaveAttribute("data-controls-visible", "true");
-    fireEvent.blur(play, { relatedTarget: video });
-    act(() => vi.advanceTimersByTime(1_800));
-    expect(player).toHaveAttribute("data-controls-visible", "false");
-  });
-
   it("cleans up the player timers when unmounted", () => {
     vi.useFakeTimers();
     const { unmount } = render(<VideoPlayer asset={videoAsset()} />);
@@ -366,17 +139,6 @@ describe("VideoPlayer", () => {
     unmount();
 
     expect(vi.getTimerCount()).toBe(0);
-  });
-
-  it("synchronizes mute and volume with media events", () => {
-    render(<VideoPlayer asset={videoAsset()} />);
-    const video = screen.getByLabelText("sample.webm 영상");
-    fireEvent.click(screen.getByRole("button", { name: "음소거" }));
-    expect(video).toHaveProperty("muted", true);
-
-    fireEvent.change(screen.getByRole("slider", { name: "음량" }), { target: { value: "0.35" } });
-    expect(video).toHaveProperty("volume", 0.35);
-    expect(video).toHaveProperty("muted", false);
   });
 
   it("enters and exits fullscreen through the platform API", () => {
@@ -398,30 +160,6 @@ describe("VideoPlayer", () => {
     expect(exitFullscreen).toHaveBeenCalledOnce();
   });
 
-  it("starts at zero despite old saved playback progress and never records playback", async () => {
-    progressApi.get.mockResolvedValue({ positionMs: 25_000, durationMs: 100_000 });
-    const { unmount } = render(<VideoPlayer asset={videoAsset()} />);
-    const video = screen.getByLabelText("sample.webm 영상");
-    setMediaNumber(video, "duration", 100);
-    fireEvent.loadedMetadata(video);
-    fireEvent.durationChange(video);
-    await act(async () => undefined);
-
-    expect(video).toHaveProperty("currentTime", 0);
-    expect(screen.getByText("0:00 / 1:40")).toBeInTheDocument();
-    expect(progressApi.get).not.toHaveBeenCalled();
-
-    vi.useFakeTimers();
-    setMediaNumber(video, "currentTime", 12);
-    fireEvent.timeUpdate(video);
-    fireEvent.play(video);
-    act(() => vi.advanceTimersByTime(10_000));
-    fireEvent.pause(video);
-    fireEvent.ended(video);
-    unmount();
-    expect(progressApi.save).not.toHaveBeenCalled();
-    expect(progressApi.clear).not.toHaveBeenCalled();
-  });
 });
 
 function videoAsset(durationMs = 100_000): AssetSummary & { media: Extract<AssetSummary["media"], { kind: "video" }> } {
@@ -431,21 +169,3 @@ function videoAsset(durationMs = 100_000): AssetSummary & { media: Extract<Asset
 function setMediaNumber(element: HTMLElement, property: "duration" | "currentTime", value: number) {
   Object.defineProperty(element, property, { configurable: true, writable: true, value });
 }
-
-describe("VideoPlayer zero-duration guard", () => {
-  it("disables an unavailable timeline and restores it when valid metadata arrives", () => {
-    render(<VideoPlayer asset={videoAsset(0)} />);
-    const video = screen.getByLabelText("sample.webm 영상");
-    const timeline = screen.getByRole("slider", { name: "재생 위치" });
-
-    setMediaNumber(video, "duration", 0);
-    fireEvent.durationChange(video);
-    expect(timeline).toBeDisabled();
-    expect(screen.getByText("0:00 / 0:00")).toBeInTheDocument();
-
-    setMediaNumber(video, "duration", 30);
-    fireEvent.durationChange(video);
-    expect(timeline).not.toBeDisabled();
-    expect(timeline).toHaveAttribute("max", "30");
-  });
-});

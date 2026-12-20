@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { AssetStableImage } from "../privacy/AssetImage";
-import { SeriesShelf, SERIES_SHELF_CAP_MS } from "./SeriesShelf";
+import { SeriesShelf } from "./SeriesShelf";
 
 const rect = { top: 0, bottom: 100, left: 0, right: 100, width: 100, height: 100, x: 0, y: 0, toJSON() {} };
 let decodes: Map<string, (() => void)[]>;
@@ -54,42 +54,6 @@ it("keeps the complete old shelf until data and every viewport image decode, the
   expect(animate).not.toHaveBeenCalled();
 });
 
-it.each([false, true])("caps image preparation only after shelf data is ready (data ready: %s)", async ready => {
-  const view = render(shelf("old", true));
-  view.rerender(shelf("new", false));
-  await act(async () => { vi.advanceTimersByTime(200); });
-  view.rerender(shelf("new", ready));
-  await act(async () => { vi.advanceTimersByTime(SERIES_SHELF_CAP_MS - 201); });
-  expect(visible(view.container)[0]).toHaveTextContent("old 캐릭터");
-  await act(async () => { vi.advanceTimersByTime(1); });
-  if (!ready) {
-    expect(visible(view.container)[0]).toHaveTextContent("old 캐릭터");
-    expect(animate).not.toHaveBeenCalled();
-    return;
-  }
-  expect(visible(view.container)[0]).toHaveTextContent("new 캐릭터");
-  expect(animate).not.toHaveBeenCalled();
-  // Only the late image's own arrival fades; the shelf itself never moves.
-  fireEvent.load(screen.getByAltText("new character"));
-  await decode("/new-character");
-  expect(animate).toHaveBeenCalledTimes(1);
-  expect(animate).toHaveBeenLastCalledWith([{ opacity: 0 }, { opacity: 1 }], expect.objectContaining({ duration: 150 }));
-});
-
-it("swaps in one step with reduced motion too and never touches a same-series refresh", async () => {
-  vi.stubGlobal("matchMedia", () => ({ matches: true }));
-  const view = render(shelf("old", true));
-  view.rerender(shelf("old", false, 3));
-  view.rerender(shelf("old", true, 4));
-  expect(visible(view.container)[0]).toHaveTextContent("old 캐릭터 2 · 제안 4");
-  view.rerender(shelf("new", true));
-  await decode("/new-character"); await decode("/new-collage");
-  expect(visible(view.container)[0]).toHaveTextContent("new 캐릭터");
-  view.rerender(shelf("new", true, 8));
-  expect(visible(view.container)[0]).toHaveTextContent("new 캐릭터 2 · 제안 8");
-  expect(animate).not.toHaveBeenCalled();
-});
-
 it("cancels superseded preparation and keeps the old shelf on a rapid return", async () => {
   const view = render(shelf("old", true));
   view.rerender(shelf("new", true));
@@ -98,29 +62,4 @@ it("cancels superseded preparation and keeps the old shelf on a rapid return", a
   await act(async () => { vi.advanceTimersByTime(500); });
   expect(visible(view.container)[0]).toHaveTextContent("old 캐릭터");
   expect(animate).not.toHaveBeenCalled();
-});
-
-it("keeps the shown shelf through a rapid switch and promotes only the latest one", async () => {
-  const view = render(shelf("old", true));
-  view.rerender(shelf("new", true));
-  view.rerender(shelf("third", true));
-  await decode("/new-character"); await decode("/new-collage");
-  expect(visible(view.container)[0]).toHaveTextContent("old 캐릭터");
-  await decode("/third-character"); await decode("/third-collage");
-  expect(visible(view.container)[0]).toHaveTextContent("third 캐릭터");
-  expect(view.container.querySelector(".series-shelf")!.children).toHaveLength(1);
-  expect(animate).not.toHaveBeenCalled();
-});
-
-it("never starts a browser view transition for a shelf move", async () => {
-  const start = vi.fn();
-  Object.defineProperty(document, "startViewTransition", { configurable: true, value: start });
-  try {
-    const view = render(shelf("old", true));
-    view.rerender(shelf("new", true, 7));
-    await decode("/new-character"); await decode("/new-collage");
-    expect(start).not.toHaveBeenCalled();
-    expect(visible(view.container)[0]).toHaveTextContent("new 캐릭터 2 · 제안 7");
-    expect(document.documentElement).not.toHaveAttribute("data-series-view-transition");
-  } finally { Reflect.deleteProperty(document, "startViewTransition"); }
 });

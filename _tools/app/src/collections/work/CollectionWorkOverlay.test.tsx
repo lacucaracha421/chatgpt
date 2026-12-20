@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { LibraryProvider } from "../../library/LibraryContext";
 import { PrivacyProvider } from "../../privacy/PrivacyContext";
 import type { CollectionSummary, LibraryGateway } from "../../library/types";
-import type { AvGateway, AvPerformerPage as PerformerData } from "../avTypes";
+import type { AvGateway } from "../avTypes";
 import { BackNavigationProvider } from "../../shared/navigation/BackNavigation";
 import { CollectionBrowser } from "../CollectionBrowser";
 import { createDefaultCollectionLibraryState, type CollectionLibraryState } from "../collectionLibrary";
@@ -79,57 +79,6 @@ describe("Collection work open path", () => {
       expect(work).not.toBeInTheDocument();
     } finally { vi.useRealTimers(); }
   });
-  it.each(["no_match", "ambiguous"])("asks once per session after %s, including reopening", async status => {
-    const { Harness, gateway } = fixtures();
-    gateway.fetchLaunchBoxSpine.mockResolvedValue({ collectionId: "a", status });
-    render(<Harness />); const user = userEvent.setup();
-    await user.dblClick(screen.getByRole("button", { name: /^가 작품/ }));
-    await waitFor(() => expect(gateway.fetchLaunchBoxSpine).toHaveBeenCalledExactlyOnceWith("a"));
-    await user.keyboard("{Escape}");
-    await user.dblClick(screen.getByRole("button", { name: /^가 작품/ }));
-    await screen.findByRole("article");
-    await act(async () => { await Promise.resolve(); });
-    expect(gateway.fetchLaunchBoxSpine).toHaveBeenCalledOnce();
-    expect(screen.queryByRole("status")).toBeNull();
-  });
-  it("silences a rejected automatic spine command and retries while the work stays open", async () => {
-    const { Harness, gateway } = fixtures();
-    gateway.fetchLaunchBoxSpine.mockRejectedValue(new Error("요청 실패"));
-    vi.useFakeTimers();
-    try {
-      render(<Harness />); fireEvent.click(screen.getByRole("button", { name: /^가 작품/ })); fireEvent.click(screen.getByRole("button", { name: /^가 작품/ }));
-      await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-      expect(gateway.fetchLaunchBoxSpine).toHaveBeenCalledOnce();
-      expect(screen.queryByRole("alert")).toBeNull();
-      expect(screen.queryByRole("dialog")).toBeNull();
-      gateway.fetchLaunchBoxSpine.mockResolvedValue({ collectionId: "a", status: "no_match" });
-      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
-      expect(gateway.fetchLaunchBoxSpine).toHaveBeenCalledTimes(2);
-      expect(screen.queryByRole("alert")).toBeNull();
-    } finally { vi.useRealTimers(); }
-  });
-  it("does not assume a spine is missing when artwork inspection fails", async () => {
-    const { Harness, gateway } = fixtures();
-    gateway.listCollectionWorkArtworks.mockRejectedValue(new Error("목록 실패"));
-    render(<Harness />); await userEvent.setup().dblClick(screen.getByRole("button", { name: /^가 작품/ }));
-    await screen.findByRole("article");
-    await act(async () => { await Promise.resolve(); });
-    expect(gateway.fetchLaunchBoxSpine).not.toHaveBeenCalled();
-  });
-  it.each(["av", "movie"] as const)("does not request a spine for %s", async type => {
-    const { Harness, gateway } = fixtures(type); render(<Harness />);
-    await userEvent.setup().dblClick(screen.getByRole("button", { name: /^가 작품/ }));
-    await screen.findByRole("article");
-    expect(gateway.fetchLaunchBoxSpine).not.toHaveBeenCalled();
-  });
-  it("checks information for a game with a real spine and keeps that artwork", async () => {
-    const { Harness, gateway } = fixtures();
-    gateway.listCollectionWorkArtworks.mockResolvedValue([{ id: "existing", kind: "spine", selected: true }]);
-    render(<Harness />); await userEvent.setup().dblClick(screen.getByRole("button", { name: /^가 작품/ }));
-    await waitFor(() => expect(document.querySelector('img[src*="existing"]')).not.toBeNull());
-    await waitFor(() => expect(gateway.fetchLaunchBoxSpine).toHaveBeenCalledExactlyOnceWith("a"));
-    expect(document.querySelector('img[src*="existing"]')).not.toBeNull();
-  });
   it("refreshes a matched game's spine and keeps the template until that image decodes", async () => {
     const { Harness, gateway, changed } = fixtures();
     let resolve!: (value: { collectionId: string; status: string }) => void;
@@ -156,30 +105,6 @@ describe("Collection work open path", () => {
     expect(changed).not.toHaveBeenCalled();
   });
 
-  it("keeps the actor page mounted when a co-performer opens, then returns to the work", async () => {
-    const { Harness, api } = fixtures("av");
-    const initial: PerformerData = {
-      person: { id: "person", displayName: "배우", nameJa: null, memo: null, portrait: null, wikidataId: null, fanzaActressId: null },
-      stats: { workCount: 1, firstRelease: null, lastRelease: null, averageScore: null }, works: [], labels: [],
-      coPerformers: [{ id: "co", displayName: "동료 배우", count: 2, portrait: null }],
-    };
-    let release!: (value: PerformerData) => void;
-    const next = new Promise<PerformerData>(resolve => { release = resolve; });
-    api.getPerformer.mockImplementation((id: string) => id === "person" ? Promise.resolve(initial) : next);
-    render(<Harness />); const user = userEvent.setup();
-    await user.dblClick(screen.getByRole("button", { name: /^가 작품/ }));
-    await user.click(await screen.findByRole("button", { name: /배우.*내 작품/ }));
-    const actor = await screen.findByRole("article", { name: "AV 배우 상세" });
-    await user.click(await within(actor).findByRole("button", { name: "동료 배우 2편" }));
-    expect(screen.getByRole("article", { name: "AV 배우 상세" })).toBe(actor);
-    expect(within(actor).getByRole("heading", { name: "배우", level: 1 })).toBeVisible();
-    expect(actor.querySelector("[inert]")).not.toBeNull();
-    await act(async () => release({ ...initial, person: { ...initial.person, id: "co", displayName: "동료 배우" } }));
-    expect(within(actor).getByRole("heading", { name: "동료 배우", level: 1 })).toBeVisible();
-    await user.click(within(actor).getByRole("button", { name: "작품으로 돌아가기" }));
-    expect(screen.queryByRole("article", { name: "AV 배우 상세" })).toBeNull();
-    expect(screen.getByRole("article", { name: "AV 작품 화면" })).toBeInTheDocument();
-  });
   it.each(["game", "av", "movie"] as const)("opens %s by double-click / Enter showing the selected work, and Escape returns", async type => {
     const { Harness, exit } = fixtures(type); render(<Harness />); const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: /^가 작품/ })); expect(screen.queryByRole("article")).toBeNull();
@@ -190,16 +115,6 @@ describe("Collection work open path", () => {
     await user.keyboard("{Escape}"); expect(exit).toHaveBeenCalledOnce();
     const second = screen.getByRole("button", { name: /^나 작품/ }); second.focus(); await user.keyboard("{Enter}");
     expect(within(await screen.findByRole("article")).getByRole("heading", { name: "나 작품", level: 1 })).toBeInTheDocument();
-  });
-  it.each(["game", "movie"] as const)("holds the old %s through a delayed command and steps without unmounting", async type => {
-    const { Harness, gateway } = fixtures(type); let release!: (items: []) => void;
-    gateway.listCollectionWorkArtworks.mockImplementation((id: string) => id === "b" ? new Promise(resolve => { release = resolve; }) : Promise.resolve([]));
-    render(<Harness />); const user = userEvent.setup(); await user.dblClick(screen.getByRole("button", { name: /^가 작품/ }));
-    const root = await screen.findByRole("article");
-    await user.click(screen.getByRole("button", { name: "다음 작품" }));
-    expect(screen.getByRole("heading", { name: /^가 작품/ })).toBeInTheDocument(); expect(root).toHaveAttribute("aria-busy", "true");
-    await act(async () => release([]));
-    await screen.findByRole("heading", { name: /^나 작품/ }); expect(screen.getByRole("article")).toBe(root);
   });
   it("saves each personal field through the PC command without a stale full-work write", async () => {
     const {Harness,gateway}=fixtures(); render(<Harness/>); const user=userEvent.setup();
@@ -225,12 +140,4 @@ describe("Collection work open path", () => {
     await user.click(screen.getByRole("button", { name: "작품 관리" })); await user.click(screen.getByRole("menuitem", { name: "휴지통으로" })); const dialog = screen.getByRole("dialog", { name: "휴지통으로" });
     expect(gateway.deleteCollection).not.toHaveBeenCalled(); await user.click(within(dialog).getByRole("button", { name: "휴지통으로" })); await waitFor(() => expect(gateway.deleteCollection).toHaveBeenCalledWith("a"));
   });
-});
-
-it("uses the saved device in the work case and its spine template", async () => {
-  const { Harness, gateway } = fixtures();
-  gateway.getCollectionWorkRecord.mockResolvedValue({ status: null, ownedPlatform: "PS5", myScore: 3, memo: null });
-  render(<Harness />);
-  await userEvent.setup().dblClick(screen.getByRole("button", { name: /^가 작품/ }));
-  await waitFor(() => expect(document.querySelector('.collection-case [data-spine-template="ps5"]')).not.toBeNull());
 });

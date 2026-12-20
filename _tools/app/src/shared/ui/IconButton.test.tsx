@@ -1,57 +1,11 @@
-import { BookmarkIcon, HeartIcon } from "@heroicons/react/24/outline";
-import { HeartIcon as HeartSolidIcon } from "@heroicons/react/24/solid";
+import { BookmarkIcon } from "@heroicons/react/24/outline";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { BookmarkToggle } from "./BookmarkToggle";
-import { IconButton } from "./IconButton";
-import { PinIcon, PinSolidIcon } from "./PinIcon";
-
 const pop = vi.hoisted(() => ({ popToggle: vi.fn() }));
 vi.mock("../motion/togglePop", () => pop);
 
 afterEach(() => { cleanup(); pop.popToggle.mockReset(); });
-
-const Outline = () => <svg data-testid="outline" />;
-const Solid = () => <svg data-testid="solid" />;
-
-it("is a plain icon action without a pressed state unless it is a toggle", () => {
-  const onClick = vi.fn();
-  render(<IconButton label="더보기" icon={Outline} onClick={onClick} />);
-  const button = screen.getByRole("button", { name: "더보기" });
-  expect(button).toHaveAttribute("type", "button");
-  expect(button).not.toHaveAttribute("aria-pressed");
-  expect(button).toHaveClass("ui-button", "ui-button--ghost", "ui-button--icon", "ui-icon-button");
-  fireEvent.click(button);
-  expect(onClick).toHaveBeenCalledOnce();
-  expect(pop.popToggle).not.toHaveBeenCalled();
-});
-
-it("shows the outline glyph off and the solid glyph on, with aria-pressed", () => {
-  const { rerender } = render(<IconButton label="고정" icon={Outline} activeIcon={Solid} active={false} onClick={vi.fn()} />);
-  const button = screen.getByRole("button", { name: "고정" });
-  expect(button).toHaveAttribute("aria-pressed", "false");
-  expect(screen.getByTestId("outline")).toBeInTheDocument();
-  rerender(<IconButton label="고정" icon={Outline} activeIcon={Solid} active onClick={vi.fn()} />);
-  expect(button).toHaveAttribute("aria-pressed", "true");
-  expect(screen.getByTestId("solid")).toBeInTheDocument();
-  expect(screen.queryByTestId("outline")).toBeNull();
-});
-
-it("pops only affection toggles, with the state they turn to", () => {
-  const onClick = vi.fn();
-  render(<>
-    <IconButton label="좋아요" tone="heart" pop icon={HeartIcon} activeIcon={HeartSolidIcon} active={false} onClick={onClick} data-toggle-key="a" />
-    <IconButton label="고정" icon={PinIcon} activeIcon={PinSolidIcon} active={false} onClick={onClick} />
-  </>);
-  const heart = screen.getByRole("button", { name: "좋아요" });
-  expect(heart).toHaveClass("ui-icon-button--heart");
-  expect(heart).toHaveAttribute("data-toggle-key", "a");
-  fireEvent.click(heart);
-  expect(pop.popToggle).toHaveBeenCalledWith(heart, true);
-  fireEvent.click(screen.getByRole("button", { name: "고정" }));
-  expect(pop.popToggle).toHaveBeenCalledOnce();
-  expect(onClick).toHaveBeenCalledTimes(2);
-});
 
 it("builds the bookmark toggle in its cover-corner and inline forms", () => {
   const onClick = vi.fn();

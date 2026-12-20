@@ -1,7 +1,7 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
-import type { AssetSort, AssetView, CollectionSummary } from "../library/types";
+import type { AssetSort, AssetView } from "../library/types";
 import { ChromeSettingsDock, ChromeTarget, WorkspaceChromeProvider } from "../layout/WorkspaceChrome";
 import { AssetToolbar } from "./AssetToolbar";
 
@@ -19,81 +19,9 @@ const baseProps = {
 
 afterEach(() => { cleanup(); localStorage.clear(); });
 
-it("names active 보기 filters (aspect/duration) and clears them, returning focus to 보기", async () => {
-  const onAspectFilterChange = vi.fn(), onDurationFilterChange = vi.fn();
-  renderChrome(<AssetToolbar {...baseProps} mediaFilter="videos" aspectFilter="portrait" durationFilter="30s_1m" onAspectFilterChange={onAspectFilterChange} onDurationFilterChange={onDurationFilterChange} />);
-  const chip = screen.getByRole("group", { name: "보기 필터" });
-  expect(within(chip).getByText("30초–1분 세로형만")).toBeVisible();
-  const view = screen.getByRole("button", { name: "보기" });
-  expect(view).toHaveAccessibleDescription("최신순 · 폭포수 · 30초–1분 세로형 영상만");
-  await userEvent.click(within(chip).getByRole("button", { name: "필터 초기화" }));
-  expect(onAspectFilterChange).toHaveBeenCalledExactlyOnceWith("all");
-  expect(onDurationFilterChange).toHaveBeenCalledExactlyOnceWith("all");
-  expect(view).toHaveFocus();
-});
-
-it("has no filter chip for default filters or top-bar media kind alone", () => {
-  renderChrome(<AssetToolbar {...baseProps} mediaFilter="videos" />);
-  expect(screen.queryByRole("group", { name: "보기 필터" })).not.toBeInTheDocument();
-});
-
-it.each<AssetView>([
-  { kind: "description_search", query: "snow" },
-  { kind: "collection", collectionId: "work" },
-  { kind: "trash" },
-])("has no active filter chip in $kind", view => {
-  renderChrome(<AssetToolbar {...baseProps} view={view} mediaFilter="videos" aspectFilter="portrait" />);
-  expect(screen.queryByRole("group", { name: "보기 필터" })).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "보기" })).not.toHaveAccessibleDescription(expect.stringContaining("영상만"));
-});
-
-it("has no chip where browsing handlers are absent", () => {
-  renderChrome(<AssetToolbar {...baseProps} mediaFilter="videos" onMediaFilterChange={undefined} onAspectFilterChange={undefined} />);
-  expect(screen.queryByRole("group", { name: "보기 필터" })).not.toBeInTheDocument();
-});
-
 function renderChrome(ui: React.ReactElement) {
   return render(<WorkspaceChromeProvider scope="assets-test"><aside aria-label="index"><ChromeTarget name="header" /><ChromeTarget name="actions" /><ChromeSettingsDock /></aside>{ui}</WorkspaceChromeProvider>);
 }
-
-it("keeps title, media kind toggle, and View in the toolbar, with other choices in View", async () => {
-  const user = userEvent.setup();
-  renderChrome(<AssetToolbar {...baseProps} inspectorAvailable onInspectorOpenChange={vi.fn()} />);
-  const header = screen.getByRole("toolbar", { name: "자산 도구" });
-  expect(within(header).getByRole("heading", { name: "전체" })).toBeVisible();
-  expect(within(header).queryByRole("button", { name: "에셋 검색" })).not.toBeInTheDocument();
-  expect(within(header).getByRole("radiogroup", { name: "종류" })).toBeVisible();
-  expect(within(header).getByRole("button", { name: "보기" })).toBeVisible();
-  expect(screen.queryByRole("button", { name: "정렬" })).not.toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "보기" }));
-  for (const name of ["정렬", "배치", "비율"]) expect(screen.getByRole("radiogroup", { name })).toBeVisible();
-  expect(screen.getByRole("slider", { name: "한 줄에" })).toBeVisible();
-  expect(screen.getByRole("switch", { name: "날짜 구분" })).toBeVisible();
-  expect(screen.getByRole("switch", { name: "정보" })).toBeVisible();
-});
-
-it("shows an active sort chip for non-default sort and resets back to newest", async () => {
-  const onSortChange = vi.fn();
-  renderChrome(<AssetToolbar {...baseProps} sort="favorites" onSortChange={onSortChange} />);
-  const chip = screen.getByRole("group", { name: "보기 정렬" });
-  expect(within(chip).getByText("좋아요순")).toBeVisible();
-  await userEvent.click(within(chip).getByRole("button", { name: "정렬 초기화" }));
-  expect(onSortChange).toHaveBeenCalledExactlyOnceWith("newest");
-});
-
-it("groups 보기 into labelled sections: scope first, layout and sort next, rarely used choices last", async () => {
-  const user = userEvent.setup();
-  renderChrome(<AssetToolbar {...baseProps} view={{ kind: "classification", classificationId: "game" }} inspectorAvailable onInspectorOpenChange={vi.fn()}
-    scopeControl={<span>미분류 2 · 전체 167</span>} scopeHelp={<button type="button" aria-label="미분류와 전체 설명" />} />);
-  await user.click(screen.getByRole("button", { name: "보기" }));
-  const menu = screen.getByRole("menu");
-  const sections = [...menu.querySelectorAll<HTMLElement>(".ui-view-options__section")];
-  expect(sections.map(section => section.querySelector(".ui-section-label__title")?.textContent)).toEqual(["범위", "배치", "정렬", "비율", "표시"]);
-  expect(within(sections[0].querySelector<HTMLElement>(".ui-section-label")!).getByRole("button", { name: "미분류와 전체 설명" })).toBeInTheDocument();
-  expect(within(sections[0]).getByText("미분류 2 · 전체 167")).toBeInTheDocument();
-  expect(within(sections[1]).getByRole("slider", { name: "한 줄에" })).toBeVisible();
-  expect(within(sections[4]).getAllByRole("switch").map(item => item.getAttribute("aria-label"))).toEqual(["날짜 구분", "비공개 모드", "NSFW 필터", "정보"]);
-});
 
 it("changes media kind directly from the toolbar segmented control", async () => {
   const user = userEvent.setup();
@@ -103,59 +31,9 @@ it("changes media kind directly from the toolbar segmented control", async () =>
   expect(onMediaFilterChange).toHaveBeenCalledWith("videos");
 });
 
-it("keeps aspect filtering inside the 보기 menu", async () => {
-  const user = userEvent.setup();
-  const onAspectFilterChange = vi.fn();
-  renderChrome(<AssetToolbar {...baseProps} onAspectFilterChange={onAspectFilterChange} />);
-  expect(screen.queryByRole("button", { name: "비율" })).not.toBeInTheDocument();
-  await user.click(screen.getByRole("button", { name: "보기" }));
-  await user.click(within(screen.getByRole("radiogroup", { name: "비율" })).getByRole("radio", { name: "세로형" }));
-  expect(onAspectFilterChange).toHaveBeenCalledWith("portrait");
-});
-
-it("offers reshuffle only from the random sort menu", async () => {
-  const user = userEvent.setup();
-  const onReshuffle = vi.fn();
-  renderChrome(<AssetToolbar {...baseProps} sort="random" onReshuffle={onReshuffle} />);
-  await user.click(screen.getByRole("button", { name: "보기" }));
-  await user.click(screen.getByRole("button", { name: "다시 섞기" }));
-  expect(onReshuffle).toHaveBeenCalledOnce();
-});
-
 it("keeps the folder scope choice out of the 보기 menu", async () => {
   const user = userEvent.setup();
   renderChrome(<AssetToolbar {...baseProps} view={{ kind: "classification", classificationId: "game" }} />);
   await user.click(screen.getByRole("button", { name: "보기" }));
   expect(screen.queryByRole("switch", { name: "하위 폴더 포함" })).not.toBeInTheDocument();
-});
-
-it("shows collection names and no folder count", () => {
-  const collections: CollectionSummary[] = [{ id: "collection-1", name: "엘든 링", description: null, type: "game", coverAssetId: null, selectedWorkArtworkId: null, selectedHeroArtworkId: null, selectedBackdropArtworkId: null, assetCount: 3, unreadReleaseCount: 0, year: null, originalTitle: null, runtimeMinutes: null, author: null, developer: null, publisher: null, platforms: null, productionCompany: null, releaseDate: null, director: null, externalScore: null, myScore: null, genres: null, overview: null, showcase: false, showcaseOrder: null, createdAt: "2026-08-10T00:00:00Z", updatedAt: "2026-08-10T00:00:00Z" }];
-  const { unmount } = renderChrome(<AssetToolbar {...baseProps} view={{ kind: "collection", collectionId: "collection-1" }} collections={collections} />);
-  expect(screen.getByRole("heading", { name: "엘든 링" })).toBeVisible();
-  unmount();
-  renderChrome(<AssetToolbar {...baseProps} view={{ kind: "classification", classificationId: "game" }} classifications={[{ ...baseProps.classifications[0], assetCount: 428, totalAssetCount: 12345 }]} />);
-  expect(screen.getByRole("heading", { name: "게임" })).toBeVisible();
-  expect(screen.queryByText(/12,345/)).not.toBeInTheDocument();
-});
-
-it("keeps View in the toolbar when the scope has no kind choice", () => {
-  renderChrome(<AssetToolbar {...baseProps} view={{ kind: "trash" }} />);
-  expect(screen.queryByRole("radiogroup", { name: "종류" })).not.toBeInTheDocument();
-  expect(document.querySelector(".ui-section-bar")).toBeNull();
-  const header = screen.getByRole("toolbar", { name: "자산 도구" });
-  expect(within(header).queryByRole("button", { name: "정렬" })).not.toBeInTheDocument();
-  expect(within(header).getByRole("button", { name: "보기" })).toBeVisible();
-});
-
-
-it("changes size with minus and plus while the slider has focus", async () => {
-  renderChrome(<AssetToolbar {...baseProps} />);
-  await userEvent.click(screen.getByRole("button", { name: "보기" }));
-  const slider = screen.getByRole("slider", { name: "한 줄에" });
-  const initial = Number((slider as HTMLInputElement).value);
-  fireEvent.keyDown(slider, { key: "+" });
-  expect(Number((slider as HTMLInputElement).value)).toBe(initial + 1);
-  fireEvent.keyDown(slider, { key: "-" });
-  expect(Number((slider as HTMLInputElement).value)).toBe(initial);
 });

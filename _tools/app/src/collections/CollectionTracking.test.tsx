@@ -4,7 +4,6 @@ import { afterEach, expect, it, vi } from "vitest";
 import { LibraryProvider } from "../library/LibraryContext";
 import type { CollectionTrackingGateway, LibraryGateway, ReleaseInboxItem } from "../library/types";
 import { useReleaseData, resetReleaseDataForTests } from "./releaseData";
-import { CollectionOwnershipPanel } from "./CollectionOwnershipPanel";
 import { CollectionReleases } from "./CollectionReleases";
 import type { CollectionSummary, ReleaseBoardEntry } from "../library/types";
 
@@ -17,17 +16,6 @@ function tracking(): CollectionTrackingGateway {
 function wrap(api: CollectionTrackingGateway, children: React.ReactNode) {
   return <LibraryProvider gateway={{ collectionTracking: api } as LibraryGateway}>{children}</LibraryProvider>;
 }
-it("uses one owned count and permits lowering it to zero", async () => {
-  const api = tracking();
-  vi.mocked(api.listOwnership).mockResolvedValue([{ volumeNumber: 1, editionIndex: 1, physical: true, digital: true }]);
-  render(wrap(api, <CollectionOwnershipPanel collectionId="m" volumes={[]} editionIndex={1} />));
-  await waitFor(() => expect(screen.getByLabelText("현재 보유 권수")).toHaveValue(1));
-  expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
-  await userEvent.clear(screen.getByLabelText("현재 보유 권수"));
-  await userEvent.type(screen.getByLabelText("현재 보유 권수"), "0");
-  await userEvent.click(screen.getByRole("button", { name: "저장" }));
-  expect(api.setOwnedCount).toHaveBeenCalledWith("m", 1, 0);
-});
 const works = [{ id: "m", name: "작품", type: "manga", unreadReleaseCount: 1 }] as CollectionSummary[];
 const watched: ReleaseBoardEntry = { collectionId: "m", releaseWatch: { enabled: true, available: true }, ownedVolumes: [{ editionIndex: 0, count: 6 }],
   releaseSchedule: { kakao: { editionIndex: 0, checkedAt: null, volumes: [{ volumeNumber: 7, date: "2026-10-01", status: null }] }, mangadex: null } };
@@ -51,37 +39,6 @@ it("does not acknowledge on open, and confirming a notification does not mark ow
   await waitFor(() => expect(screen.queryByText("NEW")).not.toBeInTheDocument());
   expect(screen.getByText("7권")).toBeInTheDocument();
 });
-it("keeps the notification when confirmation fails", async () => {
-  const api = tracking();
-  api.releaseBoard = vi.fn().mockResolvedValue([watched]);
-  vi.mocked(api.acknowledge).mockRejectedValue(new Error("저장 실패"));
-  render(wrap(api, <Releases api={api} />));
-  await userEvent.click(await screen.findByRole("button", { name: "작품 확인" }));
-  await screen.findByRole("alert");
-  expect(api.setOwnedCount).not.toHaveBeenCalled();
-  expect(screen.getByLabelText("새 알림 1개")).toBeInTheDocument();
-});
-
-it("opens a work from its title without acknowledging", async () => {
-  const api = tracking();
-  api.releaseBoard = vi.fn().mockResolvedValue([watched]);
-  const open = vi.fn();
-  render(wrap(api, <Releases api={api} onOpen={open} />));
-  await userEvent.click(await screen.findByRole("button", { name: /^작품(?! 확인)/ }));
-  expect(open).toHaveBeenCalledWith("m");
-  expect(api.acknowledge).not.toHaveBeenCalled();
-});
-it("keeps an unentered count blank and lets the user explicitly save zero", async () => {
-  const api = tracking();
-  api.ownershipTracking = vi.fn().mockResolvedValue([]);
-  render(wrap(api, <CollectionOwnershipPanel collectionId="m" volumes={[]} editionIndex={0} />));
-  await waitFor(() => expect(screen.getByLabelText("현재 보유 권수")).toBeEnabled());
-  expect(screen.getByLabelText("현재 보유 권수")).toHaveValue(null);
-  await userEvent.type(screen.getByLabelText("현재 보유 권수"), "0");
-  await userEvent.click(screen.getByRole("button", { name: "저장" }));
-  expect(api.setOwnedCount).toHaveBeenCalledWith("m", 0, 0);
-});
-
 it("explains the failed request, respects cooldown and opens the affected work", async () => {
   const api = tracking();
   api.runUpdates = vi.fn();

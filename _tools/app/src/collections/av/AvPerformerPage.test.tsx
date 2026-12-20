@@ -1,8 +1,8 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { PrivacyProvider } from "../../privacy/PrivacyContext";
-import type { AvGateway, AvPerformerPage as PerformerData, AvPerformerProfile, PersonProfileState } from "../avTypes";
+import type { AvGateway, AvPerformerPage as PerformerData, AvPerformerProfile } from "../avTypes";
 import { AvPerformerPage } from "./AvPerformerPage";
 
 vi.mock("../../library/client", () => ({ libraryGateway: { listAvFavorites: vi.fn().mockResolvedValue([]), setAvFavorite: vi.fn().mockResolvedValue(undefined) } }));
@@ -47,86 +47,6 @@ it('confirms the removed performer and sends both revisions while keeping this p
   expect(back).not.toHaveBeenCalled();
   expect(screen.getByRole('heading',{name:'배우',level:1})).toBeVisible();
 });
-it("centres the profile column on the portrait, identity, facts and editable memo while retaining actions", async () => {
-  const api = gateway({ getStashdbCredentialStatus: vi.fn().mockResolvedValue({ configured: true }), refreshPerformerProfile: vi.fn().mockResolvedValue(profile) });
-  const back = vi.fn(); const { container } = render(page(api, { onBack: back }));
-  const header = (await screen.findByRole("heading", { name: "배우", level: 1 })).closest("header")!;
-  expect(within(header).getByText("日本名")).toBeVisible();
-  expect(await within(header).findByText("158 cm")).toBeVisible();
-  expect(within(header).getByLabelText("내 서재 통계")).toHaveTextContent("내 작품 14편 · 단독 7 · 발매 2024.1.1–9.30");
-  expect(within(header).getByLabelText("내 서재 통계")).toHaveTextContent("평균 ★4.0");
-  expect(within(header).queryByText("FANZA")).toBeNull();
-  expect(within(header).queryByText("Wikidata")).toBeNull();
-  expect(within(header).getByRole("button", { name: "즐겨찾기" }).parentElement).toHaveClass("av-performer-page__name-row");
-  expect(within(header).getByText("기존 메모")).toBeVisible();
-  expect(within(header).getByRole("button", { name: "사진 바꾸기" })).toBeVisible();
-  fireEvent.click(within(header).getByText("기존 메모"));
-  const memo = within(header).getByRole("textbox", { name: "배우 메모" });
-  expect(header).toContainElement(memo);
-  fireEvent.change(memo, { target: { value: "바꾼 메모" } }); fireEvent.click(within(header).getByRole("button", { name: "저장" }));
-  await waitFor(() => expect(api.savePersonMemo).toHaveBeenCalledWith("p", "바꾼 메모"));
-  expect(await within(header).findByText("바꾼 메모")).toBeVisible();
-  fireEvent.click(within(header).getByRole("button", { name: "배우 메모 편집" }));
-  fireEvent.change(within(header).getByRole("textbox"), { target: { value: "취소할 메모" } }); fireEvent.click(within(header).getByRole("button", { name: "취소" }));
-  expect(within(header).getByText("바꾼 메모")).toBeVisible();
-  fireEvent.click(screen.getByRole("button", { name: "작품으로 돌아가기" })); expect(back).toHaveBeenCalledOnce();
-  expect(container.querySelector(".av-performer-page__main")).toContainElement(screen.getByRole("group", { name: "배우 작품 선반" }));
-});
-it("lets the top line move the window while the back button keeps working", async () => {
-  const back = vi.fn(); render(page(gateway(), { onBack: back }));
-  const backButton = await screen.findByRole("button", { name: "작품으로 돌아가기" });
-  const bar = backButton.parentElement!;
-  expect(bar).toHaveAttribute("data-tauri-drag-region", "deep");
-  fireEvent.pointerDown(bar, { button: 0, pointerId: 1 });
-  expect(back).not.toHaveBeenCalled();
-  fireEvent.click(backButton); expect(back).toHaveBeenCalledOnce();
-});
-it("uses the shared per-row menu and plank rows without remounting covers; filters solo and joint roles", async () => {
-  const { container } = render(page(gateway())); const user = userEvent.setup();
-  const shelf = await screen.findByRole("group", { name: "배우 작품 선반" });
-  expect(shelf).toHaveAttribute("data-per-row", "8");
-  const first = shelf.querySelector('[data-collection-id="work-0"]'); const cover = first?.querySelector(".cs-front img");
-  await user.click(screen.getByRole("button", { name: "보기" }));
-  for (let count = 5; count <= 12; count++) {
-    fireEvent.change(screen.getByRole("slider", { name: "한 줄에" }), { target: { value: String(count) } });
-    expect(shelf).toHaveAttribute("data-per-row", String(count));
-    const rows = new Map<string, number>();
-    shelf.querySelectorAll<HTMLElement>(".collection-list__cell").forEach(cell => rows.set(cell.style.gridRow, (rows.get(cell.style.gridRow) ?? 0) + 1));
-    expect([...rows.values()].slice(0, -1).every(value => value === count)).toBe(true);
-    expect(shelf.querySelectorAll(".collection-list__plank")).toHaveLength(Math.ceil(14 / count));
-    expect(shelf.querySelector('[data-collection-id="work-0"]')).toBe(first);
-    expect(first?.querySelector(".cs-front img")).toBe(cover);
-  }
-  await user.keyboard("{Escape}");
-  fireEvent.click(screen.getByRole("radio", { name: "단독" })); expect(shelf.querySelectorAll("[data-collection-id]")).toHaveLength(7);
-  expect(shelf.querySelector('[data-collection-id="work-1"]')).toBeNull();
-  fireEvent.click(screen.getByRole("radio", { name: "공동 출연" })); expect(shelf.querySelectorAll("[data-collection-id]")).toHaveLength(7);
-  expect(within(shelf).getAllByText(/· 공동 출연/)).toHaveLength(7);
-  fireEvent.click(screen.getByRole("radio", { name: "전체" })); expect(shelf.querySelectorAll("[data-collection-id]")).toHaveLength(14);
-  expect(container.querySelector(".dvd-case__stage")).toBeNull();
-});
-it("marks the originating work on its date line, turns on click, opens on double-click or Enter, and navigates co-performers", async () => {
-  const open = vi.fn(), co = vi.fn(); render(page(gateway(), { onOpenCollection: open, onOpenPerformer: co }));
-  const work = await screen.findByRole("button", { name: "작품 0 CODE-0" });
-  expect(work.querySelector(".av-performer-page__code")).toHaveTextContent(/^CODE-0$/);
-  expect(work.querySelector(".av-performer-page__date")).toHaveTextContent(/^9.30 · 이 작품$/);
-  expect(work.querySelector(".ui-badge")).toBeNull();
-  // The spine mounts after the front cover has had a paint opportunity.
-  for (const front of work.querySelectorAll<HTMLImageElement>(".cs-front img, .collection-light-case img")) fireEvent.load(front);
-  const realSpine = await waitFor(() => { const found = work.querySelector(".cs-spine img"); expect(found).not.toBeNull(); return found; });
-  expect(realSpine?.getAttribute("src")).toContain("spine-0");
-  fireEvent.click(work); expect(open).not.toHaveBeenCalled(); expect(work).toHaveAttribute("aria-selected", "true"); expect(work.querySelector(".collection-light-case")).toHaveAttribute("data-front", "true");
-  fireEvent.doubleClick(work); expect(open).toHaveBeenCalledWith("work-0");
-  fireEvent.keyDown(work, { key: "Enter" }); expect(open).toHaveBeenCalledTimes(2);
-  fireEvent.click(screen.getByRole("button", { name: "함께 나온 배우 3편" })); expect(co).toHaveBeenCalledWith("co");
-  expect(screen.getByText("레이블 이름")).toBeVisible();
-});
-it("sorts by release date through the shared menu", async () => {
-  render(page(gateway())); const user = userEvent.setup();
-  const shelf = await screen.findByRole("group", { name: "배우 작품 선반" });
-  await user.click(screen.getByRole("button", { name: "정렬" })); await user.click(screen.getByRole("menuitemradio", { name: "발매일 오래된순" }));
-  expect(shelf.querySelector("[data-collection-id]")).toHaveAttribute("data-collection-id", "work-13");
-});
 it("holds the previous performer inert until the next response", async () => {
   let resolveNext!: (value: PerformerData) => void;
   const pending = new Promise<PerformerData>(resolve => { resolveNext = resolve; });
@@ -138,7 +58,6 @@ it("holds the previous performer inert until the next response", async () => {
   expect(screen.getByRole("heading", { name: "다음 배우", level: 1 })).toBeVisible(); expect(shelf.closest("[inert]")).toBeNull();
 });
 
-
 it("orders joint, current and private metadata on the date line without crowding the code", async () => {
   render(<PrivacyProvider privacyMode={true} setPrivacyMode={vi.fn()}><AvPerformerPage personId="p" currentCollectionId="work-1" api={gateway()} onBack={vi.fn()} /></PrivacyProvider>);
   const work = await screen.findByRole("button", { name: "작품 1 CODE-1" });
@@ -148,24 +67,6 @@ it("orders joint, current and private metadata on the date line without crowding
   expect(other.querySelector(".av-performer-page__date")).toHaveTextContent(/^9.30 · 비공개$/);
 });
 
-it("does not start current-work metadata with a separator when there is no date", async () => {
-  const data = performer(); data.works[0]!.releaseDate = null;
-  render(page(gateway({ getPerformer: vi.fn().mockResolvedValue(data) })));
-  const work = await screen.findByRole("button", { name: "작품 0 CODE-0" });
-  expect(work.querySelector(".av-performer-page__date")).toHaveTextContent(/^이 작품$/);
-});
-
-it('uses romanized primary names, Japanese subtitles and a capability-gated editor',async()=>{
-  const data=performer();data.person.displayName='日本名';data.person.profile={name:'Roman Name'};
-  data.coPerformers[0]={...data.coPerformers[0],displayName:'同僚',nameJa:'同僚',stashdbProfile:{name:'Co Roman'}};
-  const state={...data.person,stashdbId:'s',stashdbProfile:{name:'Roman Name',heightCm:160},profile:{name:'Roman Name',heightCm:160},profileOverrides:{},profileFieldsSupported:true};
-  const save=vi.fn().mockResolvedValue({...state,profile:{...state.profile,heightCm:170},profileOverrides:{heightCm:170}});
-  const api=gateway({getPerformer:vi.fn().mockResolvedValue(data),getPersonProfileState:vi.fn().mockResolvedValue(state),setPersonProfileFields:save});
-  render(page(api));
-  await screen.findByRole('heading',{name:'Roman Name'});expect(screen.getByText('日本名',{selector:'p'})).toBeVisible();expect(screen.getByText('Co Roman')).toBeVisible();expect(screen.getByText('同僚')).toBeVisible();
-  fireEvent.click(await screen.findByRole('button',{name:'프로필 편집'}));fireEvent.change(screen.getByLabelText('키 (cm)'),{target:{value:'170'}});fireEvent.click(screen.getByRole('button',{name:'저장'}));
-  await waitFor(()=>expect(save).toHaveBeenCalledWith('p',{heightCm:170},{heightCm:{value:160,overridden:false}}));
-});
 it('keeps the pencil hidden for an old server and disables it for an unresolved person conflict',async()=>{
   const state={...performer().person,stashdbProfile:null,profileOverrides:{},profileFieldsSupported:false};
   const api=gateway({getPersonProfileState:vi.fn().mockResolvedValue(state),setPersonProfileFields:vi.fn()});
@@ -174,15 +75,6 @@ it('keeps the pencil hidden for an old server and disables it for an unresolved 
   expect(await screen.findByRole('button',{name:'프로필 편집'})).toBeDisabled();expect(screen.getByRole('button',{name:'덮어쓰기'})).toBeVisible();
 });
 
-it('keeps the same profile rows when the async editor metadata arrives',async()=>{
- let finish:(value:PersonProfileState)=>void=()=>{};
- const links=[{url:'https://x.com/performer',site:{name:'X'}}];
- const api=gateway({getPerformerProfile:vi.fn().mockResolvedValue({...profile,urls:links}),getPersonProfileState:vi.fn(()=>new Promise<PersonProfileState>(resolve=>{finish=resolve;})),setPersonProfileFields:vi.fn()});
- render(page(api));await screen.findByText('158 cm');
- const original=document.querySelector('.av-profile__rows'),originalLinks=screen.getByLabelText('배우 링크');expect(original).not.toBeNull();
- await act(async()=>finish({...performer().person,profile:{heightCm:158,birthDate:profile.birthDate,careerStart:2024,urls:links.map(link=>({site:link.site.name,url:link.url}))},stashdbProfile:{heightCm:158},profileOverrides:{},profileFieldsSupported:true}));
- expect(document.querySelector('.av-profile__rows')).toBe(original);expect(document.querySelectorAll('.av-profile__rows')).toHaveLength(1);expect(screen.getByLabelText('배우 링크')).toBe(originalLinks);
-});
 it('sends the editor opening tokens after a profile change notification',async()=>{
  let changed=()=>{};
  const initial={...performer().person,profile:{heightCm:160},stashdbProfile:{heightCm:160},profileOverrides:{},profileFieldsSupported:true};

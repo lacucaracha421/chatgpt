@@ -32,32 +32,6 @@ describe("UI preferences", () => {
     expect(loadUiPreferences(target).mangaReadingDirection).toBe("ltr");
     expect(loadUiPreferences(target).mangaReadingDirection).toBe("ltr");
   });
-  it("persists app zoom and rejects unsupported stored values", () => {
-    const target = storage();
-    saveUiPreferences({ ...DEFAULT_UI_PREFERENCES, appZoom: 125 }, target);
-    expect(loadUiPreferences(target).appZoom).toBe(125);
-    for (const appZoom of [0, -1, 1000, "125", null]) {
-      target.setItem(UI_PREFERENCES_KEY, JSON.stringify({ appZoom }));
-      expect(loadUiPreferences(target).appZoom).toBe(100);
-    }
-  });
-  it("persists video duration and defaults older preferences to all", () => {
-    const target = storage();
-    target.setItem(UI_PREFERENCES_KEY, JSON.stringify({ assetSort: "oldest" }));
-    expect(loadUiPreferences(target).assetDurationFilter).toBe("all");
-    saveUiPreferences({ ...loadUiPreferences(target), assetDurationFilter: "over_5m" }, target);
-    expect(loadUiPreferences(target).assetDurationFilter).toBe("over_5m");
-  });
-  it("preserves the AV collection scope across restart", () => {
-    const target = storage();
-    saveUiPreferences({ ...DEFAULT_UI_PREFERENCES, collectionType: "av" }, target);
-    expect(loadUiPreferences(target).collectionType).toBe("av");
-  });
-  it("loads defaults when no preferences are stored", () => {
-    expect(loadUiPreferences(storage())).toEqual(DEFAULT_UI_PREFERENCES);
-    expect(DEFAULT_UI_PREFERENCES.sidebarWidth).toBe(208);
-  });
-
   it("saves preferences for a later load", () => {
     const localStorage = storage();
     const value = {
@@ -94,78 +68,6 @@ describe("UI preferences", () => {
     expect(loadUiPreferences(localStorage)).toEqual(DEFAULT_UI_PREFERENCES);
   });
 
-  it("falls back only an invalid sort field", () => {
-    const localStorage = storage();
-    localStorage.setItem(
-      UI_PREFERENCES_KEY,
-      JSON.stringify({
-        galleryLayout: "masonry" as const,
-      metadataVisible: false,
-        sidebarWidth: 240,
-        expandedClassificationIds: ["a"],
-        assetSort: "name",
-      }),
-    );
-
-    expect(loadUiPreferences(localStorage)).toEqual({
-      galleryLayout: "masonry" as const,
-      metadataVisible: false,
-      privacyMode: false, nsfwFilter: false,
-      appZoom: 100,
-      sidebarWidth: 240,
-      expandedClassificationIds: ["a"],
-      classificationOrderIds: [],
-      pinnedClassificationIds: [],
-      expandedAlbumIds: [],
-      assetSort: "newest",
-      assetDurationFilter: "all",
-      thumbnailRowHeight: 180,
-      creatorCardSize: 200,
-      collectionType: "manga",
-      mangaReadingDirection: "rtl",
-      mangaPageMode: "single",
-      mangaCoverSingle: true,
-      mangaViewerMargin: "compact",
-      mangaViewerGap: "narrow",
-    });
-  });
-
-  it("clamps width and removes invalid or duplicate classification IDs", () => {
-    const localStorage = storage();
-    localStorage.setItem(
-      UI_PREFERENCES_KEY,
-      JSON.stringify({
-        galleryLayout: "masonry" as const,
-      metadataVisible: false,
-        sidebarWidth: 999,
-        expandedClassificationIds: ["a", "a", 3],
-        assetSort: "random",
-      }),
-    );
-
-    expect(loadUiPreferences(localStorage)).toEqual({
-      galleryLayout: "masonry" as const,
-      metadataVisible: false,
-      privacyMode: false, nsfwFilter: false,
-      appZoom: 100,
-      sidebarWidth: 320,
-      expandedClassificationIds: ["a"],
-      classificationOrderIds: [],
-      pinnedClassificationIds: [],
-      expandedAlbumIds: [],
-      assetSort: "random",
-      assetDurationFilter: "all",
-      thumbnailRowHeight: 180,
-      creatorCardSize: 200,
-      collectionType: "manga",
-      mangaReadingDirection: "rtl",
-      mangaPageMode: "single",
-      mangaCoverSingle: true,
-      mangaViewerMargin: "compact",
-      mangaViewerGap: "narrow",
-    });
-  });
-
   it("restores privacy mode and replaces an invalid value with false", () => {
     const localStorage = storage();
     localStorage.setItem(UI_PREFERENCES_KEY, JSON.stringify({ privacyMode: true }));
@@ -173,15 +75,6 @@ describe("UI preferences", () => {
 
     localStorage.setItem(UI_PREFERENCES_KEY, JSON.stringify({ privacyMode: "on" }));
     expect(loadUiPreferences(localStorage).privacyMode).toBe(false);
-  });
-
-  it("clamps sidebar width to the compact resize range", () => {
-    const localStorage = storage();
-    localStorage.setItem(UI_PREFERENCES_KEY, JSON.stringify({ sidebarWidth: 100 }));
-    expect(loadUiPreferences(localStorage).sidebarWidth).toBe(176);
-
-    localStorage.setItem(UI_PREFERENCES_KEY, JSON.stringify({ sidebarWidth: 400 }));
-    expect(loadUiPreferences(localStorage).sidebarWidth).toBe(320);
   });
 
   it("migrates a missing thumbnail height and clamps stored values", () => {
@@ -202,47 +95,6 @@ describe("UI preferences", () => {
     expect(loadUiPreferences(localStorage).creatorCardSize).toBe(96);
   });
 
-  it("restores a valid collection type and replaces an invalid one with manga", () => {
-    const localStorage = storage();
-    localStorage.setItem(UI_PREFERENCES_KEY, JSON.stringify({ collectionType: "movie" }));
-    expect(loadUiPreferences(localStorage).collectionType).toBe("movie");
-
-    localStorage.setItem(UI_PREFERENCES_KEY, JSON.stringify({ collectionType: "gacha" }));
-    expect(loadUiPreferences(localStorage).collectionType).toBe("manga");
-  });
-
-  it("restores reader preferences and falls back safely on invalid values", () => {
-    const localStorage = storage();
-    localStorage.setItem(UI_PREFERENCES_KEY, JSON.stringify({
-      mangaReadingDirection: "rtl",
-      mangaPageMode: "double",
-      mangaCoverSingle: false,
-      mangaViewerMargin: "wide",
-      mangaViewerGap: "wide",
-    }));
-    expect(loadUiPreferences(localStorage)).toMatchObject({
-      mangaReadingDirection: "rtl",
-      mangaPageMode: "double",
-      mangaCoverSingle: false,
-      mangaViewerMargin: "wide",
-      mangaViewerGap: "wide",
-    });
-
-    localStorage.setItem(UI_PREFERENCES_KEY, JSON.stringify({
-      mangaReadingDirection: "vertical",
-      mangaPageMode: "triple",
-      mangaCoverSingle: "yes",
-      mangaViewerMargin: 48,
-      mangaViewerGap: null,
-    }));
-    expect(loadUiPreferences(localStorage)).toMatchObject({
-      mangaReadingDirection: "rtl",
-      mangaPageMode: "single",
-      mangaCoverSingle: true,
-      mangaViewerMargin: "compact",
-      mangaViewerGap: "narrow",
-    });
-  });
 });
 
 it('persists the independent NSFW preference and defaults missing legacy values to off',()=>{

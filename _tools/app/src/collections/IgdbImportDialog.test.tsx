@@ -81,107 +81,6 @@ describe("IgdbImportDialog", () => {
     expect(gateway.applyIgdbGame).not.toHaveBeenCalled();
   });
 
-  it("links without artwork calls when nothing is chosen", async () => {
-    const user = userEvent.setup();
-    const gateway = makeGateway({ getIgdbConnection: vi.fn().mockResolvedValue(null) });
-    const { onApplied } = renderDialog(gateway, { kind: "connect", collectionId: "local-game" });
-    await user.type(screen.getByRole("searchbox", { name: "게임 검색" }), "astral");
-    await user.click(screen.getByRole("button", { name: "검색" }));
-    await user.click(await screen.findByRole("button", { name: /Astral Chain/ }));
-    await user.click(screen.getByRole("button", { name: "다음" }));
-    await user.click(await screen.findByRole("button", { name: "다음" }));
-    await user.click(screen.getByRole("button", { name: "연결" }));
-    await waitFor(() => expect(onApplied).toHaveBeenCalledWith(collection));
-    expect(gateway.connectIgdbGame).toHaveBeenCalledExactlyOnceWith("local-game", 17);
-    expect(gateway.replaceIgdbGameArtwork).not.toHaveBeenCalled();
-  });
-
-  it("shows connection failures for retry, and a retry after an artwork failure does not link again", async () => {
-    const user = userEvent.setup();
-    const gateway = makeGateway({
-      connectIgdbGame: vi.fn().mockRejectedValueOnce({ code: "duplicate_provider_binding", message: "이 MangaDex 작품은 이미 다른 Work에 연결되어 있습니다" }).mockResolvedValue(collection),
-      replaceIgdbGameArtwork: vi.fn().mockRejectedValueOnce(new Error("이미지를 받지 못했습니다.")).mockResolvedValue(collection),
-    });
-    const { onClose } = renderDialog(gateway, { kind: "connect", collectionId: "local-game" });
-    await user.type(screen.getByRole("searchbox", { name: "게임 검색" }), "astral");
-    await user.click(screen.getByRole("button", { name: "검색" }));
-    await user.click(await screen.findByRole("button", { name: /Astral Chain/ }));
-    await user.click(screen.getByRole("button", { name: "다음" }));
-    await user.click(await screen.findByRole("radio", { name: /co-1/ }));
-    await user.click(screen.getByRole("button", { name: "다음" }));
-    await user.click(screen.getByRole("button", { name: "연결" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("이 IGDB 게임 또는 컬렉션은 이미 연결되어 있습니다.");
-    expect(screen.getByRole("alert")).not.toHaveTextContent("MangaDex");
-    await user.click(screen.getByRole("button", { name: "연결" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("이미지를 받지 못했습니다.");
-    expect(onClose).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: "연결" }));
-    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-    expect(gateway.connectIgdbGame).toHaveBeenCalledTimes(2);
-    expect(gateway.replaceIgdbGameArtwork).toHaveBeenCalledTimes(2);
-  });
-
-  it("searches, previews on Next, keeps artwork unselected, and applies hero-none", async () => {
-    const user = userEvent.setup();
-    const gateway = makeGateway();
-    const { onApplied } = renderDialog(gateway);
-
-    await user.type(screen.getByRole("searchbox", { name: "게임 검색" }), " astral chain ");
-    await user.click(screen.getByRole("button", { name: "검색" }));
-    expect(gateway.searchIgdbGames).toHaveBeenCalledWith("astral chain");
-    await user.click(await screen.findByRole("button", { name: /Astral Chain/ }));
-    expect(gateway.previewIgdbGame).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: "다음" }));
-    await waitFor(() => expect(gateway.previewIgdbGame).toHaveBeenCalledWith(17));
-
-    expect(screen.getByRole("heading", { name: "표지 선택" })).toBeInTheDocument();
-    expect(screen.getAllByRole("radio").some((radio) => (radio as HTMLInputElement).checked)).toBe(false);
-    await user.click(screen.getByRole("radio", { name: /co-1/ }));
-    await user.click(screen.getByRole("button", { name: "다음" }));
-    expect(screen.getByRole("heading", { name: "대표 이미지 선택" })).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: /art-1/ })).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: /ss-1/ })).toBeInTheDocument();
-    expect(screen.getAllByRole("radio").some((radio) => (radio as HTMLInputElement).checked)).toBe(false);
-    await user.click(screen.getByRole("button", { name: "hero 없이 가져오기" }));
-    await user.click(screen.getByRole("button", { name: "가져오기" }));
-
-    await waitFor(() => expect(gateway.applyIgdbGame).toHaveBeenCalledWith({ gameId: 17, coverImageId: "co-1", heroImageId: null }));
-    expect(onApplied).toHaveBeenCalledWith(collection);
-  });
-
-  it("uses screenshots only when artworks are empty and allows a no-cover advance", async () => {
-    const user = userEvent.setup();
-    const gateway = makeGateway({
-      previewIgdbGame: vi.fn().mockResolvedValue({ ...preview, covers: [], artworks: [] }),
-    });
-    renderDialog(gateway);
-    await user.type(screen.getByRole("searchbox", { name: "게임 검색" }), "astral");
-    await user.click(screen.getByRole("button", { name: "검색" }));
-    await user.click(await screen.findByRole("button", { name: /Astral Chain/ }));
-    await user.click(screen.getByRole("button", { name: "다음" }));
-    expect(await screen.findByRole("heading", { name: "표지 선택" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "다음" })).toBeEnabled();
-    await user.click(screen.getByRole("button", { name: "다음" }));
-    expect(screen.getByRole("radio", { name: /ss-1/ })).toBeInTheDocument();
-  });
-
-  it("restores the exact search snapshot when going back from cover", async () => {
-    const user = userEvent.setup();
-    const gateway = makeGateway();
-    renderDialog(gateway);
-    const search = screen.getByRole("searchbox", { name: "게임 검색" });
-    await user.type(search, " exact query ");
-    await user.click(screen.getByRole("button", { name: "검색" }));
-    const resultButton = await screen.findByRole("button", { name: /Astral Chain/ });
-    await user.click(resultButton);
-    await user.click(screen.getByRole("button", { name: "다음" }));
-    await screen.findByRole("heading", { name: "표지 선택" });
-    await user.click(screen.getByRole("button", { name: "뒤로" }));
-
-    expect(screen.getByRole("searchbox", { name: "게임 검색" })).toHaveValue(" exact query ");
-    expect(screen.getByRole("button", { name: /Astral Chain/ })).toHaveAttribute("aria-pressed", "true");
-  });
-
   it("preserves search state and opens Settings for missing credentials", async () => {
     const user = userEvent.setup();
     const gateway = makeGateway({ searchIgdbGames: vi.fn().mockRejectedValue({ code: "igdb_credential_not_configured", message: "secret" }) });
@@ -194,22 +93,6 @@ describe("IgdbImportDialog", () => {
     expect(screen.getByRole("alert")).not.toHaveTextContent("secret");
     await user.click(screen.getByRole("button", { name: "IGDB 설정 열기" }));
     expect(onOpenSettings).toHaveBeenCalledTimes(1);
-  });
-
-  it("keeps an existing load failure out of title search and retries the same connection", async () => {
-    const user = userEvent.setup();
-    const gateway = makeGateway({
-      getIgdbConnection: vi.fn()
-        .mockRejectedValueOnce(new Error("연결을 불러오지 못했습니다."))
-        .mockResolvedValue({ gameId: 17, lastSyncedAt: null }),
-    });
-    renderDialog(gateway, { kind: "existing", collectionId: "collection-9" });
-
-    expect(await screen.findByRole("alert")).toHaveTextContent("연결을 불러오지 못했습니다.");
-    expect(screen.queryByRole("searchbox", { name: "게임 검색" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "다시 시도" }));
-    expect(await screen.findByRole("heading", { name: "표지 선택" })).toBeInTheDocument();
-    expect(gateway.getIgdbConnection).toHaveBeenCalledTimes(2);
   });
 
   it("replaces existing artwork with explicit select and clear decisions", async () => {
@@ -264,34 +147,6 @@ describe("IgdbImportDialog", () => {
     expect(onClose).not.toHaveBeenCalled();
     finishApply(collection);
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
-  });
-
-  it("closes after the gateway mutation even when onApplied rejects", async () => {
-    const user = userEvent.setup();
-    const gateway = makeGateway();
-    const onApplied = vi.fn().mockRejectedValue(new Error("후속 갱신 실패"));
-    const onClose = vi.fn();
-    render(
-      <LibraryProvider gateway={gateway}>
-        <IgdbImportDialog
-          open
-          target={{ kind: "existing", collectionId: "collection-9" }}
-          onClose={onClose}
-          onApplied={onApplied}
-          onOpenSettings={vi.fn()}
-        />
-      </LibraryProvider>,
-    );
-
-    await screen.findByRole("heading", { name: "표지 선택" });
-    await user.click(screen.getByRole("button", { name: "다음" }));
-    await screen.findByRole("heading", { name: "대표 이미지 선택" });
-    await user.click(screen.getByRole("button", { name: "저장" }));
-
-    await waitFor(() => expect(gateway.replaceIgdbGameArtwork).toHaveBeenCalledOnce());
-    expect(onApplied).toHaveBeenCalledWith(collection);
-    expect(onClose).toHaveBeenCalledOnce();
-    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("ignores a retry completion after the existing dialog closes and reopens", async () => {

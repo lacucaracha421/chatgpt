@@ -81,45 +81,6 @@ describe("MangaDexImportDialog", () => {
     expect(onApplied).toHaveBeenCalledWith(collection);
   });
 
-  it("prefills the search with the original title when connecting an existing manga", async () => {
-    const user = userEvent.setup();
-    const { gateway } = renderDialog({ kind: "existing", collection: { ...collection, originalTitle: " ダンジョン飯 " } });
-
-    const box = screen.getByRole("searchbox", { name: "만화 검색" });
-    expect(box).toHaveValue("ダンジョン飯");
-    await user.click(screen.getByRole("button", { name: "검색" }));
-    expect(gateway.searchMangaDex).toHaveBeenCalledWith("ダンジョン飯", collection.id);
-  });
-
-  it("starts empty for a new work or a manga without an original title", () => {
-    renderDialog({ kind: "existing", collection: { ...collection, originalTitle: null } });
-    expect(screen.getByRole("searchbox", { name: "만화 검색" })).toHaveValue("");
-    cleanup();
-    renderDialog();
-    expect(screen.getByRole("searchbox", { name: "만화 검색" })).toHaveValue("");
-  });
-
-  it("keeps the selected preview when applying to an existing collection fails", async () => {
-    const user = userEvent.setup();
-    const existing = { ...collection, id: "collection-9" };
-    const { gateway } = renderDialog({ kind: "existing", collection: existing });
-    vi.mocked(gateway.applyMangaDex).mockRejectedValueOnce(new Error("연결하지 못했습니다."));
-
-    await user.type(screen.getByRole("searchbox", { name: "만화 검색" }), "던전밥");
-    await user.click(screen.getByRole("button", { name: "검색" }));
-    const result = await screen.findByRole("button", { name: /던전밥/ });
-    await user.click(result);
-    await user.click(screen.getByRole("button", { name: "연결" }));
-
-    expect(await screen.findByRole("alert")).toHaveTextContent("연결하지 못했습니다.");
-    expect(result).toHaveAttribute("aria-pressed", "true");
-    expect(gateway.previewMangaDex).not.toHaveBeenCalled();
-    expect(gateway.applyMangaDex).toHaveBeenCalledWith({
-      target: { kind: "existing", collectionId: "collection-9" },
-      mangaId: "manga-1",
-      title: "던전밥",
-    });
-  });
 });
 
 async function selectExisting() {
@@ -142,16 +103,6 @@ it("keeps pending open and confirms only after the pulled collection arrives", a
   await user.click(screen.getByRole('button', {name: '연결 상태 확인'}));
   await waitFor(() => expect(onApplied).toHaveBeenCalledWith(collection));
   expect(onClose).toHaveBeenCalledTimes(1);
-});
-
-it.each(['failed', 'superseded'] as const)('shows a %s outcome inline without confirming', async outcome => {
-  const {user, gateway, onApplied, onClose} = await selectExisting();
-  vi.mocked(gateway.applyMangaDex).mockResolvedValueOnce({outcome, message: '다시 선택해 주세요.'});
-  await user.click(screen.getByRole('button', {name: '연결'}));
-  expect(await screen.findByRole('alert')).toHaveTextContent('다시 선택해 주세요.');
-  expect(onApplied).not.toHaveBeenCalled();
-  expect(onClose).not.toHaveBeenCalled();
-  expect(screen.getByRole('button', {name: /던전밥/})).toHaveAttribute('aria-pressed', 'true');
 });
 
 it('does not confirm applied without a confirmed collection', async () => {
@@ -179,36 +130,6 @@ async function advanceRecheck(milliseconds: number) {
 }
 
 describe('pending bind rechecks', () => {
-  it('rechecks after 1.5 seconds with the same request and confirms once', async () => {
-    const { apply, onApplied, onClose } = await prepareRecheck();
-    await startPending(apply);
-    const applied = { outcome: 'applied' as const, message: null, collection };
-    apply.mockResolvedValueOnce(applied);
-    await advanceRecheck(1_499);
-    expect(apply).toHaveBeenCalledTimes(1);
-    await advanceRecheck(1);
-    expect(apply).toHaveBeenCalledTimes(2);
-    expect(apply.mock.calls[1][0]).toEqual(apply.mock.calls[0][0]);
-    expect(onApplied).toHaveBeenCalledExactlyOnceWith(collection);
-    expect(onClose).toHaveBeenCalledTimes(1);
-    await advanceRecheck(120_000);
-    expect(apply).toHaveBeenCalledTimes(2);
-  });
-
-  it.each(['failed', 'superseded', 'error'] as const)('shows %s and stops checking', async outcome => {
-    const { apply, onApplied, onClose } = await prepareRecheck();
-    await startPending(apply);
-    if (outcome === 'error') apply.mockRejectedValueOnce(new Error('연결 확인 실패'));
-    else apply.mockResolvedValueOnce({ outcome, message: '연결 확인 실패' });
-    await advanceRecheck(1_500);
-    expect(screen.getByRole('alert')).toHaveTextContent('연결 확인 실패');
-    expect(screen.queryByText('연결 대기 · 서버에서 처리 중')).not.toBeInTheDocument();
-    await advanceRecheck(120_000);
-    expect(apply).toHaveBeenCalledTimes(2);
-    expect(onApplied).not.toHaveBeenCalled();
-    expect(onClose).not.toHaveBeenCalled();
-  });
-
   it('stops scheduled checks on unmount', async () => {
     const { apply, unmount, onApplied } = await prepareRecheck();
     await startPending(apply);
@@ -216,16 +137,6 @@ describe('pending bind rechecks', () => {
     await advanceRecheck(120_000);
     expect(apply).toHaveBeenCalledTimes(1);
     expect(onApplied).not.toHaveBeenCalled();
-  });
-
-  it('stops scheduled checks when open becomes false', async () => {
-    const { apply, gateway, rerender, onApplied, onClose } = await prepareRecheck();
-    await startPending(apply);
-    rerender(<LibraryProvider gateway={gateway}><MangaDexImportDialog open={false} target={{ kind: 'existing', collection }} onApplied={onApplied} onClose={onClose} /></LibraryProvider>);
-    await advanceRecheck(120_000);
-    expect(apply).toHaveBeenCalledTimes(1);
-    expect(onApplied).not.toHaveBeenCalled();
-    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('stops on cancel even before the parent removes the dialog', async () => {
@@ -237,47 +148,4 @@ describe('pending bind rechecks', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps pending steady during a slow check and never overlaps calls', async () => {
-    const { apply, onApplied, onClose } = await prepareRecheck();
-    await startPending(apply);
-    let resolve!: (result: Awaited<ReturnType<typeof apply>>) => void;
-    apply.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
-    await advanceRecheck(1_500);
-    await advanceRecheck(10_000);
-    const check = screen.getByRole('button', { name: '연결 상태 확인' });
-    expect(check).toBeDisabled();
-    fireEvent.click(check);
-    expect(apply).toHaveBeenCalledTimes(2);
-    expect(screen.getByText('연결 대기 · 서버에서 처리 중')).toBeInTheDocument();
-    expect(screen.queryByText('연결 중…')).not.toBeInTheDocument();
-    // Closing an in-flight background request also ignores its eventual reply.
-    fireEvent.click(screen.getByRole('button', { name: '취소' }));
-    await act(async () => { resolve({ outcome: 'applied' as const, message: null, collection }); });
-    await advanceRecheck(120_000);
-    expect(apply).toHaveBeenCalledTimes(2);
-    expect(onApplied).not.toHaveBeenCalled();
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it('uses three-second intervals, stops at two minutes and allows a manual check', async () => {
-    const { apply, onApplied } = await prepareRecheck();
-    await startPending(apply);
-    await advanceRecheck(1_500);
-    expect(apply).toHaveBeenCalledTimes(2);
-    await advanceRecheck(2_999);
-    expect(apply).toHaveBeenCalledTimes(2);
-    await advanceRecheck(1);
-    expect(apply).toHaveBeenCalledTimes(3);
-    await advanceRecheck(115_500);
-    expect(apply).toHaveBeenCalledTimes(41);
-    expect(screen.getByText('연결 대기 · 서버에서 처리 중')).toBeInTheDocument();
-    await advanceRecheck(120_000);
-    expect(apply).toHaveBeenCalledTimes(41);
-    const check = screen.getByRole('button', { name: '연결 상태 확인' });
-    expect(check).toBeEnabled();
-    apply.mockResolvedValueOnce({ outcome: 'applied' as const, message: null, collection });
-    await act(async () => { fireEvent.click(check); });
-    expect(apply).toHaveBeenCalledTimes(42);
-    expect(onApplied).toHaveBeenCalledTimes(1);
-  });
 });

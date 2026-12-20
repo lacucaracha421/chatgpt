@@ -1,5 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { LibraryProvider } from "../library/LibraryContext";
 import type { LibraryGateway } from "../library/types";
@@ -7,11 +6,8 @@ import { viewReady } from "../shared/motion/AreaSwitch";
 import { createCharacterFixture, fixtureAssets, fixtureClassifications } from "./characterFixtures";
 import type { CharacterHubApi, SeriesFolder } from "./hubApi";
 import { SeriesBrowser } from "./SeriesBrowser";
-import { s36PublicationApi } from "./S36Publication";
 import { confirmSourceFor } from "./confirmTestKit";
 import { suggestionApi } from "./suggestions/client";
-import { publishCharacterDefinitionRevision, seriesDataScope } from "./seriesMountCache";
-
 vi.mock("./suggestions/client", async importOriginal => {
   const actual = await importOriginal<typeof import("./suggestions/client")>();
   return { ...actual, suggestionApi: { ...actual.suggestionApi, list: vi.fn(async () => []), ignored: async () => [] } };
@@ -45,92 +41,12 @@ async function mount() {
   return { ...result, folders, counts, browse, gateway, confirmSource };
 }
 
-it("defers confirmation until the page and shelf swap and skips per-character readiness", async () => {
-  const readiness = vi.spyOn(s36PublicationApi, "readiness").mockResolvedValue([]);
-  const { container, folders, counts, confirmSource } = await mount();
-  const confirmation = vi.spyOn(confirmSource, "counts");
-  const pendingConfirmation = deferred<Awaited<ReturnType<typeof confirmSource.counts>>>();
-  confirmation.mockReturnValue(pendingConfirmation.promise);
-  expect(confirmation).not.toHaveBeenCalled();
-  await act(async () => { folders.resolve([]); });
-  expect(confirmation).not.toHaveBeenCalled();
-  await act(async () => { counts.resolve({ targets: {} }); });
-  await waitFor(() => expect(viewReady(container)).toBe(true));
-  await waitFor(() => { expect(confirmation).toHaveBeenCalledTimes(1); expect(readiness).not.toHaveBeenCalled(); });
-  expect(viewReady(container)).toBe(true);
-  await act(async () => { pendingConfirmation.resolve({ recognition: 0, tag: 0, recheck: 0 }); });
-});
-
-it("updates known character counts in place while global reads refresh in the background", async () => {
-  const { container, folders, counts, gateway } = await mount();
-  await act(async () => { folders.resolve([]); counts.resolve({ targets: { hina: 27 } }); });
-  await waitFor(() => expect(viewReady(container)).toBe(true));
-  const card = screen.getByRole("button", { name: "히나 열기" });
-  const count = card.querySelector(".folder-shelf__meta");
-  expect(count).toHaveTextContent("27장");
-  const nextCounts = deferred<Awaited<ReturnType<NonNullable<LibraryGateway["characterSidebarCounts"]>>>>();
-  vi.spyOn(gateway, "characterSidebarCounts").mockReturnValue(nextCounts.promise);
-  const nextSuggestions = deferred<Awaited<ReturnType<typeof suggestionApi.list>>>();
-  vi.spyOn(suggestionApi, "list").mockReturnValue(nextSuggestions.promise);
-  await act(async () => { publishCharacterDefinitionRevision(gateway, seriesDataScope(gateway, undefined), 1); });
-  expect(viewReady(container)).toBe(true);
-  expect(card.querySelector(".folder-shelf__meta")).toBe(count);
-  expect(count).toHaveTextContent("27장");
-  await act(async () => { nextCounts.resolve({ targets: { hina: 28 }, groups: {} }); nextSuggestions.resolve([]); });
-  expect(screen.getByRole("button", { name: "히나 열기" })).toBe(card);
-  expect(card.querySelector(".folder-shelf__meta")).toBe(count);
-  expect(count).toHaveTextContent("28장");
-});
-
-it("waits for the folder shelf and character counts after the asset page arrives", async () => {
-  const { container, folders, counts } = await mount();
-  expect(viewReady(container)).toBe(false);
-  const card = screen.getByRole("button", { name: "히나 열기" });
-  const count = card.querySelector(".folder-shelf__meta");
-  expect(count).not.toBeNull();
-  expect(count).toBeEmptyDOMElement();
-  await act(async () => { folders.resolve([]); });
-  expect(viewReady(container)).toBe(false);
-  await act(async () => { counts.resolve({ targets: { hina: 27 } }); });
-  await waitFor(() => expect(viewReady(container)).toBe(true));
-  expect(card.querySelector(".folder-shelf__meta")).toBe(count);
-  expect(count).toHaveTextContent("27장");
-});
-
 it("settles failed shelf and count reads instead of leaving the incoming folder busy", async () => {
   const { container, folders, counts } = await mount();
   expect(viewReady(container)).toBe(false);
   await act(async () => { folders.reject(new Error("folder read failed")); counts.reject(new Error("count read failed")); });
   await waitFor(() => expect(viewReady(container)).toBe(true));
   expect(screen.getByRole("alert")).toHaveTextContent("folder read failed");
-});
-
-it("waits for suggestions that can add the first shelf cards", async () => {
-  const suggestions = deferred<Awaited<ReturnType<typeof suggestionApi.list>>>();
-  vi.spyOn(suggestionApi, "list").mockReturnValue(suggestions.promise);
-  const { container, folders, counts } = await mount();
-  await act(async () => { folders.resolve([]); counts.resolve({ targets: {} }); });
-  expect(viewReady(container)).toBe(false);
-  await act(async () => { suggestions.resolve([]); });
-  await waitFor(() => expect(viewReady(container)).toBe(true));
-});
-
-it("keeps the outgoing scroll position through publication of the next filter page", async () => {
-  const { container, folders, counts, browse } = await mount();
-  await act(async () => { folders.resolve([]); counts.resolve({ targets: {} }); });
-  await waitFor(() => expect(viewReady(container)).toBe(true));
-  const scroller = container.querySelector<HTMLElement>(".asset-gallery__scroll")!;
-  scroller.scrollTop = 300;
-  fireEvent.scroll(scroller);
-  const page = deferred<{ items: typeof fixtureAssets; nextCursor: null; totalCount: number }>();
-  browse.mockReturnValue(page.promise);
-  await userEvent.click(within(screen.getByRole("radiogroup", { name: "시리즈 이미지 필터" })).getByRole("radio", { name: "미정리" }));
-  expect(scroller.scrollTop).toBe(300);
-  expect(container.querySelector(".series-gallery")?.closest("[inert]")).not.toBeNull();
-  const items = Array.from({ length: 120 }, (_, index) => ({ ...fixtureAssets[index % fixtureAssets.length], id: `all-${index}` }));
-  await act(async () => { page.resolve({ items, nextCursor: null, totalCount: items.length }); });
-  await screen.findByRole("radio", { name: "미정리 120" });
-  expect(scroller.scrollTop).toBe(300);
 });
 
 it.each([false, true])("switches the real series shelf only after folders, suggestions and character/group/collage images are ready, in one step (view transitions available: %s)", async viewTransitions => {

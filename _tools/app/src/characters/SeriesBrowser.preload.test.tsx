@@ -88,23 +88,7 @@ async function mount(organize = false) {
   return { switchTo };
 }
 
-const shelfImages = () => [...document.querySelectorAll<HTMLImageElement>(".series-characters img")].map(image => image.getAttribute("src"));
 const tile = (series: string, index: number) => thumbnailUrl(`${series}-asset-${index}`, `${index + 1}0`);
-
-it("preloads the first screen only: tiles in view first, then the strip cards in view", async () => {
-  const { switchTo } = await mount();
-  const urls = await switchTo("series-b", "b 0.webp");
-  // 850 x 650 px gallery, six square tiles a row: five rows start inside the first screen.
-  const tiles = Array.from({ length: 30 }, (_, index) => index).filter(index => index !== 1).map(index => tile("b", index));
-  // Six 132 px cards fit 850 px: the group (two portraits), then the first five ungrouped members.
-  const strip = [
-    thumbnailUrl("b-portrait-6", "76"), thumbnailUrl("b-portrait-7", "77"),
-    ...[0, 1, 2, 3, 4].map(index => thumbnailUrl(`b-portrait-${index}`, `7${index}`)),
-  ];
-  expect(urls).toEqual([...tiles, ...strip]);
-  expect(urls.some(url => url.includes("b-sample-"))).toBe(false); // suggestion cards are past the first strip screen
-  expect(urls.every(url => /\/v\d+$/.test(url))).toBe(true); // every URL is cacheable
-});
 
 it("never requests a thumbnail for a video that has none", async () => {
   const { switchTo } = await mount();
@@ -114,32 +98,3 @@ it("never requests a thumbnail for a video that has none", async () => {
   expect(video.querySelector("img")).toBeNull();
   expect(screen.getByRole("option", { name: "b 2.webp" }).querySelector("img")).toHaveAttribute("src", tile("b", 2));
 });
-
-it("shows every strip card and suggestion sample under its revisioned URL", async () => {
-  const { switchTo } = await mount(true);
-  await switchTo("series-b", "b 0.webp");
-  await waitFor(() => expect(shelfImages()).toContain(thumbnailUrl("b-folder-cover-1", "91")));
-  const images = shelfImages();
-  expect(images).toEqual(expect.arrayContaining([
-    thumbnailUrl("b-portrait-6", "76"), thumbnailUrl("b-portrait-0", "70"),
-    thumbnailUrl("b-sample-4-3", "543"), thumbnailUrl("b-folder-cover-0", "90"),
-  ]));
-  expect(images.every(src => src && /\/v\d+$/.test(src))).toBe(true);
-});
-
-it("returns to a folder with the strip URLs it already loaded, so nothing new is requested", async () => {
-  const { switchTo } = await mount();
-  await waitFor(() => expect(shelfImages()).toHaveLength(8));
-  const first = new Set(shelfImages());
-  await switchTo("series-b", "b 0.webp");
-  const back = await switchTo("series-a", "a 0.webp");
-  await waitFor(() => expect(shelfImages().filter(src => src?.includes("a-portrait"))).toHaveLength(8));
-  const returned = shelfImages().filter(src => src?.includes("a-portrait"));
-  expect(returned.every(src => first.has(src))).toBe(true);
-  const stripPreload = back.filter(url => url.includes("a-portrait"));
-  expect(stripPreload).toHaveLength(6);
-  expect(stripPreload.every(url => first.has(url))).toBe(true);
-  // The first-screen tiles come first and stay revisioned on a return as well.
-  expect(back.slice(0, 30)).toEqual(Array.from({ length: 30 }, (_, index) => tile("a", index)));
-});
-

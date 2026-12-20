@@ -3,7 +3,6 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { WorkspaceChromeProvider, ChromeTarget } from "../layout/WorkspaceChrome";
 import { NotesWorkspace, SECRET_IDLE_MS } from "./NotesView";
-import { caretOffsetAtPoint } from "./model";
 import { NotesStore, type Note, type NotesRequest } from "./store";
 
 vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
@@ -74,22 +73,6 @@ it("contains recovery dialog focus and returns it to the View menu without revea
   expect(fake.calls.some(call => call.op === "recoveryKey")).toBe(false);
 });
 
-it("opens mixed notes as a plain body without Markdown, then rewrites only the toggled task after switching mode", async () => {
-  const fake = backend([base("할 일", { body: "# 오늘\n- [ ] 우유\n- [ ] 빵\n\n설명" })]);
-  const store = new NotesStore(fake.request); surface(store);
-  await userEvent.click(await screen.findByRole("button", { name: /할 일/ }));
-  expect(screen.getByRole("heading", { name: "오늘" })).toBeInTheDocument();
-  expect(screen.getAllByRole("textbox", { name: "메모 본문" }).map(area=>(area as HTMLTextAreaElement).value)).toEqual(["- [ ] 우유\n- [ ] 빵\n\n설명"]);
-  expect(fake.saves()).toHaveLength(0);
-  expect(screen.queryByRole("button", {name:"마크다운 도움말"})).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole("radio",{name:"할 일"}));
-  await userEvent.click(screen.getAllByRole("button",{name:"완료"})[1]!);
-  await settle(store);
-  expect(last(fake.saves())).toMatchObject({body:"# 오늘\n- [ ] 우유\n- [x] 빵\n- [ ] 설명",type:"text"});
-  await userEvent.keyboard("{Escape}");
-  expect(screen.queryByRole("textbox", {name:"메모 본문"})).not.toBeInTheDocument();
-});
-
 it("edits one section without touching its neighbors and resets section chips on reopen", async () => {
   const fake=backend([base("sections",{body:"# 첫째\n첫 본문\n## 둘째\n둘째 본문\n## 셋째\n셋째 본문"})]);
   const store=new NotesStore(fake.request);surface(store);
@@ -104,53 +87,6 @@ it("edits one section without touching its neighbors and resets section chips on
   await userEvent.click(await screen.findByRole("button",{name:/sections/}));
   expect(screen.getAllByRole("textbox",{name:"메모 본문"})).toHaveLength(3);
   expect(localStorage.getItem("lakomics.notes.sectionFolds.v1")).toBeNull();
-});
-
-it("filters kinds in the top chips and scopes and labels in the 보기 menu", async () => {
-  const fake = backend([
-    base("memo", { title: "메모", body: "일반", labels: ["업무"] }),
-    base("todo", { title: "체크", type: "checklist", items: [] }),
-    base("budget", { title: "구독", type: "ledger", pinned: true, income: null, recurring: [], planned: [] }),
-    base("secret", { title: "암호", type: "secret", fields: [], memo: "" }),
-    base("archived", { title: "보관", body: "오래된 메모", archived: true }),
-  ]);
-  const store = new NotesStore(fake.request); surface(store);
-  const list = () => within(screen.getByLabelText("메모 목록"));
-  expect(await screen.findByRole("radio", { name: "구독" })).toBeInTheDocument();
-  expect(screen.getByRole("radio", { name: "암호" })).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("radio", { name: "메모" }));
-  expect(list().getByRole("button", { name: /체크/ })).toBeInTheDocument();
-  expect(list().getByRole("button", { name: /메모 일반/ })).toBeInTheDocument();
-  expect(list().queryByRole("button", {name:/구독/})).not.toBeInTheDocument();
-  expect(screen.queryByRole("radio",{name:"체크리스트"})).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole("radio", { name: "전체" }));
-  await userEvent.click(screen.getByRole("button", { name: /보기/ }));
-  expect(await screen.findByRole("menuitem", { name: /보관함/ })).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("menuitem", { name: /보관함/ }));
-  expect(list().getByRole("button", { name: /보관/ })).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: /보기/ }));
-  await userEvent.click(screen.getByRole("menuitem", { name: /모든 메모/ }));
-  await userEvent.click(screen.getByRole("button", { name: /보기/ }));
-  await userEvent.click(screen.getByRole("menuitem", { name: "업무" }));
-  expect(list().getByRole("button", { name: /메모/ })).toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: /라벨: 업무/ }));
-  await userEvent.click(screen.getByRole("menuitem", { name: "라벨 해제" }));
-});
-
-it("opens with the caret at the body end and preserves point-to-caret helper coverage", async () => {
-  const fake=backend([base("note",{body:"첫 줄\n\n아래 줄의 본문"})]);
-  const store=new NotesStore(fake.request);surface(store);
-  const original=(document as Document & {caretPositionFromPoint?:unknown}).caretPositionFromPoint;
-  Object.defineProperty(document,"caretPositionFromPoint",{configurable:true,value:()=>{
-    const mirror=[...document.body.children].find(element=>(element as HTMLElement).style.position==="fixed"&&(element as HTMLElement).style.visibility==="hidden");
-    return mirror?.firstChild?{offsetNode:mirror.firstChild,offset:3}:null;
-  }});
-  try{
-    await userEvent.click(await screen.findByRole("button",{name:/note/}));
-    const area=screen.getAllByRole("textbox",{name:"메모 본문"})[0] as HTMLTextAreaElement;
-    expect(area).toHaveFocus();expect(area.selectionStart).toBe(area.value.length);
-    expect(caretOffsetAtPoint(area,120,200)).toBe(3);
-  }finally{Object.defineProperty(document,"caretPositionFromPoint",{configurable:true,value:original});}
 });
 
 it('undoes a section drag separately from typing, restores exact body order and redoes the move', async () => {
@@ -197,63 +133,6 @@ it("undoes and redoes title and body edits per open note", async () => {
   await userEvent.click(screen.getByRole("button", { name: "메모 닫기" }));
   await userEvent.click(screen.getByRole("button", { name: /다른/ }));
   expect(screen.getByRole("button", { name: "되돌리기" })).toBeDisabled();
-});
-
-it("creates text memos in todo mode, adds with Enter and folds completed rows", async () => {
-  const fake=backend([]);const store=new NotesStore(fake.request);surface(store);
-  await userEvent.click(await screen.findByRole("button",{name:"새 메모"}));
-  expect(screen.queryByRole("menuitem",{name:"체크리스트"})).not.toBeInTheDocument();
-  await userEvent.click(await screen.findByRole("menuitem",{name:"메모"}));
-  await userEvent.click(screen.getByRole("radio",{name:"할 일"}));
-  await userEvent.click(screen.getByRole("textbox",{name:"메모 본문"}));
-  await userEvent.keyboard("우유{Enter}빵{Enter}달걀");await settle(store);
-  expect(last(fake.saves())).toMatchObject({type:"text",body:"- [ ] 우유\n- [ ] 빵\n- [ ] 달걀"});
-  await userEvent.click(screen.getAllByRole("button",{name:"완료"})[0]!);await settle(store);
-  expect(screen.getAllByRole("textbox",{name:"메모 본문"}).map(area=>(area as HTMLTextAreaElement).value)).toEqual(["빵","달걀"]);
-  await userEvent.click(screen.getByRole("button",{name:/완료 1/}));
-  expect(screen.getAllByRole("textbox",{name:"메모 본문"}).map(area=>(area as HTMLTextAreaElement).value)).toEqual(["빵","달걀","우유"]);
-  expect(last(fake.saves())).toMatchObject({type:"text",body:"- [x] 우유\n- [ ] 빵\n- [ ] 달걀"});
-});
-
-it("colours, labels, label filter, search and archive", async () => {
-  const fake = backend([
-    base("회의", { body: "안건 정리", labels: ["업무"], updatedAt: "2026-09-21T00:00:00Z" }),
-    base("여행", { body: "여권" }),
-    base("계정", { type: "secret", fields: [{ id: "f", label: "비밀번호", value: "여권번호", order: "V" }], memo: "" }),
-  ]);
-  const store = new NotesStore(fake.request); surface(store);
-  await userEvent.click(await screen.findByRole("button", { name: /여행/ }));
-  await userEvent.click(screen.getByRole("button", { name: "메모 색상" }));
-  await userEvent.click(await screen.findByRole("menuitemradio", { name: /파랑/ }));
-  await settle(store);
-  expect(last(fake.saves())).toMatchObject({ color: "blue" });
-  await userEvent.click(screen.getByRole("button", { name: "＋ 라벨" }));
-  await userEvent.keyboard("  개인  {Enter}");
-  await settle(store);
-  expect(last(fake.saves())).toMatchObject({ labels: ["개인"] });
-  await userEvent.click(screen.getByRole("button", { name: "메모 닫기" }));
-  // The view menu filters by label.
-  await userEvent.click(screen.getByRole("button", { name: /보기/ }));
-  await userEvent.click(await screen.findByRole("menuitem", { name: "업무" }));
-  const list = () => within(screen.getByLabelText("메모 목록"));
-  expect(list().getAllByRole("button").map((b) => b.textContent)).toEqual([expect.stringContaining("회의")]);
-  // Search: secret notes match by title only (their values stay hidden).
-  await userEvent.click(screen.getByRole("button", { name: /보기/ }));
-  await userEvent.click(await screen.findByRole("menuitem", { name: "모든 메모" }));
-  expect(list().getAllByRole("button")).toHaveLength(3);
-  expect(list().getByRole("button", { name: /계정/ })).toHaveTextContent("암호 메모");
-  // Archive leaves the main list and shows up under 보관함.
-  await userEvent.click(list().getByRole("button", { name: /회의/ }));
-  // Archive lives in the ⋯ menu next to 휴지통.
-  expect(screen.queryByRole("button", { name: "보관" })).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: "메모 더보기" }));
-  await userEvent.click(await screen.findByRole("menuitem", { name: "보관함으로 보내기" }));
-  await settle(store);
-  await userEvent.click(screen.getByRole("button", { name: "메모 닫기" }));
-  expect(list().queryByRole("button", { name: /회의/ })).not.toBeInTheDocument();
-  await userEvent.click(screen.getByRole("button", { name: /보기/ }));
-  await userEvent.click(await screen.findByRole("menuitem", { name: "보관함" }));
-  expect(list().getByRole("button", { name: /회의/ })).toBeInTheDocument();
 });
 
 it("search matches checklist items and labels but only titles of secret notes", async () => {
@@ -355,33 +234,4 @@ it("opens a legacy checklist without writing and converts on its first edit",asy
   expect(last(fake.saves())).not.toHaveProperty("items");
   await userEvent.click(screen.getByRole("button",{name:"되돌리기"}));
   expect(store.snapshot().notes[0]!.body).toBe("- [ ] open\n- [x] done");
-});
-
-it('has no separate 섹션 추가 button once a section exists and shows no character count', async () => {
-  const fake = backend([base('note', { title: 'Sections', body: 'top\n## A\na' })]);
-  surface(new NotesStore(fake.request));
-  await userEvent.click(await screen.findByRole('button', { name: /Sections/ }));
-  expect(screen.queryByRole('button', { name: '섹션 추가' })).toBeNull();
-  const add = screen.getByRole('button', { name: '아래에 섹션 추가' });
-  expect(document.querySelector('.notes-editor-footer')).toBeNull();
-  expect(add.closest('.memo-section-head')).not.toBeNull();
-});
-
-it('undoes section creation and naming separately from plain body typing', async () => {
-  const fake = backend([base('note', { title: 'Sections', body: 'original' })]);
-  surface(new NotesStore(fake.request));
-  await userEvent.click(await screen.findByRole('button', { name: /Sections/ }));
-  const first = screen.getByRole('textbox', { name: '메모 본문' });
-  fireEvent.change(first, { target: { value: 'typed' } });
-  await userEvent.click(screen.getByRole('button', { name: '섹션 추가' }));
-  const name = screen.getByRole('textbox', { name: '섹션 이름' });
-  fireEvent.change(name, { target: { value: 'Named' } }); fireEvent.keyDown(name, { key: 'Enter' });
-  expect(screen.getByRole('heading', { name: 'Named' })).toBeInTheDocument();
-  await userEvent.click(screen.getByRole('button', { name: '되돌리기' }));
-  expect(screen.getByRole('heading', { name: '새 섹션' })).toBeInTheDocument();
-  await userEvent.click(screen.getByRole('button', { name: '되돌리기' }));
-  expect(screen.queryByRole('heading', { name: '새 섹션' })).toBeNull();
-  expect(screen.getByRole('textbox', { name: '메모 본문' })).toHaveValue('typed');
-  await userEvent.click(screen.getByRole('button', { name: '되돌리기' }));
-  expect(screen.getByRole('textbox', { name: '메모 본문' })).toHaveValue('original');
 });

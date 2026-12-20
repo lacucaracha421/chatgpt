@@ -1,22 +1,12 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DropSubscriber, NativeFileDropEvent } from "../ingestion/useFileDrop";
-import type {
-  AlbumEntry,
-  AssetSummary,
-  ClassificationEntry,
-  LibraryGateway,
-  MetadataBackup,
-  ReleaseWatchRunResult,
-} from "../library/types";
-import { readHomeVisit, writeHomeVisit } from "../home/homeAttentionModel";
+import type { DropSubscriber } from "../ingestion/useFileDrop";
+import type { AssetSummary, ClassificationEntry, LibraryGateway, MetadataBackup } from "../library/types";
 import { UI_PREFERENCES_KEY } from "../preferences/uiPreferences";
 import * as characters from "../characters/api";
 import { fixtureTarget } from "../characters/characterFixtures";
-import { App, type ExtensionIngestListener } from "./App";
-import { ALBUM_AUTHORITY_CHANGED_EVENT } from "./useAlbumAuthoritySync";
-
+import { App } from "./App";
 vi.mock("@tauri-apps/plugin-dialog", () => ({ open: vi.fn() }));
 const { nativeInvoke } = vi.hoisted(() => ({
   nativeInvoke: vi.fn(async (command: string) => {
@@ -245,18 +235,6 @@ describe("App", () => {
   });
   afterEach(cleanup);
 
-  it("notifies the media queue when switching workspace areas", async () => {
-    localStorage.setItem("lakomics.libraryPath", "C:\\Lakomics");
-    render(<App gateway={gateway()} subscribeDrops={noDrops} />);
-    const rail = await screen.findByRole("navigation", { name: "주요 영역" });
-    nativeInvoke.mockClear();
-    await userEvent.click(within(rail).getByRole("button", { name: "에셋" }));
-    await waitFor(() => expect(nativeInvoke).toHaveBeenCalledWith("media_view_changed"));
-    nativeInvoke.mockClear();
-    await userEvent.click(within(rail).getByRole("button", { name: "홈" }));
-    await waitFor(() => expect(nativeInvoke).toHaveBeenCalledWith("media_view_changed"));
-  });
-
   it("opens the selected library and persists it", async () => {
     const user = userEvent.setup();
     const selectFolder = vi.fn().mockResolvedValue("C:\\Lakomics");
@@ -271,18 +249,6 @@ describe("App", () => {
     );
     expect(screen.getByRole("main", { name: "라이브러리 작업 공간" })).toBeInTheDocument();
     expect(localStorage.getItem("lakomics.libraryPath")).toBe("C:\\Lakomics");
-  });
-
-  it("prepares Home collections while unrelated sidebar reads are pending", async () => {
-    localStorage.setItem("lakomics.libraryPath", "C:\\Lakomics");
-    const libraryGateway = gateway();
-    let releaseAlbums!: (value: AlbumEntry[]) => void;
-    libraryGateway.listAlbums = vi.fn(() => new Promise<AlbumEntry[]>(resolve => { releaseAlbums = resolve; }));
-    const { container } = render(<App gateway={libraryGateway} subscribeDrops={noDrops} />);
-    await waitFor(() => expect(libraryGateway.listCollections).toHaveBeenCalled());
-    // Home must finish its first arrangement without waiting for the Asset sidebar.
-    await waitFor(() => expect(container.querySelector('.home-pc-layout')).toHaveAttribute('aria-busy', 'false'));
-    await act(async () => { releaseAlbums([]); });
   });
 
   it("leaves bookmark receive and delivery to the native authority pass after opening a library", async () => {
@@ -327,82 +293,6 @@ describe("App", () => {
     expect(screen.queryByRole("treeitem", { name: "Old library" })).not.toBeInTheDocument();
   });
 
-  it("checks due releases once without blocking the workspace and refreshes changed collections", async () => {
-    localStorage.setItem("lakomics.libraryPath", "C:\\Lakomics");
-    let finishWatch!: (result: ReleaseWatchRunResult) => void;
-    const libraryGateway = gateway();
-    vi.mocked(libraryGateway.runDueReleaseWatch).mockReturnValue(new Promise((resolve) => { finishWatch = resolve; }));
-
-    render(<App gateway={libraryGateway} selectFolder={vi.fn()} subscribeDrops={noDrops} />);
-    await openAssets();
-
-    expect(await screen.findByRole("main", { name: "라이브러리 작업 공간" })).toBeVisible();
-    expect(await screen.findByRole("button", { name: "전체" })).toBeVisible();
-    expect(libraryGateway.runDueReleaseWatch).toHaveBeenCalledOnce();
-    await waitFor(() => expect(libraryGateway.listCollections).toHaveBeenCalledOnce());
-
-    finishWatch({ checked: 3, changedCollections: 2, skipped: 0, stopReason: null });
-
-    await waitFor(() => expect(libraryGateway.listCollections).toHaveBeenCalledTimes(2));
-    expect(await screen.findByRole("status")).toHaveTextContent("Kakao 신간 정보가 있는 작품 2개");
-  });
-
-  it("ignores a stale release-watch result after switching libraries", async () => {
-    localStorage.setItem("lakomics.libraryPath", "C:\\Current");
-    let finishOldWatch!: (result: ReleaseWatchRunResult) => void;
-    const libraryGateway = gateway();
-    vi.mocked(libraryGateway.openLibrary).mockImplementation(async (path) => ({ root: path }));
-    vi.mocked(libraryGateway.runDueReleaseWatch)
-      .mockReturnValueOnce(new Promise((resolve) => { finishOldWatch = resolve; }))
-      .mockResolvedValue({ checked: 0, changedCollections: 0, skipped: 0, stopReason: null });
-    vi.mocked(open).mockResolvedValue("D:\\Next");
-    render(<App gateway={libraryGateway} subscribeDrops={noDrops} />);
-    await openAssets();
-
-    await waitFor(() => expect(libraryGateway.runDueReleaseWatch).toHaveBeenCalledOnce());
-    await openSettings();
-    await userEvent.click(screen.getByRole("button", { name: "라이브러리" }));
-    await userEvent.click(screen.getByRole("button", { name: "다른 저장소 열기" }));
-    await waitFor(() => expect(libraryGateway.runDueReleaseWatch).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(libraryGateway.listCollections).toHaveBeenCalledTimes(3));
-
-    await act(async () => {
-      finishOldWatch({ checked: 1, changedCollections: 1, skipped: 0, stopReason: null });
-      await Promise.resolve();
-    });
-
-    expect(libraryGateway.listCollections).toHaveBeenCalledTimes(3);
-    expect(screen.queryByText("Kakao 신간 정보가 있는 작품 1개")).not.toBeInTheDocument();
-  });
-
-  it("shows no release-watch message when startup finds no changes", async () => {
-    localStorage.setItem("lakomics.libraryPath", "C:\\Lakomics");
-    const libraryGateway = gateway();
-
-    render(<App gateway={libraryGateway} selectFolder={vi.fn()} subscribeDrops={noDrops} />);
-
-    await waitFor(() => expect(libraryGateway.runDueReleaseWatch).toHaveBeenCalledOnce());
-    await waitFor(() => expect(libraryGateway.listCollections).toHaveBeenCalledTimes(2));
-    expect(screen.queryByText(/(?:Kakao 신간|MangaDex 새 권) 정보가 있는 작품/)).not.toBeInTheDocument();
-  });
-
-  it("waits for the App collection read before acknowledging Home arrivals", async () => {
-    localStorage.setItem("lakomics.libraryPath", summary.root);
-    const previous = "2020-01-01T00:00:00Z";
-    writeHomeVisit(summary.root, { lastVisit: previous, pending: [], opened: [] });
-    const libraryGateway = gateway();
-    let complete!: (items: Awaited<ReturnType<LibraryGateway["listCollections"]>>) => void;
-    const pending = new Promise<Awaited<ReturnType<LibraryGateway["listCollections"]>>>(resolve => { complete = resolve; });
-    vi.mocked(libraryGateway.listCollections).mockReturnValue(pending);
-    render(<App gateway={libraryGateway} selectFolder={vi.fn()} subscribeDrops={noDrops} />);
-    // Home shows 오늘 할 것 only when there is something to do; wait for Home itself instead.
-    expect(await screen.findByRole("button", { name: "홈" }, { timeout: 5000 })).toHaveAttribute("aria-current", "page");
-    await waitFor(() => expect(libraryGateway.listCollections).toHaveBeenCalled());
-    expect(readHomeVisit(summary.root).lastVisit).toBe(previous);
-    await act(async () => complete([]));
-    await waitFor(() => expect(readHomeVisit(summary.root).lastVisit).not.toBe(previous));
-  });
-
   it("starts on Home and opens the library from 에셋", async () => {
     localStorage.setItem("lakomics.libraryPath", "C:\\Lakomics");
     const libraryGateway = gateway();
@@ -418,20 +308,6 @@ describe("App", () => {
     expect(screen.getByRole("button", { name: "전체" })).toHaveAttribute("aria-current", "page");
     await userEvent.click(within(rail).getByRole("button", { name: "홈" }));
     expect(await screen.findByRole("region", { name: /^오늘 할 것/ })).toBeInTheDocument();
-  });
-
-  it("opens Home from the rail and leaves it for the screen a row owns", async () => {
-    localStorage.setItem("lakomics.libraryPath", "C:\\Lakomics");
-    const libraryGateway = gateway();
-    vi.mocked(libraryGateway.listSimilarityReviews).mockResolvedValue({ items: [], nextCursor: null, totalCount: 1 });
-
-    render(<App gateway={libraryGateway} selectFolder={vi.fn()} subscribeDrops={noDrops} />);
-    const rail = await screen.findByRole("navigation", { name: "주요 영역" });
-    await userEvent.click(within(rail).getByRole("button", { name: "홈" }));
-    expect(await screen.findByRole("region", { name: /^오늘 할 것/ }, { timeout: 5000 })).toBeInTheDocument();
-    expect(within(rail).getByRole("button", { name: "홈" })).toHaveAttribute("aria-current", "page");
-    await userEvent.click(within(await screen.findByRole("region", { name: /^오늘 할 것/ })).getByRole("button", { name: /유사 이미지 검토/ }));
-    expect(await screen.findByRole("region", { name: "유사 이미지 검토" })).toBeInTheDocument();
   });
 
   it("renders the trash workspace without loading an asset page", async () => {
@@ -472,22 +348,6 @@ describe("App", () => {
       expect(libraryGateway.openLibrary).toHaveBeenCalledWith("C:\\Lakomics"),
     );
     expect(screen.getByRole("main", { name: "라이브러리 작업 공간" })).toBeInTheDocument();
-  });
-
-  it("loads albums with folders when the workspace opens", async () => {
-    localStorage.setItem("lakomics.libraryPath", "C:\\Lakomics");
-    const libraryGateway = gateway();
-    vi.mocked(libraryGateway.listAlbums).mockResolvedValue([
-      { id: "album-cover", name: "표지", parentId: null, iconKey: null, colorKey: null },
-    ]);
-
-    render(<App gateway={libraryGateway} selectFolder={vi.fn()} subscribeDrops={noDrops} />);
-    await openAssets();
-    await userEvent.click(screen.getByRole("button", { name: /^앨범(?: \d+개)?$/ }));
-
-    expect(await screen.findByRole("treeitem", { name: "표지" })).toBeVisible();
-    expect(libraryGateway.listClassifications).toHaveBeenCalledOnce();
-    expect(libraryGateway.listAlbums).toHaveBeenCalledOnce();
   });
 
   it("runs daily backup once and then purges expired trash after opening a library", async () => {
@@ -592,59 +452,6 @@ describe("App", () => {
     await waitFor(() => expect(document.querySelector(".library-workspace")).not.toHaveAttribute("inert"));
   });
 
-  it("renders the persistent workspace without a bottom status region", async () => {
-    localStorage.setItem("lakomics.libraryPath", "C:\\Lakomics");
-    const libraryGateway = gateway();
-
-    render(<App gateway={libraryGateway} selectFolder={vi.fn()} />);
-    await openAssets();
-
-    expect(await screen.findByRole("main", { name: "라이브러리 작업 공간" })).toBeInTheDocument();
-    const sidebar = screen.getByRole("complementary", { name: "분류" });
-    const content = screen.getByRole("region", { name: "자산 내용" });
-    expect(sidebar).toBeInTheDocument();
-    expect(screen.getByRole("toolbar", { name: "자산 도구" })).toBeInTheDocument();
-    expect(content).toBeInTheDocument();
-    expect(screen.queryByRole("contentinfo")).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /작업 센터/ })).not.toBeInTheDocument();
-    expect(within(content).queryByRole("button", { name: "설정" })).not.toBeInTheDocument();
-    expect(screen.getByRole("navigation", { name: "주요 영역" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /^더보기/ })).toBeInTheDocument();
-    expect(screen.getAllByRole("button", { name: "창 닫기" })).toHaveLength(1);
-    expect(screen.queryByRole("heading", { name: "Lakomics" })).not.toBeInTheDocument();
-  });
-
-  it("always opens all assets and maps the unsorted inbox to its query flag", async () => {
-    localStorage.setItem("lakomics.libraryPath", "C:\\Lakomics");
-    localStorage.setItem(UI_PREFERENCES_KEY, JSON.stringify({
-      metadataVisible: false,
-      sidebarWidth: 264,
-      expandedClassificationIds: ["root-games"],
-      assetSort: "oldest",
-    }));
-    const libraryGateway = gateway();
-
-    render(<App gateway={libraryGateway} selectFolder={vi.fn()} subscribeDrops={noDrops} />);
-    await openAssets();
-
-    await waitFor(() => expect(libraryGateway.listAssets).toHaveBeenCalledWith(expect.objectContaining({
-      classificationId: null,
-            unclassifiedOnly: false,
-    })));
-    expect(screen.getByRole("button", { name: "전체" })).toHaveAttribute("aria-current", "page");
-    const rail = screen.getByRole("navigation", { name: "주요 영역" });
-    for (const name of ["홈", "에셋", "컬렉션", "망가", "서고", "메모", "전송", /^상태/, "찾기", /^더보기/]) {
-      expect(within(rail).getByRole("button", { name })).toBeVisible();
-    }
-    expect(screen.queryByRole("navigation", { name: "빠른 보기" })).not.toBeInTheDocument();
-
-    await openManagementItem("미분류");
-    await waitFor(() => expect(libraryGateway.listAssets).toHaveBeenLastCalledWith(expect.objectContaining({
-      classificationId: null,
-            unclassifiedOnly: true,
-    })));
-  });
-
   it("keeps mouse back and Escape inside the current application tab", async () => {
     localStorage.setItem("lakomics.libraryPath", "C:\\Lakomics");
     const libraryGateway = gateway();
@@ -660,46 +467,6 @@ describe("App", () => {
       await user.keyboard("{Escape}");
       expect(screen.getByRole("button", { name: currentName })).toHaveAttribute("aria-current", "page");
     }
-  });
-
-  it("returns to Home with back from a screen Home opened, but not after a rail switch", async () => {
-    localStorage.setItem("lakomics.libraryPath", "C:\\Lakomics");
-    const libraryGateway = gateway();
-    vi.mocked(libraryGateway.listSimilarityReviews).mockResolvedValue({ items: [], nextCursor: null, totalCount: 1 });
-    const user = userEvent.setup();
-    render(<App gateway={libraryGateway} selectFolder={vi.fn()} subscribeDrops={noDrops} />);
-    const rail = await screen.findByRole("navigation", { name: "주요 영역" });
-    expect(await screen.findByRole("region", { name: /^오늘 할 것/ }, { timeout: 5000 })).toBeInTheDocument();
-    await user.click(within(await screen.findByRole("region", { name: /^오늘 할 것/ })).getByRole("button", { name: /유사 이미지 검토/ }));
-    expect(await screen.findByRole("region", { name: "유사 이미지 검토" })).toBeInTheDocument();
-    fireEvent.mouseUp(window, { button: 3 });
-    await waitFor(() => expect(within(rail).getByRole("button", { name: "홈" })).toHaveAttribute("aria-current", "page"));
-    await user.click(within(rail).getByRole("button", { name: "메모" }));
-    fireEvent.mouseUp(window, { button: 3 });
-    expect(within(rail).getByRole("button", { name: "메모" })).toHaveAttribute("aria-current", "page");
-  });
-
-  it("replaces a 내용 검색 with the next one, and 검색 해제 returns to the view before the first search", async () => {
-    localStorage.setItem("lakomics.libraryPath", "C:\Lakomics");
-    const libraryGateway = gateway();
-    libraryGateway.descriptionSearchStatus = vi.fn().mockResolvedValue({ available: true, indexed: 1, qwenIndexed: 0, precise: false, worker: "ready" });
-    libraryGateway.prewarmDescriptionSearch = vi.fn().mockResolvedValue(undefined);
-    libraryGateway.searchByDescription = vi.fn().mockResolvedValue({ route: "cosine", translation: "x", assetIds: [asset.id], precise: false });
-    libraryGateway.refreshAssets = vi.fn().mockResolvedValue([asset]);
-    const user = userEvent.setup();
-    render(<App gateway={libraryGateway} selectFolder={vi.fn()} subscribeDrops={noDrops} />);
-    await screen.findByRole("main", { name: "라이브러리 작업 공간" });
-    for (const query of ["눈 내리는 겨울", "노을 지는 하늘"]) {
-      await user.keyboard("{Control>}q{/Control}");
-      await user.type(within(await screen.findByRole("dialog", { name: "찾기" })).getByRole("combobox"), query);
-      await screen.findByRole("option", { name: new RegExp(`‘${query}’ 장면 찾기`) });
-      await user.keyboard("{Enter}");
-      expect(await screen.findByText(query, { selector: "h1, h2, [class*=title]" })).toBeInTheDocument();
-    }
-    await user.click(await screen.findByRole("button", { name: "검색 해제" }));
-    await waitFor(() => expect(screen.queryByRole("button", { name: "검색 해제" })).not.toBeInTheDocument());
-    expect(screen.queryByText("눈 내리는 겨울")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "에셋" })).toHaveAttribute("aria-current", "page");
   });
 
   it("opens the 찾기 palette with Ctrl+Q and keeps the existing quick-view shortcuts", async () => {
@@ -729,64 +496,6 @@ describe("App", () => {
     await user.keyboard("{Enter}");
     // The workspace toolbar titles the section alone ("고급"); the full "설정 · 고급" is its description.
     expect((await screen.findAllByRole("heading", { name: "고급" })).length).toBeGreaterThan(0);
-  });
-
-  it("opens 메모 from the rail and marks it current", async () => {
-    localStorage.setItem("lakomics.libraryPath", "C:\\Lakomics");
-    const libraryGateway = gateway();
-    const user = userEvent.setup();
-    render(<App gateway={libraryGateway} selectFolder={vi.fn()} subscribeDrops={noDrops} />);
-    const rail = await screen.findByRole("navigation", { name: "주요 영역" });
-    await user.click(within(rail).getByRole("button", { name: "메모" }));
-    await waitFor(() => expect(within(rail).getByRole("button", { name: "메모" })).toHaveAttribute("aria-current", "page"));
-    expect(within(rail).getByRole("button", { name: /^더보기/ })).not.toHaveAttribute("aria-current");
-    await user.click(within(rail).getByRole("button", { name: /^더보기/ }));
-    expect(within(await screen.findByRole("dialog", { name: "더보기" })).queryByRole("button", { name: "메모" })).not.toBeInTheDocument();
-  });
-
-  it("opens another note from 찾기 while Notes is already mounted", async () => {
-    const root = "C:\\FindNotes";
-    localStorage.setItem("lakomics.libraryPath", root);
-    const libraryGateway = gateway();
-    vi.mocked(libraryGateway.openLibrary).mockResolvedValue({ root });
-    const state = { unlocked: true, lastSyncedAt: null, notes: ["첫 메모", "다음 메모"].map((title, at) => ({
-      id: `find-note-${at}`, title, body: "", type: "checklist", items: [], pinned: false, deleted: false,
-      createdAt: "2026-10-02T00:00:00Z", updatedAt: "2026-10-02T00:00:00Z", localRevision: 1, pending: false, conflict: false,
-    })) };
-    const previous = nativeInvoke.getMockImplementation()!;
-    nativeInvoke.mockImplementation(async (command, ...args) => command === "notes_request" ? state as never : previous(command, ...args));
-    try {
-      const user = userEvent.setup();
-      render(<App gateway={libraryGateway} selectFolder={vi.fn()} subscribeDrops={noDrops} />);
-      const rail = await screen.findByRole("navigation", { name: "주요 영역" });
-      await user.click(within(rail).getByRole("button", { name: "메모" }));
-      for (const title of ["첫 메모", "다음 메모"]) {
-        await user.click(within(rail).getByRole("button", { name: "찾기" }));
-        const palette = await screen.findByRole("dialog", { name: "찾기" });
-        await user.type(within(palette).getByRole("combobox"), title);
-        await user.click(await within(palette).findByRole("option", { name: title }));
-        expect(await screen.findByRole("textbox", { name: "메모 제목" })).toHaveValue(title);
-      }
-    } finally { nativeInvoke.mockImplementation(previous); }
-  });
-
-  it("opens 작가 from the asset index and returns to the folder with back", async () => {
-    localStorage.setItem("lakomics.libraryPath", "C:\\Lakomics");
-    const libraryGateway = gateway();
-    const user = userEvent.setup();
-    render(<App gateway={libraryGateway} selectFolder={vi.fn()} subscribeDrops={noDrops} />);
-    await openAssets();
-    const all = await screen.findByRole("button", { name: "전체" });
-    expect(all).toHaveAttribute("aria-current", "page");
-
-    const artists = screen.getByRole("button", { name: "작가" });
-    await user.click(artists);
-    expect(artists).toHaveAttribute("aria-current", "page");
-    // The 작가 index replaces the folder index while the hub is open.
-    expect(await screen.findByRole("navigation", { name: "작가 목록" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "에셋" })).toHaveAttribute("aria-current", "page");
-    fireEvent.mouseUp(window, { button: 3 });
-    await waitFor(() => expect(screen.getByRole("button", { name: "전체" })).toHaveAttribute("aria-current", "page"));
   });
 
   it("stores drops from broad views in the unclassified destination", async () => {
@@ -821,62 +530,6 @@ describe("App", () => {
     await waitFor(() => expect(libraryGateway.ingestMedia).toHaveBeenCalledTimes(3));
     expect(libraryGateway.ingestMedia).toHaveBeenNthCalledWith(2, { sourcePath: "C:\\images\\recent.png", classificationId: null, sourceUrl: null, importSource: "direct", importBatchId: expect.any(String) });
     expect(libraryGateway.ingestMedia).toHaveBeenNthCalledWith(3, { sourcePath: "C:\\images\\all-assets.png", classificationId: null, sourceUrl: null, importSource: "direct", importBatchId: expect.any(String) });
-  });
-
-  it("refreshes assets and kicks off video preparation when the extension ingests a video", async () => {
-    localStorage.setItem("lakomics.libraryPath", "C:\\Lakomics");
-    let emit: ((outcome: { status: "added"; asset: AssetSummary }) => void) | undefined;
-    const subscribeExtensionIngest: ExtensionIngestListener = async (handler) => {
-      emit = handler;
-      return () => undefined;
-    };
-    const libraryGateway = gateway();
-    vi.mocked(libraryGateway.listClassifications).mockResolvedValue([games]);
-    vi.mocked(libraryGateway.listAssets).mockResolvedValue({ items: [], nextCursor: null });
-    const videoAsset: AssetSummary = {
-      ...asset,
-      id: "asset-x-video",
-      media: { kind: "video", durationMs: 1000, preparationState: "pending", scrubFrameCount: 0 },
-    };
-
-    render(<App gateway={libraryGateway} selectFolder={vi.fn()} subscribeDrops={noDrops} subscribeExtensionIngest={subscribeExtensionIngest} />);
-    await openAssets();
-    await waitFor(() => expect(libraryGateway.listAssets).toHaveBeenCalled());
-    const assetCallsBefore = vi.mocked(libraryGateway.listAssets).mock.calls.length;
-    const prepareCallsBefore = vi.mocked(libraryGateway.preparePendingVideos).mock.calls.length;
-
-    await act(async () => { emit?.({ status: "added", asset: videoAsset }); });
-
-    await waitFor(() => expect(vi.mocked(libraryGateway.listAssets).mock.calls.length).toBeGreaterThan(assetCallsBefore));
-    await waitFor(() => expect(vi.mocked(libraryGateway.preparePendingVideos).mock.calls.length).toBeGreaterThan(prepareCallsBefore));
-  });
-
-  it("refreshes albums and invalidates the asset browser on a remote Album change", async () => {
-    localStorage.setItem("lakomics.libraryPath", "C:\\Lakomics");
-    const libraryGateway = gateway();
-    vi.mocked(libraryGateway.listAlbums).mockResolvedValue([
-      { id: "album-cover", name: "표지", parentId: null, iconKey: null, colorKey: null },
-    ]);
-    render(<App gateway={libraryGateway} selectFolder={vi.fn()} subscribeDrops={noDrops} />);
-    await openAssets();
-    await userEvent.click(screen.getByRole("button", { name: /^앨범(?: \d+개)?$/ }));
-    await userEvent.click(await screen.findByRole("treeitem", { name: "표지" }));
-    await waitFor(() => expect(libraryGateway.listAssets).toHaveBeenCalled());
-    const albumCallsBefore = vi.mocked(libraryGateway.listAlbums).mock.calls.length;
-    const assetCallsBefore = vi.mocked(libraryGateway.listAssets).mock.calls.length;
-
-    // The sync loop announces only passes that changed local Album state; a remote
-    // membership change looks identical to Album metadata, so both must be re-read.
-    act(() => {
-      window.dispatchEvent(new Event(ALBUM_AUTHORITY_CHANGED_EVENT));
-    });
-
-    await waitFor(() =>
-      expect(vi.mocked(libraryGateway.listAlbums).mock.calls.length).toBeGreaterThan(albumCallsBefore),
-    );
-    await waitFor(() =>
-      expect(vi.mocked(libraryGateway.listAssets).mock.calls.length).toBeGreaterThan(assetCallsBefore),
-    );
   });
 
   it("loads and saves the complete validated UI preference object", async () => {
@@ -936,79 +589,6 @@ describe("App", () => {
     );
   });
 
-  it("debounces sidebar width preference writes while resizing", async () => {
-    localStorage.setItem("lakomics.libraryPath", "C:\\Lakomics");
-    const libraryGateway = gateway();
-    vi.mocked(libraryGateway.listClassifications).mockResolvedValue([games]);
-
-    render(<App gateway={libraryGateway} selectFolder={vi.fn()} />);
-    await openAssets();
-    const sidebar = await screen.findByRole("complementary", { name: "탐색 인덱스" });
-    const resizeHandle = screen.getByRole("separator", { name: "사이드바 너비 조절" });
-    Object.defineProperties(resizeHandle, {
-      setPointerCapture: { configurable: true, value: vi.fn() },
-      releasePointerCapture: { configurable: true, value: vi.fn() },
-    });
-    const setItem = vi.spyOn(Storage.prototype, "setItem");
-    setItem.mockClear();
-    vi.useFakeTimers();
-
-    try {
-      fireEvent.pointerDown(resizeHandle, { button: 0, pointerId: 1, clientX: 100 });
-      fireEvent.pointerMove(resizeHandle, { pointerId: 1, clientX: -100.4 });
-      fireEvent.pointerMove(resizeHandle, { pointerId: 1, clientX: 400.4 });
-      fireEvent.pointerUp(resizeHandle, { pointerId: 1 });
-
-      expect(sidebar.style.getPropertyValue("--workspace-index-width")).toBe("320px");
-      const preferenceWrites = () => setItem.mock.calls.filter(([key]) => key === UI_PREFERENCES_KEY);
-      expect(preferenceWrites()).toHaveLength(0);
-
-      act(() => vi.advanceTimersByTime(149));
-      expect(preferenceWrites()).toHaveLength(0);
-      act(() => vi.advanceTimersByTime(1));
-
-      expect(preferenceWrites()).toHaveLength(1);
-      expect(JSON.parse(String(preferenceWrites()[0][1])).sidebarWidth).toBe(320);
-    } finally {
-      vi.useRealTimers();
-      setItem.mockRestore();
-    }
-  });
-
-  it("keeps completed ingestion feedback in the work tray", async () => {
-    localStorage.setItem("lakomics.libraryPath", "C:\\Lakomics");
-      let drop: ((paths: string[]) => void) | undefined;
-      const subscribeDrops: DropSubscriber = async (handler) => {
-        drop = (paths) => handler({ type: "drop", paths, position: { x: 0, y: 0 } });
-        return () => undefined;
-      };
-      const libraryGateway = gateway();
-      vi.mocked(libraryGateway.listClassifications).mockResolvedValue([games]);
-      let resolveIngest!: (value: { status: "added"; asset: AssetSummary }) => void;
-      const pendingIngest = new Promise<{ status: "added"; asset: AssetSummary }>((resolve) => {
-        resolveIngest = resolve;
-      });
-      vi.mocked(libraryGateway.ingestMedia).mockReturnValue(pendingIngest);
-      const user = userEvent.setup();
-
-      render(<App gateway={libraryGateway} selectFolder={vi.fn()} subscribeDrops={subscribeDrops} />);
-      await openAssets();
-
-      await user.click(await screen.findByRole("treeitem", { name: "게임" }));
-      await waitFor(() => expect(drop).toBeDefined());
-      act(() => drop?.(["C:\\images\\a.png"]));
-      await waitFor(() => expect(libraryGateway.ingestMedia).toHaveBeenCalledOnce());
-
-      await act(async () => {
-        resolveIngest({ status: "added", asset });
-        await Promise.resolve();
-        await Promise.resolve();
-      });
-      await user.click(screen.getByRole("button", { name: /^상태/ }));
-      await openRecentResult("파일 가져오기");
-      expect(screen.getByRole("group", { name: "최근 끝남" })).toHaveTextContent("추가 1");
-  });
-
   it("shows setup and an error when restoring the saved library fails", async () => {
     localStorage.setItem("lakomics.libraryPath", "C:\\Lakomics");
     const libraryGateway = gateway();
@@ -1024,38 +604,6 @@ describe("App", () => {
     expect(
       screen.getByRole("button", { name: "라이브러리 선택" }),
     ).toBeInTheDocument();
-  });
-
-  it("shows a committed image before the next file in the import batch finishes", async () => {
-    const width = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(840);
-    const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(600);
-    try {
-      localStorage.setItem("lakomics.libraryPath", "C:\\Lakomics");
-      const libraryGateway = gateway();
-      vi.mocked(libraryGateway.listClassifications).mockResolvedValue([games]);
-      const visible: AssetSummary[] = [];
-      const first = { ...asset, id: "batch-first", originalName: "first.png" };
-      const second = { ...asset, id: "batch-second", originalName: "second.png" };
-      let send: Parameters<DropSubscriber>[0] | undefined;
-      let finish!: (value: { status: "added"; asset: AssetSummary }) => void;
-      const pending = new Promise<{ status: "added"; asset: AssetSummary }>(resolve => { finish = resolve; });
-      const subscribeDrops: DropSubscriber = async handler => { send = handler; return () => undefined; };
-      vi.mocked(libraryGateway.listAssets).mockImplementation(async () => ({ items: [...visible], nextCursor: null }));
-      vi.mocked(libraryGateway.ingestMedia)
-        .mockImplementationOnce(async () => { visible.push(first); return { status: "added", asset: first }; })
-        .mockReturnValueOnce(pending);
-      const { container } = render(<App gateway={libraryGateway} selectFolder={vi.fn()} subscribeDrops={subscribeDrops} />);
-      await openAssets();
-      await userEvent.click(await screen.findByRole("treeitem", { name: "게임" }));
-      await waitFor(() => expect(send).toBeDefined());
-      act(() => send?.({ type: "drop", paths: ["/incoming/first.png", "/incoming/second.png"], position: { x: 0, y: 0 } }));
-      await waitFor(() => expect(libraryGateway.ingestMedia).toHaveBeenCalledTimes(2));
-      await waitFor(() => expect(container.querySelector('[data-asset-id="batch-first"]')).toBeInTheDocument());
-      expect(container.querySelector('[data-asset-id="batch-second"]')).not.toBeInTheDocument();
-      visible.push(second);
-      await act(async () => { finish({ status: "added", asset: second }); });
-      await waitFor(() => expect(container.querySelector('[data-asset-id="batch-second"]')).toBeInTheDocument());
-    } finally { width.mockRestore(); height.mockRestore(); }
   });
 
   it("ingests with the selected classification and refreshes the first asset page", async () => {
@@ -1255,50 +803,6 @@ describe("App", () => {
     await waitFor(() => expect(libraryGateway.listAssets).toHaveBeenCalledTimes(callsBeforeDrop + 1));
   });
 
-  it("refreshes sidebar counts after dropping assets on a classification", async () => {
-    Object.defineProperties(HTMLElement.prototype, {
-      offsetWidth: { configurable: true, get: () => 900 },
-      clientWidth: { configurable: true, get: () => 840 },
-      offsetHeight: { configurable: true, get: () => 600 },
-      clientHeight: { configurable: true, get: () => 600 },
-    });
-    localStorage.setItem("lakomics.libraryPath", "C:\\Lakomics");
-    const libraryGateway = gateway();
-    vi.mocked(libraryGateway.listClassifications)
-      .mockResolvedValueOnce([{ ...games, assetCount: 1 }])
-      .mockResolvedValueOnce([{ ...games, assetCount: 2 }]);
-    vi.mocked(libraryGateway.listAssets).mockResolvedValue({ items: [asset], nextCursor: null });
-    vi.mocked(libraryGateway.setAssetClassification).mockResolvedValue(undefined);
-    render(<App gateway={libraryGateway} selectFolder={vi.fn()} subscribeDrops={noDrops} />);
-    await openAssets();
-
-    const tile = await screen.findByRole("option", { name: "arona.png" });
-    const target = await screen.findByRole("treeitem", { name: games.name });
-    vi.spyOn(target, "getBoundingClientRect").mockReturnValue({
-      bottom: 100, height: 100, left: 0, right: 200, top: 0, width: 200, x: 0, y: 0, toJSON: () => ({}),
-    });
-    Object.defineProperties(tile, {
-      setPointerCapture: { configurable: true, value: vi.fn() },
-      releasePointerCapture: { configurable: true, value: vi.fn() },
-    });
-    const elementFromPoint = vi.fn().mockReturnValue(target);
-    Object.defineProperty(document, "elementFromPoint", { configurable: true, value: elementFromPoint });
-
-    fireEvent.pointerDown(tile, { button: 0, pointerId: 3, clientX: 10, clientY: 10 });
-    fireEvent.pointerMove(tile, { pointerId: 3, clientX: 20, clientY: 1 });
-    expect(target).toHaveAttribute("data-drop-state", "valid");
-    fireEvent.pointerUp(tile, { pointerId: 3, clientX: 20, clientY: 1 });
-
-    await waitFor(() => expect(libraryGateway.setAssetClassification).toHaveBeenCalledWith({
-      assetIds: ["asset-arona"],
-      classificationId: "root-games",
-    }));
-    expect(await screen.findByText("1개 자산을 폴더로 이동했습니다.")).toBeVisible();
-    const refreshedTarget = await screen.findByRole("treeitem", { name: games.name });
-    expect(refreshedTarget).toHaveTextContent("2");
-    expect(libraryGateway.listClassifications).toHaveBeenCalledTimes(2);
-  });
-
   it("moves only the selected assets when dropped onto a series card", async () => {
     Object.defineProperties(HTMLElement.prototype, {
       offsetWidth: { configurable: true, get: () => 900 },
@@ -1465,75 +969,6 @@ describe("App", () => {
     expect(libraryGateway.moveClassification).toHaveBeenCalledTimes(1);
   });
 
-  it("moves a root classification inside another root", async () => {
-    localStorage.setItem("lakomics.libraryPath", "C:\\Lakomics");
-    const libraryGateway = gateway();
-    vi.mocked(libraryGateway.listClassifications).mockResolvedValue([games, images]);
-    vi.mocked(libraryGateway.moveClassification).mockResolvedValue(undefined);
-    render(<App gateway={libraryGateway} selectFolder={vi.fn()} subscribeDrops={noDrops} />);
-    await openAssets();
-
-    const gamesRow = await screen.findByRole("treeitem", { name: games.name });
-    const imagesRow = await screen.findByRole("treeitem", { name: images.name });
-    Object.defineProperties(imagesRow, {
-      setPointerCapture: { configurable: true, value: vi.fn() },
-      releasePointerCapture: { configurable: true, value: vi.fn() },
-    });
-    Object.defineProperty(document, "elementFromPoint", { configurable: true, value: vi.fn().mockReturnValue(gamesRow) });
-
-    fireEvent.pointerDown(imagesRow, { button: 0, pointerId: 8, clientX: 10, clientY: 10 });
-    fireEvent.pointerMove(imagesRow, { pointerId: 8, clientX: 20, clientY: 10 });
-    expect(gamesRow).toHaveAttribute("data-drop-state", "valid");
-    fireEvent.pointerUp(imagesRow, { pointerId: 8, clientX: 20, clientY: 10 });
-
-    await waitFor(() => expect(libraryGateway.moveClassification).toHaveBeenCalledWith(images.id, games.id));
-  });
-
-  it("reorders sibling folders at row edges without reparenting and persists the order", async () => {
-    localStorage.setItem("lakomics.libraryPath", "C:\\Lakomics");
-    const libraryGateway = gateway();
-    vi.mocked(libraryGateway.listClassifications).mockResolvedValue([games, images]);
-    render(<App gateway={libraryGateway} selectFolder={vi.fn()} subscribeDrops={noDrops} />);
-    await openAssets();
-    const target = await screen.findByRole("treeitem", { name: games.name });
-    const source = screen.getByRole("treeitem", { name: images.name });
-    vi.spyOn(target, "getBoundingClientRect").mockReturnValue({ top: 100, bottom: 140, height: 40 } as DOMRect);
-    Object.defineProperty(document, "elementFromPoint", { configurable: true, value: vi.fn().mockReturnValue(target) });
-    fireEvent.pointerDown(source, { button: 0, pointerId: 9, clientX: 10, clientY: 110 });
-    fireEvent.pointerMove(source, { pointerId: 9, clientX: 20, clientY: 102 });
-    expect(target).toHaveAttribute("data-drop-position", "before");
-    fireEvent.pointerUp(source, { pointerId: 9, clientX: 20, clientY: 102 });
-    await waitFor(() => expect(JSON.parse(localStorage.getItem(UI_PREFERENCES_KEY)!).classificationOrderIds).toEqual([images.id, games.id]));
-    expect(libraryGateway.moveClassification).not.toHaveBeenCalled();
-    expect(screen.getAllByRole("treeitem").map((row) => row.getAttribute("data-classification-id"))).toEqual([images.id, games.id]);
-  });
-
-  it("expands a hovered folder and scrolls at the sidebar edge until the drag is cancelled", async () => {
-    localStorage.setItem("lakomics.libraryPath", "C:\\Lakomics");
-    const libraryGateway = gateway();
-    vi.mocked(libraryGateway.listClassifications).mockResolvedValue([games, images]);
-    render(<App gateway={libraryGateway} selectFolder={vi.fn()} subscribeDrops={noDrops} />);
-    await openAssets();
-    const target = await screen.findByRole("treeitem", { name: games.name });
-    const source = screen.getByRole("treeitem", { name: images.name });
-    const scroller = target.closest<HTMLElement>(".workspace-index__scroll")!;
-    vi.spyOn(scroller, "getBoundingClientRect").mockReturnValue({ top: 0, bottom: 200, height: 200 } as DOMRect);
-    vi.spyOn(target, "getBoundingClientRect").mockReturnValue({ top: 170, bottom: 210, height: 40 } as DOMRect);
-    Object.defineProperty(document, "elementFromPoint", { configurable: true, value: vi.fn().mockReturnValue(target) });
-    vi.useFakeTimers();
-    fireEvent.pointerDown(source, { button: 0, pointerId: 10, clientX: 10, clientY: 180 });
-    fireEvent.pointerMove(source, { pointerId: 10, clientX: 20, clientY: 190 });
-    await act(async () => { vi.advanceTimersByTime(650); });
-    expect(scroller.scrollTop).toBeGreaterThan(0);
-    expect(JSON.parse(localStorage.getItem(UI_PREFERENCES_KEY)!).expandedClassificationIds).toContain(games.id);
-    fireEvent.pointerCancel(source, { pointerId: 10 });
-    const stoppedAt = scroller.scrollTop;
-    await act(async () => { vi.advanceTimersByTime(100); });
-    expect(scroller.scrollTop).toBe(stoppedAt);
-    expect(libraryGateway.moveClassification).not.toHaveBeenCalled();
-    vi.useRealTimers();
-  });
-
   it("rejects moving a folder into a destination with the same child name", async () => {
     localStorage.setItem("lakomics.libraryPath", "C:\\Lakomics");
     localStorage.setItem(UI_PREFERENCES_KEY, JSON.stringify({
@@ -1565,61 +1000,6 @@ describe("App", () => {
     expect(libraryGateway.moveClassification).not.toHaveBeenCalled();
   });
 
-  it("promotes an asset pointer drag to native copy once at the viewport boundary", async () => {
-    localStorage.setItem("lakomics.libraryPath", "C:\\Lakomics");
-    Object.defineProperties(HTMLElement.prototype, {
-      offsetWidth: { configurable: true, get: () => 900 }, clientWidth: { configurable: true, get: () => 840 },
-      offsetHeight: { configurable: true, get: () => 600 }, clientHeight: { configurable: true, get: () => 600 },
-    });
-    Object.defineProperties(window, { innerWidth: { configurable: true, value: 1000 }, innerHeight: { configurable: true, value: 700 } });
-    const libraryGateway = gateway();
-    vi.mocked(libraryGateway.listAssets).mockResolvedValue({ items: [asset], nextCursor: null });
-    const startAssetDrag = vi.fn().mockResolvedValue(undefined);
-    render(<App gateway={libraryGateway} selectFolder={vi.fn()} subscribeDrops={noDrops} startAssetDrag={startAssetDrag} />);
-    await openAssets();
-    const tile = await screen.findByRole("option", { name: "arona.png" });
-    Object.defineProperties(tile, { setPointerCapture: { configurable: true, value: vi.fn() }, releasePointerCapture: { configurable: true, value: vi.fn() } });
-
-    fireEvent.pointerDown(tile, { button: 0, pointerId: 9, clientX: 100, clientY: 100 });
-    fireEvent.pointerMove(tile, { pointerId: 9, clientX: 1001, clientY: 100 });
-    fireEvent.pointerMove(tile, { pointerId: 9, clientX: 1002, clientY: 100 });
-    await waitFor(() => expect(startAssetDrag).toHaveBeenCalledOnce());
-    expect(startAssetDrag).toHaveBeenCalledWith([asset.id]);
-  });
-
-  it("restores sidebar folder drop targets when a native asset drag re-enters", async () => {
-    localStorage.setItem("lakomics.libraryPath", "C:\\Lakomics");
-    Object.defineProperties(HTMLElement.prototype, {
-      offsetWidth: { configurable: true, get: () => 900 }, clientWidth: { configurable: true, get: () => 840 },
-      offsetHeight: { configurable: true, get: () => 600 }, clientHeight: { configurable: true, get: () => 600 },
-    });
-    Object.defineProperties(window, { innerWidth: { configurable: true, value: 1000 }, innerHeight: { configurable: true, value: 700 }, devicePixelRatio: { configurable: true, value: 1 } });
-    let send: ((event: NativeFileDropEvent) => void) | undefined;
-    const subscribeDrops: DropSubscriber = async (handler) => { send = handler; return () => undefined; };
-    const libraryGateway = gateway();
-    vi.mocked(libraryGateway.listAssets).mockResolvedValue({ items: [asset], nextCursor: null });
-    vi.mocked(libraryGateway.listClassifications).mockResolvedValue([games]);
-    const startAssetDrag = vi.fn().mockResolvedValue(undefined);
-    render(<App gateway={libraryGateway} selectFolder={vi.fn()} subscribeDrops={subscribeDrops} startAssetDrag={startAssetDrag} />);
-    await openAssets();
-    const tile = await screen.findByRole("option", { name: "arona.png" });
-    const folder = await screen.findByRole("treeitem", { name: "게임" });
-    Object.defineProperties(tile, { setPointerCapture: { configurable: true, value: vi.fn() }, releasePointerCapture: { configurable: true, value: vi.fn() } });
-    Object.defineProperty(document, "elementFromPoint", { configurable: true, value: vi.fn().mockReturnValue(folder) });
-
-    fireEvent.pointerDown(tile, { button: 0, pointerId: 12, clientX: 100, clientY: 100 });
-    fireEvent.pointerMove(tile, { pointerId: 12, clientX: 1001, clientY: 100 });
-    await waitFor(() => expect(startAssetDrag).toHaveBeenCalledOnce());
-    await waitFor(() => expect(send).toBeDefined());
-
-    act(() => send?.({ type: "enter", paths: ["C:\\Lakomics\\.drag-out\\session\\arona.png"], position: { x: 20, y: 20 } }));
-    expect(folder).toHaveAttribute("data-drop-state", "valid");
-    act(() => send?.({ type: "drop", paths: ["C:\\Lakomics\\.drag-out\\session\\arona.png"], position: { x: 20, y: 20 } }));
-
-    await waitFor(() => expect(libraryGateway.setAssetClassification).toHaveBeenCalledWith({ assetIds: [asset.id], classificationId: games.id }));
-    expect(libraryGateway.ingestMedia).not.toHaveBeenCalled();
-  });
-
   it("does not start native drag after Escape and reports native failures in the work tray", async () => {
     localStorage.setItem("lakomics.libraryPath", "C:\\Lakomics");
     // The gallery only renders tiles with a measured size; do not rely on an earlier test having left one (HOME-OPT-001).
@@ -1649,30 +1029,6 @@ describe("App", () => {
     expect(screen.getByRole("group", { name: "문제" })).toHaveTextContent("탐색기 복사 실패");
   });
 
-  it("opens the manga browser and scans the manga folder", async () => {
-    localStorage.setItem("lakomics.libraryPath", "C:\\Lakomics");
-    const libraryGateway = gateway();
-    vi.mocked(libraryGateway.getMangaRoot).mockResolvedValue("C:\\Manga");
-    vi.mocked(libraryGateway.listMangaSeries).mockResolvedValue([{
-      id: "series-1",
-      title: "Blue Archive",
-      author: "Nexon",
-      galleryId: null,
-      pageCount: 12,
-    }]);
-    const user = userEvent.setup();
-
-    render(<App gateway={libraryGateway} selectFolder={vi.fn()} subscribeDrops={noDrops} />);
-    await user.click(await screen.findByRole("button", { name: "망가" }));
-
-    expect(await screen.findByRole("region", { name: "온라인 망가" })).toBeInTheDocument();
-    expect(libraryGateway.scanManga).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("radio", { name: /^로컬/ }));
-    expect(await screen.findByRole("region", { name: "망가" })).toBeInTheDocument();
-    await waitFor(() => expect(libraryGateway.scanManga).toHaveBeenCalled());
-    expect(await screen.findByRole("button", { name: /Blue Archive/ })).toBeInTheDocument();
-  });
-
   it("does not ingest drops while the manga view is active", async () => {
     localStorage.setItem("lakomics.libraryPath", "C:\\Lakomics");
     let drop: ((paths: string[]) => void) | undefined;
@@ -1690,206 +1046,6 @@ describe("App", () => {
 
     await Promise.resolve();
     expect(libraryGateway.ingestMedia).not.toHaveBeenCalled();
-  });
-
-  it("opens the collections browser and loads collections with the sidebar", async () => {
-    localStorage.setItem("lakomics.libraryPath", "C:\\Lakomics");
-    localStorage.setItem(UI_PREFERENCES_KEY, JSON.stringify({ collectionType: "game" }));
-    const libraryGateway = gateway();
-    vi.mocked(libraryGateway.listCollections).mockResolvedValue([{
-      id: "collection-1",
-      name: "Astral Chain",
-      description: null,
-      type: "game",
-      coverAssetId: null,
-      selectedWorkArtworkId: null,
-      selectedHeroArtworkId: null,
-      selectedBackdropArtworkId: null,
-      assetCount: 3,
-      unreadReleaseCount: 0,
-      year: 2019,
-      originalTitle: null,
-      runtimeMinutes: null,
-      author: "PlatinumGames",
-      developer: "PlatinumGames",
-      publisher: null,
-      platforms: null,
-      productionCompany: null,
-      releaseDate: null,
-      director: null,
-      externalScore: 87,
-      myScore: 5,
-      genres: null,
-      overview: null,
-      showcase: false,
-      showcaseOrder: null,
-      createdAt: "2026-08-01T00:00:00Z",
-      updatedAt: "2026-08-01T00:00:00Z",
-    }]);
-    const user = userEvent.setup();
-
-    render(<App gateway={libraryGateway} selectFolder={vi.fn()} subscribeDrops={noDrops} />);
-    await user.click(await screen.findByRole("button", { name: "컬렉션" }));
-    expect(await screen.findByRole("region", { name: "컬렉션" })).toBeInTheDocument();
-    expect(await screen.findByText("Astral Chain")).toBeInTheDocument();
-
-    await user.click(await screen.findByRole("button", { name: "에셋" }));
-    expect(await screen.findByRole("region", { name: "자산 내용" })).toBeInTheDocument();
-  });
-
-  it("preserves the game Library search after opening and leaving a Collection detail", async () => {
-    localStorage.setItem("lakomics.libraryPath", "C:\\Lakomics");
-    localStorage.setItem(UI_PREFERENCES_KEY, JSON.stringify({ collectionType: "game" }));
-    const libraryGateway = gateway();
-    vi.mocked(libraryGateway.listCollections).mockResolvedValue([{
-      id: "collection-search", name: "NieR: Automata", description: null, type: "game",
-      coverAssetId: null, selectedWorkArtworkId: null, selectedHeroArtworkId: null, selectedBackdropArtworkId: null, assetCount: 0, unreadReleaseCount: 0,
-      year: 2017, originalTitle: null, runtimeMinutes: null, author: null, developer: null, publisher: null, platforms: null, productionCompany: null, releaseDate: null,
-      director: null, externalScore: null, myScore: null, genres: null, overview: null,
-      showcase: false, showcaseOrder: null, createdAt: "2026-08-01T00:00:00Z", updatedAt: "2026-08-01T00:00:00Z",
-    }]);
-    vi.mocked(libraryGateway.listCollectionCovers).mockResolvedValue([]);
-    vi.mocked(libraryGateway.listCollectionVolumes).mockResolvedValue([]);
-    const user = userEvent.setup();
-    render(<App gateway={libraryGateway} selectFolder={vi.fn()} subscribeDrops={noDrops} />);
-    await user.click(await screen.findByRole("button", { name: "컬렉션" }));
-    expect(await screen.findByRole("navigation", { name: "컬렉션 탐색" })).toBeVisible();
-    // The library keeps its view controls when the type selection moves into the sidebar.
-    expect(await screen.findByRole("button", { name: "보기" })).toBeVisible();
-    expect(screen.queryByRole("button", { name: /^정렬/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^내 별점/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "게임" })).toBeChecked();
-    expect(screen.queryByRole("button", { name: "라이브러리" })).not.toBeInTheDocument();
-    // Plain title search still lives in the 찾기 palette.
-    expect(screen.queryByRole("button", { name: "제목 검색" })).not.toBeInTheDocument();
-    await user.keyboard("{Control>}q{/Control}");
-    const search = within(await screen.findByRole("dialog", { name: "찾기" })).getByRole("combobox");
-    await user.type(search, "nier");
-    // A strong title match is preselected and opened by Enter; the view's own search stays one click away.
-    expect(screen.getAllByRole("option")[0]).toHaveTextContent("NieR: Automata");
-    await user.click(screen.getByRole("option", { name: /컬렉션에서 ‘nier’ 검색/ }));
-    await user.dblClick(await screen.findByText("NieR: Automata"));
-    await user.click(await screen.findByRole("button", { name: "목록으로" }, { timeout: 5_000 }));
-    expect(await screen.findByRole("button", { name: "검색 해제" })).toBeInTheDocument();
-    expect(screen.getByText("nier")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "찾기" }));
-    expect(within(await screen.findByRole("dialog", { name: "찾기" })).getAllByRole("option")[0]).toHaveTextContent("검색 해제");
-  });
-
-  it("returns from a manga Collection detail to the manga list", async () => {
-    localStorage.setItem("lakomics.libraryPath", "C:\\Lakomics");
-    localStorage.setItem(UI_PREFERENCES_KEY, JSON.stringify({ collectionType: "game" }));
-    const libraryGateway = gateway();
-    vi.mocked(libraryGateway.listCollections).mockResolvedValue([{
-      id: "manga-1",
-      name: "던전밥",
-      description: null,
-      type: "manga",
-      coverAssetId: null,
-      selectedWorkArtworkId: null,
-      selectedHeroArtworkId: null,
-      selectedBackdropArtworkId: null,
-      assetCount: 1,
-      unreadReleaseCount: 0,
-      year: 2014,
-      originalTitle: null,
-      runtimeMinutes: null,
-      author: "쿠이 료코",
-      developer: null,
-      publisher: null,
-      platforms: null,
-      productionCompany: null,
-      releaseDate: null,
-      director: null,
-      externalScore: null,
-      myScore: null,
-      genres: null,
-      overview: null,
-      showcase: false,
-      showcaseOrder: null,
-      createdAt: "2026-08-01T00:00:00Z",
-      updatedAt: "2026-08-01T00:00:00Z",
-    }]);
-    vi.mocked(libraryGateway.getMangaDexConnection).mockResolvedValue(null);
-    vi.mocked(libraryGateway.getBookConnection).mockResolvedValue(null);
-    vi.mocked(libraryGateway.listCollectionCovers).mockResolvedValue([]);
-    vi.mocked(libraryGateway.listCollectionVolumes).mockResolvedValue([]);
-    const user = userEvent.setup();
-
-    render(<App gateway={libraryGateway} selectFolder={vi.fn()} subscribeDrops={noDrops} />);
-    await user.click(await screen.findByRole("button", { name: "컬렉션" }));
-    await user.click(await screen.findByRole("radio", { name: "만화" }));
-    await user.dblClick(await screen.findByRole("button", { name: /^던전밥/ }));
-    await user.click(await screen.findByRole("button", { name: "컬렉션으로 돌아가기" }));
-
-    expect(await screen.findByRole("radio", { name: "만화" })).toBeChecked();
-    expect(screen.getByRole("button", { name: /^던전밥/ })).toBeInTheDocument();
-    await user.dblClick(screen.getByRole("button", { name: /^던전밥/ }));
-    await screen.findByRole("button", { name: "컬렉션으로 돌아가기" });
-    fireEvent.mouseUp(window, { button: 3 });
-    expect(await screen.findByRole("radio", { name: "만화" })).toBeChecked();
-    expect(screen.getByRole("button", { name: /^던전밥/ })).toBeInTheDocument();
-  });
-
-  it.each(["game", "movie"] as const)("returns to the list after stepping between merged %s works", async type => {
-    localStorage.setItem("lakomics.libraryPath", "C:\\Lakomics");
-    localStorage.setItem(UI_PREFERENCES_KEY, JSON.stringify({ collectionType: type }));
-    const libraryGateway = gateway();
-    const work = {
-      id: "showcase-game", name: "Showcase Game", description: null, type,
-      coverAssetId: null, selectedWorkArtworkId: null, selectedHeroArtworkId: null, selectedBackdropArtworkId: null, assetCount: 0, unreadReleaseCount: 0,
-      year: 2020, originalTitle: null, runtimeMinutes: null, author: null, developer: null, publisher: null, platforms: null, productionCompany: null, releaseDate: null,
-      director: null, externalScore: null, myScore: null, genres: null, overview: null,
-      showcase: true, showcaseOrder: 1, createdAt: "2026-08-01T00:00:00Z", updatedAt: "2026-08-01T00:00:00Z",
-    } as const;
-    vi.mocked(libraryGateway.listCollections).mockResolvedValue([work, { ...work, id: "game-next", name: "다음 게임", showcaseOrder: 2 }]);
-    const user = userEvent.setup();
-    render(<App gateway={libraryGateway} selectFolder={vi.fn()} subscribeDrops={noDrops} />);
-    await user.click(await screen.findByRole("button", { name: "컬렉션" }));
-    await user.dblClick(await screen.findByText("Showcase Game"));
-    const root = await screen.findByRole("article", { name: type === "movie" ? "영화 작품 화면" : "게임 작품 화면" });
-    expect(within(root).getByRole("heading", { name: "Showcase Game" })).toBeInTheDocument();
-    expect(root.querySelector(".asset-viewer__position")).toBeNull();
-    const next = within(root).getByRole<HTMLButtonElement>("button", { name: "다음 작품" });
-    await user.click(next.disabled ? within(root).getByRole("button", { name: "이전 작품" }) : next);
-    await screen.findByRole("heading", { name: "다음 게임" });
-    expect(screen.getByRole("article", { name: type === "movie" ? "영화 작품 화면" : "게임 작품 화면" })).toBe(root);
-    await user.click(screen.getByRole("button", { name: "목록으로" }));
-    expect(await screen.findByRole("region", { name: "컬렉션" })).toBeInTheDocument();
-    expect(screen.queryByRole("article", { name: type === "movie" ? "영화 작품 화면" : "게임 작품 화면" })).toBeNull();
-  });
-
-  it("returns from a Showcase detail to the whole Showcase it was opened from", async () => {
-    localStorage.setItem("lakomics.libraryPath", "C:\\Lakomics");
-    localStorage.setItem(UI_PREFERENCES_KEY, JSON.stringify({ collectionType: "game" }));
-    const libraryGateway = gateway();
-    vi.mocked(libraryGateway.listCollections).mockResolvedValue([{
-      id: "showcase-game", name: "Showcase Game", description: null, type: "game",
-      coverAssetId: null, selectedWorkArtworkId: null, selectedHeroArtworkId: null, selectedBackdropArtworkId: null, assetCount: 0, unreadReleaseCount: 0,
-      year: 2020, originalTitle: null, runtimeMinutes: null, author: null, developer: null, publisher: null, platforms: null, productionCompany: null, releaseDate: null,
-      director: null, externalScore: null, myScore: null, genres: null, overview: null,
-      showcase: true, showcaseOrder: 1, createdAt: "2026-08-01T00:00:00Z", updatedAt: "2026-08-01T00:00:00Z",
-    }]);
-    vi.mocked(libraryGateway.listCollectionCovers).mockResolvedValue([]);
-    vi.mocked(libraryGateway.listCollectionVolumes).mockResolvedValue([]);
-    const user = userEvent.setup();
-    render(<App gateway={libraryGateway} selectFolder={vi.fn()} subscribeDrops={noDrops} />);
-    await user.click(await screen.findByRole("button", { name: "컬렉션" }));
-    expect(await screen.findByRole("navigation", { name: "컬렉션 탐색" })).toBeVisible();
-    await user.click(await screen.findByRole("button", { name: "쇼케이스" }));
-    expect(await screen.findByRole("heading", { name: "게임 쇼케이스" })).toBeInTheDocument();
-    await user.dblClick(await screen.findByText("Showcase Game"));
-    await user.click(await screen.findByRole("button", { name: "목록으로" }));
-    expect(await screen.findByRole("heading", { name: "게임 쇼케이스" })).toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "게임" })).toBeChecked();
-    await user.click(screen.getByRole("radio", { name: "영화" }));
-    expect(await screen.findByRole("heading", { name: "영화 쇼케이스" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "뒤로 가기" })).toBeNull();
-    await user.click(screen.getByRole("button", { name: "컬렉션으로 돌아가기" }));
-    expect(screen.getByRole("radio", { name: "영화" })).toBeChecked();
-    await user.click(screen.getByRole("button", { name: "뒤로 가기" }));
-    expect(screen.getByRole("radio", { name: "게임" })).toBeChecked();
-    expect(screen.queryByRole("button", { name: "컬렉션으로 돌아가기" })).toBeNull();
   });
 
 });

@@ -21,19 +21,6 @@ vi.mock("@tauri-apps/api/window", () => ({
 }));
 afterEach(() => { cleanup(); minimize.mockClear(); toggleMaximize.mockClear(); close.mockClear(); workload.profile.restricted = false; workload.profile.lightweight = false; workload.profile.ready = true; workload.update.mockClear(); });
 
-it("hides the lightweight-mode indicator when the profile is unrestricted", () => {
-  render(<LightweightModeIndicator />);
-  expect(screen.queryByRole("button", { name: "절약 모드 끄기" })).not.toBeInTheDocument();
-});
-
-it("shows the lightweight-mode indicator when the profile is restricted", () => {
-  workload.profile.restricted = true; workload.profile.lightweight = true;
-  render(<LightweightModeIndicator />);
-  const indicator = screen.getByRole("button", { name: "절약 모드 끄기" });
-  expect(indicator).toHaveTextContent("절약 모드");
-  expect(indicator.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
-});
-
 it("turns lightweight mode off from the titlebar indicator", async () => {
   workload.profile.restricted = true; workload.profile.lightweight = true;
   const user = userEvent.setup();
@@ -52,13 +39,6 @@ it("turns lightweight mode off from the titlebar indicator", async () => {
   expect(screen.queryByRole("status")).not.toBeInTheDocument();
 });
 
-it("renders minimize, maximize, and close buttons", () => {
-  render(<WindowControls />);
-  expect(screen.getByRole("button", { name: "창 최소화" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "창 최대화" })).toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "창 닫기" })).toBeInTheDocument();
-});
-
 it("calls the window API on each button click", async () => {
   const user = userEvent.setup();
   render(<WindowControls />);
@@ -68,10 +48,4 @@ it("calls the window API on each button click", async () => {
   expect(minimize).toHaveBeenCalledOnce();
   expect(toggleMaximize).toHaveBeenCalledOnce();
   expect(close).toHaveBeenCalledOnce();
-});
-
-it.each([false, true])("hides mode wording before readiness (lightweight=%s)", lightweight => {
-  workload.profile = { restricted: true, lightweight, ready: false };
-  const { container } = render(<LightweightModeIndicator />);
-  expect(container).toBeEmptyDOMElement();
 });

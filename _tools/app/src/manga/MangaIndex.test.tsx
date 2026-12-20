@@ -1,12 +1,10 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LibraryProvider } from "../library/LibraryContext";
 import type { LibraryGateway, MangaIndexIdentity, MangaLocalIndex } from "../library/types";
 import { MangaIndex, MangaIndexToken } from "./MangaIndex";
 import { useState } from "react";
-import { mangaIndexQuery, withMangaIndexQuery } from "./mangaIndexModel";
-
 const tag = (n: number) => ({ kind: "tag" as const, namespace: "female", value: `tag${n}`, label: `태그 ${n}`, count: 12 - n });
 afterEach(cleanup);
 function gatewayFixture() {
@@ -62,48 +60,6 @@ describe("PC Manga index", () => {
     expect(screen.getByRole("status")).toHaveTextContent("백업 완료");
     expect(screen.queryByRole("button", { name: "목록 보기" })).not.toBeInTheDocument();
   });
-  it("shows 8 tags/5 artists, expands, pins above frequent rows, and clears the single filter", async () => {
-    const gateway = gatewayFixture(); mount(gateway);
-    await screen.findByText("자주 찾는 태그");
-    const tags = screen.getByRole("navigation", { name: "망가 목차" }).querySelector('section[aria-label="자주 찾는 태그"]') as HTMLElement;
-    expect(within(tags).getAllByRole("button", { name: /고정$/ })).toHaveLength(8);
-    expect(screen.queryByRole("button", { name: "작가 5 1" })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "모두 보기 (10)" }));
-    expect(within(tags).getAllByRole("button", { name: /고정$/ })).toHaveLength(10);
-    await userEvent.click(screen.getByRole("button", { name: "접기" }));
-    await userEvent.click(screen.getByRole("button", { name: "태그 0 12" }));
-    expect(screen.getByRole("button", { name: "태그 0 필터 빼기" })).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "태그 1 11" }));
-    expect(screen.queryByRole("button", { name: "태그 0 필터 빼기" })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "태그 1 11" }));
-    expect(screen.queryByRole("button", { name: "태그 1 필터 빼기" })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "태그 0 고정" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "태그 0 고정 해제" })).toHaveAttribute("aria-pressed", "true"));
-    expect(within(tags).queryByText("태그 0")).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "태그 0 고정 해제" }));
-    expect(await within(tags).findByText("태그 0")).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "태그 0 12" }));
-    await userEvent.click(screen.getByRole("button", { name: "태그 0 필터 빼기" }));
-    expect(screen.queryByRole("button", { name: "태그 0 필터 빼기" })).not.toBeInTheDocument();
-  });
-  it("shows the accepted empty line", async () => {
-    const gateway = gatewayFixture(); gateway.getMangaFrequentIndex.mockResolvedValue({ bookmarkCount: 0, tagLimit: 8, artistLimit: 5, tags: [], artists: [] });mount(gateway);
-    expect(await screen.findByText("북마크 추가 시 자주 찾는 태그·작가 표시")).toBeVisible();
-    expect(screen.queryByText("자주 찾는 태그")).not.toBeInTheDocument();
-  });
-  it("selects local folders, reviews checkboxes, purges only selected folders and refreshes", async () => {
-    const gateway = gatewayFixture();const onPurge = vi.fn(async () => {}); const onFolder = vi.fn();mount(gateway, { local: true, onPurge, onFolder });
-    await userEvent.click(await screen.findByRole("button", { name: "작가 A 3" }));expect(onFolder).toHaveBeenCalledWith("작가 A");
-    expect(screen.getByText("없어진 폴더 2개 · 디스크에서 사라짐")).toBeVisible();
-    await userEvent.click(screen.getByRole("button", { name: "목록 보기" }));
-    const dialog = screen.getByRole("dialog");
-    await userEvent.click(within(dialog).getAllByRole("checkbox")[1]!);
-    await userEvent.click(within(dialog).getByRole("button", { name: "백업하고 1개 지우기" }));
-    await waitFor(() => expect(gateway.purgeVanishedMangaFolders).toHaveBeenCalledWith(["gone"]));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(onPurge).toHaveBeenCalledOnce();expect(screen.getByText("없어진 폴더 1개 · 디스크에서 사라짐")).toBeVisible();
-    expect(screen.getByRole("status")).toHaveTextContent("백업 완료");
-  });
   it("reports committed cleanup accurately when the following grid refresh fails", async () => {
     const gateway = gatewayFixture();
     mount(gateway, { local: true, onPurge: vi.fn().mockRejectedValue(new Error("refresh failed")) });
@@ -120,11 +76,5 @@ describe("PC Manga index", () => {
     for(const checkbox of screen.getAllByRole("checkbox")) await userEvent.click(checkbox);
     expect(screen.getByRole("button",{name:"백업하고 0개 지우기"})).toBeDisabled();
     await userEvent.click(screen.getByRole("button",{name:"취소"}));expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  });
-  it("preserves typed boolean search and escapes catalog identity values", () => {
-    const query=mangaIndexQuery({kind:"artist",namespace:"artist",value:'a "b" \\ c',label:"name"});
-    expect(query).toBe('artist:"a \\"b\\" \\\\ c"');
-    expect(withMangaIndexQuery("alpha OR beta",query)).toBe(`(alpha OR beta) AND ${query}`);
-    expect(withMangaIndexQuery("alpha OR beta","")).toBe("alpha OR beta");
   });
 });

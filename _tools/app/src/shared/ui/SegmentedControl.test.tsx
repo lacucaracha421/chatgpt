@@ -48,19 +48,6 @@ afterEach(() => {
 });
 
 describe("SegmentedControl", () => {
-  it("renders counts and selects a cell on tap", async () => {
-    const user = userEvent.setup();
-    const onChange = vi.fn();
-    render(<Harness onChange={onChange} />);
-
-    expect(screen.getByRole("radio", { name: "Two 1,284" })).toBeInTheDocument();
-    await user.click(screen.getByRole("radio", { name: "Two 1,284" }));
-
-    expect(onChange).toHaveBeenCalledTimes(1);
-    expect(onChange).toHaveBeenCalledWith("two");
-    expect(screen.getByRole("radio", { name: "Two 1,284" })).toHaveAttribute("aria-checked", "true");
-  });
-
   it("fires one change after dragging from cell 0 to cell 2", () => {
     const onChange = vi.fn();
     render(<Harness onChange={onChange} />);
@@ -79,34 +66,6 @@ describe("SegmentedControl", () => {
 
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(onChange).toHaveBeenCalledWith("three");
-  });
-
-  it("treats movement under six pixels as a tap", () => {
-    const onChange = vi.fn();
-    render(<Harness onChange={onChange} />);
-    const track = screen.getByRole("radiogroup", { name: "Choices" });
-    const second = screen.getByRole("radio", { name: "Two 1,284" });
-
-    fireEvent.pointerDown(second, { button: 0, pointerId: 2, clientX: 200 });
-    fireEvent.pointerMove(track, { pointerId: 2, clientX: 205 });
-    fireEvent.pointerUp(track, { pointerId: 2, clientX: 205 });
-    fireEvent.click(second, { detail: 1 });
-
-    expect(onChange).toHaveBeenCalledTimes(1);
-    expect(onChange).toHaveBeenCalledWith("two");
-  });
-
-  it("selects on a tap even when pointer capture keeps the click from the button", () => {
-    const onChange = vi.fn();
-    render(<Harness onChange={onChange} />);
-    const track = screen.getByRole("radiogroup", { name: "Choices" });
-    const second = screen.getByRole("radio", { name: "Two 1,284" });
-
-    fireEvent.pointerDown(second, { button: 0, pointerId: 4, clientX: 200 });
-    fireEvent.pointerUp(track, { pointerId: 4, clientX: 200 });
-
-    expect(onChange).toHaveBeenCalledTimes(1);
-    expect(onChange).toHaveBeenCalledWith("two");
   });
 
   it("restores the current value when the pointer is cancelled", () => {

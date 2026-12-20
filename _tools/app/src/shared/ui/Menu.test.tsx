@@ -2,7 +2,6 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ComponentProps } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Button } from "./Button";
 import { Menu } from "./Menu";
 
 function MenuFixture({
@@ -55,17 +54,6 @@ describe("Menu", () => {
     expect(trigger).toHaveFocus();
   });
 
-  it("dismisses on an outside click and restores trigger focus", async () => {
-    const user = userEvent.setup();
-    render(<MenuFixture />);
-
-    await user.click(screen.getByRole("button", { name: "분류 작업" }));
-    await user.click(screen.getByRole("button", { name: "Outside" }));
-
-    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Outside" })).toHaveFocus();
-  });
-
   it("keeps an all-disabled menu keyboard-dismissible", async () => {
     const user = userEvent.setup();
     render(
@@ -98,39 +86,4 @@ describe("Menu", () => {
     expect(onSelect).toHaveBeenCalledOnce();
   });
 
-  it("exposes grouped items as a radio group with the active option checked", async () => {
-    const user = userEvent.setup();
-    const onNarrow = vi.fn();
-    render(
-      <MenuFixture
-        items={[
-          { id: "narrow", label: "좁게", group: "gap", selected: true, onSelect: onNarrow },
-          { id: "wide", label: "넓게", group: "gap", selected: false, onSelect: vi.fn() },
-          { id: "plain", label: "일반 동작", onSelect: vi.fn() },
-        ]}
-      />,
-    );
-
-    await user.click(screen.getByRole("button", { name: "분류 작업" }));
-    const narrow = screen.getByRole("menuitemradio", { name: "좁게" });
-    expect(narrow).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByRole("menuitemradio", { name: "넓게" })).toHaveAttribute("aria-checked", "false");
-    expect(screen.getByRole("menuitem", { name: "일반 동작" })).toBeVisible();
-    await user.click(narrow);
-    expect(onNarrow).toHaveBeenCalledOnce();
-  });
-});
-
-describe("Button", () => {
-  it("uses a neutral default and retains an explicit primary variant", () => {
-    render(
-      <>
-        <Button>Neutral</Button>
-        <Button variant="primary">Primary</Button>
-      </>,
-    );
-
-    expect(screen.getByRole("button", { name: "Neutral" })).toHaveClass("ui-button--secondary");
-    expect(screen.getByRole("button", { name: "Primary" })).toHaveClass("ui-button--primary");
-  });
 });

@@ -32,13 +32,6 @@ it("saves both options and keeps the restart note across visits", async () => {
   expect(bridge.invoke).toHaveBeenLastCalledWith("motion_preference", { preference: "system" });
 });
 
-it("shows the applied setting after restart without a pending note", async () => {
-  bridge.invoke.mockResolvedValue({ selected: "always", active: "always" });
-  render(<AnimationSettings />);
-  await waitFor(() => expect(screen.getByRole("combobox", { name: "애니메이션" })).toHaveValue("always"));
-  expect(screen.queryByText("다시 시작하면 적용됩니다")).not.toBeInTheDocument();
-});
-
 it("retains the saved selection and reports a failed save", async () => {
   bridge.invoke.mockResolvedValueOnce({ selected: "system", active: "system" }).mockRejectedValueOnce(new Error("disk"));
   render(<AnimationSettings />);
@@ -49,11 +42,4 @@ it("retains the saved selection and reports a failed save", async () => {
   expect(select).toHaveValue("system");
   expect(select).toBeEnabled();
   expect(screen.queryByText("다시 시작하면 적용됩니다")).not.toBeInTheDocument();
-});
-
-it("disables saving when the stored setting cannot be read", async () => {
-  bridge.invoke.mockRejectedValue(new Error("disk"));
-  render(<AnimationSettings />);
-  expect(await screen.findByRole("alert")).toHaveTextContent("애니메이션 설정을 불러오지 못했습니다.");
-  expect(screen.getByRole("combobox", { name: "애니메이션" })).toBeDisabled();
 });

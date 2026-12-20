@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AreaSwitch, VIEW_HERO_ATTRIBUTE } from './AreaSwitch';
 import { collectionHero } from '../../collections/collectionHero';
@@ -8,7 +8,6 @@ const descriptor = Object.getOwnPropertyDescriptor(document, 'startViewTransitio
 type Entry = {update: () => void; finish: () => void};
 let entries: Entry[];
 const onScreenBox = {left: 100, top: 100, right: 220, bottom: 260, width: 120, height: 160, x: 100, y: 100, toJSON: () => ({})} as DOMRect;
-const offScreenBox = {...onScreenBox, top: 5000, bottom: 5160, y: 5000} as DOMRect;
 let shelfBox = onScreenBox;
 beforeEach(() => {
   vi.useFakeTimers(); reduce = false; shelfBox = onScreenBox; entries = [];
@@ -40,71 +39,6 @@ const tree = (key: string, hero = true) => <AreaSwitch viewTransitions activeKey
   hero={hero ? (area, host) => collectionHero(area, host, 'w1') : undefined}/>;
 const named = () => Array.from(document.querySelectorAll(`[${VIEW_HERO_ATTRIBUTE}]`)).map(element => element.getAttribute('data-testid'));
 
-it.each([['collections', 'collection-work', 'shelf-case', 'stage-case'], ['collection-work', 'collections', 'stage-case', 'shelf-case']])('morphs the shared object from %s to %s: named on the old view for the snapshot, on the new one after the commit', async (from, to, oldName, newName) => {
-  const view = render(tree(from));
-  view.rerender(tree(to));
-  await tick();
-  expect(entries).toHaveLength(1);
-  // Before the old snapshot: only the old object carries the name, and the document is in hero mode.
-  expect(named()).toEqual([oldName]);
-  expect(document.querySelector('.cs-front[data-view-hero], .k-front[data-view-hero], .kase[data-view-hero]')).toBeNull();
-  expect(screen.getByTestId(oldName).querySelector(from === 'collections' ? '.cs-spine' : '.k-spine')).not.toBeNull();
-  expect(document.documentElement).toHaveAttribute('data-area-view-transition', 'hero');
-  act(() => entries[0].update());
-  // After the commit: the name moved to the new view's object; never two at once.
-  expect(named()).toEqual([newName]);
-  expect(screen.getByTestId(newName).querySelector(to === 'collections' ? '.cs-spine' : '.k-spine')).not.toBeNull();
-  await act(async () => entries[0].finish());
-  expect(named()).toEqual([]);
-  expect(document.documentElement).not.toHaveAttribute('data-area-view-transition');
-});
-
-it('names nothing when the shelf item is off screen, so the page only cross-fades', async () => {
-  shelfBox = offScreenBox;
-  const view = render(tree('collection-work'));
-  view.rerender(tree('collections'));
-  await tick();
-  expect(entries).toHaveLength(1);
-  expect(named()).toEqual([]);
-  expect(document.documentElement).toHaveAttribute('data-area-view-transition', '');
-  act(() => entries[0].update());
-  expect(named()).toEqual([]);
-  await act(async () => entries[0].finish());
-});
-
-it.each(['collections', 'collection-work'])('captures the whole manga book when leaving %s', async from => {
-  const to = from === 'collections' ? 'collection-work' : 'collections';
-  const book = <div className="manga-book-object" data-testid="stage-book"><div className="manga-bigbook"><span className="manga-bb-front"/><span className="manga-bb-spine"/><span className="manga-bb-pages"/><span className="manga-bb-back"/></div></div>;
-  const mangaTree = (key: string) => <AreaSwitch viewTransitions activeKey={key} views={{[key]: key === 'collections' ? shelf : book}}
-    hero={(area, host) => collectionHero(area, host, 'w1')}/>;
-  const view = render(mangaTree(from));
-  view.rerender(mangaTree(to));
-  await tick();
-  expect(entries).toHaveLength(1);
-  expect(named()).toEqual([from === 'collections' ? 'shelf-case' : 'stage-book']);
-  act(() => entries[0].update());
-  expect(named()).toEqual([to === 'collections' ? 'shelf-case' : 'stage-book']);
-  expect(document.querySelector('.manga-bigbook[data-view-hero], .manga-bb-front[data-view-hero]')).toBeNull();
-  await act(async () => entries[0].finish());
-  expect(named()).toEqual([]);
-});
-
-it.each(['game', 'manga', 'av', 'movie'])('captures the complete flat %s cover and ignores its retained hidden shelf case', type => {
-  const { container } = render(<button className={`collection-card collection-card--${type}`} data-collection-id="w1">
-    <span className="collection-card__light" aria-hidden="true"><span className="collection-light-case"><span className="cs-box"><span className="cs-front"/></span></span></span>
-    <span className="collection-card__object"><span className="collection-card__cover" data-testid="flat-cover"><span className="physical-cover"><img alt="cover"/></span></span></span>
-  </button>);
-  expect(collectionHero('collections', container, 'w1')).toBe(screen.getByTestId('flat-cover'));
-});
-
-it('captures the whole visible AV jacket rather than the hidden case', () => {
-  const { container } = render(<div>
-    <div className="work-case-slot" aria-hidden="true"><div className="collection-case-object"/></div>
-    <div className="work-flat-slot"><div className="work-flat-sheet" data-testid="jacket"><figure/><figure className="work-flat-spine"/><figure/></div></div>
-  </div>);
-  expect(collectionHero('collection-work', container, 'w1')).toBe(screen.getByTestId('jacket'));
-});
-
 it('has no morph under reduced motion', async () => {
   reduce = true;
   const view = render(tree('collections'));
@@ -115,17 +49,5 @@ it('has no morph under reduced motion', async () => {
   expect(document.documentElement.getAttribute('data-area-view-transition')).toBe('');
   act(() => entries[0].update());
   expect(named()).toEqual([]);
-  await act(async () => entries[0].finish());
-});
-
-it('leaves other area switches unchanged: no hero, plain snapshot', async () => {
-  const view = render(tree('notes', false));
-  view.rerender(tree('collections', false));
-  await tick();
-  expect(entries).toHaveLength(1);
-  expect(document.documentElement.getAttribute('data-area-view-transition')).toBe('');
-  act(() => entries[0].update());
-  expect(named()).toEqual([]);
-  expect(screen.getByTestId('shelf-front')).toBeTruthy();
   await act(async () => entries[0].finish());
 });

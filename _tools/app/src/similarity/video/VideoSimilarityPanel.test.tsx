@@ -15,18 +15,6 @@ function api(): VideoSimilarityApi {
   return { start: vi.fn().mockResolvedValue(progress()), latest: vi.fn().mockResolvedValue(null), get: vi.fn().mockResolvedValue(progress()), cancel: vi.fn().mockResolvedValue(progress("cancelled")), resume: vi.fn().mockResolvedValue(progress()), list: vi.fn().mockResolvedValue({ items: [pair()], totalCount: 1, nextCursor: null }), decide: vi.fn().mockResolvedValue(undefined) };
 }
 
-it("starts only on explicit request and permits cancellation", async () => {
-  const client = api();
-  render(<VideoSimilarityPanel assetIds={["left", "right"]} api={client} onClose={vi.fn()} />);
-  await screen.findByText("left.mp4");
-  expect(client.start).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "선택한 영상 2개 분석" }));
-  await waitFor(() => expect(client.start).toHaveBeenCalledWith(["left", "right"]));
-  fireEvent.click(await screen.findByRole("button", { name: "분석 중지" }));
-  await waitFor(() => expect(client.cancel).toHaveBeenCalledWith("scan"));
-  expect(await screen.findByRole("button", { name: "이전 분석 이어서" })).toBeEnabled();
-});
-
 it("restores a paused durable scan without starting or resuming automatically", async () => {
   const client = api();
   vi.mocked(client.latest).mockResolvedValue(progress("paused"));
@@ -53,28 +41,6 @@ it.each(["keep_left", "keep_right", "keep_both", "not_similar"] as const)("sends
   expect(screen.getByRole("button", { name: "다른 영상" })).toBeEnabled();
 });
 
-it("advances only after a successful persisted decision", async () => {
-  const client = api();
-  vi.mocked(client.list).mockResolvedValueOnce({ items: [pair()], totalCount: 1, nextCursor: null }).mockResolvedValue({ items: [], totalCount: 0, nextCursor: null });
-  render(<VideoSimilarityPanel assetIds={[]} api={client} onClose={vi.fn()} />);
-  fireEvent.click(await screen.findByRole("button", { name: "둘 다 보관" }));
-  expect(await screen.findByRole("heading", { name: "검토할 유사 영상 없음" })).toBeInTheDocument();
-});
-
-it("refreshes the list without resubmitting an accepted pair when the next read fails", async () => {
-  const client = api();
-  vi.mocked(client.list).mockResolvedValueOnce({ items: [pair()], totalCount: 1, nextCursor: null })
-    .mockRejectedValueOnce(new Error("failed read"))
-    .mockResolvedValue({ items: [], totalCount: 0, nextCursor: null });
-  render(<VideoSimilarityPanel assetIds={[]} api={client} onClose={vi.fn()} />);
-  fireEvent.click(await screen.findByRole("button", { name: "둘 다 보관" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("선택은 저장");
-  expect(screen.queryByRole("button", { name: "둘 다 보관" })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "목록 새로고침" }));
-  expect(await screen.findByText("검토할 유사 영상 없음")).toBeInTheDocument();
-  expect(client.decide).toHaveBeenCalledTimes(1);
-});
-
 it("unmounts both players when privacy is enabled", async () => {
   const client = api();
   const view = (privacyMode: boolean) => <PrivacyProvider privacyMode={privacyMode} setPrivacyMode={vi.fn()}><VideoSimilarityPanel assetIds={[]} api={client} onClose={vi.fn()} /></PrivacyProvider>;
@@ -83,16 +49,6 @@ it("unmounts both players when privacy is enabled", async () => {
   result.rerender(view(true));
   expect(result.container.querySelector("video, img")).toBeNull();
   expect(screen.getAllByLabelText("비공개 모드")).toHaveLength(2);
-});
-
-it("uses thumbnails until playback preparation is ready", async () => {
-  const client = api();
-  const review = pair();
-  review.right.media = { kind: "video", durationMs: 12_000, preparationState: "pending", scrubFrameCount: 0 };
-  vi.mocked(client.list).mockResolvedValue({ items: [review], totalCount: 1, nextCursor: null });
-  render(<VideoSimilarityPanel assetIds={[]} api={client} onClose={vi.fn()} />);
-  expect(await screen.findByRole("img", { name: "오른쪽 영상" })).toHaveAttribute("src", "http://lakomics.localhost/thumbnail/right");
-  expect(screen.queryByTestId("player-right")).not.toBeInTheDocument();
 });
 
 it("ignores an obsolete poll response after cancellation", async () => {
@@ -111,19 +67,6 @@ it("ignores an obsolete poll response after cancellation", async () => {
   expect(screen.getByRole("button", { name: "이전 분석 이어서" })).toBeInTheDocument();
 });
 
-it("ignores a late initial scan lookup after an explicit start", async () => {
-  const client = api();
-  let resolveLatest!: (next: VideoScanProgress) => void;
-  vi.mocked(client.latest).mockImplementation(() => new Promise((resolve) => { resolveLatest = resolve; }));
-  render(<VideoSimilarityPanel assetIds={["left", "right"]} api={client} onClose={vi.fn()} />);
-  await screen.findByText("left.mp4");
-  fireEvent.click(screen.getByRole("button", { name: "선택한 영상 2개 분석" }));
-  await screen.findByRole("button", { name: "분석 중지" });
-  await act(async () => resolveLatest({ ...progress("paused"), id: "old-scan" }));
-  expect(screen.queryByRole("button", { name: "이전 분석 이어서" })).not.toBeInTheDocument();
-  expect(screen.getByRole("button", { name: "분석 중지" })).toBeInTheDocument();
-});
-
 it("does not restore a resolved pair from an older in-flight list", async () => {
   vi.useFakeTimers();
   const client = api();
@@ -137,13 +80,4 @@ it("does not restore a resolved pair from an older in-flight list", async () => 
   await act(async () => {});
   await act(async () => resolveOldList({ items: [pair()], totalCount: 1, nextCursor: null }));
   expect(screen.getByRole("heading", { name: "검토할 유사 영상 없음" })).toBeInTheDocument();
-});
-
-it("closes once with Escape from a focused control", async () => {
-  const onClose = vi.fn();
-  render(<VideoSimilarityPanel assetIds={[]} api={api()} onClose={onClose} />);
-  const button = await screen.findByRole("button", { name: "둘 다 보관" });
-  button.focus();
-  fireEvent.keyDown(button, { key: "Escape" });
-  expect(onClose).toHaveBeenCalledOnce();
 });

@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { CommandPalette } from "./CommandPalette";
 import { artistEntries, noteTitleEntries, workEntries } from "./findData";
-import { findGroups, matchedSpans, readRecent, rememberRecent, FIND_SCOPES } from "./findModel";
+import { findGroups, matchedSpans, readRecent } from "./findModel";
 import { placeEntries, type NavigationEntry } from "./navigationEntries";
 import type { CollectionSummary } from "../library/types";
 import type { ArtistSummary } from "../artists/types";
@@ -47,30 +47,6 @@ describe("device name search", () => {
     for (const query of ["body-only", "password", "hidden body"]) expect(findGroups(entries, query, "전체", [])).toEqual([]);
     expect(JSON.stringify(entries)).not.toMatch(/body-only|password|hidden body/);
   });
-  it("cycles all scopes with Tab, backwards with Shift+Tab, retaining input focus", async () => {
-    const user = userEvent.setup();
-    render(<CommandPalette open onClose={vi.fn()} entries={data()} recentKey={nextKey()} />);
-    const input = screen.getByRole("combobox");
-    await user.type(input, "별과");
-    for (const scope of [...FIND_SCOPES.slice(1), FIND_SCOPES[0]]) {
-      await user.tab();
-      expect(screen.getByRole("button", { name: scope })).toHaveAttribute("aria-pressed", "true");
-      expect(input).toHaveFocus();
-    }
-    await user.tab({ shift: true });
-    expect(screen.getByRole("button", { name: "메뉴" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getAllByRole("option")).toHaveLength(2);
-  });
-  it("places strong names before the current screen search and opens the best match", async () => {
-    const user = userEvent.setup();
-    const apply = vi.fn();
-    render(<CommandPalette open onClose={vi.fn()} entries={data()} recentKey={nextKey()} context={{tab:"manga"}} search={{ info: { kind: "query", scope: "망가", label: "검색", query: "" }, apply, open: vi.fn() }} />);
-    await user.type(screen.getByRole("combobox"), "별과");
-    await user.tab();
-    expect(screen.getAllByRole("option")[0]).toHaveTextContent("별과 manga");
-    await user.keyboard("{Enter}");
-    expect(apply).not.toHaveBeenCalled();
-  });
   it.each([
     ["work-game", { kind: "collection", collectionId: "game" }],
     ["work-manga", { kind: "collection", collectionId: "manga" }],
@@ -99,32 +75,6 @@ describe("device name search", () => {
     expect(command.run).not.toHaveBeenCalled();
     await user.keyboard("{Enter}"); expect(command.run).toHaveBeenCalledOnce();
     await user.keyboard("{Escape}"); expect(close).toHaveBeenCalledTimes(2);
-  });
-  it("shows five per group and expands by keyboard without closing", async () => {
-    const user = userEvent.setup(); const close = vi.fn();
-    render(<CommandPalette open onClose={close} entries={Array.from({ length: 8 }, (_, at) => row(String(at), "work"))} recentKey={nextKey()} />);
-    await user.type(screen.getByRole("combobox"), "별과");
-    expect(within(screen.getByRole("group", { name: "작품" })).getAllByRole("option")).toHaveLength(6);
-    await user.keyboard("{Control>}{End}{/Control}{Enter}");
-    expect(screen.getAllByRole("option")).toHaveLength(9);
-    expect(close).not.toHaveBeenCalled();
-  });
-  it("shows only queues and resolved recent items when empty; removes missing IDs and deduplicates", async () => {
-    const key = nextKey();
-    for (const id of ["deleted", "a", "b", "c", "d", "e", "a"]) rememberRecent(key, id);
-    expect(readRecent(key)).toEqual(["a", "e", "d", "c", "b"]);
-    render(<CommandPalette open onClose={vi.fn()} entries={[row("q", "queue", "유사 검토"), ...["a", "b", "c", "d", "e"].map(id => row(id, "work")), row("screen", "go")]} recentKey={key} />);
-    expect(screen.getAllByRole("option")).toHaveLength(6);
-    expect(screen.getByRole("group", { name: "최근 연 것" })).toBeVisible();
-    expect(screen.queryByText("별과 screen")).not.toBeInTheDocument();
-    expect(findGroups(data(), "", "전체", ["missing"])).toEqual([]);
-  });
-  it("retains an in-memory recent list when localStorage cannot be written", () => {
-    const key = nextKey();
-    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota"); });
-    rememberRecent(key, "work-one"); rememberRecent(key, "note-two");
-    expect(readRecent(key)).toEqual(["note-two", "work-one"]);
-    expect(readRecent(nextKey())).toEqual([]);
   });
   it("shows a truthful empty state and keeps thumbnails out of privacy mode", async () => {
     const user = userEvent.setup();

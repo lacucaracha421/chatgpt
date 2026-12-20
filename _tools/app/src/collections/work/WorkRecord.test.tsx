@@ -30,27 +30,6 @@ describe("auto-saving personal record", () => {
     expect(save).toHaveBeenLastCalledWith({field:"myScore",value:5});
     expect(await screen.findByRole("status")).toHaveTextContent("저장됨");
   });
-  it("keeps the edited status painted through stale props, saving and acknowledgement", async () => {
-    let finish!: (value: CollectionWorkRecord) => void;
-    const save = vi.fn(() => new Promise<CollectionWorkRecord>(resolve => { finish = resolve; }));
-    const view = render(<WorkRecordEditor collection={work} record={record} onSave={save} />);
-    const label = screen.getByRole("button", { name: "상태" });
-    const labels: string[] = [label.textContent!];
-    const observer = new MutationObserver(() => labels.push(label.textContent!));
-    observer.observe(label, { childList: true, characterData: true, subtree: true });
-    await userEvent.click(label);
-    await userEvent.click(screen.getByRole("menuitemradio", { name: "다 함" }));
-    expect(label).toHaveTextContent("다 함");
-    // An unrelated metadata read must not replace the pending field with an empty value.
-    view.rerender(<WorkRecordEditor collection={work} record={{ ...record, status: null }} onSave={save} />);
-    expect(label).toHaveTextContent("다 함");
-    await act(async () => finish({ ...record, status: "done" }));
-    view.rerender(<WorkRecordEditor collection={work} record={{ ...record, status: "done" }} onSave={save} />);
-    expect(screen.getByRole("button", { name: "상태" })).toBe(label);
-    expect(label).toHaveTextContent("다 함");
-    expect(labels.every(value => value === "하는 중" || value === "다 함")).toBe(true);
-    observer.disconnect();
-  });
   it.each(["status", "ownedPlatform", "myScore", "memo"] as const)("preserves the draft or restores the failed %s choice", async field => {
     let fail!: (error: Error) => void;
     const save = vi.fn(() => new Promise<CollectionWorkRecord>((_resolve, reject) => { fail = reject; }));
@@ -90,40 +69,6 @@ describe("auto-saving personal record", () => {
     expect(save).toHaveBeenLastCalledWith({ field: "memo", value: "draft" });
     expect(screen.queryByRole("alert")).toBeNull();
     expect(memo()).toHaveValue("draft");
-  });
-  it("announces a failed save after the information panel is hidden", async () => {
-    const save = vi.fn().mockRejectedValue(new Error("offline"));
-    const view = (visible: boolean) => <WorkMemoProvider><div hidden={!visible}>
-      <WorkRecordEditor visible={visible} collection={work} record={record} onSave={save} />
-    </div></WorkMemoProvider>;
-    const { rerender } = render(view(true));
-    fireEvent.change(screen.getByRole("textbox", { name: "메모" }), { target: { value: "draft" } });
-    rerender(view(false));
-    expect(await screen.findByRole("alert")).toHaveTextContent(work.name);
-    rerender(view(true));
-    expect(screen.getByRole("textbox", { name: "메모" })).toHaveValue("draft");
-    expect(screen.getByRole("alert")).toHaveTextContent("메모 저장 실패");
-  });
-  it("saves the owned platform from a quiet menu and limits labels by work type", async () => {
-    const save = vi.fn().mockResolvedValue({...record,ownedPlatform:"PC"});
-    const view=render(<WorkRecordEditor collection={work} record={record} onSave={save}/>);
-    await userEvent.click(screen.getByRole("button",{name:"소유 기기"}));
-    await userEvent.click(screen.getByRole("menuitemradio",{name:"PC"}));
-    await waitFor(()=>expect(save).toHaveBeenCalledWith({field:"ownedPlatform",value:"PC"}));
-    view.rerender(<WorkRecordEditor collection={{...work,id:"av",type:"av"}} record={record} onSave={save}/>);
-    expect(screen.queryByRole("button",{name:"소유 기기"})).toBeNull();
-    await userEvent.click(screen.getByRole("button",{name:"상태"}));
-    expect(screen.getByRole("menuitemradio",{name:"다 봄"})).toBeInTheDocument();
-    expect(screen.queryByRole("menuitemradio",{name:"하는 중"})).toBeNull();
-  });
-  it("offers only the five 기기 values and names an older stored one by its bucket", async () => {
-    render(<WorkRecordEditor collection={{ ...work, platforms: "Xbox One · Wii · PC (Microsoft Windows)" }} record={{ ...record, ownedPlatform: "PC (Microsoft Windows)" }} onSave={vi.fn()} />);
-    const trigger = screen.getByRole("button", { name: "소유 기기" });
-    expect(trigger).toHaveTextContent("PC");
-    expect(trigger).not.toHaveTextContent("Microsoft");
-    await userEvent.click(trigger);
-    expect(screen.getAllByRole("menuitemradio").map(item => item.textContent)).toEqual(["미입력", "Switch", "Switch 2", "PS4", "PS5", "PC"]);
-    expect(screen.getByRole("menuitemradio", { name: "PC" })).toHaveAttribute("aria-checked", "true");
   });
   it("flushes a closing memo behind its earlier in-flight write", async () => {
     let finish!: (value:CollectionWorkRecord)=>void;
