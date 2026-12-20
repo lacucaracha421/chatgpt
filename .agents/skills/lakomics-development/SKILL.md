@@ -45,7 +45,7 @@ Choose references from the [documentation map](../../../docs/README.md).
 - For Rust/Slint UI, use [lakomics-ui](../lakomics-ui/SKILL.md). For other clients, use [shared design rules](../../../DESIGN.md#12-foundation-pc-and-tablet) and the relevant client guide.
 - Substantial Works/Collection changes: `docs/agents/lakomics-works-handoff-v2.md`, `docs/agents/pc-design-reference.md`, `docs/agents/works-viewer-design.md`. Historical prototype HTML is not production code to copy.
 - Catalog operations: `docs/agents/catalog-troubleshooting.md`.
-- Windows (main development PC): `docs/operations/windows-desktop.md`; Linux: `docs/operations/linux-desktop.md`; backup and migration: `docs/operations/pc-migration.md`.
+- PC clients and Cloud API (Windows only) — [setup](../../../docs/operations/windows-desktop.md), [server tests](../../../server/lakomics-api/tests/README.md) and [PC migration](../../../docs/operations/pc-migration.md).
 - Pending work: `docs/roadmap/lakomics-backlog.md`. Intended work is not implemented behavior; dated acceptance covers only its recorded revision and inputs.
 
 ## Trace the requested behavior

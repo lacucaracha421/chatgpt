@@ -5,8 +5,8 @@ For offline Collections staging validation and projection comparison, see
 
 From `server/lakomics-api`, using the existing environment:
 
-```sh
-timeout 300 .venv/bin/python tools/poll_benchmark.py --runs 200 --warmup 20 --json /tmp/server-before.json
+```powershell
+.\.venv\Scripts\python.exe -X utf8 tools/poll_benchmark.py --runs 200 --warmup 20 --json "$env:TEMP/server-before.json"
 ```
 
 This starts an in-process FastAPI TestClient over generated data and an R2 stub.
@@ -30,14 +30,14 @@ successful timing. Bytes/request counts are deterministic for this fixture; timi
 include TestClient and server work without TLS/network/R2 and do not prove production
 latency. Keep data sizes, Python, machine and run parameters fixed across JSON files.
 
-`--keep /tmp/unique-benchmark-dir` reuses only an empty directory or this exact version's
+`--keep "$env:TEMP/unique-benchmark-dir"` reuses only an empty directory or this exact version's
 marked fixture; other existing data and symlinks are rejected **before SQLite opens**.
 A failed initial publication can leave an incomplete fixture; choose a new empty path
 rather than hand-writing a marker or pointing at a real database. Prefer the default
 disposable directory. The marker prevents accidental reuse, not malicious tampering.
 
-```sh
-.venv/bin/python -m unittest discover -s tools -p test_poll_benchmark.py -v
+```powershell
+.\.venv\Scripts\python.exe -X utf8 -m unittest discover -s tools -p test_poll_benchmark.py -v
 ```
 
 Tests cover safe roots, real schema/fixture population, route parameter names, status
@@ -53,9 +53,9 @@ instrumentation does not establish correlation with real device latency by itsel
 
 ## Tablet library routes (characters, summary, classifications, artists, revisit)
 
-```sh
-python tools/library_route_benchmark.py --reference HEAD --json /tmp/library-before.json   # source at a git revision
-python tools/library_route_benchmark.py --json /tmp/library-after.json                     # working tree
+```powershell
+python tools/library_route_benchmark.py --reference HEAD --json "$env:TEMP/library-before.json"   # source at a git revision
+python tools/library_route_benchmark.py --json "$env:TEMP/library-after.json"                     # working tree
 ```
 
 Loads the route functions from source onto a disposable synthetic database (10k

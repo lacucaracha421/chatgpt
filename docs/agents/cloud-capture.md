@@ -216,7 +216,7 @@ Source checkpoint — 2026-10-22 (`89603205`, `700dc3b5`): the desktop upload-pr
 The desktop Cloud Capture consumer:
 
 - requires Cloud sync to be enabled and an API base URL to be configured;
-- reads the Cloud API token through the platform credential interface: Windows Credential Manager or Linux Secret Service;
+- reads the Cloud API token through Windows Credential Manager;
 - downloads into `assets/.staging/remote-capture-<uuid>.<ext>`;
 - uses `BrowserExtension` as the ingestion source and reuses normal hashing, duplicate handling, thumbnails, and similarity review;
 - records local import state before remote ACK so a later run can retry ACK without re-downloading;

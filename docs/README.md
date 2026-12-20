@@ -5,7 +5,7 @@ Start with [AGENTS.md](../AGENTS.md) for permissions and working rules. Choose t
 | Client | Development entry | Evidence |
 | --- | --- | --- |
 | [Primary PC app (Rust/Slint)](adr/0040-rust-slint-primary-pc.md) | [Gallery instructions](../desktop/AGENTS.md), [feature locations](../.agents/skills/lakomics-development/SKILL.md#choose-the-pc-client), [Slint UI](../.agents/skills/lakomics-ui/SKILL.md) | [Focused checks](../desktop/README.md#choose-a-focused-check), [Windows releases](../desktop/README.md#windows-releases) |
-| Tauri maintenance and compatibility | [Tauri package](../_tools/app/README.md), [Windows](operations/windows-desktop.md#tauri-desktop), [Linux](operations/linux-desktop.md) | [Repository checks](agents/implementation.md#project-health-commands), [Linux Tauri runner](../_tools/app/scripts/native-check/README.md) |
+| Tauri maintenance and compatibility | [Tauri package](../_tools/app/README.md), [Windows](operations/windows-desktop.md#tauri-desktop) | [Repository checks](agents/implementation.md#project-health-commands) |
 | Android tablet | [Build and capabilities](../android/README.md), [mobile direction](agents/mobile.md), [consumption UX](agents/mobile-consumption-ux.md) | [Device checks](../android/tools/PERFORMANCE.md) |
 | Companion and server | [Collector rules](../extension-list/AGENTS.md), [Cloud Capture](agents/cloud-capture.md) | [Collector verification](../extension-list/README.md#verification), [local API](../server/lakomics-api/tools/PERFORMANCE.md) |
 
@@ -44,7 +44,7 @@ Research is scoped evidence or design input, not runtime activation or an execut
 
 Use [verification by scope](../AGENTS.md#verification) and [implementation checks](agents/implementation.md#project-health-commands). The repository suites omit the standalone Slint package. For shared backend changes, include affected gallery behavior. See [performance measurements](agents/implementation.md#how-to-measure) for the individual kits.
 
-Follow [Windows](operations/windows-desktop.md), [Linux](operations/linux-desktop.md) and [migration](operations/pc-migration.md) instructions for the selected client. Installed builds, deployments and production sync require separate evidence. A recovery record grants no permission to backfill or replace a catalog.
+Both PC clients and the [Cloud API](../server/lakomics-api/tests/README.md) target Windows only. Follow [Windows](operations/windows-desktop.md) and [migration](operations/pc-migration.md) instructions for the selected client. Installed builds, deployments and production sync require separate evidence. A recovery record grants no permission to backfill or replace a catalog.
 
 ### Specialist guides
 

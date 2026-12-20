@@ -3,7 +3,7 @@
 
 This guide covers `gallery-native`, the default [PC development target](../AGENTS.md#repository-map-and-compatibility). The [Windows pilot results](../docs/roadmap/shared-native-ui.md#windows-pilot-results) describe earlier measurements. Follow the [component instructions](AGENTS.md) for Windows releases.
 
-The gallery has its own Cargo package. The window starts at 1280 × 800 and can shrink to 960 × 600. Automated comparisons still use 1280 × 800. The gallery uses generated media by default. An explicit library path opens a read-only session by default. The optional `home-account` feature reuses the desktop backend for Home, Notes and Assets. Optional editors can write to the library. Follow the [data rules](../AGENTS.md#data-credentials-and-user-work).
+The gallery targets Windows only and has its own Cargo package. The window starts at 1280 × 800 and can shrink to 960 × 600. Automated comparisons still use 1280 × 800. The gallery uses generated media by default. An explicit library path opens a read-only session by default. The optional `home-account` feature reuses the desktop backend for Home, Notes and Assets. Optional editors can write to the library. Follow the [data rules](../AGENTS.md#data-credentials-and-user-work).
 
 ## Choose a focused check
 
@@ -375,8 +375,7 @@ Flat mode reads the front cover alone. The detail viewer renders the
 artwork at full resolution on demand.
 
 The cache stores unencrypted RGBA previews, including AV, outside the library
-under `%LOCALAPPDATA%\Lakomics\CollectionPreviews` on Windows or
-`$XDG_CACHE_HOME/Lakomics/CollectionPreviews` (default `~/.cache`) on Linux.
+under `%LOCALAPPDATA%\Lakomics\CollectionPreviews`.
 Privacy mode hides works but leaves the files on disk. Reopening Collections
 refreshes the catalog. Previews are reused only when print metadata and
 source paths, sizes and modification times match. Removed titles may leave

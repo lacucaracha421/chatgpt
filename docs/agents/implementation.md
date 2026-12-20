@@ -42,7 +42,7 @@ Apply the [no-flash rule](../../DESIGN.md#no-flash-on-change) in the affected re
 - Show skeletons only on first load. Use [StableImage](../../_tools/app/src/shared/ui/StableImage.tsx) to display the element that decoded the new image. WebKitGTK can flash when a visible element switches to a preloaded `lakomics://` URL. Inline visibility keeps the loading slot hidden even when component classes override `hidden`. Hold the last good frame during video seeks.
 - Keep folder changes on PC immediate once ready. For filters and searches, preserve the [shared transitions](../../_tools/app/src/shared/motion/viewSwap.ts) where specified. Follow the [motion rules](../../DESIGN.md#10-motion과-성능) for the tablet folder fade. A transition must preserve visible content until the replacement is ready. Respect reduced motion.
 - `src/shared/noFlash.test.ts` ratchets the patterns that caused past flashes (resets to empty, `<img hidden>`); a new occurrence fails. A deliberate reset (a different screen's first load, unmount) carries a `no-flash-ok: <reason>` comment on the same line. Lower the baseline with `UPDATE_NOFLASH_BASELINE=1` when a count goes down.
-- Inspect transitions in the affected client. Slint renders its own views. Tauri uses WebView2 on Windows and WebKitGTK on Linux. Browser and jsdom checks can miss native flashes.
+- Inspect transitions in the affected client. Slint renders its own views. Tauri uses WebView2 on Windows. Browser and jsdom checks can miss native flashes.
 
 ## Module 설계
 
@@ -103,27 +103,16 @@ Keep coverage for real risks such as data loss, recovery, sync conflicts, creden
 
 For Rust/Slint, choose a [focused gallery check](../../desktop/README.md#choose-a-focused-check) in `desktop/`. The commands below run from the repository root and omit `gallery-native`. For shared changes, follow [verification](../../AGENTS.md#verification) for both scopes.
 
-| Scope | Windows (PowerShell 7.2+) | Linux (Bash and GNU coreutils) |
-| --- | --- | --- |
-| Targeted Rust in `src-tauri` | `pwsh -NoProfile -File scripts/cargo-test.ps1 -- <filter>` | `bash scripts/cargo-test.sh -- <filter>` |
-| Full project | `pwsh -NoProfile -File scripts/check-project.ps1` | `bash scripts/check-project.sh` |
+| Scope | Windows (PowerShell 7.2+) |
+| --- | --- |
+| Targeted Rust in `src-tauri` | `pwsh -NoProfile -File scripts/cargo-test.ps1 -- <filter>` |
+| Full project | `pwsh -NoProfile -File scripts/check-project.ps1` |
 
-The targeted wrappers check concurrent processes, report lock waits and slow tests, and enforce a timeout. Pass multiple filters after `-- --`. See `AGENTS.md` for the worker target directory and verification cadence.
+The targeted wrapper checks concurrent processes, reports lock waits and slow tests, and enforces a timeout. Pass multiple filters after `-- --`. See `AGENTS.md` for the worker target directory and verification cadence.
 
-The full runners check [Korean PC copy](../../desktop/check-ui-copy.mjs) and run Tauri frontend and tablet Vitest, both TypeScript checks, workspace Rust library tests, server discovery, performance kit tests and collector tests. They continue after a failed suite, print exit codes and durations, and return a nonzero exit code on failure. Logs are in the printed directory. On Windows the full runner keeps stdout and stderr separately in the ignored `.tmp/check-project/` directory. Targeted Rust logs go to `.tmp/cargo-test/`. Linux uses the system temporary directory. In PowerShell 7, `./scripts/check-project.ps1 -Suite ui-copy,perf,collector` selects only those groups. A subset provides evidence only for those groups.
+The full runner checks [Korean PC copy](../../desktop/check-ui-copy.mjs) and runs Tauri frontend and tablet Vitest, both TypeScript checks, workspace Rust library tests, [server discovery](../../server/lakomics-api/tests/README.md), performance kit tests and collector tests. It continues after a failed suite, prints exit codes and durations, and returns a nonzero exit code on failure. It keeps stdout and stderr separately under `.tmp/check-project/`. Targeted Rust logs go to `.tmp/cargo-test/`. In PowerShell 7, `./scripts/check-project.ps1 -Suite ui-copy,perf,collector` selects only those groups. A subset provides evidence only for those groups.
 
-The default timeout is 900 seconds per group (`CHECK_TIMEOUT_SECONDS`). Both runners warn below 20 GiB free and default to two Cargo jobs. Set `SERVER_PYTHON` to override the server interpreter under `server/lakomics-api/.venv` (`Scripts/python.exe` on Windows, `bin/python` on Linux). They use installed dependencies and the working tree, including current edits. Native UI, device and production checks need separate evidence.
-
-Run `bash scripts/clean-build-caches.sh` to preview reclaimable Rust build caches;
-add `--apply` only with explicit approval to delete the listed directories. It accepts only the
-app's `target/debug/incremental`, side directories under that `target` other than
-`debug` and `release`, and incremental directories under
-`~/.cache/lakomics-native-check/target`. Side and native-check directories must have
-no entries modified in the last seven days. It reports disk usage, rejects symlinked
-or mounted trees and trees containing protected outputs, and refuses to run if
-Cargo or rustc is visible in the process table. Keep builds stopped for the entire
-cleanup; do not run it in a process namespace that hides other builds. It preserves
-libraries, Git data, node_modules, keystores, APKs, and the main debug/release outputs.
+The default timeout is 900 seconds per group (`CHECK_TIMEOUT_SECONDS`). Both scripts warn below 20 GiB free and default to two Cargo jobs. Set `SERVER_PYTHON` to override `server/lakomics-api/.venv/Scripts/python.exe`. The scripts use installed dependencies and the working tree, including current edits. Native UI, device and production checks need separate evidence.
 
 ## Performance work
 
@@ -137,29 +126,26 @@ libraries, Git data, node_modules, keystores, APKs, and the main debug/release o
 
 For Rust/Slint, use the gallery's [scroll and paging benchmark](../../desktop/README.md#check-wheel-motion-and-continuous-paging), [visible step sampling](../../desktop/README.md#sample-visible-scroll-steps) or [memory comparison](../../desktop/README.md#compare-private-memory) as relevant.
 
-For Linux Tauri, React, Android and server work, use the [performance kit commands and metric definitions](../../_tools/app/scripts/native-check/README.md#one-command-per-kit), with the detailed [PC render kit](../../_tools/app/scripts/perf/README.md), [tablet/device kit](../../android/tools/PERFORMANCE.md) and [local API kit](../../server/lakomics-api/tools/PERFORMANCE.md).
-From the repository root:
+Use the [PC render kit](../../_tools/app/scripts/perf/README.md), [tablet/device kit](../../android/tools/PERFORMANCE.md) and [local API kit](../../server/lakomics-api/tools/PERFORMANCE.md). Run these PowerShell commands from the repository root.
 
-```sh
-# Real Linux Tauri window: controller-provided binary + disposable fixture required.
-node _tools/app/scripts/native-check/run.mjs --perf _tools/app/scripts/native-check/scenarios/perf-all.json /tmp/native-perf
-# React desktop deterministic work counts and diagnostic React timing.
-(cd _tools/app && node scripts/perf/run.mjs --out /tmp/pc-perf.json)
-# Tablet jsdom counts; device adb collection is documented in android/tools/PERFORMANCE.md.
-(cd _tools/app && npm run mobile:test -- --maxWorkers=2 --reporter=verbose mobile-client/perf.test.ts mobile-client/Collections.perf.test.tsx mobile-client/thumbnailWarm.perf.test.ts)
-# Local synthetic server instance only; never a production target.
-(cd server/lakomics-api && timeout 300 .venv/bin/python tools/poll_benchmark.py --runs 200 --json /tmp/server-perf.json)
+```powershell
+Push-Location -LiteralPath _tools/app
+try {
+    node scripts/perf/run.mjs --out "$env:TEMP/pc-perf.json"
+    npm.cmd run mobile:test -- --maxWorkers=2 --reporter=verbose mobile-client/perf.test.ts mobile-client/Collections.perf.test.tsx mobile-client/thumbnailWarm.perf.test.ts
+} finally { Pop-Location }
+Push-Location -LiteralPath server/lakomics-api
+try {
+    .\.venv\Scripts\python.exe -X utf8 tools/poll_benchmark.py --runs 200 --json "$env:TEMP/server-perf.json"
+} finally { Pop-Location }
 ```
 
-The Linux native kit requires Linux. For a Windows release session follow the [Windows setup and cleanup steps](../../_tools/app/scripts/perf/README.md#windows-session-release-app-on-the-main-pc) for the opt-in timing log and WebView2 DevTools. In a second PowerShell session in `_tools/app/`, run `node scripts/perf/windows-session.mjs --seconds 30 --cpu-profile --scroll`.
+For a Windows release session follow the [Windows setup and cleanup steps](../../_tools/app/scripts/perf/README.md#windows-session-release-app-on-the-main-pc) for the opt-in timing log and WebView2 DevTools. In a second PowerShell session in `_tools/app/`, run `node scripts/perf/windows-session.mjs --seconds 30 --cpu-profile --scroll`.
 
-Native output is `perf.json` + `perf.md` (interaction/settle durations, motion rAF p50/p95
-and jank, supported long tasks/heap, sampled process CPU/RSS). Native and PC commands
-accept `--baseline <previous-json>` for descriptive deltas. PC/tablet counters describe
+The React render kit accepts `--baseline <previous-json>` for descriptive deltas. PC/tablet counters describe
 mocked render/request/bridge work; Android logs measure media operation phases and DOM
 commit; server bytes/request counts accompany in-process median/p95. None substitutes
 for latency on the target platform. Unsupported measurements are not zero, failed
 scenarios are not wins, and timing alone is not a gate. Match fixture, build, display,
 cache and power conditions, show that the chosen count tracks native latency, then
-add only justified tighten-only thresholds. Native Notes currently uses an in-memory
-measurement fixture because the private D-Bus deliberately blocks the personal keyring.
+add only justified tighten-only thresholds.

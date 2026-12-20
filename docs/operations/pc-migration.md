@@ -1,7 +1,6 @@
 # Lakomics PC migration and recovery
 
-Reconciled 2026-10-22 at `2e8db984`. This guide covers Windows/Linux portability
-and recovery boundaries, not a newly verified restore procedure.
+Reconciled 2026-10-22 at `2e8db984`. The current migration target is Windows. The recovery notes below have not been verified in a new restore.
 
 ## What is portable
 
@@ -14,15 +13,12 @@ and recovery boundaries, not a newly verified restore procedure.
 ## Device-local setup
 
 Credentials, device identity and external paths are separate from shared library state.
-Re-enter secrets through application settings and the platform credential backend
-(Windows Credential Manager or the configured Linux backend). Reattach external
+Re-enter secrets through application settings and Windows Credential Manager. Reattach external
 manga/source folders and set their paths on the new machine. Keep tokens and keys
 out of Git and migration notes. Tailscale identity is configured on the new machine,
 not copied from the old device.
 
-Current checkout examples are `V:\chatgpt` on Windows and `/home/laku/chatgpt` on
-Linux. Follow the [Windows](windows-desktop.md) or [Linux](linux-desktop.md) guide
-for pinned tools and native prerequisites; run npm from `_tools/app/`.
+Follow the [Windows guide](windows-desktop.md) for the checkout, pinned tools and native prerequisites.
 
 ## Migration sequence
 
@@ -52,6 +48,5 @@ versions, device acceptance and production sync are separate evidence levels.
 For authorized development verification, follow the
 [server test guide](../../server/lakomics-api/tests/README.md), owning-package
 frontend checks and the repository-root Rust wrapper:
-`bash scripts/cargo-test.sh -- <filter>` or
-`pwsh -NoProfile -File scripts/cargo-test.ps1 -- <filter>` on Windows.
-Use `pwsh -NoProfile -File scripts/check-project.ps1` on Windows or `bash scripts/check-project.sh` on Linux for the full pre-commit check when required.
+`pwsh -NoProfile -File scripts/cargo-test.ps1 -- <filter>`.
+Use `pwsh -NoProfile -File scripts/check-project.ps1` for the full pre-commit check when required.

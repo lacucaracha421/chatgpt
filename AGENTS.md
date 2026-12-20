@@ -24,7 +24,7 @@ This is the shared entry point for Codex, Gemini and other hosts. Read the neare
 
 - [Rust/Slint is the primary Lakomics PC app](docs/adr/0040-rust-slint-primary-pc.md). Use `gallery-native` for PC features, performance, builds and launches. Maintain the Tauri client for existing features and compatibility. Honor explicit client and platform requests. Keep shared Rust services available to both.
 - For the gallery, read its [component instructions](desktop/AGENTS.md) and [guide](desktop/README.md). When reproducing an issue in an existing installation, identify the running executable or shortcut target and launch arguments. Build numbers change. If the observed client conflicts with the request, resolve the mismatch before editing.
-- Canonical checkouts: `V:\chatgpt` (Windows, Dev Drive) and `/home/laku/chatgpt` (Linux). Verify the working directory before host-specific commands.
+- The Windows checkout is `V:\chatgpt` (Dev Drive). Verify the working directory before host-specific commands.
 
   | Component | Path |
   | --- | --- |
@@ -39,13 +39,13 @@ This is the shared entry point for Codex, Gemini and other hosts. Read the neare
 
 - Run Cargo in the owning package or workspace above, npm in `_tools/app/`, and repository test wrappers at the checkout root. Root `app/` and `mobile/` are inactive. Use `extension-list/` for the collector.
 - Before editing, inspect the branch, staged/unstaged changes, and relevant untracked files. `main` is the integration baseline, not a substitute for current worktree state.
-- Support Windows and Linux: preserve portable paths, media protocols, filesystem behavior, and credential backends; report unavailable native verification explicitly.
+- Support Windows only for both PC clients and the Cloud API. Develop, verify and package them on Windows. Linux and WSL checks are retired. Keep Android and browser collector targets in scope for their own features. Preserve existing data and the shared client protocols.
 - PC is canonical for design. Design each shared screen on PC first and bring the tablet along in the same round under `DESIGN.md` §12. Share display rules and behavior across Slint and React. Reuse basic parts and screen components within the same UI framework. Limit tablet differences to touch targets, portrait layout and gestures. Apply this per screen as its design settles.
 - Preserve the current framework, custom UI, and package manager. Ordinary work does not authorize Next.js, shadcn, Vercel hosting, AI SDK, new persistence, or another browser runtime; the existing Vercel AI Gateway integration is not approval to adopt that stack.
 
 ## Data, credentials, and user work
 
-- Active production library: `C:\laku\New_lakomics_assets` (Windows) and `/home/laku/MEGA 다운로드/before-linux-backup/New_lakomics_assets` (Linux; active despite the `before-linux-backup` name). Never infer another library from old exports, fixtures, desktop folders, or modification times; other library paths need explicit task scope.
+- Active production library: `C:\laku\New_lakomics_assets` (Windows). Treat former Linux libraries and backups as out of scope. Never infer another library from old exports, fixtures, desktop folders, or modification times; other library paths need explicit task scope.
 - Necessary read-only audits of the active library are allowed. Migration, indexing, metadata updates, file moves, and any other writes need separate explicit approval.
 - Resolve the configured library at runtime; never branch application behavior on the machine-specific production path.
 - Never rerun the completed full Cloud Library backfill or replace the catalog database to verify a change. Recovery operations need separate approval.

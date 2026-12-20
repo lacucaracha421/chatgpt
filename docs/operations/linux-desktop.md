@@ -1,6 +1,6 @@
-# Linux desktop bring-up
+# Linux desktop bring-up (archived)
 
-This guide covers Tauri on Linux. For the [Rust/Slint gallery](../../desktop/README.md), check platform support in the affected code and report Linux verification separately. Windows release scripts and WebKitGTK results give no evidence of Slint behavior on Linux.
+Linux support ended for both PC clients and the Cloud API. The following historical procedures do not apply to current builds, acceptance or production data. Follow the [Windows guide](windows-desktop.md).
 
 The canonical Linux checkout is `/home/laku/chatgpt`. Start at the repository root, verify the checkout and use the installed dependencies. Reserve `npm ci` for authorized setup. Choose the command for the task.
 

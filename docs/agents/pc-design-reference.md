@@ -196,7 +196,7 @@ Follow the [Home layout](../../DESIGN.md#home-accepted-2026-10-02) for the month
 
 ## 12. Responsive and desktop constraints
 
-Lakomics supports Windows and Linux; windows may be narrow or use non-integer DPR.
+On Windows, app windows may be narrow or use non-integer DPR.
 
 - Check practical narrow sizes such as ~800×640 besides the normal desktop viewport.
 - Avoid horizontal overflow from title/window controls; clamp floating panels and allow internal scroll.

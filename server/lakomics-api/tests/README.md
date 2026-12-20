@@ -1,10 +1,16 @@
-# Server tests
+# Server tests on Windows
 
-Run from `server/lakomics-api` with the existing virtual environment:
+The Cloud API supports Windows only. Use a prepared Windows Python environment and a local volume that supports hard links and byte-range locking. Catalog writers take shared locks. Cleanup takes an exclusive lock and retains files in use for a later pass. Run tests against disposable fixtures.
 
-```sh
-PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m unittest discover -s tests -t .
+From the repository root in PowerShell 7.2 or later, run
+
+```powershell
+pwsh -NoProfile -File scripts/check-project.ps1 -Suite server
 ```
+
+The runner uses `server/lakomics-api/.venv/Scripts/python.exe` unless `SERVER_PYTHON` is set. For a focused check in `server/lakomics-api` use `.\.venv\Scripts\python.exe -X utf8 -B -m unittest tests.test_catalog_auto_prune`.
+
+Image tests use [Pillow](../requirements-image-thumbnails.txt). For video, set `LAKOMICS_FFMPEG` and `LAKOMICS_FFPROBE` to trusted absolute paths to the Windows executables. The server defaults to `ffmpeg.exe` and `ffprobe.exe` beside the Python interpreter. The test runner can also resolve them from PATH for its server check. Check skips before claiming codec coverage. Each encoder starts inside a Windows job that limits CPU time and memory and stops remaining tools when it exits.
 
 The default search regression tests use 100 synthetic Assets and 2,000 tag
 memberships in an in-memory database. They check the real suggestion SQL with
@@ -12,8 +18,12 @@ memberships in an in-memory database. They check the real suggestion SQL with
 without wall-clock assertions. The 100,000-Asset / 2-million-membership fixture
 and its timing bounds run only when explicitly enabled (including class setup):
 
-```sh
-LAKOMICS_PERF=1 PYTHONDONTWRITEBYTECODE=1 .venv/bin/python -m unittest tests.test_asset_search_performance -v
+```powershell
+$previousPerf = $env:LAKOMICS_PERF
+try {
+    $env:LAKOMICS_PERF = '1'
+    .\.venv\Scripts\python.exe -X utf8 -B -m unittest tests.test_asset_search_performance -v
+} finally { $env:LAKOMICS_PERF = $previousPerf }
 ```
 
 Keep this benchmark in a separate performance run on a consistent host; its
@@ -24,7 +34,7 @@ it does not skip the small query-plan and result contracts.
 manga-index test classes each collect their own behavior cases, so importing or
 inheriting the fixture does not repeat the bookmark mutation tests.
 
-## Restricted runner: TestClient can stall before reaching a route
+## Historical restricted runner: TestClient can stall before reaching a route
 
 On 2026-10-02, the Codex sandbox stalled on the first HTTP request in discovery.
 The same stall reproduced without FastAPI or application code:

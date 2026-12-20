@@ -1,7 +1,7 @@
 # Lakomics desktop
 
 Follow the repository [AGENTS.md](../AGENTS.md). This is the primary Rust/Slint
-PC app. Run Cargo here. Keep the shared backend in `../_tools/app/src-tauri/`.
+PC app. Develop, test and release it on Windows only. Run Cargo here. Keep the shared backend in `../_tools/app/src-tauri/`.
 
 - Use one `target/` for development and the [focused checks](README.md#choose-a-focused-check).
   Keep experiments, logs and generated checks outside the source tree. Never

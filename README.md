@@ -9,11 +9,13 @@ through the Cloud API, and a browser collector saves media while browsing.
 
 | Component | What it is for | Platform | Documentation |
 | --- | --- | --- | --- |
-| [Primary PC app](docs/adr/0040-rust-slint-primary-pc.md) | Native gallery, viewer and PC workflows | Rust/Slint, Windows first | [Gallery guide](desktop/README.md) |
-| Tauri desktop | Existing features and compatibility | Windows and Linux, Tauri 2, React, Rust | [Tauri guide](_tools/app/README.md) |
+| [Primary PC app](docs/adr/0040-rust-slint-primary-pc.md) | Native gallery, viewer and PC workflows | Rust/Slint, Windows | [Gallery guide](desktop/README.md) |
+| Tauri desktop | Existing features and compatibility | Windows, Tauri 2, React, Rust | [Tauri guide](_tools/app/README.md) |
 | Android tablet | Browse shared media, change supported library and Collection data, read manga, and exchange files | Android; React frontend in a Java WebView shell | [Android guide](android/README.md) |
-| Cloud API | Serve shared library reads, authoritative changes, captures, releases, cards, and transfers | FastAPI server and object storage | [Cloud reference](docs/agents/cloud-capture.md) |
+| Cloud API | Serve shared library reads, authoritative changes, captures, releases, cards, and transfers | Windows, FastAPI and object storage | [Cloud reference](docs/agents/cloud-capture.md) |
 | Browser collector | Capture media, translate text/images, process YouTube subtitles, and insert library images into Arca Live posts | Chromium MV3; desktop browsers and supported Android extension browsers | [Lakomics Companion](extension-list/README.md) |
+
+Both PC clients and the [Cloud API](server/lakomics-api/tests/README.md) now target Windows only. Android tablet support continues.
 
 The desktop entries in the following inventory describe the Tauri client unless explicitly marked. Check the [gallery guide](desktop/README.md) and affected source for Rust/Slint coverage.
 
@@ -83,7 +85,7 @@ for imported Assets remains in use.
 - Inspect added, duplicate, similarity-review, and failure counts after import, and open an existing duplicate — PC-only.
 - Receive browser captures with source, creator, publication date, and chosen classification; cloud capture can accept media while the PC is off.
 - Explicitly re-save a previously deleted capture to revive it; automatic retries of an old capture do not revive it.
-- Export from the viewer or drag selected Assets to another application as copies on PC; Linux recipients have separate [acceptance limits](docs/operations/linux-desktop.md#linux-drag-out-follow-up-2026-09-09).
+- Export from the viewer or drag selected Assets to another application as copies on PC.
 - Save an ordinary Asset's original to the gallery (Pictures/Movies/Download › Lakomics) or share it through the Android share sheet from the tablet viewer (원본 저장, 원본 공유).
 - Import legacy metadata from a chosen folder in Settings → Advanced (고급), or repeat the last folder import — PC-only.
 
@@ -447,7 +449,7 @@ contracts take precedence over historical summaries.
 
 Start PC work with the [Rust/Slint gallery](desktop/README.md). Its Cargo package lives in `desktop/`. Use the [focused gallery checks](desktop/README.md#choose-a-focused-check) for this client.
 
-For Tauri, see the [package guide](_tools/app/README.md), [Windows setup](docs/operations/windows-desktop.md) and [Linux setup](docs/operations/linux-desktop.md). Versions are pinned by [.node-version](.node-version), [package.json](_tools/app/package.json) and [rust-toolchain.toml](_tools/app/rust-toolchain.toml). After setup, run `npm run tauri -- dev` in `_tools/app/`.
+For Tauri, see the [package guide](_tools/app/README.md) and [Windows setup](docs/operations/windows-desktop.md). Versions are pinned by [.node-version](.node-version), [package.json](_tools/app/package.json) and [rust-toolchain.toml](_tools/app/rust-toolchain.toml). After setup, run `npm run tauri -- dev` in `_tools/app/`.
 
 The [repository checks](docs/agents/implementation.md#project-health-commands) cover the shared backend, React clients, server, performance tools and collector. The gallery has its own checks.
 
@@ -464,5 +466,4 @@ for repository workflow and production-library boundaries. Android uses its own
 - [PC responsibilities and tablet independence](docs/agents/pc-required-features.md)
 - [Backup and PC migration](docs/operations/pc-migration.md)
 - [Windows desktop operations](docs/operations/windows-desktop.md)
-- [Linux desktop operations and acceptance limits](docs/operations/linux-desktop.md)
 - [Completed and historical work](docs/roadmap/lakomics-completed.md)
