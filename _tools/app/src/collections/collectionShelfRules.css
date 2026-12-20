@@ -80,11 +80,12 @@
 [data-design="graphite"] .collection-list.collection-list--gallery {
   --gallery-gap: clamp(20px, 2vw, 36px);
   --gallery-inset: clamp(24px, 3vw, 56px);
+  --ledge-depth: 20px;
   grid-template-columns: repeat(var(--columns), var(--cell-width));
   justify-content: center;
   column-gap: var(--gallery-gap);
   row-gap: var(--space-6);
-  padding: 52px var(--gallery-inset) var(--space-6);
+  padding: var(--toolbar-height) var(--gallery-inset) var(--space-6);
   isolation: isolate;
 
   .collection-list__cell { display: flex; justify-content: center; }
@@ -104,15 +105,15 @@
   .collection-list__plank {
     display: block;
     height: 23px;
-    margin: calc(var(--case-height) - 10px) calc(var(--gallery-gap) * -.65) 0;
+    margin: calc(var(--case-height) - var(--ledge-depth) / 2) calc(var(--gallery-gap) * -.65) 0;
   }
   .collection-list__plank::before {
-    height: 20px;
+    height: var(--ledge-depth);
     background: linear-gradient(to bottom, transparent, var(--color-border) 95%);
     clip-path: polygon(12px 0, calc(100% - 12px) 0, 100% 100%, 0 100%);
   }
   .collection-list__plank::after {
-    top: 20px;
+    top: var(--ledge-depth);
     height: 4px;
     border-radius: 1px 1px 3px 3px;
     background: linear-gradient(to bottom, var(--color-border-strong), var(--color-control) 1px, var(--color-surface));
