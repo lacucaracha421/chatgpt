@@ -343,7 +343,7 @@ impl EmbeddedPlayer {
         if self.gl.is_none() {
             self.stop();
         }
-        const INVALID: &str = "로컬 MP4, MOV, WebM, MKV 동영상만 재생할 수 있어요.";
+        const INVALID: &str = "로컬 MP4, MOV, WebM, MKV 동영상만 재생할 수 있습니다.";
         if !local(path) {
             return Err(INVALID.into());
         }
@@ -366,7 +366,7 @@ impl EmbeddedPlayer {
         }
         self.player.set_mute(muted);
         if !self.player.load_file(&path) {
-            return Err("동영상을 열 수 없어요.".into());
+            return Err("동영상 열기 실패".into());
         }
         Ok(())
     }
@@ -495,7 +495,7 @@ impl EmbeddedPlayer {
                         .is_none()
                     {
                         self.stop();
-                        return Err("재생할 영상 트랙이 없어요.".into());
+                        return Err("재생할 영상 트랙 없음".into());
                     }
                     self.loaded = true;
                     self.audio = self
@@ -531,7 +531,7 @@ impl EmbeddedPlayer {
         bytes: &mut [u8],
     ) -> Result<(), String> {
         if self.gl.is_some() {
-            return Err("OpenGL 출력이 필요해요.".into());
+            return Err("OpenGL 출력 필요".into());
         }
         let len = stride
             .checked_mul(height as usize)

@@ -148,7 +148,7 @@ impl MpvApi {
         }
 
         let module = loaded.ok_or_else(|| {
-            "libmpv-2.dll을 찾을 수 없습니다. lite-play.exe와 같은 폴더에 libmpv-2.dll을 두세요."
+            "libmpv-2.dll을 찾을 수 없습니다. 실행 파일과 같은 폴더에 libmpv-2.dll이 있는지 확인하십시오."
                 .to_string()
         })?;
 

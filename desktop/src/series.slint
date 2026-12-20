@@ -1,3 +1,4 @@
+import { BusyDelay } from "busy.slint";
 import { Action } from "controls.slint";
 import { Graphite, SegmentTrack } from "graphite.slint";
 import { Organizer } from "organizer.slint";
@@ -252,16 +253,16 @@ export component SeriesMenu inherits Rectangle {
         if root.help: VerticalLayout {
             padding:16px; spacing:8px;
             Text {text:"시리즈 보기 범위"; font-size:Graphite.body; font-weight:600; color:Graphite.ink;}
-            for line in ["전체에는 시리즈와 하위 폴더의 이미지가 모두 보여요.",
-                "미정리에는 아직 캐릭터를 지정하거나 미등록에 넣지 않은 이미지가 보여요.",
-                "미등록에서는 이 시리즈와 각 그룹의 미등록에 넣은 이미지를 모아 볼 수 있어요."]: Text {
+            for line in ["전체 · 시리즈와 하위 폴더의 모든 이미지",
+                "미정리 · 캐릭터와 미등록 어디에도 속하지 않은 이미지",
+                "미등록 · 이 시리즈와 각 그룹의 미등록 이미지"]: Text {
                 text:line; wrap:word-wrap; font-size:Graphite.label; color:Graphite.secondary;
             }
         }
         for i in root.help ? 0 : root.rows: Action {
             x:6px; y:6px + i*34px; width:parent.width - 12px; height:34px;
             label:root.add ? (i==0 ? "캐릭터 만들기" : "그룹 만들기") :
-                i==0 ? "미정리 이미지 보기" : i==1 ? "자동 인식 결과 확인" + (SeriesHub.confirm-count < 0 ? "" : " · " + SeriesHub.number(SeriesHub.confirm-count)) :
+                i==0 ? "미정리 이미지 보기" : i==1 ? "자동 분류 확인" + (SeriesHub.confirm-count < 0 ? "" : " · " + SeriesHub.number(SeriesHub.confirm-count)) :
                 "새로 찾은 캐릭터 · " + SeriesHub.number(SeriesHub.proposal-count);
             enabled:root.add || i==0 || (i==1 ? SeriesHub.confirm-count!=0 : SeriesHub.proposal-count>0);
             icon-only:true;
@@ -583,6 +584,8 @@ export component SeriesShelf inherits Rectangle {
 }
 
 component ReferencePanel inherits Rectangle {
+    review-progress := BusyDelay { active: SeriesHub.reviewing; }
+    save-progress := BusyDelay { active: SeriesHub.saving; }
     in property <bool> person;
     callback back();
     callback shortcut(KeyEvent) -> EventResult;
@@ -627,8 +630,8 @@ component ReferencePanel inherits Rectangle {
         x:18px;y:root.has-run || root.pages ? 94px : 56px;width:parent.width - 36px;height:max(1px,parent.height - self.y - 94px);
         background:Graphite.bg;clip:true;border-radius:Graphite.frame-radius;
         if SeriesHub.reviewing || (root.count==0 && (!root.person || SeriesHub.photo.width==0)):Text {
-            text:SeriesHub.reviewing ? (root.person ? "인물 확인 중…" : "추천 이미지 고르는 중…") :
-                SeriesHub.problem!="" ? "" : "추천할 이미지가 없어요. 캐릭터 이미지를 더 지정한 뒤 다시 시도해 주세요.";
+            text:SeriesHub.reviewing ? (!review-progress.shown ? "" : root.person ? "인물 확인 중…" : "추천 이미지 고르는 중…") :
+                SeriesHub.problem!="" ? "" : "추천할 이미지가 없습니다. 캐릭터 이미지를 더 지정한 뒤 다시 시도하십시오.";
             color:Graphite.muted;vertical-alignment:center;horizontal-alignment:center;wrap:word-wrap;
         }
         if root.person && SeriesHub.photo.width>0:Rectangle {
@@ -713,11 +716,13 @@ component ReferencePanel inherits Rectangle {
             root.count==0 ? "" : "추천 "+root.count+"장   ·   "+SeriesHub.chosen+"장 선택   ·   최소 "+SeriesHub.minimum+"장";}
     SeriesButton {x:18px;y:parent.height - 50px;width:90px;label:"돌아가기";trigger=>{root.back();}shortcut(e)=>{root.shortcut(e)}}
     SeriesButton {x:parent.width - 155px;y:parent.height - 50px;width:136px;enabled:root.allowed;active:root.allowed;
-        label:SeriesHub.saving ? "저장 중…" : root.person ? (SeriesHub.origin=="manual" ? "캐릭터 등록" : "레퍼런스 저장") : SeriesHub.chosen+"장 적용";
+        label:save-progress.shown && SeriesHub.saving ? "저장 중…" : root.person ? (SeriesHub.origin=="manual" ? "캐릭터 등록" : "레퍼런스 저장") : SeriesHub.chosen+"장 적용";
         trigger=>{SeriesHub.submit(root.person ? (SeriesHub.origin=="manual" ? "reference-new" : "reference-bind") : "recommend",SeriesHub.target.id,"");}shortcut(e)=>{root.shortcut(e)}}
 }
 
 export component SeriesDialog inherits Rectangle {
+    tag-progress := BusyDelay { active: SeriesHub.tag-loading; }
+    save-progress := BusyDelay { active: SeriesHub.saving; }
     in property <bool> safe-only;
     callback privacy();
     callback finished();
@@ -850,7 +855,7 @@ export component SeriesDialog inherits Rectangle {
             visible:root.input; x:20px; y:root.op == "convert" ? 160px : 54px; width:parent.width - 40px; height:34px;
             border-radius:Graphite.control-radius; background:Graphite.bg; border-width:1px;
             border-color:field.has-focus ? Graphite.focus : Graphite.strong;
-            private property <string> hint:root.choosing ? "이름 검색" : root.op == "convert" ? "확인하려면 캐릭터 이름을 입력하세요" :
+            private property <string> hint:root.choosing ? "이름 검색" : root.op == "convert" ? "확인할 캐릭터 이름 입력" :
                 root.op == "description" ? "캐릭터 설명" : root.group || root.op == "group-create" ? "그룹 이름" : "캐릭터 이름";
             Text {visible:field.text == ""; x:10px; text:parent.hint; color:Graphite.muted; vertical-alignment:center;}
             field := TextInput {
@@ -882,7 +887,7 @@ export component SeriesDialog inherits Rectangle {
                 enabled:SeriesHub.editable && SeriesHub.hero.width>0;
                 trigger=>{root.send("hero","","");} shortcut(e)=>{root.handle(e)}}
             Rectangle {y:114px; height:1px; background:Graphite.border;}
-            for title[i] in ["자동 인식 결과 확인","새 캐릭터 제안"]: SeriesButton {
+            for title[i] in ["자동 분류 확인","새 캐릭터 제안"]: SeriesButton {
                 x:i*166px; y:124px; width:162px; label:title;
                 enabled:SeriesHub.editable;
                 trigger=>{root.dismiss();Organizer.open(i==0 ? "confirm" : "suggest",SeriesHub.series-key);}
@@ -954,7 +959,7 @@ export component SeriesDialog inherits Rectangle {
                     private property <int> count:tag-panel.total;
 
                     if area.count==0: Text {
-                        text:SeriesHub.tag-loading?"불러오는 중…":SeriesHub.problem!=""?"":area.removed?"연결을 끊은 태그가 없어요.":"연결된 자동 태그 이름이 없어요.";
+                        text:SeriesHub.tag-loading?(tag-progress.shown?"불러오는 중…":""):SeriesHub.problem!=""?"":area.removed?"연결을 끊은 태그 없음":"연결된 자동 태그 없음";
                         color:Graphite.muted;vertical-alignment:center; horizontal-alignment:center;
                     }
                     if SeriesHub.problem!="":SeriesButton {
@@ -975,7 +980,7 @@ export component SeriesDialog inherits Rectangle {
             if confirm:Rectangle {
                 private property <SeriesOption> tag:SeriesHub.linked-tags[SeriesHub.confirm-tag];
                 Text {x:0px;y:24px;height:38px;width:parent.width;text:parent.tag.name;color:Graphite.ink;overflow:elide;}
-                Text {x:0px;y:72px;height:62px;width:parent.width;wrap:word-wrap;text:"연결을 끊으면 대기 중인 추천 "+parent.tag.id+"장이 사라져요.\n확정된 분류는 유지돼요.";color:Graphite.secondary;}
+                Text {x:0px;y:72px;height:62px;width:parent.width;wrap:word-wrap;text:"연결을 끊으면 대기 중인 추천 "+parent.tag.id+"장이 사라집니다.\n확정된 분류는 유지됩니다.";color:Graphite.secondary;}
                 SeriesButton {x:parent.width - 206px;y:142px;width:90px;label:"취소";trigger=>{SeriesHub.tag-action("cancel",-1);}shortcut(e)=>{root.handle(e)}}
                 SeriesButton {x:parent.width - 110px;y:142px;width:110px;label:"연결 끊기";active:true;trigger=>{SeriesHub.tag-action("confirm",SeriesHub.confirm-tag);}shortcut(e)=>{root.handle(e)}}
             }
@@ -1004,7 +1009,7 @@ export component SeriesDialog inherits Rectangle {
                     }
                     if SeriesHub.refs.length == 0: Text {
                         color:Graphite.muted; vertical-alignment:center; font-size:Graphite.label;
-                        text:root.item.manual ? "이미지를 직접 지정하는 캐릭터예요." : "이미지를 선택한 뒤 레퍼런스에 추가할 수 있어요.";
+                        text:root.item.manual ? "이미지를 직접 지정하는 캐릭터입니다." : "이미지를 선택한 뒤 레퍼런스에 추가할 수 있습니다.";
                     }
                     for ref[i] in SeriesHub.refs: Rectangle {
                         x:i*68px - root.ref-offset; y:0px; width:60px; height:80px; clip:true;
@@ -1050,19 +1055,19 @@ export component SeriesDialog inherits Rectangle {
         if root.confirm: Text {
             x:20px; y:58px; width:parent.width - 40px; height:96px; wrap:word-wrap; overflow:elide;
             color:Graphite.ink; font-size:Graphite.body;
-            text:root.op == "register" ? "「" + SeriesHub.register-name + "」 폴더를 시리즈로 등록할까요?\n캐릭터와 그룹을 만들 수 있어요." :
-                root.op == "group-delete" ? "「" + root.item.name + "」 그룹을 해제할까요? 캐릭터는 유지돼요." :
-                root.op == "group-remove" ? "「" + root.item.name + "」 캐릭터를 그룹에서 뺄까요?" :
-                root.op == "reference-remove" ? "「" + root.item.name + "」의 " + (root.ref-index+1) + "번째 레퍼런스를 제거할까요?" :
+            text:root.op == "register" ? "「" + SeriesHub.register-name + "」 폴더를 시리즈로 등록합니다.\n등록 후 캐릭터와 그룹을 만들 수 있습니다." :
+                root.op == "group-delete" ? "「" + root.item.name + "」 그룹을 해제합니다. 캐릭터는 유지됩니다." :
+                root.op == "group-remove" ? "「" + root.item.name + "」 캐릭터를 그룹에서 뺍니다." :
+                root.op == "reference-remove" ? "「" + root.item.name + "」의 " + (root.ref-index+1) + "번째 레퍼런스를 제거합니다." :
                 root.op == "move" ? root.item.name + "   →   " + root.destination-name + "\n" + SeriesHub.summary :
-                root.op == "unregister" ? SeriesHub.name + "\n" + SeriesHub.summary + "\n이미지와 폴더는 유지돼요." : SeriesHub.summary;
+                root.op == "unregister" ? SeriesHub.name + "\n" + SeriesHub.summary + "\n이미지와 폴더는 유지됩니다." : SeriesHub.summary;
         }
         list := Rectangle {
             visible:root.choosing; x:20px; y:96px; width:parent.width - 40px; height:max(0px,parent.height - 190px); clip:true;
             TouchArea {
                 scroll-event(e)=>{root.scroll=clamp(root.scroll - e.delta-y,0px,max(0px,root.results.length*36px - self.height));return accept;}
                 if root.results.length == 0: Text {
-                    text:"선택할 항목이 없어요"; color:Graphite.muted; vertical-alignment:center; horizontal-alignment:center;
+                    text:"선택 가능한 항목 없음"; color:Graphite.muted; vertical-alignment:center; horizontal-alignment:center;
                 }
                 for i in max(0,min(root.results.length - floor(root.scroll/36px),ceil(list.height/36px)+1)): Rectangle {
                     private property <int> result-index:i + floor(root.scroll/36px);
@@ -1082,10 +1087,10 @@ export component SeriesDialog inherits Rectangle {
             x:20px; y:parent.height - 96px; width:parent.width - 40px; height:38px; vertical-alignment:center;
             wrap:word-wrap; overflow:elide; font-size:Graphite.label; color:SeriesHub.problem != "" ? Graphite.danger : Graphite.muted;
             text:SeriesHub.problem != "" ? SeriesHub.problem :
-                root.op == "group-create" ? "미등록만 있는 그룹을 만들어요. 캐릭터 설정에서 그룹에 넣을 수 있어요." :
-                root.op == "group" ? "캐릭터 설정에서 그룹에 넣거나 뺄 수 있어요." :
-                root.op == "manual" ? (root.group-id != "" ? SeriesHub.current.name + "   ·   " : "") + "선택한 이미지 " + SeriesHub.selection-count + "장으로 수동 캐릭터를 만들어요." :
-                root.op == "create" ? (root.group-id != "" ? SeriesHub.current.name : SeriesHub.name) + "에 캐릭터를 만들어요." :
+                root.op == "group-create" ? "미등록만 있는 그룹을 만듭니다. 캐릭터 설정에서 구성원을 추가할 수 있습니다." :
+                root.op == "group" ? "캐릭터 설정에서 그룹에 추가하거나 뺄 수 있습니다." :
+                root.op == "manual" ? (root.group-id != "" ? SeriesHub.current.name + "   ·   " : "") + "선택한 이미지 " + SeriesHub.selection-count + "장으로 수동 캐릭터를 만듭니다." :
+                root.op == "create" ? (root.group-id != "" ? SeriesHub.current.name : SeriesHub.name) + "에 캐릭터를 만듭니다." :
                 root.op == "convert" ? "캐릭터 이름   " + root.item.name : "";
         }
         SeriesButton {
@@ -1100,7 +1105,7 @@ export component SeriesDialog inherits Rectangle {
         if root.show-submit: SeriesButton {
             x:parent.width - 130px; y:parent.height - 52px; width:110px; height:34px;
             enabled:root.can-apply; active:root.can-apply;
-            label:SeriesHub.saving ? "저장 중…" : root.op=="manual" ? "수동 생성" : root.adding ? "만들기" : root.op == "register" ? "등록" :
+            label:save-progress.shown && SeriesHub.saving ? "저장 중…" : root.op=="manual" ? "수동 생성" : root.adding ? "만들기" : root.op == "register" ? "등록" :
                 root.op == "unregister" ? "등록 해제" : root.op == "group-delete" ? "해제" : root.op == "group-remove" ? "빼기" :
                 root.op == "reference-remove" ? "제거" : root.op == "move" ? "이동" : root.op == "convert" ? "전환" : "저장";
             trigger=>{root.apply();} shortcut(e)=>{root.handle(e)}

@@ -1,3 +1,4 @@
+import { BusyDelay } from "busy.slint";
 import { Action } from "controls.slint";
 import { Graphite } from "graphite.slint";
 
@@ -218,6 +219,7 @@ component Field inherits Rectangle {
 }
 
 component StyleSheet inherits Rectangle {
+    progress := BusyDelay { active: ArtistHub.style-busy || ArtistHub.ranking; label: ArtistHub.ranking ? "닮은 작가 계산 중…" : "추천 불러오는 중…"; }
     callback dismiss();
     callback shortcut(KeyEvent) -> EventResult;
     private property <int> page: ArtistHub.style-page;
@@ -251,7 +253,7 @@ component StyleSheet inherits Rectangle {
     }
     Rectangle {y:56px;height:1px;background:Graphite.border;}
     if !root.has-group: Text {
-        text:ArtistHub.style-busy ? "추천을 불러오는 중…" : ArtistHub.problem!="" ? ArtistHub.problem : ArtistHub.ranking ? "닮은 작가를 계산하는 중…" : "추천 이미지가 없습니다";
+        text:ArtistHub.problem!="" ? ArtistHub.problem : progress.active ? (progress.shown ? progress.message : "") : "추천 이미지 없음";
         color:ArtistHub.problem!="" ? Graphite.danger : Graphite.secondary;
         horizontal-alignment:center;vertical-alignment:center;
     }
@@ -339,7 +341,7 @@ component StyleSheet inherits Rectangle {
                 }
             }
             Text {x:0px;y:parent.height - 84px;height:34px;width:parent.width;vertical-alignment:center;
-                text:ArtistHub.problem!="" ? ArtistHub.problem : ArtistHub.style-busy ? "추천을 불러오는 중…" : ArtistHub.ranking ? "닮은 작가를 계산하는 중…" : "";
+                text:ArtistHub.problem!="" ? ArtistHub.problem : progress.shown ? progress.message : "";
                 color:ArtistHub.problem!="" ? Graphite.danger : Graphite.muted;overflow:elide;}
             if ArtistHub.editable: HorizontalLayout {
                 x:0px;y:parent.height - 42px;height:34px;spacing:5px;
@@ -358,7 +360,7 @@ component StyleSheet inherits Rectangle {
             border-radius:Graphite.dialog-radius;border-width:1px;border-color:Graphite.strong;
             TouchArea {}
             Text {x:18px;y:18px;height:76px;width:parent.width - 36px;color:Graphite.ink;wrap:word-wrap;overflow:elide;
-                text:root.current.name+" 작가를 퍼온 계정으로 표시할까요? 이 작가의 모든 추천에 영향을 줘요.";}
+                text:root.current.name+" 작가를 퍼온 계정으로 표시합니다. 이 작가의 모든 추천에 적용됩니다.";}
             Action {x:parent.width - 208px;y:110px;width:84px;height:34px;label:"취소";enabled:!ArtistHub.saving;
                 trigger=>{ArtistHub.style-confirm=false;} shortcut(e)=>{root.shortcut(e)}}
             Action {x:parent.width - 120px;y:110px;width:102px;height:34px;label:"표시";active:true;enabled:!ArtistHub.saving;
@@ -384,6 +386,8 @@ component StyleSheet inherits Rectangle {
 }
 
 export component ArtistDialog inherits Rectangle {
+    progress := BusyDelay { active: ArtistHub.exclusion-busy; }
+    save-progress := BusyDelay { active: ArtistHub.saving; }
     callback privacy();
     callback finished();
     private property <string> op: ArtistHub.dialog;
@@ -400,7 +404,7 @@ export component ArtistDialog inherits Rectangle {
     private property <bool> writable: ArtistHub.editable && !ArtistHub.saving;
     private property <string> heading: editing ? (ArtistHub.editable ? "작가 편집" : "작가 정보") :
         exclusions ? "작가에서 제외할 폴더" : op == "settings" ? "주요 작가 기준" : op == "source" ? "출처에서 작가 채우기" :
-        pairs ? "같은 작가일 수 있어요" : choosing ? "다른 작가와 합치기" :
+        pairs ? "같은 작가 후보" : choosing ? "다른 작가와 합치기" :
         op == "merge" ? "작가 합치기" : op == "repost" ? "퍼온 계정으로 표시" : "작가 숨기기";
     background: #00000080;
     function dismiss() { if !ArtistHub.saving {ArtistHub.close(); root.finished();} }
@@ -513,14 +517,14 @@ export component ArtistDialog inherits Rectangle {
                     trigger=>{root.dismiss(); ArtistHub.visit(row.id, "작가 미상 · " + row.name);} shortcut(e)=>{root.handle(e)} }
             }
             Text {x:0px; y:94px; width:parent.width; height:46px; color:Graphite.secondary; wrap:word-wrap;
-                text:"X 게시물 주소에서 읽은 핸들로 " + ArtistHub.fillable + "장의 작가를 연결할 수 있어요. 원본 파일은 그대로 유지돼요.";}
+                text:"X 게시물 주소에서 읽은 핸들로 " + ArtistHub.fillable + "장에 작가를 연결합니다. 원본 파일은 유지됩니다.";}
         }
         if root.op == "hide" || root.op == "repost" || root.op == "merge": Text {
             x:20px; y:56px; height:82px; width:parent.width - 40px;
             wrap:word-wrap; overflow:elide; color:Graphite.ink; font-size:Graphite.body;
-            text:root.op == "merge" ? ArtistHub.other.name + " (" + ArtistHub.other.count + "장) 작가를 " + root.target.name + " (" + root.target.count + "장) 작가로 합칠까요?" :
-                root.op == "hide" ? root.target.name + " 작가를 목록에서 숨길까요? 숨긴 작가에서 다시 표시할 수 있어요." :
-                root.target.name + " 작가를 퍼온 계정으로 표시할까요? 모든 닮은 작가 추천에서 제외돼요.";
+            text:root.op == "merge" ? ArtistHub.other.name + " (" + ArtistHub.other.count + "장) 작가를 " + root.target.name + " (" + root.target.count + "장) 작가로 합칩니다." :
+                root.op == "hide" ? root.target.name + " 작가를 목록에서 숨깁니다. 숨긴 작가 목록에서 다시 표시할 수 있습니다." :
+                root.target.name + " 작가를 퍼온 계정으로 표시하고 모든 닮은 작가 추천에서 제외합니다.";
         }
         if root.pairs: HorizontalLayout {
             x:20px;y:54px;width:parent.width - 40px;height:34px;spacing:3px;
@@ -537,7 +541,7 @@ export component ArtistDialog inherits Rectangle {
             x:20px; y:96px; width:parent.width - 40px; height:parent.height - self.y - 98px;
             TouchArea {scroll-event(e)=>{root.scroll=clamp(root.scroll - e.delta-y,0px,max(0px,root.count*root.stride - self.height)); return accept;}}
             if root.count == 0: Text {
-                text: root.exclusions ? (ArtistHub.exclusion-busy ? "폴더를 불러오는 중…" : "표시할 폴더가 없어요") : root.pairs ? "합칠 만한 작가가 없어요" : "선택할 작가가 없어요";
+                text: root.exclusions ? (ArtistHub.exclusion-busy ? (progress.shown ? "폴더 불러오는 중…" : "") : "표시할 폴더 없음") : root.pairs ? "합칠 작가 후보 없음" : "선택 가능한 작가 없음";
                 color: Graphite.muted; horizontal-alignment: center; vertical-alignment: center;
             }
             for i in max(0,min(root.count - floor(root.scroll/root.stride),ceil(self.height/root.stride)+1)): Rectangle {
@@ -567,14 +571,14 @@ export component ArtistDialog inherits Rectangle {
             }
         }
         Text {x:20px; y:parent.height - 94px; height:34px; width:parent.width - 40px; color:ArtistHub.problem != "" ? Graphite.danger : Graphite.muted;
-            text:ArtistHub.problem != "" ? ArtistHub.problem : root.op == "settings" ? "고정한 작가는 기준과 관계없이 맨 위에 표시돼요." :
-                root.exclusions ? "하위 폴더까지 작가 목록·작가 미상·추천에서 제외해요. 원본 파일은 유지돼요." : root.choosing ? root.target.name + " 작가로 합칠 대상 선택" : root.pairs ? "따로 두기를 선택한 작가 쌍은 다시 표시되지 않아요." : "";
+            text:ArtistHub.problem != "" ? ArtistHub.problem : root.op == "settings" ? "고정한 작가는 정렬 기준과 관계없이 맨 위에 표시됩니다." :
+                root.exclusions ? "하위 폴더까지 작가 목록, 작가 미상, 추천에서 제외합니다. 원본 파일은 유지됩니다." : root.choosing ? root.target.name + " 작가로 합칠 대상 선택" : root.pairs ? "따로 두기로 지정한 작가 쌍은 다시 표시되지 않습니다." : "";
             vertical-alignment:center; wrap:root.exclusions ? word-wrap : no-wrap; overflow:elide;}
         Action {x:parent.width - (root.listing || !ArtistHub.editable ? 102px : 226px); y:parent.height - 54px; width:82px; height:34px;
             label:root.listing || !ArtistHub.editable ? "닫기" : "취소"; busy:ArtistHub.saving; trigger=>{root.dismiss();} shortcut(e)=>{root.handle(e)}}
         if !root.listing && ArtistHub.editable: Action {
             x:parent.width - 138px; y:parent.height - 54px; width:118px; height:34px; active:true;
-            label:ArtistHub.saving ? "저장 중…" : root.op == "merge" ? "합치기" : root.op == "hide" ? "숨기기" :
+            label:save-progress.shown && ArtistHub.saving ? "저장 중…" : root.op == "merge" ? "합치기" : root.op == "hide" ? "숨기기" :
                 root.op == "source" ? ArtistHub.fillable + "장 채우기" : root.op == "repost" ? "표시" : "저장";
             enabled:root.writable && (!root.editing || (name.text != "" && name.text != root.target.name)) && (root.op != "source" || ArtistHub.fillable>0);
             trigger=>{root.apply();} shortcut(e)=>{root.handle(e)}

@@ -1,3 +1,4 @@
+import { BusyDelay } from "busy.slint";
 import { Graphite } from "graphite.slint";
 import { Action } from "controls.slint";
 import { ListView } from "std-widgets.slint";
@@ -88,6 +89,8 @@ component PromotionPhotos inherits Flickable {
 }
 
 export component PromotionDialog inherits Rectangle {
+    progress := BusyDelay { active: Promotion.busy && !Promotion.saving; }
+    save-progress := BusyDelay { active: Promotion.saving; }
     callback privacy();
     background:#0008;
     private property <string> group:Promotion.groups.length>0?Promotion.groups[Promotion.group-index]:"";
@@ -109,7 +112,7 @@ export component PromotionDialog inherits Rectangle {
         height:min(parent.height - 32px,Promotion.done?326px:600px);
         border-width:1px;border-color:Graphite.strong;border-radius:Graphite.dialog-radius;background:Graphite.panel;
         TouchArea {clicked=>{keys.focus();}scroll-event(_)=>{return accept;}}
-        Copy {x:20px;y:8px;height:40px;text:Promotion.done?"캐릭터를 만들었어요":"캐릭터로";font-size:Graphite.heading;color:Graphite.ink;font-weight:600;}
+        Copy {x:20px;y:8px;height:40px;text:Promotion.done?"캐릭터 생성 완료":"캐릭터로";font-size:Graphite.heading;color:Graphite.ink;font-weight:600;}
         if !Promotion.done:Rectangle {
             x:20px;y:52px;width:parent.width - 40px;height:parent.height - 146px;
             private property <length> field:(self.width - 12px)/2;
@@ -162,16 +165,16 @@ export component PromotionDialog inherits Rectangle {
         if Promotion.done:Rectangle {
             x:20px;y:52px;width:parent.width - 40px;height:parent.height - 144px;
             Copy {x:0px;y:0px;height:32px;width:parent.width;text:Promotion.name;color:Graphite.ink;font-weight:600;}
-            Copy {x:0px;y:38px;height:28px;text:"미등록에서 "+Promotion.moved+"장을 옮겼어요.";}
+            Copy {x:0px;y:38px;height:28px;text:"미등록에서 "+Promotion.moved+"장 이동";}
             Copy {x:0px;y:66px;height:28px;text:Promotion.recognition?"자동 인식 켜짐":"수동으로 시작 (레퍼런스 "+Promotion.reference-count+"/5)";}
             Copy {x:0px;y:104px;height:32px;width:parent.width;text:Promotion.group-note;color:Graphite.orange;}
             Copy {x:0px;y:140px;height:32px;width:parent.width;text:Promotion.notice;}
         }
         Copy {x:20px;y:parent.height - 90px;height:30px;width:parent.width - 40px;
-            text:Promotion.problem!=""?Promotion.problem:Promotion.busy && !Promotion.saving?"목록을 불러오는 중…":"";
+            text:Promotion.problem!=""?Promotion.problem:progress.shown && !Promotion.saving && !Promotion.done?"목록 불러오는 중…":"";
             color:Promotion.problem!=""?Graphite.danger:Graphite.muted;}
         if Promotion.done && Promotion.recognition && Promotion.notice=="":Tool {
-            x:20px;y:parent.height - 54px;width:190px;label:Promotion.saving?"예약하는 중…":"과거 미분류 이미지 갱신";
+            x:20px;y:parent.height - 54px;width:190px;label:save-progress.shown && Promotion.saving?"예약 중…":"과거 미분류 이미지 갱신";
             trigger=>{Promotion.run("refresh",-1);}shortcut(e)=>{root.key(e)}
         }
         Action {
@@ -182,7 +185,7 @@ export component PromotionDialog inherits Rectangle {
         Tool {
             x:parent.width - 140px;y:parent.height - 54px;width:120px;active:true;
             enabled:Promotion.ready && (Promotion.done || Promotion.name!="");
-            label:Promotion.done?"캐릭터 열기":Promotion.saving?"만드는 중…":"만들기";
+            label:Promotion.done?"캐릭터 열기":save-progress.shown && Promotion.saving?"생성 중…":"만들기";
             trigger=>{Promotion.run(Promotion.done?"visit":"submit",-1);}shortcut(e)=>{root.key(e)}
         }
         if Promotion.picking:Rectangle {

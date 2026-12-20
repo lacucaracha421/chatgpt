@@ -1,3 +1,4 @@
+import { BusyDelay } from "busy.slint";
 import { Graphite, SegmentTrack } from "graphite.slint";
 import { Action } from "controls.slint";
 import { IndexScroll } from "folder_index.slint";
@@ -117,7 +118,7 @@ component BookRelease inherits Rectangle {
     }
     if root.count==0: Copy {
         x:root.start; y:74px; height:38px; width:root.room;
-        text:root.item.subtitle=="" ? root.item.info : "미소장 권 없음";
+        text:root.item.subtitle=="" ? root.item.info : "모두 소장 중";
         color:Graphite.muted; font-size:Graphite.body;
     }
     tag := Copy {
@@ -166,6 +167,7 @@ component BookRelease inherits Rectangle {
 }
 
 export component ReleasePage inherits Rectangle {
+    progress := BusyDelay { active: ReleaseHub.busy || ReleaseHub.loading; label: ReleaseHub.loading ? "불러오는 중…" : "처리 중…"; }
     in property <bool> expanded;
     callback minimize(); callback maximize(); callback quit();
     callback dismiss(); callback privacy(); callback dates(); callback work(string); callback focus-page();
@@ -398,17 +400,17 @@ export component ReleasePage inherits Rectangle {
         IndexScroll {limit:root.limit;offset:root.offset;move-to(y)=>{root.scroll=y;}}
         if ReleaseHub.cards.length==0: Copy {
             horizontal-alignment:center;color:Graphite.muted;font-size:Graphite.body;
-            text:ReleaseHub.loading ? "일정을 불러오는 중…" : ReleaseHub.message!="" ? ReleaseHub.message :
-                ReleaseHub.query!="" ? "검색 결과가 없어요" : ReleaseHub.books ?
-                (ReleaseHub.tab==0 ? "소장하지 않은 정발 권이 없어요" : "일본 발매 정보가 없어요") :
-                ReleaseHub.wishlist ? "관심 목록에 표시할 작품이 없어요" : ReleaseHub.recent-count>0 ? "지난 7일을 펼쳐 발매작을 확인하세요" : "6개월 안에 예정된 발매가 없어요";
+            text:ReleaseHub.loading ? (progress.shown ? "일정 불러오는 중…" : "") : ReleaseHub.message!="" ? ReleaseHub.message :
+                ReleaseHub.query!="" ? "검색 결과 없음" : ReleaseHub.books ?
+                (ReleaseHub.tab==0 ? "미소장 국내 발매본 없음" : "일본 발매 정보 없음") :
+                ReleaseHub.wishlist ? "관심 목록에 표시할 작품 없음" : ReleaseHub.recent-count>0 ? "지난 7일을 펼치면 발매작이 표시됩니다." : "6개월 이내 발매 예정작 없음";
         }
     }
     Rectangle { y:parent.height - 34px; height:1px; background:Graphite.border; }
     Copy {
         x:root.margin;y:parent.height - 33px;height:33px;width:parent.width - 2*root.margin;
         color:Graphite.faint;font-size:Graphite.meta;
-        text:ReleaseHub.busy ? (ReleaseHub.loading ? "불러오는 중…" : "처리 중…") : ReleaseHub.message!="" ? ReleaseHub.message :
+        text:ReleaseHub.busy ? (progress.shown ? progress.message : "") : ReleaseHub.message!="" ? ReleaseHub.message :
             (ReleaseHub.checked!="" ? ReleaseHub.checked+"    " : "") + (ReleaseHub.books ? (ReleaseHub.tab==0 ? "카카오 · 한국 정발" : "MangaDex · 일본") :
             "게임 IGDB · 영화·애니 TMDB    This product uses the TMDB API but is not endorsed or certified by TMDB.");
     }
@@ -420,10 +422,10 @@ export component ReleasePage inherits Rectangle {
             border-radius:Graphite.dialog-radius;background:Graphite.panel;border-width:1px;border-color:Graphite.strong;
             TouchArea {scroll-event(_)=>{return accept;}}
             Copy {x:22px;y:14px;height:46px;width:parent.width - 72px;font-size:Graphite.heading;font-weight:600;color:Graphite.ink;
-                text:root.confirm ? "새 알림을 모두 확인할까요?" : root.selected.title;}
+                text:root.confirm ? "새 알림 모두 읽음 처리" : root.selected.title;}
             if root.confirm:Copy {
                 x:22px;y:58px;height:52px;width:parent.width - 44px;wrap:word-wrap;
-                text:(ReleaseHub.books ? "한국 정발과 일본의" : "관심 목록의")+" 새 알림 "+ReleaseHub.unread+"개를 읽음으로 바꿔요. 발매 정보는 그대로 남아요.";
+                text:(ReleaseHub.books ? "한국 정발과 일본의" : "관심 목록의")+" 새 알림 "+ReleaseHub.unread+"개를 읽음으로 변경합니다. 발매 정보는 유지됩니다.";
             }
             if !root.confirm:Poster {x:22px;y:70px;width:154px;height:231px;item:root.selected;}
             if !root.confirm:Rectangle {

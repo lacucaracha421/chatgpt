@@ -1,3 +1,4 @@
+import { BusyDelay } from "busy.slint";
 import { Graphite } from "graphite.slint";
 import { Action } from "controls.slint";
 import { FolderGlyph } from "series_icon.slint";
@@ -105,6 +106,7 @@ component ConvertField inherits Rectangle {
     }
 }
 component Conversion inherits Rectangle {
+    progress := BusyDelay { active: Management.converting; label: Management.saving ? "저장 중…" : "미리보기 확인 중…"; }
     callback shortcut(KeyEvent)->EventResult;
     private property <bool> character:Management.op=="make-character";
     private property <bool> group:Management.op=="organize-group";
@@ -143,7 +145,7 @@ component Conversion inherits Rectangle {
         }
         ConvertText {x:0px;y:128px;width:parent.width;text:Management.summary;}
         ConvertText {x:0px;y:156px;width:parent.width;color:Graphite.secondary;font-size:Graphite.label;
-            text:Management.cleanup?"직접 소속 파일을 시리즈로 옮겨요. 하위 폴더나 파일이 남으면 폴더를 유지해요.":"기존 폴더를 유지해요.";}
+            text:Management.cleanup?"이 폴더에 직접 속한 파일만 시리즈로 옮깁니다. 하위 폴더나 파일이 남으면 폴더를 유지합니다.":"기존 폴더 유지";}
         if Management.link=="" && Management.photo-count>0:Rectangle {
             x:0px;y:192px;width:parent.width;height:max(36px,parent.height - 192px);clip:true;
             ConvertText {x:0px;y:0px;width:parent.width - 148px;text:"대표 이미지   ·   "+(Management.cover>=0?"선택됨":"선택 사항");}
@@ -200,11 +202,11 @@ component Conversion inherits Rectangle {
     }
     ConvertText {
         y:parent.height - 100px;width:parent.width - 40px;height:44px;wrap:char-wrap;color:Management.problem!=""?Graphite.danger:Graphite.muted;
-        text:Management.problem!=""?Management.problem:Management.converting?(Management.saving?"저장 중…":"미리보기 확인 중…"):
-            root.child ? "여기서 만든 하위 시리즈는 전환을 취소해도 그대로 남아요." : "";
+        text:Management.problem!=""?Management.problem:progress.shown?progress.message:
+            root.child ? "여기서 만든 하위 시리즈는 전환을 취소해도 유지됩니다." : "";
     }
     if !root.picking && Management.problem!="":ConvertAction {
-        x:20px;y:parent.height - 50px;width:156px;label:"미리보기 다시 확인";trigger=>{Management.convert("retry",0);}shortcut(e)=>{root.shortcut(e)}
+        x:20px;y:parent.height - 50px;width:156px;label:"미리보기 다시 시도";trigger=>{Management.convert("retry",0);}shortcut(e)=>{root.shortcut(e)}
     }
     Action {x:parent.width - (root.picking?110px:276px);y:parent.height - 50px;width:90px;height:34px;label:root.picking?"뒤로":"취소";busy:Management.saving;
         trigger=>{if root.picking {Management.convert("back",-1);}else{Management.cancel();}}shortcut(e)=>{root.shortcut(e)}}
@@ -216,6 +218,7 @@ component Conversion inherits Rectangle {
 }
 
 export component ManagementLayer inherits Rectangle {
+    save-progress := BusyDelay { active: Management.saving; }
     callback privacy();
     private property <string> op: Management.op;
     private property <string> noun: op == "new-series" ? "시리즈" : Management.album ? "앨범" : "폴더";
@@ -372,9 +375,9 @@ export component ManagementLayer inherits Rectangle {
         }
         if !root.naming && root.op != "move" && root.op != "appearance": Text {
             x: 20px; y: 76px; width: parent.width - 40px; height: 52px; wrap: word-wrap; color: Graphite.secondary;
-            text: root.op == "delete" ? (Management.album ? "앨범만 삭제하고 에셋은 유지해요." : "에셋은 상위 폴더로 이동해요. 최상위 폴더라면 폴더 지정만 해제해요.") :
-                root.op == "container" ? "하위 시리즈를 묶는 분류함으로 바꿔요. 이 폴더의 시리즈 등록은 해제돼요." :
-                root.op == "uncontainer" ? "일반 폴더로 되돌릴까요?" : "";
+            text: root.op == "delete" ? (Management.album ? "앨범만 삭제됩니다. 에셋은 유지됩니다." : "에셋은 상위 폴더로 옮깁니다. 최상위 폴더는 폴더 지정만 해제합니다.") :
+                root.op == "container" ? "하위 시리즈를 묶는 분류함으로 전환합니다. 이 폴더의 시리즈 등록은 해제됩니다." :
+                root.op == "uncontainer" ? "일반 폴더로 전환" : "";
         }
         Text {
             x: 20px; y: parent.height - 94px; width: parent.width - 40px; height: 36px; wrap: word-wrap;
@@ -387,7 +390,7 @@ export component ManagementLayer inherits Rectangle {
         }
         Action {
             x: parent.width - 102px; y: parent.height - 50px; width: 82px; height: 32px;
-            icon-only: true; label: Management.saving ? "저장 중…" : root.op == "delete" ? "삭제" : root.op == "move" ? "이동" : root.op == "create" || root.op == "new-series" ? "만들기" : "저장";
+            icon-only: true; label: save-progress.shown && Management.saving ? "저장 중…" : root.op == "delete" ? "삭제" : root.op == "move" ? "이동" : root.op == "create" || root.op == "new-series" ? "만들기" : "저장";
             active: true; busy: Management.saving; enabled: root.op != "move" || root.choice >= 0;
             Text { text: parent.label; color: root.op == "delete" ? Graphite.danger : Graphite.ink; vertical-alignment: center; horizontal-alignment: center; }
             trigger => {Management.submit();}

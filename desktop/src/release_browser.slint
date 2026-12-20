@@ -188,7 +188,7 @@ export component ReleaseBrowser inherits Rectangle {
                 }
             }
             if root.rows.length == 0: Text {
-                text: root.failed ? "발매 일정을 불러오지 못했어요" : "표시할 발매 일정이 없어요";
+                text: root.failed ? "발매 일정 불러오기 실패" : "표시할 발매 일정 없음";
                 color: Graphite.muted; font-size: Graphite.body; vertical-alignment: center; horizontal-alignment: center;
             }
             if root.failed: Action {

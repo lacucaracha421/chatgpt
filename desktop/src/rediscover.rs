@@ -224,7 +224,7 @@ fn load_folders(
     slint::spawn_local(async move {
         let (result, changed) = rx
             .await
-            .unwrap_or((Err("폴더를 불러오지 못했어요."), false));
+            .unwrap_or((Err("폴더 불러오기 실패"), false));
         let Some(app) = weak.upgrade() else {
             return;
         };

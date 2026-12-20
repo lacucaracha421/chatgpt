@@ -237,7 +237,7 @@ export component ViewerControls inherits Rectangle {
         image-fit: contain;
     }
     if root.hidden-item || (root.video && root.video-error): Text {
-        text: root.hidden-item ? "비공개" : "영상을 재생할 수 없어요";
+        text: root.hidden-item ? "비공개" : "영상 재생 실패";
         color: Graphite.ink; horizontal-alignment: center; vertical-alignment: center;
     }
 
@@ -443,7 +443,7 @@ export component ViewerControls inherits Rectangle {
                     }
                     if !root.hidden-item && root.editable: ViewerButton {
                         x: actions.width - 276px; y: 10px;
-                        label: root.liked ? "좋아요 해제" : "좋아요";
+                        label: "좋아요";
                         heart: true; checkable: true; active: root.liked;
                         icon: "M12 21 L3.3 12.6 C-1.8 6 6.3 .3 12 6.15 C17.7 .3 25.8 6 20.7 12.6 Z";
                         trigger => {root.toggle-like();}
@@ -469,7 +469,7 @@ export component ViewerControls inherits Rectangle {
                     }
                     if !root.hidden-item: ViewerButton {
                         x: actions.width - 180px; y: 10px;
-                        label: root.refreshed ? "갱신 완료" : "새로 고침";
+                        label: root.refreshed ? "갱신 완료" : "새로고침";
                         icon: root.refreshed ? "M4 12 L10 18 L20 5" : "M20 11 A8 8 0 1 0 19 16 M20 4 V11 H13";
                         trigger => { root.refresh(); }
                     }

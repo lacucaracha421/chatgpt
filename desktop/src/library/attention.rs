@@ -66,27 +66,27 @@ pub fn read(root: Option<&Path>) -> Result<Vec<Task>, String> {
         UNSORTED,
         unsorted,
         "",
-        format!("아직 분류하지 않은 이미지가 {unsorted}장 있어요. 기존 Lakomics 홈에서 ‘미분류 에셋’을 열고 분류할 폴더를 선택하세요."),
+        format!("분류 폴더가 지정되지 않은 이미지 {unsorted}장"),
     );
     add(
         SIMILAR,
         similar,
         "쌍",
         format!(
-            "비슷한 이미지가 {similar}쌍 있어요. 두 이미지를 비교하고 남길 이미지를 선택하세요."
+            "유사 이미지 {similar}쌍 · 두 이미지를 비교해 남길 이미지 선택"
         ),
     );
     add(
         "처리 대기",
         pending,
         "",
-        format!("수집 요청 {pending}건이 처리 대기 중이에요. 기존 Lakomics의 설정 › 연결에서 서버 상태를 확인하세요."),
+        format!("처리 대기 중인 수집 요청 {pending}건 · 서버 연결 상태 확인 필요"),
     );
     add(
         CONFIRM,
         confirm,
         "",
-        "캐릭터 후보를 검토한 뒤 기존 Lakomics 홈의 ‘확인’에서 결정할 수 있어요.".into(),
+        "사진별 캐릭터 후보와 레퍼런스 비교".into(),
     );
     Ok(rows)
 }

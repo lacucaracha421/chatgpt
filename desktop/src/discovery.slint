@@ -1,3 +1,4 @@
+import { BusyDelay } from "busy.slint";
 import { Graphite } from "graphite.slint";
 import { Action } from "controls.slint";
 import { ListView } from "std-widgets.slint";
@@ -32,6 +33,7 @@ export global Discovery {
     in property <string> picker;
     in property <string> heading;
     in property <string> hint;
+    in property <bool> finding;
     in property <string> target;
     in property <string> folder;
     in property <string> group-page;
@@ -93,6 +95,10 @@ component Shot inherits Rectangle {
 }
 
 export component DiscoveryDialog inherits Rectangle {
+    progress := BusyDelay { active: Discovery.busy; }
+    scan-progress := BusyDelay { active: Discovery.scanning; }
+    save-progress := BusyDelay { active: Discovery.saving; }
+    hint-progress := BusyDelay { active: Discovery.finding; }
     callback privacy();
     background:#0008;
     function dismiss(){
@@ -116,14 +122,14 @@ export component DiscoveryDialog inherits Rectangle {
             Tool {label:"추천 "+Discovery.ready;active:!Discovery.deferred;op:"tab";}
             Tool {label:"보류 "+Discovery.held;active:Discovery.deferred;op:"tab";pos:1;}
             Tool {label:"무시 목록 "+Discovery.ignored;op:"ignored";}
-            Tool {label:Discovery.scanning?"추가 제안 찾는 중…":"외형 비교";enabled:!Discovery.scanning;op:"scan";}
+            Tool {label:scan-progress.shown && Discovery.scanning?"추가 제안 찾는 중…":"외형 비교";enabled:!Discovery.scanning;op:"scan";}
             Tool {label:"다시 찾기";op:"reload";enabled:!Discovery.scanning;}
         }
         Action {x:parent.width - 74px;y:11px;width:62px;height:32px;label:"닫기";icon-only:true;icon:"M3 3L13 13 M13 3L3 13";busy:Discovery.saving;trigger=>{root.dismiss();}}
         Rectangle {y:54px;height:1px;background:Graphite.border;}
         Copy {x:16px;y:parent.height - 35px;width:parent.width - 32px;height:28px;
             text:Discovery.problem!=""?Discovery.problem:Discovery.notice;color:Discovery.problem!=""?Graphite.danger:Graphite.muted;}
-        if !Discovery.available:Copy {horizontal-alignment:center;text:Discovery.busy?"제안을 찾는 중…":Discovery.deferred?"보류한 제안이 없어요.":"추천을 모두 확인했어요.";}
+        if !Discovery.available:Copy {horizontal-alignment:center;text:Discovery.busy?(progress.shown?"제안 찾는 중…":""):Discovery.deferred?"보류한 제안 없음":"추천 확인 완료";}
         if Discovery.available:Rectangle {
             x:16px;y:67px;width:parent.width - 32px;height:parent.height - 104px;
             property <length> side:max(180px,self.width*0.22);
@@ -164,7 +170,7 @@ export component DiscoveryDialog inherits Rectangle {
                 }
                 Pager {y:parent.height - 112px;x:parent.width - self.width;section:2;status:Discovery.photo-page;}
                 if Discovery.linkable:Tool {x:0px;y:parent.height - 112px;width:194px;active:Discovery.remember;label:(Discovery.remember?"✓ ":"")+"이 이름으로 다음에도 찾기";op:"remember";}
-                Copy {x:0px;y:parent.height - 78px;width:parent.width;height:32px;text:Discovery.hint;}
+                Copy {x:0px;y:parent.height - 78px;width:parent.width;height:32px;text:Discovery.finding?(hint-progress.shown?"작품과 이름 찾는 중…":""):Discovery.hint;}
                 Rectangle {y:parent.height - 46px;height:1px;background:Graphite.border;}
                 HorizontalLayout {height:36px;y:parent.height - 38px;spacing:12px;
                     Tool {label:Discovery.target;op:"targets";active:Discovery.existing;}
@@ -175,7 +181,7 @@ export component DiscoveryDialog inherits Rectangle {
                         if Discovery.name=="":Copy {x:8px;text:"이름 입력";color:Graphite.muted;}
                     }
                     if !Discovery.existing:Tool {label:Discovery.folder;op:"folders";}
-                    Tool {active:true;label:Discovery.saving?"등록 중…":Discovery.count+(Discovery.existing?"장 추가":"장으로 등록");op:"register";enabled:Discovery.valid&&(Discovery.existing||Discovery.name!="");}
+                    Tool {active:true;label:save-progress.shown && Discovery.saving?"등록 중…":Discovery.count+(Discovery.existing?"장 추가":"장으로 등록");op:"register";enabled:Discovery.valid&&(Discovery.existing||Discovery.name!="");}
                 }
             }
         }

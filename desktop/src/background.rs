@@ -49,14 +49,14 @@ impl Updates {
             imported = report.imported;
             self.imported |= imported;
             if report.failed {
-                self.notice = Some("자동 가져오기 중 일부 항목을 반영하지 못했어요".into());
+                self.notice = Some("자동 가져오기 일부 항목 반영 실패".into());
             } else if report.recommended > 0 {
                 self.notice = Some(format!(
                     "자동 태그 반영 · 새 확인 요청 {}건",
                     report.recommended
                 ));
             } else if imported {
-                self.notice = Some("자동 태그를 반영했어요".into());
+                self.notice = Some("자동 태그 반영 완료".into());
             }
         }
         // Keep results pending while another library surface is visible.

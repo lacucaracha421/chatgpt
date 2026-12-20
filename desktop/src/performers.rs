@@ -506,7 +506,7 @@ impl State {
             if !conflict.is_null() {
                 "프로필 변경 충돌"
             } else if !list(&state["mergeConflicts"]).is_empty() {
-                "배우 합치기를 완료하지 못했어요"
+                "배우 합치기 실패"
             } else if state["mergePending"] == true {
                 "배우 합치기 대기 중"
             } else if state["profilePending"] == true {
@@ -575,7 +575,7 @@ impl State {
                 json!({"reset":true})
             } else if v.is_empty() {
                 if k == "displayName" {
-                    return Err("표시 이름을 입력해 주세요.");
+                    return Err("표시 이름 입력 필요");
                 }
                 Value::Null
             } else if k == "urls" {
@@ -584,12 +584,12 @@ impl State {
                     let (site, url) = link
                         .trim()
                         .rsplit_once(' ')
-                        .ok_or("사이트 이름과 주소를 공백으로 구분해 주세요.")?;
+                        .ok_or("사이트 이름과 주소는 공백으로 구분")?;
                     items.push(json!({"site":site,"url":url}));
                 }
                 json!(items)
             } else if k.ends_with("In") || k == "heightCm" || k.starts_with("career") {
-                let n = v.parse::<i64>().map_err(|_| "숫자를 입력해 주세요.")?;
+                let n = v.parse::<i64>().map_err(|_| "숫자 입력 필요")?;
                 if k.ends_with("In") {
                     json!((n as f64 / 2.54).round() as i64)
                 } else {
@@ -645,7 +645,7 @@ fn profile_actions(av: &Av, v: &Value) {
         ));
     }
     if !list(&v["candidates"]).is_empty() {
-        items.push(option("dismiss", "", "일치하는 배우 없음", ""));
+        items.push(option("dismiss", "", "검색 결과 없음", ""));
     }
     if !text(&v["stashdbId"]).is_empty() {
         items.push(option("confirm-unlink", "", "연결 해제", text(&v["name"])));
@@ -687,7 +687,7 @@ impl Hub {
         slint::spawn_local(async move {
             let result = receive
                 .await
-                .unwrap_or(Err("배우 정보를 불러오지 못했어요."));
+                .unwrap_or(Err("배우 정보 불러오기 실패"));
             let Some(app) = hub.app.upgrade() else { return };
             let av = app.global::<Av>();
             let mut s = hub.state.borrow_mut();
@@ -712,9 +712,9 @@ impl Hub {
                     profile_actions(&av, v);
                     av.set_notice(
                         if list(&v["candidates"]).is_empty() {
-                            "검색 결과가 없어요."
+                            "검색 결과 없음"
                         } else {
-                            "연결할 배우를 선택해 주세요."
+                            "연결할 배우 선택"
                         }
                         .into(),
                     );
@@ -734,13 +734,13 @@ impl Hub {
                         ));
                     }
                     if list(&v["images"]).is_empty() {
-                        av.set_notice("연결된 사진이 없어요.".into());
+                        av.set_notice("연결된 사진 없음".into());
                     }
                     options(&av, "photos", items)
                 }
                 "photo" | "commons" => {
                     if d.preview.is_none() {
-                        av.set_error("사진을 읽을 수 없어요.".into());
+                        av.set_error("사진 읽기 실패".into());
                         return;
                     }
                     av.set_preview(image(d.preview));
@@ -759,7 +759,7 @@ impl Hub {
                     av.set_target(arg.into());
                     av.set_notice(
                         format!(
-                            "‘{}’ 기록을 ‘{}’에 합치고 기존 항목을 제거해요. 되돌릴 수 없어요.",
+                            "‘{}’ 기록을 ‘{}’에 합치고 기존 항목을 제거합니다. 이 작업은 되돌릴 수 없습니다.",
                             display(&v[1]).0,
                             display(&v[0]).0
                         )
@@ -795,7 +795,7 @@ impl Hub {
             return Ok(());
         }
         if !app.get_allow_asset_edit() && !matches!(op, "links" | "url") {
-            return Err("읽기 전용이에요.");
+            return Err("읽기 전용");
         }
         av.set_error("".into());
         av.set_notice("".into());
@@ -827,12 +827,12 @@ impl Hub {
                 return Ok(());
             }
             "url" => {
-                let url = url::Url::parse(&arg).map_err(|_| "주소를 확인해 주세요.")?;
+                let url = url::Url::parse(&arg).map_err(|_| "주소 확인 필요")?;
                 if !matches!(url.scheme(), "http" | "https")
                     || !url.username().is_empty()
                     || url.password().is_some()
                 {
-                    return Err("열 수 없는 주소예요.");
+                    return Err("열 수 없는 주소");
                 }
                 if self.root.is_some() {
                     std::thread::spawn(move || {
@@ -844,7 +844,7 @@ impl Hub {
             "edit" => {
                 av.set_fields(rows(s.fields()));
                 av.set_modal("fields".into());
-                av.set_notice("생년월일은 YYYY-MM-DD, 유형은 NATURAL, FAKE, NA 중 하나로 입력해 주세요. 여러 링크는 | 로 구분해요.".into());
+                av.set_notice("생년월일은 YYYY-MM-DD 형식으로 입력합니다. 유형은 NATURAL, FAKE, NA 중 하나를 선택하고 여러 링크는 | 로 구분합니다.".into());
                 return Ok(());
             }
             "fields" => {
@@ -862,9 +862,9 @@ impl Hub {
                 av.set_modal(op.trim_start_matches("confirm-").into());
                 av.set_notice(
                     if op == "confirm-unlink" {
-                        "StashDB 프로필 연결을 해제할까요?"
+                        "StashDB 프로필 연결을 해제합니다."
                     } else {
-                        "지정한 프로필 사진을 삭제할까요?"
+                        "지정한 프로필 사진을 삭제합니다."
                     }
                     .into(),
                 );
@@ -902,13 +902,13 @@ impl Hub {
                     .find(|v| {
                         v.id == arg.as_str() && v.info == "crop-start" && v.art.size().width > 0
                     })
-                    .ok_or("표지를 읽을 수 없어요.")?;
+                    .ok_or("표지 읽기 실패")?;
                 av.set_preview(pic.art);
                 av.set_target(arg.into());
                 av.set_size(0.65);
                 av.set_cx(0.5);
                 av.set_cy(0.5);
-                av.set_notice("표지에서 위치를 선택하고 휠로 크기를 조절해 주세요.".into());
+                av.set_notice("표지에서 위치 선택 · 휠로 크기 조절".into());
                 av.set_modal("crop".into());
                 return Ok(());
             }
@@ -931,7 +931,7 @@ impl Hub {
                     .collect::<Vec<_>>();
                 items.sort_by(|a, b| a.title.as_str().cmp(b.title.as_str()));
                 options(&av, "merge-list", items);
-                av.set_notice("현재 배우에 합칠 항목을 선택해 주세요.".into());
+                av.set_notice("현재 배우에 합칠 항목 선택".into());
                 return Ok(());
             }
             "merge" => payload = s.merge.take(),

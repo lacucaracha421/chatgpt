@@ -196,7 +196,7 @@ mod account {
                         cursors.extend(next);
                     }
                     None if page >= 0 => app.set_album_error(
-                        "앨범을 불러올 수 없어요. 서버 연결과 로그인 상태를 확인해 주세요.".into(),
+                        "앨범 불러오기 실패 · 서버 연결과 로그인 상태 확인 필요".into(),
                     ),
                     None => {}
                 }

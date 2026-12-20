@@ -1,3 +1,4 @@
+import { BusyDelay } from "busy.slint";
 import { SettingsPage, Automation, RecognitionRow, BroadFallbackRow } from "settings.slint";
 export { Automation, RecognitionRow, BroadFallbackRow }
 import { MangaReader } from "reader.slint";
@@ -76,6 +77,7 @@ import { ViewerControls, VideoControls } from "viewer_controls.slint";
 export { VideoControls }
 
 export component Trial inherits Window {
+    list-progress := BusyDelay { active: root.loading; }
     no-frame: true;
     resize-border-width: self.maximized || VideoControls.expanded ? 0px : 5px;
     title: home-open ? "Lakomics    /    홈    ·    Rust" : Archive.opened ? "Lakomics    /    서고    ·    Rust" : library && !allow-asset-edit ? "Lakomics    /    에셋    ·    읽기 전용" : "Lakomics    /    에셋    ·    Rust";
@@ -907,7 +909,6 @@ export component Trial inherits Window {
     in property <bool> library;
     in property <bool> catalog-error;
     in property <string> listing-error;
-    private property <bool> waiting-for-list;
     // Preload for the largest viewport. Sliding the cards must not trigger a
     // layout pass or interrupt the current wheel gesture.
     out property <length> shelf-span: series-shelf.visible ? series-shelf.travel : folder-shelf.travel;
@@ -933,12 +934,7 @@ export component Trial inherits Window {
     private property <length> next-grid-top:folder-shelf.y + (series-shelf.visible ? series-shelf.height : folder-shelf.height);
     private property <length> displayed-grid-top:52px;
     changed next-grid-top => {if !loading {displayed-grid-top=next-grid-top;}}
-    changed loading => {if !loading {waiting-for-list = false; displayed-grid-top=next-grid-top;}}
-    Timer {
-        running: root.loading && !root.waiting-for-list;
-        interval: 180ms;
-        triggered => { root.waiting-for-list = root.loading; }
-    }
+    changed loading => {if !loading {displayed-grid-top=next-grid-top;}}
     in-out property <bool> refreshed;
     in property <bool> refreshing;
     pure callback day-at(length) -> int;
@@ -1785,7 +1781,7 @@ export component Trial inherits Window {
     }
     if root.can-extend && root.tail-error && root.current < 0: Action {
         x: grid.x + 8px; y: root.height - 32px; height: 28px; width: 126px;
-        label: "다시 불러오기"; trigger => {root.load-more();}
+        label: "다시 시도"; trigger => {root.load-more();}
     }
     if root.grid-visible && root.listing-error != "" && !root.private-mode: Rectangle {
         x: grid.x; width: grid.width; y: grid.y; height: grid.height;
@@ -1796,7 +1792,7 @@ export component Trial inherits Window {
         }
         Action {
             y: parent.height/2; width: 128px; height: 34px;
-            label: root.loading ? "불러오는 중…" : "다시 시도"; active: true; busy: root.loading;
+            label: list-progress.shown && root.loading ? "불러오는 중…" : "다시 시도"; active: true; busy: root.loading;
             trigger => {root.reload-assets();}
             shortcut(e) => {root.nav-key(e)}
         }
@@ -1806,7 +1802,7 @@ export component Trial inherits Window {
         private property <bool> filtered: root.query != "" || root.favorite || root.tag-filters.length > 0 ||
             root.media-filter != 0 || root.aspect != 0 || root.length-label != "";
         private property <bool> include-children: folder-shelf.has-children && root.direct-only;
-        Text { y: parent.height/2 - 52px; height: Graphite.row-height; text: root.area == 3 && !root.private-mode && root.query == "" && !root.favorite && root.aspect == 0 && root.media-filter == 0 && root.length-label == "" && !root.safe-only ? "폴더를 지정하지 않은 이미지가 없어요" : root.media-filter == 2 || root.length-label != "" ? "표시할 영상이 없어요" : root.media-filter == 1 ? "표시할 이미지가 없어요" : "표시할 에셋이 없어요"; color: Graphite.secondary; font-size: Graphite.heading; horizontal-alignment: center; }
+        Text { y: parent.height/2 - 52px; height: Graphite.row-height; text: root.area == 3 && !root.private-mode && root.query == "" && !root.favorite && root.aspect == 0 && root.media-filter == 0 && root.length-label == "" && !root.safe-only ? "폴더 미지정 이미지 없음" : root.media-filter == 2 || root.length-label != "" ? "표시할 영상 없음" : root.media-filter == 1 ? "표시할 이미지 없음" : "표시할 에셋 없음"; color: Graphite.secondary; font-size: Graphite.heading; horizontal-alignment: center; }
         Action {
             visible: !root.private-mode && (parent.filtered || parent.include-children || root.area != 0 || root.folder-id != "");
             x: (parent.width - self.width)/2; y: parent.height/2; height: 34px; width: 124px;
@@ -2099,7 +2095,7 @@ export component Trial inherits Window {
         wheel(delta) => {root.wheel(delta);}
         jump(y) => {root.scroll-to(y);}
     }
-    if root.waiting-for-list && root.grid-visible && !root.private-mode && root.listing-error == "": Rectangle {
+    if list-progress.shown && root.grid-visible && !root.private-mode && root.listing-error == "": Rectangle {
         x: grid.x + (grid.width - self.width)/2; y: grid.y + 12px;
         width: 140px; height: 34px; background: Graphite.panel; border-radius: Graphite.control-radius;
         Text {text: "불러오는 중…"; color: Graphite.ink; horizontal-alignment: center; vertical-alignment: center;}
@@ -2282,9 +2278,12 @@ export component Trial inherits Window {
     if root.hover-drop && root.can-drop: Rectangle {
         x: (root.width - self.width)/2; y: root.height - 84px; width: 336px; height: 48px;
         background: Graphite.ink; border-radius: Graphite.dialog-radius;
-        Text { text: root.allow-asset-edit ? "파일을 놓고 가져오기 또는 미리보기를 선택하세요" : root.can-play-drop ? "이미지나 영상 한 개를 놓으면 미리 볼 수 있어요" : "이미지 한 장을 놓으면 미리 볼 수 있어요"; color: Graphite.bg; horizontal-alignment: center; vertical-alignment: center; }
+        Text { text: root.allow-asset-edit ? "파일을 놓은 뒤 가져오기 또는 미리보기 선택" : root.can-play-drop ? "이미지 또는 영상 1개 미리보기 가능" : "이미지 1장 미리보기 가능"; color: Graphite.bg; horizontal-alignment: center; vertical-alignment: center; }
     }
     if root.drop-open: Rectangle {
+        drop-progress := BusyDelay {
+            active: !root.drop-error && (root.drop-video ? root.frame-number == 0 && !root.video-error : root.dropped.width == 0);
+        }
         background: #111113;
         TouchArea {
             scroll-event(_) => { return accept; }
@@ -2298,10 +2297,10 @@ export component Trial inherits Window {
             source: root.drop-video ? root.video-frame : root.dropped; image-fit: contain;
         }
         if (root.drop-video ? root.frame-number == 0 || root.video-error : root.dropped.width == 0): Text {
-            text: root.drop-error ? (root.can-play-drop ? "이 파일은 열 수 없어요. JPG, PNG, WebP, MP4, WebM, MKV 파일을 사용해 주세요." : "JPG, PNG, WebP 이미지를 사용해 주세요.") :
-                !root.drop-video ? "파일을 불러오는 중…" :
-                root.video-error ? "영상을 재생할 수 없어요" :
-                root.paused ? "일시 정지됨" : "영상을 불러오는 중…";
+            text: root.drop-error ? (root.can-play-drop ? "지원하지 않는 파일입니다. 지원 형식은 JPG, PNG, WebP, MP4, WebM, MKV입니다." : "JPG, PNG, WebP 이미지만 지원합니다.") :
+                !root.drop-video ? (drop-progress.shown ? "파일 불러오는 중…" : "") :
+                root.video-error ? "영상 재생 실패" :
+                root.paused ? "일시 정지" : drop-progress.shown ? "영상 불러오는 중…" : "";
             color: Graphite.secondary; horizontal-alignment: center; vertical-alignment: center;
         }
         Rectangle {
@@ -2309,7 +2308,7 @@ export component Trial inherits Window {
             WindowMoveArea {x: 0px; width: root.width - 480px; height: parent.height;}
             Rectangle {y: parent.height - 1px; height: 1px; background: Graphite.border;}
             Text {x: 18px; text: "임시 미리보기"; font-size: Graphite.heading; font-weight: 650; color: Graphite.ink; vertical-alignment: center;}
-            Text {x: 128px; text: "라이브러리에 저장되지 않아요"; color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center;}
+            Text {x: 128px; text: "라이브러리에 저장되지 않음"; color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center;}
             if root.drop-video && !root.video-error: Action {
                 x: root.width - (root.has-sound ? 476px : 350px);
                 width: 104px; height: Graphite.tool-height;
@@ -2379,7 +2378,7 @@ export component Trial inherits Window {
             WindowMoveArea {y: 0px; height: Graphite.title-height;}
             if !Board.busy: Text {
                 y: parent.height / 2 - 48px; height: 32px;
-                text: Board.error == "" ? "메모를 열 수 없어요" : Board.error;
+                text: Board.error == "" ? "메모 열기 실패" : Board.error;
                 horizontal-alignment: center; color: Graphite.secondary; font-size: Graphite.body;
             }
             if !Board.busy: Action {
@@ -2469,7 +2468,7 @@ export component Trial inherits Window {
         Action { width: 152px; height: 36px; label: "비공개 해제   F8"; active: true; trigger => {root.toggle-privacy();} }
         if root.board-open && Board.dirty: Text {
             y: parent.height / 2 + 28px; height: 28px;
-            text: "창을 닫으려면 비공개 해제 후 변경 내용을 확인해 주세요.";
+            text: "비공개를 해제하고 변경 내용을 확인한 뒤 창을 닫을 수 있습니다.";
             color: Graphite.secondary; font-size: Graphite.label; horizontal-alignment: center;
         }
     }
@@ -2588,7 +2587,7 @@ export component Trial inherits Window {
     if root.work-dialog && root.work-failed: Rectangle {
         background: #000000ac;
         TouchArea { clicked => {root.close-work();} scroll-event(_) => {return accept;} }
-        Text {text: "작품 정보를 불러올 수 없어요"; color: Graphite.ink; horizontal-alignment: center; vertical-alignment: center;}
+        Text {text: "작품 정보 불러오기 실패"; color: Graphite.ink; horizontal-alignment: center; vertical-alignment: center;}
         Action { y: parent.height / 2 + 32px; width: 100px; height: Graphite.row-height; active: true; label: "닫기"; trigger => {root.close-work();} }
     }
     if root.works-open && root.work-category == 4 && !root.private-mode && (Av.grid || Av.person != ""): PerformerView {
@@ -2612,7 +2611,7 @@ export component Trial inherits Window {
         background: Graphite.bg;
         Text {
             color: Graphite.ink;
-            text: "사진을 불러올 수 없어요. Lakomics에서 라이브러리를 연 뒤 다시 시도해 주세요.";
+            text: "사진 불러오기 실패. 라이브러리를 연 뒤 다시 시도하십시오.";
             horizontal-alignment: center; vertical-alignment: center;
         }
         TouchArea { }
@@ -2625,7 +2624,7 @@ export component Trial inherits Window {
         Rectangle {
             width: 388px; height: 138px; border-radius: Graphite.dialog-radius;
             background: Graphite.surface; border-color: Graphite.strong; border-width: 1px;
-            Text { x: 20px; y: 21px; height: 30px; text: "변경 내용을 저장할까요?"; color: Graphite.ink; font-size: Graphite.heading; font-weight: 600; }
+            Text { x: 20px; y: 21px; height: 30px; text: "변경 사항 저장"; color: Graphite.ink; font-size: Graphite.heading; font-weight: 600; }
             Action { x: 12px; y: 85px; width: 100px; height: Graphite.row-height; label: "변경 버리기"; trigger => {root.resolve-board(false);} }
             Action { x: 176px; y: 85px; width: 102px; height: Graphite.row-height; label: "계속 편집"; trigger => {Board.confirm = false;} }
             Action { x: 282px; y: 85px; width: 90px; height: Graphite.row-height; active: true; label: "저장"; trigger => {root.resolve-board(true);} }
@@ -2677,14 +2676,14 @@ export component Trial inherits Window {
             border-color: Graphite.strong; border-width: 1px;
             Text {
                 x: 22px; y: 18px; width: parent.width - 44px; height: 26px;
-                text: root.memo-failed ? "메모를 저장하지 못했어요" : "메모 전체 동기화";
+                text: root.memo-failed ? "메모 저장 실패" : "메모 전체 동기화";
                 font-size: Graphite.heading; color: Graphite.ink; font-weight: 600;
             }
             description := Text {
                 x: 22px; y: 50px; width: parent.width - 44px; height: max(48px,self.preferred-height);
                 wrap: char-wrap; overflow: elide; color: Graphite.secondary; font-size: Graphite.label;
-                text: root.memo-failed ? (root.private-mode ? "저장할 수 없는 메모가 있어요." : root.notes-status) + "\n저장하지 않은 내용을 버리면 복구할 수 없어요."
-                    : "이 서버와 메모를 동기화하고, 이번 연결 동안 편집을 마칠 때마다 변경 사항을 보내요.\n" + root.notes-origin;
+                text: root.memo-failed ? (root.private-mode ? "일부 메모를 저장할 수 없습니다." : root.notes-status) + "\n저장하지 않은 내용을 버리면 복구할 수 없습니다."
+                    : "이 서버와 메모를 동기화합니다. 연결 중에는 편집을 마칠 때마다 변경 사항을 보냅니다.\n" + root.notes-origin;
             }
             if root.memo-failed: Action {
                 x: 16px; y: parent.height - 50px; height: 34px; width: 110px; label: "변경 버리기";

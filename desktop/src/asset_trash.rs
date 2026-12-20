@@ -16,7 +16,7 @@ use std::{
 };
 
 const PAGE: usize = 100;
-const FAILED: &str = "휴지통을 불러오지 못했어요.";
+const FAILED: &str = "휴지통 불러오기 실패";
 const TRASH:&str="asset.status='trash' AND NOT EXISTS (SELECT 1 FROM asset_purge_pending p WHERE p.asset_id=asset.id)";
 
 struct Entry {
@@ -146,11 +146,11 @@ fn edit(
     Ok(match op {
         Edit::Restore(ids) => {
             e.inner.restore_trash(&ids)?;
-            format!("에셋 {}개를 복원했어요.", ids.len())
+            format!("에셋 {}개 복원 완료", ids.len())
         }
         Edit::Policy(days) => {
             e.inner.save_trash_retention((days > 0).then_some(days))?;
-            "보존 설정을 저장했어요.".into()
+            "보존 설정 저장 완료".into()
         }
         Edit::Empty(token) => {
             let summary = e.inner.empty_confirmed_trash(&token)?;
@@ -158,7 +158,7 @@ fn edit(
             if failed > 0 {
                 format!("{}개 삭제, {failed}개 삭제 실패", summary.deleted_count)
             } else {
-                format!("에셋 {}개를 영구 삭제했어요.", summary.deleted_count)
+                format!("에셋 {}개 영구 삭제 완료", summary.deleted_count)
             }
         }
     })
@@ -305,14 +305,14 @@ impl State {
             #[cfg(not(feature = "home-account"))]
             let result: Result<String, &'static str> = {
                 let _ = (root, writer, op);
-                Err("읽기 전용이에요.")
+                Err("읽기 전용")
             };
             let _ = send.send(result);
         });
         slint::spawn_local(async move {
             let result = recv
                 .await
-                .unwrap_or(Err("휴지통 변경을 완료하지 못했어요."));
+                .unwrap_or(Err("휴지통 변경 실패"));
             let Some(app) = weak.upgrade() else { return };
             let ui = app.global::<TrashHub>();
             ui.set_busy(false);

@@ -10,7 +10,7 @@ type Result<T> = std::result::Result<T, &'static str>;
 pub(crate) fn editor(root: Option<PathBuf>, writer: Option<Arc<Editor>>) -> Result<Arc<Editor>> {
     writer
         .or_else(|| Editor::for_assets(root.as_deref()?).map(Arc::new))
-        .ok_or("편집할 수 없어요. 다른 Lakomics 창이 열려 있는지 확인해 주세요.")
+        .ok_or("편집 시작 실패 · 잠시 후 다시 시도")
 }
 
 impl Library {
@@ -30,12 +30,12 @@ impl Library {
             #[cfg(not(feature = "home-account"))]
             let result = {
                 let _ = (root, writer, action);
-                Err("읽기 전용이에요")
+                Err("읽기 전용")
             };
             let _ = send.send(result);
         });
         slint::spawn_local(async move {
-            let result = receive.await.unwrap_or(Err("저장을 완료하지 못했어요."));
+            let result = receive.await.unwrap_or(Err("저장 실패"));
             if let Some(app) = weak.upgrade() {
                 done(app, result);
             }
@@ -133,7 +133,7 @@ fn bind_order(app: &Trial, library: Rc<Library>) {
                 #[cfg(not(feature = "home-account"))]
                 {
                     let _ = (editor, series, order);
-                    Err("읽기 전용이에요")
+                    Err("읽기 전용")
                 }
             },
             move |app, result| {
@@ -190,7 +190,7 @@ fn bind_order(app: &Trial, library: Rc<Library>) {
                 #[cfg(not(feature = "home-account"))]
                 {
                     let _ = (editor, from, to, siblings);
-                    Err("읽기 전용이에요")
+                    Err("읽기 전용")
                 }
             },
             move |app, result| {
@@ -325,7 +325,7 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>) {
                 #[cfg(not(feature = "home-account"))]
                 {
                     let _ = (editor, id, original, values);
-                    Err("읽기 전용이에요")
+                    Err("읽기 전용")
                 }
             },
             move |app, result| {
@@ -345,7 +345,7 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>) {
                 if visible {
                     reset(&app);
                     app.invoke_refresh_item(i);
-                    notify(&app, "출처 정보를 저장했어요", Vec::new());
+                    notify(&app, "출처 정보 저장 완료", Vec::new());
                 }
                 app.invoke_request_counts();
                 if app.get_area() == 1 && !app.get_private_mode() {

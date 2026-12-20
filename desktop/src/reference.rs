@@ -7,7 +7,7 @@ use slint::{ComponentHandle, Image, Model, Rgb8Pixel, SharedPixelBuffer};
 
 type Photo = SharedPixelBuffer<Rgb8Pixel>;
 type Result<T> = std::result::Result<T, &'static str>;
-const MISSING: &str = "원본을 확인할 수 없어요. 레퍼런스를 새로고침해 주세요.";
+const MISSING: &str = "원본 확인 불가 · 레퍼런스 새로고침 필요";
 
 fn decode(root: &std::path::Path, id: &str, photo: bool) -> Option<Photo> {
     use image::ImageDecoder;
@@ -269,15 +269,15 @@ fn status(ui: &SeriesHub, data: &Value, row: &Value) {
     ));
     let usable = list.iter().filter(|r| chosen(data, r).is_some()).count();
     let detail = if required > 0 {
-        format!("공유 이미지 {required}장에 인물을 지정해 주세요.")
+        format!("공유 이미지 {required}장에 인물 지정 필요")
     } else if row["boxes"].as_array().is_none_or(Vec::is_empty) {
-        "인물을 찾지 못했어요.".into()
+        "인물을 찾을 수 없음".into()
     } else if chosen(data, row).is_some() {
-        "선택한 인물을 변경할 수 있어요.".into()
+        "선택한 인물 변경 가능".into()
     } else if row["state"] == "stale_region" {
-        "저장한 영역이 바뀌었어요. 다시 선택해 주세요.".into()
+        "저장된 영역 변경 · 다시 선택 필요".into()
     } else {
-        "이 캐릭터에 해당하는 인물 한 명을 선택해 주세요.".into()
+        "이 캐릭터에 해당하는 인물 한 명 선택".into()
     };
     ui.set_ref_status(
         format!("사용 가능 {usable}장   ·   직접 지정 {picked}장   ·   {detail}").into(),

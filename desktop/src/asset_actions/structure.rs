@@ -79,9 +79,9 @@ impl Draft {
         match m.get_op().as_str() {
             "organize-group" => {
                 let p = &self.data;
-                let text=format!("{}   ›   {}  {}\n\n캐릭터 유지  {}개   ·   그룹의 미등록으로  {}개\n{}\n정리 후 기존 폴더를 삭제해요. 원본 파일은 유지해요.",
+                let text=format!("{}   ›   {}  {}\n\n캐릭터 유지  {}개   ·   그룹의 미등록으로  {}개\n{}\n정리 후 기존 폴더를 삭제합니다. 원본 파일은 유지됩니다.",
      field(p,"seriesName"),field(p,"groupName"),if p["groupId"].is_string(){"그룹 사용"}else{"그룹 만들기"},
-     p["characterAssetCount"],p["unassignedAssetCount"],if p["otherAssetCount"]!=0{format!("나머지 {}개는 {} 폴더로 옮겨요.",p["otherAssetCount"],field(p,"parentName"))}else{String::new()});
+     p["characterAssetCount"],p["unassignedAssetCount"],if p["otherAssetCount"]!=0{format!("나머지 {}개는 {} 폴더로 옮깁니다.",p["otherAssetCount"],field(p,"parentName"))}else{String::new()});
                 m.set_summary(text.into());
                 m.set_problem(field(p, "refusal").into());
                 m.set_convert_ready(p["refusal"].is_null() && p["token"].is_string());
@@ -140,9 +140,9 @@ impl Draft {
                 m.set_convert_rows(model(lines));
                 let summary = if self.summary.is_null() {
                     if self.moves.is_empty() {
-                        "시리즈 등록을 해제하고 분류함으로 바꿔요. 원본 파일은 유지해요.".to_owned()
+                        "시리즈 등록을 해제하고 분류함으로 바꿉니다. 원본 파일은 유지됩니다.".to_owned()
                     } else {
-                        "분류함으로 전환하려면 각 캐릭터를 옮길 하위 시리즈를 골라 주세요.".into()
+                        "분류함 전환 전 캐릭터별 하위 시리즈 선택 필요".into()
                     }
                 } else {
                     let losses = items(&self.summary["referenceLosses"]);
@@ -153,7 +153,7 @@ impl Draft {
                         if losses.is_empty() {
                             "레퍼런스 전부 유지".to_string()
                         } else {
-                            format!("{}명 레퍼런스 일부 제외 · 공유 캐릭터는 같은 하위 시리즈로 옮기는 게 좋아요.",losses.len())
+                            format!("{}명 레퍼런스 일부 제외 · 공유 캐릭터는 같은 하위 시리즈로 이동 권장",losses.len())
                         }
                     )
                 };
@@ -342,7 +342,7 @@ fn request(app: &Trial, db: Rc<Library>, state: Shared, op: &'static str, data: 
             #[cfg(not(feature = "home-account"))]
             {
                 let _ = (editor, id, name, data);
-                Err("읽기 전용이에요.")
+                Err("읽기 전용")
             }
         },
         move |app, response| {
@@ -532,7 +532,7 @@ fn handle(app: &Trial, db: Rc<Library>, state: Shared, action: &str, index: i32)
         "save" if m.get_convert_ready() && m.get_picking().is_empty() => match op.as_str() {
             "make-character" => {
                 if d.target.is_null() && m.get_value().trim().is_empty() {
-                    m.set_problem("캐릭터 이름을 입력해 주세요.".into());
+                    m.set_problem("캐릭터 이름 입력".into());
                     return;
                 }
                 let thumb = if d.target.is_null() {

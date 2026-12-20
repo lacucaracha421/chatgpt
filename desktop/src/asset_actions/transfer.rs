@@ -48,9 +48,9 @@ fn allowed(app: &Trial) -> bool {
 fn save(editor: &Editor, batch: Batch, view: slint::Weak<Trial>) -> Result<String, &'static str> {
     if batch.files.is_empty() {
         let (op, verb) = if batch.album {
-            ("album-add", "앨범에 추가했어요")
+            ("album-add", "앨범에 추가 완료")
         } else {
-            ("folder-move", "폴더로 옮겼어요")
+            ("folder-move", "폴더로 이동 완료")
         };
         editor.inner.manage_assets(op, &batch.ids, &batch.target)?;
         return Ok(format!("에셋 {}개를 {verb}", batch.ids.len()));
@@ -68,7 +68,7 @@ fn save(editor: &Editor, batch: Batch, view: slint::Weak<Trial>) -> Result<Strin
             (crate::library::local(&path) && path.is_file()).then_some(path)
         })
         .collect::<Option<Vec<_>>>()
-        .ok_or("이 컴퓨터에 있는 파일만 가져올 수 있어요.")?;
+        .ok_or("이 컴퓨터에 있는 파일만 가져오기 가능")?;
     let folder = (!batch.target.is_empty()).then_some(batch.target);
     let report = editor.inner.import_dropped(files, folder, move |n| {
         let _ =
@@ -90,7 +90,7 @@ fn save(editor: &Editor, batch: Batch, view: slint::Weak<Trial>) -> Result<Strin
 
 #[cfg(not(feature = "home-account"))]
 fn save(_: &Editor, _: Batch, _: slint::Weak<Trial>) -> Result<String, &'static str> {
-    Err("읽기 전용이에요")
+    Err("읽기 전용")
 }
 
 #[cfg(all(windows, feature = "home-account"))]
@@ -184,7 +184,7 @@ fn drag_out(app: &Trial, pending: &Pending, library: &Library) {
                 );
                 ui.set_exporting(false);
                 if sent.is_err() && !app.get_private_mode() {
-                    notify(&app, "탐색기로 파일을 복사하지 못했어요.", vec![]);
+                    notify(&app, "탐색기로 파일 복사 실패", vec![]);
                 }
             })
             .unwrap();
@@ -233,7 +233,7 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>) {
                     app.invoke_reload_assets();
                     notify(
                         &app,
-                        result.err().unwrap_or("영상 미리보기를 준비했어요."),
+                        result.err().unwrap_or("영상 미리보기 준비 완료"),
                         vec![],
                     );
                 },
@@ -372,7 +372,7 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>) {
         }
         let batch = pending.borrow().clone();
         if batch.session != app.get_session() {
-            ui.set_problem("목록이 바뀌었어요. 취소하고 다시 시도해 주세요.".into());
+            ui.set_problem("목록 변경 · 취소 후 다시 시도".into());
             return;
         }
         ui.set_problem(Default::default());

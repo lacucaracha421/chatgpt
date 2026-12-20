@@ -1,3 +1,4 @@
+import { BusyDelay } from "busy.slint";
 import { Graphite } from "graphite.slint";
 import { Action } from "controls.slint";
 
@@ -125,6 +126,7 @@ component FeaturedArtists inherits Rectangle {
 }
 
 export component Overview inherits Rectangle {
+    progress := BusyDelay { active: root.loading; }
     in property <int> area;
     in property <[Group]> groups;
     in property <bool> loading;
@@ -196,13 +198,13 @@ export component Overview inherits Rectangle {
         return accept;
     }
 
-    if root.loading: Text {
+    if root.loading && progress.shown: Text {
         text: root.artists ? "작가를 불러오는 중" : "앨범을 불러오는 중";
         horizontal-alignment: center; vertical-alignment: center; color: Graphite.muted; font-size: Graphite.body;
     }
     if root.failed || (!root.loading && root.groups.length == 0 && !root.featured): Text {
-        text: root.failed ? (root.artists ? "작가를 불러올 수 없어요" : "앨범을 불러올 수 없어요")
-            : root.artists ? "표시할 작가가 없어요" : "표시할 앨범이 없어요";
+        text: root.failed ? (root.artists ? "작가 불러오기 실패" : "앨범 불러오기 실패")
+            : root.artists ? "표시할 작가 없음" : "표시할 앨범 없음";
         horizontal-alignment: center; vertical-alignment: center; color: Graphite.secondary; font-size: Graphite.heading;
     }
     TouchArea {

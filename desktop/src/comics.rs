@@ -664,7 +664,7 @@ fn bind_catalog(
             let mut s = data.borrow_mut();
             s.versions = result.ok().flatten().unwrap_or_default();
             if s.versions.is_empty() {
-                ui.set_notice("판본을 불러올 수 없어요".into());
+                ui.set_notice("판본 불러오기 실패".into());
                 return;
             }
             let row = ui.get_selected() as usize;

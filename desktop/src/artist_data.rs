@@ -44,15 +44,15 @@ pub fn load(root: &Path, seed: u32, excluded: &[String]) -> Result<Hub, String> 
     #[cfg(feature = "home-account")]
     {
         let (db, _guards) =
-            super::library::account_connection(root).ok_or("라이브러리를 열지 못했어요.")?;
+            super::library::account_connection(root).ok_or("라이브러리 열기 실패")?;
         let (day, offset) = local_day();
         app_lib::library::artist_native::load(&db, &day, offset, seed, excluded)
-            .map_err(|_| "작가 목록을 불러오지 못했어요.".into())
+            .map_err(|_| "작가 목록 불러오기 실패".into())
     }
     #[cfg(not(feature = "home-account"))]
     {
         let _ = (root, seed, excluded);
-        Err("이 버전에서는 작가 관리를 사용할 수 없어요.".into())
+        Err("이 버전에서는 작가 관리 미지원".into())
     }
 }
 
@@ -60,10 +60,10 @@ pub fn profile(root: &Path, id: &str) -> Result<String, String> {
     #[cfg(feature = "home-account")]
     {
         let (db, _guards) =
-            super::library::account_connection(root).ok_or("라이브러리를 열지 못했어요.")?;
+            super::library::account_connection(root).ok_or("라이브러리 열기 실패")?;
         let (day, offset) = local_day();
         let row = app_lib::library::artist_native::profile(&db, id, &day, offset)
-            .map_err(|_| "작가 정보를 불러오지 못했어요.")?;
+            .map_err(|_| "작가 정보 불러오기 실패")?;
         let date = |value: Option<&str>| {
             value
                 .and_then(|v| chrono::DateTime::parse_from_rfc3339(v).ok())
@@ -132,7 +132,7 @@ pub fn profile(root: &Path, id: &str) -> Result<String, String> {
     #[cfg(not(feature = "home-account"))]
     {
         let _ = (root, id);
-        Err("이 버전에서는 작가 정보를 사용할 수 없어요.".into())
+        Err("이 버전에서는 작가 정보 미지원".into())
     }
 }
 
@@ -147,7 +147,7 @@ pub fn apply(
     {
         let editor = writer
             .or_else(|| Editor::for_assets(root).map(Arc::new))
-            .ok_or("편집할 수 없어요. 다른 Lakomics 창이 열려 있는지 확인해 주세요.")?;
+            .ok_or("편집 시작 실패 · 다른 Lakomics 창의 사용 여부 확인 필요")?;
         editor
             .inner
             .edit_artist(op, id, value)
@@ -156,7 +156,7 @@ pub fn apply(
     #[cfg(not(feature = "home-account"))]
     {
         let _ = (root, writer, op, id, value);
-        Err("읽기 전용이에요.".into())
+        Err("읽기 전용".into())
     }
 }
 
@@ -175,7 +175,7 @@ pub fn unknown(id: &str) -> Option<&str> {
     }
 }
 
-const UNAVAILABLE: &str = "닮은 작가 추천을 불러오지 못했어요.";
+const UNAVAILABLE: &str = "닮은 작가 추천 불러오기 실패";
 
 #[cfg(feature = "home-account")]
 pub fn refresh_ranking(root: &Path, writer: &Editor) -> Result<bool, &'static str> {
@@ -332,7 +332,7 @@ pub fn resolve_style(
     #[cfg(feature = "home-account")]
     {
         let editor = crate::asset_actions::editing::editor(Some(root.to_owned()), writer)?;
-        let stale = "추천 목록이 달라졌어요. 다시 열어 확인해 주세요.";
+        let stale = "추천 목록 변경 · 다시 열어 확인 필요";
         let group = styles(root, None)?
             .into_iter()
             .find(|g| g.artist == artist)
@@ -353,6 +353,6 @@ pub fn resolve_style(
     #[cfg(not(feature = "home-account"))]
     {
         let _ = (root, writer, artist, ids, op);
-        Err("읽기 전용이에요.")
+        Err("읽기 전용")
     }
 }

@@ -129,7 +129,7 @@ pub(super) fn calendar(raw: &Value, today: NaiveDate, focus: &str) -> Data {
         }
     }
     if !problems.is_empty() {
-        data.warning = format!("{} 일정을 갱신하지 못했어요.", problems.join(" · "));
+        data.warning = format!("{} 일정 갱신 실패", problems.join(" · "));
     }
     let wishes: BTreeMap<_, _> = rows(&raw["wishlist"])
         .iter()

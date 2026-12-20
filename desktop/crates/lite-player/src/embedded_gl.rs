@@ -200,7 +200,7 @@ impl State {
     ) -> Result<(), String> {
         // A fresh context per item fences late replies and pending frames.
         if self.opened || self.stopped {
-            return Err("새 영상에는 새 재생 화면이 필요해요.".into());
+            return Err("새 영상 재생 시 재생 화면을 다시 열어야 합니다.".into());
         }
         self.opened = true;
         // The bundled mpv (0.38+) takes per-file options after the playlist

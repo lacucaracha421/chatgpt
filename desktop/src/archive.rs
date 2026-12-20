@@ -99,7 +99,7 @@ fn size(bytes: i64) -> String {
 fn launch(path: &str, reveal: bool) -> Result<(), String> {
     let file = Path::new(path);
     let path = if reveal && !file.is_dir() {
-        file.parent().ok_or("경로를 찾지 못했어요")?
+        file.parent().ok_or("경로를 찾을 수 없음")?
     } else {
         file
     };
@@ -115,7 +115,7 @@ fn launch(path: &str, reveal: bool) -> Result<(), String> {
     cmd.arg(path)
         .spawn()
         .map(|_| ())
-        .map_err(|_| "열지 못했어요".into())
+        .map_err(|_| "열기 실패".into())
 }
 
 fn apply(root: &Path, loc: &mut Location, job: Job) -> Result<Page, String> {
@@ -145,7 +145,7 @@ fn apply(root: &Path, loc: &mut Location, job: Job) -> Result<Page, String> {
                     r.scanned_files, r.added, r.updated, r.relinked
                 )
             } else {
-                "폴더에 접근할 수 없어요. 드라이브 연결을 확인해 주세요.".into()
+                "폴더 접근 실패 · 드라이브 연결 확인 필요".into()
             };
         }
         "rename" => {
@@ -643,15 +643,15 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
                 ui.set_message(
                     match op.as_str() {
                         "connect" | "scan" => {
-                            "폴더를 확인할 수 없어요. 연결 및 읽기 권한을 확인해 주세요."
+                            "폴더 확인 실패 · 연결 및 읽기 권한 확인 필요"
                         }
                         "external" | "reveal" => {
-                            "파일이나 폴더를 열 수 없어요. 연결을 확인해 주세요."
+                            "파일 또는 폴더 열기 실패 · 연결 확인 필요"
                         }
                         "import" => {
-                            "에셋으로 가져오지 못했어요. 파일과 보관함 연결을 확인해 주세요."
+                            "에셋 가져오기 실패 · 파일과 보관함 연결 확인 필요"
                         }
-                        _ => "서고를 갱신하지 못했어요. 연결을 확인하고 다시 시도해 주세요.",
+                        _ => "서고 새로고침 실패 · 연결 확인 후 다시 시도",
                     }
                     .into(),
                 );

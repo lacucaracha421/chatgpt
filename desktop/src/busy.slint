@@ -1,0 +1,33 @@
+// A display timer only. Commands and keyboard shortcuts use the real busy flag.
+export component BusyDelay inherits Rectangle {
+    width: 0px;
+    height: 0px;
+    in property <bool> active;
+    in property <string> label: "불러오는 중…";
+    out property <string> message;
+    out property <bool> shown;
+
+    Timer {
+        interval: 400ms;
+        running: root.active && !root.shown;
+        triggered => {
+            if root.active {
+                root.message = root.label;
+                root.shown = true;
+                minimum.running = true;
+                minimum.restart();
+            }
+        }
+    }
+    minimum := Timer {
+        interval: 250ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            if !root.active { root.shown = false; }
+        }
+    }
+    changed active => {
+        if !active && !minimum.running { shown = false; }
+    }
+}

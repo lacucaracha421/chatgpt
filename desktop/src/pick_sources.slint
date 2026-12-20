@@ -1,8 +1,10 @@
+import { BusyDelay } from "busy.slint";
 import { Graphite } from "graphite.slint";
 import { Action } from "controls.slint";
 import { Folder, IndexScroll, IndexTree } from "folder_index.slint";
 
 export component PickSources inherits Rectangle {
+    progress := BusyDelay { active: root.loading; }
     in property <[Folder]> folders;
     in property <[string]> chosen;
     in property <bool> loading;
@@ -78,7 +80,7 @@ export component PickSources inherits Rectangle {
         list := Rectangle {
             y: 92px; height: parent.height - 162px; clip: true;
             if !root.ready: Text {
-                text: root.loading ? "폴더를 불러오는 중이에요…" : "선택할 폴더가 없어요.";
+                text: root.loading ? (progress.shown ? "폴더 불러오는 중…" : "") : "선택 가능한 폴더 없음";
                 color: Graphite.muted; font-size: Graphite.label;
                 vertical-alignment: center; horizontal-alignment: center;
             }
@@ -123,7 +125,7 @@ export component PickSources inherits Rectangle {
         Text {
             x: 20px; y: parent.height - 48px; height: Graphite.row-height;
             width: parent.width - 230px; overflow: elide;
-            text: !root.ready ? "" : root.chosen.length == 0 ? "폴더를 선택해 주세요." : root.chosen.length + "개 선택 · 하위 폴더 포함";
+            text: !root.ready ? "" : root.chosen.length == 0 ? "폴더 선택 필요" : root.chosen.length + "개 선택 · 하위 폴더 포함";
             color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center;
         }
         close := Action {

@@ -876,12 +876,12 @@ pub fn library_session(app: &Trial, root: PathBuf, interactive: bool) {
                         app.set_keep_position(false);
                         let message = match reason.as_str() {
                             library::BUSY_ERROR => {
-                                "라이브러리를 사용 중이에요. 잠시 후 다시 시도해 주세요."
+                                "라이브러리 사용 중 · 잠시 후 다시 시도"
                             }
                             library::WAL_ERROR => {
-                                "Lakomics에서 라이브러리를 연 뒤 다시 시도해 주세요."
+                                "Lakomics에서 라이브러리를 연 후 다시 시도"
                             }
-                            _ => "에셋 목록을 불러오지 못했어요.",
+                            _ => "에셋 목록 불러오기 실패",
                         };
                         app.set_listing_error(message.into());
                         eprintln!("{reason}");

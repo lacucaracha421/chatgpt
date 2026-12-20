@@ -389,9 +389,9 @@ fn attention(app: &Trial, result: Result<Vec<(String, String, String, String)>, 
     let rows = result.unwrap_or_else(|_| {
         vec![(
             "오늘 할 것".into(),
-            "목록을 불러오지 못했어요".into(),
+            "목록 불러오기 실패".into(),
             String::new(),
-            "홈을 다시 열어 주세요.".into(),
+            "홈 다시 열기 필요".into(),
         )]
     });
     let mut rows = rows;

@@ -1,3 +1,4 @@
+import { BusyDelay } from "busy.slint";
 import { Graphite, SegmentTrack } from "graphite.slint";
 import { Action, ScrollRail } from "controls.slint";
 
@@ -148,7 +149,7 @@ component Cards inherits Rectangle {
         jump(v) => {root.scroll=v;} wheel(d) => {root.scroll=clamp(root.offset - d,0px,root.limit);}
     }
     if root.items.length == 0 && !Av.busy && Av.error == "": Caption {
-        horizontal-alignment:center; text: root.films ? "조건에 맞는 작품이 없어요" : "표시할 배우가 없어요";
+        horizontal-alignment:center; text: root.films ? "조건에 맞는 작품 없음" : "표시할 배우 없음";
     }
 }
 
@@ -314,6 +315,7 @@ component PhotoCrop inherits Rectangle {
     }
 }
 component Editor inherits Rectangle {
+    progress := BusyDelay { active: Av.busy; }
     background:#00000092;
     TouchArea {scroll-event(e)=>{return accept;}}
     private property <bool> photo: Av.modal=="crop" || Av.modal=="use-photo" || Av.modal=="use-commons";
@@ -375,7 +377,7 @@ component Editor inherits Rectangle {
         Text {
             x:20px; width:parent.width - 40px; y:root.list || root.fields || Av.modal=="memo" ? parent.height - 96px : parent.height - 125px;
             height:root.list || root.fields || Av.modal=="memo" ? 40px : 66px;wrap:char-wrap;vertical-alignment:center;
-            text:Av.error!="" ? Av.error : Av.busy ? "처리 중…" : Av.notice; color:Av.error!="" ? Graphite.danger : Graphite.secondary; font-size:Graphite.label;
+            text:Av.error!="" ? Av.error : progress.shown ? "처리 중…" : Av.notice; color:Av.error!="" ? Graphite.danger : Graphite.secondary; font-size:Graphite.label;
         }
         Action {x:parent.width - (root.list ? 104px : 200px); y:parent.height - 50px; width:88px; height:34px;
             label:root.list ? "닫기" : "취소";trigger=>{Av.back();}}
@@ -389,6 +391,7 @@ component Editor inherits Rectangle {
 }
 
 export component PerformerView inherits FocusScope {
+    progress := BusyDelay { active: Av.busy && Av.modal==""; }
     in property <bool> writable;
     callback dismiss();
     callback privacy();
@@ -446,7 +449,7 @@ export component PerformerView inherits FocusScope {
             films := Cards {y:64px;height:parent.height - self.y;items:Av.films;films:true;density:root.density;}
         }
     }
-    if Av.modal=="" && (Av.busy || Av.error!=""): Rectangle {
+    if Av.modal=="" && (progress.shown || Av.error!=""): Rectangle {
         y:parent.height - 50px;height:40px;width:min(parent.width - 40px,488px);
         background: Graphite.raised; border-radius:Graphite.control-radius;
         Caption {horizontal-alignment:center;text:Av.error!="" ? Av.error : "불러오는 중…";}

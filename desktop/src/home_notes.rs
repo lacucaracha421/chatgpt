@@ -110,15 +110,15 @@ impl Editor {
             self.inner
                 .save(date, expected, value)
                 .map_err(|error| match error {
-                    MemoError::Changed => "다른 기기의 변경과 충돌했어요",
-                    MemoError::TooLong => "메모가 너무 길어요",
-                    MemoError::Unavailable => "메모를 저장하지 못했어요",
+                    MemoError::Changed => "다른 기기의 변경 사항과 충돌",
+                    MemoError::TooLong => "메모 길이 초과",
+                    MemoError::Unavailable => "메모 저장 실패",
                 })
         }
         #[cfg(not(feature = "home-account"))]
         {
             let _ = (date, expected, value);
-            Err("편집을 사용할 수 없어요")
+            Err("편집 불가")
         }
     }
 

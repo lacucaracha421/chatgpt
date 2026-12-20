@@ -181,7 +181,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
             return;
         }
         if mode > 0 && !app.get_can_play_drop() {
-            app.set_pick_title("이 환경에서는 동영상을 재생할 수 없어요".into());
+            app.set_pick_title("이 환경에서는 동영상 재생 미지원".into());
             return;
         }
         let epoch = data.epoch;
@@ -243,7 +243,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
                         } else if exclude {
                             rows.remove(i);
                         } else {
-                            app.set_pick_title("바꿀 수 있는 다른 작품이 없어요".into());
+                            app.set_pick_title("교체할 다른 작품 없음".into());
                         }
                     } else {
                         rows = fresh.collect();
@@ -251,7 +251,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
                     if let Some(first) = rows.first() {
                         app.set_pick_id(first.id.clone());
                     } else {
-                        app.set_pick_title("추천할 망가가 없어요".into());
+                        app.set_pick_title("추천할 망가 없음".into());
                     }
                     app.set_manga_rows(Rc::new(VecModel::from(rows)).into());
                 }
@@ -262,9 +262,9 @@ pub fn attach(app: &Trial, root: Option<PathBuf>) {
                     data.remember(id);
                 }
                 Ok(Ok(Choice::Empty)) => {
-                    app.set_pick_title("선택한 폴더와 길이에 맞는 영상이 없어요".into())
+                    app.set_pick_title("선택한 폴더와 길이에 맞는 영상 없음".into())
                 }
-                _ => app.set_pick_title("목록을 불러오지 못했어요".into()),
+                _ => app.set_pick_title("목록 불러오기 실패".into()),
             }
         })
         .unwrap();

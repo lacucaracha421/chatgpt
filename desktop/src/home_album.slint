@@ -1,3 +1,4 @@
+import { BusyDelay } from "busy.slint";
 import { Graphite } from "graphite.slint";
 import { Action } from "controls.slint";
 
@@ -62,6 +63,7 @@ component AlbumFace inherits Rectangle {
 }
 
 export component AlbumPanel inherits Rectangle {
+    progress := BusyDelay { active: root.loading; }
     in property <[AlbumCard]> rows;
     in property <int> page;
     in property <bool> more;
@@ -118,7 +120,7 @@ export component AlbumPanel inherits Rectangle {
         }
         if root.connected: Text {
             x: 112px; width: parent.width - 248px;
-            text: root.loading ? "불러오는 중…" : root.origin; color: Graphite.muted;
+            text: progress.shown && root.ready && root.error == "" ? "불러오는 중…" : root.origin; color: Graphite.muted;
             font-size: Graphite.meta; vertical-alignment: center; overflow: elide;
         }
         Action {
@@ -132,16 +134,16 @@ export component AlbumPanel inherits Rectangle {
     if !root.ready: Rectangle {
         width: min(parent.width - 48px, 560px); height: 204px;
         Text {
-            y: 0px; height: 32px; text: root.origin == "" ? "연결된 서버가 없어요" : root.origin;
+            y: 0px; height: 32px; text: root.origin == "" ? "연결된 서버 없음" : root.origin;
             color: Graphite.ink; font-size: Graphite.heading; font-weight: 600;
             horizontal-alignment: center; vertical-alignment: center; overflow: elide;
         }
         Text {
             y: 40px; height: 80px;
-            text: root.loading ? "앨범을 불러오는 중이에요…" : root.error != "" ? root.error
-                : root.origin == "" ? "Lakomics 서버 설정과 Tailscale 연결을 확인해 주세요."
-                : !root.connected ? "이 서버에서 카드 앨범을 읽어 와요. 카드팩은 개봉하지 않아요."
-                : "보유한 카드가 없어요.";
+            text: root.loading ? (progress.shown ? "앨범 불러오는 중…" : "") : root.error != "" ? root.error
+                : root.origin == "" ? "Lakomics 서버 설정과 Tailscale 연결을 확인하십시오."
+                : !root.connected ? "이 서버에서 카드 앨범을 불러옵니다. 카드팩은 개봉하지 않습니다."
+                : "보유 카드 없음";
             wrap: word-wrap; color: root.error != "" ? Graphite.danger : Graphite.muted;
             font-size: Graphite.body; horizontal-alignment: center; vertical-alignment: center;
         }

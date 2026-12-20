@@ -1,3 +1,4 @@
+import { BusyDelay } from "busy.slint";
 import { DraftField } from "home_notes.slint";
 import { HomeDiscovery, HomeDiscoveryStrip } from "home_discovery.slint";
 import { Graphite } from "graphite.slint";
@@ -130,6 +131,7 @@ component EmptyLedgerRow inherits Text {
 }
 
 export component HomeDay inherits Rectangle {
+    progress := BusyDelay { active: root.loading; }
     in property <bool> compact;
     in property <string> selected-date;
     in property <bool> reduced-motion;
@@ -181,7 +183,7 @@ export component HomeDay inherits Rectangle {
     private property <length> inner: self.width - 2 * inset;
     private property <length> tile: (inner - 8px) / 3;
     private property <bool> ready: !loading && !failed;
-    private property <bool> waiting;
+    private property <bool> waiting: progress.shown && loading;
     private property <length> scroll;
     private property <bool> folded;
     private property <float> openness: folded ? 0 : 1;
@@ -199,8 +201,6 @@ export component HomeDay inherits Rectangle {
         if pos < 0px { scroll = max(0px, offset + pos); }
         else if pos + h > viewport.height { scroll = min(limit, offset + pos + h - viewport.height); }
     }
-    changed loading => { waiting = false; }
-    Timer { running: root.loading && !root.waiting; interval: 400ms; triggered => { root.waiting = true; } }
     function shortcut(e: KeyEvent) -> EventResult {
         if (e.text == Key.F8) { privacy(); return accept; }
         if (e.text == Key.Escape) { dismiss(); return accept; }
@@ -339,7 +339,7 @@ export component HomeDay inherits Rectangle {
                 if root.failed || root.waiting: Text {
                     x: root.inset; y: root.release-height + (root.count > 0 ? 50px : 2px); width: root.inner; height: 32px; color: Graphite.muted;
                     vertical-alignment: center;
-                    text: root.failed ? "저장한 이미지를 확인할 수 없어요" : "이미지 불러오는 중…";
+                    text: root.failed ? "저장한 이미지 확인 불가" : "이미지 불러오는 중…";
                 }
                 if root.failed: Action {
                     x: root.inset - 6px; y: root.release-height + (root.count > 0 ? 84px : 38px); width: 76px; height: 30px;

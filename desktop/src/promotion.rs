@@ -222,13 +222,13 @@ impl Dialog {
             #[cfg(not(feature = "home-account"))]
             let result = {
                 let _ = (root, writer, data);
-                Err::<Value, _>("읽기 전용이에요.")
+                Err::<Value, _>("읽기 전용")
             };
             let _ = send.send(result);
         });
         let (weak, owner, version) = (app.as_weak(), self.clone(), self.version.get());
         slint::spawn_local(async move {
-            let result = receive.await.unwrap_or(Err("처리를 마치지 못했어요."));
+            let result = receive.await.unwrap_or(Err("처리 실패"));
             let Some(app) = weak.upgrade() else {
                 return;
             };
@@ -274,7 +274,7 @@ impl Dialog {
     }
     fn apply(&self, ui: &Promotion, op: &str, value: Value) -> Result<(), &'static str> {
         let mut draft = self.draft.borrow_mut();
-        const STALE: &str = "미등록 목록을 다시 열어 주세요.";
+        const STALE: &str = "미등록 목록 다시 열기 필요";
         match op {
             "extras" => {
                 let target = &value["target"];
@@ -322,11 +322,11 @@ impl Dialog {
                 let n = value["eligibleCount"].as_u64().unwrap_or_default();
                 ui.set_notice(
                     if n > 0 {
-                        format!("미분류 이미지 {n}장 갱신을 예약했어요.")
+                        format!("미분류 이미지 {n}장 갱신 예약 완료")
                     } else if value["state"] == "completed" {
-                        "갱신할 미분류 이미지가 없어요.".into()
+                        "갱신할 미분류 이미지 없음".into()
                     } else {
-                        "갱신 대상을 확인하고 있어요.".into()
+                        "갱신 대상 확인 중".into()
                     }
                     .into(),
                 );
@@ -392,7 +392,7 @@ impl Dialog {
                 } else {
                     if !tile.checked && ui.get_reference_count() >= 25 {
                         ui.set_problem(
-                            "레퍼런스는 최대 25장이에요. 먼저 한 장을 해제해 주세요.".into(),
+                            "레퍼런스는 최대 25장입니다. 추가하려면 먼저 한 장을 해제하십시오.".into(),
                         );
                         return;
                     }
@@ -413,7 +413,7 @@ impl Dialog {
             "submit" => {
                 let name = ui.get_name();
                 if name.trim().is_empty() || name.chars().count() > 100 {
-                    ui.set_problem("이름은 1~100자로 입력해 주세요.".into());
+                    ui.set_problem("이름은 1~100자까지 입력 가능".into());
                     return;
                 }
                 let Some(group) = draft.groups.get(ui.get_group_index() as usize) else {

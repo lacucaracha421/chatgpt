@@ -1,3 +1,4 @@
+import { BusyDelay } from "busy.slint";
 import { Graphite } from "graphite.slint";
 import { Action, ScrollRail } from "controls.slint";
 
@@ -318,6 +319,8 @@ component ComicFace inherits Rectangle {
 }
 
 export component MangaBrowser inherits Rectangle {
+    progress := BusyDelay { active: Comics.loading; }
+    login-progress := BusyDelay { active: Comics.board-busy; }
     in property <bool> reduced-motion;
     in property <bool> compact;
     in property <bool> expanded;
@@ -361,10 +364,6 @@ export component MangaBrowser inherits Rectangle {
         interval:150ms; running:false;
         triggered=>{self.running=false;Comics.previous=[];}
     }
-    private property <bool> waiting;
-    private property <bool> fetching:Comics.loading;
-    changed fetching => {waiting=false;}
-    Timer {interval:400ms;running:root.fetching && !root.waiting;triggered=>{root.waiting=true;}}
     private property <bool> paged: !Comics.failed && (Comics.list-page > 1 || Comics.more);
     private property <length> limit:max(0px,grid.content-height - grid.height);
     function scroll-to(y:length) {Comics.offset=-clamp(y,0px,limit);}
@@ -559,7 +558,7 @@ export component MangaBrowser inherits Rectangle {
         jump(y)=>{root.scroll-to(y);}
         wheel(delta)=>{root.scroll-to(delta - Comics.offset);}
     }
-    if root.waiting && Comics.loading: Rectangle {
+    if progress.shown: Rectangle {
         y:grid.y + 10px;width:116px;height:30px;background:Graphite.raised;border-radius:Graphite.control-radius;
         Text {text:"불러오는 중…";color:Graphite.muted;font-size:Graphite.meta;horizontal-alignment:center;vertical-alignment:center;}
     }
@@ -607,10 +606,10 @@ export component MangaBrowser inherits Rectangle {
     }
     if !Comics.loading && (Comics.failed || Comics.rows.length == 0): Rectangle {
         y:grid.y;height:grid.height;background:Graphite.bg;
-        Text {text:Comics.login ? "코네 로그인이 필요합니다" : Comics.failed ? "목록을 불러올 수 없어요" : "표시할 작품이 없어요";color:Graphite.muted;font-size:Graphite.body;vertical-alignment:center;horizontal-alignment:center;}
+        Text {text:Comics.login ? "코네 로그인이 필요합니다" : Comics.failed ? "목록 불러오기 실패" : "표시할 작품 없음";color:Graphite.muted;font-size:Graphite.body;vertical-alignment:center;horizontal-alignment:center;}
         if Comics.failed: Action {
             y:parent.height / 2 + 24px;width:128px;height:32px;enabled:!Comics.board-busy;
-            label:Comics.login && Comics.connected ? (Comics.board-busy ? "로그인 중…" : "코네 로그인") : "다시 시도";
+            label:Comics.login && Comics.connected ? (login-progress.shown ? "로그인 중…" : "코네 로그인") : "다시 시도";
             active:true;trigger=>{if Comics.login && Comics.connected {Comics.board-action("login");}else{Comics.load(0);}}
         }
     }

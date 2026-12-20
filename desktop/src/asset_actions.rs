@@ -219,7 +219,7 @@ impl Library {
         slint::spawn_local(async move {
             let (op, result) = receive
                 .await
-                .unwrap_or_else(|_| (String::new(), Err("작업을 완료하지 못했어요")));
+                .unwrap_or_else(|_| (String::new(), Err("작업 실패")));
             if let Some(app) = weak.upgrade() {
                 if state.borrow().generation != generation {
                     return;
@@ -266,9 +266,9 @@ impl Library {
                             app.invoke_reload_assets();
                         }
                         let message = match op.as_str() {
-                            "trash" => format!("에셋 {n}개를 휴지통으로 옮겼어요"),
-                            "restore" => format!("에셋 {n}개를 복원했어요"),
-                            _ => format!("에셋 {n}개에 적용했어요"),
+                            "trash" => format!("에셋 {n}개 휴지통으로 이동 완료"),
+                            "restore" => format!("에셋 {n}개 복원 완료"),
+                            _ => format!("에셋 {n}개 적용 완료"),
                         };
                         notify(&app, &message, undo);
                     }
@@ -302,7 +302,7 @@ fn execute(
     _: &str,
     _: Option<(Vec<String>, String)>,
 ) -> Result<Targets, &'static str> {
-    Err("읽기 전용이에요")
+    Err("읽기 전용")
 }
 
 pub fn attach(
@@ -415,7 +415,7 @@ pub fn attach(
                     editor
                         .inner
                         .catalog_bookmark(id, saved)
-                        .map_err(|_| "북마크를 저장할 수 없어요")
+                        .map_err(|_| "북마크 저장 실패")
                 },
                 move |app, result| {
                     let ui = app.global::<crate::Comics>();
@@ -424,7 +424,7 @@ pub fn attach(
                         if result.is_ok() {
                             ui.invoke_saved(key, saved);
                         } else {
-                            ui.set_notice("북마크를 저장할 수 없어요".into());
+                            ui.set_notice("북마크 저장 실패".into());
                         }
                     }
                 },
@@ -477,16 +477,16 @@ pub fn attach(
             notify(
                 &app,
                 if !urls.is_empty() && ui.invoke_copy(urls) {
-                    "출처를 복사했어요"
+                    "출처 복사 완료"
                 } else {
-                    "출처를 복사하지 못했어요"
+                    "출처 복사 실패"
                 },
                 Vec::new(),
             );
             return;
         }
         if !app.get_allow_asset_edit() {
-            notify(&app, "읽기 전용이에요", Vec::new());
+            notify(&app, "읽기 전용", Vec::new());
             return;
         }
         let ids = rows
@@ -562,7 +562,7 @@ pub fn attach(
             return;
         }
         if p.session != app.get_session() {
-            ui.set_problem("목록이 바뀌었어요. 다시 선택해 주세요.".into());
+            ui.set_problem("목록 변경 · 다시 선택 필요".into());
             return;
         }
         if ui.get_characters() {
@@ -616,7 +616,7 @@ fn bind_suggestions(app: &Trial, db: Rc<Library>) {
                     #[cfg(not(feature = "home-account"))]
                     {
                         let _ = (editor, id, artist);
-                        Err("읽기 전용이에요")
+                        Err("읽기 전용")
                     }
                 },
                 move |app, result| {
@@ -641,9 +641,9 @@ fn bind_suggestions(app: &Trial, db: Rc<Library>) {
                     notify(
                         &app,
                         if assign {
-                            "작가를 지정했어요"
+                            "작가 지정 완료"
                         } else {
-                            "추천에서 제외했어요"
+                            "추천에서 제외 완료"
                         },
                         Vec::new(),
                     );

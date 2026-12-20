@@ -163,7 +163,7 @@ export component GroupIndex inherits Rectangle {
         visible: !root.folded; clip: true;
         if root.groups.length == 0 && root.query != "": Text {
             x: 8px + Graphite.row-inset; y: 0px; height: Graphite.row-height; width: parent.width - 32px;
-            text: "검색 결과가 없어요"; color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center;
+            text: "검색 결과 없음"; color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center;
         }
         TouchArea {
             scroll-event(e) => { root.scroll = clamp(root.offset - e.delta-y, 0px, root.limit); return accept; }
@@ -226,7 +226,7 @@ export component GroupIndex inherits Rectangle {
         Text {x:Graphite.row-inset; y:2px; height:Graphite.row-height; text:"정리"; vertical-alignment:center;
             color:Graphite.muted; font-size:Graphite.caption; font-weight:600;}
         for task[i] in [
-            {label:"같은 작가일 수 있어요", count:ArtistHub.pairs-left.length},
+            {label:"같은 작가 후보", count:ArtistHub.pairs-left.length},
             {label:"작가 미상",count:ArtistHub.unknown-source + ArtistHub.unknown-none}
         ]: IndexRow {
             y:34px+i*Graphite.row-step; name:task.label; count:task.count; portrait:true;

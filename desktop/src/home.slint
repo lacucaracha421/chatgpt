@@ -1,3 +1,4 @@
+import { BusyDelay } from "busy.slint";
 import { Graphite } from "graphite.slint";
 import { ReleaseRow, AttentionRow } from "home_day.slint";
 import { Action } from "controls.slint";
@@ -181,7 +182,7 @@ export component Home inherits Rectangle {
     private property <length> extent: events.length > 0 ? row-top(events.length - 1) + row-height(events.length - 1) : 0px;
     private property <length> limit: max(0px, extent - content.height);
     private property <length> offset: clamp(scroll, 0px, limit);
-    private property <bool> busy;
+    progress := BusyDelay { active: root.loading; }
     background: Graphite.bg;
 
     pure function row-top(index: int) -> length {
@@ -222,15 +223,6 @@ export component Home inherits Rectangle {
         return reject;
     }
     changed heading => { scroll = 0px; }
-    changed loading => {
-        busy = false;
-        debounce.running = loading;
-        if loading { debounce.restart(); }
-    }
-    debounce := Timer {
-        interval: 400ms; running: false;
-        triggered => { self.running = false; root.busy = root.loading; }
-    }
     animate panel-width { duration: root.reduced-motion ? 0ms : 200ms; easing: ease-out; }
 
     Rectangle {
@@ -252,7 +244,7 @@ export component Home inherits Rectangle {
             viewbox-width: 16; viewbox-height: 16; commands: "M3 6L8 11L13 6";
             stroke: Graphite.muted; stroke-width: 1.4px; fill: transparent;
         }
-        if root.busy: Text {
+        if progress.shown: Text {
             x: title.x + title.width + 8px; width: max(0px, parent.width - self.x - 370px);
             text: "불러오는 중…"; font-size: Graphite.meta; color: Graphite.muted; overflow: elide; vertical-alignment: center;
         }
@@ -367,7 +359,7 @@ export component Home inherits Rectangle {
                 }
             }
             if root.events.length == 0 && !root.loading: Text {
-                text: "이달에 표시할 일정이 없어요."; color: Graphite.muted;
+                text: "이달 일정 없음"; color: Graphite.muted;
                 horizontal-alignment: center; vertical-alignment: center;
             }
         }

@@ -140,7 +140,7 @@ pub fn attach(
                 return;
             };
             let Some(path) = path.to_str() else {
-                ui.set_note("폴더 경로를 확인해 주세요.".into());
+                ui.set_note("폴더 경로 확인 필요".into());
                 return;
             };
             value = path.to_owned();
@@ -155,7 +155,7 @@ pub fn attach(
         ui.set_busy(true);
         if op != "progress" {
             ui.set_note(if op == "tag" {
-                "태깅이 끝나면 결과를 가져와요.".into()
+                "태깅이 끝나면 결과를 가져옵니다.".into()
             } else {
                 Default::default()
             });
@@ -174,7 +174,7 @@ pub fn attach(
         let weak = weak.clone();
         let held = held.clone();
         slint::spawn_local(async move {
-            let result = rx.await.unwrap_or(Err("자동 작업을 완료하지 못했어요."));
+            let result = rx.await.unwrap_or(Err("자동 작업 실패"));
             let Some(app) = weak.upgrade() else { return };
             let ui = app.global::<Automation>();
             ui.set_busy(false);
@@ -197,7 +197,7 @@ pub fn attach(
                 Ok(data) if op == "progress" => progress(&ui, &data),
                 Ok(data) if op == "clear" => {
                     ui.set_learning(false);
-                    ui.set_note(format!("확인 전 학습 인식 분류 {data}건을 해제했어요.").into());
+                    ui.set_note(format!("확인 전 학습 인식 분류 {data}건 해제 완료").into());
                 }
                 Ok(data) => present(&ui, &data),
             }

@@ -407,12 +407,12 @@ fn command(
         1 => ("entry", "entry"),
         2 => ("subscription", "recurring"),
         3 => ("income", "income"),
-        _ => return Err("편집할 항목을 선택해 주세요."),
+        _ => return Err("편집할 항목 선택"),
     };
     cmd["op"] = json!(op);
     if remove {
         if id.is_empty() {
-            return Err("저장된 항목을 선택해 주세요.");
+            return Err("저장된 항목 선택");
         }
         cmd["remove"] = json!(true);
         cmd[target] = json!({"id":id});
@@ -428,30 +428,30 @@ fn command(
                 .ok()
                 .filter(|n| (min..=max).contains(n))
                 .map(Some)
-                .ok_or("입력한 숫자를 확인해 주세요.")
+                .ok_or("입력한 숫자 확인 필요")
         };
     let raw = ui.get_amount();
     let plus = kind == 1 && raw.trim().starts_with('+');
     let sum = amount(if plus { &raw.trim()[1..] } else { raw.trim() });
     if kind == 3 {
         if !raw.trim().is_empty() && sum.is_none() {
-            return Err("수입 금액을 확인해 주세요.");
+            return Err("수입 금액 확인 필요");
         }
         cmd["income"] = json!(sum);
         cmd["incomeDay"] = json!(optional(ui.get_income_day(), 1, 31)?);
         return Ok(cmd);
     }
-    let sum = sum.ok_or("금액은 0 이상의 정수로 적어 주세요.")?;
+    let sum = sum.ok_or("금액은 0 이상의 정수만 입력 가능")?;
     let name = ui.get_name();
     if name.trim().chars().count() > 100 || (kind == 2 && name.trim().is_empty()) {
-        return Err("이름은 1~100자로 적어 주세요.");
+        return Err("이름은 1~100자까지 입력 가능");
     }
-    let date = parse_day(&ui.get_date(), month).ok_or("날짜를 확인해 주세요.")?;
+    let date = parse_day(&ui.get_date(), month).ok_or("날짜 확인 필요")?;
     let mut row = json!({"id":id,"name":name.trim(),"amount":sum});
     if kind == 1 {
         let incoming = ui.get_incoming() || plus;
         if incoming && ui.get_linked() {
-            return Err("구독이나 계획에 연결된 내역은 지출로 저장해 주세요.");
+            return Err("구독이나 계획에 연결된 내역은 지출로만 저장 가능");
         }
         row["date"] = json!(date.to_string());
         row["in"] = json!(incoming);
@@ -461,18 +461,18 @@ fn command(
     } else {
         let until = ui.get_until();
         if !until.is_empty() && parse_day(&until, month).is_none() {
-            return Err("해지 날짜를 확인해 주세요.");
+            return Err("해지 날짜 확인 필요");
         }
         row["until"] = json!(parse_day(&until, month).map(|d| d.to_string()));
         row["unit"] = json!(ui.get_unit().as_str());
         row["every"] =
-            json!(optional(ui.get_every(), 1, 120)?.ok_or("주기 간격을 입력해 주세요.")?);
+            json!(optional(ui.get_every(), 1, 120)?.ok_or("주기 간격 입력 필요")?);
         row["trial"] = json!(ui.get_trial());
         if ui.get_trial() && (original_from.is_some() || ui.get_trial_changed()) {
             let from = parse_day(&ui.get_trial_from(), month)
                 .filter(|d| *d < date)
                 .ok_or("무료 시작일은 첫 결제일보다 앞서야 합니다.")?;
-            optional(ui.get_free_months(), 1, 120)?.ok_or("무료 개월 수를 확인해 주세요.")?;
+            optional(ui.get_free_months(), 1, 120)?.ok_or("무료 개월 수 확인 필요")?;
             row["trialFrom"] = json!(from.to_string());
         } else {
             row["trialFrom"] = Value::Null;
@@ -482,7 +482,7 @@ fn command(
         row["memo"] = json!(ui.get_memo().as_str());
         if ui.get_change_price() {
             row["effective"] = json!(parse_day(&ui.get_effective(), month)
-                .ok_or("가격 적용일을 확인해 주세요.")?
+                .ok_or("가격 적용일 확인 필요")?
                 .to_string());
         }
     }

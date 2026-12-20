@@ -218,7 +218,7 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>) {
             m.get_value().trim().to_owned()
         };
         if value.is_empty() && matches!(op.as_str(), "create" | "rename" | "new-series") {
-            m.set_problem("이름을 입력해 주세요.".into());
+            m.set_problem("이름을 입력하십시오.".into());
             return;
         }
         let color = m.get_color_key().to_string();
@@ -246,7 +246,7 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>) {
                 #[cfg(not(feature = "home-account"))]
                 {
                     let _ = (editor, album, command, key, expected, payload, color);
-                    Err("읽기 전용이에요")
+                    Err("읽기 전용")
                 }
             },
             move |app, result| {

@@ -14,7 +14,7 @@ pub fn attach(
     app.global::<Similarity>().on_load(move || {
         weak.unwrap()
             .global::<Similarity>()
-            .set_problem("이 버전에서는 유사 이미지 검토를 사용할 수 없어요.".into())
+            .set_problem("이 버전에서는 유사 이미지 검토 미지원".into())
     });
 }
 
@@ -37,7 +37,7 @@ mod implementation {
         sync::atomic::{AtomicBool, AtomicUsize, Ordering},
     };
 
-    const READ: &str = "유사 이미지 목록을 불러오지 못했어요.";
+    const READ: &str = "유사 이미지 목록 불러오기 실패";
     type Result<T> = std::result::Result<T, &'static str>;
     type Pixels = SharedPixelBuffer<Rgb8Pixel>;
     struct Pair {
@@ -158,7 +158,7 @@ mod implementation {
         let labels = (side(&a, ar), side(&b, br));
         let images = Images::catalog(vec![a, b]);
         let decode =
-            |i| loader::decode(None, &images, i, true).map_err(|_| "원본 이미지를 열지 못했어요.");
+            |i| loader::decode(None, &images, i, true).map_err(|_| "원본 이미지 열기 실패");
         Ok((
             Some(Pair {
                 id,
@@ -265,7 +265,7 @@ mod implementation {
             };
             if app.get_safe_only() {
                 clear(&ui);
-                ui.set_problem("등급 필터를 해제한 뒤 검토해 주세요.".into());
+                ui.set_problem("검토 전 등급 필터 해제 필요".into());
                 return;
             }
             let epoch = self.epoch.clone();
@@ -298,7 +298,7 @@ mod implementation {
                             clear(&ui);
                             ui.set_problem(
                                 if committed {
-                                    "선택을 저장했지만 다음 검토 목록을 불러오지 못했어요."
+                                    "선택 저장 완료 · 다음 검토 목록 불러오기 실패"
                                 } else {
                                     message
                                 }
@@ -377,7 +377,7 @@ mod implementation {
                 let _ = send.send(work());
             });
             slint::spawn_local(async move {
-                let result = recv.await.unwrap_or(Err("작업을 마치지 못했어요."));
+                let result = recv.await.unwrap_or(Err("작업 실패"));
                 let Some(app) = weak.upgrade() else { return };
                 let ui = app.global::<Similarity>();
                 if result.is_ok() {

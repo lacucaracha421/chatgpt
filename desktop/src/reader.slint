@@ -1,3 +1,4 @@
+import { BusyDelay } from "busy.slint";
 import { Graphite } from "graphite.slint";
 import { Action } from "controls.slint";
 import { Comics } from "comics.slint";
@@ -10,7 +11,7 @@ component Leaf inherits Rectangle {
     width: min(slot, self.height * (frame.height > 0 ? frame.width / frame.height : 0.7));
     if frame.width > 0: Image {source:root.frame; width:parent.width; height:parent.height; image-fit:contain;}
     if failed: Text {
-        text:root.number + "페이지를 불러오지 못했어요"; color:Graphite.muted;
+        text:root.number + "페이지 불러오기 실패"; color:Graphite.muted;
         height:28px; y:parent.height/2 - 32px; horizontal-alignment:center;
     }
 }
@@ -113,6 +114,7 @@ component PageList inherits Rectangle {
 // Observe the whole reader, including the tools. Child buttons and the
 // slider receive clicks without losing the reader's pointer coordinates.
 export component MangaReader inherits TouchArea {
+    progress := BusyDelay { active: Comics.reading && root.open && !root.overview; }
     callback dismiss();
     in property <bool> reduced-motion;
     Rectangle {background:#0b0b0b;}
@@ -244,17 +246,10 @@ export component MangaReader inherits TouchArea {
         }
         Text {
             y:parent.cover.width>0 ? (parent.height + min(300px,parent.height / 2))/2 - 6px : (parent.height - self.height)/2;
-            height:28px;text:"불러오는 중…"; color:Graphite.muted; vertical-alignment:center; horizontal-alignment:center;
+            height:28px;text:progress.shown ? "불러오는 중…" : ""; color:Graphite.muted; vertical-alignment:center; horizontal-alignment:center;
         }
     }
-    private property <bool> waiting:Comics.reading && Comics.image.width > 0 && open && !overview;
-    private property <bool> delayed;
-    changed waiting=>{delayed=false;wait-indicator.running=waiting;}
-    wait-indicator := Timer {
-        interval:160ms;running:false;
-        triggered=>{self.running=false;root.delayed=root.waiting;}
-    }
-    if waiting && delayed && !show-tools: Text {
+    if progress.shown && Comics.image.width > 0 && !Comics.page-failed && !show-tools: Text {
         y:parent.height - 46px;height:28px;text:root.position + "  ·  불러오는 중…";
         horizontal-alignment:center;vertical-alignment:center;color:Graphite.muted;font-size:Graphite.meta;
     }

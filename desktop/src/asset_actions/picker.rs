@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::{collections::HashSet, rc::Rc};
 
-const STALE: &str = "목록이 바뀌었어요. 다시 선택해 주세요.";
+const STALE: &str = "목록 변경 · 다시 선택 필요";
 type Result<T> = std::result::Result<T, &'static str>;
 
 #[derive(Default)]
@@ -138,14 +138,14 @@ impl Picker {
                 .clone();
             if data["blocked"] == true || c.source["blocked"] == true {
                 return Err(
-                    "레퍼런스가 포함돼 있어요. 캐릭터 정보에서 먼저 해제하거나 교체해 주세요.",
+                    "레퍼런스가 포함되어 있습니다. 캐릭터 정보에서 먼저 해제하거나 교체하십시오.",
                 );
             }
             rows.retain(|r| r["id"] != source);
         }
         let source_label = display(&c.source);
         if op == "character-remove" {
-            ui.set_context(format!("{source_label}에서만 빼요. 오답으로 학습하지 않아요.").into());
+            ui.set_context(format!("{source_label}에서만 뺍니다. 오답으로 학습하지 않습니다.").into());
             ui.set_choice("연결 해제".into());
             return Ok(());
         }
@@ -167,9 +167,9 @@ impl Picker {
                 })
                 .ok_or(STALE)?;
             ui.set_context(if source.is_empty() {
-                "미등록에 추가해요.".into()
+                "미등록에 추가합니다.".into()
             } else {
-                format!("{source_label}에서 빼고 옮겨요.").into()
+                format!("{source_label}에서 빼고 옮깁니다.").into()
             });
             ui.set_choice(display(&dest).into());
             c.rows = vec![dest];
@@ -177,7 +177,7 @@ impl Picker {
             return Ok(());
         }
         ui.set_context(if op == "character-correct" {
-            format!("{source_label}에서 빼고 옮길 곳을 선택해 주세요.").into()
+            format!("{source_label}에서 빼고 옮길 곳 선택").into()
         } else if in_series {
             "클릭으로 지정 · Ctrl+클릭 여러 명 · 다른 시리즈는 폴더 이동".into()
         } else {
@@ -340,7 +340,7 @@ impl Picker {
         } else if let Some(j) = self.chosen.iter().position(|&n| n == i) {
             self.chosen.remove(j);
         } else if (self.chosen.len() + 1) * self.ids.len() > 200 {
-            ui.set_problem("이미지 수 × 캐릭터 수는 한 번에 200개까지 지정할 수 있어요.".into());
+            ui.set_problem("한 번에 지정할 수 있는 이미지와 캐릭터의 조합은 최대 200개입니다.".into());
             return;
         } else {
             self.chosen.push(i);
@@ -356,7 +356,7 @@ fn action(editor: &Editor, op: &str, data: &Value) -> Result<Value> {
     #[cfg(not(feature = "home-account"))]
     {
         let _ = (editor, op, data);
-        Err("읽기 전용이에요.")
+        Err("읽기 전용")
     }
 }
 fn target(row: &Value) -> Value {
@@ -386,7 +386,7 @@ pub(super) fn submit(app: &Trial, db: &Library, state: Shared) {
             } else if let Some(i) = c.child {
                 id = c.children[i].0.clone();
             } else {
-                ui.set_problem("하위 시리즈를 선택하거나 새 이름을 입력해 주세요.".into());
+                ui.set_problem("하위 시리즈 선택 또는 새 이름 입력".into());
                 return;
             }
         }
@@ -515,9 +515,9 @@ pub(super) fn submit(app: &Trial, db: &Library, state: Shared) {
                 app.invoke_reload_assets();
             }
             let msg = match op {
-                "create" => "선택한 이미지로 캐릭터를 만들었어요.".into(),
-                "remove" => format!("이미지 {count}장의 연결을 해제했어요."),
-                _ => format!("이미지 {count}장에 캐릭터를 지정했어요."),
+                "create" => "선택한 이미지로 캐릭터 생성 완료".into(),
+                "remove" => format!("이미지 {count}장 연결 해제 완료"),
+                _ => format!("이미지 {count}장에 캐릭터 지정 완료"),
             };
             notify(&app, &msg, vec![]);
         },
@@ -543,9 +543,9 @@ pub(super) fn attach(app: &Trial, state: Shared, db: Rc<Library>) {
             notify(
                 &app,
                 if app.get_safe_only() {
-                    "등급 필터를 해제한 다음 지정해 주세요."
+                    "지정 전 등급 필터 해제 필요"
                 } else {
-                    "한 번에 최대 200장까지 지정할 수 있어요."
+                    "한 번에 최대 200장까지 지정 가능"
                 },
                 vec![],
             );
@@ -629,7 +629,7 @@ pub(super) fn attach(app: &Trial, state: Shared, db: Rc<Library>) {
                 ui.set_checked(Default::default());
                 ui.set_context(
                     format!(
-                        "{}  ·  선택한 이미지로 수동 캐릭터를 만들어요.",
+                        "{}  ·  선택한 이미지로 캐릭터를 직접 만듭니다.",
                         p.characters.create_name
                     )
                     .into(),

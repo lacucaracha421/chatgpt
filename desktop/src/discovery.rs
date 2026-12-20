@@ -323,7 +323,7 @@ impl State {
                     tag = text(v, "registeredTag").into();
                 }
                 hint = if v.is_null() {
-                    "추천할 단서가 부족해요.".into()
+                    "추천 단서 부족".into()
                 } else if v["error"].is_string() {
                     text(v, "error").into()
                 } else {
@@ -331,7 +331,6 @@ impl State {
                 };
             } else {
                 self.waiting = sample;
-                hint = "작품과 이름을 찾는 중…".into();
             }
         }
         let suggested = matched(&cat.targets, &g.series, &tag, &name);
@@ -372,17 +371,18 @@ impl State {
         let folder = draft.folder.map(|i| &cat.folders[i]);
         let count = selected.len();
         if count > 200 {
-            hint = "한 번에 최대 200장까지 등록할 수 있어요.".into();
+            hint = "한 번에 최대 200장까지 등록 가능".into();
         } else if !valid {
-            hint = "각 묶음에서 한 장 이상 선택해 주세요.".into();
+            hint = "각 묶음에서 한 장 이상 선택 필요".into();
         } else if let Some(t) = existing {
             hint = format!(
-                "기존 캐릭터 ‘{}’에 선택한 이미지만 추가해요.",
+                "기존 캐릭터 ‘{}’에 선택한 이미지만 추가합니다.",
                 text(t, "name")
             );
         } else if !name.is_empty() {
             hint.push_str(&format!("   추천 이름  {name}"));
         }
+        ui.set_finding(hint.is_empty() && !self.waiting.is_empty() && app.get_auto_assets());
         ui.set_hint(hint.into());
         ui.set_heading(format!("{}  ·  {count} / {}장", g.title, self.photos.len()).into());
         ui.set_target(existing.map_or("새 캐릭터", |v| text(v, "name")).into());
@@ -566,7 +566,7 @@ impl Controller {
                 let ui = app.global::<Discovery>();
                 ui.set_saving(false);
                 ui.set_busy(false);
-                ui.set_problem("다시 찾아 주세요.".into());
+                ui.set_problem("다시 검색 필요".into());
             }
         })
         .unwrap();
@@ -593,7 +593,7 @@ impl Controller {
                 #[cfg(not(feature = "home-account"))]
                 {
                     let _ = (editor, root, data, op);
-                    Err::<(Arc<Editor>, Response), _>("읽기 전용이에요.")
+                    Err::<(Arc<Editor>, Response), _>("읽기 전용")
                 }
             },
             move |owner, app, result: Result<_, &'static str>| {
@@ -751,10 +751,10 @@ impl Controller {
                 }
             };
             if scan["named"] == false {
-                ui.set_notice("이름 비교를 마치지 못해 태그와 외형 제안만 보여요.".into());
+                ui.set_notice("이름 비교 실패 · 태그와 외형에 따른 제안만 표시".into());
             } else if scan["skipped"].as_u64().unwrap_or(0) > 0 {
                 ui.set_notice(
-                    format!("이미지 {}장의 이름을 읽지 못했어요.", scan["skipped"]).into(),
+                    format!("이미지 {}장 이름 읽기 실패", scan["skipped"]).into(),
                 );
             }
             let catalog = owner.catalog(app, &inbox, &scan);

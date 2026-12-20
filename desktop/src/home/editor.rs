@@ -86,7 +86,7 @@ fn connect(app: &Trial, state: &Shared) {
         app.set_notes_connected(true);
         app.set_notes_writable(data.edit.active());
         if edit && !data.edit.active() {
-            app.set_notes_status("읽기 전용 · 원본 앱 종료 후 재연결".into());
+            app.set_notes_status("읽기 전용 · 편집 연결 확인 필요".into());
         } else {
             app.set_notes_origin(view.origin.unwrap_or_default().into());
             if view.unreadable > 0 {
@@ -165,7 +165,7 @@ fn flush(app: &Trial, state: &Shared) {
                             },
                             msg
                         ),
-                        _ => "저장 작업이 중단됐어요".into(),
+                        _ => "저장 중단".into(),
                     };
                     app.set_notes_status(msg.into());
                     app.set_memo_failed(true);
@@ -230,7 +230,7 @@ fn flush(app: &Trial, state: &Shared) {
                 }
                 _ => {
                     data.edit.disconnecting = true;
-                    "원본 메모를 다시 열어 주세요"
+                    "원본 메모 다시 열기 필요"
                 }
             };
             drop(data);

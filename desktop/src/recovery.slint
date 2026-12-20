@@ -87,7 +87,7 @@ component VideoPairs inherits Rectangle {
         text:Recovery.error!="" ? Recovery.error:Recovery.status;color:Recovery.error!="" ? Graphite.danger:Graphite.secondary;
         vertical-alignment:center;overflow:elide;}
     if !Recovery.running && !Recovery.loading && Recovery.rows.length==0 && Recovery.error=="":Text {
-        text:"검토할 유사 영상 없음\n보관함에서 영상 2~100개를 선택해 주세요.";
+        text:"검토할 유사 영상 없음\n보관함에서 영상 2~100개 선택";
         color:Graphite.muted;horizontal-alignment:center;vertical-alignment:center;
     }
     for item[i] in Recovery.rows:Rectangle {
@@ -124,7 +124,7 @@ component VideoPairs inherits Rectangle {
         background:#0007;TouchArea {clicked=>{if !Recovery.busy {Recovery.confirm="";}}}
         Rectangle {width:min(390px,parent.width - 24px);height:130px;background:Graphite.panel;border-color:Graphite.strong;border-width:1px;border-radius:Graphite.dialog-radius;
             TouchArea {}
-            Text {x:18px;y:18px;height:38px;text:(Recovery.confirm=="keep_left"?"오른쪽":"왼쪽")+" 영상을 휴지통으로 옮길까요?";color:Graphite.ink;vertical-alignment:center;}
+            Text {x:18px;y:18px;height:38px;text:(Recovery.confirm=="keep_left"?"오른쪽":"왼쪽")+" 영상을 휴지통으로 옮깁니다.";color:Graphite.ink;vertical-alignment:center;}
             Action {x:parent.width - 200px;y:76px;width:80px;height:34px;label:"취소";enabled:!Recovery.busy;trigger=>{Recovery.confirm="";}}
             Action {x:parent.width - 116px;y:76px;width:100px;height:34px;label:"휴지통으로";active:true;enabled:!Recovery.busy;trigger=>{Recovery.run(Recovery.confirm,-1);}}
         }
@@ -210,7 +210,7 @@ export component RecoveryPage inherits Rectangle {
         Rectangle {y:99px;height:1px;background:Graphite.border;}
         Rectangle {
             y:100px;height:parent.height - 100px;clip:true;
-            if root.safe-only && root.page!=3 && root.page!=5:Text {text:"등급 필터를 해제한 뒤 열어 주세요.";color:Graphite.secondary;horizontal-alignment:center;vertical-alignment:center;}
+            if root.safe-only && root.page!=3 && root.page!=5:Text {text:"등급 필터 해제 후 열 수 있습니다.";color:Graphite.secondary;horizontal-alignment:center;vertical-alignment:center;}
             if root.page==1 && !root.safe-only:SimilarityPanel {back=>{root.back();}privacy=>{root.privacy();}}
             if root.page==2 && !root.safe-only:VideoPairs {count:root.videos;writable:root.writable;play(id)=>{Recovery.play(id);}}
             if root.page==3:TrashPane {private-mode:false;back=>{root.back();}privacy=>{root.privacy();}}

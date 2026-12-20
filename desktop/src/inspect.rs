@@ -220,7 +220,7 @@ pub fn bind(
             std::thread::spawn(move || {
                 if webbrowser::open(url.as_str()).is_err() {
                     let _ = weak.upgrade_in_event_loop(|app| {
-                        crate::asset_actions::notify(&app, "출처를 열지 못했어요", Vec::new())
+                        crate::asset_actions::notify(&app, "출처 열기 실패", Vec::new())
                     });
                 }
             });

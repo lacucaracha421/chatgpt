@@ -17,7 +17,7 @@ use std::{
 type Result<T> = std::result::Result<T, &'static str>;
 type Pixels = SharedPixelBuffer<Rgb8Pixel>;
 type Lease = Rc<RefCell<Option<Arc<Editor>>>>;
-const STALE: &str = "목록이 바뀌었어요. 새로고침해 주세요.";
+const STALE: &str = "목록 변경 · 새로고침 필요";
 
 #[derive(Default)]
 struct State {
@@ -53,6 +53,7 @@ struct State {
 }
 #[derive(Default)]
 struct Images {
+    reuse_main: bool,
     main: Option<Pixels>,
     refs: Vec<Pixels>,
 }
@@ -83,7 +84,7 @@ fn group_options(root: &Path, series: &str) -> Result<Vec<Value>> {
 fn decision_name(row: &Value) -> &'static str {
     match text(row, "decision") {
         "accepted" => "맞음",
-        "accepted_wrong_region" => "맞음 · 위치 틀림",
+        "accepted_wrong_region" => "위치만 틀림",
         "classification_excluded" => "분류 제외",
         "rejected" => "아님",
         _ => "",
@@ -360,7 +361,7 @@ impl State {
                 let seq = call(op, self.queue.front().ok_or(STALE)?)?;
                 let mut row = self.queue.pop_front().ok_or(STALE)?;
                 if seq.is_null() {
-                    self.message = "시리즈 이동이나 기존 판정은 되돌릴 수 없어요.".into();
+                    self.message = "시리즈 이동이나 기존 판정은 되돌릴 수 없습니다.".into();
                 }
                 row["sequence"] = seq;
                 row["decision"] = op.into();
@@ -454,7 +455,7 @@ impl State {
                     self.excluded.remove(id.as_str().ok_or(STALE)?);
                     refs.push(id);
                 } else {
-                    return Err("레퍼런스는 최대 8장이에요.");
+                    return Err("레퍼런스는 최대 8장까지 지정 가능");
                 }
             }
             "groups" | "targets" => self.mode = op.into(),
@@ -719,7 +720,7 @@ impl State {
                     Some(0) => "인식 추천",
                     Some(1) => "태그 추천",
                     Some(2) => "다시 확인",
-                    Some(3) => "보류 후보",
+                    Some(3) => "추가 후보",
                     _ => "",
                 }
                 .to_owned()
@@ -728,17 +729,15 @@ impl State {
         );
         let note = if self.revisit.is_some() {
             if self.undo_index().is_some() {
-                "판정을 되돌리면 이 이미지부터 다시 확인해요."
+                "판정을 되돌리면 이 이미지부터 다시 확인합니다."
             } else {
-                "이 판정은 되돌릴 수 없어요."
+                "이 판정은 되돌릴 수 없습니다."
             }
             .to_owned()
         } else if self.mode == "history" || self.transition {
             String::new()
-        } else if row["outside"] == true {
-            "맞음으로 저장하면 이 시리즈로 이동해요. 이동은 되돌릴 수 없어요.".to_owned()
         } else if self.mode == "targets" {
-            "태그 후보 전체를 연결해요. 새 캐릭터의 그룹·레퍼런스·제외 설정은 적용되지 않아요."
+            "태그 후보 전체를 연결합니다. 새 캐릭터의 그룹, 레퍼런스, 제외 설정은 적용되지 않습니다."
                 .to_owned()
         } else if preview {
             let refs = self.preview["refs"]
@@ -755,7 +754,7 @@ impl State {
                 .len()
                 .saturating_sub(refs.len() + self.excluded.len());
             if moving > 0 {
-                format!("등록 시 외부 레퍼런스 {moving}장이 시리즈로 이동해요.   ·   확인 대상 {remaining}장")
+                format!("등록하면 외부 레퍼런스 {moving}장이 시리즈로 이동합니다.   ·   확인 대상 {remaining}장")
             } else {
                 format!("확인 대상 {remaining}장")
             }
@@ -763,11 +762,14 @@ impl State {
             self.message.clone()
         };
         ui.set_note(note.into());
+        ui.set_moves_series(row["outside"] == true);
         ui.set_recheck(self.check["imageCount"].as_i64().unwrap_or(0) as i32);
         ui.set_nested(self.check["otherSeries"] == true);
         ui.set_series_name(self.series_name.as_str().into());
         ui.set_selected(self.selected());
-        ui.set_main(images.main.map(Image::from_rgb8).unwrap_or_default());
+        if !images.reuse_main {
+            ui.set_main(images.main.map(Image::from_rgb8).unwrap_or_default());
+        }
         ui.set_refs(ModelRc::new(VecModel::from(
             images
                 .refs
@@ -788,7 +790,7 @@ impl State {
         let status = if paused {
             "일시 정지"
         } else if !p["persistentError"].is_null() {
-            "분석 환경을 확인해 주세요."
+            "분석 환경 확인 필요"
         } else if p["workActive"] == true {
             "분석 중"
         } else if p["running"] == true {
@@ -892,6 +894,13 @@ impl Controller {
                 return;
             }
         }
+        // Keep a full-resolution photo in place when the selected person changes.
+        // A pending upgrade still needs to finish under the new request version.
+        let visible_photo = if state.mode == "confirm" && ui.get_main().size().width > 0 {
+            state.queue.front().map(|row| text(row, "id").to_owned())
+        } else {
+            None
+        };
         state.child_name = ui.get_child_name().to_string();
         let write = matches!(
             op.as_str(),
@@ -948,7 +957,7 @@ impl Controller {
             let (result, lease) = {
                 let _ = (editor, op, name, index);
                 (
-                    Err::<(), _>("읽기 전용이에요."),
+                    Err::<(), _>("읽기 전용"),
                     None::<(Arc<Editor>, bool)>,
                 )
             };
@@ -964,7 +973,10 @@ impl Controller {
                     if !state.transition || state.revisit.is_some() {
                         if let Some(asset) = crate::library::refresh(&root, &id).ok().flatten() {
                             let source = crate::layout::Images::catalog(vec![asset]);
-                            if let Ok(thumb) = crate::loader::decode(None, &source, 0, false) {
+                            if visible_photo.as_deref() == Some(id.as_str()) {
+                                images.reuse_main = true;
+                                original = Some(source);
+                            } else if let Ok(thumb) = crate::loader::decode(None, &source, 0, false) {
                                 images.main = Some(thumb);
                                 original = Some(source);
                             } else {
@@ -980,13 +992,13 @@ impl Controller {
                     }
                     let main = original
                         .and_then(|source| crate::loader::decode(None, &source, 0, true).ok());
-                    let refs = refs
+                    let refs: Vec<_> = refs
                         .as_array()
                         .into_iter()
                         .flatten()
                         .filter_map(|r| load(&root, r.as_str()?, false))
                         .collect();
-                    let _ = upgrade.send(Images { main, refs });
+                    let _ = upgrade.send((main, refs));
                     return;
                 }
             }
@@ -1012,7 +1024,7 @@ impl Controller {
             }
             let Ok((state, result, images, lease)) = response else {
                 ui.set_busy(false);
-                ui.set_problem("목록을 다시 열어 주세요.".into());
+                ui.set_problem("목록 다시 열기 필요".into());
                 return;
             };
             if let Some((editor, running)) = lease {
@@ -1033,18 +1045,16 @@ impl Controller {
                 ui.set_problem(message.into());
             }
             drop(app);
-            if let Ok(images) = full.await {
+            if let Ok((main, refs)) = full.await {
                 let Some(app) = weak.upgrade() else { return };
                 if version == owner.version.get() && !app.get_private_mode() && !app.get_safe_only()
                 {
                     let ui = app.global::<Organizer>();
-                    if let Some(main) = images.main {
+                    if let Some(main) = main {
                         ui.set_main(Image::from_rgb8(main));
                     }
                     ui.set_refs(ModelRc::new(VecModel::from(
-                        images
-                            .refs
-                            .into_iter()
+                        refs.into_iter()
                             .map(Image::from_rgb8)
                             .collect::<Vec<_>>(),
                     )));

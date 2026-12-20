@@ -200,7 +200,7 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>) {
         if !(1..=200).contains(&indices.row_count()) {
             notify(
                 &app,
-                "같은 캐릭터의 이미지를 1~200장 선택해 주세요.",
+                "같은 캐릭터의 이미지 1~200장 선택",
                 vec![],
             );
             return;

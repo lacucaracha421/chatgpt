@@ -266,13 +266,13 @@ impl State {
             #[cfg(not(feature = "home-account"))]
             let result = {
                 let _ = (root, writer, data);
-                Err::<Value, _>("읽기 전용이에요.")
+                Err::<Value, _>("읽기 전용")
             };
             let _ = send.send(result);
         });
         let (weak, owner) = (app.as_weak(), self.clone());
         slint::spawn_local(async move {
-            let result = receive.await.unwrap_or(Err("처리를 마치지 못했어요."));
+            let result = receive.await.unwrap_or(Err("처리 실패"));
             let Some(app) = weak.upgrade() else {
                 return;
             };

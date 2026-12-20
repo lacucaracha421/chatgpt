@@ -42,7 +42,7 @@ fn text<'a>(v: &'a Value, k: &str) -> &'a str {
 fn works(editor: &Editor, previous: Option<(Value, usize)>) -> Result<Data> {
     let mut page = if let Some((mut snapshot, i)) = previous {
         let v = &snapshot["items"][i];
-        let stale = "목록이 바뀌었어요. 다시 불러와 주세요.";
+        let stale = "목록 변경 · 새로고침 필요";
         if v["restorePending"] == true {
             return Err(stale);
         }
@@ -60,7 +60,7 @@ fn works(editor: &Editor, previous: Option<(Value, usize)>) -> Result<Data> {
     let mut items = Vec::new();
     for v in page["items"]
         .as_array()
-        .ok_or("컬렉션 목록을 읽을 수 없어요.")?
+        .ok_or("컬렉션 목록 불러오기 실패")?
     {
         let key = text(v, "workId");
         let kind = match text(v, "type") {
@@ -94,7 +94,7 @@ fn works(editor: &Editor, previous: Option<(Value, usize)>) -> Result<Data> {
         });
     }
     let status = if items.iter().any(|v| v.pending) {
-        "복원 요청은 컬렉션 동기화 후 반영돼요."
+        "복원 요청은 컬렉션 동기화 후 반영됩니다."
     } else {
         ""
     };
@@ -153,7 +153,7 @@ fn videos(
                 .ok()
                 .flatten()
                 .filter(|it| it.duration_ms.is_some())
-                .ok_or("비교할 영상을 확인할 수 없어요.")?;
+                .ok_or("비교할 영상 확인 불가")?;
             let detail = format!(
                 "{} × {}   ·   {}   ·   {}",
                 item.width,
@@ -289,7 +289,7 @@ pub fn attach(
             return;
         }
         if !app.get_allow_asset_edit() {
-            ui.set_error("편집 가능한 라이브러리에서 열어 주세요.".into());
+            ui.set_error("편집 가능한 라이브러리에서 열기 필요".into());
             return;
         }
         let mut selected = Vec::new();
@@ -365,7 +365,7 @@ pub fn attach(
             #[cfg(not(feature = "home-account"))]
             let reply = {
                 let _ = (root, action, id, prior, selected, current);
-                (Err("읽기 전용이에요."), None)
+                (Err("읽기 전용"), None)
             };
             let _ = send.send(reply);
         });
@@ -378,7 +378,7 @@ pub fn attach(
         slint::spawn_local(async move {
             let (result, editor) = recv
                 .await
-                .unwrap_or((Err("작업을 완료하지 못했어요."), None));
+                .unwrap_or((Err("작업 실패"), None));
             let Some(app) = weak.upgrade() else {
                 return;
             };

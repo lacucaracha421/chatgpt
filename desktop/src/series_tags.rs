@@ -47,7 +47,7 @@ fn request(
             #[cfg(not(feature = "home-account"))]
             {
                 let _ = (editor, op, data);
-                Err("읽기 전용이에요.")
+                Err("읽기 전용")
             }
         },
         done,
@@ -88,7 +88,7 @@ pub(super) fn load(app: &Trial, db: &Library, state: Shared, generation: usize) 
     std::thread::spawn(move || {
         #[cfg(feature = "home-account")]
         let result = crate::library::account_connection(&root)
-            .ok_or("라이브러리를 열지 못했어요.")
+            .ok_or("라이브러리 열기 실패")
             .and_then(|(reader, _guards)| {
                 app_lib::library::MemoEditor::series_cards(
                     writer.as_ref().map(|e| &e.inner),
@@ -109,7 +109,7 @@ pub(super) fn load(app: &Trial, db: &Library, state: Shared, generation: usize) 
         #[cfg(not(feature = "home-account"))]
         let result = {
             let _ = (root, writer, series);
-            Err::<Vec<Proposal>, _>("읽기 전용이에요.")
+            Err::<Vec<Proposal>, _>("읽기 전용")
         };
         let _ = send.send(result);
     });

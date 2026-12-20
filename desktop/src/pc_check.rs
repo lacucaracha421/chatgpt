@@ -1647,6 +1647,7 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     // and holding the whole photo must leave both decisions pending.
     let photo: String = review_db.query_row(
         "SELECT id FROM assets a WHERE status='normal' AND media_kind='image'
+         AND NOT EXISTS(SELECT 1 FROM asset_classifications c WHERE c.asset_id=a.id)
          AND NOT EXISTS(SELECT 1 FROM character_decisions d WHERE d.source_asset_id=a.id)
          ORDER BY id LIMIT 1", [], |r| r.get(0)).unwrap();
     for target in [&first.id, &next.id] {
@@ -1660,8 +1661,23 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     let original = o.get_target();
     o.invoke_run("person".into(), 1);
     wait_for(app, "change review candidate", || !o.get_busy() && o.get_target() != original).await;
+    assert!(o.get_moves_series() && o.get_main().size().width > 0);
     capture(app, &folder.join("photo-review.jpg"));
-    o.invoke_run("skip".into(), -1);
+    // Hold the response in the fixture so the warning can be inspected
+    // before, during and just after a slow save, without moving the asset.
+    o.set_saving(true);
+    o.set_busy(true);
+    delay(100).await;
+    capture(app, &folder.join("review-early.jpg"));
+    delay(350).await;
+    capture(app, &folder.join("review-saving.jpg"));
+    o.set_saving(false);
+    o.set_busy(false);
+    delay(40).await;
+    capture(app, &folder.join("review-hold.jpg"));
+    delay(250).await;
+    capture(app, &folder.join("review-ready.jpg"));
+    press(app, Key::DownArrow);
     wait_for(app, "hold review photo", || !o.get_busy() && o.get_count() == 0).await;
     assert_eq!(o.get_held(), 1);
     assert_eq!(o.get_history_count(), 0);

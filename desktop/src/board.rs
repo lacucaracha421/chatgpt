@@ -132,7 +132,7 @@ pub(super) fn load(app: &Trial, state: &Shared) {
                 let b = app.global::<Board>();
                 b.set_busy(false);
                 b.set_ready(false);
-                b.set_error("메모를 열 수 없어요".into());
+                b.set_error("메모 열기 실패".into());
             }
         })
         .unwrap();
@@ -196,10 +196,10 @@ fn commit(app: &Trial, state: &Shared, command: Value) {
                 use app_lib::library::home::MemoError;
                 let message = match result {
                     Ok(Err(MemoError::Changed)) => {
-                        "다른 변경이 있어요. 메모를 다시 열어 확인해 주세요."
+                        "다른 변경 사항이 있습니다. 메모를 다시 열어 확인하십시오."
                     }
-                    Ok(Err(MemoError::TooLong)) => "입력한 내용이 너무 길어요.",
-                    _ => "저장하지 못했어요. 입력 내용을 확인해 주세요.",
+                    Ok(Err(MemoError::TooLong)) => "입력 길이 초과",
+                    _ => "저장 실패 · 입력 내용 확인 필요",
                 };
                 b.set_error(message.into());
                 return;
@@ -216,7 +216,7 @@ fn commit(app: &Trial, state: &Shared, command: Value) {
         }
         let Some(view) = view else {
             b.set_ready(false);
-            b.set_error("저장했지만 목록을 불러오지 못했어요. 다시 열어 주세요.".into());
+            b.set_error("저장 완료 · 목록 불러오기 실패 · 다시 열기 필요".into());
             return;
         };
         if data.root.is_some() {

@@ -1,3 +1,4 @@
+import { BusyDelay } from "busy.slint";
 import { Av } from "performers.slint";
 import { BookRun, VolumeTile, MangaRows } from "book_shelf.slint";
 import { Graphite, SegmentTrack } from "graphite.slint";
@@ -94,6 +95,7 @@ component ShelfHeading inherits Rectangle {
 }
 
 export component WorkShelf inherits Rectangle {
+    progress := BusyDelay { active: root.loading; }
     in property <[BookRun]> book-runs;
     in property <[int]> book-positions;
     in property <[VolumeTile]> preview;
@@ -371,16 +373,10 @@ export component WorkShelf inherits Rectangle {
         }
     }
 
-    changed loading => { waiting = false; }
-    private property <bool> waiting;
-    Timer {
-        interval: 400ms; running: root.loading && !root.waiting;
-        triggered => { root.waiting = true; }
-    }
     viewport := Rectangle {
         x: 0px; y: Graphite.title-height; width: parent.width; height: parent.height - self.y; clip: true; background: Graphite.bg;
-        if !root.ready && (!root.loading || root.waiting): Text {
-            text: root.loading ? "컬렉션 불러오는 중" : root.failed ? "컬렉션을 불러올 수 없어요" : "표시할 작품이 없어요";
+        if !root.ready && (!root.loading || progress.shown): Text {
+            text: root.loading ? "컬렉션 불러오는 중" : root.failed ? "컬렉션 불러오기 실패" : "표시할 작품 없음";
             horizontal-alignment: center; vertical-alignment: center; color: Graphite.muted; font-size: Graphite.body;
         }
         if root.failed && !root.loading: Action {

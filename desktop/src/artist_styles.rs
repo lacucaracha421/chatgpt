@@ -207,7 +207,7 @@ impl State {
         });
         let (weak, state) = (app.as_weak(), self.clone());
         slint::spawn_local(async move {
-            let data = recv.await.unwrap_or(Err("추천을 불러오지 못했어요."));
+            let data = recv.await.unwrap_or(Err("추천 불러오기 실패"));
             let Some(app) = weak.upgrade() else {
                 return;
             };
@@ -303,7 +303,7 @@ impl State {
             }
             ui.set_style_busy(false);
             let Ok((rows, refs)) = data else {
-                ui.set_problem("추천 이미지를 불러오지 못했어요.".into());
+                ui.set_problem("추천 이미지 불러오기 실패".into());
                 return;
             };
             ui.set_style_selected(rows.len() as i32);
@@ -359,7 +359,7 @@ impl State {
         });
         let (weak, state) = (app.as_weak(), self.clone());
         slint::spawn_local(async move {
-            let result = recv.await.unwrap_or(Err("추천을 저장하지 못했어요."));
+            let result = recv.await.unwrap_or(Err("추천 저장 실패"));
             let Some(app) = weak.upgrade() else {
                 return;
             };
@@ -548,7 +548,7 @@ pub(super) fn attach(app: &Trial, root: Option<PathBuf>, writer: Writer) {
                 ui.set_style_preview(Image::from_rgb8(rgb));
             } else {
                 ui.set_style_preview_id(Default::default());
-                ui.set_problem("원본을 열지 못했어요.".into());
+                ui.set_problem("원본 열기 실패".into());
             }
         })
         .unwrap();

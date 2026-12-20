@@ -471,7 +471,7 @@ fn sync(app: &Trial, library: &Rc<Library>, shared: &Shared) -> SharedString {
             ui.set_editable(false);
             notify(
                 &app,
-                "시리즈를 불러오지 못했어요. 새로고침해 주세요.",
+                "시리즈 불러오기 실패 · 새로고침 필요",
                 vec![],
             );
             return;
@@ -627,7 +627,7 @@ fn apply(app: &Trial, library: &Library, state: Shared, op: String, id: String, 
         "reference-remove" => serde_json::json!([value]).to_string(),
         "thumbnail" | "hero" if value == "selected" => {
             let [one] = st.selection.as_slice() else {
-                ui.set_problem("이미지 한 장을 선택해 주세요.".into());
+                ui.set_problem("이미지 한 장 선택".into());
                 return;
             };
             one.clone()
@@ -650,7 +650,7 @@ fn apply(app: &Trial, library: &Library, state: Shared, op: String, id: String, 
             #[cfg(not(feature = "home-account"))]
             {
                 let _ = (editor, command, key, id, payload);
-                Err("읽기 전용이에요.")
+                Err("읽기 전용")
             }
         },
         move |app, result| {
@@ -677,7 +677,7 @@ fn apply(app: &Trial, library: &Library, state: Shared, op: String, id: String, 
                     result
                 } else {
                     let Ok(preview) = serde_json::from_str::<serde_json::Value>(&result) else {
-                        ui.set_problem("변경 내용을 확인할 수 없어요.".into());
+                        ui.set_problem("변경 내용 확인 불가".into());
                         return;
                     };
                     state.borrow_mut().token =
@@ -785,7 +785,7 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::galle
     app.on_register_series(move |id, name| {
         let app = weak.unwrap();
         if app.get_safe_only() {
-            notify(&app, "등급 필터를 해제한 다음 등록해 주세요.", vec![]);
+            notify(&app, "등록 전 등급 필터 해제 필요", vec![]);
             return;
         }
         let ui = app.global::<SeriesHub>();

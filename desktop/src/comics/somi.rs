@@ -15,9 +15,9 @@ pub(super) fn fail(ui: &Comics<'_>, reason: &str) {
         "SOMI_LOGIN_REQUIRED" => ui.invoke_load(ui.get_list_page()),
         "SOMI_POST_GONE" => {
             ui.invoke_load(ui.get_list_page());
-            ui.set_notice("삭제되었거나 이미지가 없는 게시글이에요".into());
+            ui.set_notice("삭제되었거나 이미지가 없는 게시글".into());
         }
-        _ => ui.set_notice("소미에 연결할 수 없어요".into()),
+        _ => ui.set_notice("소미 연결 실패".into()),
     }
 }
 

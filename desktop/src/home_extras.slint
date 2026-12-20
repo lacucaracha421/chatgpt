@@ -1,3 +1,4 @@
+import { BusyDelay } from "busy.slint";
 import { Graphite } from "graphite.slint";
 import { Action } from "controls.slint";
 
@@ -37,6 +38,7 @@ export component TaskPanel inherits Rectangle {
 export struct MangaPick { id:string, origin:string, title:string, detail:string, info:string, cover:image }
 
 export component PickPanel inherits Rectangle {
+    progress := BusyDelay { active: root.loading || (root.playing && !root.ready && !root.failed); }
     in property <int> mode;
     in property <int> threshold;
     in property <string> heading;
@@ -177,7 +179,7 @@ export component PickPanel inherits Rectangle {
         }
         if (root.mode == 0 && root.rows.length == 0) || (root.mode > 0 && (!root.playing || !root.ready || root.failed)): Text {
             color: Graphite.secondary; horizontal-alignment: center; vertical-alignment: center;
-            text: root.loading ? "고르는 중…" : !root.playing ? root.heading : root.failed ? "영상을 재생할 수 없어요" : "영상을 불러오는 중…";
+            text: root.loading ? (progress.shown ? "고르는 중…" : "") : !root.playing ? root.heading : root.failed ? "영상 재생 실패" : progress.shown ? "영상 불러오는 중…" : "";
         }
     }
     Rectangle {

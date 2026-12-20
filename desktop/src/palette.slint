@@ -1,3 +1,4 @@
+import { BusyDelay } from "busy.slint";
 import { Graphite } from "graphite.slint";
 import { Action } from "controls.slint";
 
@@ -23,6 +24,7 @@ component Shortcut inherits Rectangle {
 }
 
 export component Palette inherits Rectangle {
+    progress := BusyDelay { active: root.loading; }
     in property <[MatchRow]> rows;
     in property <bool> loading;
     in property <bool> failed;
@@ -222,7 +224,7 @@ export component Palette inherits Rectangle {
             if root.rows.length == 0 || root.failed: Text {
                 x: 8px; width: parent.width - 16px; vertical-alignment: center;
                 color: Graphite.muted; font-size: Graphite.label;
-                text: root.failed ? "검색 결과를 불러올 수 없어요" : root.loading ? "검색 중…" : "검색 결과 없음";
+                text: root.failed ? "검색 결과 불러오기 실패" : root.loading ? (progress.shown ? "검색 중…" : "") : "검색 결과 없음";
             }
             if root.limit > 0px: Rectangle {
                 x: parent.width - 9px; width: 9px;

@@ -241,7 +241,7 @@ fn attach_library(app: &Trial, root: PathBuf, writer: impl Fn() -> Option<Arc<Ed
         });
         let notice = notice.clone();
         slint::spawn_local(async move {
-            let result = rx.await.unwrap_or(Err("썸네일을 저장하지 못했어요."));
+            let result = rx.await.unwrap_or(Err("썸네일 저장 실패"));
             let Some(app) = weak.upgrade() else {
                 return;
             };
@@ -260,9 +260,9 @@ fn attach_library(app: &Trial, root: PathBuf, writer: impl Fn() -> Option<Arc<Ed
                         app.get_previews()
                             .set_row_data(index as usize, Image::from_rgb8(buffer));
                     }
-                    "이 프레임을 썸네일로 지정했어요."
+                    "현재 프레임을 썸네일로 지정 완료"
                 }
-                Ok(None) => "썸네일을 저장했어요. 새로 고침해 주세요.",
+                Ok(None) => "썸네일 저장 완료 · 새로고침 필요",
                 Err(reason) => reason,
             };
             if app.get_private_mode() || app.get_current() != index {

@@ -252,10 +252,10 @@ fn load(editor: &Editor, req: Request, current: impl Fn() -> bool) -> Result<Upd
     match req.op.as_str() {
         "watch" => db
             .pc_release_interest(&req.id, req.add)
-            .map_err(|_| "관심 목록을 변경하지 못했어요. 다시 시도해 주세요.")?,
+            .map_err(|_| "관심 목록 변경 실패 · 다시 시도")?,
         "read" | "all" => {
             db.pc_release_read(req.books, req.events.clone())
-                .map_err(|_| "알림을 확인하지 못했어요. 다시 시도해 주세요.")?;
+                .map_err(|_| "알림 확인 실패 · 다시 시도")?;
             if req.books {
                 return Ok(Update::BooksRead(req.events));
             }
@@ -263,20 +263,20 @@ fn load(editor: &Editor, req: Request, current: impl Fn() -> bool) -> Result<Upd
         "refresh" if req.books => {
             message = db
                 .pc_refresh_books(req.japan, &current)
-                .map_err(|_| "신간 정보를 갱신하지 못했어요. 연결 설정을 확인해 주세요.")?
+                .map_err(|_| "신간 정보 갱신 실패 · 연결 설정 확인 필요")?
         }
         "refresh" | "sync" if req.sync => {
             message = db
                 .pc_refresh_calendar(req.op == "refresh", &current)
-                .map_err(|_| "일정을 갱신하지 못했어요. 기존 일정을 표시해요.")?
+                .map_err(|_| "일정 갱신 실패 · 기존 일정 표시")?
                 .into()
         }
-        "refresh" => message = "서버 동기화가 꺼져 있어 저장된 일정을 다시 읽었어요.".into(),
+        "refresh" => message = "서버 동기화 꺼짐 · 저장된 일정 불러오기 완료".into(),
         _ => {}
     }
     let raw = db
         .pc_release_snapshot(req.books)
-        .map_err(|_| "발매 정보를 읽지 못했어요. 다시 시도해 주세요.")?;
+        .map_err(|_| "발매 정보 읽기 실패 · 다시 시도")?;
     let today = chrono::Local::now().date_naive();
     Ok(Update::Snapshot(
         if req.books {
@@ -402,7 +402,7 @@ pub fn attach(
             return;
         }
         if !app.get_allow_asset_edit() {
-            ui.set_message("읽기 전용 창이에요. 일정 목록에서 저장된 날짜를 볼 수 있어요.".into());
+            ui.set_message("읽기 전용 · 일정 목록에서 저장된 날짜 확인 가능".into());
             return;
         }
         let ticket = epoch.fetch_add(1, Ordering::Relaxed) + 1;
@@ -424,13 +424,13 @@ pub fn attach(
             #[cfg(not(feature = "home-account"))]
             let result: Result<Update, &str> = {
                 let _ = (editor, path, generation);
-                Err("PC 계정 기능을 사용할 수 없어요.")
+                Err("PC 계정 기능 사용 불가")
             };
             let _ = tx.send(result);
         });
         let generation = epoch.clone();
         slint::spawn_local(async move {
-            let result = rx.await.unwrap_or(Err("일정을 읽지 못했어요."));
+            let result = rx.await.unwrap_or(Err("일정 읽기 실패"));
             let Some(app) = weak.upgrade() else {
                 return;
             };

@@ -82,9 +82,9 @@ pub(crate) fn attach(
                 .invoke_copy(link.address.as_str().into());
             app.set_pairing_note(
                 if copied {
-                    "링크를 복사했어요."
+                    "링크 복사 완료"
                 } else {
-                    "링크를 복사할 수 없어요."
+                    "링크 복사 실패"
                 }
                 .into(),
             );
@@ -123,22 +123,22 @@ pub(crate) fn attach(
             app.set_pairing_busy(false);
             let link = match result {
                 Err(Health::Held) => {
-                    app.set_pairing_note("서버 전송이 일시 중지됐어요.".into());
+                    app.set_pairing_note("서버 전송 일시 중지".into());
                     return;
                 }
                 Err(_) => {
-                    app.set_pairing_note("발급하지 못했어요. 서버 연결을 확인해 주세요.".into());
+                    app.set_pairing_note("발급 실패 · 서버 연결 확인 필요".into());
                     return;
                 }
                 Ok(data) => Link::parse(data),
             };
             let Some(link) = link else {
-                app.set_pairing_note("서버에서 받은 연결 링크를 확인할 수 없어요.".into());
+                app.set_pairing_note("서버 연결 링크 확인 실패".into());
                 return;
             };
             if mode == 1 {
                 let Some(image) = link.image() else {
-                    app.set_pairing_note("QR 코드를 만들 수 없어요.".into());
+                    app.set_pairing_note("QR 코드 생성 실패".into());
                     return;
                 };
                 app.set_pairing_image(image);
@@ -155,7 +155,7 @@ pub(crate) fn attach(
                     state.borrow_mut().link = None;
                     app.set_pairing_image(Image::default());
                     app.set_pairing_clock(Default::default());
-                    app.set_pairing_note("시간이 만료됐어요. 새로 발급해 주세요.".into());
+                    app.set_pairing_note("유효 시간 만료 · 재발급 필요".into());
                     return;
                 }
                 app.set_pairing_clock(format!("{:02}:{:02}", seconds / 60, seconds % 60).into());
