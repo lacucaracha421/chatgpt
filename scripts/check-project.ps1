@@ -1,11 +1,18 @@
 #Requires -Version 7.2
-# Windows project checks. Omit -Suite for the full check.
-[CmdletBinding()]
+# Windows project checks. With no arguments, run every repository suite.
+[CmdletBinding(DefaultParameterSetName='Suites')]
 param(
+    [Parameter(ParameterSetName='Suites')]
     [ValidateSet('ui-copy','pc-vitest','tablet-vitest','pc-tsc','tablet-tsc','rust','server','perf','collector')]
-    [string[]]$Suite
+    [string[]]$Suite,
+    [Parameter(Mandatory, ParameterSetName='PCRelease')]
+    [switch]$PCRelease
 )
 $ErrorActionPreference = 'Stop'
+if ($PCRelease) {
+    # The installer checks the staged Slint executable separately on generated media.
+    $Suite = @('ui-copy', 'rust', 'perf')
+}
 $root = Split-Path -Parent $PSScriptRoot
 $app = Join-Path $root '_tools/app'
 $server = Join-Path $root 'server/lakomics-api'

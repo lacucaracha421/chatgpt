@@ -44,7 +44,13 @@ The normal run covers the separate series entry and judgment history.
 
 ## Windows releases
 
-Use PowerShell 7.2 or later in `desktop/`. First close Lakomics, including
+Use PowerShell 7.2 or later. From the checkout root, run
+`./scripts/check-project.ps1 -PCRelease` and any other affected suites.
+For broad or cross-client changes, the [full project check](../docs/agents/implementation.md#project-health-commands)
+covers these repository checks. Reuse passing results for the same inputs.
+Neither command replaces the staged executable check below.
+
+In `desktop/`, first close Lakomics, including
 the tray process, and verify exit. Build the native PC app in its reusable
 Cargo directory. A build leaves the installed copy unchanged.
 

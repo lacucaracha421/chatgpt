@@ -95,6 +95,8 @@ Before adding a case, identify the user action or supported input, the regressio
 
 Keep shared tests in one suite. For example, run the scrubber tests in `src/shared/ui/scrubber/` for changes to the shared controls, including changes made for the tablet. Cover tablet-specific gestures in the tablet suite. Share server setup through fixtures without test methods. Repeat a scenario only when a different execution path matters, such as serving a cached response after a write.
 
+For the maintenance-only Tauri UI, keep a representative flow for each supported task and the regressions that can lose work or expose private content. Check a validation rule at its owner. At other layers, cover how a real request reaches that rule and how the client handles rejection. Use a few representative inputs, expanding only for distinct risks. Preserve independent checks at trust boundaries. Test count is not a target.
+
 Keep coverage for real risks such as data loss, recovery, sync conflicts, credentials, untrusted file paths, server access control and blanking during navigation. Exercise failures with safe fixtures. For purely visual changes, inspect the rendered view when practical and report the scope. Avoid new checks that pin source text or styling. Existing guards can require baseline updates even for a decrease, as in the no-flash check above.
 
 ## Verification evidence
@@ -112,7 +114,10 @@ For Rust/Slint, choose a [focused gallery check](../../desktop/README.md#choose-
 | Android frontend | `./scripts/check-project.ps1 -Suite tablet-vitest,tablet-tsc` |
 | Cloud API | `./scripts/check-project.ps1 -Suite server` |
 | Browser collector | `./scripts/check-project.ps1 -Suite collector` |
+| Native PC release, repository checks | `./scripts/check-project.ps1 -PCRelease` |
 | Full project | `pwsh -NoProfile -File scripts/check-project.ps1` |
+
+The PC release preset selects `ui-copy`, `rust` and `perf`. It includes the full shared Rust library suite for storage, recovery and sync. Run other affected suites separately. Use the full project check for changes that cross clients or have uncertain impact. Both paths still need the [native executable check](../../desktop/README.md#windows-releases) before replacing an installation. The runner neither builds the Slint app nor changes the installation.
 
 The targeted wrapper checks concurrent processes, reports lock waits and slow tests, and enforces a timeout. Pass multiple filters after `-- --`. See `AGENTS.md` for the worker target directory and verification cadence.
 
