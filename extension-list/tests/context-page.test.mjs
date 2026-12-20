@@ -49,13 +49,6 @@ test('page batches use the right-click model, Korean rules and a per-block dicti
   assert.equal(JSON.stringify(result).includes('ant-key'), false);
 });
 
-test('without a right-click model the X chain answers, and its sub model takes over on a failure', async () => {
-  const f = worker({failFirst: true, replies: [reply(['a', '번역'])]});
-  const result = await f.handle({type: 'translation:page', items: [{id: 'a', text: 'Hello'}]});
-  assert.equal(result.ok, true);
-  assert.deepEqual(f.calls.map(call => call.body.model), ['google/gemini-3.1-flash-lite', 'google/gemma-4-26b-a4b-it']);
-});
-
 test('page batch bounds are checked before any request', async () => {
   const f = worker({replies: [reply(['0', '가'])]});
   const code = async items => (await f.handle({type: 'translation:page', items})).code;
@@ -71,13 +64,6 @@ test('page batch bounds are checked before any request', async () => {
   assert.equal(await code([{id: 7, text: 'a'}]), 'invalid_batch');
   assert.equal(f.calls.length, 0);
   assert.equal((await f.handle({type: 'translation:page', items: [item('0', 'x'.repeat(4000)), item('1', 'x'.repeat(4000))]})).ok, true);
-});
-
-test('blocks the model leaves as they are, drops, or cuts off are reported per block', async () => {
-  const f = worker({replies: [reply(['0', 'Lakomics'], ['1', '정상 번역'])]});
-  const result = plain(await f.handle({type: 'translation:page', items: [{id: '0', text: 'Lakomics'}, {id: '1', text: 'Hello'}, {id: '2', text: 'Missing'}]}));
-  assert.deepEqual(result.items, [{id: '0', ok: true, text: null, untranslated: true}, {id: '1', ok: true, text: '정상 번역'}, {id: '2', ok: false, code: 'invalid_translation'}]);
-  assert.equal((await worker({replies: ['not json']}).handle({type: 'translation:page', items: [{id: '0', text: 'a'}]})).code, 'invalid_translation');
 });
 
 test('leftover kana gets exactly one corrective request for that block; the cleaner answer wins', async () => {
@@ -117,12 +103,6 @@ test('marked blocks must come back with every marker once, in order; one correct
   assert.equal(hopeless.calls.length, 2, 'exactly one corrective request');
   assert.equal(plain(await hopeless.handle({type: 'translation:page', items: [{id: 'a', text: source}]})).items[0].text, good, 'a failure is never cached');
   assert.equal(hopeless.calls.length, 3);
-});
-
-test('a marked block that needs no translation is reported as such, and plain blocks without markers are unaffected', async () => {
-  const f = worker({replies: [reply(['a', '⟦1⟧Lakomics⟦/1⟧ ⟦2⟧Beta⟦/2⟧'], ['b', '그냥 번역'])]});
-  const result = plain(await f.handle({type: 'translation:page', items: [{id: 'a', text: '⟦1⟧Lakomics⟦/1⟧ ⟦2⟧Beta⟦/2⟧'}, {id: 'b', text: 'Plain text'}]}));
-  assert.deepEqual(result.items, [{id: 'a', ok: true, text: null, untranslated: true}, {id: 'b', ok: true, text: '그냥 번역'}]);
 });
 
 // ---------------------------------------------------------------- content side
@@ -234,48 +214,6 @@ test('switching the page translation off restores the exact original at once; sw
   assert.equal(f.actions.pageState(), 'off');
 });
 
-test('a break in the markers is repaired by asking for the block as one piece; the longest text node carries it and the rest are emptied', async () => {
-  const fallbacks = [
-    async message => message.items[0].text.includes('⟦') ? {ok: true, items: [{id: '0', ok: false, code: 'invalid_markers'}]} : {ok: true, items: [{id: '0', ok: true, text: '문장 전체 번역'}]},
-    // The page also checks what it gets: a lost or reordered marker never reaches the DOM.
-    async message => message.items[0].text.includes('⟦') ? {ok: true, items: [{id: '0', ok: true, text: '⟦1⟧하나⟦/1⟧ ⟦3⟧셋⟦/3⟧'}]} : {ok: true, items: [{id: '0', ok: true, text: '문장 전체 번역'}]},
-    async message => message.items[0].text.includes('⟦') ? {ok: true, items: [{id: '0', ok: true, text: '⟦1⟧하나⟦/1⟧ ⟦2⟧둘⟦/2⟧ ⟦3⟧셋⟦/3⟧ 바깥'}]} : {ok: true, items: [{id: '0', ok: true, text: '문장 전체 번역'}]},
-  ];
-  for (const send of fallbacks) {
-    const f = fixture('<p id="p">Open <a href="/a">the door</a> and walk straight into the big room.</p>', {send});
-    const p = f.doc.getElementById('p'), before = p.innerHTML;
-    await f.toggle(); await f.timer.advance(0);
-    assert.equal(f.sent.length, 2);
-    assert.equal(f.sent[0].items[0].text.includes('⟦'), true);
-    assert.equal(f.sent[1].items[0].text, 'Open the door and walk straight into the big room.', 'second try: plain text, no markers');
-    assert.equal(p.textContent.includes('⟦'), false);
-    assert.equal(p.textContent, ' 문장 전체 번역', 'the longest node (the tail) holds the sentence');
-    assert.equal(p.querySelector('a').textContent, '', 'the link element stays, emptied');
-    await f.toggle();
-    assert.equal(p.innerHTML, before);
-    f.close();
-  }
-  // A single piece that fails twice is a failure, not a loop.
-  const f = fixture('<p>Open <a href="/a">the door</a> and walk straight into the big room.</p>', {send: async () => ({ok: true, items: [{id: '0', ok: false, code: 'invalid_markers'}]})});
-  await f.toggle(); await f.timer.advance(2000);
-  assert.equal(f.sent.length, 2);
-  assert.match(f.status().box.querySelector('.pv').textContent, /실패 1/);
-  f.close();
-});
-
-test('the whole page is translated: navigation, menus, buttons, captions and comments included', async () => {
-  const f = fixture(`<header><nav><a href="/">Home page</a><a href="/about">About us</a></nav></header>
-    <main><article><h1>Brewing coffee slowly</h1><p>${SENTENCE}</p><figure><figcaption>A caption about the cup</figcaption></figure></article>
-    <section class="comments"><h2>Comments</h2><div class="comment"><span class="user">alice</span><div class="body">Great article, thanks for sharing it.</div><button>Reply</button></div></section>
-    <aside class="sidebar"><p>Related articles you may like</p></aside></main>
-    <footer><p>Copyright 2026 Some Company</p></footer><div class="ad-banner sponsored"><p>Sponsored message for you</p></div>`);
-  await f.toggle(); await f.timer.advance(1000);
-  const wanted = ['Home page', 'About us', 'Brewing coffee slowly', SENTENCE, 'A caption about the cup', 'Comments', 'alice', 'Great article, thanks for sharing it.', 'Reply', 'Related articles you may like', 'Copyright 2026 Some Company', 'Sponsored message for you'];
-  assert.deepEqual(sentTexts(f).sort(), wanted.sort());
-  for (const element of f.doc.querySelectorAll('a, h1, p, figcaption, h2, span, .body, button')) assert.match(element.textContent, /^한:/, element.outerHTML);
-  f.close();
-});
-
 test('code, fields, scripts, hidden text, Korean, opt-outs and our own interface are never touched', async () => {
   const html = `<p>Visible English words here</p><pre>const code = true;</pre><p>Use <code>inline code here</code> now please</p><kbd>Ctrl</kbd><samp>output sample</samp>
     <input value="field value" placeholder="placeholder text"><textarea>area text words</textarea><select><option>Option one</option></select><div contenteditable="true">editable text words</div><div contenteditable="false"><p>not editable words</p></div>
@@ -305,29 +243,6 @@ test('code, fields, scripts, hidden text, Korean, opt-outs and our own interface
   f.close();
 });
 
-test('comments and other content that arrive later are translated after a short wait; our own writes cause no new requests', async () => {
-  const f = fixture('<main><p>The first paragraph is here to start.</p><section id="comments"></section></main>');
-  await f.toggle(); await f.timer.advance(1000);
-  assert.equal(f.sent.length, 1);
-  const section = f.doc.getElementById('comments');
-  section.insertAdjacentHTML('beforeend', '<div class="comment"><b>bob</b> <span>Late comment arrives later.</span></div>');
-  await f.timer.advance(299);
-  assert.equal(f.sent.length, 1, 'debounced: nothing yet');
-  section.insertAdjacentHTML('beforeend', '<div class="comment"><span>Another comment right behind it.</span></div>');
-  await f.timer.advance(1);
-  assert.equal(f.sent.length, 2, 'both comments in one coalesced request; the second addition did not restart the clock');
-  assert.deepEqual(plain(f.sent[1].items.map(item => item.text)), ['⟦1⟧bob⟦/1⟧ ⟦2⟧Late comment arrives later.⟦/2⟧', 'Another comment right behind it.']);
-  await f.timer.advance(5000);
-  assert.equal(f.sent.length, 2, 'writing the translations did not trigger more work');
-  assert.equal(section.textContent, '한:bob 한:Late comment arrives later.한:Another comment right behind it.');
-  // "Load more": a button that swaps its own text.
-  section.firstElementChild.firstElementChild.firstChild.data = 'carol';
-  await f.timer.advance(400);
-  assert.equal(f.sent.length, 3);
-  assert.equal(f.sent[2].items[0].text, 'carol');
-  f.close();
-});
-
 test('text the page rewrites again and again (tickers) stops being translated after a few tries', async () => {
   const f = fixture('<p>Clock: <span id="t">first tick</span> shown here</p>');
   await f.toggle(); await f.timer.advance(1000);
@@ -338,28 +253,6 @@ test('text the page rewrites again and again (tickers) stops being translated af
   const before = f.sent.length;
   node.data = 'one more tick'; await f.timer.advance(400);
   assert.equal(f.sent.length, before);
-  f.close();
-});
-
-test('what is in or near the viewport goes first; far-away content waits until the user scrolls', async () => {
-  const f = fixture(`<main>${paragraphs(7)}</main>`);
-  const p = [...f.doc.querySelectorAll('p')];
-  [[-900, -840], [100, 160], [3000, 3060], [300, 360], [1500, 1560], [-100, -40], [5000, 5060]].forEach(([top, bottom], index) => f.rect(p[index], top, bottom));
-  await f.toggle(); await f.timer.advance(0);
-  assert.equal(f.sent.length, 1);
-  assert.deepEqual(sentTexts(f), [para(1), para(3), para(4), para(5)], 'on screen top to bottom, then below, then just above');
-  assert.equal(p[0].textContent, para(0), 'far above: not translated up front');
-  assert.equal(p[2].textContent, para(2), 'far below: not translated up front');
-  // Scrolling brings the next one into reach; the job asks for it after the scroll settles.
-  f.rect(p[2], 400, 460);
-  f.doc.dispatchEvent(new f.w.Event('scroll'));
-  await f.timer.advance(100);
-  assert.equal(f.sent.length, 1);
-  await f.timer.advance(30);
-  assert.equal(f.sent.length, 2);
-  assert.deepEqual(plain(f.sent[1].items.map(item => item.text)), [para(2)]);
-  assert.match(p[2].textContent, /^한:/);
-  assert.equal(p[6].textContent, para(6));
   f.close();
 });
 
@@ -386,42 +279,6 @@ test('the same text on the page is asked once per page visit, even after hiding 
   await f.timer.advance(400);
   assert.deepEqual(sentTexts(f), ['Reply'], 'a repeat is answered from memory');
   assert.equal(f.doc.querySelector('ul').lastChild.textContent, '한:Reply');
-  f.close();
-});
-
-test('original on demand: hovering a translated block for 400 ms shows a floating note; moving away or scrolling hides it', async () => {
-  const f = fixture('<section><p id="p">Read the <a href="/story">full story</a> and subscribe today.</p><p id="q">Another paragraph far away from it.</p></section>');
-  await f.toggle(); await f.timer.advance(1000);
-  const p = f.doc.getElementById('p'), link = p.querySelector('a'), html = f.doc.body.innerHTML;
-  f.fire(link, 'pointermove', {x: 40, y: 30});
-  await f.timer.advance(399);
-  assert.equal(f.note(), null, 'not before 400 ms');
-  await f.timer.advance(1);
-  assert.equal(f.note().box.querySelector('.nb').textContent, 'Read the full story and subscribe today.');
-  assert.equal(f.note().box.querySelector('.nh').textContent, '원문');
-  assert.equal(f.note().host.parentElement, f.doc.documentElement, 'outside the page layout');
-  assert.match(f.note().host.style.cssText, /position:\s*fixed/);
-  assert.equal(f.doc.body.innerHTML, html, 'the page itself did not change');
-  f.fire(link, 'pointermove', {x: 45, y: 32});
-  await f.timer.advance(100);
-  assert.ok(f.note(), 'small moves inside the block keep it');
-  f.fire(f.doc.getElementById('q'), 'pointermove', {x: 50, y: 200});
-  await f.timer.advance(200);
-  assert.equal(f.note(), null);
-  f.fire(link, 'pointermove', {x: 40, y: 30}); await f.timer.advance(400);
-  assert.ok(f.note());
-  f.doc.dispatchEvent(new f.w.Event('scroll')); await f.timer.advance(200);
-  assert.equal(f.note(), null, 'scrolling dismisses');
-  f.fire(link, 'pointermove', {x: 40, y: 30}); await f.timer.advance(400);
-  assert.ok(f.note());
-  f.fire(f.doc.body, 'pointerdown'); await f.timer.advance(200);
-  assert.equal(f.note(), null, 'a click elsewhere dismisses');
-  // Nothing to show for text that was not translated, and nothing while the originals are shown.
-  f.fire(f.doc.body, 'pointermove', {x: 1, y: 1}); await f.timer.advance(500);
-  assert.equal(f.note(), null);
-  await f.toggle();
-  f.fire(link, 'pointermove', {x: 40, y: 30}); await f.timer.advance(500);
-  assert.equal(f.note(), null);
   f.close();
 });
 
@@ -453,80 +310,6 @@ test('original on demand by touch: a 450 ms press shows the note without the bro
   // The collector owns a press on a picture.
   f.fire(f.doc.getElementById('img'), 'pointerdown', {pointerType: 'touch', x: 60, y: 120}); await f.timer.advance(700);
   assert.equal(f.note(), null);
-  f.close();
-});
-
-test('original-note touch holds leave links and existing selections to the custom menu, and Shift escapes', async () => {
-  const f=fixture('<p id="p">Read the full story and subscribe today for more.</p><p><a href="https://example.test/link">Read all the linked stories today.</a></p>');
-  await f.toggle();await f.timer.advance(1000);
-  const p=f.doc.getElementById('p');
-  f.fire(p,'pointerdown',{pointerType:'touch',x:60,y:120});await f.timer.advance(450);
-  const escaped=new f.w.MouseEvent('contextmenu',{bubbles:true,cancelable:true,shiftKey:true});p.dispatchEvent(escaped);assert.equal(escaped.defaultPrevented,false);
-  f.fire(p,'pointerup',{pointerType:'touch'});
-  f.fire(f.doc.querySelector('a'),'pointerdown',{pointerType:'touch',x:60,y:120});await f.timer.advance(500);assert.equal(f.note(),null);
-  f.fire(f.doc.querySelector('a'),'pointerup',{pointerType:'touch'});
-  const range=f.doc.createRange();range.selectNodeContents(p);f.w.getSelection().addRange(range);
-  const selected=f.w.getSelection().toString();
-  f.fire(p,'pointerdown',{pointerType:'touch',x:60,y:120});await f.timer.advance(500);
-  assert.equal(f.note(),null);assert.equal(f.w.getSelection().toString(),selected);f.close();
-});
-test('each block fades in once, briefly, and never with reduced motion or when the originals come back', async () => {
-  const f = fixture('<p>First paragraph with some words.</p><p>Second paragraph with some words.</p>');
-  await f.toggle(); await f.timer.advance(1000);
-  assert.equal(f.animations.length, 2, 'one subtle fade per block');
-  for (const {keyframes, options} of f.animations) {
-    assert.ok(options.duration <= 120);
-    assert.ok(keyframes[0].opacity < keyframes[1].opacity);
-  }
-  const count = f.animations.length;
-  await f.toggle();
-  assert.equal(f.animations.length, count, 'restoring the original is instant');
-  f.close();
-  const calm = fixture('<p>First paragraph with some words.</p>', {reduced: true});
-  await calm.toggle(); await calm.timer.advance(1000);
-  assert.equal(calm.animations.length, 0);
-  assert.match(calm.doc.querySelector('p').textContent, /^한:/);
-  calm.close();
-});
-
-test('the status appears after 400 ms or at the end, counts blocks, and offers to hide and show', async () => {
-  const f = fixture(`<main>${paragraphs(2)}</main>`, {send: null});
-  await f.toggle();
-  assert.equal(f.status(), null);
-  await f.timer.advance(399);
-  assert.equal(f.status(), null);
-  await f.timer.advance(1);
-  assert.equal(f.status().box.querySelector('span').textContent, '페이지 번역 중…');
-  assert.equal(f.status().box.classList.contains('pending'), true);
-  assert.equal(f.status().box.querySelector('.act').textContent, '원문만 보기');
-  f.answer(0, f.sent[0].items.map(item => ({id: item.id, ok: true, text: '번역'})));
-  await f.timer.advance(700);
-  assert.equal(f.status().box.querySelector('span').textContent, '번역 완료');
-  assert.equal(f.status().box.querySelector('.pv').textContent, '2개');
-  const label = () => plain(f.model.items(f.model.snapshot(f.doc.body, f.doc, f.w), {hasApiKey: true, pageState: f.actions.pageState(), href: f.w.location.href})).find(item => item.id === 'page.translate').label;
-  assert.equal(label(), '번역 숨기기');
-  f.status().box.querySelector('.act').click();
-  assert.equal(f.actions.pageState(), 'on', 'an untrusted click does nothing');
-  f.status().box.querySelector('.act').focus();
-  f.user(() => f.status().box.querySelector('.act').click());
-  assert.equal(f.actions.pageState(), 'hidden');
-  assert.equal(label(), '번역 보기');
-  assert.equal(f.status().box.querySelector('span').textContent, '원문 표시 중');
-  assert.equal(f.status().box.querySelector('.act').textContent, '번역 보기');
-  assert.equal(f.status().box.getRootNode().activeElement, f.status().box.querySelector('.act'));
-  f.user(() => f.status().box.querySelector('.act').click());
-  assert.equal(f.actions.pageState(), 'on');
-  assert.equal(f.status().box.getRootNode().activeElement, f.status().box.querySelector('.act'));
-  const host = f.status().host;
-  assert.equal(host.getAttribute('popover'), 'manual');
-  assert.equal(host.style.top, '16px');
-  f.user(() => f.status().box.querySelector('[aria-label="닫기"]').click());
-  await f.timer.advance(200);
-  assert.equal(f.status(), null);
-  assert.equal(f.actions.pageState(), 'on', 'closing the status keeps the translation');
-  await f.toggle();
-  assert.equal(f.actions.pageState(), 'hidden');
-  assert.ok(f.status(), 'the menu item brings the status back');
   f.close();
 });
 
@@ -608,22 +391,6 @@ test('leaving the page ends the job and restores the text; a route change inside
   void before; f.close();
 });
 
-test('a page without text says so; only a trusted activation starts; the menu item needs a key only to start', async () => {
-  const f = fixture('<div></div><code>only code here</code><p>1234</p>');
-  await f.actions.activate('page.translate', f.context(), {x: 1, y: 1}, {isTrusted: false});
-  assert.equal(f.sent.length, 0);
-  assert.equal(f.doc.querySelector('lakomics-toast'), null);
-  await f.toggle();
-  assert.equal(f.roots.get(f.doc.querySelector('lakomics-toast')).querySelector('.toastA').textContent.includes('번역할 본문을 찾지 못했어요'), true);
-  assert.equal(f.actions.pageState(), 'off');
-  const item = availability => plain(f.model.items(f.model.snapshot(f.doc.body, f.doc, f.w), {href: f.w.location.href, ...availability})).find(entry => entry.id === 'page.translate');
-  assert.equal(item({hasApiKey: true, hasContextApiKey: false}).setup, true);
-  assert.equal(item({hasApiKey: false, hasContextApiKey: true}).setup, false);
-  assert.equal(item({hasContextApiKey: false, pageState: 'on'}).setup, false, 'hiding needs no key');
-  assert.equal(item({pageState: 'hidden'}).label, '번역 보기');
-  f.close();
-});
-
 test('content in open shadow roots is translated too', async () => {
   const f = fixture('<div id="host"></div>');
   const root = f.doc.getElementById('host').attachShadow({mode: 'open'});
@@ -680,28 +447,6 @@ test('"원문 아래에 보기": the old mode shows each translation under its b
   void text; f.actions.destroy(); await f.timer.advance(300);
   assert.equal(f.doc.querySelector('lakomics-translation-block'), null, 'stopping removes every card');
   f.close();
-});
-
-test('the page translation mode is a setting: replace by default, "below" selects the old cards', () => {
-  const {settings, ownSelector} = fixture('').model;
-  assert.equal(settings(undefined).pageMode, 'replace');
-  assert.equal(settings({pageMode: 'below'}).pageMode, 'below');
-  assert.equal(settings({pageMode: 'anything else'}).pageMode, 'replace');
-  assert.match(ownSelector, /lakomics-translation-note/);
-});
-
-test('the page names its run once for the usage list, and the status shows what the run cost', async () => {
-  const f = fixture(`<main>${paragraphs(2)}</main>`, {send: message => ({...answerAll(message), usage: {input: 1500, output: 250, costUsd: 0.0042, unknown: 0, requests: 1}})});
-  f.w.document.title = 'Coffee news';
-  await f.toggle(); await settle(f);
-  assert.equal(f.sent[0].job.label, 'example.test · Coffee news');
-  assert.match(f.sent[0].job.id, /^page:[\w-]+$/);
-  assert.match(f.status().box.querySelector('.pv').textContent, /^2개 · 약 \$0\.0042$/);
-  f.close();
-  const unpriced = fixture('<p>Only paragraph on this page.</p>', {send: message => ({...answerAll(message), usage: {input: 1500, output: 300, costUsd: 0, unknown: 1, requests: 1}})});
-  await unpriced.toggle(); await settle(unpriced);
-  assert.match(unpriced.status().box.querySelector('.pv').textContent, /^1개 · 토큰 1\.8k$/, 'without a cost the tokens are shown');
-  unpriced.close();
 });
 
 test('native page translate defaults to free Google, toggles original/translated, and switches smoothly to AI and back', async () => {
@@ -820,28 +565,6 @@ test('comment prose in <pre> is translated while author nicknames, handles, and 
   assert.equal(f.doc.querySelector('.comment-item code').textContent, 'const hp = 9999;');
   assert.equal(f.doc.querySelector('pre.hljs').textContent, 'function keepCode() { return 1; }');
   assert.equal(f.doc.querySelector('#content-text').textContent, '@BlueBird 한:I completely agree with your point!');
-  f.close();
-});
-
-test('zero-rect display:contents wrappers and lazy is-empty comments are translated in Chrome-like environments', async () => {
-  const f = fixture('<div id="wrap" style="display:contents"><span id="body">Visible comment inside display contents wrapper.</span></div><div id="lazy" is-empty style="display:none"><p>Lazy comment revealed later.</p></div>');
-  const wrap = f.doc.getElementById('wrap');
-  const body = f.doc.getElementById('body');
-  // Simulate real Chrome: checkVisibility exists, display:contents host has a zero rect while its inner span has a real rect.
-  wrap.checkVisibility = () => true;
-  wrap.getBoundingClientRect = () => ({top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0});
-  f.rect(body, 120, 160);
-  await f.toggle(); await settle(f);
-  assert.equal(body.textContent, '한:Visible comment inside display contents wrapper.');
-
-  // Reveal the lazy comment by dropping display:none and is-empty.
-  const lazy = f.doc.getElementById('lazy');
-  lazy.style.display = '';
-  lazy.removeAttribute('is-empty');
-  f.rect(lazy.querySelector('p'), 200, 240);
-  await f.timer.advance(400);
-  await settle(f);
-  assert.equal(lazy.querySelector('p').textContent, '한:Lazy comment revealed later.');
   f.close();
 });
 

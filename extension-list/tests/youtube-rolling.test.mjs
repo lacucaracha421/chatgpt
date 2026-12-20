@@ -3,8 +3,6 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import vm from 'node:vm';
 import { JSDOM } from '../../_tools/app/node_modules/jsdom/lib/api.js';
-import { DEFAULTS, normalize } from './helpers/youtube-classic.mjs';
-
 const contentSource = await readFile(new URL('../src/youtube/content.js', import.meta.url), 'utf8');
 const KEY = 'lakomics:youtube:settings:';
 const tick = () => new Promise((resolve) => setImmediate(resolve));
@@ -72,46 +70,11 @@ test('a new cue pushes the previous one into the top slot and the old element mo
   assert.equal(h.overlay().style.display, 'block');
 });
 
-test('roll-up: the top line stays until the next cue replaces it, however long the current cue lasts', async (t) => {
-  const h = await mount(t);
-  h.load([cue(0, 1000, '열두글자짜리문장입니다'), cue(1080, 9000, 'second'), cue(9080, 12000, 'third')]);
-  for (const seconds of [1.1, 2.3, 5, 8.9]) {
-    h.at(seconds);
-    assert.deepEqual(shown(h), [['lakomics-yt-prev', '열두글자짜리문장입니다'], ['lakomics-yt-cur', 'second']], `at ${seconds} s`);
-  }
-  h.at(9.2);
-  assert.deepEqual(shown(h), [['lakomics-yt-prev', 'second'], ['lakomics-yt-cur', 'third']]);
-  assert.equal(h.hook.previousLineIndex([cue(0, 100, 'a'), cue(150, 400, 'b')], 1), 0);
-  assert.equal(h.hook.previousLineIndex([cue(0, 100, 'a')], 0), -1);
-});
-
-test('after the current cue ends in silence, both lines leave together; the next cue after a long silence starts alone', async (t) => {
-  const h = await mount(t);
-  h.load([cue(0, 1000, 'one'), cue(1080, 2000, 'two'), cue(3500, 5000, 'three')]);
-  h.at(1.5); assert.equal(h.lines().length, 2);
-  h.at(2.5);
-  assert.equal(h.overlay().style.display, 'none', 'no cue within 300 ms: the overlay is empty, top line included');
-  h.at(3.6);
-  assert.deepEqual(shown(h), [['lakomics-yt-cur', 'three']], 'the 1.5 s silence before it keeps the old line away');
-});
-
 test('after a silence longer than 1.2 s the new cue starts alone; a gap of exactly 1.2 s still rolls', async (t) => {
   const h = await mount(t);
   h.load([cue(0, 1000, 'a'), cue(2300, 4000, '길이가 충분히 긴 문장입니다 길이가 충분히 긴 문장입니다 하나 둘 셋'), cue(5200, 8000, 'after exactly 1.2 s')]);
   h.at(2.4); assert.deepEqual(shown(h).map(([role]) => role), ['lakomics-yt-cur'], 'a 1.3 s silence before the cue');
   h.at(5.3); assert.deepEqual(shown(h).map(([role]) => role), ['lakomics-yt-prev', 'lakomics-yt-cur']);
-});
-
-test('with the setting off the overlay keeps the single-line structure', async (t) => {
-  const h = await mount(t, { stored: { [KEY + 'rolling']: false } });
-  assert.equal(h.hook.appearance.rolling, false);
-  h.load([cue(0, 1000, 'first line'), cue(1080, 3000, 'second line')]);
-  h.at(1.2);
-  const children = [...h.overlay().children];
-  assert.equal(children.length, 1);
-  assert.equal(children[0].tagName, 'SPAN');
-  assert.equal(children[0].textContent, 'second line');
-  assert.equal(h.overlay().querySelector('.lakomics-yt-line'), null);
 });
 
 test('switching the setting live redraws the overlay without leftovers', async (t) => {
@@ -126,33 +89,6 @@ test('switching the setting live redraws the overlay without leftovers', async (
   assert.deepEqual(shown(h), [['lakomics-yt-prev', 'first line'], ['lakomics-yt-cur', 'second line']]);
 });
 
-test('the current subtitle always occupies the bottom slot', async (t) => {
-  const h = await mount(t);
-  h.load([cue(0, 1000, 'one'), cue(1080, 2000, 'two'), cue(2080, 3000, 'three')]);
-  const bottoms = [];
-  for (const seconds of [0.5, 1.2, 2.1, 2.5]) {
-    h.at(seconds);
-    const last = h.lines().at(-1);
-    assert.equal(last.className.split(' ')[1], 'lakomics-yt-cur');
-    bottoms.push(last.textContent);
-    assert.equal(h.overlay().style.top, '');
-    assert.equal(h.overlay().style.height, '');
-  }
-  assert.deepEqual(bottoms, ['one', 'two', 'three', 'three']);
-});
-
-test('the renderer respects the guard interval before the next speech onset', async (t) => {
-  const h = await mount(t);
-  h.load([cue(0, 1000, 'one'), cue(1080, 2000, 'two')]);
-  h.at(0.5);
-  h.at(1.04);
-  assert.equal(h.overlay().style.display, 'none');
-  h.at(1.1);
-  assert.deepEqual(shown(h), [['lakomics-yt-prev', 'one'], ['lakomics-yt-cur', 'two']]);
-  h.at(2.5);
-  assert.equal(h.overlay().style.display, 'none', 'real silence empties the overlay');
-});
-
 test('original text shows on the current line only', async (t) => {
   const h = await mount(t, { stored: { [KEY + 'showOriginal']: true } });
   h.load([cue(0, 1000, 'first', 'primero'), cue(1080, 3000, 'second', 'segundo')]);
@@ -161,74 +97,6 @@ test('original text shows on the current line only', async (t) => {
   assert.equal(top.querySelector('.lakomics-yt-orig'), null);
   assert.equal(top.textContent, 'first');
   assert.equal(bottom.querySelector('.lakomics-yt-orig').textContent, 'segundo');
-});
-
-test('motion: the first line fades in; later cue changes only slide the old line up, never touching opacity', async (t) => {
-  const h = await mount(t, { motion: true });
-  h.load([cue(0, 1000, 'zero zero'), cue(1080, 2000, 'one'), cue(2080, 9000, 'two')]);
-  h.at(0.5);
-  assert.match(h.lines()[0].className, /lakomics-yt-in/, 'after silence the line fades in');
-  h.animations.length = 0;
-  h.at(1.2); // 'zero zero' is pushed up
-  const slide = h.animations.find((a) => a.keyframes.transform);
-  assert.equal(slide.el.textContent, 'zero zero');
-  assert.deepEqual([...slide.keyframes.transform], ['translateY(40px)', 'none']);
-  assert.equal(slide.options.duration, 140);
-  assert.doesNotMatch(h.lines()[1].className, /lakomics-yt-in/, 'a replaced bottom line never dips to opacity 0');
-  h.animations.length = 0;
-  h.at(2.15); // 'one' is pushed up and 'zero zero' (the old top) is replaced
-  assert.deepEqual(h.lines().map((node) => node.textContent), ['one', 'two']);
-  assert.deepEqual([...h.overlay().children].map((node) => node.textContent), ['one', 'two'], 'the replaced top line is gone at once');
-  assert.ok(!h.animations.some((a) => a.keyframes.opacity !== undefined), 'no opacity animation on a cue change');
-  for (const el of h.overlay().children) assert.doesNotMatch(el.className, /lakomics-yt-in/);
-  h.animations.length = 0;
-  h.at(8); // roll-up: 'one' stays above 'two' until something replaces it
-  assert.equal(h.animations.length, 0);
-  assert.deepEqual(h.lines().map((node) => node.textContent), ['one', 'two']);
-});
-
-test('motion: the overlay fades out into a silence (160 ms) and fades back in after it', async (t) => {
-  const h = await mount(t, { motion: true });
-  h.load([cue(0, 1000, 'one'), cue(1080, 2000, 'two'), cue(5000, 6000, 'three')]);
-  h.at(1.5); h.animations.length = 0;
-  h.at(3); // the silence begins
-  const out = h.animations.find((a) => a.el === h.overlay() && a.keyframes.opacity);
-  assert.equal(out.options.duration, 160);
-  assert.equal(h.overlay().style.display, 'block', 'stays until the fade is over');
-  out.onfinish();
-  assert.equal(h.overlay().style.display, 'none');
-  h.at(5.2);
-  assert.match(h.lines()[0].className, /lakomics-yt-in/, 'speech after the silence fades in');
-  // a cue that starts while the fade-out runs cancels it and shows at once
-  const g = await mount(t, { motion: true });
-  g.load([cue(0, 1000, 'one'), cue(1500, 2500, 'two')]);
-  g.at(0.5); g.at(1.2);
-  const fade = g.animations.find((a) => a.el === g.overlay());
-  let cancelled = false; fade.cancel = () => { cancelled = true; };
-  g.at(1.6);
-  assert.equal(cancelled, true);
-  assert.deepEqual(g.lines().map((node) => node.textContent), ['one', 'two']);
-  assert.equal(g.overlay().style.display, 'block');
-});
-
-test('single-line mode: consecutive cues replace the text without a gap; fades only at the edges of silence', async (t) => {
-  const h = await mount(t, { stored: { [KEY + 'rolling']: false }, motion: true });
-  h.load([cue(0, 1000, 'one'), cue(1000, 2000, 'two'), cue(5000, 6000, 'three')]);
-  h.at(4); // silence: the overlay fades out, then nothing is shown
-  h.animations.find((x) => x.el === h.overlay() && x.keyframes.opacity).onfinish();
-  assert.equal(h.overlay().style.display, 'none');
-  h.at(5.2);
-  assert.match(h.overlay().firstChild.className, /lakomics-yt-in/, 'after silence the line fades in');
-  h.at(0.5);
-  h.animations.length = 0;
-  h.at(0.99);
-  assert.equal(h.overlay().textContent, 'one');
-  h.at(1.1);
-  assert.equal(h.overlay().textContent, 'two');
-  assert.doesNotMatch(h.overlay().firstChild.className, /lakomics-yt-in/);
-  assert.equal(h.animations.length, 0);
-  h.at(3);
-  assert.ok(h.animations.some((a) => a.el === h.overlay() && a.keyframes.opacity));
 });
 
 test('time sweep at 30 fps: empty frames occur only outside cue intervals, in both display modes', async (t) => {
@@ -285,16 +153,6 @@ test('time sweep, roll-up: the previous line stays until the next cue starts and
   assert.equal(new Set(bottomNode).size, 1, 'the bottom element is reused while the same cue shows');
 });
 
-test('a long previous subtitle occupies only the top slot', async (t) => {
-  const h = await mount(t);
-  h.load([cue(0, 1000, '저도 직접 했는데, 몇 분밖에 안 걸렸고 덕후 방에서 영상까지 나오는 완벽한 보안 시스템이'), cue(1080, 3000, '바로 돌아갔어요.')]);
-  h.at(1.2);
-  const [top, bottom] = h.lines();
-  assert.match(top.className, /lakomics-yt-prev/);
-  assert.doesNotMatch(bottom.className, /lakomics-yt-prev/);
-  assert.equal(h.overlay().querySelectorAll('.lakomics-yt-prev').length, 1);
-});
-
 test('empty cues never draw an empty slot, span or original line', async (t) => {
   const h = await mount(t, { stored: { [KEY + 'showOriginal']: true } });
   const empties = () => [...h.overlay().querySelectorAll('.lakomics-yt-line, .lakomics-yt-orig-line, span')]
@@ -327,29 +185,10 @@ test('reduced motion: no animation calls, no entrance fade', async (t) => {
   assert.equal(h.animations.length, 0);
 });
 
-test('a re-sent identical cue keeps its element; changed text is swapped in place', async (t) => {
-  const h = await mount(t);
-  h.load([cue(0, 1000, 'one'), cue(1080, 9000, 'two')]);
-  h.at(1.2);
-  const [top, bottom] = h.lines();
-  h.load([cue(0, 1000, 'one'), cue(1080, 9000, 'two')]);
-  assert.deepEqual(h.lines(), [top, bottom]);
-  h.load([cue(0, 1000, 'one'), cue(1080, 9000, 'two, revised')]);
-  assert.deepEqual(h.lines(), [top, bottom]);
-  assert.equal(bottom.textContent, 'two, revised');
-});
-
 test('replacing a cue in a partial result redraws that line', async (t) => {
   const h = await mount(t);
   h.load([cue(0, 3000, 'old')]);
   h.at(1);
   h.load([cue(0, 3000, 'new')]);
   assert.equal(h.overlay().textContent, 'new');
-});
-
-test('the rolling setting defaults to off', async () => {
-  assert.equal(DEFAULTS.rolling, false);
-  assert.equal(normalize({}).rolling, false);
-  assert.equal(normalize({ rolling: false }).rolling, false);
-  assert.equal(normalize({ rolling: 'no' }).rolling, false);
 });

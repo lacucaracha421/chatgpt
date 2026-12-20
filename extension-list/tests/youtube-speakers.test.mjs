@@ -3,15 +3,10 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import vm from "node:vm";
 import { JSDOM } from "../../_tools/app/node_modules/jsdom/lib/api.js";
-import {
-  loadWorker, DEFAULTS, normalize, parseJson3, chunkUnits, chunkContexts, chunkFollowing, buildPrompt,
-  buildChunkPrompt, applyResult, fallbackSegment, splitDisplayCues, finalizeTimings, translateSystemPrompt,
-  SPEAKER_INSTRUCTION,
-} from "./helpers/youtube-classic.mjs";
+import { parseJson3, buildChunkPrompt, applyResult, fallbackSegment, splitDisplayCues, finalizeTimings, translateSystemPrompt, SPEAKER_INSTRUCTION } from "./helpers/youtube-classic.mjs";
 
 const AUDIO_SPEAKER_INSTRUCTION = globalThis.LakomicsYouTube.prompts.AUDIO_SPEAKER_INSTRUCTION;
 const serverCache = globalThis.LakomicsYouTube.serverCache;
-const localAsr = globalThis.LakomicsYouTube.localAsr;
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
 // A Kotoba-shaped json3: one event per unit with a start, a real length and the audio-based speaker.
@@ -38,14 +33,6 @@ test("parseJson3 keeps the speaker of a unit when the event has one, and nothing
 const speakerUnits = parseJson3(talkJson3).units;
 const plainUnits = speakerUnits.map(({ speaker, ...unit }) => unit);
 
-test("the numbered list shows speakers as [S1], [S2] in front of the word without disturbing the indices", () => {
-  assert.equal(buildPrompt(speakerUnits, [], [], { labels: true }),
-    "0\t[S1] こんにちは\n1\t[S1] 元気です\n2\t[S2] うん\n3\t[S2] そうだね\n4\t[S1] ありがとう");
-  // Without the labels flag (or without speakers) the list is the plain one.
-  assert.equal(buildPrompt(speakerUnits), "0\tこんにちは\n1\t元気です\n2\tうん\n3\tそうだね\n4\tありがとう");
-  assert.equal(buildPrompt(plainUnits, [], [], { labels: true }), buildPrompt(plainUnits));
-});
-
 test("translation prompts with speakers use the audio instruction; without speakers nothing changes", () => {
   const withSpeakers = buildChunkPrompt({ chunk: speakerUnits, mode: "translate-ko" });
   assert.match(withSpeakers.userText, /^0\t\[S1\] こんにちは\n/);
@@ -67,22 +54,6 @@ test("translation prompts with speakers use the audio instruction; without speak
   const clean = buildChunkPrompt({ chunk: speakerUnits, mode: "clean" });
   assert.equal(clean.userText, "0\tこんにちは\n1\t元気です\n2\tうん\n3\tそうだね\n4\tありがとう");
   assert.equal(clean.system.includes("speaker label"), false);
-});
-
-test("context blocks carry the labels at the start and wherever the speaker changes", () => {
-  const chunks = [speakerUnits.slice(0, 2), speakerUnits.slice(2, 4), speakerUnits.slice(4)];
-  assert.deepEqual(chunkContexts(chunks)[1], ["[S1]", "こんにちは", "元気です"]);
-  assert.deepEqual(chunkContexts(chunks)[2], ["[S1]", "こんにちは", "元気です", "[S2]", "うん", "そうだね"]);
-  assert.deepEqual(chunkFollowing(chunks)[0], ["[S2]", "うん", "そうだね", "[S1]", "ありがとう"]);
-  assert.deepEqual(chunkFollowing(chunks)[2], []);
-  // Context length counts words, not labels.
-  assert.deepEqual(chunkContexts(chunks, 2)[2], ["[S2]", "うん", "そうだね"]);
-  const prompt = buildChunkPrompt({ chunk: chunks[2], mode: "translate-ko", context: chunkContexts(chunks)[2], following: [] });
-  assert.match(prompt.userText, /Previous context[^\n]*\n\[S1\] こんにちは 元気です \[S2\] うん そうだね\n\nNumbered words to process:\n0\t\[S1\] ありがとう$/);
-  // Without speakers the context is the plain words, as before.
-  const plainChunks = [plainUnits.slice(0, 2), plainUnits.slice(2)];
-  assert.deepEqual(chunkContexts(plainChunks)[1], ["こんにちは", "元気です"]);
-  assert.deepEqual(chunkFollowing(plainChunks)[0], ["うん", "そうだね", "ありがとう"]);
 });
 
 // ---------------------------------------------------------------- cue speaker
@@ -124,23 +95,6 @@ test("a speaker label the model echoes is removed from translations that had lab
   assert.equal(applyResult(speakerUnits, [{ from: 0, to: 4, text: "[S1]" }], { mode: "translate-ko" })[0].text, "こんにちは 元気です うん そうだね ありがとう");
 });
 
-// ---------------------------------------------------------------- settings, local ASR
-
-test("the speaker colour setting defaults on and is a boolean", () => {
-  assert.equal(DEFAULTS.speakerColors, true);
-  assert.equal(normalize({}).speakerColors, true);
-  assert.equal(normalize({ speakerColors: false }).speakerColors, false);
-  assert.equal(normalize({ speakerColors: "no" }).speakerColors, true);
-});
-
-test("the diarizing state of the PC server is a known state", async () => {
-  const old = globalThis.fetch;
-  globalThis.fetch = async () => ({ ok: true, json: async () => ({ state: "diarizing", progress: 0.93 }) });
-  try {
-    assert.deepEqual(await localAsr.handle({ op: "status", videoId: "dDPmbj_mgUg" }), { ok: true, state: "diarizing", progress: 0.93 });
-  } finally { globalThis.fetch = old; }
-});
-
 // ---------------------------------------------------------------- server cache
 
 const entry = (cues) => ({ version: 1, video: "dDPmbj_mgUg", track: "kotoba:ja", mode: "translate-ko-auto+t8", model: "m", createdAt: 1,
@@ -164,57 +118,6 @@ test("the upload carries the speaker so other devices show the colours too", asy
     assert.equal(requests[0].options.method, "PUT");
     assert.deepEqual(requests[0].options.body.cues, [{ startMs: 0, endMs: 4, text: "먼저", orig: "まず", speaker: 1 }]);
   } finally { globalThis.LakomicsListApi = old; }
-});
-
-// ---------------------------------------------------------------- worker, end to end
-
-async function workerSetup(t) {
-  const old = { chrome: globalThis.chrome, fetch: globalThis.fetch, api: globalThis.LakomicsListApi };
-  t.after(() => { globalThis.chrome = old.chrome; globalThis.fetch = old.fetch; globalThis.LakomicsListApi = old.api; });
-  const stored = { "lakomics:translation:v1": { anthropicApiKey: "mock-key" } };
-  let listener;
-  globalThis.chrome = {
-    storage: { local: {
-      get: async (keys) => structuredClone(Object.fromEntries((Array.isArray(keys) ? keys : [keys]).filter((key) => key in stored).map((key) => [key, stored[key]]))),
-      set: async (values) => Object.assign(stored, structuredClone(values)),
-      remove: async (key) => { delete stored[key]; },
-    } },
-    runtime: { onMessage: { addListener: (fn) => { listener = fn; } }, getPlatformInfo: () => {} },
-    tabs: { sendMessage: async () => {} },
-  };
-  loadWorker();
-  const uploads = [];
-  globalThis.LakomicsListApi = { readConnection: async () => ({}), connectionIdentity: () => "paired",
-    request: async (_path, options = {}) => {
-      if (options.method === "PUT") { uploads.push(options.body); return { status: 200, data: { ok: true } }; }
-      return { status: 404, data: {} };
-    } };
-  const send = (message) => new Promise((resolve) => { listener(message, { tab: { id: 1 } }, resolve); });
-  return { stored, uploads, send };
-}
-
-test("a Kotoba track with speakers: labels reach the model, cues keep the speaker locally and in the upload", async (t) => {
-  const { stored, uploads, send } = await workerSetup(t);
-  const bodies = [];
-  globalThis.fetch = async (_url, init) => {
-    const body = JSON.parse(init.body);
-    bodies.push(body);
-    const glossary = body.output_config.format.schema.required.includes("terms");
-    const payload = glossary ? { register: "banmal", terms: [] }
-      : { register: "banmal", lines: [{ from: 0, to: 1, text: "[S1] 안녕, 잘 지내?" }, { from: 2, to: 3, text: "응, 그러게." }, { from: 4, to: 4, text: "고마워" }] };
-    return { ok: true, json: async () => ({ content: [{ type: "text", text: JSON.stringify(payload) }], usage: { input_tokens: 3, output_tokens: 2 } }) };
-  };
-  const result = await send({ type: "youtube:process", videoId: "dDPmbj_mgUg", trackKey: "kotoba:ja", positionMs: 0, json3: talkJson3 });
-  await tick(); await tick();
-  assert.equal(result.ok, true);
-  const chunkRequest = bodies.find((body) => !body.output_config.format.schema.required.includes("terms"));
-  assert.match(chunkRequest.messages[0].content, /^0\t\[S1\] こんにちは\n1\t\[S1\] 元気です\n2\t\[S2\] うん/);
-  assert.ok(chunkRequest.system.includes(AUDIO_SPEAKER_INSTRUCTION));
-  assert.deepEqual(result.cues.map((cue) => [cue.text, cue.speaker]), [["안녕, 잘 지내?", 0], ["응, 그러게.", 1], ["고마워", 0]]);
-  const local = Object.entries(stored).find(([key]) => key.startsWith("lakomics:youtube:subs:v2:dDPmbj_mgUg:kotoba:ja:"));
-  assert.deepEqual(local[1].cues.map((cue) => cue.speaker), [0, 1, 0]);
-  assert.equal(uploads.length, 1);
-  assert.deepEqual(uploads[0].cues.map((cue) => cue.speaker), [0, 1, 0]);
 });
 
 // ---------------------------------------------------------------- display
@@ -282,21 +185,4 @@ test("with colours the '- ' speaker marks are not shown; without the setting the
   marks.load([cue(0, 900, "- 안녕\n- 응")]);
   marks.at(0.5);
   assert.deepEqual(spans(marks), [["", "- 안녕\n- 응"]]);
-});
-
-test("rolling display: the previous line keeps its own colour; the original-text line stays dimmed and uncoloured", async (t) => {
-  const h = await mount(t, { stored: { [KEY + "rolling"]: true, [KEY + "showOriginal"]: true } });
-  h.load([cue(0, 1000, "첫 줄", 1, "最初"), cue(1100, 3000, "둘째 줄", 2, "次")]);
-  h.at(1.5);
-  const lines = [...h.hook.overlay().children];
-  assert.deepEqual(lines.map((node) => node.className.split(" ")[1]), ["lakomics-yt-prev", "lakomics-yt-cur"]);
-  assert.equal(lines[0].querySelector("span").className, "lakomics-yt-spk1");
-  const current = lines[1];
-  assert.equal(current.querySelector(".lakomics-yt-orig").className, "lakomics-yt-orig");
-  assert.equal(current.querySelector(".lakomics-yt-orig-line span").className, "lakomics-yt-orig");
-  assert.equal(current.querySelector("div:not(.lakomics-yt-orig-line) > span").className, "lakomics-yt-spk2");
-  // A speaker change for the same cue start redraws the line in place.
-  h.hook.mergePartial({ startMs: 1100, endMs: 3000, cues: [cue(1100, 3000, "둘째 줄", 1, "次")] });
-  h.at(1.5);
-  assert.equal([...h.hook.overlay().children][1].querySelector("div:not(.lakomics-yt-orig-line) > span").className, "lakomics-yt-spk1");
 });

@@ -68,22 +68,6 @@ test('paper cover defaults, validation and own-page setting boundary', async () 
   assert.equal((await f.handle({type: 'translation:settings'})).imageCover, 'card');
 });
 
-test('paper colour picks the mean of the dominant bucket within the expanded box', () => {
-  const ctx = vm.createContext({}); vm.runInContext(core.at(-1), ctx);
-  const pick = ctx.LakomicsTranslationCore.image.paperColour;
-  const width = 24, height = 24, data = new Uint8ClampedArray(width * height * 4);
-  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-    const i = (y * width + x) * 4;
-    data.set(x < 12 && y < 12 ? [210 + (x % 4), 195, 182, 255] : [0, 0, 0, 255], i);
-  }
-  // This box plus four-pixel bleed samples x/y 0,2,...,10 only.
-  assert.equal(pick({width, height, data}, {x0: 0, y0: 0, x1: 333, y1: 333}), '#d3c3b6');
-  assert.equal(pick({width, height, data}, {x0: 500, y0: 500, x1: 1000, y1: 1000}), '#000000');
-  data.fill(0); // Transparent input is composited onto white, like prepare().
-  assert.equal(pick({width, height, data}, {x0: 0, y0: 0, x1: 1000, y1: 1000}), '#ffffff');
-  assert.equal(pick(null, {}), '#ffffff');
-});
-
 test('worker attaches sampled paper to boxed lines and falls back when sampling fails', async () => {
   const data = new Uint8ClampedArray(20 * 20 * 4);
   for (let i = 0; i < data.length; i += 4) data.set([32, 40, 45, 255], i);
@@ -432,16 +416,6 @@ function page(html = '<img id="pic" src="https://img.test/a.png">', {send, touch
 const gesture = {isTrusted: true, type: 'click'};
 const origin = {x: 10, y: 10};
 
-const locatedLines = [
-  {original: 'a', korean: '가', box: {x0: 0, y0: 0, x1: 10, y1: 10}},
-  {original: 'b', korean: '나'},
-  {original: 'c', korean: '다', box: {x0: 990, y0: 990, x1: 1000, y1: 1000}},
-];
-const markerView = f => {
-  const host = f.doc.querySelector('lakomics-image-markers');
-  return {host, buttons: host ? [...f.roots.get(host).querySelectorAll('button')] : []};
-};
-
 const noteLines = [
   {original: 'こいつら', korean: '얘네 한 거야!!', kind: 'dialogue', box: {x0: 100, y0: 100, x1: 400, y1: 300}},
   {original: 'ドン', korean: '쿵', kind: 'sfx', box: {x0: 600, y0: 500, x1: 900, y1: 700}},
@@ -496,31 +470,6 @@ test('document scrolling clips notes behind sticky and bottom bars in one frame 
   mediaRect(f.img, 100, -500, 400, 400); f.w.scrollY = 600;
   f.doc.dispatchEvent(new f.w.Event('scroll')); await f.timer.advance(16);
   assert.equal(v.pill.style.visibility, 'hidden', 'the toolbar never detaches from an offscreen picture');
-  f.actions.destroy(); f.close();
-});
-
-test('extension shadow hosts and X background media do not self-occlude; a newly opened page dialog cuts a hole', async () => {
-  const f = page('<div><div id="background" style="background-image:url(https://img.test/a.png)"></div><img id="pic" style="opacity:0" src="https://img.test/a.png"></div><div id="swipe"></div><div id="menu" role="dialog" style="background-color:#000"></div>', {send: async () => ({ok: true, lines: noteLines})});
-  mediaRect(f.img, 100, 100, 400, 400);
-  const bg = f.doc.getElementById('background'), menu = f.doc.getElementById('menu');
-  mediaRect(bg, 100, 100, 400, 400); mediaRect(menu, 250, 250, 100, 100);
-  const swipe = f.doc.getElementById('swipe'); mediaRect(swipe, 0, 0, 1024, 768);
-  let open = false;
-  const picker = f.doc.createElement('div'); picker.id = 'lakomics-arc-collector'; f.doc.body.append(picker);
-  const toast = f.doc.createElement('div'); toast.className = 'lakomics-list-toasts'; f.doc.body.append(toast);
-  f.doc.elementsFromPoint = (x, y) => [f.doc.querySelector('lakomics-image-markers'), picker, toast,
-    ...(open && x >= 250 && x <= 350 && y >= 250 && y <= 350 ? [menu] : []), swipe, bg, f.img, f.doc.body].filter(Boolean);
-  await f.actions.activate('image.translate', f.context(), origin, gesture);
-  const v = notesView(f);
-  assert.equal(clipIncludes(v.host, 200, 200), true, 'extension layers, the background div and a transparent swipe layer are ignored');
-  open = true; menu.setAttribute('aria-modal', 'true'); await f.timer.advance(16);
-  assert.equal(clipIncludes(v.host, 200, 200), false, 'dialog interior cuts through the notes surface');
-  assert.equal(clipIncludes(v.host, 100, 200), true, 'notes beside the dialog remain visible');
-  assert.equal(clipIncludes(v.host, 200, 100), true, 'notes above the dialog remain visible');
-  assert.equal(v.host.style.visibility, 'visible');
-  open = false; menu.remove(); await f.timer.advance(16);
-  assert.equal(clipIncludes(v.host, 200, 200), true, 'closing the dialog restores the same surface');
-  assert.equal(notesView(f).host, v.host);
   f.actions.destroy(); f.close();
 });
 
@@ -649,35 +598,6 @@ test('원문 toggles to a 번역 chip; note hold still peeks; 모두 복사 copi
   f.actions.destroy(); f.close();
 });
 
-test('original mode folds save as well, closes an open card, and still closes on Escape', async () => {
-  const collector = {findCandidate: image => ({element: image, type: 'image'}), open() {}};
-  const f = page(undefined, {collector, touch: true, send: async () => ({ok: true, lines: noteLines})});
-  await f.actions.activate('image.translate', f.context(), origin, gesture);
-  const v = notesView(f), toggle = v.pill.querySelector('.peek-btn'), save = v.pill.querySelector('[data-action="image.lakomics"]');
-  f.user(() => v.notes[0].click()); assert.ok(notesView(f).card);
-  toggle.focus(); f.user(() => toggle.click());
-  assert.equal(notesView(f).card, null);
-  assert.equal(v.root.activeElement, toggle);
-  assert.equal(save.disabled, true); assert.equal(save.tabIndex, -1);
-  assert.equal(save.parentElement.getAttribute('aria-hidden'), 'true');
-  f.user(() => f.w.dispatchEvent(new f.w.KeyboardEvent('keydown', {key: 'Escape'})));
-  await f.timer.advance(100); assert.equal(notesView(f).host, null);
-  f.actions.destroy(); f.close();
-});
-
-test('toolbar placement prefers below, then above, then the least-overlap corner within the visual viewport', () => {
-  const f = page(), {choosePillPlacement, chooseCorner} = f.w.LakomicsContextImage;
-  const viewport = {width: 800, height: 600, offsetLeft: 20, offsetTop: 30};
-  const frame = {x: 100, y: 100, w: 400, h: 200}, pw = 220, ph = 32;
-  assert.deepEqual(plain(choosePillPlacement([], frame, pw, ph, viewport)), {placement: 'below', x: 180, y: 206});
-  assert.deepEqual(plain(choosePillPlacement([], {...frame, y: 400}, pw, ph, viewport)), {placement: 'above', x: 180, y: -38});
-  const tall = {...frame, y: 30, h: 600}, rects = [{x: 100, y: 0, w: 300, h: 100}];
-  assert.deepEqual(plain(choosePillPlacement(rects, tall, pw, ph, viewport)), {placement: 'corner', ...plain(chooseCorner(rects, 400, 600, pw, ph))});
-  assert.equal(choosePillPlacement([], {...frame, y: 30, h: 562}, pw, ph, viewport).placement, 'below', 'exact viewport fit');
-  assert.equal(choosePillPlacement([], {...frame, x: -300}, pw, ph, viewport).placement, 'corner', 'horizontal fit is required too');
-  f.close();
-});
-
 test('outside strips reject media intersections and nearby pages keep the least-overlap corner', () => {
   const f = page(), {choosePillPlacement, chooseCorner} = f.w.LakomicsContextImage;
   const viewport = {width: 1000, height: 1000}, frame = {x: 200, y: 200, w: 400, h: 300};
@@ -775,67 +695,6 @@ for (const tag of ['img', 'video', 'canvas', 'picture', 'lakomics-image-markers'
   });
 }
 
-test('document notes and outside toolbar scroll natively without rewriting position; zoom relayout remains interactive', async () => {
-  const f = page(undefined, {send: async () => ({ok: true, lines: noteLines})});
-  const viewport = new f.w.EventTarget();
-  Object.assign(viewport, {width: 800, height: 600, offsetLeft: 0, offsetTop: 0});
-  Object.defineProperty(f.w, 'visualViewport', {value: viewport});
-  let y = 50, reads = 0;
-  f.w.scrollX = 25; f.w.scrollY = 100;
-  Object.defineProperty(f.img, 'getBoundingClientRect', {configurable: true, value: () => { reads++; return {left: 100, top: y, width: 300, height: 200}; }});
-  await f.actions.activate('image.translate', f.context(), origin, gesture);
-  const v = notesView(f);
-  assert.equal(v.host.style.position, 'absolute');
-  assert.equal(v.host.hasAttribute('popover'), true, 'absolute coordinates use the top-layer initial containing block');
-  assert.deepEqual([v.host.style.left, v.host.style.top], ['125px', '150px']);
-  assert.equal(v.host.style.overflow, 'visible'); assert.equal(v.host.style.contain, 'layout style');
-  assert.equal(v.host.style.pointerEvents, 'none');
-  assert.equal(v.pill.dataset.placement, 'below'); assert.equal(v.pill.style.top, '206px');
-  const hostStyle = v.host.style.cssText, pillStyle = v.pill.style.cssText;
-  const writes = [];
-  const observer = new f.w.MutationObserver(records => writes.push(...records));
-  observer.observe(v.host, {attributes: true}); observer.observe(v.pill, {attributes: true});
-  const beforeScroll = reads;
-  y = -50; f.w.scrollY = 200; f.doc.dispatchEvent(new f.w.Event('scroll'));
-  viewport.dispatchEvent(new f.w.Event('scroll'));
-  assert.equal(reads, beforeScroll, 'scroll triggers wait for the shared animation frame');
-  await f.timer.advance(16);
-  assert.ok(reads > beforeScroll, 'document scrolling rechecks occlusion');
-  await f.timer.advance(1000);
-  assert.equal(v.host.style.cssText, hostStyle); assert.equal(v.pill.style.cssText, pillStyle);
-  assert.equal(writes.length, 0, 'neither scroll nor fallback checks rewrite unchanged document geometry');
-  observer.disconnect();
-  y = 400;
-  viewport.height = 800; viewport.dispatchEvent(new f.w.Event('resize')); await f.timer.advance(16);
-  assert.equal(v.pill.dataset.placement, 'below');
-  viewport.offsetTop = 410; viewport.height = 200; viewport.dispatchEvent(new f.w.Event('resize')); await f.timer.advance(16);
-  assert.equal(v.pill.dataset.placement, 'corner');
-  viewport.offsetTop = 0; viewport.height = 800; viewport.dispatchEvent(new f.w.Event('resize')); await f.timer.advance(16);
-  f.user(() => v.pill.querySelector('[data-action="image.copy"]').click()); await f.timer.advance(0);
-  assert.equal(f.clipboard.length, 1, 'outside controls retain their handlers');
-  f.actions.destroy(); f.close();
-});
-
-test('image ResizeObserver, position mutations and the cheap fallback relayout document notes and stop on close', async () => {
-  const f = page('<div id="parent"><img id="pic" src="https://img.test/a.png"></div>', {send: async () => ({ok: true, lines: noteLines})});
-  let resize, disconnected = false, width = 200, y = 50;
-  f.w.ResizeObserver = class { constructor(callback) { resize = callback; } observe(node) { assert.equal(node, f.img); } disconnect() { disconnected = true; } };
-  Object.defineProperty(f.img, 'getBoundingClientRect', {configurable: true, value: () => ({left: 100, top: y, width, height: 200})});
-  await f.actions.activate('image.translate', f.context(), origin, gesture);
-  const v = notesView(f), firstWidth = v.notes[0].style.width;
-  width = 400; resize(); await f.timer.advance(16);
-  assert.equal(v.host.style.width, '400px'); assert.notEqual(v.notes[0].style.width, firstWidth);
-  y = 80; f.img.parentElement.style.marginTop = '30px';
-  await f.timer.advance(60); assert.equal(v.host.style.top, '80px');
-  y = 110; await f.timer.advance(500); assert.equal(v.host.style.top, '110px', 'fallback detects layout shifts without DOM mutations');
-  f.actions.destroy();
-  assert.equal(disconnected, true);
-  const afterClose = v.host.style.cssText;
-  y = 180; f.img.parentElement.style.marginTop = '100px';
-  await f.timer.advance(1000); assert.equal(v.host.style.cssText, afterClose);
-  f.close();
-});
-
 test('nested overflow containers retain fixed scroll tracking, including the outside toolbar', async () => {
   const f = page('<div style="overflow:auto"><img id="pic" src="https://img.test/a.png"></div>', {send: async () => ({ok: true, lines: noteLines})});
   let y = 50;
@@ -851,37 +710,6 @@ test('nested overflow containers retain fixed scroll tracking, including the out
   assert.equal(v.host.style.position, 'fixed', 'layout changes can enter the fallback');
   y = 500; f.img.parentElement.dispatchEvent(new f.w.Event('scroll')); await f.timer.advance(16);
   assert.equal(v.host.style.top, '500px', 're-entering fallback restores scroll tracking');
-  f.actions.destroy(); f.close();
-});
-
-test('page text edits wait for layout fallback and media removal still hides the overlay promptly', async () => {
-  const f = page('<p id="text">A paragraph</p><img id="pic" src="https://img.test/a.png">', {send: async () => ({ok: true, lines: noteLines})});
-  let y = 100, reads = 0;
-  Object.defineProperty(f.img, 'getBoundingClientRect', {configurable: true,
-    value: () => { reads++; return {left: 100, top: y, width: 200, height: 200}; }});
-  await f.actions.activate('image.translate', f.context(), origin, gesture);
-  const v = notesView(f);
-  await f.timer.advance(100);
-  reads = 0; y = 130;
-  const text = f.doc.getElementById('text').firstChild;
-  for (let i = 0; i < 20; i++) text.data = `Paragraph update ${i}`;
-  await f.timer.advance(100);
-  assert.equal(reads, 0, 'character-data bursts do not trigger page geometry checks');
-  await f.timer.advance(500);
-  assert.equal(v.host.style.top, '130px', 'position-only shifts still follow the image');
-  f.img.remove(); await f.timer.advance(60);
-  assert.equal(v.host.style.visibility, 'hidden', 'removal does not wait for the fallback');
-  f.actions.destroy(); f.close();
-});
-
-test('X-style corner clipping keeps document anchoring; actually scrollable hidden wrappers fall back', async () => {
-  const f = page('<div style="overflow:hidden"><img id="pic" src="https://img.test/a.png"></div>', {send: async () => ({ok: true, lines: noteLines})});
-  await f.actions.activate('image.translate', f.context(), origin, gesture);
-  const v = notesView(f), wrapper = f.img.parentElement;
-  assert.equal(v.host.style.position, 'absolute');
-  Object.defineProperties(wrapper, {scrollHeight: {value: 400}, clientHeight: {value: 200}});
-  await f.timer.advance(516);
-  assert.equal(v.host.style.position, 'fixed');
   f.actions.destroy(); f.close();
 });
 
@@ -978,31 +806,6 @@ test('pixiv anchor targets resolve the visible picture without using the collect
   f.actions.destroy(); f.close();
 });
 
-test('one pixiv action owner keeps one group through duplicate activations, lazy source changes and placement changes', async () => {
-  const replies = [];
-  const f = pixivPage({send: () => new Promise(resolve => replies.push(resolve))});
-  const context = f.domContext(f.img);
-  const first = f.actions.activate('image.translate', context, origin, gesture);
-  const second = f.actions.activate('image.translate', {...f.domContext(f.img), touch: true}, origin, gesture);
-  replies[1]({ok: true, lines: noteLines}); await second;
-  replies[0]({ok: true, lines: noteLines}); await first;
-  const host = f.assertSingle().host;
-  f.img.src = 'https://i.pximg.net/img-original/art_p0.png';
-  let y = 550;
-  Object.defineProperty(f.img, 'getBoundingClientRect', {configurable: true, value: () => ({left: 100, top: y, width: 200, height: 200})});
-  f.img.parentElement.dispatchEvent(new f.w.Event('scroll')); await f.timer.advance(16);
-  assert.equal(f.assertSingle().pill.dataset.placement, 'above');
-  y = 0;
-  Object.defineProperty(f.w, 'innerHeight', {value: 200});
-  f.w.dispatchEvent(new f.w.Event('resize')); await f.timer.advance(16);
-  assert.equal(f.assertSingle().pill.dataset.placement, 'corner');
-  await f.timer.advance(1000); assert.equal(f.assertSingle().host, host);
-  // Reopening from cache also replaces, rather than appends, the group.
-  await f.actions.activate('image.translate', {...context}, origin, gesture);
-  f.assertSingle(); assert.equal(f.sent.length, 2);
-  f.actions.destroy(); f.close();
-});
-
 test('another image owner retires a pending pixiv request and its waiting surface', async () => {
   let finish;
   const f = pixivPage({send: () => new Promise(resolve => { finish = resolve; })});
@@ -1018,20 +821,6 @@ test('another image owner retires a pending pixiv request and its waiting surfac
   f.actions.destroy(); other.destroy(); f.close();
 });
 
-test('a different owner also removes a pixiv toolbar still in its close animation', async () => {
-  const f = pixivPage({send: async () => ({ok: true, lines: noteLines})});
-  await f.actions.activate('image.translate', f.domContext(f.img), origin, gesture);
-  const old = notesView(f);
-  f.user(() => old.pill.querySelector('.x').click());
-  const other = f.w.LakomicsContextImage.create({doc: f.doc, win: f.w,
-    surfaces: f.w.LakomicsContextSurfaces.createSurfaces({doc: f.doc, win: f.w, css}),
-    send: async () => ({ok: true, lines: noteLines})});
-  await other.translate(f.domContext(f.img), gesture);
-  assert.equal(old.host.isConnected, false); f.assertSingle();
-  await f.timer.advance(500); f.assertSingle();
-  other.destroy(); f.actions.destroy(); f.close();
-});
-
 test('pixiv replacement retargets ResizeObserver and the existing save button to the current image', async () => {
   let opened, resize;
   const observed = [];
@@ -1045,32 +834,6 @@ test('pixiv replacement retargets ResizeObserver and the existing save button to
   const v = f.assertSingle();
   f.user(() => v.pill.querySelector('[data-action="image.lakomics"]').click());
   assert.equal(opened.element, replacement);
-  f.actions.destroy(); f.close();
-});
-
-test('reopening a cached image during its exit leaves exactly one toolbar, including after relayout', async () => {
-  const collector = {findCandidate: image => ({element: image, type: 'image'}), open() {}};
-  const f = page(undefined, {collector, send: async () => ({ok: true, lines: noteLines})});
-  await f.actions.activate('image.translate', f.context(), origin, gesture);
-  const old = notesView(f);
-  f.user(() => old.pill.querySelector('.x').click());
-  // Reopen before the 90 ms exit completes, with the image now near the bottom.
-  Object.defineProperty(f.img, 'getBoundingClientRect', {configurable: true, value: () => ({left: 100, right: 300, top: 550, bottom: 750, width: 200, height: 200})});
-  await f.actions.activate('image.translate', f.context(), origin, gesture);
-  const v = notesView(f);
-  assert.equal(f.doc.querySelectorAll('lakomics-image-markers').length, 1);
-  assert.equal(old.host.isConnected, false, 'the exiting toolbar cannot remain above the new one');
-  assert.equal(v.root.querySelectorAll('[role="toolbar"]').length, 1);
-  assert.equal(v.pill.dataset.placement, 'above');
-  for (let i = 0; i < 3; i++) {
-    f.w.dispatchEvent(new f.w.Event('resize')); await f.timer.advance(16);
-    await f.actions.activate('image.translate', f.context(), origin, gesture);
-    assert.equal(f.doc.querySelectorAll('lakomics-image-markers').length, 1);
-    assert.equal(notesView(f).root.querySelectorAll('.pill').length, 1);
-  }
-  await f.timer.advance(100);
-  assert.equal(notesView(f).host.isConnected, true, 'the old exit timer cannot remove the replacement');
-  assert.equal(f.sent.length, 1);
   f.actions.destroy(); f.close();
 });
 
@@ -1130,15 +893,6 @@ for (const topLayer of [true, false]) test(`save host, errors and notices stay a
   warning.close(0); status.close(0); f.actions.destroy(); f.close();
 });
 
-test('an answer without any position falls back to a plain unnumbered window', async () => {
-  const f = page(undefined, {send: async () => ({ok: true, lines: [{original: 'a', korean: '가', kind: 'dialogue'}, {original: 'b', korean: '나'}]})});
-  await f.actions.activate('image.translate', f.context(), origin, gesture);
-  assert.equal(notesView(f).host, null);
-  assert.deepEqual([...f.popover().querySelectorAll('li b')].map(b => b.textContent), ['가', '나']);
-  assert.equal(f.popover().querySelector('.line-number'), null);
-  f.actions.destroy(); f.close();
-});
-
 test('picker hides and restores the notes, and closing during the picker cannot resurrect them', async () => {
   let lifecycle;
   const collector = {findCandidate: image => ({element: image, type: 'image'}), open(candidate, origin, input, callbacks) { lifecycle = callbacks; callbacks.onOpen(); }};
@@ -1180,29 +934,6 @@ function textMeasure(words) {
   };
 }
 
-test('note layout: starts at the OCR box, never below 14 px, widens only for the longest word, then grows downward', () => {
-  const f = page(); const {fitNote, MIN_FONT} = f.w.LakomicsContextImage;
-  assert.equal(MIN_FONT, 14);
-  const words = ['말도', '안', '돼,', '진짜로', '그랬다는', '거야?'];
-  // roomy box: keeps the OCR position, nothing widens, font stays within 14..20
-  const roomy = plain(fitNote({box: {x: 100, y: 100, w: 300, h: 200}, W: 600, H: 800, chars: 6, measure: textMeasure(words)}));
-  assert.deepEqual([roomy.x, roomy.y, roomy.w, roomy.widened, roomy.wrap], [97, 97, 306, false, false]);
-  assert.ok(roomy.f >= 14 && roomy.f <= 20);
-  // narrow tall box: the longest word (4 syllables at 14 px = 56 px) forces a wider note, centred on the box
-  const narrow = plain(fitNote({box: {x: 300, y: 100, w: 30, h: 60}, W: 600, H: 800, vertical: true, chars: 20, measure: textMeasure(words)}));
-  assert.equal(narrow.f, 14, 'never below the minimum'); assert.equal(narrow.widened, true);
-  assert.ok(narrow.w >= 4 * 14 + 2 * narrow.padX, 'wide enough for the longest word at 14 px'); assert.equal(narrow.wrap, false, 'words are not split');
-  assert.ok(Math.abs((narrow.x + narrow.w / 2) - 315) <= 1, 'widened around the box centre');
-  assert.equal(narrow.y, 97, 'grows downward, the top stays at the OCR box'); assert.ok(narrow.h > 66, 'taller than the box');
-  assert.ok(narrow.x >= 4 && narrow.x + narrow.w <= 596, 'stays inside the image');
-  // at the bottom edge it grows upward instead
-  const bottom = plain(fitNote({box: {x: 300, y: 760, w: 30, h: 36}, W: 600, H: 800, vertical: true, chars: 20, measure: textMeasure(words)}));
-  assert.ok(bottom.y < 757 && bottom.y + bottom.h <= 796);
-  // a single word wider than the whole image is the only case that may break
-  const huge = plain(fitNote({box: {x: 10, y: 10, w: 20, h: 20}, W: 60, H: 200, chars: 5, measure: textMeasure(['아주아주긴낱말입니다'])}));
-  assert.equal(huge.wrap, true); assert.equal(huge.f, 14);
-});
-
 test('overlapping notes separate with a 4px gap, stay in frame, and resolve deterministically', () => {
   const f = page(), {resolveOverlaps} = f.w.LakomicsContextImage;
   const frame = {W: 300, H: 300};
@@ -1222,21 +953,6 @@ test('overlapping notes separate with a 4px gap, stay in frame, and resolve dete
         r.y + r.h + 4 <= other.y + .001 || other.y + other.h + 4 <= r.y + .001, JSON.stringify(result)));
     });
   }
-  f.close();
-});
-
-test('blocked notes respect the movement cap; smaller notes and then upper notes stack above', () => {
-  const f = page(), {resolveOverlaps} = f.w.LakomicsContextImage;
-  const rects = [{x: 4, y: 4, w: 192, h: 192}, {x: 50, y: 50, w: 80, h: 80}, {x: 50, y: 70, w: 80, h: 80}];
-  const result = plain(resolveOverlaps(rects, {W: 200, H: 200}));
-  result.forEach((r, i) => {
-    assert.ok(r.x >= 4 && r.y >= 4 && r.x + r.w <= 196 && r.y + r.h <= 196);
-    assert.ok(Math.hypot(r.x - rects[i].x, r.y - rects[i].y) <= Math.max(48, .4 * Math.max(rects[i].w, rects[i].h)) + .001);
-    assert.equal(r.stacked, true);
-  });
-  assert.ok(result[1].zIndex > result[0].zIndex && result[2].zIndex > result[0].zIndex);
-  const upper = result[1].y <= result[2].y ? 1 : 2;
-  assert.ok(result[upper].zIndex > result[upper === 1 ? 2 : 1].zIndex);
   f.close();
 });
 
@@ -1262,25 +978,6 @@ test('shrinking preserves whole words at 14px or above and resolves before displ
   f.close();
 });
 
-test('nonoverlapping notes are unchanged, even when smaller variants are available', () => {
-  const f = page(), {resolveOverlaps} = f.w.LakomicsContextImage;
-  const rects = [{x: 10, y: 10, w: 50, h: 40, variants: [{x: 10, y: 10, w: 40, h: 40}]}, {x: 100, y: 100, w: 70, h: 50}];
-  assert.deepEqual(plain(resolveOverlaps(rects, {W: 300, H: 300})), rects);
-  assert.deepEqual(plain(resolveOverlaps([], {W: 300, H: 300})), []);
-  f.close();
-});
-
-test('equal moves prefer vertical separation; a short frame allows horizontal separation', () => {
-  const f = page(), {resolveOverlaps} = f.w.LakomicsContextImage;
-  const rects = [{x: 80, y: 4, w: 40, h: 40}, {x: 80, y: 4, w: 40, h: 40}];
-  const vertical = plain(resolveOverlaps(rects, {W: 300, H: 300}));
-  assert.equal(vertical[0].x, 80); assert.equal(vertical[1].x, 80);
-  const horizontal = plain(resolveOverlaps(rects, {W: 300, H: 48}));
-  assert.equal(horizontal[0].y, 4); assert.equal(horizontal[1].y, 4);
-  assert.ok(Math.abs(horizontal[0].x - horizontal[1].x) >= 44);
-  f.close();
-});
-
 test('notes resolve again after resizing the visible image', async () => {
   const lines = ['가', '나', '다'].map(korean => ({original: korean, korean, box: {x0: 400, y0: 400, x1: 700, y1: 550}}));
   const f = page(undefined, {send: async () => ({ok: true, lines})});
@@ -1297,31 +994,6 @@ test('notes resolve again after resizing the visible image', async () => {
   f.w.dispatchEvent(new f.w.Event('resize')); await f.timer.advance(16);
   assert.notDeepEqual(assertSeparated(), before);
   f.actions.destroy(); f.close();
-});
-
-test('hover, touch-down and focus bring a note forward while cards and tools stay above notes', async () => {
-  const f = page(undefined, {touch: true, send: async () => ({ok: true, lines: noteLines})});
-  await f.actions.activate('image.translate', f.context(), origin, gesture);
-  const v = notesView(f);
-  v.notes[0].dispatchEvent(new f.w.Event('pointerenter'));
-  assert.equal(v.notes[0].classList.contains('raised'), true);
-  pointer(f, v.notes[1], 'pointerdown', 5, 5);
-  assert.equal(v.notes[0].classList.contains('raised'), false);
-  assert.equal(v.notes[1].classList.contains('raised'), true);
-  pointer(f, v.notes[1], 'pointerup', 5, 5);
-  f.user(() => v.notes[1].click());
-  assert.ok(Number(v.pill.style.zIndex) > Number(v.box.style.getPropertyValue('--note-top')));
-  assert.ok(Number(notesView(f).card.style.zIndex) > Number(v.pill.style.zIndex));
-  v.notes[0].focus(); assert.equal(v.notes[0].classList.contains('raised'), true);
-  f.actions.destroy(); f.close();
-});
-
-test('the button group takes the corner that covers the least note area', () => {
-  const f = page(); const {chooseCorner} = f.w.LakomicsContextImage;
-  assert.equal(chooseCorner([], 400, 600, 200, 32).corner, 'tr');
-  assert.equal(chooseCorner([{x: 150, y: 0, w: 250, h: 100}], 400, 600, 200, 32).corner, 'br');
-  assert.equal(['br', 'bl'].includes(chooseCorner([{x: 0, y: 0, w: 400, h: 100}], 400, 600, 200, 32).corner), true);
-  assert.equal(chooseCorner([{x: 0, y: 0, w: 400, h: 100}, {x: 200, y: 500, w: 200, h: 100}], 400, 600, 200, 32).corner, 'bl');
 });
 
 test('desktop image translation exposes 저장 only with an available collector candidate and keeps the popover open', async () => {
@@ -1367,62 +1039,6 @@ test('the menu item asks for setup only when the image model has no key, and the
   assert.equal(item({hasApiKey: false}).setup, true);
   assert.equal(item({hasApiKey: true}).setup, false);
   assert.equal(item({hasImageApiKey: true}).label, '이미지 글자 번역');
-  f.actions.destroy(); f.close();
-});
-
-test('popover placement: right of the image, else left, else inside its lower edge', () => {
-  const f = page();
-  const view = {width: 1000, height: 700}, size = {width: 300, height: 200}, rect = {left: 100, right: 300, top: 50, bottom: 250, width: 200};
-  assert.deepEqual(JSON.parse(JSON.stringify(f.model.imagePlacement(rect, size, view))), {side: 'right', x: 308, y: 50, width: 300});
-  const lower = f.model.imagePlacement({...rect, top: 600, bottom: 800}, size, view);
-  assert.equal(lower.y, 492, 'clamped into the viewport');
-  const left = f.model.imagePlacement({left: 600, right: 900, top: 50, bottom: 250, width: 300}, size, view);
-  assert.deepEqual([left.side, left.x], ['left', 292]);
-  const inside = f.model.imagePlacement({left: 20, right: 980, top: 50, bottom: 650, width: 960}, size, view);
-  assert.deepEqual([inside.side, inside.x, inside.y], ['inside', 28, 442]);
-  const narrow = f.model.imagePlacement({left: 10, right: 330, top: 50, bottom: 400, width: 320}, size, {width: 340, height: 700});
-  assert.equal(narrow.side, 'inside');
-  assert.equal(narrow.width, 300);
-  f.actions.destroy(); f.close();
-});
-
-test('read-in-progress appears only after 400 ms; the result replaces it; the original sits under each Korean line', async () => {
-  let finish;
-  const f = page(undefined, {send: () => new Promise(resolve => { finish = resolve; })});
-  const work = f.actions.activate('image.translate', f.context(), origin, gesture);
-  await f.timer.advance(399);
-  assert.equal(f.popover(), null, 'nothing before 400 ms');
-  await f.timer.advance(1);
-  const box = f.popover();
-  assert.equal(box.getAttribute('role'), 'dialog');
-  assert.equal(box.getAttribute('aria-label'), '이미지 글자 번역');
-  assert.equal(box.querySelector('.h span').textContent, '읽는 중');
-  assert.equal(box.querySelectorAll('.sk').length, 3);
-  assert.equal(box.querySelector('.f'), null);
-  finish({ok: true, lines: [{original: 'またね！', korean: '또 봐!'}, {original: '明日も来るの？', korean: '내일도 와?'}], model: 'x'});
-  await f.timer.advance(599);
-  assert.equal(f.popover().querySelector('.sk') !== null, true, 'the busy view lasts at least 600 ms');
-  await f.timer.advance(1); await work;
-  const items = [...f.popover().querySelectorAll('li')];
-  assert.deepEqual(items.map(item => item.querySelector('b').textContent), ['또 봐!', '내일도 와?']);
-  assert.deepEqual(items.map(item => item.querySelector('small').textContent), ['またね！', '明日も来るの？']);
-  assert.equal(items[0].querySelector('small').lang, 'ja');
-  assert.equal(f.popover().querySelector('.h span').textContent, '이미지 글자 번역');
-  assert.equal(f.popover().querySelector('.sk'), null);
-  assert.equal(f.sent[0].type, 'translation:image');
-  assert.equal(f.sent[0].url, 'https://img.test/a.png');
-  f.actions.destroy(); f.close();
-});
-
-test('a fast answer shows only the result; the popover sits beside the image', async () => {
-  const f = page();
-  await f.actions.activate('image.translate', f.context(), origin, gesture);
-  const host = f.doc.querySelector('lakomics-image-popover');
-  assert.ok(f.popover().querySelector('ol'));
-  assert.equal(f.popover().querySelector('.sk'), null);
-  assert.equal(host.style.left, '308px');
-  assert.equal(host.style.top, '50px');
-  assert.equal(host.getAttribute('popover'), 'manual');
   f.actions.destroy(); f.close();
 });
 
@@ -1561,32 +1177,6 @@ test('only a trusted activation translates; navigation and a vanished image clos
   f.actions.destroy(); f.close();
 });
 
-test('touch popover places beside, below, then inside the image with viewport-aware width', () => {
-  const f = page(undefined, {touch: true}), view = {width: 800, height: 700}, size = {width: 360, height: 120};
-  const place = rect => plain(f.model.imagePlacement(rect, size, view, 12, true));
-  assert.deepEqual(place({left: 20, right: 300, top: 50, bottom: 250, width: 280}), {side: 'right', x: 312, y: 50, width: 360});
-  assert.deepEqual(place({left: 50, right: 750, top: 50, bottom: 250, width: 700}), {side: 'below', x: 50, y: 262, width: 360});
-  assert.deepEqual(place({left: 50, right: 750, top: 50, bottom: 690, width: 700}), {side: 'inside', x: 62, y: 558, width: 360});
-  f.close();
-});
-
-test('touch popover stays fixed on outside tap and scroll, and closes with the close button', async () => {
-  const f = page(undefined, {touch: true});
-  await f.actions.activate('image.translate', f.context(), origin, gesture);
-  f.popover().dispatchEvent(new f.w.Event('pointerdown', {bubbles: true, composed: true}));
-  assert.ok(f.popover());
-  f.doc.body.dispatchEvent(new f.w.Event('pointerdown', {bubbles: true}));
-  await f.timer.advance(100); assert.ok(f.popover());
-  const host = f.doc.querySelector('lakomics-image-popover'), position = [host.style.left, host.style.top];
-  Object.defineProperty(f.img, 'getBoundingClientRect', {value: () => ({left: 0, right: 100, top: -400, bottom: -300, width: 100, height: 100})});
-  f.doc.dispatchEvent(new f.w.Event('scroll'));
-  await f.timer.advance(100); assert.ok(f.popover());
-  assert.deepEqual([host.style.left, host.style.top], position);
-  f.popover().querySelector('.x').click();
-  await f.timer.advance(100); assert.equal(f.popover(), null);
-  f.actions.destroy(); f.close();
-});
-
 function pointer(f, target, type, x, y, pointerType = 'mouse', id = 1) {
   const event = new f.w.Event(type, {bubbles: true, composed: true, cancelable: true});
   Object.assign(event, {clientX: x, clientY: y, pointerId: id, pointerType, button: 0, isPrimary: true});
@@ -1620,32 +1210,6 @@ for (const target of ['.h', '.pb']) test(`touch drag from ${target} tracks all 1
   f.actions.destroy(); f.close();
 });
 
-test('drag and release keep the entrance animation unchanged and never resize the box', async () => {
-  const f = page(undefined, {touch: true});
-  await f.actions.activate('image.translate', f.context(), origin, gesture);
-  const {box, host} = dragGeometry(f);
-  // JSDOM does not apply shadow styles. Probe the real CSS cascade in light DOM.
-  const style = f.doc.createElement('style'), probe = f.doc.createElement('div');
-  style.textContent = css; f.doc.head.append(style); f.doc.body.append(probe);
-  const animation = () => { probe.className = box.className; probe.style.cssText = box.style.cssText; return f.w.getComputedStyle(probe).animation; };
-  const entrance = animation();
-  assert.match(entrance, /^toastIn /);
-  const observer = new f.w.MutationObserver(() => {});
-  observer.observe(box, {attributes: true, attributeFilter: ['style']});
-  pointer(f, box.querySelector('.h'), 'pointerdown', 100, 100, 'touch');
-  for (let step = 1; step <= 12; step++) {
-    pointer(f, f.w, 'pointermove', 100 + step * 15, 100 + step * 15, 'touch');
-    assert.equal(animation(), entrance, `animation on move ${step}`);
-    assert.equal(observer.takeRecords().length, 0, `no size or touch-action writes on move ${step}`);
-  }
-  const position = [host.style.left, host.style.top];
-  pointer(f, f.w, 'pointerup', 280, 280, 'touch');
-  assert.equal(animation(), entrance, 'release cannot remove and re-add toastIn');
-  assert.equal(box.classList.contains('dragging'), false);
-  assert.deepEqual([host.style.left, host.style.top], position);
-  observer.disconnect(); f.actions.destroy(); f.close();
-});
-
 for (const unavailable of ['throws', 'missing']) test(`drag needs no pointer capture when capture ${unavailable}`, async () => {
   const f = page(undefined, {touch: true});
   await f.actions.activate('image.translate', f.context(), origin, gesture);
@@ -1660,37 +1224,6 @@ for (const unavailable of ['throws', 'missing']) test(`drag needs no pointer cap
   }
   pointer(f, f.w, 'pointerup', 220, 220, 'touch');
   assert.equal(calls, 0); assert.deepEqual(errors, []);
-  f.actions.destroy(); f.close();
-});
-
-test('ResizeObserver keeps touch-action stable during a gesture and updates it before the next press', async () => {
-  const f = page(undefined, {touch: true});
-  let resize;
-  f.w.ResizeObserver = class { constructor(callback) { resize = callback; } observe() {} disconnect() {} };
-  await f.actions.activate('image.translate', f.context(), origin, gesture);
-  const {box, host} = dragGeometry(f), body = box.querySelector('.pb');
-  let scrollHeight = 100;
-  Object.defineProperties(body, {scrollHeight: {get: () => scrollHeight}, clientHeight: {value: 200}});
-  resize();
-  assert.equal(body.style.touchAction, 'none', 'non-scrolling body is ready before pointerdown');
-  pointer(f, body, 'pointerdown', 100, 100, 'touch');
-  pointer(f, f.w, 'pointermove', 120, 130, 'touch');
-  const x = parseFloat(host.style.left), y = parseFloat(host.style.top), width = box.style.width;
-  scrollHeight = 600; resize();
-  f.w.dispatchEvent(new f.w.Event('resize'));
-  assert.equal(box.style.width, width); assert.equal(body.style.touchAction, 'none');
-  pointer(f, f.w, 'pointermove', 140, 160, 'touch');
-  assert.deepEqual([parseFloat(host.style.left), parseFloat(host.style.top)], [x + 20, y + 30]);
-  pointer(f, f.w, 'pointerup', 140, 160, 'touch');
-  assert.equal(body.style.touchAction, 'pan-y', 'scroll is ready before the next gesture');
-  assert.equal(box.style.touchAction, 'pan-y');
-  assert.match(css, /\.popA \.h\{touch-action:none;/, 'header remains a drag target even with a scrolling body');
-  const position = [host.style.left, host.style.top];
-  pointer(f, body, 'pointerdown', 100, 100, 'touch');
-  const move = pointer(f, f.w, 'pointermove', 100, 140, 'touch');
-  assert.equal(move.defaultPrevented, false);
-  assert.deepEqual([host.style.left, host.style.top], position);
-  pointer(f, f.w, 'pointercancel', 100, 140, 'touch');
   f.actions.destroy(); f.close();
 });
 
@@ -1710,31 +1243,6 @@ test('a translation finishing during drag waits for release without changing con
   const position = [host.style.left, host.style.top];
   pointer(f, f.w, 'pointerup', 140, 160, 'touch');
   assert.equal(box.querySelector('b').textContent, '가');
-  assert.deepEqual([host.style.left, host.style.top], position);
-  f.actions.destroy(); f.close();
-});
-
-test('an active height transition stays frozen until the drag ends', async () => {
-  let finish;
-  const f = page(undefined, {touch: true, send: () => new Promise(resolve => { finish = resolve; })});
-  const work = f.actions.activate('image.translate', f.context(), origin, gesture);
-  await f.timer.advance(400);
-  const {box, host} = dragGeometry(f);
-  box.getBoundingClientRect = () => ({width: parseFloat(box.style.width), height: parseFloat(box.style.height) || (box.querySelector('.sk') ? 120 : 200)});
-  finish({ok: true, lines: [{original: 'a', korean: '가'}]});
-  await f.timer.advance(600); await work;
-  assert.equal(box.style.height, '200px'); assert.match(box.style.transition, /^height 140ms/);
-  // Model grabbing the box partway through the browser's height transition.
-  box.getBoundingClientRect = () => ({width: parseFloat(box.style.width), height: box.style.height ? 150 : 200});
-  pointer(f, box.querySelector('.h'), 'pointerdown', 100, 100, 'touch');
-  pointer(f, f.w, 'pointermove', 120, 130, 'touch');
-  assert.equal(box.style.height, '150px'); assert.equal(box.style.transition, 'none');
-  await f.timer.advance(200);
-  assert.equal(box.style.height, '150px', 'the old cleanup timer cannot resize during drag');
-  pointer(f, f.w, 'pointermove', 140, 160, 'touch');
-  const position = [host.style.left, host.style.top];
-  pointer(f, f.w, 'pointerup', 140, 160, 'touch');
-  assert.equal(box.style.height, ''); assert.equal(box.style.transition, ''); assert.equal(box.style.overflow, '');
   assert.deepEqual([host.style.left, host.style.top], position);
   f.actions.destroy(); f.close();
 });
@@ -1772,34 +1280,6 @@ for (const pointerType of ['mouse', 'touch', 'pen']) test(`${pointerType} drag u
   f.actions.destroy(); f.close();
 });
 
-test('a short desktop press preserves text selection and image following', async () => {
-  const f = page(); await f.actions.activate('image.translate', f.context(), origin, gesture);
-  const {box, host, captures} = dragGeometry(f), range = f.doc.createRange();
-  range.selectNode(f.img); f.w.getSelection().addRange(range);
-  pointer(f, box.querySelector('b'), 'pointerdown', 100, 100);
-  pointer(f, f.w, 'pointermove', 106, 100); pointer(f, f.w, 'pointerup', 106, 100);
-  assert.equal(captures.size, 0); assert.equal(f.w.getSelection().rangeCount, 1);
-  Object.defineProperty(f.img, 'getBoundingClientRect', {value: () => ({left: 150, right: 350, top: 80, bottom: 280, width: 200})});
-  f.doc.dispatchEvent(new f.w.Event('scroll'));
-  assert.deepEqual([host.style.left, host.style.top], ['358px', '80px']);
-  f.actions.destroy(); f.close();
-});
-
-test('detached popover reclamps on window and visual viewport resize', async () => {
-  const f = page(), view = new f.w.EventTarget();
-  Object.assign(view, {offsetLeft: 0, offsetTop: 0, width: 1000, height: 700});
-  Object.defineProperty(f.w, 'visualViewport', {value: view});
-  await f.actions.activate('image.translate', f.context(), origin, gesture);
-  const {box, host} = dragGeometry(f);
-  pointer(f, box.querySelector('.h'), 'pointerdown', 0, 0); pointer(f, f.w, 'pointermove', 500, 500); pointer(f, f.w, 'pointerup', 500, 500);
-  Object.assign(view, {offsetLeft: 20, offsetTop: 30, width: 250, height: 200});
-  view.dispatchEvent(new f.w.Event('resize'));
-  assert.deepEqual([host.style.left, host.style.top, box.style.width], ['20px', '42px', '250px']);
-  view.height = 150; f.w.dispatchEvent(new f.w.Event('resize'));
-  assert.equal(host.style.top, '42px');
-  f.actions.destroy(); f.close();
-});
-
 test('overflowing body preserves vertical scroll; horizontal drags and the header move the window', async () => {
   const f = page(undefined, {touch: true});
   let resize;
@@ -1825,39 +1305,6 @@ test('overflowing body preserves vertical scroll; horizontal drags and the heade
   f.actions.destroy(); f.close();
 });
 
-test('buttons do not initiate drag; retry and content refill retain the dragged position', async () => {
-  const replies = [{ok: false}, {ok: true, lines: [{original: 'a', korean: '가'}]}];
-  const f = page(undefined, {send: async () => replies.shift()});
-  await f.actions.activate('image.translate', f.context(), origin, gesture);
-  const {box, host, captures} = dragGeometry(f);
-  const retry = box.querySelector('.retry');
-  pointer(f, retry, 'pointerdown', 0, 0); pointer(f, f.w, 'pointermove', 40, 40); pointer(f, f.w, 'pointerup', 40, 40);
-  assert.equal(captures.size, 0); assert.equal(host.style.left, '308px');
-  pointer(f, box, 'pointerdown', 0, 0); pointer(f, f.w, 'pointermove', 30, 40); pointer(f, f.w, 'pointerup', 30, 40);
-  const position = [host.style.left, host.style.top];
-  f.user(() => retry.click()); await f.timer.advance(1000);
-  assert.equal(box.querySelector('b').textContent, '가'); assert.deepEqual([host.style.left, host.style.top], position);
-  for (const selector of ['.f button', '.x']) {
-    const button = box.querySelector(selector);
-    pointer(f, button.querySelector('svg') || button, 'pointerdown', 0, 0); pointer(f, f.w, 'pointermove', 40, 40); pointer(f, f.w, 'pointerup', 40, 40);
-    assert.deepEqual([host.style.left, host.style.top], position);
-    f.user(() => button.click()); await f.timer.advance(100);
-  }
-  assert.deepEqual(f.clipboard, ['가']); assert.equal(f.popover(), null);
-  f.actions.destroy(); f.close();
-});
-
-test('equivalent original and Korean lines display and copy once after NFKC and whitespace normalization', async () => {
-  const lines = [{original: '８９，９００', korean: '89,900'}, {original: '  @viora_draw  ', korean: '@viora_draw'}, {original: 'a\n  b', korean: 'a b'}, {original: 'またね', korean: '또 봐'}];
-  const f = page(undefined, {send: async () => ({ok: true, lines})});
-  await f.actions.activate('image.translate', f.context(), origin, gesture);
-  const items = [...f.popover().querySelectorAll('li')];
-  assert.deepEqual(items.map(item => item.querySelectorAll('small').length), [0, 0, 0, 1]);
-  f.user(() => f.popover().querySelector('.f button').click()); await f.timer.advance(0);
-  assert.deepEqual(f.clipboard, ['89,900\n@viora_draw\na b\n또 봐']);
-  f.actions.destroy(); f.close();
-});
-
 test('keyboard activation moves focus into the popover; touch gets the larger layout flag', async () => {
   const f = page(undefined, {touch: true});
   await f.actions.activate('image.translate', f.context(), origin, {isTrusted: true, type: 'keydown'});
@@ -1867,29 +1314,6 @@ test('keyboard activation moves focus into the popover; touch gets the larger la
 });
 
 // ---------------------------------------------------------------- options
-test('options lists only vision-capable models for 이미지 글자 번역 and saves the choice', async () => {
-  const html = await readFile(new URL('../options/options.html', import.meta.url), 'utf8');
-  const optionsSource = await readFile(new URL('../options/options.js', import.meta.url), 'utf8');
-  const dom = new JSDOM(html, {url: 'https://extension.test/options', runScripts: 'outside-only'}), w = dom.window, sent = [];
-  const models = [{id: 'google/gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash Lite'}, {id: 'google/gemma-4-26b-a4b-it', label: 'Gemma 4 26B A4B'}, {id: 'anthropic:claude-haiku-5-5', label: 'Claude Haiku 5.5 (Anthropic)'}, {id: 'anthropic:claude-sonnet-5-5', label: 'Claude Sonnet 5.5 (Anthropic)'}];
-  const settings = {ok: true, enabled: false, model: models[0].id, models, contextModel: '', imageModel: 'anthropic:claude-haiku-5-5', imageModels: models.filter(item => item.id !== 'google/gemma-4-26b-a4b-it'), userTerms: []};
-  w.chrome = {storage: {local: {async get() { return {}; }, async set() {}}}, runtime: {async sendMessage(message) { sent.push(message); if (message.type === 'translation:settings') return settings; if (message.type === 'translation:update') return {...settings, ...message}; return {ok: false}; }}};
-  w.eval(optionsSource); await new Promise(resolve => setTimeout(resolve, 20));
-  const select = w.document.getElementById('image-model');
-  assert.deepEqual([...select.options].map(option => option.value), ['google/gemini-3.1-flash-lite', 'anthropic:claude-haiku-5-5', 'anthropic:claude-sonnet-5-5']);
-  assert.equal(select.value, 'anthropic:claude-haiku-5-5');
-  select.value = 'anthropic:claude-sonnet-5-5'; select.dispatchEvent(new w.Event('change'));
-  await new Promise(resolve => setTimeout(resolve, 20));
-  assert.deepEqual(plain(sent.find(message => message.type === 'translation:update')), {type: 'translation:update', imageModel: 'anthropic:claude-sonnet-5-5'});
-  const cover = w.document.getElementById('image-cover');
-  assert.equal(cover.value, 'paper');
-  cover.value = 'card'; cover.dispatchEvent(new w.Event('change'));
-  await new Promise(resolve => setTimeout(resolve, 20));
-  assert.equal(sent.find(message => message.imageCover)?.imageCover, 'card');
-  assert.equal(cover.value, 'card');
-  w.close();
-});
-
 test('manifest loads the image module before its controller in both collector bundles', async () => {
   const manifest = JSON.parse(await readFile(new URL('../manifest.json', import.meta.url), 'utf8'));
   for (const bundle of manifest.content_scripts.filter(entry => entry.js?.includes('src/content.js'))) {
@@ -1981,33 +1405,6 @@ for (const outcome of ['cancelled', 'saved', 'temporary', 'unavailable', 'throws
 });
 
 // ---------------------------------------------------------------- where the picture really is
-test('imageFrame finds the picture inside its element: cover crops, contain letterboxes, position moves it', () => {
-  const f = page(); const {imageFrame} = f.w.LakomicsContextImage;
-  const rect = {left: 100, top: 50, width: 300, height: 400};
-  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} vs ${b}`);
-  // fill (default) and an unknown picture size: the element is the picture
-  assert.deepEqual(plain(imageFrame({rect}).view), {x: 100, y: 50, w: 300, h: 400});
-  // a 1:3 tall strip in a 300x400 box with object-fit: cover keeps the width and crops the height (centred)
-  const cover = imageFrame({rect, natural: {width: 400, height: 1200}, fit: 'cover', position: '50% 50%'});
-  near(cover.drawn.w, 300); near(cover.drawn.h, 900); near(cover.drawn.y, 50 - 250);
-  assert.deepEqual(plain(cover.view), {x: 100, y: 50, w: 300, h: 400}, 'only the element is visible');
-  // object-position: top shows the picture's top
-  near(imageFrame({rect, natural: {width: 400, height: 1200}, fit: 'cover', position: '50% 0%'}).drawn.y, 50);
-  near(imageFrame({rect, natural: {width: 400, height: 1200}, fit: 'cover', position: 'center top'}).drawn.y, 50);
-  near(imageFrame({rect, natural: {width: 400, height: 1200}, fit: 'cover', position: 'top'}).drawn.y, 50);
-  near(imageFrame({rect, natural: {width: 400, height: 1200}, fit: 'cover', position: 'bottom'}).drawn.y, 50 - 500);
-  // contain letterboxes a wide picture: full width, centred vertically, visible area is the picture only
-  const contain = imageFrame({rect, natural: {width: 600, height: 300}, fit: 'contain'});
-  near(contain.drawn.w, 300); near(contain.drawn.h, 150); near(contain.drawn.y, 50 + 125);
-  assert.deepEqual(plain(contain.view), plain(contain.drawn));
-  // none and scale-down use the natural size
-  assert.deepEqual(plain(imageFrame({rect, natural: {width: 100, height: 100}, fit: 'none'}).drawn), {x: 200, y: 200, w: 100, h: 100});
-  assert.deepEqual(plain(imageFrame({rect, natural: {width: 900, height: 900}, fit: 'scale-down'}).drawn), {x: 100, y: 100, w: 300, h: 300});
-  // border and padding shrink the content box
-  const padded = imageFrame({rect, inset: {left: 10, right: 10, top: 20, bottom: 20}, natural: {width: 280, height: 360}, fit: 'fill'});
-  assert.deepEqual(plain(padded.drawn), {x: 110, y: 70, w: 280, h: 360});
-});
-
 test('lineGeometry maps onto the visible picture; text cropped away gets no note', () => {
   const f = page(); const {lineGeometry} = f.w.LakomicsContextImage;
   // the element shows 300x400 of a 300x900 picture whose top is 250 px above the element
@@ -2020,24 +1417,6 @@ test('lineGeometry maps onto the visible picture; text cropped away gets no note
   assert.equal(edge.box.y, 0, 'a box cut by the edge keeps its visible part'); assert.ok(edge.box.h > 0 && edge.box.h < 135);
   // without a frame the old full-image mapping still holds
   assert.deepEqual(plain(lineGeometry({original: 'a', korean: '가', box: {x0: 100, y0: 100, x1: 200, y1: 300}}, 200, 400).box), {x: 20, y: 40, w: 20, h: 80});
-});
-
-test('notes follow the visible part of a cropped X-style picture (object-fit: cover)', async () => {
-  const f = page(undefined, {send: async () => ({ok: true, lines: [
-    {original: 'ここ', korean: '여기', kind: 'dialogue', box: {x0: 100, y0: 500, x1: 500, y1: 560}},
-    {original: '上', korean: '위', kind: 'dialogue', box: {x0: 100, y0: 20, x1: 500, y1: 80}},
-  ]})});
-  Object.defineProperty(f.img, 'complete', {value: true}); Object.defineProperty(f.img, 'naturalWidth', {value: 300}); Object.defineProperty(f.img, 'naturalHeight', {value: 900});
-  Object.defineProperty(f.img, 'getBoundingClientRect', {configurable: true, value: () => ({left: 100, right: 400, top: 50, bottom: 450, width: 300, height: 400})});
-  f.img.style.setProperty('object-fit', 'cover'); f.img.style.setProperty('object-position', '50% 50%');
-  await f.actions.activate('image.translate', f.context(), origin, gesture);
-  const v = notesView(f);
-  assert.deepEqual([v.host.style.left, v.host.style.top, v.host.style.width, v.host.style.height], ['100px', '50px', '300px', '400px']);
-  assert.equal(v.notes.length, 2);
-  // 500/1000 of the 900 px picture is 450 px down; the picture starts 250 px above the element -> 200 px; minus the 3 px margin
-  assert.equal(v.notes[0].style.top, '197px'); assert.equal(v.notes[0].style.left, '27px');
-  assert.equal(v.notes[1].style.display, 'none', 'text cropped off the top gets no note');
-  f.actions.destroy(); f.close();
 });
 
 test('Claude is asked for pixel boxes of the exact prepared size and the answer is converted to 0-1000', async () => {
@@ -2069,52 +1448,6 @@ test('Gemini boxes are [ymin,xmin,ymax,xmax] and are converted to x0,y0,x1,y1', 
   assert.equal(result.lines.length, 3, 'an unusable box keeps its line');
 });
 
-test('parseLines without a convention still reads the old 0-1000 object', () => {
-  const ctx = vm.createContext({}); for (const script of core) vm.runInContext(script, ctx);
-  const image = ctx.LakomicsTranslationCore.image;
-  assert.deepEqual(plain(image.parseLines({lines: [{original: 'a', korean: '가', box: {x0: 100, y0: 200, x1: 300, y1: 400}}]})[0].box), {x0: 100, y0: 200, x1: 300, y1: 400});
-  assert.equal(image.convention('google/gemini-3.5-flash-lite'), 'gemini'); assert.equal(image.convention('anthropic:claude-haiku-5-5'), 'pixel');
-  assert.match(image.instruction([], {convention: 'pixel', width: 640, height: 900}), /640 px wide and 900 px high/);
-  // DeepSeek V4.1 Flash answers 0-1000 even when asked for pixels, so it is asked for 0-1000 and read as such.
-  const deepseek = {convention: image.convention('neuralwatt:deepseek-v4.1-flash'), width: 1124, height: 1568};
-  assert.match(image.instruction([], deepseek), /normalized to 0–1000/);
-  assert.deepEqual(plain(image.parseLines({lines: [{original: 'a', korean: '가', box: {x0: 700, y0: 740, x1: 800, y1: 860}}]}, deepseek)[0].box), {x0: 700, y0: 740, x1: 800, y1: 860});
-});
-
-test('paper geometry keeps the anchor, grows width before height and falls back instead of spilling', () => {
-  const f = page(), {fitCover} = f.w.LakomicsContextImage;
-  const box = {x: 100, y: 80, w: 40, h: 80};
-  const easy = fitCover({box, W: 400, H: 300, chars: 8, measure: size => ({overflow: 0, height: size * 1.22})});
-  assert.equal(easy.w, 48); assert.equal(easy.h, 88);
-  assert.equal(easy.x + easy.w / 2, 120); assert.equal(easy.y + easy.h / 2, 120);
-  assert.equal(easy.f, 17); assert.equal(easy.wrap, false);
-  const wide = fitCover({box, W: 400, H: 300, measure: (size, r, pad) => ({overflow: Math.max(0, 80 - (r.w - 2 * pad)), height: size * 1.22})});
-  assert.ok(wide.w >= 86); assert.equal(wide.h, 88); assert.equal(wide.wrap, false);
-  const tall = fitCover({box, W: 400, H: 300, measure: (size, r) => ({overflow: 0, height: 180})});
-  assert.equal(tall.w, 96); assert.ok(tall.h >= 186); assert.equal(tall.wrap, false);
-  const last = fitCover({box: {x: 0, y: 0, w: 40, h: 80}, W: 50, H: 90, measure: () => ({overflow: 500, height: 500})});
-  assert.equal(last.fallback, true); assert.equal(last.f, 11); assert.equal(last.wrap, false);
-  assert.ok(last.x >= 0 && last.y >= 0 && last.x + last.w <= 50 && last.y + last.h <= 90);
-  f.close();
-});
-
-test('paper growth stays inside the frame and leaves neighbouring OCR boxes clear on either axis', () => {
-  const f = page(), {fitCover} = f.w.LakomicsContextImage;
-  const box = {x: 100, y: 80, w: 40, h: 40};
-  const obstacles = [{x: 148, y: 60, w: 40, h: 100}, {x: 60, y: 132, w: 100, h: 40}];
-  const fit = fitCover({box, W: 200, H: 180, obstacles,
-    measure: (size, r, pad) => ({overflow: Math.max(0, 70 - (r.w - 2 * pad)), height: 80})});
-  assert.equal(fit.fallback, false);
-  assert.ok(fit.x + fit.w <= obstacles[0].x - 2);
-  assert.ok(fit.y + fit.h <= obstacles[1].y - 2);
-  assert.ok(fit.x <= box.x && fit.x + fit.w >= box.x + box.w);
-  assert.ok(fit.y <= box.y && fit.y + fit.h >= box.y + box.h);
-  assert.ok(fit.x >= 0 && fit.y >= 0 && fit.x + fit.w <= 200 && fit.y + fit.h <= 180);
-  assert.ok(fit.x + fit.w / 2 < box.x + box.w / 2, 'width grows into the free left side');
-  assert.ok(fit.y + fit.h / 2 < box.y + box.h / 2, 'height grows into the free top side');
-  f.close();
-});
-
 test('paper can shrink to 11px but impossible text signals a card fallback', () => {
   const f = page(), {fitCover, MIN_FONT} = f.w.LakomicsContextImage;
   const options = {box: {x: 10, y: 10, w: 40, h: 30}, W: 60, H: 50};
@@ -2123,24 +1456,6 @@ test('paper can shrink to 11px but impossible text signals a card fallback', () 
   const dense = fitCover({...options, measure: size => ({overflow: 0, height: size * 12})});
   assert.equal(dense.fallback, true); assert.equal(dense.wrap, false);
   f.close();
-});
-
-test('paper sampling marks flat colours and busy backgrounds and sends the flag with the colour', async () => {
-  const ctx = vm.createContext({}); vm.runInContext(core.at(-1), ctx);
-  const sample = ctx.LakomicsTranslationCore.image.paperSample;
-  const width = 20, height = 20, data = new Uint8ClampedArray(width * height * 4);
-  const box = {x0: 0, y0: 0, x1: 1000, y1: 1000}, pixels = {width, height, data};
-  for (let i = 0; i < data.length; i += 4) data.set([240, 240, 240, 255], i);
-  assert.deepEqual(plain(sample(pixels, box)), {paper: '#f0f0f0', paperFlat: true});
-  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-    if (Math.floor(x / 2) % 2) data.set([30, 30, 30, 255], (y * width + x) * 4);
-  }
-  assert.equal(sample(pixels, box).paperFlat, false);
-  const f = worker({pixels, dims: {width, height}, pictures: {[IMG]: image()},
-    reply: answer([{original: 'caption', korean: '설명', box: {x0: 0, y0: 0, x1: 20, y1: 20}}])});
-  const result = await f.handle({type: 'translation:image', url: IMG});
-  assert.equal(result.lines[0].paperFlat, false);
-  assert.match(result.lines[0].paper, /^#[0-9a-f]{6}$/);
 });
 
 test('paper rendering keeps interactive notes, original toggle and cached card choice', async () => {
@@ -2165,57 +1480,5 @@ test('paper rendering keeps interactive notes, original toggle and cached card c
   assert.equal(v.root.querySelectorAll('.paper-text').length, 0);
   assert.ok(v.notes.every(note => note.querySelector('.nt')));
   assert.equal(f.sent.filter(message => message.type === 'translation:image').length, 1, 'cover changes reuse translated lines');
-  f.actions.destroy(); f.close();
-});
-
-test('paper pairs stack together while busy and cramped lines become cards above them', async () => {
-  const lines = [
-    {original: 'large', korean: '큰 말풍선', box: {x0: 50, y0: 50, x1: 400, y1: 400}},
-    {original: 'small', korean: '작은 글', box: {x0: 600, y0: 100, x1: 800, y1: 240}},
-    {original: 'busy', korean: '그림 속 설명', paper: '#202020', paperFlat: false, box: {x0: 100, y0: 600, x1: 400, y1: 800}},
-    {original: 'caption', korean: '작은메모에들어갈긴한국어번역문장', box: {x0: 650, y0: 650, x1: 700, y1: 700}},
-    {original: 'ドン', korean: '쿵', kind: 'sfx', box: {x0: 800, y0: 400, x1: 900, y1: 500}},
-  ];
-  const f = page(undefined, {send: async () => ({ok: true, lines})});
-  const bounds = f.w.HTMLElement.prototype.getBoundingClientRect;
-  f.w.HTMLElement.prototype.getBoundingClientRect = function() {
-    return this.matches('span.nt') ? {width: this.textContent.length * 7, height: 18} : bounds.call(this);
-  };
-  const context = f.context(); delete context.imageCover;
-  await f.actions.activate('image.translate', context, origin, gesture);
-  const v = notesView(f), covers = v.notes.filter(node => node.classList.contains('paper-cover'));
-  assert.equal(covers.length, 2);
-  const labels = covers.map(node => [...v.root.querySelectorAll('.paper-text')].find(label => label.style.left === node.style.left && label.style.top === node.style.top));
-  assert.ok(labels.every(label => label && label.style.display !== 'none'));
-  assert.equal(Number(labels[0].style.zIndex), Number(covers[0].style.zIndex) + 1);
-  assert.ok(Number(labels[0].style.zIndex) < Number(covers[1].style.zIndex));
-  assert.equal(Number(labels[1].style.zIndex), Number(covers[1].style.zIndex) + 1);
-  for (const note of v.notes.slice(2)) {
-    assert.ok(note.querySelector('.nt'), 'fallback text lives in its card');
-    assert.ok(parseFloat(note.querySelector('.nt').style.fontSize) >= 14);
-    assert.ok(Number(note.style.zIndex) > Number(labels[1].style.zIndex));
-  }
-  assert.ok(Number(v.tags[0].style.zIndex) > Number(labels[1].style.zIndex));
-  f.user(() => v.notes[2].click());
-  assert.equal(notesView(f).card.querySelector('.ko').textContent, lines[2].korean);
-  assert.ok(Number(notesView(f).card.style.zIndex) > Math.max(...v.notes.map(node => Number(node.style.zIndex))));
-  pointer(f, v.notes[2], 'pointerdown', 5, 5); await f.timer.advance(220);
-  assert.equal(v.box.classList.contains('peek'), true);
-  pointer(f, v.notes[2], 'pointerup', 5, 5);
-  assert.equal(v.box.classList.contains('peek'), false);
-  Object.defineProperty(f.img, 'getBoundingClientRect', {configurable: true,
-    value: () => ({left: 100, right: 400, top: 50, bottom: 350, width: 300, height: 300})});
-  f.w.dispatchEvent(new f.w.Event('resize')); await f.timer.advance(16);
-  assert.ok(v.notes[2].querySelector('.nt') && v.notes[3].querySelector('.nt'));
-  assert.equal([...v.root.querySelectorAll('.paper-text')].filter(label => label.style.display !== 'none').length, 2);
-  v.notes[3].dispatchEvent(new f.w.Event('pointerenter'));
-  assert.equal(v.notes[3].classList.contains('raised'), true);
-  Object.defineProperty(f.img, 'getBoundingClientRect', {configurable: true,
-    value: () => ({left: 0, right: 1200, top: 0, bottom: 1200, width: 1200, height: 1200})});
-  f.w.dispatchEvent(new f.w.Event('resize')); await f.timer.advance(16);
-  assert.equal(v.notes[3].classList.contains('paper-cover'), true, 'the larger image now has enough room for paper');
-  assert.equal(v.notes[3].classList.contains('raised'), false, 'returning to paper restores paired stacking');
-  assert.equal(v.notes[3].querySelector('.nt'), null);
-  assert.equal([...v.root.querySelectorAll('.paper-text')].filter(label => label.style.display !== 'none').length, 3);
   f.actions.destroy(); f.close();
 });

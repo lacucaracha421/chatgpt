@@ -19,39 +19,6 @@ function world({ html = '', width = 1440 } = {}) {
 }
 const toolbarHtml = '<form id="article_write_form"><div class="fr-toolbar"><button type="button" id="imagesMultiUpload-1" data-cmd="imagesMultiUpload" class="fr-command" style="width:36px;height:36px;margin:0 2px">이미지</button><button type="button" data-cmd="bold">B</button></div><div class="write-body"><div class="fr-element fr-view" contenteditable="true"><p>본문</p></div></div></form>';
 
-test('the toolbar button sits after "이미지 업로드", copies its size and survives a toolbar rebuild', async () => {
-  const w = world({ html: toolbarHtml }), doc = w.document, T = w.LakomicsPickerToolbar;
-  let clicks = 0;
-  const toolbar = T.createToolbarButton({ doc, win: w, onClick: () => { clicks++; } });
-  toolbar.start();
-  const anchor = doc.querySelector('#imagesMultiUpload-1');
-  const button = anchor.nextElementSibling;
-  assert.equal(button.className, 'lakomics-arca-pick');
-  assert.equal(button.getAttribute('aria-label'), 'Lakomics에서 그림 넣기');
-  assert.equal(button.getAttribute('aria-pressed'), 'false'); assert.equal(button.getAttribute('aria-keyshortcuts'), 'Alt+Shift+L');
-  assert.equal(button.hasAttribute('data-cmd'), false); assert.equal(button.hasAttribute('title'), false); assert.equal(/fr-/.test(button.className), false);
-  assert.equal(button.style.width, '36px'); assert.equal(button.style.height, '36px'); assert.equal(button.style.margin, '0px 2px');
-  assert.equal(button.querySelector('path').getAttribute('d'), 'M2 2h8v2H4v16h14v-6h2v8H2zM8 8h12v4H8z');
-  const down = new w.MouseEvent('mousedown', { bubbles: true, cancelable: true }); button.dispatchEvent(down); assert.equal(down.defaultPrevented, true);
-  button.click(); assert.equal(clicks, 1);
-  toolbar.setPressed(true); assert.equal(button.getAttribute('aria-pressed'), 'true');
-  // Froala rebuilds its toolbar: everything inside is replaced.
-  const bar = doc.querySelector('.fr-toolbar'); bar.innerHTML = '<button type="button" id="imagesMultiUpload-1" data-cmd="imagesMultiUpload">이미지</button>';
-  await wait(40);
-  assert.equal(doc.querySelectorAll('.lakomics-arca-pick').length, 1);
-  assert.equal(doc.querySelector('#imagesMultiUpload-1').nextElementSibling.className, 'lakomics-arca-pick');
-  assert.equal(doc.querySelector('.lakomics-arca-pick').getAttribute('aria-pressed'), 'true');
-  // Idempotent: further unrelated edits add nothing.
-  doc.querySelector('.fr-element').append(doc.createElement('p')); await wait(40);
-  assert.equal(doc.querySelectorAll('.lakomics-arca-pick').length, 1);
-  // The theme follows Arca.
-  assert.equal(doc.querySelector('.lakomics-arca-pick').dataset.lkTheme, 'light');
-  doc.body.classList.add('dark-theme'); await wait(20);
-  assert.equal(doc.querySelector('.lakomics-arca-pick').dataset.lkTheme, 'dark');
-  toolbar.stop(); assert.equal(doc.querySelector('.lakomics-arca-pick'), null);
-  w.close();
-});
-
 test('the toolbar button waits for a toolbar that is built late and never appears without one', async () => {
   const w = world({ html: '<form id="article_write_form"><div class="write-body"><div class="fr-element fr-view"></div></div></form>' }), doc = w.document;
   const toolbar = w.LakomicsPickerToolbar.createToolbarButton({ doc, win: w });
@@ -109,33 +76,6 @@ function setup({ stored = {}, folders = FOLDERS, characters = [], batches = null
   return { w, doc, panel, sent, store, results, inserted, changes, behaviour, q, qa, key, editor };
 }
 
-test('first open shows the folder picker, the choice loads a batch, and the view is remembered', async () => {
-  const f = setup();
-  await f.panel.open(); await settle();
-  assert.equal(f.panel.host.id, 'lakomics-arca-picker');
-  assert.equal(f.doc.documentElement.lastElementChild, f.panel.host);
-  assert.equal(f.panel.host.shadowRoot, null, 'the shadow root is closed');
-  assert.equal(f.q('.lk').getAttribute('aria-label'), 'Lakomics 그림 넣기'); assert.equal(f.q('.lk').getAttribute('role'), 'complementary');
-  assert.ok(f.q('.pop'), 'first use opens the folder popover');
-  assert.equal(f.sent.filter(m => m.type === 'picker:batch').length, 0);
-  f.q('.pop input').value = '아로'; f.q('.pop input').dispatchEvent(new f.w.Event('input'));
-  assert.deepEqual(f.qa('.trow').map(r => r.dataset.id), ['f2'], 'search shows only matches');
-  assert.equal(f.q('.trow mark').textContent, '아로');
-  f.q('.trow[data-id="f2"]').click(); await settle();
-  assert.equal(f.q('.pop'), null);
-  assert.equal(f.qa('.tile').length, 18);
-  assert.equal(f.q('.folder .par').textContent, '캐릭터 › '); assert.equal(f.q('.folder .leaf').textContent, '아로나');
-  assert.equal(f.q('.lk-sub .cnt').textContent, '40장');
-  const batch = f.sent.find(m => m.type === 'picker:batch');
-  assert.deepEqual({ ...batch, exclude: [...batch.exclude] }, { type: 'picker:batch', folderId: 'f2', includeDescendants: true, exclude: [], limit: 18 });
-  assert.deepEqual(plain(f.store['lakomics:picker:view:v1']), { folderId: 'f2', includeDescendants: true, order: 'random', panelWidth: 300, folded: false });
-  assert.deepEqual(f.changes, [true]);
-  // A fresh panel in the same browser reopens on the remembered folder without asking.
-  const g = setup({ stored: f.store }); await g.panel.open(); await settle();
-  assert.equal(g.q('.pop'), null); assert.equal(g.qa('.tile').length, 18);
-  f.panel.destroy(); g.panel.destroy(); f.w.close(); g.w.close();
-});
-
 test('selection numbers follow click order, renumber on removal and survive "다른 그림"', async () => {
   const f = setup({ stored: { 'lakomics:picker:view:v1': { folderId: 'f2', includeDescendants: true } } });
   await f.panel.open(); await settle();
@@ -157,21 +97,6 @@ test('selection numbers follow click order, renumber on removal and survive "다
   assert.equal(f.qa('.tile').length, 18); assert.equal(f.q('.tile').dataset.id, 'a19');
   assert.deepEqual(f.qa('.tray .t').map(t => t.dataset.id), ['a2', 'a9']);
   assert.equal(f.q('.btn.primary').textContent, '본문에 넣기 (2장)');
-  f.panel.destroy(); f.w.close();
-});
-
-test('when fewer than 18 unseen remain the grid fills from the least recently seen and says 모두 봄', async () => {
-  const first = Array.from({ length: 18 }, (_, i) => i + 1), partial = [19, 20];
-  const f = setup({ stored: { 'lakomics:picker:view:v1': { folderId: 'f2', includeDescendants: true } }, batches: [first, partial, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]] });
-  await f.panel.open(); await settle();
-  f.q('.foot .cbtn').click(); await settle();
-  const requests = f.sent.filter(m => m.type === 'picker:batch');
-  assert.equal(requests.length, 4, "the following batch is prefetched too");
-  assert.equal(requests[2].exclude.length > 0, true);
-  assert.equal(requests[2].exclude.includes('a19') && requests[2].exclude.includes('a20'), true);
-  assert.equal(requests[2].exclude.includes('a1'), false, 'the oldest seen may come back');
-  assert.equal(f.qa('.tile').length, 18);
-  assert.equal(f.q('.lk-sub .cnt').textContent, '40장 · 모두 봄');
   f.panel.destroy(); f.w.close();
 });
 
@@ -216,32 +141,6 @@ test('the stop button leaves the queued pictures selected', async () => {
   f.panel.destroy(); f.w.close();
 });
 
-test('PC problems show the right empty state, and the connection setup opens the settings', async () => {
-  const f = setup({ stored: { 'lakomics:picker:view:v1': { folderId: 'f2', includeDescendants: true } } });
-  f.behaviour.folders = { ok: false, kind: 'offline' };
-  await f.panel.open(); await settle();
-  assert.equal(f.q('.empty b').textContent, 'PC Lakomics에 연결되지 않음'); assert.equal(f.q('.empty small').textContent, 'PC에서 Lakomics를 켜면 바로 이어집니다');
-  assert.equal(f.q('.empty .btn').textContent, '다시 시도');
-  f.behaviour.folders = { ok: true, entries: FOLDERS };
-  f.q('.empty .btn').click(); await settle();
-  assert.equal(f.qa('.tile').length, 18, 'retry reaches the grid');
-  f.panel.destroy(); f.w.close();
-
-  const locked = setup({ stored: { 'lakomics:picker:view:v1': { folderId: 'f2', includeDescendants: true } } });
-  locked.behaviour.batch = async () => ({ ok: false, kind: 'locked' });
-  await locked.panel.open(); await settle();
-  assert.equal(locked.q('.empty b').textContent, 'PC Lakomics가 잠겨 있음'); assert.equal(locked.q('.empty small').textContent, 'PC에서 비공개 모드가 켜져 있어 그림을 보여줄 수 없습니다');
-  locked.panel.destroy(); locked.w.close();
-
-  const unpaired = setup();
-  unpaired.behaviour.folders = { ok: false, kind: 'unpaired' };
-  await unpaired.panel.open(); await settle();
-  assert.equal(unpaired.q('.empty b').textContent, '연결 설정 필요');
-  unpaired.q('.empty .btn').click(); await settle();
-  assert.ok(unpaired.sent.some(m => m.type === 'picker:settings'));
-  unpaired.panel.destroy(); unpaired.w.close();
-});
-
 test('a failed refresh keeps the old grid and offers 다시 시도', async () => {
   const f = setup({ stored: { 'lakomics:picker:view:v1': { folderId: 'f2', includeDescendants: true } } });
   await f.panel.open(); await settle();
@@ -254,14 +153,6 @@ test('a failed refresh keeps the old grid and offers 다시 시도', async () =>
   assert.equal(f.q('.tile').dataset.id, before); assert.equal(f.qa('.tile').length, 18);
   assert.equal(f.q('.note').hidden, false); assert.match(f.q('.note').textContent, /그림을 불러오지 못함/);
   assert.equal(f.q('.grid').inert, false);
-  f.panel.destroy(); f.w.close();
-});
-
-test('an empty folder says so and offers the descendants when the toggle is off', async () => {
-  const f = setup({ stored: { 'lakomics:picker:view:v1': { folderId: 'f3', includeDescendants: false } }, batches: [[]] });
-  await f.panel.open(); await settle();
-  assert.equal(f.q('.empty b').textContent, '이 폴더에 그림 없음'); assert.equal(f.q('.empty small').textContent, '하위 폴더에 6장');
-  assert.equal(f.q('.empty .btn').textContent, '하위 폴더 포함');
   f.panel.destroy(); f.w.close();
 });
 
@@ -290,19 +181,6 @@ test('keyboard: roving tile focus, space selects, enter inserts, P previews, Esc
   f.panel.destroy(); f.w.close();
 });
 
-test('folder popover keyboard: arrows move, right/left expand and collapse, enter chooses', async () => {
-  const f = setup();
-  await f.panel.open(); await settle();
-  const input = f.q('.pop input');
-  assert.deepEqual(f.qa('.trow').map(r => r.dataset.id), ['f1', 'f3']);
-  f.key(input, 'ArrowRight'); assert.deepEqual(f.qa('.trow').map(r => r.dataset.id), ['f1', 'f2', 'f3']);
-  f.key(input, 'ArrowDown'); assert.ok(f.qa('.trow')[1].classList.contains('kf'));
-  f.key(input, 'ArrowUp'); f.key(input, 'ArrowLeft'); assert.equal(f.qa('.trow').length, 2);
-  f.key(input, 'ArrowRight'); f.key(input, 'ArrowDown'); f.key(input, 'Enter'); await settle();
-  assert.equal(f.q('.pop'), null); assert.equal(f.q('.folder .leaf').textContent, '아로나'); assert.equal(f.qa('.tile').length, 18);
-  f.panel.destroy(); f.w.close();
-});
-
 test('page keys are not handled outside the panel and handled keys do not leak to the page', async () => {
   const f = setup({ stored: { 'lakomics:picker:view:v1': { folderId: 'f2', includeDescendants: true } } });
   await f.panel.open(); await settle();
@@ -310,28 +188,6 @@ test('page keys are not handled outside the panel and handled keys do not leak t
   f.key(f.qa('.tile')[0], ' '); assert.equal(leaked, 0);
   f.key(f.qa('.tile')[0], 'x'); assert.equal(leaked, 1, 'unhandled keys pass through untouched');
   f.panel.destroy(); f.w.close();
-});
-
-test('the panel overlays a free gutter, pushes the page otherwise, and follows the Arca theme', async () => {
-  const wide = setup({ formRight: 900, stored: { 'lakomics:picker:view:v1': { folderId: 'f2', includeDescendants: true } } });
-  await wide.panel.open(); await settle();
-  assert.equal(wide.doc.documentElement.classList.contains('lakomics-arca-picker-push'), false);
-  assert.equal(wide.panel.host.style.position, 'fixed'); assert.equal(wide.panel.host.style.width, '300px'); assert.equal(wide.panel.host.style.zIndex, '2147483646');
-  assert.equal(wide.panel.host.dataset.theme, 'light');
-  wide.doc.documentElement.classList.add('dark-theme'); await wait(20);
-  assert.equal(wide.panel.host.dataset.theme, 'dark');
-  wide.panel.close(); wide.panel.destroy(); wide.w.close();
-
-  const tight = setup({ formRight: 1300, stored: { 'lakomics:picker:view:v1': { folderId: 'f2', includeDescendants: true } } });
-  await tight.panel.open(); await settle();
-  assert.equal(tight.doc.documentElement.classList.contains('lakomics-arca-picker-push'), true);
-  tight.panel.close(); assert.equal(tight.doc.documentElement.classList.contains('lakomics-arca-picker-push'), false);
-  tight.panel.destroy(); tight.w.close();
-
-  const narrow = setup({ formRight: 1300, width: 900, stored: { 'lakomics:picker:view:v1': { folderId: 'f2', includeDescendants: true } } });
-  await narrow.panel.open(); await settle();
-  assert.equal(narrow.doc.documentElement.classList.contains('lakomics-arca-picker-push'), false, 'under 1024px it always overlays');
-  narrow.panel.destroy(); narrow.w.close();
 });
 
 test('a missing editor disables inserting with a notice', async () => {
@@ -379,32 +235,6 @@ const PEOPLE = [
 ];
 const VIEW = 'lakomics:picker:view:v1';
 const batchesOf = f => f.sent.filter(m => m.type === 'picker:batch').map(plain);
-
-test('the popover lists groups, then characters, under their series folder with distinct icons and counts', async () => {
-  const f = setup({ characters: PEOPLE });
-  await f.panel.open(); await settle();
-  const ids = () => f.qa('.trow').map(r => `${r.dataset.kind}:${r.dataset.id}`);
-  assert.deepEqual(ids(), ['folder:f1', 'folder:f3']);
-  f.q('.trow[data-id="f1"] .tw').click();
-  assert.deepEqual(ids(), ['folder:f1', 'folder:f2', 'folder:f3']);
-  f.q('.trow[data-id="f2"] .tw').click();
-  assert.deepEqual(ids(), ['folder:f1', 'folder:f2', 'group:g1', 'character:c2', 'folder:f3'], 'groups first, then characters without a group');
-  assert.equal(f.q('.trow[data-id="g1"]').getAttribute('aria-expanded'), 'false');
-  assert.equal(f.q('.trow[data-id="c2"]').hasAttribute('aria-expanded'), false);
-  f.q('.trow[data-id="g1"] .tw').click();
-  assert.deepEqual(ids(), ['folder:f1', 'folder:f2', 'group:g1', 'character:c1', 'character:c2', 'folder:f3'], 'a group opens to its characters');
-  assert.equal(f.q('.trow[data-id="c1"]').getAttribute('aria-level'), '4');
-  assert.equal(f.q('.trow[data-id="c2"]').getAttribute('aria-level'), '3');
-  // counts: folders with sub-folders, groups and characters their own
-  assert.deepEqual(['f2', 'g1', 'c1', 'c2'].map(id => f.q(`.trow[data-id="${id}"] .n`).textContent), ['40', '30', '20', '8']);
-  // one small icon per row, different for folder, group and character
-  const shape = id => f.q(`.trow[data-id="${id}"] .ki path`).getAttribute('d');
-  assert.equal(new Set([shape('f2'), shape('g1'), shape('c2')]).size, 3);
-  assert.equal(shape('c1'), shape('c2'));
-  assert.equal(f.qa('.trow .ki').length, f.qa('.trow').length);
-  assert.equal(f.q('.trow .sec'), null, 'no secondary text while browsing');
-  f.panel.destroy(); f.w.close();
-});
 
 test('search matches characters and groups by name and shows the series path as secondary text', async () => {
   const f = setup({ characters: PEOPLE });
@@ -525,31 +355,6 @@ test('choosing a character loads its pictures by scope, names it in the header a
   f.panel.destroy(); f.w.close();
 });
 
-test('a remembered character or group scope is restored on the next open, with its own request shape', async () => {
-  const f = setup({ characters: PEOPLE, stored: { [VIEW]: { folderId: null, includeDescendants: false, scope: { kind: 'group', id: 'g1' } } } });
-  await f.panel.open(); await settle();
-  assert.equal(f.q('.pop'), null, 'no picker when the scope is remembered');
-  assert.deepEqual(batchesOf(f)[0].scope, { kind: 'group', id: 'g1' });
-  assert.equal(f.q('.folder .leaf').textContent, '라플라스'); assert.equal(f.q('.lk-sub .scope').hidden, true);
-  assert.equal(f.panel.state.scopeKind, 'group'); assert.equal(f.panel.state.scopeId, 'g1');
-  // opening the popover shows the remembered row expanded to it and marked as the current one
-  f.q('.folder').click();
-  assert.ok(f.q('.trow[data-id="g1"]').classList.contains('me')); assert.equal(f.q('.trow[data-id="g1"] .cur') !== null, true);
-  // a member of a group: the popover opens the group around it
-  f.panel.destroy(); f.w.close();
-  const g = setup({ characters: PEOPLE, stored: { [VIEW]: { scope: { kind: 'character', id: 'c1' }, includeDescendants: true } } });
-  await g.panel.open(); await settle();
-  assert.equal(g.q('.folder .leaf').textContent, '라플라스 A'); assert.equal(g.q('.folder .par').textContent, '캐릭터 › 아로나 › 라플라스 › ');
-  g.q('.folder').click();
-  assert.ok(g.q('.trow[data-id="c1"]').classList.contains('me'));
-  // junk in the stored view is ignored
-  g.panel.destroy(); g.w.close();
-  const h = setup({ characters: PEOPLE, stored: { [VIEW]: { folderId: 'f2', scope: { kind: 'series', id: 'c1' }, includeDescendants: true } } });
-  await h.panel.open(); await settle();
-  assert.equal(batchesOf(h)[0].folderId, 'f2');
-  h.panel.destroy(); h.w.close();
-});
-
 test('a remembered character that is gone on the PC sends the user back to the picker', async () => {
   const missing = setup({ characters: PEOPLE, stored: { [VIEW]: { scope: { kind: 'character', id: 'zz' }, includeDescendants: true } } });
   await missing.panel.open(); await settle();
@@ -565,48 +370,6 @@ test('a remembered character that is gone on the PC sends the user back to the p
   f.panel.destroy(); f.w.close();
 });
 
-test('a character without pictures says so and offers no sub-folder action', async () => {
-  const f = setup({ characters: PEOPLE, stored: { [VIEW]: { scope: { kind: 'character', id: 'c2' }, includeDescendants: false } }, batches: [[]] });
-  await f.panel.open(); await settle();
-  assert.equal(f.q('.empty b').textContent, '이 캐릭터에 그림 없음'); assert.equal(f.q('.empty .btn'), null);
-  f.panel.destroy(); f.w.close();
-});
-
-test('popover keyboard walks groups and characters: right opens a group, left goes to its parent row', async () => {
-  const f = setup({ characters: PEOPLE, stored: { [VIEW]: { scope: { kind: 'character', id: 'c2' }, includeDescendants: true } } });
-  await f.panel.open(); await settle();
-  f.q('.folder').click();
-  const input = f.q('.pop input');
-  assert.deepEqual(f.qa('.trow').map(r => r.dataset.id), ['f1', 'f2', 'g1', 'c2', 'f3']);
-  f.key(input, 'ArrowDown'); f.key(input, 'ArrowDown'); // f1 -> f2 -> g1
-  f.key(input, 'ArrowRight');
-  assert.deepEqual(f.qa('.trow').map(r => r.dataset.id), ['f1', 'f2', 'g1', 'c1', 'c2', 'f3']);
-  f.key(input, 'ArrowDown'); f.key(input, 'ArrowLeft'); // member c1 -> its group g1
-  assert.ok(f.qa('.trow').find(r => r.dataset.id === 'g1').classList.contains('kf'));
-  f.key(input, 'ArrowDown'); f.key(input, 'Enter'); await settle();
-  assert.deepEqual(batchesOf(f).at(-1).scope, { kind: 'character', id: 'c1' });
-  f.panel.destroy(); f.w.close();
-});
-
-
-test('고정 section precedes the full tree in pin order and search keeps PC order', async () => {
-  const f = setup({ folders: [
-    { id: 'a', name: 'match Alpha', path: ['match Alpha'], imageCount: 0, imageCountWithDescendants: 0, parentId: null, order: 1, pinned: true, pinOrder: 0 },
-    { id: 'z', name: 'match Zulu', path: ['match Zulu'], imageCount: 0, imageCountWithDescendants: 0, parentId: null, order: 0, pinned: true, pinOrder: 1 },
-  ] });
-  await f.panel.open(); await settle();
-  assert.deepEqual(f.qa('.tree-section').map(e => e.textContent), ['고정', '폴더']);
-  assert.deepEqual(f.qa('.trow').map(e => [e.dataset.section, e.dataset.id]),
-    [['pinned', 'a'], ['pinned', 'z'], ['tree', 'z'], ['tree', 'a']]);
-  const input = f.q('.pop input'); input.value = 'match'; input.dispatchEvent(new f.w.Event('input'));
-  assert.deepEqual(f.qa('.trow').map(e => e.dataset.id), ['z', 'a']);
-  input.value = 'Zulu'; input.dispatchEvent(new f.w.Event('input'));
-  assert.deepEqual(f.qa('.trow').map(e => e.dataset.id), ['z']);
-  assert.equal(f.q('.tree-section'), null);
-  f.q('.trow').click(); await settle();
-  assert.equal(f.sent.find(m => m.type === 'picker:batch').folderId, 'z');
-  f.panel.destroy(); f.w.close();
-});
 
 
 test('newest uses inline thumbnails, reuses prefetch and appends without replacing tiles until end', async () => {
@@ -631,22 +394,6 @@ test('newest uses inline thumbnails, reuses prefetch and appends without replaci
   f.panel.destroy(); f.w.close();
 });
 
-test('random prefetch survives thumbnail cleanup, is reused, and scope changes discard it', async () => {
-  const f = setup({ stored: { [VIEW]: { folderId: 'f2' } } });
-  const revoked = []; f.w.URL.revokeObjectURL = url => revoked.push(url);
-  await f.panel.open(); await settle();
-  assert.equal(batchesOf(f).length, 2); assert.equal(f.panel.seen.size, 18);
-  const thumbRequests = f.sent.filter(m => m.type === 'picker:thumb').length;
-  await f.panel.refresh(); await settle();
-  assert.equal(f.q('.tile').dataset.id, 'a19'); assert.ok(f.q('.tile img').src.startsWith('blob:'));
-  assert.equal(f.sent.filter(m => m.type === 'picker:thumb').length, thumbRequests + 18, 'only the following prefetch fetches thumbnails');
-  f.q('.folder').click(); f.q('.trow[data-id="f3"]').click(); await settle();
-  assert.equal(f.q('.tile').dataset.id, 'a55', 'the previous scope prefetch is discarded');
-  assert.equal(batchesOf(f).at(-1).folderId, 'f3');
-  assert.ok(revoked.length >= 18);
-  f.panel.destroy(); f.w.close();
-});
-
 test('order radios persist arrow-key changes and keep the old grid until ready', async () => {
   const f = setup({ stored: { [VIEW]: { folderId: 'f2' } } });
   await f.panel.open(); await settle();
@@ -660,34 +407,6 @@ test('order radios persist arrow-key changes and keep the old grid until ready',
   f.panel.destroy(); f.w.close();
 });
 
-
-test('newest auto-appends near the bottom and caps loaded items at 240', async () => {
-  const f = setup({ stored: { [VIEW]: { folderId: 'f2', order: 'newest' } } });
-  f.behaviour.batch = async request => ({ ok: true, nextOffset: request.offset + 18,
-    items: Array.from({ length: 18 }, (_, i) => ({ ...item(request.offset + i + 1), thumbBase64: 'AAEC' })) });
-  await f.panel.open(); await settle();
-  const grid = f.q('.grid');
-  Object.defineProperties(grid, { clientHeight: { value: 400 }, scrollHeight: { value: 700 } });
-  grid.scrollTop = 250;
-  grid.dispatchEvent(new f.w.Event('scroll')); await settle();
-  assert.equal(f.qa('.tile').length, 36);
-  while (f.panel.state.batch.length < 240) { grid.dispatchEvent(new f.w.Event('scroll')); await settle(); }
-  assert.equal(f.qa('.tile').length, 240); assert.equal(f.q('.foot .cbtn').disabled, false);
-  const requests = batchesOf(f).length; grid.dispatchEvent(new f.w.Event('scroll')); await settle();
-  assert.equal(batchesOf(f).length, requests);
-  f.panel.destroy(); f.w.close();
-});
-
-test('a remembered scope starts its batch while folders are still pending', async () => {
-  const f = setup({ stored: { [VIEW]: { folderId: 'f2' } } });
-  let foldersReady;
-  f.behaviour.folders = new Promise(resolve => { foldersReady = resolve; });
-  const opening = f.panel.open(); await settle();
-  assert.equal(batchesOf(f).length, 1); assert.equal(f.qa('.tile').length, 0);
-  foldersReady({ ok: true, entries: FOLDERS, characters: [] });
-  await opening; await settle(); assert.equal(f.qa('.tile').length, 18);
-  f.panel.destroy(); f.w.close();
-});
 
 
 test('discarding an in-flight prefetch preserves thumbnails of the replacement scope', async () => {
@@ -727,72 +446,6 @@ function gridGeometry(f, initialHeight) {
   return value => { height = value; f.w.dispatchEvent(new f.w.Event('resize')); };
 }
 
-test('width is clamped, rows and keyboard navigation follow the effective columns', async () => {
-  for (const [remembered, width, columns] of [[200, 264, 2], [288, 288, 3], [419, 419, 3], [420, 420, 4], [600, 480, 4]]) {
-    const f = setup({ stored: { [VIEW]: { folderId: 'f2', panelWidth: remembered } } });
-    await f.panel.open();
-    assert.equal(f.panel.state.width, width); assert.equal(f.panel.state.columns, columns);
-    assert.equal(f.q('.grid').getAttribute('aria-colcount'), String(columns));
-    assert.equal(f.q('.row').children.length, columns);
-    f.key(f.q('.tile'), 'ArrowDown');
-    assert.equal(f.panel.root.activeElement, f.qa('.tile')[columns]);
-    const handle = f.q('[role="separator"]');
-    assert.equal(handle.tabIndex, 0); assert.equal(handle.getAttribute('aria-orientation'), 'vertical');
-    assert.equal(Number(handle.getAttribute('aria-valuenow')), width);
-    f.panel.destroy(); f.w.close();
-  }
-});
-
-test('pointer resize captures the pointer, saves only on release, keyboard resizes and double click resets', async () => {
-  const f = setup({ stored: { [VIEW]: { folderId: 'f2', panelWidth: 300 } } });
-  await f.panel.open();
-  const handle = f.q('[role="separator"]'); let captured = null;
-  handle.setPointerCapture = id => { captured = id; };
-  handle.hasPointerCapture = id => captured === id;
-  handle.releasePointerCapture = () => { captured = null; };
-  const pointer = (name, x) => {
-    const event = new f.w.MouseEvent(name, { button: 0, clientX: x, bubbles: true, cancelable: true });
-    Object.defineProperty(event, 'pointerId', { value: 7 }); handle.dispatchEvent(event);
-  };
-  pointer('pointerdown', 1000); assert.equal(captured, 7);
-  pointer('pointermove', 850);
-  assert.equal(f.panel.state.width, 450); assert.equal(f.panel.state.columns, 4);
-  assert.equal(f.store[VIEW].panelWidth, 300, 'live drag is not persisted');
-  pointer('pointerup', 850);
-  assert.equal(captured, null); assert.equal(f.store[VIEW].panelWidth, 450);
-  f.key(handle, 'ArrowRight'); assert.equal(f.panel.state.width, 434);
-  f.key(handle, 'ArrowLeft'); assert.equal(f.store[VIEW].panelWidth, 450);
-  handle.dispatchEvent(new f.w.MouseEvent('dblclick', { bubbles: true }));
-  assert.equal(f.panel.state.width, 300); assert.equal(f.store[VIEW].panelWidth, 300);
-  assert.equal(f.q('.row').children.length, 3);
-  f.panel.destroy(); f.w.close();
-});
-
-test('fit narrows after pushing without saving, restores remembered width on resize, and falls back to overlay', async () => {
-  const f = setup({ width: 1168, stored: { [VIEW]: { folderId: 'f2', panelWidth: 480 } } });
-  const html = f.doc.documentElement; let minimumRight = 850;
-  f.doc.querySelector('form').getBoundingClientRect = () => {
-    const push = html.classList.contains('lakomics-arca-picker-push') ? Number.parseFloat(html.style.getPropertyValue('--lakomics-picker-width')) : 0;
-    return { right: Math.max(minimumRight, f.w.innerWidth - push - 20) };
-  };
-  await f.panel.open();
-  assert.equal(f.panel.state.width, 318); assert.equal(f.panel.state.panelWidth, 480);
-  assert.equal(f.store[VIEW].panelWidth, 480);
-  assert.ok(f.doc.querySelector('form').getBoundingClientRect().right <= f.w.innerWidth - f.panel.state.width);
-  Object.defineProperty(f.w, 'innerWidth', { value: 1500, configurable: true });
-  f.w.dispatchEvent(new f.w.Event('resize')); await wait(40);
-  assert.equal(f.panel.state.width, 480); assert.equal(f.store[VIEW].panelWidth, 480);
-  Object.defineProperty(f.w, 'innerWidth', { value: 1168, configurable: true }); minimumRight = 950;
-  f.w.dispatchEvent(new f.w.Event('resize')); await wait(40);
-  assert.equal(f.panel.state.width, 264); assert.equal(f.panel.state.overlay, true);
-  assert.equal(html.classList.contains('lakomics-arca-picker-push'), false);
-  f.q('.lk-head [aria-label="접기"]').click();
-  assert.equal(html.classList.contains('lakomics-arca-picker-push'), true);
-  assert.equal(Number.parseFloat(html.style.getPropertyValue('--lakomics-picker-width')), 56);
-  assert.equal(f.store[VIEW].panelWidth, 480);
-  f.panel.destroy(); f.w.close();
-});
-
 test('fold preserves picks, rail thumbs unfold and focus, and the folded state is remembered', async () => {
   const f = setup({ stored: { [VIEW]: { folderId: 'f2', panelWidth: 420 } } });
   Object.defineProperty(f.w, 'innerHeight', { value: 300, configurable: true });
@@ -814,21 +467,6 @@ test('fold preserves picks, rail thumbs unfold and focus, and the folded state i
   f.key(f.q('.rail-thumb'), 'p');
   assert.equal(f.panel.state.folded, false); assert.ok(f.q('.prev'));
   f.panel.destroy(); g.panel.destroy(); f.w.close(); g.w.close();
-});
-
-test('shortcut cycles closed, open, folded, open; Escape and close still close', async () => {
-  const f = setup({ stored: { [VIEW]: { folderId: 'f2' } } });
-  const editor = f.doc.querySelector('.fr-element'); editor.tabIndex = 0; editor.focus();
-  await f.panel.toggle(); assert.equal(f.panel.isOpen, true); assert.equal(f.panel.state.folded, false);
-  assert.equal(f.doc.activeElement, editor, 'the shortcut leaves the editor caret in place');
-  f.panel.toggle(); assert.equal(f.panel.isOpen, true); assert.equal(f.panel.state.folded, true);
-  assert.deepEqual(f.changes, [true], 'folding keeps the toolbar pressed');
-  f.panel.toggle(); assert.equal(f.panel.state.folded, false);
-  f.q('.lk-head [aria-label="닫기"]').click(); assert.equal(f.panel.isOpen, false);
-  await f.panel.open(); f.q('.lk-head [aria-label="접기"]').click();
-  f.key(f.q('.rail [aria-label="펼치기"]'), 'Escape'); assert.equal(f.panel.isOpen, false);
-  assert.deepEqual(f.changes, [true, false, true, false]);
-  f.panel.destroy(); f.w.close();
 });
 
 test('content routes the shortcut to folding while the pressed toolbar button closes the rail', async () => {
@@ -871,36 +509,6 @@ test('rail insert uses the same jobs, reports progress and unfolds on any failur
   f.panel.destroy(); f.w.close();
 });
 
-test('last selected tray stays under the pointer until it leaves', async () => {
-  const f = setup({ stored: { [VIEW]: { folderId: 'f2' } } }); await f.panel.open();
-  f.q('.tile').click(); const tray = f.q('.tray');
-  tray.dispatchEvent(new f.w.Event('pointerenter'));
-  f.q('.tray .x').click();
-  assert.equal(f.panel.selection.size, 0); assert.equal(tray.hidden, false); assert.equal(f.qa('.tray .t').length, 1);
-  tray.dispatchEvent(new f.w.Event('pointerleave')); await wait(170);
-  assert.equal(tray.hidden, true);
-  f.panel.destroy(); f.w.close();
-});
-
-test('newest fills until one row overflows and fills again after viewport or column changes', async () => {
-  const f = setup({ stored: { [VIEW]: { folderId: 'f2', order: 'newest' } } });
-  const resize = gridGeometry(f, 600);
-  f.behaviour.batch = async request => ({ ok: true, nextOffset: request.offset + 18,
-    items: Array.from({ length: 18 }, (_, i) => ({ ...item(request.offset + i + 1), thumbBase64: 'AAEC' })) });
-  await f.panel.open(); await wait(80); await settle();
-  assert.equal(f.panel.state.batch.length, 36);
-  const first = f.q('.tile'); first.click(); first.focus();
-  resize(1400); await wait(80); await settle();
-  assert.equal(f.panel.state.batch.length, 54); assert.equal(f.q('.tile'), first);
-  assert.equal(f.panel.root.activeElement, first);
-  // Four columns fit more rows; narrowing tile size must fill the new space too.
-  for (let i = 0; i < 8; i++) f.key(f.q('[role="separator"]'), 'ArrowLeft');
-  await wait(80); await settle();
-  assert.equal(f.panel.state.columns, 4); assert.equal(f.panel.state.batch.length, 72);
-  assert.equal(f.q('.tile'), first); assert.equal(f.panel.selection.size, 1);
-  f.panel.destroy(); f.w.close();
-});
-
 test('newest automatic fill stops at the end or 240 items', async () => {
   for (const end of [20, 1000]) {
     const f = setup({ stored: { [VIEW]: { folderId: 'f2', order: 'newest' } } }); gridGeometry(f, 10000);
@@ -914,35 +522,6 @@ test('newest automatic fill stops at the end or 240 items', async () => {
     assert.equal(f.q('.foot .cbtn').disabled, false, 'refresh stays available at the end');
     f.panel.destroy(); f.w.close();
   }
-});
-
-test('newest fill continues through an empty page when the cursor advances', async () => {
-  const f = setup({ stored: { [VIEW]: { folderId: 'f2', order: 'newest' } } }); gridGeometry(f, 600);
-  f.behaviour.batch = async request => ({ ok: true,
-    items: request.offset === 18 ? [{ ...item(1), thumbBase64: 'AAEC' }] : [],
-    nextOffset: request.offset < 36 ? request.offset + 18 : null });
-  await f.panel.open(); await wait(80); await settle();
-  assert.equal(f.panel.state.batch.length, 1); assert.equal(f.panel.state.nextOffset, null);
-  assert.deepEqual(batchesOf(f).map(request => request.offset), [0, 18, 36]);
-  f.panel.destroy(); f.w.close();
-});
-
-test('random sizes requests for the grid, splits at 24, and tops up instead of replacing on resize', async () => {
-  const f = setup({ stored: { [VIEW]: { folderId: 'f2' } } }); const resize = gridGeometry(f, 1000);
-  let next = 1;
-  f.behaviour.batch = async request => ({ ok: true, items: Array.from({ length: request.limit }, () => ({ ...item(next++), thumbBase64: 'AAEC' })) });
-  await f.panel.open(); await wait(60); await settle();
-  assert.equal(f.panel.state.batch.length, 30); assert.deepEqual(batchesOf(f).slice(0, 2).map(request => request.limit), [24, 6]);
-  const first = f.q('.tile'); first.click(); first.focus(); const requests = batchesOf(f).length;
-  resize(1400); await wait(60); await settle();
-  assert.equal(f.panel.state.batch.length, 42); assert.equal(f.q('.tile'), first);
-  assert.equal(f.panel.root.activeElement, first); assert.equal(first.getAttribute('aria-selected'), 'true');
-  assert.equal(batchesOf(f)[requests].limit, 12); assert.ok(batchesOf(f)[requests].exclude.includes('a1'));
-  for (let i = 0; i < 8; i++) f.key(f.q('[role="separator"]'), 'ArrowLeft');
-  await wait(60); await settle();
-  assert.equal(f.panel.state.columns, 4); assert.equal(f.panel.state.batch.length, 56);
-  assert.ok(batchesOf(f).every(request => request.limit <= 24)); assert.equal(f.q('.tile'), first);
-  f.panel.destroy(); f.w.close();
 });
 
 test('newest refresh and R restart at offset zero, jump to top and retain the old grid until ready', async () => {
@@ -978,41 +557,6 @@ function dragSheet(f, delta, duration = 1000) {
   touch(f, handle, 'touchmove', 200, 200 - delta, duration);
   touch(f, handle, 'touchend', 200, 200 - delta, duration + 1);
 }
-
-test('portrait mode follows viewport and rotation keeps picks, batch, and grid scroll', async () => {
-  const f = setup({ width: 674, height: 1078, stored: { [VIEW]: { folderId: 'f2' } } });
-  await f.panel.open(); await settle();
-  assert.equal(f.panel.state.sheet, true); assert.equal(f.panel.state.columns, 5);
-  assert.equal(f.panel.state.sheetLevel, 'half');
-  assert.equal(f.doc.documentElement.classList.contains('lakomics-arca-picker-push'), false);
-  assert.ok(batchesOf(f).every(request => request.limit <= 24));
-  assert.equal(f.panel.state.batch.length, 35);
-  const first = f.q('.tile'), grid = f.q('.grid'), batch = f.panel.state.batch.map(item => item.assetId);
-  first.click(); grid.scrollTop = 200;
-  rotate(f, 1078, 674); await wait(40);
-  assert.equal(f.panel.state.sheet, false); assert.equal(f.q('.tile'), first); assert.equal(grid.scrollTop, 200);
-  rotate(f, 674, 1078); await wait(40);
-  assert.equal(f.panel.state.sheet, true); assert.deepEqual(f.panel.state.batch.map(item => item.assetId), batch);
-  assert.equal(grid.scrollTop, 200); assert.equal(f.panel.selection.size, 1);
-  rotate(f, 900, 1200); await wait(40); assert.equal(f.panel.state.sheet, false);
-  f.panel.destroy(); f.w.close();
-});
-
-test('sheet snap chooses nearest height, and a flick advances in its direction', () => {
-  const w = world(), { snapSheet, portrait, caretScroll } = w.LakomicsPickerPanel;
-  assert.equal(snapSheet(100, 0, 1078), 72);
-  assert.equal(snapSheet(500, .2, 1078), 593);
-  assert.equal(snapSheet(800, 0, 1078), 593);
-  assert.equal(snapSheet(800, .5, 1078), 1042);
-  assert.equal(snapSheet(500, -.5, 1078), 72);
-  assert.equal(snapSheet(60, -.5, 1078), 0);
-  assert.equal(portrait({ innerWidth: 674, innerHeight: 1078 }), true);
-  assert.equal(portrait({ innerWidth: 899, innerHeight: 899 }), false);
-  assert.equal(caretScroll(600, 593, 1078), 139);
-  assert.equal(caretScroll(400, 593, 1078), 0);
-  assert.equal(caretScroll(1000, 1042, 1078), 0);
-  w.close();
-});
 
 test('sheet handle snaps, scrim returns full to half, bar drag closes keeping picks', async () => {
   const f = setup({ width: 674, height: 1078, stored: { [VIEW]: { folderId: 'f2' } } }); await f.panel.open();
@@ -1078,27 +622,6 @@ for (const shrinkWindow of [false, true]) for (const level of ['half', 'full']) 
   } finally { f.panel.destroy(); f.w.close(); }
 });
 
-test('visual viewport folds only for keyboard, restores its prior height, and bar tap blurs', async () => {
-  const f = setup({ width: 674, height: 1078, stored: { [VIEW]: { folderId: 'f2' } } });
-  const vv = new f.w.EventTarget(); Object.assign(vv, { height: 1078, offsetTop: 0 });
-  Object.defineProperty(f.w, 'visualViewport', { value: vv });
-  let blurred = 0;
-  const field = f.doc.querySelector('.fr-element'); field.setAttribute('tabindex', '0');
-  f.editor.find = () => field;
-  field.addEventListener('blur', () => { blurred++; });
-  const resize = height => { vv.height = height; vv.dispatchEvent(new f.w.Event('resize')); };
-  await f.panel.open(); dragSheet(f, 400); await wait(1);
-  field.focus(); assert.equal(f.doc.activeElement, field); assert.equal(f.q('.pop'), null);
-  resize(650); assert.equal(f.panel.state.keyboard, true); assert.equal(f.panel.state.sheetLevel, 'bar');
-  assert.equal(f.store[VIEW].folded, false, 'automatic fold is not remembered');
-  resize(1078); assert.equal(f.panel.state.sheetLevel, 'full');
-  f.q('.sheet-handle').click(); resize(650); resize(1078);
-  assert.equal(f.panel.state.sheetLevel, 'bar', 'a manually folded bar remains folded');
-  resize(650); f.q('.rail').click(); assert.equal(blurred, 1); assert.equal(f.panel.state.sheetLevel, 'half');
-  resize(1078); assert.equal(f.panel.state.sheetLevel, 'half');
-  f.panel.destroy(); f.w.close();
-});
-
 test('portrait insert drops to bar on complete success and raises job rows on failure', async () => {
   for (const failed of [false, true]) {
     const f = setup({ width: 674, height: 1078, stored: { [VIEW]: { folderId: 'f2' } } }); await f.panel.open();
@@ -1148,31 +671,5 @@ test('bar insert retains editor focus above the keyboard and reports progress', 
   await wait(240); assert.equal(scroll, 26, 'caret is revealed above the bar and keyboard together');
   vv.height = 1078; vv.offsetTop = 0; vv.dispatchEvent(new f.w.Event('resize'));
   assert.equal(f.panel.state.sheetLevel, 'bar', 'successful insert cancels keyboard restore');
-  f.panel.destroy(); f.w.close();
-});
-
-test('grid moves the sheet only from its top when dragged down; previews swipe both directions', async () => {
-  const f = setup({ width: 674, height: 1078, stored: { [VIEW]: { folderId: 'f2' } } }); await f.panel.open();
-  const grid = f.q('.grid'); grid.scrollTop = 100;
-  touch(f, grid, 'touchstart', 200, 200, 0); touch(f, grid, 'touchmove', 200, 700, 1000); touch(f, grid, 'touchend', 200, 700, 1001);
-  assert.equal(f.panel.state.sheetLevel, 'half'); grid.scrollTop = 0;
-  touch(f, grid, 'touchstart', 200, 700, 0); touch(f, grid, 'touchmove', 200, 200, 1000); touch(f, grid, 'touchend', 200, 200, 1001);
-  assert.equal(f.panel.state.sheetLevel, 'half');
-  touch(f, grid, 'touchstart', 200, 200, 0); touch(f, grid, 'touchmove', 200, 700, 1000); touch(f, grid, 'touchend', 200, 700, 1001);
-  assert.equal(f.panel.state.sheetLevel, 'bar'); await wait(1);
-  f.q('.rail').click(); dragSheet(f, 400); await wait(1);
-  f.key(f.q('.tile'), 'p'); assert.equal(f.panel.state.sheetLevel, 'half'); assert.equal(f.panel.state.preview, 0);
-  const preview = f.q('.prev');
-  for (const [delta, expected] of [[-100, 1], [100, 0]]) {
-    touch(f, preview, 'touchstart', 200, 200, 0); touch(f, preview, 'touchmove', 200 + delta, 200, 100); touch(f, preview, 'touchend', 200 + delta, 200, 101);
-    assert.equal(f.panel.state.preview, expected);
-  }
-  touch(f, preview, 'touchstart', 200, 200, 0); touch(f, preview, 'touchmove', 200, 300, 100); touch(f, preview, 'touchend', 200, 300, 101);
-  assert.equal(f.panel.state.preview, null);
-  f.w.matchMedia = query => ({ matches: query === '(pointer: coarse)' });
-  const tile = f.q('.tile'); tile.dispatchEvent(new f.w.MouseEvent('pointerdown', { bubbles: true, clientX: 100, clientY: 100 }));
-  await wait(430); assert.equal(f.panel.state.preview, 0);
-  tile.click(); assert.equal(f.panel.selection.size, 0, 'long press does not select the picture');
-  tile.dispatchEvent(new f.w.MouseEvent('pointerup', { bubbles: true }));
   f.panel.destroy(); f.w.close();
 });

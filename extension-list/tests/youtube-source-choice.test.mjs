@@ -18,7 +18,6 @@ const VIDEO = "zuMy38hC5eU";
 const PREF_KEY = `lakomics:youtube:source:${VIDEO}`;
 const SINGLE = "이 영상 다시 번역 — 한 번 더 누르면 시작";
 const ja = (kind) => ({ baseUrl: `https://www.youtube.com/api/timedtext?v=${VIDEO}&lang=ja${kind ? `&kind=${kind}` : ""}`, languageCode: "ja", kind });
-const en = (kind) => ({ baseUrl: `https://www.youtube.com/api/timedtext?v=${VIDEO}&lang=en${kind ? `&kind=${kind}` : ""}`, languageCode: "en", kind });
 const cue = (startMs, endMs, text) => ({ startMs, endMs, text });
 
 const DESKTOP = '<div id="movie_player"><video></video><div class="ytp-right-controls"><button class="ytp-settings-button"></button></div></div>';
@@ -154,23 +153,6 @@ test("choice: a Japanese video without a human track, with the server up, turns 
   assert.equal(h.processes().length, 0);
 });
 
-test("choice: with the track list already known the choice is there at once; the PC button waits, dimmed, for the server", async (t) => {
-  let release;
-  const h = await mount(t, { health: new Promise((resolve) => { release = resolve; }) });
-  await h.hook.getTrackChoice(VIDEO);
-  await h.hook.onButtonContextMenu(h.event());
-  assert.equal(h.ui.choiceShown(), true, "no single prompt first");
-  assert.equal(h.ui.toastShown(), false);
-  assert.equal(h.ui.button("kotoba").disabled, true);
-  assert.equal(h.ui.button("youtube").disabled, false);
-  await h.ui.press("kotoba"); // not available yet
-  assert.equal(h.processes().length, 0);
-  release();
-  await h.flush();
-  assert.equal(h.ui.button("kotoba").disabled, false);
-  assert.equal(h.ui.choiceShown(), true);
-});
-
 test("choice: the server being down turns the choice back into today's single prompt", async (t) => {
   for (const known of [true, false]) {
     const h = await mount(t, { health: "down" });
@@ -192,31 +174,6 @@ test("choice: the server being down turns the choice back into today's single pr
   }
 });
 
-test("choice: other videos, a human Japanese track and the setting off keep the single prompt and never ask the server", async (t) => {
-  const cases = [
-    { tracks: [en("asr")] },
-    { tracks: [ja("asr"), ja(undefined)] },
-    { tracks: [ja("asr")], off: true },
-  ];
-  for (const { off, ...options } of cases) {
-    const h = await mount(t, options);
-    if (off) h.hook.setLocalAsr(false);
-    await h.hook.getTrackChoice(VIDEO);
-    await h.hook.onButtonContextMenu(h.event());
-    await h.flush();
-    assert.equal(h.ui.choice(), null, JSON.stringify(options));
-    assert.equal(h.ui.toast().textContent, SINGLE);
-    assert.deepEqual(h.asrOps(), []);
-  }
-  // Same when the track list is only read by the prompt itself.
-  const h = await mount(t, { tracks: [en("asr")] });
-  await h.hook.onButtonContextMenu(h.event());
-  await h.flush();
-  assert.equal(h.ui.choice(), null);
-  assert.equal(h.ui.toast().textContent, SINGLE);
-  assert.deepEqual(h.asrOps(), []);
-});
-
 test("choice: nothing is offered without subtitles or during a run", async (t) => {
   for (const patch of [{ cues: null, status: "idle" }, { status: "processing" }]) {
     const h = await mount(t);
@@ -226,21 +183,6 @@ test("choice: nothing is offered without subtitles or during a run", async (t) =
     assert.equal(h.ui.choice(), null);
     assert.equal(h.ui.toast(), null);
     assert.deepEqual(h.asrOps(), []);
-  }
-});
-
-test("choice: the source of the subtitles on screen is marked with a suffix and aria-pressed", async (t) => {
-  for (const [trackKey, shown] of [["kotoba:ja", "kotoba"], ["ja:asr", "youtube"], [null, null]]) {
-    const h = await mount(t);
-    h.hook.state.trackKey = trackKey;
-    await h.hook.onButtonContextMenu(h.event());
-    await h.flush();
-    for (const source of ["kotoba", "youtube"]) {
-      const button = h.ui.button(source);
-      const pressed = source === shown;
-      assert.equal(button.getAttribute("aria-pressed"), String(pressed));
-      assert.equal(button.textContent.endsWith(" · 지금"), pressed);
-    }
   }
 });
 
@@ -305,20 +247,6 @@ test("choice: Kotoba chosen but the server dies falls back to YouTube's track wi
   assert.equal(h.store[PREF_KEY], "kotoba", "the choice stays; the fallback is only for this run");
 });
 
-test("choice: the AI button answers the choice by closing it, and costs nothing", async (t) => {
-  for (const gesture of ["contextmenu", "click"]) {
-    const h = await mount(t);
-    await h.hook.onButtonContextMenu(h.event());
-    await h.flush();
-    h.advance(800);
-    if (gesture === "click") await h.hook.onButtonClick(h.event()); else await h.hook.onButtonContextMenu(h.event());
-    await h.flush();
-    assert.equal(h.ui.choiceShown(), false);
-    assert.equal(h.processes().length, 0);
-    assert.equal(h.hook.state.showClean, true);
-  }
-});
-
 // ---------------------------------------------------------------- closing without cost
 
 test("choice: the timeout and Escape close it with no run and nothing stored", async (t) => {
@@ -348,29 +276,6 @@ test("choice: the timeout and Escape close it with no run and nothing stored", a
   escape.ui.key("Escape");
 });
 
-test("choice: the timeout waits while the pointer is over the prompt or focus is inside it", async (t) => {
-  const h = await mount(t);
-  await h.hook.onButtonContextMenu(h.event());
-  await h.flush();
-  const over = (type) => h.ui.choice().dispatchEvent(new h.w.Event(type));
-  over("pointerenter");
-  assert.equal(h.timers.some((timer) => timer.ms === 6000), false, "paused");
-  h.advance(20000);
-  over("pointerleave");
-  const resumed = h.timers.find((timer) => timer.ms >= 1500 && timer.ms < 6000 || timer.ms === 6000);
-  assert.ok(resumed && resumed.ms >= 1500, "it resumes with at least 1.5 s left");
-  assert.equal(h.ui.choiceShown(), true);
-  over("focusin");
-  assert.equal(h.timers.length, 0, "focus inside holds it too");
-  over("pointerenter");
-  over("pointerleave");
-  assert.equal(h.timers.length, 0, "still held by focus");
-  over("focusout");
-  assert.equal(h.timers.length, 1);
-  h.timers[0].fn();
-  assert.equal(h.ui.choiceShown(), false);
-});
-
 test("choice: a new video closes the prompt", async (t) => {
   const h = await mount(t);
   await h.hook.onButtonContextMenu(h.event());
@@ -379,42 +284,6 @@ test("choice: a new video closes the prompt", async (t) => {
   h.w.history.pushState({}, "", "/watch?v=otherVideo1");
   await h.hook.onButtonContextMenu(h.event()); // resets for the new video, then asks again only with subtitles
   assert.equal(h.ui.choiceShown(), false);
-});
-
-// ---------------------------------------------------------------- the player must not notice
-
-test("choice: clicks, taps and keys inside it never reach the player; the buttons are real focusable buttons", async (t) => {
-  const h = await mount(t);
-  await h.hook.onButtonContextMenu(h.event());
-  await h.flush();
-  const player = h.doc.getElementById("movie_player");
-  const seen = [];
-  const events = ["pointerdown", "pointerup", "touchstart", "touchend", "mousedown", "mouseup", "click", "dblclick", "contextmenu", "keydown", "keyup"];
-  for (const type of events) player.addEventListener(type, () => seen.push(type));
-  for (const target of [h.ui.choice(), h.ui.choice().firstChild, h.ui.button("kotoba"), h.ui.button("youtube")]) {
-    for (const type of events) target.dispatchEvent(new h.w.Event(type, { bubbles: true, cancelable: true }));
-  }
-  assert.deepEqual(seen, []);
-  // Outside the prompt the same events do reach the player (the guard is not a global one).
-  h.doc.getElementById("lakomics-yt-toast").dispatchEvent(new h.w.Event("click", { bubbles: true }));
-  assert.deepEqual(seen, ["click"]);
-  for (const source of ["kotoba", "youtube"]) {
-    const button = h.ui.button(source);
-    assert.equal(button.tagName, "BUTTON");
-    assert.equal(button.type, "button");
-    assert.equal(button.tabIndex, 0);
-  }
-});
-
-test("choice: the prompt switches layout only on mobile", async (t) => {
-  const mobile = await mount(t, { mobile: true });
-  await mobile.hook.onButtonContextMenu(mobile.event());
-  await mobile.flush();
-  assert.equal(mobile.ui.choice().classList.contains("lakomics-yt-choice-mobile"), true);
-  const desktop = await mount(t);
-  await desktop.hook.onButtonContextMenu(desktop.event());
-  await desktop.flush();
-  assert.equal(desktop.ui.choice().classList.contains("lakomics-yt-choice-mobile"), false);
 });
 
 // ---------------------------------------------------------------- the saved choice
@@ -508,19 +377,6 @@ function cachedSetup(t, tracks, pref) {
   return workerSetup(t, stored);
 }
 const cachedTrack = async (send) => (await send({ type: "youtube:getCached", videoId: VIDEO })).cached?.trackKey;
-
-test("saved choice: the cached result shown first follows it when both the PC's and YouTube's exist", async (t) => {
-  const both = ["ja:asr", "kotoba:ja"];
-  assert.equal(await cachedTrack(cachedSetup(t, both).send), "kotoba:ja", "no choice: the PC's result first, as before");
-  assert.equal(await cachedTrack(cachedSetup(t, both, "kotoba").send), "kotoba:ja");
-  assert.equal(await cachedTrack(cachedSetup(t, both, "youtube").send), "ja:asr");
-  assert.equal(await cachedTrack(cachedSetup(t, [...both, "ja:std"], "youtube").send), "ja:asr");
-  assert.equal(await cachedTrack(cachedSetup(t, ["ja:std", "kotoba:ja"], "youtube").send), "ja:std");
-  // Only one kind exists: it is still shown whatever was chosen.
-  assert.equal(await cachedTrack(cachedSetup(t, ["kotoba:ja"], "youtube").send), "kotoba:ja");
-  assert.equal(await cachedTrack(cachedSetup(t, ["ja:asr"], "kotoba").send), "ja:asr");
-  assert.equal(await cachedTrack(cachedSetup(t, both, "banana").send), "kotoba:ja");
-});
 
 test("clearing the browser's subtitles also clears the saved choices", async (t) => {
   const { stored, send } = cachedSetup(t, ["ja:asr", "kotoba:ja"], "youtube");

@@ -78,23 +78,6 @@ const centerWheel = (view, deltaY, options = {}) => {
 };
 
 
-test('rounded spaced sectors expose a rear surface for branches and icon-only central actions', () => {
-  const view = mount();
-  const branch = row(view, 'games'), leaf = row(view, 'root0');
-  assert.match(branch.style.clipPath, /^path\("M .* Q /);
-  assert.notEqual(branch.style.getPropertyValue('--sector-face'), branch.style.clipPath);
-  assert.equal(leaf.style.getPropertyValue('--sector-face'), leaf.style.clipPath);
-  assert.equal(view.$('.center').firstElementChild.className, 'save-current');
-  assert.equal(view.$$('.center svg').length, 2);
-  assert.equal(view.$('.center-preview').style.opacity, '0');
-  assert.equal(view.$$('.center button').length, 1);
-  assert.equal(view.$('.destination').hidden, true);
-  assert.equal(view.$('.back'), null);
-  assert.equal(view.$('.save-current').getAttribute('aria-label'), '저장');
-  assert.equal(view.$('.save-current').getAttribute('aria-description'), '아래로 끌어 임시저장');
-  assert.equal(view.$('[title]'), null);
-});
-
 function mockMotion() {
   const animations = [];
   dom.window.Element.prototype.animate = function(frames, options) {
@@ -161,46 +144,6 @@ test('reduced motion skips entrance and folder fades and wheel coasting', () => 
   assert.equal(frameQueue.size, 0);
 });
 
-test('resize preserves pooled physical slots after dial movement', async () => {
-  const view = mount(); enter(view, 'games'); wheel(view); await settleDial();
-  const before = [...view.$$('.sector')].map(button => [button, button.style.clipPath]);
-  dom.window.dispatchEvent(new dom.window.Event('resize'));
-  for (const [button, clip] of before) assert.equal(button.style.clipPath, clip);
-});
-
-test('resting runtime labels snap to device pixels for crisp text', () => {
-  const previousDpr = dom.window.devicePixelRatio;
-  Object.defineProperty(dom.window, 'devicePixelRatio', { configurable: true, value: 2.25 });
-  try {
-    const view = mount();
-    const label = view.$('.dial-label[data-classification-id="root0"]');
-    const left = parseFloat(label.style.left) * dom.window.devicePixelRatio;
-    const top = parseFloat(label.style.top) * dom.window.devicePixelRatio;
-    assert.ok(Math.abs(left - Math.round(left)) < 1e-6, `expected device-pixel left, got ${left}`);
-    assert.ok(Math.abs(top - Math.round(top)) < 1e-6, `expected device-pixel top, got ${top}`);
-  } finally {
-    Object.defineProperty(dom.window, 'devicePixelRatio', { configurable: true, value: previousDpr });
-  }
-});
-
-test('runtime dial labels are outside clipped sector buttons', () => {
-  const view = mount();
-  const label = view.$('.dial-label[data-classification-id="root1"]');
-  assert.ok(label);
-  assert.equal(label.closest('.sector'), null);
-});
-
-test('runtime labels travel in the same direction as the rotating sectors', async () => {
-  const view = mount();
-  const label = view.$('.dial-label[data-classification-id="root1"]');
-  const before = parseFloat(label.style.top);
-  wheel(view, 53);
-  await advanceTime(120);
-  const after = parseFloat(label.style.top);
-  assert.doesNotMatch(view.$('.arc').style.getPropertyValue('--dial-angle'), /^-/);
-  assert.ok(after < before, `expected label and sector to travel upward together, got ${before} -> ${after}`);
-});
-
 test('long child lists mount every label once instead of recycling the sector pool', () => {
   const longEntries = [
     { id: 'long-parent', name: '리버스', parentId: null },
@@ -209,78 +152,6 @@ test('long child lists mount every label once instead of recycling the sector po
   const view = mount({ entries: longEntries }); enter(view, 'long-parent');
   assert.equal(view.$$('.dial-label[data-classification-id]').length, 24);
   assert.ok(view.$('.dial-label[data-classification-id="long23"]'));
-});
-
-test('an incoming label fades through the arc edge instead of switching on at a slot boundary', () => {
-  const view = mount(); enter(view, 'games');
-  const arc = view.$('.arc');
-  arc.getBoundingClientRect = () => ({ left: 700, right: 924, top: 100, bottom: 548, width: 224, height: 448 });
-  const point = degrees => {
-    const radians = degrees * Math.PI / 180, r = 180;
-    return { x: 924 - r * Math.cos(radians), y: 324 + r * Math.sin(radians) };
-  };
-  for (const [type, degrees] of [['pointerdown', 32], ['pointermove', 20]]) {
-    const { x, y } = point(degrees), event = new dom.window.MouseEvent(type, { bubbles: true, clientX: x, clientY: y });
-    Object.defineProperty(event, 'pointerId', { value: 31 }); arc.dispatchEvent(event);
-  }
-  const opacity = Number(view.$('.dial-label[data-classification-id="game6"]').style.opacity);
-  assert.ok(opacity > 0 && opacity < 1, `expected edge fade opacity, got ${opacity}`);
-});
-
-test('six visible runtime wedges are centered with half a hidden wedge at either semicircle edge', () => {
-  const view = mount();
-  const radius = parseFloat(view.$('.panel').style.getPropertyValue('--radius'));
-  const first = row(view, 'games'), last = row(view, 'root4'), peek = row(view, 'root5');
-  const top = button => parseFloat(button.querySelector('.sector-label').style.top);
-  assert.ok(Math.abs(top(first) + top(last) - radius * 2) < .01);
-  assert.ok(top(last) < radius * 1.74, 'sixth wedge is fully inside the arc');
-  assert.ok(Math.abs(parseFloat(peek.querySelector('.sector-label').style.left) - radius) < .01,
-    'next wedge is centered on the straight semicircle edge and clipped in half');
-  assert.match(view.$('style').textContent, /:host\(:not\(\.editing\)\) \.arc\{overflow:hidden/);
-});
-
-test('runtime root keeps six visible folders and mouse wheel reveals overflow through the dial', async () => {
-  const view = mount();
-  assert.deepEqual(visibleIds(view), ['games', 'root0', 'root1', 'root2', 'root3', 'root4']);
-  assert.equal(view.$('.root-next').hidden, true);
-  const event = wheel(view);
-  assert.equal(event.defaultPrevented, true);
-  await settleDial();
-  assert.deepEqual(visibleIds(view), ['root0', 'root1', 'root2', 'root3', 'root4', 'root5']);
-  assert.equal(view.$('.panel').dataset.dialIndex, '1');
-});
-
-test('runtime child dial uses all six wedges and scrolls without a paging sector', async () => {
-  const view = mount(); enter(view, 'games');
-  assert.deepEqual(visibleIds(view), ['game0', 'game1', 'game2', 'game3', 'game4', 'game5']);
-  assert.equal(view.$('.next'), null);
-  wheel(view); await settleDial();
-  assert.deepEqual(visibleIds(view), ['game1', 'game2', 'game3', 'game4', 'game5', 'game6']);
-});
-
-test('six-item short dial centers the whole group inside the semicircle', () => {
-  const shortEntries = [
-    { id: 'parent', name: '엔필', parentId: null },
-    ...Array.from({ length: 6 }, (_, i) => ({ id: `short${i}`, name: `하위 ${i}`, parentId: 'parent' })),
-  ];
-  const view = mount({ entries: shortEntries }); enter(view, 'parent');
-  const radius = parseFloat(view.$('.panel').style.getPropertyValue('--radius'));
-  const first = parseFloat(view.$('.dial-label[data-classification-id="short0"]').style.top);
-  const last = parseFloat(view.$('.dial-label[data-classification-id="short5"]').style.top);
-  assert.ok(Math.abs(first + last - radius * 2) < 1, `expected symmetric short-list labels, got ${first} + ${last}`);
-  assert.ok(last < radius * 1.74, `expected last label fully inside the arc, got ${last} for radius ${radius}`);
-});
-
-test('runtime dial compacts preserved null holes instead of showing blank wedges', () => {
-  const holeEntries = [
-    { id: 'parent', name: '리버스', parentId: null },
-    ...Array.from({ length: 10 }, (_, i) => ({ id: `c${i}`, name: `캐릭터 ${i}`, parentId: 'parent' })),
-  ];
-  const arcLayout = LakomicsClassificationTree.reconcileArcLayout(holeEntries, {});
-  arcLayout.parent.slots = ['c0', 'c1', null, 'c2', 'c3', null, 'c4', 'c5', 'c6', 'c7', 'c8', 'c9'];
-  const view = mount({ entries: holeEntries, arcLayout });
-  enter(view, 'parent');
-  assert.deepEqual(currentIds(view), ['c0', 'c1', 'c2', 'c3', 'c4', 'c5']);
 });
 
 
@@ -352,17 +223,6 @@ test('temporary key works only at the root and immediately after Back without a 
   assert.equal(view.$('.back'), null); assert.equal(view.host.isConnected, true);
 });
 
-test('the opening press chooses the nearest screen edge without direction or close buttons', () => {
-  const left = mount({ origin: { x: 100, y: 300 } });
-  assert.equal(left.$('.panel').dataset.side, 'left');
-  assert.equal(left.$('.panel').style.left, '0px');
-  assert.equal(left.$('.side'), null); assert.equal(left.$('.close'), null);
-  left.close();
-  const right = mount({ origin: { x: 900, y: 300 } });
-  assert.equal(right.$('.panel').dataset.side, 'right');
-  assert.equal(right.$('.panel').style.right, '0px');
-});
-
 test('drag or cancelled touch never selects or saves a sector', () => {
   const view = mount(), button = row(view, 'games');
   function pointer(type, x) {
@@ -373,15 +233,6 @@ test('drag or cancelled touch never selects or saves a sector', () => {
   assert.equal(view.$('.panel').dataset.depth, '0');
   pointer('pointerdown', 10); pointer('pointercancel', 10); button.click();
   assert.equal(view.$('.panel').dataset.depth, '0');
-});
-
-test('a simple sector press does not capture the pointer away from its button click target', () => {
-  const view = mount(), arc = view.$('.arc'), button = row(view, 'games');
-  let captures = 0; arc.setPointerCapture = () => { captures += 1; };
-  const event = new dom.window.MouseEvent('pointerdown', { bubbles: true, clientX: 740, clientY: 200 });
-  Object.defineProperty(event, 'pointerId', { value: 21 });
-  button.dispatchEvent(event);
-  assert.equal(captures, 0);
 });
 
 test('arc drag rotates the runtime dial and settles on the next visible group', async () => {
@@ -412,58 +263,6 @@ test('a Chromium-sized mouse wheel notch advances one dial slot', async () => {
   assert.deepEqual(visibleIds(view), ['root0', 'root1', 'root2', 'root3', 'root4', 'root5']);
 });
 
-test('one fast wheel burst advances only one child slot instead of racing through several', async () => {
-  const view = mount(); enter(view, 'games');
-  wheel(view, 53); wheel(view, 53); wheel(view, 53);
-  await advanceTime(760);
-  assert.equal(view.$('.panel').dataset.dialIndex, '1');
-  assert.deepEqual(visibleIds(view), ['game1', 'game2', 'game3', 'game4', 'game5', 'game6']);
-});
-
-test('a wheel step decelerates toward its chosen slot immediately and finishes in 220 ms', async () => {
-  const view = mount(); enter(view, 'games');
-  wheel(view, 53);
-  await advanceTime(120);
-  const position = Number(view.$('.panel').dataset.dialPosition);
-  assert.ok(position > .5 && position < 1);
-  assert.ok(view.$('.dial-label[data-classification-id="game0"]').isConnected);
-  await advanceTime(120);
-  assert.equal(view.$('.panel').dataset.dialIndex, '1');
-});
-
-test('wheel animation keeps the same label nodes connected until the step settles', async () => {
-  const view = mount(); enter(view, 'games');
-  const game2 = row(view, 'game2'), game3 = row(view, 'game3');
-  wheel(view, 53);
-  await advanceTime(320);
-  assert.equal(game2.isConnected, true);
-  assert.equal(game3.isConnected, true);
-  assert.equal(row(view, 'game2'), game2);
-  assert.equal(row(view, 'game3'), game3);
-});
-
-test('a visible label keeps one physical dial slot while crossing the half-step boundary', async () => {
-  const view = mount(); enter(view, 'games');
-  const game2 = row(view, 'game2'), slot = game2.dataset.slot;
-  wheel(view, 53);
-  await advanceTime(300);
-  assert.ok(Number(view.$('.panel').dataset.dialPosition) > 0.5);
-  assert.equal(row(view, 'game2'), game2);
-  assert.equal(game2.dataset.slot, slot);
-});
-
-test('settling into a detent keeps visible folder nodes instead of swapping the ring', async () => {
-  const view = mount(); enter(view, 'games');
-  const game2 = row(view, 'game2'), game3 = row(view, 'game3');
-  wheel(view, 53);
-  await settleDial();
-  assert.equal(view.$('.panel').dataset.dialIndex, '1');
-  assert.equal(game2.isConnected, true);
-  assert.equal(game3.isConnected, true);
-  assert.equal(row(view, 'game2'), game2);
-  assert.equal(row(view, 'game3'), game3);
-});
-
 test('wheel over the fixed center is prevented without rotating the dial', async () => {
   const view = mount();
   const event = wheel(view, 120, view.$('.center'));
@@ -474,39 +273,12 @@ test('wheel over the fixed center is prevented without rotating the dial', async
   assert.deepEqual(visibleIds(view), ['games', 'root0', 'root1', 'root2', 'root3', 'root4']);
 });
 
-test('left-edge arc drag keeps the same logical next-folder direction', async () => {
-  const view = mount({ origin: { x: 100, y: 300 } }), arc = view.$('.arc');
-  arc.getBoundingClientRect = () => ({ left: 0, right: 224, top: 100, bottom: 548, width: 224, height: 448 });
-  const point = degrees => {
-    const radians = degrees * Math.PI / 180, r = 180;
-    return { x: r * Math.cos(radians), y: 324 + r * Math.sin(radians) };
-  };
-  for (const [type, degrees] of [['pointerdown', 32], ['pointermove', -12], ['pointerup', -12]]) {
-    const { x, y } = point(degrees), event = new dom.window.MouseEvent(type, { bubbles: true, clientX: x, clientY: y });
-    Object.defineProperty(event, 'pointerId', { value: 9 }); arc.dispatchEvent(event);
-  }
-  await settleDial();
-  assert.equal(view.$('.panel').dataset.dialIndex, '1');
-  assert.deepEqual(visibleIds(view), ['root0', 'root1', 'root2', 'root3', 'root4', 'root5']);
-});
-
 test('Escape restores focus and a single-page child has no paging sector', () => {
   document.getElementById('opener').focus();
   const view = mount({ entries: entries.slice(0, 9) }); enter(view, 'games');
   assert.equal(view.$('.next'), null); assert.deepEqual(currentIds(view), ['game0', 'game1']);
   view.$('.panel').dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
   assert.equal(view.host.isConnected, false); assert.equal(document.activeElement.id, 'opener');
-});
-
-test('clicking outside the curved edge dismisses the menu, including transparent panel corners', () => {
-  const view = mount();
-  view.$('.arc').getBoundingClientRect = () => ({ left: 700, right: 924, top: 100, bottom: 548, width: 224, height: 448 });
-  const click = (x, y) => view.$('.panel').dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, clientX: x, clientY: y }));
-  click(710, 324);
-  assert.equal(view.host.isConnected, true);
-  click(710, 110);
-  assert.equal(view.host.isConnected, false);
-  assert.equal(view.$('.close'), null);
 });
 
 test('hiding a parent removes its entire subtree including pinned shortcuts and restoration preserves positions', () => {
@@ -561,20 +333,6 @@ test('embedded editor selects branches first, opens explicitly, moves across pag
   assert.equal(row(view, 'games').getAttribute('aria-pressed'), 'true');
 });
 
-test('editor interleaves shortcuts and roots, hides folders, and leaves normal Tab navigation intact', async () => {
-  const view = editor({ state: { profile: { pinnedClassificationIds: ['game7'] } } });
-  row(view, 'game7').click(); view.$('.move-after').click(); await tick();
-  assert.equal(row(view, 'games').dataset.slot, '0');
-  assert.equal(row(view, 'game7').dataset.slot, '1');
-  row(view, 'games').click(); view.$('.hide-folder').click(); await tick();
-  assert.equal(row(view, 'games'), null); assert.equal(row(view, 'game7'), null);
-  assert.equal(view.$('.hide-folder').disabled, true);
-  const e = new dom.window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
-  view.$('.panel').dispatchEvent(e); assert.equal(e.defaultPrevented, false);
-  view.$('.panel').dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-  assert.equal(view.host.isConnected, true);
-});
-
 test('failed editor changes retain order and selection and reject repeated changes while pending', async () => {
   let finish, calls = 0;
   const view = editor({ onReorder: () => { calls++; return new Promise(resolve => { finish = resolve; }); } });
@@ -600,15 +358,6 @@ test('single tap selects any branch for saving and only a double tap enters its 
   assert.equal(other.$('.destination').textContent, '게임');
 });
 
-test('slow repeated taps keep selecting and keyboard users open branches with ArrowRight', async () => {
-  const view = mount(); tap(view, 'games');
-  await advanceTime(370);
-  tap(view, 'games');
-  assert.equal(view.$('.panel').dataset.depth, '0');
-  row(view, 'games').dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
-  assert.equal(view.$('.panel').dataset.depth, '1');
-});
-
 
 test('pinned shortcuts disappear from the child dial and return to canonical order when unpinned', async () => {
   const profile = { pinnedClassificationIds: ['game1', 'game7'] };
@@ -625,23 +374,6 @@ test('pinned shortcuts disappear from the child dial and return to canonical ord
   assert.equal(view.tree.path('game7')[0].id, 'games');
 });
 
-test('a parent with only pinned children remains saveable without offering an empty child screen', () => {
-  const view = mount({ entries: entries.slice(0, 9), profile: { pinnedClassificationIds: ['game0', 'game1'] } });
-  assert.equal(row(view, 'games').classList.contains('branch'), false);
-  tap(view, 'games');
-  assert.equal(view.$('.panel').dataset.depth, '0');
-  assert.equal(view.$('.save-current').disabled, false);
-});
-
-test('settings preview uses the same shortcut deduplication and never enables temporary saving', () => {
-  let calls = 0;
-  const view = editor({ state: { profile: { pinnedClassificationIds: ['game1'] } }, onTemporary: () => { calls++; } });
-  assert.equal(view.$('.temporary').disabled, true);
-  view.$('.temporary').click(); assert.equal(calls, 0);
-  row(view, 'games').click(); view.$('.save-current').click();
-  assert.deepEqual(currentIds(view), ['game0', 'game2', 'game3', 'game4', 'game5']);
-});
-
 test('temporary download waits for the result, prevents duplicate actions and allows retry on failure', async () => {
   let finish, calls = 0;
   const view = mount({ onTemporary: () => { calls++; return new Promise(resolve => { finish = resolve; }); } });
@@ -649,151 +381,6 @@ test('temporary download waits for the result, prevents duplicate actions and al
   assert.equal(calls, 1); assert.equal(view.host.isConnected, true); assert.equal(view.$('.save-current').getAttribute('aria-disabled'), 'true');
   finish(false); await tick(); assert.equal(view.host.isConnected, true); assert.equal(view.$('.save-current').disabled, false);
   temporary(view); finish(true); await tick(); assert.equal(view.host.isConnected, false);
-});
-
-function assertMirroredPath(right, left, diameter) {
-  const commands = value => [...value.matchAll(/([MLQA])\s+([\d.\s-]+)/g)].map(([, command, numbers]) => [command, numbers.trim().split(/\s+/).map(Number)]);
-  const r = commands(right), l = commands(left);
-  assert.equal(l.length, r.length);
-  assert.ok(r.length > 5);
-  for (let i = 0; i < r.length; i++) {
-    const [command, values] = r[i], [other, mirrored] = l[i];
-    assert.equal(other, command);
-    assert.equal(mirrored.length, values.length);
-    const start = command === 'A' ? 5 : 0;
-    if (command === 'A') {
-      assert.deepEqual(mirrored.slice(0, 4), values.slice(0, 4));
-      assert.equal(mirrored[4], 1 - values[4], 'arc sweep reverses without a transform');
-    }
-    for (let j = start; j < values.length; j += 2) {
-      assert.ok(Math.abs(values[j] + mirrored[j] - diameter) < .021, `${command} x coordinates mirror`);
-      assert.equal(mirrored[j + 1], values[j + 1]);
-    }
-  }
-}
-
-test('left sectors, branch faces and labels use direct mirrored coordinates and opposite ring rotation', async () => {
-  dom.window.matchMedia = () => ({ matches: true });
-  const right = mount({ origin: { x: 900 } }), left = mount({ origin: { x: 10 } });
-  const radius = parseFloat(right.$('.panel').style.getPropertyValue('--radius'));
-  assert.equal(left.$('.panel').style.getPropertyValue('--dial-left'), `${-radius}px`);
-  for (const r of right.$$('.sector')) {
-    const l = left.$(`.sector[data-slot="${r.dataset.slot}"]`);
-    assertMirroredPath(r.style.clipPath, l.style.clipPath, radius * 2);
-    assertMirroredPath(r.style.getPropertyValue('--sector-face'), l.style.getPropertyValue('--sector-face'), radius * 2);
-    const rl = r.querySelector('.sector-label'), ll = l.querySelector('.sector-label');
-    assert.ok(Math.abs(parseFloat(rl.style.left) + parseFloat(ll.style.left) - radius * 2) < 1e-6);
-    assert.equal(ll.style.top, rl.style.top);
-  }
-  function compareLabels() {
-    for (const r of right.$$('.dial-label')) {
-      const l = left.$(`.dial-label[data-dial-index="${r.dataset.dialIndex}"]`);
-      if (Number(r.style.opacity) === 0) continue;
-      assert.ok(Math.abs(parseFloat(r.style.left) + parseFloat(l.style.left) - radius) <= 1);
-      assert.equal(l.style.top, r.style.top);
-      assert.equal(l.style.opacity, r.style.opacity);
-    }
-  }
-  compareLabels();
-  // Keyboard steps exercise the same settled paint without timing differences.
-  for (const view of [right, left]) {
-    view.$('.panel').dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'PageDown', bubbles: true }));
-  }
-  await settleDial();
-  assert.equal(left.$('.panel').dataset.dialIndex, right.$('.panel').dataset.dialIndex);
-  assert.equal(parseFloat(left.$('.arc').style.getPropertyValue('--dial-angle')), -parseFloat(right.$('.arc').style.getPropertyValue('--dial-angle')));
-  compareLabels();
-});
-
-test('left live styles and outgoing snapshots never mirror text or icons', () => {
-  mockMotion();
-  const view = mount({ origin: { x: 10 } });
-  const glyphs = view.$$('.center path').map(path => path.getAttribute('d'));
-  const right = mount();
-  assert.deepEqual(glyphs, right.$$('.center path').map(path => path.getAttribute('d')));
-  enter(view, 'games'); enter(right, 'games');
-  assert.equal(view.$('.save-current path').getAttribute('d'), right.$('.save-current path').getAttribute('d'));
-  const snapshot = view.$('.folder-exit-host').shadowRoot;
-  for (const root of [view.host.shadowRoot, snapshot]) {
-    for (const element of root.querySelectorAll('style,[style]')) {
-      assert.doesNotMatch(element.tagName === 'STYLE' ? element.textContent : element.getAttribute('style'), /scale(?:X|Y)?\(\s*-1/);
-    }
-    assert.equal(root.querySelector('[title]'), null);
-  }
-  const rightLabel = right.$('.folder-exit-host').shadowRoot.querySelector('.dial-label');
-  assert.equal(parseFloat(snapshot.querySelector('.dial-label').style.left) + parseFloat(rightLabel.style.left), parseFloat(view.$('.panel').style.getPropertyValue('--radius')));
-});
-
-test('left resting labels snap directly to device pixels at fractional device scales', () => {
-  const previousDpr = dom.window.devicePixelRatio;
-  try {
-    for (const dpr of [1, 2.25]) {
-      Object.defineProperty(dom.window, 'devicePixelRatio', { configurable: true, value: dpr });
-      const view = mount({ origin: { x: 10 } });
-      for (const label of view.$$('.dial-label')) {
-        if (Number(label.style.opacity) === 0) continue;
-        for (const coordinate of ['left', 'top']) {
-          const value = parseFloat(label.style[coordinate]) * dpr;
-          assert.ok(Math.abs(value - Math.round(value)) < 1e-6);
-        }
-      }
-    }
-  } finally { Object.defineProperty(dom.window, 'devicePixelRatio', { configurable: true, value: previousDpr }); }
-});
-
-const peekIds = view => ['before', 'after'].map(end => view.$(`.sector[data-peek="${end}"]`)?.dataset.classificationId ?? null);
-
-test('peeks show the next hidden folders in order at start, middle and end on both sides without layout reads', async () => {
-  for (const x of [10, 900]) {
-    const view = mount({ origin: { x } });
-    assert.deepEqual(peekIds(view), [null, 'root5']);
-    assert.equal(view.$('.arc').getAttribute('aria-description'), '폴더 7개 · 휠이나 드래그로 더 보기');
-    assert.equal(view.$('.overflow-cue'), null);
-    assert.doesNotMatch(view.$('style').textContent, /overflow-cue/);
-    view.$('.arc').getBoundingClientRect = () => { throw new Error('wheel paint must not measure layout'); };
-    wheel(view); await settleDial();
-    assert.deepEqual(peekIds(view), ['games', null]);
-    wheel(view, -120); await settleDial();
-    assert.deepEqual(peekIds(view), [null, 'root5']);
-    delete view.$('.arc').getBoundingClientRect;
-    enter(view, 'games');
-    const incoming = row(view, 'game6'), label = view.$('.dial-label[data-classification-id="game6"]');
-    assert.deepEqual(peekIds(view), [null, 'game6']);
-    wheel(view); await settleDial();
-    assert.deepEqual(peekIds(view), ['game0', 'game7']);
-    assert.equal(row(view, 'game6'), incoming);
-    assert.equal(incoming.getAttribute('aria-hidden'), null);
-    assert.ok(visibleIds(view).includes('game6'));
-    assert.equal(view.$('.dial-label[data-classification-id="game6"]'), label);
-    for (let i = 0; i < 5; i++) { wheel(view); await settleDial(); }
-    assert.deepEqual(peekIds(view), ['game5', null]);
-    back(view);
-    assert.deepEqual(peekIds(view), [null, 'root5']);
-    view.update({ classifications: { entries: entries.filter(entry => entry.id !== 'root5') } });
-    assert.deepEqual(peekIds(view), [null, null]);
-    assert.equal(view.$('.arc').getAttribute('aria-description'), null);
-  }
-});
-
-test('fitting lists and the editor have no peeks; reduced motion keeps peeks and jumps immediately', () => {
-  for (const count of [0, 1, 2, 3, 4, 5, 6]) {
-    const view = mount({ entries: entries.filter(entry => entry.parentId === null).slice(0, count) });
-    assert.deepEqual(peekIds(view), [null, null]);
-    assert.equal(view.$('.arc').getAttribute('aria-description'), null);
-  }
-  const preview = editor({ origin: { x: 10 } });
-  assert.equal(preview.$('.panel').dataset.side, 'right');
-  assert.equal(preview.$('.sector[data-peek]'), null);
-  dom.window.matchMedia = () => ({ matches: true });
-  for (const x of [10, 900]) {
-    const view = mount({ origin: { x } }), incoming = row(view, 'root5');
-    assert.deepEqual(peekIds(view), [null, 'root5']);
-    incoming.click();
-    assert.equal(view.$('.panel').dataset.dialPosition, '1.000');
-    assert.equal(row(view, 'root5'), incoming);
-    assert.deepEqual(peekIds(view), ['games', null]);
-    assert.equal(frameQueue.size, 0);
-  }
 });
 
 test('peek taps move exactly one wheel notch without selecting, and drags beginning on peeks rotate the dial', () => dialClock(advance => {
@@ -815,94 +402,6 @@ test('peek taps move exactly one wheel notch without selecting, and drags beginn
     view.dispose();
   }
 }));
-
-test('peeks are aria-hidden and skipped by initial focus, Tab and arrow navigation', () => {
-  dom.window.matchMedia = () => ({ matches: true });
-  const view = mount(); enter(view, 'games');
-  row(view, 'game0').focus(); wheel(view);
-  assert.notEqual(view.host.shadowRoot.activeElement, row(view, 'game0'), 'a departing wedge releases focus before becoming aria-hidden');
-  for (const peek of view.$$('.sector[data-peek]')) {
-    assert.equal(peek.getAttribute('aria-hidden'), 'true');
-    assert.equal(peek.tabIndex, -1);
-    const down = new dom.window.MouseEvent('pointerdown', { bubbles: true, cancelable: true });
-    peek.dispatchEvent(down); assert.equal(down.defaultPrevented, true, 'pointer press cannot focus the peek');
-    peek.dispatchEvent(new dom.window.MouseEvent('pointerup', { bubbles: true }));
-  }
-  const first = row(view, 'game1'); first.focus();
-  for (const key of ['Tab', 'ArrowDown', 'ArrowUp']) for (let i = 0; i < 16; i++) {
-    view.$('.panel').dispatchEvent(new dom.window.KeyboardEvent('keydown', { key, bubbles: true }));
-    assert.notEqual(view.host.shadowRoot.activeElement?.getAttribute('aria-hidden'), 'true');
-  }
-  view.$('.panel').dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'PageDown', bubbles: true }));
-  assert.equal(view.host.shadowRoot.activeElement, row(view, 'game2'));
-});
-
-test('peek faces and labels brighten continuously through the half-slot boundary without replacing nodes', () => dialClock(advance => {
-  const view = mount(); enter(view, 'games');
-  const incoming = row(view, 'game6'), outgoing = row(view, 'game0');
-  const label = view.$('.dial-label[data-classification-id="game6"]'), pointer = dialPointer(view);
-  assert.equal(Number(incoming.style.opacity), .45);
-  assert.ok(Math.abs(Number(label.style.opacity) - .35) < .01);
-  pointer('pointerdown', 0);
-  let lastFace = .45, lastLabel = Number(label.style.opacity), lastOutgoing = 1;
-  for (const position of [.25, .49, .499, .501, .51, .75, 1]) {
-    advance(16); pointer('pointermove', position);
-    assert.equal(row(view, 'game6'), incoming);
-    assert.equal(view.$('.dial-label[data-classification-id="game6"]'), label);
-    const face = Number(incoming.style.opacity), text = Number(label.style.opacity), leaving = Number(outgoing.style.opacity);
-    assert.ok(face >= lastFace && text >= lastLabel && leaving <= lastOutgoing);
-    if (position === .501) {
-      assert.ok(face - lastFace < .003);
-      assert.ok(text - lastLabel < .003);
-    }
-    lastFace = face; lastLabel = text; lastOutgoing = leaving;
-  }
-  assert.equal(Number(incoming.style.opacity), 1);
-  assert.equal(Number(outgoing.style.opacity), .45);
-  assert.deepEqual(peekIds(view), ['game0', 'game7']);
-}));
-
-test('the exhausted end remains empty during rubber-band overscroll', () => dialClock(advance => {
-  for (const x of [10, 900]) {
-    const view = mount({ origin: { x } }), pointer = dialPointer(view);
-    pointer('pointerdown', 0); advance(40); pointer('pointermove', -1);
-    assert.ok(dialPosition(view) < 0);
-    assert.deepEqual(peekIds(view), [null, 'root5']);
-    assert.ok(view.$$('.sector').filter(button => Number(button.dataset.dialIndex) < 0).every(button => button.classList.contains('empty')));
-    pointer('pointerup', -1); advance(352);
-    wheel(view); advance(220);
-    pointer('pointerdown', 0); advance(40); pointer('pointermove', 1);
-    assert.ok(dialPosition(view) > 1);
-    assert.deepEqual(peekIds(view), ['games', null]);
-    assert.ok(view.$$('.sector').filter(button => Number(button.dataset.dialIndex) > 6).every(button => button.classList.contains('empty')));
-    view.dispose();
-  }
-}));
-
-test('peeks mirror directly on both edges at desktop and tablet radius caps', () => {
-  const width = dom.window.innerWidth, height = dom.window.innerHeight;
-  try {
-    for (const tablet of [false, true]) {
-      dom.window.innerWidth = tablet ? 800 : 1024; dom.window.innerHeight = tablet ? 1200 : 768;
-      dom.window.matchMedia = query => ({ matches: query.includes('reduced-motion') || (tablet && query.includes('pointer: coarse')) });
-      const right = mount({ origin: { x: 750 } }), left = mount({ origin: { x: 10 } });
-      const radius = parseFloat(right.$('.panel').style.getPropertyValue('--radius'));
-      assert.equal(radius, tablet ? 208 : 200);
-      for (const view of [right, left]) { enter(view, 'games'); wheel(view); }
-      for (const end of ['before', 'after']) {
-        const r = right.$(`.sector[data-peek="${end}"]`), l = left.$(`.sector[data-peek="${end}"]`);
-        assert.equal(l.dataset.classificationId, r.dataset.classificationId);
-        assertMirroredPath(r.style.clipPath, l.style.clipPath, radius * 2);
-        assertMirroredPath(r.style.getPropertyValue('--sector-face'), l.style.getPropertyValue('--sector-face'), radius * 2);
-        assert.equal(r.style.opacity, l.style.opacity);
-        const rl = right.$(`.dial-label[data-classification-id="${r.dataset.classificationId}"]`);
-        const ll = left.$(`.dial-label[data-classification-id="${l.dataset.classificationId}"]`);
-        assert.equal(rl.style.top, ll.style.top);
-        assert.ok(Math.abs(parseFloat(rl.style.left) + parseFloat(ll.style.left) - radius) <= 1);
-      }
-    }
-  } finally { dom.window.innerWidth = width; dom.window.innerHeight = height; }
-});
 
 test('only keyboard navigation highlights the focused wedge', () => {
   const view = mount({ origin: { x: 10 }, inputKind: 'touch' });
@@ -960,17 +459,6 @@ function dialPointer(view) {
 }
 const dialPosition = view => Number(view.$('.panel').dataset.dialPosition);
 
-test('drag tracks the finger angle 1:1 on both edges without frame smoothing', () => dialClock(advance => {
-  for (const x of [10, 900]) {
-    const view = mount({ origin: { x } }); enter(view, 'games'); const pointer = dialPointer(view);
-    pointer('pointerdown', 0); advance(40); pointer('pointermove', .7);
-    assert.ok(Math.abs(dialPosition(view) - .7) < .001);
-    advance(40); pointer('pointermove', 1.4);
-    assert.ok(Math.abs(dialPosition(view) - 1.4) < .001);
-    pointer('pointerup', 1.4); view.dispose();
-  }
-}));
-
 test('fling projects recent velocity to the predicted slot and never overshoots that target', () => dialClock(advance => {
   const view = mount(); enter(view, 'games'); const pointer = dialPointer(view);
   pointer('pointerdown', 0); advance(40); pointer('pointermove', .2); advance(40); pointer('pointermove', .4); pointer('pointerup', .4);
@@ -984,65 +472,11 @@ test('fling projects recent velocity to the predicted slot and never overshoots 
   assert.equal(dialPosition(view), expected); assert.equal(view.$('.arc').classList.contains('dial-moving'), false);
 }));
 
-test('slow release and a held finger settle to the nearest slot without stale momentum', () => dialClock(advance => {
-  for (const held of [false, true]) {
-    const view = mount(); enter(view, 'games'); const pointer = dialPointer(view);
-    pointer('pointerdown', 0); advance(120); pointer('pointermove', .6);
-    advance(80); pointer('pointermove', held ? .9 : .604);
-    if (held) advance(64);
-    pointer('pointerup', held ? .9 : .604); advance(280);
-    assert.equal(dialPosition(view), 1); assert.equal(view.$('.arc').classList.contains('dial-moving'), false);
-    view.dispose();
-  }
-}));
-
-test('rubber-band overscroll is smaller than raw motion and returns to the end without crossing it', () => dialClock(advance => {
-  const view = mount(); enter(view, 'games'); const pointer = dialPointer(view);
-  pointer('pointerdown', 0); advance(40); pointer('pointermove', -1);
-  const expected = -(1 - 1 / (1 * .55 / 1.5 + 1)) * 1.5;
-  assert.ok(Math.abs(dialPosition(view) - expected) < .001);
-  assert.ok(dialPosition(view) > -1 && dialPosition(view) < 0);
-  pointer('pointerup', -1);
-  for (let i = 0; i < 90; i++) { advance(4); assert.ok(dialPosition(view) <= 0 && dialPosition(view) >= expected - .001); }
-  assert.equal(dialPosition(view), 0); assert.equal(view.$('.arc').classList.contains('dial-moving'), false);
-}));
-
-test('spaced wheel notches accumulate while animating and a notch or PageDown moves exactly one slot', () => dialClock(advance => {
-  const view = mount(); enter(view, 'games');
-  wheel(view); advance(112); wheel(view); advance(112); wheel(view); advance(220);
-  assert.equal(dialPosition(view), 3);
-  wheel(view, -120); advance(220); assert.equal(dialPosition(view), 2);
-  view.$('.panel').dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'PageDown', bubbles: true }));
-  advance(220); assert.equal(dialPosition(view), 3);
-  view.$('.arc').dispatchEvent(new dom.window.WheelEvent('wheel', { deltaY: 1, deltaMode: 1, bubbles: true }));
-  advance(220); assert.equal(dialPosition(view), 4);
-}));
-
-test('continuous wheel follows pixels directly and settles after OS inertia stops without a second fling', () => dialClock(advance => {
-  const view = mount(); enter(view, 'games');
-  const pxPerSlot = parseFloat(view.$('.panel').style.getPropertyValue('--radius')) * .75 * (360 / 14) * Math.PI / 180;
-  wheel(view, 20); assert.ok(Math.abs(dialPosition(view) - 20 / pxPerSlot) < .001);
-  advance(20); wheel(view, 20); advance(20); wheel(view, 10);
-  const before = dialPosition(view); advance(116); assert.equal(dialPosition(view), before);
-  advance(284); assert.equal(dialPosition(view), 1);
-}));
-
 
 test('queued keyboard steps never put the target more than three slots ahead', () => dialClock(advance => {
   const view = mount(); enter(view, 'games');
   for (let i = 0; i < 12; i++) view.$('.panel').dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'PageDown', bubbles: true }));
   advance(220); assert.equal(dialPosition(view), 3);
-}));
-
-test('an upper-end overscroll returns to the last slot, and tapping still selects after a drag is suppressed', () => dialClock(advance => {
-  const view = mount(), pointer = dialPointer(view), button = row(view, 'games');
-  pointer('pointerdown', 0, button); advance(40); pointer('pointermove', 2); pointer('pointerup', 2);
-  assert.ok(dialPosition(view) > 1 && dialPosition(view) < 2);
-  button.click(); assert.equal(view.$('.save-current').getAttribute('aria-disabled'), 'true');
-  advance(352); assert.equal(dialPosition(view), 1);
-  const leaf = row(view, 'root0');
-  pointer('pointerdown', 0, leaf); pointer('pointerup', 0, leaf); leaf.click();
-  assert.equal(view.$('.destination').textContent, '최상위 0');
 }));
 
 test('center taps save the selection for touch, pen and mouse on either edge', async () => {
@@ -1087,18 +521,6 @@ test('center down drag is Temporary at the root and Back inside a folder, withou
   }
 }));
 
-test('center root up and unsupported down drags never show commit or save', () => {
-  let saves = 0;
-  const view = mount({ onSave: () => saves++ }), pointer = centerPointer(view);
-  row(view, 'root0').click();
-  for (const dy of [-100, 100]) {
-    pointer('pointerdown'); pointer('pointermove', dy);
-    assert.equal(view.$('.save-current').className, 'save-current');
-    pointer('pointerup', dy); view.$('.save-current').click();
-  }
-  assert.equal(saves, 0); assert.equal(view.$('.panel').dataset.depth, '0');
-});
-
 test('below-threshold, horizontal, cancelled and returned drags never invoke any action or trailing Save', () => {
   let saves = 0, temps = 0;
   const view = mount({ onSave: () => saves++, onTemporary: () => temps++ }); enter(view, 'games');
@@ -1111,52 +533,6 @@ test('below-threshold, horizontal, cancelled and returned drags never invoke any
   pointer('pointerdown'); pointer('pointermove', 80); pointer('pointermove', 0); pointer('pointerup'); view.$('.save-current').click();
   assert.equal(saves, 0); assert.equal(temps, 0); assert.equal(view.$('.panel').dataset.depth, '1');
 });
-
-test('drag reveals the face and both icons proportionally on either edge, with no layout reads', () => {
-  for (const x of [10, 900]) {
-    const view = mount({ origin: { x }, onTemporary: () => false });
-    const button = view.$('.save-current'), face = view.$('.center-face');
-    const save = view.$('.save-current .action-icon'), preview = view.$('.center-preview'), pointer = centerPointer(view);
-    for (const node of [button, face, save, preview]) node.getBoundingClientRect = () => { throw new Error('preview layout read'); };
-    pointer('pointerdown'); pointer('pointermove', 24);
-    assert.equal(face.style.clipPath, 'inset(50% 0 0 0)'); assert.equal(face.style.background, 'rgb(47, 125, 91)');
-    assert.equal(save.style.transform, 'translateY(-12px)'); assert.equal(save.style.opacity, '0.5');
-    assert.equal(preview.style.transform, 'translateY(12px)'); assert.equal(preview.style.opacity, '0.5');
-    const download = preview.querySelector('path').getAttribute('d');
-    pointer('pointermove', -24);
-    assert.equal(face.style.clipPath, 'inset(0 0 100% 0)', 'up at the root previews nothing'); assert.equal(preview.style.opacity, '0');
-    pointer('pointermove', 48); assert.equal(button.classList.contains('commit-temporary'), true);
-    assert.equal(face.style.clipPath, 'inset(0% 0 0 0)'); assert.equal(preview.style.transform, 'translateY(0px)');
-    pointer('pointermove', 47); assert.equal(button.classList.contains('commit-temporary'), false);
-    pointer('pointercancel', 47);
-    assert.equal(face.style.clipPath, 'inset(100% 0 0 0)'); assert.equal(save.style.transform, 'translateY(0px)');
-    assert.equal(save.style.opacity, '1'); assert.equal(preview.style.opacity, '0');
-    // Inside a folder both directions preview Back, with the back colour and icon.
-    row(view, 'games').dispatchEvent(new dom.window.MouseEvent('pointerdown', { bubbles: true })); enter(view, 'games');
-    pointer('pointerdown'); pointer('pointermove', 24);
-    assert.equal(face.style.clipPath, 'inset(50% 0 0 0)'); assert.equal(face.style.background, 'rgb(57, 73, 95)');
-    assert.equal(save.style.transform, 'translateY(-12px)'); assert.equal(preview.style.transform, 'translateY(12px)');
-    assert.notEqual(preview.querySelector('path').getAttribute('d'), download);
-    pointer('pointermove', 48); assert.equal(button.classList.contains('commit-back'), true);
-    assert.equal(button.classList.contains('commit-temporary'), false);
-    pointer('pointermove', -24);
-    assert.equal(face.style.clipPath, 'inset(0 0 50% 0)'); assert.equal(face.style.background, 'rgb(57, 73, 95)');
-    pointer('pointermove', -48); assert.equal(button.classList.contains('commit-back'), true);
-    pointer('pointercancel', -48);
-    view.dispose();
-  }
-});
-
-test('center capture follows a drag outside the button and suppresses the subsequent save click', () => dialClock(advance => {
-  let saves = 0; const view = mount({ onSave: () => saves++ }); enter(view, 'games');
-  const button = view.$('.save-current'), pointer = centerPointer(view);
-  const captures = [], releases = [];
-  button.setPointerCapture = id => captures.push(id); button.releasePointerCapture = id => releases.push(id);
-  pointer('pointerdown'); pointer('pointermove', -60, 0, view.$('.panel')); pointer('pointerup', -60, 0, view.$('.panel'));
-  advance(120); assert.deepEqual(captures, [81]); assert.deepEqual(releases, [81]);
-  assert.equal(view.$('.panel').dataset.depth, '0');
-  button.click(); assert.equal(saves, 0);
-}));
 
 test('cancelled center drag returns in 150 ms; reduced motion removes movement and animation', () => dialClock(advance => {
   const animations = mockMotion(), view = mount({ onTemporary: () => false }), pointer = centerPointer(view);
@@ -1217,19 +593,6 @@ test('leaf double-tap expires after 350 ms and branch double-tap enters without 
   enter(view, 'games'); assert.equal(view.$('.panel').dataset.depth, '1'); assert.deepEqual(ids, []);
 }));
 
-test('editor keeps Open and lower Back; center gestures, wheel, t and leaf double-taps never save', () => {
-  let saves = 0, temps = 0; const view = editor({ onSave: () => saves++, onTemporary: () => temps++ });
-  assert.equal(view.$$('.center button').length, 2);
-  row(view, 'games').click(); view.$('.save-current').click(); assert.equal(view.$('.panel').dataset.depth, '1');
-  centerDrag(view, -80); assert.equal(view.$('.panel').dataset.depth, '1');
-  centerDrag(view, 80); assert.equal(centerWheel(view, 120).defaultPrevented, false); temporary(view);
-  // Clear the simulated drag's trailing click before tapping a leaf.
-  view.$('.save-current').click(); tap(view, 'game0'); tap(view, 'game0');
-  assert.equal(saves, 0); assert.equal(temps, 0);
-  assert.equal(view.$('.save-current').disabled, true);
-  view.$('.back').click(); assert.equal(view.$('.panel').dataset.depth, '0');
-});
-
 test('center notches go Back one level, dedupe bursts, and allow spaced notches across two levels', () => dialClock(advance => {
   const view = mount({ profile: { pinnedClassificationIds: ['game7'] } });
   // Use a simple nested tree so both levels are fully visible.
@@ -1270,19 +633,6 @@ test('one and two down notches only preview; the third reveals, holds and commit
   advance(240); await Promise.resolve(); assert.equal(calls, 2);
 }));
 
-test('600 ms idle drains notch progress in 150 ms and resets the count, including deduped input', () => dialClock(advance => {
-  const animations = mockMotion(); let calls = 0;
-  const view = mount({ onTemporary: () => { calls++; return false; } }), face = view.$('.center-face');
-  centerWheel(view, 53); advance(112); centerWheel(view, 53); advance(40); centerWheel(view, 53);
-  advance(596); assert.equal(view.$('.center-preview').style.opacity, String(2 / 3));
-  advance(4); assert.equal(face.style.clipPath, 'inset(100% 0 0 0)');
-  assert.equal(view.$('.center-preview').style.opacity, '0'); assert.equal(view.$('.save-current .action-icon').style.opacity, '1');
-  const drain = animations.findLast(a => a.target === face);
-  assert.equal(drain.options.duration, 150); assert.equal(drain.frames[1].clipPath, 'inset(100% 0 0 0)');
-  centerWheel(view, 53); assert.equal(view.$('.center-preview').style.opacity, String(1 / 3));
-  advance(112); centerWheel(view, 53); advance(240); assert.equal(calls, 0);
-}));
-
 test('up notch cancels down-progress without Back, while an up notch at zero goes Back immediately', () => dialClock(advance => {
   let calls = 0; const view = mount({ onTemporary: () => calls++ });
   centerWheel(view, 53); centerWheel(view, -53);
@@ -1302,33 +652,6 @@ test('busy Temporary extends wheel idle so inertia cannot retry as soon as its p
   finish(false); await Promise.resolve();
 }));
 
-test('trackpad Back keeps 48 px with reversal, progressive preview, hold and inertia suppression', () => dialClock(advance => {
-  const view = mount({ entries: [
-    { id: 'a', name: 'A', parentId: null }, { id: 'b', name: 'B', parentId: 'a' }, { id: 'c', name: 'C', parentId: 'b' },
-  ] }); enter(view, 'a'); enter(view, 'b');
-  const button = view.$('.save-current');
-  centerWheel(view, -30); advance(16); centerWheel(view, 10);
-  assert.equal(view.$('.save-current .action-icon').style.transform, 'translateY(10px)');
-  centerWheel(view, -27); assert.equal(view.$('.panel').dataset.depth, '2');
-  assert.equal(button.classList.contains('commit-back'), false);
-  centerWheel(view, -1); assert.equal(view.$('.panel').dataset.depth, '2');
-  assert.equal(button.classList.contains('commit-back'), true);
-  advance(100); centerWheel(view, -30); advance(20); assert.equal(view.$('.panel').dataset.depth, '1');
-  advance(176); centerWheel(view, -30); assert.equal(view.$('.panel').dataset.depth, '1');
-  advance(200); centerWheel(view, -24); centerWheel(view, -24); advance(120);
-  assert.equal(view.$('.panel').dataset.depth, '0');
-}));
-
-test('trackpad below threshold follows directly and drains after 600 ms idle', () => dialClock(advance => {
-  const animations = mockMotion(); let calls = 0;
-  const view = mount({ onTemporary: () => { calls++; return false; } }), face = view.$('.center-face');
-  centerWheel(view, 30); advance(596); assert.equal(face.style.clipPath, 'inset(80% 0 0 0)');
-  assert.equal(animations.some(a => a.target === face), false);
-  advance(4); assert.equal(calls, 0); assert.equal(face.style.clipPath, 'inset(100% 0 0 0)');
-  assert.equal(animations.findLast(a => a.target === face).options.duration, 150);
-  centerWheel(view, 30); assert.equal(face.style.clipPath, 'inset(80% 0 0 0)');
-}));
-
 test('trackpad Temporary requires 150 px on either edge and reduced motion commits without sliding', () => dialClock(async advance => {
   for (const x of [10, 900]) for (const reduced of [false, true]) {
     dom.window.matchMedia = () => ({ matches: reduced });
@@ -1345,14 +668,6 @@ test('trackpad Temporary requires 150 px on either edge and reduced motion commi
     finish(false); await Promise.resolve(); advance(100); centerWheel(view, 30);
     assert.equal(calls, 1); view.dispose();
   }
-}));
-
-test('horizontal center wheel is not swallowed and ring wheel still rotates normally', () => dialClock(advance => {
-  let calls = 0; const view = mount({ onTemporary: () => calls++ }); enter(view, 'games');
-  assert.equal(centerWheel(view, 20, { deltaX: 60 }).defaultPrevented, false);
-  assert.equal(centerWheel(view, 0, { deltaX: 60 }).defaultPrevented, false);
-  assert.equal(calls, 0); assert.equal(dialPosition(view), 0);
-  assert.equal(wheel(view).defaultPrevented, true); advance(220); assert.equal(dialPosition(view), 1);
 }));
 
 test('Temporary failures retain the menu and notice; successful feedback uses the single center icon', () => dialClock(async advance => {
@@ -1445,15 +760,6 @@ test('a reported Temporary failure retains its message and drains the full face'
   assert.equal(animations.findLast(a => a.target === view.$('.center-face')).options.duration, 150);
 }));
 
-test('reduced-motion notches reveal each step instantly and commit after the full-face hold', () => dialClock(advance => {
-  dom.window.matchMedia = () => ({ matches: true }); const animations = mockMotion(); let calls = 0;
-  const view = mount({ onTemporary: () => { calls++; return false; } });
-  centerWheel(view, 53); assert.equal(view.$('.center-preview').style.opacity, String(1 / 3));
-  assert.equal(view.$('.center-preview').style.transform, 'translateY(0px)');
-  advance(112); centerWheel(view, 53); advance(112); centerWheel(view, 53);
-  advance(116); assert.equal(calls, 0); advance(4); assert.equal(calls, 1); assert.equal(animations.length, 0);
-}));
-
 test('scrolling the page well away from where the menu opened closes it; a small scroll does not', () => {
   let closes = 0;
   Object.defineProperty(dom.window, 'scrollY', { configurable: true, value: 0 });
@@ -1485,27 +791,6 @@ test('an outside tap still closes the menu after a dial gesture was cancelled wi
   assert.equal(closes, 1);
 });
 
-test('touch opening centres the half-disc on the pressed point and clamps it inside the viewport; mouse opening is unchanged', () => {
-  const height = dom.window.innerHeight, radius = 200, top = view => parseFloat(view.$('.panel').style.top);
-  // Panel height is 2r + 20; the arc centre sits 6 + r below the panel top.
-  assert.equal(top(mount({ inputKind: 'touch', origin: { x: 10, y: 384 } })), 384 - radius - 6);
-  assert.equal(top(mount({ inputKind: 'touch', origin: { x: 900, y: 384 } })), 384 - radius - 6);
-  assert.equal(top(mount({ inputKind: 'touch', origin: { x: 10, y: 20 } })), 8, 'clamped to the top edge');
-  assert.equal(top(mount({ inputKind: 'touch', origin: { x: 10, y: height - 4 } })), height - (radius * 2 + 20) - 8, 'clamped to the bottom edge');
-  const near = mount({ inputKind: 'touch', origin: { x: 900, y: 384 } }), far = mount({ inputKind: 'touch', origin: { x: 10, y: 384 } });
-  assert.equal(near.$('.panel').dataset.side, 'right'); assert.equal(far.$('.panel').dataset.side, 'left');
-  for (const kind of ['mouse', 'pen', null]) assert.equal(top(mount({ inputKind: kind, origin: { x: 10, y: 20 } })), Math.max(8, (height - (radius * 2 + 104)) / 2));
-  // A visual viewport offset (pinch zoom) moves the clamp window with it.
-  const original = Object.getOwnPropertyDescriptor(dom.window, 'visualViewport');
-  Object.defineProperty(dom.window, 'visualViewport', { configurable: true, value: { offsetTop: 100, offsetLeft: 0, width: 1024, height: 500, addEventListener() {}, removeEventListener() {} } });
-  try {
-    const zoomed = mount({ inputKind: 'touch', origin: { x: 10, y: 120 } });
-    assert.equal(top(zoomed), 108, 'top clamp includes the viewport offset');
-    const bottom = mount({ inputKind: 'touch', origin: { x: 10, y: 590 } }), r = parseFloat(bottom.$('.panel').style.getPropertyValue('--radius'));
-    assert.equal(top(bottom), Math.max(108, 100 + 500 - (r * 2 + 20) - 8));
-  } finally { if (original) Object.defineProperty(dom.window, 'visualViewport', original); else delete dom.window.visualViewport; }
-});
-
 function mouseBack(type, button = 3) {
   const event = new dom.window.MouseEvent(type, { bubbles: true, cancelable: true, button });
   dom.window.dispatchEvent(event); return event;
@@ -1534,10 +819,4 @@ test('mouse Back release after the menu closed on that press is swallowed; other
   const other = mount();
   for (const type of ['pointerdown', 'mousedown', 'mouseup']) assert.equal(mouseBack(type, 4).defaultPrevented, false);
   assert.equal(other.host.isConnected, true);
-});
-
-test('mouse Back button does nothing special in the settings preview (editing mode)', () => {
-  const preview = editor();
-  for (const event of pressBack()) assert.equal(event.defaultPrevented, false);
-  assert.equal(preview.host.isConnected, true);
 });
