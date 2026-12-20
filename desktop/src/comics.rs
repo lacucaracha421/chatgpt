@@ -18,6 +18,8 @@ mod detail;
 mod reader;
 #[cfg(feature = "home-account")]
 mod somi;
+#[cfg(feature = "home-account")]
+pub(crate) mod updates;
 type Ticket = Arc<AtomicBool>;
 type Request = (
     Media,
@@ -581,7 +583,7 @@ fn bind_catalog(
     let ui = app.global::<Comics>();
     let weak = app.as_weak();
     let data = state.clone();
-    let lookup = Arc::new(Mutex::new(comics::Suggestions::default()));
+    let lookup = Arc::new(Mutex::new((0, comics::Suggestions::default())));
     let path = root.clone();
     ui.on_suggest(move |term| {
         let app = weak.unwrap();
@@ -600,16 +602,21 @@ fn bind_catalog(
         s.suggesting = ticket.clone();
         let path = path.clone();
         let lookup = lookup.clone();
+        let revision = ui.get_catalog_revision();
         let weak = app.as_weak();
         std::thread::spawn(move || {
             let mut lookup = lookup.lock().unwrap();
             if ticket.load(Ordering::Relaxed) {
                 return;
             }
-            let rows = lookup.search(path.as_deref(), term.trim());
+            if lookup.0 != revision {
+                *lookup = (revision, comics::Suggestions::default());
+            }
+            let rows = lookup.1.search(path.as_deref(), term.trim());
             let _ = weak.upgrade_in_event_loop(move |app| {
                 let ui = app.global::<Comics>();
-                if ticket.load(Ordering::Relaxed) || ui.get_text() != term || ui.get_selected() >= 0
+                if ticket.load(Ordering::Relaxed) || ui.get_catalog_revision() != revision
+                    || ui.get_text() != term || ui.get_selected() >= 0
                 {
                     return;
                 }

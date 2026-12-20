@@ -154,6 +154,13 @@ catalog edition using the desktop bookmark transaction and outbox. The
 flag is independent of asset editing. The optional PC sync session below
 drains the outbox. Library checks never enable edits.
 
+In an interactive library with `--edit-manga`, the PC checks the installed
+catalog's automatic update schedule at startup and once a minute. It uses
+the configured server and saved credentials. **한·일 갱신** beside catalog
+search requests both Korean and Japanese immediately, regardless of the
+selected language or automatic schedule. Hover over the button to see the
+last result in this session. Reading continues while updates run.
+
 Open a catalog or local title and choose 읽기 or press Enter. The catalog
 reader uses existing page files first, then the desktop resolver and its
 configured source. Fetched pages and manifests stay in memory. 로컬 lists

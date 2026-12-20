@@ -10,6 +10,11 @@ export global Comics {
     in-out property <[ComicLink]> suggestions;
     in-out property <int> pages;
     in-out property <bool> editable;
+    in-out property <bool> update-busy;
+    in-out property <string> update-result;
+    in-out property <bool> show-result;
+    in-out property <int> catalog-revision;
+    callback update-catalog(bool);
     in-out property <bool> saving;
     in-out property <bool> dirty;
     in-out property <bool> fetching;
@@ -320,6 +325,8 @@ component ComicFace inherits Rectangle {
 
 export component MangaBrowser inherits Rectangle {
     progress := BusyDelay { active: Comics.loading; }
+    private property <bool> can-update: Comics.catalog && Comics.editable;
+    update-progress := BusyDelay {active:Comics.update-busy;}
     login-progress := BusyDelay { active: Comics.board-busy; }
     in property <bool> reduced-motion;
     in property <bool> compact;
@@ -440,7 +447,7 @@ export component MangaBrowser inherits Rectangle {
         WindowMoveArea {width:parent.width - 116px;}
         Text {x:20px;width:102px;text:Comics.source >= 3 ? "북마크" : Comics.source == 1 ? "소미" : Comics.source == 2 ? "로컬" : "카탈로그";font-weight:650;font-size:Graphite.heading;color:Graphite.ink;vertical-alignment:center;}
         search := Rectangle {
-            x:112px; width:min(470px,parent.width - 250px);height:32px;background:Graphite.surface;border-radius:Graphite.control-radius;
+            x:112px; width:min(470px,parent.width - (root.can-update ? 364px : 250px));height:32px;background:Graphite.surface;border-radius:Graphite.control-radius;
             border-color:field.has-focus ? Graphite.border-hover : Graphite.border;border-width:1px;
             Path {x:10px; width:15px; height:15px; viewbox-width:16; viewbox-height:16; stroke:Graphite.muted;stroke-width:1.2px;fill:transparent;commands:"M11 11L15 15M12 7A5 5 0 1 1 2 7A5 5 0 1 1 12 7";}
             if Comics.text == "": Text {x:34px; text:Comics.board ? "제목 또는 작성자 검색" : Comics.source == 2 ? "제목 또는 작가 검색" : Comics.japanese ? "제목 또는 일본어 태그 검색" : "제목 또는 한국어 태그 검색";font-size:Graphite.label;color:Graphite.muted;vertical-alignment:center;}
@@ -451,6 +458,14 @@ export component MangaBrowser inherits Rectangle {
                 key-pressed(e)=>{root.key(e)}
             }
             if Comics.text != "": Action {x:parent.width - 31px; width:27px;height:26px; icon:"M4 4L12 12M12 4L4 12";icon-only:true;label:"검색어 지우기";trigger=>{Comics.text="";if Comics.source == 0 && Comics.filter == "" {Comics.sort=1;}Comics.load(0);root.focus-grid();}}
+        }
+        refresh := Action {
+            visible:root.can-update;
+            x:parent.width - 232px;width:110px;height:Graphite.tool-height;
+            label:update-progress.shown && Comics.update-busy ? "갱신 중…" : "한·일 갱신";
+            icon:"M14 6A6 6 0 0 0 3 4L2 6M2 2V6H6 M2 10A6 6 0 0 0 13 12L14 10 M14 14V10H10";
+            busy:Comics.update-busy;
+            trigger=>{root.focus-grid();Comics.update-catalog(true);}
         }
         for name[i] in ["창 최소화",root.expanded ? "이전 크기로" : "창 최대화","창 닫기"]: Action {
             x:root.width - 108px + i * 36px; width:36px; height:Graphite.tool-height;
@@ -635,6 +650,21 @@ export component MangaBrowser inherits Rectangle {
             Text {x:parent.width - 72px;width:62px;horizontal-alignment:right;vertical-alignment:center;text:entry.count;color:Graphite.muted;font-size:Graphite.meta;}
             trigger=>{root.pick(i);}
         }
+    }
+    if root.can-update && Comics.notice=="" && Comics.selected<0 && !root.suggesting
+        && (Comics.show-result || refresh.highlighted): Rectangle {
+        x:refresh.highlighted ? refresh.x + refresh.width - self.width : (parent.width - self.width)/2;
+        y:refresh.highlighted ? 45px : parent.height - (root.paged ? 108px : 62px);
+        height:46px;width:min(parent.width - 160px,Comics.update-result=="" ? 340px : 460px);
+        background:Graphite.raised;border-radius:Graphite.control-radius;
+        border-color:Graphite.border-hover;border-width:1px;
+        result := Text {
+            x:12px;width:parent.width - 24px;horizontal-alignment:center;vertical-alignment:center;
+            color:Graphite.ink;font-size:Graphite.label;wrap:word-wrap;
+            text:Comics.update-busy && update-progress.shown ? "한국어·일본어 카탈로그 갱신 중…"
+                : Comics.update-result!="" ? Comics.update-result : "한국어·일본어 카탈로그를 함께 갱신합니다.";
+        }
+        TouchArea {clicked=>{Comics.show-result=false;}}
     }
     if Comics.notice != "" && Comics.page < 0: Rectangle {
         y:parent.height - 58px;height:38px;width:320px;background:Graphite.surface;border-radius:Graphite.control-radius;

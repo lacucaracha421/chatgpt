@@ -403,6 +403,9 @@ pub fn attach(
         let get = library.clone();
         crate::performers::attach(app, library.root.clone(), move || (get.writer)());
         crate::work_editor::attach(app, library.clone());
+        if library.root.is_some() && app.global::<crate::Comics>().get_editable() {
+            crate::comics::updates::attach(app, library.clone());
+        }
         let edits = library.clone();
         let weak = app.as_weak();
         app.global::<crate::Comics>().on_persist(move |key, saved| {

@@ -714,6 +714,16 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert_eq!(comics.get_rows().row_count(), 60);
         delay(150).await;
         capture(app, &folder.join("catalog.jpg"));
+        // Exercise the editable toolbar on synthetic data, without a network worker.
+        let requested = std::rc::Rc::new(std::cell::Cell::new(false));
+        let clicked = requested.clone();
+        comics.on_update_catalog(move |manual| clicked.set(manual));
+        comics.set_editable(true);
+        click(app, app.get_view_width() - 178., 25., Left);
+        assert!(requested.get());
+        assert_eq!(comics.get_list_page(), 1);
+        capture(app, &folder.join("catalog-refresh.jpg"));
+        comics.set_editable(false);
         key(Key::PageDown);
         wait("last manga page", || {
             comics.get_list_page() == 2
