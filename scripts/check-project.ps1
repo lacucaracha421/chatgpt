@@ -2,7 +2,7 @@
 # Windows counterpart of check-project.sh. Omit -Suite for the full check.
 [CmdletBinding()]
 param(
-    [ValidateSet('pc-vitest','tablet-vitest','pc-tsc','tablet-tsc','rust','server','perf','collector')]
+    [ValidateSet('ui-copy','pc-vitest','tablet-vitest','pc-tsc','tablet-tsc','rust','server','perf','collector')]
     [string[]]$Suite
 )
 $ErrorActionPreference = 'Stop'
@@ -55,6 +55,7 @@ function Invoke-LakomicsCheck([string]$Name, [string]$Directory, [string]$Progra
 }
 
 $env:CARGO_BUILD_JOBS ??= '2'
+Invoke-LakomicsCheck ui-copy $root node @('desktop/check-ui-copy.mjs')
 # Resolve npm through cmd only for fixed npm package scripts.
 Invoke-LakomicsCheck pc-vitest $app $env:ComSpec @('/d','/c','npm.cmd','test','--','--maxWorkers=2')
 Invoke-LakomicsCheck tablet-vitest $app $env:ComSpec @('/d','/c','npm.cmd','run','mobile:test','--','--maxWorkers=2')

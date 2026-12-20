@@ -28,6 +28,7 @@ run_check() {
     rows+=("$(printf '%-20s %-10s %6ss' "$label" "$status" "$((SECONDS - begin))")")
 }
 
+run_check 'PC UI copy' "$repo_root" ui-copy node desktop/check-ui-copy.mjs
 run_check 'PC Vitest' "$app_dir" pc-vitest npm test -- --maxWorkers=2
 run_check 'Tablet Vitest' "$app_dir" tablet-vitest npm run mobile:test -- --maxWorkers=2
 run_check 'PC TypeScript' "$app_dir" pc-tsc ./node_modules/.bin/tsc --noEmit

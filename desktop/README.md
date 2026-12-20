@@ -8,15 +8,24 @@ The gallery has its own Cargo package. The window starts at 1280 × 800 and can 
 ## Choose a focused check
 
 For changes confined to this gallery, run the affected checks once.
-The repository suite does not build or exercise this Cargo package.
+The repository suite checks Korean copy but does not build or run this Cargo package.
 
 | Change | Check |
 | --- | --- |
+| Korean UI text | `node check-ui-copy.mjs` from this directory |
 | Layout or styling | Inspect the affected view |
 | Wheel motion or continuous gallery paging | `--scroll-bench` with a fresh output directory |
 | Home, gallery, inspector, search or navigation | `--desktop-check` with generated media |
 | Keyboard composition, title editing, asset management or playback | `--pc-check` with generated media |
 | Catalog queries, eligibility or real file reads | `--library-check` on an authorized library |
+
+The [copy check](check-ui-copy.mjs) flags conversational endings and retired
+terms in quoted Korean strings in the PC client, its local crates and the
+shared Home editor. Use short state labels, action verbs on buttons and
+written sentences for longer explanations. Follow the [shared vocabulary](../DESIGN.md).
+Review composed text in context, especially warnings and destructive actions.
+Use [BusyDelay](src/busy.slint) for transient progress text. Keep action
+guards on the actual operation state so a delayed label never delays input.
 
 Rebuild the native binary once when required. Reuse existing fixtures and
 results for unchanged behavior. Run the full project check when shared code
@@ -829,10 +838,13 @@ Cycle between images to choose people. Shared images require a person
 selection. Taken regions are unavailable.
 
 For new images, see [active classification](../docs/agents/character-folders.md#active-classification).
-In 정리함, the remaining count in a review is photos. Choose a name above
-the image to switch the selected candidate and its reference pictures.
+The confirmation overview counts candidates. 추가 후보 expands the lower
+priority suggestions. In 자동 분류 확인, the remaining count is photos.
+Choose a name above the image to switch candidates and reference pictures.
 Use A/D for rejected/accepted, W for an incorrect detected region and X to
-exclude. S holds the remaining candidates on this photo for this pass.
+exclude. When a move warning appears, both D and the available W action
+move the photo into the series. Z cannot undo that move. S skips all
+remaining candidates on the photo for this pass without saving a decision.
 The next candidate on the same photo needs no Enter. Enter switches
 to a suggested new scope or closes the final review summary.
 판정 기록 revisits decisions from the open review session.
