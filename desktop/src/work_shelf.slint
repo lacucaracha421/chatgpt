@@ -442,7 +442,7 @@ export component WorkShelf inherits Rectangle {
             }
         }
         if root.compact: Rectangle {
-            x: 12px; width: min(282px, root.width - (root.category == 4 || root.editable ? 350px : 274px) - root.modes-width); height: 34px;
+            x: 12px; width: min(282px, root.width - (root.category == 4 && root.editable && Av.available ? 430px : root.category == 4 || root.editable ? 350px : 274px) - root.modes-width); height: 34px;
             private property <length> step: (self.width - 2px) / root.categories.length;
             SegmentTrack { width: parent.width; }
             for kind[i] in root.categories: Action {
@@ -452,8 +452,8 @@ export component WorkShelf inherits Rectangle {
                 shortcut(e) => { root.shortcut(e) }
             }
         }
-        if root.editable && root.category != 4 && !root.showcase: Action {
-            x: root.width - root.modes-width - 329px; width: 72px; height: Graphite.tool-height;
+        if root.editable && !root.showcase: Action {
+            x: root.width - root.modes-width - (root.category == 4 && Av.available ? 409px : 329px); width: 72px; height: Graphite.tool-height;
             label: "추가"; enabled: !root.loading && !root.failed;
             icon: "M8 2V14 M2 8H14";
             trigger => { root.close-menu(); root.add(); }

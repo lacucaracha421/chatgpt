@@ -2495,7 +2495,7 @@ export component Trial inherits Window {
             }
         }
         editable: WorkEdit.available && root.allow-asset-edit && !root.private-mode;
-        add => {WorkEdit.act("new",root.work-category==1 ? "manga" : root.work-category==2 ? "game" : "movie");}
+        add => {WorkEdit.act("new",root.work-category==1 ? "manga" : root.work-category==2 ? "game" : root.work-category==4 ? "av" : "movie");}
         visible: root.works-open && !root.private-mode;
         x: sidebar.width; y: 0px; width: parent.width - self.x; height: parent.height;
         compact: sidebar.collapsed; sections:root.work-sections;

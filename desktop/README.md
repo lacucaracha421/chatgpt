@@ -486,6 +486,9 @@ enabled. Browse unlinked works, missing volume ranges and exclusions.
 Choose a work to edit its query and select series for connection. Excluding
 a work preserves its volume range. Choose 다시 점검 in 제외 to restore it.
 
+On the AV shelf, 추가 registers a title and optional note without searching
+an external provider. 배우 stays available beside it.
+
 Open 내 기록 in an existing work to update the play, viewing or collecting
 status. A game can also record its owned device separately from the release
 platforms. Choose 미입력 to clear either field. Each click saves one field.

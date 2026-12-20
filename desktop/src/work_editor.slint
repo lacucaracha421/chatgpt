@@ -73,13 +73,13 @@ component Registration inherits Rectangle {
         label:WorkEdit.suggesting ? "검색 중…" : "다시 검색";enabled:root.ready && WorkEdit.draft-name!="";busy:WorkEdit.suggesting;
         trigger=>{WorkEdit.act("suggest","");}
     }
-    Label {x:0px;y:88px;height:32px;width:parent.width - 160px;text:"추천 연결";font-weight:600;}
-    Action {
+    if WorkEdit.items.length>0: Label {x:0px;y:88px;height:32px;width:parent.width - 160px;text:"추천 연결";font-weight:600;}
+    if WorkEdit.items.length>0: Action {
         x:parent.width - 132px;y:88px;height:30px;width:132px;
         label:WorkEdit.manual ? "자동 검색 켜기" : "연결 없이 입력";enabled:root.ready;
         trigger=>{WorkEdit.act("manual","");}
     }
-    if WorkEdit.manual: Label {x:0px;y:132px;height:36px;text:"외부 검색 꺼짐";color:Graphite.muted;}
+    if WorkEdit.manual && WorkEdit.items.length>0: Label {x:0px;y:132px;height:36px;text:"외부 검색 꺼짐";color:Graphite.muted;}
     if !WorkEdit.manual: Rectangle {
         x:0px;y:126px;width:parent.width;height:root.slot-height * WorkEdit.items.length;
         for f[i] in WorkEdit.items: Rectangle {
@@ -103,7 +103,7 @@ component Registration inherits Rectangle {
         }
     }
     note := Rectangle {
-        y:WorkEdit.manual ? 186px : 136px + root.slot-height * WorkEdit.items.length;
+        y:WorkEdit.items.length==0 ? 94px : WorkEdit.manual ? 186px : 136px + root.slot-height * WorkEdit.items.length;
         height:min(92px,max(36px,parent.height - self.y));width:parent.width;
         border-radius:Graphite.control-radius;background:Graphite.surface;border-width:1px;
         border-color:memo.has-focus ? Graphite.focus : Graphite.strong;clip:true;
@@ -350,7 +350,7 @@ export component WorkEditor inherits FocusScope {
                 trigger=>{WorkEdit.act("tab",t.key);}
             }
         }
-        if root.creating: Action {
+        if root.creating && WorkEdit.items.length>0: Action {
             x:parent.width - 158px;y:14px;width:94px;height:36px;label:"API 설정";
             enabled:!WorkEdit.busy && !WorkEdit.discard && !WorkEdit.suggesting;
             trigger=>{WorkEdit.act("pick","keys");}

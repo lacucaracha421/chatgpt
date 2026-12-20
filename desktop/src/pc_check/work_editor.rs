@@ -307,6 +307,35 @@ pub(super) async fn work_editor_check(app: &Trial, folder: &std::path::Path) {
     crate::work_editor::check_kakao_selection(app);
     println!("Kakao review buckets, search handoff, dismissal and restore passed");
     crate::work_editor::check_favorites(app, folder).await;
+    app.invoke_show_works();
+    app.invoke_choose_works(4);
+    wait_for(app, "AV shelf", || !app.get_works_loading()).await;
+    crate::desktop_check::click(app, 812., 26., Left);
+    assert!(ui.get_opened() && ui.get_registering() && ui.get_manual());
+    assert_eq!(ui.get_items().row_count(), 0);
+    ui.set_draft_name("유리 온실".into());
+    ui.set_draft_note("자료 정리".into());
+    act("typed", "");
+    assert!(!ui.get_suggesting());
+    capture(app, &folder.join("av-new.jpg"));
+    act("submit", "");
+    wait_for(app, "manual AV registration", || !ui.get_busy()).await;
+    assert_eq!(ui.get_page(), "info", "{}", ui.get_notice());
+    act("close", "");
+    wait_for(app, "AV shelf refreshed", || {
+        !app.get_works_loading() && app.get_work_rows().iter().any(|w| w.title == "유리 온실")
+    })
+    .await;
+    let av_id:String=db.query_row("SELECT id FROM collections WHERE name='유리 온실' AND type='av' AND description='자료 정리'",[],|r|r.get(0)).unwrap();
+    act("open", &av_id);
+    wait_for(app, "manual AV reopening", || !ui.get_busy()).await;
+    assert!(ui
+        .get_items()
+        .iter()
+        .any(|r| r.key == "description" && r.value == "자료 정리"));
+    act("close", "");
+    app.invoke_navigate_back();
+    println!("AV-only manual registration and reopening passed");
     println!(
         "Collection create, edit, context menu, connection picker and membership round trip passed"
     );

@@ -477,10 +477,10 @@ impl State {
             }
             self.work = json!({"type":arg});
             ui.set_registering(true);
-            ui.set_manual(false);
+            ui.set_manual(arg == "av");
             ui.set_draft_name("".into());
             ui.set_draft_note("".into());
-            self.setup.reset(arg, "", false);
+            self.setup.reset(arg, "", ui.get_manual());
             self.draft(&ui);
             return Ok(None);
         }

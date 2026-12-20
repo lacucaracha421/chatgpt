@@ -15,6 +15,7 @@ struct Slot {
 }
 fn sources(kind: &str) -> &'static [&'static str] {
     match kind {
+        "av" => &[],
         "game" => &["igdb"],
         "movie" => &["tmdb"],
         _ => &["mangadex", "kakao"],
@@ -360,6 +361,11 @@ impl Setup {
             }
             rows.push(item);
         }
+        if self.slots.is_empty() {
+            show(ui, "new", "직접 등록", "등록", rows);
+            ui.set_notice("외부 검색 없이 작품명과 메모만 등록합니다.".into());
+            return;
+        }
         let primary = if selected > 0 {
             "등록"
         } else if !ui.get_draft_name().trim().is_empty() && !ui.get_suggesting() {
@@ -388,6 +394,7 @@ impl State {
         ui.set_tabs(Default::default());
         ui.set_title(
             match self.kind() {
+                "av" => "새 AV 작품",
                 "game" => "새 게임",
                 "movie" => "새 영화·시리즈",
                 _ => "새 만화",
