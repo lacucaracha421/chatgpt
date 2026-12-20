@@ -1,7 +1,10 @@
 use super::*;
+mod favorites;
+pub(crate) use favorites::check_favorites;
 
 #[derive(Default)]
 pub(super) struct Links {
+    index: Option<favorites::Index>,
     asset: String,
     query: String,
     offset: usize,
@@ -129,6 +132,10 @@ impl Links {
         "미등록 캐릭터".into()
     }
     fn favorites(&self, ui: &WorkEdit, id: &str) {
+        if let Some(index) = &self.index {
+            index.draw(ui, &self.data);
+            return;
+        }
         let mut rows = vec![
             row("manual", "직접 등록", "이 작품의 최애 캐릭터 추가"),
             row("choose", "에셋 캐릭터에서 선택", "기존 캐릭터와 연결"),
@@ -172,7 +179,7 @@ impl Links {
             }
             let id = text(&t["id"]);
             let exists = find(&self.data["doc"]["entries"], "characterId", id).is_some();
-            if exists && !self.target.is_empty() {
+            if exists && (!self.target.is_empty() || self.index.is_some()) {
                 continue;
             }
             rows.push(row(&format!("target:{id}"), name, series));
@@ -336,6 +343,16 @@ impl Links {
     }
 }
 impl State {
+    pub(super) fn favorite_index(&mut self, ui: &WorkEdit) -> Next {
+        self.links.index = Some(Default::default());
+        self.tab = "favorites".into();
+        ui.set_title("최애 캐릭터".into());
+        ui.set_tabs(Default::default());
+        self.links_open(ui)
+    }
+    pub(super) fn browsing_favorites(&self) -> bool {
+        self.links.index.is_some()
+    }
     pub(super) fn asset_picker(&mut self, ui: &WorkEdit, arg: &str) -> Next {
         if arg.is_empty() {
             return Err("에셋 선택 필요");
@@ -433,6 +450,32 @@ impl State {
             };
         }
         let (action, key) = arg.split_once(':').unwrap_or((arg, ""));
+        if ui.get_page() == "favorite-grid" {
+            let index = l.index.as_mut().ok_or("최애 목록 확인 필요")?;
+            match action {
+                "scope" | "series" => {
+                    if action == "scope" {
+                        index.scope = key.into();
+                        index.series.clear();
+                    } else {
+                        index.series = key.into();
+                    }
+                    index.draw(ui, &l.data);
+                    return Ok(None);
+                }
+                "first" | "prev" | "next" | "last" => {
+                    return l.reorder(
+                        ui,
+                        action,
+                        key.strip_prefix("favorite:").unwrap_or_default(),
+                    )
+                }
+                "manual" | "favorite" | "choose" => {
+                    ui.set_tabs(model(vec![row("favorites", "최애 목록", "")]))
+                }
+                _ => return Ok(None),
+            }
+        }
         match action {
             "media" if l.asset.is_empty() => {
                 l.media = key.into();
@@ -497,6 +540,8 @@ impl State {
                 let mut commands = vec![];
                 if !l.target.is_empty() {
                     commands.push(json!({"op":"link","id":l.target,"characterId":key}));
+                } else if l.index.is_some() {
+                    commands.push(json!({"op":"add","ids":[key]}));
                 } else {
                     let mut works =
                         if let Some(f) = find(&l.data["doc"]["entries"], "characterId", key) {
@@ -522,7 +567,9 @@ impl State {
                     vec![row(
                         "",
                         name,
-                        if l.target.is_empty() {
+                        if l.target.is_empty() && l.index.is_some() {
+                            "최애 캐릭터로 등록합니다."
+                        } else if l.target.is_empty() {
                             "이 작품의 최애 캐릭터로 등록합니다."
                         } else {
                             "직접 등록한 최애 캐릭터와 연결합니다."

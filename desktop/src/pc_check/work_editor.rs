@@ -306,6 +306,7 @@ pub(super) async fn work_editor_check(app: &Trial, folder: &std::path::Path) {
         |r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?,r.get::<_,bool>(2)?))).unwrap(),(4,7,true));
     crate::work_editor::check_kakao_selection(app);
     println!("Kakao review buckets, search handoff, dismissal and restore passed");
+    crate::work_editor::check_favorites(app, folder).await;
     println!(
         "Collection create, edit, context menu, connection picker and membership round trip passed"
     );

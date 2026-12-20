@@ -3,6 +3,7 @@ mod books;
 mod kakao;
 pub(crate) use kakao::check_kakao_selection;
 mod links;
+pub(crate) use links::check_favorites;
 mod media;
 mod providers;
 pub(crate) use providers::setup::check_suggestions;
@@ -386,7 +387,7 @@ impl State {
         }
         if op == "close"
             || op == "privacy"
-            || op == "back" && self.trash_only
+            || op == "back" && (self.trash_only || page == "favorite-grid")
             || op == "back"
                 && ui.get_docked()
                 && matches!(
@@ -477,6 +478,15 @@ impl State {
             self.setup.reset(arg, "", false);
             self.draft(&ui);
             return Ok(None);
+        }
+        if op == "favorite-index" {
+            *self = Self::default();
+            ui.set_opened(true);
+            ui.set_docked(false);
+            return self.favorite_index(&ui);
+        }
+        if self.browsing_favorites() && (op == "back" || op == "tab") {
+            return self.link_back(&ui);
         }
         if op == "back" && page == "art" {
             self.providers.preview(&ui, self.id().is_empty());
@@ -759,8 +769,8 @@ impl Session {
                     return;
                 }
                 let next = res.and_then(|v| session.state.borrow_mut().result(&ui, op, v));
-                if op == "links" && next.is_ok() {
-                    session.preview.thumbs(&app, &session.library);
+                if matches!(op, "links" | "favorites" | "favorite-change") && next.is_ok() {
+                    session.preview.thumbs(&app, session.library.root.clone());
                 }
                 session.run(&app, next);
             },
@@ -787,6 +797,7 @@ pub(crate) fn attach(app: &Trial, library: Rc<Library>) {
                 || !app.get_allow_asset_edit()
                 || app.get_safe_only()
                     && (op == "asset"
+                        || op == "favorite-index"
                         || matches!(op.as_str(), "tab" | "inspect")
                             && matches!(arg.as_str(), "assets" | "favorites")))
         {
@@ -823,8 +834,10 @@ pub(crate) fn attach(app: &Trial, library: Rc<Library>) {
                 session.preview.open(&app, &session.library, id.to_owned());
             }
         }
-        if op == "back" && ui.get_page() == "assets" {
-            session.preview.thumbs(&app, &session.library);
+        if op == "back" && ui.get_page() == "assets"
+            || ui.get_page() == "favorite-grid" && ui.get_opened() && matches!(&next, Ok(None))
+        {
+            session.preview.thumbs(&app, session.library.root.clone());
         }
         session.run(&app, next);
     });

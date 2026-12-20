@@ -465,6 +465,12 @@ match a half-star score exactly, select 미평가 for unrated works, or choose
 전체 to clear the filter. The view settings stay with each type for the session. Films use flat posters. AV has a
 separate shelf and stays out of Home and general search.
 Leaving the AV shelf for another workspace resets the category to games.
+With asset editing and a connected account, open 최애 캐릭터 from the
+collection sidebar. Choose a container or series, open a profile from the
+next 30 days of birthdays, or change the order with the four arrows under a
+card. Only the visible positions move. Hidden entries keep their positions.
+The editing check exercises a generated Favorites document offline.
+
 Select manga and open 카카오 연결 점검 from the sidebar with editing
 enabled. Browse unlinked works, missing volume ranges and exclusions.
 Choose a work to edit its query and select series for connection. Excluding

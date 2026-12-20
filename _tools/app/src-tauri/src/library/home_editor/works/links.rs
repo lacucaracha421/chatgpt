@@ -75,12 +75,11 @@ impl MemoEditor {
                     .favorite_characters(token.expose())
                     .map_err(failure)?;
                 let targets=db.list_character_targets().map_err(|_|"캐릭터 목록 확인 실패")?.into_iter().filter(|t|t.role=="character")
-                    .map(|t|json!({"id":t.id,"name":t.display_name,"series":t.series_classification_id})).collect::<Vec<_>>();
-                let series = db
-                    .list_classifications()
-                    .map_err(failure)?
-                    .into_iter()
-                    .map(|f| (f.id, f.name))
+                    .map(|t|json!({"id":t.id,"name":t.display_name,"series":t.series_classification_id,"folder":t.linked_classification_id,"thumbnail":t.thumbnail_asset_id})).collect::<Vec<_>>();
+                let folders = db.list_classifications().map_err(failure)?;
+                let series = folders
+                    .iter()
+                    .map(|f| (&f.id, &f.name))
                     .collect::<std::collections::HashMap<_, _>>();
                 let works = db
                     .list_collections()
@@ -89,7 +88,13 @@ impl MemoEditor {
                     .filter(|w| w.collection_type != crate::library::models::CollectionType::Av)
                     .map(|w| json!({"id":w.id,"name":w.name}))
                     .collect::<Vec<_>>();
-                Ok(json!({"doc":fav,"targets":targets,"series":series,"works":works}))
+                let tree = folders
+                    .iter()
+                    .map(|f| json!({"id":f.id,"parent":f.parent_id,"container":f.is_container}))
+                    .collect::<Vec<_>>();
+                Ok(
+                    json!({"doc":fav,"targets":targets,"series":series,"folders":tree,"works":works}),
+                )
             }
             _ => Err("연결 정보 확인 필요"),
         }

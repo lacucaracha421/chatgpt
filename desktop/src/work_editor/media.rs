@@ -76,19 +76,27 @@ impl Preview {
         .unwrap();
     }
 
-    pub fn thumbs(&self, app: &Trial, library: &Library) {
-        let Some(root) = library.root.clone() else {
+    pub fn thumbs(&self, app: &Trial, root: Option<std::path::PathBuf>) {
+        let Some(root) = root else {
             return;
         };
         let ui = app.global::<WorkEdit>();
-        if ui.get_page() != "assets" || app.get_safe_only() || app.get_private_mode() {
+        let page = ui.get_page();
+        let favorites = page == "favorite-grid";
+        if (!favorites && page != "assets") || app.get_safe_only() || app.get_private_mode() {
             return;
         }
         let model = ui.get_items();
         let ids = model
             .iter()
             .enumerate()
-            .filter_map(|(i, r)| Some((i, r.key.strip_prefix("asset:")?.to_owned())))
+            .filter_map(|(i, r)| {
+                if favorites {
+                    Some((i, r.hint.to_string(), r.original.to_string()))
+                } else {
+                    Some((i, r.key.strip_prefix("asset:")?.to_owned(), String::new()))
+                }
+            })
             .collect::<Vec<_>>();
         let weak = app.as_weak();
         let this = self.clone();
@@ -100,7 +108,7 @@ impl Preview {
                 let ui = app.global::<WorkEdit>();
                 if this.generation.get() != generation
                     || !ui.get_opened()
-                    || ui.get_page() != "assets"
+                    || ui.get_page() != page
                     || app.get_private_mode()
                     || app.get_safe_only()
                 {
@@ -110,11 +118,37 @@ impl Preview {
                 let folder = root.clone();
                 let (tx, rx) = futures_channel::oneshot::channel();
                 std::thread::spawn(move || {
+                    let covers = if favorites {
+                        let ids = group
+                            .iter()
+                            .map(|(_, id, _)| id.as_str())
+                            .filter(|id| !id.is_empty())
+                            .collect::<Vec<_>>();
+                        crate::library::favorite_images(&folder, &ids).unwrap_or_default()
+                    } else {
+                        Default::default()
+                    };
                     let results = group
                         .into_iter()
-                        .filter_map(|(i, id)| match load(&folder, &id, false) {
-                            Some(Media::Still(pixels)) => Some((i, pixels)),
-                            _ => None,
+                        .filter_map(|(i, id, folder_id)| {
+                            if favorites {
+                                let fallback;
+                                let item = if !id.is_empty() {
+                                    covers.get(&id)?
+                                } else if !folder_id.is_empty() {
+                                    fallback =
+                                        crate::library::folder_cover(&folder, folder_id, false)?;
+                                    &fallback
+                                } else {
+                                    return None;
+                                };
+                                let bytes = item.bytes(false).ok()?;
+                                return Some((i, crate::works::decode_image(&bytes, 320, false)?));
+                            }
+                            match load(&folder, &id, false) {
+                                Some(Media::Still(pixels)) => Some((i, pixels)),
+                                _ => None,
+                            }
                         })
                         .collect::<Vec<_>>();
                     let _ = tx.send(results);

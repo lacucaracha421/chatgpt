@@ -292,13 +292,28 @@ pub fn review_images(
     root: &Path,
     ids: &[&str],
 ) -> Result<std::collections::HashMap<String, Item>, String> {
+    image_rows(root, ids, &eligibility())
+}
+
+// Private cover imports are only available by explicit ID in Favorites.
+pub(crate) fn favorite_images(
+    root: &Path,
+    ids: &[&str],
+) -> Result<std::collections::HashMap<String, Item>, String> {
+    image_rows(root, ids, &valid_media(false, false, false))
+}
+
+fn image_rows(
+    root: &Path,
+    ids: &[&str],
+    allowed: &str,
+) -> Result<std::collections::HashMap<String, Item>, String> {
     let root = local_root(root)?;
     let (db, _guards) = open(&root)?;
     let ids = serde_json::to_string(ids).map_err(|_| CATALOG_ERROR)?;
     let sql = format!(
-        "SELECT {} FROM assets asset WHERE asset.id IN (SELECT value FROM json_each(?1)) AND {}",
-        item_columns(),
-        eligibility()
+        "SELECT {} FROM assets asset WHERE asset.id IN (SELECT value FROM json_each(?1)) AND {allowed}",
+        item_columns()
     );
     let mut statement = db.prepare(&sql).map_err(listing_error)?;
     let rows = statement
@@ -395,6 +410,13 @@ fn media_scope(include_video: bool, safe_only: bool) -> String {
 }
 
 fn media_predicate(include_video: bool, safe_only: bool, include_unprepared: bool) -> String {
+    format!(
+        "{} AND asset.import_source IS NOT 'favorite_cover'",
+        valid_media(include_video, safe_only, include_unprepared)
+    )
+}
+
+fn valid_media(include_video: bool, safe_only: bool, include_unprepared: bool) -> String {
     let mut media = format!("(asset.media_kind='image'
            AND ({EXTENSION_SQL}) IN ('jpg','jpeg','png','webp')
            AND asset.thumbnail_relative_path='thumbnails/'||substr(asset.content_hash,1,2)||'/'||asset.content_hash||'.webp')");
@@ -426,7 +448,6 @@ fn media_predicate(include_video: bool, safe_only: bool, include_unprepared: boo
                 AND v.preparation_state='ready' AND typeof(v.duration_ms)='integer' AND v.duration_ms>=0)){unprepared}))"));
     }
     format!("asset.status='normal' AND ({media})
-           AND asset.import_source IS NOT 'favorite_cover'
            AND typeof(asset.width)='integer' AND asset.width BETWEEN 1 AND 4294967295
            AND typeof(asset.height)='integer' AND asset.height BETWEEN 1 AND 4294967295
            AND length(asset.content_hash)=64 AND instr(asset.content_hash, char(0))=0
