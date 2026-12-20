@@ -1,5 +1,7 @@
 //! Search the destinations supported by the read-only Assets workspace.
 //! One directory snapshot per open palette, with no saved search history.
+mod series;
+
 use super::{layout::Images, library, loader, places, related, MatchRow, Trial};
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
 use std::{
@@ -12,6 +14,7 @@ use std::{
     },
 };
 
+#[derive(Default)]
 struct Target {
     kind: i32,
     id: String,
@@ -19,6 +22,7 @@ struct Target {
     detail: String,
     count: i32,
     pictures: Option<Images>,
+    series: Option<series::Link>,
 }
 
 fn directory(root: Option<&std::path::Path>, safe_only: bool) -> Result<Vec<Target>, String> {
@@ -42,6 +46,7 @@ fn directory(root: Option<&std::path::Path>, safe_only: bool) -> Result<Vec<Targ
                     format!("{label} · {}", g.subtitle)
                 },
                 pictures: Some(item.pictures),
+                ..Default::default()
             });
         }
     }
@@ -62,7 +67,7 @@ fn directory(root: Option<&std::path::Path>, safe_only: bool) -> Result<Vec<Targ
             name: date.format("%Y년 %-m월 %-d일").to_string(),
             detail: format!("저장일 · {date} · {}", super::calendar::weekday(*date)),
             count: *count,
-            pictures: None,
+            ..Default::default()
         });
     }
     if let Ok(works) = super::works::catalog(root) {
@@ -73,7 +78,7 @@ fn directory(root: Option<&std::path::Path>, safe_only: bool) -> Result<Vec<Targ
                 name: w.title,
                 detail: format!("컬렉션 · {}  {}", w.kind, w.subtitle),
                 count: -1,
-                pictures: None,
+                ..Default::default()
             });
         }
     }
@@ -86,7 +91,7 @@ fn directory(root: Option<&std::path::Path>, safe_only: bool) -> Result<Vec<Targ
                 name: format!("{} {}", r.title, r.detail).trim_end().to_owned(),
                 detail: format!("발매 · {} · {} · {}", r.date, r.kind, r.source),
                 count: -1,
-                pictures: None,
+                ..Default::default()
             });
         }
     }
@@ -100,7 +105,7 @@ fn tag_entries(root: Option<&std::path::Path>, safe_only: bool) -> Result<Vec<Ta
         id,
         name,
         count,
-        pictures: None,
+        ..Default::default()
     };
     if let Some(path) = root {
         Ok(library::vocabulary(path, safe_only)?
@@ -121,6 +126,22 @@ fn tag_entries(root: Option<&std::path::Path>, safe_only: bool) -> Result<Vec<Ta
             })
             .collect())
     }
+}
+
+pub(crate) fn initials(text: &str) -> String {
+    const INITIALS: [char; 19] = [
+        'ㄱ', 'ㄲ', 'ㄴ', 'ㄷ', 'ㄸ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅃ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅉ', 'ㅊ',
+        'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ',
+    ];
+    text.chars()
+        .map(|c| {
+            if ('가'..='힣').contains(&c) {
+                INITIALS[(c as usize - 0xac00) / 588]
+            } else {
+                c
+            }
+        })
+        .collect()
 }
 
 fn compact(tag: &str) -> String {
@@ -145,6 +166,8 @@ impl Search {
         let typed = self.query.trim();
         let key = typed.to_lowercase();
         let tag_key = compact(typed);
+        let words: Vec<_> = key.split_whitespace().map(compact).collect();
+        let assets = !app.get_home_open() && !app.get_comics_open() && !app.get_works_open();
         let mut ranks = Vec::new();
         for (index, row) in self.entries.iter().enumerate() {
             if self.scope != 0 && self.scope != row.kind {
@@ -153,6 +176,16 @@ impl Search {
             if key.is_empty() {
                 if self.scope != 0 || row.kind == 5 {
                     ranks.push((0, index));
+                }
+                continue;
+            }
+            if let Some(link) = &row.series {
+                if let Some(mut rank) = link.rank(&tag_key, &words) {
+                    // In Assets prefer a character to its identically named linked folder.
+                    if assets && rank == 0 && link.kind == library::PlaceKind::Character {
+                        rank = -1;
+                    }
+                    ranks.push((rank, index));
                 }
                 continue;
             }
@@ -224,12 +257,22 @@ impl Search {
         }
         ranks.sort_unstable();
         let mut tag_count = 0;
+        let mut extras_count = 0;
         self.results = ranks
             .into_iter()
             .filter(|&(_, index)| {
                 if self.scope == 0 && self.entries[index].kind == 6 {
                     tag_count += 1;
                     return tag_count <= 6;
+                }
+                if self.scope == 0
+                    && self.entries[index]
+                        .series
+                        .as_ref()
+                        .is_some_and(series::Link::extras)
+                {
+                    extras_count += 1;
+                    return extras_count <= 6;
                 }
                 true
             })
@@ -248,6 +291,10 @@ impl Search {
                 detail: row.detail.as_str().into(),
                 count: row.count,
                 kind: row.kind,
+                character: row
+                    .series
+                    .as_ref()
+                    .is_some_and(|s| s.kind == library::PlaceKind::Character),
                 cover: Default::default(),
             });
         }
@@ -261,6 +308,7 @@ impl Search {
                 detail: "제목 · 파일명 · 작가".into(),
                 count: -1,
                 kind: 1,
+                character: false,
                 cover: Default::default(),
             });
         }
@@ -327,13 +375,21 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
         let current = current.clone();
         let fixture = directory_fixture.clone();
         let safe_only = app.get_safe_only();
+        let paths = series::paths(&app);
+        let current_series = app.get_series_id().to_string();
         let (tx, rx) = futures_channel::oneshot::channel();
         std::thread::spawn(move || {
-            // Both independent projections use read-only connections. Discard
+            // Independent projections use read-only connections. Discard
             // the entire snapshot on close so an edited tag is fresh on reopen.
             let result = std::thread::scope(|scope| {
                 let vocabulary = scope.spawn(|| tag_entries(root.as_deref(), safe_only));
                 let mut entries = directory(root.as_deref(), safe_only)?;
+                if let Some(root) = root.as_deref().filter(|_| !paths.is_empty()) {
+                    // An older catalog without group support can still search ordinary folders.
+                    if let Ok(places) = library::series_places(root, safe_only) {
+                        entries.extend(series::targets(&paths, &places, &current_series));
+                    }
+                }
                 entries.extend(vocabulary.join().map_err(|_| String::new())??);
                 Ok::<_, String>(entries)
             });
@@ -346,6 +402,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
             };
             if !app.get_find_open()
                 || app.get_private_mode()
+                || app.get_safe_only() != safe_only
                 || !Arc::ptr_eq(&generation, &current.borrow().generation)
             {
                 return;
@@ -373,7 +430,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
                     name: name.into(),
                     detail: "메뉴".into(),
                     count: -1,
-                    pictures: None,
+                    ..Default::default()
                 });
             }
             for folder in app.get_folders().iter() {
@@ -381,9 +438,9 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
                     kind: 2,
                     id: folder.id.to_string(),
                     name: folder.name.to_string(),
-                    detail: "폴더".into(),
+                    detail: if folder.series { "시리즈" } else { "폴더" }.into(),
                     count: folder.count,
-                    pictures: None,
+                    ..Default::default()
                 });
             }
             match result {
@@ -419,15 +476,34 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
         let Some(row) = app.get_find_rows().row_data(index as usize) else {
             return;
         };
-        let id = {
+        let (id, filter) = {
             let search = state.borrow();
             if row.kind == 1 {
-                search.query.trim().to_owned()
+                (search.query.trim().to_owned(), None)
             } else {
-                search.entries[search.results[index as usize]].id.clone()
+                let target = &search.entries[search.results[index as usize]];
+                (
+                    target.id.clone(),
+                    target.series.as_ref().map(|link| link.filter.clone()),
+                )
             }
         };
-        if row.kind == 9 {
+        if row.kind == 2 {
+            if app.get_loading() || app.get_catalog_error() {
+                return;
+            }
+            let Some(folder) = app.get_folders().iter().find(|f| f.id.as_str() == id) else {
+                return;
+            };
+            if folder.series && app.get_library() {
+                // Stage the filter before visit starts the first page, even across series.
+                app.global::<crate::SeriesHub>()
+                    .set_requested(filter.as_deref().unwrap_or("all").into());
+            } else if filter.is_some() {
+                return;
+            }
+            app.invoke_visit(2, folder.id, folder.name);
+        } else if row.kind == 9 {
             app.invoke_show_work(-1, id.into());
         } else if matches!(row.kind, 7 | 8) {
             app.invoke_show_home(id.into());

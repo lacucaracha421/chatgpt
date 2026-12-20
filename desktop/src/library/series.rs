@@ -4,7 +4,10 @@ use super::{
     gallery_eligibility, item_columns, local_root, open, read_item, Item, Query, CATALOG_ERROR,
 };
 use rusqlite::{Connection, OptionalExtension};
-use std::{collections::HashMap, path::Path};
+use std::{
+    collections::{HashMap, HashSet},
+    path::Path,
+};
 
 #[derive(Clone, Default)]
 pub struct Series {
@@ -149,6 +152,97 @@ pub(super) fn scope(q: &Query) -> Result<(String, &str), &'static str> {
 // bounded prefix on these short-lived readers. SQLite may decline the hint.
 pub(super) fn tune_reader(db: &Connection) {
     let _ = db.pragma_update_and_check(None, "mmap_size", 256_i64 << 20, |r| r.get::<_, i64>(0));
+}
+
+pub struct SeriesPlace {
+    pub series_id: String,
+    pub id: String,
+    pub name: String,
+    pub group_id: String,
+    pub kind: PlaceKind,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum PlaceKind {
+    Character,
+    Group,
+    Extras,
+}
+
+// Ctrl+Q needs the names and stable destinations, without loading the art,
+// references and review queues of every shelf. Restricted names must have
+// visible membership under the same rules as the shelf.
+pub fn series_places(root: &Path, safe_only: bool) -> Result<Vec<SeriesPlace>, String> {
+    let (mut db, _guards) = open(&local_root(root)?)?;
+    let snapshot = db.transaction().map_err(|_| CATALOG_ERROR)?;
+    read_places(&snapshot, safe_only).map_err(|_| CATALOG_ERROR.into())
+}
+
+fn read_places(db: &Connection, safe_only: bool) -> rusqlite::Result<Vec<SeriesPlace>> {
+    let mut visible = HashSet::new();
+    if safe_only {
+        let mut owners = db.prepare("SELECT classification_id FROM character_series")?;
+        let eligible = super::listing_eligibility(true);
+        let mut members = db.prepare(&format!(
+            "{BASE}{MEMBERS}
+             SELECT DISTINCT s.target_id FROM shown s
+             CROSS JOIN assets asset ON asset.id=s.asset_id WHERE {eligible}"
+        ))?;
+        for owner in owners.query_map([], |r| r.get::<_, String>(0))? {
+            for id in members.query_map([owner?], |r| r.get::<_, String>(0))? {
+                visible.insert(id?);
+            }
+        }
+    }
+    let mut places = Vec::new();
+    let mut groups = HashSet::new();
+    let mut targets = db.prepare(
+        "SELECT t.series_classification_id,t.id,t.display_name,coalesce(g.id,''),t.role='extras'
+         FROM character_targets t JOIN character_series s ON s.classification_id=t.series_classification_id
+         LEFT JOIN character_group_members m ON m.target_id=t.id
+         LEFT JOIN character_groups g ON g.id=coalesce(m.group_id,t.extras_group_id) AND g.series_id=s.classification_id
+         WHERE t.extras_group_id IS NULL OR g.id IS NOT NULL
+         ORDER BY t.role,t.display_name,t.id",
+    )?;
+    let mut rows = targets.query([])?;
+    while let Some(row) = rows.next()? {
+        let id = row.get::<_, String>(1)?;
+        if safe_only && !visible.contains(&id) {
+            continue;
+        }
+        let group_id = row.get::<_, String>(3)?;
+        if safe_only && !group_id.is_empty() {
+            groups.insert(group_id.clone());
+        }
+        let extras = row.get::<_, bool>(4)?;
+        places.push(SeriesPlace {
+            series_id: row.get(0)?,
+            id,
+            name: if extras {
+                "미등록".into()
+            } else {
+                row.get(2)?
+            },
+            group_id,
+            kind: if extras {
+                PlaceKind::Extras
+            } else {
+                PlaceKind::Character
+            },
+        });
+    }
+    for (series_id, id, name) in super::read_series_groups(db)? {
+        if !safe_only || groups.contains(&id) {
+            places.push(SeriesPlace {
+                series_id,
+                id,
+                name,
+                group_id: String::new(),
+                kind: PlaceKind::Group,
+            });
+        }
+    }
+    Ok(places)
 }
 
 // Use the same scoped memberships and displayable media as the gallery.

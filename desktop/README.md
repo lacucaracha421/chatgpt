@@ -569,6 +569,13 @@ original desktop app can publish its own locally stored order again.
   dates, releases and supported menu destinations. Use Tab to change scope, arrows to choose a result and
   Enter to open it. Choose the asset search row to search all eligible pages.
   Escape or mouse Back dismisses search without changing the current view.
+- In a library, use 전체 or 폴더·캐릭터 to open a character, a group or its
+  미등록 bucket. The second line shows the series and group path. Add the
+  series or group name to narrow the results, for example `주인공 푸른 하늘`.
+  Both `미등록` and `기타` find existing buckets. A group with only a bucket
+  opens at the group level. 전체 shows up to six matching buckets among the
+  first 15 results. Use 폴더·캐릭터 and add the group name to narrow a long
+  list. The general rating filter hides destinations without eligible images.
 - Ctrl+F focuses the sidebar filter on an overview and the asset search in
   a gallery. Album galleries include children by default.
   Choose 이 앨범만 for direct membership. 정리함 lists images without a
@@ -1051,10 +1058,13 @@ The check also exercises a generated preview and a view preference round trip.
 With `home-account`, the PC check uses a disposable catalog for folder and
 album drops, importing a generated file and creating an empty album.
 The same check registers a series, creates and groups characters, opens
-a reference, restores an excluded item, moves an image to 기타, promotes
-it and tests creation and link removal from the picker. It also previews
-a container conversion, unlinks and restores a tag, toggles folder
-exclusion and opens the artist anniversary viewer.
+a reference, restores an excluded item, moves an image to 미등록, promotes
+it and tests creation and link removal from the picker. Ctrl+Q checks cover
+two characters with the same name in different series, parent navigation,
+groups and a specific 미등록 bucket. The fixture checks the restricted
+search directory with one rated image. Other steps preview a container
+conversion, unlink and restore a tag, toggle folder exclusion and open the
+artist anniversary viewer.
 Verify a physical Explorer drag separately.
 
 ## Check restore and optional audio

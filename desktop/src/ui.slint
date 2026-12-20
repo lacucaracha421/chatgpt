@@ -619,6 +619,7 @@ export component Trial inherits Window {
     private property <string> shape: aspect == 1 ? "정사각형" : aspect == 2 ? "가로형" : aspect == 3 ? "세로형" : "";
     private property <string> length-label: media-filter == 1 ? "" : duration-filter == 1 ? "30초 미만" : duration-filter == 2 ? "30초–1분" : duration-filter == 3 ? "1–5분" : duration-filter == 4 ? "5분 이상" : "";
     changed safe-only => {
+        dismiss-find();
         if safe-only || home-open { HomeDiscovery.refresh(); }
         request-counts();
         request-folders();

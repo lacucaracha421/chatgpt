@@ -21,24 +21,7 @@ use std::{
 
 fn matches(title: &str, query: &str) -> bool {
     let folded = title.to_lowercase().replace(' ', "");
-    if folded.contains(query) {
-        return true;
-    }
-    const INITIALS: [char; 19] = [
-        'ㄱ', 'ㄲ', 'ㄴ', 'ㄷ', 'ㄸ', 'ㄹ', 'ㅁ', 'ㅂ', 'ㅃ', 'ㅅ', 'ㅆ', 'ㅇ', 'ㅈ', 'ㅉ', 'ㅊ',
-        'ㅋ', 'ㅌ', 'ㅍ', 'ㅎ',
-    ];
-    folded
-        .chars()
-        .map(|c| {
-            if ('가'..='힣').contains(&c) {
-                INITIALS[(c as usize - 0xac00) / 588]
-            } else {
-                c
-            }
-        })
-        .collect::<String>()
-        .contains(query)
+    folded.contains(query) || crate::find::initials(&folded).contains(query)
 }
 
 fn card(v: &Item, idx: usize) -> ReleaseCard {

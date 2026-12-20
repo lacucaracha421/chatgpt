@@ -1805,7 +1805,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         delay(250).await;
         capture(app, &folder.join("tag-results.jpg"));
         app.invoke_open_find();
-        click(app, 651., 176., Left);
+        click(app, 701., 176., Left); // 태그, after the wider 폴더·캐릭터 scope
         window.dispatch_event(WindowEvent::KeyPressed {
             text: "sunset".into(),
         });

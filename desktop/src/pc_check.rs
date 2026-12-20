@@ -1564,6 +1564,20 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     assert_eq!(hub.get_dialog(), "group-create");
     save(app, "group-create", "", "주인공").await;
     let group = hub.get_groups().row_data(0).unwrap();
+    // Before a first member joins, the bucket is the group's only destination.
+    app.invoke_open_find();
+    commit(app, "주인공 미등록");
+    press(app, Key::Return);
+    wait_for(app, "Extras-only group", || {
+        !app.get_find_open() && !app.get_loading()
+    })
+    .await;
+    assert_eq!(hub.get_current().id, group.id);
+    hub.invoke_back();
+    wait_for(app, "return to series", || {
+        !app.get_loading() && hub.get_filter() == "all"
+    })
+    .await;
     hub.invoke_manage(hub.get_members().row_data(0).unwrap());
     save(app, "group-add", &first.id, &group.id).await;
     wait_for(app, "series group cover", || {
@@ -1836,6 +1850,18 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     .await;
     assert_eq!(hub.get_current().kind, "extras");
     assert_eq!(app.get_total(), 1);
+    // Search must select this group's own bucket, not the combined Extras tab.
+    let bucket = hub.get_current().id;
+    app.invoke_open_find();
+    commit(app, "주인공 기타");
+    press(app, Key::Return);
+    wait_for(app, "group Extras search", || {
+        !app.get_find_open() && !app.get_loading()
+    })
+    .await;
+    assert_eq!(hub.get_filter(), format!("target:{bucket}"));
+    assert_eq!(hub.get_current().group_id, group.id);
+    assert_eq!(app.get_total(), 1);
     hub.invoke_promote(rows());
     wait_for(app, "promotion", || !promo.get_busy()).await;
     assert!(promo.get_ready(), "{}", promo.get_problem());
@@ -1975,6 +2001,55 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     assert_eq!(app.get_folder_id(), app.get_series_id());
     assert!(hub.get_editable());
     creation_check(app, folder).await;
+    wait_for(app, "series search folders", || app.get_folders_ready()).await;
+    let other_series = app.get_series_id();
+    let other_group = hub.get_groups().row_data(0).unwrap();
+    let window = app.window();
+    window.dispatch_event(WindowEvent::KeyPressed {
+        text: Key::Control.into(),
+    });
+    window.dispatch_event(WindowEvent::KeyPressed { text: "q".into() });
+    window.dispatch_event(WindowEvent::KeyReleased { text: "q".into() });
+    window.dispatch_event(WindowEvent::KeyReleased {
+        text: Key::Control.into(),
+    });
+    assert!(app.get_find_open());
+    press(app, Key::Tab);
+    press(app, Key::Tab);
+    commit(app, "푸른하늘");
+    wait_for(app, "same name across series", || !app.get_find_loading()).await;
+    let matches = app.get_find_rows();
+    assert_eq!(matches.row_count(), 2);
+    let here = matches.row_data(0).unwrap();
+    let there = matches.row_data(1).unwrap();
+    assert_eq!(here.name, there.name);
+    assert!(here.detail.contains("두 번째 이야기 › 주인공"));
+    assert!(there.detail.contains(folder_row.name.as_str()) && there.detail.contains("주인공"));
+    press(app, Key::DownArrow);
+    capture(app, &folder.join("find-characters.jpg"));
+    press(app, Key::Return);
+    let arrived = || !app.get_find_open() && !app.get_loading() && !app.get_series_loading();
+    wait_for(app, "character in the other series", arrived).await;
+    assert_eq!(app.get_series_id(), id);
+    assert_eq!(hub.get_current().id, first.id);
+    assert!(app.get_total() > 0 && app.get_total() == hub.get_current().count);
+    capture(app, &folder.join("find-character-gallery.jpg"));
+    if app.get_info_open() {
+        app.invoke_navigate_back();
+        assert!(!app.get_info_open());
+        assert_eq!(hub.get_current().id, first.id);
+    }
+    app.invoke_navigate_back();
+    wait_for(app, "parent group after search", arrived).await;
+    assert_eq!(hub.get_current().id, group.id);
+    app.invoke_open_find();
+    commit(app, "두번째이야기 ㅈㅇㄱ");
+    press(app, Key::Return);
+    wait_for(app, "qualified group search", arrived).await;
+    assert_eq!(app.get_series_id(), other_series);
+    assert_eq!(hub.get_current().id, other_group.id);
+    assert_eq!(app.get_total(), 12);
+    println!("Ctrl+Q character paths, exact galleries, group, Back and Extras passed");
     println!(
         "Series creation, groups, references, exclusions, judgment history and discovery passed"
     );
@@ -2035,7 +2110,8 @@ async fn creation_check(app: &Trial, folder: &std::path::Path) {
     app.global::<super::SeriesHub>().invoke_compose(false);
     wait_for(app, "empty draft", || !promo.get_busy()).await;
     assert!(promo.get_ready(), "{}", promo.get_problem());
-    promo.set_name("세라".into());
+    // Deliberately match the first series' character and group names.
+    promo.set_name("푸른 하늘".into());
     promo.invoke_run("images".into(), -1);
     wait_for(app, "add images", || !promo.get_busy()).await;
     assert_eq!(promo.get_pool().row_count(), 12, "{}", promo.get_problem());
@@ -2077,7 +2153,11 @@ async fn creation_check(app: &Trial, folder: &std::path::Path) {
     })
     .await;
     let hub = app.global::<super::SeriesHub>();
-    let item = hub.get_members().iter().find(|r| r.name == "세라").unwrap();
+    let item = hub
+        .get_members()
+        .iter()
+        .find(|r| r.name == "푸른 하늘")
+        .unwrap();
     hub.invoke_edit(item.clone());
     wait_for(app, "reopen saved references", || !promo.get_busy()).await;
     assert!(promo.get_ready(), "{}", promo.get_problem());
@@ -2112,4 +2192,27 @@ async fn creation_check(app: &Trial, folder: &std::path::Path) {
         (updated.count, updated.references, updated.enabled),
         (12, 8, false)
     );
+    // Only this character has a rated image. The same name and group in the
+    // first series must not leak into the restricted directory.
+    let db = rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
+    db.execute(
+        "INSERT OR IGNORE INTO auto_tag_vocabulary VALUES('rating:g','rating')",
+        [],
+    )
+    .unwrap();
+    assert_eq!(
+        db.execute(
+            "INSERT INTO asset_auto_tags SELECT asset_id,'rating:g',1.0
+        FROM character_relations WHERE target_id=?1 LIMIT 1",
+            [item.id.as_str()]
+        )
+        .unwrap(),
+        1
+    );
+    let visible = super::library::series_places(&root, true).unwrap();
+    assert_eq!(visible.len(), 2);
+    assert!(visible
+        .iter()
+        .all(|p| p.series_id == app.get_series_id().as_str()));
+    assert!(visible.iter().any(|p| p.id == item.id.as_str()));
 }

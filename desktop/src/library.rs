@@ -445,7 +445,7 @@ mod series;
 pub use series::series_group_counts;
 #[path = "similarity_review.rs"]
 pub mod similarity_review;
-pub use series::{series, Series, SeriesEntry};
+pub use series::{series, series_places, PlaceKind, Series, SeriesEntry, SeriesPlace};
 mod indices;
 pub use indices::{artist_groups, groups, sidebar_counts};
 
@@ -480,11 +480,15 @@ pub struct FolderRow {
 
 pub fn series_groups(root: &Path) -> Option<Vec<(String, String, String)>> {
     let (db, _guards) = open(&local_root(root).ok()?).ok()?;
-    let mut stmt=db.prepare("SELECT series_id,id,name FROM character_groups ORDER BY series_id,position IS NULL,position,name,id").ok()?;
-    let rows = stmt
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-        .ok()?;
-    rows.collect::<rusqlite::Result<_>>().ok()
+    read_series_groups(&db).ok()
+}
+
+fn read_series_groups(db: &Connection) -> rusqlite::Result<Vec<(String, String, String)>> {
+    let mut stmt = db.prepare(
+        "SELECT series_id,id,name FROM character_groups ORDER BY series_id,position IS NULL,position,name,id",
+    )?;
+    let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+    rows.collect()
 }
 
 pub fn folders(root: &Path, safe_only: bool) -> Result<Vec<FolderRow>, String> {
