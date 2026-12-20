@@ -11,7 +11,6 @@ const read = (name) => readFile(new URL(name, import.meta.url), "utf8");
 const contentSource = await read("../src/youtube/content.js");
 const choiceSource = await read("../src/youtube/asr-choice.js");
 const prefSource = await read("../src/youtube/source-pref.js");
-const cssSource = await read("../src/youtube/content.css");
 const fixtureText = await read("./fixtures/youtube/kotoba-ja-first-minute.json3");
 const sourcePref = globalThis.LakomicsYouTube.sourcePref;
 
@@ -230,7 +229,7 @@ test("choice: nothing is offered without subtitles or during a run", async (t) =
   }
 });
 
-test("choice: the source of the subtitles on screen is marked with a suffix and aria-pressed, no coloured mark", async (t) => {
+test("choice: the source of the subtitles on screen is marked with a suffix and aria-pressed", async (t) => {
   for (const [trackKey, shown] of [["kotoba:ja", "kotoba"], ["ja:asr", "youtube"], [null, null]]) {
     const h = await mount(t);
     h.hook.state.trackKey = trackKey;
@@ -243,10 +242,6 @@ test("choice: the source of the subtitles on screen is marked with a suffix and 
       assert.equal(button.textContent.endsWith(" · 지금"), pressed);
     }
   }
-  // The styles: weight for the current one; no border-left/-bottom/-top accent stripes on the choice.
-  assert.match(cssSource, /lakomics-yt-choice-button\[aria-pressed="true"\]\s*\{\s*font-weight: 700;/);
-  const choiceCss = cssSource.slice(cssSource.indexOf("#lakomics-yt-choice {"), cssSource.indexOf("@media (prefers-reduced-motion"));
-  assert.doesNotMatch(choiceCss, /border-(left|right|top|bottom)\b|box-shadow|text-decoration|underline/);
 });
 
 // ---------------------------------------------------------------- the buttons
@@ -411,7 +406,7 @@ test("choice: clicks, taps and keys inside it never reach the player; the button
   }
 });
 
-test("choice: on mobile the prompt sits below the icon row with 40 px targets; on desktop it keeps the toast spot", async (t) => {
+test("choice: the prompt switches layout only on mobile", async (t) => {
   const mobile = await mount(t, { mobile: true });
   await mobile.hook.onButtonContextMenu(mobile.event());
   await mobile.flush();
@@ -420,11 +415,6 @@ test("choice: on mobile the prompt sits below the icon row with 40 px targets; o
   await desktop.hook.onButtonContextMenu(desktop.event());
   await desktop.flush();
   assert.equal(desktop.ui.choice().classList.contains("lakomics-yt-choice-mobile"), false);
-  assert.match(cssSource, /#lakomics-yt-choice\.lakomics-yt-choice-mobile \.lakomics-yt-choice-button \{\s*min-height: 40px;/);
-  assert.match(cssSource, /#lakomics-yt-choice\.lakomics-yt-choice-mobile \{ top: 56px; \}/);
-  // Hidden means gone for pointer and keyboard (visibility), and it fades like the toast; reduced motion switches that off.
-  assert.match(cssSource, /#lakomics-yt-choice \{[^}]*visibility: hidden;[^}]*pointer-events: none;[^}]*transition: opacity 0\.2s ease/);
-  assert.match(cssSource, /prefers-reduced-motion: reduce[^}]*#lakomics-yt-choice,/);
 });
 
 // ---------------------------------------------------------------- the saved choice

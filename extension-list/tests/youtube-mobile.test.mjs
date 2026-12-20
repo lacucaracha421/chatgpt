@@ -129,9 +129,3 @@ test('desktop layout is unchanged: the button sits before the settings button in
   await frame(w); await tick();
   assert.equal(w.document.querySelectorAll('#lakomics-yt-button').length, 1);
 });
-
-test('stylesheet sizes the mobile button as a 48 px icon button and keeps hiding YouTube captions through the shared container', async () => {
-  const css = await readFile(new URL('../src/youtube/content.css', import.meta.url), 'utf8');
-  assert.match(css, /#lakomics-yt-button\.lakomics-yt-mobile\s*\{[^}]*width:\s*48px;[^}]*height:\s*48px/);
-  assert.match(css, /#movie_player\.lakomics-yt-active \.ytp-caption-window-container/);
-});

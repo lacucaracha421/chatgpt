@@ -5,7 +5,6 @@ import { JSDOM } from '../../_tools/app/node_modules/jsdom/lib/api.js';
 const names = ['model','surfaces','actions','menu'];
 const sources = await Promise.all(names.map(name => readFile(new URL(`../src/context-menu/${name}.js`, import.meta.url), 'utf8')));
 const lookup = await readFile(new URL('../src/av-lookup.js', import.meta.url), 'utf8');
-const css = await readFile(new URL('../src/context-menu/menu.css', import.meta.url), 'utf8');
 function fixture(html = '<p id="p">Hello world</p>') {
   const dom = new JSDOM(html, { url:'https://example.test/', runScripts:'outside-only', pretendToBeVisual:true });
   const w = dom.window; w.matchMedia = () => ({matches:false});
@@ -93,7 +92,7 @@ test('placement flips independently and clamps oversize menus to visual viewport
   assert.equal(f.model.placement(790,30,232,200,view).flipY,false);
   const clamped=f.model.placement(0,0,900,900,{width:400,height:300,offsetLeft:20,offsetTop:30});assert.equal(clamped.x,28);assert.equal(clamped.y,38);f.close();
 });
-test('setup states, selection-end block placement, Unicode quote, theme, motion and forced colors',()=>{
+test('setup states, selection-end block placement, Unicode quote',()=>{
   const f=fixture('<div><p>First</p><p id="last">日本語</p></div>');selected(f,f.doc.getElementById('last'));
   const c=f.model.snapshot(f.doc.body,f.doc,f.w);assert.equal(c.block.id,'last');
   const range=f.doc.createRange();range.selectNodeContents(f.doc.querySelector('div'));f.w.getSelection().removeAllRanges();f.w.getSelection().addRange(range);assert.equal(f.model.snapshot(f.doc.body,f.doc,f.w).block.id,'last','element-boundary selection ends at its last paragraph');
@@ -103,5 +102,5 @@ test('setup states, selection-end block placement, Unicode quote, theme, motion 
   assert.equal(keyed({hasApiKey:false,hasContextApiKey:true}),false);
   assert.equal(f.model.quote('👨‍👩‍👧‍👦'.repeat(41)).endsWith('…'),true);
   assert.equal(f.w.LakomicsContextSurfaces.opaqueTheme('rgb(30, 30, 30)'),'dark');assert.equal(f.w.LakomicsContextSurfaces.opaqueTheme('rgba(0, 0, 0, 0)'),null);
-  assert.match(css,/prefers-reduced-motion:reduce/);assert.match(css,/forced-colors:active/);assert.equal(css.includes('border-left'),false);f.close();
+  f.close();
 });

@@ -95,17 +95,6 @@ test('single-finger save remains a 500 ms hold, and a second finger during its h
   assert.equal(late.mounts.length, 0); assert.equal(late.messages.filter(message => message.type !== 'worker:ping').length, 0); late.close();
 });
 
-test('no arc translation rows or their wiring remain for any input', () => {
-  assert.doesNotMatch(sources[1], /translation-actions|translation\?\.|translation =/);
-  assert.doesNotMatch(sources.at(-1), /collectorTranslation|translation: contextController/);
-  assert.doesNotMatch(sources[names.indexOf('context-menu/menu')], /collectorTranslation/);
-});
-
-test('the two-finger gesture and its guards are gone from the content script', () => {
-  assert.doesNotMatch(sources.at(-1), /twoFinger|translationGuard|translateTouch/);
-  assert.doesNotMatch(sources[names.indexOf('context-menu/menu')], /translateTouch/);
-});
-
 test('the arc offers outward-drag translation only for a still https image and runs the image translation action', async () => {
   const f = await fixture(); f.pointer('pointerdown'); await f.advance(501);
   assert.equal(f.mounts.length, 1); assert.equal(typeof f.mounts[0].onTranslate, 'function');

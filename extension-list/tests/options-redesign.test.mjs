@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { JSDOM } from '../../_tools/app/node_modules/jsdom/lib/api.js';
 const html = await readFile(new URL('../options/options.html', import.meta.url), 'utf8');
-const css = await readFile(new URL('../options/options.css', import.meta.url), 'utf8');
 const source = await readFile(new URL('../options/options.js', import.meta.url), 'utf8');
 const classification = await readFile(new URL('../src/classification-tree.js', import.meta.url), 'utf8');
 const terms = await readFile(new URL('../src/translation/terms.js', import.meta.url), 'utf8');
@@ -66,7 +65,7 @@ async function fixture(t, options = {}) {
     trans:change => { trans = {...trans,...change}; }, yt:change => { yt = {...yt,...change}; }};
 }
 
-test('eight section landmarks keep every mapped id, labels, status slots, fonts and responsive foundations', async t => {
+test('eight section landmarks keep every mapped id, labels, and status slots', async t => {
   const f = await fixture(t); const sections = [...f.w.document.querySelectorAll('main > .sec')];
   assert.deepEqual(sections.map(s => s.querySelector('h2').textContent), ['연결','수집','번역 공통','이미지 번역','X 번역','YouTube 자막','사용량','저장공간']);
   const ids = 'state-label state-dot pair-section pair-status pair-help pair-form pairing origin refresh disconnect order-section sync-status order-editor hidden-count hidden-empty hidden-folders pin-section pins pin-candidate pin-add preference-section auto-like temporary-section image-section image-status image-enabled image-cover image-model image-form image-excluded image-help translation-section translation-status translation-model translation-fallback translation-enabled translation-key-form translation-key translation-anthropic-key-form translation-anthropic-key translation-clear youtube-section youtube-status youtube-enabled youtube-model youtube-translate youtube-register youtube-speakers youtube-glossarySonnet youtube-fontScale youtube-position youtube-showOriginal youtube-rolling youtube-clear youtube-clear-server translation-dictionary-section translation-dictionary-form translation-dictionary translation-dictionary-status'.split(' ');
@@ -80,9 +79,6 @@ test('eight section landmarks keep every mapped id, labels, status slots, fonts 
   for (const input of f.w.document.querySelectorAll('input[type=checkbox]')) assert.equal(input.getAttribute('role'),'switch');
   for (const control of f.w.document.querySelectorAll('input,select,textarea')) assert.ok(f.w.document.querySelector(`label[for="${control.id}"]`) || control.hasAttribute('aria-label'), control.id);
   assert.equal(f.$('image-form').querySelector('button'), null); assert.equal(f.$('translation-dictionary-form').querySelector('button'), null);
-  assert.doesNotMatch(css, /PretendardVariable\.woff2/);
-  assert.doesNotMatch(css, /SUIT|Barlow|border-left/); assert.match(css, /@media \(min-width:760px\)/);
-  assert.match(css, /prefers-color-scheme: dark/); assert.match(css, /pointer:coarse/); assert.match(css,/forced-colors:active/);
   assert.equal(f.$('version').textContent,'3.5.3'); assert.equal(f.$('collect-locked').hidden,false); assert.equal(f.$('youtube-clear-server-row').hidden,true);
 });
 

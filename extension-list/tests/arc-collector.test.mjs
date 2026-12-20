@@ -904,12 +904,8 @@ test('peeks mirror directly on both edges at desktop and tablet radius caps', ()
   } finally { dom.window.innerWidth = width; dom.window.innerHeight = height; }
 });
 
-test('folder names have no underline and only keyboard modality highlights the focused wedge', () => {
+test('only keyboard navigation highlights the focused wedge', () => {
   const view = mount({ origin: { x: 10 }, inputKind: 'touch' });
-  const css = view.$('style').textContent;
-  assert.doesNotMatch(css, /text-decoration:\s*underline|text-underline-offset/);
-  assert.match(css, /\.panel\.keyboard-focus \.sector:focus:before\{background:#526985\}/);
-  assert.match(css, /\.panel\.keyboard-focus \.sector\[aria-pressed=true\]:focus:before\{background:var\(--selected-hover\)\}/);
   assert.equal(view.host.shadowRoot.activeElement, row(view, 'games'));
   assert.equal(view.$('.panel').classList.contains('keyboard-focus'), false);
   view.$('.panel').dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));

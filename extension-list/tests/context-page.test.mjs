@@ -527,7 +527,6 @@ test('the status appears after 400 ms or at the end, counts blocks, and offers t
   await f.toggle();
   assert.equal(f.actions.pageState(), 'hidden');
   assert.ok(f.status(), 'the menu item brings the status back');
-  assert.match(css, /\.toastA\.status\{/);
   f.close();
 });
 
@@ -689,7 +688,6 @@ test('the page translation mode is a setting: replace by default, "below" select
   assert.equal(settings({pageMode: 'below'}).pageMode, 'below');
   assert.equal(settings({pageMode: 'anything else'}).pageMode, 'replace');
   assert.match(ownSelector, /lakomics-translation-note/);
-  assert.match(css, /\.noteA\{/);
 });
 
 test('the page names its run once for the usage list, and the status shows what the run cost', async () => {

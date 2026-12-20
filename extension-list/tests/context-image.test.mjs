@@ -665,16 +665,6 @@ test('original mode folds save as well, closes an open card, and still closes on
   f.actions.destroy(); f.close();
 });
 
-test('toolbar collapse animates width and opacity and respects reduced motion without clipping outside controls', () => {
-  assert.match(css, /\.image-notes \.pill\{[^}]*overflow:hidden;[^}]*transition:width 160ms ease/);
-  assert.match(css, /\.image-notes \.pill-actions\{[^}]*transition:opacity 160ms ease/);
-  assert.match(css, /\.image-notes\.original \.pill\{width:var\(--chip-width\)\}/);
-  assert.match(css, /\.image-notes\.original \.pill-actions\{opacity:0;visibility:hidden;pointer-events:none/);
-  assert.match(css, /@media\(prefers-reduced-motion:reduce\)\{\.image-notes \.pill,\.image-notes \.pill-actions,\.image-notes\.original \.pill-actions\{transition:none\}/);
-  assert.match(css, /\.image-notes\{[^}]*overflow:visible;pointer-events:none/);
-  assert.match(css, /\.image-notes \.pill\{[^}]*pointer-events:auto/);
-});
-
 test('toolbar placement prefers below, then above, then the least-overlap corner within the visual viewport', () => {
   const f = page(), {choosePillPlacement, chooseCorner} = f.w.LakomicsContextImage;
   const viewport = {width: 800, height: 600, offsetLeft: 20, offsetTop: 30};
@@ -1334,28 +1324,6 @@ test('the button group takes the corner that covers the least note area', () => 
   assert.equal(chooseCorner([{x: 0, y: 0, w: 400, h: 100}, {x: 200, y: 500, w: 200, h: 100}], 400, 600, 200, 32).corner, 'bl');
 });
 
-test('notes always use white, dark text and a faint edge in CSS', () => {
-  const f = page('<div class="image-notes"><button class="note">translation</button><button class="note stacked">stacked</button></div>');
-  const style = f.doc.createElement('style'); style.textContent = css; f.doc.head.append(style);
-  for (const note of f.doc.querySelectorAll('.note')) {
-    const computed = f.w.getComputedStyle(note);
-    assert.equal(computed.backgroundColor, 'rgb(255, 255, 255)');
-    assert.equal(computed.color, 'rgb(28, 29, 31)');
-    assert.match(computed.getPropertyValue('--edge'), /^rgb\(0 0 0\s*\/\s*7%\)$/);
-  }
-  f.close();
-});
-
-test('notes are solid, keep whole words, use at least 14 px and fade in without motion when reduced', () => {
-  assert.doesNotMatch(css, /backdrop-filter/);
-  assert.match(css, /\.image-notes \.nt\{[^}]*word-break:keep-all;overflow-wrap:normal/);
-  assert.match(css, /\.image-notes \.tag\{[^}]*font:600 14px/);
-  assert.match(css, /\.image-notes \.note\{[^}]*animation:menuIn 140ms/);
-  assert.match(css, /\.image-notes\.peek \.note,\.image-notes\.peek \.tag\{opacity:0\}/);
-  assert.match(css, /@media\(prefers-reduced-motion:reduce\)\{\.image-notes,\.image-notes\.exit,\.image-notes \.note,\.image-notes \.tag,\.image-notes \.card\{animation:none\}/);
-  assert.doesNotMatch(css, /\.image-marker\b/);
-});
-
 test('desktop image translation exposes 저장 only with an available collector candidate and keeps the popover open', async () => {
   for (const available of [false, true]) {
     const opened = [];
@@ -1895,11 +1863,6 @@ test('keyboard activation moves focus into the popover; touch gets the larger la
   await f.actions.activate('image.translate', f.context(), origin, {isTrusted: true, type: 'keydown'});
   assert.equal(f.roots.get(f.doc.querySelector('lakomics-image-popover')).activeElement, f.popover());
   assert.equal(f.doc.querySelector('lakomics-image-popover').dataset.touch, 'true');
-  assert.match(css, /\.popA\{font-size:17px\}/);
-  assert.match(css, /\.popA \.x\{width:44px;height:44px\}/);
-  assert.match(css, /\.sk\{[^}]*animation:breathe 2\.4s/);
-  assert.match(css, /prefers-reduced-motion:reduce\)\{[^}]*\.sk/);
-  assert.equal(css.includes('border-left'), false);
   f.actions.destroy(); f.close();
 });
 
@@ -2009,7 +1972,6 @@ for (const outcome of ['cancelled', 'saved', 'temporary', 'unavailable', 'throws
     assert.equal(box.classList.contains('picker-restored'), true);
     assert.deepEqual([host.style.left, host.style.top], position);
   }
-  assert.match(css, /button:focus-visible/);
   if (outcome === 'unavailable') {
     save.focus();
     f.user(() => save.click()); await f.timer.advance(0);

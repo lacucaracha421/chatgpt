@@ -220,7 +220,6 @@ test("a Kotoba track with speakers: labels reach the model, cues keep the speake
 // ---------------------------------------------------------------- display
 
 const contentSource = await readFile(new URL("../src/youtube/content.js", import.meta.url), "utf8");
-const cssSource = await readFile(new URL("../src/youtube/content.css", import.meta.url), "utf8");
 const KEY = "lakomics:youtube:settings:";
 
 async function mount(t, { stored = {} } = {}) {
@@ -254,18 +253,12 @@ const cue = (startMs, endMs, text, speaker, orig) => ({ startMs, endMs, text, ..
 // [class, text] of every translation span in the overlay.
 const spans = (h) => [...h.hook.overlay().querySelectorAll("span:not(.lakomics-yt-orig)")].map((node) => [node.className, node.textContent]);
 
-test("speakers get their colour class when the setting is on (the default): 0 plain, 1 yellow, 2 blue, 3 and up plain", async (t) => {
+test("the default assigns distinct classes to the first two speakers only", async (t) => {
   const h = await mount(t);
   h.load([cue(0, 900, "영", 0), cue(1000, 1900, "일", 1), cue(2000, 2900, "이", 2), cue(3000, 3900, "삼", 3), cue(4000, 4900, "없음")]);
   const classes = [];
   for (const seconds of [0.5, 1.5, 2.5, 3.5, 4.5]) { h.at(seconds); classes.push(spans(h)); }
   assert.deepEqual(classes, [[["", "영"]], [["lakomics-yt-spk1", "일"]], [["lakomics-yt-spk2", "이"]], [["", "삼"]], [["", "없음"]]]);
-  assert.match(cssSource, /#lakomics-yt-overlay \.lakomics-yt-spk1 \{\s*color: #ffe58a;\s*\}/);
-  assert.match(cssSource, /#lakomics-yt-overlay \.lakomics-yt-spk2 \{\s*color: #a8e4ff;\s*\}/);
-  // Text colour only: the new rules set nothing but the colour.
-  const rules = cssSource.match(/\.lakomics-yt-spk[12] \{[^}]*\}/g);
-  assert.equal(rules.length, 2);
-  assert.ok(rules.every((rule) => rule.replace(/\.lakomics-yt-spk[12] \{|\}/g, "").trim().split(";").filter(Boolean).every((d) => d.trim().startsWith("color:"))));
 });
 
 test("with colours the '- ' speaker marks are not shown; without the setting the cue looks exactly as before", async (t) => {

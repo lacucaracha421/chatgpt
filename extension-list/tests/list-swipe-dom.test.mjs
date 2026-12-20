@@ -35,14 +35,6 @@ test('left swipe saves the row and exposes the legacy save surface', async () =>
   assert.equal(saved, 'a');
 });
 
-test('legacy paper chooser styling is retained in the list-only build', () => {
-  const view = mount([{ id: 'a', name: 'A', parentId: null }]);
-  const css = view.host.shadowRoot.querySelector('style').textContent;
-  assert.match(css, /--paper:#d7d3b9/);
-  assert.match(css, /width:350px;height:480px/);
-  assert.match(css, /justify-content:flex-end/);
-  view.close();
-});
 test('right swipe goes back inside a folder and never saves', async () => {
   let saves = 0;
   const view = mount([

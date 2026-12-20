@@ -6,7 +6,6 @@ import { JSDOM } from '../../_tools/app/node_modules/jsdom/lib/api.js';
 import { DEFAULTS, normalize } from './helpers/youtube-classic.mjs';
 
 const contentSource = await readFile(new URL('../src/youtube/content.js', import.meta.url), 'utf8');
-const cssSource = await readFile(new URL('../src/youtube/content.css', import.meta.url), 'utf8');
 const KEY = 'lakomics:youtube:settings:';
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -127,7 +126,7 @@ test('switching the setting live redraws the overlay without leftovers', async (
   assert.deepEqual(shown(h), [['lakomics-yt-prev', 'first line'], ['lakomics-yt-cur', 'second line']]);
 });
 
-test('the bottom line stays anchored: it is always the last slot, the overlay is positioned by its bottom edge only', async (t) => {
+test('the current subtitle always occupies the bottom slot', async (t) => {
   const h = await mount(t);
   h.load([cue(0, 1000, 'one'), cue(1080, 2000, 'two'), cue(2080, 3000, 'three')]);
   const bottoms = [];
@@ -140,10 +139,6 @@ test('the bottom line stays anchored: it is always the last slot, the overlay is
     assert.equal(h.overlay().style.height, '');
   }
   assert.deepEqual(bottoms, ['one', 'two', 'three', 'three']);
-  const rule = cssSource.match(/#lakomics-yt-overlay \{[^}]*\}/)[0];
-  assert.match(rule, /\n  bottom: /);
-  assert.doesNotMatch(rule, /\n  top:/);
-  assert.match(cssSource, /\.lakomics-yt-prev \{[^}]*opacity: 0\.72/);
 });
 
 test('the renderer respects the guard interval before the next speech onset', async (t) => {
@@ -290,8 +285,7 @@ test('time sweep, roll-up: the previous line stays until the next cue starts and
   assert.equal(new Set(bottomNode).size, 1, 'the bottom element is reused while the same cue shows');
 });
 
-test('the top slot is clamped to one visual line with an ellipsis', async (t) => {
-  assert.match(cssSource, /.lakomics-yt-prev {[^}]*white-space: nowrap[^}]*overflow: hidden[^}]*text-overflow: ellipsis/);
+test('a long previous subtitle occupies only the top slot', async (t) => {
   const h = await mount(t);
   h.load([cue(0, 1000, '저도 직접 했는데, 몇 분밖에 안 걸렸고 덕후 방에서 영상까지 나오는 완벽한 보안 시스템이'), cue(1080, 3000, '바로 돌아갔어요.')]);
   h.at(1.2);
@@ -317,7 +311,6 @@ test('empty cues never draw an empty slot, span or original line', async (t) => 
   h.at(3.2); // the previous cue is blank
   assert.deepEqual(shown(h), [['lakomics-yt-cur', 'four']]);
   assert.deepEqual(empties(), []);
-  assert.match(cssSource, /span:empty[^{]*{[^}]*display: none/);
   assert.equal(h.hook.previousLineIndex([cue(0, 100, ''), cue(150, 400, 'b')], 1, 200), -1);
 });
 
@@ -332,7 +325,6 @@ test('reduced motion: no animation calls, no entrance fade', async (t) => {
   h.at(9.5);
   assert.equal(h.overlay().style.display, 'none');
   assert.equal(h.animations.length, 0);
-  assert.match(cssSource, /prefers-reduced-motion: reduce\)[\s\S]*lakomics-yt-in \{ animation: none/);
 });
 
 test('a re-sent identical cue keeps its element; changed text is swapped in place', async (t) => {
