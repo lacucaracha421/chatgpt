@@ -5,12 +5,16 @@ use crate::{drop_preview, Transfer};
 use slint::{ComponentHandle, Model, Timer};
 use std::{cell::RefCell, path::PathBuf, rc::Rc, time::Duration};
 
+mod results;
+pub(crate) use results::bind_viewer;
+
 #[derive(Clone, Default)]
 struct Batch {
     session: i32,
     ids: Vec<String>,
     rows: Vec<i32>,
     files: Vec<PathBuf>,
+    report: results::Report,
     target: String,
     album: bool,
 }
@@ -30,6 +34,10 @@ fn clear(app: &Trial, pending: &Pending) {
     ui.set_problem(Default::default());
     ui.set_progress(0);
     ui.set_count(0);
+    ui.set_result(Default::default());
+    ui.set_failures(Default::default());
+    ui.set_result_files(Default::default());
+    ui.set_review_count(0);
     if focused {
         app.invoke_finish_asset_command();
     }
@@ -42,55 +50,6 @@ fn allowed(app: &Trial) -> bool {
         && !app.get_folder_saving()
         && !app.global::<Transfer>().get_saving()
         && !app.global::<AssetActions>().get_busy()
-}
-
-#[cfg(feature = "home-account")]
-fn save(editor: &Editor, batch: Batch, view: slint::Weak<Trial>) -> Result<String, &'static str> {
-    if batch.files.is_empty() {
-        let (op, verb) = if batch.album {
-            ("album-add", "앨범에 추가 완료")
-        } else {
-            ("folder-move", "폴더로 이동 완료")
-        };
-        editor.inner.manage_assets(op, &batch.ids, &batch.target)?;
-        return Ok(format!("에셋 {}개를 {verb}", batch.ids.len()));
-    }
-
-    // Do not change the drop preview's local-file policy for imports.
-    let files = batch
-        .files
-        .into_iter()
-        .map(|path| {
-            if !crate::library::local(&path) {
-                return None;
-            }
-            let path = path.canonicalize().ok()?;
-            (crate::library::local(&path) && path.is_file()).then_some(path)
-        })
-        .collect::<Option<Vec<_>>>()
-        .ok_or("이 컴퓨터에 있는 파일만 가져오기 가능")?;
-    let folder = (!batch.target.is_empty()).then_some(batch.target);
-    let report = editor.inner.import_dropped(files, folder, move |n| {
-        let _ =
-            view.upgrade_in_event_loop(move |app| app.global::<Transfer>().set_progress(n as i32));
-    });
-    let mut parts = Vec::new();
-    for (label, n) in [
-        ("추가", report.added),
-        ("중복", report.duplicates),
-        ("검토 대기", report.reviews),
-        ("실패", report.failed),
-    ] {
-        if n > 0 {
-            parts.push(format!("{label} {n}개"));
-        }
-    }
-    Ok(parts.join(" · "))
-}
-
-#[cfg(not(feature = "home-account"))]
-fn save(_: &Editor, _: Batch, _: slint::Weak<Trial>) -> Result<String, &'static str> {
-    Err("읽기 전용")
 }
 
 #[cfg(all(windows, feature = "home-account"))]
@@ -363,44 +322,5 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>) {
             drop_preview::show(&app, path);
         }
     });
-    let weak = app.as_weak();
-    ui.on_confirm(move || {
-        let app = weak.unwrap();
-        let ui = app.global::<Transfer>();
-        if !ui.get_open() || ui.get_collecting() || !allowed(&app) {
-            return;
-        }
-        let batch = pending.borrow().clone();
-        if batch.session != app.get_session() {
-            ui.set_problem("목록 변경 · 취소 후 다시 시도".into());
-            return;
-        }
-        ui.set_problem(Default::default());
-        ui.set_saving(true);
-        let state = pending.clone();
-        let view = app.as_weak();
-        library.write(
-            &app,
-            move |editor| save(editor, batch, view),
-            move |app, result| {
-                let ui = app.global::<Transfer>();
-                ui.set_saving(false);
-                match result {
-                    Err(reason) if !app.get_private_mode() => ui.set_problem(reason.into()),
-                    Err(_) => clear(&app, &state),
-                    Ok(message) => {
-                        clear(&app, &state);
-                        app.set_folders_ready(false);
-                        app.invoke_request_counts();
-                        if app.get_private_mode() {
-                            app.set_pending_refresh(true);
-                        } else {
-                            app.invoke_reload_assets();
-                        }
-                        notify(&app, &message, Vec::new());
-                    }
-                }
-            },
-        );
-    });
+    results::attach(app, library, pending);
 }

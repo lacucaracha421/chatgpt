@@ -205,6 +205,9 @@ fn display(
     app.set_open_preview(Default::default());
     let group = related::Group::default();
     let revisit = crate::rediscover::bind(app);
+    if let Media::Catalog(root, _) = &media {
+        crate::asset_actions::transfer::bind_viewer(app, root.clone(), revisit.clone());
+    }
     media.bind(app, source.clone(), windows.clone(), group.clone(), cached);
     if let Some(index) = open_index {
         app.invoke_open_at(index as i32);
@@ -226,6 +229,10 @@ fn display(
                     Some(cached),
                 );
                 app.set_selected(app.get_page_selection());
+                let report = app.global::<crate::Transfer>();
+                if !report.get_result().is_empty() && !app.get_private_mode() {
+                    report.set_open(true);
+                }
                 app.invoke_read_facts(app.get_facts_index());
                 if return_to_settings.replace(false)
                     && !app.get_pending_refresh()

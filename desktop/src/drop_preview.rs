@@ -163,7 +163,11 @@ pub fn event(app: &Trial, event: &WindowEvent) -> EventResult {
             return EventResult::PreventDefault;
         }
     }
-    if !app.get_can_drop() {
+    // Winit reports one DroppedFile per path. The first opens the confirmation
+    // panel, so accept the rest of that batch while its short collection window is open.
+    let continued =
+        app.global::<Transfer>().get_collecting() && matches!(event, WindowEvent::DroppedFile(_));
+    if !app.get_can_drop() && !continued {
         return EventResult::Propagate;
     }
     match event {

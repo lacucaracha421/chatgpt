@@ -1081,6 +1081,9 @@ or onto 앨범 to choose the destination. Confirm the destination before
 saving. Dropping local files from Explorer offers an import to the current
 folder or the unfiled list. The original files stay in place. The result
 separates additions, exact duplicates, pending reviews and failures.
+Open an existing duplicate in a temporary viewer and go Back to the
+result. Retry one failed file or the failed group in the original folder.
+Only the pending report retains retry paths. Closing it discards them.
 On Windows, drag a selection past the window boundary to copy originals
 to Explorer. The desktop staging guard discards a cancelled batch and
 retains successful drops for applications that access files asynchronously.

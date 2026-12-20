@@ -1,6 +1,7 @@
 import { BusyDelay } from "busy.slint";
 import { Graphite } from "graphite.slint";
 import { Action } from "controls.slint";
+import { ListView } from "std-widgets.slint";
 
 export global Transfer {
     in-out property <bool> open;
@@ -26,6 +27,13 @@ export global Transfer {
     callback cancel();
     callback confirm();
     callback preview();
+    in property <string> result;
+    in property <[string]> failures;
+    in property <[string]> result-files;
+    in property <int> review-count;
+    callback retry(int);
+    callback result-action(int);
+    callback lookup(string);
 }
 
 // Captured pointer events still belong to the gallery tile. Compare logical
@@ -138,6 +146,81 @@ component TransferDialog inherits Rectangle {
     }
 }
 
+component ImportResults inherits Rectangle {
+    callback privacy();
+    background: #00000080;
+    function key(e: KeyEvent) -> EventResult {
+        if e.text == Key.F8 { root.privacy(); return accept; }
+        if e.text == Key.Escape { Transfer.cancel(); return accept; }
+        return reject;
+    }
+    init => { close.focus(); }
+    TouchArea {
+        clicked => { Transfer.cancel(); }
+        scroll-event(_) => { return accept; }
+    }
+    panel := Rectangle {
+        width: min(560px, parent.width - 56px);
+        height: min(parent.height - 56px, 170px + Transfer.result-files.length * 60px);
+        border-radius: Graphite.dialog-radius; border-width: 1px; border-color: Graphite.strong;
+        background: Graphite.surface;
+        TouchArea { scroll-event(_) => { return accept; } }
+        Text {
+            x: 20px; y: 14px; height: 28px; text: "파일 가져오기 결과";
+            color: Graphite.ink; font-size: Graphite.heading; font-weight: 600; vertical-alignment: center;
+        }
+        Text {
+            x: 20px; y: 44px; height: 24px; width: parent.width - 40px;
+            text: Transfer.result; color: Graphite.secondary; font-size: Graphite.label; vertical-alignment: center;
+        }
+        ListView {
+            x: 20px; y: 76px; width: parent.width - 40px; height: max(0px, parent.height - 170px);
+            for file[i] in Transfer.result-files: Rectangle {
+                height: 60px; width: parent.width;
+                private property <bool> failed: i < Transfer.failures.length;
+                Rectangle { y: 0px; height: 1px; background: Graphite.border; }
+                Text {
+                    x: 0px; y: 5px; height: 24px; width: parent.width - 132px; overflow: elide;
+                    text: file; color: Graphite.ink; font-size: Graphite.label; vertical-alignment: center;
+                }
+                Text {
+                    x: 0px; y: 29px; height: 24px; width: parent.width - 132px; overflow: elide;
+                    text: parent.failed ? Transfer.failures[i] : "라이브러리에 같은 파일 있음";
+                    color: parent.failed ? Graphite.danger : Graphite.muted; font-size: Graphite.meta; vertical-alignment: center;
+                }
+                Action {
+                    x: parent.width - self.width; y: 14px; width: 124px; height: Graphite.row-height;
+                    label: parent.failed ? "다시 시도" : "기존 에셋 열기"; busy: Transfer.saving;
+                    trigger => {
+                        if parent.failed { Transfer.retry(i); }
+                        else { Transfer.result-action(i - Transfer.failures.length); }
+                    }
+                    shortcut(e) => { root.key(e) }
+                }
+            }
+        }
+        Text {
+            x: 20px; y: parent.height - 84px; width: parent.width - 40px; height: 26px; color: Graphite.danger;
+            text: Transfer.problem; font-size: Graphite.meta; vertical-alignment: center; overflow: elide;
+        }
+        if Transfer.failures.length > 1: Action {
+            x: 14px; y: parent.height - 50px; width: 156px; height: Graphite.row-height; busy: Transfer.saving;
+            label: "실패 " + Transfer.failures.length + "개 다시 시도"; trigger => { Transfer.retry(-1); }
+            shortcut(e) => { root.key(e) }
+        }
+        if Transfer.review-count > 0: Action {
+            x: Transfer.failures.length > 1 ? 176px : 14px; y: parent.height - 50px; width: 128px; height: Graphite.row-height;
+            label: "검토 대기 열기"; busy: Transfer.saving; trigger => { Transfer.result-action(-1); }
+            shortcut(e) => { root.key(e) }
+        }
+        close := Action {
+            x: parent.width - self.width - 18px; y: parent.height - 50px; width: 84px; height: Graphite.row-height;
+            busy: Transfer.saving; active: true; label: "닫기"; trigger => { Transfer.cancel(); }
+            shortcut(e) => { root.key(e) }
+        }
+    }
+}
+
 export component TransferLayer inherits Rectangle {
     callback privacy();
     if Transfer.dragging: Rectangle {
@@ -151,5 +234,6 @@ export component TransferLayer inherits Rectangle {
             font-size: Graphite.label; color: Graphite.bg; vertical-alignment: center; overflow: elide;
         }
     }
-    if Transfer.open: TransferDialog { privacy => { root.privacy(); } }
+    if Transfer.open && Transfer.result == "": TransferDialog { privacy => { root.privacy(); } }
+    if Transfer.open && Transfer.result != "": ImportResults { privacy => { root.privacy(); } }
 }

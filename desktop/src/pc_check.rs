@@ -1127,6 +1127,65 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
     assert!(!transfer.get_open(), "{}", transfer.get_problem());
     assert!(incoming.is_file());
     assert_eq!(app.get_total(), 3);
+    let failed = root.join("damaged.png");
+    std::fs::write(&failed, b"incomplete").unwrap();
+    for path in [&incoming, &failed] {
+        super::drop_preview::event(
+            app,
+            &slint::winit_030::winit::event::WindowEvent::DroppedFile(path.clone()),
+        );
+    }
+    wait_for(app, "mixed drop", || !transfer.get_collecting()).await;
+    assert_eq!(transfer.get_count(), 2);
+    transfer.invoke_confirm();
+    wait_for(app, "mixed report", || {
+        !transfer.get_saving() && !app.get_loading()
+    })
+    .await;
+    assert_eq!(
+        transfer.get_failures().row_count(),
+        1,
+        "{}",
+        transfer.get_result()
+    );
+    assert_eq!(
+        transfer.get_result_files().row_data(0).unwrap(),
+        "damaged.png"
+    );
+    assert_eq!(
+        transfer.get_result_files().row_data(1).unwrap(),
+        "incoming.png"
+    );
+    capture(app, &folder.join("import-results.jpg"));
+    let existing = db
+        .query_row(
+            "SELECT id FROM assets WHERE original_name='incoming.png'",
+            [],
+            |r| r.get::<_, String>(0),
+        )
+        .unwrap();
+    transfer.invoke_result_action(0);
+    wait_for(app, "duplicate viewer", || {
+        app.get_post_mode() && app.get_loaded() == 0
+    })
+    .await;
+    assert_eq!(actions.invoke_asset_id(0).as_str(), existing);
+    capture(app, &folder.join("import-duplicate.jpg"));
+    app.invoke_close_viewer();
+    assert!(transfer.get_open() && !app.get_post_mode());
+    std::fs::copy(&incoming, &failed).unwrap();
+    transfer.invoke_retry(0);
+    wait_for(app, "retry one source", || {
+        !transfer.get_saving() && !app.get_loading()
+    })
+    .await;
+    assert_eq!(transfer.get_count(), 1);
+    assert_eq!(transfer.get_failures().row_count(), 0);
+    assert_eq!(transfer.get_result_files().row_count(), 2);
+    assert!(incoming.is_file() && failed.is_file());
+    transfer.invoke_cancel();
+    assert_eq!(app.get_total(), 3);
+    println!("Multiple files, per-file failure, existing asset viewer, Back and retry passed");
     app.invoke_navigate(2);
     wait_for(app, "album list", || !app.get_places_loading()).await;
     manager.invoke_open(
