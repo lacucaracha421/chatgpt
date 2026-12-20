@@ -1,7 +1,7 @@
 """Process-local projection caches: invalidation inputs, ETags and cached-route parity.
 
-The route suites below are re-run with the startup invalidation DDL installed, so
-every existing assertion also holds when responses may come from the cache.
+Exercise the cached paths that depend on revision, authorization or visibility.
+Route validation and unrelated write behavior run once in their owning suites.
 """
 import sqlite3
 import tempfile
@@ -121,7 +121,7 @@ class StartupHookTests(unittest.TestCase):
                 api_app.DB_PATH = old
 
 
-def with_cache(base, **extra):
+def with_cache(base, *checks):
     """A subclass of ``base`` whose app has the cache invalidation DDL installed."""
     def setUp(self):
         base.setUp(self)
@@ -135,10 +135,14 @@ def with_cache(base, **extra):
         patch = mock.patch.object(classification_authority, "startup", startup)
         patch.start()
         self.addCleanup(patch.stop)
+    extra = {check.__name__: check for check in checks}
     return type("Cached" + base.__name__, (base,), {"setUp": setUp, "__module__": __name__, **extra})
 
 
-class CachedArtistRoutes(test_library_artists.ArtistRoutes):
+class CachedArtistRoutes(test_library_artists.ArtistRouteFixture):
+    test_roles = test_library_artists.ArtistRoutes.test_roles
+    test_snapshot_replace_etag_and_detail = test_library_artists.ArtistRoutes.test_snapshot_replace_etag_and_detail
+
     def setUp(self):
         super().setUp()
         with self.get_db() as db:
@@ -164,11 +168,30 @@ def test_classification_relation_and_etag_follow_a_direct_write(self):
 
 
 CachedSummaryRoutes = with_cache(
-    test_mobile_library_summary.MobileLibrarySummaryTests,
-    test_classification_relation_and_etag_follow_a_direct_write=test_classification_relation_and_etag_follow_a_direct_write)
-CachedCharacterRoutes = with_cache(test_mobile_characters.MobileCharactersTests)
-CachedHomeRevisitRoutes = with_cache(test_home_revisit.HomeRouteTests)
-CachedClassificationTreeRoutes = with_cache(test_classification_cutover.ClassificationTreeCutoverTests)
+    test_mobile_library_summary.MobileLibrarySummaryFixture,
+    test_mobile_library_summary.MobileLibrarySummaryTests.test_counts_by_client_offset_with_monday_week,
+    test_mobile_library_summary.MobileLibrarySummaryTests.test_visibility_matches_the_library_list,
+    test_mobile_library_summary.MobileLibrarySummaryTests.test_requires_a_client_credential,
+    test_mobile_library_summary.MobileLibrarySummaryTests.test_shape_and_conditional_get,
+    test_classification_relation_and_etag_follow_a_direct_write,
+)
+CachedCharacterRoutes = with_cache(
+    test_mobile_characters.MobileCharactersFixture,
+    test_mobile_characters.MobileCharactersTests.test_unpublished_empty_auth_and_no_mutation_routes,
+    test_mobile_characters.MobileCharactersTests.test_retirement_filters_frozen_members_counts_covers_and_restores_same_id,
+    test_mobile_characters.MobileCharactersTests.test_freezes_availability_order_and_counts_with_revision,
+    test_mobile_characters.MobileCharactersTests.test_cursors_cannot_cross_scope_or_revision,
+)
+CachedHomeRevisitRoutes = with_cache(
+    test_mobile_library_api.MobileLibraryFixture,
+    test_home_revisit.HomeRouteTests.test_home_route_kst_rollover_and_auth,
+)
+CachedClassificationTreeRoutes = with_cache(
+    test_classification_cutover.ClassificationTreeFixture,
+    test_classification_cutover.ClassificationTreeCutoverTests.test_rename_uses_the_authority_name_not_the_frozen_one,
+    test_classification_cutover.ClassificationTreeCutoverTests.test_delete_removes_the_node_and_follows_the_authority_assignment_semantics,
+    test_classification_cutover.ClassificationTreeCutoverTests.test_the_extension_bootstrap_follows_the_same_projection,
+)
 
 
 def test_a_classification_batch_rebuilds_the_cached_counts(self):
@@ -206,4 +229,5 @@ def test_a_classification_batch_rebuilds_the_cached_counts(self):
 
 CachedClassificationBatchRoutes = with_cache(
     test_classification_cutover.CutoverFixture,
-    test_a_classification_batch_rebuilds_the_cached_counts=test_a_classification_batch_rebuilds_the_cached_counts)
+    test_a_classification_batch_rebuilds_the_cached_counts,
+)

@@ -25,7 +25,7 @@ def fixture():
                       [{"nodeId": "character:c", "filter": "all", "assetIds": ["b", "a", "pending"]}]}
 
 
-class MobileCharactersTests(unittest.TestCase):
+class MobileCharactersFixture(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.old_path, self.old_token = api_app.DB_PATH, api_app.API_TOKEN
@@ -58,6 +58,8 @@ class MobileCharactersTests(unittest.TestCase):
     def browse(self, revision, **params):
         return self.client.get(PREFIX + "/assets", headers=AUTH, params={"node": "character:c", "revision": revision, **params})
 
+
+class MobileCharactersTests(MobileCharactersFixture):
     def test_image_text_saved_after_publication_is_available_in_gallery(self):
         revision = self.publish(fixture()).json()["revision"]
         before = {}

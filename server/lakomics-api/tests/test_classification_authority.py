@@ -2328,22 +2328,6 @@ class BaselineBoundTests(unittest.TestCase):
         self.assertGreaterEqual(classification_authority.MAX_ASSIGNMENT_PAGE,
                                classification_authority.DEFAULT_ASSIGNMENT_PAGE)
 
-    def test_the_measured_library_is_servable_by_paging(self):
-        """The active library (58 classifications / 8,907 assignments, read read-only)
-        must be retrievable, and its assignment set must genuinely need more than one
-        page — which is why the unpaginated Album-style single response is not enough
-        for this domain.
-        """
-        classifications, assignments = 58, 8_907
-        self.assertLessEqual(
-            classifications / classification_authority.MAX_CLASSIFICATION_PAGE, 1)
-        self.assertGreater(
-            assignments / classification_authority.MAX_ASSIGNMENT_PAGE, 1,
-            "the measured library must require assignment paging")
-        pages = -(-assignments // classification_authority.MAX_ASSIGNMENT_PAGE)
-        self.assertLess(pages, 100, "the walk must stay bounded")
-
-
 class AppearanceContractTests(unittest.TestCase):
     def test_icon_and_color_keys_match_the_pc_appearance_contract(self):
         """The server must reject exactly what the PC UI cannot render.

@@ -570,7 +570,7 @@ class ClassificationCutoverTests(CutoverFixture):
         self.assertEqual(self.tree(), self.tree(), "an ordinary read never rewrites it")
 
 
-class ClassificationTreeCutoverTests(CutoverFixture):
+class ClassificationTreeFixture(CutoverFixture):
     """Structural commands must appear in the tree readers once the authority is active.
 
     The audit that produced this batch proved membership/filter/count reads follow the
@@ -599,6 +599,8 @@ class ClassificationTreeCutoverTests(CutoverFixture):
                      classificationId=self.MOVED, kind="tag", name="이동",
                      parentId=ROOT, iconKey=None, colorKey=None)
 
+
+class ClassificationTreeCutoverTests(ClassificationTreeFixture):
     def test_rename_uses_the_authority_name_not_the_frozen_one(self):
         self.activate_tree()
         self.assertEqual(self.structure()[ROOT][1], "게임", "activation imports the staged name")

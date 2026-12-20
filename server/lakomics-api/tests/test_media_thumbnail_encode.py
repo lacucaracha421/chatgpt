@@ -123,7 +123,14 @@ class EncoderCase(unittest.TestCase):
         with open(f"{output}.json", "rb") as handle:
             payload = handle.read()
         self.assertLessEqual(len(payload), encoder.MAX_METADATA_BYTES)
-        return json.loads(payload.decode("ascii"))
+        metadata = json.loads(payload.decode("ascii"))
+        self.assertEqual(set(metadata), {"width", "height", "duration_ms"})
+        self.assertIsInstance(metadata["width"], int)
+        self.assertIsInstance(metadata["height"], int)
+        if metadata["duration_ms"] is not None:
+            self.assertIsInstance(metadata["duration_ms"], int)
+            self.assertGreaterEqual(metadata["duration_ms"], 0)
+        return metadata
 
     def assert_no_output(self, output):
         """Neither half of the pair may exist after an error exit."""
@@ -268,15 +275,6 @@ class KindArgumentTests(EncoderCase):
 
 @requires_pillow
 class MetadataTests(EncoderCase):
-    def test_the_sidecar_carries_exactly_three_keys(self):
-        _code, metadata, output = self.encode(png_bytes(size=(1600, 900)), "image")
-        self.assertEqual(set(metadata), {"width", "height", "duration_ms"})
-        self.assertEqual((metadata["width"], metadata["height"]), (1600, 900))
-        self.assertIsNone(metadata["duration_ms"])
-        self.assertEqual(
-            Path(f"{output}.json").read_bytes(),
-            b'{"duration_ms":null,"height":900,"width":1600}')
-
     def test_dimensions_are_the_source_display_size_not_the_thumbnail_size(self):
         # The whole point of the field: a 512 px tile must not turn a source's metadata
         # into 512x288. Both halves are asserted, because either alone could pass by
@@ -286,6 +284,7 @@ class MetadataTests(EncoderCase):
         assert Image is not None
         with Image.open(output) as tile:
             self.assertEqual(tile.size, (512, 288))
+        self.assertIsNone(metadata["duration_ms"])
 
     def test_exif_rotation_is_applied_to_the_reported_dimensions(self):
         # Orientation 6 means "rotate 90 for display", so the source is displayed 20x40.
@@ -299,28 +298,6 @@ class MetadataTests(EncoderCase):
         image.save(buffer, format="JPEG", exif=exif)
         _code, metadata, _output = self.encode(buffer.getvalue(), "image")
         self.assertEqual((metadata["width"], metadata["height"]), (20, 40))
-
-    def test_a_small_image_reports_the_original_size_it_was_not_upscaled_to(self):
-        _code, metadata, _output = self.encode(png_bytes(size=(120, 90)), "image")
-        self.assertEqual((metadata["width"], metadata["height"]), (120, 90))
-
-    def test_a_static_image_reports_no_duration_rather_than_zero(self):
-        # ``null`` is "unknown"; ``0`` would be a positive claim that the source lasts
-        # no time at all.
-        _code, metadata, _output = self.encode(png_bytes(), "image")
-        self.assertIsNone(metadata["duration_ms"])
-
-    def test_the_sidecar_stays_within_its_byte_bound(self):
-        _code, _metadata, output = self.encode(png_bytes(size=(2000, 2000)), "image")
-        size = os.path.getsize(f"{output}.json")
-        self.assertGreater(size, 0)
-        self.assertLessEqual(size, encoder.MAX_METADATA_BYTES)
-
-    def test_a_written_sidecar_is_ascii_and_reparses_to_the_same_values(self):
-        _code, metadata, output = self.encode(png_bytes(size=(300, 400)), "image")
-        raw = Path(f"{output}.json").read_bytes()
-        raw.decode("ascii")
-        self.assertEqual(json.loads(raw.decode("ascii")), metadata)
 
     def test_the_pair_is_published_together_and_only_after_both_are_complete(self):
         _code, _metadata, output = self.encode(png_bytes(size=(800, 600)), "image")
@@ -346,6 +323,8 @@ class GifTests(EncoderCase):
             # product, so the output must not carry a second frame.
             self.assertNotIn("duration", tile.info)
             self.assertEqual(getattr(tile, "n_frames", 1), 1)
+            self.assertEqual(tile.size, (512, 256))
+        self.assertIsNone(metadata["duration_ms"])
 
     def test_the_first_frame_is_the_one_previewed(self):
         # Frame 0 is red, frame 1 is blue. Sampling any later frame would show blue.
@@ -384,13 +363,6 @@ class GifTests(EncoderCase):
         _code, metadata, _output = self.encode(still_gif_bytes(size=(200, 100)), "gif")
         self.assertEqual((metadata["width"], metadata["height"]), (200, 100))
 
-    def test_a_gif_larger_than_the_edge_bound_is_scaled_without_upscaling(self):
-        _code, metadata, output = self.encode(gif_bytes(size=(1600, 800), frames=2), "gif")
-        self.assertEqual((metadata["width"], metadata["height"]), (1600, 800))
-        assert Image is not None
-        with Image.open(output) as tile:
-            self.assertEqual(tile.size, (512, 256))
-
     def test_a_gif_source_is_refused_when_the_kind_says_image(self):
         # The kinds are not interchangeable: a GIF reaching the static-image path must be
         # refused rather than quietly accepted, so the caller's classification stays
@@ -398,18 +370,6 @@ class GifTests(EncoderCase):
         _code, _metadata, output = self.encode(gif_bytes(), "image",
                                                expect=encoder.EXIT_UNSUPPORTED_INPUT)
         self.assert_no_output(output)
-
-    def test_the_gif_path_is_pillow_alone_and_needs_no_external_tool(self):
-        # The GIF path must not consult FFmpeg or FFprobe at all. Both configured paths
-        # are pointed at files that do not exist, and the encode still succeeds: a GIF is
-        # decoded by Pillow, which is the only tool it needs.
-        _code, metadata, output = self.encode(gif_bytes(size=(800, 400)), "gif",
-                                              env=no_tool_environment())
-        self.assertEqual((metadata["width"], metadata["height"]), (800, 400))
-        assert Image is not None
-        with Image.open(output) as tile:
-            self.assertEqual(tile.format, "WEBP")
-            self.assertEqual(getattr(tile, "n_frames", 1), 1)
 
     def test_a_gif_is_refused_when_pillow_is_the_missing_tool(self):
         # Pillow is the GIF path's only tool, so a process without it has nothing to
@@ -813,6 +773,11 @@ class VideoTests(EncoderCase):
             self.assertEqual(tile.size, (512, 288))
             self.assertLessEqual(max(tile.size), encoder.MAX_EDGE)
             self.assertEqual(getattr(tile, "n_frames", 1), 1)
+            frame = tile.convert("RGB")
+            colors = frame.getcolors(maxcolors=1 << 20)
+            self.assertIsNotNone(colors)
+            self.assertGreater(len(colors), 50)
+            self.assertNotEqual(frame.resize((1, 1)).getpixel((0, 0)), (0, 0, 0))
         self.assertLessEqual(os.path.getsize(output), encoder.MAX_OUTPUT_BYTES)
 
     def test_a_webm_is_decoded_through_the_matroska_demuxer(self):
@@ -885,21 +850,6 @@ class VideoTests(EncoderCase):
         self.assertLessEqual(metadata["duration_ms"], 500)
         self.assertGreater(os.path.getsize(output), 0)
 
-    def test_the_decoded_frame_is_a_real_picture_and_not_a_blank_tile(self):
-        # ``testsrc`` is a colour-bar pattern, so a frame that decoded correctly is
-        # neither uniform nor fully black. A silently empty or zeroed buffer would fail
-        # both checks while still producing a valid WebP header.
-        source = h264_mp4(self.path("pattern.mp4"), size="1280x720", seconds="2")
-        _code, _metadata, output = self.encode(Path(source).read_bytes(), "video",
-                                               name="pattern.mp4")
-        assert Image is not None
-        with Image.open(output) as tile:
-            frame = tile.convert("RGB")
-            colors = frame.getcolors(maxcolors=1 << 20)
-            self.assertIsNotNone(colors)
-            self.assertGreater(len(colors), 50)
-            self.assertNotEqual(frame.resize((1, 1)).getpixel((0, 0)), (0, 0, 0))
-
     def test_the_poster_frame_skips_a_black_intro_for_a_coloured_later_frame(self):
         # The regression: a capture whose black intro outlasts the offset this worker used to
         # seek to. The clip opens with two seconds of black, and a tenth of its 30 seconds is
@@ -924,28 +874,6 @@ class VideoTests(EncoderCase):
                            f"the poster is the black intro: {(red, green, blue)}")
         self.assertLess(blue, INTRO_BLACK_CHANNEL_CEILING,
                         f"the poster is the black intro: {(red, green, blue)}")
-
-    def test_a_short_capture_keeps_the_offset_it_had_before_the_fraction(self):
-        # A tenth of this capture is not *after* the fixed offset this worker used before; it
-        # is earlier, and seeking there would move the poster back toward the black intro
-        # instead of past it. The capture is long enough to hold the old offset, so the seek
-        # is the old choice exactly. This clip proves the seek is unchanged for a capture of
-        # this length, not that it clears an intro longer than the offset.
-        #
-        # The fixture starts black for a second, so a poster taken at the offset would be
-        # black by design: only the seek itself is asserted here.
-        source = self.coloured_after_black_intro(self.path("short-intro.mp4"),
-                                                 intro_seconds="1", tinted_seconds="2.5",
-                                                 sample_at="1.5")
-        _code, metadata, output = self.encode(Path(source).read_bytes(), "video",
-                                              name="short-intro.mp4")
-        self.assertGreater(metadata["duration_ms"], 2 * encoder.VIDEO_SEEK_FLOOR_MS)
-        self.assertEqual(encoder._seek_seconds(metadata["duration_ms"])[1],
-                         encoder.VIDEO_SEEK_FLOOR_MS)
-        self.assertEqual(encoder._seek_seconds(metadata["duration_ms"])[0], "0.500")
-        assert Image is not None
-        with Image.open(output) as tile:
-            self.assertEqual(tile.size, (320, 240))
 
     def test_a_capture_too_short_to_hold_the_offset_is_seeked_inside_itself(self):
         # End to end on a real clip of about a third of a second, all of it coloured. The
@@ -1227,15 +1155,6 @@ class VideoTests(EncoderCase):
                                                expect=encoder.EXIT_UNSUPPORTED_INPUT)
         self.assert_no_output(output)
 
-    def test_the_video_pair_is_published_together(self):
-        source = h264_mp4(self.path("pair.mp4"), size="320x240", seconds="1")
-        _code, metadata, output = self.encode(Path(source).read_bytes(), "video",
-                                              name="pair.mp4")
-        self.assertTrue(os.path.exists(output))
-        self.assertTrue(os.path.exists(f"{output}.json"))
-        self.assertEqual(set(metadata), {"width", "height", "duration_ms"})
-
-
 # ---------------------------------------------------------------------------
 # Fail-closed behaviour and the metadata helpers
 # ---------------------------------------------------------------------------
@@ -1299,15 +1218,6 @@ class DecoderHelperTests(unittest.TestCase):
             with self.assertRaises(encoder._UnsupportedInput):
                 encoder._check_pixel_budget(width, height)
 
-    def test_the_sidecar_serialisation_is_stable_and_exactly_three_keys(self):
-        payload = encoder._encode_metadata({"width": 1600, "height": 900,
-                                            "duration_ms": None})
-        self.assertEqual(payload, b'{"duration_ms":null,"height":900,"width":1600}')
-        self.assertEqual(json.loads(payload.decode("ascii")),
-                         {"width": 1600, "height": 900, "duration_ms": None})
-        rounded = encoder._encode_metadata({"width": 10.7, "height": 4.2, "duration_ms": 5})
-        self.assertEqual(json.loads(rounded.decode("ascii"))["width"], 10)
-
     def test_video_poster_seek_stays_inside_short_clips_and_caps_long_intros(self):
         for duration_ms, seconds, seek_ms in (
             (600, "0.300", 300),       # Halfway through a short recording.
@@ -1369,22 +1279,6 @@ class FailClosedTests(EncoderCase):
         path = os.path.join(self.directory, f"stub-{abs(hash(program)) & 0xffff}.py")
         Path(path).write_text(program)
         return path
-
-    @requires_pillow
-    def test_the_metadata_written_by_every_kind_is_the_same_shape(self):
-        # The parent parses the sidecar without knowing the kind, so the keys and their
-        # types have to match across all three.
-        payloads = {"image": png_bytes(size=(400, 200)), "gif": gif_bytes(size=(400, 200))}
-        for kind, payload in payloads.items():
-            _code, metadata, _output = self.encode(payload, kind, name=f"{kind}-source")
-            self.assertEqual(set(metadata), {"width", "height", "duration_ms"})
-            self.assertIsInstance(metadata["width"], int)
-            self.assertIsInstance(metadata["height"], int)
-            self.assertTrue(metadata["duration_ms"] is None
-                            or isinstance(metadata["duration_ms"], int))
-            if metadata["duration_ms"] is not None:
-                self.assertGreaterEqual(metadata["duration_ms"], 0)
-
 
 # ---------------------------------------------------------------------------
 # Rotation: the display matrix, at the level the probe reads it

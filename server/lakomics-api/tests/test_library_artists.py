@@ -28,12 +28,14 @@ def snapshot(items=None, assignments=None, **extra):
             if assignments is None else assignments, **extra}
 
 
-class ArtistRoutes(HomeFixture):
+class ArtistRouteFixture(HomeFixture):
     module = artists
 
     def put(self, body, headers=None):
         return self.client.put(PREFIX, headers=headers or self.publisher, json=body)
 
+
+class ArtistRoutes(ArtistRouteFixture):
     def test_roles(self):
         self.assertEqual(self.put(snapshot(), headers=self.auth).status_code, 401)
         self.assertEqual(self.client.get(PREFIX).status_code, 401)

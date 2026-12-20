@@ -30,19 +30,7 @@ KEYS = {"total", "images", "videos", "collections", "addedToday", "addedThisWeek
         "unclassified", "todayStart", "weekStart", "tzOffsetMinutes", "listGeneration"}
 
 
-class MobileLibrarySummaryTests(AssetAuthorityFixture):
-    def test_favorite_cover_is_excluded_from_library_list_and_counts(self):
-        self.publish("cover", "2026-09-24T20:00:00Z")
-        self.publish("ordinary", "2026-09-24T20:00:00Z")
-        with api_app.get_db() as db:
-            db.execute("UPDATE assets SET import_source='favorite_cover' WHERE id='cover'")
-            db.commit()
-        body = self.summary()
-        self.assertEqual((body["total"], body["images"], body["unclassified"], body["addedToday"]), (1, 1, 1, 1))
-        response = self.client.get("/v1/library/assets", headers=self.admin)
-        self.assertEqual(response.status_code, 200, response.text)
-        self.assertEqual([row["id"] for row in response.json()["items"]], ["ordinary"])
-
+class MobileLibrarySummaryFixture(AssetAuthorityFixture):
     def setUp(self):
         super().setUp()
         api_app.startup_classifications()
@@ -94,6 +82,20 @@ class MobileLibrarySummaryTests(AssetAuthorityFixture):
         self.publish("d-monday", "2026-09-20T15:00:00Z")
         self.publish("e-sunday", "2026-09-20T14:59:59Z")
         self.publish("f-old", "2026-01-01T00:00:00Z")
+
+
+class MobileLibrarySummaryTests(MobileLibrarySummaryFixture):
+    def test_favorite_cover_is_excluded_from_library_list_and_counts(self):
+        self.publish("cover", "2026-09-24T20:00:00Z")
+        self.publish("ordinary", "2026-09-24T20:00:00Z")
+        with api_app.get_db() as db:
+            db.execute("UPDATE assets SET import_source='favorite_cover' WHERE id='cover'")
+            db.commit()
+        body = self.summary()
+        self.assertEqual((body["total"], body["images"], body["unclassified"], body["addedToday"]), (1, 1, 1, 1))
+        response = self.client.get("/v1/library/assets", headers=self.admin)
+        self.assertEqual(response.status_code, 200, response.text)
+        self.assertEqual([row["id"] for row in response.json()["items"]], ["ordinary"])
 
     def test_counts_by_client_offset_with_monday_week(self):
         self.seed_dates()

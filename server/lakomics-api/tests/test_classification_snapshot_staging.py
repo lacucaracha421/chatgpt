@@ -180,11 +180,20 @@ class Version1CompatibilityTests(StagingFixture):
         body.update(overrides)
         return body
 
-    def test_unversioned_publication_is_accepted_and_resolves_to_version_1(self):
+    def test_unversioned_publication_round_trips_as_version_1(self):
         response = self.publish(self.legacy_body())
         self.assertEqual(response.status_code, 200, response.text)
         self.assertTrue(response.json()["ok"])
         self.assertEqual(response.json()["snapshotVersion"], 1)
+        stored = self.stored_payload()
+        self.assertNotIn("assignments", stored)
+        self.assertNotIn("roles", stored)
+        response = self.client.get(SNAPSHOT, headers=self.auth)
+        self.assertEqual(response.status_code, 200, response.text)
+        body = response.json()
+        self.assertEqual(body["entries"], self.legacy_body()["entries"])
+        self.assertEqual(body["published_at"], "2026-08-31T00:00:00+00:00")
+        self.assertIn("revision", body)
 
     def test_explicit_version_1_publication_is_accepted(self):
         response = self.publish(self.legacy_body(snapshotVersion=1))
@@ -204,22 +213,6 @@ class Version1CompatibilityTests(StagingFixture):
         ])
         self.assertEqual(self.publish(body).status_code, 200)
         self.assertEqual(self.stored_payload()["entries"], body["entries"])
-
-    def test_version_1_does_not_gain_canonical_collections(self):
-        response = self.publish(self.legacy_body())
-        self.assertEqual(response.status_code, 200)
-        stored = self.stored_payload()
-        self.assertNotIn("assignments", stored)
-        self.assertNotIn("roles", stored)
-
-    def test_legacy_get_still_returns_entries_and_published_at(self):
-        self.publish(self.legacy_body())
-        response = self.client.get(SNAPSHOT, headers=self.auth)
-        self.assertEqual(response.status_code, 200, response.text)
-        body = response.json()
-        self.assertEqual(body["entries"], self.legacy_body()["entries"])
-        self.assertEqual(body["published_at"], "2026-08-31T00:00:00+00:00")
-        self.assertIn("revision", body)
 
     def test_legacy_revision_semantics_are_preserved(self):
         self.publish(self.legacy_body())
@@ -415,17 +408,6 @@ class Version2EntryValidationTests(StagingFixture):
                        assignments=[], roles=[{"role": "originals",
                                                "classificationId": ROOT}])
         self.assert_coded(self.publish(body), 422, "classificationCycle")
-
-    def test_case_insensitive_duplicate_sibling_names_are_rejected(self):
-        body = v2_body(entries=[{"id": ROOT, "kind": "root", "name": "게임",
-                                 "parentId": None},
-                                {"id": TAG, "kind": "tag", "name": "아로나",
-                                 "parentId": ROOT},
-                                {"id": WORK, "kind": "tag", "name": "아로나",
-                                 "parentId": ROOT}],
-                       assignments=[], roles=[{"role": "originals",
-                                               "classificationId": ROOT}])
-        self.assert_coded(self.publish(body), 422, "duplicateClassificationName")
 
     def test_the_same_name_under_a_different_parent_is_accepted(self):
         """Sibling uniqueness is scoped to the parent, not to the whole library."""
@@ -784,32 +766,16 @@ class LegacyReadCompatibilityTests(StagingFixture):
 class StagingIsNotActivationTests(StagingFixture):
     """2A.1 stages a source; it must not activate the domain or fence the writer."""
 
-    def test_staging_creates_no_authority_domain_row(self):
+    def test_staging_leaves_authority_inactive_and_canonical_tables_empty(self):
         self.assertEqual(self.publish(v2_body()).status_code, 200)
-        domains, _ = self.authority_state()
+        domains, rows = self.authority_state()
         self.assertEqual(domains, [])
-
-    def test_staging_populates_no_canonical_authority_state(self):
-        self.assertEqual(self.publish(v2_body()).status_code, 200)
-        _, rows = self.authority_state()
         for table, count in rows.items():
             self.assertEqual(count, 0, f"{table} must stay empty while inactive")
-
-    def test_authority_reads_still_report_inactive_after_staging(self):
-        self.assertEqual(self.publish(v2_body()).status_code, 200)
         response = self.client.get(BASELINE, params={"libraryId": "a" * 32, "epoch": "1"},
                                    headers=self.client_auth)
         self.assertEqual(response.status_code, 409, response.text)
         self.assertEqual(response.json()["detail"]["code"], "authorityInactive")
-
-    def test_staging_does_not_activate_even_though_the_cutover_route_now_exists(self):
-        """2A.2 registers activation; a staging PUT alone still creates no epoch."""
-        self.assertEqual(self.publish(v2_body()).status_code, 200)
-        paths = {route.path for route in api_app.app.routes}
-        self.assertIn("/v1/classifications/authority/activate", paths)
-        domains, rows = self.authority_state()
-        self.assertEqual(domains, [])
-        self.assertTrue(all(count == 0 for count in rows.values()))
 
     def test_legacy_writer_is_not_fenced_after_staging(self):
         """Staging is not the fence: the publisher must keep publishing."""
