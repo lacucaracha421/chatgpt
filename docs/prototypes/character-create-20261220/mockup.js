@@ -48,11 +48,12 @@ const series = $('#series'), group = $('#group'), field = $('#character');
 const editor = $('#editor'), viewer = $('#viewer'), grid = $('#grid');
 const groups = { '별의 연대기': ['왕립 기사단', '마법 학회', '황실'], '기타 게임': ['하늘 정원', '달빛 항구'], '오리지널': [] };
 const registered = { '별의 연대기': ['루나', '레온'], '기타 게임': ['에린'], '오리지널': [] };
-const recommended = [0, 2, 3, 4, 6];
+const recognitionMinimum = 5;
+const recommended = [0, 1, 2, 3, 4, 6, 7, 8];
 let items = [], cover, current, drawing, anchor;
 const refs = () => items.filter(item => item.reference);
 const nameTaken = () => registered[series.value].includes(field.value.trim());
-const canRecognize = () => refs().length >= 5;
+const canRecognize = () => refs().length >= recognitionMinimum;
 function options(select, values) {
   select.replaceChildren(...values.map(value => new Option(value || '그룹 없음', value)));
 }
@@ -156,12 +157,14 @@ function update() {
   $('#refs').textContent = '레퍼런스 ' + n + '장';
   if (items.length > 25) $('#refs').textContent += ' / 최대 25장';
   $('#suggest').hidden = !items.length;
-  $('#suggest').lastChild.textContent = items.length <= 5 ? '전체 선택' : '추천 5장';
+  $('#suggestLabel').textContent = items.length <= recommended.length ? '전체 선택' : '추천 ' + recommended.length + '장';
   $('#clear').hidden = !items.length;
   $('#clear').disabled = !n;
   $('#status').classList.toggle('ready', ready);
   $('#status').innerHTML = ready ? icon('ready') + '자동 인식 켜짐' : icon('info') + '수동 분류';
-  $('#reason').textContent = ready ? '레퍼런스 5장부터 새 이미지에서 캐릭터를 찾습니다.' : '레퍼런스 ' + (5 - n) + '장을 더 선택하면 자동 인식이 켜집니다.';
+  $('#reason').textContent = ready
+    ? '레퍼런스 최소 ' + recognitionMinimum + '장 · 권장 ' + recommended.length + '장'
+    : '레퍼런스 ' + (recognitionMinimum - n) + '장을 더 선택하면 자동 인식이 켜집니다.';
   $('#history').disabled = !ready;
   if (!ready) $('#history').checked = false;
   $('#hint').innerHTML = items.length ? icon('star') + '대표 이미지 지정　 ' + icon('expand') + '인물 영역 지정 · 이미지 빼기' : '나중에 캐릭터 설정에서 이미지를 추가할 수 있습니다.';
@@ -171,7 +174,7 @@ function update() {
 $('#clear').onclick = () => { items.forEach(item => item.reference = false); update(); };
 $('#suggest').onclick = () => {
   const priority = item => Number(recommended.includes(item.sample));
-  const picks = new Set([...items].sort((a, b) => priority(b) - priority(a)).slice(0, 5));
+  const picks = new Set([...items].sort((a, b) => priority(b) - priority(a)).slice(0, recommended.length));
   items.forEach(item => item.reference = picks.has(item));
   update();
 };
