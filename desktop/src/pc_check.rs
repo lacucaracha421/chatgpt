@@ -2084,6 +2084,57 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     println!(
         "Group creation, member editing, Extras retention and exclusion of other groups passed"
     );
+    hub.invoke_select("group".into(), group.id.clone());
+    wait_for(app, "open shelf before dragging", || {
+        group_ready_after_save() && hub.get_current().id == group.id
+    })
+    .await;
+    let card_x =
+        |id: &str| 224. + 162. * hub.get_cards().iter().position(|r| r.id == id).unwrap() as f32;
+    let x1 = card_x(first.id.as_str());
+    let x2 = card_x(next.id.as_str());
+    // Existing reorder by dropping after the next card still works.
+    super::desktop_check::drag_folder(app, (x1 + 40., 142.), (x2 + 112., 142.), true).await;
+    wait_for(app, "reorder within group", group_ready_after_save).await;
+    assert_eq!(grouped(), [next.id.clone(), first.id.clone()]);
+    async fn carry(app: &Trial, start: f32, x: f32, y: f32, path: &std::path::Path) {
+        let button = slint::platform::PointerEventButton::Left;
+        let window = app.window();
+        let position = slint::LogicalPosition::new(start, 142.);
+        window.dispatch_event(WindowEvent::PointerMoved { position });
+        window.dispatch_event(WindowEvent::PointerPressed { position, button });
+        delay(310).await;
+        let position = slint::LogicalPosition::new(x, y);
+        window.dispatch_event(WindowEvent::PointerMoved { position });
+        delay(60).await;
+        capture(app, path);
+        window.dispatch_event(WindowEvent::PointerReleased { position, button });
+        delay(80).await;
+    }
+    carry(
+        app,
+        card_x(next.id.as_str()) + 40.,
+        320.,
+        74.,
+        &folder.join("group-lift-out.jpg"),
+    )
+    .await;
+    wait_for(app, "drop in series", group_ready_after_save).await;
+    assert_eq!(grouped(), [first.id.clone()]);
+    assert_eq!(hub.get_filter(), "all");
+    assert!(actions.get_can_undo());
+    carry(
+        app,
+        card_x(next.id.as_str()) + 40.,
+        card_x(group.id.as_str()) + 90.,
+        142.,
+        &folder.join("group-drop-in.jpg"),
+    )
+    .await;
+    wait_for(app, "drop on group", group_ready_after_save).await;
+    assert_eq!(grouped(), order);
+    assert!(actions.get_can_undo());
+    println!("Shelf card reordering, group exit and group entry with a pointer passed");
     // One new photo, two possible identities. Switching the selected person
     // and holding the whole photo must leave both decisions pending.
     let photo: String = review_db

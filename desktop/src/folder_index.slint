@@ -86,6 +86,10 @@ export component FolderDrag inherits TouchArea {
     callback context(int, length, length);
     callback lift(int);
     callback drop(int, int, bool);
+    // A shelf may accept a whole card or its header as a separate destination.
+    out property <int> over-card: dragging && on-item ? slot : -1;
+    in property <bool> transfer-ready;
+    callback transfer(int,int);
     callback move-to(length);
     private property <length> start-x;
     private property <length> start-y;
@@ -149,11 +153,14 @@ export component FolderDrag inherits TouchArea {
             } else if e.kind == PointerEventKind.up && source >= 0 {
                 let from = source;
                 let to = target;
+                let card = over-card;
+                let move-member = dragging && transfer-ready;
                 let trailing = after;
                 let clicked-row = !dragging && !panning && on-item && slot == source && toggle == on-toggle;
                 let disclosure = toggle;
                 cancel();
-                if to >= 0 {drop(from, to, trailing);}
+                if move-member {transfer(from,card);}
+                else if to >= 0 {drop(from, to, trailing);}
                 else if clicked-row {tap(from, disclosure);}
             }
         }

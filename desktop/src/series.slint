@@ -361,6 +361,15 @@ export component SeriesShelf inherits Rectangle {
         else if edit {SeriesHub.edit(item);}
         else {SeriesHub.select(item.kind,item.id);}
     }
+    private property <bool> moving-character:ready && SeriesHub.editable && !safe-only && drag.dragging &&
+        drag.source>=0 && drag.source<SeriesHub.cards.length && SeriesHub.cards[drag.source].kind=="character";
+    private property <bool> leaving-group:moving-character && group-id!="" &&
+        SeriesHub.cards[drag.source].group-id==group-id;
+    private property <bool> take-out:leaving-group && drag.mouse-x>=0px && drag.mouse-x<drag.width &&
+        drag.mouse-y >= -40px && drag.mouse-y < -8px;
+    private property <int> into-group:moving-character && SeriesHub.at-root &&
+        SeriesHub.cards[drag.source].group-id=="" && drag.over-card>=0 && drag.over-card<SeriesHub.cards.length &&
+        SeriesHub.cards[drag.over-card].kind=="group" ? drag.over-card : -1;
     pure function siblings(a:int,b:int) -> bool {
         if !ready || !SeriesHub.editable || min(a,b)<0 || max(a,b)>=root.card-count {return false;}
         if max(a,b)>=SeriesHub.cards.length {return min(a,b)>=SeriesHub.cards.length && IndexTree.sortable;}
@@ -389,7 +398,16 @@ export component SeriesShelf inherits Rectangle {
             return accept;
         }
     }
-    if root.has-heading: Rectangle {
+    if root.leaving-group: Rectangle {
+        x:16px;width:root.viewport;y:6px - root.shift;height:32px;
+        background:root.take-out ? Graphite.accent : Graphite.control;
+        border-radius:Graphite.control-radius;
+        Text {
+            text:"그룹에서 빼기";color:root.take-out ? Graphite.on-accent : Graphite.ink;
+            horizontal-alignment:center;vertical-alignment:center;font-size:Graphite.label;
+        }
+    }
+    if root.has-heading && !root.leaving-group: Rectangle {
         x:16px; width:root.viewport; y:6px - root.shift; height:32px;
         private property <bool> review:SeriesHub.at-root && SeriesHub.editable && SeriesHub.filter=="unclassified";
         private property <length> space:(review && SeriesHub.confirm-count>0 ? 94px : 0px) +
@@ -464,6 +482,14 @@ export component SeriesShelf inherits Rectangle {
                     border-color:(focus.has-focus && root.cursor == slot) || drag.pressed ? Graphite.focus : Graphite.strong;
                     border-radius:Graphite.mark-radius;
                 }
+                if root.into-group==slot: Rectangle {
+                    width:100%;height:100%;background:#00000080;
+                    border-radius:Graphite.mark-radius;border-color:Graphite.focus;border-width:2px;
+                    Text {
+                        text:"그룹에 넣기";color:Graphite.ink;font-size:Graphite.label;
+                        horizontal-alignment:center;vertical-alignment:center;
+                    }
+                }
                 if item.kind == "proposal": Rectangle {
                     x:5px; y:5px; width:44px; height:22px;
                     background:Graphite.accent; border-radius:Graphite.mark-radius;
@@ -502,6 +528,17 @@ export component SeriesShelf inherits Rectangle {
         tap(i,toggle)=>{root.open(i,i<SeriesHub.cards.length && SeriesHub.cards[i].kind != "extras" && self.mouse-y >= 4px && self.mouse-y <= 34px && self.mouse-x + root.offset - i*root.stride >= self.span - 36px);}
         context(i,x,y)=>{root.open(i,true);}
         lift(i)=>{root.cursor=i; focus.focus();}
+        transfer-ready:root.take-out || root.into-group>=0;
+        transfer(a,b)=>{
+            if !root.ready || !SeriesHub.editable || root.safe-only || a<0 || a>=SeriesHub.cards.length {return;}
+            let from = SeriesHub.cards[a];
+            if from.kind!="character" {return;}
+            if b<0 && from.group-id!="" && from.group-id==root.group-id {
+                SeriesHub.submit("group-remove",from.id,from.group-id);
+            } else if b>=0 && b<SeriesHub.cards.length && from.group-id=="" && SeriesHub.cards[b].kind=="group" {
+                SeriesHub.submit("group-add",from.id,SeriesHub.cards[b].id);
+            }
+        }
         drop(a,b,after)=>{
             if !root.ready {return;}
             if a>=SeriesHub.cards.length && b>=SeriesHub.cards.length {
