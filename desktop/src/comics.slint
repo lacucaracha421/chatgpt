@@ -6,7 +6,16 @@ export struct ComicTile { gallery:string, local-id:string, group:string, work-id
 export struct ComicLink { chosen:bool, pinned:bool, extra:bool, more:bool, label:string, filter:string, namespace:string, raw:string, count:int, heading:bool, section:string, px:length, py:length, span:length }
 export struct ReviewTitle { name:string, original:string, creators:string, details:string, ids:string }
 export struct ReviewPair { a:ReviewTitle, b:ReviewTitle, left:string, right:string, ticket:string, state:string, status:string, reason:string, allowed:bool }
+export struct MangaLink { kind:int, source:string, info:string, local:string, remote:string, target:string, label:string }
 export global Comics {
+    in-out property <bool> recovery-open;
+    in-out property <int> recovery-total;
+    in-out property <int> recovery-exact;
+    in-out property <int> recovery-prior;
+    in-out property <int> recovery-remote;
+    in-out property <string> recovery-message;
+    in-out property <[MangaLink]> recovery-rows;
+    callback recover-manga(string,int);
     in-out property <bool> review-open;
     in-out property <bool> review-busy;
     in-out property <string> review-message;
@@ -25,7 +34,7 @@ export global Comics {
     in-out property <string> retry-id;
     in-out property <string> local-message;
     callback local-action(string,string);
-    out property <bool> local-drop: source==2 && editable && !loading && !local-busy && !saving && !cleanup-open && !folder-menu && selected<0 && page<0;
+    out property <bool> local-drop: source==2 && editable && !loading && !local-busy && !recovery-open && !saving && !cleanup-open && !folder-menu && selected<0 && page<0;
     in-out property <bool> hover-manga;
     in-out property <int> import-count;
     in-out property <string> import-title;
@@ -287,6 +296,68 @@ export component CatalogReview inherits Rectangle {
             font-size:Graphite.body;color:Graphite.muted;vertical-alignment:center;horizontal-alignment:center;}
         Text {x:22px;y:parent.height - 52px;height:36px;width:parent.width - 44px;text:Comics.review-busy ? "검토 목록 처리 중" : Comics.review-message;
             font-size:Graphite.label;color:Graphite.secondary;vertical-alignment:center;overflow:elide;}
+    }
+}
+
+export component MangaRecovery inherits Rectangle {
+    callback dismiss();
+    background:#08080b99;
+    TouchArea {scroll-event(e)=>{return accept;}}
+    dialog := Rectangle {
+        width:min(868px,parent.width - 48px);height:min(646px,parent.height - 52px);
+        background:Graphite.panel;border-radius:Graphite.dialog-radius;border-width:1px;border-color:Graphite.border-hover;
+        private property <int> selected:-1;
+        private property <bool> bulk;
+        private property <bool> confirm:bulk || selected>=0;
+        private property <bool> ready:!Comics.local-busy && !Comics.loading && !Comics.update-busy;
+        Text {x:22px;y:18px;height:32px;text:"카탈로그 북마크 복구";font-size:Graphite.heading;color:Graphite.ink;font-weight:600;vertical-alignment:center;}
+        Text {x:22px;y:60px;width:parent.width - 44px;height:46px;wrap:word-wrap;font-size:Graphite.label;color:Graphite.secondary;
+            text:"등록한 작품은 로컬 목록에서 빠지고 다시 스캔해도 표시되지 않습니다. 원본 파일과 기존 북마크는 유지됩니다.";}
+        Action {x:parent.width - 190px;y:18px;width:88px;height:32px;label:"새로고침";enabled:dialog.ready;trigger=>{Comics.recover-manga("preview",-1);}}
+        Action {x:parent.width - 96px;y:18px;width:76px;height:32px;label:"닫기";enabled:!Comics.local-busy;trigger=>{root.dismiss();}}
+        Text {x:22px;y:102px;height:34px;text:"로컬 " + Comics.recovery-total + "개 · ID 일치 " + Comics.recovery-exact + "개";
+            font-size:Graphite.body;font-weight:600;color:Graphite.ink;vertical-alignment:center;}
+        Action {x:parent.width - 396px;y:102px;width:176px;height:34px;label:"원격 ID 확인 " + Comics.recovery-remote + "개";
+            enabled:dialog.ready && Comics.recovery-remote>0;trigger=>{Comics.recover-manga("remote",-1);}}
+        Action {x:parent.width - 214px;y:102px;width:192px;height:34px;label:"ID 일치 " + Comics.recovery-exact + "개 등록";
+            active:true;enabled:dialog.ready && Comics.recovery-exact>0;trigger=>{dialog.bulk=true;}}
+        Rectangle {y:150px;height:1px;background:Graphite.border;}
+        list := Flickable {
+            x:22px;y:156px;width:parent.width - 44px;height:parent.height - self.y - 60px;
+            content-width:self.width;content-height:max(self.height,Comics.recovery-rows.length*86px);
+            private property <int> start:max(0,floor(-self.content-y/86px));
+            for n in max(0,min(Comics.recovery-rows.length - start,ceil(list.height/86px)+1)): Rectangle {
+                private property <int> idx:list.start+n;
+                private property <MangaLink> item:Comics.recovery-rows[idx];
+                y:idx*86px;height:86px;
+                Text {x:0px;y:11px;width:95px;height:26px;text:parent.item.label;font-size:Graphite.meta;color:Graphite.muted;vertical-alignment:center;}
+                Text {x:98px;y:10px;width:parent.width - 236px;height:26px;text:parent.item.source;font-size:Graphite.label;color:Graphite.ink;vertical-alignment:center;overflow:elide;}
+                Text {x:98px;y:40px;width:parent.width - 236px;height:40px;text:parent.item.info;font-size:Graphite.meta;color:Graphite.secondary;wrap:char-wrap;overflow:elide;}
+                if item.kind!=0 && item.target!="": Action {
+                    x:parent.width - 132px;width:132px;height:34px;label:"이 작품으로 등록";enabled:dialog.ready;trigger=>{dialog.selected=parent.idx;}
+                }
+                Rectangle {y:85px;height:1px;background:Graphite.border;}
+            }
+        }
+        Text {x:22px;y:parent.height - 50px;height:34px;width:parent.width - 44px;vertical-alignment:center;font-size:Graphite.label;color:Graphite.secondary;overflow:elide;
+            text:Comics.local-busy ? "복구 목록 처리 중" : Comics.recovery-message!="" ? Comics.recovery-message :
+                "원격 ID 확인은 카탈로그에 없는 ID를 서버에서 조회합니다. 북마크는 별도로 등록합니다.";}
+        if confirm: Rectangle {
+            background:#08080b99;border-radius:Graphite.dialog-radius;
+            TouchArea {scroll-event(e)=>{return accept;}}
+            Rectangle {
+                width:min(parent.width - 48px,584px);height:282px;background:Graphite.raised;border-radius:Graphite.dialog-radius;
+                Text {x:22px;y:18px;height:34px;text:dialog.bulk ? "ID 일치 " + Comics.recovery-exact + "개 일괄 등록" : "선택한 작품 등록";font-size:Graphite.heading;color:Graphite.ink;font-weight:600;}
+                Text {x:22px;y:63px;height:86px;width:parent.width - 44px;wrap:char-wrap;overflow:elide;font-size:Graphite.label;color:Graphite.secondary;
+                    text:dialog.bulk ? "기존 북마크 " + Comics.recovery-prior + "개를 포함합니다. 과거 판본과 검토가 필요한 작품은 로컬 목록에 남습니다." :
+                        Comics.recovery-rows[dialog.selected].source + "\n" + Comics.recovery-rows[dialog.selected].info;}
+                Text {x:22px;y:156px;height:58px;width:parent.width - 44px;wrap:word-wrap;color:Graphite.ink;font-size:Graphite.label;
+                    text:"등록한 작품은 로컬 목록에서 제외됩니다. 원본 파일과 기존 북마크는 유지됩니다.";}
+                Action {x:parent.width - 230px;y:222px;width:90px;height:36px;label:"취소";trigger=>{dialog.bulk=false;dialog.selected=-1;}}
+                Action {x:parent.width - 128px;y:222px;width:106px;height:36px;active:true;label:"등록 확인";enabled:dialog.ready;
+                    trigger=>{Comics.recover-manga(dialog.bulk ? "exact" : "select",dialog.selected); dialog.bulk=false;dialog.selected=-1;}}
+            }
+        }
     }
 }
 
@@ -754,6 +825,10 @@ export component MangaBrowser inherits Rectangle {
         root.focus-grid();Comics.load(0);
     }
     public function back() -> bool {
+        if Comics.recovery-open {
+            if !Comics.local-busy {Comics.recovery-open=false;Comics.recovery-rows=[];}
+            return true;
+        }
         if Comics.review-open {Comics.review-open=false;Comics.review-rows=[];return true;}
         if Comics.import-count>0 {Comics.import-action("cancel");return true;}
         if Comics.cleanup-open {if !Comics.local-busy {Comics.cleanup-open=false;}return true;}
@@ -775,7 +850,7 @@ export component MangaBrowser inherits Rectangle {
     public function key(e:KeyEvent) -> EventResult {
         if e.text == Key.Escape {dismiss();return accept;}
         if e.text == Key.F8 {privacy();return accept;}
-        if Comics.review-open {return accept;}
+        if Comics.review-open || Comics.recovery-open {return accept;}
         if e.modifiers.control && (e.text == "q" || e.text == "Q") {search-all();return accept;}
         if Comics.import-count>0 || Comics.cleanup-open || Comics.board-menu || Comics.folder-menu {return accept;}
         if Comics.page >= 0 {return accept;}
@@ -819,7 +894,7 @@ export component MangaBrowser inherits Rectangle {
         WindowMoveArea {width:parent.width - 116px;}
         Text {x:20px;width:102px;text:Comics.source >= 3 ? "북마크" : Comics.source == 1 ? "소미" : Comics.source == 2 ? "로컬" : "카탈로그";font-weight:650;font-size:Graphite.heading;color:Graphite.ink;vertical-alignment:center;}
         search := Rectangle {
-            x:112px; width:min(470px,parent.width - (root.can-update ? 472px : 250px));height:32px;background:Graphite.surface;border-radius:Graphite.control-radius;
+            x:112px; width:min(470px,parent.width - (root.can-update ? 472px : Comics.editable && Comics.source==2 ? 372px : 250px));height:32px;background:Graphite.surface;border-radius:Graphite.control-radius;
             border-color:field.has-focus ? Graphite.border-hover : Graphite.border;border-width:1px;
             Path {x:10px; width:15px; height:15px; viewbox-width:16; viewbox-height:16; stroke:Graphite.muted;stroke-width:1.2px;fill:transparent;commands:"M11 11L15 15M12 7A5 5 0 1 1 2 7A5 5 0 1 1 12 7";}
             if Comics.text == "": Text {x:34px; text:Comics.split ? "북마크 검색" : Comics.board ? "제목 또는 작성자 검색" : Comics.source == 2 ? "제목 또는 작가 검색" : Comics.japanese ? "제목 또는 일본어 태그 검색" : "제목 또는 한국어 태그 검색";font-size:Graphite.label;color:Graphite.muted;vertical-alignment:center;}
@@ -830,6 +905,11 @@ export component MangaBrowser inherits Rectangle {
                 key-pressed(e)=>{root.key(e)}
             }
             if Comics.text != "": Action {x:parent.width - 31px; width:27px;height:26px; icon:"M4 4L12 12M12 4L4 12";icon-only:true;label:"검색어 지우기";trigger=>{Comics.text="";if Comics.source == 0 && Comics.filter == "" {Comics.sort=1;}Comics.load(0);root.focus-grid();}}
+        }
+        if Comics.source==2 && Comics.editable: Action {
+            x:parent.width - 244px;width:120px;height:Graphite.tool-height;label:"북마크 복구";
+            enabled:Comics.tools-ready && !Comics.cleanup-open && !Comics.folder-menu && Comics.import-count==0;
+            trigger=>{root.focus-grid();Comics.recover-manga("preview",-1);}
         }
         if root.can-update: Action {
             x:parent.width - 338px;width:104px;height:Graphite.tool-height;

@@ -38,7 +38,8 @@ pins, local folders, covers, import and cleanup without changing a user
 library. With `LAKOMICS_CHECK_MANGA_EDITS=setup`, the same check uses a
 generated VCK source and a fresh destination to exercise initial catalog
 installation, Japanese checkpoint reset and remote cache cleanup.
-Use the value `review` for a two-pair catalog with independent decisions.
+Use the value `review` for a two-pair catalog with independent decisions,
+or `recovery` to exercise local bookmark recovery without a server.
 
 With the full build, set `LAKOMICS_CHECK_RELEASES=1` for a focused
 `--pc-check` of new-volume confirmations. It creates a temporary catalog,
@@ -201,6 +202,14 @@ update only that title. A failed refresh can be retried from its status row.
 choose 백업 후 정리. The service rechecks the folder identity and missing
 entries and takes a verified snapshot before removing local metadata.
 It preserves files and catalog bookmarks.
+
+Under 로컬 → 북마크 복구, compare local titles with the installed catalog.
+Register exact matches in one confirmed batch, including titles that are
+already bookmarked. Choose a historical successor or a suggested work
+individually. Linked entries leave the local list and stay out on rescan.
+The source files and existing bookmarks remain intact. 원격 ID 확인 only
+looks up unresolved IDs on the configured server and imports matching
+catalog records. It does not register bookmarks.
 
 Drop folders or ZIP/CBZ files on 로컬. Review the batch and choose 가져오기.
 Folders move into the configured manga root. Archives are extracted and

@@ -53,6 +53,10 @@ fn catalog(root: &Path) -> rusqlite::Connection {
             INSERT INTO Tags VALUES(4,'artist','yu'),(5,'artist','yu'),(6,'artist','wood'),(7,'artist','wood'),
               (4,'language','korean'),(5,'language','korean'),(6,'language','korean'),(7,'language','korean');").unwrap();
     }
+    if std::env::var("LAKOMICS_CHECK_MANGA_EDITS").as_deref() == Ok("recovery") {
+        catalog.execute_batch("INSERT INTO Works(Id,Token,Title,Expunged,CurrentGid,FileCount,Category,Posted,Views)
+            VALUES(4,'four','이전 별자리',1,3,12,2,1000,30);").unwrap();
+    }
     // The same policy write as the original client schedules membership preparation.
     db.set_catalog_category_hidden(1, true).unwrap();
     db.search_catalog_groups(
@@ -102,6 +106,10 @@ pub(super) async fn run(app: &Trial, folder: &Path) {
     })
     .await;
     assert!(ui.get_policy_ready(), "{}", ui.get_policy_error());
+    if std::env::var("LAKOMICS_CHECK_MANGA_EDITS").as_deref() == Ok("recovery") {
+        recovery(app, folder, &main).await;
+        return;
+    }
     if review {
         review_pairs(app, folder, &main).await;
         return;
@@ -688,4 +696,97 @@ async fn review_pairs(app: &Trial, folder: &Path, db: &rusqlite::Connection) {
         );
     }
     println!("Candidate generation, group confirmation, separation, exclusion and history passed");
+}
+
+async fn recovery(app: &Trial, folder: &Path, db: &rusqlite::Connection) {
+    let ui = app.global::<crate::Comics>();
+    let books = folder.join("books");
+    std::fs::create_dir_all(books.join("exact")).unwrap();
+    let source = books.join("exact/001.png");
+    png(&source, 60);
+    db.execute(
+        "UPDATE library_settings SET manga_root=?1 WHERE singleton=1",
+        [books.to_str().unwrap()],
+    )
+    .unwrap();
+    db.execute_batch("INSERT INTO manga_series(id,relative_path,title,author,gallery_id,page_count,thumbnail_relative_path,scanned_at,modified_at) VALUES
+        ('a','exact','바다','sea','1',20,'thumb.webp','now','now'),('b','prior','바다 개정판','sea','2',24,'thumb.webp','now','now'),
+        ('c','older','이전 별자리','sky','4',12,'thumb.webp','now','now'),('d','manual','미등록','local','883940',30,'thumb.webp','now','now');").unwrap();
+    ui.set_source(2);
+    ui.set_sort(0);
+    ui.invoke_load(0);
+    wait_for(app, "local recovery list", || !ui.get_loading()).await;
+    let click =
+        |x, y| crate::desktop_check::click(app, x, y, slint::platform::PointerEventButton::Left);
+    delay(80).await;
+    click(app.get_view_width() - 185., 25.);
+    wait_for(app, "recovery preview", || {
+        ui.get_recovery_open() && !ui.get_local_busy()
+    })
+    .await;
+    assert_eq!(ui.get_recovery_total(), 4, "{}", ui.get_recovery_message());
+    assert_eq!(
+        (
+            ui.get_recovery_exact(),
+            ui.get_recovery_prior(),
+            ui.get_recovery_remote()
+        ),
+        (2, 1, 1)
+    );
+    delay(90).await;
+    capture(app, &folder.join("recovery.jpg"));
+    let count = |query: &str| db.query_row(query, [], |r| r.get::<_, i32>(0)).unwrap();
+    // The series changed after the preview. The first click must leave all listings untouched.
+    db.execute("UPDATE manga_series SET gallery_id='3' WHERE id='a'", [])
+        .unwrap();
+    ui.invoke_recover_manga("exact".into(), -1);
+    wait_for(app, "stale preview", || !ui.get_local_busy()).await;
+    assert_eq!(
+        count("SELECT COUNT(*) FROM manga_catalog_recovery_links"),
+        0
+    );
+    db.execute("UPDATE manga_series SET gallery_id='1' WHERE id='a'", [])
+        .unwrap();
+    ui.invoke_recover_manga("preview".into(), -1);
+    wait_for(app, "refreshed preview", || !ui.get_local_busy()).await;
+    delay(75).await;
+    click(
+        app.get_view_width() / 2. + 310.,
+        app.get_view_height() / 2. - 205.,
+    );
+    delay(75).await;
+    capture(app, &folder.join("recovery-confirm.jpg"));
+    assert_eq!(count("SELECT COUNT(*) FROM manga_series"), 4);
+    click(
+        app.get_view_width() / 2. + 216.,
+        app.get_view_height() / 2. + 98.,
+    );
+    wait_for(app, "apply exact", || {
+        !ui.get_local_busy() && !ui.get_loading()
+    })
+    .await;
+    assert_eq!(ui.get_recovery_total(), 2, "{}", ui.get_recovery_message());
+    assert_eq!(count("SELECT COUNT(*) FROM online_catalog_bookmarks"), 2);
+    assert_eq!(count("SELECT COUNT(*) FROM online_catalog_bookmarks WHERE work_id='2' AND created_at='2026-12-01'"),1);
+    assert_eq!(
+        count(
+            "SELECT COUNT(*) FROM manga_catalog_recovery_links WHERE match_method='exact_active'"
+        ),
+        2
+    );
+    let historical = ui
+        .get_recovery_rows()
+        .iter()
+        .position(|r| r.kind == 1 && r.target == "3")
+        .unwrap();
+    ui.invoke_recover_manga("select".into(), historical as i32);
+    wait_for(app, "link successor", || {
+        !ui.get_local_busy() && !ui.get_loading()
+    })
+    .await;
+    assert_eq!(count("SELECT COUNT(*) FROM manga_catalog_recovery_links WHERE match_method='historical_lineage' AND work_id='3'"),1,"{}",ui.get_recovery_message());
+    press(app, Key::Escape);
+    assert_eq!(ui.get_rows().row_count(), 1);
+    assert!(source.exists() && !ui.get_recovery_open());
+    println!("Stale preview protection, exact matches, prior bookmarks, historical choice and local list refresh passed");
 }

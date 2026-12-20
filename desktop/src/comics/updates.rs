@@ -10,6 +10,7 @@ pub(crate) fn attach(app: &Trial, library: Rc<Library>) {
     super::preferences::attach(app, library.clone());
     super::maintenance::attach(app, library.clone());
     super::review::attach(app, library.clone());
+    super::recovery::attach(app, library.clone());
     attach_schedule(app, library.clone());
     super::visibility::attach(app, library.clone());
     let tick = Timer::default();
@@ -32,6 +33,7 @@ pub(crate) fn attach(app: &Trial, library: Rc<Library>) {
             || ui.get_update_busy()
             || ui.get_tools_busy()
             || ui.get_review_busy()
+            || ui.get_local_busy()
             || ui.get_schedule_busy()
             || app.get_private_mode()
             || app.get_catalog_error()

@@ -415,3 +415,100 @@ impl super::MemoEditor {
             .map_err(|_| "결정 저장 실패 · 새로고침 후 후보 확인 필요")
     }
 }
+
+pub enum RecoveryAction {
+    Preview,
+    Remote(std::collections::BTreeSet<u64>),
+    Exact(std::collections::BTreeMap<String, u64>),
+    Select(super::models::MangaCatalogRecoverySelection),
+}
+
+impl super::MemoEditor {
+    pub fn pc_recovery_preview(
+        &self,
+    ) -> Result<super::models::MangaCatalogRecoveryPreview, &'static str> {
+        self.0
+            .preview_manga_catalog_recovery()
+            .map_err(|_| "목록 대조 실패 · 카탈로그 확인 필요")
+    }
+
+    pub fn pc_recover_manga(&self, command: RecoveryAction) -> Result<String, &'static str> {
+        let result = match command {
+            RecoveryAction::Preview => return Ok(String::new()),
+            RecoveryAction::Remote(expected) => return self.pc_check_gallery_ids(expected),
+            RecoveryAction::Exact(expected) => {
+                super::manga::apply_checked_catalog_recovery(&self.0, Some(&expected))
+            }
+            RecoveryAction::Select(selection) => {
+                self.0.apply_manga_catalog_recovery_selection(&[selection])
+            }
+        }
+        .map_err(|_| "등록 실패 · 목록을 새로고침한 뒤 다시 확인")?;
+        if result.matched_count == 0 {
+            return Err("등록 대상 변경 · 목록 새로고침 필요");
+        }
+        Ok(format!(
+            "작품 {}개 연결 · 새 북마크 {}개 · 기존 북마크 {}개",
+            result.matched_count, result.created_bookmarks, result.existing_bookmarks
+        ))
+    }
+
+    fn pc_check_gallery_ids(
+        &self,
+        expected: std::collections::BTreeSet<u64>,
+    ) -> Result<String, &'static str> {
+        let db = &self.0;
+        let ids = db
+            .missing_manga_catalog_recovery_gallery_ids()
+            .map_err(|_| "로컬 ID 확인 실패")?;
+        let ids = ids
+            .into_iter()
+            .filter(|id| expected.contains(id))
+            .collect::<Vec<_>>();
+        if ids.is_empty() {
+            return Ok("원격 확인 대상 없음".into());
+        }
+        let base = db
+            .cloud_sync_config()
+            .ok()
+            .and_then(|s| s.api_base_url)
+            .ok_or("서버 주소 설정 필요")?;
+        let source = VpsCatalogSource::new(&base).map_err(|_| "서버 주소 확인 필요")?;
+        let token =
+            super::credential::read_cloud_api_token_os().map_err(|_| "서버 인증 확인 필요")?;
+        let path = db.root().join("catalogs/kdata.db");
+        let mut imported = 0;
+        let mut failed = 0;
+        for (index, id) in ids.iter().enumerate() {
+            let response =
+                tauri::async_runtime::block_on(crate::catalog_source::retry_transient(|| {
+                    source.fetch_search_page_bearer(id.checked_add(1), token.expose())
+                }));
+            let Ok(body) = response else {
+                failed += ids.len() - index;
+                break;
+            };
+            let previous = db.catalog_source_revision().ok().flatten();
+            let found = super::catalog_update::import_targeted_work(&path, &body, *id);
+            let _ = db.catalog_source_published(previous.as_deref());
+            match found {
+                Ok(true) => imported += 1,
+                Ok(false) => {}
+                Err(_) => {
+                    failed += 1;
+                }
+            }
+        }
+        if imported > 0 {
+            db.rebuild_catalog_suggestions()
+                .map_err(|_| "원격 작품 반영 · 검색 제안 갱신 실패")?;
+        }
+        Ok(format!(
+            "원격 ID {}개 · 가져옴 {}개 · 미확인 {}개 · 조회 실패 {}개",
+            ids.len(),
+            imported,
+            ids.len() - imported - failed,
+            failed
+        ))
+    }
+}

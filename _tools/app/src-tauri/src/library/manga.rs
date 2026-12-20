@@ -1276,6 +1276,15 @@ fn catalog_artists(
 pub(crate) fn apply_exact_catalog_recovery(
     library: &Library,
 ) -> Result<MangaCatalogRecoveryApplyResult, LibraryError> {
+    apply_checked_catalog_recovery(library, None)
+}
+
+/// For a confirmed native preview, reject a changed set of source IDs or
+/// destinations before recording even one link or bookmark.
+pub(super) fn apply_checked_catalog_recovery(
+    library: &Library,
+    expected: Option<&std::collections::BTreeMap<String, u64>>,
+) -> Result<MangaCatalogRecoveryApplyResult, LibraryError> {
     let catalog_path = library.root().join("catalogs/kdata.db");
     if !catalog_path.exists() {
         return Err(LibraryError::OnlineCatalogNotInstalled);
@@ -1285,8 +1294,9 @@ pub(crate) fn apply_exact_catalog_recovery(
         "ATTACH DATABASE ?1 AS catalog",
         [catalog_path.to_string_lossy().as_ref()],
     )?;
+    let transaction = connection.transaction()?;
     let candidates = {
-        let mut statement = connection.prepare(
+        let mut statement = transaction.prepare(
             "SELECT m.id, m.relative_path, w.Id FROM manga_series AS m
              JOIN catalog.Works AS w ON w.Id = CAST(m.gallery_id AS INTEGER)
              WHERE w.Expunged = 0 ORDER BY m.id",
@@ -1300,9 +1310,17 @@ pub(crate) fn apply_exact_catalog_recovery(
         })?;
         rows.collect::<Result<Vec<_>, _>>()?
     };
+    if let Some(expected) = expected {
+        if candidates.len() != expected.len()
+            || candidates
+                .iter()
+                .any(|(id, _, target)| expected.get(id).copied() != u64::try_from(*target).ok())
+        {
+            return Err(LibraryError::InvalidOnlineCatalog);
+        }
+    }
     let provider = super::catalog_provider::LEGACY_VCK_PROVIDER;
     let now = chrono::Utc::now().to_rfc3339();
-    let transaction = connection.transaction()?;
     let mut created_bookmarks = 0u64;
     let mut existing_bookmarks = 0u64;
     for (manga_id, source_relative_path, work_id) in &candidates {
