@@ -30,6 +30,87 @@ pub(super) async fn work_editor_check(app: &Trial, folder: &std::path::Path) {
         ui.get_notice()
     );
     capture(app, &folder.join("work-edit.jpg"));
+    // Use the generated PC catalog only. Neither of these releases has a cover or a live ISBN.
+    let db = rusqlite::Connection::open(folder.join("asset-edits/library.sqlite")).unwrap();
+    let id: String = db
+        .query_row(
+            "SELECT id FROM collections WHERE name='별빛 도서관'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    db.execute(r#"INSERT INTO collection_external_bindings
+        (collection_id,provider,external_id,provider_config_json,provider_data_json,last_synced_at,created_at,updated_at)
+        VALUES (?1,'kakao','pc-sample','{"version":1,"query":"별빛","groupFingerprint":"","knownItemIds":[]}','{}','2026-01-01','t','t')"#,
+        [&id]).unwrap();
+    for (number, date) in [(1, "2020-01-01"), (2, "2099-01-01")] {
+        db.execute("INSERT INTO collection_volumes(id,collection_id,volume_number,edition_index,sort_order,created_at,updated_at)
+            VALUES ('pc-vol-'||?2,?1,?2,0,?2,'t','t')",rusqlite::params![&id,number]).unwrap();
+        db.execute("INSERT INTO collection_volume_sources(collection_id,volume_number,provider,provider_item_id,title,publication_date,provider_data_json,created_at,updated_at)
+            VALUES (?1,?2,'kakao','pc-'||?2,'별빛',?3,'{}','t','t')",rusqlite::params![&id,number,date]).unwrap();
+    }
+    drop(db);
+    act("close", "");
+    app.invoke_show_work(-1, id.clone().into());
+    wait_for(app, "opened created manga", || {
+        app.get_work_info().id == id.as_str()
+    })
+    .await;
+    act("inspect", "books");
+    wait_for(app, "manga ownership", || !ui.get_busy()).await;
+    assert_eq!(ui.get_page(), "books", "{}", ui.get_notice());
+    assert!(ui
+        .get_items()
+        .iter()
+        .any(|r| r.key == "count" && r.value.is_empty()));
+    for n in ["3", "0"] {
+        edit("count", n);
+        act("submit", "");
+        wait_for(app, "save owned count", || !ui.get_busy()).await;
+        assert!(
+            ui.get_items()
+                .iter()
+                .any(|r| r.key == "count" && r.original == n),
+            "{}",
+            ui.get_notice()
+        );
+    }
+    assert!(ui
+        .get_items()
+        .iter()
+        .any(|r| r.key == "volumes" && r.value.contains("미소장 1권")));
+    act("pick", "watch");
+    wait_for(app, "Kakao subscription", || !ui.get_busy()).await;
+    assert!(
+        ui.get_items().iter().any(|r| r.key == "watch" && r.marked),
+        "{}",
+        ui.get_notice()
+    );
+    capture(app, &folder.join("work-books.jpg"));
+    act("tab", "more");
+    act("pick", "scan");
+    wait_for(app, "no ISBN", || ui.get_scan_status().is_empty()).await;
+    assert!(ui.get_notice().contains("ISBN"), "{}", ui.get_notice());
+    act("pick", "range");
+    wait_for(app, "volume range", || !ui.get_busy()).await;
+    edit("min", "4");
+    edit("max", "7");
+    act("pick", "restart");
+    act("submit", "");
+    wait_for(app, "save volume range", || !ui.get_busy()).await;
+    act("tab", "range");
+    wait_for(app, "read volume range", || !ui.get_busy()).await;
+    assert!(
+        ui.get_items()
+            .iter()
+            .any(|r| r.key == "restart" && r.marked),
+        "{}",
+        ui.get_notice()
+    );
+    assert!(ui
+        .get_items()
+        .iter()
+        .any(|r| r.key == "min" && r.value == "4"));
     act("tab", "presentation");
     act("pick", "showcase");
     wait_for(app, "work showcase", || !ui.get_busy()).await;
@@ -64,6 +145,14 @@ pub(super) async fn work_editor_check(app: &Trial, folder: &std::path::Path) {
         .key;
     for linked in [true, false] {
         act("pick", &key);
+        if linked {
+            wait_for(app, "in-viewer image", || {
+                ui.get_still().size().width > 0 || ui.get_preview_error()
+            })
+            .await;
+            assert!(!ui.get_preview_error());
+            capture(app, &folder.join("work-media.jpg"));
+        }
         act("submit", "");
         wait_for(app, "work membership", || !ui.get_busy()).await;
         assert!(
@@ -76,5 +165,58 @@ pub(super) async fn work_editor_check(app: &Trial, folder: &std::path::Path) {
     }
     act("close", "");
     assert!(!ui.get_opened());
+    app.invoke_navigate_back();
+    assert!(!app.get_work_dialog());
     println!("Collection create, edit, connection picker and membership round trip passed");
+}
+
+#[cfg(windows)]
+pub(super) async fn video_in_work(app: &Trial, db: &rusqlite::Connection) {
+    let ui = app.global::<crate::WorkEdit>();
+    let act = |op: &str, arg: &str| ui.invoke_act(op.into(), arg.into());
+    act("new", "manga");
+    let mut title = ui.get_items().row_data(0).unwrap();
+    title.value = "영상 연결 확인".into();
+    ui.get_items().set_row_data(0, title);
+    act("submit", "");
+    wait_for(app, "video fixture work", || !ui.get_busy()).await;
+    act("close", "");
+    let id: String = db
+        .query_row(
+            "SELECT id FROM collections WHERE name='영상 연결 확인'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    app.invoke_show_work(-1, id.clone().into());
+    wait_for(app, "video fixture viewer", || {
+        app.get_work_info().id == id.as_str()
+    })
+    .await;
+    act("inspect", "assets");
+    wait_for(app, "video asset tab", || !ui.get_busy()).await;
+    let mut query = ui.get_items().row_data(0).unwrap();
+    query.value = "mp4".into();
+    ui.get_items().set_row_data(0, query);
+    act("pick", "media:video");
+    wait_for(app, "filtered clips", || !ui.get_busy()).await;
+    let key = ui
+        .get_items()
+        .iter()
+        .find(|r| r.key.starts_with("asset:"))
+        .unwrap()
+        .key;
+    act("pick", &key);
+    wait_for(app, "collection video frame", || {
+        ui.get_movie() && app.get_frame_number() > 0
+    })
+    .await;
+    act("back", "");
+    wait_for(app, "collection video released", || {
+        !ui.get_movie() && app.get_frame_number() == 0
+    })
+    .await;
+    act("close", "");
+    app.invoke_navigate_back();
+    println!("Collection video filter, playback and return passed");
 }

@@ -1,6 +1,9 @@
 //! Native work editor. Snapshot a stable work ID and run blocking operations off the UI thread.
+mod books;
 mod links;
+mod media;
 mod providers;
+mod scans;
 
 use crate::{asset_actions::Library, Trial, WorkEdit, WorkEntry};
 use serde_json::{json, Value};
@@ -72,6 +75,8 @@ struct State {
     pending: (String, String),
     providers: providers::Providers,
     links: links::Links,
+    books: books::Books,
+    landing: String,
 }
 impl State {
     fn id(&self) -> &str {
@@ -91,26 +96,28 @@ impl State {
             return;
         }
         let mut tabs = vec![("info", "작품 정보")];
-        if self.kind() != "av" {
+        if self.kind() == "manga" && !self.id().is_empty() {
+            tabs.push(("books", "소장·발매"));
+        }
+        if self.id().is_empty() && self.kind() != "av" {
             tabs.push(("provider", "외부 연동"));
         }
-        if !self.id().is_empty() {
-            tabs.push((
-                "presentation",
-                if self.kind() == "av" {
-                    "전시"
-                } else {
-                    "표지·전시"
-                },
-            ));
-        }
         if !self.safe && !self.id().is_empty() {
-            tabs.push(("assets", "연결 에셋"));
+            tabs.push(("assets", "에셋"));
             if self.kind() != "av" {
-                tabs.push(("favorites", "최애 캐릭터"));
+                tabs.push(("favorites", "캐릭터"));
             }
         }
-        tabs.push(("keys", "API 설정"));
+        tabs.push(("more", "더보기"));
+        if !ui.get_docked() && matches!(tab, "presentation" | "provider" | "keys") {
+            if !self.id().is_empty() {
+                tabs.push(("presentation", "표지·전시"));
+                if self.kind() != "av" {
+                    tabs.push(("provider", "외부 연동"));
+                }
+            }
+            tabs.push(("keys", "API 설정"));
+        }
         ui.set_tabs(model(
             tabs.into_iter()
                 .map(|(k, n)| WorkEntry {
@@ -261,7 +268,7 @@ impl State {
             let (op, arg) = std::mem::take(&mut self.pending);
             ui.set_discard(false);
             for (i, mut f) in ui.get_items().iter().enumerate() {
-                if f.edit || f.key.starts_with("work:") {
+                if f.edit || f.key.starts_with("work:") || page == "range" {
                     f.value = f.original.clone();
                     f.marked = f.initial;
                     ui.get_items().set_row_data(i, f);
@@ -270,10 +277,11 @@ impl State {
             return self.action(app, &op, &arg);
         }
         if (matches!(op, "close" | "back" | "tab")
-            || op == "pick" && (page == "info" || matches!(arg, "link" | "remove")))
+            || op == "pick"
+                && (page == "books" || page == "info" || matches!(arg, "link" | "remove")))
             && ui.get_items().iter().any(|f| {
                 f.edit && f.key != "query" && f.original != f.value
-                    || f.key.starts_with("work:") && f.marked != f.initial
+                    || (f.key.starts_with("work:") || page == "range") && f.marked != f.initial
             })
         {
             self.pending = (op.into(), arg.into());
@@ -296,15 +304,17 @@ impl State {
             ui.set_tabs(Default::default());
             ui.set_title("".into());
             ui.set_opened(false);
+            ui.set_docked(false);
             ui.set_discard(false);
             if op != "privacy" {
                 app.invoke_work_edit_finished(id.into(), assets);
             }
             return Ok(None);
         }
-        if matches!(op, "new" | "open" | "asset" | "settings") {
+        if matches!(op, "new" | "open" | "asset" | "settings" | "inspect") {
             *self = Self::default();
             self.safe = app.get_safe_only();
+            ui.set_docked(op == "inspect");
             ui.set_opened(true);
             show(&ui, "loading", "작품 정보", "", vec![]);
             if op == "settings" {
@@ -315,8 +325,22 @@ impl State {
             if op == "asset" {
                 return self.asset_picker(&ui, arg);
             }
-            if op == "open" {
-                self.work = json!({"id":arg});
+            if op == "open" || op == "inspect" {
+                let id = if op == "inspect" {
+                    let info = app.get_work_info();
+                    if let Some(t) = app
+                        .get_book_strip()
+                        .row_data(info.volume_index.max(0) as usize)
+                    {
+                        self.books.edition = t.edition as usize;
+                    }
+                    self.books.volume = info.volume_number.to_string();
+                    self.landing = arg.into();
+                    info.id.to_string()
+                } else {
+                    arg.into()
+                };
+                self.work = json!({"id":id});
                 return call("open", Value::Null);
             }
             self.work = json!({"type":arg});
@@ -344,19 +368,23 @@ impl State {
                 match page.as_str() {
                     "search" | "preview" | "key" | "remove-key" | "profile"
                     | "character-picker" | "art" => self.tab.clone(),
+                    "range" | "volume-list" | "book-detail" => "books".into(),
                     _ => "info".into(),
                 }
             } else {
                 arg.into()
             };
-            self.nav(&ui, &target);
-            match target.as_str() {
-                "info" => self.info(&ui),
-                "presentation" => self.presentation(&ui),
-                "provider" | "keys" => return self.provider_open(&ui),
-                _ => return self.links_open(&ui),
+            return self.navigate(&ui, &target);
+        }
+        if page == "more" && op == "pick" {
+            if arg == "book-import" {
+                self.nav(&ui, "books");
+                return call("book-import", Value::Null);
             }
-            return Ok(None);
+            return self.navigate(&ui, arg);
+        }
+        if self.tab == "books" {
+            return self.book_action(&ui, op, arg);
         }
         if page == "info" || page == "presentation" {
             return match (op, arg) {
@@ -384,10 +412,55 @@ impl State {
             self.link_action(&ui, op, arg)
         }
     }
+    fn navigate(&mut self, ui: &WorkEdit, target: &str) -> Next {
+        self.nav(ui, target);
+        match target {
+            "info" => self.info(ui),
+            "presentation" => self.presentation(ui),
+            "more" => {
+                let mut rows = Vec::new();
+                if !self.id().is_empty() {
+                    rows.push(row("presentation", "표지·전시", "대표 이미지와 전시 설정"));
+                    if self.kind() != "av" {
+                        rows.push(row("provider", "외부 연동", "작품 연결과 새로고침"));
+                    }
+                    if self.kind() == "manga" {
+                        rows.push(row(
+                            "range",
+                            "권 범위와 번호",
+                            "수록 범위 · 부별 번호 · 연결 안내",
+                        ));
+                        rows.push(row("scan", "책등·뒤표지 수집", "알라딘 · YES24"));
+                        rows.push(row(
+                            "book-import",
+                            "로컬 권별 표지 가져오기",
+                            "작품 폴더와 MangaDex 권 목록 확인",
+                        ));
+                    }
+                }
+                rows.push(row("keys", "API 설정", "서비스별 인증 정보"));
+                show(ui, "more", "더보기", "", rows);
+            }
+            "books" | "range" => {
+                self.nav(ui, "books");
+                self.books.range = target == "range";
+                return call("books", Value::Null);
+            }
+            "provider" | "keys" => return self.provider_open(ui),
+            "favorites" | "assets" if !self.safe => return self.links_open(ui),
+            _ => self.info(ui),
+        }
+        Ok(None)
+    }
     fn result(&mut self, ui: &WorkEdit, op: &str, v: Value) -> Next {
         match op {
             "open" | "save" | "create" | "showcase" => {
                 self.work = v;
+                if op == "open" && !self.landing.is_empty() {
+                    let target = std::mem::take(&mut self.landing);
+                    self.info(ui);
+                    return self.navigate(ui, &target);
+                }
                 if op == "showcase" {
                     self.presentation(ui);
                 } else {
@@ -397,6 +470,12 @@ impl State {
                     self.saved = true;
                     ui.set_notice("저장 완료".into());
                 }
+                Ok(None)
+            }
+            "books" | "book-count" | "book-watch" | "book-range" | "book-review"
+            | "book-import" => {
+                self.saved |= op != "books";
+                self.books.loaded(ui, op, v);
                 Ok(None)
             }
             "local-image" => {
@@ -419,6 +498,7 @@ impl State {
 struct Session {
     state: RefCell<State>,
     library: Rc<Library>,
+    preview: media::Preview,
 }
 impl Session {
     fn run(self: &Rc<Self>, app: &Trial, next: Next) {
@@ -459,6 +539,9 @@ impl Session {
                     return;
                 }
                 let next = res.and_then(|v| session.state.borrow_mut().result(&ui, op, v));
+                if op == "links" && next.is_ok() {
+                    session.preview.thumbs(&app, &session.library);
+                }
                 session.run(&app, next);
             },
         );
@@ -470,7 +553,9 @@ pub(crate) fn attach(app: &Trial, library: Rc<Library>) {
     let session = Rc::new(Session {
         state: RefCell::default(),
         library,
+        preview: Default::default(),
     });
+    let scans = scans::Scans::attach(app, session.library.clone());
     let weak = app.as_weak();
     ui.on_act(move |op, arg| {
         let app = weak.unwrap();
@@ -481,11 +566,35 @@ pub(crate) fn attach(app: &Trial, library: Rc<Library>) {
                 || !app.get_allow_asset_edit()
                 || app.get_safe_only()
                     && (op == "asset"
-                        || op == "tab" && matches!(arg.as_str(), "assets" | "favorites")))
+                        || matches!(op.as_str(), "tab" | "inspect")
+                            && matches!(arg.as_str(), "assets" | "favorites")))
         {
             return;
         }
+        if op == "privacy" || ui.get_page() == "asset-detail" {
+            session.preview.clear(&app);
+        }
+        if op == "pick" && arg == "scan" {
+            let state = session.state.borrow();
+            if state.kind() == "manga" && !state.id().is_empty() {
+                scans.manual(&app, state.id().to_owned());
+            }
+            return;
+        }
         let next = session.state.borrow_mut().action(&app, &op, &arg);
+        if next.is_ok()
+            && op == "pick"
+            && ui.get_docked()
+            && ui.get_page() == "asset-detail"
+            && !app.get_safe_only()
+        {
+            if let Some(id) = arg.strip_prefix("asset:") {
+                session.preview.open(&app, &session.library, id.to_owned());
+            }
+        }
+        if op == "back" && ui.get_page() == "assets" {
+            session.preview.thumbs(&app, &session.library);
+        }
         session.run(&app, next);
     });
 }

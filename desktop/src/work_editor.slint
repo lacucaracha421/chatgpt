@@ -10,9 +10,15 @@ export struct WorkEntry {
 export global WorkEdit {
     in-out property <bool> available;
     in-out property <bool> opened;
+    in-out property <bool> docked;
+    in-out property <string> media;
+    in-out property <bool> movie;
+    in-out property <image> still;
+    in-out property <bool> preview-error;
     in-out property <bool> busy;
     in-out property <bool> discard;
     in-out property <string> title;
+    in-out property <string> scan-status;
     in-out property <string> section;
     in-out property <string> primary;
     in-out property <string> notice;
@@ -32,36 +38,77 @@ component Label inherits Text {
 }
 export component WorkEditor inherits FocusScope {
     callback privacy();
+    in property <image> frame;
+    in property <bool> video-error;
+    in-out property <bool> paused;
+    in-out property <bool> sound;
+    in property <bool> has-sound;
+    private property <bool> docked: WorkEdit.docked;
+    private property <bool> assets: WorkEdit.page=="assets";
+    private property <length> left: root.docked ? 18px : 206px;
     key-pressed(e) => {
         if e.text==Key.Escape {WorkEdit.back(); return accept;}
         if e.text==Key.F8 {root.privacy();return accept;}
         return reject;
     }
     changed visible => { if self.visible {self.focus();} }
-    Rectangle {background:#0009;}
-    TouchArea {scroll-event(e)=>{return accept;}}
+    Rectangle {background:root.docked ? #0001 : #0009;}
+    TouchArea {
+        scroll-event(e)=>{return accept;}
+        clicked=>{if root.docked && !WorkEdit.busy && !WorkEdit.discard {WorkEdit.act("close","");}}
+    }
+    if root.docked && WorkEdit.page=="asset-detail": Rectangle {
+        x:0px;y:0px;width:box.x;height:parent.height;background:#161619;clip:true;
+        TouchArea {clicked=>{WorkEdit.back();}}
+        if WorkEdit.still.width>0 || WorkEdit.movie: Image {
+            source:WorkEdit.movie ? root.frame : WorkEdit.still;image-fit:contain;
+            x:0px;y:12px;width:parent.width;height:parent.height - 76px;
+        }
+        if WorkEdit.preview-error || (WorkEdit.movie && root.video-error): Label {
+            width:parent.width;height:parent.height;horizontal-alignment:center;text:"미리보기 불가 · 파일 상태 확인 필요";
+        }
+        HorizontalLayout {
+            height:36px;y:parent.height - 48px;spacing:8px;alignment:center;
+            if WorkEdit.movie: Action {width:104px;label:root.paused ? "재생" : "일시 정지"; trigger=>{root.paused=!root.paused;}}
+            if WorkEdit.movie && root.has-sound: Action {width:104px;label:root.sound ? "소리 끄기" : "소리 켜기";trigger=>{root.sound=!root.sound;}}
+            Action {width:108px;label:"에셋 목록";trigger=>{WorkEdit.back();}}
+        }
+    }
     box := Rectangle {
-        width:min(824px,parent.width - 64px);height:min(644px,parent.height - 48px);
-        background:Graphite.panel;border-radius:Graphite.dialog-radius;border-width:1px;border-color:Graphite.strong;
+        width:root.docked ? clamp(root.width * 0.36,424px,532px) : min(824px,parent.width - 64px);
+        height:root.docked ? root.height : min(644px,parent.height - 48px);
+        x:root.docked ? parent.width - self.width : (parent.width - self.width)/2;
+        y:(parent.height - self.height)/2;
+        background:Graphite.panel;border-radius:root.docked ? 0px : Graphite.dialog-radius;border-width:1px;border-color:Graphite.strong;
         Label {x:24px;y:0px;height:64px;width:parent.width - 96px;text:WorkEdit.title;font-size:Graphite.heading;font-weight:650;}
         Action {x:parent.width - 54px;y:14px;width:36px;height:36px;icon-only:true;icon:"M3 3L13 13M13 3L3 13";
             label:"닫기"; enabled:!WorkEdit.busy;trigger=>{WorkEdit.act("close","");}}
         Rectangle {y:64px;height:1px;background:Graphite.border;}
         for t[i] in WorkEdit.tabs: Action {
-            x:16px;y:84px + 42px * i;height:36px;width:150px;
+            x:root.docked ? 10px + i * self.width : 16px;
+            y:root.docked ? 70px : 84px + 42px * i;height:36px;
+            width:root.docked ? (box.width - 20px)/max(1,WorkEdit.tabs.length) : 150px;
             label:t.label;active:t.marked;checkable:true;enabled:!WorkEdit.busy && !WorkEdit.discard;
             trigger=>{WorkEdit.act("tab",t.key);}
         }
-        Rectangle {x:182px;y:65px;height:parent.height - 137px;width:1px;background:Graphite.border;}
-        Label {x:208px;y:80px;height:34px;width:parent.width - 236px;text:WorkEdit.section;font-weight:600;color:Graphite.secondary;}
+        if !root.docked: Rectangle {x:182px;y:65px;height:parent.height - 137px;width:1px;background:Graphite.border;}
+        if !root.assets && (!root.docked || (WorkEdit.page!="books" && WorkEdit.page!="more")): Label {x:root.left;y:root.docked ? 114px : 80px;height:34px;width:parent.width - root.left - 18px;text:WorkEdit.section;font-weight:600;color:Graphite.secondary;}
+        if root.assets: HorizontalLayout {
+            x:root.left;y:root.docked ? 114px : 80px;height:34px;spacing:5px;
+            for title[i] in ["전체","이미지","영상"]: Action {
+                private property <string> kind:i==0 ? "" : i==1 ? "image" : "video";
+                label:title;checkable:true;active:WorkEdit.media==self.kind;enabled:!WorkEdit.busy;
+                width:76px;trigger=>{WorkEdit.act("pick","media:"+self.kind);}
+            }
+        }
         body := Rectangle {
-            x:206px;y:126px;width:parent.width - 224px;height:parent.height - self.y - 84px;clip:true;
+            x:root.left;y:root.docked ? (WorkEdit.page=="books" || WorkEdit.page=="more" ? 118px : 158px) : 126px;width:parent.width - self.x - 12px;height:parent.height - self.y - (root.docked ? 108px : 84px);clip:true;
             property <string> route:WorkEdit.page;
             changed route=>{list.content-y=0px;}
             list := ListView {
                 width:parent.width - 16px;x:0px;
                 for f[i] in WorkEdit.items: Rectangle {
-                    width:list.width;height:f.edit ? (f.multi ? 108px : 48px) : (f.art.width>0 ? 96px : 60px);
+                    width:list.width;height:f.key=="story" ? story.preferred-height + 24px : f.edit ? (f.multi ? 108px : 48px) : (f.art.width>0 ? 96px : 60px);
                     if f.edit: Rectangle {
                         Label {x:2px;y:0px;width:114px;height:38px;text:f.label;color:Graphite.secondary;}
                         Rectangle {
@@ -81,13 +128,17 @@ export component WorkEditor inherits FocusScope {
                             }
                         }
                     }
-                    if !f.edit: Action {
+                    story := Text {
+                        visible:f.key=="story";width:parent.width - 24px;x:12px;y:8px;
+                        text:f.key=="story" ? f.value : "";font-size:Graphite.body;color:Graphite.secondary;wrap:char-wrap;
+                    }
+                    if !f.edit && f.key!="story": Action {
                         x:0px;y:0px;width:parent.width - 4px;height:parent.height - 4px;
-                        label:f.label + " " + f.value;icon-only:true;checkable:true;active:f.marked;
+                        label:f.key=="scan" && WorkEdit.scan-status!="" ? WorkEdit.scan-status : f.label + " " + f.value;icon-only:true;checkable:true;active:f.marked;
                         enabled:!WorkEdit.busy && !WorkEdit.discard && f.key!="";
                         trigger=>{WorkEdit.act("pick",f.key);}
                         if f.art.width>0: Image {x:8px;width:122px;height:parent.height - 8px;source:f.art;image-fit:contain;}
-                        Label {x:f.art.width>0 ? 144px : 12px;width:parent.width - self.x - 32px;y:f.value=="" ? (parent.height - 22px)/2 : parent.height/2 - 22px;height:22px;text:f.label;font-weight:550;}
+                        Label {x:f.art.width>0 ? 144px : 12px;width:parent.width - self.x - 32px;y:f.value=="" ? (parent.height - 22px)/2 : parent.height/2 - 22px;height:22px;text:f.key=="scan" && WorkEdit.scan-status!="" ? WorkEdit.scan-status : f.label;font-weight:550;}
                         if f.value!="": Label {x:f.art.width>0 ? 144px : 12px;width:parent.width - self.x - 32px;y:parent.height/2;height:22px;text:f.value;color:Graphite.muted;font-size:Graphite.meta;}
                         if f.marked: Label {x:parent.width - 26px;width:24px;text:"✓";}
                     }
@@ -95,9 +146,9 @@ export component WorkEditor inherits FocusScope {
             }
 
         }
-        Rectangle {y:parent.height - 72px;height:1px;background:Graphite.border;}
+        Rectangle {y:parent.height - (root.docked ? 104px : 72px);height:1px;background:Graphite.border;}
         delay := BusyDelay {active:WorkEdit.busy;label:"처리 중…";}
-        Label {x:24px;y:parent.height - 72px;height:72px;width:parent.width - 300px;wrap:word-wrap;font-size:Graphite.meta;
+        Label {x:20px;y:parent.height - (root.docked ? 101px : 72px);height:root.docked ? 43px : 72px;width:parent.width - (root.docked ? 40px : 300px);wrap:word-wrap;font-size:Graphite.meta;
             color:WorkEdit.discard ? Graphite.orange : Graphite.secondary;
             text:WorkEdit.discard ? "저장하지 않은 변경을 버리시겠습니까?" : WorkEdit.busy ? delay.message : WorkEdit.notice;}
         Action {x:parent.width - (WorkEdit.primary!="" || WorkEdit.discard ? 266px : 116px);y:parent.height - 54px;width:96px;height:36px;

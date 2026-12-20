@@ -196,11 +196,16 @@ pub(crate) fn notify(app: &Trial, message: &str, undo: Vec<String>) {
 }
 
 pub(crate) struct Library {
-    root: Option<PathBuf>,
+    pub(crate) root: Option<PathBuf>,
     writer: Box<dyn Fn() -> Option<Arc<Editor>>>,
 }
 
 impl Library {
+    #[cfg(feature = "home-account")]
+    pub(crate) fn has_writer(&self) -> bool {
+        (self.writer)().is_some()
+    }
+
     fn run(&self, app: &Trial, state: Shared, op: String, change: Option<(Vec<String>, String)>) {
         let ui = app.global::<AssetActions>();
         let saving = change.is_some();

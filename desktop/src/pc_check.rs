@@ -1210,6 +1210,7 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
             "{}",
             actions.get_message()
         );
+        work_editor::video_in_work(app, &probe).await;
         app.invoke_open_at(0);
         wait_for(app, "playback clock", || {
             app.get_frame_number() > 0 && viewer.invoke_playback_ms(viewer.get_software_ms()) > 0

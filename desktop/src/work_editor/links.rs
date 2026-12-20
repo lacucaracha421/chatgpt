@@ -4,6 +4,8 @@ use super::*;
 pub(super) struct Links {
     asset: String,
     query: String,
+    offset: usize,
+    media: String,
     data: Value,
     selected: Value,
     favorite: Value,
@@ -28,6 +30,12 @@ fn mark(ui: &WorkEdit, key: &str) {
     }
 }
 impl Links {
+    fn request(&self) -> Next {
+        call(
+            "links",
+            json!({"query":self.query,"media":self.media,"offset":self.offset}),
+        )
+    }
     fn assets(&self, ui: &WorkEdit) {
         let picker = !self.asset.is_empty();
         let mut rows = vec![field(
@@ -49,7 +57,7 @@ impl Links {
         for a in list(items)
             .iter()
             .filter(|a| !picker || text(&a["title"]).to_lowercase().contains(&query))
-            .take(300)
+            .take(if picker { 300 } else { 48 })
         {
             let id = text(&a["id"]);
             let linked = if picker {
@@ -78,6 +86,14 @@ impl Links {
             });
         }
         let n = rows.len() - 1;
+        if !picker {
+            if self.offset > 0 {
+                rows.insert(1, row("prev-assets", "이전 페이지", ""));
+            }
+            if list(items).len() > 48 {
+                rows.push(row("next-assets", "다음 페이지", ""));
+            }
+        }
         show(
             ui,
             if picker { "asset-picker" } else { "assets" },
@@ -90,7 +106,9 @@ impl Links {
             rows,
         );
         ui.set_notice(
-            if n == 300 {
+            if !picker && n > 0 {
+                "선택한 에셋을 미리 보고 연결을 관리합니다."
+            } else if n == 300 {
                 "첫 300개 표시 · 검색어로 범위를 좁히십시오."
             } else if n == 0 {
                 "표시할 항목 없음"
@@ -335,13 +353,18 @@ impl State {
         show(ui, "loading", "연결 정보", "", vec![]);
         match self.tab.as_str() {
             "asset-picker" => call("asset-picker", json!({"asset":self.links.asset})),
-            "assets" => call("links", json!({"query":self.links.query})),
+            "assets" => self.links.request(),
             _ => call("favorites", Value::Null),
         }
     }
     pub(super) fn link_result(&mut self, ui: &WorkEdit, op: &str, v: Value) -> Next {
         match op {
             "links" | "asset-picker" => {
+                if op == "links" && list(&v).is_empty() && self.links.offset > 0 {
+                    self.links.offset = self.links.offset.saturating_sub(48);
+                    return self.links.request();
+                }
+                ui.set_media(self.links.media.as_str().into());
                 self.links.data = v;
                 self.links.assets(ui);
             }
@@ -382,7 +405,8 @@ impl State {
                 "assets" | "asset-picker" => {
                     l.query = value(ui, "query");
                     if l.asset.is_empty() {
-                        return call("links", json!({"query":l.query}));
+                        l.offset = 0;
+                        return l.request();
                     }
                     l.assets(ui);
                     Ok(None)
@@ -410,6 +434,20 @@ impl State {
         }
         let (action, key) = arg.split_once(':').unwrap_or((arg, ""));
         match action {
+            "media" if l.asset.is_empty() => {
+                l.media = key.into();
+                l.query = value(ui, "query");
+                l.offset = 0;
+                return l.request();
+            }
+            "next-assets" | "prev-assets" => {
+                l.offset = if action == "next-assets" {
+                    l.offset + 48
+                } else {
+                    l.offset.saturating_sub(48)
+                };
+                return l.request();
+            }
             "asset" => {
                 let picker = !l.asset.is_empty();
                 l.selected = find(if picker { &l.data["rows"] } else { &l.data }, "id", key)

@@ -2577,7 +2577,9 @@ export component Trial inherits Window {
     }
     work-view := WorkDetails {
         editable: WorkEdit.available && root.allow-asset-edit && !root.private-mode;
-        edit => {WorkEdit.act("open",root.work-info.id);}
+        edit-dock: WorkEdit.opened && WorkEdit.docked;
+        links-enabled: !root.safe-only;
+        edit(tab) => {WorkEdit.act("inspect",tab);}
         width: parent.width; height: parent.height;
         visible: root.work-dialog && !root.private-mode && !root.work-failed;
         works: root.work-rows; index: root.work-index; category: root.work-category;
@@ -2694,7 +2696,12 @@ export component Trial inherits Window {
         back=>{root.navigate-back();}
         minimize=>{root.minimized=true;} maximize=>{root.maximized=!root.maximized;} quit=>{root.close();}
     }
-    WorkEditor {visible: WorkEdit.opened && !root.private-mode; privacy=>{root.toggle-privacy();}}
+    WorkEditor {
+        visible: WorkEdit.opened && !root.private-mode;
+        frame:root.video-frame; video-error:root.video-error; paused <=> root.paused;
+        has-sound:root.has-sound;sound <=> root.sound-on;
+        privacy=>{root.toggle-privacy();}
+    }
     if root.memo-failed || (root.confirm-sync && !root.private-mode && root.notes-connected): Rectangle {
         background: #0009;
         TouchArea { scroll-event(_) => {return accept;} }
