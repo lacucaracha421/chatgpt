@@ -11,6 +11,33 @@ pub enum VisibilityChange {
 }
 
 impl super::MemoEditor {
+    pub fn pc_prefer_edition(
+        &self,
+        group_id: String,
+        selected_provider_work_id: Option<String>,
+    ) -> Result<(), &'static str> {
+        self.0
+            .set_catalog_group_representative(super::models::CatalogGroupRepresentativeQuery {
+                provider: Default::default(),
+                group_id,
+                selected_provider_work_id,
+            })
+            .map_err(|_| "대표 판본 저장 실패")
+    }
+
+    pub fn pc_pin_manga_index(
+        &self,
+        identity: super::manga_index::MangaIndexIdentity,
+        pinned: bool,
+    ) -> Result<(), &'static str> {
+        if pinned {
+            self.0.add_manga_index_pin(identity)
+        } else {
+            self.0.remove_manga_index_pin(identity)
+        }
+        .map_err(|_| "망가 목차 고정 설정 실패")
+    }
+
     pub fn pc_catalog_visibility(
         &self,
         change: Option<VisibilityChange>,

@@ -2,8 +2,8 @@ import { BusyDelay } from "busy.slint";
 import { Graphite } from "graphite.slint";
 import { Action, ScrollRail } from "controls.slint";
 
-export struct ComicTile { title:string, original:string, language:string, artist:string, pages:int, meta:string, cover:image, missing:bool, marked:bool, related:bool, versions:int, gone:bool }
-export struct ComicLink { label:string, filter:string, namespace:string, raw:string, count:int, heading:bool, section:string, px:length, py:length, span:length }
+export struct ComicTile { group:string, work-id:string, title:string, original:string, language:string, artist:string, pages:int, meta:string, cover:image, missing:bool, marked:bool, related:bool, versions:int, gone:bool }
+export struct ComicLink { pinned:bool, extra:bool, more:bool, label:string, filter:string, namespace:string, raw:string, count:int, heading:bool, section:string, px:length, py:length, span:length }
 export global Comics {
     in-out property <[ComicTile]> rows;
     in-out property <[ComicTile]> choices;
@@ -32,6 +32,11 @@ export global Comics {
     callback block-tag(string, string, bool);
     pure callback blocked([ComicLink], string) -> bool;
     callback reload-index();
+    callback pin-link(ComicLink);
+    pure callback visible-index([ComicLink],bool,bool) -> [ComicLink];
+    in-out property <bool> all-tags;
+    in-out property <bool> all-artists;
+    out property <[ComicLink]> index-rows: visible-index(links,all-tags,all-artists);
     in-out property <bool> saving;
     in-out property <bool> dirty;
     in-out property <bool> fetching;
@@ -53,6 +58,8 @@ export global Comics {
     callback list-editions();
     callback edition-covers(int,int);
     callback select-edition(int);
+    in-out property <string> preferred;
+    callback prefer-edition(bool);
     callback mark(int);
     callback persist(string,bool);
     callback saved(string,bool);
@@ -155,15 +162,31 @@ export component ComicIndex inherits Rectangle {
     Rectangle {x:8px;y:Comics.source >= 3 ? 208px : 170px;width:parent.width - 16px;height:1px;background:Graphite.strong;}
     if Comics.catalog: Flickable {
         x:8px; y:Comics.source >= 3 ? 216px : 178px; width:parent.width - 17px; height:max(0px,parent.height - self.y);
-        content-width:self.width; content-height:max(self.height,Comics.links.length * Graphite.row-step);
-        for link[i] in Comics.links: Rectangle {
-            y:i * Graphite.row-step; height:Graphite.row-height; width:root.width - 17px;
+        content-width:self.width; content-height:max(self.height,Comics.index-rows.length * Graphite.row-step);
+        private property <int> first-link: max(0,floor(-self.content-y / Graphite.row-step));
+        private property <int> end-link: min(Comics.index-rows.length,first-link + ceil(self.height / Graphite.row-step) + 1);
+        for i in max(0,end-link - first-link): Rectangle {
+            private property <ComicLink> link: Comics.index-rows[parent.first-link + i];
+            y:(i + parent.first-link) * Graphite.row-step; height:Graphite.row-height; width:root.width - 17px;
             if link.heading: Section {x:12px; text:link.label;}
-            if !link.heading: Action {
+            if link.more: Action {
+                private property <bool> artist:link.namespace=="artist";
+                label:(artist ? Comics.all-artists : Comics.all-tags) ? "접기" : "모두 보기 (" + link.count + ")";
+                trigger=>{if artist {Comics.all-artists=!Comics.all-artists;} else {Comics.all-tags=!Comics.all-tags;}}
+            }
+            if !link.heading && !link.more: Action {
+                x:0px; width:parent.width - (Comics.editable ? 28px : 0px);
                 label:link.label; icon-only:true; active:Comics.filter == link.filter; checkable:true;
                 Text {x:12px;width:parent.width - 57px;overflow:elide;color:Graphite.ink;font-size:Graphite.label;text:link.label;vertical-alignment:center;}
                 Text {x:parent.width - 43px;width:31px;text:link.count > 0 ? link.count : "";color:Graphite.muted;font-size:Graphite.meta;horizontal-alignment:right;vertical-alignment:center;}
                 trigger => {Comics.narrow(link.filter,link.label);}
+            }
+            if Comics.editable && !link.heading && !link.more: Action {
+                x:parent.width - 28px; width:28px; height:Graphite.row-height;
+                label:link.label + (link.pinned ? " 고정 해제" : " 고정"); icon-only:true; active:link.pinned;
+                icon:"M6 2H13L12 6L14 9H3L6 6Z M8 9V14";
+                busy:Comics.saving || Comics.policy-busy;
+                trigger=>{Comics.pin-link(link);}
             }
         }
     }
@@ -245,11 +268,20 @@ component MangaDetail inherits Rectangle {
         }
         versions := Rectangle {
             x:0px; y:chips.y + chips.height + (chips.height > 0px ? 24px : 0px); width:scroll.width;
-            height:Comics.catalog && root.item.versions > 1 ? 158px : 0px; clip:true;
+            height:Comics.catalog && root.item.versions > 1 ? 174px : 0px; clip:true;
             Text {x:0px;y:0px;height:20px;text:"판본";font-size:Graphite.label;font-weight:600;color:Graphite.ink;}
+            if Comics.editable && Comics.choices.length > 1: Rectangle {
+                x:parent.width - 228px; y:0px; width:228px; height:30px;
+                private property <bool> chosen: Comics.edition >= 0 && Comics.choices[Comics.edition].work-id == Comics.preferred;
+                Action {x:0px; width:112px; height:28px; label:parent.chosen ? "대표 판본" : "대표로 지정";
+                    active:parent.chosen; enabled:!Comics.saving && !parent.chosen && Comics.edition >= 0;
+                    trigger=>{Comics.prefer-edition(true);}}
+                Action {x:118px; width:110px; height:28px; label:"자동 선택"; active:Comics.preferred=="";
+                    enabled:!Comics.saving && Comics.preferred!="";trigger=>{Comics.prefer-edition(false);}}
+            }
             if Comics.choices.length == 0 && !Comics.fetching: Action {x:0px;y:26px;width:108px;height:32px;label:"다시 시도";trigger=>{Comics.list-editions();}}
             strip := Flickable {
-                x:0px; y:24px; height:134px; width:parent.width;
+                x:0px; y:38px; height:134px; width:parent.width;
                 content-width:max(self.width,Comics.choices.length*80px);content-height:self.height;
                 private property <{first:int,last:int}> range:{
                     first:max(0,floor(-self.content-x/80px) - 1),
@@ -270,6 +302,10 @@ component MangaDetail inherits Rectangle {
                         Image {width:parent.width;height:parent.height;source:book.cover;image-fit:cover;}}
                     Text {x:-3px;y:104px;width:78px;height:18px;font-size:Graphite.meta;color:Graphite.muted;
                         text:book.pages + "p" + (book.language == "" ? "" : " · "+book.language);overflow:elide; horizontal-alignment:center;}
+                    if book.work-id!="" && book.work-id==Comics.preferred: Rectangle {
+                        x:2px; y:2px; width:36px; height:20px; border-radius:Graphite.mark-radius; background:Graphite.panel;
+                        Text {text:"대표"; color:Graphite.ink; font-size:Graphite.meta; vertical-alignment:center; horizontal-alignment:center;}
+                    }
                     hit := TouchArea {
                         mouse-cursor:pointer;accessible-role:button;accessible-label:book.original + " 판본 열기";
                         clicked=>{Comics.select-edition(i);root.focus-grid();}

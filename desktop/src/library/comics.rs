@@ -46,7 +46,13 @@ pub struct Card {
     pub language: String,
     pub media: Media,
 }
+#[derive(Default)]
 pub struct Link {
+    pub namespace: String,
+    pub raw: String,
+    pub pinned: bool,
+    pub extra: bool,
+    pub more: bool,
     pub label: String,
     pub filter: String,
     pub count: i32,
@@ -411,10 +417,14 @@ pub fn index(root: &Path, labels: &Labels) -> Option<Vec<Link>> {
     for row in pins
         .query_map([], |r| {
             Ok(Link {
+                namespace: r.get(0)?,
+                raw: r.get(1)?,
+                pinned: true,
                 label: r.get(2)?,
                 filter: tag(&r.get::<_, String>(0)?, &r.get::<_, String>(1)?),
                 count: 0,
                 heading: false,
+                ..Default::default()
             })
         })
         .ok()?
@@ -442,6 +452,7 @@ pub fn index(root: &Path, labels: &Labels) -> Option<Vec<Link>> {
                 filter: String::new(),
                 count: 0,
                 heading: true,
+                ..Default::default()
             },
         );
     }
@@ -468,14 +479,29 @@ pub fn index(root: &Path, labels: &Labels) -> Option<Vec<Link>> {
             filter: String::new(),
             count: 0,
             heading: true,
+            ..Default::default()
         });
-        for entry in items.into_iter().take(limit) {
+        let count = items.len();
+        let artists = items[0].identity.namespace == "artist";
+        for (i, entry) in items.into_iter().enumerate() {
             let ident = entry.identity;
             out.push(Link {
                 label: ident.label,
                 filter: tag(&ident.namespace, &ident.value),
+                namespace: ident.namespace,
+                raw: ident.value,
+                extra: i >= limit,
                 count: entry.count as i32,
                 heading: false,
+                ..Default::default()
+            });
+        }
+        if count > limit {
+            out.push(Link {
+                more: true,
+                namespace: if artists { "artist" } else { "tag" }.into(),
+                count: count as i32,
+                ..Default::default()
             });
         }
     }
@@ -487,14 +513,14 @@ pub fn editions(
     card: &Card,
     japanese: bool,
     reveal: bool,
-) -> Option<Vec<Card>> {
+) -> Option<(Vec<Card>, Option<String>)> {
     let Some(root) = root else {
         let mut second = card.clone();
         second.title.push_str(" · 2판");
         second.media = Media::Sample(1);
         second.marked = false;
         second.language = "일본어".into();
-        return Some(vec![card.clone(), second]);
+        return Some((vec![card.clone(), second], None));
     };
     #[cfg(feature = "home-account")]
     {
@@ -516,8 +542,10 @@ pub fn editions(
             page_size: 100,
         };
         let mut out = Vec::new();
+        let mut preferred;
         loop {
             let page = Library::catalog_editions_on(&tx, &query).ok()?;
+            preferred = page.selected_provider_work_id;
             if page.works.is_empty() {
                 break;
             }
@@ -553,7 +581,7 @@ pub fn editions(
                     .unwrap_or_default();
             }
         }
-        return Some(out);
+        return Some((out, preferred));
     }
     #[cfg(not(feature = "home-account"))]
     None
@@ -712,6 +740,7 @@ impl Suggestions {
                 filter: "별자리".into(),
                 count: 19,
                 heading: false,
+                ..Default::default()
             }];
         };
         #[cfg(feature = "home-account")]
@@ -740,6 +769,7 @@ impl Suggestions {
                             filter,
                             count: entry.count as i32,
                             heading: false,
+                            ..Default::default()
                         }
                     })
                     .collect();

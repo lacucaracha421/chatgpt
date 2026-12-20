@@ -4,6 +4,7 @@ use slint::{ComponentHandle, Timer, TimerMode};
 use std::{rc::Rc, time::Duration};
 
 pub(crate) fn attach(app: &Trial, library: Rc<Library>) {
+    super::preferences::attach(app, library.clone());
     attach_schedule(app, library.clone());
     super::visibility::attach(app, library.clone());
     let tick = Timer::default();

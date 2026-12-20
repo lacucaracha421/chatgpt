@@ -22,6 +22,8 @@ mod somi;
 pub(crate) mod updates;
 #[cfg(feature = "home-account")]
 mod visibility;
+#[cfg(feature = "home-account")]
+mod preferences;
 type Ticket = Arc<AtomicBool>;
 type Request = (
     Media,
@@ -131,6 +133,11 @@ fn tile(card: &Card, catalog: bool) -> ComicTile {
             title(&card.title).into()
         },
         original: card.title.as_str().into(),
+        group: card.group.as_str().into(),
+        work_id: match &card.media {
+            Media::Catalog(_, id, _) => id.to_string().into(),
+            _ => Default::default(),
+        },
         artist: card.subtitle.as_str().into(),
         pages: card.pages,
         marked: card.marked,
@@ -193,6 +200,20 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
         ..Default::default()
     }));
     panel.on_pack_tags(detail::layout);
+    panel.on_visible_index(|links, tags, artists| {
+        let rows = links
+            .iter()
+            .filter(|row| {
+                !row.extra
+                    || if row.namespace == "artist" {
+                        artists
+                    } else {
+                        tags
+                    }
+            })
+            .collect::<Vec<_>>();
+        ModelRc::new(VecModel::from(rows))
+    });
     // A slow network miss must not occupy the workers serving local files.
     let network = online.then(|| cover_workers(6, true, None));
     let tx = cover_workers(4, false, network);
@@ -271,6 +292,11 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
                         .map(|i| ComicLink {
                             label: i.label.into(),
                             filter: i.filter.into(),
+                            namespace: i.namespace.into(),
+                            raw: i.raw.into(),
+                            pinned: i.pinned,
+                            extra: i.extra,
+                            more: i.more,
                             count: i.count,
                             heading: i.heading,
                             ..Default::default()
@@ -578,6 +604,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
         let ui = app.global::<Comics>();
         let mut s = data.borrow_mut();
         s.close_detail();
+        ui.set_preferred(Default::default());
         ui.set_choices(Default::default());
         ui.set_notice(Default::default());
         ui.set_suggestions(Default::default());
@@ -691,7 +718,9 @@ fn bind_catalog(
             let ui = app.global::<Comics>();
             ui.set_fetching(false);
             let mut s = data.borrow_mut();
-            s.versions = result.ok().flatten().unwrap_or_default();
+            let (versions, preferred) = result.ok().flatten().unwrap_or_default();
+            ui.set_preferred(preferred.unwrap_or_default().into());
+            s.versions = versions;
             if s.versions.is_empty() {
                 ui.set_notice("판본 불러오기 실패".into());
                 return;
@@ -867,7 +896,7 @@ fn bind_catalog(
             let (send,recv)=futures_channel::oneshot::channel();
             std::thread::spawn(move||{
                 if let Media::Catalog(path,_,_)=&card.media {
-                    let other=comics::editions(Some(path),&card,jp,reveal).is_some_and(|v|v.iter().any(|c|c.marked));
+                    let other=comics::editions(Some(path),&card,jp,reveal).is_some_and(|(v, _)| v.iter().any(|c| c.marked));
                     let _=send.send(other);
                 }
             });

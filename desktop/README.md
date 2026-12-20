@@ -33,7 +33,8 @@ results for unchanged behavior. For shared changes and releases, follow the
 
 Set `LAKOMICS_CHECK_MANGA_EDITS=1` for a focused `--pc-check` with a
 generated offline catalog. It checks hidden categories, blocked tags and
-access to temporarily revealed editions without changing a user library.
+access to temporarily revealed editions, saved representatives and sidebar
+pins without changing a user library.
 
 With the full build, set `LAKOMICS_CHECK_RELEASES=1` for a focused
 `--pc-check` of new-volume confirmations. It creates a temporary catalog,
@@ -141,7 +142,9 @@ catalog or local title opens a centered popup above the current grid.
 Scroll inside it to see longer tag lists, editions and publication data.
 Escape, the close button or a click outside returns to the same position.
 The sidebar groups pinned filters separately from frequent tags and
-artists. Switch between catalog and Somi bookmarks under 북마크 in the
+artists. Choose 모두 보기 for the full section and 접기 to collapse it.
+With `--edit-manga`, use the pin next to a tag or artist to keep it at the top
+or remove it from the pinned group. Switch between catalog and Somi bookmarks under 북마크 in the
 expanded sidebar or in the toolbar when collapsed. The interactive
 window checks existing thumbnail files first and fetches missing covers
 through the desktop catalog transport. It shares the original desktop
@@ -152,7 +155,8 @@ to 48 recent catalog and local covers until eviction or privacy mode (F8).
 
 The 판본 strip shows covers, page counts and languages. Select a cover
 to switch editions in the current list without changing the stored
-representative. With `--edit-manga` in interactive
+representative. In edit mode choose 대표로 지정 to remember the displayed
+edition for its group or 자동 선택 to clear the preference. With `--edit-manga` in interactive
 library mode, the cover corner and details can add or remove the exact
 catalog edition using the desktop bookmark transaction and outbox. The
 flag is independent of asset editing. The optional PC sync session below

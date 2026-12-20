@@ -35,6 +35,14 @@ fn catalog(root: &Path) -> rusqlite::Connection {
             (3,'language','korean'),(3,'artist','sky'),(1,'artist','sea'),(2,'artist','sea');",
         )
         .unwrap();
+    for i in 1..=9 {
+        catalog
+            .execute(
+                "INSERT INTO Tags VALUES(2,'other',?1)",
+                [format!("topic_{i}")],
+            )
+            .unwrap();
+    }
     // The same policy write as the original client schedules membership preparation.
     db.set_catalog_category_hidden(1, true).unwrap();
     db.search_catalog_groups(
@@ -60,6 +68,7 @@ pub(super) async fn run(app: &Trial, folder: &Path) {
     let main = rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
     main.execute_batch("PRAGMA journal_mode=WAL; SELECT count(*) FROM assets;")
         .unwrap();
+    main.execute("INSERT INTO online_catalog_bookmarks(provider,work_id,created_at) VALUES('kHentai','2','2026-12-01')",[]).unwrap();
     let ui = app.global::<crate::Comics>();
     ui.set_editable(true);
     crate::gallery::library(app, root.clone());
@@ -122,7 +131,64 @@ pub(super) async fn run(app: &Trial, folder: &Path) {
         .unwrap(),
         1
     );
-    ui.invoke_inspect(-1);
+    let first = ui
+        .get_choices()
+        .iter()
+        .position(|book| book.work_id == "1")
+        .unwrap();
+    ui.invoke_select_edition(first as i32);
+    ui.invoke_prefer_edition(true);
+    wait_for(app, "manual representative", || !ui.get_saving()).await;
+    assert_eq!(ui.get_preferred(), "1", "{}", ui.get_notice());
+    capture(app, &folder.join("manga-preferred.jpg"));
+    press(app, Key::Escape);
+    wait_for(app, "reload representative", || {
+        !ui.get_loading() && ui.get_selected() < 0
+    })
+    .await;
+    let pair = ui.get_rows().iter().position(|t| t.versions == 2).unwrap();
+    assert_eq!(ui.get_rows().row_data(pair).unwrap().work_id, "1");
+    ui.invoke_inspect(pair as i32);
+    wait_for(app, "saved preference", || !ui.get_fetching()).await;
+    assert_eq!(ui.get_preferred(), "1");
+    ui.invoke_prefer_edition(false);
+    press(app, Key::Escape);
+    wait_for(app, "restore default after immediate Back", || {
+        !ui.get_saving() && !ui.get_loading() && ui.get_selected() < 0
+    })
+    .await;
+    assert_eq!(
+        ui.get_rows()
+            .iter()
+            .find(|t| t.versions == 2)
+            .unwrap()
+            .work_id,
+        "2"
+    );
+    wait_for(app, "frequent tags", || {
+        ui.get_index_rows().iter().any(|r| r.more)
+    })
+    .await;
+    assert!(!ui.get_index_rows().iter().any(|r| r.extra));
+    ui.set_all_tags(true);
+    let tag = ui.get_index_rows().iter().find(|r| r.extra).unwrap();
+    let name = tag.raw.clone();
+    ui.invoke_pin_link(tag);
+    wait_for(app, "pin tag", || {
+        !ui.get_saving() && ui.get_links().iter().any(|r| r.pinned)
+    })
+    .await;
+    let pin = ui.get_index_rows().iter().find(|r| r.pinned).unwrap();
+    assert_eq!(pin.raw, name);
+    capture(app, &folder.join("manga-pinned.jpg"));
+    ui.invoke_pin_link(pin);
+    wait_for(app, "unpin tag", || {
+        !ui.get_saving() && !ui.get_links().iter().any(|r| r.pinned)
+    })
+    .await;
+    assert!(ui.get_index_rows().iter().any(|r| r.extra && r.raw == name));
+    ui.set_all_tags(false);
+    println!("Edition preference, automatic restore and manga index pins passed");
     let single = ui
         .get_rows()
         .iter()
