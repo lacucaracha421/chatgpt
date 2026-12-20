@@ -263,6 +263,15 @@ fn thumbnails(ui: &WorkEdit, provider: &str) {
     .unwrap();
 }
 impl State {
+    pub(super) fn review_search(&mut self, ui: &WorkEdit, query: &str) {
+        self.tab = "provider".into();
+        self.providers = Providers {
+            name: "kakao".into(),
+            query: query.to_owned(),
+            ..Default::default()
+        };
+        self.providers.search(ui);
+    }
     pub(super) fn provider_open(&mut self, ui: &WorkEdit) -> Next {
         show(
             ui,
@@ -371,6 +380,17 @@ impl State {
             "search" => {
                 p.results = v;
                 p.groups.clear();
+                if p.name == "kakao" {
+                    if let Some(check) = self.review.as_ref() {
+                        for (i, result) in list(&p.results).iter().enumerate() {
+                            if !text(&result["groupFingerprint"]).is_empty()
+                                && check.previously_linked(&result["groupFingerprint"])
+                            {
+                                p.groups.insert(i);
+                            }
+                        }
+                    }
+                }
                 p.search(ui);
             }
             "preview" => {

@@ -465,6 +465,11 @@ match a half-star score exactly, select 미평가 for unrated works, or choose
 전체 to clear the filter. The view settings stay with each type for the session. Films use flat posters. AV has a
 separate shelf and stays out of Home and general search.
 Leaving the AV shelf for another workspace resets the category to games.
+Select manga and open 카카오 연결 점검 from the sidebar with editing
+enabled. Browse unlinked works, missing volume ranges and exclusions.
+Choose a work to edit its query and select series for connection. Excluding
+a work preserves its volume range. Choose 다시 점검 in 제외 to restore it.
+
 Open 내 기록 in an existing work to update the play, viewing or collecting
 status. A game can also record its owned device separately from the release
 platforms. Choose 미입력 to clear either field. Each click saves one field.

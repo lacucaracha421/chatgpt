@@ -1,5 +1,7 @@
 //! Native work editor. Snapshot a stable work ID and run blocking operations off the UI thread.
 mod books;
+mod kakao;
+pub(crate) use kakao::check_kakao_selection;
 mod links;
 mod media;
 mod providers;
@@ -79,6 +81,7 @@ struct State {
     providers: providers::Providers,
     links: links::Links,
     books: books::Books,
+    review: Option<kakao::Review>,
     landing: String,
     trash_only: bool,
 }
@@ -331,6 +334,21 @@ impl State {
     fn action(&mut self, app: &Trial, op: &str, arg: &str) -> Next {
         let ui = app.global::<WorkEdit>();
         let page = ui.get_page();
+        if op == "review" {
+            *self = Self::default();
+            self.review = Some(kakao::Review::default());
+            ui.set_opened(true);
+            ui.set_docked(false);
+            ui.set_title("카카오 연결 점검".into());
+            show(&ui, "review-list", "목록 불러오는 중", "", vec![]);
+            return call("review-list", Value::Null);
+        }
+        if self.review.is_some() && !matches!(op, "close" | "privacy") {
+            if op != "back" || page != "review-list" {
+                return self.review_action(&ui, op, arg);
+            }
+            return self.action(app, "close", "");
+        }
         if op == "discard" && self.pending.0 == "close" && ui.get_registering() {
             ui.set_registering(false);
         }
@@ -598,6 +616,19 @@ impl State {
         Ok(None)
     }
     fn result(&mut self, ui: &WorkEdit, op: &str, v: Value) -> Next {
+        if self.review.is_some() && matches!(op, "review-list" | "review-change" | "apply") {
+            if op == "apply" {
+                self.saved = true;
+                return call("review-list", Value::Null);
+            }
+            self.saved |= op == "review-change";
+            self.review.as_mut().unwrap().items = v;
+            self.review_list(ui);
+            if op == "review-change" {
+                ui.set_notice("점검 상태 저장 완료".into());
+            }
+            return Ok(None);
+        }
         match op {
             "register" => {
                 self.work = v["work"].clone();

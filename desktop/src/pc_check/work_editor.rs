@@ -252,6 +252,60 @@ pub(super) async fn work_editor_check(app: &Trial, folder: &std::path::Path) {
     app.invoke_choose_works(category);
     app.invoke_navigate_back();
     assert!(!app.get_works_open());
+    act("new", "manga");
+    act("manual", "");
+    ui.set_draft_name("겨울 정원".into());
+    act("submit", "");
+    wait_for(app, "unlinked manga", || !ui.get_busy()).await;
+    act("close", "");
+    let db = rusqlite::Connection::open(folder.join("asset-edits/library.sqlite")).unwrap();
+    db.execute(r#"UPDATE collection_external_bindings SET provider_data_json='{"volumes":[{"volumeNumber":1},{"volumeNumber":3}]}' WHERE collection_id=?1 AND provider='kakao'"#,[&id]).unwrap();
+    app.invoke_show_works();
+    app.invoke_choose_works(1);
+    wait_for(app, "manga shelf before review", || {
+        !app.get_works_loading()
+    })
+    .await;
+    crate::desktop_check::click(app, 84., 478., Left);
+    wait_for(app, "Kakao review list", || {
+        ui.get_opened() && !ui.get_busy()
+    })
+    .await;
+    for (bucket, title) in [("unlinked", "겨울 정원"), ("partial", "별빛 도서관")] {
+        act("tab", bucket);
+        let target = || {
+            ui.get_items()
+                .iter()
+                .find(|f| f.label == title)
+                .unwrap_or_else(|| panic!("{} {} {}", title, ui.get_page(), ui.get_notice()))
+        };
+        if bucket == "partial" {
+            assert!(target().value.contains("2, 4권 누락"), "{}", target().value);
+            capture(app, &folder.join("kakao-list.jpg"));
+        }
+        act("pick", &target().key);
+        act("pick", "find");
+        assert_eq!(ui.get_page(), "search");
+        assert!(ui
+            .get_items()
+            .iter()
+            .any(|f| f.key == "query" && !f.value.is_empty()));
+        act("back", "");
+        act("pick", "change");
+        wait_for(app, "exclude from review", || !ui.get_busy()).await;
+        act("tab", "excluded");
+        act("pick", &target().key);
+        act("pick", "change");
+        wait_for(app, "review again", || !ui.get_busy()).await;
+        act("tab", bucket);
+        assert_eq!(target().label, title);
+    }
+    act("close", "");
+    app.invoke_navigate_back();
+    assert_eq!(db.query_row("SELECT min_volume,max_volume,restart_numbering FROM collection_volume_ranges WHERE collection_id=?1",[&id],
+        |r|Ok((r.get::<_,i64>(0)?,r.get::<_,i64>(1)?,r.get::<_,bool>(2)?))).unwrap(),(4,7,true));
+    crate::work_editor::check_kakao_selection(app);
+    println!("Kakao review buckets, search handoff, dismissal and restore passed");
     println!(
         "Collection create, edit, context menu, connection picker and membership round trip passed"
     );

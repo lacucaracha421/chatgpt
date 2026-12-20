@@ -1697,6 +1697,15 @@ export component Trial inherits Window {
                 trigger=>{editions.close();Av.clear();shelf.exhibit();keys.focus();}
                 shortcut(e)=>{shelf.key(e.text)}
             }
+            if root.work-category==1 && WorkEdit.available && root.allow-asset-edit:Action {
+                x:8px;y:206px + 3*Graphite.row-step;width:parent.width - 17px;height:Graphite.row-height;
+                label:"카카오 연결 점검";icon-only:true;
+                Path {x:12px;width:16px;height:16px;viewbox-width:16;viewbox-height:16;stroke-width:1.15px;fill:transparent;
+                    stroke:Graphite.secondary;commands:"M2 1H12V14H2Z M5 5H9 M5 9L8 12L15 5";}
+                Text {x:36px;text:parent.label;color:Graphite.ink;vertical-alignment:center;}
+                trigger=>{editions.close();shelf.close-menu();WorkEdit.act("review","");}
+                shortcut(e)=>{shelf.key(e.text)}
+            }
             for title[i] in ["발매 캘린더","신간"]: Action {
                 x: 8px; y: 206px + i * Graphite.row-step; width: parent.width - 17px; height: Graphite.row-height;
                 label: title; icon-only: true; active: ReleaseHub.opened && ReleaseHub.books == (i==1);
