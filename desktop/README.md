@@ -394,6 +394,13 @@ as a short. Right or Down draws again. Space pauses and M toggles audio
 when available. The generated library uses a sample clip. External archive folders
 and online manga reading are not connected.
 
+### Archive
+
+Choose 서고 → 보기 설정 to switch between a photo wall with the original
+aspect ratios (비율 맞춤) and equal cells (격자). Use two to eight columns.
+파일명 표시 controls media captions. Folders always keep their names.
+The PC saves these three preferences separately from the asset grid.
+
 ### Release calendar and new volumes
 
 Home and Collections both link to 발매 캘린더 and 신간. In the interactive

@@ -1,5 +1,5 @@
 //! PC Archive uses the desktop index in place. Only an explicit import enters Assets.
-use crate::{home_notes::Editor, Archive, ArchiveNav, ArchiveTile, Trial, VideoControls};
+use crate::{home_notes::Editor, Archive, ArchiveNav, ArchiveSlot, ArchiveTile, Trial, VideoControls};
 use app_lib::archive as api;
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use std::{
@@ -54,6 +54,7 @@ struct Row {
     video: bool,
     duration: i64,
     resume: i64,
+    aspect: f32,
 }
 #[derive(Default)]
 struct Page {
@@ -364,6 +365,12 @@ fn load(db: &rusqlite::Connection, loc: &mut Location, mut out: Page) -> Result<
             video,
             duration: item.duration_ms.unwrap_or_default(),
             resume: item.resume_ms,
+            aspect: item
+                .width
+                .zip(item.height)
+                .filter(|&(w, h)| w > 0 && h > 0)
+                .map(|(w, h)| (w as f32 / h as f32).clamp(0.58, 2.0))
+                .unwrap_or_default(),
             ..Default::default()
         });
     }
@@ -432,10 +439,92 @@ fn publish(ui: &Archive, s: &Session, covers: &std::collections::HashMap<String,
     ui.set_revision(ui.get_revision().wrapping_add(1));
 }
 
+// Place folders on their own rows. Assign each media item to the shortest
+// column, so the visible range stays ordered by top edge in either layout.
+fn arrange(app: &Trial, session: Rc<RefCell<Session>>) {
+    let ui = app.global::<Archive>();
+    let weak = app.as_weak();
+    ui.on_arrange(move |width| {
+        let app = weak.unwrap();
+        let ui = app.global::<Archive>();
+        let session = session.borrow();
+        let columns = ui.get_columns().clamp(2, 8) as usize;
+        let mut bottoms = vec![4f32; columns];
+        let mut slots = Vec::with_capacity(session.page.rows.len());
+        let mut folders = true;
+        for item in &session.page.rows {
+            let folder = item.folder.is_some();
+            if folders && !folder {
+                let next = bottoms.iter().copied().fold(0., f32::max);
+                bottoms.fill(next);
+                folders = false;
+            }
+            let col = (0..columns)
+                .min_by(|&a, &b| bottoms[a].total_cmp(&bottoms[b]))
+                .unwrap();
+            let art = if folder {
+                (width * 0.62).min(164.)
+            } else if ui.get_masonry() {
+                let ratio = if item.aspect > 0. {
+                    item.aspect
+                } else if item.video {
+                    1.6
+                } else {
+                    0.8
+                };
+                (width - 10.).max(1.) / ratio
+            } else {
+                width * 0.92
+            };
+            let height = art.round()
+                + if folder || ui.get_captions() {
+                    55.
+                } else {
+                    10.
+                };
+            slots.push(ArchiveSlot {
+                column: col as i32,
+                top: bottoms[col],
+                height,
+            });
+            bottoms[col] += height + 6.;
+        }
+        ui.set_extent(bottoms.into_iter().fold(0., f32::max));
+        ui.set_slots(ModelRc::new(VecModel::from(slots)));
+    });
+    let weak = app.as_weak();
+    ui.on_move_cursor(move |across, down| {
+        let app = weak.unwrap();
+        let ui = app.global::<Archive>();
+        let slots = ui.get_slots();
+        let current = ui.get_cursor();
+        let Some(slot) = slots.row_data(current as usize) else {
+            return 0;
+        };
+        let center = |s: &ArchiveSlot| s.top + s.height / 2.;
+        let here = center(&slot);
+        slots
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| {
+                s.column == slot.column + across
+                    && (down == 0 || (center(s) - here) * down as f32 > 0.)
+            })
+            .min_by(|(_, a), (_, b)| {
+                (center(a) - here)
+                    .abs()
+                    .total_cmp(&(center(b) - here).abs())
+            })
+            .map(|(i, _)| i as i32)
+            .unwrap_or(current)
+    });
+}
+
 pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
     let session = Rc::new(RefCell::new(Session::default()));
     let ui = app.global::<Archive>();
     ui.set_available(true);
+    arrange(app, session.clone());
     let covers_queue = media(app, root.clone(), session.clone());
     let weak = app.as_weak();
     ui.on_request(move |op, index, value| {
@@ -760,6 +849,22 @@ fn present_picture(ui: &Archive, key: &FrameKey, images: &Images, history: &Hist
 
 fn media(app: &Trial, root: PathBuf, state: Rc<RefCell<Session>>) -> Arc<Images> {
     let path = root.clone();
+    let dimensions = state.clone();
+    let window = app.as_weak();
+    app.global::<Archive>().on_measure(move |index, aspect| {
+        if let Some(source) = dimensions
+            .borrow_mut()
+            .page
+            .rows
+            .get_mut(index as usize)
+            .filter(|r| r.aspect == 0.)
+        {
+            source.aspect = aspect.clamp(0.58, 2.0);
+            let app = window.unwrap();
+            let ui = app.global::<Archive>();
+            ui.set_measured(ui.get_measured().wrapping_add(1));
+        }
+    });
     let covers = image_loader(
         app,
         16,
@@ -768,11 +873,19 @@ fn media(app: &Trial, root: PathBuf, state: Rc<RefCell<Session>>) -> Arc<Images>
             let bytes = api::load_or_generate_thumbnail(&path, id)?;
             crate::works::decode_image(&bytes, 320, false).ok_or_else(|| "thumbnail".into())
         },
-        |ui, key, covers| {
+        move |ui, key, covers| {
             let model = ui.get_tiles();
             if let (Some(mut row), lite_image::ImageLookup::Ready(pixels)) =
                 (model.row_data(key.index), covers.lookup(key))
             {
+                // New scans have no dimensions until the first thumbnail is generated.
+                // Reuse its measured aspect without another disk pass or catalog reload.
+                if !row.folder {
+                    ui.invoke_measure(
+                        key.index as i32,
+                        pixels.width() as f32 / pixels.height().max(1) as f32,
+                    );
+                }
                 row.cover = Image::from_rgba8((*pixels).clone());
                 model.set_row_data(key.index, row);
             }
@@ -783,7 +896,7 @@ fn media(app: &Trial, root: PathBuf, state: Rc<RefCell<Session>>) -> Arc<Images>
     let snapshot = state.clone();
     let weak = app.as_weak();
     let queue = covers.clone();
-    app.global::<Archive>().on_range(move |first, end| {
+    app.global::<Archive>().on_range(move |offset, height| {
         let app = weak.unwrap();
         let ui = app.global::<Archive>();
         if !ui.get_opened() || app.get_private_mode() {
@@ -791,8 +904,20 @@ fn media(app: &Trial, root: PathBuf, state: Rc<RefCell<Session>>) -> Arc<Images>
         }
         let s = snapshot.borrow();
         let tiles = ui.get_tiles();
+        let slots = ui.get_slots();
+        let bottom = offset + height + 64.;
+        let mut first = slots.row_count();
+        let mut end = 0;
         let mut needed = Vec::new();
-        for i in first.max(0) as usize..(end as usize).min(s.page.rows.len()) {
+        for (i, slot) in slots.iter().take(s.page.rows.len()).enumerate() {
+            if slot.top >= bottom {
+                break;
+            }
+            if slot.top + slot.height < offset - 64. {
+                continue;
+            }
+            first = first.min(i);
+            end = i + 1;
             let id = &s.page.rows[i].cover;
             if !id.is_empty() && tiles.row_data(i).is_some_and(|t| t.cover.size().width == 0) {
                 needed.push(FrameKey {
@@ -802,6 +927,8 @@ fn media(app: &Trial, root: PathBuf, state: Rc<RefCell<Session>>) -> Arc<Images>
                 });
             }
         }
+        ui.set_begin(first.min(end) as i32);
+        ui.set_end(end as i32);
         queue.request(None, &needed);
     });
     let log = root.clone();

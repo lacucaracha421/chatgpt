@@ -6,7 +6,19 @@ import {VideoControls, PlayerRange} from "viewer_controls.slint";
 
 export struct ArchiveNav {name:string,kind:string,depth:int,count:int,active:bool,offline:bool}
 export struct ArchiveTile {name:string,meta:string,tags:string,folder:bool,video:bool,favorite:bool,marked:bool,cover:image,duration:int,resume:int}
+export struct ArchiveSlot { column:int, top:length, height:length }
 export global Archive {
+    in-out property <int> columns:5;
+    in-out property <bool> masonry:true;
+    in-out property <bool> captions;
+    in property <[ArchiveSlot]> slots;
+    in property <length> extent;
+    in property <int> measured;
+    in property <int> begin;
+    in property <int> end;
+    callback measure(int,float);
+    callback arrange(length);
+    callback move-cursor(int,int)->int;
     in property <bool> available;
     in-out property <bool> opened;
     in property <bool> busy;
@@ -40,7 +52,7 @@ export global Archive {
     in-out property <int> resume-at;
     in-out property <float> zoom:1;
     callback request(string,int,string);
-    callback range(int,int);
+    callback range(length,length);
     callback view(int);
     public function step(n:int) {
         let i=current+n;
@@ -94,20 +106,40 @@ export component ArchivePage inherits Rectangle {
     private property <bool> danger:dialog=="trash"||dialog=="disconnect";
     private property <int> revision:Archive.revision;
     private property <int> current:Archive.current;
-    private property <int> columns:max(1,floor((self.width - 24px)/172px));
-    private property <length> cell:(self.width - 32px)/columns;
-    private property <length> stride:round(cell*0.78/1px)*1px + 66px;
-    private property <length> limit:max(0px,ceil(Archive.tiles.length/columns)*stride - grid.height + 8px);
+    private property <length> cell:(self.width - 32px)/Archive.columns;
+    private property <length> limit:max(0px,Archive.extent - grid.height);
     private property <length> offset:clamp(Archive.scroll,0px,limit);
-    private property <int> first:floor(offset/stride)*columns;
-    private property <int> end:min(Archive.tiles.length,first+(ceil(grid.height/stride)+1)*columns);
-    private property <{i:int,j:int,v:int}> range:{i:first,j:end,v:revision};
-    changed range=>{if Archive.opened {Archive.range(first,end);}}
+    private property <int> first:Archive.begin;
+    private property <int> end:min(Archive.end,Archive.tiles.length,Archive.slots.length);
+    private property <{cell:length, masonry:bool, captions:bool, revision:int}> geometry:{
+        cell:cell,masonry:Archive.masonry,captions:Archive.captions,revision:revision
+    };
+    private property <int> measured:Archive.measured;
+    changed measured=>{if Archive.opened && Archive.masonry && !reflow.running {reflow.running=true;}}
+    reflow:=Timer {
+        interval:32ms;running:false;
+        triggered=>{
+            self.running=false;
+            if Archive.opened && Archive.masonry {
+                Archive.arrange(root.cell);
+                Archive.range(root.offset,grid.height);
+            }
+        }
+    }
+    changed geometry=>{
+        if Archive.opened {
+            Archive.arrange(cell);
+            Archive.range(offset,grid.height);
+        }
+    }
+    private property <{top:length,height:length}> range:{top:offset,height:grid.height};
+    changed range=>{if Archive.opened {Archive.range(offset,grid.height);}}
     changed revision=>{search.text=Archive.search;menu="";dialog="";}
     changed current=>{if current>=0 {reveal(current);}}
     function reveal(i:int){
-        let entry=floor(i/columns)*stride;
-        Archive.scroll=clamp(entry<offset ? entry : max(offset,entry+stride - grid.height),0px,limit);
+        if i<0 || i>=Archive.slots.length {return;}
+        let entry=Archive.slots[i];
+        Archive.scroll=clamp(entry.top<offset || entry.height>grid.height ? entry.top : max(offset,entry.top+entry.height - grid.height),0px,limit);
     }
     function activate(i:int) {
         if i<0 || i>=Archive.tiles.length || Archive.busy {return;}
@@ -168,8 +200,9 @@ export component ArchivePage inherits Rectangle {
         if Archive.tiles.length==0 {return accept;}
         if e.text==Key.Return {activate(max(0,Archive.cursor));return accept;}
         if e.text==Key.Space {Archive.request("select",Archive.cursor,"");return accept;}
-        let delta=e.text==Key.RightArrow ? 1 : e.text==Key.LeftArrow ? -1 : e.text==Key.DownArrow ? columns : e.text==Key.UpArrow ? -columns : 0;
-        if delta!=0 {Archive.cursor=clamp(Archive.cursor<0 ? 0 : Archive.cursor+delta,0,Archive.tiles.length - 1);reveal(Archive.cursor);}
+        let dx=e.text==Key.RightArrow ? 1 : e.text==Key.LeftArrow ? -1 : 0;
+        let dy=e.text==Key.DownArrow ? 1 : e.text==Key.UpArrow ? -1 : 0;
+        if dx!=0 || dy!=0 {Archive.cursor=Archive.move-cursor(dx,dy);reveal(Archive.cursor);}
         return accept;
     }
     clip:true;background:Graphite.bg;
@@ -179,7 +212,7 @@ export component ArchivePage inherits Rectangle {
         trigger=>{Archive.request(Archive.history ? "back" : "up",-1,"");}}
     Copy {x:51px;y:0px;height:52px;width:box.x - 64px;text:Archive.heading=="" ? "서고" : Archive.heading;font-size:Graphite.heading;font-weight:600;color:Graphite.ink;}
     box:=Rectangle {
-        x:parent.width - self.width - 130px;y:10px;width:clamp(root.width*0.26,186px,336px);height:32px;
+        x:parent.width - self.width - 224px;y:10px;width:clamp(root.width*0.26,186px,336px);height:32px;
         background:Graphite.surface;border-radius:Graphite.control-radius;border-width:1px;border-color:search.has-focus ? Graphite.focus : Graphite.border;
         Path {x:10px;width:16px;height:16px;viewbox-width:16;viewbox-height:16;stroke:Graphite.muted;stroke-width:1.4px;fill:transparent;
             commands:"M11 6.5 A4.5 4.5 0 1 0 2 6.5 A4.5 4.5 0 1 0 11 6.5 M10 10L14.5 14.5";}
@@ -191,6 +224,8 @@ export component ArchivePage inherits Rectangle {
         if search.text!="":Action {x:parent.width - 28px;width:26px;height:28px;icon-only:true;label:"검색 지우기";icon:"M4 4L12 12 M4 12L12 4";
             trigger=>{search.text="";Archive.request("search",-1,"");root.focus-page();}}
     }
+    Action {x:parent.width - 212px;y:10px;width:90px;height:32px;label:"보기 설정";active:root.menu=="view";
+        icon:"M2 2H7V7H2ZM9 2H14V7H9ZM2 9H7V14H2ZM9 9H14V14H9Z";trigger=>{root.popup("view",-1,0px,0px);}}
     for value[i] in ["최소화","최대화","닫기"]:Action {
         x:parent.width - 108px + i*36px;y:12px;width:36px;height:Graphite.tool-height;
         label:value;icon-only:true;
@@ -234,12 +269,14 @@ export component ArchivePage inherits Rectangle {
         for j in max(0,root.end - root.first):Rectangle {
             private property <int> idx:root.first+j;
             private property <ArchiveTile> entry:Archive.tiles[idx];
-            x:mod(idx,root.columns)*root.cell;y:floor(idx/root.columns)*root.stride - root.offset;
-            width:root.cell;height:root.stride - 6px;border-radius:Graphite.frame-radius;
+            private property <ArchiveSlot> slot:Archive.slots[idx];
+            private property <bool> caption:entry.folder || Archive.captions;
+            x:slot.column*root.cell;y:slot.top - root.offset;
+            width:root.cell;height:slot.height;border-radius:Graphite.frame-radius;
             background:entry.marked ? Graphite.selected : hit.has-hover || Archive.cursor==idx ? Graphite.surface : transparent;
             border-width:Archive.cursor==idx ? 1px : 0px;border-color:Graphite.border-hover;
             art:=Rectangle {
-                x:5px;y:5px;width:parent.width - 10px;height:parent.height - 55px;
+                x:5px;y:5px;width:parent.width - 10px;height:parent.height - (parent.caption ? 55px : 10px);
                 background:Graphite.panel;clip:true;border-radius:Graphite.tile-radius;
                 if parent.entry.cover.width>0:Image {source:Archive.tiles[root.first+j].cover;width:100%;height:100%;image-fit:cover;}
                 if parent.entry.cover.width==0:Path {width:27px;height:27px;viewbox-width:16;viewbox-height:16;fill:transparent;stroke:Graphite.border-hover;stroke-width:1px;
@@ -252,8 +289,8 @@ export component ArchivePage inherits Rectangle {
                 if parent.entry.resume>0 && parent.entry.duration>0:Rectangle {
                     x:0px;y:parent.height - 3px;height:3px;width:parent.width*min(1,Archive.tiles[root.first+j].resume/Archive.tiles[root.first+j].duration);background:Graphite.orange;}
             }
-            Copy {x:7px;y:art.height+8px;height:21px;width:parent.width - 40px;text:parent.entry.name;color:Graphite.ink;font-weight:parent.entry.folder ? 600 : 500;}
-            Copy {x:7px;y:art.height+29px;height:18px;width:parent.width - 14px;text:parent.entry.meta+(parent.entry.tags=="" ? "" : "  ·  "+parent.entry.tags);
+            if caption:Copy {x:7px;y:art.height+8px;height:21px;width:parent.width - 40px;text:parent.entry.name;color:Graphite.ink;font-weight:parent.entry.folder ? 600 : 500;}
+            if caption:Copy {x:7px;y:art.height+29px;height:18px;width:parent.width - 14px;text:parent.entry.meta+(parent.entry.tags=="" ? "" : "  ·  "+parent.entry.tags);
                 color:Graphite.muted;font-size:Graphite.meta;}
             hit:=TouchArea {
                 mouse-cursor:pointer;accessible-role:button;accessible-label:parent.entry.name;
@@ -270,7 +307,9 @@ export component ArchivePage inherits Rectangle {
             }
             if entry.favorite:Rectangle {x:parent.width - 34px;y:10px;width:24px;height:24px;border-radius:Graphite.mark-radius;background:#111115cc;
                 Path {width:14px;height:14px;viewbox-width:16;viewbox-height:16;fill:Graphite.heart;commands:"M8 14L2 8C-2 2 5 0 8 4C11 0 18 2 14 8Z";}}
-            Action {x:parent.width - 35px;y:art.height+6px;width:30px;height:26px;label:"항목 작업";icon-only:true;icon:"M2 8H3 M7 8H8 M12 8H13";
+            Action {x:parent.width - 35px;y:parent.caption ? art.height+6px : art.height - 26px;
+                opacity:parent.caption || hit.has-hover || self.highlighted ? 1 : 0;
+                width:30px;height:26px;label:"항목 작업";icon-only:true;icon:"M2 8H3 M7 8H8 M12 8H13";
                 trigger=>{root.popup("tile",parent.idx,grid.x+parent.x+parent.width - 190px,grid.y+parent.y+self.y+22px);}}
         }
     }
@@ -293,7 +332,31 @@ export component ArchivePage inherits Rectangle {
         Action {width:130px;y:68px;height:32px;label:Archive.empty ? "폴더 연결" : "다시 시도";active:true;
             trigger=>{Archive.request(Archive.empty ? "connect" : "load",-1,"");}}
     }
-    if root.menu!="":Rectangle {
+    if root.menu=="view": Rectangle {
+        TouchArea {clicked=>{root.menu="";root.focus-page();}scroll-event(_)=>{return accept;}}
+        Rectangle {
+            x:parent.width - 370px;y:48px;width:248px;height:166px;
+            border-radius:Graphite.dialog-radius;background:Graphite.raised;border-width:1px;border-color:Graphite.border-hover;
+            TouchArea {scroll-event(_)=>{return accept;}}
+            for label-text[i] in ["비율 맞춤","격자"]: Action {
+                x:12px + i*114px;y:12px;width:110px;height:32px;label:label-text;
+                active:Archive.masonry==(i==0);checkable:true;
+                trigger=>{Archive.masonry=i==0;Archive.scroll=0px;}
+            }
+            Copy {x:16px;y:56px;height:34px;text:"한 줄에";font-weight:600;}
+            Copy {x:130px;y:56px;width:64px;height:34px;text:Archive.columns+"개";horizontal-alignment:center;}
+            for label-text[i] in ["줄이기","늘리기"]: Action {
+                x:94px + i*102px;y:56px;width:36px;height:34px;label:label-text;icon-only:true;
+                enabled:i==0 ? Archive.columns>2 : Archive.columns<8;
+                icon:i==0 ? "M2 8H14" : "M8 2V14M2 8H14";
+                trigger=>{Archive.columns+=i==0 ? -1 : 1;Archive.scroll=0px;}
+            }
+            Rectangle {x:12px;y:100px;width:parent.width - 24px;height:1px;background:Graphite.border;}
+            Action {x:12px;y:112px;width:parent.width - 24px;height:38px;label:"파일명 표시";active:Archive.captions;checkable:true;
+                icon:Archive.captions ? "M2 8L6 12L14 4" : "";trigger=>{Archive.captions=!Archive.captions;}}
+        }
+    }
+    if root.menu!="" && root.menu!="view":Rectangle {
         TouchArea {clicked=>{root.menu="";root.focus-page();}scroll-event(_)=>{return accept;}}
         Rectangle {
             private property <[string]> labels:root.menu=="sort" ? ["이름순","수정일순","크기순","길이순"] :

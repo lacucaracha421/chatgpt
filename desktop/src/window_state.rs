@@ -107,6 +107,9 @@ fn view_settings(app: &Trial) -> Value {
         "caseSounds": app.get_case_sounds(),
         "idleWork": app.get_idle_work(),
         "hoverPlayback": app.get_hover_playback(),
+        "archiveColumns": app.global::<super::Archive>().get_columns(),
+        "archiveMasonry": app.global::<super::Archive>().get_masonry(),
+        "archiveCaptions": app.global::<super::Archive>().get_captions(),
         "columns": app.get_columns(),
         "justified": app.get_justified(),
         "groupDates": app.get_groups(),
@@ -207,6 +210,16 @@ fn load_view(app: &Trial, path: &Path) {
     if let Some(enabled) = view["hoverPlayback"].as_bool() {
         app.set_hover_playback(enabled);
     }
+    let archive = app.global::<super::Archive>();
+    if let Some(columns) = number("archiveColumns", 2, 8) {
+        archive.set_columns(columns);
+    }
+    if let Some(on) = view["archiveMasonry"].as_bool() {
+        archive.set_masonry(on);
+    }
+    if let Some(on) = view["archiveCaptions"].as_bool() {
+        archive.set_captions(on);
+    }
     if let Some(columns) = number("columns", 3, 12) {
         app.set_columns(columns);
     }
@@ -269,6 +282,10 @@ pub fn check_view(app: &Trial, path: &Path) {
     app.set_case_sounds(!app.get_case_sounds());
     app.set_idle_work(!app.get_idle_work());
     app.set_hover_playback(!app.get_hover_playback());
+    let archive = app.global::<super::Archive>();
+    archive.set_columns(5);
+    archive.set_masonry(true);
+    archive.set_captions(false);
     app.set_columns(6);
     app.set_justified(false);
     app.set_preferred_sort(0);

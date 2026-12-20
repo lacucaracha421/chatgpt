@@ -2304,8 +2304,40 @@ async fn archive_check(app: &Trial, folder: &std::path::Path) {
                 .all(|r| r.cover.size().width > 0)
     })
     .await;
+    wait("new landscape and portrait thumbnail layout", || {
+        let slots = ui.get_slots();
+        slots
+            .row_data(1)
+            .zip(slots.row_data(2))
+            .is_some_and(|(wide, tall)| wide.height * 1.5 < tall.height)
+    })
+    .await;
     capture(app, &folder.join("archive.jpg"));
     assert!(ui.get_tiles().row_data(0).unwrap().folder);
+    assert!(ui.get_masonry() && !ui.get_captions() && ui.get_columns() == 5);
+    let right = app.get_view_width();
+    let option = |x, y| click(app, right - x, y, PointerEventButton::Left);
+    option(166., 26.);
+    option(185., 76.);
+    option(256., 121.);
+    option(257., 176.);
+    delay(120).await;
+    assert_eq!(
+        (ui.get_masonry(), ui.get_columns(), ui.get_captions()),
+        (false, 4, true)
+    );
+    let first = ui.get_slots().row_data(1).unwrap();
+    assert!(ui
+        .get_slots()
+        .iter()
+        .skip(1)
+        .all(|s| s.height == first.height));
+    assert!(ui.get_slots().row_data(5).unwrap().top > first.top);
+    capture(app, &folder.join("archive-grid.jpg"));
+    press(app, Key::Escape);
+    ui.set_cursor(1);
+    press(app, Key::DownArrow);
+    assert_eq!(ui.get_cursor(), 5);
     ui.invoke_request("folder".into(), 0, Default::default());
     wait("nested archive", || !ui.get_busy() && ui.get_total() == 1).await;
     ui.invoke_request("favorite".into(), 0, Default::default());
