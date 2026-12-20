@@ -1242,6 +1242,20 @@ mod tests {
 
     use super::{error::LibraryError, Library};
 
+    /// Add unrelated gallery assets without changing any existing memberships.
+    pub(super) fn double_assets_without_new_links(connection: &Connection) {
+        connection
+            .execute_batch(
+                "INSERT INTO assets (
+                    id, content_hash, media_kind, original_name, relative_path,
+                    thumbnail_relative_path, byte_size, width, height, collected_at, status
+                 ) SELECT 'extra-' || id, 'extra-' || content_hash, media_kind, original_name,
+                    'assets/extra-' || original_name, 'thumbnails/extra-' || id || '.webp',
+                    byte_size, width, height, collected_at, 'normal' FROM assets",
+            )
+            .unwrap();
+    }
+
     #[test]
     fn library_id_config_and_original_media_reads_bypass_database_lock() {
         use super::MediaVariant;

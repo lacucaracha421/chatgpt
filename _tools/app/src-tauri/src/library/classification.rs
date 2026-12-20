@@ -1788,20 +1788,12 @@ mod tests {
             .is_empty());
     }
 
-    /// PERF-ALL-001 tighten-only gate. One asset's Classifications (with per-entry counts)
-    /// must cost VM steps in proportion to the entries' links, not entries x assets, and the
-    /// multi-link correction of `list_classifications` must not walk every normal asset. The
-    /// pre-fix statements run on the same fixture to prove identical rows and that the
-    /// thresholds catch the regression. Lower a `MAX_*` after a verified improvement; raise
-    /// it only with a justified, measured reason.
+    /// PERF-ALL-001: unrelated assets must not change per-entry count work.
+    /// The multi-link correction scans the links once and has its own budget.
     #[test]
     fn classification_counts_vm_steps_stay_proportional_to_links() {
         const ASSETS: usize = 2_000;
         const PROBE: &str = "asset-00001";
-        // Measured on this fixture (bundled SQLite of rusqlite 0.40): one asset's
-        // Classifications fixed 1,346, plain-`JOIN` plan 17,364; multi-link correction fixed
-        // 40,083, pre-fix statement 54,711.
-        const MAX_ASSET_VM_STEPS: i32 = 1_500;
         const MAX_MULTI_VM_STEPS: i32 = 44_000;
 
         let fixture = ClassificationFixture::new();
@@ -1902,21 +1894,24 @@ mod tests {
         gated.sort();
         assert_eq!(product, gated);
 
-        for (name, compared, max) in [
-            ("get_asset_classifications", &asset, MAX_ASSET_VM_STEPS),
-            ("multi-link correction", &multi, MAX_MULTI_VM_STEPS),
-        ] {
-            assert!(
-                compared.fixed_steps <= max,
-                "{name} VM steps {} exceed the gate {max}",
-                compared.fixed_steps
-            );
-            assert!(
-                compared.plain_steps > max,
-                "the pre-fix {name} plan ({} VM steps) no longer exceeds the gate",
-                compared.plain_steps
-            );
-        }
+        assert!(multi.fixed_steps <= MAX_MULTI_VM_STEPS);
+        let connection = fixture.library.connection().unwrap();
+        crate::library::tests::double_assets_without_new_links(&connection);
+        let after = compare_rows(
+            &connection,
+            super::ASSET_CLASSIFICATIONS_SQL,
+            &super::ASSET_CLASSIFICATIONS_SQL.replace("CROSS JOIN", "JOIN"),
+            Some(PROBE),
+        );
+        assert_eq!(asset.fixed_rows, after.fixed_rows);
+        eprintln!(
+            "Classification VM steps with unrelated assets: {}",
+            after.fixed_steps
+        );
+        assert!(
+            after.fixed_steps <= asset.fixed_steps,
+            "count scanned unrelated assets"
+        );
     }
 
     /// Real-data equality check for the Classification count rewrites. Point

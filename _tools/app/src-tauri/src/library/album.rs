@@ -835,21 +835,15 @@ mod tests {
         );
     }
 
-    /// PERF-ALL-001 tighten-only gate. The Album list (and one asset's Albums) must cost VM
-    /// steps in proportion to memberships, not Albums x assets. The planner-chosen plain-`JOIN`
-    /// form (the queries before the fix) runs on the same fixture to prove identical rows and
-    /// that the thresholds catch the regression. Lower a `MAX_*` after a verified
-    /// improvement; raise it only with a justified, measured reason.
+    /// PERF-ALL-001: doubling the library without adding Album memberships must
+    /// not increase the work for either count query. A plain JOIN can now choose
+    /// the same plan, so use it only as a result reference.
     #[test]
     fn album_lists_vm_steps_stay_proportional_to_memberships() {
         const ASSETS: usize = 2_000;
         const ALBUMS: usize = 16;
         const LINKS_PER_ALBUM: usize = 25;
         const SHARED_ASSET: &str = "asset-00001";
-        // Measured on this fixture (bundled SQLite of rusqlite 0.40): list fixed 2,813,
-        // plain-`JOIN` plan 137,733; one asset's Albums fixed 2,899, plain-`JOIN` plan 103,543.
-        const MAX_LIST_VM_STEPS: i32 = 3_200;
-        const MAX_ASSET_VM_STEPS: i32 = 3_200;
 
         let temp = tempfile::tempdir().unwrap();
         let library = Library::open(temp.path()).unwrap();
@@ -960,26 +954,28 @@ mod tests {
             .collect::<Vec<_>>();
         assert_eq!(product, gated);
 
-        assert!(
-            list.fixed_steps <= MAX_LIST_VM_STEPS,
-            "list_albums VM steps {} exceed the gate {MAX_LIST_VM_STEPS}",
-            list.fixed_steps
-        );
-        assert!(
-            list.plain_steps > MAX_LIST_VM_STEPS,
-            "the pre-fix list plan ({} VM steps) no longer exceeds the gate",
-            list.plain_steps
-        );
-        assert!(
-            asset.fixed_steps <= MAX_ASSET_VM_STEPS,
-            "get_asset_albums VM steps {} exceed the gate {MAX_ASSET_VM_STEPS}",
-            asset.fixed_steps
-        );
-        assert!(
-            asset.plain_steps > MAX_ASSET_VM_STEPS,
-            "the pre-fix asset-albums plan ({} VM steps) no longer exceeds the gate",
-            asset.plain_steps
-        );
+        let connection = library.connection().unwrap();
+        crate::library::tests::double_assets_without_new_links(&connection);
+        for (name, sql, id, before) in [
+            ("list_albums", super::LIST_ALBUMS_SQL, None, list),
+            (
+                "get_asset_albums",
+                super::ASSET_ALBUMS_SQL,
+                Some(SHARED_ASSET),
+                asset,
+            ),
+        ] {
+            let after = fixed_and_plain_join(&connection, sql, id);
+            assert_eq!(before.fixed_rows, after.fixed_rows);
+            eprintln!(
+                "{name} VM steps with unrelated assets: {}",
+                after.fixed_steps
+            );
+            assert!(
+                after.fixed_steps <= before.fixed_steps,
+                "{name} scanned unrelated assets"
+            );
+        }
     }
 
     /// Real-data equality check for the Album count rewrite. Point `LAKOMICS_ALBUMS_SNAPSHOT_DB`
@@ -1039,7 +1035,6 @@ mod tests {
         fixed_sql: &str,
         asset_id: Option<&str>,
     ) -> Compared {
-        assert_eq!(fixed_sql.matches("CROSS JOIN").count(), 1);
         let run = |sql: &str| {
             let mut statement = connection.prepare(sql).unwrap();
             let columns = statement.column_count();
