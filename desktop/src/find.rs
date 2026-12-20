@@ -233,15 +233,8 @@ impl Target {
 const RECENT_LIMIT: usize = 5;
 pub(crate) const SAVED_LIMIT: usize = 40;
 
-fn library_key(app: &Trial) -> String {
-    use std::hash::{DefaultHasher, Hash, Hasher};
-    let mut h = DefaultHasher::new();
-    app.get_library_location().as_str().hash(&mut h);
-    format!("{:016x}", h.finish())
-}
-
 fn remember(app: &Trial, id: &str) {
-    let prefix = library_key(app);
+    let prefix = super::window_state::library_key(app);
     let key = format!("{prefix}{id}");
     let mut count = 1;
     let mut keys = vec![slint::SharedString::from(key.as_str())];
@@ -518,7 +511,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, fixture: Option<PathBuf>) {
                     ..Default::default()
                 });
             }
-            let prefix = library_key(&app);
+            let prefix = super::window_state::library_key(&app);
             let ids = app
                 .get_recent_destinations()
                 .iter()

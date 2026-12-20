@@ -268,6 +268,9 @@ pub fn run(app: &Trial, folder: PathBuf) {
         click(app, 44., 385., Left);
         delay(40).await;
         capture(app, &folder.join("folder-branches.jpg"));
+        let tree = app.global::<crate::IndexTree>();
+        assert!(tree.get_opened_folders().iter().any(|id| id == "weather"));
+        window_state::check_branches(app, &folder.join("folder-view.json"));
         click(app, 96., 385., Left);
         assert_eq!(app.get_folder_id(), "sky");
         app.set_folders(original);
@@ -1743,6 +1746,15 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert_eq!(app.get_places_count(), 3);
         wait("album covers", covers_ready).await;
         capture(app, &folder.join("albums.jpg"));
+        click(app, 20., 289., Left);
+        assert_eq!(tree.get_closed_albums().row_count(), 1);
+        window_state::check_branches(app, &folder.join("album-view.json"));
+        delay(50).await;
+        capture(app, &folder.join("albums-folded.jpg"));
+        click(app, 100., 323., Left);
+        assert_eq!(app.get_group_name(), "푸른 색감");
+        key(Key::Escape);
+        assert!(app.get_overview_open());
         click(app, 305., 130., Left);
         assert_eq!(app.get_total(), 672);
         click(app, 502., 26., Left);

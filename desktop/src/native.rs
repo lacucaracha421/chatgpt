@@ -131,6 +131,11 @@ fn main() -> Result<(), slint::PlatformError> {
     let mode = mode.as_ref().and_then(|arg| arg.to_str());
     if matches!(mode, None | Some("--library" | "--fixture")) {
         inspect::bind_clipboard(&app, inspect::system_copy);
+        if mode == Some("--library") {
+            if let Some(root) = args.peek() {
+                app.set_library_location(root.to_string_lossy().as_ref().into());
+            }
+        }
         window_state::restore(&app, mode == Some("--library"));
         drop_preview::attach(&app);
     } else {

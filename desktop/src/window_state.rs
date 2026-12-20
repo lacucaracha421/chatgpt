@@ -8,6 +8,13 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub(crate) fn library_key(app: &Trial) -> String {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut h = DefaultHasher::new();
+    app.get_library_location().as_str().hash(&mut h);
+    format!("{:016x}", h.finish())
+}
+
 fn view_path() -> Option<PathBuf> {
     #[cfg(windows)]
     let config = PathBuf::from(env::var_os("APPDATA")?);
@@ -41,6 +48,11 @@ fn view_settings(app: &Trial) -> Value {
         "sort": app.get_preferred_sort(),
         "duration": app.get_preferred_duration(),
         "info": app.get_preferred_info(),
+        "sidebarLibrary": library_key(app),
+        "openedFolders": app.global::<super::IndexTree>().get_opened_folders().iter()
+            .map(|id| id.to_string()).collect::<Vec<_>>(),
+        "closedAlbums": app.global::<super::IndexTree>().get_closed_albums().iter()
+            .map(|id| id.to_string()).collect::<Vec<_>>(),
         "sidebarWidth": app.get_sidebar_width().round() as i32,
         "collapsed": app.get_collapsed(),
         "recentDestinations": app.get_recent_destinations().iter()
@@ -74,6 +86,22 @@ fn load_view(app: &Trial, path: &Path) {
             .collect::<Vec<_>>();
         app.global::<super::Discovery>()
             .set_postponed_keys(slint::ModelRc::new(slint::VecModel::from(keys)));
+    }
+    if view["sidebarLibrary"].as_str() == Some(library_key(app).as_str()) {
+        let ids = |field: &str| {
+            let values = view[field]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .filter(|id| !id.is_empty())
+                .map(slint::SharedString::from)
+                .collect::<Vec<_>>();
+            slint::ModelRc::new(slint::VecModel::from(values))
+        };
+        let tree = app.global::<super::IndexTree>();
+        tree.set_opened_folders(ids("openedFolders"));
+        tree.set_closed_albums(ids("closedAlbums"));
     }
     let number = |key: &str, min: i32, max: i32| {
         i32::try_from(view[key].as_i64()?)
@@ -145,6 +173,16 @@ fn save_view(app: &Trial, path: &Path) -> std::io::Result<()> {
     let staging = path.with_extension(format!("{}.tmp", std::process::id()));
     fs::write(&staging, view_settings(app).to_string())?;
     fs::rename(staging, path)
+}
+
+pub fn check_branches(app: &Trial, path: &Path) {
+    let tree = app.global::<super::IndexTree>();
+    let before = view_settings(app);
+    save_view(app, path).unwrap();
+    tree.set_opened_folders(Default::default());
+    tree.set_closed_albums(Default::default());
+    load_view(app, path);
+    assert_eq!(view_settings(app), before);
 }
 
 pub fn check_view(app: &Trial, path: &Path) {

@@ -546,7 +546,9 @@ again hides them. Returning to the top restores the full shelf.
 
 An interactive library window saves the layout, column count, date
 headings, sort, video duration, information dock and sidebar preferences
-when closing. The pilot stores them under the user's configuration
+when closing. Folder and album branches are restored for the same library.
+Use an album arrow to fold its children. The overview and search still show
+matching children. The pilot stores them under the user's configuration
 directory in `com.lakomics.desktop/native-asset-view-v1.json`. Search text,
 privacy and the rating filter remain local to the session.
 

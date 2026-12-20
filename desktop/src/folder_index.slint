@@ -1,3 +1,4 @@
+import { Group } from "artists.slint";
 import { Management } from "management.slint";
 import { Transfer, TransferTarget } from "transfer.slint";
 import { Graphite } from "graphite.slint";
@@ -13,6 +14,10 @@ export struct TreeRow {
     continues: bool, guides: [int],
 }
 export global IndexTree {
+    in-out property <[string]> opened-folders;
+    in-out property <[string]> closed-albums;
+    pure callback albums([Group]) -> [Folder];
+    pure callback without([string], [string]) -> [string];
     in-out property <bool> sortable;
     in property <[Folder]> groups;
     pure callback sidebar([Folder],[Folder])->[Folder];
@@ -187,7 +192,7 @@ export component FolderIndex inherits Rectangle {
     callback shortcut(KeyEvent) -> EventResult;
     private property <length> scroll;
     private property <length> stride: Graphite.row-step;
-    private property <[string]> opened;
+    private property <[string]> opened <=> IndexTree.opened-folders;
     private property <bool> searching;
     private property <bool> folded;
     private property <bool> listing: !folded;
@@ -369,7 +374,7 @@ export component FolderIndex inherits Rectangle {
         }
         if root.branches.length > 0 && root.listing: Action {
             x: root.width - 40px; width: 28px; height: 28px; icon-only: true;
-            private property <bool> expand: root.opened.length < root.branches.length;
+            private property <bool> expand: IndexTree.without(root.branches,root.opened).length > 0;
             label: expand ? "모든 폴더 펼치기" : "모든 폴더 접기";
             icon: expand ? "M4 6L8 2L12 6 M4 10L8 14L12 10" : "M4 2L8 6L12 2 M4 14L8 10L12 14";
             trigger => {

@@ -2,7 +2,7 @@ import { Management } from "management.slint";
 import { Transfer, TransferTarget } from "transfer.slint";
 import { Graphite } from "graphite.slint";
 import { IndexRow } from "sidebar.slint";
-import { IndexScroll } from "folder_index.slint";
+import { IndexScroll, IndexTree, TreeRow, Folder } from "folder_index.slint";
 import { Action } from "controls.slint";
 import { ArtistHub } from "artists.slint";
 import { Group } from "overview.slint";
@@ -22,6 +22,24 @@ export component GroupIndex inherits Rectangle {
 
     private property <bool> artists: area == 1;
     private property <string> placeholder: artists ? "작가 찾기" : "앨범 찾기";
+    // Keep the overview and filtered searches flat. The sidebar uses the same
+    // source indices as the overview even when an album hides its descendants.
+    private property <bool> nested: !artists && query == "";
+    private property <[Folder]> albums: nested ? IndexTree.albums(groups) : [];
+    private property <[string]> expanded: IndexTree.without(IndexTree.branches(albums),IndexTree.closed-albums);
+    private property <[TreeRow]> rows: IndexTree.project(albums,expanded,"");
+    private property <int> total: nested ? rows.length : groups.length;
+    private property <string> pending;
+    function reveal() {
+        if !nested || pending == "" || albums.length == 0 {return;}
+        let path = IndexTree.reveal(albums,pending);
+        if path.length > 0 {
+            IndexTree.closed-albums = IndexTree.without(IndexTree.closed-albums,path);
+        }
+        pending = "";
+    }
+    changed selected => {pending = selected; reveal();}
+    changed albums => {reveal();}
     private property <bool> requested;
     private property <bool> show-search: artists || requested || editing || query != "";
     private property <bool> folded;
@@ -30,10 +48,10 @@ export component GroupIndex inherits Rectangle {
     private property <bool> cleanup: artists && ArtistHub.details && query == "" && self.height >= 242px;
     private property <bool> pinned: artists && query == "" && groups.length > 0 && groups[0].pinned;
     private property <bool> separated: pinned && !groups[groups.length - 1].pinned;
-    private property <length> limit: max(0px, (groups.length + (separated ? 1 : 0)) * stride - list.height);
+    private property <length> limit: max(0px, (total + (separated ? 1 : 0)) * stride - list.height);
     private property <length> offset: clamp(scroll, 0px, limit);
     private property <int> first: max(0, floor(offset / stride) - (separated ? 1 : 0));
-    private property <int> end: min(groups.length, first + ceil(list.height / stride) + (separated ? 2 : 1));
+    private property <int> end: min(total, first + ceil(list.height / stride) + (separated ? 2 : 1));
     private property <{start: int, stop: int}> range: {start: first, stop: end};
     clip: true;
     changed area => { scroll = 0px; folded = false; requested = false; }
@@ -168,7 +186,14 @@ export component GroupIndex inherits Rectangle {
         TouchArea {
             scroll-event(e) => { root.scroll = clamp(root.offset - e.delta-y, 0px, root.limit); return accept; }
             for i in root.end - root.first: Rectangle {
-                private property <Group> item: root.groups[root.first + i];
+                private property <int> slot: root.first + i;
+                private property <int> source-index: root.nested ? root.rows[slot].source : slot;
+                private property <bool> branch: root.nested && root.rows[slot].branch;
+                private property <bool> closed: branch && root.rows[slot].folded;
+                private property <Group> item: root.groups[source-index];
+                function toggle-branch() {
+                    if branch {IndexTree.closed-albums = IndexTree.toggle(IndexTree.closed-albums, item.id);}
+                }
                 x: 8px; y: (root.first + i + (root.separated && !item.pinned ? 1 : 0)) * root.stride - root.offset;
                 if root.separated && !item.pinned && root.first+i>0 && root.groups[root.first+i - 1].pinned: Text {
                     x:Graphite.row-inset; y:0px - root.stride; height:Graphite.row-height; text:ArtistHub.title;
@@ -179,13 +204,17 @@ export component GroupIndex inherits Rectangle {
                     if root.artists {ArtistHub.edit(item);return;}
                     Management.open(true,item.id,item.name,item.icon-key,item.color-key,false,false,px,py);
                 }
-                IndexRow {
-                    name: item.name; count: item.count; depth: item.depth;
+                link := IndexRow {
+                    name: item.name; count: item.count; depth: root.nested ? item.depth : 0;
+                    tree: root.nested;
                     icon-key: item.icon-key; color-key: item.color-key;
                     resting: hit.pressed ? Graphite.pressed : hit.has-hover ? Graphite.hover : transparent;
                     selected: item.id == root.selected; portrait: root.artists;
-                    activate => {root.pick(root.first + i);}
+                    activate => {root.pick(source-index);}
                     shortcut(e) => {
+                        if branch && ((closed && e.text == Key.RightArrow) || (!closed && e.text == Key.LeftArrow)) {
+                            toggle-branch(); return accept;
+                        }
                         if (root.artists ? ArtistHub.details : Management.editable) && e.text == Key.F10 && e.modifiers.shift {
                             menu(self.absolute-position.x + 60px,self.absolute-position.y);
                             return accept;
@@ -202,11 +231,24 @@ export component GroupIndex inherits Rectangle {
                 }
                 hit := TouchArea {
                     enabled: root.artists ? ArtistHub.details : Management.editable; mouse-cursor: pointer;
-                    clicked => {root.pick(root.first + i);}
+                    clicked => {root.pick(source-index);}
                     pointer-event(e) => {
                         if e.button == PointerEventButton.right && e.kind == PointerEventKind.down {
                             menu(self.absolute-position.x + self.mouse-x,self.absolute-position.y + self.mouse-y);
                         }
+                    }
+                }
+                if branch: TouchArea {
+                    x: link.inset - 28px; width: 24px; mouse-cursor: pointer;
+                    accessible-role: button; accessible-expandable: true; accessible-expanded: !closed;
+                    accessible-label: item.name + (closed ? " 펼치기" : " 접기");
+                    accessible-action-default => {toggle-branch();}
+                    clicked => {toggle-branch();}
+                    Path {
+                        width: 12px; height: 12px; viewbox-width: 12; viewbox-height: 12;
+                        fill: transparent; stroke-width: 1.4px;
+                        stroke: parent.has-hover || link.selected ? Graphite.ink : Graphite.muted;
+                        commands: closed ? "M4 2L8 6L4 10" : "M2 4L6 8L10 4";
                     }
                 }
                 TransferTarget {

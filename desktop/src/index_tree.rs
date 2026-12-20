@@ -22,6 +22,22 @@ pub fn attach(app: &Trial) {
     let tree = app.global::<IndexTree>();
     // Virtual groups belong only to the sidebar. Real folder indices are used
     // everywhere else, including file drops, pinning, ordering and the shelf.
+    tree.on_albums(|groups| {
+        model(
+            groups
+                .iter()
+                .map(|group| Folder {
+                    id: group.id,
+                    depth: group.depth,
+                    ..Default::default()
+                })
+                .collect(),
+        )
+    });
+    tree.on_without(|items, removed| {
+        let removed: HashSet<_> = removed.iter().collect();
+        model(items.iter().filter(|id| !removed.contains(id)).collect())
+    });
     tree.on_sidebar(|folders, groups| {
         let mut by_series = HashMap::<SharedString, Vec<Folder>>::new();
         for group in groups.iter() {
