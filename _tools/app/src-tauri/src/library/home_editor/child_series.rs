@@ -19,6 +19,18 @@ impl MemoEditor {
         // Keep the folder, its authority intent and the series registration atomic.
         let mut db = self.0.connection().map_err(|_| FAILED)?;
         let tx = db.transaction().map_err(|_| FAILED)?;
+        let id = Self::create_child_series_on(&tx, parent_id, parent_name, name)?;
+        tx.commit().map_err(|_| FAILED)?;
+        Ok(id)
+    }
+
+    pub(super) fn create_child_series_on(
+        tx: &rusqlite::Transaction<'_>,
+        parent_id: &str,
+        parent_name: &str,
+        name: &str,
+    ) -> Result<String, &'static str> {
+        const FAILED: &str = "하위 시리즈 생성 실패";
         let valid: bool = tx
             .query_row(
                 "SELECT EXISTS(SELECT 1 FROM classification_entries e
@@ -33,7 +45,7 @@ impl MemoEditor {
             return Err("상위 시리즈가 변경됐습니다. 다시 선택하십시오.");
         }
         let child = Library::create_classification_on(
-            &tx,
+            tx,
             CreateClassification {
                 kind: ClassificationKind::Tag,
                 name: name.into(),
@@ -46,7 +58,7 @@ impl MemoEditor {
             _ => FAILED,
         })?;
         Library::save_character_series_on(
-            &tx,
+            tx,
             Series {
                 classification_id: child.id.clone(),
                 hero_asset_id: None,
@@ -54,7 +66,6 @@ impl MemoEditor {
             },
         )
         .map_err(|_| FAILED)?;
-        tx.commit().map_err(|_| FAILED)?;
         Ok(child.id)
     }
 }

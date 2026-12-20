@@ -407,6 +407,16 @@ impl Library {
         request: PromoteExtrasRequest,
         from_suggestion: bool,
     ) -> Result<PromoteExtrasResult> {
+        self.promote_extras_with_settings(request, from_suggestion, None, &Default::default())
+    }
+
+    pub(super) fn promote_extras_with_settings(
+        &self,
+        request: PromoteExtrasRequest,
+        from_suggestion: bool,
+        new_group: Option<&str>,
+        regions: &super::character_reference_regions::RegionBindings,
+    ) -> Result<PromoteExtrasResult> {
         let name = request.display_name.trim();
         if name.is_empty() {
             return Err(Error::Invalid("캐릭터 이름을 입력해 주세요."));
@@ -514,7 +524,14 @@ impl Library {
             Some(explicit) => explicit.as_deref(),
             None => extras.extras_group_id.as_deref(),
         };
-        if let Some(group) = destination_group {
+        let created_group = new_group
+            .map(|name| create_extras_group_in(&tx, &series, name))
+            .transpose()?;
+        if let Some(group) = created_group
+            .as_ref()
+            .map(|g| g.0.as_str())
+            .or(destination_group)
+        {
             super::character_groups::add_new_member(&tx, group, &series, &id)?;
         }
         // 빼기 for the 기타, then 맞음 for the new character: a removal and a confirmation,
@@ -570,6 +587,7 @@ impl Library {
         };
         if !references.is_empty() {
             let created = self.read_character_target(&tx, &id)?;
+            super::character_reference_regions::apply_regions(&tx, &created, &references, regions)?;
             self.replace_character_references_selection_in(
                 &tx,
                 &id,

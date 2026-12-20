@@ -11,6 +11,8 @@ use crate::library::{
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 
+mod creation;
+
 fn optional<'a>(data: &'a Value, key: &str) -> Option<&'a str> {
     data[key].as_str().filter(|s| !s.is_empty())
 }
@@ -221,7 +223,13 @@ fn promote(lib: &Library, data: &Value) -> Result<Value> {
         reference_ids: request.reference_asset_ids.clone().unwrap_or_default(),
     })?;
     let from_suggestion = request.tag.is_some();
-    let result = lib.promote_extras_in_group(request, from_suggestion)?;
+    let regions = creation::bindings(lib, series, data)?;
+    let result = lib.promote_extras_with_settings(
+        request,
+        from_suggestion,
+        optional(data, "newGroup"),
+        &regions,
+    )?;
     let mut response = json!(result);
     response["groupNote"] = json!(Option::<&str>::None);
     Ok(response)
@@ -230,6 +238,10 @@ fn promote(lib: &Library, data: &Value) -> Result<Value> {
 fn action(lib: &Library, op: &str, data: &Value) -> Result<Value> {
     match op {
         "choices" => choices(lib, data),
+        "creation" => creation::options(lib, data),
+        "images" => creation::images(lib, data),
+        "inspect" => creation::inspect(lib, data),
+        "compose" => creation::save(lib, data),
         "assign" => Ok(json!({"count":assign(lib,data)?})),
         "remove" => Ok(json!({"count":remove(lib,data)?})),
         "ensure" => Ok(json!(lib.ensure_character_extras(
@@ -322,9 +334,10 @@ impl MemoEditor {
             Error::Invalid(reason) => reason,
             Error::Stale | Error::NotFound => "목록이 변경됐습니다. 새로고침 후 다시 선택하십시오.",
             Error::Json(_) => "입력값과 선택 항목 확인 필요",
-            Error::InvalidMessage(_) if op == "promote" => {
-                "선택한 레퍼런스와 다른 캐릭터의 연결을 확인하십시오."
+            Error::InvalidMessage(_) if matches!(op, "compose" | "promote") => {
+                "다른 캐릭터와 공유하는 레퍼런스는 확대 후 인물을 지정하거나 선택을 해제하십시오."
             }
+            Error::Worker(_) => "인물 분석 실패 · 인식 환경 및 원본 이미지 확인 필요",
             Error::InvalidMessage(_) => "이미지 폴더와 분류 제외 상태를 확인하십시오.",
             _ => "캐릭터 작업 실패 · 다시 시도하십시오.",
         })
