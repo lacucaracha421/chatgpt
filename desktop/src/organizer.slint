@@ -28,6 +28,8 @@ export global Organizer {
     in property <int> character-count;
     in property <string> tally;
     in property <string> same-image;
+    in property <[string]> people;
+    in property <int> held;
     in-out property <string> child-name;
     in property <bool> running;
     in property <bool> paused;
@@ -200,6 +202,7 @@ export component OrganizerDialog inherits Rectangle {
     private property <bool> revisit:mode=="revisit";
     private property <bool> intermission:confirm && (Organizer.transition || Organizer.count==0);
     private property <bool> judging:confirm && !intermission;
+    private property <length> choices:judging && Organizer.people.length>1 ? min(3,Organizer.people.length)*34px : 0px;
     private property <bool> split:judging && self.width > 900px && self.height >= 500px;
     private property <bool> show-photo:confirm || preview || revisit;
     private property <bool> available:Organizer.main.width>0;
@@ -216,7 +219,7 @@ export component OrganizerDialog inherits Rectangle {
         else if (e.text=="z" || e.text=="Z") && Organizer.undo {Organizer.run("undo",-1);}
         else if revisit {return reject;}
         else if intermission {if e.text==Key.Return {Organizer.advance();}}
-        else if e.text==Key.DownArrow || (e.text=="s" || e.text=="S") {if Organizer.count>1 {Organizer.run("skip",-1);}}
+        else if e.text==Key.DownArrow || (e.text=="s" || e.text=="S") {Organizer.run("skip",-1);}
         else if !available {return reject;}
         else if e.text==Key.LeftArrow || (e.text=="a" || e.text=="A") {Organizer.run("rejected",-1);}
         else if e.text==Key.RightArrow || (e.text=="d" || e.text=="D") {Organizer.run("accepted",-1);}
@@ -245,7 +248,7 @@ export component OrganizerDialog inherits Rectangle {
         }
         if root.confirm:Text {
             x:144px;y:0px;width:max(0px,parent.width - 460px);height:54px;color:Graphite.muted;
-            text:"남은 항목  "+Organizer.count;vertical-alignment:center;font-size:Graphite.meta;overflow:elide;
+            text:"남은 사진 "+Organizer.count+"장"+(Organizer.held>0?"   ·   보류 "+Organizer.held+"장":"");vertical-alignment:center;font-size:Graphite.meta;overflow:elide;
         }
         if root.mode=="suggest": Tool {
             x:parent.width - 316px;y:11px;width:116px;label:"캐릭터 찾기";
@@ -361,15 +364,23 @@ export component OrganizerDialog inherits Rectangle {
                 y:36px;x:16px;height:24px;width:parent.width - 32px;color:Graphite.secondary;font-size:Graphite.label;
                 text:Organizer.same-image!=""?"이 이미지에서 "+Organizer.same-image:Organizer.tally;overflow:elide;horizontal-alignment:center;
             }
+            if root.choices>0px:ListView {
+                x:16px;y:root.split ? 8px : 60px;width:frame.width;height:root.choices;
+                for person[i] in Organizer.people:Rectangle {
+                    height:34px;
+                    Tool {width:parent.width;label:person;active:i==0;
+                        trigger=>{Organizer.run("person",i);}shortcut(e)=>{root.key(e)}}
+                }
+            }
             frame:=Rectangle {
-                x:16px;y:root.split ? 14px : root.preview || root.intermission ? 40px:64px;
+                x:16px;y:root.choices + (root.split ? 14px : root.preview || root.intermission ? 40px:64px);
                 width:parent.width - (root.split ? 368px : 32px);
                 height:parent.height - self.y - (root.split ? 0px : root.preview ? 130px:50px);
                 background:Graphite.bg;clip:true;
                 if root.intermission && !Organizer.busy && Organizer.problem=="":VerticalLayout {
                     x:0px;width:parent.width - (!root.split && Organizer.refs.length>0?124px:0px);spacing:16px;alignment:center;
                     Text {height:36px;horizontal-alignment:center;color:Graphite.ink;font-size:Graphite.heading;
-                        text:Organizer.transition?"다음 캐릭터를 확인할까요?":Organizer.warning!=""?"불러온 목록을 모두 확인했어요":Organizer.history-count>0?"모두 확인했습니다":"확인할 항목이 없어요.";}
+                        text:Organizer.transition?"다음 캐릭터 확인":Organizer.held>0?"확인 종료  ·  보류 "+Organizer.held+"장":Organizer.warning!=""?"불러온 목록 확인 완료":Organizer.history-count>0?"확인 완료":"확인할 항목 없음";}
                     Text {height:26px;horizontal-alignment:center;text:Organizer.tally;color:Graphite.secondary;}
                     HorizontalLayout {height:36px;alignment:center;
                         Tool {width:184px;active:true;label:Organizer.transition?"확인 시작  Enter":"닫기  Enter";
@@ -437,7 +448,7 @@ export component OrganizerDialog inherits Rectangle {
                     height:parent.actions-height;
                     for item in [
                         {op:"rejected",title:"아님",key:"A",arrow:"M14 8H2 M8 2L2 8L8 14",col:0,ok:root.available},
-                        {op:"skip",title:"건너뛰기",key:"S",arrow:"M8 2V14 M2 8L8 14L14 8",col:1,ok:Organizer.count>1},
+                        {op:"skip",title:"사진 보류",key:"S",arrow:"M8 2V14 M2 8L8 14L14 8",col:1,ok:Organizer.count>0},
                         {op:"accepted",title:"맞음",key:"D",arrow:"M2 8H14 M8 2L14 8L8 14",col:2,ok:root.available},
                         {op:"accepted_wrong_region",title:"위치만 틀림",key:"W",arrow:"M8 14V2 M2 8L8 2L14 8",col:1,ok:root.available && root.crop}
                     ]:Rectangle {
@@ -471,7 +482,7 @@ export component OrganizerDialog inherits Rectangle {
                     {op:"accepted",title:"맞음  D",ok:root.available},
                     {op:"accepted_wrong_region",title:"위치 틀림  W",ok:root.available && root.crop},
                     {op:"classification_excluded",title:"분류 제외  X",ok:root.available},
-                    {op:"skip",title:"건너뛰기  S",ok:Organizer.count>1},
+                    {op:"skip",title:"사진 보류  S",ok:Organizer.count>0},
                     {op:"undo",title:"되돌리기  Z",ok:Organizer.undo}
                 ]:Tool {
                     width:min(134px,(panel.width - 48px)/6);label:item.title;enabled:item.ok;active:item.op=="accepted";

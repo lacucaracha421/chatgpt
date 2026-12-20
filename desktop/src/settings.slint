@@ -112,7 +112,7 @@ component AutomationPanel inherits Rectangle {
         Toggle {y:42px; label:"캐릭터 자동 분석"; hint:!root.idle?"유휴 작업 꺼짐":Automation.status;
             enabled:root.ready && Automation.available; active:Automation.enabled;
             flip=>{Automation.run("enabled",Automation.enabled?"off":"on");}}
-        Toggle {y:84px; label:"넓은 폴더 인식"; hint:"상위 폴더 저장 시 자동 분류·이동";
+        Toggle {y:84px; label:"넓은 폴더 인식"; hint:"상위 폴더에서 작품 자동 분류 · 태그와 외형이 일치한 인물 모두 연결";
             enabled:root.ready && Automation.available; active:Automation.broad;
             flip=>{Automation.run("broad",Automation.broad?"off":"on");}}
         if Automation.broad: Rectangle {

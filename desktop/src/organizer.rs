@@ -32,6 +32,7 @@ struct State {
     queue: VecDeque<Value>,
     upcoming: VecDeque<Value>,
     history: Vec<Value>,
+    held: HashSet<String>,
     revisit: Option<usize>,
     transition: bool,
     child_name: String,
@@ -133,6 +134,7 @@ impl State {
             .filter(|r| {
                 (r["rank"] == 3) == self.folded
                     && self.in_scope(r) == inside
+                    && !self.held.contains(text(r, "id"))
                     && !done.contains(&(text(r, "target"), text(r, "id")))
             })
             .cloned()
@@ -185,11 +187,11 @@ impl State {
 
     #[cfg(feature = "home-account")]
     fn regroup(&mut self) {
-        // Preserve both first appearance and priority within each character.
+        // Keep first appearance and rank order, with one contiguous group per photo.
         let mut order = std::collections::HashMap::new();
         self.queue.make_contiguous().sort_by_cached_key(|v| {
             let next = order.len();
-            *order.entry(text(v, "target").to_owned()).or_insert(next)
+            *order.entry(text(v, "id").to_owned()).or_insert(next)
         });
     }
 
@@ -253,7 +255,6 @@ impl State {
                 *self = next;
             }
             "confirm" | "refresh-confirm" | "begin" | "character" | "verification" => {
-                let previous = self.queue.front().map(|r| r["target"].clone());
                 let verification =
                     op == "verification" || (op == "refresh-confirm" && self.verification);
                 let (rows, warning) = if verification {
@@ -291,9 +292,7 @@ impl State {
                 self.review_source = (self.overview.is_some() && !verification).then_some(rows);
                 self.upcoming.clear();
                 self.regroup();
-                self.transition = self.queue.front().is_some_and(|r| {
-                    self.transition || previous.is_some_and(|id| id != r["target"])
-                });
+                self.transition = false;
                 self.mode = "confirm".into();
                 self.revisit = None;
             }
@@ -323,16 +322,25 @@ impl State {
                 }
                 self.transition = false;
             }
-            "skip" if !self.transition && self.queue.len() > 1 => {
-                // Walk the flattened, grouped list and wrap after the last
-                // character. Skipped items stay pending for the next pass.
-                self.transition = self.queue[0]["target"] != self.queue[1]["target"];
-                self.queue.rotate_left(1);
+            "person" if self.mode == "confirm" && !self.transition => {
+                let i = usize::try_from(index).map_err(|_| STALE)?;
+                if self.queue.get(i).ok_or(STALE)?["id"] != self.queue[0]["id"] {
+                    return Err(STALE);
+                }
+                self.queue.swap(0, i);
+            }
+            "skip" if self.mode == "confirm" && !self.transition => {
+                let id = text(self.queue.front().ok_or(STALE)?, "id").to_owned();
+                while self.queue.front().is_some_and(|row| text(row, "id") == id) {
+                    self.queue.pop_front();
+                }
+                self.held.insert(id);
             }
             "undo" => {
                 let i = self.undo_index().ok_or(STALE)?;
                 call(op, &self.history[i])?;
                 let old = self.history.remove(i);
+                self.held.remove(text(&old, "id"));
                 self.upcoming.clear();
                 if !self.in_scope(&old) {
                     self.scope = text(&old, "series").to_owned();
@@ -356,10 +364,6 @@ impl State {
                 }
                 row["sequence"] = seq;
                 row["decision"] = op.into();
-                self.transition = self
-                    .queue
-                    .front()
-                    .is_some_and(|r| r["target"] != row["target"]);
                 self.history.push(row);
                 self.changed = true;
             }
@@ -587,6 +591,11 @@ impl State {
         ui.set_history_count(self.history.len() as i32);
         ui.set_transition(self.transition && self.mode == "confirm");
         ui.set_character_count(self.character_count() as i32);
+        ui.set_people(ModelRc::new(VecModel::from(self.queue.iter()
+            .take_while(|v| v["id"] == row["id"])
+            .map(|v| format!("{}  ›  {}", text(v, "seriesName"), text(v, "name")).into())
+            .collect::<Vec<slint::SharedString>>())));
+        ui.set_held(self.held.len() as i32);
         ui.set_same_image(
             self.history
                 .iter()
@@ -662,7 +671,7 @@ impl State {
         ui.set_count(if preview {
             self.photos().len()
         } else {
-            self.queue.len()
+            self.queue.iter().map(|v| text(v, "id")).collect::<HashSet<_>>().len()
         } as i32);
         ui.set_undo(self.undo_index().is_some());
         ui.set_position(if self.photos().is_empty() {
@@ -912,8 +921,18 @@ impl Controller {
         let (upgrade, full) = futures_channel::oneshot::channel();
         std::thread::spawn(move || {
             #[cfg(feature = "home-account")]
-            let (result, lease) =
-                match crate::asset_actions::editing::editor(Some(root.clone()), editor) {
+            let (result, lease) = {
+                // Home can briefly own a separate editor while reading the
+                // calendar. Retry acquisition on this worker, never the action.
+                let mut acquired = crate::asset_actions::editing::editor(Some(root.clone()), editor);
+                for delay in [25, 50, 100, 200, 400] {
+                    if acquired.is_ok() {
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(delay));
+                    acquired = crate::asset_actions::editing::editor(Some(root.clone()), None);
+                }
+                match acquired {
                     Ok(editor) => {
                         let result = state.step(&root, &editor, &op, index, name);
                         let lease = Some((
@@ -923,7 +942,8 @@ impl Controller {
                         (result, lease)
                     }
                     Err(message) => (Err(message), None),
-                };
+                }
+            };
             #[cfg(not(feature = "home-account"))]
             let (result, lease) = {
                 let _ = (editor, op, name, index);

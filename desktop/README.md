@@ -828,9 +828,13 @@ In 캐릭터 만들기, 레퍼런스로 등록 checks the selected images before
 Cycle between images to choose people. Shared images require a person
 selection. Taken regions are unavailable.
 
-In 정리함, use A/D for rejected/accepted, W for an incorrect detected region,
-X to exclude and S to skip. Press Enter at a transition to continue with
-the next character. Enter also closes the final review summary.
+For new images, see [active classification](../docs/agents/character-folders.md#active-classification).
+In 정리함, the remaining count in a review is photos. Choose a name above
+the image to switch the selected candidate and its reference pictures.
+Use A/D for rejected/accepted, W for an incorrect detected region and X to
+exclude. S holds the remaining candidates on this photo for this pass.
+The next candidate on the same photo needs no Enter. Enter switches
+to a suggested new scope or closes the final review summary.
 판정 기록 revisits decisions from the open review session.
 Z clears an eligible decision only if it is still current for that image
 and character.

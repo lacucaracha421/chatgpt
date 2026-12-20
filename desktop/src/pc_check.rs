@@ -1643,6 +1643,30 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
         2
     );
     capture(app, &folder.join("series-group.jpg"));
+    // One new photo, two possible identities. Switching the selected person
+    // and holding the whole photo must leave both decisions pending.
+    let photo: String = review_db.query_row(
+        "SELECT id FROM assets a WHERE status='normal' AND media_kind='image'
+         AND NOT EXISTS(SELECT 1 FROM character_decisions d WHERE d.source_asset_id=a.id)
+         ORDER BY id LIMIT 1", [], |r| r.get(0)).unwrap();
+    for target in [&first.id, &next.id] {
+        review_db.execute("INSERT INTO character_tagger_candidates
+            SELECT ?1,id,content_hash,'recommendation',0.94,0.2,'now' FROM assets WHERE id=?2",
+            [target.as_str(), &photo]).unwrap();
+    }
+    o.invoke_open("confirm".into(), id.clone());
+    wait_for(app, "grouped review", || !o.get_busy() && o.get_people().row_count() == 2).await;
+    assert_eq!(o.get_count(), 1);
+    let original = o.get_target();
+    o.invoke_run("person".into(), 1);
+    wait_for(app, "change review candidate", || !o.get_busy() && o.get_target() != original).await;
+    capture(app, &folder.join("photo-review.jpg"));
+    o.invoke_run("skip".into(), -1);
+    wait_for(app, "hold review photo", || !o.get_busy() && o.get_count() == 0).await;
+    assert_eq!(o.get_held(), 1);
+    assert_eq!(o.get_history_count(), 0);
+    o.invoke_dismiss();
+    assert_eq!(review_db.execute("DELETE FROM character_tagger_candidates WHERE asset_id=?1", [&photo]).unwrap(), 2);
     // A named candidate on an already assigned image belongs in the deferred list.
     review_db
         .execute_batch(
