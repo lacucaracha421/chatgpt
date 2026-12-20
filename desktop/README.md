@@ -408,6 +408,14 @@ Back, F8, minimizing and a five-minute timeout hide the key and QR.
 The copy action attempts to clear its own clipboard entry after 30 seconds.
 The desktop check uses an isolated test response and a private clipboard.
 
+Use 메모 관리 → 암호 메모 to create a device PIN or unlock protected
+notes. PIN 다시 설정 requires the recovery key. These notes have their own
+list, editor and trash. Reveal one value for ten seconds or copy it using
+the same clipboard protection. Saving or going back from an edit returns
+to this list. 지금 잠그기, leaving the workspace, F8, minimizing and five
+minutes of inactivity clear the private view and close the PIN session.
+The PIN stays on this device.
+
 In 메모, search by text or filter by label, pin, archive or trash. Choose
 새 메모 to write or switch to 할 일. Save explicitly or go back to save.
 The list excludes secret and concealed notes and calendar storage rows.

@@ -1,6 +1,7 @@
 //! Keep recovery material out of ordinary board rows and search results.
 //! Only a user action can create a key, open the OS store or read a key.
 use super::{State, Trial};
+mod secrets;
 use crate::{Board, Vault};
 use app_lib::library::MemoEditor;
 use qrcodegen::{QrCode, QrCodeEcc};
@@ -82,6 +83,9 @@ impl Session {
         self.epoch.set(self.epoch.get() + 1);
         self.expiry.stop();
         let ui = app.global::<Vault>();
+        if ui.get_page() == "secrets" {
+            app.global::<crate::Secrets>().invoke_reset();
+        }
         ui.set_busy(false);
         ui.set_page(Default::default());
         ui.set_qr(Default::default());
@@ -107,6 +111,14 @@ impl Session {
         let b = app.global::<Board>();
         let page = ui.get_page();
         let demo = self.check.is_some();
+        if app.global::<crate::Secrets>().get_pending() && page != "secrets" && op != "back" {
+            ui.set_notice("암호 메모 잠금 처리 중".into());
+            return;
+        }
+        if page == "secrets" {
+            app.global::<crate::Secrets>().invoke_act(op.into(), 0);
+            return;
+        }
         if op == "back" {
             self.reset(app);
             match page.as_str() {
@@ -139,6 +151,10 @@ impl Session {
             }
             ("setup", "new") => "new",
             ("setup", "device") => "device",
+            ("manage", "secrets") if b.get_writable() => {
+                app.global::<crate::Secrets>().invoke_act("start".into(), 0);
+                return;
+            }
             ("manage", "reveal") if b.get_writable() => "reveal",
             ("reveal-pin", "submit") if b.get_writable() => {
                 pin = ui.get_pin().to_string();
@@ -254,6 +270,7 @@ impl Session {
 
 fn bind(app: &Trial, session: Session, available: bool) {
     let state = Rc::new(session);
+    secrets::bind(app, state.clone());
     let ui = app.global::<Vault>();
     ui.set_available(available);
     let (weak, s) = (app.as_weak(), state.clone());

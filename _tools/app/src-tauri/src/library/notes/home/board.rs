@@ -391,7 +391,7 @@ fn note_patch(old: Option<&Content>, cmd: &Value) -> Result<Draft> {
 }
 
 // Same base-62 append key used by keyBetween(last, null) in notes/model.ts.
-fn after(last: &str) -> String {
+pub(in crate::library) fn after(last: &str) -> String {
     const DIGITS: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
     for (i, ch) in last.bytes().enumerate() {
         if let Some(next) = DIGITS

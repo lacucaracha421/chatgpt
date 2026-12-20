@@ -6,6 +6,8 @@ import { Comics, ComicTile, ComicLink, ReviewPair, ReviewTitle, CatalogReview, M
 export { Comics, ComicTile, ComicLink, ReviewPair, ReviewTitle, MangaLink }
 import { Vault, VaultPanel } from "vault.slint";
 export {Vault}
+import { Secrets, SecretRow, SecretField, SecretPanel } from "secret_notes.slint";
+export { Secrets, SecretRow, SecretField }
 import {LinkVault, WebLink, LinkShelf} from "link_vault.slint";
 export {LinkVault, WebLink}
 import {Board, NoteTitle} from "board_state.slint";
@@ -2818,7 +2820,8 @@ export component Trial inherits Window {
             Action { x: 282px; y: 85px; width: 90px; height: Graphite.row-height; active: true; label: "저장"; trigger => {root.resolve-board(true);} }
         }
     }
-    if root.board-open && !root.private-mode && Vault.page!="": VaultPanel {}
+    if root.board-open && !root.private-mode && Vault.page!="" && Vault.page!="secrets": VaultPanel {}
+    if root.board-open && !root.private-mode && Vault.page=="secrets": SecretPanel {}
     if root.more-menu && !root.private-mode: CleanupMenu {
         rail:sidebar.width;
         select(page)=>{if page==6 {root.show-settings();} else {root.show-cleanup(page);}}

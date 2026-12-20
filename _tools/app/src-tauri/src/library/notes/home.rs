@@ -6,7 +6,7 @@ use super::{
     credential, hex, open_str, state_value, vault, Stored, CHECKLIST, LEDGER, LEDGER_MONTH, TEXT,
 };
 pub(crate) use board::apply;
-pub(in crate::library) use board::board_apply_with_key;
+pub(in crate::library) use board::{after as next_order, board_apply_with_key};
 pub use edit::{save_memo, MemoError};
 use rusqlite::Connection;
 use serde_json::Value;

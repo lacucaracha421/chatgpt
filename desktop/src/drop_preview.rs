@@ -240,6 +240,21 @@ pub fn attach(app: &Trial) {
         if let WindowEvent::Focused(focused) = e {
             crate::background::focus_changed(*focused);
         }
+        #[cfg(feature = "home-account")]
+        if matches!(
+            e,
+            WindowEvent::KeyboardInput { .. }
+                | WindowEvent::MouseInput { .. }
+                | WindowEvent::MouseWheel { .. }
+                | WindowEvent::Touch(_)
+        ) {
+            if let Some(app) = weak
+                .upgrade()
+                .filter(|app| app.get_board_open() && !app.get_private_mode())
+            {
+                app.global::<crate::Secrets>().invoke_activity();
+            }
+        }
         if matches!(
             e,
             WindowEvent::HoveredFile(_)

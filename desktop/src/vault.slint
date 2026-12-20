@@ -25,13 +25,15 @@ export global Vault {
 export component VaultInput inherits Rectangle {
     in property <string> label;
     in property <bool> masked:true;
+    in property <bool> locked;
+    callback edit();
     in-out property <string> value;
     height:42px;border-radius:Graphite.control-radius;background:Graphite.bg;
     border-width:1px;border-color:field.has-focus?Graphite.focus:Graphite.border;
     Text {x:12px;width:parent.width - 24px;text:!field.has-focus && root.value==""?root.label:"";vertical-alignment:center;font-size:Graphite.body;color:Graphite.muted;overflow:elide;}
     field := TextInput {
         x:12px;width:parent.width - 24px;
-        enabled:!Vault.busy;single-line:true;text<=>root.value;accessible-label:root.label;
+        enabled:!Vault.busy;read-only:root.locked;single-line:true;edited=>{root.edit();}text<=>root.value;accessible-label:root.label;
         input-type:root.masked?password:text;
         font-size:Graphite.body;color:Graphite.ink;
         selection-background-color:Graphite.accent;selection-foreground-color:Graphite.on-accent;
@@ -80,6 +82,8 @@ export component VaultPanel inherits Rectangle {
         }
         if card.manage: Rectangle {
             x:22px;y:66px;width:parent.width - 44px;
+            VaultButton {x:0px;y:54px;width:204px;label:"암호 메모";trigger=>{Vault.action("secrets");}}
+            VaultText {x:226px;y:54px;height:Graphite.row-height;width:parent.width - 228px;text:"이 PC의 PIN으로 열기";}
             VaultButton {x:0px;y:0px;width:204px;label:"복구키와 QR 보기";trigger=>{Vault.action("reveal");}}
             VaultText {x:226px;y:0px;height:Graphite.row-height;width:parent.width - 228px;text:"다른 기기에서 같은 메모 열기";}
         }

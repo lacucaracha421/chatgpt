@@ -2900,9 +2900,49 @@ async fn check_vault(
     assert!(
         ui.get_recovery().is_empty() && ui.get_qr().size().width == 0 && ui.get_page() == "manage"
     );
+    let secrets = app.global::<crate::Secrets>();
+    let select = |op: &str, i| secrets.invoke_act(op.into(), i);
+    act("secrets");
+    wait("secret gate", done).await;
+    assert_eq!(secrets.get_screen(), "unlock");
+    select("reset", 0);
+    assert_eq!(secrets.get_screen(), "reset");
     app.invoke_navigate_back();
-    assert!(ui.get_page().is_empty());
+    secrets.set_pin("6735".into());
+    act("submit");
+    wait("unlock separate session", done).await;
+    assert_eq!(secrets.get_screen(), "list");
+    assert!(secrets.get_pin().is_empty());
+    select("open", 0);
+    assert!(secrets.get_exposed() < 0 && secrets.get_fields().row_count() == 1);
+    delay(70).await;
+    capture(app, &folder.join("secret-masked.jpg"));
+    select("reveal", 0);
+    assert_eq!(secrets.get_exposed(), 0);
+    select("copy", 0);
+    assert!(clipboard.borrow().as_str() == "example");
+    clipboard.borrow_mut().clear();
+    delay(10150).await;
+    assert_eq!(secrets.get_exposed(), -1);
+    select("add", 0);
+    assert!(secrets.get_dirty() && secrets.get_fields().row_count() == 2);
+    select("save", 0);
+    wait("save private fields", done).await;
+    select("open", 0);
+    assert_eq!(secrets.get_fields().row_count(), 2);
+    select("lock", 0);
+    assert!(
+        ui.get_page().is_empty()
+            && secrets.get_fields().row_count() == 0
+            && secrets.get_rows().row_count() == 0
+            && secrets.get_title().is_empty()
+    );
+    assert!(b
+        .invoke_find_titles()
+        .iter()
+        .all(|row| row.name != "시험 항목"));
     b.invoke_back();
     assert!(!app.get_board_open() && app.get_home_open());
+    println!("Private list, reveal expiry, private copy, save, relock and search isolation passed");
     println!("Recovery setup, storage confirmation, gated QR and clearing on Back passed");
 }

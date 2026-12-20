@@ -1,6 +1,18 @@
 //! Native entry points into the existing encrypted notes vault. Never accept
 //! a storage target, device PIN verifier, or an alternate vault path from UI.
 use super::{super::notes, MemoEditor};
+use serde_json::{json, Value};
+
+fn as_text(error: notes::Error) -> String {
+    match error {
+        notes::Error::Text(value) if value.starts_with("PIN") => value
+            .split_once('초')
+            .map(|(before, _)| format!("{before}초 후 다시 시도"))
+            .unwrap_or_else(|| "PIN 입력 횟수 초과".to_owned()),
+        notes::Error::Message(notes::SECRET_LOCKED_TEXT) => "암호 메모 잠금 해제 필요".into(),
+        other => other.to_string(),
+    }
+}
 
 impl MemoEditor {
     pub fn pc_generate_note_key() -> Result<String, String> {
@@ -33,13 +45,115 @@ impl MemoEditor {
                 .notes_secret_unlock(pin)
                 .and_then(|_| self.0.notes_recovery_key());
             self.0.notes_secret_lock();
-            return result.map(Some).map_err(|e| e.to_string());
+            return result.map(Some).map_err(as_text);
         }
         match self.0.notes_recovery_key() {
             Ok(key) => Ok(Some(key)),
             Err(notes::Error::Message(notes::PIN_REQUIRED_TEXT)) => Ok(None),
             Err(e) => Err(e.to_string()),
         }
+    }
+}
+
+impl MemoEditor {
+    pub fn pc_lock_secrets(&self) {
+        self.0.notes_secret_lock();
+    }
+    pub fn pc_touch_secrets(&self) -> bool {
+        self.0.notes_secret_touch()
+    }
+
+    pub fn pc_secret_notes(&self, op: &str, arg: Value) -> Result<Value, String> {
+        let library = &self.0;
+        let text = |k: &str| arg[k].as_str().unwrap_or_default();
+        let pin = text("pin");
+        let mut saved = String::new();
+        let mut copied = false;
+        let state = match op {
+            "status" => {
+                let status = library.notes_secret_status().map_err(as_text)?;
+                return Ok(json!({"gate":if status.pin_set{"unlock"}else{"set"}}));
+            }
+            "set" => library.notes_secret_set_pin(pin),
+            "unlock" => library.notes_secret_unlock(pin),
+            "reset" => library.notes_secret_reset_pin(text("key"), pin),
+            "save" | "trash" | "restore" => {
+                if !library.notes_secret_touch() {
+                    return Err("암호 메모 잠금 해제 필요".into());
+                }
+                let id = text("id");
+                let new = id.is_empty();
+                let mut revision = 0;
+                if !new {
+                    let old = library
+                        .notes_state()
+                        .map_err(as_text)?
+                        .notes
+                        .into_iter()
+                        .find(|n| {
+                            n.id == id
+                                && n.content.kind() == "secret"
+                                && !n.read_only
+                                && !n.redacted
+                                && !n.conflict
+                                && n.content.deleted == (op == "restore")
+                        })
+                        .ok_or("암호 메모 상태 확인 필요")?;
+                    revision = arg["revision"].as_i64().ok_or("변경 이력 확인 필요")?;
+                    if old.local_revision != revision {
+                        return Err("다른 기기에서 변경 · 다시 열기 필요".into());
+                    }
+                } else if op != "save" {
+                    return Err("메모 선택 필요".into());
+                }
+                let new_id = || uuid::Uuid::new_v4().to_string();
+                let mut request =
+                    json!({"id":if new{new_id()}else{id.to_owned()},"expectedRevision":revision});
+                if op == "save" {
+                    let mut fields = arg["fields"].as_array().cloned().ok_or("항목 확인 필요")?;
+                    let mut last = String::new();
+                    for field in &mut fields {
+                        if field["id"].as_str().unwrap_or_default().is_empty() {
+                            field["id"] = new_id().into();
+                            field["order"] = notes::home::next_order(&last).into();
+                        }
+                        last = field["order"]
+                            .as_str()
+                            .ok_or("항목 순서 확인 필요")?
+                            .to_owned();
+                    }
+                    request["type"] = "secret".into();
+                    request["fields"] = fields.into();
+                    request["title"] = text("title").into();
+                    request["memo"] = text("memo").into();
+                } else {
+                    request["deleted"] = (op == "trash").into();
+                }
+                let draft: notes::Draft =
+                    serde_json::from_value(request).map_err(|_| "항목 형식 확인 필요")?;
+                let changed = library.notes_save(draft).map_err(as_text)?;
+                copied = changed.copied_to.is_some();
+                saved = changed.copied_to.unwrap_or(changed.id);
+                library.notes_state()
+            }
+            _ => return Err("지원하지 않는 작업".into()),
+        }
+        .map_err(as_text)?;
+        if !state.unlocked || !library.notes_secret_touch() {
+            return Err("암호 메모 잠금 해제 필요".into());
+        }
+        let mut notes = state
+            .notes
+            .into_iter()
+            .filter(|n| n.content.kind() == "secret" && !n.redacted)
+            .collect::<Vec<_>>();
+        notes.sort_by(|a, b| {
+            a.content
+                .deleted
+                .cmp(&b.content.deleted)
+                .then_with(|| b.content.updated_at.cmp(&a.content.updated_at))
+        });
+        Ok(json!({"notes":notes,"saved":saved,"copied":copied}))
     }
 }
 
@@ -61,5 +175,50 @@ mod tests {
         assert!(editor.pc_reveal_note_key("").unwrap().is_none());
         assert!(editor.pc_reveal_note_key("4372").unwrap().as_ref() == Some(&key));
         assert!(!editor.0.notes_secret_status().unwrap().unlocked);
+    }
+
+    #[test]
+    fn private_field_round_trip_does_not_enter_home() {
+        let dir = tempfile::tempdir().unwrap();
+        let editor = MemoEditor(Library::open(dir.path()).unwrap());
+        let key = MemoEditor::pc_generate_note_key().unwrap();
+        editor.pc_open_notes(Some(&key)).unwrap();
+        assert_eq!(
+            editor.pc_secret_notes("status", Value::Null).unwrap()["gate"],
+            "set"
+        );
+        editor
+            .pc_secret_notes("set", json!({"pin":"8376"}))
+            .unwrap();
+        let r=editor.pc_secret_notes("save",json!({"title":"시험 계정","memo":"개인","fields":[{"label":"계정","value":"example"},{"label":"항목","value":"sample"}]})).unwrap();
+        let row = &r["notes"][0];
+        let id = row["id"].clone();
+        let revision = row["localRevision"].clone();
+        assert_eq!(row["fields"][1]["value"], "sample");
+        assert_ne!(row["fields"][0]["id"], row["fields"][1]["id"]);
+        assert!(editor.snapshot().unwrap().board.is_empty());
+        editor.pc_lock_secrets();
+        let cmd = json!({"id":id,"revision":revision});
+        assert!(editor.pc_secret_notes("trash", cmd.clone()).is_err());
+        editor
+            .pc_secret_notes("reset", json!({"key":key,"pin":"3287"}))
+            .unwrap();
+        editor.pc_lock_secrets();
+        assert_eq!(
+            editor
+                .pc_secret_notes("unlock", json!({"pin":"3287"}))
+                .unwrap()["notes"][0]["id"],
+            id
+        );
+        let trashed = editor.pc_secret_notes("trash", cmd).unwrap();
+        assert_eq!(trashed["notes"][0]["deleted"], true);
+        let restored = editor
+            .pc_secret_notes(
+                "restore",
+                json!({"id":id,"revision":trashed["notes"][0]["localRevision"]}),
+            )
+            .unwrap();
+        assert_eq!(restored["notes"][0]["fields"][0]["label"], "계정");
+        editor.pc_lock_secrets();
     }
 }
