@@ -375,7 +375,19 @@ export component SettingsPage inherits Rectangle {
                     Toggle { y: 296px; label: "날짜 구분"; hint: "최신순 · 오래된순"; active: root.groups; flip => {root.groups=!root.groups;} }
                 }
                 if root.section == 3: Rectangle {
+                    init=>{if Comics.editable {Comics.local-action("status","");}}
                     Heading { y: 0px; label: "현재 라이브러리"; }
+                    if Comics.editable: Rectangle {
+                        y:398px; height:110px;
+                        Heading { y:0px; label:"망가 폴더"; }
+                        Action {x:parent.width - 100px; y:0px; width:100px; height:32px;
+                            label:Comics.local-root=="" ? "폴더 선택" : "폴더 변경"; busy:Comics.local-busy;
+                            trigger=>{Comics.local-action("folder","");}}
+                        Text {x:0px; y:40px; height:24px;
+                            text:Comics.local-root!="" ? Comics.local-root : Comics.local-other!="" ? "다른 PC 경로 · " + Comics.local-other : "이 PC에 설정된 폴더 없음";
+                            font-size:Graphite.label; color:Graphite.ink; vertical-alignment:center; overflow:elide;}
+                        Hint {y:70px; text:Comics.local-message!="" ? Comics.local-message : "폴더를 선택한 뒤 망가 → 로컬에서 폴더 스캔을 실행합니다.";}
+                    }
                     Setting { y: 36px; label: "폴더"; value: root.location; }
                     Setting { y: 84px; label: "에셋"; value: root.writable ? "편집 가능" : "읽기 전용"; }
                     Heading { y: 156px; label: root.safe-only ? "전연령 에셋" : "에셋"; }

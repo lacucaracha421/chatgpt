@@ -156,7 +156,7 @@ impl Book {
         // Allow a previous spread to survive while the next one is being prepared.
         let (workers, ahead, budget) = match &source.media {
             Media::Catalog(..) | Media::Somi { .. } => (6, 7, 256),
-            Media::Local(..) => (2, 1, 128),
+            Media::Local { .. } => (2, 1, 128),
             Media::Sample(_) => (2, 0, 128),
         };
         let pages = ImageLoader::with_decoder(
@@ -201,7 +201,7 @@ pub(super) fn prime(app: &Trial, s: &mut State, index: usize) {
     let Some(card) = s.cards.get(index) else {
         return;
     };
-    if !matches!(card.media, Media::Local(..) | Media::Catalog(..)) || card.pages == 0 {
+    if !matches!(card.media, Media::Local { .. } | Media::Catalog(..)) || card.pages == 0 {
         return;
     }
     let Some(source) = Source::selected(s, &ui) else {
@@ -368,7 +368,7 @@ pub(super) fn bind(app: &Trial, state: Rc<RefCell<State>>, online: bool) {
             return;
         };
         let trace = !online
-            && matches!(source.media, Media::Local(..))
+            && matches!(source.media, Media::Local { .. })
             && std::env::var_os("LAKOMICS_BENCH_MANGA").is_some();
         let started = Instant::now();
         let opening = ui.get_page() < 0 || (ui.get_board() && total == 0);

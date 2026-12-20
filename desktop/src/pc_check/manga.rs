@@ -64,6 +64,9 @@ fn catalog(root: &Path) -> rusqlite::Connection {
 
 pub(super) async fn run(app: &Trial, folder: &Path) {
     let root = folder.join("manga-edits");
+    crate::library::comics::MACHINE_FILE
+        .set(Some(folder.join("config/library-machine.json")))
+        .unwrap();
     let _catalog = catalog(&root);
     let main = rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
     main.execute_batch("PRAGMA journal_mode=WAL; SELECT count(*) FROM assets;")
@@ -222,4 +225,125 @@ pub(super) async fn run(app: &Trial, folder: &Path) {
     press(app, Key::Escape);
     assert!(!ui.get_reveal_hidden());
     println!("Manga category hiding, tag blocking, temporary reveal and edition access passed");
+    local(app, folder, &main).await;
+}
+
+fn png(path: &Path, red: u8) {
+    image::RgbImage::from_pixel(144, 192, image::Rgb([red, 88, 149]))
+        .save(path)
+        .unwrap();
+}
+
+async fn local(app: &Trial, folder: &Path, main: &rusqlite::Connection) {
+    let ui = app.global::<crate::Comics>();
+    let books = folder.join("books");
+    for (name, title, artist, number) in
+        [("day", "낮 10", "가람", 321), ("night", "낮 2", "지우", 0)]
+    {
+        let dir = books.join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("info.txt"),
+            format!("제목: {title}\n작가: {artist}\n갤러리 넘버: {number}\n"),
+        )
+        .unwrap();
+        png(&dir.join("1.png"), 63);
+    }
+    png(&books.join("night/2.png"), 100);
+    main.execute(
+        "UPDATE library_settings SET manga_root='/old-pc/portable/books' WHERE singleton=1",
+        [],
+    )
+    .unwrap();
+    app.invoke_visit(5, "settings".into(), Default::default());
+    delay(70).await;
+    crate::desktop_check::click(app, 90., 176., slint::platform::PointerEventButton::Left);
+    delay(70).await;
+    wait_for(app, "other computer path", || !ui.get_local_busy()).await;
+    assert_eq!(
+        ui.get_local_other(),
+        "/old-pc/portable/books",
+        "{}",
+        ui.get_local_message()
+    );
+    ui.invoke_local_action("folder".into(), books.to_str().unwrap().into());
+    wait_for(app, "new manga folder", || !ui.get_local_busy()).await;
+    assert_eq!(
+        ui.get_local_root(),
+        books.to_str().unwrap(),
+        "{}",
+        ui.get_local_message()
+    );
+    assert!(ui.get_local_other().is_empty());
+    assert_eq!(
+        main.query_row(
+            "SELECT manga_root FROM library_settings WHERE singleton=1",
+            [],
+            |r| r.get::<_, String>(0)
+        )
+        .unwrap(),
+        "/old-pc/portable/books"
+    );
+    assert_eq!(
+        Library::manga_root_on(main, crate::library::comics::machine_file().unwrap()).unwrap(),
+        Some(books.clone())
+    );
+    capture(app, &folder.join("local-settings.jpg"));
+    press(app, Key::Escape);
+    ui.set_source(2);
+    ui.set_sort(0);
+    app.invoke_show_comics();
+    wait_for(app, "open local manga", || {
+        !ui.get_loading() && !ui.get_policy_busy()
+    })
+    .await;
+    ui.invoke_local_action("scan".into(), Default::default());
+    wait_for(app, "manga scan", || {
+        !ui.get_local_busy() && !ui.get_loading()
+    })
+    .await;
+    assert_eq!(ui.get_rows().row_count(), 2, "{}", ui.get_local_message());
+    let id = ui
+        .get_rows()
+        .iter()
+        .find(|r| r.title == "낮 10")
+        .unwrap()
+        .local_id;
+    let cover = books.join(".lakomics-thumbs").join(format!("{id}.webp"));
+    let red = || {
+        ui.get_rows()
+            .iter()
+            .find(|r| r.local_id == id)
+            .and_then(|item| item.cover.to_rgba8())
+            .and_then(|buf| buf.as_bytes().first().copied())
+            .unwrap_or(0)
+    };
+    wait_for(app, "scanned cover", || red() > 0).await;
+    let original = red();
+    let first = std::fs::read(&cover).unwrap();
+    png(&books.join("day/1.png"), 155);
+    ui.invoke_local_action("cover".into(), id.clone());
+    wait_for(app, "single manga cover", || {
+        !ui.get_local_busy() && !ui.get_loading()
+    })
+    .await;
+    let second = std::fs::read(&cover).unwrap();
+    assert_ne!(first, second);
+    wait_for(app, "refreshed cover in the grid", || red() > original).await;
+    let updated = red();
+    png(&books.join("day/1.png"), 202);
+    ui.invoke_local_action("cover".into(), Default::default());
+    wait_for(app, "all manga covers", || {
+        !ui.get_local_busy() && !ui.get_loading()
+    })
+    .await;
+    assert_ne!(second, std::fs::read(&cover).unwrap());
+    assert!(!ui.get_local_retry());
+    wait_for(app, "current covers", || {
+        red() > updated && ui.get_rows().iter().all(|item| item.cover.size().width > 0)
+    })
+    .await;
+    delay(300).await;
+    capture(app, &folder.join("local-covers.jpg"));
+    println!("Machine-local manga folder, scan and single/all cover refresh passed");
 }

@@ -2,7 +2,7 @@ import { BusyDelay } from "busy.slint";
 import { Graphite } from "graphite.slint";
 import { Action, ScrollRail } from "controls.slint";
 
-export struct ComicTile { group:string, work-id:string, title:string, original:string, language:string, artist:string, pages:int, meta:string, cover:image, missing:bool, marked:bool, related:bool, versions:int, gone:bool }
+export struct ComicTile { local-id:string, group:string, work-id:string, title:string, original:string, language:string, artist:string, pages:int, meta:string, cover:image, missing:bool, marked:bool, related:bool, versions:int, gone:bool }
 export struct ComicLink { pinned:bool, extra:bool, more:bool, label:string, filter:string, namespace:string, raw:string, count:int, heading:bool, section:string, px:length, py:length, span:length }
 export global Comics {
     in-out property <[ComicTile]> rows;
@@ -10,6 +10,14 @@ export global Comics {
     in-out property <[ComicLink]> suggestions;
     in-out property <int> pages;
     in-out property <bool> editable;
+    in-out property <string> local-root;
+    in-out property <string> local-other;
+    in-out property <bool> local-busy;
+    in-out property <bool> local-retry;
+    in-out property <string> retry-id;
+    in-out property <string> local-message;
+    callback local-action(string,string);
+    callback local-changed();
     in-out property <bool> update-busy;
     in-out property <string> update-result;
     in-out property <bool> show-result;
@@ -595,11 +603,35 @@ export component MangaBrowser inherits Rectangle {
                 height:28px;active:true;label:Comics.token + "  ×";trigger=>{Comics.narrow("","");}
             }
         }
-        if Comics.source == 2: Section {x:24px; text:"최근 수정순";}
+        if Comics.source == 2: Rectangle {
+            y:0px; height:46px;
+            Section {x:24px; text:"최근 수정순";}
+            if Comics.editable: Rectangle {
+                x:parent.width - 316px; width:296px;
+                for name[i] in ["폴더 변경","폴더 스캔","썸네일 갱신"]: Action {
+                    x:i * 100px; width:96px; height:30px; label:name;
+                    enabled:!Comics.loading; busy:Comics.local-busy;
+                    trigger=>{Comics.local-action(["folder","scan","cover"][i],"");}
+                }
+            }
+        }
         Rectangle {y:parent.height - 1px;height:1px;background:Graphite.border;}
     }
+    local-info := Rectangle {
+        y:controls.y + controls.height; height:Comics.source==2 && (Comics.local-busy || Comics.local-message!="") ? 36px : 0px;
+        clip:true;
+        Text {
+            x:24px; width:parent.width - 178px;
+            text:Comics.local-busy ? "망가 폴더 처리 중" : Comics.local-message;
+            color:Graphite.muted; font-size:Graphite.label; vertical-alignment:center; overflow:elide;
+        }
+        if Comics.local-retry: Action {x:parent.width - 148px; width:92px; height:28px; label:"다시 시도";
+            enabled:!Comics.loading;trigger=>{Comics.local-action("cover",Comics.retry-id);}}
+        if !Comics.local-busy: Action {x:parent.width - 52px;width:32px;height:28px;label:"알림 닫기";icon-only:true;
+            icon:"M4 4L12 12M12 4L4 12";trigger=>{Comics.local-message="";Comics.local-retry=false;}}
+    }
     grid := Flickable {
-        y:controls.y + controls.height; height:parent.height - self.y - (root.paged ? 48px : 0px);
+        y:local-info.y + local-info.height; height:parent.height - self.y - (root.paged ? 48px : 0px);
         content-width:self.width;content-y <=> Comics.offset;
         content-height:max(self.height,ceil(Comics.rows.length / root.columns)*root.stride + 24px);
         for n in max(0,root.last - root.first): Rectangle {
@@ -615,6 +647,12 @@ export component MangaBrowser inherits Rectangle {
                 enabled:!parent.item.gone;
                 mouse-cursor:pointer;accessible-role:button;accessible-label:parent.item.original;
                 clicked=>{if !Comics.loading && !Comics.failed {root.focus-grid();root.cursor=parent.idx;Comics.open-card(parent.idx);}}
+            }
+            if Comics.source == 2 && Comics.editable && item.local-id!="": Action {
+                x:parent.width - 40px; y:7px; width:32px; height:32px; icon-only:true; label:"이 작품 썸네일 갱신";
+                icon:"M14 3V7H10 M14 7A6 6 0 1 0 13 11"; background:self.highlighted ? Graphite.raised : #16161caa;
+                enabled:!Comics.loading; busy:Comics.local-busy;
+                trigger=>{Comics.local-action("cover",item.local-id);}
             }
             if (Comics.source == 0 || Comics.board) && Comics.editable: Rectangle {
                 x:6px;y:6px;width:28px;height:30px;border-radius:5px;

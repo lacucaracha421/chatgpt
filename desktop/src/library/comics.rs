@@ -25,7 +25,13 @@ pub struct Query {
 #[derive(Clone, PartialEq, Eq)]
 pub enum Media {
     Catalog(PathBuf, i64, String),
-    Local(Option<PathBuf>, String, Option<String>, String),
+    Local {
+        root: Option<PathBuf>,
+        folder: String,
+        thumbnail: Option<String>,
+        revision: String,
+        id: String,
+    },
     Somi {
         id: String,
         path: Option<PathBuf>,
@@ -100,7 +106,12 @@ impl Media {
                 }
                 None
             }),
-            Self::Local(Some(root), folder, thumb, _) => {
+            Self::Local {
+                root: Some(root),
+                folder,
+                thumbnail: thumb,
+                ..
+            } => {
                 if page.is_none() {
                     if let Some(data) = thumb
                         .as_ref()
@@ -206,26 +217,29 @@ pub fn read(
 }
 
 #[cfg(feature = "home-account")]
-fn local(db: &rusqlite::Connection, q: &Query, page: u32) -> rusqlite::Result<Page> {
-    #[cfg(windows)]
-    let config = std::env::var_os("APPDATA").map(PathBuf::from);
-    #[cfg(not(windows))]
-    let config = std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")));
-    let root = config
-        .and_then(|p| {
-            Library::manga_root_on(db, &p.join("com.lakomics.desktop/library-machine.json"))
-                .ok()
-                .flatten()
+pub(crate) static MACHINE_FILE: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+#[cfg(feature = "home-account")]
+pub fn machine_file() -> Option<&'static Path> {
+    MACHINE_FILE
+        .get_or_init(|| {
+            let base = PathBuf::from(std::env::var_os("APPDATA")?);
+            base.is_absolute()
+                .then(|| base.join("com.lakomics.desktop/library-machine.json"))
         })
+        .as_deref()
+}
+
+#[cfg(feature = "home-account")]
+fn local(db: &rusqlite::Connection, q: &Query, page: u32) -> rusqlite::Result<Page> {
+    let root = machine_file()
+        .and_then(|p| Library::manga_root_on(db, p).ok().flatten())
         .and_then(|p| local_root(&p).ok());
     let total = db.query_row(
         "SELECT count(*) FROM manga_series WHERE instr(lower(title||' '||coalesce(author,'')),lower(?1))>0",
         [&q.text], |r| r.get::<_, i64>(0),
     )?;
     let mut statement = db.prepare(
-        "SELECT title,coalesce(author,''),page_count,relative_path,thumbnail_relative_path,coalesce(cast(modified_at as text),'')
+        "SELECT title,coalesce(author,''),page_count,relative_path,thumbnail_relative_path,coalesce(cast(modified_at as text),''),id
         FROM manga_series WHERE instr(lower(title||' '||coalesce(author,'')),lower(?1))>0
         ORDER BY modified_at DESC,id LIMIT ?2 OFFSET ?3",
     )?;
@@ -244,7 +258,13 @@ fn local(db: &rusqlite::Connection, q: &Query, page: u32) -> rusqlite::Result<Pa
                     meta: format!("로컬 · {pages}쪽"),
                     marked: false,
                     language: String::new(),
-                    media: Media::Local(root.clone(), r.get(3)?, r.get(4)?, r.get(5)?),
+                    media: Media::Local {
+                        root: root.clone(),
+                        folder: r.get(3)?,
+                        thumbnail: r.get(4)?,
+                        revision: r.get(5)?,
+                        id: r.get(6)?,
+                    },
                 })
             },
         )?
@@ -720,7 +740,7 @@ impl Reader {
             };
             return Some((bytes, reader.count()));
         }
-        if matches!(media, Media::Local(..) | Media::Sample(_)) {
+        if matches!(media, Media::Local { .. } | Media::Sample(_)) {
             return Some((media.load(Some(index), false)?, None));
         }
         None

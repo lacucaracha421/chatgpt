@@ -5,6 +5,84 @@ use crate::catalog_source::VpsCatalogSource;
 
 pub use crate::somi::native::{run_somi_worker, SomiClient, SomiCommand, SomiReply};
 
+pub enum LocalAction {
+    Status,
+    SetRoot(String),
+    Scan,
+    Covers(Option<Vec<String>>),
+}
+
+pub struct LocalStatus {
+    pub root: Option<String>,
+    pub other: Option<String>,
+    pub message: String,
+    pub failed: bool,
+}
+
+impl super::MemoEditor {
+    fn pc_manga_settings(&self, settings: &std::path::Path) -> Result<(), &'static str> {
+        if !settings.is_absolute() {
+            return Err("이 PC의 설정 경로 확인 필요");
+        }
+        match self.0.machine_settings_path() {
+            Some(path) if path != settings => return Err("이 PC의 설정 경로 불일치"),
+            None => self.0.use_machine_settings(settings.to_owned()),
+            _ => {}
+        }
+        Ok(())
+    }
+
+    pub fn pc_local_manga(
+        &self,
+        settings: &std::path::Path,
+        action: LocalAction,
+    ) -> Result<LocalStatus, &'static str> {
+        self.pc_manga_settings(settings)?;
+        let db = &self.0;
+        let mut failed = false;
+        let message = match action {
+            LocalAction::Status => String::new(),
+            LocalAction::SetRoot(path) => {
+                if !std::path::Path::new(&path).is_absolute()
+                    || !std::path::Path::new(&path).is_dir()
+                {
+                    return Err("선택한 폴더 확인 필요");
+                }
+                db.set_manga_root(Some(&path))
+                    .map_err(|_| "망가 폴더 저장 실패")?;
+                "이 PC의 망가 폴더 변경 완료".into()
+            }
+            LocalAction::Scan => {
+                let n = db
+                    .scan_manga()
+                    .map_err(|_| "스캔 실패 · 망가 폴더 확인 필요")?;
+                format!("폴더 스캔 완료 · {n}개 변경")
+            }
+            LocalAction::Covers(ids) => {
+                let result = db
+                    .refresh_local_manga_thumbnails(ids)
+                    .map_err(|_| "썸네일 갱신 실패 · 망가 폴더 확인 필요")?;
+                let n = result["refreshedIds"].as_array().map_or(0, Vec::len);
+                let errors = result["failures"].as_array().map_or(0, Vec::len);
+                failed = errors > 0;
+                if failed {
+                    format!("썸네일 {n}개 갱신 · {errors}개 실패")
+                } else {
+                    format!("썸네일 {n}개 갱신 완료")
+                }
+            }
+        };
+        Ok(LocalStatus {
+            root: db.manga_root().map_err(|_| "망가 폴더 확인 실패")?,
+            other: db
+                .other_machine_manga_root()
+                .map_err(|_| "다른 PC 경로 확인 실패")?,
+            message,
+            failed,
+        })
+    }
+}
+
 pub enum VisibilityChange {
     Category(i64, bool),
     Tag(super::models::CatalogBlockedTag, bool),

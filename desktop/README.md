@@ -176,6 +176,12 @@ namespace and value. Right-click a detail tag to toggle its block.
 숨김 포함 also lists hidden editions for this visit. Leaving the manga
 workspace or entering privacy mode resets this temporary view.
 
+With `--edit-manga`, choose this PC's 망가 폴더 under 설정 → 라이브러리.
+A path from a different machine is informational. The folder selection and
+the scan are separate actions. In 망가 → 로컬 use 폴더 스캔 to index folders,
+썸네일 갱신 to refresh all covers, or the refresh icon on one cover to
+update only that title. A failed refresh can be retried from its status row.
+
 Open a catalog or local title and choose 읽기 or press Enter. The catalog
 reader uses existing page files first, then the desktop resolver and its
 configured source. Fetched pages and manifests stay in memory. 로컬 lists

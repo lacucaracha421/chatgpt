@@ -24,6 +24,8 @@ pub(crate) mod updates;
 mod visibility;
 #[cfg(feature = "home-account")]
 mod preferences;
+#[cfg(feature = "home-account")]
+mod local;
 type Ticket = Arc<AtomicBool>;
 type Request = (
     Media,
@@ -47,6 +49,7 @@ struct State {
     previews: Ticket,
     book: Option<reader::Book>,
     recent: Rc<RefCell<VecDeque<(Media, Image)>>>,
+    refresh_local_covers: bool,
     versions: Vec<Card>,
     edition_jobs: HashMap<usize, Ticket>,
     detail: Ticket,
@@ -133,6 +136,10 @@ fn tile(card: &Card, catalog: bool) -> ComicTile {
             title(&card.title).into()
         },
         original: card.title.as_str().into(),
+        local_id: match &card.media {
+            Media::Local { id, .. } => id.as_str().into(),
+            _ => Default::default(),
+        },
         group: card.group.as_str().into(),
         work_id: match &card.media {
             Media::Catalog(_, id, _) => id.to_string().into(),
@@ -199,6 +206,24 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
         online,
         ..Default::default()
     }));
+    let data = state.clone();
+    let weak = app.as_weak();
+    panel.on_local_changed(move || {
+        let app = weak.unwrap();
+        let ui = app.global::<Comics>();
+        data.borrow_mut().refresh_local_covers = true;
+        if app.get_comics_open() && ui.get_source() == 2 && !app.get_private_mode() {
+            if ui.get_selected() >= 0 {
+                ui.set_dirty(true);
+            } else {
+                ui.invoke_load(if ui.get_loading() {
+                    0
+                } else {
+                    ui.get_list_page().max(1)
+                });
+            }
+        }
+    });
     panel.on_pack_tags(detail::layout);
     panel.on_visible_index(|links, tags, artists| {
         let rows = links
@@ -443,6 +468,14 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
             let mut s = data.borrow_mut();
             let refresh = requested > 0 && s.page == page && s.query.as_ref() == Some(&q);
             let continuing = s.query.as_ref().is_some_and(|old| old.source == q.source);
+            // Refreshing the first page can leave the series timestamp unchanged.
+            // Discard both cache layers only after replacement rows are ready.
+            let fresh = q.source == 2 && std::mem::take(&mut s.refresh_local_covers);
+            if fresh {
+                s.recent
+                    .borrow_mut()
+                    .retain(|(key, _)| !matches!(key, Media::Local { .. }));
+            }
             let mut tiles = result
                 .cards
                 .iter()
@@ -453,10 +486,12 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
                 ui.set_previous(ui.get_rows());
                 // Keep only exact media matches. In particular a Somi cover
                 // never survives a session boundary or a changed cover key.
-                for (card, item) in result.cards.iter().zip(&mut tiles) {
-                    if let Some(i) = s.cards.iter().position(|old| old.media == card.media) {
-                        if let Some(old) = s.tiles.row_data(i) {
-                            item.cover = old.cover;
+                if !fresh {
+                    for (card, item) in result.cards.iter().zip(&mut tiles) {
+                        if let Some(i) = s.cards.iter().position(|old| old.media == card.media) {
+                            if let Some(old) = s.tiles.row_data(i) {
+                                item.cover = old.cover;
+                            }
                         }
                     }
                 }
@@ -573,7 +608,7 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
                         tile.cover = Image::from_rgba8(p);
                         // Catalog media includes its thumbnail URL and local media
                         // includes the series modification date. Never cache a miss.
-                        if matches!(media, Media::Catalog(..) | Media::Local(..)) {
+                        if matches!(media, Media::Catalog(..) | Media::Local { .. }) {
                             let mut cache = recent.borrow_mut();
                             cache.retain(|(key, _)| *key != media);
                             cache.push_front((media, tile.cover.clone()));
