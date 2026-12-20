@@ -23,9 +23,9 @@ import { Av, AvRow, AvField, PerformerView } from "performers.slint";
 export { Av, AvRow, AvField }
 import { WorkEdit, WorkEditor, WorkEntry } from "work_editor.slint";
 export { WorkEdit, WorkEntry }
-import { WorkShelf, WorkTile } from "work_shelf.slint";
+import { WorkShelf, WorkTile, WorkSection, WorkPosition } from "work_shelf.slint";
 import { WorkDetails, WorkInfo, WorkFact } from "work_details.slint";
-export { WorkTile, WorkInfo, WorkFact, BookRun, VolumeTile }
+export { WorkTile, WorkSection, WorkPosition, WorkInfo, WorkFact, BookRun, VolumeTile }
 import { ReleaseBrowser } from "release_browser.slint";
 import { ReleasePage, ReleaseCard, ReleaseHub } from "release_hub.slint";
 export { ReleaseCard, ReleaseHub }
@@ -259,7 +259,11 @@ export component Trial inherits Window {
     out property <bool> work-reversed: shelf.order.reversed;
     in property <[WorkTile]> work-rows;
     in property <[int]> work-counts;
-    in property <int> work-nintendo-count;
+    in property <[WorkSection]> work-sections;
+    in property <int> work-total;
+    out property <int> work-group: shelf.grouping;
+    pure callback pack-shelves([WorkSection],int,length)->[WorkPosition];
+    pure callback shelf-row([WorkPosition],length,length)->int;
     in property <WorkInfo> work-info;
     in property <bool> works-loading;
     in property <bool> works-failed;
@@ -2462,9 +2466,11 @@ export component Trial inherits Window {
         add => {WorkEdit.act("new",root.work-category==1 ? "manga" : root.work-category==2 ? "game" : "movie");}
         visible: root.works-open && !root.private-mode;
         x: sidebar.width; y: 0px; width: parent.width - self.x; height: parent.height;
-        compact: sidebar.collapsed; nintendo-count: root.work-nintendo-count;
+        compact: sidebar.collapsed; sections:root.work-sections;
+        pack(sections,cols,stride)=>{root.pack-shelves(sections,cols,stride)}
+        row-at(slots,y,stride)=>{root.shelf-row(slots,y,stride)}
         regroup => {root.filter-works();}
-        rows: root.work-rows; category: root.work-category; total: root.work-rows.length;
+        rows: root.work-rows; category: root.work-category; total: root.work-total;
         loading: root.works-loading; failed: root.works-failed; expanded: root.maximized;
         reduced-motion: root.reduced-motion;
         range(start,end) => {root.work-range(start,end);}

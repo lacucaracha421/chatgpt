@@ -4,7 +4,9 @@ import { BookRun, VolumeTile, MangaRows } from "book_shelf.slint";
 import { Graphite, SegmentTrack } from "graphite.slint";
 import { Action, ScrollRail } from "controls.slint";
 
-export struct WorkTile { id:string, title: string, kind: string, subtitle: string, cover: image, spine: image, projected: image, straight: image, nintendo: bool }
+export struct WorkTile { id:string, title: string, kind: string, subtitle: string, cover: image, spine: image, projected: image, straight: image }
+export struct WorkSection { label:string, count:int }
+export struct WorkPosition { top:length, column:int, first:int, width:int, label:string, count:int }
 enum ShelfMode { flat, model, books }
 struct ShelfOrder { sort:int, reversed:bool, rating:int }
 struct ShelfView { mode: ShelfMode, density: int }
@@ -129,7 +131,9 @@ export component WorkShelf inherits Rectangle {
     private property <int> volume;
     function stow() {if pulled >= 0 {pulled = -1; preview-book(-1,0);}}
     in property <bool> compact;
-    in property <int> nintendo-count;
+    in property <[WorkSection]> sections;
+    pure callback pack([WorkSection],int,length)->[WorkPosition];
+    pure callback row-at([WorkPosition],length,length)->int;
     private property <ShelfOrder> manga-order;
     private property <ShelfOrder> game-order;
     private property <ShelfOrder> film-order;
@@ -139,6 +143,7 @@ export component WorkShelf inherits Rectangle {
         "★ " + floor(order.rating / 2) + (mod(order.rating,2)==1 ? ".5" : ".0");
     function arrange(criterion:int, reversed:bool, rating:int) {
         if loading || failed {return;}
+        if category==2 && game-group==2 && criterion!=1 {game-group=0;}
         let next = {sort:criterion, reversed:reversed, rating:rating};
         if category==1 {manga-order=next;}
         else if category==3 {film-order=next;}
@@ -186,8 +191,18 @@ export component WorkShelf inherits Rectangle {
     private property <ShelfView> av: {mode: ShelfMode.model, density: 8};
     private property <ShelfView> view: category == 1 ? manga : category == 2 ? games : category == 3 ? films : category == 4 ? av : games;
     out property <bool> physical: view.mode == ShelfMode.model;
-    private property <bool> by-device: true;
-    out property <bool> grouped: physical && category == 2 && by-device;
+    private property <int> game-group: 1;
+    private property <int> film-group;
+    private property <int> cast-group;
+    out property <int> grouping: category==2 && physical ? game-group : category==3 ? film-group : category==4 ? cast-group : 0;
+    out property <bool> grouped: grouping!=0;
+    function group-by(mode:int) {
+        if category==2 {game-group=mode;}
+        else if category==3 {film-group=mode;}
+        else if category==4 {cast-group=mode;}
+        if mode==2 && order.sort!=1 {arrange(1,false,order.rating);}
+        else {regroup();reset();}
+    }
     in property <bool> editable;
     callback add();
     private property <[string]> names: ["","만화","게임","영화","AV"];
@@ -225,29 +240,26 @@ export component WorkShelf inherits Rectangle {
     private property <length> cover-height: physical ? min(300px, max(1px,cell - 13px) / (0.8 * (2 / 3)))
         : cell * (category == 2 ? 170 / 105 : category == 1 ? 368 / 256 : 1.5);
     private property <length> stride: bookcase ? book-height + 72px : cover-height + (physical ? 80px : 60px);
-    private property <int> split: grouped ? clamp(nintendo-count,0,rows.length) : 0;
-    private property <length> header: grouped ? 52px : 0px;
-    private property <length> start-y: gap + header + (grouped ? 4px : 0px);
-    private property <length> second-y: start-y + ceil(split / columns) * stride + (split > 0 ? header : 0px);
-    private property <length> extent: bookcase ? book-lines * stride : split == rows.length ? start-y + ceil(split / columns) * stride
-        : second-y + ceil((rows.length - split) / columns) * stride;
+    private property <[WorkPosition]> slots: pack(sections,columns,stride);
+    private property <length> start-y: slots.length>0 ? slots[0].top : gap;
+    private property <length> extent: bookcase ? book-lines * stride : slots.length>0 ? slots[slots.length - 1].top+stride : 0px;
     private property <length> scroll;
     private property <length> limit: max(0px, extent + 16px - viewport.height);
     private property <length> offset: clamp(scroll, 0px, limit);
     private property <int> cursor: -1;
     pure function top-of(i:int) -> length {
         if bookcase {return i >= 0 && i < book-positions.length ? book-positions[i]*stride + 16px : 16px;}
-        return i < split ? start-y + floor(i / columns) * stride
-            : second-y + floor((i - split) / columns) * stride;
+        return i>=0 && i<slots.length ? slots[i].top : start-y;
     }
-    pure function row-at(pos:length) -> int {
-        if pos < second-y && split > 0 {
-            return min(split, max(0,floor((pos - start-y) / stride)) * columns);
-        }
-        return min(rows.length, split + max(0,floor((pos - second-y) / stride)) * columns);
+    pure function vertical(index:int,delta:int)->int {
+        if bookcase || index<0 || index>=slots.length {return index + delta*columns;}
+        let row=slots[index];
+        let next=delta<0 ? row.first - 1 : row.first+row.width;
+        if next<0 || next>=slots.length {return index;}
+        return slots[next].first+min(row.column,slots[next].width - 1);
     }
-    private property <int> first: row-at(offset);
-    private property <int> last: min(rows.length,row-at(offset + viewport.height) + columns);
+    private property <int> first: bookcase ? 0 : row-at(slots,offset,stride);
+    private property <int> last: min(rows.length,row-at(slots,offset + viewport.height,stride) + columns);
     private property <int> end: min(rows.length, last + columns);
     private property <bool> ready: self.visible && !loading && !failed && rows.length > 0;
     private property <{ start: int, stop: int }> window-rows: { start: first, stop: end };
@@ -268,7 +280,7 @@ export component WorkShelf inherits Rectangle {
         menu-open = false;
         return true;
     }
-    function set-view(mode: ShelfMode, density: int, device: bool) {
+    function set-view(mode: ShelfMode, density: int) {
         let anchor = bookcase ? book-anchor : cursor >= first && cursor < last ? cursor : first;
         stow();
         let old-group = grouped;
@@ -277,7 +289,6 @@ export component WorkShelf inherits Rectangle {
         else if category == 2 { games = next; }
         else if category == 3 { films = next; }
         else if category == 4 { av = next; }
-        by-device = device;
         if old-group != grouped {
             cursor = -1;
             regroup();
@@ -348,8 +359,8 @@ export component WorkShelf inherits Rectangle {
         else if text == Key.PageDown { select(start + page); }
         else if text == Key.LeftArrow { select(start - 1); }
         else if text == Key.RightArrow { select(start + 1); }
-        else if text == Key.UpArrow { select(start >= split && start < split + columns && split > 0 ? min(split - 1, (ceil(split / columns) - 1) * columns + start - split) : start - columns); }
-        else if text == Key.DownArrow { select(start < split && start + columns >= split ? (split == rows.length ? split - 1 : split + mod(start, columns)) : start + columns); }
+        else if text == Key.UpArrow { select(vertical(start,-1)); }
+        else if text == Key.DownArrow { select(vertical(start,1)); }
         else if text == Key.Return || text == Key.Space { activate(start); }
         else { return reject; }
         return accept;
@@ -408,7 +419,7 @@ export component WorkShelf inherits Rectangle {
             ]: Action {
                 x: 3px + i * 60px; width: 60px; height: Graphite.tool-height;
                 label: item.name; active: root.view.mode == item.mode; checkable: true;
-                trigger => { if !self.active { root.set-view(item.mode,root.view.density,root.by-device); } }
+                trigger => { if !self.active { root.set-view(item.mode,root.view.density); } }
                 shortcut(e) => { root.shortcut(e) }
             }
         }
@@ -419,7 +430,7 @@ export component WorkShelf inherits Rectangle {
             icon: i == 0 ? "M2 2H7V7H2Z M9 2H14V7H9Z M2 9H7V14H2Z M9 9H14V14H9Z" :
                 "M4 2H12 M3 4H13 M2 6H14V14H2Z";
             trigger => {
-                if !self.active { root.set-view(i == 1 ? ShelfMode.model : ShelfMode.flat, root.view.density, root.by-device); }
+                if !self.active { root.set-view(i == 1 ? ShelfMode.model : ShelfMode.flat, root.view.density); }
             }
             shortcut(e) => {root.shortcut(e)}
         }
@@ -459,13 +470,6 @@ export component WorkShelf inherits Rectangle {
         }
         if root.ready: TouchArea {
             scroll-event(e) => { root.scroll-to(root.offset - e.delta-y); return accept; }
-            if root.split > 0: ShelfHeading {
-                x: root.inset; y: root.start-y - 42px - root.offset; label: "닌텐도"; count: root.split;
-            }
-            if root.grouped && root.split < root.rows.length: ShelfHeading {
-                x: root.inset; y: root.second-y - 42px - root.offset;
-                label: "PS · Xbox · PC"; count: root.rows.length - root.split;
-            }
             if root.bookcase: MangaRows {
                 runs: root.book-runs; offset: root.offset; stride: root.stride; lines: root.book-lines;
                 book-height: root.book-height; cursor: root.cursor; reduced-motion: root.reduced-motion;
@@ -482,9 +486,13 @@ export component WorkShelf inherits Rectangle {
             for n in (root.bookcase ? 0 : max(0, root.end - root.first)): Rectangle {
                 private property <int> index: root.first + n;
                 private property <WorkTile> item: root.rows[index];
-                x: root.inset + mod(index < root.split ? index : index - root.split, root.columns) * root.span;
+                x: root.inset + root.slots[index].column * root.span;
                 y: root.top-of(index) - root.offset;
                 width: root.span - root.gap; height: root.stride - root.gap;
+                if root.slots[index].label!="": ShelfHeading {
+                    x:0px;y:-42px;width:root.width - 2*root.inset;
+                    label:root.slots[parent.index].label;count:root.slots[parent.index].count;
+                }
                 if root.physical: CaseFront {
                     x: 0px; y: 0px; width: parent.width; height: root.cover-height;
                     item: parent.item; selected: root.cursor == parent.index;
@@ -574,10 +582,10 @@ export component WorkShelf inherits Rectangle {
             scroll-event(_) => { root.close-menu(); return accept; }
         }
         options := Rectangle {
-            private property <bool> grouping: root.category == 2 && root.physical;
+            private property <bool> grouping: (root.category==2 && root.physical) || root.category==3 || root.category==4;
             private property <int> level: root.bookcase ? 17 - root.view.density : root.view.density;
             function set-level(value: int) {
-                root.set-view(root.view.mode,root.bookcase ? 17 - value : value,root.by-device);
+                root.set-view(root.view.mode,root.bookcase ? 17 - value : value);
             }
             x: root.width - self.width - 148px; y: 44px; width: 300px;
             private property <length> sort-y: self.grouping ? 150px : 82px;
@@ -620,10 +628,13 @@ export component WorkShelf inherits Rectangle {
                 Text {x:0px;y:0px;height:20px;text:"묶기";color:Graphite.muted;font-size:Graphite.meta;vertical-alignment:center;}
                 SegmentTrack {
                     y:26px; framed:true;
-                    for name[i] in ["안 묶음","기기"]: Action {
-                        x:3px + i*127px;y:3px;width:127px;height:Graphite.tool-height;
-                        checkable:true;active:root.by-device==(i==1);label:name;busy:root.loading;
-                        trigger=>{if !self.active {root.set-view(root.view.mode,root.view.density,i==1);}}
+                    private property <[string]> choices: root.category==2 ? ["안 묶음","기기","발매 연도"] :
+                        root.category==3 ? ["안 묶음","연대","감독"] : ["안 묶음","배우"];
+                    for name[i] in choices: Action {
+                        private property <int> mode:i==0 ? 0 : root.category==2 ? i : root.category==3 ? i+2 : 5;
+                        width:254px / parent.choices.length;x:3px + i*self.width;y:3px;height:Graphite.tool-height;
+                        checkable:true;active:root.grouping==mode;label:name;busy:root.loading;
+                        trigger=>{if !self.active {root.group-by(mode);}}
                         shortcut(e)=>{root.shortcut(e)}
                     }
                 }

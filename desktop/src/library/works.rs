@@ -6,7 +6,15 @@ use std::{
 };
 
 #[derive(Clone)]
+pub struct Credit {
+    pub id: String,
+    pub name: String,
+    pub order: i64,
+}
+
+#[derive(Clone)]
 pub struct Work {
+    pub cast: Vec<Credit>,
     pub volumes: Vec<Volume>,
     pub id: String,
     pub title: String,
@@ -118,6 +126,7 @@ fn work(row: &rusqlite::Row<'_>) -> rusqlite::Result<Work> {
     };
     add("장르", text("genres")?);
     Ok(Work {
+        cast: Vec::new(),
         volumes: Vec::new(),
         id: row.get("id")?,
         title,
@@ -150,6 +159,39 @@ pub fn read(root: &Path, include_av: bool) -> Result<Vec<Work>, String> {
         .collect::<Result<Vec<_>, _>>()
         .map_err(|_| CATALOG_ERROR)?;
     if include_av {
+        // One read for the entire cast list. Reuse the same snapshot for
+        // every filter and grouping change, without loading portrait data.
+        let mut cast = std::collections::HashMap::<String, Vec<Credit>>::new();
+        let mut credits = conn
+            .prepare(
+                "SELECT r.collection_id,r.person_id,p.display_name,MIN(r.sort_order)
+             FROM collection_person_relations r
+             JOIN collections c ON c.id=r.collection_id AND c.type='av'
+             JOIN collection_people p ON p.id=r.person_id
+             WHERE r.role='performer' GROUP BY r.collection_id,r.person_id",
+            )
+            .map_err(|_| CATALOG_ERROR)?;
+        let entries = credits
+            .query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    Credit {
+                        id: r.get(1)?,
+                        name: r.get(2)?,
+                        order: r.get(3)?,
+                    },
+                ))
+            })
+            .map_err(|_| CATALOG_ERROR)?;
+        for row in entries {
+            let (work, person) = row.map_err(|_| CATALOG_ERROR)?;
+            cast.entry(work).or_default().push(person);
+        }
+        for w in &mut items {
+            if let Some(people) = cast.remove(&w.id) {
+                w.cast = people;
+            }
+        }
         // Resolve case prints on the catalog connection. Opening SQLite once
         // per tile is slower than loading the entire cached first row.
         let mut cover = conn

@@ -410,7 +410,10 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert_eq!(first_title(), "열두 번째 역");
         click(app, 1040., 274., Left);
         assert_eq!(first_title(), "하늘 정원");
-        click(app, 1042., 169., Left);
+        click(app, 1060., 169., Left);
+        assert_eq!(app.get_work_sort(), 1);
+        assert_eq!(app.get_work_sections().row_data(0).unwrap().label, "2026");
+        click(app, 978., 169., Left);
         assert!(app.get_work_grouped());
         capture(app, &folder.join("shelf-options.jpg"));
         back(app).await;
@@ -418,6 +421,15 @@ pub fn run(app: &Trial, folder: PathBuf) {
             !app.get_work_menu() && app.get_works_open()
         })
         .await;
+        app.invoke_choose_works(3);
+        delay(80).await;
+        click(app, 1102., 26., Left);
+        click(app, 978., 169., Left);
+        assert_eq!(app.get_work_sections().row_data(0).unwrap().label, "2020년대");
+        click(app, 1060., 169., Left);
+        assert_eq!(app.get_work_sections().row_data(0).unwrap().label, "박하늘");
+        key(Key::Escape);
+        app.invoke_choose_works(2);
         click(app, 78., 376., Left);
         let releases = app.global::<super::ReleaseHub>();
         assert!(app.get_release_open() && releases.get_cards().row_count() > 0);
@@ -653,6 +665,26 @@ pub fn run(app: &Trial, folder: PathBuf) {
             app.invoke_choose_works(4);
             delay(60).await;
             capture(app, &folder.join("av-shelf.jpg"));
+            click(app, 1102., 26., Left);
+            click(app, 1042., 169., Left);
+            assert_eq!(app.get_work_total(), 3);
+            assert_eq!(app.get_work_rows().row_count(), 4);
+            assert_eq!(app.get_work_sections().row_count(), 2);
+            assert_eq!(app.get_work_rows().row_data(1).unwrap().id, app.get_work_rows().row_data(2).unwrap().id);
+            key(Key::Escape);
+            wait("shared work covers on both performer shelves", || {
+                app.get_work_rows().iter().all(|t| t.projected.size().width > 0)
+            })
+            .await;
+            capture(app, &folder.join("av-groups.jpg"));
+            click(app, 300., 455., Left);
+            wait("film from second performer shelf", || {
+                app.get_work_dialog() && app.get_work_info().id == "sample-film-2"
+            }).await;
+            key(Key::Escape);
+            click(app, 1102., 26., Left);
+            click(app, 915., 169., Left);
+            key(Key::Escape);
             click(app, app.get_view_width() - 357., 26., Left);
             wait("AV cast index", || av.get_people().row_count() == 2).await;
             capture(app, &folder.join("av-grid.jpg"));

@@ -2,6 +2,7 @@
 mod bookcase;
 mod case_sound;
 mod game_case;
+mod grouping;
 pub(crate) mod previews;
 const CASE_RESOLUTION: u32 = 1056;
 use game_case::Shell;
@@ -75,7 +76,7 @@ fn read_catalog(root: Option<&Path>, include_av: bool) -> Result<Vec<Work>, Stri
             Vec::new()
         };
         let sample_index = rows.len();
-        rows.push(Work{volumes,score: (sample_index%2==1).then_some(4.5),
+        rows.push(Work{volumes,cast:Vec::new(),score: (sample_index%2==1).then_some(4.5),
             release_key:works::date_key(&entry.date.to_string()),
             created:format!("{:04}",1000-sample_index),updated:format!("{:04}",1000-sample_index),prints:Default::default(),owned_platform:String::new(),has_spine:false,id:entry.work_id,title:entry.title,kind:entry.kind,
             subtitle:format!("2026 · {author}"),facts,
@@ -85,6 +86,15 @@ fn read_catalog(root: Option<&Path>, include_av: bool) -> Result<Vec<Work>, Stri
         for i in 1..=3 {
             rows.push(Work {
                 kind: "AV".into(),
+                cast: [("alpha", "가람", i != 3), ("beta", "유진", i != 1)]
+                    .into_iter()
+                    .filter(|(_, _, credited)| *credited)
+                    .map(|(id, name, _)| works::Credit {
+                        id: id.into(),
+                        name: name.into(),
+                        order: 0,
+                    })
+                    .collect(),
                 score: None,
                 release_key: None,
                 created: String::new(),
@@ -623,10 +633,9 @@ impl State {
             let order = if reverse { primary.reverse() } else { primary };
             order.then_with(title).then_with(|| a.id.cmp(&b.id))
         });
-        if kind == "게임" && app.get_work_grouped() {
-            self.filtered
-                .sort_by_cached_key(|i| !nintendo(&self.works[*i]));
-        }
+        app.set_work_total(self.filtered.len() as i32);
+        let groups = grouping::collect(&self.works, &mut self.filtered, app.get_work_group());
+        app.set_work_sections(ModelRc::new(VecModel::from(groups)));
         let tiles = self
             .filtered
             .iter()
@@ -648,7 +657,6 @@ impl State {
                     title: w.title.as_str().into(),
                     kind: w.kind.as_str().into(),
                     subtitle: w.subtitle.as_str().into(),
-                    nintendo: nintendo(w),
                     spine: Default::default(),
                     projected: Default::default(),
                     straight: Default::default(),
@@ -656,7 +664,6 @@ impl State {
                 }
             })
             .collect::<Vec<_>>();
-        app.set_work_nintendo_count(tiles.iter().take_while(|tile| tile.nintendo).count() as i32);
         app.set_work_rows(ModelRc::from(Rc::new(VecModel::from(tiles))));
     }
     fn range(&mut self, app: &Trial, start: i32, end: i32, tx: &mpsc::Sender<Job>) {
@@ -920,6 +927,7 @@ fn bind_turn(app: &Trial, state: Rc<RefCell<State>>) {
 
 pub fn attach(app: &Trial, root: Option<PathBuf>, cache: Option<previews::Cache>) {
     let state = Rc::new(RefCell::new(State::default()));
+    grouping::attach(app);
     bind_turn(app, state.clone());
     let weak = app.as_weak();
     let list = state.clone();
@@ -979,7 +987,8 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, cache: Option<previews::Cache>
         data.dates = Default::default();
         app.set_work_rows(Default::default());
         app.set_work_counts(Default::default());
-        app.set_work_nintendo_count(0);
+        app.set_work_total(0);
+        app.set_work_sections(Default::default());
         app.set_works_failed(false);
         app.set_works_loading(app.get_works_open() && !app.get_private_mode());
         if !app.get_works_loading() {
