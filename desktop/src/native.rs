@@ -110,18 +110,20 @@ fn main() -> Result<(), slint::PlatformError> {
             .and_then(|arg| arg.into_string().ok())
             .as_deref()
         {
+            Some("balanced") => lite_player::VideoDecoder::Balanced,
             Some("d3d11va-copy") => lite_player::VideoDecoder::D3d11,
             Some("nvdec-copy") => lite_player::VideoDecoder::NvdecCopy,
             Some("nvdec") => lite_player::VideoDecoder::Nvdec,
             Some("no") => lite_player::VideoDecoder::Software,
             _ => {
                 return Err(slint::PlatformError::Other(
-                    "Expected d3d11va-copy, nvdec-copy, nvdec or no after --video-decoder".into(),
+                    "Expected balanced, d3d11va-copy, nvdec-copy, nvdec or no after --video-decoder"
+                        .into(),
                 ))
             }
         }
     } else {
-        lite_player::VideoDecoder::Balanced
+        lite_player::VideoDecoder::Nvdec
     };
     let mode = args.next();
     let mode = mode.as_ref().and_then(|arg| arg.to_str());

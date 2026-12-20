@@ -666,9 +666,9 @@ the viewer invalidates pending decodes. Lite View supplies its own file
 and archive reader, animation support and display format.
 
 On Windows, the pilot uses libmpv to draw into one OpenGL texture in the
-Slint window, limiting the long edge to 1280 px. By default, the pilot
-requests D3D11VA copy mode for HEVC, VP9 and AV1. H.264 stays on the CPU
-for faster opening. On the test PC, optional NVDEC copy mode opened 4K
+Slint window, limiting the long edge to 1280 px. By default, the gallery
+requests direct NVDEC with CUDA and OpenGL interop for all codecs.
+On the test PC, optional NVDEC copy mode opened 4K
 HEVC sooner and left a smaller working set just after closing, but it
 required more committed memory during playback. See the
 [measurements](../docs/roadmap/shared-native-ui.md#4k-hevc-playback-on-windows).
@@ -687,9 +687,10 @@ to software on unsupported media or devices.
 
 | Option | Windows playback |
 | --- | --- |
+| `--video-decoder balanced` | Use D3D11VA copy for HEVC, VP9 and AV1 and software for other codecs |
 | `--video-decoder d3d11va-copy` | Decode on the GPU and copy frames through system memory |
 | `--video-decoder nvdec-copy` | Try NVDEC copy first for HEVC, VP9 and AV1 with D3D11VA copy as fallback |
-| `--video-decoder nvdec` | Request NVIDIA decoding with CUDA and OpenGL interop |
+| `--video-decoder nvdec` | Request NVIDIA decoding with CUDA and OpenGL interop (default) |
 | `--video-decoder no` | Decode on the CPU and present with OpenGL |
 
 For a diagnostic run set `LAKOMICS_VIDEO_TRACE=1` in the child environment
