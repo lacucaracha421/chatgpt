@@ -1305,6 +1305,8 @@ pub fn run(app: &Trial, folder: PathBuf) {
         app.set_library(false);
         #[cfg(feature = "home-account")]
         check_links(app, &folder, &clipboard).await;
+        #[cfg(feature = "home-account")]
+        check_packs(app, &folder).await;
         click(app, 72., 265., Left);
         wait("album", || app.get_cards_open()).await;
         delay(45).await;
@@ -2666,4 +2668,62 @@ async fn check_links(
     board.invoke_back();
     delay(60).await;
     println!("Link notebook, drop, normalized duplicate, restore, copy, filter and delete passed");
+}
+
+#[cfg(feature = "home-account")]
+async fn check_packs(app: &Trial, folder: &std::path::Path) {
+    use crate::home_album::packs;
+    app.set_library(true);
+    packs::check_session(app, folder);
+    click(app, 72., 265., PointerEventButton::Left);
+    wait("pack origin", || app.get_album_open()).await;
+    app.set_album_origin("https://example.invalid".into());
+    let packs = app.global::<crate::Packs>();
+    let act = |op: &str, id: &str| packs.invoke_act(op.into(), id.into());
+    let idle = || !packs.get_busy();
+    act("list", "");
+    wait("available pack", idle).await;
+    let choice = packs.get_choices().row_data(0).unwrap();
+    act("open", &choice.id);
+    wait("open pack", idle).await;
+    assert_eq!(packs.get_cards().row_count(), 5, "{}", packs.get_note());
+    act("flip", "0");
+    act("best", "");
+    assert_eq!(packs.get_revealed(), 4);
+    assert_eq!(packs.get_shown().row_data(2), Some(false));
+    delay(360).await;
+    capture(app, &folder.join("pack-reveal.jpg"));
+    act("flip", "2");
+    assert!(packs.get_can_choose() && packs.get_selected() == 0);
+    act("list", "");
+    wait("pending keep", idle).await;
+    assert_eq!(packs.get_choices().row_data(0).unwrap().caption, "정리하기");
+    act("read", &choice.id);
+    wait("pending result", idle).await;
+    act("flip", "2");
+    assert_eq!(packs.get_selected(), 1);
+    delay(310).await;
+    capture(app, &folder.join("pack-keep.jpg"));
+    packs.set_confirm(true);
+    act("keep", "");
+    wait("recover lost keep reply", idle).await;
+    assert!(
+        !packs.get_can_choose() && packs.get_chosen().row_data(2) == Some(true),
+        "{}",
+        packs.get_note()
+    );
+    act("list", "");
+    wait("last pack", idle).await;
+    assert_eq!(
+        packs.get_choices().row_data(0).unwrap().caption,
+        "최근 결과"
+    );
+    packs.invoke_reset();
+    app.invoke_toggle_privacy();
+    assert!(!app.get_album_open());
+    app.invoke_toggle_privacy();
+    app.set_library(false);
+    packs::attach(app, None);
+    delay(80).await;
+    println!("Daily pack, best-last reveal, pending selection, persisted retry and lost reply recovery passed");
 }

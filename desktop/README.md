@@ -354,8 +354,14 @@ includes five example cards. With a real library, both album shortcuts show
 the configured server. HTTPS is supported, as is a shared IPv4 address
 when Windows routes it through the Tailscale adapter without an HTTP proxy.
 Choose 앨범 불러오기 to request that album. Each
-page has up to twelve cards. Artwork uses available local thumbnails. The
-pilot never requests daily pack state, opens packs or changes the album.
+page has up to twelve cards. Artwork uses available local thumbnails.
+Choose 카드팩 to request the sealed packs and unfinished results from the
+displayed origin. 개봉 opens one specific pack. Turn individual cards, reveal
+all but the best, or skip the animation. Select cards and confirm the keep,
+choose 나중에 or explicitly finish without keeping any. Opening and keeping
+use separate retry IDs stored under the desktop configuration directory
+before the request. The service owns the result. The local record contains
+pack and retry IDs, never artwork or account credentials.
 
 링크 보관 uses the original text note and its JSON list. Paste an HTTP(S)
 address, drop browser text on the drop label or drag a Windows .url shortcut.

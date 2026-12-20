@@ -1,6 +1,8 @@
 //! The origin probe is local only. A page is fetched after the album button
 //! approves that exact origin; closing the album forgets the whole session.
 use super::Trial;
+#[cfg(feature = "home-account")]
+pub(crate) mod packs;
 #[cfg(not(feature = "home-account"))]
 use slint::ComponentHandle;
 use std::path::PathBuf;
@@ -45,7 +47,7 @@ mod account {
         },
     };
 
-    struct Card {
+    pub(super) struct Card {
         name: String,
         series: String,
         tier: String,
@@ -56,16 +58,20 @@ mod account {
     }
 
     impl Card {
-        fn read(root: &Path, value: &Value) -> Option<Self> {
+        pub(super) fn read(root: Option<&Path>, value: &Value) -> Option<Self> {
             let tier = value["tier"].as_str()?;
             if !matches!(tier, "n" | "r" | "sr" | "ssr" | "ur" | "lr") {
                 return None;
             }
-            let art = value["artAssetId"]
-                .as_str()
-                .and_then(|id| library::refresh(root, id).ok().flatten())
-                .and_then(|item| item.bytes(false).ok())
-                .and_then(|bytes| works::decode_image(&bytes, 768, false));
+            let art = if let Some(root) = root {
+                value["artAssetId"]
+                    .as_str()
+                    .and_then(|id| library::refresh(root, id).ok().flatten())
+                    .and_then(|item| item.bytes(false).ok())
+                    .and_then(|bytes| works::decode_image(&bytes, 768, false))
+            } else {
+                works::decode(None, value["artAssetId"].as_str()?, 384)
+            };
             Some(Self {
                 name: value["characterName"].as_str()?.to_owned(),
                 series: value["seriesName"].as_str()?.to_owned(),
@@ -77,7 +83,7 @@ mod account {
             })
         }
 
-        fn into_row(self) -> AlbumCard {
+        pub(super) fn into_row(self) -> AlbumCard {
             AlbumCard {
                 name: self.name.into(),
                 series: self.series.into(),
@@ -120,7 +126,7 @@ mod account {
             if !current() {
                 return None;
             }
-            cards.push(Card::read(root, item)?);
+            cards.push(Card::read(Some(root), item)?);
         }
         let next = response["nextCursor"]
             .as_str()
@@ -130,6 +136,7 @@ mod account {
     }
 
     pub fn attach(app: &Trial, root: Option<PathBuf>) {
+        super::packs::attach(app, root.clone());
         let weak = app.as_weak();
         let generation = Arc::new(AtomicUsize::new(0));
         // Cursor n starts page n+1. Only opaque cursors survive a page turn.
@@ -139,6 +146,7 @@ mod account {
             if page < 0 || app.get_private_mode() || !app.get_album_open() {
                 generation.fetch_add(1, Ordering::Relaxed);
                 cursors.borrow_mut().clear();
+                app.global::<crate::Packs>().invoke_reset();
                 clear(&app);
                 if page != -2 || app.get_private_mode() || !app.get_album_open() {
                     return;

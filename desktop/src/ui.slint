@@ -10,6 +10,8 @@ import {Board, NoteTitle} from "board_state.slint";
 import {NoteIndex, NoteBoard, NoteUI, NoteTask, NoteTile, NoteScope} from "note_board.slint";
 import {Finance, FinanceRow} from "finance.slint";
 export {Board, NoteTitle, NoteUI, NoteTask, NoteTile, NoteScope, Finance, FinanceRow}
+import {Packs,PackChoice} from "home_pack.slint";
+export {Packs,PackChoice}
 import { AlbumPanel, AlbumCard } from "home_album.slint";
 export { AlbumCard }
 import { CardAlbum } from "home_cards.slint";
@@ -1774,7 +1776,7 @@ export component Trial inherits Window {
             cards(pack) => {
                 editions.close();
                 calendar.close-picker(); keys.focus();
-                if root.library {root.album-open = true; root.album-request(-2);}
+                if root.library {root.album-open = true; root.album-request(-2); Packs.wanted=pack;}
                 else {root.show-pack = pack; root.cards-open = true;}
             }
             privacy => {root.toggle-privacy();} dismiss => {root.navigate-back();}
@@ -2588,6 +2590,7 @@ export component Trial inherits Window {
         dismiss => {root.close-extra();} privacy => {root.toggle-privacy();}
     }
     album := AlbumPanel {
+        reduced-motion:root.reduced-motion;
         visible: root.album-open && !root.private-mode;
         rows: root.album-rows; page: root.album-page; more: root.album-more;
         loading: root.album-loading; error: root.album-error; connected: root.album-connected;

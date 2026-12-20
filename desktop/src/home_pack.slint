@@ -1,0 +1,141 @@
+import { AlbumCard, AlbumFace } from "album_face.slint";
+import { Action } from "controls.slint";
+import { DailyPack } from "home_cards.slint";
+import { Graphite } from "graphite.slint";
+
+export struct PackChoice { id:string, title:string, expiry:string, caption:string, op:string }
+export global Packs {
+    in-out property <bool> wanted;
+    in-out property <bool> opened;
+    in-out property <bool> busy;
+    in-out property <bool> confirm;
+    in property <string> note;
+    in property <[PackChoice]> choices;
+    in property <[AlbumCard]> cards;
+    in property <[bool]> shown;
+    in property <[bool]> chosen;
+    in property <int> revealed;
+    in property <int> selected;
+    in property <bool> can-choose;
+    callback act(string,string);
+    callback reset();
+}
+
+component Title inherits Text {
+    color:Graphite.secondary;font-size:Graphite.body;
+    vertical-alignment:center;overflow:elide;
+}
+
+export component PackPanel inherits Rectangle {
+    in property <bool> reduced-motion;
+    callback back();
+    callback album();
+    callback privacy();
+    private property <bool> draw: Packs.cards.length==5;
+    private property <bool> turning: draw && Packs.revealed<5;
+    function key(e:KeyEvent)->EventResult {
+        if e.text == Key.F8 {privacy();return accept;}
+        if e.text == Key.Escape {if Packs.confirm {Packs.confirm=false;} else {back();} return accept;}
+        return reject;
+    }
+    background:Graphite.bg;
+    TouchArea {scroll-event(_)=>{return accept;}}
+    Rectangle {
+        y:0px;height:Graphite.title-height;background:Graphite.panel;
+        WindowMoveArea {x:0px;width:parent.width - 260px;}
+        Title {x:24px;width:140px;text:"오늘의 카드";color:Graphite.ink;font-size:Graphite.heading;font-weight:600;}
+        Action {x:parent.width - 242px;width:118px;height:32px;label:"카드 앨범";busy:Packs.busy;
+            trigger=>{root.album();} shortcut(e)=>{root.key(e)}}
+        Action {x:parent.width - 116px;width:100px;height:32px;label:root.draw?"팩 목록":"뒤로   Esc";
+            trigger=>{root.back();} shortcut(e)=>{root.key(e)}}
+    }
+    if !root.draw: Rectangle {
+        y:Graphite.title-height + 16px;
+        width:min(760px,root.width - 64px);height:parent.height - self.y - 20px;
+        Title {x:0px;y:0px;height:36px;width:parent.width - 120px;text:Packs.note;}
+        Action {x:parent.width - 96px;y:2px;width:96px;height:32px;label:"새로고침";busy:Packs.busy;
+            trigger=>{Packs.act("list","");}shortcut(e)=>{root.key(e)}}
+        if Packs.choices.length==0 && !Packs.busy: Title {text:"확인할 카드팩 없음";horizontal-alignment:center;color:Graphite.muted;}
+        Flickable {
+            y:52px;height:parent.height - self.y;content-width:self.width;
+            content-height:max(self.height,Packs.choices.length*108px);
+            for choice[i] in Packs.choices: Rectangle {
+                y:i*108px;height:108px;
+                Rectangle { y:0px;height:1px;background:Graphite.border; }
+                if choice.op=="open": DailyPack {
+                    x:14px;width:44px;height:82px;
+                    open=>{Packs.act(choice.op,choice.id);}privacy=>{root.privacy();}dismiss=>{root.back();}
+                }
+                if choice.op=="read": Rectangle {
+                    x:10px;width:52px;height:74px;border-radius:Graphite.frame-radius;
+                    background:Graphite.raised;border-width:1px;border-color:Graphite.strong;
+                    Title {text:"5장";horizontal-alignment:center;}
+                }
+                Title {x:88px;y:26px;height:28px;width:parent.width - 222px;text:choice.title;
+                    color:Graphite.ink;font-size:Graphite.heading;font-weight:600;}
+                Title {x:88px;y:54px;height:24px;width:parent.width - 222px;color:Graphite.muted;
+                    text:choice.op=="open" ? "카드 5장" : choice.expiry!="" ? "미정리  ·  " + choice.expiry : "이 PC에서 최근에 확인한 팩";}
+                Action {x:parent.width - 124px;width:120px;height:36px;label:choice.caption;busy:Packs.busy;active:true;
+                    trigger=>{Packs.act(choice.op,choice.id);}shortcut(e)=>{root.key(e)}}
+            }
+        }
+    }
+    if root.draw: Rectangle {
+        y:Graphite.title-height;height:root.height - self.y;
+        private property <length> size:min(206px,(self.width - 112px)/5,(self.height - 206px)/1.4);
+        Title {
+            y:24px;height:36px;horizontal-alignment:center;font-size:Graphite.heading;
+            text:Packs.note!="" ? Packs.note : root.turning ?
+                (Packs.revealed==4 ? "마지막 한 장을 눌러 공개" : "카드를 눌러 공개  ·  모두 공개 시 최고 등급 한 장 유지")
+                : Packs.confirm ? (Packs.selected==0 ? "이 팩의 카드를 모두 건너뜁니다." : "선택한 카드만 보관하고 팩을 정리합니다.")
+                : "앨범에 보관할 카드 선택";
+        }
+        grid := Rectangle {
+            private property <length> card-size:parent.size;
+            width:parent.size*5 + 56px;height:parent.size*1.4 + 48px;
+            for card[i] in Packs.cards: Action {
+                x:i*(grid.card-size + 14px);
+                y:Packs.chosen[i] ? 0px : 10px;
+                animate y {duration:root.reduced-motion ? 0ms : 160ms;easing:ease-out;}
+                width:grid.card-size;height:self.width*1.4 + 32px;
+                private property <float> turn:Packs.shown[i]?1:0;
+                animate turn {duration:root.reduced-motion ? 0ms : 260ms;easing:ease-in-out;}
+                private property <bool> face:turn>=0.5;
+                label:!face?"카드 공개":card.name + (Packs.chosen[i]?" 선택됨":"");
+                icon-only:true;busy:Packs.busy || Packs.confirm;checkable:Packs.can-choose;
+                trigger=>{Packs.act("flip","" + i);} shortcut(e)=>{root.key(e)}
+                Rectangle {
+                    y:2px;width:max(1px,(parent.width - 4px)*abs(1 - 2*parent.turn));height:parent.height - 36px;
+                    if parent.face: AlbumFace {card:card;}
+                    if !parent.face: Rectangle {
+                        border-radius:Graphite.frame-radius;background:@linear-gradient(155deg,#383552,#151428);
+                        border-width:1px;border-color:#bca478;
+                        Title {text:"◆";color:#e6d0a4;font-size:24px;horizontal-alignment:center;}
+                    }
+                }
+                if face && (Packs.can-choose || Packs.chosen[i]): Title {
+                    y:parent.height - 32px;height:30px;horizontal-alignment:center;
+                    text:Packs.chosen[i] ? (Packs.can-choose ? "✓ 선택됨" : "보관 완료") : "선택";
+                    color:Packs.chosen[i] ? Graphite.success : Graphite.muted;
+                }
+            }
+        }
+        if root.turning: Rectangle {
+            y:parent.height - 70px;width:300px;height:38px;
+            if Packs.revealed<4: Action {x:0px;width:138px;label:"모두 공개";active:true;
+                trigger=>{Packs.act("best","");}shortcut(e)=>{root.key(e)}}
+            Action {x:150px;width:150px;label:"연출 건너뛰기";trigger=>{Packs.act("skip","");}shortcut(e)=>{root.key(e)}}
+        }
+        if Packs.can-choose: Rectangle {
+            y:parent.height - 70px;width:500px;height:38px;
+            Action {x:0px;width:130px;busy:Packs.busy;label:Packs.confirm ? "취소":"나중에";
+                trigger=>{if Packs.confirm {Packs.confirm=false;}else{root.back();}}shortcut(e)=>{root.key(e)}}
+            if !Packs.confirm: Action {x:138px;width:140px;busy:Packs.busy;label:Packs.selected==5?"선택 해제":"전체 선택";
+                trigger=>{Packs.act("all","");}shortcut(e)=>{root.key(e)}}
+            Action {x:286px;width:214px;busy:Packs.busy;active:true;destructive:Packs.selected==0;
+                label:Packs.confirm ? (Packs.selected==0 ? "모두 건너뛰기 확정":"보관 확정") :
+                    (Packs.selected==0 ? "넣지 않고 완료":"앨범에 넣기 (" + Packs.selected + "장)");
+                trigger=>{if Packs.confirm {Packs.act("keep","");}else{Packs.confirm=true;}}shortcut(e)=>{root.key(e)}}
+        }
+    }
+}

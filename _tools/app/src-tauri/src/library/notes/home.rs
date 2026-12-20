@@ -185,6 +185,35 @@ pub fn album_origin(db: &Connection) -> Option<String> {
     Some(url.origin().ascii_serialization())
 }
 
+/// The native pack view uses the same client-token requests as the PC host.
+/// Never pass account credentials out to the UI or accept an origin change.
+pub enum PackRequest<'a> {
+    State,
+    Open(&'a str, &'a str),
+    Read(&'a str),
+    Keep(&'a str, &'a str, &'a [u8]),
+}
+
+pub fn card_operation_id() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+
+pub fn pack(db: &Connection, approved: &str, request: PackRequest<'_>) -> Option<Value> {
+    if album_origin(db)?.as_str() != approved {
+        return None;
+    }
+    let client = crate::cloud::client::CloudClient::new(approved).ok()?;
+    let secret = credential::read_cloud_api_token_os().ok()?;
+    let token = secret.expose();
+    match request {
+        PackRequest::State => client.card_state(token),
+        PackRequest::Open(id, key) => client.card_open_pack(id, key, token),
+        PackRequest::Read(id) => client.card_pack(id, token),
+        PackRequest::Keep(id, key, slots) => client.card_keep_pack(id, key, slots, token),
+    }
+    .ok()
+}
+
 pub fn album(db: &Connection, approved: &str, cursor: Option<&str>) -> Option<Value> {
     if album_origin(db)?.as_str() != approved {
         return None;

@@ -1,0 +1,61 @@
+import { Graphite } from "graphite.slint";
+
+export struct AlbumCard {
+    name: string, series: string, tier: string, level: int, count: int, art: image, serial: string,
+}
+
+export component AlbumFace inherits Rectangle {
+    in property <AlbumCard> card;
+    in property <bool> large;
+    out property <string> rank: card.tier == "lr" ? "LR" : card.tier == "ur" ? "UR"
+        : card.tier == "ssr" ? "SSR" : card.tier == "sr" ? "SR"
+        : card.tier == "r" ? "R" : card.tier == "n" ? "N" : card.tier;
+    out property <color> tone: rank == "LR" ? Graphite.ochre : rank == "UR" ? Graphite.orange
+        : rank == "SSR" ? Graphite.violet : rank == "SR" ? Graphite.teal
+        : rank == "R" ? Graphite.moss : Graphite.secondary;
+    background: Graphite.bg;
+    border-radius: Graphite.frame-radius;
+    clip: true;
+    if root.card.art.width > 0: Image {
+        width: parent.width; height: parent.height;
+        source: root.card.art; image-fit: root.large ? ImageFit.contain : ImageFit.cover;
+    }
+    if root.card.art.width == 0: Text {
+        text: "이미지 없음"; font-size: Graphite.meta; color: Graphite.muted;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+    if !root.large: Rectangle {
+        y: parent.height - 80px; height: 80px;
+        background: @linear-gradient(180deg, transparent, #101014ed 64%, #101014fa);
+        Text {
+            x: 10px; y: 30px; width: parent.width - 20px; height: 24px;
+            text: root.card.name; color: Graphite.ink; font-size: Graphite.body; font-weight: 600;
+            overflow: elide; vertical-alignment: center;
+        }
+        Text {
+            x: 10px; y: 54px; width: parent.width - 20px; height: 18px;
+            text: root.card.series; color: Graphite.secondary; font-size: Graphite.meta;
+            overflow: elide; vertical-alignment: center;
+        }
+    }
+    if !root.large: Rectangle {
+        x: 8px; y: 8px; width: tier.preferred-width + 12px; height: 21px;
+        border-radius: Graphite.mark-radius; background: #111116e0;
+        tier := Text {
+            text: root.rank; color: root.tone; font-size: Graphite.meta; font-weight: 700;
+            horizontal-alignment: center; vertical-alignment: center;
+        }
+    }
+    if !root.large && root.card.count > 1: Rectangle {
+        x: parent.width - self.width - 8px; y: 8px; width: copies.preferred-width + 12px; height: 21px;
+        border-radius: Graphite.mark-radius; background: #111116e0;
+        copies := Text {
+            text: "×" + root.card.count; color: Graphite.ink; font-size: Graphite.meta;
+            horizontal-alignment: center; vertical-alignment: center;
+        }
+    }
+    Rectangle {
+        border-width: 1px; border-radius: Graphite.frame-radius;
+        border-color: root.tone.with-alpha(0.65);
+    }
+}
