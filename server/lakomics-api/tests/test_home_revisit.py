@@ -2,6 +2,7 @@
 import json
 import sqlite3
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest.mock import patch
 from datetime import datetime
@@ -13,7 +14,7 @@ from tests.test_mobile_library_api import MobileLibraryFixture
 class HomeSelectionTests(unittest.TestCase):
     def test_shared_native_fixture(self):
         fixture = json.loads(Path(__file__).with_name("fixtures").joinpath("home_revisit.json").read_text())
-        with sqlite3.connect(":memory:") as db:
+        with closing(sqlite3.connect(":memory:")) as db:
             db.row_factory = sqlite3.Row
             db.execute("CREATE TABLE visible_assets(id TEXT, collected_at TEXT, committed INTEGER, kind TEXT)")
             db.executemany("INSERT INTO visible_assets VALUES (?, ?, 1, 'image')",
@@ -23,7 +24,7 @@ class HomeSelectionTests(unittest.TestCase):
                 self.assertEqual([row["id"] for row in rows], case["ids"], case["day"])
 
     def test_visible_images_and_limit(self):
-        with sqlite3.connect(":memory:") as db:
+        with closing(sqlite3.connect(":memory:")) as db:
             db.row_factory = sqlite3.Row
             db.execute("CREATE TABLE visible_assets(id TEXT, collected_at TEXT, committed INTEGER, kind TEXT)")
             db.executemany("INSERT INTO visible_assets VALUES (?, '2025-10-10T00:00:00Z', 1, 'image')",

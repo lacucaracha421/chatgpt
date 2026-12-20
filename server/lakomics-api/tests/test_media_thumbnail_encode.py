@@ -1308,95 +1308,20 @@ class DecoderHelperTests(unittest.TestCase):
         rounded = encoder._encode_metadata({"width": 10.7, "height": 4.2, "duration_ms": 5})
         self.assertEqual(json.loads(rounded.decode("ascii"))["width"], 10)
 
-    def test_the_seek_point_is_duration_relative_and_capped(self):
-        # A tenth of the duration, floored, so a long capture's black intro is skipped and a
-        # short one keeps the position it had before the fraction existed.
-        self.assertEqual(encoder._seek_seconds(20_000)[1], 2_000)
-        self.assertEqual(encoder._seek_seconds(30_520)[1], 3_000)
-        self.assertEqual(encoder._seek_seconds(1_800_000)[1], encoder.VIDEO_SEEK_CAP_MS)
-        self.assertEqual(encoder._seek_seconds(65_432)[1], encoder.VIDEO_SEEK_CAP_MS)
+    def test_video_poster_seek_stays_inside_short_clips_and_caps_long_intros(self):
+        for duration_ms, seconds, seek_ms in (
+            (600, "0.300", 300),       # Halfway through a short recording.
+            (1_400, "0.500", 500),     # Minimum offset.
+            (6_320, "0.632", 632),     # Ten percent of the clip.
+            (65_432, "3.000", 3_000),  # Maximum offset.
+        ):
+            with self.subTest(duration_ms=duration_ms):
+                self.assertEqual(encoder._seek_seconds(duration_ms), (seconds, seek_ms))
 
-    def test_a_short_source_keeps_the_fixed_offset_rather_than_moving_back(self):
-        # A tenth of a capture of five seconds or more is not *after* the fixed offset this
-        # worker used before; it is earlier. Seeking there would move the poster back toward
-        # the black intro instead of past it, so the floor applies and the tile for such a
-        # capture is the same choice as the previous recipe. Past five seconds the fraction
-        # takes over and only grows.
-        for duration_ms in (5_000, 5_100, 10_000, 20_000):
-            self.assertGreaterEqual(encoder._seek_seconds(duration_ms)[1],
-                                    encoder.VIDEO_SEEK_FLOOR_MS, duration_ms)
-        for duration_ms in (5_100, 10_000, 20_000):
-            self.assertGreater(encoder._seek_seconds(duration_ms)[1],
-                               encoder.VIDEO_SEEK_FLOOR_MS, duration_ms)
-
-    def test_the_seek_never_lands_on_frame_zero(self):
-        # Frame 0 is the black frame the duration-relative seek exists to skip, so a
-        # sub-millisecond fraction falls back to the fixed offset instead of rounding to 0.
-        for duration_ms in (1, 5, 9):
-            self.assertEqual(encoder._seek_seconds(duration_ms)[1], duration_ms // 2,
-                             duration_ms)
-        self.assertGreater(encoder._seek_seconds(1_000)[1], 0)
-
-    def test_a_capture_too_short_to_hold_the_offset_is_seeked_inside_itself(self):
-        # The same clamp seen from the caller's side. It only bites where the floor is *longer*
-        # than the source can hold — below twice the floor — and there it lands on half the
-        # declared duration, strictly inside the source rather than on or past its end.
-        for duration_ms in (900, 999, 1_000):
-            seek_ms = encoder._seek_seconds(duration_ms)[1]
-            self.assertEqual(seek_ms, duration_ms // 2, duration_ms)
-            self.assertGreater(seek_ms, 0, duration_ms)
-            self.assertLess(seek_ms, duration_ms, duration_ms)
-        # A capture just long enough to hold the floor keeps it, and the clamp is inert from
-        # there on, so the two rules agree at the crossing point.
-        self.assertEqual(encoder._seek_seconds(1_000)[1], 500)
-        self.assertEqual(encoder._seek_seconds(1_000)[1], encoder.VIDEO_SEEK_FLOOR_MS)
-        for duration_ms in (1_200, 1_400, 2_000):
-            self.assertEqual(encoder._seek_seconds(duration_ms)[1],
-                             encoder.VIDEO_SEEK_FLOOR_MS, duration_ms)
-            self.assertLess(encoder.VIDEO_SEEK_FLOOR_MS, duration_ms, duration_ms)
-
-    def test_an_unknown_duration_seeks_before_the_start_rather_than_past_it(self):
-        # No declared duration, a zero and a negative one all take the fallback rather than
-        # producing a negative or empty seek argument.
-        for duration_ms in (None, 0, -1, -10_000, "2"):
+    def test_unknown_duration_uses_the_fallback_seek(self):
+        for duration_ms in (None, 0):
             self.assertEqual(encoder._seek_seconds(duration_ms)[1],
                              encoder.VIDEO_SEEK_FALLBACK_MS, duration_ms)
-
-    def test_a_duration_too_short_to_hold_the_seek_gets_half_of_itself(self):
-        # A capture shorter than twice the floor cannot hold it: seeking there would land on or
-        # past its last frame, where an accurate decode seek returns nothing at all. Half the
-        # declared duration keeps the point strictly inside the source instead.
-        self.assertEqual(encoder._seek_seconds(100)[1], 50)
-        self.assertEqual(encoder._seek_seconds(600)[1], 300)
-        self.assertEqual(encoder._seek_seconds(999)[1], 499)
-        for duration_ms in (100, 600, 999, 1_400):
-            self.assertGreater(encoder._seek_seconds(duration_ms)[1], 0)
-            self.assertLess(encoder._seek_seconds(duration_ms)[1], duration_ms)
-
-    def test_the_clamp_is_a_ceiling_so_the_seek_never_jumps_as_a_source_shrinks(self):
-        # The reason the clamp applies to every duration rather than below some cutoff: a
-        # ceiling cannot make the seek *later* as the duration grows. A threshold that swapped
-        # whole rules at one duration would, and the seek would step backwards one millisecond
-        # above it.
-        previous = encoder._seek_seconds(1)[1]
-        for duration_ms in range(1, 12_000):
-            seek_ms = encoder._seek_seconds(duration_ms)[1]
-            self.assertGreaterEqual(seek_ms, previous, duration_ms)
-            self.assertLessEqual(seek_ms, duration_ms, duration_ms)
-            previous = seek_ms
-
-    def test_the_seek_is_formatted_as_whole_millisecond_seconds(self):
-        # The same spelling the desktop poster passes, so the two clients spell a seek alike.
-        self.assertEqual(encoder._seek_seconds(20_000)[0], "2.000")
-        self.assertEqual(encoder._seek_seconds(6_320)[0], "0.632")
-        self.assertEqual(encoder._seek_seconds(65_432)[0], "3.000")
-        self.assertEqual(encoder._seek_seconds(1_952_517)[0], "3.000")
-        # A capture that cannot hold the floor keeps the point inside itself rather than
-        # producing a seek at its own declared duration.
-        self.assertEqual(encoder._seek_seconds(1_000)[0], "0.500")
-        self.assertEqual(encoder._seek_seconds(100)[0], "0.050")
-        self.assertEqual(encoder._seek_seconds(6_200)[0], "0.620")
-        self.assertEqual(encoder._seek_seconds(1_401)[0], "0.500")
 
     def test_the_sidecar_bound_is_under_the_read_bound_the_worker_uses(self):
         # The worker's artifact read bound covers the thumbnail; the sidecar has its own

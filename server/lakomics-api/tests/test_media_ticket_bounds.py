@@ -1,4 +1,4 @@
-"""Ticket admission/deadline/transport regressions, without TestClient or sockets."""
+"""Ticket admission/deadline/transport regressions, without live sockets."""
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -14,6 +14,7 @@ from botocore.exceptions import (
     ClientError, ConnectTimeoutError, EndpointConnectionError, ReadTimeoutError,
 )
 from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
 
 import media_tickets as tickets
 
@@ -210,35 +211,21 @@ class TicketBoundsTests(unittest.TestCase):
             self.assertTrue(all(item["ok"] for item in result))
         self.assertEqual(self.services._ticket_head.call_count, 4)
 
-    def test_http_wrapper_preserves_success_response_and_public_query_parameters(self):
+    def test_media_tickets_forward_verification_flags_and_preserve_order(self):
         app = FastAPI()
         tickets.register(app, self.services)
-        operation = app.openapi()["paths"]["/v1/library/media-tickets"]["post"]
-        self.assertEqual({parameter["name"] for parameter in operation["parameters"]},
-                         {"authorization", "lifecycle", "fresh_head", "verify_digest"})
-
-        async def scenario():
-            async def receive():
-                await asyncio.Event().wait()
-
-            async def heartbeat():
-                while True:
-                    await asyncio.sleep(0.01)
-
-            tick = asyncio.create_task(heartbeat())
-            try:
-                result = await asyncio.wait_for(tickets._create_mobile_media_tickets_http(
-                    self.request(2), SimpleNamespace(receive=receive), None, None, True, True), 2)
-                self.assertEqual([item["asset_id"] for item in result["items"]], ["0", "1"])
-                self.assertTrue(all(item["ok"] for item in result["items"]))
-                for call in self.services._ticket_head.call_args_list:
-                    self.assertTrue(call.kwargs["fresh_head"])
-                    self.assertTrue(call.kwargs["verify_digest"])
-            finally:
-                tick.cancel()
-                await asyncio.gather(tick, return_exceptions=True)
-
-        asyncio.run(scenario())
+        with TestClient(app) as client:
+            response = client.post("/v1/library/media-tickets",
+                                   params={"fresh_head": True, "verify_digest": True},
+                                   json=self.request(2).model_dump())
+        self.assertEqual(response.status_code, 200, response.text)
+        items = response.json()["items"]
+        self.assertEqual([item["asset_id"] for item in items], ["0", "1"])
+        self.assertTrue(all(item["ok"] for item in items))
+        self.assertEqual(self.services._ticket_head.call_count, 2)
+        for call in self.services._ticket_head.call_args_list:
+            self.assertTrue(call.kwargs["fresh_head"])
+            self.assertTrue(call.kwargs["verify_digest"])
 
     def test_registered_asgi_route_stops_admission_on_disconnect(self):
         async def scenario():

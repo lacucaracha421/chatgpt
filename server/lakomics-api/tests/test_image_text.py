@@ -94,7 +94,7 @@ class CaptureImageTextTests(AssetAuthorityFixture):
             self.assertEqual(json.loads(db.execute("SELECT payload FROM capture_image_text").fetchone()[0]), LINES)
 
 
-class PromotedImageTextTests(test_capture_thumbnail_wake.CaptureThumbnailWakeTests):
+class PromotedImageTextTests(test_capture_thumbnail_wake.CaptureThumbnailFixture):
     def test_promoted_asset_route_flags_and_duplicate_replace(self):
         response = self.create(image_text=LINES)
         self.assertEqual(response.status_code, 200, response.text)
@@ -200,7 +200,7 @@ class ImageTextBulkTests(AssetAuthorityFixture):
         self.assertEqual(changes, expected)
 
 
-class ImageTextLockTests(test_capture_thumbnail_wake.CaptureThumbnailWakeTests):
+class ImageTextLockTests(test_capture_thumbnail_wake.CaptureThumbnailFixture):
     def setUp(self):
         super().setUp()
         with api_app.get_db() as db:

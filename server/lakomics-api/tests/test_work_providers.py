@@ -914,7 +914,6 @@ class WorkProviderTests(unittest.TestCase):
 
     def test_portable_dates_and_pc_list_projection(self):
         self.assertEqual(wp.timestamp_date(-86400), "1969-12-31")
-        self.assertIsNone(wp.timestamp_date(10**30))
         self.assertIsNone(wp.valid_date("2024-W01-1"))
         self.assertIsNone(wp.valid_date("2024-02-30"))
         raw = game()

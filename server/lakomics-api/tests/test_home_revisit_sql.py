@@ -2,6 +2,7 @@
 import json
 import sqlite3
 import unittest
+from contextlib import closing
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -12,7 +13,7 @@ class SharedSelectionSqlTests(unittest.TestCase):
     def test_kst_exact_fallback_leap_day_and_year_boundary(self):
         fixture = ROOT.joinpath("tests/fixtures/home_revisit.json")
         fixture = json.loads(fixture.read_text(encoding="utf-8"))
-        with sqlite3.connect(":memory:") as db:
+        with closing(sqlite3.connect(":memory:")) as db:
             db.execute("CREATE TABLE fixture_assets(id TEXT, collected_at TEXT)")
             db.executemany("INSERT INTO fixture_assets VALUES (?, ?)",
                            [(asset["id"], asset["collected_at"]) for asset in fixture["assets"]])
@@ -22,7 +23,7 @@ class SharedSelectionSqlTests(unittest.TestCase):
                 self.assertEqual([row[0] for row in result], case["ids"], case["day"])
 
     def test_twenty_item_limit_and_stable_id_ties(self):
-        with sqlite3.connect(":memory:") as db:
+        with closing(sqlite3.connect(":memory:")) as db:
             db.execute("CREATE TABLE fixture_assets(id TEXT, collected_at TEXT)")
             db.executemany("INSERT INTO fixture_assets VALUES (?, '2025-10-10T00:00:00Z')",
                            [(f"asset-{index:02}",) for index in reversed(range(25))])

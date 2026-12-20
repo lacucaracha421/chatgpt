@@ -3,6 +3,7 @@ import hashlib
 import conditional
 import sqlite3
 import unittest
+from contextlib import closing
 
 from pydantic import ValidationError
 
@@ -31,7 +32,7 @@ def upload(assets=None, vocabulary=None):
 
 class CreatorFilterTests(unittest.TestCase):
     def test_published_null_suppresses_only_the_legacy_creator_fallback(self):
-        with sqlite3.connect(":memory:") as db:
+        with closing(sqlite3.connect(":memory:")) as db:
             db.executescript(search.DDL + library_artists.DDL)
             db.execute("CREATE TABLE assets(id TEXT PRIMARY KEY, creator_handle TEXT)")
             db.executemany("INSERT INTO assets VALUES(?, 'alice')",

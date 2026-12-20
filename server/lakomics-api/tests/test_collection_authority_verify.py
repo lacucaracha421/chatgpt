@@ -4,6 +4,7 @@ import hashlib
 import json
 import sqlite3
 import unittest
+from contextlib import closing
 from pathlib import Path
 from unittest import mock
 
@@ -600,7 +601,7 @@ class CollectionAuthorityInteropTests(unittest.TestCase):
 
 class CollectionAuthoritySchemaTests(unittest.TestCase):
     def test_verification_temp_schema_preserves_columns_constraints_and_indexes(self):
-        with sqlite3.connect(':memory:') as db:
+        with closing(sqlite3.connect(':memory:')) as db:
             self.addCleanup(db.close)
             db.executescript(ca.DDL)
             db.execute('BEGIN')

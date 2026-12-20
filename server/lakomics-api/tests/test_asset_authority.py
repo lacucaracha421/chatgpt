@@ -223,7 +223,7 @@ class ActivationTests(AssetAuthorityFixture):
         self.assertIn(response.status_code, (401, 403), response.text)
 
 
-class PromotionTests(AssetAuthorityFixture):
+class PromotionFixture(AssetAuthorityFixture):
     """Cloud-first promotion: a Capture becomes a canonical Asset with no PC involved."""
 
     def promote(self, capture_id=CAPTURE, library_id=LIBRARY, **overrides):
@@ -245,6 +245,8 @@ class PromotionTests(AssetAuthorityFixture):
                 db.rollback()
                 raise
 
+
+class PromotionTests(PromotionFixture):
     def test_promotion_creates_one_canonical_asset_without_a_pc(self):
         self.activate()
         asset_id, created = self.promote()
@@ -540,7 +542,7 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class LegacyFenceTests(AssetAuthorityFixture):
+class ReplicationFixture(AssetAuthorityFixture):
     """An old PC replication commit must not resurrect a retired authority Asset."""
 
     def prepare(self, asset_id=ASSET):
@@ -575,6 +577,8 @@ class LegacyFenceTests(AssetAuthorityFixture):
                  "2026-09-19T00:00:00Z", "2026-09-19T00:00:00Z"])
             db.commit()
 
+
+class LegacyFenceTests(ReplicationFixture):
     def test_the_legacy_path_is_unchanged_while_the_domain_is_inactive(self):
         # No activation: the fence must be inert, or this change would break the shipped
         # PC-mediated path for every library that has not adopted authority.
@@ -729,7 +733,7 @@ class LibraryVisibilityTests(AssetAuthorityFixture):
         self.assertNotIn(remaining[0], [item["id"] for item in page["items"]])
 
 
-class ContentIdentityTests(PromotionTests):
+class ContentIdentityTests(PromotionFixture):
     asset_id_for_ticket = "20000000-0000-4000-8000-0000000000tt".replace("tt", "11")
 
     def publish(self, asset_id):
@@ -1656,7 +1660,7 @@ class ActivationSafetyTests(AssetAuthorityFixture):
         self.assertEqual(response.status_code, 409, response.text)
         self.assertEqual(response.json()["detail"]["code"], "incompleteBaseline")
 
-class ReplicationPublicationTests(LegacyFenceTests):
+class ReplicationPublicationTests(ReplicationFixture):
     def test_active_pc_commit_creates_canonical_state_and_change_atomically(self):
         self.activate();self.prepare()
         self.assertEqual(self.commit().status_code,200)

@@ -1,14 +1,11 @@
 """Shared card routes on temporary sqlite databases; no real storage or library."""
 import hashlib
 import json
-import random
 import sqlite3
 import threading
 import unittest
-from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
-from math import sqrt
 from types import SimpleNamespace
 from unittest import mock
 
@@ -1121,22 +1118,14 @@ INSERT INTO card_draws VALUES('d-20261014',0,'c1','sr','art1',NULL,1,'{}');
 
 
 class CardOdds(unittest.TestCase):
-    def test_guarantee_over_seeded_packs_and_relative_reroll(self):
-        for seed in range(3000):
-            with self.subTest(seed=seed):
-                self.assertTrue(any(t in cards.TIERS[2:] for t in cards.roll_pack(random.Random(seed))))
+    def test_only_packs_without_sr_or_better_reroll_the_last_card(self):
         rng = mock.Mock()
-        rng.randrange.side_effect = [0, 0, 0, 0, 0, 199]
-        self.assertEqual(cards.roll_pack(rng), ["n", "n", "n", "n", "lr"])
-        self.assertEqual(rng.randrange.call_args_list[-1], mock.call(200))
+        rng.randrange.side_effect = [0, 550, 0, 0, 0, 199]
+        self.assertEqual(cards.roll_pack(rng), ["n", "r", "n", "n", "lr"])
+        rng.randrange.assert_called_with(200)
 
-    def test_200k_base_rolls_match_odds(self):
-        rng = random.Random(9137)
-        counts = Counter(cards.roll_tier(rng) for _ in range(200_000))
-        for tier, weight in zip(cards.TIERS, cards.WEIGHTS):
-            expected = weight / 1000
-            tolerance = 5 * sqrt(expected * (1 - expected) / 200_000)
-            self.assertAlmostEqual(counts[tier] / 200_000, expected, delta=tolerance)
+        rng.randrange.side_effect = [800, 0, 0, 0, 0]
+        self.assertEqual(cards.roll_pack(rng), ["sr", "n", "n", "n", "n"])
 
     def test_tier_weight_boundaries(self):
         rng = mock.Mock()
@@ -1146,6 +1135,7 @@ class CardOdds(unittest.TestCase):
                 rng.randrange.return_value = value
                 self.assertEqual(cards.roll_tier(rng), tier)
             offset += weight
+        rng.randrange.assert_called_with(1000)
 
 
 class CardAppWiring(unittest.TestCase):

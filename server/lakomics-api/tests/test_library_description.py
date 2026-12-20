@@ -45,6 +45,7 @@ def publish(db, captions=None, names=None):
 class PublicationTests(unittest.TestCase):
     def test_digest_idempotency_revision_and_deletion(self):
         db = database()
+        self.addCleanup(db.close)
         first = publish(db)
         self.assertEqual((first["changed"], first["revision"]), (True, 1))
         self.assertFalse(publish(db)["changed"])
@@ -60,6 +61,7 @@ class PublicationTests(unittest.TestCase):
 
     def test_validation_rejects_bad_batches_before_any_write(self):
         db = database()
+        self.addCleanup(db.close)
         for body in ({"version": 2}, {"version": 1, "extra": 1},
                      {"version": 1, "captions": [{"assetId": "a1", "text": "x"}, {"assetId": "a1", "text": "y"}]},
                      {"version": 1, "captions": [{"assetId": "../x", "text": "x"}]},
@@ -76,6 +78,7 @@ class PublicationTests(unittest.TestCase):
 class SearchTests(unittest.TestCase):
     def setUp(self):
         self.db = database()
+        self.addCleanup(self.db.close)
         publish(self.db)
 
     def ids(self, query, **kwargs):
@@ -115,6 +118,7 @@ class SearchTests(unittest.TestCase):
 
     def test_empty_library_and_empty_query_are_quiet_not_ready(self):
         db = database()
+        self.addCleanup(db.close)
         result = description.search(db, "눈 내리는 겨울")
         self.assertEqual((result["ready"], result["gated"], result["items"]), (False, False, []))
         self.assertEqual(description.search(self.db, "  ")["items"], [])
@@ -122,6 +126,7 @@ class SearchTests(unittest.TestCase):
     def test_limit_and_missing_media_projection(self):
         self.assertEqual(len(self.ids("소녀", limit=1)[1]), 1)
         bare = sqlite3.connect(":memory:")
+        self.addCleanup(bare.close)
         bare.row_factory = sqlite3.Row
         bare.executescript(description.DDL)
         self.assertEqual(description.search(bare, "소녀")["items"], [])

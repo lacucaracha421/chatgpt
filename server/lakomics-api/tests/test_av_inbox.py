@@ -13,7 +13,7 @@ import time
 import unittest
 import uuid
 from datetime import datetime, timedelta, timezone
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from unittest import mock
 
 from fastapi import FastAPI, HTTPException
@@ -151,7 +151,7 @@ class AvJacketChoiceTests(unittest.TestCase):
 
 class AvInboxSignalTests(unittest.TestCase):
     def test_signal_moves_for_intake_status_actions_and_deletion(self):
-        with sqlite3.connect(':memory:') as db:
+        with closing(sqlite3.connect(':memory:')) as db:
             db.row_factory = sqlite3.Row
 
             @contextmanager

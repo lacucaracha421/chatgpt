@@ -19,7 +19,7 @@ REVISION_A = "1" * 64
 ACTIVATION = "/v1/mobile-catalog/bookmark-authority/activate"
 
 
-class CatalogBookmarkAuthorityActivationTests(unittest.TestCase):
+class CatalogBookmarkFixture(unittest.TestCase):
     setUp = base.MobileCatalogApiTests.setUp
     tearDown = base.MobileCatalogApiTests.tearDown
     publish = base.MobileCatalogApiTests.publish
@@ -62,6 +62,8 @@ class CatalogBookmarkAuthorityActivationTests(unittest.TestCase):
             payload = db.execute("SELECT payload FROM mobile_catalog_users WHERE revision=?", [row["user_revision"]]).fetchone()
         return json.loads(payload[0])
 
+
+class CatalogBookmarkAuthorityActivationTests(CatalogBookmarkFixture):
     # --- 1/2. authentication and body shape ---
     def test_activation_requires_authentication(self):
         self.publish()
@@ -309,7 +311,7 @@ class CatalogBookmarkAuthorityActivationTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT change_cursor FROM authority_domains").fetchone()[0], 0)
 
 
-class CatalogBookmarkPublicationRaceTests(CatalogBookmarkAuthorityActivationTests):
+class CatalogBookmarkPublicationRaceTests(CatalogBookmarkFixture):
     """The final authority fence must run inside the commit transaction."""
 
     def current_revision(self):

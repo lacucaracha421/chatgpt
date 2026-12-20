@@ -4,6 +4,7 @@ import copy
 import sqlite3
 import threading
 import unittest
+from contextlib import closing
 from types import SimpleNamespace
 from unittest import mock
 
@@ -66,7 +67,7 @@ class CollectionBatchPlanTests(unittest.TestCase):
                     self.query = sql, parameters
                 return super().execute(sql, parameters)
 
-        with sqlite3.connect(":memory:", factory=Capture) as db:
+        with closing(sqlite3.connect(":memory:", factory=Capture)) as db:
             self.addCleanup(db.close)
             db.executescript("""
                 CREATE TABLE assets(id TEXT PRIMARY KEY,committed INTEGER);

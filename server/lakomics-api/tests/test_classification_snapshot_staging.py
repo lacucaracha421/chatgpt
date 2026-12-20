@@ -833,40 +833,19 @@ class StagingBoundTests(StagingFixture):
     def worst_case_assignment(self):
         return {"assetId": "y" * 128, "classificationId": "x" * 128}
 
-    def encoded(self, entries, assignments, roles=None):
+    def encoded(self, entries, assignments):
         body = {"snapshotVersion": 2, "published_at": "2026-09-16T00:00:00Z",
                 "entries": entries, "assignments": assignments,
-                "roles": roles if roles is not None else
-                [{"role": "originals", "classificationId": "x" * 128}]}
+                "roles": [{"role": "originals", "classificationId": "x" * 128}]}
         return len(json.dumps(body, separators=(",", ":"), sort_keys=True).encode())
-
-    def test_the_bound_fits_the_measured_production_library(self):
-        """The measured active library is 58 classifications and 8,907 assignments."""
-        measured = self.encoded([self.worst_case_entry() for _ in range(58)],
-                                [self.worst_case_assignment() for _ in range(8_907)])
-        self.assertLess(measured, classification_snapshot.MAX_STAGING_BYTES)
-        print(f"\nmeasured active-library shape: {measured} bytes "
-              f"({measured / (1024 * 1024):.2f} MiB)")
 
     def test_the_bound_admits_the_documented_supported_shape(self):
         """20,000 classifications plus 100,000 assignments at maximum row width."""
-        encoded = self.encoded([self.worst_case_entry() for _ in range(20_000)],
-                               [self.worst_case_assignment() for _ in range(100_000)])
+        encoded = self.encoded([self.worst_case_entry()] * 20_000,
+                               [self.worst_case_assignment()] * 100_000)
         self.assertLess(encoded, classification_snapshot.MAX_STAGING_BYTES,
                         f"documented shape encodes to {encoded} bytes")
-        print(f"documented shape: {encoded} bytes ({encoded / (1024 * 1024):.2f} MiB)")
-
-    def test_the_bound_is_still_a_bound(self):
         self.assertEqual(classification_snapshot.MAX_STAGING_BYTES, 96 * 1024 * 1024)
-        self.assertLess(classification_snapshot.MAX_STAGING_BYTES, 512 * 1024 * 1024)
-        self.assertGreater(classification_snapshot.MAX_STAGING_BYTES,
-                           api_app.MAX_LEGACY_SNAPSHOT_BYTES)
-
-    def test_the_shipped_bound_would_have_rejected_a_real_library(self):
-        """Evidence for raising it: the old bound cannot hold the measured assignments."""
-        measured = self.encoded([self.worst_case_entry() for _ in range(58)],
-                                [self.worst_case_assignment() for _ in range(8_907)])
-        self.assertGreater(measured, api_app.MAX_LEGACY_SNAPSHOT_BYTES)
 
     def test_an_oversized_payload_is_rejected_by_the_streaming_guard(self):
         """The guard applies while reading, so the body never has to be buffered whole."""

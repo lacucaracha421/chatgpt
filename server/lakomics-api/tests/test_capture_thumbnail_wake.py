@@ -9,7 +9,7 @@ import classification_authority
 from capture_store import StoredMedia
 
 
-class CaptureThumbnailWakeTests(AssetAuthorityFixture):
+class CaptureThumbnailFixture(AssetAuthorityFixture):
     def setUp(self):
         super().setUp()
         self.activate()
@@ -40,6 +40,8 @@ class CaptureThumbnailWakeTests(AssetAuthorityFixture):
     def create(self, **changes):
         return self.client.post("/v1/captures", headers=self.admin, json={**self.capture, **changes})
 
+
+class CaptureThumbnailWakeTests(CaptureThumbnailFixture):
     def test_wake_observes_committed_capture_asset_and_job_on_another_connection(self):
         def observe_commit():
             with api_app.get_db() as db:
