@@ -794,6 +794,36 @@ pub(super) fn attach(app: &Trial, library: Rc<Library>, references: crate::galle
         ui.invoke_ask("register".into());
     });
     let (weak, state) = (app.as_weak(), shared.clone());
+    let (view, draft) = (app.as_weak(), shared.clone());
+    ui.on_compose(move |selected| {
+        let app = view.unwrap();
+        let hub = app.global::<SeriesHub>();
+        if !hub.get_editable()
+            || hub.get_saving()
+            || app.get_loading()
+            || app.get_series_loading()
+            || app.get_private_mode()
+        {
+            return;
+        }
+        let ids = if selected {
+            if hub.get_dialog() != "selection" || draft.borrow().selection.is_empty() {
+                return;
+            }
+            draft.borrow().selection.clone()
+        } else {
+            vec![]
+        };
+        hub.invoke_close();
+        crate::promotion::create(
+            &app,
+            app.get_series_id().to_string(),
+            hub.get_selected_group().to_string(),
+            ids,
+            String::new(),
+            String::new(),
+        );
+    });
     app.on_series_selection(move |indices| {
         let app = weak.unwrap();
         let ui = app.global::<SeriesHub>();

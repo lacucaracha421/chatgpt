@@ -370,33 +370,26 @@ pub(super) fn submit(app: &Trial, db: &Library, state: Shared) {
     if ui.get_safe_blocked() || app.get_safe_only() {
         return;
     }
-    let create = ui.get_character_stage() == "create";
-    let mut data = json!({"assetIds":p.ids});
-    let mut new_child = None;
-    let op = if create {
-        let name = ui.get_query().trim().to_string();
-        if name.is_empty() || c.create_id.is_empty() {
+    if ui.get_character_stage() == "create" {
+        let child = ui.get_child_name().trim().to_owned();
+        let series = if !c.container || !child.is_empty() {
+            c.create_id.clone()
+        } else if let Some(i) = c.child {
+            c.children[i].0.clone()
+        } else {
+            ui.set_problem("하위 시리즈 선택 또는 새 이름 입력".into());
             return;
-        }
-        let mut id = c.create_id.clone();
-        if c.container {
-            let child = ui.get_child_name().trim().to_owned();
-            if !child.is_empty() {
-                new_child = Some((id.clone(), c.create_name.clone(), child));
-            } else if let Some(i) = c.child {
-                id = c.children[i].0.clone();
-            } else {
-                ui.set_problem("하위 시리즈 선택 또는 새 이름 입력".into());
-                return;
-            }
-        }
-        data["seriesId"] = id.into();
-        data["displayName"] = name.into();
-        if !c.group.is_empty() {
-            data["groupId"] = c.group.clone().into();
-        }
-        "create"
-    } else if ui.get_op() == "character-remove" {
+        };
+        let group = c.group.clone();
+        let ids = p.ids.clone();
+        let name = ui.get_query();
+        drop(p);
+        dismiss(app, &state);
+        crate::promotion::create(app, series, group, ids, name.to_string(), child);
+        return;
+    }
+    let mut data = json!({"assetIds":p.ids});
+    let op = if ui.get_op() == "character-remove" {
         if c.source.is_null() {
             return;
         }
@@ -426,7 +419,6 @@ pub(super) fn submit(app: &Trial, db: &Library, state: Shared) {
     };
     let count = p.ids.len();
     let generation = p.generation;
-    let same = !c.series.is_empty();
     let recent = p
         .chosen
         .iter()
@@ -442,15 +434,6 @@ pub(super) fn submit(app: &Trial, db: &Library, state: Shared) {
     db.write(
         app,
         move |editor| {
-            #[cfg(feature = "home-account")]
-            if let Some((parent, expected, child)) = new_child {
-                data["seriesId"] = editor
-                    .inner
-                    .create_child_series(&parent, &expected, &child)?
-                    .into();
-            }
-            #[cfg(not(feature = "home-account"))]
-            let _ = new_child;
             if op == "assign" {
                 let targets = data["targets"].as_array_mut().ok_or(STALE)?;
                 for row in targets {
@@ -475,19 +458,16 @@ pub(super) fn submit(app: &Trial, db: &Library, state: Shared) {
             }
             ui.set_saving(false);
             ui.set_busy(false);
-            let result = match result {
-                Ok(v) => v,
-                Err(msg) => {
-                    ui.set_confirming(false);
-                    if app.get_private_mode() {
-                        dismiss(&app, &state);
-                    } else {
-                        ui.set_problem(msg.into());
-                    }
-                    return;
+            if let Err(msg) = result {
+                ui.set_confirming(false);
+                if app.get_private_mode() {
+                    dismiss(&app, &state);
+                } else {
+                    ui.set_problem(msg.into());
                 }
-            };
-            if !recent.is_empty() && !create {
+                return;
+            }
+            if !recent.is_empty() {
                 let mut ids = recent;
                 for id in ui.get_recent().iter() {
                     if !ids.contains(&id) {
@@ -508,14 +488,8 @@ pub(super) fn submit(app: &Trial, db: &Library, state: Shared) {
             if app.get_current() >= 0 {
                 app.invoke_close_viewer();
             }
-            if create && same {
-                app.global::<SeriesHub>()
-                    .invoke_show_character(text(&result, "id").into());
-            } else {
-                app.invoke_reload_assets();
-            }
+            app.invoke_reload_assets();
             let msg = match op {
-                "create" => "선택한 이미지로 캐릭터 생성 완료".into(),
                 "remove" => format!("이미지 {count}장 연결 해제 완료"),
                 _ => format!("이미지 {count}장에 캐릭터 지정 완료"),
             };
@@ -625,6 +599,11 @@ pub(super) fn attach(app: &Trial, state: Shared, db: Rc<Library>) {
             "create" if ui.get_can_create() => {
                 p.chosen.clear();
                 ui.set_character_stage("create".into());
+                if !p.characters.container {
+                    drop(p);
+                    ui.invoke_submit();
+                    return;
+                }
                 ui.set_choice(Default::default());
                 ui.set_checked(Default::default());
                 ui.set_context(

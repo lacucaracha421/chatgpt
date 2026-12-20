@@ -1315,7 +1315,7 @@ export component Trial inherits Window {
             }
             return;
         }
-        if Promotion.open {if Promotion.picking {Promotion.picking=false;} else if !Promotion.saving {Promotion.close(); keys.focus();} return;}
+        if Promotion.open {Promotion.back(); if !Promotion.open {keys.focus();} return;}
         if Discovery.open {
             if Discovery.zoom || Discovery.picker != "" {Discovery.run("back",0);}
             else if !Discovery.saving {Discovery.close();keys.focus();}

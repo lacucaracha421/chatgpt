@@ -89,6 +89,7 @@ export global SeriesHub {
     callback extras-scope(string);
     callback arrived();
     callback promote([int]);
+    callback compose(bool);
     callback show-character(string);
     callback select(string,string);
     callback back();
@@ -235,7 +236,7 @@ export component SeriesMenu inherits Rectangle {
     function choose(i:int) {
         let create = add;
         dismiss();
-        if create {SeriesHub.ask(i==0 ? "create" : "group-create");}
+        if create {if i==0 {SeriesHub.compose(false);} else {SeriesHub.ask("group-create");}}
         else if i==0 {SeriesHub.select("unclassified","");}
         else if i==1 {Organizer.open("confirm",SeriesHub.series-key);}
         else {
@@ -912,6 +913,7 @@ export component SeriesDialog inherits Rectangle {
                 trigger=>{
                     if item.op == "include" || item.op == "exclude" {root.send(item.op,"","");}
                     else if item.op == "hero" {root.send("hero","","selected");}
+                    else if item.op == "manual" {SeriesHub.compose(true);}
                     else {SeriesHub.ask(item.op);}
                 }
                 shortcut(e)=>{root.handle(e)}

@@ -194,7 +194,7 @@ export component AssetDialog inherits Rectangle {
     private property <length> scroll;
     private property <bool> picking-character: AssetActions.characters && AssetActions.picking && !AssetActions.creating;
     private property <bool> can-save: !AssetActions.busy && (!AssetActions.characters || !AssetActions.safe-blocked) &&
-        (AssetActions.creating ? AssetActions.query!="" : !AssetActions.picking || AssetActions.choice != "");
+        (AssetActions.creating || !AssetActions.picking || AssetActions.choice != "");
     private property <int> first: floor(scroll/34px);
     private property <int> stop: min(rows, first + ceil(list.height/34px) + 1);
     private property <bool> scoped: picking-character && AssetActions.scope!="";
@@ -347,7 +347,7 @@ export component AssetDialog inherits Rectangle {
         Action {x:parent.width - 238px; y:parent.height - 52px; width:80px; height:34px;
             label:"취소"; enabled:!AssetActions.saving; trigger => {AssetActions.cancel();} shortcut(e) => {root.handle(e)}}
         Action {x:parent.width - 150px; y:parent.height - 52px; width:130px; height:34px;
-            label:save-progress.shown && AssetActions.saving ? "저장 중…" : AssetActions.confirming ? "이동 확인" : AssetActions.heading; active:true; enabled:root.can-save;
+            label:save-progress.shown && AssetActions.saving ? "저장 중…" : AssetActions.creating ? "다음" : AssetActions.confirming ? "이동 확인" : AssetActions.heading; active:true; enabled:root.can-save;
             trigger => {AssetActions.submit();} shortcut(e) => {root.handle(e)}}
     }
 }

@@ -1344,8 +1344,21 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     select();
     assert_eq!(hub.get_selection_count(), 1);
     capture(app, &folder.join("series-selection.jpg"));
-    hub.invoke_ask("manual".into());
-    save(app, "manual", "", "하늘").await;
+    let promo = app.global::<super::Promotion>();
+    hub.invoke_compose(true);
+    wait_for(app, "creation selection", || !promo.get_busy()).await;
+    assert!(promo.get_ready(), "{}", promo.get_problem());
+    assert_eq!(promo.get_count(), 1);
+    promo.set_name("하늘".into());
+    promo.invoke_run("clear".into(), -1);
+    promo.invoke_run("submit".into(), -1);
+    wait_for(app, "save manual character", || !promo.get_busy()).await;
+    assert!(promo.get_done(), "{}", promo.get_problem());
+    promo.invoke_close();
+    wait_for(app, "reload manual character", || {
+        !app.get_loading() && !app.get_series_loading() && app.get_folders_ready()
+    })
+    .await;
     wait_for(app, "character thumbnail", || {
         hub.get_cards()
             .iter()
@@ -1782,7 +1795,6 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     assert_eq!(hub.get_current().kind, "extras");
     assert_eq!(app.get_total(), 1);
     hub.invoke_promote(rows());
-    let promo = app.global::<super::Promotion>();
     wait_for(app, "promotion", || !promo.get_busy()).await;
     assert!(promo.get_ready(), "{}", promo.get_problem());
     promo.set_name("새별".into());
@@ -1825,9 +1837,15 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     assert!(actions.get_can_create(), "{}", actions.get_problem());
     capture(app, &folder.join("character-picker.jpg"));
     actions.invoke_character_command("create".into(), -1);
-    actions.set_query("여울".into());
+    wait_for(app, "picker draft", || !promo.get_busy()).await;
+    assert!(promo.get_ready(), "{}", promo.get_problem());
+    promo.set_name("여울".into());
+    promo.invoke_run("clear".into(), -1);
     capture(app, &folder.join("character-create.jpg"));
-    actions.invoke_submit();
+    promo.invoke_run("submit".into(), -1);
+    wait_for(app, "save from picker", || !promo.get_busy()).await;
+    assert!(promo.get_done(), "{}", promo.get_problem());
+    promo.invoke_run("visit".into(), -1);
     wait_for(app, "create from picker", || {
         !actions.get_busy() && !app.get_loading() && !app.get_series_loading()
     })
@@ -1914,7 +1932,106 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     );
     assert_eq!(app.get_folder_id(), app.get_series_id());
     assert!(hub.get_editable());
+    creation_check(app, folder).await;
     println!(
         "Series creation, groups, references, exclusions, judgment history and discovery passed"
     );
+}
+
+#[cfg(feature = "home-account")]
+async fn creation_check(app: &Trial, folder: &std::path::Path) {
+    use app_lib::library::{
+        models::{
+            ImportSource, IngestMediaRequest, IngestOutcome, SimilarityDecision,
+            SimilarityDecisionRequest,
+        },
+        Library,
+    };
+    let root = folder.join("asset-edits");
+    let fixture = Library::open(&root).unwrap();
+    for n in 0..12u8 {
+        let path = root.join(format!("portrait-{n}.png"));
+        image::RgbImage::from_fn(180, 240, |x, y| {
+            let c = if (x as i32 - 90).pow(2) + (y as i32 - 90).pow(2) < 1500
+                || (x as i32 - 90).pow(2) + (y as i32 - 228).pow(2) < 7400
+            {
+                88
+            } else {
+                0
+            };
+            image::Rgb([40 + n * 10 + c, 50 + y as u8 / 3 + c, 140 - n * 6 + c])
+        })
+        .save(&path)
+        .unwrap();
+        let outcome = fixture
+            .ingest_media(IngestMediaRequest {
+                source_path: path,
+                classification_id: Some(app.get_series_id().to_string()),
+                source_url: None,
+                collected_at: None,
+                replace_duplicate_metadata: false,
+                source_published_at: None,
+                creator_name: None,
+                creator_handle: None,
+                creator_url: None,
+                import_source: ImportSource::Direct,
+                import_batch_id: "b6bf2bf7-181e-4455-a5bf-02bdd1116e03".into(),
+            })
+            .unwrap();
+        // The synthetic portraits deliberately share a silhouette.
+        if let IngestOutcome::ReviewPending { review_id } = outcome {
+            fixture
+                .decide_similarity_review(SimilarityDecisionRequest {
+                    review_id,
+                    decision: SimilarityDecision::KeepBoth,
+                })
+                .unwrap();
+        }
+    }
+    drop(fixture);
+    let promo = app.global::<super::Promotion>();
+    app.global::<super::SeriesHub>().invoke_compose(false);
+    wait_for(app, "empty draft", || !promo.get_busy()).await;
+    assert!(promo.get_ready(), "{}", promo.get_problem());
+    promo.set_name("세라".into());
+    promo.invoke_run("images".into(), -1);
+    wait_for(app, "add images", || !promo.get_busy()).await;
+    assert_eq!(promo.get_pool().row_count(), 12, "{}", promo.get_problem());
+    for i in 0..12 {
+        promo.invoke_run("choose".into(), i);
+    }
+    promo.invoke_run("append".into(), -1);
+    wait_for(app, "connected images", || !promo.get_busy()).await;
+    assert_eq!(promo.get_reference_count(), 8, "{}", promo.get_problem());
+    wait_for(app, "draft thumbnails", || {
+        promo.get_tiles().iter().all(|t| t.photo.size().width > 0)
+    })
+    .await;
+    promo.set_group_input("주인공".into());
+    promo.invoke_run("new-group".into(), -1);
+    capture(app, &folder.join("character-recommendation.jpg"));
+    promo.invoke_run("zoom".into(), 1);
+    capture(app, &folder.join("character-zoom.jpg"));
+    promo.invoke_run("cover".into(), 1);
+    promo.invoke_back();
+    promo.invoke_run("clear".into(), -1);
+    for i in 2..7 {
+        promo.invoke_run("reference".into(), i);
+    }
+    assert!(promo.get_enough());
+    promo.invoke_run("auto-refresh".into(), -1);
+    promo.invoke_run("reference".into(), 6);
+    assert!(!promo.get_enough() && !promo.get_auto_refresh());
+    promo.invoke_run("reference".into(), 6);
+    promo.invoke_run("submit".into(), -1);
+    wait_for(app, "save five references", || !promo.get_busy()).await;
+    assert!(promo.get_done(), "{}", promo.get_problem());
+    assert_eq!((promo.get_moved(), promo.get_reference_count()), (12, 5));
+    assert!(promo.get_recognition());
+    capture(app, &folder.join("character-created.jpg"));
+    promo.invoke_close();
+    wait_for(app, "saved draft", || {
+        !app.get_loading() && !app.get_series_loading()
+    })
+    .await;
 }
