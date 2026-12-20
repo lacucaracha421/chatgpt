@@ -739,7 +739,25 @@ pub fn run(app: &Trial, folder: PathBuf) {
             });
             delay(50).await;
             capture(app, &folder.join("av-profile-scrolled.jpg"));
-            av.set_solo(true);
+            assert!(av.get_portrait_source().contains("예시 작가") && av.get_portrait_source().contains("CC BY 4.0"));
+            assert_eq!(av.get_portrait_link(),"https://example.org/photo");
+            av.invoke_act("url".into(),av.get_portrait_link());
+            assert!(av.get_error().is_empty());
+            av.invoke_act("photos".into(),"".into());
+            assert_eq!(av.get_modal(),"photos");
+            capture(app,&folder.join("av-attribution.jpg"));
+            av.invoke_back();
+            assert!(av.get_modal().is_empty());
+            assert_eq!(av.get_films().row_data(0).unwrap().id,"sample-film-1");
+            av.set_oldest(true);
+            av.invoke_filter();
+            assert_eq!(av.get_films().row_data(0).unwrap().id,"sample-film-2");
+            av.set_cast_filter(2);
+            av.invoke_filter();
+            assert_eq!(av.get_films().row_count(),1);
+            assert_eq!(av.get_films().row_data(0).unwrap().id,"sample-film-2");
+            capture(app,&folder.join("av-joint.jpg"));
+            av.set_cast_filter(1);
             av.invoke_filter();
             assert_eq!(av.get_films().row_count(), 1);
             click(app, 600., 210., Left);
@@ -794,6 +812,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
                 !av.get_shown()
                     && av.get_people().row_count() == 0
                     && av.get_profile().id.is_empty()
+                    && av.get_portrait_link().is_empty() && av.get_portrait_source().is_empty()
             );
             key(Key::F8);
             app.set_allow_asset_edit(previous.1);

@@ -511,6 +511,10 @@ New credits are for performers only, matching the Tauri panel.
 On the AV detail panel, copy the product code beside its value. Expand
 관련 작품 for the same series, label and cast. Back returns from a linked
 work to the previous one even when shelf filters exclude the target.
+The performer page filters solo or joint appearances and orders works
+by release date independently of the people index. The portrait and
+its picker identify the selected source, including the Commons credit
+and license when supplied. 원본 opens a validated HTTP(S) source.
 
 Open 내 기록 in an existing work to update the play, viewing or collecting
 status. A game can also record its owned device separately from the release

@@ -46,7 +46,10 @@ export global Av {
     in-out property <bool> editable;
     in-out property <bool> mergeable;
     in-out property <bool> links;
-    in-out property <bool> solo;
+    in-out property <int> cast-filter;
+    in-out property <bool> oldest;
+    in-out property <string> portrait-source;
+    in-out property <string> portrait-link;
     in-out property <bool> busy;
     in-out property <string> error;
     in-out property <string> query;
@@ -196,6 +199,20 @@ component ProfilePhoto inherits Rectangle {
     }
 }
 
+component PortraitCredit inherits Rectangle {
+    height:Av.portrait-source=="" ? 0px : max(32px,line.preferred-height + 8px);
+    line := Text {
+        x:2px;width:parent.width - (Av.portrait-link!="" ? 76px : 4px);height:parent.height;
+        wrap:char-wrap;vertical-alignment:center;font-size:Graphite.meta;color:Graphite.muted;
+        text:Av.portrait-source;
+    }
+    if Av.portrait-link!="": Action {
+        x:parent.width - 70px;width:70px;height:30px;label:"원본";enabled:!Av.busy;
+        icon:"M9 2H14V7 M14 2L7 9 M6 3H2V14H13V10";
+        trigger=>{Av.act("url",Av.portrait-link);}
+    }
+}
+
 component SidePanel inherits Rectangle {
     in property <bool> writable;
     background:Graphite.panel; clip:true;
@@ -212,6 +229,7 @@ component SidePanel inherits Rectangle {
                 photo:Av.profile.art; writable:root.writable;
                 available:root.width - 36px; max-size:min(root.height * 0.51,(root.width - 36px)*1.55);
             }
+            if Av.portrait-source!="": PortraitCredit {}
             Rectangle {
                 height:Av.profile.sub=="" ? 48px : 66px;
                 Name {
@@ -342,9 +360,12 @@ component Editor inherits Rectangle {
             value <=> Av.draft; hint:"배우 메모";multi:true;
         }
         if root.photo: PhotoCrop {x:20px;y:54px;width:parent.width - 40px;height:parent.height - 188px;}
+        attribution := PortraitCredit {
+            x:20px;y:50px;width:parent.width - 40px;visible:Av.modal=="photos";
+        }
         if root.fields || root.list: Rectangle {
             property <length> current: self.scroll;
-            x:16px;y:56px;width:parent.width - 32px;height:parent.height - 156px;clip:true;
+            x:16px;y:56px + (attribution.visible ? attribution.height : 0px);width:parent.width - 32px;height:parent.height - self.y - 100px;clip:true;
             private property <length> limit:max(0px,(root.fields ? Av.fields.length*42px : Av.options.length*48px) - self.height);
             private property <length> scroll;
             changed limit=>{scroll=0px;}
@@ -442,20 +463,33 @@ export component PerformerView inherits FocusScope {
         side := SidePanel { x:0px; width:clamp(parent.width * 0.29,282px,346px); writable:root.writable; }
         Rectangle {
             x:side.width; width:parent.width - self.x;
+            private property <bool> narrow:self.width<644px;
+            private property <length> button-y:narrow ? 58px : 14px;
             Name {
-                x:22px; y:Av.stats=="" || Av.solo ? 14px : 8px; height:Av.stats=="" || Av.solo ? 34px : 24px;
-                width:parent.width - 224px;
-                text:Av.solo ? "단독 출연 " + Av.films.length + "편  /  전체 " + Av.total + "편" : "보유 작품  " + Av.total + "편";
+                x:22px; y:Av.stats=="" || Av.cast-filter!=0 ? 14px : 8px;
+                height:Av.stats=="" || Av.cast-filter!=0 ? 34px : 24px;
+                width:parent.width - (parent.narrow ? 44px : 420px);
+                text:Av.cast-filter==0 ? "보유 작품  " + Av.total + "편"
+                    : (Av.cast-filter==1 ? "단독 출연 " : "공동 출연 ") + Av.films.length + "편  /  전체 " + Av.total + "편";
             }
-            if Av.stats!="" && !Av.solo: Caption {
-                x:22px; y:33px; height:21px; width:parent.width - 224px;
+            if Av.stats!="" && Av.cast-filter==0: Caption {
+                x:22px; y:33px; height:21px; width:parent.width - (parent.narrow ? 44px : 420px);
                 text:Av.stats; font-size:Graphite.meta;
             }
-            Action {x:parent.width - 198px;y:14px;height:34px;width:96px;label:"단독 출연";active:Av.solo;
-                trigger=>{Av.solo=!Av.solo;Av.filter();films.reset();}}
-            for name[i] in ["−","+"]: Action {x:parent.width - 92px + i*36px;y:14px;height:34px;width:34px;label:name;
+            HorizontalLayout {
+                x:parent.width - 394px;y:parent.button-y;width:294px;height:34px;spacing:3px;
+                for name[i] in ["전체","단독","공동 출연"]: Action {
+                    label:name;active:Av.cast-filter==i;checkable:true;width:i==2 ? 82px : 54px;
+                    trigger=>{Av.cast-filter=i;Av.filter();films.reset();}
+                }
+                Action {label:Av.oldest ? "오래된순" : "최신순";
+                    icon:Av.oldest ? "M8 14V2 M3 7L8 2L13 7" : "M8 2V14 M3 9L8 14L13 9";
+                    trigger=>{Av.oldest=!Av.oldest;Av.filter();films.reset();}}
+            }
+            for name[i] in ["−","+"]: Action {x:parent.width - 92px + i*36px;y:parent.button-y;height:34px;width:34px;label:name;
                 trigger=>{root.density=clamp(root.density + (i==0 ? 1 : -1),5,12);}}
-            films := Cards {y:64px;height:parent.height - self.y;items:Av.films;films:true;density:root.density;}
+            films := Cards {y:parent.button-y + 50px;height:parent.height - self.y;items:Av.films;films:true;density:root.density;}
+            if Av.films.length==0 && !Av.busy: Caption {x:22px;y:films.y + 22px;height:30px;text:"조건에 맞는 작품 없음";}
         }
     }
     if Av.modal=="" && (progress.shown || Av.error!=""): Rectangle {

@@ -207,6 +207,9 @@ fn sample(id: &str) -> Data {
         data.page = json!({"person":people[a],"state":{"profileFieldsSupported":true,"mergeSupported":true},"coPerformers":[{"id":people[1-a]["id"],"count":1}],
             "works":[{"collectionId":format!("sample-film-{}",1+2*a),"productCode":if a==0{"TEST-001"}else{"TEST-003"},"releaseDate":"2026-01-05","solo":true},{"collectionId":"sample-film-2","productCode":"TEST-002","releaseDate":"2025-08-04","solo":false}],
             "stats":{"workCount":2,"firstRelease":"2025-08-04","lastRelease":"2026-01-05"},"labels":[{"name":"스튜디오","count":2}]});
+        if a == 0 {
+            data.page["person"]["portrait"] = json!({"kind":"commons","author":"예시 작가","license":"CC BY 4.0","sourceUrl":"https://example.org/photo"});
+        }
     }
     data
 }
@@ -409,10 +412,24 @@ impl State {
                 .filter_map(|id| self.people.get(id).map(|p| p.row.clone()))
                 .collect(),
         ));
+        let mut works = list(&self.page["works"])
+            .iter()
+            .filter(|w| match av.get_cast_filter() {
+                1 => w["solo"] == true,
+                2 => w["solo"] != true,
+                _ => true,
+            })
+            .collect::<Vec<_>>();
+        let oldest = av.get_oldest();
+        works.sort_by(|a, b| {
+            let (a, b) = (text(&a["releaseDate"]), text(&b["releaseDate"]));
+            a.is_empty()
+                .cmp(&b.is_empty())
+                .then_with(|| if oldest { a.cmp(b) } else { b.cmp(a) })
+        });
         av.set_films(rows(
-            list(&self.page["works"])
-                .iter()
-                .filter(|w| !av.get_solo() || w["solo"] == true)
+            works
+                .into_iter()
                 .map(|w| {
                     let id = text(&w["collectionId"]);
                     let code = text(&w["productCode"]);
@@ -460,6 +477,9 @@ impl State {
         if let Some(pixels) = portrait {
             row.art = Image::from_rgba8(pixels);
         }
+        let (credit, url) = attribution(&p["portrait"]);
+        av.set_portrait_source(credit.into());
+        av.set_portrait_link(url.into());
         av.set_facts(rows(profile_facts(profile, &row)));
         av.set_links(!list(&profile["urls"]).is_empty());
         av.set_profile(row);
@@ -827,16 +847,19 @@ impl Hub {
                 return Ok(());
             }
             "url" => {
-                let url = url::Url::parse(&arg).map_err(|_| "주소 확인 필요")?;
-                if !matches!(url.scheme(), "http" | "https")
-                    || !url.username().is_empty()
-                    || url.password().is_some()
-                {
-                    return Err("열 수 없는 주소");
-                }
+                let url = safe_link(&arg).ok_or("열 수 없는 주소")?;
                 if self.root.is_some() {
+                    let weak = self.app.clone();
+                    let person = av.get_person().to_string();
                     std::thread::spawn(move || {
-                        let _ = webbrowser::open(url.as_str());
+                        if webbrowser::open(url.as_str()).is_err() {
+                            let _ = weak.upgrade_in_event_loop(move |app| {
+                                let av = app.global::<Av>();
+                                if !app.get_private_mode() && av.get_person() == person.as_str() {
+                                    av.set_error("원본 링크 열기 실패".into());
+                                }
+                            });
+                        }
                     });
                 }
                 return Ok(());
@@ -947,6 +970,42 @@ impl Hub {
     }
 }
 
+fn safe_link(raw: &str) -> Option<url::Url> {
+    let value = url::Url::parse(raw).ok()?;
+    (matches!(value.scheme(), "http" | "https")
+        && value.host_str().is_some()
+        && value.username().is_empty()
+        && value.password().is_none())
+    .then_some(value)
+}
+
+fn attribution(photo: &Value) -> (String, String) {
+    let source = match text(&photo["kind"]) {
+        "crop" => return ("표지에서 자름".into(), String::new()),
+        "commons" => {
+            let value = |key: &str, fallback: &str| {
+                let s = text(&photo[key]);
+                if s.is_empty() {
+                    fallback.to_owned()
+                } else {
+                    s.to_owned()
+                }
+            };
+            format!(
+                "Wikimedia Commons  ·  {}  ·  {}",
+                value("author", "저작자 미상"),
+                value("license", "라이선스 미상")
+            )
+        }
+        "stashdb" => "StashDB".to_owned(),
+        _ => return Default::default(),
+    };
+    let link = safe_link(text(&photo["sourceUrl"]))
+        .map(|url| url.to_string())
+        .unwrap_or_default();
+    (source, link)
+}
+
 fn close_page(av: &Av) {
     av.set_person(Default::default());
     av.set_profile(Default::default());
@@ -968,7 +1027,10 @@ fn close_page(av: &Av) {
     av.set_notice(Default::default());
     av.set_error(Default::default());
     av.set_preview(Default::default());
-    av.set_solo(false);
+    av.set_cast_filter(0);
+    av.set_oldest(false);
+    av.set_portrait_source(Default::default());
+    av.set_portrait_link(Default::default());
 }
 pub fn attach(
     app: &Trial,
