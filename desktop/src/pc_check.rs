@@ -704,6 +704,12 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
 
     // A cached translation belongs only to the displayed original, never its neighbor.
     let translated = app.global::<super::AssetActions>().invoke_asset_id(0);
+    db.execute_batch("INSERT OR IGNORE INTO auto_tag_vocabulary(tag,category) VALUES ('sky','general'),('cloud','general')").unwrap();
+    db.execute(
+        "INSERT INTO asset_auto_tags(asset_id,tag,score) VALUES (?1,'sky',0.93)",
+        [translated.as_str()],
+    )
+    .unwrap();
     db.execute(
         "INSERT INTO asset_image_text(asset_id,payload,digest,updated_at) VALUES(?1,?2,'fixture','2026-10-31')",
         rusqlite::params![translated.as_str(),r#"[{"original":"hello","korean":"안녕","box":{"x0":60,"y0":120,"x1":300,"y1":220}}]"#],
@@ -773,6 +779,55 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
         app.get_creator_fields().row_data(2).unwrap(),
         "https://example.org/artist"
     );
+    // The same image can have a prediction and a manual addition. Undo must
+    // restore their respective sources, including after a fresh tag import.
+    assert!(app.get_tags().iter().any(|row| row.key == "sky"));
+    let tags = |op: &str, key: &str| editor.invoke_tag_action(op.into(), key.into());
+    tags("open", "");
+    wait_for(app, "tag vocabulary", || !editor.get_tag_busy()).await;
+    assert!(editor.get_tag_open(), "{}", editor.get_tag_message());
+    delay(80).await;
+    commit(app, "구름");
+    wait_for(app, "unused Korean tag", || {
+        editor.get_tag_results().iter().any(|t| t.key == "cloud")
+    })
+    .await;
+    capture(app, &folder.join("tag-add.jpg"));
+    press(app, Key::Return);
+    wait_for(app, "manual tag", || {
+        !editor.get_tag_busy() && app.get_tags().iter().any(|t| t.key == "cloud")
+    })
+    .await;
+    for tag in ["cloud", "sky"] {
+        tags("remove", tag);
+        wait_for(app, "removed tag", || {
+            editor.get_tag_undo() && !app.get_tags().iter().any(|t| t.key == tag)
+        })
+        .await;
+        if tag == "sky" {
+            capture(app, &folder.join("tag-undo.jpg"));
+            editor.set_tag_query("SKY".into());
+            tags("search", "");
+            assert_eq!(editor.get_tag_results().row_data(0).unwrap().key, "sky");
+        }
+        tags("undo", "");
+        wait_for(app, "restore tag", || {
+            !editor.get_tag_busy() && app.get_tags().iter().any(|t| t.key == tag)
+        })
+        .await;
+    }
+    assert_eq!(
+        db.query_row(
+            "SELECT group_concat(tag||':'||state) FROM asset_auto_tag_edits WHERE asset_id=?1",
+            [translated.as_str()],
+            |row| row.get::<_, String>(0)
+        )
+        .unwrap(),
+        "cloud:added"
+    );
+    tags("close", "");
+    println!("Korean and English tags, first use and both undo sources passed");
+
     // The catalog can cache a suggestion before this asset has an artist.
     // Use a real known creator as the reference, then verify the explicit assignment.
     let cache = root.join(".cache/artist-style");
@@ -1775,8 +1830,10 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     capture(app, &folder.join("series-group.jpg"));
     // One new photo, two possible identities. Switching the selected person
     // and holding the whole photo must leave both decisions pending.
-    let photo: String = review_db.query_row(
-        "SELECT id FROM assets a WHERE status='normal' AND media_kind='image'
+    let photo: String = review_db
+        .query_row(
+            "SELECT id FROM assets a WHERE status='normal' AND media_kind='image'
+         AND a.import_source IS NOT 'favorite_cover'
          AND NOT EXISTS(SELECT 1 FROM asset_classifications c WHERE c.asset_id=a.id)
          AND NOT EXISTS(SELECT 1 FROM character_decisions d WHERE d.source_asset_id=a.id)
          ORDER BY id LIMIT 1", [], |r| r.get(0)).unwrap();

@@ -499,6 +499,8 @@ pub mod releases;
 pub mod works;
 pub use post::siblings;
 mod tags;
+#[cfg(feature = "home-account")]
+pub(crate) use tags::editing_vocabulary;
 pub use tags::{tags, vocabulary, Tag};
 mod facts;
 pub use facts::{facts, Facts};

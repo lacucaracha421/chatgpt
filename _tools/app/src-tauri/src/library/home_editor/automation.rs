@@ -10,6 +10,34 @@ const MODEL: &str = "이 PC의 캐릭터 인식 환경 확인 필요";
 const READ: &str = "캐릭터 인식 상태 불러오기 실패";
 
 impl MemoEditor {
+    /// Removing a manual tag and removing a prediction need different undo operations.
+    pub fn pc_edit_auto_tag(&self, asset: &str, tag: &str, op: &str) -> Result<bool> {
+        use crate::library::auto_tags::{AutoTagEdit, AutoTagSource};
+        let mut manual = false;
+        let edit = match op {
+            "add" => AutoTagEdit::Add,
+            "remove" => {
+                let tags = self
+                    .0
+                    .asset_auto_tags(asset)
+                    .map_err(|_| "자동 태그 조회 실패")?;
+                let row = tags
+                    .tags
+                    .iter()
+                    .find(|item| item.tag == tag)
+                    .ok_or("태그 변경됨 · 다시 확인 필요")?;
+                manual = row.source == AutoTagSource::Added;
+                AutoTagEdit::Remove
+            }
+            "reset" => AutoTagEdit::Reset,
+            _ => return Err("지원하지 않는 태그 작업"),
+        };
+        self.0
+            .edit_asset_auto_tag(asset, tag, edit)
+            .map_err(|_| "자동 태그 저장 실패")?;
+        Ok(manual)
+    }
+
     pub fn automation(&self, op: &str, value: &str) -> Result<Value> {
         if self.0.machine_settings_path().is_none() {
             if let Some(path) = super::machine_settings() {

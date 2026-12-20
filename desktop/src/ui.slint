@@ -100,7 +100,7 @@ export component Trial inherits Window {
     in property <bool> can-play-drop;
     in-out property <bool> drop-video;
     callback play-drop-video(string);
-    out property <bool> can-drop: !WorkEdit.opened && cleanup-page == 0 && !settings-open && !server-panel && !more-menu && !Promotion.open && !HomeDiscovery.dialog-open && !Discovery.open && Organizer.mode == "" && SeriesHub.dialog == "" && menu-index < 0 && !options-open && Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && AssetActions.op == "" && !Archive.opened && !comics-open && !works-open && !work-dialog && !home-open && !find-open && !private-mode && !loading && !catalog-error && current < 0 && !drop-open;
+    out property <bool> can-drop: !WorkEdit.opened && cleanup-page == 0 && !settings-open && !server-panel && !more-menu && !Promotion.open && !HomeDiscovery.dialog-open && !Discovery.open && Organizer.mode == "" && SeriesHub.dialog == "" && menu-index < 0 && !options-open && Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && !Metadata.tag-open && AssetActions.op == "" && !Archive.opened && !comics-open && !works-open && !work-dialog && !home-open && !find-open && !private-mode && !loading && !catalog-error && current < 0 && !drop-open;
     changed can-drop => { if (!can-drop) { hover-drop = false; } }
     public function begin-drop() {
         cancel-peek();
@@ -1222,7 +1222,7 @@ export component Trial inherits Window {
     private property <bool> keyboard-peek;
     private property <length> anchor-x;
     private property <length> anchor-y;
-    private property <bool> can-peek: !WorkEdit.opened && cleanup-page == 0 && !settings-open && !server-panel && !more-menu && !Promotion.open && !Discovery.open && Organizer.mode == "" && SeriesHub.dialog == "" && Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && AssetActions.op == "" && !Archive.opened && !comics-open && !works-open && !work-dialog && !home-open && !find-open && !overview-open && current < 0 && !private-mode && !drop-open && !loading && !catalog-error && !options-open && menu-index < 0;
+    private property <bool> can-peek: !WorkEdit.opened && cleanup-page == 0 && !settings-open && !server-panel && !more-menu && !Promotion.open && !Discovery.open && Organizer.mode == "" && SeriesHub.dialog == "" && Management.op == "" && !Transfer.open && !Transfer.dragging && !Transfer.saving && !Metadata.editing && !Metadata.tag-open && AssetActions.op == "" && !Archive.opened && !comics-open && !works-open && !work-dialog && !home-open && !find-open && !overview-open && current < 0 && !private-mode && !drop-open && !loading && !catalog-error && !options-open && menu-index < 0;
     out property <bool> peeking: can-peek && peek-id >= 0 && peek-image.width > 0;
     callback peek(int);
     changed can-peek => { if (!can-peek) { cancel-peek(); } }
@@ -1349,6 +1349,7 @@ export component Trial inherits Window {
         if ArtistHub.dialog != "" {ArtistHub.close();keys.focus();return;}
         if Transfer.open || Transfer.dragging {Transfer.cancel();return;}
         if Management.op != "" {Management.cancel();return;}
+        if Metadata.tag-open { Metadata.tag-action("close", ""); return; }
         if Metadata.editing {if !Metadata.saving {Metadata.cancel();} return;}
         if AssetActions.op != "" {AssetActions.cancel();return;}
         if confirm-sync || memo-failed {dismiss-memo-prompt(); return;}

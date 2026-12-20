@@ -8,6 +8,8 @@ pub(crate) mod editing;
 mod management;
 mod picker;
 mod series;
+#[cfg(feature = "home-account")]
+mod tags;
 pub(super) mod transfer;
 
 type Targets = Vec<(String, String)>;
@@ -403,6 +405,7 @@ pub fn attach(
         let get = library.clone();
         crate::performers::attach(app, library.root.clone(), move || (get.writer)());
         crate::work_editor::attach(app, library.clone());
+        tags::attach(app, library.clone());
         if library.root.is_some() && app.global::<crate::Comics>().get_editable() {
             crate::comics::updates::attach(app, library.clone());
         }

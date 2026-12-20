@@ -14,6 +14,8 @@ export global InspectorData {
     pure callback summary([int], int) -> string;
 }
 
+export struct TagChip { key: string, label: string, category: string, score: float, guessed: bool }
+
 // These are the source fields of one asset, independent of the assigned artist.
 export global Metadata {
     in-out property <bool> editable;
@@ -23,6 +25,13 @@ export global Metadata {
     in-out property <string> creator-handle;
     in-out property <string> creator-url;
     in-out property <string> error;
+    in-out property <bool> tag-open;
+    in-out property <bool> tag-busy;
+    in-out property <bool> tag-undo;
+    in-out property <string> tag-query;
+    in-out property <string> tag-message;
+    in-out property <[TagChip]> tag-results;
+    callback tag-action(string, string);
     callback begin();
     callback save();
     callback cancel();
@@ -37,7 +46,6 @@ export struct Facts {
     artist-name: string, handle: string, artist-count: int,
     folder-ids: [string], folder-names: [string], folder-paths: [string]
 }
-export struct TagChip { key: string, label: string, category: string, score: float, guessed: bool }
 
 component RelatedButton inherits Rectangle {
     in property <string> label;
@@ -103,6 +111,7 @@ component Disclosure inherits RelatedButton {
 component TagRows inherits VerticalLayout {
     in property <[TagChip]> tags;
     in property <bool> highlights;
+    in property <bool> removable;
     callback browse(int);
     callback shortcut(KeyEvent) -> EventResult;
     callback reveal(length, length);
@@ -127,10 +136,17 @@ component TagRows inherits VerticalLayout {
             color: root.highlights ? Graphite.ink : Graphite.muted;
             font-size: root.highlights ? Graphite.label : Graphite.meta; font-weight: 600;
         }
+        if root.removable: Action {
+            x: parent.width - self.width; y: button.y; width: 32px; height: button.height;
+            label: tag.label + " 태그 제외"; icon: "M4 4L12 12M4 12L12 4"; icon-only: true;
+            busy: Metadata.tag-busy; destructive: true;
+            trigger => { Metadata.tag-action("remove", tag.key); }
+            shortcut(e) => { root.shortcut(e) }
+        }
         button := RelatedButton {
             x: 0px; y: parent.first ? Graphite.row-height : 0px;
             chip: true;
-            width: min(parent.width, name.preferred-width + (tag.score < 0 ? 16px : 60px));
+            width: min(parent.width - (root.removable ? 36px : 0px), name.preferred-width + (tag.score < 0 ? 16px : 60px));
             height: max(Graphite.tool-height, name.preferred-height + 10px);
             label: tag.label + " 태그로 찾기";
             activate => { root.browse(i); }
@@ -163,6 +179,7 @@ component DataRow inherits Rectangle {
 }
 
 component MetadataField inherits Rectangle {
+    in property <bool> tag;
     in property <string> caption;
     in-out property <string> value;
     callback shortcut(KeyEvent) -> EventResult;
@@ -181,7 +198,8 @@ component MetadataField inherits Rectangle {
             x: 10px; width: parent.width - 20px; clip: true;
             edit := TextInput {
                 accessible-label: root.caption;
-                single-line: true; text <=> root.value; enabled: Metadata.editing; read-only: Metadata.saving;
+                single-line: true; text <=> root.value; enabled: root.tag || Metadata.editing;
+                read-only: root.tag ? Metadata.tag-busy : Metadata.saving;
                 color: Graphite.ink; font-size: Graphite.label; vertical-alignment: center;
                 selection-foreground-color: Graphite.on-accent; selection-background-color: Graphite.accent;
                 private property <length> shift;
@@ -191,8 +209,17 @@ component MetadataField inherits Rectangle {
                     if pos.x + self.x < 0px { shift = -pos.x; }
                     else if pos.x + self.x > parent.width - 2px { shift = parent.width - 2px - pos.x; }
                 }
-                edited => { Metadata.error = ""; }
-                accepted => { if !Metadata.saving && self.preedit-text == "" { Metadata.save(); } }
+                edited => {
+                    if root.tag { Metadata.tag-action("search", ""); }
+                    else { Metadata.error = ""; }
+                }
+                accepted => {
+                    if self.preedit-text == "" {
+                        if root.tag {
+                            if Metadata.tag-results.length > 0 { Metadata.tag-action("add", Metadata.tag-results[0].key); }
+                        } else if !Metadata.saving { Metadata.save(); }
+                    }
+                }
                 key-pressed(e) => {
                     if self.preedit-text != "" && (e.text == Key.Return || e.text == Key.Escape) { return accept; }
                     return root.shortcut(e);
@@ -305,6 +332,7 @@ export component Inspector inherits Rectangle {
     private property <bool> full-source;
     private property <bool> ready: selected && !masked && !pending && !failed;
     private property <bool> show-edit: library && Metadata.editable;
+    private property <bool> tag-editable: ready && show-edit && !multiple && detail.kind != "영상" && !Metadata.editing;
     private property <bool> has-source: ready && facts.source != "";
     private property <bool> has-artist: ready && facts.artist-id != "";
     private property <string> handle: !ready ? "" : has-artist ? facts.handle : detail.handle;
@@ -312,7 +340,11 @@ export component Inspector inherits Rectangle {
     private property <bool> expanded;
     function shortcut(e: KeyEvent) -> EventResult {
         if (e.text == Key.F8) { privacy(); return accept; }
-        if (e.text == Key.Escape) { dismiss(); return accept; }
+        if e.text == Key.Escape {
+            if Metadata.tag-open { Metadata.tag-action("close", ""); }
+            else { dismiss(); }
+            return accept;
+        }
         return reject;
     }
     function reveal(top: length, h: length) {
@@ -693,25 +725,62 @@ export component Inspector inherits Rectangle {
                         height: 36px; text: "관련 정보 불러오기 실패"; font-size: Graphite.meta; color: Graphite.muted;
                         vertical-alignment: center;
                     }
-                    if root.ready && root.tags.length > 0: Rectangle { height: 1px; background: Graphite.border; }
+                    if root.tag-editable || (root.ready && root.tags.length > 0): Rectangle { height: 1px; background: Graphite.border; }
                     if root.ready && root.tags.length > 0 && root.tags[0].guessed: TagRows {
                         tags: root.tags; highlights: true;
                         browse(i) => { root.browse-tag(i); }
                         shortcut(e) => { root.shortcut(e) }
                         reveal(y, h) => { root.reveal(y, h); }
                     }
-                    if root.ready && root.tags.length > 0: Rectangle {
+                    if root.tag-editable || (root.ready && root.tags.length > 0): Rectangle {
                         height: 52px;
+                        if root.tag-editable: Action {
+                            x: parent.width - self.width; y: 10px; width: 58px; height: Graphite.row-height;
+                            label: Metadata.tag-open ? "닫기" : "편집"; active: Metadata.tag-open;
+                            trigger => { Metadata.tag-action(Metadata.tag-open ? "close" : "open", ""); }
+                            shortcut(e) => { root.shortcut(e) }
+                        }
                         Disclosure {
-                            x: 0px; y: 10px; width: parent.width;
-                            caption: "자동 태그"; expanded: root.expanded; count: root.tags.length;
-                            activate => { root.expanded = !root.expanded; }
+                            x: 0px; y: 10px; width: parent.width - (root.tag-editable ? 62px : 0px);
+                            caption: "자동 태그"; expanded: root.expanded || Metadata.tag-open; count: root.tags.length;
+                            activate => {
+                                if Metadata.tag-open { Metadata.tag-action("close", ""); root.expanded = false; }
+                                else { root.expanded = !root.expanded; }
+                            }
                             shortcut(e) => { root.shortcut(e) }
                             reveal(y, h) => { root.reveal(y, h); }
                         }
                     }
-                    if root.ready && root.expanded && root.tags.length > 0: TagRows {
-                        tags: root.tags;
+                    if root.tag-editable && Metadata.tag-open: VerticalLayout {
+                        spacing: 4px; padding-bottom: 8px;
+                        changed height => { root.reveal(self.absolute-position.y - 42px, self.height + 42px); }
+                        MetadataField {
+                            tag: true; caption: "태그 추가 · 한글 또는 영문"; value <=> Metadata.tag-query;
+                            init => { self.focus(); }
+                            shortcut(e) => { root.shortcut(e) }
+                        }
+                        for item in Metadata.tag-results: Action {
+                            height: Graphite.row-height; busy: Metadata.tag-busy;
+                            label: "+ " + item.label + (item.label == item.key ? "" : " · " + item.key);
+                            trigger => { Metadata.tag-action("add", item.key); }
+                            shortcut(e) => { root.shortcut(e) }
+                        }
+                        if Metadata.tag-message != "" || Metadata.tag-query != "" || Metadata.tag-busy: HorizontalLayout {
+                            height: Graphite.row-height;
+                            Text {
+                                text: Metadata.tag-busy ? "처리 중" : Metadata.tag-query == "" ? Metadata.tag-message :
+                                    Metadata.tag-results.length == 0 ? "추가할 태그 없음" : "첫 항목 추가 · Enter";
+                                font-size: Graphite.meta; color: Graphite.secondary; overflow: elide; vertical-alignment: center;
+                            }
+                            if Metadata.tag-undo: Action {
+                                width: 76px; label: "되돌리기"; busy: Metadata.tag-busy;
+                                trigger => { Metadata.tag-action("undo", ""); }
+                                shortcut(e) => { root.shortcut(e) }
+                            }
+                        }
+                    }
+                    if root.ready && (root.expanded || Metadata.tag-open) && root.tags.length > 0: TagRows {
+                        tags: root.tags; removable: root.tag-editable && Metadata.tag-open;
                         browse(i) => { root.browse-tag(i); }
                         shortcut(e) => { root.shortcut(e) }
                         reveal(y, h) => { root.reveal(y, h); }

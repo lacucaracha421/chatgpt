@@ -783,6 +783,12 @@ original desktop app can publish its own locally stored order again.
   finds tags by their Korean labels or original names. Enter includes the
   highlighted tag and Shift+Enter excludes it. The count in search covers
   the eligible library before the current gallery filters.
+- In an editable library choose 자동 태그 → 편집 on an image. Search the
+  imported vocabulary in Korean or English and choose a result, or press
+  Enter to add the first match. The × next to a tag removes it from that
+  image. 되돌리기 restores the most recent removal in this editor, preserving
+  whether it was a prediction or a manual addition. Safe mode limits
+  suggestions to tags already visible in the eligible gallery.
 - Combine up to eight tags. Every condition must match. Click + or − to
   switch modes, × to remove a tag or 검색 해제 to clear the tags while
   keeping the text query. These controls only filter the current session.

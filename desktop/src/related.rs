@@ -47,10 +47,26 @@ pub fn bind_filters(app: &Trial) {
 pub type Group = Rc<RefCell<Option<Images>>>;
 
 pub fn clear(app: &Trial, group: &Group) {
+    app.global::<crate::Metadata>()
+        .invoke_tag_action("close".into(), Default::default());
     group.replace(None);
     app.set_siblings(Default::default());
     app.set_tags(Default::default());
     app.set_related_failed(false);
+}
+
+pub(crate) fn install_tags(app: &Trial, tags: Vec<library::Tag>) {
+    let tags: Vec<_> = tags
+        .into_iter()
+        .map(|t| TagChip {
+            key: t.key.into(),
+            label: t.label.into(),
+            category: t.category.into(),
+            guessed: t.guessed,
+            score: t.score as f32,
+        })
+        .collect();
+    app.set_tags(ModelRc::from(Rc::new(VecModel::from(tags))));
 }
 
 pub fn sample_post(id: usize) -> usize {
@@ -124,19 +140,7 @@ impl Related {
         version: Arc<AtomicU64>,
     ) {
         app.set_related_failed(self.post.is_err() || self.tags.is_err());
-        let tags: Vec<_> = self
-            .tags
-            .unwrap_or_default()
-            .into_iter()
-            .map(|t| TagChip {
-                key: t.key.into(),
-                label: t.label.into(),
-                category: t.category.into(),
-                guessed: t.guessed,
-                score: t.score as f32,
-            })
-            .collect();
-        app.set_tags(ModelRc::from(Rc::new(VecModel::from(tags))));
+        install_tags(app, self.tags.unwrap_or_default());
         let Ok(Some(post)) = self.post else { return };
         let (page, index) = owner;
         let rows: Vec<_> = match (&post, page) {

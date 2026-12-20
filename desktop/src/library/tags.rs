@@ -82,10 +82,33 @@ fn read_tag(row: &rusqlite::Row<'_>) -> rusqlite::Result<Tag> {
 }
 
 pub fn vocabulary(root: &Path, safe_only: bool) -> Result<Vec<(Tag, i32)>, String> {
+    vocabulary_for(root, safe_only, false)
+}
+
+#[cfg(feature = "home-account")]
+pub(crate) fn editing_vocabulary(root: &Path, safe_only: bool) -> Result<Vec<(Tag, i32)>, String> {
+    // In safe mode keep suggestions confined to the same scope as Ctrl+Q.
+    vocabulary_for(root, safe_only, !safe_only)
+}
+
+fn vocabulary_for(
+    root: &Path,
+    safe_only: bool,
+    include_unused: bool,
+) -> Result<Vec<(Tag, i32)>, String> {
     let root = local_root(root)?;
     let (conn, _guards) = open(&root)?;
     let eligible = gallery_eligibility(safe_only);
     let matches = visible("asset_id IN eligible", "?1");
+    // An imported tag can be added even before its first prediction.
+    let unused = if include_unused {
+        " UNION ALL SELECT v.tag,v.category,NULL,1,0 FROM auto_tag_vocabulary v
+          WHERE v.category NOT IN ('rating','meta','artist')
+            AND v.tag NOT IN (SELECT value FROM json_each(?1,'$.hidden'))
+            AND NOT EXISTS (SELECT 1 FROM counts c WHERE c.tag=v.tag)"
+    } else {
+        ""
+    };
     // Materialize eligible IDs once. Group exact keys before attaching labels,
     // so two tags with the same translation never merge.
     let sql = format!(
@@ -95,7 +118,7 @@ pub fn vocabulary(root: &Path, safe_only: bool) -> Result<Vec<(Tag, i32)>, Strin
              SELECT tag,category,NULL AS score,max(added) AS added,count(*) AS n
              FROM ({matches}) GROUP BY tag
          )
-         SELECT {COLUMNS},t.n FROM counts t LEFT JOIN labels l ON l.tag=t.tag
+         SELECT {COLUMNS},t.n FROM (SELECT * FROM counts{unused}) t LEFT JOIN labels l ON l.tag=t.tag
          ORDER BY t.n DESC,t.tag"
     );
     let mut stmt = conn.prepare(&sql).map_err(|_| CATALOG_ERROR)?;
