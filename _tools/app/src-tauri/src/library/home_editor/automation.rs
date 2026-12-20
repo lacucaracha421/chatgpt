@@ -47,6 +47,55 @@ impl MemoEditor {
         let mut message = String::new();
         match op {
             "read" => {}
+            "history" => {
+                return self
+                    .0
+                    .character_incremental_status()
+                    .map(|status| json!(status))
+                    .map_err(|_| READ)
+            }
+            "history-pause" => {
+                let pause = match value {
+                    "pause" => true,
+                    "resume" => false,
+                    _ => return Err(READ),
+                };
+                // Keep the same pause group as pause_character_reference_refresh.
+                self.0
+                    .set_character_reference_refresh_paused(pause)
+                    .map_err(|_| "과거 미분류 갱신 설정 저장 실패")?;
+                self.0
+                    .set_character_incremental_paused(pause)
+                    .map_err(|_| "자동 분석 설정 저장 실패")?;
+                message = if pause {
+                    "캐릭터 분석 및 갱신 일시 정지"
+                } else {
+                    "캐릭터 분석 및 갱신 재개"
+                }
+                .into();
+            }
+            "setup" => {
+                if std::env::var_os("LAKOMICS_CHARACTER_PYTHON").is_some()
+                    || std::env::var_os("LAKOMICS_CHARACTER_MODELS").is_some()
+                {
+                    return Err("환경 변수로 지정된 분석 환경 사용 중");
+                }
+                let [python, models]: [std::path::PathBuf; 2] =
+                    serde_json::from_str(value).map_err(|_| MODEL)?;
+                if !python.is_absolute()
+                    || !python.is_file()
+                    || !models.is_absolute()
+                    || !models.is_dir()
+                {
+                    return Err("Python 실행 파일과 모델 폴더 확인 필요");
+                }
+                let (script, settings) = series::runtime_paths().map_err(|_| MODEL)?;
+                RuntimeConfig::setup(python, models, script, &settings).map_err(|e| match e {
+                    crate::library::characters::Error::Stale => "설정 변경됨 · 다시 선택 필요",
+                    _ => "분석 환경 검증 실패 · Python 및 CCIP·detector 모델 확인 필요",
+                })?;
+                message = "분석 환경 검증 및 저장 완료".into();
+            }
             "progress" => return Ok(json!(self.0.character_shadow_backfill_status())),
             "series" => return self.readiness(value),
             "clear" => {
@@ -183,7 +232,8 @@ impl MemoEditor {
         });
         Ok(json!({
             "status": self.0.character_incremental_status().ok(),
-            "scoring": scoring, "progress": self.0.character_shadow_backfill_status(),
+            "scoring": scoring, "runtimeReady": series::runtime().is_ok(),
+            "progress": self.0.character_shadow_backfill_status(),
             "inbox": inbox, "latest": latest, "message": message,
             "tagImport": self.0.auto_tag_import_summary().ok().flatten(),
             "broadFallbacks": self.broad_fallbacks()?,

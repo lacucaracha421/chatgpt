@@ -62,7 +62,13 @@ pub fn run(app: &Trial, folder: PathBuf) {
     std::fs::create_dir(&folder).expect("supply a new snapshot directory");
     let deadline = app.as_weak();
     Timer::single_shot(
-        Duration::from_secs(if compare_videos() { 185 } else { 55 }),
+        Duration::from_secs(
+            if compare_videos() || std::env::var_os("LAKOMICS_CHECK_RUNTIME_PYTHON").is_some() {
+                185
+            } else {
+                55
+            },
+        ),
         move || {
             if deadline.upgrade().is_some() {
                 panic!("PC trial timed out");
@@ -1716,7 +1722,11 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
         delay(80).await;
         wait_for(app, "recognition settings", || !a.get_busy()).await;
         capture(app, &folder.join("automation.jpg"));
-        click(x + 80.,410.);
+        history_check(app, folder, &review_db, first.id.as_str(), x).await;
+        click(x + 150., 86.);
+        delay(80).await;
+        wait_for(app, "recognition settings after history", || !a.get_busy()).await;
+        click(x + 80., 410.);
         delay(80).await;
         wait_for(app, "recognition series", || !a.get_busy()).await;
         capture(app, &folder.join("recognition-series.jpg"));
@@ -2965,4 +2975,115 @@ async fn artist_connections(
         "https://x.com/artist/status/104"
     );
     println!("Missing handle, sample covers, existing and new target, changed preview and source detachment passed");
+}
+
+#[cfg(feature = "home-account")]
+async fn history_check(
+    app: &Trial,
+    folder: &std::path::Path,
+    db: &rusqlite::Connection,
+    target: &str,
+    x: f32,
+) {
+    let ui = app.global::<super::Automation>();
+    if let Some(python) = std::env::var_os("LAKOMICS_CHECK_RUNTIME_PYTHON") {
+        // This opt-in probe must never resolve the user's own runtime settings.
+        let profile = folder.join("runtime-profile");
+        assert!(folder.is_absolute());
+        assert_eq!(
+            std::env::var_os("APPDATA").map(PathBuf::from),
+            Some(profile.clone())
+        );
+        let config = profile.join("com.lakomics.desktop/character-runtime.json");
+        assert!(!config.exists());
+        std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+        std::fs::write(
+            &config,
+            br#"{"s36_shadow_disabled":true,"augmentation_disabled":true}"#,
+        )
+        .unwrap();
+        let python = PathBuf::from(python);
+        let models = PathBuf::from(std::env::var_os("LAKOMICS_CHECK_RUNTIME_MODELS").unwrap());
+        let invalid = folder.join("empty-model-folder");
+        std::fs::create_dir(&invalid).unwrap();
+        for directory in [&models, &invalid] {
+            let before = std::fs::read(&config).unwrap();
+            ui.invoke_run(
+                "setup".into(),
+                serde_json::json!([python, directory]).to_string().into(),
+            );
+            let started = Instant::now();
+            while ui.get_busy() && started.elapsed() < Duration::from_secs(62) {
+                delay(60).await;
+            }
+            assert!(!ui.get_busy(), "runtime verification did not finish");
+            let bytes = std::fs::read(&config).unwrap();
+            if directory == &models {
+                let saved: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                assert!(
+                    ui.get_configured() && ui.get_note().contains("저장 완료"),
+                    "{}",
+                    ui.get_note()
+                );
+                assert_eq!(saved["python"], serde_json::json!(python));
+                assert_eq!(saved["models"], serde_json::json!(models));
+                assert!(
+                    saved["s36_shadow_disabled"] == true && saved["augmentation_disabled"] == true
+                );
+                capture(app, &folder.join("runtime-verified.jpg"));
+            } else {
+                assert!(ui.get_note().contains("검증 실패"), "{}", ui.get_note());
+                assert_eq!(before, bytes);
+            }
+        }
+        println!("Runtime handshake, saved switches and retention on failed setup passed");
+    }
+    db.execute("INSERT INTO character_reference_refreshes(target_id,series_classification_id,target_revision,
+        requested_reference_set_hash,requested_reference_hashes_json,added_reference_hashes_json,
+        state,eligible_count,visited_count,discovery_complete,requested_at,updated_at)
+        SELECT id,series_classification_id,revision,'check','[]','[]','running',2,2,1,unixepoch(),unixepoch()
+        FROM character_targets WHERE id=?1",[target]).unwrap();
+    db.execute("INSERT INTO character_reference_refresh_items(target_id,request_revision,asset_id,generation,state,updated_at)
+        SELECT ?1,1,id,1,'pending',unixepoch() FROM assets WHERE original_name='incoming.png'",[target]).unwrap();
+    let click =
+        |x, y| super::desktop_check::click(app, x, y, slint::platform::PointerEventButton::Left);
+    click(x + 282., 410.);
+    delay(80).await;
+    wait_for(app, "history progress", || {
+        !ui.get_busy() && ui.get_history_rows().row_count() == 1
+    })
+    .await;
+    let task = || ui.get_history_rows().row_data(0).unwrap();
+    assert_eq!(task().name, "하늘");
+    assert_eq!(task().done, "1 / 2장");
+    assert_eq!(task().remaining, "1장");
+    capture(app, &folder.join("history-progress.jpg"));
+    for pause in [true, false] {
+        click(x + 733., 140.);
+        delay(80).await;
+        wait_for(app, "history controls", || {
+            !ui.get_busy() && ui.get_history_paused() == pause
+        })
+        .await;
+        let flags=db.query_row("SELECT paused, reference_refresh_paused FROM character_autotag_control WHERE singleton=1",[],|row|Ok((row.get::<_,bool>(0)?,row.get::<_,bool>(1)?))).unwrap();
+        assert_eq!(flags, (pause, pause));
+        assert_eq!(task().state, if pause { "일시 정지" } else { "갱신 중" });
+        if pause {
+            capture(app, &folder.join("history-paused.jpg"));
+        }
+    }
+    db.execute("UPDATE character_reference_refreshes SET state='failed',failure_count=1 WHERE target_id=?1",[target]).unwrap();
+    db.execute(
+        "UPDATE character_reference_refresh_items SET state='failed' WHERE target_id=?1",
+        [target],
+    )
+    .unwrap();
+    wait_for(app, "history failure poll", || {
+        task().state == "실패" && task().failures == 1
+    })
+    .await;
+    capture(app, &folder.join("history-failed.jpg"));
+    println!(
+        "Per-character history progress, both pause flags, resume and failed-count refresh passed"
+    );
 }

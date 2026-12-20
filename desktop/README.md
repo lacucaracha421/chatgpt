@@ -59,6 +59,13 @@ Set `LAKOMICS_CHECK_REVIEWS=1` for the Home classification path in
 pressing Enter to return to the updated list and returning to Home.
 This path also imports a generated tag database, checks the counts and
 applies a fresh recommendation after verifying a stale preview is refused.
+This path checks per-character history progress and pause controls too.
+For the optional runtime setup probe, also supply absolute paths in
+`LAKOMICS_CHECK_RUNTIME_PYTHON` and `LAKOMICS_CHECK_RUNTIME_MODELS`.
+Point the child process's `APPDATA` to `<new check directory>/runtime-profile`
+and pass the absolute check directory. The probe checks the worker's
+readiness reply and verifies that an invalid model directory leaves the
+previous settings intact. It never installs Python or models.
 The normal run covers the separate series entry and judgment history.
 
 ## Windows releases

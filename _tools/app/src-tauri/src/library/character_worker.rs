@@ -297,6 +297,11 @@ impl RuntimeConfig {
         script: PathBuf,
         settings: &Path,
     ) -> Result<()> {
+        let before = match std::fs::read(settings) {
+            Ok(data) => Some(data),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+            Err(error) => return Err(error.into()),
+        };
         let config = Self {
             performance: crate::performance::budgets(),
             python,
@@ -322,7 +327,22 @@ impl RuntimeConfig {
             .ok_or(Error::Invalid("설정 경로가 없습니다."))?;
         std::fs::create_dir_all(parent)?;
         let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
-        temporary.write_all(&serde_json::to_vec(&config)?)?;
+        // Repair only the selected runtime paths. Preserve S36, optional model
+        // preferences and fields this client does not own.
+        let mut document = serde_json::to_value(&config)?;
+        if let Some(Value::Object(mut prior)) = before
+            .as_deref()
+            .and_then(|bytes| serde_json::from_slice(bytes).ok())
+        {
+            for key in ["python", "models", "script"] {
+                prior.insert(key.into(), document[key].take());
+            }
+            document = Value::Object(prior);
+        }
+        temporary.write_all(&serde_json::to_vec(&document)?)?;
+        if std::fs::read(settings).ok() != before {
+            return Err(Error::Stale);
+        }
         temporary
             .persist(settings)
             .map_err(|e| Error::Io(e.error))?;

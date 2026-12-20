@@ -41,6 +41,9 @@ component Choice inherits Setting {
 }
 
 export struct RecognitionRow { id:string, name:string, status:string, reviewed:string, examples:string, wrong:string }
+export struct RefreshTask {
+    name:string, series:string, state:string, done:string, remaining:string, failures:int
+}
 export struct BroadFallbackRow { folder-id:string, folder-name:string, target-name:string, next-value:string }
 
 export global Automation {
@@ -49,6 +52,10 @@ export global Automation {
     in property <bool> enabled;
     in property <bool> broad;
     in property <bool> configured;
+    in property <bool> runtime-error;
+    in property <bool> history-active;
+    in property <bool> history-paused;
+    in property <[RefreshTask]> history-rows;
     in property <bool> scoring;
     in property <bool> running;
     in property <bool> inbox;
@@ -96,10 +103,12 @@ component AutomationPanel inherits Rectangle {
     init => {root.read();}
     Timer {interval:2s; running:root.ready && root.page == 1 && Automation.running;
         triggered=>{Automation.run("progress","");}}
+    Timer {interval:2s;running:root.ready && root.page==4 && !Automation.history-paused && Automation.history-active;
+        triggered=>{Automation.run("history","");}}
     SegmentTrack {
         x:0px; y:0px; width:324px; height:34px; framed:true;
         for title[i] in ["기본", "캐릭터 인식", "자동 태그"]: Action {
-            x:3px + i*106px; y:3px; width:106px; height:28px; label:title; active:i == (root.page == 3 ? 1 : root.page);
+            x:3px + i*106px; y:3px; width:106px; height:28px; label:title; active:i == (root.page >= 3 ? 1 : root.page);
             enabled:i==0 || root.editable; busy:Automation.busy; checkable:true;
             trigger=>{root.page=i; root.confirm=false; root.read();}
         }
@@ -150,7 +159,49 @@ component AutomationPanel inherits Rectangle {
         Hint {y:228px + root.fallback-shift; text:Automation.progress;}
         Action {x:0px;y:272px + root.fallback-shift;width:190px;height:36px;label:"시리즈별 인식 상태";
             enabled:root.ready; trigger=>{root.series="";root.page=3;root.read();}}
-        Hint {y:318px + root.fallback-shift; text:"시리즈를 선택하면 캐릭터별 판정 수, 맞음 예시, 오판 수가 표시됩니다.";}
+        Action {x:198px;y:272px + root.fallback-shift;width:184px;height:36px;
+            label:"과거 미분류 갱신" + (Automation.history-rows.length>0 ? " · "+Automation.history-rows.length : "");
+            enabled:root.ready && Automation.available;trigger=>{root.page=4;root.read();}}
+        Action {x:390px;y:272px + root.fallback-shift;width:152px;height:36px;
+            label:Automation.runtime-error ? "분석 환경 다시 설정" : "분석 환경 설정";
+            active:Automation.runtime-error || !Automation.configured;
+            enabled:root.ready && !Automation.running;trigger=>{Automation.run("setup","");}}
+        Hint {y:318px + root.fallback-shift;
+            text:Automation.runtime-error || !Automation.configured ?
+                "분석 환경 설정에서 Python 실행 파일과 CCIP·detector 모델 폴더를 선택하십시오." :
+                "시리즈를 선택하면 캐릭터별 판정 수, 맞음 예시, 오판 수가 표시됩니다.";}
+    }
+    if root.page==4: Rectangle {
+        y:52px;height:parent.height - self.y - 46px;
+        Heading {y:0px;label:"과거 미분류 갱신";}
+        Action {x:parent.width - 130px;y:0px;width:130px;height:32px;
+            label:Automation.history-paused?"분석 재개":"분석 일시 정지";
+            enabled:root.ready && Automation.available && (Automation.history-active || Automation.history-paused);
+            trigger=>{Automation.run("history-pause",Automation.history-paused?"resume":"pause");}}
+        Hint {y:42px;text:"일시 정지와 재개는 캐릭터 자동 분석과 과거 미분류 갱신에 함께 적용됩니다.";}
+        if !root.idle:Hint {y:70px;text:"유휴 작업 꺼짐 · 자동 작업의 기본 탭에서 켜기";}
+        private property <length> top:root.idle ? 78px : 106px;
+        for title[i] in ["시리즈 / 캐릭터","상태","진행","남음","실패"]: Hint {
+            y:parent.top;x:parent.width*(i==0?0:i==1?0.35:i==2?0.52:i==3?0.74:0.89);
+            width:parent.width*(i==0?0.33:i==1?0.16:i==2?0.21:i==3?0.14:0.11);text:title;
+        }
+        if !Automation.busy && Automation.history-rows.length==0:Hint {y:parent.top+48px;text:"갱신 작업 없음";}
+        ListView {
+            y:parent.top+32px;height:parent.height - self.y;
+            for row in Automation.history-rows: Rectangle {
+                height:56px;width:parent.width;
+                Text {x:0px;y:4px;height:22px;width:parent.width*0.33;vertical-alignment:center;
+                    color:Graphite.muted;font-size:Graphite.meta;text:row.series;overflow:elide;}
+                Text {x:0px;y:26px;height:24px;width:parent.width*0.33;vertical-alignment:center;
+                    color:Graphite.ink;font-size:Graphite.label;text:row.name;overflow:elide;}
+                for field[i] in [row.state,row.done,row.remaining,row.failures+"장"]:Text {
+                    x:parent.width*(i==0?0.35:i==1?0.52:i==2?0.74:0.89);
+                    width:parent.width*(i==0?0.16:i==1?0.21:i==2?0.14:0.11);
+                    color:(i==0 && row.state=="실패") || (i==3 && row.failures>0) ? Graphite.danger : Graphite.secondary;
+                    text:field;font-size:Graphite.label;vertical-alignment:center;overflow:elide;
+                }
+            }
+        }
     }
     if root.page==2: Rectangle {
         y:50px; height:parent.height - self.y;

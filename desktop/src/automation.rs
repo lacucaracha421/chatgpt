@@ -1,7 +1,7 @@
 //! Automation runs on the shared desktop editor. No I/O in Slint callbacks.
 use crate::{
     asset_actions::editing::editor, home_notes::Editor, Automation, BroadFallbackRow,
-    RecognitionRow, Trial,
+    RecognitionRow, RefreshTask, Trial,
 };
 use serde_json::Value;
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
@@ -70,18 +70,58 @@ fn progress(ui: &Automation, data: &Value) {
     });
 }
 
+fn history(ui: &Automation, status: &Value) {
+    let paused = status["paused"] == true || status["automationEnabled"] == false;
+    let rows = status["historyRefreshes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|row| {
+            let done = row["processed"].as_u64().unwrap_or_default();
+            let failed = row["failed"].as_u64().unwrap_or_default();
+            let total = row["total"].as_u64();
+            let state = match row["state"].as_str() {
+                Some("failed") => "실패",
+                _ if paused => "일시 정지",
+                Some("running") if total.is_none() => "대상 확인 중",
+                Some("running") => "갱신 중",
+                _ => "대기 중",
+            };
+            RefreshTask {
+                name: text(&row["targetName"]),
+                series: text(&row["seriesName"]),
+                state: state.into(),
+                done: total
+                    .map_or_else(|| format!("{done}장 확인"), |n| format!("{done} / {n}장"))
+                    .into(),
+                remaining: if total.is_some() {
+                    format!("{}장", row["remaining"]).into()
+                } else {
+                    "집계 중".into()
+                },
+                failures: failed.min(i32::MAX as u64) as i32,
+            }
+        })
+        .collect::<Vec<_>>();
+    ui.set_history_rows(ModelRc::new(VecModel::from(rows)));
+    ui.set_history_active(status["historyRefreshActive"] == true);
+    ui.set_history_paused(paused);
+    ui.set_runtime_error(status["persistentError"].is_string());
+}
+
 fn present(ui: &Automation, data: &Value) {
     let status = &data["status"];
     ui.set_available(status["automationEnabled"].is_boolean());
     ui.set_enabled(status["automationEnabled"] == true);
     ui.set_broad(status["broadFolderEnabled"] == true);
     ui.set_scoring(data["scoring"] == true);
-    ui.set_configured(data["scoring"].is_boolean());
+    ui.set_configured(data["runtimeReady"] == true);
+    history(ui, status);
     ui.set_status(if !ui.get_available() {
         "상태 확인 실패".into()
     } else if !ui.get_enabled() {
         "일시 정지".into()
-    } else if !status["persistentError"].is_null() {
+    } else if ui.get_runtime_error() || !ui.get_configured() {
         "분석 환경 확인 필요".into()
     } else if status["workActive"] == true {
         "분석 중".into()
@@ -139,6 +179,8 @@ pub fn attach(
 ) {
     let weak = app.as_weak();
     let preview = Rc::new(RefCell::new(None::<String>));
+    let generation = Rc::new(std::cell::Cell::new(0u64));
+    let refreshing = Rc::new(std::cell::Cell::new(false));
     app.global::<Automation>().on_run(move |action, value| {
         let Some(app) = weak.upgrade() else { return };
         let ui = app.global::<Automation>();
@@ -153,6 +195,26 @@ pub fn attach(
         }
         let op = action.to_string();
         let mut value = value.to_string();
+        if op == "setup" && value.is_empty() {
+            let Some(python) = rfd::FileDialog::new()
+                .set_title("캐릭터 분석용 Python 실행 파일 선택")
+                .add_filter("Python", &["exe"])
+                .pick_file()
+            else {
+                return;
+            };
+            let Some(models) = rfd::FileDialog::new()
+                .set_title("CCIP·detector 모델 폴더 선택")
+                .pick_folder()
+            else {
+                return;
+            };
+            let Ok(paths) = serde_json::to_string(&[python, models]) else {
+                ui.set_note("실행 파일과 모델 경로 확인 필요".into());
+                return;
+            };
+            value = paths;
+        }
         if op == "folder" {
             let Some(path) = rfd::FileDialog::new()
                 .set_title("자동 태그 결과 폴더")
@@ -186,7 +248,11 @@ pub fn attach(
             };
             value = token;
         }
-        if op != "progress" {
+        let polling = op == "history";
+        if polling && refreshing.replace(true) {
+            return;
+        }
+        if op != "progress" && !polling {
             preview.replace(None);
             ui.set_review_count(-1);
             ui.set_review_targets(Default::default());
@@ -198,9 +264,17 @@ pub fn attach(
             ui.set_rows(Default::default());
             ui.set_learning(false);
         }
-        ui.set_busy(true);
-        if op != "progress" {
-            ui.set_note(if op == "tag" {
+        if !polling {
+            ui.set_busy(true);
+        }
+        let refreshing = refreshing.clone();
+        let generation = generation.clone();
+        let request = generation.get().wrapping_add(1);
+        generation.set(request);
+        if op != "progress" && !polling {
+            ui.set_note(if op == "setup" {
+                "분석 환경 검증 중…".into()
+            } else if op == "tag" {
                 "태깅이 끝나면 결과를 가져옵니다.".into()
             } else {
                 Default::default()
@@ -224,7 +298,15 @@ pub fn attach(
             let result = rx.await.unwrap_or(Err("자동 작업 실패"));
             let Some(app) = weak.upgrade() else { return };
             let ui = app.global::<Automation>();
-            ui.set_busy(false);
+            if polling {
+                refreshing.set(false);
+            }
+            if generation.get() != request {
+                return;
+            }
+            if !polling {
+                ui.set_busy(false);
+            }
             let data = result.and_then(|(owner, result)| {
                 held.replace(Some(owner));
                 result
@@ -235,7 +317,12 @@ pub fn attach(
             ) {
                 ui.set_revision(ui.get_revision().wrapping_add(1));
             }
-            if matches!(op.as_str(), "enabled" | "scoring" | "backfill") {
+            if data.is_ok()
+                && matches!(
+                    op.as_str(),
+                    "enabled" | "scoring" | "backfill" | "setup" | "history-pause"
+                )
+            {
                 ui.set_restart(ui.get_restart().wrapping_add(1));
             }
             if app.get_private_mode() || app.get_safe_only() {
@@ -266,6 +353,7 @@ pub fn attach(
                         preview.replace(data["previewToken"].as_str().map(String::from));
                     }
                 }
+                Ok(data) if op == "history" => history(&ui, &data),
                 Ok(data) if op == "series" => rows(&ui, &data),
                 Ok(data) if op == "progress" => progress(&ui, &data),
                 Ok(data) if op == "clear" => {
