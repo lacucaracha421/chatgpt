@@ -41,6 +41,7 @@ component Choice inherits Setting {
 }
 
 export struct RecognitionRow { id:string, name:string, status:string, reviewed:string, examples:string, wrong:string }
+export struct VerdictRow {name:string, judged:string, accepted:string, percent:string}
 export struct RefreshTask {
     name:string, series:string, state:string, done:string, remaining:string, failures:int
 }
@@ -56,6 +57,7 @@ export global Automation {
     in property <bool> history-active;
     in property <bool> history-paused;
     in property <[RefreshTask]> history-rows;
+    in property <[VerdictRow]> accuracy;
     in property <bool> scoring;
     in property <bool> running;
     in property <bool> inbox;
@@ -97,7 +99,8 @@ component AutomationPanel inherits Rectangle {
     private property <bool> confirm;
     function read() {
         if !root.editable {return;}
-        if root.page == 3 {Automation.run("series",root.series);}
+        if root.page==5 {Automation.run("accuracy","");}
+        else if root.page == 3 {Automation.run("series",root.series);}
         else {Automation.run("read","");}
     }
     init => {root.read();}
@@ -235,9 +238,30 @@ component AutomationPanel inherits Rectangle {
             }
         }
     }
+    if root.page==5: Rectangle {
+        y:52px;height:parent.height - self.y - 42px;
+        Heading {y:0px;label:"내 판정과 일치율";}
+        Action {x:parent.width - 126px;y:0px;width:126px;height:32px;label:"시리즈 목록";enabled:root.ready;
+            trigger=>{root.series="";root.page=3;root.read();}}
+        for heading[i] in ["종류","판단 수","맞음 수","맞음 비율"]: Hint {
+            y:50px;x:i==0 ? 0px : parent.width*(0.4+0.2*(i - 1));width:parent.width*(i==0 ? 0.4 : 0.2);
+            text:heading;horizontal-alignment:i==0?left:right;
+        }
+        for row[j] in Automation.accuracy: Rectangle {
+            y:82px + j*40px; height:40px;
+            for cell[i] in [row.name,row.judged,row.accepted,row.percent]: Text {
+                x:i==0 ? 0px : parent.width*(0.4+0.2*(i - 1));width:parent.width*(i==0 ? 0.4 : 0.2);
+                text:cell;font-size:Graphite.label;vertical-alignment:center;horizontal-alignment:i==0?left:right;
+                color:i==0 ? Graphite.ink : Graphite.secondary;overflow:elide;
+            }
+        }
+        Hint {y:220px;text:"전체 시리즈에서 직접 판정한 후보만 집계합니다. 판정 기록이 없으면 비율을 표시하지 않습니다.";}
+    }
     if root.page==3: Rectangle {
         y:52px;height:parent.height - self.y - 42px;
         Heading {y:0px;label:root.series==""?"시리즈 선택":root.name;}
+        if root.series=="": Action {x:parent.width - 160px;y:0px;width:160px;height:32px;label:"내 판정과 일치율";
+            enabled:root.ready;trigger=>{root.page=5;root.read();}}
         if root.series!="": Action {x:parent.width - 112px;y:0px;width:112px;height:32px;label:"시리즈 목록";enabled:root.ready;
             trigger=>{root.series="";root.confirm=false;root.read();}}
         if root.series!="": Rectangle {

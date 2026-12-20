@@ -98,6 +98,28 @@ impl MemoEditor {
             }
             "progress" => return Ok(json!(self.0.character_shadow_backfill_status())),
             "series" => return self.readiness(value),
+            "accuracy" => {
+                use crate::library::character_shadow_review::ShadowReviewQuery;
+                // Request the same summaries as the PC table only when it opens.
+                let counts = |mode| {
+                    self.0
+                        .character_shadow_review_page(ShadowReviewQuery {
+                            offset: 0,
+                            limit: 1,
+                            mode,
+                            series_id: None,
+                        })
+                        .map(|page| page.summary)
+                        .map_err(|_| "판정 기록 불러오기 실패")
+                };
+                let candidates = counts(None)?;
+                let secondary = counts(Some("doubtful".into()))?;
+                return Ok(json!([
+                    candidates.automatic,
+                    candidates.recommended,
+                    secondary.doubtful
+                ]));
+            }
             "clear" => {
                 let n = self
                     .0

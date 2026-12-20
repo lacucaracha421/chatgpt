@@ -50,6 +50,35 @@ fn rows(ui: &Automation, list: &Value) {
     ui.set_rows(ModelRc::new(VecModel::from(rows)));
 }
 
+fn accuracy(ui: &Automation, data: &Value) {
+    let mut rows = Vec::new();
+    for (index, label) in ["자동 후보", "추천 후보", "학습 인식 재검토"]
+        .into_iter()
+        .enumerate()
+    {
+        let Some(accepted) = data[index]["accepted"].as_u64() else {
+            ui.set_note("판정 기록 확인 필요".into());
+            return;
+        };
+        let Some(rejected) = data[index]["rejected"].as_u64() else {
+            ui.set_note("판정 기록 확인 필요".into());
+            return;
+        };
+        let judged = accepted + rejected;
+        rows.push(crate::VerdictRow {
+            name: label.into(),
+            judged: judged.to_string().into(),
+            accepted: accepted.to_string().into(),
+            percent: if judged == 0 {
+                "—".into()
+            } else {
+                format!("{}%", (100 * accepted + judged / 2) / judged).into()
+            },
+        });
+    }
+    ui.set_accuracy(ModelRc::new(VecModel::from(rows)));
+}
+
 fn progress(ui: &Automation, data: &Value) {
     let running = data["running"] == true;
     ui.set_running(running);
@@ -260,6 +289,9 @@ pub fn attach(
         if op == "backfill" && !app.get_idle_work() {
             return;
         }
+        if op == "accuracy" {
+            ui.set_accuracy(Default::default());
+        }
         if op == "series" {
             ui.set_rows(Default::default());
             ui.set_learning(false);
@@ -354,6 +386,7 @@ pub fn attach(
                     }
                 }
                 Ok(data) if op == "history" => history(&ui, &data),
+                Ok(data) if op == "accuracy" => accuracy(&ui, &data),
                 Ok(data) if op == "series" => rows(&ui, &data),
                 Ok(data) if op == "progress" => progress(&ui, &data),
                 Ok(data) if op == "clear" => {

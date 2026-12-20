@@ -1741,6 +1741,7 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
         wait_for(app, "tag settings", || !a.get_busy()).await;
         capture(app, &folder.join("inbox.jpg"));
         tag_import_check(app, folder, &review_db, &first.id).await;
+        accuracy_check(app, folder, &review_db, &first.id, x).await;
         app.invoke_navigate_back();
         app.set_auto_assets(false);
         return;
@@ -3086,4 +3087,81 @@ async fn history_check(
     println!(
         "Per-character history progress, both pause flags, resume and failed-count refresh passed"
     );
+}
+
+#[cfg(feature = "home-account")]
+async fn accuracy_check(
+    app: &Trial,
+    folder: &std::path::Path,
+    db: &rusqlite::Connection,
+    target: &str,
+    x: f32,
+) {
+    // Attach scores to the two decisions made in this generated library.
+    let path = folder.join("asset-edits/.cache/characters/s36_shadow.sqlite");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    assert!(!path.exists());
+    let scores = rusqlite::Connection::open(path).unwrap();
+    scores
+        .execute_batch(
+            "CREATE TABLE scores(
+        asset_id TEXT NOT NULL,content_hash TEXT NOT NULL,target_id TEXT NOT NULL,
+        knn3 REAL,verdict TEXT NOT NULL,policy_version TEXT NOT NULL,
+        feature_id TEXT NOT NULL,native_outcome TEXT NOT NULL,native_at TEXT NOT NULL,
+        scored_at TEXT NOT NULL,prior_manual_rejections INTEGER NOT NULL,
+        origin TEXT NOT NULL DEFAULT 'live',PRIMARY KEY(asset_id,target_id,policy_version));
+        PRAGMA user_version=1;",
+        )
+        .unwrap();
+    for (name, verdict) in [("64.png", "automatic"), ("32.png", "recommended")] {
+        let (id, hash): (String, String) = db
+            .query_row(
+                "SELECT id,content_hash FROM assets WHERE original_name=?1",
+                [name],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        scores
+            .execute(
+                "INSERT INTO scores VALUES(?1,?2,?3,0.1,?4,'fixture','feature','none',
+            '2026-01-01T00:00:00Z','2026-01-01T00:00:00Z',100,'live')",
+                [&id, &hash, target, verdict],
+            )
+            .unwrap();
+    }
+    drop(scores);
+    let ui = app.global::<super::Automation>();
+    let click =
+        |x, y| super::desktop_check::click(app, x, y, slint::platform::PointerEventButton::Left);
+    click(x + 150., 86.);
+    delay(80).await;
+    wait_for(app, "recognition tab", || !ui.get_busy()).await;
+    click(x + 80., 410.);
+    delay(80).await;
+    wait_for(app, "series for accuracy", || {
+        !ui.get_busy() && ui.get_rows().row_count() > 0
+    })
+    .await;
+    click(x + 724., 140.);
+    delay(80).await;
+    wait_for(app, "judgment summary", || !ui.get_busy()).await;
+    capture(app, &folder.join("accuracy.jpg"));
+    let rows = ui.get_accuracy();
+    assert_eq!(rows.row_count(), 3, "{}", ui.get_note());
+    for (row, (count, yes, percent)) in
+        rows.iter()
+            .zip([("1", "1", "100%"), ("1", "0", "0%"), ("0", "0", "—")])
+    {
+        assert_eq!(
+            (
+                row.judged.as_str(),
+                row.accepted.as_str(),
+                row.percent.as_str()
+            ),
+            (count, yes, percent),
+            "{}",
+            row.name
+        );
+    }
+    println!("Automatic and recommended judgments and empty review denominator passed");
 }
