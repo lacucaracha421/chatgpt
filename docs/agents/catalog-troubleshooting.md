@@ -199,12 +199,21 @@ the VPS. Responses acknowledge the chosen language in
 and Japanese tags before committing a Japanese page, preventing an old VPS from
 silently supplying Korean results. Japanese has no Korean WebView fallback.
 
-Settings shows each stream's checkpoint, pending cursor, last committed progress,
+Tauri Settings shows each stream's checkpoint, pending cursor, last committed progress,
 completion, and error separately. Japanese initial start/resume fetches one page
 per manual action. Runs are capped at 40 pages, and automatic Japanese incremental
 updates are eligible only after initial completion. Korean remains the default
 browsing scope. The Japanese checkpoint reset deletes only its two namespaced
 state keys; it does not delete works, tags, Korean state, or user metadata.
+
+The Rust/Slint PC client also checks for new Japanese titles while the initial
+pass is incomplete. It saves the incremental checkpoint in the Japanese
+status record (`recent`). Each run reserves one page for resuming the historical
+cursor and uses at most 40 pages per language. A preview of the latest page
+can add titles without advancing a pending cursor. Only a fully covered range
+can advance the main watermark when the historical pass ends. The PC uses
+the authenticated server for both languages and never starts a scheduled
+check from a read-only library.
 
 ### Bounded real-source canary (deployment gate)
 

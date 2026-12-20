@@ -19,6 +19,8 @@ use super::{
     Library,
 };
 
+mod native;
+
 const REMOTE_PAGE_SIZE: usize = 50;
 const MAX_REMOTE_TEXT_BYTES: usize = 1_000_000;
 pub(crate) const MAX_UPDATE_PAGES: u32 = 40;
@@ -303,6 +305,26 @@ fn commit_stream_page(
     page: &RemoteCatalogPage,
     crawled_at: i64,
 ) -> Result<(u64, catalog_checkpoint::Checkpoint), LibraryError> {
+    commit_page(path, language, expected, page, crawled_at, PageTrack::Main)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum PageTrack {
+    Main,
+    Recent,
+    // Also show new arrivals when resuming an interrupted pass. Do not
+    // advance either boundary past unread pages between here and the cursor.
+    Preview,
+}
+
+fn commit_page(
+    path: &Path,
+    language: CatalogLanguage,
+    expected: &catalog_checkpoint::Checkpoint,
+    page: &RemoteCatalogPage,
+    crawled_at: i64,
+    track: PageTrack,
+) -> Result<(u64, catalog_checkpoint::Checkpoint), LibraryError> {
     // Reject an old VPS's Korean response or malformed non-progress page before
     // it can claim the independent Japanese stream has reached its end.
     if (language == CatalogLanguage::Japanese
@@ -328,16 +350,21 @@ fn commit_stream_page(
     }
     let mut connection = Connection::open(path)?;
     let transaction = connection.transaction()?;
-    let current = catalog_checkpoint::load(&transaction, language)?;
+    let main = catalog_checkpoint::load(&transaction, language)?;
+    let mut status = catalog_checkpoint::run_status(&transaction, language)?;
+    let current = match track {
+        PageTrack::Main => main,
+        _ => native::recent(&main, &status).ok_or(LibraryError::InvalidOnlineCatalog)?,
+    };
     if current != *expected {
         // A lost response may replay the same already committed page. Never
         // move a cursor backwards or repeat writes against a later checkpoint.
-        if current == next {
+        if track != PageTrack::Preview && current == next {
             return Ok((0, current));
         }
         return Err(LibraryError::InvalidOnlineCatalog);
     }
-    if expected
+    if track != PageTrack::Preview && expected
         .cursor
         .zip(next_cursor)
         .is_some_and(|(previous, next)| next >= previous)
@@ -358,15 +385,27 @@ fn commit_stream_page(
         write_catalog_work(&transaction, work, crawled_at)?;
         added += u64::from(!exists);
     }
-    catalog_checkpoint::save(&transaction, language, &next)?;
-    let mut status = catalog_checkpoint::run_status(&transaction, language)?;
+    match track {
+        PageTrack::Main => {
+            if next.initial_complete {
+                if let Some(recent) = status.recent.take() {
+                    // Only the fully covered interval is safe to promote.
+                    next.watermark = next.watermark.max(recent.watermark);
+                    next.pending_max = next.pending_max.max(next.watermark);
+                }
+            }
+            catalog_checkpoint::save(&transaction, language, &next)?;
+        }
+        PageTrack::Recent => status.recent = Some(next.clone()),
+        PageTrack::Preview => next = current,
+    }
     let at = chrono::DateTime::from_timestamp(crawled_at, 0)
         .ok_or(LibraryError::InvalidOnlineCatalog)?
         .to_rfc3339();
     status.last_progress_at = Some(at.clone());
     status.last_added += added;
     status.last_error = None;
-    if next.cursor.is_none() {
+    if track == PageTrack::Main && next.cursor.is_none() {
         status.last_completed_at = Some(at);
     }
     catalog_checkpoint::save_status(&transaction, language, &status)?;

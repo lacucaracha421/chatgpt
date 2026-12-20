@@ -20,6 +20,9 @@ pub(super) struct Checkpoint {
 
 #[derive(Default, Serialize, Deserialize)]
 pub(super) struct RunStatus {
+    // Native incremental reads can run while the Japanese baseline is unfinished.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recent: Option<Checkpoint>,
     #[serde(default)]
     pub last_finished_at: Option<String>,
     pub last_attempt_at: Option<String>,
