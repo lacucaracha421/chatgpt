@@ -7,7 +7,14 @@ import {VideoControls, PlayerRange} from "viewer_controls.slint";
 export struct ArchiveNav {index:int,branch:bool,expanded:bool,name:string,kind:string,depth:int,count:int,active:bool,offline:bool}
 export struct ArchiveTile {name:string,meta:string,tags:string,folder:bool,video:bool,favorite:bool,marked:bool,cover:image,duration:int,resume:int}
 export struct ArchiveSlot { column:int, top:length, height:length }
+export struct ArchiveTag { name:string,initial:bool,chosen:bool }
 export global Archive {
+    in-out property <string> tag-mode;
+    in-out property <[ArchiveTag]> tags;
+    in property <int> tag-target;
+    in property <bool> tag-changed;
+    callback edit-tags(string,int);
+    callback choose-tag(int);
     in-out property <int> columns:5;
     in-out property <bool> masonry:true;
     in-out property <bool> captions;
@@ -109,7 +116,7 @@ export component ArchivePage inherits Rectangle {
     private property <length> mx;
     private property <length> my;
     private property <string> dialog;
-    private property <bool> typing:dialog=="tags"||dialog=="untag"||dialog=="rename";
+    private property <bool> typing:dialog=="rename";
     private property <bool> danger:dialog=="trash"||dialog=="disconnect";
     private property <int> revision:Archive.revision;
     private property <int> current:Archive.current;
@@ -160,6 +167,7 @@ export component ArchivePage inherits Rectangle {
         focus-page();target=i;mx=x;my=y;menu=kind;
     }
     function ask(op:string,i:int){
+        if op=="tags" || op=="untag" {menu="";Archive.edit-tags(op,i);return;}
         menu="";target=i;dialog=op;draft.text=op=="rename" ? Archive.root-name : "";
         if typing {draft.focus();}else{focus-page();}
     }
@@ -173,6 +181,7 @@ export component ArchivePage inherits Rectangle {
         menu="";dialog="";search.text="";draft.text="";
     }
     public function back()->bool {
+        if Archive.tag-mode!="" {Archive.tag-mode="";Archive.tags=[];focus-page();return true;}
         if dialog!="" {dialog="";focus-page();return true;}
         if menu!="" {menu="";return true;}
         if VideoControls.expanded {VideoControls.expand(false);return true;}
@@ -186,6 +195,7 @@ export component ArchivePage inherits Rectangle {
     public function key(e:KeyEvent)->EventResult {
         if e.text==Key.F8 {privacy();return accept;}
         if e.text==Key.Escape {dismiss();return accept;}
+        if Archive.tag-mode!="" {return accept;}
         if dialog!="" {if e.text==Key.Return && !danger {submit();} return accept;}
         if menu!="" || Archive.busy {return accept;}
         if Archive.current>=0 {
@@ -368,9 +378,9 @@ export component ArchivePage inherits Rectangle {
         Rectangle {
             private property <[string]> labels:root.menu=="sort" ? ["이름순","수정일순","크기순","길이순"] :
                 root.menu=="root" ? ["다시 스캔","폴더 열기","이름 변경","연결 해제"] :
-                [root.item.favorite ? "즐겨찾기 해제" : "즐겨찾기 추가","태그 추가","태그 빼기",root.item.folder ? "폴더 열기" : "외부 앱으로 열기",
+                [root.item.favorite ? "즐겨찾기 해제" : "즐겨찾기 추가","태그 편집",root.item.folder ? "폴더 열기" : "외부 앱으로 열기",
                 root.item.folder ? "휴지통으로" : "파일 위치 열기","에셋으로 가져오기","휴지통으로"];
-            private property <int> n:root.menu=="tile" && root.item.folder ? 5 : labels.length;
+            private property <int> n:root.menu=="tile" && root.item.folder ? 4 : labels.length;
             x:clamp(root.mx,8px,parent.width - self.width - 8px);y:clamp(root.my,8px,parent.height - self.height - 8px);
             width:188px;height:n*32px+12px;border-radius:Graphite.control-radius;background:Graphite.raised;border-color:Graphite.border-hover;border-width:1px;
             for i in n:Action {
@@ -378,7 +388,7 @@ export component ArchivePage inherits Rectangle {
                 destructive:root.menu!="sort" && i==parent.n - 1;active:root.menu=="sort" && Archive.sort==i;
                 trigger=>{
                     let op=root.menu=="sort" ? "sort" : root.menu=="root" ? ["scan","reveal","rename","disconnect"][i] :
-                        ["favorite","tags","untag",root.item.folder ? "reveal" : "external",root.item.folder ? "trash" : "reveal","import","trash"][i];
+                        ["favorite","tags",root.item.folder ? "reveal" : "external",root.item.folder ? "trash" : "reveal","import","trash"][i];
                     let index=root.menu=="sort" ? i : root.target;
                     root.menu="";
                     if op=="scan" || op=="sort" || op=="reveal" || op=="external" || op=="favorite" {Archive.request(op,index,"");}
@@ -394,23 +404,74 @@ export component ArchivePage inherits Rectangle {
             width:432px;height:root.typing ? 222px : 188px;background:Graphite.panel;border-radius:Graphite.dialog-radius;
             border-color:Graphite.strong;border-width:1px;TouchArea {}
             Copy {x:22px;y:14px;width:parent.width - 44px;height:38px;font-size:Graphite.heading;font-weight:600;color:Graphite.ink;
-                text:root.dialog=="tags" ? "태그 추가" : root.dialog=="untag" ? "태그 빼기" : root.dialog=="rename" ? "연결 폴더 이름 변경" :
+                text:root.dialog=="rename" ? "연결 폴더 이름 변경" :
                     root.dialog=="disconnect" ? "서고 폴더 연결 해제" : root.dialog=="import" ? "에셋으로 가져오기" : "원본을 휴지통으로";}
             Copy {x:22px;y:53px;width:parent.width - 44px;height:58px;wrap:word-wrap;
                 text:root.dialog=="disconnect" ? Archive.root-name+"의 서고 색인, 태그, 재생 기록이 삭제됩니다. 원본 파일은 유지됩니다." :
                     root.dialog=="rename" ? "서고에 표시할 이름" :
                     (root.target>=0 ? root.item.name : Archive.marked+"개 항목")+
                     (root.dialog=="trash" ? (root.target>=0 && root.item.folder ? " 폴더와 안에 있는 파일을 모두 휴지통으로 옮깁니다." : " 원본 파일을 휴지통으로 옮깁니다.") :
-                     root.dialog=="import" ? " · 보관함에 복사합니다. 서고 원본은 유지됩니다." :
-                     root.target>=0 && root.item.tags!="" ? "  ·  "+root.item.tags : "  ·  태그는 쉼표로 구분");}
+                     " · 보관함에 복사합니다. 서고 원본은 유지됩니다.");}
             Rectangle {visible:root.typing;x:22px;y:116px;width:parent.width - 44px;height:36px;background:Graphite.surface;border-radius:Graphite.control-radius;border-width:1px;border-color:Graphite.focus;
-                draft:=TextInput {x:10px;width:parent.width - 20px;single-line:true;vertical-alignment:center;color:Graphite.ink;font-size:Graphite.body;accessible-label:"이름 또는 태그";
+                draft:=TextInput {x:10px;width:parent.width - 20px;single-line:true;vertical-alignment:center;color:Graphite.ink;font-size:Graphite.body;accessible-label:"연결 폴더 이름";
                     accepted=>{root.submit();}key-pressed(e)=>{if e.text==Key.Escape || e.text==Key.F8 {return root.key(e);}return reject;}}
             }
             Action {x:parent.width - 189px;y:parent.height - 50px;height:32px;width:76px;label:"취소";trigger=>{root.dialog="";root.focus-page();}}
             Action {x:parent.width - 108px;y:parent.height - 50px;height:32px;width:88px;destructive:root.danger;active:!root.danger;enabled:!root.typing||draft.text!="";
                 label:root.dialog=="trash" ? "휴지통으로" : root.dialog=="disconnect" ? "연결 해제" : root.dialog=="import" ? "가져오기" : "저장";trigger=>{root.submit();}}
         }
+    }
+}
+
+export component ArchiveTags inherits Rectangle {
+    callback close(); callback privacy();
+    private property <bool> remove:Archive.tag-mode=="untag";
+    private property <bool> changed-tags:draft.text!="" || Archive.tag-changed;
+    function save(){
+        if !changed-tags || Archive.busy {return;}
+        Archive.request(Archive.tag-mode,Archive.tag-target,draft.text);
+        root.close();
+    }
+    background:#09090b99;
+    init=>{draft.focus();}
+    TouchArea {clicked=>{root.close();}scroll-event(_)=>{return accept;}}
+    Rectangle {
+        width:min(476px,parent.width - 44px);height:min(512px,parent.height - 62px);
+        background:Graphite.panel;border-radius:Graphite.dialog-radius;border-width:1px;border-color:Graphite.border-hover;
+        TouchArea {}
+        Copy {x:22px;y:14px;height:36px;font-weight:600;font-size:Graphite.heading;color:Graphite.ink;
+            text:root.remove ? "태그 빼기" : Archive.tag-target<0 ? "태그 추가" : "태그 편집";}
+        Copy {x:22px;y:55px;width:parent.width - 44px;height:28px;color:Graphite.muted;
+            text:Archive.tag-target<0 ? Archive.marked+"개 선택" : Archive.tiles[Archive.tag-target].name;}
+        Rectangle {
+            x:22px;y:92px;height:36px;width:parent.width - 44px;background:Graphite.surface;
+            border-width:1px;border-radius:Graphite.control-radius;border-color:draft.has-focus ? Graphite.focus : Graphite.border;
+            if draft.text=="": Copy {x:10px;color:Graphite.muted;text:root.remove ? "뺄 태그를 쉼표로 구분" : "새 태그를 쉼표로 구분";}
+            draft:=TextInput {
+                x:10px;width:parent.width - 20px;single-line:true;vertical-alignment:center;
+                color:Graphite.ink;font-size:Graphite.label;accessible-label:"태그 직접 입력";
+                accepted=>{root.save();}
+                key-pressed(e)=>{if e.text==Key.Escape {root.close();return accept;}if e.text==Key.F8 {root.privacy();return accept;}return reject;}
+            }
+        }
+        Copy {x:22px;y:136px;height:34px;font-size:Graphite.meta;color:Graphite.muted;
+            text:root.remove ? "목록에서 뺄 태그 선택" : Archive.tag-target<0 ? "목록에서 추가할 태그 선택" : "등록된 태그";}
+        tags-list:=Flickable {
+            x:22px;y:174px;width:parent.width - 44px;height:parent.height - self.y - 72px;
+            content-width:self.width;content-height:max(self.height,Archive.tags.length*36px);
+            private property <int> top-index:max(0,floor(-self.content-y/36px));
+            for n in max(0,min(Archive.tags.length - top-index,ceil(self.height/36px)+1)): Action {
+                private property <int> idx:tags-list.top-index+n;
+                y:idx*36px;width:parent.width;height:34px;active:Archive.tags[idx].chosen;
+                label:Archive.tags[idx].name;icon-only:true;checkable:true;
+                Copy {x:12px;width:22px;text:parent.active ? "✓" : "○";color:parent.active ? Graphite.ink : Graphite.faint;}
+                Copy {x:40px;width:parent.width - 52px;text:parent.label;color:Graphite.ink;}
+                trigger=>{Archive.choose-tag(idx);draft.focus();}
+            }
+            if Archive.tags.length==0:Copy {text:"등록된 태그 없음";color:Graphite.muted;horizontal-alignment:center;}
+        }
+        Action {x:parent.width - 194px;y:parent.height - 52px;width:78px;height:34px;label:"취소";trigger=>{root.close();}}
+        Action {x:parent.width - 110px;y:parent.height - 52px;width:88px;height:34px;label:"저장";active:true;enabled:root.changed-tags && !Archive.busy;trigger=>{root.save();}}
     }
 }
 

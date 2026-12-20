@@ -73,8 +73,8 @@ export struct Day {
 }
 
 import { Action, Toolbar, ScrollRail } from "controls.slint";
-import { Archive, ArchiveNav, ArchiveTile, ArchiveSlot, ArchivePage, ArchiveIndex, ArchiveViewer } from "archive.slint";
-export { Archive, ArchiveNav, ArchiveTile, ArchiveSlot }
+import { Archive, ArchiveNav, ArchiveTile, ArchiveSlot, ArchiveTag, ArchiveTags, ArchivePage, ArchiveIndex, ArchiveViewer } from "archive.slint";
+export { Archive, ArchiveNav, ArchiveTile, ArchiveSlot, ArchiveTag }
 import { ViewerControls, VideoControls } from "viewer_controls.slint";
 export { VideoControls }
 
@@ -2500,6 +2500,10 @@ export component Trial inherits Window {
         frame: root.video-frame; video-error: root.video-error; paused <=> root.paused;
         sound-on <=> root.sound-on; has-sound: root.has-sound;
 
+    }
+    if Archive.opened && !root.private-mode && Archive.tag-mode!="": ArchiveTags {
+        close=>{Archive.tag-mode="";Archive.tags=[];keys.focus();}
+        privacy=>{root.toggle-privacy();}
     }
     if (Archive.opened || root.comics-open || root.works-open || root.home-open) && root.private-mode: Rectangle {
         x: sidebar.width; width: parent.width - self.x; background: Graphite.bg;

@@ -405,6 +405,10 @@ aspect ratios (비율 맞춤) and equal cells (격자). Use two to eight columns
 파일명 표시 controls media captions. Folders always keep their names.
 The PC saves these three preferences separately from the asset grid.
 
+Right-click a file or folder and choose 태그 편집. Check existing tags,
+clear ones to remove and enter additional names separated by commas.
+For multiple items, 태그 추가 and 태그 빼기 change just the chosen tags.
+
 ### Release calendar and new volumes
 
 Home and Collections both link to 발매 캘린더 and 신간. In the interactive

@@ -1,5 +1,8 @@
 //! PC Archive uses the desktop index in place. Only an explicit import enters Assets.
-use crate::{home_notes::Editor, Archive, ArchiveNav, ArchiveSlot, ArchiveTile, Trial, VideoControls};
+use crate::{
+    home_notes::Editor, Archive, ArchiveNav, ArchiveSlot, ArchiveTag, ArchiveTile, Trial,
+    VideoControls,
+};
 use app_lib::archive as api;
 use slint::{ComponentHandle, Image, Model, ModelRc, Rgba8Pixel, SharedPixelBuffer, VecModel};
 use std::{
@@ -86,6 +89,7 @@ struct Job {
     favorite: bool,
     editor: Option<Arc<Editor>>,
     reveal_folder: Option<Place>,
+    tag_changes: (Vec<String>, Vec<String>),
 }
 
 fn size(bytes: i64) -> String {
@@ -163,18 +167,8 @@ fn apply(root: &Path, loc: &mut Location, job: Job) -> Result<Page, String> {
                 api::set_items_favorite(&db, ids, !job.favorite)?;
             }
         }
-        "tags" | "untag" => {
-            let tags: Vec<String> = value
-                .split(',')
-                .map(str::trim)
-                .filter(|t| !t.is_empty())
-                .map(str::to_owned)
-                .collect();
-            let (add, remove) = if job.op == "tags" {
-                (tags, vec![])
-            } else {
-                (vec![], tags)
-            };
+        "tags" | "untag" | "edit-tags" => {
+            let (add, remove) = job.tag_changes;
             if let Some(id) = job.folder {
                 api::set_folder_tags(&db, &id, &add, &remove)?;
             } else {
@@ -556,11 +550,96 @@ fn arrange(app: &Trial, session: Rc<RefCell<Session>>) {
     });
 }
 
+fn tags(app: &Trial, session: Rc<RefCell<Session>>) {
+    let weak = app.as_weak();
+    app.global::<Archive>().on_edit_tags(move |mode, index| {
+        let app = weak.unwrap();
+        let ui = app.global::<Archive>();
+        if ui.get_busy() || !ui.get_opened() || app.get_private_mode() {
+            return;
+        }
+        let s = session.borrow();
+        let mut names = std::collections::BTreeSet::new();
+        for link in s.page.nav.iter().filter(|n| n.place.scope == "tag") {
+            names.insert(link.name.clone());
+        }
+        let current = if index >= 0 {
+            let Some(item) = s.page.rows.get(index as usize) else {
+                return;
+            };
+            names.extend(item.tags.iter().cloned());
+            item.tags.as_slice()
+        } else {
+            if ui.get_marked() == 0 || !matches!(mode.as_str(), "tags" | "untag") {
+                return;
+            }
+            &[]
+        };
+        let choices = names
+            .into_iter()
+            .map(|name| {
+                let initial = current.contains(&name);
+                ArchiveTag {
+                    name: name.into(),
+                    initial,
+                    chosen: initial,
+                }
+            })
+            .collect::<Vec<_>>();
+        ui.set_tags(ModelRc::new(VecModel::from(choices)));
+        ui.set_tag_target(index);
+        ui.set_tag_changed(false);
+        ui.set_tag_mode(if index >= 0 { "edit-tags".into() } else { mode });
+    });
+    let weak = app.as_weak();
+    app.global::<Archive>().on_choose_tag(move |index| {
+        let app = weak.unwrap();
+        let ui = app.global::<Archive>();
+        let tags = ui.get_tags();
+        if let Some(mut tag) = tags.row_data(index as usize) {
+            tag.chosen = !tag.chosen;
+            tags.set_row_data(index as usize, tag);
+            ui.set_tag_changed(tags.iter().any(|tag| tag.chosen != tag.initial));
+        }
+    });
+}
+
+fn tag_changes(ui: &Archive<'_>, op: &str, index: i32, value: &str) -> (Vec<String>, Vec<String>) {
+    use std::collections::BTreeSet;
+    let mut add = BTreeSet::new();
+    let mut remove = BTreeSet::new();
+    if matches!(op, "tags" | "untag" | "edit-tags") {
+        let typed = value
+            .split(',')
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        if op == "untag" {
+            remove.extend(typed);
+        } else {
+            add.extend(typed);
+        }
+        if ui.get_tag_mode() == op && ui.get_tag_target() == index {
+            for tag in ui.get_tags().iter().filter(|t| t.chosen != t.initial) {
+                if op == "untag" || !tag.chosen {
+                    if !add.contains(tag.name.as_str()) {
+                        remove.insert(tag.name.to_string());
+                    }
+                } else {
+                    add.insert(tag.name.to_string());
+                }
+            }
+        }
+    }
+    (add.into_iter().collect(), remove.into_iter().collect())
+}
+
 pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
     let session = Rc::new(RefCell::new(Session::default()));
     let ui = app.global::<Archive>();
     ui.set_available(true);
     arrange(app, session.clone());
+    tags(app, session.clone());
     let covers_queue = media(app, root.clone(), session.clone());
     let weak = app.as_weak();
     ui.on_request(move |op, index, value| {
@@ -572,6 +651,8 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
             s.revision.fetch_add(1, Ordering::Relaxed);
             s.media.fetch_add(1, Ordering::Relaxed);
             s.page = Page::default();
+            ui.set_tag_mode(Default::default());
+            ui.set_tags(Default::default());
             ui.set_tiles(Default::default());
             ui.set_nav(Default::default());
             ui.set_message(Default::default());
@@ -686,7 +767,8 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
             "reveal" if index < 0 && !loc.place.root.is_empty() => {
                 reset = false;
             }
-            "tags" | "untag" | "favorite" | "trash" | "import" | "external" | "reveal" => {
+            "tags" | "untag" | "edit-tags" | "favorite" | "trash" | "import" | "external"
+            | "reveal" => {
                 reset = false;
                 if index >= 0 {
                     let Some(r) = s.page.rows.get(index as usize) else {
@@ -729,6 +811,7 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
             favorite,
             editor,
             reveal_folder,
+            tag_changes: tag_changes(&ui, op.as_str(), index, value.as_str()),
         };
         let root = root.clone();
         covers_queue.clear();
@@ -743,6 +826,7 @@ pub(crate) fn attach(app: &Trial, root: PathBuf, writer: Writer) {
                 | "disconnect"
                 | "tags"
                 | "untag"
+                | "edit-tags"
                 | "favorite"
                 | "trash"
                 | "import"

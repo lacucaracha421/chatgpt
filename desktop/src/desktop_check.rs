@@ -2364,6 +2364,27 @@ async fn archive_check(app: &Trial, folder: &std::path::Path) {
         !ui.get_busy() && ui.get_tiles().row_data(0).unwrap().tags == "산책"
     })
     .await;
+    ui.invoke_edit_tags("tags".into(), 0);
+    delay(80).await;
+    assert!(ui.get_tags().iter().any(|t| t.name == "산책" && t.chosen));
+    capture(app, &folder.join("archive-tags.jpg"));
+    let center = app.get_view_width() / 2.;
+    let middle = app.get_view_height() / 2.;
+    click(app, center - 110., middle - 66., PointerEventButton::Left);
+    assert!(ui.get_tag_changed());
+    app.window().dispatch_event(WindowEvent::KeyPressed {
+        text: "풍경".into(),
+    });
+    click(app, center + 170., middle + 220., PointerEventButton::Left);
+    wait("archive tag replacement", || {
+        !ui.get_busy() && ui.get_tiles().row_data(0).unwrap().tags == "풍경"
+    })
+    .await;
+    ui.invoke_edit_tags("tags".into(), 0);
+    delay(70).await;
+    assert!(ui.get_tags().iter().any(|t| t.name == "풍경" && t.chosen));
+    press(app, Key::Escape);
+    assert!(ui.get_tag_mode().is_empty());
     click(app, 290., 166., PointerEventButton::Left);
     wait("archive original", || ui.get_original().size().width > 0).await;
     capture(app, &folder.join("archive-image.jpg"));
