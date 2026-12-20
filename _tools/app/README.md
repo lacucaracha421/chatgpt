@@ -2,7 +2,7 @@
 
 This guide covers the Tauri client retained for maintenance and compatibility, and the npm package. For the primary PC client, open the [Rust/Slint gallery guide](../../desktop/README.md). The gallery uses a separate Cargo package and its own checks.
 
-Lakomics is a local-first media library with Windows and Linux desktop implementations, built with React/TypeScript, Vite, Tauri 2, and Rust. It manages assets, classifications, albums, typed Works/Collections, and an independent Online Catalog.
+Lakomics is a local-first media library with a Windows desktop client, built with React/TypeScript, Vite, Tauri 2, and Rust. It manages assets, classifications, albums, typed Works/Collections, and an independent Online Catalog.
 
 The run instructions and workspace summary reflect the 2026-12-15 source tree. The earlier 2026-10-22 review covered `2e8db984`. See the [repository overview](../../README.md), [document map](../../docs/README.md), and [living backlog](../../docs/roadmap/lakomics-backlog.md) for other clients and remaining acceptance checks.
 
@@ -17,10 +17,7 @@ The existing Windows setup uses Node.js 26.10.0 with npm 11.19.1. The engine
 ranges also allow that combination and subsequent releases in those major lines.
 Keep the pinned versions for reproducible dependency updates. Use the existing
 lockfile for checks and report the actual runtime when investigating differences.
-Windows uses WebView2 and Windows build prerequisites. Linux uses GTK 3 and
-WebKitGTK 4.1; follow the [Linux setup guide](../../docs/operations/linux-desktop.md)
-for distribution packages, system FFmpeg/ffprobe, filesystem requirements, and
-platform verification limits. The Windows FFmpeg commands below apply only to Windows.
+The Tauri desktop client targets Windows only and uses WebView2.
 The repository pins the Node.js baseline in `../../.node-version`, the npm baseline in
 `package.json`, and the Rust toolchain in `rust-toolchain.toml`.
 
@@ -43,7 +40,7 @@ Choose commands from [package.json](package.json) for the task. Use `npm.cmd` in
 | Desktop release when requested | `npm run tauri -- build` runs the frontend build and packages the desktop app |
 | Tablet frontend for a requested APK | `npm run mobile:build` refreshes `android/assets/` before [native packaging](../../android/README.md) |
 
-For a browser fixture use `npm run dev:preview` in a POSIX shell. On Windows see the [PowerShell preview instructions](../../docs/operations/windows-desktop.md#desktop-app). A fixture cannot verify native behavior.
+For a browser fixture use `npm.cmd run dev:preview`. See the [Windows preview instructions](../../docs/operations/windows-desktop.md#desktop-app). A fixture cannot verify native behavior.
 
 For targeted Rust tests and the full project check use the [repository wrappers](../../docs/agents/implementation.md#project-health-commands). The package's `npm run check` runs both frontend test suites and builds the desktop frontend. It omits the native, server and collector suites.
 
@@ -63,7 +60,7 @@ For targeted Rust tests and the full project check use the [repository wrappers]
 - Double-click or press Enter on a video to use the full viewer with play/pause, current and total time, seeking and timeline preview, mute/volume, fullscreen, and previous/next navigation. Space toggles playback unless a control owns keyboard focus.
 - The Similar image review entry compares the existing and incoming images with public metadata. Choose Keep existing, Replace with new image, or Keep both. Existing-image replacement transfers its favorite and classifications while preserving the incoming image's source and collected date.
 - Existing images are prepared for similarity checks in non-blocking batches. The status bar reports remaining work and any images whose perceptual hash could not be prepared.
-- Drag assets onto a classification to move their single direct classification, or drag classifications to reorganize the tree. Dragging selected assets out uses native copy semantics and original names with collision suffixes. Windows uses OLE; Linux uses GTK file URIs and independent staging copies. Linux recipient acceptance remains pending; see the [platform guide](../../docs/operations/linux-desktop.md#linux-drag-out-follow-up-2026-09-09).
+- Drag assets onto a classification to move their single direct classification, or drag classifications to reorganize the tree. Dragging selected assets out uses native copy semantics and original names with collision suffixes. Windows uses OLE.
 - The Work panel (작업) shows running/queued imports, media preparation, character work and synchronization; it is not a permanent activity history.
 
 MangaDex and Kakao release checks are server-owned, with separate provider-specific notification lists and explicit acknowledgement. Kakao alerts use the entered owned count and enabled subscription. Aladin connections are legacy records; reconnect through Kakao for current Korean-release tracking.
@@ -80,8 +77,7 @@ The active [Lakomics Companion](../../extension-list/README.md) captures media t
 The following 2026-08-09 records describe older revisions and temporary Windows
 fixtures. Their paths, test counts, screenshots, and timings are historical evidence,
 not current setup commands, current library locations, or verification of `0c61206`.
-Current platform evidence is in the [Linux guide](../../docs/operations/linux-desktop.md)
-and feature acceptance is tracked in the [backlog](../../docs/roadmap/lakomics-backlog.md).
+Current feature acceptance is tracked in the [backlog](../../docs/roadmap/lakomics-backlog.md).
 
 ### Similar image review acceptance
 

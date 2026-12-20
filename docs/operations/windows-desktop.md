@@ -49,18 +49,9 @@ Run Cargo from `desktop/`. Follow the [component instructions](../../desktop/AGE
 - Rust formatting rules from `AGENTS.md` apply unchanged (`rustfmt` per changed file, never write-mode
   `cargo fmt`).
 
-For a browser preview with fixtures, use a dedicated PowerShell session in `_tools/app/`. The `dev:preview` npm script uses POSIX environment syntax. Its PowerShell equivalent below keeps `LAKOMICS_PREVIEW` local to the preview and restores the prior setting on exit.
+In `_tools/app/`, `npm.cmd run dev:preview` starts Vite with generated fixtures on `127.0.0.1:1430`. To capture specific views with an isolated Chrome or Chromium profile, use `npm.cmd run preview:shots -- home collections`. The capture command builds a disposable preview and starts its own local server. It writes images under `.tmp/preview-shots/` at the repository root.
 
-```powershell
-$previousPreview = $env:LAKOMICS_PREVIEW
-try {
-    $env:LAKOMICS_PREVIEW = '1'
-    npm.cmd run dev -- --port 1430 --strictPort
-    if ($LASTEXITCODE) { throw 'Vite preview failed' }
-} finally { $env:LAKOMICS_PREVIEW = $previousPreview }
-```
-
-The [preview configuration](../../_tools/app/vite.config.ts) replaces Tauri calls with browser fixtures. Keep this flag unset for native development and release builds.
+The [preview configuration](../../_tools/app/vite.config.ts) replaces Tauri calls with browser fixtures. Keep `LAKOMICS_PREVIEW` unset for native development and release builds.
 
 ## Server tests
 
@@ -68,7 +59,7 @@ The Windows runner uses `server/lakomics-api/.venv/Scripts/python.exe`. Set `SER
 
 On 2026-12-12 the Windows sandbox denied a hard link in the server's temporary catalog fixture (`os.link`, WinError 5, `tests.test_manga_index`). A targeted reproduction is `.\.venv\Scripts\python.exe -B -m unittest -f tests.test_manga_index`. Rust artwork imports can fall back to a copy when hard links fail. A test expecting subsequent edits to propagate through a link may therefore fail in this session. Check each traceback before assigning the same cause to other failures. Keep the original checks and host restrictions in place.
 
-For an existing WSL environment, the [server test guide](../../server/lakomics-api/tests/README.md) applies in the Linux checkout or mounted repository. Windows and WSL may have different codec support. Report the interpreter used and any failures separately.
+The Cloud API targets Windows only. Follow the [server test guide](../../server/lakomics-api/tests/README.md) for media tools, storage and the Windows test runner.
 
 ## Android builds
 
