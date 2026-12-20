@@ -3,6 +3,9 @@ use super::{home_notes::Editor, layout::Images, Trial, ViewerActions};
 use slint::ComponentHandle;
 use std::{path::PathBuf, sync::Arc};
 
+#[cfg(feature = "home-account")]
+pub(crate) mod text;
+
 pub fn bind(app: &Trial, items: Images) {
     bind_scrub(app, items.clone());
     app.global::<ViewerActions>()
@@ -112,75 +115,21 @@ pub fn attach(
 
 #[cfg(feature = "home-account")]
 fn attach_library(app: &Trial, root: PathBuf, writer: impl Fn() -> Option<Arc<Editor>> + 'static) {
-    use super::{asset_actions::editing, library, AssetActions, ViewerLine};
-    use slint::{Image, Model, ModelRc, Rgb8Pixel, SharedPixelBuffer, Timer, VecModel};
+    use super::{asset_actions::editing, library, AssetActions};
+    use slint::{Image, Model, Rgb8Pixel, SharedPixelBuffer, Timer};
     use std::{rc::Rc, time::Duration};
 
-    let weak = app.as_weak();
-    let db = root.clone();
-    let timer = Timer::default();
-    let ui = app.global::<ViewerActions>();
-    ui.on_read(move |id| {
-        timer.stop();
-        if id.is_empty() {
-            return;
+    let writer = Rc::new(writer);
+    let current = writer.clone();
+    text::bind(app, root.clone(), move |app| {
+        if !app.get_server_enabled() || !app.get_server_ready() || !app.get_allow_asset_edit() {
+            return None;
         }
-        let weak = weak.clone();
-        let db = db.clone();
-        let id = id.to_string();
-        let session = weak.unwrap().get_session();
-        timer.start(
-            slint::TimerMode::SingleShot,
-            Duration::from_millis(60),
-            move || {
-                let (weak, db, id) = (weak.clone(), db.clone(), id.clone());
-                std::thread::spawn(move || {
-                    let Some((connection, _guards)) = library::account_connection(&db) else {
-                        return;
-                    };
-                    let lines = app_lib::library::MemoEditor::viewer_text(&connection, &id);
-                    if lines.is_empty() {
-                        return;
-                    }
-                    // Only move owned, thread-safe data across to the UI thread.
-                    let _ = weak.upgrade_in_event_loop(move |app| {
-                        let i = app.get_current();
-                        if session != app.get_session()
-                            || i < 0
-                            || app.get_loaded() != i
-                            || app.get_private_mode()
-                            || app.global::<AssetActions>().invoke_asset_id(i).as_str() != id
-                        {
-                            return;
-                        }
-                        let ui = app.global::<ViewerActions>();
-                        if ui.get_owner().as_str() != id {
-                            return;
-                        }
-                        let rows = lines
-                            .into_iter()
-                            .map(|line| {
-                                let mut row = ViewerLine {
-                                    original: line.original.into(),
-                                    korean: line.korean.into(),
-                                    ..Default::default()
-                                };
-                                if let Some(b) = line.r#box {
-                                    row.left = b.x0 as f32 / 1000.;
-                                    row.top = b.y0 as f32 / 1000.;
-                                    row.right = b.x1 as f32 / 1000.;
-                                    row.bottom = b.y1 as f32 / 1000.;
-                                }
-                                row
-                            })
-                            .collect::<Vec<_>>();
-                        ui.set_lines(ModelRc::new(VecModel::from(rows)));
-                    });
-                });
-            },
-        );
+        let owner = current()?;
+        Some(Box::new(move |id| owner.inner.refresh_viewer_text(id)))
     });
 
+    let ui = app.global::<ViewerActions>();
     let weak = app.as_weak();
     let notice = Rc::new(Timer::default());
     ui.on_save_poster(move |ms| {

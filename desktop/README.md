@@ -807,7 +807,10 @@ original desktop app can publish its own locally stored order again.
 - Press T or choose 번역 when the current image has a saved translation.
   The information dock lists the original and Korean text. Lines with
   coordinates also appear on the image. Select a line to highlight it.
-  The pilot reads existing translations without submitting a new job.
+  The viewer reads cached translations first. A connected, writable
+  session checks the server for changes once per image per visit. While
+  stepping, it waits 300 ms before checking. Errors leave the cached text
+  available. An explicit missing result clears it. No new job is submitted.
 - Move the pointer to the viewer edges for the title, navigation and thumbnail
   strip. Click a thumbnail or drag the strip to center a nearby image.
   Tab enables or disables the strip. Ctrl+wheel zooms at the pointer.

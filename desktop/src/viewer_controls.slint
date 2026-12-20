@@ -178,7 +178,11 @@ export component ViewerControls inherits Rectangle {
         reveal();
         poster-menu = false;
         ViewerActions.message = "";
-        if item < 0 {ViewerActions.expanded = false;}
+        if item < 0 {
+            ViewerActions.expanded = false;
+            // An outgoing video already has an empty text-id.
+            ViewerActions.read("");
+        }
     }
     changed hidden-item => {
         if hidden-item {VideoControls.scrub(-1,-1); dismiss-menu(); ViewerActions.expanded = false;}

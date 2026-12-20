@@ -714,6 +714,29 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
         "INSERT INTO asset_image_text(asset_id,payload,digest,updated_at) VALUES(?1,?2,'fixture','2026-10-31')",
         rusqlite::params![translated.as_str(),r#"[{"original":"hello","korean":"안녕","box":{"x0":60,"y0":120,"x1":300,"y1":220}}]"#],
     ).unwrap();
+    // Hold the refresh response while checking the immediately visible local text.
+    // This binding belongs only to the generated catalog, without a network session.
+    let (reply, incoming) = std::sync::mpsc::channel::<&'static str>();
+    let incoming = std::sync::Arc::new(std::sync::Mutex::new(incoming));
+    let reads = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let pending = reads.clone();
+    let path = root.join("library.sqlite");
+    crate::viewer_actions::text::bind(app, root.clone(), move |_| {
+        let (path, incoming, pending) = (path.clone(), incoming.clone(), pending.clone());
+        Some(Box::new(move |asset| {
+            pending.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            let korean = incoming
+                .lock()
+                .unwrap()
+                .recv_timeout(Duration::from_secs(5))
+                .map_err(|_| "응답 시간 초과")?;
+            let db = rusqlite::Connection::open(path).unwrap();
+            let payload = serde_json::json!([{"original":"hello", "korean":korean}]).to_string();
+            db.execute("INSERT OR REPLACE INTO asset_image_text(asset_id,payload,digest,updated_at) VALUES(?1,?2,'remote','2026-12-01')",
+                [asset, &payload]).unwrap();
+            Ok(app_lib::library::MemoEditor::viewer_text(&db, asset))
+        }))
+    });
     app.invoke_open_at(0);
     let viewer = app.global::<super::ViewerActions>();
     wait_for(app, "translation", || viewer.get_lines().row_count() == 1).await;
@@ -729,6 +752,17 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
     });
     delay(150).await;
     capture(app, &folder.join("viewer-translation.jpg"));
+    viewer.invoke_select(0);
+    reply.send("새 번역").unwrap();
+    let fresh = || {
+        viewer
+            .get_lines()
+            .row_data(0)
+            .is_some_and(|line| line.korean == "새 번역")
+    };
+    wait_for(app, "updated translation", fresh).await;
+    assert!(viewer.get_expanded() && viewer.get_selected() == -1);
+    capture(app, &folder.join("viewer-updated.jpg"));
     let actions = app.global::<super::AssetActions>();
     actions.invoke_begin(
         "like".into(),
@@ -744,8 +778,20 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
         app.get_loaded() == 1 && viewer.get_lines().row_count() == 0
     })
     .await;
+    let requests = || reads.load(std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(requests(), 1);
+    wait_for(app, "dwelled translation request", || requests() == 2).await;
+    press(app, Key::LeftArrow);
+    wait_for(app, "first image cache", || {
+        app.get_loaded() == 0 && fresh()
+    })
+    .await;
+    reply.send("다른 사진").unwrap();
+    delay(400).await;
+    assert!(fresh());
+    assert_eq!(requests(), 2);
     app.invoke_close_viewer();
-    println!("Saved viewer translation, dock and image change passed");
+    println!("Cached translation, refresh, dwell and late adjacent response passed");
 
     app.set_info_open(true);
     app.invoke_choose(0, false, false);

@@ -82,7 +82,7 @@ impl MemoEditor {
     pub fn viewer_text(
         db: &rusqlite::Connection,
         id: &str,
-    ) -> Vec<crate::library::image_text::ImageTextLine> {
+    ) -> Option<crate::library::AssetImageText> {
         let payload: Option<String> = db
             .query_row(
                 "SELECT payload FROM asset_image_text WHERE asset_id=?1",
@@ -93,8 +93,16 @@ impl MemoEditor {
         payload
             .and_then(|raw| serde_json::from_str(&raw).ok())
             .and_then(|value| crate::library::image_text::validate(&value))
-            .map(|text| text.lines)
-            .unwrap_or_default()
+    }
+
+    /// Use the normal cloud binding, credential and local cache. Never submit a translation job.
+    pub fn refresh_viewer_text(
+        &self,
+        id: &str,
+    ) -> Result<Option<crate::library::AssetImageText>, &'static str> {
+        self.0
+            .refresh_asset_image_text(id)
+            .map_err(|_| "저장된 번역 조회 실패")
     }
 
     pub fn set_viewer_poster(&self, id: &str, time_ms: u64) -> Result<(), &'static str> {
