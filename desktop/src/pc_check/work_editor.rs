@@ -401,7 +401,6 @@ async fn check_av_inbox(
     db: &rusqlite::Connection,
     av_id: &str,
 ) {
-    use slint::platform::PointerEventButton::Left;
     assert!(!app.get_server_enabled());
     let ui = app.global::<crate::WorkEdit>();
     let act = |op: &str, arg: &str| ui.invoke_act(op.into(), arg.into());
@@ -453,7 +452,19 @@ async fn check_av_inbox(
                 VALUES(?1,?2,?3,800,538,360,440,'[]')",rusqlite::params![id,movie.to_string(),format!("av-link-candidates/{id}.jpg")]).unwrap();
         }
     }
-    crate::desktop_check::click(app, 82., 512., Left);
+    app.invoke_show_home(Default::default());
+    let codes = || {
+        app.get_attention()
+            .iter()
+            .position(|row| row.label == "AV 품번" && row.count == "5")
+    };
+    wait_for(app, "Home received product code count", || {
+        codes().is_some() && !app.get_home_loading()
+    })
+    .await;
+    capture(app, &folder.join("av-home.jpg"));
+    app.invoke_open_home_task(codes().unwrap() as i32);
+    assert!(app.get_works_open() && app.get_work_category() == 4);
     wait_for(app, "received product codes", || ui.get_opened() && ready()).await;
     assert_eq!(ui.get_page(), "av-inbox", "{}", ui.get_notice());
     capture(app, &folder.join("av-inbox.jpg"));

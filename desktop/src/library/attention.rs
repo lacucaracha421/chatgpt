@@ -2,7 +2,7 @@
 use super::{eligibility, local_root, open, CATALOG_ERROR};
 use std::path::Path;
 
-type Task = (String, String, String, String);
+pub(crate) type Task = (String, String, String, String);
 
 // Merge the two local projections by character/image pair using confirmModel's
 // precedence. The independent recognition cache is not opened by the pilot.
@@ -23,9 +23,7 @@ const SIMILAR: &str = "유사 이미지 검토";
 const CONFIRM: &str = "확인";
 
 pub fn read(root: Option<&Path>) -> Result<Vec<Task>, String> {
-    // The normal PC client gets pending captures from the server status watch.
-    // Only the fixture has a sample for that row.
-    let (unsorted, similar, pending, confirm) = if let Some(root) = root {
+    let (unsorted, similar, confirm) = if let Some(root) = root {
         let root = local_root(root)?;
         let (conn, _guards) = open(&root)?;
         let eligible = eligibility();
@@ -47,13 +45,12 @@ pub fn read(root: Option<&Path>) -> Result<Vec<Task>, String> {
             Ok((
                 row.get::<_, i64>(0)?,
                 row.get::<_, i64>(1)?,
-                0,
                 row.get::<_, i64>(2)?,
             ))
         })
         .map_err(|_| CATALOG_ERROR)?
     } else {
-        (27, 2, 3, 34)
+        (27, 2, 34)
     };
 
     let mut rows = Vec::new();
@@ -76,12 +73,9 @@ pub fn read(root: Option<&Path>) -> Result<Vec<Task>, String> {
             "유사 이미지 {similar}쌍 · 두 이미지를 비교해 남길 이미지 선택"
         ),
     );
-    add(
-        "처리 대기",
-        pending,
-        "",
-        format!("처리 대기 중인 수집 요청 {pending}건 · 서버 연결 상태 확인 필요"),
-    );
+    if root.is_none() {
+        add("처리 대기", 3, "", "처리 대기 중인 수집 요청 3건".into());
+    }
     add(
         CONFIRM,
         confirm,

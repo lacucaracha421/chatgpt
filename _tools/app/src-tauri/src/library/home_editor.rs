@@ -26,6 +26,25 @@ mod series;
 pub struct MemoEditor(pub(super) Library);
 
 impl MemoEditor {
+    /// Match Home's last observation without polling the server on the UI's behalf.
+    /// None means the watcher has not established the count yet.
+    pub fn pc_pending_captures(&self) -> Option<i64> {
+        let config = self.0.cloud_sync_config().ok()?;
+        let Some(endpoint) = config.api_base_url.filter(|_| config.enabled) else {
+            return Some(0);
+        };
+        crate::cloud::status_watch::observed(&endpoint)?.2
+    }
+
+    pub fn pc_pending_codes(&self, online: bool) -> Option<i64> {
+        // A PC started without sync may read the local inbox but must not
+        // silently use account credentials to contact its remote authority.
+        if !online && self.0.av_link_route().ok()? == super::av_link::routed::Route::Server {
+            return None;
+        }
+        self.0.av_link_pending_count().ok()
+    }
+
     pub fn catalog_bookmark(&self, id: u64, saved: bool) -> Result<(), super::error::LibraryError> {
         self.0.set_online_catalog_bookmark(
             &super::catalog_provider::CatalogWorkIdentity::khentai(id),

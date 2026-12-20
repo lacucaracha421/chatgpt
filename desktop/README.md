@@ -347,6 +347,11 @@ calendar. Escape and mouse Back close the innermost surface first. Press I
 on Home to toggle the day panel and F8 to hide counts and previews.
 Ctrl+Q accepts saved dates such as `2026-10-30` or `10월 30일`.
 
+On a writable PC the received product code count opens 받은 품번 on the
+AV shelf. Safe mode hides this row. With server sync enabled, 처리 대기
+opens 연결 in Settings. Its count comes from the existing status watcher.
+A dash means the count has not been established. Empty queues are omitted.
+
 The generated gallery uses October 31, 2026 as today. Library mode uses the
 PC's local date. Counts include only eligible images from the trial. The
 sidebar opens release dates, manga releases and the album. Generated media
@@ -411,7 +416,7 @@ apply. No account or sync action is triggered by `--library-check`.
 
 오늘 할 것 opens unfiled images, image comparisons and pending character
 confirmations. The unfiled preview also opens the full unfiled gallery.
-Back returns to Home. Server-only pending jobs are unavailable.
+Back returns to Home. Pending captures open the connection settings.
 
 오늘의 픽 shows up to three distinct works from locally indexed weekly
 manga and bookmarks. Narrow the source to either list. The combined view

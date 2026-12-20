@@ -1288,6 +1288,13 @@ pub fn run(app: &Trial, folder: PathBuf) {
         app.invoke_toggle_amounts();
         // Show only the confirmation surface. This fixture never opens a vault.
         app.set_library(true);
+        let queue = app.get_attention().iter().position(|row|row.label=="처리 대기").unwrap();
+        app.invoke_open_home_task(queue as i32);
+        assert!(app.get_settings_open() && app.get_settings_start()==4);
+        delay(80).await;
+        capture(app,&folder.join("capture-queue.jpg"));
+        key(Key::Escape);
+        assert!(app.get_home_open() && !app.get_settings_open());
         app.set_notes_connected(true);
         app.set_notes_writable(true);
         app.set_notes_origin("https://sync.example.invalid".into());

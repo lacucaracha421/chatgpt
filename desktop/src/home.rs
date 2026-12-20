@@ -343,17 +343,13 @@ fn prepare_reviews(app: &Trial, state: &Rc<RefCell<State>>) {
     .unwrap();
 }
 
-pub(crate) fn review_count(app: &Trial, count: i32, partial: bool) {
-    if !visible(app) || app.get_safe_only() || app.get_task_index() >= 0 {
-        return;
-    }
+fn local_tasks(app: &Trial, skip: &[&str]) -> Vec<library::attention::Task> {
     let n = app.get_local_task_count() as usize;
-    let mut local = app
-        .get_attention()
+    app.get_attention()
         .iter()
         .zip(app.get_task_messages().iter())
         .take(n)
-        .filter(|(r, _)| r.label != "확인")
+        .filter(|(r, _)| !skip.contains(&r.label.as_str()))
         .map(|(r, m)| {
             (
                 r.label.to_string(),
@@ -362,7 +358,28 @@ pub(crate) fn review_count(app: &Trial, count: i32, partial: bool) {
                 m.to_string(),
             )
         })
-        .collect::<Vec<_>>();
+        .collect()
+}
+
+fn show_queues(app: &Trial, plan: &plan::Plan) {
+    if !visible(app) || app.get_task_index() >= 0 || !app.get_library() {
+        return;
+    }
+    let mut local = local_tasks(app, &["처리 대기", "AV 품번"]);
+    local.extend(
+        plan.queues
+            .iter()
+            .filter(|r| r.0 != "AV 품번" || !app.get_safe_only())
+            .cloned(),
+    );
+    attention(app, Ok(local));
+}
+
+pub(crate) fn review_count(app: &Trial, count: i32, partial: bool) {
+    if !visible(app) || app.get_safe_only() || app.get_task_index() >= 0 {
+        return;
+    }
+    let mut local = local_tasks(app, &["확인"]);
     if count > 0 || partial {
         local.insert(
             0,
@@ -625,6 +642,7 @@ fn read_snapshot(app: &Trial, state: &Rc<RefCell<State>>) {
                 // Keep the open review's row index stable.
                 if app.get_task_index() < 0 {
                     attention(&app, tasks);
+                    show_queues(&app, &data.plan);
                 }
                 app.set_releases_failed(releases.is_err());
                 if let Ok(releases) = releases {

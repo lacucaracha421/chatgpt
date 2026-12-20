@@ -372,7 +372,8 @@ export component SettingsPage inherits Rectangle {
     callback maximize();
     callback quit();
 
-    private property <int> section;
+    in property <int> initial-section;
+    private property <int> section:initial-section;
     private property <bool> policy;
     private property <bool> catalog-tools;
     changed section => {policy=false;catalog-tools=false;}

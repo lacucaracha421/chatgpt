@@ -435,8 +435,18 @@ export component Trial inherits Window {
     public function open-home-task(i:int) {
         if private-mode || i < 0 || i >= attention.length {return;}
         calendar.close-picker();
-        if library && attention[i].label=="유사 이미지 검토" {show-cleanup(1);}
-        else if can-organize && attention[i].label=="확인" {Organizer.open("overview","");}
+        if library && i < local-task-count && attention[i].label=="처리 대기" {
+            show-settings();
+            if settings-open {settings-start=4;}
+        }
+        else if library && i < local-task-count && attention[i].label=="AV 품번" {
+            if !safe-only && WorkEdit.available && allow-asset-edit {
+                show-works();
+                if works-open {choose-works(4);Av.clear();WorkEdit.act("av-inbox","");}
+            }
+        }
+        else if library && i < local-task-count && attention[i].label=="유사 이미지 검토" {show-cleanup(1);}
+        else if can-organize && i < local-task-count && attention[i].label=="확인" {Organizer.open("overview","");}
         else {task-index = i;keys.focus();}
     }
     out property <int> pick-mode: -1;
@@ -647,6 +657,7 @@ export component Trial inherits Window {
     in-out property <bool> idle-work: true;
     in property <string> library-location;
     out property <bool> settings-open;
+    out property <int> settings-start;
     in-out property <int> media-filter;
     in-out property <int> aspect;
     in-out property <int> duration-filter;
@@ -657,6 +668,7 @@ export component Trial inherits Window {
     changed safe-only => {
         dismiss-find();
         if safe-only || home-open { HomeDiscovery.refresh(); }
+        if library && home-open && !private-mode {refresh-home-plan();}
         request-counts();
         request-folders();
         if indexed {request-places();}
@@ -1318,6 +1330,7 @@ export component Trial inherits Window {
         shelf.close-menu();
         calendar.close-picker();
         toolbar.cancel-search();
+        settings-start=0;
         settings-open=true;
         keys.focus();
     }
@@ -2803,6 +2816,7 @@ export component Trial inherits Window {
         minimize=>{root.minimized=true;} maximize=>{root.maximized=!root.maximized;} quit=>{root.close();}
     }
     if root.settings-open && !root.private-mode: SettingsPage {
+        initial-section:root.settings-start;
         credentials=>{WorkEdit.act("settings","");}
         expanded:root.maximized; rail:clamp(root.sidebar-width,188px,256px);
         app-version:root.app-version; app-zoom:root.app-zoom; effective-zoom:root.effective-zoom;
