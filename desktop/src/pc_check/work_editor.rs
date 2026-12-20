@@ -334,6 +334,7 @@ pub(super) async fn work_editor_check(app: &Trial, folder: &std::path::Path) {
         .iter()
         .any(|r| r.key == "description" && r.value == "자료 정리"));
     act("close", "");
+    check_av_inbox(app, folder, &db, &av_id).await;
     app.invoke_navigate_back();
     println!("AV-only manual registration and reopening passed");
     println!(
@@ -389,4 +390,97 @@ pub(super) async fn video_in_work(app: &Trial, db: &rusqlite::Connection) {
     act("close", "");
     app.invoke_navigate_back();
     println!("Collection video filter, playback and return passed");
+}
+
+async fn check_av_inbox(
+    app: &Trial,
+    folder: &std::path::Path,
+    db: &rusqlite::Connection,
+    _av_id: &str,
+) {
+    use slint::platform::PointerEventButton::Left;
+    assert!(!app.get_server_enabled());
+    let ui = app.global::<crate::WorkEdit>();
+    let act = |op: &str, arg: &str| ui.invoke_act(op.into(), arg.into());
+    let ready = || !ui.get_busy();
+    let set = |key: &str, input: &str| {
+        let (i, mut field) = ui
+            .get_items()
+            .iter()
+            .enumerate()
+            .find(|(_, f)| f.key == key)
+            .unwrap();
+        field.value = input.into();
+        ui.get_items().set_row_data(i, field);
+    };
+    let media = folder.join("asset-edits/av-link-candidates");
+    std::fs::create_dir_all(&media).unwrap();
+    for (i, status) in ["error", "not_found", "found", "found"].iter().enumerate() {
+        let id = format!("sample-{i}");
+        let code = format!("TEST-10{i}");
+        let url = format!("https://www.libredmm.com/movies/{code}");
+        db.execute("INSERT INTO av_link_inbox(id,request_id,product_code,normalized_code,received_at,status,source_url)
+            VALUES(?1,?1,?2,?2,'2026-12-01T00:00:00Z',?3,?4)",rusqlite::params![id,code,status,url]).unwrap();
+        if *status == "found" {
+            let movie = serde_json::json!({"normalized_id":code,"title":format!("시험 작품 {i}"),"date":"2026-11-03T00:00:00+09:00","labels":["예시 레이블"],"makers":["작업실"],"series":"여름",
+                "actresses":[{"name":"하늘"}],"directors":["봄"],"genres":["기록"],"cover_image_url":"https://example.invalid/sample.jpg"});
+            image::RgbImage::from_fn(800, 538, |x, _| {
+                if x < 360 {
+                    image::Rgb([220u8, 58, 42])
+                } else if x < 440 {
+                    image::Rgb([72, 211, 80])
+                } else {
+                    image::Rgb([85, 52, 223])
+                }
+            })
+            .save(media.join(format!("{id}.jpg")))
+            .unwrap();
+            db.execute("INSERT INTO av_link_candidates(inbox_id,snapshot_json,jacket_path,jacket_width,jacket_height,split_x1,split_x2,names_json)
+                VALUES(?1,?2,?3,800,538,360,440,'[]')",rusqlite::params![id,movie.to_string(),format!("av-link-candidates/{id}.jpg")]).unwrap();
+        }
+    }
+    crate::desktop_check::click(app, 82., 512., Left);
+    wait_for(app, "received product codes", || ui.get_opened() && ready()).await;
+    assert_eq!(ui.get_page(), "av-inbox", "{}", ui.get_notice());
+    capture(app, &folder.join("av-inbox.jpg"));
+    act("pick", "inbox:sample-0");
+    act("pick", "fix");
+    set("code", "TEST-121");
+    act("submit", "");
+    wait_for(app, "correct code", ready).await;
+    assert!(
+        ui.get_items().iter().any(|f| f.label == "TEST-121"),
+        "{}",
+        ui.get_notice()
+    );
+    act("pick", "inbox:sample-1");
+    act("pick", "retry");
+    wait_for(app, "retry", ready).await;
+    assert_eq!(
+        db.query_row(
+            "SELECT COUNT(*) FROM av_link_inbox WHERE status='queued'",
+            [],
+            |r| r.get::<_, i64>(0)
+        )
+        .unwrap(),
+        2
+    );
+    act("pick", "start");
+    wait_for(app, "first product", ready).await;
+    assert_eq!(ui.get_page(), "av-candidate", "{}", ui.get_notice());
+    assert!(ui.get_items().iter().any(|f| f.key == "source"));
+    act("pick", "next");
+    wait_for(app, "second product", ready).await;
+    assert!(ui.get_items().iter().any(|f| f.label == "시험 작품 3"));
+    capture(app, &folder.join("av-candidate.jpg"));
+    act("pick", "dismiss");
+    act("back", "");
+    assert!(media.join("sample-3.jpg").exists());
+    act("pick", "dismiss");
+    act("submit", "");
+    wait_for(app, "discard candidate", ready).await;
+    assert_eq!(ui.get_page(), "av-inbox", "{}", ui.get_notice());
+    assert!(media.join("sample-2.jpg").exists() && !media.join("sample-3.jpg").exists());
+    act("close", "");
+    println!("Generated product inbox, correction, retry, candidates and explicit disposal passed");
 }

@@ -322,6 +322,7 @@ export component WorkEditor inherits FocusScope {
         Action {x:parent.width - 248px;y:174px;width:78px;height:36px;enabled:!WorkEdit.busy;label:"취소";trigger=>{WorkEdit.back();}}
         Action {x:parent.width - 162px;y:174px;width:142px;height:36px;destructive:true;enabled:!WorkEdit.busy && WorkEdit.page=="trash";label:"휴지통으로";trigger=>{WorkEdit.act("submit","");}}
     }
+    Timer {running:WorkEdit.opened && WorkEdit.page=="av-inbox" && !WorkEdit.busy;interval:5s;triggered=>{WorkEdit.act("refresh-inbox","");}}
     private property <bool> favorites:WorkEdit.page=="favorite-grid" || WorkEdit.page=="favorite-cover";
     if WorkEdit.page=="favorite-cover": PortraitEditor {width:min(900px,parent.width - 46px);height:min(640px,parent.height - 46px);}
     if WorkEdit.page=="favorite-grid": FavoriteBrowser {width:min(1300px,parent.width - 46px);height:parent.height - 46px;}

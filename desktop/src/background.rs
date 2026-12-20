@@ -30,6 +30,7 @@ struct Updates {
     home_revision: u64,
     series_revision: Option<(String, u64)>,
     last_refresh: Option<Instant>,
+    last_av_poll: Option<Instant>,
     imported: bool,
     notice: Option<String>,
 }
@@ -40,6 +41,14 @@ impl Updates {
         let inactive = INACTIVE_SINCE
             .get()
             .is_some_and(|at| at.elapsed() >= Duration::from_secs(120));
+        if app.get_server_enabled()
+            && self
+                .last_av_poll
+                .is_none_or(|then| now.duration_since(then) >= Duration::from_secs(5))
+        {
+            self.last_av_poll = Some(now);
+            editor.inner.pc_poll_av_inbox(inactive);
+        }
         let mut imported = false;
         if let Some(report) = self
             .inbox

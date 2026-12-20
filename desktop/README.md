@@ -486,6 +486,13 @@ enabled. Browse unlinked works, missing volume ranges and exclusions.
 Choose a work to edit its query and select series for connection. Excluding
 a work preserves its volume range. Choose 다시 점검 in 제외 to restore it.
 
+Open 받은 품번 in the AV shelf sidebar to review received codes. Correct
+failed codes, retry, open a LibreDMM source, step through found candidates
+or confirm disposal. The list refreshes every five seconds while open.
+Background reception and local queue processing use the existing idle
+worker in writable sessions with `--sync-server`. They pause with idle work.
+The PC check uses generated inbox rows and two color charts offline.
+
 On the AV shelf, 추가 registers a title and optional note without searching
 an external provider. 배우 stays available beside it.
 

@@ -1715,6 +1715,15 @@ export component Trial inherits Window {
                 trigger=>{editions.close();shelf.close-menu();WorkEdit.act("favorite-index","");}
                 shortcut(e)=>{shelf.key(e.text)}
             }
+            if root.work-category==4 && WorkEdit.available && root.allow-asset-edit && !root.safe-only: Action {
+                x:8px;y:206px + 4*Graphite.row-step;width:parent.width - 17px;height:Graphite.row-height;
+                label:"받은 품번";icon-only:true;
+                Path {x:12px;width:16px;height:16px;viewbox-width:16;viewbox-height:16;stroke-width:1.15px;fill:transparent;
+                    stroke:Graphite.secondary;commands:"M1 9L4 3H12L15 9V14H1Z M1 9H5Q8 14 11 9H15 M8 1V7 M6 5L8 7L10 5";}
+                Text {x:36px;text:parent.label;color:Graphite.ink;vertical-alignment:center;}
+                trigger=>{editions.close();shelf.close-menu();Av.clear();WorkEdit.act("av-inbox","");}
+                shortcut(e)=>{shelf.key(e.text)}
+            }
             for title[i] in ["발매 캘린더","신간"]: Action {
                 x: 8px; y: 206px + i * Graphite.row-step; width: parent.width - 17px; height: Graphite.row-height;
                 label: title; icon-only: true; active: ReleaseHub.opened && ReleaseHub.books == (i==1);

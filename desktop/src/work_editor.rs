@@ -1,4 +1,5 @@
 //! Native work editor. Snapshot a stable work ID and run blocking operations off the UI thread.
+mod av_inbox;
 mod books;
 mod kakao;
 pub(crate) use kakao::check_kakao_selection;
@@ -83,6 +84,7 @@ struct State {
     links: links::Links,
     books: books::Books,
     review: Option<kakao::Review>,
+    inbox: Option<av_inbox::Inbox>,
     landing: String,
     trash_only: bool,
 }
@@ -335,6 +337,19 @@ impl State {
     fn action(&mut self, app: &Trial, op: &str, arg: &str) -> Next {
         let ui = app.global::<WorkEdit>();
         let page = ui.get_page();
+        if op == "av-inbox" {
+            if app.get_safe_only() || app.get_work_category() != 4 || !app.get_works_open() {
+                return Err("AV 목록에서 열기");
+            }
+            *self = Self::default();
+            self.inbox = Some(Default::default());
+            ui.set_opened(true);
+            ui.set_docked(false);
+            ui.set_title("받은 품번".into());
+            ui.set_tabs(Default::default());
+            show(&ui, "av-inbox", "받은 품번", "새로고침", vec![]);
+            return call("av-inbox", Value::Null);
+        }
         if op == "review" {
             *self = Self::default();
             self.review = Some(kakao::Review::default());
@@ -386,6 +401,12 @@ impl State {
             self.pending = (op.into(), arg.into());
             ui.set_discard(true);
             return Ok(None);
+        }
+        if self.inbox.is_some() && !matches!(op, "close" | "privacy") {
+            if op == "back" && page == "av-inbox" {
+                return self.action(app, "close", "");
+            }
+            return self.inbox_action(&ui, op, arg);
         }
         if op == "pick" && page == "profile" && arg == "favorite-folder" {
             return self.favorite_folder(app);
@@ -634,6 +655,9 @@ impl State {
         Ok(None)
     }
     fn result(&mut self, ui: &WorkEdit, op: &str, v: Value) -> Next {
+        if self.inbox.is_some() {
+            return self.inbox_result(ui, op, v);
+        }
         if self.review.is_some() && matches!(op, "review-list" | "review-change" | "apply") {
             if op == "apply" {
                 self.saved = true;

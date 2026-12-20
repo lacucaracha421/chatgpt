@@ -6,6 +6,7 @@ use crate::library::{
 };
 use serde_json::{json, Value};
 
+mod av;
 mod books;
 mod kakao;
 mod links;
@@ -125,6 +126,7 @@ impl MemoEditor {
             "showcase" => Ok(json!(db
                 .set_collection_showcase(id, input.as_bool().ok_or("전시 상태 확인 필요")?)
                 .map_err(failure)?)),
+            "av-inbox" | "av-change" | "av-candidate" => self.pc_av_inbox(op, input),
             "review-list" | "review-change" => self.pc_kakao_review(op, id, input),
             "books" | "book-count" | "book-watch" | "book-range" | "book-review"
             | "book-import" => self.pc_books(op, id, &input),
