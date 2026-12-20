@@ -732,6 +732,19 @@ impl Library {
         }
         Ok(serde_json::json!({"count":count,"failures":failures}))
     }
+    /// The native window can discard the undo record while keeping the archive.
+    pub(in crate::library) fn keep_manga_sources(&self, token: &str) {
+        let mut pending = receipts()
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if pending
+            .get(token)
+            .is_some_and(|entries| entries.iter().all(|r| r.library == self.root()))
+        {
+            pending.remove(token);
+        }
+    }
+
     pub fn dismiss_local_manga_import(&self, token: &str) {
         self.dismiss_local_manga_import_with(token, &mut trash_archive);
     }
@@ -871,6 +884,21 @@ mod tests {
         }
         zip.finish().unwrap();
     }
+    #[test]
+    fn native_keep_archive_ends_undo_without_recycling_the_source() {
+        let (temp, library, _) = fixture();
+        let source = temp.path().join("book.cbz");
+        archive(&source, &["page.png"]);
+        let before = fs::read(&source).unwrap();
+        let result = import(&library, &source);
+        let token = result["undoToken"].as_str().unwrap();
+        library.keep_manga_sources(token);
+        library.dismiss_local_manga_import_with(token, &mut |_| panic!("source was kept"));
+        assert!(library.undo_local_manga_import(token).is_err());
+        assert_eq!(fs::read(&source).unwrap(), before);
+        assert_eq!(library.list_manga_series().unwrap().len(), 1);
+    }
+
     #[test]
     fn manga_import_dismiss_trashes_archives_once_and_leaves_folders() {
         let (temp, library, root) = fixture();

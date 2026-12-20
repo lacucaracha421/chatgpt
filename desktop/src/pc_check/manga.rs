@@ -452,4 +452,48 @@ async fn local(app: &Trial, folder: &Path, main: &rusqlite::Connection) {
         2
     );
     println!("Restored folder protected, verified snapshot and selected orphan removal passed");
+    use slint::winit_030::winit::event::WindowEvent as Native;
+    let good = folder.join("forest");
+    let retry = folder.join("garden");
+    std::fs::create_dir(&good).unwrap();
+    std::fs::create_dir(&retry).unwrap();
+    png(&good.join("leaf.png"), 34);
+    for path in [&good, &retry] {
+        crate::drop_preview::event(app, &Native::DroppedFile(path.clone()));
+    }
+    assert_eq!(ui.get_import_count(), 2);
+    assert!(good.is_dir() && retry.is_dir());
+    capture(app, &folder.join("manga-drop.jpg"));
+    ui.invoke_import_action("accept".into());
+    wait_for(app, "import one of two", || {
+        !ui.get_local_busy() && !ui.get_loading()
+    })
+    .await;
+    assert!(
+        ui.get_import_undo() && ui.get_import_retry(),
+        "{}",
+        ui.get_import_message()
+    );
+    assert!(!good.exists() && books.join("forest/001.png").is_file());
+    png(&retry.join("flower.png"), 82);
+    ui.invoke_import_action("retry".into());
+    wait_for(app, "retry failed drop", || {
+        !ui.get_local_busy() && !ui.get_loading()
+    })
+    .await;
+    assert!(
+        !ui.get_import_retry() && ui.get_import_undo(),
+        "{}",
+        ui.get_import_message()
+    );
+    assert_eq!(ui.get_rows().row_count(), 3);
+    ui.invoke_import_action("undo".into());
+    wait_for(app, "undo latest import", || {
+        !ui.get_local_busy() && !ui.get_loading()
+    })
+    .await;
+    assert!(!good.exists() && retry.join("flower.png").is_file() && !books.join("garden").exists());
+    assert_eq!(ui.get_rows().row_count(), 2);
+    assert!(!ui.get_import_undo());
+    println!("Local manga Explorer drop, partial failure, retry and last batch undo passed");
 }

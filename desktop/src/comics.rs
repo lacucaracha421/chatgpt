@@ -28,6 +28,8 @@ mod preferences;
 mod local;
 #[cfg(feature = "home-account")]
 mod orphans;
+#[cfg(feature = "home-account")]
+mod imports;
 type Ticket = Arc<AtomicBool>;
 type Request = (
     Media,
@@ -305,6 +307,8 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
         ui.set_dirty(false);
         ui.set_links(Default::default());
         ui.set_folder_menu(false);
+        ui.set_hover_manga(false);
+        ui.invoke_import_action("cancel".into());
         ui.set_cleanup_open(false);
         ui.set_missing(Default::default());
         ui.set_missing_count(0);

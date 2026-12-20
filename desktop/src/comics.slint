@@ -17,6 +17,16 @@ export global Comics {
     in-out property <string> retry-id;
     in-out property <string> local-message;
     callback local-action(string,string);
+    out property <bool> local-drop: source==2 && editable && !loading && !local-busy && !saving && !cleanup-open && !folder-menu && selected<0 && page<0;
+    in-out property <bool> hover-manga;
+    in-out property <int> import-count;
+    in-out property <string> import-title;
+    in-out property <string> import-message;
+    in-out property <bool> import-retry;
+    in-out property <bool> import-undo;
+    in-out property <int> import-archives;
+    callback offer-manga(string);
+    callback import-action(string);
     callback local-changed();
     in-out property <bool> cleanup-open;
     in-out property <string> cleanup-error;
@@ -130,6 +140,8 @@ export global Comics {
     public function choose(i:int) {
         if saving || (cleanup-open && local-busy) {return;}
         cleanup-open=false;
+        hover-manga=false;
+        if import-count>0 {import-action("cancel");}
         board-menu=false;
         folder-menu=false;
         if source != i {
@@ -535,6 +547,7 @@ export component MangaBrowser inherits Rectangle {
         root.focus-grid();Comics.load(0);
     }
     public function back() -> bool {
+        if Comics.import-count>0 {Comics.import-action("cancel");return true;}
         if Comics.cleanup-open {if !Comics.local-busy {Comics.cleanup-open=false;}return true;}
         if Comics.folder-menu {Comics.folder-menu=false;return true;}
         if Comics.board-menu {Comics.board-menu=false;return true;}
@@ -555,7 +568,7 @@ export component MangaBrowser inherits Rectangle {
         if e.text == Key.Escape {dismiss();return accept;}
         if e.text == Key.F8 {privacy();return accept;}
         if e.modifiers.control && (e.text == "q" || e.text == "Q") {search-all();return accept;}
-        if Comics.cleanup-open || Comics.board-menu || Comics.folder-menu {return accept;}
+        if Comics.import-count>0 || Comics.cleanup-open || Comics.board-menu || Comics.folder-menu {return accept;}
         if Comics.page >= 0 {return accept;}
         if Comics.selected >= 0 {
             if !Comics.board && Comics.pages > 0 && e.text == Key.Return {Comics.read(0);}
@@ -716,8 +729,18 @@ export component MangaBrowser inherits Rectangle {
         if !Comics.local-busy: Action {x:parent.width - 52px;width:32px;height:28px;label:"알림 닫기";icon-only:true;
             icon:"M4 4L12 12M12 4L4 12";trigger=>{Comics.local-message="";Comics.local-retry=false;}}
     }
+    import-info := Rectangle {
+        y:local-info.y + local-info.height;
+        visible:Comics.source==2 && Comics.import-message!="" && Comics.import-count==0;
+        height:self.visible ? 74px : 0px; clip:true; background:Graphite.surface;
+        Text {x:20px;y:3px;width:parent.width - 42px;height:30px; text:Comics.import-message; color:Graphite.ink; font-size:Graphite.label; overflow:elide;vertical-alignment:center;}
+        if Comics.import-undo: Action {x:16px;y:36px;width:116px;height:30px;label:"가져오기 취소";enabled:Comics.local-drop;trigger=>{Comics.import-action("undo");}}
+        if Comics.import-retry: Action {x:Comics.import-undo ? 140px : 16px;y:36px;width:140px;height:30px;label:"실패 항목 다시 시도";enabled:Comics.local-drop;trigger=>{Comics.import-action("retry");}}
+        if Comics.import-archives>0: Action {x:parent.width - 300px;y:36px;width:194px;height:30px;label:"압축 원본 휴지통으로 이동";destructive:true;enabled:Comics.local-drop;trigger=>{Comics.import-action("recycle");}}
+        Action {x:parent.width - 98px;y:36px;width:80px;height:30px;label:"닫기";enabled:Comics.local-drop;trigger=>{Comics.import-action("keep");}}
+    }
     grid := Flickable {
-        y:local-info.y + local-info.height; height:parent.height - self.y - (root.paged ? 48px : 0px);
+        y:import-info.y + import-info.height; height:parent.height - self.y - (root.paged ? 48px : 0px);
         content-width:self.width;content-y <=> Comics.offset;
         content-height:max(self.height,ceil(Comics.rows.length / root.columns)*root.stride + 24px);
         for n in max(0,root.last - root.first): Rectangle {
@@ -827,6 +850,23 @@ export component MangaBrowser inherits Rectangle {
             y:parent.height / 2 + 24px;width:128px;height:32px;enabled:!Comics.board-busy;
             label:Comics.login && Comics.connected ? (login-progress.shown ? "로그인 중…" : "코네 로그인") : "다시 시도";
             active:true;trigger=>{if Comics.login && Comics.connected {Comics.board-action("login");}else{Comics.load(0);}}
+        }
+    }
+    if Comics.hover-manga && Comics.local-drop: Rectangle {
+        y:grid.y; height:grid.height; background:#121318e8;
+        Text {text:"폴더 또는 ZIP·CBZ를 놓아 망가 가져오기";color:Graphite.ink; font-size:Graphite.heading; horizontal-alignment:center; vertical-alignment:center;}
+    }
+    if Comics.source==2 && Comics.import-count>0: Rectangle {
+        background:#08080b99;
+        TouchArea {scroll-event(e)=>{return accept;}}
+        Rectangle {
+            width:min(parent.width - 48px,530px);height:210px;
+            background:Graphite.panel;border-radius:Graphite.dialog-radius; border-color:Graphite.border-hover; border-width:1px;
+            Text {x:22px;y:22px;width:parent.width - 44px;height:28px; text:Comics.import-count + "개 항목 가져오기"; color:Graphite.ink;font-weight:600;font-size:Graphite.heading;}
+            Text {x:22px;y:60px;width:parent.width - 44px;height:24px; text:Comics.import-title + (Comics.import-count>1 ? " 외 " + (Comics.import-count - 1)+"개" : ""); color:Graphite.ink;font-size:Graphite.label;overflow:elide;}
+            Text {x:22px;y:92px;width:parent.width - 44px;height:46px; text:"폴더는 망가 폴더로 이동합니다. ZIP·CBZ는 압축을 풀고 원본을 유지합니다.";color:Graphite.muted;font-size:Graphite.label;wrap:word-wrap;}
+            Action {x:parent.width - 224px; y:154px; width:92px;height:34px; label:"취소";trigger=>{Comics.import-action("cancel");}}
+            Action {x:parent.width - 122px; y:154px; width:100px;height:34px;label:"가져오기";active:true;enabled:Comics.local-drop;trigger=>{Comics.import-action("accept");}}
         }
     }
     if Comics.cleanup-open && Comics.source==2: MissingFolders {}

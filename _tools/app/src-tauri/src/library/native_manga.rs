@@ -56,6 +56,41 @@ impl super::MemoEditor {
     }
 }
 
+pub enum MangaTransfer {
+    Import(Vec<String>),
+    Undo(String),
+    Finish { token: String, recycle: bool },
+}
+
+impl super::MemoEditor {
+    pub fn pc_manga_transfer(
+        &self,
+        settings: &std::path::Path,
+        command: MangaTransfer,
+        previous: Option<String>,
+    ) -> Result<serde_json::Value, String> {
+        self.pc_manga_settings(settings)?;
+        match command {
+            MangaTransfer::Import(paths) => {
+                let result = self.0.import_local_manga(paths)?;
+                if let Some(prior) = previous.filter(|_| result["undoToken"].is_string()) {
+                    self.0.keep_manga_sources(&prior);
+                }
+                Ok(result)
+            }
+            MangaTransfer::Undo(token) => self.0.undo_local_manga_import(&token),
+            MangaTransfer::Finish { token, recycle } => {
+                if recycle {
+                    self.0.dismiss_local_manga_import(&token);
+                } else {
+                    self.0.keep_manga_sources(&token);
+                }
+                Ok(serde_json::Value::Null)
+            }
+        }
+    }
+}
+
 pub enum LocalAction {
     Status,
     SetRoot(String),

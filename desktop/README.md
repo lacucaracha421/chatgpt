@@ -186,6 +186,13 @@ choose 백업 후 정리. The service rechecks the folder identity and missing
 entries and takes a verified snapshot before removing local metadata.
 It preserves files and catalog bookmarks.
 
+Drop folders or ZIP/CBZ files on 로컬. Review the batch and choose 가져오기.
+Folders move into the configured manga root. Archives are extracted and
+their sources stay in place. The status bar can undo the last successful
+batch, retry just the failures or send unchanged source archives to the
+Recycle Bin explicitly. Closing it keeps the originals and ends undo.
+A new successful batch replaces the previous undo action.
+
 Open a catalog or local title and choose 읽기 or press Enter. The catalog
 reader uses existing page files first, then the desktop resolver and its
 configured source. Fetched pages and manifests stay in memory. 로컬 lists

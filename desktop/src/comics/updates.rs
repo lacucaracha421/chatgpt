@@ -6,6 +6,7 @@ use std::{rc::Rc, time::Duration};
 pub(crate) fn attach(app: &Trial, library: Rc<Library>) {
     super::local::attach(app, library.clone());
     super::orphans::attach(app, library.clone());
+    super::imports::attach(app, library.clone());
     super::preferences::attach(app, library.clone());
     attach_schedule(app, library.clone());
     super::visibility::attach(app, library.clone());

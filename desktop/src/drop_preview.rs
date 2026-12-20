@@ -108,6 +108,36 @@ pub fn event(app: &Trial, event: &WindowEvent) -> EventResult {
             return EventResult::PreventDefault;
         }
     }
+    // A drop over local manga belongs to the manga workflow. The application
+    // presents the entire batch before moving a single source directory.
+    if app.get_comics_open() {
+        let manga = app.global::<crate::Comics>();
+        if matches!(
+            event,
+            WindowEvent::HoveredFileCancelled | WindowEvent::DroppedFile(_)
+        ) {
+            manga.set_hover_manga(false);
+        }
+        if manga.get_local_drop()
+            && !app.get_settings_open()
+            && !app.get_private_mode()
+            && !app.get_find_open()
+            && !app.get_catalog_error()
+        {
+            match event {
+                WindowEvent::HoveredFile(_) => manga.set_hover_manga(true),
+                WindowEvent::DroppedFile(path) => {
+                    if let Some(raw) = path.to_str() {
+                        manga.invoke_offer_manga(raw.into());
+                    } else {
+                        manga.set_local_message("원본 경로 확인 필요".into());
+                    }
+                }
+                _ => {}
+            }
+            return EventResult::PreventDefault;
+        }
+    }
     if !app.get_can_drop() {
         return EventResult::Propagate;
     }
