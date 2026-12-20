@@ -254,7 +254,9 @@ export component Trial inherits Window {
     in property <string> collection-today;
     in property <bool> collection-dates-failed;
     callback collection-releases(int, int, string);
-    out property <bool> work-alphabetic;
+    out property <int> work-rating: shelf.order.rating;
+    out property <int> work-sort: shelf.order.sort;
+    out property <bool> work-reversed: shelf.order.reversed;
     in property <[WorkTile]> work-rows;
     in property <[int]> work-counts;
     in property <int> work-nintendo-count;
@@ -318,11 +320,10 @@ export component Trial inherits Window {
         read-works();
         keys.focus();
     }
-    public function choose-works(category:int,alphabetic:bool) {
-        if private-mode || !works-open || (category == work-category && alphabetic == work-alphabetic) {return;}
+    public function choose-works(category:int) {
+        if private-mode || !works-open || category == work-category {return;}
         if category != 4 { Av.clear(); }
         work-category = category;
-        work-alphabetic = alphabetic;
         filter-works();
         shelf.reset();
         keys.focus();
@@ -1673,7 +1674,7 @@ export component Trial inherits Window {
                     x: parent.width - 66px; width: 54px; text: root.work-counts[item.category]; font-size: Graphite.meta;
                     color: Graphite.muted; horizontal-alignment: right; vertical-alignment: center;
                 }
-                trigger => {editions.close();if Av.shown && item.category == 4 {Av.clear();}root.choose-works(item.category,root.work-alphabetic);}
+                trigger => {editions.close();if Av.shown && item.category == 4 {Av.clear();}root.choose-works(item.category);}
                 shortcut(e) => {shelf.key(e.text)}
             }
             Rectangle { x: 8px; y: 170px; width: parent.width - 16px; height: 1px; background: Graphite.strong; }
@@ -2462,8 +2463,6 @@ export component Trial inherits Window {
         visible: root.works-open && !root.private-mode;
         x: sidebar.width; y: 0px; width: parent.width - self.x; height: parent.height;
         compact: sidebar.collapsed; nintendo-count: root.work-nintendo-count;
-        alphabetic: root.work-alphabetic;
-        sort(alpha) => {root.choose-works(root.work-category,alpha);}
         regroup => {root.filter-works();}
         rows: root.work-rows; category: root.work-category; total: root.work-rows.length;
         loading: root.works-loading; failed: root.works-failed; expanded: root.maximized;
@@ -2475,7 +2474,7 @@ export component Trial inherits Window {
         layout-books(width,scale,first,last) => {root.book-layout(width,scale,first,last);}
         preview-book(index,volume) => {root.preview-book(index,volume);}
         pick-book(index,volume) => {root.chosen-volume = volume; root.show-work(index,"");}
-        filter(i) => {root.choose-works(i,root.work-alphabetic);}
+        filter(i) => {root.choose-works(i);}
         search => {root.search-works();}
         dismiss => {root.navigate-back();}
         privacy => {root.toggle-privacy();}

@@ -74,7 +74,10 @@ fn read_catalog(root: Option<&Path>, include_av: bool) -> Result<Vec<Work>, Stri
         } else {
             Vec::new()
         };
-        rows.push(Work{volumes,prints:Default::default(),owned_platform:String::new(),has_spine:false,id:entry.work_id,title:entry.title,kind:entry.kind,
+        let sample_index = rows.len();
+        rows.push(Work{volumes,score: (sample_index%2==1).then_some(4.5),
+            release_key:works::date_key(&entry.date.to_string()),
+            created:format!("{:04}",1000-sample_index),updated:format!("{:04}",1000-sample_index),prints:Default::default(),owned_platform:String::new(),has_spine:false,id:entry.work_id,title:entry.title,kind:entry.kind,
             subtitle:format!("2026 · {author}"),facts,
             description:"섬과 도시를 오가는 작은 열차. 어느 날 도착한 편지 한 통이 오래된 여행의 기억을 불러온다.".into()});
     }
@@ -82,6 +85,10 @@ fn read_catalog(root: Option<&Path>, include_av: bool) -> Result<Vec<Work>, Stri
         for i in 1..=3 {
             rows.push(Work {
                 kind: "AV".into(),
+                score: None,
+                release_key: None,
+                created: String::new(),
+                updated: String::new(),
                 id: format!("sample-film-{i}"),
                 title: format!("테스트 작품 {i}"),
                 facts: vec![("품번".into(), format!("TEST-00{i}"))],
@@ -577,17 +584,45 @@ impl State {
         }
         self.clear_rows();
         let kind = CATEGORIES[app.get_work_category() as usize];
+        let rating = app.get_work_rating();
         self.filtered.extend(
             self.works
                 .iter()
                 .enumerate()
-                .filter(|(_, w)| in_category(w, kind))
+                .filter(|(_, w)| {
+                    in_category(w, kind)
+                        && match rating {
+                            0 => true,
+                            -1 => w.score.is_none(),
+                            _ => w.score == Some(rating as f64 / 2.),
+                        }
+                })
                 .map(|(i, _)| i),
         );
-        if app.get_work_alphabetic() {
-            self.filtered
-                .sort_by_cached_key(|i| self.works[*i].title.to_lowercase());
-        }
+        let sort = app.get_work_sort();
+        let reverse = app.get_work_reversed();
+        let names: HashMap<_, _> = self
+            .filtered
+            .iter()
+            .map(|&i| (i, self.works[i].title.encode_utf16().collect::<Vec<_>>()))
+            .collect();
+        self.filtered.sort_by(|i, j| {
+            let (a, b) = (&self.works[*i], &self.works[*j]);
+            let title = || super::library::name_order(&names[i], &names[j]);
+            let primary = match sort {
+                1 => match (a.release_key, b.release_key) {
+                    (Some(x), Some(y)) => y.cmp(&x),
+                    // Missing dates stay at the end in both directions.
+                    (x, y) if x != y => return y.cmp(&x),
+                    _ => std::cmp::Ordering::Equal,
+                },
+                2 => b.created.cmp(&a.created),
+                3 => title(),
+                _ => b.updated.cmp(&a.updated),
+            };
+            let order = if reverse { primary.reverse() } else { primary };
+            order.then_with(title).then_with(|| a.id.cmp(&b.id))
+        });
         if kind == "게임" && app.get_work_grouped() {
             self.filtered
                 .sort_by_cached_key(|i| !nintendo(&self.works[*i]));
@@ -899,10 +934,9 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, cache: Option<previews::Cache>
             .iter()
             .position(|&i| data.works[i].id == id.as_str());
         drop(data);
-        if let Some(index) = index {
-            app.global::<crate::Av>().set_behind(true);
-            app.invoke_show_work(index as i32, "".into());
-        }
+        // A cast member's filmography is independent of the shelf filter.
+        app.global::<crate::Av>().set_behind(true);
+        app.invoke_show_work(index.map_or(-1, |i| i as i32), id);
     });
     bookcase::attach(app, root.clone(), state.clone(), cache.clone());
     case_sound::attach(app, state.clone());
@@ -1001,9 +1035,9 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, cache: Option<previews::Cache>
                     let id = app.get_work_info().id;
                     let index = data.filtered.iter().position(|&i| data.works[i].id == id.as_str());
                     drop(data);
-                    if let Some(i) = index {
+                    if !id.is_empty() {
                         app.set_chosen_volume(app.get_work_info().volume_index);
-                        app.invoke_show_work(i as i32, "".into());
+                        app.invoke_show_work(index.map_or(-1, |i| i as i32), id);
                     }
                 }
             } else {
@@ -1084,8 +1118,16 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, cache: Option<previews::Cache>
         let ticket = Cancel::default();
         data.detail = ticket.clone();
         let index = app.get_work_index();
-        if index >= 0 {
-            if let Some(&i) = data.filtered.get(index as usize) {
+        let av_target = if index < 0 && app.get_works_open() && app.get_work_category() == 4 {
+            data.works
+                .iter()
+                .position(|w| w.kind == "AV" && w.id == id.as_str())
+        } else {
+            None
+        };
+        if index >= 0 || av_target.is_some() {
+            let selected_index = av_target.or_else(|| data.filtered.get(index as usize).copied());
+            if let Some(i) = selected_index {
                 let work = data.works[i].clone();
                 if work.kind == "AV" && app.get_work_category() == 4 {
                     av.set_work(work.id.as_str().into());

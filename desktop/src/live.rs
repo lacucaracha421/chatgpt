@@ -393,7 +393,7 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
             .await;
         }
         println!("Game covers, spines and shelf cases ready: {work_total}/{work_total}");
-        app.invoke_choose_works(4, false);
+        app.invoke_choose_works(4);
         let av_total = app.get_work_rows().row_count();
         if av_total > 0 {
             app.invoke_work_range(0, 1);
@@ -415,7 +415,7 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
             app.invoke_navigate_back();
             println!("AV shelf and open case ready ({av_total} entries)");
         }
-        app.invoke_choose_works(1, false);
+        app.invoke_choose_works(1);
         assert!(app.get_work_rows().iter().all(|row| row.kind != "AV"));
     }
     app.invoke_navigate_back();

@@ -451,8 +451,10 @@ covers. Choosing an agenda row never acknowledges an alert or edits the library.
 Choose 컬렉션 to browse local games, manga and films. The first visit opens
 the game shelf, grouped by 닌텐도 and PS · Xbox · PC. Switch between 선반
 and 격자 in the toolbar. In 보기, adjust the row size from 5 to 12, change
-the device grouping or sort by edit time or title. Layout and row size
-stay with each type for the session. Films use flat posters. AV has a
+the device grouping, or sort by edit time, release date, date added or title.
+Choose either direction. Missing release dates sort last. Drag 내 별점 to
+match a half-star score exactly, select 미평가 for unrated works, or choose
+전체 to clear the filter. The view settings stay with each type for the session. Films use flat posters. AV has a
 separate shelf and stays out of Home and general search.
 Leaving the AV shelf for another workspace resets the category to games.
 The sidebar shows counts by type and opens 발매 캘린더 without leaving

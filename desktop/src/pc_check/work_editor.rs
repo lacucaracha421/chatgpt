@@ -198,7 +198,7 @@ pub(super) async fn work_editor_check(app: &Trial, folder: &std::path::Path) {
     use slint::platform::PointerEventButton::{Left, Right};
     let category = app.get_work_category();
     app.invoke_show_works();
-    app.invoke_choose_works(1, false);
+    app.invoke_choose_works(1);
     wait_for(app, "editable bookcase", || {
         app.get_book_runs().iter().any(|r| r.tiles.row_count() > 0)
     })
@@ -216,7 +216,7 @@ pub(super) async fn work_editor_check(app: &Trial, folder: &std::path::Path) {
     capture(app, &folder.join("work-context-edit.jpg"));
     act("close", "");
     app.invoke_navigate_back();
-    app.invoke_choose_works(category, false);
+    app.invoke_choose_works(category);
     app.invoke_navigate_back();
     assert!(!app.get_works_open());
     println!(

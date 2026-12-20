@@ -387,6 +387,29 @@ pub fn run(app: &Trial, folder: PathBuf) {
         click(app, 915., 169., Left);
         assert!(!app.get_work_grouped());
         assert!(app.get_work_rows().iter().all(|t| t.cover.size().width > 0));
+        let first_title = || app.get_work_rows().row_data(0).unwrap().title;
+        click(app, 1080., 350., Left);
+        assert_eq!(app.get_work_rating(), 9);
+        assert_eq!(app.get_work_rows().row_count(), 1);
+        assert_eq!(first_title(), "하늘 정원");
+        capture(app, &folder.join("shelf-rating.jpg"));
+        click(app, 1080., 318., Left);
+        assert_eq!(app.get_work_rows().row_count(), 1);
+        assert_eq!(first_title(), "열두 번째 역");
+        click(app, 1020., 318., Left);
+        assert_eq!(app.get_work_rows().row_count(), 2);
+        click(app, 944., 235., Left);
+        assert_eq!(first_title(), "열두 번째 역");
+        click(app, 1040., 274., Left);
+        assert_eq!(first_title(), "하늘 정원");
+        click(app, 1010., 235., Left);
+        assert_eq!(first_title(), "열두 번째 역");
+        click(app, 910., 274., Left);
+        assert_eq!(first_title(), "하늘 정원");
+        click(app, 1080., 235., Left);
+        assert_eq!(first_title(), "열두 번째 역");
+        click(app, 1040., 274., Left);
+        assert_eq!(first_title(), "하늘 정원");
         click(app, 1042., 169., Left);
         assert!(app.get_work_grouped());
         capture(app, &folder.join("shelf-options.jpg"));
@@ -409,6 +432,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
                     .all(|r| r.tiles.iter().all(|v| v.art.size().width > 0))
         })
         .await;
+        assert_eq!(app.get_work_sort(), 0);
         capture(app, &folder.join("manga-bookcase.jpg"));
         click(app, 938., 26., Left);
         wait("modeled manga covers", || {
@@ -623,11 +647,10 @@ pub fn run(app: &Trial, folder: PathBuf) {
             let av = app.global::<crate::Av>();
             let previous = (
                 app.get_work_category(),
-                app.get_work_alphabetic(),
                 app.get_allow_asset_edit(),
             );
             app.set_allow_asset_edit(true);
-            app.invoke_choose_works(4, false);
+            app.invoke_choose_works(4);
             delay(60).await;
             capture(app, &folder.join("av-shelf.jpg"));
             click(app, app.get_view_width() - 357., 26., Left);
@@ -698,8 +721,8 @@ pub fn run(app: &Trial, folder: PathBuf) {
                     && av.get_profile().id.is_empty()
             );
             key(Key::F8);
-            app.set_allow_asset_edit(previous.2);
-            app.invoke_choose_works(previous.0, previous.1);
+            app.set_allow_asset_edit(previous.1);
+            app.invoke_choose_works(previous.0);
             wait("collection after AV", || {
                 !app.get_works_loading() && app.get_work_rows().row_count() > 0
             })

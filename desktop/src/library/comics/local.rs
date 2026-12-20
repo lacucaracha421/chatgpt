@@ -1,50 +1,9 @@
 //! Filter local metadata before pagination, leaving full paths, page data and
 //! thumbnail decoding to the visible rows only.
 use super::{Card, Link, Media, Page, Query, SIZE};
-use std::{cmp::Ordering, collections::BTreeMap, path::PathBuf};
+use std::{collections::BTreeMap, path::PathBuf};
 
-fn name_order(left: &[u16], right: &[u16]) -> Ordering {
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn CompareStringEx(
-            locale: *const u16,
-            flags: u32,
-            left: *const u16,
-            len: i32,
-            right: *const u16,
-            size: i32,
-            version: *const (),
-            reserved: *const (),
-            sort: isize,
-        ) -> i32;
-    }
-    if left.is_empty() || right.is_empty() {
-        return left.cmp(right);
-    }
-    // ko-KR
-    const KO: [u16; 6] = [107, 111, 45, 75, 82, 0];
-    // NORM_IGNORECASE | NORM_IGNORENONSPACE | SORT_DIGITSASNUMBERS
-    // SAFETY: the locale is terminated, input lengths are UTF-16 code units
-    // and no buffer is mutated or retained across this synchronous call.
-    match unsafe {
-        CompareStringEx(
-            KO.as_ptr(),
-            0x0b,
-            left.as_ptr(),
-            left.len() as i32,
-            right.as_ptr(),
-            right.len() as i32,
-            std::ptr::null(),
-            std::ptr::null(),
-            0,
-        )
-    } {
-        1 => Ordering::Less,
-        2 => Ordering::Equal,
-        3 => Ordering::Greater,
-        _ => left.cmp(right),
-    }
-}
+use super::super::name_order;
 
 fn first_folder(path: &str) -> Option<&str> {
     let mut parts = path.split(['/', '\\']);

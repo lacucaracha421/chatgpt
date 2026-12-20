@@ -10,6 +10,10 @@ pub struct Work {
     pub volumes: Vec<Volume>,
     pub id: String,
     pub title: String,
+    pub score: Option<f64>,
+    pub release_key: Option<u32>,
+    pub created: String,
+    pub updated: String,
     pub kind: String,
     pub subtitle: String,
     pub facts: Vec<(String, String)>,
@@ -21,7 +25,7 @@ pub struct Work {
 
 // Collections.description holds personal notes. Only project the public overview.
 const WORKS: &str = "
-    SELECT id, name, type, original_title, CAST(year AS TEXT) AS year_text,
+    SELECT id, name, type, original_title, my_score, created_at, updated_at, CAST(year AS TEXT) AS year_text,
            collections.release_date, author, director, developer, publisher, platforms,
            production_company, genres, overview, runtime_minutes,
            av.product_code AS av_code, av.maker AS av_maker, av.release_date AS av_date,
@@ -30,6 +34,17 @@ const WORKS: &str = "
     FROM collections LEFT JOIN collection_av_details av ON av.collection_id=collections.id
     WHERE (type IN ('manga','game','movie') OR (?1 AND type='av')) AND legacy_kind IS NOT 'gacha'
     ORDER BY updated_at DESC, id";
+
+pub fn date_key(date: &str) -> Option<u32> {
+    let value = date.replace('-', "");
+    let scale = match value.len() {
+        4 => 10_000,
+        6 => 100,
+        8 => 1,
+        _ => return None,
+    };
+    Some(value.parse::<u32>().ok()? * scale)
+}
 
 fn work(row: &rusqlite::Row<'_>) -> rusqlite::Result<Work> {
     let text = |key: &str| -> rusqlite::Result<String> {
@@ -42,6 +57,9 @@ fn work(row: &rusqlite::Row<'_>) -> rusqlite::Result<Work> {
     let title = text("name")?;
     let year = text("year_text")?;
     let release = text("release_date")?;
+    let release_key = date_key(&release)
+        .or_else(|| date_key(&text("av_date").ok()?))
+        .or_else(|| date_key(&year));
     let original = text("original_title")?;
     let mut facts = Vec::new();
     let mut add = |label: &str, value: String| {
@@ -103,6 +121,10 @@ fn work(row: &rusqlite::Row<'_>) -> rusqlite::Result<Work> {
         volumes: Vec::new(),
         id: row.get("id")?,
         title,
+        score: row.get("my_score")?,
+        release_key,
+        created: text("created_at")?,
+        updated: text("updated_at")?,
         kind: kind.into(),
         subtitle: [credit, year]
             .into_iter()
