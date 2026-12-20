@@ -244,7 +244,8 @@ pub(crate) async fn check_favorites(app: &Trial, folder: &std::path::Path) {
     ]});
     let data = json!({
         "doc":doc,
-        "targets":[{"id":"a","name":"나래","series":"s"},{"id":"b","name":"다온","series":"s","thumbnail":cover},{"id":"c","name":"소하","series":"t"}],
+        "targets":[{"id":"a","name":"나래","series":"s"},{"id":"b","name":"다온","series":"s","thumbnail":cover},{"id":"c","name":"소하","series":"t"},
+            {"id":"d","name":"가을","series":"s"},{"id":"e","name":"여름","series":"t"}],
         "series":{"s":"별빛 도서관","t":"열두 번째 역","r":"우리 만화"},
         "folders":[{"id":"s","parent":"r"},{"id":"t","parent":"r"},{"id":"r","container":true}],
         "works":[{"id":"w","name":"별빛 도서관"}]
@@ -284,6 +285,14 @@ pub(crate) async fn check_favorites(app: &Trial, folder: &std::path::Path) {
     let birthday = ui.get_tabs().iter().find(|f| f.value == "오늘").unwrap();
     state.action(app, "pick", &birthday.key).unwrap();
     assert_eq!(ui.get_section(), "나래");
+    assert!(ui
+        .get_items()
+        .iter()
+        .any(|r| r.key == "work:w" && r.value.contains("연결 제안") && !r.marked));
+    state.action(app, "pick", "work:w").unwrap();
+    let (_, profile) = state.action(app, "submit", "").unwrap().unwrap();
+    assert_eq!(profile["commands"][0]["set"]["workIds"], json!(["w"]));
+    state.action(app, "pick", "work:w").unwrap();
     state.action(app, "back", "").unwrap();
     assert_eq!(ui.get_items().row_count(), 2);
     let (op, payload) = state
@@ -300,8 +309,45 @@ pub(crate) async fn check_favorites(app: &Trial, folder: &std::path::Path) {
     updated["entries"].as_array_mut().unwrap().swap(0, 3);
     state.result(&ui, op, updated).unwrap();
     assert_eq!(ui.get_items().row_data(0).unwrap().label, "다온");
+    state.action(app, "pick", "choose").unwrap();
+    state.action(app, "pick", "target:d").unwrap();
+    let mut query = ui.get_items().row_data(0).unwrap();
+    query.value = "ㅇㄹ".into();
+    ui.get_items().set_row_data(0, query);
+    state.action(app, "submit", "").unwrap();
+    assert!(ui.get_items().iter().any(|r| r.key == "target:e"));
+    assert!(!ui.get_items().iter().any(|r| r.key == "target:d"));
+    state.action(app, "pick", "target:e").unwrap();
+    crate::scenario::capture(app, &folder.join("favorite-add.jpg"));
+    let (_, batch) = state.action(app, "pick", "add-picked").unwrap().unwrap();
+    assert_eq!(batch["commands"], json!([{"op":"add","ids":["d","e"]}]));
+    state.action(app, "back", "").unwrap();
     super::portrait::check_portraits(app, folder, &mut state, &cover).await;
     state.action(app, "back", "").unwrap();
     assert!(!ui.get_opened());
     println!("Scoped Favorites, birthday profile, thumbnail loading and filtered order passed");
+}
+
+// Use the PC check's real character gallery with a synthetic Favorites reply.
+pub(crate) fn check_favorite_folder(app: &Trial, series: &str, id: &str) {
+    let ui = app.global::<WorkEdit>();
+    let mut state = State::default();
+    let (op, _) = state.action(app, "favorite-index", "").unwrap().unwrap();
+    state
+        .result(
+            &ui,
+            op,
+            json!({"doc":{"entries":[{"characterId":id}]},
+        "targets":[{"id":id,"series":series,"name":"푸른하늘"}],"series":{(series):"이야기"}}),
+        )
+        .unwrap();
+    state
+        .action(app, "pick", &format!("favorite:{id}"))
+        .unwrap();
+    assert!(ui
+        .get_items()
+        .iter()
+        .any(|item| item.key == "favorite-folder"));
+    state.action(app, "pick", "favorite-folder").unwrap();
+    assert!(!ui.get_opened());
 }

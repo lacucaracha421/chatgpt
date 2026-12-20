@@ -2110,6 +2110,25 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     assert_eq!(app.get_series_id(), other_series);
     assert_eq!(hub.get_current().id, other_group.id);
     assert_eq!(app.get_total(), 12);
+    {
+        let editor = crate::home_notes::Editor::for_assets(&folder.join("asset-edits")).unwrap();
+        let portraits = editor
+            .inner
+            .pc_work(
+                "favorite-files",
+                "",
+                serde_json::json!({"series":id.as_str(),"target":first.id.as_str()}),
+            )
+            .unwrap();
+        assert!(!portraits["images"].as_array().unwrap().is_empty());
+    }
+    app.invoke_show_works();
+    crate::work_editor::check_favorite_folder(app, &id, &first.id);
+    wait_for(app, "favorite to linked character gallery", arrived).await;
+    assert!(!app.get_works_open());
+    assert_eq!(app.get_series_id(), id);
+    assert_eq!(hub.get_current().id, first.id);
+    assert_eq!(app.get_total(), hub.get_current().count);
     println!("Ctrl+Q character paths, exact galleries, group, Back and Extras passed");
     println!(
         "Series creation, groups, references, exclusions, judgment history and discovery passed"

@@ -2,7 +2,7 @@ use super::*;
 mod favorites;
 mod portrait;
 pub(super) use portrait::clipboard_png;
-pub(crate) use favorites::check_favorites;
+pub(crate) use favorites::{check_favorites, check_favorite_folder};
 
 #[derive(Default)]
 pub(super) struct Links {
@@ -16,7 +16,15 @@ pub(super) struct Links {
     selected: Value,
     favorite: Value,
     target: String,
+    added: Vec<String>,
     pending: Value,
+}
+fn add_selection(count: usize) -> WorkEntry {
+    row(
+        if count == 0 { "" } else { "add-picked" },
+        &format!("선택한 캐릭터 {count}명 추가"),
+        "검색어를 바꿔도 선택은 유지됩니다.",
+    )
 }
 fn contains(values: &Value, id: &str) -> bool {
     list(values).iter().any(|v| v == id)
@@ -171,12 +179,20 @@ impl Links {
             &json!(query),
             "캐릭터 또는 시리즈 이름",
         )];
+        let batch = self.index.is_some() && self.target.is_empty();
+        let count = self.added.len();
+        if batch {
+            rows.push(add_selection(count));
+        }
+        let words = query.to_lowercase();
         for t in list(&self.data["targets"]) {
             let series = text(&self.data["series"][text(&t["series"])]);
             let name = text(&t["name"]);
-            if !format!("{series} {name}")
-                .to_lowercase()
-                .contains(&query.to_lowercase())
+            let label = format!("{series} {name}").to_lowercase();
+            let initials = crate::find::initials(&label);
+            if !words
+                .split_whitespace()
+                .all(|word| label.contains(word) || initials.contains(word))
             {
                 continue;
             }
@@ -185,7 +201,10 @@ impl Links {
             if exists && (!self.target.is_empty() || self.index.is_some()) {
                 continue;
             }
-            rows.push(row(&format!("target:{id}"), name, series));
+            rows.push(WorkEntry {
+                marked: batch && self.added.iter().any(|v| v == id),
+                ..row(&format!("target:{id}"), name, series)
+            });
         }
         show(ui, "character-picker", "에셋 캐릭터 선택", "검색", rows);
     }
@@ -206,6 +225,32 @@ impl Links {
                     "연결된 이미지에서 선택"
                 },
             ));
+        }
+        let target = find(&self.data["targets"], "id", key);
+        let series = if let Some(t) = target {
+            let title = text(&self.data["series"][text(&t["series"])]);
+            if !text(&t["series"]).is_empty() {
+                rows.push(row("favorite-folder", "에셋 폴더 열기", title));
+            }
+            title
+        } else {
+            text(&f["seriesName"])
+        };
+        let suggest = !new
+            && !series.is_empty()
+            && list(&f["workIds"]).is_empty()
+            && list(&f["extraWorks"]).is_empty();
+        if suggest {
+            for w in list(&self.data["works"])
+                .iter()
+                .filter(|w| w["name"] == series)
+            {
+                rows.push(row(
+                    &format!("work:{}", text(&w["id"])),
+                    series,
+                    "동명 작품 연결 제안 · 선택 후 프로필 저장",
+                ));
+            }
         }
         if new || manual {
             rows.push(field("name", "이름", &f["name"], "필수"));
@@ -249,6 +294,9 @@ impl Links {
         let mut works = list(&self.data["works"]).iter().collect::<Vec<_>>();
         works.sort_by_key(|w| (w["id"] != id, !contains(&f["workIds"], text(&w["id"]))));
         for w in works {
+            if suggest && w["name"] == series {
+                continue;
+            }
             let wid = text(&w["id"]);
             let checked = contains(&f["workIds"], wid) || new && wid == id;
             rows.push(WorkEntry {
@@ -357,6 +405,25 @@ impl Links {
     }
 }
 impl State {
+    pub(super) fn favorite_folder(&mut self, app: &Trial) -> Next {
+        if app.get_safe_only() || app.get_loading() || app.get_catalog_error() {
+            return Err("에셋 목록 확인 필요");
+        }
+        let key = text(&self.links.favorite["characterId"]);
+        let target = find(&self.links.data["targets"], "id", key).ok_or("캐릭터 확인 필요")?;
+        let series = text(&target["series"]);
+        let folder = app
+            .get_folders()
+            .iter()
+            .find(|f| f.series && f.id == series)
+            .ok_or("시리즈 폴더 확인 필요")?;
+        let filter = format!("target:{key}");
+        self.action(app, "close", "")?;
+        app.global::<crate::SeriesHub>()
+            .set_requested(filter.into());
+        app.invoke_visit(2, folder.id, folder.name);
+        Ok(None)
+    }
     pub(super) fn favorite_index(&mut self, ui: &WorkEdit) -> Next {
         self.links.index = Some(Default::default());
         self.tab = "favorites".into();
@@ -554,6 +621,7 @@ impl State {
             }
             "work" => mark(ui, arg),
             "choose" | "link" => {
+                l.added.clear();
                 l.target = if action == "link" {
                     display(&l.favorite["characterId"])
                 } else {
@@ -561,12 +629,26 @@ impl State {
                 };
                 l.characters(ui, "");
             }
+            "target" if l.index.is_some() && l.target.is_empty() => {
+                if let Some(i) = l.added.iter().position(|v| v == key) {
+                    l.added.remove(i);
+                } else {
+                    if l.added.len() + list(&l.data["doc"]["entries"]).len() >= 300 {
+                        return Err("최애 캐릭터 최대 300명");
+                    }
+                    l.added.push(key.into());
+                }
+                mark(ui, arg);
+                let count = l.added.len();
+                ui.get_items().set_row_data(1, add_selection(count));
+            }
+            "add-picked" if !l.added.is_empty() => {
+                return l.change(json!([{"op":"add","ids":l.added}]))
+            }
             "target" => {
                 let mut commands = vec![];
                 if !l.target.is_empty() {
                     commands.push(json!({"op":"link","id":l.target,"characterId":key}));
-                } else if l.index.is_some() {
-                    commands.push(json!({"op":"add","ids":[key]}));
                 } else {
                     let mut works =
                         if let Some(f) = find(&l.data["doc"]["entries"], "characterId", key) {
@@ -592,9 +674,7 @@ impl State {
                     vec![row(
                         "",
                         name,
-                        if l.target.is_empty() && l.index.is_some() {
-                            "최애 캐릭터로 등록합니다."
-                        } else if l.target.is_empty() {
+                        if l.target.is_empty() {
                             "이 작품의 최애 캐릭터로 등록합니다."
                         } else {
                             "직접 등록한 최애 캐릭터와 연결합니다."

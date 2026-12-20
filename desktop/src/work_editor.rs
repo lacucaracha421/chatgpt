@@ -3,7 +3,7 @@ mod books;
 mod kakao;
 pub(crate) use kakao::check_kakao_selection;
 mod links;
-pub(crate) use links::check_favorites;
+pub(crate) use links::{check_favorites, check_favorite_folder};
 mod media;
 mod providers;
 pub(crate) use providers::setup::check_suggestions;
@@ -377,7 +377,7 @@ impl State {
             || op == "pick"
                 && (page == "books"
                     || page == "info"
-                    || matches!(arg, "link" | "remove" | "portrait")))
+                    || matches!(arg, "link" | "remove" | "portrait" | "favorite-folder")))
             && ui.get_items().iter().any(|f| {
                 f.edit && f.key != "query" && f.original != f.value
                     || (f.key.starts_with("work:") || page == "range") && f.marked != f.initial
@@ -386,6 +386,9 @@ impl State {
             self.pending = (op.into(), arg.into());
             ui.set_discard(true);
             return Ok(None);
+        }
+        if op == "pick" && page == "profile" && arg == "favorite-folder" {
+            return self.favorite_folder(app);
         }
         if op == "close"
             || op == "privacy"

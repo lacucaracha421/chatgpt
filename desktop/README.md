@@ -469,6 +469,11 @@ With asset editing and a connected account, open 최애 캐릭터 from the
 collection sidebar. Choose a container or series, open a profile from the
 next 30 days of birthdays, or change the order with the four arrows under a
 card. Only the visible positions move. Hidden entries keep their positions.
+Choose several asset characters across searches and add them together.
+A profile with no associated works can suggest a work with the same name
+as its series. Select the suggestion and save to link it. 에셋 폴더 열기
+opens the linked character inside its series.
+
 Use 대표 이미지 변경 from a profile to choose from linked images.
 A manually registered character accepts a file, Explorer drop or pasted
 image instead. Move the picture vertically or use the slider and choose
