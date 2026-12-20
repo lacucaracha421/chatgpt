@@ -2,8 +2,8 @@
 use super::MemoEditor;
 use std::collections::{HashMap, HashSet};
 
-const READ: &str = "작가 제외 폴더를 불러오지 못했어요.";
-const WRITE: &str = "작가 제외 폴더를 저장하지 못했어요.";
+const READ: &str = "작가 제외 폴더 불러오기 실패";
+const WRITE: &str = "작가 제외 폴더 저장 실패";
 
 pub struct ArtistFolder {
     pub id: String,
@@ -80,6 +80,6 @@ impl MemoEditor {
     pub fn record_rediscovery_opened(&self, id: &str) -> Result<(), &'static str> {
         self.0
             .record_asset_opened(id, &chrono::Utc::now().to_rfc3339())
-            .map_err(|_| "감상 기록을 저장하지 못했어요.")
+            .map_err(|_| "감상 기록 저장 실패")
     }
 }

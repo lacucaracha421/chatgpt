@@ -5,9 +5,9 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 
 type Result<T> = std::result::Result<T, &'static str>;
-const INBOX: &str = "자동 태그 폴더 설정을 확인해 주세요.";
-const MODEL: &str = "기존 PC의 캐릭터 인식 환경을 확인해 주세요.";
-const READ: &str = "캐릭터 인식 상태를 읽지 못했어요.";
+const INBOX: &str = "자동 태그 폴더 설정 확인 필요";
+const MODEL: &str = "이 PC의 캐릭터 인식 환경 확인 필요";
+const READ: &str = "캐릭터 인식 상태 불러오기 실패";
 
 impl MemoEditor {
     pub fn automation(&self, op: &str, value: &str) -> Result<Value> {
@@ -25,36 +25,36 @@ impl MemoEditor {
                 let n = self
                     .0
                     .clear_s36_automatic(value)
-                    .map_err(|_| "학습 인식 분류를 해제하지 못했어요.")?;
+                    .map_err(|_| "학습 인식 분류 해제 실패")?;
                 return Ok(json!(n));
             }
             "broad" => self
                 .0
                 .set_character_broad_folder_scope(value == "on")
-                .map_err(|_| "넓은 폴더 인식을 저장하지 못했어요.")?,
+                .map_err(|_| "넓은 폴더 인식 설정 저장 실패")?,
             "fallback" => {
                 let (folder_id, series_id) = value
                     .split_once('|')
-                    .ok_or("미매칭 보관처 설정 값이 올바르지 않아요.")?;
+                    .ok_or("기본 보관 폴더 설정이 올바르지 않습니다.")?;
                 let target = (!series_id.trim().is_empty()).then_some(series_id.trim());
                 self.0
                     .set_character_broad_folder_fallback(folder_id, target)
-                    .map_err(|_| "미매칭 보관처를 저장하지 못했어요.")?;
+                    .map_err(|_| "기본 보관 폴더 저장 실패")?;
             }
             "enabled" => self
                 .0
                 .set_character_incremental_paused(value != "on")
-                .map_err(|_| "자동 분석 설정을 저장하지 못했어요.")?,
+                .map_err(|_| "자동 분석 설정 저장 실패")?,
             "scoring" => {
                 let (script, settings) = series::runtime_paths().map_err(|_| MODEL)?;
                 RuntimeConfig::update_shadow(script, &settings, true).map_err(|_| MODEL)?;
             }
             "backfill" => {
                 if !self.start_idle_organizer() {
-                    return Err("자동 분석과 인식 환경을 확인해 주세요.");
+                    return Err("자동 분석 설정과 인식 환경을 확인하십시오.");
                 }
                 self.0.character_shadow_backfill_start().map_err(|_| {
-                    "기존 이미지 분석을 시작하지 못했어요. 외형 분석 상태를 확인해 주세요."
+                    "기존 이미지 분석 시작 실패. 외형 분석 상태를 확인하십시오."
                 })?;
             }
             "cancel" => {
@@ -84,7 +84,7 @@ impl MemoEditor {
                     if let Some(reason) = result.skipped {
                         reason
                     } else if result.processed.is_empty() {
-                        "새로 가져올 결과가 없어요.".into()
+                        "가져올 새 결과 없음".into()
                     } else if result.processed.iter().any(|name| {
                         result
                             .settings
@@ -93,9 +93,9 @@ impl MemoEditor {
                             .and_then(|m| m.get(name))
                             .is_none_or(|r| r.error.is_some())
                     }) {
-                        "일부 결과를 가져오지 못했어요.".into()
+                        "일부 결과 가져오기 실패".into()
                     } else {
-                        "새 결과를 가져왔어요.".into()
+                        "새 결과 가져오기 완료".into()
                     }
                 };
                 self.0.wake_auto_characters();

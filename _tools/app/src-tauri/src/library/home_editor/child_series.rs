@@ -15,7 +15,7 @@ impl MemoEditor {
         parent_name: &str,
         name: &str,
     ) -> Result<String, &'static str> {
-        const FAILED: &str = "하위 시리즈를 만들지 못했어요.";
+        const FAILED: &str = "하위 시리즈 생성 실패";
         // Keep the folder, its authority intent and the series registration atomic.
         let mut db = self.0.connection().map_err(|_| FAILED)?;
         let tx = db.transaction().map_err(|_| FAILED)?;
@@ -30,7 +30,7 @@ impl MemoEditor {
             )
             .map_err(|_| FAILED)?;
         if !valid {
-            return Err("상위 시리즈가 변경됐어요. 다시 선택해 주세요.");
+            return Err("상위 시리즈가 변경됐습니다. 다시 선택하십시오.");
         }
         let child = Library::create_classification_on(
             &tx,
@@ -41,8 +41,8 @@ impl MemoEditor {
             },
         )
         .map_err(|err| match err {
-            LibraryError::DuplicateClassificationName => "같은 이름의 폴더가 이미 있어요.",
-            LibraryError::EmptyClassificationName => "새 시리즈 이름을 입력해 주세요.",
+            LibraryError::DuplicateClassificationName => "같은 이름의 폴더가 이미 있습니다.",
+            LibraryError::EmptyClassificationName => "새 시리즈 이름 입력 필요",
             _ => FAILED,
         })?;
         Library::save_character_series_on(

@@ -13,8 +13,8 @@ use crate::library::{
 use rusqlite::Connection;
 use sha2::{Digest, Sha256};
 
-const READ_ERROR: &str = "목록을 불러오지 못했어요. 다시 시도해 주세요.";
-const REVIEW_CHANGED: &str = "검토할 이미지가 바뀌었어요. 목록을 다시 불러와 주세요.";
+const READ_ERROR: &str = "목록 불러오기 실패 · 다시 시도하십시오.";
+const REVIEW_CHANGED: &str = "검토할 이미지 변경됨 · 목록 새로고침 필요";
 
 // The same items can leave the trash and return between preview and submit.
 // Include the trash timestamp as well as identity, across all pages.
@@ -44,9 +44,9 @@ impl MemoEditor {
             })
             .map_err(|err| match err {
                 LibraryError::InvalidAssetSelection => {
-                    "휴지통 내용이 바뀌었어요. 새로고침 후 다시 확인해 주세요."
+                    "휴지통 내용 변경됨 · 새로고침 후 확인 필요"
                 }
-                _ => "휴지통을 비우지 못했어요. 남은 항목을 확인해 주세요.",
+                _ => "휴지통 비우기 실패 · 남은 항목 확인 필요",
             })
     }
 
@@ -61,9 +61,9 @@ impl MemoEditor {
             })
             .map_err(|err| match err {
                 LibraryError::InvalidTrashRetention => {
-                    "보존 기간은 1일부터 3650일까지 설정할 수 있어요."
+                    "휴지통 보존 기간은 1~3,650일로 설정할 수 있습니다."
                 }
-                _ => "휴지통 보존 기간을 저장하지 못했어요.",
+                _ => "휴지통 보존 기간 저장 실패",
             })
     }
 
@@ -103,7 +103,7 @@ impl MemoEditor {
             "keep_existing" => SimilarityDecision::KeepExisting,
             "replace_existing" => SimilarityDecision::ReplaceExisting,
             "keep_both" => SimilarityDecision::KeepBoth,
-            _ => return Err("남길 이미지를 선택해 주세요."),
+            _ => return Err("남길 이미지 선택 필요"),
         };
         self.0
             .decide_similarity_review(SimilarityDecisionRequest {
@@ -114,7 +114,7 @@ impl MemoEditor {
                 LibraryError::SimilarityReviewNotFound
                 | LibraryError::SimilarityReviewConflict
                 | LibraryError::AssetNotFound => REVIEW_CHANGED,
-                _ => "검토 결과를 저장하지 못했어요. 다시 시도해 주세요.",
+                _ => "검토 결과 저장 실패 · 다시 시도하십시오.",
             })
     }
 
@@ -129,7 +129,7 @@ impl MemoEditor {
         } else {
             self.0.run_image_similarity_scan_batch(id)
         }
-        .map_err(|_| "유사 이미지 검사를 진행하지 못했어요. 다시 시도해 주세요.")
+        .map_err(|_| "유사 이미지 검사 실패 · 다시 시도하십시오.")
     }
 }
 

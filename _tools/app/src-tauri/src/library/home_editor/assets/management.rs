@@ -6,15 +6,15 @@ use rusqlite::OptionalExtension;
 fn problem(error: LibraryError) -> &'static str {
     use LibraryError::*;
     match error {
-        DuplicateClassificationName | DuplicateAlbumName => "같은 위치에 같은 이름이 있어요.",
-        EmptyClassificationName | EmptyAlbumName => "이름을 입력해 주세요.",
+        DuplicateClassificationName | DuplicateAlbumName => "같은 위치에 같은 이름이 있습니다.",
+        EmptyClassificationName | EmptyAlbumName => "이름을 입력하십시오.",
         ClassificationCycle | AlbumCycle | InvalidClassificationParent => {
-            "해당 위치로 옮길 수 없어요."
+            "선택한 위치로 이동할 수 없습니다."
         }
-        ProtectedClassification => "오리지널 기본 영역은 변경할 수 없어요.",
-        LikesAlbumProtected => "좋아요 앨범은 삭제할 수 없어요.",
-        ContainerClassificationMove => "분류함은 최상위에만 둘 수 있어요.",
-        ClassificationHasChildren | AlbumHasChildren => "하위 항목을 먼저 옮기거나 삭제해 주세요.",
+        ProtectedClassification => "오리지널 기본 영역은 변경할 수 없습니다.",
+        LikesAlbumProtected => "좋아요 앨범은 삭제할 수 없습니다.",
+        ContainerClassificationMove => "분류함은 최상위에만 만들 수 있습니다.",
+        ClassificationHasChildren | AlbumHasChildren => "하위 항목을 먼저 옮기거나 삭제하십시오.",
         other => edit_error(other),
     }
 }
@@ -127,7 +127,7 @@ impl MemoEditor {
                     .set_character_container(id, op == "container")
                     .map_err(|e| match e {
                         characters::Error::Invalid(reason) => reason,
-                        _ => "분류함 설정을 변경하지 못했어요.",
+                        _ => "분류함 설정 변경 실패",
                     })
             }
             _ => return Err(UNSUPPORTED),

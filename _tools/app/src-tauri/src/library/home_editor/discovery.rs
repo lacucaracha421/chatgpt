@@ -16,7 +16,7 @@ impl MemoEditor {
             Some(editor) => editor.0.character_suggestions(None),
             None => character_suggestions::list_in(reader, character_suggestions::DEFAULT_MINIMUM),
         }
-        .map_err(|_| "캐릭터 제안을 불러오지 못했어요.")?;
+        .map_err(|_| "캐릭터 제안 불러오기 실패")?;
         Ok(rows
             .into_iter()
             .filter(|v| v.series_id.as_deref() == Some(series))
@@ -85,10 +85,10 @@ impl MemoEditor {
         }
         self.discovery_step(op, data).map_err(|err| match err {
             Error::Invalid(s) => s,
-            Error::Stale | Error::NotFound => "목록이 바뀌었어요. 다시 찾아 주세요.",
-            _ if op == "hint" => "추천을 불러오지 못했어요.",
-            _ if op == "scan" => "외형 비교를 마치지 못했어요. 태그 제안만 보여요.",
-            _ => "캐릭터 제안을 처리하지 못했어요. 다시 시도해 주세요.",
+            Error::Stale | Error::NotFound => "목록이 변경됐습니다. 다시 검색하십시오.",
+            _ if op == "hint" => "추천 불러오기 실패",
+            _ if op == "scan" => "외형 비교 실패 · 태그 제안만 표시",
+            _ => "캐릭터 제안 처리 실패 · 다시 시도하십시오.",
         })
     }
 }

@@ -87,7 +87,7 @@ pub(super) fn register(
         true,
         super::optional(group),
     )?;
-    Ok("레퍼런스와 함께 캐릭터를 등록했어요.".into())
+    Ok("캐릭터와 레퍼런스 등록 완료".into())
 }
 
 pub(super) fn perform(lib: &Library, op: &str, target: Target, value: &str) -> Result<String> {
@@ -119,7 +119,7 @@ pub(super) fn perform(lib: &Library, op: &str, target: Target, value: &str) -> R
                 }
             }
             if combined.len() == ids.len() {
-                return Err(Error::Invalid("이미 등록된 레퍼런스예요."));
+                return Err(Error::Invalid("이미 등록된 레퍼런스"));
             }
             inspect(lib, series, Some(&target), combined)
         }
@@ -150,7 +150,7 @@ pub(super) fn perform(lib: &Library, op: &str, target: Target, value: &str) -> R
                 },
                 true,
             )?;
-            Ok("레퍼런스를 저장했어요.".into())
+            Ok("레퍼런스 저장 완료".into())
         }
         "recommend-preview" => {
             if !target.manual_only
@@ -191,11 +191,11 @@ pub(super) fn perform(lib: &Library, op: &str, target: Target, value: &str) -> R
         }
         "reinforce-undo" => {
             lib.undo_reference_reinforcement(&target.id, value)?;
-            Ok("자동 보강을 되돌렸어요.".into())
+            Ok("자동 보강 취소 완료".into())
         }
         "reinforce-ack" => {
             lib.acknowledge_reference_reinforcement(&target.id, value)?;
-            Ok("자동 보강을 확인했어요.".into())
+            Ok("자동 보강 확인 완료".into())
         }
         "recommend" => {
             let selection: Selection = serde_json::from_str(value)?;
@@ -212,7 +212,7 @@ pub(super) fn perform(lib: &Library, op: &str, target: Target, value: &str) -> R
                 lib.verify_reference_region_selections(series, &selection.regions, &runtime()?)?;
             }
             lib.confirm_reference_batch_with_regions(selection.request, selection.regions)?;
-            Ok("추천 레퍼런스를 적용했어요.".into())
+            Ok("추천 레퍼런스 적용 완료".into())
         }
         _ => Err(Error::Stale),
     }

@@ -72,10 +72,10 @@ impl MemoEditor {
             if manual {
                 match self.0.request_server_release_calendar()? {
                     ServerCalendarRun::RateLimited { .. } => {
-                        return Ok("잠시 후 다시 새로고침해 주세요.")
+                        return Ok("잠시 후 목록을 새로고침하십시오.")
                     }
                     ServerCalendarRun::Unavailable => {
-                        return Ok("서버에서 발매 일정을 확인할 수 없어요.")
+                        return Ok("서버에서 발매 일정 확인 실패")
                     }
                     ServerCalendarRun::Local => {
                         self.0.refresh_release_calendar(true)?;
@@ -117,9 +117,9 @@ impl MemoEditor {
         if server {
             match self.0.request_server_release_check(provider)? {
                 ServerReleaseCheck::RateLimited { .. } => {
-                    return Ok("잠시 후 다시 확인해 주세요.".into())
+                    return Ok("잠시 후 다시 시도하십시오.".into())
                 }
-                ServerReleaseCheck::Local => return Ok("서버 신간 확인을 시작할 수 없어요.".into()),
+                ServerReleaseCheck::Local => return Ok("서버 신간 확인 시작 실패".into()),
                 ServerReleaseCheck::Started { .. } => {}
             }
         }

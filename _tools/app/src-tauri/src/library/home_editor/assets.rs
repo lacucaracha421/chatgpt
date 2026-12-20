@@ -13,9 +13,9 @@ use crate::library::{
 use std::collections::HashMap;
 
 type Targets = Vec<(String, String)>;
-const READ_ERROR: &str = "목록을 불러오지 못했어요. 다시 시도해 주세요.";
-const STALE: &str = "선택한 항목이 바뀌었어요. 새로고침 후 다시 선택해 주세요.";
-const UNSUPPORTED: &str = "지원하지 않는 에셋 작업이에요.";
+const READ_ERROR: &str = "목록 불러오기 실패 · 다시 시도하십시오.";
+const STALE: &str = "선택한 항목이 변경됐습니다. 새로고침 후 다시 선택하십시오.";
+const UNSUPPORTED: &str = "지원하지 않는 에셋 작업";
 
 fn edit_error(error: LibraryError) -> &'static str {
     match error {
@@ -24,11 +24,11 @@ fn edit_error(error: LibraryError) -> &'static str {
         | LibraryError::AlbumNotFound
         | LibraryError::ClassificationNotFound => STALE,
         LibraryError::LikesAlbumAmbiguous => {
-            "좋아요 앨범이 여러 개예요. 앨범 이름을 확인해 주세요."
+            "좋아요 앨범이 여러 개입니다. 앨범 이름을 확인하십시오."
         }
-        LibraryError::InvalidArtist(_) => "작가 이름을 확인해 주세요.",
-        LibraryError::InvalidAssetSelection => "선택한 에셋에 이 작업을 적용할 수 없어요.",
-        _ => "변경 사항을 저장하지 못했어요. 다시 시도해 주세요.",
+        LibraryError::InvalidArtist(_) => "작가 이름 확인 필요",
+        LibraryError::InvalidAssetSelection => "선택한 에셋에 적용할 수 없는 작업",
+        _ => "변경 사항 저장 실패 · 다시 시도하십시오.",
     }
 }
 
@@ -134,9 +134,9 @@ impl MemoEditor {
             .map(|_| ())
             .map_err(|error| match error {
                 LibraryError::InvalidCreatorUrl => {
-                    "제작자 URL은 http:// 또는 https://로 시작해야 해요."
+                    "제작자 URL은 http:// 또는 https://로 시작해야 합니다."
                 }
-                LibraryError::InvalidSourcePublishedAt => "기존 게시일을 확인해 주세요.",
+                LibraryError::InvalidSourcePublishedAt => "기존 게시일 확인 필요",
                 other => edit_error(other),
             })
     }
@@ -301,7 +301,7 @@ impl MemoEditor {
         target: &str,
     ) -> Result<(), &'static str> {
         if ids.is_empty() {
-            return Err("에셋을 선택해 주세요.");
+            return Err("에셋 선택 필요");
         }
         match op {
             "album-add" | "album-remove" | "like" | "unlike" => {
@@ -356,7 +356,7 @@ impl MemoEditor {
                         characters::Error::Stale | characters::Error::NotFound => STALE,
                         characters::Error::Invalid(message) => message,
                         _ => {
-                            "캐릭터를 지정하지 못했어요. 선택한 에셋과 시리즈 폴더를 확인해 주세요."
+                            "캐릭터 지정 실패. 선택한 에셋과 시리즈 폴더를 확인하십시오."
                         }
                     });
             }

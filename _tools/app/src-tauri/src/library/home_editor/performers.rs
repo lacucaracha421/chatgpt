@@ -12,9 +12,9 @@ pub struct PcPerformerSession {
 }
 
 type Result<T> = std::result::Result<T, &'static str>;
-const READ: &str = "배우 정보를 불러오지 못했어요.";
-const SAVE: &str = "저장하지 못했어요. 최신 정보를 확인해 주세요.";
-const ONLINE: &str = "프로필을 가져오지 못했어요. 연결과 StashDB 설정을 확인해 주세요.";
+const READ: &str = "배우 정보 불러오기 실패";
+const SAVE: &str = "저장 실패 · 최신 정보 확인 필요";
+const ONLINE: &str = "프로필 가져오기 실패. 연결 상태와 StashDB 설정을 확인하십시오.";
 
 impl MemoEditor {
     pub fn performer_index(&self) -> Result<Value> {
@@ -65,7 +65,7 @@ impl MemoEditor {
             "favorite" => lib.set_av_favorite(id, arg == "1").map_err(|_| SAVE)?,
             "memo" => {
                 lib.save_av_person_memo(id, Some(arg.into()))
-                    .map_err(|_| "메모는 2,000자까지 저장할 수 있어요.")?;
+                    .map_err(|_| "메모는 2,000자까지 저장할 수 있습니다.")?;
             }
             "fields" => {
                 lib.set_av_person_profile_fields(
@@ -73,7 +73,7 @@ impl MemoEditor {
                     data["changes"].clone(),
                     data["expected"].clone(),
                 )
-                .map_err(|_| "입력값이나 다른 기기에서 변경한 정보를 확인해 주세요.")?;
+                .map_err(|_| "입력값과 다른 기기의 변경 사항을 확인하십시오.")?;
             }
             "resolve" => {
                 lib.resolve_av_person_profile_conflict(id, arg, data == true)
@@ -98,7 +98,7 @@ impl MemoEditor {
                         || v["mergePending"] == true
                         || v["profilePending"] == true
                 }) {
-                    return Err("앞선 변경을 동기화한 뒤 다시 시도해 주세요.");
+                    return Err("이전 변경 사항을 동기화한 뒤 다시 시도하십시오.");
                 }
                 return Ok(json!([a, b]));
             }
@@ -119,7 +119,7 @@ impl MemoEditor {
                 return Ok(json!(lib
                     .preview_av_commons_portrait_with(id, portraits, &NetworkClient::new())
                     .map_err(|_| ONLINE)?
-                    .ok_or("사용할 수 있는 사진이 없어요.")?))
+                    .ok_or("사용 가능한 사진 없음")?))
             }
             "use-commons" => {
                 lib.use_av_commons_portrait(id, portraits)

@@ -141,9 +141,9 @@ impl MemoEditor {
         structure(&self.0, id, name, op, data).map_err(|e| match e {
             Error::Invalid(reason) => reason,
             Error::Stale | Error::NotFound => {
-                "폴더나 캐릭터가 바뀌었어요. 미리보기를 다시 확인해 주세요."
+                "폴더 또는 캐릭터 변경됨 · 미리보기 확인 필요"
             }
-            _ => "폴더 전환에 실패했어요. 대상과 시리즈를 다시 확인해 주세요.",
+            _ => "폴더 전환 실패 · 대상과 시리즈 확인 필요",
         })
     }
 }

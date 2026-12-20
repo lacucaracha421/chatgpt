@@ -32,12 +32,12 @@ impl MemoEditor {
         let mut failed = Vec::new();
         let rows = self
             .confirmations(series, false, &mut failed)
-            .map_err(|_| "확인 목록을 읽지 못했어요. 새로고침해 주세요.")?;
+            .map_err(|_| "확인 목록 불러오기 실패 · 새로고침 필요")?;
         let warning = if failed.is_empty() {
             String::new()
         } else {
             format!(
-                "{} 항목을 불러오지 못했어요. 새로고침해 주세요.",
+                "{} 불러오기 실패 · 새로고침 필요",
                 failed.join(" · ")
             )
         };
@@ -302,7 +302,7 @@ impl MemoEditor {
                 let rows = self.confirmations(series, op == "verification", &mut failed)?;
                 if !failed.is_empty() {
                     return Err(Error::Invalid(
-                        "확인 목록을 모두 읽지 못했어요. 새로고침해 주세요.",
+                        "확인 목록 일부 불러오기 실패 · 새로고침 필요",
                     ));
                 }
                 Ok(Value::Array(rows))
@@ -395,7 +395,7 @@ impl MemoEditor {
                 }
                 if matches!(op, "start" | "resume") {
                     let config = super::series::runtime().map_err(|_| {
-                        Error::Invalid("기존 PC의 캐릭터 분석 환경을 확인해 주세요.")
+                        Error::Invalid("이 PC의 캐릭터 분석 환경 확인 필요")
                     })?;
                     if op == "resume" {
                         self.0.set_character_incremental_paused(false)?;
@@ -412,9 +412,9 @@ impl MemoEditor {
     }
     pub fn organizer(&self, op: &str, data: &Value) -> std::result::Result<Value, &'static str> {
         self.organize(op, data).map_err(|e| match e {
-            Error::Stale | Error::NotFound => "목록이 바뀌었어요. 새로고침 후 다시 시도해 주세요.",
+            Error::Stale | Error::NotFound => "목록이 변경됐습니다. 새로고침 후 다시 시도하십시오.",
             Error::Invalid(s) => s,
-            _ => "캐릭터 정리 작업을 마치지 못했어요. 다시 시도해 주세요.",
+            _ => "캐릭터 정리 실패 · 다시 시도하십시오.",
         })
     }
     /// Start the existing queue owner without enabling a paused library or

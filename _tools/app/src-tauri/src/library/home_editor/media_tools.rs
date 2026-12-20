@@ -18,7 +18,7 @@ impl MemoEditor {
         let staged = self
             .0
             .prepare_asset_drag_masked(ids, mask)
-            .map_err(|_| "파일을 준비할 수 없어요. 원본과 선택한 항목을 확인해 주세요.")?;
+            .map_err(|_| "파일 준비 실패. 원본과 선택 항목을 확인하십시오.")?;
         // A cancelled gesture drops the guard. Async targets can still read after a drop.
         Ok((staged.files.clone(), staged.preview.clone(), move || {
             staged.retain_for_external_copy()
@@ -41,14 +41,14 @@ impl MemoEditor {
             [], |row| row.get::<_, bool>(0),
         ).ok()
                 })
-                .ok_or("영상 대기 목록을 읽지 못했어요.")?;
+                .ok_or("영상 대기 목록 불러오기 실패")?;
         if !pending || crate::workload::is_restricted() {
             return Ok((None, false));
         }
         let progress = self
             .0
             .prepare_pending_videos(1)
-            .map_err(|_| "영상 준비를 시작하지 못했어요.")?;
+            .map_err(|_| "영상 준비 시작 실패")?;
         let more = progress.processed != 0 && progress.remaining != 0;
         Ok((progress.changed_asset_ids.into_iter().next(), more))
     }
@@ -57,10 +57,10 @@ impl MemoEditor {
         if retry {
             self.0
                 .retry_video_preparation(id)
-                .map_err(|_| "영상 상태가 바뀌었어요. 새로고침해 주세요.")?;
+                .map_err(|_| "영상 상태 변경됨 · 새로고침 필요")?;
         }
         self.0
             .prepare_selected_video(id)
-            .map_err(|_| "미리보기 준비에 실패했어요. 원본 영상과 FFmpeg를 확인해 주세요.")
+            .map_err(|_| "미리보기 준비 실패. 원본 영상과 FFmpeg를 확인하십시오.")
     }
 }

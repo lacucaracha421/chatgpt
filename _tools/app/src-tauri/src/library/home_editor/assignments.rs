@@ -109,7 +109,7 @@ fn assign(lib: &Library, data: &Value) -> Result<u64> {
     let ids: Vec<String> = serde_json::from_value(data["assetIds"].clone())?;
     if !data["source"].is_null() {
         if targets.len() != 1 {
-            return Err(Error::Invalid("옮길 곳을 한 곳만 선택해 주세요."));
+            return Err(Error::Invalid("이동할 위치는 한 곳만 선택할 수 있습니다."));
         }
         return lib.correct_character_assignment(
             serde_json::from_value(data["source"].clone())?,
@@ -155,7 +155,7 @@ fn remove(lib: &Library, data: &Value) -> Result<u64> {
     let target = lib.read_character_target(&tx, &source.target_id)?;
     if has_reference(&target, &ids) {
         return Err(Error::Invalid(
-            "참조 설정에서 먼저 레퍼런스를 해제하거나 교체해 주세요.",
+            "참조 설정에서 먼저 레퍼런스를 제거하거나 교체하십시오.",
         ));
     }
     for id in &ids {
@@ -182,7 +182,7 @@ fn create(lib: &Library, data: &Value) -> Result<Value> {
     let series = &request.series_id;
     if request.display_name.trim().is_empty() || !(1..=200).contains(&request.asset_ids.len()) {
         return Err(Error::Invalid(
-            "캐릭터 이름과 1~200개 자산을 확인해 주세요.",
+            "캐릭터 이름과 선택한 에셋 수(1~200개)를 확인하십시오.",
         ));
     }
     lib.character_registration_preview(RegistrationPreviewRequest {
@@ -320,13 +320,13 @@ impl MemoEditor {
     ) -> std::result::Result<Value, &'static str> {
         action(&self.0, op, data).map_err(|error| match error {
             Error::Invalid(reason) => reason,
-            Error::Stale | Error::NotFound => "목록이 바뀌었어요. 새로고침 후 다시 선택해 주세요.",
-            Error::Json(_) => "입력한 값과 선택한 항목을 확인해 주세요.",
+            Error::Stale | Error::NotFound => "목록이 변경됐습니다. 새로고침 후 다시 선택하십시오.",
+            Error::Json(_) => "입력값과 선택 항목 확인 필요",
             Error::InvalidMessage(_) if op == "promote" => {
-                "선택한 레퍼런스와 다른 캐릭터의 연결을 확인해 주세요."
+                "선택한 레퍼런스와 다른 캐릭터의 연결을 확인하십시오."
             }
-            Error::InvalidMessage(_) => "이미지의 폴더와 분류 제외 상태를 확인해 주세요.",
-            _ => "캐릭터 작업을 마치지 못했어요. 다시 시도해 주세요.",
+            Error::InvalidMessage(_) => "이미지 폴더와 분류 제외 상태를 확인하십시오.",
+            _ => "캐릭터 작업 실패 · 다시 시도하십시오.",
         })
     }
 }

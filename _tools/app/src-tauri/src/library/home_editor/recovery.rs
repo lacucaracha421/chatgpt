@@ -21,8 +21,8 @@ impl MemoEditor {
         let page = self
             .0
             .list_collection_trash()
-            .map_err(|_| "컬렉션 휴지통을 열 수 없어요. 계정과 서버 연결을 확인해 주세요.")?;
-        serde_json::to_value(page).map_err(|_| "컬렉션 목록을 읽을 수 없어요.")
+            .map_err(|_| "컬렉션 휴지통 열기 실패 · 계정과 서버 연결 확인 필요")?;
+        serde_json::to_value(page).map_err(|_| "컬렉션 목록 불러오기 실패")
     }
 
     pub fn trashed_cover(&self, work: &str) -> Option<Vec<u8>> {
@@ -38,7 +38,7 @@ impl MemoEditor {
     ) -> Result<(), &'static str> {
         self.0
             .restore_collection_work(work, revision, library, epoch)
-            .map_err(|_| "복원을 요청하지 못했어요. 목록을 다시 불러와 주세요.")
+            .map_err(|_| "복원 요청 실패 · 목록 새로고침 필요")
     }
 
     pub fn video_comparison(
@@ -48,12 +48,12 @@ impl MemoEditor {
         selected: Vec<String>,
     ) -> Result<Value, &'static str> {
         let error = |e: video::Error| match e {
-            video::Error::InvalidSelection => "정상 영상 2~100개를 선택해 주세요.",
-            video::Error::Busy => "영상 분석을 진행하고 있어요.",
+            video::Error::InvalidSelection => "정상 영상 2~100개를 선택하십시오.",
+            video::Error::Busy => "영상 분석 중",
             video::Error::Stale | video::Error::Conflict | video::Error::NotFound => {
-                "영상이나 검토 상태가 바뀌었어요. 목록을 새로고침해 주세요."
+                "영상 또는 검토 상태 변경됨 · 목록 새로고침 필요"
             }
-            _ => "영상 분석 상태와 파일을 확인해 주세요.",
+            _ => "영상 분석 상태와 파일을 확인하십시오.",
         };
         let scan = match action {
             "load" => self.0.latest_video_similarity_scan().map_err(error)?,
@@ -68,7 +68,7 @@ impl MemoEditor {
             "resume" => Some(self.0.resume_video_similarity_scan(id).map_err(error)?),
             _ => {
                 let decision = serde_json::from_value(json!(action))
-                    .map_err(|_| "검토 방법을 선택해 주세요.")?;
+                    .map_err(|_| "검토 방법 선택 필요")?;
                 self.0
                     .decide_video_similarity_review(VideoDecisionRequest {
                         review_id: id.into(),
