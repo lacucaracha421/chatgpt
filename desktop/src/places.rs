@@ -97,6 +97,7 @@ pub(super) fn samples(area: i32, safe_only: bool) -> Vec<Entry> {
                     .collect(),
             ));
             let group = library::Group {
+                aliases: Vec::new(),
                 icon_key: String::new(),
                 color_key: String::new(),
                 id: name.into(),
@@ -277,7 +278,11 @@ impl State {
             if !matches
                 || (!text.is_empty()
                     && !row.name.to_lowercase().contains(&text)
-                    && !row.subtitle.to_lowercase().contains(&text))
+                    && !row.subtitle.to_lowercase().contains(&text)
+                    && !self.entries[i].group.aliases.iter().any(|alias| {
+                        let key = text.trim_start_matches('@');
+                        !key.is_empty() && alias.to_lowercase().contains(key)
+                    }))
             {
                 continue;
             }

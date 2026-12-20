@@ -1928,7 +1928,7 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert_eq!(app.get_group_id(), "Lune");
         click(app, 90., 70., Left);
         assert!(app.get_find_open());
-        type_text("호수");
+        type_text("ㅎㅅ");
         key(Key::Return);
         wait("quick folder search", || !app.get_find_open()).await;
         assert_eq!(app.get_folder_id(), "water");

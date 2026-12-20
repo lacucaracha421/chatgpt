@@ -115,14 +115,20 @@ fn artists(safe_only: bool, include_managed: bool) -> String {
             SELECT scope_ref,source_key,row_number() OVER (
                 PARTITION BY scope_ref ORDER BY count(*) DESC,source_key DESC) AS choice
             FROM ranked WHERE own GROUP BY scope_ref,source_key
+        ), aliases AS (
+            SELECT scope_ref,json_group_array(value) AS alternate FROM (
+                SELECT scope_ref,source_name AS value FROM names
+                UNION SELECT scope_ref,source_key FROM accounts WHERE source_key IS NOT NULL
+            ) GROUP BY scope_ref
         )
         SELECT {columns},r.scope_ref AS group_id,coalesce(r.display_name,n.source_name) AS label,
-               k.source_key AS subtitle,r.total AS total,
+               k.source_key AS subtitle,a.alternate AS aliases,r.total AS total,
                strftime('%Y.%m.%d',r.earliest,'localtime') AS first_saved,
                strftime('%Y.%m.%d',r.latest,'localtime') AS last_saved
         FROM ranked r JOIN assets AS asset ON asset.id=r.id
         LEFT JOIN names n ON n.scope_ref=r.scope_ref AND n.choice=1
         LEFT JOIN accounts k ON k.scope_ref=r.scope_ref AND k.choice=1
+        LEFT JOIN aliases a ON a.scope_ref=r.scope_ref
         WHERE r.pos<=4 ORDER BY r.pinned DESC,r.latest DESC,r.scope_ref,r.pos"
     )
 }
@@ -228,7 +234,22 @@ fn read_groups(
                     Ok(String::new())
                 }
             };
+            let mut aliases = Vec::new();
+            if area == 1 {
+                let data: Option<String> = row.get("aliases").map_err(|_| CATALOG_ERROR)?;
+                if let Some(data) = data {
+                    for alias in
+                        serde_json::from_str::<Vec<String>>(&data).map_err(|_| CATALOG_ERROR)?
+                    {
+                        let label = account_label(&alias);
+                        if !label.is_empty() && label != name {
+                            aliases.push(label.to_owned());
+                        }
+                    }
+                }
+            }
             bucket.push(Group {
+                aliases,
                 icon_key: appearance("icon_key")?,
                 color_key: appearance("color_key")?,
                 first_saved: saved("first_saved")?,

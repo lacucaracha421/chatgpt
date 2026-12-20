@@ -453,6 +453,7 @@ pub struct Group {
     pub icon_key: String,
     pub color_key: String,
     pub subtitle: String,
+    pub aliases: Vec<String>,
     pub first_saved: String,
     pub last_saved: String,
     pub covers: Vec<Item>,

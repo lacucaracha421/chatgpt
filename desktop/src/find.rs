@@ -20,6 +20,7 @@ struct Target {
     id: String,
     name: String,
     detail: String,
+    aliases: Vec<String>,
     count: i32,
     pictures: Option<Images>,
     series: Option<series::Link>,
@@ -39,6 +40,7 @@ fn directory(root: Option<&std::path::Path>, safe_only: bool) -> Result<Vec<Targ
                 kind,
                 id: g.id,
                 name: g.name,
+                aliases: g.aliases,
                 count: g.count,
                 detail: if g.subtitle.is_empty() {
                     format!("{label} · 에셋 {}장", g.count)
@@ -151,6 +153,72 @@ fn compact(tag: &str) -> String {
         .collect()
 }
 
+fn text_rank(text: &str, key: &str) -> Option<i32> {
+    if text == key {
+        Some(0)
+    } else if text.starts_with(key) {
+        Some(1)
+    } else if text.contains(key) {
+        Some(2)
+    } else if key.chars().any(|c| ('ㄱ'..='ㅎ').contains(&c)) && initials(text).contains(key) {
+        Some(3)
+    } else {
+        None
+    }
+}
+
+impl Target {
+    fn rank(&self, key: &str, words: &[String]) -> Option<(i32, Option<&str>)> {
+        if key.is_empty() {
+            return None;
+        }
+        let name = compact(&self.name);
+        let raw = matches!(self.kind, 6 | 7).then(|| compact(&self.id));
+        let primary = |word: &str| {
+            text_rank(&name, word)
+                .into_iter()
+                .chain(raw.as_deref().and_then(|s| text_rank(s, word)))
+                .min()
+        };
+        let alternate = |word: &str| {
+            let word = word.trim_start_matches('@');
+            if word.is_empty() {
+                return None;
+            }
+            self.aliases
+                .iter()
+                .filter_map(|alias| {
+                    text_rank(compact(alias).trim_start_matches('@'), word)
+                        .map(|rank| (rank, alias.as_str()))
+                })
+                .min()
+        };
+        if let Some(rank) = primary(key) {
+            return Some((rank, None));
+        }
+        if let Some((rank, alias)) = alternate(key) {
+            return Some((rank, Some(alias)));
+        }
+        // Each word can qualify a different field, including an artist's original name.
+        let detail = (self.kind != 6).then(|| compact(&self.detail));
+        let mut matched = None;
+        for word in words {
+            if primary(word).is_some() {
+                continue;
+            }
+            if let Some((_, alias)) = alternate(word) {
+                matched = Some(alias);
+            } else if !detail
+                .as_deref()
+                .is_some_and(|s| text_rank(s, word).is_some())
+            {
+                return None;
+            }
+        }
+        Some((4, matched))
+    }
+}
+
 #[derive(Default)]
 struct Search {
     entries: Vec<Target>,
@@ -166,7 +234,11 @@ impl Search {
         let typed = self.query.trim();
         let key = typed.to_lowercase();
         let tag_key = compact(typed);
-        let words: Vec<_> = key.split_whitespace().map(compact).collect();
+        let words: Vec<_> = key
+            .split_whitespace()
+            .map(compact)
+            .filter(|s| !s.is_empty())
+            .collect();
         let assets = !app.get_home_open() && !app.get_comics_open() && !app.get_works_open();
         let mut ranks = Vec::new();
         for (index, row) in self.entries.iter().enumerate() {
@@ -189,71 +261,9 @@ impl Search {
                 }
                 continue;
             }
-            if matches!(row.kind, 8 | 9) {
-                if tag_key.is_empty() {
-                    continue;
-                }
-                let label = compact(&row.name);
-                let rank = if label == tag_key {
-                    0
-                } else if label.starts_with(&tag_key) {
-                    1
-                } else if label.contains(&tag_key) {
-                    2
-                } else if row.detail.contains(&key) {
-                    3
-                } else {
-                    continue;
-                };
+            if let Some((rank, _)) = row.rank(&tag_key, &words) {
                 ranks.push((rank, index));
-                continue;
             }
-            if row.kind == 7 {
-                let label = compact(&row.name);
-                if row.id == key || label == tag_key {
-                    ranks.push((0, index));
-                } else if row.id.starts_with(&key) {
-                    ranks.push((1, index));
-                } else if !tag_key.is_empty()
-                    && (label.contains(&tag_key)
-                        || row.id.contains(&key)
-                        || row.detail.contains(&key))
-                {
-                    ranks.push((2, index));
-                }
-                continue;
-            }
-            if row.kind == 6 {
-                if tag_key.is_empty() {
-                    continue;
-                }
-                let label = compact(&row.name);
-                let raw = compact(&row.id);
-                let rank = if label == tag_key || raw == tag_key {
-                    0
-                } else if label.starts_with(&tag_key) || raw.starts_with(&tag_key) {
-                    1
-                } else if label.contains(&tag_key) || raw.contains(&tag_key) {
-                    2
-                } else {
-                    continue;
-                };
-                ranks.push((rank, index));
-                continue;
-            }
-            let name = row.name.to_lowercase();
-            let rank = if name == key {
-                0
-            } else if name.starts_with(&key) {
-                1
-            } else if name.contains(&key) {
-                2
-            } else if row.detail.to_lowercase().contains(&key) {
-                3
-            } else {
-                continue;
-            };
-            ranks.push((rank, index));
         }
         ranks.sort_unstable();
         let mut tag_count = 0;
@@ -288,7 +298,10 @@ impl Search {
             }
             rows.push(MatchRow {
                 name: row.name.as_str().into(),
-                detail: row.detail.as_str().into(),
+                detail: match row.rank(&tag_key, &words).and_then(|(_, alias)| alias) {
+                    Some(alias) => format!("작가 · {alias}").into(),
+                    None => row.detail.as_str().into(),
+                },
                 count: row.count,
                 kind: row.kind,
                 character: row

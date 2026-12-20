@@ -1086,7 +1086,24 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
     delay(60).await;
     wait_for(app, "exclusion refresh", || !app.get_places_loading()).await;
     let author = hub.get_artists().iter().find(|v| v.count == 2).unwrap();
-    hub.invoke_visit(author.id, author.name);
+    // Searching the original credit after a rename must still open this pinned artist.
+    hub.invoke_submit("rename".into(), author.id.clone(), "여름".into());
+    wait_for(app, "rename artist", || {
+        !hub.get_saving()
+            && !app.get_places_loading()
+            && hub.get_artists().iter().any(|a| a.name == "여름")
+    })
+    .await;
+    app.invoke_open_find();
+    commit(app, "@artist 새작가");
+    wait_for(app, "artist alias", || !app.get_find_loading()).await;
+    let found = app.get_find_rows().row_data(0).unwrap();
+    assert_eq!(found.kind, 3);
+    assert_eq!(found.name, "여름");
+    assert!(found.detail.contains("새 작가"));
+    capture(app, &folder.join("find-artist.jpg"));
+    press(app, Key::Return);
+    assert_eq!(app.get_group_id(), author.id);
     wait_for(app, "artist rediscovery", || {
         !app.get_loading() && hub.get_anniversary().row_count() > 0
     })
