@@ -23,7 +23,7 @@ CLASSIFICATION_ID = "10000000-0000-4000-8000-000000000001"
 OTHER_CLASSIFICATION_ID = "10000000-0000-4000-8000-000000000002"
 
 
-class MobileLibraryApiTests(unittest.TestCase):
+class MobileLibraryFixture(unittest.TestCase):
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
         self.database_path = Path(self.temp_dir.name) / "lakomics.sqlite3"
@@ -88,16 +88,6 @@ class MobileLibraryApiTests(unittest.TestCase):
             },
         )
         self.assertEqual(response.status_code, 200)
-
-    def test_tree_membership_uses_current_classification_after_move(self):
-        self.commit_asset("tree-asset", classification_ids=[OTHER_CLASSIFICATION_ID])
-        path = f"/v1/library/classifications/{OTHER_CLASSIFICATION_ID}/contains/tree-asset"
-        self.assertTrue(self.client.get(path, headers=self.auth).json()["is_child"])
-        self.commit_asset("tree-asset", classification_ids=[CLASSIFICATION_ID])
-        self.assertFalse(self.client.get(path, headers=self.auth).json()["is_child"])
-        self.assertTrue(self.client.get(f"/v1/library/classifications/{CLASSIFICATION_ID}/contains/tree-asset", headers=self.auth).json()["is_child"])
-        self.assertEqual(self.client.get(path).status_code, 401)
-        self.assertFalse(self.client.get(path.replace("tree-asset", "missing"), headers=self.auth).json()["is_child"])
 
     def prepare_asset(
         self,
@@ -186,6 +176,21 @@ class MobileLibraryApiTests(unittest.TestCase):
         with closing(sqlite3.connect(self.database_path)) as db:
             db.row_factory = sqlite3.Row
             return [dict(row) for row in db.execute(query, params).fetchall()]
+
+    def list_generation(self) -> str:
+        return self.client.get("/v1/library/list-generation", headers=self.auth).json()["generation"]
+
+
+class MobileLibraryApiTests(MobileLibraryFixture):
+    def test_tree_membership_uses_current_classification_after_move(self):
+        self.commit_asset("tree-asset", classification_ids=[OTHER_CLASSIFICATION_ID])
+        path = f"/v1/library/classifications/{OTHER_CLASSIFICATION_ID}/contains/tree-asset"
+        self.assertTrue(self.client.get(path, headers=self.auth).json()["is_child"])
+        self.commit_asset("tree-asset", classification_ids=[CLASSIFICATION_ID])
+        self.assertFalse(self.client.get(path, headers=self.auth).json()["is_child"])
+        self.assertTrue(self.client.get(f"/v1/library/classifications/{CLASSIFICATION_ID}/contains/tree-asset", headers=self.auth).json()["is_child"])
+        self.assertEqual(self.client.get(path).status_code, 401)
+        self.assertFalse(self.client.get(path.replace("tree-asset", "missing"), headers=self.auth).json()["is_child"])
 
     def test_classification_tree_preserves_hierarchy_order_and_stable_ids(self):
         self.commit_asset("20000000-0000-4000-8000-000000000001")
@@ -295,9 +300,6 @@ class MobileLibraryApiTests(unittest.TestCase):
 
         self.assertEqual(seen, expected)
         self.assertEqual(len(seen), len(set(seen)))
-
-    def list_generation(self) -> str:
-        return self.client.get("/v1/library/list-generation", headers=self.auth).json()["generation"]
 
     def test_asset_page_carries_the_list_generation_of_its_rows(self):
         # The page names the same generation the dedicated endpoint reports, so a client
@@ -518,7 +520,7 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class MobileRevisitTests(MobileLibraryApiTests):
+class MobileRevisitTests(MobileLibraryFixture):
     def test_rating_is_returned_in_home_revisit_payloads(self):
         import library_search
         with api_app.get_db() as db:
@@ -537,8 +539,9 @@ class MobileRevisitTests(MobileLibraryApiTests):
         # 오래된 ±7일 캘린더 근처/같은 달/결정론적 오래된 자산만 후보다.
         recent = "41000000-0000-4000-8000-000000000001"
         old_near = "41000000-0000-4000-8000-000000000002"
-        self.commit_asset(recent, collected_at="2026-09-10T00:00:00.000Z")
-        self.commit_asset(old_near, collected_at="2025-09-12T00:00:00.000Z")
+        now = datetime.now(timezone.utc)
+        self.commit_asset(recent, collected_at=(now - timedelta(days=3)).isoformat())
+        self.commit_asset(old_near, collected_at=(now - timedelta(days=365)).isoformat())
 
         response = self.client.get(
             "/v1/library/revisit", headers=self.auth, params={"limit": 12}
@@ -597,10 +600,11 @@ class MobileRevisitTests(MobileLibraryApiTests):
     def test_revisit_deduplicates_assets_across_bundles_and_orders_deterministically(self):
         first = "43000000-0000-4000-8000-000000000001"
         second = "43000000-0000-4000-8000-000000000002"
-        for asset_id, day in ((first, 20), (second, 10)):
+        now = datetime.now(timezone.utc)
+        for asset_id, day in ((first, 2), (second, 10)):
             self.commit_asset(
                 asset_id,
-                collected_at=f"2026-09-{day:02d}T00:00:00.000Z",
+                collected_at=(now - timedelta(days=day)).isoformat(),
                 creator="team",
             )
         # 오래된 자산도 추가해 date bundle이 30일 제외 규칙을 따르는지 확인
@@ -661,7 +665,7 @@ class MobileRevisitTests(MobileLibraryApiTests):
         )
 
 
-class MobileBatchMediaTicketTests(MobileLibraryApiTests):
+class MobileBatchMediaTicketTests(MobileLibraryFixture):
     def test_batch_tickets_require_auth_and_enforce_bounds(self):
         asset_id = "51000000-0000-4000-8000-000000000001"
         self.commit_asset(asset_id)
@@ -730,7 +734,7 @@ class MobileBatchMediaTicketTests(MobileLibraryApiTests):
         self.assertEqual(injection.status_code, 422)
 
 
-class MobileRevisitDetailTests(MobileLibraryApiTests):
+class MobileRevisitDetailTests(MobileLibraryFixture):
     def _seed_team(self):
         ids = ["61000000-0000-4000-8000-000000000001",
                "61000000-0000-4000-8000-000000000002",

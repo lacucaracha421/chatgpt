@@ -1,6 +1,7 @@
 import copy
 import hashlib
 import json
+from contextlib import closing
 import unittest
 from unittest import mock
 from tests import test_mobile_catalog as base
@@ -14,7 +15,7 @@ class MobileCatalogReplicaTests(unittest.TestCase):
     def test_content_validation_uses_member_lookup_and_rejects_missing_members(self):
         import sqlite3
         import mobile_catalog_replica as replica
-        with sqlite3.connect(":memory:") as db:
+        with closing(sqlite3.connect(":memory:")) as db, db:
             db.executescript(replica.CONTENT_DDL)
             plan = [row[3] for row in db.execute("EXPLAIN QUERY PLAN " + replica.CONTENT_VALIDATION_SQL)]
             self.assertTrue(any("SEARCH m" in step and "provider=? AND catalog_work_id=?" in step for step in plan), plan)
@@ -45,7 +46,7 @@ class MobileCatalogReplicaTests(unittest.TestCase):
         current = replica.users_path(root, revision)
         legacy = replica.legacy_users_path(root, revision)
         shutil.copy2(current, legacy)
-        with sqlite3.connect(legacy) as db:
+        with closing(sqlite3.connect(legacy)) as db, db:
             db.execute("DROP TABLE prepared_pages")
             db.execute("DROP TABLE mobile_catalog_work_state")
             db.commit()
@@ -57,7 +58,7 @@ class MobileCatalogReplicaTests(unittest.TestCase):
         self.assertEqual(again.status_code, 200, again.text)
         self.assertEqual(again.json()["publicationRevision"], revision)
         self.assertTrue(current.is_file())
-        with sqlite3.connect(current) as db:
+        with closing(sqlite3.connect(current)) as db, db:
             self.assertGreater(db.execute("SELECT COUNT(*) FROM mobile_catalog_work_state").fetchone()[0], 0)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM prepared_pages WHERE sort='latest'").fetchone()[0], 3)
 

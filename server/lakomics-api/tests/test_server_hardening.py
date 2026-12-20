@@ -13,6 +13,7 @@ import sys
 import tempfile
 import threading
 import time
+from contextlib import closing
 import unittest
 from pathlib import Path
 
@@ -250,7 +251,7 @@ class ConditionalPollTests(ServerFixture):
 
 class ControlDatabaseTests(ServerFixture):
     def test_startup_switches_the_control_database_to_wal(self):
-        with sqlite3.connect(api_app.DB_PATH) as db:
+        with closing(sqlite3.connect(api_app.DB_PATH)) as db, db:
             self.assertEqual(db.execute("PRAGMA journal_mode").fetchone()[0], "wal")
 
     def test_status_read_is_not_blocked_by_a_writer_holding_the_lock(self):

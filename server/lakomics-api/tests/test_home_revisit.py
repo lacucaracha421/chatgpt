@@ -7,7 +7,7 @@ from unittest.mock import patch
 from datetime import datetime
 
 import library_revisit
-from tests.test_mobile_library_api import MobileLibraryApiTests
+from tests.test_mobile_library_api import MobileLibraryFixture
 
 
 class HomeSelectionTests(unittest.TestCase):
@@ -35,7 +35,7 @@ class HomeSelectionTests(unittest.TestCase):
             self.assertEqual(rows[0]["id"], "image-02")
 
 
-class HomeRouteTests(MobileLibraryApiTests):
+class HomeRouteTests(MobileLibraryFixture):
     def test_home_route_kst_rollover_and_auth(self):
         self.commit_asset("before", collected_at="2025-10-09T14:59:59Z")
         self.commit_asset("after", collected_at="2025-10-09T15:00:00Z")

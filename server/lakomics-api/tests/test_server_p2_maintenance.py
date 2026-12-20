@@ -2,6 +2,7 @@
 import json
 import sqlite3
 import threading
+from contextlib import closing
 import unittest
 from unittest import mock
 
@@ -116,7 +117,7 @@ class LedgerTests(DirectCatalogFixture, unittest.TestCase):
                                    [(merged, True, [], {'Views': 10000, 'Rating': 4.8})]])
         actual = content.materialize(self.artifacts, self.digest, self.get_db, [fresh])
         self.assertEqual(actual, expected)
-        with sqlite3.connect(replica.artifact_path(self.artifacts, actual)) as db:
+        with closing(sqlite3.connect(replica.artifact_path(self.artifacts, actual))) as db, db:
             self.assertEqual(db.execute('SELECT Views,Rating FROM Works WHERE Id=3').fetchone(), (10000, 4.8))
 
 

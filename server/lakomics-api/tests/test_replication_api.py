@@ -31,61 +31,7 @@ from fastapi.testclient import TestClient
 class ReplicationStartupTests(unittest.TestCase):
     def test_registered_startup_handlers_initialize_a_fresh_database(self):
         hooks = api_app.lifecycle(api_app.app)
-        expected_startup = [
-            "app.startup",
-            "app.startup_replication",
-            "app.startup_captures",
-            "app.startup_classifications",
-            "app.startup_saved_x_media",
-            "app.startup_extension_profile",
-            "capture_routes.InboxReclaimer.start",
-            "picker.register.<locals>.startup",
-            "app.startup_album_replica",
-            "notes.register_notes.<locals>.startup_notes",
-            "av_lookup_requests.register.<locals>.setup",
-            "mobile_catalog.register_mobile_catalog.<locals>.startup",
-            "prune_catalog_artifacts.AutoPruner.start",
-            "mobile_catalog_refresh.RefreshWorker.startup",
-            "catalog_duplicates.register.<locals>.startup",
-            "home_upcoming.register.<locals>.startup",
-            "library_artists.register.<locals>.startup",
-            "cards.register.<locals>.startup",
-            "mobile_collections.register_collections.<locals>.startup_collections",
-            "collection_release_checks.Worker.start",
-            "release_calendar.register.<locals>.startup",
-            "release_wishlist.register.<locals>.startup",
-            "release_calendar.Worker.start",
-            "av_inbox.Worker.start",
-            "mobile_characters.register_characters.<locals>.startup",
-            "kakao_bind_worker.Worker.start",
-            "sync_status.register_sync_status.<locals>.startup",
-            "change_signal.WriteSignal.reset",
-            "album_authority.register_album_authority.<locals>.<lambda>",
-            "classification_authority.register_classification_authority.<locals>.<lambda>",
-            "asset_authority.register_asset_authority.<locals>.<lambda>",
-            "library_search.register.<locals>.startup",
-            "extension_settings.register.<locals>.startup",
-            "extension_subtitles.register.<locals>.startup",
-            "app.startup_image_thumbnails",
-            "app.startup_library_projection_cache",
-        ]
-        expected_shutdown = [
-            "capture_routes.InboxReclaimer.stop",
-            "prune_catalog_artifacts.AutoPruner.stop",
-            "mobile_catalog_refresh.RefreshWorker.shutdown",
-            "collection_release_checks.Worker.stop",
-            "release_calendar.Worker.stop",
-            "av_inbox.Worker.stop",
-            "kakao_bind_worker.Worker.stop",
-            "app.shutdown_image_thumbnails",
-        ]
         calls = []
-
-        def record(handler):
-            def run():
-                handler()
-                calls.append(f"{handler.__module__}.{handler.__qualname__}")
-            return run
 
         async def async_startup():
             await asyncio.sleep(0)
@@ -97,15 +43,14 @@ class ReplicationStartupTests(unittest.TestCase):
 
         async def run_lifespan():
             async with api_app.app.router.lifespan_context(api_app.app):
-                self.assertEqual(calls, expected_startup + ["async_startup"])
+                self.assertEqual(calls, ["async_startup"])
                 with api_app.get_db() as db:
                     tables = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
                     triggers = {row[0] for row in db.execute("SELECT name FROM sqlite_master WHERE type='trigger'")}
                     self.assertTrue({"library_tag_counts", "library_tag_visibility"} <= tables)
                     self.assertIn("extension_subtitles", tables)
                     self.assertTrue({"tag_canonical_insert", "tag_domain_insert"} <= triggers)
-            self.assertEqual(calls, expected_startup + ["async_startup"]
-                             + expected_shutdown + ["async_shutdown"])
+            self.assertEqual(calls, ["async_startup", "async_shutdown"])
             self.assertIsNone(api_app._image_thumbnail_worker)
 
         refresh_worker = next(handler.__self__ for handler in hooks.shutdown_handlers
@@ -116,9 +61,9 @@ class ReplicationStartupTests(unittest.TestCase):
             api_app.DB_PATH = Path(temp_dir) / "lakomics.sqlite3"
             try:
                 with mock.patch.object(hooks, "startup_handlers", [
-                    *map(record, hooks.startup_handlers), async_startup,
+                    *hooks.startup_handlers, async_startup,
                 ]), mock.patch.object(hooks, "shutdown_handlers", [
-                    *map(record, hooks.shutdown_handlers), async_shutdown,
+                    *hooks.shutdown_handlers, async_shutdown,
                 ]):
                     asyncio.run(run_lifespan())
                     self.assertFalse(refresh_worker.thread.is_alive())

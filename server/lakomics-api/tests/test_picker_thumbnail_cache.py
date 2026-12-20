@@ -1,4 +1,5 @@
 """Disk cache and warm-up checks with local fixtures; no network."""
+from contextlib import closing
 import io
 from pathlib import Path
 import sqlite3
@@ -63,7 +64,7 @@ class ThumbnailCacheTests(unittest.TestCase):
 
     def test_warm_skips_existing_and_uses_picker_eligibility(self):
         db_path = self.root / 'picker.sqlite'
-        with sqlite3.connect(db_path) as db:
+        with closing(sqlite3.connect(db_path)) as db, db:
             db.execute('CREATE TABLE assets(id TEXT, committed INTEGER, kind TEXT, content_type TEXT, '
                        'object_key TEXT, thumbnail_key TEXT, thumbnail_metadata_key TEXT, '
                        'thumbnail_size_bytes INTEGER)')

@@ -789,11 +789,10 @@ class ClassificationTreeCutoverTests(CutoverFixture):
 
         items = self.tree()
         self.assertEqual({item["id"]: item["name"] for item in items}[ROOT], self.RENAMED)
-        self.assertIn(self.MOVED, [item["id"] for item in items])
-        # With no sidecar every node is an unranked arrival, so the order is the
-        # deterministic (created_at, id) order rather than an error or an empty tree.
-        self.assertEqual([item["id"] for item in items],
-                         sorted((ROOT, TAG, OTHER, ORIGINALS, self.MOVED)))
+        # Order is covered separately with controlled creation times. Here the
+        # new node may share the activation timestamp or arrive a second later.
+        self.assertCountEqual([item["id"] for item in items],
+                              (ROOT, TAG, OTHER, ORIGINALS, self.MOVED))
 
     def test_inactive_authority_keeps_the_legacy_tree_exactly(self):
         """Without an authority row the shipped snapshot projection is byte-identical."""

@@ -77,7 +77,7 @@ class Fixture(unittest.TestCase):
     @contextmanager
     def catalog(self):
         # Same shape as mobile_catalog_replica.open_publication: artifact attached as `catalog`.
-        conn = sqlite3.connect(":memory:")
+        conn = sqlite3.connect(":memory:", uri=True)
         conn.execute("ATTACH DATABASE ? AS catalog", (self.artifact.as_uri() + "?mode=ro",))
         conn.execute("PRAGMA query_only=ON")
         try:
