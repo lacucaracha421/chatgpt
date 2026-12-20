@@ -128,6 +128,14 @@ fn title(text: &str) -> String {
     }
     plain.into()
 }
+fn gallery_url(card: &Card) -> Option<String> {
+    match card.media {
+        Media::Local {
+            gallery: Some(id), ..
+        } => Some(format!("https://k-hentai.org/r/{id}")),
+        _ => None,
+    }
+}
 fn tile(card: &Card, catalog: bool) -> ComicTile {
     ComicTile {
         title: if !catalog {
@@ -136,6 +144,7 @@ fn tile(card: &Card, catalog: bool) -> ComicTile {
             title(&card.title).into()
         },
         original: card.title.as_str().into(),
+        gallery: gallery_url(card).unwrap_or_default().into(),
         local_id: match &card.media {
             Media::Local { id, .. } => id.as_str().into(),
             _ => Default::default(),
@@ -224,6 +233,29 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
             }
         }
     });
+    let data = state.clone();
+    let weak = app.as_weak();
+    panel.on_open_gallery(move || {
+        let app = weak.unwrap();
+        let ui = app.global::<Comics>();
+        if !app.get_comics_open()
+            || app.get_private_mode()
+            || ui.get_source() != 2
+            || ui.get_page() < 0
+        {
+            return;
+        }
+        let url = data
+            .borrow()
+            .cards
+            .get(ui.get_selected() as usize)
+            .and_then(gallery_url);
+        if let Some(url) = url {
+            if webbrowser::open(&url).is_err() {
+                ui.set_notice("원본 페이지 열기 실패".into());
+            }
+        }
+    });
     panel.on_pack_tags(detail::layout);
     panel.on_visible_index(|links, tags, artists| {
         let rows = links
@@ -270,6 +302,8 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
         ui.set_notice(Default::default());
         ui.set_dirty(false);
         ui.set_links(Default::default());
+        ui.set_folder_menu(false);
+        ui.set_local_folders(Default::default());
         detail::reset(&ui);
         reader::clear(&ui);
         ui.set_loading(false);
@@ -500,6 +534,17 @@ pub fn attach(app: &Trial, root: Option<PathBuf>, online: bool) {
             s.query = Some(q);
             s.page = page;
             let count = tiles.len();
+            let folders = result
+                .folders
+                .into_iter()
+                .map(|item| ComicLink {
+                    label: item.label.into(),
+                    filter: item.filter.into(),
+                    count: item.count,
+                    ..Default::default()
+                })
+                .collect::<Vec<_>>();
+            ui.set_local_folders(ModelRc::new(VecModel::from(folders)));
             s.cards = result.cards;
             s.tiles = Rc::new(VecModel::from(tiles));
             if !refresh {

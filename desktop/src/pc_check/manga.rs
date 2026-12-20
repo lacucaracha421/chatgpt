@@ -346,4 +346,46 @@ async fn local(app: &Trial, folder: &Path, main: &rusqlite::Connection) {
     delay(300).await;
     capture(app, &folder.join("local-covers.jpg"));
     println!("Machine-local manga folder, scan and single/all cover refresh passed");
+    assert_eq!(ui.get_local_folders().row_count(), 3);
+    for (sort, expected) in [(1, "낮 2"), (2, "낮 10"), (3, "낮 2")] {
+        ui.set_sort(sort);
+        ui.invoke_load(0);
+        wait_for(app, "local sort", || !ui.get_loading()).await;
+        assert_eq!(ui.get_rows().row_data(0).unwrap().title, expected);
+    }
+    assert!(ui.get_rows().row_data(0).unwrap().gallery.is_empty());
+    ui.set_text("ㄱㄹ".into());
+    ui.invoke_select_folder("day".into());
+    wait_for(app, "filter by folder and Korean author", || {
+        !ui.get_loading()
+    })
+    .await;
+    assert_eq!(ui.get_rows().row_count(), 1);
+    assert_eq!(
+        ui.get_rows().row_data(0).unwrap().gallery,
+        "https://k-hentai.org/r/321"
+    );
+    ui.set_text(Default::default());
+    ui.invoke_load(0);
+    wait_for(app, "only selected folder", || !ui.get_loading()).await;
+    assert_eq!(ui.get_rows().row_count(), 1);
+    ui.invoke_inspect(0);
+    ui.invoke_read(0);
+    wait_for(app, "local reader destination", || {
+        ui.get_page() == 0 && !ui.get_reading()
+    })
+    .await;
+    assert!(!ui.get_page_failed());
+    app.window()
+        .dispatch_event(slint::platform::WindowEvent::PointerMoved {
+            position: slint::LogicalPosition::new(100., 20.),
+        });
+    delay(260).await;
+    capture(app, &folder.join("local-reader.jpg"));
+    press(app, Key::Escape);
+    press(app, Key::Escape);
+    ui.invoke_select_folder(Default::default());
+    wait_for(app, "all local titles", || !ui.get_loading()).await;
+    assert_eq!(ui.get_rows().row_count(), 2);
+    println!("Local title, author, page count, folder, Korean initials and original gallery destination passed");
 }

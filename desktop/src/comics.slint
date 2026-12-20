@@ -2,7 +2,7 @@ import { BusyDelay } from "busy.slint";
 import { Graphite } from "graphite.slint";
 import { Action, ScrollRail } from "controls.slint";
 
-export struct ComicTile { local-id:string, group:string, work-id:string, title:string, original:string, language:string, artist:string, pages:int, meta:string, cover:image, missing:bool, marked:bool, related:bool, versions:int, gone:bool }
+export struct ComicTile { gallery:string, local-id:string, group:string, work-id:string, title:string, original:string, language:string, artist:string, pages:int, meta:string, cover:image, missing:bool, marked:bool, related:bool, versions:int, gone:bool }
 export struct ComicLink { pinned:bool, extra:bool, more:bool, label:string, filter:string, namespace:string, raw:string, count:int, heading:bool, section:string, px:length, py:length, span:length }
 export global Comics {
     in-out property <[ComicTile]> rows;
@@ -18,6 +18,12 @@ export global Comics {
     in-out property <string> local-message;
     callback local-action(string,string);
     callback local-changed();
+    in-out property <[ComicLink]> local-folders;
+    in-out property <bool> folder-menu;
+    callback open-gallery();
+    public function select-folder(path:string) {
+        folder-menu=false;filter=path;load(0);
+    }
     in-out property <bool> update-busy;
     in-out property <string> update-result;
     in-out property <bool> show-result;
@@ -118,6 +124,7 @@ export global Comics {
     public function choose(i:int) {
         if saving {return;}
         board-menu=false;
+        folder-menu=false;
         if source != i {
             reveal-hidden = false;
             source = i; days=i == 1 ? 7 : 0;
@@ -156,6 +163,19 @@ component Section inherits Text {
     color:Graphite.muted; font-size:Graphite.caption; font-weight:600; vertical-alignment:center;
 }
 
+component LocalFolders inherits Flickable {
+    content-width:self.width; content-height:max(self.height,Comics.local-folders.length*Graphite.row-step);
+    private property <int> start:max(0,floor(-self.content-y / Graphite.row-step));
+    for n in max(0,min(Comics.local-folders.length - start,ceil(root.height / Graphite.row-step)+1)): Action {
+        private property <ComicLink> entry:Comics.local-folders[root.start+n];
+        y:(root.start+n)*Graphite.row-step; height:Graphite.row-height;width:root.width;
+        active:entry.filter==Comics.filter;checkable:true;label:entry.label;icon-only:true;
+        Text {x:12px;width:parent.width - 64px; text:parent.entry.label; color:Graphite.ink; font-size:Graphite.label; vertical-alignment:center; overflow:elide;}
+        Text {x:parent.width - 48px;width:38px;text:parent.entry.count;color:Graphite.muted;font-size:Graphite.meta;vertical-alignment:center;horizontal-alignment:right;}
+        trigger=>{Comics.select-folder(entry.filter);}
+    }
+}
+
 export component ComicIndex inherits Rectangle {
     Section {x:20px;y:2px;height:28px;text:"망가";}
     Sources {x:8px;y:28px;width:parent.width - 17px;height:136px;}
@@ -168,6 +188,9 @@ export component ComicIndex inherits Rectangle {
         }
     }
     Rectangle {x:8px;y:Comics.source >= 3 ? 208px : 170px;width:parent.width - 16px;height:1px;background:Graphite.strong;}
+    if Comics.source==2: LocalFolders {
+        x:8px; y:178px; width:parent.width - 17px; height:max(0px,parent.height - self.y);
+    }
     if Comics.catalog: Flickable {
         x:8px; y:Comics.source >= 3 ? 216px : 178px; width:parent.width - 17px; height:max(0px,parent.height - self.y);
         content-width:self.width; content-height:max(self.height,Comics.index-rows.length * Graphite.row-step);
@@ -466,6 +489,7 @@ export component MangaBrowser inherits Rectangle {
         root.focus-grid();Comics.load(0);
     }
     public function back() -> bool {
+        if Comics.folder-menu {Comics.folder-menu=false;return true;}
         if Comics.board-menu {Comics.board-menu=false;return true;}
         if suggesting {Comics.suggest("");return true;}
         if Comics.page >= 0 {
@@ -475,6 +499,7 @@ export component MangaBrowser inherits Rectangle {
         }
         if Comics.selected >= 0 {Comics.inspect(-1);if Comics.dirty {Comics.load(Comics.list-page);}return true;}
         if field.has-focus {focus-grid();return true;}
+        if Comics.filter != "" && Comics.source==2 {Comics.select-folder("");return true;}
         if Comics.filter != "" {Comics.narrow("","");return true;}
         if Comics.text != "" {Comics.text="";if Comics.source == 0 && Comics.filter == "" {Comics.sort=1;}Comics.load(0);return true;}
         return false;
@@ -483,7 +508,7 @@ export component MangaBrowser inherits Rectangle {
         if e.text == Key.Escape {dismiss();return accept;}
         if e.text == Key.F8 {privacy();return accept;}
         if e.modifiers.control && (e.text == "q" || e.text == "Q") {search-all();return accept;}
-        if Comics.board-menu {return accept;}
+        if Comics.board-menu || Comics.folder-menu {return accept;}
         if Comics.page >= 0 {return accept;}
         if Comics.selected >= 0 {
             if !Comics.board && Comics.pages > 0 && e.text == Key.Return {Comics.read(0);}
@@ -549,6 +574,11 @@ export component MangaBrowser inherits Rectangle {
         Rectangle {y:parent.height - 1px;height:1px;background:Graphite.border;}
     }
     if root.compact: Sources {compact:true;x:16px;y:58px;width:310px;height:32px;}
+    if root.compact && Comics.source==2: Action {
+        x:340px; y:58px; width:min(196px,root.width - 364px);height:32px;
+        label:Comics.filter=="" ? "전체 폴더" : Comics.filter; active:Comics.folder-menu;
+        trigger=>{Comics.folder-menu=!Comics.folder-menu;root.focus-grid();}
+    }
     controls := Rectangle {
         private property <bool> extra-row: Comics.catalog && Comics.token != "" && root.width < 818px;
         y:root.compact ? 94px : 52px; height:extra-row ? 78px : 46px;
@@ -605,7 +635,11 @@ export component MangaBrowser inherits Rectangle {
         }
         if Comics.source == 2: Rectangle {
             y:0px; height:46px;
-            Section {x:24px; text:"최근 수정순";}
+            for name[i] in ["수정일순","제목순","작가순","페이지순"]: Action {
+                x:18px + i*75px; width:74px; height:28px; label:name;
+                active:Comics.sort==i;checkable:true;
+                trigger=>{Comics.sort=i;Comics.load(0);root.focus-grid();}
+            }
             if Comics.editable: Rectangle {
                 x:parent.width - 316px; width:296px;
                 for name[i] in ["폴더 변경","폴더 스캔","썸네일 갱신"]: Action {
@@ -741,6 +775,15 @@ export component MangaBrowser inherits Rectangle {
             y:parent.height / 2 + 24px;width:128px;height:32px;enabled:!Comics.board-busy;
             label:Comics.login && Comics.connected ? (login-progress.shown ? "로그인 중…" : "코네 로그인") : "다시 시도";
             active:true;trigger=>{if Comics.login && Comics.connected {Comics.board-action("login");}else{Comics.load(0);}}
+        }
+    }
+    if Comics.folder-menu && Comics.source==2: Rectangle {
+        TouchArea {clicked=>{Comics.folder-menu=false;}scroll-event(e)=>{return accept;}}
+        Rectangle {
+            x:root.compact ? 340px : 18px; y:controls.y;
+            width:252px; height:min(parent.height - self.y - 24px,Comics.local-folders.length*Graphite.row-step + 12px);
+            background:Graphite.panel; border-width:1px; border-color:Graphite.border-hover; border-radius:Graphite.dialog-radius;
+            LocalFolders {x:6px;y:6px;width:parent.width - 12px;height:parent.height - 12px;}
         }
     }
     if Comics.board-menu && Comics.board: Rectangle {

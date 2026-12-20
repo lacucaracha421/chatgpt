@@ -31,6 +31,7 @@ pub enum Media {
         thumbnail: Option<String>,
         revision: String,
         id: String,
+        gallery: Option<u64>,
     },
     Somi {
         id: String,
@@ -66,6 +67,7 @@ pub struct Link {
 }
 #[derive(Default)]
 pub struct Page {
+    pub folders: Vec<Link>,
     pub cards: Vec<Card>,
     pub total: Option<u64>,
 }
@@ -206,7 +208,8 @@ pub fn read(
         db.progress_handler(1500, Some(move || cancel.load(Ordering::Relaxed)))
             .map_err(|e| e.to_string())?;
         if q.source == 2 {
-            return local(&db, q, page).map_err(|e| e.to_string());
+            let tx = db.transaction().map_err(|e| e.to_string())?;
+            return local(&tx, q, page).map_err(|e| e.to_string());
         }
         let _catalog = manga_picks::attach(&db, &root.join("catalogs"))?;
         let tx = db.transaction().map_err(|e| e.to_string())?;
@@ -230,49 +233,13 @@ pub fn machine_file() -> Option<&'static Path> {
 }
 
 #[cfg(feature = "home-account")]
+mod local;
+#[cfg(feature = "home-account")]
 fn local(db: &rusqlite::Connection, q: &Query, page: u32) -> rusqlite::Result<Page> {
     let root = machine_file()
         .and_then(|p| Library::manga_root_on(db, p).ok().flatten())
         .and_then(|p| local_root(&p).ok());
-    let total = db.query_row(
-        "SELECT count(*) FROM manga_series WHERE instr(lower(title||' '||coalesce(author,'')),lower(?1))>0",
-        [&q.text], |r| r.get::<_, i64>(0),
-    )?;
-    let mut statement = db.prepare(
-        "SELECT title,coalesce(author,''),page_count,relative_path,thumbnail_relative_path,coalesce(cast(modified_at as text),''),id
-        FROM manga_series WHERE instr(lower(title||' '||coalesce(author,'')),lower(?1))>0
-        ORDER BY modified_at DESC,id LIMIT ?2 OFFSET ?3",
-    )?;
-    let cards = statement
-        .query_map(
-            rusqlite::params![q.text, SIZE as i64, i64::from(page) * SIZE as i64],
-            |r| {
-                let pages: i32 = r.get(2)?;
-                Ok(Card {
-                    group: String::new(),
-                    versions: 1,
-                    saved_other: false,
-                    title: r.get(0)?,
-                    subtitle: r.get(1)?,
-                    pages,
-                    meta: format!("로컬 · {pages}쪽"),
-                    marked: false,
-                    language: String::new(),
-                    media: Media::Local {
-                        root: root.clone(),
-                        folder: r.get(3)?,
-                        thumbnail: r.get(4)?,
-                        revision: r.get(5)?,
-                        id: r.get(6)?,
-                    },
-                })
-            },
-        )?
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(Page {
-        cards,
-        total: Some(total as u64),
-    })
+    local::list(db, q, page, root)
 }
 
 #[cfg(feature = "home-account")]
@@ -679,6 +646,7 @@ fn board(q: &Query, page: u32) -> Result<Page, String> {
     Ok(Page {
         cards,
         total: Some(total.max(0) as u64),
+        ..Default::default()
     })
 }
 

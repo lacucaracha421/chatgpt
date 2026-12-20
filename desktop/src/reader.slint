@@ -137,6 +137,7 @@ export component MangaReader inherits TouchArea {
     private property <bool> show-tools:open && !overview && (near-bar || motion.running || keyboard-tools || settings || scrub >= 0);
     private property <float> bars:show-tools ? 1 : 0;
     animate bars {duration:root.reduced-motion ? 0ms : 140ms; easing:ease-out;}
+    private property <bool> has-gallery:Comics.source==2 && Comics.selected>=0 && Comics.selected<Comics.rows.length && Comics.rows[Comics.selected].gallery!="";
     private property <bool> has-mark:(Comics.catalog || Comics.board) && Comics.editable;
     private property <string> position:(scrub >= 0 ? "" + (scrub+1) : Comics.paired ? (Comics.page+1) + "–" + (Comics.page+2) : "" + (Comics.page+1)) + " / " + Comics.pages;
     changed open=>{
@@ -304,9 +305,14 @@ export component MangaReader inherits TouchArea {
             trigger=>{root.toggle-spread();}
         }
         pages-button := Action {
-            x:parent.width - (root.has-mark ? 188px : 144px); y:10px; width:38px; height:38px;
+            x:parent.width - (root.has-mark || root.has-gallery ? 188px : 144px); y:10px; width:38px; height:38px;
             label:"페이지 목록"; icon-only:true; icon:"M1 1H6V6H1ZM10 1H15V6H10ZM1 10H6V15H1ZM10 10H15V15H10Z";
             trigger=>{root.toggle-list();}
+        }
+        if root.has-gallery: Action {
+            x:parent.width - 144px; y:10px; width:38px; height:38px; icon-only:true;
+            icon:"M9 2H14V7M14 2L7 9M6 3H2V14H13V10"; label:"kHentai에서 열기";
+            trigger=>{Comics.open-gallery();}
         }
         if root.has-mark: Action {
             x:parent.width - 144px; y:10px; width:38px; height:38px; icon-only:true;

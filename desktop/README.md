@@ -185,8 +185,12 @@ update only that title. A failed refresh can be retried from its status row.
 Open a catalog or local title and choose 읽기 or press Enter. The catalog
 reader uses existing page files first, then the desktop resolver and its
 configured source. Fetched pages and manifests stay in memory. 로컬 lists
-indexed series by modification date and uses the PC manga root for covers
-and pages. The detail view checks local data immediately. In online mode,
+indexed series by modification date. Select a folder on the left or from
+전체 폴더 when the sidebar is collapsed. Sort by title, author or page count
+and search by name or Korean initials. The PC manga root supplies covers
+and pages. For a local title with a gallery number, use kHentai에서 열기
+on the reader toolbar to open that original in the default browser.
+The detail view checks local data immediately. In online mode,
 leaving a catalog detail open for 250 ms starts preparing the first three
 pages. The configured server can return those pages before it finishes the
 full list. The reader keeps the catalog count until the complete list arrives.
