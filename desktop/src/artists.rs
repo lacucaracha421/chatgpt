@@ -166,6 +166,7 @@ pub fn attach(
         }
         let ui = app.global::<ArtistHub>();
         let row = ui.get_target();
+        ui.set_links(Default::default());
         ui.set_profile(
             format!(
                 "저장 {}장   {} – {}",
@@ -185,7 +186,21 @@ pub fn attach(
                     && ui.get_target().id.as_str() == id
                 {
                     match result {
-                        Ok(text) => ui.set_profile(text.into()),
+                        Ok((text, links)) => {
+                            ui.set_profile(text.into());
+                            ui.set_links(ModelRc::new(VecModel::from(
+                                links
+                                    .into_iter()
+                                    .map(|link| crate::ArtistLink {
+                                        op: link.op.into(),
+                                        key: link.key.into(),
+                                        title: link.title.into(),
+                                        detail: link.detail.into(),
+                                        count: link.count as i32,
+                                    })
+                                    .collect::<Vec<_>>(),
+                            )));
+                        }
                         Err(reason) => ui.set_problem(reason.into()),
                     }
                 }
@@ -227,6 +242,13 @@ pub fn attach(
                         }
                         if app.get_private_mode() || app.get_current() >= 0 || app.get_loading() {
                             app.set_pending_refresh(true);
+                            return;
+                        }
+                        if op == "detach-assignments"
+                            && canonical.is_empty()
+                            && app.get_group_id().as_str() == id
+                        {
+                            app.invoke_navigate(1);
                             return;
                         }
                         if !canonical.is_empty() && app.get_group_id().as_str() == id {

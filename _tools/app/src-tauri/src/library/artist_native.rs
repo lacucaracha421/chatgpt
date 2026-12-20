@@ -107,12 +107,44 @@ pub(crate) fn edit_native(
     id: &str,
     value: &str,
 ) -> Result<String, &'static str> {
-    const FAILED: &str = "작가 정보를 저장하지 못했어요. 새로 고침 후 다시 시도해 주세요.";
+    const FAILED: &str = "작가 정보 저장 실패 · 새로고침 후 다시 시도";
     match op {
         "pin" | "unpin" => library.set_artist_flags(id, Some(op == "pin"), None, None),
         "hide" | "unhide" => library.set_artist_flags(id, None, Some(op == "hide"), None),
         "repost" | "unrepost" => library.set_artist_flags(id, None, None, Some(op == "repost")),
         "rename" => library.set_artist_display_name(id, Some(value)),
+        "detach-member" | "detach-assignments" => {
+            const CHANGED: &str = "연결 내역 변경됨 · 작가 정보 다시 열기";
+            let (count, key) = value.split_once('|').ok_or(CHANGED)?;
+            let count = count.parse::<u32>().map_err(|_| CHANGED)?;
+            let db = library.connection().map_err(|_| FAILED)?;
+            let now = now_utc();
+            let row = detail(&db, id, &now[..10], 0, &now).map_err(|_| CHANGED)?;
+            let detached = if op == "detach-member" {
+                if row.members.len() + row.assignments.len() < 2
+                    || !row
+                        .members
+                        .iter()
+                        .any(|m| m.key == key && m.asset_count == count)
+                {
+                    return Err(CHANGED);
+                }
+                super::detach_member(&db, id, key, &now)
+            } else {
+                if !row
+                    .assignments
+                    .iter()
+                    .any(|a| a.source == key && a.asset_count == count)
+                {
+                    return Err(CHANGED);
+                }
+                super::detach_assignments(&db, id, key, &now)
+            }
+            .map_err(|_| FAILED)?;
+            drop(db);
+            library.publication_inputs.signal(&[10]);
+            return Ok(detached);
+        }
         "merge" if !value.is_empty() && value != id => {
             library.merge_artists(id, &[value.to_owned()], None)
         }

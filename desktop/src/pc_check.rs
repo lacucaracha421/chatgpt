@@ -81,7 +81,9 @@ pub fn run(app: &Trial, folder: PathBuf) {
         assert_eq!(app.get_previews().row_data(2).unwrap().size().width, 0);
         assert_eq!(app.get_thumb_decodes(), 83);
         #[cfg(feature = "home-account")]
-        if std::env::var_os("LAKOMICS_CHECK_WORKS").is_some() {
+        if std::env::var_os("LAKOMICS_CHECK_WORKS").is_some()
+            || std::env::var_os("LAKOMICS_CHECK_ARTISTS").is_some()
+        {
             catalog_edits(app, &folder).await;
             std::fs::write(folder.join("complete.txt"), "PC trial completed\n").unwrap();
             app.hide().unwrap();
@@ -1229,7 +1231,9 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
     let row = hub.get_artists().iter().find(|v| v.count == 2).unwrap();
     hub.invoke_edit(row.clone());
     wait_for(app, "artist profile", || {
-        hub.get_profile().contains("artist")
+        hub.get_links()
+            .iter()
+            .any(|link| link.detail.contains("@artist"))
     })
     .await;
     capture(app, &folder.join("artist-profile.jpg"));
@@ -1320,6 +1324,10 @@ async fn catalog_edits(app: &Trial, folder: &std::path::Path) {
     .await;
     app.invoke_close_viewer();
     assert!(!app.get_post_mode());
+    if std::env::var_os("LAKOMICS_CHECK_ARTISTS").is_some() {
+        artist_connections(app, folder, &db, author).await;
+        return;
+    }
     db.execute_batch("UPDATE assets SET collected_at=(SELECT collected_at FROM original_dates WHERE id=assets.id)").unwrap();
     app.invoke_navigate(0);
     wait_for(app, "return to folders", || {
@@ -2598,4 +2606,95 @@ async fn tag_import_check(
         [target, &photo, &portrait], |r| r.get::<_,String>(0)).unwrap(), photo);
     capture(app, &folder.join("tag-applied.jpg"));
     println!("Tag file, summary, review, protected portraits and changed preview passed");
+}
+
+#[cfg(feature = "home-account")]
+async fn artist_connections(
+    app: &Trial,
+    folder: &std::path::Path,
+    db: &rusqlite::Connection,
+    author: super::Group,
+) {
+    let hub = app.global::<super::ArtistHub>();
+    let overview = || !hub.get_saving() && !app.get_places_loading() && !app.get_loading();
+    app.invoke_navigate(1);
+    wait_for(app, "artist overview", || {
+        overview() && app.get_overview_open()
+    })
+    .await;
+    let other = hub.get_artists().iter().find(|r| r.name == "가을").unwrap();
+    hub.invoke_submit("merge".into(), author.id.clone(), other.id);
+    wait_for(app, "merge two artists", overview).await;
+    assert!(hub.get_problem().is_empty(), "{}", hub.get_problem());
+    let open = || {
+        let row = hub
+            .get_artists()
+            .iter()
+            .find(|r| r.id == author.id)
+            .unwrap();
+        hub.invoke_edit(row);
+    };
+    let link = |key: &str| hub.get_links().iter().position(|r| r.key == key);
+    open();
+    wait_for(app, "merged credits", || {
+        link("artist2").is_some() && link("manual").is_some()
+    })
+    .await;
+    assert_eq!(hub.get_links().row_count(), 3);
+    capture(app, &folder.join("artist-links.jpg"));
+    hub.invoke_detach(link("artist2").unwrap() as i32);
+    assert_eq!(hub.get_dialog(), "detach");
+    delay(60).await;
+    capture(app, &folder.join("artist-detach.jpg"));
+    press(app, Key::Return);
+    wait_for(app, "detach member", || {
+        overview() && hub.get_dialog().is_empty()
+    })
+    .await;
+    assert!(hub
+        .get_artists()
+        .iter()
+        .any(|row| row.name == "가을" && row.count == 1));
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM artist_merge_dismissals WHERE key_a='artist' AND key_b='artist2'",
+            [],
+            |r| r.get::<_, i32>(0)
+        )
+        .unwrap(),
+        1
+    );
+    open();
+    wait_for(app, "manual links", || link("manual").is_some()).await;
+    assert!(link("artist2").is_none());
+    hub.invoke_detach(link("manual").unwrap() as i32);
+    delay(50).await;
+    press(app, Key::Return);
+    wait_for(app, "remove manual links", || {
+        overview() && hub.get_dialog().is_empty()
+    })
+    .await;
+    assert_eq!(
+        db.query_row(
+            "SELECT count(*) FROM asset_artist_assignments WHERE source='manual'",
+            [],
+            |r| r.get::<_, i32>(0)
+        )
+        .unwrap(),
+        0
+    );
+    assert_eq!(
+        db.query_row(
+            "SELECT creator_handle FROM assets WHERE original_name='incoming.png'",
+            [],
+            |r| r.get::<_, String>(0)
+        )
+        .unwrap(),
+        "artist2"
+    );
+    assert!(hub
+        .get_artists()
+        .iter()
+        .any(|row| row.name == "여름" && row.count == 1));
+    println!("Independent account, merge dismissal, direct assignment and original credit passed");
 }

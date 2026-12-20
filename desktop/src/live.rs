@@ -307,6 +307,7 @@ async fn inspect(app: &Trial, start: Instant, root: PathBuf) {
             if let Some(row) = hub.get_today().row_data(0) {
                 assert!(!crate::artist_data::profile(&root, row.id.as_str())
                     .unwrap()
+                    .0
                     .is_empty());
             }
         }

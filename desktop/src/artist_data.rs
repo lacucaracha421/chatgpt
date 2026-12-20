@@ -56,7 +56,15 @@ pub fn load(root: &Path, seed: u32, excluded: &[String]) -> Result<Hub, String> 
     }
 }
 
-pub fn profile(root: &Path, id: &str) -> Result<String, String> {
+pub struct ArtistLink {
+    pub op: &'static str,
+    pub key: String,
+    pub title: String,
+    pub detail: String,
+    pub count: u32,
+}
+
+pub fn profile(root: &Path, id: &str) -> Result<(String, Vec<ArtistLink>), String> {
     #[cfg(feature = "home-account")]
     {
         let (db, _guards) =
@@ -87,15 +95,6 @@ pub fn profile(root: &Path, id: &str) -> Result<String, String> {
                 date(summary.last_opened_at.as_deref())
             ));
         }
-        if !row.members.is_empty() {
-            let keys = row
-                .members
-                .iter()
-                .take(3)
-                .map(|m| m.key.as_str())
-                .collect::<Vec<_>>();
-            lines.push(format!("계정   {}", keys.join(" · ")));
-        }
         if !row.sources.is_empty() {
             let sources = row
                 .sources
@@ -112,22 +111,45 @@ pub fn profile(root: &Path, id: &str) -> Result<String, String> {
                 .collect::<Vec<_>>();
             lines.push(format!("출처   {}", sources.join(" · ")));
         }
-        if !row.assignments.is_empty() {
-            let assignments = row
-                .assignments
-                .iter()
-                .map(|item| {
-                    let label = match item.source.as_str() {
-                        "manual" => "직접 지정",
-                        "source_url" => "출처에서 채움",
-                        _ => "기타",
-                    };
-                    format!("{label} {}장", item.asset_count)
-                })
-                .collect::<Vec<_>>();
-            lines.push(assignments.join(" · "));
+        let detachable =
+            summary.id.starts_with("artist:") && row.members.len() + row.assignments.len() > 1;
+        let mut links = Vec::new();
+        for member in row.members {
+            let key = &member.key;
+            let mut detail = if key.chars().all(|c| c.is_ascii_digit()) {
+                format!("작가 번호 {key}")
+            } else if key.contains("://") || key.starts_with('@') {
+                key.clone()
+            } else {
+                format!("@{key}")
+            };
+            if let Some(host) = member.host {
+                detail.push_str("  ·  ");
+                detail.push_str(&host);
+            }
+            links.push(ArtistLink {
+                op: if detachable { "detach-member" } else { "" },
+                title: member.name.unwrap_or_else(|| key.clone()),
+                detail,
+                key: member.key,
+                count: member.asset_count,
+            });
         }
-        Ok(lines.join("\n"))
+        for assignment in row.assignments {
+            let title = match assignment.source.as_str() {
+                "manual" => "직접 지정",
+                "source_url" => "출처에서 채움",
+                _ => continue,
+            };
+            links.push(ArtistLink {
+                op: "detach-assignments",
+                key: assignment.source,
+                title: title.into(),
+                detail: format!("최근 연결   {}", date(assignment.latest_at.as_deref())),
+                count: assignment.asset_count,
+            });
+        }
+        Ok((lines.join("\n"), links))
     }
     #[cfg(not(feature = "home-account"))]
     {

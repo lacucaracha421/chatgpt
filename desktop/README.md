@@ -50,6 +50,10 @@ times three individual confirmations and one bulk confirmation, and checks
 that scheduled books stay in place without rebuilding the list. This
 measures local response through the UI model, excluding server sync.
 
+Set `LAKOMICS_CHECK_ARTISTS=1` for the artist path in `--pc-check`.
+The generated catalog checks member counts, splitting a merged account,
+the resulting merge dismissal and removing a direct assignment.
+
 Set `LAKOMICS_CHECK_REVIEWS=1` for the Home classification path in
 `--pc-check`. It measures opening the list, judging the final image,
 pressing Enter to return to the updated list and returning to Home.
@@ -724,7 +728,10 @@ original desktop app can publish its own locally stored order again.
   also goes back. On the artist overview, 다시 고르기 changes the featured
   artists. The editable Windows build uses the desktop daily selection
   and artist thresholds. The sample and general rating views use only
-  the eligible rows available to them.
+  the eligible rows available to them. Open 작가 편집 for per-account
+  counts and separate groups for direct and source-based assignments.
+  Choose 계정 분리 or 지정 해제 and confirm the selected row. Splitting a
+  member keeps it separate in merge suggestions and preserves original credits.
 - Ctrl+Q opens search across Assets, folders, artists, albums, tags, saved
   dates, releases, collections, available note titles and menu destinations.
   Use Tab to change scope, arrows to choose a result and Enter to open it.
