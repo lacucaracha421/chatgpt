@@ -11,9 +11,9 @@ Read the [repository instructions](../../../AGENTS.md) and nearest component ins
 
 [Rust/Slint](../../../docs/adr/0040-rust-slint-primary-pc.md) (`gallery-native`) is the primary PC client. Retain Tauri for feature maintenance and compatibility. Honor explicit client and platform requests. For a running or installed copy, check the process path or shortcut target and launch arguments before attributing behavior to a build.
 
-Read the [gallery instructions](../../../_tools/app/scripts/perf/gallery/AGENTS.md) and [gallery guide](../../../_tools/app/scripts/perf/gallery/README.md). Follow callbacks from [ui.slint](../../../_tools/app/scripts/perf/gallery/src/ui.slint) into Rust and check [native.rs](../../../_tools/app/scripts/perf/gallery/src/native.rs) for startup. The `home-account` feature links the `lakomics` package from `_tools/app/src-tauri/`. Trace actual `app_lib` calls before changing shared behavior. A backend dependency alone does not require a Tauri UI edit.
+Read the [gallery instructions](../../../desktop/AGENTS.md) and [gallery guide](../../../desktop/README.md). Follow callbacks from [ui.slint](../../../desktop/src/ui.slint) into Rust and check [native.rs](../../../desktop/src/native.rs) for startup. The `home-account` feature links the `lakomics` package from `_tools/app/src-tauri/`. Trace actual `app_lib` calls before changing shared behavior. A backend dependency alone does not require a Tauri UI edit.
 
-| PC feature | Start under `_tools/app/scripts/perf/gallery/src/` | Related contract or implementation |
+| PC feature | Start under `desktop/src/` | Related contract or implementation |
 | --- | --- | --- |
 | Home and gallery | `home.rs`, `gallery.rs`, `layout.rs` | [Graphite](../../../docs/agents/graphite-workspace.md) |
 | Characters, games and Extras | `index_tree.rs`, `asset_actions/picker.rs`, `extras.rs` | [Character folders and shared rules](../../../docs/agents/character-folders.md) |
@@ -60,6 +60,6 @@ Do not branch application behavior on user-editable names or machine-specific pa
 
 ## Select the method and evidence
 
-Choose checks by [affected client](../../../AGENTS.md#verification). The [gallery checks](../../../_tools/app/scripts/perf/gallery/README.md#choose-a-focused-check) run separately from the [repository suites](../../../docs/agents/implementation.md#project-health-commands). Use the [numbered release guide](../../../_tools/app/scripts/perf/gallery/README.md#numbered-windows-releases) for Windows `target/matchN` builds and the [Android guide](../../../android/README.md#build) for tablet packages.
+Choose checks by [affected client](../../../AGENTS.md#verification). The [desktop checks](../../../desktop/README.md#choose-a-focused-check) run separately from the [repository suites](../../../docs/agents/implementation.md#project-health-commands). Use the [fixed Windows release path](../../../desktop/README.md#windows-releases) for approved PC installs and the [Android guide](../../../android/README.md#build) for tablet packages.
 
 Use generated media where possible. Follow [data boundaries](../../../AGENTS.md#data-credentials-and-user-work) for real libraries.

@@ -8,7 +8,7 @@ use std::{
 
 macro_rules! clips {
     ($prefix:literal, $($n:literal),+) => {
-        &[$(include_bytes!(concat!("../../../../../src/collections/case/sounds/",$prefix,"-",$n,".mp3")) as &[u8]),+]
+        &[$(include_bytes!(concat!("../../../_tools/app/src/collections/case/sounds/",$prefix,"-",$n,".mp3")) as &[u8]),+]
     }
 }
 

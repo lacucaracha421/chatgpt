@@ -38,7 +38,7 @@ qrcodegen = { version = "1.8", optional = true }
 rayon = { version = "1.12", optional = true }
 swash = { version = "0.2.11", optional = true }
 webbrowser = { version = "1.2.8", optional = true }
-lakomics = { path = "../../../src-tauri", optional = true }
+lakomics = { path = "../_tools/app/src-tauri", optional = true }
 serde_json = { version = "1", optional = true }
 lite-image = { path = "crates/lite-image", optional = true }
 chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"], optional = true }

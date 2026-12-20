@@ -70,7 +70,7 @@ macro_rules! mark {
         static IMAGE: std::sync::OnceLock<image::RgbaImage> = std::sync::OnceLock::new();
         IMAGE.get_or_init(|| {
             let data = include_bytes!(concat!(
-                "../../../../../../../src/collections/case/marks/",
+                "../../../../../_tools/app/src/collections/case/marks/",
                 $file
             ));
             if $file.ends_with(".svg") {

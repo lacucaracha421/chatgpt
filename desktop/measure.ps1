@@ -10,7 +10,7 @@ param(
 $ErrorActionPreference = 'Stop'
 if (-not $IsWindows) { throw 'This sampler requires Windows.' }
 $intervalMs = 250
-$app = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../../..'))
+$app = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../_tools/app'))
 
 # Toolhelp supplies only the process tree. Read memory for the trial and its
 # descendants, never the Node wrapper, other WebViews or the desktop app.

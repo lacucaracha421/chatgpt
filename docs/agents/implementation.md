@@ -4,7 +4,7 @@ Lakomics를 구현하거나 수정할 때 다음 규칙을 적용합니다.
 
 ## 작업 경로
 
-Use the [repository map](../../AGENTS.md#repository-map-and-compatibility) for package roots. Start PC work in the [Rust/Slint gallery](../../_tools/app/scripts/perf/gallery/README.md). Follow its callbacks to the shared Rust backend where applicable. The Tauri host and its React UI have separate entry points. Check paths in scripts and documentation when moving files.
+Use the [repository map](../../AGENTS.md#repository-map-and-compatibility) for package roots. Start PC work in the [Rust/Slint gallery](../../desktop/README.md). Follow its callbacks to the shared Rust backend where applicable. The Tauri host and its React UI have separate entry points. Check paths in scripts and documentation when moving files.
 
 ## 하드코딩
 
@@ -15,7 +15,7 @@ Use the [repository map](../../AGENTS.md#repository-map-and-compatibility) for p
 
 ## Client UI
 
-- **Rust/Slint** — Start with [ui.slint](../../_tools/app/scripts/perf/gallery/src/ui.slint). Follow imports to the control, inspect the Rust callback and state owner, and use the [Slint role definitions](../../_tools/app/scripts/perf/gallery/src/graphite.slint). The [sidebar](../../_tools/app/scripts/perf/gallery/src/sidebar.slint) shows how the focus ring, keyboard input and accessible actions work together.
+- **Rust/Slint** — Start with [ui.slint](../../desktop/src/ui.slint). Follow imports to the control, inspect the Rust callback and state owner, and use the [Slint role definitions](../../desktop/src/graphite.slint). The [sidebar](../../desktop/src/sidebar.slint) shows how the focus ring, keyboard input and accessible actions work together.
 - **Tauri and tablet React** — Share rules and [components](../../_tools/app/src/shared/ui/) through the [tablet exports](../../_tools/app/mobile-client/ui.tsx). Use [base tokens](../../_tools/app/src/styles/tokens.css), [controls](../../_tools/app/src/styles/controls.css), [Graphite tokens](../../_tools/app/src/styles/graphite-tokens.css) and [tablet overrides](../../_tools/app/mobile-client/graphite.css). Check stylesheet order in [main.tsx](../../_tools/app/mobile-client/main.tsx). Screen CSS handles placement. When migrating legacy `Toggle` or `TextField`, use `Checkbox` or `TextInput` respectively.
 - Keep [shared behavior](../../DESIGN.md#what-pc-and-tablet-share-user-2026-09-30) aligned through the same user actions and results. Preserve each client's feature and permission boundaries.
 
@@ -101,7 +101,7 @@ Keep coverage for real risks such as data loss, recovery, sync conflicts, creden
 
 ## Project health commands
 
-For Rust/Slint, choose a [focused gallery check](../../_tools/app/scripts/perf/gallery/README.md#choose-a-focused-check) in `_tools/app/scripts/perf/gallery/`. The commands below run from the repository root and omit `gallery-native`. For shared changes, follow [verification](../../AGENTS.md#verification) for both scopes.
+For Rust/Slint, choose a [focused gallery check](../../desktop/README.md#choose-a-focused-check) in `desktop/`. The commands below run from the repository root and omit `gallery-native`. For shared changes, follow [verification](../../AGENTS.md#verification) for both scopes.
 
 | Scope | Windows (PowerShell 7.2+) | Linux (Bash and GNU coreutils) |
 | --- | --- | --- |
@@ -135,7 +135,7 @@ libraries, Git data, node_modules, keystores, APKs, and the main debug/release o
 
 ### How to measure
 
-For Rust/Slint, use the gallery's [scroll and paging benchmark](../../_tools/app/scripts/perf/gallery/README.md#check-wheel-motion-and-continuous-paging), [visible step sampling](../../_tools/app/scripts/perf/gallery/README.md#sample-visible-scroll-steps) or [memory comparison](../../_tools/app/scripts/perf/gallery/README.md#compare-private-memory) as relevant.
+For Rust/Slint, use the gallery's [scroll and paging benchmark](../../desktop/README.md#check-wheel-motion-and-continuous-paging), [visible step sampling](../../desktop/README.md#sample-visible-scroll-steps) or [memory comparison](../../desktop/README.md#compare-private-memory) as relevant.
 
 For Linux Tauri, React, Android and server work, use the [performance kit commands and metric definitions](../../_tools/app/scripts/native-check/README.md#one-command-per-kit), with the detailed [PC render kit](../../_tools/app/scripts/perf/README.md), [tablet/device kit](../../android/tools/PERFORMANCE.md) and [local API kit](../../server/lakomics-api/tools/PERFORMANCE.md).
 From the repository root:

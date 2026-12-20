@@ -5,7 +5,7 @@ Use the [tracking guide](../agents/issue-tracker.md) for new requests. See the [
 <a id="native-ui-001"></a>
 ## NATIVE-UI-001 — Shared native UI feasibility (2026-12-15)
 
-`PARTIAL` — The [PC client decision](../adr/0040-rust-slint-primary-pc.md) is settled. See [the dated Windows results](lakomics-completed.md#windows-pilot) and [current gallery guide](../../_tools/app/scripts/perf/gallery/README.md). Verify outstanding foreground minimize and restore, Explorer drop, audible playback and visible video frames on the target build. Linux acceptance and any tablet migration require separate evidence and scope.
+`PARTIAL` — The [PC client decision](../adr/0040-rust-slint-primary-pc.md) is settled. See [the dated Windows results](lakomics-completed.md#windows-pilot) and [current gallery guide](../../desktop/README.md). Verify outstanding foreground minimize and restore, Explorer drop, audible playback and visible video frames on the target build. Linux acceptance and any tablet migration require separate evidence and scope.
 
 <a id="game-browse-001"></a>
 ## GAME-BROWSE-001 — Browse games and characters from the parent gallery

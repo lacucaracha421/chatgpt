@@ -11,11 +11,11 @@ pub fn label(tag: &str) -> String {
     let (model, local) = DICT.get_or_init(|| {
         (
             serde_json::from_str(include_str!(
-                "../../../../../src/characters/modelNamesKo.json"
+                "../../../_tools/app/src/characters/modelNamesKo.json"
             ))
             .unwrap_or_default(),
             serde_json::from_str(include_str!(
-                "../../../../../src/characters/suggestions/suggest-ko.json"
+                "../../../_tools/app/src/characters/suggestions/suggest-ko.json"
             ))
             .unwrap_or_default(),
         )

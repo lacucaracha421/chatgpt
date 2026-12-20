@@ -2,7 +2,7 @@
 
 **Windows pilot · 2026-12-15 · [Backlog](lakomics-backlog.md#native-ui-001)**
 
-This record preserves the pilot decision and measurements. For current PC development, follow the [client selection rules](../../AGENTS.md#repository-map-and-compatibility) and [gallery guide](../../_tools/app/scripts/perf/gallery/README.md). [ADR 0040](../adr/0040-rust-slint-primary-pc.md) selected Rust/Slint as the primary PC client on 2026-12-20. The adoption questions below record the earlier evaluation. Android migration and deployment remain separate decisions.
+This record preserves the pilot decision and measurements. For current PC development, follow the [client selection rules](../../AGENTS.md#repository-map-and-compatibility) and [gallery guide](../../desktop/README.md). [ADR 0040](../adr/0040-rust-slint-primary-pc.md) selected Rust/Slint as the primary PC client on 2026-12-20. The adoption questions below record the earlier evaluation. Android migration and deployment remain separate decisions.
 
 **Decision on 2026-12-15.** Develop the native gallery and viewer on PC first.
 Start with Windows on the main PC, then check Linux. Leave the Galaxy Tab app in place
@@ -17,7 +17,7 @@ At that checkpoint [ADR 0017](../adr/0017-tauri-desktop-with-a-small-rust-core.m
 
 ## Windows pilot results
 
-The [Windows trial](../../_tools/app/scripts/perf/gallery/README.md) on 2026-12-15
+The [Windows trial](../../desktop/README.md) on 2026-12-15
 used PC sources at `0538c4cc` plus the local trial files. The first measurement
 with 28 repeated image pairs has been superseded. Both hosts now read the same
 1,008 distinct synthetic JPEGs and 1,008 distinct thumbnails from disk. SHA-256
@@ -70,7 +70,7 @@ input check also exercised dragging while zoomed. Both screenshots were inspecte
 
 ### Mixed gallery follow-up on Windows
 
-The [native check](../../_tools/app/scripts/perf/gallery/README.md#try-the-mixed-gallery)
+The [native check](../../desktop/README.md#try-the-mixed-gallery)
 ran on 2026-12-15 after the private memory comparison. The table above covers
 the earlier image workload. It does not include video decoding or title edits.
 
@@ -97,7 +97,7 @@ A second fixture adds an optional soundtrack. Four seconds of non-silent PCM
 decoded successfully. The audio device, audible playback and sync were not tested.
 
 PresentMon 2.3.1 reported access denied when starting the trace session (exit 6).
-No permissions changed. A separate [desktop sampling run](../../_tools/app/scripts/perf/gallery/README.md#sample-visible-scroll-steps)
+No permissions changed. A separate [desktop sampling run](../../desktop/README.md#sample-visible-scroll-steps)
 read an opt-in step marker in each foreground window. Out of 840 steps per pass
 it observed 421, 421 and 419 distinct step IDs for Rust and 423, 422 and 425
 for WebView2. All passes reached 840. The reader skips intermediate states
@@ -106,7 +106,7 @@ cannot establish frame rate, dropped frames or a performance winner.
 
 ### Read-only library trial
 
-With the owner's permission the [opt-in library session](../../_tools/app/scripts/perf/gallery/README.md#browse-a-local-library)
+With the owner's permission the [opt-in library session](../../desktop/README.md#browse-a-local-library)
 read 1,008 recent general-rated images across 86 local dates on 2026-12-15.
 The gallery now uses the catalog dimensions and actual date groups. It starts
 masked and disables edits. It reads the current title and eligibility by ID
@@ -135,7 +135,7 @@ prepare the first page was 76 ms (75–155 ms). Page two took 33 ms (32–99 ms)
 The check polls every 16 ms and excludes startup and screen presentation.
 Database, WAL and shared memory file sizes and modification times stayed unchanged.
 
-The [desktop check](../../_tools/app/scripts/perf/gallery/README.md#check-desktop-interactions)
+The [desktop check](../../desktop/README.md#check-desktop-interactions)
 used generated pictures for the context menu, thumbnail navigation, search,
 combined filters, empty results, privacy, date retention at 960 × 600 and
 saved size restore. A generated file exercised the drop handler. A physical
@@ -150,7 +150,7 @@ These results use the renderer callback clock described above.
 On 2026-12-15 the Windows trial took its next reference from the shipping
 React Assets screen in local preview mode. Both renderers used the same
 generated pictures at 1280 × 800. Visual review covered the index, title row,
-selection, information dock, view menu and viewer. The [Graphite trial guide](../../_tools/app/scripts/perf/gallery/README.md#graphite-workspace)
+selection, information dock, view menu and viewer. The [Graphite trial guide](../../desktop/README.md#graphite-workspace)
 lists controls and shortcuts. The trial stays separate from the shipping app.
 
 - The desktop check exercised direct folder membership and descendants, the
@@ -371,7 +371,7 @@ personal notes, full manga shelves and Showcase remain outside the pilot.
 
 ### Graphite screen comparison
 
-Compare the [Windows pilot](../../_tools/app/scripts/perf/gallery/README.md#graphite-workspace)
+Compare the [Windows pilot](../../desktop/README.md#graphite-workspace)
 with the desktop preview at the same logical window sizes. Both the index
 and day panel now follow the PC row and toolbar dimensions. The month grid
 shows release titles where space allows. Opening a work from the grid
@@ -430,7 +430,7 @@ set. This short sample cannot determine long-term retention.
 
 ### First shared Lite build on Windows
 
-The [pilot and standalone applications](../../_tools/app/scripts/perf/gallery/README.md#shared-lite-engines)
+The [pilot and standalone applications](../../desktop/README.md#shared-lite-engines)
 now build from the same image loader and libmpv bindings. Lakomics owns the
 order and access checks. The library query remains restricted to eligible
 images. Windows users can preview a local MP4, WebM or MKV by dropping it
@@ -462,7 +462,7 @@ playing. That build used software decoding and a CPU output surface.
 
 ### Direct GPU output on Windows
 
-The [Windows pilot](../../_tools/app/scripts/perf/gallery/README.md#shared-lite-engines)
+The [Windows pilot](../../desktop/README.md#shared-lite-engines)
 now presents a borrowed OpenGL texture in the Slint window. The long edge
 remains 1280 px. Decoding still runs on the CPU. The standalone Lite Play
 window continues to use its own output and decoding settings.

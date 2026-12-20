@@ -4,7 +4,7 @@ Approved on 2026-12-13 for the Lakomics PC workspace and its shared tablet compo
 
 ## Client references
 
-The Rust/Slint PC client uses [graphite.slint](../../_tools/app/scripts/perf/gallery/src/graphite.slint) and [sidebar.slint](../../_tools/app/scripts/perf/gallery/src/sidebar.slint). Compare the rendered role, interaction and clipping. CSS names, selectors, portals and computed styles below refer to the React clients. Use [Graphite CSS tokens](../../_tools/app/src/styles/graphite-tokens.css) there and [tablet overrides](../../_tools/app/mobile-client/graphite.css) for touch sizing.
+The Rust/Slint PC client uses [graphite.slint](../../desktop/src/graphite.slint) and [sidebar.slint](../../desktop/src/sidebar.slint). Compare the rendered role, interaction and clipping. CSS names, selectors, portals and computed styles below refer to the React clients. Use [Graphite CSS tokens](../../_tools/app/src/styles/graphite-tokens.css) there and [tablet overrides](../../_tools/app/mobile-client/graphite.css) for touch sizing.
 
 ## Left sidebar reference
 

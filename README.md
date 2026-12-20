@@ -9,13 +9,13 @@ through the Cloud API, and a browser collector saves media while browsing.
 
 | Component | What it is for | Platform | Documentation |
 | --- | --- | --- | --- |
-| [Primary PC app](docs/adr/0040-rust-slint-primary-pc.md) | Native gallery, viewer and PC workflows | Rust/Slint, Windows first | [Gallery guide](_tools/app/scripts/perf/gallery/README.md) |
+| [Primary PC app](docs/adr/0040-rust-slint-primary-pc.md) | Native gallery, viewer and PC workflows | Rust/Slint, Windows first | [Gallery guide](desktop/README.md) |
 | Tauri desktop | Existing features and compatibility | Windows and Linux, Tauri 2, React, Rust | [Tauri guide](_tools/app/README.md) |
 | Android tablet | Browse shared media, change supported library and Collection data, read manga, and exchange files | Android; React frontend in a Java WebView shell | [Android guide](android/README.md) |
 | Cloud API | Serve shared library reads, authoritative changes, captures, releases, cards, and transfers | FastAPI server and object storage | [Cloud reference](docs/agents/cloud-capture.md) |
 | Browser collector | Capture media, translate text/images, process YouTube subtitles, and insert library images into Arca Live posts | Chromium MV3; desktop browsers and supported Android extension browsers | [Lakomics Companion](extension-list/README.md) |
 
-The desktop entries in the following inventory describe the Tauri client unless explicitly marked. Check the [gallery guide](_tools/app/scripts/perf/gallery/README.md) and affected source for Rust/Slint coverage.
+The desktop entries in the following inventory describe the Tauri client unless explicitly marked. Check the [gallery guide](desktop/README.md) and affected source for Rust/Slint coverage.
 
 The original inventory covers source at `2e8db984` (2026-10-22). The 2026-12-15
 review checked navigation, Home, Asset date filters, Collection presentation
@@ -445,7 +445,7 @@ contracts take precedence over historical summaries.
 
 ## Development
 
-Start PC work with the [Rust/Slint gallery](_tools/app/scripts/perf/gallery/README.md). Its Cargo package lives in `_tools/app/scripts/perf/gallery/`. Use the [focused gallery checks](_tools/app/scripts/perf/gallery/README.md#choose-a-focused-check) for this client.
+Start PC work with the [Rust/Slint gallery](desktop/README.md). Its Cargo package lives in `desktop/`. Use the [focused gallery checks](desktop/README.md#choose-a-focused-check) for this client.
 
 For Tauri, see the [package guide](_tools/app/README.md), [Windows setup](docs/operations/windows-desktop.md) and [Linux setup](docs/operations/linux-desktop.md). Versions are pinned by [.node-version](.node-version), [package.json](_tools/app/package.json) and [rust-toolchain.toml](_tools/app/rust-toolchain.toml). After setup, run `npm run tauri -- dev` in `_tools/app/`.
 

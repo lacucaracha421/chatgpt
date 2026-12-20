@@ -4,7 +4,7 @@ Start with [AGENTS.md](../AGENTS.md) for permissions and working rules. Choose t
 
 | Client | Development entry | Evidence |
 | --- | --- | --- |
-| [Primary PC app (Rust/Slint)](adr/0040-rust-slint-primary-pc.md) | [Gallery instructions](../_tools/app/scripts/perf/gallery/AGENTS.md), [feature locations](../.agents/skills/lakomics-development/SKILL.md#choose-the-pc-client), [Slint UI](../.agents/skills/lakomics-ui/SKILL.md) | [Focused checks](../_tools/app/scripts/perf/gallery/README.md#choose-a-focused-check), [numbered Windows releases](../_tools/app/scripts/perf/gallery/README.md#numbered-windows-releases) |
+| [Primary PC app (Rust/Slint)](adr/0040-rust-slint-primary-pc.md) | [Gallery instructions](../desktop/AGENTS.md), [feature locations](../.agents/skills/lakomics-development/SKILL.md#choose-the-pc-client), [Slint UI](../.agents/skills/lakomics-ui/SKILL.md) | [Focused checks](../desktop/README.md#choose-a-focused-check), [Windows releases](../desktop/README.md#windows-releases) |
 | Tauri maintenance and compatibility | [Tauri package](../_tools/app/README.md), [Windows](operations/windows-desktop.md#tauri-desktop), [Linux](operations/linux-desktop.md) | [Repository checks](agents/implementation.md#project-health-commands), [Linux Tauri runner](../_tools/app/scripts/native-check/README.md) |
 | Android tablet | [Build and capabilities](../android/README.md), [mobile direction](agents/mobile.md), [consumption UX](agents/mobile-consumption-ux.md) | [Device checks](../android/tools/PERFORMANCE.md) |
 | Companion and server | [Collector rules](../extension-list/AGENTS.md), [Cloud Capture](agents/cloud-capture.md) | [Collector verification](../extension-list/README.md#verification), [local API](../server/lakomics-api/tools/PERFORMANCE.md) |
@@ -14,12 +14,12 @@ Start with [AGENTS.md](../AGENTS.md) for permissions and working rules. Choose t
 | Task | References |
 | --- | --- |
 | Shared UI and design review | [Graphite sidebar and control states](agents/graphite-workspace.md#left-sidebar-reference), [corners by role](agents/graphite-workspace.md#corners-by-role), [shared behavior](../DESIGN.md#12-foundation-pc-and-tablet), [PC interactions](agents/pc-design-reference.md) |
-| Home and saved images | [Calendar and date panel](../DESIGN.md#home-accepted-2026-10-02), [Slint Home](../_tools/app/scripts/perf/gallery/src/home.rs), [Tauri Home](../_tools/app/src/home/), [tablet Home](../_tools/app/mobile-client/Home.tsx) |
+| Home and saved images | [Calendar and date panel](../DESIGN.md#home-accepted-2026-10-02), [Slint Home](../desktop/src/home.rs), [Tauri Home](../_tools/app/src/home/), [tablet Home](../_tools/app/mobile-client/Home.tsx) |
 | Manga browser and bookmarks | [Sources and indexes](agents/manga-index-contract.md), [Somi state](agents/somi-state-contract.md), [Catalog operations](agents/catalog-troubleshooting.md) |
 | Browser capture, translation and picker | [Active Companion collector](../extension-list/README.md), [Cloud Capture](agents/cloud-capture.md) |
 | Cloud and domain authority | [Capture and sync](agents/cloud-capture.md), [authority product decisions](research/server-authority-v2-product-decisions-20260915.md), [ADR index](adr/README.md) |
 | Works and AV | [Product boundaries](agents/lakomics-works-handoff-v2.md), [presentation](agents/works-viewer-design.md), [server inbox](research/av-inbox-server-20261009.md), [person profiles](research/av-person-profile-edit-20261009.md) |
-| Archive (서고) | [Product scope](../README.md#archive-서고-pc-only), [Slint viewer](../_tools/app/scripts/perf/gallery/src/archive.rs), [Tauri viewer](../_tools/app/src/archive/), [native index](../_tools/app/src-tauri/crates/lakomics-archive/) |
+| Archive (서고) | [Product scope](../README.md#archive-서고-pc-only), [Slint viewer](../desktop/src/archive.rs), [Tauri viewer](../_tools/app/src/archive/), [native index](../_tools/app/src-tauri/crates/lakomics-archive/) |
 | Assets and characters | [Character folders, games and Extras](agents/character-folders.md), [PC design](agents/pc-design-reference.md), [quiet classification](research/character-classification-quiet-workflow-design-20260911.md), [mobile character contract](agents/mobile-character-contract.md) |
 | Notes and ledger | [Accepted design](../DESIGN.md#notes-and-ledger-accepted-2026-10-02), [retained ledger contract](research/budget-notes-design-20260925.md) |
 | Performance or recovery | [Measurement method](agents/implementation.md#performance-work), [catalog troubleshooting](agents/catalog-troubleshooting.md), [PC migration and recovery](operations/pc-migration.md) |
@@ -48,7 +48,7 @@ Follow [Windows](operations/windows-desktop.md), [Linux](operations/linux-deskto
 
 ### Specialist guides
 
-- For performance, match the target to the [Rust/Slint gallery](../_tools/app/scripts/perf/gallery/README.md#choose-a-focused-check), [Tauri and backend probes](../_tools/app/scripts/perf/README.md), [tablet measurements](../android/tools/PERFORMANCE.md) or [local API kit](../server/lakomics-api/tools/PERFORMANCE.md).
+- For performance, match the target to the [Rust/Slint gallery](../desktop/README.md#choose-a-focused-check), [Tauri and backend probes](../_tools/app/scripts/perf/README.md), [tablet measurements](../android/tools/PERFORMANCE.md) or [local API kit](../server/lakomics-api/tools/PERFORMANCE.md).
 - For character recognition, start with the [runtime](../_tools/app/character-runtime/README.md), [classifier](../_tools/app/character-runtime/CLASSIFIER.md) and [holdout](../_tools/app/character-runtime/HOLDOUT.md). [Natural-language search](../_tools/app/nl-search-runtime/README.md) is paused independently.
 - For server work, use [test setup](../server/lakomics-api/tests/README.md), the [offline Collection baseline](../server/lakomics-api/tools/COLLECTION_BASELINE.md), [tag search](../server/lakomics-api/ASSET_SEARCH.md) and [thumbnail upload](../server/lakomics-api/THUMBNAIL_UPLOAD.md). The [query plan audit](../server/lakomics-api/tools/QUERY_PLAN_AUDIT.md) records October 2026 results.
 - For Companion, check [browser actions](../extension-list/README.md#image-translation-and-browser-menus), [provider data flows](../PRIVACY.md#optional-providers) and the optional [local speech service](../_tools/asr/README.md).
@@ -57,7 +57,7 @@ Follow [Windows](operations/windows-desktop.md), [Linux](operations/linux-deskto
 
 | Record | What it establishes |
 | --- | --- |
-| [Windows pilot](roadmap/shared-native-ui.md#windows-pilot-results) | Native UI measurements and decisions under the recorded conditions. See the [gallery guide](../_tools/app/scripts/perf/gallery/README.md) for current commands. |
+| [Windows pilot](roadmap/shared-native-ui.md#windows-pilot-results) | Native UI measurements and decisions under the recorded conditions. See the [gallery guide](../desktop/README.md) for current commands. |
 | [PC and tablet comparison](agents/feature-parity.md#current-source-status) | Tauri and tablet observations at the cited revisions. Check Slint separately before deciding a feature is missing. |
 | [Product audit](research/lakomics-experience-audit-20261212.md) and [UX findings](research/lakomics-ui-ux-audit-20261212.md) | Findings from 2026-12-12. Use the [UX checklist](agents/ui-ux-audit.md) to inspect a current screen. |
 

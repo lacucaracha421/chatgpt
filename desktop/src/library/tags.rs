@@ -2,7 +2,7 @@
 use super::{gallery_eligibility, local_root, open, CATALOG_ERROR};
 use std::path::Path;
 
-pub const DICTIONARY: &str = include_str!("../../../../../src/autotags/dictionaryData.json");
+pub const DICTIONARY: &str = include_str!("../../../_tools/app/src/autotags/dictionaryData.json");
 
 #[derive(Clone)]
 pub struct Tag {

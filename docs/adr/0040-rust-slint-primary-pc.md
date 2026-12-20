@@ -4,12 +4,12 @@
 
 ## Decision
 
-Use the Rust/Slint [gallery-native app](../../_tools/app/scripts/perf/gallery/README.md) for new PC features, interaction design, performance work and ordinary PC builds. Its location under `scripts/perf` reflects its [pilot history](../roadmap/shared-native-ui.md).
+Use the Rust/Slint [gallery-native app](../../desktop/README.md) for new PC features, interaction design, performance work and ordinary PC builds. The package moved from its [pilot location](../roadmap/shared-native-ui.md) to `desktop/`.
 
 Keep the [Tauri desktop](../../_tools/app/README.md) for maintenance of existing features and compatibility. Scope Tauri UI changes to that client. Preserve the Rust services used by both clients, including the library interfaces in `src-tauri`. Follow the actual callers when assessing impact.
 
 ## Consequences
 
 - Keep the [Graphite](../agents/graphite-workspace.md) appearance and [shared behavior](../../DESIGN.md#12-foundation-pc-and-tablet) in the controls of each framework. The Android client and server authority decisions retain their existing scope.
-- Check the affected client on the target platform. The [gallery checks](../../_tools/app/scripts/perf/gallery/README.md#choose-a-focused-check) and [repository suites](../agents/implementation.md#project-health-commands) exercise different code. A Tauri feature list or test result cannot establish Slint coverage.
+- Check the affected client on the target platform. The [gallery checks](../../desktop/README.md#choose-a-focused-check) and [repository suites](../agents/implementation.md#project-health-commands) exercise different code. A Tauri feature list or test result cannot establish Slint coverage.
 - This decision sets product direction. Installation, release rollout, data migration and removal of an existing client remain separate actions. Historical measurements keep their original dates and conditions.

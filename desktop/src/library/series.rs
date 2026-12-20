@@ -67,7 +67,7 @@ const PENDING: &str = concat!(
     ", pending(id) AS MATERIALIZED (
     SELECT asset_id FROM character_tagger_pending WHERE series_id=?1
     UNION SELECT asset_id FROM (",
-    include_str!("../../../../../src-tauri/src/library/character_crossover_pending.sql"),
+    include_str!("../../../_tools/app/src-tauri/src/library/character_crossover_pending.sql"),
     ") WHERE series_id=?1)"
 );
 const NO_PENDING: &str = ", pending(id) AS (SELECT NULL WHERE FALSE)";

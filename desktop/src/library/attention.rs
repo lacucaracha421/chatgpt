@@ -14,7 +14,7 @@ const PAIRS: &str = concat!(
         UNION ALL
         SELECT target_id, asset_id, 1 FROM character_member_pending
         UNION ALL SELECT target_id, asset_id, 1 FROM (",
-    include_str!("../../../../../src-tauri/src/library/character_crossover_pending.sql"),
+    include_str!("../../../_tools/app/src-tauri/src/library/character_crossover_pending.sql"),
     ") ) GROUP BY target_id, asset_id"
 );
 

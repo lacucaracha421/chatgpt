@@ -17,7 +17,7 @@ pub fn tag_name(tag: &str) -> (String, bool) {
     static NAMES: OnceLock<Value> = OnceLock::new();
     let entry = &NAMES.get_or_init(|| {
         serde_json::from_str(include_str!(
-            "../../../../src/characters/taggerNamesKo.json"
+            "../../_tools/app/src/characters/taggerNamesKo.json"
         ))
         .unwrap_or_default()
     })[tag];
@@ -26,7 +26,7 @@ pub fn tag_name(tag: &str) -> (String, bool) {
     }
     static MODELS: OnceLock<Value> = OnceLock::new();
     let index = MODELS.get_or_init(|| {
-        serde_json::from_str(include_str!("../../../../src/characters/modelNamesKo.json"))
+        serde_json::from_str(include_str!("../../_tools/app/src/characters/modelNamesKo.json"))
             .unwrap_or_default()
     });
     if let Some(name) = index["names"][tag].as_str() {

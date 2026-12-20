@@ -7,7 +7,7 @@ import { isAbsolute, join } from "node:path";
 import { parseArgs, promisify } from "node:util";
 import { build, preview } from "vite";
 
-const root = "scripts/perf/gallery";
+const root = "../../desktop";
 const host = join(root, "target/release/gallery-trial.exe");
 if (!existsSync(host)) throw new Error("Build the Windows trial host first.");
 const { values: { fixture, report } } = parseArgs({

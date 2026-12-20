@@ -1,10 +1,10 @@
 # Windows desktop development
 
-For PC work, start with the [Rust/Slint gallery](../../_tools/app/scripts/perf/gallery/README.md). Before a build, follow [Desktop app](#desktop-app) below.
+For PC work, start with the [Rust/Slint gallery](../../desktop/README.md). Before a build, follow [Desktop app](#desktop-app) below.
 
 ## Checks from the repository root
 
-The following wrappers cover the Tauri workspace and repository suites. For `gallery-native`, use the [focused gallery checks](../../_tools/app/scripts/perf/gallery/README.md#choose-a-focused-check).
+The following wrappers cover the Tauri workspace and repository suites. For `gallery-native`, use the [focused gallery checks](../../desktop/README.md#choose-a-focused-check).
 
 Use PowerShell 7.2 or later (`pwsh`) for the scripts below. In the December 2026 Windows session, Git Bash failed during initialization and Windows PowerShell 5.1 could not authorize the script. PowerShell 7 ran the targeted Rust tests and Vitest workers ran normally. Preserve host security settings.
 
@@ -35,7 +35,7 @@ For a subset, run `./scripts/check-project.ps1 -Suite pc-tsc,tablet-tsc` inside 
 - Before a desktop build, close the running Lakomics app. If closing the window leaves it in the system tray, use the tray menu's **종료** action. Preserve unsaved work and allow saves to finish. If a background process remains after normal exit, verify its executable path, PID and start time, then terminate that Lakomics process without another prompt. Verify exit before building. Leave the app closed unless a launch is requested or needed for an authorized runtime check.
 ### Rust/Slint gallery
 
-Use PowerShell in `_tools/app/scripts/perf/gallery/`. Follow the [build and fixture instructions](../../_tools/app/scripts/perf/gallery/README.md#build-and-open-the-gallery) for `gallery-native.exe`. For numbered builds, follow the [component instructions](../../_tools/app/scripts/perf/gallery/AGENTS.md) and [release procedure](../../_tools/app/scripts/perf/gallery/README.md#numbered-windows-releases). Check the requested binary and any affected shortcut targets and arguments. A shortcut may select a different decoder or an older build.
+Run Cargo from `desktop/`. Follow the [component instructions](../../desktop/AGENTS.md) and [Windows release procedure](../../desktop/README.md#windows-releases). The local Windows install root is `V:\Lakomics`. The taskbar shortcut opens `V:\Lakomics\PC\gallery-native.exe` with the saved decoder, library and edit options. Preserve those arguments on updates. Use [generated media](../../desktop/README.md#build-and-open-the-gallery) for runtime checks. Keep the backup of the pre-migration build separate from normal release rotation.
 
 ### Tauri desktop
 

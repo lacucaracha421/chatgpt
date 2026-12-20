@@ -23,12 +23,12 @@ This is the shared entry point for Codex, Gemini and other hosts. Read the neare
 ## Repository map and compatibility
 
 - [Rust/Slint is the primary Lakomics PC app](docs/adr/0040-rust-slint-primary-pc.md). Use `gallery-native` for PC features, performance, builds and launches. Maintain the Tauri client for existing features and compatibility. Honor explicit client and platform requests. Keep shared Rust services available to both.
-- For the gallery, read its [component instructions](_tools/app/scripts/perf/gallery/AGENTS.md) and [guide](_tools/app/scripts/perf/gallery/README.md). When reproducing an issue in an existing installation, identify the running executable or shortcut target and launch arguments. Build numbers change. If the observed client conflicts with the request, resolve the mismatch before editing.
+- For the gallery, read its [component instructions](desktop/AGENTS.md) and [guide](desktop/README.md). When reproducing an issue in an existing installation, identify the running executable or shortcut target and launch arguments. Build numbers change. If the observed client conflicts with the request, resolve the mismatch before editing.
 - Canonical checkouts: `V:\chatgpt` (Windows, Dev Drive) and `/home/laku/chatgpt` (Linux). Verify the working directory before host-specific commands.
 
   | Component | Path |
   | --- | --- |
-  | PC default (Rust/Slint, separate Cargo package) | `_tools/app/scripts/perf/gallery/` |
+  | PC default (Rust/Slint, separate Cargo package) | `desktop/` |
   | Tauri and Android frontend package (npm) | `_tools/app/` |
   | Tauri desktop React | `_tools/app/src/` |
   | Shared Rust backend and Tauri host (Cargo workspace) | `_tools/app/src-tauri/` |
@@ -66,7 +66,7 @@ This is the shared entry point for Codex, Gemini and other hosts. Read the neare
 Start with the smallest relevant check and reuse valid results while inputs and conditions match.
 
 - For purely visual changes, inspect the rendering where practical and skip automated tests and production builds unless there is a credible compile or behavior risk.
-- For gallery-only changes, use the [focused gallery checks](_tools/app/scripts/perf/gallery/README.md#choose-a-focused-check). Repository wrappers omit `gallery-native`. When a shared backend change affects the gallery, include its check alongside the relevant workspace checks.
+- For gallery-only changes, use the [focused gallery checks](desktop/README.md#choose-a-focused-check). Repository wrappers omit `gallery-native`. When a shared backend change affects the gallery, include its check alongside the relevant workspace checks.
 - Use the [repository wrappers](docs/agents/implementation.md#project-health-commands) for targeted `src-tauri` tests and the full pre-commit check for code batches affecting shared code, other clients or services. Workers set `CARGO_TARGET_DIR` to the checkout's `_tools/app/src-tauri/target-worker`.
 - For React behavior run `npm test -- <desktop-test-path>` or `npm run mobile:test -- <tablet-test-path>` in `_tools/app/`. Add tests on request or for a [realistic regression gap](docs/agents/implementation.md#writing-tests).
 - For documentation changes, verify affected links, commands and product claims against current sources. Keep previously observed test, deployment and device results dated. Documentation work alone needs no app build.
@@ -82,7 +82,7 @@ Start with the smallest relevant check and reuse valid results while inputs and 
 - Format only task-changed files. For Rust, run `rustfmt` directly with the owning crate's edition and `--config skip_children=true` (including `lib.rs`, `main.rs`, `mod.rs`); if unsupported, stop rather than format more broadly.
 - Keep the target-file diff before formatting; afterward check status, diff statistics, and the target diff. Isolate formatter mistakes without reverting user work; prefer check-only formatting when appropriate.
 - Before a desktop build, close the running Lakomics app and verify that it has exited. The user authorizes this for future builds without a separate prompt. Try normal exit first, including the Windows [system tray](docs/operations/windows-desktop.md#desktop-app). If the window closes but the process remains, verify its executable path and process identity, then terminate that Lakomics process without asking again. Preserve unsaved work and let active saves finish.
-- For Rust/Slint, follow the [gallery build guide](_tools/app/scripts/perf/gallery/README.md#build-and-open-the-gallery). Verify the actual `gallery-native` binary in the requested output directory. For new Windows `target/matchN` releases, follow the [numbered release procedure](_tools/app/scripts/perf/gallery/README.md#numbered-windows-releases) and component instructions. The completion script updates shortcuts and retires eligible older builds. Respect existing permissions for those operations.
+- For Rust/Slint, work in `desktop/` and reuse its Cargo `target/`. Follow the [gallery build guide](desktop/README.md#build-and-open-the-gallery) and [Windows release procedure](desktop/README.md#windows-releases). Use a stable application directory outside the checkout. Do not create numbered build directories. Verify the installed binary and preserve shortcut arguments. A build alone does not authorize replacing an installation.
 - For Tauri only, run `npm run tauri -- dev` from `_tools/app/` for authorized development checks. Never launch `_tools/app/src-tauri/target/debug/lakomics(.exe)` directly. Use `target/release/lakomics(.exe)` only for standalone release verification.
 - Before claiming a running Tauri dev instance includes changes, verify its package directory and current Vite response or Rust rebuild/restart evidence. Served code alone does not prove an open window received HMR or that native interactions passed.
 

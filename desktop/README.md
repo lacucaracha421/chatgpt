@@ -1,9 +1,9 @@
 <a id="windows-gallery-trial"></a>
 # Lakomics PC gallery (Rust/Slint)
 
-This guide covers `gallery-native`, the default [PC development target](../../../../../AGENTS.md#repository-map-and-compatibility). The [Windows pilot results](../../../../../docs/roadmap/shared-native-ui.md#windows-pilot-results) describe earlier measurements. Follow the [component instructions](AGENTS.md) for numbered Windows releases.
+This guide covers `gallery-native`, the default [PC development target](../AGENTS.md#repository-map-and-compatibility). The [Windows pilot results](../docs/roadmap/shared-native-ui.md#windows-pilot-results) describe earlier measurements. Follow the [component instructions](AGENTS.md) for Windows releases.
 
-The gallery has its own Cargo package. The window starts at 1280 × 800 and can shrink to 960 × 600. Automated comparisons still use 1280 × 800. The gallery uses generated media by default. An explicit library path opens a read-only session by default. The optional `home-account` feature reuses the desktop backend for Home, Notes and Assets. Optional editors can write to the library. Follow the [data rules](../../../../../AGENTS.md#data-credentials-and-user-work).
+The gallery has its own Cargo package. The window starts at 1280 × 800 and can shrink to 960 × 600. Automated comparisons still use 1280 × 800. The gallery uses generated media by default. An explicit library path opens a read-only session by default. The optional `home-account` feature reuses the desktop backend for Home, Notes and Assets. Optional editors can write to the library. Follow the [data rules](../AGENTS.md#data-credentials-and-user-work).
 
 ## Choose a focused check
 
@@ -33,23 +33,43 @@ Set `LAKOMICS_CHECK_REVIEWS=1` for the Home classification path in
 pressing Enter to return to the updated list and returning to Home.
 The normal run covers the separate series entry and judgment history.
 
-## Numbered Windows releases
+## Windows releases
 
-After a successful build into `target/matchN`, finish the release from
-this directory with `./complete-match.ps1 -Number N`, replacing N with
-the new build number. The script carries over missing runtime files,
-runs the generated-media PC check and copies the launch shortcuts.
-Use `-Check desktop` for the desktop check or `-CheckDirectory <path>`
-to reuse a successful check of this binary. A failed check keeps the
-previous release in place.
+Use PowerShell 7.2 or later in `desktop/`. First close Lakomics, including
+the tray process, and verify exit. Build the native PC app in its reusable
+Cargo directory. A build leaves the installed copy unchanged.
 
-The script updates existing Lakomics PC taskbar shortcuts pointing to
-older numbered builds. It removes only older, inactive release folders
-with recognized contents. Plain Cargo builds do not perform cleanup.
+```powershell
+cargo build --release --locked --no-default-features --features home-account --bin gallery-native --target-dir target
+if ($LASTEXITCODE) { throw "Build failed" }
+```
+
+For an authorized local update, use the [installation root](../docs/operations/windows-desktop.md#desktop-app)
+for this machine. The script stages the release binary, FFmpeg, licenses and
+Python runtimes from `target/release`. It carries forward the trusted libmpv
+DLL, sample clips, window size and three shortcut variants from the installed
+copy. Supply `-BootstrapFrom <trusted-release-directory>` only on first install.
+
+```powershell
+./install-pc.ps1 -InstallRoot 'V:\Lakomics' -Check desktop
+```
+
+Use `-Check pc` for the broader input and playback check. The script runs the
+selected check on generated media before switching directories, verifies the
+installed executable against the build and keeps the last installation in
+`Previous`. The taskbar stays pointed at `PC/gallery-native.exe`. On first
+install, verify any external shortcuts separately and preserve their arguments.
+For rollback with the app closed, move the failed PC directory aside and
+rename Previous to PC. The shortcuts inside it target the fixed PC path.
+
+Only use `-RetirePrevious` when authorized to retire an existing managed
+Previous copy. Unknown files block retirement. Keep unrelated files, user
+data and backups outside these directories. A failed check leaves the current
+PC intact. Successful installation checks discard their temporary media and logs. Inspect the reported staging path before removing any failed run.
 
 ## Build and open the gallery
 
-From `_tools/app/scripts/perf/gallery` in PowerShell 7.2 or later, build the
+From `desktop` in PowerShell 7.2 or later, build the
 release binaries. Generate the fixture once in a new directory. It takes
 about 363 MiB for 1,008 originals and their thumbnails. On Windows, place the
 trusted `libmpv-2.dll` from the Lite Play release next to `gallery-native.exe`.
@@ -398,7 +418,7 @@ No changes are written to the collection.
 The manga toolbar offers 책장 for a row of spines, 모델링 for angled books
 that face forward on hover, and 평면 for flat front covers.
 The default 책장 view groups spines by work using the
-[desktop shelf layout](../../../src/collections/mangaShelfLayout.ts).
+[desktop shelf layout](../_tools/app/src/collections/mangaShelfLayout.ts).
 Long runs continue on the next board. The first available edition appears
 on the shelf. When ownership is recorded, unowned volumes are dimmed.
 Use 보기 to change book size. Click a spine to pull out the front cover,
@@ -416,7 +436,7 @@ side and back scans independently. It never downloads scans. When artwork
 moves between works, its original storage folder is eligible only if the
 old collection no longer exists and the filename matches the linked ID.
 
-The [desktop dimensions](../../../src/collections/mangaDimensions.ts)
+The [desktop dimensions](../_tools/app/src/collections/mangaDimensions.ts)
 provide the default 14 mm spine at 182 mm height. The viewer uses the
 scan aspect ratio when available. The paper block, fore-edge and cover
 follow the [bookbinding diagram](https://taiyoushuppan.co.jp/doujin/howto/vocabularybui1.php).
@@ -443,7 +463,7 @@ uses local files and never saves the generated jacket to the library.
 ### Fallback spine references
 
 A readable local spine scan takes priority. The fallback uses the
-[original desktop marks](../../../src/collections/case/marks/) on both the
+[original desktop marks](../_tools/app/src/collections/case/marks/) on both the
 shelf and the rotating model. The following photographs informed the layout.
 
 - [Switch](https://media.karousell.com/media/photos/products/2026/3/28/used_nintendo_switch_games_28__1774656514_64350ab2_progressive.jpg)
@@ -606,10 +626,13 @@ This action does not copy files, import assets or change the catalog.
 ## Shared Lite engines
 
 The source of truth for both consumers is `crates/lite-image` and
-`crates/lite-player` here. The separate Lite Suite checkout uses local
+`crates/lite-player` here. The Vite comparison scripts stay under `_tools/app/scripts/perf/gallery/`
+to use the existing frontend package. The separate Lite Suite checkout uses local
 directory junctions at the corresponding `crates` paths. To reconnect
 after moving checkouts, set `$gallery` to this directory and run the
-following from the Lite Suite workspace for missing links only.
+following from the Lite Suite workspace for missing links only. Existing
+Windows setups may use a local compatibility junction at the former
+`_tools/app/scripts/perf/gallery/crates` pointing to `desktop/crates`.
 
 ```powershell
 foreach ($name in 'lite-image', 'lite-player') {
@@ -634,7 +657,7 @@ requests D3D11VA copy mode for HEVC, VP9 and AV1. H.264 stays on the CPU
 for faster opening. On the test PC, optional NVDEC copy mode opened 4K
 HEVC sooner and left a smaller working set just after closing, but it
 required more committed memory during playback. See the
-[measurements](../../../../../docs/roadmap/shared-native-ui.md#4k-hevc-playback-on-windows).
+[measurements](../docs/roadmap/shared-native-ui.md#4k-hevc-playback-on-windows).
 
 A software worker with one pending frame handles unsupported renderers.
 Windows can reclaim unused heap pages after 300 ms without another open.
@@ -947,7 +970,7 @@ to another window or minimizing pauses the clip until playback is requested.
 Run the focused check from the trial directory after closing the interactive window.
 
 ```powershell
-$pc = Join-Path (Resolve-Path target).Path ("pc-check-" + [guid]::NewGuid().ToString("N"))
+$pc = Join-Path ([IO.Path]::GetTempPath()) ("pc-check-" + [guid]::NewGuid().ToString("N"))
 & .\target\release\gallery-native.exe --pc-check $pc | Out-Host
 if ($LASTEXITCODE -or !(Test-Path "$pc/complete.txt")) { throw "PC check incomplete" }
 Get-ChildItem $pc
@@ -982,7 +1005,7 @@ and keeps both from the video review screen.
 Use a new directory for the generated screenshots and temporary size file.
 
 ```powershell
-$desktop = Join-Path (Resolve-Path target).Path ("desktop-" + [guid]::NewGuid().ToString("N"))
+$desktop = Join-Path ([IO.Path]::GetTempPath()) ("desktop-" + [guid]::NewGuid().ToString("N"))
 & .\target\release\gallery-native.exe --desktop-check $desktop | Out-Host
 if ($LASTEXITCODE -or !(Test-Path "$desktop/complete.txt")) { throw "Desktop check incomplete" }
 ```
@@ -1015,7 +1038,7 @@ It checks the model on the first restored render and then saves snapshots.
 ```powershell
 & .\target\release\gallery-native.exe --audio-check | Out-Host
 if ($LASTEXITCODE) { throw "Audio check failed" }
-$restore = Join-Path (Resolve-Path target).Path ("restore-" + [guid]::NewGuid().ToString("N"))
+$restore = Join-Path ([IO.Path]::GetTempPath()) ("restore-" + [guid]::NewGuid().ToString("N"))
 & .\target\release\gallery-native.exe --resume-check $restore | Out-Host
 if ($LASTEXITCODE -or !(Test-Path "$restore/complete.txt")) { throw "Restore check incomplete" }
 ```
@@ -1026,7 +1049,7 @@ Run the native trial with a fresh directory. It creates a local catalog
 with 40 batches of generated thumbnails and makes three passes.
 
 ```powershell
-$out = Join-Path (Resolve-Path target).Path ("scroll-" + [guid]::NewGuid().ToString("N"))
+$out = Join-Path ([IO.Path]::GetTempPath()) ("scroll-" + [guid]::NewGuid().ToString("N"))
 & .\target\release\gallery-native.exe --scroll-bench $out | Out-Host
 if ($LASTEXITCODE) { throw "Scroll benchmark failed" }
 ```
@@ -1047,7 +1070,7 @@ in front. It checks the executable and window ownership, and saves only
 timestamps, step numbers and process identifiers. Keep the trial unobscured.
 
 ```powershell
-$out = Join-Path (Resolve-Path target).Path ("steps-" + [guid]::NewGuid().ToString("N"))
+$out = Join-Path ([IO.Path]::GetTempPath()) ("steps-" + [guid]::NewGuid().ToString("N"))
 pwsh -NoProfile -File .\observe.ps1 -Fixture $fixture -Output $out
 if ($LASTEXITCODE) { throw "Step observation failed" }
 ```
@@ -1070,7 +1093,7 @@ with the normal frontend dependencies available in `_tools/app`. Keep the test
 window visible and avoid other input. The reference run used 150% display scaling.
 
 ```powershell
-$out = Join-Path (Resolve-Path target).Path ("windows-" + [guid]::NewGuid().ToString("N"))
+$out = Join-Path ([IO.Path]::GetTempPath()) ("windows-" + [guid]::NewGuid().ToString("N"))
 pwsh -NoProfile -File .\measure.ps1 -Fixture $fixture -Output $out -Order native-first
 if ($LASTEXITCODE) { throw "Measurement failed" }
 Get-Content (Join-Path $out 'summary.json')
@@ -1099,12 +1122,12 @@ Get-Content (Join-Path $out 'summary.json')
 
 ## Inspect the native view
 
-From the trial directory, run the shorter input check separately to avoid
+From the desktop directory, run the shorter input check separately to avoid
 including screenshot allocations in the memory comparison. It uses the same
 automatic fixture lookup as a direct launch and exercises zoom and drag.
 
 ```powershell
-$shots = Join-Path (Resolve-Path target).Path ("native-shots-" + [guid]::NewGuid().ToString("N"))
+$shots = Join-Path ([IO.Path]::GetTempPath()) ("native-shots-" + [guid]::NewGuid().ToString("N"))
 & .\target\release\gallery-native.exe --check $shots | Out-Host
 if ($LASTEXITCODE) { throw "Native trial failed" }
 Get-ChildItem $shots
