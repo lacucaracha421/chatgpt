@@ -77,6 +77,7 @@ pub(super) async fn work_editor_check(app: &Trial, folder: &std::path::Path) {
         app.get_work_info().id == id.as_str()
     })
     .await;
+    capture(app, &folder.join("work-overview.jpg"));
     act("inspect", "books");
     wait_for(app, "manga ownership", || !ui.get_busy()).await;
     assert_eq!(ui.get_page(), "books", "{}", ui.get_notice());
@@ -109,6 +110,12 @@ pub(super) async fn work_editor_check(app: &Trial, folder: &std::path::Path) {
     );
     capture(app, &folder.join("work-books.jpg"));
     act("tab", "more");
+    capture(app, &folder.join("work-manage.jpg"));
+    act("pick", "trash");
+    assert_eq!(ui.get_page(), "trash");
+    capture(app, &folder.join("work-trash.jpg"));
+    act("back", "");
+    assert_eq!(ui.get_page(), "more");
     act("pick", "scan");
     wait_for(app, "no ISBN", || ui.get_scan_status().is_empty()).await;
     assert!(ui.get_notice().contains("ISBN"), "{}", ui.get_notice());
@@ -188,7 +195,33 @@ pub(super) async fn work_editor_check(app: &Trial, folder: &std::path::Path) {
     assert!(!ui.get_opened());
     app.invoke_navigate_back();
     assert!(!app.get_work_dialog());
-    println!("Collection create, edit, connection picker and membership round trip passed");
+    use slint::platform::PointerEventButton::{Left, Right};
+    let category = app.get_work_category();
+    app.invoke_show_works();
+    app.invoke_choose_works(1, false);
+    wait_for(app, "editable bookcase", || {
+        app.get_book_runs().iter().any(|r| r.tiles.row_count() > 0)
+    })
+    .await;
+    let x = app.get_sidebar_width() + 32.;
+    let target = app.get_work_rows().row_data(0).unwrap().id;
+    crate::desktop_check::click(app, x, 160., Right);
+    assert!(app.get_work_menu());
+    capture(app, &folder.join("work-context.jpg"));
+    crate::desktop_check::click(app, x + 65., 361., Left);
+    wait_for(app, "context edit", || ui.get_opened() && !ui.get_busy()).await;
+    assert!(ui.get_docked() && !app.get_work_menu());
+    assert_eq!(ui.get_page(), "info");
+    assert_eq!(app.get_work_info().id, target);
+    capture(app, &folder.join("work-context-edit.jpg"));
+    act("close", "");
+    app.invoke_navigate_back();
+    app.invoke_choose_works(category, false);
+    app.invoke_navigate_back();
+    assert!(!app.get_works_open());
+    println!(
+        "Collection create, edit, context menu, connection picker and membership round trip passed"
+    );
 }
 
 #[cfg(windows)]

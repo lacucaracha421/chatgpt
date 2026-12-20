@@ -4,7 +4,7 @@ import { BookRun, VolumeTile, MangaRows } from "book_shelf.slint";
 import { Graphite, SegmentTrack } from "graphite.slint";
 import { Action, ScrollRail } from "controls.slint";
 
-export struct WorkTile { title: string, kind: string, subtitle: string, cover: image, spine: image, projected: image, straight: image, nintendo: bool }
+export struct WorkTile { id:string, title: string, kind: string, subtitle: string, cover: image, spine: image, projected: image, straight: image, nintendo: bool }
 enum ShelfMode { flat, model, books }
 struct ShelfView { mode: ShelfMode, density: int }
 
@@ -94,6 +94,22 @@ component ShelfHeading inherits Rectangle {
     Text { x: title.width + 8px; text: root.count; font-size: Graphite.meta; color: Graphite.muted; vertical-alignment: center; }
 }
 
+component WorkCommand inherits Action {
+    in property <string> glyph;
+    height: 34px;
+    icon-only: true;
+    Path {
+        x:12px; y:9px; width:16px; height:16px; viewbox-width:16; viewbox-height:16;
+        stroke:root.destructive ? Graphite.danger : Graphite.muted; stroke-width:1.4px; fill:transparent;
+        commands:root.glyph;
+    }
+    Text {
+        x:40px; width:parent.width - 52px; height:parent.height;
+        vertical-alignment:center; color:root.destructive ? Graphite.danger : Graphite.ink;
+        font-size:Graphite.body; text:root.label;
+    }
+}
+
 export component WorkShelf inherits Rectangle {
     progress := BusyDelay { active: root.loading; }
     in property <[BookRun]> book-runs;
@@ -115,6 +131,35 @@ export component WorkShelf inherits Rectangle {
     in property <int> nintendo-count;
     in property <bool> alphabetic;
     out property <bool> menu-open;
+    in property <bool> links-enabled;
+    callback command-for(int,string,int);
+    private property <int> target-index:-1;
+    private property <int> target-volume;
+    private property <string> target-id;
+    private property <string> target-title;
+    private property <length> menu-x;
+    private property <length> menu-y;
+    out property <bool> context-open: target-index>=0;
+    function context(i:int,v:int,px:length,py:length) {
+        if !ready || i<0 || i>=rows.length {return;}
+        menu-open=false;
+        cursor=i;
+        target-id=rows[i].id;
+        target-title=rows[i].title;
+        target-index=i;
+        target-volume=v;
+        menu-x=px - self.absolute-position.x;
+        menu-y=py - self.absolute-position.y;
+        stow();
+    }
+    function command(action:string) {
+        let i=target-index;
+        target-index=-1;
+        if ready && i>=0 && i<rows.length && rows[i].id==target-id {
+            command-for(i,action,target-volume);
+        }
+    }
+    changed loading => {if loading {close-menu();}}
     private property <ShelfView> manga: {mode: ShelfMode.books, density: 8};
     private property <ShelfView> games: {mode: ShelfMode.model, density: 8};
     private property <ShelfView> films: {mode: ShelfMode.flat, density: 8};
@@ -199,6 +244,7 @@ export component WorkShelf inherits Rectangle {
     changed visible => { if !self.visible { close-menu(); } }
     changed offset => { stow(); }
     public function close-menu() -> bool {
+        if context-open {target-index=-1;return true;}
         if !menu-open { if pulled >= 0 {stow();return true;} return false; }
         menu-open = false;
         return true;
@@ -242,6 +288,7 @@ export component WorkShelf inherits Rectangle {
         }
     }
     public function reset() {
+        target-index=-1;
         stow();
         restore-book = -1;
         cursor = -1;
@@ -264,7 +311,7 @@ export component WorkShelf inherits Rectangle {
     }
     public function key(text: string) -> EventResult {
         if text == Key.F8 { privacy(); return accept; }
-        if menu-open {
+        if menu-open || context-open {
             if text == Key.Escape { close-menu(); }
             if text == Key.Tab { return reject; }
             return accept;
@@ -403,6 +450,7 @@ export component WorkShelf inherits Rectangle {
             if root.bookcase: MangaRows {
                 runs: root.book-runs; offset: root.offset; stride: root.stride; lines: root.book-lines;
                 book-height: root.book-height; cursor: root.cursor; reduced-motion: root.reduced-motion;
+                context(i,v,px,py)=>{root.context(i,v,px,py);}
                 selected: root.pulled; volume: root.volume; preview: root.preview;
                 pull(index,volume) => {
                     root.cursor = index; root.pulled = index; root.volume = volume;
@@ -453,6 +501,9 @@ export component WorkShelf inherits Rectangle {
                     accessible-label: parent.item.kind + " " + parent.item.title + " " + parent.item.subtitle;
                     accessible-item-selectable: true; accessible-item-selected: root.cursor == parent.index;
                     accessible-action-default => { root.activate(parent.index); }
+                    pointer-event(e)=>{if e.kind==PointerEventKind.down && e.button==PointerEventButton.right {
+                        root.context(parent.index,0,self.absolute-position.x + self.mouse-x,self.absolute-position.y + self.mouse-y);
+                    }}
                     clicked => { root.activate(parent.index); }
                 }
             }
@@ -463,6 +514,39 @@ export component WorkShelf inherits Rectangle {
             hint:min(root.first + 1,root.total) + " / " + root.total;
             jump(y)=>{root.scroll-to(y);}
             wheel(delta)=>{root.scroll-to(root.offset + delta);}
+        }
+    }
+    if root.context-open: Rectangle {
+        TouchArea {
+            clicked=>{root.close-menu();}
+            pointer-event(e)=>{if e.button==PointerEventButton.right && e.kind==PointerEventKind.down {root.close-menu();}}
+            scroll-event(e)=>{root.close-menu();return accept;}
+        }
+        panel := Rectangle {
+            x:clamp(root.menu-x,8px,root.width - self.width - 8px);
+            y:clamp(root.menu-y,8px,root.height - self.height - 8px);
+            width:236px; height:commands.preferred-height + 14px;
+            background:Graphite.raised; border-radius:Graphite.dialog-radius;
+            border-width:1px; border-color:Graphite.border-hover;
+            drop-shadow-blur:16px; drop-shadow-offset-y:4px; drop-shadow-color:#0006;
+            commands := VerticalLayout {
+                x:7px; y:7px; width:parent.width - 14px; height:self.preferred-height;
+                Text {
+                    height:30px; text:"  " + root.target-title; overflow:elide;
+                    color:Graphite.muted; font-size:Graphite.label; vertical-alignment:center;
+                }
+                WorkCommand {label:"작품 열기"; glyph:"M6 3H2V14H13V10 M8 2H14V8 M14 2L6 10";trigger=>{root.command("view");}}
+                if root.editable && root.links-enabled: WorkCommand {label:"에셋";glyph:"M2 2H14V14H2Z M2 11L6 7L9 10L11 8L14 11 M10 5H12";trigger=>{root.command("assets");}}
+                if root.editable && root.links-enabled && root.category!=4: WorkCommand {label:"캐릭터";glyph:"M11 5A3 3 0 1 0 5 5A3 3 0 1 0 11 5 M2 14Q2 10 8 10Q14 10 14 14";trigger=>{root.command("favorites");}}
+                if root.editable && root.category==1: WorkCommand {label:"소장·발매";glyph:"M1 3Q4 1 8 3Q12 1 15 3V14Q12 12 8 14Q4 12 1 14Z M8 3V14";trigger=>{root.command("books");}}
+                if root.editable: Rectangle {height:11px;Rectangle{height:1px;background:Graphite.strong;}}
+                if root.editable: WorkCommand {label:"편집";glyph:"M2 14L3 10L11 2L14 5L6 13Z M9 4L12 7";trigger=>{root.command("info");}}
+                if root.editable: WorkCommand {label:root.category==4 ? "전시" : "표지·전시";glyph:"M1 2H15V12H1Z M8 12V15 M4 15H12 M4 9L7 6L10 9";trigger=>{root.command("presentation");}}
+                if root.editable && root.category!=4: WorkCommand {label:"외부 연동";glyph:"M6 5L8 3Q12 -1 15 4Q16 6 11 10 M10 11L8 13Q4 17 1 12Q0 10 5 6 M5 11L11 5";trigger=>{root.command("provider");}}
+                if root.editable: WorkCommand {label:"관리";glyph:"M1 5H5 M8 5H15 M1 11H9 M12 11H15 M5 3H8V7H5Z M9 9H12V13H9Z";trigger=>{root.command("more");}}
+                if root.editable: Rectangle {height:11px;Rectangle{height:1px;background:Graphite.strong;}}
+                if root.editable: WorkCommand {label:"휴지통으로";destructive:true;glyph:"M1 4H15 M6 4V2H10V4 M3 4L4 14H12L13 4 M6 6V12 M10 6V12";trigger=>{root.command("trash");}}
+            }
         }
     }
     if root.menu-open: Rectangle {

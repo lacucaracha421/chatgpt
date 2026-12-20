@@ -20,6 +20,7 @@ export component MangaRows inherits Rectangle {
     private property <length> pop-x;
     private property <length> pop-y;
     callback pull(int,int);
+    callback context(int,int,length,length);
     callback pick(int,int);
     private property <int> first-line: max(0,floor(offset/stride));
     private property <int> boards: max(0,min(lines - first-line,ceil(self.height/stride) + 1));
@@ -50,6 +51,9 @@ export component MangaRows inherits Rectangle {
                 width: parent.width+1px; mouse-cursor: pointer;
                 accessible-role: button; accessible-label: r.caption + " " + (book.number == "" ? "표지" : book.number + "권");
                 accessible-item-selectable: true; accessible-item-selected: parent.chosen;
+                pointer-event(e)=>{if e.kind==PointerEventKind.down && e.button==PointerEventButton.right {
+                    root.context(r.work,r.first+i,self.absolute-position.x + self.mouse-x,self.absolute-position.y + self.mouse-y);
+                }}
                 clicked => {
                     if parent.chosen {root.pick(r.work,r.first+i);return;}
                     root.pop-x = 24px + r.left*1px + parent.x + parent.width/2;
@@ -67,6 +71,9 @@ export component MangaRows inherits Rectangle {
         title-hit := TouchArea {
             y: parent.height + 6px; height: 34px; mouse-cursor: pointer;
             accessible-role: button; accessible-label: r.caption;
+            pointer-event(e)=>{if e.kind==PointerEventKind.down && e.button==PointerEventButton.right {
+                    root.context(r.work,r.first,self.absolute-position.x + self.mouse-x,self.absolute-position.y + self.mouse-y);
+                }}
             clicked => {root.pick(r.work,r.first);}
         }
     }
@@ -84,7 +91,10 @@ export component MangaRows inherits Rectangle {
             y: 30px; height: root.book-height + 4px; background: Graphite.surface;
             if parent.tile.art.width > 0: Image { source: root.preview[0].art; image-fit: contain; width: parent.width; height: parent.height; }
         }
-        TouchArea {mouse-cursor: pointer; accessible-role: button; accessible-label: "꺼낸 책 크게 보기"; clicked => { root.pick(root.selected,root.volume); }}
+        TouchArea {mouse-cursor: pointer; accessible-role: button; accessible-label: "꺼낸 책 크게 보기"; pointer-event(e)=>{if e.kind==PointerEventKind.down && e.button==PointerEventButton.right {
+                    root.context(root.selected,root.volume,self.absolute-position.x + self.mouse-x,self.absolute-position.y + self.mouse-y);
+                }}
+clicked => { root.pick(root.selected,root.volume); }}
     }
 }
 

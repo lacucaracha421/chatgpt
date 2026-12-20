@@ -80,6 +80,7 @@ struct State {
     links: links::Links,
     books: books::Books,
     landing: String,
+    trash_only: bool,
 }
 impl State {
     fn id(&self) -> &str {
@@ -90,6 +91,7 @@ impl State {
     }
     fn nav(&mut self, ui: &WorkEdit, tab: &str) {
         self.tab = tab.into();
+        ui.set_active_tab(tab.into());
         if self.settings {
             ui.set_title("컬렉션 외부 서비스".into());
             ui.set_tabs(model(vec![WorkEntry {
@@ -118,15 +120,14 @@ impl State {
                 tabs.push(("favorites", "캐릭터"));
             }
         }
-        tabs.push(("more", "더보기"));
-        if !ui.get_docked() && matches!(tab, "presentation" | "provider" | "keys") {
+        if !ui.get_docked() {
             if !self.id().is_empty() {
                 tabs.push(("presentation", "표지·전시"));
                 if self.kind() != "av" {
                     tabs.push(("provider", "외부 연동"));
                 }
             }
-            tabs.push(("keys", "API 설정"));
+            tabs.push(("more", "관리"));
         }
         ui.set_tabs(model(
             tabs.into_iter()
@@ -307,6 +308,13 @@ impl State {
         }
         if op == "close"
             || op == "privacy"
+            || op == "back" && self.trash_only
+            || op == "back"
+                && ui.get_docked()
+                && matches!(
+                    page.as_str(),
+                    "books" | "assets" | "favorites" | "presentation" | "connections" | "more"
+                )
             || op == "back" && self.settings && page == "keys"
             || op == "back" && matches!(page.as_str(), "new" | "info" | "asset-picker" | "loading")
         {
@@ -332,10 +340,18 @@ impl State {
             }
             return Ok(None);
         }
-        if matches!(op, "new" | "open" | "asset" | "settings" | "inspect") {
+        if matches!(
+            op,
+            "new" | "open" | "asset" | "settings" | "inspect" | "trash"
+        ) {
             *self = Self::default();
             self.safe = app.get_safe_only();
             ui.set_docked(op == "inspect");
+            ui.set_active_tab(if op == "inspect" {
+                arg.into()
+            } else {
+                "".into()
+            });
             ui.set_opened(true);
             show(&ui, "loading", "작품 정보", "", vec![]);
             if op == "settings" {
@@ -346,7 +362,12 @@ impl State {
             if op == "asset" {
                 return self.asset_picker(&ui, arg);
             }
-            if op == "open" || op == "inspect" {
+            if matches!(op, "open" | "inspect" | "trash") {
+                if op == "trash" {
+                    ui.set_page("trash-loading".into());
+                    self.trash_only = true;
+                    self.landing = "trash".into();
+                }
                 let id = if op == "inspect" {
                     let info = app.get_work_info();
                     if let Some(t) = app
@@ -396,11 +417,15 @@ impl State {
             self.draft(&ui);
             return Ok(None);
         }
+        if page == "trash" && op == "submit" {
+            return call("trash", json!({"name":self.work["name"]}));
+        }
         if op == "tab" || op == "back" {
             let target = if op == "back" {
                 match page.as_str() {
                     "search" | "preview" | "key" | "remove-key" | "profile"
                     | "character-picker" | "art" => self.tab.clone(),
+                    "trash" | "keys" => "more".into(),
                     "range" | "volume-list" | "book-detail" => "books".into(),
                     _ => "info".into(),
                 }
@@ -457,29 +482,30 @@ impl State {
         match target {
             "info" => self.info(ui),
             "presentation" => self.presentation(ui),
+            "trash" => show(ui, "trash", "휴지통", "", vec![]),
             "more" => {
                 let mut rows = Vec::new();
-                if !self.id().is_empty() {
-                    rows.push(row("presentation", "표지·전시", "대표 이미지와 전시 설정"));
-                    if self.kind() != "av" {
-                        rows.push(row("provider", "외부 연동", "작품 연결과 새로고침"));
-                    }
-                    if self.kind() == "manga" {
-                        rows.push(row(
-                            "range",
-                            "권 범위와 번호",
-                            "수록 범위 · 부별 번호 · 연결 안내",
-                        ));
-                        rows.push(row("scan", "책등·뒤표지 수집", "알라딘 · YES24"));
-                        rows.push(row(
-                            "book-import",
-                            "로컬 권별 표지 가져오기",
-                            "작품 폴더와 MangaDex 권 목록 확인",
-                        ));
-                    }
+                if self.kind() == "manga" && !self.id().is_empty() {
+                    rows.push(row("section", "권 관리", ""));
+                    rows.push(row(
+                        "range",
+                        "권 범위와 번호",
+                        "수록 범위 · 부별 번호 · 연결 안내",
+                    ));
+                    rows.push(row("scan", "책등·뒤표지 수집", "알라딘 · YES24"));
+                    rows.push(row(
+                        "book-import",
+                        "로컬 권별 표지 가져오기",
+                        "작품 폴더와 MangaDex 권 목록 확인",
+                    ));
                 }
+                rows.push(row("section", "외부 서비스", ""));
                 rows.push(row("keys", "API 설정", "서비스별 인증 정보"));
-                show(ui, "more", "더보기", "", rows);
+                if !self.id().is_empty() {
+                    rows.push(row("section", "작품 관리", ""));
+                    rows.push(row("trash", "휴지통으로", "원본 이미지와 영상 유지"));
+                }
+                show(ui, "more", "관리", "", rows);
             }
             "books" | "range" => {
                 self.nav(ui, "books");
@@ -606,6 +632,12 @@ impl Session {
                 let ui = app.global::<WorkEdit>();
                 ui.set_busy(false);
                 if !ui.get_opened() || app.get_private_mode() {
+                    return;
+                }
+                if op == "trash" && res.is_ok() {
+                    // Clear editor state without reopening the removed work.
+                    let _ = session.state.borrow_mut().action(&app, "privacy", "");
+                    app.invoke_work_trashed();
                     return;
                 }
                 let next = res.and_then(|v| session.state.borrow_mut().result(&ui, op, v));

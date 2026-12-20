@@ -609,6 +609,7 @@ impl State {
                 }
                 let w = &self.works[*i];
                 WorkTile {
+                    id: w.id.as_str().into(),
                     title: w.title.as_str().into(),
                     kind: w.kind.as_str().into(),
                     subtitle: w.subtitle.as_str().into(),

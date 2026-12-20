@@ -226,7 +226,9 @@ export component Trial inherits Window {
     out property <int> work-index: -1;
     out property <int> work-category: 2;
     out property <bool> work-grouped: shelf.grouped;
-    out property <bool> work-menu: shelf.menu-open;
+    out property <bool> work-menu: shelf.menu-open || shelf.context-open;
+    private property <length> work-panel-width: WorkEdit.available && allow-asset-edit
+        ? clamp(root.width * 0.31,392px,464px) : clamp(root.width * 0.235,280px,360px);
     out property <float> work-angle: work-view.angle;
     out property <float> work-zoom: work-view.magnification;
     out property <bool> work-focus: work-view.focused;
@@ -2433,6 +2435,15 @@ export component Trial inherits Window {
         dismiss => {root.navigate-back();}
     }
     shelf := WorkShelf {
+        links-enabled:!root.safe-only;
+        command-for(i,action,v)=>{
+            if action=="trash" {WorkEdit.act("trash",root.work-rows[i].id);return;}
+            root.chosen-volume=v;
+            root.show-work(i,"");
+            if action!="view" && root.work-dialog && root.work-info.id==root.work-rows[i].id {
+                WorkEdit.act("inspect",action);
+            }
+        }
         editable: WorkEdit.available && root.allow-asset-edit && !root.private-mode;
         add => {WorkEdit.act("new",root.work-category==1 ? "manga" : root.work-category==2 ? "game" : "movie");}
         visible: root.works-open && !root.private-mode;
@@ -2576,6 +2587,7 @@ export component Trial inherits Window {
         dismiss => {root.navigate-back();}
     }
     work-view := WorkDetails {
+        dock:root.work-panel-width;
         editable: WorkEdit.available && root.allow-asset-edit && !root.private-mode;
         edit-dock: WorkEdit.opened && WorkEdit.docked;
         links-enabled: !root.safe-only;
@@ -2603,6 +2615,12 @@ export component Trial inherits Window {
                 root.show-work(target,"");
             }
         }
+    }
+    public function work-trashed() {
+        close-work();
+        if works-open && !private-mode {read-works();}
+        if facts-index>=0 && !private-mode {read-facts(facts-index);}
+        keys.focus();
     }
     public function work-edit-finished(id:string,assets:bool) {
         keys.focus();
@@ -2697,6 +2715,9 @@ export component Trial inherits Window {
         minimize=>{root.minimized=true;} maximize=>{root.maximized=!root.maximized;} quit=>{root.close();}
     }
     WorkEditor {
+        panel-width:root.work-panel-width;
+        manga:root.work-info.kind=="만화";av:root.work-info.kind=="AV";
+        links:!root.safe-only;
         visible: WorkEdit.opened && !root.private-mode;
         frame:root.video-frame; video-error:root.video-error; paused <=> root.paused;
         has-sound:root.has-sound;sound <=> root.sound-on;

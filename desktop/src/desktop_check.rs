@@ -418,6 +418,11 @@ pub fn run(app: &Trial, folder: PathBuf) {
         })
         .await;
         let edge = app.get_sidebar_width();
+        click(app, edge + 32., 160., Right);
+        assert!(app.get_work_menu());
+        capture(app, &folder.join("manga-context.jpg"));
+        key(Key::Escape);
+        assert!(!app.get_work_menu());
         click(app, edge + 32., 160., Left);
         wait("pull volume", || {
             app.get_book_preview()

@@ -1,3 +1,4 @@
+import { WorkNavigation } from "work_navigation.slint";
 import { Av, CastLine } from "performers.slint";
 import { VolumeTile, VolumeStrip } from "book_shelf.slint";
 import { Graphite, SegmentTrack } from "graphite.slint";
@@ -147,7 +148,7 @@ export component WorkDetails inherits Rectangle {
     private property <length> span-y: max(0px, expanded-art.height - self.height) / 2;
     accessible-role: groupbox;
     accessible-label: info.title + " 작품 정보";
-    private property <length> dock: edit-dock ? clamp(root.width * 0.36,424px,532px) : clamp(root.width * 0.235, 280px, 360px);
+    in property <length> dock;
     private property <length> inset: clamp(root.width * 0.02, 18px, 30px);
     background: Graphite.bg;
 
@@ -239,20 +240,14 @@ export component WorkDetails inherits Rectangle {
                 trigger => {root.dismiss();} shortcut(e) => {root.key(e.text)}
             }
             Text {
-                x: 56px; y: root.packaged ? 17px : 7px; height: 21px; width: parent.width - (root.book ? 576px : 516px) - (root.editable ? 84px : 0px);
+                x: 56px; y: root.packaged ? 17px : 7px; height: 21px; width: parent.width - (root.book ? 576px : 516px);
                 text: root.info.title; font-weight: 600; color: Graphite.ink; font-size: Graphite.body;
                 vertical-alignment: center; overflow: elide;
             }
             if !root.packaged: Text {
-                x: 56px; y: 29px; height: 18px; width: parent.width - (root.book ? 576px : 516px) - (root.editable ? 84px : 0px);
+                x: 56px; y: 29px; height: 18px; width: parent.width - (root.book ? 576px : 516px);
                 text: root.info.subtitle != "" ? root.info.subtitle : root.info.kind;
                 color: Graphite.muted; font-size: Graphite.meta; vertical-alignment: center; overflow: elide;
-            }
-            if root.editable: Action {
-                x: parent.width - (root.book ? 582px : 484px); width: 80px; height: Graphite.row-height;
-                label: "더보기"; enabled: root.info.id != "";
-                icon: "M2 8h2 M7 8h2 M12 8h2";
-                trigger => { root.edit("more"); }
             }
             if root.book: Action {
                 x: parent.width - 498px; width: 94px; height: Graphite.row-height;
@@ -469,9 +464,15 @@ export component WorkDetails inherits Rectangle {
                 trigger => {root.shelf-open = !root.shelf-open;} shortcut(e) => {root.key(e.text)}
             }
         }
+        if root.editable && root.info-open && !root.focused && !root.edit-dock: WorkNavigation {
+            x:stage.width; y:stage.y; width:root.dock;
+            manga:root.book; av:root.info.kind=="AV"; links:root.links-enabled;
+            available:root.info.id!="";
+            choose(tab)=>{root.edit(tab);}
+        }
         viewport := Rectangle {
-            visible: root.info-open && !root.focused;
-            x: stage.width; y: stage.y; width: root.dock; height: parent.height - self.y - (root.has-shelf ? 60px : 0px);
+            visible: root.info-open && !root.focused && !root.edit-dock;
+            x: stage.width; y: stage.y + (root.editable ? 96px : 0px); width: root.dock; height: parent.height - self.y - (root.has-shelf ? 60px : 0px);
             clip: true; background: Graphite.panel;
             Rectangle {x: 0px; width: 1px; background: Graphite.border;}
             TouchArea {
@@ -485,30 +486,6 @@ export component WorkDetails inherits Rectangle {
                     Text {
                         height: max(34px, self.preferred-height); text: root.info.title;
                         wrap: char-wrap; font-size: clamp(root.width * 0.019, 21px, 28px); font-weight: 700; color: Graphite.ink;
-                    }
-                    if root.editable: Rectangle {
-                        height: 48px;
-                        HorizontalLayout {
-                            y: 7px; height: 34px; spacing: 4px;
-                            Action {
-                                label: "편집"; icon: "M3 11L11 3L13 5L5 13L2 14Z M9 5L11 7";
-                                enabled: root.info.id != ""; trigger => {root.edit("info");}
-                            }
-                            if root.links-enabled && root.info.kind != "AV": Action {
-                                label: "캐릭터"; enabled: root.info.id != ""; trigger => {root.edit("favorites");}
-                            }
-                            if root.links-enabled: Action {
-                                label: "에셋"; enabled: root.info.id != ""; trigger => {root.edit("assets");}
-                            }
-                        }
-                    }
-                    if root.editable && root.book: Rectangle {
-                        height: 46px;
-                        Action {
-                            width: parent.width; height: 36px;
-                            label: "소장 권수 · 신간 알림"; enabled: !root.loading && root.info.id != "";
-                            trigger => {root.edit("books");}
-                        }
                     }
                     if root.book && root.info.editions.length > 1: Rectangle {
                         height: 40px * ceil(root.info.editions.length / 2);
