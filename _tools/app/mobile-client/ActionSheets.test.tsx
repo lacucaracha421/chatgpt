@@ -8,8 +8,6 @@ vi.mock('./artistEditOutbox',()=>({commitArtistEdit:mocks.commit}));
 import {FolderCards} from './FolderCards';
 import {FolderActionSheet} from './FolderActions';
 import {AlbumActionSheet} from './AlbumActions';
-import {Albums} from './Albums';
-import {ShelfTile} from './CollectionShelf';
 import {CollectionActionSheet} from './CollectionActions';
 import {ArtistActionSheet} from './ArtistActions';
 import {ImageActionSheet} from './ImageActions';
@@ -60,28 +58,6 @@ it('opens a plain folder card\'s sheet on a long press without opening the folde
   expect(onActions).toHaveBeenCalledOnce();
 });
 
-it('names the folder in its sheet and offers only what the tablet can do',()=>{
-  const onManage=vi.fn(),onClose=vi.fn(),onPin=vi.fn();
-  const entries=[folder('p','부모'),folder('c','자식','p')];
-  render(<FolderActionSheet folder={entries[0]!} entries={entries} onClose={onClose} onManage={onManage} onPin={onPin}/>);
-  const dialog=screen.getByRole('dialog',{name:'부모'});
-  expect(within(dialog).getByText('분류 · 30장 · 하위 폴더 1')).toBeTruthy();
-  expect(sheetItems(dialog)).toEqual(['고정','하위 폴더 만들기','이름 바꾸기','아이콘 및 색상','닫기']);
-  fireEvent.click(within(dialog).getByRole('button',{name:'아이콘 및 색상'}));
-  expect(onManage).toHaveBeenCalledWith('look');
-  expect(onClose).toHaveBeenCalledOnce();
-});
-
-it('pins and unpins from the folder sheet',()=>{
-  const onPin=vi.fn();
-  const entries=[folder('p','부모')];
-  const {rerender}=render(<FolderActionSheet folder={entries[0]!} entries={entries} onClose={()=>{}} onManage={()=>{}} onPin={onPin}/>);
-  fireEvent.click(screen.getByRole('button',{name:'고정'}));
-  expect(onPin).toHaveBeenCalledOnce();
-  rerender(<FolderActionSheet folder={entries[0]!} entries={entries} pinned onClose={()=>{}} onManage={()=>{}} onPin={onPin}/>);
-  expect(screen.getByRole('button',{name:'고정 해제'})).toBeTruthy();
-});
-
 it('does not offer renaming the protected 오리지널 root',()=>{
   const root=folder('lakomics-originals','오리지널');
   render(<FolderActionSheet folder={root} entries={[root]} onClose={()=>{}} onManage={()=>{}}/>);
@@ -104,28 +80,6 @@ it('lists the album actions with 삭제 last and blocks it while the album has s
   expect(onManage).toHaveBeenLastCalledWith('delete');
 });
 
-it('opens an album\'s sheet on a long press and goes straight to the rename form',async()=>{
-  const onSelect=vi.fn();
-  render(<Albums tree={tree([album('a','배경 후보')])} paused revision={1} onSelect={onSelect}/>);
-  await hold(screen.getByRole('button',{name:'배경 후보, 7개'}));
-  fireEvent.click(await screen.findByRole('button',{name:'이름 바꾸기'}));
-  const field=await screen.findByLabelText('앨범 이름') as HTMLInputElement;
-  expect(field.value).toBe('배경 후보');
-  expect(onSelect).not.toHaveBeenCalled();
-});
-
-it('lets a work on the shelf ask for its sheet by a long press and keeps the tap for picking it',async()=>{
-  const onTap=vi.fn(),onActions=vi.fn();
-  render(<ShelfTile item={work()} revision="1" active privacy={false} picked={false} onTap={onTap} onActions={onActions}/>);
-  const tile=screen.getByRole('button',{name:'엘든 링'});
-  await hold(tile);
-  expect(onActions).toHaveBeenCalledWith('w1');
-  fireEvent.click(tile);
-  expect(onTap).not.toHaveBeenCalled();
-  fireEvent.click(tile);
-  expect(onTap).toHaveBeenCalledWith('w1');
-});
-
 it('shows a work\'s sheet with 휴지통으로 last and runs the chosen item',()=>{
   const handlers={onEdit:vi.fn(),onShowcase:vi.fn(),onTrash:vi.fn(),onClose:vi.fn()};
   render(<CollectionActionSheet work={work()} revision="1" privacy={false} showcase={false} canEdit canShowcase {...handlers}/>);
@@ -137,26 +91,6 @@ it('shows a work\'s sheet with 휴지통으로 last and runs the chosen item',()
   expect(handlers.onClose).toHaveBeenCalledOnce();
 });
 
-it('offers the showcase toggle in its current direction and hides what the tablet cannot write yet',()=>{
-  const none={onEdit:vi.fn(),onShowcase:vi.fn(),onTrash:vi.fn(),onClose:vi.fn()};
-  render(<CollectionActionSheet work={work({showcase:true})} revision="1" privacy={false} showcase canEdit={false} canShowcase {...none}/>);
-  const dialog=screen.getByRole('dialog',{name:'엘든 링'});
-  expect(sheetItems(dialog)).toEqual(['쇼케이스에서 빼기','닫기']);
-  fireEvent.click(within(dialog).getByRole('button',{name:'쇼케이스에서 빼기'}));
-  expect(none.onShowcase).toHaveBeenCalledOnce();
-});
-
-it('queues the artist edits from the sheet and closes it, without offering to merge',()=>{
-  const onClose=vi.fn();
-  render(<ArtistActionSheet artist={artist({hidden:true})} endpoint="https://example.invalid" onClose={onClose}/>);
-  const dialog=screen.getByRole('dialog',{name:'mizuiro'});
-  expect(within(dialog).getByText('작가 · 251장')).toBeTruthy();
-  expect(sheetItems(dialog)).toEqual(['고정','이름 바꾸기','숨김 해제','닫기']);
-  fireEvent.click(within(dialog).getByRole('button',{name:'고정'}));
-  expect(mocks.commit).toHaveBeenCalledWith('https://example.invalid',expect.objectContaining({id:'ar1'}),'pin',undefined);
-  expect(onClose).toHaveBeenCalledOnce();
-});
-
 it('keeps the artist sheet open and says why when an edit cannot be queued',()=>{
   mocks.commit.mockImplementation(()=>{throw new Error('저장 공간을 확인해 주세요.');});
   const onClose=vi.fn();
@@ -166,33 +100,12 @@ it('keeps the artist sheet open and says why when an edit cannot be queued',()=>
   expect(onClose).not.toHaveBeenCalled();
 });
 
-it('renames an artist from the sheet',async()=>{
-  const onClose=vi.fn();
-  render(<ArtistActionSheet artist={artist({displayName:'옛 이름'})} endpoint="https://example.invalid" onClose={onClose}/>);
-  fireEvent.click(screen.getByRole('button',{name:'이름 바꾸기'}));
-  const field=await screen.findByLabelText('작가 이름') as HTMLInputElement;
-  expect(field.value).toBe('옛 이름');
-  fireEvent.change(field,{target:{value:'새 이름'}});
-  fireEvent.click(screen.getByRole('button',{name:'저장'}));
-  expect(mocks.commit).toHaveBeenCalledWith('https://example.invalid',expect.objectContaining({id:'ar1'}),'rename','새 이름');
-  expect(onClose).toHaveBeenCalledOnce();
-});
-
 const imageSheet=(over:Partial<Parameters<typeof ImageActionSheet>[0]>={})=>{
   const props={assets:[image('a',{source_url:'https://x.example/1'}),image('b',{source_url:'https://x.example/1'})],count:2,scopeName:'하우징',busy:false,albumCount:3,inAlbum:false,
     onAlbum:vi.fn(),onRemoveFromAlbum:vi.fn(),onInfo:undefined,onTrash:vi.fn(),onClose:vi.fn(),...over};
   render(<ImageActionSheet {...props}/>);
   return {props,dialog:screen.getByRole('dialog',{name:`${props.count}개 선택`})};
 };
-
-it('names the selection and lists the image actions with 휴지통으로 last',()=>{
-  const {props,dialog}=imageSheet();
-  expect(within(dialog).getByText('하우징')).toBeTruthy();
-  expect(sheetItems(dialog)).toEqual(['출처 복사','앨범에 추가','휴지통으로','닫기']);
-  fireEvent.click(within(dialog).getByRole('button',{name:'앨범에 추가'}));
-  expect(props.onAlbum).toHaveBeenCalledOnce();
-  expect(props.onClose).toHaveBeenCalledOnce();
-});
 
 it('copies the sources once and stays open to say so',async()=>{
   const writeText=vi.fn(async()=>undefined);

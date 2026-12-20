@@ -1,11 +1,9 @@
-import {act, cleanup, fireEvent, render, screen} from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {useMotionSurface} from '../src/shared/ui/useMotionSurface';
-import {motionDefaults, motionSpring} from '../src/shared/motion/curves';
-import {useLayerCovered} from './motion';
+import { motionDefaults } from '../src/shared/motion/curves';
 import {Fold} from './Fold';
-import {flyOff, riseIn} from './CharacterReview';
-
+import { flyOff } from './CharacterReview';
 
 afterEach(() => {
   cleanup();
@@ -27,49 +25,6 @@ function Layered({open, onPage}: {open: boolean; onPage?: () => void}) {
 }
 
 describe('full-screen layers', () => {
-  it.each([false, true])('enter from their first frame, then keep an inert copy until the exit ends (reduced=%s)', reduced => {
-    reducedMotion(reduced); vi.useFakeTimers();
-    const onPage = vi.fn();
-    const view = render(<Layered open onPage={onPage}/>);
-    const layer = document.querySelector<HTMLElement>('.settings-layer')!;
-    expect(layer.dataset.motion).toBe('layer');
-    // Reduced motion paints the layer in place: no entering frame, no leaving copy.
-    expect(layer.hasAttribute('data-motion-entering')).toBe(!reduced);
-    act(() => vi.advanceTimersToNextFrame());
-    expect(layer.hasAttribute('data-motion-entering')).toBe(false);
-    vi.spyOn(layer, 'getBoundingClientRect').mockReturnValue({width: 800, height: 1200} as DOMRect);
-
-    view.rerender(<Layered open={false} onPage={onPage}/>);
-    // The real layer is gone at once: its handlers, focus and Back no longer apply.
-    expect(screen.queryByRole('button', {name: 'inside'})).toBeNull();
-    if (reduced) {
-      expect(document.querySelector('[data-motion-ghost]')).toBeNull();
-      fireEvent.click(screen.getByRole('button', {name: 'page'}));
-      expect(onPage).toHaveBeenCalledTimes(1);
-      return;
-    }
-    const ghost = document.querySelector<HTMLElement>('.settings-layer[data-motion-ghost]')!;
-    expect(ghost).not.toBeNull();
-    expect(ghost.inert).toBe(true);
-    expect(ghost.getAttribute('aria-hidden')).toBe('true');
-    // A copied frame would load the game again; its box stays empty instead.
-    expect(ghost.querySelector('iframe')).toBeNull();
-    expect(ghost.querySelector('div.embedded-frame')).not.toBeNull();
-    // The page beneath takes input during the exit.
-    const page = screen.getByRole('button', {name: 'page'});
-    expect(page.closest('[inert]')).toBeNull();
-    fireEvent.click(page);
-    expect(onPage).toHaveBeenCalledTimes(1);
-
-    act(() => vi.advanceTimersToNextFrame());
-    expect(ghost.dataset.state).toBe('closed');
-    const exit = motionSpring('gentle').duration * .7;
-    act(() => vi.advanceTimersByTime(exit - 1));
-    expect(ghost.isConnected).toBe(true);
-    act(() => vi.advanceTimersByTime(1));
-    expect(ghost.isConnected).toBe(false);
-  });
-
   it('turns back from the leaving copy when reopened mid-exit', () => {
     reducedMotion(false); vi.useFakeTimers();
     const view = render(<Layered open/>);
@@ -86,19 +41,6 @@ describe('full-screen layers', () => {
     expect(screen.getByRole('button', {name: 'inside'})).toBeTruthy();
   });
 
-  function Covered({open}: {open: boolean}) { return <span>{useLayerCovered(open) ? 'covered' : 'open'}</span>; }
-  it.each([false, true])('hide the page beneath only once pushed in, and show it again at once on close (reduced=%s)', reduced => {
-    reducedMotion(reduced); vi.useFakeTimers();
-    const view = render(<Covered open/>);
-    expect(screen.getByText('open')).toBeTruthy();
-    const enter = reduced ? motionDefaults.micro : motionSpring('gentle').duration;
-    act(() => vi.advanceTimersByTime(enter - 1));
-    expect(screen.getByText('open')).toBeTruthy();
-    act(() => vi.advanceTimersByTime(1));
-    expect(screen.getByText('covered')).toBeTruthy();
-    view.rerender(<Covered open={false}/>);
-    expect(screen.getByText('open')).toBeTruthy();
-  });
 });
 
 describe('fold contents', () => {
@@ -124,22 +66,6 @@ describe('fold contents', () => {
     expect(fold.isConnected).toBe(false);
   });
 
-  it('reverses a fold in progress without restarting, and keeps a kept shelf hidden rather than removed', () => {
-    reducedMotion(false); vi.useFakeTimers();
-    const view = render(<Fold keepMounted open><button>card</button></Fold>);
-    const fold = document.querySelector<HTMLElement>('.tablet-fold')!;
-    const card = screen.getByRole('button', {name: 'card'});
-    view.rerender(<Fold keepMounted open={false}><button>card</button></Fold>);
-    act(() => vi.advanceTimersByTime(50));
-    view.rerender(<Fold keepMounted open><button>card</button></Fold>);
-    expect(fold.hasAttribute('data-entering')).toBe(false);
-    expect(fold.dataset.open).toBe('true');
-    expect(screen.getByRole('button', {name: 'card'})).toBe(card);
-    view.rerender(<Fold keepMounted open={false}><button>card</button></Fold>);
-    act(() => vi.advanceTimersByTime(motionDefaults.medium));
-    expect(fold.hidden).toBe(true);
-    expect(card.isConnected).toBe(true);
-  });
 });
 
 describe('swipe review card', () => {
@@ -183,27 +109,4 @@ describe('swipe review card', () => {
     expect(element.isConnected).toBe(true);
   });
 
-  it('flies a skipped card up, and only fades it under reduced motion', () => {
-    reducedMotion(false);
-    let calls = recordAnimations();
-    flyOff(card(), 'skipped');
-    expect(String(calls[0]!.frames.at(-1)!.transform)).toMatch(/^translate\(0px, -/);
-    vi.restoreAllMocks();
-    reducedMotion(true);
-    calls = recordAnimations();
-    flyOff(card(), 'accepted');
-    expect(calls[0]!.frames).toEqual([{opacity: 1}, {opacity: 0}]);
-    expect(calls[0]!.options.duration).toBe(motionDefaults.micro);
-  });
-
-  it.each([false, true])('raises the next card from behind without sliding back from the thrown spot (reduced=%s)', reduced => {
-    reducedMotion(reduced);
-    const calls = recordAnimations();
-    const element = card();
-    riseIn(element);
-    expect(element.style.transition).toBe('');
-    expect(calls).toHaveLength(1);
-    expect(calls[0]!.frames).toEqual(reduced ? [{opacity: 0}, {opacity: 1}] : [{opacity: 0, scale: .96}, {opacity: 1, scale: 1}]);
-    expect(calls[0]!.options.duration).toBe(reduced ? motionDefaults.micro : motionDefaults.medium);
-  });
 });

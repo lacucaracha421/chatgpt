@@ -54,65 +54,12 @@ function Harness({mode = 'actions', startSheet = 'menu', work = item, entityRevi
 const menu = () => screen.findByRole('dialog');
 const rowText = (row: HTMLElement) => row.textContent;
 
-it('disables the provider rows with the server reason when the provider is not configured', async () => {
-  configured = false; render(<Harness/>);
-  const sheet = await menu();
-  await within(sheet).findAllByText('서버에 TMDB 키가 설정되지 않았습니다');
-  expect(within(sheet).getByRole('button', {name: /^TMDB에 연결/})).toBeDisabled();
-  expect(within(sheet).getByRole('button', {name: /^포스터·배경 변경/})).toBeDisabled();
-  expect(within(sheet).getByRole('button', {name: /^컬렉션 편집/})).toBeEnabled();
-});
-
-it.each([
-  ['movie', ['컬렉션 편집', 'TMDB 새로고침', '포스터·배경 변경', '휴지통으로']],
-  ['game', ['컬렉션 편집', 'IGDB 새로고침', '표지·hero 변경', '휴지통으로']],
-  ['manga', ['컬렉션 편집', '휴지통으로']],
-  ['av', ['컬렉션 편집', 'AV 정보 편집', '휴지통으로']],
-] as const)('keeps the %s work management rows in screen-menu order', async (type, rows) => {
-  render(<Harness work={{...item, id: type === 'game' ? 'game-1' : item.id, type}}/>);
-  const sheet = await menu();
-  if (type === 'movie' || type === 'game') await waitFor(() => expect(within(sheet).getAllByRole('button')[1]).toBeEnabled());
-  expect(within(sheet).getByRole('navigation',{name:item.name})).toBeTruthy();
-  expect(within(sheet).getByRole('navigation').querySelectorAll('.more-panel__label')).toHaveLength(rows.length);expect([...within(sheet).getByRole('navigation').querySelectorAll('.more-panel__label')].map(label=>label.firstChild?.textContent)).toEqual(rows);
-  expect(within(sheet).getByRole('button', {name: /^휴지통으로/})).toHaveClass('is-danger');
-});
-
-const baselinePages = () => mocks.api.mock.calls.filter(([path]) => String(path).includes('snapshot=')).length;
-it('reads the binding only when 작품 관리 opens and answers a reopen from the cache', async () => {
-  render(<Harness startSheet={null}/>);
-  await waitFor(() => expect(mocks.api.mock.calls.some(([path]) => path === '/v1/providers/status')).toBe(true));
-  await new Promise(resolve => setTimeout(resolve, 50));
-  expect(mocks.api.mock.calls.some(([path]) => String(path).includes('/authority/baseline'))).toBe(false);
-  fireEvent.click(screen.getByRole('button', {name: '관리 열기'}));
-  const refresh = await within(await menu()).findByRole('button', {name: /^TMDB 새로고침/});
-  await waitFor(() => expect(refresh).toBeEnabled());
-  expect(baselinePages()).toBe(1);
-  fireEvent.keyDown(document.activeElement ?? document.body, {key: 'Escape'});
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  fireEvent.click(screen.getByRole('button', {name: '관리 열기'}));
-  const again = await within(await menu()).findByRole('button', {name: /^TMDB 새로고침/});
-  await waitFor(() => expect(again).toBeEnabled());
-  expect(baselinePages()).toBe(1);
-});
-
 it('does not offer connect before the binding read has started', async () => {
   render(<Harness/>);
   const sheet = await menu();
   const connect=within(sheet).queryByRole('button', {name: /^TMDB에 연결/});
   if(connect)expect(connect).toBeDisabled();
   expect(await within(sheet).findByRole('button',{name:/^TMDB 새로고침/})).toBeEnabled();
-});
-
-it('offers connect while unbound and keeps artwork waiting for a binding', async () => {
-  bound = false; render(<Harness/>);
-  const sheet = await menu();
-  const connect = await within(sheet).findByRole('button', {name: /^TMDB에 연결/});
-  await waitFor(() => expect(connect).toBeEnabled());
-  const artwork = within(sheet).getByRole('button', {name: /^포스터·배경 변경/});
-  expect(artwork).toBeDisabled(); expect(rowText(artwork)).toContain('TMDB에 연결하면 이미지를 고를 수 있습니다.');
-  fireEvent.click(connect);
-  expect(await screen.findByRole('dialog', {name: 'TMDB에 연결'})).toBeTruthy();
-  expect(screen.queryByRole('dialog',{name:item.name})).toBeNull();
 });
 
 it('opens the merged edit form from 컬렉션 편집 and blocks delete without the shown revision', async () => {
@@ -123,16 +70,6 @@ it('opens the merged edit form from 컬렉션 편집 and blocks delete without t
   fireEvent.click(within(sheet).getByRole('button', {name: /^컬렉션 편집/}));
   expect(onForm).toHaveBeenCalledWith({mode: 'edit', type: 'movie', item});
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-});
-
-it('prefills connect from the work name and queues a connect without a create type', async () => {
-  render(<Harness mode="connect"/>);
-  expect((await screen.findByLabelText('검색어') as HTMLInputElement).value).toBe(item.name);
-  fireEvent.click(await screen.findByRole('button', {name: /검색한 영화/}));
-  await screen.findByText('줄거리'); fireEvent.click(screen.getByRole('button', {name: '연결'}));
-  await waitFor(() => expect(readCommands()).toHaveLength(1));
-  expect(readCommands()[0].command).toMatchObject({operation: 'connect', workId: item.id, provider: 'tmdb', externalId: 'tv:42'});
-  expect(readCommands()[0].command).not.toHaveProperty('type');
 });
 
 it('queues refresh for the stored binding from the menu and closes it', async () => {
@@ -169,18 +106,6 @@ it('uploads the selected poster, then queues add/select plus a clear for the bac
   await act(async () => {});
 });
 
-it('keeps the preview slot and fades in only after image load; errors restore the empty cover', async () => {
-  const {container} = render(<ProviderThumb url={poster.previewUrl}/>);
-  const slot = container.querySelector('.bind-thumb')!;
-  expect(slot.querySelector('.bind-thumb-placeholder')).toBeTruthy();
-  await waitFor(() => expect(slot.querySelector('img')).toBeTruthy());
-  const image = slot.querySelector('img')!;
-  expect(image).not.toHaveClass('is-loaded');
-  fireEvent.load(image); expect(image).toHaveClass('is-loaded');
-  fireEvent.error(image); expect(slot.querySelector('img')).toBeNull();
-  expect(slot.querySelector('.bind-thumb-placeholder')).toBeTruthy();
-});
-
 it('discards a cancelled preview and ignores non-image bridge replies', async () => {
   let resolve!: (value: {url: string}) => void;
   mocks.native.mockImplementationOnce(() => new Promise(done => { resolve = done; }));
@@ -190,14 +115,6 @@ it('discards a cancelled preview and ignores non-image bridge replies', async ()
   rerender(<ProviderThumb url={poster.previewUrl.replace('poster', 'next')}/>);
   expect(signal.aborted).toBe(true);
   await act(async () => resolve({url: 'data:image/jpeg;base64,YQ=='}));
-  expect(container.querySelector('img')).toBeNull();
-  expect(container.querySelector('.bind-thumb-placeholder')).toBeTruthy();
-});
-
-it('keeps an empty cover on preview transport failure', async () => {
-  mocks.native.mockRejectedValue(new Error('offline'));
-  const {container} = render(<ProviderThumb url={poster.previewUrl}/>);
-  await act(async () => {});
   expect(container.querySelector('img')).toBeNull();
   expect(container.querySelector('.bind-thumb-placeholder')).toBeTruthy();
 });

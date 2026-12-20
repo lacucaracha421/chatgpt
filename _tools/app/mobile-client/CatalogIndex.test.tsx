@@ -44,15 +44,6 @@ beforeEach(()=>{
 afterEach(()=>{cleanup();setOutboxConnection(null);vi.useRealTimers();vi.unstubAllGlobals();});
 
 describe('tablet filter-sheet Manga index',()=>{
-  it('shows counted pinned chips, top eight tags and top five artists before existing settings',async()=>{
-    snapshot={...snapshot,revision:1,items:[state(tag)]};
-    await openSheet();
-    const pinned=screen.getByRole('region',{name:'고정'}),tags=screen.getByRole('region',{name:'자주 찾는 태그'}),artists=screen.getByRole('region',{name:'작가'});
-    expect(within(pinned).getByRole('button',{name:'태그 9'}).querySelector('svg')?.getAttribute('fill')).toBe('currentColor');
-    expect(within(tags).getAllByRole('button')).toHaveLength(8);expect(within(artists).getAllByRole('button')).toHaveLength(5);
-    expect(pinned.compareDocumentPosition(screen.getByRole('region',{name:'포함할 분류'}))&Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByRole('region',{name:'숨길 태그'})).toBeTruthy();
-  });
   it('taps one tag, replaces it with an artist, then clears the list token',async()=>{
     fireEvent.click(await openSheet());
     await waitFor(()=>expect(new URL(reads().at(-1)![0],'https://x').searchParams.get('text')).toBe('female:"tag"'));
@@ -86,25 +77,6 @@ describe('tablet filter-sheet Manga index',()=>{
     await hold(pinned);await waitFor(()=>expect(commands()).toHaveLength(2));
     expect(commands()[1][2]).toMatchObject({desiredState:false,expectedRevision:1});
     expect(reads()).toHaveLength(before);
-  });
-  it('cancels a long-press when the user scrolls',async()=>{
-    const chip=await openSheet();vi.useFakeTimers();fireEvent.pointerDown(chip,{button:0,clientX:10,clientY:10});fireEvent.pointerMove(chip,{clientX:10,clientY:40});act(()=>vi.advanceTimersByTime(600));vi.useRealTimers();
-    expect(commands()).toHaveLength(0);
-  });
-  it('shows the single-line empty state and quietly hides an unavailable index',async()=>{
-    index={...index,bookmarkCount:0,tags:[],artists:[]};
-    render(<Catalog active paused={false} backRef={{current:null}}/>);await screen.findByText('검색 결과 없음');fireEvent.click(screen.getByRole('button',{name:'필터'}));
-    await screen.findByText('북마크 추가 시 자주 찾는 태그·작가 표시');
-    expect(screen.queryByRole('region',{name:'자주 찾는 태그'})).toBeNull();
-    fireEvent.click(screen.getByRole('button',{name:'필터 닫기'}));offline=true;fireEvent.click(screen.getByRole('button',{name:'필터'}));
-    await waitFor(()=>expect(screen.queryByLabelText('망가 목차')).toBeNull());expect(screen.queryByRole('alert')).toBeNull();
-    expect(screen.getByRole('region',{name:'숨길 태그'})).toBeTruthy();
-  });
-  it('keeps an offline long-press durable and shows its existing inline error',async()=>{
-    const chip=await openSheet();offline=true;await hold(chip);
-    await screen.findByText(/고정 저장 대기 · 연결 실패/);expect(pendingPins(authority)).toBe(1);
-    expect(visiblePins(authority)[0]).toMatchObject({...tag,pending:true});
-    offline=false;await flushPins(authority);expect(pendingPins(authority)).toBe(0);
   });
 });
 

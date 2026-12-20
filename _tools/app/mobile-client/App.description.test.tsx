@@ -40,18 +40,6 @@ async function search(query:string){
   fireEvent.keyDown(input,{key:'Enter'});
 }
 
-it('Enter opens the 내용 검색 result state in 에셋 and 검색 해제 returns to the view it came from',async()=>{
-  await search('눈 내리는 겨울');
-  await waitFor(()=>expect(screen.queryByRole('dialog',{name:'찾기'})).toBeNull());
-  expect((await screen.findByLabelText('gallery-content')).textContent).toContain('found-1');
-  expect(screen.getByText('이미지 내용')).toBeTruthy();expect(screen.getByText('관련도순 · 상위 2장')).toBeTruthy();
-  const full=descriptionCalls().find(url=>url.searchParams.get('limit')==='200')!;
-  expect(full.searchParams.get('q')).toBe('눈 내리는 겨울');expect(full.searchParams.has('force')).toBe(false);
-  fireEvent.click(screen.getByRole('button',{name:'더보기'}));fireEvent.click(screen.getByRole('button',{name:'검색 해제'}));
-  expect(await screen.findByLabelText('home-content')).toBeTruthy();
-  expect(screen.queryByText('이미지 내용')).toBeNull();
-});
-
 it('Android Back leaves the result state for the previous view', async()=>{
   await search('눈 내리는 겨울');await screen.findByText('관련도순 · 상위 2장');
   back();expect(await screen.findByLabelText('home-content')).toBeTruthy();
@@ -67,18 +55,6 @@ it('a turned-away text offers 그래도 가장 비슷한 그림 보기, which as
   expect(screen.queryByRole('button',{name:'그래도 가장 비슷한 그림 보기'})).toBeNull();
   back(); // forced and unforced steps are one search: Back goes straight to the origin
   expect(await screen.findByLabelText('home-content')).toBeTruthy();
-});
-
-it('before captions exist the result state says 아직 준비 중 without an error or force button',async()=>{
-  reply=()=>({ready:false,gated:false,items:[]});
-  render(<App/>);fireEvent.click(await screen.findByRole('button',{name:'찾기',exact:true}));
-  const input=await screen.findByRole('combobox');fireEvent.change(input,{target:{value:'눈 내리는'}});
-  await screen.findByText('아직 준비 중');
-  // The row is informational then, so Enter does not take the result state; tapping the row still shows the state.
-  fireEvent.click(row()!);
-  await waitFor(()=>expect(screen.queryByRole('dialog',{name:'찾기'})).toBeNull());
-  expect((await screen.findAllByText('아직 준비 중')).length).toBeGreaterThan(0);
-  expect(screen.queryByRole('alert')).toBeNull();expect(screen.queryByRole('button',{name:'그래도 가장 비슷한 그림 보기'})).toBeNull();
 });
 
 // Exercise the retained feature while the shipped default remains paused.

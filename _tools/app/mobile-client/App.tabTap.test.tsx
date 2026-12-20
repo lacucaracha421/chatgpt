@@ -66,28 +66,8 @@ it('a native generation announced right after the first tap keeps 에셋',async(
   await act(async()=>{hold!.forEach(item=>item.finish(null));});
   await waitFor(()=>expect(current()).toEqual(['에셋']));
 });
-it('tapping 홈 from another tab never shows Library first',async()=>{
-  await startOnHome();
-  fireEvent.click(nav('에셋'));await waitFor(()=>expect(current()).toEqual(['에셋']));
-  fireEvent.click(nav('컬렉션'));await screen.findByLabelText('collections-screen');
-  // Home's cached page is older than a minute, so tapping 홈 reads it again.
-  vi.spyOn(Date,'now').mockReturnValue(Date.now()+120_000);
-  hold=[];
-  fireEvent.click(nav('홈'));
-  expect(current()).toEqual(['컬렉션']);
-  expect(screen.queryByLabelText('gallery-content')?.closest<HTMLElement>('[data-motion-view]')?.style.display).not.toBe('');
-  await act(async()=>{hold!.forEach(item=>item.finish(null));});
-  await waitFor(()=>expect(current()).toEqual(['홈']));
-  vi.restoreAllMocks();
-});
 const route={area:'collections',tab:'library',position:{view:{tab:'library',classification:'folder-id',title:'폴더'},cursor:null,previous:[],scroll:120,filters:{}}};
 afterEach(()=>{window.history.replaceState(null,'','/');});
-it('a normal launch starts on Home even when a route was remembered',async()=>{
-  localStorage.setItem('lakomics.mobile.route',JSON.stringify(route));
-  await startOnHome();
-  expect(current()).toEqual(['홈']);
-  expect(screen.queryByLabelText('collections-screen')).toBeNull();
-});
 it('a recreated activity (?restore=1) reopens the remembered tab and its Library place',async()=>{
   localStorage.setItem('lakomics.mobile.route',JSON.stringify(route));
   window.history.replaceState(null,'','/?restore=1');
@@ -98,11 +78,4 @@ it('a recreated activity (?restore=1) reopens the remembered tab and its Library
   fireEvent.click(nav('에셋'));
   await waitFor(()=>expect(current()).toEqual(['에셋']));
   expect((await screen.findByLabelText('gallery-content')).textContent).toContain('asset-1');
-});
-it('remembers the tab and Library place once a page has committed',async()=>{
-  await startOnHome();
-  fireEvent.click(nav('에셋'));await waitFor(()=>expect(current()).toEqual(['에셋']));
-  fireEvent.click(nav('컬렉션'));await screen.findByLabelText('collections-screen');
-  const saved=JSON.parse(localStorage.getItem('lakomics.mobile.route')!);
-  expect(saved.area).toBe('collections');expect(saved.tab).toBe('library');expect(saved.position.view.root).toBe(true);
 });

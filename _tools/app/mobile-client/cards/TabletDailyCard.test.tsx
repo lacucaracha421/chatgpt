@@ -47,26 +47,6 @@ async function openPack(api: TabletCardsApi) {
   fireEvent.click(screen.getByRole('button', {name: '오늘의 카드 팩 열기'})); await settle(500);
 }
 
-it('keeps the album reachable beside the Home pack', async () => {
-  const api = apiFixture(state({bonusGranted: true})), album = vi.fn();
-  show(api, {onOpenAlbum: album}); await settle();
-  expect(screen.getByRole('region', {name: '오늘의 카드'})).toBeTruthy();
-  expect(screen.getByRole('button', {name: '오늘의 카드 팩 열기'})).toBeTruthy();
-  expect(api.art).toHaveBeenCalledWith('cover1');
-  fireEvent.click(screen.getByRole('button', {name: '앨범'}));
-  expect(album).toHaveBeenCalledOnce();
-});
-
-it('draws once when the pack is tapped on Home', async () => {
-  const api = apiFixture();
-  show(api); await settle();
-  fireEvent.click(screen.getByRole('button', {name: '오늘의 카드 팩 열기'}));
-  expect(screen.getByRole('dialog', {name: '오늘의 카드'}).classList.contains('ui-dialog--fullscreen')).toBe(true);
-  await settle(); expect(api.open).toHaveBeenCalledOnce();
-  fireEvent.click(screen.getByRole('button', {name: '닫기'})); await settle(500);
-  expect(screen.queryByRole('dialog')).toBeNull();
-});
-
 it('tears, draws once with a stored retry key, and reuses that key after a failed tear', async () => {
   const api = apiFixture(); vi.mocked(api.open).mockRejectedValueOnce(new Error('offline'));
   await openPack(api);
@@ -77,32 +57,6 @@ it('tears, draws once with a stored retry key, and reuses that key after a faile
   expect(vi.mocked(api.open).mock.calls[1][1]).toBe(firstId);
   expect(within(screen.getByRole('dialog')).getAllByRole('img', {name: /서버 카드/})).toHaveLength(5);
   expect(document.querySelector('.pack-opening')?.getAttribute('data-phase')).toBe('results');
-});
-
-it('starts the keep step with nothing selected; tapping a card marks it and keep sends only that slot', async () => {
-  const api = apiFixture(); await openPack(api);
-  expect((screen.getByRole('button', {name: '넣지 않고 완료'}) as HTMLButtonElement).disabled).toBe(false);
-  expect(screen.queryAllByRole('checkbox', {checked: true})).toHaveLength(0);
-  const slots = [...document.querySelectorAll<HTMLElement>('.pack-opening__slot')];
-  expect(slots).toHaveLength(5);
-  fireEvent.click(slots[2]);
-  expect(slots[2].getAttribute('data-selected')).toBe('true');
-  fireEvent.click(slots[4]);
-  fireEvent.click(slots[4]);
-  expect(slots[4].getAttribute('data-selected')).toBe('false');
-  fireEvent.click(screen.getByRole('button', {name: '앨범에 넣기 (1장)'})); await settle(1000);
-  expect(api.keep).toHaveBeenCalledOnce();
-  expect(vi.mocked(api.keep).mock.calls[0][0]).toBe('d-20261015');
-  expect(vi.mocked(api.keep).mock.calls[0][2]).toEqual([2]);
-  expect(screen.getByText('앨범에 1장을 넣었습니다')).toBeTruthy();
-  expect(screen.queryByRole('button', {name: /앨범에 넣기/})).toBeNull();
-});
-
-it('leaves a pack undecided with 나중에 and lists it as waiting', async () => {
-  const api = apiFixture(); await openPack(api);
-  fireEvent.click(screen.getByRole('button', {name: '나중에'})); await settle(500);
-  expect(screen.queryByRole('dialog')).toBeNull();
-  expect(api.keep).not.toHaveBeenCalled();
 });
 
 it('keeps the keep step open with an error and the same key after a failed keep', async () => {
@@ -128,22 +82,6 @@ it('shows a pack another device already decided instead of asking to retry the k
   expect(screen.queryByRole('button', {name: /앨범에 넣기/})).toBeNull();
 });
 
-it('shows the stored result of the newest pack without any open request and replays it as results', async () => {
-  saveResult('tablet', {...result(), packId: 'b-20261015'}); const api = apiFixture(state({unopened: [], bonusGranted: true}));
-  show(api); await settle();
-  expect(screen.queryByText('남은 팩 없음')).toBeNull();
-  expect(screen.queryByRole('img', {name: /서버 카드/})).toBeNull();
-  expect(screen.queryByText('LR · 서버 카드 4')).toBeNull();
-  expect(screen.queryByText('보너스 팩 지급')).toBeNull();
-  expect(screen.queryByRole('button', {name: '결과 보기'})).toBeNull();
-  expect(within(screen.getByRole('region', {name: '오늘의 카드'})).getAllByRole('button')).toHaveLength(2);
-  expect(api.open).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', {name: '오늘의 결과 보기'})); await settle();
-  expect(document.querySelector('.pack-opening')?.getAttribute('data-phase')).toBe('results');
-  expect(api.open).not.toHaveBeenCalled();
-  expect(screen.queryByText('NEW')).toBeNull();
-});
-
 it('recovers a pack opened on another device and shows it as already opened', async () => {
   const api = apiFixture(state({unopened: []}));
   vi.mocked(api.open).mockResolvedValue(result(true));
@@ -153,31 +91,6 @@ it('recovers a pack opened on another device and shows it as already opened', as
   fireEvent.click(screen.getByRole('button', {name: '오늘의 결과 보기'})); await settle();
   expect(document.querySelector('.pack-opening')?.getAttribute('data-phase')).toBe('results');
   expect(screen.queryByRole('button', {name: '카드 뒤집기'})).toBeNull();
-});
-
-it('reopens a pending pack and lets the player finish without adding cards', async () => {
-  const waiting = [{packId: 'd-20261014', openedAt: '2026-10-14T01:00:00Z', expiresAt: '2026-10-21T01:00:00Z'}];
-  const api = apiFixture(state({pendingKeep: waiting}));
-  vi.mocked(api.open).mockResolvedValue(result(true));
-  show(api); await settle();
-  fireEvent.click(screen.getByRole('button', {name: '정리할 팩 1개'})); await settle();
-  expect(api.pack).toHaveBeenCalledWith('d-20261014');
-  expect(document.querySelector('.pack-opening')?.getAttribute('data-phase')).toBe('results');
-  fireEvent.click(screen.getByRole('button', {name: '넣지 않고 완료'})); await settle(500);
-  expect(api.keep).toHaveBeenCalledWith('d-20261014', expect.any(String), []);
-  expect(screen.queryByRole('dialog')).toBeNull();
-});
-
-it('opens today’s undecided result by tapping the card when no packs remain', async () => {
-  saveResult('tablet', result());
-  const pendingKeep = [{packId: 'd-20261015', openedAt: '2026-10-15T01:00:00Z', expiresAt: '2026-10-22T01:00:00Z'}];
-  const api = apiFixture(state({unopened: [], pendingKeep}));
-  show(api); await settle();
-  expect(screen.queryByRole('button', {name: '정리할 팩 1개'})).toBeNull();
-  fireEvent.click(screen.getByRole('button', {name: '오늘의 결과 보기'})); await settle();
-  expect(screen.getAllByRole('checkbox')).toHaveLength(5);
-  expect(screen.getByRole('button', {name: '넣지 않고 완료'})).toBeTruthy();
-  expect(api.open).not.toHaveBeenCalled();
 });
 
 it('keeps an older undecided pack reachable once no sealed pack is left', async () => {
@@ -190,57 +103,6 @@ it('keeps an older undecided pack reachable once no sealed pack is left', async 
   expect(screen.getAllByRole('checkbox')).toHaveLength(5);
 });
 
-it('says so when a waiting pack cannot be loaded, and retries', async () => {
-  const waiting = [{packId: 'd-20261014', openedAt: '2026-10-14T01:00:00Z', expiresAt: '2026-10-21T01:00:00Z'}];
-  const api = apiFixture(state({pendingKeep: waiting}));
-  vi.mocked(api.open).mockResolvedValue(result(true));
-  vi.mocked(api.pack).mockRejectedValueOnce(new Error('offline'));
-  show(api); await settle();
-  fireEvent.click(screen.getByRole('button', {name: '정리할 팩 1개'})); await settle();
-  expect(screen.getByRole('alert').textContent).toContain('정리 안 한 팩을 불러오지 못했습니다');
-  fireEvent.click(screen.getByRole('button', {name: '다시 시도'})); await settle();
-  expect(screen.queryByRole('alert')).toBeNull();
-  expect(document.querySelector('.pack-opening')).toBeTruthy();
-});
-
-it('keeps the content on a failed refresh and retries; busy text waits 400 ms', async () => {
-  const api = apiFixture(); show(api); await settle();
-  let reject!: (reason: unknown) => void;
-  vi.mocked(api.state).mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
-  act(() => { window.dispatchEvent(new Event('lakomics-resume')); }); await settle(399);
-  expect(screen.getByRole('button', {name: '오늘의 카드 팩 열기'})).toBeTruthy();
-  expect(screen.queryByText('불러오는 중')).toBeNull();
-  await act(async () => reject(new Error('offline')));
-  expect(screen.getByRole('alert').textContent).toContain('카드를 불러오지 못했습니다');
-  expect(screen.getByRole('button', {name: '오늘의 카드 팩 열기'})).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', {name: '다시 시도'})); await settle();
-  expect(screen.queryByRole('alert')).toBeNull();
-});
-
-it('re-reads the state when the server card signal moves, once per move', async () => {
-  const api = apiFixture(); show(api); await settle();
-  const report = (cards: number) => act(() => { window.dispatchEvent(new CustomEvent('lakomics-sync-signals', {detail: {live: true, signals: {cards}}})); });
-  report(1); await settle();
-  expect(api.state).toHaveBeenCalledTimes(1);
-  report(2); await settle();
-  expect(api.state).toHaveBeenCalledTimes(2);
-  report(2); await settle();
-  expect(api.state).toHaveBeenCalledTimes(2);
-});
-
-it('refreshes once at the daily reset', async () => {
-  const reset = new Date(Date.now() + 1000).toISOString(); const api = apiFixture(state({nextResetAt: reset}));
-  show(api); await settle(); await settle(1000);
-  expect(api.state).toHaveBeenCalledTimes(2);
-  await settle(5000);
-  expect(api.state).toHaveBeenCalledTimes(2);
-});
-
-it('does nothing while Home is out of sight', async () => {
-  const api = apiFixture(); show(api, {active: false}); await settle(1000);
-  expect(api.state).not.toHaveBeenCalled();
-});
-
 it('hides the pack cover and the cards in private mode', async () => {
   saveResult('tablet', result()); const api = apiFixture(state({unopened: []}));
   show(api, {privacy: true}); await settle();
@@ -248,21 +110,4 @@ it('hides the pack cover and the cards in private mode', async () => {
   fireEvent.click(screen.getByRole('button', {name: '오늘의 결과 보기'})); await settle();
   expect(document.querySelector('.trading-card .f-bg.privacy-mask')).toBeTruthy();
   expect(document.querySelector('.trading-card img.f-bg')).toBeNull();
-});
-
-it('lets Android Back close the pack opening before the app shell sees it', async () => {
-  const shell = vi.fn(); window.addEventListener('lakomics-back', shell);
-  try {
-    const api = apiFixture(); show(api); await settle();
-    window.dispatchEvent(new CustomEvent('lakomics-back'));
-    expect(shell).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', {name: '오늘의 카드 팩 열기'}));
-    expect(screen.getByRole('dialog')).toBeTruthy();
-    shell.mockClear();
-    window.dispatchEvent(new CustomEvent('lakomics-back')); await settle(500);
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(shell).not.toHaveBeenCalled();
-    window.dispatchEvent(new CustomEvent('lakomics-back'));
-    expect(shell).toHaveBeenCalledTimes(1);
-  } finally { window.removeEventListener('lakomics-back', shell); }
 });

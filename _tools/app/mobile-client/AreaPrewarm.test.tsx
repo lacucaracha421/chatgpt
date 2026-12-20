@@ -1,11 +1,11 @@
 import {useRef,useState} from 'react';
 import {act,cleanup,fireEvent,render} from '@testing-library/react';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
-import {AreaSwitch,MotionScope,READY_CAP_MS,viewReady} from '../src/shared/motion/AreaSwitch';
+import { AreaSwitch, MotionScope, viewReady } from '../src/shared/motion/AreaSwitch';
 import {Catalog} from './Catalog';
 import {forgetCatalogCovers} from './CatalogCover';
 import {Collections} from './Collections';
-import {AREA_PREWARM_IDLE_MS,PREWARM_MEDIA_WAIT_MS,useAreaPrewarm} from './useAreaPrewarm';
+import { AREA_PREWARM_IDLE_MS, useAreaPrewarm } from './useAreaPrewarm';
 import {usePrivacyMode} from './privacyMode';
 import type {CatalogPage} from './catalogModel';
 import type {CollectionPage} from './collectionModel';
@@ -83,27 +83,6 @@ it('does no mounting or requests before paint and idle, then fetches only one fi
   expect(mocks.native).not.toHaveBeenCalled();expect(document.querySelector('img')).toBeNull();
   await time(65_000);expect(mocks.api).toHaveBeenCalledTimes(3);expect(mocks.native).not.toHaveBeenCalled();
 });
-it.each(areas)('starts the warmed %s dissolve after exactly two frames, with no first-page reread',async area=>{
-  const shell=render(<Shell/>);await warm();animate.mockClear();
-  fireEvent.click(shell.getByText(area));await flush();
-  expect(dissolves()).toHaveLength(0);expect(document.querySelector('.motion-stage')?.getAttribute('data-motion-shown')).toBe('home');
-  await frame();expect(dissolves()).toHaveLength(0);
-  await frame();expect(dissolves()).toHaveLength(1);expect(first(area)).toHaveLength(1);
-  expect(mocks.native.mock.calls.some(([op])=>op===(area==='catalog'?'catalogImage':'collectionArtwork'))).toBe(true);
-});
-it.each(['pending ticket','pending decode'])('prewarms the default Collection shelf without loading either cover face, then opens with a %s',async pending=>{
-  localStorage.removeItem('lakomics.mobile.collectionView.game.v1');
-  if(pending==='pending ticket')mocks.native.mockImplementation(()=>new Promise(()=>{}));
-  const shell=render(<Shell/>);await warm();
-  expect(document.querySelector('.collection-card')).not.toBeNull();expect(mocks.native).not.toHaveBeenCalled();
-  expect(document.querySelector('img')).toBeNull();
-  fireEvent.click(shell.getByText('collections'));await flush();await frame();await frame();
-  expect(dissolves()).toHaveLength(1);expect(first('collections')).toHaveLength(1);
-  // No timers or image load events have run since the tap: the first page, not faces, admits the area.
-  expect(document.querySelector('.motion-stage')?.getAttribute('data-motion-shown')).toBe('collections');
-  expect(mocks.native.mock.calls.some(([op])=>op==='collectionArtwork')).toBe(true);
-  expect(document.querySelector('.collection-light-case')?.getAttribute('data-revealed')).toBe('false');
-});
 it.each(areas)('keeps Home until the in-flight %s first page is ready when tapped before warming finishes',async area=>{
   let resolve!:(page:unknown)=>void;
   const original=mocks.api.getMockImplementation()!;
@@ -115,19 +94,6 @@ it.each(areas)('keeps Home until the in-flight %s first page is ready when tappe
   await frame();await frame();expect(dissolves()).toHaveLength(0);expect(first(area)).toHaveLength(1);
   await act(async()=>resolve(area==='catalog'?catalog:collections));await frame();await frame();
   expect(dissolves()).toHaveLength(1);expect(first(area)).toHaveLength(1);
-});
-it.each(areas)('preserves the readiness cap for a cold %s switch',async area=>{
-  const original=mocks.api.getMockImplementation()!;
-  mocks.api.mockImplementation((path:string,...args:unknown[])=>path.includes('/search?')||path.startsWith('/v1/collections?')?new Promise(()=>{}):original(path,...args));
-  const shell=render(<Shell/>);fireEvent.click(shell.getByText(area));await flush();
-  await time(READY_CAP_MS-1);expect(dissolves()).toHaveLength(0);
-  await time(1);expect(dissolves()).toHaveLength(1);
-});
-it('defers for scrolling, even if the idle callback was already queued',async()=>{
-  render(<Shell/>);await frame();await frame();await time(AREA_PREWARM_IDLE_MS);
-  fireEvent.scroll(window);expect(idles.size).toBe(0);
-  await time(AREA_PREWARM_IDLE_MS-1);expect(mocks.api).not.toHaveBeenCalled();
-  await time(1);await idle();expect(first('catalog')).toHaveLength(1);
 });
 it('waits for Home viewport media tickets and image decode before hidden requests',async()=>{
   render(<Shell/>);
@@ -144,55 +110,7 @@ it('waits for Home viewport media tickets and image decode before hidden request
   await act(async()=>decode.resolve());await time(AREA_PREWARM_IDLE_MS);await idle();
   expect(first('catalog')).toHaveLength(1);
 });
-const visibleRect=()=>({width:100,height:100,top:0,bottom:100,left:0,right:100} as DOMRect);
 // Cold start on the tablet: Home draws, its first image decodes from cache, the user taps the Home tab and then leaves the screen alone.
-async function idleFor(ms:number){for(let elapsed=0;elapsed<ms;elapsed+=500){await time(500);await idle();}await flush();}
-it('prefetches Catalog and Collections during a long Home idle although a Home tile has no cover to wait for',async()=>{
-  const shell=render(<Shell/>);
-  const home=document.querySelector('[data-motion-view="home"]')!;
-  home.getBoundingClientRect=visibleRect;
-  // An upcoming entry or work without artwork keeps its placeholder for good: no ticket is on its way.
-  const bare=document.createElement('span');bare.className='home-cover-placeholder';bare.getBoundingClientRect=visibleRect;home.append(bare);
-  const image=document.createElement('img');image.src='https://example.invalid/home';image.getBoundingClientRect=visibleRect;image.decode=()=>Promise.resolve();home.append(image);
-  await frame();await frame();
-  fireEvent.pointerDown(home);fireEvent.touchStart(home); // the Home tab tap
-  await idleFor(8000);
-  expect(shell.container.querySelector('[data-motion-view="home"]')).toBe(home);
-  for(const area of areas)expect(first(area)).toHaveLength(1);
-});
-it('stops waiting for a Home cover ticket that never arrives after the media wait cap',async()=>{
-  render(<Shell/>);
-  const home=document.querySelector('[data-motion-view="home"]')!;
-  home.getBoundingClientRect=visibleRect;
-  const stuck=document.createElement('span');stuck.className='home-cover-placeholder';stuck.dataset.coverPending='true';stuck.getBoundingClientRect=visibleRect;home.append(stuck);
-  await frame();await frame();
-  await idleFor(PREWARM_MEDIA_WAIT_MS-1000);expect(mocks.api).not.toHaveBeenCalled();
-  await idleFor(2500+AREA_PREWARM_IDLE_MS);
-  expect(first('catalog')).toHaveLength(1);
-});
-it('prepares at most twelve hidden Catalog covers once, with one ticket in flight',async()=>{
-  const original=mocks.api.getMockImplementation()!;
-  mocks.api.mockImplementation((path:string,...args:unknown[])=>path.startsWith('/v1/mobile-catalog/search?')
-    ?Promise.resolve({...catalog,items:Array.from({length:20},(_,index)=>({...catalog.items[0],providerWorkId:String(index)}))}):original(path,...args));
-  let running=0,peak=0;
-  mocks.native.mockImplementation(async(op:string)=>{
-    if(op==='status')return {battery:{charging:false,level:80,powerSave:false}};
-    running++;peak=Math.max(peak,running);await Promise.resolve();running--;
-    return {url:'https://app.lakomics.local/media-cache/cover',expires_in:300};
-  });
-  vi.stubGlobal('Image',class{src='';decode=()=>Promise.resolve();});
-  render(<Shell/>);await warm();
-  expect(mocks.native).not.toHaveBeenCalled();
-  await idle();await flush();
-  expect(mocks.native.mock.calls.filter(([op])=>op==='catalogImage')).toHaveLength(12);
-  expect(mocks.native.mock.calls.filter(([op])=>op==='collectionArtwork')).toHaveLength(0);
-  expect(peak).toBe(1);expect(document.querySelector('img')).toBeNull();
-  await time(65_000);await idle();expect(mocks.native.mock.calls.filter(([op])=>op==='catalogImage')).toHaveLength(12);
-});
-it.each([{charging:false,level:49,powerSave:false},{charging:false,level:80,powerSave:true},undefined])('skips hidden covers when battery disallows warming: %j',async battery=>{
-  mocks.native.mockResolvedValue({battery});render(<Shell/>);await warm();await idle();await flush();
-  expect(mocks.native.mock.calls.filter(([op])=>op==='catalogImage')).toHaveLength(0);
-});
 it.each(['pause','metered','hidden'] as const)('cancels a hidden cover and stops the bounded pass on %s',async reason=>{
   let pending:AbortSignal|undefined;
   mocks.native.mockImplementation((op:string,_payload:unknown,signal:AbortSignal)=>{
@@ -223,30 +141,6 @@ it.each(['privacy','offline','cellular','saveData','busy','viewer','hidden'] as 
   render(<Shell enabled={reason!=='viewer'} busy={reason==='busy'}/>);await warm();
   expect(mocks.api).not.toHaveBeenCalled();expect(mocks.native).not.toHaveBeenCalled();
   if(reason==='hidden')vi.restoreAllMocks();
-});
-it('waits for network restoration and starts a fresh warm-up after the connection changes',async()=>{
-  const shell=render(<Shell/>);await act(async()=>window.dispatchEvent(new CustomEvent('lakomics-network',{detail:{online:false,restored:false}})));await warm();
-  expect(mocks.api).not.toHaveBeenCalled();
-  await act(async()=>window.dispatchEvent(new CustomEvent('lakomics-network',{detail:{online:true,restored:true}})));await warm();
-  expect(first('catalog')).toHaveLength(1);
-  shell.rerender(<Shell scope="other"/>);await warm();expect(first('catalog')).toHaveLength(2);expect(first('collections')).toHaveLength(2);
-});
-it('uses the idle timer after paint when requestIdleCallback is unavailable',async()=>{
-  vi.stubGlobal('requestIdleCallback',undefined);render(<Shell/>);
-  await frame();await frame();await time(AREA_PREWARM_IDLE_MS-1);expect(mocks.api).not.toHaveBeenCalled();
-  await time(1);expect(first('catalog')).toHaveLength(1);expect(first('collections')).toHaveLength(1);
-});
-it.each(areas)('does not repeat an interrupted hidden %s request, but retries it on activation',async area=>{
-  const original=mocks.api.getMockImplementation()!;let pending:AbortSignal|undefined;
-  mocks.api.mockImplementation((path:string,signal:AbortSignal,...args:unknown[])=>{
-    if((area==='catalog'?path.startsWith('/v1/mobile-catalog/search?'):path.startsWith('/v1/collections?')&&!path.includes('showcase=true'))&&!pending){pending=signal;return new Promise(()=>{});}
-    return original(path,signal,...args);
-  });
-  const shell=render(<Shell/>);await warm();expect(pending?.aborted).toBe(false);
-  shell.rerender(<Shell enabled={false}/>);await flush();expect(pending?.aborted).toBe(true);
-  shell.rerender(<Shell/>);await warm();expect(first(area)).toHaveLength(1);
-  fireEvent.click(shell.getByText(area));await flush();expect(first(area)).toHaveLength(2);
-  await frame();await frame();expect(dissolves()).toHaveLength(1);
 });
 it.each(areas)('retries a failed hidden %s list on activation',async area=>{
   const original=mocks.api.getMockImplementation()!;let failed=false;

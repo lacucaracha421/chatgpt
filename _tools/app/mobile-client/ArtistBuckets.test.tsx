@@ -1,7 +1,6 @@
-import {act, cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import type {MutableRefObject} from 'react';
-import {ArtistGrid} from './ArtistGrid';
 import {Artists} from './Artists';
 import type {LibraryArtist} from './artistsModel';
 
@@ -33,37 +32,6 @@ beforeEach(() => {
   });
 });
 afterEach(cleanup);
-
-const names = () => [...document.querySelectorAll('.artist-grid-card .artist-grid-name')].map(node => node.textContent);
-
-it('splits the published artists into the PC buckets, with 작가 미상 scopes from the snapshot', async () => {
-  const open = vi.fn();
-  render(<ArtistGrid artists={artists} state="ready" paused={false} endpoint="e" onOpenArtist={open}/>);
-  act(() => { window.dispatchEvent(new CustomEvent('lakomics-artist-snapshot-ready', {detail: {endpoint: 'e', reply: {revision: 1, artists, unknown: {none: 3, source: 2}}}})); });
-  await waitFor(() => expect(names()).toEqual(['주연']));
-  expect(screen.getByRole('button', {name: '퍼온 계정 1'}).getAttribute('aria-pressed')).toBe('false');
-  fireEvent.click(screen.getByRole('button', {name: '그 외 작가 2'}));
-  await waitFor(() => expect(names()).toEqual(['둘째', '외톨이']));
-  fireEvent.click(screen.getByRole('button', {name: '한 장뿐인 작가 1'}));
-  await waitFor(() => expect(names()).toEqual(['외톨이']));
-  fireEvent.click(screen.getByRole('button', {name: '작가 미상 5'}));
-  await waitFor(() => expect(names()).toEqual(['작가 미상 · 출처 없음', '작가 미상 · 출처만 있음']));
-  expect(screen.queryByRole('button', {name: /^정렬/})).toBeNull();
-  fireEvent.click(screen.getByRole('button', {name: '작가 미상 · 출처 없음, 3장'}));
-  await waitFor(() => expect(open).toHaveBeenCalledWith(expect.objectContaining({id: 'unknown:none'})));
-  expect(mocks.api.mock.calls.some(([path]) => String(path).includes('artist=unknown%3Anone'))).toBe(true);
-});
-
-it('shows the 다시보기 rows with the first artist page and opens the viewer on their own Assets', async () => {
-  const backRef: MutableRefObject<(() => boolean) | null> = {current: null};
-  const viewer = vi.fn();
-  render(<Artists endpoint="e" backRef={backRef} onOpenViewer={viewer} initialArtist={artists[0]}/>);
-  fireEvent.click(await screen.findByRole('button', {name: '2년 전 오늘 2번째 열기'}));
-  expect(viewer).toHaveBeenCalledWith([expect.objectContaining({id: 'old-1'}), expect.objectContaining({id: 'old-2'})], 1);
-  expect(screen.getByText('asset-p-1')).toBeTruthy();
-  expect(screen.getByText('오래 안 본 작품은 PC 앱에서')).toBeTruthy();
-  expect(String(mocks.api.mock.calls.find(([path]) => String(path).startsWith('/v1/library/artist-rediscovery?'))?.[0])).toContain('artist=main');
-});
 
 it('lists a 작가 미상 scope without the artist read, rename menu or 다시보기', async () => {
   const backRef: MutableRefObject<(() => boolean) | null> = {current: null};

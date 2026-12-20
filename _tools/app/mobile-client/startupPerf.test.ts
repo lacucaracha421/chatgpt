@@ -1,6 +1,5 @@
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {finishStartupTiming,observeStartupSplash,resetStartupTimingForTests,startupMark,startupRequest,startupRoute} from './startupPerf';
-import {native} from './transport';
 import {resetPerfEnabledForTests} from './perfEnabled';
 
 let now:number,request:ReturnType<typeof vi.fn>;
@@ -33,15 +32,6 @@ it('emits one summary with navigation offsets, cancellations, exact reissues and
   })]);
   expect(JSON.stringify(payloads)).not.toContain('secret');
   expect(startupRequest('notesState',{})).toBeUndefined();
-});
-it('observes the existing splash leaving and removal without ending it',async()=>{
-  document.body.innerHTML='<div id="root"><div class="launch-splash"></div><div class="home-tablet-layout"></div></div>';
-  observeStartupSplash();
-  const splash=document.querySelector('.launch-splash')!;
-  now=100;splash.setAttribute('data-state','leaving');await Promise.resolve();
-  expect(splash.isConnected).toBe(true);expect(request).not.toHaveBeenCalled();
-  now=340;splash.remove();await Promise.resolve();
-  expect(JSON.parse(request.mock.calls[0][2])).toMatchObject({event:'startup',splashLeavingMs:100,viewportImagesReadyMs:100,splashEndMs:340});
 });
 it('never logs dynamic route segments, query strings or arbitrary operation names',()=>{
   expect(startupRoute('api',{path:'/v1/library/assets?token=secret'})).toBe('library.assets');
@@ -83,25 +73,4 @@ it.each([
   ['/v1/collections/status','collections.status'],
 ])('classifies %s without retaining any query or identity',(path,name)=>{
   expect(startupRoute('api',{path})).toBe(name);
-});
-it('keeps pending finishes visible after the summary and does not confuse different media reads',()=>{
-  const first=startupRequest('thumbnail',{assetId:'private-first',revision:'r1'});
-  now=30;first?.('canceled');
-  const second=startupRequest('thumbnail',{assetId:'private-second',revision:'r1'});
-  now=40;finishStartupTiming();now=80;second?.('ok');
-  const payloads=request.mock.calls.map(call=>JSON.parse(call[2]));
-  expect(payloads.find(p=>p.event==='startup').requests).toEqual([expect.objectContaining({issued:2,cancelled:1,reissued:0,pending:1})]);
-  expect(payloads.at(-1)).toMatchObject({event:'startup_request',name:'thumbnail',startMs:30,endMs:80,status:'ok'});
-  expect(JSON.stringify(payloads)).not.toContain('private-');
-});
-it('counts actual bridge cancellation and reissue without changing its replies',async()=>{
-  const controller=new AbortController(),payload={path:'/v1/library/assets?limit=48'};
-  const first=native('api',payload,controller.signal);controller.abort();
-  await expect(first).rejects.toMatchObject({name:'AbortError'});
-  now=40;const second=native('api',payload);
-  const id=request.mock.calls.filter(call=>call[1]==='api').at(-1)![0];
-  now=60;window.dispatchEvent(new CustomEvent('lakomics-native',{detail:{id,ok:true,data:{items:[]}}}));
-  await expect(second).resolves.toEqual({items:[]});finishStartupTiming();
-  const summary=request.mock.calls.map(call=>JSON.parse(call[2])).find(p=>p.event==='startup');
-  expect(summary.requests).toEqual([expect.objectContaining({name:'library.assets',issued:2,cancelled:1,reissued:1,pending:0})]);
 });

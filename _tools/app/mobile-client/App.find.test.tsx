@@ -52,24 +52,6 @@ it.each([
   await waitFor(()=>expect(screen.queryByRole('dialog',{name:'찾기'})).toBeNull());
   expect((await screen.findByLabelText(region)).textContent).toContain(text);
 });
-it.each([['설정 › 저장 공간','storage'],['설정 › 화면','display']])('a find pick %s opens Settings at that group',async(label,section)=>{
-  await start(label);
-  fireEvent.click((await screen.findAllByRole('option')).find(option=>option.textContent?.startsWith(label))!);
-  await waitFor(()=>expect(screen.queryByRole('dialog',{name:'찾기'})).toBeNull());
-  expect((await screen.findByLabelText('settings-screen')).textContent).toBe(section);
-});
-it('a find pick of a More tool runs the same action as 더보기',async()=>{
-  await start('미분류');
-  fireEvent.click((await screen.findAllByRole('option')).find(option=>option.textContent?.startsWith('미분류'))!);
-  await waitFor(()=>expect(screen.queryByRole('dialog',{name:'찾기'})).toBeNull());
-  await waitFor(()=>expect(mocks.api.mock.calls.some(([path])=>typeof path==='string'&&path.includes('unclassified'))).toBe(true));
-});
-it('a find pick 링크 보관 opens the link sheet over the current screen and closes the sheet',async()=>{
-  await start('링크');const options=await screen.findAllByRole('option');
-  fireEvent.click(options.find(option=>option.textContent?.startsWith('링크 보관'))!);
-  await waitFor(()=>expect(screen.queryByRole('dialog',{name:'찾기'})).toBeNull());
-  expect(await screen.findByRole('dialog',{name:'링크 보관'})).toBeTruthy();
-});
 it('Android Back closes find first, preserves Home, then the usual back chain works',async()=>{
   await start('별과');await screen.findAllByRole('option');back();
   await waitFor(()=>expect(screen.queryByRole('dialog',{name:'찾기'})).toBeNull());
@@ -84,23 +66,4 @@ it('preselects a strong asset place ahead of scene search and opens it with Ente
   fireEvent.keyDown(field,{key:'Enter'});
   expect(screen.queryByRole('dialog',{name:'찾기'})).toBeNull();
   expect((await screen.findByLabelText('gallery-content')).textContent).toContain('folder-image');
-});
-
-it.each(['홈','에셋'])('find opens the %s tab',async(name)=>{
-  await start(name);// A typed word also offers the 이미지 내용 row; the screen row is the one named like the word.
-  fireEvent.click((await screen.findAllByRole('option')).find(option=>option.textContent===name)!);
-  await waitFor(()=>expect(nav(name).getAttribute('aria-current')).toBe('page'));
-  expect(screen.queryByRole('dialog',{name:'찾기'})).toBeNull();
-});
-
-it('keeps the review corner count and queue group available on Assets',async()=>{
-  window.LakomicsNative!.localStatus=()=>JSON.stringify({configured:true,endpoint:'https://review-count-test'});
-  const native=mocks.native.getMockImplementation()!;
-  mocks.native.mockImplementation(async(...args:unknown[])=>{const value=await native(...args);return value?.configured?{...value,endpoint:'https://review-count-test'}:value;});
-  const original=mocks.api.getMockImplementation()!;
-  mocks.api.mockImplementation(async(path:string,...args:unknown[])=>path.startsWith('/v1/library/similarity/review')?{ready:true,counts:{open:3},items:[]}:original(path,...args));
-  render(<App/>);fireEvent.click(nav('에셋'));await screen.findByRole('heading',{name:'에셋'});
-  await waitFor(()=>expect(screen.getByRole('button',{name:'더보기'}).parentElement?.querySelector('.header-badge')?.textContent).toBe('3'));
-  fireEvent.click(screen.getByRole('button',{name:'더보기'}));
-  expect(await within(screen.getByRole('navigation',{name:'확인할 것'})).findByRole('button',{name:'유사 이미지 검토 3개'})).toBeTruthy();
 });

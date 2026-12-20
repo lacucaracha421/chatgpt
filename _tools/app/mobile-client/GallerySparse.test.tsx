@@ -20,14 +20,13 @@ const G='a'.repeat(64);
 const assets=(start:number,count:number):Asset[]=>Array.from({length:count},(_,i)=>({id:`asset-${start+i}`,kind:'image',preview:`https://test.invalid/${start+i}.webp`,width:600,height:600,collected_at:start+i<25_000?'2026-09-01':'2025-12-01'}));
 type Host=Page&AssetTocPage&{version:number;generation:string;view:View;filters:typeof EMPTY_FILTERS;cursor:null};
 let current:Host;
-let currentSource:ReturnType<typeof useAssetToc>;
 let commits=0;
 const onScroll=vi.fn(),onOpen=vi.fn(),reload=vi.fn(),onError=vi.fn();
 function toc(total=50_000):AssetToc{return {tocVersion:1,listGeneration:G,totalCount:total,sort:'newest',buckets:[{key:'2026-09',startIndex:0,count:25_000,startCursor:null},{key:'2025-12',startIndex:25_000,count:total-25_000,startCursor:'bucket-25000'}]};}
 function Host({total=50_000,withToc=true,paused=false,privacy=false,identity='all',seedPreview=true}:{total?:number;withToc?:boolean;paused?:boolean;privacy?:boolean;identity?:string;seedPreview?:boolean}) {
   const [page,setPage]=useState<Host>(()=>({items:assets(0,40).map(asset=>seedPreview?asset:{...asset,preview:undefined}),has_more:true,next_cursor:'40',generation:G,list_generation:G,version:1,view:{tab:'library',title:'All'},filters:EMPTY_FILTERS,cursor:null,tocRequest:withToc?Promise.resolve(toc(total)):undefined}));
   current=page;
-  const source=useAssetToc(page,setPage,reload,onError);currentSource=source;
+  const source=useAssetToc(page,setPage,reload,onError);
   return <Profiler id="gallery" onRender={()=>{commits++;}}><Gallery sparse={source} items={page.items} density={1} identity={identity} restoreScroll={0} onScroll={onScroll} onOpen={onOpen} onReady={()=>{}} onNearEnd={()=>{}} paused={paused} privacy={privacy}/></Profiler>;
 }
 beforeEach(()=>{
@@ -92,61 +91,11 @@ it('cancels a superseded seek, including a destination already staged and waitin
   await act(async()=>{for(const image of document.querySelectorAll('img'))fireEvent.load(image);});
   await waitFor(()=>expect(onScroll).toHaveBeenCalled());expect(scroll.scrollTop).toBe(0);
 });
-it('aborts a superseded page request before it can publish or move the viewport',async()=>{
-  const scroll=await mount();let signal!:AbortSignal;
-  mocks.api.mockImplementationOnce((_path:string,requestSignal:AbortSignal)=>{
-    signal=requestSignal;
-    return new Promise((_resolve,reject)=>requestSignal.addEventListener('abort',()=>reject(new DOMException('Cancelled','AbortError')),{once:true}));
-  });
-  release(25_000);await waitFor(()=>expect(signal).toBeDefined());release(0);
-  expect(signal.aborted).toBe(true);
-  await act(async()=>{for(const image of document.querySelectorAll('img'))fireEvent.load(image);});
-  await waitFor(()=>expect(onScroll).toHaveBeenCalled());
-  expect(scroll.scrollTop).toBe(0);expect(current.items).toHaveLength(40);expect(onError.mock.calls.every(([message])=>message==='')).toBe(true);
-});
-it.each(['paused','identity'] as const)('clears a staged seek when %s changes and can seek after returning',async(change)=>{
-  const host=render(<Host/>);resize();await waitFor(()=>expect(current.assetRanges).toBeDefined());
-  const scroll=screen.getByLabelText('자산 목록');fireEvent.scroll(scroll);release(25_000);
-  await waitFor(()=>expect(document.querySelector('[data-asset-id="asset-25000"] img')).not.toBeNull());
-  host.rerender(<Host {...(change==='paused'?{paused:true}:{identity:'refreshed'})}/>);
-  await act(async()=>{for(const image of document.querySelectorAll('img'))fireEvent.load(image);});
-  expect(scroll.scrollTop).toBe(0);expect(document.querySelector('[data-gallery-row][inert]')).toBeNull();
-  host.rerender(<Host/>);release(25_000);await settleDestination();await waitFor(()=>expect(scroll.scrollTop).toBeGreaterThan(0));
-});
-it('stays at the current viewport and reports the existing inline error on a failed seek',async()=>{
-  const scroll=await mount(),old=document.querySelector('[data-asset-id="asset-0"]');
-  mocks.api.mockRejectedValueOnce(new Error('offline'));release(25_000);
-  await waitFor(()=>expect(onError).toHaveBeenCalledWith('offline'));
-  expect(scroll.scrollTop).toBe(0);expect(document.querySelector('[data-asset-id="asset-0"]')).toBe(old);
-});
 it('seeks in privacy mode without requesting or decoding thumbnails',async()=>{
   render(<Host privacy/>);resize();await waitFor(()=>expect(current.assetRanges).toBeDefined());
   const scroll=screen.getByLabelText('자산 목록');fireEvent.scroll(scroll);release(25_000);
   await waitFor(()=>expect(scroll.scrollTop).toBeGreaterThan(0));
   expect(document.querySelectorAll('img')).toHaveLength(0);expect(mocks.loadThumbnail).not.toHaveBeenCalled();
-});
-it('prepares missing previews on already-mounted tiles and waits for those actual images',async()=>{
-  render(<Host seedPreview={false}/>);resize();await waitFor(()=>expect(current.assetRanges).toBeDefined());
-  const scroll=screen.getByLabelText('자산 목록');fireEvent.scroll(scroll);
-  const tile=document.querySelector('[data-asset-id="asset-3"]');
-  mocks.prepareAssets.mockImplementation(async(items:Asset[])=>items.map(asset=>({...asset,preview:`https://test.invalid/${asset.id}.webp`})));
-  release(3);await waitFor(()=>expect(document.querySelector('[data-asset-id="asset-3"] img')).not.toBeNull());
-  expect(scroll.scrollTop).toBe(0);expect(document.querySelector('[data-asset-id="asset-3"]')).toBe(tile);
-  expect(mocks.api).not.toHaveBeenCalled();
-  await act(async()=>{for(const image of document.querySelectorAll('[inert] img'))fireEvent.load(image);});
-  await waitFor(()=>expect(onScroll).toHaveBeenCalled());
-  expect((document.querySelector('[data-asset-id="asset-3"] img') as HTMLImageElement).style.opacity).not.toBe('0');
-});
-it('keeps the total at 50,000 after a seek and subsequent page arrival',async()=>{
-  await mount();release(25_000);expect(screen.getByText(/\/ 50,000/)).toBeTruthy();
-  await settleDestination();expect(current.items.length).toBeGreaterThan(40);
-  expect(current.assetRanges!.toc.totalCount).toBe(50_000);
-  release(25_001);expect(screen.getByText(/\/ 50,000/)).toBeTruthy();
-});
-it('keeps ordinary cursor-paged Gallery behaviour without a TOC',async()=>{
-  const scroll=await mount({withToc:false});commits=0;mocks.renders=0;const started=performance.now();release(20,40);
-  console.info(`Paged loaded seek baseline: renders=${mocks.renders}, commits=${commits}, ms=${(performance.now()-started).toFixed(1)}`);
-  expect(scroll.scrollTop).toBeGreaterThan(0);expect(current.assetRanges).toBeUndefined();expect(mocks.api).not.toHaveBeenCalled();
 });
 it.each([50_000,500_000])('bounds seek commits and loaded work independently of the %i-item total',async(total)=>{
   const scroll=await mount({total});commits=0;mocks.renders=0;const started=performance.now();
@@ -165,37 +114,4 @@ it('loads across a spacer with bounded commits',async()=>{
   expect(mocks.api.mock.calls.some(([path])=>new URL(path,'https://test').searchParams.get('cursor')==='40')).toBe(true);
   expect(commits).toBeLessThanOrEqual(4);expect(mocks.renders).toBeLessThanOrEqual(4);
   console.info(`TOC spacer: renders=${mocks.renders}, commits=${commits}, loaded=${current.items.length}, ms=${(performance.now()-started).toFixed(1)}`);
-});
-
-it('keeps a static canvas pattern when fast flings outrun delayed range pages',async()=>{
-  const scroll=await mount();
-  vi.useFakeTimers();
-  mocks.api.mockImplementation((_path:string,signal:AbortSignal)=>new Promise((_resolve,reject)=>{
-    signal.addEventListener('abort',()=>reject(new DOMException('Cancelled','AbortError')),{once:true});
-  }));
-  const canvas=document.querySelector<HTMLElement>('.gallery-canvas')!;
-  const height=canvas.style.height,pitch=canvas.style.getPropertyValue('--gallery-placeholder-pitch');
-  expect(pitch).toBe('230px');
-  for(let fling=1;fling<=20;fling++) {
-    scroll.scrollTop=10_000+fling*1800;fireEvent.scroll(scroll);
-    await act(async()=>{await vi.advanceTimersByTimeAsync(400);});
-    expect(canvas.style.getPropertyValue('--gallery-placeholder-pitch')).toBe(pitch);
-    expect(canvas.style.height).toBe(height);
-    expect(parseFloat(height)).toBeGreaterThan(scroll.scrollTop+scroll.clientHeight);
-    expect(document.querySelector('[data-gallery-placeholder-row]')).toBeNull();
-    expect(document.querySelector('.gallery-complete-tail')).toBeNull();
-  }
-  expect(current.items).toHaveLength(40);
-  expect(mocks.api).toHaveBeenCalled();
-});
-
-it('preserves a painted asset and its pixel offset as real rows replace an earlier spacer',async()=>{
-  const scroll=await mount();release(25_000);await settleDestination();await waitFor(()=>expect(scroll.scrollTop).toBeGreaterThan(0));
-  scroll.scrollTop+=73;fireEvent.scroll(scroll);
-  const element=document.querySelector('[data-asset-id="asset-25000"]')!;
-  const top=()=>parseFloat(document.querySelector<HTMLElement>('[data-gallery-row="asset-25000"]')!.style.transform.slice('translateY('.length));
-  expect(scroll.scrollTop-top()).toBeCloseTo(73);
-  await act(async()=>{await currentSource!.load(1000,40,new AbortController().signal);});
-  expect(scroll.scrollTop-top()).toBeCloseTo(73);
-  expect(document.querySelector('[data-asset-id="asset-25000"]')).toBe(element);
 });

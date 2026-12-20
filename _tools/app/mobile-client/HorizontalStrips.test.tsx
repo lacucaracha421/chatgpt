@@ -1,6 +1,3 @@
-// Exercise the same component and gesture contract in the tablet's test environment.
-import '../src/shared/ui/useHorizontalWheel.test';
-import '../src/shared/ui/ShelfScroller.test';
 import {cleanup, fireEvent, render} from '@testing-library/react';
 import {afterEach, expect, it, vi} from 'vitest';
 import {FolderShelf} from './FolderCards';

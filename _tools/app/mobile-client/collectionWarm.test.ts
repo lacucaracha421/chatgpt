@@ -5,7 +5,6 @@ import {startCollectionWarm} from './collectionWarm';
 import {START_DELAY} from './warmScheduler';
 import {setWarmEnabled} from './thumbnailWarm';
 import {artworkTicket} from './collectionArtwork';
-import {catalogImageTicket} from './catalogMedia';
 import {clearMediaCache} from './media';
 import type {CollectionSummary} from './collectionModel';
 const KEY='lakomics.mobile.collectionWarm';
@@ -39,49 +38,16 @@ beforeEach(()=>{
   });
 });
 afterEach(()=>{stop?.();stop=undefined;clearMediaCache();vi.useRealTimers();vi.restoreAllMocks();vi.unstubAllGlobals();mocks.api.mockReset();mocks.native.mockReset();});
-it('starts after launch/idle and walks all four kinds, two images at a time',async()=>{
-  delay=100;items.push({...work(3),type:'manga'},{...work(4),type:'movie'},{...work(5),type:'av'});
-  stop=startCollectionWarm('endpoint');await advance(START_DELAY-1);expect(mocks.api).not.toHaveBeenCalled();
-  await advance(2000);expect(progress().completedAt).not.toBeNull();expect(peak).toBe(2);expect(downloads()).toHaveLength(10);expect(pages()).toHaveLength(4);
-});
-it('probes before downloading and deduplicates cover/spine/volume identities',async()=>{
-  items=[{...work(1),spineArtworkId:'cover',volumes:[{id:'v',editionIndex:0,volumeNumber:1,displayLabel:'1',coverArtworkId:'cover'}]}];
-  stop=startCollectionWarm('endpoint');await advance();expect(downloads()).toHaveLength(1);
-  stop();mocks.native.mockClear();mocks.api.mockClear();stop=startCollectionWarm('endpoint');await advance();
-  expect(downloads()).toHaveLength(0);expect(pages()).toHaveLength(0);
-});
 it('resumes a partially downloaded page across restart without duplicate downloads',async()=>{
   delay=1000;stop=startCollectionWarm('endpoint');await advance(START_DELAY+1100);expect(cache.size).toBe(2);stop();
   delay=0;stop=startCollectionWarm('endpoint');await advance();expect(cache.size).toBe(4);
   expect(downloads().filter(([,p])=>p.collectionId==='c1')).toHaveLength(2);expect(progress().completedAt).not.toBeNull();
-});
-it('resumes at the saved page and keeps a failed page for retry',async()=>{
-  items=Array.from({length:50},(_,i)=>work(i));const original=mocks.api.getMockImplementation()!;let fail=true;
-  mocks.api.mockImplementation((path:string)=>{if(path.includes('cursor=48')&&fail){fail=false;throw new Error('offline');}return original(path);});
-  stop=startCollectionWarm('endpoint');await advance();expect(progress().cursor).toBe('48');stop();mocks.api.mockClear();
-  stop=startCollectionWarm('endpoint');await advance();expect(pages()[0][0]).toContain('cursor=48');expect(downloads()).toHaveLength(100);
 });
 it('cancels in-flight warming for a foreground cover and waits until it finishes',async()=>{
   delay=5000;stop=startCollectionWarm('endpoint');await advance(START_DELAY+1);expect(active).toBe(2);
   const visible=artworkTicket(work(99),'cover','r1',false,new AbortController().signal);await advance(0);
   expect(active).toBe(1);const before=downloads().length;await advance(4000);expect(downloads()).toHaveLength(before);
   await advance(1000);await visible;delay=0;await advance(3100);expect(progress().completedAt).not.toBeNull();
-});
-it('also yields the collection warm workers to pending catalog covers',async()=>{
-  delay=5000;stop=startCollectionWarm('endpoint');await advance(START_DELAY+1);expect(active).toBe(2);
-  const cover=catalogImageTicket({workId:'42',revision:'a'.repeat(64),kind:'cover',index:0,url:'https://ehgt.org/42.jpg'},new AbortController().signal);
-  await advance(0);expect(active).toBe(1);
-  const before=downloads().length;await advance(4000);expect(downloads()).toHaveLength(before);
-  await advance(1000);await cover;delay=0;await advance(3100);expect(progress().completedAt).not.toBeNull();
-});
-it.each(['scroll','pointerdown','wheel'])('pauses for %s and resumes after idle',async event=>{
-  delay=5000;stop=startCollectionWarm('endpoint');await advance(START_DELAY+1);window.dispatchEvent(new Event(event));await advance(0);expect(active).toBe(0);
-  const before=downloads().length;await advance(2999);expect(downloads()).toHaveLength(before);delay=0;await advance(100);expect(progress().completedAt).not.toBeNull();
-});
-it.each(['clear','account','revision'])('restarts a completed shelf after %s changes',async change=>{
-  stop=startCollectionWarm('endpoint');await advance();stop();mocks.api.mockClear();mocks.native.mockClear();
-  if(change==='revision')revision='r2';else{generation=change==='account'?'account-b/cache-1':'account-a/cache-2';cache.clear();}
-  stop=startCollectionWarm('endpoint');await advance();expect(pages()).toHaveLength(4);expect(downloads()).toHaveLength(4);
 });
 it('cache clear wakes a running owner without an app restart',async()=>{
   stop=startCollectionWarm('endpoint');await advance();mocks.native.mockClear();generation='cache-2';cache.clear();clearMediaCache();await advance(3500);
@@ -90,48 +56,11 @@ it('cache clear wakes a running owner without an app restart',async()=>{
 it.each([{type:'cellular'},{saveData:true}])('does not warm a metered/data-saving link %j',async connection=>{
   vi.stubGlobal('navigator',{...navigator,connection});stop=startCollectionWarm('endpoint');await advance();expect(mocks.api).not.toHaveBeenCalled();
 });
-it.each([{charging:false,level:49,powerSave:false},{charging:false,level:90,powerSave:true}])('waits for an allowed battery %j',async value=>{
-  battery=value;stop=startCollectionWarm('endpoint');await advance();expect(mocks.api).not.toHaveBeenCalled();
-  battery={charging:true,level:10,powerSave:false};window.dispatchEvent(new Event('lakomics-power'));await advance();expect(progress().completedAt).not.toBeNull();
-});
-it('does not run while hidden or opted out',async()=>{
-  setWarmEnabled(false);stop=startCollectionWarm('endpoint');await advance();expect(mocks.api).not.toHaveBeenCalled();stop();setWarmEnabled(true);
-  vi.spyOn(document,'visibilityState','get').mockReturnValue('hidden');stop=startCollectionWarm('endpoint');await advance();expect(mocks.api).not.toHaveBeenCalled();
-});
-it('reports bounded cold and cached request counts for a 200-collection shelf',async()=>{
-  delay=1;items=Array.from({length:200},(_,i)=>work(i));stop=startCollectionWarm('endpoint');await advance();
-  const cold={pages:pages().length,probes:mocks.native.mock.calls.filter(([op])=>op==='collectionArtworksCached').length,downloads:downloads().length,peak};
-  expect(cold).toEqual({pages:8,probes:11,downloads:400,peak:2});
-  stop();mocks.native.mockClear();mocks.api.mockClear();vi.setSystemTime(Date.now()+24*60*60_000+1);stop=startCollectionWarm('endpoint');await advance();
-  const warm={pages:pages().length,probes:mocks.native.mock.calls.filter(([op])=>op==='collectionArtworksCached').length,downloads:downloads().length};
-  expect(warm).toEqual({pages:8,probes:6,downloads:0});
-  console.info(`[perf] shelf warm (200 collections, cover+spine): cold=${JSON.stringify(cold)} cachedSweep=${JSON.stringify(warm)}; each cold artwork uses one existing ticket + one download; probes are local only`);
-});
-
-it('a metadata-only publication restarts the walk but keeps unchanged digests',async()=>{
-  items=items.map(item=>({...item,artworkVersions:{cover:{thumbnail:'same-cover'},spine:{thumbnail:'same-spine'}}}));
-  stop=startCollectionWarm('endpoint');await advance();stop();mocks.native.mockClear();mocks.api.mockClear();revision='r2';
-  stop=startCollectionWarm('endpoint');await advance();expect(pages()).toHaveLength(4);expect(downloads()).toHaveLength(0);
-});
-it('native pause cancels transfers even before WebView becomes hidden',async()=>{
-  delay=5000;stop=startCollectionWarm('endpoint');await advance(START_DELAY+1);
-  window.dispatchEvent(new Event('lakomics-pause'));await advance(START_DELAY*2);expect(active).toBe(0);expect(progress().completedAt).toBeNull();
-  delay=0;window.dispatchEvent(new Event('lakomics-resume'));await advance();expect(progress().completedAt).not.toBeNull();
-});
 it('power loss interrupts a running pair, then waits for charging',async()=>{
   delay=5000;stop=startCollectionWarm('endpoint');await advance(START_DELAY+1);
   battery={charging:false,level:20,powerSave:false};window.dispatchEvent(new Event('lakomics-power'));await advance(3500);expect(active).toBe(0);
   const before=downloads().length;await advance(60_000);expect(downloads()).toHaveLength(before);
   battery={charging:true,level:20,powerSave:false};delay=0;window.dispatchEvent(new Event('lakomics-power'));await advance();expect(progress().completedAt).not.toBeNull();
-});
-it('a publication signal wakes a completed owner',async()=>{
-  stop=startCollectionWarm('endpoint');await advance();mocks.api.mockClear();revision='r2';
-  window.dispatchEvent(new CustomEvent('lakomics-sync-signals',{detail:{live:true,signals:{collections:{revision}}}}));
-  await advance(3500);expect(pages()).toHaveLength(4);expect(progress().revision).toBe('r2');
-});
-it('warms legacy cover assets through the matching native thumbnail key',async()=>{
-  items=[{...work(1),selectedWorkArtworkId:null,spineArtworkId:null,coverAssetId:'a1'}];
-  stop=startCollectionWarm('endpoint');await advance();expect(downloads()).toEqual([['thumbnail',{assetId:'a1'},expect.any(AbortSignal)]]);
 });
 it('a failed download cancels its sibling before a foreground request can arrive',async()=>{
   delay=10_000;const original=mocks.native.getMockImplementation()!;

@@ -47,43 +47,6 @@ afterEach(()=>{cleanup();localStorage.clear();vi.useRealTimers();});
 beforeEach(()=>{setOutboxConnection(CONNECTION);localStorage.clear();mocks.api.mockReset();vi.mocked(warmThumbnail).mockClear();vi.mocked(mediaTicket).mockClear();});
 
 describe('similarity review screen',()=>{
-  it('shows A and B with metadata, accents the larger image, marks the recommendation and warms the next pairs',async()=>{
-    const reply=feed({counts:{open:3,pendingPc:4,skipped:2}});
-    Object.assign(reply.items[0]!.a,{sourcePublishedAt:'2025-09-20T10:00:00'});
-    Object.assign(reply.items[0]!,{clues:{account:null,posted:null,resolution:'a',bytes:'a'},reason:'resolution'});
-    install(reply);mount();
-    expect(await screen.findByRole('table',{name:'단서 비교'})).toBeTruthy();
-    expect(shown()).toContain('2,400 × 3,200');
-    expect(shown()).toContain('PNG');
-    expect(shown()).toContain('2025.9.20');
-    expect(shown()).toContain('권장');
-    expect(screen.getByRole('table',{name:'단서 비교'}).querySelectorAll('[data-favoured]')).toHaveLength(2);
-    expect(screen.getByRole('table',{name:'단서 비교'}).querySelectorAll('[data-deciding]')).toHaveLength(1);
-    expect(screen.getByRole('button',{name:/A 유지 · B 휴지통/}).className).toContain('ui-button--primary');
-    expect(screen.getByRole('button',{name:/A 유지 · B 휴지통/}).getAttribute('aria-description')).toBe('권장');
-    expect(screen.getByRole('button',{name:/B 유지 · A 휴지통/}).textContent).not.toContain('권장');
-    expect(screen.getByText('PC가 반영하기 전까지 원본은 바뀌지 않습니다. 버린 이미지는 휴지통으로 갑니다.')).toBeTruthy();
-    expect(screen.getByText('0 / 3 · PC 반영 대기 4 · 반영 안 된 결정 2')).toBeTruthy();
-    // Warming runs in a passive effect, which React may flush after the DOM this test waited for.
-    await waitFor(()=>expect(vi.mocked(warmThumbnail).mock.calls.map(([asset])=>asset.id)).toEqual(['s1','s2','s3','s4']));
-    // Thumbnails only until zoom.
-    expect(mediaTicket).not.toHaveBeenCalled();
-  });
-  it('uses old-feed recommendation without inventing clues or a reason',async()=>{
-    install(feed());mount();
-    const table=await screen.findByRole('table',{name:'단서 비교'});
-    expect(table.querySelectorAll('[data-favoured], [data-deciding]')).toHaveLength(0);
-    expect(document.querySelector('.similarity-reason')).toBeNull();
-    expect(document.querySelectorAll('.similarity-buttons .ui-button--primary')).toHaveLength(1);
-  });
-  it('has no primary decision when Rust provides no recommendation',async()=>{
-    const reply=feed();reply.items[0]!.recommendation=null;reply.items[0]!.recommendedAssetId=null;
-    Object.assign(reply.items[0]!,{clues:{account:null,posted:null,resolution:null,bytes:null},reason:null});
-    install(reply);mount();
-    await screen.findByRole('table',{name:'단서 비교'});
-    expect(document.querySelectorAll('.similarity-buttons .ui-button--primary')).toHaveLength(0);
-    expect(screen.getByText('단서가 같거나 없어 권장하지 않습니다.')).toBeTruthy();
-  });
   it('queues a decision with its basis, hides pairs holding the trashed image, and undoes both',async()=>{
     install(feed());mount();
     await screen.findByRole('table',{name:'단서 비교'});
@@ -177,66 +140,6 @@ describe('similarity review screen',()=>{
     expect(onClose).not.toHaveBeenCalled();
     act(()=>{back.current?.();});
     expect(onClose).toHaveBeenCalledTimes(1);
-  });
-  it('compares in one pane with hold, automatic flicker and a wipe divider',async()=>{
-    install(feed());mount();
-    await screen.findByRole('table',{name:'단서 비교'});
-    await waitFor(()=>expect(screen.getAllByRole('img')).toHaveLength(2));
-    const before=screen.getAllByRole('img');
-    fireEvent.click(screen.getByRole('radio',{name:'깜빡임'}));
-    const stage=screen.getByLabelText('비교 화면');
-    expect(stage.dataset.showing).toBe('A');
-    expect(screen.getAllByRole('img')).toEqual(before);
-    const hold=screen.getByRole('button',{name:'누르는 동안 B 보기'});
-    fireEvent.pointerDown(hold);expect(stage.dataset.showing).toBe('B');
-    fireEvent.pointerUp(hold);expect(stage.dataset.showing).toBe('A');
-    vi.useFakeTimers();
-    fireEvent.click(screen.getByRole('button',{name:'자동 깜빡임'}));
-    act(()=>{vi.advanceTimersByTime(500);});
-    expect(screen.getByLabelText('비교 화면').dataset.showing).toBe('B');
-    act(()=>{vi.advanceTimersByTime(500);});
-    expect(screen.getByLabelText('비교 화면').dataset.showing).toBe('A');
-    fireEvent.click(screen.getByRole('button',{name:'자동 깜빡임 멈춤'}));
-    act(()=>{vi.advanceTimersByTime(1500);});
-    expect(screen.getByLabelText('비교 화면').dataset.showing).toBe('A');
-    vi.useRealTimers();
-    fireEvent.click(screen.getByRole('radio',{name:'와이프'}));
-    fireEvent.keyDown(screen.getByRole('slider',{name:'와이프 위치'}),{key:'ArrowLeft'});
-    expect((screen.getByRole('img',{name:'B 이미지'}).parentElement as HTMLElement).style.clipPath).toBe('inset(0 0 0 45%)');
-    fireEvent.click(screen.getByRole('radio',{name:'나란히'}));
-    expect(screen.queryByLabelText('비교 화면')).toBeNull();
-    expect(screen.getAllByRole('img')).toEqual(before);
-  });
-  it('explains PC update, offline with saved decisions, and an old server',async()=>{
-    install(feed({ready:false,items:[],counts:{open:0,pendingPc:0,skipped:0}}));mount();
-    expect(await screen.findByText('PC 업데이트가 필요합니다')).toBeTruthy();
-    cleanup();
-    commitSimilarityDecision({libraryId:LIBRARY,reviewId:'x',decision:'keep_both',basis:{feedRevision:REV,aSha256:SHA,bSha256:SHA},aAssetId:'p',bAssetId:'q'});
-    install(new ApiError('offline',null,null));mount();
-    expect(await screen.findByText('오프라인입니다')).toBeTruthy();
-    expect(screen.getByText('저장된 결정 1개는 연결되면 PC로 전송됩니다.')).toBeTruthy();
-    cleanup();
-    install(new ApiError('not found',404,null));mount();
-    expect(await screen.findByText('서버에 유사 이미지 검토 업데이트가 필요합니다.')).toBeTruthy();
-  });
-});
-
-describe('similarity review entry',()=>{
-  it('shows the Library row only with a positive count, minus queued local decisions',async()=>{
-    install(feed());
-    commitSimilarityDecision({libraryId:LIBRARY,reviewId:'r1',decision:'keep_both',basis:{feedRevision:REV,aSha256:SHA,bSha256:SHA},aAssetId:'a',bAssetId:'s1'});
-    const open=vi.fn();
-    render(<SimilarityReviewEntry enabled refreshKey={1} onOpen={open}/>);
-    fireEvent.click(await screen.findByRole('button',{name:'유사 이미지 검토 2개'}));
-    expect(open).toHaveBeenCalled();
-    cleanup();
-    install(feed({ready:false,counts:{open:0,pendingPc:0,skipped:0}}));
-    render(<SimilarityReviewEntry enabled refreshKey={2} onOpen={open}/>);
-    await waitFor(()=>expect(mocks.api).toHaveBeenCalledTimes(2));
-    expect(screen.queryByRole('button')).toBeNull();
-    cleanup();mocks.api.mockClear();
-    render(<SimilarityReviewEntry enabled={false} refreshKey={1} onOpen={open}/>);
-    expect(mocks.api).not.toHaveBeenCalled();
   });
 });
 

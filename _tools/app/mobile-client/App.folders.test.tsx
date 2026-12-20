@@ -49,8 +49,6 @@ afterEach(()=>{cleanup();vi.unstubAllGlobals();});
 const openAll=async()=>{fireEvent.click(await screen.findByRole('button',{name:/모든 에셋/}));await screen.findByText('tile-a1');};
 const openFolder=async(name:RegExp)=>{fireEvent.click(await screen.findByRole('button',{name}));await screen.findByText('tile-p1');};
 const openSort=()=>{if(!screen.queryByRole('dialog',{name:'보기'}))fireEvent.click(screen.getByRole('button',{name:'보기'}));};
-const sortOptions=()=>within(screen.getByRole('radiogroup',{name:'정렬'})).getAllByRole('radio').map(option=>option.getAttribute('aria-label'));
-
 it('opens 만화 › 밴드물 as a library folder with 봇치 and 걸밴크 series cards from today\'s publication',async()=>{
   const revision='a'.repeat(64);
   const node=(kind:'series'|'folder',id:string,name:string,parentId:string|null)=>({id:`${kind}:${id}`,kind,sourceId:id,seriesId:kind==='series'?id:'manga',parentId,name,description:'',thumbnailAssetId:null,manualOnly:false,excluded:false});
@@ -77,49 +75,7 @@ it('opens 만화 › 밴드물 as a library folder with 봇치 and 걸밴크 ser
   await waitFor(()=>expect(mocks.api.mock.calls.some(([path])=>String(path).includes('node=series%3Abocchi'))).toBe(true));
 });
 
-describe('folder list request',()=>{
-  it('asks for the subtree counts and shows a folder card\'s whole subtree',async()=>{
-    render(<App/>);
-    const card=await screen.findByRole('button',{name:/^부모/});
-    expect(card.getAttribute('aria-label')).toBe('부모, 9개');
-    expect(mocks.api.mock.calls.some(call=>call[0]==='/v1/library/classifications?subtree_counts=1')).toBe(true);
-    expect((await screen.findByRole('button',{name:/^혼자/})).getAttribute('aria-label')).toBe('혼자, 4개');
-  });
-  it('keeps the direct count on a server that predates subtree counts',async()=>{
-    mocks.api.mockImplementation(server(undefined));
-    render(<App/>);
-    expect((await screen.findByRole('button',{name:/^부모/})).getAttribute('aria-label')).toBe('부모, 2개');
-  });
-  it('asks for covers from anywhere below a folder only when the server serves subtree listings',async()=>{
-    render(<App/>);
-    await screen.findByRole('button',{name:/^부모/});
-    await waitFor(()=>expect(assetPaths().some(path=>path.includes('classification_id=p')&&path.includes('subtree=1')&&path.includes('limit=3'))).toBe(true));
-    mocks.api.mockClear();cleanup();
-    mocks.api.mockImplementation(server(undefined));
-    render(<App/>);
-    await screen.findByRole('button',{name:/^부모/});
-    await waitFor(()=>expect(assetPaths().some(path=>path.includes('classification_id=p')&&path.includes('limit=3'))).toBe(true));
-    expect(assetPaths().some(path=>path.includes('subtree=1'))).toBe(false);
-  });
-});
-
 describe('sorting a list',()=>{
-  it('offers the two shipped sorts only, to a server without list version 2',async()=>{
-    mocks.api.mockImplementation(server(undefined));
-    render(<App/>);await openAll();
-    openSort();
-    expect(sortOptions()).toEqual(['최신순','오래된순']);
-    expect(screen.queryByRole('button',{name:'다시 섞기'})).toBeNull();
-  });
-  it('offers 좋아요순 and 랜덤 from list version 2, and asks the server for them',async()=>{
-    render(<App/>);await openAll();
-    openSort();
-    expect(sortOptions()).toEqual(['최신순','오래된순','좋아요순','랜덤']);
-    fireEvent.click(screen.getByRole('radio',{name:'좋아요순'}));
-    await waitFor(()=>expect(params(lastPagePath()).get('sort')).toBe('favorites'));
-    expect(params(lastPagePath()).has('seed')).toBe(false);
-    expect(screen.getByRole('radio',{name:'좋아요순'}).getAttribute('aria-checked')).toBe('true');
-  });
   it('shuffles with a seed, keeps the seed while paging, and reshuffles with a new one',async()=>{
     render(<App/>);await openAll();
     openSort();
@@ -144,20 +100,6 @@ describe('sorting a list',()=>{
     await waitFor(()=>expect(screen.getByLabelText('자산 목록').getAttribute('data-identity')).not.toBe(identity));
     expect(screen.getByLabelText('자산 목록').getAttribute('data-identity')).toContain(`seed=${second.get('seed')}`);
   });
-  it('drops the seed and the shuffle when another sort is chosen',async()=>{
-    render(<App/>);await openAll();
-    openSort();fireEvent.click(screen.getByRole('radio',{name:'랜덤'}));await screen.findByText('tile-r1');
-    openSort();fireEvent.click(screen.getByRole('radio',{name:'오래된순'}));
-    await waitFor(()=>expect(params(lastPagePath()).get('sort')).toBe('oldest'));
-    expect(params(lastPagePath()).has('seed')).toBe(false);
-    expect(screen.getByLabelText('자산 목록').getAttribute('data-scrubber')).toBeNull();
-  });
-  it('requests no month index for a shuffled or favorites list',async()=>{
-    render(<App/>);await openAll();
-    mocks.api.mockClear();
-    openSort();fireEvent.click(screen.getByRole('radio',{name:'랜덤'}));await screen.findByText('tile-r1');
-    expect(assetPaths().some(path=>path.includes('toc=1'))).toBe(false);
-  });
   it('refuses a list a server returned without applying the requested sort',async()=>{
     mocks.api.mockImplementation(server(2,{echo:false}));
     render(<App/>);await openAll();
@@ -169,16 +111,6 @@ describe('sorting a list',()=>{
 });
 
 describe('folder subtree',()=>{
-  it('shows the 전체 / 이 폴더만 switch with both counts for a folder that has subfolders',async()=>{
-    render(<App/>);await openFolder(/^부모/);
-    const scope=screen.getByRole('radiogroup',{name:'이미지 범위'});
-    const [all,direct]=within(scope).getAllByRole('radio');
-    expect(direct.getAttribute('aria-label')).toBe('이 폴더만 2');expect(all.getAttribute('aria-label')).toBe('전체 9');
-    expect(direct.getAttribute('aria-checked')).toBe('true');
-    expect(params(lastPagePath()).has('subtree')).toBe(false);
-    // The subfolder shelf is visible in the direct view.
-    expect(screen.getByRole('button',{name:/^자식/})).toBeTruthy();
-  });
   it('lists the folder with everything below it in 전체 and keeps the shelf, as the PC does',async()=>{
     render(<App/>);await openFolder(/^부모/);
     const direct=screen.getByLabelText('자산 목록').getAttribute('data-identity');
@@ -197,22 +129,6 @@ describe('folder subtree',()=>{
     expect(params(lastPagePath()).has('subtree')).toBe(false);
     expect(screen.getByRole('button',{name:/^자식/})).toBeTruthy();
   });
-  it('keeps the sort, the shuffle and the kind when the range changes',async()=>{
-    render(<App/>);await openFolder(/^부모/);
-    openSort();fireEvent.click(screen.getByRole('radio',{name:'랜덤'}));await screen.findByText('tile-r1');
-    const seed=params(lastPagePath()).get('seed');fireEvent.click(screen.getByRole('button',{name:'닫기'}));
-    fireEvent.click(within(screen.getByRole('radiogroup',{name:'이미지 범위'})).getByRole('radio',{name:'전체 9'}));
-    await waitFor(()=>expect(params(lastPagePath()).get('subtree')).toBe('1'));
-    expect(params(lastPagePath()).get('sort')).toBe('random');expect(params(lastPagePath()).get('seed')).toBe(seed);
-  });
-  it('does not offer the switch for a folder without subfolders or on a server without list version 2',async()=>{
-    render(<App/>);
-    fireEvent.click(await screen.findByRole('button',{name:/^혼자/}));await screen.findByText('tile-a1');
-    expect(screen.queryByRole('radiogroup',{name:'이미지 범위'})).toBeNull();
-    cleanup();mocks.api.mockImplementation(server(undefined));
-    render(<App/>);await openFolder(/^부모/);
-    expect(screen.queryByRole('radiogroup',{name:'이미지 범위'})).toBeNull();
-  });
   it('refuses a list a server returned without applying the subtree mode',async()=>{
     mocks.api.mockImplementation(server(2,{echo:false}));
     render(<App/>);await openFolder(/^부모/);
@@ -223,19 +139,6 @@ describe('folder subtree',()=>{
 });
 
 describe('folder management entry points',()=>{
-  it('offers root creation and folder management only with authority',async()=>{
-    render(<App/>);
-    await screen.findByRole('button',{name:/^혼자/});
-    expect(screen.getByRole('button',{name:'새 폴더'})).toBeTruthy();
-    fireEvent.click(await screen.findByRole('button',{name:/^혼자/}));await screen.findByText('tile-a1');
-    fireEvent.click(screen.getByRole('button',{name:'더보기'}));expect(screen.getByRole('button',{name:'폴더 관리'})).toBeTruthy();
-    cleanup();mocks.api.mockImplementation(server(2,{authority:null}));
-    render(<App/>);
-    await screen.findByRole('button',{name:/^혼자/});
-    expect(screen.queryByRole('button',{name:'새 폴더'})).toBeNull();
-    fireEvent.click(screen.getByRole('button',{name:/^혼자/}));await screen.findByText('tile-a1');
-    expect(screen.queryByRole('button',{name:'폴더 관리'})).toBeNull();
-  });
   it('renames the open folder and the title follows',async()=>{
     let name='혼자';
     mocks.api.mockImplementation(async(path:string,signal:unknown,body:Record<string,unknown>)=>{

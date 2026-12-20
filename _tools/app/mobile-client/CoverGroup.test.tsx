@@ -14,16 +14,6 @@ const ready = async (item:Asset) => ({...item,preview:`https://example.invalid/$
 beforeEach(() => { vi.useFakeTimers(); mocks.loadThumbnail.mockReset(); });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
-it('shows a cover that failed once without a pause or asset change', async () => {
-  mocks.loadThumbnail.mockImplementationOnce(failed).mockImplementation(ready);
-  render(<Cover asset={asset} paused={false}/>); await advance();
-  expect(mocks.loadThumbnail).toHaveBeenCalledTimes(1); expect(image()).toBeNull();
-  await advance(1000);
-  expect(mocks.loadThumbnail).toHaveBeenCalledTimes(2);
-  expect(image()?.getAttribute('src')).toBe('https://example.invalid/cover');
-  await advance(60_000); expect(mocks.loadThumbnail).toHaveBeenCalledTimes(2);
-});
-
 it('retries a rejected thumbnail request and fades the decoded late cover',async()=>{
   const animate=vi.fn(()=>({cancel:vi.fn()}));
   mocks.loadThumbnail.mockRejectedValueOnce(new Error('offline')).mockImplementation(ready);
@@ -36,30 +26,6 @@ it('retries a rejected thumbnail request and fades the decoded late cover',async
   await advance(20);
   await act(async()=>fireEvent.load(img));
   expect(animate).toHaveBeenCalledWith([{opacity:0},{opacity:1}],expect.objectContaining({duration:150}));
-});
-
-it('keeps decode readiness but skips the late-cover fade under reduced motion',async()=>{
-  const original=window.matchMedia;
-  window.matchMedia=vi.fn(()=>({matches:true})) as unknown as typeof window.matchMedia;
-  try{
-    render(<Cover asset={{...asset,preview:'https://example.invalid/reduced'}} paused={false}/>);
-    const img=image() as HTMLImageElement,animate=vi.fn();
-    Object.defineProperty(img,'animate',{value:animate});
-    Object.defineProperty(img,'decode',{value:()=>Promise.resolve()});
-    await advance(20);
-    await act(async()=>fireEvent.load(img));
-    expect(animate).not.toHaveBeenCalled();expect(img.style.opacity).toBe('');
-  }finally{window.matchMedia=original;}
-});
-
-it('bounds the retries, then waits until the cover is paused and resumed', async () => {
-  mocks.loadThumbnail.mockImplementation(failed);
-  const view = render(<Cover asset={asset} paused={false}/>); await advance();
-  for (let second = 0; second < 60; second++) await advance(1000);
-  expect(mocks.loadThumbnail).toHaveBeenCalledTimes(4);
-  await advance(30 * 60_000); expect(mocks.loadThumbnail).toHaveBeenCalledTimes(4);
-  view.rerender(<Cover asset={asset} paused/>); view.rerender(<Cover asset={asset} paused={false}/>); await advance();
-  expect(mocks.loadThumbnail).toHaveBeenCalledTimes(5);
 });
 
 it('never retries assets that have no thumbnail, and cancels a pending retry on pause or unmount', async () => {

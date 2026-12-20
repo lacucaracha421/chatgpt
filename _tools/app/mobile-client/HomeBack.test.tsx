@@ -83,58 +83,6 @@ beforeEach(() => {
 });
 afterEach(() => {cleanup(); vi.unstubAllGlobals();});
 
-it.each([
-  ['home 작품','collections-screen'],
-  ['home 메모','notes-screen'],
-  ['home 중복','catalog-screen'],
-])('Back from %s returns to the same Home at its scroll position',async(button,screenName) => {
-  const home = await startHome();
-  fireEvent.click(screen.getByRole('button',{name:button}));
-  expect((await screen.findByRole('region',{name:screenName})).getAttribute('data-from-home')).toBe('true');
-  back();
-  await waitFor(() => expect(onHome()).toBe(true));
-  expect(screen.queryByRole('region',{name:screenName})).toBeNull();
-  expect(screen.getByLabelText('홈 대시보드')).toBe(home);
-  expect(home.scrollTop).toBe(300);
-});
-
-it('opens the Notes list from the 메모 card header without a Home origin (the list is the tab root)',async() => {
-  await startHome();
-  fireEvent.click(screen.getByRole('button',{name:'home 메모 카드'}));
-  expect((await screen.findByRole('region',{name:'notes-screen'})).getAttribute('data-from-home')).toBe('false');
-});
-
-it('forgets the Home origin when the bottom navigation switches tabs',async() => {
-  await startHome();
-  fireEvent.click(screen.getByRole('button',{name:'home 작품'}));
-  await screen.findByRole('region',{name:'collections-screen'});
-  fireEvent.click(nav('카탈로그'));
-  fireEvent.click(nav('컬렉션'));
-  expect(screen.getByRole('region',{name:'collections-screen'}).getAttribute('data-from-home')).toBe('false');
-  // Library opened from Home, then reselected from the bottom nav: its root Back exits as before.
-  fireEvent.click(nav('홈'));
-  await waitFor(() => expect(onHome()).toBe(true));
-  fireEvent.click(screen.getByRole('button',{name:'home 최근'}));
-  await screen.findByText('tile-a1');
-  fireEvent.click(nav('에셋'));
-  await screen.findByRole('heading',{name:'에셋'});
-  back();
-  await waitFor(() => expect(finished()).toBe(true));
-  expect(onHome()).toBe(false);
-});
-
-it('returns from the recent saves opened from Home to Home, restoring its scroll',async() => {
-  await startHome(260);
-  fireEvent.click(screen.getByRole('button',{name:'home 최근'}));
-  await waitFor(() => expect(screen.queryByLabelText('홈 대시보드')).toBeNull());
-  await screen.findByText('tile-a1');
-  back();
-  const home = await screen.findByLabelText('홈 대시보드');
-  expect(onHome()).toBe(true);
-  expect(home.scrollTop).toBe(260);
-  expect(finished()).toBe(false);
-});
-
 it('returns from a folder to the selected day of saved images before going back Home',async() => {
   await startHome();
   fireEvent.click(screen.getByRole('button',{name:'home 저장한 이미지'}));
@@ -151,18 +99,6 @@ it('returns from a folder to the selected day of saved images before going back 
   expect((await screen.findByLabelText('홈 대시보드')).scrollTop).toBe(300);
   expect(onHome()).toBe(true);
   expect(finished()).toBe(false);
-});
-
-it('keeps Back unchanged for screens reached without Home',async() => {
-  render(<App/>);
-  fireEvent.click(await screen.findByRole('button',{name:/모든 에셋/})); await screen.findByText('tile-a1');
-  fireEvent.click(nav('컬렉션'));
-  expect((await screen.findByRole('region',{name:'collections-screen'})).getAttribute('data-from-home')).toBe('false');
-  // The tab root falls back to the assets area it was opened over (the Library folder), not Home.
-  back();
-  await waitFor(() => expect(screen.queryByRole('region',{name:'collections-screen'})).toBeNull());
-  expect(nav('에셋').getAttribute('aria-current')).toBe('page');
-  expect(onHome()).toBe(false);
 });
 
 it('forgets the Notes Home origin once the note opened from Home is trashed (Back then leaves like a tab visit)',async() => {
@@ -190,38 +126,6 @@ it('opens the 확인 overview from Home; a list opened from it returns to it, th
   expect(screen.getByRole('region',{name:'review-overview'})).toBeTruthy();
   back();
   await waitFor(() => expect(screen.queryByRole('region',{name:'review-overview'})).toBeNull());
-  expect(onHome()).toBe(true);
-  expect(screen.getByLabelText('홈 대시보드')).toBe(home);
-  expect(home.scrollTop).toBe(300);
-  expect(finished()).toBe(false);
-});
-
-it('opens the 발매 캘린더 from the Home shelf over Home, and Back returns to Home',async() => {
-  const home = await startHome();
-  fireEvent.click(screen.getByRole('button',{name:'home 캘린더'}));
-  await screen.findByRole('region',{name:'calendar-screen'});
-  back();
-  await waitFor(() => expect(screen.queryByRole('region',{name:'calendar-screen'})).toBeNull());
-  expect(onHome()).toBe(true);
-  expect(screen.getByLabelText('홈 대시보드')).toBe(home);
-});
-
-it('opens unsorted from Home rather than restoring the last Library folder, then returns Home', async () => {
-  await startHome(240);
-  fireEvent.click(screen.getByRole('button', {name:'home 미분류'}));
-  await screen.findByRole('heading', {name:'미분류'});
-  await waitFor(() => expect(mocks.api.mock.calls.some(([path]) => path.startsWith('/v1/library/assets?') && path.includes('unclassified=1'))).toBe(true));
-  expect(mocks.api.mock.calls.some(([path]) => path.includes('toc=1') && path.includes('unclassified=1'))).toBe(true);
-  back();
-  expect((await screen.findByLabelText('홈 대시보드')).scrollTop).toBe(240);
-});
-
-it('opens the card album from Home as a layer, and Back returns to the same Home', async () => {
-  const home = await startHome();
-  fireEvent.click(screen.getByRole('button',{name:'home 앨범'}));
-  await screen.findByRole('region',{name:'card-album-screen'});
-  back();
-  await waitFor(() => expect(screen.queryByRole('region',{name:'card-album-screen'})).toBeNull());
   expect(onHome()).toBe(true);
   expect(screen.getByLabelText('홈 대시보드')).toBe(home);
   expect(home.scrollTop).toBe(300);

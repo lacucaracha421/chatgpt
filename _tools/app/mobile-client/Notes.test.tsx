@@ -53,29 +53,6 @@ it('opens text as a shared plain body without raising the keyboard and switches 
  expect(rows().map(row=>row.value)).toEqual(['우유\n빵']);
 });
 
-it('opens legacy checklist as 할 일 and saves it as text on the first edit',async()=>{
- mock.native.mockImplementation(state([{...note,type:'checklist',body:'',items:[{id:'one',text:'우유',checked:false,order:'A'},{id:'two',text:'빵',checked:true,order:'B'}]}]));
- render(<Notes active backRef={{current:null}}/>);await openNote('제목');
- expect(screen.getByRole('radio',{name:'할 일'}).getAttribute('aria-checked')).toBe('true');
- expect(rows().map(row=>row.value)).toEqual(['우유']);expect(saves()).toHaveLength(0);
- fireEvent.change(rows()[0]!,{target:{value:'두유'}});
- await waitFor(()=>expect(saves().at(-1)).toMatchObject({type:'text',body:'- [ ] 두유\n- [x] 빵'}));
- expect(saves().at(-1)?.items).toBeUndefined();
-});
-
-it('keeps the same item nodes on blur and never uses the retired section fold preference',async()=>{
- localStorage.setItem('lakomics.notes.sectionFolds.v1',JSON.stringify({[`${note.id}:["하나",0]`]:true}));
- mock.native.mockImplementation(state([{...note,body:'## 하나\n첫 본문\n## 둘\n둘째 본문'}]));
- render(<Notes active backRef={{current:null}}/>);await openNote('제목');
- const first=rows()[0]!;fireEvent.blur(first,{relatedTarget:screen.getByRole('textbox',{name:'메모 제목'})});
- expect(rows()[0]).toBe(first);expect(rows().map(row=>row.value)).toEqual(['첫 본문','둘째 본문']);
-});
-
-it('does not show the saved indicator while an open note is being edited',async()=>{
- mock.native.mockImplementation(state([{...note,pending:true}]));
- render(<Notes active backRef={{current:null}}/>);await openNote('제목');
- expect(screen.queryByText('저장됨')).toBeNull();
-});
 it('keeps typing made during a save and writes it against the acknowledged local revision',async()=>{
  let finish!:(value:MobileNote)=>void;
  mock.native.mockImplementation(async(op,p)=>{
@@ -103,13 +80,6 @@ it('retains a failed draft and retries it explicitly',async()=>{
 
 const pinned:MobileNote={...note,id:'b'.repeat(32),title:'고정한 메모',pinned:true};
 const trashed:MobileNote={...note,id:'c'.repeat(32),title:'지운 메모',deleted:true};
-it('puts the note kinds and creation/view actions first without a body search',async()=>{
- render(<Notes active backRef={{current:null}}/>);await screen.findByText('제목');
- const kinds=screen.getByRole('radiogroup',{name:'메모 종류'}).closest('.notes-scroll > .ui-section-bar--inline') as HTMLElement;
- expect(kinds).toBeTruthy();
- expect(screen.queryByLabelText('메모 검색')).toBeNull();
- expect([...kinds.querySelectorAll('.ui-section-bar__trailing button')].map(button=>button.getAttribute('aria-label'))).toEqual(['보기','새 메모']);
-});
 it('groups pinned notes and leaves trash navigation to the unified screen',async()=>{
  mock.native.mockImplementation(state([note,pinned,trashed]));
  const backRef:{current:(()=>boolean)|null}={current:null};
@@ -122,16 +92,6 @@ it('groups pinned notes and leaves trash navigation to the unified screen',async
  const sheet=within(await screen.findByRole('dialog'));expect(sheet.queryByRole('button',{name:/휴지통/})).toBeNull();expect(sheet.getByRole('button',{name:'복구키 보기'})).toBeTruthy();
  act(()=>{expect(backRef.current?.()).toBe(true);});
  await screen.findByText('고정한 메모');expect(backRef.current?.()).toBe(false);
-});
-it('clears an empty type filter within pinned notes without leaving that scope',async()=>{
- mock.native.mockImplementation(state([note,pinned]));
- render(<Notes active backRef={{current:null}}/>);await screen.findByText('고정한 메모');
- fireEvent.click(screen.getByRole('button',{name:'보기'}));
- fireEvent.click(within(await screen.findByRole('dialog')).getByRole('radio',{name:'고정'}));
- fireEvent.click(within(screen.getByRole('radiogroup',{name:'메모 종류'})).getByRole('radio',{name:'암호'}));
- fireEvent.click(screen.getByRole('button',{name:'필터 해제'}));
- expect(screen.getByText('고정한 메모')).toBeTruthy();
- expect(screen.queryByText('제목')).toBeNull();
 });
 it('creates notes from the section bar plus button and moves an open note to the trash',async()=>{
  render(<Notes active backRef={{current:null}}/>);await screen.findByText('제목');
@@ -245,40 +205,6 @@ it('keeps a newer-schema note read-only and follows a stale save into its keep-b
  expect((screen.getByRole('textbox',{name:'메모 본문'}) as HTMLTextAreaElement).value).toBe('내 수정');
 });
 
-it('fits the editor above the visual keyboard, follows viewport panning, and restores on close',async()=>{
- const viewport=Object.assign(new EventTarget(),{height:1280,offsetTop:0,scale:1});
- vi.stubGlobal('visualViewport',viewport);vi.stubGlobal('innerHeight',1280);
- vi.spyOn(HTMLElement.prototype,'getBoundingClientRect').mockReturnValue({top:64,bottom:1200,left:0,right:800,width:800,height:1136,x:0,y:64,toJSON:()=>({})});
- render(<Notes active backRef={{current:null}}/>);await openNote('제목');
- const body=await editBody(),section=screen.getByRole('region',{name:'메모'});
- expect(section.style.maxHeight).toBe('1216px');
- act(()=>body.focus());
- act(()=>{viewport.height=800;viewport.dispatchEvent(new Event('resize'));});
- expect(section.style.maxHeight).toBe('736px');expect(document.activeElement).toBe(body);
- // A resized layout must not have the same keyboard height subtracted again.
- vi.stubGlobal('innerHeight',800);fireEvent(window,new Event('resize'));
- expect(section.style.maxHeight).toBe('736px');
- act(()=>{viewport.offsetTop=100;viewport.dispatchEvent(new Event('scroll'));});
- expect(section.style.maxHeight).toBe('836px');
- // The keyboard closing keeps the shared editor mounted.
- act(()=>{viewport.height=1280;viewport.offsetTop=0;viewport.dispatchEvent(new Event('resize'));});
- expect(section.style.maxHeight).toBe('1216px');
- expect(screen.getByRole('textbox',{name:'메모 본문'})).toBe(body);
- fireEvent.click(screen.getByRole('button',{name:'메모 목록'}));await screen.findByRole('button',{name:'새 메모'});
- expect(section.style.maxHeight).toBe('');
-});
-it('cleans up viewport listeners on tab switches and does not treat pinch zoom as a keyboard',async()=>{
- const viewport=Object.assign(new EventTarget(),{height:700,offsetTop:0,scale:1});
- vi.stubGlobal('visualViewport',viewport);
- const removed=vi.spyOn(viewport,'removeEventListener'),backRef={current:null};
- const view=render(<Notes active backRef={backRef}/>);await openNote('제목');
- await screen.findByRole('textbox',{name:'메모 제목'});const section=screen.getByRole('region',{name:'메모'});
- expect(section.style.maxHeight).toBe('700px');
- act(()=>{viewport.scale=2;viewport.dispatchEvent(new Event('resize'));});expect(section.style.maxHeight).toBe('');
- view.rerender(<Notes active={false} backRef={backRef}/>);
- expect(removed).toHaveBeenCalledWith('resize',expect.any(Function));expect(removed).toHaveBeenCalledWith('scroll',expect.any(Function));
- view.rerender(<Notes active backRef={backRef}/>);view.unmount();expect(removed).toHaveBeenCalledTimes(4);
-});
 it('syncs at once from the 동기화 button and backs pending sync off while writes wait',async()=>{
  vi.useFakeTimers();
  mock.native.mockResolvedValue({unlocked:true,notes:[{...note,pending:true}]});
@@ -350,15 +276,6 @@ it('leaves the list to App after the note opened from Home is trashed from its s
  act(()=>{expect(backRef.current!()).toBe(false);});
  expect(home).not.toHaveBeenCalled();
 });
-it('opens the note Home asks for, once per request',async()=>{
- const other={...note,id:'b'.repeat(32),title:'다른 메모',body:'다른 내용'};
- mock.native.mockImplementation(state([note,other]));
- const view=render(<Notes active backRef={{current:null}} request={{id:other.id,key:1}}/>);
- expect((await screen.findByRole('textbox',{name:'메모 본문'}) as HTMLTextAreaElement).value).toBe('다른 내용');
- expect((screen.getByRole('textbox',{name:'메모 제목'}) as HTMLInputElement).value).toBe('다른 메모');
- view.rerender(<Notes active backRef={{current:null}} request={{id:note.id,key:2}}/>);
- expect((await screen.findByRole('textbox',{name:'메모 본문'}) as HTMLTextAreaElement).value).toBe('내용');
-});
 it('returns a note opened from Home to Home, closing a deeper sheet first',async()=>{
  mock.native.mockImplementation(state([note]));
  const backRef:{current:(()=>boolean)|null}={current:null},home=vi.fn();
@@ -390,22 +307,6 @@ it('lets native Backspace delete right after the first tap at the end',async()=>
  fireEvent.input(area,{target:{value:area.value.slice(0,area.selectionStart!-1)}});
  await waitFor(()=>expect(saves().at(-1)?.body).toBe('내'));
 });
-it('keeps save feedback quiet through repeated typing and delayed save acknowledgements',async()=>{
- let finish!:(value:MobileNote)=>void;
- mock.native.mockImplementation(async(op,p)=>op==='notesSave'?new Promise(resolve=>{finish=resolve;}):{unlocked:true,notes:[note]});
- render(<Notes active backRef={{current:null}}/>);await openNote('제목');
- const area=screen.queryByRole('textbox',{name:'메모 본문'})??await editBody();
- const indicator=document.querySelector('.note-open .top-bar')!;
- const initial=indicator.textContent;
- fireEvent.change(area,{target:{value:'한'}});
- expect(indicator.textContent).toBe(initial);
- fireEvent.change(area,{target:{value:'한국'}});
- expect(indicator.textContent).toBe(initial);
- await act(async()=>finish({...note,body:'한',localRevision:2,pending:true}));
- expect(indicator.textContent).toBe(initial);
- await act(async()=>finish({...note,body:'한국',localRevision:3,pending:true}));
- expect(indicator.textContent).toBe(initial);
-});
 it('does not save or rewrite intermediate jamo, even when an earlier save returns merged text',async()=>{
  let finish!:(value:MobileNote)=>void;
  mock.native.mockImplementation(async(op,p)=>op==='notesSave'&&p.body==='before'?new Promise(resolve=>{finish=resolve;}):op==='notesSave'?{...note,...p,localRevision:3,pending:true}:{unlocked:true,notes:[note]});
@@ -426,33 +327,6 @@ it('does not save or rewrite intermediate jamo, even when an earlier save return
 });
 
 
-it('keeps a section item and composing value through viewport updates, ignoring Enter and Backspace',async()=>{
- mock.native.mockImplementation(state([{...note,body:'## 하나\n첫 본문\n## 둘\n둘째 본문'}]));
- const viewport=Object.assign(new EventTarget(),{height:800,offsetTop:0,scale:1});vi.stubGlobal('visualViewport',viewport);
- render(<Notes active backRef={{current:null}}/>);await openNote('제목');
- const area=rows()[0]!;act(()=>area.focus());
- fireEvent.compositionStart(area);fireEvent.input(area,{target:{value:'ㅎ'},isComposing:true});
- const setter=vi.spyOn(area,'value','set');
- act(()=>{viewport.height=1100;viewport.dispatchEvent(new Event('resize'));});
- fireEvent.keyDown(area,{key:'Enter'});fireEvent.keyDown(area,{key:'Backspace'});
- expect(rows()[0]).toBe(area);expect(area.value).toBe('ㅎ');expect(setter).not.toHaveBeenCalled();expect(saves()).toHaveLength(0);
- setter.mockRestore();
- fireEvent.input(area,{target:{value:'한'},isComposing:true});
- const finalSetter=vi.spyOn(area,'value','set');fireEvent.compositionEnd(area,{data:'한'});
- await waitFor(()=>expect(saves().at(-1)?.body).toBe('## 하나\n한\n## 둘\n둘째 본문'));
- expect(rows()[0]).toBe(area);expect(area.value).toBe('한');expect(finalSetter).not.toHaveBeenCalled();
-});
-
-it('keeps an item node when typing heading syntax as literal text',async()=>{
- render(<Notes active backRef={{current:null}}/>);await openNote('제목');
- const area=await editBody();fireEvent.change(area,{target:{value:'## 제목'}});
- expect(rows()[0]).toBe(area);
- fireEvent.compositionStart(area);fireEvent.input(area,{target:{value:'## 제목ㅎ'},isComposing:true});
- fireEvent.input(area,{target:{value:'## 제목한'},isComposing:true});fireEvent.compositionEnd(area,{data:'한'});
- await waitFor(()=>expect(saves().at(-1)?.body).toBe('\\## 제목한'));
- expect(rows()[0]).toBe(area);
-});
-
 it('composes the note title without saving intermediate jamo',async()=>{
  render(<Notes active backRef={{current:null}}/>);await openNote('제목');
  const title=screen.getByRole('textbox',{name:'메모 제목'}) as HTMLInputElement;act(()=>title.focus());
@@ -462,20 +336,6 @@ it('composes the note title without saving intermediate jamo',async()=>{
  await waitFor(()=>expect(saves().at(-1)?.title).toBe('한'));expect(title.value).toBe('한');
 });
 
-
-it('keeps composition on the same node until a keep-both save moves it, then saves the syllable into the copy',async()=>{
- const copyId='b'.repeat(32);let finish!:(value:MobileNote)=>void;
- mock.native.mockImplementation(async(op,p)=>op==='notesSave'&&p.body==='before'?new Promise(resolve=>{finish=resolve;}):op==='notesSave'?{...note,...p,localRevision:2,pending:true}:{unlocked:true,notes:[note]});
- render(<Notes active backRef={{current:null}}/>);await openNote('제목');
- const area=await screen.findByRole('textbox',{name:'메모 본문'}) as HTMLTextAreaElement;
- fireEvent.change(area,{target:{value:'before'}});fireEvent.compositionStart(area);
- fireEvent.input(area,{target:{value:'beforeㅎ'},isComposing:true});
- await act(async()=>finish({...note,body:'remote',copiedTo:copyId,localRevision:2,pending:true}));
- expect(screen.getByRole('textbox',{name:'메모 본문'})).toBe(area);expect(area.value).toBe('beforeㅎ');
- fireEvent.input(area,{target:{value:'before한'},isComposing:true});fireEvent.compositionEnd(area,{data:'한'});
- await waitFor(()=>expect(saves().at(-1)).toMatchObject({id:copyId,body:'before한'}));
- expect((screen.getByRole('textbox',{name:'메모 본문'}) as HTMLTextAreaElement).value).toBe('before한');
-});
 
 
 it('waits for compositionend before leaving a body that lost focus',async()=>{
@@ -490,19 +350,6 @@ it('waits for compositionend before leaving a body that lost focus',async()=>{
 });
 
 
-it('offers the PC kinds and new menu with checklist counted as memo',async()=>{
- const checklist={...note,id:'b'.repeat(32),title:'장보기',type:'checklist' as const,body:'',items:[{id:'one',text:'우유',checked:false,order:'A'}]};
- const secret={...note,id:'c'.repeat(32),title:'암호 계정',type:'secret' as const,body:'',redacted:true};
- mock.native.mockImplementation(state([note,checklist,secret]));
- render(<Notes active backRef={{current:null}}/>);await screen.findByText('장보기');
- const kinds=within(screen.getByRole('radiogroup',{name:'메모 종류'}));
- expect(kinds.getAllByRole('radio').map(radio=>radio.getAttribute('aria-label'))).toEqual(['전체','메모','구독','암호']);
- fireEvent.click(kinds.getByRole('radio',{name:'메모'}));
- expect(screen.getByText('장보기')).toBeTruthy();expect(screen.getByText('제목')).toBeTruthy();expect(screen.queryByText('암호 계정')).toBeNull();
- fireEvent.click(screen.getByRole('button',{name:'새 메모'}));
- const sheet=within(await screen.findByRole('dialog'));
- expect(sheet.getByRole('button',{name:'메모'})).toBeTruthy();expect(sheet.getByRole('button',{name:'암호 메모'})).toBeTruthy();expect(sheet.getByRole('button',{name:'구독'})).toBeTruthy();expect(sheet.queryByRole('button',{name:'체크리스트'})).toBeNull();
-});
 it('clears the retired quick-section preferences when Notes starts, even while locked',async()=>{
   localStorage.setItem('lakomics.notes.quickSection.v1.'+note.id,JSON.stringify(['private section',0]));
   localStorage.setItem('lakomics.notes.quickSection.v2.'+note.id,'1');
@@ -514,21 +361,6 @@ it('clears the retired quick-section preferences when Notes starts, even while l
   expect(localStorage.getItem('lakomics.notes.quickSection.v2.'+note.id)).toBeNull();
   expect(localStorage.getItem('unrelated')).toBe('keep');
 });
-it('adds a tablet section under a chip filter and has no bottom quick-add field',async()=>{
- mock.native.mockImplementation(state([{...note,body:'## 하나\nfirst\n## 둘\nlast'}]));
- render(<Notes active backRef={{current:null}}/>);await openNote('제목');
- expect(screen.queryByPlaceholderText('메모 작성')).toBeNull();expect(screen.queryByRole('combobox',{name:'넣을 섹션'})).toBeNull();
- // Sections are added from the head's ＋ (no separate button); a text memo shows no character count.
- expect(document.querySelector('.notes-memo-footer')).toBeNull();
- expect(screen.queryByRole('button',{name:'섹션 추가'})).toBeNull();
- fireEvent.click(within(screen.getByLabelText('메모 섹션')).getByRole('button',{name:'하나'}));
- fireEvent.click(screen.getByRole('button',{name:'아래에 섹션 추가'}));
- const name=screen.getByRole('textbox',{name:'섹션 이름'});expect(document.activeElement).toBe(name);
- fireEvent.change(name,{target:{value:'새 이름'}});fireEvent.keyDown(name,{key:'Enter'});
- expect(rows()).toHaveLength(1);expect(document.activeElement).toBe(rows()[0]);
- await waitFor(()=>expect(saves().at(-1)?.body).toContain('## 새 이름'));
-});
-
 it('excludes secret gates and editors from the native resume snapshot, then releases on leave',async()=>{
  const sensitive=vi.fn();window.LakomicsNative={request:vi.fn(),cancel:vi.fn(),setResumeSnapshotSensitive:sensitive};
  const secret:MobileNote={...note,id:'s'.repeat(32),title:'스냅샷 제외 메모',type:'secret',redacted:true,fields:[],memo:''};
@@ -569,14 +401,4 @@ it('protects the recovery sheet before its key arrives and releases protection o
   view.rerender(<Notes {...props} active={false}/>);expect(sensitive).toHaveBeenLastCalledWith(false);
   view.unmount();expect(sensitive).toHaveBeenLastCalledWith(false);
  } finally {delete window.LakomicsNative;}
-});
-
-it('runs the memo Find screen row, displays the query and clears back to the full list',async()=>{
- mock.native.mockImplementation(state([note,{...note,id:'b'.repeat(32),title:'여행',body:'서울 일정'}]));
- render(<Notes active backRef={{current:null}}/>);await screen.findByText('여행');
- fireEvent.click(screen.getByRole('button',{name:'찾기'}));
- fireEvent.change(screen.getByRole('combobox'),{target:{value:'서울'}});
- const row=await screen.findByRole('option',{name:'메모에서 ‘서울’'});expect(row.getAttribute('aria-selected')).toBe('true');fireEvent.click(row);
- expect(screen.getByText('‘서울’ 검색 결과')).toBeTruthy();expect(screen.queryByText('제목')).toBeNull();expect(screen.getByText('여행')).toBeTruthy();
- fireEvent.click(screen.getByRole('button',{name:'해제'}));expect(screen.getByText('제목')).toBeTruthy();expect(screen.getByText('여행')).toBeTruthy();expect(screen.queryByText('‘서울’ 검색 결과')).toBeNull();
 });

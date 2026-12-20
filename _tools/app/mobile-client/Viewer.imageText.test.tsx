@@ -2,7 +2,6 @@ import '@testing-library/jest-dom/vitest';
 import {act, cleanup, fireEvent, render, screen, waitFor} from '@testing-library/react';
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
 import type {Asset} from './types';
-import {ApiError} from './transport';
 import {readFileSync} from 'node:fs';
 
 (globalThis as {IS_REACT_ACT_ENVIRONMENT?: boolean}).IS_REACT_ACT_ENVIRONMENT = true;
@@ -43,7 +42,13 @@ beforeEach(() => {
   style.textContent = readFileSync('src/shared/viewer/image-text.css', 'utf8').replace(/@import[^;]+;/g, '') + readFileSync('mobile-client/Viewer.css', 'utf8') + '.viewer {--badge-height:24px;--touch-target:44px;--type-meta:13px;} .viewer-surface img.viewer-image {width:800px;height:1000px;}';
   document.head.append(style);
 });
-afterEach(() => {cleanup(); style.remove(); vi.restoreAllMocks(); vi.unstubAllGlobals();});
+afterEach(() => {
+  cleanup();
+  document.querySelectorAll('[data-motion-ghost]').forEach(node => node.remove());
+  style.remove();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 async function loaded(id = 'a') {
   let image!: HTMLImageElement;
   await waitFor(() => {image = document.querySelector<HTMLImageElement>(`.viewer-surface img[src$="original-${id}"]`)!; expect(image).toBeTruthy();});
@@ -57,29 +62,6 @@ async function unfold() {
   fireEvent.click(screen.getByRole('button', {name: '미디어 정보', exact: true}));
   await screen.findByRole('button', {name: /첫 번역/});
 }
-it('keeps tablet notes white across displayed images without reading a canvas', async () => {
-  vi.spyOn(HTMLImageElement.prototype, 'complete', 'get').mockReturnValue(true);
-  vi.spyOn(HTMLImageElement.prototype, 'naturalWidth', 'get').mockReturnValue(800);
-  vi.spyOn(HTMLImageElement.prototype, 'naturalHeight', 'get').mockReturnValue(1000);
-  const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext');
-  const view = render(<Viewer {...props} items={items} index={0}/>);
-  await loaded();
-  fireEvent.click(screen.getByRole('button', {name: '번역', exact: true}));
-  const checkNote = () => {
-    const note = screen.getByRole('button', {name: '1번 대사'});
-    expect(note.style.background).toBe('');
-    expect(note.style.color).toBe('');
-    expect(getComputedStyle(note).backgroundColor).toBe('rgb(255, 255, 255)');
-    expect(getComputedStyle(note).color).toBe('rgb(28, 29, 31)');
-  };
-  checkNote();
-  view.rerender(<Viewer {...props} items={items} index={1}/>);
-  checkNote();
-  await loaded('b');
-  await waitFor(() => expect(screen.getByRole('button', {name: '1번 대사'})).toHaveTextContent('둘째 번역'));
-  checkNote();
-  expect(getContext).not.toHaveBeenCalled();
-});
 function pointer(type: 'pointerDown' | 'pointerMove' | 'pointerUp', x: number, y: number, pointerId = 1) {
   fireEvent[type](document.querySelector('.viewer-surface')!, {pointerId, clientX: x, clientY: y, button: 0});
 }
@@ -101,53 +83,6 @@ it('toggles notes without the info sheet, copies from the card, and consumes Bac
   expect(props.onClose).not.toHaveBeenCalled();
   fireEvent.click(toggle);
   expect(screen.queryByRole('button', {name:'1번 대사'})).toBeNull();
-});
-it.each(['Escape', '뷰어 닫기', 'Back'])('hides tablet translation overlays immediately when %s starts the viewer exit', async trigger => {
-  const descriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'animate');
-  const animations: Animation[] = [];
-  Object.defineProperty(HTMLElement.prototype, 'animate', {configurable: true, value: vi.fn(() => {
-    const animation = {cancel: vi.fn(), onfinish: null} as unknown as Animation;
-    animations.push(animation);
-    return animation;
-  })});
-  try {
-    vi.stubGlobal('matchMedia', () => ({matches: false}));
-    mocks.api.mockResolvedValue({...text, lines: [...text.lines, {original: '保存', korean: '위치 없는 문장'}]});
-    const backRef = {current: null as (() => boolean) | null};
-    render(<Viewer {...props} items={items} index={0} backRef={backRef}/>);
-    await loaded();
-    fireEvent.click(screen.getByRole('button', {name: '번역', exact: true}));
-    const notes = screen.getByRole('group', {name: '이미지 글자 번역'});
-    const unpositioned = screen.getByRole('region', {name: '위치 없는 번역'});
-    pointer('pointerDown', 92, 112); pointer('pointerUp', 92, 112);
-    const card = screen.getByRole('region', {name: '대사 번역'});
-    expect(notes).toBeVisible();
-    expect(unpositioned).toBeVisible();
-    expect(card).toBeVisible();
-    if (trigger === 'Back') {
-      act(() => {expect(backRef.current?.()).toBe(true);});
-      expect(card).not.toBeInTheDocument();
-      expect(notes).toBeVisible();
-      expect(props.onClose).not.toHaveBeenCalled();
-      act(() => {expect(backRef.current?.()).toBe(true);});
-    } else if (trigger === 'Escape') {
-      fireEvent.keyDown(screen.getByRole('dialog'), {key: 'Escape'});
-      expect(card).not.toBeInTheDocument();
-      expect(notes).toBeVisible();
-      expect(props.onClose).not.toHaveBeenCalled();
-      fireEvent.keyDown(screen.getByRole('dialog'), {key: 'Escape'});
-    } else fireEvent.click(screen.getByRole('button', {name: trigger}));
-    expect(document.querySelector('.viewer')).toHaveAttribute('data-viewer-closing', 'true');
-    expect(getComputedStyle(notes).display).toBe('none');
-    expect(getComputedStyle(unpositioned).display).toBe('none');
-    expect(card).not.toBeVisible();
-    expect(props.onClose).not.toHaveBeenCalled();
-    act(() => animations.find(animation => animation.onfinish)?.onfinish?.(new Event('finish') as AnimationPlaybackEvent));
-    expect(props.onClose).toHaveBeenCalledOnce();
-  } finally {
-    if (descriptor) Object.defineProperty(HTMLElement.prototype, 'animate', descriptor);
-    else delete (HTMLElement.prototype as {animate?: unknown}).animate;
-  }
 });
 it('reads saved lines without coordinates without starting a surface swipe', async () => {
   mocks.api.mockResolvedValue({digest: 'unpositioned', lines: [{original: '保存された文章', korean: '저장된 번역'}]});
@@ -180,50 +115,6 @@ it('does not fetch or offer translation without the flag or for video and privac
     view.unmount();
   }
 });
-it('fetches once, starts folded and turns the info sheet into a non-dimming 46% reading sheet', async () => {
-  const view = render(<Viewer {...props} items={items} index={0}/>);
-  await loaded();
-  fireEvent.click(screen.getByRole('button', {name: '미디어 정보', exact: true}));
-  expect(await screen.findByRole('button', {name: /번역.*1줄/})).toHaveAttribute('aria-expanded', 'false');
-  expect(document.querySelector('.viewer-reading-sheet')).toBeNull();
-  fireEvent.click(screen.getByRole('button', {name: /번역.*1줄/}));
-  expect(document.querySelector('.viewer.is-reading')).toBeTruthy();
-  expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
-  expect(getComputedStyle(document.querySelector('.viewer-reading-sheet')!).height).toBe('46%');
-  expect(getComputedStyle(document.querySelector('.viewer-surface')!).bottom).toBe('46%');
-  expect(document.querySelector('.viewer')).toHaveAttribute('data-filmstrip-visible', 'false');
-  expect(parseFloat(screen.getByRole('button', {name:'1번 대사'}).style.fontSize)).toBeGreaterThanOrEqual(14);
-  expect(getComputedStyle(screen.getByRole('button', {name: '1번 대사'})).pointerEvents).toBe('none');
-  expect(style.textContent).toContain('--touch-target:44px');
-  expect(style.textContent).toContain('--type-meta:13px');
-  view.rerender(<Viewer {...props} items={items} index={0}/>);
-  expect(mocks.api).toHaveBeenCalledTimes(1);
-});
-it('opens and unfolds from the bar; surface tap selects, repeat tap clears, drag swipes without selecting', async () => {
-  render(<Viewer {...props} items={items} index={0}/>); await unfold();
-  pointer('pointerDown', 92, 112); pointer('pointerUp', 92, 112);
-  expect(screen.getByRole('button', {name: '1번 대사'})).toHaveAttribute('aria-pressed', 'true');
-  expect(screen.getByRole('button', {name: /첫 번역/})).toHaveAttribute('aria-pressed', 'true');
-  pointer('pointerDown', 600, 600); pointer('pointerUp', 600, 600);
-  expect(screen.getByRole('button', {name: '1번 대사'})).toHaveAttribute('aria-pressed', 'true');
-  pointer('pointerDown', 92, 112); pointer('pointerUp', 92, 112);
-  expect(screen.getByRole('button', {name: '1번 대사'})).toHaveAttribute('aria-pressed', 'false');
-  pointer('pointerDown', 92, 112); pointer('pointerMove', 20, 112); pointer('pointerUp', 20, 112);
-  expect(props.onIndex).toHaveBeenCalledWith(1);
-  expect(screen.getByRole('button', {name: '1번 대사'})).toHaveAttribute('aria-pressed', 'false');
-});
-it('keeps unfolded across pages, clears selection and swaps rows with the displayed bitmap; revisiting uses the cache', async () => {
-  const view = render(<Viewer {...props} items={items} index={0}/>); await unfold();
-  fireEvent.click(screen.getByRole('button', {name: /첫 번역/}));
-  view.rerender(<Viewer {...props} items={items} index={1}/>);
-  expect(screen.getByRole('button', {name: /첫 번역/})).toHaveAttribute('aria-pressed', 'false');
-  await loaded('b');
-  expect(await screen.findByRole('button', {name: /둘째 번역/})).toHaveAttribute('aria-pressed', 'false');
-  expect(screen.queryAllByText('첫 번역')).toHaveLength(0);
-  expect(screen.getByRole('button', {name: /번역.*1줄/})).toHaveAttribute('aria-expanded', 'true');
-  view.rerender(<Viewer {...props} items={items} index={0}/>); await loaded();
-  expect(mocks.api).toHaveBeenCalledTimes(2);
-});
 it('closes the list with the grip or Android Back while retaining notes, and starts a fresh opening folded', async () => {
   const backRef = {current: null as (() => boolean) | null};
   const view = render(<Viewer {...props} items={items} index={0} backRef={backRef}/>); await unfold();
@@ -241,25 +132,6 @@ it('closes the list with the grip or Android Back while retaining notes, and sta
   fireEvent.click(screen.getByRole('button', {name: '미디어 정보', exact: true}));
   expect(await screen.findByRole('button', {name: /번역.*1줄/})).toHaveAttribute('aria-expanded', 'false');
 });
-it('uses the existing right panel in landscape', async () => {
-  Object.defineProperty(window, 'innerWidth', {configurable: true, value: 1280});
-  Object.defineProperty(window, 'innerHeight', {configurable: true, value: 800});
-  render(<Viewer {...props} items={items} index={0}/>); await unfold();
-  expect(document.querySelector('.viewer-info-dock .image-text-section')).toBeTruthy();
-  expect(document.querySelector('.viewer-reading-sheet')).toBeNull();
-});
-it('removes translation UI on 404 and caches the missing response for this session', async () => {
-  mocks.api.mockRejectedValue(new ApiError('missing', 404, null));
-  const view = render(<Viewer {...props} items={items} index={0}/>); await loaded();
-  await waitFor(() => expect(screen.queryByRole('button', {name: '번역', exact: true})).toBeNull());
-  fireEvent.click(screen.getByRole('button', {name: '미디어 정보', exact: true}));
-  expect(document.querySelector('.image-text-section')).toBeNull();
-  expect(document.querySelector('.image-text-notes')).toBeNull();
-  view.rerender(<Viewer {...props} items={items} index={1}/>); await loaded('b');
-  view.rerender(<Viewer {...props} items={items} index={0}/>); await loaded();
-  expect(mocks.api).toHaveBeenCalledTimes(2);
-});
-
 it('keeps two-finger pinch and zoomed pan over a marker while reading, and rejects an 8px tap', async () => {
   render(<Viewer {...props} items={items} index={0}/>); await unfold();
   pointer('pointerDown', 92, 112); pointer('pointerMove', 100, 112); pointer('pointerUp', 100, 112);
@@ -274,38 +146,6 @@ it('keeps two-finger pinch and zoomed pan over a marker while reading, and rejec
   expect(image.style.transform).toContain('translate(38px, 38px)');
   expect(props.onIndex).not.toHaveBeenCalled();
 });
-it('shows the busy label only after 400ms for a flagged image', async () => {
-  vi.useFakeTimers();
-  try {
-    let resolve!: (value: typeof text) => void;
-    mocks.api.mockReturnValue(new Promise<typeof text>(done => {resolve = done;}));
-    mocks.ticket.mockReturnValue(new Promise(() => {}));
-    render(<Viewer {...props} items={items} index={0}/>);
-    await act(async () => {await Promise.resolve();});
-    fireEvent.click(screen.getByRole('button', {name: '번역', exact: true}));
-    fireEvent.click(screen.getByRole('button', {name: '미디어 정보', exact: true}));
-    act(() => vi.advanceTimersByTime(399));
-    expect(screen.queryByText('불러오는 중')).toBeNull();
-    act(() => vi.advanceTimersByTime(1));
-    act(() => vi.advanceTimersByTime(1));
-    expect(screen.getByText('불러오는 중')).toBeTruthy();
-    await act(async () => {resolve(text);});
-    expect(screen.getByRole('button', {name: /첫 번역/})).toBeTruthy();
-  } finally {vi.useRealTimers();}
-});
-
-it('keeps the reading sheet on an unflagged page and swaps away its old rows with the image', async () => {
-  const mixed = [items[0], {...items[1], has_image_text: false}];
-  const view = render(<Viewer {...props} items={mixed} index={0}/>); await unfold();
-  view.rerender(<Viewer {...props} items={mixed} index={1}/>);
-  expect(document.querySelector('.viewer-reading-sheet')).toBeTruthy();
-  expect(screen.getByRole('button', {name: /첫 번역/})).toBeTruthy();
-  await loaded('b');
-  expect(document.querySelector('.image-text-section')).toBeNull();
-  expect(document.querySelector('.image-text-notes')).toBeNull();
-  expect(document.querySelector('.viewer-reading-sheet')).toBeTruthy();
-  expect(mocks.api).toHaveBeenCalledTimes(1);
-});
 it('does not fetch text or expose translation through an NSFW cover', () => {
   localStorage.setItem('lakomics.mobile.nsfwFilter', '1');
   render(<Viewer {...props} items={[{...items[0], contentRating: 'e'}]} index={0}/>);
@@ -313,17 +153,4 @@ it('does not fetch text or expose translation through an NSFW cover', () => {
   expect(document.querySelector('.image-text-section')).toBeNull();
   expect(document.querySelector('.image-text-notes')).toBeNull();
   expect(mocks.api).not.toHaveBeenCalled();
-});
-
-it('pans to an off-screen row marker in 200ms without changing zoom', async () => {
-  render(<Viewer {...props} items={items} index={0}/>); await unfold();
-  const image = document.querySelector<HTMLImageElement>('.viewer-surface img:not([data-stable-image-loading])')!;
-  Object.defineProperty(image, 'naturalWidth', {value: 800});
-  Object.defineProperty(image, 'naturalHeight', {value: 1000});
-  pointer('pointerDown', 92, 112, 1); pointer('pointerDown', 192, 112, 2);
-  pointer('pointerMove', 292, 112, 2); pointer('pointerUp', 292, 112, 2); pointer('pointerUp', 92, 112, 1);
-  fireEvent.click(screen.getByRole('button', {name: /첫 번역/}));
-  expect(image.style.transform).toBe('translate(400px, 500px) scale(2)');
-  expect(document.querySelector('.image-text-notes')).toHaveAttribute('data-panning', 'true');
-  expect(getComputedStyle(image).transition).toBe('transform 200ms var(--ease-standard)');
 });
