@@ -394,10 +394,27 @@ impl Library {
     }
 
     pub fn delete_collection(&self, id: &str) -> Result<(), LibraryError> {
+        self.delete_collection_checked(id, None)
+    }
+
+    // A native Trash confirmation must not fall through to legacy permanent deletion.
+    pub(super) fn delete_collection_checked(
+        &self,
+        id: &str,
+        confirmed_name: Option<&str>,
+    ) -> Result<(), LibraryError> {
         let mut connection = self.connection()?;
         let transaction = connection.transaction()?;
         let authority = collection_write_status(&transaction)?;
         require_collection(&transaction, id)?;
+        if let Some(name) = confirmed_name {
+            if !authority.active {
+                return Err(LibraryError::CollectionAuthorityOperationUnavailable);
+            }
+            if collection_by_id(&transaction, id)?.name != name {
+                return Err(LibraryError::CloudObjectKeyConflict);
+            }
+        }
         if authority.active {
             let revision = predicted_collection_revision(
                 &transaction,

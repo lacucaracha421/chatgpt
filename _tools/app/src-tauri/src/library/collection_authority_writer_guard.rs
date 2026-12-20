@@ -210,7 +210,7 @@ const ROUTED_FUNCTIONS: &[(&str, &str)] = &[
     ("library/similarity.rs", "merge_review_metadata"),
     ("library/collection.rs", "create_collection"),
     ("library/collection.rs", "update_collection"),
-    ("library/collection.rs", "delete_collection"),
+    ("library/collection.rs", "delete_collection_checked"),
     ("library/collection.rs", "set_collection_cover"),
     ("library/collection.rs", "set_collection_showcase"),
     ("library/collection.rs", "set_collection_showcase_order"),

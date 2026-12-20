@@ -46,6 +46,17 @@ impl MemoEditor {
         let db = &self.0;
         match op {
             "open" | "reopen" => Ok(json!(db.get_collection(id).map_err(failure)?)),
+            "trash" => {
+                let name = input["name"].as_str().ok_or("작품명 확인 필요")?;
+                db.delete_collection_checked(id, Some(name)).map_err(|e| {
+                    if matches!(e, LibraryError::CollectionAuthorityOperationUnavailable) {
+                        "컬렉션 동기화가 활성화된 라이브러리에서만 휴지통을 사용할 수 있습니다."
+                    } else {
+                        failure(e)
+                    }
+                })?;
+                Ok(Value::Null)
+            }
             "create" => {
                 let request: CreateCollection =
                     serde_json::from_value(input).map_err(|_| "작품 정보 확인 필요")?;
@@ -106,4 +117,41 @@ impl MemoEditor {
             _ => self.pc_provider(op, id, input),
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+fn native_work_trash_requires_sync_and_the_confirmed_name() {
+    use crate::library::collection_authority::tests::{adopt, fixture, work};
+
+    let (_dir, library, _) = fixture();
+    let editor = MemoEditor(library);
+    let draft = editor
+        .pc_work("create", "", json!({"type":"game","name":"Offline"}))
+        .unwrap();
+    let id = draft["id"].as_str().unwrap();
+    assert!(editor
+        .pc_work("trash", id, json!({"name":"Offline"}))
+        .is_err());
+    assert!(editor.0.get_collection(id).is_ok());
+
+    let (_dir, library, status) = fixture();
+    adopt(&library, &status, json!({"works":[work("w", 1)]}));
+    let editor = MemoEditor(library);
+    assert!(editor.pc_work("trash", "w", json!({"name":"Old"})).is_err());
+    editor
+        .pc_work("trash", "w", json!({"name":"Work w"}))
+        .unwrap();
+    assert!(editor.0.get_collection("w").is_err());
+    let db = editor.0.connection().unwrap();
+    let queued: bool = db
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM collection_authority_trash t
+         JOIN collection_authority_outbox o ON o.entity_key=t.work_id
+         WHERE t.work_id='w' AND o.command_type='deleteWork' AND o.state='pending')",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(queued);
 }
