@@ -474,7 +474,12 @@ export component Inspector inherits Rectangle {
                     }
                     for link[i] in root.facts.characters: Rectangle {
                         y:34px + i*66px;height:64px;
-                        Text {x:0px;y:0px;height:26px;text:link.name;color:Graphite.ink;vertical-alignment:center;overflow:elide;}
+                        Text {x:0px;y:0px;height:26px;width:parent.width - (link.extras?0px:64px);text:link.name;color:Graphite.ink;vertical-alignment:center;overflow:elide;}
+                        if !link.extras:Action {
+                            x:parent.width - 60px;y:0px;width:60px;height:26px;label:"편집";busy:Metadata.editing;
+                            accessible-label:link.name+" 편집";
+                            trigger=>{root.classify("character-edit",link.id);} shortcut(e)=>{root.shortcut(e)}
+                        }
                         if link.reference: Text {
                             x:0px;y:26px;height:30px;text:"레퍼런스 · 캐릭터 편집에서 해제";
                             color:Graphite.muted;vertical-alignment:center;font-size:Graphite.meta;overflow:elide;

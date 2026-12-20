@@ -119,6 +119,12 @@ impl Dialog {
         ui.set_new_group(Default::default());
         ui.set_group_input(Default::default());
         ui.set_name(Default::default());
+        ui.set_description(Default::default());
+        ui.set_description_input(Default::default());
+        ui.set_recognize(true);
+        ui.set_editing(false);
+        ui.set_added(0);
+        ui.set_removed(0);
         ui.set_problem(Default::default());
         ui.set_notice(Default::default());
         ui.set_busy(false);
@@ -151,12 +157,21 @@ impl Dialog {
         draft.session = app.get_session();
         let data = draft.context();
         ui.set_extras(!draft.source.is_empty());
+        ui.set_editing(!draft.edit_id.is_empty());
         ui.set_suggestion(!draft.tag.is_empty());
         self.draft.replace(draft);
         ui.set_name(name.into());
         ui.set_uncertain(uncertain);
         ui.set_open(true);
-        self.query(app, "creation", data);
+        self.query(
+            app,
+            if ui.get_editing() {
+                "edit-draft"
+            } else {
+                "creation"
+            },
+            data,
+        );
     }
 
     fn load(self: &Rc<Self>, app: &Trial, first: i32, end: i32, pool: bool) {
@@ -281,7 +296,7 @@ impl Dialog {
         let ui = app.global::<Promotion>();
         ui.set_problem(Default::default());
         ui.set_busy(true);
-        let write = matches!(op, "compose" | "promote" | "refresh");
+        let write = matches!(op, "compose" | "promote" | "edit-character" | "refresh");
         ui.set_saving(write);
         let (root, writer) = (self.root.clone(), (self.writer)());
         let (send, receive) = futures_channel::oneshot::channel();
@@ -306,7 +321,7 @@ impl Dialog {
             if write {
                 ui.set_saving(false);
             }
-            let changed = matches!(op, "promote" | "compose") && result.is_ok();
+            let changed = matches!(op, "promote" | "compose" | "edit-character") && result.is_ok();
             let mut auto_refresh_data = None;
             if version == owner.version.get() {
                 ui.set_busy(false);
@@ -316,9 +331,9 @@ impl Dialog {
                     owner.clear(&app);
                 } else if let Err(problem) = result.and_then(|value| owner.apply(&ui, op, value)) {
                     ui.set_problem(problem.into());
-                } else if op == "creation" || op == "images" {
+                } else if matches!(op, "creation" | "edit-draft" | "images") {
                     owner.load(&app, 0, 18, op == "images");
-                } else if matches!(op, "promote" | "compose")
+                } else if matches!(op, "promote" | "compose" | "edit-character")
                     && ui.get_done()
                     && ui.get_recognition()
                     && ui.get_auto_refresh()
@@ -346,7 +361,7 @@ impl Dialog {
     fn apply(&self, ui: &Promotion, op: &str, value: Value) -> Result<(), &'static str> {
         let mut draft = self.draft.borrow_mut();
         match op {
-            "creation" => {
+            "creation" | "edit-draft" => {
                 draft.options(ui, value)?;
                 ui.set_layer(Default::default());
                 draft.pool.clear();
@@ -401,7 +416,7 @@ impl Dialog {
                 ui.set_boxes(model(boxes));
                 draft.inspection = value;
             }
-            "compose" | "promote" => {
+            "compose" | "promote" | "edit-character" => {
                 draft.target = value["target"].clone();
                 draft.series = text(&draft.target, "seriesClassificationId").to_owned();
                 ui.set_moved(value["movedCount"].as_i64().unwrap_or_default() as i32);
@@ -504,6 +519,18 @@ impl Dialog {
         let tiles = ui.get_tiles();
         let idx = i as usize;
         match op {
+            "manage" if ui.get_editing() => {
+                if draft.modified(&ui) {
+                    ui.set_problem("변경 사항을 저장하거나 취소한 후 고급 관리를 여십시오.".into());
+                    return;
+                }
+                let hub = app.global::<crate::SeriesHub>();
+                let item = hub.get_target();
+                drop(draft);
+                self.clear(app);
+                hub.invoke_manage(item);
+                return;
+            }
             "zoom" => {
                 drop(draft);
                 self.zoom(app, idx);
@@ -512,7 +539,7 @@ impl Dialog {
             "inspect" => {
                 let Some(id) = draft.ids.get(idx) else { return };
                 let folder = text(&draft.media[id], "folder");
-                let data = json!({"seriesId":folder,"assetId":id});
+                let data = json!({"seriesId":if ui.get_editing(){draft.series.as_str()}else{folder},"assetId":id,"editId":draft.edit_id});
                 drop(draft);
                 self.query(app, "inspect", data);
                 return;
@@ -555,7 +582,7 @@ impl Dialog {
                 draft.media.remove(&id);
                 draft.regions.remove(&id);
                 let mut left: Vec<_> = tiles.iter().collect();
-                if left.remove(idx).cover {
+                if left.remove(idx).cover && !ui.get_editing() {
                     if let Some(t) = left.iter_mut().find(|t| t.still) {
                         t.cover = true;
                     }
@@ -578,7 +605,7 @@ impl Dialog {
                         old.cover = false;
                         tiles.set_row_data(j, old);
                     }
-                    tile.cover = true;
+                    tile.cover = !ui.get_editing() || !tile.cover;
                 } else {
                     if !tile.checked && ui.get_reference_count() >= MAXIMUM {
                         ui.set_problem("레퍼런스 최대 25장 · 먼저 한 장을 해제하십시오.".into());
@@ -639,7 +666,12 @@ impl Dialog {
                 let Some(mut t) = pool.row_data(idx) else {
                     return;
                 };
-                if !t.checked && ui.get_count() + ui.get_adding() >= 200 {
+                let count = if ui.get_editing() {
+                    ui.get_added()
+                } else {
+                    ui.get_count()
+                };
+                if !t.checked && count + ui.get_adding() >= 200 {
                     ui.set_problem("한 번에 최대 200장까지 연결할 수 있습니다.".into());
                     return;
                 }
@@ -660,7 +692,12 @@ impl Dialog {
                 self.query(app, "creation", data);
                 return;
             }
-            "auto-refresh" if ui.get_reference_count() >= MINIMUM && ui.get_automatic() => {
+            "toggle" if ui.get_editing() => ui.set_recognize(!ui.get_recognize()),
+            "auto-refresh"
+                if ui.get_reference_count() >= MINIMUM
+                    && ui.get_automatic()
+                    && ui.get_recognize() =>
+            {
                 ui.set_auto_refresh(!ui.get_auto_refresh())
             }
             "submit" => {
@@ -669,7 +706,9 @@ impl Dialog {
                     return;
                 }
                 ui.set_layer(Default::default());
-                let command = if draft.source.is_empty() {
+                let command = if ui.get_editing() {
+                    "edit-character"
+                } else if draft.source.is_empty() {
                     "compose"
                 } else {
                     "promote"
@@ -700,6 +739,38 @@ pub fn attach(
         version: Default::default(),
     });
     let ui = app.global::<Promotion>();
+    let (weak, d) = (app.as_weak(), owner.clone());
+    app.global::<crate::SeriesHub>().on_revise(move |id| {
+        let app = weak.unwrap();
+        let hub = app.global::<crate::SeriesHub>();
+        if !hub.get_editable()
+            || hub.get_saving()
+            || app.get_loading()
+            || app.get_series_loading()
+            || id.is_empty()
+        {
+            return;
+        }
+        let Some(item) = hub
+            .get_members()
+            .iter()
+            .find(|c| c.id == id && c.kind == "character")
+        else {
+            return;
+        };
+        hub.invoke_close();
+        hub.set_target(item.clone());
+        d.begin(
+            &app,
+            Draft {
+                series: app.get_series_id().to_string(),
+                edit_id: id.to_string(),
+                ..Default::default()
+            },
+            item.name.to_string(),
+            false,
+        );
+    });
     let (weak, d) = (app.as_weak(), owner.clone());
     ui.on_show(move |series, source, ids, tag| {
         let app = weak.unwrap();

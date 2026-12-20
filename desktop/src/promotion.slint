@@ -15,6 +15,12 @@ export global Promotion {
     in property <bool> done;
     in property <bool> recognition;
     in property <bool> extras;
+    in property <bool> editing;
+    in property <bool> recognize:true;
+    in property <int> added;
+    in property <int> removed;
+    in-out property <string> description;
+    in-out property <string> description-input;
     in property <bool> suggestion;
     in property <bool> fixed;
     in property <bool> automatic;
@@ -44,7 +50,8 @@ export global Promotion {
     in-out property <string> group-input;
     in-out property <string> problem;
     in-out property <bool> auto-refresh;
-    out property <bool> enough: reference-count >= 5 && automatic;
+    out property <bool> enough: reference-count >= 5 && automatic && recognize;
+    out property <bool> can-add: (editing ? added : count)<200 && !suggestion && ready;
     out property <string> group-name: new-group!="" ? new-group : groups.length>group-index ? groups[group-index] : "";
     out property <bool> conflict: name!="" && duplicate(name,existing);
     pure callback duplicate(string,[string])->bool;
@@ -161,9 +168,9 @@ component Details inherits Rectangle {
     Rectangle {
         x:0px;y:0px;height:min(293px,parent.height - 219px);background:Graphite.bg;clip:true;border-radius:Graphite.frame-radius;
         if Promotion.cover>=0:Image {width:parent.width;height:parent.height;source:Promotion.tiles[Promotion.cover].photo;image-fit:cover;}
-        if Promotion.cover<0:Tool {label:"이미지 추가";icon:"M8 2V14 M2 8H14";
-            enabled:Promotion.ready && !Promotion.suggestion && Promotion.count<200;
-            trigger=>{Promotion.run("images",-1);}}
+        if Promotion.cover<0:Tool {label:Promotion.count>0?"대표 이미지 선택":"이미지 추가";icon:"M8 2V14 M2 8H14";
+            enabled:Promotion.can-add || Promotion.count>0;
+            trigger=>{Promotion.run(Promotion.count>0?"zoom":"images",0);}}
         if Promotion.cover>=0:Tool {label:"대표 이미지 확대";icon-only:true;height:parent.height;background:transparent;
             trigger=>{Promotion.run("zoom",Promotion.cover);}}
         if Promotion.cover>=0:Rectangle {
@@ -189,18 +196,18 @@ component Details inherits Rectangle {
         trigger=>{Promotion.problem="";Promotion.group-input=Promotion.new-group;Promotion.layer="new-group";}}
 }
 component Selection inherits Rectangle {
-    Copy {x:0px;y:0px;height:34px;text:"연결할 이미지   "+Promotion.count+"장";color:Graphite.ink;font-weight:600;}
+    Copy {x:0px;y:0px;height:34px;text:(Promotion.editing?"연결 이미지   ":"연결할 이미지   ")+Promotion.count+"장";color:Graphite.ink;font-weight:600;}
     if !Promotion.suggestion:Tool {x:parent.width - 118px;y:0px;width:118px;label:"이미지 추가";
-        icon:"M8 2V14 M2 8H14";background:Graphite.control;enabled:Promotion.ready && Promotion.count<200;
+        icon:"M8 2V14 M2 8H14";background:Graphite.control;enabled:Promotion.can-add;
         trigger=>{Promotion.run("images",-1);}}
-    Copy {x:0px;y:36px;height:26px;text:"모든 이미지를 캐릭터에 연결하고, 체크한 이미지만 레퍼런스로 사용합니다.";
+    Copy {x:0px;y:36px;height:26px;text:Promotion.editing?"체크한 이미지만 레퍼런스로 사용합니다. 체크를 해제해도 이미지 연결은 유지됩니다.":"모든 이미지를 캐릭터에 연결하고, 체크한 이미지만 레퍼런스로 사용합니다.";
         font-size:Graphite.label;color:Graphite.muted;}
     Rectangle {
         x:0px;y:74px;height:parent.height - 220px;
         if Promotion.count>0:Photos {}
         if Promotion.count==0:Rectangle {
             background:Graphite.bg;border-radius:Graphite.frame-radius;
-            Copy {text:"이미지 없이도 캐릭터를 만들 수 있습니다.";horizontal-alignment:center;color:Graphite.muted;}
+            Copy {text:Promotion.editing?"연결된 이미지 없음":"이미지 없이도 캐릭터를 만들 수 있습니다.";horizontal-alignment:center;color:Graphite.muted;}
         }
     }
     Copy {x:0px;y:parent.height - 139px;height:34px;width:parent.width - 207px;
@@ -212,10 +219,14 @@ component Selection inherits Rectangle {
         enabled:Promotion.reference-count>0;trigger=>{Promotion.run("clear",-1);}}
     Rectangle {y:parent.height - 94px;height:1px;background:Graphite.strong;}
     Copy {x:0px;y:parent.height - 84px;height:32px;font-weight:600;color:Promotion.enough?Graphite.success:Graphite.ink;
-        text:Promotion.enough?"✓  자동 인식 켜짐":!Promotion.automatic?"시리즈 자동 인식 꺼짐":"수동 분류";}
+        text:Promotion.enough?"✓  자동 인식 켜짐":!Promotion.automatic?"시리즈 자동 인식 꺼짐":!Promotion.recognize?"자동 인식 꺼짐":"수동 분류";}
     Copy {x:160px;y:parent.height - 84px;height:32px;width:parent.width - 160px;
-        font-size:Graphite.label;color:Graphite.muted;text:Promotion.automatic && !Promotion.enough?
+        font-size:Graphite.label;color:Graphite.muted;text:Promotion.automatic && Promotion.recognize && !Promotion.enough?
             "레퍼런스 "+(5 - Promotion.reference-count)+"장을 더 선택하면 자동 인식이 켜집니다.":"레퍼런스 최소 5장 · 권장 8장";}
+    if Promotion.editing && (Promotion.reference-count>=5 || !Promotion.recognize):Tool {
+        x:parent.width - 148px;y:parent.height - 40px;width:148px;
+        label:Promotion.recognize?"자동 인식 끄기":"자동 인식 켜기";background:Graphite.control;
+        enabled:Promotion.ready && Promotion.automatic;trigger=>{Promotion.run("toggle",-1);}}
     Tool {x:0px;y:parent.height - 39px;width:246px;checkable:true;active:Promotion.auto-refresh;
         icon:self.active?"M1 1H15V15H1Z M4 8L7 11L12 5":"M1 1H15V15H1Z";
         label:"과거 미분류 이미지에서도 찾기";enabled:Promotion.enough;
@@ -264,7 +275,7 @@ component Zoom inherits Rectangle {
         trigger=>{Promotion.run("remove",root.idx);}}
     Tool {x:140px;y:parent.height - 54px;width:134px;label:root.item.bound?"인물 지정 해제":"인물 영역 지정";
         enabled:root.item.still;active:root.item.bound;trigger=>{Promotion.run(root.item.bound?"unmark":"inspect",root.idx);}}
-    Tool {x:282px;y:parent.height - 54px;width:130px;label:root.item.cover?"★ 대표 이미지":"대표로 지정";
+    Tool {x:282px;y:parent.height - 54px;width:130px;label:root.item.cover?(Promotion.editing?"대표 지정 해제":"★ 대표 이미지"):"대표로 지정";
         active:root.item.cover;enabled:root.item.still;trigger=>{Promotion.run("cover",root.idx);}}
     Tool {x:420px;y:parent.height - 54px;width:125px;label:root.item.checked?"✓ 레퍼런스":"레퍼런스";
         active:root.item.checked;enabled:root.item.still;trigger=>{Promotion.run("reference",root.idx);}}
@@ -286,7 +297,7 @@ component Sheet inherits Rectangle {
         if root.layer!="zoom":Copy {
             x:20px;y:12px;height:34px;width:parent.width - 88px;font-weight:600;color:Graphite.ink;
             text:root.layer=="images"?Promotion.series-name+"  ·  이미지 추가":root.menu?(root.layer=="series"?"시리즈 선택":"그룹 선택"):
-                root.layer=="new-group"?"새 그룹 만들기":"시리즈로 이미지 이동";
+                root.layer=="description"?"캐릭터 설명":root.layer=="new-group"?"새 그룹 만들기":"시리즈로 이미지 이동";
         }
         if root.menu:Tool {x:parent.width - 54px;y:12px;width:34px;label:"닫기";icon-only:true;
             icon:"M3 3L13 13 M3 13L13 3";trigger=>{Promotion.back();}}
@@ -301,15 +312,27 @@ component Sheet inherits Rectangle {
         if root.layer=="images":Photos {x:20px;y:56px;width:parent.width - 40px;height:parent.height - 130px;pool:true;}
         if root.layer=="new-group":Field {x:20px;y:63px;width:parent.width - 40px;group:true;title:"그룹 이름";
             value<=>Promotion.group-input;privacy=>{root.privacy();}}
+        if root.layer=="description":Rectangle {
+            x:20px;y:54px;width:parent.width - 40px;height:98px;background:Graphite.bg;
+            border-radius:Graphite.control-radius;border-width:1px;border-color:Graphite.strong;clip:true;
+            input:=TextInput {
+                x:10px;y:8px;width:parent.width - 20px;height:parent.height - 16px;
+                text<=>Promotion.description-input;wrap:word-wrap;color:Graphite.ink;font-size:Graphite.body;
+                accessible-label:"캐릭터 설명";init=>{self.focus();}
+                key-pressed(e)=>{if e.text==Key.Escape {Promotion.back();return accept;}
+                    if e.text==Key.F8 {root.privacy();return accept;}return reject;}
+            }
+        }
         if root.layer=="move":Copy {x:20px;y:54px;width:parent.width - 40px;height:82px;wrap:word-wrap;
             text:"다른 폴더의 이미지 "+Promotion.moving+"장을 ‘"+Promotion.series-name+"’ 시리즈로 이동합니다. 기존 폴더 분류가 변경됩니다.";}
         if !root.menu && root.layer!="zoom":Rectangle {
             Copy {x:20px;y:parent.height - 110px;height:36px;width:parent.width - 40px;color:Graphite.danger;text:Promotion.problem;}
             Tool {x:parent.width - 248px;y:parent.height - 54px;width:80px;label:"취소";trigger=>{Promotion.back();}}
             Primary {x:parent.width - 160px;y:parent.height - 54px;width:140px;
-                label:root.layer=="images"?Promotion.adding+"장 추가":root.layer=="move"?"이동 후 만들기":"그룹 지정";
-                enabled:root.layer=="images"?Promotion.adding>0:root.layer=="move" || Promotion.group-input!="";
-                trigger=>{Promotion.run(root.layer=="images"?"append":root.layer=="move"?"submit":"new-group",-1);}}
+                label:root.layer=="description"?"적용":root.layer=="images"?Promotion.adding+"장 추가":root.layer=="move"?"이동 후 만들기":"그룹 지정";
+                enabled:root.layer=="images"?Promotion.adding>0:root.layer!="new-group" || Promotion.group-input!="";
+                trigger=>{if root.layer=="description" {Promotion.description=Promotion.description-input;Promotion.back();}
+                    else {Promotion.run(root.layer=="images"?"append":root.layer=="move"?"submit":"new-group",-1);}}}
         }
     }
 }
@@ -334,7 +357,15 @@ export component PromotionDialog inherits Rectangle {
         border-width:1px;border-color:Graphite.strong;border-radius:Graphite.dialog-radius;background:Graphite.panel;
         private property <length> profile-width:min(220px,self.width*0.25);
         TouchArea {clicked=>{keys.focus();}scroll-event(_)=>{return accept;}}
-        Copy {x:24px;y:12px;height:40px;text:Promotion.done?"캐릭터 생성 완료":"새 캐릭터 만들기";font-size:Graphite.heading;color:Graphite.ink;font-weight:600;}
+        Copy {x:24px;y:12px;height:40px;text:Promotion.editing?(Promotion.done?"캐릭터 저장 완료":"캐릭터 편집"):Promotion.done?"캐릭터 생성 완료":"새 캐릭터 만들기";font-size:Graphite.heading;color:Graphite.ink;font-weight:600;}
+        if Promotion.editing && !Promotion.done:Tool {
+            x:parent.width - 270px;y:15px;width:104px;label:"설명 편집";enabled:Promotion.ready;
+            trigger=>{Promotion.description-input=Promotion.description;Promotion.problem="";Promotion.layer="description";}
+        }
+        if Promotion.editing && !Promotion.done:Tool {
+            x:parent.width - 164px;y:15px;width:100px;label:"고급 관리";enabled:Promotion.ready;
+            trigger=>{Promotion.run("manage",-1);}
+        }
         Tool {x:parent.width - 54px;y:15px;width:34px;label:"닫기";icon-only:true;
             icon:"M3 3L13 13 M3 13L13 3";trigger=>{Promotion.back();}}
         Rectangle {y:62px;height:1px;background:Graphite.border;}
@@ -352,7 +383,9 @@ export component PromotionDialog inherits Rectangle {
         if !Promotion.done:Copy {
             x:24px;y:parent.height - 56px;height:38px;width:parent.width - 300px;font-size:Graphite.label;
             text:Promotion.problem!=""?Promotion.problem:Promotion.conflict?"이 시리즈에 같은 이름의 캐릭터가 있습니다.":
-                progress.shown?"처리 중…":Promotion.uncertain?"한국어 이름 확인 필요":Promotion.register?"생성 시 현재 폴더를 시리즈로 등록합니다.":
+                progress.shown?"처리 중…":Promotion.editing?(Promotion.removed>0 || Promotion.added>0?
+                "추가 "+Promotion.added+"장 · 연결 해제 "+Promotion.removed+"장 · 원본 유지":"고급 관리에서 태그 연결, 시리즈 이동, 폴더 전환 가능"):
+                Promotion.uncertain?"한국어 이름 확인 필요":Promotion.register?"생성 시 현재 폴더를 시리즈로 등록합니다.":
                 Promotion.extras?"선택한 "+Promotion.count+"장을 미등록에서 새 캐릭터로 이동합니다.":
                 Promotion.count==0?"나중에 캐릭터 설정에서 이미지를 추가할 수 있습니다.":"☆  대표 이미지 지정     ·     확대 화면에서 인물 영역 지정 및 연결 제외";
             color:Promotion.conflict || Promotion.problem!=""?Graphite.danger:Graphite.muted;
@@ -365,7 +398,7 @@ export component PromotionDialog inherits Rectangle {
             busy:Promotion.saving;trigger=>{Promotion.back();}}
         Primary {x:parent.width - 164px;y:parent.height - 56px;width:140px;height:38px;
             enabled:Promotion.ready && (Promotion.done || (Promotion.name!="" && !Promotion.conflict));
-            label:Promotion.done?"캐릭터 열기":progress.shown && Promotion.saving?"생성 중…":"캐릭터 만들기";
+            label:Promotion.done?"캐릭터 열기":Promotion.editing?(progress.shown && Promotion.saving?"저장 중…":"변경 사항 저장"):progress.shown && Promotion.saving?"생성 중…":"캐릭터 만들기";
             trigger=>{Promotion.run(Promotion.done?"visit":"submit",-1);}
         }
         if Promotion.layer!="":Sheet {privacy=>{root.privacy();}}

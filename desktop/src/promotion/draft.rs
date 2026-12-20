@@ -16,6 +16,7 @@ pub(super) fn list<'a>(row: &'a Value, key: &str) -> &'a [Value] {
 pub(super) struct Draft {
     pub series: String,
     pub source: String,
+    pub edit_id: String,
     pub child: String,
     pub tag: String,
     pub group: String,
@@ -41,10 +42,20 @@ impl Draft {
             .unwrap_or(&Value::Null)
     }
     pub fn context(&self) -> Value {
-        json!({"seriesId":self.series,"targetId":self.source,"assetIds":self.ids})
+        json!({"seriesId":self.series,"targetId":self.source,"editId":self.edit_id,"assetIds":self.ids})
     }
     pub fn options(&mut self, ui: &Promotion, value: Value) -> Result<(), &'static str> {
         let initial = self.info.is_null();
+        let editing = !self.edit_id.is_empty();
+        let before = &value["before"];
+        if initial && editing {
+            ui.set_name(text(before, "displayName").into());
+            ui.set_description(text(before, "description").into());
+            ui.set_recognize(before["enabled"] == true);
+            self.group = text(before, "groupId").to_owned();
+            self.regions = serde_json::from_value(before["regions"].clone())
+                .map_err(|_| "인물 영역 확인 필요")?;
+        }
         if initial && !self.source.is_empty() {
             let t = &value["target"];
             self.fingerprint = text(t, "fingerprint").to_owned();
@@ -57,12 +68,15 @@ impl Draft {
             if !initial && self.media.contains_key(&id) {
                 continue;
             }
-            if !initial {
+            if !initial || editing {
                 self.ids.push(id.clone());
             }
             tiles.push(PromotionTile {
                 still: m["image"] == true,
                 shared: m["shared"] == true,
+                checked: initial && editing && list(before, "references").iter().any(|r| r == &id),
+                cover: initial && editing && before["thumbnailAssetId"] == id,
+                bound: self.regions.contains_key(&id),
                 ..Default::default()
             });
             self.media.insert(id, m.clone());
@@ -86,14 +100,14 @@ impl Draft {
             ui.set_series_index(index as i32);
             self.pick_series(ui)?;
         }
-        if !tiles.iter().any(|t| t.cover) {
+        if !editing && !tiles.iter().any(|t| t.cover) {
             if let Some(t) = tiles.iter_mut().find(|t| t.still) {
                 t.cover = true;
             }
         }
         ui.set_tiles(model(tiles));
         ui.set_count(self.ids.len() as i32);
-        if empty {
+        if empty && !editing {
             self.suggest(ui);
         }
         self.sync(ui);
@@ -110,7 +124,7 @@ impl Draft {
         ui.set_series_name(name.into());
         ui.set_automatic(row["automatic"] == true);
         ui.set_register(row["registered"] != true);
-        ui.set_fixed(!self.source.is_empty() || !self.child.is_empty());
+        ui.set_fixed(!self.edit_id.is_empty() || !self.source.is_empty() || !self.child.is_empty());
         self.groups = vec![String::new()];
         let mut names = vec!["그룹 없음".into()];
         for g in list(&self.info, "groups")
@@ -195,11 +209,24 @@ impl Draft {
         let count = tiles.iter().filter(|t| t.checked).count() as i32;
         ui.set_reference_count(count);
         ui.set_recommended(self.eligible().take(RECOMMENDED).count() as i32);
-        if count < MINIMUM || !ui.get_automatic() {
+        if count < MINIMUM || !ui.get_automatic() || !ui.get_recognize() {
             ui.set_auto_refresh(false);
         }
         ui.set_cover(tiles.iter().position(|t| t.cover).map_or(-1, |i| i as i32));
         ui.set_count(self.ids.len() as i32);
+        if !self.edit_id.is_empty() {
+            ui.set_moving(0);
+            let previous = list(&self.info["before"], "assetIds");
+            let ids: HashSet<_> = self.ids.iter().map(String::as_str).collect();
+            let removed = previous
+                .iter()
+                .filter_map(Value::as_str)
+                .filter(|id| !ids.contains(id))
+                .count();
+            ui.set_removed(removed as i32);
+            ui.set_added((ids.len() + removed - previous.len()) as i32);
+            return;
+        }
         let moving = self
             .ids
             .iter()
@@ -227,6 +254,31 @@ impl Draft {
         }
         false
     }
+    pub fn modified(&self, ui: &Promotion) -> bool {
+        let before = &self.info["before"];
+        let group = self
+            .groups
+            .get(ui.get_group_index() as usize)
+            .map(String::as_str);
+        let cover = self
+            .ids
+            .get(ui.get_cover() as usize)
+            .map_or("", String::as_str);
+        ui.get_added() != 0
+            || ui.get_removed() != 0
+            || ui.get_auto_refresh()
+            || ui.get_name().as_str() != text(before, "displayName")
+            || ui.get_description().as_str() != text(before, "description")
+            || ui.get_recognize() != (before["enabled"] == true)
+            || !ui.get_new_group().is_empty()
+            || group != Some(text(before, "groupId"))
+            || cover != text(before, "thumbnailAssetId")
+            || ui.get_tiles().iter().enumerate().any(|(i, t)| {
+                let id = &self.ids[i];
+                t.checked != list(before, "references").iter().any(|r| r == id)
+                    || self.regions.get(id) != before["regions"].get(id)
+            })
+    }
     pub fn payload(&self, ui: &Promotion) -> Result<Value, &'static str> {
         let name = ui.get_name();
         if name.trim().is_empty() || name.chars().count() > 100 {
@@ -235,14 +287,23 @@ impl Draft {
         let tiles = ui.get_tiles();
         let mut refs = vec![];
         let mut regions = json!({});
+        let mut cleared = vec![];
+        let before = &self.info["before"];
         let mut expected = json!({});
         for (i, id) in self.ids.iter().enumerate() {
             let media = &self.media[id];
             expected[id] = json!([media["hash"], media["folder"]]);
             if tiles.row_data(i).is_some_and(|t| t.checked) {
+                let prior = &before["regions"][id];
                 if let Some(region) = self.regions.get(id) {
-                    regions[id] = region.clone();
-                } else if media["shared"] == true {
+                    if prior != region {
+                        regions[id] = region.clone();
+                    }
+                } else if !prior.is_null() {
+                    cleared.push(id);
+                } else if media["shared"] == true
+                    && !list(before, "references").iter().any(|r| r == id)
+                {
                     return Err(
                         "공유 이미지는 확대 후 인물을 지정하거나 레퍼런스 선택을 해제하십시오.",
                     );
@@ -257,6 +318,7 @@ impl Draft {
         let new_group = ui.get_new_group();
         Ok(
             json!({"seriesId":self.series,"targetId":self.source,"expectedFingerprint":self.fingerprint,
+            "before":before,"editId":self.edit_id,"clearedRegions":cleared,"enabled":ui.get_recognize(),"description":ui.get_description().as_str(),
             "displayName":name.trim(),"assetIds":self.ids,"thumbnailAssetId":self.ids.get(ui.get_cover() as usize),
             "referenceAssetIds":refs,"regions":regions,"tag":(!self.tag.is_empty()).then_some(&self.tag),
             "groupId":(!group.is_empty() && new_group.is_empty()).then_some(group),"newGroup":new_group.as_str(),

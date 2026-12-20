@@ -257,7 +257,7 @@ fn open_result(app: &Trial, out: Value, n: u8) {
                 open_result(app, out, n + 1);
             }
         } else if out["recommend"] == true {
-            hub.invoke_edit(hub.get_current());
+            hub.invoke_manage(hub.get_current());
             hub.invoke_submit("recommend-preview".into(), id.into(), "".into());
         }
     } else if let Some(id) = out["groupId"].as_str() {

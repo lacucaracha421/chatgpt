@@ -232,7 +232,7 @@ fn display(
                     && !app.get_private_mode()
                 {
                     let ui = app.global::<crate::SeriesHub>();
-                    ui.invoke_edit(ui.get_target());
+                    ui.invoke_manage(ui.get_target());
                 }
             }
             return;

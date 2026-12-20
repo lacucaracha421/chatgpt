@@ -90,6 +90,7 @@ export global SeriesHub {
     callback arrived();
     callback promote([int]);
     callback compose(bool);
+    callback revise(string);
     callback show-character(string);
     callback select(string,string);
     callback back();
@@ -118,6 +119,10 @@ export global SeriesHub {
         dialog = action;
     }
     public function edit(item:SeriesCard) {
+        if editable && item.kind=="character" {revise(item.id);return;}
+        manage(item);
+    }
+    public function manage(item:SeriesCard) {
         if saving || item.id == "" || item.kind == "extras" {return;}
         target = item;
         ask(item.kind);

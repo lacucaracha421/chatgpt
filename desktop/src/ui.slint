@@ -2184,7 +2184,8 @@ export component Trial inherits Window {
         classification: root.in-series && SeriesHub.editable && SeriesHub.filter != "excluded" && !root.post-mode && !root.series-loading;
         classify(op,id) => {
             if root.reveal-info && root.facts-owner == root.info-index {
-                AssetActions.character-source(op,[root.info-index],id);
+                if op=="character-edit" {SeriesHub.revise(id);}
+                else {AssetActions.character-source(op,[root.info-index],id);}
             }
         }
         facts: root.facts;

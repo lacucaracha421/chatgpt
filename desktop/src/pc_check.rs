@@ -1515,8 +1515,38 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     })
     .await;
     hub.invoke_edit(first.clone());
+    wait_for(app, "edit character", || !promo.get_busy()).await;
+    assert!(
+        promo.get_ready() && promo.get_editing(),
+        "{}",
+        promo.get_problem()
+    );
+    assert_eq!(promo.get_name(), "하늘");
+    assert_eq!(promo.get_reference_count(), 0);
+    assert_eq!(promo.get_count(), 1);
+    wait_for(app, "edit portrait", || {
+        promo
+            .get_tiles()
+            .row_data(0)
+            .is_some_and(|t| t.photo.size().width > 0)
+    })
+    .await;
     capture(app, &folder.join("character-settings.jpg"));
-    save(app, "rename", &first.id, "푸른 하늘").await;
+    promo.set_name("푸른 하늘".into());
+    promo.set_description("하늘의 첫 모습".into());
+    promo.invoke_run("submit".into(), -1);
+    wait_for(app, "save edited character", || !promo.get_busy()).await;
+    assert!(promo.get_done(), "{}", promo.get_problem());
+    promo.invoke_close();
+    wait_for(app, "edited series", || {
+        !app.get_loading() && !app.get_series_loading() && app.get_folders_ready()
+    })
+    .await;
+    assert_eq!(hub.get_members().row_data(0).unwrap().id, first.id);
+    assert_eq!(
+        hub.get_members().row_data(0).unwrap().description,
+        "하늘의 첫 모습"
+    );
     assert_eq!(hub.get_members().row_data(0).unwrap().name, "푸른 하늘");
     let click =
         |x, y| super::desktop_check::click(app, x, y, slint::platform::PointerEventButton::Left);
@@ -1528,7 +1558,7 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     assert_eq!(hub.get_dialog(), "group-create");
     save(app, "group-create", "", "주인공").await;
     let group = hub.get_groups().row_data(0).unwrap();
-    hub.invoke_edit(hub.get_members().row_data(0).unwrap());
+    hub.invoke_manage(hub.get_members().row_data(0).unwrap());
     save(app, "group-add", &first.id, &group.id).await;
     wait_for(app, "series group cover", || {
         hub.get_cards()
@@ -1600,6 +1630,12 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     select();
     save(app, "reference-add", &first.id, "selected").await;
     hub.invoke_edit(hub.get_current());
+    wait_for(app, "current character", || !promo.get_busy()).await;
+    assert!(promo.get_ready(), "{}", promo.get_problem());
+    assert_eq!(promo.get_reference_count(), 1);
+    assert_eq!(promo.get_group_name(), group.name);
+    promo.invoke_run("manage".into(), -1);
+    assert_eq!(hub.get_dialog(), "character", "{}", promo.get_problem());
     wait_for(app, "reference thumbnail", || {
         hub.get_refs().iter().any(|r| r.cover.size().width > 0)
     })
@@ -1635,7 +1671,7 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     select();
     save(app, "manual", "", "바다").await;
     let next = hub.get_members().iter().find(|m| m.name == "바다").unwrap();
-    hub.invoke_edit(next.clone());
+    hub.invoke_manage(next.clone());
     save(app, "group-add", &next.id, &group.id).await;
     hub.invoke_select("all".into(), "".into());
     wait_for(app, "two member cover", || {
@@ -1727,7 +1763,7 @@ async fn series_edits(app: &Trial, folder: &std::path::Path, id: slint::SharedSt
     app.invoke_navigate_back();
     assert!(!d.get_open());
     review_db.execute("INSERT INTO character_target_tagger_tags(target_id,tag) VALUES(?1,'willow_(reverse:1999)')", [first.id.as_str()]).unwrap();
-    hub.invoke_edit(hub.get_members().iter().find(|r| r.id == first.id).unwrap());
+    hub.invoke_manage(hub.get_members().iter().find(|r| r.id == first.id).unwrap());
     hub.invoke_tag_action("open".into(), -1);
     wait_for(app, "tag links", || !hub.get_tag_loading()).await;
     assert_eq!(
@@ -2034,4 +2070,40 @@ async fn creation_check(app: &Trial, folder: &std::path::Path) {
         !app.get_loading() && !app.get_series_loading()
     })
     .await;
+    let hub = app.global::<super::SeriesHub>();
+    let item = hub.get_members().iter().find(|r| r.name == "세라").unwrap();
+    hub.invoke_edit(item.clone());
+    wait_for(app, "reopen saved references", || !promo.get_busy()).await;
+    assert!(promo.get_ready(), "{}", promo.get_problem());
+    assert_eq!((promo.get_count(), promo.get_reference_count()), (12, 5));
+    assert_eq!(promo.get_group_name(), "주인공");
+    assert!(
+        !promo
+            .get_tiles()
+            .row_data(promo.get_cover() as usize)
+            .unwrap()
+            .checked
+    );
+    wait_for(app, "edit thumbnails", || {
+        promo.get_tiles().iter().all(|t| t.photo.size().width > 0)
+    })
+    .await;
+    capture(app, &folder.join("character-edit.jpg"));
+    promo.invoke_run("suggest".into(), -1);
+    assert_eq!(promo.get_reference_count(), 8);
+    promo.invoke_run("toggle".into(), -1);
+    promo.invoke_run("submit".into(), -1);
+    wait_for(app, "update references", || !promo.get_busy()).await;
+    assert!(promo.get_done(), "{}", promo.get_problem());
+    assert!(!promo.get_recognition());
+    promo.invoke_close();
+    wait_for(app, "refresh edited references", || {
+        !app.get_loading() && !app.get_series_loading()
+    })
+    .await;
+    let updated = hub.get_members().iter().find(|r| r.id == item.id).unwrap();
+    assert_eq!(
+        (updated.count, updated.references, updated.enabled),
+        (12, 8, false)
+    );
 }
