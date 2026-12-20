@@ -29,6 +29,49 @@ impl MemoEditor {
         });
     }
 
+    /// Use the same validated local paths and routed image keys as the Tauri preview.
+    pub fn pc_av_jacket(
+        &self,
+        id: &str,
+        choice: Option<&str>,
+        spine: bool,
+    ) -> Result<Vec<u8>, &'static str> {
+        use crate::library::av_link::routed::Route;
+        let db = &self.0;
+        let (bytes, _) = if let Some(key) = choice {
+            if db.av_link_route().map_err(message)? != Route::Server {
+                return Err("재킷 후보 확인 필요");
+            }
+            db.routed_image(
+                &db.av_inbox_session().map_err(message)?,
+                id,
+                spine,
+                Some(key),
+            )
+        } else if spine {
+            db.av_link_spine_source(id)
+        } else {
+            db.av_link_jacket(id)
+        }
+        .map_err(message)?;
+        Ok(bytes)
+    }
+
+    pub fn pc_av_cover_thumb(&self, id: &str) -> Option<Vec<u8>> {
+        use std::io::Read;
+        let media = self.0.resolve_work_artwork_thumbnail(id).ok()?;
+        if media.length > 8 * 1024 * 1024 {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        media
+            .file
+            .take(8 * 1024 * 1024)
+            .read_to_end(&mut bytes)
+            .ok()?;
+        Some(bytes)
+    }
+
     pub(super) fn pc_av_inbox(&self, op: &str, v: Value) -> Reply {
         let db = &self.0;
         if op == "av-works" {

@@ -427,7 +427,7 @@ async fn check_av_inbox(
         .iter()
         .enumerate()
     {
-        let id = format!("sample-{i}");
+        let id = format!("00000000-0000-4000-8000-00000000000{i}");
         let code = format!("TEST-10{i}");
         let url = format!("https://www.libredmm.com/movies/{code}");
         db.execute("INSERT INTO av_link_inbox(id,request_id,product_code,normalized_code,received_at,status,source_url)
@@ -454,7 +454,7 @@ async fn check_av_inbox(
     wait_for(app, "received product codes", || ui.get_opened() && ready()).await;
     assert_eq!(ui.get_page(), "av-inbox", "{}", ui.get_notice());
     capture(app, &folder.join("av-inbox.jpg"));
-    act("pick", "inbox:sample-0");
+    act("pick", "inbox:00000000-0000-4000-8000-000000000000");
     act("pick", "fix");
     set("code", "TEST-121");
     act("submit", "");
@@ -464,7 +464,7 @@ async fn check_av_inbox(
         "{}",
         ui.get_notice()
     );
-    act("pick", "inbox:sample-1");
+    act("pick", "inbox:00000000-0000-4000-8000-000000000001");
     act("pick", "retry");
     wait_for(app, "retry", ready).await;
     assert_eq!(
@@ -490,15 +490,24 @@ async fn check_av_inbox(
     capture(app, &folder.join("av-candidate.jpg"));
     act("pick", "dismiss");
     act("back", "");
-    assert!(media.join("sample-3.jpg").exists());
+    assert!(media
+        .join("00000000-0000-4000-8000-000000000003.jpg")
+        .exists());
     act("pick", "dismiss");
     act("submit", "");
     wait_for(app, "discard candidate", ready).await;
     assert_eq!(ui.get_page(), "av-inbox", "{}", ui.get_notice());
-    assert!(media.join("sample-2.jpg").exists() && !media.join("sample-3.jpg").exists());
+    assert!(
+        media
+            .join("00000000-0000-4000-8000-000000000002.jpg")
+            .exists()
+            && !media
+                .join("00000000-0000-4000-8000-000000000003.jpg")
+                .exists()
+    );
     println!("Generated product inbox, correction, retry, candidates and explicit disposal passed");
 
-    act("pick", "inbox:sample-2");
+    act("pick", "inbox:00000000-0000-4000-8000-000000000002");
     wait_for(app, "existing candidate", ready).await;
     act("submit", "");
     wait_for(app, "existing destination", ready).await;
@@ -514,6 +523,22 @@ async fn check_av_inbox(
     act("pick", "work:maker");
     act("pick", "work:genre:0");
     capture(app, &folder.join("av-compare.jpg"));
+    act("pick", "jacket");
+    wait_for(app, "candidate jacket", ready).await;
+    assert_eq!(ui.get_page(), "av-jacket", "{}", ui.get_notice());
+    let j = app.global::<crate::AvJacket>();
+    assert_eq!((j.get_x1(), j.get_x2(), j.get_spine()), (360, 440, 1));
+    crate::desktop_check::drag_folder(app, (444., 325.), (454., 325.), false).await;
+    crate::desktop_check::drag_folder(app, (525., 325.), (514., 325.), false).await;
+    let (left, right) = (j.get_x1(), j.get_x2());
+    assert!(
+        left > 360 && right < 440 && right - left > 30,
+        "{left} {right}"
+    );
+    capture(app, &folder.join("av-jacket.jpg"));
+    j.set_back(0);
+    act("submit", "");
+    assert!(checked("work:genre:0") && !checked("work:maker"));
     act("pick", "person:0");
     wait_for(app, "credit draft", ready).await;
     set("query", "푸른 하늘");
@@ -541,7 +566,30 @@ async fn check_av_inbox(
         ["직접 입력", "４Ｋ", "単体作品"]
     );
 
-    act("pick", "inbox:sample-4");
+    let mut art=db.prepare("SELECT kind,relative_path FROM collection_work_artworks WHERE collection_id=?1 AND selected=1 ORDER BY kind").unwrap();
+    let selected = art
+        .query_map([av_id], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    assert_eq!(selected.len(), 2);
+    for (kind, path) in selected {
+        let (width, channel) = match kind.as_str() {
+            "cover" => (800 - right, 2),
+            "spine" => (right - left, 1),
+            _ => panic!("unexpected face {kind}"),
+        };
+        let img = image::open(folder.join("asset-edits").join(path))
+            .unwrap()
+            .to_rgb8();
+        assert_eq!(img.dimensions(), (width as u32, 538));
+        assert!(img.get_pixel(img.width() / 2, 269)[channel] > 180);
+    }
+    println!("Jacket guide dragging, chosen face sizes and source colors passed");
+
+    act("pick", "inbox:00000000-0000-4000-8000-000000000004");
     wait_for(app, "new candidate", ready).await;
     act("submit", "");
     wait_for(app, "new destination", ready).await;

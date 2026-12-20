@@ -406,7 +406,7 @@ impl State {
             if op == "back" && page == "av-inbox" {
                 return self.action(app, "close", "");
             }
-            return self.inbox_action(&ui, op, arg);
+            return self.inbox_action(app, &ui, op, arg);
         }
         if op == "pick" && page == "profile" && arg == "favorite-folder" {
             return self.favorite_folder(app);
@@ -440,6 +440,7 @@ impl State {
             ui.set_tabs(Default::default());
             ui.set_title("".into());
             ui.set_opened(false);
+            self.clear_jacket(app);
             ui.set_registering(false);
             ui.set_suggesting(false);
             ui.set_draft_name("".into());
@@ -764,6 +765,10 @@ impl Session {
             Ok(Some(req)) => req,
         };
         ui.set_busy(true);
+        if op == "av-jacket" {
+            self.load_jacket(app, data);
+            return;
+        }
         let id = self.state.borrow().id().to_owned();
         let session = self.clone();
         let root = self.library.root.clone();

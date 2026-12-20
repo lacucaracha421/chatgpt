@@ -494,7 +494,9 @@ worker in writable sessions with `--sync-server`. They pause with idle work.
 Choose 작품 선택 to create a work or search existing AV works. A different
 product code prevents applying the candidate to that work. Check the
 proposed changes, add genres and choose whether to link or create each
-performer. Existing values are kept unless selected. Confirm the summary
+performer. Existing values are kept unless selected. Open 재킷 분할
+to preview the selected jacket and move either guide by dragging or
+one pixel at a time. Choose which faces to keep, use or remove. Confirm the summary
 to apply. The PC check uses generated inbox rows and color charts offline.
 
 On the AV shelf, 추가 registers a title and optional note without searching

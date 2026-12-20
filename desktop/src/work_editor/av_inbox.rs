@@ -255,9 +255,12 @@ impl State {
         }
         Ok(None)
     }
-    pub(super) fn inbox_action(&mut self, ui: &WorkEdit, op: &str, arg: &str) -> Next {
+    pub(super) fn inbox_action(&mut self, app: &Trial, ui: &WorkEdit, op: &str, arg: &str) -> Next {
         let b = self.inbox.as_mut().ok_or("수신함 확인 필요")?;
         let page = ui.get_page();
+        if page == "av-jacket" {
+            return b.jacket_action(app, ui, op, arg);
+        }
         if op != "tab"
             && matches!(
                 page.as_str(),

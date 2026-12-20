@@ -3,6 +3,7 @@ import { ListView, ScrollView, Slider } from "std-widgets.slint";
 import { Graphite } from "graphite.slint";
 import { Action } from "controls.slint";
 import { BusyDelay } from "busy.slint";
+import { JacketDialog } from "av_jacket.slint";
 
 export struct WorkEntry {
     key:string, label:string, value:string, original:string, hint:string,
@@ -326,8 +327,13 @@ export component WorkEditor inherits FocusScope {
     private property <bool> favorites:WorkEdit.page=="favorite-grid" || WorkEdit.page=="favorite-cover";
     if WorkEdit.page=="favorite-cover": PortraitEditor {width:min(900px,parent.width - 46px);height:min(640px,parent.height - 46px);}
     if WorkEdit.page=="favorite-grid": FavoriteBrowser {width:min(1300px,parent.width - 46px);height:parent.height - 46px;}
+    if WorkEdit.page=="av-jacket": JacketDialog {
+        width:min(1200px,parent.width - 44px);height:min(812px,parent.height - 44px);
+        busy:WorkEdit.busy;notice:WorkEdit.notice;
+        act(op,arg)=>{WorkEdit.act(op,arg);}
+    }
     box := Rectangle {
-        visible:!root.trash && !root.favorites;
+        visible:!root.trash && !root.favorites && WorkEdit.page!="av-jacket";
         width:root.docked ? root.panel-width : min(824px,parent.width - 64px);
         height:root.docked ? root.height : min(644px,parent.height - 48px);
         x:root.docked ? parent.width - self.width : (parent.width - self.width)/2;
@@ -410,6 +416,7 @@ export component WorkEditor inherits FocusScope {
                         x:0px;y:0px;width:parent.width - 4px;height:parent.height - 4px;
                         label:f.key=="scan" && WorkEdit.scan-status!="" ? WorkEdit.scan-status : f.label + " " + f.value;icon-only:true;checkable:true;active:f.marked;
                         enabled:!WorkEdit.busy && !WorkEdit.discard && f.key!="";
+                        opacity:self.enabled || (f.key=="" && (WorkEdit.page=="av-candidate" || WorkEdit.page=="av-compare" || WorkEdit.page=="av-entry")) ? 1 : 0.5;
                         trigger=>{WorkEdit.act("pick",f.key);}
                         if f.art.width>0: Image {x:8px;width:122px;height:parent.height - 8px;source:f.art;image-fit:contain;}
                         Label {x:f.art.width>0 ? 144px : 12px;width:parent.width - self.x - 32px;y:f.value=="" ? (parent.height - 22px)/2 : parent.height/2 - 22px;height:22px;text:f.key=="scan" && WorkEdit.scan-status!="" ? WorkEdit.scan-status : f.label;font-weight:550;color:f.key=="trash" ? Graphite.danger : Graphite.ink;}

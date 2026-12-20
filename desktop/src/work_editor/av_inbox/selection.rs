@@ -1,6 +1,7 @@
 //! Candidates are drafts until the last confirmation. A destination change
 //! rebuilds the diff against that work's current revision.
 use super::*;
+mod jacket;
 
 const INFO: [(&str, &str); 5] = [
     ("title_ja", "원제"),
@@ -48,6 +49,7 @@ pub(super) struct Selection {
     editing: usize,
     hits: Value,
     request: Value,
+    jacket: Option<jacket::Draft>,
 }
 
 struct Actor {
@@ -157,6 +159,11 @@ impl Inbox {
         } else {
             form.push(row("", text(&old["name"]), incoming));
         }
+        form.push(row(
+            "jacket",
+            "재킷 분할",
+            "선택 안 함  ·  앞표지, 책등, 뒤표지",
+        ));
         form.push(row("section", "작품 정보  ·  선택한 항목만 반영", ""));
         for (k, label) in INFO {
             let before = text(&old["fields"][k]).trim();
@@ -258,6 +265,10 @@ impl Inbox {
                     }
                 }
                 Ok(None)
+            }
+            ("av-compare", "pick") if arg == "jacket" => {
+                self.choice.form = ui.get_items().iter().collect();
+                self.load_choice(None)
             }
             ("av-compare", "pick") => {
                 let draft = &mut self.choice;
@@ -437,6 +448,9 @@ impl Selection {
         request["directors"] = json!([]);
         request["split"] = json!({"x1":c["defaultSplit"]["x1"],"x2":c["defaultSplit"]["x2"]});
         request["surfaces"] = json!({"front":"keep","spine":"keep","back":"keep"});
+        if let Some(draft) = &self.jacket {
+            draft.append(&mut request, &mut summary);
+        }
         if !self.new && summary.len() == 1 {
             return Err("반영할 항목 선택 필요");
         }

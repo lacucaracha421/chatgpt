@@ -1,0 +1,179 @@
+// Candidate crops stay in source pixels even when the preview is scaled.
+import { Graphite } from "graphite.slint";
+import { Action } from "controls.slint";
+import { BusyDelay } from "busy.slint";
+
+export global AvJacket {
+    in-out property <image> photo;
+    in-out property <image> borrowed;
+    in-out property <image> old-front;
+    in-out property <image> old-back;
+    in-out property <image> old-spine;
+    in-out property <bool> has-front;
+    in-out property <bool> has-back;
+    in-out property <bool> has-spine;
+    in-out property <bool> wrap;
+    in-out property <bool> joined;
+    in-out property <int> index;
+    in-out property <int> count;
+    in-out property <int> pixels;
+    in-out property <int> lines;
+    in-out property <int> x1;
+    in-out property <int> x2;
+    in-out property <int> first;
+    in-out property <int> second;
+    in-out property <int> front;
+    in-out property <int> back;
+    in-out property <int> spine;
+    out property <bool> use-borrowed: joined && (x2 - x1)*100<pixels;
+    out property <bool> spine-ok: wrap && (use-borrowed ? borrowed.width>0 : (x2 - x1)*100>=pixels);
+
+    public function move-guide(right:bool, pos:int) {
+        if right {
+            if joined && pos<=x1 {x1=clamp(pos - 1,1,pixels - 2);}
+            x2=clamp(pos,x1 + 1,pixels - 1);
+        } else {
+            if joined && pos>=x2 {x2=clamp(pos + 1,2,pixels - 1);}
+            x1=clamp(pos,1,x2 - 1);
+        }
+    }
+}
+
+component Caption inherits Text {
+    color:Graphite.ink;font-size:Graphite.body;vertical-alignment:center;overflow:elide;
+}
+
+component Face inherits Rectangle {
+    in property <string> title;
+    in property <image> previous;
+    in property <bool> present;
+    in property <bool> available;
+    in property <int> start;
+    in property <int> end;
+    in property <bool> borrow;
+    in property <bool> ready;
+    in-out property <int> mode; // 0 keep, 1 take from candidate, 2 clear
+    private property <bool> take: mode==1 && available;
+    private property <bool> keep: mode!=2 && !take;
+    background:Graphite.surface;border-radius:Graphite.control-radius;
+    sample := Rectangle {
+        x:10px;y:10px;width:74px;height:parent.height - 20px;clip:true;
+        if root.take && !root.borrow: Image {
+            width:parent.width;height:parent.height;source:AvJacket.photo;image-fit:contain;
+            source-clip-x:round(root.start*self.source.width/max(1,AvJacket.pixels));
+            source-clip-y:0;source-clip-height:self.source.height;
+            source-clip-width:max(1,round(root.end*self.source.width/max(1,AvJacket.pixels)) - self.source-clip-x);
+        }
+        if root.take && root.borrow: Image {width:parent.width;height:parent.height;source:AvJacket.borrowed;image-fit:contain;}
+        if root.keep && root.previous.width>0: Image {width:parent.width;height:parent.height;source:root.previous;image-fit:contain;}
+        if !root.take && (!root.keep || root.previous.width==0): Caption {text:root.keep && root.present ? "기존" : "없음";horizontal-alignment:center;color:Graphite.muted;font-size:Graphite.meta;}
+    }
+    Caption {x:94px;width:parent.width - 104px;height:24px;y:parent.height/2 - 42px;text:root.title;font-weight:650;}
+    Caption {
+        x:94px;width:parent.width - 104px;y:parent.height/2 - 18px;height:22px;font-size:Graphite.meta;color:Graphite.secondary;
+        text:root.take ? (root.borrow ? "다른 재킷의 책등" : (root.end - root.start)+" × "+AvJacket.lines+" px")
+            : root.mode==2 ? "제거 예정" : root.present ? "기존 유지" : root.available ? "반영 안 함" : "후보 없음";
+    }
+    HorizontalLayout {
+        x:88px;width:parent.width - 96px;y:parent.height/2 + 10px;height:32px;spacing:2px;
+        Action {active:root.keep;label:root.present ? "유지" : "제외";enabled:root.ready;trigger=>{root.mode=0;}}
+        Action {active:root.take;label:root.present ? "교체" : "사용";enabled:root.ready && root.available;trigger=>{root.mode=1;}}
+        if root.present: Action {active:root.mode==2;label:"제거";destructive:true;enabled:root.ready;trigger=>{root.mode=2;}}
+    }
+}
+
+component Nudge inherits HorizontalLayout {
+    in property <bool> right;
+    in property <bool> ready;
+    private property <int> current: right ? AvJacket.x2 : AvJacket.x1;
+    spacing:2px;
+    Action {width:32px;label:"−";enabled:root.ready;trigger=>{AvJacket.move-guide(root.right,root.current - 1);}}
+    Caption {width:98px;horizontal-alignment:center;font-size:Graphite.label;text:(root.right ? "오른쪽  " : "왼쪽  ")+root.current+" px";}
+    Action {width:32px;label:"+";enabled:root.ready;trigger=>{AvJacket.move-guide(root.right,root.current + 1);}}
+}
+
+export component JacketDialog inherits Rectangle {
+    in property <bool> busy;
+    in property <string> notice;
+    callback act(string,string);
+    background:Graphite.panel;border-color:Graphite.strong;border-width:1px;border-radius:Graphite.dialog-radius;
+    Caption {x:24px;y:14px;height:40px;width:parent.width - 330px;text:AvJacket.wrap ? "재킷 분할" : "앞표지 선택";font-size:Graphite.heading;font-weight:650;}
+    if AvJacket.count>1: HorizontalLayout {
+        x:parent.width - 288px;y:16px;width:264px;height:36px;spacing:4px;
+        Action {label:"이전";enabled:!root.busy && AvJacket.index>0;trigger=>{root.act("pick","prev-jacket");}}
+        Caption {horizontal-alignment:center;text:(AvJacket.index + 1)+" / "+AvJacket.count;}
+        Action {label:"다음";enabled:!root.busy && AvJacket.index + 1<AvJacket.count;trigger=>{root.act("pick","next-jacket");}}
+    }
+    area := Rectangle {
+        x:24px;y:72px;width:parent.width - 360px;height:parent.height - 212px;
+        background:Graphite.surface;border-radius:Graphite.control-radius;clip:true;
+        canvas := Rectangle {
+            width:min(parent.width,parent.height*AvJacket.pixels/max(1,AvJacket.lines));
+            height:min(parent.height,parent.width*AvJacket.lines/max(1,AvJacket.pixels));
+            x:(parent.width - self.width)/2;y:(parent.height - self.height)/2;
+            Image {source:AvJacket.photo;width:parent.width;height:parent.height;image-fit:fill;}
+            if AvJacket.wrap: Rectangle {
+                x:parent.width*AvJacket.x1/max(1,AvJacket.pixels);
+                width:parent.width*(AvJacket.x2 - AvJacket.x1)/max(1,AvJacket.pixels);
+                background:#0002;
+            }
+            for guide[i] in [AvJacket.x1,AvJacket.x2]: Rectangle {
+                visible:AvJacket.wrap;
+                x:clamp(parent.width*guide/max(1,AvJacket.pixels) - 1px,0px,parent.width - 2px);
+                width:2px;height:parent.height;background:#f4f4f5;
+                Rectangle {x:-1px;width:4px;border-color:#171719aa;border-width:1px;}
+                Rectangle {
+                    y:parent.height*(i==0 ? 0.36 : 0.64) - 18px;x:-7px;width:16px;height:36px;
+                    background:#f4f4f5;border-color:#17171999;border-width:1px;border-radius:Graphite.mark-radius;
+                    Rectangle {x:6px;y:9px;height:18px;width:1px;background:#35353a;}
+                    Rectangle {x:9px;y:9px;height:18px;width:1px;background:#35353a;}
+                }
+            }
+            if AvJacket.wrap: TouchArea {
+                enabled:!root.busy;
+                mouse-cursor:col-resize;
+                property <bool> right;
+                function move() { AvJacket.move-guide(right,round(self.mouse-x/self.width*AvJacket.pixels)); }
+                pointer-event(e)=>{
+                    if e.kind==PointerEventKind.down && e.button==PointerEventButton.left {
+                        right = self.mouse-x/self.width*AvJacket.pixels >= (AvJacket.x1+AvJacket.x2)/2;
+                        self.move();
+                    }
+                }
+                moved=>{if self.pressed {self.move();}}
+            }
+        }
+    }
+    if AvJacket.wrap: HorizontalLayout {
+        x:area.x;width:area.width;y:area.y + area.height + 14px;height:34px;spacing:8px;
+        Nudge {right:false;ready:!root.busy;}
+        Rectangle {}
+        Action {label:"초기화";width:74px;enabled:!root.busy;trigger=>{AvJacket.x1=AvJacket.first;AvJacket.x2=AvJacket.second;}}
+        Rectangle {}
+        Nudge {right:true;ready:!root.busy;}
+    }
+    VerticalLayout {
+        x:parent.width - 316px;width:292px;y:area.y;height:parent.height - 148px;spacing:10px;
+        Face {
+            title:"뒤표지";ready:!root.busy;previous:AvJacket.old-back;present:AvJacket.has-back;
+            available:AvJacket.wrap;start:0;end:AvJacket.x1;mode <=> AvJacket.back;
+        }
+        Face {
+            title:"책등";ready:!root.busy;previous:AvJacket.old-spine;present:AvJacket.has-spine;
+            available:AvJacket.spine-ok;borrow:AvJacket.use-borrowed;start:AvJacket.x1;end:AvJacket.x2;mode <=> AvJacket.spine;
+        }
+        Face {
+            title:"앞표지";ready:!root.busy;previous:AvJacket.old-front;present:AvJacket.has-front;
+            available:true;start:AvJacket.x2;end:AvJacket.pixels;mode <=> AvJacket.front;
+        }
+    }
+    wait := BusyDelay {active:root.busy;label:"재킷 불러오는 중…";}
+    Caption {
+        x:24px;width:parent.width - 314px;y:parent.height - 58px;height:38px;font-size:Graphite.label;color:Graphite.secondary;
+        text:root.busy ? wait.message : root.notice!="" ? root.notice : !AvJacket.wrap ? "앞표지만 있는 이미지" :
+            !AvJacket.spine-ok ? "책등을 사용하려면 두 선의 간격을 넓히십시오." :
+            (AvJacket.x2 - AvJacket.x1)*100>AvJacket.pixels*12 ? "책등이 넓습니다. 경계를 확인하십시오." : "경계선 드래그  ·  − / + 로 1px씩 조절";
+    }
+    Action {x:parent.width - 272px;y:parent.height - 58px;width:94px;height:36px;enabled:!root.busy;label:"취소";trigger=>{root.act("back","");}}
+    Action {x:parent.width - 168px;y:parent.height - 58px;width:144px;height:36px;active:true;enabled:!root.busy;label:"선택 완료";trigger=>{root.act("submit","");}}
+}
